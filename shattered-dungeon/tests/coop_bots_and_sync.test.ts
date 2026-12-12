@@ -169,12 +169,13 @@ describe('Bot Movement, Pathfinding & Stuck Recovery', () => {
     expect(usedHeal?.templateId).toBe('potion_healing');
     bot.hp = bot.maxHp;
 
-    // 3. Hungry -> eats food
-    bot.hunger = 360;
+    // 3. Torch low -> pours lamp oil (gameplay depth phase 2: the torch replaced hunger)
+    bot.torchFuel = 60;
+    if (!bot.inventory.some((i) => i.category === 'fuel')) bot.inventory.push(createItemFromTemplate('oil_flask', 'test_oil'));
     const foodDec = evaluateBotDecision({ state: eng.state, floor, hero: bot });
     expect(foodDec.command.type).toBe('use_item');
-    expect(foodDec.label).toContain('Eat');
-    bot.hunger = 0;
+    expect(foodDec.label).toContain('Refuel');
+    bot.torchFuel = 450;
 
     // 4. Better weapon in bag -> equips it
     const sword = createItemFromTemplate('hand_axe', 'test_wep', { identified: true, level: 2 });

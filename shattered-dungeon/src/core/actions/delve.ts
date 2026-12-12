@@ -5,9 +5,10 @@
  * derived from `sconce.lit`, never from the renderer's lights.
  */
 import { createScaledMimic } from '../content';
+import { ENCOUNTER_DEFS } from '../encounters';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
-import { chebyshev, hasLineOfSight } from '../fov';
+import { chebyshev, computeFOV, hasLineOfSight, shadowcastTiles } from '../fov';
 import type { SeededRNG } from '../rng';
 import { applyStatus, hasStatus } from '../status';
 import { TileType, type Chest, type DungeonFloor, type Enemy, type ExplorerData, type Hero, type Item, type SconceData } from '../types';
@@ -60,6 +61,24 @@ export function litTiles(floor: DungeonFloor): Set<number> {
 export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
   if (!floor.sconces?.some((s) => s.lit)) return false;
   return litTiles(floor).has(y * floor.width + x);
+}
+
+/**
+ * Hero vision with the torch (gameplay depth phase 2): everything within the torch's radius, plus any firelit tile
+ * (a burning sconce's glow) the hero has line of sight to within its full view. A doused hero still sees a lit hall.
+ */
+export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number): Set<number> {
+  if (radius >= fullView || !floor.sconces?.some((s) => s.lit)) return computeFOV(floor, x, y, radius, true);
+  const near = shadowcastTiles(floor, x, y, radius);
+  const far = shadowcastTiles(floor, x, y, fullView);
+  const lit = litTiles(floor);
+  for (const i of far) if (lit.has(i)) near.add(i);
+  for (let i = 0; i < floor.tiles.length; i++) {
+    const v = near.has(i);
+    floor.tiles[i].visible = v;
+    if (v) floor.tiles[i].explored = true;
+  }
+  return near;
 }
 
 /** The unlit sconce on wall tile (x, y), if any. */
@@ -208,6 +227,26 @@ export function afterHeroStep(ctx: DelveCtx): void {
     });
     if (trigger) spring(ctx, amb, group, trigger);
   }
+  // Round 2 set pieces: name the group the first time its room comes into view
+  for (const enc of floor.encounters ?? []) {
+    if (enc.clued) continue;
+    const room = floor.rooms[enc.roomId];
+    if (!room) continue;
+    let seen = false;
+    for (let y = room.y; y < room.y + room.h && !seen; y++) {
+      for (let x = room.x; x < room.x + room.w; x++) {
+        const t = floor.tiles[y * floor.width + x];
+        if (t && t.roomId === enc.roomId && t.visible) {
+          seen = true;
+          break;
+        }
+      }
+    }
+    if (!seen) continue;
+    enc.clued = true;
+    const def = ENCOUNTER_DEFS.find((d) => d.id === enc.id);
+    if (def && floor.enemies.some((e) => e.encounterId === enc.id && e.hp > 0)) ctx.log(`${def.icon} ${def.clue}`, 'danger');
+  }
   // light-shy foes caught in firelight fight badly
   if (floor.sconces?.some((s) => s.lit)) {
     const lit = litTiles(floor);
@@ -244,7 +283,7 @@ export interface ExplorerHelpCtx extends DelveCtx {
   giveItem: (item: Item) => void;
 }
 
-const EXPLORER_WANTS = ['ration', 'trail_jerky', 'pasty', 'mystery_meat', 'potion_healing'];
+const EXPLORER_WANTS = ['oil_flask', 'ration', 'trail_jerky', 'pasty', 'mystery_meat', 'potion_healing'];
 
 /**
  * Bump the explorer: the first bump hears them out, the second hands over food or a healing draught. In return they
@@ -361,4 +400,35 @@ export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { 
 export function explorerAt(floor: DungeonFloor, x: number, y: number): ExplorerData | undefined {
   const ex = floor.explorer;
   return ex && ex.state === 'waiting' && ex.x === x && ex.y === y ? ex : undefined;
+}
+
+/** Gameplay depth phase 4: once this share of a floor's open rooms has been seen, the way down is sensed. */
+export const EXIT_SENSE_SHARE = 0.7;
+const HIDDEN_ROOMS = new Set(['secret', 'barricade_vault', 'chasm_vault', 'cursed_vault', 'puzzle_vault', 'boss']);
+
+/**
+ * Exit sense (pacing): after most of a floor is explored, mark every Stairs Down on the map so the last stretch is a
+ * choice, not a hunt. Returns true the turn it happens (once per floor).
+ */
+export function senseExit(floor: DungeonFloor): boolean {
+  if (floor.exitSensed) return false;
+  const exitTile = floor.tiles[floor.exit.y * floor.width + floor.exit.x];
+  if (!exitTile) return false;
+  const open = floor.rooms.filter((r) => !HIDDEN_ROOMS.has(r.kind));
+  if (open.length < 3) return false;
+  let seen = 0;
+  for (const r of open) {
+    const cx = Math.floor(r.x + r.w / 2);
+    const cy = Math.floor(r.y + r.h / 2);
+    if (floor.tiles[cy * floor.width + cx]?.explored) seen++;
+  }
+  if (seen / open.length < EXIT_SENSE_SHARE) return false;
+  floor.exitSensed = true;
+  if (exitTile.explored && (!floor.perilousStairs || floor.tiles[floor.perilousStairs.y * floor.width + floor.perilousStairs.x]?.explored)) return false;
+  exitTile.explored = true;
+  if (floor.perilousStairs) {
+    const p = floor.tiles[floor.perilousStairs.y * floor.width + floor.perilousStairs.x];
+    if (p) p.explored = true;
+  }
+  return true;
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TileType, type DungeonFloor, type Hero } from '../core/types';
+import { knownRouteEstimate } from '../core/exploration';
 
 interface MinimapProps {
   floor: DungeonFloor;
@@ -8,6 +9,8 @@ interface MinimapProps {
   allies?: { x: number; y: number; color: string; dead?: boolean }[];
   version: number | string;
   onNavigate?: (x: number, y: number) => void;
+  onFollowRoute?: (path: { x: number; y: number }[]) => void;
+  onMapNote?: (x: number, y: number, label: string) => void;
   /** CSS size of the square map box (#2587: the map zooms to the explored area so it fills this box). */
   size?: number;
   /** The Last Flame: dark tiles (shrouded) and soon-dark ones (red), and the hearth. */
@@ -45,16 +48,18 @@ function exploredView(floor: DungeonFloor) {
   return { x: ax, y: ay, w: bx - ax, h: by - ay };
 }
 
-const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, size = 132, flame }) => {
+const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, onFollowRoute, onMapNote, size = 132, flame }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [mapZoom, setMapZoom] = useState(1);
+  const [destination, setDestination] = useState<{ x: number; y: number; depth: number } | null>(null);
+  const [noteText, setNoteText] = useState('');
   const viewRef = useRef({ k: 1, ox: 0, oy: 0 });
   // the expanded map fits the screen both ways (#2754: sized from the width only, a landscape phone pushed it, and
   // its close button, off the bottom)
   const renderSize = expanded
-    ? Math.max(160, Math.min(340, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight - 110)))
+    ? Math.max(160, Math.min(340, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight - 190)))
     : size;
 
   // Esc closes the expanded map before the game's own Esc (pause) sees it
@@ -294,6 +299,11 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     }
 
     // Hero (bright white with dark outline)
+    for (const note of floor.mapNotes ?? []) {
+      if (!floor.tiles[note.y * floor.width + note.x]?.explored) continue;
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(note.x * scale + 1, note.y * scale + 1, scale - 2, scale - 2);
+    }
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(hero.x * scale, hero.y * scale, scale, scale);
     ctx.strokeStyle = '#0f172a';
@@ -312,7 +322,11 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     const ty = Math.floor((cy - oy) / (k * 5));
     if (tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height) {
       if (floor.tiles[ty * floor.width + tx]?.explored) {
-        onNavigate(tx, ty);
+        if (expanded) {
+          setDestination({ x: tx, y: ty, depth: floor.depth });
+          setNoteText(floor.mapNotes?.find((n) => n.x === tx && n.y === ty)?.label ?? '');
+        }
+        else onNavigate(tx, ty);
       }
     }
   };
@@ -353,25 +367,15 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
                 background: 'rgba(20, 19, 22, 0.96)',
                 border: '1px solid rgba(114, 93, 68, 0.65)',
                 boxShadow: '0 16px 40px rgba(0, 0, 0, 0.7)',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                overflowY: 'auto',
               }
             : { position: 'relative' }
         }
         onClick={expanded ? (ev) => ev.stopPropagation() : undefined}
       >
-      <canvas
-        ref={canvasRef}
-        onClick={handleCanvasClick}
-        title="Click any explored tile on the minimap to auto-walk there"
-        style={{
-          width: renderSize,
-          height: renderSize,
-          imageRendering: 'pixelated',
-          display: 'block',
-          borderRadius: 4,
-          cursor: onNavigate ? 'pointer' : 'default',
-        }}
-      />
-      <div style={{ position: 'absolute', top: expanded ? 14 : 3, right: expanded ? 14 : 3, display: 'flex', gap: 3 }}>
+      <div className="spd-map-controls" style={{ display: 'flex', justifyContent: 'flex-end', gap: 3, marginBottom: 4 }}>
         {expanded && (
           <>
             <button
@@ -452,6 +456,34 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           </button>
         )}
       </div>
+      <canvas
+        ref={canvasRef}
+        onClick={handleCanvasClick}
+        title={expanded ? 'Select an explored tile to preview the route' : 'Click any explored tile on the minimap to auto-walk there'}
+        style={{
+          width: renderSize,
+          height: renderSize,
+          imageRendering: 'pixelated',
+          display: 'block',
+          borderRadius: 4,
+          cursor: onNavigate ? 'pointer' : 'default',
+        }}
+      />
+      {expanded && destination?.depth === floor.depth && (() => {
+        const estimate = knownRouteEstimate(floor, hero, destination.x, destination.y);
+        return (
+          <div aria-live="polite" style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>
+            {estimate ? `${estimate.hazardous ? 'Known hazards on route · ' : ''}Known route: about ${estimate.turns} turn${estimate.turns === 1 ? '' : 's'}` : 'No known route to that tile.'}
+            {estimate && estimate.turns > 0 && <button type="button" className="spd-btn spd-btn-accent" style={{ marginLeft: 8 }} onClick={() => { if (onFollowRoute) onFollowRoute(estimate.path); else onNavigate?.(destination.x, destination.y); setExpanded(false); }}>Walk</button>}
+            {onMapNote && <form onSubmit={(event) => { event.preventDefault(); onMapNote(destination.x, destination.y, noteText); }} style={{ display: 'flex', gap: 4, marginTop: 5 }}>
+              <input aria-label="Map reminder" placeholder="Add a reminder" maxLength={60} value={noteText} onChange={(event) => setNoteText(event.target.value)} style={{ minWidth: 0, flex: 1 }} />
+              <button type="submit" className="spd-btn">Save note</button>
+              {floor.mapNotes?.some((n) => n.x === destination.x && n.y === destination.y) && <button type="button" className="spd-btn" onClick={() => { setNoteText(''); onMapNote(destination.x, destination.y, ''); }}>Remove</button>}
+            </form>}
+          </div>
+        );
+      })()}
+      {expanded && destination?.depth !== floor.depth && <div style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>Select an explored tile to preview the route.</div>}
       {(showLegend || expanded) && (
         <div
           style={{
@@ -476,6 +508,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           <span><b style={{ color: '#fb923c' }}>□</b> New Door</span>
           <span><b style={{ color: '#ef4444' }}>■</b> Foe</span>
           <span><b style={{ color: '#e879f9' }}>■</b> Elite</span>
+          <span><b style={{ color: '#fbbf24' }}>■</b> Reminder</span>
         </div>
       )}
       </div>

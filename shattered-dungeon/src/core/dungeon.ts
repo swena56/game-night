@@ -13,6 +13,7 @@ import {
   type GroundItem,
   type PuzzleData,
   type RoomRect,
+  type SconceData,
   type ShopItem,
   type ShrineData,
   type TileCell,
@@ -45,7 +46,7 @@ export const ALL_WANDS = [
 import { SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
-import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, REGION_META, rollChampionReward } from './content';
+import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
   addSecretShortcuts,
@@ -118,14 +119,16 @@ export function generateFloor(
   allocId: () => string,
   maxDepth = 25,
   perilous = false,
-  partySize = 1
+  partySize = 1,
+  /** Hearth-unlocked set pieces this run may draw (round 2 phase 4); none for daily and shared-seed runs. */
+  extraEncounters: readonly string[] = []
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -401,8 +404,33 @@ function generateBossFloor(
     bossDefeated: false,
     bossAwakened: false,
     torches,
+    sconces: bossArenaSconces(tiles, width, arena, allocId),
     seed: 0,
   };
+}
+
+/**
+ * Round 2 boss scripts: four lit sconces on the arena's side walls, a third of the way in from top and bottom. Vex
+ * snuffs them (relight them to pin him), and in Vaelor's eclipse they are the only light. No rng draws, so boss
+ * floors keep their seeds.
+ */
+function bossArenaSconces(tiles: TileCell[], width: number, arena: RoomRect, allocId: () => string): SconceData[] {
+  const out: SconceData[] = [];
+  for (const y of [arena.y + Math.floor(arena.h / 3), arena.y + arena.h - 1 - Math.floor(arena.h / 3)]) {
+    // left wall: first floor tile from the left; right wall: first from the right
+    for (const dir of [1, -1]) {
+      let x = dir === 1 ? arena.x - 1 : arena.x + arena.w;
+      for (let i = 0; i < arena.w + 2; i++, x += dir) {
+        const t = tiles[y * width + x];
+        const prev = tiles[y * width + x - dir];
+        if (t && t.type === TileType.Floor && t.roomId === arena.id && prev && prev.type === TileType.Wall) {
+          out.push({ id: allocId(), x: x - dir, y, fx: x, fy: y, lit: true, roomId: arena.id });
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 const DIRS_8_LOCAL: [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -414,7 +442,9 @@ function generateStandardFloor(
   allocId: () => string,
   perilous = false,
   partySize = 1,
-  floorSeed = 0
+  floorSeed = 0,
+  forcedModifier?: FloorModifier | null,
+  extraEncounters: readonly string[] = []
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -1031,8 +1061,9 @@ function generateStandardFloor(
         { tpl: 'potion_healing', price: 75 },
         { tpl: 'scroll_identify', price: 55 },
         { tpl: 'scroll_remove_curse', price: 65 },
-        { tpl: 'ration', price: 40 },
+        { tpl: 'oil_flask', price: 35 },
         { tpl: 'trail_jerky', price: 28 },
+        { tpl: 'ration', price: 30 },
         { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
         // Deal of the Floor: 40% off featured item (#2565)
         {
@@ -1223,9 +1254,14 @@ function generateStandardFloor(
     groundItems.push({ x: hPos.x, y: hPos.y, item: createItemFromTemplate('potion_healing', allocId()) });
   }
 
-  // Guaranteed classic-style regional progression loot
+  // Guaranteed regional progression loot: a flask of lamp oil per floor keeps the torch going (phase 2: was a ration)
   const foodPos = pickGroundTile();
-  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('ration', allocId()) });
+  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('oil_flask', allocId()) });
+  // ...and food keeps hunger in check (core/hunger.ts): a ration every other floor, a strip of jerky on the rest
+  if (depth > 1) {
+    const rPos = pickGroundTile();
+    groundItems.push({ x: rPos.x, y: rPos.y, item: createItemFromTemplate(depth % 2 === 0 ? 'ration' : 'trail_jerky', allocId()) });
+  }
 
   if (localDepth === 1 || localDepth === 2 || localDepth === 4) {
     const upPos = pickGroundTile();
@@ -1604,9 +1640,12 @@ function generateStandardFloor(
 
   // Optional Floor Modifier (~45% of non-boss floors, depth >= 2) (#2580)
   let modifier: FloorModifier | undefined;
-  // a perilous descent always lands on a twisted floor (#2585 item 6)
-  if (perilous || (depth >= 2 && rng.chance(0.45))) {
-    modifier = rng.pick(['flooded', 'darkness', 'swarm', 'treasure', 'haunted'] as const);
+  // a perilous descent always lands on a twisted floor (#2585 item 6). Gameplay depth phase 4: the twist is decided
+  // ahead by rollFloorModifier (so the stairs above can preview it); the old draws still run to keep the stream.
+  const rolledOld = perilous || (depth >= 2 && rng.chance(0.45));
+  if (rolledOld) rng.pick(['flooded', 'darkness', 'swarm', 'treasure', 'haunted'] as const);
+  modifier = forcedModifier === undefined ? undefined : forcedModifier ?? undefined;
+  if (modifier) {
     if (modifier === 'flooded') {
       for (let i = 0; i < tiles.length; i++) {
         if (tiles[i].type === TileType.Floor && tiles[i].roomId > 0 && rng.chance(0.35)) {
@@ -1706,6 +1745,7 @@ function generateStandardFloor(
     alcoves,
     allocId,
     table,
+    extraEncounters,
   });
 
   // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)
@@ -1988,9 +2028,59 @@ function generateStandardFloor(
     sconces: variety.sconces,
     explorer: variety.explorer,
     ambushes: variety.ambushes,
+    encounters: variety.encounters,
     rituals: variety.rituals,
     seed: 0,
   };
+}
+
+export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];
+
+/**
+ * Gameplay depth phase 4: a floor's twist, decided from its seed alone (its own RNG, not the layout's), so the stairs
+ * above can show where they lead. Calm descents get one ~45% of the time from depth 2; a perilous descent always gets
+ * one, and never the same as the calm way down would have.
+ */
+export function rollFloorModifier(floorSeed: number, depth: number, perilous: boolean): FloorModifier | undefined {
+  const prng = new SeededRNG((floorSeed ^ 0x7f4a11d) >>> 0);
+  const calmRoll = prng.next();
+  const calm = depth >= 2 && calmRoll < 0.45 ? FLOOR_MODIFIERS[prng.int(0, FLOOR_MODIFIERS.length - 1)] : undefined;
+  if (!perilous) return calm;
+  const pool = FLOOR_MODIFIERS.filter((m) => m !== calm);
+  return pool[prng.int(0, pool.length - 1)];
+}
+
+/** A way down from a floor and what waits below it. */
+export interface DescentPreview {
+  x: number;
+  y: number;
+  perilous: boolean;
+  /** the next floor is a boss chamber */
+  boss: boolean;
+  modifier?: FloorModifier;
+}
+
+/** Where each Stairs Down on this floor leads, given the seed the engine will build the next floor from. */
+export function descentPreviews(floor: DungeonFloor, nextSeed: number, maxDepth = 25): DescentPreview[] {
+  if (floor.depth >= maxDepth) return [];
+  const nextDepth = floor.depth + 1;
+  const boss = isBossDepth(nextDepth, maxDepth);
+  const out: DescentPreview[] = [
+    { x: floor.exit.x, y: floor.exit.y, perilous: false, boss, modifier: boss ? undefined : rollFloorModifier(nextSeed, nextDepth, false) },
+  ];
+  if (floor.perilousStairs) {
+    out.push({ x: floor.perilousStairs.x, y: floor.perilousStairs.y, perilous: true, boss: false, modifier: rollFloorModifier(nextSeed, nextDepth, true) });
+  }
+  return out;
+}
+
+/** One line for the log when a floor offers two ways down. */
+export function describeForks(ds: DescentPreview[]): string | null {
+  if (ds.length < 2) return null;
+  const name = (d: DescentPreview) => (d.boss ? '👑 a boss' : d.modifier ? `${FLOOR_MODIFIER_META[d.modifier].icon} ${FLOOR_MODIFIER_META[d.modifier].name}` : 'a plain floor');
+  const calm = ds.find((d) => !d.perilous);
+  const peril = ds.find((d) => d.perilous);
+  return `🔀 Two ways down here: the calm stairs lead to ${calm ? name(calm) : '?'}; the red, perilous stairs to ${peril ? name(peril) : '?'} with an elite and an Upgrade Scroll.`;
 }
 
 /** Depths that offer a second, perilous way down (#2585 item 6): every few floors, never next to a boss. */

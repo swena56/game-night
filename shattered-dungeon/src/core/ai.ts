@@ -1,4 +1,5 @@
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
+import { relicThorns, relicUnmovable } from './relics';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
 import type { SeededRNG } from './rng';
@@ -7,17 +8,30 @@ import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatu
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
 import { createEnemyFromTemplate, getEnemyAIRole } from './content';
-import { LIGHT_SHY } from './variety';
-import { litTiles } from './actions/delve';
+import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
+import { effectiveStance, noticeRange } from './light';
+import { isLit, litTiles } from './actions/delve';
+import { wardOf } from './encounters';
+import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
+import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type MoveBystander } from './enemyMoves';
 
 export interface EnemyTurnResult {
   timeSpent: number;
 }
 
+/** Round 2: damage step for regular foes from floor 16 on (PvE only). */
+export const LATE_FOE_DMG = 1.15;
+
 export interface EnemyTurnOptions {
+  /** Competitive matches keep all-or-nothing hits (gameplay depth phase 1 grazes are PvE only). */
+  noGraze?: boolean;
   enemyDmgMult?: number;
   phaseThreshold?: number;
   allocId?: () => string;
+  /** Competitive matches: foes keep their PvP tuning (no round 2 signature moves). */
+  competitive?: boolean;
+  /** Co-op: the other heroes a telegraphed move can also catch on its marked tiles. */
+  bystanders?: MoveBystander[];
 }
 
 /**
@@ -358,8 +372,12 @@ export function runEnemyTurn(
 ): EnemyTurnResult {
   if (enemy.hp <= 0) return { timeSpent: 1 };
 
-  // Paralysis skips turn
+  // Paralysis skips turn (and a stagger or stun breaks any wind-up)
   if (hasStatus(enemy.statuses, 'paralysis')) {
+    if (enemy.windup) {
+      enemy.windup = undefined;
+      cb.addLog(`${enemy.name}'s wind-up is broken!`, 'positive');
+    }
     return { timeSpent: 1 };
   }
 
@@ -379,8 +397,12 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
-  // Check Boss Phase 2 transition
-  if (enemy.isBoss) {
+  // Boss phases: round 2 scripted bosses go through three phases (each costs them a turn); matches keep the old two
+  const scripted = enemy.isBoss && !opts.competitive && isScriptedBoss(enemy.kind);
+  if (scripted) {
+    const phaseCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId };
+    if (advanceBossPhase(phaseCtx, opts.phaseThreshold)) return { timeSpent: 1 };
+  } else if (enemy.isBoss) {
     checkBossPhaseTransition(enemy, floor, hero, rng, events, cb, opts);
   }
 
@@ -392,18 +414,22 @@ export function runEnemyTurn(
   }
 
   const role = enemy.aiRole ?? getEnemyAIRole(enemy.kind);
-  const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  let dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const heroInvisible = hasStatus(hero.statuses, 'invisibility');
   // a blinded foe (Smoke Bomb, #2760) can't see the hero at any range
+  // the torch (phase 2): how far this foe can pick the hero out depends on the flame (and on standing in firelight);
+  // a foe already on the hunt keeps looking a little further
+  const lightRange = noticeRange(hero, isLit(floor, hero.x, hero.y), LIGHT_DRAWN.has(enemy.kind));
+  const spotRange = Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
   const rawCanSeeHero =
     !heroInvisible &&
     !hasStatus(enemy.statuses, 'blindness') &&
-    dist <= 8 &&
-    hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+    dist <= Math.max(spotRange, lightRange) &&
+    hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, Math.max(8, lightRange));
 
   // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
   let canSeeHero = rawCanSeeHero;
-  if (canSeeHero && enemy.aiState === 'sleeping' && hero.sneaking) {
+  if (canSeeHero && enemy.aiState === 'sleeping' && (hero.sneaking || effectiveStance(hero) === 'doused')) {
     const rogueBonus =
       hero.heroClass === 'rogue' ||
       hero.subclass === 'assassin' ||
@@ -474,8 +500,17 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
-  const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
-  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost;
+  const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 3 ? 1.3 : enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
+  // Round 2 balance: relics, weapon traits and upgrade edges make a late-game hero sturdier, so regular foes in the
+  // last two regions hit 15% harder to keep the careful-bot band where it was (docs/balance-report.md, 2026-12-12)
+  const lateStep = !opts.competitive && !enemy.isBoss && floor.depth >= 16 ? LATE_FOE_DMG : 1;
+  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep;
+
+  // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
+  if (scripted && enemy.aiState !== 'fleeing') {
+    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId });
+    if (res && !res.free) return res;
+  }
 
   // Telegraphed charge attacks (Mire Sovereign Pump-Up, Ironclad Colossus Overdrive, Sovereign Auric Nova, Evil Eye Deathgaze, Vaelor Cosmic Blast)
   if (
@@ -516,13 +551,14 @@ export function runEnemyTurn(
       releaseGas(floor, enemy.x, enemy.y, 2, 3);
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
-      const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, isPumpSmash: true, dmgMult });
+      const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, isPumpSmash: true, dmgMult });
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
         defenderId: hero.id,
         damage: outcome.damage,
         hit: outcome.hit,
+        graze: outcome.graze,
         surprise: false,
         crit: true,
         x: hero.x,
@@ -544,6 +580,40 @@ export function runEnemyTurn(
       cb.addLog(`${enemy.name} is momentarily off-balance! Counterattack now (+25% dmg)!`, 'positive');
     }
     return { timeSpent: 1 };
+  }
+
+  // Round 2 signature moves: a stored wind-up lands now on the tiles it marked; otherwise maybe start one
+  if (!opts.competitive) {
+    const moveCtx = { enemy, floor, hero, rng, events, cb, dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId };
+    if (enemy.windup) return resolveWindup(moveCtx);
+    const moved = tryFoeMove(moveCtx);
+    if (moved && !moved.free) return moved;
+    // a free move took no time: the foe fights on this turn from where things stand now (a beckon moved the hero)
+    if (moved?.free) dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  } else if (enemy.windup) {
+    enemy.windup = undefined;
+  }
+
+  // Round 2 set pieces: a guard holds the tile between the hero and its ward until the hero closes in
+  if (enemy.wardId && canSeeHero && dist > 1 && !hasStatus(enemy.statuses, 'charm') && enemy.aiState !== 'fleeing') {
+    const ward = wardOf(floor.enemies, enemy);
+    if (ward && chebyshev(ward.x, ward.y, hero.x, hero.y) > 1) {
+      const gx = ward.x + Math.sign(hero.x - ward.x);
+      const gy = ward.y + Math.sign(hero.y - ward.y);
+      if (enemy.x === gx && enemy.y === gy) {
+        if (enemy.kind === 'gaol_bulwark') {
+          enemy.facingX = Math.sign(hero.x - enemy.x);
+          enemy.facingY = Math.sign(hero.y - enemy.y);
+        }
+        return { timeSpent: 1 };
+      }
+      const occupied = buildOccupiedSet(floor, hero, enemy.id);
+      const gCell = getTile(floor, gx, gy);
+      if (gCell && isPassable(gCell.type, false) && !occupied.has(gy * floor.width + gx)) {
+        const path = findPath(floor, enemy.x, enemy.y, gx, gy, { occupied, avoidHazards: true });
+        if (path.length > 0 && path.length <= 6) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+      }
+    }
   }
 
   // Positional roles (#2585 item 3): bulwark facing, burrower, summoner, healer
@@ -577,7 +647,7 @@ export function runEnemyTurn(
 
   if (canSeeHero && dist > 1 && dist <= 6 && !hasStatus(enemy.statuses, 'charm')) {
     // Evil Eye / Vaelor start charging Deathgaze / Cosmic Blast from range!
-    if ((enemy.kind === 'evil_eye' || enemy.kind === 'vaelor') && rng.chance(0.35)) {
+    if ((enemy.kind === 'evil_eye' || (enemy.kind === 'vaelor' && !scripted)) && rng.chance(0.35)) {
       enemy.pumpedUp = 1;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
       cb.addLog(`${enemy.name} begins charging a deadly beam! Break line of sight!`, 'boss');
@@ -585,7 +655,7 @@ export function runEnemyTurn(
     }
 
     // Chain Grovekeeper (prison_guard) chain-pull!
-    if (enemy.kind === 'prison_guard' && dist <= 4 && enemy.oozeCooldown <= 0 && rng.chance(0.5)) {
+    if (enemy.kind === 'prison_guard' && dist <= 4 && enemy.oozeCooldown <= 0 && !relicUnmovable(hero) && rng.chance(0.5)) {
       enemy.oozeCooldown = 6;
       const pullX = enemy.x + Math.sign(hero.x - enemy.x);
       const pullY = enemy.y + Math.sign(hero.y - enemy.y);
@@ -616,7 +686,7 @@ export function runEnemyTurn(
             color: '#39ff14',
             style: 'corruption',
           });
-          const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, dmgMult: dmgMult * 0.85 });
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * 0.85 });
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
@@ -628,7 +698,7 @@ export function runEnemyTurn(
         }
       } else {
         // Vex teleports across the boss arena dynamically using the boss RoomRect!
-        if (enemy.kind === 'razor_phantom' && rng.chance(0.32)) {
+        if (enemy.kind === 'razor_phantom' && !scripted && rng.chance(0.32)) {
           const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
           const minX = bossRoom ? bossRoom.x + 1 : 6;
           const maxX = bossRoom ? bossRoom.x + bossRoom.w - 2 : 20;
@@ -675,22 +745,24 @@ export function runEnemyTurn(
             color: boltColor,
             style: boltStyle,
           });
-          const outcome = resolveEnemyAttack(enemy, hero, rng, { floor,
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, enemy.name);
-            if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
+            if (outcome.graze) {
+              // grazed by the shot: no rider effect
+            } else if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
               applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
             } else if (enemy.kind === 'scorpio') {
               applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
-            } else if (enemy.kind === 'chain_binder' && enemy.oozeCooldown <= 0 && !hasStatus(hero.statuses, 'rooted')) {
+            } else if (enemy.kind === 'chain_binder' && enemy.oozeCooldown <= 0 && !hasStatus(hero.statuses, 'rooted') && !relicUnmovable(hero)) {
               // phase 7 audit: it re-rooted on every hit, a lock the tooltip's "close in fast" couldn't beat
               applyStatus(hero.statuses, 'rooted', 2, 1, enemy.name);
               enemy.oozeCooldown = 3;
               cb.addLog(`${enemy.name}'s chain wraps your legs: you're rooted for 2 turns!`, 'danger');
             }
-            cb.addLog(`${enemy.name} hits you from afar for ${outcome.damage} damage!`, 'combat');
+            cb.addLog(`${enemy.name} ${outcome.graze ? 'grazes you from afar' : 'hits you from afar'} for ${outcome.damage} damage!`, 'combat');
           } else {
             cb.addLog(`You dodged ${enemy.name}'s ranged shot.`, 'info');
           }
@@ -712,7 +784,7 @@ export function runEnemyTurn(
       enemy.kind === 'mire_sovereign' ||
       enemy.kind === 'ironclad_colossus' ||
       (enemy.kind === 'sovereign_auric' && (enemy.bossPhase ?? 1) >= 2);
-    if (canCharge && enemy.pumpedUp === 0 && rng.chance(0.32)) {
+    if (canCharge && !scripted && enemy.pumpedUp === 0 && rng.chance(0.32)) {
       enemy.pumpedUp = 1;
       events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1 });
       cb.addLog(
@@ -726,13 +798,15 @@ export function runEnemyTurn(
       return { timeSpent: 1 };
     }
 
-    const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, dmgMult });
+    const meleeMult = opts.competitive ? 1 : swarmMult(enemy, floor, hero);
+    const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * meleeMult });
     events.emit({
       type: 'attack',
       attackerId: enemy.id,
       defenderId: hero.id,
       damage: outcome.damage,
       hit: outcome.hit,
+      graze: outcome.graze,
       surprise: false,
       crit: outcome.crit,
       x: hero.x,
@@ -744,12 +818,17 @@ export function runEnemyTurn(
     } else {
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
+        // round 2: Thorned Vow bites back
+        const thorns = opts.competitive ? 0 : relicThorns(hero, floor.depth);
+        if (thorns > 0 && enemy.hp > 0) cb.damageEnemy(enemy, thorns, 'Thorned Vow');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
           applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');
           cb.addLog(`🔥 Your Ember Censer sets ${enemy.name} alight!`, 'combat');
         }
-        if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
+        if (outcome.graze) {
+          // a graze only clips: no bite, venom, charm or theft rides on it
+        } else if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
           const heal = Math.max(1, Math.round(outcome.damage * 0.5));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
           events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
@@ -759,6 +838,8 @@ export function runEnemyTurn(
           applyStatus(hero.statuses, 'charm', 4, 1, enemy.name);
         } else if (enemy.kind === 'burning_fist') {
           applyStatus(hero.statuses, 'burning', 4, 2, enemy.name);
+        } else if (enemy.kind === 'thief' && !opts.competitive) {
+          thiefSteal(enemy, hero, rng, cb, opts.allocId);
         } else if (enemy.kind === 'thief' && hero.gold > 0) {
           const stolen = Math.min(hero.gold, rng.int(10, 25));
           hero.gold -= stolen;
@@ -1347,6 +1428,12 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
     if ((enemy.recoveryTurns ?? 0) > 0) continue;
     if (hasStatus(enemy.statuses, 'paralysis') || hasStatus(enemy.statuses, 'charm')) continue;
 
+    // Round 2 signature moves: the wind-up lands on exactly these tiles next turn
+    if (enemy.windup) {
+      for (const t of enemy.windup.tiles) put(t.x, t.y, 'aoe', 'critical', enemy.id);
+      continue;
+    }
+
     const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
     const canSeeHero = !heroInvisible && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
 
@@ -1412,35 +1499,60 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
   return Array.from(byKey.values());
 }
 
+/** What a foe means to do next, for the board pips and the inspect card (gameplay depth phase 1). */
+export type EnemyIntentKind = 'ally' | 'stunned' | 'recover' | 'sleep' | 'flee' | 'charge' | 'windup' | 'melee' | 'ranged' | 'pull' | 'search' | 'hunt' | 'wander';
+
+export interface EnemyIntent {
+  kind: EnemyIntentKind;
+  label: string;
+}
+
+/**
+ * Next-turn intent for one foe, from the given hero's point of view. Pure rules, no randomness, so the board pip,
+ * the inspect card and the bots all agree.
+ */
+export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): EnemyIntent {
+  if (enemy.isAlly) return { kind: 'ally', label: `🤝 Allied (${enemy.allyTurnsLeft ?? 0} turns left)` };
+  if (hasStatus(enemy.statuses, 'paralysis')) {
+    const staggered = enemy.statuses.some((s) => s.kind === 'paralysis' && s.source === 'stagger');
+    return { kind: 'stunned', label: staggered ? '💫 Staggered — hit it now for +30%!' : 'Paralyzed (skipping turn)' };
+  }
+  if (hasStatus(enemy.statuses, 'rooted')) return { kind: 'stunned', label: 'Rooted (unable to move)' };
+  if (hasStatus(enemy.statuses, 'charm')) return { kind: 'stunned', label: 'Charmed (docile)' };
+  if ((enemy.recoveryTurns ?? 0) > 0) return { kind: 'recover', label: '😮‍💨 Recovering — counterattack for +25% dmg!' };
+  if (enemy.aiState === 'sleeping') return { kind: 'sleep', label: 'Sleeping — sneak attack ready' };
+  if (enemy.windup) {
+    const info = foeMoveInfo(enemy.kind);
+    const name = enemy.windup.name ?? info?.name ?? 'Wind-up';
+    const icon = enemy.windup.icon ?? info?.icon ?? '⚠️';
+    return { kind: 'windup', label: `${icon} ${name} next turn: get off the marked tiles!` };
+  }
+  if (enemy.aiState === 'fleeing') return { kind: 'flee', label: 'Fleeing from you' };
+  if (enemy.pumpedUp >= 2) {
+    return {
+      kind: 'charge',
+      label: enemy.kind === 'evil_eye' || enemy.kind === 'vaelor' ? '⚡ FIRING DEATH BEAM NEXT TURN!' : '💥 UNLEASHING SLAM NEXT TURN!',
+    };
+  }
+  if (enemy.pumpedUp === 1) {
+    return {
+      kind: 'charge',
+      label: enemy.kind === 'evil_eye' || enemy.kind === 'vaelor' ? '⚠️ Charging beam — break LOS!' : '⚠️ Charging area slam — step back!',
+    };
+  }
+  const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+  if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
+  if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
+  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
+  if (enemy.aiState === 'investigating') return { kind: 'search', label: '❓ Investigating noise' };
+  if (enemy.aiState === 'hunting') return { kind: 'hunt', label: '🎯 Hunting — closing distance' };
+  return { kind: 'wander', label: '🚶 Wandering' };
+}
+
 /**
  * Human-readable next-turn intent label for the Enemy Inspect Card.
  */
 export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Hero): string {
-  if (enemy.isAlly) {
-    return `🤝 Allied (${enemy.allyTurnsLeft ?? 0} turns left)`;
-  }
-  if (hasStatus(enemy.statuses, 'paralysis')) return 'Paralyzed (skipping turn)';
-  if (hasStatus(enemy.statuses, 'rooted')) return 'Rooted (unable to move)';
-  if (hasStatus(enemy.statuses, 'charm')) return 'Charmed (docile)';
-  if ((enemy.recoveryTurns ?? 0) > 0) return '😮‍💨 Recovering — counterattack for +25% dmg!';
-  if (enemy.aiState === 'sleeping') return 'Sleeping — sneak attack ready';
-  if (enemy.aiState === 'fleeing') return 'Fleeing from you';
-  if (enemy.pumpedUp >= 2) {
-    return enemy.kind === 'evil_eye' || enemy.kind === 'vaelor'
-      ? '⚡ FIRING DEATH BEAM NEXT TURN!'
-      : '💥 UNLEASHING SLAM NEXT TURN!';
-  }
-  if (enemy.pumpedUp === 1) {
-    return enemy.kind === 'evil_eye' || enemy.kind === 'vaelor'
-      ? '⚠️ Charging beam — break LOS!'
-      : '⚠️ Charging area slam — step back!';
-  }
-  const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
-  const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
-  if (canSeeHero && dist === 1) return '⚔️ Will strike you in melee';
-  if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return '🏹 Will fire ranged attack';
-  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return '⛓️ Ready to chain-pull you';
-  if (enemy.aiState === 'investigating') return '❓ Investigating noise';
-  if (enemy.aiState === 'hunting') return '🎯 Hunting — closing distance';
-  return '🚶 Wandering';
+  return getEnemyIntent(enemy, floor, hero).label;
 }

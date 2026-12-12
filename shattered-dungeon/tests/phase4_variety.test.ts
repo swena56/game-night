@@ -102,9 +102,9 @@ describe('Phase 4: procedural variety', () => {
           expect(e.aiState, `${tag}: ${e.name} awake by the entrance`).toBe('sleeping');
         }
       }
-      // food on every floor
-      const food = f.groundItems.filter((g) => ['ration', 'trail_jerky', 'pasty'].includes(g.item.templateId)).length;
-      expect(food, `${tag}: food`).toBeGreaterThan(0);
+      // lamp oil on every floor (gameplay depth phase 2: the torch replaced hunger, so oil is the guaranteed find)
+      const food = f.groundItems.filter((g) => ['oil_flask', 'oil_flask_large'].includes(g.item.templateId)).length;
+      expect(food, `${tag}: lamp oil`).toBeGreaterThan(0);
       // patrol routes are walkable
       for (const e of f.enemies) {
         for (const p of e.patrol ?? []) expect(isPassable(f.tiles[key(f, p.x, p.y)].type), `${tag}: patrol point`).toBe(true);

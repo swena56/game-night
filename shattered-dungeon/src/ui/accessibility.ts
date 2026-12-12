@@ -224,6 +224,21 @@ export function getActionUnavailableReason(
  */
 export const RULES_REFERENCE: RuleEntry[] = [
   {
+    id: 'timing', category: 'Basics', title: 'Action Timing',
+    body: 'Moving, attacking, waiting and using items advance time. Enemies can act between your actions; a slower attack can give them more time to respond. Opening menus and inspecting do not spend a turn.',
+    keywords: ['turn', 'time', 'speed', 'delay', 'wait'],
+  },
+  {
+    id: 'statuses', category: 'Survival', title: 'Status Effects',
+    body: 'Status icons show ongoing effects and how long they last. Poison and bleeding deal damage over time; other effects can hinder movement or attacks. Inspect an effect for its description and remaining duration.',
+    keywords: ['status', 'poison', 'bleeding', 'duration', 'damage'],
+  },
+  {
+    id: 'items', category: 'Basics', title: 'Equipping, Using & Throwing',
+    body: 'Equip weapons and armor to gain their benefits. Use consumables to apply their effect, or select Throw to aim an item at a tile. A throw and using an item can have different effects.',
+    keywords: ['equip', 'equipment', 'use', 'consume', 'throw', 'inventory', 'item'],
+  },
+  {
     id: 'movement',
     category: 'Basics',
     title: 'Movement & Auto-Walk',
@@ -234,7 +249,7 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'combat',
     category: 'Combat',
     title: 'Melee, Surprise Attacks & Weapon Arts',
-    body: 'Bump into an enemy to attack. Attacking through a doorway or from stealth triggers a guaranteed surprise hit. Weapon Arts charge through combat and unleash special patterns.',
+    body: 'Bump into an enemy to attack. Surprise hits are guaranteed against unaware foes, from invisibility, from tall grass or when the foe stands in an open doorway. An adjacent ally flanks for +20% damage; pinned or staggered foes give an opening for +30%. Kick foes into a wall, door or another foe to stagger them. A foe recovering after a missed wind-up takes +25% damage. Talents can improve these bonuses. Weapon Arts charge through combat and unleash special patterns.',
     keywords: ['attack', 'melee', 'surprise', 'stealth', 'door', 'weapon art', 'crit'],
   },
   {
@@ -254,9 +269,9 @@ export const RULES_REFERENCE: RuleEntry[] = [
   {
     id: 'hunger',
     category: 'Survival',
-    title: 'Hunger & Healing',
-    body: 'Hunger increases as you take turns. Eat rations when hungry to keep natural regeneration active. Use dew, healing potions, or shrines when low on HP.',
-    keywords: ['hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
+    title: 'Your Torch, Hunger & Healing',
+    body: 'Your torch burns oil every turn: Bright (see far, seen far), Low (half the oil, shorter sight) or Doused (no oil, sight 2, foes must come close to notice you, surprise blows hit harder). Tap the torch chip or press T to switch. Pour lamp oil or bump a cold wall sconce to refuel. When it gutters out you fight worse and the dark slowly hurts you. Hunger grows more slowly and never kills: Hungry stops your wounds mending on their own, Starving makes your blows softer and your charges slower. Food fills you and heals. Resting doused slows hunger; a guttered torch speeds it. Short on oil? Any food can be rendered into oil from your bag instead of eaten.',
+    keywords: ['torch', 'oil', 'light', 'dark', 'hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
   },
   {
     id: 'coop',

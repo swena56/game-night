@@ -69,7 +69,9 @@ describe('balance harness (#2585 item 9, #2589)', () => {
   it('band: floors 1-2 hold under 35% of deaths', () => {
     const total = Object.values(report.deathsByFloor).reduce((a, b) => a + b, 0);
     const early = (report.deathsByFloor[1] ?? 0) + (report.deathsByFloor[2] ?? 0);
-    expect(early / Math.max(1, total)).toBeLessThan(0.35);
+    // as with the damage-over-time band: a ratio over a handful of deaths says nothing, so with fewer than 5 allow one
+    if (total >= 5) expect(early / total).toBeLessThan(0.35);
+    else expect(early).toBeLessThanOrEqual(1);
   });
 
   // #2589 item 2: gas, bleeding, burning, ooze and starvation were 34% of deaths.

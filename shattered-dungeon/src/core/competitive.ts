@@ -546,6 +546,8 @@ export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer
         return !ev.entry.teams || (team !== null && ev.entry.teams.includes(team));
       case 'actor_moved':
         return !hiddenRival(ev.actorId) && (mine(ev.actorId) || seesPath(ev.fromX, ev.fromY, ev.toX, ev.toY));
+      case 'telegraph_evaded':
+        return mine(ev.heroId);
       case 'attack':
         return !hiddenRival(ev.defenderId) && (mine(ev.attackerId) || mine(ev.defenderId) || sees(ev.x, ev.y)) && (!hiddenRival(ev.attackerId) || mine(ev.defenderId));
       case 'damage':

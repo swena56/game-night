@@ -9,7 +9,7 @@ const LOOKS: Record<StatusKind, StatusShape> = {
   burning: 'flame', poison: 'drop', corrosion: 'thorn', bleeding: 'drop', paralysis: 'bolt',
   slow: 'diamond', crippled: 'diamond', healing: 'cross', shielding: 'ward', magic_immunity: 'ward',
   barkskin: 'ward', invisibility: 'wisp', levitation: 'wisp', terror: 'thorn', blindness: 'thorn',
-  weakness: 'thorn', vulnerable: 'thorn', charm: 'wisp', haste: 'bolt', rooted: 'thorn',
+  weakness: 'thorn', vulnerable: 'thorn', charm: 'wisp', haste: 'bolt', rooted: 'thorn', rallied: 'bolt',
 };
 
 /** Conditions supported by the shared gameplay marker renderer. */
@@ -63,7 +63,8 @@ export function updateStatusMarks(root: THREE.Object3D, statuses: readonly Statu
     const x = Math.cos(angle) * 0.39, z = Math.sin(angle) * 0.39;
     const color = new THREE.Color(marks[i].color);
     for (const triangle of triangles[marks[i].shape]) for (let v = 0; v < 3; v++) {
-      positions.push(x + triangle[v * 2] * 0.075, 0.065, z + triangle[v * 2 + 1] * 0.075);
+      // Float the glyphs around the body, leaving the tile surface clear for hazards.
+      positions.push(x + triangle[v * 2] * 0.075, 0.72, z + triangle[v * 2 + 1] * 0.075);
       colors.push(color.r, color.g, color.b);
     }
   }

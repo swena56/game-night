@@ -18,6 +18,7 @@
  */
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getEnemyAIRole } from './content';
 import { SeededRNG } from './rng';
+import { ENCOUNTER_CHANCE, encounterPool, encounterRng } from './encounters';
 import {
   DIRS_4,
   TileType,
@@ -734,6 +735,8 @@ export interface VarietyCtx extends Grid {
   allocId: () => string;
   /** The floor's spawn table. */
   table: { item: EnemyKind; weight: number }[];
+  /** Round 2: unlocked extra set pieces (phase 4 Hearth); empty for daily/shared runs. */
+  extraEncounters?: readonly string[];
 }
 
 export interface VarietyResult {
@@ -741,6 +744,7 @@ export interface VarietyResult {
   explorer?: ExplorerData;
   ambushes: { roomId: number; sprung: boolean; clued: boolean }[];
   rituals: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
+  encounters: { id: string; roomId: number; clued: boolean }[];
 }
 
 const GEAR_POOLS: Record<RegionId, string[]> = {
@@ -770,7 +774,7 @@ const RARE_POOL = [
 export function populateVariety(ctx: VarietyCtx): VarietyResult {
   const { vrng, rooms, region } = ctx;
   const p = REGION_PROFILE[region];
-  const res: VarietyResult = { sconces: [], ambushes: [], rituals: [] };
+  const res: VarietyResult = { sconces: [], ambushes: [], rituals: [], encounters: [] };
   const key = (x: number, y: number) => `${x},${y}`;
   const free = (x: number, y: number) => {
     const c = ctx.tiles[idx(ctx, x, y)];
@@ -1012,7 +1016,7 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
         items: [a.hidden ? rare(1) : vrng.chance(0.5) ? gear(0) : rare(0), createItemFromTemplate('gold', ctx.allocId(), { quantity: vrng.int(20, 60) })],
       });
     } else {
-      const tpl = vrng.pick(['potion_healing', 'ration', 'scroll_upgrade', 'stone_blink', 'potion_haste', 'trail_jerky']);
+      const tpl = vrng.pick(['potion_healing', 'oil_flask', 'scroll_upgrade', 'stone_blink', 'potion_haste', 'trail_jerky']);
       ctx.groundItems.push({ x: a.nook.x, y: a.nook.y, item: createItemFromTemplate(tpl, ctx.allocId()) });
     }
   }
@@ -1138,6 +1142,70 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
         cursed: true,
         items: [rare(2), createItemFromTemplate('gold', ctx.allocId(), { quantity: vrng.int(60, 120) })],
       });
+    }
+  }
+
+  // Round 2 set pieces: a designed group whose moves work together. Rolled from a forked generator so the rest of
+  // the floor is unchanged, and paid for by removing as many ordinary wanderers far from it.
+  {
+    const erng = encounterRng(vrng);
+    const roll = erng.chance(ENCOUNTER_CHANCE);
+    const pool = encounterPool(region, ctx.extraEncounters ?? []);
+    if (ctx.depth >= 2 && roll && pool.length && !rooms.some((r) => r.kind === 'boss')) {
+      const def = erng.pick(pool);
+      const taken = new Set(res.ambushes.map((a) => a.roomId));
+      const cand = rooms.filter(
+        (r) => eligible(r, 10) && r.w >= 5 && r.h >= 5 && !taken.has(r.id) && r.feature !== 'nest' && r.feature !== 'crypt'
+      );
+      const r = cand.length ? erng.pick(cand) : undefined;
+      const c = r ? centerOf(r) : undefined;
+      const spots = r && c ? interior(r).sort((a, b) => cheb(a.x, a.y, c.x, c.y) - cheb(b.x, b.y, c.x, c.y)) : [];
+      const members = [...def.members];
+      // a bigger party meets a bigger group: more of the plain members
+      const plain = def.members.filter((m) => !m.role);
+      for (let i = 0; i < partyExtra && plain.length; i++) members.push(plain[i % plain.length]);
+      if (r && spots.length >= members.length) {
+        const route = def.stance === 'patrol' ? routeFrom(r) : [];
+        const group: Enemy[] = [];
+        // the ward takes the most central spot, the guard the next
+        const ordered = [...members].sort((a, b) => (a.role === 'ward' ? -2 : a.role === 'guard' ? -1 : 0) - (b.role === 'ward' ? -2 : b.role === 'guard' ? -1 : 0));
+        ordered.forEach((m, i) => {
+          const e = spawn(m.kind, spots[i].x, spots[i].y, def.stance === 'sleeping' ? 'sleeping' : 'wandering');
+          e.encounterId = def.id;
+          if (def.stance === 'post') {
+            e.guardX = e.x;
+            e.guardY = e.y;
+          } else if (route.length >= 2) {
+            e.patrol = route;
+            e.patrolIdx = 1;
+          }
+          group.push(e);
+        });
+        const ward = group.find((e, i) => ordered[i].role === 'ward');
+        if (ward) group.forEach((e, i) => ordered[i].role === 'guard' && (e.wardId = ward.id));
+        if (def.dark) r.dark = true;
+        res.encounters.push({ id: def.id, roomId: r.id, clued: false });
+        // most of the floor's danger budget is kept: drop a third as many plain wanderers far from the set piece
+        // (measured 2026-12-12: dropping one for one made floors easier, as a sleeping or posted group is easier to
+        // pick apart than the same foes wandering)
+        const spare = ctx.enemies.filter(
+          (e) =>
+            !e.isBoss &&
+            !e.encounterId &&
+            e.ambushRoom === undefined &&
+            e.guardX === undefined &&
+            !e.patrol &&
+            !e.carriedItems?.length &&
+            c !== undefined &&
+            cheb(e.x, e.y, c.x, c.y) >= 12
+        );
+        erng.shuffle(spare);
+        for (const e of spare.slice(0, Math.floor(group.length / 3))) {
+          const i = ctx.enemies.indexOf(e);
+          if (i >= 0) ctx.enemies.splice(i, 1);
+          ctx.usedCoords.delete(key(e.x, e.y));
+        }
+      }
     }
   }
 

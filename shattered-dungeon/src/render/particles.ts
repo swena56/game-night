@@ -14,7 +14,7 @@ export interface ParticleMotion {
   /** Expanding particles suit smoke; the default shrinks like an ember. */
   sizeCurve?: 'shrink' | 'expand';
   /** Screen-space silhouette, still rendered in the same batched draw. */
-  shape?: 'soft' | 'shard' | 'spark' | 'drop';
+  shape?: 'soft' | 'shard' | 'spark' | 'drop' | 'chip' | 'splinter';
 }
 
 export class ParticlePool {
@@ -75,9 +75,16 @@ export class ParticlePool {
             // Fine cross-shaped glint rather than a round flash.
             float crossShape = min(max(d.x * 2.8, d.y), max(d.y * 2.8, d.x));
             a = 1.0 - smoothstep(0.45, 1.0, crossShape);
-          } else if (vShape > 2.5) {
+          } else if (vShape > 2.5 && vShape < 3.5) {
             // Narrow droplets read differently from smoke at small scales.
             a = 1.0 - smoothstep(0.5, 1.0, length(vec2(d.x * 1.6, d.y * 0.8)));
+          }
+          else if (vShape > 3.5 && vShape < 4.5) {
+            // Broad, uneven stone chip.
+            a = 1.0 - smoothstep(0.75, 0.95, max(d.x * 0.9, d.y * 1.1));
+          } else if (vShape > 4.5) {
+            // Long, thin wood splinter.
+            a = 1.0 - smoothstep(0.65, 0.95, max(d.x * 3.0, d.y));
           }
           float core = 1.0 - smoothstep(0.0, 0.42, radius);
           gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.2), a * vAlpha);
@@ -150,7 +157,7 @@ export class ParticlePool {
     this.baseAlpha[i] = opacity;
     this.turbulence[i] = motion?.turbulence ?? 0;
     this.expanding[i] = motion?.sizeCurve === 'expand' ? 1 : 0;
-    this.shape[i] = motion?.shape === 'shard' ? 1 : motion?.shape === 'spark' ? 2 : motion?.shape === 'drop' ? 3 : 0;
+    this.shape[i] = motion?.shape === 'shard' ? 1 : motion?.shape === 'spark' ? 2 : motion?.shape === 'drop' ? 3 : motion?.shape === 'chip' ? 4 : motion?.shape === 'splinter' ? 5 : 0;
     this.age[i] = 0;
     this.life[i] = life;
     this.grav[i] = gravity;

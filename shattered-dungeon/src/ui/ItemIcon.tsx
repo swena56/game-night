@@ -294,6 +294,15 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
           </>
         );
 
+      case 'fuel':
+        return (
+          <>
+            <rect x="13" y="4" width="6" height="4" rx="1" fill="#78716c" stroke="#1e1b16" strokeWidth="1" />
+            <path d="M12 8 L20 8 L20 11 C24 13 25 17 25 21 C25 26 21 29 16 29 C11 29 7 26 7 21 C7 17 8 13 12 11 Z" fill="#fde68a" fillOpacity="0.3" stroke="#e7e5e4" strokeWidth="1.5" />
+            <path d="M8.6 19 C11 18 21 18 23.4 19 C24 24 21 27.5 16 27.5 C11 27.5 8 24 8.6 19 Z" fill={item.templateId === 'oil_flask_large' ? '#fbbf24' : '#f59e0b'} />
+          </>
+        );
+
       case 'food':
         if (item.templateId === 'trail_jerky') {
           return (
@@ -422,6 +431,7 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
     if (item.templateId.startsWith('stone_')) return { label: 'Use Runestone', icon: '', iconName: 'spark', kind: 'use' };
     return { label: 'Read Scroll', icon: '', iconName: 'journal', kind: 'use' };
   }
+  if (item.category === 'fuel') return { label: 'Refuel Torch', icon: '', iconName: 'oil', kind: 'use' };
   if (item.category === 'food') return { label: 'Eat Food', icon: '', iconName: 'food', kind: 'use' };
   if (item.category === 'seed') return { label: 'Plant / Use Seed', icon: '', iconName: 'spark', kind: 'use' };
   if (item.category === 'thrown') return { label: 'Throw', icon: '', iconName: 'target', kind: 'throw' };
@@ -441,6 +451,7 @@ export function getCategoryDisplayLabel(item: Item): string {
     case 'potion': return 'Potion';
     case 'scroll': return 'Scroll';
     case 'food': return 'Food';
+    case 'fuel': return 'Torch Fuel';
     case 'seed': return 'Seed';
     case 'thrown': return 'Thrown';
     case 'key': return 'Key';

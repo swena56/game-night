@@ -1,0 +1,313 @@
+/**
+ * Gameplay depth phase 3: talent paths. Each class has three paths; a path's first tier is the class talent it already
+ * had (3 ranks, its old effects unchanged), and tiers 2 and 3 are one-rank nodes that change how you play. Keystones
+ * at levels 6 and 12 are a choice of two, the same for every class, and both lean on the torch.
+ *
+ * The draft still offers three picks per level, but only nodes whose path is open: tier N needs a rank in tier N-1.
+ * Every effect is a pure rule here or a small hook in shared code (combat, light, tactics, food), so solo and co-op
+ * play the same.
+ */
+import { weaponFamily } from './loot';
+import { hasRelic, relicRegenMult } from './relics';
+import type { Hero, HeroClass } from './types';
+
+export interface PathNodeDef {
+  id: string;
+  name: string;
+  desc: string;
+}
+
+export interface TalentPathDef {
+  id: string;
+  name: string;
+  blurb: string;
+  /** tier 1 (an existing class talent id, 3 ranks), tier 2, tier 3 (1 rank each) */
+  tiers: [string, PathNodeDef, PathNodeDef];
+}
+
+export interface KeystoneDef extends PathNodeDef {
+  level: 6 | 12;
+}
+
+const P = (id: string, name: string, desc: string): PathNodeDef => ({ id, name, desc });
+
+export const CLASS_PATHS: Record<HeroClass, TalentPathDef[]> = {
+  warrior: [
+    { id: 'bulwark', name: 'Bulwark', blurb: 'Hold the line behind the sigil.', tiers: ['warrior_iron_will',
+      P('war_shield_bash', 'Shield Bash', 'A kick that staggers a foe also gives you +2 shielding.'),
+      P('war_unbroken', 'Unbroken', 'Near misses never hurt you while your Aegis Sigil is at full shielding.')] },
+    { id: 'breaker', name: 'Breaker', blurb: 'Put foes into walls, then punish them.', tiers: ['warrior_arms_mastery',
+      P('war_wallbreaker', 'Wallbreaker', 'Your kick slams (into walls, doors or other foes) deal double damage.'),
+      P('war_punish', 'Punish', 'Your opening bonus on pinned or staggered foes is +60% instead of +30%.')] },
+    { id: 'ember_oath', name: 'Ember Oath', blurb: 'A bright flame feeds the sigil.', tiers: ['warrior_hearty_meal',
+      P('war_ember_oath', 'Ember Oath', 'While your torch burns Bright, your Aegis Sigil recharges twice as fast.'),
+      P('war_bonfire', 'Bonfire Heart', 'Kindling a sconce refills your shielding and gives +50 more oil.')] },
+  ],
+  mage: [
+    { id: 'pyre', name: 'Pyre', blurb: 'Fire on fire.', tiers: ['mage_arms_mastery',
+      P('mage_pyre', 'Pyre', 'Your melee and thrown hits on burning foes deal +3 damage.'),
+      P('mage_kindler', 'Kindler', 'While Bright, your melee and thrown hits have a 15% chance to set foes alight.')] },
+    { id: 'ward', name: 'Ward', blurb: 'Barriers born of timing.', tiers: ['mage_iron_will',
+      P('mage_glimmer', 'Glimmer Ward', 'Staggering a foe with a kick gives you +2 shielding.'),
+      P('mage_frostbind', 'Frostbind', 'Slowed or chilled foes can never graze you: their near misses miss.')] },
+    { id: 'hearth', name: 'Hearth', blurb: 'Make the oil last.', tiers: ['mage_hearty_meal',
+      P('mage_lamp_sense', 'Lamp Sense', 'A Low torch burns only a quarter as fast as Bright.'),
+      P('mage_starlit', 'Starlit', 'With the torch doused you still see 3 tiles.')] },
+  ],
+  rogue: [
+    { id: 'gloomwalker', name: 'Gloomwalker', blurb: 'Own the dark.', tiers: ['rogue_iron_will',
+      P('rogue_gloomwalk', 'Gloomwalker', 'Doused and out of firelight, foes notice you only when right beside you.'),
+      P('rogue_from_dark', 'From the Dark', 'Surprise blows while doused deal +50% instead of +25%.')] },
+    { id: 'knifework', name: 'Knifework', blurb: 'Steel that flies.', tiers: ['rogue_arms_mastery',
+      P('rogue_flick', 'Flick', 'Thrown weapons deal +3 damage.'),
+      P('rogue_opening_cut', 'Opening Cut', 'Surprise hits leave the foe bleeding.')] },
+    { id: 'cutpurse', name: 'Cutpurse', blurb: 'Live off the dungeon.', tiers: ['rogue_hearty_meal',
+      P('rogue_scavenger', 'Scavenger', 'Kindling a sconce gives you double oil.'),
+      P('rogue_nimble', 'Nimble', '+3 dodge while your torch is not Bright.')] },
+  ],
+  huntress: [
+    { id: 'deadeye', name: 'Deadeye', blurb: 'See it, hit it.', tiers: ['huntress_arms_mastery',
+      P('hunt_lit_mark', 'Marked by Light', 'While Bright, your attacks are 15% more accurate.'),
+      P('hunt_patience', "Hunter's Patience", 'Your opening bonus on pinned or staggered foes is +60% instead of +30%.')] },
+    { id: 'grove', name: 'Grove', blurb: 'Tough as old roots.', tiers: ['huntress_iron_will',
+      P('hunt_thick_hide', 'Thick Hide', '+1 to both ends of your armour roll.'),
+      P('hunt_regrowth', 'Regrowth', 'You regenerate health every 6 turns instead of every 10.')] },
+    { id: 'forager', name: 'Forager', blurb: 'Nothing goes to waste.', tiers: ['huntress_hearty_meal',
+      P('hunt_tallow', 'Tallow Render', 'Eating food also adds 60 oil to your torch.'),
+      P('hunt_keen_nose', 'Keen Nose', 'A Low torch still lets you see as far as Bright.')] },
+  ],
+  duelist: [
+    { id: 'riposte', name: 'Riposte', blurb: 'Make them pay for missing.', tiers: ['duelist_iron_will',
+      P('duel_riposte', 'Riposte', 'Near misses against you deal nothing and give you +2 shielding.'),
+      P('duel_poise', 'Poise', '+3 dodge while at most one foe stands next to you.')] },
+    { id: 'tempo', name: 'Tempo', blurb: 'Keep the arts flowing.', tiers: ['duelist_arms_mastery',
+      P('duel_tempo', 'Tempo', 'A flanking or opening blow restores 1 weapon charge (once per 5 turns).'),
+      P('duel_flourish', 'Flourish', 'Your flank bonus is +40% instead of +20%.')] },
+    { id: 'focus', name: 'Focus', blurb: 'Precision over power.', tiers: ['duelist_hearty_meal',
+      P('duel_steady', 'Steady Hand', 'Your attacks are 10% more accurate.'),
+      P('duel_kickstep', 'Kickstep', 'Foes you stagger steady themselves in 2 turns instead of 4.')] },
+  ],
+  cleric: [
+    { id: 'beacon', name: 'Beacon', blurb: 'Your light is a refuge.', tiers: ['cleric_iron_will',
+      P('cler_beacon', 'Beacon', 'While Bright, you and allies within 3 tiles regain 1 HP every 8 turns.'),
+      P('cler_radiance', 'Radiance', 'While Bright, light-shy foes take +25% damage from you.')] },
+    { id: 'lantern_oath', name: 'Lantern Oath', blurb: 'Oil as sacrament.', tiers: ['cleric_arms_mastery',
+      P('cler_blessed_oil', 'Blessed Oil', 'Lamp oil goes 50% further and heals you for 5.'),
+      P('cler_sanctuary', 'Sanctuary', 'Kindling a sconce heals you for 20% of your max HP.')] },
+    { id: 'hearthkeeper', name: 'Hearthkeeper', blurb: 'A slow, steady flame.', tiers: ['cleric_hearty_meal',
+      P('cler_slow_burn', 'Slow Burn', 'A Bright torch burns a quarter slower.'),
+      P('cler_ember_mend', 'Ember Mend', 'Food heals you 50% more.')] },
+  ],
+};
+
+export const KEYSTONES: readonly KeystoneDef[] = [
+  { level: 6, id: 'ks_flamekeeper', name: 'Flamekeeper', desc: 'A Bright torch no longer gives you away from afar: foes notice it no further than a Low one. It burns 25% more oil.' },
+  { level: 6, id: 'ks_gloomborn', name: 'Gloomborn', desc: 'Doused, you see 3 tiles and have +20% dodge.' },
+  { level: 12, id: 'ks_emberheart', name: 'Ember Heart', desc: 'Once every three floors, a blow that would drop you leaves you at 1 HP instead, burning 150 oil (needs 150).' },
+  { level: 12, id: 'ks_wildfire', name: 'Wildfire', desc: 'Your hits on burning foes deal +30%, and while Bright, foes that hit you in melee may catch fire (20%).' },
+];
+
+const NODE_BY_ID = new Map<string, { node: PathNodeDef; cls: HeroClass; path: TalentPathDef; tier: 2 | 3 }>();
+for (const [cls, paths] of Object.entries(CLASS_PATHS) as [HeroClass, TalentPathDef[]][]) {
+  for (const p of paths) {
+    NODE_BY_ID.set(p.tiers[1].id, { node: p.tiers[1], cls, path: p, tier: 2 });
+    NODE_BY_ID.set(p.tiers[2].id, { node: p.tiers[2], cls, path: p, tier: 3 });
+  }
+}
+
+export function getPathNode(id: string): PathNodeDef | undefined {
+  return NODE_BY_ID.get(id)?.node ?? KEYSTONES.find((k) => k.id === id);
+}
+
+export function isKeystone(id: string): boolean {
+  return id.startsWith('ks_');
+}
+
+export function has(hero: { talents?: Record<string, number> }, id: string): boolean {
+  return (hero.talents?.[id] ?? 0) > 0;
+}
+
+/** The highest rank a talent id may reach: 3 for tier-1 and universal talents, 1 for path nodes and keystones. */
+export function maxRankOf(id: string): number {
+  return NODE_BY_ID.has(id) || isKeystone(id) ? 1 : 3;
+}
+
+/**
+ * May this hero take one more rank of `id` now? Path nodes need the tier before them, nodes of another class are
+ * closed, and a keystone needs its level and excludes the other keystone of that level.
+ */
+export function canTake(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>, id: string): boolean {
+  const cur = hero.talents[id] ?? 0;
+  if (cur >= maxRankOf(id)) return false;
+  if (isKeystone(id)) {
+    const k = KEYSTONES.find((x) => x.id === id);
+    if (!k || hero.level < k.level) return false;
+    return !KEYSTONES.some((o) => o.level === k.level && o.id !== id && has(hero, o.id));
+  }
+  const n = NODE_BY_ID.get(id);
+  if (!n) return true; // tier-1 class talents and universal talents keep their old rules
+  if (n.cls !== hero.heroClass) return false;
+  const prev = n.tier === 2 ? n.path.tiers[0] : n.path.tiers[1].id;
+  return (hero.talents[prev] ?? 0) > 0;
+}
+
+/** A keystone waiting to be chosen (its level reached, neither option taken). */
+export function pendingKeystoneLevel(hero: Pick<Hero, 'talents' | 'level'>): 6 | 12 | null {
+  for (const lvl of [6, 12] as const) {
+    if (hero.level >= lvl && !KEYSTONES.some((k) => k.level === lvl && has(hero, k.id))) return lvl;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shared rule hooks (pure; the engines and combat call these)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Opening (+30%) and flank (+20%) multipliers for this hero. */
+export function openingBonusFor(hero: Pick<Hero, 'talents'> & { equipment?: Hero['equipment'] }): number {
+  return (has(hero, 'war_punish') || has(hero, 'hunt_patience') ? 0.6 : 0.3) + knifeWork(hero);
+}
+export function flankBonusFor(hero: Pick<Hero, 'talents'> & { equipment?: Hero['equipment'] }): number {
+  return (has(hero, 'duel_flourish') ? 0.4 : 0.2) + knifeWork(hero);
+}
+/** Round 2 dagger trait (Knife Work): flank and opening bonuses are +10% larger. */
+function knifeWork(hero: { equipment?: Hero['equipment'] }): number {
+  return weaponFamily(hero.equipment?.weapon) === 'dagger' ? 0.1 : 0;
+}
+
+/** Kick slam damage multiplier. */
+export function slamMultFor(hero: Pick<Hero, 'talents'> & { runRelics?: string[] }): number {
+  return (has(hero, 'war_wallbreaker') ? 2 : 1) * (hasRelic(hero, 'iron_boot') ? 2 : 1); // round 2: Iron Boot
+}
+
+/** Turns a staggered foe stays steadied for this hero's kicks. */
+export function staggerGuardFor(hero: Pick<Hero, 'talents'> & { runRelics?: string[] }, base: number): number {
+  return has(hero, 'duel_kickstep') || hasRelic(hero, 'iron_boot') ? 2 : base;
+}
+
+/** Shielding gained when this hero's kick staggers a foe. */
+export function staggerShieldFor(hero: Pick<Hero, 'talents'>): number {
+  return (has(hero, 'war_shield_bash') ? 2 : 0) + (has(hero, 'mage_glimmer') ? 2 : 0);
+}
+
+/** Accuracy multiplier from paths (Marked by Light needs a Bright torch: the caller passes the stance). */
+export function accuracyMultFor(hero: Pick<Hero, 'talents'>, bright: boolean): number {
+  let m = 1;
+  if (bright && has(hero, 'hunt_lit_mark')) m *= 1.15;
+  if (has(hero, 'duel_steady')) m *= 1.1;
+  return m;
+}
+
+/** Dodge (defence skill) bonus from paths. */
+export function dodgeBonusFor(hero: Pick<Hero, 'talents'>, stance: 'bright' | 'low' | 'doused', adjacentFoes: number): { flat: number; mult: number } {
+  let flat = 0;
+  let mult = 1;
+  if (stance !== 'bright' && has(hero, 'rogue_nimble')) flat += 3;
+  if (adjacentFoes <= 1 && has(hero, 'duel_poise')) flat += 3;
+  if (stance === 'doused' && has(hero, 'ks_gloomborn')) mult *= 1.2;
+  return { flat, mult };
+}
+
+/** Torch burn multiplier for a stance. */
+export function burnMultFor(hero: { talents?: Record<string, number> }, stance: 'bright' | 'low' | 'doused'): number {
+  if (stance === 'low' && has(hero, 'mage_lamp_sense')) return 0.5; // 0.5 burn * 0.5 = a quarter of Bright
+  if (stance !== 'bright') return 1;
+  // Slow Burn saves a quarter; the Flamekeeper keystone's hidden flame costs a quarter more
+  return (has(hero, 'cler_slow_burn') ? 0.75 : 1) * (has(hero, 'ks_flamekeeper') ? 1.25 : 1);
+}
+
+/** Oil from kindling a sconce, and the extra effects that ride on it. */
+export function kindleFor(hero: Pick<Hero, 'talents'>, base: number): { oil: number; refillShield: boolean; healShare: number } {
+  let oil = base;
+  if (has(hero, 'rogue_scavenger')) oil *= 2;
+  if (has(hero, 'war_bonfire')) oil += 50;
+  return { oil, refillShield: has(hero, 'war_bonfire'), healShare: has(hero, 'cler_sanctuary') ? 0.2 : 0 };
+}
+
+/** Natural regeneration interval. */
+export function regenEveryFor(hero: Pick<Hero, 'talents'> & { runRelics?: string[] }, base: number): number {
+  const every = has(hero, 'hunt_regrowth') ? Math.max(3, Math.round((base * 6) / 10)) : base;
+  return every * relicRegenMult(hero); // round 2: Bloodied Crown
+}
+
+/** Aegis Sigil recharge interval. */
+export function sealRegenEveryFor(hero: Pick<Hero, 'talents'>, base: number, bright: boolean): number {
+  return bright && has(hero, 'war_ember_oath') ? Math.max(1, Math.round(base / 2)) : base;
+}
+
+/** Tempo: a flanking or opening blow restores a weapon charge, once per 5 turns. Returns whether it fired. */
+export function tryTempo(hero: Hero, turn: number, log: (text: string, tone: 'positive') => void): boolean {
+  if (!has(hero, 'duel_tempo') || (hero.tempoReadyAt ?? -Infinity) > turn) return false;
+  if (hero.weaponCharges >= hero.maxWeaponCharges) return false;
+  hero.weaponCharges += 1;
+  hero.tempoReadyAt = turn + 5;
+  log('⚔️ Tempo! You regain a weapon charge.', 'positive');
+  return true;
+}
+
+/** Beacon: true on the turns a bright torch mends (every 8 turns). */
+export const BEACON_EVERY = 8;
+export function beaconTick(hero: Hero, turn: number, bright?: boolean): boolean {
+  if (!has(hero, 'cler_beacon') || turn % BEACON_EVERY !== 0) return false;
+  const lit = bright ?? ((hero.torchStance ?? 'bright') === 'bright' && (hero.torchFuel ?? 1) > 0);
+  return lit;
+}
+
+/** Ember Heart (level-12 keystone): once every three floors, a killing blow leaves you at 1 HP for 150 oil. */
+export const EMBERHEART_COST = 150;
+export const EMBERHEART_FLOORS = 3;
+export function tryEmberHeart(hero: Hero, depth: number, amount: number): boolean {
+  if (!has(hero, 'ks_emberheart') || hero.hp <= 0 || hero.hp - amount > 0) return false;
+  if (hero.emberHeartFloor !== undefined && depth < hero.emberHeartFloor + EMBERHEART_FLOORS) return false;
+  if ((hero.torchFuel ?? 0) < EMBERHEART_COST) return false;
+  hero.emberHeartFloor = depth;
+  hero.torchFuel = (hero.torchFuel ?? 0) - EMBERHEART_COST;
+  return true;
+}
+
+/** Food: Tallow Render adds oil, Ember Mend heals more. */
+export function foodTalents(hero: Pick<Hero, 'talents'>): { oil: number; healMult: number } {
+  return { oil: has(hero, 'hunt_tallow') ? 60 : 0, healMult: has(hero, 'cler_ember_mend') ? 1.5 : 1 };
+}
+
+/** Lamp oil: Blessed Oil goes further and heals. */
+export function oilTalents(hero: Pick<Hero, 'talents'>): { mult: number; heal: number } {
+  return has(hero, 'cler_blessed_oil') ? { mult: 1.5, heal: 5 } : { mult: 1, heal: 0 };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bots: a path each class leans into, then the rest
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The path a bot follows first per class (bots keep a bright torch and kick when it pays, so these suit them). */
+export const BOT_PATH: Record<HeroClass, string> = {
+  warrior: 'bulwark', mage: 'pyre', rogue: 'knifework', huntress: 'deadeye', duelist: 'focus', cleric: 'beacon',
+};
+const BOT_KEYSTONES = ['ks_emberheart', 'ks_flamekeeper'];
+const BOT_GENERAL = ['arms_mastery', 'iron_will', 'second_wind', 'hearty_meal', 'keen_eye', 'forager', 'arcane_surge', 'shadow_step'];
+
+/** Lower is better: keystones the bot likes, then its path in tier order, then other paths' nodes, then the rest. */
+export function botTalentScore(hero: Pick<Hero, 'heroClass'>, id: string): number {
+  const k = BOT_KEYSTONES.indexOf(id);
+  if (k >= 0) return k;
+  if (isKeystone(id)) return 5;
+  const path = (CLASS_PATHS[hero.heroClass] ?? []).find((p) => p.id === BOT_PATH[hero.heroClass]);
+  if (path) {
+    const t = [path.tiers[0], path.tiers[1].id, path.tiers[2].id].indexOf(id);
+    if (t >= 0) return 10 + t;
+  }
+  if (NODE_BY_ID.has(id)) return 20 + (NODE_BY_ID.get(id)!.tier - 2);
+  const g = BOT_GENERAL.findIndex((t) => id === t || id.endsWith(`_${t}`));
+  return 30 + (g < 0 ? BOT_GENERAL.length : g);
+}
+
+/** Every talent id this hero could take a rank of right now (class tiers, path nodes, universal, keystones). */
+export function openTalents(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>, universalIds: readonly string[]): string[] {
+  const paths = CLASS_PATHS[hero.heroClass] ?? [];
+  const ids = [
+    ...KEYSTONES.map((k) => k.id),
+    ...paths.flatMap((p) => [p.tiers[0], p.tiers[1].id, p.tiers[2].id]),
+    ...universalIds,
+  ];
+  return ids.filter((id) => canTake(hero, id));
+}

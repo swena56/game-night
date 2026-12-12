@@ -75,6 +75,8 @@ export interface TileCell {
   waterDepth?: number;
   variant: number;    // deterministic visual variation 0..3
   roomId: number;
+  /** Whether the contents of this bookshelf have already been searched. */
+  bookshelfSearched?: boolean;
 }
 
 export type RegionId = 'sewers' | 'prison' | 'caves' | 'metropolis' | 'halls';
@@ -145,7 +147,9 @@ export type StatusKind =
   | 'charm'
   | 'magic_immunity'
   | 'barkskin'
-  | 'rooted';
+  | 'rooted'
+  /** Round 2: a shaman's drum; the foe hits more often. */
+  | 'rallied';
 
 export interface StatusEffect {
   kind: StatusKind;
@@ -162,6 +166,7 @@ export type ItemCategory =
   | 'potion'
   | 'scroll'
   | 'food'
+  | 'fuel'
   | 'seed'
   | 'thrown'
   | 'key'
@@ -207,6 +212,8 @@ export interface Item {
   questId?: string;
   /** Phase 4 tradeoff variant (stats already applied; the name carries the prefix). */
   tradeoff?: 'brutal' | 'balanced' | 'quick' | 'heavy' | 'light';
+  /** Round 2 upgrade edges chosen at +2 and +4 (loot.ts). */
+  edges?: string[];
 }
 
 export type EnemyKind =
@@ -330,8 +337,12 @@ export interface Enemy {
   isElite: boolean;
   eliteAffix?: EliteAffix;
   aiRole?: AIRole;
-  bossPhase?: 1 | 2;
+  bossPhase?: 1 | 2 | 3;
+  /** Round 2 boss scripts: where the boss is in its move rotation. */
+  bossMoveIdx?: number;
   recoveryTurns?: number;
+  /** Gameplay depth phase 1: the first turn a wall/foe slam may stagger this foe again (no kick-locks). */
+  staggerReadyAt?: number;
   fleeTurns?: number;
   isAlly?: boolean;
   allyOwnerId?: string;
@@ -365,6 +376,16 @@ export interface Enemy {
   guardY?: number;
   /** Phase 4: lying in wait in this room; the whole group springs when a hero walks in. */
   ambushRoom?: number;
+  /** Round 2 signature moves: a telegraphed move waiting to land on these tiles on the foe's next turn. */
+  windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number; threatenedHeroIds?: string[] };
+  /** Round 2: turns until the foe's signature move is ready again. */
+  moveCooldown?: number;
+  /** Round 2: a hero has landed a blow on this foe (Opening Gambit's first hit). */
+  touched?: boolean;
+  /** Round 2 set pieces: which designed group this foe belongs to. */
+  encounterId?: string;
+  /** Round 2 set pieces: a guard steps between the hero and this foe. */
+  wardId?: string;
   color: string;
   accentColor: string;
   scale: number;
@@ -469,12 +490,18 @@ export interface RoomRect {
 
 export interface DungeonFloor {
   depth: number;
+  /** Player-authored reminders on explored tiles, persisted with this floor. */
+  mapNotes?: { x: number; y: number; label: string }[];
   region: RegionId;
   width: number;
   height: number;
   tiles: TileCell[];
   /** A second, perilous Stairs Down (#2585 item 6): leads to a twisted floor with an elite and a better reward. */
   perilousStairs?: { x: number; y: number };
+  /** Gameplay depth phase 4: the way down was sensed (marked on the map) after most rooms were seen. */
+  exitSensed?: boolean;
+  /** Gameplay depth phase 4: where each Stairs Down leads (the next floor's twist, or a boss), set by co-op; solo computes it. */
+  descents?: { x: number; y: number; perilous: boolean; boss: boolean; modifier?: FloorModifier }[];
   /** This floor was reached by the perilous stairs. */
   perilous?: boolean;
   /** A pity-timer find was placed here (#2585 item 11); the arrival log hints at it once. */
@@ -503,6 +530,10 @@ export interface DungeonFloor {
   explorer?: ExplorerData;
   /** Phase 4: ambush rooms, and whether each has sprung / shown its clue. */
   ambushes?: { roomId: number; sprung: boolean; clued: boolean }[];
+  /** Round 2: Vaelor's last phase darkens the arena (torchlight shrinks like the darkness twist, and more). */
+  eclipse?: boolean;
+  /** Round 2 set pieces on this floor (the clue shows the first time the room comes into view). */
+  encounters?: { id: string; roomId: number; clued: boolean }[];
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
   rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   seed: number;
@@ -560,7 +591,19 @@ export interface Hero {
   exp: number;
   expToNext: number;
   strength: number;
-  hunger: number;        // 0 = full, 300 = hungry, 450 = starving
+  /** Retired by the torch (gameplay depth phase 2); kept only so pre-torch saves can be read. */
+  hunger: number;
+  /** Torch fuel, 0..TORCH_MAX (core/light.ts). Absent on pre-torch saves: read it with torchFuel(). */
+  torchFuel?: number;
+  /** How brightly the torch burns: bright (default), low, doused. */
+  torchStance?: 'bright' | 'low' | 'doused';
+  /** Round 2: relics held for the run (ids from relics.ts), and the three on offer after a boss, if any. */
+  runRelics?: string[];
+  relicOffer?: string[];
+  /** Round 2 sword trait: a foe missed or grazed you, so your next hit deals +30%. */
+  riposte?: boolean;
+  /** Round 2: an upgrade edge waiting to be chosen (the item, and its two edges). */
+  edgeOffer?: { itemId: string; options: string[] };
   gold: number;
   attackSkill: number;
   defenseSkill: number;
@@ -579,6 +622,9 @@ export interface Hero {
   starvingGraceFloor?: number;
   /** Second Wind talent: the floor it last fired on (once per floor). */
   secondWindFloor?: number;
+  /** gameplay depth phase 3: Tempo's cooldown (turn it is ready again) and Ember Heart's once-per-floor mark */
+  tempoReadyAt?: number;
+  emberHeartFloor?: number;
   ringEquipTurns?: number;
   kills: number;
   damageDealt: number;
@@ -605,6 +651,14 @@ export interface GameConfig {
   maxDepth: number;
   challenges?: ChallengeId[];
   ascensionLevel?: number;
+  /** Round 2 Hearth unlocks this run may draw on (relics, set pieces); empty for daily and shared-seed runs. */
+  unlockedRelics?: string[];
+  unlockedEncounters?: string[];
+  unlockedBoons?: string[];
+  /** Classes whose alternate kit is unlocked. */
+  unlockedKits?: string[];
+  /** Start with the class's alternate kit (a Hearth unlock): the healing potion swapped for a sidegrade. */
+  altKit?: boolean;
   /** Heroic class variant (#2585 item 12): unlocked by a win with the class; 3/4 max HP, no starting potions, ×1.5 score. */
   heroic?: boolean;
   /** Endless Depths (#2585 item 12): the run carried on past the final boss. */
@@ -681,7 +735,8 @@ export interface FloorBounty {
 export type SimEvent = (
   | { type: 'floor_changed'; depth: number }
   | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number }
-  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number }
+  | { type: 'telegraph_evaded'; heroId: string; enemyId: string }
+  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number; graze?: boolean; tactical?: { flank: boolean; opening: boolean; recovery: boolean } }
   | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }
   | { type: 'heal'; targetId: string; amount: number; x: number; y: number }
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }
@@ -692,7 +747,7 @@ export type SimEvent = (
   | { type: 'explosion'; x: number; y: number; radius: number; color: string }
   | { type: 'item_pickup'; x: number; y: number; itemName: string }
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
-  | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number }
+  | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string }
   | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string }
   | { type: 'enemy_alert'; enemyId: string; state: 'alert' | 'lost'; x: number; y: number }
   | { type: 'zap_fx'; wandKind: string; fromX: number; fromY: number; toX: number; toY: number; color: string }

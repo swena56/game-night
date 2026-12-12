@@ -4,12 +4,15 @@ import type { ParticlePool } from './particles';
 export interface EffectLayer {
   count: number; color: number; speed: number; spread: number; gravity: number;
   size: number; life: number; height: number; rise: number; radius: number;
-  opacity: number; turbulence: number; sizeCurve: 'shrink' | 'expand'; shape: 'soft' | 'shard' | 'spark' | 'drop';
+  opacity: number; turbulence: number; sizeCurve: 'shrink' | 'expand'; shape: 'soft' | 'shard' | 'spark' | 'drop' | 'chip' | 'splinter';
 }
 export interface EffectDefinition { label: string; category: 'combat' | 'environment' | 'magic'; layers: EffectLayer[] }
 const layer = (values: Partial<EffectLayer>): EffectLayer => ({ count: 8, color: 0xb5aa98, speed: 1, spread: 1, gravity: 7, size: 0.07, life: 0.5, height: 0.5, rise: 0.8, radius: 0, opacity: 1, turbulence: 0, sizeCurve: 'shrink', shape: 'soft', ...values });
 export const EFFECTS = {
   impact: { label: 'Physical impact', category: 'combat', layers: [layer({ speed: 1.5, spread: 0.75, gravity: 8 })] },
+  stoneImpact: { label: 'Stone chips', category: 'combat', layers: [layer({ shape: 'chip', size: 0.09, speed: 1.5, spread: 0.55, gravity: 8 })] },
+  woodImpact: { label: 'Wood splinters', category: 'combat', layers: [layer({ shape: 'splinter', size: 0.09, speed: 1.5, spread: 0.7, gravity: 8 })] },
+  crystalImpact: { label: 'Crystal fragments', category: 'combat', layers: [layer({ shape: 'shard', size: 0.055, speed: 1.5, spread: 0.85, gravity: 8 })] },
   block: { label: 'Shield block', category: 'combat', layers: [layer({ color: 0xffd99c, count: 7, speed: 2.2, gravity: 9, size: 0.045, life: 0.26, shape: 'spark' })] },
   critical: { label: 'Critical impact', category: 'combat', layers: [layer({ color: 0xc7b8a1, count: 10, speed: 1.8 }), layer({ color: 0xf3d79a, count: 6, speed: 2.8, spread: 0.5, gravity: 6, size: 0.045, life: 0.25, shape: 'spark' })] },
   dust: { label: 'Dust', category: 'environment', layers: [layer({ color: 0x8a7f70, count: 6, height: 0.06, radius: 0.12, speed: 0.9, gravity: 1.4, size: 0.09, rise: 0.4 })] },

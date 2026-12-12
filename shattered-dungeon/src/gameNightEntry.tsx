@@ -95,7 +95,7 @@ function registerGameNightUI() {
       if (myProg?.status === 'victory') return '🏆 Dungeon Conquered!';
       if (myProg?.status === 'dead') return '💀 Fallen in the Dungeon';
       const depth = myProg?.depth ?? 1;
-      const maxD = sh?.maxDepth === 10 ? 10 : 25;
+      const maxD = sh?.maxDepth === 10 || sh?.maxDepth === 15 ? sh.maxDepth : 25;
       const seed = sh?.seed ?? '';
       return `⚔️ Floor ${depth}/${maxD}${seed ? ` · ${seed}` : ''}`;
     },
@@ -121,7 +121,7 @@ function registerGameNightUI() {
       const seed = sh.seed || 'CISTERNS-1';
       const difficulty = sh.difficulty === 'hard' ? 'hard' : 'normal';
       const heroClass = sh.heroClass || 'warrior';
-      const maxDepth = sh.maxDepth === 10 ? 10 : 25;
+      const maxDepth = sh.maxDepth === 10 || sh.maxDepth === 15 ? sh.maxDepth : 25;
       const bossRush = Boolean(sh.bossRush);
       const comp = sh.comp && typeof sh.comp.mode === 'string' ? sh.comp : null;
       const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}${bossRush ? '_rush' : ''}${comp ? `_${comp.mode}` : ''}`;

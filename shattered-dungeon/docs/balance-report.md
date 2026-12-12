@@ -1,5 +1,92 @@
 # Torchworn balance report (polish plan phase 6)
 
+## Tactical update: paired Rogue policy comparison
+
+Ten full-length normal runs per class, seeds `BAL-normal-<class>-0…9`, base unlocks. The `rogue` policy changes only the Rogue: it uses weapon arts and briefly douses the torch for an adjacent, unaware foe outside sconce light. The `careful` baseline already uses the cloak. These two changes were measured together, so the comparison does not isolate either one's contribution.
+
+| Policy | Warrior | Mage | Rogue | Huntress | Duelist | Cleric |
+|---|---:|---:|---:|---:|---:|---:|
+| careful | 3/10 | 4/10 | 0/10 | 3/10 | 5/10 | 6/10 |
+| rogue | 3/10 | 4/10 | 6/10 | 3/10 | 5/10 | 6/10 |
+
+The small sample suggests that available tools and bot behavior matter substantially; it does not establish player win rates or justify a class buff on its own. The bot still does not plan routes around light or set up ambushes. Reproduce with `npm run balance -- --runs 10 --difficulty normal --policy careful --out /tmp/torchworn-careful.json` and the same command with `--policy rogue` and a different output path.
+
+## 2026-12-12: gameplay depth round 2 (foe moves, boss scripts, relics and edges, the Hearth)
+
+Careful bot, normal, full-length runs, seeds `BAL-normal-<class>-0…19` (20 per class, 120 per row). Ten-run rows
+swing by ±6 points, so this round compares 120-run rows on the same seeds. "Baseline" is round 1's HEAD (7fade30),
+measured with the same harness (the careful bot uses the Bladedancer's arts, as in the row above).
+
+| Build | Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|-------|---------|------|-------|----------|---------|--------|-----|
+| Baseline (round 1) | 7 | 4 | 6 | 6 | 13 | 7 | 43/120 (36%) |
+| Round 2, no compensation | 8 | 9 | 6 | 7 | 19 | 13 | 62/120 (52%) |
+| …relic offers, weapon traits and edges switched off | 8 | 9 | 5 | 7 | 14 | 10 | 53/120 (44%) |
+| …all on, regular foes from floor 16 hit +10% | 11 | 6 | 5 | 9 | 13 | 9 | 53/120 (44%) |
+| …+20% | 4 | 2 | 4 | 4 | 9 | 6 | 29/120 (24%) |
+| **…+15% (shipped)** | 6 | 7 | 1 | 5 | 10 | 9 | **38/120 (32%)** |
+
+What made the bot win more: it steps off marked wind-up tiles, and a foe that whiffs is left Recovering for a
+free counter. Set pieces add foes (and so XP) to a floor. Relics, weapon traits and upgrade edges are upsides the bot
+always takes. Free boss wind-ups were tried and dropped: the boss duel test rose to 0.9–1.0 wins. A boss winding up
+still spends its turn.
+
+Compensation shipped:
+- `LATE_FOE_DMG = 1.15` in `ai.ts`: regular foes (not bosses) from floor 16 on, PvE only.
+- Weapon traits are +20% (not +30%), and Knife Work is +10%.
+- Vicious gives +1 max damage and +10% accuracy (not +1/+2).
+- A set piece removes a third as many plain wanderers as it brings.
+
+Open: the Rogue fell from 6/20 to 1/20 wins on these seeds. The other classes are within noise of baseline.
+`--unlocks all` exists in `npm run balance`; Hearth unlocks are sidegrades only (see tests/hearth.test.ts).
+
+## 2026-12-12: gameplay depth phase 4 (forked stairs, pacing) and the harness
+
+Careful bot, normal, 10 runs per class; `turns/floor` is new in the report (engine turns per floor reached).
+
+| Build | Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|-------|---------|------|-------|----------|---------|--------|-----|
+| Phase 4 (twists rolled ahead, exit sense, Beacon every 8, Flamekeeper burns +25%, psalter trimmed) | 30% | 20% | 40% | 30% | 0% | 30% | 15/60 (25%) |
+| …and the careful bot uses the Bladedancer's weapon arts | 30% | 20% | 40% | 30% | 70% | 30% | 22/60 (37%) |
+| …and every class uses its weapon art (the `strong` policy now does) | 40% | 50% | 50% | 60% | 70% | 50% | 32/60 (53%) |
+
+Turns per floor: 370–500 for most classes (Rogue 455–865 depending on arts).
+
+**Open question for the band.** The careful bot never used weapon arts, the Thornwood Bow or the psalter bolt.
+Those are buttons every player sees, so the old 15–35% band was measured with a bot that left them unused. With
+each class's defining tool (the bow, the psalter, the Bladedancer's arts), the careful bot wins 37%; with every
+class's art, 53%. Duelist trims tried here (art bonus 4→2, slower charge recovery) made no measurable difference at
+10 runs, so they were reverted. Bringing the full-tool bot back into the band needs a global difficulty step
+(late-region enemy toughness, or fewer art charges), which is a design call left open. The banded test seeds
+(Warrior and Mage, `balance_sim.test.ts`) still win 5/16.
+
+Two bot deaths in these runs were from walking into lava on floor 22, and one from a guttered torch ("the dark") on
+floor 13: both bot-play gaps, not balance.
+
+## 2026-12-12: gameplay depth phases 1–3 (tactics, torch, talent paths)
+
+Careful bot, normal difficulty, 10 seeded full-length runs per class (60 per row), `npm run balance -- --runs 10
+--policy careful --difficulty normal`.
+
+| Build | Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|-------|---------|------|-------|----------|---------|--------|-----|
+| Before (81603fd) | 20% | 40% | 10% | 0% | 10% | 20% | 10/60 (17%) |
+| Phase 2: graze, flank/stagger, the torch | 30% | 30% | 10% | 0% | 10% | 10% | 9/60 (15%) |
+| Phase 3: talent paths | 50% | 40% | 40% | 0% | 10% | 10% | 15/60 (25%) |
+| Phase 3, bot fires the bow and psalter | 50% | 40% | 40% | 50% | 10% | 60% | 25/60 (42%) |
+| Phase 3, after trims (below) | 40% | 40% | 40% | 50% | 10% | 70% | 25/60 (42%) |
+
+The careful bot never fired the Huntress's Thornwood Bow or the Cleric's psalter bolt: neither was in its list of
+ranged attacks, so both classes were measured without their main weapon. Huntress averaged floor 11.5 and lost
+twice on floor 1 to rats. With the bow in use it won 7 of 10, so the bow's late scaling was flattened
+(`spiritBowRange`: 2+L/3 to 6+L/2, was 2+L/2 to 6+L; level-1 damage is unchanged) and the psalter bolt went from
+4+L..8+2L to 3+L..6+1.5L. Trims to the path nodes the bots lean on: Kindler 25%→15%, Pyre +4→+3, Shield Bash +3→+2,
+Unbroken only at a full sigil, Ember Heart once every three floors for 150 oil.
+
+The banded 16 seeds (Warrior and Mage, `balance_sim.test.ts`) win 5/16 (31%). The 60-run number is above the 15–35%
+band now that the harness plays every class with its weapon: the Cleric (70%) and Duelist (10%) are the outliers left for
+phase 4's tuning step, along with the floor 21–24 death cluster.
+
 ## 2026-12-11: 4,000-turn cutoff investigation
 
 Ran one deterministic normal-difficulty, careful-policy run per class with seed `BAL-normal-<class>-0`, first with

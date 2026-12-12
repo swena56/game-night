@@ -1,4 +1,10 @@
+import { RENDER_DELAY, renderOilFor } from '../core/hunger';
 import { copySeed, normalizeSeed } from './copySeed';
+import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
+import { loadHearth, saveHearth } from '../save/storage';
+import { EDGE_BY_ID, weaponTrait } from '../core/loot';
+import { RELIC_BY_ID, relicSlots } from '../core/relics';
+import { foeMoveInfo } from '../core/enemyMoves';
 import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
@@ -50,7 +56,9 @@ import {
   type KeyBindings,
 } from './keymap';
 import { getBoon } from '../core/boons';
+import { canTake, CLASS_PATHS, KEYSTONES, maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
+import { weaponSpeedPreview } from './weaponSpeed';
 
 interface ModalProps {
   engine: GameEngine;
@@ -95,7 +103,7 @@ function matchesFilter(it: Item, filter: InvFilter): boolean {
   if (filter === 'potions') return it.category === 'potion';
   if (filter === 'scrolls') return it.category === 'scroll';
   if (filter === 'relics') return isRelicItem(it);
-  return !isRelicItem(it) && (it.category === 'food' || it.category === 'seed' || it.category === 'thrown' || it.category === 'key' || it.category === 'misc');
+  return !isRelicItem(it) && (it.category === 'food' || it.category === 'fuel' || it.category === 'seed' || it.category === 'thrown' || it.category === 'key' || it.category === 'misc');
 }
 
 export const InventoryModal: React.FC<ModalProps> = ({
@@ -284,6 +292,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
       const avg = (dmg.min + dmg.max) / 2;
       const eqAvg = eqW ? (getWeaponDamageRange(eqW).min + getWeaponDamageRange(eqW).max) / 2 : null;
       const delta = eqAvg !== null ? avg - eqAvg : null;
+      const speed = weaponSpeedPreview(hero, item, engine.getVisibleEnemies());
       return (
         <div className="spd-stat-grid">
           <div className="spd-stat-pill">
@@ -303,12 +312,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
               {tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}
             </span>
           </div>
-          {item.delayMod && item.delayMod !== 1 && (
-            <div className="spd-stat-pill">
-              <span className="spd-stat-k">Speed</span>
-              <span className="spd-stat-v">{item.delayMod < 1 ? 'Fast (2×)' : 'Slow'}</span>
-            </div>
-          )}
+          <div className="spd-stat-pill">
+            <span className="spd-stat-k">Attack time (lower is faster)</span>
+            <span className="spd-stat-v">{speed.candidate.toFixed(2)}{!isEquipped ? ` vs ${speed.current.toFixed(2)} equipped` : ''}</span>
+            {!onCoopCommand && speed.hasAdjacentEnemy && <span className="spd-hint-line">{speed.mayActTwice ? 'A nearby foe may act twice between attacks, depending on its timing.' : 'Nearby foes cannot attack twice between these attacks at their current speed.'}</span>}
+          </div>
           {item.accuracyMod && item.accuracyMod !== 1 && (
             <div className="spd-stat-pill">
               <span className="spd-stat-k">Accuracy</span>
@@ -632,8 +640,21 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 </div>
 
                 {/* Status / Special property chips */}
-                {(selected.enchant || selected.glyph || selected.hasSeal || getArmorTrait(selected) || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
+                {(selected.enchant || selected.glyph || selected.hasSeal || getArmorTrait(selected) || weaponTrait(selected) || selected.edges?.length || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
                   <div className="spd-prop-chips">
+                    {weaponTrait(selected) && (
+                      <span className="spd-prop-chip" title={weaponTrait(selected)!.text}>
+                        {weaponTrait(selected)!.icon} {weaponTrait(selected)!.name}: {weaponTrait(selected)!.text}
+                      </span>
+                    )}
+                    {(selected.edges ?? []).map((eid) => {
+                      const ed = EDGE_BY_ID.get(eid);
+                      return ed ? (
+                        <span key={eid} className="spd-prop-chip spd-prop-ench" title={ed.text}>
+                          {ed.icon} {ed.name}: {ed.text}
+                        </span>
+                      ) : null;
+                    })}
                     {getArmorTrait(selected) && (
                       <span className="spd-prop-chip" title={ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}>
                         {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].icon} {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].label}: {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}
@@ -714,14 +735,18 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   <div className="spd-inspector-actions">
                     {/* Primary CTA */}
                     {primaryMeta && primaryMeta.kind !== 'none' && (
-                      <button
-                        className="spd-btn spd-btn-accent spd-btn-primary-cta"
-                        disabled={primaryDisabled}
-                        onClick={() => handlePrimaryAction(selected, isEquipped)}
-                      >
-                        <UiIcon name={primaryMeta.iconName} size={15} />
-                        <span>{primaryMeta.label}</span>
-                      </button>
+                      <>
+                        <button
+                          className="spd-btn spd-btn-accent spd-btn-primary-cta"
+                          disabled={primaryDisabled}
+                          aria-describedby={primaryDisabled ? 'spd-item-action-reason' : undefined}
+                          onClick={() => handlePrimaryAction(selected, isEquipped)}
+                        >
+                          <UiIcon name={primaryMeta.iconName} size={15} />
+                          <span>{primaryMeta.label}</span>
+                        </button>
+                        {primaryDisabled && <span id="spd-item-action-reason" className="spd-hint-line">No charges left</span>}
+                      </>
                     )}
 
                     {/* Secondary actions */}
@@ -743,6 +768,19 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             <UiIcon name="target" size={14} /> Throw
                           </button>
                         )}
+                      {!isEquipped && selected.category === 'food' && (
+                        <button
+                          className="spd-btn"
+                          title={`Render it into lamp oil instead of eating it (+${renderOilFor(selected.templateId)} oil, ${RENDER_DELAY} turns).`}
+                          onClick={() => {
+                            if (onCoopCommand) onCoopCommand({ type: 'render_food', itemId: selected.id });
+                            else engine.renderFood(selected.id);
+                            onRefresh();
+                          }}
+                        >
+                          <UiIcon name="torch" size={14} /> Render into oil (+{renderOilFor(selected.templateId)})
+                        </button>
+                      )}
                       {!isEquipped &&
                         selected.category === 'wand' &&
                         hero.equipment.weapon?.templateId === 'mages_staff' &&
@@ -760,6 +798,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           </button>
                         )}
                       {!isEquipped && inShop && (
+                        <>
                         <button
                           className="spd-btn spd-btn-accent"
                           disabled={selected.cursed && selected.cursedKnown}
@@ -774,6 +813,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         >
                           <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected)}g)
                         </button>
+                        {selected.cursed && selected.cursedKnown && <span className="spd-hint-line">The merchant refuses visibly cursed goods.</span>}
+                        </>
                       )}
                       {!isEquipped && (
                         <button
@@ -970,6 +1011,7 @@ export const ShopModal: React.FC<{
                       <div className="spd-hint-line">{si.item.description}</div>
                     </div>
                   </div>
+                  <div>
                   <button
                     className="spd-btn spd-btn-accent"
                     disabled={gold < si.price}
@@ -990,6 +1032,8 @@ export const ShopModal: React.FC<{
                       `Buy · ${si.price}g`
                     )}
                   </button>
+                  {gold < si.price && <div className="spd-hint-line">Need {si.price - gold}g more</div>}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1219,35 +1263,93 @@ export const HeroStatsModal: React.FC<{
         </div>
 
         <h4 style={{ margin: '8px 0', color: '#f6e4bc' }}>
-          Tier 1 Talents ({h.talentPoints} point{h.talentPoints === 1 ? '' : 's'} available)
+          Relics ({(h.runRelics ?? []).length}/{relicSlots(h)})
         </h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {def.talents.map((t) => {
-            const rank = h.talents[t.id] ?? 0;
-            return (
-              <div key={t.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <strong>{t.name} ({rank}/3)</strong>
-                  <div className="spd-hint-line">{t.desc}</div>
+        {(h.runRelics ?? []).length === 0 ? (
+          <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>Each boss you defeat offers a choice of three relics. Each one helps and costs.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }} data-testid="hero-relics">
+            {(h.runRelics ?? []).map((rid) => {
+              const r = RELIC_BY_ID.get(rid);
+              return r ? (
+                <div key={rid} className="spd-path-card">
+                  <strong>{r.icon} {r.name}</strong>
+                  <div className="spd-hint-line">➕ {r.up}</div>
+                  <div className="spd-hint-line">➖ {r.down}</div>
                 </div>
-                <button
-                  className="spd-btn spd-btn-accent"
-                  disabled={h.talentPoints <= 0 || rank >= 3}
-                  onClick={() => {
-                    const tid = t.id;
-                    if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });
-                    else {
-                      engine.spendTalentPoint(tid);
-                      onRefresh();
-                    }
-                  }}
-                >
-                  Upgrade
-                </button>
+              ) : null;
+            })}
+          </div>
+        )}
+
+        <h4 style={{ margin: '8px 0', color: '#f6e4bc' }}>
+          Talent paths ({h.talentPoints} point{h.talentPoints === 1 ? '' : 's'} available)
+        </h4>
+        <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
+          Each path opens tier by tier: one rank in a tier unlocks the next. Keystones come at levels 6 and 12: pick one of two.
+        </p>
+        {(() => {
+          const learn = (tid: string) => {
+            if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });
+            else {
+              engine.spendTalentPoint(tid);
+              onRefresh();
+            }
+          };
+          const row = (tid: string, name: string, desc: string, tierLabel: string, lockNote: string) => {
+            const rank = h.talents[tid] ?? 0;
+            const max = maxRankOf(tid);
+            const open = canTake(h, tid);
+            const owned = rank > 0;
+            return (
+              <div
+                key={tid}
+                className={`spd-path-node${owned ? ' is-owned' : ''}${!open && !owned ? ' is-locked' : ''}`}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <strong>
+                    <span className="spd-path-tier">{tierLabel}</span> {name} {max > 1 ? `(${rank}/${max})` : owned ? '✓' : ''}
+                  </strong>
+                  <div className="spd-hint-line">{desc}</div>
+                  {!open && !owned && lockNote && <div className="spd-hint-line spd-path-lock">🔒 {lockNote}</div>}
+                </div>
+                {rank < max && (
+                  <button className="spd-btn spd-btn-accent" disabled={h.talentPoints <= 0 || !open} onClick={() => learn(tid)}>
+                    Learn
+                  </button>
+                )}
               </div>
             );
-          })}
-        </div>
+          };
+          const paths = CLASS_PATHS[h.heroClass] ?? [];
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {paths.map((p) => {
+                const t1 = def.talents.find((t) => t.id === p.tiers[0]);
+                return (
+                  <div key={p.id} className="spd-path-card">
+                    <div className="spd-path-head">
+                      <strong>{p.name}</strong> <span className="spd-hint-line">{p.blurb}</span>
+                    </div>
+                    {row(p.tiers[0], t1?.name ?? p.tiers[0], t1?.desc ?? '', 'I', '')}
+                    {row(p.tiers[1].id, p.tiers[1].name, p.tiers[1].desc, 'II', `Needs a rank of ${t1?.name ?? 'tier I'}`)}
+                    {row(p.tiers[2].id, p.tiers[2].name, p.tiers[2].desc, 'III', `Needs ${p.tiers[1].name}`)}
+                  </div>
+                );
+              })}
+              {([6, 12] as const).map((lvl) => (
+                <div key={lvl} className="spd-path-card spd-path-keystones">
+                  <div className="spd-path-head">
+                    <strong>Keystone · level {lvl}</strong> <span className="spd-hint-line">Choose one; the other closes.</span>
+                  </div>
+                  {KEYSTONES.filter((k) => k.level === lvl).map((k) =>
+                    row(k.id, k.name, k.desc, '★', h.level < lvl ? `Reach level ${lvl}` : 'You chose the other keystone')
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
@@ -1339,6 +1441,65 @@ export const QuestNpcModal: React.FC<{
   );
 };
 
+/**
+ * Round 2 Hearth: spend embers on unlocks that only add options (boons, relics, set pieces, alternate kits), and
+ * choose whether the picked class starts with its alternate kit. Daily and typed-in seeds keep the base pools.
+ */
+const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
+  const [save, setSave] = useState<HearthSave>(() => loadHearth());
+  const [open, setOpen] = useState(false);
+  const update = (next: HearthSave) => {
+    saveHearth(next);
+    setSave(next);
+  };
+  const kitOwned = save.unlocked.includes(`kit_${picked}`);
+  const kitOn = Boolean(save.altKits?.includes(picked));
+  return (
+    <div className="spd-inspect-box" style={{ marginTop: 10 }} data-testid="hearth-panel">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 The Hearth</strong>
+        <span style={{ color: '#fb923c', fontWeight: 700 }}>{save.embers} embers</span>
+        <button className="spd-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="hearth-toggle">
+          {open ? 'Close' : 'Unlocks'}
+        </button>
+      </div>
+      <div className="spd-hint-line">Runs earn embers. Unlocks add new options to find; they never make the hero stronger. Daily and typed-in seeds use the base pools.</div>
+      {kitOwned && (
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={kitOn}
+            onChange={() =>
+              update({ ...save, altKits: kitOn ? (save.altKits ?? []).filter((c) => c !== picked) : [...(save.altKits ?? []), picked] })
+            }
+          />
+          <span>Alternate kit: {UNLOCK_BY_ID.get(`kit_${picked}`)?.desc.replace(/^Start with /, '')}</span>
+        </label>
+      )}
+      {open && (
+        <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', marginTop: 8 }}>
+          {HEARTH_UNLOCKS.map((u) => {
+            const owned = save.unlocked.includes(u.id);
+            return (
+              <button
+                key={u.id}
+                className={`spd-item-tile ${owned ? 'selected' : ''}`}
+                data-unlock={u.id}
+                disabled={owned || !canBuy(save, u.id)}
+                onClick={() => update(buyUnlock(save, u.id))}
+              >
+                <strong>{u.icon} {u.name}</strong>
+                <span className="spd-hint-line">{u.desc}</span>
+                <span style={{ color: owned ? '#86efac' : '#fb923c', fontWeight: 700 }}>{owned ? '✓ Unlocked' : `🔥 ${u.cost}`}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const HeroSelectModal: React.FC<{
   current: HeroClass;
   challenges?: ChallengeId[];
@@ -1376,7 +1537,7 @@ export const HeroSelectModal: React.FC<{
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
   const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
   const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
-  const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 ? 10 : 25);
+  const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 || maxDepth === 15 ? maxDepth : 25);
   // Heroic variants (#2585 item 12): a class's win badge unlocks its harder version
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
@@ -1404,7 +1565,7 @@ export const HeroSelectModal: React.FC<{
     onClose();
   };
   const summary = [
-    rushOn ? 'Boss Rush' : selectedDepth === 10 ? 'Short run' : 'Full descent',
+    rushOn ? 'Boss Rush' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
     bonusPct > 0 ? `+${bonusPct}% score` : '',
@@ -1446,6 +1607,8 @@ export const HeroSelectModal: React.FC<{
           })}
         </div>
 
+        {!classOnly && <HearthPanel picked={picked} />}
+
         {!classOnly && (
           <>
             {/* 2. Run: length (or Boss Rush) and difficulty side by side */}
@@ -1456,6 +1619,9 @@ export const HeroSelectModal: React.FC<{
                 <div className="spd-hs-seg">
                   <button className={`spd-btn ${!rushOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 10} onClick={() => { setRushOn(false); setSelectedDepth(10); }}>
                     <UiIcon name="bolt" size={14} /> Short · 10F
+                  </button>
+                  <button className={`spd-btn ${!rushOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 15} onClick={() => { setRushOn(false); setSelectedDepth(15); }}>
+                    🌗 Medium · 15F
                   </button>
                   <button className={`spd-btn ${!rushOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 25} onClick={() => { setRushOn(false); setSelectedDepth(25); }}>
                     🏔️ Full · 25F
@@ -1469,6 +1635,8 @@ export const HeroSelectModal: React.FC<{
                     ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
                     : selectedDepth === 10
                       ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
+                      : selectedDepth === 15
+                        ? '3 regions, a boss every 5th floor, ~35–45 min, +15% XP; the Crown waits on Floor 15.'
                       : '5 regions, a boss every 5th floor, ~55–75 min.'}
                 </div>
               </div>
@@ -1531,8 +1699,10 @@ export const HeroSelectModal: React.FC<{
               </label>
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 Challenge Modifiers</strong>
-                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: '#facc15', fontWeight: 700 }}>{bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}</span>
+                  <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 Omens (challenge modifiers)</strong>
+                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: '#facc15', fontWeight: 700 }}>
+                    {bonusPct > 0 ? `+${bonusPct}% score · +${Math.round(selectedChallenges.length * OMEN_EMBER_SHARE * 100)}% embers` : 'Standard Run'}
+                  </span>
                 </div>
                 <div className="spd-hs-challenges">
                   {CHALLENGE_DEFS.map((ch) => (
@@ -1664,6 +1834,11 @@ export const JournalModal: React.FC<{
                   <strong>{seen ? e.name : '???'}</strong>{thisRun ? <span title="Met this run"> ✦</span> : null}{' '}
                   {seen && <span className="spd-hint-line">HP {e.maxHp} · Dmg {e.minDmg}–{e.maxDmg} · DR {e.dr} · XP {e.exp}</span>}
                   <div className="spd-hint-line">{seen ? e.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
+                  {seen && foeMoveInfo(k)?.counter ? (
+                    <div className="spd-hint-line">
+                      <strong>Move:</strong> {foeMoveInfo(k)!.icon} {foeMoveInfo(k)!.name}. {foeMoveInfo(k)!.text} <em>{foeMoveInfo(k)!.counter}</em>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -1905,6 +2080,10 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={Boolean(prefs.shapeCues)} onChange={(e) => set('shapeCues', e.target.checked)} />
             Shape cues (✕ melee, ○ ranged, ◇ area on threat tiles; capped boss bars) so nothing relies on colour alone
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.intentPips !== false} onChange={(e) => set('intentPips', e.target.checked)} />
+            Intent pips over foes: what each one does next (strike, shoot, charge, pull, open to a hit, fleeing)
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.announceLog !== false} onChange={(e) => set('announceLog', e.target.checked)} />
@@ -2332,11 +2511,13 @@ export const LevelUpChoiceModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onDismiss}>
       <div className="spd-modal spd-levelup-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3><UiIcon name="spark" size={14} /> Level {hero.level} — Choose a Talent</h3>
+          <h3><UiIcon name="spark" size={14} /> Level {hero.level} — Choose a {choices[0]?.talentId.startsWith('ks_') ? 'Keystone' : 'Talent'}</h3>
           <button className="spd-btn" onClick={onDismiss}>Later</button>
         </div>
         <p className="spd-hint-line" style={{ marginBottom: 10 }}>
-          +5 Max HP, +1 Accuracy, +1 Dodge gained! Pick 1 of 3 talents (or press 1–3):
+          {choices[0]?.talentId.startsWith('ks_')
+            ? 'A keystone! Pick 1 of 2 (or press 1–2). The other closes for this run:'
+            : `+5 Max HP, +1 Accuracy, +1 Dodge gained! Pick 1 of ${choices.length} talents (or press 1–${choices.length}):`}
         </p>
         <div className="spd-levelup-grid">
           {choices.map((ch, idx) => (
@@ -2348,7 +2529,7 @@ export const LevelUpChoiceModal: React.FC<{
               <div className="spd-levelup-card-head">
                 <span className="spd-levelup-key">{idx + 1}</span>
                 <strong>{ch.name}</strong>
-                <span className="spd-levelup-rank">Rank {ch.currentRank} → {ch.nextRank}</span>
+                <span className="spd-levelup-rank">{maxRankOf(ch.talentId) > 1 ? `Rank ${ch.currentRank} → ${ch.nextRank}` : 'New'}</span>
               </div>
               <div className="spd-levelup-stat">{ch.statPreview}</div>
               <div className="spd-hint-line">{ch.description}</div>

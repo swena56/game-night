@@ -6,11 +6,19 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { allUnlocks } from '../core/hearth';
+import { kickPays } from '../core/combatTactics';
+import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
+import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
 import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
 import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
-import { HERO_CLASS_DEFS } from '../core/content';
+import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
+import { botTalentScore, openTalents } from '../core/talentPaths';
+import { botRelicPick } from '../core/relics';
+import { botEdgePick } from '../core/loot';
+import { isLit } from '../core/actions/delve';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -30,6 +38,8 @@ export interface RunResult {
 
 export interface BotOptions {
   maxDepth?: number;
+  /** Round 2 Hearth: run with every unlock ('all') or the base pools (default). The band must hold for both. */
+  unlocks?: 'none' | 'all';
   /** stop the run once it has spent this many engine turns (counts as neither win nor death) */
   maxTurns?: number;
   /** a floor that takes longer than this is abandoned for the stairs */
@@ -40,7 +50,7 @@ export interface BotOptions {
    * to full (it drinks healing at 35% like the careful bot: drinking at 50% ran it dry by region 5, 1 win in 60), opens fights at range with wands/throws/seeds, steps out of gas, wears rings, so the late
    * floors and bosses get measured too.
    */
-  policy?: 'careful' | 'strong';
+  policy?: 'careful' | 'strong' | 'rogue';
   /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
   ascension?: number;
   /** Called before every bot decision (QA invariant sweeps). */
@@ -50,6 +60,9 @@ export interface BotOptions {
 const ATTACK_WANDS = new Set([
   'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave',
   'wand_corruption', 'wand_regrowth', 'mages_staff',
+  // the Thornstalker's bow (endless arrows) and the Lampbearer's psalter bolt are their classes' ranged attacks: a
+  // harness that never fires them measures those classes without their main weapon
+  'spirit_bow', 'holy_tome',
 ]);
 const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf']);
 
@@ -103,7 +116,15 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   const maxDepth = opts.maxDepth ?? 25;
   const maxTurns = opts.maxTurns ?? 20000;
   const floorTurns = opts.floorTurns ?? 700;
-  const eng = new GameEngine({ seed, difficulty, heroClass, maxDepth, ascensionLevel: opts.ascension ?? 0 });
+  const u = opts.unlocks === 'all' ? allUnlocks() : null;
+  const eng = new GameEngine({
+    seed,
+    difficulty,
+    heroClass,
+    maxDepth,
+    ascensionLevel: opts.ascension ?? 0,
+    ...(u ? { unlockedBoons: u.boons, unlockedRelics: u.relics, unlockedEncounters: u.encounters, unlockedKits: u.kits, altKit: true } : {}),
+  });
   eng.confirmDangers = false;
   const picked: Record<string, number> = {};
   const used: Record<string, number> = {};
@@ -157,6 +178,12 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         bump(picked, it.templateId);
       }
     }
+    // round 2: take a relic after a boss and an edge after an upgrade, as a player would
+    if (hero.relicOffer?.length) eng.chooseRelic(botRelicPick(hero.relicOffer) ?? '');
+    if (hero.edgeOffer) {
+      const pick = botEdgePick(hero.edgeOffer.options);
+      if (!pick || !eng.chooseEdge(hero.edgeOffer.itemId, pick)) hero.edgeOffer = undefined;
+    }
     // holding the Crown: press Claim Victory, as the game prompts
     if (eng.state.hasAmulet) {
       eng.claimAmuletVictory();
@@ -166,6 +193,15 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     const keysBefore = keyCount();
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
     const near = foes.sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
+
+    // A separate experimental policy leaves the historical careful baseline intact. Douse only for an
+    // immediately available surprise, then restore sight; darkness alone does not make an alerted foe unaware.
+    if (opts.policy === 'rogue' && hero.heroClass === 'rogue' && torchFuel(hero) > 0) {
+      const ambush = near && chebyshev(hero.x, hero.y, near.x, near.y) <= 1 &&
+        (near.aiState === 'sleeping' || !near.alerted) && !isLit(floor, hero.x, hero.y);
+      const stance = ambush ? 'doused' : 'bright';
+      if ((hero.torchStance ?? 'bright') !== stance && eng.setTorchStance(stance)) bump(used, `torch_${stance}`);
+    }
 
     // 0. step out of gas or fire: walk to clean air, else to the clearest neighbour
     if (eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
@@ -199,10 +235,69 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         if (gamble && use(gamble)) continue;
       }
     }
-    // 2. eat when hungry
-    if (hero.hunger >= 300) {
-      const food = hero.inventory.find((i) => i.category === 'food');
+    // 2. keep the torch alive (phase 2: oil replaced food as the clock); food is a heal now, eaten when hurt and safe
+    if (torchFuel(hero) <= TORCH_LOW) {
+      const oil = hero.inventory.find((i) => i.category === 'fuel');
+      if (oil && use(oil)) continue;
+      // no oil but a spare meal and a full belly: render the food into oil (hunger round)
+      const spare = hero.inventory.find((i) => i.category === 'food');
+      if (!oil && spare && foes.length === 0 && torchFuel(hero) <= TORCH_DIM && hungerOf(hero) < HUNGER_PECKISH && eng.renderFood(spare.id)) continue;
+      // no oil: walk to a cold sconce it has seen and kindle the torch from it
+      if (!oil && foes.length === 0) {
+        const cold = (floor.sconces ?? [])
+          .filter((sc) => !sc.lit && getTile(floor, sc.fx, sc.fy)?.explored)
+          .sort((a, b) => chebyshev(hero.x, hero.y, a.fx, a.fy) - chebyshev(hero.x, hero.y, b.fx, b.fy))[0];
+        if (cold) {
+          if (hero.x === cold.fx && hero.y === cold.fy) {
+            eng.moveOrAct(cold.x - hero.x, cold.y - hero.y);
+            if (eng.state.turn !== before) continue;
+          } else {
+            const path = eng.planPathTo(cold.fx, cold.fy);
+            if (path.length > 0) {
+              eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+              if (eng.state.turn !== before) continue;
+            }
+          }
+        }
+      }
+    }
+    if (foes.length === 0 && hero.hp < hero.maxHp * 0.6) {
+      const food = hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat');
       if (food && use(food)) continue;
+    }
+    // hunger: eat once Hungry with nobody in sight (raw haunch only when starving)
+    if (foes.length === 0 && hungerBlocksRegen(hero)) {
+      const food =
+        hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat') ??
+        (isStarving(hero) ? hero.inventory.find((i) => i.templateId === 'mystery_meat') : undefined);
+      if (food && use(food)) continue;
+    }
+    // 2a0. round 2 signature moves: standing on a foe's marked wind-up tiles, step to a safe neighbour (a player
+    // reads the red tiles; the bot does the same). Prefer a tile next to the winding foe, to punish its recovery.
+    {
+      const marked = new Set<number>();
+      for (const e of foes) for (const t of e.windup?.tiles ?? []) marked.add(t.y * floor.width + t.x);
+      if (marked.has(hero.y * floor.width + hero.x)) {
+        const winder = foes.find((e) => e.windup?.tiles.some((t) => t.x === hero.x && t.y === hero.y));
+        let best: { dx: number; dy: number; d: number } | null = null;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = hero.x + dx;
+            const ny = hero.y + dy;
+            if (marked.has(ny * floor.width + nx)) continue;
+            const t = getTile(floor, nx, ny);
+            if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || t.toxicGas > 0.2 || t.fire > 0) continue;
+            if (floor.enemies.some((e) => e.hp > 0 && e.x === nx && e.y === ny)) continue;
+            const d = winder ? chebyshev(nx, ny, winder.x, winder.y) : 0;
+            if (!best || d < best.d) best = { dx, dy, d };
+          }
+        }
+        if (best) {
+          eng.moveOrAct(best.dx, best.dy);
+          if (eng.state.turn !== before) continue;
+        }
+      }
     }
     // 2a. a foe shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it.
     // The Oculus of Ruin and Vaelor fire a 6-7 tile beam along line of sight, so for them breaking sight beats distance
@@ -245,6 +340,16 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     // 3a. open at range: wands, throwables and attack seeds (#2589 item 5)
     if (near) {
       const dist = chebyshev(hero.x, hero.y, near.x, near.y);
+      // Weapon arts: the Bladedancer's defining tool (like the Nightblade's mantle above), so the careful bot uses them
+      // for that class; the strong policy uses every class's art. Measured 2026-12-12: arts for every class take the
+      // careful bot from ~25% to ~53% wins (docs/balance-report.md).
+      if (
+        (strong || hero.heroClass === 'duelist' || (opts.policy === 'rogue' && hero.heroClass === 'rogue')) &&
+        hero.weaponCharges > 0 && near.aiState === 'hunting' && dist <= eng.getWeaponArtInfo().range && eng.useWeaponArt(near.x, near.y)
+      ) {
+        bump(used, 'weapon_art');
+        continue;
+      }
       // The Nightblade's mantle is its defining defensive and surprise-attack tool. Use a charge when a fight is
       // close, but never refresh invisibility that is already active. Otherwise the harness measures this class
       // without its starting ability and can make class balance look worse than it is for a real player.
@@ -306,6 +411,8 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       const dx = Math.sign(near.x - hero.x);
       const dy = Math.sign(near.y - hero.y);
       if (Math.max(Math.abs(near.x - hero.x), Math.abs(near.y - hero.y)) <= 1) {
+        // gameplay depth phase 1: slam a foe into a wall/foe to stagger it, or into a hazard, then hit the opening
+        if (kickPays(eng.getFloor(), hero.x, hero.y, near, eng.state.turn) && hero.hp > hero.maxHp * 0.3 && eng.kickAt(near.x, near.y)) continue;
         eng.moveOrAct(dx, dy);
       } else {
         const path = eng.planPathTo(near.x, near.y);
@@ -357,7 +464,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
     const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
     if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
-    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && hero.hunger < 380) {
+    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70) {
       if (eng.restUntilHealed(120) > 0) continue;
     }
     // 5. explore, unless the floor has run long; then head for the stairs
@@ -418,16 +525,10 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   };
 }
 
-/** Talents a sensible player ranks first: damage and defence before utility. */
-const TALENT_ORDER = ['arms_mastery', 'iron_will', 'second_wind', 'hearty_meal', 'keen_eye', 'forager', 'arcane_surge', 'shadow_step'];
-const SHOP_ORDER = ['potion_strength', 'scroll_upgrade', 'potion_healing', 'ration', 'potion_shielding', 'pasty'];
+const SHOP_ORDER = ['potion_strength', 'scroll_upgrade', 'potion_healing', 'oil_flask', 'ration', 'potion_shielding', 'pasty'];
 /** how many of a stock item the bot wants to carry before it stops buying more */
-const SHOP_CAP: Record<string, number> = { potion_healing: 4, ration: 3, pasty: 2, potion_shielding: 2 };
+const SHOP_CAP: Record<string, number> = { potion_healing: 4, oil_flask: 2, ration: 3, pasty: 2, potion_shielding: 2 };
 
-function talentScore(id: string): number {
-  const i = TALENT_ORDER.findIndex((t) => id === t || id.endsWith(`_${t}`));
-  return i < 0 ? TALENT_ORDER.length : i;
-}
 
 /**
  * Out-of-fight growth a practised player does (polish plan phase 6): pick a subclass at level 3, spend talent points
@@ -441,11 +542,11 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
     if (def?.subclasses.length) eng.chooseSubclass(def.subclasses[0].id);
   }
   if ((hero.pendingLevelUpChoices?.length ?? 0) > 0) {
-    const pick = [...hero.pendingLevelUpChoices!].sort((a, b) => talentScore(a.talentId) - talentScore(b.talentId))[0];
+    const pick = [...hero.pendingLevelUpChoices!].sort((a, b) => botTalentScore(hero, a.talentId) - botTalentScore(hero, b.talentId))[0];
     if (eng.chooseLevelUpTalent(pick.talentId)) bump(used, `talent:${pick.talentId.replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
   }
   while (hero.talentPoints > 0) {
-    const ids = Object.keys(hero.talents).filter((t) => (hero.talents[t] ?? 0) < 3).sort((a, b) => talentScore(a) - talentScore(b));
+    const ids = openTalents(hero, UNIVERSAL_TALENTS.map((t) => t.id)).sort((a, b) => botTalentScore(hero, a) - botTalentScore(hero, b));
     if (!ids.length || !eng.spendTalentPoint(ids[0])) break;
     bump(used, `talent:${ids[0].replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
   }
@@ -470,11 +571,11 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
 
 export interface BalanceReport {
   generatedAt: string;
-  policy: 'careful' | 'strong';
+  policy: 'careful' | 'strong' | 'rogue';
   runsPerCell: number;
   maxDepth: number;
   seconds: number;
-  perClass: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number; deaths: number; stuck: number }>;
+  perClass: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number; deaths: number; stuck: number; turnsPerFloor?: number }>;
   deathsByFloor: Record<number, number>;
   deathsByCause: Record<string, number>;
   items: Record<string, { picked: number; used: number; useRate: number }>;
@@ -504,9 +605,11 @@ export function runBalance(
   const items: BalanceReport['items'] = {};
   for (const r of runs) {
     const k = `${r.heroClass}/${r.difficulty}`;
-    const pc = (perClass[k] ??= { runs: 0, wins: 0, winRate: 0, avgFloor: 0, deaths: 0, stuck: 0 });
+    const pc = (perClass[k] ??= { runs: 0, wins: 0, winRate: 0, avgFloor: 0, deaths: 0, stuck: 0, turnsPerFloor: 0 });
     pc.runs++;
     pc.avgFloor += r.deepest;
+    // gameplay depth phase 4 pacing: engine turns per floor reached
+    pc.turnsPerFloor = (pc.turnsPerFloor ?? 0) + r.turns / Math.max(1, r.deepest);
     if (r.won) pc.wins++;
     if (r.stuck) pc.stuck++;
     if (r.diedOn != null) {
@@ -520,6 +623,7 @@ export function runBalance(
   for (const pc of Object.values(perClass)) {
     pc.winRate = +(pc.wins / pc.runs).toFixed(3);
     pc.avgFloor = +(pc.avgFloor / pc.runs).toFixed(2);
+    pc.turnsPerFloor = Math.round((pc.turnsPerFloor ?? 0) / pc.runs);
   }
   for (const it of Object.values(items)) it.useRate = it.picked ? +(it.used / it.picked).toFixed(2) : 0;
   return {

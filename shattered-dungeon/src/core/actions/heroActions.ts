@@ -8,6 +8,7 @@ import { diagonalBlocked } from '../pathfinding';
 import type { SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
+import { canTake, CLASS_PATHS, KEYSTONES, pendingKeystoneLevel } from '../talentPaths';
 
 /**
  * Per-hero actions shared by the solo and co-op engines (polish plan phase 5): weapon arts, closing doors, haggling,
@@ -259,7 +260,8 @@ export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number
 export function spendTalent(hero: Hero, talentId: string): boolean {
   if (hero.talentPoints <= 0) return false;
   const cur = hero.talents[talentId] ?? 0;
-  if (cur >= 3) return false;
+  // gameplay depth phase 3: path nodes need their tier, keystones their level, and only one keystone per level
+  if (!canTake(hero, talentId)) return false;
   // record what older-save wands already carry before the rank goes up, so they still get this rank's charge
   if (talentId === 'arcane_surge') for (const it of [hero.equipment.weapon, ...hero.inventory]) if (it) settleArcaneSurge(hero, it);
   hero.talents[talentId] = cur + 1;
@@ -272,21 +274,42 @@ export function spendTalent(hero: Hero, talentId: string): boolean {
   return true;
 }
 
-/** The level-up talent draft: 3 talents the hero can still rank up, shuffled by the run RNG. */
+/**
+ * The level-up talent draft (gameplay depth phase 3): a waiting keystone is offered on its own (a choice of two);
+ * otherwise three picks from the hero's open path nodes and tier-1 class talents, with at most one universal talent
+ * when the paths can fill the rest. Shuffled by the run RNG.
+ */
 export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
+  const ks = pendingKeystoneLevel(hero);
+  if (ks) {
+    return KEYSTONES.filter((k) => k.level === ks).map((k) => ({
+      talentId: k.id, name: k.name, description: k.desc, currentRank: 0, nextRank: 1, statPreview: `Keystone (level ${k.level})`,
+    }));
+  }
   const classDef = HERO_CLASS_DEFS[hero.heroClass] ?? HERO_CLASS_DEFS.warrior;
-  const pool: { id: string; name: string; desc: string; preview: (r: number) => string }[] = [
+  const paths = CLASS_PATHS[hero.heroClass] ?? [];
+  const pathOf = (tid: string) => paths.find((p) => p.tiers[0] === tid || p.tiers[1].id === tid || p.tiers[2].id === tid);
+  type Pick = { id: string; name: string; desc: string; preview: (r: number) => string };
+  const classPool: Pick[] = [
     ...classDef.talents.map((t) => ({
       id: t.id,
       name: t.name,
       desc: t.desc,
-      preview: (r: number) =>
-        t.id.endsWith('_iron_will') ? `+${r * 2} Shield / Barrier` : t.id.endsWith('_arms_mastery') ? `+${r * 2} Surprise & Zap DMG` : `+${r * 3} Eat Heal / +${r} Charge`,
+      preview: (r: number) => {
+        const stat = t.id.endsWith('_iron_will') ? `+${r * 2} Shield / Barrier` : t.id.endsWith('_arms_mastery') ? `+${r * 2} Surprise & Zap DMG` : `+${r * 3} Eat Heal / +${r} Charge`;
+        const p = pathOf(t.id);
+        return p ? `${p.name} I · ${stat}` : stat;
+      },
     })),
-    ...UNIVERSAL_TALENTS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, preview: t.statFormula })),
-  ];
-  const eligible = pool.filter((p) => (hero.talents[p.id] ?? 0) < 3);
-  return rng.shuffle(eligible).slice(0, 3).map((p) => {
+    ...paths.flatMap((p) => [p.tiers[1], p.tiers[2]].map((n, i) => ({ id: n.id, name: n.name, desc: n.desc, preview: () => `${p.name} ${i === 0 ? 'II' : 'III'}` }))),
+  ].filter((p) => canTake(hero, p.id));
+  const universal: Pick[] = UNIVERSAL_TALENTS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, preview: t.statFormula })).filter((p) => canTake(hero, p.id));
+  const fromClass = rng.shuffle(classPool);
+  const fromUni = rng.shuffle(universal);
+  const picks = [...fromClass.slice(0, Math.max(2, 3 - fromUni.length)), ...fromUni.slice(0, 1)];
+  // top up from whatever is left if either pool ran short
+  for (const p of [...fromClass, ...fromUni]) if (picks.length < 3 && !picks.includes(p)) picks.push(p);
+  return picks.slice(0, 3).map((p) => {
     const cur = hero.talents[p.id] ?? 0;
     return { talentId: p.id, name: p.name, description: p.desc, currentRank: cur, nextRank: cur + 1, statPreview: p.preview(cur + 1) };
   });

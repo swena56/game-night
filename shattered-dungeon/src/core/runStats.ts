@@ -20,6 +20,24 @@ export interface RunStats {
   quests?: number;
   flawless?: boolean;
   rescues?: number;
+  tacticalHits?: { flanks: number; openings: number; counters: number };
+  /** Marked attacks the hero was initially standing in and had moved clear of when they resolved. */
+  telegraphsEvaded?: number;
+}
+
+export function recordTelegraphEvaded(state: GameState): void {
+  const rs = ensure(state);
+  rs.telegraphsEvaded = (rs.telegraphsEvaded ?? 0) + 1;
+}
+
+/** Count resolved melee hits, with separate categories when a hit qualifies for more than one. */
+export function recordTacticalHit(state: GameState, tactical: { flank: boolean; opening: boolean; recovery: boolean }): void {
+  if (!tactical.flank && !tactical.opening && !tactical.recovery) return;
+  const rs = ensure(state);
+  const hits = rs.tacticalHits ??= { flanks: 0, openings: 0, counters: 0 };
+  if (tactical.flank) hits.flanks++;
+  if (tactical.opening) hits.openings++;
+  if (tactical.recovery) hits.counters++;
 }
 
 /** Bump a run counter (creates the run stats for older saves). */

@@ -8,6 +8,11 @@
  */
 import type { CombatOutcomeKind, SurfaceMaterial } from './animationCues';
 
+/** A downed ally stays prone, with a small breathing motion until revived. */
+export function downedIdlePose(elapsed: number, phase: number, reduceMotion: boolean): { roll: number; breath: number } {
+  return { roll: Math.PI / 2.2, breath: reduceMotion ? 0 : Math.sin(elapsed * 1.8 + phase) * 0.025 };
+}
+
 /** Every attack move. Heroes pick from their weapon family; monsters from their body plan. */
 export type AttackMove =
   | 'lunge' // generic melee push
@@ -350,6 +355,13 @@ export function stepMotion(m: Motion, dt: number, animSpeed = 1, instant = false
 /** 0..1 how much of a walk to show, from speed: legs swing fully at cruise, fade out while braking. */
 export function gaitAmount(vel: number | undefined, animSpeed = 1): number {
   return clamp01((vel ?? 0) / (LOCO.cruise * Math.max(0.5, animSpeed) * 0.55));
+}
+
+/** Step in place with the same distance-driven cadence; shallow water lifts the leading knee higher. */
+export function walkingLegPose(stride: number, gait: number, inWater: boolean, reduceMotion: boolean): { left: number; right: number } {
+  const swing = Math.sin(stride) * Math.max(0, Math.min(1, gait));
+  if (!inWater || reduceMotion) return { left: swing * 0.5, right: -swing * 0.5 };
+  return { left: swing > 0 ? swing * 0.82 : swing * 0.34, right: swing < 0 ? -swing * 0.82 : -swing * 0.34 };
 }
 
 /** Turn `cur` toward `want` (radians) at most `rate` rad/s, eased near the end. */

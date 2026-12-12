@@ -1,30 +1,72 @@
 import { talentRank } from '../content';
+import { hasRelic, relicHealMult } from '../relics';
+import { addFuel, OIL_FLASK } from '../light';
+import { foodTalents, oilTalents } from '../talentPaths';
+import { feed, foodFill } from '../hunger';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
 import { applyStatus, removeStatus } from '../status';
 import type { Hero, Item } from '../types';
 import type { Log } from './items';
 
-/** Apply one consumed food item and its class talent; the caller removes it and spends the returned time. */
+/** Pour a flask of lamp oil into the torch (gameplay depth phase 2). Thin Oil (`thin` < 1) waters it down. */
+export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
+  const blessed = oilTalents(hero); // phase 3 Blessed Oil
+  const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin * blessed.mult);
+  const got = addFuel(hero, amount);
+  log(got > 0 ? `🔥 You top up your torch with ${item.name} (+${Math.round(got)} oil).` : `You pour ${item.name} into an already full torch.`, 'positive');
+  if (blessed.heal > 0 && hero.hp < hero.maxHp) {
+    hero.hp = Math.min(hero.maxHp, hero.hp + blessed.heal);
+    log(`✨ The blessed oil mends you (+${blessed.heal} HP).`, 'positive');
+  }
+  return got;
+}
+
+/**
+ * Apply one consumed food item and its class talent; the caller removes it and spends the returned time. Since the
+ * torch arrived (phase 2), food is healing and buffs as well as filling you up (core/hunger.ts).
+ */
 export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus, log: Log, dietMultiplier = 1): number {
-  let hunger = 180, delay = 2;
-  if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
-    hunger = 450;
+  let delay = 2;
+  // Hunger: every food fills you (On a Diet halves it), even when Grave Salt stops it healing
+  const filled = feed(hero, foodFill(item.templateId, dietMultiplier));
+  const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
+  dietMultiplier *= ft.healMult * relicHealMult(hero);
+  // round 2: Grave Salt — food fills you but heals nothing
+  const salted = hasRelic(hero, 'grave_salt');
+  if (salted) dietMultiplier = 0;
+  if (ft.oil > 0) {
+    const got = addFuel(hero, ft.oil);
+    if (got > 0) log(`🕯️ Tallow Render: +${Math.round(got)} oil from the meal.`, 'positive');
+  }
+  const heal = (amount: number) => {
+    if (salted) return;
+    const got = Math.min(Math.max(0, amount), hero.maxHp - hero.hp);
+    if (got <= 0) return;
+    hero.hp += got;
+    events.emit({ type: 'heal', targetId: hero.id, amount: got, x: hero.x, y: hero.y });
+  };
+  if ((item.templateId === 'pasty' || item.templateId === 'meat_pie') && salted) {
+    delay = 3;
+  } else if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
     delay = 3;
     applyStatus(hero.statuses, 'healing', item.templateId === 'pasty' ? 4 : 12, 1, item.templateId === 'pasty' ? 'pasty' : 'meat pie');
   } else if (item.templateId === 'honeyed_stew') {
-    hunger = 350;
     removeStatus(hero.statuses, 'poison');
     removeStatus(hero.statuses, 'bleeding');
-    const heal = Math.max(4, Math.round(hero.maxHp * 0.35));
-    hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-    events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+    heal(Math.max(4, Math.round(hero.maxHp * 0.35)));
   } else if (item.templateId === 'trail_jerky') {
-    hunger = 140;
     delay = 0.5;
     applyStatus(hero.statuses, 'haste', 2, 1, 'trail jerky');
-  } else if (item.templateId === 'ration') hunger = 300;
-  hero.hunger = Math.max(0, hero.hunger - Math.round(hunger * dietMultiplier));
+    heal(Math.round(3 * dietMultiplier));
+  } else if (item.templateId === 'ration' && salted) {
+    // salted: no mending
+  } else if (item.templateId === 'ration') {
+    // a square meal mends you over the next turns (Thin Oil halves it)
+    applyStatus(hero.statuses, 'healing', Math.max(2, Math.round(6 * dietMultiplier)), Math.max(1, Math.round(hero.maxHp * 0.03)), 'ration');
+  } else {
+    heal(Math.round(Math.max(2, hero.maxHp * 0.08) * dietMultiplier));
+  }
 
   if (item.templateId === 'mystery_meat' && rng.chance(0.35)) {
     applyStatus(hero.statuses, 'poison', 4, 1, 'raw meat');
@@ -33,6 +75,7 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   else if (item.templateId === 'meat_pie') log('You feast on the Spiced Meat Pie — Well Fed (12 turns regen)!', 'positive');
   else if (item.templateId === 'honeyed_stew') log('The Honeyed Stew warms your bones, curing toxins and restoring HP!', 'positive');
   else log(`You eat the ${item.name}. That tastes good!`, 'positive');
+  if (filled > 0) log(`🍞 That fills you up (−${Math.round(filled)} hunger).`, 'positive');
 
   // Hearty Meal, per class tooltip (phase 7 audit: warrior's 50% was 60%, rogue/huntress shared it, mage lost its HP)
   const hearty = talentRank(hero, 'hearty_meal');

@@ -1,4 +1,5 @@
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
+import { ALT_KITS, cleanUnlockList, emptyHearth, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
 import type { GameState, HeroClass, Item } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
@@ -239,6 +240,8 @@ export interface UserPreferences {
   colorVision?: 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia';
   /** Draw shapes on colour-coded cues: threat tiles get ✕ (melee) / ○ (ranged) / ◇ (area), boss bars get end caps. */
   shapeCues?: boolean;
+  /** Board intent pips over foes (gameplay depth phase 1); default on. */
+  intentPips?: boolean;
   /** Read important log lines (danger, boss, finds) to screen readers through a polite live region. */
   announceLog?: boolean;
 }
@@ -580,6 +583,43 @@ export function recordClassWin(heroClass: string, heroic = false): string[] {
   } catch {
     /* storage full or blocked */
   }
+  return next;
+}
+
+/* ---- The Hearth (gameplay depth round 2, phase 4) ---- */
+
+const HEARTH_KEY = 'spd_hearth_v1';
+
+/** Embers and unlocks. Missing or broken storage reads as a fresh Hearth. */
+export function loadHearth(): HearthSave {
+  try {
+    const raw = localStorage.getItem(HEARTH_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    if (!v || typeof v !== 'object') return emptyHearth();
+    return {
+      embers: Math.max(0, Math.floor(Number(v.embers) || 0)),
+      earned: Math.max(0, Math.floor(Number(v.earned) || 0)),
+      unlocked: cleanUnlockList(v.unlocked, (id) => UNLOCK_BY_ID.has(id)),
+      altKits: cleanUnlockList(v.altKits, (id) => id in ALT_KITS),
+    };
+  } catch {
+    return emptyHearth();
+  }
+}
+
+export function saveHearth(save: HearthSave): void {
+  try {
+    localStorage.setItem(HEARTH_KEY, JSON.stringify(save));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
+/** Add a finished run's embers; returns the new save. */
+export function recordRunEmbers(embers: number): HearthSave {
+  const cur = loadHearth();
+  const next = { ...cur, embers: cur.embers + Math.max(0, embers), earned: cur.earned + Math.max(0, embers) };
+  saveHearth(next);
   return next;
 }
 

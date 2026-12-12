@@ -1,0 +1,99 @@
+/**
+ * Loot that changes play (gameplay depth round 2, phase 3): weapon family traits and upgrade edges.
+ *
+ * - Every weapon family has one passive trait next to its active art, so the weapon you carry changes what you look
+ *   for in a fight (a spear wants foes mid-wind-up, a dagger wants a flank, a sword wants to be missed).
+ * - Reading a Scroll of Upgrade that takes a weapon or armor to +2 or +4 offers a choice of two edges for it, in
+ *   place of a plain number. Edges stay on the item (`item.edges`).
+ *
+ * All rules are pure and read by shared combat code, so solo and co-op agree. Matches ignore edges and traits.
+ */
+import { hashSeed, SeededRNG } from './rng';
+import type { Item } from './types';
+
+export type WeaponFamily = 'spear' | 'axe' | 'dagger' | 'mace' | 'sword';
+
+export interface WeaponTraitDef {
+  family: WeaponFamily;
+  name: string;
+  icon: string;
+  text: string;
+}
+
+export const WEAPON_TRAITS: Record<WeaponFamily, WeaponTraitDef> = {
+  spear: { family: 'spear', name: 'Brace', icon: '🔱', text: '+20% damage to a foe that is winding up a move or charging.' },
+  axe: { family: 'axe', name: 'Splitter', icon: '🪓', text: '+20% damage to a shelled, shielded or warded foe, and it cracks a crab’s shell.' },
+  dagger: { family: 'dagger', name: 'Knife Work', icon: '🗡️', text: 'Your flank and opening bonuses are +10% larger.' },
+  mace: { family: 'mace', name: 'Concuss', icon: '🔨', text: '+20% damage to a staggered, recovering or paralysed foe.' },
+  sword: { family: 'sword', name: 'Riposte', icon: '⚔️', text: 'When a foe misses you outright, your next hit deals +20%.' },
+};
+
+/** The weapon family of an item (same rules as the weapon arts). */
+export function weaponFamily(weapon: Pick<Item, 'templateId'> | null | undefined): WeaponFamily | null {
+  if (!weapon) return null;
+  const id = weapon.templateId.toLowerCase();
+  if (id.includes('spear') || id.includes('glaive')) return 'spear';
+  if (id.includes('axe')) return 'axe';
+  if (id.includes('dagger') || id.includes('dirk') || id.includes('sai') || id.includes('assassin')) return 'dagger';
+  if (id.includes('mace') || id.includes('hammer') || id.includes('staff') || id.includes('cudgel')) return 'mace';
+  return 'sword';
+}
+
+export function weaponTrait(weapon: Item | null | undefined): WeaponTraitDef | null {
+  if (!weapon || weapon.category !== 'weapon') return null;
+  const f = weaponFamily(weapon);
+  return f ? WEAPON_TRAITS[f] : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Upgrade edges
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface EdgeDef {
+  id: string;
+  name: string;
+  icon: string;
+  slot: 'weapon' | 'armor';
+  text: string;
+}
+
+export const EDGE_DEFS: readonly EdgeDef[] = [
+  { id: 'keen', name: 'Keen', icon: '🎯', slot: 'weapon', text: '+15% accuracy.' },
+  { id: 'vicious', name: 'Vicious', icon: '🩸', slot: 'weapon', text: '+1 maximum damage and +10% accuracy.' },
+  { id: 'sundering', name: 'Sundering', icon: '💢', slot: 'weapon', text: 'One hit in five leaves the foe Vulnerable for 2 turns.' },
+  { id: 'warded', name: 'Warded', icon: '🛡️', slot: 'armor', text: 'Grazes against you deal no damage.' },
+  { id: 'swift', name: 'Swift', icon: '🪶', slot: 'armor', text: 'You move 10% faster.' },
+  { id: 'tempered', name: 'Tempered', icon: '⚒️', slot: 'armor', text: '+1 armor.' },
+];
+
+export const EDGE_BY_ID: ReadonlyMap<string, EdgeDef> = new Map(EDGE_DEFS.map((e) => [e.id, e]));
+
+/** Upgrade levels that offer an edge. */
+export const EDGE_LEVELS: readonly number[] = [2, 4];
+
+/** Two edges on offer for this item at this level, the same every time for the same item. */
+export function edgeOptions(item: Pick<Item, 'id' | 'category' | 'edges'>, level: number): string[] {
+  if (item.category !== 'weapon' && item.category !== 'armor') return [];
+  const rng = new SeededRNG((hashSeed(item.id) ^ hashSeed(`edge-${level}`)) >>> 0);
+  const pool = EDGE_DEFS.filter((e) => e.slot === item.category && !(item.edges ?? []).includes(e.id)).map((e) => e.id);
+  return rng.shuffle(pool).slice(0, 2);
+}
+
+export function hasEdge(item: Item | null | undefined, id: string): boolean {
+  return Boolean(item?.edges?.includes(id));
+}
+
+/** Put an edge on an item; false if it is not one of the item's slot or already there. */
+export function applyEdge(item: Item, id: string): boolean {
+  const def = EDGE_BY_ID.get(id);
+  if (!def || def.slot !== item.category || item.edges?.includes(id)) return false;
+  item.edges = [...(item.edges ?? []), id];
+  if (id === 'vicious') item.maxDmg = (item.maxDmg ?? 4) + 1;
+  return true;
+}
+
+/** What a bot picks: the first option in its order of taste. */
+const BOT_EDGE_ORDER = ['vicious', 'keen', 'sundering', 'tempered', 'warded', 'swift'];
+export function botEdgePick(options: readonly string[]): string | undefined {
+  return [...options].sort((a, b) => BOT_EDGE_ORDER.indexOf(a) - BOT_EDGE_ORDER.indexOf(b))[0];
+}

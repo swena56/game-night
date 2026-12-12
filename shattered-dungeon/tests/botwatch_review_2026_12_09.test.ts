@@ -43,7 +43,7 @@ describe('botwatch review 2026-12-09', () => {
     eng.debugLoadTestMap(1);
     const f = eng.getFloor();
     expect(f.rooms.some((r) => r.kind === 'shop')).toBe(true);
-    expect(f.shopItems).toHaveLength(7);
+    expect(f.shopItems).toHaveLength(8); // + lamp oil (gameplay depth phase 2)
     expect(f.shopItems.filter((s) => s.isDeal)).toHaveLength(1);
     expect(f.perilousStairs).toEqual(f.exit);
     expect(f.tiles.some((t) => t.fire > 0)).toBe(true);

@@ -1,4 +1,5 @@
 import { UiIcon } from './UiIcon';
+import { hearthPools } from './hearthUi';
 import React, { useEffect, useState } from 'react';
 import type { HeroClass, Item } from '../core/types';
 import { HERO_CLASS_DEFS } from '../core/content';
@@ -119,7 +120,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
     setError('');
     const res = await client.createRoom(
       playerName,
-      { maxDepth, isPublic, maxPlayers: 4, turnTimerSec: 25 },
+      { maxDepth, isPublic, maxPlayers: 4, turnTimerSec: 25, unlocks: hearthPools() },
       defaultRoomCode || undefined
     );
     if (!res.ok) setError(res.error || 'Failed to create room.');
@@ -282,6 +283,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                     onChange={(e) => client.updateSettings({ maxDepth: Number(e.target.value) })}
                   >
                     <option value={5}>5 (Sunken Cisterns)</option>
+                    <option value={15}>15 (Medium · 3 regions)</option>
                     <option value={25}>25 (Full)</option>
                   </select>
                 </label>

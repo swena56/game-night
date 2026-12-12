@@ -28,6 +28,8 @@ export interface ActorVisual {
   statusRing?: THREE.Mesh;
   sleepSprite?: THREE.Sprite;
   alertSprite?: THREE.Sprite;
+  /** Board intent pip (phase 1): what this foe does next. */
+  intentSprite?: THREE.Sprite;
   alertTimer?: number;
   alertKind?: 'alert' | 'lost' | null;
   windupKind?: 'none' | 'melee' | 'ranged' | 'aoe' | 'critical';
@@ -106,6 +108,80 @@ export function getAlertSpriteTexture(kind: 'alert' | 'lost'): THREE.CanvasTextu
   const tex = new THREE.CanvasTexture(c);
   if (kind === 'alert') cachedAlertTex = tex;
   else cachedLostTex = tex;
+  return tex;
+}
+
+/** Board intent pips (gameplay depth phase 1): small drawn glyphs, not emoji, so every device shows the same. */
+export type IntentPipKind = 'melee' | 'ranged' | 'charge' | 'pull' | 'recover' | 'stunned' | 'flee';
+const intentPipTex = new Map<IntentPipKind, THREE.CanvasTexture>();
+export function getIntentPipTexture(kind: IntentPipKind): THREE.CanvasTexture {
+  const hit = intentPipTex.get(kind);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  // dark disc so the glyph reads over any floor
+  ctx.fillStyle = 'rgba(12,10,9,0.78)';
+  ctx.beginPath();
+  ctx.arc(32, 32, 26, 0, Math.PI * 2);
+  ctx.fill();
+  const col: Record<IntentPipKind, string> = {
+    melee: '#f87171',
+    ranged: '#fb923c',
+    charge: '#ef4444',
+    pull: '#c084fc',
+    recover: '#4ade80',
+    stunned: '#facc15',
+    flee: '#e7e5e4',
+  };
+  ctx.strokeStyle = col[kind];
+  ctx.fillStyle = col[kind];
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(32, 32, 26, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (kind === 'melee') {
+    // crossed blades
+    ctx.moveTo(19, 19); ctx.lineTo(45, 45);
+    ctx.moveTo(45, 19); ctx.lineTo(19, 45);
+    ctx.stroke();
+  } else if (kind === 'ranged') {
+    // arrow
+    ctx.moveTo(17, 32); ctx.lineTo(45, 32);
+    ctx.moveTo(36, 22); ctx.lineTo(46, 32); ctx.lineTo(36, 42);
+    ctx.stroke();
+  } else if (kind === 'charge') {
+    ctx.font = '900 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!!', 32, 34);
+  } else if (kind === 'pull') {
+    // two chain links
+    ctx.lineWidth = 5;
+    ctx.ellipse(25, 32, 9, 6, 0, 0, Math.PI * 2);
+    ctx.moveTo(48, 32);
+    ctx.ellipse(39, 32, 9, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === 'recover' || kind === 'stunned') {
+    // a target: the foe is open, hit it now
+    ctx.lineWidth = 4;
+    ctx.arc(32, 32, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(32, 32, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // flee: double chevron
+    ctx.moveTo(18, 22); ctx.lineTo(28, 32); ctx.lineTo(18, 42);
+    ctx.moveTo(32, 22); ctx.lineTo(42, 32); ctx.lineTo(32, 42);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  intentPipTex.set(kind, tex);
   return tex;
 }
 
@@ -872,7 +948,7 @@ export function createHeroModel(
 
   const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
   statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.y = 0.045;
+  statusRing.position.y = 0.62; // Reserve the ground plane for tile hazards.
   statusRing.visible = false;
   root.add(statusRing);
   mergeStaticParts(body, [legL, legR, weaponPivot, shieldPivot]);
@@ -1527,7 +1603,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
 
   const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
   statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.y = 0.045;
+  statusRing.position.y = 0.62; // Reserve the ground plane for tile hazards.
   statusRing.visible = false;
   root.add(statusRing);
 
@@ -1546,6 +1622,15 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   alertSprite.scale.set(0.42, 0.42, 1);
   alertSprite.visible = false;
   root.add(alertSprite);
+
+  const intentSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ transparent: true, opacity: 0.95, depthTest: false, toneMapped: false }) // map set on first show
+  );
+  intentSprite.position.set(-0.26, enemy.isBoss ? 1.5 : barY, 0);
+  intentSprite.scale.set(0.36, 0.36, 1);
+  intentSprite.visible = false;
+  intentSprite.renderOrder = 12;
+  root.add(intentSprite);
 
   const windupOrb = new THREE.Mesh(
     new SmoothSphere(0.13, 10, 10),
@@ -1576,6 +1661,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     statusRing,
     sleepSprite,
     alertSprite,
+    intentSprite,
     alertTimer: 0,
     alertKind: null,
     windupKind: 'none',
@@ -1711,6 +1797,18 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     const pauldronR = pauldronL.clone();
     pauldronR.position.x = 0.14;
     group.add(cuirass, trim, pauldronL, pauldronR);
+  } else if (item.category === 'fuel') {
+    // a stoppered clay jug of lamp oil with an amber glow at the neck (phase 2)
+    const clay = sharedMat('fuel_clay', () => new THREE.MeshStandardMaterial({ color: 0x7c4a2a, roughness: 0.85 }));
+    const oil = sharedMat('fuel_oil', () => new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.6, roughness: 0.4 }));
+    const body = new THREE.Mesh(new SmoothSphere(0.11, 10, 8), clay);
+    body.scale.set(1, 0.9, 1);
+    body.position.y = 0.1;
+    const neck = new THREE.Mesh(new SmoothCylinder(0.035, 0.05, 0.08, 8), clay);
+    neck.position.y = 0.21;
+    const glow = new THREE.Mesh(new SmoothCylinder(0.03, 0.03, 0.02, 8), oil);
+    glow.position.y = 0.255;
+    group.add(body, neck, glow);
   } else if (item.category === 'food') {
     const twine = sharedMat('food_twine', () => new THREE.MeshStandardMaterial({ color: 0xd6c7a1, roughness: 0.92 }));
     const loaf = new THREE.Mesh(new SmoothSphere(0.125, 8, 6), mat);
@@ -2042,26 +2140,13 @@ export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
 
   if (opened) {
     lidPivot.rotation.x = -1.25;
-    // Dark interior + glittering gold coin & gem pile
+    // Chest contents are dropped onto the floor when opened, leaving it empty.
     const interior = new THREE.Mesh(
       new BevelBox(0.54, 0.04, 0.34),
       new THREE.MeshBasicMaterial({ color: 0x140d08 })
     );
     interior.position.set(0, 0.295, 0);
-    const coinMound = new THREE.Mesh(new SmoothSphere(0.18, 8, 6), gold);
-    coinMound.scale.set(1.3, 0.45, 0.85);
-    coinMound.position.set(0, 0.3, 0);
-    const ruby = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.055, 0),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.7 })
-    );
-    ruby.position.set(-0.11, 0.35, 0.04);
-    const emerald = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.05, 0),
-      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.7 })
-    );
-    emerald.position.set(0.12, 0.34, -0.02);
-    g.add(interior, coinMound, ruby, emerald);
+    g.add(interior);
   } else if (isMimic) {
     // Subtle tell for observant players (#2554): slightly ajar lid + tiny ivory teeth along the seam + breathing!
     lidPivot.rotation.x = -0.14;

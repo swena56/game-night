@@ -26,6 +26,8 @@ export interface CoopRoomSettings {
   roomName: string;
   /** Boss Rush for the party (#2589 item 6): the five bosses back to back, everyone drafts 1 of 3 before each. */
   bossRush?: boolean;
+  /** Round 2 Hearth: the host's unlocked pools (boons, relics, set pieces). Ignored in competitive modes. */
+  unlocks?: { boons?: string[]; relics?: string[]; encounters?: string[] };
   /** Phase 6: game mode. Absent or 'coop' = the cooperative expedition (the default). */
   mode?: GameMode;
   /** Phase 6: competitive rules (ignored in co-op). */
@@ -85,10 +87,17 @@ export type PlayerCommand =
   | { type: 'kick'; tx: number; ty: number }
   | { type: 'use_shrine'; shrineId: string }
   | { type: 'close_door' }
+  | { type: 'map_note'; x: number; y: number; label: string }
   | { type: 'sneak' }
   | { type: 'haggle' }
   | { type: 'imbue_staff'; itemId: string }
+  /** Hunger: render one food into lamp oil instead of eating it. */
+  | { type: 'render_food'; itemId: string }
   | { type: 'choose_boon'; boonId: string }
+  /** Round 2: take a relic on offer after a boss ('' takes none); replaceId gives up a held one when full. */
+  | { type: 'choose_relic'; relicId: string; replaceId?: string }
+  /** Round 2: pick an upgrade edge for the item that reached +2/+4. */
+  | { type: 'choose_edge'; itemId: string; edge: string }
   | { type: 'weapon_art'; tx: number; ty: number }
   /** Take one item from your Boss Rush draft (#2589 item 6). */
   | { type: 'rush_pick'; templateId: string }
@@ -100,6 +109,8 @@ export type PlayerCommand =
   | { type: 'bot_personality'; botId: string; personality: BotPersonality }
   /** Phase 6: light or douse your torch (free action). */
   | { type: 'torch'; lit: boolean }
+  /** Gameplay depth phase 2 (PvE): how brightly your torch burns (free action). */
+  | { type: 'torch_stance'; stance: 'bright' | 'low' | 'doused' }
   /** Phase 6: step onto an extraction point and leave the dungeon with what you carry. */
   | { type: 'extract' };
 
