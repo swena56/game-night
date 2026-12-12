@@ -20,7 +20,13 @@ describe('phase 7 talent audit', () => {
     h.talents.warrior_arms_mastery = 2;
     expect(ownTalent(h, 'warrior', 'iron_will')).toBe(2);
     expect(ownTalent(h, 'duelist', 'iron_will')).toBe(0);
-    expect(boltTalentBonus(h, { templateId: 'wand_magic_missile', category: 'wand' })).toBe(0);
+    // the warrior's own Arms Mastery covers wand zaps (its tooltip says so), but not another class's tool
+    expect(boltTalentBonus(h, { templateId: 'wand_magic_missile', category: 'wand' })).toBe(4);
+    expect(boltTalentBonus(h, { templateId: 'mages_staff' })).toBe(0);
+    expect(boltTalentBonus(h, { templateId: 'spirit_bow' })).toBe(0);
+    const { h: r } = hero('rogue');
+    r.talents.rogue_arms_mastery = 2;
+    expect(boltTalentBonus(r, { templateId: 'wand_magic_missile', category: 'wand' })).toBe(0);
     const { h: m } = hero('mage');
     m.talents.mage_arms_mastery = 2;
     expect(boltTalentBonus(m, { templateId: 'wand_magic_missile', category: 'wand' })).toBe(4);

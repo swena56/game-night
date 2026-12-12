@@ -167,6 +167,8 @@ export const PVP_SEAL_REGEN = 4;
 export const PVP_GUARD_TURNS = 2;
 /** Extra health for the Vanguard (seal bearer) in PvP modes. */
 export const PVP_VANGUARD_HP = 6;
+/** Extra PvP health for the Mage: phase 7 matrix had it at ~20% duel wins (none of 8 against the rogue or the fencer). */
+export const PVP_MAGE_HP = 3;
 /** Turns of immunity to paralysis/root after a rival's crowd control ends (no permanent lockdown). */
 export const PVP_CC_IMMUNITY = 4;
 
@@ -447,6 +449,10 @@ export class CoopEngine {
         for (const h of Object.values(heroes)) {
           if (h.equipment.armor?.hasSeal) {
             h.maxHp += PVP_VANGUARD_HP;
+            h.hp = h.maxHp;
+          }
+          if (h.heroClass === 'mage') {
+            h.maxHp += PVP_MAGE_HP;
             h.hp = h.maxHp;
           }
         }

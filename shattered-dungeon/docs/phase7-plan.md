@@ -4,7 +4,7 @@ Goal: make Torchworn production-ready. Fix inconsistencies, defects and performa
 architectural rewrites. Keep the existing camera and zoom controls. Keep the warm torchlight and cold dungeon
 atmosphere without darkening the environment overall.
 
-Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly done
+Status as of 2026-12-11. ✅ done and verified · ⬜ not started · 🟡 partly done
 
 ## 1. Diagnostics ✅
 - ✅ `/health` and the new `server_stats` socket count every room, private Game Night matches included. They report
@@ -60,7 +60,7 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   search) lands above the docked item panel instead of under it.
 - Tests: `tests/phase7_interface.test.ts`.
 
-## 4. Gameplay audit 🟡
+## 4. Gameplay audit ✅
 - ✅ Deterministic seed sweep with invariant checks (`src/sim/qaSweep.ts`, `scripts/qaSweep.ts`):
   - every check: no stacked actors, no actor inside rock, no NaN or negative HP or gold, no duplicate item ids
   - solo runs also check that the stairs are reachable on each floor
@@ -72,16 +72,22 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   - floor generation could put two foes on one tile
   - a Relic Rush respawn could land on a teammate
   - combat "cleared" / "initiated" log spam (announcements debounced)
-- ⬜ Audit each class's abilities and talents against their tooltips: damage, cooldowns, range.
+- ✅ Class abilities and talents against their tooltips (`tests/phase7_talents.test.ts`, 66c20f6): a class's talent in
+  a shared slot no longer powers another class's effect; Hearty Meal follows each class tooltip; Arcane Surge reaches
+  found and traded wands; Arc Sweep / Piercing Lunge tooltips give the real side-target percentages.
 - 🟡 Weapon Art charge capacity is now consistent across all class starts and co-op class switches; Weaponmaster
   adds two as described, and old saves with broken limits are repaired (`tests/weapon_charge_limits.test.ts`).
   Co-op now applies the cloak, last-charge staff and tome shielding talents, Grovekeeper/Barkskin Stride on grass,
   and shared food effects and talents (`tests/coop_class_talents.test.ts`). Co-op bow, tome and wand damage now
   include class bonuses, subclass and elemental effects; wards, chains and blast waves now support their expected
   co-op effects (`tests/coop_ranged_talents.test.ts`). The broader ability and talent audit remains open.
-- ⬜ Audit enemies and bosses: every kind spawns, attacks, dies and drops loot correctly. Use the test map.
-- ⬜ Items: identify, curse, enchant, stacking, trade between players, and selling to the shop with a full bag.
-- ⬜ NPCs and quests: every quest kind (fetch, rescue, duel) completes and pays out, including in co-op.
+- ✅ Enemies and bosses (`scripts/enemyAudit.ts`, `tests/phase7_enemy_audit.test.ts`): all 37 foes spawn, swing, die
+  and pay XP against a hero kitted for their home floor; bosses unseal their exit; every elite affix still dies and
+  drops treasure. Chain Binder no longer re-roots on every hit.
+- ✅ Items (`tests/phase7_items.test.ts`, `shop_sales`, `trade_privacy`): stacking, quickslot cleanup on drop, cursed
+  gear bound until Remove Curse, Identify, Upgrade (lifts curses, works on wands, ignores potions), Enchantment.
+- ✅ NPCs and quests (`tests/phase7_quests.test.ts`, `quest_reach`): slay, rescue and flawless duel complete and pay
+  out once; fetch keepsakes update the shared quest in co-op.
 - 🟡 Quest interaction now checks the giver's range in solo and co-op; round-robin keepsakes update the shared
   quest whether collected before or after acceptance, and claimed items leave no stale quickslot
   (`tests/quest_reach.test.ts`). Co-op rescue and flawless-duel reward paths are also exercised there; the full
@@ -94,8 +100,24 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
 - ✅ Bots: a paired six-seed check found all six alive at the 4,000-turn cap on floors 9–12. With the same seeds and
   a 20,000-turn cap, one won and five died on floors 17–24. The cap explains the six short-run non-finishes, though
   deaths still matter in longer runs; this small sample is not a win-rate estimate. See `docs/balance-report.md`.
-- ⬜ Known weak points from phase 6: bot hunts end in floor-1 fights, 2v2 relic bots rarely extract, and Huntress
-  beats Mage 12/12.
+- ✅ Known weak points from phase 6 (`scripts/pvpMatrix.ts`, `scripts/compBotCheck.ts`,
+  `tests/phase7_pvp_weak_points.test.ts`):
+  - Mage: a fresh 4-seed matrix had Huntress over Mage at 6–2 (no longer 12–0), but the Mage itself was the weak
+    class at ~20% of duels (0–8 against Rogue and Duelist). The Mage now enters PvP with `PVP_MAGE_HP` (+3) health:
+    48% of 60 duels in the matrix, 67% on the balance test's own seeds (band 25–75%).
+  - Relic Rush 2v2: bots knew of no relic and nothing sent them exploring, so they met in the middle and brawled
+    (nothing carried out in 2 of 6 games, 19 of 47 relics overall). With nothing known they now search the nearest
+    edge of the team's map away from rivals and teammates: treasure carried out in 6 of 6 games, 36 of 47 relics.
+  - Hollow Hunt: hunt bots slip away from rivals until the stairs are known (0b006c3). About 40% of bot hunts
+    still end on floor 1, but as genuine duels won as "last party standing", which is a valid result. A
+    stall was also possible: two 1v1 bots backing away from each other for all 600 turns on floor 1
+    (`phase6_hunt` failed on the committed code). With the stairs unknown, a bot now searches the nearest map edge
+    that does not lead back past its rivals instead of only stepping away.
+- ✅ Solo balance band, which the talent audit broke: the careful bot won 2 of 16 runs (band 15–35%) and the warrior 0
+  of 8. Bisected to one line: before the audit, every class's Arms Mastery added +2 per rank to wand zaps, and the
+  warrior relies on the wands it finds against late ranged foes. Melee-only buffs (+1/+2 per blow, Aegis
+  recharge, Iron Will shielding) did not move it. The warrior's Arms Mastery now says and does "surprise attacks
+  +1 and wand zaps +2 per rank"; other classes still get no wand bonus. Band back to 3 of 16 (19%).
 
 ## 5. Multiplayer and network 🟡
 - ✅ Packets carry only the floor being played. Saves still keep every floor.
@@ -107,7 +129,12 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   and rejoining mid-combat with 4 players.
 - 🟡 `tests/coop_multiplayer.test.ts` now joins four real socket clients and verifies a disconnect and rejoin during
   combat, including a subsequent four-player round. A sustained reconnect-under-load test remains open.
-- ⬜ Long soak: 4 rooms × 4 players for 30+ minutes. Watch the server's memory, the client's memory and command p95.
+- 🟡 Long soak: 4 rooms × 4 players for 30+ minutes. Watch the server's memory, the client's memory and command p95.
+- ✅ 2026-12-11 heap soak (12 min, 4 rooms × 4 socket clients, 11,248 commands, 6 rematches): `/health` now
+  reports heap, so the earlier RSS growth could be checked. Heap in use swung 21–115 MB and ended at 23 MB, and
+  RSS levelled off at 280–325 MB (V8 keeps the heap it has grown), so there is no server leak. Command p95
+  ranged 8–25 ms while bot simulations ran beside it. All 785 rejected commands had expected reasons (downed hero,
+  hero cannot act, one "game is not running" at a rematch). A browser-client soak still needs real devices.
 - 🟡 `scripts/network-soak.ts` runs the four-room socket workload with server and Node-client memory samples;
   see `docs/network-soak.md` for its limitations and the separate browser-client soak still needed.
 - ⬜ Possible next win: send changed fields only (state deltas). That is an architecture change, so not this phase
@@ -125,7 +152,9 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   explored chasm coordinates change, and `tests/chasm_rims.test.ts` checks positions and the culling bound. The
   expected draw reduction is one per additional chasm tile; representative-device profiling is still needed.
 - ⬜ Share materials: deduplicate per-prop `MeshStandardMaterial`s by colour and maps.
-- ⬜ Pool particles and transient meshes (hit flashes, projectiles) where not already pooled.
+- ✅ Particles were already one pooled system (`ParticlePool`). Projectiles now share two geometries and one
+  material per colour (`projectileFx.ts`, marked `userData.shared`) instead of building and disposing both per
+  shot (`tests/projectile_fx.test.ts`).
 - ⬜ Lights: check the torch light pool's size against the frame-time cost on Low and High graphics.
 - ⬜ Frame-time consistency: count slow frames over 2 minutes of exploration and of combat. Target fewer than 2.
 
@@ -138,7 +167,14 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   tests; rerunning all six affected files with socket binding permitted passed all 76 tests. The other 460 tests,
   including the full-length balance simulation and renderer tests, passed in the original run. This is combined
   evidence from two runs, not a single clean full-suite run.
-- ⬜ Add regression tests for every defect found in sections 3–6.
+- ✅ 2026-12-11 (end of phase): 544 tests in 74 files pass in one full run, after the fixes above.
+- ✅ Regression tests for defects found in sections 3–6: `phase7_interface`, `phase7_talents`, `phase7_enemy_audit`,
+  `phase7_items`, `phase7_quests`, `phase7_pvp_weak_points`, `projectile_fx`, `phase6_hunt` (hunt stall).
+
+## Left for real hardware (cannot be measured on this host)
+Section 6's frame-time, texture-memory and light-cost checks, and a browser-client soak, need a representative
+phone and desktop GPU. The headless SwiftShader renderer runs at 1–2 fps here, so its frame numbers mean nothing.
+Material sharing for props and InstancedMesh for high-count props should be driven by those profiles, not guessed.
 
 ## How to verify
 - Sweep: `npx tsx scripts/qaSweep.ts solo 60`, `modes 12`, `determinism 10`

@@ -2413,11 +2413,14 @@ export function ownTalent(hero: { heroClass: string; talents: Record<string, num
   return hero.heroClass === heroClass ? talentRank(hero, slot) : 0;
 }
 
-/** Bolt bonus talents (+2 per rank): mage wands and Rune Rod, huntress bow, cleric psalter. */
+/** Bolt bonus talents (+2 per rank): mage wands and Rune Rod, warrior wands, huntress bow, cleric psalter. */
 export function boltTalentBonus(hero: { heroClass: string; talents: Record<string, number> }, item: { templateId: string; category?: string }): number {
   if (item.templateId === 'spirit_bow') return ownTalent(hero, 'huntress', 'arms_mastery') * 2;
   if (item.templateId === 'holy_tome') return ownTalent(hero, 'cleric', 'arms_mastery') * 2;
-  if (item.templateId === 'mages_staff' || item.category === 'wand') return ownTalent(hero, 'mage', 'arms_mastery') * 2;
+  if (item.templateId === 'mages_staff') return ownTalent(hero, 'mage', 'arms_mastery') * 2;
+  // the warrior's Arms Mastery covers found wands too (phase 7: closing the old cross-class leak without this took
+  // careful-bot warrior runs from 2/8 wins to 0/8 — its late-floor answer to ranged foes is the wands it picks up)
+  if (item.category === 'wand') return (ownTalent(hero, 'mage', 'arms_mastery') + ownTalent(hero, 'warrior', 'arms_mastery')) * 2;
   return 0;
 }
 
@@ -2636,7 +2639,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     ],
     talents: [
       { id: 'warrior_hearty_meal', name: 'Hearty Meal', desc: 'Eating food below 50% HP restores +3 HP per rank.' },
-      { id: 'warrior_arms_mastery', name: 'Arms Mastery', desc: 'Surprise attacks deal +1 bonus damage per rank.' },
+      { id: 'warrior_arms_mastery', name: 'Arms Mastery', desc: 'Surprise attacks deal +1 and wand zaps +2 bonus damage per rank.' },
       { id: 'warrior_iron_will', name: 'Iron Will', desc: 'Aegis Sigil grants +2 max shielding per rank.' },
     ],
   },

@@ -244,7 +244,66 @@ function relicGoal(ctx: CompBotCtx, view: DungeonFloor, rivals: CoopHero[], skil
   const bearer = rivals.find((r) => !r.downed && m.relics.some((x) => x.carrierId === r.id) && chebyshev(r.x, r.y, hero.x, hero.y) <= 8);
   if (bearer && skill.focusFire) return stepToward(ctx, view, bearer.x, bearer.y, `Intercept ${bearer.playerName}`, 'relic rush: intercept', 'combat');
   if (nextRelic) return stepToward(ctx, view, nextRelic.x, nextRelic.y, `Fetch ${nextRelic.name}`, 'relic rush: fetch known relic', 'explore');
+  // Phase 7 audit: with nothing known, bots used to drift into the middle and brawl all match, carrying nothing out
+  // (2 games in 6). The treasure is out in the dark: head for the nearest edge of the team's map, away from rivals
+  // and from teammates, unless a rival is already close enough for a turn-based round.
+  if (m.mode === 'relic_rush' && !rivals.some((r) => !r.downed && chebyshev(r.x, r.y, hero.x, hero.y) <= 3)) {
+    const mates = state.heroOrder
+      .map((id) => state.heroes[id])
+      .filter((h) => h && h.id !== hero.id && !h.dead && !h.downed && teamOf(h) === team);
+    const goal = frontierGoal(view, hero.x, hero.y, (x, y) => {
+      const dRival = rivals.length ? Math.min(...rivals.map((r) => chebyshev(r.x, r.y, x, y))) : 99;
+      const dMate = mates.length ? Math.min(...mates.map((h) => chebyshev(h.x, h.y, x, y))) : 99;
+      return (dRival < 5 ? 12 : 0) + (dMate < 4 ? 6 : 0);
+    });
+    if (goal) {
+      const step = stepToward(ctx, view, goal.x, goal.y, 'Search for treasure', 'relic rush: explore for relics', 'explore');
+      if (step) return step;
+    }
+  }
   return null;
+}
+
+/**
+ * The nearest tile the team has mapped that borders unmapped ground (a frontier), by walking distance over known
+ * passable tiles, plus a caller's penalty. Only tiles found within the first 400 steps are weighed.
+ */
+function frontierGoal(view: DungeonFloor, sx: number, sy: number, penalty: (x: number, y: number) => number): { x: number; y: number } | null {
+  const W = view.width;
+  const H = view.height;
+  const dist = new Int32Array(view.tiles.length).fill(-1);
+  const start = sy * W + sx;
+  dist[start] = 0;
+  const q = [start];
+  let best: { x: number; y: number; score: number } | null = null;
+  for (let h = 0; h < q.length; h++) {
+    const c = q[h];
+    const x = c % W;
+    const y = (c - x) / W;
+    if (dist[c] > 400) break;
+    if (best && dist[c] > best.score) break;
+    let frontier = false;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const k = ny * W + nx;
+      const t = view.tiles[k];
+      if (!t.explored) {
+        frontier = true;
+        continue;
+      }
+      if (dist[k] >= 0 || !isPassable(t.type, false)) continue;
+      if (dx && dy && (!isPassable(view.tiles[y * W + nx].type, false) || !isPassable(view.tiles[ny * W + x].type, false))) continue;
+      dist[k] = dist[c] + 1;
+      q.push(k);
+    }
+    if (frontier && c !== start) {
+      const score = dist[c] + penalty(x, y);
+      if (!best || score < best.score) best = { x, y, score };
+    }
+  }
+  return best;
 }
 
 function rangedItem(hero: CoopHero) {
@@ -336,6 +395,14 @@ export function decideCompetitive(ctx: CompBotCtx): BotDecision | null {
       // every bot hunt ended in a floor-1 brawl because an unexplored exit meant falling through to the duel logic.
       const standingRivals = rivals.filter((r) => !r.downed);
       const mates = state.heroOrder.map((id) => state.heroes[id]).filter((h) => h && h.id !== hero.id && !h.dead && !h.downed && teamOf(h) === team);
+      // Phase 7: only stepping away let two bots back off from each other for a whole 600-turn hunt on floor 1.
+      // Search on instead, toward an edge of the map that does not lead back past them (the stairs are somewhere).
+      const frontier = frontierGoal(view, hero.x, hero.y, (x, y) => {
+        const dRival = Math.min(...standingRivals.map((r) => chebyshev(r.x, r.y, x, y)));
+        return dRival < nearest + 2 ? 30 : 0;
+      });
+      const searchOn = frontier ? stepToward(ctx, view, frontier.x, frontier.y, 'Search away from them', 'competitive: hunt — find the stairs, not a fight', 'explore') : null;
+      if (searchOn) return searchOn;
       const away = bestStep(ctx, view, (x, y) => {
         const dRival = Math.min(...standingRivals.map((r) => chebyshev(r.x, r.y, x, y)));
         const dMate = mates.length ? Math.min(...mates.map((mt) => chebyshev(mt.x, mt.y, x, y))) : 0;

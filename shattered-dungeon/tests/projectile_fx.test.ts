@@ -13,14 +13,21 @@ describe('shared projectile presentation', () => {
     expect(mesh.position.y).toBeGreaterThan(from.y);
     positionProjectile(mesh, from, to, 1);
     expect(mesh.position.distanceTo(to)).toBeLessThan(1e-12);
-    mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
   });
   it('uses the gameplay projectile silhouette for arrows and magic', () => {
     const arrow = createProjectileMesh(0xffffff, 'arrow');
     const magic = createProjectileMesh(0xffffff, 'fire');
     expect(arrow.geometry.type).toBe('CylinderGeometry');
     expect(magic.geometry.type).toBe('SphereGeometry');
-    arrow.geometry.dispose(); magic.geometry.dispose();
-    (arrow.material as THREE.Material).dispose(); (magic.material as THREE.Material).dispose();
+  });
+  it('shots share geometry and one material per colour, marked so disposal leaves them alone', () => {
+    const a = createProjectileMesh(0xff0000, 'arrow');
+    const b = createProjectileMesh(0xff0000, 'bolt');
+    const c = createProjectileMesh(0x00ff00, 'arrow');
+    expect(a.geometry).toBe(b.geometry);
+    expect(a.material).toBe(b.material);
+    expect(c.material).not.toBe(a.material);
+    expect(a.geometry.userData.shared).toBe(true);
+    expect((a.material as THREE.Material).userData.shared).toBe(true);
   });
 });
