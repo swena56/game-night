@@ -816,4 +816,252 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new THREE.IcosahedronGeometry(0.065, 0), spark, [0.24, 0.99, 0.08]));
     b.add(part(new SmoothTorus(0.08, 0.006, 4, 20), spark, [0.24, 0.99, 0.08], [0.6, 0.3, 0]));
   },
+  crab({ body: b, main, accent }) {
+    // Chitin Crawler: domed carapace with banded plates and a spine ridge, stalked eyes, claw arms, three pairs of jointed legs
+    const eyeGlow = glow(0xfde68a, 1.2);
+    b.add(part(lathe([[0.001, 0.02], [0.2, 0.02], [0.27, 0.12], [0.3, 0.22], [0.27, 0.3], [0.16, 0.36], [0.001, 0.38]], 26), main, [0, 0, -0.02], undefined, [1.3, 1, 1.05]));
+    for (const [y, r] of [[0.14, 0.275], [0.22, 0.3], [0.3, 0.27]] as [number, number][]) {
+      b.add(part(new SmoothTorus(r, 0.016, 6, 30), accent, [0, y, -0.02], [Math.PI / 2, 0, 0], [1.3, 1, 1]));
+    }
+    b.add(part(new BevelBox(0.06, 0.06, 0.32), accent, [0, 0.36, -0.02]));
+    mirror((s) => {
+      // stalked eyes with a dark pupil
+      b.add(...capsuleLimb(main, [s * 0.1, 0.3, 0.2], [s * 0.12, 0.44, 0.26], 0.018, 0.015));
+      b.add(part(new SmoothSphere(0.036, 12, 10), eyeGlow, [s * 0.12, 0.45, 0.27]));
+      b.add(part(new SmoothSphere(0.016, 8, 6), voidMat(), [s * 0.12, 0.45, 0.295], undefined, [1, 1, 0.5]));
+      // claw arm: shoulder, elbow, wrist, then a hinged pincer
+      arm(b, main, main, accent, [s * 0.24, 0.2, 0.12], [s * 0.36, 0.24, 0.26], [s * 0.34, 0.22, 0.4], 0.034);
+      b.add(part(new SmoothCone(0.055, 0.2, 8), accent, [s * 0.36, 0.22, 0.5], [Math.PI / 2, 0, -s * 0.25]));
+      b.add(part(new SmoothCone(0.04, 0.15, 7), main, [s * 0.31, 0.19, 0.48], [Math.PI / 2, 0, s * 0.2]));
+      b.add(part(new SmoothSphere(0.02, 8, 6), voidMat(), [s * 0.36, 0.22, 0.6]));
+      // three jointed legs per side
+      for (const z of [0.1, -0.03, -0.16]) {
+        b.add(...capsuleLimb(main, [s * 0.2, 0.18, z], [s * 0.36, 0.27, z + 0.02], 0.024, 0.02));
+        b.add(limb(accent, [s * 0.36, 0.27, z + 0.02], [s * 0.47, 0.0, z - 0.02], 0.02, 0.011));
+        b.add(part(new SmoothSphere(0.016, 8, 6), accent, [s * 0.47, 0.012, z - 0.02]));
+      }
+    });
+  },
+
+  swarm({ body: b, main, accent }) {
+    // Swarm of six buzzing flies: glassy translucent wings around a cloud of bodies
+    const wingMat = sharedMat('swarm_wing', () => new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+    const eye = glow(0xef4444, 1.1);
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const fly = new THREE.Group();
+      fly.position.set(Math.cos(ang) * 0.22, 0.44 + (i % 3) * 0.12, Math.sin(ang) * 0.22);
+      fly.rotation.y = ang + Math.PI / 2;
+      fly.add(
+        part(new SmoothSphere(0.032, 10, 8), main, [0, 0, 0], undefined, [1, 0.9, 1.1]),
+        part(new SmoothSphere(0.04, 10, 8), i % 2 === 0 ? main : accent, [0, 0, -0.055], undefined, [0.85, 0.85, 1.5]),
+        part(new SmoothSphere(0.02, 8, 6), voidMat(), [0, 0.006, 0.036]),
+        part(new SmoothSphere(0.007, 6, 5), eye, [0.011, 0.012, 0.05]),
+        part(new SmoothSphere(0.007, 6, 5), eye, [-0.011, 0.012, 0.05]),
+        part(wingGeo(0.1, 0.05, 2, 0.006), wingMat, [0.02, 0.03, 0], [0.25, 0, 0.3]),
+        part(wingGeo(0.1, 0.05, 2, 0.006), wingMat, [-0.02, 0.03, 0], [0.25, Math.PI, 0.3])
+      );
+      b.add(fly);
+    }
+  },
+
+  mire_sovereign({ body: b, main, accent }) {
+    // Mire Sovereign (boss): a towering ooze mound with sunken glowing eyes, caustic bubbles and tendrils that drip to the floor
+    const oozeGlow = glow(0x84cc16, 1.2);
+    b.add(part(new SmoothSphere(0.46, 24, 18), main, [0, 0.36, 0], undefined, [1.1, 0.82, 1.1]));
+    // lumpy pseudopods around the base
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.3;
+      const rr = 0.36 + (i % 2) * 0.06;
+      b.add(part(new SmoothSphere(0.13 + (i % 3) * 0.025, 14, 10), main, [Math.cos(a) * rr, 0.18 + (i % 2) * 0.05, Math.sin(a) * rr], undefined, [1, 0.7, 1]));
+    }
+    mirror((s) => {
+      b.add(part(new SmoothSphere(0.12, 14, 10), voidMat(), [s * 0.17, 0.5, 0.34], undefined, [1, 1.1, 0.55]));
+      b.add(part(new SmoothSphere(0.085, 14, 10), accent, [s * 0.17, 0.5, 0.38], undefined, [1, 1.05, 0.6]));
+      b.add(part(new SmoothSphere(0.035, 10, 8), oozeGlow, [s * 0.17, 0.5, 0.44], undefined, [1, 1, 0.5]));
+      b.add(part(new SmoothSphere(0.012, 8, 6), voidMat(), [s * 0.2, 0.53, 0.46]));
+    });
+    // glossy caustic bubbles on the surface
+    const bubbles: [V3, number][] = [
+      [[0.32, 0.26, 0.18], 0.13],
+      [[-0.3, 0.5, -0.15], 0.1],
+      [[0.12, 0.7, -0.1], 0.07],
+      [[-0.18, 0.2, 0.38], 0.06],
+    ];
+    for (const [p, r] of bubbles) b.add(part(new SmoothSphere(r, 14, 10), accent, p));
+    // tendrils that run down to the floor and bead at their tips
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 1.1;
+      const top: V3 = [Math.cos(a) * 0.3, 0.5, Math.sin(a) * 0.3];
+      const tip: V3 = [Math.cos(a) * 0.58, 0.04, Math.sin(a) * 0.58];
+      b.add(limb(main, top, tip, 0.05, 0.035));
+      b.add(part(new SmoothSphere(0.045, 10, 8), accent, [tip[0], 0.045, tip[2]], undefined, [1, 0.55, 1]));
+    }
+    // a crown of spore spikes
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      b.add(part(new SmoothCone(0.035, 0.14, 8), accent, [Math.cos(a) * 0.14, 0.8, Math.sin(a) * 0.14]));
+    }
+  },
+
+  evil_eye({ body: b, main, accent }) {
+    // Oculus of Ruin: a floating eye under a heavy lid, a slit pupil, and three veined stalks trailing behind
+    const lid = darkIron();
+    b.add(part(new SmoothSphere(0.32, 24, 18), main, [0, 0.56, 0]));
+    b.add(part(new SmoothTorus(0.33, 0.045, 8, 28, Math.PI), lid, [0, 0.56, 0.02]));
+    b.add(part(new SmoothSphere(0.17, 16, 12), accent, [0, 0.56, 0.24], undefined, [1, 1, 0.45]));
+    b.add(part(new SmoothTorus(0.17, 0.018, 8, 24), voidMat(), [0, 0.56, 0.245]));
+    b.add(part(new SmoothSphere(0.06, 14, 10), voidMat(), [0, 0.56, 0.34], undefined, [0.35, 1.5, 0.5]));
+    b.add(part(new SmoothSphere(0.022, 8, 6), glow(0xffffff, 1.2), [0.07, 0.64, 0.33]));
+    for (let i = 0; i < 3; i++) {
+      const x = (i - 1) * 0.3;
+      const tip: V3 = [x, 0.03, -0.34 - (i === 1 ? 0.04 : 0)];
+      b.add(...capsuleLimb(main, [x * 0.4, 0.3, -0.12], tip, 0.05, 0.018));
+      b.add(part(new SmoothSphere(0.03, 10, 8), accent, [tip[0], 0.03, tip[2]]));
+    }
+  },
+
+  vaelor({ body: b, main, accent }) {
+    // Vaelor, Shattered Heart: a faceted crystal heart with a cracked eye at its core, shards hanging in orbit
+    const eyeGlow = glow(0xfef08a, 0.8);
+    b.add(part(new THREE.IcosahedronGeometry(0.46, 1), main, [0, 0.72, 0], undefined, [1, 1.15, 0.9]));
+    b.add(part(new SmoothSphere(0.2, 14, 12), accent, [0, 0.74, 0.34]));
+    b.add(part(new SmoothTorus(0.2, 0.02, 8, 24), voidMat(), [0, 0.74, 0.36]));
+    b.add(part(new SmoothSphere(0.07, 14, 10), voidMat(), [0, 0.74, 0.5], undefined, [0.45, 1.5, 0.5]));
+    b.add(part(new SmoothSphere(0.025, 8, 6), eyeGlow, [0.06, 0.78, 0.5]));
+    // cracks running across the crystal
+    const cracks: [V3, number][] = [
+      [[0.12, 0.74, 0.36], 0.35],
+      [[-0.3, 0.9, 0.2], -0.6],
+      [[0.28, 0.5, 0.22], 0.9],
+    ];
+    for (const [p, rz] of cracks) b.add(part(new BevelBox(0.03, 0.5, 0.03), accent, p, [0, 0, rz]));
+    // hex plinth with a glowing rim
+    b.add(part(new THREE.CylinderGeometry(0.34, 0.5, 0.16, 6), main, [0, 0.08, 0]));
+    b.add(part(new SmoothTorus(0.4, 0.015, 6, 36), accent, [0, 0.17, 0], [Math.PI / 2, 0, 0]));
+    // shards in orbit
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      b.add(part(new THREE.OctahedronGeometry(0.1, 0), accent, [Math.cos(a) * 0.72, 0.6 + (i % 2) * 0.3, Math.sin(a) * 0.72], [0, a, 0], [0.6, 1.4, 0.6]));
+    }
+  },
+
+  mimic({ body: b, main, accent }) {
+    // Ravenous chest mimic: oak planks, iron bands, a hinged lid with an ivory row of teeth and a red tongue, glowing eyes
+    const oak = std('mimic_oak', 0x6b3e1e, 0.78);
+    const iron = std('mimic_iron', 0x3b4252, 0.4, 0.65);
+    const ivory = std('mimic_ivory', 0xfef3c7, 0.35);
+    const tongue = std('mimic_tongue', 0xbe123c, 0.5);
+    b.add(part(new BevelBox(0.6, 0.25, 0.42), oak, [0, 0.165, 0]));
+    for (const x of [-0.2, 0.2]) b.add(part(new BevelBox(0.06, 0.27, 0.44), iron, [x, 0.165, 0]));
+    for (const x of [-0.3, -0.1, 0.1, 0.3]) b.add(part(new BevelBox(0.008, 0.25, 0.01), std('mimic_plank', 0x4a2a14, 0.9), [x, 0.165, 0.215]));
+    // feet
+    mirror((s) => {
+      for (const z of [-0.14, 0.14]) b.add(part(new SmoothSphere(0.045, 12, 8), oak, [s * 0.22, 0.03, z], undefined, [1, 0.7, 1]));
+    });
+    // interior, then the tongue and bottom teeth
+    b.add(part(new BevelBox(0.5, 0.02, 0.38), voidMat(), [0, 0.28, 0]));
+    b.add(part(new BevelBox(0.2, 0.05, 0.26), tongue, [0, 0.3, 0.05], [0.08, 0, 0]));
+    for (let i = -2; i <= 2; i++) b.add(part(new SmoothCone(0.032, 0.09, 5), ivory, [i * 0.11, 0.3, 0.2]));
+    // gold lock plate with a lock
+    b.add(part(new BevelBox(0.08, 0.1, 0.02), gold(), [0, 0.2, 0.215]));
+    b.add(part(new SmoothSphere(0.016, 8, 6), voidMat(), [0, 0.2, 0.23], undefined, [1, 1, 0.5]));
+    // studs along the seam
+    for (let i = -2; i <= 2; i++) b.add(part(new SmoothSphere(0.016, 8, 6), gold(), [i * 0.12, 0.25, 0.216]));
+    // the lid is a half-cylinder hinged at the back, propped open toward the viewer
+    const hinge = new THREE.Group();
+    hinge.position.set(0, 0.285, -0.21);
+    hinge.rotation.x = -0.6;
+    const lidMesh = part(new SmoothCylinder(0.21, 0.21, 0.6, 22, 1, false, 0, Math.PI), oak, [0, 0, 0.21], [0, 0, Math.PI / 2]);
+    hinge.add(lidMesh);
+    // teeth along the lid's front lip, and two glowing eyes on the lid
+    for (let i = -2; i <= 2; i++) hinge.add(part(new SmoothCone(0.03, 0.09, 5), ivory, [i * 0.11, -0.01, 0.42], [Math.PI, 0, 0]));
+    for (const x of [-0.12, 0.12]) hinge.add(part(new SmoothSphere(0.05, 12, 10), accent, [x, 0.14, 0.39]));
+    b.add(hinge);
+  },
+
+  spark_automaton({ body: b, main, accent }) {
+    // Spark Automaton: a hovering brass drone with a rolling band, one lens, rotor vanes and a crackling tesla coil
+    const spark = glow(0x93c5fd, 1.4);
+    b.add(part(new SmoothSphere(0.22, 18, 14), main, [0, 0.56, 0], undefined, [1, 0.8, 1]));
+    b.add(part(new SmoothTorus(0.225, 0.025, 8, 36), accent, [0, 0.56, 0], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothSphere(0.07, 14, 10), spark, [0, 0.56, 0.2], undefined, [1, 1, 0.5]));
+    b.add(part(new SmoothTorus(0.075, 0.012, 8, 20), accent, [0, 0.56, 0.205]));
+    // three rotor vanes under the shell with a glowing thruster
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.2;
+      b.add(limb(accent, [0, 0.5, 0], [Math.cos(a) * 0.24, 0.42, Math.sin(a) * 0.24], 0.016, 0.012));
+      b.add(part(bladeGeo(0.14, 0.05, 0.012, 0.04), accent, [Math.cos(a) * 0.2, 0.42, Math.sin(a) * 0.2], [Math.PI / 2, 0, a]));
+    }
+    b.add(part(new SmoothCone(0.07, 0.14, 10), glow(0x60a5fa, 1.1), [0, 0.36, 0], [Math.PI, 0, 0]));
+    // tesla coil: a stem with rings, a glowing crown and arcs
+    b.add(limb(accent, [0, 0.76, 0], [0, 0.92, 0], 0.03, 0.02));
+    for (let i = 0; i < 3; i++) b.add(part(new SmoothTorus(0.035 + i * 0.008, 0.008, 6, 14), accent, [0, 0.8 + i * 0.04, 0], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothSphere(0.045, 12, 10), spark, [0, 0.94, 0]));
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      b.add(limb(spark, [0, 0.94, 0], [Math.cos(a) * 0.1, 1.0, Math.sin(a) * 0.1], 0.005, 0.003));
+    }
+  },
+
+  slime({ body: b, main, accent }) {
+    // Caustic Slime: a glossy jelly dome with a darker core, sunken eye bulbs, a pseudopod and drips pooling at the base
+    b.add(part(lathe([[0.3, 0], [0.34, 0.08], [0.33, 0.18], [0.26, 0.3], [0.17, 0.4], [0.08, 0.46], [0.001, 0.48]], 28), main, [0, 0, 0], undefined, [1.1, 1, 1.1]));
+    b.add(part(new SmoothSphere(0.12, 14, 12), accent, [0, 0.2, 0.02]));
+    for (const x of [-0.09, 0.09]) {
+      b.add(part(new SmoothSphere(0.06, 12, 10), accent, [x, 0.3, 0.27]));
+      b.add(part(new SmoothSphere(0.03, 10, 8), voidMat(), [x, 0.3, 0.31], undefined, [1, 1, 0.6]));
+    }
+    b.add(part(new SmoothSphere(0.035, 8, 6), std('slime_sheen', 0xffffff, 0.1), [-0.16, 0.36, 0.2], undefined, [1, 0.6, 0.4]));
+    b.add(limb(main, [0.22, 0.1, 0], [0.42, 0.03, 0.1], 0.07, 0.05));
+    b.add(part(new SmoothSphere(0.05, 10, 8), main, [0.42, 0.03, 0.1], undefined, [1, 0.6, 1]));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.4;
+      b.add(part(new SmoothSphere(0.055, 10, 8), main, [Math.cos(a) * 0.33, 0.025, Math.sin(a) * 0.33], undefined, [1, 0.6, 1]));
+    }
+  },
+
+  spinner({ body: b, main, accent }) {
+    // Venom Loomer: bulbous spider with a spotted abdomen, eight jointed legs and a cluster of venom eyes
+    const eyeGlow = glow(0xef4444, 1.2);
+    b.add(part(new SmoothSphere(0.22, 16, 12), main, [0, 0.3, -0.18], undefined, [1, 0.85, 1.2]));
+    for (const z of [-0.3, -0.18, -0.06]) b.add(part(new SmoothSphere(0.04, 8, 6), accent, [0, 0.42, z], undefined, [1.4, 0.5, 1]));
+    b.add(part(new SmoothSphere(0.12, 14, 10), main, [0, 0.26, 0.1], undefined, [1, 0.85, 1.05]));
+    const eyes: [number, number, number][] = [
+      [0.04, 0.3, 0.2],
+      [0.09, 0.31, 0.18],
+      [0.02, 0.34, 0.18],
+      [0.06, 0.36, 0.14],
+    ];
+    for (const [x, y, z] of eyes) {
+      for (const s of [-1, 1]) b.add(part(new SmoothSphere(0.016, 8, 6), eyeGlow, [s * x, y, z]));
+    }
+    mirror((s) => {
+      b.add(part(new SmoothCone(0.022, 0.09, 6), accent, [s * 0.035, 0.18, 0.22], [Math.PI - 0.6, 0, s * 0.1]));
+      for (let i = 0; i < 4; i++) {
+        const z = 0.12 - i * 0.1;
+        b.add(...capsuleLimb(main, [s * 0.13, 0.3, z], [s * 0.33, 0.4, z], 0.018, 0.016));
+        b.add(limb(main, [s * 0.33, 0.4, z], [s * 0.46, 0.0, z - 0.04], 0.016, 0.009));
+        b.add(part(new SmoothSphere(0.014, 8, 6), accent, [s * 0.46, 0.01, z - 0.04]));
+      }
+    });
+  },
+
+  arcane_ward({ body: b, main, accent }) {
+    // Arcane Ward: a faceted crystal held in a tilted rune ring on a hex plinth, with three shards orbiting
+    const core = glow(0xffffff, 1.0);
+    b.add(part(new THREE.CylinderGeometry(0.18, 0.24, 0.12, 6), main, [0, 0.06, 0]));
+    b.add(part(new SmoothTorus(0.2, 0.012, 6, 30), accent, [0, 0.125, 0], [Math.PI / 2, 0, 0]));
+    b.add(part(new THREE.OctahedronGeometry(0.2, 0), accent, [0, 0.6, 0], undefined, [0.8, 1.4, 0.8]));
+    b.add(part(new SmoothSphere(0.05, 10, 8), core, [0, 0.6, 0]));
+    b.add(part(new SmoothTorus(0.32, 0.03, 6, 24), main, [0, 0.6, 0], [Math.PI / 2.6, 0, 0]));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      b.add(part(new SmoothSphere(0.014, 8, 6), accent, [Math.cos(a) * 0.32, 0.6 + Math.sin(a) * 0.32 * 0.2, Math.sin(a) * 0.32]));
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      b.add(part(new THREE.TetrahedronGeometry(0.06, 0), accent, [Math.cos(a) * 0.4, 0.6 + (i - 1) * 0.08, Math.sin(a) * 0.4], [0, a, 0]));
+    }
+  },
 };
