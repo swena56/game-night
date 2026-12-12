@@ -1,3 +1,4 @@
+import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
@@ -258,6 +259,8 @@ export function resolveHeroAttack(
   if (enemyBurning && has(hero, 'mage_pyre')) raw += 3;
   if (enemyBurning && has(hero, 'ks_wildfire')) raw = Math.round(raw * 1.3);
   if (LIGHT_SHY.has(enemy.kind) && has(hero, 'cler_radiance') && effectiveStance(hero) === 'bright') raw = Math.round(raw * 1.25);
+  // Hunger: a starving hero's blows land softer
+  if (isStarving(hero)) raw = Math.max(1, Math.round(raw * STARVING_DAMAGE));
   // Boss recovery window counterattack bonus!
   if ((enemy.recoveryTurns ?? 0) > 0) {
     raw = Math.round(raw * 1.25);

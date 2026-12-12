@@ -19,6 +19,7 @@ import { findPath } from './pathfinding';
 import { hasStatus } from './status';
 import { isPinned, kickPays } from './combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from './light';
+import { HUNGER_LABEL, HUNGER_PECKISH, hungerBlocksRegen, hungerOf, hungerStage, isStarving } from './hunger';
 import { botTalentScore, openTalents } from './talentPaths';
 import {
   avoidCostMap,
@@ -1332,6 +1333,36 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
         objective: null,
         destination: null,
         reason: `Torch at ${Math.round(fuelLeft)}; pouring ${oil.name}`,
+      });
+    }
+  }
+  // Hunger round: no oil left and a full belly → render a meal into the torch
+  if (!state.match && adjEnemies.length === 0 && fuelLeft <= TORCH_DIM && hungerOf(hero) < HUNGER_PECKISH && !hero.inventory.some((i) => i.category === 'fuel')) {
+    const spare = hero.inventory.find((i) => i.category === 'food');
+    if (spare) {
+      return finalize(bs, {
+        command: { type: 'render_food', itemId: spare.id },
+        label: `Bot: Render ${spare.name} into oil`,
+        mode: 'heal',
+        objective: null,
+        destination: null,
+        reason: `Torch at ${Math.round(fuelLeft)} and no oil; rendering ${spare.name}`,
+      });
+    }
+  }
+  // Hunger: eat once Hungry with no foe adjacent (raw haunch only when starving)
+  if (!state.match && adjEnemies.length === 0 && hungerBlocksRegen(hero)) {
+    const food =
+      hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat') ??
+      (isStarving(hero) ? hero.inventory.find((i) => i.templateId === 'mystery_meat') : undefined);
+    if (food) {
+      return finalize(bs, {
+        command: { type: 'use_item', itemId: food.id },
+        label: `Bot: Eat ${food.name}`,
+        mode: 'heal',
+        objective: null,
+        destination: null,
+        reason: `${HUNGER_LABEL[hungerStage(hero)]}; eating ${food.name}`,
       });
     }
   }

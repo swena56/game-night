@@ -3119,6 +3119,11 @@ body.spd-pad-active .spd-tip-card :focus {
   min-height: 24px;
 }
 .spd-torch-chip:focus-visible { outline: 2px solid #fdba74; outline-offset: 2px; border-radius: 4px; }
+/* Hunger chip beside the torch: only shown once Peckish */
+.spd-belly-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; margin-left: 6px; }
+.spd-belly-peckish { color: #d6c7a1; }
+.spd-belly-hungry { color: #facc15; }
+.spd-belly-starving { color: #f87171; }
 .spd-torch-meter {
   position: absolute;
   left: 18px;

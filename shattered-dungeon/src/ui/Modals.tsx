@@ -1,3 +1,4 @@
+import { RENDER_DELAY, renderOilFor } from '../core/hunger';
 import { copySeed, normalizeSeed } from './copySeed';
 import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
 import { loadHearth, saveHearth } from '../save/storage';
@@ -767,6 +768,19 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             <UiIcon name="target" size={14} /> Throw
                           </button>
                         )}
+                      {!isEquipped && selected.category === 'food' && (
+                        <button
+                          className="spd-btn"
+                          title={`Render it into lamp oil instead of eating it (+${renderOilFor(selected.templateId)} oil, ${RENDER_DELAY} turns).`}
+                          onClick={() => {
+                            if (onCoopCommand) onCoopCommand({ type: 'render_food', itemId: selected.id });
+                            else engine.renderFood(selected.id);
+                            onRefresh();
+                          }}
+                        >
+                          <UiIcon name="torch" size={14} /> Render into oil (+{renderOilFor(selected.templateId)})
+                        </button>
+                      )}
                       {!isEquipped &&
                         selected.category === 'wand' &&
                         hero.equipment.weapon?.templateId === 'mages_staff' &&

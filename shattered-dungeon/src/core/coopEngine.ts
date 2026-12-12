@@ -3,6 +3,7 @@ import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
 import { eatFood, pourOil } from './actions/food';
+import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
 import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
@@ -542,8 +543,12 @@ export class CoopEngine {
     // older co-op saves stored bare talent slot ids (polish plan phase 4)
     for (const h of Object.values(saved.heroes ?? {})) {
       migrateTalentIds(h);
-      // gameplay depth phase 2: the torch replaced hunger
-      h.torchFuel = torchFuel(h);
+      // gameplay depth phase 2: the torch replaced hunger; hunger came back as its own need later, so a pre-torch save
+      // turns its hunger into oil once and starts the new meter fed
+      if (typeof h.torchFuel !== 'number') {
+        h.torchFuel = torchFuel(h);
+        h.hunger = 0;
+      }
       h.torchStance = h.torchStance ?? 'bright';
     }
     migrateFloorEnemyIds(saved.floors as unknown as Parameters<typeof migrateFloorEnemyIds>[0]);
@@ -2375,6 +2380,18 @@ export class CoopEngine {
         propagateNoise(floor, hero.x, hero.y, hero.sneaking ? 1 : 3, this.events);
         this.addLog(`🚪 ${hero.playerName} pulls ${doors.length === 1 ? 'the door' : `${doors.length} doors`} shut.`, 'info');
         return 1;
+      }
+
+      case 'render_food': {
+        const item = hero.inventory.find((i) => i.id === cmd.itemId);
+        if (this.state.match || !item || item.category !== 'food') {
+          this.lastRejectReason = 'Only food can be rendered into oil.';
+          return 0;
+        }
+        this.consumeItem(hero, item.id, 1);
+        renderFood(hero, item, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+        this.recomputeAllFOV();
+        return RENDER_DELAY;
       }
 
       case 'imbue_staff': {
@@ -4618,8 +4635,8 @@ export class CoopEngine {
       if (tick.damage > 0) this.damageHero(h, tick.damage, tick.damageSource);
       if (h.downed || h.dead) continue;
 
-      // Only tick hunger for heroes who acted during exploration (prevents starving an idle human in menus),
-      // and always tick hunger during combat or full-party world ticks.
+      // Only tick the torch and hunger for heroes who acted during exploration (prevents starving an idle human in
+      // menus), and always tick them during combat or full-party world ticks.
       // (the torch, phase 2: competitive matches don't burn oil — their torch is a lit/doused switch)
       const shouldTickHunger = !this.state.match && (!actingHeroIds || actingHeroIds.has(h.id));
       if (shouldTickHunger) {
@@ -4630,10 +4647,16 @@ export class CoopEngine {
           this.addLog(`⚠️ ${h.playerName}'s torch gutters out! The dark wears on them.`, 'danger');
           this.recomputeAllFOV();
         }
+        // Hunger (core/hunger.ts): a slower second need that weakens but never kills
+        const hungerWarn = tickHunger(h);
+        if (hungerWarn) {
+          const w = hungerWarningText(hungerWarn, h.playerName);
+          this.addLog(w.text, w.tone);
+        }
       }
       if (isGuttering(h) && worldTurn % 10 === 0) {
         this.damageHero(h, 1, 'the dark');
-      } else if (!isGuttering(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, 10) === 0) {
+      } else if (!isGuttering(h) && !hungerBlocksRegen(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, 10) === 0) {
         h.hp = Math.min(h.maxHp, h.hp + 1);
       }
       // phase 3 Beacon: a bright torch mends its bearer and allies within 3 tiles every 8 turns
@@ -4645,7 +4668,7 @@ export class CoopEngine {
 
       // Vanguard Aegis Sigil shield recharge
       if (h.equipment.armor?.hasSeal && h.shield < h.maxShield) {
-        h.shieldRegenAccum++;
+        h.shieldRegenAccum += hungerRechargeMult(h);
         // §10 audit: the Vanguard's defensive identity barely registered in a duel at 1 per 12 turns
         if (h.shieldRegenAccum >= (isPvp(this.state) ? PVP_SEAL_REGEN : sealRegenEveryFor(h, 12, effectiveStance(h) === 'bright'))) {
           h.shieldRegenAccum = 0;
@@ -4673,7 +4696,7 @@ export class CoopEngine {
         }
       }
       if (h.weaponCharges < h.maxWeaponCharges) {
-        h.weaponChargeAccum += 1;
+        h.weaponChargeAccum += hungerRechargeMult(h);
         const rate = h.subclass === 'champion' ? 6 : h.heroClass === 'duelist' ? 8 : 10;
         if (h.weaponChargeAccum >= rate) {
           h.weaponChargeAccum = 0;

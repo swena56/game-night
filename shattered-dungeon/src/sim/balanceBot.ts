@@ -8,7 +8,8 @@
  */
 import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
-import { TORCH_LOW, torchFuel } from '../core/light';
+import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
+import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
 import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
 import { findPath } from '../core/pathfinding';
@@ -238,6 +239,9 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     if (torchFuel(hero) <= TORCH_LOW) {
       const oil = hero.inventory.find((i) => i.category === 'fuel');
       if (oil && use(oil)) continue;
+      // no oil but a spare meal and a full belly: render the food into oil (hunger round)
+      const spare = hero.inventory.find((i) => i.category === 'food');
+      if (!oil && spare && foes.length === 0 && torchFuel(hero) <= TORCH_DIM && hungerOf(hero) < HUNGER_PECKISH && eng.renderFood(spare.id)) continue;
       // no oil: walk to a cold sconce it has seen and kindle the torch from it
       if (!oil && foes.length === 0) {
         const cold = (floor.sconces ?? [])
@@ -259,6 +263,13 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     }
     if (foes.length === 0 && hero.hp < hero.maxHp * 0.6) {
       const food = hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat');
+      if (food && use(food)) continue;
+    }
+    // hunger: eat once Hungry with nobody in sight (raw haunch only when starving)
+    if (foes.length === 0 && hungerBlocksRegen(hero)) {
+      const food =
+        hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat') ??
+        (isStarving(hero) ? hero.inventory.find((i) => i.templateId === 'mystery_meat') : undefined);
       if (food && use(food)) continue;
     }
     // 2a0. round 2 signature moves: standing on a foe's marked wind-up tiles, step to a safe neighbour (a player

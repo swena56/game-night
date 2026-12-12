@@ -1063,6 +1063,7 @@ function generateStandardFloor(
         { tpl: 'scroll_remove_curse', price: 65 },
         { tpl: 'oil_flask', price: 35 },
         { tpl: 'trail_jerky', price: 28 },
+        { tpl: 'ration', price: 30 },
         { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
         // Deal of the Floor: 40% off featured item (#2565)
         {
@@ -1256,6 +1257,11 @@ function generateStandardFloor(
   // Guaranteed regional progression loot: a flask of lamp oil per floor keeps the torch going (phase 2: was a ration)
   const foodPos = pickGroundTile();
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('oil_flask', allocId()) });
+  // ...and food keeps hunger in check (core/hunger.ts): a ration every other floor, a strip of jerky on the rest
+  if (depth > 1) {
+    const rPos = pickGroundTile();
+    groundItems.push({ x: rPos.x, y: rPos.y, item: createItemFromTemplate(depth % 2 === 0 ? 'ration' : 'trail_jerky', allocId()) });
+  }
 
   if (localDepth === 1 || localDepth === 2 || localDepth === 4) {
     const upPos = pickGroundTile();
