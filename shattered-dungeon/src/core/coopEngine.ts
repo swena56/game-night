@@ -85,9 +85,10 @@ import {
 } from './content';
 import { generateFloor, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack } from './combat';
-import { applyTacticalBonus, staggerSlammed } from './combatTactics';
-import { addFuel, burnTorch, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
+import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, spiritBowRange } from './combat';
+import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
+import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -2051,8 +2052,18 @@ export class CoopEngine {
         const sconce = floor.sconces?.find((sc) => !sc.lit && sc.x === nx && sc.y === ny);
         if (sconce) {
           lightSconce(this.delveCtx(), sconce, hero.playerName);
-          const got = this.state.match ? 0 : addFuel(hero, SCONCE_KINDLE);
+          const kin = kindleFor(hero, SCONCE_KINDLE);
+          const got = this.state.match ? 0 : addFuel(hero, kin.oil);
           if (got > 0) this.addLog(`🔥 ${hero.playerName} feeds their torch from the sconce (+${Math.round(got)} oil).`, 'positive');
+          if (!this.state.match) {
+            // phase 3 paths: Bonfire Heart refills the sigil, Sanctuary heals
+            if (kin.refillShield && hero.maxShield > hero.shield) hero.shield = hero.maxShield;
+            if (kin.healShare > 0 && hero.hp < hero.maxHp) {
+              const heal = Math.max(1, Math.round(hero.maxHp * kin.healShare));
+              hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+              this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+            }
+          }
           return 1;
         }
         const explorer = explorerAt(floor, nx, ny);
@@ -2778,13 +2789,14 @@ export class CoopEngine {
           let wasCrit = hero.subclass === 'sniper' || hero.subclass === 'priest';
           let dmg: number;
           if (isBow) {
-            dmg = this.rng.normalInt(2 + Math.floor(hero.level / 2), 6 + hero.level) + talentBonus;
+            const bow = spiritBowRange(hero.level);
+            dmg = this.rng.normalInt(bow.min, bow.max) + talentBonus;
             if (hero.equipment.ring?.templateId === 'ring_sharpshooting') dmg += 2 + hero.equipment.ring.level * 2;
             if (synergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) { dmg = Math.round(dmg * 1.4); wasCrit = true; }
             if (hero.subclass === 'sniper') dmg = Math.round(dmg * 1.35);
             else dmg = Math.max(1, dmg - this.rng.int(0, tEnemy.dr));
           } else if (isTome) {
-            dmg = this.rng.normalInt(4 + hero.level, 8 + hero.level * 2) + talentBonus;
+            dmg = this.rng.normalInt(3 + hero.level, 6 + Math.floor(hero.level * 1.5)) + talentBonus;
             if (hero.subclass === 'priest') {
               dmg = Math.round(dmg * 1.5);
               applyStatus(tEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
@@ -3444,7 +3456,11 @@ export class CoopEngine {
     ).length;
     // Phase 5 synergy: a foe pinned by a teammate (paralysed by a slam or weapon art, rooted, crippled) is an opening
     const opening = isPinned(enemy);
-    const finalDmg = outcome.hit ? applyTacticalBonus(outcome.damage, adjacentAllies > 0, opening) : outcome.damage;
+    const pathBonus = this.state.match ? undefined : { flank: flankBonusFor(hero), opening: openingBonusFor(hero) };
+    const finalDmg = outcome.hit ? applyTacticalBonus(outcome.damage, adjacentAllies > 0, opening, pathBonus) : outcome.damage;
+    if (outcome.hit && !this.state.match && (adjacentAllies > 0 || opening)) {
+      tryTempo(hero, this.state.turnId, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+    }
 
     this.events.emit({
       type: 'attack',
@@ -3580,13 +3596,20 @@ export class CoopEngine {
     const tx = enemy.x + dx;
     const ty = enemy.y + dy;
     const dest = getTile(floor, tx, ty);
-    const slam = 2 + Math.floor(floor.depth / 3);
+    // phase 3 paths (not in competitive matches): Wallbreaker, Kickstep, Shield Bash / Glimmer Ward
+    const paths = !this.state.match;
+    const slam = (2 + Math.floor(floor.depth / 3)) * (paths ? slamMultFor(hero) : 1);
+    const guard = paths ? staggerGuardFor(hero, STAGGER_GUARD_TURNS) : STAGGER_GUARD_TURNS;
+    const onStagger = (staggered: boolean) => {
+      const gain = paths && staggered ? staggerShieldFor(hero) : 0;
+      if (gain > 0) hero.shield += gain;
+    };
     const other = this.getEnemyAt(tx, ty);
     const heroThere = this.getHeroAt(tx, ty);
     if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
       this.addLog(`${hero.playerName} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}! It reels.`, 'combat');
       this.damageEnemy(enemy, slam, hero, false);
-      staggerSlammed(enemy, this.state.turnId);
+      onStagger(staggerSlammed(enemy, this.state.turnId, guard));
       return;
     }
     if (other) {
@@ -3594,8 +3617,9 @@ export class CoopEngine {
       this.addLog(`${hero.playerName} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
       this.damageEnemy(enemy, k, hero, false);
       if (other.hp > 0) this.damageEnemy(other, k, hero, false);
-      staggerSlammed(enemy, this.state.turnId);
-      staggerSlammed(other, this.state.turnId);
+      const a = staggerSlammed(enemy, this.state.turnId, guard);
+      const b = staggerSlammed(other, this.state.turnId, guard);
+      onStagger(a || b);
       return;
     }
     const fromX = enemy.x;
@@ -4324,6 +4348,10 @@ export class CoopEngine {
         stat(this.state, this.pvpAttacker.id, 'damageToRivals', Math.min(amount, hero.hp));
       }
     }
+    if (!this.state.match && tryEmberHeart(hero, this.state.currentDepth, amount)) {
+      amount = hero.hp - 1;
+      this.addLog(`🔥 ${hero.playerName}'s Ember Heart flares and holds them up (-${EMBERHEART_COST} oil).`, 'positive');
+    }
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
     const sourceAudience = this.pvpAttacker && this.state.match
@@ -4498,15 +4526,21 @@ export class CoopEngine {
       }
       if (isGuttering(h) && worldTurn % 10 === 0) {
         this.damageHero(h, 1, 'the dark');
-      } else if (!isGuttering(h) && h.hp < h.maxHp && worldTurn % 10 === 0) {
+      } else if (!isGuttering(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, 10) === 0) {
         h.hp = Math.min(h.maxHp, h.hp + 1);
+      }
+      // phase 3 Beacon: a bright torch mends its bearer and allies within 3 tiles every 5 turns
+      if (!this.state.match && beaconTick(h, worldTurn)) {
+        for (const o of this.getAliveHeroes()) {
+          if (o.hp < o.maxHp && !o.downed && chebyshev(o.x, o.y, h.x, h.y) <= 3) o.hp = Math.min(o.maxHp, o.hp + 1);
+        }
       }
 
       // Vanguard Aegis Sigil shield recharge
       if (h.equipment.armor?.hasSeal && h.shield < h.maxShield) {
         h.shieldRegenAccum++;
         // §10 audit: the Vanguard's defensive identity barely registered in a duel at 1 per 12 turns
-        if (h.shieldRegenAccum >= (isPvp(this.state) ? PVP_SEAL_REGEN : 12)) {
+        if (h.shieldRegenAccum >= (isPvp(this.state) ? PVP_SEAL_REGEN : sealRegenEveryFor(h, 12, effectiveStance(h) === 'bright'))) {
           h.shieldRegenAccum = 0;
           h.shield = Math.min(h.maxShield, h.shield + 1);
         }

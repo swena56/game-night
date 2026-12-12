@@ -19,7 +19,7 @@ import { findPath } from './pathfinding';
 import { hasStatus } from './status';
 import { isPinned, kickPays } from './combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from './light';
-import { classTalentId, type TalentSlot } from './content';
+import { botTalentScore, openTalents } from './talentPaths';
 import {
   avoidCostMap,
   inAvoidArea,
@@ -2713,15 +2713,9 @@ export function pickBotFreeProgression(hero: CoopHero): PlayerCommand | null {
     return { type: 'choose_subclass', subclassId: preferred[hero.heroClass] };
   }
   if (hero.talentPoints > 0) {
-    const order: TalentSlot[] =
-      hero.heroClass === 'warrior' || hero.heroClass === 'cleric'
-        ? ['iron_will', 'hearty_meal', 'arms_mastery']
-        : ['arms_mastery', 'iron_will', 'hearty_meal'];
-    for (const tid of order.map((slot) => classTalentId(hero.heroClass, slot))) {
-      if ((hero.talents[tid] ?? 0) < 3) {
-        return { type: 'spend_talent', talentId: tid };
-      }
-    }
+    // gameplay depth phase 3: follow the class's bot path, then keystones and other open nodes
+    const open = openTalents(hero, []).sort((a, b) => botTalentScore(hero, a) - botTalentScore(hero, b));
+    if (open.length) return { type: 'spend_talent', talentId: open[0] };
   }
   return null;
 }

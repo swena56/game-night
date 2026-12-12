@@ -3,6 +3,7 @@ import { isSolid } from './fov';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { DARK_SURPRISE_MULT, effectiveStance, GUTTER_ACC, isGuttering, SHY_ACC_BRIGHT, SHY_ACC_DARK } from './light';
+import { accuracyMultFor, dodgeBonusFor, has } from './talentPaths';
 import { LIGHT_SHY } from './variety';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
@@ -108,6 +109,11 @@ export function getHeroMoveDelay(hero: Hero): number {
  * Exact hit probability (%) for UI Combat Readability (#2582 item 9).
  * Matches resolveHeroAttack's Uniform(0, acc) >= Uniform(0, def) roll.
  */
+/** The Thornwood (spirit) bow's damage range at a hero level: endless arrows that never miss, so it scales gently. */
+export function spiritBowRange(level: number): { min: number; max: number } {
+  return { min: 2 + Math.floor(level / 3), max: 6 + Math.floor(level / 2) };
+}
+
 export function computeHitChance(
   floor: DungeonFloor,
   hero: Hero,
@@ -133,6 +139,7 @@ export function computeHitChance(
     }
   }
   if (isGuttering(hero)) acc *= GUTTER_ACC;
+  acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright');
   const def = Math.max(0.01, enemy.defenseSkill);
   const prob = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
   return { percent: Math.max(5, Math.min(99, Math.round(prob * 100))), surprise: false };
@@ -168,6 +175,7 @@ export function resolveHeroAttack(
   }
 
   if (isGuttering(hero)) acc *= GUTTER_ACC; // phase 2: fighting blind with a dead torch
+  acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright'); // phase 3 path talents
   const def = enemy.defenseSkill;
   let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss'; // PvP duels keep their own tuning
@@ -230,7 +238,13 @@ export function resolveHeroAttack(
     rangedCrit = true;
   }
   // Phase 2: a blow out of the dark (doused torch) lands harder
-  if (opts.surprise && effectiveStance(hero) === 'doused') raw = Math.round(raw * DARK_SURPRISE_MULT);
+  if (opts.surprise && effectiveStance(hero) === 'doused') raw = Math.round(raw * (has(hero, 'rogue_from_dark') ? 1.5 : DARK_SURPRISE_MULT));
+  // Phase 3 path talents
+  if (opts.thrownItem && has(hero, 'rogue_flick')) raw += 3;
+  const enemyBurning = hasStatus(enemy.statuses, 'burning');
+  if (enemyBurning && has(hero, 'mage_pyre')) raw += 3;
+  if (enemyBurning && has(hero, 'ks_wildfire')) raw = Math.round(raw * 1.3);
+  if (LIGHT_SHY.has(enemy.kind) && has(hero, 'cler_radiance') && effectiveStance(hero) === 'bright') raw = Math.round(raw * 1.25);
   // Boss recovery window counterattack bonus!
   if ((enemy.recoveryTurns ?? 0) > 0) {
     raw = Math.round(raw * 1.25);
@@ -255,8 +269,19 @@ export function resolveHeroAttack(
   if (graze) {
     return { hit: true, graze: true, surprise: false, crit: false, damage: Math.max(1, Math.round(finalDmg * GRAZE_SHARE)), blockedByShield: 0, note: 'graze' };
   }
+  // Phase 3: Kindler sets foes alight from a bright torch; Opening Cut makes surprise hits bleed
+  if (has(hero, 'mage_kindler') && effectiveStance(hero) === 'bright' && rng.chance(0.15)) {
+    applyStatus(enemy.statuses, 'burning', 4, 2, 'kindler');
+    note = 'ignited';
+  }
+  if (opts.surprise && has(hero, 'rogue_opening_cut')) {
+    applyStatus(enemy.statuses, 'bleeding', 4, 2, 'opening cut');
+    note = note ?? 'bleeding';
+  }
   // Weapon enchantments
-  if (weapon?.enchant === 'blazing' && rng.chance(0.35)) {
+  if (note) {
+    // a path talent already marked the blow
+  } else if (weapon?.enchant === 'blazing' && rng.chance(0.35)) {
     applyStatus(enemy.statuses, 'burning', 4, 2, 'blazing');
     note = 'ignited';
   } else if (weapon?.enchant === 'chilling' && rng.chance(0.35)) {
@@ -326,9 +351,25 @@ export function resolveEnemyAttack(
       def /= Math.pow(1.4, req - effStr);
     }
   }
+  // Phase 3 path talents: Nimble, Poise, Gloomborn
+  {
+    const adj = opts.floor
+      ? opts.floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 1).length
+      : 1;
+    const b = dodgeBonusFor(hero, effectiveStance(hero), adj);
+    def = (def + b.flat) * b.mult;
+  }
 
   let roll = isSmash ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss';
+  // Phase 3: near misses that never land: Unbroken (while the sigil holds), Frostbind (slowed foes), Riposte
+  if (roll === 'graze' && !opts.noGraze) {
+    if ((has(hero, 'war_unbroken') && hero.maxShield > 0 && hero.shield >= hero.maxShield) || (has(hero, 'mage_frostbind') && hasStatus(enemy.statuses, 'slow'))) roll = 'miss';
+    else if (has(hero, 'duel_riposte')) {
+      hero.shield += 2;
+      return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0, note: 'riposte' };
+    }
+  }
   if (roll === 'miss') {
     return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0 };
   }
@@ -353,6 +394,10 @@ export function resolveEnemyAttack(
   const bark = getStatus(hero.statuses, 'barkskin');
   if (bark) {
     maxDr += Math.round(bark.power);
+  }
+  if (has(hero, 'hunt_thick_hide')) {
+    minDr += 1;
+    maxDr += 1;
   }
   const drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   let dmg = Math.max(0, raw - drRoll);
@@ -382,6 +427,13 @@ export function resolveEnemyAttack(
     note = 'caustic ooze';
   }
 
+  // Phase 3 Wildfire: in a bright torch's light, a foe that strikes you up close may catch fire
+  if (
+    has(hero, 'ks_wildfire') && !opts.noGraze && effectiveStance(hero) === 'bright' &&
+    Math.max(Math.abs(enemy.x - hero.x), Math.abs(enemy.y - hero.y)) <= 1 && rng.chance(0.2)
+  ) {
+    applyStatus(enemy.statuses, 'burning', 4, 2, 'wildfire');
+  }
   // Armor Glyph of Thorns: bleeds melee attackers!
   let thornsReflect = false;
   if (hero.equipment.armor?.glyph === 'thorns' && rng.chance(0.4)) {

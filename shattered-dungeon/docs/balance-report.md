@@ -1,5 +1,29 @@
 # Torchworn balance report (polish plan phase 6)
 
+## 2026-12-12: gameplay depth phases 1–3 (tactics, torch, talent paths)
+
+Careful bot, normal difficulty, 10 seeded full-length runs per class (60 per row), `npm run balance -- --runs 10
+--policy careful --difficulty normal`.
+
+| Build | Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|-------|---------|------|-------|----------|---------|--------|-----|
+| Before (81603fd) | 20% | 40% | 10% | 0% | 10% | 20% | 10/60 (17%) |
+| Phase 2: graze, flank/stagger, the torch | 30% | 30% | 10% | 0% | 10% | 10% | 9/60 (15%) |
+| Phase 3: talent paths | 50% | 40% | 40% | 0% | 10% | 10% | 15/60 (25%) |
+| Phase 3, bot fires the bow and psalter | 50% | 40% | 40% | 50% | 10% | 60% | 25/60 (42%) |
+| Phase 3, after trims (below) | 40% | 40% | 40% | 50% | 10% | 70% | 25/60 (42%) |
+
+The careful bot never fired the Huntress's Thornwood Bow or the Cleric's psalter bolt: neither was in its list of
+ranged attacks, so both classes were measured without their main weapon. Huntress averaged floor 11.5 and lost
+twice on floor 1 to rats. With the bow in use it won 7 of 10, so the bow's late scaling was flattened
+(`spiritBowRange`: 2+L/3 to 6+L/2, was 2+L/2 to 6+L; level-1 damage is unchanged) and the psalter bolt went from
+4+L..8+2L to 3+L..6+1.5L. Trims to the path nodes the bots lean on: Kindler 25%→15%, Pyre +4→+3, Shield Bash +3→+2,
+Unbroken only at a full sigil, Ember Heart once every three floors for 150 oil.
+
+The banded 16 seeds (Warrior and Mage, `balance_sim.test.ts`) win 5/16 (31%). The 60-run number is above the 15–35%
+band now that the harness plays every class with its weapon: the Cleric (70%) and Duelist (10%) are the outliers left for
+phase 4's tuning step, along with the floor 21–24 death cluster.
+
 ## 2026-12-11: 4,000-turn cutoff investigation
 
 Ran one deterministic normal-difficulty, careful-policy run per class with seed `BAL-normal-<class>-0`, first with

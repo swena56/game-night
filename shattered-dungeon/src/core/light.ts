@@ -9,7 +9,10 @@
  * At 0 fuel the torch gutters: forced dark, worse aim, and the old starvation drain (same grace floor, same rate), so
  * the run's pressure is unchanged when nobody tends the flame. Pure rules shared by solo, co-op and the bots.
  */
+import { burnMultFor, has } from './talentPaths';
 import type { Hero } from './types';
+
+type Talented = { talents?: Record<string, number> };
 
 export type TorchStance = 'bright' | 'low' | 'doused';
 
@@ -58,16 +61,23 @@ export function effectiveStance(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchSta
 }
 
 /** Sight radius for this hero, from its base view distance. */
-export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'>, baseView: number): number {
+export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, baseView: number): number {
   const st = effectiveStance(h);
-  if (st === 'doused') return Math.min(baseView, DOUSED_VIEW);
-  if (st === 'low') return Math.max(Math.min(baseView, 4), baseView - LOW_VIEW_CUT);
+  // phase 3: Starlit / Gloomborn see a little in the dark; Keen Nose loses nothing on low
+  if (st === 'doused') return Math.min(baseView, has(h, 'mage_starlit') || has(h, 'ks_gloomborn') ? 3 : DOUSED_VIEW);
+  if (st === 'low' && !has(h, 'hunt_keen_nose')) return Math.max(Math.min(baseView, 4), baseView - LOW_VIEW_CUT);
   return baseView;
 }
 
 /** How far a foe can pick this hero out (before line of sight). Standing in firelight shows you like a bright torch. */
-export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'>, inFirelight: boolean, lightDrawn: boolean): number {
-  const st = inFirelight ? 'bright' : effectiveStance(h);
+export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, inFirelight: boolean, lightDrawn: boolean): number {
+  const own = effectiveStance(h);
+  if (!inFirelight) {
+    // phase 3: a Gloomwalker in the dark is only noticed up close; a Flamekeeper's bright flame carries like a low one
+    if (own === 'doused' && has(h, 'rogue_gloomwalk')) return 1;
+    if (own === 'bright' && has(h, 'ks_flamekeeper')) return STANCE_NOTICE.low;
+  }
+  const st = inFirelight ? 'bright' : own;
   if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT;
   return STANCE_NOTICE[st];
 }
@@ -96,7 +106,8 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
     h.torchFuel = 0;
     return null;
   }
-  const after = Math.max(0, before - STANCE_BURN[h.torchStance ?? 'bright'] * mult);
+  const st = h.torchStance ?? 'bright';
+  const after = Math.max(0, before - STANCE_BURN[st] * mult * burnMultFor(h, st));
   h.torchFuel = after;
   if (before > 0 && after <= 0) return 'gutter';
   if (before > TORCH_DIM && after <= TORCH_DIM) return 'dim';

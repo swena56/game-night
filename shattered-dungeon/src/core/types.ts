@@ -587,6 +587,9 @@ export interface Hero {
   starvingGraceFloor?: number;
   /** Second Wind talent: the floor it last fired on (once per floor). */
   secondWindFloor?: number;
+  /** gameplay depth phase 3: Tempo's cooldown (turn it is ready again) and Ember Heart's once-per-floor mark */
+  tempoReadyAt?: number;
+  emberHeartFloor?: number;
   ringEquipTurns?: number;
   kills: number;
   damageDealt: number;

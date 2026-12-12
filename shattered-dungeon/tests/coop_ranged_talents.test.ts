@@ -3,6 +3,7 @@ import { CoopEngine } from '../src/core/coopEngine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { TileType, type HeroClass } from '../src/core/types';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
+import { spiritBowRange } from '../src/core/combat';
 
 const settings: CoopRoomSettings = { seed: 'RANGED-PARITY', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Ranged' };
 function arena(heroClass: HeroClass) {
@@ -26,7 +27,8 @@ describe('co-op ranged class effects', () => {
     hero.talents.huntress_arms_mastery = 2;
     const bow = hero.inventory.find((item) => item.templateId === 'spirit_bow')!;
     expect(eng.handlePlayerCommand('a', { type: 'zap_item', itemId: bow.id, tx: foe.x, ty: foe.y }).ok).toBe(true);
-    expect(foe.hp).toBe(500 - Math.round((2 + 3 + 4) * 1.35));
+    // minimum roll: the bow's range at level 6 (gameplay depth: gentler late scaling) + Deadeye 2 ranks
+    expect(foe.hp).toBe(500 - Math.round((spiritBowRange(6).min + 4) * 1.35));
   });
 
   it('Priest tome applies its damage bonus and vulnerability', () => {
@@ -35,7 +37,7 @@ describe('co-op ranged class effects', () => {
     hero.subclass = 'priest';
     const tome = hero.inventory.find((item) => item.templateId === 'holy_tome')!;
     expect(eng.handlePlayerCommand('a', { type: 'zap_item', itemId: tome.id, tx: foe.x, ty: foe.y }).ok).toBe(true);
-    expect(foe.hp).toBe(500 - Math.round((4 + hero.level) * 1.5));
+    expect(foe.hp).toBe(500 - Math.round((3 + hero.level) * 1.5));
     expect(foe.statuses.some((status) => status.kind === 'vulnerable')).toBe(true);
   });
 

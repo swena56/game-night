@@ -1,5 +1,6 @@
 import { talentRank } from '../content';
 import { addFuel, OIL_FLASK } from '../light';
+import { foodTalents, oilTalents } from '../talentPaths';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
 import { applyStatus, removeStatus } from '../status';
@@ -8,9 +9,14 @@ import type { Log } from './items';
 
 /** Pour a flask of lamp oil into the torch (gameplay depth phase 2). Thin Oil (`thin` < 1) waters it down. */
 export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
-  const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin);
+  const blessed = oilTalents(hero); // phase 3 Blessed Oil
+  const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin * blessed.mult);
   const got = addFuel(hero, amount);
   log(got > 0 ? `🔥 You top up your torch with ${item.name} (+${Math.round(got)} oil).` : `You pour ${item.name} into an already full torch.`, 'positive');
+  if (blessed.heal > 0 && hero.hp < hero.maxHp) {
+    hero.hp = Math.min(hero.maxHp, hero.hp + blessed.heal);
+    log(`✨ The blessed oil mends you (+${blessed.heal} HP).`, 'positive');
+  }
   return got;
 }
 
@@ -20,6 +26,12 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
  */
 export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus, log: Log, dietMultiplier = 1): number {
   let delay = 2;
+  const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
+  dietMultiplier *= ft.healMult;
+  if (ft.oil > 0) {
+    const got = addFuel(hero, ft.oil);
+    if (got > 0) log(`🕯️ Tallow Render: +${Math.round(got)} oil from the meal.`, 'positive');
+  }
   const heal = (amount: number) => {
     const got = Math.min(Math.max(0, amount), hero.maxHp - hero.hp);
     if (got <= 0) return;

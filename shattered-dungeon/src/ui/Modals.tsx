@@ -50,6 +50,7 @@ import {
   type KeyBindings,
 } from './keymap';
 import { getBoon } from '../core/boons';
+import { canTake, CLASS_PATHS, KEYSTONES, maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 
 interface ModalProps {
@@ -1219,35 +1220,73 @@ export const HeroStatsModal: React.FC<{
         </div>
 
         <h4 style={{ margin: '8px 0', color: '#f6e4bc' }}>
-          Tier 1 Talents ({h.talentPoints} point{h.talentPoints === 1 ? '' : 's'} available)
+          Talent paths ({h.talentPoints} point{h.talentPoints === 1 ? '' : 's'} available)
         </h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {def.talents.map((t) => {
-            const rank = h.talents[t.id] ?? 0;
+        <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
+          Each path opens tier by tier: one rank in a tier unlocks the next. Keystones come at levels 6 and 12: pick one of two.
+        </p>
+        {(() => {
+          const learn = (tid: string) => {
+            if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });
+            else {
+              engine.spendTalentPoint(tid);
+              onRefresh();
+            }
+          };
+          const row = (tid: string, name: string, desc: string, tierLabel: string, lockNote: string) => {
+            const rank = h.talents[tid] ?? 0;
+            const max = maxRankOf(tid);
+            const open = canTake(h, tid);
+            const owned = rank > 0;
             return (
-              <div key={t.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <strong>{t.name} ({rank}/3)</strong>
-                  <div className="spd-hint-line">{t.desc}</div>
+              <div
+                key={tid}
+                className={`spd-path-node${owned ? ' is-owned' : ''}${!open && !owned ? ' is-locked' : ''}`}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <strong>
+                    <span className="spd-path-tier">{tierLabel}</span> {name} {max > 1 ? `(${rank}/${max})` : owned ? '✓' : ''}
+                  </strong>
+                  <div className="spd-hint-line">{desc}</div>
+                  {!open && !owned && lockNote && <div className="spd-hint-line spd-path-lock">🔒 {lockNote}</div>}
                 </div>
-                <button
-                  className="spd-btn spd-btn-accent"
-                  disabled={h.talentPoints <= 0 || rank >= 3}
-                  onClick={() => {
-                    const tid = t.id;
-                    if (onCoopCommand) onCoopCommand({ type: 'spend_talent', talentId: tid });
-                    else {
-                      engine.spendTalentPoint(tid);
-                      onRefresh();
-                    }
-                  }}
-                >
-                  Upgrade
-                </button>
+                {rank < max && (
+                  <button className="spd-btn spd-btn-accent" disabled={h.talentPoints <= 0 || !open} onClick={() => learn(tid)}>
+                    Learn
+                  </button>
+                )}
               </div>
             );
-          })}
-        </div>
+          };
+          const paths = CLASS_PATHS[h.heroClass] ?? [];
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {paths.map((p) => {
+                const t1 = def.talents.find((t) => t.id === p.tiers[0]);
+                return (
+                  <div key={p.id} className="spd-path-card">
+                    <div className="spd-path-head">
+                      <strong>{p.name}</strong> <span className="spd-hint-line">{p.blurb}</span>
+                    </div>
+                    {row(p.tiers[0], t1?.name ?? p.tiers[0], t1?.desc ?? '', 'I', '')}
+                    {row(p.tiers[1].id, p.tiers[1].name, p.tiers[1].desc, 'II', `Needs a rank of ${t1?.name ?? 'tier I'}`)}
+                    {row(p.tiers[2].id, p.tiers[2].name, p.tiers[2].desc, 'III', `Needs ${p.tiers[1].name}`)}
+                  </div>
+                );
+              })}
+              {([6, 12] as const).map((lvl) => (
+                <div key={lvl} className="spd-path-card spd-path-keystones">
+                  <div className="spd-path-head">
+                    <strong>Keystone · level {lvl}</strong> <span className="spd-hint-line">Choose one; the other closes.</span>
+                  </div>
+                  {KEYSTONES.filter((k) => k.level === lvl).map((k) =>
+                    row(k.id, k.name, k.desc, '★', h.level < lvl ? `Reach level ${lvl}` : 'You chose the other keystone')
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
@@ -2336,11 +2375,13 @@ export const LevelUpChoiceModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onDismiss}>
       <div className="spd-modal spd-levelup-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3><UiIcon name="spark" size={14} /> Level {hero.level} — Choose a Talent</h3>
+          <h3><UiIcon name="spark" size={14} /> Level {hero.level} — Choose a {choices[0]?.talentId.startsWith('ks_') ? 'Keystone' : 'Talent'}</h3>
           <button className="spd-btn" onClick={onDismiss}>Later</button>
         </div>
         <p className="spd-hint-line" style={{ marginBottom: 10 }}>
-          +5 Max HP, +1 Accuracy, +1 Dodge gained! Pick 1 of 3 talents (or press 1–3):
+          {choices[0]?.talentId.startsWith('ks_')
+            ? 'A keystone! Pick 1 of 2 (or press 1–2). The other closes for this run:'
+            : `+5 Max HP, +1 Accuracy, +1 Dodge gained! Pick 1 of ${choices.length} talents (or press 1–${choices.length}):`}
         </p>
         <div className="spd-levelup-grid">
           {choices.map((ch, idx) => (
@@ -2352,7 +2393,7 @@ export const LevelUpChoiceModal: React.FC<{
               <div className="spd-levelup-card-head">
                 <span className="spd-levelup-key">{idx + 1}</span>
                 <strong>{ch.name}</strong>
-                <span className="spd-levelup-rank">Rank {ch.currentRank} → {ch.nextRank}</span>
+                <span className="spd-levelup-rank">{maxRankOf(ch.talentId) > 1 ? `Rank ${ch.currentRank} → ${ch.nextRank}` : 'New'}</span>
               </div>
               <div className="spd-levelup-stat">{ch.statPreview}</div>
               <div className="spd-hint-line">{ch.description}</div>

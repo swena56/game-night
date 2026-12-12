@@ -3126,3 +3126,14 @@ body.spd-pad-active .spd-tip-card :focus {
 }
 .spd-torch-meter > span { display: block; height: 100%; background: currentColor; border-radius: 2px; }
 .spd-torch-doused .spd-torch-meter > span { opacity: 0.55; }
+
+/* gameplay depth phase 3: talent paths in the hero sheet */
+.spd-path-card { border: 1px solid rgba(250, 204, 21, 0.18); border-radius: 10px; padding: 8px; background: rgba(0, 0, 0, 0.18); display: flex; flex-direction: column; gap: 6px; }
+.spd-path-keystones { border-color: rgba(251, 146, 60, 0.35); }
+.spd-path-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; color: #f6e4bc; }
+.spd-path-node { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.spd-path-node.is-owned { background: rgba(250, 204, 21, 0.1); box-shadow: inset 3px 0 0 #facc15; }
+.spd-path-node.is-locked { opacity: 0.6; }
+.spd-path-node .spd-btn { flex: 0 0 auto; min-height: 36px; }
+.spd-path-tier { display: inline-block; min-width: 22px; text-align: center; font-size: 0.75em; color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 6px; margin-right: 2px; }
+.spd-path-lock { color: #c7b89a; }

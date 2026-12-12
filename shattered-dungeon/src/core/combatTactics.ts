@@ -20,19 +20,24 @@ export const STAGGER_GUARD_TURNS = 4;
  * A slammed foe reels for a turn (the kick into a wall/foe is a real play, not just chip damage). Returns whether it
  * staggered: not when dead, a boss, or still steadied from its last stagger.
  */
-export function staggerSlammed(enemy: Enemy, turn: number): boolean {
+export function staggerSlammed(enemy: Enemy, turn: number, guard = STAGGER_GUARD_TURNS): boolean {
   if (enemy.hp <= 0 || enemy.isBoss) return false;
   if ((enemy.staggerReadyAt ?? -Infinity) > turn) return false;
   applyStatus(enemy.statuses, 'paralysis', SLAM_STAGGER_TURNS, 1, 'stagger');
-  enemy.staggerReadyAt = turn + STAGGER_GUARD_TURNS;
+  enemy.staggerReadyAt = turn + guard;
   return true;
 }
 
 /** Flank (+20%) and opening (+30%) multiply onto a landed blow; each adds at least 1. */
-export function applyTacticalBonus(damage: number, flank: boolean, opening: boolean): number {
+export function applyTacticalBonus(
+  damage: number,
+  flank: boolean,
+  opening: boolean,
+  bonus: { flank: number; opening: number } = { flank: FLANK_BONUS, opening: OPENING_BONUS }
+): number {
   let d = damage;
-  if (flank) d = Math.max(d + 1, Math.round(d * (1 + FLANK_BONUS)));
-  if (opening) d = Math.max(d + 1, Math.round(d * (1 + OPENING_BONUS)));
+  if (flank) d = Math.max(d + 1, Math.round(d * (1 + bonus.flank)));
+  if (opening) d = Math.max(d + 1, Math.round(d * (1 + bonus.opening)));
   return d;
 }
 

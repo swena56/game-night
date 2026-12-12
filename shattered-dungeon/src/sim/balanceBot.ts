@@ -12,7 +12,8 @@ import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
 import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
-import { HERO_CLASS_DEFS } from '../core/content';
+import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
+import { botTalentScore, openTalents } from '../core/talentPaths';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -52,6 +53,9 @@ export interface BotOptions {
 const ATTACK_WANDS = new Set([
   'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave',
   'wand_corruption', 'wand_regrowth', 'mages_staff',
+  // the Thornstalker's bow (endless arrows) and the Lampbearer's psalter bolt are their classes' ranged attacks: a
+  // harness that never fires them measures those classes without their main weapon
+  'spirit_bow', 'holy_tome',
 ]);
 const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf']);
 
@@ -444,16 +448,10 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   };
 }
 
-/** Talents a sensible player ranks first: damage and defence before utility. */
-const TALENT_ORDER = ['arms_mastery', 'iron_will', 'second_wind', 'hearty_meal', 'keen_eye', 'forager', 'arcane_surge', 'shadow_step'];
-const SHOP_ORDER = ['potion_strength', 'scroll_upgrade', 'potion_healing', 'ration', 'potion_shielding', 'pasty'];
+const SHOP_ORDER = ['potion_strength', 'scroll_upgrade', 'potion_healing', 'oil_flask', 'ration', 'potion_shielding', 'pasty'];
 /** how many of a stock item the bot wants to carry before it stops buying more */
-const SHOP_CAP: Record<string, number> = { potion_healing: 4, ration: 3, pasty: 2, potion_shielding: 2 };
+const SHOP_CAP: Record<string, number> = { potion_healing: 4, oil_flask: 2, ration: 3, pasty: 2, potion_shielding: 2 };
 
-function talentScore(id: string): number {
-  const i = TALENT_ORDER.findIndex((t) => id === t || id.endsWith(`_${t}`));
-  return i < 0 ? TALENT_ORDER.length : i;
-}
 
 /**
  * Out-of-fight growth a practised player does (polish plan phase 6): pick a subclass at level 3, spend talent points
@@ -467,11 +465,11 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
     if (def?.subclasses.length) eng.chooseSubclass(def.subclasses[0].id);
   }
   if ((hero.pendingLevelUpChoices?.length ?? 0) > 0) {
-    const pick = [...hero.pendingLevelUpChoices!].sort((a, b) => talentScore(a.talentId) - talentScore(b.talentId))[0];
+    const pick = [...hero.pendingLevelUpChoices!].sort((a, b) => botTalentScore(hero, a.talentId) - botTalentScore(hero, b.talentId))[0];
     if (eng.chooseLevelUpTalent(pick.talentId)) bump(used, `talent:${pick.talentId.replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
   }
   while (hero.talentPoints > 0) {
-    const ids = Object.keys(hero.talents).filter((t) => (hero.talents[t] ?? 0) < 3).sort((a, b) => talentScore(a) - talentScore(b));
+    const ids = openTalents(hero, UNIVERSAL_TALENTS.map((t) => t.id)).sort((a, b) => botTalentScore(hero, a) - botTalentScore(hero, b));
     if (!ids.length || !eng.spendTalentPoint(ids[0])) break;
     bump(used, `talent:${ids[0].replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
   }

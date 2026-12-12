@@ -70,9 +70,10 @@ import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bou
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { buildTestMapFloor } from './testMap';
-import { addFuel, burnTorch, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
-import { applyTacticalBonus, isPinned, soloFlank, staggerSlammed } from './combatTactics';
-import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
+import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
+import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
+import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -932,8 +933,10 @@ export class GameEngine {
     const sconce = floor.sconces?.find((s) => !s.lit && s.x === nx && s.y === ny);
     if (sconce) {
       lightSconce(this.delveCtx(), sconce, 'You');
-      const got = addFuel(this.state.hero, SCONCE_KINDLE);
+      const kin = kindleFor(this.state.hero, SCONCE_KINDLE);
+      const got = addFuel(this.state.hero, kin.oil);
       if (got > 0) this.addLog(`🔥 You feed your torch from the sconce (+${Math.round(got)} oil).`, 'positive');
+      this.applyKindleTalents(kin);
       this.finishHeroAction(1);
       return true;
     }
@@ -1247,7 +1250,7 @@ export class GameEngine {
    * Shove an enemy one tile along (dx, dy) (#2585 item 10): into a wall or another foe for a small slam, into a chasm
    * (it falls), onto a trap (it springs), or into lava (it burns). Bosses and other heavyweights don't budge.
    */
-  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string): void {
+  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string, isKick = false): void {
     if (!dx && !dy) return;
     const floor = this.getFloor();
     if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
@@ -1257,13 +1260,23 @@ export class GameEngine {
     const tx = enemy.x + dx;
     const ty = enemy.y + dy;
     const dest = getTile(floor, tx, ty);
-    const slam = 2 + Math.floor(floor.depth / 3);
+    const kicker = this.state.hero;
+    // phase 3 paths: Wallbreaker doubles kick slams, Kickstep shortens the steady guard, Shield Bash/Glimmer shield you
+    const slam = (2 + Math.floor(floor.depth / 3)) * (isKick ? slamMultFor(kicker) : 1);
+    const guard = isKick ? staggerGuardFor(kicker, STAGGER_GUARD_TURNS) : STAGGER_GUARD_TURNS;
+    const onStagger = (staggered: boolean) => {
+      const gain = isKick && staggered ? staggerShieldFor(kicker) : 0;
+      if (gain > 0) {
+        kicker.shield += gain;
+        this.addLog(`🛡️ The stagger braces you: +${gain} shielding.`, 'positive');
+      }
+    };
     const other = this.getEnemyAt(tx, ty);
     const heroThere = this.state.hero.x === tx && this.state.hero.y === ty;
     if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
       this.addLog(`${by} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}! It reels.`, 'combat');
       this.applyDamageToEnemy(enemy, slam, 'slam', false);
-      staggerSlammed(enemy, this.state.turn);
+      onStagger(staggerSlammed(enemy, this.state.turn, guard));
       return;
     }
     if (other) {
@@ -1271,8 +1284,9 @@ export class GameEngine {
       this.addLog(`${by} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
       this.applyDamageToEnemy(enemy, k, 'slam', false);
       if (other.hp > 0) this.applyDamageToEnemy(other, k, 'slam', false);
-      staggerSlammed(enemy, this.state.turn);
-      staggerSlammed(other, this.state.turn);
+      const a = staggerSlammed(enemy, this.state.turn, guard);
+      const b = staggerSlammed(other, this.state.turn, guard);
+      onStagger(a || b);
       return;
     }
     const fromX = enemy.x;
@@ -1313,7 +1327,7 @@ export class GameEngine {
       this.addLog('Kick an enemy standing right next to you.', 'info');
       return false;
     }
-    this.pushEnemy(enemy, Math.sign(tx - hero.x), Math.sign(ty - hero.y), 'Your kick');
+    this.pushEnemy(enemy, Math.sign(tx - hero.x), Math.sign(ty - hero.y), 'Your kick', true);
     enemy.aiState = 'hunting';
     enemy.targetX = hero.x;
     enemy.targetY = hero.y;
@@ -2495,6 +2509,21 @@ export class GameEngine {
     return this.sellInventoryItem(itemId);
   }
 
+  /** Phase 3 paths that ride on kindling a sconce: Bonfire Heart refills the sigil, Sanctuary heals. */
+  private applyKindleTalents(kin: { refillShield: boolean; healShare: number }): void {
+    const hero = this.state.hero;
+    if (kin.refillShield && hero.maxShield > hero.shield) {
+      hero.shield = hero.maxShield;
+      this.addLog('🛡️ Bonfire Heart: your sigil blazes back to full.', 'positive');
+    }
+    if (kin.healShare > 0 && hero.hp < hero.maxHp) {
+      const heal = Math.max(1, Math.round(hero.maxHp * kin.healShare));
+      hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+      this.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+      this.addLog(`✨ Sanctuary: the flame mends you (+${heal} HP).`, 'positive');
+    }
+  }
+
   public spendTalentPoint(talentId: string): boolean {
     const hero = this.state.hero;
     const cur = hero.talents[talentId] ?? 0;
@@ -2503,7 +2532,8 @@ export class GameEngine {
       hero.pendingLevelUpChoices = [];
     }
     this.recalcHeroDerived();
-    this.addLog(`Learned talent: ${talentId.replace(/_/g, ' ')} (Rank ${cur + 1}).`, 'positive');
+    const node = getPathNode(talentId);
+    this.addLog(node ? `Learned ${node.name}!` : `Learned talent: ${talentId.replace(/_/g, ' ')} (Rank ${cur + 1}).`, 'positive');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -2809,8 +2839,8 @@ export class GameEngine {
         let dmg = 0;
         let wasCrit = hero.subclass === 'sniper' || hero.subclass === 'priest';
         if (isBow) {
-          const min = 2 + Math.floor(hero.level / 2);
-          const max = 6 + hero.level;
+          // endless and never-missing, so it scales gently (gameplay depth: the harness now fires it, and it was 70% wins)
+          const { min, max } = spiritBowRange(hero.level);
           dmg = this.rng.normalInt(min, max) + talentBonus;
           if (hero.equipment.ring?.templateId === 'ring_sharpshooting') {
             dmg += 2 + hero.equipment.ring.level * 2;
@@ -2825,7 +2855,7 @@ export class GameEngine {
             dmg = Math.max(1, dmg - this.rng.int(0, targetEnemy.dr));
           }
         } else if (isTome) {
-          dmg = this.rng.normalInt(4 + hero.level, 8 + hero.level * 2) + talentBonus;
+          dmg = this.rng.normalInt(3 + hero.level, 6 + Math.floor(hero.level * 1.5)) + talentBonus;
           if (hero.subclass === 'priest') {
             dmg = Math.round(dmg * 1.5);
             applyStatus(targetEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
@@ -3440,7 +3470,8 @@ export class GameEngine {
     // Gameplay depth phase 1: flank with a thrall, or strike a pinned/staggered foe (shared with co-op)
     const flank = outcome.hit && soloFlank(floor, enemy);
     const opening = outcome.hit && isPinned(enemy);
-    if (outcome.hit) outcome.damage = applyTacticalBonus(outcome.damage, flank, opening);
+    if (outcome.hit) outcome.damage = applyTacticalBonus(outcome.damage, flank, opening, { flank: flankBonusFor(hero), opening: openingBonusFor(hero) });
+    if (outcome.hit && (flank || opening)) tryTempo(hero, this.state.turn, (t, tone) => this.addLog(t, tone));
     this.events.emit({
       type: 'attack',
       attackerId: hero.id,
@@ -3811,6 +3842,10 @@ export class GameEngine {
       if (kind) removeStatus(hero.statuses, kind);
       this.addLog(`🫀 You cling to life against the ${source}! (once per floor on the first floors) Get clear and heal!`, 'danger');
     }
+    if (tryEmberHeart(hero, this.state.currentDepth, amount)) {
+      amount = hero.hp - 1;
+      this.addLog(`🔥 Ember Heart! Your torch flares and holds you up (-${EMBERHEART_COST} oil).`, 'positive');
+    }
     hero.hp = Math.max(0, hero.hp - amount);
     hero.damageTaken += amount;
     recordHeroDamage(this.state, source, amount);
@@ -4080,8 +4115,10 @@ export class GameEngine {
     const regenRing = hero.equipment.ring?.templateId === 'ring_regeneration' ? hero.equipment.ring : null;
     const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
     // Ascension II (Thin Oil): a body in the cold knits a third slower
-    const regenEvery = (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen;
+    const regenEvery = regenEveryFor(hero, (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen);
     const guttering = isGuttering(hero);
+    // phase 3 Beacon: a bright torch mends you (and thralls) every 5 turns
+    if (beaconTick(hero, this.state.turn) && hero.hp < hero.maxHp) hero.hp = Math.min(hero.maxHp, hero.hp + 1);
     const inStarveGrace = hero.starvingGraceFloor === floor.depth && guttering && this.state.turn % 40 !== 0;
     if (guttering) {
       // The dark wears on you every 10 turns (after the 1-floor warning grace)
@@ -4156,7 +4193,7 @@ export class GameEngine {
     // Vanguard Aegis Sigil shield recharge
     if (hero.equipment.armor?.hasSeal && hero.shield < hero.maxShield) {
       hero.shieldRegenAccum += 1;
-      if (hero.shieldRegenAccum >= 12) {
+      if (hero.shieldRegenAccum >= sealRegenEveryFor(hero, 12, effectiveStance(hero) === 'bright')) {
         hero.shieldRegenAccum = 0;
         hero.shield = Math.min(hero.maxShield, hero.shield + 1);
       }
