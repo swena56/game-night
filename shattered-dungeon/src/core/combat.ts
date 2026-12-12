@@ -114,6 +114,11 @@ export function spiritBowRange(level: number): { min: number; max: number } {
   return { min: 2 + Math.floor(level / 3), max: 6 + Math.floor(level / 2) };
 }
 
+/** The Ember Psalter's Guiding Light bolt at a hero level (it never misses and recharges, so it scales gently). */
+export function psalterRange(level: number): { min: number; max: number } {
+  return { min: 2 + Math.floor(level * 0.75), max: 5 + level };
+}
+
 export function computeHitChance(
   floor: DungeonFloor,
   hero: Hero,

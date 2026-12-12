@@ -2785,7 +2785,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     bonusHp: 2,
     identified: ['potion_purification', 'scroll_remove_curse', 'potion_healing'],
     subclasses: [
-      { id: 'priest', name: 'Lightspeaker', desc: 'Guiding Light deals +50% radiant damage and makes enemies Vulnerable.' },
+      { id: 'priest', name: 'Lightspeaker', desc: 'Guiding Light deals +30% radiant damage and makes enemies Vulnerable.' },
       { id: 'paladin', name: 'Oathkeeper', desc: 'Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding.' },
     ],
     talents: [

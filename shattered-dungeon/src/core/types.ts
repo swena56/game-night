@@ -478,6 +478,10 @@ export interface DungeonFloor {
   tiles: TileCell[];
   /** A second, perilous Stairs Down (#2585 item 6): leads to a twisted floor with an elite and a better reward. */
   perilousStairs?: { x: number; y: number };
+  /** Gameplay depth phase 4: the way down was sensed (marked on the map) after most rooms were seen. */
+  exitSensed?: boolean;
+  /** Gameplay depth phase 4: where each Stairs Down leads (the next floor's twist, or a boss), set by co-op; solo computes it. */
+  descents?: { x: number; y: number; perilous: boolean; boss: boolean; modifier?: FloorModifier }[];
   /** This floor was reached by the perilous stairs. */
   perilous?: boolean;
   /** A pity-timer find was placed here (#2585 item 11); the arrival log hints at it once. */

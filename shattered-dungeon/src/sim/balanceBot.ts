@@ -273,6 +273,16 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     // 3a. open at range: wands, throwables and attack seeds (#2589 item 5)
     if (near) {
       const dist = chebyshev(hero.x, hero.y, near.x, near.y);
+      // Weapon arts: the Bladedancer's defining tool (like the Nightblade's mantle above), so the careful bot uses them
+      // for that class; the strong policy uses every class's art. Measured 2026-12-12: arts for every class take the
+      // careful bot from ~25% to ~53% wins (docs/balance-report.md).
+      if (
+        (strong || hero.heroClass === 'duelist') &&
+        hero.weaponCharges > 0 && near.aiState === 'hunting' && dist <= eng.getWeaponArtInfo().range && eng.useWeaponArt(near.x, near.y)
+      ) {
+        bump(used, 'weapon_art');
+        continue;
+      }
       // The Nightblade's mantle is its defining defensive and surprise-attack tool. Use a charge when a fight is
       // close, but never refresh invisibility that is already active. Otherwise the harness measures this class
       // without its starting ability and can make class balance look worse than it is for a real player.
@@ -498,7 +508,7 @@ export interface BalanceReport {
   runsPerCell: number;
   maxDepth: number;
   seconds: number;
-  perClass: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number; deaths: number; stuck: number }>;
+  perClass: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number; deaths: number; stuck: number; turnsPerFloor?: number }>;
   deathsByFloor: Record<number, number>;
   deathsByCause: Record<string, number>;
   items: Record<string, { picked: number; used: number; useRate: number }>;
@@ -528,9 +538,11 @@ export function runBalance(
   const items: BalanceReport['items'] = {};
   for (const r of runs) {
     const k = `${r.heroClass}/${r.difficulty}`;
-    const pc = (perClass[k] ??= { runs: 0, wins: 0, winRate: 0, avgFloor: 0, deaths: 0, stuck: 0 });
+    const pc = (perClass[k] ??= { runs: 0, wins: 0, winRate: 0, avgFloor: 0, deaths: 0, stuck: 0, turnsPerFloor: 0 });
     pc.runs++;
     pc.avgFloor += r.deepest;
+    // gameplay depth phase 4 pacing: engine turns per floor reached
+    pc.turnsPerFloor = (pc.turnsPerFloor ?? 0) + r.turns / Math.max(1, r.deepest);
     if (r.won) pc.wins++;
     if (r.stuck) pc.stuck++;
     if (r.diedOn != null) {
@@ -544,6 +556,7 @@ export function runBalance(
   for (const pc of Object.values(perClass)) {
     pc.winRate = +(pc.wins / pc.runs).toFixed(3);
     pc.avgFloor = +(pc.avgFloor / pc.runs).toFixed(2);
+    pc.turnsPerFloor = Math.round((pc.turnsPerFloor ?? 0) / pc.runs);
   }
   for (const it of Object.values(items)) it.useRate = it.picked ? +(it.used / it.picked).toFixed(2) : 0;
   return {

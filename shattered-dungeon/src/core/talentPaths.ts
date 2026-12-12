@@ -87,7 +87,7 @@ export const CLASS_PATHS: Record<HeroClass, TalentPathDef[]> = {
   ],
   cleric: [
     { id: 'beacon', name: 'Beacon', blurb: 'Your light is a refuge.', tiers: ['cleric_iron_will',
-      P('cler_beacon', 'Beacon', 'While Bright, you and allies within 3 tiles regain 1 HP every 5 turns.'),
+      P('cler_beacon', 'Beacon', 'While Bright, you and allies within 3 tiles regain 1 HP every 8 turns.'),
       P('cler_radiance', 'Radiance', 'While Bright, light-shy foes take +25% damage from you.')] },
     { id: 'lantern_oath', name: 'Lantern Oath', blurb: 'Oil as sacrament.', tiers: ['cleric_arms_mastery',
       P('cler_blessed_oil', 'Blessed Oil', 'Lamp oil goes 50% further and heals you for 5.'),
@@ -99,7 +99,7 @@ export const CLASS_PATHS: Record<HeroClass, TalentPathDef[]> = {
 };
 
 export const KEYSTONES: readonly KeystoneDef[] = [
-  { level: 6, id: 'ks_flamekeeper', name: 'Flamekeeper', desc: 'A Bright torch no longer gives you away from afar: foes notice it no further than a Low one.' },
+  { level: 6, id: 'ks_flamekeeper', name: 'Flamekeeper', desc: 'A Bright torch no longer gives you away from afar: foes notice it no further than a Low one. It burns 25% more oil.' },
   { level: 6, id: 'ks_gloomborn', name: 'Gloomborn', desc: 'Doused, you see 3 tiles and have +20% dodge.' },
   { level: 12, id: 'ks_emberheart', name: 'Ember Heart', desc: 'Once every three floors, a blow that would drop you leaves you at 1 HP instead, burning 150 oil (needs 150).' },
   { level: 12, id: 'ks_wildfire', name: 'Wildfire', desc: 'Your hits on burning foes deal +30%, and while Bright, foes that hit you in melee may catch fire (20%).' },
@@ -205,8 +205,9 @@ export function dodgeBonusFor(hero: Pick<Hero, 'talents'>, stance: 'bright' | 'l
 /** Torch burn multiplier for a stance. */
 export function burnMultFor(hero: { talents?: Record<string, number> }, stance: 'bright' | 'low' | 'doused'): number {
   if (stance === 'low' && has(hero, 'mage_lamp_sense')) return 0.5; // 0.5 burn * 0.5 = a quarter of Bright
-  if (stance === 'bright' && has(hero, 'cler_slow_burn')) return 0.75;
-  return 1;
+  if (stance !== 'bright') return 1;
+  // Slow Burn saves a quarter; the Flamekeeper keystone's hidden flame costs a quarter more
+  return (has(hero, 'cler_slow_burn') ? 0.75 : 1) * (has(hero, 'ks_flamekeeper') ? 1.25 : 1);
 }
 
 /** Oil from kindling a sconce, and the extra effects that ride on it. */
@@ -237,9 +238,10 @@ export function tryTempo(hero: Hero, turn: number, log: (text: string, tone: 'po
   return true;
 }
 
-/** Beacon: true on the turns a bright torch mends (every 5 turns). */
+/** Beacon: true on the turns a bright torch mends (every 8 turns). */
+export const BEACON_EVERY = 8;
 export function beaconTick(hero: Hero, turn: number, bright?: boolean): boolean {
-  if (!has(hero, 'cler_beacon') || turn % 5 !== 0) return false;
+  if (!has(hero, 'cler_beacon') || turn % BEACON_EVERY !== 0) return false;
   const lit = bright ?? ((hero.torchStance ?? 'bright') === 'bright' && (hero.torchFuel ?? 1) > 0);
   return lit;
 }
@@ -272,7 +274,7 @@ export function oilTalents(hero: Pick<Hero, 'talents'>): { mult: number; heal: n
 
 /** The path a bot follows first per class (bots keep a bright torch and kick when it pays, so these suit them). */
 export const BOT_PATH: Record<HeroClass, string> = {
-  warrior: 'bulwark', mage: 'pyre', rogue: 'knifework', huntress: 'deadeye', duelist: 'tempo', cleric: 'beacon',
+  warrior: 'bulwark', mage: 'pyre', rogue: 'knifework', huntress: 'deadeye', duelist: 'focus', cleric: 'beacon',
 };
 const BOT_KEYSTONES = ['ks_emberheart', 'ks_flamekeeper'];
 const BOT_GENERAL = ['arms_mastery', 'iron_will', 'second_wind', 'hearty_meal', 'keen_eye', 'forager', 'arcane_surge', 'shadow_step'];

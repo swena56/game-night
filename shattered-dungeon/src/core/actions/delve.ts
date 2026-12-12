@@ -380,3 +380,34 @@ export function explorerAt(floor: DungeonFloor, x: number, y: number): ExplorerD
   const ex = floor.explorer;
   return ex && ex.state === 'waiting' && ex.x === x && ex.y === y ? ex : undefined;
 }
+
+/** Gameplay depth phase 4: once this share of a floor's open rooms has been seen, the way down is sensed. */
+export const EXIT_SENSE_SHARE = 0.7;
+const HIDDEN_ROOMS = new Set(['secret', 'barricade_vault', 'chasm_vault', 'cursed_vault', 'puzzle_vault', 'boss']);
+
+/**
+ * Exit sense (pacing): after most of a floor is explored, mark every Stairs Down on the map so the last stretch is a
+ * choice, not a hunt. Returns true the turn it happens (once per floor).
+ */
+export function senseExit(floor: DungeonFloor): boolean {
+  if (floor.exitSensed) return false;
+  const exitTile = floor.tiles[floor.exit.y * floor.width + floor.exit.x];
+  if (!exitTile) return false;
+  const open = floor.rooms.filter((r) => !HIDDEN_ROOMS.has(r.kind));
+  if (open.length < 3) return false;
+  let seen = 0;
+  for (const r of open) {
+    const cx = Math.floor(r.x + r.w / 2);
+    const cy = Math.floor(r.y + r.h / 2);
+    if (floor.tiles[cy * floor.width + cx]?.explored) seen++;
+  }
+  if (seen / open.length < EXIT_SENSE_SHARE) return false;
+  floor.exitSensed = true;
+  if (exitTile.explored && (!floor.perilousStairs || floor.tiles[floor.perilousStairs.y * floor.width + floor.perilousStairs.x]?.explored)) return false;
+  exitTile.explored = true;
+  if (floor.perilousStairs) {
+    const p = floor.tiles[floor.perilousStairs.y * floor.width + floor.perilousStairs.x];
+    if (p) p.explored = true;
+  }
+  return true;
+}

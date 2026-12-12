@@ -1,5 +1,28 @@
 # Torchworn balance report (polish plan phase 6)
 
+## 2026-12-12: gameplay depth phase 4 (forked stairs, pacing) and the harness
+
+Careful bot, normal, 10 runs per class; `turns/floor` is new in the report (engine turns per floor reached).
+
+| Build | Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|-------|---------|------|-------|----------|---------|--------|-----|
+| Phase 4 (twists rolled ahead, exit sense, Beacon every 8, Flamekeeper burns +25%, psalter trimmed) | 30% | 20% | 40% | 30% | 0% | 30% | 15/60 (25%) |
+| …and the careful bot uses the Bladedancer's weapon arts | 30% | 20% | 40% | 30% | 70% | 30% | 22/60 (37%) |
+| …and every class uses its weapon art (the `strong` policy now does) | 40% | 50% | 50% | 60% | 70% | 50% | 32/60 (53%) |
+
+Turns per floor: 370–500 for most classes (Rogue 455–865 depending on arts).
+
+**Open question for the band.** The careful bot never used weapon arts, the Thornwood Bow or the psalter bolt.
+Those are buttons every player sees, so the old 15–35% band was measured with a bot that left them unused. With
+each class's defining tool (the bow, the psalter, the Bladedancer's arts), the careful bot wins 37%; with every
+class's art, 53%. Duelist trims tried here (art bonus 4→2, slower charge recovery) made no measurable difference at
+10 runs, so they were reverted. Bringing the full-tool bot back into the band needs a global difficulty step
+(late-region enemy toughness, or fewer art charges), which is a design call left open. The banded test seeds
+(Warrior and Mage, `balance_sim.test.ts`) still win 5/16.
+
+Two bot deaths in these runs were from walking into lava on floor 22, and one from a guttered torch ("the dark") on
+floor 13: both bot-play gaps, not balance.
+
 ## 2026-12-12: gameplay depth phases 1–3 (tactics, torch, talent paths)
 
 Careful bot, normal difficulty, 10 seeded full-length runs per class (60 per row), `npm run balance -- --runs 10

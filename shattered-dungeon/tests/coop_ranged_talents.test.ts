@@ -3,7 +3,7 @@ import { CoopEngine } from '../src/core/coopEngine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { TileType, type HeroClass } from '../src/core/types';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
-import { spiritBowRange } from '../src/core/combat';
+import { psalterRange, spiritBowRange } from '../src/core/combat';
 
 const settings: CoopRoomSettings = { seed: 'RANGED-PARITY', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Ranged' };
 function arena(heroClass: HeroClass) {
@@ -37,7 +37,7 @@ describe('co-op ranged class effects', () => {
     hero.subclass = 'priest';
     const tome = hero.inventory.find((item) => item.templateId === 'holy_tome')!;
     expect(eng.handlePlayerCommand('a', { type: 'zap_item', itemId: tome.id, tx: foe.x, ty: foe.y }).ok).toBe(true);
-    expect(foe.hp).toBe(500 - Math.round((3 + hero.level) * 1.5));
+    expect(foe.hp).toBe(500 - Math.round(psalterRange(hero.level).min * 1.3));
     expect(foe.statuses.some((status) => status.kind === 'vulnerable')).toBe(true);
   });
 

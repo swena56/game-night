@@ -972,7 +972,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   useEffect(() => {
     const cfg: GameConfig = bossRush
       ? { seed, difficulty, heroClass, maxDepth: 25, bossRush: true }
-      : { seed, difficulty, heroClass, maxDepth: maxDepth === 10 ? 10 : 25 };
+      : { seed, difficulty, heroClass, maxDepth: maxDepth === 10 || maxDepth === 15 ? maxDepth : 25 };
     const engine = new GameEngine(cfg);
     engineRef.current = engine;
     reportedFinishRef.current = false;
@@ -2104,7 +2104,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       seed: freshSeed,
       difficulty: chosenDiff,
       heroClass: chosenClass,
-      maxDepth: chosenDepth === 10 && !(newBossRush ?? engineRef.current?.state.config.bossRush) ? 10 : 25,
+      maxDepth: (chosenDepth === 10 || chosenDepth === 15) && !(newBossRush ?? engineRef.current?.state.config.bossRush) ? chosenDepth : 25,
       challenges: chosenChallenges,
       ascensionLevel: chosenAsc,
       heroic: newHeroic ?? engineRef.current?.state.config.heroic ?? false,
@@ -3163,6 +3163,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   }}
                 >
                   <UiIcon name={heroTile?.type === TileType.StairsDown ? 'stairsDown' : 'stairsUp'} /> {heroTile?.type === TileType.StairsDown ? (eng.isOnPerilousStairs() ? 'Perilous Descent' : 'Descend Stairs') : 'Ascend Stairs'}
+                  {heroTile?.type === TileType.StairsDown && (() => {
+                    // gameplay depth phase 4: where this way down leads
+                    const d = eng.descentHere();
+                    if (!d) return null;
+                    const m = d.modifier ? FLOOR_MODIFIER_META[d.modifier] : null;
+                    return (
+                      <span className="spd-stairs-next" title={m ? `${m.name}: ${m.desc} ${m.rewardHint}` : d.boss ? 'A boss guards the floor below.' : 'No twist on the floor below.'}>
+                        {' '}→ {d.boss ? '👑 Boss' : m ? `${m.icon} ${m.name}` : 'Plain'}
+                      </span>
+                    );
+                  })()}
                   {(() => {
                     // found-this-floor tally, so nothing worth having gets left behind (#2585 item 11)
                     const t = eng.getFloorTally();

@@ -16,11 +16,12 @@ const out = arg('out', 'balance-report.json');
 const policy = arg('policy', 'careful') as 'careful' | 'strong';
 const ascension = Number(arg('ascension', '0'));
 const difficulty = arg('difficulty', 'all');
+const maxDepth = Number(arg('floors', '25'));
 if (!['all', 'normal', 'hard'].includes(difficulty)) throw new Error('--difficulty must be all, normal, or hard');
 const difficulties: ('normal' | 'hard')[] = difficulty === 'all' ? ['normal', 'hard'] : [difficulty as 'normal' | 'hard'];
-const { report } = runBalance(runs, undefined, difficulties, { policy, ascension });
+const { report } = runBalance(runs, undefined, difficulties, { policy, ascension, maxDepth });
 writeFileSync(out, JSON.stringify(report, null, 2));
-const rows = Object.entries(report.perClass).map(([k, v]) => `${k.padEnd(16)} win ${(v.winRate * 100).toFixed(1)}%  floor ${v.avgFloor}`);
+const rows = Object.entries(report.perClass).map(([k, v]) => `${k.padEnd(16)} win ${(v.winRate * 100).toFixed(1)}%  floor ${v.avgFloor}  turns/floor ${v.turnsPerFloor ?? '?'}`);
 console.log(rows.join('\n'));
 const df = Object.entries(report.deathsByFloor).map(([f, n]) => `${f}:${n}`).join(' ');
 const dot = Object.entries(report.deathsByCause)

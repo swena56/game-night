@@ -1415,7 +1415,7 @@ export const HeroSelectModal: React.FC<{
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
   const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
   const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
-  const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 ? 10 : 25);
+  const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 || maxDepth === 15 ? maxDepth : 25);
   // Heroic variants (#2585 item 12): a class's win badge unlocks its harder version
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
@@ -1443,7 +1443,7 @@ export const HeroSelectModal: React.FC<{
     onClose();
   };
   const summary = [
-    rushOn ? 'Boss Rush' : selectedDepth === 10 ? 'Short run' : 'Full descent',
+    rushOn ? 'Boss Rush' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
     bonusPct > 0 ? `+${bonusPct}% score` : '',
@@ -1496,6 +1496,9 @@ export const HeroSelectModal: React.FC<{
                   <button className={`spd-btn ${!rushOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 10} onClick={() => { setRushOn(false); setSelectedDepth(10); }}>
                     <UiIcon name="bolt" size={14} /> Short · 10F
                   </button>
+                  <button className={`spd-btn ${!rushOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 15} onClick={() => { setRushOn(false); setSelectedDepth(15); }}>
+                    🌗 Medium · 15F
+                  </button>
                   <button className={`spd-btn ${!rushOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 25} onClick={() => { setRushOn(false); setSelectedDepth(25); }}>
                     🏔️ Full · 25F
                   </button>
@@ -1508,6 +1511,8 @@ export const HeroSelectModal: React.FC<{
                     ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
                     : selectedDepth === 10
                       ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
+                      : selectedDepth === 15
+                        ? '3 regions, a boss every 5th floor, ~35–45 min, +15% XP; the Crown waits on Floor 15.'
                       : '5 regions, a boss every 5th floor, ~55–75 min.'}
                 </div>
               </div>

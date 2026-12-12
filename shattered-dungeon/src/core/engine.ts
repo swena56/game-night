@@ -62,9 +62,9 @@ import {
   applyEliteAffix,
 } from './content';
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
-import { ALL_RINGS, ALL_WANDS, generateFloor, isBossDepth } from './dungeon';
+import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
 import { TRADEOFF_PREFIX } from './variety';
-import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, computeTorchFOV, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
@@ -73,7 +73,7 @@ import { buildTestMapFloor } from './testMap';
 import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
-import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
+import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -411,6 +411,29 @@ export class GameEngine {
     return walkableFromEntrance(floor);
   }
 
+  /**
+   * Gameplay depth phase 4: where each Stairs Down on this floor leads — the next floor's twist (or a boss). Co-op
+   * stores it on the floor; solo works it out from the seed it will build the next floor from.
+   */
+  public getDescents(): DescentPreview[] {
+    const f = this.getFloor();
+    if (f.descents) return f.descents;
+    if (this.state.rush || this.state.config.endless && f.depth >= this.state.config.maxDepth) return [];
+    const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${f.depth + 1}`)) >>> 0;
+    const out = descentPreviews(f, nextSeed, this.state.config.maxDepth);
+    // already been below: every way down leads to the floor that is there
+    const below = this.state.floors[f.depth + 1];
+    return below ? out.map((d) => ({ ...d, modifier: below.modifier })) : out;
+  }
+
+  /** The descent under the hero, if they stand on a Stairs Down. */
+  public descentHere(): DescentPreview | undefined {
+    const h = this.state.hero;
+    const here = this.getDescents().filter((d) => d.x === h.x && d.y === h.y);
+    // the descent itself treats a shared tile as the perilous way down, so the preview does too
+    return here.find((d) => d.perilous) ?? here[0];
+  }
+
   /** True when the hero stands on this floor's perilous stairs (#2585 item 6). */
   public isOnPerilousStairs(): boolean {
     const f = this.getFloor();
@@ -645,6 +668,7 @@ export class GameEngine {
     const baseView = this.hasChallenge('into_darkness') ? 4 : hero.viewDistance;
     const radius = hasStatus(hero.statuses, 'blindness') ? 1 : torchViewRadius(hero, baseView);
     computeTorchFOV(floor, hero.x, hero.y, radius, baseView);
+    if (!this.state.rush && senseExit(floor)) this.addLog('🧭 You sense the way down — the stairs are marked on your map.', 'info');
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
       const cell = getTile(floor, e.x, e.y);
@@ -1735,6 +1759,8 @@ export class GameEngine {
         const mMeta = FLOOR_MODIFIER_META[nextFloor.modifier];
         this.addLog(`${mMeta.icon} Floor Twist — ${mMeta.name}: ${mMeta.desc}`, 'boss');
       }
+      const forkLine = describeForks(this.getDescents());
+      if (forkLine) this.addLog(forkLine, 'info');
       if (nextDepth % 5 === 0) {
         this.addLog('An ominous presence guards the chamber ahead...', 'boss');
       }
@@ -2855,9 +2881,9 @@ export class GameEngine {
             dmg = Math.max(1, dmg - this.rng.int(0, targetEnemy.dr));
           }
         } else if (isTome) {
-          dmg = this.rng.normalInt(3 + hero.level, 6 + Math.floor(hero.level * 1.5)) + talentBonus;
+          dmg = this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus;
           if (hero.subclass === 'priest') {
-            dmg = Math.round(dmg * 1.5);
+            dmg = Math.round(dmg * 1.3);
             applyStatus(targetEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
           }
         } else {
@@ -3640,7 +3666,7 @@ export class GameEngine {
 
     // Award EXP if hero is not overleveled
     if (hero.level <= enemy.maxLvl) {
-      const shortMult = this.state.config.maxDepth === 10 ? 1.35 : 1.0;
+      const shortMult = this.state.config.maxDepth === 10 ? 1.35 : this.state.config.maxDepth === 15 ? 1.15 : 1.0;
       const xpMult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * shortMult;
       const xpGain = Math.max(1, Math.round(enemy.exp * xpMult));
       hero.exp += xpGain;
@@ -4117,7 +4143,7 @@ export class GameEngine {
     // Ascension II (Thin Oil): a body in the cold knits a third slower
     const regenEvery = regenEveryFor(hero, (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen);
     const guttering = isGuttering(hero);
-    // phase 3 Beacon: a bright torch mends you (and thralls) every 5 turns
+    // phase 3 Beacon: a bright torch mends you every 8 turns
     if (beaconTick(hero, this.state.turn) && hero.hp < hero.maxHp) hero.hp = Math.min(hero.maxHp, hero.hp + 1);
     const inStarveGrace = hero.starvingGraceFloor === floor.depth && guttering && this.state.turn % 40 !== 0;
     if (guttering) {

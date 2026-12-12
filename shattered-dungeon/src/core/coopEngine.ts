@@ -7,7 +7,7 @@ import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine } from './actions/shrines';
-import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -83,9 +83,9 @@ import {
   ownTalent,
   boltTalentBonus,
 } from './content';
-import { generateFloor, unsealChallengeRooms } from './dungeon';
+import { describeForks, descentPreviews, generateFloor, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, spiritBowRange } from './combat';
+import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange } from './combat';
 import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
@@ -298,7 +298,11 @@ export class CoopEngine {
         huntStarts = flame.starts;
         floor1.flameDist = flame.dist;
       }
-    } else if (!arena) floor1 = this.buildScaledFloor(1, floor1Seed, settings.difficulty, partySize, allocId);
+    } else if (!arena) {
+      floor1 = this.buildScaledFloor(1, floor1Seed, settings.difficulty, partySize, allocId);
+      // gameplay depth phase 4: each way down shows where it leads
+      if (!settings.mode && !settings.bossRush) floor1.descents = descentPreviews(floor1, (hashSeed(settings.seed) ^ hashSeed('coop-floor-2')) >>> 0, settings.maxDepth);
+    }
 
     const heroes: Record<string, CoopHero> = {};
     const heroOrder: string[] = [];
@@ -832,6 +836,7 @@ export class CoopEngine {
       floor.tiles[i].visible = isVis;
       if (isVis) floor.tiles[i].explored = true;
     }
+    if (!this.state.match && senseExit(floor)) this.addLog('🧭 The party senses the way down — the stairs are marked on the map.', 'info');
 
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
@@ -2796,9 +2801,9 @@ export class CoopEngine {
             if (hero.subclass === 'sniper') dmg = Math.round(dmg * 1.35);
             else dmg = Math.max(1, dmg - this.rng.int(0, tEnemy.dr));
           } else if (isTome) {
-            dmg = this.rng.normalInt(3 + hero.level, 6 + Math.floor(hero.level * 1.5)) + talentBonus;
+            dmg = this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus;
             if (hero.subclass === 'priest') {
-              dmg = Math.round(dmg * 1.5);
+              dmg = Math.round(dmg * 1.3);
               applyStatus(tEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
             }
           } else {
@@ -3386,6 +3391,10 @@ export class CoopEngine {
           this.makePerilousFloor(this.state.floors[nextDepth]);
           this.addLog('☠️ An elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
         }
+        const built = this.state.floors[nextDepth];
+        if (!this.state.match) {
+          built.descents = descentPreviews(built, (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${nextDepth + 1}`)) >>> 0, this.state.settings.maxDepth);
+        }
       }
       this.state.currentDepth = nextDepth;
       const nextFloor = this.state.floors[nextDepth];
@@ -3407,6 +3416,8 @@ export class CoopEngine {
       this.recomputeAllFOV();
       const rMeta = REGION_META[getRegionForDepth(nextDepth)];
       this.addLog(`⬇️ The party descended to ${rMeta.name} — Floor ${nextDepth}.`, 'system');
+      const forkLine = describeForks(nextFloor.descents ?? []);
+      if (forkLine) this.addLog(forkLine, 'info');
       this.onNewFloor(nextFloor, freshFloor);
       this.recordDiagnostic('stairs', `Party descended to Floor ${nextDepth}`, { accepted: true });
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
@@ -4464,7 +4475,18 @@ export class CoopEngine {
         if (enemy.hp <= 0) continue;
       }
 
+      const fromX = enemy.x;
+      const fromY = enemy.y;
       const res = runEnemyTurn(enemy, floor, targetHero, this.rng, this.events, this.makeEnvCb(targetHero, enemy), { noGraze: Boolean(this.state.match) });
+      // The shared AI only steers around the hero it targets; a foe whose target changed could walk onto another
+      // hero's tile (a downed one, say). It can't share a tile: it stays where it was.
+      if ((enemy.x !== fromX || enemy.y !== fromY) && enemy.hp > 0 && this.getHeroAt(enemy.x, enemy.y)) {
+        const toX = enemy.x;
+        const toY = enemy.y;
+        enemy.x = fromX;
+        enemy.y = fromY;
+        this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: toX, fromY: toY, toX: fromX, toY: fromY });
+      }
       this.scheduler.spend(enemy.id, res.timeSpent);
     }
 
@@ -4529,7 +4551,7 @@ export class CoopEngine {
       } else if (!isGuttering(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, 10) === 0) {
         h.hp = Math.min(h.maxHp, h.hp + 1);
       }
-      // phase 3 Beacon: a bright torch mends its bearer and allies within 3 tiles every 5 turns
+      // phase 3 Beacon: a bright torch mends its bearer and allies within 3 tiles every 8 turns
       if (!this.state.match && beaconTick(h, worldTurn)) {
         for (const o of this.getAliveHeroes()) {
           if (o.hp < o.maxHp && !o.downed && chebyshev(o.x, o.y, h.x, h.y) <= 3) o.hp = Math.min(o.maxHp, o.hp + 1);
