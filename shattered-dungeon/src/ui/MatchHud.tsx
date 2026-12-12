@@ -4,6 +4,8 @@
  * state holds: rivals your team cannot see are not in it.
  */
 import React from 'react';
+import { UiIcon } from './UiIcon';
+import { iconize } from './IconText';
 import { MODE_META } from '../core/competitive';
 import type { CompHeroStats, CoopGameState, CoopHero, MatchState, TeamInfo } from '../core/coopTypes';
 
@@ -112,12 +114,12 @@ export function MatchBar(props: {
           >
             <i style={{ background: t.color }} />
             {t.id === myTeam ? 'You' : teamName(m, state, t.id)}{' '}
-            {m.mode === 'race' ? raceChip(t) : m.mode === 'relic_rush' ? `💎${t.score}` : `${t.standing ?? 0}/${t.size ?? 0}`}
+            {iconize(m.mode === 'race' ? raceChip(t) : m.mode === 'relic_rush' ? `💎${t.score}` : `${t.standing ?? 0}/${t.size ?? 0}`, 12)}
           </span>
         ))}
       </span>
       <span className="spd-match-meta" data-testid="match-rivals-left">
-        {m.mode === 'race'
+        {iconize(m.mode === 'race'
           ? `🏁 ${state.settings.comp?.raceWin === 'turns' ? 'Fewest turns' : 'First to clear'}`
           : m.mode === 'relic_rush'
             ? relicLine(m, myId)
@@ -125,8 +127,8 @@ export function MatchBar(props: {
               ? huntLine(m, state, myId)
               : m.flame
                 ? flameLine(m, state, myId)
-            : `⚔️ ${rivalsLeft} rival${rivalsLeft === 1 ? '' : 's'} left`}
-        {left !== null ? ` · ⏳ ${left}` : ''}
+            : `⚔️ ${rivalsLeft} rival${rivalsLeft === 1 ? '' : 's'} left`, 12)}
+        {left !== null ? iconize(` · ⏳ ${left}`, 12) : ''}
       </span>
       {me && !me.dead && meta.pvp && (
         <button
@@ -156,7 +158,7 @@ export function EliminatedBanner(props: { state: CoopGameState; myId: string }):
     if (!t || t.raceStatus === 'delving' || !t.raceStatus) return null;
     return (
       <div className="spd-eliminated-banner" data-testid="eliminated-banner" role="status">
-        <strong>{t.raceStatus === 'cleared' ? `🏆 Cleared in ${t.turns} turns!` : t.raceStatus === 'fallen' ? '☠️ Your party fell.' : '⌛ Out of time.'}</strong>
+        <strong>{iconize(t.raceStatus === 'cleared' ? `🏆 Cleared in ${t.turns} turns!` : t.raceStatus === 'fallen' ? '☠️ Your party fell.' : '⏳ Out of time.')}</strong>
         <span>Waiting for the other parties to finish — the scoreboard above shows how far they are.</span>
       </div>
     );
@@ -167,7 +169,7 @@ export function EliminatedBanner(props: { state: CoopGameState; myId: string }):
     .filter((h): h is CoopHero => Boolean(h) && h.id !== me.id && (h.team ?? 0) === (me.team ?? 0) && !h.dead);
   return (
     <div className="spd-eliminated-banner" data-testid="eliminated-banner" role="status">
-      <strong>☠️ You are out of the match.</strong>
+      <strong><UiIcon name="skull" size={14} /> You are out of the match.</strong>
       <span>
         {mates.length > 0
           ? `Watching ${mates.map((h) => h.playerName).join(' & ')} — you see only what your team sees.`
@@ -257,7 +259,7 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
       <div className="spd-modal spd-run-summary spd-match-results" role="dialog" aria-label="Match results">
         <div className="spd-summary-head">
           <h2 style={{ margin: 0, color: draw ? '#e2e8f0' : won ? '#facc15' : '#ef4444' }}>
-            {draw ? '🤝 A draw' : won ? '🏆 Victory!' : '☠️ Defeat'}
+            {iconize(draw ? '🤝 A draw' : won ? '🏆 Victory!' : '☠️ Defeat', 20)}
           </h2>
           <div className="spd-summary-sub">
             {meta.icon} {meta.name}
@@ -277,7 +279,7 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
           <div className="spd-match-awards">
             {list.map((a) => (
               <span key={`${a.heroId}${a.title}`}>
-                {a.title}: <b>{state.heroes[a.heroId]?.playerName ?? m.roster?.find((r) => r.id === a.heroId)?.name ?? '?'}</b>
+                {iconize(a.title)}: <b>{state.heroes[a.heroId]?.playerName ?? m.roster?.find((r) => r.id === a.heroId)?.name ?? '?'}</b>
               </span>
             ))}
           </div>
@@ -302,7 +304,7 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
                   <tr key={id} className={id === myId ? 'me' : ''}>
                     <td>
                       <i style={{ background: tc }} /> {name}
-                      {h?.eliminated ? ' ☠️' : ''}
+                      {h?.eliminated ? iconize(' ☠️', 12) : ''}
                     </td>
                     {rows.map((r) => (
                       <td key={r.key}>{st[r.key]}</td>
@@ -324,7 +326,7 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
                   disabled={!props.next.ready || props.next.busy || !props.next.onRematch}
                   onClick={props.next.onRematch}
                 >
-                  {props.next.busy ? '⏳ Starting…' : props.next.ready ? '🔁 Rematch' : '⏳ Wrapping up the match…'}
+                  {iconize(props.next.busy ? '⏳ Starting…' : props.next.ready ? '🔁 Rematch' : '⏳ Wrapping up the match…')}
                 </button>
                 {props.next.onLobby && (
                   <button className="spd-btn" data-testid="match-lobby" disabled={!props.next.ready || props.next.busy} onClick={props.next.onLobby}>
@@ -335,7 +337,7 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
               </>
             ) : (
               <span className="spd-hint-line" data-testid="match-waiting">
-                ⏳ Waiting for {props.next.hostName ?? 'the host'} to start the next match. It starts for you automatically.
+                <UiIcon name="wait" size={14} /> Waiting for {props.next.hostName ?? 'the host'} to start the next match. It starts for you automatically.
               </span>
             )}
           </div>

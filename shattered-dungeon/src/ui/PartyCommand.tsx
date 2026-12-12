@@ -3,6 +3,7 @@
  * teammate bearings, cooperative alert toasts and the expedition summary on the co-op results screen.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { iconize } from './IconText';
 import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind } from '../core/coopTypes';
 import {
   computeAwards,
@@ -184,7 +185,7 @@ export const PartyAlerts: React.FC<{ alerts: PartyAlert[] | undefined; myId: str
     <div className="spd-party-alerts" aria-live="polite">
       {shown.map((a) => (
         <div key={a.id} className={`spd-party-alert spd-party-alert-${a.kind}`}>
-          <span aria-hidden="true">{ALERT_ICON[a.kind]}</span> {a.text}
+          <span aria-hidden="true">{iconize(ALERT_ICON[a.kind])}</span> {a.text}
         </div>
       ))}
     </div>

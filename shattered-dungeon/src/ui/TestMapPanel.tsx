@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { UiIcon } from './UiIcon';
 import { ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../core/content';
 import type { GameEngine } from '../core/engine';
 import type { EliteAffix, EnemyKind } from '../core/types';
@@ -72,7 +73,7 @@ export const TestMapPanel: React.FC<{
     onRefresh();
   };
   const row: React.CSSProperties = { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginTop: 5 };
-  const sel: React.CSSProperties = { maxWidth: 190, padding: '3px 4px', fontSize: 12 };
+  const sel: React.CSSProperties = { maxWidth: 190, padding: '3px 4px', fontSize: 'var(--spd-fs-md)' };
   const btn = (on = false): string => `spd-btn${on ? ' spd-btn-accent' : ''}`;
 
   return (
@@ -88,25 +89,25 @@ export const TestMapPanel: React.FC<{
         zIndex: 44,
         width: folded ? 'auto' : 290,
         padding: '6px 8px',
-        fontSize: 12,
+        fontSize: 'var(--spd-fs-md)',
         background: 'rgba(10, 12, 16, 0.92)',
         pointerEvents: 'auto',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-        <strong>🧪 Test map (dev)</strong>
+        <strong><UiIcon name="potion" size={14} /> Test map (dev)</strong>
         <span style={{ display: 'flex', gap: 4 }}>
           <button className="spd-btn" style={{ padding: '1px 6px' }} onClick={() => setFolded((f) => !f)} aria-label={folded ? 'Expand test panel' : 'Fold test panel'}>
             {folded ? '▸' : '▾'}
           </button>
-          <button className="spd-btn" style={{ padding: '1px 6px' }} onClick={onClose} aria-label="Close test panel">✕</button>
+          <button className="spd-btn" style={{ padding: '1px 6px' }} onClick={onClose} aria-label="Close test panel"><UiIcon name="close" size={14} /></button>
         </span>
       </div>
       {!folded && (
         <>
           <div style={row}>
             {REGIONS.map(([d, label]) => (
-              <button key={d} className={btn(engine.state.currentDepth === d)} style={{ padding: '2px 6px', fontSize: 11 }} onClick={act(() => engine.debugLoadTestMap(d))}>
+              <button key={d} className={btn(engine.state.currentDepth === d)} style={{ padding: '2px 6px', fontSize: 'var(--spd-fs-sm)' }} onClick={act(() => engine.debugLoadTestMap(d))}>
                 {label}
               </button>
             ))}
@@ -167,11 +168,11 @@ export const TestMapPanel: React.FC<{
           </div>
 
           <div style={{ ...row, marginTop: 8 }}>
-            <button className={btn()} onClick={act(() => engine.debugFullHeal())}>❤️ Heal</button>
+            <button className={btn()} onClick={act(() => engine.debugFullHeal())}><UiIcon name="heart" size={14} /> Heal</button>
             <button className={btn(engine.debugGodMode)} aria-pressed={engine.debugGodMode} onClick={act(() => { engine.debugGodMode = !engine.debugGodMode; })}>
-              🛡️ God {engine.debugGodMode ? 'on' : 'off'}
+              <UiIcon name="shield" size={14} /> God {engine.debugGodMode ? 'on' : 'off'}
             </button>
-            <button className={btn()} onClick={act(() => engine.debugClearEnemies())}>🧹 Clear monsters</button>
+            <button className={btn()} onClick={act(() => engine.debugClearEnemies())}><UiIcon name="trash" size={14} /> Clear monsters</button>
             <button className={btn()} onClick={act(() => engine.debugLoadTestMap(engine.state.currentDepth))}>↺ Reset map</button>
           </div>
         </>

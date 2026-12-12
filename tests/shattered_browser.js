@@ -6,6 +6,19 @@ const http = require('node:http');
 const { extname, join } = require('node:path');
 const { chromium } = require('playwright-core');
 
+// Optional screenshots for a visual review: SPD_SHOTS=<dir>. CDP capture (page.screenshot times out on this host).
+async function spdShot(page, name) {
+  const dir = process.env.SPD_SHOTS;
+  if (!dir) return;
+  const fs = require('node:fs');
+  fs.mkdirSync(dir, { recursive: true });
+  const cdp = await page.context().newCDPSession(page);
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(require('node:path').join(dir, `${name}.png`), Buffer.from(data, 'base64'));
+  await cdp.detach();
+}
+
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -145,7 +158,7 @@ function startStaticServer() {
       for (const [name, box] of [['modal', layout.modal], ['last item', layout.last]]) {
         assert.ok(box.left >= -1 && box.top >= -1 && box.right <= width + 1 && box.bottom <= height + 1,
           `${name} escapes ${width}x${height}: ${JSON.stringify(box)}`);
-      }
+      }      await spdShot(page, `solo-bag-${width}x${height}`);
     }
 
     // Close modal & unmount cleanly

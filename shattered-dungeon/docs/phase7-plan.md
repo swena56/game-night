@@ -39,21 +39,26 @@ Status as of 2026-12-09. ✅ done and verified · ⬜ not started · 🟡 partly
   checks that nothing sits more than 0.3 inside rock (wall-top moss excepted). All clean. Stairs stay inside their
   tile.
 
-## 3. Interface consistency ⬜
-- ⬜ Icons: one set (drawn HUD icons, phase 2 immersion) across the action bar, bag, status chips and party panel.
-  Remove leftover emoji where a drawn icon exists.
-- ⬜ Typography and spacing: one type scale and spacing tokens across the HUD, modals and match bar.
-- ⬜ Targeting: the same reticle and range ring for arts, wands, throws and PvP targets.
-- 🟡 Visible PvP rivals now receive the same target markers and line-aim stopping point as monsters, and teammates
-  no longer count as rival targets (`tests/aim_rivals.test.ts`). The range-ring and visual audit remain open.
-- ⬜ Status effects: every status in `STATUS_META` has an icon, a tooltip and a matching visual on the actor.
-- 🟡 Every status has HUD metadata and an actor marker; marker colors now come from the same metadata as the HUD
-  (`tests/status_visuals.test.ts`). Actor markers display at most four statuses, and the icons, tooltips and markers
-  still need a visual and accessibility review across supported devices.
-- ⬜ Check at 390×780 (phone), 1100×760 and 1600×1000, with a full inventory and a 4-hero party panel.
-- 🟡 Browser checks exercise a full solo inventory and, separately, a four-hero panel at all three sizes. A phone
-  modal overflow found by the inventory check is fixed in `styles.css`; the combined inventory-and-party visual
-  review is still needed.
+## 3. Interface consistency ✅
+- ✅ Icons: one drawn set. `src/ui/IconText.tsx` maps emoji that have a UiIcon counterpart (sword, shield, heart,
+  crown, skull, check, close, bag, door, wait…) and swaps them in string-built text: match bar lines, race chips,
+  results, awards, party alerts, the relic objective and bot order tags. JSX literals in the modals, match bar, test
+  panel and crash screen now use UiIcon directly (every "✕ Close" button, hero stats, shop, duel, run setup, dev
+  tools). Emoji with no drawn counterpart (🔒, 📅, 🌑/🔥 torch, boon art) stay as they are.
+- ✅ Typography and spacing: `.spd-root` defines one type scale (`--spd-fs-xs…3xl`: 10/11/12/13/14/16/20 px) and
+  one spacing scale (`--spd-sp-1…6`: 2–12 px). 160 CSS font sizes, 146 gaps and 67 inline React font sizes now use
+  them; half-pixel sizes round up. Large text steps the whole scale up, so labels without their own override grow too.
+- ✅ Targeting: one reticle (the `target` sigil) for arts, kicks, throws, wands and PvP rivals, plus a range ring for
+  arts and kicks drawn by the same rule the action uses (`aimReachTiles` in `scene.ts`, so walls and corners cut it
+  where the strike is blocked). Throws and wands fly to the first wall, so they show the flight line instead.
+- ✅ Status effects: every status in `STATUS_META` has a shape, code, colour and description shared by the HUD pill
+  and the actor marker (`tests/status_visuals.test.ts`). Pills are now buttons: a tap or Enter shows the
+  description as a toast, and screen readers get it as the label with turns left.
+- ✅ Checked at 390×780, 1100×760 and 1600×1000: a full solo bag, a 4-hero party panel, and the backpack opened over
+  the party panel all stay on screen, as does the action dock (`tests/shattered_browser.js`,
+  `tests/shattered_coop_browser.js`; `SPD_SHOTS=<dir>` saves screenshots). On phones an item jumped to (focus,
+  search) lands above the docked item panel instead of under it.
+- Tests: `tests/phase7_interface.test.ts`.
 
 ## 4. Gameplay audit 🟡
 - ✅ Deterministic seed sweep with invariant checks (`src/sim/qaSweep.ts`, `scripts/qaSweep.ts`):

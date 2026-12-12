@@ -1327,6 +1327,19 @@ export class DungeonRenderer {
   private refreshTargeting(): void {
     this.clearGroup(this.targetingGroup);
     if (!this.targeting) return;
+    // Range ring (phase 7 §3): arts and kicks outline every tile they can strike, by the same rule the action uses,
+    // so reach reads the same for monsters and PvP rivals. Throws and wands fly to the first wall, so they have none.
+    if (this.targeting.kind !== 'line') {
+      const floor = this.engine.getFloor();
+      const h = this.engine.state.hero;
+      for (const { x, y } of aimReachTiles(floor, h, this.targeting)) {
+        const m = tileMark('hover', 0xc9a46a, 0.94, 0.22);
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(x, 0.043, y);
+        m.userData.rangeRing = true;
+        this.targetingGroup.add(m);
+      }
+    }
     for (const e of this.aimTargets()) {
       const ring = sigilDecal('target', 0xc9a46a, e.isBoss ? 0.7 : 0.44, 0.6);
       ring.rotation.x = -Math.PI / 2;
@@ -5938,3 +5951,19 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 
 /** What App is aiming: line (throw/zap, optional splash), adjacent (kick) or enemy (Weapon Art, with its reach). */
 export type AimSpec = { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number; range?: number };
+
+/** Tiles an art or kick can strike from where the hero stands (the range ring); none for line aims. */
+export function aimReachTiles(floor: DungeonFloor, hero: { x: number; y: number }, spec: AimSpec): { x: number; y: number }[] {
+  if (spec.kind === 'line') return [];
+  const reach = spec.kind === 'adjacent' ? 1 : Math.max(1, spec.range ?? 1);
+  const out: { x: number; y: number }[] = [];
+  for (let y = hero.y - reach; y <= hero.y + reach; y++) {
+    for (let x = hero.x - reach; x <= hero.x + reach; x++) {
+      if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
+      const cell = floor.tiles[y * floor.width + x];
+      if (!cell?.visible || isOpaque(cell.type)) continue;
+      if (weaponArtBlock(floor, hero, reach, x, y) === null) out.push({ x, y });
+    }
+  }
+  return out;
+}

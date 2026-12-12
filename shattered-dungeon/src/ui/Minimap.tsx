@@ -382,7 +382,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
               className="spd-mm-legend-btn"
               style={{
                 width: 24, height: 24, borderRadius: 4, border: '1px solid #725d44',
-                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 13, fontWeight: 800, cursor: 'pointer', padding: 0,
+                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 'var(--spd-fs-lg)', fontWeight: 800, cursor: 'pointer', padding: 0,
               }}
             >−</button>
             <button
@@ -393,7 +393,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
               className="spd-mm-legend-btn"
               style={{
                 width: 24, height: 24, borderRadius: 4, border: '1px solid #725d44',
-                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 13, fontWeight: 800, cursor: 'pointer', padding: 0,
+                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 'var(--spd-fs-lg)', fontWeight: 800, cursor: 'pointer', padding: 0,
               }}
             >+</button>
           </>
@@ -415,7 +415,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
             border: '1px solid #725d44',
             background: 'rgba(20, 19, 22, 0.88)',
             color: '#e8dfd1',
-            fontSize: 12,
+            fontSize: 'var(--spd-fs-md)',
             fontWeight: 800,
             cursor: 'pointer',
             padding: 0,
@@ -441,7 +441,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
               border: '1px solid #725d44',
               background: 'rgba(20, 19, 22, 0.88)',
               color: '#e8dfd1',
-              fontSize: 12,
+              fontSize: 'var(--spd-fs-md)',
               fontWeight: 800,
               cursor: 'pointer',
               padding: 0,
@@ -460,7 +460,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
             background: 'rgba(16, 15, 18, 0.94)',
             border: '1px solid #725d44',
             borderRadius: 4,
-            fontSize: 12,
+            fontSize: 'var(--spd-fs-md)',
             color: '#e8dfd1',
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',

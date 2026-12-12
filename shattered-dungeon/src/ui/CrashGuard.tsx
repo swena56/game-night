@@ -1,4 +1,5 @@
 import React from 'react';
+import { UiIcon } from './UiIcon';
 
 /**
  * Self-healing shell (render crash): if anything under it throws while rendering, remount it after a moment
@@ -61,7 +62,7 @@ export class CrashGuard extends React.Component<Props, State> {
           }}
         >
           <div>
-            <div style={{ fontSize: 28 }}>🔧</div>
+            <div style={{ fontSize: 28 }}><UiIcon name="settings" size={32} /></div>
             <div style={{ margin: '8px 0 12px' }}>
               {auto ? 'Something broke. Rebuilding the dungeon view…' : 'The game hit an error. Your run is saved.'}
             </div>

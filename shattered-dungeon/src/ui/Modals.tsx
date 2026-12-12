@@ -401,7 +401,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
         {upgradeMode && (
           <div className="spd-scroll-banner">
             <span>
-              ✨{' '}
+              <UiIcon name="spark" size={14} />{' '}
               <b>
                 {upgradeMode.kind === 'upgrade'
                   ? 'Select a Weapon, Armor, Ring, or Wand to Upgrade (+1):'
@@ -474,7 +474,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             {it.category === 'weapon' && `${getWeaponDamageRange(it).min}–${getWeaponDamageRange(it).max} dmg`}
                             {it.category === 'armor' && `${getArmorDrRange(it).min}–${getArmorDrRange(it).max} DR`}
                             {it.category === 'ring' && (it.level > 0 ? `+${it.level} Ring` : 'Equipped')}
-                            {heavy && <span style={{ color: '#f87171', marginLeft: 4 }}>⚠ Heavy</span>}
+                            {heavy && <span style={{ color: '#f87171', marginLeft: 4 }}><UiIcon name="warning" size={14} /> Heavy</span>}
                           </div>
                         </div>
                       </div>
@@ -590,7 +590,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
                           {/* Bottom-left badge: Cursed or Enchanted */}
                           {it.cursed && it.cursedKnown ? (
-                            <span className="spd-badge-bl spd-badge-curse">☠</span>
+                            <span className="spd-badge-bl spd-badge-curse"><UiIcon name="skull" size={11} /></span>
                           ) : it.enchant || it.glyph ? (
                             <span className="spd-badge-bl spd-badge-ench">✦</span>
                           ) : null}
@@ -848,7 +848,7 @@ export const AlchemyModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="potion" size={20} /> Alchemy Pot</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {ALCHEMY_RECIPES.map((r) => {
@@ -921,13 +921,13 @@ export const ShopModal: React.FC<{
                     : '😠 +10% Markup'}
               </button>
             )}
-            <button className="spd-btn" onClick={onClose}>✕ Close</button>
+            <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
           </div>
         </div>
 
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
           <button className={`spd-btn ${tab === 'buy' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buy')}>
-            🛒 Buy ({floor.shopItems.length})
+            <UiIcon name="gold" size={14} /> Buy ({floor.shopItems.length})
           </button>
           {(
             <button className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
@@ -962,8 +962,8 @@ export const ShopModal: React.FC<{
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <strong>{engine.getDisplayName(si.item)}</strong>
                         {si.isDeal && (
-                          <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#facc15', color: '#1c1917' }}>
-                            ⭐ DEAL OF THE FLOOR
+                          <span style={{ fontSize: 'var(--spd-fs-xs)', fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#facc15', color: '#1c1917' }}>
+                            <UiIcon name="spark" size={14} /> DEAL OF THE FLOOR
                           </span>
                         )}
                       </div>
@@ -1056,14 +1056,14 @@ export const ShrineModal: React.FC<{
       <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
         <div className="spd-modal-head" style={{ width: '100%' }}>
           <h3 style={{ margin: 0, color: meta.color }}>{meta.icon} {meta.name}</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
-        <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>{meta.desc}</p>
+        <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>{meta.desc}</p>
         <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: meta.color }}>
-          <div style={{ fontSize: 12.5, marginBottom: 4 }}>
+          <div style={{ fontSize: 'var(--spd-fs-lg)', marginBottom: 4 }}>
             <strong style={{ color: '#fca5a5' }}>Offering:</strong> {shrine.kind === 'blood' ? `${hpCost} HP (25% Max HP)` : meta.costLabel}
           </div>
-          <div style={{ fontSize: 12.5 }}>
+          <div style={{ fontSize: 'var(--spd-fs-lg)' }}>
             <strong style={{ color: '#86efac' }}>Blessing / Outcome:</strong> {meta.rewardLabel}
           </div>
         </div>
@@ -1109,35 +1109,35 @@ export const ChallengeModal: React.FC<{
       <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
         <div className="spd-modal-head" style={{ width: '100%' }}>
           <h3 style={{ margin: 0, color: bargain.color }}>
-            {bargain.icon} {bargain.name} <span style={{ fontSize: 12, color: '#a8a29e' }}>(optional)</span>
+            {bargain.icon} {bargain.name} <span style={{ fontSize: 'var(--spd-fs-md)', color: '#a8a29e' }}>(optional)</span>
           </h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
-        <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>{bargain.desc}</p>
+        <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>{bargain.desc}</p>
         <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: '#ef4444' }}>
-          <div style={{ fontSize: 13, marginBottom: 4 }}>
+          <div style={{ fontSize: 'var(--spd-fs-lg)', marginBottom: 4 }}>
             <strong style={{ color: '#fca5a5' }}>Risk:</strong> {bargain.risk}
           </div>
           {champion && (
-            <div style={{ fontSize: 12.5, color: '#e7e5e4' }}>
+            <div style={{ fontSize: 'var(--spd-fs-lg)', color: '#e7e5e4' }}>
               <div>
-                ⚔️ <strong>{champion.name}</strong>: {champion.hp} HP, hits for {champion.minDmg}-{champion.maxDmg}
+                <UiIcon name="sword" size={14} /> <strong>{champion.name}</strong>: {champion.hp} HP, hits for {champion.minDmg}-{champion.maxDmg}
               </div>
-              <div>✨ {champion.tell}</div>
+              <div><UiIcon name="spark" size={14} /> {champion.tell}</div>
               <div style={{ color: hero.hp < champion.hp ? '#fca5a5' : '#86efac' }}>
-                ❤️ You: {hero.hp}/{hero.maxHp} HP
+                <UiIcon name="heart" size={14} /> You: {hero.hp}/{hero.maxHp} HP
               </div>
             </div>
           )}
         </div>
         <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: '#22c55e' }}>
-          <div style={{ fontSize: 13, marginBottom: 4 }}>
+          <div style={{ fontSize: 'var(--spd-fs-lg)', marginBottom: 4 }}>
             <strong style={{ color: '#86efac' }}>Reward:</strong> {bargain.reward}
           </div>
           {rewardItem && (
-            <div style={{ fontSize: 12.5, color: '#e7e5e4' }}>
+            <div style={{ fontSize: 'var(--spd-fs-lg)', color: '#e7e5e4' }}>
               <div>
-                🏆 <strong>{engine.getDisplayName(rewardItem)}</strong>: {statLine(rewardItem)}
+                <UiIcon name="crown" size={14} /> <strong>{engine.getDisplayName(rewardItem)}</strong>: {statLine(rewardItem)}
               </div>
               <div style={{ color: '#a8a29e' }}>
                 Now wearing: {worn ? `${engine.getDisplayName(worn)} (${statLine(worn)})` : 'nothing'}
@@ -1179,13 +1179,13 @@ export const HeroStatsModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3>{def.icon} {def.name}{activeSub ? ` (${activeSub.name})` : ''} — Level {h.level}</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
-        <div className="spd-stats-row" style={{ fontSize: 13, marginBottom: 12 }}>
-          <span>❤️ HP: {h.hp}/{h.maxHp}</span>
+        <div className="spd-stats-row" style={{ fontSize: 'var(--spd-fs-lg)', marginBottom: 12 }}>
+          <span><UiIcon name="heart" size={14} /> HP: {h.hp}/{h.maxHp}</span>
               <span><UiIcon name="shield" size={14} /> Shield: {h.shield}/{h.maxShield}</span>
-          <span>💪 Strength: {h.strength}</span>
-          <span>🎯 Accuracy: {h.attackSkill}</span>
+          <span><UiIcon name="strength" size={14} /> Strength: {h.strength}</span>
+          <span><UiIcon name="target" size={14} /> Accuracy: {h.attackSkill}</span>
           <span>💨 Evasion: {h.defenseSkill}</span>
               <span><UiIcon name="skull" size={14} /> Kills: {h.kills}</span>
         </div>
@@ -1267,14 +1267,14 @@ export const QuestNpcModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="chat" size={20} /> {npc.npcName}</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         {!npc.accepted ? (
           <div>
-            <p style={{ fontSize: 13, color: '#e2e8f0' }}>
+            <p style={{ fontSize: 'var(--spd-fs-lg)', color: '#e2e8f0' }}>
               "{npc.prompt || 'A foul creature stalks this floor... please slay it and I will reward you.'}"
             </p>
-            <p className="spd-hint-line" style={{ fontSize: 12.5 }}>Goal: {questGoalText(npc)}</p>
+            <p className="spd-hint-line" style={{ fontSize: 'var(--spd-fs-lg)' }}>Goal: {questGoalText(npc)}</p>
             <button
               className="spd-btn spd-btn-accent"
               onClick={() => {
@@ -1289,7 +1289,7 @@ export const QuestNpcModal: React.FC<{
             </button>
           </div>
         ) : !npc.completed ? (
-          <div style={{ fontSize: 13, color: '#cbd5e1' }}>
+          <div style={{ fontSize: 'var(--spd-fs-lg)', color: '#cbd5e1' }}>
             <p>"Not yet? {questGoalText(npc)}"</p>
             {questKind(npc) === 'flawless' && (
               <p className="spd-hint-line">{npc.flawlessBroken ? 'The flawless prize is lost: slaying it still earns one reward.' : 'Untouched so far: both prizes are still on offer.'}</p>
@@ -1297,7 +1297,7 @@ export const QuestNpcModal: React.FC<{
           </div>
         ) : (
           <div>
-            <p style={{ fontSize: 13, color: '#86efac' }}>
+            <p style={{ fontSize: 'var(--spd-fs-lg)', color: '#86efac' }}>
               {questKind(npc) === 'flawless' && !npc.flawlessBroken
                 ? '"Not a scratch on you! Both treasures are yours:"'
                 : '"Thank you! Please choose one of my treasures:"'}
@@ -1416,7 +1416,7 @@ export const HeroSelectModal: React.FC<{
       <div className="spd-modal spd-hero-select" role="dialog" aria-label="Choose your hero" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="shield" size={20} /> {classOnly ? 'Switch Hero Class' : 'New Run'}</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
 
         {/* 1. Class: a tap selects (it used to start the run at once, before the options below could be set) */}
@@ -1452,16 +1452,16 @@ export const HeroSelectModal: React.FC<{
             <div className="spd-hs-step">2 · Run</div>
             <div className="spd-hs-run">
               <div className="spd-inspect-box">
-                <strong style={{ fontSize: 13 }}>⏱️ Length</strong>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>⏱️ Length</strong>
                 <div className="spd-hs-seg">
                   <button className={`spd-btn ${!rushOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 10} onClick={() => { setRushOn(false); setSelectedDepth(10); }}>
-                    ⚡ Short · 10F
+                    <UiIcon name="bolt" size={14} /> Short · 10F
                   </button>
                   <button className={`spd-btn ${!rushOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 25} onClick={() => { setRushOn(false); setSelectedDepth(25); }}>
                     🏔️ Full · 25F
                   </button>
                   <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => setRushOn(true)}>
-                    ⚔️ Boss Rush
+                    <UiIcon name="sword" size={14} /> Boss Rush
                   </button>
                 </div>
                 <div className="spd-hint-line">
@@ -1473,7 +1473,7 @@ export const HeroSelectModal: React.FC<{
                 </div>
               </div>
               <div className="spd-inspect-box">
-                <strong style={{ fontSize: 13 }}>🏔️ Difficulty</strong>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🏔️ Difficulty</strong>
                 <div className="spd-hs-seg">
                   <button className={`spd-btn ${selectedDiff === 'normal' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'normal'} onClick={() => setSelectedDiff('normal')}>
                     Normal
@@ -1511,7 +1511,7 @@ export const HeroSelectModal: React.FC<{
               </summary>
               <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
                 <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
-                ⚔️ Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
+                <UiIcon name="sword" size={14} /> Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
                 {classWins.length === 0 ? 'Unlock it by winning a run; each class earns its own 🏅.' : 'Only classes with a 🏅 can go Heroic.'}
               </label>
               <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
@@ -1531,12 +1531,12 @@ export const HeroSelectModal: React.FC<{
               </label>
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong style={{ fontSize: 13 }}>🔥 Challenge Modifiers</strong>
-                  <span style={{ fontSize: 11, color: '#facc15', fontWeight: 700 }}>{bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}</span>
+                  <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 Challenge Modifiers</strong>
+                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: '#facc15', fontWeight: 700 }}>{bonusPct > 0 ? `+${bonusPct}% Score Bonus` : 'Standard Run'}</span>
                 </div>
                 <div className="spd-hs-challenges">
                   {CHALLENGE_DEFS.map((ch) => (
-                    <label key={ch.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11.5, cursor: 'pointer' }}>
+                    <label key={ch.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--spd-fs-md)', cursor: 'pointer' }}>
                       <input type="checkbox" checked={selectedChallenges.includes(ch.id)} onChange={() => toggleChallenge(ch.id)} />
                       <span>
                         <b>{ch.icon} {ch.name}</b>
@@ -1547,7 +1547,7 @@ export const HeroSelectModal: React.FC<{
                 </div>
               </div>
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                <strong style={{ fontSize: 12.5, color: '#fde68a' }}>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)', color: '#fde68a' }}>
                   🏅 Meta Unlocks ({unlockedMeta.length}/{META_UNLOCKS.length})
                 </strong>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
@@ -1558,7 +1558,7 @@ export const HeroSelectModal: React.FC<{
                         key={m.id}
                         title={`${m.desc} (Requires: ${m.requiresAchievement})`}
                         style={{
-                          fontSize: 11,
+                          fontSize: 'var(--spd-fs-sm)',
                           padding: '2px 7px',
                           borderRadius: 5,
                           border: `1px solid ${ok ? '#facc15' : '#44403c'}`,
@@ -1626,14 +1626,14 @@ export const JournalModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="journal" size={20} /> Dungeon Journal</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
           <button className={`spd-btn ${tab === 'bestiary' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('bestiary')}>
             Codex ({new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size}/{Object.keys(ENEMY_TEMPLATES).length})
           </button>
           <button className={`spd-btn ${tab === 'lore' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('lore')}>
-            📜 Lore ({collectedLore.length}/{LORE_PAGES.length})
+            <UiIcon name="journal" size={14} /> Lore ({collectedLore.length}/{LORE_PAGES.length})
           </button>
           <button className={`spd-btn ${tab === 'daily' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('daily')}>
             📅 Daily ({dailyScores.length})
@@ -1642,7 +1642,7 @@ export const JournalModal: React.FC<{
             Identified ({engine.state.identifiedTemplates.length})
           </button>
           <button className={`spd-btn ${tab === 'achievements' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('achievements')}>
-            🏆 Badges ({achievements.length}/{ACHIEVEMENTS.length})
+            <UiIcon name="crown" size={14} /> Badges ({achievements.length}/{ACHIEVEMENTS.length})
           </button>
           <button className={`spd-btn ${tab === 'history' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('history')}>
             Runs ({history.length})
@@ -1730,7 +1730,7 @@ export const JournalModal: React.FC<{
                 <div key={reg} className="spd-inspect-box" style={{ marginTop: 0, borderColor: complete ? '#facc15' : undefined }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                     <strong>{REGION_META[reg].icon} {REGION_META[reg].name} ({foundCount}/{pages.length})</strong>
-                    <span style={{ fontSize: 11, color: complete ? '#4ade80' : '#a8a29e' }}>
+                    <span style={{ fontSize: 'var(--spd-fs-sm)', color: complete ? '#4ade80' : '#a8a29e' }}>
                       {complete ? '✨ +2 Max HP Bonus Unlocked' : 'Collect all 3 for +2 Max HP'}
                     </span>
                   </div>
@@ -1738,7 +1738,7 @@ export const JournalModal: React.FC<{
                     {pages.map((p) => {
                       const has = collectedLore.includes(p.id);
                       return (
-                        <div key={p.id} style={{ fontSize: 12, color: has ? '#e7e5e4' : '#78716c' }}>
+                        <div key={p.id} style={{ fontSize: 'var(--spd-fs-md)', color: has ? '#e7e5e4' : '#78716c' }}>
                           <b>{has ? `📜 ${p.title}` : '🔒 Undiscovered Page'}</b>
                           <div className="spd-hint-line">{has ? p.text : 'Explore floors in this region to find this torn page.'}</div>
                         </div>
@@ -1856,7 +1856,7 @@ export const SettingsModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="settings" size={20} /> Graphics, Audio &amp; Controls</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
@@ -1883,7 +1883,7 @@ export const SettingsModal: React.FC<{
               ))}
             </div>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.colorGrade !== false} onChange={(e) => set('colorGrade', e.target.checked)} />
             Region colour grading (each region gets its own mood; the view greys out at low HP)
           </label>
@@ -1902,11 +1902,11 @@ export const SettingsModal: React.FC<{
               ))}
             </div>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={Boolean(prefs.shapeCues)} onChange={(e) => set('shapeCues', e.target.checked)} />
             Shape cues (✕ melee, ○ ranged, ◇ area on threat tiles; capped boss bars) so nothing relies on colour alone
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.announceLog !== false} onChange={(e) => set('announceLog', e.target.checked)} />
             Screen reader: announce important log lines (danger, bosses, finds)
           </label>
@@ -1920,46 +1920,46 @@ export const SettingsModal: React.FC<{
               ))}
             </div>
           </div>
-          <label style={{ fontSize: 12 }}>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             Master Volume ({Math.round((prefs.masterVolume ?? 1) * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.masterVolume ?? 1} onChange={(e) => set('masterVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
-          <label style={{ fontSize: 12 }}>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             SFX Volume ({Math.round(prefs.sfxVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.sfxVolume} onChange={(e) => set('sfxVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
-          <label style={{ fontSize: 12 }}>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             Music Volume ({Math.round(prefs.musicVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.musicVolume} onChange={(e) => set('musicVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
-          <label style={{ fontSize: 12 }}>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             Ambience Volume ({Math.round(prefs.ambienceVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.ambienceVolume} onChange={(e) => set('ambienceVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
-          <label style={{ fontSize: 12 }}>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             UI Volume ({Math.round(prefs.uiVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.uiVolume} onChange={(e) => set('uiVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.showDpad} onChange={(e) => set('showDpad', e.target.checked)} />
             Show on-screen mobile D-pad
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
             Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
           </label>
           <details className="spd-settings-advanced">
             <summary>Advanced</summary>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer', marginTop: 6 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer', marginTop: 6 }}>
               <input type="checkbox" checked={Boolean(prefs.showPerf)} onChange={(e) => set('showPerf', e.target.checked)} />
               Show performance panel (frame time, draw calls, triangles)
             </label>
           </details>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.largeText} onChange={(e) => set('largeText', e.target.checked)} />
             Larger text for game log &amp; item names
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={Boolean(prefs.skipConfirms)} onChange={(e) => set('skipConfirms', e.target.checked)} />
             Skip danger confirms (step onto traps/lava and drink unknown potions next to foes without asking)
           </label>
@@ -1973,11 +1973,11 @@ export const SettingsModal: React.FC<{
               ))}
             </div>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.contextTips !== false} onChange={(e) => set('contextTips', e.target.checked)} />
             Show tips the first time something new appears (potions, traps, shrines…)
           </label>
-          <label style={{ fontSize: 12 }}>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             Brightness ({Math.round((prefs.brightness ?? 1) * 100)}%)
             <input type="range" min={0.7} max={1.4} step={0.05} value={prefs.brightness ?? 1} onChange={(e) => set('brightness', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
@@ -2083,12 +2083,12 @@ export const ShortcutsModal: React.FC<{ bindings?: KeyBindings; onClose: () => v
       <div className="spd-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
         <div className="spd-modal-head">
           <h3>⌨️ Keyboard &amp; Camera Shortcuts</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {rows.map(([k, desc]) => (
-            <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 12.5, padding: '4px 6px', background: 'rgba(28, 25, 23, 0.7)', borderRadius: 5 }}>
-              <kbd style={{ background: '#292524', border: '1px solid #57534e', borderRadius: 4, padding: '2px 6px', fontSize: 11, color: '#fef08a', fontWeight: 700, whiteSpace: 'nowrap' }}>
+            <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 'var(--spd-fs-lg)', padding: '4px 6px', background: 'rgba(28, 25, 23, 0.7)', borderRadius: 5 }}>
+              <kbd style={{ background: '#292524', border: '1px solid #57534e', borderRadius: 4, padding: '2px 6px', fontSize: 'var(--spd-fs-sm)', color: '#fef08a', fontWeight: 700, whiteSpace: 'nowrap' }}>
                 {k}
               </kbd>
               <span style={{ color: '#e7e5e4', textAlign: 'right' }}>{desc}</span>
@@ -2140,13 +2140,13 @@ export const DebugModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="debug" size={20} /> Developer Debug</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div className="spd-hint-line" style={{ marginBottom: 10 }}>
           Seed: <b>{engine.state.config.seed}</b> · Floor {engine.state.currentDepth} · Turn {engine.state.turn} · Time {engine.state.time.toFixed(2)}
         </div>
         {coopState && (
-          <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10, fontSize: 11.5 }}>
+          <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10, fontSize: 'var(--spd-fs-md)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
               <strong>🌐 Multiplayer Diagnostics (Room {coopState.roomCode})</strong>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -2182,7 +2182,7 @@ export const DebugModal: React.FC<{
                 const intent = coopState.intents[hid];
                 const bs = h.botState;
                 return (
-                  <div key={hid} style={{ fontSize: 11, color: '#e2e8f0' }}>
+                  <div key={hid} style={{ fontSize: 'var(--spd-fs-sm)', color: '#e2e8f0' }}>
                     <b>{h.playerName}</b> ({h.heroClass}{h.isBot ? ', bot' : ''}) @({h.x},{h.y}) HP {h.hp}/{h.maxHp}
                     {' · '}{h.dead ? 'DEAD' : h.downed ? `DOWNED(${h.bleedoutTurns})` : h.connected ? 'online' : 'offline'}
                     {h.readyForStairs ? ' · STAIRS' : ''}
@@ -2193,7 +2193,7 @@ export const DebugModal: React.FC<{
               })}
             </div>
             {(coopState.diagnostics?.length ?? 0) > 0 && (
-              <div style={{ marginTop: 6, maxHeight: 110, overflowY: 'auto', fontFamily: 'monospace', fontSize: 10.5, background: 'rgba(0,0,0,0.35)', padding: 6, borderRadius: 4 }}>
+              <div style={{ marginTop: 6, maxHeight: 110, overflowY: 'auto', fontFamily: 'monospace', fontSize: 'var(--spd-fs-sm)', background: 'rgba(0,0,0,0.35)', padding: 6, borderRadius: 4 }}>
                 {coopState.diagnostics!.slice(-12).reverse().map((d) => (
                   <div key={d.seq} style={{ color: d.accepted === false ? '#fca5a5' : '#cbd5e1' }}>
                     [T{d.turnId}/r{d.revision}] [{d.category}] {d.message}{d.reason ? ` — ${d.reason}` : ''}
@@ -2253,7 +2253,7 @@ export const DebugModal: React.FC<{
               onRefresh();
             }}
           >
-            👁️ Reveal Map
+            <UiIcon name="eye" size={14} /> Reveal Map
           </button>
           <button
             className="spd-btn spd-btn-accent"
@@ -2262,11 +2262,11 @@ export const DebugModal: React.FC<{
               onRefresh();
             }}
           >
-            ❤️ Full Heal
+            <UiIcon name="heart" size={14} /> Full Heal
           </button>
           {onOpenTestMap && (
             <button className="spd-btn spd-btn-accent" onClick={onOpenTestMap}>
-              🧪 Test Map
+              <UiIcon name="potion" size={14} /> Test Map
             </button>
           )}
         </div>
@@ -2332,7 +2332,7 @@ export const LevelUpChoiceModal: React.FC<{
     <div className="spd-modal-backdrop" onClick={onDismiss}>
       <div className="spd-modal spd-levelup-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3>⭐ Level {hero.level} — Choose a Talent</h3>
+          <h3><UiIcon name="spark" size={14} /> Level {hero.level} — Choose a Talent</h3>
           <button className="spd-btn" onClick={onDismiss}>Later</button>
         </div>
         <p className="spd-hint-line" style={{ marginBottom: 10 }}>

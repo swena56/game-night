@@ -141,7 +141,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
 
         <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: connected ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+            <span style={{ fontSize: 'var(--spd-fs-md)', color: connected ? '#4ade80' : '#f87171', fontWeight: 700 }}>
               {connected ? '● Connected' : '○ Disconnected'}
             </span>
             <input
@@ -156,13 +156,13 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
         </div>
 
         {error && (
-          <div style={{ color: '#f87171', fontSize: 12, marginBottom: 8, fontWeight: 700 }}>{error}</div>
+          <div style={{ color: '#f87171', fontSize: 'var(--spd-fs-md)', marginBottom: 8, fontWeight: 700 }}>{error}</div>
         )}
 
         {!lobby ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <label style={{ fontSize: 12 }}>Your Name:</label>
+              <label style={{ fontSize: 'var(--spd-fs-md)' }}>Your Name:</label>
               <input
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
@@ -203,7 +203,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
 
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <strong style={{ fontSize: 13 }}>🌐 Public Rooms</strong>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🌐 Public Rooms</strong>
                 <button className="spd-btn" onClick={() => client.listRooms().then(setPublicRooms)}>↻ Refresh</button>
               </div>
               {publicRooms.length === 0 ? (
@@ -340,7 +340,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                     {!p.spectator && modeOf(lobby.settings) !== 'coop' && normalizeComp(modeOf(lobby.settings), lobby.settings.comp).layout === 'teams' && (
                       <select
                         className="spd-btn"
-                        style={{ marginLeft: 6, padding: '1px 4px', fontSize: 11, borderColor: p.team !== undefined ? TEAM_COLORS[p.team] : undefined }}
+                        style={{ marginLeft: 6, padding: '1px 4px', fontSize: 'var(--spd-fs-sm)', borderColor: p.team !== undefined ? TEAM_COLORS[p.team] : undefined }}
                         value={p.team === undefined ? '' : String(p.team)}
                         disabled={lobby.phase !== 'lobby' || !(isHost || p.playerId === client.playerId)}
                         aria-label={`Team for ${p.name}`}
@@ -355,12 +355,12 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                       </select>
                     )}
                   </span>
-                  <span style={{ fontSize: 11, color: p.ready ? '#4ade80' : '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: p.ready ? '#4ade80' : '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     {p.isBot ? '🤖 AI Ready' : !p.connected ? 'Offline' : p.spectator ? '👁️ Watching' : p.ready ? '✅ Ready' : 'Waiting…'}
                     {isHost && lobby.phase === 'lobby' && p.isBot && (
                       <button
                         className="spd-btn"
-                        style={{ padding: '1px 6px', fontSize: 10 }}
+                        style={{ padding: '1px 6px', fontSize: 'var(--spd-fs-xs)' }}
                         onClick={() => client.removeBot(p.playerId)}
                       >
                         ✕
@@ -470,7 +470,7 @@ export const TradeModal: React.FC<{
                       {it.quantity > 1 && <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>}
                     </div>
                     <div className="spd-card-name">{getDisplayName(it)}</div>
-                    <span className="spd-hint-line" style={{ fontSize: 9.5 }}>Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
+                    <span className="spd-hint-line" style={{ fontSize: 'var(--spd-fs-xs)' }}>Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
                   </button>
                 ))}
               </div>

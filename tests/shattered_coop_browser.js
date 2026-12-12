@@ -10,6 +10,19 @@ const { extname, join } = require('node:path');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright-core');
 
+// Optional screenshots for a visual review: SPD_SHOTS=<dir>. CDP capture (page.screenshot times out on this host).
+async function spdShot(page, name) {
+  const dir = process.env.SPD_SHOTS;
+  if (!dir) return;
+  const fs = require('node:fs');
+  fs.mkdirSync(dir, { recursive: true });
+  const cdp = await page.context().newCDPSession(page);
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(require('node:path').join(dir, `${name}.png`), Buffer.from(data, 'base64'));
+  await cdp.detach();
+}
+
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -279,6 +292,22 @@ function startStaticWithCoopProxy(coopPort) {
         assert.ok(card.width > 0 && card.height > 0 && card.left >= -1 && card.top >= -1 && card.right <= width + 1 && card.bottom <= height + 1,
           `Party card escapes ${width}x${height}: ${JSON.stringify(card)}`);
       }
+      // the action dock and quickslots stay on screen with a 4-hero party panel up
+      const dock = await pg.evaluate(() => [...document.querySelectorAll('.spd-dock, .spd-hud-bottom')].map((el) => el.getBoundingClientRect().toJSON()));
+      for (const d of dock) {
+        assert.ok(d.height === 0 || (d.bottom <= height + 1 && d.top >= -1), `Dock escapes ${width}x${height}: ${JSON.stringify(d)}`);
+      }
+      await spdShot(pg, `coop-party-${width}x${height}`);
+      // phase 7 §3: the backpack opened over a full party panel stays on screen and above the cards
+      await pg.keyboard.press('i');
+      await pg.waitForSelector('.spd-inv-modal', { timeout: 20000 });
+      await pg.waitForTimeout(250);
+      const inv = await pg.evaluate(() => document.querySelector('.spd-inv-modal').getBoundingClientRect().toJSON());
+      assert.ok(inv.left >= -1 && inv.top >= -1 && inv.right <= width + 1 && inv.bottom <= height + 1,
+        `Backpack escapes ${width}x${height} with the party panel up: ${JSON.stringify(inv)}`);
+      await spdShot(pg, `coop-party-bag-${width}x${height}`);
+      await pg.keyboard.press('Escape');
+      await pg.waitForTimeout(150);
     }
 
     // Both humans take synchronized actions (handles both exploration and combat!)

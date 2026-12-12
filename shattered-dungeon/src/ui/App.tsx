@@ -1,6 +1,7 @@
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { iconize } from './IconText';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { damageBreakdown, floorTimeline } from '../core/runStats';
 import { flyToBag } from './pickupFly';
@@ -2621,7 +2622,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 : { top: coopState && coopState.turnMode === 'combat' ? 56 : activeBoss ? 64 : 12 }
             }
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-md)' }}>
               <strong style={{ color: '#f6e4bc' }}>{hoverInfo.title}</strong>
             </div>
             <div className="spd-hint-line" style={{ marginTop: 2 }}>{hoverInfo.detail}</div>
@@ -2852,12 +2853,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   {hero.statuses.map((st) => {
                     const meta = STATUS_META[st.kind];
                     const part = fc.parts.find((p) => p.kind === st.kind);
+                    const explain = `${meta.label}: ${meta.description}${part ? ` ${part.damage} damage over ${part.turns} turn${part.turns === 1 ? '' : 's'}.` : ''}`;
+                    // hover tooltips never reach phones or screen readers: a tap (or Enter) shows the same words
+                    const show = () => {
+                      setToastMsg({ text: explain, tone: meta.positive ? 'warn' : 'danger' });
+                      window.setTimeout(() => setToastMsg((cur) => (cur?.text === explain ? null : cur)), 3500);
+                    };
                     return (
                       <span
                         key={st.kind}
                         className={`spd-status-pill spd-status-${st.kind}${part && fc.lethal ? ' spd-status-lethal' : ''}`}
                         style={{ color: meta.color }}
-                        title={`${meta.label}: ${meta.description}${part ? ` ${part.damage} damage over ${part.turns} turn${part.turns === 1 ? '' : 's'}.` : ''}`}
+                        title={explain}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${explain} ${st.kind === 'shielding' ? `${hero.shield} shield` : `${Math.ceil(st.duration)} turns left`}.`}
+                        onClick={show}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } }}
                       >
                         {meta.shape} {meta.code} ({st.kind === 'shielding' ? `+${hero.shield}` : Math.ceil(st.duration)}){part ? ` −${part.damage}` : ''}
                       </span>
@@ -2902,7 +2914,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <div className="spd-party-meta">
                     <span>Loot: <b style={{ color: '#e8d5a8' }}>{lootLabel}</b></span>
                     {objectiveLine(coopState) && (
-                      <span style={{ color: '#67e8f9', fontWeight: 700 }} data-testid="party-objective">{objectiveLine(coopState)}</span>
+                      <span style={{ color: '#67e8f9', fontWeight: 700 }} data-testid="party-objective">{iconize(objectiveLine(coopState) ?? '', 13)}</span>
                     )}
                     {atStairsCount > 0 && atStairsCount < living.length && (
                       <span style={{ color: '#2dd4bf', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -2940,7 +2952,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                                 <span className="spd-party-tag">Slain</span>
                               ) : ally.isBot ? (
                                 <span className="spd-party-tag" title={`${botIdentity(ally).title}\n${ally.botState?.lastDecisionReason ?? ''}`}>
-                                  {botIdentity(ally).icon} {botOrderTag(coopState, ally) ?? botModeLabel(ally.botState?.mode)}
+                                  {iconize(botIdentity(ally).icon, 12)} {iconize(botOrderTag(coopState, ally) ?? botModeLabel(ally.botState?.mode), 12)}
                                 </span>
                               ) : !ally.connected ? (
                                 <span className="spd-party-tag">Offline (AI)</span>
@@ -3979,7 +3991,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             zIndex: 45,
             maxWidth: 360,
             padding: '8px 10px',
-            fontSize: 11,
+            fontSize: 'var(--spd-fs-sm)',
             fontFamily: 'monospace',
             background: 'rgba(10, 12, 16, 0.9)',
             pointerEvents: 'auto',
@@ -3987,7 +3999,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
             <strong>DEV CO-OP DIAG · {coopState.roomCode}</strong>
-            <button className="spd-btn" style={{ padding: '1px 5px', fontSize: 10 }} onClick={() => setShowCoopDiagOverlay(false)}>✕</button>
+            <button className="spd-btn" style={{ padding: '1px 5px', fontSize: 'var(--spd-fs-xs)' }} onClick={() => setShowCoopDiagOverlay(false)}>✕</button>
           </div>
           <div>
             mode={coopState.turnMode} T{coopState.turnId} rev={coopState.stateRevision ?? 0} F{coopState.currentDepth} t={coopState.time.toFixed(1)}
@@ -4015,7 +4027,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-modal-backdrop" onClick={() => setChasmPrompt(false)}>
           <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: 0, color: '#f87171' }}><UiIcon name="warning" size={20} /> Jump into the Chasm?</h3>
-            <p style={{ margin: 0, fontSize: 13, color: '#d6d3d1' }}>
+            <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>
               You are not levitating! Jumping drops you to Floor {eng.state.currentDepth + 1} for ~35% max HP fall damage and bleeding.
             </p>
             <div className="spd-action-row">
@@ -4042,7 +4054,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-overlay-end">
             <h2 style={{ margin: 0, color: '#facc15' }}><UiIcon name="crown" size={20} /> Crown of the Shattered Heart Claimed!</h2>
-            <p style={{ margin: 0, color: '#e2e8f0', fontSize: 13.5 }}>
+            <p style={{ margin: 0, color: '#e2e8f0', fontSize: 'var(--spd-fs-xl)' }}>
               The legendary artifact radiates immense power. Will you end your quest in triumph now, or brave the perilous ascent all the way back to Floor 1?
             </p>
             <div className="spd-action-row">
@@ -4143,7 +4155,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <div className="spd-summary-stat">
                 <span>Best Item</span>
                 {bestItem ? (
-                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--spd-fs-md)' }}>
                     <ItemIcon item={bestItem} displayColor={eng.getItemDisplayColor(bestItem)} size={18} />
                     {eng.getDisplayName(bestItem)}
                   </strong>
@@ -4213,7 +4225,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
             {state.config.endless && (
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                <strong style={{ fontSize: 13 }}>🌀 Endless Depths: best on seed {state.config.seed}</strong>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🌀 Endless Depths: best on seed {state.config.seed}</strong>
                 <ol className="spd-endless-board">
                   {loadEndlessScores(state.config.seed).map((e, i) => (
                     <li key={i}>
