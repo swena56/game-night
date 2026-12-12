@@ -9,7 +9,7 @@ export function sellOne(inventory: Item[], quickslots: (string | null)[], itemId
   const index = inventory.findIndex((item) => item.id === itemId);
   if (index < 0) return null;
   const item = inventory[index];
-  if (item.cursed && item.cursedKnown) return null;
+  if (item.questId || (item.cursed && item.cursedKnown)) return null;
   if (item.stackable && item.quantity > 1) item.quantity--;
   else {
     inventory.splice(index, 1);

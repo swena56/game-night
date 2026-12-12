@@ -111,6 +111,18 @@ function finish(name: string, fig: Figure, keep: THREE.Object3D[] = [], shadow =
   return finishModel(root);
 }
 
+/** Register a flickering part without losing its authored proportions during animation. */
+function setGlow(root: THREE.Group, glow: THREE.Object3D): void {
+  root.userData.glow = glow;
+  root.userData.glowBaseScale = glow.scale.clone();
+}
+
+export function scaleNpcGlow(root: THREE.Object3D, factor: number): void {
+  const glow = root.userData.glow as THREE.Object3D | null | undefined;
+  const base = root.userData.glowBaseScale as THREE.Vector3 | undefined;
+  if (glow && base) glow.scale.copy(base).multiplyScalar(factor);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 /** F2 Drowned Lamplighter: waterlogged, hunched under a dripping hat, lantern on a long hooked pole. */
@@ -170,7 +182,7 @@ function drownedLamplighter(): THREE.Group {
   lantern.add(flame);
   b.add(lantern);
   const root = finish('Drowned Lamplighter', fig, [lantern]);
-  root.userData.glow = flame;
+  setGlow(root, flame);
   // water puddled at its feet
   root.add(
     part(
@@ -361,7 +373,7 @@ function turnkeysWidow(): THREE.Group {
   const flame = part(new SmoothSphere(0.012, 8, 6), glowMat('widow_flame', 0xffc070, 2.6), [hx - 0.06, hyy + 0.1, hz + 0.04], undefined, [1, 1.7, 1]);
   b.add(flame);
   const root = finish("Turnkey's Widow", fig, [flame]);
-  root.userData.glow = flame;
+  setGlow(root, flame);
   return root;
 }
 
@@ -406,7 +418,8 @@ function ashenFencingMaster(): THREE.Group {
   b.add(part(new SmoothSphere(0.096, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, [0, hy + 0.02, -0.02], [-0.5, 0, 0], [1.05, 1.0, 1.15]));
   b.add(limb(hair, [0, hy + 0.02, -0.09], [0, hy - 0.16, -0.13], 0.03, 0.012, 8));
   for (const x of [-0.05, 0.05]) b.add(limb(hair, [x, hy + 0.06, 0.03], [x * 1.6, hy - 0.04, 0.02], 0.016, 0.006, 6));
-  b.add(part(new BevelBox(0.006, 0.05, 0.004), m('fencer_scar', 0x6b2a2a, 0.7), [0.03, hy + 0.0, 0.088], [0, 0, 0.3]));
+  // Keep the scar below the eye: overlapping the glowing eye caused the two details to compete for depth.
+  b.add(part(new BevelBox(0.006, 0.05, 0.004), m('fencer_scar', 0x6b2a2a, 0.7), [0.046, hy - 0.04, 0.077], [0, 0, 0.3]));
   eyes(b, hy + 0.005, 0.085, glowMat('fencer_eye', 0xffa060, 0.5), 0.03, 0.009);
   // a short cape on one shoulder, its hem smouldering
   b.add(part(robe([[0.16, 0.3], [0.15, 0.45], [0.13, 0.62]], 5, 0.02, 18), m('fencer_cape', 0x2a2422, 0.85), [-0.04, 0, -0.03], [0, 0.4, 0], [0.8, 1, 0.9]));
@@ -537,7 +550,7 @@ export function createMerchantFigure(): THREE.Group {
   const flame = part(new SmoothCylinder(0.03, 0.034, 0.075, 10), glowMat('merchant_lamp', 0xffc46b, 1.8), [rx, ry - 0.125, rz]);
   const root = finish('Dungeon Merchant', fig, [flame], 0.7);
   fig.body.add(flame);
-  root.userData.glow = flame;
+  setGlow(root, flame);
   return root;
 }
 

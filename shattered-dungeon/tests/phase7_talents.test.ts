@@ -3,6 +3,7 @@ import { eatFood } from '../src/core/actions/food';
 import { settleArcaneSurge, spendTalent } from '../src/core/actions/heroActions';
 import { boltTalentBonus, createItemFromTemplate, getWeaponFamilyArt, ownTalent } from '../src/core/content';
 import { GameEngine } from '../src/core/engine';
+import { CoopEngine } from '../src/core/coopEngine';
 import { EventBus } from '../src/core/events';
 import { SeededRNG } from '../src/core/rng';
 import type { HeroClass } from '../src/core/types';
@@ -93,5 +94,34 @@ describe('phase 7 talent audit', () => {
     h.talentPoints = 1;
     spendTalent(h, 'arcane_surge');
     expect(wand.maxCharges).toBe(had + 1);
+  });
+
+  it('Arcane Surge affects wand recharge, not charged artifacts, in solo and co-op', () => {
+    const solo = hero('rogue');
+    solo.eng.debugClearEnemies();
+    const coop = new CoopEngine('SURGE', { seed: 'SURGE', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Surge' }, [{ playerId: 'a', name: 'A', heroClass: 'rogue' }]);
+    coop.getFloor().enemies = [];
+    coop.state.turnMode = 'exploration';
+    for (const [h, wait] of [
+      [solo.h, () => solo.eng.waitTurn()],
+      [coop.state.heroes.a, () => coop.handlePlayerCommand('a', { type: 'wait' }, { confirm: true })],
+    ] as const) {
+      h.talents.arcane_surge = 2;
+      const wand = createItemFromTemplate('wand_magic_missile', 'surge-wand');
+      const artifact = createItemFromTemplate('artifact_hourglass', 'surge-artifact');
+      wand.charges = 0;
+      artifact.charges = 0;
+      h.inventory.push(wand, artifact);
+      wait();
+      expect(wand.maxCharges).toBe(6);
+      expect(wand.chargeAccum).toBe(1.5);
+      expect(artifact.maxCharges).toBe(4);
+      expect(artifact.chargeAccum).toBe(1);
+      // Repair a tracked bonus from an earlier save without touching the item's base capacity.
+      artifact.maxCharges = 6;
+      artifact.surgeApplied = 2;
+      settleArcaneSurge(h, artifact);
+      expect(artifact.maxCharges).toBe(4);
+    }
   });
 });

@@ -801,8 +801,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         <>
                         <button
                           className="spd-btn spd-btn-accent"
-                          disabled={selected.cursed && selected.cursedKnown}
-                          title={selected.cursed && selected.cursedKnown ? 'The merchant refuses visibly cursed goods.' : undefined}
+                          disabled={Boolean(selected.questId) || (selected.cursed && selected.cursedKnown)}
+                          title={selected.questId ? 'Quest items cannot be sold.' : selected.cursed && selected.cursedKnown ? 'The merchant refuses visibly cursed goods.' : undefined}
                           onClick={() => {
                             if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: selected.id });
                             else {
@@ -814,6 +814,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected)}g)
                         </button>
                         {selected.cursed && selected.cursedKnown && <span className="spd-hint-line">The merchant refuses visibly cursed goods.</span>}
+                        {selected.questId && <span className="spd-hint-line">Quest items cannot be sold.</span>}
                         </>
                       )}
                       {!isEquipped && (
@@ -1045,6 +1046,7 @@ export const ShopModal: React.FC<{
             {engine.state.hero.inventory.map((it) => {
               const sellPrice = shopSalePrice(it);
               const cursed = it.cursed && it.cursedKnown;
+              const questItem = Boolean(it.questId);
               return (
                 <div key={it.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1053,12 +1055,12 @@ export const ShopModal: React.FC<{
                     </div>
                     <div>
                       <strong>{engine.getDisplayName(it)}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</strong>
-                      <div className="spd-hint-line">{cursed ? 'Visibly cursed — merchant refuses to buy.' : `Sell 1 for ${sellPrice}g (50% value)`}</div>
+                      <div className="spd-hint-line">{questItem ? 'Quest items cannot be sold.' : cursed ? 'Visibly cursed — merchant refuses to buy.' : `Sell 1 for ${sellPrice}g (50% value)`}</div>
                     </div>
                   </div>
                   <button
                     className="spd-btn"
-                    disabled={cursed}
+                    disabled={cursed || questItem}
                     onClick={() => {
                       if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: it.id });
                       else engine.sellInventoryItem(it.id);

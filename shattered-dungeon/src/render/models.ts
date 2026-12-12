@@ -26,6 +26,7 @@ export interface ActorVisual {
   eliteRing?: THREE.Mesh;
   allyRing?: THREE.Mesh;
   statusRing?: THREE.Mesh;
+  wardenAura?: THREE.Mesh;
   sleepSprite?: THREE.Sprite;
   alertSprite?: THREE.Sprite;
   /** Board intent pip (phase 1): what this foe does next. */
@@ -312,6 +313,28 @@ export function makeShadow(radius = 1): THREE.Mesh {
   return m;
 }
 
+/** Keep the Warden's square two-tile range fixed to the board while the actor lunges or leans. */
+export function positionWardenAura(root: THREE.Group, aura: THREE.Mesh, x: number, z: number): void {
+  const inverse = root.quaternion.clone().invert();
+  aura.position.set(x - root.position.x, 0.03 - root.position.y, z - root.position.z).applyQuaternion(inverse);
+  aura.quaternion.copy(inverse);
+}
+
+export function createWardenAura(): THREE.Mesh {
+  // A two-tile Chebyshev radius covers a 5×5 square; trace its outer edges.
+  const shape = new THREE.Shape();
+  shape.moveTo(-2.5, -2.5); shape.lineTo(2.5, -2.5); shape.lineTo(2.5, 2.5); shape.lineTo(-2.5, 2.5); shape.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(-2.4, -2.4); hole.lineTo(-2.4, 2.4); hole.lineTo(2.4, 2.4); hole.lineTo(2.4, -2.4); hole.closePath();
+  shape.holes.push(hole);
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(-Math.PI / 2);
+  const aura = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+  aura.name = 'wardenAura';
+  aura.position.y = 0.03;
+  return aura;
+}
+
 /**
  * Stylized low-poly 3D Hero models for all 6 classes (Vanguard, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer).
  */
@@ -474,6 +497,7 @@ export function createHeroModel(
   foreArmL.position.set(-0.01, -0.18, 0.04);
   foreArmL.rotation.x = -0.35;
   const gloveL = new THREE.Mesh(new SmoothSphere(0.052, 8, 8), beltMat);
+  gloveL.name = 'offHandGlove';
   gloveL.position.set(-0.015, -0.25, 0.075);
   armL.add(upperArmL, foreArmL, gloveL);
 
@@ -827,27 +851,35 @@ export function createHeroModel(
     gem.position.set(0, 0.52, 0.16);
     body.add(hood, cowl, cape, gem);
   } else if (heroClass === 'huntress') {
-    const hood = new THREE.Mesh(new SmoothSphere(0.18, 20, 14, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.72), primaryMat);
+    // Armor changes the torso material; the cloth hood keeps the huntress's recognizable green.
+    const hoodMat = applyRimLight(new THREE.MeshStandardMaterial({ color: pal.primary, roughness: 0.85 }), 0xbad6f2, 0.30);
+    const hood = new THREE.Mesh(new SmoothSphere(0.18, 20, 14, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.72), hoodMat);
     hood.position.set(0, 0.77, -0.02);
-    const hoodTip = new THREE.Mesh(new SmoothCone(0.07, 0.16, 12), primaryMat);
+    const hoodTip = new THREE.Mesh(new SmoothCone(0.07, 0.16, 12), hoodMat);
     hoodTip.position.set(0, 0.8, -0.2);
     hoodTip.rotation.x = -1.9;
     body.add(hoodTip);
     // recurve bow: limbs bowed forward, leather grip, a string
     const bowWood = sharedMat('hero_bow', () => new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.6 }));
-    const bowPts: V3[] = [[-0.28, 0.8, 0.04], [-0.28, 0.68, 0.13], [-0.28, 0.48, 0.16], [-0.28, 0.28, 0.13], [-0.28, 0.16, 0.04]];
-    for (let i = 0; i < 4; i++) body.add(limb(bowWood, bowPts[i], bowPts[i + 1], i === 0 || i === 3 ? 0.012 : 0.02, i === 0 || i === 3 ? 0.02 : 0.02));
-    for (const t of [bowPts[0], bowPts[4]]) body.add(part(new SmoothSphere(0.016, 8, 6), accentMat, t));
-    body.add(limb(sharedMat('hero_bowstring', () => new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.5 })), bowPts[0], bowPts[4], 0.004, 0.004, 5));
+    // The grip belongs at the off-hand glove, including when armor changes the arm's offset.
+    const bowGroup = new THREE.Group();
+    bowGroup.name = 'huntressBow';
+    bowGroup.position.copy(gloveL.position);
+    armL.add(bowGroup);
+    const bowPts: V3[] = [[0, 0.224, -0.12], [0, 0.14, -0.03], [0, 0, 0], [0, -0.14, -0.03], [0, -0.224, -0.12]];
+    for (let i = 0; i < 4; i++) bowGroup.add(limb(bowWood, bowPts[i], bowPts[i + 1], i === 0 || i === 3 ? 0.012 : 0.02, 0.02));
+    for (const t of [bowPts[0], bowPts[4]]) bowGroup.add(part(new SmoothSphere(0.016, 8, 6), accentMat, t));
+    bowGroup.add(limb(sharedMat('hero_bowstring', () => new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.5 })), bowPts[0], bowPts[4], 0.004, 0.004, 5));
     const bow = new THREE.Mesh(new SmoothCylinder(0.026, 0.026, 0.09, 12), beltMat);
-    bow.position.set(-0.28, 0.48, 0.16);
+    bowGroup.add(bow);
+    mergeStaticParts(bowGroup);
     const quiver = new THREE.Mesh(new SmoothCylinder(0.06, 0.05, 0.36, 8), secMat);
     quiver.position.set(0.11, 0.48, -0.18);
     quiver.rotation.z = -0.35;
     const fletch = new THREE.Mesh(new SmoothCone(0.05, 0.09, 6), accentMat);
     fletch.position.set(0.18, 0.66, -0.18);
     fletch.rotation.z = -0.35;
-    body.add(hood, bow, quiver, fletch);
+    body.add(hood, quiver, fletch);
   } else if (heroClass === 'duelist') {
     const cap = new THREE.Mesh(new SmoothCylinder(0.19, 0.22, 0.11, 10), primaryMat);
     cap.position.set(0, 0.86, 0);
@@ -1027,6 +1059,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   body.rotation.order = 'YXZ';
   const shadow = makeShadow(enemy.isBoss ? 1.55 : 0.85);
   root.add(shadow, body);
+  const wardenAura = enemy.kind === 'brimstone_warden' ? createWardenAura() : undefined;
+  if (wardenAura) root.add(wardenAura);
 
   // One main and one accent material per monster kind and palette, shared by every monster of that kind (#2588 item 2)
   const palKey = `${enemy.kind}|${enemy.color}|${enemy.accentColor}`;
@@ -1653,6 +1687,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     root,
     body,
     shadow,
+    wardenAura,
     hpBarBg,
     hpBarFill,
     telegraphRing,
@@ -1858,6 +1893,7 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     );
     halo.rotation.x = -Math.PI / 2;
     halo.position.y = 0.025;
+    halo.userData.isAura = true;
     group.add(halo);
   }
   if (isArtifact) {
@@ -1872,6 +1908,7 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
       })
     );
     beam.position.y = 0.85;
+    beam.userData.isAura = true;
     group.add(beam);
   }
 

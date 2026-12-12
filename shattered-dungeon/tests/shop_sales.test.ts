@@ -46,5 +46,15 @@ describe('merchant sales', () => {
     const refused = solo ? solo.sellItem(cursed.id) : coop!.handlePlayerCommand('p1', { type: 'sell_item', itemId: cursed.id }).ok;
     expect(refused).toBe(false);
     expect(hero.inventory).toContain(cursed);
+    const keepsake = createItemFromTemplate('quest_keepsake', 'quest-sale', { identified: true });
+    keepsake.questId = 'quest-1';
+    hero.inventory.push(keepsake);
+    hero.quickslots[1] = keepsake.id;
+    const beforeQuestSale = gold();
+    const questSale = solo ? solo.sellInventoryItem(keepsake.id) : coop!.handlePlayerCommand('p1', { type: 'sell_item', itemId: keepsake.id }).ok;
+    expect(questSale).toBe(false);
+    expect(hero.inventory).toContain(keepsake);
+    expect(hero.quickslots[1]).toBe(keepsake.id);
+    expect(gold()).toBe(beforeQuestSale);
   });
 });

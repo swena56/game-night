@@ -4,6 +4,7 @@ import { CoopEngine } from '../src/core/coopEngine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
 import { TileType, type NpcQuest } from '../src/core/types';
+import { questOnHeroHit } from '../src/core/quests';
 
 const settings: CoopRoomSettings = { seed: 'QUEST-REACH', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Quest' };
 
@@ -131,5 +132,25 @@ describe('co-op rescue and duel quests', () => {
     expect(eng.handlePlayerCommand('a', { type: 'quest_npc', rewardChoice: 'weapon' }).ok).toBe(true);
     expect(hero.inventory.some((item) => item.id === 'kind-weapon')).toBe(true);
     expect(hero.inventory.some((item) => item.id === 'kind-armor')).toBe(true);
+  });
+});
+
+describe('flawless duel attacker identity', () => {
+  it('only breaks the duel when the designated enemy hits, even when another shares its name', () => {
+    const eng = new GameEngine({ seed: 'DUEL-IDENTITY', difficulty: 'normal', heroClass: 'warrior', maxDepth: 5 });
+    const floor = eng.getFloor();
+    const target = createEnemyFromTemplate('rat', 'target', 1, 1, 'normal');
+    const other = createEnemyFromTemplate('rat', 'other', 2, 1, 'normal');
+    floor.enemies = [target, other];
+    const npc: NpcQuest = floor.questNpc = {
+      id: 'duel', npcName: 'Keeper', x: 1, y: 1, kind: 'flawless', targetKind: 'rat', targetId: target.id,
+      accepted: true, completed: false, rewardClaimed: false,
+      rewardWeapon: createItemFromTemplate('longsword', 'duel-weapon', { identified: true }),
+      rewardArmor: createItemFromTemplate('cloth_armor', 'duel-armor', { identified: true }),
+    };
+    expect(questOnHeroHit(floor, other.name, other.id)).toBeNull();
+    expect(npc.flawlessBroken).toBeFalsy();
+    expect(questOnHeroHit(floor, target.name, target.id)).not.toBeNull();
+    expect(npc.flawlessBroken).toBe(true);
   });
 });

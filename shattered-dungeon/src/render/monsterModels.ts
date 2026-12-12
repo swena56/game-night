@@ -681,7 +681,7 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   brimstone_warden({ body: b, main, accent, enemy }) {
-    // Brimstone Warden: craggy stone bearer holding a burning brazier overhead; the floor ring is its 2-tile aura
+    // Brimstone Warden: craggy stone bearer holding a burning brazier overhead.
     const st = main;
     const coals = glow(hex(enemy.accentColor, 0xfacc15), 1.2);
     const fire = glow(0xf97316, 1.6);
@@ -706,15 +706,6 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
       b.add(part(new SmoothCone(0.05, 0.16, 10), fire, [Math.cos(a) * 0.07, 1.04, Math.sin(a) * 0.07], [0, 0, Math.cos(a) * 0.2]));
     }
     b.add(part(new SmoothCone(0.07, 0.22, 12), glow(0xfde68a, 1.8), [0, 1.06, 0]));
-    // the aura ring is gameplay information (2 tiles), measured in tiles, so undo the body scale
-    const aura = new THREE.Mesh(
-      new THREE.RingGeometry(2.3, 2.5, 40),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })
-    );
-    aura.rotation.x = -Math.PI / 2;
-    aura.position.y = 0.03;
-    aura.scale.setScalar(1 / Math.max(0.01, enemy.scale));
-    b.add(aura);
   },
 
   cinder_herald({ body: b, main, accent, enemy }) {

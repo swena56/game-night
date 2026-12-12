@@ -241,9 +241,13 @@ export function applyPity(floor: DungeonFloor, dryBefore: number, maxDepth: numb
  * bought or traded after the talent was taken get it too (and a traded wand doesn't keep someone else's).
  * Returns the change in max charges.
  */
+export function benefitsFromArcaneSurge(it: Item): boolean {
+  return it.templateId.startsWith('wand_') || it.templateId === 'mages_staff' || it.templateId === 'holy_tome';
+}
+
 export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number {
   if (!it.maxCharges || it.templateId === 'spirit_bow') return 0;
-  const want = hero.talents['arcane_surge'] ?? 0;
+  const want = benefitsFromArcaneSurge(it) ? (hero.talents['arcane_surge'] ?? 0) : 0;
   // an item from an older save has no record: its holder's surge was already added the old way
   if (it.surgeApplied === undefined) {
     it.surgeApplied = want;

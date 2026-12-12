@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CoopEngine } from '../src/core/coopEngine';
 import { TileType, type HeroClass } from '../src/core/types';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
-import { createItemFromTemplate } from '../src/core/content';
+import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 
 const settings: CoopRoomSettings = { seed: 'COOP-TALENTS', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Talents' };
 function game(heroClass: HeroClass) {
@@ -14,6 +14,75 @@ function game(heroClass: HeroClass) {
 }
 
 describe('co-op class talent effects', () => {
+  it('applies vampiric healing from a cooperative melee hit', () => {
+    const { eng, hero } = game('warrior');
+    const foe = createEnemyFromTemplate('rat', 'vamp-target', hero.x + 1, hero.y, 'normal');
+    foe.hp = foe.maxHp = 500;
+    foe.dr = 0;
+    foe.aiState = 'sleeping';
+    eng.getFloor().enemies = [foe];
+    hero.hp = hero.maxHp - 10;
+    hero.equipment.weapon!.enchant = 'vampiric';
+    (eng as any).rng.chance = () => true;
+    (eng as any).heroAttackEnemy(hero, foe);
+    expect(foe.hp).toBeLessThan(500);
+    expect(hero.hp).toBeGreaterThan(hero.maxHp - 10);
+  });
+
+  it('arcs shocking melee damage to nearby foes, amplified in water', () => {
+    const { eng, hero } = game('warrior');
+    const floor = eng.getFloor();
+    const foe = createEnemyFromTemplate('rat', 'shock-target', hero.x + 1, hero.y, 'normal');
+    const wet = createEnemyFromTemplate('rat', 'wet', hero.x + 2, hero.y, 'normal');
+    const dry = createEnemyFromTemplate('rat', 'dry', hero.x + 1, hero.y + 1, 'normal');
+    for (const enemy of [foe, wet, dry]) { enemy.hp = enemy.maxHp = 500; enemy.dr = 0; }
+    foe.aiState = 'sleeping';
+    floor.tiles[wet.y * floor.width + wet.x].type = TileType.Water;
+    floor.tiles[dry.y * floor.width + dry.x].type = TileType.Floor;
+    floor.enemies = [foe, wet, dry];
+    hero.equipment.weapon!.enchant = 'shocking';
+    (eng as any).rng.chance = () => true;
+    (eng as any).heroAttackEnemy(hero, foe);
+    const damage = 500 - foe.hp;
+    expect(damage).toBeGreaterThan(0);
+    expect(500 - wet.hp).toBe(Math.max(1, Math.round(damage * 0.75)));
+    expect(500 - dry.hp).toBe(Math.max(1, Math.round(damage * 0.5)));
+  });
+  it.each([
+    ['warrior', 'gladiator'], ['mage', 'battlemage'], ['mage', 'warlock'], ['cleric', 'paladin'],
+  ] as const)('applies %s %s melee subclass effects', (cls, subclass) => {
+    const { eng, hero } = game(cls);
+    const foe = createEnemyFromTemplate('rat', 'melee-target', hero.x + 1, hero.y, 'normal');
+    foe.hp = foe.maxHp = 500;
+    foe.dr = 0;
+    foe.aiState = 'sleeping';
+    foe.alerted = false;
+    foe.statuses.push({ kind: 'weakness', duration: 10, power: 1 });
+    eng.getFloor().enemies = [foe];
+    hero.subclass = subclass;
+    hero.hp = hero.maxHp - 10;
+    hero.torchFuel = 100;
+    if (subclass === 'battlemage') hero.equipment.weapon!.charges = 0;
+    (eng as any).heroAttackEnemy(hero, foe);
+    expect(foe.hp).toBeLessThan(500);
+    if (subclass === 'gladiator') expect(hero.comboCount).toBe(1);
+    if (subclass === 'battlemage') expect(hero.equipment.weapon!.charges).toBe(1);
+    if (subclass === 'warlock') {
+      expect(hero.hp).toBeGreaterThan(hero.maxHp - 10);
+      expect(hero.torchFuel).toBe(115);
+    }
+    if (subclass === 'paladin') expect(hero.shield).toBe(2);
+  });
+  it('combines Regrowth with a regeneration ring when calculating healing intervals', () => {
+    const { eng, hero } = game('huntress');
+    hero.talents.hunt_regrowth = 1;
+    hero.equipment.ring = createItemFromTemplate('ring_regeneration', 'regen', { level: 0, identified: true });
+    hero.hp = hero.maxHp - 10;
+    const initial = hero.hp;
+    for (let i = 0; i < 5; i++) expect(eng.handlePlayerCommand('a', { type: 'wait' }).ok).toBe(true);
+    // A level-0 ring heals every 8 turns; Regrowth reduces that to 5.
+    expect(hero.hp).toBe(initial + 1);
+  });
   it('Nightblade cloak applies Protective Shadows', () => {
     const { eng, hero } = game('rogue');
     hero.talents.rogue_iron_will = 2;

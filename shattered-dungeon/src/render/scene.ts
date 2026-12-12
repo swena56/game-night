@@ -25,7 +25,7 @@ import { visibleEffectEvent, visibleEffectFootprint, visibleEffectPath, visibleE
 import { twoFingerDelta } from './touchGesture';
 import { BevelBox } from './modelKit';
 import { sigilDecal, tileMark } from './decals';
-import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, STALL_TOP } from './npcModels';
+import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
@@ -66,6 +66,7 @@ import {
   createChestMesh,
   createCrystalMesh,
   createEnemyModel,
+  positionWardenAura,
   createGroundItemMesh,
   createHeroModel,
   createIronBarsMesh,
@@ -407,6 +408,9 @@ export class DungeonRenderer {
   /** Midpoint drift of the current two-finger gesture; it only pans (and stops following the hero) past a threshold. */
   private pinchDrift = { x: 0, y: 0 };
   private pinchPanning = false;
+  /** Twist of the current two-finger gesture (#2769); it only turns the view once past TWIST_START. */
+  private pinchTwist = 0;
+  private pinchTwisting = false;
   private gfxQuality: 'low' | 'medium' | 'high' = 'high';
 
   // Animations & FX
@@ -1557,6 +1561,8 @@ export class DungeonRenderer {
         if (this.activeTouches.size === 2) {
           this.pinchDrift = { x: 0, y: 0 };
           this.pinchPanning = false;
+          this.pinchTwist = 0;
+          this.pinchTwisting = false;
           this.wasPinching = true;
           this.dragMoved = true;
           return;
@@ -1593,6 +1599,16 @@ export class DungeonRenderer {
             }
           }
           if (gesture.zoomFactor !== 1) this.setZoom(this.frustumSize * gesture.zoomFactor);
+          // #2769 twist to turn the view: the map turns with the fingers, once the twist is clearly meant (a pinch alone
+          // tilts the finger line a few degrees)
+          if (this.pinchTwisting) this.targetYaw += gesture.rotation;
+          else {
+            this.pinchTwist += gesture.rotation;
+            if (Math.abs(this.pinchTwist) > TWIST_START) {
+              this.pinchTwisting = true;
+              this.targetYaw += this.pinchTwist;
+            }
+          }
           this.wasPinching = true;
           this.dragMoved = true;
           return;
@@ -4595,6 +4611,7 @@ export class DungeonRenderer {
 
       const cell = floor.tiles[e.y * floor.width + e.x];
       vis.root.visible = Boolean(cell?.visible);
+      if (vis.wardenAura) vis.wardenAura.visible = !e.isAlly;
       // Shield-bearers turn their model with their shield, not just with their steps (#2585)
       vis.root.userData.facing = e.facingX !== undefined || e.facingY !== undefined ? { x: e.facingX ?? 0, y: e.facingY ?? 0 } : null;
 
@@ -5134,6 +5151,7 @@ export class DungeonRenderer {
       const bob = gait * Math.abs(Math.sin(stride)) * 0.075 + (hover ? Math.sin(this.elapsed * 3.2 + vis.breath) * 0.04 : idle * breathe * 0.008);
 
       vis.root.position.set(pos.curX + lx, 0, pos.curZ + lz);
+      if (vis.wardenAura) positionWardenAura(vis.root, vis.wardenAura, pos.targetX, pos.targetZ);
       vis.body.position.y = bob + atkLift;
 
       // Monsters without jointed legs waddle in time with their stride; hovering ones just bob
@@ -5584,9 +5602,9 @@ export class DungeonRenderer {
           child.rotation.y += d * Math.min(1, dt * 2.2);
         }
         const glow = child.userData.glow as THREE.Object3D | null | undefined;
-        if (glow && !this.reduceMotion) {
-          const f = 1 + Math.sin(this.elapsed * 13 + ph) * 0.12 + Math.sin(this.elapsed * 23.7 + ph * 2) * 0.07;
-          glow.scale.set(f, 1.5 * f, f);
+        if (glow) {
+          const f = this.reduceMotion ? 1 : 1 + Math.sin(this.elapsed * 13 + ph) * 0.12 + Math.sin(this.elapsed * 23.7 + ph * 2) * 0.07;
+          scaleNpcGlow(child, f);
         }
       } else if (child.userData.swayGroup) {
         if (!swayInstancedGrass(child, this.elapsed, this.reduceMotion)) swayGrass(child, this.elapsed, this.reduceMotion);
@@ -5926,6 +5944,9 @@ export class DungeonRenderer {
     }
   }
 }
+
+/** Two-finger twist (radians) before the view starts turning with the fingers (#2769). */
+const TWIST_START = 0.14;
 
 /** Standing height of what sits on a tile, for tap picking; 0 = nothing tall to hit. */
 function tallHeight(floor: DungeonFloor, x: number, y: number): number {

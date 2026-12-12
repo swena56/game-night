@@ -81,6 +81,13 @@ Status as of 2026-12-11. ✅ done and verified · ⬜ not started · 🟡 partly
   and shared food effects and talents (`tests/coop_class_talents.test.ts`). Co-op bow, tome and wand damage now
   include class bonuses, subclass and elemental effects; wards, chains and blast waves now support their expected
   co-op effects (`tests/coop_ranged_talents.test.ts`). The broader ability and talent audit remains open.
+- 🟡 Co-op regeneration now includes the regeneration ring and chalice when calculating healing intervals, including
+  Regrowth (`tests/coop_class_talents.test.ts`); further solo/co-op parity review remains open.
+- 🟡 Co-op PvE melee now applies the four subclass effects and vampiric and shocking weapon effects covered by
+  `tests/coop_class_talents.test.ts`. Enemy shield handling remains a separate audit lead.
+- ✅ Arcane Surge now increases capacity and recharge for wands, the Rune Rod, and Ember Psalter, without boosting
+  charged artifacts such as the Smokeweave Mantle or Stillwater Hourglass. Previously tracked artifact bonuses are
+  removed on settlement (`tests/phase7_talents.test.ts`, solo and co-op).
 - ✅ Enemies and bosses (`scripts/enemyAudit.ts`, `tests/phase7_enemy_audit.test.ts`): all 37 foes spawn, swing, die
   and pay XP against a hero kitted for their home floor; bosses unseal their exit; every elite affix still dies and
   drops treasure. Chain Binder no longer re-roots on every hit.
@@ -93,7 +100,10 @@ Status as of 2026-12-11. ✅ done and verified · ⬜ not started · 🟡 partly
   (`tests/quest_reach.test.ts`). Co-op rescue and flawless-duel reward paths are also exercised there; the full
   quest audit remains open.
 - 🟡 Shop sales now remain available after stock runs out and use the same single-unit price, curse rule and
-  quickslot cleanup in both modes (`tests/shop_sales.test.ts`). The rest of the item audit remains open.
+  quickslot cleanup in both modes. Quest-linked items cannot be sold, preventing a fetch quest from becoming
+  impossible to complete (`tests/shop_sales.test.ts`). The rest of the item audit remains open.
+- 🟡 Teleport scroll reachability respects blocked diagonal corners, avoiding sealed pockets while retaining paths
+  through closed doors (`tests/teleport_reach.test.ts`).
 - 🟡 Co-op trade now shows unidentified items using their normal aliases and colours, and its log no longer reveals
   unidentified potion or scroll names. Cursed items in a backpack can be traded without exposing a hidden curse;
   equipped cursed gear remains bound (`tests/trade_privacy.test.ts`). The broader item audit remains open.

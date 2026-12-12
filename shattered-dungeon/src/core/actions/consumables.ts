@@ -3,6 +3,7 @@ import { edgeOptions, EDGE_LEVELS } from '../loot';
 import { hasRelic, relicHealMult } from '../relics';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
 import { isPassable } from '../fov';
+import { diagonalBlocked } from '../pathfinding';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
@@ -118,6 +119,7 @@ export function walkableFromEntrance(floor: DungeonFloor): Uint8Array {
         if (nx < 0 || ny < 0 || nx >= w || ny >= floor.height) continue;
         const j = ny * w + nx;
         if (seen[j]) continue;
+        if (diagonalBlocked(floor, x, y, dx, dy)) continue;
         const t = floor.tiles[j].type;
         if (!isPassable(t, false) && t !== TileType.DoorClosed) continue;
         seen[j] = 1;

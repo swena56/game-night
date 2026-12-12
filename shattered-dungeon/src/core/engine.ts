@@ -1,4 +1,4 @@
-import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit } from './hearth';
 import { applyEdge, EDGE_BY_ID } from './loot';
 import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
@@ -3879,7 +3879,7 @@ export class GameEngine {
     }
   }
 
-  private damageHero(amount: number, source: string): void {
+  private damageHero(amount: number, source: string, attackerId?: string): void {
     const hero = this.state.hero;
     if (amount <= 0 || this.state.status !== 'playing') return;
     // Early floors: once per floor, a damage-over-time tick leaves you at 1 HP instead of killing you (#2589 item 2)
@@ -3909,7 +3909,7 @@ export class GameEngine {
     hero.damageTaken += amount;
     recordHeroDamage(this.state, source, amount);
     trySecondWind(hero, this.state.currentDepth, this.events, (t, tone) => this.addLog(t, tone));
-    const duelLine = questOnHeroHit(this.getFloor(), source);
+    const duelLine = questOnHeroHit(this.getFloor(), source, attackerId);
     if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');
     if (hero.subclass === 'berserker') {
       hero.rage = Math.min(30, hero.rage + Math.max(2, amount));
@@ -3976,7 +3976,7 @@ export class GameEngine {
 
       const asc = this.state.config.ascensionLevel ?? 0;
       const countBefore = floor.enemies.length;
-      const res = runEnemyTurn(enemy, floor, hero, this.rng, this.events, this.makeEnvCallbacks(), {
+      const res = runEnemyTurn(enemy, floor, hero, this.rng, this.events, this.makeEnvCallbacks(enemy), {
         enemyDmgMult: (asc >= 5 ? 1.15 : 1.0) * (asc >= 4 && enemy.isBoss ? 1.15 : 1.0),
         phaseThreshold: asc >= 4 ? 0.6 : 0.5,
         allocId: () => this.allocId(),
@@ -4303,10 +4303,10 @@ export class GameEngine {
     ];
     const energyRing = hero.equipment.ring?.templateId === 'ring_energy' ? hero.equipment.ring : null;
     const arcaneSurge = hero.talents['arcane_surge'] ?? 0;
-    const rechargeSpeed =
-      (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) * (1 + arcaneSurge * 0.25);
     for (const rItem of rechargeable) {
       settleArcaneSurge(hero, rItem);
+      const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
+        (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25);
       if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
         rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
         const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
@@ -4335,9 +4335,9 @@ export class GameEngine {
     igniteBurningBarrels(this.barrelCtx());
   }
 
-  private makeEnvCallbacks(): EnvDamageCallback {
+  private makeEnvCallbacks(attacker?: Enemy): EnvDamageCallback {
     return {
-      damageHero: (amount, source) => this.damageHero(amount, source),
+      damageHero: (amount, source) => this.damageHero(amount, source, attacker && source === attacker.name ? attacker.id : undefined),
       damageEnemy: (enemy, amount, source) => this.applyDamageToEnemy(enemy, amount, source, false),
       alertFloor: (x, y) => this.alertFloor(x, y),
       addLog: (text, tone) => this.addLog(text, tone ?? 'info'),

@@ -6,7 +6,7 @@ import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION, type Pro
 import { attackPose, bodyMaterial, deathDuration, deathPose, deathStyle, heroMove, impactLook, MOVE_TIMING } from '../src/render/combatAnim';
 import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
-import { createPrisonerFigure, createQuestNpcMesh, QUEST_NPC_NAMES } from '../src/render/npcModels';
+import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
 import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type HeroEquipment, type RegionId, type TrapKind } from '../src/core/types';
 import { buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
@@ -84,6 +84,8 @@ if (set === 'heroes') {
   }
 } else if (set === 'npcs') {
   entries.push({ name: 'prisoner', make: createPrisonerFigure });
+  entries.push({ name: 'wounded explorer', make: createWoundedExplorerFigure });
+  entries.push({ name: 'merchant', make: createMerchantFigure });
   for (const n of QUEST_NPC_NAMES) entries.push({ name: n, make: () => createQuestNpcMesh(n) });
 } else if (set === 'items') {
   for (const k of Object.keys(ITEM_TEMPLATES)) entries.push({ name: k, make: () => M.createGroundItemMesh(createItemFromTemplate(k, k), ITEM_TEMPLATES[k].color ?? '#ccc') });

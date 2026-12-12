@@ -1,4 +1,4 @@
-import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
+import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
@@ -3548,6 +3548,34 @@ export class CoopEngine {
     });
 
     if (outcome.hit) {
+      // Cooperative PvE shares the melee subclass effects used by the solo engine.
+      if (!this.state.match) {
+        if (outcome.vampiricHeal) {
+          hero.hp = Math.min(hero.maxHp, hero.hp + outcome.vampiricHeal);
+          this.events.emit({ type: 'heal', targetId: hero.id, amount: outcome.vampiricHeal, x: hero.x, y: hero.y });
+        }
+        if (outcome.shockArc) {
+          for (const other of [...floor.enemies]) {
+            if (other.id !== enemy.id && other.hp > 0 && chebyshev(other.x, other.y, enemy.x, enemy.y) <= 2) {
+              const inWater = getTile(floor, other.x, other.y)?.type === TileType.Water;
+              const arcDamage = Math.max(1, Math.round(finalDmg * (inWater ? 0.75 : 0.5)));
+              this.damageEnemy(other, arcDamage, hero, false);
+            }
+          }
+        }
+        if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
+        if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
+          const staff = hero.equipment.weapon;
+          staff.charges = Math.min(staff.maxCharges ?? 4, (staff.charges ?? 0) + 1);
+        }
+        if (hero.subclass === 'warlock' && hasStatus(enemy.statuses, 'weakness')) {
+          const siphon = Math.max(1, Math.round(finalDmg * 0.35));
+          hero.hp = Math.min(hero.maxHp, hero.hp + siphon);
+          addFuel(hero, 15);
+          this.events.emit({ type: 'heal', targetId: hero.id, amount: siphon, x: hero.x, y: hero.y });
+        }
+        if (hero.subclass === 'paladin') hero.shield = Math.min(Math.max(hero.maxShield, 8), hero.shield + 2);
+      }
       const landed = this.guard(hero, enemy, finalDmg);
       hero.damageDealt += landed;
       this.damageEnemy(enemy, landed, hero, true);
@@ -3559,6 +3587,7 @@ export class CoopEngine {
         outcome.surprise || adjacentAllies > 0 || opening ? 'positive' : 'combat'
       );
     } else {
+      if (!this.state.match) hero.comboCount = 0;
       this.addLog(`${hero.playerName} missed ${enemy.name}.`, 'info');
     }
 
@@ -3572,6 +3601,14 @@ export class CoopEngine {
 
   private damageEnemy(enemy: Enemy, amount: number, attacker: CoopHero, isMelee: boolean): void {
     const floor = this.getFloor();
+    if (enemy.shield && enemy.shield > 0 && amount > 0) {
+      const absorbed = Math.min(enemy.shield, amount);
+      enemy.shield -= absorbed;
+      amount -= absorbed;
+      if (amount === 0) {
+        this.addLog(`${enemy.name}'s arcane shield absorbs ${absorbed} damage (${enemy.shield} left)!`, 'info');
+      }
+    }
     if (!enemy.isAlly && amount > 0) {
       const dealt = Math.min(amount, Math.max(0, enemy.hp));
       credit(this.state, attacker.id, 'damageDealt', dealt);
@@ -4440,7 +4477,7 @@ export class CoopEngine {
     this.addLog(`🏆 ${reason}`, 'boss');
   }
 
-  private damageHero(hero: CoopHero, amount: number, source: string): void {
+  private damageHero(hero: CoopHero, amount: number, source: string, attackerId?: string): void {
     if (amount <= 0 || hero.dead || hero.downed) return;
     if (this.state.match) {
       if (this.state.match.winnerTeam !== null) return;
@@ -4460,7 +4497,7 @@ export class CoopEngine {
       ? actorSightings(this.state, this.getFloor(), this.pvpAttacker.id) : undefined;
     this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444', sourceAudience });
     trySecondWind(hero, this.state.currentDepth, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
-    const duelLine = questOnHeroHit(this.getFloor(), source);
+    const duelLine = questOnHeroHit(this.getFloor(), source, attackerId);
     if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');
 
     if (hero.hp > 0 && hero.hp <= hero.maxHp * 0.3 && hero.hp + amount > hero.maxHp * 0.3) {
@@ -4573,7 +4610,7 @@ export class CoopEngine {
         ? []
         : this.getAliveHeroes()
             .filter((h) => h.id !== targetHero.id && !h.downed)
-            .map((h) => ({ hero: h, hurt: (amt: number, src: string) => this.damageHero(h, this.vanguardGuard(h, enemy, amt), src) }));
+            .map((h) => ({ hero: h, hurt: (amt: number, src: string) => this.damageHero(h, this.vanguardGuard(h, enemy, amt), src, src === enemy.name ? enemy.id : undefined) }));
       const res = runEnemyTurn(enemy, floor, targetHero, this.rng, this.events, this.makeEnvCb(targetHero, enemy), {
         noGraze: competitive,
         competitive,
@@ -4654,9 +4691,12 @@ export class CoopEngine {
           this.addLog(w.text, w.tone);
         }
       }
+      const hasChalice = h.inventory.some((item) => item.templateId === 'artifact_chalice');
+      const regenRing = h.equipment.ring?.templateId === 'ring_regeneration' ? h.equipment.ring : null;
+      const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
       if (isGuttering(h) && worldTurn % 10 === 0) {
         this.damageHero(h, 1, 'the dark');
-      } else if (!isGuttering(h) && !hungerBlocksRegen(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, 10) === 0) {
+      } else if (!isGuttering(h) && !hungerBlocksRegen(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, baseRegen) === 0) {
         h.hp = Math.min(h.maxHp, h.hp + 1);
       }
       // phase 3 Beacon: a bright torch mends its bearer and allies within 3 tiles every 8 turns
@@ -4683,9 +4723,10 @@ export class CoopEngine {
       ];
       const energyRing = h.equipment.ring?.templateId === 'ring_energy' ? h.equipment.ring : null;
       // Arcane Surge: +25% recharge per rank, as in solo (co-op left it out)
-      const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) * (1 + (h.talents['arcane_surge'] ?? 0) * 0.25);
       for (const rItem of rechargeable) {
         settleArcaneSurge(h, rItem);
+        const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
+          (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25);
         if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
           rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
           const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
@@ -5124,7 +5165,7 @@ export class CoopEngine {
 
   private makeEnvCb(targetHero: CoopHero, attacker?: Enemy): EnvDamageCallback {
     return {
-      damageHero: (amt, src) => this.damageHero(targetHero, attacker ? this.vanguardGuard(targetHero, attacker, amt) : amt, src),
+      damageHero: (amt, src) => this.damageHero(targetHero, attacker ? this.vanguardGuard(targetHero, attacker, amt) : amt, src, attacker && src === attacker.name ? attacker.id : undefined),
       damageEnemy: (e, amt) => this.damageEnemy(e, amt, targetHero, false),
       alertFloor: (x, y) => {
         for (const e of this.getFloor().enemies) {

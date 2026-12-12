@@ -14,6 +14,7 @@ const argument = (name: string, fallback: number) => {
 const seconds = argument('seconds', 1860);
 const intervalMs = argument('interval-ms', 1000);
 const sampleMs = argument('sample-ms', 30000);
+const reconnectMs = argument('reconnect-ms', 60000);
 const saveDir = mkdtempSync(path.join(os.tmpdir(), 'torchworn-soak-'));
 const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
   env: { ...process.env, COOP_PORT: '0', COOP_SAVE_DIR: saveDir },
@@ -24,7 +25,7 @@ const ack = (socket: Socket, event: string, payload: unknown): Promise<any> => n
   socket.timeout(10000).emit(event, payload, (err: Error | null, reply: unknown) => err ? reject(err) : resolve(reply));
 });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-type Room = { code: string; sockets: Socket[]; phase: string; rematches: number; accepted: number; rejected: number; rejectReasons: Record<string, number> };
+type Room = { index: number; code: string; sockets: Socket[]; seatTokens: string[]; phase: string; rematches: number; reconnects: number; accepted: number; rejected: number; rejectReasons: Record<string, number> };
 const rooms: Room[] = [];
 let failed: unknown;
 try {
@@ -49,11 +50,13 @@ try {
     })));
     const created = await ack(group[0], 'create_room', { playerId: `r${r}p0`, name: `Player ${r}-0`, settings: { maxPlayers: 4, seed: `SOAK-${r}`, turnTimerSec: 0 } });
     if (!created.ok) throw new Error(`Create room: ${created.error}`);
-    const room: Room = { code: created.lobby.roomCode, sockets: group, phase: 'lobby', rematches: 0, accepted: 0, rejected: 0, rejectReasons: {} };
+    const room: Room = { index: r, code: created.lobby.roomCode, sockets: group, seatTokens: [], phase: 'lobby', rematches: 0, reconnects: 0, accepted: 0, rejected: 0, rejectReasons: {} };
     group[0].on('lobby_update', (lobby) => { room.phase = lobby.phase; });
     for (let p = 1; p < 4; p++) {
       const joined = await ack(group[p], 'join_room', { code: room.code, playerId: `r${r}p${p}`, name: `Player ${r}-${p}` });
       if (!joined.ok || joined.lobby.players.filter((seat: any) => !seat.spectator).length !== p + 1) throw new Error(`Join room ${r} player ${p}: ${joined.error ?? 'wrong seat count'}`);
+      if (typeof joined.seatToken !== 'string') throw new Error(`Missing seat token for room ${r} player ${p}`);
+      room.seatTokens[p] = joined.seatToken;
       group[p].emit('set_ready', true);
     }
     const started = await ack(group[0], 'start_game', {});
@@ -63,15 +66,42 @@ try {
   }
   const start = Date.now();
   let nextSample = start;
+  let nextReconnect = start + reconnectMs;
+  let reconnectIndex = 0;
   while (Date.now() - start < seconds * 1000) {
     const cycle = Date.now();
-    await Promise.all(rooms.map(async (room) => {
+    const reconnectRoom = cycle >= nextReconnect ? reconnectIndex++ % rooms.length : -1;
+    if (reconnectRoom >= 0) nextReconnect = cycle + reconnectMs;
+    await Promise.all(rooms.map(async (room, roomIndex) => {
       if (room.sockets.some((socket) => !socket.connected)) throw new Error(`Unexpected disconnect in ${room.code}`);
       if (room.phase === 'over') {
         const result = await ack(room.sockets[0], 'after_match', { choice: 'rematch' });
         if (!result.ok) throw new Error(`Rematch ${room.code}: ${result.error}`);
         room.rematches++;
         room.phase = 'playing';
+      }
+      if (roomIndex === reconnectRoom && room.phase === 'playing') {
+        const player = 1 + (room.reconnects % 3);
+        const socket = room.sockets[player];
+        socket.disconnect();
+        // Let the server process the departure while other rooms continue their workload.
+        await sleep(100);
+        const connected = new Promise<void>((resolve, reject) => {
+          const cleanup = () => { clearTimeout(timeout); socket.off('connect', onConnect); socket.off('connect_error', onError); };
+          const onConnect = () => { cleanup(); resolve(); };
+          const onError = (error: Error) => { cleanup(); reject(error); };
+          const timeout = setTimeout(() => { cleanup(); reject(new Error(`Reconnect timed out in ${room.code}`)); }, 10000);
+          socket.once('connect', onConnect);
+          socket.once('connect_error', onError);
+        });
+        socket.connect();
+        await connected;
+        const playerId = `r${room.index}p${player}`;
+        const joined = await ack(socket, 'join_room', { code: room.code, playerId, name: `Player ${room.index}-${player}`, seatToken: room.seatTokens[player] });
+        if (!joined.ok || !joined.state?.heroes?.[playerId]?.connected || joined.state.heroOrder?.length !== 4) {
+          throw new Error(`Rejoin ${room.code} player ${player}: ${joined.error ?? 'missing connected hero or roster'}`);
+        }
+        room.reconnects++;
       }
       for (const socket of room.sockets) {
         const result = await ack(socket, 'command', { command: { type: 'wait' }, confirm: true });
@@ -88,7 +118,7 @@ try {
       if (!response.ok) throw new Error(`Health returned ${response.status}`);
       const health = await response.json();
       const memory = process.memoryUsage();
-      console.log(JSON.stringify({ elapsedSec: Math.round((Date.now() - start) / 1000), health, clientRssMB: Math.round(memory.rss / 1048576), clientHeapMB: Math.round(memory.heapUsed / 1048576), rooms: rooms.map(({ code, phase, rematches, accepted, rejected, rejectReasons }) => ({ code, phase, rematches, accepted, rejected, rejectReasons })) }));
+      console.log(JSON.stringify({ elapsedSec: Math.round((Date.now() - start) / 1000), health, clientRssMB: Math.round(memory.rss / 1048576), clientHeapMB: Math.round(memory.heapUsed / 1048576), rooms: rooms.map(({ code, phase, rematches, reconnects, accepted, rejected, rejectReasons }) => ({ code, phase, rematches, reconnects, accepted, rejected, rejectReasons })) }));
       nextSample = Date.now() + sampleMs;
     }
     await sleep(Math.max(0, intervalMs - (Date.now() - cycle)));

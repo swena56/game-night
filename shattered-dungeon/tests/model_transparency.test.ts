@@ -39,3 +39,20 @@ describe('translucent character details', () => {
     expect(material.depthWrite).toBe(false);
   });
 });
+
+it('keeps the fencing master’s scar clear of the glowing eyes', () => {
+  const root = createQuestNpcMesh('Ashen Fencing Master');
+  const bounds = new Map<number, THREE.Box3>();
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    if (material.isMeshStandardMaterial && [0x6b2a2a, 0xffa060].includes(material.color.getHex())) {
+      bounds.set(material.color.getHex(), new THREE.Box3().setFromObject(mesh));
+    }
+  });
+  expect(bounds.has(0x6b2a2a)).toBe(true);
+  expect(bounds.has(0xffa060)).toBe(true);
+  expect(bounds.get(0x6b2a2a)!.intersectsBox(bounds.get(0xffa060)!)).toBe(false);
+});

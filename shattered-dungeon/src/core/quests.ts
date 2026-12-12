@@ -61,11 +61,11 @@ export function questOnKill(floor: DungeonFloor, enemy: Enemy): string | null {
 }
 
 /** The hero took a hit from `source`: a flawless duel is broken if it came from the duel target. */
-export function questOnHeroHit(floor: DungeonFloor, source: string): string | null {
+export function questOnHeroHit(floor: DungeonFloor, source: string, attackerId?: string): string | null {
   const npc = floor.questNpc;
   if (!npc || questKind(npc) !== 'flawless' || npc.completed || npc.flawlessBroken) return null;
   const target = floor.enemies.find((e) => e.hp > 0 && (npc.targetId ? e.id === npc.targetId : e.kind === npc.targetKind));
-  if (!target || target.name !== source) return null;
+  if (!target || (attackerId !== undefined ? target.id !== attackerId : target.name !== source)) return null;
   npc.flawlessBroken = true;
   return `The ${target.name} drew blood. ${npc.npcName}'s flawless prize is lost, but slaying it still earns a reward.`;
 }
