@@ -17,6 +17,8 @@ import type {
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
 import { findPath } from './pathfinding';
 import { hasStatus } from './status';
+import { isPinned, kickPays } from './combatTactics';
+import { TORCH_DIM, TORCH_LOW, torchFuel } from './light';
 import { classTalentId, type TalentSlot } from './content';
 import {
   avoidCostMap,
@@ -462,7 +464,7 @@ function findNearestAdjacentTile(
   return best ? { x: best.x, y: best.y } : null;
 }
 
-const BOT_FOOD = ['ration', 'trail_jerky', 'pasty', 'mystery_meat'];
+const BOT_FOOD = ['oil_flask', 'ration', 'trail_jerky', 'pasty', 'mystery_meat'];
 
 /**
  * Phase 4: the nearest thing worth bumping that the bot has actually seen: a cold sconce whose front tile is explored,
@@ -649,7 +651,7 @@ function findExplorationCandidates(
     let priority = 10;
     if (gi.item.templateId === 'amulet_of_yendor') priority = 100;
     else if (gi.item.templateId === 'iron_key') priority = 35;
-    else if (gi.item.category === 'food' && hero.hunger >= 200) priority = 28;
+    else if (gi.item.category === 'fuel' && !state.match && torchFuel(hero) <= 250) priority = 30;
     else if (gi.item.category === 'potion' || gi.item.category === 'scroll') priority = 20;
     else if (gi.item.category === 'weapon' || gi.item.category === 'armor' || gi.item.category === 'ring' || gi.item.category === 'wand') priority = 22;
     else if (gi.item.category === 'gold') priority = 14;
@@ -797,24 +799,9 @@ function tryYieldDoorway(
   };
 }
 
-/** Choose a tactical kick target if kicking shoves the enemy into a chasm, lava, trap, or wall. */
-function findTacticalKick(floor: DungeonFloor, hero: CoopHero, adjEnemies: Enemy[]): Enemy | null {
-  for (const e of adjEnemies) {
-    if (e.isBoss || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2) continue;
-    const kdx = Math.sign(e.x - hero.x);
-    const kdy = Math.sign(e.y - hero.y);
-    const dest = getTile(floor, e.x + kdx, e.y + kdy);
-    if (!dest) continue;
-    if (
-      dest.type === TileType.Chasm ||
-      dest.type === TileType.Lava ||
-      dest.type === TileType.TrapRevealed ||
-      isSolid(dest.type)
-    ) {
-      return e;
-    }
-  }
-  return null;
+/** Choose a tactical kick target: into a chasm, lava or trap, or a wall/foe slam that staggers (phase 1). */
+function findTacticalKick(floor: DungeonFloor, hero: CoopHero, adjEnemies: Enemy[], turn: number): Enemy | null {
+  return adjEnemies.find((e) => kickPays(floor, hero.x, hero.y, e, turn)) ?? null;
 }
 
 /** Evaluate whether a ranged/caster class should kite 1 step back from a melee enemy. */
@@ -929,9 +916,7 @@ export function threatScore(e: Enemy): number {
 }
 
 /** A foe that can't fight back properly this turn: the opening allies should strike (paralysed, rooted, crippled). */
-export function isPinned(e: Enemy): boolean {
-  return hasStatus(e.statuses, 'paralysis') || hasStatus(e.statuses, 'rooted') || hasStatus(e.statuses, 'crippled');
-}
+export { isPinned };
 
 function livingAllies(state: CoopGameState, self: CoopHero): CoopHero[] {
   return state.heroOrder
@@ -1076,7 +1061,8 @@ function findShareOffer(
   const myHp = hero.hp / Math.max(1, hero.maxHp);
   const heals = hero.inventory.filter((i) => i.templateId === 'potion_healing' && isItemKnown(state, i));
   const healCount = heals.reduce((n, i) => n + i.quantity, 0);
-  const foods = hero.inventory.filter((i) => i.category === 'food');
+  // (phase 2: what keeps a teammate going is lamp oil now)
+  const foods = hero.inventory.filter((i) => i.category === 'fuel');
   const foodCount = foods.reduce((n, i) => n + i.quantity, 0);
   const support = roleOf(hero) === 'support';
   for (const a of allies) {
@@ -1085,9 +1071,9 @@ function findShareOffer(
     if (heals.length > 0 && !aHeals && aHp <= 0.5 && (healCount >= 2 || (support && myHp >= 0.75 && aHp <= 0.35))) {
       return { ally: a, item: heals[0], why: `${a.playerName} is hurt with no healing draught` };
     }
-    const aFood = a.inventory.some((i) => i.category === 'food');
-    if (foods.length > 0 && !aFood && a.hunger >= 250 && ((foodCount >= 2 && hero.hunger < 250) || hero.hunger < 120)) {
-      return { ally: a, item: foods[0], why: `${a.playerName} is hungry with nothing to eat` };
+    const aFood = a.inventory.some((i) => i.category === 'fuel');
+    if (foods.length > 0 && !aFood && torchFuel(a) <= 200 && ((foodCount >= 2 && torchFuel(hero) > 200) || torchFuel(hero) > 330)) {
+      return { ally: a, item: foods[0], why: `${a.playerName}'s torch is low with no oil` };
     }
     for (const g of hero.inventory) {
       if ((g.category !== 'weapon' && g.category !== 'armor') || !g.identified || (g.cursed && g.cursedKnown)) continue;
@@ -1123,8 +1109,8 @@ export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
   // Requests (phase 5): a bot asks for what it lacks. Voice only: nobody's pack is touched without them.
   const bs = hero.botState;
   if (!bs || state.turnId - (bs.lastSayTurn ?? -999) <= 80) return d;
-  if (hero.hunger >= 300 && !hero.inventory.some((i) => i.category === 'food')) {
-    return { ...d, say: { text: `I'm starving — anyone have food to spare?`, kind: 'request' } };
+  if (torchFuel(hero) <= TORCH_LOW && !hero.inventory.some((i) => i.category === 'fuel')) {
+    return { ...d, say: { text: `My torch is nearly out — anyone have lamp oil to spare?`, kind: 'request' } };
   }
   const hurt = hero.hp <= hero.maxHp * 0.4;
   const noHeal = !hero.inventory.some((i) => i.templateId === 'potion_healing' && isItemKnown(state, i));
@@ -1300,10 +1286,24 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. HUNGER MANAGEMENT
+  // 3. TORCH & FOOD (phase 2: oil keeps the torch alive; food is a heal, eaten when hurt with nobody adjacent)
   // ---------------------------------------------------------------------------
-  if (hero.hunger >= 320 || (adjEnemies.length === 0 && hero.hunger >= 260 && hpRatio < 0.85)) {
-    const food = hero.inventory.find((i) => i.category === 'food');
+  const fuelLeft = torchFuel(hero);
+  if (fuelLeft <= TORCH_DIM + 40 || (adjEnemies.length === 0 && fuelLeft <= TORCH_LOW)) {
+    const oil = hero.inventory.find((i) => i.category === 'fuel');
+    if (oil) {
+      return finalize(bs, {
+        command: { type: 'use_item', itemId: oil.id },
+        label: `Bot: Refuel with ${oil.name}`,
+        mode: 'heal',
+        objective: null,
+        destination: null,
+        reason: `Torch at ${Math.round(fuelLeft)}; pouring ${oil.name}`,
+      });
+    }
+  }
+  if (adjEnemies.length === 0 && hpRatio < 0.6) {
+    const food = hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat');
     if (food) {
       return finalize(bs, {
         command: { type: 'use_item', itemId: food.id },
@@ -1311,7 +1311,7 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
         mode: 'heal',
         objective: null,
         destination: null,
-        reason: `Hunger ${hero.hunger}; eating ${food.name}`,
+        reason: `HP ${Math.round(hpRatio * 100)}%; eating ${food.name}`,
       });
     }
   }
@@ -1616,9 +1616,9 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       }
     }
 
-    // 7c. Vanguard tactical Kick into trap / chasm / lava / wall
-    if (hero.heroClass === 'warrior' && adjEnemies.length > 0) {
-      const kickTarget = findTacticalKick(floor, hero, adjEnemies);
+    // 7c. Tactical Kick into trap / chasm / lava, or a staggering wall/foe slam (any class from phase 1; Vanguard always)
+    if (adjEnemies.length > 0 && (hero.heroClass === 'warrior' || (!state.match && hero.hp > hero.maxHp * 0.3))) {
+      const kickTarget = findTacticalKick(floor, hero, adjEnemies, state.turnId);
       if (kickTarget) {
         return finalize(bs, {
           command: { type: 'kick', tx: kickTarget.x, ty: kickTarget.y },
@@ -1997,7 +1997,7 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       )[0] ?? null
     : null;
   // a starving bot with no food forages on its own rather than guarding a leader who isn't moving on
-  const desperate = hero.isBot && hero.hunger >= 330 && !hero.inventory.some((i) => i.category === 'food');
+  const desperate = hero.isBot && torchFuel(hero) <= 120 && !hero.inventory.some((i) => i.category === 'fuel');
   // a guardian with no person to follow treats its ward as the leader, so its loot and scouting stay near them
   const guardianWard = hero.isBot && pers.escort > 0 && !nearestHuman ? pickWard(state, hero) : null;
   const leader: CoopHero | null =
@@ -2301,8 +2301,21 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
 
   // 10c2. Phase 4 clues a person could see: relight a cold sconce in view-range, help the explorer with spare food
   if (state.turnMode === 'exploration' && !following) {
-    const interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? Math.min(6, lootRange) : 9,
+    let interact = findDelveInteraction(floor, hero, blacklist, claimedTargets, leader ? Math.min(6, lootRange) : 9,
       bs.objective?.kind === 'interact' ? bs.objective : null);
+    // finish the chest or pickup it is already walking to when that is nearer: a sconce whose route leads away from the chest
+    // used to pull the bot off it, then drop out of reach and send it back, forever (COOPSIM-1, 2026-12-12)
+    const goal = bs.objective?.kind === 'chest' || bs.objective?.kind === 'item' ? bs.objective : null;
+    const goalLive =
+      goal &&
+      goal.x !== undefined &&
+      goal.y !== undefined &&
+      (goal.kind === 'chest'
+        ? floor.chests.some((c) => !c.opened && c.x === goal.x && c.y === goal.y)
+        : floor.groundItems.some((g) => g.x === goal.x && g.y === goal.y));
+    if (interact && goal && goalLive && chebyshev(hero.x, hero.y, goal.x!, goal.y!) <= chebyshev(hero.x, hero.y, interact.standX, interact.standY)) {
+      interact = null;
+    }
     if (interact) {
       const { x, y, standX, standY, key, label } = interact;
       if (hero.x === standX && hero.y === standY) {

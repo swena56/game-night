@@ -279,12 +279,12 @@ describe('Core Simulation & Mechanics', () => {
     expect(engine.useItem(hg.id)).toBe(true);
     expect(hasStatus(hero.statuses, 'haste')).toBe(true);
 
-    // 2. Hearth Horn reduces hunger
-    hero.hunger = 320;
+    // 2. Hearth Horn feeds the torch (gameplay depth phase 2: it reduced hunger before the torch replaced it)
+    hero.torchFuel = 130;
     engine.debugSpawnItem('artifact_horn');
     const horn = hero.inventory.find((i) => i.templateId === 'artifact_horn')!;
     expect(engine.useItem(horn.id)).toBe(true);
-    expect(hero.hunger).toBeLessThan(200);
+    expect(hero.torchFuel).toBeGreaterThan(250);
 
     // 3. Stone of Blink teleports hero to landing tile
     engine.debugSpawnItem('stone_blink');

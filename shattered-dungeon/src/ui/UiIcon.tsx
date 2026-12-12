@@ -23,6 +23,8 @@ export type UiIconName =
   | 'stairsDown'
   | 'stairsUp'
   | 'food'
+  | 'torch'
+  | 'oil'
   | 'gold'
   | 'strength'
   | 'skull'
@@ -197,6 +199,21 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
     <>
       <path d="M28 8 H22 V14 H16 V20 H10 V26 H4 V28 H28 Z" fill="#64748b" stroke={OUT} strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M10 14 V5 M6.5 8.5 L10 5 L13.5 8.5" fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  torch: (
+    <>
+      <path d="M14 17 L18 17 L17 29 L15 29 Z" fill="#92400e" stroke={OUT} strokeWidth="1" />
+      <rect x="12.5" y="15" width="7" height="3" rx="1" fill="#57534e" stroke={OUT} strokeWidth="1" />
+      <path d="M16 3 C19.5 7 22 10 20.5 13.5 C19.6 15.4 12.4 15.4 11.5 13.5 C10 10 12.5 7 16 3 Z" fill="#f97316" stroke="#7c2d12" strokeWidth="1" />
+      <path d="M16 7.5 C17.8 9.6 18.6 11.4 17.8 13 C17.2 14 14.8 14 14.2 13 C13.4 11.4 14.2 9.6 16 7.5 Z" fill="#fde68a" />
+    </>
+  ),
+  oil: (
+    <>
+      <rect x="13" y="4" width="6" height="4" rx="1" fill="#78716c" stroke={OUT} strokeWidth="1" />
+      <path d="M12 8 L20 8 L20 11 C24 13 25 17 25 21 C25 26 21 29 16 29 C11 29 7 26 7 21 C7 17 8 13 12 11 Z" fill="#fde68a" fillOpacity="0.35" stroke="#e7e5e4" strokeWidth="1.6" />
+      <path d="M8.6 19 C11 18 21 18 23.4 19 C24 24 21 27.5 16 27.5 C11 27.5 8 24 8.6 19 Z" fill="#f59e0b" />
     </>
   ),
   food: (

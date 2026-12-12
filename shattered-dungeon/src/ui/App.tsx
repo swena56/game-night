@@ -1,3 +1,4 @@
+import { effectiveStance, isGuttering, nextStance, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -629,7 +630,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (cmd.type === 'use_item') {
         // Phase 3: using an item is heard as well as seen (a glug, a crunch, a page turning)
         const it = engineRef.current?.state.hero.inventory.find((i) => i.id === cmd.itemId);
-        const kind = it?.category === 'potion' ? 'drink' : it?.category === 'food' ? 'eat' : it?.category === 'scroll' ? 'read' : null;
+        const kind = it?.category === 'potion' || it?.category === 'fuel' ? 'drink' : it?.category === 'food' ? 'eat' : it?.category === 'scroll' ? 'read' : null;
         if (kind) audioRef.current?.playConsume(kind);
       }
       const cs = coopStateRef.current;
@@ -659,7 +660,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     []
   );
 
-  /** Co-op rest: wait turn by turn until healed, hungry, hurt, or a foe shows up (polish plan phase 5). */
+  /** Gameplay depth phase 2: cycle the torch bright → low → doused (free action, solo or co-op). */
+  const cycleTorch = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const cs = coopStateRef.current;
+    const me = cs && coopClientRef.current ? cs.heroes[coopClientRef.current.playerId] : eng.state.hero;
+    const next = nextStance(me?.torchStance ?? 'bright');
+    void dispatchCoopOrLocal({ type: 'torch_stance', stance: next }, () => eng.setTorchStance(next));
+  }, [dispatchCoopOrLocal]);
+
+  /** Co-op rest: wait turn by turn until healed, guttering, hurt, or a foe shows up (polish plan phase 5). */
   const coopRestingRef = useRef(false);
   const coopRest = useCallback(async () => {
     if (coopRestingRef.current) return;
@@ -670,7 +681,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const me = cs && coopClientRef.current ? cs.heroes[coopClientRef.current.playerId] : undefined;
         const mirror = engineRef.current;
         if (!cs || !me || cs.status !== 'playing' || cs.turnMode !== 'exploration') break;
-        if (me.hp >= me.maxHp || me.hunger >= 450 || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
+        if (me.hp >= me.maxHp || isGuttering(me) || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
         const hpBefore = me.hp;
         const res = await dispatchCoopOrLocal({ type: 'wait' }, () => {});
         if (!res.ok) break;
@@ -1149,6 +1160,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
       renderer.setShapeCues(Boolean(p.shapeCues));
+      renderer.setIntentPips(p.intentPips !== false);
       renderer.setCameraMode(p.cameraMode ?? 'classic');
     };
     try {
@@ -1769,6 +1781,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak());
+      } else if (action === 'torch') {
+        e.preventDefault();
+        cycleTorch();
       } else if (action === 'stairs') {
         e.preventDefault();
         stopAutoWalk();
@@ -1807,6 +1822,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
     rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
+    rendererRef.current?.setIntentPips(prefs.intentPips !== false);
     rendererRef.current?.setCameraMode(prefs.cameraMode ?? 'classic');
     audioRef.current?.setSettings({
       muted,
@@ -2037,14 +2053,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }
         prevLowHpRef.current = isLow;
 
-        const hStage: 'fed' | 'hungry' | 'starving' =
-          h.hunger >= 450 ? 'starving' : h.hunger >= 300 ? 'hungry' : 'fed';
+        const fuel = torchFuel(h);
+        const hStage: 'fed' | 'hungry' | 'starving' = fuel <= 0 ? 'starving' : fuel <= TORCH_LOW ? 'hungry' : 'fed';
         if (hStage !== prevHungerStageRef.current) {
           if (hStage === 'hungry' && prevHungerStageRef.current === 'fed') {
-            setToastMsg({ text: '🍖 You are getting hungry — eat food from your bag!', tone: 'warn' });
+            setToastMsg({ text: '🕯️ Your torch is burning low — pour lamp oil from your bag, or kindle a wall sconce.', tone: 'warn' });
             window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'warn' ? null : cur)), 3200);
           } else if (hStage === 'starving') {
-            setToastMsg({ text: '⚠️ You are starving and losing HP! Eat immediately!', tone: 'danger' });
+            setToastMsg({ text: '⚠️ Your torch has guttered out — the dark is wearing you down! Refuel now.', tone: 'danger' });
             window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'danger' ? null : cur)), 3600);
           }
           prevHungerStageRef.current = hStage;
@@ -2156,7 +2172,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const regionMeta = floor ? REGION_META[floor.region] : REGION_META.sewers;
   const heroTile = floor && hero ? getTile(floor, hero.x, hero.y) : null;
   const onStairs = heroTile?.type === TileType.StairsDown || heroTile?.type === TileType.StairsUp;
-  const hungerLabel = !hero ? '' : hero.hunger >= 450 ? 'Starving' : hero.hunger >= 300 ? 'Hungry' : 'Fed';
+  const heroFuel = hero ? torchFuel(hero) : 0;
+  const heroStance = hero ? effectiveStance(hero) : 'bright';
+  const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
   const staff = hero?.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : null;
   const cloak = hero?.inventory.find((i) => i.templateId === 'cloak_of_shadows') ?? null;
   const bow = hero?.inventory.find((i) => i.templateId === 'spirit_bow') ?? null;
@@ -2819,12 +2837,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     </button>
                   )}
                 </span>
-                <span
-                  className={`spd-hunger-label${hero.hunger >= 300 ? ' spd-hunger-pulse' : ''}`}
-                  style={{ color: hero.hunger >= 450 ? '#f87171' : hero.hunger >= 300 ? '#facc15' : '#86efac' }}
+                <button
+                  type="button"
+                  className={`spd-hunger-label spd-torch-chip spd-torch-${heroStance}${heroFuel <= TORCH_LOW ? ' spd-hunger-pulse' : ''}`}
+                  style={{ color: heroFuel <= 0 ? '#f87171' : heroFuel <= TORCH_LOW ? '#facc15' : heroStance === 'doused' ? '#a5b4fc' : '#fdba74' }}
+                  onClick={cycleTorch}
+                  title={`Torch: ${STANCE_LABEL[heroStance]} — ${Math.round(heroFuel)}/${TORCH_MAX} oil. Tap (or T) to cycle bright → low → doused.`}
+                  aria-label={`Torch ${heroFuel <= 0 ? 'guttered out' : STANCE_LABEL[heroStance]}, ${Math.round((heroFuel / TORCH_MAX) * 100)} percent oil. Tap to change.`}
                 >
-                  <UiIcon name="food" size={14} /> {hungerLabel}
-                </span>
+                  <UiIcon name="torch" size={14} /> {hungerLabel}
+                  <span className="spd-torch-meter" aria-hidden="true">
+                    <span style={{ width: `${Math.max(0, Math.min(100, (heroFuel / TORCH_MAX) * 100))}%` }} />
+                  </span>
+                </button>
               </div>
               <div className="spd-bar">
                 <div className="spd-bar-fill spd-bar-hp" style={{ width: `${Math.max(0, (hero.hp / hero.maxHp) * 100)}%` }} />

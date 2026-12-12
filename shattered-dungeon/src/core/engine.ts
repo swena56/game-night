@@ -1,6 +1,6 @@
 import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { sellOne } from './actions/shop';
-import { eatFood } from './actions/food';
+import { eatFood, pourOil } from './actions/food';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
@@ -64,12 +64,14 @@ import {
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
 import { ALL_RINGS, ALL_WANDS, generateFloor, isBossDepth } from './dungeon';
 import { TRADEOFF_PREFIX } from './variety';
-import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, computeTorchFOV, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { buildTestMapFloor } from './testMap';
+import { addFuel, burnTorch, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
+import { applyTacticalBonus, isPinned, soloFlank, staggerSlammed } from './combatTactics';
 import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, resolveHeroAttack, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
@@ -120,6 +122,9 @@ export function migrateSaveState(raw: unknown): GameState {
   s.partialClues = s.partialClues && typeof s.partialClues === 'object' ? s.partialClues : {};
   migrateTalentIds(hero);
   normalizeWeaponCharges(hero);
+  // Gameplay depth phase 2: the torch replaces hunger (a fed hero starts with a full flame)
+  hero.torchFuel = torchFuel(hero);
+  hero.torchStance = hero.torchStance ?? 'bright';
   // Originality pass (phase 4): old enemy and badge ids
   migrateFloorEnemyIds(floors);
   s.discoveredEnemies = (s.discoveredEnemies as string[]).map((k) => migrateEnemyKind(k)) as GameState['discoveredEnemies'];
@@ -129,7 +134,7 @@ export function migrateSaveState(raw: unknown): GameState {
 }
 
 /** Damage sources the early-floor save covers (#2589 item 2): ticks and clouds, not hits. */
-const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 'toxic gas', 'starvation', 'fire']);
+const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 'toxic gas', 'starvation', 'the dark', 'fire']);
 
 export class GameEngine {
   public state: GameState;
@@ -212,6 +217,8 @@ export class GameEngine {
       expToNext: 10,
       strength: 10,
       hunger: 0,
+      torchFuel: TORCH_MAX,
+      torchStance: 'bright',
       gold: 0,
       attackSkill: 10,
       defenseSkill: 5,
@@ -547,6 +554,32 @@ export class GameEngine {
     this.state.score = Math.round(baseScore * chMult * ascMult * (this.state.config.heroic ? 1.5 : 1));
   }
 
+  /** Set how brightly the torch burns (free action): bright, low or doused (gameplay depth phase 2). */
+  public setTorchStance(stance: TorchStance): boolean {
+    const hero = this.state.hero;
+    if (this.state.status !== 'playing' || (hero.torchStance ?? 'bright') === stance) return false;
+    hero.torchStance = stance;
+    this.addLog(
+      isGuttering(hero)
+        ? '🕯️ Your torch has guttered out — find lamp oil or kindle a sconce.'
+        : stance === 'bright'
+          ? '🔥 You let the torch burn bright: you see far, and are seen from far.'
+          : stance === 'low'
+            ? '🕯️ You turn the torch low: shorter sight, half the oil.'
+            : '🌑 You douse the torch: you see little, but foes must come close to notice you.',
+      'info'
+    );
+    this.recomputeFOV();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public cycleTorchStance(): TorchStance {
+    const next = nextStance(this.state.hero.torchStance ?? 'bright');
+    this.setTorchStance(next);
+    return next;
+  }
+
   public toggleSneak(): boolean {
     const hero = this.state.hero;
     hero.sneaking = !hero.sneaking;
@@ -609,8 +642,8 @@ export class GameEngine {
     const floor = this.getFloor();
     const hero = this.state.hero;
     const baseView = this.hasChallenge('into_darkness') ? 4 : hero.viewDistance;
-    const radius = hasStatus(hero.statuses, 'blindness') ? 1 : baseView;
-    computeFOV(floor, hero.x, hero.y, radius, true);
+    const radius = hasStatus(hero.statuses, 'blindness') ? 1 : torchViewRadius(hero, baseView);
+    computeTorchFOV(floor, hero.x, hero.y, radius, baseView);
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
       const cell = getTile(floor, e.x, e.y);
@@ -899,6 +932,8 @@ export class GameEngine {
     const sconce = floor.sconces?.find((s) => !s.lit && s.x === nx && s.y === ny);
     if (sconce) {
       lightSconce(this.delveCtx(), sconce, 'You');
+      const got = addFuel(this.state.hero, SCONCE_KINDLE);
+      if (got > 0) this.addLog(`🔥 You feed your torch from the sconce (+${Math.round(got)} oil).`, 'positive');
       this.finishHeroAction(1);
       return true;
     }
@@ -1226,8 +1261,9 @@ export class GameEngine {
     const other = this.getEnemyAt(tx, ty);
     const heroThere = this.state.hero.x === tx && this.state.hero.y === ty;
     if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
-      this.addLog(`${by} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}!`, 'combat');
+      this.addLog(`${by} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}! It reels.`, 'combat');
       this.applyDamageToEnemy(enemy, slam, 'slam', false);
+      staggerSlammed(enemy, this.state.turn);
       return;
     }
     if (other) {
@@ -1235,6 +1271,8 @@ export class GameEngine {
       this.addLog(`${by} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
       this.applyDamageToEnemy(enemy, k, 'slam', false);
       if (other.hp > 0) this.applyDamageToEnemy(other, k, 'slam', false);
+      staggerSlammed(enemy, this.state.turn);
+      staggerSlammed(other, this.state.turn);
       return;
     }
     const fromX = enemy.x;
@@ -1318,7 +1356,7 @@ export class GameEngine {
   }
 
   /**
-   * Rests turn-by-turn until full HP, starving, or any hostile enemy becomes visible.
+   * Rests turn-by-turn until full HP, the torch gutters out, or any hostile enemy becomes visible.
    */
   public restUntilHealed(maxTurns = 80): number {
     if (this.state.status !== 'playing') return 0;
@@ -1328,7 +1366,7 @@ export class GameEngine {
       rested < maxTurns &&
       this.state.status === 'playing' &&
       hero.hp < hero.maxHp &&
-      hero.hunger < 450 &&
+      !isGuttering(hero) &&
       this.getVisibleEnemies().length === 0
     ) {
       const hpBefore = hero.hp;
@@ -1642,8 +1680,8 @@ export class GameEngine {
 
       const nextDepth = floor.depth + 1;
       this.updateBounty(true);
-      if (hero.hunger >= 300 && hero.hunger < 450) {
-        this.addLog('⚠️ You are getting hungry — starving will begin next floor if you do not eat!', 'danger');
+      if (torchFuel(hero) > 0 && torchFuel(hero) <= TORCH_LOW) {
+        this.addLog('⚠️ Your torch is low on oil — once it gutters out, the dark starts to wear on you!', 'danger');
       }
       const perilous = !!floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y;
       if (!this.state.floors[nextDepth]) {
@@ -1891,6 +1929,15 @@ export class GameEngine {
       return true;
     }
 
+    if (item.category === 'fuel') {
+      this.consumeInventoryItem(itemId, 1);
+      hero.itemsUsed++;
+      pourOil(hero, item, (text, tone) => this.addLog(text, tone), this.hasChallenge('on_diet') ? 0.5 : 1);
+      this.recomputeFOV();
+      this.finishHeroAction(1);
+      return true;
+    }
+
     if (item.category === 'food') {
       this.consumeInventoryItem(itemId, 1);
       hero.itemsUsed++;
@@ -2069,6 +2116,7 @@ export class GameEngine {
         defenderId: hitEnemy.id,
         damage: outcome.damage,
         hit: outcome.hit,
+        graze: outcome.graze,
         surprise: outcome.surprise,
         crit: outcome.crit,
         x: hitEnemy.x,
@@ -3245,9 +3293,9 @@ export class GameEngine {
     const h = this.state.hero;
     h.hp = h.maxHp;
     h.shield = h.maxShield;
-    h.hunger = 0;
+    h.torchFuel = TORCH_MAX;
     h.statuses = [];
-    this.addLog('[DEBUG] Restored HP, Shield, and Satiety.', 'system');
+    this.addLog('[DEBUG] Restored HP, Shield, and torch oil.', 'system');
     this.events.emit({ type: 'state_updated' });
   }
 
@@ -3389,12 +3437,17 @@ export class GameEngine {
     propagateNoise(floor, hero.x, hero.y, 6, this.events);
 
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise });
+    // Gameplay depth phase 1: flank with a thrall, or strike a pinned/staggered foe (shared with co-op)
+    const flank = outcome.hit && soloFlank(floor, enemy);
+    const opening = outcome.hit && isPinned(enemy);
+    if (outcome.hit) outcome.damage = applyTacticalBonus(outcome.damage, flank, opening);
     this.events.emit({
       type: 'attack',
       attackerId: hero.id,
       defenderId: enemy.id,
       damage: outcome.damage,
       hit: outcome.hit,
+      graze: outcome.graze,
       surprise: outcome.surprise,
       crit: outcome.crit,
       x: enemy.x,
@@ -3427,14 +3480,14 @@ export class GameEngine {
       if (hero.subclass === 'warlock' && hasStatus(enemy.statuses, 'weakness')) {
         const siphon = Math.max(1, Math.round(outcome.damage * 0.35));
         hero.hp = Math.min(hero.maxHp, hero.hp + siphon);
-        hero.hunger = Math.max(0, hero.hunger - 15);
+        addFuel(hero, 15);
         this.events.emit({ type: 'heal', targetId: hero.id, amount: siphon, x: hero.x, y: hero.y });
       }
       if (hero.subclass === 'paladin') {
         hero.shield = Math.min(Math.max(hero.maxShield, 8), hero.shield + 2);
       }
       this.applyDamageToEnemy(enemy, this.shieldBlock(enemy, outcome.damage), hero.equipment.weapon?.name ?? 'fists', true);
-      const tags = [outcome.surprise ? 'surprise!' : '', outcome.note ?? ''].filter(Boolean).join(', ');
+      const tags = [outcome.surprise ? 'surprise!' : '', flank ? 'flank +20%!' : '', opening ? 'opening +30%!' : '', outcome.note ?? ''].filter(Boolean).join(', ');
       this.addLog(
         `You hit ${enemy.name} for ${outcome.damage} damage${tags ? ` (${tags})` : ''}.`,
         outcome.surprise ? 'positive' : 'combat'
@@ -4004,34 +4057,36 @@ export class GameEngine {
       if (this.state.status !== 'playing') return;
     }
 
-    // Hunger & starvation (with 1-floor warning grace & Ascension II drain)
-    const prevHunger = hero.hunger;
+    // The torch (gameplay depth phase 2): burns at the hero's stance; guttering is the old starvation, with the same
+    // 1-floor warning grace and drain. Ascension II and Thin Oil burn it faster.
     const asc = this.state.config.ascensionLevel ?? 0;
-    const hungerGain = asc >= 2 && this.state.turn % 7 === 0 ? 2 : 1;
-    hero.hunger = Math.min(450, hero.hunger + hungerGain);
-    if (prevHunger < 300 && hero.hunger >= 300) {
-      this.addLog('You are getting hungry.', 'info');
-    } else if (prevHunger < 360 && hero.hunger >= 360) {
-      this.addLog('⚠️ You are ravenous! Eat soon — starvation is approaching.', 'danger');
-    } else if (prevHunger < 450 && hero.hunger >= 450) {
+    const burnMult = asc >= 2 && this.state.turn % 7 === 0 ? 2 : 1;
+    const warn = burnTorch(hero, burnMult);
+    if (warn === 'low') {
+      this.addLog('🕯️ Your torch is burning low. Look for lamp oil, or kindle a wall sconce.', 'info');
+    } else if (warn === 'dim') {
+      this.addLog('⚠️ Your torch sputters! Refuel soon — or turn it low to stretch the oil.', 'danger');
+    } else if (warn === 'gutter') {
+      this.recomputeFOV();
       if (!hero.starvingGraceFloor) {
         hero.starvingGraceFloor = floor.depth;
-        this.addLog('⚠️ You are starving! Eat before descending — starvation damage starts next floor!', 'danger');
+        this.addLog('⚠️ Your torch gutters out! The dark will start to wear on you from the next floor.', 'danger');
       } else {
-        this.addLog('You are starving! Eat food soon.', 'danger');
+        this.addLog('Your torch gutters out. The cold dark gnaws at you.', 'danger');
       }
     }
 
     const hasChalice = hero.inventory.some((i) => i.templateId === 'artifact_chalice');
     const regenRing = hero.equipment.ring?.templateId === 'ring_regeneration' ? hero.equipment.ring : null;
     const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
-    // Ascension II (Lean Rations): an underfed body knits a third slower
+    // Ascension II (Thin Oil): a body in the cold knits a third slower
     const regenEvery = (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen;
-    const inStarveGrace = hero.starvingGraceFloor === floor.depth && hero.hunger >= 450 && this.state.turn % 40 !== 0;
-    if (hero.hunger >= 450) {
-      // Starvation damage every 10 turns (after 1-floor warning grace!)
+    const guttering = isGuttering(hero);
+    const inStarveGrace = hero.starvingGraceFloor === floor.depth && guttering && this.state.turn % 40 !== 0;
+    if (guttering) {
+      // The dark wears on you every 10 turns (after the 1-floor warning grace)
       if (!inStarveGrace && this.state.turn % 10 === 0) {
-        this.damageHero(1, 'starvation');
+        this.damageHero(1, 'the dark');
         if (this.state.status !== 'playing') return;
       }
     } else if (hero.hp < hero.maxHp && this.state.turn % regenEvery === 0) {

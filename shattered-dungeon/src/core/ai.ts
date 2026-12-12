@@ -7,14 +7,17 @@ import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatu
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
 import { createEnemyFromTemplate, getEnemyAIRole } from './content';
-import { LIGHT_SHY } from './variety';
-import { litTiles } from './actions/delve';
+import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
+import { effectiveStance, noticeRange } from './light';
+import { isLit, litTiles } from './actions/delve';
 
 export interface EnemyTurnResult {
   timeSpent: number;
 }
 
 export interface EnemyTurnOptions {
+  /** Competitive matches keep all-or-nothing hits (gameplay depth phase 1 grazes are PvE only). */
+  noGraze?: boolean;
   enemyDmgMult?: number;
   phaseThreshold?: number;
   allocId?: () => string;
@@ -395,15 +398,19 @@ export function runEnemyTurn(
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const heroInvisible = hasStatus(hero.statuses, 'invisibility');
   // a blinded foe (Smoke Bomb, #2760) can't see the hero at any range
+  // the torch (phase 2): how far this foe can pick the hero out depends on the flame (and on standing in firelight);
+  // a foe already on the hunt keeps looking a little further
+  const lightRange = noticeRange(hero, isLit(floor, hero.x, hero.y), LIGHT_DRAWN.has(enemy.kind));
+  const spotRange = Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
   const rawCanSeeHero =
     !heroInvisible &&
     !hasStatus(enemy.statuses, 'blindness') &&
-    dist <= 8 &&
-    hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+    dist <= Math.max(spotRange, lightRange) &&
+    hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, Math.max(8, lightRange));
 
   // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
   let canSeeHero = rawCanSeeHero;
-  if (canSeeHero && enemy.aiState === 'sleeping' && hero.sneaking) {
+  if (canSeeHero && enemy.aiState === 'sleeping' && (hero.sneaking || effectiveStance(hero) === 'doused')) {
     const rogueBonus =
       hero.heroClass === 'rogue' ||
       hero.subclass === 'assassin' ||
@@ -516,13 +523,14 @@ export function runEnemyTurn(
       releaseGas(floor, enemy.x, enemy.y, 2, 3);
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
-      const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, isPumpSmash: true, dmgMult });
+      const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, isPumpSmash: true, dmgMult });
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
         defenderId: hero.id,
         damage: outcome.damage,
         hit: outcome.hit,
+        graze: outcome.graze,
         surprise: false,
         crit: true,
         x: hero.x,
@@ -616,7 +624,7 @@ export function runEnemyTurn(
             color: '#39ff14',
             style: 'corruption',
           });
-          const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, dmgMult: dmgMult * 0.85 });
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * 0.85 });
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
@@ -675,12 +683,14 @@ export function runEnemyTurn(
             color: boltColor,
             style: boltStyle,
           });
-          const outcome = resolveEnemyAttack(enemy, hero, rng, { floor,
+          const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, enemy.name);
-            if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
+            if (outcome.graze) {
+              // grazed by the shot: no rider effect
+            } else if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
               applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
             } else if (enemy.kind === 'scorpio') {
               applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
@@ -690,7 +700,7 @@ export function runEnemyTurn(
               enemy.oozeCooldown = 3;
               cb.addLog(`${enemy.name}'s chain wraps your legs: you're rooted for 2 turns!`, 'danger');
             }
-            cb.addLog(`${enemy.name} hits you from afar for ${outcome.damage} damage!`, 'combat');
+            cb.addLog(`${enemy.name} ${outcome.graze ? 'grazes you from afar' : 'hits you from afar'} for ${outcome.damage} damage!`, 'combat');
           } else {
             cb.addLog(`You dodged ${enemy.name}'s ranged shot.`, 'info');
           }
@@ -726,13 +736,14 @@ export function runEnemyTurn(
       return { timeSpent: 1 };
     }
 
-    const outcome = resolveEnemyAttack(enemy, hero, rng, { floor, dmgMult });
+    const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult });
     events.emit({
       type: 'attack',
       attackerId: enemy.id,
       defenderId: hero.id,
       damage: outcome.damage,
       hit: outcome.hit,
+      graze: outcome.graze,
       surprise: false,
       crit: outcome.crit,
       x: hero.x,
@@ -749,7 +760,9 @@ export function runEnemyTurn(
           applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');
           cb.addLog(`🔥 Your Ember Censer sets ${enemy.name} alight!`, 'combat');
         }
-        if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
+        if (outcome.graze) {
+          // a graze only clips: no bite, venom, charm or theft rides on it
+        } else if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
           const heal = Math.max(1, Math.round(outcome.damage * 0.5));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
           events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
@@ -1412,35 +1425,54 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
   return Array.from(byKey.values());
 }
 
+/** What a foe means to do next, for the board pips and the inspect card (gameplay depth phase 1). */
+export type EnemyIntentKind = 'ally' | 'stunned' | 'recover' | 'sleep' | 'flee' | 'charge' | 'melee' | 'ranged' | 'pull' | 'search' | 'hunt' | 'wander';
+
+export interface EnemyIntent {
+  kind: EnemyIntentKind;
+  label: string;
+}
+
+/**
+ * Next-turn intent for one foe, from the given hero's point of view. Pure rules, no randomness, so the board pip,
+ * the inspect card and the bots all agree.
+ */
+export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): EnemyIntent {
+  if (enemy.isAlly) return { kind: 'ally', label: `🤝 Allied (${enemy.allyTurnsLeft ?? 0} turns left)` };
+  if (hasStatus(enemy.statuses, 'paralysis')) {
+    const staggered = enemy.statuses.some((s) => s.kind === 'paralysis' && s.source === 'stagger');
+    return { kind: 'stunned', label: staggered ? '💫 Staggered — hit it now for +30%!' : 'Paralyzed (skipping turn)' };
+  }
+  if (hasStatus(enemy.statuses, 'rooted')) return { kind: 'stunned', label: 'Rooted (unable to move)' };
+  if (hasStatus(enemy.statuses, 'charm')) return { kind: 'stunned', label: 'Charmed (docile)' };
+  if ((enemy.recoveryTurns ?? 0) > 0) return { kind: 'recover', label: '😮‍💨 Recovering — counterattack for +25% dmg!' };
+  if (enemy.aiState === 'sleeping') return { kind: 'sleep', label: 'Sleeping — sneak attack ready' };
+  if (enemy.aiState === 'fleeing') return { kind: 'flee', label: 'Fleeing from you' };
+  if (enemy.pumpedUp >= 2) {
+    return {
+      kind: 'charge',
+      label: enemy.kind === 'evil_eye' || enemy.kind === 'vaelor' ? '⚡ FIRING DEATH BEAM NEXT TURN!' : '💥 UNLEASHING SLAM NEXT TURN!',
+    };
+  }
+  if (enemy.pumpedUp === 1) {
+    return {
+      kind: 'charge',
+      label: enemy.kind === 'evil_eye' || enemy.kind === 'vaelor' ? '⚠️ Charging beam — break LOS!' : '⚠️ Charging area slam — step back!',
+    };
+  }
+  const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
+  if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
+  if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
+  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
+  if (enemy.aiState === 'investigating') return { kind: 'search', label: '❓ Investigating noise' };
+  if (enemy.aiState === 'hunting') return { kind: 'hunt', label: '🎯 Hunting — closing distance' };
+  return { kind: 'wander', label: '🚶 Wandering' };
+}
+
 /**
  * Human-readable next-turn intent label for the Enemy Inspect Card.
  */
 export function getEnemyIntentLabel(enemy: Enemy, floor: DungeonFloor, hero: Hero): string {
-  if (enemy.isAlly) {
-    return `🤝 Allied (${enemy.allyTurnsLeft ?? 0} turns left)`;
-  }
-  if (hasStatus(enemy.statuses, 'paralysis')) return 'Paralyzed (skipping turn)';
-  if (hasStatus(enemy.statuses, 'rooted')) return 'Rooted (unable to move)';
-  if (hasStatus(enemy.statuses, 'charm')) return 'Charmed (docile)';
-  if ((enemy.recoveryTurns ?? 0) > 0) return '😮‍💨 Recovering — counterattack for +25% dmg!';
-  if (enemy.aiState === 'sleeping') return 'Sleeping — sneak attack ready';
-  if (enemy.aiState === 'fleeing') return 'Fleeing from you';
-  if (enemy.pumpedUp >= 2) {
-    return enemy.kind === 'evil_eye' || enemy.kind === 'vaelor'
-      ? '⚡ FIRING DEATH BEAM NEXT TURN!'
-      : '💥 UNLEASHING SLAM NEXT TURN!';
-  }
-  if (enemy.pumpedUp === 1) {
-    return enemy.kind === 'evil_eye' || enemy.kind === 'vaelor'
-      ? '⚠️ Charging beam — break LOS!'
-      : '⚠️ Charging area slam — step back!';
-  }
-  const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
-  const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
-  if (canSeeHero && dist === 1) return '⚔️ Will strike you in melee';
-  if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return '🏹 Will fire ranged attack';
-  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return '⛓️ Ready to chain-pull you';
-  if (enemy.aiState === 'investigating') return '❓ Investigating noise';
-  if (enemy.aiState === 'hunting') return '🎯 Hunting — closing distance';
-  return '🚶 Wandering';
+  return getEnemyIntent(enemy, floor, hero).label;
 }

@@ -192,7 +192,7 @@ export const REGIONAL_RELICS: RegionalRelicDef[] = [
 
 /** Stage 6: Regional campfire recipes (#2687). */
 export const CAMPFIRE_RECIPES: CampfireRecipeDef[] = [
-  { id: 'cistern_broth', region: 'sewers', name: 'Cistern Broth', author: 'Watchman Corin', effect: 'Restores hunger and cures poison.' },
+  { id: 'cistern_broth', region: 'sewers', name: 'Cistern Broth', author: 'Watchman Corin', effect: 'Restores a little health and cures poison.' },
   { id: 'hearth_hardtack', region: 'prison', name: 'Hearth Hardtack', author: 'Cellblock Baker', effect: 'Compact ration that grants brief armor.' },
   { id: 'miners_stew', region: 'caves', name: "Miner's Stew", author: 'Foreman Bera', effect: 'Hearty meal that boosts stamina recovery.' },
   { id: 'conservatory_tea', region: 'metropolis', name: 'Conservatory Tea', author: 'Head Gardener Lin', effect: 'Clears fatigue and restores wand charge.' },

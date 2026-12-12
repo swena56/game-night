@@ -100,6 +100,8 @@ export type PlayerCommand =
   | { type: 'bot_personality'; botId: string; personality: BotPersonality }
   /** Phase 6: light or douse your torch (free action). */
   | { type: 'torch'; lit: boolean }
+  /** Gameplay depth phase 2 (PvE): how brightly your torch burns (free action). */
+  | { type: 'torch_stance'; stance: 'bright' | 'low' | 'doused' }
   /** Phase 6: step onto an extraction point and leave the dungeon with what you carry. */
   | { type: 'extract' };
 

@@ -254,9 +254,9 @@ export const RULES_REFERENCE: RuleEntry[] = [
   {
     id: 'hunger',
     category: 'Survival',
-    title: 'Hunger & Healing',
-    body: 'Hunger increases as you take turns. Eat rations when hungry to keep natural regeneration active. Use dew, healing potions, or shrines when low on HP.',
-    keywords: ['hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
+    title: 'Your Torch & Healing',
+    body: 'Your torch burns oil every turn: Bright (see far, seen far), Low (half the oil, shorter sight) or Doused (no oil, sight 2, foes must come close to notice you, surprise blows hit harder). Tap the torch chip or press T to switch. Pour lamp oil or bump a cold wall sconce to refuel. When it gutters out you fight worse and the dark slowly hurts you. Food heals: eat it when hurt.',
+    keywords: ['torch', 'oil', 'light', 'dark', 'hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
   },
   {
     id: 'coop',

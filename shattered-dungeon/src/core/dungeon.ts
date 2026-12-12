@@ -1031,7 +1031,7 @@ function generateStandardFloor(
         { tpl: 'potion_healing', price: 75 },
         { tpl: 'scroll_identify', price: 55 },
         { tpl: 'scroll_remove_curse', price: 65 },
-        { tpl: 'ration', price: 40 },
+        { tpl: 'oil_flask', price: 35 },
         { tpl: 'trail_jerky', price: 28 },
         { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
         // Deal of the Floor: 40% off featured item (#2565)
@@ -1223,9 +1223,9 @@ function generateStandardFloor(
     groundItems.push({ x: hPos.x, y: hPos.y, item: createItemFromTemplate('potion_healing', allocId()) });
   }
 
-  // Guaranteed classic-style regional progression loot
+  // Guaranteed regional progression loot: a flask of lamp oil per floor keeps the torch going (phase 2: was a ration)
   const foodPos = pickGroundTile();
-  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('ration', allocId()) });
+  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('oil_flask', allocId()) });
 
   if (localDepth === 1 || localDepth === 2 || localDepth === 4) {
     const upPos = pickGroundTile();

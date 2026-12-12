@@ -1012,7 +1012,7 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
         items: [a.hidden ? rare(1) : vrng.chance(0.5) ? gear(0) : rare(0), createItemFromTemplate('gold', ctx.allocId(), { quantity: vrng.int(20, 60) })],
       });
     } else {
-      const tpl = vrng.pick(['potion_healing', 'ration', 'scroll_upgrade', 'stone_blink', 'potion_haste', 'trail_jerky']);
+      const tpl = vrng.pick(['potion_healing', 'oil_flask', 'scroll_upgrade', 'stone_blink', 'potion_haste', 'trail_jerky']);
       ctx.groundItems.push({ x: a.nook.x, y: a.nook.y, item: createItemFromTemplate(tpl, ctx.allocId()) });
     }
   }

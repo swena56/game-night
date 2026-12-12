@@ -17,7 +17,7 @@ export interface BoonDef {
 }
 
 export const BOON_DEFS: BoonDef[] = [
-  { id: 'satchel', icon: '🎒', name: 'Field Satchel', desc: 'A Potion of Healing and an extra ration.', items: [{ tpl: 'potion_healing' }, { tpl: 'ration' }] },
+  { id: 'satchel', icon: '🎒', name: 'Field Satchel', desc: 'A Potion of Healing and a spare flask of lamp oil.', items: [{ tpl: 'potion_healing' }, { tpl: 'oil_flask' }] },
   { id: 'vigor', icon: '❤️', name: 'Hardy', desc: '+4 max HP for the whole run.', maxHp: 4 },
   { id: 'band', icon: '💍', name: 'Old Band', desc: 'A known, uncursed ring of Evasion, Accuracy or Regeneration.', ringFrom: ['ring_evasion', 'ring_accuracy', 'ring_regeneration'] },
   { id: 'spark', icon: '✨', name: 'Spark Wand', desc: 'A Wand of Magic Missile.', items: [{ tpl: 'wand_magic_missile' }] },

@@ -1,4 +1,47 @@
+import { isSolid } from './fov';
+import { applyStatus, hasStatus } from './status';
 import { TileType, type DungeonFloor, type Enemy, type Item } from './types';
+
+/** Gameplay depth phase 1: positioning rewards shared by solo and co-op. */
+export const FLANK_BONUS = 0.2;
+export const OPENING_BONUS = 0.3;
+/** Turns a foe loses after being kicked into a wall, a door or another foe. */
+export const SLAM_STAGGER_TURNS = 1;
+
+/** A foe that can't fight back properly this turn: paralysed (or staggered), rooted or crippled. */
+export function isPinned(e: Enemy): boolean {
+  return hasStatus(e.statuses, 'paralysis') || hasStatus(e.statuses, 'rooted') || hasStatus(e.statuses, 'crippled');
+}
+
+/** After a stagger, a foe can't be staggered again for this many turns, so kicks never chain into a lock. */
+export const STAGGER_GUARD_TURNS = 4;
+
+/**
+ * A slammed foe reels for a turn (the kick into a wall/foe is a real play, not just chip damage). Returns whether it
+ * staggered: not when dead, a boss, or still steadied from its last stagger.
+ */
+export function staggerSlammed(enemy: Enemy, turn: number): boolean {
+  if (enemy.hp <= 0 || enemy.isBoss) return false;
+  if ((enemy.staggerReadyAt ?? -Infinity) > turn) return false;
+  applyStatus(enemy.statuses, 'paralysis', SLAM_STAGGER_TURNS, 1, 'stagger');
+  enemy.staggerReadyAt = turn + STAGGER_GUARD_TURNS;
+  return true;
+}
+
+/** Flank (+20%) and opening (+30%) multiply onto a landed blow; each adds at least 1. */
+export function applyTacticalBonus(damage: number, flank: boolean, opening: boolean): number {
+  let d = damage;
+  if (flank) d = Math.max(d + 1, Math.round(d * (1 + FLANK_BONUS)));
+  if (opening) d = Math.max(d + 1, Math.round(d * (1 + OPENING_BONUS)));
+  return d;
+}
+
+/** Solo flank: one of the hero's allies (a thrall, a charmed foe) also stands next to the target. */
+export function soloFlank(floor: DungeonFloor, enemy: Enemy): boolean {
+  return floor.enemies.some(
+    (a) => a.isAlly && a.hp > 0 && a.id !== enemy.id && Math.max(Math.abs(a.x - enemy.x), Math.abs(a.y - enemy.y)) <= 1
+  );
+}
 
 /** #2590: Single turn entry for the 'Final turns' Run Summary recap. */
 export interface FinalTurnEntry {
@@ -161,4 +204,22 @@ export function describeEnemyTrigger(enemy: Enemy): string | null {
       }
       return null;
   }
+}
+
+/**
+ * Is kicking this adjacent foe worth a turn? True when it lands in a chasm, lava or revealed trap, or when it slams
+ * into a wall, door or another foe AND would stagger (not steadied, not already pinned). Used by the bots.
+ */
+export function kickPays(floor: DungeonFloor, fromX: number, fromY: number, e: Enemy, turn: number): boolean {
+  if (e.isBoss || e.isAlly || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2) return false;
+  const dx = Math.sign(e.x - fromX);
+  const dy = Math.sign(e.y - fromY);
+  if (!dx && !dy) return false;
+  const tx = e.x + dx;
+  const ty = e.y + dy;
+  const dest = floor.tiles[ty * floor.width + tx];
+  if (!dest) return false;
+  if (dest.type === TileType.Chasm || dest.type === TileType.Lava || dest.type === TileType.TrapRevealed) return true;
+  const blocked = isSolid(dest.type) || dest.type === TileType.DoorClosed || floor.enemies.some((o) => o.hp > 0 && o.x === tx && o.y === ty);
+  return blocked && !isPinned(e) && (e.staggerReadyAt ?? -Infinity) <= turn;
 }

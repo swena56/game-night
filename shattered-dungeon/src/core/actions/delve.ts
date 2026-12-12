@@ -7,7 +7,7 @@
 import { createScaledMimic } from '../content';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
-import { chebyshev, hasLineOfSight } from '../fov';
+import { chebyshev, computeFOV, hasLineOfSight, shadowcastTiles } from '../fov';
 import type { SeededRNG } from '../rng';
 import { applyStatus, hasStatus } from '../status';
 import { TileType, type Chest, type DungeonFloor, type Enemy, type ExplorerData, type Hero, type Item, type SconceData } from '../types';
@@ -60,6 +60,24 @@ export function litTiles(floor: DungeonFloor): Set<number> {
 export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
   if (!floor.sconces?.some((s) => s.lit)) return false;
   return litTiles(floor).has(y * floor.width + x);
+}
+
+/**
+ * Hero vision with the torch (gameplay depth phase 2): everything within the torch's radius, plus any firelit tile
+ * (a burning sconce's glow) the hero has line of sight to within its full view. A doused hero still sees a lit hall.
+ */
+export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number): Set<number> {
+  if (radius >= fullView || !floor.sconces?.some((s) => s.lit)) return computeFOV(floor, x, y, radius, true);
+  const near = shadowcastTiles(floor, x, y, radius);
+  const far = shadowcastTiles(floor, x, y, fullView);
+  const lit = litTiles(floor);
+  for (const i of far) if (lit.has(i)) near.add(i);
+  for (let i = 0; i < floor.tiles.length; i++) {
+    const v = near.has(i);
+    floor.tiles[i].visible = v;
+    if (v) floor.tiles[i].explored = true;
+  }
+  return near;
 }
 
 /** The unlit sconce on wall tile (x, y), if any. */
@@ -244,7 +262,7 @@ export interface ExplorerHelpCtx extends DelveCtx {
   giveItem: (item: Item) => void;
 }
 
-const EXPLORER_WANTS = ['ration', 'trail_jerky', 'pasty', 'mystery_meat', 'potion_healing'];
+const EXPLORER_WANTS = ['oil_flask', 'ration', 'trail_jerky', 'pasty', 'mystery_meat', 'potion_healing'];
 
 /**
  * Bump the explorer: the first bump hears them out, the second hands over food or a healing draught. In return they

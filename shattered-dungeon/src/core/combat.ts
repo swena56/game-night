@@ -2,6 +2,8 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '.
 import { isSolid } from './fov';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
+import { DARK_SURPRISE_MULT, effectiveStance, GUTTER_ACC, isGuttering, SHY_ACC_BRIGHT, SHY_ACC_DARK } from './light';
+import { LIGHT_SHY } from './variety';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
 
@@ -15,6 +17,21 @@ export interface AttackOutcome {
   shockArc?: boolean;
   thornsReflect?: boolean;
   note?: string;
+  /** a near miss that still clips: GRAZE_SHARE of the damage, no procs, never a crit */
+  graze?: boolean;
+}
+
+/** A roll that misses but lands within this share of the defence roll grazes instead of whiffing. */
+export const GRAZE_BAND = 0.8;
+/** A graze deals this share of the rolled damage. */
+export const GRAZE_SHARE = 0.35;
+
+/** Shared hit roll: 'hit', 'graze' (near miss) or 'miss'. Consumes exactly the two rolls the old check did. */
+export function rollHit(rng: SeededRNG, acc: number, def: number): 'hit' | 'graze' | 'miss' {
+  const a = rng.float(0, acc);
+  const d = rng.float(0, def);
+  if (a >= d) return 'hit';
+  return a >= d * GRAZE_BAND ? 'graze' : 'miss';
 }
 
 export function willSurpriseAttack(floor: DungeonFloor, hero: Hero, enemy: Enemy): boolean {
@@ -115,6 +132,7 @@ export function computeHitChance(
       acc /= Math.pow(1.5, req - effStr);
     }
   }
+  if (isGuttering(hero)) acc *= GUTTER_ACC;
   const def = Math.max(0.01, enemy.defenseSkill);
   const prob = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
   return { percent: Math.max(5, Math.min(99, Math.round(prob * 100))), surprise: false };
@@ -127,7 +145,7 @@ export function resolveHeroAttack(
   hero: Hero,
   enemy: Enemy,
   rng: SeededRNG,
-  opts: { surprise: boolean; thrownItem?: Item }
+  opts: { surprise: boolean; thrownItem?: Item; noGraze?: boolean }
 ): AttackOutcome {
   // Attacking breaks invisibility
   removeStatus(hero.statuses, 'invisibility');
@@ -149,11 +167,14 @@ export function resolveHeroAttack(
     }
   }
 
+  if (isGuttering(hero)) acc *= GUTTER_ACC; // phase 2: fighting blind with a dead torch
   const def = enemy.defenseSkill;
-  const hit = opts.surprise || rng.float(0, acc) >= rng.float(0, def);
-  if (!hit) {
+  let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
+  if (roll === 'graze' && opts.noGraze) roll = 'miss'; // PvP duels keep their own tuning
+  if (roll === 'miss') {
     return { hit: false, surprise: opts.surprise, crit: false, damage: 0, blockedByShield: 0 };
   }
+  const graze = roll === 'graze';
 
   let minD = 1;
   let maxD = Math.max(4, effStr - 6);
@@ -208,6 +229,8 @@ export function resolveHeroAttack(
     raw = Math.round(raw * 1.4);
     rangedCrit = true;
   }
+  // Phase 2: a blow out of the dark (doused torch) lands harder
+  if (opts.surprise && effectiveStance(hero) === 'doused') raw = Math.round(raw * DARK_SURPRISE_MULT);
   // Boss recovery window counterattack bonus!
   if ((enemy.recoveryTurns ?? 0) > 0) {
     raw = Math.round(raw * 1.25);
@@ -229,6 +252,9 @@ export function resolveHeroAttack(
   let note: string | undefined;
   let vampiricHeal = 0;
   let shockArc = false;
+  if (graze) {
+    return { hit: true, graze: true, surprise: false, crit: false, damage: Math.max(1, Math.round(finalDmg * GRAZE_SHARE)), blockedByShield: 0, note: 'graze' };
+  }
   // Weapon enchantments
   if (weapon?.enchant === 'blazing' && rng.chance(0.35)) {
     applyStatus(enemy.statuses, 'burning', 4, 2, 'blazing');
@@ -267,10 +293,16 @@ export function resolveEnemyAttack(
   enemy: Enemy,
   hero: Hero,
   rng: SeededRNG,
-  opts: { isPumpSmash?: boolean; dmgMult?: number; floor?: DungeonFloor } = {}
+  opts: { isPumpSmash?: boolean; dmgMult?: number; floor?: DungeonFloor; noGraze?: boolean } = {}
 ): AttackOutcome {
   const isSmash = Boolean(opts.isPumpSmash);
-  const acc = isSmash ? enemy.attackSkill * 2.5 : enemy.attackSkill;
+  let acc = isSmash ? enemy.attackSkill * 2.5 : enemy.attackSkill;
+  // Phase 2: light-shy foes flinch from a bright torch and thrive against a doused one
+  if (LIGHT_SHY.has(enemy.kind) && !opts.noGraze /* competitive matches keep their tuning */) {
+    const st = effectiveStance(hero);
+    if (st === 'bright') acc *= SHY_ACC_BRIGHT;
+    else if (st === 'doused') acc *= SHY_ACC_DARK;
+  }
   const shadowStep = hero.talents['shadow_step'] ?? 0;
   let def = hero.defenseSkill + shadowStep * 2 + (hero.subclass === 'freerunner' ? 3 : 0);
   if (hero.equipment.ring?.templateId === 'ring_evasion') {
@@ -295,10 +327,12 @@ export function resolveEnemyAttack(
     }
   }
 
-  const hit = isSmash || rng.float(0, acc) >= rng.float(0, def);
-  if (!hit) {
+  let roll = isSmash ? 'hit' : rollHit(rng, acc, def);
+  if (roll === 'graze' && opts.noGraze) roll = 'miss';
+  if (roll === 'miss') {
     return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0 };
   }
+  const graze = roll === 'graze';
 
   let raw = rng.normalInt(enemy.minDmg, enemy.maxDmg);
   if (isSmash) {
@@ -326,6 +360,7 @@ export function resolveEnemyAttack(
   if (hasStatus(hero.statuses, 'vulnerable')) {
     dmg = Math.round(dmg * 1.33);
   }
+  if (graze) dmg = Math.round(dmg * GRAZE_SHARE);
 
   // Absorb with Vanguard Aegis Sigil shield first
   let blockedByShield = 0;
@@ -334,6 +369,8 @@ export function resolveEnemyAttack(
     hero.shield -= blockedByShield;
     dmg -= blockedByShield;
   }
+
+  if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: 'graze' };
 
   let note: string | undefined;
   // Enemy on-hit special effects

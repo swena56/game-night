@@ -9,6 +9,7 @@ export type KeyAction =
   | 'closeDoor'
   | 'kick'
   | 'sneak'
+  | 'torch'
   | 'autoExplore'
   | 'rest'
   | 'inventory'
@@ -35,6 +36,7 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'closeDoor', label: 'Close door', help: 'Close an adjacent open door (blocks sight and gas)', keys: ['v'], rebindable: true },
   { id: 'kick', label: 'Kick', help: 'Kick an adjacent foe one tile (into walls, traps, lava, chasms)', keys: ['k'], rebindable: true },
   { id: 'sneak', label: 'Sneak', help: 'Toggle sneaking: quieter steps, sleeping foes stay asleep', keys: ['z'], rebindable: true },
+  { id: 'torch', label: 'Torch', help: 'Cycle your torch: bright (see far, seen far) → low (half the oil) → doused (hidden, sight 2)', keys: ['t'], rebindable: true },
   { id: 'autoExplore', label: 'Auto-explore', help: 'Walk to the nearest unexplored area', keys: ['x'], rebindable: true },
   { id: 'rest', label: 'Rest', help: 'Rest until healed (stops when a foe appears)', keys: ['r'], rebindable: true },
   { id: 'inventory', label: 'Bag', help: 'Open your bag', keys: ['i'], rebindable: true },

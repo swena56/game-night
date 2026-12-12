@@ -50,7 +50,7 @@ const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
   'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'choose_boon', 'weapon_art',
-  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'extract',
+  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract',
 ]);
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
 const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality'];
@@ -73,6 +73,7 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   }
   if (c.type === 'move' && (Math.abs(Number(c.dx)) > 1 || Math.abs(Number(c.dy)) > 1)) return false;
   if (c.lit !== undefined && typeof c.lit !== 'boolean') return false;
+  if (c.stance !== undefined && c.stance !== 'bright' && c.stance !== 'low' && c.stance !== 'doused') return false;
   return true;
 }
 

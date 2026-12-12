@@ -61,14 +61,12 @@ describe('co-op class talent effects', () => {
   it('cooked stew cures poison and bleeding, heals, and clears its consumed quickslot', () => {
     const { eng, hero } = game('warrior');
     hero.hp = 5;
-    hero.hunger = 500;
     hero.statuses.push({ kind: 'poison', duration: 10, power: 1 }, { kind: 'bleeding', duration: 10, power: 1 });
     const stew = createItemFromTemplate('honeyed_stew', 'stew', { identified: true });
     hero.inventory.push(stew);
     hero.quickslots[0] = stew.id;
     expect(eng.handlePlayerCommand('a', { type: 'use_item', itemId: stew.id }).ok).toBe(true);
     expect(hero.hp).toBeGreaterThan(5);
-    expect(hero.hunger).toBeLessThan(160);
     expect(hero.statuses.some((s) => s.kind === 'poison' || s.kind === 'bleeding')).toBe(false);
     expect(hero.quickslots[0]).toBeNull();
   });

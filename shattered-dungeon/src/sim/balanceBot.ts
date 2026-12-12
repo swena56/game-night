@@ -6,6 +6,8 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { kickPays } from '../core/combatTactics';
+import { TORCH_LOW, torchFuel } from '../core/light';
 import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
 import { findPath } from '../core/pathfinding';
@@ -199,9 +201,31 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         if (gamble && use(gamble)) continue;
       }
     }
-    // 2. eat when hungry
-    if (hero.hunger >= 300) {
-      const food = hero.inventory.find((i) => i.category === 'food');
+    // 2. keep the torch alive (phase 2: oil replaced food as the clock); food is a heal now, eaten when hurt and safe
+    if (torchFuel(hero) <= TORCH_LOW) {
+      const oil = hero.inventory.find((i) => i.category === 'fuel');
+      if (oil && use(oil)) continue;
+      // no oil: walk to a cold sconce it has seen and kindle the torch from it
+      if (!oil && foes.length === 0) {
+        const cold = (floor.sconces ?? [])
+          .filter((sc) => !sc.lit && getTile(floor, sc.fx, sc.fy)?.explored)
+          .sort((a, b) => chebyshev(hero.x, hero.y, a.fx, a.fy) - chebyshev(hero.x, hero.y, b.fx, b.fy))[0];
+        if (cold) {
+          if (hero.x === cold.fx && hero.y === cold.fy) {
+            eng.moveOrAct(cold.x - hero.x, cold.y - hero.y);
+            if (eng.state.turn !== before) continue;
+          } else {
+            const path = eng.planPathTo(cold.fx, cold.fy);
+            if (path.length > 0) {
+              eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+              if (eng.state.turn !== before) continue;
+            }
+          }
+        }
+      }
+    }
+    if (foes.length === 0 && hero.hp < hero.maxHp * 0.6) {
+      const food = hero.inventory.find((i) => i.category === 'food' && i.templateId !== 'mystery_meat');
       if (food && use(food)) continue;
     }
     // 2a. a foe shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it.
@@ -306,6 +330,8 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       const dx = Math.sign(near.x - hero.x);
       const dy = Math.sign(near.y - hero.y);
       if (Math.max(Math.abs(near.x - hero.x), Math.abs(near.y - hero.y)) <= 1) {
+        // gameplay depth phase 1: slam a foe into a wall/foe to stagger it, or into a hazard, then hit the opening
+        if (kickPays(eng.getFloor(), hero.x, hero.y, near, eng.state.turn) && hero.hp > hero.maxHp * 0.3 && eng.kickAt(near.x, near.y)) continue;
         eng.moveOrAct(dx, dy);
       } else {
         const path = eng.planPathTo(near.x, near.y);
@@ -357,7 +383,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
     const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
     if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
-    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && hero.hunger < 380) {
+    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70) {
       if (eng.restUntilHealed(120) > 0) continue;
     }
     // 5. explore, unless the floor has run long; then head for the stairs

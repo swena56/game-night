@@ -1,30 +1,48 @@
 import { talentRank } from '../content';
+import { addFuel, OIL_FLASK } from '../light';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
 import { applyStatus, removeStatus } from '../status';
 import type { Hero, Item } from '../types';
 import type { Log } from './items';
 
-/** Apply one consumed food item and its class talent; the caller removes it and spends the returned time. */
+/** Pour a flask of lamp oil into the torch (gameplay depth phase 2). Thin Oil (`thin` < 1) waters it down. */
+export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
+  const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin);
+  const got = addFuel(hero, amount);
+  log(got > 0 ? `🔥 You top up your torch with ${item.name} (+${Math.round(got)} oil).` : `You pour ${item.name} into an already full torch.`, 'positive');
+  return got;
+}
+
+/**
+ * Apply one consumed food item and its class talent; the caller removes it and spends the returned time. Since the
+ * torch replaced hunger (phase 2), food is healing and buffs: a ration mends over time, the rest keep their effects.
+ */
 export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus, log: Log, dietMultiplier = 1): number {
-  let hunger = 180, delay = 2;
+  let delay = 2;
+  const heal = (amount: number) => {
+    const got = Math.min(Math.max(0, amount), hero.maxHp - hero.hp);
+    if (got <= 0) return;
+    hero.hp += got;
+    events.emit({ type: 'heal', targetId: hero.id, amount: got, x: hero.x, y: hero.y });
+  };
   if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
-    hunger = 450;
     delay = 3;
     applyStatus(hero.statuses, 'healing', item.templateId === 'pasty' ? 4 : 12, 1, item.templateId === 'pasty' ? 'pasty' : 'meat pie');
   } else if (item.templateId === 'honeyed_stew') {
-    hunger = 350;
     removeStatus(hero.statuses, 'poison');
     removeStatus(hero.statuses, 'bleeding');
-    const heal = Math.max(4, Math.round(hero.maxHp * 0.35));
-    hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-    events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
+    heal(Math.max(4, Math.round(hero.maxHp * 0.35)));
   } else if (item.templateId === 'trail_jerky') {
-    hunger = 140;
     delay = 0.5;
     applyStatus(hero.statuses, 'haste', 2, 1, 'trail jerky');
-  } else if (item.templateId === 'ration') hunger = 300;
-  hero.hunger = Math.max(0, hero.hunger - Math.round(hunger * dietMultiplier));
+    heal(Math.round(3 * dietMultiplier));
+  } else if (item.templateId === 'ration') {
+    // a square meal mends you over the next turns (Thin Oil halves it)
+    applyStatus(hero.statuses, 'healing', Math.max(2, Math.round(6 * dietMultiplier)), Math.max(1, Math.round(hero.maxHp * 0.03)), 'ration');
+  } else {
+    heal(Math.round(Math.max(2, hero.maxHp * 0.08) * dietMultiplier));
+  }
 
   if (item.templateId === 'mystery_meat' && rng.chance(0.35)) {
     applyStatus(hero.statuses, 'poison', 4, 1, 'raw meat');

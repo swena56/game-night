@@ -3097,3 +3097,32 @@ body.spd-pad-active .spd-tip-card :focus {
 /* status pills explain themselves on tap (App.tsx), so they read as buttons */
 .spd-status-pill { cursor: pointer; pointer-events: auto; }
 .spd-status-pill:focus-visible { outline: 2px solid #f4c95d; outline-offset: 1px; }
+
+/* Gameplay depth phase 2: the torch chip replaces the hunger label (tap to cycle bright → low → doused) */
+.spd-torch-chip {
+  background: none;
+  border: 0;
+  padding: 0 0 3px;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+}
+.spd-torch-chip:focus-visible { outline: 2px solid #fdba74; outline-offset: 2px; border-radius: 4px; }
+.spd-torch-meter {
+  position: absolute;
+  left: 18px;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.spd-torch-meter > span { display: block; height: 100%; background: currentColor; border-radius: 2px; }
+.spd-torch-doused .spd-torch-meter > span { opacity: 0.55; }

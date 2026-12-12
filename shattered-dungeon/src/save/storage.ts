@@ -239,6 +239,8 @@ export interface UserPreferences {
   colorVision?: 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia';
   /** Draw shapes on colour-coded cues: threat tiles get ✕ (melee) / ○ (ranged) / ◇ (area), boss bars get end caps. */
   shapeCues?: boolean;
+  /** Board intent pips over foes (gameplay depth phase 1); default on. */
+  intentPips?: boolean;
   /** Read important log lines (danger, boss, finds) to screen readers through a polite live region. */
   announceLog?: boolean;
 }

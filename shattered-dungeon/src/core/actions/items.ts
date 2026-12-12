@@ -1,3 +1,4 @@
+import { addFuel } from '../light';
 import { isShieldFacing, isWarded } from '../ai';
 import { frostBurst, igniteArea } from '../environment';
 import type { EventBus } from '../events';
@@ -38,8 +39,9 @@ export function useChargedArtifact(floor: DungeonFloor, hero: Hero, item: Item, 
     events.emit({ type: 'explosion', x: hero.x, y: hero.y, radius: 2, color: '#93c5fd' });
     log(`🔔 The Warding Bell rings out: shielded${dazed.length ? `, and ${dazed.length} foe${dazed.length > 1 ? 's are' : ' is'} dazed` : ''}!`, 'positive');
   } else {
-    hero.hunger = Math.max(0, hero.hunger - 220);
-    log('🥐 A feast from the Hearth Horn!', 'positive');
+    // phase 2: the horn's ember feeds the torch (it fed the belly before the torch replaced hunger)
+    addFuel(hero, 220);
+    log('🔥 The Hearth Horn breathes a warm ember into your torch!', 'positive');
   }
   return 'used';
 }

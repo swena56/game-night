@@ -451,7 +451,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxCharges: 5,
     value: 130,
     color: '#d97706',
-    description: 'Spend 1 charge to magically restore satiety without consuming rations.',
+    description: 'Spend 1 charge to breathe a warm ember into your torch (+220 oil) without spending lamp oil.',
     alwaysIdentified: true,
   },
   // Phase 4 artifacts
@@ -1183,6 +1183,27 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Soothes nearby foes into a deep slumber.',
   },
 
+  // Torch fuel (gameplay depth phase 2): the torch replaced hunger
+  oil_flask: {
+    templateId: 'oil_flask',
+    name: 'Flask of Lamp Oil',
+    category: 'fuel',
+    stackable: true,
+    value: 25,
+    color: '#f59e0b',
+    description: 'Thick lamp oil. Pour it into your torch to keep the flame alive (+300 oil).',
+    alwaysIdentified: true,
+  },
+  oil_flask_large: {
+    templateId: 'oil_flask_large',
+    name: 'Jar of Rendered Tallow',
+    category: 'fuel',
+    stackable: true,
+    value: 40,
+    color: '#fbbf24',
+    description: 'A jar of slow-burning tallow. Feeds your torch for a long while (+450 oil).',
+    alwaysIdentified: true,
+  },
   // Food
   ration: {
     templateId: 'ration',
@@ -1191,7 +1212,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 20,
     color: '#d4a373',
-    description: 'Standard adventurer rations. Restores a generous amount of satiety.',
+    description: 'Standard adventurer rations. A square meal that mends wounds over the next few turns.',
     alwaysIdentified: true,
   },
   pasty: {
@@ -1201,7 +1222,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 35,
     color: '#e09f3e',
-    description: 'A hearty baked pasty that completely satisfies your hunger.',
+    description: 'A hearty baked pasty. Restores a little health over a few turns.',
     alwaysIdentified: true,
   },
   mystery_meat: {
@@ -1221,7 +1242,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 18,
     color: '#9c4a1a',
-    description: 'Seared monster meat. Safe and filling.',
+    description: 'Seared monster meat. Safe to eat; restores a little health.',
     alwaysIdentified: true,
   },
   trail_jerky: {
@@ -1231,7 +1252,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 16,
     color: '#b45309',
-    description: 'Fast combat snack (0.5 turns). Restores light satiety and grants 2 turns of Haste.',
+    description: 'Fast combat snack (0.5 turns). Restores a sliver of health and grants 2 turns of Haste.',
     alwaysIdentified: true,
   },
   meat_pie: {
@@ -1241,7 +1262,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 50,
     color: '#d97706',
-    description: 'A hearty cooked feast (3 turns). Fully satisfies hunger and grants 12 turns of passive regeneration.',
+    description: 'A hearty cooked feast (3 turns). Grants 12 turns of passive regeneration.',
     alwaysIdentified: true,
   },
   honeyed_stew: {
@@ -1251,7 +1272,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 48,
     color: '#84cc16',
-    description: 'Restorative cauldron stew (2 turns). Restores hunger, cures poison & bleeding, and heals 35% HP.',
+    description: 'Restorative cauldron stew (2 turns). Cures poison & bleeding and heals 35% HP.',
     alwaysIdentified: true,
   },
 
@@ -2317,7 +2338,7 @@ export interface AscensionDef {
 export const ASCENSION_DEFS: readonly AscensionDef[] = [
   { level: 0, name: 'Standard', rule: 'Base dungeon rules.', scoreMult: 1.0 },
   { level: 1, name: 'Ascension I — Keen Foes', rule: 'Enemies gain +10% HP and +10% accuracy.', scoreMult: 1.2 },
-  { level: 2, name: 'Ascension II — Lean Rations', rule: 'Hunger drains 15% faster, shop prices +15% and wounds heal a third slower.', scoreMult: 1.4 },
+  { level: 2, name: 'Ascension II — Thin Oil', rule: 'Your torch burns 15% faster, shop prices +15% and wounds heal a third slower.', scoreMult: 1.4 },
   { level: 3, name: 'Ascension III — Elite Vanguard', rule: 'Elite champions are far more common: about one foe in six.', scoreMult: 1.65 },
   { level: 4, name: 'Ascension IV — Empowered Bosses', rule: 'Bosses gain +30% HP, hit 15% harder and enter Phase II at 60% HP.', scoreMult: 1.95 },
   { level: 5, name: 'Ascension V — Shattered Apex', rule: 'Starting Max HP -10% and enemies deal +15% damage.', scoreMult: 2.3 },
@@ -2600,7 +2621,7 @@ export interface ChallengeDef {
 export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
   { id: 'badder_bosses', icon: '👹', name: 'Tyrant Bosses', desc: 'Bosses gain +35% HP and hit harder (+25% score).', scoreBonus: 0.25 },
   { id: 'hostile_champions', icon: '⚡', name: 'Elite Swarm', desc: '20% of enemies spawn as Elites (+25% score).', scoreBonus: 0.25 },
-  { id: 'on_diet', icon: '🥗', name: 'Lean Rations', desc: 'Food restores half as much satiety (+20% score).', scoreBonus: 0.2 },
+  { id: 'on_diet', icon: '🕯️', name: 'Thin Oil', desc: 'Lamp oil and food go half as far (+20% score).', scoreBonus: 0.2 },
   { id: 'into_darkness', icon: '🌑', name: 'Guttering Torch', desc: 'Torchlight vision radius reduced to 4 tiles (+20% score).', scoreBonus: 0.2 },
 ];
 
@@ -2629,6 +2650,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     hasSeal: true,
     startItems: [
       { tpl: 'ration', qty: 1 },
+      { tpl: 'oil_flask', qty: 1 },
       { tpl: 'throwing_stone', qty: 3 },
       { tpl: 'potion_healing', qty: 1 },
     ],
@@ -2652,13 +2674,14 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     hasSeal: false,
     startItems: [
       { tpl: 'ration', qty: 1 },
+      { tpl: 'oil_flask', qty: 1 },
       { tpl: 'potion_liquid_flame', qty: 1 },
       { tpl: 'scroll_upgrade', qty: 1 },
     ],
     identified: ['scroll_upgrade', 'potion_liquid_flame'],
     subclasses: [
       { id: 'battlemage', name: 'Spellblade', desc: 'Melee hits with your Staff restore wand charge and deal bonus arcane damage.' },
-      { id: 'warlock', name: 'Hexbinder', desc: 'Wand zaps weaken enemies; melee hits siphon HP and restore satiety.' },
+      { id: 'warlock', name: 'Hexbinder', desc: 'Wand zaps weaken enemies; melee hits on weakened foes siphon HP and feed your torch.' },
     ],
     talents: [
       { id: 'mage_hearty_meal', name: 'Empowering Meal', desc: 'Eating food restores +1 Staff charge and +2 HP per rank.' },
@@ -2676,6 +2699,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     startItems: [
       { tpl: 'cloak_of_shadows', qty: 1 },
       { tpl: 'ration', qty: 1 },
+      { tpl: 'oil_flask', qty: 1 },
       { tpl: 'throwing_knife', qty: 3 },
       { tpl: 'scroll_magic_mapping', qty: 1 },
       { tpl: 'potion_healing', qty: 1 },
@@ -2702,6 +2726,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     startItems: [
       { tpl: 'spirit_bow', qty: 1 },
       { tpl: 'ration', qty: 1 },
+      { tpl: 'oil_flask', qty: 1 },
       { tpl: 'seed_sungrass', qty: 1 },
       { tpl: 'seed_earthroot', qty: 1 },
     ],
@@ -2725,6 +2750,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     hasSeal: false,
     startItems: [
       { tpl: 'ration', qty: 1 },
+      { tpl: 'oil_flask', qty: 1 },
       { tpl: 'throwing_stone', qty: 2 },
       { tpl: 'potion_strength', qty: 1 },
       { tpl: 'potion_healing', qty: 1 },
@@ -2751,6 +2777,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     startItems: [
       { tpl: 'holy_tome', qty: 1 },
       { tpl: 'ration', qty: 1 },
+      { tpl: 'oil_flask', qty: 1 },
       { tpl: 'potion_purification', qty: 1 },
       { tpl: 'scroll_remove_curse', qty: 1 },
       { tpl: 'potion_healing', qty: 1 },

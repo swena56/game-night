@@ -162,6 +162,7 @@ export type ItemCategory =
   | 'potion'
   | 'scroll'
   | 'food'
+  | 'fuel'
   | 'seed'
   | 'thrown'
   | 'key'
@@ -332,6 +333,8 @@ export interface Enemy {
   aiRole?: AIRole;
   bossPhase?: 1 | 2;
   recoveryTurns?: number;
+  /** Gameplay depth phase 1: the first turn a wall/foe slam may stagger this foe again (no kick-locks). */
+  staggerReadyAt?: number;
   fleeTurns?: number;
   isAlly?: boolean;
   allyOwnerId?: string;
@@ -560,7 +563,12 @@ export interface Hero {
   exp: number;
   expToNext: number;
   strength: number;
-  hunger: number;        // 0 = full, 300 = hungry, 450 = starving
+  /** Retired by the torch (gameplay depth phase 2); kept only so pre-torch saves can be read. */
+  hunger: number;
+  /** Torch fuel, 0..TORCH_MAX (core/light.ts). Absent on pre-torch saves: read it with torchFuel(). */
+  torchFuel?: number;
+  /** How brightly the torch burns: bright (default), low, doused. */
+  torchStance?: 'bright' | 'low' | 'doused';
   gold: number;
   attackSkill: number;
   defenseSkill: number;
@@ -681,7 +689,7 @@ export interface FloorBounty {
 export type SimEvent = (
   | { type: 'floor_changed'; depth: number }
   | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number }
-  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number }
+  | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number; graze?: boolean }
   | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }
   | { type: 'heal'; targetId: string; amount: number; x: number; y: number }
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }

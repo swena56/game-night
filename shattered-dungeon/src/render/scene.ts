@@ -13,7 +13,8 @@ import { bresenhamLine, isOpaque, isPassable, shadowcastTiles } from '../core/fo
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
-import { computeEnemyTelegraphs } from '../core/ai';
+import { computeEnemyTelegraphs, getEnemyIntent, type EnemyIntentKind } from '../core/ai';
+import { effectiveStance, isGuttering } from '../core/light';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
@@ -83,6 +84,8 @@ import {
   createTrapMesh,
   Ease,
   getAlertSpriteTexture,
+  getIntentPipTexture,
+  type IntentPipKind,
   type ActorVisual,
   type AttackStyle,
 } from './models';
@@ -206,6 +209,16 @@ export interface AmbientField {
   space: number;
 }
 
+/** Which intents get a board pip. Sleep, hunt and wander already have marks (zZ, "!") or need none. */
+function pipKindFor(kind: EnemyIntentKind): IntentPipKind | null {
+  switch (kind) {
+    case 'melee': case 'ranged': case 'charge': case 'pull': case 'recover': case 'stunned': case 'flee':
+      return kind;
+    default:
+      return null;
+  }
+}
+
 export class DungeonRenderer {
   private container: HTMLElement;
   private engine: GameEngine;
@@ -302,6 +315,8 @@ export class DungeonRenderer {
   private dirLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
   private heroLight: THREE.PointLight;
+  /** Eased 0..1 share of the hero's torchlight for the current stance (phase 2). */
+  private torchGlow = 1;
   /** Torchlight reflected off the flagstones: a low, soft warm fill that lifts wall bases and undersides near the hero. */
   private bounceLight: THREE.PointLight;
   private static readonly HERO_LIGHT_RANGE = 9.5;
@@ -625,6 +640,13 @@ export class DungeonRenderer {
 
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  /** Board intent pips over awake foes (gameplay depth phase 1); a setting can hide them. */
+  private intentPips = true;
+
+  public setIntentPips(enabled: boolean): void {
+    this.intentPips = enabled;
   }
 
   /** Shapes on colour-coded threat tiles (✕ melee, ○ ranged, ◇ area), for colour-vision accessibility. */
@@ -2270,6 +2292,11 @@ export class DungeonRenderer {
       const defMax = localDef ? this.engine.state.hero.maxHp : this.engine.getFloor()?.enemies.find((e) => e.id === ev.defenderId)?.maxHp ?? 0;
       const share = defMax > 0 ? Math.min(1, ev.damage / defMax) : 0;
       const scale = (ev.crit ? 1.45 : ev.surprise ? 1.3 : 1) * (1 + share * 0.6);
+      if (ev.graze) {
+        // a near miss that still clips: smaller, muted, and named, so it never reads as a full hit
+        this.addFloater(`GRAZE ${ev.damage}`, heroSideDef ? '#d39a8f' : '#c9c2b4', ev.x, 0.92, ev.y, 0.82);
+        return;
+      }
       const label = ev.crit ? `CRIT ${ev.damage}!` : ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
       const color = heroSideDef ? '#f87171' : ev.crit ? '#fde047' : ev.surprise ? '#facc15' : '#f5efe6';
       this.addFloater(label, color, ev.x, 0.95, ev.y, scale);
@@ -2357,7 +2384,7 @@ export class DungeonRenderer {
     if (dyingVis) {
       this.enemyVisuals.delete(ev.actorId);
       this.actorPositions.delete(ev.actorId);
-      for (const part of [dyingVis.hpBarBg, dyingVis.statusRing, dyingVis.sleepSprite, dyingVis.telegraphRing, dyingVis.alertSprite, dyingVis.windupOrb, dyingVis.eliteRing, dyingVis.allyRing]) {
+      for (const part of [dyingVis.hpBarBg, dyingVis.statusRing, dyingVis.sleepSprite, dyingVis.telegraphRing, dyingVis.alertSprite, dyingVis.intentSprite, dyingVis.windupOrb, dyingVis.eliteRing, dyingVis.allyRing]) {
         if (part) part.visible = false;
       }
       const yaw = Math.atan2(dir.x, dir.z);
@@ -4594,6 +4621,20 @@ export class DungeonRenderer {
         vis.sleepSprite.visible = e.aiState === 'sleeping';
       }
 
+      // Intent pip: what this foe does next (melee, shot, charge, pull, open to a counter, staggered, fleeing)
+      if (vis.intentSprite) {
+        const kind = this.intentPips && cell?.visible ? pipKindFor(getEnemyIntent(e, floor, this.engine.state.hero).kind) : null;
+        vis.intentSprite.visible = kind !== null;
+        if (kind) {
+          const mat = vis.intentSprite.material as THREE.SpriteMaterial;
+          const tex = getIntentPipTexture(kind);
+          if (mat.map !== tex) {
+            mat.map = tex;
+            mat.needsUpdate = true;
+          }
+        }
+      }
+
       // Corrupted Ally ring (#2580 item 2)
       if (vis.allyRing) {
         vis.allyRing.visible = Boolean(e.isAlly);
@@ -4610,7 +4651,7 @@ export class DungeonRenderer {
         }
         if (vis.root.userData.goneAt === undefined) vis.root.userData.goneAt = performance.now();
         // no rings or marks on a foe that has left the floor (it lingered with its elite ring and "!" in bot watch)
-        for (const part of [vis.hpBarBg, vis.statusRing, vis.sleepSprite, vis.telegraphRing, vis.alertSprite, vis.windupOrb, vis.eliteRing, vis.allyRing]) {
+        for (const part of [vis.hpBarBg, vis.statusRing, vis.sleepSprite, vis.telegraphRing, vis.alertSprite, vis.intentSprite, vis.windupOrb, vis.eliteRing, vis.allyRing]) {
           if (part) part.visible = false;
         }
         vis.alertTimer = 0;
@@ -5323,10 +5364,16 @@ export class DungeonRenderer {
     const heroFlicker = this.reduceMotion
       ? 0
       : Math.sin(this.elapsed * 6.4) * 0.28 + Math.cos(this.elapsed * 11.7) * 0.14;
-    this.heroLight.intensity = 7.6 + heroFlicker;
+    // the torch stance (gameplay depth phase 2) sets how much light the hero carries; ease toward it
+    const h = this.engine.state.hero;
+    const st = effectiveStance(h);
+    const want = isGuttering(h) ? 0.12 : st === 'bright' ? 1 : st === 'low' ? 0.62 : 0.22;
+    this.torchGlow += (want - this.torchGlow) * Math.min(1, rawDt * 4);
+    this.heroLight.intensity = (7.6 + heroFlicker) * this.torchGlow;
+    this.heroLight.distance = (DungeonRenderer.HERO_LIGHT_RANGE + 1.0) * (0.45 + 0.55 * this.torchGlow);
     // the bounce sits just above the floor under the lantern and breathes with it, a beat behind
     this.bounceLight.position.set(hPos.x, 0.22, hPos.z);
-    this.bounceLight.intensity = 1.15 + heroFlicker * 0.12;
+    this.bounceLight.intensity = (1.15 + heroFlicker * 0.12) * (0.35 + 0.65 * this.torchGlow);
     this.placeShadowLight(hPos.x, hPos.z);
 
     // Keep cool grazing rim light behind the hero relative to camera yaw so silhouettes always separate cleanly

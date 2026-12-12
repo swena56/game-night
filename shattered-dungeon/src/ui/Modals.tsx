@@ -95,7 +95,7 @@ function matchesFilter(it: Item, filter: InvFilter): boolean {
   if (filter === 'potions') return it.category === 'potion';
   if (filter === 'scrolls') return it.category === 'scroll';
   if (filter === 'relics') return isRelicItem(it);
-  return !isRelicItem(it) && (it.category === 'food' || it.category === 'seed' || it.category === 'thrown' || it.category === 'key' || it.category === 'misc');
+  return !isRelicItem(it) && (it.category === 'food' || it.category === 'fuel' || it.category === 'seed' || it.category === 'thrown' || it.category === 'key' || it.category === 'misc');
 }
 
 export const InventoryModal: React.FC<ModalProps> = ({
@@ -1905,6 +1905,10 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={Boolean(prefs.shapeCues)} onChange={(e) => set('shapeCues', e.target.checked)} />
             Shape cues (✕ melee, ○ ranged, ◇ area on threat tiles; capped boss bars) so nothing relies on colour alone
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.intentPips !== false} onChange={(e) => set('intentPips', e.target.checked)} />
+            Intent pips over foes: what each one does next (strike, shoot, charge, pull, open to a hit, fleeing)
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.announceLog !== false} onChange={(e) => set('announceLog', e.target.checked)} />

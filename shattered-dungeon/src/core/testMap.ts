@@ -34,7 +34,7 @@ export function buildTestMapFloor(depth: number, seed = 1): DungeonFloor {
   // checked without hunting for them (botwatch review 2026-12-09)
   const shop = { id: 1, x: 22, y: 9, w: 7, h: 5, kind: 'shop' } as DungeonFloor['rooms'][number];
   for (let y = shop.y; y < shop.y + shop.h; y++) for (let x = shop.x; x < shop.x + shop.w; x++) tiles[y * W + x].roomId = 1;
-  const wares: [string, number, number?][] = [['potion_healing', 75], ['scroll_identify', 55], ['scroll_remove_curse', 65], ['ration', 40], ['trail_jerky', 28], ['spear', 110], ['scroll_upgrade', 84, 140]];
+  const wares: [string, number, number?][] = [['potion_healing', 75], ['scroll_identify', 55], ['scroll_remove_curse', 65], ['oil_flask', 35], ['ration', 40], ['trail_jerky', 28], ['spear', 110], ['scroll_upgrade', 84, 140]];
   const shopItems: ShopItem[] = wares.map(([tpl, price, was], i) => ({
     x: shop.x + 1 + (i % (shop.w - 2)),
     y: shop.y + 1 + Math.floor(i / (shop.w - 2)),
