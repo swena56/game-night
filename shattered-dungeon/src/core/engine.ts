@@ -1,4 +1,4 @@
-import { spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { sellOne } from './actions/shop';
 import { eatFood } from './actions/food';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -57,6 +57,8 @@ import {
   migrateEnemyKind,
   LEGACY_ACHIEVEMENT_IDS,
   talentRank,
+  ownTalent,
+  boltTalentBonus,
   applyEliteAffix,
 } from './content';
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
@@ -2542,7 +2544,7 @@ export class GameEngine {
     }
     cloak.charges = (cloak.charges ?? 1) - 1;
     applyStatus(hero.statuses, 'invisibility', 6, 1, 'cloak');
-    const prot = talentRank(hero, 'iron_will');
+    const prot = ownTalent(hero, 'rogue', 'iron_will');
     if (prot > 0) {
       hero.shield = Math.max(hero.shield, prot * 3);
     }
@@ -2614,7 +2616,7 @@ export class GameEngine {
     // Lampbearer Ember Psalter cast on self -> Shield of Light!
     if (isTome && tx === hero.x && ty === hero.y) {
       item.charges = (item.charges ?? 1) - 1;
-      const bonus = 6 + hero.level * 2 + talentRank(hero, 'iron_will') * 3;
+      const bonus = 6 + hero.level * 2 + ownTalent(hero, 'cleric', 'iron_will') * 3;
       hero.shield = Math.max(hero.shield, bonus);
       this.addLog(`Shield of Light surrounds you with +${bonus} radiant barrier!`, 'positive');
       this.finishHeroAction(1);
@@ -2659,8 +2661,8 @@ export class GameEngine {
     if (!isBow) {
       item.charges = (item.charges ?? 1) - 1;
       // Runecaster Backup Barrier talent on last charge
-      if (isStaff && item.charges === 0 && talentRank(hero, 'iron_will') > 0) {
-        hero.shield = Math.max(hero.shield, talentRank(hero, 'iron_will') * 4);
+      if (isStaff && item.charges === 0 && ownTalent(hero, 'mage', 'iron_will') > 0) {
+        hero.shield = Math.max(hero.shield, ownTalent(hero, 'mage', 'iron_will') * 4);
       }
     }
 
@@ -2754,7 +2756,7 @@ export class GameEngine {
     if (targets.length > 0) {
       for (const targetEnemy of targets) {
         hero.lastTargetEnemyId = targetEnemy.id;
-        const talentBonus = talentRank(hero, 'arms_mastery') * 2;
+        const talentBonus = boltTalentBonus(hero, item);
         let dmg = 0;
         let wasCrit = hero.subclass === 'sniper' || hero.subclass === 'priest';
         if (isBow) {
@@ -4114,6 +4116,7 @@ export class GameEngine {
     const rechargeSpeed =
       (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) * (1 + arcaneSurge * 0.25);
     for (const rItem of rechargeable) {
+      settleArcaneSurge(hero, rItem);
       if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
         rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
         const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
@@ -4289,7 +4292,7 @@ export class GameEngine {
 
   private recalcHeroDerived(): void {
     const hero = this.state.hero;
-    const ironWill = talentRank(hero, 'iron_will');
+    const ironWill = ownTalent(hero, 'warrior', 'iron_will');
     const sealBase = hero.equipment.armor?.hasSeal
       ? 4 + (hero.equipment.armor.tier ?? 1) + hero.equipment.armor.level + ironWill * 2
       : 0;

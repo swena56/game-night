@@ -34,20 +34,27 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   else if (item.templateId === 'honeyed_stew') log('The Honeyed Stew warms your bones, curing toxins and restoring HP!', 'positive');
   else log(`You eat the ${item.name}. That tastes good!`, 'positive');
 
+  // Hearty Meal, per class tooltip (phase 7 audit: warrior's 50% was 60%, rogue/huntress shared it, mage lost its HP)
   const hearty = talentRank(hero, 'hearty_meal');
   if (hearty > 0) {
-    if (hero.heroClass === 'mage' && hero.equipment.weapon?.templateId === 'mages_staff') {
-      const staff = hero.equipment.weapon;
-      staff.charges = Math.min(staff.maxCharges ?? 4, (staff.charges ?? 0) + hearty);
+    const heal = (amount: number) => {
+      if (amount <= 0 || hero.hp >= hero.maxHp) return;
+      const got = Math.min(amount, hero.maxHp - hero.hp);
+      hero.hp += got;
+      events.emit({ type: 'heal', targetId: hero.id, amount: got, x: hero.x, y: hero.y });
+    };
+    if (hero.heroClass === 'mage') {
+      // +1 Staff charge and +2 HP per rank
+      const staff = hero.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : hero.inventory.find((i) => i.templateId === 'mages_staff');
+      if (staff) staff.charges = Math.min(staff.maxCharges ?? 4, (staff.charges ?? 0) + hearty);
+      heal(hearty * 2);
     } else if (hero.heroClass === 'duelist') hero.weaponCharges = Math.min(hero.maxWeaponCharges, hero.weaponCharges + hearty);
     else if (hero.heroClass === 'cleric') {
       const tome = hero.inventory.find((i) => i.templateId === 'holy_tome');
       if (tome) tome.charges = Math.min(tome.maxCharges ?? 5, (tome.charges ?? 0) + hearty);
-    } else if (hero.hp < hero.maxHp * 0.6) {
-      const heal = hearty * 3;
-      hero.hp = Math.min(hero.maxHp, hero.hp + heal);
-      events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-    }
+    } else if (hero.heroClass === 'warrior') {
+      if (hero.hp < hero.maxHp * 0.5) heal(hearty * 3); // below 50% HP
+    } else heal(hearty * 3); // rogue (when wounded) and huntress: +3 HP per rank
   }
   return delay;
 }

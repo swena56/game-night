@@ -2,7 +2,7 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '.
 import { isSolid } from './fov';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
-import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank } from './content';
+import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
 
 export interface AttackOutcome {
@@ -178,10 +178,9 @@ export function resolveHeroAttack(
     : rng.normalInt(minD, maxD);
 
   // Talent & subclass bonuses
-  const lethal = talentRank(hero, 'arms_mastery');
-  if (lethal > 0 && opts.surprise) {
-    raw += hero.heroClass === 'rogue' ? lethal * 2 : lethal;
-  }
+  // surprise-strike talents: warrior +1, rogue +2 per rank (other classes' arms talents power their own tools)
+  const lethal = ownTalent(hero, 'warrior', 'arms_mastery') + ownTalent(hero, 'rogue', 'arms_mastery') * 2;
+  if (lethal > 0 && opts.surprise) raw += lethal;
   if (hero.subclass === 'berserker' && hero.rage > 0) {
     raw = Math.round(raw * (1 + Math.min(0.45, hero.rage * 0.015)));
   }

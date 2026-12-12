@@ -1,4 +1,4 @@
-import { spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
+import { settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { sellOne } from './actions/shop';
 import { eatFood } from './actions/food';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -80,6 +80,8 @@ import {
   migrateTalentIds,
   migrateFloorEnemyIds,
   talentRank,
+  ownTalent,
+  boltTalentBonus,
 } from './content';
 import { generateFloor, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
@@ -2197,6 +2199,8 @@ export class CoopEngine {
         if (cell.type === TileType.DoorClosed) {
           cell.type = TileType.DoorOpen;
           this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+          // a door creaks the same as in solo, so sneaking and Shadow Step's quieter doors mean something in a party
+          propagateNoise(floor, nx, ny, hero.sneaking ? ((hero.talents['shadow_step'] ?? 0) > 0 ? 1 : 2) : 4, this.events);
         }
         if (cell.type === TileType.HighGrass && !lev) {
           cell.type = TileType.Grass;
@@ -2437,7 +2441,7 @@ export class CoopEngine {
         if (!cloak || (cloak.charges ?? 0) <= 0) return 0;
         cloak.charges = (cloak.charges ?? 1) - 1;
         applyStatus(hero.statuses, 'invisibility', 6, 1, 'cloak');
-        const protection = talentRank(hero, 'iron_will');
+        const protection = ownTalent(hero, 'rogue', 'iron_will');
         if (protection > 0) hero.shield = Math.max(hero.shield, protection * 3);
         // Co-op Synergy: Nightblade Smoke Bomb cloaks adjacent teammates for 2 turns!
         let cloakedAllies = 0;
@@ -2590,7 +2594,7 @@ export class CoopEngine {
           if (ally) {
             item.charges = (item.charges ?? 1) - 1;
             // PvP balance (§10): a full barrier per charge out-lasts any rival; against rivals it is half as thick
-            const baseShield = 6 + hero.level * 2 + talentRank(hero, 'iron_will') * 3;
+            const baseShield = 6 + hero.level * 2 + ownTalent(hero, 'cleric', 'iron_will') * 3;
             const sh = isPvp(this.state) ? Math.round(baseShield * PVP_SHIELD_MULT) : baseShield;
             if (ally.id !== hero.id) credit(this.state, hero.id, 'healingGiven', Math.max(0, sh - ally.shield));
             ally.shield = Math.max(ally.shield, sh);
@@ -2654,7 +2658,7 @@ export class CoopEngine {
         if (!isBow) {
           item.charges = (item.charges ?? 1) - 1;
           if (item.templateId === 'mages_staff' && item.charges === 0) {
-            hero.shield = Math.max(hero.shield, talentRank(hero, 'iron_will') * 4);
+            hero.shield = Math.max(hero.shield, ownTalent(hero, 'mage', 'iron_will') * 4);
           }
         }
         removeStatus(hero.statuses, 'invisibility');
@@ -2721,7 +2725,7 @@ export class CoopEngine {
             tEnemy.corruptPrimed = true;
             applyStatus(tEnemy.statuses, this.rng.pick(['weakness', 'vulnerable', 'terror']), 8, 1, 'corruption');
           }
-          const talentBonus = talentRank(hero, 'arms_mastery') * 2;
+          const talentBonus = boltTalentBonus(hero, item);
           let wasCrit = hero.subclass === 'sniper' || hero.subclass === 'priest';
           let dmg: number;
           if (isBow) {
@@ -4457,8 +4461,10 @@ export class CoopEngine {
         ...h.inventory.filter((i) => i.maxCharges && i.templateId !== 'spirit_bow'),
       ];
       const energyRing = h.equipment.ring?.templateId === 'ring_energy' ? h.equipment.ring : null;
-      const rechargeSpeed = energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0;
+      // Arcane Surge: +25% recharge per rank, as in solo (co-op left it out)
+      const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) * (1 + (h.talents['arcane_surge'] ?? 0) * 0.25);
       for (const rItem of rechargeable) {
+        settleArcaneSurge(h, rItem);
         if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
           rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
           const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
@@ -4869,7 +4875,7 @@ export class CoopEngine {
   }
 
   private recalcHeroDerived(hero: CoopHero): void {
-    const ironWill = talentRank(hero, 'iron_will');
+    const ironWill = ownTalent(hero, 'warrior', 'iron_will');
     hero.maxShield = hero.equipment.armor?.hasSeal
       ? 4 + (hero.equipment.armor.tier ?? 1) + hero.equipment.armor.level + ironWill * 2
       : 0;

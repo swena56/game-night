@@ -662,6 +662,8 @@ export function runEnemyTurn(
         }
 
         const { color: boltColor, style: boltStyle } = getEnemyProjectileStyle(enemy.kind);
+        // the chain needs a few shots to reel back in, so a rooted hero can still close in or break line of sight
+        if (enemy.kind === 'chain_binder' && enemy.oozeCooldown > 0) enemy.oozeCooldown--;
         const shots = enemy.kind === 'razor_phantom' && (enemy.bossPhase ?? 1) >= 2 ? 2 : 1;
         for (let s = 0; s < shots; s++) {
           events.emit({
@@ -682,8 +684,10 @@ export function runEnemyTurn(
               applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
             } else if (enemy.kind === 'scorpio') {
               applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
-            } else if (enemy.kind === 'chain_binder') {
+            } else if (enemy.kind === 'chain_binder' && enemy.oozeCooldown <= 0 && !hasStatus(hero.statuses, 'rooted')) {
+              // phase 7 audit: it re-rooted on every hit, a lock the tooltip's "close in fast" couldn't beat
               applyStatus(hero.statuses, 'rooted', 2, 1, enemy.name);
+              enemy.oozeCooldown = 3;
               cb.addLog(`${enemy.name}'s chain wraps your legs: you're rooted for 2 turns!`, 'danger');
             }
             cb.addLog(`${enemy.name} hits you from afar for ${outcome.damage} damage!`, 'combat');

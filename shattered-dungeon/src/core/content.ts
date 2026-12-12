@@ -2404,6 +2404,23 @@ export function talentRank(hero: { heroClass: string; talents: Record<string, nu
   return hero.talents[classTalentId(hero.heroClass, slot)] ?? 0;
 }
 
+/**
+ * A talent whose effect belongs to one class (a duelist's weapon-art bonus, a cleric's Shield of Light): its rank only
+ * when the hero is that class. talentRank alone let any class's talent in the same slot power another class's effect
+ * (phase 7 audit: a warrior's Aegis talent shielded every weapon art).
+ */
+export function ownTalent(hero: { heroClass: string; talents: Record<string, number> }, heroClass: string, slot: TalentSlot): number {
+  return hero.heroClass === heroClass ? talentRank(hero, slot) : 0;
+}
+
+/** Bolt bonus talents (+2 per rank): mage wands and Rune Rod, huntress bow, cleric psalter. */
+export function boltTalentBonus(hero: { heroClass: string; talents: Record<string, number> }, item: { templateId: string; category?: string }): number {
+  if (item.templateId === 'spirit_bow') return ownTalent(hero, 'huntress', 'arms_mastery') * 2;
+  if (item.templateId === 'holy_tome') return ownTalent(hero, 'cleric', 'arms_mastery') * 2;
+  if (item.templateId === 'mages_staff' || item.category === 'wand') return ownTalent(hero, 'mage', 'arms_mastery') * 2;
+  return 0;
+}
+
 /** Old saves stored the bare slot ids; move them onto the hero's class ids. */
 export function migrateTalentIds(hero: { heroClass: string; talents?: Record<string, number> }): void {
   if (!hero.talents) return;
@@ -2790,6 +2807,8 @@ export function createItemFromTemplate(
     maxDr: tpl.maxDr,
     charges: tpl.maxCharges,
     maxCharges: tpl.maxCharges,
+    // Arcane Surge bookkeeping (settleArcaneSurge): a new charged item has had none yet
+    ...(tpl.maxCharges ? { surgeApplied: 0 } : {}),
     hasSeal: opts.hasSeal,
     value: tpl.value,
     color: tpl.color,
@@ -2869,7 +2888,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Piercing Lunge',
       icon: '🔱',
       range: 2,
-      summary: 'Lunges up to 2 tiles in a line, piercing enemies for 145% damage.',
+      summary: 'Lunges up to 2 tiles in a line: 145% damage to the target and 125% to a foe in between.',
     };
   }
   if (id.includes('axe')) {
@@ -2904,7 +2923,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
     name: 'Arc Sweep',
     icon: '⚔️',
     range: 1,
-    summary: 'Sweeping slash hitting your target and up to 2 adjacent foes for 125% damage.',
+    summary: 'Sweeping slash: 125% damage to your target and 110% to up to 2 other adjacent foes.',
   };
 }
 

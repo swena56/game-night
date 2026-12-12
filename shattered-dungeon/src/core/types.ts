@@ -196,6 +196,7 @@ export interface Item {
   maxCharges?: number;
   hasSeal?: boolean;      // Vanguard's Aegis Sigil affixed to armor
   chargeAccum?: number;   // passive recharge accumulator for wands/artifacts
+  surgeApplied?: number;  // Arcane Surge max charges already added to this item (settled to the holder's rank)
   imbuedWand?: string;    // Rune Rod imbued wand templateId
   value: number;
   color: string;

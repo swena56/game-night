@@ -1,6 +1,6 @@
 import { boonRing, getBoon } from '../boons';
 import { resolveHeroAttack } from '../combat';
-import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, talentRank, UNIVERSAL_TALENTS } from '../content';
+import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, ownTalent, talentRank, UNIVERSAL_TALENTS } from '../content';
 import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
 import { chebyshev, getTile, isSolid } from '../fov';
@@ -78,7 +78,7 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const dist = chebyshev(hero.x, hero.y, tx, ty);
   hero.weaponCharges -= 1;
   const weapon = hero.equipment.weapon;
-  const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + talentRank(hero, 'arms_mastery') * 3;
+  const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + ownTalent(hero, 'duelist', 'arms_mastery') * 3;
   const strike = (target: Enemy, mult: number, crit = true) => {
     const outcome = resolveHeroAttack(hero, target, ctx.rng, { surprise: true });
     const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult));
@@ -112,7 +112,7 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
     if (enemy.hp > 0) applyStatus(enemy.statuses, 'paralysis', 2, 1, art.name);
     ctx.log(`🔨 ${art.name} stuns ${enemy.name} for ${dmg} damage!`, 'positive');
   }
-  const parry = talentRank(hero, 'iron_will');
+  const parry = ownTalent(hero, 'duelist', 'iron_will');
   if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);
   if (hero.subclass === 'monk') {
     hero.hp = Math.min(hero.maxHp, hero.hp + 4);
@@ -235,18 +235,38 @@ export function applyPity(floor: DungeonFloor, dryBefore: number, maxDepth: numb
 }
 
 /** Spend a talent point (max rank 3). Arcane Surge also adds a charge to every charged item. The caller recalcs. */
+/**
+ * Arcane Surge gives "+1 Max Charge to all wands" per rank: settle an item to its holder's rank, so wands found,
+ * bought or traded after the talent was taken get it too (and a traded wand doesn't keep someone else's).
+ * Returns the change in max charges.
+ */
+export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number {
+  if (!it.maxCharges || it.templateId === 'spirit_bow') return 0;
+  const want = hero.talents['arcane_surge'] ?? 0;
+  // an item from an older save has no record: its holder's surge was already added the old way
+  if (it.surgeApplied === undefined) {
+    it.surgeApplied = want;
+    return 0;
+  }
+  const delta = want - it.surgeApplied;
+  if (delta === 0) return 0;
+  it.maxCharges = Math.max(1, it.maxCharges + delta);
+  it.surgeApplied = want;
+  it.charges = Math.min(it.maxCharges, it.charges ?? 0);
+  return delta;
+}
+
 export function spendTalent(hero: Hero, talentId: string): boolean {
   if (hero.talentPoints <= 0) return false;
   const cur = hero.talents[talentId] ?? 0;
   if (cur >= 3) return false;
+  // record what older-save wands already carry before the rank goes up, so they still get this rank's charge
+  if (talentId === 'arcane_surge') for (const it of [hero.equipment.weapon, ...hero.inventory]) if (it) settleArcaneSurge(hero, it);
   hero.talents[talentId] = cur + 1;
   hero.talentPoints--;
   if (talentId === 'arcane_surge') {
     for (const it of [hero.equipment.weapon, ...hero.inventory]) {
-      if (it && it.maxCharges && it.templateId !== 'spirit_bow') {
-        it.maxCharges += 1;
-        it.charges = Math.min(it.maxCharges, (it.charges ?? 0) + 1);
-      }
+      if (it && settleArcaneSurge(hero, it) > 0) it.charges = Math.min(it.maxCharges ?? 0, (it.charges ?? 0) + 1);
     }
   }
   return true;
