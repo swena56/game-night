@@ -100,11 +100,12 @@ UI.domino = (() => {
     stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
     stage.addEventListener('wheel', (e) => { if (!gl) return; e.preventDefault(); view3.zoom = clamp(view3.zoom * Math.exp(e.deltaY * 0.0012), 0.3, 1.6); tools(); }, { passive: false });
     stage.addEventListener('contextmenu', (e) => { if (gl) e.preventDefault(); });
+    const occupiedAt = (x, y) => !!V?.pieces?.some((p) => p[0] === x && p[1] === y);   // #1561 for the 3D pick
     stage.addEventListener('click', (e) => {
       if (dragged) { dragged = false; return; }
       if (sandbox && V?.stage === 'build' && !e.target.closest('button, .dm-done, .dm-pv')) {
         // #2160.18 the sandbox: tap to stand a test domino, tap it again to turn it, a third turn takes it away
-        const c = (gl || flat)?.pick?.(e.clientX, e.clientY); if (!c) return;
+        const c = (gl || flat)?.pick?.(e.clientX, e.clientY, occupiedAt); if (!c) return;
         const [x, y] = c; if (x < 0 || y < 0 || x >= V.size || y >= V.size) return;
         const at = sandbox.pieces.findIndex((q) => q[0] === x && q[1] === y);
         if (at >= 0) { const q = sandbox.pieces[at]; if (q[2] === 3) sandbox.pieces.splice(at, 1); else q[2]++; }
@@ -113,7 +114,7 @@ UI.domino = (() => {
         return;
       }
       if (!myTurn() || e.target.closest('button, .dm-done, .dm-pv')) return;
-      const c = (gl || flat)?.pick?.(e.clientX, e.clientY); if (!c) return;
+      const c = (gl || flat)?.pick?.(e.clientX, e.clientY, occupiedAt); if (!c) return;
       const [x, y] = c;
       if (x < 0 || y < 0 || x >= V.size || y >= V.size || !freeCell(x, y)) return;
       if (sel && sel[0] === x && sel[1] === y) axis = (axis + 1) % 4;
@@ -622,18 +623,36 @@ UI.domino = (() => {
     const pv = ghost ? previewSel() : null;
     const taps = myTurn() ? myTaps() : [];
     const recent = V.stage === 'build' ? (V.recent || []) : [];
-    return { V: VS, owner, fall, ring, tp, ghost, taps, recent, focus, slow, idle: false, now, myColor: V.me != null ? colorOf(V.me) : '#fff', colorOf,
+    const air = new Set((V.topple?.airs || []).map((q) => `${q[0]},${q[1]}`));   // #1571 the dominoes a ramp throws
+    return { V: VS, owner, fall, air, ring, tp, ghost, taps, recent, focus, slow, idle: false, now, myColor: V.me != null ? colorOf(V.me) : '#fff', colorOf,
       pvCells: pv?.cells || [], view: view3, drops: seenAt };
   }
 
   // the live tally while it falls: dominoes down and targets reached so far, per player
+  // #1568 incremental: the falls and rings are sorted once per topple and only the new ones are added each frame
+  // (a rewind, or a new table, starts again from zero)
+  let tallyC = null;
   function tally(tp) {
-    const st = new Set(V.starters.map(([x, y]) => `${x},${y}`)), pts = {};
-    for (const [x, y, t, , o] of V.topple.falls) if (t <= tp && !st.has(`${x},${y}`)) for (const s of o) pts[s] = (pts[s] || 0) + 1;
-    for (const [x, y, t, o, cmb] of V.topple.rings) if (t <= tp) for (const s of o) pts[s] = (pts[s] || 0) + V.values[targetAt(x, y)?.[2]] + (V.topple.combo || 0) * ((cmb?.[s] || 1) - 1);
-    return pts;
+    const T = V.topple;
+    if (!tallyC || tallyC.T !== T || tp < tallyC.tp) {
+      tallyC = { T, tp: -Infinity, fi: 0, ri: 0, pts: {},
+        st: new Set(V.starters.map(([x, y]) => `${x},${y}`)),
+        falls: [...T.falls].sort((a, b) => a[2] - b[2]), rings: [...T.rings].sort((a, b) => a[2] - b[2]) };
+    }
+    const c = tallyC, pts = c.pts;
+    while (c.fi < c.falls.length && c.falls[c.fi][2] <= tp) {
+      const [x, y, , , o] = c.falls[c.fi++];
+      if (!c.st.has(`${x},${y}`)) for (const s of o) pts[s] = (pts[s] || 0) + 1;
+    }
+    while (c.ri < c.rings.length && c.rings[c.ri][2] <= tp) {
+      const [x, y, , o, cmb] = c.rings[c.ri++];
+      for (const s of o) pts[s] = (pts[s] || 0) + V.values[targetAt(x, y)?.[2]] + (T.combo || 0) * ((cmb?.[s] || 1) - 1);
+    }
+    c.tp = tp;
+    return { ...pts };
   }
 
+  let clackAt = 0;
   function topple(now) {
     if (!V.topple) return;
     const tp = simNow(now), T = V.topple, fresh = (t) => tp - t < 0.5;
@@ -653,7 +672,9 @@ UI.domino = (() => {
         const c = (chain[s] = (chain[s] || 0) + 1);
         if (c % 10 === 0 && fresh(f[2])) floater(f[0], f[1], `×${c}`, colorOf(s));
       }
-      if (fresh(f[2])) { const c = Math.max(0, ...f[4].map((s) => chain[s] || 0)); SND.clack(clamp((f[0] - V.size / 2) / V.size * 2, -1, 1), c, slowAt(f[2])); }
+      // #1569 one clack per 45 ms: a popper or a multi-starter drops many at once, and stacked clacks clip
+      const tC = performance.now();
+      if (fresh(f[2]) && tC - clackAt > 45) { clackAt = tC; const c = Math.max(0, ...f[4].map((s) => chain[s] || 0)); SND.clack(clamp((f[0] - V.size / 2) / V.size * 2, -1, 1), c, slowAt(f[2])); }
     }
     for (const [x, y, t, o, cmb] of T.rings) {
       const k = `${x},${y}`; if (t > tp || rung.has(k)) continue;
@@ -1042,6 +1063,8 @@ UI.domino = (() => {
     const ghost = new T.Group(); const ghostBody = new T.Mesh(domGeo, ghostMat); ghostBody.position.set(0, DH / 2, 0); ghost.add(ghostBody);
     const ghostArrow = new T.Mesh(new T.ConeGeometry(0.1, 0.3, 8), ghostMat); ghostArrow.rotation.z = -Math.PI / 2; ghostArrow.position.set(0.4, 0.05, 0); ghost.add(ghostArrow);
     const ghostArrow2 = ghostArrow.clone(); ghostArrow2.rotation.z = Math.PI / 2; ghostArrow2.position.x = -0.4; ghost.add(ghostArrow2);
+    // #1559 a Split domino's ghost forks 45° either side of its front (the two paths it really takes)
+    const splitArrows = [-1, 1].map((sg) => { const grp = new T.Group(), c = new T.Mesh(new T.ConeGeometry(0.1, 0.3, 8), ghostMat); c.rotation.z = -Math.PI / 2; c.position.set(0.4, 0.05, 0); grp.add(c); grp.rotation.y = sg * Math.PI / 4; grp.visible = false; ghost.add(grp); return grp; });
     const selRing = new T.Mesh(new T.RingGeometry(0.42, 0.5, 4, 1, Math.PI / 4), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })); selRing.rotation.x = -Math.PI / 2; selRing.position.y = 0.01;
     ghost.add(selRing); ghost.visible = false; scene3.add(ghost);
     // the last few dominoes stood up: a soft square outline so you see what the last player did
@@ -1071,6 +1094,8 @@ UI.domino = (() => {
         const f = sc.fall?.get(k);
         const dir = f ? f.d : d0 ?? ax;
         d.g.position.copy(W(x, y)); d.g.rotation.y = dir * Math.PI / 4;
+        // #1571 a domino a ramp throws (two squares past it) rises in a leap arc as it falls, not a flat tip
+        if (f && sc.air?.has(k)) d.g.position.y = Math.sin(Math.PI * Math.min(1, f.u)) * 0.3;
         d.pivot.position.x = kindD === 'block' ? 0 : DT / 2;
         const u = f ? f.u : 0, ease = u * u * (3 - 2 * u);
         d.pivot.rotation.z = kindD === 'block' ? 0 : -ease * (dir % 2 ? 1.25 : 1.2);
@@ -1097,7 +1122,7 @@ UI.domino = (() => {
             if (sp.visible) { const v = sp.userData.v; sp.position.set(v.x * s, Math.max(0.04, 0.4 + v.y * s - 4.9 * s * s), v.z * s); sp.scale.setScalar(1.4 - s); }
           }
         }
-        else t.parts.forEach((c) => { if (!c.userData.home) { c.visible = !r || u <= 0; return; } if (r && sc.tp >= r.t) { const s = Math.min(1.5, sc.tp - r.t); c.position.copy(c.userData.home).addScaledVector(c.userData.v, s); c.position.y = Math.max(0.1, c.userData.home.y + c.userData.v.y * s - 4.9 * s * s); c.rotation.set(s * 6, 0, s * 4); } else { c.position.copy(c.userData.home); c.rotation.set(0, 0, 0); } });
+        else t.parts.forEach((c) => { if (!c.userData.home) { c.visible = !r || u <= 0; return; } if (r && sc.tp >= r.t) { const s = Math.min(1.5, sc.tp - r.t); c.position.copy(c.userData.home).addScaledVector(c.userData.v, s); c.position.y = Math.max(0.05, c.userData.home.y + c.userData.v.y * s - 4.9 * s * s); c.rotation.set(s * 6, 0, s * 4);  /* #1570 the floor is the felt now (was 0.1, a hover) */ } else { c.position.copy(c.userData.home); c.rotation.set(0, 0, 0); } });
       }
       // reach tiles (build) or the toppled path tinted by owner (topple)
       let n = 0;
@@ -1128,7 +1153,8 @@ UI.domino = (() => {
       ghost.visible = !!gh;
       if (gh) {
         ghost.position.copy(W(gh.x, gh.y)); ghost.rotation.y = gh.axis * Math.PI / 4;
-        ghostBody.visible = gh.kind !== 'block'; ghostArrow.visible = ghostArrow2.visible = gh.kind !== 'block';
+        ghostBody.visible = gh.kind !== 'block'; const forked = gh.kind === 'split';
+        ghostArrow.visible = ghostArrow2.visible = gh.kind !== 'block' && !forked; splitArrows.forEach((a) => { a.visible = forked; });
         ghostMat.color.set(gh.kind === 'pirate' ? 0x333333 : sc.myColor); ghostMat.opacity = 0.45 + 0.15 * Math.sin(now / 200);
       }
       // the camera: the whole table, tilted toward you; it fits a narrow phone. #175: in a topple it follows the
@@ -1160,11 +1186,14 @@ UI.domino = (() => {
         if (v.z > 1) return null;
         return [(v.x + 1) / 2 * r.width + r.left - sr.left, (1 - v.y) / 2 * r.height + r.top - sr.top];
       },
-      pick(cx, cy) {
+      pick(cx, cy, occupied) {
         const r = canvas.getBoundingClientRect();
         ray.setFromCamera({ x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 }, camera);
-        if (!ray.ray.intersectPlane(plane, hit)) return null;
-        return [Math.round(hit.x + mid), Math.round(mid - hit.z)];
+        const cellAt = (h) => { plane.constant = -h; if (!ray.ray.intersectPlane(plane, hit)) return null; return [Math.round(hit.x + mid), Math.round(mid - hit.z)]; };
+        // #1561 a tap on a standing domino's face lands on its own cell: the ray is also tried at the domino's height
+        const up = cellAt(0.8);
+        if (up && occupied?.(up[0], up[1])) return up;
+        return cellAt(0);
       },
       dispose() {
         stg.dispose();

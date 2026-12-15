@@ -416,11 +416,13 @@ class Domino(Game):
     def extras(self, free, taken):
         """#2160: a ⤵ switch and a 🌉 bridge on every table, a spinning gate, the ①②③ sequence and the hidden 🎁."""
         rng, N = self.rng, self.size
+        def mouth_clear(c):   # #1566 nothing beside a gate or ramp: its entry and exit squares stay open
+            return all(self.targets.get((c[0] + dx, c[1] + dy), {}).get("kind") not in ("gate", "ramp") for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
         def spot():
             for gap in (2, 1):            # a crowded table: anywhere free will do
                 for _ in range(200):
                     c = (rng.randrange(2, N - 2), rng.randrange(2, N - 2))
-                    if free(c, gap):
+                    if free(c, gap) and mouth_clear(c):
                         return c
             return None
         for kind in ("switch", "bridge"):
@@ -564,6 +566,8 @@ class Domino(Game):
             raise GameError("You've used your split domino.")
         if kind == "pirate" and not self.pirate[i]:
             raise GameError("You've used your pirate domino this table.")
+        if kind == "pirate" and (x, y) in self.candidates(i, None)[0]:   # #1562 never in your own run's path
+            raise GameError("A pirate goes in a rival's path, not your own.")
         if kind == "slow" and not getattr(self, "slow", [0] * len(self.seats))[i]:
             raise GameError("You've used your slow dominoes this table.")
         self.place(i, x, y, axis, kind)
@@ -784,6 +788,13 @@ class Domino(Game):
 
     def after_topple(self):
         r = self.room
+        if getattr(self, "leave_pending", False):   # #1567 someone left mid-topple: end it now that the playback is over
+            self.leave_pending = False
+            left = r.contenders()
+            if len(left) == 1 and r.phase == "playing":
+                return r.finish(left[0], f"🏳️ Everyone else left — {left[0].name} wins!")
+            if not left:
+                return r.finish(None, "Everyone left.")
         here = [i for i in range(len(self.seats)) if self.present(i)]
         if not here:
             return r.finish(None, "Everyone left.")
@@ -833,6 +844,10 @@ class Domino(Game):
         p.eliminated = True
         r.add_log(f"{p.name} left the table.")
         left = r.contenders()
+        if (len(left) == 1 and r.phase == "playing") or not left:
+            if self.stage == "topple":   # #1567 the table is still falling: the win waits for the playback to end
+                self.leave_pending = True
+                return
         if len(left) == 1 and r.phase == "playing":
             return r.finish(left[0], f"🏳️ Everyone else left — {left[0].name} wins!")
         if not left:
@@ -991,7 +1006,7 @@ class Domino(Game):
 
     def options(self, i, level, pieces):
         """[(value, (x, y, axis, kind), pieces after)] for every placement worth a look, on the table `pieces`."""
-        rng = random
+        rng = self.rng   # #1564 the room's rng, not the global one
         n = len(self.seats)
         ends = topple(self.size, pieces, self.targets, self.starters)[2]
         free = lambda c: self.cell_free(c) and c not in pieces
@@ -1036,8 +1051,8 @@ class Domino(Game):
             free = [(x, y) for x in range(self.size) for y in range(self.size) if self.cell_free((x, y))]
             if not free:
                 return -1, -1, 0, ""
-            c = random.choice(free)
-            return c[0], c[1], random.randrange(4), "domino"
+            c = self.rng.choice(free)   # #1564 the room's rng, so a table replays the same
+            return c[0], c[1], self.rng.randrange(4), "domino"
         if level == "hard" and self.placed < PER_TURN - 1:
             # look one domino further: the best pair beats the best single
             opts.sort(key=lambda o: -o[0])

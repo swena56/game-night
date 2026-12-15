@@ -294,7 +294,8 @@ UI.sumo = (() => {
     } else if (kind === 'f') {
       snd.play(a[0] === i ? 'fallMe' : 'fall');
       // #2168.10 who sent it over
-      if (a[1] != null && a[1] >= 0 && a[1] !== a[0]) showFlash(`💥 ${nameOf(a[1])} knocks ${nameOf(a[0])} off!`, 1500);
+      // #1354 the knocker gets their own credit banner
+      if (a[1] != null && a[1] >= 0 && a[1] !== a[0]) showFlash(a[1] === i ? `💥 You knocked ${nameOf(a[0])} off!` : `💥 ${nameOf(a[1])} knocks ${nameOf(a[0])} off!`, 1500);
       if (a[0] === i) buzz([80, 50, 160]);
       gl?.fall(a[0]);
       falls = falls.filter((t) => now - t < 1200); falls.push(now);

@@ -4,6 +4,9 @@ UI.chess = (() => {
   let pre = null, preSel = null, arrowFit = null;
   let S, ctx, boardEl, sel = null, promo = null, shownLast, view3d = null, slide = null, clockTimer = 0, clockAt = 0, shownTaken = null, shownW = 0;
   // #808: stepping through the game (the board after `viewPly` moves; null = the live board) and the move to point at
+  let lastSent = 0;
+  // #1556 a double tap or a repeated premove sends one move: a second send within 400 ms is dropped
+  const sendMove = (move) => { const t = performance.now(); if (t - lastSent < 400) return false; lastSent = t; ctx.quiet(ctx.act('move', { move })); return true; };
   let viewPly = null, viewArrow = null, shown = null, keyFn = null, drag = null, noClick = 0, lowTick = -1;
   let prePromo = 'Q';   // #817: what a premoved pawn promotes to
   const want3d = () => { try { return localStorage.getItem('chess.view') !== '2d'; } catch { return true; } };
@@ -16,14 +19,14 @@ UI.chess = (() => {
     sel = null; promo = null; pre = null; preSel = null; shownLast = undefined; slide = null; shownTaken = null; shownW = 0;
     viewPly = null; viewArrow = null; drag = null; lowTick = -1;
     main.innerHTML = `<div id="chClock" class="ch-clocks" hidden></div><div id="chBal" class="ch-bal" aria-hidden="true"><i></i></div><div id="chMat" class="ch-mat"></div><div class="chess-wrap"><div class="chessboard"></div>
-      <svg id="chArrow" class="ch-arrow" viewBox="0 0 8 8" aria-hidden="true"><defs><marker id="chHead" viewBox="0 0 4 4" refX="2" refY="2" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0 0 L4 2 L0 4 z"/></marker></defs><line marker-end="url(#chHead)"/></svg><div class="chess3d" id="ch3d" hidden></div></div>`;
+      <svg id="chArrow" class="ch-arrow" viewBox="0 0 8 8" aria-hidden="true"><defs><marker id="chHead" viewBox="0 0 4 4" refX="2" refY="2" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0 0 L4 2 L0 4 z"/></marker></defs><line marker-end="url(#chHead)"/></svg><div class="chess3d" id="ch3d" hidden></div><div id="chPromo" class="ch-promo" hidden></div></div>`;  // #1544 the picker covers the board
+
     side.innerHTML = `<div class="panel">
       <div id="chStatus" class="seat-row"></div>
       <div id="chTaken" class="taken"></div>
       <div id="chNav" class="row ch-nav" hidden></div>
       <ol id="chMoves" class="ch-moves"></ol>
       <div id="chReview" class="ch-review" hidden></div>
-      <div id="chPromo" class="row promo" hidden></div>
       <div id="chDraw" class="row"></div>
       <div id="chUndo" class="row"></div>
       <div class="row" id="chConfirmRow" hidden><button id="chConfirm" class="primary">✅ Confirm move</button><button id="chCancel" class="ghost-btn">✕</button></div>
@@ -87,7 +90,7 @@ UI.chess = (() => {
     clockTimer = setInterval(tickClock, 200);
     $('chConfirmOpt').checked = confirmOn();
     $('chConfirmOpt').onchange = (e) => { try { localStorage.setItem('chess.confirm', e.target.checked ? '1' : '0'); } catch {} };
-    $('chConfirm').onclick = () => { const m = pending; pending = null; if (m && ctx.myTurn) ctx.quiet(ctx.act('move', { move: m })); ctx.rerender(); };
+    $('chConfirm').onclick = () => { const m = pending; pending = null; if (m && ctx.myTurn) sendMove(m); ctx.rerender(); };
     $('chCancel').onclick = () => { pending = null; ctx.rerender(); };
     $('chResign').onclick = async () => (await ctx.ask('Resign this game?', { ok: '🏳️ Resign', danger: true })) && ctx.quiet(ctx.act('resign'));
   }
@@ -107,7 +110,7 @@ UI.chess = (() => {
       pre = null;
       if (hits.length) {  // a premoved pawn promotes to a queen
         const m = hits.find((x) => !x[4] || x[4] === prePromo) ?? hits[0];
-        setTimeout(() => ctx.quiet(ctx.act('move', { move: m })), 0);
+        setTimeout(() => sendMove(m), 0);
       } else ctx.toast('Premove cancelled: it isn\'t legal now.');
     }
     // #808: back to the live board when it's your move; otherwise the chosen position, read-only
@@ -161,9 +164,16 @@ UI.chess = (() => {
     sync3d();
     drawArrow(viewArrow || shown.last);
     // big moments: check (the king's square pulses) and the end of the game
-    if (animate && ch.check && S.phase === 'playing') { Kit.callout('Check!', ch.turnColor === ch.me ? 'bad' : 'gold', { ms: 900 }); ctx.sfx('rise'); }
-    if (castled) { Kit.callout('🏰 Castled', 'cool', { ms: 900 }); ctx.sfx('sweep'); }
-    if (promoted) { Kit.callout(`♛ Promoted to a ${NAME[ch.board[ch.last[2]][ch.last[3]][1]]}!`, 'gold', { ms: 1200 }); ctx.sfx('tag'); }
+    // #1546 one callout and one sound per move: a check that also promotes or castles shows both, not the last one alone
+    const moments = [];
+    if (animate && ch.check && S.phase === 'playing') moments.push({ text: 'Check!', tone: ch.turnColor === ch.me ? 'bad' : 'gold', sfx: 'rise' });
+    if (castled) moments.push({ text: '🏰 Castled', tone: 'cool', sfx: 'sweep' });
+    if (promoted) moments.push({ text: `♛ Promoted to a ${NAME[ch.board[ch.last[2]][ch.last[3]][1]]}!`, tone: 'gold', sfx: 'tag' });
+    if (moments.length) {
+      const last = moments[moments.length - 1];
+      Kit.callout(moments.map((m) => m.text).join(' · '), last.tone, { ms: promoted ? 1200 : 900 });
+      ctx.sfx(last.sfx);
+    }
     if (animate && !castled && !promoted && !(ch.check && S.phase === 'playing')) ctx.sfx(victim ? 'capture' : 'place');   // #807
     if (S.phase === 'over' && animate && ch.hill && !ch.check && S.winner) Kit.callout('👑 King of the Hill!', S.winner === S.me.id ? 'gold' : 'bad', { sound: S.winner === S.me.id ? 'fanfare' : 'thud', ms: 1800 });
     if (S.phase === 'over' && animate && ch.checks && S.winner && ch.checks.w + ch.checks.b && Math.max(ch.checks.w, ch.checks.b) >= 3) Kit.callout('3️⃣ Third check!', S.winner === S.me.id ? 'gold' : 'bad', { sound: S.winner === S.me.id ? 'fanfare' : 'thud', ms: 1800 });
@@ -187,7 +197,9 @@ UI.chess = (() => {
     // captured material, most valuable first, and who is ahead (+N in pawns)
     const VAL = { Q: 9, R: 5, B: 3, N: 3, P: 1, K: 0 };
     const worth = (color) => ch.captured[color].reduce((t, k) => t + VAL[k], 0);
-    const lead = worth('b') - worth('w');  // white's lead: black pieces taken minus white pieces taken
+    // #1539 the lead comes from the pieces still on the board, so a promotion (pawn to queen or rook) counts too
+    const onBoard = (color) => (ch.board || []).flat().reduce((t, c) => (c && c[0] === color ? t + (VAL[c[1]] || 0) : t), 0);
+    const lead = ch.board ? onBoard('w') - onBoard('b') : worth('b') - worth('w');  // white's lead, in points
     const tray = (label, color, plus) => {
       const row = ctx.el('div', 'taken-row', label + ' ');
       const ks = [...ch.captured[color]].sort((a, b) => VAL[b] - VAL[a]);
@@ -215,9 +227,11 @@ UI.chess = (() => {
     const canBrowse = played.length === sans.length;
     for (let i = 0; i < sans.length; i += 2) {
       const li = ctx.el('li', '');
+      li.append(ctx.el('span', 'ch-no', `${i / 2 + 1}.`));   // #1557 the move number, always shown
       for (const k of [i, i + 1]) {
         if (k >= sans.length) break;
-        const b = ctx.el(canBrowse ? 'button' : 'span', 'ch-mv' + (viewPly === k + 1 ? ' on' : ''), sans[k]);
+        // #1557 the latest half-move stands out (a bright mark, not only the list's end)
+        const b = ctx.el(canBrowse ? 'button' : 'span', 'ch-mv' + (viewPly === k + 1 ? ' on' : '') + (k === sans.length - 1 && viewPly == null ? ' latest' : ''), sans[k]);
         if (canBrowse) { b.type = 'button'; b.onclick = () => browse(k + 1); }
         li.append(b);
       }
@@ -255,7 +269,7 @@ UI.chess = (() => {
     if (promo) for (const k of 'QRBN') {
       const b = ctx.el('button', 'piece-btn');
       b.append(ctx.el('span', `piece ${ch.me || 'w'} p${k}`, GLYPH[k] + TEXT));
-      b.onclick = () => { const m = [...promo, k]; promo = null; sel = null; ctx.quiet(ctx.act('move', { move: m })); };
+      b.onclick = () => { const m = [...promo, k]; promo = null; sel = null; sendMove(m); };
       pr.append(b);
     }
     const dr = $('chDraw'); dr.innerHTML = '';
@@ -341,7 +355,9 @@ UI.chess = (() => {
       const [r, c] = rc(i), p = (shown || S.chess).board[r][c];
       if (p) list.push({ i, color: p[0], kind: p[1] });
     });
-    gl.sync(list, [...boardEl.children], flip() ? 'b' : 'w', s);
+    const arr = viewArrow || (shown || S.chess).last;   // #1547 the same last move the 2D arrow shows
+    const arrow = arr ? { from: disp(arr[0], arr[1]), to: disp(arr[2], arr[3]) } : null;
+    gl.sync(list, [...boardEl.children], flip() ? 'b' : 'w', s, arrow);
   }
 
   function unmount() {
@@ -415,20 +431,26 @@ UI.chess = (() => {
     box.hidden = !times;
     if (!times) return;
     const since = (performance.now() - clockAt) / 1000, running = S.phase === 'playing' && !S.paused ? S.turn : null;
-    box.innerHTML = '';
     // the opponent's clock first, then mine (Black, then White when watching)
     const order = ch.me === 'b' ? [...ch.seats] : [...ch.seats].reverse();
-    for (const pid of order) {
+    // #1545 the two rows are updated in place each tick (text and class), not rebuilt, so nothing flickers or loses a click
+    if (box.children.length !== order.length) box.innerHTML = '';
+    order.forEach((pid, idx) => {
       const p = ctx.player(pid);
       const t = times[pid] + (pid === running ? (ch.clock ? -since : since) : 0);
-      const row = ctx.el('div', 'ch-clock' + (pid === running ? ' on' : '') + (ch.clock && pid === running && t < 20 ? ' low' : ''));
+      const cls = 'ch-clock' + (pid === running ? ' on' : '') + (ch.clock && pid === running && t < 20 ? ' low' : '');
       if (ch.clock && pid === running && pid === S.me?.id && t < 10 && t > 0) {   // #810: your last ten seconds tick
         const sec = Math.ceil(t);
         if (sec !== lowTick) { lowTick = sec; ctx.sfx(sec <= 3 ? 'tickfast' : 'tick'); }
       }
-      row.append(ctx.el('span', '', `${ch.seats[0] === pid ? '♔' : '♚'} ${p?.name ?? '?'}${ch.inc ? ` · +${ch.inc}s` : ''}`), ctx.el('b', '', ch.clock ? fmt(t) : `⏱ ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`));
-      box.append(row);
-    }
+      const label = `${ch.seats[0] === pid ? '♔' : '♚'} ${p?.name ?? '?'}${ch.inc ? ` · +${ch.inc}s` : ''}`;
+      const time = ch.clock ? fmt(t) : `⏱ ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      let row = box.children[idx];
+      if (!row) { row = ctx.el('div', cls); row.append(ctx.el('span', '', label), ctx.el('b', '', time)); box.append(row); }
+      if (row.className !== cls) row.className = cls;
+      if (row.firstChild.textContent !== label) row.firstChild.textContent = label;
+      if (row.lastChild.textContent !== time) row.lastChild.textContent = time;
+    });
   }
 
   let pending = null;   // #2189.11 a move waiting for confirmation
@@ -446,7 +468,7 @@ UI.chess = (() => {
       if (hits.length === 1) {
         // #2189.11 an optional second tap to confirm (touchscreens): the move waits on the 'Confirm' button
         if (confirmOn()) { pending = hits[0]; sel = null; return ctx.rerender(); }
-        sel = null; ctx.quiet(ctx.act('move', { move: hits[0] })); return ctx.rerender();
+        sel = null; sendMove(hits[0]); return ctx.rerender();
       }
     }
     sel = moves.some((m) => m[0] === r && m[1] === c) ? [r, c] : null;

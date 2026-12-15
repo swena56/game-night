@@ -56,7 +56,8 @@ UI.tops = (() => {
       if (!drag) return;
       // #1404 a quick tap dashes, but not a thumb being put back down just after steering
       const nowT = performance.now();
-      if (e.type === 'pointerup' && !drag.moved && nowT - drag.at < 240 && nowT - drag.at > 0 && drag.at - dragEnd > 350) press();
+      // #1409 a stage tap dashes only; during the launch countdown the launch is the 🚀 button or Space
+      if (e.type === 'pointerup' && !drag.moved && nowT - drag.at < 240 && nowT - drag.at > 0 && drag.at - dragEnd > 350 && snap?.st !== 'launch') press();
       if (drag.moved) dragEnd = nowT;
       drag = null; $('tpStick').hidden = true;
       setStick(0, 0, true);

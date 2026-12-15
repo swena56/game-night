@@ -573,6 +573,8 @@ class HiddenBanner(Game):
         for other in self.board.values():   # pieces already seen are spoken for
             if other["seat"] == foe and (other["known"] or other["id"] in peeked):
                 left[other["k"]] -= 1
+            elif other["seat"] == foe and other["far"]:
+                left["C"] -= 1   # #1479 a far runner is a Scout too (belief() says so), so one fewer hidden Scout
         if pc["moved"]:
             left = {k: n for k, n in left.items() if mobile(k)}
         elif sharp and "B" in left and left["B"] > 0:

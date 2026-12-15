@@ -223,7 +223,8 @@ UI.brickblitz = (() => {
     f.left--; f.chain++; f.bestChain = Math.max(f.bestChain, f.chain);
     if (br.kind === 'r' && !br.regrown && !fire && f.left > 0) br.regrowAt = now() + 4.5;
     const multi = f.balls.filter((b) => !b.stuck).length >= 2;
-    const gain = pts(f.level, f.chain) * (inFinale() ? 2 : 1) + (multi ? 5 * f.level : 0); f.score += gain;
+    // #1524 the slow ball pays +25% per brick, so the slower pace is a trade, not a penalty
+    const gain = Math.round(pts(f.level, f.chain) * (active(f, 'slow') ? 1.25 : 1)) * (inFinale() ? 2 : 1) + (multi ? 5 * f.level : 0); f.score += gain;
     // #2162.16 a multiball chain sounds (and pops) its own way
     // #1534 one brick sound per 45 ms: a fireball clearing a row in one frame would otherwise clip
     const tS = performance.now(), loud = tS - (f.sfxAt || 0) > 45;

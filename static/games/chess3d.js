@@ -62,7 +62,23 @@ const Chess3D = (() => {
     const kinds = buildKinds(T);
     // a dark rim round each white piece: the same shape, a little fatter, drawn inside-out
     const rim = new T.MeshBasicMaterial({ color: 0x2a170a, side: T.BackSide });
+    const warmRim = new T.MeshBasicMaterial({ color: 0x9a6a3a, side: T.BackSide });  // #1541 a warm edge on the black pieces, so their outline reads on dark squares
     const pieces = new T.Group(); scene.add(pieces);
+    // #1547 the last move as a flat arrow on the board (the 2D board draws its own over the squares)
+    const arrowMat = new T.MeshBasicMaterial({ color: 0x7dffa0, transparent: true, opacity: 0.8, depthWrite: false });
+    const arrowG = new T.Group(), arrowShaft = new T.Mesh(new T.BoxGeometry(0.12, 0.02, 1), arrowMat), arrowHead = new T.Mesh(new T.ConeGeometry(0.24, 0.42, 14), arrowMat);
+    arrowHead.rotation.x = Math.PI / 2; arrowG.add(arrowShaft, arrowHead); arrowG.visible = false; arrowG.renderOrder = 2; scene.add(arrowG);
+    // #1548 a red halo under a checked king, breathing while the check stands
+    const haloMat = new T.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.7, depthWrite: false });
+    const haloGeo = new T.RingGeometry(0.4, 0.56, 40), halo = new T.Mesh(haloGeo, haloMat);
+    halo.rotation.x = -Math.PI / 2; halo.renderOrder = 1; halo.visible = false; scene.add(halo);
+    function setArrow(from, to) {
+      if (from == null || to == null || from === to || !tiles[from] || !tiles[to]) { arrowG.visible = false; return; }
+      const a = tiles[from].position, b = tiles[to].position, dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz);
+      arrowG.position.set(a.x, 0.04, a.z); arrowG.rotation.y = Math.atan2(dx, dz);
+      arrowShaft.scale.z = Math.max(0.05, L - 0.42); arrowShaft.position.z = (L - 0.42) / 2;
+      arrowHead.position.z = L - 0.21; arrowG.visible = true;
+    }
     function makePiece(color, kind) {
       const g = new T.Group();
       for (const geo of kinds[kind]) {
@@ -70,7 +86,11 @@ const Chess3D = (() => {
         if (color === 'w') {
           geo.boundingBox || geo.computeBoundingBox();
           const c = geo.boundingBox.getCenter(new T.Vector3()), o = new T.Mesh(geo, rim), k = 1.11;
-          o.scale.set(k, 1.03, k); o.position.set(c.x * (1 - k), c.y * -0.03, c.z * (1 - k)); g.add(o);
+          o.scale.set(k, 1.03, k); o.position.set(c.x * (1 - k), c.y * -0.03, c.z * (1 - k)); o.raycast = () => {}; g.add(o);  // #1540 visual only: taps go to the square beneath
+        } else {
+          geo.boundingBox || geo.computeBoundingBox();
+          const c = geo.boundingBox.getCenter(new T.Vector3()), o = new T.Mesh(geo, warmRim), k = 1.04;
+          o.scale.set(k, 1.02, k); o.position.set(c.x * (1 - k), c.y * -0.02, c.z * (1 - k)); o.raycast = () => {}; g.add(o);
         }
       }
       g.userData.key = color + kind;
@@ -85,7 +105,7 @@ const Chess3D = (() => {
     function place() {
       pitch = clamp(pitch, 0.3, 1.5); dist = clamp(dist, 6, 22);
       tx = clamp(tx, -4.5, 4.5); tz = clamp(tz, -4.5, 4.5);
-      const ox = tx + Math.sin(yaw) * 0.5, oz = tz + Math.cos(yaw) * 0.5;
+      const ox = tx, oz = tz;  // #1543 the orbit turns about the pan centre, not a point nudged toward the viewer
       camera.position.set(ox + Math.sin(yaw) * dist * Math.cos(pitch), -0.4 + dist * Math.sin(pitch), oz + Math.cos(yaw) * dist * Math.cos(pitch));
       camera.lookAt(ox, -0.4, oz);
     }
@@ -116,14 +136,16 @@ const Chess3D = (() => {
             a.mesh.traverse((o) => { if (o.material?.transparent) o.material.opacity = 1 - e; });
             if (t >= 1) { pieces.remove(a.mesh); a.mesh.traverse((o) => { if (o.material?.userData?.own) o.material.dispose(); }); }
           } else {
-            a.mesh.position.set(a.from.x + (a.to.x - a.from.x) * e, a.lift * Math.sin(Math.PI * t), a.from.z + (a.to.z - a.from.z) * e);
+            const lift = a.lift * Math.sin(Math.PI * Math.max(0, Math.min(1, t)));  // #1542 never below the board
+            a.mesh.position.set(a.from.x + (a.to.x - a.from.x) * e, Math.max(0, lift), a.from.z + (a.to.z - a.from.z) * e);
           }
           return t < 1;
         });
         shadows = true; dirty = true;
       }
+      if (halo.visible) { haloMat.opacity = 0.45 + 0.35 * Math.sin(now / 180); dirty = true; }
       if (dirty) { place(); if (shadows) { stg.relight(); shadows = false; } renderer.render(scene, camera); dirty = false; }
-      if (anims.length) kick();
+      if (anims.length || halo.visible) kick();
     }
     const kick = () => { if (!raf) raf = requestAnimationFrame(frameLoop); };
 
@@ -229,7 +251,11 @@ const Chess3D = (() => {
     /** pieces: [{i, color, kind}], squares: the 2D board's square elements, slide: {from, to} display indices or null.
      *  Meshes are kept between calls (#801): a piece that stays put is untouched, one that moved slides (the castling
      *  rook with its king), and a captured one fades out under the capturer (#802). */
-    function sync(list, squares, bottom, slide) {
+    function sync(list, squares, bottom, slide, arrow) {
+      setArrow(arrow?.from, arrow?.to);
+      const ck = squares.findIndex((sq) => sq.classList.contains('check'));
+      halo.visible = ck >= 0 && !!tiles[ck];
+      if (halo.visible) halo.position.set(tiles[ck].position.x, 0.035, tiles[ck].position.z);
       buildLabels(bottom);
       const old = new Map(pieces.children.filter((g) => !g.userData.dying).map((g) => [g.userData.i, g]));
       const next = new Map(list.map((p) => [p.i, p]));
@@ -253,7 +279,8 @@ const Chess3D = (() => {
         if (g && g.userData.key !== p.color + p.kind) { pieces.remove(g); g = null; }   // promoted: a new piece
         if (g) {
           const f = tiles[g.userData.i].position;
-          if (slide) moves.push({ mesh: g, from: { x: f.x, z: f.z }, to: { x: t.x, z: t.z }, lift: p.kind === 'N' ? 0.9 : 0.25, start: now, dur: 380 });
+          // #1542 the slide starts at its square's height: no stale height from an earlier lift, no frame below the board
+          if (slide) { g.position.set(f.x, 0, f.z); moves.push({ mesh: g, from: { x: f.x, z: f.z }, to: { x: t.x, z: t.z }, lift: p.kind === 'N' ? 0.9 : 0.25, start: now, dur: 380 }); }
           else g.position.set(t.x, 0, t.z);
         } else {
           g = makePiece(p.color, p.kind); g.position.set(t.x, 0, t.z); pieces.add(g);
@@ -298,7 +325,7 @@ const Chess3D = (() => {
       const seen = new Set(), free = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose(); } };
       scene.traverse((o) => { free(o.geometry); [].concat(o.material || []).forEach(free); });
       Object.values(kinds).flat().forEach(free);
-      [tileGeo, dotGeo, dotMat, ringGeo, ringMat, labelGeo, rim, mats.w, mats.b, ...Object.values(labelMats), ...Object.values(texes)].forEach(free);
+      [tileGeo, dotGeo, dotMat, ringGeo, ringMat, labelGeo, rim, warmRim, arrowMat, arrowShaft.geometry, arrowHead.geometry, haloMat, haloGeo, mats.w, mats.b, ...Object.values(labelMats), ...Object.values(texes)].forEach(free);
       stg.dispose(); renderer.dispose(); el.remove(); pad.remove();
     }
     return { sync, dispose, key };

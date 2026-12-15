@@ -28,6 +28,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
     tickShake() {}, shake() {},
   };
   w.UI = {};
+  w.eval(read('static/kit.js') + '\nwindow.Kit = Kit;');   // the shared Kit helpers (Kit.fit) the landscape stage uses
   w.eval(read('static/games/domino.js'));
   const ui = w.UI.domino;
   const players = new Map(D.players.map((p) => [p.id, p]));
