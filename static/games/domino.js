@@ -714,6 +714,8 @@ UI.domino = (() => {
     if (!$('dmStage')) { raf = 0; return; }
     raf = requestAnimationFrame(loop);
     if (!V) return;
+    // #1572 a new table with another theme gets its own look: rebuild the 3D table once
+    if (gl && V.themeKey && gl.themeKey && gl.themeKey !== V.themeKey) { gl.dispose(); gl = make3d($('dmStage')); }
     const dtl = lastLoop ? Math.min(250, now - lastLoop) : 16; lastLoop = now;
     if (replay) {
       // a saved topple plays through the same code with its own table swapped in
@@ -808,8 +810,16 @@ UI.domino = (() => {
   }
 
   // ---------- three.js: square (x, y) sits at world (x - mid, 0, mid - y); +y on the table runs away from you
+  // #1572 each table theme has its own wood, sky and light (the table's theme key comes from the server)
+  const THEME_LOOK = {
+    classic: { wood: '#6a4024', hemi: [0xfff1dd, 0x3a2a1a, 0.6], key: 0xfff0d8, sky: { top: 0x2a1c14, horizon: 0x4a3426, bottom: 0x1a120c } },
+    fireworks: { wood: '#3e2618', hemi: [0x9fb0ff, 0x1a1830, 0.5], key: 0xd8e0ff, sky: { top: 0x070a24, horizon: 0x1d2350, bottom: 0x05060f } },
+    skate: { wood: '#7a6650', hemi: [0xe8f0ff, 0x2c3a44, 0.65], key: 0xf2f6ff, sky: { top: 0x1b2a36, horizon: 0x3a5260, bottom: 0x0e161d } },
+    temple: { wood: '#8c5c32', hemi: [0xffe2b0, 0x4a2c14, 0.6], key: 0xffd9a0, sky: { top: 0x3b2412, horizon: 0x8a5a2e, bottom: 0x221208 } },
+  };
   function make3d(stage) {
     const T = window.THREE;
+    const look = THEME_LOOK[V.themeKey] || THEME_LOOK.classic;
     const renderer = GL3.renderer({}, { onLost: () => GL3.revive(stage, { build: () => { gl?.dispose(); gl = null; return (gl = make3d(stage)); }, flat: () => { flat ||= make2d(stage); }, unflat: () => { flat?.dispose?.(); flat = null; } }) });
     if (!renderer) return null;
     const canvas = renderer.domElement;
@@ -817,9 +827,9 @@ UI.domino = (() => {
     const scene3 = new T.Scene();
     const camera = new T.PerspectiveCamera(42, 1, 0.1, 200);
     const stg = GL3.stage(renderer, scene3, {
-      exposure: 1.05, hemi: [0xfff1dd, 0x3a2a1a, 0.6], env: true,
-      key: { color: 0xfff0d8, i: 1.3, pos: [-5, 14, 7], area: 12, near: 2, far: 40, map: 2048 },
-      sky: { top: 0x2a1c14, horizon: 0x4a3426, bottom: 0x1a120c, radius: 90, band: 0.1 },
+      exposure: 1.05, hemi: look.hemi, env: true,
+      key: { color: look.key, i: 1.3, pos: [-5, 14, 7], area: 12, near: 2, far: 40, map: 2048 },
+      sky: { ...look.sky, radius: 90, band: 0.1 },
     });
     const low = stg.low;
     const tex = (w, h, paint) => {
@@ -831,7 +841,7 @@ UI.domino = (() => {
     let N = V.size, mid = (N - 1) / 2;
     const W = (x, y, h = 0) => new T.Vector3(x - mid, h, mid - y);
     // the table: a wooden top with a felt playing area marked in squares
-    const woodTex = tex(512, 512, (g, w, h) => { g.fillStyle = '#6a4024'; g.fillRect(0, 0, w, h); for (let k = 0; k < 90; k++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '40,20,8' : '140,90,50'},${0.15 + Math.random() * 0.2})`; g.lineWidth = 1 + Math.random() * 2; g.beginPath(); const y = Math.random() * h; g.moveTo(0, y); g.bezierCurveTo(w / 3, y + Math.random() * 20 - 10, 2 * w / 3, y + Math.random() * 20 - 10, w, y + Math.random() * 10 - 5); g.stroke(); } });
+    const woodTex = tex(512, 512, (g, w, h) => { g.fillStyle = look.wood; g.fillRect(0, 0, w, h); for (let k = 0; k < 90; k++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '40,20,8' : '140,90,50'},${0.15 + Math.random() * 0.2})`; g.lineWidth = 1 + Math.random() * 2; g.beginPath(); const y = Math.random() * h; g.moveTo(0, y); g.bezierCurveTo(w / 3, y + Math.random() * 20 - 10, 2 * w / 3, y + Math.random() * 20 - 10, w, y + Math.random() * 10 - 5); g.stroke(); } });
     woodTex.colorSpace = T.SRGBColorSpace;
     woodTex.wrapS = woodTex.wrapT = T.RepeatWrapping; woodTex.repeat.set(3, 3);
     const top = new T.Mesh(new T.BoxGeometry(N + 4, 0.4, N + 4), std(0xffffff, { map: woodTex, roughness: 0.45 }));
@@ -1179,7 +1189,7 @@ UI.domino = (() => {
     }
 
     return {
-      draw, resize,
+      draw, resize, themeKey: V.themeKey,
       shake(a = 0.12) { GL3.shake(camera, a); },
       toScreen(x, y) {
         const v = W(x, y, 0.9).project(camera), r = canvas.getBoundingClientRect(), sr = stage.getBoundingClientRect();

@@ -925,7 +925,7 @@ class Domino(Game):
             "reach": reach, "firstTarget": first_target,
             "combo": {str(s): max(by.values()) for s, by in self._combo_by_seat(rings).items()},
             "ends": [[x, y, d, sorted(o)] for x, y, d, o in ends if self.cell_free((x, y))],
-            "recent": self.recent, "theme": THEMES.get(self.theme, THEMES["classic"])[0],
+            "recent": self.recent, "theme": THEMES.get(self.theme, THEMES["classic"])[0], "themeKey": self.theme or "classic",
             "topple": self.topple_res, "values": TARGETS, "comboStep": COMBO, "step": STEP,
             "towerLog": getattr(self, "tower_log", []), "towerHits": self.tower_hits,
             "undo": len(getattr(self, "this_turn", [])) if self.stage == "build" else 0,
