@@ -98,7 +98,7 @@ UI.billiards = (() => {
   const clothCols = () => CLOTH[pref('cloth', 'green')] || CLOTH.green;
   const cueCols = () => CUES[pref('cue', 'maple')] || CUES.maple;
   const ballMap = () => Object.fromEntries(B().balls.map(([n, x, y]) => [n, [x, y]]));
-  const canShoot = () => ctx?.myTurn && S.phase === 'playing' && !anim;
+  const canShoot = () => ctx?.myTurn && S.phase === 'playing' && !S.paused && !anim;
   function cueAt() {
     if (B().inHand && cuePos) return cuePos;
     return ballMap()[0] || null;
@@ -465,7 +465,7 @@ UI.billiards = (() => {
       else camAt = { x: Math.max(b.R * 2, b.headX * 0.55), y: b.H / 2, aim: 0 };
     }
     gl.render({
-      balls: ballsNow(), animating: !!anim, lucky: b.lucky ?? null,
+      balls: ballsNow(), animating: !!anim, paused: !!anim?.paused || (!!S.paused && !ctx.readOnly), lucky: b.lucky ?? null,
       stick: cue ? { x: cue[0], y: cue[1], aim, power, spin, english, elev } : strokeNow(),
       targets: shooting && !b.breaking && b.targets.length <= 7 ? b.targets : null,   // #761
       hover: shooting && b.calling ? hoverPocket : null,                                  // #768
@@ -483,7 +483,7 @@ UI.billiards = (() => {
   const lowGfx = () => typeof gfxLevel === 'function' && gfxLevel() === 'low';
   const calm = () => typeof motionOK === 'function' && !motionOK();
   const LAMPS = [-0.33, 0, 0.33];  // the pool lamp's three shades, along the table's length (× its length), as in 3D
-  let tableCache = null, tableKey = '', woodTile = null, fxp = null, fxLast = 0, sinks = [];
+  let tableCache = null, tableKey = '', woodTile = null, fxp = null, fxLast = 0, fxClock = 0, sinks = [];
   const fx2d = () => fxp || (fxp = Fx2D.create({ cap: 180 }));
   // canvas pixels <- table units, with the zoom (the transform toScreen uses)
   function tableSpace(g) {
@@ -624,7 +624,7 @@ UI.billiards = (() => {
   // ---------- the shot's life: a spark where balls meet, a puff of chalk off the tip, dust off the cushions,
   // and a potted ball dropping into its pocket. Played from the same contacts as the sounds, sound on or off.
   function shotFx() {
-    if (!anim?.sounds) return;
+    if (!anim?.sounds || anim.paused) return;
     const now = shotTime() - anim.lead;
     while (anim.nextFx < anim.sounds.length && anim.sounds[anim.nextFx].t <= now) {
       const e = anim.sounds[anim.nextFx++];
@@ -638,7 +638,7 @@ UI.billiards = (() => {
     const fx = fx2d(), lw = k1(), rpx = B().R * geo.k * view.z, h = Math.min(1, e.v / 12), [sx, sy] = toScreen(...e.p);
     if (e.kind === 'pocket') {
       const p = nearestPocket(e.p), [qx, qy] = toScreen(p[0], p[1]);
-      if (!calm()) sinks.push({ n: e.n, from: e.p, to: p, t0: performance.now() });
+      if (!calm()) sinks.push({ n: e.n, from: e.p, to: p, t0: fxClock });
       fx.ring(qx, qy, { r0: rpx * 1.1, r1: rpx * 2.6, color: 'rgba(255,209,102,0.75)', width: 2 * lw, life: 0.45 });
     } else if (e.kind === 'ball') {
       if (h > 0.1) fx.spark(sx, sy, 1 + Math.round(h * 4), { color: '#fff4d6', speed: [15 * lw, (30 + 120 * h) * lw], size: [1 * lw, (1.4 + 2.2 * h) * lw], life: [0.12, 0.3] });
@@ -677,8 +677,9 @@ UI.billiards = (() => {
     if (view3d && gl && geo && S?.billiards) return draw3d();
     const c = $('blCanvas'), g = c?.getContext('2d');
     if (!g || !geo || !S?.billiards) return;
-    const b = B(), { k } = geo, R = b.R, now = performance.now(), dt = Math.min(0.05, (now - fxLast) / 1000);
-    fxLast = now;
+    const b = B(), { k } = geo, R = b.R, now = performance.now();
+    const paused = !!anim?.paused || (!!S.paused && !ctx.readOnly), dt = paused ? 0 : Math.min(0.05, Math.max(0, (now - fxLast) / 1000));
+    fxLast = now; fxClock += dt * 1000;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, c.width, c.height);
     const tc = paintTable(b);
@@ -695,7 +696,7 @@ UI.billiards = (() => {
       g.strokeStyle = anim ? '#ffd166' : '#7dffa0'; g.lineWidth = 1.4; g.setLineDash([2, 1.5]);   // #768: green once called
       g.beginPath(); g.arc(px, py, cap + 3, 0, 7); g.stroke(); g.setLineDash([]);
     } else if (b.calling && canShoot()) {  // nothing called yet: every pocket pulses gently
-      g.strokeStyle = `rgba(255, 209, 102, ${0.35 + 0.3 * Math.sin(now / 250)})`; g.lineWidth = 1;
+      g.strokeStyle = `rgba(255, 209, 102, ${0.35 + 0.3 * Math.sin(fxClock / 250)})`; g.lineWidth = 1;
       for (const [px, py, cap] of b.pockets) { g.beginPath(); g.arc(px, py, cap + 2.5, 0, 7); g.stroke(); }
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -703,7 +704,7 @@ UI.billiards = (() => {
     // balls: a playing shot's frame, or the resting table
     const balls = ballsNow();
     const rpx = R * k * view.z;
-    drawSinks(g, rpx, now);
+    drawSinks(g, rpx, fxClock);
     if (!anim) {   // #2188 (#12): the last shot's paths stay until the next shot; (#7) where its cue ball started
       g.lineWidth = Math.max(1, rpx * 0.16); g.setLineDash([]);
       for (const { n, pts } of lastPaths()) {
@@ -715,7 +716,7 @@ UI.billiards = (() => {
     }
     for (const [x, y, r] of b.drill?.zones || []) {   // #2188: a drill's target ring
       const [sx, sy] = toScreen(x, y), rr = r * geo.k * view.z;
-      g.fillStyle = 'rgba(255, 209, 102, 0.12)'; g.strokeStyle = `rgba(255, 209, 102, ${calm() ? 0.85 : 0.6 + 0.3 * Math.sin(now / 300)})`;
+      g.fillStyle = 'rgba(255, 209, 102, 0.12)'; g.strokeStyle = `rgba(255, 209, 102, ${calm() ? 0.85 : 0.6 + 0.3 * Math.sin(fxClock / 300)})`;
       g.lineWidth = Math.max(1.5, rpx * 0.25); g.setLineDash([6, 4]); g.beginPath(); g.arc(sx, sy, rr, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
     }
     for (const [, x, y] of balls) drawShadow(g, x, y, rpx);
@@ -729,14 +730,14 @@ UI.billiards = (() => {
     for (const [n, x, y] of balls) drawBall(g, n, ...toScreen(x, y), rpx);
     if (b.lucky != null) {  // ⭐ the lucky ball wears a pulsing gold ring
       const lb = balls.find(([n]) => n === b.lucky);
-      if (lb) { const [sx, sy] = toScreen(lb[1], lb[2]); g.strokeStyle = `rgba(255, 209, 102, ${0.65 + 0.3 * Math.sin(now / 300)})`; g.lineWidth = Math.max(1.5, rpx * 0.22); g.beginPath(); g.arc(sx, sy, rpx * 1.45, 0, 7); g.stroke(); }
+      if (lb) { const [sx, sy] = toScreen(lb[1], lb[2]); g.strokeStyle = `rgba(255, 209, 102, ${0.65 + 0.3 * Math.sin(fxClock / 300)})`; g.lineWidth = Math.max(1.5, rpx * 0.22); g.beginPath(); g.arc(sx, sy, rpx * 1.45, 0, 7); g.stroke(); }
     }
     if (!anim && canShoot() && b.inHand && cuePos) {  // ball-in-hand ring
       const [sx, sy] = toScreen(...cuePos);
       g.strokeStyle = placeOk(...cuePos) ? '#ffb703' : '#ef476f'; g.lineWidth = 2 * (k / geo.css); g.setLineDash([4, 3]);
       g.beginPath(); g.arc(sx, sy, rpx * 2.2, 0, 7); g.stroke(); g.setLineDash([]);
     }
-    if (fxp) { fxp.step(dt); fxp.draw(g); }
+    if (fxp) { if (dt) fxp.step(dt); fxp.draw(g); }
   }
 
   // the cue stick: a maple shaft on a white ferrule and chalked tip, a joint ring, a dark forearm, a wrap and a
@@ -1284,7 +1285,7 @@ UI.billiards = (() => {
   }
   // play each contact once its moment in the shot comes (the draw loop calls this every frame)
   function shotSounds() {
-    if (!anim?.sounds || quietNow()) { if (roll && !roll.off) rumbleTo(0); return; }
+    if (!anim?.sounds || anim.paused || quietNow()) { if (roll && !roll.off) rumbleTo(0); return; }
     const now = shotTime() - anim.lead;
     for (let n = 0; anim.next < anim.sounds.length && anim.sounds[anim.next].t <= now; ) {
       const e = anim.sounds[anim.next++];
@@ -1546,7 +1547,7 @@ UI.billiards = (() => {
     view = { z: 1, x: 0, y: 0 }; pinch = null; touches.clear(); rolls = new Map(); spin = english = elev = 0;
     dial = null; aim = 0; aimFor = null; aimMode = aimShown = ''; power = 0.55; cuePos = null; drag = null; anim = null; seenShot = 0; lastShot = null; geo = null;
     pathsKey = ''; pathsCache = []; foulShown = 0; called = null; pushing = false; hoverPocket = null; replayFrame = null;
-    gl = null; view3d = false; camAt = null; fxp = null; sinks = []; tableCache = null; tableKey = '';
+    gl = null; view3d = false; camAt = null; fxp = null; fxLast = performance.now(); fxClock = 0; sinks = []; tableCache = null; tableKey = '';
     main.innerHTML = `<div class="bl"><div id="blStage" class="bl-stage"><canvas id="blCanvas"></canvas><div id="blAngle" class="bl-angle" hidden></div>
         <button id="blZoom" class="bl-zoom" hidden aria-label="Show the whole table">🔍 1×</button>
         <div class="bl-views"><button id="blView" hidden>🧊 3D</button><button id="blCam" hidden>🎥 Behind cue</button><button id="blTurn" hidden aria-label="Turn the table a quarter turn" title="Turn the table (or twist two fingers on it)">🔄</button>
@@ -1750,7 +1751,6 @@ UI.billiards = (() => {
       lastShot = b.shot || null; seenShot = b.shot?.id ?? 0;
       pathsKey = ''; pathsCache = []; replayBar();
     } else if (!c.readOnly) replayFrame = null;
-    holdForPause();
     if (!geo || geo.focus !== document.body.classList.contains('focus')) layout();
     if (gl === null && pref('view', '3d') === '3d') load3d();
     else if (gl === null) $('blView').hidden = false;
@@ -1760,6 +1760,7 @@ UI.billiards = (() => {
       lastShot = b.shot;
       play(b.shot, b.shot.age);
     }
+    holdForPause();
     // a fresh turn for me: aim at something sensible and put a placeable cue ball down
     const turnKey = `${S.turn}:${b.shot?.id ?? 0}`;
     if (ctx.myTurn && aimFor !== turnKey) {

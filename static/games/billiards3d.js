@@ -798,10 +798,12 @@ const Billiards3D = (() => {
     }
 
     // ---------- each frame
-    let key = '', last = 0, sharp = false, cueLift = null, cueNeed = null;
+    let key = '', last = 0, fxClock = 0, sharp = false, cueLift = null, cueNeed = null;
     const tmp = new T.Vector3();
     function render(st) {
-      const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const wall = performance.now(), elapsed = last ? Math.max(0, wall - last) : 0; last = wall;
+      if (!st.paused) fxClock += elapsed;
+      const now = fxClock, dt = st.paused ? 0 : Math.min(0.1, elapsed / 1000);
       // balls
       const seen = new Set();
       for (const [n, x, y] of st.balls) {
@@ -955,11 +957,11 @@ const Billiards3D = (() => {
         moving = camNow.pos.distanceToSquared(camGoal.pos) > 0.0004 || camNow.look.distanceToSquared(camGoal.look) > 0.0004;
       } else if (mode === 'table' && fitted) camera.position.copy(fitted.pos), camera.lookAt(0, 0, 0);
       const fxOn = stepFx(dt), shaking = !!camera.userData.shake;
-      if (shaking) GL3.tickShake(camera, dt);
+      if (shaking && !st.paused) GL3.tickShake(camera, dt);
       // draw only when something changed
       const k = frameKey(st, s, gd);   // #765: a cheap rolling hash, no JSON per frame
       // (once the balls stop, one more frame at full resolution: the shot may have drawn at a lower one)
-      const busy = st.animating || falling.length || moving || fxOn || shaking || lifting;
+      const busy = !st.paused && (st.animating || falling.length || moving || fxOn || shaking || lifting);
       if (k === key && !busy && sharp && !(st.callAll && st.call == null) && !st.kitchen && !st.zones?.length && !(gd?.pot != null || gd?.scratchAt != null)) return;
       key = k; sharp = !busy;
       if (busy) renderer.render(scene, camera); else renderer.renderStill(scene, camera);

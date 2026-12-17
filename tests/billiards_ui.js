@@ -64,6 +64,19 @@ assert.equal(d.querySelector('#blReplay').hidden, true, 'seeking before a shot r
 assert.equal(d.querySelector('#blScrub').hidden, true, 'seeking stops the previous shot animation');
 current = after; ctx.rerender();
 assert.equal(d.querySelector('#blReplay').hidden, false, 'seeking forward restores the snapshot shot');
-w.UI.billiards.unmount();
-dom.window.close();
-console.log('billiards UI interactions passed');
+
+// A client mounting while a shot is already paused must not run its playback timer.
+(async () => {
+  ctx.readOnly = false;
+  current = { ...state, paused: true, billiards: { ...state.billiards,
+    shot: { id: 10, age: 0, order: [0, 8], frames: Array.from({ length: 6 }, () => [500, 500, 1000, 500]) } } };
+  ctx.rerender();
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(d.querySelector('#blReplay').hidden, true, 'a freshly mounted paused shot stays in progress');
+  current = { ...current, paused: false }; ctx.rerender();
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(d.querySelector('#blReplay').hidden, false, 'the shot finishes after the room resumes');
+  ctx.myTurn = true; current = { ...current, paused: true }; ctx.rerender();
+  assert.equal(d.querySelector('#blShoot').disabled, true, 'shooting stays disabled while the room is paused');
+  console.log('billiards UI interactions passed');
+})().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => { w.UI.billiards.unmount(); dom.window.close(); });

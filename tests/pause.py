@@ -8,10 +8,12 @@ lifts it.
 import os
 import sys
 import time
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import server  # noqa: E402
+from games import billiards  # noqa: E402
 from games.base import GameError, shift_times  # noqa: E402
 
 fails = []
@@ -63,6 +65,21 @@ r.act(ann, {"type": "pause"})
 r.paused -= 10
 r.act(ann, {"type": "resume"})
 check("the room's deadline moves on too", abs(r.deadline - d0 - 10) < 0.5)
+
+# Billiards sends shot age to reconnecting players: it must stop at the instant of pause,
+# then resume from that same age after the game clocks have been rebased.
+r, (ann,) = room("billiards")
+g = r.game
+r.begin_turn(ann.id)
+r.act(ann, {"type": "shoot", "angle": 0, "power": 0.55, "cue": [billiards.HEAD_X - 5, billiards.TH / 2]})
+r.act(ann, {"type": "pause"})
+frozen_at, shot_at, busy_at = r.paused, g.shot["at"], g.busy_until
+with patch.object(billiards.time, "time", return_value=frozen_at + 30):
+    age_paused = g.view(ann)["billiards"]["shot"]["age"]
+    check("billiards shot age stays frozen for a reconnect", abs(age_paused - (frozen_at - shot_at)) < 1e-6)
+    r.act(ann, {"type": "resume"})
+    age_resumed = g.view(ann)["billiards"]["shot"]["age"]
+    check("billiards shot resumes at the same age", abs(age_resumed - age_paused) < 1e-6 and abs(g.busy_until - busy_at - 30) < 1e-6)
 
 # two humans: no pause
 r, (a, b) = room("lanes", humans=2, bots=0)

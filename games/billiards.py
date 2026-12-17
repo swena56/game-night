@@ -935,7 +935,7 @@ class Billiards(Game):
         shot = None
         if self.shot:
             shot = {k: self.shot.get(k) for k in ("id", "by", "order", "frames", "called", "stroke", "foul", "foulT")}
-            shot["age"] = max(0.0, time.time() - self.shot["at"])
+            shot["age"] = max(0.0, (getattr(self.room, "paused", 0) or time.time()) - self.shot["at"])
         return {"billiards": {
             "W": TW, "H": TH, "R": R, "headX": HEAD_X, "pockets": [[x, y, c] for x, y, c in POCKETS],
             # exact positions: the aim guide re-runs the shot from them, and a ball rounded to 0.01 sent a hard
