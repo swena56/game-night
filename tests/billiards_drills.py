@@ -196,9 +196,18 @@ def fake(pos, angle, speed, **kw):
 b.simulate = fake
 g.busy_until = 0.0
 g.act(ps["a"], {"type": "shoot", "angle": 0.0, "power": 0.5, "pocket": 4})
-check("call every shot: a ball in another pocket passes the turn", room.turn == "b", room.logs[-2:])
+check("call every shot: a ball in another pocket passes the turn and leaves the table open", room.turn == "b" and not g.groups, room.logs[-2:])
+check("call every shot: the status explains the missed call", "called pocket" in g.last)
+g, room, ps = game("match", people=2, bot=False, call8="all", lucky=False)
+g.breaking, g.in_hand = False, None
+def mixed(pos, angle, speed, **kw):
+    kw["holes"].update({3: 2, 11: 4})
+    return {n: xy for n, xy in pos.items() if n not in (3, 11)}, [3, 11], 3, [[0] * (2 * len(pos))]
+b.simulate = mixed
+g.act(ps["a"], {"type": "shoot", "angle": 0.0, "power": 0.5, "pocket": 4})
+check("call every shot: the called pocket decides the group on an open table", g.groups.get("a") == "stripes" and room.turn == "a", g.groups)
 b.simulate = real
-check("recap: pots and runs counted", g.stats["a"]["pots"] == 0 and g.stats["b"]["run"] == 0)
+check("recap: pots and runs counted", g.stats["a"]["pots"] == 1 and g.stats["b"]["run"] == 0)
 g.tally("b", 2, False); g.tally("b", 1, False); g.tally("a", 0, True)
 check("recap: best run kept, fouls counted", g.stats["b"]["best"] == 3 and g.stats["a"]["fouls"] == 1, g.recap())
 print(f"\n{len(fails)} failed" if fails else "\nall passed")

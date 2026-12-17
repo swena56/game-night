@@ -661,9 +661,11 @@ class Billiards(Game):
                 self.last = f"💥 {p.name} sank the 8 too early."
                 return self.finish(other, f"💥 {p.name} sank the 8 ({why}). {other.name if other else 'Their rival'} wins!")
 
-        if not foul and not breaking and p.id not in self.groups and objects:
-            # #1505: both groups dropped: the group of the ball struck first, if one of those went in
-            lead = first if first in objects else objects[0]
+        # On an open table a ball in the wrong pocket cannot claim a group in call-every-shot mode.
+        eligible = [n for n in objects if holes.get(n) == pocket] if pocket is not None and self.s.get("call8") == "all" else objects
+        if not foul and not breaking and p.id not in self.groups and eligible:
+            # If both groups dropped in the called pocket, prefer the group of the ball struck first.
+            lead = first if first in eligible else eligible[0]
             g = "solids" if lead in SOLIDS else "stripes"
             self.groups[p.id] = g
             for i in self.seats:
@@ -673,7 +675,8 @@ class Billiards(Game):
 
         own = GROUPS[self.groups[p.id]] if p.id in self.groups else None
         scored = [n for n in objects if own is None or n in own]
-        if scored and pocket is not None and self.s.get("call8") == "all" and not breaking and not any(holes.get(n) == pocket for n in scored):
+        missed_call = bool(scored and pocket is not None and self.s.get("call8") == "all" and not breaking and not any(holes.get(n) == pocket for n in scored))
+        if missed_call:
             # #2188 call every shot: a ball in a pocket you didn't call stays down, but the turn passes
             r.add_log(f"📣 {p.name} sank {', '.join(map(str, scored))}, but not in the called pocket.")
             scored = []
@@ -700,8 +703,9 @@ class Billiards(Game):
                 self.moment(f"🎱 {p.name}: {len(objects)} balls in one shot!", "gold", "tag")
             r.begin_turn(p.id)
         else:
-            self.last = f"{p.name} sank {names}, not theirs." if objects else f"{p.name} missed."
-            r.add_log(f"🎱 {p.name} {'sank ' + names + ' (not theirs)' if objects else 'potted nothing'}.")
+            self.last = f"{p.name} missed the called pocket." if missed_call else f"{p.name} sank {names}, not theirs." if objects else f"{p.name} missed."
+            detail = f"sank {names}, but not in the called pocket" if missed_call else 'sank ' + names + ' (not theirs)' if objects else 'potted nothing'
+            r.add_log(f"🎱 {p.name} {detail}.")
             r.advance()
         r.bot_at = max(r.bot_at, self.busy_until + 0.7)
         self.arm_clock()

@@ -71,7 +71,7 @@ async function openOnce(stubCanvas) {
       w.fetch = (u, o) => fetch(new URL(u, BASE).href, o);
       w.EventSource = ES;
       if (!w.CSS) w.CSS = { escape: (s) => String(s).replace(/[^a-zA-Z0-9_-]/g, "\\$&") };  // jsdom has no CSS global
-      w.ResizeObserver = class { observe() {} disconnect() {} };
+      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
       w.matchMedia = (q) => ({ matches: /max-width/.test(q), media: q, addEventListener() {}, removeEventListener() {} }); // phone-sized
       w.navigator.vibrate = () => true;
       w.confirm = () => true; w.prompt = () => null; w.alert = () => {};
@@ -952,6 +952,10 @@ const MOVES = {
       const [x, y] = portrait ? [RAIL * k, (RAIL + B.W) * k] : [RAIL * k, RAIL * k];
       c.dispatchEvent(new w.MouseEvent('pointerdown', { bubbles: true, clientX: x, clientY: y }));
       if (!d.querySelector('#blStatus').textContent.includes('called pocket')) throw new Error(`tapping a pocket did not call it (canvas ${c.style.width}×${c.style.height}, tapped ${x.toFixed(1)},${y.toFixed(1)})`);
+      const call = d.querySelector('#blCall');
+      if (call.value !== '0') throw new Error('pocket selector did not follow the table selection');
+      call.value = '4'; call.dispatchEvent(new w.Event('change', { bubbles: true }));
+      if (call.value !== '4' || !d.querySelector('#blStatus').textContent.includes('called pocket')) throw new Error('pocket selector did not call a pocket');
     }
     const spin = d.querySelector('#blSpin');
     spin.value = String(pick([-50, 0, 50])); spin.dispatchEvent(new w.Event('input', { bubbles: true }));

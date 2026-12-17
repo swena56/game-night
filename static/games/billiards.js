@@ -153,7 +153,9 @@ UI.billiards = (() => {
   function predict(cue) {
     const b = B(), P = b.phys;
     if (!P) return null;
-    const key = [aim, power, spin, english, elev, cue[0], cue[1], b.breaking, b.balls.map((a) => a.join()).join(';')].join('|');
+    // The room can change while the cue and balls stay put, so cache the table and physics inputs too.
+    const key = JSON.stringify([aim, power, spin, english, elev, cue, b.balls, b.breaking, b.guideLong,
+      b.W, b.H, b.R, b.pockets, b.edges, b.friction, b.minSpeed, b.maxSpeed, b.breakFriction, b.breakMaxSpeed, P]);
     if (key === predKey) return pred;
     predKey = key;
     const brk = b.breaking && b.breakMaxSpeed, R = b.R, POCK = b.pockets, EDGES = b.edges || [], F = brk ? b.breakFriction : b.friction, NEAR = P.near, W = b.W, H = b.H;
@@ -349,7 +351,7 @@ UI.billiards = (() => {
     if (t < now) {   // going back: the sounds and effects from there play again
       const at = t - anim.lead;
       anim.next = anim.sounds.findIndex((e) => e.t >= at); if (anim.next < 0) anim.next = anim.sounds.length;
-      anim.nextFx = anim.next; sinks = []; trails.clear();
+      anim.nextFx = anim.next; sinks = [];
     }
     if (pause) { anim.paused = true; anim.pauseT = t; }
     else {
@@ -387,7 +389,7 @@ UI.billiards = (() => {
   // where the balls are now: a playing shot's frame (eased between the 30-a-second frames), or the resting table
   // #2188 (#12): each ball's path in the last shot (only the ones that moved), thinned out, cached per shot
   function lastPaths() {
-    if (pref('paths', '1') !== '1' || !lastShot?.frames?.length) return [];
+    if (pref('paths', '0') !== '1' || !lastShot?.frames?.length) return [];
     const key = `${lastShot.id}`;
     if (key === pathsKey) return pathsCache;
     pathsKey = key; pathsCache = [];
@@ -477,7 +479,7 @@ UI.billiards = (() => {
   const lowGfx = () => typeof gfxLevel === 'function' && gfxLevel() === 'low';
   const calm = () => typeof motionOK === 'function' && !motionOK();
   const LAMPS = [-0.33, 0, 0.33];  // the pool lamp's three shades, along the table's length (× its length), as in 3D
-  let tableCache = null, tableKey = '', woodTile = null, fxp = null, fxLast = 0, sinks = [], trails = new Map();
+  let tableCache = null, tableKey = '', woodTile = null, fxp = null, fxLast = 0, sinks = [];
   const fx2d = () => fxp || (fxp = Fx2D.create({ cap: 180 }));
   // canvas pixels <- table units, with the zoom (the transform toScreen uses)
   function tableSpace(g) {
@@ -658,28 +660,6 @@ UI.billiards = (() => {
       g.restore();
     }
   }
-  // fast balls leave a short fading streak (the last tenth of a second of their path)
-  function drawTrails(g, balls, rpx, now) {
-    if (!anim || lowGfx() || calm()) { trails.clear(); return; }
-    for (const [n, x, y] of balls) {
-      let tr = trails.get(n);
-      if (!tr) trails.set(n, (tr = []));
-      const l = tr[tr.length - 1];
-      if (!l || l[0] !== x || l[1] !== y) tr.push([x, y, now]);
-      while (tr.length && tr[0][2] < now - 110) tr.shift();
-      if (tr.length < 3) continue;
-      const len = Math.hypot(x - tr[0][0], y - tr[0][1]);
-      if (len < B().R * 2.5) continue;  // only the quick ones
-      const pts = tr.map(([px, py]) => toScreen(px, py)), [cr, cg, cb] = n === 0 ? [255, 255, 255] : rgb(colorOf(n));
-      g.lineCap = 'round';
-      for (let i = 1; i < pts.length; i++) {
-        const f = i / pts.length;
-        g.strokeStyle = `rgba(${cr},${cg},${cb},${0.22 * f * Math.min(1, len / (B().R * 6))})`; g.lineWidth = rpx * 1.7 * f;
-        g.beginPath(); g.moveTo(...pts[i - 1]); g.lineTo(...pts[i]); g.stroke();
-      }
-    }
-    for (const n of trails.keys()) if (!balls.some(([m]) => m === n)) trails.delete(n);
-  }
   // each ball's shadow: soft, cast away from the nearest of the lamp's shades (drawn under every ball first)
   function drawShadow(g, x, y, rpx) {
     const b = B(), lx = b.W / 2 + LAMPS.reduce((a, f) => (Math.abs(b.W / 2 + f * b.W - x) < Math.abs(b.W / 2 + a * b.W - x) ? f : a)) * b.W;
@@ -720,7 +700,6 @@ UI.billiards = (() => {
     const balls = ballsNow();
     const rpx = R * k * view.z;
     drawSinks(g, rpx, now);
-    drawTrails(g, balls, rpx, now);
     if (!anim) {   // #2188 (#12): the last shot's paths stay until the next shot; (#7) where its cue ball started
       g.lineWidth = Math.max(1, rpx * 0.16); g.setLineDash([]);
       for (const { n, pts } of lastPaths()) {
@@ -1470,6 +1449,10 @@ UI.billiards = (() => {
     }
   }
 
+  function cancelPointer() {
+    drag = dial = dragOff = tap = placing = null;
+  }
+
   const behind = () => view3d && gl && cam === 'cue';
 
   // ---------- 3D table
@@ -1491,7 +1474,7 @@ UI.billiards = (() => {
         c.addEventListener('pointerdown', (e) => pointer(e, 'down'));
         c.addEventListener('pointermove', (e) => pointer(e, 'move'));
         c.addEventListener('pointerup', (e) => pointer(e, 'up'));
-        c.addEventListener('pointercancel', () => { drag = null; });
+        c.addEventListener('pointercancel', cancelPointer);
         gl.setMode(cam);
       }
       setView(!!gl);
@@ -1536,7 +1519,7 @@ UI.billiards = (() => {
     if (elev) extra.elev = elev;
     if (pushing && B().pushOk) extra.push = true;
     if (B().calling) {
-      if (called == null) return ctx.toast('📣 Tap the pocket you\'re aiming the 8 at first.');
+      if (called == null) return ctx.toast('📣 Choose the pocket you\'re aiming at first.');
       extra.pocket = called;
     }
     if (B().inHand) {
@@ -1557,8 +1540,9 @@ UI.billiards = (() => {
   // ---------- mount / render
   function mount(main, side) {
     view = { z: 1, x: 0, y: 0 }; pinch = null; touches.clear(); rolls = new Map(); spin = english = elev = 0;
-    dial = null; aim = 0; aimFor = null; power = 0.55; cuePos = null; drag = null; anim = null; seenShot = 0; lastShot = null; geo = null;
-    gl = null; view3d = false; camAt = null; fxp = null; sinks = []; trails = new Map(); tableCache = null; tableKey = '';
+    dial = null; aim = 0; aimFor = null; aimMode = aimShown = ''; power = 0.55; cuePos = null; drag = null; anim = null; seenShot = 0; lastShot = null; geo = null;
+    pathsKey = ''; pathsCache = []; foulShown = 0; called = null; pushing = false; hoverPocket = null;
+    gl = null; view3d = false; camAt = null; fxp = null; sinks = []; tableCache = null; tableKey = '';
     main.innerHTML = `<div class="bl"><div id="blStage" class="bl-stage"><canvas id="blCanvas"></canvas><div id="blAngle" class="bl-angle" hidden></div>
         <button id="blZoom" class="bl-zoom" hidden aria-label="Show the whole table">🔍 1×</button>
         <div class="bl-views"><button id="blView" hidden>🧊 3D</button><button id="blCam" hidden>🎥 Behind cue</button><button id="blTurn" hidden aria-label="Turn the table a quarter turn" title="Turn the table (or twist two fingers on it)">🔄</button>
@@ -1593,6 +1577,11 @@ UI.billiards = (() => {
       </div></div>`;
     side.innerHTML = `<div class="panel bl-side">
       <div id="blStatus" class="seat-row"></div>
+      <label id="blCallLabel" class="bl-call" hidden>Call pocket
+        <select id="blCall" aria-label="Call pocket (left and right viewed from the head of the table)">
+          <option value="">Choose a pocket…</option><option value="0">Head left corner</option><option value="1">Left side</option><option value="2">Foot left corner</option>
+          <option value="3">Head right corner</option><option value="4">Right side</option><option value="5">Foot right corner</option>
+        </select></label>
       <div id="blDrill" class="bl-drill" hidden><b id="blDrillTitle"></b> <span id="blDrillScore"></span><p id="blGoal" class="hint left"></p>
         <div id="blPractice" class="bl-practice" hidden><button id="blUndo" type="button" title="Put the balls back where they were before the last shot">↩️ Undo shot</button>
           <select id="blRack" aria-label="Re-rack"><option value="">🔄 Re-rack…</option><option value="rack">15 balls</option><option value="nine">9-ball diamond</option><option value="empty">Just one ball</option></select>
@@ -1616,7 +1605,7 @@ UI.billiards = (() => {
     c.addEventListener('pointerdown', (e) => pointer(e, 'down'));
     c.addEventListener('pointermove', (e) => pointer(e, 'move'));
     c.addEventListener('pointerup', (e) => pointer(e, 'up'));
-    c.addEventListener('pointercancel', () => { drag = null; });
+    c.addEventListener('pointercancel', cancelPointer);
     const stage = $('blStage');
     stage.addEventListener('pointerdown', (e) => onTouch(e, 'down'), true);
     // phones only let sound start from a touch: wake the table's audio on the first one, not mid-shot
@@ -1627,8 +1616,9 @@ UI.billiards = (() => {
     $('blTableVol').value = pref('table', 'quiet');
     $('blShotCam').checked = pref('shotcam', '1') === '1';
     $('blShotCam').onchange = (e) => setPref('shotcam', e.target.checked ? '1' : '0');
-    $('blPaths').checked = pref('paths', '1') === '1';
+    $('blPaths').checked = pref('paths', '0') === '1';
     $('blPaths').onchange = (e) => { setPref('paths', e.target.checked ? '1' : '0'); pathsKey = ''; };
+    $('blCall').onchange = (e) => { if (!canShoot() || !B().calling) return; called = e.target.value === '' ? null : Number(e.target.value); ctx.rerender(); };
     $('blCloth').value = pref('cloth', 'green'); $('blCueLook').value = pref('cue', 'maple');
     const relook = () => { tableKey = ''; if (gl) { gl.dispose(); gl.canvas.remove?.(); gl = null; if (view3d) { view3d = false; load3d(); } } };
     $('blCloth').onchange = (e) => { setPref('cloth', e.target.value); relook(); };
@@ -1720,6 +1710,7 @@ UI.billiards = (() => {
       const nudge = () => { const t = (performance.now() - t0) / 1000; aim += dir * (t < 0.6 ? 0.0015 : Math.min(0.02, 0.0015 + 0.006 * (t - 0.6) ** 2)); };
       $(id).onpointerdown = (e) => { e.preventDefault(); t0 = performance.now(); nudge(); aimMode = 'fine'; aimModeAt = t0; clearInterval(hold); hold = setTimeout(() => { hold = setInterval(nudge, 50); }, 350); };
       $(id).onpointerup = $(id).onpointerleave = $(id).onpointercancel = () => { clearTimeout(hold); clearInterval(hold); };
+      $(id).onclick = (e) => { if (e.detail === 0 && canShoot()) { t0 = performance.now(); nudge(); aimMode = 'fine'; aimModeAt = t0; } };
     }
     $('blShoot').onclick = shoot;
     held = { dir: 0, since: 0, fine: false, last: 0 };
@@ -1738,6 +1729,7 @@ UI.billiards = (() => {
 
   function unmount() {
     cancelAnimationFrame(raf); cancelAnimationFrame(roRaf); clearTimeout(animEnd); try { if (roll) rumbleTo(0); } catch {} ro?.disconnect(); setTip = null;
+    cancelPointer();
     if (onKey) { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onKeyUp); }
     onKey = onKeyUp = null; held.dir = 0;
     if (gl) gl.dispose();
@@ -1789,6 +1781,8 @@ UI.billiards = (() => {
       : S.turn ? (b.pushChoice === S.turn ? `🔀 ${turnName} decides: shoot from here or hand it back…` : `${turnName} is shooting…`) : '🎱 …';
     // #770: the push-out choice is its own prompt on the table, not a small button among the camera ones
     const pushTurn = canShoot() && b.pushOk, choiceTurn = canShoot() && b.pushChoice === me;
+    $('blCallLabel').hidden = !(canShoot() && b.calling);
+    $('blCall').value = called == null ? '' : String(called);
     $('blPrompt').hidden = !(pushTurn || choiceTurn);
     $('blPromptText').textContent = choiceTurn ? `🔀 ${pushedBy} pushed out: shoot from here, or` : pushing ? '🔀 Pushing out: no need to hit anything.' : '🔀 First shot after the break:';
     $('blPush').textContent = pushing ? '✖ Normal shot' : '🔀 Push out';

@@ -242,7 +242,28 @@ for (const c of {json.dumps(cases)}) {{
   const p = predict(c.cue);
   out.push(p && p.obj ? {{ obj: p.obj.pts, cue: p.cue.pts }} : null);
 }}
-console.log(JSON.stringify(out));
+// Exercise cache invalidation without moving the cue or balls, including in-place updates.
+aim = 0; power = 0.6; spin = 1; english = 0; elev = 0;
+CUR = JSON.parse(JSON.stringify(TABLE));
+CUR.balls = [[1, 100, 47]]; CUR.breaking = false; CUR.guideLong = false;
+const cue = [60, 50], initial = predict(cue);
+const reused = initial === predict(cue);
+const changes = [
+  ['cloth', () => {{ CUR.friction = {b.CLOTHS['fast'][0]}; CUR.maxSpeed = {b.CLOTHS['fast'][1]}; }}],
+  ['guide length', () => {{ CUR.guideLong = true; }}],
+  ['physics', () => {{ CUR.phys.slide += 1; }}],
+  ['geometry', () => {{ CUR.pockets[0][2] += 0.1; }}],
+  ['break settings', () => {{ CUR.breakFriction += 1; }}],
+];
+const cache = {{ reused }};
+for (const [name, change] of changes) {{
+  const before = predict(cue); change();
+  const updated = predict(cue);
+  predKey = '';
+  const fresh = predict(cue);
+  cache[name] = updated !== before && JSON.stringify(updated) === JSON.stringify(fresh);
+}}
+console.log(JSON.stringify({{ out, cache }}));
 """
     d = tempfile.mkdtemp()
     try:
@@ -254,7 +275,10 @@ console.log(JSON.stringify(out));
     if res.returncode:
         check("the aim guide's engine runs", False, res.stderr.strip()[-300:])
         return
-    for i, (case, pred) in enumerate(zip(cases, json.loads(res.stdout))):
+    result = json.loads(res.stdout)
+    for name, ok in result["cache"].items():
+        check(f"aim guide cache: {name}", ok)
+    for i, (case, pred) in enumerate(zip(cases, result["out"])):
         if case["first"] != 1 or not pred:
             check(f"guide shot {i + 1}: both engines see the hit", case["first"] == 1 and bool(pred))
             continue

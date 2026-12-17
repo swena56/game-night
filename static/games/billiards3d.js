@@ -684,8 +684,8 @@ const Billiards3D = (() => {
     });
 
     // ---------- the shot's life (not on 🎨 Low): a glint where balls meet, chalk off the tip, dust off the
-    // cushions, a ring round the pocket a ball drops into, and short streaks behind fast balls
-    const fine = GL3.level() !== 'low', glow = glowTexture(T), fade = alphaTexture(T, true);
+    // cushions and a ring round the pocket a ball drops into
+    const fine = GL3.level() !== 'low', glow = glowTexture(T);
     const parts = [], spares = [], potRings = [];
     function puff(x, y, h, color, n, size, speed, life, rise, additive) {
       for (let i = 0; i < n; i++) {
@@ -740,42 +740,6 @@ const Billiards3D = (() => {
       }
       return parts.length > 0 || rings;
     }
-    // a streak behind each fast ball: its last tenth of a second, widening and brightening toward the ball
-    const trails = new Map();
-    function trail(n, x, y, now, on) {
-      let t = trails.get(n);
-      if (!t) {
-        if (!on) return false;
-        // (an alpha map, not a colour map: see puff(); and the darkest balls' streaks are lightened, so the 8 doesn't drag a black smear)
-        const col = new T.Color(COLORS[n > 8 ? n - 8 : n]), lum = col.r * 0.3 + col.g * 0.59 + col.b * 0.11;
-        if (lum < 0.3) col.lerp(new T.Color(0xffffff), 0.45);
-        const mat = new T.MeshBasicMaterial({ color: col, alphaMap: fade, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false, side: T.DoubleSide });
-        const m = new T.Mesh(new T.BufferGeometry(), mat);
-        m.frustumCulled = false; m.renderOrder = 1; m.visible = false; table.add(m);
-        trails.set(n, (t = { m, pts: [] }));
-      }
-      if (!on) { t.pts.length = 0; t.m.visible = false; return false; }
-      const l = t.pts[t.pts.length - 1];
-      if (!l || l[0] !== x || l[1] !== y) t.pts.push([x, y, now]);
-      while (t.pts.length && t.pts[0][2] < now - 110) t.pts.shift();
-      const P = t.pts, len = P.length > 2 ? Math.hypot(x - P[0][0], y - P[0][1]) : 0;
-      t.m.visible = len > R * 2.5;
-      if (!t.m.visible) return P.length > 1;
-      const pos = [], uv = [], idx = [];
-      P.forEach((q, i) => {
-        const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], f = i / (P.length - 1);
-        const tl = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, w = R * 0.85 * f, nx = (-(c[1] - a[1]) / tl) * w, ny = ((c[0] - a[0]) / tl) * w;
-        pos.push(q[0] + nx, R, q[1] + ny, q[0] - nx, R, q[1] - ny); uv.push(f, 0, f, 1);
-        if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
-      });
-      t.m.material.opacity = 0.32 * Math.min(1, len / (R * 7));
-      t.m.geometry.dispose(); t.m.geometry = new T.BufferGeometry();
-      t.m.geometry.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-      t.m.geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-      t.m.geometry.setIndex(idx);
-      return true;
-    }
-
     // ---------- camera
     const camNow = { pos: new T.Vector3(), look: new T.Vector3() }, camGoal = { pos: new T.Vector3(), look: new T.Vector3() };
     let size = [300, 150], portrait = false, mode = 'table', fitted = null, settle = 0, zoom = { z: 1, x: 0, y: 0 }, yaw = 0;
@@ -840,13 +804,9 @@ const Billiards3D = (() => {
       const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
       // balls
       const seen = new Set();
-      let streaks = false;
-      const trailsOn = fine && st.animating && !(window.motionOK && !motionOK());
       for (const [n, x, y] of st.balls) {
         const o = ball(n); o.m.visible = o.shadow.visible = true; o.falling = false; roll(o, x, y); seen.add(n);
-        if (trail(n, x, y, now, trailsOn)) streaks = true;
       }
-      for (const [n] of trails) if (!seen.has(n)) trail(n, 0, 0, now, false);
       for (const [n, o] of balls) {
         if (seen.has(n) || !o.m.visible || o.falling) continue;
         o.shadow.visible = false;
@@ -999,7 +959,7 @@ const Billiards3D = (() => {
       // draw only when something changed
       const k = frameKey(st, s, gd);   // #765: a cheap rolling hash, no JSON per frame
       // (once the balls stop, one more frame at full resolution: the shot may have drawn at a lower one)
-      const busy = st.animating || falling.length || moving || fxOn || shaking || streaks || lifting;
+      const busy = st.animating || falling.length || moving || fxOn || shaking || lifting;
       if (k === key && !busy && sharp && !(st.callAll && st.call == null) && !st.kitchen && !st.zones?.length && !(gd?.pot != null || gd?.scratchAt != null)) return;
       key = k; sharp = !busy;
       if (busy) renderer.render(scene, camera); else renderer.renderStill(scene, camera);
@@ -1016,8 +976,8 @@ const Billiards3D = (() => {
         add(gd.mode); add(gd.g[0]); add(gd.g[1]); add(gd.objPath?.length); add(gd.cuePath?.length);
         const e = gd.cuePath?.at(-1); if (e) { add(e[0]); add(e[1]); }
         add(gd.pre?.length); add(gd.pot); add(gd.scratchAt);
-        add(st.paths?.length); add(st.zones?.length);
       } else add(-2);
+      add(st.paths?.length); add(st.zones?.length);
       if (st.ring) { add(st.ring.x); add(st.ring.y); add(st.ring.ok); } else add(-3);
       add(st.call); add(st.hover); add(st.targets?.length); add(mode === 'cue' ? 1 : 0);
       return h;
@@ -1049,7 +1009,7 @@ const Billiards3D = (() => {
 
     function dispose() {
       scene.traverse((o) => { o.geometry?.dispose(); const m = o.material; if (m) { m.map?.dispose(); m.bumpMap?.dispose(); m.dispose(); } });
-      env.dispose(); macro.dispose(); glow.dispose(); fade.dispose(); soft.dispose(); maple.dispose();
+      env.dispose(); macro.dispose(); glow.dispose(); soft.dispose(); maple.dispose();
       for (const t of dashes) t.dispose();
       renderer.dispose(); canvas.remove();
     }
