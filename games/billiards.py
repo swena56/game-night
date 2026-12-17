@@ -843,7 +843,16 @@ class Billiards(Game):
             return True  # the ticker also waits for room.bot_at, set to just after the balls stop
         if getattr(self, "between", False):
             return False  # the pause between racks runs on the clock (on_timeout)
+        p = self.room.players.get(self.room.turn)
+        if p and p.bot and self.drilling and self.drill["mode"] == "practice" and not self.legal_targets(p.id):
+            # There is nothing for an autopilot to shoot. Wait until a player can re-rack.
+            return self.practice_recipient(p.id) is not None
         return super().bot_ready()
+
+    def practice_recipient(self, current):
+        return next((i for i in self.seats if i != current and i in self.room.players
+                     and not self.room.players[i].bot and not getattr(self.room.players[i], "shown_away", False)
+                     and not self.room.players[i].spectator and not self.room.players[i].eliminated), None)
 
     def bot_tick(self):
         if getattr(self, "ending", None):
@@ -986,6 +995,14 @@ class Billiards(Game):
             angle = math.atan2(FOOT[1] - sy, FOOT[0] - sx) + random.gauss(0, noise)
             return self.shoot(p, angle, 1.0 if p.bot != "easy" else 0.8, cue)
         targets = self.legal_targets(p.id)
+        if not targets and self.drilling and self.drill["mode"] == "practice":
+            other = self.practice_recipient(p.id)
+            if other is not None:
+                self.last = "No object balls remain. Re-rack or place a ball to continue."
+                self.room.add_log(f"🎱 {self.last}")
+                self.room.begin_turn(other)
+                self.arm_clock()
+            return
         cue = None
         if self.in_hand:
             cue = self.place_cue(p, targets)

@@ -183,6 +183,20 @@ g.in_hand = "anywhere"
 g.act(ps["a"], {"type": "undo"})
 check("practice: an older saved undo still works", g.pos[0] == (40.0, 40.0) and g.in_hand is None)
 
+g, room, ps = game("practice", people=2, bot=False)
+g.pos = {0: (50.0, 50.0)}
+g.in_hand = None
+ps["a"].bot = ps["b"].bot = "normal"  # both players disconnected and have stand-ins
+check("practice: autopilots wait without object balls", not g.bot_ready())
+g.bot_turn(ps["a"])
+check("practice: an empty table is safe even if a bot turn is requested", room.turn == "a" and g.pos == {0: (50.0, 50.0)})
+ps["b"].bot = None  # Bo reconnects while Ann's stand-in has the turn
+check("practice: an empty table can hand control to a returning player", g.bot_ready())
+g.bot_tick()
+check("practice: a returning player can set up the empty table", room.turn == "b" and "Re-rack" in g.last and g.pos == {0: (50.0, 50.0)})
+g.act(ps["b"], {"type": "rerack", "style": "empty"})
+check("practice: the returning player can re-rack", 1 in g.pos)
+
 # drills are for one person, a match for two
 try:
     game("clear", people=2, bot=False)
