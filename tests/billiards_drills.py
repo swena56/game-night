@@ -132,6 +132,31 @@ pos = g.pos
 check("escape: the straight line to the 1 is blocked", not b.seg_clear(*pos[0], *pos[1], pos, {0, 1}))
 check("escape: a one-rail kick reaches it", dr.any_escape(g, pos))
 
+# Contact order matters: a cushion after the object ball is too late for an escape.
+pos = {0: (50, 50), 1: (100, 50)}
+before, contacts = set(), set()
+_, _, first, _ = b.simulate(pos, 0, 350, record=False, cushions=contacts, before_contact=before)
+check("escape: a later cushion is not recorded before the first hit", first == 1 and 0 in contacts and 0 not in before)
+before = set()
+_, sunk, first, _ = b.simulate(pos, -1.05, 350, record=False, before_contact=before)
+check("escape: a real kick records the cue cushion before the first hit", first == 1 and 0 not in sunk and 0 in before)
+
+real_simulate = b.simulate
+for kicked in (False, True):
+    g, room, ps = game("escape", people=1, bot=False)
+    def escape_shot(pos, angle, speed, **kw):
+        b.simulate = real_simulate  # the next layout uses the real engine
+        kw["cushions"].add(0)  # even a cushion after contact must not count
+        if kicked:
+            kw["before_contact"].add(0)
+        return dict(pos), [], 1, [[0] * (2 * len(pos))]
+    b.simulate = escape_shot
+    g.act(ps["a"], {"type": "shoot", "angle": 0, "power": 0.5})
+    check(f"escape: {'a kick scores' if kicked else 'a direct hit does not score'}",
+          g.drill["score"] == (2 if kicked else 0) and g.drill["rack"] == int(kicked)
+          and (kicked or "cushion" in g.last))
+    b.simulate = real_simulate
+
 # Cushion contacts come from the physics engine, even between animation frames.
 contacts = set()
 b.simulate({0: (60, 50), 1: (100, 50)}, 0, 400, cushions=contacts)

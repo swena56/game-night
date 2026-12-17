@@ -55,10 +55,10 @@ def scatter(rng, nums, pos=None, margin=12):
     return pos
 
 
-def sim(g, pos, angle, power, spin=0.0, side=0.0):
+def sim(g, pos, angle, power, spin=0.0, side=0.0, before_contact=None):
     fric, top = g.table
     final, sunk, first, _ = B.simulate(pos, angle, B.MIN_SPEED + (top - B.MIN_SPEED) * power, record=False,
-                                       spin=spin, side=side, friction=fric)
+                                       spin=spin, side=side, friction=fric, before_contact=before_contact)
     return final, sunk, first
 
 
@@ -207,8 +207,9 @@ def any_escape(g, pos):
         base = math.atan2(my - cy, mx - cx)
         for off in (0.0, 0.015, -0.015):
             for power in (0.45, 0.7):
-                _, sunk, first = sim(g, pos, base + off, power)
-                if first == 1 and 0 not in sunk:
+                before_contact = set()
+                _, sunk, first = sim(g, pos, base + off, power, before_contact=before_contact)
+                if first == 1 and 0 not in sunk and 0 in before_contact:
                     return True
     return False
 
@@ -263,7 +264,7 @@ def goal_text(g):
     return ""
 
 
-def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None, cushions=None):
+def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None, cushions=None, before_contact=None):
     """A drill's shot has been simulated (g.pos is already the result): score it and set up what's next."""
     d, mode, r = g.drill, g.drill["mode"], g.room
     d["shots"] += 1
@@ -327,7 +328,7 @@ def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None,
         msg = "📍 Potted and in the ring!" if inside else "Potted, but outside the ring." if potted else "Missed the pot."
         return next_rack(g, p, msg)
     elif mode == "escape":
-        made = first == 1 and not scratch
+        made = first == 1 and not scratch and before_contact is not None and 0 in before_contact
         d["tries"] += 1
         if made:
             d["score"] += 2 if d["tries"] == 1 else 1
@@ -335,7 +336,9 @@ def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None,
         if made or d["tries"] >= TRY_LIMIT["escape"]:
             return next_rack(g, p, "🧱 Out of the snooker." if made else "Still snookered.")
         g.pos = dict(d["start"])
-        msg = f"{'You hit the ' + str(first) + ' first. ' if first else 'You hit nothing. '}One more try."
+        reason = ("The cue ball went in. " if scratch else "The cue ball must hit a cushion first. " if first == 1
+                  else f"{'You hit the ' + str(first) + ' first. ' if first else 'You hit nothing. '}")
+        msg = reason + "One more try."
     elif mode == "trick":
         d["left"] -= 1
         if scratch:
