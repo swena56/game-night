@@ -55,10 +55,10 @@ def scatter(rng, nums, pos=None, margin=12):
     return pos
 
 
-def sim(g, pos, angle, power, spin=0.0, side=0.0, before_contact=None):
+def sim(g, pos, angle, power, spin=0.0, side=0.0, before_contact=None, after_contact=None):
     fric, top = g.table
     final, sunk, first, _ = B.simulate(pos, angle, B.MIN_SPEED + (top - B.MIN_SPEED) * power, record=False,
-                                       spin=spin, side=side, friction=fric, before_contact=before_contact)
+                                       spin=spin, side=side, friction=fric, before_contact=before_contact, after_contact=after_contact)
     return final, sunk, first
 
 
@@ -144,8 +144,9 @@ def lesson_layout(g):
             for k in (1.3, 1.0, 1.6):
                 for i in range(25):
                     off = (i - 12) * 0.004
-                    final, sunk, _ = sim(g, pos, ang + off, min(1.0, power * k), side=side)
-                    if (1 in sunk and 0 not in sunk and 0 in final and 0 in plain and spot_ok({}, *final[0])
+                    after_contact = set()
+                    final, sunk, _ = sim(g, pos, ang + off, min(1.0, power * k), side=side, after_contact=after_contact)
+                    if (1 in sunk and 0 not in sunk and 0 in after_contact and 0 in final and 0 in plain and spot_ok({}, *final[0])
                             and math.hypot(final[0][0] - plain[0][0], final[0][1] - plain[0][1]) > RING * 1.6):
                         d["zones"] = [[round(final[0][0], 1), round(final[0][1], 1), RING]]
                         d["side"] = "right" if side > 0 else "left"
@@ -271,7 +272,7 @@ def goal_text(g):
     return ""
 
 
-def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None, cushions=None, before_contact=None):
+def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None, cushions=None, before_contact=None, after_contact=None):
     """A drill's shot has been simulated (g.pos is already the result): score it and set up what's next."""
     d, mode, r = g.drill, g.drill["mode"], g.room
     d["shots"] += 1
@@ -288,7 +289,7 @@ def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None,
         msg = f"Shot {d['shots']}: {'sank ' + ', '.join(map(str, objects)) if objects else 'nothing down'}{' (scratch: ball in hand)' if scratch else ''}."
     elif mode == "lesson":
         kind = LESSON[d["rack"]][0]
-        ok, why = lesson_check(g, kind, start, final, sunk)
+        ok, why = lesson_check(g, kind, start, final, sunk, after_contact)
         d["tries"] += 1
         if ok:
             d["score"] += d["tries"]
@@ -365,7 +366,7 @@ def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None,
     pass_turn(g, p)
 
 
-def lesson_check(g, kind, start, final, sunk):
+def lesson_check(g, kind, start, final, sunk, after_contact=None):
     if 1 not in sunk:
         return False, "the ball has to go in."
     if 0 in sunk or 0 not in final:
@@ -383,6 +384,8 @@ def lesson_check(g, kind, start, final, sunk):
         return math.hypot(cx - gx, cy - gy) <= 4.5, f"the cue ball should stop dead (it ended {math.hypot(cx - gx, cy - gy):.0f} away)."
     if kind == "draw":
         return along <= -8, "the cue ball should come back toward you."
+    if after_contact is None or 0 not in after_contact:
+        return False, "the cue ball should come off a cushion after hitting the ball."
     zones = g.drill["zones"]
     return any(math.hypot(cx - x, cy - y) <= rr for x, y, rr in zones), "the cue ball should finish in the ring."
 

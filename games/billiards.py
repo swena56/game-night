@@ -228,7 +228,7 @@ def collide(balls, first, h):
     return first
 
 
-def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, friction=FRICTION, elev=0.0, cushions=None, before_contact=None):
+def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, friction=FRICTION, elev=0.0, cushions=None, before_contact=None, after_contact=None):
     """Run one shot. pos: {ball: (x, y)} with the cue ball as 0. spin: -1 (draw) to 1 (follow): where the tip
     strikes, top to bottom. Struck high the cue ball turns over faster than it rolls, struck low it spins
     backwards; struck in the middle it skids (a stun). The spin only shows after the cue ball hits a ball,
@@ -238,7 +238,7 @@ def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, fri
     side hit tilts the spin's axis, so the ball also rolls sideways while it skids: the cloth bends its path
     toward the side struck (a swerve, or a massé when steep), and less of the spin is left for the cushions.
     holes, if given, gets {ball: pocket index}; cushions collects balls that hit a cushion, and
-    before_contact collects those that hit one before the cue ball's first object-ball contact.
+    before_contact and after_contact collect those that hit one before or after the cue ball's first object-ball contact.
     Returns (final positions, pocketed balls in order, first ball the cue touched, frames)."""
     balls = {n: [x, y, 0.0, 0.0, 0.0, 0.0, 0.0] for n, (x, y) in pos.items()}
     side = max(-1.0, min(1.0, side))
@@ -280,6 +280,8 @@ def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, fri
                         cushions.add(n)
                     if before_contact is not None and first is None:
                         before_contact.add(n)
+                    if after_contact is not None and first is not None:
+                        after_contact.add(n)
         if not moving:
             break
         if record and step % FRAME_EVERY == 0:
@@ -624,10 +626,10 @@ class Billiards(Game):
         speed = MIN_SPEED + (top - MIN_SPEED) * power
         order = sorted(self.pos)
         start = dict(self.pos)
-        holes, cushions, before_contact = {}, set(), set()
+        holes, cushions, before_contact, after_contact = {}, set(), set(), set()
         cx, cy = self.pos[0]
         final, sunk, first, frames = simulate(self.pos, angle, speed, spin=spin, holes=holes, side=side, friction=fric, elev=elev,
-                                               cushions=cushions, before_contact=before_contact)
+                                               cushions=cushions, before_contact=before_contact, after_contact=after_contact)
         breaking, self.breaking, self.in_hand = self.breaking, False, None
         self.pos = final
         self.shot_seq += 1
@@ -647,7 +649,7 @@ class Billiards(Game):
             foul = f"the {first} was hit first"
         if self.drilling:
             from . import billiards_drills
-            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order, before_hand, cushions, before_contact)
+            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order, before_hand, cushions, before_contact, after_contact)
         self.last_foul = {"by": p.id, "reason": foul} if foul else None
         if foul:
             # #775: when in the playback the foul shows: the cue ball dropping, or its first (wrong) contact

@@ -149,9 +149,11 @@ for cloth in ("classic", "fast"):
     side = 0.8 if g.drill["side"] == "right" else -0.8
     contacts = set()
     speed = b.MIN_SPEED + (g.table[1] - b.MIN_SPEED) * min(1.0, power * 1.3)
-    final, sunk, _, _ = b.simulate(pos, angle + 0.02, speed, side=side, friction=g.table[0], cushions=contacts)
+    final, sunk, _, _ = b.simulate(pos, angle + 0.02, speed, side=side, friction=g.table[0], after_contact=contacts)
     check(f"lesson: side-spin shot pots and reaches the ring off a cushion on {cloth} cloth",
-          0 in contacts and dr.lesson_check(g, "side", pos, final, sunk)[0])
+          0 in contacts and dr.lesson_check(g, "side", pos, final, sunk, contacts)[0])
+    check(f"lesson: a ring finish without a cushion doesn't pass on {cloth} cloth",
+          not dr.lesson_check(g, "side", pos, final, sunk, set())[0])
 
 # escapes are made so a kick reaches the ball, and the direct line is blocked
 g, room, ps = game("escape")
@@ -171,9 +173,9 @@ for cloth in ("classic", "fast"):
 
 # Contact order matters: a cushion after the object ball is too late for an escape.
 pos = {0: (50, 50), 1: (100, 50)}
-before, contacts = set(), set()
-_, _, first, _ = b.simulate(pos, 0, 350, record=False, cushions=contacts, before_contact=before)
-check("escape: a later cushion is not recorded before the first hit", first == 1 and 0 in contacts and 0 not in before)
+before, after, contacts = set(), set(), set()
+_, _, first, _ = b.simulate(pos, 0, 350, record=False, cushions=contacts, before_contact=before, after_contact=after)
+check("escape: a later cushion is recorded after, not before, the first hit", first == 1 and 0 in contacts and 0 not in before and 0 in after)
 before = set()
 _, sunk, first, _ = b.simulate(pos, -1.05, 350, record=False, before_contact=before)
 check("escape: a real kick records the cue cushion before the first hit", first == 1 and 0 not in sunk and 0 in before)
