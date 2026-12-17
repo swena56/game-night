@@ -10,19 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server  # noqa: E402
 
 
-for index, (rules, cloth, race) in enumerate((
-        ("8", "classic", 1), ("8", "fast", 2), ("9", "classic", 2), ("9", "fast", 1))):
-    random.seed(53 + index)
+for rules, cloth, race, level, calling, seed, rack_seed in (
+        ("8", "classic", 1, "easy", True, 53, 100), ("8", "fast", 2, "easy", True, 54, 101),
+        ("9", "classic", 2, "easy", True, 55, 102), ("9", "fast", 1, "easy", True, 56, 103),
+        ("8", "classic", 1, "normal", "all", 260, 520), ("8", "fast", 1, "hard", "all", 261, 521),
+        ("9", "classic", 1, "normal", True, 262, 522), ("9", "fast", 1, "hard", True, 263, 523)):
+    random.seed(seed)
     room = server.Room("AUDT")
     players = [room.add_player("Ann"), room.add_player("Bo")]
     for player in players:
-        player.bot = "easy"
+        player.bot = level
     room.switch_game("billiards")
-    room.settings.update(rules=rules, cloth=cloth, race=race, call8=True, lucky=False)
+    room.settings.update(rules=rules, cloth=cloth, race=race, call8=calling, lucky=False)
     room.start(check_unlock=False)
     game = room.game
     # Room.start uses system entropy. Fix the rack and breaker for a repeatable test.
-    game.rng = random.Random(100 + index)
+    game.rng = random.Random(rack_seed)
     game.breaker = players[0].id
     game.rack_no = 0
     game.new_rack()
@@ -41,4 +44,4 @@ for index, (rules, cloth, race) in enumerate((
     assert room.history[-1]["winner"] == room.players[room.winner].name
     if race > 1:
         assert game.racks[room.winner] == race
-    print(f"{rules}-ball, {cloth}, race to {race}: finished in {shots} shots")
+    print(f"{rules}-ball, {cloth}, {level}, race to {race}: finished in {shots} shots")
