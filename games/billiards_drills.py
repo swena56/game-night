@@ -124,7 +124,10 @@ def lesson_layout(g):
     ux = uy = math.sqrt(0.5)
     obj = (B.TW - 20.0, B.TH - 20.0)
     if kind != "side":
-        g.pos = {1: obj, 0: (obj[0] - ux * 42, obj[1] - uy * 42)}
+        # On fast cloth a centre hit from 42 units away always starts rolling before contact,
+        # even at maximum power. Bring the cue ball closer for the stun step on either cloth.
+        distance = 18 if kind == "stun" else 42
+        g.pos = {1: obj, 0: (obj[0] - ux * distance, obj[1] - uy * distance)}
         return
     # side spin: a cut shot; the ring goes where english sends the cue ball off the cushion. The aim is corrected
     # for squirt (english pushes the cue ball off the stick's line), checked in the engine, and the ring must be well

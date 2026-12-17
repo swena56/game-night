@@ -124,7 +124,21 @@ for kind in ("follow", "stun", "draw"):
     check(f"lesson: {kind} can be done in the engine", ok)
 g.drill["rack"] = 3
 dr.new_layout(g)
-check("lesson: the side-spin step has a ring found in the engine", len(g.drill["zones"]) == 1 and g.drill["zones"][0][2] == dr.RING, (g.drill["zones"], g.drill.get("side")))
+check("lesson: the side-spin step has a ring found in the engine on classic cloth", len(g.drill["zones"]) == 1 and g.drill["zones"][0][2] == dr.RING, (g.drill["zones"], g.drill.get("side")))
+# The taught spin must work on fast cloth too, especially a centre-hit stun.
+g, room, ps = game("lesson", cloth="fast")
+for kind, spin, powers in (("follow", 0.8, (0.10, 0.15, 0.20)), ("stun", 0.0, (0.55, 0.70, 0.85)),
+                           ("draw", -0.9, (0.35, 0.40, 0.45))):
+    g.drill["rack"] = [k for k, _ in dr.LESSON].index(kind)
+    dr.new_layout(g)
+    pos = dict(g.pos)
+    ang = math.atan2(pos[1][1] - pos[0][1], pos[1][0] - pos[0][0])
+    results = [dr.sim(g, pos, ang, power, spin) for power in powers]
+    check(f"lesson: {kind} works with the taught spin on fast cloth",
+          any(dr.lesson_check(g, kind, pos, final, sunk)[0] for final, sunk, _ in results))
+g.drill["rack"] = 3
+dr.new_layout(g)
+check("lesson: the side-spin step has a ring found in the engine on fast cloth", len(g.drill["zones"]) == 1 and g.drill["zones"][0][2] == dr.RING, (g.drill["zones"], g.drill.get("side")))
 
 # escapes are made so a kick reaches the ball, and the direct line is blocked
 g, room, ps = game("escape")
