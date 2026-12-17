@@ -154,8 +154,9 @@ def edges(b):
     """Keep a ball off the cushions, jaw points and facings, bouncing it off any it has run into."""
     x, y = b[0], b[1]
     if NEAR_EDGE < x < TW - NEAR_EDGE and NEAR_EDGE < y < TH - NEAR_EDGE:
-        return
-    for x1, y1, x2, y2 in EDGES:
+        return False
+    cushion_hit = False
+    for i, (x1, y1, x2, y2) in enumerate(EDGES):
         dx, dy = x2 - x1, y2 - y1
         t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)))
         qx, qy = x1 + t * dx - x, y1 + t * dy - y  # from the centre to the nearest point of this edge
@@ -165,7 +166,10 @@ def edges(b):
         nx, ny = qx / d, qy / d
         x -= nx * (R - d); y -= ny * (R - d)
         b[0], b[1] = x, y
+        if i % 3 == 2 and b[2] * nx + b[3] * ny > 0:
+            cushion_hit = True  # the long cushion, not a pocket facing
         rail(b, nx, ny)
+    return cushion_hit
 
 
 def throw_mu(slip):
@@ -224,7 +228,7 @@ def collide(balls, first, h):
     return first
 
 
-def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, friction=FRICTION, elev=0.0):
+def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, friction=FRICTION, elev=0.0, cushions=None):
     """Run one shot. pos: {ball: (x, y)} with the cue ball as 0. spin: -1 (draw) to 1 (follow): where the tip
     strikes, top to bottom. Struck high the cue ball turns over faster than it rolls, struck low it spins
     backwards; struck in the middle it skids (a stun). The spin only shows after the cue ball hits a ball,
@@ -233,7 +237,7 @@ def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, fri
     the bounce off each cushion. elev: how far the cue's butt is raised (0 to MAX_ELEV degrees). An elevated
     side hit tilts the spin's axis, so the ball also rolls sideways while it skids: the cloth bends its path
     toward the side struck (a swerve, or a massé when steep), and less of the spin is left for the cushions.
-    holes, if given, gets {ball: pocket index}.
+    holes, if given, gets {ball: pocket index}; cushions, if given, collects balls that hit a cushion.
     Returns (final positions, pocketed balls in order, first ball the cue touched, frames)."""
     balls = {n: [x, y, 0.0, 0.0, 0.0, 0.0, 0.0] for n, (x, y) in pos.items()}
     side = max(-1.0, min(1.0, side))
@@ -270,7 +274,8 @@ def simulate(pos, angle, speed, record=True, spin=0.0, holes=None, side=0.0, fri
                         holes[n] = hole
                     del balls[n]
                     continue
-                edges(b)
+                if edges(b) and cushions is not None:
+                    cushions.add(n)
         if not moving:
             break
         if record and step % FRAME_EVERY == 0:
@@ -615,9 +620,9 @@ class Billiards(Game):
         speed = MIN_SPEED + (top - MIN_SPEED) * power
         order = sorted(self.pos)
         start = dict(self.pos)
-        holes = {}
+        holes, cushions = {}, set()
         cx, cy = self.pos[0]
-        final, sunk, first, frames = simulate(self.pos, angle, speed, spin=spin, holes=holes, side=side, friction=fric, elev=elev)
+        final, sunk, first, frames = simulate(self.pos, angle, speed, spin=spin, holes=holes, side=side, friction=fric, elev=elev, cushions=cushions)
         breaking, self.breaking, self.in_hand = self.breaking, False, None
         self.pos = final
         self.shot_seq += 1
@@ -637,7 +642,7 @@ class Billiards(Game):
             foul = f"the {first} was hit first"
         if self.drilling:
             from . import billiards_drills
-            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order, before_hand)
+            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order, before_hand, cushions)
         self.last_foul = {"by": p.id, "reason": foul} if foul else None
         if foul:
             # #775: when in the playback the foul shows: the cue ball dropping, or its first (wrong) contact
@@ -645,7 +650,7 @@ class Billiards(Game):
             self.shot["foulT"] = foul_time(frames, order, foul)
         if self.nine:
             if not push:
-                self.rate_shot(p, sunk, foul, frames, order)
+                self.rate_shot(p, sunk, foul, frames, order, cushions)
             return self.after_nine(p, sunk, foul, breaking, push)
         objects = [n for n in sunk if n not in (0, 8)]
         p.g.sunk += len(objects)
@@ -659,7 +664,7 @@ class Billiards(Game):
                 if before == set() and not foul and pocket is not None and holes.get(8) != pocket:
                     foul = "in a pocket they didn't call"
                 if before == set() and not foul:
-                    self.rate_shot(p, [8], None, frames, order)
+                    self.rate_shot(p, [8], None, frames, order, cushions)
                     self.tally(p.id, 1, False)
                     self.last = f"🏆 {p.name} sinks the 8!"
                     return self.finish(p, f"🏆 {p.name} sinks the 8 and wins!")
@@ -688,7 +693,7 @@ class Billiards(Game):
             r.add_log(f"📣 {p.name} sank {', '.join(map(str, scored))}, but not in the called pocket.")
             scored = []
         if scored:
-            self.rate_shot(p, scored, foul, frames, order)
+            self.rate_shot(p, scored, foul, frames, order, cushions)
         names = ", ".join(str(n) for n in objects)
         self.tally(p.id, len(scored) if not foul else 0, bool(foul))
         if foul:
@@ -797,13 +802,12 @@ class Billiards(Game):
             if other != pid:
                 st[other]["run"] = 0
 
-    def rate_shot(self, p, sunk, foul, frames, order):
+    def rate_shot(self, p, sunk, foul, frames, order, cushions):
         """#2188: the rack's best shot (most balls down, a bank counts extra), kept to watch again after the rack."""
         if foul or not hasattr(self, "stats"):
             return
-        from .billiards_drills import banked
         objects = [n for n in sunk if n]
-        banks = [n for n in objects if banked(frames, order, n)]
+        banks = [n for n in objects if n in cushions]
         value = 2 * len(objects) + 3 * len(banks)
         if value < 3 or (getattr(self, "best_shot", None) and self.best_shot["value"] >= value):
             return
@@ -935,7 +939,9 @@ class Billiards(Game):
     def final_scores(self):
         if self.drilling:
             d = self.drill
-            v = -d["shots"] if d["mode"] in ("clear", "daily", "lesson") else d["shots"] if d["mode"] == "practice" else d["score"]
+            if d["mode"] == "practice":
+                return {}  # practice shots are not a competitive personal-best score
+            v = -d["shots"] if d["mode"] in ("clear", "daily", "lesson") else d["score"]
             return {i: v for i in self.seats if i in self.room.players}
         if self.race > 1 and hasattr(self, "racks"):
             return {i: self.racks[i] for i in self.seats if i in self.room.players}

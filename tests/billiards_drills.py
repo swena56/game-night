@@ -132,13 +132,28 @@ pos = g.pos
 check("escape: the straight line to the 1 is blocked", not b.seg_clear(*pos[0], *pos[1], pos, {0, 1}))
 check("escape: a one-rail kick reaches it", dr.any_escape(g, pos))
 
-# bank detection
-g, room, ps = game("bank")
-g.pos = {0: (60.0, 30.0), 1: (100.0, 20.0)}
-frames = [[600, 300, 600, 200], [600, 300, 600, b.R * 10], [600, 300, 1200, 400], [600, 300, -1, -1]]
-check("banked: a ball that touched a rail counts", dr.banked(frames, [0, 1], 1))
-frames = [[600, 300, 1000, 500], [600, 300, 1500, 700], [600, 300, -1, -1]]
-check("banked: straight in doesn't", not dr.banked(frames, [0, 1], 1))
+# Cushion contacts come from the physics engine, even between animation frames.
+contacts = set()
+b.simulate({0: (60, 50), 1: (100, 50)}, 0, 400, cushions=contacts)
+check("bank detection records the object ball's cushion contact", 1 in contacts)
+contacts = set()
+b.simulate({0: (60, b.R + 0.5)}, 0, 100, cushions=contacts)
+check("bank detection ignores a ball travelling close to a cushion", not contacts)
+
+# Score the actual contact, even when the playback frames don't show the bounce.
+real_simulate = b.simulate
+for bounced in (True, False):
+    g, room, ps = game("bank", people=1, bot=False)
+    target = g.drill["marks"][0]
+    g.pos[0] = (50, 50)
+    def bank_shot(pos, angle, speed, **kw):
+        if bounced:
+            kw["cushions"].add(target)
+        return {0: (50, 50)}, [target], target, [[500, 500, 1000, 30], [500, 500, -1, -1]]
+    b.simulate = bank_shot
+    g.act(ps["a"], {"type": "shoot", "angle": 0, "power": 0.5})
+    check(f"bank challenge {'credits a real bounce' if bounced else 'rejects a near miss'}", g.drill["score"] == int(bounced))
+b.simulate = real_simulate
 
 # practice: place, undo, rerack, end; two people take turns
 g, room, ps = game("practice", people=2, bot=False)
@@ -161,6 +176,20 @@ check("practice: re-rack nine clears ball in hand and the previous shot", len([n
 g.act(ps["b"], {"type": "end"})
 g.bot_tick()
 check("practice: Finish ends it", room.phase == "over", room.logs[-1])
+check("practice: finishing does not award a room win", room.winner is None)
+
+# Exercise the real room accounting as well as the drill's fake room above.
+import server  # noqa: E402
+real_room = server.Room("PRACTICE")
+player = real_room.add_player("Ann")
+real_room.switch_game("billiards")
+real_room.settings["mode"] = "practice"
+real_room.start()
+real_room.game.act(player, {"type": "end"})
+real_room.game.bot_tick()
+check("practice: room history records no winner or win", real_room.phase == "over" and player.wins == 0
+      and real_room.history[-1]["winner"] is None and not real_room.history[-1]["players"][0]["won"])
+check("practice: room history does not record shots as a competitive score", real_room.history[-1]["players"][0]["score"] is None)
 
 g, room, ps = game("practice", people=1, bot=False)
 g.pos = {0: (50.0, 50.0), 1: (100.0, 50.0)}

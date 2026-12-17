@@ -64,9 +64,10 @@ UI.billiards = (() => {
       // #2203: behind the cue on an upright phone spans the full width (its lens widens with the aspect), same height
       // #2204: a phone held sideways gives the 3D view all the height there is, not just the flat table's box
       const cueWide = portrait && view3d && cam === 'cue';
-      const sideways = !portrait && view3d && !fill && (window.visualViewport?.height ?? innerHeight) <= 540;
+      const sideways = !portrait && view3d && (window.visualViewport?.height ?? innerHeight) <= 540;
       const gw = tall || cueWide || sideways ? w : cw;
       const gh = tall ? Math.round(Math.max(ch, Math.min(availH, w * 1.75))) : sideways ? Math.round(Math.max(ch, availH)) : ch;
+      if (fill) bl.classList.toggle('bl-over', availH - gh < ctlH + 6);
       gl.canvas.style.width = gw + 'px'; gl.canvas.style.height = gh + 'px'; gl.resize(gw, gh, portrait);
     }
   }

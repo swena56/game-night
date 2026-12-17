@@ -55,22 +55,6 @@ def scatter(rng, nums, pos=None, margin=12):
     return pos
 
 
-def banked(frames, order, n):
-    """#2188 bank shots, #5 best shot: did ball n touch a cushion before it dropped (from the recorded frames)?"""
-    if n not in order:
-        return False
-    j, edge = order.index(n), B.R + 0.7
-    for f in frames:
-        if len(f) <= 2 * j + 1 or f[2 * j] < 0:
-            break
-        x, y = f[2 * j] / 10, f[2 * j + 1] / 10
-        if any(math.hypot(x - px, y - py) < cap + 7 for px, py, cap in B.POCKETS):
-            continue  # in a pocket's mouth: the jaws, not a bank
-        if x <= edge or x >= B.TW - edge or y <= edge or y >= B.TH - edge:
-            return True
-    return False
-
-
 def sim(g, pos, angle, power, spin=0.0, side=0.0):
     fric, top = g.table
     final, sunk, first, _ = B.simulate(pos, angle, B.MIN_SPEED + (top - B.MIN_SPEED) * power, record=False,
@@ -279,7 +263,7 @@ def goal_text(g):
     return ""
 
 
-def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None):
+def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None, cushions=None):
     """A drill's shot has been simulated (g.pos is already the result): score it and set up what's next."""
     d, mode, r = g.drill, g.drill["mode"], g.room
     d["shots"] += 1
@@ -322,7 +306,7 @@ def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None)
         msg = f"{'⚠️ Scratch: +1 shot. ' if scratch else ''}{len(left)} to go · {d['shots']} shots so far."
     elif mode == "bank":
         t = d["marks"][0]
-        made = t in sunk and not scratch and banked(frames, order, t)
+        made = t in sunk and not scratch and cushions is not None and t in cushions
         d["tries"] += 1
         if made:
             d["score"] += 1
@@ -424,7 +408,11 @@ def finish(g, p, text):
     d = g.drill
     d["result"] = text
     g.last = text
-    winner = p if d["mode"] != "trick" else (g.room.players.get(humans(g)[0]) if humans(g) else p)
+    winner = p
+    if d["mode"] == "practice":
+        winner = None
+    elif d["mode"] == "trick" and humans(g):
+        winner = g.room.players.get(humans(g)[0])
     return g.finish(winner, text)
 
 

@@ -11,6 +11,7 @@ const { chromium } = require('playwright-core');
       const errors = []; page.on('pageerror', e => errors.push(e.message));
       await page.goto(process.env.BASE || 'http://localhost:8767/', { waitUntil: 'load' });
       await page.locator('#name').fill('Layout test');
+      await page.waitForFunction(() => [...document.querySelector('#soloGame').options].some(o => o.value === 'billiards'));
       await page.evaluate(() => { document.querySelector('#soloGame').value = 'billiards'; document.querySelector('#soloBtn').click(); });
       await page.locator('#blShoot').waitFor({ timeout: 30000 });
       await page.locator('#blView').waitFor({ state: 'visible', timeout: 30000 });
