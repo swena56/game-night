@@ -36,9 +36,15 @@ state.billiards.calling = false; ctx.rerender();
 assert.equal(d.querySelector('#blCallLabel').hidden, true);
 state.billiards.calling = true; ctx.myTurn = false; ctx.rerender();
 assert.equal(d.querySelector('#blCallLabel').hidden, true);
+ctx.myTurn = true;
+current = { ...state, billiards: { ...state.billiards, calling: false, inHand: 'anywhere',
+  lastFoul: { by: 'b', reason: 'ran out of time' },
+  shot: { id: 9, age: 999, order: [0, 8], frames: [[500, 500, 1000, 500]], by: 'a', foul: 'the cue ball went in' } } };
+ctx.rerender();
+assert.match(d.querySelector('#blStatus').textContent, /Bo's foul: ran out of time/, 'a timeout is not attributed to the previous shot');
 // Whole-game replay frames are snapshots. Seeking must discard a shot from a later frame,
 // even when that shot's local slow-motion replay is active.
-ctx.readOnly = true;
+ctx.myTurn = false; ctx.readOnly = true;
 const before = { ...state, billiards: { ...state.billiards, shot: null } };
 const after = { ...state, billiards: { ...state.billiards, shot: { id: 1, age: 0, order: [0, 8], frames: [[500, 500, 1000, 500], [510, 500, 1000, 500]] } } };
 current = after; ctx.rerender();

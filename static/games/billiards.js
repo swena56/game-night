@@ -1777,7 +1777,8 @@ UI.billiards = (() => {
     const callText = !on8 && b.callAll ? (called == null ? '📣 Call it: tap the pocket for this shot.' : '📣 Pocket called: sink one of yours there.')   // #2188 (#3)
       : called == null ? '📣 On the 8: tap the pocket you\'re calling.' : '🎱 Sink the 8 in the called pocket to win!';
     // #2188 (#9): with ball in hand, say whose foul it was and why
-    const foulBy = b.inHand && b.shot?.foul && b.shot.by !== me ? `⚠️ ${ctx.player(b.shot.by)?.name ?? 'Your rival'}'s foul: ${b.shot.foul}. ` : '';
+    const lastFoul = 'lastFoul' in b ? b.lastFoul : b.shot?.foul ? { by: b.shot.by, reason: b.shot.foul } : null;
+    const foulBy = b.inHand && lastFoul && lastFoul.by !== me ? `⚠️ ${ctx.player(lastFoul.by)?.name ?? 'Your rival'}'s foul: ${lastFoul.reason}. ` : '';
     $('blStatus').textContent = S.phase !== 'playing' ? (b.last || 'Game over')
       : b.drill ? (ctx.myTurn ? (b.drill.coop ? '🤝 Your shot. ' : '') + (b.last || b.drill.goal) : `${turnName} is shooting… ${b.last || ''}`)
       : ctx.myTurn ? (b.inHand ? foulBy + (b.inHand === 'kitchen' ? '✋ Place the cue ball behind the line, then break.' : '✋ Ball in hand: drag the cue ball anywhere.')

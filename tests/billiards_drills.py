@@ -187,10 +187,10 @@ real = b.simulate
 
 
 def fake(pos, angle, speed, **kw):
-    final = {n: xy for n, xy in pos.items() if n != 3}
+    final = {n: xy for n, xy in pos.items() if n not in (3, 4)}
     if kw.get("holes") is not None:
-        kw["holes"][3] = 2
-    return final, [3], 3, [[0] * (2 * len(pos))]
+        kw["holes"].update({3: 2, 4: 2})
+    return final, [3, 4], 3, [[0] * (2 * len(pos))]
 
 
 b.simulate = fake
@@ -198,6 +198,7 @@ g.busy_until = 0.0
 g.act(ps["a"], {"type": "shoot", "angle": 0.0, "power": 0.5, "pocket": 4})
 check("call every shot: a ball in another pocket passes the turn and leaves the table open", room.turn == "b" and not g.groups, room.logs[-2:])
 check("call every shot: the status explains the missed call", "called pocket" in g.last)
+check("call every shot: missed calls do not count as pots or best shots", g.stats["a"]["pots"] == 0 and g.best_shot is None)
 g, room, ps = game("match", people=2, bot=False, call8="all", lucky=False)
 g.breaking, g.in_hand = False, None
 def mixed(pos, angle, speed, **kw):

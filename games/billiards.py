@@ -396,7 +396,7 @@ class Billiards(Game):
         "Clear your group, then sink the 8 to win. The 8 too early, or with a foul, loses.",
         "9️⃣ 9-ball (pick it in the settings): balls 1–9. Always hit the lowest ball first; sink any ball and you go again. "
         "Sink the 9 on a legal shot (even on the break, or knocked in off another ball) to win.",
-        "🔀 9-ball push-out: the first shot after the break may be a push. It needn't hit anything (only a scratch is a foul), "
+        "🔀 9-ball push-out: the first shot after a break without a foul may be a push. It needn't hit anything (only a scratch is a foul), "
         "then your rival shoots from there or hands it back to you. Three fouls in a row lose.",
         "🧪 Mode (in the settings) also has a practice table (drag any ball anywhere, ↩️ undo a shot, re-rack) and drills: "
         "a spin lesson, clearing seven balls in the fewest shots, bank shots, position rings, snooker escapes, "
@@ -502,6 +502,7 @@ class Billiards(Game):
         self.groups = {}                 # player id -> "solids" | "stripes"
         self.breaking = True
         self.in_hand = "kitchen"         # None | "kitchen" (behind the head line) | "anywhere"
+        self.last_foul = None            # latest penalty, including one without a shot (the clock)
         self.shot = None
         self.busy_until = 0.0
         self.last = ""
@@ -631,17 +632,19 @@ class Billiards(Game):
             pass  # a push-out needn't hit anything
         elif first is None:
             foul = "no ball was hit"
-        elif not breaking and first not in targets:
+        elif (not breaking or self.nine) and first not in targets:
             foul = f"the {first} was hit first"
         if self.drilling:
             from . import billiards_drills
             return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order)
+        self.last_foul = {"by": p.id, "reason": foul} if foul else None
         if foul:
             # #775: when in the playback the foul shows: the cue ball dropping, or its first (wrong) contact
             self.shot["foul"] = foul
             self.shot["foulT"] = foul_time(frames, order, foul)
-        self.rate_shot(p, sunk, foul, frames, order)
         if self.nine:
+            if not push:
+                self.rate_shot(p, sunk, foul, frames, order)
             return self.after_nine(p, sunk, foul, breaking, push)
         objects = [n for n in sunk if n not in (0, 8)]
         p.g.sunk += len(objects)
@@ -655,10 +658,13 @@ class Billiards(Game):
                 if before == set() and not foul and pocket is not None and holes.get(8) != pocket:
                     foul = "in a pocket they didn't call"
                 if before == set() and not foul:
+                    self.rate_shot(p, [8], None, frames, order)
+                    self.tally(p.id, 1, False)
                     self.last = f"🏆 {p.name} sinks the 8!"
                     return self.finish(p, f"🏆 {p.name} sinks the 8 and wins!")
                 why = foul or ("before clearing their group" if before is not None else "on an open table")
-                self.last = f"💥 {p.name} sank the 8 too early."
+                self.tally(p.id, 0, True)
+                self.last = f"💥 {p.name} sank the 8 ({why})."
                 return self.finish(other, f"💥 {p.name} sank the 8 ({why}). {other.name if other else 'Their rival'} wins!")
 
         # On an open table a ball in the wrong pocket cannot claim a group in call-every-shot mode.
@@ -680,6 +686,8 @@ class Billiards(Game):
             # #2188 call every shot: a ball in a pocket you didn't call stays down, but the turn passes
             r.add_log(f"📣 {p.name} sank {', '.join(map(str, scored))}, but not in the called pocket.")
             scored = []
+        if scored:
+            self.rate_shot(p, scored, foul, frames, order)
         names = ", ".join(str(n) for n in objects)
         self.tally(p.id, len(scored) if not foul else 0, bool(foul))
         if foul:
@@ -747,8 +755,8 @@ class Billiards(Game):
             return self.finish(p, f"🏆 {p.name} sinks the 9{' on the break' if breaking else ''} and wins!")
         if 9 in sunk:
             self.pos[9] = free_spot(self.pos, *FOOT)
-        if breaking:
-            self.push_ok = True  # whoever shoots next may push out
+        if breaking and not foul:
+            self.push_ok = True  # whoever shoots next may push out after a foul-free break
         if foul:
             self.in_hand = "anywhere"
             if 0 in sunk:
@@ -880,7 +888,19 @@ class Billiards(Game):
             self.push_choice = None
             r.advance()
             return self.arm_clock()
-        r.add_log(f"⏰ {r.players[r.turn].name} ran out of time{' on the shot clock' if self.s.get('shot_clock') else ''}. Ball in hand for the other player.", "power")
+        pid = r.turn
+        player = r.players[pid]
+        self.tally(pid, 0, True)
+        self.last = f"⚠️ Foul: {player.name} ran out of time."
+        self.last_foul = {"by": pid, "reason": "ran out of time"}
+        if self.nine:
+            self.fouls[pid] = self.fouls.get(pid, 0) + 1
+            if self.fouls[pid] >= 3:
+                other = r.players.get(next((i for i in self.seats if i != pid), None))
+                r.add_log(f"⏰ {player.name} ran out of time: third foul in a row.", "power")
+                return self.finish(other, f"💥 {player.name} fouled three times in a row. {other.name if other else 'Their rival'} wins!")
+        warn = " ⚠️ Two fouls in a row: one more loses." if self.nine and self.fouls[pid] == 2 else ""
+        r.add_log(f"⏰ {player.name} ran out of time{' on the shot clock' if self.s.get('shot_clock') else ''}. Ball in hand for the other player.{warn}", "power")
         self.in_hand = self.in_hand or "anywhere"
         self.push_ok, self.push_choice = False, None
         r.advance()
@@ -923,7 +943,8 @@ class Billiards(Game):
             "balls": [[n, x, y] for n, (x, y) in sorted(self.pos.items())],
             "rules": "9" if self.nine else "8", "mode": self.mode, "lucky": self.lucky if self.lucky in self.pos else None, "groups": self.groups, "inHand": self.in_hand, "breaking": self.breaking,
             "targets": self.legal_targets(self.room.turn) if self.room.turn else [],
-            "shot": shot, "last": self.last, "guide": "full" if self.s["guide"] == "long" else self.s["guide"],
+            "shot": shot, "last": self.last, "lastFoul": getattr(self, "last_foul", {"by": shot.get("by"), "reason": shot.get("foul")} if shot and shot.get("foul") else None),
+            "guide": "full" if self.s["guide"] == "long" else self.s["guide"],
             "guideLong": self.s["guide"] == "long", "callAll": self.s.get("call8") == "all",
             "lead": STROKE_LEAD, "minSpeed": MIN_SPEED, "maxSpeed": self.table[1], "friction": self.table[0],
             "breakMaxSpeed": BREAK_MAX_SPEED, "breakFriction": BREAK_FRICTION,

@@ -78,7 +78,8 @@ def script(sunk=(), first="low", move=None):
         if holes is not None:
             for n in sunk:
                 holes[n] = 0
-        return final, list(sunk), f, [[0, 0]]
+        frame = [round(v * 10) for n in sorted(pos) for v in pos[n]]
+        return final, list(sunk), f, [frame]
     b.simulate = sim
 
 
@@ -118,6 +119,27 @@ check("8 and the cue ball on the break: 8 spotted, kitchen", 8 in g.pos and g.in
 
 # ---------- 9-ball push-out
 g, room, a, bo = new_game("9")
+script(sunk=[0])
+shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
+check("a 9-ball break scratch gives ball in hand without a push-out", room.turn == "b" and g.in_hand == "anywhere" and not g.push_ok)
+check("a push-out after a scratched break is rejected", raises(lambda: shoot(g, bo, cue=[10.0, 10.0], push=True)))
+
+g, room, a, bo = new_game("9")
+script(sunk=[], first=2)
+shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
+check("a 9-ball break must hit the lowest ball first", room.turn == "b" and g.in_hand == "anywhere" and not g.push_ok and g.fouls["a"] == 1)
+
+g, room, a, bo = new_game("9")
+script(sunk=[9], first=2)
+shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
+check("9 on a foul break is spotted without a push-out", room.phase == "playing" and room.turn == "b" and 9 in g.pos and not g.push_ok)
+
+g, room, a, bo = new_game("9")
+script(sunk=[2])
+shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
+check("after a legal scoring break the breaker may push", room.turn == "a" and g.push_ok)
+
+g, room, a, bo = new_game("9")
 check("no push-out on the break", raises(lambda: shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2], push=True)))
 script(sunk=[])  # the break pots nothing
 shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
@@ -146,9 +168,34 @@ check("shooting after a push takes the table", g.push_choice is None and room.tu
 g, room, a, bo = new_game("9")
 script(sunk=[])
 shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
+script(sunk=[2, 9], first=None)
+shoot(g, bo, push=True)
+check("a push-out is not ranked as the rack's best scoring shot", g.best_shot is None)
+
+g, room, a, bo = new_game("9")
+script(sunk=[])
+shoot(g, a, cue=[b.HEAD_X - 5, b.TH / 2])
 script(sunk=[0], first=None)
 shoot(g, bo, push=True)
 check("a scratch on a push is a foul", g.in_hand == "anywhere" and room.turn == "a" and g.push_choice is None and g.fouls["b"] == 1)
+
+# A shot-clock foul counts toward the same three-foul rule as a shot foul.
+g, room, a, bo = new_game("9", shot_clock=30)
+g.breaking, g.in_hand = False, None
+g.fouls["a"] = 1
+g.on_timeout()
+check("9-ball timeout counts as a second foul", g.fouls["a"] == 2 and g.stats["a"]["fouls"] == 1 and room.turn == "b" and g.in_hand == "anywhere" and any("one more loses" in t for t in room.logs))
+check("timeout identifies the player and reason in the view", g.view(bo)["billiards"]["lastFoul"] == {"by": "a", "reason": "ran out of time"})
+room.turn = "a"
+g.on_timeout()
+check("a third consecutive foul on the clock loses the rack", g.ending and g.ending[0] == "b" and g.stats["a"]["fouls"] == 2)
+g.bot_tick()
+check("a third timeout foul finishes the match", room.phase == "over" and room.winner == "b")
+
+g, room, a, bo = new_game("8", shot_clock=30)
+g.breaking, g.in_hand = False, None
+g.on_timeout()
+check("8-ball timeout is recorded in the recap", g.stats["a"]["fouls"] == 1 and room.turn == "b" and g.in_hand == "anywhere")
 
 # the bot answers a push: no pot worth taking means hand it back
 g, room, a, bo = new_game("9")
@@ -209,6 +256,22 @@ g.groups = {"a": "solids", "b": "stripes"}
 g.pos = {0: (50, 50), 8: (100, 50)}
 shoot(g, bo, pocket=0)  # Bo's group is cleared: the 8 in the called pocket wins
 check("one rack: the 8 ends the game at once", room.phase == "over" and room.winner == "b")
+check("the winning 8 counts in the recap", g.stats["b"]["pots"] == 1 and g.stats["b"]["best"] == 1)
+
+g, room, a, bo = new_game("8")
+g.breaking, g.in_hand = False, None
+g.groups = {"a": "solids", "b": "stripes"}
+script(sunk=[2, 3, 8], first=3)
+shoot(g, a)
+check("an early 8 counts as a foul and cannot be the best shot", room.winner == "b" and g.stats["a"]["fouls"] == 1 and g.best_shot is None)
+
+g, room, a, bo = new_game("8")
+g.breaking, g.in_hand = False, None
+g.groups = {"a": "solids", "b": "stripes"}
+g.pos = {0: (50, 50), 8: (100, 50)}
+script(sunk=[8], first=8)
+shoot(g, a, pocket=1)  # fake() pots into pocket 0
+check("a wrong-pocket 8 is explained and recorded as a foul", room.winner == "b" and g.stats["a"]["fouls"] == 1 and "didn't call" in g.last)
 
 # ---------- the view sends exact ball positions: the aim guide re-runs the shot from them
 g, room, a, bo = new_game("8")
@@ -334,7 +397,7 @@ g, room, a, bo = new_game("9")
 g.breaking, g.in_hand = False, None
 g.push_choice = "b"; room.turn = "b"
 g.on_timeout()
-check("#1507 a push-choice timeout hands the table back without ball in hand", room.turn == "a" and g.in_hand is None and g.push_choice is None, (room.turn, g.in_hand))
+check("#1507 a push-choice timeout hands the table back without a foul", room.turn == "a" and g.in_hand is None and g.push_choice is None and g.fouls["b"] == 0 and g.stats["b"]["fouls"] == 0, (room.turn, g.in_hand))
 b.simulate = real_simulate
 g, room, a, bo = new_game("8", cloth="fast")
 fa = b.Billiards.candidates  # the fast-cloth margin is shorter than the classic one
