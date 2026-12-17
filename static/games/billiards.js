@@ -54,7 +54,11 @@ UI.billiards = (() => {
     bl.classList.toggle('bl-fill', fill);
     bl.classList.toggle('bl-over', fill && availH - ch < ctlH + 6);  // no room under the table: the controls float over it
     c.style.width = cw + 'px'; c.style.height = ch + 'px';
-    c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr);
+    // Assigning a canvas dimension clears its pixels, even when the value is unchanged.
+    // ResizeObserver can call layout again after a paint, including while paused.
+    const pixelWidth = Math.round(cw * dpr), pixelHeight = Math.round(ch * dpr);
+    if (c.width !== pixelWidth) c.width = pixelWidth;
+    if (c.height !== pixelHeight) c.height = pixelHeight;
     geo = { k: k * dpr, css: k, portrait, focus: document.body.classList.contains('focus') };
     if (gl) {
       // #101: on a phone held upright the 3D overview takes the whole stage, not a 2:1 box in the middle of it: a
