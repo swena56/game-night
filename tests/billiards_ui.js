@@ -14,11 +14,11 @@ const state = { phase: 'playing', turn: 'a', me: players[0], players, billiards:
   balls: [[0, 50, 50], [8, 100, 50]], groups: { a: 'solids', b: 'stripes' }, targets: [8], rules: '8', calling: true,
   breaking: false, guide: 'off', inHand: null, race: 1,
 } };
-let action;
+let action, current = state;
 const ctx = { myTurn: true, player: (id) => players.find((p) => p.id === id),
   el: (tag, cls, text) => { const e = d.createElement(tag); e.className = cls; if (text) e.textContent = text; return e; },
   act: (type, data) => { action = { type, ...data }; return Promise.resolve(); }, quiet: () => {}, toast: () => {},
-  rerender: () => w.UI.billiards.render(state, ctx),
+  rerender: () => w.UI.billiards.render(current, ctx),
 };
 w.UI.billiards.mount(d.querySelector('#main'), d.querySelector('#side'));
 ctx.rerender();
@@ -36,6 +36,28 @@ state.billiards.calling = false; ctx.rerender();
 assert.equal(d.querySelector('#blCallLabel').hidden, true);
 state.billiards.calling = true; ctx.myTurn = false; ctx.rerender();
 assert.equal(d.querySelector('#blCallLabel').hidden, true);
+// Whole-game replay frames are snapshots. Seeking must discard a shot from a later frame,
+// even when that shot's local slow-motion replay is active.
+ctx.readOnly = true;
+const before = { ...state, billiards: { ...state.billiards, shot: null } };
+const after = { ...state, billiards: { ...state.billiards, shot: { id: 1, age: 0, order: [0, 8], frames: [[500, 500, 1000, 500], [510, 500, 1000, 500]] } } };
+current = after; ctx.rerender();
+assert.equal(d.querySelector('#blReplay').hidden, false, 'the current snapshot exposes its shot replay');
+// The shell may skip a rerender when the current snapshot has not changed.
+ctx.rerender = () => {};
+d.querySelector('#blReplay').click();
+assert.equal(d.querySelector('#blScrub').hidden, false, 'shot replay starts in a whole-game replay');
+assert.match(d.querySelector('#blReplay').textContent, /Stop/, 'replay button updates without a shell rerender');
+d.querySelector('#blReplay').click();
+assert.equal(d.querySelector('#blScrub').hidden, true, 'stopping hides replay controls without a shell rerender');
+assert.match(d.querySelector('#blReplay').textContent, /Replay/);
+d.querySelector('#blReplay').click();
+ctx.rerender = () => w.UI.billiards.render(current, ctx);
+current = before; ctx.rerender();
+assert.equal(d.querySelector('#blReplay').hidden, true, 'seeking before a shot removes its replay');
+assert.equal(d.querySelector('#blScrub').hidden, true, 'seeking stops the previous shot animation');
+current = after; ctx.rerender();
+assert.equal(d.querySelector('#blReplay').hidden, false, 'seeking forward restores the snapshot shot');
 w.UI.billiards.unmount();
 dom.window.close();
 console.log('billiards UI interactions passed');

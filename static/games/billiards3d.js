@@ -1013,7 +1013,17 @@ const Billiards3D = (() => {
       for (const t of dashes) t.dispose();
       renderer.dispose(); canvas.remove();
     }
-    return { canvas, resize, render, pick, setMode, setZoom, setYaw, yaw: () => yaw, dispose, effect, mode: () => mode, panOf, screenOf };
+    function resetPlayback() {
+      for (const f of falling) { f.o.falling = false; f.o.m.visible = false; }
+      falling.length = 0;
+      for (const o of balls.values()) { o.x = o.y = null; }
+      for (const p of parts) { p.sp.visible = false; spares.push(p.sp); }
+      parts.length = 0;
+      for (const m of potRings) m.visible = false;
+      camera.userData.shake = null;
+      key = ''; sharp = false;
+    }
+    return { canvas, resize, render, pick, setMode, setZoom, setYaw, yaw: () => yaw, dispose, effect, resetPlayback, mode: () => mode, panOf, screenOf };
   }
 
   return { create };

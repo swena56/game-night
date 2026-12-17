@@ -1,7 +1,7 @@
 // Billiards: a top-down table on a canvas. The server simulates each shot and sends the ball paths
 // (30 frames a second), which every phone plays back. The table stands upright on portrait screens.
 UI.billiards = (() => {
-  let S, ctx, raf = 0, ro = null, roRaf = 0, animEnd = 0, setTip = null;
+  let S, ctx, raf = 0, ro = null, roRaf = 0, animEnd = 0, setTip = null, replayFrame = null;
   let dial = null, aimMode = '', aimModeAt = 0, aimShown = '', aim = 0, aimFor = null, power = 0.55, cuePos = null, drag = null, anim = null, seenShot = 0, lastShot = null;
   let placing = null, pathsKey = '', pathsCache = [], dailySaved = '';   // #2188: a ball being placed on the practice table; the last shot's paths
   let spin = 0, english = 0, elev = 0, called = null, pushing = false, hoverPocket = null, peek = false, dragOff = null, tap = null, foulShown = 0;  // elev: the cue's butt raised, in degrees (swerve / massé, #45)
@@ -313,6 +313,7 @@ UI.billiards = (() => {
   // ---------- drawing
   // ---------- shot playback: the cue's stroke (anim.lead seconds), then the balls; a replay runs slower
   const shotTime = () => (anim ? (anim.paused ? anim.pauseT : ((performance.now() - anim.start) / 1000) * anim.slow) : 0);  // seconds into the shot
+  function endPlayback() { anim = null; replayBar(); ctx?.rerender?.(); }
   function play(shot, age, slow = 1, replay = false) {
     const lead = shot.stroke ? B().lead || 0 : 0, dur = lead + shot.frames.length / 30;
     clearTimeout(animEnd);
@@ -321,7 +322,7 @@ UI.billiards = (() => {
     if (anim) {
       anim.sounds = contacts(anim.frames, anim.order); anim.roll = rolling(anim.frames); anim.next = anim.nextFx = 0;
       // a timer (not the draw loop) ends the playback, so controls come back even where nothing draws
-      animEnd = setTimeout(() => { anim = null; ctx?.rerender?.(); }, ((dur - age) * 1000) / slow);
+      animEnd = setTimeout(endPlayback, ((dur - age) * 1000) / slow);
     }
     if (replay) ctx?.rerender?.();  // (a live shot arrives inside render already)
     replayBar();
@@ -334,12 +335,12 @@ UI.billiards = (() => {
     } else if (!S?.paused && anim.roomHeld) {
       const t = anim.pauseT; anim.roomHeld = false; anim.paused = false;
       anim.start = performance.now() - (t * 1000) / anim.slow;
-      animEnd = setTimeout(() => { anim = null; ctx?.rerender?.(); }, ((anim.lead + anim.frames.length / 30 - t) * 1000) / anim.slow);
+      animEnd = setTimeout(endPlayback, ((anim.lead + anim.frames.length / 30 - t) * 1000) / anim.slow);
     }
   }
   function stopReplay() {
     if (!anim?.replay) return;
-    clearTimeout(animEnd); anim = null; ctx?.rerender?.();
+    clearTimeout(animEnd); endPlayback();
   }
   // #777: a replay can be paused, stepped a frame at a time and scrubbed; it ends on ⏹ (or at the end, playing)
   const replayDur = () => (anim ? anim.lead + anim.frames.length / 30 : 0);
@@ -356,12 +357,15 @@ UI.billiards = (() => {
     if (pause) { anim.paused = true; anim.pauseT = t; }
     else {
       anim.paused = false; anim.start = performance.now() - (t * 1000) / anim.slow;
-      animEnd = setTimeout(() => { anim = null; ctx?.rerender?.(); }, ((replayDur() - t) * 1000) / anim.slow);
+      animEnd = setTimeout(endPlayback, ((replayDur() - t) * 1000) / anim.slow);
     }
     replayBar();
   }
   function replayBar() {
     const bar = $('blScrub'); if (!bar) return;
+    const button = $('blReplay');
+    if (button) { button.hidden = !lastShot || (!!anim && !anim.replay); button.textContent = anim?.replay ? '⏹ Stop' : '⏪ Replay'; }
+    const best = $('blBest'); if (best && S?.billiards) best.hidden = !B().best || !!anim;
     bar.hidden = !anim?.replay;
     if (bar.hidden) return;
     const r = $('blScrubRange'), d = replayDur();
@@ -1541,7 +1545,7 @@ UI.billiards = (() => {
   function mount(main, side) {
     view = { z: 1, x: 0, y: 0 }; pinch = null; touches.clear(); rolls = new Map(); spin = english = elev = 0;
     dial = null; aim = 0; aimFor = null; aimMode = aimShown = ''; power = 0.55; cuePos = null; drag = null; anim = null; seenShot = 0; lastShot = null; geo = null;
-    pathsKey = ''; pathsCache = []; foulShown = 0; called = null; pushing = false; hoverPocket = null;
+    pathsKey = ''; pathsCache = []; foulShown = 0; called = null; pushing = false; hoverPocket = null; replayFrame = null;
     gl = null; view3d = false; camAt = null; fxp = null; sinks = []; tableCache = null; tableKey = '';
     main.innerHTML = `<div class="bl"><div id="blStage" class="bl-stage"><canvas id="blCanvas"></canvas><div id="blAngle" class="bl-angle" hidden></div>
         <button id="blZoom" class="bl-zoom" hidden aria-label="Show the whole table">🔍 1×</button>
@@ -1739,12 +1743,19 @@ UI.billiards = (() => {
   function render(s, c) {
     S = s; ctx = c;
     const b = B();
+    if (c.readOnly && s !== replayFrame) {
+      // Whole-game replay frames are settled snapshots, not newly received live shots.
+      // Stop any local shot replay before switching snapshots, even when seeking backwards.
+      replayFrame = s; clearTimeout(animEnd); anim = null; sinks = []; fxp?.clear(); gl?.resetPlayback?.();
+      lastShot = b.shot || null; seenShot = b.shot?.id ?? 0;
+      pathsKey = ''; pathsCache = []; replayBar();
+    } else if (!c.readOnly) replayFrame = null;
     holdForPause();
     if (!geo || geo.focus !== document.body.classList.contains('focus')) layout();
     if (gl === null && pref('view', '3d') === '3d') load3d();
     else if (gl === null) $('blView').hidden = false;
     // play a new shot from where it is now (late joiners skip ahead; old shots just show the result)
-    if (b.shot && b.shot.id !== seenShot) {
+    if (!c.readOnly && b.shot && b.shot.id !== seenShot) {
       seenShot = b.shot.id;
       lastShot = b.shot;
       play(b.shot, b.shot.age);
