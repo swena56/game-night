@@ -632,6 +632,7 @@ node --check static/app.js                                  # real syntax check 
 python3 tests/billiards_physics.py                          # billiards shot engine, and the aim guide's copy of it
 python3 tests/billiards_rules.py                            # billiards rules (push-outs, fouls, breaks) on a scripted engine
 python3 tests/billiards_drills.py                           # practice, spin lessons, drills, and match recaps
+python3 tests/billiards_match_play.py                       # complete bot matches across rules and cloth settings
 python3 tests/blackjack_bets.py                             # Blackjack bets: built from chips, all-in, last bet repeated, Perfect Pairs
 python3 tests/stability.py                                  # server keeps going: broken restored games, failing views/saves, 500s
 python3 tests/perf_bench.py 20                              # frame-clock gaps, save and GC times with busy rooms (one core: keep short)
