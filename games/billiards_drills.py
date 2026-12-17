@@ -279,7 +279,7 @@ def goal_text(g):
     return ""
 
 
-def after_shot(g, p, start, final, sunk, first, frames, order):
+def after_shot(g, p, start, final, sunk, first, frames, order, before_hand=None):
     """A drill's shot has been simulated (g.pos is already the result): score it and set up what's next."""
     d, mode, r = g.drill, g.drill["mode"], g.room
     d["shots"] += 1
@@ -290,7 +290,7 @@ def after_shot(g, p, start, final, sunk, first, frames, order):
         g.pos.pop(0, None)
     msg = ""
     if mode == "practice":
-        d["undo"] = start
+        d["undo"] = {"pos": start, "in_hand": before_hand}
         if scratch:
             g.in_hand = "anywhere"
         msg = f"Shot {d['shots']}: {'sank ' + ', '.join(map(str, objects)) if objects else 'nothing down'}{' (scratch: ball in hand)' if scratch else ''}."
@@ -451,7 +451,13 @@ def act(g, p, a):
     elif kind == "undo":
         if not d.get("undo"):
             raise B.GameError("Nothing to put back yet.")
-        g.pos = {n: tuple(xy) for n, xy in d["undo"].items()}
+        saved = d["undo"]
+        if "pos" in saved:
+            g.pos = {n: tuple(xy) for n, xy in saved["pos"].items()}
+            g.in_hand = saved["in_hand"]
+        else:  # practice rooms saved before the undo included ball-in-hand state
+            g.pos = {n: tuple(xy) for n, xy in saved.items()}
+            g.in_hand = None if 0 in g.pos else "anywhere"
         d["undo"] = None
         g.last = "↩️ Put the last shot back."
     elif kind == "rerack":
@@ -463,6 +469,8 @@ def act(g, p, a):
         else:
             g.pos = B.rack(g.rng)
         g.pos[0] = (B.HEAD_X, B.TH / 2)
+        g.in_hand = None
+        g.shot = None
         d["undo"] = None
         g.last = "🔄 Fresh rack."
     elif kind == "end":

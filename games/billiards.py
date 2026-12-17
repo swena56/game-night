@@ -605,6 +605,7 @@ class Billiards(Game):
 
     def shoot(self, p, angle, power, cue=None, spin=0.0, pocket=None, side=0.0, push=False, elev=0.0):
         r = self.room
+        before_hand = self.in_hand
         if cue:
             self.pos[0] = cue
         self.push_ok, self.push_choice = False, None  # shooting after a rival's push takes the table as it lies
@@ -636,7 +637,7 @@ class Billiards(Game):
             foul = f"the {first} was hit first"
         if self.drilling:
             from . import billiards_drills
-            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order)
+            return billiards_drills.after_shot(self, p, start, final, sunk, first, frames, order, before_hand)
         self.last_foul = {"by": p.id, "reason": foul} if foul else None
         if foul:
             # #775: when in the playback the foul shows: the cue ball dropping, or its first (wrong) contact

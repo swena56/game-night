@@ -155,12 +155,33 @@ g.act(ps["a"], {"type": "shoot", "angle": 0.0, "power": 0.6, "cue": [40.0, 50.0]
 check("practice: two players take turns", room.turn == "b")
 g.busy_until = 0.0
 g.act(ps["b"], {"type": "undo"})
-check("practice: undo puts the last shot back", g.pos[1] == before[1])
+check("practice: undo puts the last shot back with ball in hand", g.pos[1] == before[1] and g.in_hand == "anywhere")
 g.act(ps["b"], {"type": "rerack", "style": "nine"})
-check("practice: re-rack nine", len([n for n in g.pos if n]) == 9)
+check("practice: re-rack nine clears ball in hand and the previous shot", len([n for n in g.pos if n]) == 9 and g.in_hand is None and g.shot is None)
 g.act(ps["b"], {"type": "end"})
 g.bot_tick()
 check("practice: Finish ends it", room.phase == "over", room.logs[-1])
+
+g, room, ps = game("practice", people=1, bot=False)
+g.pos = {0: (50.0, 50.0), 1: (100.0, 50.0)}
+g.in_hand = None
+real_simulate = b.simulate
+def scratch(pos, angle, speed, **kw):
+    return {}, [0, 1], 1, [[500, 500, 1000, 500], [-1, -1, -1, -1]]
+b.simulate = scratch
+try:
+    g.act(ps["a"], {"type": "shoot", "angle": 0, "power": 0.5})
+finally:
+    b.simulate = real_simulate
+check("practice: a scratch gives ball in hand", g.in_hand == "anywhere" and 0 not in g.pos)
+g.busy_until = 0.0
+g.act(ps["a"], {"type": "undo"})
+check("practice: undo after a scratch restores the cue without ball in hand", g.pos == {0: (50.0, 50.0), 1: (100.0, 50.0)} and g.in_hand is None)
+check("practice: undo retains the shot and pot counters", g.drill["shots"] == 1 and g.drill["pots"] == 1)
+g.drill["undo"] = {0: (40.0, 40.0), 1: (100.0, 50.0)}  # a room saved before ball-in-hand was recorded
+g.in_hand = "anywhere"
+g.act(ps["a"], {"type": "undo"})
+check("practice: an older saved undo still works", g.pos[0] == (40.0, 40.0) and g.in_hand is None)
 
 # drills are for one person, a match for two
 try:

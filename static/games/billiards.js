@@ -3,7 +3,7 @@
 UI.billiards = (() => {
   let S, ctx, raf = 0, ro = null, roRaf = 0, animEnd = 0, setTip = null, replayFrame = null;
   let dial = null, aimMode = '', aimModeAt = 0, aimShown = '', aim = 0, aimFor = null, power = 0.55, cuePos = null, drag = null, anim = null, seenShot = 0, lastShot = null;
-  let placing = null, pathsKey = '', pathsCache = [], dailySaved = '';   // #2188: a ball being placed on the practice table; the last shot's paths
+  let placing = null, pathsKey = '', pathsCache = [], dailySaved = '', undoAvailable = false;   // practice edits and last-shot paths
   let spin = 0, english = 0, elev = 0, called = null, pushing = false, hoverPocket = null, peek = false, dragOff = null, tap = null, foulShown = 0;  // elev: the cue's butt raised, in degrees (swerve / massé, #45)
   // where the cue tip strikes: follow (+) / draw (−), right (+) / left (−); the pocket called for the 8
   let rolls = new Map();  // each ball's orientation, so it turns as it rolls (#33)
@@ -1546,7 +1546,7 @@ UI.billiards = (() => {
   function mount(main, side) {
     view = { z: 1, x: 0, y: 0 }; pinch = null; touches.clear(); rolls = new Map(); spin = english = elev = 0;
     dial = null; aim = 0; aimFor = null; aimMode = aimShown = ''; power = 0.55; cuePos = null; drag = null; anim = null; seenShot = 0; lastShot = null; geo = null;
-    pathsKey = ''; pathsCache = []; foulShown = 0; called = null; pushing = false; hoverPocket = null; replayFrame = null;
+    pathsKey = ''; pathsCache = []; foulShown = 0; called = null; pushing = false; hoverPocket = null; replayFrame = null; undoAvailable = false;
     gl = null; view3d = false; camAt = null; fxp = null; fxLast = performance.now(); fxClock = 0; sinks = []; tableCache = null; tableKey = '';
     main.innerHTML = `<div class="bl"><div id="blStage" class="bl-stage"><canvas id="blCanvas"></canvas><div id="blAngle" class="bl-angle" hidden></div>
         <button id="blZoom" class="bl-zoom" hidden aria-label="Show the whole table">🔍 1×</button>
@@ -1759,11 +1759,17 @@ UI.billiards = (() => {
       seenShot = b.shot.id;
       lastShot = b.shot;
       play(b.shot, b.shot.age);
+    } else if (!c.readOnly && !b.shot && seenShot) {
+      // A new rack replaces the table, so its predecessor's replay and paths no longer apply.
+      clearTimeout(animEnd); anim = null; seenShot = 0; lastShot = null; pathsKey = ''; pathsCache = [];
+      sinks = []; fxp?.clear(); gl?.resetPlayback?.(); replayBar();
     }
     holdForPause();
     // a fresh turn for me: aim at something sensible and put a placeable cue ball down
     const turnKey = `${S.turn}:${b.shot?.id ?? 0}`;
-    if (ctx.myTurn && aimFor !== turnKey) {
+    const undone = b.drill?.mode === 'practice' && undoAvailable && !b.drill.canUndo;
+    undoAvailable = !!b.drill?.canUndo;
+    if (ctx.myTurn && (aimFor !== turnKey || undone)) {
       aimFor = turnKey; called = null; pushing = false;
       // #52 the spot you strike the cue ball (spin) and the cue's elevation carry over from your last shot
       cuePos = b.inHand ? defaultCue() : null;

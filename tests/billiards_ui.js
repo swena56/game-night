@@ -78,5 +78,17 @@ assert.equal(d.querySelector('#blReplay').hidden, false, 'seeking forward restor
   assert.equal(d.querySelector('#blReplay').hidden, false, 'the shot finishes after the room resumes');
   ctx.myTurn = true; current = { ...current, paused: true }; ctx.rerender();
   assert.equal(d.querySelector('#blShoot').disabled, true, 'shooting stays disabled while the room is paused');
+  current = { ...state, paused: false, billiards: { ...state.billiards,
+    shot: { id: 11, age: 999, order: [0, 8], frames: [[500, 500, 1000, 500]] } } };
+  ctx.rerender();
+  assert.equal(d.querySelector('#blReplay').hidden, false, 'a completed shot can be replayed');
+  current = { ...current, billiards: { ...current.billiards, shot: null } }; ctx.rerender();
+  assert.equal(d.querySelector('#blReplay').hidden, true, 'a fresh rack removes the previous shot replay');
+  current = { ...state, paused: false, billiards: { ...state.billiards, calling: false, inHand: 'anywhere',
+    drill: { mode: 'practice', canUndo: true }, shot: { id: 12, age: 999, order: [0, 8], frames: [[500, 500, 1000, 500]] } } };
+  ctx.rerender();
+  current = { ...current, billiards: { ...current.billiards, balls: [[0, 28, 28], [8, 100, 50]], drill: { mode: 'practice', canUndo: false } } };
+  ctx.rerender(); d.querySelector('#blShoot').click();
+  assert.deepStrictEqual(Array.from(action.cue), [28, 28], 'undo restores the cue-ball placement even when the turn and shot id are unchanged');
   console.log('billiards UI interactions passed');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => { w.UI.billiards.unmount(); dom.window.close(); });
