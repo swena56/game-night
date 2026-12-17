@@ -139,6 +139,19 @@ for kind, spin, powers in (("follow", 0.8, (0.10, 0.15, 0.20)), ("stun", 0.0, (0
 g.drill["rack"] = 3
 dr.new_layout(g)
 check("lesson: the side-spin step has a ring found in the engine on fast cloth", len(g.drill["zones"]) == 1 and g.drill["zones"][0][2] == dr.RING, (g.drill["zones"], g.drill.get("side")))
+# Play a real side-spin shot into the generated ring, including the advertised cushion bounce.
+for cloth in ("classic", "fast"):
+    g, room, ps = game("lesson", cloth=cloth)
+    g.drill["rack"] = 3
+    dr.new_layout(g)
+    pos = dict(g.pos)
+    _, angle, power, _ = next(s for s in g.candidates(*pos[0], [1]) if s[3] == 5)
+    side = 0.8 if g.drill["side"] == "right" else -0.8
+    contacts = set()
+    speed = b.MIN_SPEED + (g.table[1] - b.MIN_SPEED) * min(1.0, power * 1.3)
+    final, sunk, _, _ = b.simulate(pos, angle + 0.02, speed, side=side, friction=g.table[0], cushions=contacts)
+    check(f"lesson: side-spin shot pots and reaches the ring off a cushion on {cloth} cloth",
+          0 in contacts and dr.lesson_check(g, "side", pos, final, sunk)[0])
 
 # escapes are made so a kick reaches the ball, and the direct line is blocked
 g, room, ps = game("escape")
