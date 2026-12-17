@@ -174,8 +174,12 @@ def position_layout(g, rng):
                 d["zones"] = [[round(final[0][0], 1), round(final[0][1], 1), RING]]
                 d["marks"] = [t]
                 return
-    d["marks"] = [n for n in g.pos if n]
-    d["zones"] = [[B.TW / 2, B.TH / 2, RING]]
+    # A deterministic draw shot works on both cloths. Place the ring at the real
+    # finishing position instead of leaving an unchecked target on the last random layout.
+    g.pos = {0: (120.0, 20.0), 1: (180.0, 80.0)}
+    final, _, _ = sim(g, g.pos, math.pi / 4, 0.45, spin=-0.9)
+    d["marks"] = [1]
+    d["zones"] = [[round(final[0][0], 1), round(final[0][1], 1), RING]]
 
 
 def escape_layout(g, rng):

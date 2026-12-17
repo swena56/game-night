@@ -146,6 +146,16 @@ pos = g.pos
 check("escape: the straight line to the 1 is blocked", not b.seg_clear(*pos[0], *pos[1], pos, {0, 1}))
 check("escape: a one-rail kick reaches it", dr.any_escape(g, pos))
 
+# Force the position drill's fallback and replay its intended shot on both cloths.
+for cloth in ("classic", "fast"):
+    g, room, ps = game("position", cloth=cloth)
+    g.candidates = lambda *_: []
+    dr.position_layout(g, random.Random(1))
+    final, sunk, _ = dr.sim(g, g.pos, math.pi / 4, 0.45, spin=-0.9)
+    x, y, radius = g.drill["zones"][0]
+    check(f"position: fallback is makeable on {cloth} cloth", 1 in sunk and 0 not in sunk and 0 in final
+          and math.hypot(final[0][0] - x, final[0][1] - y) <= radius)
+
 # Contact order matters: a cushion after the object ball is too late for an escape.
 pos = {0: (50, 50), 1: (100, 50)}
 before, contacts = set(), set()
