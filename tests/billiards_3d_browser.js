@@ -23,6 +23,19 @@ const { chromium } = require('playwright-core');
       assert(table && table.width >= stage.width - 2, `${name}: behind-cue view should fill the stage width (${table?.width} of ${stage.width})`);
       assert(table.height > 150, `${name}: 3D view should have usable height`);
       assert(await page.locator('#blShoot').isVisible(), `${name}: shooting controls should be visible`);
+      const initialAim = await page.evaluate(() => {
+        const b = S.billiards, cue = b.balls.find(ball => ball[0] === 0);
+        const targets = b.balls.filter(ball => b.targets.includes(ball[0]));
+        targets.sort((a, c) => Math.hypot(a[1] - cue[1], a[2] - cue[2]) - Math.hypot(c[1] - cue[1], c[2] - cue[2]));
+        return Math.atan2(targets[0][2] - cue[2], targets[0][1] - cue[1]);
+      });
+      // Chromium's touch protocol sends a real pointer drag, not a mouse event.
+      const cdp = await context.newCDPSession(page);
+      const x = table.x + table.width * 0.25, y = table.y + table.height * 0.5;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 80, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
       await page.locator('#blCam').tap();
       await page.waitForFunction(() => document.querySelector('#blCam')?.textContent.includes('Behind'));
       assert(await canvas.isVisible(), `${name}: overhead 3D view should remain visible`);
@@ -33,8 +46,10 @@ const { chromium } = require('playwright-core');
         if (Date.now() >= deadline) throw new Error(`${name}: shot did not reach the server`);
         await new Promise(resolve => setTimeout(resolve, 150));
       }
+      const angle = await page.evaluate(() => S.billiards.shot.stroke[0]);
+      assert(Math.abs(angle - initialAim) > 0.15, `${name}: touch drag should change the shot angle`);
       assert.deepStrictEqual(errors, [], `${name}: browser errors`);
-      console.log(`${name}: 3D cue view ${Math.round(table.width)} × ${Math.round(table.height)}; camera toggle and shot work`);
+      console.log(`${name}: 3D cue view ${Math.round(table.width)} × ${Math.round(table.height)}; touch aim, camera toggle, and shot work`);
       await context.close();
     }
   } finally { await browser.close(); }
