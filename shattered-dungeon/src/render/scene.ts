@@ -20,7 +20,7 @@ import { effectiveStance, isGuttering } from '../core/light';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
-import { createWaterMaterial } from './waterMaterial';
+import { createWaterMaterial, lappingFoam } from './waterMaterial';
 import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedWaterDepth } from './waterVisibility';
 import { GpuTimer } from './gpuTimer';
 import { PointLightOcclusion } from './pointLightOcclusion';
@@ -42,7 +42,7 @@ import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createS
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
-import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
+import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
   attackOutcome,
   attackPose,
@@ -331,7 +331,10 @@ export class DungeonRenderer {
   private lavaInst: THREE.InstancedMesh | null = null;
   /** Shore strips (#2584 item 9): foam on water, a charred rim on lava, along every edge that meets dry ground. */
   private shoreInst: THREE.InstancedMesh | null = null;
-  private shoreCoords: { idx: number; neighbour: number; lava: boolean; m: THREE.Matrix4; remembered: boolean }[] = [];
+  /** Darkened wet stone on the dry side of each known waterline. */
+  private wetInst: THREE.InstancedMesh | null = null;
+  private wetTex: THREE.Texture | null = null;
+  private shoreCoords: { idx: number; neighbour: number; lava: boolean; m: THREE.Matrix4; wm: THREE.Matrix4; remembered: boolean }[] = [];
   private waterDepthSeen = new Float32Array(0);
   private waterTileMemory = new Uint8Array(0);
   private visualTopology = new Uint8Array(0);
@@ -3024,6 +3027,7 @@ export class DungeonRenderer {
     // Shorelines: a 4-neighbour mask picks the edges of each liquid tile that meet dry ground (#2584 item 9)
     this.shoreCoords = [];
     this.shoreInst = null;
+    this.wetInst = null;
     const shoreMats: THREE.Matrix4[] = [];
     const rememberedShores = new Map((remembered?.shores ?? []).map(([idx, neighbour, lava]) => [`${idx}:${neighbour}`, lava]));
     const shoreSources = new Set<number>();
@@ -3045,8 +3049,13 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         shoreMats.push(this.tmpObj.matrix.clone());
+        // the wet band lies on the dry tile, opaque at the waterline and drying outward (rotated to face away)
+        this.tmpObj.position.set(x + d[0] * 0.64, 0.003, y + d[1] * 0.64);
+        this.tmpObj.rotation.set(0, Math.atan2(d[0], d[1]) + Math.PI, 0);
+        this.tmpObj.updateMatrix();
+        const wm = this.tmpObj.matrix.clone();
         const neighbour = ny * floor.width + nx, key = `${idx}:${neighbour}`;
-        this.shoreCoords.push({ idx, neighbour, lava: rememberedShores.get(key) ?? isLava, m: shoreMats[shoreMats.length - 1], remembered: rememberedShores.has(key) });
+        this.shoreCoords.push({ idx, neighbour, lava: rememberedShores.get(key) ?? isLava, m: shoreMats[shoreMats.length - 1], wm, remembered: rememberedShores.has(key) });
       }
     }
     this.tmpObj.rotation.set(0, 0, 0);
@@ -3059,6 +3068,7 @@ export class DungeonRenderer {
       const geo = new THREE.PlaneGeometry(1.2, 0.26);
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: this.shoreTex, transparent: true, depthWrite: false });
+      lappingFoam(mat, this.waterTime);
       this.shoreInst = new THREE.InstancedMesh(geo, mat, shoreMats.length);
       // colours exist before the first draw, so the shader is built with per-instance colour
       const black = new THREE.Color(0, 0, 0);
@@ -3068,6 +3078,17 @@ export class DungeonRenderer {
       this.shoreInst.frustumCulled = false;
       this.shoreInst.renderOrder = 2;
       this.worldGroup.add(this.shoreInst);
+
+      // wet stone: a soft dark band on the dry side, so the water seems to have splashed and soaked the edge
+      if (!this.wetTex) this.wetTex = alphaFieldTexture(wetStoneAlpha(16, 32), 16, 32, true);
+      const wetGeo = new THREE.PlaneGeometry(1.08, 0.28);
+      wetGeo.rotateX(-Math.PI / 2);
+      const wetMat = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: this.wetTex, transparent: true, opacity: 0.42, depthWrite: false });
+      this.wetInst = new THREE.InstancedMesh(wetGeo, wetMat, shoreMats.length);
+      this.wetInst.count = 0;
+      this.wetInst.frustumCulled = false;
+      this.wetInst.renderOrder = 1;
+      this.worldGroup.add(this.wetInst);
     }
 
     // Wall torches with sculpted forged-iron sconce & two-layer warm amber flame (hidden until explored!)
@@ -3801,7 +3822,7 @@ export class DungeonRenderer {
 
     if (this.shoreInst) {
       // a damp, soft bank line rather than a bright unlit rim: at 0.42 of near-white the foam read as a glowing
-      // blue outline round every pool (botwatch review 2026-12-09)
+      // blue outline round every pool (botwatch review 2026-12-09). 0.3 is safe now that lappingFoam breaks it up.
       const foam = new THREE.Color(0x8fa8a2);
       const char = new THREE.Color(0x1c1210);
       let active = 0;
@@ -3811,13 +3832,23 @@ export class DungeonRenderer {
         if (cell?.visible && neighbour?.visible) sc.lava = cell.type === TileType.Lava;
         if (!sc.remembered) continue;
         this.shoreInst.setMatrixAt(active, sc.m);
-        this.tmpColor.copy(sc.lava ? char : foam).multiplyScalar(cell.visible ? (sc.lava ? 1 : 0.2) : sc.lava ? 0.8 : 0.04);
+        this.tmpColor.copy(sc.lava ? char : foam).multiplyScalar(cell.visible ? (sc.lava ? 1 : 0.3) : sc.lava ? 0.8 : 0.04);
         this.shoreInst.setColorAt(active, this.tmpColor);
         active++;
       }
       this.shoreInst.count = active;
       if (this.shoreInst.instanceColor) this.shoreInst.instanceColor.needsUpdate = true;
       this.shoreInst.instanceMatrix.needsUpdate = true;
+      if (this.wetInst) {
+        // wet stone only beside known water, on a dry tile we have actually seen (walls hide it anyway)
+        let wet = 0;
+        for (const sc of this.shoreCoords) {
+          if (!sc.remembered || sc.lava || !floor.tiles[sc.neighbour]?.explored) continue;
+          this.wetInst.setMatrixAt(wet++, sc.wm);
+        }
+        this.wetInst.count = wet;
+        this.wetInst.instanceMatrix.needsUpdate = true;
+      }
     }
 
     for (const d of this.decorInsts) {

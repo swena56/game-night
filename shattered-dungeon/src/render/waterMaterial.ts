@@ -126,3 +126,29 @@ export function createWaterMaterial(
   material.customProgramCacheKey = () => `${wallOcclusion ? 'tileLight-water-wallAO' : 'tileLight-water'}-v4${bed ? '-bed' : ''}`;
   return material;
 }
+
+/**
+ * Breaks the shoreline strip into lapping foam: two crossing wave trains in world space thin it into patches that
+ * come and go, so the bank never reads as one solid outline. (Lava banks share the strip; on them it just flickers.)
+ */
+export function lappingFoam(material: THREE.MeshBasicMaterial, time: { value: number }): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFoamXZ;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          vec4 fw = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            fw = instanceMatrix * fw;
+          #endif
+          vFoamXZ = (modelMatrix * fw).xz;
+        }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying vec2 vFoamXZ;')
+      .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+        float foamLap = sin(dot(vFoamXZ, vec2(7.3, 5.1)) + uWaterTime * 1.3) * sin(dot(vFoamXZ, vec2(-4.7, 9.2)) - uWaterTime * 0.9);
+        diffuseColor.a *= smoothstep(-0.35, 0.6, foamLap);`);
+  };
+  material.customProgramCacheKey = () => 'shore-lapping-foam-v1';
+}

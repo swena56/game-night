@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GRAPHICS_PRESETS, lowerGraphicsQuality, resolveGraphicsSettings, sanitizeGraphicsOverrides } from '../src/render/graphicsQuality';
-import { createWaterMaterial } from '../src/render/waterMaterial';
+import { createWaterMaterial, lappingFoam } from '../src/render/waterMaterial';
+import { wetStoneAlpha } from '../src/render/tileBlend';
 
 describe('graphics quality budgets', () => {
   it('raises shadow, torch and particle capacity without changing the fallback order', () => {
@@ -97,6 +98,28 @@ describe('water contact shading', () => {
     expect(shader.fragmentShader).not.toContain('#include <normal_fragment_maps>');
     expect(material.customProgramCacheKey()).toBe('tileLight-water-v4-bed');
     material.dispose(); color.dispose(); normal.dispose(); bed.dispose();
+  });
+});
+
+describe('shoreline', () => {
+  it('wet stone is darkest at the waterline and dries out across the band', () => {
+    const f = wetStoneAlpha(16, 32);
+    const mid = (y: number) => f[y * 16 + 8];
+    expect(mid(0)).toBeGreaterThan(0.9);
+    expect(mid(16)).toBeLessThan(mid(0));
+    expect(mid(31)).toBeLessThan(0.05);
+    expect(f[0]).toBeLessThan(mid(0)); // strip ends feather
+  });
+
+  it('foam laps in patches instead of a solid outline', () => {
+    const mat = new THREE.MeshBasicMaterial();
+    const time = { value: 2 };
+    lappingFoam(mat, time);
+    const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <alphamap_fragment>' };
+    mat.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
+    expect(shader.uniforms.uWaterTime).toBe(time);
+    expect(shader.fragmentShader).toContain('diffuseColor.a *= smoothstep');
+    mat.dispose();
   });
 });
 

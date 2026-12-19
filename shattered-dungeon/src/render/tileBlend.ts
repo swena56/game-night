@@ -201,6 +201,22 @@ export function shoreAlpha(w: number, h: number): Float32Array {
   return out;
 }
 
+/** Wet stone beside water: darkest at the waterline, drying out over the band; strip ends feather like the shore. */
+export function wetStoneAlpha(w: number, h: number): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h;
+    const across = Math.max(0, 1 - v);
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const edge = Math.min(u, 1 - u) / 0.14;
+      const along = edge >= 1 ? 1 : edge * edge * (3 - 2 * edge);
+      out[y * w + x] = Math.pow(across, 1.6) * along;
+    }
+  }
+  return out;
+}
+
 /** Paint a greyscale alpha field into a canvas texture (white RGB + alpha, and luminance = alpha for alphaMap use). */
 export function alphaFieldTexture(field: Float32Array, w: number, h: number, asLuminance: boolean): THREE.Texture {
   const px = new Uint8Array(w * h * 4);
