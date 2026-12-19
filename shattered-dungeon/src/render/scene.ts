@@ -92,6 +92,7 @@ import {
   createSconceMesh,
   createSlashArcMesh,
   createStairsMesh,
+  stairsDownTreadY,
   tintPerilousStairs,
   createBridgeMesh,
   createStatueMesh,
@@ -3395,6 +3396,16 @@ export class DungeonRenderer {
    * Light that must not cross walls (#2584 item 3): a remembered tile that the hero's light or a pooled torch light
    * reaches only through a wall is gently dimmed to prevent light bleed while preserving fog-of-war legibility.
    */
+  /** Standing height at a world point: 0 on the floor, the tread on a down-stairs tile (#2770). */
+  private groundYAt(x: number, z: number): number {
+    const floor = this.engine.getFloor?.();
+    if (!floor) return 0;
+    const tx = Math.round(x), tz = Math.round(z);
+    if (tx < 0 || tz < 0 || tx >= floor.width || tz >= floor.height) return 0;
+    if (floor.tiles[tz * floor.width + tx].type !== TileType.StairsDown) return 0;
+    return stairsDownTreadY(z - tz);
+  }
+
   private leakShade(floor: DungeonFloor, idx: number, x: number, y: number, heroX: number, heroY: number): number {
     if (floor.tiles[idx].visible) return 1;
     let shade = 1;
@@ -3696,7 +3707,9 @@ export class DungeonRenderer {
       for (let i = 0; i < bucket.length; i++) {
         const { x, y, idx, rot, tint } = bucket[i];
         const cell = floor.tiles[idx];
-        if (!cell.explored || terrainSurface((this.visualTileTypes[idx] || 0) - 1) !== 8) {
+        const seenType = (this.visualTileTypes[idx] || 0) - 1;
+        // down stairs are cut into the floor (#2770): their own landing replaces the slab
+        if (!cell.explored || terrainSurface(seenType) !== 8 || seenType === TileType.StairsDown || cell.type === TileType.StairsDown) {
           this.tmpObj.position.set(x, -10, y);
           this.tmpObj.rotation.set(0, 0, 0);
           this.tmpObj.scale.set(0.001, 0.001, 0.001);
@@ -5593,7 +5606,8 @@ export class DungeonRenderer {
       const hover = vis.root.userData.gait === 'hover';
       const bob = gait * Math.abs(Math.sin(stride)) * 0.075 + (hover ? Math.sin(this.elapsed * 3.2 + vis.breath) * 0.04 : idle * breathe * 0.008);
 
-      vis.root.position.set(pos.curX + lx, 0, pos.curZ + lz);
+      const ax = pos.curX + lx, az = pos.curZ + lz;
+      vis.root.position.set(ax, this.groundYAt(ax, az), az);
       if (vis.wardenAura) positionWardenAura(vis.root, vis.wardenAura, pos.targetX, pos.targetZ);
       vis.body.position.y = bob + atkLift;
 

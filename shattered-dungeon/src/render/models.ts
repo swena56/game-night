@@ -1768,10 +1768,22 @@ export function tintPerilousStairs(stairs: THREE.Object3D): void {
   });
 }
 
+/** Down-stairs well (#2770): treads run from the front lip (+z) to the back wall, `drop` lower each. */
+export const STAIRS_DOWN = { inner: 0.44, steps: 6, run: 0.88 / 6, drop: 0.075, pit: -0.72 } as const;
+
+/** Tread height under a point on a down-stairs tile, `lz` measured from the tile centre (+z = front lip). */
+export function stairsDownTreadY(lz: number): number {
+  const { inner, run, drop, steps } = STAIRS_DOWN;
+  if (lz >= inner) return 0;
+  const s = Math.min(steps - 1, Math.max(0, Math.floor((inner - lz) / run)));
+  return -(s + 1) * drop;
+}
+
 /**
  * Staircase prop (phase 7). A flight of five treads between two sloped stringers, with a landing at the top. Each tread
  * is a riser block plus a slab with a rounded nose; the middle of the slab is paler and a touch lower, worn by feet.
- * Stone and trim follow the region. Down stairs sink toward a dark well under an arch; up stairs climb to an archway.
+ * Stone and trim follow the region. Down stairs are cut into the floor and drop into a dark well (#2770); up stairs
+ * climb to an archway.
  * Static parts are merged per material, so the whole flight is a handful of draw calls.
  */
 export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): THREE.Group {
@@ -1800,6 +1812,53 @@ export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): 
     g.add(m);
     return m;
   };
+
+  if (isDown) {
+    // #2770: a down flight is cut INTO the floor (the floor slab is left out on this tile, see scene.ts). Six shallow
+    // treads run from the front lip to the back wall, then a black shaft keeps going. The slope (~27°) is gentler than
+    // the camera's, so every tread shows; nothing stands proud of the floor but a thin rim. Actors on the tile stand on
+    // the tread under them (stairsDownTreadY).
+    const { inner, run: runD, drop, steps: STEPS_D, pit: PIT } = STAIRS_DOWN;
+    const half = 0.5;
+    const wall = half - inner;
+    const wellW = inner * 2;
+    // pit lining on all four sides, floor top down to the well bottom
+    for (const sx of [-1, 1]) add(new BevelBox(wall, -PIT, 1), frameMat, sx * (half - wall / 2), PIT / 2, 0);
+    for (const sz of [-1, 1]) add(new BevelBox(wellW, -PIT, wall), frameMat, 0, PIT / 2, sz * (half - wall / 2));
+    for (let s = 0; s < STEPS_D; s++) {
+      const top = -(s + 1) * drop;
+      const z = inner - runD * (s + 0.5);
+      add(new BevelBox(wellW, top - PIT, runD), riserMat, 0, (top + PIT) / 2, z);
+      add(new BevelBox(wellW * 0.56, 0.02, runD + 0.006), wornMat, 0, top - 0.008, z + 0.003);
+      for (const sx of [-1, 1]) add(new BevelBox(wellW * 0.22, 0.024, runD + 0.006), treadMat, sx * wellW * 0.39, top - 0.01, z + 0.003);
+      const nose = add(new SmoothCylinder(0.012, 0.012, wellW * 0.98, 8), treadMat, 0, top - 0.012, z + runD / 2);
+      nose.rotation.z = Math.PI / 2;
+    }
+    // the way on: a black shaft face on the back wall below the last tread
+    const lastTop = -STEPS_D * drop;
+    const shaft = add(new BevelBox(wellW - 0.04, lastTop - PIT, 0.01), new THREE.MeshBasicMaterial({ color: 0x030406 }), 0, (lastTop + PIT) / 2, -inner + 0.006);
+    shaft.receiveShadow = false;
+    // trim rim around the opening, 1 cm proud, and a glowing rune band along the top of the back wall
+    for (const sx of [-1, 1]) add(new BevelBox(wall + 0.01, 0.012, 1), trimMat, sx * (half - wall / 2), 0.006, 0);
+    for (const sz of [-1, 1]) add(new BevelBox(wellW, 0.012, wall + 0.01), trimMat, 0, 0.006, sz * (half - wall / 2));
+    add(new BevelBox(wellW - 0.06, 0.03, 0.012), accentGlow, 0, -0.05, -inner + 0.008);
+    // region dressing, kept low
+    if (region === 'sewers' || region === 'caves') {
+      const mossMat = std('moss', region === 'sewers' ? 0x3f6b46 : 0x5b4a73, 0.95);
+      for (const sx of [-1, 1]) {
+        const lump = add(new SmoothSphere(0.05, 10, 6), mossMat, sx * (inner - 0.03), -2 * drop + 0.008, inner - runD * 1.5);
+        lump.scale.set(1.2, 0.4, 1.4);
+      }
+    } else if (region === 'halls') {
+      // a worn red runner piece on every tread
+      const runnerMat = std('runner', 0x7f1d1d, 0.95);
+      for (let s = 0; s < STEPS_D; s++) add(new BevelBox(wellW * 0.4, 0.006, runD - 0.012), runnerMat, 0, -(s + 1) * drop + 0.005, inner - runD * (s + 0.5));
+    } else if (region === 'prison') {
+      for (const sx of [-1, 1]) add(new SmoothCylinder(0.018, 0.022, 0.1, 6), trimMat, sx * (half - wall / 2), 0.05, -(half - wall / 2), true);
+    }
+    mergeStaticParts(g);
+    return g;
+  }
 
   const STEPS = 5;
   const run = 0.13; // tread depth
@@ -1841,32 +1900,17 @@ export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): 
     add(new BevelBox(0.1, lowY + 0.04, 0.1), frameMat, x, (lowY + 0.04) / 2, isDown ? zLast - 0.04 : zFirst + 0.04);
   }
 
-  if (isDown) {
-    // landing at the front, level with the top tread, edged in trim
-    add(new BevelBox(width + 0.2, 0.25, 0.16), riserMat, 0, 0.125, 0.39, true);
-    add(new BevelBox(width + 0.22, 0.02, 0.17), trimMat, 0, 0.255, 0.39);
-    // the well: dark floor below the last tread and an arch over the way down
-    add(new BevelBox(width, 0.02, 0.2), new THREE.MeshBasicMaterial({ color: 0x05070b }), 0, 0.012, -0.36);
-    add(new BevelBox(width + 0.3, 0.34, 0.08), frameMat, 0, 0.17, -0.46, true);
-    const arch = add(new SmoothTorus(0.25, 0.035, 8, 20, Math.PI), trimMat, 0, 0.26, -0.415);
-    arch.scale.set(1.15, 1, 1);
-    const shaft = add(new BevelBox(width - 0.08, 0.26, 0.02), new THREE.MeshBasicMaterial({ color: 0x030406 }), 0, 0.13, -0.415);
-    shaft.receiveShadow = false;
-    // rune strip at the threshold
-    add(new BevelBox(width - 0.06, 0.016, 0.05), accentGlow, 0, topAt(STEPS - 1) + 0.006, zLast - run / 2 - 0.03);
-  } else {
-    // landing at the back, level with the top tread
-    const landTop = topAt(STEPS - 1) + 0.065;
-    add(new BevelBox(width + 0.2, landTop, 0.2), riserMat, 0, landTop / 2, -0.36, true);
-    add(new BevelBox(width + 0.22, 0.02, 0.21), trimMat, 0, landTop + 0.008, -0.36);
-    // archway over the landing
-    for (const sx of [-1, 1]) {
-      add(new BevelBox(0.12, 0.62, 0.14), frameMat, sx * 0.4, landTop + 0.31, -0.4, true);
-      add(new BevelBox(0.15, 0.04, 0.16), trimMat, sx * 0.4, landTop + 0.62, -0.4);
-    }
-    add(new BevelBox(0.94, 0.12, 0.17), frameMat, 0, landTop + 0.69, -0.4, true);
-    add(new BevelBox(0.5, 0.035, 0.05), accentGlow, 0, landTop + 0.69, -0.31);
+  // landing at the back, level with the top tread (up stairs; down stairs returned above)
+  const landTop = topAt(STEPS - 1) + 0.065;
+  add(new BevelBox(width + 0.2, landTop, 0.2), riserMat, 0, landTop / 2, -0.36, true);
+  add(new BevelBox(width + 0.22, 0.02, 0.21), trimMat, 0, landTop + 0.008, -0.36);
+  // archway over the landing
+  for (const sx of [-1, 1]) {
+    add(new BevelBox(0.12, 0.62, 0.14), frameMat, sx * 0.4, landTop + 0.31, -0.4, true);
+    add(new BevelBox(0.15, 0.04, 0.16), trimMat, sx * 0.4, landTop + 0.62, -0.4);
   }
+  add(new BevelBox(0.94, 0.12, 0.17), frameMat, 0, landTop + 0.69, -0.4, true);
+  add(new BevelBox(0.5, 0.035, 0.05), accentGlow, 0, landTop + 0.69, -0.31);
 
   // region dressing at the foot of the stringers
   if (region === 'sewers' || region === 'caves') {

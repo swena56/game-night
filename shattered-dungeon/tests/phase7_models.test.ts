@@ -76,7 +76,14 @@ describe('phase 7 models: stairs and props', () => {
         expect(box.max.x).toBeLessThanOrEqual(0.52);
         expect(box.min.z).toBeGreaterThanOrEqual(-0.52);
         expect(box.max.z).toBeLessThanOrEqual(0.52);
-        expect(box.min.y).toBeGreaterThanOrEqual(-0.01);
+        if (down) {
+          // #2770: cut into the floor - it goes below ground and stands no more than a thin rim above it
+          expect(box.min.y).toBeLessThan(-0.5);
+          expect(box.min.y).toBeGreaterThanOrEqual(-0.8);
+          expect(box.max.y).toBeLessThanOrEqual(region === 'prison' ? 0.11 : 0.02);
+        } else {
+          expect(box.min.y).toBeGreaterThanOrEqual(-0.01);
+        }
         let meshes = 0;
         g.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) meshes++;
