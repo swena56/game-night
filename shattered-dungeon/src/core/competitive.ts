@@ -404,7 +404,9 @@ function filterCore(state: CoopGameState, viewer: ViewerInfo): CoopGameState {
     if (!h) continue;
     const mine = team !== null && teamOf(h) === team;
     if (mine) {
-      heroes[id] = h;
+      // A remembered target can be a rival who has since slipped out of sight: don't name them (privacy audit).
+      const target = h.lastTargetEnemyId ? state.heroes[h.lastTargetEnemyId] : undefined;
+      heroes[id] = target && teamOf(target) !== team && !seenByTeam(state, target.id, team!) ? { ...h, lastTargetEnemyId: undefined } : h;
       heroOrder.push(id);
       continue;
     }
@@ -422,6 +424,7 @@ function filterCore(state: CoopGameState, viewer: ViewerInfo): CoopGameState {
       gold: 0,
       exp: 0,
       talentPoints: 0,
+      lastTargetEnemyId: undefined,
     };
     heroOrder.push(id);
   }

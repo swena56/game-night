@@ -2034,7 +2034,7 @@ export const SettingsModal: React.FC<{
     const next: Record<string, unknown> = { ...graphicsOverrides };
     if (raw === 'auto') delete next[key];
     else if (raw === 'true' || raw === 'false') next[key] = raw === 'true';
-    else if (key === 'particleQuality' || key === 'textureDetail') next[key] = raw;
+    else if (key === 'particleQuality' || key === 'textureDetail' || key === 'modelDetail') next[key] = raw;
     else next[key] = Number(raw);
     onChange({ ...prefs, graphicsOverrides: sanitizeGraphicsOverrides(next) });
   };
@@ -2043,6 +2043,7 @@ export const SettingsModal: React.FC<{
     { key: 'pixelRatio', label: 'Pixel ratio limit', options: [['1', '1×'], ['1.5', '1.5×'], ['2', '2×']] },
     { key: 'ambientOcclusion', label: 'Wall contact shading', options: [['false', 'Off'], ['true', 'On']] },
     { key: 'reflections', label: 'Water and metal reflections', options: [['false', 'Off'], ['true', 'On']] },
+    { key: 'modelDetail', label: 'Model detail', options: [['adaptive', 'Adaptive'], ['full', 'Full']] },
     { key: 'shadowSize', label: 'Shadows', options: [['0', 'Off'], ['512', '512'], ['1024', '1024'], ['2048', '2048']] },
     { key: 'textureDetail', label: 'Floor surface detail', options: [['shared', 'Shared'], ['detailed', 'Detailed']] },
     { key: 'particleQuality', label: 'Particle density', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] },

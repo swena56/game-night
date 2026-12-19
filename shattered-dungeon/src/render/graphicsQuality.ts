@@ -27,6 +27,8 @@ export interface GraphicsOverrides {
   ambientOcclusion?: boolean;
   /** Water Fresnel sheen and the dim environment on forged metal; off by default on Low. */
   reflections?: boolean;
+  /** 'full' keeps every model part; 'adaptive' drops sub-pixel detail (see modelLod.ts). */
+  modelDetail?: 'full' | 'adaptive';
 }
 
 /** Preferences come from local storage, so ignore malformed or obsolete values. */
@@ -44,6 +46,7 @@ export function sanitizeGraphicsOverrides(value: unknown): GraphicsOverrides {
   if (typeof source.atmosphere === 'boolean') out.atmosphere = source.atmosphere;
   if (typeof source.ambientOcclusion === 'boolean') out.ambientOcclusion = source.ambientOcclusion;
   if (typeof source.reflections === 'boolean') out.reflections = source.reflections;
+  if (source.modelDetail === 'full' || source.modelDetail === 'adaptive') out.modelDetail = source.modelDetail;
   return out;
 }
 
@@ -68,5 +71,6 @@ export function resolveGraphicsSettings(quality: GraphicsQuality, input: unknown
     atmosphere: overrides.atmosphere ?? true,
     ambientOcclusion: overrides.ambientOcclusion ?? true,
     reflections: overrides.reflections ?? quality !== 'low',
+    modelDetail: overrides.modelDetail ?? (quality === 'ultra' ? 'full' : 'adaptive'),
   };
 }

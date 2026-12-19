@@ -368,6 +368,8 @@ export function buildEnvironmentDetails(floor: DungeonFloor, walls: readonly Wal
   const add = (geo: THREE.BufferGeometry, material: THREE.Material, items: DetailItem[], shadow = false): void => {
     if (items.length === 0) {
       geo.dispose();
+      const alpha = (material as THREE.MeshStandardMaterial).alphaMap;
+      if (alpha?.userData.ownedByMaterial) alpha.dispose();
       material.dispose();
       return;
     }
@@ -403,7 +405,10 @@ export function buildEnvironmentDetails(floor: DungeonFloor, walls: readonly Wal
         alphaMap: (() => {
           if (typeof document === 'undefined') return null;
           try {
-            return seepAlpha();
+            // one per floor: freed with the material (scene.ts disposeMaterial)
+            const t = seepAlpha();
+            if (t) t.userData.ownedByMaterial = true;
+            return t;
           } catch {
             return null; // stub canvas (tests)
           }

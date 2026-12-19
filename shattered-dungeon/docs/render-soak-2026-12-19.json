@@ -1,0 +1,176 @@
+{
+  "renderer": "headless Chromium / SwiftShader",
+  "seed": "SOAK-1",
+  "cycles": 20,
+  "floorVisits": 140,
+  "minutes": 6.7,
+  "samples": [
+    {
+      "cycle": 0,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 20.7
+    },
+    {
+      "cycle": 1,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 21.2
+    },
+    {
+      "cycle": 2,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 21.6
+    },
+    {
+      "cycle": 3,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 21.7
+    },
+    {
+      "cycle": 4,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 21.9
+    },
+    {
+      "cycle": 5,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.1
+    },
+    {
+      "cycle": 6,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.2
+    },
+    {
+      "cycle": 7,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.3
+    },
+    {
+      "cycle": 8,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.4
+    },
+    {
+      "cycle": 9,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.6
+    },
+    {
+      "cycle": 10,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.4
+    },
+    {
+      "cycle": 11,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.5
+    },
+    {
+      "cycle": 12,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.5
+    },
+    {
+      "cycle": 13,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.5
+    },
+    {
+      "cycle": 14,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.6
+    },
+    {
+      "cycle": 15,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.7
+    },
+    {
+      "cycle": 16,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.7
+    },
+    {
+      "cycle": 17,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.7
+    },
+    {
+      "cycle": 18,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.7
+    },
+    {
+      "cycle": 19,
+      "geometries": 74,
+      "textures": 42,
+      "programs": 58,
+      "estMiB": 9.83,
+      "heapMB": 22.7
+    }
+  ],
+  "growth": {
+    "geometries": 0,
+    "textures": 0,
+    "programs": 0,
+    "estMiB": 0,
+    "heapMB": 0.1
+  }
+}

@@ -24,6 +24,24 @@ export const EFFECTS = {
   arcane: { label: 'Arcane motes', category: 'magic', layers: [layer({ color: 0x998cb4, speed: 0.4, gravity: -0.2, size: 0.06, life: 0.8, rise: 0.6 })] },
   holy: { label: 'Holy motes', category: 'magic', layers: [layer({ color: 0xd7c791, speed: 0.25, gravity: -0.2, size: 0.05, life: 0.9, rise: 0.8 })] },
   shadow: { label: 'Shadow wisps', category: 'magic', layers: [layer({ color: 0x655b73, speed: 0.25, gravity: -0.2, size: 0.1, life: 1, rise: 0.6, opacity: 0.5, turbulence: 0.14, sizeCurve: 'expand' })] },
+  // Gameplay events that used the scene's ad-hoc spray/wisp emitters (overhaul brief §9). Parameters match the old calls.
+  bleed: { label: 'Bleeding', category: 'combat', layers: [layer({ count: 6, color: 0x8f1d1d, speed: 0.9, spread: 1, gravity: 7.5, size: 0.07, life: 0.42, height: 0.5, rise: 1.1, shape: 'drop' })] },
+  impactSparks: { label: 'Metal sparks', category: 'combat', layers: [layer({ count: 8, color: 0xffd27a, speed: 2.4, spread: 0.9, gravity: 9, size: 0.05, life: 0.3, height: 0.55, rise: 0.5, shape: 'spark' })] },
+  impactWisps: { label: 'Spectral hit', category: 'combat', layers: [layer({ count: 6, color: 0x9aa7c7, speed: 1.2, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.95, height: 0.5, radius: 0.25, rise: 0.62, opacity: 0.8, sizeCurve: 'expand' })] },
+  heroDeath: { label: 'Hero falls', category: 'combat', layers: [layer({ count: 10, color: 0x7a1616, speed: 1.2, spread: 1, gravity: 8, size: 0.08, life: 0.42, height: 0.45, rise: 1, shape: 'drop' })] },
+  deathFall: { label: 'Death: falls away', category: 'combat', layers: [layer({ count: 9, color: 0x8f1d1d, speed: 1.3, spread: 0.8, gravity: 8, size: 0.075, life: 0.42, height: 0.45, rise: 1, shape: 'drop' })] },
+  deathCrumble: { label: 'Death: crumbles', category: 'combat', layers: [layer({ count: 10, color: 0x9a9184, speed: 1.2, spread: 1, gravity: 9, size: 0.08, life: 0.42, height: 0.5, rise: 1, shape: 'chip' })] },
+  deathCollapse: { label: 'Death: slumps', category: 'combat', layers: [layer({ count: 8, color: 0x7d5a3c, speed: 1, spread: 1, gravity: 9, size: 0.07, life: 0.42, height: 0.3, rise: 1 })] },
+  deathDissolve: { label: 'Death: dissolves', category: 'magic', layers: [layer({ count: 12, color: 0xa8b4d0, speed: 1.4, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.95, height: 0.5, radius: 0.25, rise: 0.62, opacity: 0.8, sizeCurve: 'expand' })] },
+  statusWisps: { label: 'Status motes', category: 'magic', layers: [layer({ count: 6, color: 0xc9c2b4, speed: 0.8, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.95, height: 0.5, radius: 0.25, rise: 0.62, opacity: 0.8, sizeCurve: 'expand' })] },
+  sconceSparks: { label: 'Sconce catches', category: 'environment', layers: [layer({ count: 8, color: 0xffc46b, speed: 0.7, spread: 1.2, gravity: 3, size: 0.04, life: 0.6, height: 1.08, rise: 1.3, shape: 'spark' })] },
+  doorDust: { label: 'Door frame dust', category: 'environment', layers: [layer({ count: 4, color: 0x8d8273, speed: 0.4, spread: 1, gravity: 5, size: 0.05, life: 0.6, height: 1.05, rise: 2 })] },
+  chestGlint: { label: 'Chest glints', category: 'environment', layers: [layer({ count: 9, color: 0xf6d48a, speed: 0.9, spread: 0.6, gravity: 4, size: 0.05, life: 0.7, height: 0.45, rise: 1.1, shape: 'spark' })] },
+  pickupGlint: { label: 'Pickup glints', category: 'environment', layers: [layer({ count: 5, color: 0xe6dccb, speed: 1.4, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.95, height: 0.5, radius: 0.25, rise: 0.62, opacity: 0.8, sizeCurve: 'expand', shape: 'spark' })] },
+  trapSparks: { label: 'Trap fires', category: 'environment', layers: [layer({ count: 6, color: 0xcbd5e1, speed: 1.6, spread: 0.6, gravity: 9, size: 0.05, life: 0.42, height: 0.4, rise: 0.8, shape: 'spark' })] },
+  trapChill: { label: 'Chilling trap', category: 'environment', layers: [layer({ count: 10, color: 0x9fd0e6, speed: 1.2, spread: 1, gravity: 3, size: 0.06, life: 0.8, height: 0.3, rise: 0.9, shape: 'shard' })] },
+  trapFumes: { label: 'Trap fumes', category: 'environment', layers: [layer({ count: 12, color: 0x6b8f3a, speed: 0.8, spread: 0.35, gravity: -0.2, size: 0.08, life: 1.1, height: 0.45, radius: 0.25, rise: 0.62, opacity: 0.7, turbulence: 0.12, sizeCurve: 'expand' })] },
+  trapFlames: { label: 'Fire trap', category: 'environment', layers: [layer({ count: 10, color: 0xf08a3c, speed: 2, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.8, height: 0.45, radius: 0.2, rise: 0.62, opacity: 0.85, sizeCurve: 'shrink' })] },
 } satisfies Record<string, EffectDefinition>;
 export type EffectId = keyof typeof EFFECTS;
 export interface EffectOptions { x: number; y?: number; z: number; dx?: number; dz?: number; intensity?: number; scale?: number; color?: number; speedMultiplier?: number; spreadMultiplier?: number; lifeMultiplier?: number; gravityMultiplier?: number; random?: () => number }

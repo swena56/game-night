@@ -25,6 +25,7 @@ import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedW
 import { GpuTimer } from './gpuTimer';
 import { PointLightOcclusion } from './pointLightOcclusion';
 import { MetalReflections } from './environmentReflections';
+import { applyModelLod, LOD_PIXELS, pixelsPerUnitAt } from './modelLod';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
 import { isVisualWall, observeVisualTopology } from './visualTopology';
@@ -178,6 +179,27 @@ interface AmbientMote {
  * from fresh geometry/materials on every update, so dropping them without dispose() leaked memory each turn.
  * Textures are left alone: they are shared region/sprite textures owned elsewhere.
  */
+const MATERIAL_TEXTURE_SLOTS = ['map', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap'] as const;
+
+/**
+ * Material.dispose() never frees its textures. Textures made for one object (name tags, per-floor alpha maps) are
+ * tagged `userData.ownedByMaterial` and freed here with the material; shared and region textures are left alone.
+ */
+export function disposeMaterial(material: THREE.Material): void {
+  const record = material as unknown as Record<string, THREE.Texture | null | undefined>;
+  for (const slot of MATERIAL_TEXTURE_SLOTS) {
+    const t = record[slot];
+    if (t?.isTexture && t.userData?.ownedByMaterial) t.dispose();
+  }
+  material.dispose();
+}
+
+/** Mark a texture to be freed together with the material that uses it. */
+export function ownedTexture<T extends THREE.Texture | null>(texture: T): T {
+  if (texture) texture.userData.ownedByMaterial = true;
+  return texture;
+}
+
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -185,8 +207,8 @@ function disposeObject(root: THREE.Object3D): void {
     // sprites share one built-in quad; props share geometry/materials marked userData.shared (#2588 item 1)
     if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) mat.forEach((m) => !m.userData?.shared && m.dispose());
-    else if (mat && !mat.userData?.shared) mat.dispose();
+    if (Array.isArray(mat)) mat.forEach((m) => !m.userData?.shared && disposeMaterial(m));
+    else if (mat && !mat.userData?.shared) disposeMaterial(mat);
     const light = obj as THREE.Light;
     if (light.isLight) light.dispose();
   });
@@ -287,6 +309,12 @@ export class DungeonRenderer {
   /** 1 = restrained Fresnel sheen on water, 0 = off; paired with metal reflections by the Reflections setting. */
   private readonly waterReflection = { value: 1 };
   private readonly metalReflections = new MetalReflections();
+  /** Projected-size model LOD: threshold in device pixels (0 = full detail), refreshed four times a second. */
+  private lodPixels = 0;
+  private lodTimer = 0;
+  private lodCulled = 0;
+  private readonly lodPoint = new THREE.Vector3();
+  private readonly lodBuffer = new THREE.Vector2();
   private memoryEstimate: (ResourceMemoryEstimate & { targetBytes: number; at: number }) | null = null;
   private gpuTimer: GpuTimer | null = null;
   private lightOcclusion!: PointLightOcclusion;
@@ -829,6 +857,8 @@ export class DungeonRenderer {
     }
     this.atmosphereEnabled = settings.atmosphere;
     this.metalReflections.enabled = settings.reflections;
+    this.lodPixels = settings.modelDetail === 'full' ? 0 : LOD_PIXELS[quality];
+    this.lodTimer = 0;
     this.waterReflection.value = settings.reflections ? 1 : 0;
     this.memoryEstimate = null;
     this.postEnabled = settings.postProcessing;
@@ -1198,7 +1228,7 @@ export class DungeonRenderer {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(name, x0 + 28, 31, 200);
-        const tex = new THREE.CanvasTexture(c);
+        const tex = ownedTexture(new THREE.CanvasTexture(c));
         tex.colorSpace = THREE.SRGBColorSpace;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
         sprite.position.set(0, 1.34, 0);
@@ -1871,7 +1901,7 @@ export class DungeonRenderer {
           if (target) target.hitFlash = 0.85;
           if (isBleed) {
             this.addFloater(`-${ev.amount}`, '#ef4444', ev.x, 1.05, ev.y, 0.9);
-            this.spray(ev.x, 0.5, ev.y, 0, 0, 0x8f1d1d, 6, 0.9, 1, 7.5, 0.07);
+            emitEffect(this.pool, 'bleed', { x: ev.x, z: ev.y });
             if (ev.targetId === this.engine.state.hero.id || ev.targetId === 'hero') {
               this.triggerImpact(0.22, 0);
             }
@@ -2086,26 +2116,26 @@ export class DungeonRenderer {
         const sx = ev.wx + (ev.x - ev.wx) * 0.7;
         const sz = ev.wy + (ev.y - ev.wy) * 0.7;
         this.glowPulse(sx, 1.08, sz, 0xffb347, 1.1);
-        this.spray(sx, 1.08, sz, 0, 0, 0xffc46b, 8, 0.7, 1.2, 3, 0.04, 0.6);
+        emitEffect(this.pool, 'sconceSparks', { x: sx, z: sz });
         break;
       }
       case 'door_toggled':
         // a heavier swing (it was a snap), with dust shaken from the frame and lintel
         this.doorSwingAnims.set(`${ev.x},${ev.y}`, { age: 0, duration: 0.3 / Math.min(2.5, this.animSpeed), opening: Boolean(ev.open) });
         this.dustPuff(ev.x, ev.y, 5);
-        this.spray(ev.x, 1.05, ev.y, 0, 0, 0x8d8273, 4, 0.4, 1, 5, 0.05, 0.6);
+        emitEffect(this.pool, 'doorDust', { x: ev.x, z: ev.y });
         break;
       case 'chest_opened':
         // the lid gives: a warm breath of light from inside, a few glints of gold, and a ring of dust
         this.glowPulse(ev.x, 0.5, ev.y, 0xf1c27d, 0.9);
-        this.spray(ev.x, 0.45, ev.y, 0, 0, 0xf6d48a, 9, 0.9, 0.6, 4, 0.05, 0.7);
+        emitEffect(this.pool, 'chestGlint', { x: ev.x, z: ev.y });
         this.dustPuff(ev.x, ev.y, 6);
         this.addFloater('Opened', '#e8d3a5', ev.x, 0.95, ev.y, 0.8);
         break;
       case 'item_pickup': {
         // a short rise of glints where it was picked up: gold for coin, pale for everything else
         const gold = /\bgold\b/i.test(ev.itemName);
-        this.wisps(ev.x, ev.y, gold ? 0xf3cf74 : 0xe6dccb, gold ? 6 : 4, 1.4);
+        emitEffect(this.pool, 'pickupGlint', { x: ev.x, z: ev.y, color: gold ? 0xf3cf74 : 0xe6dccb, intensity: gold ? 1.2 : 0.8 });
         this.glowPulse(ev.x, 0.3, ev.y, gold ? 0xf3cf74 : 0xe6dccb, 0.35);
         break;
       }
@@ -2115,11 +2145,11 @@ export class DungeonRenderer {
         // the plate clicks down: a tight ring and grit, then the trap's own effect
         this.spawnShockwaveRing(ev.x, ev.y, col, 0.35);
         this.dustPuff(ev.x, ev.y, 6);
-        if (ev.kind === 'fire') this.wisps(ev.x, ev.y, col, 10, 2);
-        else if (ev.kind === 'toxic_vent') this.wisps(ev.x, ev.y, col, 12, 0.8);
-        else if (ev.kind === 'chilling') this.spray(ev.x, 0.3, ev.y, 0, 0, col, 10, 1.2, 1, 3, 0.06, 0.8);
+        if (ev.kind === 'fire') emitEffect(this.pool, 'trapFlames', { x: ev.x, z: ev.y, color: col });
+        else if (ev.kind === 'toxic_vent') emitEffect(this.pool, 'trapFumes', { x: ev.x, z: ev.y, color: col });
+        else if (ev.kind === 'chilling') emitEffect(this.pool, 'trapChill', { x: ev.x, z: ev.y, color: col });
         else if (ev.kind === 'alarm') this.glowPulse(ev.x, 0.6, ev.y, col, 0.7);
-        else this.spray(ev.x, 0.4, ev.y, 0, 0, col, 6, 1.6, 0.6, 9, 0.05);
+        else emitEffect(this.pool, 'trapSparks', { x: ev.x, z: ev.y, color: col });
         this.triggerImpact(0.18, 0);
         break;
       }
@@ -2140,8 +2170,8 @@ export class DungeonRenderer {
             else if (ev.kind === 'shielding' || ev.kind === 'magic_immunity') emitEffect(this.pool, 'arcane', { x: ev.x, z: ev.y, intensity });
             else if (ev.kind === 'invisibility' || ev.kind === 'terror' || ev.kind === 'blindness') emitEffect(this.pool, 'shadow', { x: ev.x, z: ev.y, intensity });
             else if (ev.kind === 'healing') emitEffect(this.pool, 'holy', { x: ev.x, z: ev.y, intensity });
-            else if (ev.kind === 'bleeding') this.spray(ev.x, 0.4, ev.y, 0, 0, 0x9e3834, this.particleQuality === 'low' ? 3 : 5, 0.65, 0.8, 7, 0.045, 0.32);
-            else this.wisps(ev.x, ev.y, color, this.particleQuality === 'low' ? 3 : 6, 0.8);
+            else if (ev.kind === 'bleeding') emitEffect(this.pool, 'bleed', { x: ev.x, z: ev.y, y: -0.1, color: 0x9e3834, intensity: this.particleQuality === 'low' ? 0.5 : 0.85, scale: 0.7 });
+            else emitEffect(this.pool, 'statusWisps', { x: ev.x, z: ev.y, color, intensity: this.particleQuality === 'low' ? 0.5 : 1 });
           }
         }
         break;
@@ -2178,37 +2208,6 @@ export class DungeonRenderer {
 
   private flushImpacts(_now: number, all = false): void {
     this.pendingImpacts.flush(all);
-  }
-
-  /** Directional particles: a cone of `count` points thrown along (ux, uz) (or all round when both are 0). */
-  private spray(x: number, y: number, z: number, ux: number, uz: number, color: number, count: number, speed = 1.6, spread = 0.8, gravity = 7.5, size = 0.075, life = 0.42): void {
-    const dir = Math.hypot(ux, uz) > 0.01;
-    for (let k = 0; k < count; k++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * spread;
-      const vx = (dir ? ux * speed : 0) + Math.cos(a) * r * speed * 0.6;
-      const vz = (dir ? uz * speed : 0) + Math.sin(a) * r * speed * 0.6;
-      const vy = 0.6 + Math.random() * 1.6 * speed * 0.5;
-      this.pool.emit(x, y, z, vx, vy, vz, color, size * (0.7 + Math.random() * 0.6), life * (0.75 + Math.random() * 0.5), gravity);
-    }
-  }
-
-  /** Slow rising motes (spirits leaving, poison fumes, heat, healing). */
-  private wisps(x: number, z: number, color: number, count: number, rise = 1): void {
-    for (let k = 0; k < count; k++) {
-      this.pool.emit(
-        x + (Math.random() - 0.5) * 0.45,
-        0.3 + Math.random() * 0.4,
-        z + (Math.random() - 0.5) * 0.45,
-        (Math.random() - 0.5) * 0.25,
-        0.45 * rise + Math.random() * 0.35 * rise,
-        (Math.random() - 0.5) * 0.25,
-        color,
-        0.06 + Math.random() * 0.03,
-        0.7 + Math.random() * 0.5,
-        -0.2
-      );
-    }
   }
 
   /** A low puff of floor dust (sidesteps, whiffs, landings, doors). */
@@ -2370,8 +2369,8 @@ export class DungeonRenderer {
       }
       const look = impactLook(mat);
       const n = Math.round(look.count * (outcome === 'crit' ? 1.6 : 1));
-      if (look.shape === 'spark') this.spray(cx, 0.55, cz, ux, uz, look.color, n, 2.4, 0.9, 9, 0.05, 0.3);
-      else if (look.shape === 'wisp') this.wisps(ev.x, ev.y, look.color, n, 1.2);
+      if (look.shape === 'spark') emitEffect(this.pool, 'impactSparks', { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
+      else if (look.shape === 'wisp') emitEffect(this.pool, 'impactWisps', { x: ev.x, z: ev.y, color: look.color, intensity: n / 6 });
       else {
         const effect = look.surface === 'stone' ? 'stoneImpact' : look.surface === 'wood' ? 'woodImpact' : look.surface === 'crystal' ? 'crystalImpact' : 'impact';
         emitEffect(this.pool, effect, { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
@@ -2471,7 +2470,7 @@ export class DungeonRenderer {
   private showDeath(ev: Extract<SimEvent, { type: 'death' }>): void {
     if (!visibleEffectTile(this.engine.getFloor(), ev.x, ev.y)) return;
     if (ev.isHero) {
-      this.spray(ev.x, 0.45, ev.y, 0, 0, 0x7a1616, 10, 1.2, 1, 8, 0.08);
+      emitEffect(this.pool, 'heroDeath', { x: ev.x, z: ev.y });
       this.triggerImpact(0.75, 0.075);
       return;
     }
@@ -2488,14 +2487,14 @@ export class DungeonRenderer {
       const l = Math.hypot(dx, dz) || 1;
       dir = { x: dx / l, z: dz / l };
     }
-    if (style === 'dissolve') this.wisps(ev.x, ev.y, look.color, ev.isBoss ? 22 : 12, 1.4);
+    if (style === 'dissolve') emitEffect(this.pool, 'deathDissolve', { x: ev.x, z: ev.y, color: look.color, intensity: ev.isBoss ? 22 / 12 : 1 });
     else if (style === 'crumble') {
-      this.spray(ev.x, 0.5, ev.y, 0, 0, look.color, ev.isBoss ? 18 : 10, 1.2, 1, 9, 0.08);
+      emitEffect(this.pool, 'deathCrumble', { x: ev.x, z: ev.y, color: look.color, intensity: ev.isBoss ? 1.8 : 1 });
       this.dustPuff(ev.x, ev.y, 8);
     } else if (style === 'collapse') {
-      this.spray(ev.x, 0.3, ev.y, 0, 0, look.color, 8, 1, 1, 9, 0.07);
+      emitEffect(this.pool, 'deathCollapse', { x: ev.x, z: ev.y, color: look.color });
     } else {
-      this.spray(ev.x, 0.45, ev.y, dir.x, dir.z, look.color, ev.isBoss ? 18 : 9, 1.3, 0.8, 8, 0.075);
+      emitEffect(this.pool, 'deathFall', { x: ev.x, z: ev.y, dx: dir.x, dz: dir.z, color: look.color, intensity: ev.isBoss ? 2 : 1 });
     }
     if (ev.isBoss) this.spawnShockwaveRing(ev.x, ev.y, 0xc2843a, 0.6);
     if (dyingVis) {
@@ -3928,7 +3927,8 @@ export class DungeonRenderer {
         radial[j * RN + i] = f * f;
       }
     }
-    const radialTex = alphaFieldTexture(radial, RN, RN, true);
+    // Shared by fireBedMat and fireGlowMat: owned, and Texture.dispose() is idempotent.
+    const radialTex = ownedTexture(alphaFieldTexture(radial, RN, RN, true));
     const r: Record<string, THREE.BufferGeometry | THREE.Material> = {
       doorGeo: new THREE.BoxGeometry(0.92, 1.05, 0.16),
       doorWoodMat: new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.78 }),
@@ -3993,7 +3993,10 @@ export class DungeonRenderer {
     this.clearGroup(this.propsGroup);
     this.propMap.clear();
     if (this.propRes) {
-      for (const v of Object.values(this.propRes)) v.dispose();
+      for (const v of Object.values(this.propRes)) {
+        if ((v as THREE.Material).isMaterial) disposeMaterial(v as THREE.Material);
+        else v.dispose();
+      }
       this.propRes = null;
     }
   }
@@ -5129,6 +5132,25 @@ export class DungeonRenderer {
 
   private perfWindow = { start: 0, frames: 0, fps: 0, browserFrames: 0, browserFps: 0, cpuMs: 0, cpuAcc: 0, frameTimes: [] as number[], lastDraw: 0, avgMs: 0, p95Ms: 0 };
 
+  /** Moves sub-pixel model parts off the render layer; never touches `visible` (modelLod.ts). */
+  private updateModelLod(now: number): void {
+    if (now < this.lodTimer) return;
+    this.lodTimer = now + 250;
+    if (this.lodPixels === 0 && this.lodCulled === 0) return;
+    this.renderer.getDrawingBufferSize(this.lodBuffer);
+    const cam = this.viewCam;
+    let culled = 0;
+    const visit = (vis: ActorVisual | undefined) => {
+      if (!vis) return;
+      vis.root.getWorldPosition(this.lodPoint);
+      culled += applyModelLod(vis.root, pixelsPerUnitAt(cam, this.lodPoint, this.lodBuffer.y), this.lodPixels);
+    };
+    visit(this.heroVisual);
+    for (const v of this.enemyVisuals.values()) visit(v);
+    for (const v of this.allyVisuals.values()) visit(v);
+    this.lodCulled = culled;
+  }
+
   /** Numbers for the performance panel (#2588 item 10). */
   public getPerfStats(): {
     fps: number;
@@ -5152,6 +5174,8 @@ export class DungeonRenderer {
     quality: string;
     /** Estimated texture + geometry + render-target bytes; see resourceMemory.ts for what it can't see. */
     memory: { textureBytes: number; geometryBytes: number; targetBytes: number };
+    /** Model parts currently skipped by projected-size LOD. */
+    lodCulled: number;
   } {
     const info = this.renderer.info;
     const now = performance.now();
@@ -5189,6 +5213,7 @@ export class DungeonRenderer {
       idle: this.frameStats.idle,
       props: { ...this.propStats },
       quality: this.gfxQuality,
+      lodCulled: this.lodCulled,
       memory: { textureBytes: this.memoryEstimate.textureBytes, geometryBytes: this.memoryEstimate.geometryBytes, targetBytes: this.memoryEstimate.targetBytes },
     };
   }
@@ -6186,6 +6211,7 @@ export class DungeonRenderer {
       this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0);
     }
 
+    this.updateModelLod(now);
     this.syncPointLightOcclusion();
     this.renderer.info.reset();
     this.gpuTimer?.begin(now);

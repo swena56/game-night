@@ -4553,7 +4553,7 @@ function PerfPanel({
         {st.geometries} geos · {st.textures} tex · {st.lights} lights ({st.shadowLights} shadow) · {st.particles} particles
       </div>
       <div>
-        props +{st.props.built} ={st.props.kept} −{st.props.removed} · GPU {st.gpuMs !== null ? `${st.gpuMs.toFixed(1)} ms` : st.gpuTimingSupported ? 'sampling…' : 'unavailable'}
+        props +{st.props.built} ={st.props.kept} −{st.props.removed} · LOD −{st.lodCulled} parts · GPU {st.gpuMs !== null ? `${st.gpuMs.toFixed(1)} ms` : st.gpuTimingSupported ? 'sampling…' : 'unavailable'}
       </div>
       <div>
         ≈{formatMiB(st.memory.textureBytes)} tex · {formatMiB(st.memory.geometryBytes)} geo · {formatMiB(st.memory.targetBytes)} targets (estimate)

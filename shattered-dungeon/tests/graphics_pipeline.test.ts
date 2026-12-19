@@ -17,7 +17,7 @@ describe('advanced graphics settings', () => {
   const desktop = { pixelRatio: 2, mobile: false, software: false, maxSamples: 4 };
   it('applies independent overrides while retaining the other preset values', () => {
     expect(resolveGraphicsSettings('high', { resolutionScale: 0.75, pixelRatio: 1.5, shadowSize: 512, particleQuality: 'low', torchBudget: 2, postProcessing: false, atmosphere: false }, desktop))
-      .toEqual({ pixelRatio: 1.125, shadowSize: 512, particleQuality: 'low', textureDetail: 'detailed', torchBudget: 2, postProcessing: false, postSamples: 0, atmosphere: false, ambientOcclusion: true, reflections: true });
+      .toEqual({ pixelRatio: 1.125, shadowSize: 512, particleQuality: 'low', textureDetail: 'detailed', torchBudget: 2, postProcessing: false, postSamples: 0, atmosphere: false, ambientOcclusion: true, reflections: true, modelDetail: 'adaptive' });
     expect(resolveGraphicsSettings('low', { postProcessing: true, postSamples: 2 }, desktop)).toMatchObject({ postSamples: 2, textureDetail: 'shared' });
     expect(resolveGraphicsSettings('low', { textureDetail: 'detailed' }, desktop).textureDetail).toBe('detailed');
   });

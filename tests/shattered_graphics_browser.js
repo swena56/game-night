@@ -151,6 +151,20 @@ const path = require('node:path');
       if (reflections.low.withEnv) throw new Error(`Low preset kept metal reflections: ${JSON.stringify(reflections)}`);
       if (!(reflections.memory.textureBytes > 0 && reflections.memory.geometryBytes > 0 && reflections.memory.targetBytes > 0)) throw new Error(`Memory estimate empty: ${JSON.stringify(reflections.memory)}`);
       fixture.reflections = reflections;
+      const lod = await page.evaluate(() => {
+        const r = window.__spdDebug.renderer();
+        const layer0 = () => { let n = 0; for (const v of [r.heroVisual, ...r.enemyVisuals.values(), ...r.allyVisuals.values()]) v.root.traverse((o) => { if (o.isMesh && o.layers.isEnabled(0)) n++; }); return n; };
+        const zoom = r.camera.zoom;
+        r.camera.zoom = zoom * 0.45; r.camera.updateProjectionMatrix();
+        r.setGraphicsQuality('low', {}); r.lodTimer = 0; r.updateModelLod(performance.now());
+        const low = { culled: r.lodCulled, drawnActorParts: layer0() };
+        r.setGraphicsQuality('ultra', {}); r.lodTimer = 0; r.updateModelLod(performance.now());
+        const ultra = { culled: r.lodCulled, drawnActorParts: layer0() };
+        r.camera.zoom = zoom; r.camera.updateProjectionMatrix();
+        return { low, ultra, lodStat: r.getPerfStats().lodCulled };
+      });
+      if (!(lod.low.culled > 0) || lod.ultra.culled !== 0 || lod.ultra.drawnActorParts <= lod.low.drawnActorParts) throw new Error(`Model LOD failed: ${JSON.stringify(lod)}`);
+      fixture.modelLod = lod;
       const surfaceMaps = await page.evaluate(() => {
         const r = window.__spdDebug.renderer(), textures = r.textures;
         const hashes = textures.floorNormalVariants.map((texture) => {

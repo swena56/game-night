@@ -22,7 +22,7 @@ const status = byId<HTMLPreElement>('status');
 const select = (id: string) => byId<HTMLSelectElement>(id);
 const debug = () => (game.contentWindow as DebugWindow | null)?.__spdDebug;
 const current = () => ({ renderer: debug()?.renderer(), engine: debug()?.engine() });
-const fields = ['quality', 'scale', 'ao', 'reflections', 'shadow', 'textures', 'particles', 'lights', 'post', 'atmosphere'];
+const fields = ['quality', 'scale', 'ao', 'reflections', 'modeldetail', 'shadow', 'textures', 'particles', 'lights', 'post', 'atmosphere'];
 
 function overrides(): GraphicsOverrides {
   const result: GraphicsOverrides = {};
@@ -38,6 +38,8 @@ function overrides(): GraphicsOverrides {
   if (ao !== 'auto') result.ambientOcclusion = ao === 'true';
   const reflections = select('reflections').value;
   if (reflections !== 'auto') result.reflections = reflections === 'true';
+  const modelDetail = select('modeldetail').value;
+  if (modelDetail === 'full' || modelDetail === 'adaptive') result.modelDetail = modelDetail;
   return result;
 }
 
@@ -192,7 +194,7 @@ if (!isDebugHost()) {
     const gpu = stats.gpuMs === null ? (stats.gpuTimingSupported ? 'sampling' : 'unavailable') : `${stats.gpuMs.toFixed(1)} ms`;
     status.textContent = `${stats.fps} rendered fps${stats.idle ? ' (idle)' : ''}; ${stats.browserFps} browser fps\n` +
       `${stats.avgMs}/${stats.p95Ms} ms average/p95 frame\n${stats.cpuMs} ms CPU update + submission; GPU ${gpu}\n` +
-      `${stats.resolution}; ${stats.calls} draws; ${stats.triangles} triangles\n${stats.lights} lights (${stats.shadowLights} shadow); ${stats.particles} particles\n` +
+      `${stats.resolution}; ${stats.calls} draws; ${stats.triangles} triangles\n${stats.lights} lights (${stats.shadowLights} shadow); ${stats.particles} particles; LOD −${stats.lodCulled} parts\n` +
       `${stats.geometries} geometries; ${stats.textures} textures; ≈${formatMiB(stats.memory.textureBytes + stats.memory.geometryBytes + stats.memory.targetBytes)} est. GPU memory\nSolo test map: simulation advances only when commanded.`;
   }, 500);
 }
