@@ -310,6 +310,8 @@ export class DungeonRenderer {
   private readonly waterTime = { value: 0 };
   /** 1 = restrained Fresnel sheen on water, 0 = off; paired with metal reflections by the Reflections setting. */
   private readonly waterReflection = { value: 1 };
+  /** Water caustics and the second ripple layer (off on Low). */
+  private readonly waterDetail = { value: 1 };
   private readonly metalReflections = new MetalReflections();
   /** Projected-size model LOD: threshold in device pixels (0 = full detail), refreshed four times a second. */
   private lodPixels = 0;
@@ -863,6 +865,7 @@ export class DungeonRenderer {
     this.lodPixels = settings.modelDetail === 'full' ? 0 : LOD_PIXELS[quality];
     this.lodTimer = 0;
     this.waterReflection.value = settings.reflections ? 1 : 0;
+    this.waterDetail.value = quality === 'low' ? 0 : 1;
     this.memoryEstimate = null;
     this.postEnabled = settings.postProcessing;
     this.wallOcclusionUniforms.uWallOcclusionStrength.value = settings.ambientOcclusion ? 0.42 : 0;
@@ -2994,7 +2997,7 @@ export class DungeonRenderer {
     for (let i = 0; i < this.waterCoords.length; i++) this.waterDepthSeen[i] = rememberedDepths.get(this.waterCoords[i].idx) ?? 0;
     if (this.waterCoords.length > 0) {
       const waterGeo = new THREE.BoxGeometry(1, 0.08, 1);
-      const waterMat = createWaterMaterial(this.textures.water, this.textures.waterNormal, this.tileLightUniforms, this.waterTime, this.wallOcclusionUniforms, this.waterReflection);
+      const waterMat = createWaterMaterial(this.textures.water, this.textures.waterNormal, this.tileLightUniforms, this.waterTime, this.wallOcclusionUniforms, this.waterReflection, this.textures.floorVariants[1] ?? null, this.waterDetail);
       this.waterInst = new THREE.InstancedMesh(waterGeo, waterMat, this.waterCoords.length);
       this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);

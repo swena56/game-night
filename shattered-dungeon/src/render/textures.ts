@@ -497,7 +497,7 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
         ctx.fillRect(2, 42, 22, 20);
         ctx.fillRect(10, 36, 14, 10);
       }
-    });
+    }, { repeat: true }); // repeat: water samples the stone as a pool bed in world space
 
   const floorVariants = Array.from({ length: 8 }, (_, i) => makeFloorVariant(i));
   const floor = floorVariants[0];
