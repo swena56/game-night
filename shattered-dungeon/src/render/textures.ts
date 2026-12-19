@@ -45,7 +45,7 @@ export interface SewerTextureSet {
   doorLocked: THREE.CanvasTexture;
   embers: THREE.CanvasTexture;
   pedestal: THREE.CanvasTexture;
-  /** Glowing vein mask for the walls (Crystal Warren) or floor cracks (Ashen Sanctum); null elsewhere (#2588 item 8). */
+  /** Crystal seam mask for the walls (Crystal Warren) or glowing floor cracks (Ashen Sanctum); null elsewhere (#2588 item 8). */
   veins: THREE.CanvasTexture | null;
   dispose: () => void;
 }
@@ -72,6 +72,57 @@ function makeVeinTexture(seed: number, color: string, branches: number): THREE.C
       }
     }
   });
+}
+
+/**
+ * One crystal seam per wall face for the Crystal Warren: a thick wandering trunk with a dim halo,
+ * a couple of side branches and a few bright flecks. Used as a mask; the scene lights it by the
+ * torchlight landing on the wall and shows it on only some wall blocks.
+ */
+function makeSeamTexture(seed: number): THREE.CanvasTexture {
+  let st = seed >>> 0 || 1;
+  const rnd = () => {
+    st = (st * 1664525 + 1013904223) >>> 0;
+    return st / 4294967296;
+  };
+  const trunk: [number, number][] = [];
+  const branches: [number, number][][] = [];
+  let x = 13 + Math.floor(rnd() * 6);
+  for (let y = 3; y < 30; y++) {
+    trunk.push([x, y]);
+    if (rnd() < 0.45) x += rnd() < 0.5 ? -1 : 1;
+    x = Math.max(6, Math.min(25, x));
+    if ((y === 9 || y === 19) && branches.length < 2) {
+      const dir = branches.length === 0 ? -1 : 1;
+      const br: [number, number][] = [];
+      let bx = x;
+      let by = y;
+      for (let i = 0; i < 6 + Math.floor(rnd() * 4); i++) {
+        bx += dir;
+        if (rnd() < 0.55) by += 1;
+        br.push([bx, by]);
+      }
+      branches.push(br);
+    }
+  }
+  return makePixelTexture(32, (ctx) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, 32, 32);
+    // halo first, then the bright core on top
+    ctx.fillStyle = '#0a2a3a';
+    for (const [px, py] of trunk) ctx.fillRect(px - 2, py, 7, 1);
+    for (const br of branches) for (const [px, py] of br) ctx.fillRect(px - 1, py - 1, 3, 3);
+    ctx.fillStyle = '#0f6f9c';
+    for (const [px, py] of trunk) ctx.fillRect(px - 1, py, 5, 1);
+    for (const br of branches) for (const [px, py] of br) ctx.fillRect(px, py, 2, 1);
+    ctx.fillStyle = '#1fa6d8';
+    for (const [px, py] of trunk) ctx.fillRect(px, py, 3, 1);
+    ctx.fillStyle = '#8fe3ff';
+    for (let i = 0; i < 3; i++) {
+      const [px, py] = trunk[Math.floor(rnd() * trunk.length)];
+      ctx.fillRect(px + 1, py, 1, 2);
+    }
+  }, { repeat: true });
 }
 
 /**
@@ -612,7 +663,7 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
 
   const veins =
     region === 'caves'
-      ? makeVeinTexture(7, '#7dd3fc', 5)
+      ? makeSeamTexture(7)
       : region === 'halls'
         ? makeVeinTexture(13, '#f97316', 4)
         : null;

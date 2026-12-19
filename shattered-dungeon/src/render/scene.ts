@@ -259,6 +259,57 @@ function pipKindFor(kind: EnemyIntentKind): IntentPipKind | null {
   }
 }
 
+/**
+ * Crystal seams in the Crystal Warren walls. The seam mask shows on about a third of the wall
+ * blocks (picked by a hash of the block's cell) and glows only by the direct light falling on that
+ * wall (hero torch, wall torches), so walls out in the dark stay dark instead of floating streaks.
+ */
+function addCrystalSeams(mat: THREE.MeshStandardMaterial, seams: THREE.Texture): { value: number } {
+  const pulse = { value: 1 };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSeamMap = { value: seams };
+    shader.uniforms.uSeamPulse = pulse;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSeamCell;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vSeamCell = floor(instanceMatrix[3].xz + 0.5);
+#else
+  vSeamCell = vec2(0.0);
+#endif`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec2 vSeamCell;\nuniform sampler2D uSeamMap;\nuniform float uSeamPulse;'
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+{
+  float sh = fract(sin(dot(vSeamCell, vec2(12.9898, 78.233))) * 43758.5453);
+  if (sh < 0.34) {
+    vec2 suv = vMapUv;
+    suv.x = (sh < 0.17 ? suv.x : 1.0 - suv.x) + floor(sh * 97.0) * 0.23;
+    vec3 seam = texture2D(uSeamMap, suv).rgb;
+    float lit = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+    // the seam is set into the stone: take the warm-lit stone out under it so the crystal keeps its colour
+    float cut = clamp(seam.b * 1.8, 0.0, 0.9);
+    reflectedLight.directDiffuse *= 1.0 - cut;
+    reflectedLight.indirectDiffuse *= 1.0 - cut;
+    reflectedLight.directSpecular *= 1.0 - cut * 0.6;
+    totalEmissiveRadiance += seam * clamp(lit * 6.0, 0.0, 1.0) * uSeamPulse;
+  }
+}`
+      );
+  };
+  mat.customProgramCacheKey = () => 'crystal-seams';
+  mat.needsUpdate = true;
+  return pulse;
+}
+
 export class DungeonRenderer {
   private container: HTMLElement;
   private engine: GameEngine;
@@ -965,6 +1016,8 @@ export class DungeonRenderer {
   };
   /** Materials whose emissive veins pulse (#2588 item 8). */
   private veinMats: THREE.MeshStandardMaterial[] = [];
+  /** Pulse uniform of the Crystal Warren wall seams, which glow by the torchlight on them. */
+  private seamPulse: { value: number } | null = null;
 
   /** Photo mode (#2584 item 11): free tilt (0 = low, 1 = overhead); leaving it restores the camera mode's tilt. */
   public setPhotoMode(on: boolean, tilt = 0.5): void {
@@ -2768,11 +2821,10 @@ export class DungeonRenderer {
       roughnessMap: this.textures.wallRoughness,
       roughness: surf.wallRough,
       metalness: surf.wallMetal,
-      ...(surf.wallVeins && this.textures.veins
-        ? { emissiveMap: this.textures.veins, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.9 }
-        : {}),
     });
-    this.veinMats = surf.wallVeins && this.textures.veins ? [wallSideMat] : [];
+    this.veinMats = [];
+    this.seamPulse = null;
+    if (surf.wallVeins && this.textures.veins) this.seamPulse = addCrystalSeams(wallSideMat, this.textures.veins);
     const wallMats = [
       wallSideMat,
       wallSideMat,
@@ -5933,6 +5985,7 @@ export class DungeonRenderer {
     for (let i = 0; i < this.veinMats.length; i++) {
       this.veinMats[i].emissiveIntensity = 0.55 + Math.sin(this.elapsed * 1.6 + i) * 0.35;
     }
+    if (this.seamPulse) this.seamPulse.value = this.reduceMotion ? 1 : 1 + Math.sin(this.elapsed * 1.6) * 0.22;
 
     // Smoothly scroll water & lava UVs
     this.waterTime.value = this.reduceMotion ? 0 : this.elapsed;
