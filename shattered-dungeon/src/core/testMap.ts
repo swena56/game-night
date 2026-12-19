@@ -4,7 +4,7 @@ import { TileType, type DungeonFloor, type ShopItem, type TileCell } from './typ
 /**
  * Dev-only test map (debug hosts only, see ui/debugHost.ts): one open, fully lit arena for trying any monster or item
  * in a real run. A few pillars to break line of sight, a water pool, grass, stairs both ways, torches on the walls.
- * A wall with a door and an alchemy pot sit beside the start. The region (and so its textures, music and lighting)
+ * A wall with a door and an alchemy pot sit beside the start, and three chests (one a mimic) just north of it. The region (and so its textures, music and lighting)
  * follows the depth it is loaded at.
  */
 export const TEST_MAP_W = 31;
@@ -63,7 +63,12 @@ export function buildTestMapFloor(depth: number, seed = 1): DungeonFloor {
     exit,
     enemies: [],
     groundItems: [],
-    chests: [],
+    // a shut chest, an emptied one and a dormant mimic near the start, to check the chest looks and the lid opening
+    chests: [
+      { id: 'tm_chest', x: 13, y: 12, opened: false, locked: false, items: [createItemFromTemplate('potion_healing', 'tm_chest_potion', { identified: true })] },
+      { id: 'tm_chest_open', x: 15, y: 11, opened: true, locked: false, items: [] },
+      { id: 'tm_mimic', x: 17, y: 12, opened: false, locked: false, isMimic: true, items: [createItemFromTemplate('ration', 'tm_mimic_ration', { identified: true })] },
+    ],
     shopItems,
     shrines: [],
     barrels: [],

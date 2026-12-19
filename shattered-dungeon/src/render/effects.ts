@@ -36,7 +36,11 @@ export const EFFECTS = {
   statusWisps: { label: 'Status motes', category: 'magic', layers: [layer({ count: 6, color: 0xc9c2b4, speed: 0.8, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.95, height: 0.5, radius: 0.25, rise: 0.62, opacity: 0.8, sizeCurve: 'expand' })] },
   sconceSparks: { label: 'Sconce catches', category: 'environment', layers: [layer({ count: 8, color: 0xffc46b, speed: 0.7, spread: 1.2, gravity: 3, size: 0.04, life: 0.6, height: 1.08, rise: 1.3, shape: 'spark' })] },
   doorDust: { label: 'Door frame dust', category: 'environment', layers: [layer({ count: 4, color: 0x8d8273, speed: 0.4, spread: 1, gravity: 5, size: 0.05, life: 0.6, height: 1.05, rise: 2 })] },
-  chestGlint: { label: 'Chest glints', category: 'environment', layers: [layer({ count: 9, color: 0xf6d48a, speed: 0.9, spread: 0.6, gravity: 4, size: 0.05, life: 0.7, height: 0.45, rise: 1.1, shape: 'spark' })] },
+  // gold catching the light as the lid lifts: a few sparks out of the box, then slow motes that drift and fade
+  chestGlint: { label: 'Chest glints', category: 'environment', layers: [
+    layer({ count: 7, color: 0xf0c878, speed: 0.8, spread: 0.55, gravity: 3.2, size: 0.045, life: 0.75, height: 0.3, radius: 0.16, rise: 1, shape: 'spark' }),
+    layer({ count: 6, color: 0xe8bd6a, speed: 0.25, spread: 0.6, gravity: -0.15, size: 0.035, life: 1.5, height: 0.33, radius: 0.18, rise: 0.38, opacity: 0.7, turbulence: 0.05, shape: 'spark' }),
+  ] },
   pickupGlint: { label: 'Pickup glints', category: 'environment', layers: [layer({ count: 5, color: 0xe6dccb, speed: 1.4, spread: 0.35, gravity: -0.2, size: 0.075, life: 0.95, height: 0.5, radius: 0.25, rise: 0.62, opacity: 0.8, sizeCurve: 'expand', shape: 'spark' })] },
   trapSparks: { label: 'Trap fires', category: 'environment', layers: [layer({ count: 6, color: 0xcbd5e1, speed: 1.6, spread: 0.6, gravity: 9, size: 0.05, life: 0.42, height: 0.4, rise: 0.8, shape: 'spark' })] },
   trapChill: { label: 'Chilling trap', category: 'environment', layers: [layer({ count: 10, color: 0x9fd0e6, speed: 1.2, spread: 1, gravity: 3, size: 0.06, life: 0.8, height: 0.3, rise: 0.9, shape: 'shard' })] },

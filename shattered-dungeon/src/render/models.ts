@@ -9,6 +9,7 @@ function centredBlade(len: number, width: number, thick: number): THREE.BufferGe
   return bladeGeo(len, width, thick).translate(0, -len / 2, 0);
 }
 import { buildMonster } from './monsterModels';
+import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
 import type { Enemy, HeroClass, HeroEquipment, Item, RegionId } from '../core/types';
 
 export interface ActorVisual {
@@ -1931,90 +1932,19 @@ export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): 
   return g;
 }
 
+/**
+ * Treasure chest floor prop (chestModel.ts). A dormant mimic is the same chest exactly; an opened mimic shows the
+ * wakened mouth (the gallery's 'mimic open'; in play the Mimic monster stands in its place). userData.chestLid is the
+ * hinge group, so the scene can swing the lid open.
+ */
 export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
   const g = new THREE.Group();
-  g.add(makeShadow(1.05));
-  const oak = new THREE.MeshStandardMaterial({ color: 0x6b3e1e, roughness: 0.78 });
-  const darkOak = new THREE.MeshStandardMaterial({ color: 0x432512, roughness: 0.88 });
-  const iron = new THREE.MeshStandardMaterial({ color: 0x3b4252, metalness: 0.65, roughness: 0.4 });
-  const gold = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0x854d0e,
-    emissiveIntensity: 0.25,
-    metalness: 0.8,
-    roughness: 0.25,
-  });
-
-  // Main oak chest body + base plinth
-  const plinth = new THREE.Mesh(new BevelBox(0.66, 0.05, 0.46), darkOak);
-  plinth.position.y = 0.025;
-  const base = new THREE.Mesh(new BevelBox(0.62, 0.26, 0.42), oak);
-  base.position.y = 0.17;
-  base.castShadow = true;
-  base.receiveShadow = true;
-
-  // Vertical metal reinforcement bands on front/sides
-  for (const bx of [-0.21, 0.21]) {
-    const band = new THREE.Mesh(new BevelBox(0.06, 0.27, 0.44), iron);
-    band.position.set(bx, 0.17, 0);
-    g.add(band);
-  }
-
-  // Ornate golden lockplate & keyhole on front
-  const lockPlate = new THREE.Mesh(new BevelBox(0.13, 0.13, 0.04), gold);
-  lockPlate.position.set(0, 0.26, 0.215);
-  const keyhole = new THREE.Mesh(
-    new BevelBox(0.03, 0.055, 0.048),
-    new THREE.MeshBasicMaterial({ color: 0x111317 })
-  );
-  keyhole.position.set(0, 0.255, 0.218);
-
-  // Arched barrel lid pivoted cleanly at rear hinge; the half-cylinder lies along the chest's width (x), arching up
-  const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, 0.3, -0.21);
-  const lidFlat = new THREE.Mesh(new BevelBox(0.64, 0.07, 0.44), oak);
-  lidFlat.position.set(0, 0.035, 0.21);
-  const lidArch = new THREE.Mesh(
-    new SmoothCylinder(0.21, 0.21, 0.63, 10, 1, false, 0, Math.PI),
-    oak
-  );
-  lidArch.rotation.z = Math.PI / 2;
-  lidArch.rotation.y = Math.PI / 2;
-  lidArch.position.set(0, 0.065, 0.21);
-  lidPivot.add(lidFlat, lidArch);
-
-  for (const bx of [-0.21, 0.21]) {
-    const lidBand = new THREE.Mesh(
-      new SmoothCylinder(0.22, 0.22, 0.06, 10, 1, false, 0, Math.PI),
-      gold
-    );
-    lidBand.rotation.z = Math.PI / 2;
-    lidBand.position.set(bx, 0.065, 0.21);
-    lidPivot.add(lidBand);
-  }
-
-  if (opened) {
-    lidPivot.rotation.x = -1.25;
-    // Chest contents are dropped onto the floor when opened, leaving it empty.
-    const interior = new THREE.Mesh(
-      new BevelBox(0.54, 0.04, 0.34),
-      new THREE.MeshBasicMaterial({ color: 0x140d08 })
-    );
-    interior.position.set(0, 0.295, 0);
-    g.add(interior);
-  } else if (isMimic) {
-    // Subtle tell for observant players (#2554): slightly ajar lid + tiny ivory teeth along the seam + breathing!
-    lidPivot.rotation.x = -0.14;
-    const toothMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 });
-    for (let i = -2; i <= 2; i++) {
-      const t = new THREE.Mesh(new SmoothCone(0.022, 0.048, 4), toothMat);
-      t.position.set(i * 0.105, 0.308, 0.195);
-      g.add(t);
-    }
-    g.userData.mimicBreathe = Math.random() * Math.PI * 2;
-  }
-
-  g.add(plinth, base, lockPlate, keyhole, lidPivot);
+  g.add(makeShadow(1.0));
+  const awake = opened && isMimic;
+  const { root, lid } = buildChest({ mouth: awake });
+  lid.rotation.x = awake ? MIMIC_JAW_OPEN : opened ? CHEST_LID_OPEN : 0;
+  g.add(root);
+  g.userData.chestLid = lid;
   return finishModel(g);
 }
 

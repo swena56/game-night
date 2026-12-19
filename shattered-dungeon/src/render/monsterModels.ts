@@ -20,6 +20,7 @@ import {
   wingGeo,
   type V3,
 } from './modelKit';
+import { buildChest, MIMIC_JAW_OPEN } from './chestModel';
 
 /**
  * Sculpted monster models (the art pass that replaced the box-stack placeholders). Each builder adds its parts straight
@@ -947,38 +948,13 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     }
   },
 
-  mimic({ body: b, main, accent }) {
-    // Ravenous chest mimic: oak planks, iron bands, a hinged lid with an ivory row of teeth and a red tongue, glowing eyes
-    const oak = std('mimic_oak', 0x6b3e1e, 0.78);
-    const iron = std('mimic_iron', 0x3b4252, 0.4, 0.65);
-    const ivory = std('mimic_ivory', 0xfef3c7, 0.35);
-    const tongue = std('mimic_tongue', 0xbe123c, 0.5);
-    b.add(part(new BevelBox(0.6, 0.25, 0.42), oak, [0, 0.165, 0]));
-    for (const x of [-0.2, 0.2]) b.add(part(new BevelBox(0.06, 0.27, 0.44), iron, [x, 0.165, 0]));
-    for (const x of [-0.3, -0.1, 0.1, 0.3]) b.add(part(new BevelBox(0.008, 0.25, 0.01), std('mimic_plank', 0x4a2a14, 0.9), [x, 0.165, 0.215]));
-    // feet
-    mirror((s) => {
-      for (const z of [-0.14, 0.14]) b.add(part(new SmoothSphere(0.045, 12, 8), oak, [s * 0.22, 0.03, z], undefined, [1, 0.7, 1]));
-    });
-    // interior, then the tongue and bottom teeth
-    b.add(part(new BevelBox(0.5, 0.02, 0.38), voidMat(), [0, 0.28, 0]));
-    b.add(part(new BevelBox(0.2, 0.05, 0.26), tongue, [0, 0.3, 0.05], [0.08, 0, 0]));
-    for (let i = -2; i <= 2; i++) b.add(part(new SmoothCone(0.032, 0.09, 5), ivory, [i * 0.11, 0.3, 0.2]));
-    // gold lock plate with a lock
-    b.add(part(new BevelBox(0.08, 0.1, 0.02), gold(), [0, 0.2, 0.215]));
-    b.add(part(new SmoothSphere(0.016, 8, 6), voidMat(), [0, 0.2, 0.23], undefined, [1, 1, 0.5]));
-    // studs along the seam
-    for (let i = -2; i <= 2; i++) b.add(part(new SmoothSphere(0.016, 8, 6), gold(), [i * 0.12, 0.25, 0.216]));
-    // the lid is a half-cylinder hinged at the back, propped open toward the viewer
-    const hinge = new THREE.Group();
-    hinge.position.set(0, 0.285, -0.21);
-    hinge.rotation.x = -0.6;
-    const lidMesh = part(new SmoothCylinder(0.21, 0.21, 0.6, 22, 1, false, 0, Math.PI), oak, [0, 0, 0.21], [0, 0, Math.PI / 2]);
-    hinge.add(lidMesh);
-    // teeth along the lid's front lip, and two glowing eyes on the lid
-    for (let i = -2; i <= 2; i++) hinge.add(part(new SmoothCone(0.03, 0.09, 5), ivory, [i * 0.11, -0.01, 0.42], [Math.PI, 0, 0]));
-    for (const x of [-0.12, 0.12]) hinge.add(part(new SmoothSphere(0.05, 12, 10), accent, [x, 0.14, 0.39]));
-    b.add(hinge);
+  mimic({ body: b }) {
+    // Ravenous chest mimic: the very chest it pretends to be (chestModel.ts), its lid now a jaw over gums, crooked
+    // teeth, a lolling tongue and eyes in the lid. The scene works the jaw through body.userData.mimicLid.
+    const { root, lid } = buildChest({ mouth: true });
+    lid.rotation.x = MIMIC_JAW_OPEN;
+    b.add(root);
+    b.userData.mimicLid = lid;
   },
 
   spark_automaton({ body: b, main, accent }) {

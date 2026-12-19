@@ -3,6 +3,7 @@ import { VisualImpactQueue } from './visualImpactQueue';
 import { swayGrass } from './grassSway';
 import { createGrassTuft, swayInstancedGrass } from './grassTuft';
 import { createChasmRims } from './chasmRims';
+import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } from './chestModel';
 import * as THREE from 'three';
 import { isMobileGpu } from './mobileGpu';
 import { GRAPHICS_PRESETS, lowerGraphicsQuality, resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
@@ -321,6 +322,8 @@ export class DungeonRenderer {
   private bloomPass: UnrealBloomPass;
   private outputPass!: OutputPass;
   private doorSwingAnims = new Map<string, { age: number; duration: number; opening: boolean }>();
+  /** Chest lids swinging open, by tile "x,y"; the glints spill out once the lid has cracked (glinted). */
+  private chestOpenAnims = new Map<string, { age: number; speed: number; glinted: boolean }>();
   private fpsSampleFrames = 0;
   private fpsSampleTime = 0;
   private fpsAutoChecked = false;
@@ -2188,9 +2191,10 @@ export class DungeonRenderer {
         emitEffect(this.pool, 'doorDust', { x: ev.x, z: ev.y });
         break;
       case 'chest_opened':
-        // the lid gives: a warm breath of light from inside, a few glints of gold, and a ring of dust
-        this.glowPulse(ev.x, 0.5, ev.y, 0xf1c27d, 0.9);
-        emitEffect(this.pool, 'chestGlint', { x: ev.x, z: ev.y });
+        // the lid creaks loose and swings back on its hinges; once it cracks, a warm breath of light and a few gold
+        // glints spill out (chestGlintBurst), and dust shakes off the lid
+        if (this.reduceMotion) this.chestGlintBurst(ev.x, ev.y);
+        else this.chestOpenAnims.set(`${ev.x},${ev.y}`, { age: 0, speed: Math.min(2.5, this.animSpeed), glinted: false });
         this.dustPuff(ev.x, ev.y, 6);
         this.addFloater('Opened', '#e8d3a5', ev.x, 0.95, ev.y, 0.8);
         break;
@@ -2584,6 +2588,12 @@ export class DungeonRenderer {
       });
     }
     this.triggerImpact(ev.isBoss ? 0.9 : 0.3, ev.isBoss ? 0.09 : 0.045);
+  }
+
+  /** The light and glints of a chest giving up its loot: brief, so an emptied chest is left dark. */
+  private chestGlintBurst(x: number, y: number): void {
+    this.glowPulse(x, 0.42, y, 0xf1c27d, 0.75);
+    emitEffect(this.pool, 'chestGlint', { x, z: y });
   }
 
   /** A brief additive light bloom at a point (chest light, pickups, alarms), through the glow-halo channel. */
@@ -3542,6 +3552,7 @@ export class DungeonRenderer {
       this.pendingDrips.length = 0;
       this.terrainMemory.clear();
       this.doorSwingAnims.clear();
+      this.chestOpenAnims.clear();
       this.resetProps();
       this.glowPulses.length = 0;
       this.floaters.length = 0;
@@ -3583,6 +3594,10 @@ export class DungeonRenderer {
     for (const key of this.doorSwingAnims.keys()) {
       const [x, y] = key.split(',').map(Number);
       if (!visibleEffectTile(floor, x, y)) this.doorSwingAnims.delete(key);
+    }
+    for (const key of this.chestOpenAnims.keys()) {
+      const [x, y] = key.split(',').map(Number);
+      if (!visibleEffectTile(floor, x, y)) this.chestOpenAnims.delete(key);
     }
 
     // State changes can be followed by an immediate screenshot before the next animation frame.
@@ -4518,13 +4533,18 @@ export class DungeonRenderer {
       this.placeProp('rim:batch', signature, () => createChasmRims(chasmRims, geo('rimGeo'), mat('rimMat')));
     }
 
-    // Chests
+    // Chests (a wakened mimic is drawn by its monster, which stands where the chest was)
     for (const c of floor.chests) {
       const cell = floor.tiles[c.y * floor.width + c.x];
-      if (!cell?.visible) continue;
+      if (!cell?.visible || (c.opened && c.isMimic)) continue;
       this.propOriginIdx = c.y * floor.width + c.x;
       this.placeProp(`chest:${c.id}`, `${c.x},${c.y}:${c.opened}:${Boolean(c.isMimic)}:${Boolean(c.cursed)}`, () => {
         const mesh = createChestMesh(c.opened, Boolean(c.isMimic));
+        // an opening that has just started (or is under way when the prop rebuilds) picks up from its current angle
+        const tile = `${c.x},${c.y}`;
+        mesh.userData.chestTile = tile;
+        const swing = this.chestOpenAnims.get(tile);
+        if (swing && c.opened) (mesh.userData.chestLid as THREE.Object3D).rotation.x = chestLidAngle(swing.age * swing.speed);
         if (c.cursed && !c.opened) {
           // phase 4 hexed chest: a violet rune ring on the floor round it
           const ring = new THREE.Mesh(
@@ -5425,7 +5445,7 @@ export class DungeonRenderer {
     if (now - this.lastActivityAt < 1200) return true;
     if (this.projectiles.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
-    if (this.doorSwingAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
+    if (this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
     const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
     if (camSig !== this.lastCamSig) {
       this.lastCamSig = camSig;
@@ -5721,6 +5741,21 @@ export class DungeonRenderer {
           wp.x += (restX - wp.x) * k;
           wp.z += (0 - wp.z) * k;
         }
+      }
+      // A mimic's jaw: springs open when it wakes, pants at rest, snaps shut on the bite
+      const mimicLid = vis.body.userData.mimicLid as THREE.Object3D | undefined;
+      if (mimicLid) {
+        if (vis.body.userData.mimicAge === undefined) mimicLid.rotation.x = 0; // first seen shut, as the chest it was
+        const born = (vis.body.userData.mimicAge = ((vis.body.userData.mimicAge as number | undefined) ?? 0) + dt);
+        let jaw: number;
+        if (this.reduceMotion) jaw = MIMIC_JAW_OPEN;
+        else if (pose) jaw = MIMIC_JAW_OPEN * (1 - Math.min(1, pose.reach * 1.4)) - 0.05 * (1 - pose.reach);
+        else {
+          const pant = MIMIC_JAW_OPEN + Math.sin(this.elapsed * 3.1 + vis.breath) * 0.07 * idle;
+          // the ambush: bursts open from shut with a little overshoot
+          jaw = born < 0.45 ? pant * (1 - Math.exp(-born * 11) * Math.cos(born * 13)) : pant;
+        }
+        mimicLid.rotation.x = this.reduceMotion ? jaw : mimicLid.rotation.x + (jaw - mimicLid.rotation.x) * Math.min(1, dt * (pose ? 30 : 16));
       }
       if (vis.shieldPivot && vis !== this.heroVisual) {
         const up = (vis.blockT ?? 0) > 0 ? 1 : 0;
@@ -6127,6 +6162,25 @@ export class DungeonRenderer {
       }
     }
 
+    // Chest lids: creak loose, swing back on the hinges with some weight, knock against the stop and settle
+    if (this.chestOpenAnims.size > 0) {
+      for (const [key, anim] of this.chestOpenAnims.entries()) {
+        anim.age += rawDt;
+        const t = anim.age * anim.speed;
+        if (!anim.glinted && t >= CHEST_GLINT_AT) {
+          anim.glinted = true;
+          const [cx, cy] = key.split(',').map(Number);
+          this.chestGlintBurst(cx, cy);
+        }
+        for (const child of this.propsGroup.children) {
+          if (child.userData.chestTile !== key) continue;
+          const lid = child.userData.chestLid as THREE.Object3D | undefined;
+          if (lid) lid.rotation.x = chestLidAngle(t);
+        }
+        if (t >= CHEST_OPEN_DURATION) this.chestOpenAnims.delete(key);
+      }
+    }
+
     // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
     this.fireSmokeAllowance = Math.min(2, this.fireSmokeAllowance + dt * 4);
     this.fireEmberAllowance = Math.min(4, this.fireEmberAllowance + dt * 8);
@@ -6199,10 +6253,6 @@ export class DungeonRenderer {
           const sc = bs * (0.9 + Math.sin(this.elapsed * 1.4 + ph) * 0.14);
           puff.scale.set(sc, sc, 1);
         }
-      } else if (child.userData.mimicBreathe !== undefined) {
-        const ph = child.userData.mimicBreathe as number;
-        const br = 1 + Math.sin(this.elapsed * 2.6 + ph) * 0.032;
-        child.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));
       } else if (child.userData.secretDraft) {
         const sd = child.userData.secretDraft as { bx: number; bz: number; dx: number; dz: number; phase: number };
         const t = ((this.elapsed * 0.65 + sd.phase) % 1);
