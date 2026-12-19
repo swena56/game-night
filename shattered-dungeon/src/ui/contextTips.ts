@@ -101,7 +101,7 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'belly',
     title: 'You are hungry',
-    body: 'While Hungry your wounds stop mending on their own; Starving also softens your blows and slows your charges. Hunger never kills. Eat food from your bag. Resting with the torch doused slows hunger down.',
+    body: 'While Hungry your wounds stop mending on their own; Starving also softens your blows, slows your charges and slowly drains your health, though never below 1 HP. Eat food from your bag. Resting with the torch doused slows hunger down.',
     when: (s) => hungerBlocksRegen(s.hero),
   },
   {

@@ -3,7 +3,7 @@ import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
 import { eatFood, pourOil } from './actions/food';
-import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, tickHunger } from './hunger';
+import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
 import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
@@ -4750,10 +4750,10 @@ export class CoopEngine {
         if (warn === 'low') this.addLog(`🕯️ ${h.playerName}'s torch is burning low.`, 'info');
         else if (warn === 'dim') this.addLog(`⚠️ ${h.playerName}'s torch sputters — refuel soon!`, 'danger');
         else if (warn === 'gutter') {
-          this.addLog(`⚠️ ${h.playerName}'s torch gutters out! The dark wears on them.`, 'danger');
+          this.addLog(`⚠️ ${h.playerName}'s torch gutters out! Their wounds stop mending in the dark.`, 'danger');
           this.recomputeAllFOV();
         }
-        // Hunger (core/hunger.ts): a slower second need that weakens but never kills
+        // Hunger (core/hunger.ts): the only need that costs health, and it never kills
         const hungerWarn = tickHunger(h);
         if (hungerWarn) {
           const w = hungerWarningText(hungerWarn, h.playerName);
@@ -4763,8 +4763,9 @@ export class CoopEngine {
       const hasChalice = h.inventory.some((item) => item.templateId === 'artifact_chalice');
       const regenRing = h.equipment.ring?.templateId === 'ring_regeneration' ? h.equipment.ring : null;
       const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
-      if (isGuttering(h) && worldTurn % 10 === 0) {
-        this.damageHero(h, 1, 'the dark');
+      // Starving bites 1 HP every STARVING_BITE_EVERY (20) turns, never below 1 HP; a guttered torch costs no health (no regen, though)
+      if (!this.state.match && starvationBites(h, worldTurn)) {
+        this.damageHero(h, 1, 'starvation');
       } else if (!isGuttering(h) && !hungerBlocksRegen(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, baseRegen) === 0) {
         h.hp = Math.min(h.maxHp, h.hp + 1);
       }

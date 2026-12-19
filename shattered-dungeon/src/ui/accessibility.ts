@@ -270,7 +270,7 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'hunger',
     category: 'Survival',
     title: 'Your Torch, Hunger & Healing',
-    body: 'Your torch burns oil every turn: Bright (see far, seen far), Low (half the oil, shorter sight) or Doused (no oil, sight 2, foes must come close to notice you, surprise blows hit harder). Tap the torch chip or press T to switch. Pour lamp oil or bump a cold wall sconce to refuel. When it gutters out you fight worse and the dark slowly hurts you. Hunger grows more slowly and never kills: Hungry stops your wounds mending on their own, Starving makes your blows softer and your charges slower. Food fills you and heals. Resting doused slows hunger; a guttered torch speeds it. Short on oil? Any food can be rendered into oil from your bag instead of eaten.',
+    body: 'Your torch burns oil every turn: Bright (see far, seen far), Low (half the oil, shorter sight) or Doused (no oil, sight 2, foes must come close to notice you, surprise blows hit harder). Tap the torch chip or press T to switch. Pour lamp oil or bump a cold wall sconce to refuel. When it gutters out you fight worse and your wounds stop mending, but the dark itself never hurts you. Hunger grows more slowly and never kills: Hungry stops your wounds mending on their own, Starving makes your blows softer, your charges slower and slowly drains your health down to 1 HP. Food fills you and heals. Resting doused slows hunger; a guttered torch speeds it. Short on oil? Any food can be rendered into oil from your bag instead of eaten.',
     keywords: ['torch', 'oil', 'light', 'dark', 'hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
   },
   {

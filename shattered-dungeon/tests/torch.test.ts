@@ -112,13 +112,17 @@ describe('solo', () => {
     expect(torchFuel(hero)).toBeLessThan(50);
   });
 
-  it('a guttered torch wears on you every 10 turns once the grace floor is spent', () => {
-    const { eng, hero, floor } = solo();
+  it('a guttered torch costs no health, but wounds stop mending', () => {
+    const { eng, hero } = solo();
     hero.torchFuel = 0;
-    hero.starvingGraceFloor = floor.depth - 1; // grace already used on an earlier floor
+    hero.hunger = 0;
     hero.hp = hero.maxHp;
-    for (let i = 0; i < 30; i++) eng.waitTurn();
-    expect(hero.hp).toBeLessThan(hero.maxHp);
+    for (let i = 0; i < 40; i++) eng.waitTurn();
+    expect(hero.hp).toBe(hero.maxHp);
+    hero.torchFuel = 0;
+    hero.hp = hero.maxHp - 5;
+    for (let i = 0; i < 40; i++) eng.waitTurn();
+    expect(hero.hp).toBe(hero.maxHp - 5);
   });
 
   it('kindling a cold sconce tops up the torch, once', () => {

@@ -4,7 +4,7 @@ import { applyEdge, EDGE_BY_ID } from './loot';
 import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { sellOne } from './actions/shop';
 import { eatFood, pourOil } from './actions/food';
-import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, tickHunger } from './hunger';
+import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
@@ -257,7 +257,6 @@ export class GameEngine {
       pendingLevelUpChoices: [],
       sneaking: false,
       lastTargetEnemyId: null,
-      starvingGraceFloor: 0,
       ringEquipTurns: 0,
       kills: 0,
       damageDealt: 0,
@@ -4194,14 +4193,9 @@ export class GameEngine {
       this.addLog('⚠️ Your torch sputters! Refuel soon — or turn it low to stretch the oil.', 'danger');
     } else if (warn === 'gutter') {
       this.recomputeFOV();
-      if (!hero.starvingGraceFloor) {
-        hero.starvingGraceFloor = floor.depth;
-        this.addLog('⚠️ Your torch gutters out! The dark will start to wear on you from the next floor.', 'danger');
-      } else {
-        this.addLog('Your torch gutters out. The cold dark gnaws at you.', 'danger');
-      }
+      this.addLog('⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.', 'danger');
     }
-    // Hunger (core/hunger.ts): a slower second need that weakens but never kills
+    // Hunger (core/hunger.ts): the only need that costs health, and it never kills
     const hungerWarn = tickHunger(hero);
     if (hungerWarn) {
       const w = hungerWarningText(hungerWarn, 'You');
@@ -4216,14 +4210,11 @@ export class GameEngine {
     const guttering = isGuttering(hero);
     // phase 3 Beacon: a bright torch mends you every 8 turns
     if (beaconTick(hero, this.state.turn) && hero.hp < hero.maxHp) hero.hp = Math.min(hero.maxHp, hero.hp + 1);
-    const inStarveGrace = hero.starvingGraceFloor === floor.depth && guttering && this.state.turn % 40 !== 0;
-    if (guttering) {
-      // The dark wears on you every 10 turns (after the 1-floor warning grace)
-      if (!inStarveGrace && this.state.turn % 10 === 0) {
-        this.damageHero(1, 'the dark');
-        if (this.state.status !== 'playing') return;
-      }
-    } else if (hero.hp < hero.maxHp && !hungerBlocksRegen(hero) && this.state.turn % regenEvery === 0) {
+    // Starving bites 1 HP every STARVING_BITE_EVERY (20) turns, never below 1 HP. A guttered torch costs no health, but nothing mends in the dark.
+    if (starvationBites(hero, this.state.turn)) {
+      this.damageHero(1, 'starvation');
+      if (this.state.status !== 'playing') return;
+    } else if (!guttering && hero.hp < hero.maxHp && !hungerBlocksRegen(hero) && this.state.turn % regenEvery === 0) {
       // Natural regeneration when the torch is lit and you are not hungry (faster with Chalice or Ring of Regeneration!)
       hero.hp = Math.min(hero.maxHp, hero.hp + 1);
     }

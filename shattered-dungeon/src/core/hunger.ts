@@ -1,11 +1,13 @@
 /**
  * Hunger, alongside the torch. The torch is still the run's clock (core/light.ts); hunger is a slower second need
- * that weakens you but never kills.
+ * and the only one that costs health. It never kills: starving bites stop at 1 HP. (A guttered torch costs sight,
+ * regeneration and faster hunger, but no health.)
  *
  *   fed       0 .. PECKISH            nothing
  *   peckish   PECKISH .. HUNGRY       nothing yet (a nudge on the HUD)
  *   hungry    HUNGRY .. STARVING      no natural regeneration
- *   starving  STARVING .. HUNGER_MAX  blows land 10% softer, weapon charges and the Aegis Sigil recharge half as fast
+ *   starving  STARVING .. HUNGER_MAX  blows land 10% softer, weapon charges and the Aegis Sigil recharge half as fast,
+ *                                     and you lose 1 HP every STARVING_BITE_EVERY turns, never below 1 HP
  *
  * The two needs trade against each other:
  *   - Doused, you rest quietly in the dark and hunger creeps slower; once the torch gutters, the cold makes it faster.
@@ -29,6 +31,8 @@ export const HUNGER_RATE = { lit: 0.3, doused: 0.2, guttering: 0.45 } as const;
 export const STARVING_DAMAGE = 0.9;
 /** Recharge multiplier (weapon charges, Aegis Sigil) while starving. */
 export const STARVING_RECHARGE = 0.5;
+/** While starving you lose 1 HP every this many turns, but never below 1 HP. */
+export const STARVING_BITE_EVERY = 20;
 
 /** How much each food takes off hunger. Anything unlisted fills FOOD_FILL_DEFAULT. */
 export const FOOD_FILL: Record<string, number> = {
@@ -75,6 +79,11 @@ export function isStarving(h: Hungry): boolean {
 /** Natural regeneration stops once you are Hungry. */
 export function hungerBlocksRegen(h: Hungry): boolean {
   return hungerOf(h) >= HUNGER_HUNGRY;
+}
+
+/** True on the turns starvation takes 1 HP: starving, above 1 HP, every STARVING_BITE_EVERY turns. */
+export function starvationBites(h: Hungry & Pick<Hero, 'hp'>, turn: number): boolean {
+  return isStarving(h) && h.hp > 1 && turn % STARVING_BITE_EVERY === 0;
 }
 
 /** Multiplier on weapon-charge and Aegis Sigil recharge. */

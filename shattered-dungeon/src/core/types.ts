@@ -619,6 +619,7 @@ export interface Hero {
   pendingLevelUpChoices?: LevelUpChoice[];
   sneaking?: boolean;
   lastTargetEnemyId?: string | null;
+  /** Legacy (old saves): the dark used to hurt after a one-floor grace. Unused now. */
   starvingGraceFloor?: number;
   /** Second Wind talent: the floor it last fired on (once per floor). */
   secondWindFloor?: number;

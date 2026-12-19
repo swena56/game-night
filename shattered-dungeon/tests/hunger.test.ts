@@ -109,13 +109,24 @@ describe('solo', () => {
     expect(hungry.hero.hp).toBe(hungry.hero.maxHp - 5);
   });
 
-  it('starving never hurts you', () => {
+  it('starving drains health but never below 1 HP', () => {
     const { eng, hero } = solo();
     hero.hunger = HUNGER_MAX;
     const hp = hero.hp;
+    for (let i = 0; i < 45; i++) eng.waitTurn();
+    expect(hero.hp).toBeLessThan(hp);
+    hero.hp = 2;
     for (let i = 0; i < 60; i++) eng.waitTurn();
-    expect(hero.hp).toBe(hp);
+    expect(hero.hp).toBe(1);
     expect(eng.state.status).toBe('playing');
+  });
+
+  it('a fed hero loses no health', () => {
+    const { eng, hero } = solo();
+    hero.hunger = 0;
+    hero.hp = hero.maxHp;
+    for (let i = 0; i < 60; i++) eng.waitTurn();
+    expect(hero.hp).toBe(hero.maxHp);
   });
 
   it('starving halves the weapon-charge recharge', () => {
