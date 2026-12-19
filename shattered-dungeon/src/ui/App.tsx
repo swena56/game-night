@@ -132,6 +132,7 @@ import {
   ChallengeModal,
   type CoopNetDiagnostics,
 } from './Modals';
+import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import './styles.css';
 
 export interface ShatteredAppProps {
@@ -408,6 +409,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const menuOpenRef = useRef(menuOpen);
   menuOpenRef.current = menuOpen;
   const prefsRef = useRef(prefs);
+  /** the floor item the last 'backpack full' toast was about (one toast per item) */
+  const lastPackFullRef = useRef<string | null>(null);
   /** Bumped each time the 3D view is rebuilt after a crash, so effects that push state into it run again. */
   const [rendererGen, setRendererGen] = useState(0);
   prefsRef.current = prefs;
@@ -1096,6 +1099,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           const p = prefsRef.current;
           if (!p.reduceMotion && p.animMode !== 'instant' && !/ gold$|^Bounty:/.test(ev.itemName)) {
             flyToBag(rendererRef.current?.screenPoint(ev.x, ev.y) ?? null);
+          }
+        } else if (ev.type === 'pack_full') {
+          // once per item: the bag's banner offers the swap
+          if (lastPackFullRef.current !== ev.itemId) {
+            lastPackFullRef.current = ev.itemId;
+            setToastMsg({ text: `🎒 Backpack full: ${ev.itemName} stays on the floor. Open the Bag to swap or salvage.`, tone: 'warn' });
           }
         } else if (ev.type === 'level_up') {
           setLevelUpDismissed(false);
@@ -3493,9 +3502,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               >
                 <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="explore" /></span><span className="spd-btn-label">Explore</span> <kbd className="spd-keycap">X</kbd>
               </button>
-              <button data-spd-bag className="spd-btn spd-btn-accent" title="Inventory (I)" aria-label={`Bag, ${hero.inventory.length} items`} onClick={() => setModal('inventory')}>
-                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="bag" /></span><span className="spd-btn-label">Bag ({hero.inventory.length})</span> <kbd className="spd-keycap">I</kbd>
-              </button>
+              {(() => {
+                const used = slotsUsed(hero.inventory);
+                const cap = packCapacity(hero);
+                return (
+                  <button data-spd-bag className={`spd-btn spd-btn-accent ${used >= cap ? 'spd-bag-full' : ''}`} title={`Inventory (I) · ${used}/${cap} slots`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
+                    <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="bag" /></span><span className="spd-btn-label">Bag <span className="spd-bag-count">{used}/{cap}</span></span> <kbd className="spd-keycap">I</kbd>
+                  </button>
+                );
+              })()}
               <button
                 className={`spd-btn ${menuOpen ? 'spd-btn-accent' : ''}`}
                 title="More actions (Rest, Co-op, Class, Journal, Shortcuts, Settings)"

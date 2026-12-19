@@ -1,7 +1,10 @@
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
-import { sellOne } from './actions/shop';
+import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_MAX, PACK_STRAP, salvageValue, sanitizeAutoSalvage, setMark } from './inventoryRules';
+import { buyBack, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot } from './itemRarity';
+import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -239,6 +242,7 @@ export class CoopEngine {
       for (const hid of this.state.heroOrder) {
         const h = this.state.heroes[hid];
         if (h) normalizeWeaponCharges(h);
+        if (h) migratePack(h, this.state.currentDepth, this.state.settings.maxDepth);
         if (h?.isBot) ensureBotState(h, this.state.currentDepth);
       }
       this.recomputeAllFOV();
@@ -376,6 +380,7 @@ export class CoopEngine {
         torchFuel: TORCH_MAX,
         torchStance: 'bright',
         gold: 0,
+        packSlots: PACK_BASE,
         attackSkill: 10,
         defenseSkill: 5,
         viewDistance: 8,
@@ -1433,6 +1438,12 @@ export class CoopEngine {
       command.type === 'spend_talent' ||
       command.type === 'buy_shop' ||
       command.type === 'sell_item' ||
+      command.type === 'sell_items' ||
+      command.type === 'buyback' ||
+      command.type === 'salvage_items' ||
+      command.type === 'item_mark' ||
+      command.type === 'auto_salvage' ||
+      command.type === 'swap_ground' ||
       command.type === 'quest_npc' ||
       command.type === 'switch_class' ||
       command.type === 'sneak' ||
@@ -1913,6 +1924,14 @@ export class CoopEngine {
       if (!this.heroInShop(hero) || !Number.isInteger(cmd.index)) return false;
       const entry = floor.shopItems[cmd.index];
       if (!entry || this.state.sharedGold < entry.price) return false;
+      if (entry.item.templateId === PACK_STRAP && packCapacity(hero) >= PACK_MAX) {
+        this.lastRejectReason = 'Your backpack is already as big as it gets.';
+        return false;
+      }
+      if (!canFit(hero, entry.item)) {
+        this.lastRejectReason = 'Your backpack is full: sell or salvage something first.';
+        return false;
+      }
       this.state.sharedGold -= entry.price;
       floor.shopItems.splice(cmd.index, 1);
       this.addItemToHero(hero, entry.item);
@@ -1921,10 +1940,68 @@ export class CoopEngine {
     }
     if (cmd.type === 'sell_item') {
       if (!this.heroInShop(hero)) return false;
-      const sale = sellOne(hero.inventory, hero.quickslots, cmd.itemId);
-      if (!sale) return false;
-      this.state.sharedGold += sale.price;
-      this.addLog(`${hero.playerName} sold ${sale.item.name} for ${sale.price}g.`, 'loot');
+      const sale = sellOneUnit(hero, this.getFloor(), cmd.itemId);
+      if (!sale.ok) {
+        this.lastRejectReason = sale.reason;
+        return false;
+      }
+      this.state.sharedGold += sale.value.price;
+      this.addLog(`${hero.playerName} sold ${sale.value.item.name} for ${sale.value.price}g.`, 'loot');
+      return true;
+    }
+    // inventory overhaul: bulk sale, buyback, salvage, marks, auto-salvage and full-pack swaps (all atomic here)
+    if (cmd.type === 'sell_items') {
+      if (!this.heroInShop(hero) || !Array.isArray(cmd.itemIds) || cmd.itemIds.length > 200) return false;
+      const res = sellItems(hero, this.getFloor(), cmd.itemIds.map(String), this.evalCtx, cmd.bulk !== false);
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
+        return false;
+      }
+      this.state.sharedGold += res.value.total;
+      const n = res.value.lines.length;
+      this.addLog(`${hero.playerName} sold ${n === 1 ? res.value.lines[0].item.name : `${n} items`} for ${res.value.total}g.`, 'loot');
+      return true;
+    }
+    if (cmd.type === 'buyback') {
+      if (!this.heroInShop(hero)) return false;
+      const res = buyBack(hero, this.getFloor(), String(cmd.itemId), this.state.sharedGold);
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
+        return false;
+      }
+      this.state.sharedGold -= res.value.price;
+      this.addLog(`${hero.playerName} bought back ${res.value.item.name} for ${res.value.price}g.`, 'loot');
+      return true;
+    }
+    if (cmd.type === 'salvage_items') {
+      if (!Array.isArray(cmd.itemIds) || cmd.itemIds.length > 200) return false;
+      const res = salvageItems(hero, cmd.itemIds.map(String));
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
+        return false;
+      }
+      this.state.sharedGold += res.value.gold;
+      const n = res.value.items.length;
+      this.addLog(`♻️ ${hero.playerName} salvaged ${n === 1 ? res.value.items[0].name : `${n} items`} (+${res.value.gold}g shared).`, 'loot');
+      return true;
+    }
+    if (cmd.type === 'item_mark') {
+      const item = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].find((i) => i?.id === cmd.itemId);
+      if (!item || (cmd.mark !== 'junk' && cmd.mark !== 'locked' && cmd.mark !== 'favorite')) return false;
+      return setMark(item, cmd.mark, Boolean(cmd.on));
+    }
+    if (cmd.type === 'auto_salvage') {
+      hero.autoSalvage = sanitizeAutoSalvage(cmd.rules);
+      return true;
+    }
+    if (cmd.type === 'swap_ground') {
+      const res = swapWithGround(hero, this.getFloor(), String(cmd.groundItemId), String(cmd.dropItemId), cmd.mode === 'salvage' ? 'salvage' : 'drop');
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
+        return false;
+      }
+      this.state.sharedGold += res.value.gold;
+      this.addLog(`${hero.playerName} took ${res.value.taken.name}${cmd.mode === 'salvage' ? `, salvaging ${res.value.given.name} (+${res.value.gold}g)` : `, leaving ${res.value.given.name}`}.`, 'loot');
       return true;
     }
     if (cmd.type === 'quest_npc') {
@@ -2356,6 +2433,10 @@ export class CoopEngine {
         const item = hero.inventory[idx];
         // Curses bind equipped gear; an item in the backpack can still be handed over.
         if (item.templateId === 'amulet_of_yendor') return 0;
+        if (!canFit(ally, item)) {
+          this.lastRejectReason = `${ally.playerName}'s backpack is full.`;
+          return 0;
+        }
         hero.inventory.splice(idx, 1);
         hero.quickslots = hero.quickslots.map((id) => id === item.id ? null : id);
         this.addItemToHero(ally, item);
@@ -2534,6 +2615,10 @@ export class CoopEngine {
       case 'drop_item': {
         const idx = hero.inventory.findIndex((i) => i.id === cmd.itemId);
         if (idx < 0) return 0;
+        if (hero.inventory[idx].locked) {
+          this.lastRejectReason = 'Locked: unlock it to drop it.';
+          return 0;
+        }
         const [item] = hero.inventory.splice(idx, 1);
         floor.groundItems.push({ x: hero.x, y: hero.y, item });
         hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
@@ -3355,6 +3440,7 @@ export class CoopEngine {
         h.statuses = [...(h.statuses ?? []).filter((x) => x.kind !== 'invisibility'), { kind: 'invisibility', duration: 3, power: 1, source: 'stairwell shadow' }];
         this.scheduler.add(h.id, this.state.time);
       }
+      migratePack(h, floor.depth, this.state.settings.maxDepth);
       this.state.heroes[h.id] = h;
       this.state.heroOrder.push(h.id);
       this.lastActAt.set(h.id, Date.now());
@@ -3700,7 +3786,11 @@ export class CoopEngine {
         if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
           const template = this.rng.pick(['potion_healing', 'potion_strength', 'scroll_upgrade', 'scroll_identify',
             'scroll_magic_mapping', 'ring_might', 'ring_haste', 'ring_furor', 'wand_magic_missile', 'wand_fireblast']);
-          drop(template, { level: template.startsWith('ring_') || template.startsWith('wand_') ? 1 : 0 });
+          floor.groundItems.push({
+            x: enemy.x,
+            y: enemy.y,
+            item: rollLoot(createItemFromTemplate(template, this.allocId(), { level: template.startsWith('ring_') || template.startsWith('wand_') ? 1 : 0 }), floor.depth, 'elite', this.state.settings.seed),
+          });
           drop('gold', { quantity: this.rng.int(25, 55) });
           this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
         }
@@ -3760,6 +3850,18 @@ export class CoopEngine {
           if (c.type === TileType.BossExitLocked) c.type = TileType.DoorOpen;
         }
         this.addLog(`🏆 ${enemy.name} has been defeated! The exit is unsealed!`, 'boss');
+        // inventory overhaul: Epic-or-better gear, a bigger pack for everyone, and Mythic Awakening
+        if (!this.state.match) {
+          floor.groundItems.push({
+            x: enemy.x,
+            y: enemy.y,
+            item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, attacker, this.state.settings.seed), this.allocId()), floor.depth, 'boss', this.state.settings.seed),
+          });
+          for (const h of this.getAliveHeroes()) {
+            if (expandPack(h) > 0 && !h.isBot) this.addLog(`🎒 ${h.playerName}'s backpack grows to ${packCapacity(h)} slots.`, 'positive');
+            for (const it of awakenItems(h)) this.addLog(`🔥 ${h.playerName}'s ${it.title ?? it.name} awakens! (+${it.awakened}/3)`, 'positive');
+          }
+        }
         // round 2 relics: everyone picks one of three (bots straight away); not in Boss Rush, matches or after the last boss
         if (!this.state.match && !this.state.settings.bossRush && floor.depth < this.state.settings.maxDepth) {
           for (const h of this.getAliveHeroes()) {
@@ -4872,16 +4974,50 @@ export class CoopEngine {
           if (this.state.settings.lootMode === 'round_robin') {
             const alive = this.getAliveHeroes();
             if (alive.length > 0) {
-              recipient = alive[this.state.lootRoundRobinIdx % alive.length];
+              // round robin skips a teammate whose pack is full
+              for (let k = 0; k < alive.length; k++) {
+                const cand = alive[(this.state.lootRoundRobinIdx + k) % alive.length];
+                if (canFit(cand, gi.item)) {
+                  recipient = cand;
+                  this.state.lootRoundRobinIdx += k;
+                  break;
+                }
+              }
               this.state.lootRoundRobinIdx++;
             }
           }
-          this.addItemToHero(recipient, gi.item);
+          if (gi.item.templateId !== PACK_STRAP && autoSalvageMatches(recipient, gi.item, this.evalCtx)) {
+            const gold = salvageValue(gi.item);
+            this.state.sharedGold += gold;
+            this.addLog(`♻️ ${recipient.playerName} auto-salvaged ${gi.item.name} (+${gold}g shared).`, 'loot');
+            continue;
+          }
+          // bots clear their own suggested junk when the pack fills, then give up the least useful thing for an important find
+          if (recipient.isBot && !canFit(recipient, gi.item)) {
+            const junk = junkIds(recipient, this.evalCtx);
+            if (junk.length) {
+              const res = salvageItems(recipient, junk);
+              if (res.ok) this.state.sharedGold += res.value.gold;
+            }
+            if (!canFit(recipient, gi.item) && isImportantPickup(recipient, gi.item, this.evalCtx)) {
+              const spare = leastUseful(recipient, this.evalCtx);
+              const res = spare ? salvageItems(recipient, [spare.id]) : null;
+              if (res?.ok) this.state.sharedGold += res.value.gold;
+            }
+          }
+          if (!this.addItemToHero(recipient, gi.item, false)) {
+            rem.push(gi);
+            if (!recipient.isBot) {
+              this.events.emit({ type: 'pack_full', x, y, itemId: gi.item.id, itemName: gi.item.name });
+              this.addLog(`🎒 ${recipient.playerName}'s backpack is full: ${gi.item.name} stays on the floor.`, 'info');
+            }
+            continue;
+          }
           if (gi.item.questId && floor.questNpc && questKind(floor.questNpc) === 'fetch') {
             const line = questOnStep(floor, recipient.x, recipient.y, recipient.inventory);
             if (line) this.addLog(`📜 ${recipient.playerName}: ${line}`, 'positive');
           }
-          this.events.emit({ type: 'item_pickup', x, y, itemName: gi.item.name });
+          this.events.emit({ type: 'item_pickup', x, y, itemName: gi.item.name, rarity: hasRarity(gi.item) ? rarityRank(itemRarity(gi.item)) : 0 });
           this.addLog(`${recipient.playerName} received ${gi.item.name}.`, 'loot');
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
@@ -4953,15 +5089,15 @@ export class CoopEngine {
     return undefined;
   }
 
-  private addItemToHero(hero: CoopHero, item: Item): void {
-    if (item.stackable) {
-      const ex = hero.inventory.find((i) => i.templateId === item.templateId && i.keyDepth === item.keyDepth);
-      if (ex) {
-        ex.quantity += item.quantity;
-        return;
-      }
-    }
-    hero.inventory.push(item);
+  /** Backpack add (inventoryRules.addToPack): rewards are never refused; floor pickups pass force = false. */
+  private addItemToHero(hero: CoopHero, item: Item, force = true): boolean {
+    const res = addToPack(hero, item, force);
+    if (res.kind === 'strap') this.addLog(`🎒 ${hero.playerName}'s backpack grows to ${packCapacity(hero)} slots.`, 'positive');
+    return res.kind !== 'full';
+  }
+
+  private get evalCtx(): EvalContext {
+    return { known: (i) => i.identified || this.state.identifiedTemplates.includes(i.templateId) };
   }
 
   private consumeItem(hero: CoopHero, itemId: string, qty: number): void {

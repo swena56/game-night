@@ -149,6 +149,15 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
         </>
       );
     }
+    if (tpl === 'pack_strap') {
+      return (
+        <>
+          <path d="M9 9 Q16 3 23 9 L24 25 Q16 28 8 25 Z" fill="#92400e" stroke="#fcd34d" strokeWidth="1.5" />
+          <rect x="11" y="14" width="10" height="6" rx="1.5" fill="#b45309" stroke="#fcd34d" strokeWidth="1.2" />
+          <path d="M16 15.5 V18.5 M14.5 17 H17.5" stroke="#fef3c7" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
+    }
     if (tpl === 'quest_keepsake') {
       return (
         <>

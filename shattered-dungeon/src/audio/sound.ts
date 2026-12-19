@@ -860,6 +860,41 @@ export class DungeonAudio {
     osc.stop(now + 0.16);
   }
 
+  /**
+   * Inventory overhaul: a rare find. Restrained: Rare gets a soft two-note lift, Epic a third note, Legendary and
+   * Mythic a low bell under it. Rank 0–1 use the plain pickup.
+   */
+  public playRareFind(rank: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const notes = rank >= 4 ? [523.25, 783.99, 1046.5, 1318.5] : rank >= 3 ? [587.33, 880, 1174.66] : [659.25, 987.77];
+    const vol = (rank >= 4 ? 0.13 : 0.1) * this.settings.sfxVolume;
+    notes.forEach((freq, idx) => {
+      const now = ctx.currentTime + idx * 0.07;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+      osc.connect(gain).connect(this.sfxOut(ctx));
+      osc.start(now);
+      osc.stop(now + 0.42);
+    });
+    if (rank >= 4) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(rank >= 5 ? 130.81 : 174.61, now);
+      gain.gain.setValueAtTime(0.09 * this.settings.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+      osc.connect(gain).connect(this.sfxOut(ctx));
+      osc.start(now);
+      osc.stop(now + 1.15);
+    }
+  }
+
   public playLevelUp(): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;

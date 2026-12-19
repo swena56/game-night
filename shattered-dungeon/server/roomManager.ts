@@ -55,6 +55,8 @@ const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'render_food', 'choose_boon', 'weapon_art',
   'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract', 'choose_relic', 'choose_edge',
+  // inventory overhaul
+  'sell_items', 'buyback', 'salvage_items', 'item_mark', 'auto_salvage', 'swap_ground',
 ]);
 /** Round 2 Hearth: the host's unlocks, known ids only. */
 function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
@@ -67,7 +69,7 @@ function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
   };
 }
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'index'];
-const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge', 'groundItemId', 'dropItemId'];
 
 /**
  * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.
@@ -87,6 +89,15 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   }
   if (c.type === 'move' && (Math.abs(Number(c.dx)) > 1 || Math.abs(Number(c.dy)) > 1)) return false;
   if (c.lit !== undefined && typeof c.lit !== 'boolean') return false;
+  // inventory overhaul: id lists, marks and salvage rules
+  if (c.itemIds !== undefined && (!Array.isArray(c.itemIds) || c.itemIds.length > 200 || c.itemIds.some((v) => typeof v !== 'string' || v.length > 80))) return false;
+  if (c.type === 'sell_items' || c.type === 'salvage_items') {
+    if (!Array.isArray(c.itemIds)) return false;
+    if (c.bulk !== undefined && typeof c.bulk !== 'boolean') return false;
+  }
+  if (c.type === 'item_mark' && ((c.mark !== 'junk' && c.mark !== 'locked' && c.mark !== 'favorite') || typeof c.on !== 'boolean')) return false;
+  if (c.type === 'swap_ground' && c.mode !== undefined && c.mode !== 'drop' && c.mode !== 'salvage') return false;
+  if (c.type === 'auto_salvage' && (!c.rules || typeof c.rules !== 'object')) return false;
   if (c.stance !== undefined && c.stance !== 'bright' && c.stance !== 'low' && c.stance !== 'doused') return false;
   return true;
 }

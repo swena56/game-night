@@ -2,7 +2,10 @@ import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, a
 import { startKit } from './hearth';
 import { applyEdge, EDGE_BY_ID } from './loot';
 import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
-import { sellOne } from './actions/shop';
+import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_MAX, PACK_STRAP, expandPack, salvageValue, sanitizeAutoSalvage, setMark, type AddResult, type AutoSalvageRules, type ItemMark } from './inventoryRules';
+import { buyBack, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
+import { awakenItems, bossGearTemplate, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
 import { eatFood, pourOil } from './actions/food';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -135,6 +138,8 @@ export function migrateSaveState(raw: unknown): GameState {
     hero.hunger = 0;
   }
   hero.torchStance = hero.torchStance ?? 'bright';
+  // Inventory overhaul: a pack size earned so far, and every item kept (even past the limit)
+  migratePack(hero, depth, cfg.maxDepth);
   // Originality pass (phase 4): old enemy and badge ids
   migrateFloorEnemyIds(floors);
   s.discoveredEnemies = (s.discoveredEnemies as string[]).map((k) => migrateEnemyKind(k)) as GameState['discoveredEnemies'];
@@ -232,6 +237,7 @@ export class GameEngine {
       torchFuel: TORCH_MAX,
       torchStance: 'bright',
       gold: 0,
+      packSlots: PACK_BASE,
       attackSkill: 10,
       defenseSkill: 5,
       viewDistance: 8,
@@ -392,8 +398,25 @@ export class GameEngine {
     }
     const lvlStr = item.level > 0 && isId ? ` +${item.level}` : '';
     const curseStr = item.cursed && item.cursedKnown ? ' [Cursed]' : '';
-    const enchantStr = item.enchant && isId ? `${item.enchant[0].toUpperCase() + item.enchant.slice(1)} ` : '';
-    return `${enchantStr}${item.name}${lvlStr}${curseStr}`;
+    const enchantStr = item.enchant && isId && !item.title ? `${item.enchant[0].toUpperCase() + item.enchant.slice(1)} ` : '';
+    return `${enchantStr}${rarityName(item, item.name, isId)}${lvlStr}${curseStr}`;
+  }
+
+  /** Inventory overhaul: what the evaluation and merchant rules need to know about identification. */
+  get evalCtx(): EvalContext {
+    return { known: (it) => this.isItemIdentified(it) };
+  }
+
+  evaluateItem(item: Item): ItemEvaluation {
+    return evaluateItem(this.state.hero, item, this.evalCtx);
+  }
+
+  packCapacity(): number {
+    return packCapacity(this.state.hero);
+  }
+
+  freeSlots(): number {
+    return freeSlots(this.state.hero);
   }
 
   getItemDisplayColor(item: Item): string {
@@ -1886,7 +1909,7 @@ export class GameEngine {
 
     hero.inventory.splice(idx, 1);
     if (current) {
-      hero.inventory.push(current);
+      this.addItemToInventory(current);
     }
     hero.equipment[slot] = item;
     item.cursedKnown = true;
@@ -1931,6 +1954,10 @@ export class GameEngine {
     const hero = this.state.hero;
     const idx = hero.inventory.findIndex((i) => i.id === itemId);
     if (idx < 0) return false;
+    if (hero.inventory[idx].locked) {
+      this.addLog(`${this.getDisplayName(hero.inventory[idx])} is locked: unlock it to drop it.`, 'info');
+      return false;
+    }
     const [item] = hero.inventory.splice(idx, 1);
     this.getFloor().groundItems.push({ x: hero.x, y: hero.y, item });
     hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
@@ -2266,6 +2293,14 @@ export class GameEngine {
       this.addLog(`Not enough gold (need ${entry.price}g).`, 'info');
       return false;
     }
+    if (entry.item.templateId === PACK_STRAP && packCapacity(this.state.hero) >= PACK_MAX) {
+      this.addLog('Your backpack is already as big as it gets.', 'info');
+      return false;
+    }
+    if (!canFit(this.state.hero, entry.item)) {
+      this.addLog('Your backpack is full: sell or salvage something first.', 'info');
+      return false;
+    }
     this.state.hero.gold -= entry.price;
     floor.shopItems.splice(index, 1);
     this.addItemToInventory(entry.item);
@@ -2279,10 +2314,96 @@ export class GameEngine {
   public sellInventoryItem(itemId: string): boolean {
     if (this.state.status !== 'playing' || !this.isInShop()) return false;
     const hero = this.state.hero;
-    const sale = sellOne(hero.inventory, hero.quickslots, itemId);
-    if (!sale) return false;
-    hero.gold += sale.price;
-    this.addLog(`Sold ${this.getDisplayName(sale.item)} to the merchant for ${sale.price}g.`, 'loot');
+    const sale = sellOneUnit(hero, this.getFloor(), itemId);
+    if (!sale.ok) return false;
+    hero.gold += sale.value.price;
+    this.addLog(`Sold ${this.getDisplayName(sale.value.item)} to the merchant for ${sale.value.price}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /**
+   * Inventory overhaul: sell whole stacks in one go (all or nothing). `bulk` keeps protected items out (favourites,
+   * unidentified, Legendary, possible upgrades); the merchant view sends it for Sell all junk and multi-select.
+   */
+  public sellItems(itemIds: readonly string[], bulk = true): { ok: boolean; total: number; reason?: string } {
+    if (this.state.status !== 'playing' || !this.isInShop()) return { ok: false, total: 0, reason: 'No merchant here.' };
+    const hero = this.state.hero;
+    const res = sellItems(hero, this.getFloor(), itemIds, this.evalCtx, bulk);
+    if (!res.ok) return { ok: false, total: 0, reason: res.reason };
+    hero.gold += res.value.total;
+    const n = res.value.lines.length;
+    this.addLog(`Sold ${n === 1 ? this.getDisplayName(res.value.lines[0].item) : `${n} items`} to the merchant for ${res.value.total}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return { ok: true, total: res.value.total };
+  }
+
+  /** Buy back something sold to this floor's merchant, at the price it fetched. */
+  public buyBackItem(itemId: string): boolean {
+    if (this.state.status !== 'playing' || !this.isInShop()) return false;
+    const hero = this.state.hero;
+    const res = buyBack(hero, this.getFloor(), itemId, hero.gold);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    hero.gold -= res.value.price;
+    this.addLog(`Bought back ${this.getDisplayName(res.value.item)} for ${res.value.price}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Break items down anywhere for 40% of their sale price (a free action). */
+  public salvageItems(itemIds: readonly string[]): { ok: boolean; gold: number; reason?: string } {
+    if (this.state.status !== 'playing') return { ok: false, gold: 0 };
+    const hero = this.state.hero;
+    const res = salvageItems(hero, itemIds);
+    if (!res.ok) return { ok: false, gold: 0, reason: res.reason };
+    hero.gold += res.value.gold;
+    const n = res.value.items.length;
+    this.addLog(`♻️ Salvaged ${n === 1 ? this.getDisplayName(res.value.items[0]) : `${n} items`} for ${res.value.gold}g.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return { ok: true, gold: res.value.gold };
+  }
+
+  public setItemMark(itemId: string, mark: ItemMark, on: boolean): boolean {
+    const hero = this.state.hero;
+    const item = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].find((i) => i?.id === itemId);
+    if (!item || !setMark(item, mark, on)) return false;
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public setAutoSalvage(rules: AutoSalvageRules): void {
+    this.state.hero.autoSalvage = sanitizeAutoSalvage(rules);
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Items under the hero that did not fit in the backpack. */
+  public groundItemsHere(): Item[] {
+    const hero = this.state.hero;
+    return this.getFloor().groundItems.filter((g) => g.x === hero.x && g.y === hero.y && g.item.category !== 'gold').map((g) => g.item);
+  }
+
+  /** Full backpack: take a floor item under the hero, dropping (or salvaging) a carried one in its place. */
+  public swapGroundItem(groundItemId: string, dropItemId: string, mode: 'drop' | 'salvage' = 'drop'): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const res = swapWithGround(hero, this.getFloor(), groundItemId, dropItemId, mode);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    hero.gold += res.value.gold;
+    this.addLog(
+      `Took ${this.getDisplayName(res.value.taken)}, ${mode === 'salvage' ? `salvaging ${this.getDisplayName(res.value.given)} (+${res.value.gold}g)` : `leaving ${this.getDisplayName(res.value.given)} on the floor`}.`,
+      'loot'
+    );
+    this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: this.getDisplayName(res.value.taken), rarity: rarityRank(itemRarity(res.value.taken)) });
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -3804,7 +3925,8 @@ export class GameEngine {
       floor.groundItems.push({
         x: enemy.x,
         y: enemy.y,
-        item: createItemFromTemplate(dropTpl, this.allocId(), { level: bonusLvl }),
+        // inventory overhaul: elite gear rolls its tier as elite loot
+        item: rollLoot(createItemFromTemplate(dropTpl, this.allocId(), { level: bonusLvl }), floor.depth, 'elite', this.state.config.seed),
       });
       floor.groundItems.push({
         x: enemy.x,
@@ -3848,6 +3970,7 @@ export class GameEngine {
         y: enemy.y,
         item: createItemFromTemplate('gold', this.allocId(), { quantity: 100 + floor.depth * 20 }),
       });
+      this.bossLoot(floor, enemy.x, enemy.y);
       this.addLog(
         floor.depth === this.state.config.maxDepth
           ? `${enemy.name} shatters into dust! The chamber holding the Crown of the Shattered Heart is unsealed!`
@@ -4347,6 +4470,18 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Inventory overhaul: a region boss drops one piece of Epic-or-better gear, the backpack grows a step, and Mythic
+   * Awakening items grow +1.
+   */
+  private bossLoot(floor: DungeonFloor, x: number, y: number): void {
+    const hero = this.state.hero;
+    floor.groundItems.push({ x, y, item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, hero, this.state.config.seed), this.allocId()), floor.depth, 'boss', this.state.config.seed) });
+    const grew = expandPack(hero);
+    if (grew > 0) this.addLog(`🎒 Your backpack grows to ${this.packCapacity()} slots.`, 'positive');
+    for (const it of awakenItems(hero)) this.addLog(`🔥 ${this.getDisplayName(it)} awakens! (+${it.awakened}/3)`, 'positive');
+  }
+
   private pickupItemsAt(x: number, y: number): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
@@ -4372,10 +4507,17 @@ export class GameEngine {
               this.addLog(`✨ Region Lore Complete (${REGION_META[lore.region].name})! Permanent +2 Max HP bonus!`, 'positive');
             }
           }
+        } else if (gi.item.templateId !== PACK_STRAP && autoSalvageMatches(hero, gi.item, this.evalCtx)) {
+          const gold = salvageValue(gi.item);
+          hero.gold += gold;
+          this.addLog(`♻️ Auto-salvaged ${this.getDisplayName(gi.item)} (+${gold}g).`, 'loot');
+        } else if (this.addItemToInventory(gi.item, false).kind === 'full') {
+          remaining.push(gi);
+          this.events.emit({ type: 'pack_full', x, y, itemId: gi.item.id, itemName: this.getDisplayName(gi.item) });
+          this.addLog(`🎒 Backpack full (${this.packCapacity()} slots): ${this.getDisplayName(gi.item)} stays on the floor. Open the bag to swap or salvage.`, 'info');
         } else {
-          this.addItemToInventory(gi.item);
           const name = this.getDisplayName(gi.item);
-          this.events.emit({ type: 'item_pickup', x, y, itemName: name });
+          this.events.emit({ type: 'item_pickup', x, y, itemName: name, rarity: rarityRank(itemRarity(gi.item)) });
           this.recordFind(gi.item);
           this.addLog(`Picked up ${name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
           if (gi.item.templateId === 'iron_key') this.pointToVault(gi.item.keyDepth);
@@ -4416,18 +4558,16 @@ export class GameEngine {
     this.addLog(`🗝️ This key opens a locked vault on this floor (${dir}); its door is marked gold on your map.`, 'loot');
   }
 
-  private addItemToInventory(item: Item): void {
-    const hero = this.state.hero;
-    if (item.stackable) {
-      const existing = hero.inventory.find(
-        (i) => i.templateId === item.templateId && i.keyDepth === item.keyDepth
-      );
-      if (existing) {
-        existing.quantity += item.quantity;
-        return;
-      }
+  /**
+   * Put an item in the backpack. Rewards, purchases and unequipping are never refused (`force`), so nothing the hero
+   * is given can be lost; floor pickups pass force = false and stay on the floor when the pack is full.
+   */
+  private addItemToInventory(item: Item, force = true): AddResult {
+    const res = addToPack(this.state.hero, item, force);
+    if (res.kind === 'strap') {
+      this.addLog(res.slots > 0 ? `🎒 Pack Strap: your backpack grows to ${this.packCapacity()} slots.` : '🎒 Your backpack is already as big as it gets.', 'positive');
     }
-    hero.inventory.push(item);
+    return res;
   }
 
   private consumeInventoryItem(itemId: string, qty: number): void {

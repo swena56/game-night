@@ -11,6 +11,7 @@ import {
   type QuestKind,
   type FloorModifier,
   type GroundItem,
+  type Item,
   type PuzzleData,
   type RoomRect,
   type SconceData,
@@ -43,9 +44,10 @@ export const ALL_WANDS = [
   'wand_warding',
   'wand_disintegration',
 ] as const;
-import { SeededRNG } from './rng';
+import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
+import { rollLoot, type LootSource } from './itemRarity';
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
@@ -134,13 +136,47 @@ export function generateFloor(
     if (check.valid) {
       floor.seed = floorSeed;
       if (!isBossFloor) addPerilousStairs(floor, floorSeed, maxDepth);
-      return floor;
+      return finalizeFloorLoot(floor, depth, floorSeed);
     }
   }
   const rng = new SeededRNG(floorSeed ^ 0x55aa55aa);
-  return isBossFloor
-    ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-    : generateLinearFallbackFloor(depth, rng, difficulty, allocId);
+  return finalizeFloorLoot(
+    isBossFloor ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth) : generateLinearFallbackFloor(depth, rng, difficulty, allocId),
+    depth,
+    floorSeed
+  );
+}
+
+/**
+ * Inventory overhaul: loose gear scattered on the floor is thinned (it buried the backpack: ~90 weapons, armours,
+ * rings and wands a run), then every piece of gear the floor holds rolls its tier for where it lies. Uses its own
+ * RNG, so the layout and enemies of a seed are unchanged.
+ */
+export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
+
+export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number): DungeonFloor {
+  const thin = new SeededRNG(hashSeed(`${floorSeed}|thin-loot`));
+  floor.groundItems = floor.groundItems.filter((g) => {
+    if (!g.scatter) return true;
+    delete g.scatter;
+    const c = g.item.category;
+    // wands are a delver's ranged answer (strong bots lost late fights without them); rings were the redundant pile
+    const keep = c === 'weapon' || c === 'armor' ? SCATTER_KEEP.gear : c === 'ring' ? SCATTER_KEEP.ring : c === 'wand' ? SCATTER_KEEP.wand : 1;
+    return thin.next() < keep;
+  });
+  const roll = (item: Item | undefined, source: LootSource) => {
+    if (item) rollLoot(item, depth, source, floorSeed);
+  };
+  for (const g of floor.groundItems) roll(g.item, 'floor');
+  for (const c of floor.chests) for (const it of c.items) roll(it, c.locked || c.cursed ? 'vault' : 'chest');
+  for (const s of floor.shopItems) roll(s.item, 'shop');
+  for (const e of floor.enemies) for (const it of e.carriedItems ?? []) roll(it, 'chest');
+  roll(floor.questNpc?.rewardWeapon, 'reward');
+  roll(floor.questNpc?.rewardArmor, 'reward');
+  for (const r of floor.rituals ?? []) roll(r.reward, 'reward');
+  roll(floor.explorer?.reward, 'reward');
+  for (const c of floor.challengeRooms ?? []) roll(c.rewardItem, c.championId ? 'champion' : 'vault');
+  return floor;
 }
 
 /**
@@ -1070,7 +1106,8 @@ function generateStandardFloor(
         { tpl: 'scroll_identify', price: 55 },
         { tpl: 'scroll_remove_curse', price: 65 },
         { tpl: 'oil_flask', price: 35 },
-        { tpl: 'trail_jerky', price: 28 },
+        // inventory overhaul: a Pack Strap (+4 backpack slots) is the merchant's gold sink
+        { tpl: 'pack_strap', price: 90 + depth * 6 },
         { tpl: 'ration', price: 30 },
         { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
         // Deal of the Floor: 40% off featured item (#2565)
@@ -1332,7 +1369,7 @@ function generateStandardFloor(
     const tpl = rng.pick(eqPool);
     const cursed = rng.chance(0.2);
     const level = cursed ? 0 : rng.chance(0.3) ? rng.int(1, Math.min(2, Math.ceil(depth / 8))) : 0;
-    groundItems.push({ x: eqPos.x, y: eqPos.y, item: createItemFromTemplate(tpl, allocId(), { level, cursed }) });
+    groundItems.push({ x: eqPos.x, y: eqPos.y, item: createItemFromTemplate(tpl, allocId(), { level, cursed }), scatter: true });
   }
   // Guarantee varied ring or wand discovery across early/mid floors (#2580)
   if (rng.chance(0.68)) {
@@ -1342,6 +1379,7 @@ function generateStandardFloor(
       x: rwPos.x,
       y: rwPos.y,
       item: createItemFromTemplate(rwTpl, allocId(), { level: rng.chance(0.25) ? 1 : 0 }),
+      scatter: true,
     });
   }
 

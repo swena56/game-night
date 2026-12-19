@@ -2201,8 +2201,16 @@ export class DungeonRenderer {
       case 'item_pickup': {
         // a short rise of glints where it was picked up: gold for coin, pale for everything else
         const gold = /\bgold\b/i.test(ev.itemName);
-        emitEffect(this.pool, 'pickupGlint', { x: ev.x, z: ev.y, color: gold ? 0xf3cf74 : 0xe6dccb, intensity: gold ? 1.2 : 0.8 });
-        this.glowPulse(ev.x, 0.3, ev.y, gold ? 0xf3cf74 : 0xe6dccb, 0.35);
+        // inventory overhaul: Rare and better finds glint in their tier's colour, a little brighter per tier, with its name
+        const rank = ev.rarity ?? 0;
+        const tierCol = [0xe6dccb, 0x5fd38a, 0x6aa9ff, 0xc58cff, 0xf5c04a, 0xff7a59][Math.min(5, rank)];
+        const col = gold ? 0xf3cf74 : tierCol;
+        emitEffect(this.pool, 'pickupGlint', { x: ev.x, z: ev.y, color: col, intensity: gold ? 1.2 : 0.8 + Math.max(0, rank - 1) * 0.3 });
+        this.glowPulse(ev.x, 0.3, ev.y, col, 0.35 + Math.max(0, rank - 1) * 0.12);
+        if (rank >= 2 && !gold) {
+          if (rank >= 4) this.spawnShockwaveRing(ev.x, ev.y, col, 0.5);
+          this.addFloater(['', '', 'Rare!', 'Epic!', 'Legendary!', 'Mythic!'][rank], `#${col.toString(16).padStart(6, '0')}`, ev.x, 1.1, ev.y, rank >= 4 ? 1.1 : 0.9);
+        }
         break;
       }
       case 'trap_triggered': {

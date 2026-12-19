@@ -1350,6 +1350,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
 
   // Keys & Misc
+  pack_strap: {
+    templateId: 'pack_strap',
+    name: 'Pack Strap',
+    category: 'misc',
+    stackable: false,
+    value: 60,
+    color: '#b45309',
+    description: 'Stitches four more slots onto your backpack (up to 48). Used as soon as you take it.',
+    alwaysIdentified: true,
+  },
   quest_keepsake: {
     templateId: 'quest_keepsake',
     name: 'Lost Keepsake',

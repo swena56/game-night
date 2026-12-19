@@ -214,6 +214,20 @@ export interface Item {
   tradeoff?: 'brutal' | 'balanced' | 'quick' | 'heavy' | 'light';
   /** Round 2 upgrade edges chosen at +2 and +4 (loot.ts). */
   edges?: string[];
+  /** Inventory overhaul: tier (itemRarity.ts). Absent on items from older saves: read it with itemRarity(). */
+  rarity?: import('./itemRarity').Rarity;
+  /** Affix ids rolled with the tier (itemRarity.ts AFFIX_DEFS). */
+  affixes?: string[];
+  /** A Legendary / Mythic item's own name. */
+  title?: string;
+  /** Mythic Awakening: how many times it has grown. */
+  awakened?: number;
+  /** Player marks (inventoryRules.ts): junk is offered for bulk sale; locked and favourite items are protected. */
+  junk?: boolean;
+  locked?: boolean;
+  favorite?: boolean;
+  /** Order it entered the backpack (sort by newest). */
+  acquired?: number;
 }
 
 export type EnemyKind =
@@ -396,6 +410,8 @@ export interface GroundItem {
   x: number;
   y: number;
   item: Item;
+  /** Floor generation only: loose loot scattered on the floor (thinned and rolled in finalizeFloorLoot, then removed). */
+  scatter?: boolean;
 }
 
 export interface Chest {
@@ -513,6 +529,8 @@ export interface DungeonFloor {
   groundItems: GroundItem[];
   chests: Chest[];
   shopItems: ShopItem[];
+  /** Inventory overhaul: what was sold to this floor's merchant, to buy back at the price paid (newest last). */
+  buyback?: { item: Item; price: number }[];
   shopHaggled?: 'none' | 'success' | 'fail';
   shrines?: ShrineData[];
   barrels?: BarrelData[];
@@ -605,6 +623,14 @@ export interface Hero {
   /** Round 2: an upgrade edge waiting to be chosen (the item, and its two edges). */
   edgeOffer?: { itemId: string; options: string[] };
   gold: number;
+  /** Inventory overhaul: backpack slots (inventoryRules.ts); absent = the base size. */
+  packSlots?: number;
+  /** Optional rules that salvage matching pickups automatically. Off unless the player turns them on. */
+  autoSalvage?: import('./inventoryRules').AutoSalvageRules;
+  /** Undying armour: the floor it last saved the wearer on. */
+  undyingFloor?: number;
+  /** Counter for Item.acquired. */
+  acquireSeq?: number;
   attackSkill: number;
   defenseSkill: number;
   viewDistance: number;
@@ -746,7 +772,8 @@ export type SimEvent = (
   | { type: 'chest_opened'; x: number; y: number }
   | { type: 'trap_triggered'; x: number; y: number; kind: TrapKind }
   | { type: 'explosion'; x: number; y: number; radius: number; color: string }
-  | { type: 'item_pickup'; x: number; y: number; itemName: string }
+  | { type: 'item_pickup'; x: number; y: number; itemName: string; /** rarity rank 0–5 (itemRarity.ts) */ rarity?: number }
+  | { type: 'pack_full'; x: number; y: number; itemId: string; itemName: string }
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
   | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string }
   | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string }

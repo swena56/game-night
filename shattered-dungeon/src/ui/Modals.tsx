@@ -60,6 +60,24 @@ import { getBoon } from '../core/boons';
 import { canTake, CLASS_PATHS, KEYSTONES, maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 import { weaponSpeedPreview } from './weaponSpeed';
+import { bulkProtection, freeSlots, leastUseful, PACK_MAX, PACK_STRAP, salvageRefusal, salvageValue, sellRefusal, slotsUsed, type ItemMark } from '../core/inventoryRules';
+import { groupKey, usefulnessScore, VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
+import { hasRarity, RARITIES, RARITY_DEFS, type Rarity } from '../core/itemRarity';
+import {
+  AffixList,
+  AutoSalvagePanel,
+  ComparisonTable,
+  invMemory,
+  rarityOf,
+  rarityStyle,
+  RarityTag,
+  rememberInv,
+  VerdictTag,
+  type InvCategory,
+  type InvQuick,
+  type InvSort,
+  type InvView,
+} from './inventoryUi';
 
 interface ModalProps {
   engine: GameEngine;
@@ -69,9 +87,6 @@ interface ModalProps {
   onCoopCommand?: (cmd: PlayerCommand) => void;
   onRefresh: () => void;
 }
-
-type InvFilter = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
-type InvSort = 'category' | 'name' | 'value';
 
 const CATEGORY_ORDER: Record<string, number> = {
   weapon: 1,
@@ -98,7 +113,7 @@ function isRelicItem(it: Item): boolean {
   );
 }
 
-function matchesFilter(it: Item, filter: InvFilter): boolean {
+function matchesFilter(it: Item, filter: InvCategory): boolean {
   if (filter === 'all') return true;
   if (filter === 'gear') return it.category === 'weapon' || it.category === 'armor' || it.category === 'ring';
   if (filter === 'potions') return it.category === 'potion';
@@ -106,6 +121,14 @@ function matchesFilter(it: Item, filter: InvFilter): boolean {
   if (filter === 'relics') return isRelicItem(it);
   return !isRelicItem(it) && (it.category === 'food' || it.category === 'fuel' || it.category === 'seed' || it.category === 'thrown' || it.category === 'key' || it.category === 'misc');
 }
+
+/** Anything under the hero that did not fit (cheap check before the least-useful search). */
+const swapTargetPeek = (engine: GameEngine) => engine.groundItemsHere().length > 0;
+
+const isGearItem = (it: Item) => it.category === 'weapon' || it.category === 'armor' || it.category === 'ring';
+
+/** Sold / stack value (merchant price for the whole stack). */
+const stackValue = (it: Item) => shopSalePrice(it) * Math.max(1, it.quantity);
 
 export const InventoryModal: React.FC<ModalProps> = ({
   engine,
@@ -116,44 +139,150 @@ export const InventoryModal: React.FC<ModalProps> = ({
   onRefresh,
 }) => {
   const hero = engine.state.hero;
-  const [selectedId, setSelectedId] = useState<string | null>(
-    hero.inventory[0]?.id ?? hero.equipment.weapon?.id ?? hero.equipment.armor?.id ?? null
+  // view state survives closing the bag and selling (inventoryUi.invMemory)
+  const [selectedId, setSelectedIdRaw] = useState<string | null>(
+    (invMemory.selectedId && [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].some((i) => i?.id === invMemory.selectedId)
+      ? invMemory.selectedId
+      : null) ?? hero.inventory[0]?.id ?? hero.equipment.weapon?.id ?? null
   );
-  const [filter, setFilter] = useState<InvFilter>('all');
-  const [sortBy, setSortBy] = useState<InvSort>('category');
-  const [search, setSearch] = useState('');
+  const [filter, setFilterRaw] = useState<InvCategory>(invMemory.category);
+  const [quick, setQuickRaw] = useState<InvQuick>(invMemory.quick);
+  const [rarityFilter, setRarityRaw] = useState<Rarity | 'any'>(invMemory.rarity);
+  const [sortBy, setSortRaw] = useState<InvSort>(invMemory.sort);
+  const [view, setViewRaw] = useState<InvView>(invMemory.view);
+  const [search, setSearchRaw] = useState(invMemory.search);
+  const [equipOpen, setEquipOpenRaw] = useState(invMemory.equipOpen);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [confirmSalvage, setConfirmSalvage] = useState<string | null>(null);
   const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' } | null>(null);
+  const setSelectedId = (id: string | null) => {
+    setSelectedIdRaw(id);
+    setConfirmSalvage(null);
+    rememberInv({ selectedId: id });
+  };
+  const setFilter = (v: InvCategory) => { setFilterRaw(v); rememberInv({ category: v }); };
+  const setQuick = (v: InvQuick) => { setQuickRaw(v); rememberInv({ quick: v }); };
+  const setRarityFilter = (v: Rarity | 'any') => { setRarityRaw(v); rememberInv({ rarity: v }); };
+  const setSortBy = (v: InvSort) => { setSortRaw(v); rememberInv({ sort: v }); };
+  const setView = (v: InvView) => { setViewRaw(v); rememberInv({ view: v }); };
+  const setSearch = (v: string) => { setSearchRaw(v); rememberInv({ search: v }); };
+  const setEquipOpen = (v: boolean) => { setEquipOpenRaw(v); rememberInv({ equipOpen: v }); };
+
+  // keep the scroll position across reopening and selling
+  const gridRef = React.useRef<HTMLDivElement>(null);
+  const layoutRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (gridRef.current) gridRef.current.scrollTop = invMemory.scrollTop;
+    if (layoutRef.current) layoutRef.current.scrollTop = invMemory.scrollTop;
+  }, []);
+  const onListScroll = (e: React.UIEvent<HTMLDivElement>) => rememberInv({ scrollTop: e.currentTarget.scrollTop });
 
   const inShop = engine.isInShop();
+  const known = (it: Item) => engine.isItemIdentified(it);
+  const cap = engine.packCapacity();
+  const used = slotsUsed(hero.inventory);
+  const over = used > cap;
+
+  // routes an action to the co-op server or the local engine, then refreshes
+  const run = (cmd: PlayerCommand, local: () => void) => {
+    if (onCoopCommand) onCoopCommand(cmd);
+    else local();
+    onRefresh();
+  };
 
   // The engine mutates inventory in place, so derive these on every refresh.
-  const filterCounts: Record<InvFilter, number> = {
-    all: hero.inventory.length, gear: 0, potions: 0, scrolls: 0, relics: 0, supplies: 0,
+  const evals = new Map<string, ItemEvaluation>();
+  for (const it of hero.inventory) evals.set(it.id, engine.evaluateItem(it));
+  const verdictOf = (it: Item): Verdict => evals.get(it.id)?.verdict ?? 'none';
+  const isJunk = (it: Item) => Boolean(it.junk) || verdictOf(it) === 'junk';
+  const isEnchanted = (it: Item) => Boolean(it.enchant || it.glyph || it.edges?.length || it.affixes?.some((a) => a !== 'honed' && a !== 'balanced' && a !== 'featherweight' && a !== 'quickened' && a !== 'reinforced' && a !== 'padded'));
+  const isUsable = (it: Item) => {
+    if (it.category === 'weapon' || it.category === 'armor') return hero.strength >= getItemStrengthReq(it) && !(it.cursed && it.cursedKnown);
+    if (it.maxCharges && it.templateId !== 'spirit_bow') return (it.charges ?? 0) > 0;
+    return it.category !== 'key' && it.category !== 'misc';
   };
+  const matchesQuick = (it: Item, q: InvQuick) =>
+    q === 'none' ||
+    (q === 'upgrades' && (verdictOf(it) === 'upgrade' || verdictOf(it) === 'potential')) ||
+    (q === 'junk' && isJunk(it)) ||
+    (q === 'enchanted' && isEnchanted(it)) ||
+    (q === 'usable' && isUsable(it));
+
+  const filterCounts: Record<InvCategory, number> = { all: hero.inventory.length, gear: 0, potions: 0, scrolls: 0, relics: 0, supplies: 0 };
+  const quickCounts: Record<InvQuick, number> = { none: 0, upgrades: 0, junk: 0, enchanted: 0, usable: 0 };
   for (const it of hero.inventory) {
-    for (const key of ['gear', 'potions', 'scrolls', 'relics', 'supplies'] as const) {
-      if (matchesFilter(it, key)) filterCounts[key]++;
-    }
+    for (const key of ['gear', 'potions', 'scrolls', 'relics', 'supplies'] as const) if (matchesFilter(it, key)) filterCounts[key]++;
+    for (const key of ['upgrades', 'junk', 'enchanted', 'usable'] as const) if (matchesQuick(it, key)) quickCounts[key]++;
   }
 
   const query = search.trim().toLocaleLowerCase();
-  const visibleItems = hero.inventory.filter((it) => {
+  const filtered = hero.inventory.filter((it) => {
     if (upgradeMode) return true;
-    return matchesFilter(it, filter) && (!query ||
-      `${engine.getDisplayName(it)} ${getCategoryDisplayLabel(it)}`.toLocaleLowerCase().includes(query));
-  }).sort((a, b) => {
-    const nameOrder = engine.getDisplayName(a).localeCompare(engine.getDisplayName(b));
-    if (sortBy === 'name') return nameOrder;
-    if (sortBy === 'value') return b.value - a.value || nameOrder;
-    return (CATEGORY_ORDER[a.category] ?? 99) - (CATEGORY_ORDER[b.category] ?? 99) || nameOrder;
+    if (!matchesFilter(it, filter) || !matchesQuick(it, quick)) return false;
+    if (rarityFilter !== 'any' && rarityOf(it) !== rarityFilter) return false;
+    return !query || `${engine.getDisplayName(it)} ${getCategoryDisplayLabel(it)} ${rarityOf(it) ?? ''}`.toLocaleLowerCase().includes(query);
   });
+  const sorted = [...filtered].sort((a, b) => {
+    const fav = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite));
+    if (fav) return fav;
+    const nameOrder = engine.getDisplayName(a).localeCompare(engine.getDisplayName(b));
+    const cat = (CATEGORY_ORDER[a.category] ?? 99) - (CATEGORY_ORDER[b.category] ?? 99);
+    const rar = (rarityOf(b) ? RARITY_DEFS[rarityOf(b)!].rank : -1) - (rarityOf(a) ? RARITY_DEFS[rarityOf(a)!].rank : -1);
+    switch (sortBy) {
+      case 'name': return nameOrder;
+      case 'value': return stackValue(b) - stackValue(a) || nameOrder;
+      case 'rarity': return rar || cat || nameOrder;
+      case 'useful': return usefulnessScore(evals.get(b.id)!) - usefulnessScore(evals.get(a.id)!) || rar || nameOrder;
+      case 'strength': return (getItemStrengthReq(a) || 99) - (getItemStrengthReq(b) || 99) || cat || nameOrder;
+      case 'newest': return (b.acquired ?? 0) - (a.acquired ?? 0);
+      default: return cat || rar || nameOrder;
+    }
+  });
+  // genuinely identical gear shows as one card with a count
+  const groups: { item: Item; count: number; ids: string[] }[] = [];
+  const byKey = new Map<string, { item: Item; count: number; ids: string[] }>();
+  for (const it of sorted) {
+    if (it.stackable || !hasRarity(it) || upgradeMode) {
+      groups.push({ item: it, count: 1, ids: [it.id] });
+      continue;
+    }
+    const key = `${groupKey(it)}|${it.locked ? 'L' : ''}${it.favorite ? 'F' : ''}${it.junk ? 'J' : ''}`;
+    const g = byKey.get(key);
+    if (g) {
+      g.count++;
+      g.ids.push(it.id);
+    } else {
+      const ng = { item: it, count: 1, ids: [it.id] };
+      byKey.set(key, ng);
+      groups.push(ng);
+    }
+  }
+  const visibleItems = groups.map((g) => g.item);
 
   const equippedItems = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
   const selected: Item | undefined =
     equippedItems.find((item) => item?.id === selectedId) ??
-    visibleItems.find((item) => item.id === selectedId) ??
+    hero.inventory.find((item) => item.id === selectedId) ??
     (!upgradeMode ? visibleItems[0] : undefined);
   const isEquipped = Boolean(selected && equippedItems.some((item) => item?.id === selected.id));
+  const selectedGroup = selected ? groups.find((g) => g.ids.includes(selected.id)) : undefined;
+  const selectedEval = selected && !isEquipped ? evals.get(selected.id) ?? engine.evaluateItem(selected) : undefined;
+
+  // full pack: what is lying under the hero that did not fit
+  const groundHere = engine.groundItemsHere();
+  const [swapGroundId, setSwapGroundId] = useState<string | null>(null);
+  const swapTarget = groundHere.find((g) => g.id === swapGroundId) ?? groundHere[0];
+  const worstJunk = hero.inventory
+    .filter((it) => isJunk(it) && !it.locked && !it.favorite && !salvageRefusal(it))
+    .sort((a, b) => stackValue(a) - stackValue(b))[0];
+  // no junk: offer to leave the least useful thing on the floor in its place (dropped, not destroyed)
+  const spare = !worstJunk && swapTargetPeek(engine) ? leastUseful(hero, engine.evalCtx) : null;
+
+  const pick = (id: string) => {
+    setSelectedId(id);
+    setSheetOpen(true);
+  };
 
   const isEligibleForScroll = (item: Item): boolean => {
     if (!upgradeMode) return true;
@@ -186,11 +315,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
         scrollId: item.id,
         kind: item.templateId === 'scroll_upgrade' ? 'upgrade' : 'identify',
       });
-      setFilter('all');
-      setSearch('');
+      setSheetOpen(false);
       return;
     }
-    const isGear = item.category === 'weapon' || item.category === 'armor' || item.category === 'ring';
+    const isGear = isGearItem(item);
     if (onCoopCommand) {
       if (isGear) {
         onCoopCommand({ type: 'equip_item', itemId: item.id });
@@ -264,6 +392,23 @@ export const InventoryModal: React.FC<ModalProps> = ({
     onRefresh();
   };
 
+  const toggleMark = (item: Item, mark: ItemMark) => {
+    const on = !item[mark];
+    run({ type: 'item_mark', itemId: item.id, mark, on }, () => engine.setItemMark(item.id, mark, on));
+  };
+
+  const salvage = (ids: string[]) => {
+    run({ type: 'salvage_items', itemIds: ids }, () => engine.salvageItems(ids));
+    setConfirmSalvage(null);
+    setSelectedId(null);
+  };
+
+  const swapWith = (dropId: string, mode: 'drop' | 'salvage') => {
+    if (!swapTarget) return;
+    run({ type: 'swap_ground', groundItemId: swapTarget.id, dropItemId: dropId, mode }, () => engine.swapGroundItem(swapTarget.id, dropId, mode));
+    setSelectedId(swapTarget.id);
+  };
+
   // Enter executes primary action on selected item
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -283,99 +428,64 @@ export const InventoryModal: React.FC<ModalProps> = ({
     return idx >= 0 ? idx + 1 : null;
   };
 
-  // Compute comparison delta for unequipped weapon/armor vs currently equipped
-  const renderStatComparison = (item: Item) => {
-    if (item.category === 'weapon') {
-      const dmg = getWeaponDamageRange(item);
+  const keyStat = (it: Item): string => {
+    if (it.category === 'weapon') {
+      const r = getWeaponDamageRange(known(it) ? it : { ...it, level: 0 });
+      return `${r.min}–${r.max} dmg`;
+    }
+    if (it.category === 'armor') {
+      const r = getArmorDrRange(known(it) ? it : { ...it, level: 0 });
+      return `${r.min}–${r.max} DR`;
+    }
+    if (it.maxCharges) return `${it.charges ?? 0}/${it.maxCharges} charges`;
+    if (it.quantity > 1) return `×${it.quantity}`;
+    return getCategoryDisplayLabel(it);
+  };
+
+  const renderChargeBox = (item: Item) => {
+    if (!item.maxCharges || item.maxCharges <= 0) return null;
+    const ch = item.charges ?? 0;
+    const pct = Math.max(0, Math.min(100, (ch / item.maxCharges) * 100));
+    return (
+      <div className="spd-charge-box">
+        <div className="spd-charge-head">
+          <span>Charges</span>
+          <strong>{ch} / {item.maxCharges}</strong>
+        </div>
+        <div className="spd-bar" style={{ height: 8 }}>
+          <div className="spd-bar-fill" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #0284c7, #38bdf8)' }} />
+        </div>
+      </div>
+    );
+  };
+
+  const renderWornStats = (item: Item) => {
+    // a worn item: its own numbers (no comparison)
+    if (item.category === 'weapon' || item.category === 'armor') {
+      const r = item.category === 'weapon' ? getWeaponDamageRange(item) : getArmorDrRange(item);
       const req = getItemStrengthReq(item);
       const tooHeavy = hero.strength < req;
-      const eqW = !isEquipped ? hero.equipment.weapon : null;
-      const avg = (dmg.min + dmg.max) / 2;
-      const eqAvg = eqW ? (getWeaponDamageRange(eqW).min + getWeaponDamageRange(eqW).max) / 2 : null;
-      const delta = eqAvg !== null ? avg - eqAvg : null;
-      const speed = weaponSpeedPreview(hero, item, engine.getVisibleEnemies());
+      const speed = item.category === 'weapon' ? weaponSpeedPreview(hero, item, engine.getVisibleEnemies()) : null;
       return (
         <div className="spd-stat-grid">
           <div className="spd-stat-pill">
-            <span className="spd-stat-k">Damage {eqW ? `(vs ${engine.getDisplayName(eqW)})` : ''}</span>
-            <span className="spd-stat-v">
-              {dmg.min}–{dmg.max}
-              {delta !== null && Math.abs(delta) >= 0.5 && (
-                <span className={delta > 0 ? 'spd-delta-up' : 'spd-delta-down'}>
-                  {delta > 0 ? ` ▲+${delta.toFixed(1)}` : ` ▼${delta.toFixed(1)}`}
-                </span>
-              )}
-            </span>
+            <span className="spd-stat-k">{item.category === 'weapon' ? 'Damage' : 'Defense'}</span>
+            <span className="spd-stat-v">{r.min}–{r.max}{item.category === 'armor' ? ' DR' : ''}</span>
           </div>
           <div className={`spd-stat-pill ${tooHeavy ? 'spd-stat-warn' : 'spd-stat-ok'}`}>
             <span className="spd-stat-k">Strength</span>
-            <span className="spd-stat-v">
-              {tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}
-            </span>
+            <span className="spd-stat-v">{tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}</span>
           </div>
-          <div className="spd-stat-pill">
-            <span className="spd-stat-k">Attack time (lower is faster)</span>
-            <span className="spd-stat-v">{speed.candidate.toFixed(2)}{!isEquipped ? ` vs ${speed.current.toFixed(2)} equipped` : ''}</span>
-            {!onCoopCommand && speed.hasAdjacentEnemy && <span className="spd-hint-line">{speed.mayActTwice ? 'A nearby foe may act twice between attacks, depending on its timing.' : 'Nearby foes cannot attack twice between these attacks at their current speed.'}</span>}
-          </div>
-          {item.accuracyMod && item.accuracyMod !== 1 && (
+          {speed && (
             <div className="spd-stat-pill">
-              <span className="spd-stat-k">Accuracy</span>
-              <span className="spd-stat-v">{Math.round(item.accuracyMod * 100)}%</span>
+              <span className="spd-stat-k">Attack time (lower is faster)</span>
+              <span className="spd-stat-v">{speed.candidate.toFixed(2)}</span>
             </div>
           )}
         </div>
       );
     }
-
-    if (item.category === 'armor') {
-      const dr = getArmorDrRange(item);
-      const req = getItemStrengthReq(item);
-      const tooHeavy = hero.strength < req;
-      const eqA = !isEquipped ? hero.equipment.armor : null;
-      const avg = (dr.min + dr.max) / 2;
-      const eqAvg = eqA ? (getArmorDrRange(eqA).min + getArmorDrRange(eqA).max) / 2 : null;
-      const delta = eqAvg !== null ? avg - eqAvg : null;
-      return (
-        <div className="spd-stat-grid">
-          <div className="spd-stat-pill">
-            <span className="spd-stat-k">Defense {eqA ? `(vs ${engine.getDisplayName(eqA)})` : ''}</span>
-            <span className="spd-stat-v">
-              {dr.min}–{dr.max} DR
-              {delta !== null && Math.abs(delta) >= 0.5 && (
-                <span className={delta > 0 ? 'spd-delta-up' : 'spd-delta-down'}>
-                  {delta > 0 ? ` ▲+${delta.toFixed(1)}` : ` ▼${delta.toFixed(1)}`}
-                </span>
-              )}
-            </span>
-          </div>
-          <div className={`spd-stat-pill ${tooHeavy ? 'spd-stat-warn' : 'spd-stat-ok'}`}>
-            <span className="spd-stat-k">Strength</span>
-            <span className="spd-stat-v">
-              {tooHeavy ? `⚠ ${req} (You: ${hero.strength})` : `✓ ${req} / ${hero.strength}`}
-            </span>
-          </div>
-        </div>
-      );
-    }
-
-    if (item.maxCharges && item.maxCharges > 0) {
-      const ch = item.charges ?? 0;
-      const pct = Math.max(0, Math.min(100, (ch / item.maxCharges) * 100));
-      return (
-        <div className="spd-charge-box">
-          <div className="spd-charge-head">
-            <span>Charges</span>
-            <strong>{ch} / {item.maxCharges}</strong>
-          </div>
-          <div className="spd-bar" style={{ height: 8 }}>
-            <div className="spd-bar-fill" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #0284c7, #38bdf8)' }} />
-          </div>
-        </div>
-      );
-    }
-
-    return null;
+    return renderChargeBox(item);
   };
 
   const primaryMeta = selected ? getPrimaryActionMeta(selected, isEquipped) : null;
@@ -386,13 +496,67 @@ export const InventoryModal: React.FC<ModalProps> = ({
       (primaryMeta?.kind === 'zap' || primaryMeta?.kind === 'cloak' || selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn' || selected.templateId === 'artifact_bell') &&
       (selected.charges ?? 0) <= 0
   );
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const wornFor = (it: Item) => (it.category === 'weapon' ? hero.equipment.weapon : it.category === 'armor' ? hero.equipment.armor : it.category === 'ring' ? hero.equipment.ring : null);
+
+  const renderBadges = (it: Item, count: number) => {
+    const identified = known(it);
+    const req = it.category === 'weapon' || it.category === 'armor' ? getItemStrengthReq(it) : null;
+    const heavy = req !== null && hero.strength < req;
+    const qSlot = getQuickslotNumber(it.id);
+    return (
+      <>
+        {/* Top-left: STR requirement, charges (when also +level), or unidentified '?' */}
+        {req !== null ? (
+          <span className={`spd-badge-tl ${heavy ? 'spd-badge-heavy' : 'spd-badge-str'}`} title={`Needs ${req} strength`}>{req}</span>
+        ) : it.maxCharges && it.level > 0 ? (
+          <span className="spd-badge-tl spd-badge-chg">{it.charges ?? 0}/{it.maxCharges}</span>
+        ) : !identified ? (
+          <span className="spd-badge-tl spd-badge-unid">?</span>
+        ) : null}
+        {/* Top-right: +level, quantity / group count, or charges */}
+        {count > 1 ? (
+          <span className="spd-badge-tr spd-badge-qty">×{count}</span>
+        ) : it.level > 0 && identified ? (
+          <span className="spd-badge-tr spd-badge-lvl">+{it.level}</span>
+        ) : it.quantity > 1 ? (
+          <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>
+        ) : it.maxCharges ? (
+          <span className="spd-badge-tr spd-badge-chg">{it.charges ?? 0}/{it.maxCharges}</span>
+        ) : null}
+        {/* Bottom-left: cursed, or enchanted */}
+        {it.cursed && it.cursedKnown ? (
+          <span className="spd-badge-bl spd-badge-curse"><UiIcon name="skull" size={11} /></span>
+        ) : identified && (it.enchant || it.glyph) ? (
+          <span className="spd-badge-bl spd-badge-ench">✦</span>
+        ) : null}
+        {/* Bottom-right: quickslot, else lock / favourite */}
+        {qSlot !== null ? (
+          <span className="spd-badge-br spd-badge-qs">{qSlot}</span>
+        ) : it.locked ? (
+          <span className="spd-badge-br spd-badge-mark" title="Locked">🔒</span>
+        ) : it.favorite ? (
+          <span className="spd-badge-br spd-badge-mark" title="Favourite">★</span>
+        ) : null}
+      </>
+    );
+  };
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal spd-inv-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="spd-modal-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h3><UiIcon name="bag" size={18} /> Backpack &amp; Equipment</h3>
+        <div className="spd-modal-head spd-inv-head">
+          <div className="spd-inv-head-main">
+            <h3><UiIcon name="bag" size={18} /> Backpack</h3>
+            <span
+              className={`spd-pack-meter ${over ? 'spd-pack-over' : used >= cap - 2 ? 'spd-pack-tight' : ''}`}
+              role="img"
+              aria-label={`Backpack ${used} of ${cap} slots${over ? ', over the limit: new pickups wait on the floor' : ''}`}
+              title="Worn gear, gold, keys and quest items take no slot. A stack takes one."
+            >
+              <span className="spd-pack-track" aria-hidden="true"><span className="spd-pack-fill" style={{ width: `${Math.min(100, (used / cap) * 100)}%` }} /></span>
+              <span aria-hidden="true">{used}/{cap}</span>
+            </span>
             {/* health stays in sight while picking a potion (#2764) */}
             <span className="spd-pill-badge spd-inv-hp" role="img" aria-label={`Health ${hero.hp} of ${hero.maxHp}${hero.shield > 0 ? `, shield ${hero.shield}` : ''}`}>
               <span className="spd-inv-hp-track" aria-hidden="true">
@@ -400,11 +564,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
               </span>
               <span aria-hidden="true">{hero.hp}/{hero.maxHp}{hero.shield > 0 ? ` +${hero.shield}` : ''}</span>
             </span>
-            <span className="spd-pill-badge"><UiIcon name="strength" size={14} /> STR {hero.strength}</span>
+            <span className="spd-pill-badge"><UiIcon name="strength" size={14} /> {hero.strength}</span>
             <span className="spd-pill-badge spd-pill-gold"><UiIcon name="gold" size={14} /> {hero.gold}g</span>
-            <span className="spd-hint-line">{hero.inventory.length} items · {typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} to quick-use</span>
           </div>
-          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
+          <button className="spd-btn" onClick={onClose} aria-label="Close backpack"><UiIcon name="close" size={14} /> <span className="spd-hide-narrow">Close</span></button>
         </div>
 
         {upgradeMode && (
@@ -421,10 +584,63 @@ export const InventoryModal: React.FC<ModalProps> = ({
           </div>
         )}
 
-        <div className="spd-inv-layout">
-          {/* LEFT COLUMN: Equipped Gear + Live 3D Preview + Filter Tabs + Backpack Grid */}
+        {!upgradeMode && swapTarget && (
+          <div className="spd-ground-banner" role="status">
+            <span className="spd-ground-what">
+              <UiIcon name="warning" size={14} /> {freeSlots(hero) <= 0 ? 'Pack full.' : 'On the floor here:'}{' '}
+              {groundHere.length > 1 ? (
+                <select aria-label="Item on the floor" value={swapTarget.id} onChange={(e) => setSwapGroundId(e.target.value)}>
+                  {groundHere.map((g) => <option key={g.id} value={g.id}>{engine.getDisplayName(g)}</option>)}
+                </select>
+              ) : (
+                <b style={rarityStyle(swapTarget)} className="spd-rar-name">{engine.getDisplayName(swapTarget)}</b>
+              )}{' '}
+              <RarityTag item={swapTarget} compact />
+            </span>
+            {worstJunk ? (
+              <button className="spd-btn spd-btn-accent" onClick={() => swapWith(worstJunk.id, 'salvage')}>
+                Take it, salvage {engine.getDisplayName(worstJunk)} (+{salvageValue(worstJunk)}g)
+              </button>
+            ) : spare ? (
+              <button className="spd-btn" onClick={() => swapWith(spare.id, 'drop')}>
+                Take it, leave {engine.getDisplayName(spare)} here
+              </button>
+            ) : (
+              <span className="spd-hint-line">Pick an item below, then “Swap” in its details.</span>
+            )}
+          </div>
+        )}
+
+        <div className="spd-inv-layout" ref={layoutRef} onScroll={onListScroll}>
+          {/* LEFT: equipped (collapsible), filters, backpack */}
           <div className="spd-inv-left">
-            <div className="spd-section-label">Equipped Gear</div>
+            <button
+              className="spd-section-label spd-equip-toggle"
+              aria-expanded={equipOpen}
+              onClick={() => setEquipOpen(!equipOpen)}
+            >
+              <span aria-hidden="true">{equipOpen ? '▾' : '▸'}</span> Equipped
+            </button>
+            {!equipOpen ? (
+              <div className="spd-equip-mini" role="group" aria-label="Equipped gear">
+                {(['weapon', 'armor', 'ring'] as const).map((slot) => {
+                  const it = hero.equipment[slot];
+                  return (
+                    <button
+                      key={slot}
+                      className={`spd-equip-chip ${it && selected?.id === it.id ? 'selected' : ''}`}
+                      style={it ? rarityStyle(it) : undefined}
+                      disabled={!it || Boolean(upgradeMode && !isEligibleForScroll(it))}
+                      aria-label={it ? `${slot}: ${engine.getDisplayName(it)}` : `${slot}: empty`}
+                      onClick={() => it && (upgradeMode ? handleApplyScroll(it) : pick(it.id))}
+                    >
+                      {it ? <ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={20} /> : <span className="spd-equip-empty-dot" aria-hidden="true">·</span>}
+                      <span className="spd-equip-chip-name">{it ? engine.getDisplayName(it) : 'Empty'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
             <div className="spd-equip-stage">
               {(() => {
                 const previewUrl = getHeroPreviewUrl(hero);
@@ -456,13 +672,14 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     key={slot}
                     aria-pressed={Boolean(it && selected?.id === it.id)}
                     disabled={Boolean(upgradeMode && (!it || !eligible))}
-                    className={`spd-equip-card ${it && selectedId === it.id ? 'selected' : ''} ${
+                    style={it ? rarityStyle(it) : undefined}
+                    className={`spd-equip-card ${it && rarityOf(it) ? 'spd-has-rar' : ''} ${it && selectedId === it.id ? 'selected' : ''} ${
                       upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
                     } ${it?.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
                     onClick={() => {
                       if (!it) return;
                       if (upgradeMode) handleApplyScroll(it);
-                      else setSelectedId(it.id);
+                      else pick(it.id);
                     }}
                     onDoubleClick={() => {
                       if (!it || upgradeMode) return;
@@ -478,7 +695,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           {(it.enchant || it.glyph) && <span className="spd-badge-bl spd-badge-ench">✦</span>}
                         </div>
                         <div className="spd-equip-info">
-                          <div className="spd-equip-name">{engine.getDisplayName(it)}</div>
+                          <div className="spd-equip-name spd-rar-name">{engine.getDisplayName(it)}</div>
                           <div className="spd-equip-sub">
                             {it.category === 'weapon' && `${getWeaponDamageRange(it).min}–${getWeaponDamageRange(it).max} dmg`}
                             {it.category === 'armor' && `${getArmorDrRange(it).min}–${getArmorDrRange(it).max} DR`}
@@ -495,8 +712,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
               })}
               </div>
             </div>
+            )}
 
-            {/* Filter tabs + Sort toggle */}
+            {/* Category tabs */}
             <div className="spd-filter-bar">
               <div className="spd-filter-tabs">
                 {(
@@ -521,49 +739,122 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 ))}
               </div>
             </div>
+            {/* Quick filters: upgrades, junk, enchanted, usable */}
+            <div className="spd-quick-filters" role="group" aria-label="Quick filters">
+              {(
+                [
+                  ['upgrades', '▲ Upgrades'],
+                  ['junk', '🗑 Junk'],
+                  ['enchanted', '✦ Enchanted'],
+                  ['usable', '✓ Usable now'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  aria-pressed={quick === key}
+                  disabled={Boolean(upgradeMode)}
+                  className={`spd-chip-btn spd-quick ${quick === key ? 'active' : ''}`}
+                  onClick={() => setQuick(quick === key ? 'none' : key)}
+                >
+                  {label} <span className="spd-tab-count">{quickCounts[key]}</span>
+                </button>
+              ))}
+            </div>
             <div className="spd-inv-tools">
               <label className="spd-inv-search">
-                <span>Search backpack</span>
+                <span className="spd-sr-only">Search backpack</span>
                 <input type="search" value={search} disabled={Boolean(upgradeMode)}
                   placeholder="Search items" onChange={(e) => setSearch(e.target.value)} />
               </label>
               <label className="spd-inv-sort">
-                <span>Sort by</span>
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as InvSort)}>
-                  <option value="category">Type</option>
-                  <option value="name">Name</option>
-                  <option value="value">Value</option>
+                <span className="spd-sr-only">Rarity</span>
+                <select value={rarityFilter} disabled={Boolean(upgradeMode)} onChange={(e) => setRarityFilter(e.target.value as Rarity | 'any')} aria-label="Filter by rarity">
+                  <option value="any">Any rarity</option>
+                  {RARITIES.map((r) => <option key={r} value={r}>{RARITY_DEFS[r].glyph} {RARITY_DEFS[r].name}</option>)}
                 </select>
               </label>
+              <label className="spd-inv-sort">
+                <span className="spd-sr-only">Sort by</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as InvSort)} aria-label="Sort by">
+                  <option value="category">Sort: Type</option>
+                  <option value="rarity">Sort: Rarity</option>
+                  <option value="useful">Sort: Usefulness</option>
+                  <option value="value">Sort: Value</option>
+                  <option value="strength">Sort: Strength</option>
+                  <option value="newest">Sort: Newest</option>
+                  <option value="name">Sort: Name</option>
+                </select>
+              </label>
+              <div className="spd-view-toggle" role="group" aria-label="View">
+                <button className={`spd-btn spd-btn-icon ${view === 'grid' ? 'active' : ''}`} aria-pressed={view === 'grid'} aria-label="Grid view" onClick={() => setView('grid')}>▦</button>
+                <button className={`spd-btn spd-btn-icon ${view === 'list' ? 'active' : ''}`} aria-pressed={view === 'list'} aria-label="List view" onClick={() => setView('list')}>☰</button>
+              </div>
+              <button className={`spd-btn spd-btn-icon ${hero.autoSalvage?.enabled ? 'active' : ''}`} aria-expanded={showRules} aria-label="Auto-salvage rules" title={`Auto-salvage: ${hero.autoSalvage?.enabled ? 'on' : 'off'}`} onClick={() => setShowRules(!showRules)}>♻</button>
             </div>
+            {showRules && (
+              <AutoSalvagePanel
+                rules={hero.autoSalvage}
+                onChange={(next) => run({ type: 'auto_salvage', rules: next }, () => engine.setAutoSalvage(next))}
+              />
+            )}
 
-            {/* Visual Backpack Grid */}
-            <div className="spd-inv-grid-scroll">
+            {/* Backpack: grid or list */}
+            <div className="spd-inv-grid-scroll" ref={gridRef} onScroll={onListScroll}>
               {visibleItems.length === 0 ? (
-                <div className="spd-inv-empty">{hero.inventory.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {(search || filter !== 'all') && <button className="spd-btn" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</button>}</div>
+                <div className="spd-inv-empty">{hero.inventory.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {(search || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any') && <button className="spd-btn" onClick={() => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); }}>Clear filters</button>}</div>
+              ) : view === 'list' && !upgradeMode ? (
+                <ul className="spd-inv-list" role="listbox" aria-label="Backpack items">
+                  {groups.map(({ item: it, count }) => {
+                    const v = verdictOf(it);
+                    return (
+                      <li key={it.id} role="option" aria-selected={selected?.id === it.id}>
+                        <button
+                          className={`spd-inv-row ${selected?.id === it.id ? 'selected' : ''} ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
+                          style={rarityStyle(it)}
+                          onClick={() => pick(it.id)}
+                          onDoubleClick={() => handlePrimaryAction(it, false)}
+                        >
+                          <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>
+                          <span className="spd-row-main">
+                            <span className="spd-row-name spd-rar-name">{engine.getDisplayName(it)}{count > 1 ? ` ×${count}` : it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
+                            <span className="spd-row-sub">
+                              <RarityTag item={it} compact /> {keyStat(it)}
+                              {!known(it) && hasRarity(it) ? ' · unidentified' : ''}
+                            </span>
+                          </span>
+                          <span className="spd-row-side">
+                            {it.locked && <span title="Locked" aria-label="Locked">🔒</span>}
+                            {it.favorite && <span title="Favourite" aria-label="Favourite">★</span>}
+                            <VerdictTag verdict={it.junk && v !== 'junk' ? 'junk' : v} compact />
+                            <span className="spd-row-val">{stackValue(it)}g</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
               ) : (
                 <div className="spd-inv-grid">
-                  {visibleItems.map((it) => {
+                  {groups.map(({ item: it, count }) => {
                     const dispColor = engine.getItemDisplayColor(it);
-                    const identified = engine.isItemIdentified(it);
-                    const req = it.category === 'weapon' || it.category === 'armor' ? getItemStrengthReq(it) : null;
-                    const heavy = req !== null && hero.strength < req;
-                    const qSlot = getQuickslotNumber(it.id);
                     const eligible = isEligibleForScroll(it);
                     const displayName = engine.getDisplayName(it);
-
+                    const v = it.junk ? 'junk' : verdictOf(it);
+                    const r = rarityOf(it);
                     return (
                       <button
                         key={it.id}
                         aria-pressed={selected?.id === it.id}
                         disabled={Boolean(upgradeMode && !eligible)}
-                        title={`${displayName} — Double-click to ${getPrimaryActionMeta(it, false).label}`}
-                        className={`spd-item-card ${selected?.id === it.id ? 'selected' : ''} ${
+                        aria-label={`${displayName}${count > 1 ? `, ${count} identical` : ''}${r ? `, ${RARITY_DEFS[r].name}` : ''}${v !== 'none' ? `, ${VERDICT_META[v].label}` : ''}`}
+                        title={`${displayName} — ${coarse ? 'Double-tap' : 'Double-click'} to ${getPrimaryActionMeta(it, false).label}`}
+                        style={rarityStyle(it)}
+                        className={`spd-item-card ${r ? `spd-has-rar spd-rar-card-${r}` : ''} ${selected?.id === it.id ? 'selected' : ''} ${
                           upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
-                        } ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
+                        } ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''} ${v === 'junk' ? 'spd-card-junk' : ''}`}
                         onClick={() => {
                           if (upgradeMode) handleApplyScroll(it);
-                          else setSelectedId(it.id);
+                          else pick(it.id);
                         }}
                         onDoubleClick={() => {
                           if (upgradeMode) return;
@@ -572,43 +863,17 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       >
                         <div className="spd-card-visual" style={{ '--item-col': dispColor } as React.CSSProperties}>
                           <ItemIcon item={it} displayColor={dispColor} size={34} />
-
-                          {/* Top-left badge: STR requirement, Charges (when item also has +level), or Unidentified '?' */}
-                          {req !== null ? (
-                            <span className={`spd-badge-tl ${heavy ? 'spd-badge-heavy' : 'spd-badge-str'}`}>
-                              {req}
-                            </span>
-                          ) : it.maxCharges && it.level > 0 ? (
-                            <span className="spd-badge-tl spd-badge-chg">
-                              {it.charges ?? 0}/{it.maxCharges}
-                            </span>
-                          ) : !identified ? (
-                            <span className="spd-badge-tl spd-badge-unid">?</span>
-                          ) : null}
-
-                          {/* Top-right badge: +Level, Quantity, or Charges */}
-                          {it.level > 0 ? (
-                            <span className="spd-badge-tr spd-badge-lvl">+{it.level}</span>
-                          ) : it.quantity > 1 ? (
-                            <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>
-                          ) : it.maxCharges ? (
-                            <span className="spd-badge-tr spd-badge-chg">
-                              {it.charges ?? 0}/{it.maxCharges}
-                            </span>
-                          ) : null}
-
-                          {/* Bottom-left badge: Cursed or Enchanted */}
-                          {it.cursed && it.cursedKnown ? (
-                            <span className="spd-badge-bl spd-badge-curse"><UiIcon name="skull" size={11} /></span>
-                          ) : it.enchant || it.glyph ? (
-                            <span className="spd-badge-bl spd-badge-ench">✦</span>
-                          ) : null}
-
-                          {/* Bottom-right badge: Pinned Quickslot 1..4 */}
-                          {qSlot !== null && <span className="spd-badge-br spd-badge-qs">{qSlot}</span>}
+                          {renderBadges(it, count)}
                         </div>
-
-                        <div className="spd-card-name">{displayName}</div>
+                        <div className="spd-card-name">
+                          {r && <span className="spd-card-rar" aria-hidden="true">{RARITY_DEFS[r].glyph}</span>}
+                          {displayName}
+                        </div>
+                        {v !== 'none' && (
+                          <span className={`spd-card-verdict spd-verdict-${VERDICT_META[v].tone}`} aria-hidden="true" title={VERDICT_META[v].label}>
+                            {VERDICT_META[v].glyph}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -617,30 +882,42 @@ export const InventoryModal: React.FC<ModalProps> = ({
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Sticky Item Inspector & Actions */}
-          <div className="spd-inv-right">
+          {/* RIGHT: details (side panel on wide screens, dismissible bottom sheet on phones) */}
+          <div className={`spd-inv-right ${sheetOpen ? 'spd-sheet-open' : 'spd-sheet-closed'}`}>
             {selected ? (
-              <div className="spd-inspector">
+              <div className="spd-inspector" style={rarityStyle(selected)}>
+                <button className="spd-btn spd-sheet-close" onClick={() => setSheetOpen(false)} aria-label="Close item details">▾ Close</button>
                 <div className="spd-inspector-head">
                   <div
                     className="spd-inspector-icon"
-                    style={{ borderColor: engine.getItemDisplayColor(selected) }}
+                    style={{ borderColor: rarityOf(selected) ? RARITY_DEFS[rarityOf(selected)!].color : engine.getItemDisplayColor(selected) }}
                   >
                     <ItemIcon item={selected} displayColor={engine.getItemDisplayColor(selected)} size={48} />
                   </div>
                   <div className="spd-inspector-title">
-                    <h4>{engine.getDisplayName(selected)}</h4>
+                    <h4 className="spd-rar-name">{engine.getDisplayName(selected)}</h4>
+                    {selected.title && known(selected) && <div className="spd-hint-line">{selected.name}</div>}
                     <div className="spd-inspector-meta">
+                      <RarityTag item={selected} />
                       <span className="spd-cat-chip">{getCategoryDisplayLabel(selected)}</span>
                       {isEquipped && <span className="spd-cat-chip spd-chip-eq">Equipped</span>}
                       {selected.quantity > 1 && <span className="spd-cat-chip">×{selected.quantity}</span>}
+                      {selectedGroup && selectedGroup.count > 1 && <span className="spd-cat-chip">{selectedGroup.count} identical</span>}
                       {getQuickslotNumber(selected.id) !== null && <span className="spd-cat-chip">Quickslot {getQuickslotNumber(selected.id)}</span>}
-                      <span className="spd-hint-line" style={{ marginLeft: 'auto' }}><UiIcon name="gold" size={14} /> {selected.value}g</span>
+                      <span className="spd-hint-line" style={{ marginLeft: 'auto' }}><UiIcon name="gold" size={14} /> {stackValue(selected)}g</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Status / Special property chips */}
+                {selectedEval && selectedEval.verdict !== 'none' && (
+                  <div className={`spd-verdict-box spd-verdict-${VERDICT_META[selected.junk && selectedEval.verdict !== 'junk' ? 'junk' : selectedEval.verdict].tone}`}>
+                    <VerdictTag verdict={selected.junk && selectedEval.verdict !== 'junk' ? 'junk' : selectedEval.verdict} />
+                    {selected.junk && selectedEval.verdict !== 'junk' && <span className="spd-hint-line"> (you marked it)</span>}
+                    {selectedEval.reasons.length > 0 && <p>{selectedEval.reasons.join(' ')}</p>}
+                  </div>
+                )}
+
+                {/* Status / special property chips */}
                 {(selected.enchant || selected.glyph || selected.hasSeal || getArmorTrait(selected) || weaponTrait(selected) || selected.edges?.length || (selected.cursed && selected.cursedKnown) || !engine.isItemIdentified(selected)) && (
                   <div className="spd-prop-chips">
                     {weaponTrait(selected) && (
@@ -661,15 +938,30 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].icon} {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].label}: {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}
                       </span>
                     )}
-                    {selected.enchant && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
-                    {selected.glyph && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
+                    {selected.enchant && known(selected) && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
+                    {selected.glyph && known(selected) && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
                     {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal"><UiIcon name="shield" size={13} /> Aegis Sigil</span>}
                     {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse"><UiIcon name="skull" size={13} /> Cursed</span>}
                     {!engine.isItemIdentified(selected) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
                   </div>
                 )}
 
-                {renderStatComparison(selected)}
+                <AffixList item={selected} known={known(selected)} />
+
+                {isEquipped ? renderWornStats(selected) : selectedEval && selectedEval.deltas.length > 0 ? (
+                  <ComparisonTable ev={selectedEval} wornName={wornFor(selected) ? engine.getDisplayName(wornFor(selected)!) : undefined} />
+                ) : (
+                  renderChargeBox(selected)
+                )}
+                {!isEquipped && selected.category === 'weapon' && (() => {
+                  const speed = weaponSpeedPreview(hero, selected, engine.getVisibleEnemies());
+                  return (
+                    <p className="spd-hint-line">
+                      Attack time {speed.candidate.toFixed(2)} vs {speed.current.toFixed(2)} worn (lower is faster).
+                      {!onCoopCommand && speed.hasAdjacentEnemy && (speed.mayActTwice ? ' A nearby foe may act twice between attacks, depending on its timing.' : ' Nearby foes cannot attack twice between these attacks at their current speed.')}
+                    </p>
+                  );
+                })()}
 
                 <p className="spd-inspector-desc">
                   {engine.isItemIdentified(selected)
@@ -750,6 +1042,20 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       </>
                     )}
 
+                    {/* Full pack: swap this for what is on the floor */}
+                    {!isEquipped && swapTarget && (
+                      <div className="spd-swap-row">
+                        <button className="spd-btn" disabled={Boolean(selected.locked)} onClick={() => swapWith(selected.id, 'drop')}>
+                          ⇄ Swap for {engine.getDisplayName(swapTarget)}
+                        </button>
+                        {!salvageRefusal(selected) && (
+                          <button className="spd-btn" onClick={() => swapWith(selected.id, 'salvage')}>
+                            ⇄ Swap, salvage this (+{salvageValue(selected)}g)
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Secondary actions */}
                     <div className="spd-secondary-actions">
                       {isEquipped && selected.templateId === 'mages_staff' && (
@@ -802,8 +1108,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         <>
                         <button
                           className="spd-btn spd-btn-accent"
-                          disabled={Boolean(selected.questId) || (selected.cursed && selected.cursedKnown)}
-                          title={selected.questId ? 'Quest items cannot be sold.' : selected.cursed && selected.cursedKnown ? 'The merchant refuses visibly cursed goods.' : undefined}
+                          disabled={Boolean(sellRefusal(selected))}
+                          title={sellRefusal(selected) ?? undefined}
                           onClick={() => {
                             if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: selected.id });
                             else {
@@ -814,13 +1120,14 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         >
                           <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected)}g)
                         </button>
-                        {selected.cursed && selected.cursedKnown && <span className="spd-hint-line">The merchant refuses visibly cursed goods.</span>}
-                        {selected.questId && <span className="spd-hint-line">Quest items cannot be sold.</span>}
+                        {sellRefusal(selected) && <span className="spd-hint-line">{sellRefusal(selected)}</span>}
                         </>
                       )}
                       {!isEquipped && (
                         <button
                           className="spd-btn spd-btn-ghost-danger"
+                          disabled={Boolean(selected.locked)}
+                          title={selected.locked ? 'Locked: unlock it to drop it.' : undefined}
                           onClick={() => {
                             if (onCoopCommand) onCoopCommand({ type: 'drop_item', itemId: selected.id });
                             else {
@@ -833,7 +1140,35 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           <UiIcon name="trash" size={14} /> Drop
                         </button>
                       )}
+                      {!isEquipped && !salvageRefusal(selected) && (
+                        confirmSalvage === selected.id ? (
+                          <button className="spd-btn spd-btn-ghost-danger" onClick={() => salvage(selectedGroup && selectedGroup.count > 1 ? [selected.id] : [selected.id])}>
+                            ♻ Confirm salvage (+{salvageValue(selected)}g)
+                          </button>
+                        ) : (
+                          <button className="spd-btn" onClick={() => setConfirmSalvage(selected.id)} title="Break it down for 40% of its sale price. Works anywhere.">
+                            ♻ Salvage
+                          </button>
+                        )
+                      )}
                     </div>
+
+                    {/* Marks: lock, favourite, junk */}
+                    {hasRarity(selected) || !selected.stackable ? (
+                      <div className="spd-mark-row" role="group" aria-label="Marks">
+                        <button className={`spd-chip-btn ${selected.locked ? 'active' : ''}`} aria-pressed={Boolean(selected.locked)} onClick={() => toggleMark(selected, 'locked')} title="Locked items are never sold, dropped or salvaged.">
+                          🔒 {selected.locked ? 'Locked' : 'Lock'}
+                        </button>
+                        <button className={`spd-chip-btn ${selected.favorite ? 'active' : ''}`} aria-pressed={Boolean(selected.favorite)} onClick={() => toggleMark(selected, 'favorite')} title="Favourites sort first and are kept out of bulk sales.">
+                          ★ {selected.favorite ? 'Favourite' : 'Favourite?'}
+                        </button>
+                        {!isEquipped && (
+                          <button className={`spd-chip-btn ${selected.junk ? 'active' : ''}`} aria-pressed={Boolean(selected.junk)} disabled={Boolean(selected.locked)} onClick={() => toggleMark(selected, 'junk')} title="Junk is offered by the merchant's Sell all junk.">
+                            🗑 {selected.junk ? 'Marked junk' : 'Mark junk'}
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
 
                     {/* Quickslot Pin Bar (Slots 1-4) for usable items, weapons & Rune Rod */}
                     {((!isEquipped && selected.category !== 'armor' && selected.category !== 'ring' && selected.category !== 'key') ||
@@ -935,10 +1270,56 @@ export const ShopModal: React.FC<{
   onClose: () => void;
   onRefresh: () => void;
 }> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
-  const [tab, setTab] = useState<'buy' | 'sell'>('buy');
+  const [tab, setTab] = useState<'buy' | 'sell' | 'buyback'>('buy');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState<null | { ids: string[]; total: number; label: string }>(null);
   const floor = engine.getFloor();
-  const gold = engine.state.hero.gold;
+  const hero = engine.state.hero;
+  const gold = hero.gold;
   const haggleStatus = floor.shopHaggled ?? 'none';
+  const ctx = engine.evalCtx;
+  const atCap = engine.packCapacity() >= PACK_MAX;
+  const packFull = engine.freeSlots() <= 0;
+  const buyback = [...(floor.buyback ?? [])].reverse();
+
+  const run = (cmd: PlayerCommand, local: () => void) => {
+    if (onCoopCommand) onCoopCommand(cmd);
+    else local();
+    onRefresh();
+  };
+
+  // sell view: every backpack item with its price, verdict and whether bulk selling may touch it
+  const rows = hero.inventory.map((it) => {
+    const refusal = sellRefusal(it);
+    const guard = refusal ?? bulkProtection(hero, it, ctx);
+    const ev = engine.evaluateItem(it);
+    return { it, refusal, guard, ev, price: shopSalePrice(it) * Math.max(1, it.quantity), junk: Boolean(it.junk) || ev.verdict === 'junk' };
+  });
+  // junk first, then gear by value, consumables last: the rows you came to sell are at the top
+  const rowRank = (r: (typeof rows)[number]) => (r.junk && !r.guard ? 0 : hasRarity(r.it) ? (r.guard ? 2 : 1) : 3);
+  rows.sort((a, b) => rowRank(a) - rowRank(b) || b.price - a.price);
+  const junkRows = rows.filter((r) => r.junk && !r.guard);
+  const junkTotal = junkRows.reduce((s, r) => s + r.price, 0);
+  const pickedRows = rows.filter((r) => picked.has(r.it.id));
+  const pickedTotal = pickedRows.reduce((s, r) => s + r.price, 0);
+  const pickedBulkOk = pickedRows.every((r) => !r.guard);
+
+  const toggle = (id: string) => {
+    const next = new Set(picked);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setPicked(next);
+    setConfirm(null);
+  };
+  const selectWhere = (pred: (r: (typeof rows)[number]) => boolean) => {
+    setPicked(new Set(rows.filter((r) => !r.guard && pred(r)).map((r) => r.it.id)));
+    setConfirm(null);
+  };
+  const doSell = (ids: string[], bulk: boolean) => {
+    run({ type: 'sell_items', itemIds: ids, bulk }, () => engine.sellItems(ids, bulk));
+    setPicked(new Set());
+    setConfirm(null);
+  };
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -968,112 +1349,176 @@ export const ShopModal: React.FC<{
           </div>
         </div>
 
-        <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10 }}>
-          <button className={`spd-btn ${tab === 'buy' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buy')}>
-            <UiIcon name="gold" size={14} /> Buy ({floor.shopItems.length})
+        <div className="spd-action-row spd-shop-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'buy'} className={`spd-btn ${tab === 'buy' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buy')}>
+            Buy ({floor.shopItems.length})
           </button>
-          {(
-            <button className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
-              <UiIcon name="gold" size={14} /> Sell Items ({engine.state.hero.inventory.length})
-            </button>
-          )}
+          <button role="tab" aria-selected={tab === 'sell'} className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
+            Sell ({hero.inventory.length}){junkRows.length ? ` · 🗑 ${junkRows.length}` : ''}
+          </button>
+          <button role="tab" aria-selected={tab === 'buyback'} className={`spd-btn ${tab === 'buyback' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buyback')} disabled={!buyback.length}>
+            Buyback ({buyback.length})
+          </button>
+          <span className="spd-hint-line spd-pack-note">Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}</span>
         </div>
 
         {tab === 'buy' ? (
           floor.shopItems.length === 0 ? (
             <p className="spd-hint-line">The shopkeeper is sold out!</p>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {floor.shopItems.map((si, idx) => (
-                <div
-                  key={si.item.id}
-                  className="spd-inspect-box"
-                  style={{
-                    marginTop: 0,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                    borderColor: si.isDeal ? '#facc15' : undefined,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div className="spd-icon-well" style={{ borderColor: si.isDeal ? '#facc15' : engine.getItemDisplayColor(si.item) }}>
+            <div className="spd-shop-list">
+              {floor.shopItems.map((si, idx) => {
+                const strap = si.item.templateId === PACK_STRAP;
+                const noRoom = !strap && packFull && !si.item.stackable;
+                const blocked = gold < si.price || (strap && atCap) || noRoom;
+                return (
+                  <div key={si.item.id} className={`spd-shop-row ${si.isDeal ? 'spd-shop-deal' : ''}`} style={rarityStyle(si.item)}>
+                    <div className="spd-icon-well" style={{ borderColor: si.isDeal ? '#facc15' : rarityOf(si.item) ? RARITY_DEFS[rarityOf(si.item)!].color : engine.getItemDisplayColor(si.item) }}>
                       <ItemIcon item={si.item} displayColor={engine.getItemDisplayColor(si.item)} size={28} />
                     </div>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <strong>{engine.getDisplayName(si.item)}</strong>
-                        {si.isDeal && (
-                          <span style={{ fontSize: 'var(--spd-fs-xs)', fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#facc15', color: '#1c1917' }}>
-                            <UiIcon name="spark" size={14} /> DEAL OF THE FLOOR
-                          </span>
-                        )}
+                    <div className="spd-shop-info">
+                      <div className="spd-shop-name">
+                        <strong className="spd-rar-name">{engine.getDisplayName(si.item)}</strong> <RarityTag item={si.item} compact />
+                        {si.isDeal && <span className="spd-deal-tag"><UiIcon name="spark" size={14} /> DEAL OF THE FLOOR</span>}
+                        {hasRarity(si.item) && <VerdictTag verdict={engine.evaluateItem(si.item).verdict} compact />}
                       </div>
                       <div className="spd-hint-line">{si.item.description}</div>
                     </div>
+                    <div className="spd-shop-buy">
+                      <button
+                        className="spd-btn spd-btn-accent"
+                        disabled={blocked}
+                        onClick={() => {
+                          if (onCoopCommand) onCoopCommand({ type: 'buy_shop', index: idx });
+                          else {
+                            engine.buyShopItem(idx);
+                            onRefresh();
+                          }
+                        }}
+                      >
+                        {si.originalPrice && si.originalPrice > si.price ? (
+                          <>
+                            <span style={{ textDecoration: 'line-through', opacity: 0.65, marginRight: 4 }}>{si.originalPrice}g</span>
+                            {si.price}g
+                          </>
+                        ) : (
+                          `Buy · ${si.price}g`
+                        )}
+                      </button>
+                      {gold < si.price && <div className="spd-hint-line">Need {si.price - gold}g more</div>}
+                      {strap && atCap && <div className="spd-hint-line">Backpack is at its largest.</div>}
+                      {noRoom && <div className="spd-hint-line">Backpack full.</div>}
+                    </div>
                   </div>
-                  <div>
-                  <button
-                    className="spd-btn spd-btn-accent"
-                    disabled={gold < si.price}
-                    onClick={() => {
-                      if (onCoopCommand) onCoopCommand({ type: 'buy_shop', index: idx });
-                      else {
-                        engine.buyShopItem(idx);
-                        onRefresh();
-                      }
-                    }}
-                  >
-                    {si.originalPrice && si.originalPrice > si.price ? (
-                      <>
-                        <span style={{ textDecoration: 'line-through', opacity: 0.65, marginRight: 4 }}>{si.originalPrice}g</span>
-                        {si.price}g
-                      </>
-                    ) : (
-                      `Buy · ${si.price}g`
-                    )}
-                  </button>
-                  {gold < si.price && <div className="spd-hint-line">Need {si.price - gold}g more</div>}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
-        ) : engine.state.hero.inventory.length === 0 ? (
+        ) : tab === 'buyback' ? (
+          <div className="spd-shop-list">
+            {buyback.length === 0 && <p className="spd-hint-line">Nothing sold here yet.</p>}
+            {buyback.map((b) => (
+              <div key={b.item.id} className="spd-shop-row" style={rarityStyle(b.item)}>
+                <div className="spd-icon-well"><ItemIcon item={b.item} displayColor={engine.getItemDisplayColor(b.item)} size={26} /></div>
+                <div className="spd-shop-info">
+                  <strong className="spd-rar-name">{engine.getDisplayName(b.item)}{b.item.quantity > 1 ? ` ×${b.item.quantity}` : ''}</strong> <RarityTag item={b.item} compact />
+                </div>
+                <button
+                  className="spd-btn"
+                  disabled={gold < b.price}
+                  onClick={() => run({ type: 'buyback', itemId: b.item.id }, () => engine.buyBackItem(b.item.id))}
+                >
+                  Buy back · {b.price}g
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : hero.inventory.length === 0 ? (
           <p className="spd-hint-line">Your backpack has no unequipped items to sell.</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {engine.state.hero.inventory.map((it) => {
-              const sellPrice = shopSalePrice(it);
-              const cursed = it.cursed && it.cursedKnown;
-              const questItem = Boolean(it.questId);
-              return (
-                <div key={it.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div className="spd-icon-well" style={{ borderColor: engine.getItemDisplayColor(it) }}>
-                      <ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={26} />
-                    </div>
-                    <div>
-                      <strong>{engine.getDisplayName(it)}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</strong>
-                      <div className="spd-hint-line">{questItem ? 'Quest items cannot be sold.' : cursed ? 'Visibly cursed — merchant refuses to buy.' : `Sell 1 for ${sellPrice}g (50% value)`}</div>
-                    </div>
-                  </div>
+          <>
+            <div className="spd-sell-tools">
+              <button
+                className="spd-btn spd-btn-accent"
+                disabled={!junkRows.length}
+                onClick={() => setConfirm({ ids: junkRows.map((r) => r.it.id), total: junkTotal, label: `all junk (${junkRows.length})` })}
+              >
+                🗑 Sell all junk{junkRows.length ? ` · +${junkTotal}g` : ''}
+              </button>
+              <button className="spd-chip-btn" onClick={() => selectWhere((r) => r.ev.verdict === 'junk')}>Select suggested junk</button>
+              <button className="spd-chip-btn" onClick={() => selectWhere((r) => Boolean(r.it.junk))}>Select marked junk</button>
+              {picked.size > 0 && <button className="spd-chip-btn" onClick={() => { setPicked(new Set()); setConfirm(null); }}>Clear ({picked.size})</button>}
+            </div>
+            <ul className="spd-sell-list" aria-label="Items to sell">
+              {rows.map(({ it, refusal, guard, ev, price, junk }) => (
+                <li key={it.id} className={`spd-sell-row ${picked.has(it.id) ? 'selected' : ''} ${guard ? 'spd-sell-guarded' : ''}`} style={rarityStyle(it)}>
+                  <label className="spd-sell-pick">
+                    <input
+                      type="checkbox"
+                      checked={picked.has(it.id)}
+                      disabled={Boolean(guard)}
+                      onChange={() => toggle(it.id)}
+                      aria-label={`Select ${engine.getDisplayName(it)}`}
+                    />
+                  </label>
+                  <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>
+                  <span className="spd-row-main">
+                    <span className="spd-row-name spd-rar-name">{engine.getDisplayName(it)}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
+                    <span className="spd-row-sub">
+                      <RarityTag item={it} compact /> <VerdictTag verdict={junk && ev.verdict !== 'junk' ? 'junk' : ev.verdict} compact />
+                      {guard ? <span className="spd-guard"> 🛡 {guard}</span> : null}
+                    </span>
+                  </span>
+                  <span className="spd-row-side">
+                    <button
+                      className={`spd-chip-btn ${it.locked ? 'active' : ''}`}
+                      aria-pressed={Boolean(it.locked)}
+                      aria-label={it.locked ? 'Unlock' : 'Lock'}
+                      title={it.locked ? 'Unlock' : 'Lock: never sold, dropped or salvaged'}
+                      onClick={() => run({ type: 'item_mark', itemId: it.id, mark: 'locked', on: !it.locked }, () => engine.setItemMark(it.id, 'locked', !it.locked))}
+                    >🔒</button>
+                    <button
+                      className={`spd-chip-btn ${it.junk ? 'active' : ''}`}
+                      aria-pressed={Boolean(it.junk)}
+                      aria-label={it.junk ? 'Unmark junk' : 'Mark as junk'}
+                      title={it.junk ? 'Unmark junk' : 'Mark as junk'}
+                      disabled={Boolean(it.locked)}
+                      onClick={() => run({ type: 'item_mark', itemId: it.id, mark: 'junk', on: !it.junk }, () => engine.setItemMark(it.id, 'junk', !it.junk))}
+                    >🗑</button>
+                    <button
+                      className="spd-btn spd-sell-one"
+                      disabled={Boolean(refusal)}
+                      title={refusal ?? `Sell ${it.quantity > 1 ? 'the stack' : 'it'} for ${price}g`}
+                      onClick={() => doSell([it.id], false)}
+                    >
+                      +{price}g
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="spd-sell-footer" aria-live="polite">
+              {confirm ? (
+                <>
+                  <span>Sell {confirm.label} for <b>{confirm.total}g</b>?</span>
+                  <button className="spd-btn spd-btn-accent" onClick={() => doSell(confirm.ids, true)}>Confirm sale</button>
+                  <button className="spd-btn" onClick={() => setConfirm(null)}>Cancel</button>
+                </>
+              ) : (
+                <>
+                  <span>{picked.size ? `${picked.size} selected · +${pickedTotal}g` : 'Tick items to sell several at once.'}</span>
                   <button
-                    className="spd-btn"
-                    disabled={cursed || questItem}
-                    onClick={() => {
-                      if (onCoopCommand) onCoopCommand({ type: 'sell_item', itemId: it.id });
-                      else engine.sellInventoryItem(it.id);
-                      onRefresh();
-                    }}
+                    className="spd-btn spd-btn-accent"
+                    disabled={!picked.size || !pickedBulkOk}
+                    onClick={() => setConfirm({ ids: [...picked], total: pickedTotal, label: `${picked.size} item${picked.size === 1 ? '' : 's'}` })}
                   >
-                    Sell · +{sellPrice}g
+                    Sell selected
                   </button>
-                </div>
-              );
-            })}
-          </div>
+                </>
+              )}
+            </div>
+            <p className="spd-hint-line">Sold items wait in Buyback on this floor at the price paid. Locked, favourite, unidentified-but-promising, Legendary and possible-upgrade items are kept out of bulk sales.</p>
+          </>
         )}
       </div>
     </div>

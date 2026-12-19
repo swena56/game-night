@@ -18,6 +18,7 @@ import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
 import { botTalentScore, openTalents } from '../core/talentPaths';
 import { botRelicPick } from '../core/relics';
 import { botEdgePick } from '../core/loot';
+import { isImportantPickup, junkIds, leastUseful } from '../core/inventoryRules';
 import { isLit } from '../core/actions/delve';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
@@ -166,6 +167,17 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     opts.onStep?.(eng);
     const hero = eng.state.hero;
     const floor = eng.getFloor();
+    // inventory overhaul: a full pack is cleared of suggested junk, the way a player would (a free action)
+    if (eng.freeSlots() <= 1) {
+      const junk = junkIds(hero, eng.evalCtx);
+      if (junk.length) eng.salvageItems(junk);
+    }
+    // something worth having didn't fit: give up the least useful thing for it
+    for (const g of eng.groundItemsHere()) {
+      if (eng.freeSlots() > 0 || !isImportantPickup(hero, g, eng.evalCtx)) continue;
+      const spare = leastUseful(hero, eng.evalCtx);
+      if (spare) eng.swapGroundItem(g.id, spare.id, 'salvage');
+    }
     if (floor.depth !== depthNow) {
       depthNow = floor.depth;
       chase = null;

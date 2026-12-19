@@ -1,3 +1,5 @@
+import { canFit, isImportantPickup, leastUseful } from './inventoryRules';
+import type { EvalContext } from './itemEval';
 import {
   DIRS_4,
   DIRS_8,
@@ -639,6 +641,8 @@ function findExplorationCandidates(
     if (blacklist.has(iKey) || blacklist.has(tKey) || claimedTargets.has(iKey)) continue;
     if (occupied.has(gIdx)) continue;
     if (hero.isBot && inAvoidArea(state, gi.x, gi.y)) continue;
+    // inventory overhaul: an item that won't fit in a full pack is left where it is (walking to it again and again stalled the bot)
+    if (hero.isBot && !canFit(hero, gi.item) && !(isImportantPickup(hero, gi.item, botEvalCtx(state)) && leastUseful(hero, botEvalCtx(state)))) continue;
     // Loot courtesy (phase 5): a bot leaves an item a person is standing next to for that person
     if (
       hero.isBot &&
@@ -2782,4 +2786,9 @@ export function pickBotFreeProgression(hero: CoopHero): PlayerCommand | null {
     if (open.length) return { type: 'spend_talent', talentId: open[0] };
   }
   return null;
+}
+
+/** Identification as the co-op engine sees it, for pack decisions. */
+function botEvalCtx(state: { identifiedTemplates: string[] }): EvalContext {
+  return { known: (i) => i.identified || state.identifiedTemplates.includes(i.templateId) };
 }

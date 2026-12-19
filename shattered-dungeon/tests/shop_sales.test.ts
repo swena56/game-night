@@ -19,6 +19,8 @@ describe('merchant sales', () => {
     floor.shopItems = [{ x: hero.x, y: hero.y, item: createItemFromTemplate('longsword', 'last-stock', { identified: true }), price: 1 }];
     if (solo) solo.state.hero.gold = 100;
     else coop!.state.sharedGold = 100;
+    // inventory overhaul: a full pack refuses purchases, so this crowded hero carries the largest pack
+    hero.packSlots = 48;
     for (let i = 0; i < 30; i++) hero.inventory.push(createItemFromTemplate('longsword', `filler-${i}`, { identified: true }));
     const bought = solo ? solo.buyShopItem(0) : coop!.handlePlayerCommand('p1', { type: 'buy_shop', index: 0 }).ok;
     expect(bought).toBe(true);

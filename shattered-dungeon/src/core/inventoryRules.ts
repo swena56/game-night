@@ -1,0 +1,261 @@
+/**
+ * Backpack rules (inventory & loot overhaul), shared by the solo engine, the co-op engine, bots and the UI.
+ *
+ * - A slot-based backpack: 24 slots to start, +4 per region boss beaten and per Pack Strap bought, up to 48.
+ * - Worn gear, gold, keys, quest items and lore pages take no slot. A stack of identical consumables takes one.
+ * - Nothing the player already holds is ever destroyed by the limit: rewards, unequipping and old saves may go over
+ *   it, and then only new pickups wait on the floor until there is room.
+ * - Player marks: junk (offered for bulk sale), locked (never sold, dropped or salvaged), favourite (kept out of bulk
+ *   sale and junk suggestions).
+ * - Optional auto-salvage rules, off by default.
+ */
+import { evaluateItem, type EvalContext } from './itemEval';
+import { CLASS_TOOLS, hasRarity, itemRarity, rarityRank, type Rarity } from './itemRarity';
+import type { Hero, Item } from './types';
+
+export const PACK_BASE = 24;
+export const PACK_MAX = 48;
+export const PACK_STEP = 4;
+export const PACK_STRAP = 'pack_strap';
+
+/** Templates that never take a slot. */
+const FREE_TEMPLATES = new Set(['lore_page', 'amulet_of_yendor', 'relic_shard', PACK_STRAP]);
+
+/**
+ * Seeds and throwing items ride in the belt pouch (no slot): with ~35 kinds of consumable, a 24-slot pack filled up
+ * on floor 3 with stacks alone, and bots then starved with food on the floor (bot sims, 2026-12-19).
+ */
+export function inPouch(item: Pick<Item, 'category'>): boolean {
+  return item.category === 'seed' || item.category === 'thrown';
+}
+
+export function takesSlot(item: Item): boolean {
+  if (item.category === 'gold' || item.category === 'key') return false;
+  if (inPouch(item)) return false;
+  if (item.questId) return false;
+  return !FREE_TEMPLATES.has(item.templateId);
+}
+
+export function packCapacity(hero: Pick<Hero, 'packSlots'>): number {
+  return Math.max(PACK_BASE, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
+}
+
+export function slotsUsed(inventory: readonly Item[]): number {
+  let n = 0;
+  for (const it of inventory) if (takesSlot(it)) n++;
+  return n;
+}
+
+export function freeSlots(hero: Pick<Hero, 'packSlots' | 'inventory'>): number {
+  return packCapacity(hero) - slotsUsed(hero.inventory);
+}
+
+/** The stack this item would merge into, if any. */
+export function stackTarget(inventory: readonly Item[], item: Item): Item | undefined {
+  if (!item.stackable) return undefined;
+  return inventory.find((i) => i.templateId === item.templateId && i.keyDepth === item.keyDepth && i.stackable);
+}
+
+export function canFit(hero: Pick<Hero, 'packSlots' | 'inventory'>, item: Item): boolean {
+  return !takesSlot(item) || Boolean(stackTarget(hero.inventory, item)) || freeSlots(hero) > 0;
+}
+
+/** Grow the backpack. Returns the slots actually added (0 at the cap). */
+export function expandPack(hero: Pick<Hero, 'packSlots'>, slots = PACK_STEP): number {
+  const before = packCapacity(hero);
+  hero.packSlots = Math.min(PACK_MAX, before + slots);
+  return hero.packSlots - before;
+}
+
+/**
+ * Put an item in the backpack: stacks merge, a Pack Strap is used on the spot, everything gets an acquisition stamp.
+ * With `force` (rewards, unequipping, purchases already checked) it goes in even past the limit; otherwise a full
+ * pack refuses it and the caller leaves it where it was.
+ */
+export type AddResult = { kind: 'stacked' | 'added'; item: Item } | { kind: 'strap'; slots: number } | { kind: 'full' };
+
+export function addToPack(hero: Pick<Hero, 'packSlots' | 'inventory' | 'acquireSeq'>, item: Item, force = true): AddResult {
+  if (item.templateId === PACK_STRAP) return { kind: 'strap', slots: expandPack(hero, PACK_STEP * Math.max(1, item.quantity)) };
+  const into = stackTarget(hero.inventory, item);
+  if (into) {
+    into.quantity += item.quantity;
+    return { kind: 'stacked', item: into };
+  }
+  if (!force && !canFit(hero, item)) return { kind: 'full' };
+  hero.acquireSeq = (hero.acquireSeq ?? 0) + 1;
+  item.acquired = hero.acquireSeq;
+  hero.inventory.push(item);
+  return { kind: 'added', item };
+}
+
+/**
+ * Save migration: a run from before the backpack limit. Its pack size is what it would have earned so far (one step
+ * per region already behind it); its items all stay, even past the limit.
+ */
+export function migratePack(hero: Hero, depth: number, maxDepth = 25): void {
+  if (hero.packSlots !== undefined) return;
+  const regionsDone = maxDepth === 10 ? (depth > 10 ? 3 : depth > 6 ? 2 : depth > 3 ? 1 : 0) : Math.floor((Math.min(depth, 26) - 1) / 5);
+  hero.packSlots = Math.min(PACK_MAX, PACK_BASE + PACK_STEP * Math.max(0, regionsDone));
+  let seq = hero.acquireSeq ?? 0;
+  for (const it of hero.inventory) if (it.acquired === undefined) it.acquired = ++seq;
+  hero.acquireSeq = seq;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Marks and protection
+// ---------------------------------------------------------------------------------------------------------------
+
+export type ItemMark = 'junk' | 'locked' | 'favorite';
+
+/** Set a mark. Locking or favouriting clears junk; marking junk clears favourite (a locked item can't be junk). */
+export function setMark(item: Item, mark: ItemMark, on: boolean): boolean {
+  if (mark === 'junk') {
+    if (on && item.locked) return false;
+    item.junk = on || undefined;
+    if (on) item.favorite = undefined;
+  } else if (mark === 'locked') {
+    item.locked = on || undefined;
+    if (on) item.junk = undefined;
+  } else {
+    item.favorite = on || undefined;
+    if (on) item.junk = undefined;
+  }
+  return true;
+}
+
+/** Why the merchant won't take this one item at all, or null. */
+export function sellRefusal(item: Item): string | null {
+  if (item.questId) return 'Quest items cannot be sold.';
+  if (item.cursed && item.cursedKnown) return 'The merchant refuses visibly cursed goods.';
+  if (item.locked) return 'Locked: unlock it to sell.';
+  if (item.category === 'key' || item.templateId === 'amulet_of_yendor' || item.templateId === 'lore_page') return 'Not for sale.';
+  return null;
+}
+
+/**
+ * Why an item is kept out of bulk selling and auto-salvage, or null. On top of sellRefusal: favourites, unidentified
+ * items, class tools, Legendary and Mythic items, and anything that might be an upgrade.
+ */
+export function bulkProtection(hero: Hero, item: Item, ctx: EvalContext): string | null {
+  const refuse = sellRefusal(item);
+  if (refuse) return refuse;
+  if (item.favorite) return 'Favourite.';
+  if (CLASS_TOOLS.has(item.templateId)) return 'Class tool.';
+  if (hasRarity(item) && rarityRank(itemRarity(item)) >= 4) return `${itemRarity(item) === 'mythic' ? 'Mythic' : 'Legendary'}: sell it by hand if you mean to.`;
+  const v = evaluateItem(hero, item, ctx).verdict;
+  // unidentified items are kept unless the evaluation proved even a +3 copy would be junk
+  if (hasRarity(item) && !ctx.known(item) && v !== 'junk') return 'Unidentified: it might be valuable.';
+  if (v === 'upgrade' || v === 'potential') return 'It might be an upgrade.';
+  return null;
+}
+
+/** Junk the player marked, plus junk the evaluation suggests, minus anything protected. */
+export function isSuggestedJunk(hero: Hero, item: Item, ctx: EvalContext): boolean {
+  if (item.locked || item.favorite) return false;
+  return evaluateItem(hero, item, ctx).verdict === 'junk';
+}
+
+export function junkIds(hero: Hero, ctx: EvalContext, which: 'marked' | 'suggested' | 'all' = 'all'): string[] {
+  return hero.inventory
+    .filter((it) => {
+      if (bulkProtection(hero, it, ctx)) return false;
+      const marked = Boolean(it.junk);
+      const suggested = isSuggestedJunk(hero, it, ctx);
+      return which === 'marked' ? marked : which === 'suggested' ? suggested : marked || suggested;
+    })
+    .map((it) => it.id);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Salvage
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Merchant price for one unit (unchanged from the old shop rule, so old saves sell the same). */
+export function unitSalePrice(item: Item): number {
+  return Math.max(5, Math.round((item.value + item.level * 25) * 0.5));
+}
+
+/** Breaking an item down anywhere gives 40% of what a merchant pays, for the whole stack. */
+export function salvageValue(item: Item): number {
+  return Math.max(1, Math.round(unitSalePrice(item) * 0.4)) * Math.max(1, item.quantity);
+}
+
+export function salvageRefusal(item: Item): string | null {
+  if (item.locked) return 'Locked: unlock it to salvage.';
+  if (item.questId || item.category === 'key' || item.templateId === 'amulet_of_yendor' || item.templateId === 'lore_page') return 'This cannot be salvaged.';
+  if (CLASS_TOOLS.has(item.templateId)) return 'Your class tool cannot be salvaged.';
+  return null;
+}
+
+export interface AutoSalvageRules {
+  enabled: boolean;
+  /** salvage only at or below this tier */
+  maxRarity: Extract<Rarity, 'common' | 'uncommon' | 'rare'>;
+  /** spare copies (the evaluation's duplicate junk) */
+  duplicates: boolean;
+  /** plain weaker gear (the evaluation's junk) */
+  inferior: boolean;
+}
+
+export const DEFAULT_AUTO_SALVAGE: AutoSalvageRules = { enabled: false, maxRarity: 'common', duplicates: true, inferior: true };
+
+/** Would the hero's auto-salvage rules break this pickup down? Never for protected or unidentified items. */
+export function autoSalvageMatches(hero: Hero, item: Item, ctx: EvalContext): boolean {
+  const rules = hero.autoSalvage;
+  if (!rules?.enabled || !hasRarity(item) || salvageRefusal(item)) return false;
+  if (rarityRank(itemRarity(item)) > rarityRank(rules.maxRarity)) return false;
+  if (bulkProtection(hero, item, ctx)) return false;
+  const ev = evaluateItem(hero, item, ctx);
+  if (ev.verdict !== 'junk') return false;
+  const dup = ev.reasons.some((r) => /copy|copies/i.test(r));
+  return dup ? rules.duplicates : rules.inferior;
+}
+
+export function sanitizeAutoSalvage(raw: unknown): AutoSalvageRules {
+  const r = (raw ?? {}) as Partial<AutoSalvageRules>;
+  return {
+    enabled: r.enabled === true,
+    maxRarity: r.maxRarity === 'uncommon' || r.maxRarity === 'rare' ? r.maxRarity : 'common',
+    duplicates: r.duplicates !== false,
+    inferior: r.inferior !== false,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Making room
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Supplies a delver should never give up to make room. */
+const ESSENTIAL = new Set(['potion_healing', 'potion_strength', 'scroll_upgrade', 'scroll_identify', 'oil_flask', 'oil_flask_large']);
+
+/** True for items worth taking over the least useful thing in a full pack. */
+export function isImportantPickup(hero: Hero, item: Item, ctx: EvalContext): boolean {
+  if (ESSENTIAL.has(item.templateId) || item.category === 'food' || item.category === 'fuel') return true;
+  if (!hasRarity(item)) return false;
+  // a wand is a ranged answer to a fight: worth a slot unless it's a spare third copy
+  if (item.category === 'wand') return hero.inventory.filter((i) => i.templateId === item.templateId).length < 2;
+  const v = evaluateItem(hero, item, ctx).verdict;
+  return v === 'upgrade' || v === 'potential' || v === 'unique' || rarityRank(itemRarity(item)) >= 2;
+}
+
+/**
+ * The carried item a full pack can best spare: marked or suggested junk first, then plain weaker gear, then the
+ * cheapest non-essential stack. Never locked, favourite, quest or class items. Null when nothing can go.
+ */
+export function leastUseful(hero: Hero, ctx: EvalContext, except?: string): Item | null {
+  let best: Item | null = null;
+  let bestScore = Infinity;
+  for (const it of hero.inventory) {
+    if (it.id === except || !takesSlot(it) || it.locked || it.favorite || salvageRefusal(it)) continue;
+    if (ESSENTIAL.has(it.templateId) || it.category === 'food' || it.category === 'fuel') continue;
+    const v = hasRarity(it) ? evaluateItem(hero, it, ctx).verdict : 'none';
+    if (v === 'upgrade' || v === 'potential' || v === 'unique') continue;
+    const tier = it.junk || v === 'junk' ? 0 : v === 'inferior' ? 1 : v === 'none' ? 2 : 3;
+    const score = tier * 100000 + unitSalePrice(it) * Math.max(1, it.quantity);
+    if (score < bestScore) {
+      bestScore = score;
+      best = it;
+    }
+  }
+  return best;
+}

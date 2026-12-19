@@ -79,6 +79,13 @@ export type PlayerCommand =
   | { type: 'brew_recipe'; recipeId: string }
   | { type: 'buy_shop'; index: number }
   | { type: 'sell_item'; itemId: string }
+  /** Inventory overhaul (merchant.ts / inventoryRules.ts): whole stacks, all or nothing. */
+  | { type: 'sell_items'; itemIds: string[]; bulk?: boolean }
+  | { type: 'buyback'; itemId: string }
+  | { type: 'salvage_items'; itemIds: string[] }
+  | { type: 'item_mark'; itemId: string; mark: 'junk' | 'locked' | 'favorite'; on: boolean }
+  | { type: 'auto_salvage'; rules: import('./inventoryRules').AutoSalvageRules }
+  | { type: 'swap_ground'; groundItemId: string; dropItemId: string; mode?: 'drop' | 'salvage' }
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: string }

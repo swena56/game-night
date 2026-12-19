@@ -1,0 +1,185 @@
+/**
+ * Inventory overhaul UI pieces shared by the backpack and the merchant: rarity and verdict tags (each readable
+ * without colour: a shape glyph and a word), the comparison table, the auto-salvage rules panel, and the view memory
+ * that keeps filters, sort, selection and scroll position while the bag is closed and reopened.
+ */
+import React from 'react';
+import { AFFIX_BY_ID, hasRarity, itemRarity, RARITY_DEFS, type Rarity } from '../core/itemRarity';
+import { VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
+import { DEFAULT_AUTO_SALVAGE, type AutoSalvageRules } from '../core/inventoryRules';
+import type { Item } from '../core/types';
+
+export type InvCategory = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
+export type InvQuick = 'none' | 'upgrades' | 'junk' | 'enchanted' | 'usable';
+export type InvSort = 'category' | 'rarity' | 'value' | 'useful' | 'strength' | 'newest' | 'name';
+export type InvView = 'grid' | 'list';
+
+export interface InvMemory {
+  category: InvCategory;
+  quick: InvQuick;
+  rarity: Rarity | 'any';
+  sort: InvSort;
+  view: InvView;
+  search: string;
+  equipOpen: boolean;
+  scrollTop: number;
+  selectedId: string | null;
+}
+
+const PREF_KEY = 'spd_inv_view_v1';
+
+function loadPrefs(): Partial<InvMemory> {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PREF_KEY) : null;
+    if (!raw) return {};
+    const p = JSON.parse(raw) as Partial<InvMemory>;
+    return {
+      view: p.view === 'list' ? 'list' : 'grid',
+      sort: (['category', 'rarity', 'value', 'useful', 'strength', 'newest', 'name'] as const).includes(p.sort as InvSort) ? p.sort : 'category',
+      equipOpen: p.equipOpen !== false,
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Lives for the page session: closing and reopening the bag (or selling) keeps the view where it was. */
+export const invMemory: InvMemory = {
+  category: 'all',
+  quick: 'none',
+  rarity: 'any',
+  sort: 'category',
+  view: 'grid',
+  search: '',
+  equipOpen: true,
+  scrollTop: 0,
+  selectedId: null,
+  ...loadPrefs(),
+};
+
+export function rememberInv(patch: Partial<InvMemory>): void {
+  Object.assign(invMemory, patch);
+  if ('view' in patch || 'sort' in patch || 'equipOpen' in patch) {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({ view: invMemory.view, sort: invMemory.sort, equipOpen: invMemory.equipOpen }));
+    } catch {
+      /* private mode */
+    }
+  }
+}
+
+export function rarityOf(item: Item): Rarity | null {
+  return hasRarity(item) ? itemRarity(item) : null;
+}
+
+/** CSS custom property for an item's tier colour (border, name). */
+export function rarityStyle(item: Item): React.CSSProperties {
+  const r = rarityOf(item);
+  return r ? ({ '--rar': RARITY_DEFS[r].color } as React.CSSProperties) : {};
+}
+
+export const RarityTag: React.FC<{ item: Item; compact?: boolean }> = ({ item, compact }) => {
+  const r = rarityOf(item);
+  if (!r) return null;
+  const def = RARITY_DEFS[r];
+  return (
+    <span className={`spd-rar-tag spd-rar-${r}`} style={{ '--rar': def.color } as React.CSSProperties} title={`${def.name}: ${def.blurb}`}>
+      <span aria-hidden="true">{def.glyph}</span>
+      {compact ? <span className="spd-sr-only">{def.name}</span> : ` ${def.name}`}
+    </span>
+  );
+};
+
+export const VerdictTag: React.FC<{ verdict: Verdict; compact?: boolean }> = ({ verdict, compact }) => {
+  const meta = VERDICT_META[verdict];
+  if (verdict === 'none') return null;
+  return (
+    <span className={`spd-verdict spd-verdict-${meta.tone}`} title={meta.label}>
+      <span aria-hidden="true">{meta.glyph}</span>
+      {compact ? <span className="spd-sr-only">{meta.label}</span> : ` ${meta.label}`}
+    </span>
+  );
+};
+
+/** Side-by-side numbers against what is worn, with ▲ / ▼ so the direction reads without colour. */
+export const ComparisonTable: React.FC<{ ev: ItemEvaluation; wornName?: string }> = ({ ev, wornName }) => {
+  if (!ev.deltas.length) return null;
+  const hasVs = ev.deltas.some((d) => d.vs !== undefined);
+  return (
+    <table className="spd-compare">
+      <thead>
+        <tr>
+          <th scope="col"><span className="spd-sr-only">Stat</span></th>
+          <th scope="col">This</th>
+          {hasVs && <th scope="col">{wornName ? `Worn: ${wornName}` : 'Worn'}</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {ev.deltas.map((d) => (
+          <tr key={d.key}>
+            <th scope="row">{d.label}</th>
+            <td className={d.dir > 0 ? 'spd-cmp-up' : d.dir < 0 ? 'spd-cmp-down' : ''}>
+              {d.value}
+              {d.dir > 0 && <span aria-label=" better"> ▲</span>}
+              {d.dir < 0 && <span aria-label=" worse"> ▼</span>}
+            </td>
+            {hasVs && <td className="spd-cmp-vs">{d.vs ?? '—'}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+};
+
+/** The item's rolled properties, or a hint of how many are hidden. */
+export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, known }) => {
+  const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter(Boolean);
+  if (!affixes.length) return null;
+  if (!known) {
+    return (
+      <div className="spd-affix-list spd-affix-hidden">
+        <span aria-hidden="true">?</span> {affixes.length} hidden propert{affixes.length === 1 ? 'y' : 'ies'}: identify it to read {affixes.length === 1 ? 'it' : 'them'}.
+      </div>
+    );
+  }
+  return (
+    <ul className="spd-affix-list">
+      {affixes.map((a) => (
+        <li key={a!.id} className={`spd-affix spd-affix-${a!.tier}`}>
+          <span aria-hidden="true">{a!.icon}</span> <b>{a!.name}</b>
+          {a!.id === 'awakening' && item.awakened ? ` (${item.awakened}/3)` : ''}: {a!.text}
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+export const AutoSalvagePanel: React.FC<{ rules: AutoSalvageRules | undefined; onChange: (next: AutoSalvageRules) => void }> = ({ rules, onChange }) => {
+  const r = rules ?? DEFAULT_AUTO_SALVAGE;
+  const set = (patch: Partial<AutoSalvageRules>) => onChange({ ...r, ...patch });
+  return (
+    <fieldset className="spd-autosalvage">
+      <legend>Auto-salvage pickups</legend>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> On
+      </label>
+      <label className="spd-inline-field">
+        Up to
+        <select value={r.maxRarity} disabled={!r.enabled} onChange={(e) => set({ maxRarity: e.target.value as AutoSalvageRules['maxRarity'] })}>
+          <option value="common">Common</option>
+          <option value="uncommon">Uncommon</option>
+          <option value="rare">Rare</option>
+        </select>
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.duplicates} disabled={!r.enabled} onChange={(e) => set({ duplicates: e.target.checked })} /> Spare copies
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.inferior} disabled={!r.enabled} onChange={(e) => set({ inferior: e.target.checked })} /> Weaker gear
+      </label>
+      <p className="spd-hint-line">
+        Only suggested junk is broken down, for 40% of its sale price. Locked, favourite, unidentified-but-promising and possible-upgrade items are never touched.
+      </p>
+    </fieldset>
+  );
+};

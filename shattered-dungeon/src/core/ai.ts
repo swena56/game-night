@@ -814,8 +814,9 @@ export function runEnemyTurn(
     });
 
     if (!outcome.hit) {
-      cb.addLog(`You dodged ${enemy.name}'s attack.`, 'info');
+      cb.addLog(outcome.note === 'wraithweave' ? `👻 ${enemy.name}'s blow passes through your Wraithweave.` : `You dodged ${enemy.name}'s attack.`, 'info');
     } else {
+      if (outcome.note === 'undying') cb.addLog(`💀 Undying! Your armor holds back ${enemy.name}'s killing blow.`, 'positive');
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
         // round 2: Thorned Vow bites back

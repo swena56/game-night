@@ -1,6 +1,7 @@
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
+import { armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
 import { getTile } from './fov';
@@ -285,6 +286,15 @@ export function resolveHeroAttack(
     else if (fam === 'sword' && hero.riposte) raw = Math.round(raw * 1.2);
   }
   if (!opts.thrownItem) hero.riposte = false;
+  // inventory overhaul: rarity affixes (Executioner, Giantslayer, Cruel, Kingsbane; Starfall doubles one hit in five)
+  let starfall = false;
+  if (!opts.thrownItem && weapon?.affixes?.length) {
+    raw = Math.round(raw * weaponAffixMult(weapon, enemy));
+    if (hasAffix(weapon, 'starfall') && rng.chance(0.2)) {
+      raw *= 2;
+      starfall = true;
+    }
+  }
   let finalDmg = Math.max(0, raw - drRoll);
 
   // Slime heavy-hit cap (classic mechanic: slimes resist huge single hits)
@@ -341,7 +351,15 @@ export function resolveHeroAttack(
     note = 'shocking';
   }
 
-  const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit;
+  // Bloodsong: every hit heals a share of the damage
+  const life = opts.thrownItem ? 0 : weaponLifeShare(weapon);
+  if (life > 0 && finalDmg > 0) {
+    const heal = Math.max(1, Math.round(finalDmg * life));
+    vampiricHeal += heal;
+    if (!note) note = `bloodsong +${heal}`;
+  }
+  if (starfall && !note) note = 'starfall';
+  const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit || starfall;
   return {
     hit: true,
     surprise: opts.surprise,
@@ -379,6 +397,7 @@ export function resolveEnemyAttack(
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
   def *= relicDodgeMult(hero, effectiveStance(hero)); // round 2: Moth Wing
+  def *= armorDodgeMult(hero.equipment.armor); // inventory overhaul: Deflecting
   if (getArmorTrait(hero.equipment.armor) === 'evasive' && opts.floor) {
     // +1 evasion per open tile around the hero (#2585 item 7): strong in rooms, weak in corridors
     const f = opts.floor;
@@ -457,6 +476,15 @@ export function resolveEnemyAttack(
   }
   dmg = Math.round(dmg * relicTakenMult(hero, effectiveStance(hero))); // round 2: Moth Wing
   if (graze) dmg = hasEdge(hero.equipment.armor, 'warded') ? 0 : Math.round(dmg * GRAZE_SHARE); // round 2: Warded
+  // inventory overhaul: armour affixes
+  const armor = hero.equipment.armor;
+  if (armor?.affixes?.length && dmg > 0) {
+    if (hasAffix(armor, 'wraithweave') && !graze && rng.chance(0.125)) {
+      return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0, note: 'wraithweave' };
+    }
+    dmg = Math.round(dmg * armorTakenMult(armor, hero, isSmash || Boolean(enemy.isElite || enemy.isBoss)));
+    if (hasAffix(armor, 'bulwark')) dmg = Math.max(1, dmg - 2);
+  }
 
   // Absorb with Vanguard Aegis Sigil shield first
   let blockedByShield = 0;
@@ -466,9 +494,17 @@ export function resolveEnemyAttack(
     dmg -= blockedByShield;
   }
 
-  if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: 'graze' };
+  // Undying armour: once per floor, a killing blow leaves the wearer at 1 health
+  let undying = false;
+  if (dmg >= hero.hp && hero.hp > 1 && hasAffix(armor, 'undying') && opts.floor && hero.undyingFloor !== opts.floor.depth) {
+    hero.undyingFloor = opts.floor.depth;
+    dmg = hero.hp - 1;
+    undying = true;
+  }
 
-  let note: string | undefined;
+  if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: undying ? 'undying' : 'graze' };
+
+  let note: string | undefined = undying ? 'undying' : undefined;
   // Enemy on-hit special effects
   if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
     applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);
