@@ -43,6 +43,8 @@ describe('selective metal reflections', () => {
     expect(resolveGraphicsSettings('low', {}, desktop).reflections).toBe(false);
     expect(resolveGraphicsSettings('medium', {}, desktop).reflections).toBe(true);
     expect(resolveGraphicsSettings('ultra', { reflections: false }, desktop).reflections).toBe(false);
+    expect(resolveGraphicsSettings('high', {}, { ...desktop, mobile: true }).reflections).toBe(false);
+    expect(resolveGraphicsSettings('high', { reflections: true }, { ...desktop, mobile: true }).reflections).toBe(true);
     expect(sanitizeGraphicsOverrides({ reflections: 'yes' })).toEqual({});
   });
 

@@ -70,7 +70,9 @@ export function resolveGraphicsSettings(quality: GraphicsQuality, input: unknown
     postSamples: postProcessing && !device.mobile ? Math.min(requestedSamples, device.maxSamples) : 0,
     atmosphere: overrides.atmosphere ?? true,
     ambientOcclusion: overrides.ambientOcclusion ?? true,
-    reflections: overrides.reflections ?? quality !== 'low',
+    // Off by default on phones: the environment needs PMREM half-float render passes and extra shader variants,
+    // the newest GPU work in the renderer, and Android reports of WebGL context loss followed it (2026-12-19).
+    reflections: overrides.reflections ?? (quality !== 'low' && !device.mobile),
     modelDetail: overrides.modelDetail ?? (quality === 'ultra' ? 'full' : 'adaptive'),
   };
 }

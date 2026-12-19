@@ -559,6 +559,7 @@ export class DungeonRenderer {
     const mobileGpu = isMobileGpu();
     this.renderer = new THREE.WebGLRenderer({ antialias: !mobileGpu, powerPreference: 'high-performance' });
     this.lightOcclusion = new PointLightOcclusion(this.renderer, this.scene, (material) => this.metalReflections.apply(material));
+    try { this.gpuName(); } catch { /* reported as '' */ }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileGpu ? 1 : 2));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
@@ -5096,6 +5097,18 @@ export class DungeonRenderer {
   private contextLostTimer = 0;
   private onContextLost = (e: Event): void => {
     e.preventDefault();
+    // A GPU crash has no stack trace: record what the view was doing. No GL calls here (the context is gone);
+    // renderer.info, the scene graph and cached strings are CPU-side.
+    try {
+      const info = this.renderer.info;
+      console.error('[torchworn] WebGL context lost', JSON.stringify({
+        quality: this.gfxQuality, overrides: this.graphicsOverrides, gpu: this.gpuNameCached, elapsed: Math.round(this.elapsed),
+        programs: info.programs?.length ?? 0, textures: info.memory.textures, geometries: info.memory.geometries,
+        calls: info.render.calls, triangles: info.render.triangles, particles: this.pool.live, lodCulled: this.lodCulled,
+        floor: this.engine.getFloor().depth, events: this.recentEvents,
+        memory: estimateResourceMemory(this.scene),
+      }));
+    } catch { /* diagnostics must never block recovery */ }
     this.contextLost = true;
     this.gpuTimer?.dispose();
     this.gpuTimer = null;
@@ -5189,11 +5202,14 @@ export class DungeonRenderer {
     return results;
   }
 
+  private gpuNameCached = '';
   /** Unmasked WebGL renderer string for benchmark reports, when the browser exposes it. */
   public gpuName(): string {
+    if (this.gpuNameCached || this.contextLost) return this.gpuNameCached;
     const gl = this.renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    this.gpuNameCached = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return this.gpuNameCached;
   }
 
   /** Moves sub-pixel model parts off the render layer; never touches `visible` (modelLod.ts). */
@@ -5326,8 +5342,12 @@ export class DungeonRenderer {
   private frameErrorTimes: number[] = [];
   private recoverySteps = 0;
   private lastFrameErrorAt = 0;
+  /** Last few event types and when they arrived, for the context-loss report (GPU crashes leave no stack). */
+  private recentEvents: string[] = [];
   private onSimEvent = (ev: SimEvent): void => {
     if (this.crashed) return;
+    this.recentEvents.push(`${ev.type}@${Math.round(this.elapsed * 10) / 10}`);
+    if (this.recentEvents.length > 12) this.recentEvents.shift();
     try {
       this.handleSimEvent(ev);
     } catch (err) {
