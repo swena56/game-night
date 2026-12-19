@@ -1,0 +1,149 @@
+{
+  "visibleFloorTiles": 20,
+  "hiddenY": -10,
+  "stats": {
+    "fps": 1,
+    "cpuMs": 2,
+    "gpuMs": 876.1305448571429,
+    "gpuTimingSupported": true,
+    "browserFps": 1,
+    "p95Ms": 1733.3,
+    "avgMs": 1733.3,
+    "resolution": "1276×796",
+    "lights": 7,
+    "shadowLights": 0,
+    "particles": 2,
+    "calls": 89,
+    "triangles": 219439,
+    "programs": 26,
+    "geometries": 70,
+    "textures": 23,
+    "idle": false,
+    "props": {
+      "built": 3,
+      "kept": 0,
+      "removed": 0
+    },
+    "quality": "high"
+  },
+  "ambientOcclusion": {
+    "changedPixels": 9808,
+    "totalChannelDelta": 107421
+  },
+  "presets": [
+    {
+      "quality": "low",
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 2,
+      "particles": 150,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "medium",
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 4,
+      "particles": 400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "high",
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 6,
+      "particles": 1000,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "ultra",
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 8,
+      "particles": 1400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    }
+  ],
+  "occlusion": {
+    "actorClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "actorOpen": [
+      146,
+      43,
+      4,
+      255
+    ],
+    "floorClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "floorOpen": [
+      146,
+      43,
+      4,
+      255
+    ],
+    "bounceClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "bounceOpen": [
+      80,
+      26,
+      8,
+      255
+    ],
+    "torchClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "torchOpen": [
+      128,
+      41,
+      5,
+      255
+    ],
+    "secondaryRenderer": [
+      116,
+      116,
+      116,
+      255
+    ]
+  },
+  "torchVisibility": {
+    "count": 12,
+    "slotIntensity": 0,
+    "assignedTorch": -1,
+    "bakedNonzero": false,
+    "visibleFlames": 0
+  },
+  "advancedSettings": {
+    "pixelRatio": 0.5,
+    "particles": 150,
+    "torches": 0,
+    "atmosphere": false,
+    "heroLightPresent": true,
+    "ambientOcclusion": 0,
+    "overrides": {
+      "resolutionScale": 0.5,
+      "particleQuality": "low",
+      "torchBudget": 0,
+      "atmosphere": false,
+      "ambientOcclusion": false
+    }
+  }
+}

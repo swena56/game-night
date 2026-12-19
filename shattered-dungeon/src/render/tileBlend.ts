@@ -36,12 +36,13 @@ export function clearTileLightmap(lm: TileLightmap): void {
   lm.set.fill(0);
 }
 
-export function writeTileLight(lm: TileLightmap, idx: number, c: THREE.Color): void {
+export function writeTileLight(lm: TileLightmap, idx: number, c: THREE.Color, waterDepth = 0): void {
   const o = idx * 4;
   lm.data[o] = Math.max(0, Math.min(255, Math.round((c.r / TILE_LIGHT_SCALE) * 255)));
   lm.data[o + 1] = Math.max(0, Math.min(255, Math.round((c.g / TILE_LIGHT_SCALE) * 255)));
   lm.data[o + 2] = Math.max(0, Math.min(255, Math.round((c.b / TILE_LIGHT_SCALE) * 255)));
-  lm.data[o + 3] = 255;
+  // Alpha carries last-seen water depth; RGB remains the linear light map.
+  lm.data[o + 3] = Math.round(Math.max(0, Math.min(1, waterDepth)) * 255);
   lm.set[idx] = 1;
 }
 
@@ -55,7 +56,7 @@ export function finishTileLightmap(lm: TileLightmap): void {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
       if (set[i]) continue;
-      let r = 0, g = 0, b = 0, n = 0;
+      let r = 0, g = 0, b = 0, a = 0, n = 0;
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           const nx = x + dx;
@@ -66,6 +67,7 @@ export function finishTileLightmap(lm: TileLightmap): void {
           r += data[j * 4];
           g += data[j * 4 + 1];
           b += data[j * 4 + 2];
+          a += data[j * 4 + 3];
           n++;
         }
       }
@@ -74,10 +76,10 @@ export function finishTileLightmap(lm: TileLightmap): void {
         data[o] = Math.round(r / n);
         data[o + 1] = Math.round(g / n);
         data[o + 2] = Math.round(b / n);
+        data[o + 3] = Math.round(a / n);
       } else {
-        data[o] = data[o + 1] = data[o + 2] = 0;
+        data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0;
       }
-      data[o + 3] = 255;
     }
   }
   lm.texture.needsUpdate = true;
@@ -94,11 +96,16 @@ export function readTileLight(lm: TileLightmap, idx: number): [number, number, n
  * Patch a lit, instanced material so its diffuse colour is multiplied by the tile lightmap sampled at the fragment's
  * world XZ (tile centres sit on texel centres, so light interpolates across tile borders instead of stepping).
  */
-export function applyTileLightmap(mat: THREE.Material, uniforms: { uTileLight: { value: THREE.Texture | null }; uTileSize: { value: THREE.Vector2 } }): void {
+export function applyTileLightmap(mat: THREE.Material, uniforms: { uTileLight: { value: THREE.Texture | null }; uTileSize: { value: THREE.Vector2 } },
+  wallOcclusion?: { uWallOcclusion: { value: THREE.Texture | null }; uWallOcclusionStrength: { value: number } }): void {
   mat.userData.tileLight = true;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTileLight = uniforms.uTileLight;
     shader.uniforms.uTileSize = uniforms.uTileSize;
+    if (wallOcclusion) {
+      shader.uniforms.uWallOcclusion = wallOcclusion.uWallOcclusion;
+      shader.uniforms.uWallOcclusionStrength = wallOcclusion.uWallOcclusionStrength;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec2 uTileSize;\nvarying vec2 vTileUv;')
       .replace(
@@ -119,8 +126,27 @@ export function applyTileLightmap(mat: THREE.Material, uniforms: { uTileLight: {
         '#include <color_fragment>',
         `#include <color_fragment>\n  diffuseColor.rgb *= texture2D(uTileLight, vTileUv).rgb * ${TILE_LIGHT_SCALE.toFixed(1)};`
       );
+    if (wallOcclusion) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform sampler2D uWallOcclusion;
+          uniform float uWallOcclusionStrength;
+          uniform vec2 uTileSize;`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+          if (uWallOcclusionStrength > 0.0) {
+            vec2 wallAoWorld = vTileUv * uTileSize - 0.5;
+            vec2 wallAoCell = floor(wallAoWorld + 0.5);
+            vec2 wallAoLocal = fract(wallAoWorld + 0.5);
+            vec4 wallAoEdges = texture2D(uWallOcclusion, (wallAoCell + 0.5) / uTileSize);
+            vec4 wallAoFalloff = 1.0 - smoothstep(vec4(0.0), vec4(0.28),
+              vec4(wallAoLocal.x, 1.0 - wallAoLocal.x, wallAoLocal.y, 1.0 - wallAoLocal.y));
+            float wallAo = max(max(wallAoEdges.r * wallAoFalloff.r, wallAoEdges.g * wallAoFalloff.g),
+                               max(wallAoEdges.b * wallAoFalloff.b, wallAoEdges.a * wallAoFalloff.a));
+            reflectedLight.indirectDiffuse *= 1.0 - wallAo * uWallOcclusionStrength;
+          }`);
+    }
   };
-  mat.customProgramCacheKey = () => 'tileLight';
+  mat.customProgramCacheKey = () => wallOcclusion ? 'tileLight-wallAO-v1' : 'tileLight';
 }
 
 /**

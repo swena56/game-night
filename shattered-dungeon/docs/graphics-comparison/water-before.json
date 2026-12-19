@@ -1,0 +1,20 @@
+{
+  "waterTiles": 20,
+  "hiddenY": -10,
+  "stats": {
+    "fps": 2,
+    "cpuMs": 379.9,
+    "calls": 92,
+    "triangles": 213009,
+    "programs": 27,
+    "geometries": 73,
+    "textures": 22,
+    "idle": false,
+    "props": {
+      "built": 4,
+      "kept": 0,
+      "removed": 0
+    },
+    "quality": "high"
+  }
+}

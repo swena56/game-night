@@ -234,6 +234,13 @@ for (const o of objs) {
 
 // Navigation (sets, pages) and fit-to-width, for the copy Game Night serves at /model-gallery/.
 const nav = document.getElementById('nav')!;
+// The gameplay-pipeline lab is served by Vite; the static gallery can also be hosted without a dev server.
+if (location.pathname.startsWith('/dev/')) {
+  const lab = document.createElement('a');
+  lab.href = `/dev/graphics-lab.html${q.get('debug') === '1' ? '?debug=1' : ''}`;
+  lab.textContent = 'Gameplay graphics lab';
+  nav.appendChild(lab);
+}
 const link = (label: string, params: Record<string, string | number | null>, cls = '') => {
   const u = new URLSearchParams(q);
   for (const [k, v] of Object.entries(params)) if (v === null) u.delete(k); else u.set(k, String(v));

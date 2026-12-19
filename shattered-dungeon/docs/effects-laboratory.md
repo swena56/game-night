@@ -21,3 +21,5 @@ The renderer gates effect events, projectile paths and delayed combat contacts a
 The competitive server also filters events involving hidden rival heroes and anonymizes a hidden attacker when an allied defender needs combat feedback. Source-less cosmetic events emitted during competitive hero actions carry a private, emission-time audience snapshot; it is removed before delivery. Events emitted outside those scopes still need a complete event-schema and visibility audit.
 
 Persistent status markers show up to four distinct conditions per actor, prioritizing harmful ones. Additional simultaneous conditions are omitted from the marker set.
+
+The Vite-only [gameplay graphics lab](render-profile.md#advanced-settings-and-gameplay-graphics-lab) can also emit these recipes into the actual dungeon renderer and compare captures with its lighting, visibility, water and post-processing. The gallery remains the more detailed standalone recipe and model inspector.

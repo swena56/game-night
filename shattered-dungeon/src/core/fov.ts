@@ -1,4 +1,4 @@
-import { TileType, type DungeonFloor } from './types';
+import { TileType, type DungeonFloor, type TileCell } from './types';
 
 export function isOpaque(tile: TileType): boolean {
   return (
@@ -107,7 +107,7 @@ export function computeFOV(
  * The tiles a point at (originX, originY) can see within `radius`, by the same rules as vision, without touching the
  * floor's visible/explored flags. The renderer uses it to keep light from passing through walls (#2584).
  */
-export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number): Set<number> {
+export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean = (cell) => isOpaque(cell.type)): Set<number> {
   const visible = new Set<number>();
   const r2 = radius * radius;
 
@@ -148,7 +148,7 @@ export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: n
         }
 
         const cell = floor.tiles[mapY * floor.width + mapX];
-        const opaque = isOpaque(cell.type);
+        const opaque = blocks(cell, mapX, mapY);
 
         if (blocked) {
           if (opaque) {

@@ -3,6 +3,8 @@ import { ALT_KITS, cleanUnlockList, emptyHearth, UNLOCK_BY_ID, type HearthSave }
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
 import type { GameState, HeroClass, Item } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
+import type { GraphicsOverrides, GraphicsQuality } from '../render/graphicsQuality';
+import { isMobileGpu } from '../render/mobileGpu';
 
 export interface RunRecord {
   id: string;
@@ -209,7 +211,8 @@ export async function loadRunHistory(): Promise<RunRecord[]> {
 }
 
 export interface UserPreferences {
-  gfxQuality: 'low' | 'medium' | 'high';
+  gfxQuality: GraphicsQuality;
+  graphicsOverrides?: GraphicsOverrides;
   animMode: 'normal' | 'fast' | 'instant';
   sfxVolume: number;
   musicVolume: number;
@@ -275,13 +278,12 @@ export function loadPrefs(): UserPreferences {
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const defaults = { ...DEFAULT_PREFS, gfxQuality: isMobileGpu() ? 'medium' as const : DEFAULT_PREFS.gfxQuality, reduceMotion: sysReduce };
   try {
     const raw = localStorage.getItem('spd_prefs');
-    return raw
-      ? { ...DEFAULT_PREFS, reduceMotion: sysReduce, ...(JSON.parse(raw) as Partial<UserPreferences>) }
-      : { ...DEFAULT_PREFS, reduceMotion: sysReduce };
+    return raw ? { ...defaults, ...(JSON.parse(raw) as Partial<UserPreferences>) } : defaults;
   } catch {
-    return { ...DEFAULT_PREFS, reduceMotion: sysReduce };
+    return defaults;
   }
 }
 

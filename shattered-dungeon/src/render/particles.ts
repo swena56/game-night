@@ -212,8 +212,23 @@ export class ParticlePool {
     this.material.uniforms.uScale.value = pixelsPerUnit;
   }
 
-  clear(): void {
-    this.alpha.fill(0, this.staticCount);
+  /** Remove hidden particles immediately, including persistent motes, before any out-of-band render. */
+  cullInvisible(floor: { width: number; height: number; tiles: readonly { visible: boolean }[] }): void {
+    let changed = false;
+    for (let i = 0; i < this.cap; i++) {
+      if (this.alpha[i] <= 0) continue;
+      const x = Math.round(this.pos[i * 3]), z = Math.round(this.pos[i * 3 + 2]);
+      if (x < 0 || z < 0 || x >= floor.width || z >= floor.height || !floor.tiles[z * floor.width + x]?.visible) {
+        this.alpha[i] = 0;
+        changed = true;
+      }
+    }
+    if (changed) (this.geo.getAttribute('alpha') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  clear(all = false): void {
+    this.alpha.fill(0, all ? 0 : this.staticCount);
+    (this.geo.getAttribute('alpha') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   dispose(): void {
@@ -223,4 +238,4 @@ export class ParticlePool {
 }
 
 /** Per-preset caps from the report. */
-export const PARTICLE_CAP = { low: 150, medium: 400, high: 1000 } as const;
+export const PARTICLE_CAP = { low: 150, medium: 400, high: 1000, ultra: 1400 } as const;

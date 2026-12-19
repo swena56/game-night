@@ -11,6 +11,7 @@ import { COLOR_VISION_MODES } from './colorVision';
 import React, { useEffect, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { getHeroPreviewUrl } from '../render/itemThumbnails';
+import { sanitizeGraphicsOverrides, type GraphicsOverrides } from '../render/graphicsQuality';
 import type { GameEngine } from '../core/engine';
 import type { ChallengeId, EnemyKind, HeroClass, Item } from '../core/types';
 import type { CoopGameState, PlayerCommand } from '../core/coopTypes';
@@ -2028,6 +2029,28 @@ export const SettingsModal: React.FC<{
     onChange({ ...prefs, [k]: v });
   };
   const [confirmReset, setConfirmReset] = useState(false);
+  const graphicsOverrides = sanitizeGraphicsOverrides(prefs.graphicsOverrides);
+  const setGraphicsOverride = (key: keyof GraphicsOverrides, raw: string) => {
+    const next: Record<string, unknown> = { ...graphicsOverrides };
+    if (raw === 'auto') delete next[key];
+    else if (raw === 'true' || raw === 'false') next[key] = raw === 'true';
+    else if (key === 'particleQuality' || key === 'textureDetail') next[key] = raw;
+    else next[key] = Number(raw);
+    onChange({ ...prefs, graphicsOverrides: sanitizeGraphicsOverrides(next) });
+  };
+  const graphicsFields: { key: keyof GraphicsOverrides; label: string; options: [string, string][] }[] = [
+    { key: 'resolutionScale', label: 'Render resolution', options: [['0.5', '50%'], ['0.75', '75%'], ['1', '100%']] },
+    { key: 'pixelRatio', label: 'Pixel ratio limit', options: [['1', '1×'], ['1.5', '1.5×'], ['2', '2×']] },
+    { key: 'ambientOcclusion', label: 'Wall contact shading', options: [['false', 'Off'], ['true', 'On']] },
+    { key: 'reflections', label: 'Water and metal reflections', options: [['false', 'Off'], ['true', 'On']] },
+    { key: 'shadowSize', label: 'Shadows', options: [['0', 'Off'], ['512', '512'], ['1024', '1024'], ['2048', '2048']] },
+    { key: 'textureDetail', label: 'Floor surface detail', options: [['shared', 'Shared'], ['detailed', 'Detailed']] },
+    { key: 'particleQuality', label: 'Particle density', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] },
+    { key: 'torchBudget', label: 'Wall torch lights', options: [['0', '0'], ['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']] },
+    { key: 'postProcessing', label: 'Bloom', options: [['false', 'Off'], ['true', 'On']] },
+    { key: 'postSamples', label: 'Post-processing antialiasing', options: [['0', 'Off'], ['2', '2× MSAA'], ['4', '4× MSAA']] },
+    { key: 'atmosphere', label: 'Mist and ambient particles', options: [['false', 'Off'], ['true', 'On']] },
+  ];
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
@@ -2039,13 +2062,29 @@ export const SettingsModal: React.FC<{
           <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>Graphics Quality</div>
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-              {(['low', 'medium', 'high'] as const).map((q) => (
-                <button key={q} className={`spd-btn ${prefs.gfxQuality === q ? 'spd-btn-accent' : ''}`} onClick={() => set('gfxQuality', q)}>
+              {(['low', 'medium', 'high', 'ultra'] as const).map((q) => (
+                <button key={q} className={`spd-btn ${prefs.gfxQuality === q ? 'spd-btn-accent' : ''}`} onClick={() => onChange({ ...prefs, gfxQuality: q, graphicsOverrides: {} })}>
                   {q[0].toUpperCase() + q.slice(1)}
                 </button>
               ))}
             </div>
           </div>
+          <details>
+            <summary>Advanced graphics</summary>
+            <p className="spd-hint-line">Choose a preset to reset these controls. Device limits may reduce the selected settings; game indicators remain visible.</p>
+            <div className="spd-graphics-grid">
+              {graphicsFields.map(({ key, label, options }) => (
+                <label key={key}>
+                  <span>{label}</span>
+                  <select value={String(graphicsOverrides[key] ?? 'auto')} onChange={(event) => setGraphicsOverride(key, event.target.value)}>
+                    <option value="auto">Preset</option>
+                    {options.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <p className="spd-hint-line">Post-processing MSAA applies when bloom is on. Direct-render antialiasing is chosen when the view starts.</p>
+          </details>
           <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>Camera</div>
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>

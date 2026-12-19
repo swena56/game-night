@@ -1,0 +1,198 @@
+{
+  "visibleFloorTiles": 20,
+  "hiddenY": -10,
+  "stats": {
+    "fps": 1,
+    "cpuMs": 4.5,
+    "gpuMs": 740.2972283333334,
+    "gpuTimingSupported": true,
+    "browserFps": 1,
+    "p95Ms": 1949.8,
+    "avgMs": 1949.8,
+    "resolution": "1276×796",
+    "lights": 7,
+    "shadowLights": 0,
+    "particles": 5,
+    "calls": 92,
+    "triangles": 212965,
+    "programs": 27,
+    "geometries": 73,
+    "textures": 39,
+    "idle": false,
+    "props": {
+      "built": 4,
+      "kept": 0,
+      "removed": 0
+    },
+    "quality": "high"
+  },
+  "presets": [
+    {
+      "quality": "low",
+      "floorDetail": "shared",
+      "floorMapsShared": true,
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 2,
+      "particles": 150,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "medium",
+      "floorDetail": "detailed",
+      "floorMapsShared": false,
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 4,
+      "particles": 400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "high",
+      "floorDetail": "detailed",
+      "floorMapsShared": false,
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 6,
+      "particles": 1000,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "ultra",
+      "floorDetail": "detailed",
+      "floorMapsShared": false,
+      "shadowSize": 1024,
+      "shadowsEnabled": false,
+      "torchCount": 8,
+      "particles": 1400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    }
+  ],
+  "textureBudget": {
+    "detailed": 39,
+    "shared": 25,
+    "restored": 39
+  },
+  "surfaceMaps": {
+    "normalCount": 8,
+    "roughnessCount": 8,
+    "uniqueNormals": 8,
+    "minGradientAgreement": 1,
+    "linear": true,
+    "aligned": true
+  },
+  "occlusion": {
+    "actorClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "actorOpen": [
+      146,
+      43,
+      4,
+      255
+    ],
+    "floorClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "floorOpen": [
+      146,
+      43,
+      4,
+      255
+    ],
+    "bounceClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "bounceOpen": [
+      80,
+      26,
+      8,
+      255
+    ],
+    "torchClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "torchOpen": [
+      128,
+      41,
+      5,
+      255
+    ],
+    "secondaryRenderer": [
+      116,
+      116,
+      116,
+      255
+    ]
+  },
+  "implicitDepth": {
+    "before": 0.6000000238418579,
+    "whileHidden": 0.6000000238418579,
+    "afterSeeingChange": 0.20000000298023224
+  },
+  "blockerPrivacy": {
+    "closed": {
+      "blocker": 3,
+      "ao": 255
+    },
+    "hidden": {
+      "blocker": 3,
+      "ao": 255
+    },
+    "observed": {
+      "blocker": 1,
+      "ao": 0
+    },
+    "switched": {
+      "blocker": 0,
+      "ao": 0,
+      "waterMemory": 0,
+      "waterDepth": 0,
+      "shoreline": false
+    }
+  },
+  "torchVisibility": {
+    "count": 12,
+    "slotIntensity": 0,
+    "assignedTorch": -1,
+    "bakedNonzero": false,
+    "visibleFlames": 0
+  },
+  "advancedSettings": {
+    "pixelRatio": 0.5,
+    "particles": 150,
+    "torches": 0,
+    "atmosphere": false,
+    "heroLightPresent": true,
+    "textureDetail": "shared",
+    "ambientOcclusion": 0,
+    "overrides": {
+      "resolutionScale": 0.5,
+      "particleQuality": "low",
+      "textureDetail": "shared",
+      "torchBudget": 0,
+      "atmosphere": false,
+      "ambientOcclusion": false
+    }
+  },
+  "surfaceMapDisposal": {
+    "tracked": 16,
+    "disposed": 16
+  }
+}

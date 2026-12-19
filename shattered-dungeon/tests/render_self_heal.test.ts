@@ -10,6 +10,7 @@ function fakeRenderer(opts: { quality?: string; rebuildThrows?: boolean } = {}) 
     lastFrameErrorAt: 0,
     crashed: false,
     gfxQuality: opts.quality ?? 'high',
+    postEnabled: (opts.quality ?? 'high') === 'high' || opts.quality === 'ultra',
     builtDepth: 3,
     setGraphicsQuality: (q: string) => {
       calls.push(`quality:${q}`);
@@ -58,6 +59,16 @@ describe('renderer self-heal', () => {
     fail();
     expect(fake.crashed).toBe(true);
     expect(fake.callbacks.onRenderCrash).toHaveBeenCalledTimes(1);
+    errSpy.mockRestore();
+  });
+
+  it('disables custom bloom during recovery without raising a Low preset', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { fake, calls, fail } = fakeRenderer({ quality: 'low' });
+    fake.postEnabled = true;
+    fail(); fail(); fail();
+    expect(calls[0]).toBe('quality:low');
+    expect(fake.callbacks.onRenderRecover).toHaveBeenCalledWith('low');
     errSpy.mockRestore();
   });
 

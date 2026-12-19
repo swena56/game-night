@@ -36,7 +36,10 @@ export interface SewerTextureSet {
   floorBump: THREE.CanvasTexture;
   floorNormal: THREE.CanvasTexture;
   floorRoughness: THREE.CanvasTexture;
+  floorNormalVariants: THREE.CanvasTexture[];
+  floorRoughnessVariants: THREE.CanvasTexture[];
   water: THREE.CanvasTexture;
+  waterNormal: THREE.CanvasTexture;
   lava: THREE.CanvasTexture;
   doorWood: THREE.CanvasTexture;
   doorLocked: THREE.CanvasTexture;
@@ -142,6 +145,37 @@ function deriveNormalAndRoughness(
   roughness.needsUpdate = true;
 
   return { normal, roughness };
+}
+
+/** Seamless tangent-space ripples, kept separate from the low-contrast water albedo. */
+function createWaterNormalTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const image = ctx.createImageData(size, size);
+  const height = (x: number, y: number) => {
+    const u = x * Math.PI * 2 / size, v = y * Math.PI * 2 / size;
+    return Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2);
+  };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const nx = (height(x - 1, y) - height(x + 1, y)) * 0.38;
+    const ny = (height(x, y - 1) - height(x, y + 1)) * 0.38;
+    const len = Math.hypot(nx, ny, 1);
+    const i = (y * size + x) * 4;
+    image.data[i] = Math.round((nx / len * 0.5 + 0.5) * 255);
+    image.data[i + 1] = Math.round((ny / len * 0.5 + 0.5) * 255);
+    image.data[i + 2] = Math.round((1 / len * 0.5 + 0.5) * 255);
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureSet {
@@ -487,29 +521,26 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     { srgb: false }
   );
 
-  // Periodic, broken wavelets read as moving reflections instead of a grid of straight marks.
+  // Low-contrast periodic wave field: smooth enough to read as water rather than painted neon marks.
   const water = makePixelTexture(
     64,
     (ctx) => {
-      ctx.fillStyle = meta.isLava ? '#1b5e54' : meta.liquidBase;
+      ctx.fillStyle = meta.isLava ? '#315856' : meta.liquidBase;
       ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = meta.isLava ? '#48a898' : meta.liquidAccent;
-      for (let y = 0; y < 64; y++) {
-        for (let x = 0; x < 64; x++) {
-          const u = x * Math.PI / 32, v = y * Math.PI / 32;
-          // Integer frequencies make the field continuous at both texture edges.
-          const wave = Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2);
-          if (wave > 1.08) ctx.fillRect(x, y, 1, 1);
-        }
-      }
-      ctx.fillStyle = 'rgba(228,239,226,0.12)';
       for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
         const u = x * Math.PI / 32, v = y * Math.PI / 32;
-        if (Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2) > 1.28) ctx.fillRect(x, y, 1, 1);
+        const wave = (Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2)) / 1.35;
+        const alpha = Math.abs(wave) * 0.085;
+        ctx.fillStyle = wave >= 0 ? `rgba(205,220,216,${alpha})` : `rgba(6,18,22,${alpha})`;
+        ctx.fillRect(x, y, 1, 1);
       }
     },
     { repeat: true }
   );
+  water.magFilter = THREE.LinearFilter;
+  water.minFilter = THREE.LinearMipmapLinearFilter;
+
+  const waterNormal = createWaterNormalTexture();
 
   // Seamless scrolling 32x32 Molten Lava
   const lava = makePixelTexture(
@@ -587,7 +618,8 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
         : null;
 
   const wallMaps = deriveNormalAndRoughness(wall, 3.0);
-  const floorMaps = deriveNormalAndRoughness(floor, 2.2);
+  // Each color variant has its own stone joints and damage; its relief must follow those same features.
+  const floorMaps = floorVariants.map((variant) => deriveNormalAndRoughness(variant, 2.2));
 
   return {
     wall,
@@ -598,9 +630,12 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     floor,
     floorVariants,
     floorBump,
-    floorNormal: floorMaps.normal,
-    floorRoughness: floorMaps.roughness,
+    floorNormal: floorMaps[0].normal,
+    floorRoughness: floorMaps[0].roughness,
+    floorNormalVariants: floorMaps.map((maps) => maps.normal),
+    floorRoughnessVariants: floorMaps.map((maps) => maps.roughness),
     water,
+    waterNormal,
     lava,
     doorWood,
     doorLocked,
@@ -617,9 +652,12 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
       floor.dispose();
       for (let i = 1; i < floorVariants.length; i++) floorVariants[i].dispose();
       floorBump.dispose();
-      floorMaps.normal.dispose();
-      floorMaps.roughness.dispose();
+      for (const maps of floorMaps) {
+        maps.normal.dispose();
+        maps.roughness.dispose();
+      }
       water.dispose();
+      waterNormal.dispose();
       lava.dispose();
       doorWood.dispose();
       doorLocked.dispose();

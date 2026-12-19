@@ -1,0 +1,29 @@
+{
+  "visibleFloorTiles": 20,
+  "hiddenY": -10,
+  "stats": {
+    "fps": 0,
+    "cpuMs": 3.1,
+    "gpuMs": 1011.7543944285715,
+    "gpuTimingSupported": true,
+    "browserFps": 0,
+    "p95Ms": 2683.2,
+    "avgMs": 2683.2,
+    "resolution": "1276×796",
+    "lights": 7,
+    "shadowLights": 0,
+    "particles": 3,
+    "calls": 92,
+    "triangles": 212965,
+    "programs": 27,
+    "geometries": 73,
+    "textures": 25,
+    "idle": false,
+    "props": {
+      "built": 4,
+      "kept": 0,
+      "removed": 0
+    },
+    "quality": "high"
+  }
+}

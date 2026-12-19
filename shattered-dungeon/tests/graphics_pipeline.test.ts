@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { GRAPHICS_PRESETS, lowerGraphicsQuality, resolveGraphicsSettings, sanitizeGraphicsOverrides } from '../src/render/graphicsQuality';
+import { createWaterMaterial } from '../src/render/waterMaterial';
+
+describe('graphics quality budgets', () => {
+  it('raises shadow, torch and particle capacity without changing the fallback order', () => {
+    expect(GRAPHICS_PRESETS.ultra.shadowSize).toBeGreaterThan(GRAPHICS_PRESETS.high.shadowSize);
+    expect(GRAPHICS_PRESETS.ultra.torches).toBeGreaterThan(GRAPHICS_PRESETS.high.torches);
+    expect(GRAPHICS_PRESETS.ultra.postProcessing).toBe(true);
+    expect(['ultra', 'high', 'medium', 'low'].map((q) => lowerGraphicsQuality(q as 'ultra' | 'high' | 'medium' | 'low')))
+      .toEqual(['high', 'medium', 'low', 'low']);
+  });
+});
+
+describe('advanced graphics settings', () => {
+  const desktop = { pixelRatio: 2, mobile: false, software: false, maxSamples: 4 };
+  it('applies independent overrides while retaining the other preset values', () => {
+    expect(resolveGraphicsSettings('high', { resolutionScale: 0.75, pixelRatio: 1.5, shadowSize: 512, particleQuality: 'low', torchBudget: 2, postProcessing: false, atmosphere: false }, desktop))
+      .toEqual({ pixelRatio: 1.125, shadowSize: 512, particleQuality: 'low', textureDetail: 'detailed', torchBudget: 2, postProcessing: false, postSamples: 0, atmosphere: false, ambientOcclusion: true, reflections: true });
+    expect(resolveGraphicsSettings('low', { postProcessing: true, postSamples: 2 }, desktop)).toMatchObject({ postSamples: 2, textureDetail: 'shared' });
+    expect(resolveGraphicsSettings('low', { textureDetail: 'detailed' }, desktop).textureDetail).toBe('detailed');
+  });
+  it('honors mobile, software, and hardware sample limits', () => {
+    const options = { pixelRatio: 2, shadowSize: 2048, postProcessing: true, postSamples: 4 };
+    expect(resolveGraphicsSettings('ultra', options, { ...desktop, mobile: true })).toMatchObject({ pixelRatio: 1, shadowSize: 2048, postProcessing: true, postSamples: 0 });
+    expect(resolveGraphicsSettings('ultra', options, { ...desktop, software: true })).toMatchObject({ pixelRatio: 1, shadowSize: 0, postProcessing: false, postSamples: 0 });
+    expect(resolveGraphicsSettings('high', options, { ...desktop, maxSamples: 2 }).postSamples).toBe(2);
+  });
+  it('ignores invalid values in stored preferences', () => {
+    expect(sanitizeGraphicsOverrides({ resolutionScale: -5, shadowSize: 9000, particleQuality: 'invalid', torchBudget: 99, postProcessing: 'false', atmosphere: false }))
+      .toEqual({ atmosphere: false });
+  });
+});
+
+describe('connected water material', () => {
+  it('composes world-space water coordinates with the existing visibility lightmap', () => {
+    const color = new THREE.Texture(), normal = new THREE.Texture();
+    const light = { uTileLight: { value: new THREE.Texture() as THREE.Texture | null }, uTileSize: { value: new THREE.Vector2(20, 20) } };
+    const time = { value: 3 };
+    const material = createWaterMaterial(color, normal, light, time);
+    const shader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: '#include <common>\n#include <uv_vertex>\n#include <project_vertex>',
+      fragmentShader: '#include <common>\n#include <color_fragment>',
+    };
+    material.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
+    expect(shader.uniforms.uWaterTime).toBe(time);
+    expect(shader.uniforms.uTileLight).toBe(light.uTileLight);
+    expect(shader.vertexShader).toContain('instanceMatrix * waterWorld');
+    expect(shader.vertexShader).toContain('waterWorld.xz * 0.24');
+    expect(shader.fragmentShader).toContain('texture2D(uTileLight, vTileUv)');
+    expect(material.normalMap).toBe(normal);
+    expect(material.transparent).toBe(false);
+    expect(material.customProgramCacheKey()).toBe('tileLight-water-v3');
+    material.dispose(); color.dispose(); normal.dispose(); light.uTileLight.value?.dispose();
+  });
+});
+
+describe('water contact shading', () => {
+  it('keeps water animation, visibility lighting and ambient occlusion in the same material', () => {
+    const color = new THREE.Texture(), normal = new THREE.Texture();
+    const light = { uTileLight: { value: null }, uTileSize: { value: new THREE.Vector2(10, 10) } };
+    const ao = { uWallOcclusion: { value: null }, uWallOcclusionStrength: { value: 0.42 } };
+    const material = createWaterMaterial(color, normal, light, { value: 0 }, ao);
+    const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>\n#include <uv_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <aomap_fragment>\n#include <lights_fragment_end>' };
+    material.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
+    expect(shader.uniforms.uWallOcclusionStrength).toBe(ao.uWallOcclusionStrength);
+    expect(shader.vertexShader).toContain('waterWorld.xz * 0.24');
+    expect(shader.fragmentShader).toContain('reflectedLight.indirectDiffuse *= 1.0 - wallAo * uWallOcclusionStrength');
+    expect(shader.fragmentShader).toContain('texture2D(uTileLight, vTileUv).a');
+    expect(shader.fragmentShader).toContain('waterFresnel * waterKnownLight');
+    expect(material.customProgramCacheKey()).toBe('tileLight-water-wallAO-v3');
+    material.dispose(); color.dispose(); normal.dispose();
+  });
+});
+
+describe('device defaults', () => {
+  it('selects Medium on a phone but preserves an explicitly saved Ultra preference', async () => {
+    const { vi } = await import('vitest');
+    const { loadPrefs } = await import('../src/save/storage');
+    try {
+      vi.stubGlobal('navigator', { userAgent: 'Android Mobile', maxTouchPoints: 5 });
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+      vi.stubGlobal('localStorage', { getItem: () => null });
+      expect(loadPrefs().gfxQuality).toBe('medium');
+      vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ gfxQuality: 'ultra' }) });
+      expect(loadPrefs().gfxQuality).toBe('ultra');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

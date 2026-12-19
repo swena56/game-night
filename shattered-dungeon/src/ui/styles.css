@@ -3163,3 +3163,8 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-path-node .spd-btn { flex: 0 0 auto; min-height: 36px; }
 .spd-path-tier { display: inline-block; min-width: 22px; text-align: center; font-size: 0.75em; color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 6px; margin-right: 2px; }
 .spd-path-lock { color: #c7b89a; }
+
+.spd-graphics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px 14px; }
+.spd-graphics-grid label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.spd-graphics-grid select { color: var(--spd-text, #e8dfd1); background: #222029; border: 1px solid #6d6256; border-radius: 5px; padding: 5px; max-width: 60%; }
+.spd-graphics-grid select:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }

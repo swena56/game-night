@@ -1,0 +1,130 @@
+{
+  "waterTiles": 20,
+  "hiddenY": -10,
+  "stats": {
+    "fps": 2,
+    "cpuMs": 337.2,
+    "gpuMs": 716.489983,
+    "gpuTimingSupported": true,
+    "browserFps": 2,
+    "p95Ms": 1666.6,
+    "avgMs": 530,
+    "resolution": "1276×796",
+    "lights": 7,
+    "shadowLights": 0,
+    "particles": 4,
+    "calls": 92,
+    "triangles": 213009,
+    "programs": 27,
+    "geometries": 73,
+    "textures": 24,
+    "idle": false,
+    "props": {
+      "built": 4,
+      "kept": 0,
+      "removed": 0
+    },
+    "quality": "high"
+  },
+  "presets": [
+    {
+      "quality": "low",
+      "shadowSize": 1024,
+      "torchCount": 2,
+      "particles": 150,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "medium",
+      "shadowSize": 1024,
+      "torchCount": 4,
+      "particles": 400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "high",
+      "shadowSize": 1024,
+      "torchCount": 6,
+      "particles": 1000,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "ultra",
+      "shadowSize": 2048,
+      "torchCount": 8,
+      "particles": 1400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    }
+  ],
+  "occlusion": {
+    "actorClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "actorOpen": [
+      146,
+      43,
+      4,
+      255
+    ],
+    "floorClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "floorOpen": [
+      146,
+      43,
+      4,
+      255
+    ],
+    "bounceClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "bounceOpen": [
+      80,
+      26,
+      8,
+      255
+    ],
+    "torchClosed": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "torchOpen": [
+      128,
+      41,
+      5,
+      255
+    ],
+    "secondaryRenderer": [
+      116,
+      116,
+      116,
+      255
+    ]
+  },
+  "torchVisibility": {
+    "count": 12,
+    "slotIntensity": 0,
+    "assignedTorch": -1,
+    "bakedNonzero": false,
+    "visibleFlames": 0
+  },
+  "contextRecovery": {
+    "timerRecreated": true,
+    "crashed": false
+  }
+}

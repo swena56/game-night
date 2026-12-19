@@ -1,0 +1,61 @@
+{
+  "waterTiles": 20,
+  "hiddenY": -10,
+  "stats": {
+    "fps": 2,
+    "cpuMs": 319.5,
+    "browserFps": 2,
+    "p95Ms": 949.9,
+    "avgMs": 488.8,
+    "resolution": "1276×796",
+    "lights": 7,
+    "shadowLights": 0,
+    "particles": 3,
+    "calls": 92,
+    "triangles": 213009,
+    "programs": 27,
+    "geometries": 73,
+    "textures": 23,
+    "idle": false,
+    "props": {
+      "built": 4,
+      "kept": 0,
+      "removed": 0
+    },
+    "quality": "high"
+  },
+  "presets": [
+    {
+      "quality": "low",
+      "shadowSize": 1024,
+      "torchCount": 2,
+      "particles": 150,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "medium",
+      "shadowSize": 1024,
+      "torchCount": 4,
+      "particles": 400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "high",
+      "shadowSize": 1024,
+      "torchCount": 6,
+      "particles": 1000,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    },
+    {
+      "quality": "ultra",
+      "shadowSize": 2048,
+      "torchCount": 8,
+      "particles": 1400,
+      "pixelRatio": 1,
+      "composerPixelRatio": 1
+    }
+  ]
+}

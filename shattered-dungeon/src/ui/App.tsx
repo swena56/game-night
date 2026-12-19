@@ -43,6 +43,8 @@ import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { hasStatus, STATUS_META } from '../core/status';
 import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
+import type { TerrainMemorySnapshot } from '../render/terrainMemory';
+import { formatMiB } from '../render/resourceMemory';
 import { DungeonAudio } from '../audio/sound';
 import { playEventSound, type EventSoundContext } from '../audio/eventSounds';
 import {
@@ -260,6 +262,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<DungeonRenderer | null>(null);
+  const pendingTerrainRef = useRef<{ engine: GameEngine; memory: unknown } | null>(null);
   const audioRef = useRef<DungeonAudio | null>(null);
   const bindSoloEngineRef = useRef<((engine: GameEngine) => void) | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
@@ -861,7 +864,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
     const engine = engineRef.current;
     if (!engine || engine.state.status !== 'playing') return;
-    const checkpoint = engine.exportState();
+    const checkpoint = engine.exportState() as GameState & { visualTerrainMemory?: TerrainMemorySnapshot };
+    // Local-only presentation state travels atomically with this checkpoint and its rollback copy.
+    if (!coopStateRef.current) {
+      const memory = rendererRef.current?.exportTerrainMemory(engine);
+      if (memory) checkpoint.visualTerrainMemory = memory;
+    }
     const onResult = (ok: boolean) => {
       if (engineRef.current !== engine) return;
       if (ok) lastSavedRef.current = { floor: checkpoint.currentDepth, turn: checkpoint.turn };
@@ -1026,10 +1034,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     loadRunHistory().then(setHistory).catch(() => {});
 
-    const restore = (restored: GameEngine) => {
+    const restore = (restored: GameEngine, memory?: unknown) => {
       lastSavedRef.current = { floor: restored.state.currentDepth, turn: restored.state.turn };
       engineRef.current = restored;
-      rendererRef.current?.setEngine(restored);
+      const renderer = rendererRef.current;
+      renderer?.setEngine(restored);
+      if (renderer) renderer.importTerrainMemory(memory);
+      else pendingTerrainRef.current = { engine: restored, memory };
       bindSoloEngineRef.current?.(restored);
       forceRefresh();
     };
@@ -1041,7 +1052,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (!saved || !active || engineRef.current !== engine || engine.state.turn > 0) return;
       if (saved.config?.seed !== undefined && saved.status !== 'playing') return;
       try {
-        restore(GameEngine.fromState(saved));
+        const { visualTerrainMemory, ...gameState } = saved as GameState & { visualTerrainMemory?: unknown };
+        restore(GameEngine.fromState(gameState), visualTerrainMemory);
         return;
       } catch (err) {
         console.warn('[shattered] saved run could not be restored', err);
@@ -1051,7 +1063,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       let recovery: GameEngine | undefined;
       if (previous?.status === 'playing') {
         try {
-          recovery = GameEngine.fromState(previous);
+          const { visualTerrainMemory: _visualTerrainMemory, ...gameState } = previous as GameState & { visualTerrainMemory?: unknown };
+          recovery = GameEngine.fromState(gameState);
         } catch {
           // Treat a damaged backup as unavailable.
         }
@@ -1059,7 +1072,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (recovery && window.confirm(`The latest checkpoint could not load. Restore floor ${recovery.state.currentDepth}, turn ${recovery.state.turn}?`)) {
         await quarantineSave(roomSlotKey, saved);
         if (active && engineRef.current === engine && engine.state.turn === 0) {
-          restore(recovery);
+          restore(recovery, (previous as GameState & { visualTerrainMemory?: unknown }).visualTerrainMemory);
           scheduleSave();
         }
       } else {
@@ -1121,7 +1134,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
       rebuildTimes.push(now);
       // the second rebuild in a minute also drops to Low graphics, the likeliest thing to be too much for the device
-      if (rebuildTimes.length >= 2 && prefsRef.current.gfxQuality !== 'low') setPrefs((prev) => ({ ...prev, gfxQuality: 'low' }));
+      if (rebuildTimes.length >= 2) setPrefs((prev) => ({ ...prev, gfxQuality: 'low', graphicsOverrides: {} }));
       setToastMsg({ text: '🔧 The view hit a snag. Rebuilding it…', tone: 'warn' });
       window.clearTimeout(rebuildTimer);
       rebuildTimer = window.setTimeout(() => {
@@ -1173,16 +1186,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onFloatersUpdate: setFloaters,
         onContextLost: () => {
           // Persist a safer setting for the next restoration or reload, but do not call GL while the context is lost.
-          setPrefs((prev) => prev.gfxQuality === 'low' ? prev : { ...prev, gfxQuality: 'low' });
+          setPrefs((prev) => ({ ...prev, gfxQuality: 'low', graphicsOverrides: {} }));
           setToastMsg({ text: '⚠️ Graphics paused by the device. Restoring the view…', tone: 'warn' });
         },
         onContextRestored: () => {
-          rendererRef.current?.setGraphicsQuality(prefsRef.current.gfxQuality);
+          rendererRef.current?.setGraphicsQuality(prefsRef.current.gfxQuality, prefsRef.current.graphicsOverrides ?? {});
           setToastMsg({ text: '✅ Graphics restored.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics restored') ? null : cur)), 3000);
         },
         onAutoQualityChange: (quality, avgFps) => {
-          setPrefs((prev) => ({ ...prev, gfxQuality: quality }));
+          setPrefs((prev) => ({ ...prev, gfxQuality: quality, graphicsOverrides: {} }));
           setToastMsg({
             text: `⚙️ Graphics auto-adjusted to ${quality.toUpperCase()} (${avgFps} fps) for smoother play.`,
             tone: 'warn',
@@ -1190,15 +1203,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics auto-adjusted') ? null : cur)), 4500);
         },
         onRenderRecover: (quality) => {
-          if (quality) setPrefs((prev) => ({ ...prev, gfxQuality: quality }));
+          if (quality) setPrefs((prev) => ({ ...prev, gfxQuality: quality, graphicsOverrides: {} }));
           setToastMsg({ text: quality ? `🔧 View repaired; graphics set to ${quality.toUpperCase()}.` : '🔧 View repaired.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('🔧 View repaired') ? null : cur)), 3000);
         },
         onRenderCrash,
       });
       rendererRef.current = renderer;
+      if (pendingTerrainRef.current?.engine === eng) {
+        renderer.importTerrainMemory(pendingTerrainRef.current.memory);
+        pendingTerrainRef.current = null;
+      }
       const p = prefsRef.current;
-      renderer.setGraphicsQuality(quality ?? p.gfxQuality);
+      renderer.setGraphicsQuality(quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
       renderer.setShapeCues(Boolean(p.shapeCues));
@@ -1861,7 +1878,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Apply user graphics/audio/animation preferences whenever they change
   useEffect(() => {
     savePrefs(prefs);
-    if (!rendererRef.current?.contextLost) rendererRef.current?.setGraphicsQuality(prefs.gfxQuality);
+    if (!rendererRef.current?.contextLost) rendererRef.current?.setGraphicsQuality(prefs.gfxQuality, prefs.graphicsOverrides ?? {});
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
     rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
@@ -4524,13 +4541,22 @@ function PerfPanel({
   return (
     <div className="spd-perf-panel" data-testid="perf-panel">
       <div>
-        <b>{st.fps}</b> fps{st.idle ? ' (idle)' : ''} · {st.cpuMs} ms cpu · {st.quality}
+        <b>{st.fps}</b> rendered fps{st.idle ? ' (idle)' : ''} · {st.browserFps} browser fps · {st.quality}
+      </div>
+      <div>
+        {st.avgMs}/{st.p95Ms} ms avg/p95 frame · {st.cpuMs} ms CPU update + render · {st.resolution}
       </div>
       <div>
         {st.calls} calls · {(st.triangles / 1000).toFixed(1)}k tris · {st.programs} programs
       </div>
       <div>
-        {st.geometries} geos · {st.textures} tex · props +{st.props.built} ={st.props.kept} −{st.props.removed}
+        {st.geometries} geos · {st.textures} tex · {st.lights} lights ({st.shadowLights} shadow) · {st.particles} particles
+      </div>
+      <div>
+        props +{st.props.built} ={st.props.kept} −{st.props.removed} · GPU {st.gpuMs !== null ? `${st.gpuMs.toFixed(1)} ms` : st.gpuTimingSupported ? 'sampling…' : 'unavailable'}
+      </div>
+      <div>
+        ≈{formatMiB(st.memory.textureBytes)} tex · {formatMiB(st.memory.geometryBytes)} geo · {formatMiB(st.memory.targetBytes)} targets (estimate)
       </div>
       <div>{formatServerLine(srv, online ? 'online' : 'solo')}</div>
     </div>
