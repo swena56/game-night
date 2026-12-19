@@ -26,6 +26,7 @@ import { GpuTimer } from './gpuTimer';
 import { PointLightOcclusion } from './pointLightOcclusion';
 import { MetalReflections } from './environmentReflections';
 import { applyModelLod, LOD_PIXELS, pixelsPerUnitAt } from './modelLod';
+import { summarizeFrames, type BenchmarkResult } from './benchmark';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
 import { isVisualWall, observeVisualTopology } from './visualTopology';
@@ -5131,6 +5132,69 @@ export class DungeonRenderer {
   };
 
   private perfWindow = { start: 0, frames: 0, fps: 0, browserFrames: 0, browserFps: 0, cpuMs: 0, cpuAcc: 0, frameTimes: [] as number[], lastDraw: 0, avgMs: 0, p95Ms: 0 };
+
+  /**
+   * On-device benchmark (§16): for each preset, render continuously for `seconds` while the camera orbits the hero
+   * and particle bursts stand in for combat, then report rendered-frame timing and load. Restores quality and
+   * camera afterwards; automatic quality step-down is held off while it runs. Presentation only.
+   */
+  public async runBenchmark(presets: GraphicsQuality[], seconds: number, onProgress?: (label: string, fraction: number) => void): Promise<BenchmarkResult[]> {
+    const savedQuality = this.gfxQuality, savedOverrides = { ...this.graphicsOverrides }, savedYaw = this.targetYaw, savedAuto = this.fpsAutoChecked;
+    this.fpsAutoChecked = true;
+    const results: BenchmarkResult[] = [];
+    try {
+      for (let p = 0; p < presets.length; p++) {
+        const quality = presets[p];
+        this.setGraphicsQuality(quality, {});
+        // warm-up: shader compiles and uploads for this preset are not part of the steady-state number
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        const intervals: number[] = [];
+        let cpu = 0, cpuN = 0, peak = 0, last = 0, burst = 0;
+        const start = performance.now();
+        await new Promise<void>((resolve) => {
+          const step = (now: number) => {
+            if (last) intervals.push(now - last);
+            last = now;
+            const t = (now - start) / 1000;
+            this.targetYaw = savedYaw + t * 0.35;
+            this.poke();
+            if (t - burst >= 0.5) {
+              burst = t;
+              const h = this.engine.state.hero;
+              const ang = t * 3;
+              emitEffect(this.pool, t % 2 < 1 ? 'impactSparks' : 'fire', { x: h.x + Math.cos(ang), z: h.y + Math.sin(ang), intensity: 2 });
+            }
+            const st = this.perfWindow;
+            if (st.cpuMs) { cpu += st.cpuMs; cpuN++; }
+            peak = Math.max(peak, this.pool.live);
+            onProgress?.(quality, (p + Math.min(1, t / seconds)) / presets.length);
+            if (t >= seconds) resolve(); else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        });
+        this.memoryEstimate = null;
+        const stats = this.getPerfStats();
+        results.push({
+          quality, seconds, frames: summarizeFrames(intervals), cpuMs: cpuN ? Math.round((cpu / cpuN) * 10) / 10 : 0,
+          gpuMs: stats.gpuMs, calls: stats.calls, triangles: stats.triangles, resolution: stats.resolution,
+          memoryMiB: (stats.memory.textureBytes + stats.memory.geometryBytes + stats.memory.targetBytes) / 1048576, peakParticles: peak,
+        });
+      }
+    } finally {
+      this.targetYaw = savedYaw;
+      this.fpsAutoChecked = savedAuto;
+      this.setGraphicsQuality(savedQuality, savedOverrides);
+      this.poke();
+    }
+    return results;
+  }
+
+  /** Unmasked WebGL renderer string for benchmark reports, when the browser exposes it. */
+  public gpuName(): string {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  }
 
   /** Moves sub-pixel model parts off the render layer; never touches `visible` (modelLod.ts). */
   private updateModelLod(now: number): void {

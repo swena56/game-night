@@ -45,6 +45,7 @@ import { hasStatus, STATUS_META } from '../core/status';
 import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { formatMiB } from '../render/resourceMemory';
+import { formatBenchmark } from '../render/benchmark';
 import { DungeonAudio } from '../audio/sound';
 import { playEventSound, type EventSoundContext } from '../audio/eventSounds';
 import {
@@ -2469,6 +2470,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       <PerfPanel
         show={Boolean(prefs.showPerf)}
         getStats={() => rendererRef.current?.getPerfStats() ?? null}
+        getRenderer={() => rendererRef.current}
         online={Boolean(coopState && coopConnected)}
         getServer={() => coopClientRef.current?.serverStats() ?? Promise.resolve(null)}
       />
@@ -4495,9 +4497,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 function PerfPanel({
   show,
   getStats,
+  getRenderer,
   online,
   getServer,
 }: {
+  getRenderer: () => DungeonRenderer | null;
   show: boolean;
   getStats: () => ReturnType<DungeonRenderer['getPerfStats']> | null;
   online: boolean;
@@ -4537,9 +4541,39 @@ function PerfPanel({
       probe?.line('torchworn-server', null);
     };
   }, [show, online]);
+  const [bench, setBench] = useState<{ running: boolean; label: string; pct: number; report: string } | null>(null);
+  const runBench = async () => {
+    const r = getRenderer();
+    if (!r || bench?.running) return;
+    setBench({ running: true, label: 'low', pct: 0, report: '' });
+    try {
+      const results = await r.runBenchmark(['low', 'high'], 25, (label, f) => setBench((b) => b && { ...b, label, pct: Math.round(f * 100) }));
+      const canvas = document.querySelector('.spd-viewport canvas');
+      const report = formatBenchmark({
+        userAgent: navigator.userAgent, gpu: r.gpuName(), dpr: window.devicePixelRatio || 1,
+        viewport: canvas ? `${canvas.clientWidth}×${canvas.clientHeight}` : `${window.innerWidth}×${window.innerHeight}`,
+      }, results);
+      setBench({ running: false, label: '', pct: 100, report });
+    } catch (e) {
+      setBench({ running: false, label: '', pct: 0, report: `Benchmark failed: ${String(e)}` });
+    }
+  };
   if (!show || !st) return null;
   return (
     <div className="spd-perf-panel" data-testid="perf-panel">
+      <div className="spd-perf-bench">
+        {bench?.running ? (
+          <span>Benchmarking {bench.label}… {bench.pct}% (keep this tab in front)</span>
+        ) : (
+          <button type="button" onClick={() => void runBench()} data-testid="perf-bench">Run benchmark (~1 min)</button>
+        )}
+        {bench?.report && !bench.running && (
+          <>
+            <textarea readOnly value={bench.report} rows={7} data-testid="perf-bench-report" onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" onClick={() => void navigator.clipboard?.writeText(bench.report)}>Copy report</button>
+          </>
+        )}
+      </div>
       <div>
         <b>{st.fps}</b> rendered fps{st.idle ? ' (idle)' : ''} · {st.browserFps} browser fps · {st.quality}
       </div>

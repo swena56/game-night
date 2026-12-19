@@ -165,6 +165,15 @@ const path = require('node:path');
       });
       if (!(lod.low.culled > 0) || lod.ultra.culled !== 0 || lod.ultra.drawnActorParts <= lod.low.drawnActorParts) throw new Error(`Model LOD failed: ${JSON.stringify(lod)}`);
       fixture.modelLod = lod;
+      const bench = await page.evaluate(async () => {
+        const r = window.__spdDebug.renderer();
+        r.setGraphicsQuality('medium', { reflections: false });
+        const results = await r.runBenchmark(['low', 'high'], 2);
+        return { results: results.map((x) => ({ quality: x.quality, frames: x.frames.frames, meets: x.frames.meets })), restored: r.gfxQuality, overrides: r.graphicsOverrides, gpu: r.gpuName() };
+      });
+      if (bench.results.length !== 2 || bench.results.some((x) => x.frames < 1) || bench.restored !== 'medium' || bench.overrides.reflections !== false) throw new Error(`Benchmark failed: ${JSON.stringify(bench)}`);
+      fixture.benchmark = bench;
+      await page.evaluate(() => window.__spdDebug.renderer().setGraphicsQuality('ultra', {}));
       const surfaceMaps = await page.evaluate(() => {
         const r = window.__spdDebug.renderer(), textures = r.textures;
         const hashes = textures.floorNormalVariants.map((texture) => {
