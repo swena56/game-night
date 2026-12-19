@@ -47,7 +47,7 @@ export function useChargedArtifact(floor: DungeonFloor, hero: Hero, item: Item, 
 }
 
 /** Eat a seed: its effect on the eater. */
-export function eatSeed(floor: DungeonFloor, hero: Hero, templateId: string, events: EventBus, log: Log): void {
+export function eatSeed(floor: DungeonFloor, hero: Hero, templateId: string, events: EventBus, log: Log, frostTargets?: readonly Hero[]): void {
   switch (templateId) {
     case 'seed_sungrass':
       applyStatus(hero.statuses, 'healing', 10, 2, 'sungrass');
@@ -62,7 +62,7 @@ export function eatSeed(floor: DungeonFloor, hero: Hero, templateId: string, eve
       log('Emberbud bursts into flames!', 'danger');
       break;
     case 'seed_icecap':
-      frostBurst(floor, hero.x, hero.y, 1, hero, events);
+      frostBurst(floor, hero.x, hero.y, 1, hero, events, frostTargets);
       log('Frostcap erupts in freezing mist!', 'info');
       break;
     case 'seed_sorrowmoss':
@@ -84,7 +84,7 @@ export function eatSeed(floor: DungeonFloor, hero: Hero, templateId: string, eve
  * A thrown seed bursts where it lands (#2589 item 5). Returns the foes it touched (the caller wakes them), or null
  * when this seed has no burst and should just drop.
  */
-export function burstSeed(floor: DungeonFloor, hero: Hero, templateId: string, x: number, y: number, events: EventBus, log: Log): Enemy[] | null {
+export function burstSeed(floor: DungeonFloor, hero: Hero, templateId: string, x: number, y: number, events: EventBus, log: Log, frostTargets?: readonly Hero[]): Enemy[] | null {
   const near = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, x, y) <= 1);
   const names = (list: Enemy[]) => list.map((e) => e.name).join(', ');
   switch (templateId) {
@@ -94,7 +94,7 @@ export function burstSeed(floor: DungeonFloor, hero: Hero, templateId: string, x
       log('The Emberbud bursts into flames where it lands!', 'combat');
       return near;
     case 'seed_icecap':
-      frostBurst(floor, x, y, 1, hero, events);
+      frostBurst(floor, x, y, 1, hero, events, frostTargets);
       log('The Frostcap erupts in freezing mist!', 'combat');
       return near;
     case 'seed_sorrowmoss':

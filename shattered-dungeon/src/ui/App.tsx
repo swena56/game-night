@@ -2523,7 +2523,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         {floaters.map((fl) => (
           <div
             key={fl.id}
-            className={`spd-floater${fl.scale >= 1.4 ? ' spd-floater-big' : ''}`}
+            className={`spd-floater${/^[+-]?\d+!?$/.test(fl.text) ? ' spd-floater-number' : ''}${fl.scale >= 1.4 ? ' spd-floater-big' : ''}`}
             style={{ left: fl.x, top: fl.y, color: fl.color, opacity: fl.opacity, transform: `translate(-50%, -50%) scale(${fl.scale.toFixed(2)})` }}
           >
             {fl.text}
@@ -2987,8 +2987,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {(() => {
                 const bl = eng.getBountyLabel();
                 const b = state.bounty;
+                const details = b ? `Optional floor bounty: ${b.goal} Reward: ${b.rewardGold} gold + an item.` : '';
+                const showDetails = () => {
+                  setToastMsg({ text: details, tone: 'warn' });
+                  window.setTimeout(() => setToastMsg((cur) => (cur?.text === details ? null : cur)), 6000);
+                };
                 return bl && b ? (
-                  <div className={`spd-bounty spd-bounty-${b.status}`} title={`Optional floor bounty: ${b.goal} Reward: ${b.rewardGold} gold + an item.`}>
+                  <div className={`spd-bounty spd-bounty-${b.status}`} title={details} role="button" tabIndex={0}
+                    aria-label={`${details} Show bounty details.`} onClick={showDetails}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showDetails(); } }}>
                     {bl}
                   </div>
                 ) : null;

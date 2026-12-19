@@ -80,7 +80,11 @@ UI.doodle = (() => {
       lastSendAt = now; dupeNote = ''; clearTimeout(dupeTimer);
       $('ddGuess').value = '';
       if (isCoarsePointer()) $('ddGuess').blur();
-      ctx.quiet(ctx.act('guess', { text }));
+      // #1586: a guess that lands just after a rival chimes in is refused: put the word back so it isn't lost
+      ctx.act('guess', { text }).catch((err) => {
+        if (!$('ddGuess').value) $('ddGuess').value = text;
+        ctx.toast?.(err?.message || 'That guess did not go through.');
+      });
     };
     // (#476) swipe keyboards (Gboard, SwiftKey) put the word in through a composition, and their keys arrive as
     // 'Unidentified': a send pressed while the word is still composing waits for it to land, and a word that
@@ -333,6 +337,7 @@ UI.doodle = (() => {
       if (!now?.board_race || now.stage !== 'reveal' || !box.isConnected) return;
       board3d ||= window.THREE ? makeBoard3D(box) : null;
       if (!board3d) { board3dFailed = true; return; }
+      board3d.warm?.();
       box.hidden = false;
       requestAnimationFrame(() => box.classList.add('in'));
       on3d(true);
@@ -379,9 +384,16 @@ UI.doodle = (() => {
   }
 
   // Update the remaining time and move die between server updates.
+  let wasChiming = false;  // #1597: remembers a chime so the moment drawing reopens can be flashed
   function tick() {
     if (!S?.doodle || !$('ddLeft')) return;
     const d = S.doodle, wall = S.paused ? 0 : (performance.now() - receivedAt) / 1000;
+    if (wasChiming && !d.chime && d.stage === 'draw') {
+      wasChiming = false;
+      const paper = $('ddSvg')?.parentElement;
+      if (paper) { paper.classList.remove('resume'); void paper.offsetWidth; paper.classList.add('resume'); }
+      ctx.sfx?.('tag'); ctx.buzz?.(15);
+    } else if (d.chime) wasChiming = true;
     const since = d.chime ? 0 : wall;  // the picture waits while someone who chimed in answers
     const drawn = d.stage === 'draw' ? d.drawn + Math.max(0, since - (d.ready_in || 0)) / d.secs : 1;
     const last = drawn >= 1 && d.stage === 'draw';
@@ -832,13 +844,15 @@ UI.doodle = (() => {
     }
   }
 
-  function replayCard(image, btn) {
+  function replayCard(image, btn, fastFrac = null) {
     const paths = [...image.querySelectorAll('.dd-ink')];
     if (!paths.length) return;
     if (image._replayStop) { image._replayStop(); return; }
     const stop = () => {
       clearTimeout(image._replayDone);
       paths.forEach((p) => { p.getAnimations().forEach((a) => a.cancel()); p.style.strokeDasharray = ''; p.style.strokeDashoffset = ''; });
+      (image._replayMarks || []).forEach(clearTimeout); image._replayMarks = null;
+      image.querySelector('.dd-replay-fast')?.remove();
       image._replayStop = null;
       image.classList.remove('replaying');
       btn.textContent = '▶ Replay';
@@ -867,6 +881,25 @@ UI.doodle = (() => {
       }
       delay += dur;
     });
+    // #1595: a marker when the fastest solver had the picture (at this share of the ink drawn)
+    if (fastFrac != null && fastFrac > 0) {
+      const at = fastFrac * totalLen;
+      let acc = 0, t = 0;
+      for (let i = 0; i < paths.length; i++) {
+        const dur = Math.round(minMs + extraMs * (lens[i] / totalLen));
+        if (acc + lens[i] >= at) { t += dur * ((at - acc) / lens[i]); break; }
+        acc += lens[i]; t += dur;
+      }
+      image._replayMarks = [setTimeout(() => {
+        if (image._replayStop !== stop) return;
+        let tag = image.querySelector('.dd-replay-fast');
+        if (!tag) {
+          tag = document.createElementNS(NS, 'text'); tag.setAttribute('class', 'dd-replay-fast'); tag.setAttribute('x', '-2'); tag.setAttribute('y', '-1');
+          tag.textContent = '⚡ fastest here'; image.append(tag);
+        }
+        tag.classList.remove('pop'); void tag.getBBox?.(); tag.classList.add('pop');
+      }, Math.max(0, t))];
+    }
     image._replayDone = setTimeout(() => { if (image._replayStop === stop) stop(); }, delay + 120);
   }
 
@@ -943,7 +976,7 @@ UI.doodle = (() => {
           : round.twist === 'golden' ? '#b45309' : MARKERS[round.round % MARKERS.length];
         image.append(path);
       });
-      replayBtn.onclick = () => replayCard(image, replayBtn);
+      replayBtn.onclick = () => replayCard(image, replayBtn, round.fastest?.frac);
       if (twistBtn) twistBtn.onclick = () => {
         const on = twistBtn.getAttribute('aria-pressed') !== 'true';
         twistBtn.setAttribute('aria-pressed', String(on));
@@ -954,7 +987,7 @@ UI.doodle = (() => {
           ps.forEach((q, i) => { const age = ps.length - 1 - i; q.style.opacity = on ? (age <= 1 ? '1' : age === 2 ? '0.45' : '0.14') : ''; });
         }
       };
-      image.onclick = () => replayCard(image, replayBtn);
+      image.onclick = () => replayCard(image, replayBtn, round.fastest?.frac);
       card.append(image);
       const accepted = round.guesses.filter((g) => g.accepted);
       const aliases = round.aliases?.length ? ` Accepted: ${round.aliases.join(', ')}.` : '';
@@ -1110,6 +1143,7 @@ UI.doodle = (() => {
     if (typeof msg.drawn === 'number') S.doodle.drawn = msg.drawn;
     if (typeof msg.left === 'number') { S.doodle.left = msg.left; receivedAt = performance.now(); }
     if (updatePartialPath(path, msg.d)) ensurePen();
+    applyTwistInk(S.doodle);  // #1585: the rainbow / golden twist colours the strokes that fast() just grew
   }
 
   function render(s, c) {
@@ -1142,6 +1176,8 @@ UI.doodle = (() => {
       inkLayer = svg.querySelector('#ddInkLayer');
       svg.style.setProperty('--ink', MARKERS[d.round % MARKERS.length]);
       if (d.round !== drawnRound) { $('ddGuess').value = ''; tried = { round: d.round, set: new Set() }; dupeNote = ''; clearTimeout(dupeTimer); }
+      // #1587: last picture's firework rockets and sparks don't burst over the new sheet
+      if (d.round !== drawnRound) rockets = [];
       drawnRound = d.round; drawnCount = 0; penTip = penHalo = penPath = penAnim = null; penShape = ''; penStartOffset = 0; penUseCss = false;
       inkChanged = true;
     }
@@ -1293,6 +1329,8 @@ UI.doodle = (() => {
     $('ddScene').hidden = !(d.stage === 'reveal' && d.scene);
     $('ddScene').textContent = d.stage === 'reveal' ? d.scene || '' : '';
     $('ddWait').hidden = !(d.stage === 'draw' && !d.strokes.length);
+    // #1594: during the short ready beat the wait card steps back, so the category and twist cues stay readable
+    $('ddWait').classList.toggle('soft', !!d.ready_in && d.stage === 'draw' && !d.strokes.length);
     renderStage(d, myRace);
     // the reveal card: what it was, its category, and who got it (first)
     const rKey = d.stage === 'reveal' ? JSON.stringify([d.round, d.answer, d.category, d.solvers, d.standings, !!d.board_race]) : '';
@@ -1693,6 +1731,9 @@ UI.doodle = (() => {
     const pawnGeo = keep(new T.LatheGeometry([[0, 0], [0.42, 0], [0.45, 0.07], [0.36, 0.16], [0.24, 0.32], [0.17, 0.62], [0.27, 0.72], [0.27, 0.78], [0, 0.8]].map(([x, y]) => new T.Vector2(x, y)), 24));
     const headGeo = keep(new T.SphereGeometry(0.24, 20, 14)), ringGeo = keep(new T.TorusGeometry(0.5, 0.06, 8, 32));
     ringGeo.scale(1.3, 1.3, 1.3);
+    // #1593: a live ⚔️ challenge rings its contested space in red on the board
+    const clashRing = new T.Mesh(ringGeo, keep(new T.MeshStandardMaterial({ color: 0xe5484d, emissive: 0x5a0d10, roughness: 0.5 })));
+    clashRing.rotation.x = Math.PI / 2; clashRing.position.y = 0.06; clashRing.visible = false; scene.add(clashRing);
     const pawns = new Map();
     function pawnFor(q) {
       let p = pawns.get(q.id);
@@ -1915,12 +1956,20 @@ UI.doodle = (() => {
         const fresh = q.colors & ~p.colors;  // collected on the space it stood on, before moving off
         if (fresh && p.at[0] === now[0]) { for (let i = 0; i < 4; i++) if (fresh & (1 << i)) gemRise(p, p.at, i, startDelay); }
         if (p.at[0] !== now[0] || p.at[1] !== now[1]) {
-          p.path.push(...(q.sent_back && now[1] === 0 ? [{ level: now[0], pos: 0, big: true }] : route(p.at, now))); p.wait = startDelay + (fresh ? 0.7 : 0);
+          p.path.push(...((q.sent_back || q.extra === 'mystery_go') && now[1] === 0 ? [{ level: now[0], pos: 0, big: true }] : route(p.at, now))); p.wait = startDelay + (fresh ? 0.7 : 0);  // #1591: ❓ back to GO goes straight there
         }
         p.at = now; p.colors = q.colors;
         showGems(p); showCount(p);
       }
-      for (const [id, p] of pawns) if (!seen.has(id)) { scene.remove(p.g); pawns.delete(id); }
+      // #1593: the red ring sits on the first live challenge whose two players are both on the board
+      const clash = (r.challenges || []).find((c) => !c.resolved && c.players?.every((id) => pawns.has(id)));
+      if (clash) { const a = pawns.get(clash.players[0]); clashRing.position.set(a.g.position.x, 0.06, a.g.position.z); clashRing.visible = true; }
+      else clashRing.visible = false;
+      // #1589: a pawn that left takes its nameplate and count textures with it (they were only freed at teardown)
+      for (const [id, p] of pawns) if (!seen.has(id)) {
+        scene.remove(p.g); pawns.delete(id);
+        for (const sp of [p.tag, p.count]) { sp?.material?.map?.dispose(); sp?.material?.dispose(); }
+      }
     }
     function pawnLevels() {  // levels pawns are still hopping on (the one they left, until they're through)
       const out = [];
@@ -2085,8 +2134,9 @@ UI.doodle = (() => {
         if (key !== built) { build(r.layouts, r.special_spaces); built = key; }
         update(r);
         renderer.setSize(host.clientWidth || 300, host.clientHeight || 300, false);
-        renderer.compile?.(scene, camera);
       },
+      // #1588: the shader compile is a frame hitch, so it runs when the reveal opens, not during the sketch
+      warm() { renderer.compile?.(scene, camera); },
       show(r) {
         const key = JSON.stringify([r.layouts, r.special_spaces]);
         if (key !== built) { build(r.layouts, r.special_spaces); built = key; }

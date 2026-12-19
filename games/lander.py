@@ -110,6 +110,11 @@ def make_moon(rng):
         pads.append([i0 * SEG, (i0 + wseg) * SEG, top, mult])
     x0 = rng.uniform(25, W - 25)
     vx0 = rng.uniform(-4, 4)
+    # #1623: near a side wall, the start drifts back toward the middle rather than into the wall
+    if x0 < 40 and vx0 < 0:
+        vx0 = -vx0
+    elif x0 > W - 40 and vx0 > 0:
+        vx0 = -vx0
     return h, pads, (round(x0, 2), round(vx0, 2))
 
 
@@ -190,7 +195,7 @@ def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, r
 
     def report(result):
         if record:
-            final = [result["ticks"] - t0, result["vx"], result["vy"], result["k"], result["fuel"]]
+            final = [result["ticks"] - t0, result["vx"], result["vy"], result["k"], result["fuel"], round(x, 2), round(y, 2), int(bool(on))]  # #1621: where it was, and burning
             if telemetry[-1][0] == final[0]:
                 telemetry[-1] = final
             else:
@@ -199,7 +204,7 @@ def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, r
         return result
 
     if record:
-        telemetry.append([0, round(vx, 2), round(vy, 2), k, fuel])
+        telemetry.append([0, round(vx, 2), round(vy, 2), k, fuel, round(x, 2), round(y, 2), 0])
     for t in range(t0, end):
         while li < len(log) and log[li][0] <= t:
             bits = log[li][1]
@@ -231,7 +236,7 @@ def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, r
         if path_every and (t - t0) % path_every == 0:
             path.append([round(x, 2), round(y, 2), k, 1 if on else 0])
         if record and (t + 1 - t0) % 15 == 0:
-            telemetry.append([t + 1 - t0, round(vx, 2), round(vy, 2), k, fuel])
+            telemetry.append([t + 1 - t0, round(vx, 2), round(vy, 2), k, fuel, round(x, 2), round(y, 2), int(bool(on))])
         gy = ground(h, x)
         if not air:
             if y > gy + 1.0:
@@ -250,7 +255,7 @@ def fly(h, pads, start, fuel, log, path_every=0, picks=(), taken=(), hop=None, r
                    "k": k, "fuel": fuel, "soft": 0, "prec": 0, "path": path, "got": got})
 
 
-def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None, g=G):
+def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None, g=G, needs=None):
     """A bot's flight: a PD controller toward a chosen pad, deciding every few ticks, with shaky gains.
     Returns the input log it would have pressed (so the server judges it exactly like a human's).
     hop=(x, y, tick) and target=pad index: a hop from a pad (as fly() takes it). #891 via=(x, y): fly through
@@ -263,7 +268,10 @@ def autopilot(h, pads, start, fuel, level, rng, hop=None, target=None, via=None,
         pref = [n for n in cands if pads[n][3] == 1] or pref
     n = target if target is not None else pref[0] if pref else cands[-1]
     l, r, top, _ = pads[n]
-    px = (l + r) / 2 + rng.uniform(-1, 1) * ((r - l) / 2 - FOOT) * (0.6 if level == "easy" else 0.25)
+    # #1630: a lab pad pays only near its centre (LAB_PREC), so the bot aims tighter there
+    lab = bool(needs) and needs[n][0] == "lab"
+    spread = 0.6 if level == "easy" else 0.12 if lab else 0.25
+    px = (l + r) / 2 + rng.uniform(-1, 1) * ((r - l) / 2 - FOOT) * spread
     gx, gk, gv = (1 + rng.gauss(0, noise) for _ in range(3))
     if hop:
         x, y, t0 = hop
@@ -716,10 +724,10 @@ class Lander(Game):
     def bot_descent(self, p, path_every=0):
         g = p.g
         target = 0 if getattr(g, "contract", None) == "courier" else None  # pads are ordered by multiplier
-        log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, g=self.grav)
+        log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, g=self.grav, needs=self.needs)
         res = fly(self.h, self.pads, self.start_xv, g.tank, log, path_every=path_every, picks=self.picks, g=self.grav)
         if res["how"] != "land" and target is None and self.grav < G:   # (#2184 low gravity: the wide pad if the bold one fails)
-            log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=0, g=self.grav)
+            log = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=0, g=self.grav, needs=self.needs)
             res = fly(self.h, self.pads, self.start_xv, g.tank, log, path_every=path_every, picks=self.picks, g=self.grav)
         # #891: a normal or hard bot low on fuel tries a detour through a fuel canister near its way down, and
         # keeps it if that still lands (with more fuel left than going straight)
@@ -727,7 +735,7 @@ class Lander(Game):
             x0 = self.start_xv[0]
             cans = sorted((c for c in self.picks if c[2] == 1 and abs(c[0] - x0) < 55), key=lambda c: abs(c[0] - x0))
             for c in cans[:1]:
-                log2 = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, via=(c[0], c[1]), g=self.grav)
+                log2 = autopilot(self.h, self.pads, self.start_xv, g.tank, p.bot, random, target=target, via=(c[0], c[1]), g=self.grav, needs=self.needs)
                 res2 = fly(self.h, self.pads, self.start_xv, g.tank, log2, path_every=path_every, picks=self.picks, g=self.grav)
                 if res2["how"] == "land" and (res["how"] != "land" or res2["fuel"] > res["fuel"]):
                     res = res2
@@ -802,7 +810,7 @@ class Lander(Game):
         best, best_v = None, 0.0
         for n in sorted(better, key=lambda n: -self.pads[n][3])[:2]:
             for _ in range(2):
-                log = autopilot(self.h, self.pads, None, g.fuel, p.bot, random, hop=(x0, self.pads[first][2], g.lift), target=n, g=self.grav)
+                log = autopilot(self.h, self.pads, None, g.fuel, p.bot, random, hop=(x0, self.pads[first][2], g.lift), target=n, g=self.grav, needs=self.needs)
                 res = self.fly_hop(p, log, path_every=3)
                 if res["how"] == "land" and res["pad"] == n and res["ticks"] - g.lift < 26 * 30:
                     gain = HOP_MULT * res["pts"] + (RUSH if self.needs[n][0] == "rush" and n not in self.rushed else 0)
@@ -941,6 +949,7 @@ class Lander(Game):
             "h": self.h, "pads": self.pads, "start": list(self.start_xv), "fliers": fliers,
             "needs": self.needs, "picks": self.picks, "rushed": sorted(self.rushed),
             "contracts": [[key, *CONTRACTS[key]] for key in getattr(self, "contracts", [])],
+            "refill": (EXPEDITION_REFILL if self.expedition else REFILL),  # #1635: the top-up each round after the first
             "contract": contract, "contractWindow": CONTRACT_WINDOW, "contractPaid": getattr(pilot, "contract_paid", False),
             "contractOpen": bool(offers and p is not None and not p.eliminated
                                  and self.contract_open(pilot, now)),

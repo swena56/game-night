@@ -217,6 +217,8 @@ class MeteorShot(Game):
             if routes and routes[-1][0] < 0.5:
                 break
         self.stars, self.rocks, self.route = [], [], None
+        # #1708: only a route that really reaches the ring (within a metre of its plane) can carry the stars
+        routes = [r for r in routes if r[0] < 1.0]
         if not routes:
             return
         _, angle, power, aim = min(routes)
@@ -336,6 +338,7 @@ class MeteorShot(Game):
         p.g.streak = getattr(p.g, "streak", 0) + 1 if pts >= 80 else 0
         bonus = min(45, max(0, p.g.streak - 1) * 15)
         p.g.score += bonus
+        p.g.last_pts = scored + bonus   # #1714: this round's points, shown beside the player's score
         st = getattr(p.g, "stats", None)
         if st is None:
             st = p.g.stats = {"hits": 0, "ring": 0, "stars": 0, "streak": 0, "nova": 0, "bonus": 0}
@@ -555,7 +558,8 @@ class MeteorShot(Game):
         g = p.g
         seated = p.id in getattr(self, "seats", [])
         return {"meteor": {"score": getattr(g, "score", 0) if seated else None, "shots": getattr(g, "shots", 0) if seated else 0,
-                "shotsMax": self.shots, "finale": getattr(self, "round", 0) == self.shots - 1, "round": getattr(self, "round", 0) + 1, "target": self.target, "wind": self.wind, "twist": getattr(self, "twist", None),
+                "shotsMax": self.shots, "finale": getattr(self, "round", 0) == self.shots - 1, "round": getattr(self, "round", 0) + 1,
+                "shootOff": bool(getattr(self, "sd", None)),   # #1701: the sudden-death round is labelled as one "target": self.target, "wind": self.wind, "twist": getattr(self, "twist", None),
                 "stars": [list(s) for s in self.stars], "rocks": [list(r) for r in self.rocks], "guide": self.s.get("guide", "part"),
                 "gravity": getattr(self, "gravity", 4.9), "elapsed": self.round_elapsed(), "motionLevel": self.s.get("motion", "normal"),
                 "motion": {"phase": getattr(self, "target_phase", 0), "drift": getattr(self, "target_drift", 0),
@@ -567,7 +571,8 @@ class MeteorShot(Game):
                 if self.room.phase != "playing" or getattr(self, "round", 0) >= self.shots - 1 else None,
                 "last": self.last, "board": [{"id": i, "name": self.room.players[i].name, "score": self.room.players[i].g.score,
                                               "shots": self.room.players[i].g.shots, "streak": getattr(self.room.players[i].g, "streak", 0),
-                                              "nova": getattr(self.room.players[i].g, "nova", True)}
+                                              "nova": getattr(self.room.players[i].g, "nova", True),
+                                              "lastPts": getattr(self.room.players[i].g, "last_pts", None)}
                                              for i in self.seats if i in self.room.players], "mvp": getattr(self, "mvp", None)}}
 
     def meta(self, p):
@@ -584,7 +589,7 @@ class MeteorShot(Game):
         pts = points_for(x, y, self.target, impact[1], impact[0])
         if not self.stars and not self.rocks:
             return pts
-        got, broke = along((angle, power, aim), self.target, self.wind, gravity, self.stars, self.rocks, steps=45)
+        got, broke = along((angle, power, aim), self.target, self.wind, gravity, self.stars, self.rocks)   # #1710: the same 90 steps the real shot is scored on
         if broke is not None:
             pts = 0
         return pts + STAR_PTS * len(got) + (CONSTELLATION if len(got) >= 3 and pts else 0)
@@ -615,5 +620,7 @@ class MeteorShot(Game):
         # Bots hold their one Nova for halfway through, unless they are chasing the leader.
         scores = [self.room.players[i].g.score for i in self.live_seats()]
         trailing = p.g.score < max(scores, default=0)
-        use_nova = getattr(p.g, "nova", True) and (p.g.shots >= self.shots // 2 or trailing)
+        # #1709: the Nova is spent on a good shot (70+ on the ring), or on the finale whatever the shot is worth
+        finale = getattr(self, "round", 0) == self.shots - 1
+        use_nova = getattr(p.g, "nova", True) and (p.g.shots >= self.shots // 2 or trailing) and (best[0] >= 70 or finale)
         self.act(p, {"type": "fire", "angle": best[1] + g(0, sa), "power": best[2] + g(0, sp), "aim": best[3] + g(0, sm), "nova": use_nova})

@@ -4,6 +4,7 @@
 UI.lanes = (() => {
   let still = false;
   let S, ctx, gl = null, flat = null, raf = 0, ro = null;
+  const timers = new Set();  // #1638: scheduled sounds and words, cleared when the game leaves the screen
   // 🧑 the animated bowler (a toggle, remembered): walks up, swings and releases; rivals throw on their own lanes
   // 🎨 my ball's pattern (cosmetic, kept on this device): the shell texture is repainted in place
   const BALLS = ['🌀 Swirl', '🦓 Stripes', '⭐ Stars', '🔮 Pearl', '🏁 Checks', '🌈 Marble'];
@@ -158,6 +159,8 @@ UI.lanes = (() => {
     // the rack lowered: a motor whine, then ten pins set on the deck in a quick ripple of wooden clicks
     setter: () => snd((t, K) => {
       const d = K.at({ ...HALL, send: 0.6 });
+      // #1652: the spotting table's servo starts first: a low hum that rises as the table lowers, then the pins drop
+      K.sweep(d, t, { f0: 90, f1: 130, dur: 0.34, vol: 0.05, type: 'sawtooth', attack: 0.05 });
       for (let i = 0; i < 10; i++) {
         const dt = 0.36 + i * K.R(0.008, 0.016), d2 = K.at({ ...HALL, pan: K.R(-0.5, 0.5), vol: 0.45 });
         K.burst(d2, t + dt, { type: 'bandpass', f: K.R(2200, 3200), q: 1.6, vol: 0.1, tau: 0.003 });
@@ -190,7 +193,7 @@ UI.lanes = (() => {
     gl = null; flat = null; anim = null; seen = 0; primed = false; drag = null; holdUntil = 0; rolledAt = 0; saver = false;
     main.innerHTML = `<div class="ln"><div class="ln-hud"><span id="lnFrame"></span><span id="lnTotal"></span></div>
       <div class="ln-rivals" id="lnRivals"></div>
-      <div class="ln-stage" id="lnStage"><div class="ln-word" id="lnWord" hidden></div><div class="ln-speed" id="lnSpeed" hidden></div><div class="ln-power" id="lnPower" hidden><span></span></div><div class="ln-drag" id="lnDrag" hidden></div><div class="ln-coach" id="lnCoach" hidden></div></div>
+      <div class="ln-stage" id="lnStage"><div class="ln-word" id="lnWord" hidden></div><div class="ln-speed" id="lnSpeed" hidden></div><div class="ln-armed" id="lnArmed" hidden>🎯 Saver armed</div><div class="ln-power" id="lnPower" hidden><span></span></div><div class="ln-drag" id="lnDrag" hidden></div><div class="ln-coach" id="lnCoach" hidden></div></div>
       <div class="ln-ctl">
         <details class="ln-manual"><summary>Set aim and power</summary>
           <div class="ln-row"><label for="lnAim">Aim</label><span class="ln-end">L</span><input type="range" id="lnAim" min="-100" max="100" value="0"><span class="ln-end">R</span></div>
@@ -295,6 +298,12 @@ UI.lanes = (() => {
     else if (e.code === 'KeyD') { stand(0.04); aimShowUntil = performance.now() + 1500; }
     else if (e.code === 'KeyQ') { hook(-5); aimShowUntil = performance.now() + 1500; }
     else if (e.code === 'KeyE') { hook(5); aimShowUntil = performance.now() + 1500; }
+    // #1645: the side buttons from the keyboard: S spare spot, G spare saver, W ball weight (when they're showing)
+    else if (e.code === 'KeyS' || e.code === 'KeyG' || e.code === 'KeyW') {
+      const id = { KeyS: 'lnSpare', KeyG: 'lnSaver', KeyW: 'lnWt' }[e.code], b = $(id);
+      if (!b || b.hidden || b.disabled || e.repeat) return;
+      e.preventDefault(); b.click(); keyText(); return;
+    }
     else if (roll) {
       if (e.repeat || !canBowl()) return;
       e.preventDefault();
@@ -308,10 +317,10 @@ UI.lanes = (() => {
     const el = $('lnKeys'); if (!el) return;
     const aim = +$('lnAim').value;
     el.textContent = keyAim ? `⌨️ Aim ${aim ? `${aim < 0 ? 'left' : 'right'} ${Math.abs(aim)}` : 'straight'} · power ${$('lnManualPower').value}% · Space to roll`
-      : '⌨️ A / D stand · ← → aim · ↑ ↓ power · Q / E hook · Space roll (Shift: finer)';
+      : '⌨️ A / D stand · ← → aim · ↑ ↓ power · Q / E hook · S spare spot · G saver · W weight · Space roll (Shift: finer)';
   }
 
-  function unmount() { removeEventListener('keydown', keyHandler); cancelAnimationFrame(raf); raf = 0; rumble(0); hum = null; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; ret = null; }
+  function unmount() { for (const t of timers) clearTimeout(t); timers.clear(); removeEventListener('keydown', keyHandler); cancelAnimationFrame(raf); raf = 0; rumble(0); hum = null; ro?.disconnect(); gl?.dispose(); gl = null; flat?.dispose?.(); flat = null; ret = null; }
 
   const manualAim = () => ({ angle: +$('lnAim').value * MAXA / 100, speed: +$('lnManualPower').value / 100 });
 
@@ -321,21 +330,22 @@ UI.lanes = (() => {
     const st = $('lnStage'), h = st.clientHeight || 400, w = st.clientWidth || 300;
     const pull = drag.y - drag.y0, side = drag.x0 - drag.x;
     if (pull < 8) return null;
-    return { speed: Math.min(1, pull / Math.max(90, h * 0.38)), angle: Math.max(-MAXA, Math.min(MAXA, (side / Math.max(120, w * 0.6)) * MAXA)) };
+    // #1653: the drag's reach is capped, so a tall screen still reaches full speed on a short drag
+    return { speed: Math.min(1, pull / Math.min(150, Math.max(90, h * 0.38))), angle: Math.max(-MAXA, Math.min(MAXA, (side / Math.max(120, w * 0.6)) * MAXA)) };
   }
 
   // #131 the ball speed, as the alley's screen would show it
   const KMH = (sp) => (5.5 + 4 * sp) * [1.06, 1, 0.95][weight] * 3.6;
   function showSpeed(kmh, top) {
     const el = $('lnSpeed'); if (!el || !kmh) return;
-    el.innerHTML = `<b>${Math.round(kmh / 1.609)}</b> mph <i>${Math.round(kmh)} km/h</i>${top ? ' <em>⭐ top</em>' : ''}`;
+    el.innerHTML = `<b>${Math.round(kmh / 1.609)}</b> mph <i>${Math.round(kmh)} km/h</i> <small>${['10 lb', '14 lb', '16 lb'][weight]}</small>${top ? ' <em>⭐ top</em>' : ''}`;  // #1642: the ball's weight
     el.hidden = false; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   }
   function bowl(r) {
     rolledAt = performance.now(); coach = ''; saverAsk = false;
     holdUntil = rolledAt + 600;
     showSpeed(KMH(r.speed), KMH(r.speed) > (myRow()?.top || 0) + 0.05 && (myRow()?.top || 0) > 0);
-    if (bowlerOn) setTimeout(() => SND.release(), LEAD * 1000); else SND.release();
+    if (bowlerOn) { const t = setTimeout(() => { timers.delete(t); SND.release(); }, LEAD * 1000); timers.add(t); } else SND.release();  // #1638
     ctx.buzz?.(18);
     ret = null;  // picked up off the return
     const arm = saver && L().spare && L().saver;
@@ -346,7 +356,7 @@ UI.lanes = (() => {
   function controls() {
     $('lnStart').textContent = start === 0 ? 'centre' : `${start < 0 ? '◀' : '▶'} ${Math.round(Math.abs(start) * 100)}`;
     $('lnSpinV').textContent = Math.abs(spin) < 0.05 ? 'straight' : `${Math.round(Math.abs(spin) * 100)}% ${spin > 0 ? '⟲' : '⟳'}`;
-    const sv = $('lnSaver');
+    const sv = $('lnSaver'); $('lnArmed').hidden = !saver;  // #1648: the stage says when the saver is on
     sv.hidden = !(L().spare && L().saver && L().me != null);
     sv.classList.toggle('on', saver);
     const sb = $('lnSpare'); if (sb) sb.hidden = !(S.hintsOk && L().me != null && L().standing.length && L().standing.length < 10 && canBowl());
@@ -385,6 +395,7 @@ UI.lanes = (() => {
       // after the roll: a fresh rack if the frame is over (and I'm still bowling), else the leave set back down
       const done = myRow()?.done;
       ret = null;  // (an automatic roll never went through bowl())
+      keyAim = false;  // #1641: an automatic roll ends any keyboard aim, so no stale aim line lingers
       const lead = bowlerOn && performance.now() - rolledAt < 4000;
       anim = { shot: v.shot, lead, spin, t0: lead ? Math.max(performance.now(), rolledAt + LEAD * 1000) : performance.now(), hi: 0, said: false, hits: 0, gut: false, pit: false, post: 0,
         reset: !done && v.standing.length === 10, keep: done || v.standing.length === 10 ? new Set() : new Set(v.standing) };
@@ -416,7 +427,7 @@ UI.lanes = (() => {
       told.add(w);
       ctx.toast?.(w === 'strike' ? '🎳 Strike: this frame scores 10 plus your next two balls, so the next frame counts twice.' : '🎳 Spare: this frame scores 10 plus your next ball.');
     }
-    if (v.shot.split) setTimeout(() => { word('🪓 SPLIT CONVERTED!', 'gold', 2200); ctx.sfx?.('fanfare'); }, Math.max(0, (v.shot.frames || 60) / 30 * 1000 - 200));
+    if (v.shot.split) { const t = setTimeout(() => { timers.delete(t); word('🪓 SPLIT CONVERTED!', 'gold', 2200); ctx.sfx?.('fanfare'); }, Math.max(0, (v.shot.frames || 60) / 30 * 1000 - 200)); timers.add(t); }  // #1638
   }
   // #2174.20 my best score and spare conversions on this device, for each kind of game
   function personalBest(v, me) {
@@ -481,6 +492,9 @@ UI.lanes = (() => {
       chip.style.setProperty('--c', colorOf(r.id));
       chip.append(ctx.el('b', '', ctx.player(r.id)?.name ?? '?'), ctx.el('span', '', r.done ? `🏁 ${r.total}` : `F${r.frame + 1} · ${r.total}`));
       if (r.last && Date.now() / 1000 - r.last.at < 4) chip.append(ctx.el('em', 'ln-pop', r.last.word === 'strike' ? 'X' : r.last.word === 'spare' ? '/' : String(r.last.n)));
+      // #1657: a rival's first-ball splits, so the tough leaves they left show across the alley
+      const sp = r.splits?.length || 0;
+      if (sp) chip.append(ctx.el('small', 'ln-split', `🪓${sp > 1 ? ` ×${sp}` : ''}`));
       box.append(chip);
     }
   }
@@ -516,6 +530,12 @@ UI.lanes = (() => {
       t.append(tr);
     }
     if (v.mode === 'game') box.append(t);
+    // #1644: on a narrow screen the sheet slides to the frame that's being bowled, so it stays in view
+    if (v.mode === 'game' && me) {
+      const cur = Math.max(0, Math.min(v.nframes - 1, me.frame ?? 0));  // the frame being bowled (0-based, as the server counts)
+      const th = t.querySelectorAll('tr:first-child th')[cur + 1];
+      if (th && box.scrollWidth > box.clientWidth) box.scrollLeft = th.offsetLeft - box.clientWidth / 2 + th.offsetWidth / 2;
+    }
     if (me && v.mode === 'game') {
       const det = ctx.el('details', 'ln-why'); det.append(ctx.el('summary', '', '📖 How my score adds up'));
       if (wasOpen) det.open = true;
@@ -645,7 +665,7 @@ UI.lanes = (() => {
           else coach = `${Math.abs(dx) < 0.2 ? '↔️ Hit' : '↔️ Way'} ${dx < 0 ? 'left' : 'right'} of the pocket: ${dx < 0 ? 'stand or aim a bit further right' : 'stand or aim a bit further left'}.`;
         }
         const mine = myRow();
-        if (mine?.done) setTimeout(() => { if ($('lnWord')) word(`🏁 ${mine.total}`, 'final', 2600); }, 1300);  // the final score, before the game ends (#130)
+        if (mine?.done) { const t = setTimeout(() => { timers.delete(t); if ($('lnWord')) word(`🏁 ${mine.total}`, 'final', 2600); }, 1300); timers.add(t); }  // the final score, before the game ends (#130); #1638
         if (sh.word === 'strike') { ctx.sfx?.('fanfare'); ctx.confetti?.(); } else if (sh.word === 'spare') ctx.sfx?.('good');
         else if (mine && (mine.splits || []).includes(rollCount(mine) - 1)) { SND.split(); coach = `🪓 Split! ${coach}`; }
       }
@@ -876,7 +896,9 @@ UI.lanes = (() => {
     const gutLipGeo = new T.BoxGeometry(0.014, 0.01, len), gutLipMat = new T.MeshStandardMaterial({ color: 0xc9cbd6, roughness: 0.25, metalness: 0.85, envMapIntensity: 1.5 });
     function buildLane(x, empty) {
       const grp = new T.Group(); grp.position.x = x;
-      const deck = new T.Mesh(deckGeo, laneMat); deck.rotation.x = -Math.PI / 2; deck.position.z = zMid; deck.receiveShadow = true; grp.add(deck);
+      // #1651: only your own lane (x = 0) takes the cosmic glow; rivals' lanes get their own materials
+      const mineLane = x === 0, laneM = mineLane ? laneMat : laneMat.clone(), pinM = mineLane ? pinMat : pinMat.clone();
+      const deck = new T.Mesh(deckGeo, laneM); deck.rotation.x = -Math.PI / 2; deck.position.z = zMid; deck.receiveShadow = true; grp.add(deck);
       for (const sx of [-1, 1]) {
         const gut = new T.Mesh(gutGeo, gutterMat);
         gut.rotation.set(Math.PI / 2, 0, -Math.PI / 2, 'ZYX');  // a half pipe along the lane, open side up
@@ -904,11 +926,11 @@ UI.lanes = (() => {
       const strip = new T.Mesh(stripGeo, stripMat); strip.position.set(0, 0.73, -PIT + 0.8); grp.add(strip);
       let pins;
       if (empty) {  // a lane nobody's on: a still rack, one draw call
-        const im = new T.InstancedMesh(pinGeo, pinMat, 10), m4 = new T.Matrix4(); im.castShadow = false;
+        const im = new T.InstancedMesh(pinGeo, pinM, 10), m4 = new T.Matrix4(); im.castShadow = false;
         ln.spots.forEach(([px, py], k) => im.setMatrixAt(k, m4.makeTranslation(px, 0, -py)));
         grp.add(im); pins = [];
       } else {
-        pins = ln.spots.map(([px, py]) => { const m = new T.Mesh(pinGeo, pinMat); m.position.set(px, 0, -py); m.castShadow = !low; m.receiveShadow = !low; grp.add(m); return m; });
+        pins = ln.spots.map(([px, py]) => { const m = new T.Mesh(pinGeo, pinM); m.position.set(px, 0, -py); m.castShadow = !low; m.receiveShadow = !low; grp.add(m); return m; });
       }
       const bar = empty ? null : makeBar(), setter = empty ? null : makeSetter();
       if (bar) { bar.visible = false; grp.add(bar); }
@@ -927,6 +949,7 @@ UI.lanes = (() => {
         const post = new T.Mesh(new T.BoxGeometry(0.05, 0.09, 0.05), postMat); post.position.set(sx * PITCH / 2, 0.115, 0); scene.add(post);
         const e = new T.Mesh(new T.BoxGeometry(0.052, 0.014, 0.02), eye); e.position.set(sx * PITCH / 2, 0.14, 0.016); scene.add(e);
       }
+      scene.userData.foulEye = eye;  // #1643: lit by whether it's your turn to bowl
     }
     // soft contact shadows under my standing pins (all the shadow there is on Low graphics)
     const blobTex = canvasTex(T, 64, 64, (g, w, h) => {
@@ -942,6 +965,9 @@ UI.lanes = (() => {
     oilSheen.rotation.x = -Math.PI / 2; oilSheen.position.set(0, 0.004, 0); scene.add(oilSheen);
     const oilEnd = new T.Mesh(new T.PlaneGeometry(W * 0.78, 0.03), new T.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.45, depthWrite: false }));
     oilEnd.rotation.x = -Math.PI / 2; scene.add(oilEnd);
+    // #1655: a small breakpoint tick on each side capping, at the oil's current length, so the wear reads from the rails
+    const tickMat = new T.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.7, depthWrite: false });
+    const ticks = [-1, 1].map((sx) => { const t = new T.Mesh(new T.BoxGeometry(0.05, 0.012, 0.18), tickMat); t.position.set(sx * PITCH / 2, 0.075, -12); scene.add(t); return t; });
     // #909: rings round the standing pins while the spare saver is armed
     const saveRingGeo = new T.RingGeometry(0.08, 0.11, 24), saveRingMat = new T.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.8, depthWrite: false });
     const saveRings = ln.spots.map(([px, py]) => { const m = new T.Mesh(saveRingGeo, saveRingMat); m.rotation.x = -Math.PI / 2; m.position.set(px, 0.006, -py); m.visible = false; scene.add(m); return m; });
@@ -1166,7 +1192,8 @@ UI.lanes = (() => {
       const key = others.map((r) => r.id).join(',');
       if (key === rivalKey) return;
       rivalKey = key;
-      while (lanes.length > 1) { const l = lanes.pop(); scene.remove(l.grp); l.grp.traverse((o) => { if (o.material?.map && o.material.map !== wood && o.material.map !== pinTex) { o.material.map.dispose(); o.material.dispose(); } }); }
+      // #1640: a lane that leaves frees every material it had (plain colours too), not only the textured ones
+      while (lanes.length > 1) { const l = lanes.pop(); scene.remove(l.grp); l.grp.traverse((o) => { for (const m of [].concat(o.material || [])) { if (m.map && m.map !== wood && m.map !== pinTex) m.map.dispose(); if (m.map !== wood && m.map !== pinTex) m.dispose?.(); } }); }
       const used = new Set([0]);
       others.forEach((r, i) => { const side = i % 2 ? 1 : -1, n = Math.floor(i / 2) + 1; const l = buildLane(side * n * PITCH); l.id = r.id; lanes.push(l);
         l.bw = makeBowler(colorOf(r.id), i + 2); l.grp.add(l.bw);
@@ -1238,7 +1265,7 @@ UI.lanes = (() => {
     }
 
     const cam = { pos: new T.Vector3(0, 1.4, 2.4), look: new T.Vector3(0, 0, -HEAD), tp: new T.Vector3(), tl: new T.Vector3(), fov: 24, tf: 24, moving: true };
-    let cosmicK = 0, lastT = 0, spinA = 0, retSpin = 0;
+    let cosmicK = 0, lastT = 0, spinA = 0, retSpin = 0, handoff = null, handoffFor = null;  // #1650: the ball's glide from the rack
     const rollAxis = new T.Vector3(), rollQ = new T.Quaternion();
     function draw(now, st, r) {
       const dt = Math.min(0.1, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
@@ -1264,7 +1291,8 @@ UI.lanes = (() => {
         m.rotation.set(-Math.cos(a) * p.fall * 1.45, twist, Math.sin(a) * p.fall * 1.45);
         m.position.y = p.lift ?? (p.fall * 0.04 + Math.sin(Math.min(1, p.fall) * Math.PI) * 0.07);
       });
-      blobs.forEach((b, k) => { const p = byK.get(k); b.visible = !!p && !p.gone && p.fall < 0.3 && !p.lift; });
+      // #1649: a shadow sits under its pin where the pin is now, and follows it while it slides
+      blobs.forEach((b, k) => { const p = byK.get(k); b.visible = !!p && !p.gone && p.fall < 0.3 && !p.lift; if (p && b.visible) b.position.set(p.x, 0.003, -p.y); });
       if (mirror) lane.pins.forEach((m, k) => { const c = mirror.pins[k]; c.visible = m.visible; c.position.copy(m.position); c.rotation.copy(m.rotation); });
       lane.bar.visible = !!st.bar;
       if (st.bar) lane.bar.position.set(0, st.bar.h, -st.bar.y);
@@ -1278,6 +1306,9 @@ UI.lanes = (() => {
         ball.visible = st.ball.y < PIT;
         const prev = ball.position.clone();
         ball.position.set(st.ball.x, ballHeight(st.ball.x), -st.ball.y);
+        // #1642: the weight shows in the finish: a light ball is glossier, a heavy one duller (the rolled ball's look)
+        ballMat.roughness = [0.05, 0.08, 0.14][weight] ?? 0.08;
+        if (scene.userData.foulEye) scene.userData.foulEye.color.setHex(canBowl() ? 0x5ce1a0 : waiting() ? 0xffb020 : 0xff2a3a);  // #1643: green = your turn, amber = wait, red = idle
         // #899: roll about the axis square to its travel, tipped by the hook so it also turns on its spin axis
         const mx = ball.position.x - prev.x, mz = ball.position.z - prev.z, d = Math.hypot(mx, mz);
         if (d > 1e-5 && d < 1) {
@@ -1286,7 +1317,11 @@ UI.lanes = (() => {
         }
       } else {
         ball.visible = !!me && !me.done && (ready || !ret);
-        ball.position.set(start, R, 0.16);  // (on the approach, behind the foul line)
+        // #1650: when your turn starts the ball glides from the rack to the foul line, instead of jumping there
+        if (ready && ret?.rest && handoffFor !== ret) { handoffFor = ret; handoff = { t0: now, from: new T.Vector3(HX, RACK + R, RACKZ) }; }
+        const target = new T.Vector3(start, R, 0.16);  // (on the approach, behind the foul line)
+        if (handoff) { const k = Math.min(1, (now - handoff.t0) / 380), e = k * k * (3 - 2 * k); ball.position.lerpVectors(handoff.from, target, e); if (k >= 1) handoff = null; }
+        else ball.position.copy(target);
         if (!anim) ball.rotation.set(-spinA, 0, 0);
       }
       // 🧑 my bowler: approach and swing, the ball in his hand until it's let go
@@ -1342,6 +1377,7 @@ UI.lanes = (() => {
       const oilNow = Math.max(0.5, v.oil || 12);
       oilSheen.scale.y = oilNow; oilEnd.position.set(0, 0.005, -oilNow);
       oilEnd.material.opacity = 0.3 + 0.2 * Math.sin(now / 500);
+      ticks.forEach((t) => { t.position.z = -oilNow; });  // #1655
       const armed = saver && v.spare && v.saver && !anim;
       saveRings.forEach((m, k) => { m.visible = armed && v.standing.includes(k); if (m.visible) m.scale.setScalar(1 + 0.15 * Math.sin(now / 200)); });
       // camera: behind the foul line, then riding the ball, then looking at the pins (and the pinsetter)
@@ -1437,7 +1473,7 @@ UI.lanes = (() => {
       }
     }
     resize();
-    return { draw, resize };
+    return { draw, resize, dispose() { canvas.remove(); } };  // #1639: no orphan 2D canvas after a revive or exit
   }
 
   const turnText = (s) => {

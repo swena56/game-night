@@ -19,7 +19,7 @@ UI.drift = (() => {
     wind: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 500, q: 0.6, vol: 0.08, tau: 0.9 }); K.sweep(d, t, { f0: 300, f1: 900, dur: 0.9, vol: 0.03, type: 'sine', attack: 0.2 }); }),
   };
   let S, ctx, gl = null, flat = null, raf = 0, ro = null;
-  let pick = 'hold', burn = false, seenTurn = 0, primed = false, play = null, lastDraw = 0;
+  let hoverPick = null, pick = 'hold', burn = false, seenTurn = 0, primed = false, play = null, lastDraw = 0;
   const $ = (id) => document.getElementById(id);
   const ARROW = { '1,0': '→', '1,1': '↘', '0,1': '↓', '-1,1': '↙', '-1,0': '←', '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗' };
   const LAYER_COL = ['#4cc9f0', '#80ed99', '#ffd166', '#ff8fab'];
@@ -103,6 +103,9 @@ UI.drift = (() => {
     // #864: the gauge folds to just my layer (tap it); phones start folded
     gaugeMin = gaugeMin ?? (window.innerWidth < 520);
     $('skGauge').addEventListener('click', () => { gaugeMin = !gaugeMin; gauge(); });
+    // #1609: hovering a Climb / Descend button lights the layer it would take you to
+    $('skPicks').addEventListener('pointerover', (e) => { const b = e.target.closest('button[data-p]'); if (b && b.dataset.p !== hoverPick) { hoverPick = b.dataset.p; gauge(); } });
+    $('skPicks').addEventListener('pointerleave', () => { if (hoverPick) { hoverPick = null; gauge(); } });
     // #864: swipe up / down on the controls to climb / descend
     let sy = null;
     $('skCtl').addEventListener('touchstart', (e) => { sy = e.touches[0]?.clientY ?? null; }, { passive: true });
@@ -135,7 +138,7 @@ UI.drift = (() => {
     raf = requestAnimationFrame(loop);
   }
 
-  function unmount() { cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; if (keyFn) window.removeEventListener('keydown', keyFn); keyFn = null; }
+  function unmount() { clearTimeout(pop.t); pop.t = 0; pop.q = []; cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat?.dispose?.(); flat = null; if (keyFn) window.removeEventListener('keydown', keyFn); keyFn = null; }
 
   function choose(ch) {
     const pos = D().pos[S.me?.id];
@@ -233,13 +236,22 @@ UI.drift = (() => {
       burn = false;
     }
     $('skTurn').textContent = `🎈 Turn ${v.turn} of ${v.turns}${v.next ? ' · 🌬️ winds shift next turn' : ''}`;
+    // #1613: a wind shift coming up pulses the turn line, and the forecast arrows take the shift colour
+    $('skTurn').classList.toggle('shift', !!v.next);
+    // #1616: a solo run keeps its best pennant count for this many turns on this device, and shows it as the target
+    const soloKey = `sk.best.${v.turns}`, soloBest = +(localStorage.getItem(soloKey) || 0);
+    if (v.seats.length === 1 && v.seats[0] === S.me?.id && S.phase === 'playing') $('skTurn').textContent += ` · 🎯 best ${soloBest}`;
+    if (v.seats.length === 1 && v.seats[0] === S.me?.id && S.phase === 'over' && (v.score[S.me?.id] || 0) > soloBest) { try { localStorage.setItem(soloKey, String(v.score[S.me?.id] || 0)); } catch {} }
     const wk = JSON.stringify(v.winds);
     if (lastWinds && wk !== lastWinds && S.phase === 'playing') SND.wind();
     lastWinds = wk;
     viewBtns();
     const me = S.me?.id;
-    $('skMe').textContent = v.score[me] != null ? `🚩 ${v.score[me]}` : '';
-    gauge(); board(); controls(); hint();
+    // #1599: a pill while you're drafting (sharing a cell and layer with a rival), so the longer preview makes sense
+    const drafting = (v.drafts || []).includes(me);
+    $('skMe').textContent = (v.score[me] != null ? `🚩 ${v.score[me]}` : '') + (drafting ? ' · 💨 Drafting +1' : '');
+    $('skMe').classList.toggle('drafting', drafting);
+    gauge(); board(); controls(); hint();  // (the gauge's forecast arrows follow v.next)
     (gl || flat)?.sync?.();
   }
 
@@ -256,6 +268,7 @@ UI.drift = (() => {
   }
 
   // the four layers' winds, the forecast beside them, and your balloon's layer
+  const CHOICES_Z = { up: 1, hold: 0, down: -1 };
   function gauge() {
     const v = D(), g = $('skGauge'), me = S.me?.id, z = v.pos[me]?.[2];
     g.innerHTML = '';
@@ -263,10 +276,12 @@ UI.drift = (() => {
     g.title = gaugeMin ? 'Tap for every layer' : 'Tap to fold';
     for (let k = v.layers - 1; k >= 0; k--) {
       if (gaugeMin && z != null && k !== z) continue;
-      const row = ctx.el('div', 'sk-layer' + (k === z ? ' me' : ''));
+      // the layer the pilot would reach with the Climb / Descend in hand (the pick, or the one under the pointer)
+      const aim = hoverPick || (canPick() ? pick : null), goTo = z != null && aim && CHOICES_Z[aim] != null ? Math.max(0, Math.min(v.layers - 1, z + CHOICES_Z[aim])) : null;
+      const row = ctx.el('div', 'sk-layer' + (k === z ? ' me' : '') + (k === goTo && goTo !== z ? ' goto' : ''));
       row.style.setProperty('--lc', LAYER_COL[k]);
       row.append(ctx.el('span', 'sk-ln', LAYER_NAME[k]), ctx.el('b', '', `${arrow(v.winds[k])} ${v.winds[k][1]}`));
-      if (v.next) row.append(ctx.el('em', '', `→ ${arrow(v.next[k])} ${v.next[k][1]}`));
+      if (v.next) { const fc = ctx.el('em', 'sk-fc', `→ ${arrow(v.next[k])} ${v.next[k][1]}`); fc.style.color = v.next[k][0] !== v.winds[k][0] ? '#ffb020' : ''; row.append(fc); }  // #1613: a turning wind is tinted
       g.append(row);
     }
   }
@@ -283,7 +298,13 @@ UI.drift = (() => {
       const every = v.streakEvery || 3, st = v.streaks?.[id] || 0, into = st % every;
       const pips = ctx.el('span', 'sk-pips', st ? '●'.repeat(into || every).padEnd(every, '○') : '');
       pips.title = st ? `${st} turn${st === 1 ? '' : 's'} running: ${every - into || every} more for a spare burner` : '';
-      r.append(nm, ctx.el('span', 'sk-bl', z != null ? LAYER_NAME[z] : ''), ctx.el('span', '', `🔥${v.fuel[id]}`), pips, ctx.el('b', '', `🚩 ${v.score[id]}`),
+      // #1602: how far this balloon is from the nearest pennant: the tie-break, in king moves
+      const at = v.pos[id], near = at && (v.pennants || []).length ? Math.min(...v.pennants.map((pn) => Math.max(Math.abs(pn[0] - at[0]), Math.abs(pn[1] - at[1])))) : null;
+      // #1608: during a turn's playback, each pilot's move sits by their name (⬆ climb, ⏸ hold, ⬇ dive, ⚓ anchor, 🔥 burner)
+      const shown = play?.last?.choices?.[id];
+      if (shown) r.append(ctx.el('span', 'sk-ch', `${{ up: '⬆', down: '⬇', hold: '⏸', anchor: '⚓' }[shown[0]] || '·'}${shown[1] ? '🔥' : ''}`));
+      const nearEl = ctx.el('span', 'sk-near', near != null ? `📍${near}` : ''); nearEl.title = near != null ? `${near} king move${near === 1 ? '' : 's'} from the nearest pennant (ties go to the nearest)` : '';
+      r.append(nm, ctx.el('span', 'sk-bl', z != null ? LAYER_NAME[z] : ''), ctx.el('span', '', `🔥${v.fuel[id]}`), pips, ctx.el('b', '', `🚩 ${v.score[id]}`), nearEl,
         ctx.el('span', 'sk-lock', v.locked.includes(id) && S.phase === 'playing' ? '✅' : ''));
       box.append(r);
     }
@@ -312,7 +333,8 @@ UI.drift = (() => {
     const fl = L.flung?.[id];
     if (fl && t > climb + move) {  // the storm's throw
       const k = Math.min(1, (t - climb - move) / 0.4), e = path[path.length - 1];
-      p = { x: e[0] + (fl[0] - e[0]) * k, y: e[1] + (fl[1] - e[1]) * k + Math.sin(k * Math.PI) * 0.0, z: e[2] + (fl[2] - e[2]) * k, spin: k };
+      // #1603: the throw arcs up over the sky (a parabola in height) before it lands on the flung layer
+      p = { x: e[0] + (fl[0] - e[0]) * k, y: e[1] + (fl[1] - e[1]) * k, z: e[2] + (fl[2] - e[2]) * k + Math.sin(k * Math.PI) * 1.4, spin: k };
     }
     return p;
   }
@@ -338,7 +360,7 @@ UI.drift = (() => {
         }
       }
       if (!play.burned && t > 0.1) { play.burned = true; if (Object.values(L.choices || {}).some((c) => c[1])) SND.burner(); }
-      if (t > PLAY + 0.3) { play = null; controls(); hint(); }
+      if (t > PLAY + 0.3) { play = null; board(); controls(); hint(); }
     }
     timerBar(now);
     const idle = !play && !gl?.busy?.();
@@ -361,17 +383,25 @@ UI.drift = (() => {
     if (!locked() && left > 0 && left < 5.5 && sec !== tickS) { tickS = sec; ctx.sfx?.('tick'); }
   }
 
+  // #1601: popups queue up, so a pennant and a storm on the same turn both show, one after the other
   function pop(text) {
     const p = $('skPop'); if (!p) return;
-    p.textContent = text; p.hidden = false; p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
-    clearTimeout(pop.t); pop.t = setTimeout(() => { p.hidden = true; }, 1400);
+    (pop.q ||= []).push(text);
+    if (pop.t) return;   // one is showing: this one waits its turn
+    const show = () => {
+      const t = pop.q.shift();
+      if (t == null) { p.hidden = true; pop.t = 0; return; }
+      p.textContent = t; p.hidden = false; p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
+      pop.t = setTimeout(show, 1100);
+    };
+    show();
   }
 
   // ---------- three.js: map x → world x, map y → world z, layer → height
   function canvasTex(T, w, h, paint) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d'); if (g) paint(g, w, h);
-    const t = new T.CanvasTexture(c); t.anisotropy = 4; return t;
+    const t = new T.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = T.SRGBColorSpace; return t;  // #1611: colour as painted, not washed out
   }
   const alt = (z) => 1.6 + z * 1.15;
 
@@ -390,6 +420,7 @@ UI.drift = (() => {
       fog: [0xbfe3ff, 24 + Math.max(W, H) * 1.4, 60 + Math.max(W, H) * 3],  // clear over the map, hazy over the far country
     });
     stg.key.target.position.set(0, 0, 0);
+    const fogBase = { near: scene.fog?.near ?? 24, far: scene.fog?.far ?? 120 };
     const low = stg.low;
     const cx = (x) => x - (W - 1) / 2, cz = (y) => y - (H - 1) / 2;
     // the land: per-cell heights (shared by every phone) smoothed into hills, painted fields, faint cell lines
@@ -547,6 +578,11 @@ UI.drift = (() => {
       g.beginPath(); g.moveTo(w / 2 - 10, 42); g.lineTo(w / 2 + 10, 42); g.lineTo(w / 2, 58); g.fill();
       g.fillStyle = '#1a1a1a'; g.font = 'bold 28px sans-serif'; g.textAlign = 'center'; g.fillText('YOU', w / 2, 34);
     });
+    // #1598: a green tick over a balloon whose pilot has locked in, so readiness reads on the 3D map
+    const readyTex = canvasTex(T, 96, 96, (g, w, h) => {
+      g.strokeStyle = '#6ee7b7'; g.lineWidth = 10; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 10, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#6ee7b7'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✓', w / 2, h / 2 + 4);
+    });
     const balloons = new Map();
     const slipGeo = new T.TorusGeometry(0.5, 0.025, 6, 40);
     function balloon(id) {
@@ -571,7 +607,9 @@ UI.drift = (() => {
       // #862: a slipstream ring while it drafts
       const slip = new T.Mesh(slipGeo, new T.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.6, depthWrite: false, blending: T.AdditiveBlending }));
       slip.rotation.x = Math.PI / 2; slip.visible = false; grp.add(slip);
-      return { grp, fl, shadow, ring, tether, slip };
+      const ready = new T.Sprite(new T.SpriteMaterial({ map: readyTex, transparent: true, depthTest: false, depthWrite: false }));
+      ready.scale.set(0.5, 0.5, 1); ready.position.y = 1.0; ready.visible = false; grp.add(ready);
+      return { grp, fl, shadow, ring, tether, slip, ready };
     }
     // pennants: a pole, a flag, a beam of light, and the square they can be taken from
     const poleGeo = new T.CylinderGeometry(0.02, 0.02, 1.2, 6), poleMat = new T.MeshStandardMaterial({ color: 0xeeeeee, metalness: 0.4, roughness: 0.4 });
@@ -580,9 +618,12 @@ UI.drift = (() => {
     const beamMat = new T.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.16, depthWrite: false, blending: T.AdditiveBlending });
     const beamGeo = new T.CylinderGeometry(0.1, 0.14, alt(3) + 1, 10, 1, true);
     const zoneGeo = new T.PlaneGeometry(2.96, 2.96), zoneMat = new T.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.12, depthWrite: false });
+    // #1610: the zone your preview sweeps lights up (a shared material, so no new one per pennant)
+    const zoneHot = new T.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.5, depthWrite: false });
     let flags = [];
     function syncFlags() {
-      const ps = D().pennants;
+      // #1612: during a playback the flags are the ones the turn began with; each goes when the balloon reaches it
+      const ps = play?.last?.pennants_before || D().pennants;
       const key = JSON.stringify([ps, D().gold, D().thermals]);
       if (key === syncFlags.key) return;
       syncFlags.key = key;
@@ -592,7 +633,7 @@ UI.drift = (() => {
         const pole = new T.Mesh(poleGeo, poleMat); pole.position.y = 0.6; g.add(pole);
         const flag = new T.Mesh(flagGeo, flagMat); flag.position.y = 1.08; flag.name = 'flag'; g.add(flag);
         const beam = new T.Mesh(beamGeo, beamMat); beam.position.y = (alt(3) + 1) / 2; g.add(beam);
-        const zone = new T.Mesh(zoneGeo, zoneMat); zone.rotation.x = -Math.PI / 2; zone.position.y = 0.04; g.add(zone);
+        const zone = new T.Mesh(zoneGeo, zoneMat); zone.rotation.x = -Math.PI / 2; zone.position.y = 0.04; g.add(zone); g.userData.zone = zone;
         g.position.set(cx(x), h, cz(y)); scene.add(g); return g;
       });
       const gd = D().gold;   // 🏅 #2187.2
@@ -666,6 +707,8 @@ UI.drift = (() => {
       const d = view.dist * Math.max(1, 1.3 / camera.aspect), p = view.pitch + (camera.aspect < 1 ? 0.1 : 0);
       camera.position.set(view.tx + Math.sin(view.yaw) * Math.cos(p) * d, Math.sin(p) * d + 1, view.tz + Math.cos(view.yaw) * Math.cos(p) * d);
       camera.lookAt(view.tx, 1.2, view.tz + 0.4);
+      // #1617: the haze starts beyond the camera's distance, so a zoomed-out view of a big sky stays clear
+      if (scene.fog) { const near = Math.max(fogBase.near, d * 1.1); scene.fog.near = near; scene.fog.far = Math.max(fogBase.far, near * 2.5); }
     }
     let moved = true, glide = null;
     function orbit(dy, dp) { view.yaw -= dy; view.pitch = Math.max(0.35, Math.min(1.35, view.pitch + dp)); moved = true; glide = null; }
@@ -691,14 +734,23 @@ UI.drift = (() => {
       const dt = Math.min(0.1, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
       const v = D();
       syncFlags();
+      {
+        const ps = play?.last?.pennants_before || D().pennants, evs = play?.last?.events || [];
+        flags.forEach((g, i) => {
+          const pn = ps[i], ev = pn && evs.find((e) => e.kind === 'pennant' && e.at && e.at[0] === pn[0] && e.at[1] === pn[1]);
+          g.visible = !(play && ev && ev.shown);
+        });
+      }
       // wind arrows drift with their layer, wrapping round the map
       flows.forEach((fw, z) => {
         const [d, sp] = v.winds[z], [dx, dy] = v.dirs[d], ang = Math.atan2(-dy, dx);
         const myZ = v.pos[S.me?.id]?.[2];
         fw.mat.opacity = myZ == null || Math.abs(myZ - z) <= 1 ? 0.8 : 0.2;
         const q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), ang);
+        // #1614: the arrows keep their place when the wind turns or speeds up: the phase builds up step by step
+        fw.ph = (fw.ph || 0) + dt * (0.35 + sp * 0.3);
         fw.seeds.forEach((s, i) => {
-          const t = now / 1000 * (0.35 + sp * 0.3);
+          const t = fw.ph;
           const x = ((s[0] + dx * t) % W + W) % W, y = ((s[1] + dy * t) % H + H) % H;
           m4.compose(new T.Vector3(cx(x - 0.5), alt(z) + 0.1 * Math.sin(s[2] * 9 + now / 600), cz(y - 0.5)), q, new T.Vector3(1, 1, 1));
           fw.im.setMatrixAt(i, m4);
@@ -724,6 +776,10 @@ UI.drift = (() => {
           lx = ((e[0] - a[0]) / n) * lean; lz = ((e[1] - a[1]) / n) * lean;
         }
         b.grp.rotation.z = -lx; b.grp.rotation.x = lz;
+        // #1598: a locked-in pilot's balloon wears a pulsing green tick
+        const isReady = (v.locked || []).includes(id) && S.phase === 'playing';
+        b.ready.visible = isReady;
+        if (isReady) b.ready.material.opacity = 0.7 + 0.3 * Math.sin(now / 300);
         // #859 tether + ticks
         const gy = Math.max(0, (hAt(p.x, p.y) - 0.12) * 0.7), top = alt(p.z) + bob, X = cx(p.x), Z = cz(p.y), tp = b.tether.geometry.attributes.position;
         let q = 0;
@@ -771,6 +827,9 @@ UI.drift = (() => {
         drop.position.set(cx(e[0]), gy, cz(e[1])); drop.scale.y = alt(e[2]) - gy - 0.05; drop.computeLineDistances?.();
         reach.position.set(cx(e[0]), gy + 0.05, cz(e[1])); reach.material.color.setStyle(LAYER_COL[e[2]]);
       }
+      // #1610: pennant zones your preview path sweeps are brighter, so a multi-flag sweep reads before you lock in
+      const swept = opt ? catches(opt, v.pennants || []) : new Set();
+      flags.forEach((g, i) => { if (g.userData.zone) g.userData.zone.material = swept.has(i) ? zoneHot : zoneMat; });
       const fc = opt && forecastOn ? forecastHold(opt[opt.length - 1], v.next || v.winds) : null;
       fdots.forEach((d, i) => { const c = fc?.[i + 1]; d.visible = !!c; if (c) d.position.set(cx(c[0]), alt(c[2]), cz(c[1])); });
       if (burstT > 0) {
@@ -800,7 +859,7 @@ UI.drift = (() => {
     // and the flag groups that were swapped out along the way)
     function dispose() {
       stg.dispose();
-      const own = new Set([poleGeo, poleMat, flagGeo, flagMat, beamGeo, beamMat, zoneGeo, zoneMat, flameTex, youTex, fields, slipGeo, dotGeo, headGeo]);
+      const own = new Set([poleGeo, poleMat, flagGeo, flagMat, beamGeo, beamMat, zoneGeo, zoneMat, zoneHot, flameTex, youTex, fields, slipGeo, dotGeo, headGeo]);
       scene.traverse((o) => { if (o.geometry) own.add(o.geometry); for (const m of [].concat(o.material || [])) { own.add(m); if (m.map) own.add(m.map); } if (o.isInstancedMesh) own.add(o); });
       for (const x of own) x.dispose?.();
       renderer.dispose(); renderer.domElement.remove();
@@ -877,7 +936,8 @@ UI.drift = (() => {
       g.beginPath(); g.moveTo(len, 0); g.lineTo(len * 0.2, -len * 0.5); g.lineTo(len * 0.2, len * 0.5); g.closePath(); g.fill(); g.restore();
     }
     resize();
-    return { draw, resize };
+    // #1600: the fallback canvas goes with the view, so a remount or a revive leaves no orphan behind
+    return { draw, resize, dispose() { canvas.remove(); } };
   }
 
   const turnText = (s) => (s.phase === 'playing' ? `🎈 Turn ${s.drift.turn} of ${s.drift.turns}` : null);

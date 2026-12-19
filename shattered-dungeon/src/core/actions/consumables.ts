@@ -31,6 +31,7 @@ export interface ConsumeCtx {
   alertFloor: (x: number, y: number) => void;
   /** True when some actor stands on the tile (teleport won't land there). */
   occupied: (x: number, y: number) => boolean;
+  frostTargets?: readonly Hero[];
   /** Competitive matches: no upgrade edges. */
   competitive?: boolean;
 }
@@ -90,7 +91,7 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
       ctx.log('Choking green vapors pour from the flask!', 'danger');
       break;
     case 'potion_frost':
-      frostBurst(floor, hero.x, hero.y, 1, hero, ctx.events);
+      frostBurst(floor, hero.x, hero.y, 1, hero, ctx.events, ctx.frostTargets);
       ctx.log('Bitter frost chills everything nearby!', 'info');
       break;
     case 'potion_shielding': {

@@ -347,6 +347,7 @@ body.kb-open .dd .dd-top { display: none; }
 .dd-paper::before { content: ''; position: absolute; inset: 7px; border: 1px dashed #bcae974d; border-radius: 10px; pointer-events: none; }
 .dd-paper > svg { position: relative; z-index: 1; }  /* the ink sits over the dashed margin */
 .dd-wait { z-index: 1; }
+.dd-wait.soft { opacity: .35; transition: opacity .3s; }  /* #1594: the ready beat only dims the wait card */
 .dd[data-stage="draw"] .dd-clock small:not(.last)::before { content: '✏️ '; }
 .dd-form input:focus-visible, .dd-form button:focus-visible, .dd-chime:focus-visible { outline: 2px solid #ffd166; outline-offset: 2px; }
 .dd-form.miss input { animation: ddMiss .4s ease; }
@@ -450,3 +451,11 @@ body.kb-open .dd .dd-top { display: none; }
 .dd-gallery-art.twisted-mirror { transform: scaleX(-1); }
 .dd-twist-btn[aria-pressed="true"] { border-color: #b197fc; color: #e2d4ff; }
 @media (prefers-reduced-motion: reduce) { .dd-oops, .dd-feed-pill, .dd-dot-hint.hub, .dd-ink.dd-ghost-old, .dd-paper.dd-unflip > svg { animation: none; } }
+
+.dd-replay-fast { font: 800 6px 'Baloo 2', system-ui, sans-serif; fill: #47345d; paint-order: stroke; stroke: #ffd166; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.dd-replay-fast.pop { animation: ddFastPop .5s ease-out; transform-box: fill-box; transform-origin: left; }
+@keyframes ddFastPop { from { transform: scale(1.4); } to { transform: scale(1); } }
+
+/* #1597: a flash on the paper when a rival's chime runs out and drawing reopens */
+.dd-paper.resume { animation: ddResume .7s ease-out; }
+@keyframes ddResume { 0% { box-shadow: 0 0 0 0 #6ee7b7aa; } 100% { box-shadow: 0 0 0 16px #6ee7b700; } }

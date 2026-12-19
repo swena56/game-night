@@ -253,8 +253,12 @@
   transform: translate(-50%, -50%);
   font-weight: 800;
   font-size: var(--spd-fs-xl);
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 2px #000;
+  text-shadow: -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000, 1px 1px 1px #000, 0 2px 4px #000;
   white-space: nowrap;
+}
+
+@container spd (max-width: 599px) {
+  .spd-floater-number { font-size: max(16px, var(--spd-fs-xl)); }
 }
 
 /* Top HUD bar */
@@ -2136,6 +2140,8 @@ body.shattered-active #tipCard { display: none !important; }
 
 /* Floor bounty chip (#2589 item 7) */
 .spd-bounty { margin-top: 4px; font-size: var(--spd-fs-md); line-height: 1.3; padding: 2px 6px; border-radius: 6px; border: 1px dashed #a16207; color: #fde68a; background: rgba(66, 32, 6, 0.45); }
+.spd-bounty[role="button"] { cursor: pointer; }
+.spd-bounty[role="button"]:focus-visible { outline: 2px solid #fde68a; outline-offset: 2px; }
 .spd-bounty-done { border-style: solid; border-color: #22c55e; color: #bbf7d0; background: rgba(20, 83, 45, 0.45); }
 .spd-bounty-failed { border-color: #475569; color: #94a3b8; background: transparent; text-decoration: line-through; }
 .spd-stairs-bounty.spd-bounty-done { color: #86efac; }

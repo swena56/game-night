@@ -85,6 +85,9 @@ Status as of 2026-12-11. ✅ done and verified · ⬜ not started · 🟡 partly
   Regrowth (`tests/coop_class_talents.test.ts`); further solo/co-op parity review remains open.
 - 🟡 Co-op PvE melee now applies the four subclass effects and vampiric and shocking weapon effects covered by
   `tests/coop_class_talents.test.ts`. Enemy shield handling remains a separate audit lead.
+- 🟡 Co-op enemy reactions now include melee-splitting swarms, fetid-rat gas, Colossus pylons and Auric's
+  summons. Co-op enemy kills also award ordinary drops, elite treasure, and the killer's Wealth Ring and Lucky
+  weapon bonuses (`tests/coop_enemy_reactions.test.ts`). Further encounter and item parity review remains open.
 - ✅ Arcane Surge now increases capacity and recharge for wands, the Rune Rod, and Ember Psalter, without boosting
   charged artifacts such as the Smokeweave Mantle or Stillwater Hourglass. Previously tracked artifact bonuses are
   removed on settlement (`tests/phase7_talents.test.ts`, solo and co-op).

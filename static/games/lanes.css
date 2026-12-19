@@ -124,3 +124,6 @@
 .ln-practice select { min-width: 0; max-width: 11em; }
 .ln-stats { margin-top: 8px; }
 .ln-stats td, .ln-stats th { text-align: center; }
+/* #1648: the saver's armed badge on the lane stage */
+.ln-armed { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; background: #ffd166; color: #3a2a00; font-weight: 800; font-size: 13px; pointer-events: none; }
+.ln-split { font-size: 11px; opacity: .85; }  /* #1657: a rival left a split */

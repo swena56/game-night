@@ -1,5 +1,11 @@
 # Torchworn balance report (polish plan phase 6)
 
+## Gameplay audit: food and competitive frost
+
+Food healing modifiers now apply to Honeyed Herb Stew, Delver's Pie and Spiced Meat Pie, including Thin Oil, Ember Mend and Thorned Vow. Grave Salt still prevents food healing. Competitive frost bursts now affect rivals and honor the friendly-fire setting for teammates; ordinary co-op targeting is unchanged.
+
+Paired careful-policy runs on normal difficulty, five seeds per class (30 before and 30 after, base unlocks), produced the same outcomes and reported floor and turn averages: eight wins in each sample. This small bot sample does not establish human balance. The documented Rogue and late-region difficulty concerns remain open; the Rogue policy comparison below shows why a class buff cannot be inferred from these results alone. Human playtesting of these fixes remains outstanding.
+
 ## Tactical update: paired Rogue policy comparison
 
 Ten full-length normal runs per class, seeds `BAL-normal-<class>-0…9`, base unlocks. The `rogue` policy changes only the Rogue: it uses weapon arts and briefly douses the torch for an adjacent, unaware foe outside sconce light. The `careful` baseline already uses the cloak. These two changes were measured together, so the comparison does not isolate either one's contribution.

@@ -48,7 +48,14 @@ def make_winds(rng, prev=None):
     # never leave every layer blowing roughly the same way: give one layer the opposite of layer 0
     if len({o[0] for o in out}) <= 2:
         z = rng.randrange(1, LAYERS)
-        out[z] = ((out[0][0] + 4) % 8, out[z][1])
+        # #1604: the forced layer keeps its own speed only if that still differs from the others
+        speeds = {o[1] for i, o in enumerate(out) if i != z}
+        sp = out[z][1] if out[z][1] not in speeds or len(speeds) > 1 else next(v for v in (1, 2, 3) if v not in speeds)
+        out[z] = ((out[0][0] + 4) % 8, sp)
+    # #1604: all four layers at one speed makes them tactically the same: give one a different speed
+    if len({o[1] for o in out}) == 1:
+        z = rng.randrange(1, LAYERS)
+        out[z] = (out[z][0], 3 if out[z][1] != 3 else 2)
     return out
 
 
@@ -139,6 +146,12 @@ class Drift(Game):
         self.storm = None
         if self.s.get("storm", 1):
             self.storm = {"x": self.w // 2, "y": rng.randrange(2, self.h - 2), "d": rng.choice((0, 2, 4, 6))}
+            # #1605: no pennant starts inside the storm's 3x3 cloud (it would be an unavoidable throw)
+            caught = [pn for pn in self.pennants if self.in_storm(pn)]
+            if caught:
+                self.pennants = [pn for pn in self.pennants if not self.in_storm(pn)]
+                for _ in caught:
+                    self.place_pennant()
         self.terrain = [[round(rng.random(), 2) for _ in range(self.w)] for _ in range(self.h)]
         # 🔥 #2187.6 thermals over sunny fields: away from the edges and from each other
         self.thermals = []
@@ -160,14 +173,18 @@ class Drift(Game):
     def team(self, pid):
         return self.seats.index(pid) % 2 if self.s.get("teams") else pid
 
+    def in_storm(self, cell):
+        st = getattr(self, "storm", None)
+        return bool(st) and dist(cell, (st["x"], st["y"])) <= 1
+
     def place_pennant(self):
         taken = {(p[0], p[1]) for p in self.pennants} | {(v[0], v[1]) for v in self.pos.values()}
         # #870: not in a corner's 2x2, where the winds pin balloons against two walls
         corner = lambda x, y: min(x, self.w - 1 - x) <= 1 and min(y, self.h - 1 - y) <= 1
         free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken and not corner(x, y)
-                and all(dist((x, y), (v[0], v[1])) >= 3 for v in self.pos.values())]
+                and all(dist((x, y), (v[0], v[1])) >= 3 for v in self.pos.values()) and not self.in_storm((x, y))]
         if not free:
-            free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken and not corner(x, y)]
+            free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken and not corner(x, y) and not self.in_storm((x, y))]
         if not free:
             free = [(x, y) for x in range(self.w) for y in range(self.h) if (x, y) not in taken]
         x, y = self.rng.choice(free)
@@ -181,6 +198,12 @@ class Drift(Game):
 
     def waiting_on(self):
         return [p for p in self.flyers() if p.id not in self.choices]
+
+    def on_restore(self, shift):
+        """#1606: time stood still (a pause or a server restart): the turn's ready time moves on with it, so the
+        lock-in window doesn't open early or stay shut. (The room's deadline and bot timer are moved by the room.)"""
+        if self.ready_at:
+            self.ready_at += shift
 
     def open_turn(self, wait):
         r = self.room
@@ -226,6 +249,7 @@ class Drift(Game):
         r = self.room
         drafts = self.drafts()
         before = {pid: list(v) for pid, v in self.pos.items()}
+        pennants_before = [list(pn) for pn in self.pennants]   # #1612: the flags as the turn began, for the playback
         paths = {}
         for p in self.flyers():
             ch, burn = self.choices.get(p.id, ("hold", False))
@@ -302,7 +326,7 @@ class Drift(Game):
                 self.score[pid] += DOUBLE_PTS   # #2187.14 two in one drift: one more
                 self.moment(f"🎏 {self.pl(pid).name}: DOUBLE SWEEP +{DOUBLE_PTS}", "gold", "fanfare")
         self.last = {"turn": self.turn_no, "paths": paths, "from": before, "events": events, "flung": flung,
-                     "drafts": sorted(drafts), "choices": {pid: list(c) for pid, c in self.choices.items()},
+                     "drafts": sorted(drafts), "choices": {pid: list(c) for pid, c in self.choices.items()}, "pennants_before": pennants_before,
                      "id": self.turn_no, "steps": longest}
         if self.turn_no >= self.turns:
             return self.end()
@@ -495,6 +519,11 @@ class Drift(Game):
                 v -= 1.5 if level == "hard" else 0.8   # fuel is worth keeping (#873: not on the last turn)
             if level != "easy":
                 v += self.burn_bonus(p.id, path, got, burn)
+            if level != "easy" and self.turn_no < self.turns:
+                # #1615: ending on the map's edge pins a balloon against the wall next turn if the wind blows out
+                ex, ey = path[-1][0], path[-1][1]
+                if ex in (0, self.w - 1) or ey in (0, self.h - 1):
+                    v -= 0.6 if level == "normal" else 1.2
             if level == "hard":
                 ex, ey, ez = path[-1]
                 rest = [pn for pn in self.pennants if pn not in got]

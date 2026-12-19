@@ -48,3 +48,4 @@ body.focus .meteor-stage { height: max(240px, calc(var(--room) - 230px)); }
 .meteor-stats td:first-child { text-align: left; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meteor-stats tr.ms-me td { color: #ffe27a; font-weight: 800; }
 .meteor-opt { display: flex; gap: 6px; align-items: center; font-size: 13px; margin-top: 6px; }
+.ms-delta { color: #7dff8a; font-weight: 700; } /* #1714 */

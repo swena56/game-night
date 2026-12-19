@@ -116,7 +116,8 @@ UI.domino = (() => {
       if (!myTurn() || e.target.closest('button, .dm-done, .dm-pv')) return;
       const c = (gl || flat)?.pick?.(e.clientX, e.clientY, occupiedAt); if (!c) return;
       const [x, y] = c;
-      if (x < 0 || y < 0 || x >= V.size || y >= V.size || !freeCell(x, y)) return;
+      if (x < 0 || y < 0 || x >= V.size || y >= V.size) return;
+      if (!freeCell(x, y)) { cellNote(x, y); return; }
       if (sel && sel[0] === x && sel[1] === y) axis = (axis + 1) % 4;
       else { sel = [x, y]; axis = bestAxis(x, y); }
       ctx.sfx?.('tick');
@@ -173,6 +174,18 @@ UI.domino = (() => {
   function freeCell(x, y) {
     return !V.pieces.some((p) => p[0] === x && p[1] === y) && !V.targets.some((p) => p[0] === x && p[1] === y) && !V.starters.some((p) => p[0] === x && p[1] === y);
   }
+  // #1574: a tap on a taken square says what is there and whose it is, instead of doing nothing
+  function cellNote(x, y) {
+    const pc = V.pieces.find((p) => p[0] === x && p[1] === y);
+    const st = V.starters.find((p) => p[0] === x && p[1] === y);
+    const tg = V.targets.some((p) => p[0] === x && p[1] === y);
+    let msg = '';
+    if (pc) msg = `${pc[3] === 'pirate' ? '🏴‍☠️ Pirate domino' : 'Domino'} by ${nameOf(pc[4])}`;
+    else if (st) msg = `${nameOf(st[3])}'s starter tile`;
+    else if (tg) msg = 'That is a points square';
+    // #1577: the toast also says what to do, so a new player knows where a domino can go
+    if (msg) { ctx.sfx?.('tick'); ctx.toast?.(`${msg}. Tap an empty square to stand a domino.`); }
+  }
   // a fresh square starts at the angle that carries on whichever run pushes into it (mine first)
   function bestAxis(x, y) {
     const e = (V.ends || []).filter(([ex, ey]) => ex === x && ey === y).sort((a, b) => b[3].includes(V.me) - a[3].includes(V.me))[0];
@@ -192,15 +205,25 @@ UI.domino = (() => {
   }
   const pieceAt = (x, y) => V.pieces.find((p) => p[0] === x && p[1] === y);
   const targetAt = (x, y) => V.targets.find((p) => p[0] === x && p[1] === y);
+  // #1575: how many pushes a run from end (ex, ey) heading `dir` needs to reach target (tx, ty). Straight ahead
+  // (within 45°) is the Chebyshev distance; a target to the side or behind needs the run to turn, so it counts farther.
+  const DIRS_D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  function reachSteps(ex, ey, dir, tx, ty) {
+    const cheb = Math.max(Math.abs(tx - ex), Math.abs(ty - ey)) + 1;
+    const [ux, uy] = DIRS_D[dir] || [1, 0];
+    const vx = tx - ex, vy = ty - ey, len = Math.hypot(vx, vy) || 1;
+    const cos = (vx * ux + vy * uy) / (len * Math.hypot(ux, uy));
+    return cheb + (cos >= 0.7 ? 0 : cos >= -0.2 ? 2 : 4);
+  }
   // the nearest target no run reaches yet, from where my run pushes next
   function goal() {
     const taken = new Set(Object.values(V.reach || {}).flatMap((r) => r.targets.map(([x, y]) => `${x},${y}`)));
     let best = null;
-    for (const [ex, ey, , o] of V.ends || []) {
+    for (const [ex, ey, dir, o] of V.ends || []) {
       if (!o.includes(V.me)) continue;
       for (const [tx, ty, kd] of V.targets) {
         if (taken.has(`${tx},${ty}`)) continue;
-        const d = Math.max(Math.abs(tx - ex), Math.abs(ty - ey)) + 1, v = V.values[kd] / d;
+        const d = reachSteps(ex, ey, dir, tx, ty), v = V.values[kd] / d;
         if (!best || v > best.v) best = { v, d, kd };
       }
     }
@@ -409,7 +432,14 @@ UI.domino = (() => {
     $('dmTable').textContent = `🪵 ${V.table}/${V.tables} ${V.theme || ''}` + (V.stage === 'build' ? ` · build ${V.round}/${V.turns}` : V.stage === 'topple' ? ' · TOPPLE!' : '');
     const who = $('dmWho');
     if (V.stage !== 'build' || V.cur == null) who.textContent = '';
-    else { who.textContent = V.cur === V.me ? `🁫 Your turn: ${V.perTurn - V.placed} to place` : `${nameOf(V.cur)} is building`; who.style.color = V.cur === V.me ? '' : colorOf(V.cur); }
+    else {
+      who.textContent = V.cur === V.me ? `🁫 Your turn: ${V.perTurn - V.placed} to place` : `${nameOf(V.cur)} is building`; who.style.color = V.cur === V.me ? '' : colorOf(V.cur);
+      // #1573 a colour swatch for the builder plus your remaining ✂ split / 🏴‍☠️ pirate
+      const sw = document.createElement('i'); sw.style.cssText = `display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.35em;background:${colorOf(V.cur)}`;
+      who.prepend(sw);
+      const left = V.me != null ? `${V.split?.[V.me] ? ' ✂×' + V.split[V.me] : ''}${V.pirate?.[V.me] ? ' 🏴‍☠️×' + V.pirate[V.me] : ''}` : '';
+      if (left) who.append(' ·' + left);
+    }
     const r = $('dmReach');
     if (V.stage === 'build' && V.me != null) {
       const first = V.firstTarget?.[String(V.me)];
@@ -916,6 +946,9 @@ UI.domino = (() => {
     const keep = new Set([domGeo, bandGeo, pipGeo, ivory, pipMat]), bandMats = new Map();
     const bandMat = (c) => { if (!bandMats.has(c)) { const m = std(c, { roughness: 0.4 }); bandMats.set(c, m); keep.add(m); } return bandMats.get(c); };
     const yellow = std(0xffd23f, { roughness: 0.4 }), black = std(0x111111, { roughness: 0.5 });
+    // #1576: one material each for the block, slow band and shell, shared by every domino (not one per domino)
+    const blockMat = std(0x8a5a32, { roughness: 0.7 }), slowMat = std(0x3aa860, { roughness: 0.5 }), shellMat = std(0xb07a3a, { roughness: 0.5 });
+    keep.add(blockMat); keep.add(slowMat); keep.add(shellMat);
     const splitGeo = new T.BoxGeometry(DT * 0.9, 0.34, 0.08), flagGeo = new T.PlaneGeometry(0.32, 0.2), mastGeo = new T.CylinderGeometry(0.014, 0.014, 0.44, 5);
     const flagMat = new T.MeshBasicMaterial({ color: 0x111111, side: T.DoubleSide }), skullMat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }), skullGeo = new T.CircleGeometry(0.05, 10), mastMat = std(0x3a2a1a);
     [yellow, black, splitGeo, flagGeo, mastGeo, flagMat, skullMat, skullGeo, mastMat].forEach((o) => keep.add(o));
@@ -935,7 +968,7 @@ UI.domino = (() => {
       const g = new T.Group(), pivot = new T.Group(); g.add(pivot);
       let body;
       if (kindD === 'block') {
-        body = new T.Mesh(new T.BoxGeometry(0.7, 0.5, 0.7), std(0x8a5a32, { roughness: 0.7 })); body.position.set(0, 0.25, 0); body.castShadow = true; pivot.add(body);
+        body = new T.Mesh(new T.BoxGeometry(0.7, 0.5, 0.7), blockMat); body.position.set(0, 0.25, 0); body.castShadow = true; pivot.add(body);
       } else {
         body = new T.Mesh(domGeo, ivory); body.position.set(-DT / 2, DH / 2, 0); body.castShadow = true; body.receiveShadow = !low; pivot.add(body);
         const band = new T.Mesh(bandGeo, bandMat(colorOf(by))); band.position.set(-DT / 2, isStarter ? DH * 0.5 : DH * 0.82, 0); pivot.add(band);
@@ -948,8 +981,8 @@ UI.domino = (() => {
         }
         if (kindD === 'slow') {
           // 🐌 a green band and a little shell on top
-          const b = new T.Mesh(bandGeo, std(0x3aa860, { roughness: 0.5 })); b.position.set(-DT / 2, DH * 0.45, 0); pivot.add(b);
-          const shell = new T.Mesh(new T.SphereGeometry(0.09, 12, 8), std(0xb07a3a, { roughness: 0.5 })); shell.position.set(-DT / 2, DH + 0.06, 0); shell.scale.set(0.8, 1, 1.2); pivot.add(shell);
+          const b = new T.Mesh(bandGeo, slowMat); b.position.set(-DT / 2, DH * 0.45, 0); pivot.add(b);
+          const shell = new T.Mesh(new T.SphereGeometry(0.09, 12, 8), shellMat); shell.position.set(-DT / 2, DH + 0.06, 0); shell.scale.set(0.8, 1, 1.2); pivot.add(shell);
         }
         if (kindD === 'pirate') {
           for (const hy of [0.32, 0.6]) { const sash = new T.Mesh(bandGeo, black); sash.position.set(-DT / 2, DH * hy, 0); pivot.add(sash); }

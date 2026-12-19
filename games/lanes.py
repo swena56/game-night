@@ -362,7 +362,10 @@ class Lanes(Game):
         if g.ball == 0:
             others = [o.g.frame for o in self.bowlers() if o is not p]
             if others and g.frame > min(others) + LEAD:
-                return "Wait for the others to catch up."
+                # #1654: name the slowest bowler and how far behind they are, so the wait isn't a mystery
+                slow = min((o for o in self.bowlers() if o is not p), key=lambda o: o.g.frame)
+                left = self.nframes - slow.g.frame
+                return f"Wait for {slow.name} to catch up: frame {slow.g.frame + 1} of {self.nframes} ({left} left)."
             if p.bot:
                 humans = [o.g.frame for o in self.bowlers() if not o.bot]
                 if humans and g.frame > min(humans) + BOT_LEAD:
@@ -716,7 +719,14 @@ class Lanes(Game):
         if not left:
             return r.finish(None, "Everyone left.")
         if all(o.g.done for o in left):
-            self.finish_game()
+            # #1655: if a shot is still playing out, the game ends once it has (the same wait as a normal finish)
+            busy = max((o.g.busy for o in self.bowlers()), default=0)
+            now = time.time()
+            if busy > now and not self.finish_at:
+                self.finish_at = busy + 1.6
+                r.deadline = self.finish_at
+            elif not self.finish_at:
+                self.finish_game()
 
     # -- bots: aim for the pocket (or the middle of a spare leave), with error by level
 
@@ -742,12 +752,17 @@ class Lanes(Game):
             xs = [SPOTS[k][0] for k in standing]
             tx = sum(xs) / len(xs)
             spin = 0.2 * hand
+            # #1646: a wide split (7-10, 4-10...) has no pin in the middle: aim at one of the pins, not between them
+            tx_opts = [tx] if max(xs) - min(xs) < 0.5 else xs
+        if len(standing) == 10:
+            tx_opts = [tx]
         best, best_n = None, -1
         tries = {"easy": 3, "normal": 10, "hard": 22}.get(level, 10)
         for _ in range(tries):
             start = max(-0.4, min(0.4, 0.22 * hand + rng.uniform(-0.15, 0.15)))
             sp = rng.uniform(0.45, 0.8)
             s = max(-1.0, min(1.0, spin + rng.uniform(-0.25, 0.25)))
+            tx = rng.choice(tx_opts)
             # aim at the target allowing for the hook (found by a short search on the real roll)
             ang = math.atan2(tx - start, HEAD) + rng.uniform(-0.02, 0.02)
             for _ in range(3):

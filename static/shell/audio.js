@@ -138,7 +138,8 @@ const SFX = {
   plane: (n = 0) => { const f = 740 * 2 ** ([0, 4, 7][n % 3] / 12); tone(f, f, 0.12, 'sine', 0.08); tone(f * 2, f * 2, 0.08, 'triangle', 0.025, 0.01); },
   ptarget: (n = 0) => { tone(260 + n * 40, 150 + n * 20, 0.07, 'triangle', 0.09); noise(0.03, 1400, 1.5, 0.3); },
   ptick: () => { tone(1500, 1500, 0.03, 'square', 0.04); },
-  rail: () => { noise(0.04, 900, 1.4, 0.22); tone(240, 180, 0.05, 'sine', 0.06); },
+  // #1682: sfx('rail', v) scales with the knock (v 0..1; a bare call is the full knock, as before)
+  rail: (v = 1) => { const k = Math.max(0.2, Math.min(1, v)); noise(0.04, 900, 1.4, 0.22 * k); tone(240, 180, 0.05, 'sine', 0.06 * k); },
   // Hidden Banner (#737): a spyglass shimmer, a scout's dash, the assassin's dragonslay, a banner taken
   hbspy: () => { tone(1200, 1800, 0.18, 'sine', 0.05); tone(1800, 2400, 0.12, 'sine', 0.03, 0.1); },
   hbdash: () => { noise(0.18, 2200, 0.7, 0.3); tone(500, 900, 0.14, 'triangle', 0.04); },

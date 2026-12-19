@@ -124,7 +124,8 @@ def difficulty(phrase):
 
 
 def norm(text):
-    return re.sub(r"\s+", " ", re.sub(r"[^A-Z ]", "", str(text).upper())).strip()
+    # #1675: a hyphen is a word break, so "WELL-KNOWN" and "WELL KNOWN" are the same guess
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Z ]", "", re.sub(r"[-\u2013]", " ", str(text).upper()))).strip()
 
 
 _by_len = None
@@ -206,6 +207,7 @@ class Lucky(Game):
         self.spin_seq = 0
         self.last_answer = None
         self.starter = rng.randrange(len(seated))
+        self.rot_n = len(seated)   # #1669: the round-starter rotation is fixed at the match's own seat count
         # #2161: the wheel for this game (a 🔍 peek, a ❓ mystery and a 🔔 buzz wedge; no 💀 in a low-pressure game)
         self.wedges = [w if (w != "bust" or self.s.get("bust", True)) else 250 for w in WEDGES] + ["peek", "mystery"]
         if self.s.get("buzz", True):
@@ -311,7 +313,7 @@ class Lucky(Game):
         self.risked = set()          # #2161.10 one risk spin each a round
         self.locked = set()          # wrong guesses in a buzz / the speed round
         self.fact = None
-        first = self.room.players.get(self.seats[(self.starter + self.round - 1) % len(self.seats)])
+        first = self.room.players.get(self.seats[(self.starter + self.round - 1) % getattr(self, 'rot_n', len(self.seats))])
         if not first or first.eliminated:
             first = r.contenders()[0]
         if self.s.get("speed") and self.round == self.s["rounds"] and self.round > 1:
@@ -520,7 +522,10 @@ class Lucky(Game):
     def do_spin(self, p):
         r = self.room
         self.spin_seq += 1
-        idx = self.rng.randrange(len(self.wedges))
+        # #1659: with every vowel already called, a ✨ Vowel wedge would leave nothing to pick: the wheel skips it
+        no_vowels = set(VOWELS) <= self.called
+        pick = [i for i, w in enumerate(self.wedges) if not (no_vowels and w == "vowel")]
+        idx = pick[self.rng.randrange(len(pick))]
         self.spin = {"id": self.spin_seq, "wedge": idx, "turns": self.rng.randint(3, 5),
                      "end": time.time() + SPIN_SECS, "by": p.id}
         self.stage = "wheel"
@@ -528,6 +533,14 @@ class Lucky(Game):
             self.jackpot += 100
         r.deadline = self.spin["end"]  # on_timeout resolves the spin when the wheel stops
         r.bot_at = self.spin["end"] + 1.0
+
+    def on_restore(self, shift):
+        """#1662: the room was paused (or the server was down) for `shift` s: a spin still turning keeps its time left."""
+        if self.spin:
+            self.spin["end"] += shift
+        for name in ("bot_at", "deadline"):
+            if getattr(self.room, name, None):
+                setattr(self.room, name, getattr(self.room, name) + shift)
 
     def resolve_spin(self):
         r = self.room
@@ -975,7 +988,8 @@ class Lucky(Game):
         shown = sum(1 for c in letters if c in self.called) / len(letters)
         # Like people, bots know lots of familiar phrases and spot one once enough shows.
         known = [ph for ph in PUZZLES[self.category] if self.fits(ph)]
-        need, notice = {"easy": (0.6, 0.5), "normal": (0.45, 0.8), "hard": (0.35, 1.0)}[p.bot]
+        # #1668: a hard bot used to recognise a memorised phrase at 35% shown, every time; now it needs half the letters
+        need, notice = {"easy": (0.6, 0.5), "normal": (0.45, 0.8), "hard": (0.5, 0.9)}[p.bot]
         if len(known) == 1 and shown >= need and random.random() < notice:
             return known[0]
         if p.bot == "hard":

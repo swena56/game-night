@@ -275,12 +275,21 @@ def skee_settle(x, y, rng, rings=SK_RINGS):
         d = math.hypot(x - cx, y - cy)
         if SK_CUP_R <= d < SK_CUP_R + SK_RIMLIP and rng.random() < 0.4:
             return cx, cy, True
-    for rad, _, cy in rings:
-        r = math.hypot(x, y - cy)
-        if abs(r - rad) < SK_LIP:
-            to = rad + rng.choice((-1, 1)) * (SK_LIP + 0.012)
+    # #1718: only the nearest wire can rattle the ball, and it hops to whichever side doesn't land on another
+    # ring's wire (the 20 and the 30 overlap), so one rattle is never a double one
+    def wire_gap(px, py):
+        return min((abs(math.hypot(px, py - cy) - rad) for rad, _, cy in rings), default=9)
+    near = min(rings, key=lambda rc: abs(math.hypot(x, y - rc[2]) - rc[0]))
+    rad, _, cy = near
+    r = math.hypot(x, y - cy)
+    if abs(r - rad) < SK_LIP:
+        sides = [1, -1] if rng.random() < 0.5 else [-1, 1]
+        for side in sides:
+            to = rad + side * (SK_LIP + 0.012)
             k = to / (r or 1e-6)
-            return x * k, cy + (y - cy) * k, True
+            nx, ny = x * k, cy + (y - cy) * k
+            if wire_gap(nx, ny) >= SK_LIP:
+                return nx, ny, True
     return x, y, False
 
 
@@ -959,7 +968,10 @@ class Midway(Game):
                     tot += self.value(o, land[0], land[1], rng)
                 return tot / 16
             if level == "normal" and len(cands) > 6:
-                cands = rng.sample(cands, 6)
+                # #1724: the bottom row of cans is always in the running (they're the ones a bot should not miss)
+                front = [c for c in cands if c[2] == min(t[2] for t in cands)] if self.kind == "cans" else []
+                rest = [c for c in cands if c not in front]
+                cands = front + rng.sample(rest, min(len(rest), max(0, 6 - len(front))))
             tx, ty = max(cands, key=ev)[1:]
         return self.to_throw(tx + rng.gauss(0, sig), ty + rng.gauss(0, sig))
 

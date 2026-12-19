@@ -235,7 +235,8 @@ export function frostBurst(
   cy: number,
   radius: number,
   hero: Hero,
-  events: EventBus
+  events: EventBus,
+  otherHeroes: readonly Hero[] = []
 ): void {
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
@@ -244,9 +245,10 @@ export function frostBurst(
       const cell = getTile(floor, nx, ny);
       if (!cell) continue;
       cell.fire = 0;
-      if (hero.x === nx && hero.y === ny) {
-        applyStatus(hero.statuses, 'slow', 6, 1, 'frost');
-        removeStatus(hero.statuses, 'burning');
+      for (const target of [hero, ...otherHeroes]) {
+        if (target.x !== nx || target.y !== ny) continue;
+        applyStatus(target.statuses, 'slow', 6, 1, 'frost');
+        removeStatus(target.statuses, 'burning');
       }
       for (const e of floor.enemies) {
         if (e.x === nx && e.y === ny) {

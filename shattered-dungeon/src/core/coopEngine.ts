@@ -2585,7 +2585,7 @@ export class CoopEngine {
         if (art === 'used') return 1;
         if (item.category === 'seed') {
           this.consumeItem(hero, item.id, 1);
-          eatSeed(floor, hero, item.templateId, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+          eatSeed(floor, hero, item.templateId, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone), this.frostTargets(hero));
           return 1;
         }
         if (item.category === 'fuel') {
@@ -2647,7 +2647,7 @@ export class CoopEngine {
           return 1;
         }
         if (item.category === 'seed') {
-          const woke = burstSeed(floor, hero, item.templateId, lx, ly, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+          const woke = burstSeed(floor, hero, item.templateId, lx, ly, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone), this.frostTargets(hero));
           if (woke === null) {
             const dropped = { ...item, quantity: 1, id: this.allocId() };
             floor.groundItems.push({ x: lx, y: ly, item: dropped });
@@ -2665,7 +2665,7 @@ export class CoopEngine {
           this.identifyTemplate(item.templateId);
           if (item.templateId === 'potion_liquid_flame') igniteArea(floor, lx, ly, 1);
           else if (item.templateId === 'potion_toxic_gas') releaseGas(floor, lx, ly, 1, 8);
-          else if (item.templateId === 'potion_frost') frostBurst(floor, lx, ly, 1, hero, this.events);
+          else if (item.templateId === 'potion_frost') frostBurst(floor, lx, ly, 1, hero, this.events, this.frostTargets(hero));
           return 1;
         }
         if (hitEnemy) {
@@ -2793,7 +2793,7 @@ export class CoopEngine {
         if (effectKind === 'wand_fireblast') {
           igniteArea(floor, lx, ly, 1);
         } else if (effectKind === 'wand_frost') {
-          frostBurst(floor, lx, ly, 1, hero, this.events);
+          frostBurst(floor, lx, ly, 1, hero, this.events, this.frostTargets(hero));
         } else if (effectKind === 'wand_regrowth') {
           for (const pt of line.slice(1)) {
             const c = getTile(floor, pt.x, pt.y);
@@ -3514,6 +3514,12 @@ export class CoopEngine {
 
   private heroAttackEnemy(hero: CoopHero, enemy: Enemy): void {
     const floor = this.getFloor();
+    if (enemy.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive)) {
+      this.events.emit({ type: 'attack', attackerId: hero.id, defenderId: enemy.id, damage: 0, hit: false,
+        surprise: false, crit: false, x: enemy.x, y: enemy.y });
+      this.addLog('⚡ The Ironclad Colossus is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!', 'boss');
+      return;
+    }
     const matchSurprise =
       enemy.aiState === 'sleeping' ||
       !enemy.alerted ||
@@ -3617,6 +3623,47 @@ export class CoopEngine {
     enemy.hp -= amount;
     this.events.emit({ type: 'damage', targetId: enemy.id, amount, source: attacker.playerName, x: enemy.x, y: enemy.y });
 
+    // Match the solo encounter reactions, while reserving every party member's tile for spawns.
+    const spawnBeside = (kind: EnemyKind): Enemy | null => {
+      const occupied = new Set<number>(Object.values(this.state.heroes).filter((h) => !h.dead).map((h) => h.y * floor.width + h.x));
+      for (const e of floor.enemies) if (e.hp > 0) occupied.add(e.y * floor.width + e.x);
+      const spot = adjacentOpenTile(floor, enemy.x, enemy.y, occupied);
+      if (!spot) return null;
+      const spawned = createEnemyFromTemplate(kind, this.allocId(), spot.x, spot.y, this.state.settings.difficulty);
+      spawned.aiState = 'hunting';
+      spawned.alerted = true;
+      floor.enemies.push(spawned);
+      this.scheduler.add(spawned.id, this.state.time + 1);
+      return spawned;
+    };
+    if (isMelee && enemy.kind === 'swarm' && enemy.hp >= 6 && (enemy.splitCount ?? 0) < 2) {
+      const clone = spawnBeside('swarm');
+      if (clone) {
+        const halfHp = Math.floor(enemy.hp / 2);
+        enemy.hp -= halfHp;
+        enemy.splitCount = (enemy.splitCount ?? 0) + 1;
+        clone.hp = halfHp;
+        clone.maxHp = enemy.maxHp;
+        clone.splitCount = enemy.splitCount;
+        this.addLog('The Swarm of Flies splits in two!', 'combat');
+      }
+    }
+    if (enemy.kind === 'fetid_rat' && enemy.hp > 0 && this.rng.chance(0.5)) {
+      releaseGas(floor, enemy.x, enemy.y, 1, 5);
+    }
+    if (enemy.kind === 'ironclad_colossus' && enemy.hp > 0 && enemy.hp <= enemy.maxHp * 0.5 &&
+        !floor.tiles.some((t) => t.type === TileType.PylonActive)) {
+      const dormant = floor.tiles.find((t) => t.type === TileType.PylonInactive);
+      if (dormant) {
+        dormant.type = TileType.PylonActive;
+        this.addLog('⚡ The Ironclad Colossus enters Supercharged Mode! Shatter the glowing corner Crystal Pylon!', 'boss');
+      }
+    }
+    if (enemy.kind === 'sovereign_auric' && enemy.hp > 0 && floor.enemies.length < 4 && this.rng.chance(0.28)) {
+      const ghoul = spawnBeside('dwarf_ghoul');
+      if (ghoul) this.addLog(`${enemy.name} summons a ${ghoul.name}!`, 'boss');
+    }
+
     if (enemy.hp <= 0) {
       this.scheduler.remove(enemy.id);
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
@@ -3636,6 +3683,28 @@ export class CoopEngine {
       // what it carried (phase 4 rival delvers, hexbound guardians) falls where it died
       for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
       enemy.carriedItems = [];
+      if (!this.state.match && !enemy.isAlly) {
+        const drop = (templateId: string, options?: { quantity?: number; level?: number }) => {
+          floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate(templateId, this.allocId(), options) });
+        };
+        const ring = attacker.equipment.ring;
+        if (ring?.templateId === 'ring_wealth' && this.rng.chance(0.35 + ring.level * 0.08)) {
+          drop('gold', { quantity: Math.round(this.rng.int(10, 22) * (1 + 0.25 * (ring.level + 1))) });
+        }
+        if (attacker.equipment.weapon?.enchant === 'lucky' && this.rng.chance(0.5)) {
+          drop('gold', { quantity: this.rng.int(10, 25) });
+        }
+        if (enemy.kind === 'gnoll' && this.rng.chance(0.6)) drop('gold', { quantity: this.rng.int(12, 30) });
+        else if (enemy.kind === 'crab' && this.rng.chance(0.4)) drop('mystery_meat');
+        else if (enemy.kind === 'swarm' && this.rng.chance(0.25)) drop('potion_healing');
+        if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
+          const template = this.rng.pick(['potion_healing', 'potion_strength', 'scroll_upgrade', 'scroll_identify',
+            'scroll_magic_mapping', 'ring_might', 'ring_haste', 'ring_furor', 'wand_magic_missile', 'wand_fireblast']);
+          drop(template, { level: template.startsWith('ring_') || template.startsWith('wand_') ? 1 : 0 });
+          drop('gold', { quantity: this.rng.int(25, 55) });
+          this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
+        }
+      }
       // summoned minions (crystal mites, Auric's court) crumble with their caller, as in solo
       const minions = floor.enemies.filter((e) => e.summonerId === enemy.id);
       if (minions.length) {
@@ -5116,6 +5185,12 @@ export class CoopEngine {
     return true;
   }
 
+  private frostTargets(hero: CoopHero): CoopHero[] {
+    return this.getAliveHeroes().filter((other) => other.id !== hero.id &&
+      ((isPvp(this.state) && hostile(this.state, hero, other)) ||
+        (Boolean(this.state.match && this.state.settings.comp?.friendlyFire) && !hostile(this.state, hero, other))));
+  }
+
   private consumeCtx(hero: CoopHero): ConsumeCtx {
     const floor = this.getFloor();
     const env = this.makeEnvCb(hero);
@@ -5134,6 +5209,7 @@ export class CoopEngine {
       visibleEnemies: () => floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible)),
       alertFloor: (x, y) => env.alertFloor(x, y),
       occupied: (x, y) => Boolean(this.getEnemyAt(x, y) || this.getHeroAt(x, y)),
+      frostTargets: this.frostTargets(hero),
       competitive: Boolean(this.state.match),
     };
   }

@@ -50,11 +50,12 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
     delay = 3;
   } else if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
     delay = 3;
-    applyStatus(hero.statuses, 'healing', item.templateId === 'pasty' ? 4 : 12, 1, item.templateId === 'pasty' ? 'pasty' : 'meat pie');
+    const turns = item.templateId === 'pasty' ? 4 : 12;
+    applyStatus(hero.statuses, 'healing', Math.max(1, Math.round(turns * dietMultiplier)), 1, item.templateId === 'pasty' ? 'pasty' : 'meat pie');
   } else if (item.templateId === 'honeyed_stew') {
     removeStatus(hero.statuses, 'poison');
     removeStatus(hero.statuses, 'bleeding');
-    heal(Math.max(4, Math.round(hero.maxHp * 0.35)));
+    heal(Math.round(Math.max(4, hero.maxHp * 0.35) * dietMultiplier));
   } else if (item.templateId === 'trail_jerky') {
     delay = 0.5;
     applyStatus(hero.statuses, 'haste', 2, 1, 'trail jerky');
@@ -72,8 +73,8 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
     applyStatus(hero.statuses, 'poison', 4, 1, 'raw meat');
     log('Ugh! The raw mystery meat upsets your stomach!', 'danger');
   } else if (item.templateId === 'trail_jerky') log('You chew the Trail Jerky on the move (+Haste, 0.5 turn)!', 'positive');
-  else if (item.templateId === 'meat_pie') log('You feast on the Spiced Meat Pie — Well Fed (12 turns regen)!', 'positive');
-  else if (item.templateId === 'honeyed_stew') log('The Honeyed Stew warms your bones, curing toxins and restoring HP!', 'positive');
+  else if (item.templateId === 'meat_pie' && !salted) log('You feast on the Spiced Meat Pie — Well Fed!', 'positive');
+  else if (item.templateId === 'honeyed_stew') log(salted ? 'The Honeyed Stew warms your bones and cures toxins, but Grave Salt prevents its healing.' : 'The Honeyed Stew warms your bones, curing toxins and restoring HP!', 'positive');
   else log(`You eat the ${item.name}. That tastes good!`, 'positive');
   if (filled > 0) log(`🍞 That fills you up (−${Math.round(filled)} hunger).`, 'positive');
 

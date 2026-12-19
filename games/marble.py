@@ -21,9 +21,10 @@ MAX_SPEED = 7.0       # cells a second: the browser caps the marble's speed here
 # #97: cells/s, seconds lost braking into each corner, chance to fall at each hole on the way, takes a gem
 # when it's worth it, and how often it dares the 🔥 shortcut
 BOT = {
-    "easy": {"speed": 1.9, "corner": 0.25, "fall": 0.20, "gems": 0.0, "dare": 0.15},
-    "normal": {"speed": 2.5, "corner": 0.15, "fall": 0.08, "gems": 0.5, "dare": 0.5},
-    "hard": {"speed": 2.9, "corner": 0.10, "fall": 0.03, "gems": 1.0, "dare": 0.85},
+    # #1689: the bots were too slow against a human's tilt (hard 2.9 cells/s vs a fast human); a bit quicker now
+    "easy": {"speed": 2.1, "corner": 0.25, "fall": 0.20, "gems": 0.0, "dare": 0.15},
+    "normal": {"speed": 2.9, "corner": 0.15, "fall": 0.08, "gems": 0.5, "dare": 0.5},
+    "hard": {"speed": 3.4, "corner": 0.10, "fall": 0.03, "gems": 1.0, "dare": 0.85},
 }
 # perks, picked between boards for the next one (last place picks two)
 PERKS = {
@@ -247,7 +248,15 @@ def gen_course(rng, size="medium", hazards="some"):
     # the 🌿 safe way round gets a pad pushing along it and a gem of its own
     if fork:
         lg = fork["long"]
-        k = len(lg) // 2
+        # #1691: the pad goes where the way runs straight for a few cells, and no hole sits on its push line
+        hole_cells = {(int(h["x"]), int(h["z"])) for h in holes}
+        def straight(i):
+            if i < 1 or i + 1 >= len(lg): return False
+            d = (lg[i][0] - lg[i - 1][0], lg[i][1] - lg[i - 1][1])
+            return (lg[i + 1][0] - lg[i][0], lg[i + 1][1] - lg[i][1]) == d and tuple(lg[i + 1]) not in hole_cells
+        mid = len(lg) // 2
+        order = sorted((i for i in range(1, len(lg) - 1) if straight(i)), key=lambda i: abs(i - mid))
+        k = order[0] if order else mid
         a, b = lg[k - 1], lg[k]
         boosts.append({"x": a[0] + 0.5, "z": a[1] + 0.5, "dx": b[0] - a[0], "dz": b[1] - a[1]})
         q = lg[min(len(lg) - 2, k + 1)]
@@ -482,7 +491,8 @@ class Marble(Game):
             x, z, cp = a.get("x"), a.get("z"), a.get("cp")
             c = self.course
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, z)) \
-                    or not (0 <= x <= c["w"] and 0 <= z <= c["h"]) or cp not in (0, 1, 2):
+                    or not (0 <= x <= c["w"] and 0 <= z <= c["h"]) \
+                    or not isinstance(cp, int) or isinstance(cp, bool) or not (0 <= cp <= len(c["flags"])):   # #1690: any board's flag count
                 raise GameError("Bad position.")
             g.x, g.z, g.cp = round(float(x), 3), round(float(z), 3), cp
             # #955: one ghost push per ~80 ms however many browsers report (the next report or bot tick sends it)
@@ -540,8 +550,11 @@ class Marble(Game):
     def perk_picks(self, p):
         """How many perks this player may pick for the next board: two for whoever is last on time."""
         live = [i for i in self.racing() if hasattr(self.room.players[i].g, "total")]
-        if len(live) > 1 and p.id == max(live, key=lambda i: self.room.players[i].g.total):
-            return 2
+        if len(live) > 1:
+            # #1692: everyone tied for last (the highest total) gets two picks, not just the first of them
+            worst = max(self.room.players[i].g.total for i in live)
+            if hasattr(p.g, "total") and p.g.total == worst:
+                return 2
         return 1
 
     def pick_perk(self, p, a):
@@ -825,7 +838,9 @@ class Marble(Game):
         for i in self.seats:
             o = self.room.players.get(i)
             if o and hasattr(o.g, "x"):
-                out[i] = {"x": o.g.x, "z": o.g.z, "p": self.progress(o.g), "done": o.g.done, "out": o.eliminated}
+                # #1693-ish rows: falls so far, and gems once banked at the finish (gems are only final then)
+                out[i] = {"x": o.g.x, "z": o.g.z, "p": self.progress(o.g), "done": o.g.done, "out": o.eliminated,
+                          "falls": o.g.falls, "gems": o.g.gems}
         return out
 
     def quiet_ghosts(self):

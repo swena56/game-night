@@ -214,7 +214,7 @@ function getSharedShadowMat(): THREE.MeshBasicMaterial {
   const map = getSoftShadowTexture();
   sharedShadowMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
-    map: map ?? undefined,
+    map,
     transparent: true,
     opacity: map ? 0.92 : 0.42,
     depthWrite: false,

@@ -536,6 +536,7 @@ class Doodle(Game):
         p.g.board_last = 0
         p.g.board_order_progress = 0
         p.g.board_order_failed = False
+        p.g.board_move_round = None  # #1584: has not moved in any picture yet
         if self.s.get("team_race", False):
             others = [q for q in self.room.contenders() if q.id != p.id and hasattr(q.g, "board_team")]
             counts = [sum(q.g.board_team == i for q in others) for i in range(2)]
@@ -543,10 +544,17 @@ class Doodle(Game):
             mate = next((q for q in others if q.g.board_team == p.g.board_team), None)
             if mate:
                 self.sync_team(mate)
+            # #1584: say which team the newcomer joined, so the table doesn't wonder who they're with
+            self.room.add_log(f"🧩 {p.name} joins Team {p.g.board_team + 1}" + (f" with {mate.name}." if mate else "."))
 
     def new_picture(self):
         self.mark_round()
         self.round += 1
+        # #1583: nobody carries last round's move into this one: a teammate who doesn't move keeps 0 steps
+        for q in self.room.contenders():
+            if hasattr(q.g, "board_last"):
+                q.g.board_last = q.g.board_die = q.g.board_bonus = 0
+                q.g.board_extra = None
         self.board_challenges = [c for c in getattr(self, "board_challenges", []) if c["round"] >= self.round]
         if getattr(self, "board_lazy", False):
             self.queue.append(self.pick_board_picture())
@@ -579,7 +587,7 @@ class Doodle(Game):
         prop_flags = [prop_start is not None and i >= prop_start for i in range(len(strokes))]
         if stage == 3 and len(strokes) > 2:  # 🧩 expert pictures draw their lines in a mixed-up order, the outline last
             order = list(range(1, len(strokes)))
-            random.Random(f"{self.round} {original[0]}").shuffle(order)
+            random.Random(f"{getattr(self.room, 'code', '')} {self.round} {original[0]}").shuffle(order)  # #1581: per room
             order.append(0)
             strokes = [strokes[i] for i in order]
             prop_flags = [prop_flags[i] for i in order]
@@ -632,23 +640,24 @@ class Doodle(Game):
         sits the picture out (more often when it's easy, or the picture is harder)."""
         self.plans = []
         answer, cat = self.pic[0], self.pic[1]
+        rng = getattr(self, "rng", random)  # #1580: the game's own seeded rng, not the global one
         decoys = [name for name in _BY_CAT.get(cat, ()) if name != answer]
         for p in self.room.contenders():
             if not p.bot:
                 continue
             mu, wrong, skip = BOT_STYLE[p.bot]
             harder = (getattr(self, "pic_stage", None) or 1) - 1
-            if random.random() < skip + 0.05 * harder:
+            if rng.random() < skip + 0.05 * harder:
                 continue  # stumped: no guess from this bot this picture
             mu += 0.07 * harder  # harder pictures take bots longer too
             # #848: a twisted picture (upside down, mirrored, fading ink) or extra scene props slow them down too
             mu += {"flip": 0.1, "mirror": 0.07, "ghost": 0.08}.get(getattr(self, "twist", None), 0)
             if getattr(self, "scene", None):
                 mu += 0.05
-            f = random.gauss(mu, 0.17)
-            at = self.t0 + max(0.12, f) * self.draw_secs() + random.uniform(1.2, 2.8)
-            if random.random() < wrong and decoys:
-                self.plans.append((max(self.t0 + 2, at - random.uniform(2, 5)), p.id, random.choice(decoys)))
+            f = rng.gauss(mu, 0.17)
+            at = self.t0 + max(0.12, f) * self.draw_secs() + rng.uniform(1.2, 2.8)
+            if rng.random() < wrong and decoys:
+                self.plans.append((max(self.t0 + 2, at - rng.uniform(2, 5)), p.id, rng.choice(decoys)))
             if at < self.end - 0.5:
                 self.plans.append((at, p.id, answer))
         self.plans.sort()
@@ -816,6 +825,12 @@ class Doodle(Game):
         if chime and chime["pid"] != p.id:
             who = self.room.players.get(chime["pid"])
             raise GameError(f"{who.name if who else 'Someone'} chimed in first.")
+        if kind == "guess" and chimed and not chime:
+            # #1579: answering in chime mode rings the chime for you, so a typed guess is never refused for want of one
+            wait = getattr(self, "chime_cool", {}).get(p.id, 0) - self.now()
+            if wait > 0:
+                raise GameError(f"Catch your breath: you can chime in again in {math.ceil(wait)}s.")
+            self.ring(p)
         if kind == "chime":
             if not chime:
                 wait = getattr(self, "chime_cool", {}).get(p.id, 0) - self.now()
@@ -831,13 +846,14 @@ class Doodle(Game):
         secs = self.answer_time()
         self.chime = {"pid": p.id, "at": now, "until": now + secs, "secs": secs}
         if bot_text:
+            rng = getattr(self, "rng", random)  # #1580
             # #849: a bot thinks for a moment like anyone would, longer when it's less sure, and now and then
             # freezes up and lets the time run out
             style = {"easy": (0.14, 0.55), "normal": (0.07, 0.4), "hard": (0.03, 0.25)}.get(p.bot, (0.07, 0.4))
-            if random.random() < style[0]:
+            if rng.random() < style[0]:
                 at = now + secs + 1           # never answers: the chime runs out
             else:
-                at = now + min(secs - 0.4, random.uniform(0.8, max(1.0, secs * style[1] + 1.2)))
+                at = now + min(secs - 0.4, rng.uniform(0.8, max(1.0, secs * style[1] + 1.2)))
             self.chime.update(bot_text=bot_text, bot_at=at)
         self.room.deadline = self.chime["until"] - self.skew
         self.moment(f"🔔 {p.name} chimed in!", "info", "tag")
@@ -867,6 +883,10 @@ class Doodle(Game):
         self.end += held
         self.plans = [(t + held, pid, text) for t, pid, text in self.plans]
         self.room.deadline = self.end - self.skew
+        # #1578: forget the ink stamp and send a full view now, so clients resume at once, not at the next 100 ms tick
+        self.ink_stamp = None
+        with self.room.cond:
+            self.room.bump()
 
     def miss(self, p):
         """A wrong guess (or a chime that ran out) spends one of the player's tries."""
@@ -961,6 +981,7 @@ class Doodle(Game):
         # Special effects resolve once, before collisions. Bonus moves wrap at GO and never chain.
         if target in (4, 12) and self.s.get("lucky_spaces", False):
             target += 1
+            p.g.board_last += 1  # #1582: the extra hop counts in the steps shown and timed
             p.g.board_extra = "lucky"
             self.room.add_log(f"⭐ {p.name} found a lucky space: +1 space!", "power")
         elif target in (6, 14) and self.s.get("mystery_spaces", False):
@@ -972,6 +993,7 @@ class Doodle(Game):
                 effect = "move"
             if effect == "move":
                 target += 1
+                p.g.board_last += 1  # #1582: the extra hop counts in the steps shown and timed
                 text = "+1 space"
             elif effect == "color":
                 color = self.rng.choice(missing)
@@ -989,6 +1011,8 @@ class Doodle(Game):
                 text = "back to GO"
             p.g.board_extra = "mystery_" + effect
             self.room.add_log(f"❓ {p.name}'s mystery: {text}!", "power")
+        # #1582: a bonus hop never runs past the last space: the gate takes it (never a wrap on top of a wrap)
+        target = min(target, BOARD_SPACES)
         p.g.board_pos = target
         self.sync_team(p)
         safe = self.s.get("safe_spaces", False) and target in (3, 11)
@@ -1175,7 +1199,7 @@ class Doodle(Game):
             spots = cached[2]
         else:
             spots = [i for i, ch in enumerate(answer) if ch not in (" ", "-") and i > 0]
-            random.Random(f"{self.round} {answer}").shuffle(spots)
+            random.Random(f"{getattr(self.room, 'code', '')} {self.round} {answer}").shuffle(spots)  # #1581: per room
             self._extra_spots = (self.round, answer, spots)
         n = min(int(late // (GRACE_SECS / (EXTRA_LETTERS + 1))), help["extra"], max(0, len(spots) - 2))
         return spots[:n]

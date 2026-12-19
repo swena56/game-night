@@ -1,7 +1,7 @@
 // Lucky Letters: a three.js prize wheel (SVG fallback without WebGL) and a phrase board.
 // The server picks where the wheel stops; every client animates the same spin to it.
 UI.lucky = (() => {
-  let S, ctx, gfx = null, raf = 0, resizeObs = null, keyHandler = null;
+  let S, ctx, gfx = null, raf = 0, resizeObs = null, keyHandler = null, lastRound = null, stealShown = null, lastRoundScores = null, turnWasMine = null;
   let rest = 0, anim = null, seenSpin = 0, prevBoard = '', cheered = 0, prevBank = null, prevTotal = null, flipAt = {};
   // ideas #918–#937: pending flip sounds (cancelled on unmount / new round), the pointer's swing
   let flipTimers = [], ptr = { a: 0, v: 0 }, lastFrame = 0;
@@ -23,7 +23,7 @@ UI.lucky = (() => {
     steal: '🦊 Call right: 300 a letter and take 500 from the leader.', jackpot: '⚡ Call right to win the whole jackpot.', vowel: '✨ Call a vowel (100 each).', peek: '🔍 A letter turns over, no cash; spin again or solve.',
     mystery: '❓ Call right: a coin flip, +1,500 or −500.', buzz: '🔔 Everyone may solve for 6 s, one guess each.' };
   let seenStats = '', replaySpin = null, prevStage = '';
-  const CONS = 'BCDFGHJKLMNPQRSTVWXYZ', VOW = 'AEIOU';
+  const CONS = 'BCDFGHJKLMNPQRSTVWXYZ', VOW = 'AEIOU', MIND_READER = 500;   // #1663 (the server's MIND_READER)
   const $ = (id) => document.getElementById(id);
   const colorOf = (w, i) => SPECIAL[w.value] || COLORS[i % COLORS.length];
   const setN = (wedges) => { if (wedges?.length && wedges.length !== N) { N = wedges.length; SLICE = (Math.PI * 2) / N; } };
@@ -96,6 +96,9 @@ UI.lucky = (() => {
     body.rotation.x = Math.PI / 2; wheel.add(body);
     const rim = new T.Mesh(new T.TorusGeometry(5.05, 0.18, 16, 120), new T.MeshStandardMaterial({ color: 0xffd166, metalness: 0.8, roughness: 0.25 }));
     rim.position.z = 0.32; wheel.add(rim);
+    // #1666: a halo behind the wheel takes the colour of the wedge that was landed on, so the result sits in its glow
+    const halo = new T.Mesh(new T.TorusGeometry(5.5, 0.32, 16, 120), new T.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.55, toneMapped: false, depthWrite: false }));
+    halo.position.z = -0.25; wheel.add(halo);
     const pegGeo = new T.CylinderGeometry(0.09, 0.09, 0.45, 12), pegMat = new T.MeshStandardMaterial({ color: 0xffffff, metalness: 0.6 });
     for (let i = 0; i < N; i++) {
       const a = Math.PI / 2 - i * SLICE, peg = new T.Mesh(pegGeo, pegMat);
@@ -103,9 +106,10 @@ UI.lucky = (() => {
     }
     const hub = new T.Mesh(new T.CylinderGeometry(0.75, 0.75, 0.5, 48), new T.MeshStandardMaterial({ color: 0xffd166, metalness: 0.8, roughness: 0.3 }));
     hub.rotation.x = Math.PI / 2; hub.position.z = 0.5; wheel.add(hub);
+    // #1676: the hub takes the spinning player's colour while their wheel is turning
     const pointer = new T.Mesh(new T.ConeGeometry(0.45, 1.1, 24), new T.MeshStandardMaterial({ color: 0xef476f, metalness: 0.3 }));
     pointer.rotation.z = Math.PI; pointer.position.set(0, 5.45, 0.8); scene.add(pointer);
-    gfx = { renderer, scene, camera, wheel, pointer, stg };
+    gfx = { renderer, scene, camera, wheel, pointer, stg, halo, hub };
     $('lkSvg').hidden = true;
     resize();
   }
@@ -124,7 +128,7 @@ UI.lucky = (() => {
         font-size="${fs.toFixed(1)}" font-weight="700" fill="${inkOf(colorOf(w, i))}"${[...label].length > 6 ? ' textLength="62" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`);
     });
     return `<svg viewBox="0 0 200 200" class="lk-wheel"><g id="lkSvgWheel">${parts.join('')}</g>
-      <circle cx="100" cy="100" r="14" fill="#ffd166"/></svg><div class="lk-pointer">▼</div>`;
+      <circle cx="100" cy="100" r="14" fill="#ffd166"/></svg><div class="lk-pointer" id="lkSvgPtr">▼</div>`;
   }
 
   function resize() {
@@ -173,10 +177,19 @@ UI.lucky = (() => {
       if (pegPassed) ptr.v += 7 * Math.min(1, (anim ? (anim.to - anim.from) / anim.dur * 60 : 0.3));
       ptr.v += (-90 * ptr.a - 7 * ptr.v) * dt; ptr.a = Math.max(-0.15, Math.min(0.6, ptr.a + ptr.v * dt));
       gfx.pointer.rotation.z = Math.PI + ptr.a;
+      // #1666: the halo follows the wedge last landed on (or the one under the pointer while it turns)
+      const L = S?.lucky, wi = anim ? null : L?.spin?.wedge, hue = wi != null && L?.wedges?.[wi] != null ? colorOf(L.wedges[wi], wi) : null;
+      if (hue && gfx.halo && gfx.haloHue !== hue) { gfx.halo.material.color.set(hue); gfx.haloHue = hue; }
+      // #1676: whose spin it is: the hub takes that player's colour during the wheel stage
+      const spinner = L?.stage === 'wheel' && L.spin?.by ? ctx.player?.(L.spin.by)?.color : null, hubHue = spinner || '#ffd166';
+      if (gfx.hub && gfx.hubHue !== hubHue) { gfx.hub.material.color.set(hubHue); gfx.hubHue = hubHue; }
       gfx.renderer.render(gfx.scene, gfx.camera);
     } else {
       const g = $('lkSvgWheel');
       if (g) g.setAttribute('transform', `rotate(${(a * 180) / Math.PI} 100 100)`);
+      // #1671: the 2D pointer flicks with each peg, like the 3D one (a spring back to rest)
+      const pt = $('lkSvgPtr');
+      if (pt) { ptr.v += (-90 * ptr.a - 7 * ptr.v) * dt; if (pegPassed) ptr.v += 7 * Math.min(1, (anim ? (anim.to - anim.from) / anim.dur * 60 : 0.3)); ptr.a = Math.max(-0.15, Math.min(0.6, ptr.a + ptr.v * dt)); pt.style.transform = `translateX(-50%) rotate(${ptr.a * 180 / Math.PI}deg)`; }
     }
   }
 
@@ -210,13 +223,24 @@ UI.lucky = (() => {
     if (/🔮/.test(e.text)) { ctx.sfx('win'); Kit.callout('🔮 MIND READER', 'gold', { ms: 1400 }); }   // #922
     else if (/^(❌|🙅|🔁|⏰)/.test(e.text)) ctx.sfx('bad');
     else if (/^✅/.test(e.text)) ctx.sfx('good');
+    // #1664: the wheel's special results each get their own cue
+    else if (/^⚡/.test(e.text)) ctx.sfx('fanfare');   // jackpot
+    else if (/^🦊/.test(e.text)) ctx.sfx('whoosh');   // steal
+    else if (/^💀/.test(e.text)) ctx.sfx('thud');     // bust
   }
 
   // ---------- mount / render
   function mount(main, side) {
     rest = 0; anim = null; seenSpin = 0; prevBoard = ''; cheered = 0; prevBank = null; prevTotal = null; flipAt = {};
     main.innerHTML = `<div class="lucky">
-      <div id="lkStage" class="lk-stage"><div id="lkSvg"></div><div id="lkResult" class="lk-result"></div><div id="lkStand" class="st-float" hidden></div></div>
+      <div id="lkStage" class="lk-stage"><div id="lkSvg"></div><div id="lkResult" class="lk-result"></div><div id="lkStand" class="st-float" hidden></div>
+        <details class="lk-legend"><summary>ⓘ Wedge rules</summary><ul>
+          <li><b>Points</b>: each letter you call pays the wedge's value (250 to 900)</li>
+          <li><b>🎁 Wild</b>: a free letter is revealed for you</li>
+          <li><b>🦊 Steal</b>: call a letter right and take 500 from the leader</li>
+          <li><b>⚡ Jackpot</b>: a correct letter wins the pot</li>
+          <li><b>✨ Vowel</b>: 100 per vowel; the only way to call a vowel</li>
+        </ul></details></div>
       <div class="lk-cat" id="lkCat"></div>
       <div id="lkBoard" class="lk-board"></div>
       <div id="lkKeys" class="lk-keys lk-keys-main"></div>
@@ -227,12 +251,13 @@ UI.lucky = (() => {
     side.innerHTML = `<div class="panel">
       <div id="lkStatus" class="seat-row"></div>
       <div id="lkJackpot" class="hint left"></div>
+      <div id="lkMind" class="lk-mind" hidden></div>
       <div class="lk-actions">
         <div id="lkClock" class="lk-clock" hidden><div class="dd-bar"><span></span></div><small></small></div>
         <button id="lkSpin" class="primary big">🎡 SPIN</button>
         <button id="lkBuy" class="lk-buy" hidden></button>
         <div id="lkRisk" class="row" hidden><button id="lkRiskGo" class="primary">🎲 Risk it</button><button id="lkRiskNo">Pass</button></div>
-        <form id="lkSolveForm" class="row"><input id="lkSolve" placeholder="Solve the puzzle…" autocomplete="off"><button>Solve</button></form>
+        <form id="lkSolveForm" class="row"><input id="lkSolve" placeholder="Solve the puzzle…" autocomplete="off"><button disabled>Solve</button></form>
         <small id="lkFit" class="lk-fit" aria-live="polite"></small>
       </div>
       <table id="lkScores" class="scores"></table>
@@ -257,17 +282,23 @@ UI.lucky = (() => {
       // #671: a guess with the wrong word lengths can't be right: say so instead of losing the turn
       const want = shape(S.lucky.stage === 'final' ? S.lucky.final?.mask : S.lucky.board), got = shape(guess);
       if (want !== got) return ctx.toast(`The puzzle's words have ${want.replaceAll(' ', '·')} letters; yours have ${got.replaceAll(' ', '·') || 'none'}.`);
-      ctx.act(S.lucky.stage === 'final' ? 'final' : 'solve', { guess }).then(() => { $('lkSolve').value = ''; $('lkFit').textContent = ''; }).catch((err) => ctx.toast(err?.message || String(err)));   // #933: a repeat says so
+      ctx.act(S.lucky.stage === 'final' ? 'final' : 'solve', { guess }).then(() => { $('lkSolve').value = ''; const sb = $('lkSolveForm')?.querySelector('button'); if (sb) sb.disabled = true; $('lkFit').textContent = ''; }).catch((err) => ctx.toast(err?.message || String(err)));   // #933: a repeat says so
     };
     $('lkSolve').oninput = () => {
       const want = shape(S.lucky.board), got = shape($('lkSolve').value);
       $('lkFit').textContent = !got ? '' : want === got ? '✓ The word lengths fit' : `Letters per word: ${got.replaceAll(' ', '·')} (needs ${want.replaceAll(' ', '·')})`;
       $('lkFit').classList.toggle('ok', !!got && want === got);
+      // #1677: the Solve button waits until the word lengths fit, so a wrong-length guess isn't sent at all
+      const btn = $('lkSolveForm').querySelector('button'); if (btn) btn.disabled = !(got && want === got);
     };
     // #671: type a letter to call it when a letter is due
     keyHandler = (e) => {
       const L = S?.lucky;
       if (!L || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, textarea, select')) return;
+      // #1660: Space spins on your turn (not when a button has focus: that press belongs to the button)
+      if (e.code === 'Space' && L.stage === 'spin' && S.turn === S.me?.id && !e.target.closest?.('button, a, summary')) {
+        e.preventDefault(); ctx.quiet(ctx.act('spin')); return;
+      }
       const ch = e.key.length === 1 ? e.key.toUpperCase() : '';
       if (!/^[A-Z]$/.test(ch) || S.turn !== S.me?.id || !(L.stage === 'letter' || L.stage === 'vowel')) return;
       if (!(L.stage === 'vowel' ? VOW : CONS).includes(ch)) return ctx.toast(L.stage === 'vowel' ? 'Call a vowel: A E I O U.' : 'Call a consonant.');
@@ -282,7 +313,7 @@ UI.lucky = (() => {
   }
 
   // letters per word, e.g. "4 5 3", for the solve check (#671)
-  const shape = (text) => String(text || '').toUpperCase().split(/\s+/).map((w) => w.replace(/[^A-Z_]/g, '').length).filter(Boolean).join(' ');
+  const shape = (text) => String(text || '').toUpperCase().replace(/[-\u2013]/g, ' ').split(/\s+/).map((w) => w.replace(/[^A-Z_]/g, '').length).filter(Boolean).join(' ');
 
   function unmount() {
     if (keyHandler) removeEventListener('keydown', keyHandler);
@@ -327,6 +358,8 @@ UI.lucky = (() => {
       $('lkResult').textContent = L.stage === 'spin' && typeof w.value === 'number' ? '' : textOf(w);
     }
 
+    // #1665: a new round starts with a clean solve box (no half-typed guess or stale length hint)
+    if (lastRound !== L.round) { lastRound = L.round; if ($('lkSolve')) $('lkSolve').value = ''; if ($('lkFit')) $('lkFit').textContent = ''; const sb = $('lkSolveForm')?.querySelector('button'); if (sb) sb.disabled = true; }
     // board: new letters flip in
     outcomeSound();
     $('lkCat').textContent = L.stage === 'vote' ? `Round ${L.round}/${L.rounds} · 🗳 vote for the category` : L.final ? `🏁 Final · ${L.final.category}` : `Round ${L.round}/${L.rounds} · ${L.category}${L.speed ? ' · ⚡ SPEED' : ''}${L.streak?.n >= 2 ? ` · 🔥 ${ctx.player(L.streak.by)?.name ?? ''} ×${L.streak.n}` : ''}`;
@@ -359,7 +392,8 @@ UI.lucky = (() => {
     // money won this turn floats up off the board
     if (prevBank && S.turn) {
       const gain = (L.bank[S.turn] ?? 0) - (prevBank[S.turn] ?? 0);
-      if (gain > 0) setTimeout(() => Kit.flyText(board, `+${num(gain)}`, 'gold'), Math.min(turned, 6) * 320);
+      // #1658: tracked like the flips, so a new puzzle or leaving the game drops a pending popup
+      if (gain > 0) flipTimers.push(setTimeout(() => Kit.flyText(board, `+${num(gain)}`, 'gold'), Math.min(turned, 6) * 320));
     }
 
     const mine = ctx.myTurn, stage = L.stage;
@@ -376,11 +410,20 @@ UI.lucky = (() => {
       : !mine ? `${turnName}'s turn`
       : stage === 'letter' ? `Call a consonant — ${num(L.value)} each${L.wedge === 'jackpot' ? ` + ⚡ ${num(L.jackpot)}` : L.wedge === 'steal' ? ' + 🦊 steal' : ''}`
       : stage === 'vowel' ? (L.wedge === 'bought' ? 'Call your vowel 💰' : 'Call a vowel ✨') : 'Spin the wheel or solve!';
+    // #1663: the Mind Reader bonus, live: on while half the letters or more are still blank
+    const blanks = [...String(L.board || '')].filter((ch) => ch === '_').length, shown = [...String(L.board || '')].filter((ch) => /[A-Z]/.test(ch)).length;
+    const mindOn = blanks > 0 && blanks * 2 >= blanks + shown && !L.final?.mask;
+    $('lkMind').hidden = !mindOn;
+    $('lkMind').textContent = `🔮 Mind Reader active: ${blanks} of ${blanks + shown} letters hidden, solve for +${MIND_READER}`;
     $('lkJackpot').textContent = `⚡ Jackpot: ${num(L.jackpot)} · grows +${num(L.jackpotStep || 100)} every spin that misses it, back to ${num(L.jackpotBase || 1000)} once won`;   // #932
     const warn = $('lkWarn'), wt = S.phase === 'playing' && L.vowelsOnly && L.stage !== 'solved' ? `🔤 Only vowels are hidden: ${L.buy ? `buy one (${num(L.buy)}), ` : ''}land on ✨ VOWEL, or solve!` : '';
     if (warn.textContent !== wt) { warn.textContent = wt; warn.hidden = !wt; }   // #936
     clockFrom = performance.now(); clockLeft = S.timeLeft ?? null;
     $('lkSpin').hidden = !(mine && stage === 'spin');
+    // #1674: when the turn comes round to you, a soft chime and a pulse on the spin button
+    const turnNow = !!mine;
+    if (turnNow && !turnWasMine && turnWasMine !== null) { ctx.sfx('place'); $('lkSpin').classList.remove('lk-cue'); void $('lkSpin').offsetWidth; $('lkSpin').classList.add('lk-cue'); }
+    turnWasMine = turnNow;
     $('lkSpin').disabled = L.consLeft === false;
     $('lkSpin').textContent = L.consLeft === false ? '🎡 No consonants left: solve!' : '🎡 SPIN';
     const buy = $('lkBuy'), bank = L.bank[S.me.id] ?? 0, vowelsLeft = [...VOW].some((v) => !L.called.includes(v));
@@ -404,13 +447,19 @@ UI.lucky = (() => {
         b.onclick = () => ctx.quiet(ctx.act('letter', { letter: ch }));
         keys.append(b);
       }
-    } else if (S.phase === 'playing' && ['spin', 'wheel', 'letter', 'vowel', 'risk', 'buzz', 'speed'].includes(stage)) {
+    } else if (S.phase === 'playing') {
       // #2161.8 the consonants still to call, always on show (big enough to read across the table)
       const left = [...CONS].filter((ch) => !L.called.includes(ch));
       keys.append(ctx.el('div', 'lk-left-h', `Consonants left (${left.length})`));
       for (const ch of CONS) keys.append(ctx.el('span', 'lk-key passive' + (L.called.includes(ch) ? ' gone' : ''), ch));
+      // #1661: the vowels too, read-only, so waiting players and spectators can track the whole alphabet
+      keys.append(ctx.el('div', 'lk-left-h', `Vowels left (${[...VOW].filter((ch) => !L.called.includes(ch)).length})`));
+      for (const ch of VOW) keys.append(ctx.el('span', 'lk-key passive' + (L.called.includes(ch) ? ' gone' : ''), ch));
     }
     const table = $('lkScores'); table.innerHTML = '';
+    const newRoundNow = lastRoundScores !== L.round; lastRoundScores = L.round;
+    const lastLog = S.log?.at(-1), stealNew = !!lastLog && /stole \d/.test(lastLog.text || '') && lastLog.id !== stealShown;
+    if (stealNew) { stealShown = lastLog.id; setTimeout(() => table.querySelectorAll('.lk-loss,.lk-gain').forEach((r) => r.classList.remove('lk-loss', 'lk-gain')), 1600); }
     const head = ctx.el('tr'); head.append(ctx.el('th', '', 'Player'), ctx.el('th', '', 'Round'), ctx.el('th', '', 'Total'));
     table.append(head);
     for (const pid of L.seats) {
@@ -418,9 +467,14 @@ UI.lucky = (() => {
       const tr = ctx.el('tr', pid === S.turn ? 'now' : '');
       const n = ctx.el('td', '', `${L.teams ? ['🅰', '🅱', '🅲'][L.teams[pid]] + ' ' : ''}${p.name}`); n.style.color = p.color;
       const bankTd = ctx.el('td', '', num(L.bank[pid])), totalTd = ctx.el('td', '', num(L.total[pid]));
-      if (prevBank && prevBank[pid] !== L.bank[pid]) Kit.tally(bankTd, prevBank[pid] ?? 0, L.bank[pid] ?? 0, 700);
+      // #1673: a new round resets the banks to 0: show that as a plain reset, not a countdown that looks like a bust
+      const newRound = newRoundNow;
+      if (prevBank && prevBank[pid] !== L.bank[pid] && !(newRound && L.bank[pid] === 0)) Kit.tally(bankTd, prevBank[pid] ?? 0, L.bank[pid] ?? 0, 700);
       if (prevTotal && prevTotal[pid] !== L.total[pid]) Kit.tally(totalTd, prevTotal[pid] ?? 0, L.total[pid] ?? 0, 900);
       tr.append(n, bankTd, totalTd);
+      // #1672: a Steal flashes the victim's loss and the thief's gain in the table
+      if (stealNew && prevTotal && prevTotal[pid] > L.total[pid]) tr.classList.add('lk-loss');
+      if (stealNew && prevBank && prevBank[pid] < L.bank[pid] && (prevTotal?.[pid] ?? 0) <= L.total[pid]) tr.classList.add('lk-gain');
       table.append(tr);
     }
     if (L.teams) {

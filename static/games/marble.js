@@ -8,7 +8,7 @@ UI.marble = (() => {
   let S, ctx, gfx = null, raf = 0, last = 0, keys = new Set(), keyDown = null, keyUp = null, resizeObs = null;
   let st = null;            // this board's local race: course, marble, timers
   let input = { x: 0, z: 0 }, drag = null, tilt = null, view = { x: 0, z: 0 };
-  let ghosts = {}, ghostPos = {}, pbGhost = null, ghostOn = true, splitRows = [];
+  let ghosts = {}, ghostPos = {}, pbGhost = null, ghostOn = true, splitRows = [], spotId = null;
   // ideas #938–#957: the follow camera, when the results countdown ends, when the tab went away
   let follow = false, nextAt = 0, hiddenAt = 0;
   try { follow = localStorage.getItem('marble.follow') === '1'; } catch { follow = false; }
@@ -37,7 +37,8 @@ UI.marble = (() => {
     // #97: gems you carry (carry) only count once banked at a flag or the goal (gems); perks from the last break
     const perks = m.perks || [];
     st = { key: raceKey(m), courseKey: courseKey(m), round: m.round, c, rects, grid, x: sx, z: sz, vx: 0, vz: 0, cp: 0, gems: new Set(), carry: new Set(), falls: 0,
-      t0: performance.now() + m.startIn * 1000, done: m.done != null, fall: 0, acc: 0, sent: { at: 0, x: sx, z: sz },
+      // #1694: a late joiner's clock starts from the race's own elapsed time, not from zero
+      t0: performance.now() + (m.startIn || 0) * 1000 - (m.stage === 'race' ? Math.max(0, m.elapsed || 0) : 0) * 1000, done: m.done != null, fall: 0, acc: 0, sent: { at: 0, x: sx, z: sz },
       finishing: false, goSeen: false, trail: [], safe: { x: sx, z: sz },
       turbo: perks.includes('turbo') ? 1 : 0, shield: perks.includes('shield'), magnet: perks.includes('magnet'),
       samples: [], splits: [], sampleAt: 0, splitAt: 0, gates, secHit: false, clean: 0, greedBonus: 0, fast: 0 };
@@ -81,6 +82,8 @@ UI.marble = (() => {
   function respawn() {
     const c = st.c, f = st.cp ? c.flags[st.cp - 1] : c.start;
     st.x = f[0] + 0.5; st.z = f[1] + 0.5; st.vx = st.vz = 0; st.fall = 0;
+    st.dropT = performance.now();   // #1681: the marble drops back in on the flag (see draw3d)
+    if (st.done !== true) sendPos(true);   // #1693: rivals see the marble back on its flag straight away, not after a stall
   }
 
   // #2165.4 a timed gate is shut for the first half of each period (race time)
@@ -90,7 +93,11 @@ UI.marble = (() => {
     const c = st.c;
     // gravity along the tilt, a shove from any pad under the marble, rolling drag, a top speed
     let ax = input.x * ACC, az = input.z * ACC, drag = DRAG;
-    for (const b of c.boosts) if (Math.abs(st.x - b.x) < 0.42 && Math.abs(st.z - b.z) < 0.42) { ax += b.dx * BOOST; az += b.dz * BOOST; }
+    for (const b of c.boosts) if (Math.abs(st.x - b.x) < 0.42 && Math.abs(st.z - b.z) < 0.42) {
+      ax += b.dx * BOOST; az += b.dz * BOOST;
+      // #1684: entering a boost pad gives a whoosh and a flash on the pad (at most one cue every 0.6 s)
+      if (!b.on) { b.on = true; if (!st.boostAt || performance.now() - st.boostAt > 600) { sfx('whoosh'); st.boostAt = performance.now(); } b.flashAt = performance.now(); }
+    } else if (b.on) b.on = false;
     // #2165: 🎢 the seesaw tips you off its edge (stay on the middle), 🌀 the turntable swings you round,
     // 🍯 sticky ground slows you, 🧲 the magnet strip pulls you toward one wall
     for (const o of c.seesaws || []) if (inCell(o, st.x, st.z)) { if (o.axis === 'x') ax += (st.x - o.x) * 16; else az += (st.z - o.z) * 16; }
@@ -131,7 +138,9 @@ UI.marble = (() => {
       if (d < R + b.r && d > 1e-6) { const nx = dx / d, nz = dz / d; st.x = b.x + nx * (R + b.r); st.z = b.z + nz * (R + b.r); const vn = st.vx * nx + st.vz * nz, out = Math.max(3.5, -vn * 1.6); st.vx += (out - vn) * nx; st.vz += (out - vn) * nz; sfx('pop'); buzz(20); }
     }
     st.x = clamp(st.x, R, c.w - R); st.z = clamp(st.z, R, c.h - R);
-    if (hit > 2.2) { sfx('rail'); buzz(15); }
+    // #1682: a gentle scrape gives a soft knock, scaled by speed; a hard hit also buzzes the pad
+    if (hit > 0.6) sfx('rail', Math.min(1, hit / 3));
+    if (hit > 2.2) buzz(15);
     if (hit > 0.4) st.secHit = true;          // #2165.15 a wall touched in this section
     // #2165.18 braking: coming fast at a guarded corner
     const spd = Math.hypot(st.vx, st.vz);
@@ -153,6 +162,7 @@ UI.marble = (() => {
         st.splits[i] = Math.max(0, Math.round(performance.now() - st.t0));
         splitRows = [...st.splits]; renderSplits(); sfx('tag');
         const n = bank();
+        if (n) queuePulse(f, n);   // #1680
         toast(n ? `🚩 Flag ${i + 1} · 💎×${n} safe!` : `🚩 Flag ${i + 1}`);
       }
     });
@@ -176,6 +186,18 @@ UI.marble = (() => {
       if (st.grid[cell].some((w) => x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1)) return false;
     }
     return true;
+  }
+
+  // #1680: banking gems at a flag: a pink ring spreads over the flag and sparks fly out (≈0.7 s, drawn in draw3d)
+  function queuePulse(f, n) {
+    if (!gfx || !st) return;
+    const { T, board } = gfx, grp = new T.Group();
+    grp.position.set(f[0] + 0.5 - st.c.w / 2, 0, f[1] + 0.5 - st.c.h / 2);
+    const ring = new T.Mesh(new T.TorusGeometry(R * 0.6, 0.06, 6, 32), new T.MeshBasicMaterial({ color: 0xff5fb8, transparent: true, opacity: 0.9, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; grp.add(ring);
+    const sparkMat = new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 1, depthWrite: false });
+    const sparks = Array.from({ length: Math.min(12, 4 + n * 2) }, (_, i) => { const sp = new T.Mesh(new T.SphereGeometry(R * 0.12, 8, 6), sparkMat); grp.add(sp); return { sp, a: (i / 12) * Math.PI * 2 + (i % 3) * 0.2 }; });
+    board.add(grp); (gfx.pulses ||= []).push({ grp, ring, sparks, sparkMat, t0: performance.now() });
   }
 
   // carried gems become yours at a flag or the goal
@@ -207,12 +229,25 @@ UI.marble = (() => {
   }
 
   // ⚡ turbo: one big shove the way you're tilting (or rolling)
+  // #1686: Turbo throws a cyan arc out ahead of the marble along the way it's pushed (≈0.5 s, drawn in draw3d)
+  function shockwave(ux, uz) {
+    if (!gfx || !st) return;
+    const { T, board } = gfx;
+    const arc = new T.Mesh(new T.TorusGeometry(R * 1.4, 0.05, 6, 28, Math.PI), new T.MeshBasicMaterial({ color: 0x5ff4ff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
+    arc.rotation.x = -Math.PI / 2;               // lie flat; the arc now faces -z
+    const grp = new T.Group(); grp.rotation.order = 'YXZ';
+    grp.rotation.y = Math.atan2(-ux, -uz);        // turn the arc to face the push
+    grp.position.set(st.x - st.c.w / 2, 0.06, st.z - st.c.h / 2); grp.add(arc);
+    board.add(grp); (gfx.shocks ||= []).push({ grp, arc, t0: performance.now() });
+  }
+
   function useTurbo() {
     if (!st || !st.turbo || st.done || st.fall || !S?.marble?.playing || performance.now() < st.t0) return;
     let dx = input.x, dz = input.z, n = Math.hypot(dx, dz);
     if (n < 0.2) { dx = st.vx; dz = st.vz; n = Math.hypot(dx, dz); }
     if (n < 1e-3) return ctx.toast('Tilt a way first, then ⚡');
     st.turbo--; st.vx += (dx / n) * 5; st.vz += (dz / n) * 5;
+    shockwave(dx / n, dz / n);   // #1686
     sfx('whoosh'); buzz(40); toast('⚡ Turbo!'); updateHud();
   }
 
@@ -360,6 +395,17 @@ UI.marble = (() => {
       walls.setMatrixAt(i, d.matrix);
     });
     walls.castShadow = true; walls.receiveShadow = true; parts.add(walls);
+    // #1687: raised caps where wall runs meet (no sharp seams), and a dark rim around the outside of the plank
+    const capMat = new T.MeshStandardMaterial({ color: 0x9b6a3f, roughness: 0.6, map: wood });
+    const capGeo = new T.CylinderGeometry(WALL, WALL, WALL_H, 10);
+    const corners = new Set();
+    for (const w of st.rects) for (const [x, z] of [[w.x0, w.z0], [w.x1, w.z0], [w.x0, w.z1], [w.x1, w.z1]]) corners.add(`${x},${z}`);
+    for (const k of corners) { const [x, z] = k.split(',').map(Number); const cap = new T.Mesh(capGeo, capMat); cap.position.set(x, WALL_H / 2 - 0.02, z); cap.castShadow = true; parts.add(cap); }
+    const rimMatOut = new T.MeshStandardMaterial({ color: 0x4a2f19, roughness: 0.5, map: wood });
+    const RW = 0.1, PW = c.w + 0.7, PH = c.h + 0.7, pcx = c.w / 2, pcz = c.h / 2, ry = -0.42 + 0.03;
+    for (const [w, h, x, z] of [[PW, RW, pcx, pcz - PH / 2 + RW / 2], [PW, RW, pcx, pcz + PH / 2 - RW / 2], [RW, PH, pcx - PW / 2 + RW / 2, pcz], [RW, PH, pcx + PW / 2 - RW / 2, pcz]]) {
+      const rail = new T.Mesh(new T.BoxGeometry(w, 0.06, h), rimMatOut); rail.position.set(x, ry, z); rail.receiveShadow = true; parts.add(rail);
+    }
     const flat = (geo, mat, x, z, y = 0) => { const m = new T.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); parts.add(m); return m; };
     const holeMat = new T.MeshBasicMaterial({ color: 0x050308 }), rimMat = new T.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.5 });
     for (const h of c.holes) {
@@ -462,10 +508,19 @@ UI.marble = (() => {
     sign(f.short[1], flame); sign(f.long[1], leaf);
   }
 
+  // #1678: a rival's ghost is a group: the marble rolls (its child turns with its travel) and a nameplate floats above
   function ghostMesh(id) {
     const { T, board } = gfx;
     const col = ctx.player(id)?.color ?? '#fff';
-    const m = new T.Mesh(new T.SphereGeometry(R * 0.92, 20, 14), new T.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.45, roughness: 0.3, emissive: col, emissiveIntensity: 0.25, depthWrite: false }));
+    const m = new T.Group();
+    const ball = new T.Mesh(new T.SphereGeometry(R * 0.92, 20, 14), new T.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.45, roughness: 0.3, emissive: col, emissiveIntensity: 0.25, depthWrite: false }));
+    ball.userData.ball = true; m.add(ball);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+    const g = cv.getContext('2d');
+    if (g) { g.font = 'bold 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.75)'; const nm = String(ctx.player(id)?.name ?? '?').slice(0, 12); g.strokeText(nm, 128, 34); g.fillStyle = col; g.fillText(nm, 128, 34); }
+    const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace;
+    const tag = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    tag.scale.set(R * 7, R * 1.75, 1); tag.position.y = R * 2.6; m.add(tag);
     board.add(m); gfx.ghosts[id] = m; return m;
   }
 
@@ -481,6 +536,9 @@ UI.marble = (() => {
       const k = Math.min(1, (now - st.fall) / 600);
       y = R - k * 0.6; marble.position.x += (st.holeX - c.w / 2 - marble.position.x) * 0.2; marble.position.z += (st.holeZ - c.h / 2 - marble.position.z) * 0.2;
     } else {
+      // #1681: back on the flag it drops in from a little above and settles with a small bounce
+      const since = st.dropT ? (now - st.dropT) / 1000 : 9;
+      if (since < 0.5) { const k = since / 0.5; y = R + 0.58 * (1 - k) * (1 - k) + 0.05 * Math.sin(k * Math.PI * 2) * (1 - k); }
       const px = st.x - c.w / 2, pz = st.z - c.h / 2;
       const ddx = px - marble.position.x, ddz = pz - marble.position.z;
       marble.position.set(px, y, pz);
@@ -517,14 +575,54 @@ UI.marble = (() => {
       if (id === S.me.id && !spectating()) continue;
       const m = gfx.ghosts[id] || ghostMesh(id);
       const p = ghostPos[id] || (ghostPos[id] = { x: gh.x, z: gh.z });
-      const a = 1 - Math.exp(-dt * 6); p.x += (gh.x - p.x) * a; p.z += (gh.z - p.z) * a;
+      const a = 1 - Math.exp(-dt * 6);
+      const dx = (gh.x - p.x) * a, dz = (gh.z - p.z) * a;
+      p.x += dx; p.z += dz;
       m.position.set(p.x - c.w / 2, R * 0.92, p.z - c.h / 2); m.visible = !gh.out;
+      m.scale.setScalar(spotId === id ? 1.35 + 0.1 * Math.sin(now / 150) : 1);   // #1697: the spotlighted rival swells
+      // rolling: turn the ball about the axis across its travel (a step of d is d / R of a turn)
+      const ball = m.children[0]; if (ball) { ball.rotation.x += dz / R; ball.rotation.z -= dx / R; }
     }
     // little life: spinning gems, waving flags, pulsing pads and the goal beam
     const t = now / 1000;
+    // #1685: the hole nearest the marble gets an amber rim that pulses and ticks as you get close (brake!)
+    {
+      let near = null, gap = 9;
+      for (const h of c.holes) { const d = Math.hypot(st.x - h.x, st.z - h.z) - h.r; if (d < gap) { gap = d; near = h; } }
+      if (!gfx.warnRing) { gfx.warnRing = new T.Mesh(new T.TorusGeometry(1, 0.05, 6, 40), new T.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0, depthWrite: false })); gfx.warnRing.rotation.x = -Math.PI / 2; board.add(gfx.warnRing); }
+      const k = near && !st.fall && gap < 0.45 ? 1 - gap / 0.45 : 0;
+      gfx.warnRing.visible = k > 0;
+      if (k > 0) {
+        gfx.warnRing.position.set(near.x - c.w / 2, 0.07, near.z - c.h / 2);
+        gfx.warnRing.scale.setScalar(near.r + 0.03);
+        gfx.warnRing.material.opacity = Math.min(0.95, k * (0.55 + 0.4 * Math.sin(now / 90)));
+        if (k > 0.35 && (!st.warnAt || now - st.warnAt > 420)) { st.warnAt = now; sfx('tick'); }
+      }
+    }
+    // #1686: Turbo shockwaves expand and fade
+    if (gfx.shocks?.length) gfx.shocks = gfx.shocks.filter((sk) => {
+      const k = (now - sk.t0) / 500;
+      if (k >= 1) { board.remove(sk.grp); disposeGroup(sk.grp); return false; }
+      sk.arc.scale.setScalar(1 + k * 2.4); sk.arc.material.opacity = 0.9 * (1 - k);
+      return true;
+    });
+    // #1680: the flag pulses (ring + sparks) for a short while after gems are banked
+    if (gfx.pulses?.length) gfx.pulses = gfx.pulses.filter((pu) => {
+      const k = (now - pu.t0) / 700;
+      if (k >= 1) { board.remove(pu.grp); disposeGroup(pu.grp); pu.ring.material.dispose(); pu.sparkMat.dispose(); return false; }
+      pu.ring.scale.setScalar(1 + k * 2.2); pu.ring.material.opacity = 0.9 * (1 - k);
+      pu.sparks.forEach(({ sp, a }) => { const d = 0.2 + k * 1.6; sp.position.set(Math.cos(a) * d, R * 0.6 + Math.sin(k * Math.PI) * 0.6, Math.sin(a) * d); });
+      pu.sparkMat.opacity = 1 - k;
+      return true;
+    });
+    // #1679: gems you're carrying orbit your marble in 3D until a flag or the goal banks them (a fall drops them)
+    if (!gfx.orbit) { gfx.orbit = Array.from({ length: 6 }, () => { const o = new T.Mesh(new T.OctahedronGeometry(R * 0.28), new T.MeshStandardMaterial({ color: 0xff5fb8, emissive: 0x66104a, roughness: 0.3 })); o.visible = false; board.add(o); return o; }); }
+    const carried = st.carry.size && !st.fall ? Math.min(6, st.carry.size) : 0;
+    gfx.orbit.forEach((o, i) => { o.visible = i < carried; if (o.visible) { const ang = t * 2.2 + (i / carried) * Math.PI * 2; o.position.set(marble.position.x + Math.cos(ang) * R * 1.7, R * 1.6 + Math.sin(t * 3 + i) * R * 0.2, marble.position.z + Math.sin(ang) * R * 1.7); o.rotation.y = t * 3 + i; } });
     gfx.gems?.forEach((m, i) => { m.visible = !st.gems.has(i) && !st.carry.has(i); m.rotation.y = t * 2 + i; m.position.y = 0.3 + Math.sin(t * 3 + i) * 0.05; });
     gfx.flags?.forEach((f, i) => { f.rotation.y = Math.sin(t * 4 + i) * 0.35; f.material.color.setHex(st.cp > i ? 0x3ad17a : 0xe5484d); });
-    gfx.boostMats?.forEach((m) => { m.opacity = 0.55 + 0.4 * Math.abs(Math.sin(t * 5)); });
+    // #1684: a pad flashes bright for a moment as the marble enters it
+    gfx.boostMats?.forEach((m, i) => { const fa = c.boosts[i]?.flashAt, fl = fa ? Math.max(0, 1 - (now - fa) / 400) : 0; m.opacity = Math.min(1, 0.55 + 0.4 * Math.abs(Math.sin(t * 5)) + 0.45 * fl); });
     if (gfx.extra) {
       for (const m of gfx.extra.seesaws) { const o = m.userData, on = inCell(o, st.x, st.z); const off = on ? (o.axis === 'x' ? st.x - o.x : st.z - o.z) : 0; if (o.axis === 'x') m.rotation.z = -off * 0.3; else m.rotation.x = off * 0.3; }
       for (const m of gfx.extra.spinners) m.rotation.y -= dt * 2.5 * m.userData.spin;
@@ -593,8 +691,10 @@ UI.marble = (() => {
     for (const o of c.bridges || []) tile(o, '#c8a06a');
     for (const b of c.bumpers || []) disc(b.x, b.z, b.r, '#ff8a2a');
     for (const gt of st.gates) { if (!gateShut(gt)) continue; g.fillStyle = '#d23'; const w = gt.rc; g.fillRect(X(w.x0), Z(w.z0), (w.x1 - w.x0) * s, (w.z1 - w.z0) * s); }
-    for (const h of c.holes) disc(h.x, h.z, h.r + 0.02, '#050308');
-    c.flags.forEach((f, i) => { g.font = `${0.5 * s}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = st.cp > i ? 0.5 : 1; g.fillText('🚩', X(f[0] + 0.75), Z(f[1] + 0.3)); g.globalAlpha = 1; });
+    // #1688: holes read as holes: a brown rim round a dark well (the goal stays a gold cup)
+    for (const h of c.holes) { disc(h.x, h.z, h.r + 0.06, '#3b2a1c'); disc(h.x, h.z, h.r + 0.02, '#050308'); }
+    // #1688: each flag is numbered so the route reads at a glance
+    c.flags.forEach((f, i) => { g.font = `${0.5 * s}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = st.cp > i ? 0.5 : 1; g.fillText('🚩', X(f[0] + 0.75), Z(f[1] + 0.3)); g.font = `bold ${0.22 * s}px sans-serif`; g.fillStyle = '#111'; g.fillText(String(i + 1), X(f[0] + 0.75), Z(f[1] + 0.62)); g.globalAlpha = 1; });
     c.gems.forEach((gm, i) => { if (!st.gems.has(i) && !st.carry.has(i)) disc(gm.x, gm.z, 0.15, '#ff5fb8'); });
     g.fillStyle = '#7a4a26';
     for (const w of st.rects) g.fillRect(X(w.x0), Z(w.z0), (w.x1 - w.x0) * s, (w.z1 - w.z0) * s);
@@ -662,7 +762,19 @@ UI.marble = (() => {
     const nx = $('mbNext');
     if (nx && m.stage === 'results') { const t = `📊 Board ${m.round + 1} done · next in ${Math.max(0, Math.ceil((nextAt - now) / 1000))} s`; if (nx.textContent !== t) nx.textContent = t; }
     tiltReticle();
+    rollHum(racing && !st.fall && !st.done ? Math.hypot(st.vx, st.vz) : 0);   // #1683
     if (gfx) draw3d(now, dt); else draw2d();
+  }
+  // #1683: a low rolling hum that swells with the marble's speed (a bed, so it fades in and out smoothly)
+  const rollBed = (K, dst) => {
+    const A = K.ctx, src = K.loopSrc('brown'), lp = A.createBiquadFilter(), g = A.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 180; g.gain.value = 0;
+    src.connect(lp).connect(g).connect(dst);
+    return { set(l) { lp.frequency.setTargetAtTime(160 + 260 * l, A.currentTime, 0.2); g.gain.setTargetAtTime(0.09 * l, A.currentTime, 0.25); }, stop() { try { src.stop(); } catch {} } };
+  };
+  function rollHum(speed) {
+    const level = Math.max(0, Math.min(1, (speed - 0.5) / 5));   // 0 at rest, full at a fast roll
+    window.Snd?.bed('mb.roll', rollBed)?.set(level);
   }
   // #948: with phone tilt on, a little reticle shows how it reads the phone (and "levelling…" until it has)
   function tiltReticle() {
@@ -724,6 +836,8 @@ UI.marble = (() => {
     const stick = $('mbStick');
     stage.onpointerdown = (e) => {
       if (e.target.closest('button')) return;
+      // #1695: only the main button starts the stick, and one finger at a time (a second finger doesn't steal it)
+      if (e.button !== 0 || drag) return;
       // #947: the stick's reach follows the board's size, and a press near an edge puts the stick a reach in from it
       const r = stage.getBoundingClientRect(), reach = clamp(Math.min(r.width, r.height) * 0.14, 40, 90);
       const ax = clamp(e.clientX, r.left + reach * 0.6, r.right - reach * 0.6), ay = clamp(e.clientY, r.top + reach * 0.6, r.bottom - reach * 0.6);
@@ -832,7 +946,11 @@ UI.marble = (() => {
       const bar = ctx.el('div', 'mb-prog'); const fill = ctx.el('i'); fill.style.width = `${Math.round((g.p ?? 0) * 100)}%`;
       fill.style.background = p?.color ?? '#888'; bar.append(fill);
       const time = ctx.el('span', 'mb-time', g.done != null ? `🏁 ${(g.done / 1000).toFixed(2)}` : g.out ? 'left' : m.totals[id] ? `Σ ${(m.totals[id] / 1000).toFixed(1)}` : '');
-      row.append(name, bar, time); row.dataset.id = id; box.append(row);
+      // #1697: falls so far (and gems once they're banked at the finish); a finished player can tap a rival to spotlight them
+      const tally = ctx.el('span', 'mb-tally', [g.falls ? `💥${g.falls}` : '', g.done != null && g.gems ? `💎${g.gems}` : ''].filter(Boolean).join(' '));
+      row.append(name, bar, time, tally); row.dataset.id = id; if (spotId === id) row.classList.add('spot');
+      if (id !== S.me.id && (m.done != null || spectating())) { row.classList.add('tap'); row.onclick = () => { spotId = spotId === id ? null : id; renderSide(); }; }
+      box.append(row);
     }
     const stand = $('mbStand');
     if (m.standings) standingsCard(stand, m.standings, { title: `After board ${m.round + 1}`, note: 'Lowest total time wins.', lower: true, fmt: (v) => `${(v / 1000).toFixed(2)} s` });
@@ -896,7 +1014,9 @@ UI.marble = (() => {
       if (pbTotal != null) pbPrev = pbTotal;
     };
     st.c.flags.forEach((_, i) => add(`Flag ${i + 1}`, splitRows[i] ?? null, pbGhost?.splits?.[i] ?? null));
-    add('Finish', st.done ? st.rawMs : null, pbGhost?.ms ?? null);
+    // #1696: the PB is kept on the raw clock; the net time (after gem and clean bonuses) is shown beside it, so the two don't get mixed up
+    add('Finish (raw clock)', st.done ? st.rawMs : null, pbGhost?.ms ?? null);
+    if (st.done && st.myMs != null) box.append(ctx.el('small', 'hint left', `Net time ${(st.myMs / 1000).toFixed(2)} s after bonuses${pbGhost?.score != null ? ` · best net ${(pbGhost.score / 1000).toFixed(2)} s` : ''}`));
   }
 
   function fast(data) {

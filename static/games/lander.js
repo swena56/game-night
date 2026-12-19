@@ -10,7 +10,7 @@ UI.lander = (() => {
   // drag to look: `look` metres added to the camera's x; it springs back a moment after you let go
   let look = 0, drag = null, lookRel = 0, padHold = null, seenRes = new Set();
   // #161: tap (or drag along) the strip map to look at that spot; it stays a moment after you let go
-  let briefingAt = 0;
+  let briefingAt = 0, pausedSince = 0, emptyClicked = false;  // #1628: when a pause began, so the flight clock can stand still
   let mapLook = null, mapHold = 0, contractKey = '', replayKey = '';
   // ideas #878–#897: wide view toggle, double-tap, sink-rate alarm, RCS puffs, contract pills
   let wide = false, lastTap = 0, sinkAt = 0, rcsAt = 0, rcsWas = 0, pillsKey = '';
@@ -78,8 +78,14 @@ UI.lander = (() => {
       ctx.act('contract', { key: b.dataset.c, round: V.round }).catch(() => { for (const x of $('mlPills').querySelectorAll('button')) x.disabled = false; });
     });
     const KEYS = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'up', KeyW: 'up', Space: 'up' };
-    keyDown = (e) => { if (e.target?.closest?.('input, textarea, select, summary, #mlContracts button')) return; if (KEYS[e.code]) { e.preventDefault(); keys.add(KEYS[e.code]); } };
-    keyUp = (e) => { if (KEYS[e.code]) keys.delete(KEYS[e.code]); };
+    keyDown = (e) => {
+      // #1627: 1 / 2 / 3 pick the offered contract during the briefing and the launch window
+      if (/^[123]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target?.closest?.('input, textarea, select')) {
+        const btn = $('mlContracts')?.querySelectorAll('.ml-choices button')[Number(e.key) - 1];
+        if (btn && !btn.disabled && !btn.closest('[hidden]')) { e.preventDefault(); btn.click(); return; }
+      }
+      if (e.target?.closest?.('input, textarea, select, summary, #mlContracts button')) return; if (KEYS[e.code]) { e.preventDefault(); keys.add(KEYS[e.code]); btnOf(KEYS[e.code])?.classList.add('on'); } };  // #1635: the key shows on its button too
+    keyUp = (e) => { if (KEYS[e.code]) { keys.delete(KEYS[e.code]); if (!finger.size || ![...finger.values()].includes(KEYS[e.code])) btnOf(KEYS[e.code])?.classList.remove('on'); } };
     addEventListener('keydown', keyDown); addEventListener('keyup', keyUp);
     const stage = $('mlStage');
     Kit.fit(stage);  // landscape: the stage takes the window's height
@@ -248,7 +254,7 @@ UI.lander = (() => {
     return { thrust: up ? 1 : 0, rot: (r ? 1 : 0) - (l ? 1 : 0) };
   }
   function stepFlight(now) {
-    if (!fl) return;
+    if (!fl || S.paused) return;
     const g = G(), clock = Math.floor((now - fl.at) / 1000 / g.dt);
     if (fl.done) return hopWait(clock);
     const end = fl.leg === 2 ? fl.lift + g.hopTicks : g.maxTicks, want = Math.min(end, clock);
@@ -281,7 +287,12 @@ UI.lander = (() => {
     if (clock < w.open || !thrust || !w.free || S.paused) return;
     // lift off: the second leg starts upright at rest on the pad, on this tick
     const t = Math.max(w.open, Math.min(w.close, clock));
-    ctx.act('lift', { t }).catch((e) => ctx.toast?.(e?.message || 'Could not hop.'));
+    // #1621: if the server refuses the hop, put the lander back on the pad as it was (not stuck in hop mode)
+    const me = fl, snap = { ...fl }, sentWas = sent;
+    ctx.act('lift', { t }).catch((e) => {
+      if (fl === me) { Object.assign(fl, snap); sent = sentWas; }
+      ctx.toast?.(e?.message || 'Could not hop.');
+    });
     fl.first = fl.done; fl.done = null; fl.leg = 2; fl.lift = t; fl.t = t; fl.hopWin = null;
     fl.vx = fl.vy = 0; fl.k = 0; fl.air = false; fl.y = ground(fl.x); fl.log = []; fl.bits = null; fl.gotAt = fl.got.length; sent = false; fl.trail = [];
     showFlash('🔁 Hop! Pick another pad', 1400, 'good');
@@ -292,7 +303,7 @@ UI.lander = (() => {
     fl.y = gy;
     const g = G(), hop = fl.leg === 2, samePad = hop && fl.done.how === 'land' && fl.done.pad === fl.first.pad;
     if (fl.done.how === 'land') {
-      fl.k = fl.k; fl.vx = fl.vy = 0;
+      fl.k = 0; fl.vx = fl.vy = 0;  // #1619: settles upright on its legs (the judged tilt is kept in fl.done)
       const n = fl.done.pad, mult = V.pads[n][3], [need, name] = needOf(n);
       // what the server will add: crystals from this leg, the outpost's need (the rush only if nobody beat me there)
       const gems = fl.got.slice(hop ? fl.gotAt : 0).filter((i) => V.picks[i][2] === 0).length;
@@ -405,6 +416,27 @@ UI.lander = (() => {
     renderContracts();
   }
 
+  // #1631: the offer window as a shrinking bar; the offers go when it runs out
+  function contractBar(now) {
+    const bar = $('mlContracts')?.querySelector('.ml-cbar'); if (!bar) return;
+    const W = (V.contractWindow || 5) * 1000, start = fl ? fl.at : null;
+    const frac = start == null ? 1 : Math.max(0, Math.min(1, (start + W - now) / W));
+    bar.style.transform = `scaleX(${frac.toFixed(3)})`;
+  }
+
+  // #1620: the chosen contract's condition, live during the flight: ✓ on track, ✗ off track
+  function liveContract() {
+    if (!fl || fl.done || V.stage !== 'fly') return;
+    const span = $('mlContracts')?.querySelector('.ml-live'); if (!span) return;
+    let txt = '', ok = null;
+    if (V.contract === 'sprint') { const left = (16 * 30 - fl.t) / 30; ok = left >= 0 && fl.leg !== 2; txt = left >= 0 ? `⏱ ${left.toFixed(1)}s left` : '⏱ out of time'; }
+    else if (V.contract === 'reserve') { ok = fl.fuel >= 8 * 30; txt = `⛽ ${(fl.fuel / 30).toFixed(1)}s fuel ${ok ? '✓' : '· need 8s'}`; }
+    else if (V.contract === 'salvage') { ok = (fl.got || []).some((i) => V.picks[i]?.[2] === 0); txt = ok ? '💎 crystal ✓' : '💎 no crystal yet'; }
+    else if (V.contract === 'transfer') { ok = fl.leg === 2; txt = ok ? '🔁 hop ✓' : '🔁 needs a hop'; }
+    else return;
+    span.textContent = txt; span.className = `ml-live ${ok ? 'ok' : 'bad'}`;
+  }
+
   function renderContracts() {
     const box = $('mlContracts'), my = mine();
     const open = V.contractOpen && !S.paused && S.phase === 'playing'
@@ -425,7 +457,9 @@ UI.lander = (() => {
       const clock = ctx.el('span', 'ml-contract-status');
       clock.id = 'mlBriefingClock';
       box.append(ctx.el('strong', '', `Moon ${V.round} of ${V.rounds}`), clock,
-        ctx.el('p', '', `${fuelSeconds(my.tank)} fuel at launch`));
+        ctx.el('p', '', `${fuelSeconds(my.tank)} fuel at launch`),
+        // #1635: how much the tank gets topped up between rounds (it is already in the launch figure above)
+        V.round > 1 ? ctx.el('p', 'ml-refill', `⛽ +${fuelSeconds(V.refill || 0)} top-up this moon${V.expedition ? ' (Expedition)' : ''}`) : ctx.el('span'));
     }
     if (chosen) {
       const [id, title, rule, reward] = chosen;
@@ -433,7 +467,7 @@ UI.lander = (() => {
       const status = V.contractPaid ? `Complete · ${payout}`
         : V.stage === 'between' || S.phase === 'over' ? 'Incomplete' : briefing ? `Locked · ${payout}` : payout;
       box.append(ctx.el('strong', '', title), ctx.el('span', 'ml-contract-status', status),
-        ctx.el('p', '', rule));
+        ctx.el('p', '', rule), ctx.el('span', 'ml-live', ''));  // #1620: live pass/fail while you fly
       return;
     }
     if (!open) return;
@@ -453,7 +487,9 @@ UI.lander = (() => {
       });
       choices.append(button);
     }
-    box.append(ctx.el('strong', '', V.expedition ? "Choose an expedition mission" : "Choose a flight contract"), choices);
+    // #1631: how long the offer stays open: a bar that shrinks to nothing as the window closes (see contractBar)
+    const cbar = ctx.el('i', 'ml-cbar'); cbar.setAttribute('aria-hidden', 'true');
+    box.append(ctx.el('strong', '', V.expedition ? "Choose an expedition mission" : "Choose a flight contract"), choices, cbar);
   }
 
   const fuelSeconds = (ticks) => `${(ticks / 30).toFixed(1)} s`;
@@ -535,6 +571,8 @@ UI.lander = (() => {
     }),
     pick: (kind) => snd((t, K, d) => { (kind === 1 ? [392, 523] : [1047, 1319, 1568]).forEach((f, n) => K.mode(d, t + n * 0.06, f, 0.07, 0.3)); }),
     beep: (hi) => snd((t, K, d) => K.sweep(d, t, { f0: hi ? 1320 : 880, f1: hi ? 1320 : 880, dur: 0.09, vol: 0.05, type: 'square', attack: 0.004 })),
+    // #1637: the tank runs dry while you're still holding Burn: a dull mechanical click
+    empty: () => snd((t, K, d) => { K.burst(d, t, { type: 'bandpass', f: 1800, q: 3, vol: 0.2, tau: 0.008 }); K.sweep(d, t, { f0: 220, f1: 140, dur: 0.07, vol: 0.06, type: 'square', attack: 0.002 }); }),
     // #890: sinking too fast near the ground: a falling two-tone whoop
     sink: () => snd((t, K, d) => { K.sweep(d, t, { f0: 760, f1: 420, dur: 0.16, vol: 0.06, type: 'triangle', attack: 0.005 }); K.sweep(d, t + 0.17, { f0: 760, f1: 420, dur: 0.16, vol: 0.05, type: 'triangle', attack: 0.005 }); }),
     // #896: a short hiss from an attitude thruster
@@ -557,6 +595,9 @@ UI.lander = (() => {
   function loop(now) {
     raf = requestAnimationFrame(loop);
     if (!V) return;
+    // #1628: a pause freezes the flight; on resume the clock picks up where it stopped
+    if (S.paused) { if (!pausedSince) pausedSince = now; }
+    else if (pausedSince) { const gap = now - pausedSince; pausedSince = 0; if (fl) fl.at += gap; briefingAt += gap; }
     stepFlight(now);
     try { (gl || flat)?.draw(now); } catch (e) { if (!loop.err) { loop.err = 1; console.error(e); } }   // one bad frame mustn't stop the HUD
     const g = G(), playing = S.phase === 'playing' && !S.paused;
@@ -606,6 +647,9 @@ UI.lander = (() => {
       $('mlFuel').classList.toggle('low', fuelS < 4);
       $('mlFuelT').textContent = `⛽ ${fuelS.toFixed(1)}s`;
       if (!fl.done && fuelS < 4 && fuelS > 0 && fl.on && now - beeped > 600) { beeped = now; SN.beep(fuelS < 2); }
+      // #1637: burning on an empty tank clicks once (until the burn is let go)
+      if (!fl.done && fl.fuel <= 0 && fl.on && !emptyClicked) { emptyClicked = true; SN.empty(); }
+      if (!fl.on || fl.fuel > 0) emptyClicked = false;
     } else {
       hud.hidden = true;
       $('mlVy').classList.remove('warn');
@@ -623,6 +667,8 @@ UI.lander = (() => {
     }
     drawArrows();
     drawMap(now);
+    liveContract();
+    contractBar(now);
     const my = mine();
     // the hop window: the burn button counts down
     const hw = fl?.hopWin, clock = fl ? (now - fl.at) / 1000 / g.dt : 0, burn = document.querySelector('#mlCtl .ml-burn');
@@ -687,7 +733,7 @@ UI.lander = (() => {
     const g = c.getContext?.('2d'); if (!g) return;
     const w = c.clientWidth || 300, h = c.clientHeight || 40, dpr = Math.min(2, devicePixelRatio || 1);
     if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-    const W = c.width, H = c.height, sx = W / G().w, top = G().ceiling * 0.62, sy = H / top;
+    const W = c.width, H = c.height, sx = W / G().w, top = G().ceiling * 0.74, sy = H / top;  // #1618: 0.74 of the ceiling clears the pickups (up to ~97 m)
     g.clearRect(0, 0, W, H);
     g.fillStyle = '#9aa3b3'; g.beginPath(); g.moveTo(0, H);
     V.h.forEach((y, i) => g.lineTo(i * G().seg * sx, H - y * sy));
@@ -695,6 +741,13 @@ UI.lander = (() => {
     for (const [l, r, y, m] of V.pads) {
       g.fillStyle = m === 3 ? '#ff5d8f' : m === 2 ? '#ffd23f' : '#5ce1a0'; g.fillRect(l * sx, H - y * sy - 2 * dpr, (r - l) * sx, 3 * dpr);
     }
+    // #1632: each outpost's need as an icon over its pad; a rush pad already reached is dimmed and ticked
+    V.pads.forEach(([l, r, y, m], n) => {
+      const [need] = needOf(n), icon = iconOf(n), claimed = need === 'rush' && (V.rushed || []).includes(n);
+      if (!icon) return;
+      g.save(); g.globalAlpha = claimed ? 0.35 : 1; g.font = `${Math.round(11 * dpr)}px sans-serif`; g.textAlign = 'center';
+      g.fillText(claimed ? `${icon}✓` : icon, ((l + r) / 2) * sx, H - y * sy - 6 * dpr); g.restore();
+    });
     // what's on screen: a soft bracket (tap the map to move it)
     const view = gl || flat, sp = view?.span?.(), cx = view?.cx?.();
     if (sp && cx != null && sp < G().w * 1.4) {
@@ -712,7 +765,8 @@ UI.lander = (() => {
   function canvasTex(T, w, h, draw) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d'); if (g) draw(g, w, h);
-    return new T.CanvasTexture(c);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;  // #1624: colours as painted (foil, Earth, pad labels)
+    return t;
   }
 
   function make3d(stage) {
@@ -892,6 +946,11 @@ UI.lander = (() => {
         const halfW = (r - l) / 2 - g.foot, zone = Math.max(0.5, 2 * (1 - (oneed === 'lab' ? g.labPrec : 0.85)) * halfW);
         const eye = new T.Mesh(new T.PlaneGeometry(zone, 5.6), new T.MeshBasicMaterial({ color: oneed === 'lab' ? 0x5ff3ff : 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }));
         eye.rotation.x = -Math.PI / 2; eye.position.set((l + r) / 2, y + 0.075, 0); grp.add(eye);
+        // #1634: a faint beacon of the pad's colour rises off it, so the pads read from high above the regolith
+        const beacon = new T.Mesh(new T.ConeGeometry(2.2, 9, 16, 1, true), new T.MeshBasicMaterial({ color: padCol[m], transparent: true, opacity: 0.12, depthWrite: false, side: T.DoubleSide }));
+        beacon.position.set((l + r) / 2, y + 4.5, 0); grp.add(beacon);
+        // #1626: amber brackets at the inner edge of the safe-foot zone (both feet must sit between them)
+        for (const sx of [-1, 1]) { const br = new T.Mesh(new T.PlaneGeometry(0.14, 5.6), new T.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.85, depthWrite: false })); br.rotation.x = -Math.PI / 2; br.position.set(sx > 0 ? r - g.foot : l + g.foot, y + 0.08, 0); grp.add(br); }
         for (const sx of [-1, 1]) { const edge = new T.Mesh(new T.PlaneGeometry(0.12, 5.6), new T.MeshBasicMaterial({ color: 0x111111 })); edge.rotation.x = -Math.PI / 2; edge.position.set((l + r) / 2 + sx * zone / 2, y + 0.078, 0); grp.add(edge); }
         const sign = new T.Sprite(new T.SpriteMaterial({ map: canvasTex(T, 256, 128, (g, w, hh) => {
           g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = '#000'; g.shadowBlur = 10;
@@ -970,6 +1029,9 @@ UI.lander = (() => {
       return grp;
     }
     const mine3 = makeLander(0xffc83d, false); world.add(mine3);
+    // #1633: a small arrow off the lander shows where it is drifting, and how fast (its length)
+    const velArrow = new T.Mesh(new T.ConeGeometry(0.22, 0.6, 8), new T.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.75, depthWrite: false }));
+    velArrow.visible = false; world.add(velArrow);
     const ring = new T.Mesh(new T.RingGeometry(1.5, 1.75, 32), new T.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.7, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; world.add(ring);
     const ghost3 = {};
@@ -1194,7 +1256,13 @@ UI.lander = (() => {
       // my lander
       mine3.visible = !!fl && !(fl.done && fl.done.how === 'crash');
       if (fl) {
-        mine3.position.set(fl.x, fl.y, 0); mine3.rotation.z = -fl.k * g.rot;
+        // #1625: a quarter-second settle on the legs at touchdown (a damped dip), then still
+        if (fl.done?.how === 'land' && fl.settleAt == null) fl.settleAt = now;
+        const ts = fl.settleAt != null ? (now - fl.settleAt) / 1000 : -1, dip = ts >= 0 && ts < 0.25 ? -0.12 * Math.exp(-ts * 14) * Math.cos(ts * 45) : 0;
+        mine3.position.set(fl.x, fl.y + dip, 0); mine3.rotation.z = -fl.k * g.rot;
+        const spd = Math.hypot(fl.vx, fl.vy), flying = !fl.done && spd > 0.3;
+        velArrow.visible = flying;
+        if (flying) { const len = Math.min(4, spd * 0.35), dx = fl.vx / spd, dy = fl.vy / spd; velArrow.scale.set(1, len / 0.6, 1); velArrow.position.set(fl.x + dx * (1.5 + len / 2), fl.y + dy * (1.5 + len / 2), 0.2); velArrow.rotation.z = Math.atan2(dy, dx) - Math.PI / 2; }
         const fla = mine3.userData.flame; fla.visible = !fl.done && fl.on;
         // #879: under 2 s of fuel the flame sputters
         if (fla.visible && fl.fuel < 60 && Math.random() < 0.3) fla.visible = false;
@@ -1295,7 +1363,11 @@ UI.lander = (() => {
     const pv = new T.Vector3();
     const proj = (x, y) => pv.set(x, y, 0).project(camera).x;
     const span = () => 2 * tv() * camD * aspect;
-    function dispose() { stg.dispose(); renderer.dispose(); renderer.domElement.remove(); }
+    // #1629: free what the scene holds (terrain, pads, ghosts, trails, the canvas textures) before the renderer goes
+    function dispose() {
+      scene.traverse((m) => { m.geometry?.dispose(); for (const mt of [].concat(m.material || [])) { mt.map?.dispose(); mt.dispose?.(); } });
+      stg.dispose(); renderer.dispose(); renderer.domElement.remove();
+    }
     resize();
     return { draw, resize, dispose, shake, dust, boom, sparkle, proj, span, cx: () => camX, rebuild() { build.round = -1; } };
   }

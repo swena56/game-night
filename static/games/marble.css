@@ -66,3 +66,4 @@ body.focus .mb-stage { height: max(260px, calc(var(--room) - 80px)); }
 .mb-extras canvas { width: 150px; border-radius: 6px; }
 .mb-cps, .mb-trails { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .mb-trails .on { outline: 2px solid var(--accent); }
+.mb-row.tap { cursor: pointer; } .mb-row.spot { outline: 2px solid #ffd166; } .mb-tally { font-size: 12px; margin-left: 4px; }  /* #1697 */

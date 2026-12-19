@@ -106,3 +106,8 @@ body.focus .ml-stage { height: max(260px, calc(var(--room) - 190px)); }
 .ml-hud #mlTouch.bad { color: #ff6b6b; }
 .ml-practice[hidden] { display: none; }
 .ml-practice { margin-top: 6px; font-size: 13px; }
+/* #1620: live contract status while flying */
+.ml-live { margin-left: 8px; font-weight: 700; }
+.ml-live.ok { color: #5ce1a0; } .ml-live.bad { color: #ff8a8a; }
+/* #1631: the contract window's countdown bar */
+.ml-cbar { display: block; height: 4px; border-radius: 2px; background: #ffd23f; transform-origin: left; transform: scaleX(1); margin-top: 6px; }

@@ -260,7 +260,7 @@ replay = g.view(a)["lander"]["replay"]
 check("transfer does not pay on descent", not a.g.contract_paid)
 check("descent review agrees with the official touchdown",
       replay["legs"]["descent"]["how"] == res["how"]
-      and replay["legs"]["descent"]["samples"][-1] == [res[k] for k in ("ticks", "vx", "vy", "k", "fuel")])
+      and replay["legs"]["descent"]["samples"][-1][:5] == [res[k] for k in ("ticks", "vx", "vy", "k", "fuel")])  # #1621: samples also carry x, y, burn
 check("telemetry is only in the pilot's view", g.view(b)["lander"]["replay"] is None and "telemetry" not in a.g.res)
 check("a landing with fuel opens a hop window", isinstance(a.g.hop, dict) and a.g.hop["open"] == res["ticks"] + L.HOP_OPEN)
 check("the round waits while a hop is possible", g.stage == "fly")
@@ -305,7 +305,7 @@ check("a hop scores ×1.5 plus its outpost and transfer contract",
 hop_review = g.view(a)["lander"]["replay"]["legs"]["hop"]
 check("hop timeline begins at liftoff and ends at the verdict",
       hop_review["samples"][0][0] == 0 and hop_review["how"] == hres["how"]
-      and hop_review["samples"][-1] == [hres["ticks"] - lift, hres["vx"], hres["vy"], hres["k"], hres["fuel"]])
+      and hop_review["samples"][-1][:5] == [hres["ticks"] - lift, hres["vx"], hres["vy"], hres["k"], hres["fuel"]])
 check("the hop is done", isinstance(a.g.hop, dict) and a.g.hop["how"] == "land")
 # the same pad: no bonus; a crash keeps the first landing
 r, g, a, b, res = landed_game(5, contract="transfer")

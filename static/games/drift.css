@@ -55,3 +55,15 @@ body.calm .sk-view button { backdrop-filter: none; }
 .sk-pips { letter-spacing: 1px; color: #ff9a3c; font-size: 10px; }
 .sk-view button.on { background: #c77dff55; }
 @media (prefers-reduced-motion: reduce) { .sk-timer.sk-hurry i { animation: none; } }
+/* #1599: the HUD says when you're drafting (a rival's slipstream gives +1 this turn) */
+#skMe.drafting { color: #7df9ff; font-weight: 800; }
+/* #1602: the nearest-pennant distance (the tie-break) sits quietly beside the score */
+.sk-near { font-size: 12px; opacity: .75; }
+/* #1608: a rival's move beside their name while the turn plays back */
+.sk-ch { font-size: 13px; margin-left: 4px; }
+/* #1609: the layer a Climb / Descend would reach pulses in the gauge */
+.sk-layer.goto { box-shadow: inset 0 0 0 2px #7df9ff; animation: skGoto .9s ease-in-out infinite alternate; }
+@keyframes skGoto { to { box-shadow: inset 0 0 0 4px #7df9ff, 0 0 10px #7df9ff88; } }
+/* #1613: a wind shift is coming: the turn line pulses */
+#skTurn.shift { animation: skShift 1.1s ease-in-out infinite alternate; color: #ffb020; font-weight: 800; }
+@keyframes skShift { to { opacity: .55; } }

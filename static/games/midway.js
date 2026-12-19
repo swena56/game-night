@@ -3,12 +3,12 @@
 // The server decides where each throw lands; the page plays it out.
 UI.midway = (() => {
   let S, ctx, V, gl = null, flat = null, raf = 0, ro = null;
-  let anims = [], seen = new Set(), watchId = null, watchKey = '', lastV = null, goAt = 0, endAt = 0, hoopAt = 0;
+  let anims = [], seen = new Set(), watchId = null, watchKey = '', lastV = null, goAt = 0, endAt = 0, hoopAt = 0, lastRumbleAt = -1e9;
   let basketballRound;
   let bestBasketballRun = false;
   let charge, cancelCharge, heldBall = false, pendingShots = [], netStrike = null, rimStrikeAt = -Infinity, boardStrike = null;
-  let aim = 0, power = 0.5, swipe = null, lastThrow = 0, popT = 0, lastDraw = 0, lastTick = 0, fallAt = [];
-  let shotSpin = 0, shotBackspin = 0, shotMode = '', pageKeys = null;
+  let aim = 0, power = 0.5, swipe = null, lastThrow = 0, popT = 0, lastDraw = 0, lastTick = 0, fallAt = [], stageSeen = null;
+  let shotSpin = 0, shotBackspin = 0, shotMode = '', pageKeys = null, plainKeys = null;
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const basketballSwipeMode = (dx, dy, dragRange, height) => {
@@ -184,6 +184,15 @@ UI.midway = (() => {
     };
     window.addEventListener('keydown', pageKeys);
     window.addEventListener('keyup', pageKeys);
+    // #1725: Ring Toss and Can Slam from the keyboard: ←/→ aim, ↑/↓ power, Space or Enter throws
+    plainKeys = (e) => {
+      if (holdToThrow() || (V?.kind !== 'rings' && V?.kind !== 'cans') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"], dialog') || !$('mwStage')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); if (!charge) { aim = clamp(aim + (e.key === 'ArrowLeft' ? -0.08 : 0.08) * (e.shiftKey ? 0.25 : 1), -1, 1); meter(); } }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (!charge) { power = clamp(power + (e.key === 'ArrowUp' ? 0.04 : -0.04) * (e.shiftKey ? 0.25 : 1), 0, 1); meter(); } }
+      else if ((e.key === ' ' || e.key === 'Enter') && e.type === 'keydown') { e.preventDefault(); if (!e.repeat && canThrow()) fire(); }
+    };
+    window.addEventListener('keydown', plainKeys);
     const stage = $('mwStage');
     Kit.fit(stage);  // landscape: the booth takes the window's height
     $('mwReady').addEventListener('click', () => ctx.quiet(ctx.act('next')));   // #997
@@ -288,6 +297,7 @@ UI.midway = (() => {
     cancelCharge?.();
     window.removeEventListener('blur', cancelCharge); cancelCharge = null;
     if (pageKeys) { window.removeEventListener('keydown', pageKeys); window.removeEventListener('keyup', pageKeys); pageKeys = null; }
+    if (plainKeys) { window.removeEventListener('keydown', plainKeys); plainKeys = null; }
     cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null; swipe = null;
     window.Snd?.bed('mw.crowd').set(0);
   }
@@ -1231,7 +1241,8 @@ UI.midway = (() => {
       const elapsed = (now - a.t0) / 1000;
       if (a.shot.k === 'skee' && elapsed >= 0 && !a.started) {
         a.started = true;
-        if (!ctx.readOnly) SND.skeeRoll();
+        // #1720: a batch of shots landing together rumbles once, not once per ball (a 0.6 s cooldown)
+        if (!ctx.readOnly && now - lastRumbleAt > 600) { lastRumbleAt = now; SND.skeeRoll(); }
       }
       // each contact in the server's flight sounds at its own moment
       for (const path = a.shot.path; path && a.nextContact < path.length && elapsed >= path[a.nextContact][0]; a.nextContact++) {
@@ -1544,7 +1555,7 @@ UI.midway = (() => {
       ball.castShadow = true; skee.add(ball);
       return ball;
     });
-    let lastTrayCount = null;
+    let lastTrayCount = null, lastTrayKey = null;
     const ballTex = tex(64, 32, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, h * 0.42, w, h * 0.16); g.fillRect(w * 0.45, 0, w * 0.1, h); });
     const board = new T.Group(); board.position.set(0, 1.18, -3.3); board.rotation.x = -0.927; skee.add(board);
     const targets = new T.Group();
@@ -2268,7 +2279,8 @@ UI.midway = (() => {
       if (u < landU) return arc(HAND.cans, hit, 0.15, u / landU);
       const v = (u - landU) / (1 - landU);
       return sh.fell.length ? hit.clone().add(new T.Vector3(sh.x * 0.3 * v, -0.6 * v * v, -0.3 * v))
-        : hit.clone().add(new T.Vector3(0, -0.8 * v * v, -0.85 * v));
+        // #1722: a miss flies back to the curtain, bounces off it and drops onto the shelf, instead of passing through
+        : hit.clone().add(new T.Vector3(0, -0.8 * v * v, -0.6 * (v < 0.55 ? v / 0.55 : 1 - (v - 0.55) / 0.45)));
     }
 
     // a short fading trail behind a flying ball
@@ -2281,6 +2293,9 @@ UI.midway = (() => {
     function draw(now, sc, idle) {
       for (const t of trails) if (t) for (const m of t) m.visible = false;
       const dt = Math.min(0.1, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
+      // #1723: the round ends before a late sweep's restack timer fires: the cans stand back up at once
+      if (V?.stage === 'between' && stageSeen !== 'between') { fallAt = fallAt.map(() => null); for (const a of anims) a.restack = 0; }
+      stageSeen = V?.stage ?? null;
       build(sc);
       if (sc.kind !== kindNow) {
         kindNow = sc.kind;
@@ -2293,6 +2308,8 @@ UI.midway = (() => {
         if (spot) spot.target.position.set(0, sc.kind === 'rings' ? TY : 1.4, sc.kind === 'skee' ? -3.7 : sc.kind === 'rings' ? TZ - 0.5 : SZ);
       }
       if (sc.kind !== 'skee') lastTrayCount = null;
+      // #1719: a different player on the watch starts her tray count afresh (no 'used' or 'refilled' ghost animation)
+      if (sc.kind === 'skee' && watchKey !== lastTrayKey) { lastTrayCount = null; lastTrayKey = watchKey; }
       counter.visible = front.visible = sc.kind !== 'skee' && sc.kind !== 'hoops';
       awning.visible = midwayDecor.visible = sc.kind !== 'hoops' && sc.kind !== 'skee';
       hoops.visible = sc.kind === 'hoops';
@@ -2489,7 +2506,7 @@ UI.midway = (() => {
         arrow.visible = !!lanePreview;
         if (!lanePreview) return;
         const t = 0.16 + i * 0.08;
-        const x = clamp(pv.x * 0.7, -0.33, 0.33) * t;
+        const x = clamp(pv.x * 0.7, -0.385, 0.385) * t;   // #1721: the lane's own half-width (SK_W 0.55 × 0.7), not a narrower clamp
         const z = laneFront + (laneLip - laneFront) * t;
         const yaw = Math.atan2(x, laneFront - z);
         arrow.position.set(x, laneHeight(z) + 0.008, z);
