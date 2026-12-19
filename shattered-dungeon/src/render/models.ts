@@ -1969,7 +1969,7 @@ export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
   );
   keyhole.position.set(0, 0.255, 0.218);
 
-  // Arched barrel lid pivoted cleanly at rear hinge
+  // Arched barrel lid pivoted cleanly at rear hinge; the half-cylinder lies along the chest's width (x), arching up
   const lidPivot = new THREE.Group();
   lidPivot.position.set(0, 0.3, -0.21);
   const lidFlat = new THREE.Mesh(new BevelBox(0.64, 0.07, 0.44), oak);
@@ -1989,7 +1989,6 @@ export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
       gold
     );
     lidBand.rotation.z = Math.PI / 2;
-    lidBand.rotation.y = Math.PI / 2;
     lidBand.position.set(bx, 0.065, 0.21);
     lidPivot.add(lidBand);
   }
