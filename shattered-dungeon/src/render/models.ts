@@ -856,8 +856,9 @@ export function createHeroModel(
     const hood = new THREE.Mesh(new SmoothSphere(0.18, 20, 14, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.72), hoodMat);
     hood.position.set(0, 0.77, -0.02);
     const hoodTip = new THREE.Mesh(new SmoothCone(0.07, 0.16, 12), hoodMat);
-    hoodTip.position.set(0, 0.8, -0.2);
-    hoodTip.rotation.x = -1.9;
+    // Lift the pointed hood above the round silhouette so the archer reads at camera distance.
+    hoodTip.position.set(0, 0.91, -0.15);
+    hoodTip.rotation.x = -0.65;
     body.add(hoodTip);
     // recurve bow: limbs bowed forward, leather grip, a string
     const bowWood = sharedMat('hero_bow', () => new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.6 }));

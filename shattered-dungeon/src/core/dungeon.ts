@@ -597,6 +597,8 @@ function generateStandardFloor(
     const isOctagon = shapeRoll < 0.24 || (region === 'caves' && r.kind === 'standard' && r.w >= 5 && r.h >= 5);
     const isCross = !isOctagon && shapeRoll < 0.38 && r.w >= 6 && r.h >= 6;
     const isTShape = !isOctagon && !isCross && shapeRoll < 0.54 && r.w >= 6 && r.h >= 6;
+    // Derive the orientation from the room location without perturbing later encounter rolls.
+    const tDirection = (r.x + 3 * r.y + r.id) % 4;
     const cutCorner = !isOctagon && !isCross && !isTShape && shapeRoll < 0.76 ? rng.int(0, 3) : -1;
 
     for (let y = r.y; y < r.y + r.h; y++) {
@@ -607,8 +609,10 @@ function generateStandardFloor(
         if (isCross && !crossRoomContains(x - r.x, y - r.y, r.w, r.h)) continue;
         if (
           isTShape &&
-          y >= r.y + Math.ceil(r.h * 0.45) &&
-          (x < r.x + 2 || x >= r.x + r.w - 2)
+          ((tDirection === 0 && y >= r.y + Math.ceil(r.h * 0.45) && (x < r.x + 2 || x >= r.x + r.w - 2)) ||
+           (tDirection === 1 && y < r.y + Math.floor(r.h * 0.55) && (x < r.x + 2 || x >= r.x + r.w - 2)) ||
+           (tDirection === 2 && x >= r.x + Math.ceil(r.w * 0.45) && (y < r.y + 2 || y >= r.y + r.h - 2)) ||
+           (tDirection === 3 && x < r.x + Math.floor(r.w * 0.55) && (y < r.y + 2 || y >= r.y + r.h - 2)))
         ) {
           continue;
         }
@@ -696,7 +700,9 @@ function generateStandardFloor(
     }
   }
   const treeEdgeCount = edges.length;
-  for (let l = 0; l < 3 && pairScores.length; l++) {
+  // Vary the number of shortcuts between floors while retaining a connected spanning tree.
+  const loopBudget = rng.int(2, 5);
+  for (let l = 0; l < loopBudget && pairScores.length; l++) {
     // The room graph is small. Compute all distances once per added loop, rather than searching it for every pair.
     const n = rooms.length;
     const distances = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? 0 : Infinity));
@@ -713,6 +719,8 @@ function generateStandardFloor(
       const score = distances[p.a][p.b] / p.d;
       if (score > bestScore) { bestScore = score; bestIndex = i; }
     }
+    // Do not spend a corridor on a shortcut that barely improves the existing route.
+    if (bestScore < 1.25) break;
     const [best] = pairScores.splice(bestIndex, 1);
     edges.push([best.a, best.b]);
   }

@@ -787,7 +787,8 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new SmoothSphere(0.13, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.78), main, [0, 0.66, 0.12], [-0.6, 0, 0], [1, 1.1, 1.15]));
     b.add(part(new SmoothSphere(0.09, 14, 10), voidMat(), [0, 0.64, 0.17], undefined, [1, 1, 0.7]));
     b.add(part(new SmoothSphere(0.085, 14, 10, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), darkCloth(), [0, 0.645, 0.18], undefined, [1, 1, 0.8]));
-    eyes(b, glow(hex('#facc15', 0xfacc15), 1.5), 0.665, 0.245, 0.03, 0.012, 0.6);
+    // Keep the eyes outside the hood so the thief's facing remains legible at gameplay scale.
+    eyes(b, glow(hex('#facc15', 0xfacc15), 1.5), 0.665, 0.275, 0.034, 0.016, 0.6);
     arm(b, main, darkCloth(), leather(), [0.15, 0.52, 0.1], [0.23, 0.4, 0.16], [0.22, 0.33, 0.27], 0.035);
     b.add(part(bladeGeo(0.24, 0.04, 0.01, 0.07, 0.025), steelMat, [0.22, 0.34, 0.3], [1.3, 0, 0]));
     b.add(part(new BevelBox(0.07, 0.016, 0.02), gold(), [0.22, 0.34, 0.29], [1.3, 0, 0]));

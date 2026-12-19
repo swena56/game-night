@@ -20,11 +20,45 @@ function reachableWithoutHazards(f: DungeonFloor, from = f.entrance): Set<number
 }
 
 describe('level quality', () => {
-  it('keeps a safe route to the exit and puzzle hazards clear of spawned content across regions and party sizes', () => {
-    for (const depth of [2, 7, 12, 17, 22]) for (const party of [1, 4]) for (let seed = 0; seed < 10; seed++) {
+  it('repeats generated floors for each region, difficulty and party size', () => {
+    for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const)
+      for (const party of [1, 4]) for (let seed = 0; seed < 3; seed++) {
+        const generate = () => {
+          let id = 0;
+          return generateFloor(depth, hashSeed(`repeat-${seed}`), difficulty, () => `q${id++}`, 25, false, party);
+        };
+        expect(generate()).toEqual(generate());
+      }
+  }, 30000);
+
+  it('produces T-shaped standard rooms facing all four directions', () => {
+    const orientations = new Set<number>();
+    for (let seed = 0; seed < 1000 && orientations.size < 4; seed++) {
       let id = 0;
-      const label = `quality-${depth}-${party}-${seed}`;
-      const floor = generateFloor(depth, hashSeed(label), 'normal', () => `q${id++}`, 25, false, party);
+      const floor = generateFloor(2, hashSeed(`shape-${seed}`), 'normal', () => `q${id++}`);
+      for (const room of floor.rooms) {
+        if (room.kind !== 'standard' || room.w < 6 || room.h < 6) continue;
+        for (let direction = 0; direction < 4; direction++) {
+          let matches = true;
+          for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
+            const cut = direction === 0 ? y >= Math.ceil(room.h * 0.45) && (x < 2 || x >= room.w - 2)
+              : direction === 1 ? y < Math.floor(room.h * 0.55) && (x < 2 || x >= room.w - 2)
+              : direction === 2 ? x >= Math.ceil(room.w * 0.45) && (y < 2 || y >= room.h - 2)
+              : x < Math.floor(room.w * 0.55) && (y < 2 || y >= room.h - 2);
+            if ((floor.tiles[(room.y + y) * floor.width + room.x + x].roomId === room.id) === cut) matches = false;
+          }
+          if (matches) orientations.add(direction);
+        }
+      }
+    }
+    expect([...orientations].sort()).toEqual([0, 1, 2, 3]);
+  }, 30000);
+
+  it('keeps a safe route to the exit and puzzle hazards clear of spawned content across regions and party sizes', () => {
+    for (const depth of [2, 7, 12, 17, 22]) for (const party of [1, 4]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 10; seed++) {
+      let id = 0;
+      const label = `quality-${depth}-${party}-${difficulty}-${seed}`;
+      const floor = generateFloor(depth, hashSeed(label), difficulty, () => `q${id++}`, 25, false, party);
       expect(reachableWithoutHazards(floor).has(floor.exit.y * floor.width + floor.exit.x), label).toBe(true);
       for (const entity of [...floor.enemies, ...floor.groundItems]) {
         const tile = floor.tiles[entity.y * floor.width + entity.x];
@@ -43,9 +77,9 @@ describe('level quality', () => {
 
   it('generates solvable lever, block and bridge puzzles across regions and party sizes', () => {
     const seen = new Set<string>();
-    for (const party of [1, 4]) for (const depth of [2, 7, 12, 17, 22]) for (let seed = 0; seed < 60; seed++) {
+    for (const party of [1, 4]) for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 60; seed++) {
       let id = 0;
-      const floor = generateFloor(depth, hashSeed(`puzzle-quality-${depth}-${party}-${seed}`), 'normal', () => `q${id++}`, 25, false, party);
+      const floor = generateFloor(depth, hashSeed(`puzzle-quality-${depth}-${party}-${seed}`), difficulty, () => `q${id++}`, 25, false, party);
       for (const puzzle of floor.puzzles ?? []) {
         seen.add(puzzle.kind);
         const reach = reachableWithoutHazards(floor);
