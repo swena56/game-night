@@ -104,6 +104,24 @@ The fix is in the light and the materials, not a filter:
 
 Captures: `graphics-comparison/volcanic-2026-12-19/`, made with the same floor-25 spot (seed `VOLCANIC-1`), the same camera, reduced motion and SwiftShader. They cover the High and Low presets, desktop 1280×800 and phone 390×844, at torch Bright, Low, Doused and Guttered (left to right in each strip), plus a lava close-up. Tests: `tests/volcanic_floors.test.ts`. Real-device FPS for the magma shader is still to be checked with the in-game benchmark.
 
+## Ground detail parity: every region as detailed as the Sanctum (2026-12-20)
+
+Floors 1–20 now get the same finish as floor 21:
+
+- `src/render/groundDetail.ts`: one instanced decal mesh per floor, a 2×2 hand-drawn atlas per region (albedo + alpha,
+  plus an emissive layer for the marks that glow). It is drawn and hidden by the same code as the volcanic fissures:
+  only on explored ground, dimmed when remembered, with glow in instance green. Placement is hashed from the tile and
+  gathers along the wall foot and around feature tiles, pointing away from them. It is never two side by side, and about
+  as dense as the fissures (tests/ground_detail.test.ts).
+  - Cisterns: algae with bioluminescent flecks, seeps with a mineral rim, mossy cracks, drain grates.
+  - Gaol: rust blooms, chain scrapes, impact cracks, old stains.
+  - Warren: glowing crystal veins (dense beside Crystal tiles), shard glints, mineral cracks, gravel.
+  - Underhold: worn gold rune circles in most room centres, kintsugi cracks, inlay, soot.
+- Feature light (`FEATURE_GLOW`): Crystal tiles pool blue light and water a faint teal on the stone around them, through
+  the same bake and tint path as lava light. Only tiles the viewer has seen count.
+- Floor texture (`textures.ts`): the per-slab pass the basalt has (joint fill, stained slabs, grain) now exists for every
+  region: silt and damp, rust and wear paths, ochre blooms and crystal glints, gold dust joints and marble veins.
+
 ## Overhaul status by section
 
 This maps the 2026-12-18 graphics overhaul brief to what is in the code. "Done" means implemented and covered by unit or SwiftShader browser tests; none of it has been measured on physical GPUs.

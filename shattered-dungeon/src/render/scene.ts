@@ -43,6 +43,7 @@ import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createS
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
+import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
@@ -389,6 +390,8 @@ export class DungeonRenderer {
   private lavaMask: { data: Uint8Array; texture: THREE.DataTexture } | null = null;
   private lavaBake: Float32Array = new Float32Array(0);
   private lavaTint = new THREE.Color(0xff8a3c);
+  /** Known feature-glow tiles the current bake was made from (-1 = not baked yet). */
+  private featureGlowKnown = -1;
   /** Branching fissures around the lava banks; their molten cores breathe with `fissurePulse`. */
   private fissures: { inst: THREE.InstancedMesh; items: FissureItem[] } | null = null;
   private readonly fissurePulse = { value: 1 };
@@ -3100,6 +3103,8 @@ export class DungeonRenderer {
     this.lavaMask?.texture.dispose();
     this.lavaMask = null;
     this.lavaBake = new Float32Array(floor.tiles.length);
+    this.featureGlowKnown = -1;
+    this.lavaTint.set(FEATURE_GLOW[floor.region]?.hex ?? 0xff8a3c);
     if (this.lavaCoords.length > 0) {
       this.lavaMask = createLavaMask(floor.width, floor.height);
       this.lavaUniforms.uLavaMask.value = this.lavaMask.texture;
@@ -3391,7 +3396,9 @@ export class DungeonRenderer {
       this.decorInsts.push(d);
     }
     // Volcanic fissures: branching fractures running out from the lava banks, rare and cooled out in the halls
-    this.fissures = REGION_META[floor.region].isLava ? buildFissures(floor, floor.seed, this.fissurePulse) : null;
+    // Every other region gets its own ground detail at the same density (render/groundDetail.ts): seeps and algae,
+    // rust and scrapes, crystal veins, gilded runes; drawn and hidden by exactly the same rules below
+    this.fissures = REGION_META[floor.region].isLava ? buildFissures(floor, floor.seed, this.fissurePulse) : buildGroundDetail(floor, floor.seed, this.fissurePulse);
     if (this.fissures) this.worldGroup.add(this.fissures.inst);
     this.roomThemes = themed.themes;
     this.themeGlows = themed.glows;
@@ -3649,6 +3656,20 @@ export class DungeonRenderer {
     if (this.lavaMask) {
       const knownLava = (i: number) => this.visualTileTypes[i] === TileType.Lava + 1;
       if (updateLavaMask(this.lavaMask, floor.tiles.length, knownLava)) this.lavaBake = bakeLavaLight(floor, knownLava);
+    } else {
+      // the same pooled light from other regions' feature tiles (Warren crystal, Cisterns water), seen tiles only
+      const fg = FEATURE_GLOW[floor.region];
+      if (fg) {
+        const code = fg.type + 1;
+        let known = 0;
+        for (let i = 0; i < floor.tiles.length; i++) if (this.visualTileTypes[i] === code) known++;
+        if (known !== this.featureGlowKnown) {
+          this.featureGlowKnown = known;
+          const bake = known ? bakeLavaLight(floor, (i) => this.visualTileTypes[i] === code, fg.radius) : new Float32Array(floor.tiles.length);
+          if (fg.strength !== 1) for (let i = 0; i < bake.length; i++) bake[i] *= fg.strength;
+          this.lavaBake = bake;
+        }
+      }
     }
     // Freeze a door at its last visible pose if it leaves view during its swing.
     for (const key of this.doorSwingAnims.keys()) {

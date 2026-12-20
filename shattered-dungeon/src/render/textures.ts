@@ -558,6 +558,80 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
           ctx.fillStyle = rnd() < 0.6 ? 'rgba(6,5,5,0.3)' : 'rgba(176,168,160,0.12)';
           ctx.fillRect(px, py, 1, 1);
         }
+      } else {
+        // The other regions get the same per-slab finish the volcanic stone has (#detail parity with floor 21):
+        // something settled in the joints, a few slabs stained or worn, and the region's own grain.
+        const P: Record<string, { joint: string; stains: [number, string][]; grain: [string, string]; extra?: (b: { x: number; y: number; w: number; h: number }) => void }> = {
+          // silt and slime in the joints, damp-dark slabs, algae blooms, pale lime flecks
+          sewers: { joint: 'rgba(34,58,40,0.22)', stains: [[0.24, 'rgba(10,22,24,0.3)'], [0.14, 'rgba(46,86,50,0.22)']], grain: ['rgba(4,10,10,0.26)', 'rgba(200,214,196,0.1)'] },
+          // grime in the joints, rust blooms and old dark stains; slabs worn pale down the middle where feet go
+          prison: {
+            joint: 'rgba(8,8,10,0.3)',
+            stains: [[0.16, 'rgba(112,54,24,0.22)'], [0.12, 'rgba(26,16,13,0.28)']],
+            grain: ['rgba(6,6,8,0.28)', 'rgba(196,192,186,0.1)'],
+            extra: (b) => {
+              if (rnd() < 0.3 && b.w > 14 && b.h > 14) {
+                ctx.fillStyle = 'rgba(220,214,204,0.06)';
+                ctx.fillRect(b.x + b.w * 0.3, b.y + 2, b.w * 0.4, b.h - 4);
+              }
+            },
+          },
+          // uneven cave stone: ochre mineral blooms, cold dark hollows, crystal glints in the grain
+          caves: {
+            joint: 'rgba(14,12,18,0.3)',
+            stains: [[0.18, 'rgba(126,90,44,0.22)'], [0.2, 'rgba(10,10,20,0.3)']],
+            grain: ['rgba(8,8,12,0.28)', 'rgba(170,210,240,0.16)'],
+          },
+          // gold dust in the joints, pale marble veins across the slabs, soot where braziers stood
+          metropolis: {
+            joint: 'rgba(196,158,72,0.2)',
+            stains: [[0.14, 'rgba(12,10,8,0.3)'], [0.1, 'rgba(160,120,50,0.14)']],
+            grain: ['rgba(8,6,6,0.24)', 'rgba(240,226,200,0.1)'],
+            extra: (b) => {
+              if (rnd() < 0.45) {
+                ctx.strokeStyle = 'rgba(236,228,214,0.13)';
+                ctx.lineWidth = 0.7;
+                ctx.beginPath();
+                let vx = b.x + rnd() * b.w * 0.3, vy = b.y + rnd() * b.h;
+                ctx.moveTo(vx, vy);
+                for (let k = 0; k < 4; k++) {
+                  vx += b.w * (0.15 + rnd() * 0.2);
+                  vy += (rnd() - 0.5) * b.h * 0.4;
+                  ctx.lineTo(Math.min(b.x + b.w, vx), Math.max(b.y, Math.min(b.y + b.h, vy)));
+                }
+                ctx.stroke();
+              }
+            },
+          },
+        };
+        const p = P[region];
+        if (p) {
+          for (const b of blocks) {
+            ctx.fillStyle = p.joint;
+            ctx.fillRect(b.x, b.y + b.h, b.w + 1, 1);
+            ctx.fillRect(b.x + b.w, b.y, 1, b.h + 1);
+            let r = rnd();
+            for (const [chance, col] of p.stains) {
+              if (r < chance) {
+                const cx = b.x + b.w * (0.3 + rnd() * 0.4), cy = b.y + b.h * (0.3 + rnd() * 0.4);
+                const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, Math.max(b.w, b.h) * 0.6);
+                g.addColorStop(0, col);
+                g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)'));
+                ctx.fillStyle = g;
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                break;
+              }
+              r -= chance;
+            }
+            p.extra?.(b);
+          }
+          for (let i = 0; i < 46; i++) {
+            const px = Math.floor(rnd() * 62) + 1;
+            const py = Math.floor(rnd() * 62) + 1;
+            ctx.fillStyle = rnd() < 0.6 ? p.grain[0] : p.grain[1];
+            ctx.fillRect(px, py, 1, 1);
+          }
+        }
       }
     }, { repeat: true }); // repeat: water samples the stone as a pool bed in world space
 
