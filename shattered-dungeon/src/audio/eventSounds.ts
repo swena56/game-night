@@ -1,5 +1,5 @@
 import type { SimEvent } from '../core/types';
-import type { DungeonAudio } from './sound';
+import type { DungeonAudio, FootSurface } from './sound';
 
 /**
  * One mapping from game events to sounds, used by solo play (live engine events) and co-op (events
@@ -9,7 +9,7 @@ export interface EventSoundContext {
   /** Stereo pan -1..1 for a tile, from its screen position. */
   pan: (x: number, y: number) => number;
   /** Footstep surface for the tile a hero stepped onto. */
-  footSurface: (x: number, y: number) => 'stone' | 'water' | 'grass' | 'metal';
+  footSurface: (x: number, y: number) => FootSurface;
   /** True for the local player's hero (and, in co-op, teammates' heroes for footsteps). */
   isHero: (actorId: string) => boolean;
   /** Local hero's max HP, to tell a heavy hit on you from a scratch. */

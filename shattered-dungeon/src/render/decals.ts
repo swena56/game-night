@@ -5,7 +5,7 @@ import * as THREE from 'three';
  * solid rings (they read as arcade selection circles). Drawn white on a canvas and tinted by the material colour, so
  * callers can still `material.color.setHex(...)` for status colours. One texture per style, shared.
  */
-export type SigilStyle = 'status' | 'ally' | 'elite' | 'boss' | 'upgrade' | 'target';
+export type SigilStyle = 'status' | 'ally' | 'elite' | 'boss' | 'upgrade' | 'target' | 'rune' | 'glow';
 
 const cache = new Map<SigilStyle, THREE.CanvasTexture>();
 
@@ -66,7 +66,59 @@ function draw(style: SigilStyle): THREE.CanvasTexture | null {
   g.shadowBlur = 7;
 
   const TAU = Math.PI * 2;
-  if (style === 'status') {
+  if (style === 'glow') {
+    // a soft pool of light for the floor under a spell or a level-up: no lines at all
+    g.clearRect(0, 0, S, S);
+    g.shadowBlur = 0;
+    const lg = g.createRadialGradient(cx, cx, 0, cx, cx, S / 2);
+    lg.addColorStop(0, 'rgba(255,255,255,0.95)');
+    lg.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+    lg.addColorStop(0.6, 'rgba(255,255,255,0.14)');
+    lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = lg;
+    g.fillRect(0, 0, S, S);
+  } else if (style === 'rune') {
+    // a ritual circle: double ring, a band of carved glyphs, a seven-point star inside
+    arc(R, 3, 0, TAU);
+    arc(R * 0.9, 1.6, 0, TAU, 0.75);
+    arc(R * 0.62, 2, 0, TAU, 0.85);
+    const glyphs = 14;
+    for (let i = 0; i < glyphs; i++) {
+      const a = (i / glyphs) * TAU;
+      const r = R * 0.76;
+      const x = cx + Math.cos(a) * r;
+      const y = cx + Math.sin(a) * r;
+      const k = (i * 7 + 3) % 5;
+      g.save();
+      g.translate(x, y);
+      g.rotate(a + Math.PI / 2);
+      g.globalAlpha = 0.95;
+      g.lineWidth = 2;
+      g.beginPath();
+      // simple carved strokes: a stave with one of five branch patterns
+      g.moveTo(0, -7);
+      g.lineTo(0, 7);
+      if (k === 0) { g.moveTo(0, -7); g.lineTo(5, -2); }
+      if (k === 1) { g.moveTo(0, -3); g.lineTo(-5, -7); g.moveTo(0, 1); g.lineTo(5, -3); }
+      if (k === 2) { g.moveTo(-5, -4); g.lineTo(5, 4); }
+      if (k === 3) { g.moveTo(0, -7); g.lineTo(5, -3); g.lineTo(0, 1); }
+      if (k === 4) { g.moveTo(-5, 0); g.lineTo(0, -5); g.lineTo(5, 0); }
+      g.stroke();
+      g.restore();
+    }
+    g.globalAlpha = 0.7;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    for (let i = 0; i <= 7; i++) {
+      const a = ((i * 3) % 7) / 7 * TAU - Math.PI / 2;
+      const x = cx + Math.cos(a) * R * 0.6;
+      const y = cx + Math.sin(a) * R * 0.6;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+    for (let i = 0; i < 4; i++) diamond(R + 9, (i / 4) * TAU + Math.PI / 4, 6);
+  } else if (style === 'status') {
     // three arcs with gaps: reads as a condition, not a selection
     for (let i = 0; i < 3; i++) arc(R, 4, (i / 3) * TAU + 0.22, ((i + 1) / 3) * TAU - 0.22);
   } else if (style === 'ally') {
@@ -108,6 +160,11 @@ function texture(style: SigilStyle): THREE.CanvasTexture | null {
     if (t) cache.set(style, t);
   }
   return t;
+}
+
+/** The soft white light-pool texture (shared, never disposed), for additive glows; null without a canvas. */
+export function glowTexture(): THREE.CanvasTexture | null {
+  return texture('glow');
 }
 
 /**

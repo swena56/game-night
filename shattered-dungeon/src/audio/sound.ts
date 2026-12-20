@@ -95,6 +95,9 @@ export function musicPhrase(pattern: number[], bar: number): number[] {
 const MUSIC_LOOKAHEAD_S = 0.25;
 const MUSIC_TICK_MS = 60;
 
+/** What a footstep lands on: each has its own sound. */
+export type FootSurface = 'stone' | 'water' | 'grass' | 'metal' | 'wood' | 'gravel';
+
 export class DungeonAudio {
   private ctx: AudioContext | null = null;
   private settings: AudioSettings = {
@@ -439,7 +442,7 @@ export class DungeonAudio {
     osc.stop(now + 0.15);
   }
 
-  public playFootstep(surface: 'stone' | 'water' | 'grass' | 'metal', pan = 0, level = 1): void {
+  public playFootstep(surface: FootSurface, pan = 0, level = 1): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
@@ -453,6 +456,13 @@ export class DungeonAudio {
       this.noiseBurst(ctx, { type: 'highpass', freq: 3200, gain: 0.05 * sv, dur: 0.14, attack: 0.02, out });
     } else if (surface === 'metal') {
       this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 9, gain: 0.06 * sv, dur: 0.16, out });
+    } else if (surface === 'wood') {
+      // a hollow knock on planks
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 650 + Math.random() * 80, q: 3.5, gain: 0.07 * sv, dur: 0.09, out });
+    } else if (surface === 'gravel') {
+      // grit and ash crunching underfoot: two quick grainy bursts
+      this.noiseBurst(ctx, { type: 'highpass', freq: 2300, gain: 0.045 * sv, dur: 0.07, out });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 1100 + Math.random() * 400, q: 1.2, gain: 0.03 * sv, dur: 0.09, attack: 0.03, out });
     } else {
       this.noiseBurst(ctx, { type: 'bandpass', freq: 1700 + Math.random() * 300, q: 2.2, gain: 0.05 * sv, dur: 0.05, out });
     }
@@ -467,6 +477,10 @@ export class DungeonAudio {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(190, now);
       osc.frequency.exponentialRampToValueAtTime(90, now + 0.06);
+    } else if (surface === 'wood') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.08);
     } else {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(140 + Math.random() * 25, now);

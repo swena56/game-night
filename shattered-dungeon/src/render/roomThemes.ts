@@ -18,7 +18,7 @@ import { BevelBox } from './modelKit';
  * ground mist. Cracked flagstones and displaced stones are scattered over every floor, more where it collapsed.
  */
 
-export type RoomTheme = 'plain' | 'storage' | 'flooded' | 'shrine' | 'guardpost' | 'collapsed' | 'burial' | 'cells';
+export type RoomTheme = 'plain' | 'storage' | 'flooded' | 'shrine' | 'guardpost' | 'collapsed' | 'burial' | 'cells' | 'camp' | 'ritual';
 
 export interface ThemeEmitter {
   kind: 'drip' | 'dust' | 'magic' | 'ember';
@@ -57,11 +57,12 @@ interface WallRef {
 }
 
 const WEIGHTS: Record<RegionId, Partial<Record<RoomTheme, number>>> = {
-  sewers: { flooded: 4, storage: 3, plain: 2, shrine: 1, guardpost: 1, collapsed: 1, burial: 0.5 },
-  prison: { cells: 4, guardpost: 3, plain: 2, storage: 1.5, burial: 1, collapsed: 1, flooded: 0.5 },
-  caves: { collapsed: 4, plain: 2, flooded: 1.5, burial: 1.5, storage: 1, shrine: 1 },
-  metropolis: { shrine: 3, burial: 2.5, plain: 2, storage: 1.5, guardpost: 1.5, collapsed: 1 },
-  halls: { burial: 3, shrine: 3, collapsed: 2.5, plain: 1.5, guardpost: 1, storage: 0.5 },
+  // camp = an expedition that got this far and no further; ritual = a chalk circle someone drew down here
+  sewers: { flooded: 4, storage: 3, plain: 2, shrine: 1, guardpost: 1, collapsed: 1, burial: 0.5, camp: 1.2, ritual: 0.3 },
+  prison: { cells: 4, guardpost: 3, plain: 2, storage: 1.5, burial: 1, collapsed: 1, flooded: 0.5, camp: 1, ritual: 0.6 },
+  caves: { collapsed: 4, plain: 2, flooded: 1.5, burial: 1.5, storage: 1, shrine: 1, camp: 1.5, ritual: 0.8 },
+  metropolis: { shrine: 3, burial: 2.5, plain: 2, storage: 1.5, guardpost: 1.5, collapsed: 1, camp: 0.8, ritual: 1.5 },
+  halls: { burial: 3, shrine: 3, collapsed: 2.5, plain: 1.5, guardpost: 1, storage: 0.5, camp: 0.6, ritual: 2 },
 };
 
 /** Supernatural tint for shrine motes and candle-lit idols, per region. */
@@ -112,7 +113,7 @@ const FEATURE_THEME: Partial<Record<NonNullable<RoomRect['feature']>, RoomTheme>
   collapsed: 'collapsed',
   armory: 'guardpost',
   nest: 'storage',
-  ritual: 'shrine',
+  ritual: 'ritual',
   sanctuary: 'shrine',
   crypt: 'burial',
   cells: 'cells',
@@ -150,10 +151,13 @@ export function assignRoomThemes(floor: DungeonFloor): Map<number, RoomTheme> {
       continue;
     }
     const weights = WEIGHTS[floor.region] ?? WEIGHTS.sewers;
-    const entries = Object.entries(weights) as [RoomTheme, number][];
+    // deeper into a region the place has fallen further: more collapse, fewer intact rooms
+    const decay = (((floor.depth - 1) % 5) + 5) % 5 / 4;
+    const entries = (Object.entries(weights) as [RoomTheme, number][]).map(([t, w]): [RoomTheme, number] =>
+      [t, t === 'collapsed' ? w * (1 + decay * 0.7) : t === 'plain' ? w * (1 - decay * 0.4) : t === 'camp' ? w * (1 + decay * 0.5) : w]);
     // small rooms can't hold a burial chamber or a shrine convincingly
     const small = r.w * r.h < 12;
-    const usable = entries.filter(([t]) => !(small && (t === 'burial' || t === 'shrine')));
+    const usable = entries.filter(([t]) => !(small && (t === 'burial' || t === 'shrine' || t === 'ritual')));
     const total = usable.reduce((s, [, w]) => s + w, 0);
     let pick = hash(r.x * 3 + r.w, r.y * 5 + r.h, seed, floor.depth) * total;
     let theme: RoomTheme = 'plain';
@@ -383,6 +387,77 @@ function candles(k: Kit, r: Rand, glows: ThemeGlow[]): void {
     if (r(20 + i) < 0.7) {
       const p = k.world([cx, ch + 0.03, cz]);
       glows.push({ x: p.x, y: p.y, z: p.z, idx: k.idx, color: 0xffb35a, size: 0.5, flick: 1 });
+    }
+  }
+}
+
+// --- abandoned expedition ---------------------------------------------------------------------------------------------
+/** A bedroll left unrolled against the wall, a pack beside it. */
+function bedroll(k: Kit, r: Rand): void {
+  const yaw = (r(1) - 0.5) * 0.3;
+  k.put('slab', 'cloth', tone(0x5d5440, r(2), 0.3), [0, 0.02, 0.3], [0.78, 0.04, 0.34], [0, yaw, 0]);
+  k.put('cyl', 'cloth', tone(0x6f6248, r(3), 0.3), [-0.36, 0.07, 0.3], [0.12, 0.34, 0.12], [Math.PI / 2, yaw, 0]); // rolled head end
+  // the pack, slumped, straps undone
+  k.put('box', 'cloth', tone(0x5a4630, r(4), 0.25), [0.42, 0.13, 0.12], [0.24, 0.26, 0.16], [0.12, (r(5) - 0.5) * 0.6, 0.05]);
+  k.put('slab', 'cloth', 0x3f3122, [0.42, 0.27, 0.13], [0.24, 0.02, 0.17], [0.3, 0, 0]);
+  if (r(6) < 0.6) {
+    // a few loose pages, curling
+    for (let i = 0; i < 3; i++) k.put('slab', 'wax', tone(0xcfc3a3, r(7 + i), 0.2), [0.1 + r(10 + i) * 0.4, 0.006, 0.45 + r(13 + i) * 0.12], [0.1, 0.004, 0.13], [0, r(16 + i) * 3, 0]);
+  }
+}
+
+/** A cold fire ring: stones round a bed of ash and charred sticks. */
+function coldFire(k: Kit, r: Rand): void {
+  const cz = 0.42;
+  k.put('cyl', 'dark', 0x2a2522, [0, 0.006, cz], [0.32, 0.012, 0.32]);
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + r(1);
+    k.put('rock', 'stone', tone(C.stoneDark, r(2 + i)), [Math.cos(a) * 0.2, 0.035, cz + Math.sin(a) * 0.2], [0.09, 0.07, 0.08], [r(9 + i), r(12 + i) * 3, 0]);
+  }
+  for (let i = 0; i < 3; i++) k.put('cyl', 'dark', 0x1c1816, [(r(20 + i) - 0.5) * 0.12, 0.025, cz + (r(23 + i) - 0.5) * 0.12], [0.028, 0.26, 0.028], [Math.PI / 2, r(26 + i) * 3, 0.2]);
+  // a dented pot left on its side
+  if (r(30) < 0.6) k.put('cyl', 'iron', C.iron, [0.34, 0.07, 0.2], [0.16, 0.14, 0.16], [Math.PI / 2 - 0.2, r(31) * 3, 0]);
+}
+
+/** Expedition gear: a snuffed lantern, a planted broken blade, a coil of rope. */
+function campGear(k: Kit, r: Rand): void {
+  // lantern, glass long gone dark
+  k.put('box', 'iron', C.iron, [-0.25, 0.09, 0.14], [0.11, 0.16, 0.11]);
+  k.put('cone', 'iron', C.iron, [-0.25, 0.2, 0.14], [0.08, 0.07, 0.08]);
+  k.put('ring', 'iron', C.rust, [-0.25, 0.25, 0.14], [0.05, 0.05, 0.05]);
+  // a broken sword driven into a crack, the grave-marker of someone's last stand
+  if (r(1) < 0.55) {
+    k.put('slab', 'iron', 0x8a8e94, [0.18, 0.18, 0.18], [0.05, 0.34, 0.012], [0, 0, (r(2) - 0.5) * 0.25]);
+    k.put('slab', 'iron', C.rust, [0.18, 0.36, 0.18], [0.18, 0.03, 0.03], [0, 0, (r(2) - 0.5) * 0.25]);
+    k.put('cyl', 'wood', C.woodDark, [0.18, 0.43, 0.18], [0.025, 0.12, 0.025]);
+  } else {
+    k.put('ring', 'cloth', 0x8a7550, [0.2, 0.02, 0.3], [0.2, 0.2, 0.5], [Math.PI / 2, 0, 0]);
+  }
+}
+
+// --- ritual chamber ---------------------------------------------------------------------------------------------------
+/** A chalk circle on the floor with candle stubs at its points: flat, so it never hides what lies on it. */
+function chalkCircle(k: Kit, r: Rand, radius: number, glows: ThemeGlow[], hex: number): void {
+  k.put('ring', 'bone', hex, [0, 0.006, 0], [radius, radius, 0.05], [Math.PI / 2, 0, 0]);
+  k.put('ring', 'bone', hex, [0, 0.006, 0], [radius * 0.72, radius * 0.72, 0.035], [Math.PI / 2, 0, 0]);
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + r(1);
+    const px = Math.cos(a) * radius * 0.5;
+    const pz = Math.sin(a) * radius * 0.5;
+    // the star's strokes, chalk on stone
+    const b = ((i + 2) / n) * Math.PI * 2 + r(1);
+    const qx = Math.cos(b) * radius * 0.5;
+    const qz = Math.sin(b) * radius * 0.5;
+    const len = Math.hypot(qx - px, qz - pz);
+    k.put('slab', 'bone', hex, [(px + qx) / 2, 0.005, (pz + qz) / 2], [len, 0.003, 0.025], [0, -Math.atan2(qz - pz, qx - px), 0]);
+    // a candle stub at each point, most burnt out
+    const ch = 0.03 + r(4 + i) * 0.05;
+    k.put('cyl', 'wax', C.wax, [px, ch / 2, pz], [0.035, ch, 0.035]);
+    if (r(10 + i) < 0.35) {
+      const p = k.world([px, ch + 0.025, pz]);
+      glows.push({ x: p.x, y: p.y, z: p.z, idx: k.idx, color: 0xffa94d, size: 0.42, flick: 1 });
     }
   }
 }
@@ -795,6 +870,38 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
           if (!take(s)) continue;
           use(s);
           cellCorner(kit, R(s, 1));
+        }
+        break;
+      }
+      case 'camp': {
+        // one expedition, laid out along a wall: bedroll, the cold fire, their gear
+        const spots = pick(0.5, 1001).slice(0, 3);
+        spots.forEach((s, i) => {
+          if (!take(s)) return;
+          use(s, false);
+          if (i === 0) bedroll(kit, R(s, 1));
+          else if (i === 1) coldFire(kit, R(s, 2));
+          else campGear(kit, R(s, 3));
+        });
+        break;
+      }
+      case 'ritual': {
+        // the circle on the floor in the middle of the room, candles and bones along the walls
+        const cx = Math.round(r.x + (r.w - 1) / 2);
+        const cy = Math.round(r.y + (r.h - 1) / 2);
+        const t = typeAt(cx, cy);
+        if (t !== null && GROUND.has(t)) {
+          kit.atPoint(r.x + (r.w - 1) / 2, r.y + (r.h - 1) / 2, hash(cx, cy, seed, 1101) * Math.PI, cy * W + cx);
+          const radius = Math.min(1.25, Math.max(0.7, Math.min(r.w, r.h) * 0.3));
+          chalkCircle(kit, (k) => hash(cx, cy, seed + 1102, k), radius, glows, region === 'halls' ? 0x9a4a3c : 0xd8d2c2);
+          emitters.push({ kind: 'magic', x: cx, y: 0.3, z: cy, idx: cy * W + cx, color: magic });
+        }
+        let n = 0;
+        for (const s of pick(0.22, 1103)) {
+          if (!take(s)) continue;
+          use(s, false);
+          if (n++ % 2 === 0) candles(kit, R(s, 4), glows);
+          else urnsAndBones(kit, R(s, 5));
         }
         break;
       }

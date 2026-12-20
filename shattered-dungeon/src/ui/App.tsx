@@ -1,3 +1,4 @@
+import { collapsedRows, foldRepeats } from './logView';
 import { HUNGER_LABEL, hungerStage } from '../core/hunger';
 import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
 import { isLit } from '../core/actions/delve';
@@ -46,7 +47,7 @@ import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { formatMiB } from '../render/resourceMemory';
 import { formatBenchmark } from '../render/benchmark';
-import { DungeonAudio } from '../audio/sound';
+import { DungeonAudio, type FootSurface } from '../audio/sound';
 import { playEventSound, type EventSoundContext } from '../audio/eventSounds';
 import {
   appendRunHistory,
@@ -274,7 +275,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const reportedFinishRef = useRef(false);
 
   const [descent, setDescent] = useState<{ region: string; depth: number } | null>(null);
-  const finishDescent = useCallback(() => setDescent(null), []);
+  // the arrival beat after the first descent: where you are, what you came for, and that the flame is all you have
+  const [arrival, setArrival] = useState<{ region: string; regionId: string } | null>(null);
+  const finishDescent = useCallback(() => {
+    if (descent?.depth === 1) {
+      const rid = engineRef.current?.getFloor().region ?? 'sewers';
+      setArrival({ region: descent.region, regionId: rid });
+    }
+    setDescent(null);
+  }, [descent]);
+  useEffect(() => {
+    if (!arrival) return;
+    const t = window.setTimeout(() => setArrival(null), 5200);
+    return () => window.clearTimeout(t);
+  }, [arrival]);
   const [tick, setTick] = useState(0);
   const [modal, setModal] = useState<ActiveModal>('none');
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -381,6 +395,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [afterMatchBusy, setAfterMatchBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileLogOpen, setMobileLogOpen] = useState(false);
+  const [bountyOpen, setBountyOpen] = useState(false);
   // Screen-size layout (#2586, #2587): the root's size picks an automatic HUD zoom, the bottom bar's height keeps
   // the tip card above it, and on small screens the minimap folds into a button.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -2207,7 +2222,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
     }
     return () => cancelAnimationFrame(raf);
-  }, [tick, lastLogId]);
+  }, [tick, lastLogId, mobileLogOpen]);
 
   /** Ask before throwing away a run that has real progress; a fresh or finished run restarts straight away. */
   const confirmAbandon = (onOk: () => void) => {
@@ -2278,6 +2293,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const hero = state?.hero;
   const classDef = hero ? HERO_CLASS_DEFS[hero.heroClass] : HERO_CLASS_DEFS.warrior;
   const floor = eng?.getFloor();
+  // Spectating (a bot-watch seat, or fallen / out of a match): the screen follows someone else, so the controls go
+  // away and a banner says whose eyes these are.
+  const myCoopId = coopClientRef.current?.playerId ?? '';
+  const myCoopHero = coopState ? coopState.heroes[myCoopId] : undefined;
+  const spectating = Boolean(coopState && (!myCoopHero || myCoopHero.dead || myCoopHero.eliminated));
+  const watchedName = spectating && coopState ? coopState.heroes[coopViewId(coopState, myCoopId)]?.playerName ?? 'the party' : '';
   // Full backpack (SwapModal.tsx): finds under the hero that didn't fit. The sheet opens by itself for a new find when
   // nothing awake is in view and the player isn't walking a path; otherwise (and after a Cancel) a HUD chip offers it.
   // what the player left on the floor in a swap is theirs to pick up again from the bag, not a new find to offer
@@ -2433,7 +2454,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${spectating ? 'spd-spectating' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
@@ -2641,7 +2662,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         {floaters.map((fl) => (
           <div
             key={fl.id}
-            className={`spd-floater${/^[+-]?\d+!?$/.test(fl.text) ? ' spd-floater-number' : ''}${fl.scale >= 1.4 ? ' spd-floater-big' : ''}`}
+            className={`spd-floater${/^[+-]?\d+!?$/.test(fl.text) ? ' spd-floater-number' : ''}${fl.scale >= 1.4 ? ' spd-floater-big' : ''} spd-floater-${fl.kind ?? 'info'}`}
             style={{ left: fl.x, top: fl.y, color: fl.color, opacity: fl.opacity, transform: `translate(-50%, -50%) scale(${fl.scale.toFixed(2)})` }}
           >
             {fl.text}
@@ -3005,7 +3026,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   {/* subclass and talent prompts ride in the title line instead of a row of their own */}
                   {hero.level >= 3 && hero.subclass === 'none' && (
                     <button className="spd-title-chip" onClick={() => setModal('hero')} title="Choose a subclass">
-                      <UiIcon name="spark" size={11} /> Subclass
+                      <UiIcon name="spark" size={11} /><span className="spd-chip-long"> Subclass</span>
                     </button>
                   )}
                   {hero.talentPoints > 0 && (
@@ -3106,15 +3127,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 const bl = eng.getBountyLabel();
                 const b = state.bounty;
                 const details = b ? `Optional floor bounty: ${b.goal} Reward: ${b.rewardGold} gold + an item.` : '';
-                const showDetails = () => {
-                  setToastMsg({ text: details, tone: 'warn' });
-                  window.setTimeout(() => setToastMsg((cur) => (cur?.text === details ? null : cur)), 6000);
-                };
+                // the one-line chip truncates on phones: a tap opens it in place to the whole goal and reward
+                const showDetails = () => setBountyOpen((v) => !v);
                 return bl && b ? (
-                  <div className={`spd-bounty spd-bounty-${b.status}`} title={details} role="button" tabIndex={0}
-                    aria-label={`${details} Show bounty details.`} onClick={showDetails}
+                  <div className={`spd-bounty spd-bounty-${b.status}${bountyOpen ? ' spd-bounty-open' : ''}`} title={details} role="button" tabIndex={0}
+                    aria-expanded={bountyOpen} data-testid="bounty-chip"
+                    aria-label={`${details} ${bountyOpen ? 'Hide' : 'Show'} bounty details.`} onClick={showDetails}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showDetails(); } }}>
                     {bl}
+                    {bountyOpen && <div className="spd-bounty-more">{b.goal} Reward: {b.rewardGold} gold + an item.</div>}
                   </div>
                 ) : null;
               })()}
@@ -3301,18 +3322,28 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             ref={logBoxRef}
             className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : ''}`}
             onClick={() => setMobileLogOpen((v) => !v)}
-            title="Tap to expand/collapse log on small screens"
+            title="Tap for the full event history"
+            aria-expanded={mobileLogOpen}
           >
-            {state.log.slice(-14).map((entry) => (
-              <div key={entry.id} className={`spd-log-line spd-log-${entry.tone}`}>
-                {entry.text}
+            {mobileLogOpen && <div className="spd-log-head">Event history · tap to close</div>}
+            {(mobileLogOpen ? foldRepeats(state.log) : collapsedRows(state.log)).map((row) => (
+              <div key={row.id} className={`spd-log-line spd-log-${row.tone}`}>
+                {row.text}
+                {row.count > 1 && <span className="spd-log-count"> ×{row.count}</span>}
               </div>
             ))}
           </div>
 
+          {spectating && (
+            <div className="spd-spectate-banner" data-testid="spectate-banner" role="status">
+              <UiIcon name="eye" size={16} />
+              <span>Spectating <b>{watchedName}</b></span>
+              <span className="spd-spectate-sub">{myCoopHero ? (myCoopHero.dead ? 'You have fallen. Following the party.' : 'You are out of this match.') : 'Watching only. You cannot act.'}</span>
+            </div>
+          )}
           <div className="spd-controls">
             {/* Context-sensitive buttons */}
-            <div className="spd-action-row">
+            <div className="spd-action-row spd-ctx-row" data-testid="ctx-row">
               {coopState &&
                 hero &&
                 coopState.heroOrder
@@ -3322,7 +3353,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   .map((downedAlly) => (
                     <button
                       key={downedAlly.id}
-                      className="spd-btn spd-btn-accent"
+                      className="spd-btn spd-btn-accent spd-act spd-act-env"
                       onClick={() => dispatchCoopOrLocal({ type: 'revive', targetHeroId: downedAlly.id }, () => {})}
                     >
                       <UiIcon name="heart" size={14} /> Revive {downedAlly.playerName}
@@ -3340,13 +3371,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2
                   );
                 }) && (
-                  <button className="spd-btn spd-btn-accent" onClick={() => setModal('trade')}>
+                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('trade')}>
                     <UiIcon name="trade" size={14} /> Trade
                   </button>
                 )}
               {!coopState && eng.isHeroInHazard() && (
                 <button
-                  className="spd-btn spd-btn-danger"
+                  className="spd-btn spd-btn-danger spd-act spd-act-danger"
                   title="Step towards the nearest tile without gas, fire or lava"
                   onClick={() => {
                     eng.escapeHazard();
@@ -3360,7 +3391,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 !(heroTile?.type === TileType.StairsUp && state.currentDepth <= 1 && !state.ascending) &&
                 !(heroTile?.type === TileType.StairsUp && coopState?.match?.mode === 'hollow_hunt') && (
                 <button
-                  className="spd-btn spd-btn-accent"
+                  className="spd-btn spd-btn-accent spd-act spd-act-env spd-act-stairs"
                   title={(() => {
                     const t = eng.getFloorTally();
                     return `Found on this floor: ${t.items} item${t.items === 1 ? '' : 's'}, ${t.gold} gold${t.notable.length ? ` (${t.notable.join(', ')})` : ''}${t.leftBehind ? `. ${t.leftBehind} item${t.leftBehind === 1 ? '' : 's'} still lying where you have been.` : ''}`;
@@ -3399,13 +3430,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {eng.isNearQuestNpc() && (
-                <button className="spd-btn spd-btn-accent spd-quest-talk" title={`Talk to ${floor?.questNpc?.npcName ?? 'NPC'}`} onClick={() => setModal('quest')}>
+                <button className="spd-btn spd-btn-accent spd-quest-talk spd-act spd-act-env" title={`Talk to ${floor?.questNpc?.npcName ?? 'NPC'}`} onClick={() => setModal('quest')}>
                   <UiIcon name="chat" size={14} /> <span>Talk to {floor?.questNpc?.npcName ?? 'NPC'}</span>
                 </button>
               )}
               {staff && (
                 <button
-                  className="spd-btn spd-btn-accent"
+                  className="spd-btn spd-btn-accent spd-act spd-act-spell"
                   disabled={(staff.charges ?? 0) <= 0}
                   onClick={() => setTargetMode({ kind: 'zap', itemId: staff.id })}
                 >
@@ -3414,7 +3445,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               {cloak && (
                 <button
-                  className="spd-btn spd-btn-accent"
+                  className="spd-btn spd-btn-accent spd-act spd-act-spell"
                   disabled={(cloak.charges ?? 0) <= 0}
                   onClick={() => {
                     dispatchCoopOrLocal({ type: 'activate_cloak' }, () => eng.activateCloak());
@@ -3424,7 +3455,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {bow && (
-                <button className="spd-btn spd-btn-accent" onClick={() => setTargetMode({ kind: 'zap', itemId: bow.id })}>
+                <button className="spd-btn spd-btn-accent spd-act spd-act-art" onClick={() => setTargetMode({ kind: 'zap', itemId: bow.id })}>
                   <UiIcon name="target" size={14} /> Thornwood Bow
                 </button>
               )}
@@ -3432,7 +3463,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 const art = eng.getWeaponArtInfo();
                 return (
                   <button
-                    className="spd-btn spd-btn-accent"
+                    className="spd-btn spd-btn-accent spd-act spd-act-art"
                     disabled={hero.weaponCharges <= 0}
                     title={`${art.name} (G): ${art.summary}`}
                     onClick={() => startWeaponArtRef.current(eng)}
@@ -3443,7 +3474,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               })()}
               {eng.getKickTargets().length > 0 && (
                 <button
-                  className="spd-btn"
+                  className="spd-btn spd-act spd-act-art"
                   title="Kick (K): shove an adjacent foe one tile, into walls, foes, traps, lava or chasms"
                   onClick={() => {
                     const ts = eng.getKickTargets();
@@ -3463,7 +3494,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               {eng.getClosableDoors().length > 0 && (
                 <button
-                  className="spd-btn"
+                  className="spd-btn spd-act spd-act-env"
                   title="Close Door (V): blocks sight and gas"
                   onClick={() => void dispatchCoopOrLocal({ type: 'close_door' }, () => eng.closeDoor())}
                 >
@@ -3477,7 +3508,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 if (!b) return null;
                 return (
                   <button
-                    className="spd-btn spd-btn-accent"
+                    className="spd-btn spd-btn-accent spd-act spd-act-env"
                     onClick={() => {
                       setChallengeId(seal.id);
                       setModal('challenge');
@@ -3492,14 +3523,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 if (!sh) return null;
                 const sm = SHRINE_META[sh.kind];
                 return (
-                  <button className="spd-btn spd-btn-accent" onClick={() => setModal('shrine')}>
+                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('shrine')}>
                     {sm.icon} {sm.name}
                   </button>
                 );
               })()}
               {tome && (
                 <button
-                  className="spd-btn spd-btn-accent"
+                  className="spd-btn spd-btn-accent spd-act spd-act-spell"
                   disabled={(tome.charges ?? 0) <= 0}
                   onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })}
                 >
@@ -3507,18 +3538,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {eng.isNearAlchemyPot() && (
-                <button className="spd-btn spd-btn-accent" onClick={() => setModal('alchemy')}>
+                <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('alchemy')}>
                   ⚗️ Alchemy Pot
                 </button>
               )}
               {eng.isInShop() && (
-                <button data-spd-shop className="spd-btn spd-btn-accent" onClick={() => setModal('shop')}>
+                <button data-spd-shop className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('shop')}>
                   <UiIcon name="gold" size={14} /> Shop
                 </button>
               )}
               {hero.dewVial > 0 && (
                 <button
-                  className="spd-btn"
+                  className="spd-btn spd-act spd-act-item"
                   onClick={() => {
                     dispatchCoopOrLocal({ type: 'drink_dew' }, () => eng.drinkDewVial());
                   }}
@@ -3531,7 +3562,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 if (!qt) return null;
                 return (
                   <button
-                    className="spd-btn spd-btn-accent"
+                    className="spd-btn spd-btn-accent spd-act spd-act-item"
                     title={`Quick Throw ${qt.item.name} at ${qt.enemy.name} (${qt.hitChance}% hit)`}
                     onClick={() => {
                       dispatchCoopOrLocal(
@@ -4016,6 +4047,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }} />
       )}
       {descent && <Descent region={descent.region} depth={descent.depth} onDone={finishDescent} />}
+      {arrival && !descent && state?.status === 'playing' && (
+        <div className="spd-arrival" role="status" data-testid="arrival-card">
+          <span className="spd-arrival-kicker">Floor 1 · {arrival.region}</span>
+          <strong className="spd-arrival-line">{ARRIVAL_LINES[arrival.regionId] ?? 'The dark goes on further than your light.'}</strong>
+          <span className="spd-arrival-rule" aria-hidden="true"><UiIcon name="torch" size={14} /></span>
+          <span className="spd-arrival-goal">Find the stairs down. Keep the flame fed: oil flasks, and the cold sconces on the walls.</span>
+        </div>
+      )}
       {/* Round 2 relics: after a boss, pick 1 of 3 (each helps and costs); a full slot asks which to give up */}
       {eng && state?.status === 'playing' && modal === 'none' && (state.hero.relicOffer?.length ?? 0) > 0 && (
         <RelicDraft
@@ -4696,10 +4735,24 @@ function PerfPanel({
   );
 }
 
+/** The first line under the arrival caption, per region (only floor 1 shows it today; the rest are ready). */
+const ARRIVAL_LINES: Record<string, string> = {
+  sewers: 'Water moves somewhere below. Your torch is the only warm thing down here.',
+  prison: 'Old chains, old locks. Something still keeps the keys.',
+  caves: 'The stone sweats and glitters. The walls are closer than they look.',
+  metropolis: 'Gilded halls, long abandoned, still guarded.',
+  halls: 'The heat rises from below. Even the dark smoulders here.',
+};
+
 /** Which footstep a tile makes (#2588 item 9): water, grass, metal in the Gilded Underhold, else stone. */
-function footSurface(eng: GameEngine, t: TileType | undefined): 'stone' | 'water' | 'grass' | 'metal' {
+function footSurface(eng: GameEngine, t: TileType | undefined): FootSurface {
   if (t === TileType.Water) return 'water';
   if (t === TileType.Grass || t === TileType.HighGrass) return 'grass';
-  if (eng.getFloor().region === 'metropolis') return 'metal';
+  // planks: bridges and door sills; grit: embers and the caverns' loose floor
+  if (t === TileType.CollapsingBridge || t === TileType.DoorOpen) return 'wood';
+  if (t === TileType.Embers) return 'gravel';
+  const region = eng.getFloor().region;
+  if (region === 'metropolis') return 'metal';
+  if (region === 'caves') return 'gravel';
   return 'stone';
 }

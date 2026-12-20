@@ -399,3 +399,35 @@ const STATUS_LABEL: Partial<Record<string, { text: string; color: string }>> = {
 export function statusLabel(kind: string): { text: string; color: string } | null {
   return STATUS_LABEL[kind] ?? null;
 }
+
+/*
+ * Moods (presentation pass 2026-12-20): how a foe stands between blows says what it means to do. A hunter leans in, a
+ * badly hurt foe hunches and breathes hard, a fleeing one cowers and leans away, a sleeper slumps and breathes slowly.
+ * Read from the authoritative enemy state each sync; drawn only (no timing, no gameplay).
+ */
+export type ActorMood = 'calm' | 'hunting' | 'hurt' | 'fleeing' | 'sleeping';
+
+export function moodFor(e: { hp: number; maxHp: number; aiState?: string; isAlly?: boolean }): ActorMood {
+  if (e.isAlly) return 'calm';
+  if (e.aiState === 'sleeping') return 'sleeping';
+  if (e.aiState === 'fleeing') return 'fleeing';
+  if (e.maxHp > 0 && e.hp / e.maxHp < 0.35) return 'hurt';
+  if (e.aiState === 'hunting') return 'hunting';
+  return 'calm';
+}
+
+/** lean: radians toward the hero (negative = away); crouch: share of height lost; breath rate and depth multipliers. */
+export function moodPose(mood: ActorMood | undefined): { lean: number; crouch: number; breathRate: number; breathAmp: number } {
+  switch (mood) {
+    case 'hunting':
+      return { lean: 0.07, crouch: 0.02, breathRate: 1.25, breathAmp: 1.1 };
+    case 'hurt':
+      return { lean: 0.11, crouch: 0.07, breathRate: 1.9, breathAmp: 2.2 };
+    case 'fleeing':
+      return { lean: -0.14, crouch: 0.1, breathRate: 2.2, breathAmp: 1.8 };
+    case 'sleeping':
+      return { lean: 0.05, crouch: 0.09, breathRate: 0.55, breathAmp: 1.6 };
+    default:
+      return { lean: 0, crouch: 0, breathRate: 1, breathAmp: 1 };
+  }
+}

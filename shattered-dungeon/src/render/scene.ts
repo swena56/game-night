@@ -1,4 +1,4 @@
-import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION } from './projectileFx';
+import { animateProjectile, createProjectileMesh, decorateProjectile, positionProjectile, PROJECTILE_DURATION, trailRecipe, type ProjectileStyle } from './projectileFx';
 import { VisualImpactQueue } from './visualImpactQueue';
 import { swayGrass } from './grassSway';
 import { createGrassTuft, swayInstancedGrass } from './grassTuft';
@@ -27,6 +27,7 @@ import { createWaterMaterial, lappingFoam } from './waterMaterial';
 import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedWaterDepth } from './waterVisibility';
 import { GpuTimer } from './gpuTimer';
 import { PointLightOcclusion } from './pointLightOcclusion';
+import { composeLean } from './cameraComposition';
 import { createVisionField, memoryTint, setVisionTargets, stepVisionField, type VisionField } from './visionField';
 import { MetalReflections } from './environmentReflections';
 import { applyModelLod, LOD_PIXELS, pixelsPerUnitAt } from './modelLod';
@@ -41,7 +42,7 @@ import { updateStatusMarks } from './statusVisuals';
 import { visibleEffectEvent, visibleEffectFootprint, visibleEffectPath, visibleEffectTile } from './effectVisibility';
 import { twoFingerDelta } from './touchGesture';
 import { BevelBox } from './modelKit';
-import { sigilDecal, tileMark } from './decals';
+import { glowTexture, sigilDecal, tileMark } from './decals';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
@@ -72,6 +73,9 @@ import {
   type BodyMaterial,
   type DeathStyle,
   type Motion,
+  moodFor,
+  moodPose,
+  type ActorMood,
 } from './combatAnim';
 
 /** Wares a shop is stocked with (core/dungeon.ts shop stock): one stall each. */
@@ -130,7 +134,12 @@ export interface FloatingText {
   drift: number;
   /** px pushed down: wide lines (level-up, XP, statuses) on a busy tile stack in rows instead of overprinting */
   lift: number;
+  /** what the number means, for its look (App.tsx spd-floater-<kind>) */
+  kind?: FloaterKind;
 }
+
+/** Floating text kinds: each reads differently at a glance (colour, outline, weight, motion). */
+export type FloaterKind = 'hit' | 'hurt' | 'crit' | 'heal' | 'poison' | 'burn' | 'bleed' | 'block' | 'miss' | 'magic' | 'level' | 'info';
 
 export interface ProjectedFloater {
   id: number;
@@ -140,6 +149,7 @@ export interface ProjectedFloater {
   y: number;
   opacity: number;
   scale: number;
+  kind?: FloaterKind;
 }
 
 interface ProjectileAnim {
@@ -150,13 +160,24 @@ interface ProjectileAnim {
   duration: number;
   color: number;
   trailAccum: number;
+  style?: ProjectileStyle;
+  /** a pool of light on the floor under a spell shot, following it */
+  glow?: THREE.Mesh;
 }
 
 interface TransientFx {
   mesh: THREE.Object3D;
   age: number;
   life: number;
-  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch';
+  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers';
+  /** rune: turns per second (negative = the other way) */
+  spin?: number;
+  /** rune / glow: peak opacity, and scale at start and end */
+  peak?: number;
+  grow?: [number, number];
+  /** embers: colour, and how many are still to rise */
+  color?: number;
+  left?: number;
 }
 
 interface RegionParticle {
@@ -505,6 +526,7 @@ export class DungeonRenderer {
   private static readonly DARK_GROUND = new THREE.Color(0x1b2233);
   private static readonly TORCH_WARM = new THREE.Color(0xff9430);
   private static readonly TORCH_EMBER = new THREE.Color(0xff5418);
+  private static readonly LEVEL_GOLD = new THREE.Color(0xffd27a);
   private static readonly BOUNCE_WARM = new THREE.Color(0xd8834a);
   private static readonly BOUNCE_COOL = new THREE.Color(0x7f97cc);
   /** Torchlight reflected off the flagstones: a low, soft warm fill that lifts wall bases and undersides near the hero. */
@@ -575,6 +597,12 @@ export class DungeonRenderer {
   private camTarget = new THREE.Vector3();
   private panOffset = new THREE.Vector3();
   private followHero = true;
+  /** level-up flare of the hero's light, 1 → 0 over 1.6 s */
+  private levelGlow = 0;
+  /** Camera composition lean (cameraComposition.ts): the goal for this turn and the eased value in use. */
+  private composeGoal = new THREE.Vector3();
+  private composeNow = new THREE.Vector3();
+  private composeKey = '';
   /** Uncapped seconds since the previous frame (camera catch-up on slow frames). */
   private lastFrameSec = 0;
   private shakeTime = 0;
@@ -2074,19 +2102,19 @@ export class DungeonRenderer {
             : this.enemyVisuals.get(ev.targetId) ?? this.allyVisuals.get(ev.targetId);
           if (target) target.hitFlash = 0.85;
           if (isBleed) {
-            this.addFloater(`-${ev.amount}`, '#ef4444', ev.x, 1.05, ev.y, 0.9);
+            this.addFloater(`-${ev.amount}`, '#ef4444', ev.x, 1.05, ev.y, 0.9, 'bleed');
             emitEffect(this.pool, 'bleed', { x: ev.x, z: ev.y });
             if (ev.targetId === this.engine.state.hero.id || ev.targetId === 'hero') {
               this.triggerImpact(0.22, 0);
             }
           } else if (isPoison) {
-            this.addFloater(`-${ev.amount}`, '#a3e635', ev.x, 1.02, ev.y, 0.9);
+            this.addFloater(`-${ev.amount}`, '#a3e635', ev.x, 1.02, ev.y, 0.9, 'poison');
             emitEffect(this.pool, 'poison', { x: ev.x, z: ev.y, intensity: 0.65 });
           } else if (isBurn) {
-            this.addFloater(`-${ev.amount}`, '#fb923c', ev.x, 1.02, ev.y, 0.9);
+            this.addFloater(`-${ev.amount}`, '#fb923c', ev.x, 1.02, ev.y, 0.9, 'burn');
             emitEffect(this.pool, 'fire', { x: ev.x, z: ev.y, intensity: 0.6 });
           } else {
-            this.addFloater(`-${ev.amount}`, '#f87171', ev.x, 1.0, ev.y);
+            this.addFloater(`-${ev.amount}`, '#f87171', ev.x, 1.0, ev.y, 1, 'hurt');
             this.spawnBurst(ev.x, 0.45, ev.y, 0xef4444, 6);
           }
         }
@@ -2094,7 +2122,7 @@ export class DungeonRenderer {
       }
       case 'heal':
         // a soft rise of green-gold motes; tiny regen ticks stay quiet so a long rest isn't a firework
-        this.addFloater(`+${ev.amount}`, '#86efac', ev.x, 1.0, ev.y, ev.amount >= 3 ? 1 : 0.8);
+        this.addFloater(`+${ev.amount}`, '#86efac', ev.x, 1.0, ev.y, ev.amount >= 3 ? 1 : 0.8, 'heal');
         emitEffect(this.pool, 'holy', { x: ev.x, z: ev.y, intensity: ev.amount >= 3 ? 0.9 : 0.25 });
         break;
       case 'death': {
@@ -2119,11 +2147,14 @@ export class DungeonRenderer {
         }
         const colHex = new THREE.Color(ev.color).getHex();
         const mesh = createProjectileMesh(colHex, ev.style);
+        decorateProjectile(mesh, colHex, ev.style, glowTexture());
         const from = new THREE.Vector3(ev.fromX, 0.55, ev.fromY);
         const to = new THREE.Vector3(ev.toX, 0.35, ev.toY);
         mesh.position.copy(from);
         mesh.lookAt(to);
         this.fxGroup.add(mesh);
+        const spell = ev.style && ev.style !== 'arrow' && ev.style !== 'bolt';
+        const glow = spell ? this.floorGlow(ev.fromX, ev.fromY, ev.style === 'corruption' ? 0x7c3aed : colHex, 0.62, 0.5) : undefined;
         this.projectiles.push({
           mesh,
           from,
@@ -2132,6 +2163,8 @@ export class DungeonRenderer {
           duration: PROJECTILE_DURATION / this.animSpeed,
           color: colHex,
           trailAccum: 0,
+          style: ev.style,
+          glow,
         });
         break;
       }
@@ -2261,29 +2294,26 @@ export class DungeonRenderer {
         this.triggerImpact(0.7, 0.07);
         break;
       case 'level_up': {
-        this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.35, ev.y);
+        this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.35, ev.y, 1.25, 'level');
         if (ev.statsText) {
           this.addFloater(ev.statsText, '#fef08a', ev.x, 1.05, ev.y);
         }
-        const pillar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.36, 0.48, 3.8, 16, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: 0xfacc15,
-            transparent: true,
-            opacity: 0.48,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        pillar.position.set(ev.x, 1.9, ev.y);
-        this.fxGroup.add(pillar);
-        this.transientFx.push({ mesh: pillar, age: 0, life: 1.15, kind: 'pillar' });
-        this.spawnShockwaveRing(ev.x, ev.y, 0xfacc15, 0.7);
-        this.spawnBurst(ev.x, 0.6, ev.y, 0xfacc15, 22);
+        // a ritual circle opens under the hero (and a smaller one turning the other way), a warm pool of light,
+        // embers rising for a second, and the torch flares gold for a moment; no solid shapes
+        this.spawnRune(ev.x, ev.y, 0xf2c46d, 1.25, 1.9, 0.12, [0.35, 1.25], 0.85);
+        this.spawnRune(ev.x, ev.y, 0xffe2a0, 0.62, 1.6, -0.22, [0.2, 0.95], 0.7);
+        const pool = this.floorGlow(ev.x, ev.y, 0xf5b942, 1.9, 0);
+        this.transientFx.push({ mesh: pool, age: 0, life: 1.8, kind: 'glow', peak: 0.55, grow: [0.6, 1.15] });
+        const emitter = new THREE.Group();
+        emitter.position.set(ev.x, 0, ev.y);
+        this.fxGroup.add(emitter);
+        this.transientFx.push({ mesh: emitter, age: 0, life: 1.2, kind: 'embers', color: 0xf5b942, left: this.reduceMotion ? 10 : 34 });
+        this.levelGlow = 1;
         break;
       }
       case 'search_pulse':
-        this.addFloater(ev.found > 0 ? `FOUND ${ev.found}!` : '...', '#38bdf8', ev.x, 1.0, ev.y);
+        // an empty search says nothing on the map (the log has it); a find is worth a word
+        if (ev.found > 0) this.addFloater(`FOUND ${ev.found}!`, '#38bdf8', ev.x, 1.0, ev.y, 1, 'info');
         break;
       case 'sconce_lit': {
         // the sconce catches: a warm flare at the bracket and a few sparks drifting up
@@ -2305,7 +2335,6 @@ export class DungeonRenderer {
         if (this.reduceMotion) this.chestGlintBurst(ev.x, ev.y);
         else this.chestOpenAnims.set(`${ev.x},${ev.y}`, { age: 0, speed: Math.min(2.5, this.animSpeed), glinted: false });
         this.dustPuff(ev.x, ev.y, 6);
-        this.addFloater('Opened', '#e8d3a5', ev.x, 0.95, ev.y, 0.8);
         break;
       case 'item_pickup': {
         // a short rise of glints where it was picked up: gold for coin, pale for everything else
@@ -2583,9 +2612,9 @@ export class DungeonRenderer {
       this.dustPuff(ev.x - uz * side * 0.2, ev.y + ux * side * 0.2, 5);
     }
     // numbers
-    if (outcome === 'dodge') this.addFloater('DODGE', '#9cc9e0', ev.x, 0.95, ev.y, 0.95);
-    else if (outcome === 'miss') this.addFloater('MISS', '#8f949c', ev.x, 0.9, ev.y, 0.85);
-    else if (outcome === 'block' && ev.damage <= 0) this.addFloater(heroSideDef ? 'BLOCKED' : 'ARMOR', heroSideDef ? '#9cc9e0' : '#a8a29e', ev.x, 0.95, ev.y, 0.9);
+    if (outcome === 'dodge') this.addFloater('DODGE', '#9cc9e0', ev.x, 0.95, ev.y, 0.95, 'miss');
+    else if (outcome === 'miss') this.addFloater('MISS', '#8f949c', ev.x, 0.9, ev.y, 0.85, 'miss');
+    else if (outcome === 'block' && ev.damage <= 0) this.addFloater(heroSideDef ? 'BLOCKED' : 'ARMOR', heroSideDef ? '#9cc9e0' : '#a8a29e', ev.x, 0.95, ev.y, 0.9, 'block');
     else {
       // numbers grow with how much of the target's health the blow took, so big hits feel big
       const defMax = localDef ? this.engine.state.hero.maxHp : this.engine.getFloor()?.enemies.find((e) => e.id === ev.defenderId)?.maxHp ?? 0;
@@ -2597,8 +2626,10 @@ export class DungeonRenderer {
         return;
       }
       const label = ev.crit ? `CRIT ${ev.damage}!` : ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
-      const color = heroSideDef ? '#f87171' : ev.crit ? '#fde047' : ev.surprise ? '#facc15' : '#f5efe6';
-      this.addFloater(label, color, ev.x, 0.95, ev.y, scale);
+      const magic = move === 'cast' || (ranged && move === 'flick');
+      const color = heroSideDef ? '#f87171' : ev.crit ? '#fde047' : magic ? '#c4b5fd' : ev.surprise ? '#facc15' : '#f5efe6';
+      const kind: FloaterKind = ev.crit ? 'crit' : heroSideDef ? 'hurt' : magic ? 'magic' : 'hit';
+      this.addFloater(label, color, ev.x, 0.95, ev.y, scale, kind);
     }
   }
 
@@ -2727,7 +2758,7 @@ export class DungeonRenderer {
     this.dustPuff(h.x, h.y, 8);
   }
 
-  private addFloater(text: string, color: string, worldX: number, worldY: number, worldZ: number, scale = 1): void {
+  private addFloater(text: string, color: string, worldX: number, worldY: number, worldZ: number, scale = 1, kind: FloaterKind = 'info'): void {
     // numbers already rising from this tile push the new one sideways, alternating left and right
     const nearList = this.floaters.filter((f) => f.age < 0.5 && Math.abs(f.worldX - worldX) < 0.5 && Math.abs(f.worldZ - worldZ) < 0.5);
     const near = nearList.length;
@@ -2747,6 +2778,7 @@ export class DungeonRenderer {
       scale,
       drift,
       lift,
+      kind,
     });
   }
 
@@ -3880,6 +3912,15 @@ export class DungeonRenderer {
 
     if (this.wallCutNow.length !== this.wallCoords.length) this.wallCutNow = new Uint8Array(this.wallCoords.length);
     else this.wallCutNow.fill(0);
+    // Things worth seeing near the hero (foes, unopened chests, loot): a wall standing just in front of one of them,
+    // on the camera's side, is cut down too, so nothing that matters in a fight hides behind masonry.
+    const cutSubjects: { x: number; y: number }[] = [];
+    {
+      const near = (p: { x: number; y: number }) => Math.max(Math.abs(p.x - hero.x), Math.abs(p.y - hero.y)) <= 8 && Boolean(floor.tiles[p.y * floor.width + p.x]?.visible);
+      for (const e of floor.enemies) if (e.hp > 0 && near(e)) cutSubjects.push(e);
+      for (const c of floor.chests) if (!c.opened && near(c)) cutSubjects.push(c);
+      for (const g of floor.groundItems) if (near(g)) cutSubjects.push(g);
+    }
     if (this.wallInst) {
       for (let i = 0; i < this.wallCoords.length; i++) {
         const { x, y, idx } = this.wallCoords[i];
@@ -3899,7 +3940,13 @@ export class DungeonRenderer {
         // Foreground cutaway: shrink walls sitting between camera and hero
         const relX = x - hero.x;
         const relZ = y - hero.y;
-        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
+          const sx = x - cutSubjects[k].x;
+          const sz = y - cutSubjects[k].y;
+          const along = sx * camDirX + sz * camDirZ;
+          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
+        }
         const hScale = inFront ? 0.22 : 1.0;
         if (inFront) this.wallCutNow[i] = 1;
 
@@ -3935,7 +3982,13 @@ export class DungeonRenderer {
         }
         const relX = x - hero.x;
         const relZ = y - hero.y;
-        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
+          const sx = x - cutSubjects[k].x;
+          const sz = y - cutSubjects[k].y;
+          const along = sx * camDirX + sz * camDirZ;
+          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
+        }
         const hScale = inFront ? 0.22 : 1.0;
         // the shaft rises a hand's width over its own wall's coping, so only a cap stone shows above the wall
         const shaft = top * hScale + 0.11;
@@ -3977,7 +4030,13 @@ export class DungeonRenderer {
         }
         const relX = x - hero.x;
         const relZ = y - hero.y;
-        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
+          const sx = x - cutSubjects[k].x;
+          const sz = y - cutSubjects[k].y;
+          const along = sx * camDirX + sz * camDirZ;
+          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
+        }
         if (inFront) {
           this.wallArchInst.setMatrixAt(i, this.hiddenMatrix);
           continue;
@@ -4002,7 +4061,13 @@ export class DungeonRenderer {
         const known = cell.explored && (this.visualTileTypes[idx] === TileType.Wall + 1 || this.visualTileTypes[idx] === TileType.DoorSecret + 1) && this.hasExploredOpenNeighbor(floor, x, y);
         const relX = x - hero.x;
         const relZ = y - hero.y;
-        const inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
+        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
+          const sx = x - cutSubjects[k].x;
+          const sz = y - cutSubjects[k].y;
+          const along = sx * camDirX + sz * camDirZ;
+          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
+        }
         if (!known || inFront) {
           this.wallNicheInst.setMatrixAt(i, this.hiddenMatrix);
           continue;
@@ -5021,6 +5086,31 @@ export class DungeonRenderer {
   }
 
 
+  /** An additive pool of light lying on the floor (a spell's glow, the level-up's warmth); caller owns it. */
+  private floorGlow(x: number, z: number, colorHex: number, radius: number, opacity: number): THREE.Mesh {
+    const m = sigilDecal('glow', colorHex, radius, opacity);
+    const mat = m.material as THREE.MeshBasicMaterial;
+    mat.blending = THREE.AdditiveBlending;
+    mat.depthWrite = false;
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.035, z);
+    m.renderOrder = 3;
+    this.fxGroup.add(m);
+    return m;
+  }
+
+  /** A turning rune circle on the floor that spreads and fades (level-up). */
+  private spawnRune(x: number, z: number, colorHex: number, radius: number, life: number, spin: number, grow: [number, number], peak: number): void {
+    const m = sigilDecal('rune', colorHex, radius, 0);
+    const mat = m.material as THREE.MeshBasicMaterial;
+    mat.blending = THREE.AdditiveBlending;
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.05, z);
+    m.renderOrder = 4;
+    this.fxGroup.add(m);
+    this.transientFx.push({ mesh: m, age: 0, life, kind: 'rune', spin, grow, peak });
+  }
+
   private spawnShockwaveRing(x: number, y: number, colorHex: number, life = 0.45): void {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.18, 0.34, 24),
@@ -5338,6 +5428,7 @@ export class DungeonRenderer {
       }
 
       updateStatusMarks(vis.root, e.statuses);
+      vis.root.userData.mood = moodFor(e);
 
       // Enemy status halo ring
       if (vis.statusRing) {
@@ -5748,6 +5839,7 @@ export class DungeonRenderer {
     if (this.projectiles.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
     if (this.fireTransitions > 0) return true;
+    if (this.composeNow.distanceToSquared(this.composeGoal) > 1e-5) return true;
     if (this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
     const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
     if (camSig !== this.lastCamSig) {
@@ -6006,12 +6098,24 @@ export class DungeonRenderer {
         leanX += (mvz / l) * 0.06 * gait;
         leanZ += -(mvx / l) * 0.06 * gait;
       }
+      // mood: lean toward the hero when hunting or hurt, away when fleeing (moodPose in combatAnim.ts)
+      const mood = moodPose(vis.root.userData.mood as ActorMood | undefined);
+      if (mood.lean !== 0 && !this.reduceMotion && !pose) {
+        const hp = this.heroVisual.root.position;
+        const dx = hp.x - vis.root.position.x;
+        const dz = hp.z - vis.root.position.z;
+        const l = Math.hypot(dx, dz);
+        if (l > 0.3 && l < 9) {
+          leanX += (dz / l) * mood.lean;
+          leanZ += -(dx / l) * mood.lean;
+        }
+      }
       vis.root.rotation.x = leanX;
       vis.root.rotation.z = leanZ;
 
       const stride = pos.stride ?? 0;
       const idle = 1 - gait;
-      const breathe = this.reduceMotion ? 0 : Math.sin(this.elapsed * 2.1 + vis.breath);
+      const breathe = this.reduceMotion ? 0 : Math.sin(this.elapsed * 2.1 * mood.breathRate + vis.breath);
       const hover = vis.root.userData.gait === 'hover';
       const bob = gait * Math.abs(Math.sin(stride)) * 0.075 + (hover ? Math.sin(this.elapsed * 3.2 + vis.breath) * 0.04 : idle * breathe * 0.008);
 
@@ -6128,8 +6232,9 @@ export class DungeonRenderer {
         vis.body.scale.set(vis.baseScale * punch, vis.baseScale * (2 - punch * 0.95), vis.baseScale * punch);
       } else {
         // breathing: a slow chest rise at rest, gone while walking or swinging
-        const br = pose ? 0 : breathe * 0.014 * idle;
-        vis.body.scale.set(vis.baseScale * (1 - br * 0.4), vis.baseScale * (1 + br), vis.baseScale * (1 - br * 0.4));
+        const br = pose ? 0 : breathe * 0.014 * mood.breathAmp * idle;
+        const sink = pose ? 0 : mood.crouch * (this.reduceMotion ? 0.5 : 1);
+        vis.body.scale.set(vis.baseScale * (1 - br * 0.4 + sink * 0.3), vis.baseScale * (1 + br - sink), vis.baseScale * (1 - br * 0.4 + sink * 0.3));
       }
 
       // Keep HP bar facing camera
@@ -6283,10 +6388,12 @@ export class DungeonRenderer {
     this.torchGlow = tf.glow;
     const heroFlicker = tf.flicker;
     const dark = tf.dark;
-    this.heroLight.intensity = Math.max(0, 7.6 + heroFlicker) * this.torchGlow * tf.sputter;
+    this.levelGlow = Math.max(0, this.levelGlow - rawDt / 1.6);
+    this.heroLight.intensity = Math.max(0, 7.6 + heroFlicker) * this.torchGlow * tf.sputter + this.levelGlow * this.levelGlow * 6;
     this.heroLight.distance = (DungeonRenderer.HERO_LIGHT_RANGE + 1.0) * (0.45 + 0.55 * this.torchGlow);
     // a dying flame reddens toward an ember
     this.heroLight.color.copy(DungeonRenderer.TORCH_WARM).lerp(DungeonRenderer.TORCH_EMBER, Math.max(0, Math.min(1, (0.35 - this.torchGlow) / 0.3)));
+    if (this.levelGlow > 0) this.heroLight.color.lerp(DungeonRenderer.LEVEL_GOLD, this.levelGlow * 0.7);
     // the bounce sits just above the floor under the lantern and breathes with it, a beat behind; in the dark it
     // turns into a faint cool fill so the ground at your feet, foes beside you and what you can pick up stay readable
     this.bounceLight.position.set(hPos.x, 0.22, hPos.z);
@@ -6652,25 +6759,49 @@ export class DungeonRenderer {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       // A moving projectile must disappear if its path leaves current visibility.
+      const dropGlow = () => {
+        if (!p.glow) return;
+        this.fxGroup.remove(p.glow);
+        disposeObject(p.glow);
+        p.glow = undefined;
+      };
       if (!visibleEffectPath(this.engine.getFloor(), p.from.x, p.from.z, p.to.x, p.to.z)) {
         this.fxGroup.remove(p.mesh);
         disposeObject(p.mesh);
+        dropGlow();
         this.projectiles.splice(i, 1);
         continue;
       }
       p.t += dt / p.duration;
       if (p.t >= 1) {
-        // Arrival alone does not imply a hit; the authoritative contact cue supplies impacts.
+        // Arrival alone does not imply a hit; the authoritative contact cue supplies impacts. A spell still lights
+        // the spot it reaches for a moment, as a fire or a flash would.
         this.fxGroup.remove(p.mesh);
         disposeObject(p.mesh);
+        if (p.glow) {
+          p.glow.position.set(p.to.x, 0.035, p.to.z);
+          this.transientFx.push({ mesh: p.glow, age: 0, life: 0.42, kind: 'glow', peak: 0.7, grow: [0.8, 1.35] });
+          p.glow = undefined;
+          const r = trailRecipe(p.style, p.color);
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2;
+            this.pool.emit(p.to.x, 0.4, p.to.z, Math.cos(a) * 1.1, 0.6 + Math.random() * 0.5, Math.sin(a) * 1.1, r.color, r.size * 1.2, r.life * 1.2, r.gravity, { shape: r.shape });
+          }
+        }
         this.projectiles.splice(i, 1);
       } else {
         positionProjectile(p.mesh, p.from, p.to, p.t);
+        animateProjectile(p.mesh, p.style, this.elapsed, this.reduceMotion);
+        if (p.glow) {
+          p.glow.position.set(p.mesh.position.x, 0.035, p.mesh.position.z);
+          (p.glow.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.min(1, p.t * 4);
+        }
+        const r = trailRecipe(p.style, p.color);
         p.trailAccum += dt;
-        if (p.trailAccum >= 0.028) {
+        if (p.trailAccum >= r.every) {
           p.trailAccum = 0;
           const tp = p.mesh.position;
-          this.pool.emit(tp.x, tp.y, tp.z, (Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4, p.color, 0.09, 0.24);
+          this.pool.emit(tp.x, tp.y, tp.z, (Math.random() - 0.5) * r.spread, r.rise, (Math.random() - 0.5) * r.spread, r.color, r.size, r.life, r.gravity, { shape: r.shape });
         }
       }
     }
@@ -6694,6 +6825,24 @@ export class DungeonRenderer {
         } else if (fx.kind === 'pillar') {
           fx.mesh.scale.set(1 + prog * 0.5, 1, 1 + prog * 0.5);
           ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - prog);
+        } else if (fx.kind === 'rune' || fx.kind === 'glow') {
+          // ease out as it spreads; fade in over the first fifth, hold, fade out over the last half
+          const [s0, s1] = fx.grow ?? [1, 1];
+          const ease = 1 - Math.pow(1 - prog, 3);
+          fx.mesh.scale.setScalar(s0 + (s1 - s0) * ease);
+          if (fx.spin && !this.reduceMotion) fx.mesh.rotation.z += fx.spin * Math.PI * 2 * rawDt;
+          const env = Math.min(1, prog / 0.2) * Math.min(1, (1 - prog) / 0.5);
+          ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (fx.peak ?? 0.8) * env;
+        } else if (fx.kind === 'embers') {
+          // rising sparks of the level-up, let out a few at a time while the circle turns
+          const want = Math.ceil((fx.left ?? 0) * (1 - prog));
+          const p0 = fx.mesh.position;
+          while ((fx.left ?? 0) > want) {
+            fx.left = (fx.left ?? 0) - 1;
+            const a = Math.random() * Math.PI * 2;
+            const r = 0.15 + Math.random() * 0.55;
+            this.pool.emit(p0.x + Math.cos(a) * r, 0.1 + Math.random() * 0.3, p0.z + Math.sin(a) * r, Math.cos(a) * 0.12, 0.9 + Math.random() * 0.9, Math.sin(a) * 0.12, Math.random() < 0.3 ? 0xfff3c4 : fx.color ?? 0xf5b942, 0.06 + Math.random() * 0.05, 0.9 + Math.random() * 0.6, -0.3, { shape: 'soft', turbulence: 0.25 });
+          }
         } else if (fx.kind === 'cone' || fx.kind === 'patch') {
           ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.58 * (1 - prog);
         } else if (fx.kind === 'beam') {
@@ -6759,9 +6908,32 @@ export class DungeonRenderer {
       }
     }
 
-    // Camera follow & isometric placement
+    // Camera follow & isometric placement. Following the hero, the target leans a little toward nearby foes or the
+    // room's middle (cameraComposition.ts); recomputed per turn, eased slowly, so fast turns don't make it swim.
+    if (this.followHero) {
+      const st = this.engine.state;
+      const fl = this.engine.getFloor();
+      const key = `${st.turn}|${st.hero.x},${st.hero.y}|${fl.depth}|${this.camera.zoom.toFixed(2)}`;
+      if (key !== this.composeKey) {
+        this.composeKey = key;
+        const viewH = (this.frustumSize * this.camModeZoom) / Math.max(0.1, this.camera.zoom);
+        const lean = composeLean({
+          hero: st.hero,
+          floor: fl,
+          foes: fl.enemies,
+          points: [fl.exit, ...fl.chests.filter((c) => !c.opened)],
+          maxLean: viewH * 0.16,
+          solid: new Set([TileType.Wall, TileType.DoorSecret, TileType.Chasm]),
+        });
+        this.composeGoal.set(lean.x, 0, lean.z);
+      }
+    } else {
+      this.composeGoal.set(0, 0, 0);
+    }
+    this.composeNow.lerp(this.composeGoal, 1 - Math.exp(-2.6 * Math.min(0.5, rawDt)));
+    if (this.composeNow.distanceToSquared(this.composeGoal) < 1e-5) this.composeNow.copy(this.composeGoal);
     const desiredTarget = this.followHero
-      ? new THREE.Vector3(hPos.x, 0, hPos.z)
+      ? new THREE.Vector3(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
       : new THREE.Vector3(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
     // Real frame time (not the 0.05 s-capped dt), so a slow device or a headless watcher at a few fps still keeps
     // the hero framed; at 60 fps this matches the old dt * 8. Hit-stop keeps its slowed camera.
@@ -6904,6 +7076,7 @@ export class DungeonRenderer {
           y: (-v.y * 0.5 + 0.5) * h + fl.lift,
           opacity: k < 0.66 ? 1 : Math.max(0, (1 - k) / 0.34),
           scale: fl.scale * pop,
+          kind: fl.kind,
         });
       }
       this.callbacks.onFloatersUpdate(projected);

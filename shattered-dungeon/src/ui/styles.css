@@ -3457,3 +3457,155 @@ body.spd-pad-active .spd-tip-card :focus {
   .spd-swap-deltas { max-width: 120px; }
 }
 .spd-swap-copies { color: #a8a29e; font-size: 11px; }
+
+/* ===== Presentation pass 2026-12-20: event feed shows whole lines only ===== */
+/* Collapsed: the last three rows (picked by importance, see ui/logView.ts), one line each, never a half-cut line.
+   Narrow screens show the newest two. Expanded: the whole history, scrollable, under a small heading. */
+.spd-hud-bottom .spd-log:not(.spd-log-expanded) {
+  max-height: none;
+  overflow: hidden;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.spd-log:not(.spd-log-expanded) .spd-log-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 1;
+}
+.spd-log:not(.spd-log-expanded) .spd-log-line:not(:last-child) { opacity: 0.62; }
+.spd-log.spd-log-expanded { max-height: min(46vh, 320px); overflow-y: auto; }
+.spd-log-head {
+  position: sticky; top: 0; z-index: 1;
+  margin: -2px -4px 4px; padding: 2px 4px;
+  font-size: var(--spd-fs-sm); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--sd-gold-muted, #d4af6a);
+  background: rgba(20, 19, 22, 0.94);
+  border-bottom: 1px solid rgba(114, 93, 68, 0.35);
+}
+.spd-log-count { color: var(--sd-parchment-muted, #b7aa94); font-weight: 700; }
+@media (max-width: 640px), (max-height: 500px) {
+  .spd-log:not(.spd-log-expanded) .spd-log-line:nth-last-child(n+3) { display: none; }
+}
+
+/* ===== Presentation pass: contextual actions by kind, in a fixed order, on a fixed-height row =====
+   art = weapon arts, kicks, bows (bronze-red) · spell = staffs, tomes, cloaks (violet) · item = consumables (green)
+   env = stairs, doors, shrines, shops, people (parchment) · danger = escape a hazard (red, always first). */
+.spd-act { position: relative; }
+.spd-act::before {
+  content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 2px;
+  background: var(--spd-act-hue, #a4805a); opacity: 0.9;
+}
+.spd-act-danger { order: 0; --spd-act-hue: #ef4444; }
+.spd-act-art { order: 1; --spd-act-hue: #c8794a; }
+.spd-act-spell { order: 2; --spd-act-hue: #a78bfa; }
+.spd-act-item { order: 3; --spd-act-hue: #6ee7a0; }
+.spd-act-env { order: 4; --spd-act-hue: #e8d3a5; }
+.spd-act-stairs { order: 5; }
+.spd-act:disabled { filter: grayscale(0.85) brightness(0.75); }
+.spd-act:disabled::after {
+  content: 'spent'; margin-left: 6px; font-size: var(--spd-fs-xs, 10px); letter-spacing: 0.06em;
+  text-transform: uppercase; color: #9a8f7f;
+}
+
+@container spd (max-width: 599px) {
+  /* one row, always the same height, so the dock below never moves when an action comes or goes; more actions
+     than fit scroll sideways instead of wrapping into a second row */
+  .spd-controls > .spd-action-row.spd-ctx-row,
+  .spd-controls > .spd-action-row.spd-ctx-row:empty {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    height: 40px;
+    min-height: 40px;
+    align-items: stretch;
+  }
+  .spd-controls > .spd-action-row.spd-ctx-row::-webkit-scrollbar { display: none; }
+  .spd-controls > .spd-action-row.spd-ctx-row > .spd-btn { flex: 0 0 auto; min-width: 88px; height: 40px; min-height: 40px; padding-left: 11px; }
+  .spd-controls > .spd-action-row.spd-ctx-row > .spd-act-stairs { flex: 1 0 auto; }
+}
+
+/* Desktop: the dock's six actions stay on one row (Menu used to wrap onto a row of its own) */
+@container spd (min-width: 600px) and (min-height: 500px) {
+  .spd-dock .spd-action-row:first-child { flex-wrap: nowrap; }
+  .spd-dock .spd-action-row:first-child > .spd-btn { flex: 1 1 auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
+}
+
+/* Spectating: no controls that would do nothing; a banner says whose eyes these are */
+.spd-spectating .spd-controls > .spd-action-row.spd-ctx-row,
+.spd-spectating .spd-dock { display: none !important; }
+.spd-spectate-banner {
+  grid-area: ctx;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  pointer-events: none;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(28, 33, 44, 0.9), rgba(17, 19, 26, 0.9));
+  border: 1px solid rgba(147, 197, 253, 0.38);
+  color: #dbe7f7;
+  font-size: var(--spd-fs-md);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  align-self: flex-end;
+}
+.spd-spectate-banner b { color: #f6e4bc; }
+.spd-spectate-sub { flex-basis: 100%; font-size: var(--spd-fs-sm); color: #9fb3cc; }
+.spd-spectating .spd-hero-card { outline: 1px dashed rgba(147, 197, 253, 0.45); outline-offset: 2px; }
+
+/* the class name never gives way to the Subclass / Talent chips: the chips drop their words first */
+.spd-hero-name-text { flex-shrink: 0; min-width: 4.5em; }
+.spd-hero-panel .spd-bounty.spd-bounty-open,
+.spd-bounty.spd-bounty-open { white-space: normal; overflow: visible; text-overflow: clip; }
+.spd-bounty-more { margin-top: 3px; padding-top: 3px; border-top: 1px dashed rgba(161, 98, 7, 0.6); color: #f6e4bc; font-size: var(--spd-fs-sm); line-height: 1.3; }
+.spd-hero-sub:has(.spd-bounty-open) { flex-wrap: wrap; overflow: visible; }
+
+/* Floating text by kind: a glance tells a crit from a heal from poison from a parry (scene.ts FloaterKind) */
+.spd-floater-hit { color: #f5efe6; }
+.spd-floater-hurt { text-shadow: 0 0 5px rgba(127, 29, 29, 0.95), 0 2px 3px #000, 0 0 1px #000; }
+.spd-floater-crit {
+  font-family: var(--spd-display, Georgia, serif);
+  font-weight: 900; letter-spacing: 0.03em;
+  text-shadow: 0 0 2px #3b0a0a, 0 0 8px rgba(234, 88, 12, 0.9), 0 0 16px rgba(250, 204, 21, 0.45), 0 2px 3px #000;
+}
+.spd-floater-heal { text-shadow: 0 0 6px rgba(34, 197, 94, 0.75), 0 2px 3px #000, 0 0 1px #052e16; }
+.spd-floater-heal::before { content: '✚ '; font-size: 0.72em; vertical-align: 0.12em; }
+.spd-floater-poison { font-style: italic; text-shadow: 0 0 6px rgba(101, 163, 13, 0.85), 0 2px 3px #000, 0 0 1px #1a2e05; }
+.spd-floater-poison::before { content: '◆ '; font-size: 0.6em; vertical-align: 0.2em; }
+.spd-floater-burn { text-shadow: 0 0 6px rgba(234, 88, 12, 0.9), 0 -2px 6px rgba(250, 204, 21, 0.35), 0 2px 3px #000; }
+.spd-floater-bleed { text-shadow: 0 0 5px rgba(153, 27, 27, 0.95), 0 2px 3px #000; }
+.spd-floater-block {
+  font-size: var(--spd-fs-lg); letter-spacing: 0.12em;
+  padding: 0 6px; border: 1px solid rgba(156, 201, 224, 0.55); border-radius: 3px 3px 9px 9px;
+  background: rgba(15, 23, 42, 0.55);
+  text-shadow: 0 1px 2px #000;
+}
+.spd-floater-miss { font-size: var(--spd-fs-lg); font-weight: 700; letter-spacing: 0.14em; font-style: italic; opacity: 0.9; }
+.spd-floater-magic { text-shadow: 0 0 7px rgba(139, 92, 246, 0.95), 0 2px 3px #000, 0 0 1px #1e1b4b; }
+.spd-floater-level {
+  font-family: var(--spd-display, Georgia, serif);
+  letter-spacing: 0.16em;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.7), 0 0 22px rgba(217, 119, 6, 0.45), 0 2px 3px #000;
+}
+
+/* Arrival beat after the first descent: the Threshold's type and colours carried into the dungeon, then gone */
+.spd-arrival {
+  position: absolute; left: 50%; top: calc(var(--spd-top-h, 90px) + 18px); transform: translateX(-50%);
+  z-index: 14; pointer-events: none;
+  display: grid; justify-items: center; gap: 6px; text-align: center;
+  width: min(460px, 88%);
+  padding: 14px 18px 12px;
+  color: #f4e3c0;
+  background: radial-gradient(ellipse at center, rgba(40, 30, 20, 0.78), rgba(9, 12, 12, 0.0) 72%);
+  text-shadow: 0 2px 10px #000, 0 0 2px #000;
+  animation: spd-arrival 5.2s ease both;
+}
+.spd-arrival-kicker { color: #c9a66f; font: 600 11px ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.3em; text-transform: uppercase; }
+.spd-arrival-line { font: normal clamp(17px, 2.6vw, 24px) / 1.3 Georgia, 'Palatino Linotype', serif; }
+.spd-arrival-rule { display: flex; align-items: center; gap: 8px; width: 70%; color: #e3a857; }
+.spd-arrival-rule::before, .spd-arrival-rule::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(201, 166, 111, 0.7), transparent); }
+.spd-arrival-goal { color: #d4c8b3; font: italic 13px / 1.45 Georgia, serif; max-width: 380px; }
+@keyframes spd-arrival { 0% { opacity: 0; transform: translate(-50%, 6px); } 14%, 78% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -4px); } }
+.spd-reduce-motion .spd-arrival { animation: spd-arrival-still 5.2s linear both; }
+@keyframes spd-arrival-still { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
