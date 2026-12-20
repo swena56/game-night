@@ -356,6 +356,16 @@ export function viewerTeam(state: CoopGameState, viewer: ViewerInfo): number | n
  */
 export function filterStateFor(state: CoopGameState, viewer: ViewerInfo): CoopGameState {
   const out = filterCore(state, viewer);
+  // A seatless observer in a team-only match has no permitted perspective. Do not send the floor at all:
+  // visibility flags alone would still disclose tile types, room geometry, stairs and hidden objects.
+  if (isCompetitive(state) && state.match && viewerTeam(state, viewer) === null &&
+      state.settings.comp?.spectate !== 'open' && state.match.winnerTeam === null) {
+    return {
+      ...out, floors: {}, heroes: {}, heroOrder: [], visibleByHero: {}, intents: {}, scheduler: [],
+      eligibleHeroIds: [], log: [], alerts: [], orders: [], diagnostics: [], sharedGold: 0, sharedKeys: {},
+      partyObjective: null, bounty: null, rush: undefined,
+    };
+  }
   return state.match?.flame ? withFlameView(state, out) : out;
 }
 
@@ -507,6 +517,7 @@ export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer
   if (!isCompetitive(state) || !state.match) return events.map(stripAudience);
   const team = viewerTeam(state, viewer);
   if ((team === null && state.settings.comp?.spectate === 'open') || state.match.winnerTeam !== null) return events.map(stripAudience);
+  if (team === null) return [];
   const floor = state.floors[state.currentDepth];
   if (!floor) return events.map(stripAudience);
   const vision = team === null ? new Set<number>() : teamVision(state, team);

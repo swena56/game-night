@@ -602,6 +602,8 @@
   pointer-events: none;
   white-space: nowrap;
 }
+.spd-combat-plan-controls { display: inline-flex; align-items: center; gap: 3px; pointer-events: auto; }
+.spd-combat-plan-controls .spd-btn { padding: 3px 6px; font-size: var(--spd-fs-xs); }
 
 /* Modals */
 .spd-modal-backdrop {
@@ -2402,6 +2404,8 @@ body.spd-pad-active .spd-tip-card :focus {
 
 .spd-party-meta {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   justify-content: space-between;
   align-items: center;
   font-size: var(--spd-fs-xs);
@@ -2439,6 +2443,11 @@ body.spd-pad-active .spd-tip-card :focus {
   line-height: 1.2;
 }
 
+.spd-party-inspect { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.spd-party-inspect:focus-visible { outline: 1px solid #e8d5a8; outline-offset: 2px; }
+.spd-party-details { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; color: #cbd5e1; font-size: var(--spd-fs-xs); }
+.spd-party-details .spd-btn { padding: 3px 6px; font-size: var(--spd-fs-xs); }
+
 .spd-party-hp {
   font-size: var(--spd-fs-xs);
   color: #cbd5e1;
@@ -2457,6 +2466,10 @@ body.spd-pad-active .spd-tip-card :focus {
   background: linear-gradient(90deg, #991b1b, #dc2626);
   transition: width 160ms ease;
 }
+
+.spd-party-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; color: #cbbd9d; font-size: var(--spd-fs-xs); }
+.spd-party-torch-low { color: #fbbf24; }
+.spd-party-condition { padding: 0 3px; border-radius: 3px; color: #fecaca; background: rgba(153, 27, 27, 0.35); }
 
 .spd-party-tag {
   font-size: var(--spd-fs-xs);
@@ -2960,8 +2973,8 @@ body.spd-pad-active .spd-tip-card :focus {
   .spd-hud-top { grid-template-rows: auto 1fr; }
   .spd-hud-top .spd-floor-badge { align-self: start; }
   /* the co-op turn banner stays inside the screen: its last part truncates instead of running off the edge */
-  .spd-coop-combat-banner { max-width: calc(100% - 10px); overflow: hidden; }
-  .spd-coop-combat-banner > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .spd-coop-combat-banner { max-width: calc(100% - 10px); flex-wrap: wrap; justify-content: center; white-space: normal; border-radius: 12px; }
+  .spd-coop-combat-banner .spd-hint-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Drawn class/region/omen icons (replacing data-table emoji): scale with their box */

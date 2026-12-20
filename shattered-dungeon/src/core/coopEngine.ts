@@ -164,6 +164,8 @@ export interface CoopRosterEntry {
   heroClass: HeroClass;
   color?: string;
   isBot?: boolean;
+  /** Human connection at match creation. Simulations default to connected. */
+  connected?: boolean;
   personality?: BotPersonality | string;
   /** Phase 6: team for competitive modes (default: dealt from the mode's layout). */
   team?: number;
@@ -412,7 +414,7 @@ export class CoopEngine {
         downed: false,
         dead: false,
         bleedoutTurns: 0,
-        connected: true,
+        connected: member.isBot ? true : member.connected !== false,
         readyForStairs: false,
         isBot: Boolean(member.isBot),
         botState: member.isBot ? createInitialBotState(1) : undefined,
@@ -1525,6 +1527,9 @@ export class CoopEngine {
       this.state.turnId += 1;
       this.recomputeAllFOV();
       this.updateTurnMode();
+      if (this.state.turnMode === 'exploration' && this.state.currentDepth === depthBefore && this.state.status === 'playing') {
+        this.checkPendingStairsTransition();
+      }
       this.bumpRevision();
       this.syncMeta();
       this.events.emit({ type: 'state_updated' });
@@ -1572,14 +1577,13 @@ export class CoopEngine {
       if (!existing || !existing.confirmed) {
         this.state.intents[hid] = {
           heroId: hid,
-          command: existing?.command ?? { type: 'wait' },
+          command: { type: 'wait' },
           confirmed: true,
-          label: existing ? `${existing.label} (auto)` : 'Wait (timeout)',
-          targetX: existing?.targetX,
-          targetY: existing?.targetY,
+          label: existing ? 'Wait (unconfirmed)' : 'Wait (timeout)',
           submittedAt: Date.now(),
         };
-        this.recordDiagnostic('combat', `Combat turn timer expired for ${hid}; auto-confirmed`, {
+        if (existing) this.addLog(`${this.state.heroes[hid]?.playerName ?? 'A teammate'} did not confirm their planned action and waited.`, 'info');
+        this.recordDiagnostic('combat', `Combat turn timer expired for ${hid}; waited`, {
           actorId: hid,
           accepted: true,
         });
@@ -2456,15 +2460,23 @@ export class CoopEngine {
         const idx = hero.inventory.findIndex((i) => i.id === cmd.itemId);
         if (idx < 0) return 0;
         const item = hero.inventory[idx];
+        const quantity = cmd.quantity ?? item.quantity;
+        if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity || (!item.stackable && quantity !== item.quantity)) {
+          this.lastRejectReason = 'That quantity is no longer available.';
+          return 0;
+        }
         // Curses bind equipped gear; an item in the backpack can still be handed over.
         if (item.templateId === 'amulet_of_yendor') return 0;
         if (!canFit(ally, item)) {
           this.lastRejectReason = `${ally.playerName}'s backpack is full.`;
           return 0;
         }
-        hero.inventory.splice(idx, 1);
-        hero.quickslots = hero.quickslots.map((id) => id === item.id ? null : id);
-        this.addItemToHero(ally, item);
+        const shared = quantity === item.quantity ? item : { ...item, id: this.allocId(), quantity };
+        if (shared === item) {
+          hero.inventory.splice(idx, 1);
+          hero.quickslots = hero.quickslots.map((id) => id === item.id ? null : id);
+        } else item.quantity -= quantity;
+        this.addItemToHero(ally, shared);
         credit(this.state, hero.id, 'itemsShared');
         const identified = item.identified || this.state.identifiedTemplates.includes(item.templateId);
         const displayName = !identified && item.category === 'potion'
@@ -2472,7 +2484,7 @@ export class CoopEngine {
           : !identified && item.category === 'scroll'
             ? `Scroll of ${this.state.scrollAliases[item.templateId]?.label ?? 'Unknown'}`
             : item.name;
-        this.addLog(`🤝 ${hero.playerName} gave ${displayName} to ${ally.playerName}.`, 'loot');
+        this.addLog(`🤝 ${hero.playerName} gave ${quantity > 1 ? `${quantity} × ` : ''}${displayName} to ${ally.playerName}.`, 'loot');
         return 1;
       }
 
@@ -2594,6 +2606,11 @@ export class CoopEngine {
         // standing on the red stairs is a vote for the perilous way down (#2589 item 6)
         hero.stairsChoice =
           floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y ? 'perilous' : 'calm';
+        const stranded = this.strandedDownedAtStairs(hero);
+        if (stranded.length) {
+          this.addLog(`🩹 Revive ${stranded.map((h) => h.playerName).join(', ')} before leaving; downed allies can be carried from near the stairs.`, 'system');
+          return 1;
+        }
         const alive = this.stairsParty(hero);
         // Bots and disconnected players never indefinitely block descent
         const allNear = alive.every(
@@ -3436,6 +3453,7 @@ export class CoopEngine {
     const waiterCell = getTile(floor, waiter.x, waiter.y)!;
     const hunt = this.state.match?.mode === 'hollow_hunt';
     if (waiterCell.type === TileType.StairsDown && floor.depth % 5 === 0 && !floor.bossDefeated && !hunt) return false;
+    if (this.strandedDownedAtStairs(waiter).length) return false;
     const allNear = this.stairsParty(waiter).every(
       (h) => h.isBot || !h.connected || h.readyForStairs || chebyshev(h.x, h.y, waiter.x, waiter.y) <= 2
     );
@@ -3450,8 +3468,22 @@ export class CoopEngine {
     return this.state.match?.mode === 'hollow_hunt' ? alive.filter((h) => teamOf(h) === teamOf(hero)) : alive;
   }
 
+  /** A downed teammate may be carried on the stairs, but cannot be teleported from across the floor. */
+  private strandedDownedAtStairs(hero: CoopHero): CoopHero[] {
+    return this.state.heroOrder.map((id) => this.state.heroes[id]).filter((other) =>
+      Boolean(other && !other.dead && other.downed &&
+        (this.state.match?.mode !== 'hollow_hunt' || teamOf(other) === teamOf(hero)) &&
+        chebyshev(other.x, other.y, hero.x, hero.y) > 2)
+    );
+  }
+
   /** Take the stairs: the party moves here; in the Hollow Hunt the team is handed to the next floor's engine. */
   private goStairs(dir: 'down' | 'up', hero: CoopHero): void {
+    const carrying = this.state.heroOrder.map((id) => this.state.heroes[id]).filter((other) =>
+      Boolean(other && !other.dead && other.downed &&
+        (this.state.match?.mode !== 'hollow_hunt' || teamOf(other) === teamOf(hero)))
+    );
+    if (carrying.length) this.addLog(`🩹 The party carries ${carrying.map((h) => h.playerName).join(', ')} on the stairs.`, 'system');
     if (this.state.match?.mode === 'hollow_hunt') {
       if (dir === 'down' && !this.pendingDescents.includes(teamOf(hero))) this.pendingDescents.push(teamOf(hero));
       return;

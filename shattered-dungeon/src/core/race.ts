@@ -9,7 +9,7 @@
  * is a public summary; each player's packet is their own lane plus the public match (see laneViewFor).
  */
 import { CoopEngine, type CoopRosterEntry } from './coopEngine';
-import { dealTeams, emptyStats, newMatch, normalizeComp } from './competitive';
+import { dealTeams, emptyStats, filterStateFor, newMatch, normalizeComp } from './competitive';
 import type { CompSettings, CoopGameState, CoopRoomSettings, MatchState, TeamInfo } from './coopTypes';
 import type { SimEvent } from './types';
 
@@ -348,10 +348,13 @@ function laneIndex(state: CoopGameState, playerId: string | null): number {
 export function raceViewFor(state: CoopGameState, playerId: string | null): CoopGameState {
   const lane = state.raceLanes?.[laneIndex(state, playerId)];
   if (!lane) return { ...state, raceLanes: undefined, rngState: 0 };
-  return { ...lane, settings: state.settings, match: state.match, status: lane.status, raceLanes: undefined, rngState: 0, diagnostics: [] };
+  const view = { ...lane, settings: state.settings, match: state.match, status: lane.status, raceLanes: undefined, rngState: 0, diagnostics: [] };
+  // A seatless spectator is subject to the same policy as other competitive modes.
+  return playerId === null ? filterStateFor(view, { playerId: null }) : view;
 }
 
 export function raceEventsFor(events: SimEvent[], state: CoopGameState, playerId: string | null): SimEvent[] {
+  if (playerId === null && state.settings.comp?.spectate !== 'open' && state.match?.winnerTeam === null) return [];
   const mine = laneIndex(state, playerId);
   return (events as LaneEvent[]).filter((e) => (e.lane ?? 0) === mine).map(({ lane: _lane, ...e }) => e as SimEvent);
 }

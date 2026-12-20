@@ -50,6 +50,7 @@ export class CoopClient {
   private seatTokens = new Map<string, string>();
   private joinedRoom: { code: string; name: string; spectator: boolean } | null = null;
   private roomReady = false;
+  private serverUrl = '';
 
   constructor(playerId?: string) {
     this.playerId = playerId ?? getOrCreatePlayerId();
@@ -57,6 +58,35 @@ export class CoopClient {
 
   private seatKey(code: string, playerId: string): string {
     return `spd_seat_${normCode(code)}_${playerId}`;
+  }
+
+  private sessionKey(): string {
+    return `spd_coop_session_${this.playerId}`;
+  }
+
+  private storedRoom(serverUrl: string): { code: string; name: string; spectator: boolean } | null {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(this.sessionKey()) ?? 'null');
+      if (!value || value.serverUrl !== serverUrl || typeof value.code !== 'string' ||
+          normCode(value.code) !== value.code || !value.code || typeof value.name !== 'string' ||
+          typeof value.spectator !== 'boolean' || !this.getSeatToken(value.code, this.playerId)) return null;
+      return { code: value.code, name: value.name, spectator: value.spectator };
+    } catch {
+      return null;
+    }
+  }
+
+  public hasRestorableRoom(serverUrl: string): boolean {
+    return Boolean(this.storedRoom(serverUrl));
+  }
+
+  private rememberRoom(room: { code: string; name: string; spectator: boolean }): void {
+    this.joinedRoom = room;
+    try {
+      sessionStorage.setItem(this.sessionKey(), JSON.stringify({ ...room, serverUrl: this.serverUrl }));
+    } catch {
+      /* The in-memory room still supports reconnecting this page. */
+    }
   }
 
   private getSeatToken(code: string, playerId: string): string | undefined {
@@ -92,9 +122,14 @@ export class CoopClient {
       onChat?: (msg: ChatMessage) => void;
       onError?: () => void;
       onRejoinError?: (message: string) => void;
-    }
+    },
+    options: { restoreRoom?: boolean } = {}
   ): void {
     this.disconnect();
+    if (this.serverUrl && this.serverUrl !== serverUrl) this.joinedRoom = null;
+    this.serverUrl = serverUrl;
+    if (options.restoreRoom === false) this.joinedRoom = null;
+    else this.joinedRoom ??= this.storedRoom(serverUrl);
     const useProxy =
       typeof window !== 'undefined' &&
       (serverUrl === window.location.origin || serverUrl.startsWith('https://'));
@@ -148,11 +183,12 @@ export class CoopClient {
   ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; error?: string }> {
     return new Promise((resolve) => {
       if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.timeout(8000).emit('create_room', { playerId: this.playerId, name, settings, code }, (err: Error | null, res: any) => {
+      const seatToken = code ? this.getSeatToken(code, this.playerId) : undefined;
+      this.socket.timeout(8000).emit('create_room', { playerId: this.playerId, name, settings, code, seatToken }, (err: Error | null, res: any) => {
         if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
         this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
         if (res?.ok && res?.lobby?.roomCode) {
-          this.joinedRoom = { code: res.lobby.roomCode, name, spectator: false };
+          this.rememberRoom({ code: res.lobby.roomCode, name, spectator: false });
           this.roomReady = true;
         }
         resolve(unpackWire(res));
@@ -172,7 +208,7 @@ export class CoopClient {
         if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
         this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
         if (res?.ok && res?.lobby?.roomCode) {
-          this.joinedRoom = { code: res.lobby.roomCode, name, spectator };
+          this.rememberRoom({ code: res.lobby.roomCode, name, spectator });
           this.roomReady = true;
         }
         resolve(unpackWire(res));
@@ -248,8 +284,8 @@ export class CoopClient {
 
   public startGame(resumeSaved = false): Promise<{ ok: boolean; packet?: ServerStatePacket; error?: string }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('start_game', { resumeSaved }, (res: any) => resolve(unpackWire(res)));
+      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.timeout(8000).emit('start_game', { resumeSaved }, (err: Error | null, res: any) => resolve(err ? { ok: false, error: 'Could not reach the party server.' } : unpackWire(res)));
     });
   }
 
@@ -258,8 +294,8 @@ export class CoopClient {
   /** Host, once a match is over: play again on a fresh seed, or take everyone back to the lobby. */
   public afterMatch(choice: 'rematch' | 'lobby'): Promise<{ ok: boolean; error?: string }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('after_match', { choice }, (res: any) => resolve(unpackWire(res) ?? { ok: false }));
+      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.timeout(8000).emit('after_match', { choice }, (err: Error | null, res: any) => resolve(err ? { ok: false, error: 'Could not reach the party server.' } : unpackWire(res) ?? { ok: false }));
     });
   }
 

@@ -80,6 +80,17 @@ describe('Phase 6: Race to the Depths', () => {
     for (const e of raceEventsFor(evs, full, 'b')) expect(JSON.stringify(e)).not.toContain('"a"');
   });
 
+  it('does not expose a race lane to a team-only outside spectator', () => {
+    const race = createEngine('RACESPEC', settings({ layout: 'ffa', spectate: 'team' }), [R('a', 'warrior'), R('b', 'huntress')]) as RaceEngine;
+    const full = race.exportState();
+    const view = raceViewFor(full, null);
+    expect(view.heroOrder).toEqual([]);
+    expect(view.floors).toEqual({});
+    expect(raceEventsFor(race.drainEvents(), full, null)).toEqual([]);
+    const open = createEngine('RACEOPEN', settings({ layout: 'ffa', spectate: 'open' }), [R('a', 'warrior'), R('b', 'huntress')]) as RaceEngine;
+    expect(raceViewFor(open.exportState(), null).heroOrder).toContain('a');
+  });
+
   it('a move happens only in the mover’s copy', () => {
     const race = createEngine('RACE3', settings({ layout: 'ffa' }), [R('a', 'warrior'), R('b', 'warrior')]) as RaceEngine;
     const b0 = JSON.stringify(race.lanes[1].state.heroes.b);

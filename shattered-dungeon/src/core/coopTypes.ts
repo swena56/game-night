@@ -75,7 +75,7 @@ export type PlayerCommand =
   | { type: 'duelist_ability'; tx: number; ty: number }
   | { type: 'drink_dew' }
   | { type: 'revive'; targetHeroId: string; itemId?: string }
-  | { type: 'give_item'; targetHeroId: string; itemId: string }
+  | { type: 'give_item'; targetHeroId: string; itemId: string; quantity?: number }
   | { type: 'brew_recipe'; recipeId: string }
   | { type: 'buy_shop'; index: number }
   | { type: 'sell_item'; itemId: string }

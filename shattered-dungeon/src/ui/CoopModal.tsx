@@ -190,7 +190,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Invite Code (e.g. ABCD)"
-                maxLength={6}
+                maxLength={8}
                 className="spd-btn"
                 style={{ width: 170 }}
               />
@@ -234,13 +234,17 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <button
                   className="spd-btn"
-                  onClick={() => {
-                    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(lobby.roomCode)}`;
-                    navigator.clipboard?.writeText(url).catch(() => {});
-                    setError(`Copied invite link for room ${lobby.roomCode}!`);
+                  onClick={async () => {
+                    try {
+                      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+                      await navigator.clipboard.writeText(lobby.roomCode);
+                      setError(`Room code ${lobby.roomCode} copied. Share it with your party.`);
+                    } catch {
+                      setError(`Share this room code: ${lobby.roomCode}`);
+                    }
                   }}
                 >
-                  🔗 Copy Invite Link
+                  🔗 Copy Room Code
                 </button>
                 <span className="spd-hint-line">Phase: {lobby.phase}</span>
               </div>
@@ -270,6 +274,13 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                 {MODE_META[modeOf(lobby.settings)].icon} {MODE_META[modeOf(lobby.settings)].name} — {MODE_META[modeOf(lobby.settings)].blurb}
               </div>
             )}
+            {modeOf(lobby.settings) === 'coop' && (
+              <p className="spd-hint-line" style={{ margin: 0 }}>
+                Gold and iron keys are shared. {lobby.settings.lootMode === 'round_robin'
+                  ? 'Items go to the next living teammate with space; the order advances after a successful pickup.'
+                  : 'The player who collects an item keeps it and can share it with a nearby teammate.'}
+              </p>
+            )}
 
             {/* Host Settings (the co-op expedition's own) */}
             {isHost && lobby.phase === 'lobby' && modeOf(lobby.settings) === 'coop' && (
@@ -297,6 +308,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                   >
                     <option value="free_for_all">Free for all</option>
                     <option value="round_robin">Round robin</option>
+                    {lobby.settings.lootMode === 'shared_pool' && <option value="shared_pool">Free for all · shared resources</option>}
                   </select>
                 </label>
                 <label className="spd-hint-line">
@@ -421,21 +433,29 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
 
 export const TradeModal: React.FC<{
   allies: CoopHero[];
+  initialTargetId?: string;
   items: Item[];
-  onGive: (targetHeroId: string, itemId: string) => void;
+  onGive: (targetHeroId: string, itemId: string, quantity: number) => Promise<{ ok: boolean; error?: string }> | void;
   getDisplayName: (item: Item) => string;
   getDisplayColor: (item: Item) => string;
   onClose: () => void;
-}> = ({ allies, items, onGive, getDisplayName, getDisplayColor, onClose }) => {
-  const [targetId, setTargetId] = useState<string>(allies[0]?.id ?? '');
+}> = ({ allies, initialTargetId, items, onGive, getDisplayName, getDisplayColor, onClose }) => {
+  const [targetId, setTargetId] = useState<string>(allies.find((ally) => ally.id === initialTargetId)?.id ?? allies[0]?.id ?? '');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const tradable = items.filter((i) => i.templateId !== 'amulet_of_yendor');
+  const selected = tradable.find((item) => item.id === selectedId);
+  const target = allies.find((ally) => ally.id === targetId);
+  const equipped = selected?.category === 'weapon' ? target?.equipment.weapon : selected?.category === 'armor' ? target?.equipment.armor : undefined;
 
   return (
-    <div className="spd-modal-backdrop" onClick={onClose}>
+    <div className="spd-modal-backdrop" onClick={() => { if (!busy) onClose(); }}>
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="trade" size={20} /> Trade with Nearby Teammates</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" disabled={busy} onClick={onClose}>✕ Close</button>
         </div>
         {allies.length === 0 ? (
           <p className="spd-hint-line">Move within 2 tiles of a teammate to trade items.</p>
@@ -446,14 +466,43 @@ export const TradeModal: React.FC<{
                 <button
                   key={a.id}
                   className={`spd-btn ${targetId === a.id ? 'spd-btn-accent' : ''}`}
-                  onClick={() => setTargetId(a.id)}
+                  disabled={busy}
+                  onClick={() => { setTargetId(a.id); setError(''); }}
                 >
                   <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: a.color }} />
                   {a.playerName} ({HERO_CLASS_DEFS[a.heroClass].icon})
                 </button>
               ))}
             </div>
-            {tradable.length === 0 ? (
+            {selected ? (
+              <div className="spd-inspect-box" data-testid="trade-confirmation">
+                <strong>Give {getDisplayName(selected)} to {target?.playerName ?? 'your teammate'}?</strong>
+                {equipped && <p className="spd-hint-line">Their equipped {selected.category}: {getDisplayName(equipped)}</p>}
+                {selected.stackable && selected.quantity > 1 && (
+                  <label> Quantity <input aria-label="Quantity to give" type="number" min={1} max={selected.quantity} value={quantity}
+                    disabled={busy} onChange={(event) => setQuantity(Number(event.target.value))} /></label>
+                )}
+                {error && <p role="alert" className="spd-hint-line">{error}</p>}
+                <div className="spd-action-row">
+                  <button className="spd-btn" disabled={busy} onClick={() => { setSelectedId(null); setError(''); }}>Cancel</button>
+                  <button className="spd-btn spd-btn-accent" disabled={busy || !target || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > selected.quantity}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const result = await onGive(targetId, selected.id, quantity);
+                        if (!result || result.ok) onClose();
+                        else setError(result.error ?? 'The item could not be given.');
+                      } catch {
+                        setError('Could not reach the party. Check your connection and try again.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}>
+                    {busy ? 'Sending…' : 'Confirm gift'}
+                  </button>
+                </div>
+              </div>
+            ) : tradable.length === 0 ? (
               <p className="spd-hint-line">No tradable items in your backpack.</p>
             ) : (
               <div className="spd-inv-grid">
@@ -463,8 +512,9 @@ export const TradeModal: React.FC<{
                     className="spd-item-card"
                     onClick={() => {
                       if (!targetId) return;
-                      onGive(targetId, it.id);
-                      onClose();
+                      setSelectedId(it.id);
+                      setQuantity(it.stackable ? 1 : it.quantity);
+                      setError('');
                     }}
                   >
                     <div className="spd-card-visual" style={{ '--item-col': getDisplayColor(it) } as React.CSSProperties}>

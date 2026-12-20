@@ -127,6 +127,23 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   };
 
   io.on('connection', (socket) => {
+    const checkIdentity = (playerId: string) => {
+      const previous = socketRoom.get(socket.id);
+      if (previous && previous.playerId !== playerId) throw new Error('Reconnect before changing your party identity.');
+    };
+    const attach = (room: ManagedRoom, playerId: string) => {
+      const previous = socketRoom.get(socket.id);
+      if (previous && previous.code !== room.code) {
+        const oldRoom = manager.getRoom(previous.code);
+        socket.leave(previous.code);
+        if (oldRoom && manager.detachSocket(oldRoom, socket.id)) {
+          io.to(oldRoom.code).emit('lobby_update', manager.getLobbyState(oldRoom));
+          if (oldRoom.engine) sendState(oldRoom, manager.makeStatePacket(oldRoom));
+        }
+      }
+      socket.join(room.code);
+      socketRoom.set(socket.id, { code: room.code, playerId });
+    };
     socket.on(
       'ensure_game_night_match',
       (
@@ -151,9 +168,9 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           if (!payload || typeof payload.code !== 'string' || typeof payload.myPlayerId !== 'string' || !Array.isArray(payload.roster)) {
             throw new Error('Bad match request.');
           }
+          checkIdentity(payload.myPlayerId);
           const { room, packet } = manager.ensureGameNightMatch(socket.id, payload);
-          socket.join(room.code);
-          socketRoom.set(socket.id, { code: room.code, playerId: payload.myPlayerId });
+          attach(room, payload.myPlayerId);
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
           sendState(room, packet);
           cb?.({ ok: true, lobby: manager.getLobbyState(room), packet: own(room, packet, payload.myPlayerId), seatToken: manager.seatToken(room, payload.myPlayerId) });
@@ -170,15 +187,15 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
     socket.on(
       'create_room',
       (
-        payload: { playerId: string; name: string; settings?: Partial<CoopRoomSettings>; code?: string },
+        payload: { playerId: string; name: string; settings?: Partial<CoopRoomSettings>; code?: string; seatToken?: string },
         cb?: (res: unknown) => void
       ) => {
         if (!allow(socket.id, 'join')) return cb?.({ ok: false, error: 'Too many requests, slow down.' });
         try {
           if (!payload || typeof payload.playerId !== 'string' || typeof payload.name !== 'string') throw new Error('Bad room request.');
-          const room = manager.createRoom(socket.id, payload.playerId, payload.name, payload.settings, payload.code);
-          socket.join(room.code);
-          socketRoom.set(socket.id, { code: room.code, playerId: payload.playerId });
+          checkIdentity(payload.playerId);
+          const room = manager.createRoom(socket.id, payload.playerId, payload.name, payload.settings, payload.code, payload.seatToken);
+          attach(room, payload.playerId);
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
           cb?.({
             ok: true,
@@ -201,6 +218,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
         if (!allow(socket.id, 'join')) return cb?.({ ok: false, error: 'Too many requests, slow down.' });
         try {
           if (!payload || typeof payload.code !== 'string' || typeof payload.playerId !== 'string') throw new Error('Bad join request.');
+          checkIdentity(payload.playerId);
           const room = manager.joinRoom(
             payload.code,
             socket.id,
@@ -209,8 +227,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
             Boolean(payload.spectator),
             payload.seatToken
           );
-          socket.join(room.code);
-          socketRoom.set(socket.id, { code: room.code, playerId: payload.playerId });
+          attach(room, payload.playerId);
           io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
           const statePacket = room.engine ? manager.makeStatePacket(room) : null;
           if (statePacket) sendState(room, statePacket);
@@ -326,6 +343,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           confirm?: boolean;
           expectedTurnId?: number;
           expectedDepth?: number;
+          expectedTurnMode?: 'combat' | 'exploration';
           actionId?: string;
         },
         cb?: (res: unknown) => void
@@ -343,6 +361,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
             confirm: payload.confirm === undefined ? undefined : Boolean(payload.confirm),
             expectedTurnId: Number.isInteger(payload.expectedTurnId) ? payload.expectedTurnId : undefined,
             expectedDepth: Number.isInteger(payload.expectedDepth) ? payload.expectedDepth : undefined,
+            expectedTurnMode: payload.expectedTurnMode === 'combat' || payload.expectedTurnMode === 'exploration' ? payload.expectedTurnMode : undefined,
             actionId: typeof payload.actionId === 'string' && payload.actionId.length <= 64 ? payload.actionId : undefined,
           });
           if (res.ok && res.packet) {

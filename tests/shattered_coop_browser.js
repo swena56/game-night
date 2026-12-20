@@ -226,6 +226,7 @@ function startStaticWithCoopProxy(coopPort) {
     pMob.on('pageerror', (e) => errors.push(`mob pageerror: ${e.message}`));
     pDesk.on('console', (m) => { if (m.type() === 'error') errors.push(`desk console.error: ${m.text()}`); });
     pMob.on('console', (m) => { if (m.type() === 'error') errors.push(`mob console.error: ${m.text()}`); });
+    pDesk.on('response', (response) => { if (response.status() >= 400) console.error(`[e2e] desk HTTP ${response.status()} ${new URL(response.url()).pathname}`); });
 
     const sharedPlayers = [
       { id: 'h1', name: 'Alice', bot: false },
@@ -364,9 +365,58 @@ function startStaticWithCoopProxy(coopPort) {
       await pMob.screenshot({ path: join(shotDir, 'scenario_b_4p_mobile.png'), animations: 'disabled', timeout: 60000 });
     }
 
+    // Close the two WebGL views before opening another on software-rendered test machines.
     await ctxDesk.close();
     await ctxMob.close();
     await browserMob.close();
+
+    // A spectator can switch between the server-visible party members but cannot command them.
+    const specContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const spectator = await specContext.newPage();
+    spectator.on('pageerror', (e) => errors.push(`spectator pageerror: ${e.message}`));
+    await spectator.goto(url, { waitUntil: 'networkidle' });
+    await spectator.evaluate(({ players, sh }) => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render(
+        { code: 'MP4P', gameNo: 1, phase: 'playing', host: 'h1', me: { id: 'watcher', name: 'Watcher', spectator: true }, players, shattered: sh },
+        { act: async () => ({}), quiet: () => {} }
+      );
+    }, { players: sharedPlayers, sh: sharedState });
+    try {
+      await spectator.waitForSelector('[data-testid="spectate-banner"]', { timeout: 30000 });
+    } catch (error) {
+      console.error('[e2e] spectator banner unavailable');
+      throw error;
+    }
+    const follow = spectator.getByLabel('Follow party member');
+    await follow.waitFor({ timeout: 10000 });
+    const choices = await follow.locator('option').all();
+    assert.ok(choices.length > 1, 'a spectator can choose another living party member');
+    const nextValue = await choices[1].getAttribute('value');
+    const nextName = await choices[1].textContent();
+    await follow.selectOption(nextValue);
+    assert.match(await spectator.textContent('[data-testid="spectate-banner"]'), new RegExp(nextName));
+    const attempted = await spectator.evaluate(() => window.__spdCoop.send({ type: 'wait' }));
+    assert.equal(attempted.ok, false, 'spectators cannot submit gameplay commands');
+    await specContext.close();
+
+    const privateContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const privateSpectator = await privateContext.newPage();
+    privateSpectator.on('pageerror', (e) => errors.push(`private spectator pageerror: ${e.message}`));
+    await privateSpectator.goto(url, { waitUntil: 'networkidle' });
+    await privateSpectator.evaluate(({ players, sh }) => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render(
+        { code: 'PRIV5', gameNo: 1, phase: 'playing', host: 'h1', me: { id: 'observer', name: 'Observer', spectator: true }, players,
+          shattered: { ...sh, seed: 'PRIVATE-WATCH', comp: { mode: 'crucible', comp: { spectate: 'team' } } } },
+        { act: async () => ({}), quiet: () => {} }
+      );
+    }, { players: sharedPlayers.slice(0, 2), sh: sharedState });
+    await privateSpectator.waitForSelector('[data-testid="spectate-private"]', { timeout: 30000 });
+    const privateState = await privateSpectator.evaluate(() => ({ heroes: window.__spdCoop.state.heroOrder, floors: window.__spdCoop.state.floors }));
+    assert.deepEqual(privateState.heroes, []);
+    assert.deepEqual(privateState.floors, {});
+    await privateContext.close();
 
     assert.deepEqual(errors, [], `Browser errors encountered: ${errors.join('; ')}`);
     console.log('shattered_coop_browser.js: ALL MULTIPLAYER E2E SCENARIOS PASSED');

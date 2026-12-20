@@ -25,6 +25,37 @@ function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettin
 }
 
 describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
+  it('does not let a client claim or issue commands for a bot seat', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-bot-seat-'));
+    try {
+      const manager = new CoopRoomManager(tmpDir);
+      const room = manager.createRoom('host-socket', 'host', 'Host', makeSettings());
+      expect(manager.addBot(room, 'host', 'mage')).toBeTruthy();
+      const bot = [...room.players.values()].find((player) => player.isBot)!;
+      expect(() => manager.joinRoom(room.code, 'other-socket', bot.playerId, 'Visitor')).toThrow('Bot seats cannot be joined');
+      manager.startGame(room, 'host', false);
+      expect(manager.handleCommand(room, bot.playerId, { type: 'wait' }).ok).toBe(false);
+
+      const match = {
+        code: 'BOTSEAT', seed: 'BOT-SEAT', difficulty: 'normal' as const, maxDepth: 5,
+        roster: [{ playerId: 'bot', name: 'Bot', heroClass: 'mage' as const, isBot: true }],
+        myPlayerId: 'bot', myName: 'Bot',
+      };
+      expect(() => manager.ensureGameNightMatch('other-socket', match)).toThrow('Bot seats cannot be joined');
+      expect(manager.getRoom('BOTSEAT')).toBeUndefined();
+      const humanMatch = { ...match, roster: [
+        { playerId: 'human', name: 'Human', heroClass: 'warrior' as const },
+        ...match.roster,
+      ], myPlayerId: 'human', myName: 'Human' };
+      manager.ensureGameNightMatch('human-socket', humanMatch);
+      expect(() => manager.ensureGameNightMatch('other-socket', {
+        ...humanMatch, roster: humanMatch.roster.slice(0, 1), myPlayerId: 'bot',
+      })).toThrow('Bot seats cannot be joined');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('reconnects a fourth player during combat without blocking the party', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-four-reconnect-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
