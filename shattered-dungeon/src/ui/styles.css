@@ -3746,3 +3746,26 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-npc-knows { color: #f5e6c4; }
 .spd-npc-secret { color: #d6d3d1; font-style: normal; }
 .spd-boss-intro-line { margin-top: 4px; font-size: var(--spd-fs-md); font-style: italic; color: #d6d3d1; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
+
+/* GPU soak test chip (perf panel → Start soak test) */
+.spd-soak-chip {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  background: rgba(60, 20, 10, 0.9);
+  border: 1px solid rgba(255, 140, 80, 0.5);
+  font-size: var(--spd-fs-sm, 12px);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.spd-soak-chip .spd-btn {
+  min-height: 32px;
+  padding: 0 10px;
+}

@@ -83,6 +83,8 @@ export interface BotOptions {
   policy?: 'careful' | 'strong' | 'rogue';
   /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
   ascension?: number;
+  /** Play this engine (the live solo run) instead of building one from seed/class. */
+  engine?: GameEngine;
   /** Called before every bot decision (QA invariant sweeps). */
   onStep?: (eng: GameEngine) => void;
 }
@@ -142,12 +144,24 @@ function searchSpot(floor: DungeonFloor, sx: number, sy: number, searched: Set<n
 }
 
 export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'normal' | 'hard', opts: BotOptions = {}): RunResult {
+  const steps = botGameSteps(seed, heroClass, difficulty, opts);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * The bot's run as a generator that yields before every decision, so a live view (the GPU soak test) can play it a
+ * step per tick. `opts.engine` plays an existing engine instead of a fresh one.
+ */
+export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'normal' | 'hard', opts: BotOptions = {}): Generator<void, RunResult, void> {
   const strong = opts.policy === 'strong';
   const maxDepth = opts.maxDepth ?? 25;
   const maxTurns = opts.maxTurns ?? 20000;
   const floorTurns = opts.floorTurns ?? 700;
   const u = opts.unlocks === 'all' ? allUnlocks() : null;
-  const eng = new GameEngine({
+  const eng = opts.engine ?? new GameEngine({
     seed,
     difficulty,
     heroClass,
@@ -216,6 +230,8 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
   let chase: { x: number; y: number; ttl: number } | null = null;
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
+    yield;
+    if (eng.state.status !== 'playing') break;
     opts.onStep?.(eng);
     const hero = eng.state.hero;
     const floor = eng.getFloor();

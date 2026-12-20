@@ -45,9 +45,14 @@ import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { hasStatus, STATUS_META } from '../core/status';
 import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
+import type { GraphicsOverrides, GraphicsQuality } from '../render/graphicsQuality';
+import type { TerrainMemorySnapshot as SoakTerrainMemory } from '../render/terrainMemory';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { formatMiB } from '../render/resourceMemory';
 import { formatBenchmark } from '../render/benchmark';
+import { setSoakVariant, SOAK_VARIANTS, soakOverrides, type SoakVariant } from '../render/soakFlags';
+import { botGameSteps } from '../sim/balanceBot';
+import type { TorchwornDiagWindow } from '../devDiagnostics';
 import { DungeonAudio, type FootSurface } from '../audio/sound';
 import { playEventSound, type EventSoundContext } from '../audio/eventSounds';
 import {
@@ -395,6 +400,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // The 3D view is down and waiting for the browser to allow WebGL again (see waitForWebGL).
   const [viewDown, setViewDown] = useState<{ retryAt: number; gaveUp: boolean } | null>(null);
   const retryViewRef = useRef<(() => void) | null>(null);
+  // GPU soak test (crash hunting): a bot plays a throwaway god-mode run on the live view; see startSoak below.
+  const soakRef = useRef<SoakRun | null>(null);
+  const [soakView, setSoakView] = useState<SoakView | null>(null);
+  const [soakResult, setSoakResult] = useState('');
+  useEffect(() => () => {
+    // leaving the game mid-soak: stop the bot and clear the hidden-object flags
+    if (soakRef.current) window.clearInterval(soakRef.current.timer);
+    soakRef.current = null;
+    setSoakVariant(null);
+  }, []);
+  /** Graphics for the renderer: the soak variant's while a soak runs, the player's own otherwise. */
+  const applyGfx = (r: DungeonRenderer | null | undefined, quality: GraphicsQuality, overrides: GraphicsOverrides) => {
+    if (!r) return;
+    const soak = soakRef.current;
+    if (soak) r.setGraphicsQuality('low', soakOverrides(soak.variant));
+    else r.setGraphicsQuality(quality, overrides);
+  };
   const [showEndModal, setShowEndModal] = useState(false);
   /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
   const [runEmbersEarned, setRunEmbersEarned] = useState<number | null>(null);
@@ -993,7 +1015,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       saveTimerRef.current = null;
     }
     const engine = engineRef.current;
-    if (!engine || engine.state.status !== 'playing') return;
+    if (!engine || engine.state.status !== 'playing' || soakRef.current) return; // a soak run is never saved
     const checkpoint = engine.exportState() as GameState & { visualTerrainMemory?: TerrainMemorySnapshot };
     // Local-only presentation state travels atomically with this checkpoint and its rollback copy.
     if (!coopStateRef.current) {
@@ -1032,7 +1054,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const syncAndSave = useCallback(() => {
     const engine = engineRef.current;
-    if (!engine) return;
+    if (!engine || soakRef.current) return; // soak runs earn nothing: no codex, embers, progress or save
     const h = engine.state.hero;
     const summary = {
       depth: engine.state.currentDepth,
@@ -1249,6 +1271,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       return eng.events.subscribe((ev) => {
         playEventSound(aud, ev, soundContext(eng, (id) => id === eng.state.hero.id || id === 'hero'));
         if (ev.type === 'achievement') {
+          if (soakRef.current) return; // the soak's god-mode bot earns no badges
           // Engine-announced badge (phase 4): persist, and toast only the first time ever
           if (!loadUnlockedAchievements().includes(ev.id)) {
             setAchievements(unlockAchievementIds([ev.id]));
@@ -1412,7 +1435,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setToastMsg({ text: '⚠️ Graphics paused by the device. Restoring the view…', tone: 'warn' });
         },
         onContextRestored: () => {
-          rendererRef.current?.setGraphicsQuality(prefsRef.current.gfxQuality, prefsRef.current.graphicsOverrides ?? {});
+          applyGfx(rendererRef.current, prefsRef.current.gfxQuality, prefsRef.current.graphicsOverrides ?? {});
           setToastMsg({ text: '✅ Graphics restored.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics restored') ? null : cur)), 3000);
         },
@@ -1438,7 +1461,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         pendingTerrainRef.current = null;
       }
       const p = prefsRef.current;
-      renderer.setGraphicsQuality(quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
+      applyGfx(renderer, quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
       renderer.setShapeCues(Boolean(p.shapeCues));
@@ -1453,6 +1476,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       console.error('[torchworn] renderer initialization failed', err);
       waitForWebGL();
     }
+    // dev diagnostics heartbeat: GPU-side numbers from whatever view is live (devDiagnostics.ts)
+    (window as unknown as TorchwornDiagWindow).__torchwornGpu = () => rendererRef.current?.diagSnapshot();
     // dev hosts only: probes (headless render checks) reach the live engine and view
     if (isDebugHost()) {
       (window as unknown as { __spdDebug?: unknown }).__spdDebug = { engine: () => engineRef.current, renderer: () => rendererRef.current };
@@ -2116,7 +2141,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Apply user graphics/audio/animation preferences whenever they change
   useEffect(() => {
     savePrefs(prefs);
-    if (!rendererRef.current?.contextLost) rendererRef.current?.setGraphicsQuality(prefs.gfxQuality, prefs.graphicsOverrides ?? {});
+    if (!rendererRef.current?.contextLost) applyGfx(rendererRef.current, prefs.gfxQuality, prefs.graphicsOverrides ?? {});
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
     rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
@@ -2436,6 +2461,110 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setModal('none');
     setTargetMode(null);
     forceRefresh();
+  };
+
+  // ── GPU soak test ──────────────────────────────────────────────────────────────────────────────────────────────
+  // Crash hunting on phones: the balance bot plays a throwaway god-mode run on the live view for N minutes with one
+  // suspect switched off (soakFlags.ts). It reports every minute and on any context loss through the dev
+  // diagnostics channel, so data/torchworn-dev.jsonl shows how long each variant lasted. The player's run is put
+  // aside untouched (never saved over) and comes back when the soak ends.
+  const sendSoak = (event: string, run: SoakRun, extra: Record<string, unknown> = {}) => {
+    const gpu = (() => {
+      try {
+        return rendererRef.current?.diagSnapshot();
+      } catch {
+        return undefined;
+      }
+    })();
+    const e = run.engine;
+    (window as unknown as TorchwornDiagWindow).__torchwornDiag?.send({
+      type: 'soak',
+      soak: {
+        event, variant: run.variant, minutes: +((Date.now() - run.startedAt) / 60000).toFixed(1), planned: run.minutes,
+        runs: run.runs, lost: run.lost, floor: e?.state.currentDepth, turn: e?.state.turn, ...extra, gpu,
+      },
+    });
+  };
+  const newSoakRun = (run: SoakRun) => {
+    const cls = run.saved.engine.state.hero.heroClass;
+    const seed = `SOAK-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const e = new GameEngine({ seed, difficulty: 'normal', heroClass: cls, maxDepth: 25 });
+    e.debugGodMode = true;
+    e.confirmDangers = false;
+    run.engine = e;
+    run.steps = botGameSteps(seed, cls, 'normal', { engine: e, maxDepth: 25, maxTurns: 1e9, floorTurns: 400 });
+    run.runs++;
+    engineRef.current = e;
+    bindSoloEngineRef.current?.(e);
+    rendererRef.current?.setEngine(e);
+    setModal('none');
+    forceRefresh();
+  };
+  const stopSoak = (reason: 'done' | 'stopped' | 'replaced') => {
+    const run = soakRef.current;
+    if (!run) return;
+    window.clearInterval(run.timer);
+    document.removeEventListener('webglcontextlost', run.onLost, true);
+    sendSoak('end', run, { reason, survived: run.lost === 0 });
+    soakRef.current = null;
+    setSoakVariant(null);
+    setSoakView(null);
+    if (reason !== 'replaced') {
+      const { engine: back, memory, camera } = run.saved;
+      engineRef.current = back;
+      bindSoloEngineRef.current?.(back);
+      const r = rendererRef.current;
+      if (r) {
+        r.setEngine(back);
+        if (memory) r.importTerrainMemory(memory);
+        if (camera) r.importCamera(camera);
+      }
+    }
+    applyGfx(rendererRef.current, prefsRef.current.gfxQuality, prefsRef.current.graphicsOverrides ?? {});
+    setSoakResult(`${SOAK_VARIANTS.find((v) => v.id === run.variant)?.label}: ${((Date.now() - run.startedAt) / 60000).toFixed(1)} min, ${run.lost ? `${run.lost} context loss${run.lost > 1 ? 'es' : ''} (first at ${run.firstLostMin} min)` : 'no context loss'}${reason === 'stopped' ? ' (stopped early)' : ''}`);
+    forceRefresh();
+  };
+  const startSoak = (variant: SoakVariant, minutes: number) => {
+    const r = rendererRef.current;
+    const saved = engineRef.current;
+    if (!r || !saved || soakRef.current || coopStateRef.current || saved.state.status !== 'playing') return;
+    stopAutoWalk();
+    flushSave();
+    const run: SoakRun = {
+      variant, minutes, startedAt: Date.now(), runs: 0, lost: 0, firstLostMin: 0, lastReport: Date.now(), timer: 0,
+      saved: { engine: saved, memory: r.exportTerrainMemory(saved), camera: r.exportCamera() },
+      engine: saved, steps: null, onLost: () => {},
+    };
+    run.onLost = () => {
+      run.lost++;
+      if (!run.firstLostMin) run.firstLostMin = +((Date.now() - run.startedAt) / 60000).toFixed(1);
+      sendSoak('lost', run);
+    };
+    soakRef.current = run;
+    setSoakResult('');
+    setSoakVariant(variant);
+    newSoakRun(run);
+    applyGfx(r, 'low', {});
+    document.addEventListener('webglcontextlost', run.onLost, true);
+    sendSoak('start', run);
+    let lastView = 0;
+    run.timer = window.setInterval(() => {
+      if (soakRef.current !== run) return;
+      if (engineRef.current !== run.engine) return stopSoak('replaced'); // a new run or co-op took over the view
+      const now = Date.now();
+      if (now - run.startedAt >= minutes * 60000) return stopSoak('done');
+      if (now - run.lastReport >= 60000) {
+        run.lastReport = now;
+        sendSoak('tick', run);
+      }
+      if (now - lastView >= 1000) {
+        lastView = now;
+        setSoakView({ variant, startedAt: run.startedAt, minutes, floor: run.engine.state.currentDepth, runs: run.runs, lost: run.lost });
+      }
+      if (document.hidden || rendererRef.current?.contextLost) return;
+      const st = run.steps?.next();
+      if (!st || st.done || run.engine.state.status !== 'playing' || run.engine.state.currentDepth >= 24) newSoakRun(run);
+    }, 150);
   };
 
   const eng = engineRef.current;
@@ -2759,7 +2888,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         getRenderer={() => rendererRef.current}
         online={Boolean(coopState && coopConnected)}
         getServer={() => coopClientRef.current?.serverStats() ?? Promise.resolve(null)}
+        soak={{ view: soakView, result: soakResult, canStart: !coopState && state?.status === 'playing', start: startSoak, stop: () => stopSoak('stopped') }}
       />
+      {soakView && <SoakChip view={soakView} onStop={() => stopSoak('stopped')} />}
       {coopState && state?.status === 'playing' && coopClientRef.current && (
         <PartyAlerts alerts={coopState.alerts} myId={coopClientRef.current.playerId} />
       )}
@@ -4909,7 +5040,9 @@ function PerfPanel({
   getRenderer,
   online,
   getServer,
+  soak,
 }: {
+  soak: SoakControls;
   getRenderer: () => DungeonRenderer | null;
   show: boolean;
   getStats: () => ReturnType<DungeonRenderer['getPerfStats']> | null;
@@ -5002,6 +5135,89 @@ function PerfPanel({
         ≈{formatMiB(st.memory.textureBytes)} tex · {formatMiB(st.memory.geometryBytes)} geo · {formatMiB(st.memory.targetBytes)} targets (estimate)
       </div>
       <div>{formatServerLine(srv, online ? 'online' : 'solo')}</div>
+      <SoakSection soak={soak} />
+    </div>
+  );
+}
+
+interface SoakRun {
+  variant: SoakVariant;
+  minutes: number;
+  startedAt: number;
+  runs: number;
+  lost: number;
+  firstLostMin: number;
+  lastReport: number;
+  timer: number;
+  saved: { engine: GameEngine; memory: SoakTerrainMemory | null; camera: unknown };
+  engine: GameEngine;
+  steps: Generator<void, unknown, void> | null;
+  onLost: () => void;
+}
+interface SoakView {
+  variant: SoakVariant;
+  startedAt: number;
+  minutes: number;
+  floor: number;
+  runs: number;
+  lost: number;
+}
+interface SoakControls {
+  view: SoakView | null;
+  result: string;
+  canStart: boolean;
+  start: (variant: SoakVariant, minutes: number) => void;
+  stop: () => void;
+}
+
+/** Perf panel: start a GPU soak test (one suspect off, bot plays, results go to the dev diagnostics log). */
+function SoakSection({ soak }: { soak: SoakControls }) {
+  const [variant, setVariant] = useState<SoakVariant>('baseline');
+  const [minutes, setMinutes] = useState(30);
+  if (soak.view) {
+    return (
+      <div className="spd-perf-bench">
+        <button type="button" onClick={soak.stop} data-testid="soak-stop">Stop soak test</button>
+      </div>
+    );
+  }
+  return (
+    <div className="spd-perf-bench" data-testid="soak-section">
+      <div>
+        <b>GPU soak test</b>: a bot plays a throwaway run (your run is kept aside) with one suspect switched off. Leave
+        the screen on; results are logged.
+      </div>
+      <select value={variant} onChange={(e) => setVariant(e.target.value as SoakVariant)} aria-label="Soak variant">
+        {SOAK_VARIANTS.map((v) => (
+          <option key={v.id} value={v.id} title={v.hint}>{v.label}</option>
+        ))}
+      </select>
+      <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} aria-label="Soak minutes">
+        {[1, 10, 20, 30, 45].map((m) => <option key={m} value={m}>{m} min</option>)}
+      </select>
+      <button type="button" disabled={!soak.canStart} onClick={() => soak.start(variant, minutes)} data-testid="soak-start">
+        Start soak test
+      </button>
+      {soak.result && <div data-testid="soak-result">Last soak: {soak.result}</div>}
+    </div>
+  );
+}
+
+/** While a soak runs: which variant, time left, and a way out. */
+function SoakChip({ view, onStop }: { view: SoakView; onStop: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Math.max(0, view.startedAt + view.minutes * 60000 - now);
+  const mm = Math.floor(left / 60000);
+  const ss = Math.floor((left % 60000) / 1000).toString().padStart(2, '0');
+  return (
+    <div className="spd-soak-chip" role="status" data-testid="soak-chip">
+      🔥 Soak: {SOAK_VARIANTS.find((v) => v.id === view.variant)?.label} · {mm}:{ss} left · floor {view.floor}
+      {view.lost ? ` · ${view.lost} lost` : ''}
+      <button type="button" className="spd-btn" onClick={onStop}>Stop</button>
     </div>
   );
 }

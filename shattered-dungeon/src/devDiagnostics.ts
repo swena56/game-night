@@ -1,4 +1,8 @@
 /// <reference types="vite/client" />
+export interface TorchwornDiagWindow {
+  __torchwornDiag?: { send: (event: Record<string, unknown>) => void };
+  __torchwornGpu?: () => Record<string, unknown> | undefined;
+}
 // Development diagnostics only. Do not collect typed input or room URLs.
 export function installDevDiagnostics(endpoint: string) {
 const session = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -22,9 +26,20 @@ const send = (event: Record<string, unknown>) => {
   }).catch(() => {});
 };
 send({ type: 'browser_start' });
+const w = window as unknown as TorchwornDiagWindow;
+// the game's soak test and others post their own events through the same bounded channel
+w.__torchwornDiag = { send: (event) => send(event) };
+const gpuSnapshot = (): Record<string, unknown> | undefined => {
+  try {
+    return w.__torchwornGpu?.() ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
 window.setInterval(() => {
   const memory = (performance as Performance & { memory?: { usedJSHeapSize?: number; jsHeapSizeLimit?: number } }).memory;
-  send({ type: 'heartbeat', visibility: document.visibilityState, heapUsed: memory?.usedJSHeapSize, heapLimit: memory?.jsHeapSizeLimit });
+  // GPU-side numbers each beat, so the minutes before a context loss show what was growing (leak) or slowing (heat)
+  send({ type: 'heartbeat', visibility: document.visibilityState, heapUsed: memory?.usedJSHeapSize, heapLimit: memory?.jsHeapSizeLimit, gpu: gpuSnapshot() });
 }, 15000);
 window.addEventListener('pagehide', () => send({ type: 'pagehide' }));
 document.addEventListener('webglcontextlost', () => send({ type: 'webgl_lost' }), true);

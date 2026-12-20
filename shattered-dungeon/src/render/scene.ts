@@ -32,6 +32,7 @@ import { createVisionField, memoryTint, setVisionTargets, stepVisionField, type 
 import { MetalReflections } from './environmentReflections';
 import { applyModelLod, LOD_PIXELS, pixelsPerUnitAt } from './modelLod';
 import { summarizeFrames, type BenchmarkResult } from './benchmark';
+import { SOAK_HIDDEN_LAYER, soakHide } from './soakFlags';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
 import { isVisualWall, observeVisualTopology } from './visualTopology';
@@ -3634,7 +3635,47 @@ export class DungeonRenderer {
       this.worldGroup.add(this.mistInst);
     }
 
+    this.applySoakHide();
     this.updateTileVisibility();
+  }
+
+  /** GPU soak test (soakFlags.ts): park the suspect objects on a layer the camera never draws. */
+  private applySoakHide(): void {
+    const hide = (o: THREE.Object3D | null | undefined, off: boolean) => {
+      if (!o) return;
+      if (off) o.layers.set(SOAK_HIDDEN_LAYER);
+      else if (o.layers.isEnabled(SOAK_HIDDEN_LAYER)) o.layers.set(0);
+    };
+    hide(this.waterInst, soakHide.water);
+    hide(this.mistInst, soakHide.water);
+    for (const r of this.ripples) hide(r.mesh, soakHide.water);
+    hide(this.lavaInst, soakHide.lava);
+    hide(this.fissures?.inst, soakHide.lava);
+  }
+
+  /** One line of GPU-side numbers for the dev diagnostics heartbeat: the trend before a context loss. */
+  public diagSnapshot(): Record<string, unknown> {
+    const st = this.getPerfStats();
+    const info = this.renderer.info;
+    let water = 0, lava = 0, fire = 0;
+    const floor = this.engine.getFloor();
+    for (const t of floor.tiles) {
+      if (!t.visible) continue;
+      if (t.type === TileType.Water) water++;
+      else if (t.type === TileType.Lava) lava++;
+      if (t.fire > 0) fire++;
+    }
+    return {
+      floor: floor.depth, region: floor.region, quality: st.quality, overrides: this.graphicsOverrides,
+      elapsed: Math.round(this.elapsed), lost: this.contextLost,
+      fps: st.fps, avgMs: st.avgMs, p95Ms: st.p95Ms, cpuMs: st.cpuMs, gpuMs: st.gpuMs,
+      res: st.resolution, calls: st.calls, tris: st.triangles, programs: st.programs, kept: this.programKeeper.size,
+      geo: st.geometries, tex: st.textures, texMB: +(st.memory.textureBytes / 1e6).toFixed(1),
+      geoMB: +(st.memory.geometryBytes / 1e6).toFixed(1), rtMB: +(st.memory.targetBytes / 1e6).toFixed(1),
+      lights: st.lights, shadowLights: st.shadowLights, particles: st.particles, lodCulled: st.lodCulled,
+      sceneObjs: this.scene.children.length, frames: info.render.frame,
+      seen: { water, lava, fire },
+    };
   }
 
   /** Set wall i's block and capstone for a cutaway scale s (1 = full height). */
@@ -4790,7 +4831,11 @@ export class DungeonRenderer {
             flame.userData.fireGlow = glow;
             flame.userData.firePhase = seed;
             flame.add(bed, glow);
-            for (let k = 0; k < 5; k++) {
+            // Phones and Low: 2 tongues and 2 embers instead of 6 and 5. Six stacked additive layers per tile filled
+            // the screen many times over when the hero walked into a fire, and Mali phones lost the WebGL context
+            // right then (dev log 2026-12-20: explosion → burning → steps → context lost).
+            const lite = this.gfxQuality === 'low' || isMobileGpu();
+            for (let k = 0; k < (lite ? 2 : 5); k++) {
               const a = seed + k * 1.26;
               const ember = new THREE.Mesh(geo('emberGeo'), emberMat);
               ember.position.set(Math.cos(a) * (0.12 + (k % 3) * 0.07), 0.02, Math.sin(a) * (0.12 + (k % 3) * 0.07));
@@ -4809,11 +4854,13 @@ export class DungeonRenderer {
               layers.push(t);
             };
             tongue('fireGeo', 'fireMat', 0, 0, 1.05, 1.0);
-            for (let k = 0; k < 3; k++) {
-              const a = seed + k * 2.09;
-              tongue('fireGeo', 'fireMidMat', Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.6, 0.55 + ((k * 37) % 3) * 0.12);
+            if (!lite) {
+              for (let k = 0; k < 3; k++) {
+                const a = seed + k * 2.09;
+                tongue('fireGeo', 'fireMidMat', Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.6, 0.55 + ((k * 37) % 3) * 0.12);
+              }
+              tongue('fireGeo', 'fireMidMat', 0, 0, 0.7, 0.85);
             }
-            tongue('fireGeo', 'fireMidMat', 0, 0, 0.7, 0.85);
             tongue('fireCoreGeo', 'fireCoreMat', 0, 0, 1.0, 1.0);
             flame.userData.fireLayers = layers;
             return flame;

@@ -35,7 +35,7 @@ function devDiagnostics(): Plugin {
         req.on('end', () => {
           try {
             const event = JSON.parse(body);
-            if (!event || typeof event !== 'object' || !['error', 'rejection', 'console_error', 'inventory', 'shop', 'browser_start', 'heartbeat', 'pagehide', 'webgl_lost', 'webgl_restored'].includes(event.type)) throw new Error('invalid event');
+            if (!event || typeof event !== 'object' || !['error', 'rejection', 'console_error', 'inventory', 'shop', 'browser_start', 'heartbeat', 'pagehide', 'webgl_lost', 'webgl_restored', 'soak'].includes(event.type)) throw new Error('invalid event');
             fs.mkdirSync(path.dirname(log), { recursive: true });
             fs.appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n');
             res.writeHead(204).end();

@@ -1735,7 +1735,7 @@ def log_axe_debug(body):
 def log_torchworn_diagnostic(body):
     """Bounded browser diagnostics from the development game, never a player save or input."""
     kind = body.get("type")
-    if kind not in ("error", "rejection", "console_error", "inventory", "shop", "browser_start", "heartbeat", "pagehide", "webgl_lost", "webgl_restored"):
+    if kind not in ("error", "rejection", "console_error", "inventory", "shop", "browser_start", "heartbeat", "pagehide", "webgl_lost", "webgl_restored", "soak"):
         raise GameError("Bad diagnostic event.")
     entry = {"at": time.time(), "type": kind}
     for key, limit in (("message", 8000), ("stack", 8000), ("source", 1000), ("action", 200), ("visibility", 20), ("session", 40)):
@@ -1745,6 +1745,11 @@ def log_torchworn_diagnostic(body):
     for key in ("line", "column", "heapUsed", "heapLimit"):
         if type(body.get(key)) is int and 0 <= body[key] <= 2**53:
             entry[key] = body[key]
+    # GPU-side numbers (heartbeat trend before a context loss) and soak-test runs: small plain objects only
+    for key in ("gpu", "soak"):
+        value = body.get(key)
+        if isinstance(value, dict) and len(json.dumps(value)) <= 3000:
+            entry[key] = value
     with AXE_DEBUG_LOCK:
         with open(os.path.join(DATA_DIR, f"torchworn-dev{_SUFFIX}.jsonl"), "a", encoding="utf-8") as log:
             log.write(json.dumps(entry, ensure_ascii=False) + "\n")
