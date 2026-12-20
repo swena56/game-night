@@ -77,6 +77,8 @@ import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bou
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { buildTestMapFloor } from './testMap';
+import { conductShock, type ShockCtx } from './elements';
+import { hearOmen } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
@@ -3067,6 +3069,9 @@ export class GameEngine {
               }
             }
             this.events.emit({ type: 'lightning_arc', points: arcPoints, color: '#38bdf8' });
+            // element reactions: a wet target carries the bolt through its whole pool (elements.ts)
+            const arced = floor.enemies.filter((o) => o.id === targetEnemy.id || (!o.isAlly && chebyshev(o.x, o.y, targetEnemy.x, targetEnemy.y) <= 2)).map((o) => o.id);
+            conductShock(this.shockCtx(), targetEnemy.x, targetEnemy.y, dmg, arced);
           }
           if (effectKind === 'wand_corruption') {
             if (
@@ -3667,6 +3672,8 @@ export class GameEngine {
             this.applyDamageToEnemy(other, arcDmg, 'shocking arc', false);
           }
         }
+        const arced = floor.enemies.filter((o) => o.id === enemy.id || chebyshev(o.x, o.y, enemy.x, enemy.y) <= 2).map((o) => o.id);
+        conductShock(this.shockCtx(), enemy.x, enemy.y, Math.round(outcome.damage * 0.5), arced);
       }
       if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
       if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
@@ -4318,6 +4325,12 @@ export class GameEngine {
       this.recomputeFOV();
       this.addLog('⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.', 'danger');
     }
+    // Omens in the dark (darkOmens.ts): an unseen, awake foe is heard; more often as the flame weakens
+    const omen = hearOmen(floor, hero, this.state.turn);
+    if (omen) {
+      this.addLog(omen.text, omen.enemyId ? 'danger' : 'info');
+      if (omen.kind) this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
+    }
     // Hunger (core/hunger.ts): the only need that costs health, and it never kills
     const hungerWarn = tickHunger(hero);
     if (hungerWarn) {
@@ -4447,6 +4460,18 @@ export class GameEngine {
 
     // Chain-detonate any intact barrels sitting on burning tiles (#2563)
     igniteBurningBarrels(this.barrelCtx());
+  }
+
+  /** Context for element reactions (elements.ts): solo has one hero to jolt. */
+  private shockCtx(): ShockCtx {
+    return {
+      floor: this.getFloor(),
+      heroes: [this.state.hero],
+      events: this.events,
+      damageHero: (_h, amount, source) => this.damageHero(amount, source),
+      damageEnemy: (e, amount, source) => this.applyDamageToEnemy(e, amount, source, false),
+      addLog: (text, tone) => this.addLog(text, tone ?? 'info'),
+    };
   }
 
   private makeEnvCallbacks(attacker?: Enemy): EnvDamageCallback {

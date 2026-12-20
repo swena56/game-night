@@ -114,6 +114,10 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       if (ev.style === 'lightning') aud.playLightning(c.pan(ev.toX, ev.toY));
       else aud.playThrow(ev.style, c.pan(ev.fromX, ev.fromY));
       return;
+    case 'distant_sound':
+      // an unseen foe heard in the dark: its voice, soft and from its side of the screen
+      aud.playCreature(ev.kind, c.pan(ev.x, ev.y), 0, 0.45);
+      return;
     case 'lightning_arc': {
       const p = ev.points[ev.points.length - 1];
       aud.playLightning(p ? c.pan(p.x, p.y) : 0);

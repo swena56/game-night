@@ -17,6 +17,7 @@ import type { EventBus } from './events';
 import { applyStatus, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, type EnvDamageCallback } from './environment';
+import { waterPool } from './elements';
 import { createItemFromTemplate } from './content';
 import { effectiveStance, setFuel, torchFuel } from './light';
 
@@ -276,6 +277,36 @@ export interface MoveResult {
   free?: boolean;
 }
 
+/**
+ * Element reactions: a discharge that touches water runs through the pool, jolting everyone wading in it, its own
+ * kind included (lure an automaton beside wet foes). Deterministic: a fixed share, no roll.
+ */
+function conductDischarge(ctx: MoveCtx, tiles: { x: number; y: number }[], already: Target[]): void {
+  const { floor, enemy } = ctx;
+  const wet = new Set<number>();
+  for (const p of tiles) {
+    if (getTile(floor, p.x, p.y)?.type !== TileType.Water || wet.has(p.y * floor.width + p.x)) continue;
+    for (const q of waterPool(floor, p.x, p.y)) wet.add(q.y * floor.width + q.x);
+  }
+  if (wet.size === 0) return;
+  const ring = new Set(tiles.map((p) => p.y * floor.width + p.x));
+  const share = Math.max(2, Math.round(2 + floor.depth * 0.3));
+  let n = 0;
+  for (const e of [...floor.enemies]) {
+    const k = e.y * floor.width + e.x;
+    if (e.id === enemy.id || e.hp <= 0 || !wet.has(k) || hasStatus(e.statuses, 'levitation')) continue;
+    ctx.cb.damageEnemy(e, share, 'charged water');
+    n++;
+  }
+  for (const t of targets(ctx)) {
+    const k = t.hero.y * floor.width + t.hero.x;
+    if (already.includes(t) || ring.has(k) || !wet.has(k) || isOut(t.hero) || hasStatus(t.hero.statuses, 'levitation')) continue;
+    t.hurt(share, `${enemy.name} (charged water)`);
+    n++;
+  }
+  if (n > 0) ctx.cb.addLog(`⚡ The discharge races through the water and jolts ${n === 1 ? 'one more' : `${n} more`}!`, 'combat');
+}
+
 function startWindup(ctx: MoveCtx, info: FoeMoveInfo, tiles: { x: number; y: number }[], msg: string): MoveResult {
   ctx.enemy.windup = { moveId: ctx.enemy.kind, tiles, fromX: ctx.enemy.x, fromY: ctx.enemy.y, threatenedHeroIds: threatenedHeroes(ctx, tiles) };
   ctx.enemy.moveCooldown = info.cooldown ?? 5;
@@ -341,6 +372,7 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
       ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 2, color: '#facc15' });
       if (hit.length === 0) ctx.cb.addLog(`${enemy.name} discharges into nothing and sputters.`, 'positive');
       for (const t of hit) strike(ctx, t, 1.5, 'discharge');
+      conductDischarge(ctx, tiles, hit);
       break;
     }
     case 'burning_fist': {

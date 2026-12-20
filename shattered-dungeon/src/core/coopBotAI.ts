@@ -1,3 +1,4 @@
+import { sharePool } from './elements';
 import { canFit, isImportantPickup, leastUseful } from './inventoryRules';
 import type { EvalContext } from './itemEval';
 import {
@@ -1798,6 +1799,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
           ranged = { kind: 'zap', item: aoe };
         }
       }
+      // element reactions: lightning into the pool you are wading in jolts you too
+      if (ranged?.kind === 'zap' && ranged.item.templateId === 'wand_lightning' && sharePool(floor, hero.x, hero.y, target.x, target.y)) ranged = null;
       if (ranged) {
         const blow = ranged.kind === 'zap' ? 4 : 2;
         if (target.hp <= blow) claimedTargets.add(`kill:${target.id}`);

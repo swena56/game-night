@@ -13,6 +13,7 @@ import { effectiveStance, noticeRange } from './light';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
 import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
+import { cryForHelp, isStalking, refugeFor, refugeStep, resetStalk, stalkerOpening, stalkStep } from './foeTactics';
 import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type MoveBystander } from './enemyMoves';
 
 export interface EnemyTurnResult {
@@ -582,6 +583,24 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
+  // Dungeon identity round: predators stalk a strong, brightly lit hero from the edge of the light (foeTactics.ts)
+  if (!opts.competitive) {
+    if (!canSeeHero) resetStalk(enemy);
+    if (isStalking(enemy, floor, hero, canSeeHero, dist)) {
+      if (!stalkingNow.has(enemy)) {
+        stalkingNow.add(enemy);
+        cb.addLog(`${enemy.name} circles at the edge of your light, waiting for an opening.`, 'danger');
+      }
+      const step = stalkStep(enemy, floor, hero);
+      return step ? stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb) : { timeSpent: 1 };
+    }
+    if (stalkingNow.has(enemy)) {
+      stalkingNow.delete(enemy);
+      const why = stalkerOpening(enemy, floor, hero);
+      if (canSeeHero && why) cb.addLog(`${enemy.name} sees its chance (${why}) and closes in!`, 'danger');
+    }
+  }
+
   // Round 2 signature moves: a stored wind-up lands now on the tiles it marked; otherwise maybe start one
   if (!opts.competitive) {
     const moveCtx = { enemy, floor, hero, rng, events, cb, dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId };
@@ -624,6 +643,21 @@ export function runEnemyTurn(
 
   // Fleeing behavior (Terror, cowardice, or Scorpio kiting)
   if (enemy.aiState === 'fleeing') {
+    // a frightened (not terrified) foe runs somewhere that makes sense: to a packmate it can rouse, or into the dark
+    if (!opts.competitive && !hasStatus(enemy.statuses, 'terror')) {
+      const refuge = refugeFor(enemy, floor, hero);
+      if (refuge) {
+        if (refuge.kind === 'ally' && chebyshev(enemy.x, enemy.y, refuge.x, refuge.y) <= 2) {
+          const woke = cryForHelp(enemy, floor, hero);
+          if (woke.length) {
+            cb.addLog(`${enemy.name} shrieks for help, and ${woke.length === 1 ? woke[0].name : `${woke.length} others`} stir!`, 'danger');
+            events.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'alert', x: enemy.x, y: enemy.y });
+          }
+        }
+        const step = refugeStep(enemy, floor, hero, refuge);
+        if (step) return stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb);
+      }
+    }
     return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
   }
 
@@ -1253,6 +1287,8 @@ function runPositionalRole(
 }
 
 /** Planned patrol walks, kept between turns (not saved: a reload simply plans again). */
+/** Stalkers currently holding back (so the log says once when they start and once when they commit). */
+const stalkingNow = new WeakSet<Enemy>();
 const patrolPaths = new WeakMap<Enemy, { gx: number; gy: number; path: { x: number; y: number }[] }>();
 
 /**
@@ -1501,7 +1537,7 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
 }
 
 /** What a foe means to do next, for the board pips and the inspect card (gameplay depth phase 1). */
-export type EnemyIntentKind = 'ally' | 'stunned' | 'recover' | 'sleep' | 'flee' | 'charge' | 'windup' | 'melee' | 'ranged' | 'pull' | 'search' | 'hunt' | 'wander';
+export type EnemyIntentKind = 'ally' | 'stunned' | 'recover' | 'sleep' | 'flee' | 'charge' | 'windup' | 'melee' | 'ranged' | 'pull' | 'search' | 'hunt' | 'wander' | 'stalk';
 
 export interface EnemyIntent {
   kind: EnemyIntentKind;
@@ -1544,6 +1580,7 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
   if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
+  if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };
   if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
   if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
   if (enemy.aiState === 'investigating') return { kind: 'search', label: '❓ Investigating noise' };

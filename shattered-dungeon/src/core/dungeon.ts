@@ -1,3 +1,4 @@
+import { placeRoomTemplate } from './roomTemplates';
 import {
   DIRS_4,
   TileType,
@@ -2077,6 +2078,9 @@ function generateStandardFloor(
     if (room) sealChallengeRoom(ch, room, { tiles, width, height, rooms, entrance, exit, groundItems });
   }
 
+  // Dungeon identity round: now and then one plain room gets a handcrafted layout (own seeded stream, placed last)
+  const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId });
+
   return {
     depth,
     region,
@@ -2106,6 +2110,7 @@ function generateStandardFloor(
     ambushes: variety.ambushes,
     encounters: variety.encounters,
     rituals: variety.rituals,
+    vignettes: vignette ? [vignette] : [],
     seed: 0,
   };
 }

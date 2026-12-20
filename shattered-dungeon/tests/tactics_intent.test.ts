@@ -90,7 +90,11 @@ describe('intent', () => {
     expect(getEnemyIntent(g, floor, hero).kind).toBe('melee');
     expect(getEnemyIntentLabel(g, floor, hero)).toBe(getEnemyIntent(g, floor, hero).label);
     g.x = cx + 4;
+    // a hound is a stalker (foeTactics.ts): it hangs back from a strong, bright torch, and hunts once the flame is low
+    expect(getEnemyIntent(g, floor, hero).kind).toBe('stalk');
+    hero.torchStance = 'low';
     expect(getEnemyIntent(g, floor, hero).kind).toBe('hunt');
+    hero.torchStance = 'bright';
     g.aiState = 'sleeping';
     expect(getEnemyIntent(g, floor, hero).kind).toBe('sleep');
     g.aiState = 'hunting';

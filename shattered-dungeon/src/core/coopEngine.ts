@@ -94,6 +94,8 @@ import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
+import { conductShock, flashDamage, type ShockCtx } from './elements';
+import { hearOmen } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
 import {
   adjacentOpenTile,
@@ -2997,6 +2999,10 @@ export class CoopEngine {
               this.pvpDamage(hero, near, Math.max(1, Math.round(dmg * 0.6)), false);
             }
             this.events.emit({ type: 'lightning_arc', points: arcPoints, color: '#38bdf8' });
+            if (!this.state.match) {
+              const arced = floor.enemies.filter((o) => o.id === tEnemy.id || (!o.isAlly && chebyshev(o.x, o.y, tEnemy.x, tEnemy.y) <= 2)).map((o) => o.id);
+              conductShock(this.shockCtx(hero), tEnemy.x, tEnemy.y, dmg, arced);
+            }
           } else if (effectKind === 'wand_blast_wave') {
             const kdx = Math.sign(tEnemy.x - hero.x);
             const kdy = Math.sign(tEnemy.y - hero.y);
@@ -3654,6 +3660,8 @@ export class CoopEngine {
               this.damageEnemy(other, arcDamage, hero, false);
             }
           }
+          const arced = floor.enemies.filter((o) => o.id === enemy.id || chebyshev(o.x, o.y, enemy.x, enemy.y) <= 2).map((o) => o.id);
+          conductShock(this.shockCtx(hero), enemy.x, enemy.y, Math.round(finalDmg * 0.5), arced);
         }
         if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
         if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
@@ -4648,6 +4656,18 @@ export class CoopEngine {
     this.addLog(`🏆 ${reason}`, 'boss');
   }
 
+  /** Context for element reactions (elements.ts): the caster can jolt themself; teammates are spared. */
+  private shockCtx(caster: CoopHero): ShockCtx {
+    return {
+      floor: this.getFloor(),
+      heroes: [caster],
+      events: this.events,
+      damageHero: (h, amount, source) => this.damageHero(h as CoopHero, amount, source),
+      damageEnemy: (e, amount) => this.damageEnemy(e, amount, caster, false),
+      addLog: (text, tone) => this.addLog(text, tone ?? 'info'),
+    };
+  }
+
   private damageHero(hero: CoopHero, amount: number, source: string, attackerId?: string): void {
     if (amount <= 0 || hero.dead || hero.downed) return;
     if (this.state.match) {
@@ -4813,6 +4833,7 @@ export class CoopEngine {
     const floor = this.getFloor();
     if (this.state.match?.mode === 'relic_rush' && this.state.match.winnerTeam === null) this.tickRelicRush(worldTurn);
     if (this.state.match?.flame && this.state.match.winnerTeam === null) this.tickLastFlame(worldTurn);
+    let omenHeard = false;
     for (const hid of this.state.heroOrder) {
       const h = this.state.heroes[hid];
       if (!h || h.dead) continue;
@@ -4854,6 +4875,15 @@ export class CoopEngine {
         else if (warn === 'gutter') {
           this.addLog(`⚠️ ${h.playerName}'s torch gutters out! Their wounds stop mending in the dark.`, 'danger');
           this.recomputeAllFOV();
+        }
+        // Omens in the dark (darkOmens.ts): one per world turn for the party, heard by a human player
+        if (!omenHeard && !h.isBot) {
+          const omen = hearOmen(floor, h, worldTurn, h.playerName);
+          if (omen) {
+            omenHeard = true;
+            this.addLog(omen.text, omen.enemyId ? 'danger' : 'info');
+            if (omen.kind) this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
+          }
         }
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills
         const hungerWarn = tickHunger(h);
@@ -4921,8 +4951,14 @@ export class CoopEngine {
     const alive = this.getAliveHeroes();
     const lead = alive[0];
     if (lead) {
-      tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));
+      const flashed = tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));
       igniteBurningBarrels(this.barrelCtx(lead));
+      if (flashed.length) {
+        for (let i = 1; i < alive.length; i++) {
+          const mate = alive[i];
+          if (!mate.dead && !mate.downed && flashed.some((p) => p.x === mate.x && p.y === mate.y)) this.damageHero(mate, flashDamage(floor.depth), 'gas flash');
+        }
+      }
       // Apply tile hazards (fire, lava, toxic gas) to all OTHER living party members too!
       for (let i = 1; i < alive.length && this.state.status === 'playing'; i++) {
         const mate = alive[i];

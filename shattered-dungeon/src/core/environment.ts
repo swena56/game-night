@@ -4,6 +4,7 @@ import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { getArmorTrait } from './content';
+import { combustGas, flashDamage, freezeWater } from './elements';
 
 export interface EnvDamageCallback {
   damageHero: (amount: number, source: string) => void;
@@ -22,7 +23,7 @@ export function tickEnvironment(
   rng: SeededRNG,
   events: EventBus,
   cb: EnvDamageCallback
-): void {
+): { x: number; y: number }[] {
   const { width, height, tiles } = floor;
   const newFires: number[] = [];
   const nextToxic = new Float32Array(tiles.length);
@@ -96,6 +97,18 @@ export function tickEnvironment(
     tiles[i].toxicGas = nextToxic[i] > 0.35 ? Math.min(10, nextToxic[i]) : 0;
   }
 
+  // Element reactions: a flame touching a toxic cloud burns it off in one flash (elements.ts)
+  const flashed = combustGas(floor, events);
+  if (flashed.length) {
+    const burst = flashDamage(floor.depth);
+    const onFlash = (x: number, y: number) => flashed.some((p) => p.x === x && p.y === y);
+    cb.addLog('🔥 The gas catches! The whole cloud goes up in a flash!', 'danger');
+    if (onFlash(hero.x, hero.y) && hero.hp > 0) cb.damageHero(burst, 'gas flash');
+    for (const e of [...floor.enemies]) {
+      if (e.hp > 0 && onFlash(e.x, e.y)) cb.damageEnemy(e, burst, 'gas flash');
+    }
+  }
+
   // Apply tile hazards to Hero (Fire, Lava, Toxic Gas)
   const heroCell = getTile(floor, hero.x, hero.y);
   if (heroCell) {
@@ -146,6 +159,7 @@ export function tickEnvironment(
       cb.damageEnemy(enemy, dmg, 'toxic gas');
     }
   }
+  return flashed;
 }
 
 export function triggerTrap(
@@ -258,6 +272,7 @@ export function frostBurst(
       }
     }
   }
+  freezeWater(floor, cx, cy, radius, [hero, ...otherHeroes], events);
   events.emit({ type: 'explosion', x: cx, y: cy, radius, color: '#38bdf8' });
 }
 

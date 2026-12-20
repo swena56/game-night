@@ -636,12 +636,12 @@ export class DungeonAudio {
   private lastVoiceAt = 0;
 
   /** A short creature voice as it attacks (rate-limited so a pack doesn't become a choir). */
-  public playCreature(kind: string, pan = 0, delay = 0): void {
+  public playCreature(kind: string, pan = 0, delay = 0, gain = 1): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     if (ctx.currentTime - this.lastVoiceAt < 0.6) return;
     this.lastVoiceAt = ctx.currentTime;
-    const v = this.settings.sfxVolume * 0.8;
+    const v = this.settings.sfxVolume * 0.8 * gain;
     const at = ctx.currentTime + Math.max(0, delay);
     const out = this.panOut(ctx, pan);
     const voice = /rat|bat|swarm/.test(kind)

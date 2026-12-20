@@ -274,6 +274,20 @@ export const RULES_REFERENCE: RuleEntry[] = [
     keywords: ['torch', 'oil', 'light', 'dark', 'hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
   },
   {
+    id: 'elements',
+    category: 'Combat',
+    title: 'Elements & Terrain',
+    body: 'Lightning on a wet target runs through the whole pool and jolts everyone standing in it, you included. Flame touching a toxic cloud burns it off in one flash that hurts everyone inside. Frost over water freezes whoever is wading there in place for two turns. Water puts out burning, and frost puts out fire.',
+    keywords: ['element', 'water', 'lightning', 'shock', 'fire', 'gas', 'frost', 'ice', 'freeze', 'terrain'],
+  },
+  {
+    id: 'dark',
+    category: 'Exploration',
+    title: 'Sounds in the Dark & Stalkers',
+    body: 'Now and then you hear a foe you cannot see: the log names the sound and its direction. Every sound is a real, awake foe; sleeping ones make none. The weaker your flame, the more you hear. Hounds, gilded ghouls and shade fencers stalk: they hang back from a strong hero with a bright torch and pounce when the flame is low, you are hurt, or another foe is on you. Frightened foes run to wake their packmates, or into the dark.',
+    keywords: ['sound', 'hear', 'dark', 'stalk', 'stalker', 'flee', 'omen', 'torch'],
+  },
+  {
     id: 'coop',
     category: 'Co-op',
     title: 'Co-op Revive, Pings & Handoffs',

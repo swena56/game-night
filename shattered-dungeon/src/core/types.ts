@@ -483,6 +483,8 @@ export interface RoomRect {
   feature?: RoomFeature;
   /** Phase 4: an unlit chamber (no torches; its sconces start cold). */
   dark?: boolean;
+  /** Dungeon identity round: a handcrafted layout stamped into this room (roomTemplates.ts). */
+  template?: string;
   kind:
     | 'entrance'
     | 'exit'
@@ -552,6 +554,8 @@ export interface DungeonFloor {
   eclipse?: boolean;
   /** Round 2 set pieces on this floor (the clue shows the first time the room comes into view). */
   encounters?: { id: string; roomId: number; clued: boolean }[];
+  /** Dungeon identity round: handcrafted rooms on this floor, with the line read when each first comes into view. */
+  vignettes?: { roomId: number; templateId: string; lore: string; clued: boolean; x: number; y: number }[];
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
   rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   seed: number;
@@ -780,6 +784,8 @@ export type SimEvent = (
   | { type: 'enemy_alert'; enemyId: string; state: 'alert' | 'lost'; x: number; y: number }
   | { type: 'zap_fx'; wandKind: string; fromX: number; fromY: number; toX: number; toY: number; color: string }
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
+  /** Omens in the dark (darkOmens.ts): an unseen foe is heard from (x, y). */
+  | { type: 'distant_sound'; x: number; y: number; kind: EnemyKind }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string }
   | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }

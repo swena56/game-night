@@ -247,6 +247,25 @@ export function afterHeroStep(ctx: DelveCtx): void {
     const def = ENCOUNTER_DEFS.find((d) => d.id === enc.id);
     if (def && floor.enemies.some((e) => e.encounterId === enc.id && e.hp > 0)) ctx.log(`${def.icon} ${def.clue}`, 'danger');
   }
+  // Handcrafted rooms: read the room's line the first time it comes into view
+  for (const v of floor.vignettes ?? []) {
+    if (v.clued) continue;
+    const room = floor.rooms[v.roomId];
+    if (!room) continue;
+    let seen = false;
+    for (let y = room.y; y < room.y + room.h && !seen; y++) {
+      for (let x = room.x; x < room.x + room.w; x++) {
+        const t = floor.tiles[y * floor.width + x];
+        if (t && t.roomId === v.roomId && t.visible) {
+          seen = true;
+          break;
+        }
+      }
+    }
+    if (!seen) continue;
+    v.clued = true;
+    ctx.log(`📜 ${v.lore}`, 'info');
+  }
   // light-shy foes caught in firelight fight badly
   if (floor.sconces?.some((s) => s.lit)) {
     const lit = litTiles(floor);

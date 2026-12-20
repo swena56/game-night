@@ -6,6 +6,7 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { sharePool } from '../core/elements';
 import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
@@ -35,6 +36,28 @@ export interface RunResult {
   stuck: boolean;
   picked: Record<string, number>;
   used: Record<string, number>;
+  /** Dungeon identity round: one row per floor left (or died on), for the expedition report. */
+  floors?: FloorStat[];
+}
+
+/** What one floor cost and gave (scripts/expedition.ts rolls these up per depth). */
+export interface FloorStat {
+  depth: number;
+  turns: number;
+  damageTaken: number;
+  /** healing draughts drunk on this floor */
+  heals: number;
+  /** torch fuel burned on this floor (turns of bright flame) */
+  oilBurned: number;
+  /** lamp oil refills used on this floor */
+  refills: number;
+  /** pack items carried when leaving (stacks count once) */
+  inventory: number;
+  /** weapon + armor gear score when leaving */
+  gear: number;
+  hpPct: number;
+  level: number;
+  died: boolean;
 }
 
 export interface BotOptions {
@@ -157,6 +180,29 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
 
   let floorStart = 0;
   let depthNow = 1;
+  const floors: FloorStat[] = [];
+  let lastFuel = torchFuel(eng.state.hero);
+  let fs = { dmg0: eng.state.hero.damageTaken, oil: 0, heals0: 0, refills0: 0 };
+  const countUsed = (pred: (t: string) => boolean) => Object.entries(used).reduce((n, [t, k]) => n + (pred(t) ? k : 0), 0);
+  const closeFloor = (died: boolean) => {
+    const h = eng.state.hero;
+    const heals = countUsed((t) => t === 'potion_healing');
+    const refills = countUsed((t) => t.startsWith('oil_flask'));
+    floors.push({
+      depth: depthNow,
+      turns: eng.state.turn - floorStart,
+      damageTaken: h.damageTaken - fs.dmg0,
+      heals: heals - fs.heals0,
+      oilBurned: Math.round(fs.oil),
+      refills: refills - fs.refills0,
+      inventory: h.inventory.length,
+      gear: Math.round((h.equipment.weapon ? gearScore(h.equipment.weapon, h.strength) : 0) + (h.equipment.armor ? gearScore(h.equipment.armor, h.strength) : 0)),
+      hpPct: +(Math.max(0, h.hp) / Math.max(1, h.maxHp)).toFixed(2),
+      level: h.level,
+      died,
+    });
+    fs = { dmg0: h.damageTaken, oil: 0, heals0: heals, refills0: refills };
+  };
   let stuck = false;
   let idle = 0;
   let searched = new Set<number>();
@@ -178,7 +224,12 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
       const spare = leastUseful(hero, eng.evalCtx);
       if (spare) eng.swapGroundItem(g.id, spare.id, 'salvage');
     }
+    // expedition report: per-step oil burn, and a row when the floor changes
+    const fuelNow = torchFuel(hero);
+    if (fuelNow < lastFuel) fs.oil += lastFuel - fuelNow;
+    lastFuel = fuelNow;
     if (floor.depth !== depthNow) {
+      closeFloor(false);
       depthNow = floor.depth;
       chase = null;
       floorStart = eng.state.turn;
@@ -381,7 +432,13 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
           ...(hero.equipment.weapon?.templateId === 'mages_staff' && (hero.equipment.weapon.charges ?? 0) > 0 ? [hero.equipment.weapon] : []),
         ];
         // never Fireblast a foe close enough for its 3x3 blaze to catch you
-        const attackWand = wands.find((w) => ATTACK_WANDS.has(w.templateId) && !(w.templateId === 'wand_fireblast' && dist <= 2));
+        // and never Lightning a foe in the pool you are wading in (elements.ts: the charge comes back through the water)
+        const attackWand = wands.find(
+          (w) =>
+            ATTACK_WANDS.has(w.templateId) &&
+            !(w.templateId === 'wand_fireblast' && dist <= 2) &&
+            !(w.templateId === 'wand_lightning' && sharePool(floor, hero.x, hero.y, near.x, near.y))
+        );
         if (attackWand && zap(attackWand, near.x, near.y)) continue;
         const ward = wands.find((w) => w.templateId === 'wand_warding');
         // one ward at a time: re-zapping a standing ward only extends it, and a ward in a corridor blocks the way on
@@ -525,6 +582,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     }
   }
 
+  closeFloor(eng.state.status === 'dead');
   const st = eng.state;
   if (opts.trace) console.log(st.log.slice(-25).map((l) => l.text).join('\n'));
   return {
@@ -539,6 +597,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     stuck,
     picked,
     used,
+    floors,
   };
 }
 
