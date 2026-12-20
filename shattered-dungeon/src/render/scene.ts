@@ -11,13 +11,14 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { bresenhamLine, isOpaque, isPassable } from '../core/fov';
+import { bresenhamLine, isOpaque, isPassable, shadowcastTiles } from '../core/fov';
 import { bakeVisibleTorches, releaseHiddenTorchLights, torchHeat, torchLightKey } from './torchLighting';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
 import { computeEnemyTelegraphs, getEnemyIntent, type EnemyIntentKind } from '../core/ai';
-import { effectiveStance, isGuttering } from '../core/light';
+import { effectiveStance, isGuttering, TORCH_DIM, torchFuel } from '../core/light';
+import { torchFrame, type TorchFrameState } from './torchLighting';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
@@ -25,6 +26,7 @@ import { createWaterMaterial, lappingFoam } from './waterMaterial';
 import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedWaterDepth } from './waterVisibility';
 import { GpuTimer } from './gpuTimer';
 import { PointLightOcclusion } from './pointLightOcclusion';
+import { createVisionField, memoryTint, setVisionTargets, stepVisionField, type VisionField } from './visionField';
 import { MetalReflections } from './environmentReflections';
 import { applyModelLod, LOD_PIXELS, pixelsPerUnitAt } from './modelLod';
 import { summarizeFrames, type BenchmarkResult } from './benchmark';
@@ -380,6 +382,9 @@ export class DungeonRenderer {
   private lightOcclusion!: PointLightOcclusion;
   /** Phase 7: floor/water light (fog of war, torch pools, light leak) as a smooth per-tile lightmap, not stepped instance colours. */
   private tileLight: TileLightmap | null = null;
+  /** Sight + memory as one smooth per-tile field every lit material reads (visionField.ts); null = old instance-colour fog. */
+  private vision: VisionField | null = null;
+  private visionInstant = true;
   private wallOcclusion: WallOcclusion | null = null;
   private wallOcclusionUniforms = { uWallOcclusion: { value: null as THREE.Texture | null }, uWallOcclusionStrength: { value: 0.42 } };
   private tileLightUniforms = { uTileLight: { value: null as THREE.Texture | null }, uTileSize: { value: new THREE.Vector2(1, 1) } };
@@ -454,6 +459,16 @@ export class DungeonRenderer {
   private heroLight: THREE.PointLight;
   /** Eased 0..1 share of the hero's torchlight for the current stance (phase 2). */
   private torchGlow = 1;
+  /** Torch burn-out state (torchLighting.ts torchFrame): sputter timeline, ember/smoke timers, who it belongs to. */
+  private torchState: TorchFrameState = { glow: 1, outTimer: 0, wasOut: false, emberAcc: 0, smokeAcc: 0, heroId: '' };
+  /** Region ambient as built; the cool dark fill is mixed in from these each frame. */
+  private hemiBase = { sky: new THREE.Color(0x8d9aa6), ground: new THREE.Color(0x352e27), intensity: 0.92 };
+  private static readonly DARK_SKY = new THREE.Color(0x4d6aa8);
+  private static readonly DARK_GROUND = new THREE.Color(0x1b2233);
+  private static readonly TORCH_WARM = new THREE.Color(0xff9430);
+  private static readonly TORCH_EMBER = new THREE.Color(0xff5418);
+  private static readonly BOUNCE_WARM = new THREE.Color(0xd8834a);
+  private static readonly BOUNCE_COOL = new THREE.Color(0x7f97cc);
   /** Torchlight reflected off the flagstones: a low, soft warm fill that lifts wall bases and undersides near the hero. */
   private bounceLight: THREE.PointLight;
   private static readonly HERO_LIGHT_RANGE = 9.5;
@@ -2851,6 +2866,9 @@ export class DungeonRenderer {
     const surf = DungeonRenderer.REGION_SURFACE[floor.region] ?? DungeonRenderer.REGION_SURFACE.sewers;
     this.memoryLift = surf.memoryLift ?? 1;
     this.hemiLight.intensity = surf.hemi ?? 0.92;
+    this.hemiBase.sky.copy(this.hemiLight.color);
+    this.hemiBase.ground.copy(this.hemiLight.groundColor);
+    this.hemiBase.intensity = this.hemiLight.intensity;
     const wallGeo = new THREE.BoxGeometry(1.005, 1.12, 1.005);
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
@@ -3058,6 +3076,10 @@ export class DungeonRenderer {
     this.wallOcclusion = createWallOcclusion(floor.width, floor.height);
     this.wallOcclusionUniforms.uWallOcclusion.value = this.wallOcclusion.texture;
     this.tileLight = createTileLightmap(floor.width, floor.height);
+    this.vision?.texture.dispose();
+    this.vision = createVisionField(floor.width, floor.height);
+    this.visionInstant = true;
+    this.lightOcclusion.setVision(this.vision.texture, memoryTint(this.memoryLift), this.scene.background instanceof THREE.Color ? this.scene.background : undefined);
     this.tileLightUniforms.uTileLight.value = this.tileLight.texture;
     this.tileLightUniforms.uTileSize.value.set(floor.width, floor.height);
     for (let v = 0; v < variantCount; v++) {
@@ -3547,7 +3569,7 @@ export class DungeonRenderer {
   }
 
   private leakShade(floor: DungeonFloor, idx: number, x: number, y: number, heroX: number, heroY: number): number {
-    if (floor.tiles[idx].visible) return 1;
+    if (floor.tiles[idx].visible || this.vision) return 1;
     let shade = 1;
     const heroReach = DungeonRenderer.HERO_LIGHT_RANGE + DungeonRenderer.HERO_LIGHT_OFFSET;
     const dh = Math.hypot(x - heroX, y - heroY);
@@ -3576,6 +3598,54 @@ export class DungeonRenderer {
     this.tmpColor.setRGB(this.tmpColor.r / Math.max(a.r, 1e-3), this.tmpColor.g / Math.max(a.g, 1e-3), this.tmpColor.b / Math.max(a.b, 1e-3));
     writeTileLight(this.tileLight, idx, this.tmpColor, depth);
     inst.setColorAt(i, a);
+  }
+
+  /** Explored tiles in a clear line from the hero, through ground this viewer knows is open (no radius limit). */
+  private torchSightLine = new Set<number>();
+  private updateTorchSightLine(floor: DungeonFloor): void {
+    const hero = this.engine.state.hero;
+    const topo = this.visualTopology;
+    if (topo.length === floor.tiles.length) observeVisualTopology(floor, topo);
+    this.torchSightLine = this.torchLights.length && topo.length === floor.tiles.length
+      ? shadowcastTiles(floor, hero.x, hero.y, 14, (_cell, x, y) => topo[y * floor.width + x] !== 1)
+      : new Set<number>();
+  }
+
+  /**
+   * A burning wall torch is a point of fire you can see from across a dark room, even when your own flame is out
+   * (sight 2): it shows when its wall is explored and in a clear line of sight. It is static scenery, so this
+   * reveals nothing new; its pooled light only reaches ground this viewer already knows (topology-masked), and the
+   * vision field keeps that ground looking remembered, so no foe or unexplored tile is shown by it.
+   */
+  private torchFlameSeen(floor: DungeonFloor, t: { x: number; y: number }): boolean {
+    const idx = t.y * floor.width + t.x;
+    const cell = floor.tiles[idx];
+    if (!cell?.explored) return false;
+    return cell.visible || (this.vision !== null && this.visualTileTypes[idx] !== 0 && this.torchSightLine.has(idx));
+  }
+
+  /**
+   * With the vision field on, every surface keeps its seen colour and the shader decides how much of it shows
+   * (seen / remembered / unknown), so the fog never darkens twice. Without it (headless) the old split stays.
+   */
+  private seenLook(visible: boolean): boolean {
+    return visible || this.vision !== null;
+  }
+
+  /** Sight and memory targets for this viewer; the hero, visible foes and loot stay fully readable in the dark. */
+  private updateVisionTargets(floor: DungeonFloor, viewerChanged: boolean): void {
+    const field = this.vision;
+    if (!field || field.width !== floor.width || field.height !== floor.height) return;
+    const focus: number[] = [];
+    const at = (x: number, y: number) => { if (x >= 0 && y >= 0 && x < floor.width && y < floor.height) focus.push(y * floor.width + x); };
+    const hero = this.engine.state.hero;
+    at(hero.x, hero.y);
+    for (const e of floor.enemies) if (e.hp > 0) at(e.x, e.y);
+    for (const g of floor.groundItems ?? []) at(g.x, g.y);
+    for (const c of floor.chests ?? []) at(c.x, c.y);
+    for (const vis of this.allyVisuals.values()) if (vis.root.visible) at(Math.round(vis.root.position.x), Math.round(vis.root.position.z));
+    setVisionTargets(field, floor, this.visualTopology, focus, this.visionInstant || viewerChanged);
+    this.visionInstant = false;
   }
 
   /** Warm the colour by the baked torch light on this tile so torch pools glow amber against cool ambient shadows. */
@@ -3722,15 +3792,15 @@ export class DungeonRenderer {
 
     // Clear unseen sources before computing any remembered-tile shading: even a temporary dim patch can
     // disclose the position of a source that just left this player's field of view.
-    for (const torch of this.torchLights) {
-      torch.flame.visible = Boolean(floor.tiles[torch.y * floor.width + torch.x]?.visible);
-    }
+    this.updateTorchSightLine(floor);
+    for (const torch of this.torchLights) torch.flame.visible = this.torchFlameSeen(floor, torch);
     if (releaseHiddenTorchLights(this.torchPool, this.torchLights, this.torchWanted)) this.torchPoolTimer = 0;
 
     // Camera forward vector in XZ for foreground wall occlusion test
     const camDirX = -Math.sin(this.camYaw);
     const camDirZ = -Math.cos(this.camYaw);
     this.rebakeTorchLight(floor);
+    this.updateVisionTargets(floor, viewerChanged);
     if (this.wallOcclusion && this.wallOcclusionUniforms.uWallOcclusionStrength.value > 0) updateWallOcclusion(this.wallOcclusion, floor, this.visualTopology);
 
     if (this.wallCutNow.length !== this.wallCoords.length) this.wallCutNow = new Uint8Array(this.wallCoords.length);
@@ -3760,13 +3830,13 @@ export class DungeonRenderer {
 
         this.placeWall(i, hScale);
 
-        if (cell.visible) {
+        if (this.seenLook(cell.visible)) {
           this.tmpColor.setHex(0xf5f5f2);
         } else {
           this.tmpColor.setHex(0x5d636c).multiplyScalar(this.memoryLift);
         }
         this.tmpColor.multiplyScalar(this.wallCoords[i].tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
-        this.applyTorchBake(idx, cell.visible);
+        this.applyTorchBake(idx, this.seenLook(cell.visible));
         this.wallInst.setColorAt(i, this.tmpColor);
         this.wallCapInst?.setColorAt(i, this.tmpColor);
       }
@@ -3805,10 +3875,11 @@ export class DungeonRenderer {
           this.tmpObj.updateMatrix();
           this.wallPillarCapInst.setMatrixAt(i, this.tmpObj.matrix);
         }
-        this.tmpColor.setHex(cell.visible ? 0xf5f5f2 : 0x5d636c);
-        if (!cell.visible) this.tmpColor.multiplyScalar(this.memoryLift);
+        const pillarSeen = this.seenLook(cell.visible);
+        this.tmpColor.setHex(pillarSeen ? 0xf5f5f2 : 0x5d636c);
+        if (!pillarSeen) this.tmpColor.multiplyScalar(this.memoryLift);
         this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
-        this.applyTorchBake(idx, cell.visible);
+        this.applyTorchBake(idx, pillarSeen);
         this.wallPillarInst.setColorAt(i, this.tmpColor);
         this.wallPillarCapInst?.setColorAt(i, this.tmpColor);
       }
@@ -3841,8 +3912,8 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.wallArchInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xf2f2ef : 0x5d636c);
-        this.applyTorchBake(idx, cell.visible);
+        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xf2f2ef : 0x5d636c);
+        this.applyTorchBake(idx, this.seenLook(cell.visible));
         this.wallArchInst.setColorAt(i, this.tmpColor);
       }
       this.wallArchInst.instanceMatrix.needsUpdate = true;
@@ -3866,7 +3937,7 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.wallNicheInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xf0f0ed : 0x4f555d);
+        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xf0f0ed : 0x4f555d);
         this.wallNicheInst.setColorAt(i, this.tmpColor);
       }
       this.wallNicheInst.instanceMatrix.needsUpdate = true;
@@ -3897,22 +3968,23 @@ export class DungeonRenderer {
         inst.setMatrixAt(i, this.tmpObj.matrix);
 
         const rememberedType = this.visualTileTypes[idx] - 1;
+        const floorSeen = this.seenLook(cell.visible);
         if (rememberedType === TileType.Embers) {
-          this.tmpColor.setHex(cell.visible ? 0x8a5846 : 0x46312b);
+          this.tmpColor.setHex(floorSeen ? 0x8a5846 : 0x46312b);
           this.albedo.setHex(0x8a5846);
         } else if (rememberedType === TileType.Grass) {
-          this.tmpColor.setHex(cell.visible ? 0x6ea662 : 0x3f5b42);
+          this.tmpColor.setHex(floorSeen ? 0x6ea662 : 0x3f5b42);
           this.albedo.setHex(0x6ea662);
         } else if (rememberedType === TileType.Pedestal) {
-          this.tmpColor.setHex(cell.visible ? 0xe0c478 : 0x7c7050);
+          this.tmpColor.setHex(floorSeen ? 0xe0c478 : 0x7c7050);
           this.albedo.setHex(0xe0c478);
         } else {
-          this.tmpColor.setHex(cell.visible ? 0xeff0ee : 0x6a717b);
-          if (!cell.visible) this.tmpColor.multiplyScalar(this.memoryLift);
+          this.tmpColor.setHex(floorSeen ? 0xeff0ee : 0x6a717b);
+          if (!floorSeen) this.tmpColor.multiplyScalar(this.memoryLift);
           this.albedo.setHex(0xeff0ee);
         }
         this.tmpColor.multiplyScalar(tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
-        this.applyTorchBake(idx, cell.visible);
+        this.applyTorchBake(idx, floorSeen);
         this.albedo.multiplyScalar(tint);
         this.writeLight(idx, i, inst);
       }
@@ -3939,7 +4011,7 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xb4c5c4 : 0x4a595b);
+        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xb4c5c4 : 0x4a595b);
         this.albedo.setHex(0xb4c5c4);
         this.writeLight(idx, i, this.waterInst, this.waterDepthSeen[i]);
       }
@@ -3964,7 +4036,7 @@ export class DungeonRenderer {
         this.tmpObj.updateMatrix();
         this.lavaInst.setMatrixAt(i, this.tmpObj.matrix);
         // red channel = visibility for the magma shader: remembered lava stays recognisable, dim and unlit
-        this.tmpColor.setHex(cell.visible ? 0xffffff : 0x5e5e5e);
+        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xffffff : 0x5e5e5e);
         this.lavaInst.setColorAt(i, this.tmpColor);
       }
       this.lavaInst.instanceMatrix.needsUpdate = true;
@@ -4008,10 +4080,13 @@ export class DungeonRenderer {
         const item = d.items[i];
         const cell = floor.tiles[item.idx];
         const cut = item.cut ? item.cut.some((w) => this.wallCutNow[w] === 1) : false;
-        d.inst.setMatrixAt(i, cell?.explored && !cut ? item.m : this.hiddenMatrix);
-        if (item.col && cell?.explored) {
+        // scenery stands only on ground whose surface this viewer has actually seen (the same rule as the floor slab
+        // and wall under it): a mapped-but-unseen tile (Magic Mapping, a sensed exit) must not show props floating in the void
+        const surfaced = Boolean(cell?.explored) && this.visualTileTypes[item.idx] !== 0;
+        d.inst.setMatrixAt(i, surfaced && !cut ? item.m : this.hiddenMatrix);
+        if (item.col && surfaced) {
           // remembered props dim with the stone around them instead of staying lit
-          this.tmpColor.copy(item.col).multiplyScalar(cell.visible ? 1 : 0.5);
+          this.tmpColor.copy(item.col).multiplyScalar(this.seenLook(cell.visible) ? 1 : 0.5);
           d.inst.setColorAt(i, this.tmpColor);
           colDirty = true;
         }
@@ -4029,7 +4104,7 @@ export class DungeonRenderer {
         const shown = Boolean(cell?.explored) && terrainSurface((this.visualTileTypes[it.idx] || 0) - 1) === 8;
         inst.setMatrixAt(i, shown ? it.m : this.hiddenMatrix);
         // red: visibility (a remembered fissure keeps only a dull ember), green: heat, blue: atlas cell (unchanged)
-        if (shown) inst.setColorAt(i, this.tmpColor.setRGB(cell.visible ? 1 : 0.5, it.col.g, it.col.b));
+        if (shown) inst.setColorAt(i, this.tmpColor.setRGB(this.seenLook(cell.visible) ? 1 : 0.5, it.col.g, it.col.b));
       }
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -4042,11 +4117,11 @@ export class DungeonRenderer {
     const torchBloomCol = new THREE.Color(this.torchTint).multiplyScalar(0.22);
     this.torchLights.forEach((t) => {
       const cell = floor.tiles[t.y * floor.width + t.x];
-      const known = Boolean(cell?.explored);
+      const known = Boolean(cell?.explored) && this.visualTileTypes[t.y * floor.width + t.x] !== 0;
       t.stick.visible = known;
-      t.flame.visible = Boolean(cell?.visible);
+      t.flame.visible = this.torchFlameSeen(floor, t);
       if (known) {
-        if (cell.visible) {
+        if (t.flame.visible) {
           glow.push({ x: t.x - 0.04, y: 0.94, z: t.y, c: torchCoreCol, size: 1.55, flick: 1 });
           glow.push({ x: t.x - 0.04, y: 0.88, z: t.y, c: torchBloomCol, size: 3.1, flick: 0.65 });
         }
@@ -4073,7 +4148,7 @@ export class DungeonRenderer {
     // Candles, braziers and shrine idols in themed rooms: warm halos while in view, a faint ember when remembered
     for (const g of this.themeGlows) {
       const cell = floor.tiles[g.idx];
-      if (!cell?.explored) continue;
+      if (!cell?.explored || this.visualTileTypes[g.idx] === 0) continue;
       const c = new THREE.Color(g.color).multiplyScalar(cell.visible ? 0.5 : 0.12);
       glow.push({ x: g.x, y: g.y, z: g.z, c, size: cell.visible ? g.size : g.size * 0.6, flick: g.flick });
     }
@@ -4711,7 +4786,7 @@ export class DungeonRenderer {
       for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
         for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
           const i = y * floor.width + x;
-          if (floor.tiles[i]?.explored) explored = true;
+          if (floor.tiles[i]?.explored && this.visualTileTypes[i] !== 0) explored = true;
           if (floor.tiles[i]?.type === TileType.Floor && slots.length < SHOP_SLOTS) slots.push(i);
         }
       }
@@ -6089,19 +6164,46 @@ export class DungeonRenderer {
       1.68,
       hPos.z + Math.cos(this.camYaw) * DungeonRenderer.HERO_LIGHT_OFFSET
     );
-    const heroFlicker = this.reduceMotion
-      ? 0
-      : Math.sin(this.elapsed * 6.4) * 0.28 + Math.cos(this.elapsed * 11.7) * 0.14;
-    // the torch stance (gameplay depth phase 2) sets how much light the hero carries; ease toward it
+    // The torch (gameplay depth phase 2) sets how much light the hero carries. torchFrame eases between stances,
+    // sputters as the oil runs out, and plays the burn-out (a dying ember, then smoke) when it gutters.
     const h = this.engine.state.hero;
-    const st = effectiveStance(h);
-    const want = isGuttering(h) ? 0.12 : st === 'bright' ? 1 : st === 'low' ? 0.62 : 0.22;
-    this.torchGlow += (want - this.torchGlow) * Math.min(1, rawDt * 4);
-    this.heroLight.intensity = (7.6 + heroFlicker) * this.torchGlow;
+    const tf = torchFrame(this.torchState, {
+      heroId: h.id, stance: effectiveStance(h), guttering: isGuttering(h), fuel: torchFuel(h), dimAt: TORCH_DIM,
+      dt: rawDt, time: this.elapsed, reducedMotion: this.reduceMotion,
+    });
+    this.torchGlow = tf.glow;
+    const heroFlicker = tf.flicker;
+    const dark = tf.dark;
+    this.heroLight.intensity = Math.max(0, 7.6 + heroFlicker) * this.torchGlow * tf.sputter;
     this.heroLight.distance = (DungeonRenderer.HERO_LIGHT_RANGE + 1.0) * (0.45 + 0.55 * this.torchGlow);
-    // the bounce sits just above the floor under the lantern and breathes with it, a beat behind
+    // a dying flame reddens toward an ember
+    this.heroLight.color.copy(DungeonRenderer.TORCH_WARM).lerp(DungeonRenderer.TORCH_EMBER, Math.max(0, Math.min(1, (0.35 - this.torchGlow) / 0.3)));
+    // the bounce sits just above the floor under the lantern and breathes with it, a beat behind; in the dark it
+    // turns into a faint cool fill so the ground at your feet, foes beside you and what you can pick up stay readable
     this.bounceLight.position.set(hPos.x, 0.22, hPos.z);
-    this.bounceLight.intensity = (1.15 + heroFlicker * 0.12) * (0.35 + 0.65 * this.torchGlow);
+    this.bounceLight.color.copy(DungeonRenderer.BOUNCE_WARM).lerp(DungeonRenderer.BOUNCE_COOL, dark);
+    this.bounceLight.intensity = Math.max((1.15 + heroFlicker * 0.12) * (0.35 + 0.65 * this.torchGlow) * tf.sputter, 0.95 * dark);
+    // cool ambient once the flame is gone: the dark reads as blue night, not as black, unlit geometry
+    this.hemiLight.color.copy(this.hemiBase.sky).lerp(DungeonRenderer.DARK_SKY, dark * 0.65);
+    this.hemiLight.groundColor.copy(this.hemiBase.ground).lerp(DungeonRenderer.DARK_GROUND, dark * 0.5);
+    this.hemiLight.intensity = this.hemiBase.intensity * (1 + 0.35 * dark);
+    if (this.vision) stepVisionField(this.vision, rawDt, tf.visionFade);
+    // embers drift down from a starving flame; smoke curls off a dead wick
+    if (!this.reduceMotion && this.heroVisual.root.visible) {
+      const tx = hPos.x + Math.sin(this.camYaw) * 0.32 + Math.cos(this.camYaw) * 0.18;
+      const tz = hPos.z + Math.cos(this.camYaw) * 0.32 - Math.sin(this.camYaw) * 0.18;
+      for (let k = 0; k < tf.embers; k++) {
+        this.pool.emit(tx + (Math.random() - 0.5) * 0.12, 1.28, tz + (Math.random() - 0.5) * 0.12,
+          (Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.5, (Math.random() - 0.5) * 0.5,
+          Math.random() < 0.5 ? 0xff8a2a : 0xffc060, 0.045 + Math.random() * 0.03, 0.55 + Math.random() * 0.5, 1.4, { shape: 'spark' });
+      }
+      for (let k = 0; k < tf.smoke; k++) {
+        this.pool.emit(tx + (Math.random() - 0.5) * 0.08, 1.32, tz + (Math.random() - 0.5) * 0.08,
+          (Math.random() - 0.5) * 0.12, 0.35 + Math.random() * 0.25, (Math.random() - 0.5) * 0.12,
+          0x6e6a66, 0.12 + Math.random() * 0.06, 1.4 + Math.random() * 0.8, -0.05,
+          { opacity: 0.22 + 0.2 * Math.random(), turbulence: 0.16, sizeCurve: 'expand' });
+      }
+    }
     this.placeShadowLight(hPos.x, hPos.z);
 
     // Keep cool grazing rim light behind the hero relative to camera yaw so silhouettes always separate cleanly

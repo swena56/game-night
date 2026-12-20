@@ -44,7 +44,18 @@ export function maskAllows(mask: LightMask, tile: number, slot: number): boolean
   return Boolean(mask.data[tile * 4 + Math.floor(slot / 8)] & (1 << (slot % 8)));
 }
 
-interface OcclusionContext { scene: THREE.Scene; texture: THREE.Texture | null; size: THREE.Vector2 }
+/**
+ * Sight and memory (visionField.ts) ride on the same per-material patch: every lit surface drawn in the dungeon scene
+ * blends between its lit colour (seen), a faint cool memory of its albedo (explored) and the background (unknown).
+ */
+export interface VisionUniforms {
+  texture: THREE.Texture | null;
+  /** remembered-surface colour scale (memoryTint) */
+  memTint: THREE.Vector3;
+  /** what unexplored space dissolves into (the scene background) */
+  voidColor: THREE.Color;
+}
+interface OcclusionContext { scene: THREE.Scene; texture: THREE.Texture | null; size: THREE.Vector2; vision: VisionUniforms }
 const contexts = new WeakMap<THREE.WebGLRenderer, OcclusionContext>();
 const patched = new WeakMap<THREE.Material, {
   compile: THREE.Material['onBeforeCompile']; beforeRender: THREE.Material['onBeforeRender'];
@@ -65,11 +76,15 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
   const oldCompile = priorPatch && material.onBeforeCompile === priorPatch.compile ? priorPatch.originalCompile : material.onBeforeCompile;
   const oldRender = priorPatch && material.onBeforeRender === priorPatch.beforeRender ? priorPatch.originalRender : material.onBeforeRender;
   const currentKey = material.customProgramCacheKey();
-  const oldKey = priorPatch && currentKey === `${priorPatch.originalKey}|point-mask-v1` ? priorPatch.originalKey : currentKey;
+  const oldKey = priorPatch && currentKey === `${priorPatch.originalKey}|point-mask-v2` ? priorPatch.originalKey : currentKey;
   const uniforms = {
     uPointMask: { value: null as THREE.Texture | null },
     uPointMaskSize: { value: new THREE.Vector2(1, 1) },
     uPointMaskEnabled: { value: 0 },
+    uVision: { value: null as THREE.Texture | null },
+    uVisionEnabled: { value: 0 },
+    uMemTint: { value: new THREE.Vector3(0.16, 0.18, 0.21) },
+    uVoidColor: { value: new THREE.Color(0x0d131a) },
   };
   const bind = (currentRenderer: THREE.WebGLRenderer, currentScene: THREE.Scene) => {
     const context = contexts.get(currentRenderer);
@@ -77,6 +92,13 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
     uniforms.uPointMask.value = active ? context!.texture : null;
     if (active) uniforms.uPointMaskSize.value.copy(context!.size);
     uniforms.uPointMaskEnabled.value = active ? 1 : 0;
+    const vision = active ? context!.vision : null;
+    uniforms.uVision.value = vision?.texture ?? null;
+    uniforms.uVisionEnabled.value = vision?.texture ? 1 : 0;
+    if (vision?.texture) {
+      uniforms.uMemTint.value.copy(vision.memTint);
+      uniforms.uVoidColor.value.copy(vision.voidColor);
+    }
   };
   const compile: THREE.Material['onBeforeCompile'] = function (shader, glRenderer) {
     oldCompile.call(material, shader, glRenderer);
@@ -108,8 +130,26 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
           vec4 maskBits = texture2D(uPointMask, (tile + 0.5) / uPointMaskSize);
           float packed = (slot < 8.0 ? maskBits.r : maskBits.g) * 255.0;
           return mod(floor((packed + 0.5) / exp2(mod(slot, 8.0))), 2.0);
-        }`)
-      .replace('#include <lights_fragment_begin>', pointLights);
+        }
+        uniform sampler2D uVision;
+        uniform float uVisionEnabled;
+        uniform vec3 uMemTint;
+        uniform vec3 uVoidColor;`)
+      .replace('#include <lights_fragment_begin>', pointLights)
+      .replace('#include <opaque_fragment>', `if (uVisionEnabled > 0.5) {
+          // bilinear between tile centres, then eased, so sight and memory fade across tiles instead of stepping
+          vec2 visionField = texture2D(uVision, (vPointMaskWorld + 0.5) / uPointMaskSize).rg;
+          float visionSeen = smoothstep(0.0, 1.0, visionField.r);
+          float visionKnown = smoothstep(0.0, 1.0, visionField.g);
+          // memory is the surface's own albedo, desaturated and cool, plus a little of whatever light still lands
+          // there, so remembered halls read the same whichever lights happen to be near
+          float visionAlbedo = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float visionLit = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
+          vec3 visionMemory = uMemTint * (visionAlbedo + min(visionLit, 0.5) * 0.3);
+          outgoingLight = mix(visionMemory, outgoingLight, visionSeen);
+          outgoingLight = mix(uVoidColor, outgoingLight, visionKnown);
+        }
+        #include <opaque_fragment>`);
   };
   const beforeRender: THREE.Material['onBeforeRender'] = function (glRenderer, glScene, camera, geometry, object, group) {
     oldRender.call(material, glRenderer, glScene, camera, geometry, object, group);
@@ -117,7 +157,7 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
   };
   material.onBeforeCompile = compile;
   material.onBeforeRender = beforeRender;
-  material.customProgramCacheKey = () => `${oldKey}|point-mask-v1`;
+  material.customProgramCacheKey = () => `${oldKey}|point-mask-v2`;
   patched.set(material, { compile, beforeRender, originalCompile: oldCompile, originalRender: oldRender, originalKey: oldKey });
   bind(renderer, scene);
   material.needsUpdate = true;
@@ -132,7 +172,7 @@ export class PointLightOcclusion {
 
   /** onMaterial runs for every material drawn in this scene, before the mask patch (e.g. metal reflections). */
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, onMaterial?: (material: THREE.Material) => void) {
-    this.context = { scene, texture: null, size: new THREE.Vector2(1, 1) };
+    this.context = { scene, texture: null, size: new THREE.Vector2(1, 1), vision: { texture: null, memTint: new THREE.Vector3(0.16, 0.18, 0.21), voidColor: new THREE.Color(0x0d131a) } };
     contexts.set(renderer, this.context);
     this.originalRender = renderer.renderBufferDirect;
     const original = this.originalRender;
@@ -156,6 +196,13 @@ export class PointLightOcclusion {
     }
     this.key = key;
     fillLightMask(this.mask, floor, [hero, hero, ...slots], topology);
+  }
+
+  /** Hand the vision field (or null to switch it off) and its look to every patched material. */
+  setVision(texture: THREE.Texture | null, memTint?: THREE.Vector3, voidColor?: THREE.Color): void {
+    this.context.vision.texture = texture;
+    if (memTint) this.context.vision.memTint.copy(memTint);
+    if (voidColor) this.context.vision.voidColor.copy(voidColor);
   }
 
   dispose(): void {

@@ -2148,6 +2148,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             setToastMsg({ text: '🕯️ Your torch is burning low — pour lamp oil from your bag, or kindle a wall sconce.', tone: 'warn' });
             window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'warn' ? null : cur)), 3200);
           } else if (hStage === 'starving') {
+            audioRef.current?.playExtinguish();
             setToastMsg({ text: '⚠️ Your torch has guttered out — your wounds won\'t mend in the dark! Refuel now.', tone: 'danger' });
             window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'danger' ? null : cur)), 3600);
           }

@@ -706,6 +706,28 @@ export class DungeonAudio {
     }
   }
 
+  /**
+   * The torch gutters out: a wet hiss that falls away, a soft low gasp as the flame collapses, a last few crackles,
+   * then a faint cold draught. Synthesized like every other cue, no audio files.
+   */
+  public playExtinguish(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    const at = ctx.currentTime;
+    const out = this.panOut(ctx, pan);
+    // the gasp: a low, quick lowpass thump as the flame collapses
+    this.noiseBurst(ctx, { type: 'lowpass', freq: 520, sweepTo: 140, q: 0.9, gain: 0.11 * v, dur: 0.5, attack: 0.02, at, out });
+    // the hiss: bright noise falling away
+    this.noiseBurst(ctx, { type: 'highpass', freq: 5200, sweepTo: 1400, q: 0.6, gain: 0.05 * v, dur: 1.3, attack: 0.06, at: at + 0.04, out });
+    // a few dying crackles, further apart and quieter each time
+    for (let i = 0; i < 5; i++) {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 2200 + Math.random() * 2000, q: 3, gain: (0.035 - i * 0.006) * v, dur: 0.025, at: at + 0.12 + i * (0.12 + i * 0.05), out });
+    }
+    // the cold: a quiet draught that swells in after the flame is gone
+    this.noiseBurst(ctx, { type: 'bandpass', freq: 320, sweepTo: 520, q: 0.7, gain: 0.03 * v, dur: 2.4, attack: 0.9, at: at + 0.5, out });
+  }
+
   public playDoor(pan = 0): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;

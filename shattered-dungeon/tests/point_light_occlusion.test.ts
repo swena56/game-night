@@ -91,7 +91,7 @@ describe('point light masks', () => {
     expect(shader.vertexShader).toContain('instanceMatrix * pointMaskWorld');
     expect(shader.fragmentShader).toContain('pointMaskVisibility(float(UNROLLED_LOOP_INDEX))');
     expect(shader.uniforms.uPointMaskEnabled.value).toBe(1);
-    expect(material.customProgramCacheKey()).toBe('original|point-mask-v1');
+    expect(material.customProgramCacheKey()).toBe('original|point-mask-v2');
     material.onBeforeRender(renderer, other, new THREE.Camera(), new THREE.BufferGeometry(), new THREE.Mesh(), new THREE.Group());
     expect(oldRender).toHaveBeenCalledOnce();
     expect(shader.uniforms.uPointMaskEnabled.value).toBe(0);
@@ -106,7 +106,7 @@ describe('point light masks', () => {
     const updated = { uniforms: {}, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <lights_fragment_begin>' };
     material.onBeforeCompile(updated as never, renderer);
     expect(replacement).toHaveBeenCalledOnce();
-    expect(material.customProgramCacheKey()).toBe('updated-model|point-mask-v1');
+    expect(material.customProgramCacheKey()).toBe('updated-model|point-mask-v2');
     oldRender.mockClear();
     material.onBeforeRender(renderer, game, new THREE.Camera(), new THREE.BufferGeometry(), new THREE.Mesh(), new THREE.Group());
     expect(oldRender).toHaveBeenCalledOnce();
