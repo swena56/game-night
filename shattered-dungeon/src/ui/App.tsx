@@ -392,6 +392,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const journalTimerRef = useRef(0);
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger'; kind?: 'torch' } | null>(null);
+  // The 3D view is down and waiting for the browser to allow WebGL again (see waitForWebGL).
+  const [viewDown, setViewDown] = useState<{ retryAt: number; gaveUp: boolean } | null>(null);
+  const retryViewRef = useRef<(() => void) | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
   /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
   const [runEmbersEarned, setRunEmbersEarned] = useState<number | null>(null);
@@ -1294,8 +1297,76 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     // away and build a fresh one on the current engine. Three rebuilds a minute is the most we try.
     const rebuildTimes: number[] = [];
     let rebuildTimer = 0;
+    // WebGL refused outright (Chrome blocks a page for a while after its GPU reset, "Web page caused context loss and
+    // was blocked"): retrying at once only fails again, so wait with a growing back-off and show the paused overlay.
+    // These failures don't count towards the three-a-minute cap above, which is for views that build and then crash.
+    const BLOCKED_BACKOFF = [3, 5, 8, 12, 20, 30];
+    const BLOCKED_GIVE_UP_MS = 5 * 60000;
+    let blockedSince = 0;
+    let blockedAttempts = 0;
+    const webglAvailable = (): boolean => {
+      try {
+        const c = document.createElement('canvas');
+        const gl = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null;
+        if (!gl || gl.isContextLost()) return false;
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const waitForWebGL = () => {
+      if (!active) return;
+      const now = Date.now();
+      if (!blockedSince) blockedSince = now;
+      if (now - blockedSince > BLOCKED_GIVE_UP_MS) {
+        setViewDown({ retryAt: 0, gaveUp: true });
+        return;
+      }
+      const delay = BLOCKED_BACKOFF[Math.min(blockedAttempts, BLOCKED_BACKOFF.length - 1)] * 1000;
+      blockedAttempts++;
+      setViewDown({ retryAt: now + delay, gaveUp: false });
+      window.clearTimeout(rebuildTimer);
+      rebuildTimer = window.setTimeout(() => tryRebuild(true), delay);
+    };
+    retryViewRef.current = () => {
+      if (!active) return;
+      window.clearTimeout(rebuildTimer);
+      blockedSince = Date.now();
+      tryRebuild(true);
+    };
+    const tryRebuild = (lowGfx: boolean) => {
+      if (!active) return;
+      if (!webglAvailable()) {
+        waitForWebGL();
+        return;
+      }
+      try {
+        rendererRef.current?.dispose();
+      } catch (err) {
+        console.error('[torchworn] dispose of crashed renderer failed', err);
+      }
+      rendererRef.current = null;
+      // a stray canvas from a renderer that died half-built would sit on top of the new one
+      viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
+      try {
+        mountRenderer(engineRef.current ?? engine, lowGfx ? 'low' : undefined);
+      } catch (err) {
+        console.error('[torchworn] renderer rebuild failed', err);
+        waitForWebGL();
+        return;
+      }
+      const wasDown = blockedSince !== 0;
+      blockedSince = 0;
+      blockedAttempts = 0;
+      setViewDown(null);
+      setRendererGen((g) => g + 1);
+      setToastMsg({ text: wasDown ? '✅ 3D view is back.' : '✅ View rebuilt.', tone: 'warn' });
+      window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('✅') ? null : cur)), 2500);
+    };
     const onRenderCrash = () => {
       if (!active) return;
+      if (blockedSince) return; // already waiting for the browser to allow WebGL again
       const now = Date.now();
       while (rebuildTimes.length && now - rebuildTimes[0] > 60000) rebuildTimes.shift();
       if (rebuildTimes.length >= 3) {
@@ -1307,26 +1378,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (rebuildTimes.length >= 2) setPrefs((prev) => ({ ...prev, gfxQuality: 'low', graphicsOverrides: {} }));
       setToastMsg({ text: '🔧 The view hit a snag. Rebuilding it…', tone: 'warn' });
       window.clearTimeout(rebuildTimer);
-      rebuildTimer = window.setTimeout(() => {
-        if (!active) return;
-        try {
-          rendererRef.current?.dispose();
-        } catch (err) {
-          console.error('[torchworn] dispose of crashed renderer failed', err);
-        }
-        rendererRef.current = null;
-        // a stray canvas from a renderer that died half-built would sit on top of the new one
-        viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
-        try {
-          mountRenderer(engineRef.current ?? engine, rebuildTimes.length >= 2 ? 'low' : undefined);
-          setRendererGen((g) => g + 1);
-          setToastMsg({ text: '✅ View rebuilt.', tone: 'warn' });
-          window.setTimeout(() => setToastMsg((cur) => (cur?.text === '✅ View rebuilt.' ? null : cur)), 2500);
-        } catch (err) {
-          console.error('[torchworn] renderer rebuild failed', err);
-          onRenderCrash();
-        }
-      }, 400);
+      rebuildTimer = window.setTimeout(() => tryRebuild(rebuildTimes.length >= 2), 400);
     };
 
     const mountRenderer = (eng: GameEngine, quality?: 'low' | 'medium' | 'high') => {
@@ -1399,7 +1451,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       // A device may refuse a WebGL context at startup, just as it can lose one later.
       // Keep the engine and its cleanup alive while the normal bounded recovery retries.
       console.error('[torchworn] renderer initialization failed', err);
-      onRenderCrash();
+      waitForWebGL();
     }
     // dev hosts only: probes (headless render checks) reach the live engine and view
     if (isDebugHost()) {
@@ -1412,6 +1464,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       stopAutoWalk();
       active = false;
       window.clearTimeout(rebuildTimer);
+      retryViewRef.current = null;
       bindSoloEngineRef.current = null;
       unsubscribeEngine?.();
       rendererRef.current?.dispose();
@@ -2710,6 +2763,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {coopState && state?.status === 'playing' && coopClientRef.current && (
         <PartyAlerts alerts={coopState.alerts} myId={coopClientRef.current.playerId} />
       )}
+      {viewDown && <ViewDownOverlay down={viewDown} onRetry={() => retryViewRef.current?.()} />}
       {toastMsg && state?.status === 'playing' && (
         <div className={`spd-toast spd-toast-${toastMsg.tone}`} style={toastMsg.kind === 'torch' && hoverInfo?.enemyHp !== undefined ? { top: 'auto', bottom: 120 } : undefined}>
           {toastMsg.text}
@@ -4972,4 +5026,37 @@ function footSurface(eng: GameEngine, t: TileType | undefined): FootSurface {
   if (region === 'metropolis') return 'metal';
   if (region === 'caves') return 'gravel';
   return 'stone';
+}
+
+/** Shown while the browser refuses WebGL after a GPU reset: the run carries on underneath; the view comes back by itself. */
+function ViewDownOverlay({ down, onRetry }: { down: { retryAt: number; gaveUp: boolean }; onRetry: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, []);
+  const secs = Math.max(0, Math.ceil((down.retryAt - now) / 1000));
+  return (
+    <div className="spd-viewdown" role="alertdialog" aria-label="3D view paused">
+      <div className="spd-viewdown-card">
+        <strong>🕯️ 3D view paused</strong>
+        <p>
+          {down.gaveUp
+            ? 'The browser still won\'t start 3D graphics. Reload the page to carry on: your run is saved.'
+            : 'Your device\'s graphics chip reset and the browser paused 3D for a moment. Your run is safe.'}
+        </p>
+        {!down.gaveUp && <p className="spd-hint-line">{secs > 0 ? `Trying again in ${secs}s…` : 'Trying again…'}</p>}
+        <div className="spd-viewdown-actions">
+          {!down.gaveUp && (
+            <button className="spd-btn" onClick={onRetry}>
+              Try now
+            </button>
+          )}
+          <button className="spd-btn spd-btn-accent" onClick={() => window.location.reload()}>
+            Reload page
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }

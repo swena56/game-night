@@ -164,6 +164,40 @@
   animation: spdBleedPulse 1.3s ease-in-out infinite;
 }
 
+.spd-viewdown {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: radial-gradient(circle at 50% 45%, rgba(40, 28, 16, 0.85), rgba(6, 5, 4, 0.95));
+}
+.spd-viewdown-card {
+  max-width: 340px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: rgba(20, 16, 12, 0.96);
+  border: 1px solid rgba(255, 190, 110, 0.35);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.7);
+  text-align: center;
+  font-size: var(--spd-fs-md);
+}
+.spd-viewdown-card p {
+  margin: 10px 0;
+  line-height: 1.4;
+}
+.spd-viewdown-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 12px;
+}
+.spd-viewdown-actions .spd-btn {
+  min-height: 44px;
+  padding: 0 16px;
+}
 .spd-toast {
   position: absolute;
   top: 72px;
