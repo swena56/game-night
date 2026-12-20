@@ -32,6 +32,8 @@ export interface ConsumeCtx {
   /** True when some actor stands on the tile (teleport won't land there). */
   occupied: (x: number, y: number) => boolean;
   frostTargets?: readonly Hero[];
+  /** Challenge modifier: scales healing potion output (e.g. 0.6 for scarce_healing). */
+  healMult?: number;
   /** Competitive matches: no upgrade edges. */
   competitive?: boolean;
 }
@@ -52,7 +54,7 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   switch (item.templateId) {
     case 'potion_healing': {
       // round 2 relics: a Cinder Heart's potions heal 70%, a Thorned Vow's 25% less
-      const share = (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) * relicHealMult(hero);
+      const share = (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) * relicHealMult(hero) * (ctx.healMult ?? 1);
       const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, Math.round(hero.maxHp * share)));
       hero.hp += heal;
       for (const k of ['poison', 'bleeding', 'crippled', 'weakness'] as const) removeStatus(hero.statuses, k);

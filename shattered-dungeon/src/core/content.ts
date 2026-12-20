@@ -1,4 +1,4 @@
-import type { AIRole, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
+import type { AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -2612,6 +2612,71 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
       heroOwnsTemplate(h, 'wand_corruption') && (heroOwnsTemplate(h, 'ring_wealth') || h.subclass === 'warlock'),
     involvesItem: (i) => i.templateId === 'wand_corruption' || i.templateId === 'ring_wealth',
   },
+  {
+    id: 'aegis_reflector',
+    name: 'Aegis Reflector',
+    icon: '🛡️',
+    desc: 'Thorns/Briar-Forged Armor + Ring of Elements/Tenacity: +2 thorns retaliation & +12% evasion.',
+    matches: (h) =>
+      (h.equipment.armor?.glyph === 'thorns' || Boolean(h.equipment.armor?.affixes?.includes('thorned')) || Boolean(h.equipment.armor?.affixes?.includes('bulwark'))) &&
+      (heroOwnsTemplate(h, 'ring_elements') || heroOwnsTemplate(h, 'ring_tenacity')),
+    involvesItem: (i) =>
+      i.glyph === 'thorns' ||
+      Boolean(i.affixes?.includes('thorned')) ||
+      Boolean(i.affixes?.includes('bulwark')) ||
+      i.templateId === 'ring_elements' ||
+      i.templateId === 'ring_tenacity',
+  },
+  {
+    id: 'frostbite_execution',
+    name: 'Frostbite Shatter',
+    icon: '❄️',
+    desc: 'Frost/Chilling + Heavy Weapon (Axe/Mace): +30% shatter damage against chilled or rooted foes.',
+    matches: (h) =>
+      (heroOwnsTemplate(h, 'wand_frost') || heroHasWeaponEnchant(h, 'chilling')) &&
+      Boolean(
+        h.equipment.weapon &&
+          /axe|mace|hammer|cudgel/i.test(h.equipment.weapon.templateId)
+      ),
+    involvesItem: (i) =>
+      i.templateId === 'wand_frost' || i.enchant === 'chilling' || /axe|mace|hammer|cudgel/i.test(i.templateId),
+  },
+  {
+    id: 'ember_monk',
+    name: 'Whirlwind Tempo',
+    icon: '🌪️',
+    desc: 'Ring of Furor/Haste + Light Weapon (Dagger/Dirk/Spear/Sai): +12% dodge & +2 melee damage.',
+    matches: (h) =>
+      (heroOwnsTemplate(h, 'ring_furor') || heroOwnsTemplate(h, 'ring_haste')) &&
+      Boolean(h.equipment.weapon && /dagger|dirk|spear|sai/i.test(h.equipment.weapon.templateId)),
+    involvesItem: (i) =>
+      i.templateId === 'ring_furor' ||
+      i.templateId === 'ring_haste' ||
+      /dagger|dirk|spear|sai/i.test(i.templateId),
+  },
+  {
+    id: 'cursed_pact',
+    name: 'Dark Bargain',
+    icon: '🕯️',
+    desc: 'Equipped Cursed Gear + Ring of Wealth/Hexbinder: +15% damage while bearing a curse.',
+    matches: (h) =>
+      Boolean(
+        (h.equipment.weapon?.cursed || h.equipment.armor?.cursed || h.equipment.ring?.cursed) &&
+          (heroOwnsTemplate(h, 'ring_wealth') || h.subclass === 'warlock' || h.equipment.weapon?.affixes?.includes('bloodsong'))
+      ),
+    involvesItem: (i) => Boolean(i.cursed) || i.templateId === 'ring_wealth' || Boolean(i.affixes?.includes('bloodsong')),
+  },
+  {
+    id: 'torch_warden',
+    name: 'Pyrelight Conduit',
+    icon: '🔦',
+    desc: 'Fireblast/Blazing + Bright Torch: +2 damage on melee and wand hits while burning Bright.',
+    matches: (h) =>
+      (heroOwnsTemplate(h, 'wand_fireblast') || heroHasWeaponEnchant(h, 'blazing')) &&
+      h.torchStance === 'bright' &&
+      (h.torchFuel ?? 0) > 0,
+    involvesItem: (i) => i.templateId === 'wand_fireblast' || i.enchant === 'blazing',
+  },
 ];
 
 export function getActiveSynergiesForHero(hero: Hero): BuildSynergyDef[] {
@@ -2623,7 +2688,7 @@ export function getActiveSynergiesForItem(hero: Hero, item: Item): BuildSynergyD
 }
 
 export interface ChallengeDef {
-  id: 'badder_bosses' | 'hostile_champions' | 'on_diet' | 'into_darkness';
+  id: ChallengeId;
   icon: string;
   name: string;
   desc: string;
@@ -2635,6 +2700,11 @@ export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
   { id: 'hostile_champions', icon: '⚡', name: 'Elite Swarm', desc: '20% of enemies spawn as Elites (+25% score).', scoreBonus: 0.25 },
   { id: 'on_diet', icon: '🕯️', name: 'Thin Oil', desc: 'Lamp oil and food go half as far (+20% score).', scoreBonus: 0.2 },
   { id: 'into_darkness', icon: '🌑', name: 'Guttering Torch', desc: 'Torchlight vision radius reduced to 4 tiles (+20% score).', scoreBonus: 0.2 },
+  { id: 'scarce_healing', icon: '🧪', name: 'Barren Vials', desc: 'Healing potions and food restore 40% less HP (+25% score).', scoreBonus: 0.25 },
+  { id: 'small_pack', icon: '🎒', name: "Traveler's Burden", desc: 'Backpack capacity reduced by 4 slots (+20% score).', scoreBonus: 0.2 },
+  { id: 'volatile_dungeon', icon: '💣', name: 'Volatile Depths', desc: 'More traps and elemental hazards spawn on every floor (+20% score).', scoreBonus: 0.2 },
+  { id: 'unstable_magic', icon: '🌀', name: 'Wild Arcana', desc: 'Wand zaps have a 20% chance to trigger a wild surge (+20% score).', scoreBonus: 0.2 },
+  { id: 'restricted_gear', icon: '🪓', name: 'Austere Armory', desc: 'Fewer gear drops appear in the dungeon (+25% score).', scoreBonus: 0.25 },
 ];
 
 export interface HeroClassDef {
@@ -2912,7 +2982,24 @@ export const ELITE_AFFIX_META: Record<EliteAffix, { label: string; icon: string;
   explosive: { label: 'Explosive', icon: '💥', color: '#f97316', desc: 'Detonates in a fiery 3×3 blast on death.' },
   swift: { label: 'Swift', icon: '⚡', color: '#38bdf8', desc: 'Moves and strikes significantly faster.' },
   shielded: { label: 'Shielded', icon: '🛡️', color: '#60a5fa', desc: 'Protected by an arcane damage barrier.' },
+  regenerating: { label: 'Regenerating', icon: '🌿', color: '#22c55e', desc: 'Regrows 2 HP each turn unless burning or corroded.' },
+  blinking: { label: 'Phase-Shifting', icon: '🌀', color: '#c084fc', desc: 'Teleports away when struck in melee (unless rooted).' },
+  coordinated: { label: 'Commander', icon: '📯', color: '#eab308', desc: 'Rallies nearby allies for +25% accuracy.' },
+  summoner: { label: 'Brood-Caller', icon: '🕸️', color: '#a855f7', desc: 'Summons a weak minion once when bloodied.' },
+  shadow_bound: { label: 'Shadow-Bound', icon: '🌑', color: '#64748b', desc: 'Hits harder in darkness; weakened by a Bright torch.' },
 };
+
+export const ALL_ELITE_AFFIXES: readonly EliteAffix[] = [
+  'vampiric',
+  'explosive',
+  'swift',
+  'shielded',
+  'regenerating',
+  'blinking',
+  'coordinated',
+  'summoner',
+  'shadow_bound',
+];
 
 export interface WeaponArtDef {
   family: 'sword' | 'spear' | 'axe' | 'dagger' | 'mace';
@@ -2977,21 +3064,21 @@ export interface LorePageDef {
 }
 
 export const LORE_PAGES: readonly LorePageDef[] = [
-  { id: 'sewers_1', region: 'sewers', title: 'Watchman’s Log I', text: 'The drainage grates beneath the city have begun to swell with dark ooze. Even the rats flee upward.' },
-  { id: 'sewers_2', region: 'sewers', title: 'Sewer Mason’s Note', text: 'We bricked off the lowest cistern after the third foreman vanished. Listen for drafts near cracked masonry.' },
-  { id: 'sewers_3', region: 'sewers', title: 'The Mire’s Awakening', text: 'When the alchemical runoff mingled with ancient blood, the sludge learned to hunger—and to mend itself in water.' },
-  { id: 'prison_1', region: 'prison', title: 'Gaoler’s Ledger', text: 'The iron cells once held common cutpurses. Now the dead guards still patrol their corridors, rattling heavy chains.' },
+  { id: 'sewers_1', region: 'sewers', title: 'Watchman’s Log I', text: 'Third night the grates have swollen with black ooze. Every lamp in the lower shaft went dark at once, all of them, as if on a word. Even the rats climb upward now.' },
+  { id: 'sewers_2', region: 'sewers', title: 'Sewer Mason’s Note', text: 'We bricked off the lowest cistern after the third foreman vanished. The Wick came and chalked a ringed flame on the new bricks and would not say why. Listen for drafts near cracked masonry.' },
+  { id: 'sewers_3', region: 'sewers', title: 'The Mire’s Awakening', text: 'Lamp oil and old blood ran together in the dark cisterns. The sludge that grew from it hungers, and mends itself in water.' },
+  { id: 'prison_1', region: 'prison', title: 'Gaoler’s Ledger', text: 'Cutpurses, once. Then the ones who came up from below, changed. Then the lamplighters. The dead guards still rattle down the corridors on their rounds: their oath was sworn on the flame.' },
   { id: 'prison_2', region: 'prison', title: 'Cellblock 4 Graffiti', text: 'Vex never left his courtyard. His traps still click in the dark; watch the floorboards before you rush in.' },
-  { id: 'prison_3', region: 'prison', title: 'Rodwright’s Margin', text: 'Arcane reagents seep through the prison mortar. Even a cracked wand can turn a hopeless corridor.' },
-  { id: 'caves_1', region: 'caves', title: 'Surveyor’s Sketch', text: 'Below the prison lies a vast crystalline cavern carved by forgotten gnoll shamans and giant spinners.' },
-  { id: 'caves_2', region: 'caves', title: 'Forge-Master’s Warning', text: 'The Ironclad Colossus went rogue when its pylons overcharged. Shatter the glowing crystals to break its shield.' },
+  { id: 'prison_3', region: 'prison', title: 'Rodwright’s Margin', text: 'Reagents seep through the mortar here; even a cracked wand can turn a hopeless corridor. The court wanted a wand that never runs dry. I told them no such thing should exist.' },
+  { id: 'caves_1', region: 'caves', title: 'Surveyor’s Sketch', text: 'Below the Gaol the shafts open into caverns of living crystal, dug by forgotten gnoll shamans and giant spinners. The Wick’s lamp-chain ran through here once. I count the empty hooks: two hundred and six.' },
+  { id: 'caves_2', region: 'caves', title: 'Forge-Master’s Warning', text: 'The Ironclad Colossus was built to stand guard at the broken span. When its pylons overcharged it forgot who it served. Shatter the glowing crystals to break its shield.' },
   { id: 'caves_3', region: 'caves', title: 'Bat-Hunter’s Journal', text: 'Never trade blows carelessly with cave bats—every drop of blood they draw knits their wings anew.' },
-  { id: 'metropolis_1', region: 'metropolis', title: 'Royal Chronicle', text: 'Once the proudest subterranean city of the Dwarves, its grand pillared halls fell silent when the King sought immortality.' },
+  { id: 'metropolis_1', region: 'metropolis', title: 'Royal Chronicle', text: 'Once the proudest hold of the Dwarves. Its pillared halls fell silent when the Sovereign sought a life without end, and found the flame that would give it to him.' },
   { id: 'metropolis_2', region: 'metropolis', title: 'Hexbinder’s Grimoire', text: 'Shadow-bolts sap the strength of even seasoned knights. Close the distance or use pillars to break their sightline.' },
-  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'The Sovereign Auric bound his entire court to undeath. Strike him down, and his summoned retainers crumble with him.' },
-  { id: 'halls_1', region: 'halls', title: 'Demonologist’s Last Page', text: 'Past the metropolis, stone melts into obsidian islands floating over rivers of magma. Turn back while you can.' },
+  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'Auric bound his whole court to him in undeath, so none would outlive his rule. Strike him down, and his summoned retainers crumble with him.' },
+  { id: 'halls_1', region: 'halls', title: 'Demonologist’s Last Page', text: 'Past the Underhold, stone runs to obsidian islands over rivers of fire. The Choir went down singing. I never heard them stop. Turn back while you can.' },
   { id: 'halls_2', region: 'halls', title: 'Gaze of the Abyss', text: 'When an Evil Eye begins to glow, step behind a wall—its deathgaze pierces armor as though it were parchment.' },
-  { id: 'halls_3', region: 'halls', title: 'The Crown’s Price', text: 'Vaelor slumbers around the Crown of the Shattered Heart. Claiming it is only half the legend; ascending back to daylight is true immortality.' },
+  { id: 'halls_3', region: 'halls', title: 'The Crown’s Price', text: 'Vaelor coils around the Crown of the Shattered Heart. Claiming it is only half the legend; carrying its light back up to the day is the rest.' },
 ];
 
 export const SHRINE_META: Record<
@@ -3029,6 +3116,14 @@ export const SHRINE_META: Record<
     costLabel: 'Free Gamble (High Risk)',
     rewardLabel: '60% Full Heal + Blessing (+1 STR or Upgrade) · 40% Hex & Ambush',
     desc: 'A swirling obsidian altar where fortune favors the bold… or punishes them.',
+  },
+  omen: {
+    name: 'Altar of the Pale Flame',
+    icon: '🕯️',
+    color: '#38bdf8',
+    costLabel: 'Offer 90 Torch Oil',
+    rewardLabel: 'Haste (10t) + Barkskin (12t) + Shielding, but Vulnerable (4t)',
+    desc: 'A cold brazier that trades your torchlight for a fleeting, reckless surge of speed and wards.',
   },
 };
 
@@ -3069,6 +3164,11 @@ export const ELITE_AFFIX_TELL: Record<EliteAffix, string> = {
   explosive: 'Explosive: blows up in a fiery 3×3 blast when it dies. A ranged finishing blow is safest.',
   swift: 'Swift: moves and strikes much faster than normal.',
   shielded: 'Shielded: starts behind a damage-absorbing barrier.',
+  regenerating: 'Regenerating: mends itself every turn. Fire or corrosion stops the regrowth.',
+  blinking: 'Phase-Shifting: teleports away after taking a melee hit unless rooted.',
+  coordinated: 'Commander: rallies nearby allies until it falls.',
+  summoner: 'Brood-Caller: calls a weak minion when it drops below half health.',
+  shadow_bound: 'Shadow-Bound: thrives in darkness, but falters under a Bright torch.',
 };
 
 /** Pick a Champion's Seal reward: an identified, never-cursed weapon or armor scaled to the depth. */
@@ -3093,10 +3193,10 @@ export function applyEliteAffix(enemy: Enemy, affix: EliteAffix): Enemy {
   enemy.isElite = true;
   enemy.eliteAffix = affix;
   enemy.name = `${meta.label} ${enemy.name}`;
-  enemy.maxHp = Math.round(enemy.maxHp * 1.32);
+  enemy.maxHp = Math.round(enemy.maxHp * 1.22);
   enemy.hp = enemy.maxHp;
-  enemy.minDmg = Math.max(1, Math.round(enemy.minDmg * 1.15));
-  enemy.maxDmg = Math.round(enemy.maxDmg * 1.22);
+  enemy.minDmg = Math.max(1, Math.round(enemy.minDmg * 1.1));
+  enemy.maxDmg = Math.round(enemy.maxDmg * 1.14);
   enemy.exp = Math.round(enemy.exp * 2);
   enemy.scale = Math.max(enemy.scale, 1.0) * 1.12;
   enemy.accentColor = meta.color;

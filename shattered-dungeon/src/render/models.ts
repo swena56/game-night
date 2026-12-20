@@ -2191,7 +2191,7 @@ export function createSlashArcMesh(colorHex = 0xfef08a): THREE.Mesh {
   return m;
 }
 
-export function createShrineMesh(kind: 'blood' | 'greed' | 'fate' | 'spring', used: boolean): THREE.Group {
+export function createShrineMesh(kind: 'blood' | 'greed' | 'fate' | 'spring' | 'omen', used: boolean): THREE.Group {
   if (kind === 'spring') return createSpringMesh(used);
   const g = new THREE.Group();
   g.add(makeShadow(1.15));

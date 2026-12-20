@@ -1,0 +1,292 @@
+/**
+ * World building: the story under the descent, told in pieces.
+ *
+ * The canon, kept short so every line below agrees with it:
+ * - A city was raised over a shaft where a flame burned in the rock, the First Flame. Its keepers, the Wick (sigil: a
+ *   flame inside a ring), hung a chain of lamps all the way down, "so the deep would always see a light above it".
+ *   Their vow is the Threshold's inscription: "What the dark takes, the light remembers."
+ * - The Wardens kept the Iron Gaol and swore their oaths on the flame (sigil: key and chain).
+ * - The Gilded Court of Sovereign Auric (sigil: a crown over an open hand) cut the Heart out of the First Flame and set
+ *   it in gold so their king would never die: the Crown of the Shattered Heart. It cracked the night he first wore it.
+ * - Something woke at the bottom when the Heart was taken and began to climb toward the light: Vaelor.
+ * - The Guttering: the night every lamp in the descent went out. It was not a failure. The Wick put them out, from the
+ *   bottom up, so the thing climbing would have nothing to climb toward. The Wardens jailed the lamplighters for it.
+ * - The Ember Choir (sigil: a broken circle with a point inside) went down to sing it back to sleep, and did not return.
+ * - Nine descents have gone down since; none came back. The player's is the tenth.
+ *
+ * Nothing here changes play. Entries are unlocked by `discovery` events (both engines emit them; co-op clients get them
+ * in the state packet), and the journal itself lives on each player's device, across runs.
+ */
+import type { EnemyKind, RegionId } from './types';
+
+export type SigilId = 'wick' | 'gaol' | 'court' | 'choir' | 'nine' | 'deep';
+
+export interface SigilDef {
+  id: SigilId;
+  name: string;
+  /** The faction or idea it stands for, one line. */
+  meaning: string;
+}
+
+export const SIGILS: Record<SigilId, SigilDef> = {
+  wick: { id: 'wick', name: 'The Ringed Flame', meaning: 'The Wick, keepers of the lamps that ran down the shafts.' },
+  gaol: { id: 'gaol', name: 'Key and Chain', meaning: 'The Wardens of the Iron Gaol, sworn on the flame.' },
+  court: { id: 'court', name: 'The Open Hand', meaning: 'The Gilded Court of Sovereign Auric, who would not die.' },
+  choir: { id: 'choir', name: 'The Broken Circle', meaning: 'The Ember Choir, who went down singing.' },
+  nine: { id: 'nine', name: 'Nine Notches', meaning: 'The descents before yours. None came back.' },
+  deep: { id: 'deep', name: 'The Coil', meaning: 'What waits where the warmth comes from.' },
+};
+
+export type JournalKind = 'place' | 'person' | 'record' | 'event';
+
+export interface JournalEntry {
+  id: string;
+  kind: JournalKind;
+  region: RegionId;
+  title: string;
+  /** Two or three sentences at most: read in a breath, between turns. */
+  text: string;
+  sigil: SigilId;
+  /** Related journal entries, torn pages (`page:<id>`) and creatures (`foe:<kind>`). */
+  links?: string[];
+}
+
+export const JOURNAL_ENTRIES: readonly JournalEntry[] = [
+  // ---- places: the Threshold and the landmarks -------------------------------------------------------------------
+  { id: 'place_threshold', kind: 'place', region: 'sewers', sigil: 'nine', title: 'The Threshold',
+    text: 'A last chapel above the shaft. Each descent leaves what it can spare on the altar for the next. The words over the door are a Wick vow.',
+    links: ['nine_camp', 'page:sewers_1'] },
+  { id: 'lm_weeping_culvert', kind: 'place', region: 'sewers', sigil: 'wick', title: 'The Weeping Culvert',
+    text: 'Water pours from the dark overhead into a round pool. A soot line runs up beside it: the Wick hung their first lamp here, where the falls would carry its glow down.',
+    links: ['page:sewers_2', 'person_drowned_lamplighter'] },
+  { id: 'lm_sunken_bell', kind: 'place', region: 'sewers', sigil: 'wick', title: 'The Sunken Bell',
+    text: 'A great bronze bell lies half-drowned, cast with a ringed flame and the words RING WHEN THE LAMPS FAIL. Its clapper is chained fast. Nobody rang it.',
+    links: ['person_sluice_warden', 'boss_mire_sovereign'] },
+  { id: 'lm_warden_gate', kind: 'place', region: 'prison', sigil: 'gaol', title: "The Wardens' Gate",
+    text: 'A gatehouse stands alone in the hall, its doors stamped with key and chain. There is no wall on either side of it. Whatever it was built to shut, it was never a place.',
+    links: ['page:prison_1', 'foe:prison_guard'] },
+  { id: 'lm_gaol_beacon', kind: 'place', region: 'prison', sigil: 'wick', title: 'The Gaol Beacon',
+    text: 'A lamp column as tall as the cell blocks, cold. The wick was not burnt down. It was cut, cleanly, by someone who knew how.',
+    links: ['wick_cell', 'person_turnkeys_widow'] },
+  { id: 'lm_broken_span', kind: 'place', region: 'caves', sigil: 'wick', title: 'The Broken Span',
+    text: 'A dwarven bridge over a drop with no bottom, snapped in the middle. The break is old and clean, and the ringed flame is chiselled on the near side. It was dropped on purpose.',
+    links: ['boss_ironclad_colossus', 'page:caves_1'] },
+  { id: 'lm_glimmer_garden', kind: 'place', region: 'caves', sigil: 'deep', title: 'The Glimmer Garden',
+    text: 'Pale stalks lean toward the crystals the way grass above leans toward the sun. Down here, life learned to do without fire. It does not like yours.',
+    links: ['foe:bat', 'page:caves_3'] },
+  { id: 'lm_sovereign_likeness', kind: 'place', region: 'metropolis', sigil: 'court', title: "The Sovereign's Likeness",
+    text: 'Auric, carved twice life-size, one hand held out open. The crown on the statue has been chiselled away, carefully, by the people who carved it.',
+    links: ['boss_sovereign_auric', 'page:metropolis_1'] },
+  { id: 'lm_quiet_library', kind: 'place', region: 'metropolis', sigil: 'wick', title: 'The Quiet Library',
+    text: 'Shelves to the vault, and every lamp-niche empty. The catalogue on the lectern ends with one line: ALL LIGHTS REMOVED BY ORDER OF THE WICK.',
+    links: ['wick_vigil', 'person_rodwright'] },
+  { id: 'lm_ember_choir', kind: 'place', region: 'halls', sigil: 'choir', title: 'The Ember Choir',
+    text: 'Stone figures kneel in a ring around a cold brazier, mouths open on the same note. Ash has settled in their throats. They are not statues.',
+    links: ['choir_marks', 'person_fencing_master'] },
+  { id: 'lm_heart_gate', kind: 'place', region: 'halls', sigil: 'deep', title: 'The Heart Gate',
+    text: 'An arch of black glass split by a glowing crack, standing in an empty hall. Warm air moves through it slowly, in and out, like sleep.',
+    links: ['boss_vaelor', 'page:halls_3'] },
+
+  // ---- records: the storytelling scenes ---------------------------------------------------------------------------
+  { id: 'last_stand', kind: 'record', region: 'sewers', sigil: 'nine', title: 'Last Stand',
+    text: 'They piled everything against the door and stood behind it. But the barricade faces into the room, not out. Whatever came for them was already inside.',
+    links: ['nine_camp'] },
+  { id: 'nine_camp', kind: 'record', region: 'sewers', sigil: 'nine', title: 'The Ninth Camp',
+    text: 'Bedrolls for six around a fire nobody lit. A page in a careful hand: "Day three. The torch draws them. We sleep in the dark now, and keep our stash where they will not look."',
+    links: ['place_threshold', 'person_broker'] },
+  { id: 'wick_vigil', kind: 'record', region: 'sewers', sigil: 'wick', title: 'The Snuffed Vigil',
+    text: 'A ring of candles round a broken shrine, every wick pinched out between finger and thumb. Not blown, not burnt down. Put out, one at a time, with care.',
+    links: ['lm_gaol_beacon', 'fallen_lamplighter'] },
+  { id: 'fallen_lamplighter', kind: 'record', region: 'sewers', sigil: 'wick', title: 'Fallen Lamplighter',
+    text: 'A lamp-pole, a cracked lamp, a ringed-flame badge on a cloak gone to rags. The lamp had been put out before she fell. She was walking down, not up.',
+    links: ['person_drowned_lamplighter', 'wick_vigil'] },
+  { id: 'wick_cell', kind: 'record', region: 'prison', sigil: 'wick', title: "The Lamplighter's Cell",
+    text: 'Above the empty shackles someone scratched a ringed flame, and under it: WE DID IT SO IT COULD NOT SEE YOU.',
+    links: ['lm_gaol_beacon', 'person_turnkeys_widow'] },
+  { id: 'roll_call', kind: 'record', region: 'prison', sigil: 'gaol', title: 'The Last Roll-Call',
+    text: "A Warden's desk with the roll still open. Every name is struck through but the last, the Warden's own, and beside it: STILL ON DUTY.",
+    links: ['boss_razor_phantom', 'foe:skeleton'] },
+  { id: 'last_dig', kind: 'record', region: 'caves', sigil: 'nine', title: 'The Last Dig',
+    text: 'Picks and a crushed lantern under fallen stone. The tunnel slopes down and gets warmer the further it goes. They were not digging out.',
+    links: ['lm_broken_span'] },
+  { id: 'wax_laboratory', kind: 'record', region: 'caves', sigil: 'court', title: 'The Wax Laboratory',
+    text: 'Alembics crusted with tallow and something darker. Pages of notes on a flame that burns without oil, signed with an open hand. The last page is torn out.',
+    links: ['person_rodwright', 'lm_sovereign_likeness'] },
+  { id: 'broken_cache', kind: 'record', region: 'prison', sigil: 'nine', title: 'Broken Cache',
+    text: 'Supply crates split open and the oil taken. Whoever looted this left the coin where it fell. Down here, only one thing is worth stealing.',
+    links: ['nine_camp'] },
+  { id: 'feeding_ground', kind: 'record', region: 'caves', sigil: 'deep', title: 'Feeding Ground',
+    text: 'Bones heaped in a corner, some still pink. None of them died here. They were dragged, in the dark, from wherever the light failed them.',
+    links: ['lm_glimmer_garden'] },
+  { id: 'unfinished_feast', kind: 'record', region: 'metropolis', sigil: 'court', title: 'The Unfinished Feast',
+    text: 'A long table laid for a court, goblets full of dust. The chair at its head has been turned around, to face away from the guests and toward the deep.',
+    links: ['lm_sovereign_likeness', 'boss_sovereign_auric'] },
+  { id: 'choir_marks', kind: 'record', region: 'halls', sigil: 'choir', title: 'Choir Marks',
+    text: 'A broken circle chalked on the stone with a point at its centre. Bones kneel along its edge, every skull bowed toward the floor, toward the warmth.',
+    links: ['lm_ember_choir', 'pilgrims_rest'] },
+  { id: 'pilgrims_rest', kind: 'record', region: 'halls', sigil: 'choir', title: "Pilgrims' Rest",
+    text: 'Shoes in a neat row, filled with ash. The Choir walked the last of the way barefoot, so as not to wake it with their steps.',
+    links: ['choir_marks', 'person_fencing_master'] },
+
+  // ---- people: the quest-givers, once helped, and strangers met along the way -------------------------------------
+  { id: 'person_drowned_lamplighter', kind: 'person', region: 'sewers', sigil: 'wick', title: 'The Drowned Lamplighter',
+    text: 'Kept lamp forty-one until the order came down the chain to put it out. She did. She has been sorry every day since, and would do it again.',
+    links: ['fallen_lamplighter', 'lm_weeping_culvert'] },
+  { id: 'person_sluice_warden', kind: 'person', region: 'sewers', sigil: 'gaol', title: 'The Sluice Warden',
+    text: 'Opened every sluice on the night of the Guttering, to drown the lower stair. "It came up anyway," he says. "Through the water. Warm."',
+    links: ['lm_sunken_bell', 'page:sewers_3'] },
+  { id: 'person_rodwright', kind: 'person', region: 'prison', sigil: 'court', title: 'The Exiled Rodwright',
+    text: 'Made wands for the court until Auric asked for one that would never run dry. The rodwright said no such thing should exist, and was sent to the Gaol to think it over.',
+    links: ['wax_laboratory', 'page:prison_3'] },
+  { id: 'person_turnkeys_widow', kind: 'person', region: 'prison', sigil: 'gaol', title: "The Turnkey's Widow",
+    text: 'Her husband kept the keys to the lamplighters\' cells. "They came quietly," she says. "They said the hard part was done."',
+    links: ['wick_cell', 'lm_warden_gate'] },
+  { id: 'person_ogre_smith', kind: 'person', region: 'caves', sigil: 'court', title: 'The Ogre Smith',
+    text: 'Forged the setting for the Crown. Will not say more than this: the gold was never the hard part. Holding the stone still was. It beat.',
+    links: ['lm_sovereign_likeness', 'page:halls_3'] },
+  { id: 'person_cartographer', kind: 'person', region: 'caves', sigil: 'nine', title: 'The Lost Cartographer',
+    text: 'Has mapped every shaft but one, the one the Wick sealed. "Every map I make ends at a door. Lately the doors have been open."',
+    links: ['lm_broken_span', 'nine_camp'] },
+  { id: 'person_broker', kind: 'person', region: 'metropolis', sigil: 'nine', title: 'The Grinning Broker',
+    text: 'Deals in what the Nine left behind. Swears he once bought a torch off a dead man that had climbed back up the shaft by itself, still burning.',
+    links: ['nine_camp', 'place_threshold'] },
+  { id: 'person_fencing_master', kind: 'person', region: 'halls', sigil: 'choir', title: 'The Ashen Fencing Master',
+    text: 'Taught the Choir\'s guards to fight. "They never meant to kill the thing below. They meant to sing it back to sleep. I taught them what to do when the song ran out."',
+    links: ['lm_ember_choir', 'boss_vaelor'] },
+  { id: 'rumor_sewers', kind: 'person', region: 'sewers', sigil: 'nine', title: "A Stranger's Account: the Cisterns",
+    text: '"The night the lamps went out, the water came up the stairs. It was warm, like something was breathing on it from underneath."',
+    links: ['person_sluice_warden'] },
+  { id: 'rumor_prison', kind: 'person', region: 'prison', sigil: 'nine', title: "A Stranger's Account: the Gaol",
+    text: '"The Wardens never locked a cell from the inside. Then one night they did, and kept walking their rounds behind the bars."',
+    links: ['roll_call'] },
+  { id: 'rumor_caves', kind: 'person', region: 'caves', sigil: 'nine', title: "A Stranger's Account: the Warren",
+    text: '"Somebody cut that bridge to keep something below. Whatever it was, it is not below any more."',
+    links: ['lm_broken_span'] },
+  { id: 'rumor_metropolis', kind: 'person', region: 'metropolis', sigil: 'nine', title: "A Stranger's Account: the Underhold",
+    text: '"The court still sets the table, every night. You can hear the cutlery if your torch is low enough."',
+    links: ['unfinished_feast'] },
+  { id: 'rumor_halls', kind: 'person', region: 'halls', sigil: 'nine', title: "A Stranger's Account: the Sanctum",
+    text: '"I followed the singing down. Then it stopped, and I could hear what they had been singing over."',
+    links: ['lm_ember_choir'] },
+
+  // ---- events: bosses fallen, and the rare moments --------------------------------------------------------------
+  { id: 'boss_mire_sovereign', kind: 'event', region: 'sewers', sigil: 'wick', title: 'The Mire Quiets',
+    text: 'With the Mire Sovereign gone the cistern settles clear enough to see the bottom. There are lamps down there, hundreds of them, every one put out.',
+    links: ['foe:mire_sovereign', 'wick_vigil'] },
+  { id: 'boss_razor_phantom', kind: 'event', region: 'prison', sigil: 'gaol', title: 'The Phantom Unbound',
+    text: 'Under the blades it wore a Warden\'s badge, polished. Its oath held it to the courtyard long after there was anyone left to guard.',
+    links: ['foe:razor_phantom', 'roll_call'] },
+  { id: 'boss_ironclad_colossus', kind: 'event', region: 'caves', sigil: 'wick', title: 'The Colossus Stilled',
+    text: 'Its chest plate bears the ringed flame. The Wick built it to stand at the broken span, and it stood there until its crystals burnt its mind away.',
+    links: ['foe:ironclad_colossus', 'lm_broken_span'] },
+  { id: 'boss_sovereign_auric', kind: 'event', region: 'metropolis', sigil: 'court', title: "The Sovereign's Rest",
+    text: 'Auric\'s hand falls open as he does. It is empty. Whatever he held, it was taken down below a long time before you came.',
+    links: ['foe:sovereign_auric', 'lm_sovereign_likeness'] },
+  { id: 'boss_vaelor', kind: 'event', region: 'halls', sigil: 'deep', title: 'The Rekindling',
+    text: 'The coils loosen. In the Crown the cracked Heart beats once, warm and steady. Carry it up, and the shafts will see a light again.',
+    links: ['foe:vaelor', 'lm_heart_gate'] },
+  { id: 'event_cold_breath', kind: 'event', region: 'halls', sigil: 'deep', title: 'A Cold Breath',
+    text: 'Every flame in the chamber bowed the same way at once, toward the deep, and went out. Somewhere far below, something drew a breath.',
+    links: ['lm_heart_gate', 'wick_vigil'] },
+  { id: 'event_vigil_lamp', kind: 'event', region: 'prison', sigil: 'wick', title: 'The Vigil Lamp',
+    text: 'A Wick lamp, cold. It took part of your own flame to light it, and when it caught, every hidden seam on the floor showed for a breath. The Wick built these to find their own way.',
+    links: ['lm_gaol_beacon', 'wick_vigil'] },
+];
+
+export interface MysteryDef {
+  id: string;
+  question: string;
+  sigil: SigilId;
+  /** Entries (or `page:<id>`) that bear on it. Any `need` of them answers it; there is always more than one way. */
+  clues: string[];
+  need: number;
+  /** An entry that answers it outright when found (the end of the story does). */
+  solvedBy?: string;
+  answer: string;
+}
+
+export const MYSTERIES: readonly MysteryDef[] = [
+  {
+    id: 'who_snuffed', question: 'Who let the lamps die?', sigil: 'wick', need: 4,
+    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow'],
+    answer: 'The lamps did not fail. The Wick put them out themselves, from the bottom up, so that what woke when the Heart was taken would have no light to climb toward. The Wardens jailed them for it.',
+  },
+  {
+    id: 'dead_posts', question: 'Why do the dead keep their posts?', sigil: 'gaol', need: 3,
+    clues: ['page:prison_1', 'roll_call', 'boss_razor_phantom', 'lm_warden_gate', 'rumor_prison', 'person_turnkeys_widow'],
+    answer: 'The Wardens swore by the flame, and an oath sworn by the Heart holds until the Heart is whole again. The guards still walk because the Heart is still broken.',
+  },
+  {
+    id: 'the_crown', question: 'What is the Crown of the Shattered Heart?', sigil: 'court', need: 4,
+    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'boss_sovereign_auric'],
+    answer: 'The Crown is the Heart of the First Flame, cut from the rock and set in gold so a king would never die. It cracked the first night he wore it, and its cracks are the Guttering.',
+  },
+  {
+    id: 'the_nine', question: 'Who came down before you?', sigil: 'nine', need: 3,
+    clues: ['place_threshold', 'nine_camp', 'last_stand', 'broken_cache', 'last_dig', 'person_broker', 'person_cartographer', 'rumor_sewers', 'rumor_caves', 'rumor_metropolis'],
+    answer: 'Nine descents before yours, each leaving its spare tools at the Threshold for the next. Theirs are the camps, the caches and the torn pages. Someone will find yours.',
+  },
+  {
+    id: 'the_bottom', question: 'What waits at the bottom?', sigil: 'deep', need: 4, solvedBy: 'boss_vaelor',
+    clues: ['page:halls_1', 'lm_ember_choir', 'lm_heart_gate', 'choir_marks', 'pilgrims_rest', 'person_fencing_master', 'event_cold_breath', 'rumor_halls', 'lm_glimmer_garden'],
+    answer: 'Vaelor is no demon. It is what the First Flame becomes without its Heart: a hunger that coils around the last warm thing and climbs toward any other.',
+  },
+];
+
+/** A restrained line under each region's title, the first time you enter it on a run. */
+export const REGION_EPIGRAPHS: Record<RegionId, string> = {
+  sewers: "Where the city's water goes to be forgotten.",
+  prison: 'Every lock down here was turned from the outside.',
+  caves: 'The lamp-chain ran out of hooks long before the rock ran out.',
+  metropolis: 'A king who would not die, and a court that could not.',
+  halls: 'The bottom of the world is warm.',
+};
+
+/** Which journal entry a boss's fall unlocks. */
+export const BOSS_ENTRY: Partial<Record<EnemyKind, string>> = {
+  mire_sovereign: 'boss_mire_sovereign',
+  razor_phantom: 'boss_razor_phantom',
+  ironclad_colossus: 'boss_ironclad_colossus',
+  sovereign_auric: 'boss_sovereign_auric',
+  vaelor: 'boss_vaelor',
+};
+
+/** One line under each guardian's name when it is first seen: who it was, in the story. */
+export const BOSS_INTRO_LINE: Partial<Record<EnemyKind, string>> = {
+  mire_sovereign: 'Grown in the dark cisterns from lamp oil and old blood.',
+  razor_phantom: "It still wears a Warden's badge, and still keeps its post.",
+  ironclad_colossus: 'Built by the Wick to hold the broken span. It forgot why.',
+  sovereign_auric: 'He took the Heart so he would never die. He has not.',
+  vaelor: 'Coiled around the Crown, where the warmth comes from.',
+};
+
+/** What the floor does after its guardian falls (every sconce relights itself), and the line it reads. */
+export const AFTERMATH_LINE: Record<RegionId, string> = {
+  sewers: 'The water stills. One by one, the cold sconces on this floor catch light by themselves.',
+  prison: 'Somewhere a lock turns. The sconces along the cell blocks flicker alight.',
+  caves: 'The crystals dim, and the sconces on this floor take up the light they leave.',
+  metropolis: 'A sigh passes through the halls. The sconces on this floor burn again, as if for a feast.',
+  halls: 'The heat drops away. Every flame on the floor stands up straight.',
+};
+
+/** Quest-giver → the entry they tell once their task is done. */
+export const NPC_ENTRY: Record<string, string> = {
+  'Drowned Lamplighter': 'person_drowned_lamplighter',
+  'Sluice Warden': 'person_sluice_warden',
+  'Exiled Rodwright': 'person_rodwright',
+  "Turnkey's Widow": 'person_turnkeys_widow',
+  'Ogre Smith': 'person_ogre_smith',
+  'Lost Cartographer': 'person_cartographer',
+  'Grinning Broker': 'person_broker',
+  'Ashen Fencing Master': 'person_fencing_master',
+};
+
+export function journalEntry(id: string): JournalEntry | undefined {
+  return JOURNAL_ENTRIES.find((e) => e.id === id);
+}
+
+/** How far a mystery has come, given everything found so far (journal entries and `page:` ids). */
+export function mysteryProgress(m: MysteryDef, found: ReadonlySet<string>): { have: number; solved: boolean } {
+  const have = m.clues.filter((c) => found.has(c)).length;
+  return { have, solved: have >= m.need || (!!m.solvedBy && found.has(m.solvedBy)) };
+}

@@ -17,7 +17,7 @@
 import { DIRS_4, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { getTile, inBounds, isSolid } from './fov';
 import type { EventBus } from './events';
-import { applyStatus, hasStatus } from './status';
+import { applyStatus, hasStatus, removeStatus } from './status';
 
 /** Largest pool a single shock spreads through, and how far from the strike it can reach. */
 export const POOL_CAP = 30;
@@ -193,11 +193,102 @@ export function freezeWater(
   return n;
 }
 
+/**
+ * Fire meeting frost/ice: thaws chilled or ice-rooted targets and deals a deterministic thermal-shock burst.
+ * Returns the bonus damage dealt (0 if the target wasn't chilled/frozen).
+ */
+export function thermalShock(
+  target: { statuses: Enemy['statuses'] },
+  depth: number
+): number {
+  const chilled = target.statuses.some((s) => s.kind === 'slow' && (s.source === 'frost' || s.source === 'chilling' || s.source === 'chilling trap'));
+  const iced = target.statuses.some((s) => s.kind === 'rooted' && s.source === 'ice');
+  if (!chilled && !iced) return 0;
+  if (chilled) removeStatus(target.statuses, 'slow');
+  if (iced) removeStatus(target.statuses, 'rooted');
+  return Math.max(2, Math.round(2 + depth * 0.25));
+}
+
+/**
+ * Physical impact against frozen/chilled or corroded (brittle) targets:
+ * heavy weapons (axe, mace, hammer) or kinetic blasts shatter brittle/frozen foes for +35% damage
+ * and crack their guard (Vulnerable for 2 turns).
+ */
+export function shatterImpact(
+  target: Pick<Enemy, 'statuses'>,
+  isHeavyImpact: boolean
+): { mult: number; shatteredIce: boolean } {
+  if (!isHeavyImpact) return { mult: 1, shatteredIce: false };
+  const iced = target.statuses.some((s) => s.kind === 'rooted' && s.source === 'ice');
+  const brittle = hasStatus(target.statuses, 'corrosion') || hasStatus(target.statuses, 'slow');
+  if (!iced && !brittle) return { mult: 1, shatteredIce: false };
+  if (iced) {
+    removeStatus(target.statuses, 'rooted');
+    applyStatus(target.statuses, 'vulnerable', 2, 1, 'shatter');
+  }
+  return { mult: 1.35, shatteredIce: iced };
+}
+
+export type MagicTrapElement = 'fire' | 'frost' | 'lightning' | 'blast';
+
+/**
+ * Magical effects interacting with untriggered traps in a small radius (bounded, non-recursive):
+ * - frost disarms fire and poison-dart traps
+ * - fire detonates fire and toxic-vent traps at range
+ * - lightning / blast shorts out or triggers mechanical/alarm traps at range
+ * Returns a concise description of any trap interactions, or null.
+ */
+export function interactTrapsWithMagic(
+  floor: DungeonFloor,
+  cx: number,
+  cy: number,
+  radius: number,
+  element: MagicTrapElement,
+  events?: EventBus
+): string | null {
+  let count = 0;
+  let lastAction = '';
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const x = cx + dx;
+      const y = cy + dy;
+      const cell = getTile(floor, x, y);
+      if (!cell?.trap || cell.trap.triggered) continue;
+      const kind = cell.trap.kind;
+      if (element === 'frost' && (kind === 'fire' || kind === 'poison_dart')) {
+        cell.trap.triggered = true;
+        cell.type = TileType.TrapTriggered;
+        events?.emit({ type: 'trap_triggered', x, y, kind });
+        count++;
+        lastAction = 'froze and disarmed';
+      } else if (element === 'fire' && (kind === 'fire' || kind === 'toxic_vent')) {
+        cell.trap.triggered = true;
+        cell.type = TileType.TrapTriggered;
+        if (kind === 'fire') cell.fire = Math.max(cell.fire, 4);
+        else cell.toxicGas = Math.min(10, cell.toxicGas + 6);
+        events?.emit({ type: 'trap_triggered', x, y, kind });
+        count++;
+        lastAction = 'detonated';
+      } else if ((element === 'lightning' || element === 'blast') && (kind === 'alarm' || kind === 'gripping' || kind === 'chilling')) {
+        cell.trap.triggered = true;
+        cell.type = TileType.TrapTriggered;
+        events?.emit({ type: 'trap_triggered', x, y, kind });
+        count++;
+        lastAction = element === 'lightning' ? 'shorted out' : 'shattered';
+      }
+    }
+  }
+  if (count === 0) return null;
+  return `The ${element} ${lastAction} ${count === 1 ? 'a trap' : `${count} traps`}!`;
+}
+
 /** One line each for the rules reference and tips. */
 export const ELEMENT_RULES: readonly { icon: string; title: string; text: string }[] = [
   { icon: '⚡', title: 'Shock + water', text: 'Lightning on a wet target runs through the whole pool and hits everyone standing in it, you included.' },
   { icon: '🔥', title: 'Fire + gas', text: 'Flame touching a toxic cloud burns it off in one flash: a burst of damage and fire for everyone inside.' },
   { icon: '❄️', title: 'Frost + water', text: 'Frost over water freezes whoever is wading there in place for two turns.' },
   { icon: '💧', title: 'Water + fire', text: 'Stepping into water puts out burning; fire never spreads over water.' },
-  { icon: '🌫️', title: 'Frost + fire', text: 'A frost burst puts out flames and burning in its area.' },
+  { icon: '🌫️', title: 'Frost + fire', text: 'A frost burst puts out flames and burning; fire on a chilled or frozen foe deals thermal shock.' },
+  { icon: '🔨', title: 'Impact + ice/corrosion', text: 'Heavy weapons and gale blasts shatter frozen or corroded foes for +35% damage.' },
+  { icon: '⚙️', title: 'Magic + traps', text: 'Frost disarms fire/dart traps, fire detonates vents at range, and shock/blast shorts out mechanical traps.' },
 ];

@@ -18,11 +18,19 @@ export interface RunRecord {
   cause: string;
   /** Added for the run journal (#2589 item 10); older records lack them. */
   heroClass?: string;
+  subclass?: string;
   difficulty?: string;
   turns?: number;
   notable?: string[];
   bounties?: number;
   boon?: string;
+  damageDealt?: number;
+  damageTaken?: number;
+  healingConsumed?: number;
+  torchOilUsed?: number;
+  finalGear?: string[];
+  challenges?: string[];
+  milestones?: string[];
 }
 
 const DB_NAME = 'shattered_dungeon_3d';
@@ -476,6 +484,35 @@ export function collectLorePage(loreId: string): { list: string[]; isNew: boolea
     // ignore
   }
   return { list, isNew };
+}
+
+// ---------------- WORLD JOURNAL (world building) ----------------
+// Entries from worldLore.ts uncovered on any run, kept on this device (never sent anywhere, never affects play).
+
+export function loadJournal(): string[] {
+  try {
+    const raw = localStorage.getItem('spd_journal');
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordJournalEntry(id: string): { isNew: boolean } {
+  const cur = loadJournal();
+  if (cur.includes(id)) return { isNew: false };
+  try {
+    localStorage.setItem('spd_journal', JSON.stringify([...cur, id]));
+  } catch {
+    // ignore
+  }
+  return { isNew: true };
+}
+
+/** Everything found so far, as the mysteries count it: journal entries plus torn pages as `page:<id>`. */
+export function journalFindings(): Set<string> {
+  return new Set([...loadJournal(), ...loadCollectedLore().map((p) => `page:${p}`)]);
 }
 
 // ---------------- META UNLOCKS (#2570) ----------------

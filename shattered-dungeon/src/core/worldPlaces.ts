@@ -1,0 +1,516 @@
+/**
+ * World building, placed: landmarks (one big memorable set piece a floor, now and then) and storytelling scenes
+ * (small arrangements of remains and belongings that show what happened in a room).
+ *
+ * Both run after everything else in generateStandardFloor, each from its own seeded stream, so they never shift the
+ * layout, loot or foes the rest of the generator rolls. Co-op and solo generate floors with the same code, so every
+ * player sees the same places. A landmark may turn a few floor tiles into statue, water, crystal or chasm, always
+ * through the same reachability guard as the rest of the generator; scene props never change a tile and are walked
+ * over like rubble.
+ */
+import { createItemFromTemplate } from './content';
+import { SeededRNG } from './rng';
+import { DIRS_4, TileType, type DungeonFloor, type Item, type RegionId, type RoomRect } from './types';
+import { roomOpenings, tryBlock } from './variety';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Landmarks
+// ---------------------------------------------------------------------------------------------------------------
+
+export type LandmarkSound = 'falls' | 'bell' | 'wind' | 'chime' | 'hush' | 'choir' | 'breath';
+
+export interface LandmarkDef {
+  id: string;
+  region: RegionId;
+  name: string;
+  /** The journal entry it unlocks (worldLore.ts). */
+  entry: string;
+  /** Layout, rows. '.' floor kept · 'X' the landmark's solid body (statue tile, drawn as the landmark) · 'G' iron
+   *  gate · '~' water · '"' tall grass · ',' grass · '*' crystal · 'C' chasm · 'B' bookshelf · 'l' the lectern (floor)
+   *  · 'b' a bridge stub (floor). */
+  rows: string[];
+  /** The line read when it first comes into view. */
+  caption: string;
+  sound: LandmarkSound;
+  minDepth?: number;
+}
+
+export const LANDMARKS: readonly LandmarkDef[] = [
+  { id: 'weeping_culvert', region: 'sewers', name: 'The Weeping Culvert', entry: 'lm_weeping_culvert', sound: 'falls',
+    rows: ['.~~~.', '~~X~~', '.~~~.'],
+    caption: 'Water falls out of the dark overhead into a round pool. A soot line climbs the stone beside it.' },
+  { id: 'sunken_bell', region: 'sewers', name: 'The Sunken Bell', entry: 'lm_sunken_bell', sound: 'bell', minDepth: 2,
+    rows: ['.~~~.', '~~X~~', '.~~~.'],
+    caption: 'A great bronze bell lies half-drowned in a pool, its clapper chained fast.' },
+  { id: 'warden_gate', region: 'prison', name: "The Wardens' Gate", entry: 'lm_warden_gate', sound: 'wind',
+    rows: ['XXGXX'],
+    caption: 'A gatehouse stands alone in the hall, locked, with no wall on either side of it.' },
+  { id: 'gaol_beacon', region: 'prison', name: 'The Gaol Beacon', entry: 'lm_gaol_beacon', sound: 'wind',
+    rows: ['...', '.X.', '...'],
+    caption: 'A lamp column as tall as the cell blocks rises into the dark. It is cold.' },
+  { id: 'broken_span', region: 'caves', name: 'The Broken Span', entry: 'lm_broken_span', sound: 'wind',
+    rows: ['.CC.', 'bCCb', '.CC.'],
+    caption: 'A stone bridge once crossed this drop. Its two halves end over nothing.' },
+  { id: 'glimmer_garden', region: 'caves', name: 'The Glimmer Garden', entry: 'lm_glimmer_garden', sound: 'chime',
+    rows: [',""",', '"*~*"', ',""",'],
+    caption: 'Pale stalks crowd a spring, all leaning toward the crystal light.' },
+  { id: 'sovereign_likeness', region: 'metropolis', name: "The Sovereign's Likeness", entry: 'lm_sovereign_likeness', sound: 'hush',
+    rows: ['....', '.XX.', '.XX.', '....'],
+    caption: 'A king in stone, twice your height, holds out an empty hand.' },
+  { id: 'quiet_library', region: 'metropolis', name: 'The Quiet Library', entry: 'lm_quiet_library', sound: 'hush',
+    rows: ['B.B.B', '..l..', 'B.B.B'],
+    caption: 'Shelves stand in silent rows around a lectern. Every lamp-niche is empty.' },
+  { id: 'ember_choir', region: 'halls', name: 'The Ember Choir', entry: 'lm_ember_choir', sound: 'choir',
+    rows: ['X...X', '..X..', 'X...X'],
+    caption: 'Figures kneel in a ring around a cold brazier, mouths open on the same note.' },
+  { id: 'heart_gate', region: 'halls', name: 'The Heart Gate', entry: 'lm_heart_gate', sound: 'breath', minDepth: 22,
+    rows: ['.....', '.X.X.', '.....'],
+    caption: 'An arch of black glass stands in the empty hall, split by a glowing crack. Warm air breathes through it.' },
+];
+
+export const LANDMARK_CHANCE = 0.55;
+
+export interface PlacedLandmark {
+  id: string;
+  roomId: number;
+  /** Top-left of the stamp, and its size as placed (the layout may be turned). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The layout as placed (rows), so the renderer can find the body, gate, lectern and bridge stubs. */
+  rows: string[];
+  found: boolean;
+}
+
+export interface StoryProp {
+  k: StoryPropKind;
+  /** Floor position in tiles (fractions allowed: candles sit between tiles). */
+  x: number;
+  y: number;
+  /** Facing, radians. */
+  r: number;
+}
+
+export type StoryPropKind =
+  | 'skeleton_sit' | 'skeleton_lie' | 'skeleton_kneel' | 'barricade' | 'candle_out' | 'shrine_broken' | 'bedroll'
+  | 'cold_fire' | 'pack' | 'page' | 'chains' | 'tally' | 'pick' | 'lantern_crushed' | 'rubble' | 'alembic' | 'stain'
+  | 'crate_broken' | 'chalk_circle' | 'bone_pile' | 'nest' | 'lamp_pole' | 'desk' | 'table_long' | 'goblet'
+  | 'chair_turned' | 'shoes';
+
+export interface PlacedStory {
+  id: string;
+  roomId: number;
+  /** The scene's middle (where the camera and the inspect text point). */
+  x: number;
+  y: number;
+  props: StoryProp[];
+  found: boolean;
+  /** A secret door the scene points to (a stash the dead kept), marked on the map when the scene is read. */
+  lead?: { x: number; y: number };
+}
+
+function landmarkRng(floorSeed: number): SeededRNG {
+  return new SeededRNG((floorSeed ^ 0x1a4d3a2b) >>> 0);
+}
+
+function storyRng(floorSeed: number): SeededRNG {
+  return new SeededRNG((floorSeed ^ 0x2c7f19e5) >>> 0);
+}
+
+const SOFT = new Set<TileType>([TileType.Floor, TileType.Water, TileType.Grass, TileType.HighGrass, TileType.Embers]);
+const BODY: Record<string, TileType> = { X: TileType.Statue, G: TileType.IronBars, '*': TileType.Crystal, B: TileType.Bookshelf, C: TileType.Chasm };
+const OPEN: Record<string, TileType> = { '~': TileType.Water, '"': TileType.HighGrass, ',': TileType.Grass };
+
+/** Every tile something already stands on, or that must stay clear (stairs, sconce fronts, patrol routes). */
+export function occupiedTiles(floor: DungeonFloor): Set<number> {
+  const w = floor.width;
+  const s = new Set<number>();
+  const add = (x: number, y: number) => s.add(y * w + x);
+  add(floor.entrance.x, floor.entrance.y);
+  add(floor.exit.x, floor.exit.y);
+  for (const e of floor.enemies) {
+    add(e.x, e.y);
+    e.patrol?.forEach((p) => add(p.x, p.y));
+  }
+  floor.groundItems.forEach((g) => add(g.x, g.y));
+  floor.chests.forEach((c) => add(c.x, c.y));
+  floor.shrines?.forEach((c) => add(c.x, c.y));
+  floor.barrels?.forEach((c) => add(c.x, c.y));
+  floor.sconces?.forEach((c) => add(c.fx, c.fy));
+  floor.rituals?.forEach((c) => add(c.x, c.y));
+  if (floor.explorer) add(floor.explorer.x, floor.explorer.y);
+  if (floor.questNpc) {
+    add(floor.questNpc.x, floor.questNpc.y);
+    if (floor.questNpc.prisonerX !== undefined && floor.questNpc.prisonerY !== undefined) add(floor.questNpc.prisonerX, floor.questNpc.prisonerY);
+  }
+  floor.shopItems.forEach((c) => add(c.x, c.y));
+  for (let i = 0; i < floor.tiles.length; i++) {
+    const t = floor.tiles[i].type;
+    if (t === TileType.StairsDown || t === TileType.StairsUp || t === TileType.AlchemyPot || t === TileType.Pedestal || t === TileType.PressurePlate || t === TileType.TrapHidden || t === TileType.TrapRevealed) s.add(i);
+  }
+  return s;
+}
+
+/** Rooms a landmark or a scene may use: plain chambers, not the start, not a handcrafted room or a special one. */
+function usableRooms(floor: DungeonFloor, anyFeature = false): RoomRect[] {
+  const entranceRoom = floor.tiles[floor.entrance.y * floor.width + floor.entrance.x]?.roomId;
+  const ambush = new Set((floor.ambushes ?? []).map((a) => a.roomId));
+  const ritual = new Set((floor.rituals ?? []).map((a) => a.roomId));
+  return floor.rooms.filter(
+    (r) =>
+      r.kind === 'standard' &&
+      !r.template &&
+      r.id !== entranceRoom &&
+      !ambush.has(r.id) &&
+      !ritual.has(r.id) &&
+      (anyFeature ? r.feature !== 'ritual' : !r.feature || r.feature === 'grand_hall' || r.feature === 'cavern' || r.feature === 'collapsed')
+  );
+}
+
+function turn(rows: string[]): string[] {
+  return [...rows[0]].map((_, i) => rows.map((row) => row[i]).join(''));
+}
+
+/** Place at most one landmark on a standard floor. */
+export function placeLandmark(floor: DungeonFloor, floorSeed: number): PlacedLandmark | null {
+  const rng = landmarkRng(floorSeed);
+  if (!rng.chance(LANDMARK_CHANCE)) return null;
+  const pool = LANDMARKS.filter((l) => l.region === floor.region && floor.depth >= (l.minDepth ?? 1));
+  if (pool.length === 0) return null;
+  const occupied = occupiedTiles(floor);
+  // the region's other landmark gets a turn when the first can't stand anywhere
+  for (const def of rng.shuffle([...pool])) {
+    const placed = placeOne(floor, def, occupied, rng);
+    if (placed) return placed;
+  }
+  return null;
+}
+
+function placeOne(floor: DungeonFloor, def: LandmarkDef, occupied: Set<number>, rng: SeededRNG): PlacedLandmark | null {
+  // the biggest rooms first: a landmark wants space around it, and a shuffle among near-equals keeps runs varied
+  const rooms = usableRooms(floor, true).sort((a, b) => b.w * b.h - a.w * a.h);
+  const top = rng.shuffle(rooms.slice(0, 3)).concat(rooms.slice(3));
+  for (const r of top) {
+    for (const rows of [def.rows, turn(def.rows)]) {
+      const w = rows[0].length;
+      const h = rows.length;
+      // room to walk round it: at least one free row or column beside the layout
+      if (r.w < w + 1 || r.h < h + 1) continue;
+      // from the middle outward, so it stands as centrally as the room's contents allow
+      const mx = r.x + (r.w - w) / 2;
+      const my = r.y + (r.h - h) / 2;
+      const spots: { x: number; y: number }[] = [];
+      for (let oy = r.y; oy <= r.y + r.h - h; oy++) for (let ox = r.x; ox <= r.x + r.w - w; ox++) spots.push({ x: ox, y: oy });
+      spots.sort((a, b) => Math.abs(a.x - mx) + Math.abs(a.y - my) - (Math.abs(b.x - mx) + Math.abs(b.y - my)) || a.y - b.y || a.x - b.x);
+      for (const o of spots.slice(0, 9)) {
+        if (!stamp(floor, r, rows, o.x, o.y, occupied)) continue;
+        r.landmark = def.id;
+        return { id: def.id, roomId: r.id, x: o.x, y: o.y, w, h, rows, found: false };
+      }
+    }
+  }
+  return null;
+}
+
+function stamp(floor: DungeonFloor, r: RoomRect, rows: string[], ox: number, oy: number, occupied: Set<number>): boolean {
+  const W = floor.width;
+  const at = (x: number, y: number) => floor.tiles[y * W + x];
+  const openings = new Set(roomOpenings(floor, r).map((p) => p.y * W + p.x));
+  for (let j = 0; j < rows.length; j++) {
+    for (let i = 0; i < rows[j].length; i++) {
+      const x = ox + i;
+      const y = oy + j;
+      const c = at(x, y);
+      if (!c || c.roomId !== r.id || !SOFT.has(c.type)) return false;
+      const ch = rows[j][i];
+      if (ch !== '.' && occupied.has(y * W + x)) return false;
+      // nothing solid right in front of a doorway
+      if (BODY[ch] !== undefined && DIRS_4.some((d) => openings.has((y + d.dy) * W + (x + d.dx)))) return false;
+      // and never against the room's own wall, so there is always a way round it
+      if (BODY[ch] !== undefined && DIRS_4.some((d) => at(x + d.dx, y + d.dy)?.roomId !== r.id)) return false;
+    }
+  }
+  const saved: { i: number; t: TileType }[] = [];
+  const set = (x: number, y: number, t: TileType) => {
+    saved.push({ i: y * W + x, t: at(x, y).type });
+    at(x, y).type = t;
+  };
+  const undo = () => {
+    for (let k = saved.length - 1; k >= 0; k--) floor.tiles[saved[k].i].type = saved[k].t;
+  };
+  const solid: Record<string, { x: number; y: number }[]> = {};
+  rows.forEach((row, j) =>
+    [...row].forEach((ch, i) => {
+      if (OPEN[ch] !== undefined) set(ox + i, oy + j, OPEN[ch]);
+      else if (BODY[ch] !== undefined) (solid[ch] ??= []).push({ x: ox + i, y: oy + j });
+    })
+  );
+  for (const [ch, cells] of Object.entries(solid)) {
+    const before = cells.map((p) => at(p.x, p.y).type);
+    if (!tryBlock(floor, floor.entrance.x, floor.entrance.y, cells, BODY[ch])) {
+      undo();
+      return false;
+    }
+    cells.forEach((p, k) => saved.push({ i: p.y * W + p.x, t: before[k] }));
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Storytelling scenes
+// ---------------------------------------------------------------------------------------------------------------
+
+type Spot = 'door' | 'wall' | 'corner' | 'center';
+
+interface PropSpec {
+  k: StoryPropKind;
+  at: Spot | { near: number; d?: number };
+  /** Face the room's middle (default), away from it, or toward the prop it stands near. */
+  face?: 'in' | 'out' | 'near';
+}
+
+export interface StoryDef {
+  id: string;
+  /** The journal entry it unlocks. */
+  entry: string;
+  regions: RegionId[];
+  minDepth?: number;
+  props: PropSpec[];
+  /** Candles and the like set in a ring round the first prop: count and radius in tiles. */
+  ring?: { k: StoryPropKind; n: number; radius: number };
+  /** The line read when it first comes into view. With a lead, `leadLine` replaces it when a stash is marked. */
+  line: string;
+  leadLine?: string;
+  reward?: { chance: number; pool: string[]; on: number };
+}
+
+export const STORY_SCENES: readonly StoryDef[] = [
+  { id: 'last_stand', entry: 'last_stand', regions: ['sewers', 'prison', 'caves', 'metropolis'], minDepth: 2,
+    props: [{ k: 'barricade', at: 'door', face: 'in' }, { k: 'skeleton_sit', at: { near: 0, d: 1 }, face: 'near' }, { k: 'skeleton_sit', at: { near: 0, d: 1 }, face: 'near' }, { k: 'skeleton_lie', at: { near: 0, d: 2 } }],
+    line: 'Remains slump behind a barricade, but it faces into the room, not out.',
+    reward: { chance: 0.35, pool: ['potion_healing', 'oil_flask', 'throwing_knife'], on: 1 } },
+  { id: 'nine_camp', entry: 'nine_camp', regions: ['sewers', 'prison', 'caves', 'metropolis', 'halls'],
+    props: [{ k: 'cold_fire', at: 'center' }, { k: 'bedroll', at: { near: 0, d: 1 } }, { k: 'bedroll', at: { near: 0, d: 1 } }, { k: 'bedroll', at: { near: 0, d: 2 } }, { k: 'pack', at: { near: 0, d: 1 } }, { k: 'page', at: { near: 0, d: 1 } }],
+    line: 'An abandoned camp: bedrolls round a fire that was never lit, and a page weighed down by a stone.',
+    leadLine: 'An abandoned camp. The page under the stone mentions a stash "where they will not look": the spot is marked on your map.',
+    reward: { chance: 0.3, pool: ['ration', 'trail_jerky', 'oil_flask'], on: 4 } },
+  { id: 'wick_vigil', entry: 'wick_vigil', regions: ['sewers', 'prison', 'metropolis'],
+    props: [{ k: 'shrine_broken', at: 'center' }], ring: { k: 'candle_out', n: 8, radius: 1.05 },
+    line: 'A broken shrine ringed by candles, every wick pinched out by hand.' },
+  { id: 'fallen_lamplighter', entry: 'fallen_lamplighter', regions: ['sewers', 'prison', 'caves'],
+    props: [{ k: 'skeleton_lie', at: 'wall' }, { k: 'lamp_pole', at: { near: 0, d: 1 } }, { k: 'lantern_crushed', at: { near: 0, d: 1 } }],
+    line: 'A lamplighter lies where she fell, pole beside her, the lamp already put out.',
+    reward: { chance: 0.45, pool: ['oil_flask', 'oil_flask_large'], on: 2 } },
+  { id: 'wick_cell', entry: 'wick_cell', regions: ['prison'],
+    props: [{ k: 'chains', at: 'wall', face: 'in' }, { k: 'skeleton_sit', at: { near: 0, d: 1 }, face: 'in' }, { k: 'tally', at: { near: 0, d: 1 } }],
+    line: 'Empty shackles hang under a ringed flame scratched into the stone, and words beneath it.' },
+  { id: 'roll_call', entry: 'roll_call', regions: ['prison'],
+    props: [{ k: 'desk', at: 'wall', face: 'in' }, { k: 'skeleton_sit', at: { near: 0, d: 1 }, face: 'near' }, { k: 'page', at: { near: 0, d: 1 } }],
+    line: "A Warden's desk, the roll still open, every name struck through but one.",
+    reward: { chance: 0.3, pool: ['scroll_magic_mapping', 'iron_key'], on: 2 } },
+  { id: 'last_dig', entry: 'last_dig', regions: ['caves', 'prison'],
+    props: [{ k: 'rubble', at: 'corner' }, { k: 'skeleton_lie', at: { near: 0, d: 1 } }, { k: 'pick', at: { near: 0, d: 1 } }, { k: 'lantern_crushed', at: { near: 0, d: 2 } }],
+    line: 'Picks and a crushed lantern under fallen stone. The tunnel they dug slopes down.',
+    reward: { chance: 0.3, pool: ['stone_blink', 'throwing_stone'], on: 1 } },
+  { id: 'wax_laboratory', entry: 'wax_laboratory', regions: ['caves', 'metropolis'],
+    props: [{ k: 'table_long', at: 'wall', face: 'in' }, { k: 'stain', at: { near: 0, d: 1 } }, { k: 'alembic', at: { near: 0, d: 0 } }, { k: 'alembic', at: { near: 0, d: 0 } }],
+    line: 'A workbench of alembics crusted with tallow and something darker.',
+    reward: { chance: 0.5, pool: ['potion_healing', 'potion_haste', 'potion_shielding', 'potion_frost', 'potion_liquid_flame'], on: 1 } },
+  { id: 'broken_cache', entry: 'broken_cache', regions: ['sewers', 'prison', 'caves'],
+    props: [{ k: 'crate_broken', at: 'corner' }, { k: 'crate_broken', at: { near: 0, d: 1 } }, { k: 'crate_broken', at: { near: 0, d: 2 } }],
+    line: 'Supply crates split open and the oil taken. The coin was left where it fell.',
+    reward: { chance: 1, pool: ['gold'], on: 1 } },
+  { id: 'feeding_ground', entry: 'feeding_ground', regions: ['sewers', 'caves', 'halls'],
+    props: [{ k: 'bone_pile', at: 'corner' }, { k: 'nest', at: { near: 0, d: 1 } }, { k: 'bone_pile', at: { near: 0, d: 2 } }, { k: 'stain', at: { near: 0, d: 1 } }],
+    line: 'Bones heaped in a corner, dragged here from somewhere else. Some are fresh.' },
+  { id: 'unfinished_feast', entry: 'unfinished_feast', regions: ['metropolis'],
+    props: [{ k: 'table_long', at: 'center' }, { k: 'goblet', at: { near: 0, d: 0 } }, { k: 'goblet', at: { near: 0, d: 0 } }, { k: 'chair_turned', at: { near: 0, d: 1 }, face: 'out' }],
+    line: 'A long table laid for a court. The chair at its head faces away, toward the deep.',
+    reward: { chance: 0.5, pool: ['gold'], on: 3 } },
+  { id: 'choir_marks', entry: 'choir_marks', regions: ['halls', 'metropolis'], minDepth: 18,
+    props: [{ k: 'chalk_circle', at: 'center' }], ring: { k: 'skeleton_kneel', n: 4, radius: 1.1 },
+    line: 'A broken circle chalked on the stone, bones kneeling round its edge, heads bowed to the floor.' },
+  { id: 'pilgrims_rest', entry: 'pilgrims_rest', regions: ['halls'],
+    props: [{ k: 'shoes', at: 'wall' }, { k: 'shoes', at: { near: 0, d: 1 } }, { k: 'shoes', at: { near: 0, d: 1 } }, { k: 'pack', at: { near: 0, d: 2 } }],
+    line: 'Shoes stand in a neat row along the wall, filled with ash.',
+    reward: { chance: 0.35, pool: ['potion_purification', 'potion_frost'], on: 3 } },
+];
+
+/** First scene on a floor, and a second one. */
+export const STORY_CHANCE: [number, number] = [0.7, 0.3];
+
+/** Place up to two storytelling scenes (never two of the same kind). Rewards go on the floor as normal items. */
+export function placeStoryScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string): PlacedStory[] {
+  const rng = storyRng(floorSeed);
+  const out: PlacedStory[] = [];
+  const pool = STORY_SCENES.filter((s) => s.regions.includes(floor.region) && floor.depth >= (s.minDepth ?? 1));
+  const occupied = occupiedTiles(floor);
+  const usedRooms = new Set<number>();
+  if (floor.landmark) usedRooms.add(floor.landmark.roomId);
+  for (const chance of STORY_CHANCE) {
+    if (!rng.chance(chance)) break;
+    const left = pool.filter((s) => !out.some((o) => o.id === s.id));
+    if (left.length === 0) break;
+    const def = rng.pick(left);
+    const rooms = rng.shuffle(usableRooms(floor).filter((r) => !usedRooms.has(r.id) && r.w >= 4 && r.h >= 4));
+    for (const r of rooms) {
+      const placed = arrange(floor, r, def, occupied, rng);
+      if (!placed) continue;
+      usedRooms.add(r.id);
+      r.story = def.id;
+      if (def.reward && rng.chance(def.reward.chance)) {
+        const p = placed.props[Math.min(def.reward.on, placed.props.length - 1)];
+        const tx = Math.round(p.x);
+        const ty = Math.round(p.y);
+        const tid = rng.pick(def.reward.pool);
+        const item = createItemFromTemplate(tid, allocId(), tid === 'gold' ? { quantity: rng.int(30, 60) + floor.depth * 3 } : {}) as Item;
+        if (!occupied.has(ty * floor.width + tx)) {
+          floor.groundItems.push({ x: tx, y: ty, item });
+          occupied.add(ty * floor.width + tx);
+        }
+      }
+      if (def.leadLine) {
+        const lead = nearestSecretDoor(floor, placed.x, placed.y);
+        if (lead) placed.lead = lead;
+      }
+      out.push(placed);
+      break;
+    }
+  }
+  return out;
+}
+
+function nearestSecretDoor(floor: DungeonFloor, x: number, y: number): { x: number; y: number } | undefined {
+  let best: { x: number; y: number } | undefined;
+  let bd = Infinity;
+  for (let i = 0; i < floor.tiles.length; i++) {
+    if (floor.tiles[i].type !== TileType.DoorSecret) continue;
+    const tx = i % floor.width;
+    const ty = (i / floor.width) | 0;
+    const d = Math.abs(tx - x) + Math.abs(ty - y);
+    if (d < bd) {
+      bd = d;
+      best = { x: tx, y: ty };
+    }
+  }
+  return best;
+}
+
+/** Lay a scene's props out in a room on free, plain ground. Returns null when the room can't hold it. */
+function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupied: Set<number>, rng: SeededRNG): PlacedStory | null {
+  const W = floor.width;
+  const free = (x: number, y: number) => {
+    const c = floor.tiles[y * W + x];
+    return !!c && c.roomId === r.id && (c.type === TileType.Floor || c.type === TileType.Grass || c.type === TileType.Embers) && !occupied.has(y * W + x);
+  };
+  const isWall = (x: number, y: number) => {
+    const c = floor.tiles[y * W + x];
+    return !c || c.type === TileType.Wall || c.type === TileType.Void;
+  };
+  const openings = roomOpenings(floor, r);
+  const doorSet = new Set(openings.map((p) => p.y * W + p.x));
+  const tiles: { x: number; y: number }[] = [];
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (free(x, y)) tiles.push({ x, y });
+  if (tiles.length < 8) return null;
+  // props stay off the doorway tiles themselves and the tile in front of each, so a scene never narrows a way in
+  const nearDoor = (x: number, y: number) => DIRS_4.some((d) => doorSet.has((y + d.dy) * W + (x + d.dx)));
+  const wallCount = (x: number, y: number) => DIRS_4.filter((d) => isWall(x + d.dx, y + d.dy)).length;
+  const cx = r.x + (r.w - 1) / 2;
+  const cy = r.y + (r.h - 1) / 2;
+  const taken = new Set<number>();
+  const props: StoryProp[] = [];
+  const faceTo = (x: number, y: number, tx: number, ty: number) => Math.atan2(tx - x, ty - y);
+  for (const spec of def.props) {
+    let cands: { x: number; y: number }[] = [];
+    const ok = (t: { x: number; y: number }) => !taken.has(t.y * W + t.x) && !doorSet.has(t.y * W + t.x);
+    if (typeof spec.at === 'string') {
+      if (spec.at === 'door') {
+        // against a wall beside a way in (never in front of it): the scene reads as a defence without narrowing the door
+        cands = tiles.filter((t) => ok(t) && !nearDoor(t.x, t.y) && wallCount(t.x, t.y) >= 1 && openings.some((o) => Math.max(Math.abs(o.x - t.x), Math.abs(o.y - t.y)) <= 2));
+      } else if (spec.at === 'corner') cands = tiles.filter((t) => ok(t) && wallCount(t.x, t.y) >= 2 && !nearDoor(t.x, t.y));
+      else if (spec.at === 'wall') cands = tiles.filter((t) => ok(t) && wallCount(t.x, t.y) >= 1 && !nearDoor(t.x, t.y));
+      else {
+        // near the middle; a scene with a ring needs every tile round its centre free
+        const ringOk = (t: { x: number; y: number }) => !def.ring || [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => free(t.x + dx, t.y + dy) && !doorSet.has((t.y + dy) * W + t.x + dx)));
+        cands = tiles.filter((t) => ok(t) && !nearDoor(t.x, t.y) && ringOk(t)).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, 4);
+      }
+    } else {
+      const base = props[spec.at.near];
+      if (!base) return null;
+      const d = spec.at.d ?? 1;
+      if (d === 0) {
+        // on the same tile (a goblet on the table)
+        props.push({ k: spec.k, x: base.x + rng.float(-0.25, 0.25), y: base.y + rng.float(-0.2, 0.2), r: rng.float(0, Math.PI * 2) });
+        continue;
+      }
+      cands = tiles.filter((t) => ok(t) && !nearDoor(t.x, t.y) && Math.max(Math.abs(t.x - base.x), Math.abs(t.y - base.y)) === d);
+    }
+    if (cands.length === 0) return null;
+    const t = rng.pick(cands);
+    taken.add(t.y * W + t.x);
+    let rot: number;
+    if (spec.face === 'near' && typeof spec.at !== 'string') rot = faceTo(t.x, t.y, props[spec.at.near].x, props[spec.at.near].y);
+    else if (spec.face === 'out') rot = faceTo(cx, cy, t.x, t.y);
+    else if (spec.k === 'skeleton_lie' || spec.k === 'bedroll' || spec.k === 'stain' || spec.k === 'pick' || spec.k === 'rubble' || spec.k === 'bone_pile') rot = rng.float(0, Math.PI * 2);
+    else rot = faceTo(t.x, t.y, cx, cy);
+    props.push({ k: spec.k, x: t.x, y: t.y, r: rot });
+  }
+  if (def.ring) {
+    const c = props[0];
+    for (let i = 0; i < def.ring.n; i++) {
+      const a = (i / def.ring.n) * Math.PI * 2 + rng.float(-0.12, 0.12);
+      const x = c.x + Math.cos(a) * def.ring.radius;
+      const y = c.y + Math.sin(a) * def.ring.radius;
+      const tx = Math.round(x);
+      const ty = Math.round(y);
+      // a ring prop may share a tile with the scene but never sit on a wall, a doorway or something else
+      if (!free(tx, ty) || doorSet.has(ty * W + tx)) return null;
+      props.push({ k: def.ring.k, x, y, r: Math.atan2(c.x - x, c.y - y) });
+    }
+  }
+  const mid = props[0];
+  return { id: def.id, roomId: r.id, x: Math.round(mid.x), y: Math.round(mid.y), props, found: false };
+}
+
+export function landmarkDef(id: string): LandmarkDef | undefined {
+  return LANDMARKS.find((l) => l.id === id);
+}
+
+export function storyDef(id: string): StoryDef | undefined {
+  return STORY_SCENES.find((s) => s.id === id);
+}
+
+/** Tiles under a scene's props (rounded), for inspect text and tests. */
+export function storyTiles(s: PlacedStory, width: number): Set<number> {
+  return new Set(s.props.map((p) => Math.round(p.y) * width + Math.round(p.x)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Rare events, decided when the floor is made (their own stream), played out in actions/delve.ts
+// ---------------------------------------------------------------------------------------------------------------
+
+export const GUTTERING_CHANCE = 0.12;
+export const VIGIL_CHANCE = 0.18;
+/** What lighting a vigil lamp takes from the hero's own torch, and what a guttering chamber does to it. */
+export const VIGIL_FUEL = 60;
+export const GUTTER_FUEL = 25;
+
+export function placeRareEvents(floor: DungeonFloor, floorSeed: number): void {
+  const rng = new SeededRNG((floorSeed ^ 0x3e91c0d7) >>> 0);
+  const sconces = floor.sconces ?? [];
+  // a chamber where every flame bows toward the deep and goes out, the first time anyone walks in
+  if (floor.depth >= 3 && rng.chance(GUTTERING_CHANCE)) {
+    const rooms = usableRooms(floor).filter((r) => sconces.some((s) => s.roomId === r.id) && r.id !== floor.landmark?.roomId);
+    if (rooms.length) floor.guttering = { roomId: rng.pick(rooms).id, done: false };
+  }
+  // one cold sconce is a Wick vigil lamp
+  if (floor.depth >= 2 && rng.chance(VIGIL_CHANCE)) {
+    const cands = sconces.filter((s) => s.roomId !== floor.guttering?.roomId && !floor.rituals?.some((r) => r.roomId === s.roomId));
+    if (cands.length) {
+      const s = rng.pick(cands);
+      s.vigil = true;
+      s.lit = false;
+    }
+  }
+}

@@ -501,11 +501,52 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
+  // Phase 4 elite tactical modifiers (turn-start)
+  if (enemy.blinkCooldown && enemy.blinkCooldown > 0) enemy.blinkCooldown--;
+  if (enemy.eliteAffix === 'regenerating' && enemy.hp < enemy.maxHp && !hasStatus(enemy.statuses, 'burning') && !hasStatus(enemy.statuses, 'corrosion')) {
+    const heal = Math.min(2, enemy.maxHp - enemy.hp);
+    enemy.hp += heal;
+    events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
+  }
+  if (enemy.eliteAffix === 'coordinated') {
+    for (const ally of floor.enemies) {
+      if (ally.id !== enemy.id && ally.hp > 0 && !ally.isAlly && chebyshev(enemy.x, enemy.y, ally.x, ally.y) <= 3) {
+        applyStatus(ally.statuses, 'rallied', 2, 1, 'commander');
+      }
+    }
+  }
+  if (enemy.eliteAffix === 'summoner' && !enemy.summonedMinion && enemy.hp <= Math.floor(enemy.maxHp * 0.5) && opts.allocId) {
+    enemy.summonedMinion = true;
+    for (const d of DIRS_8) {
+      const sx = enemy.x + d.dx;
+      const sy = enemy.y + d.dy;
+      const sc = getTile(floor, sx, sy);
+      if (sc && isPassable(sc.type, false) && !(sx === hero.x && sy === hero.y) && !floor.enemies.some((o) => o.hp > 0 && o.x === sx && o.y === sy)) {
+        const minionKind = floor.depth <= 5 ? 'rat' : floor.depth <= 10 ? 'skeleton' : floor.depth <= 15 ? 'bat' : floor.depth <= 20 ? 'dwarf_ghoul' : 'succubus';
+        const m = createEnemyFromTemplate(minionKind, opts.allocId(), sx, sy, 'normal');
+        m.summonerId = enemy.id;
+        m.aiState = 'hunting';
+        m.alerted = true;
+        m.targetX = hero.x;
+        m.targetY = hero.y;
+        floor.enemies.push(m);
+        cb.addLog(`🕸️ ${enemy.name} summons a ${m.name}!`, 'danger');
+        break;
+      }
+    }
+  }
+  if (enemy.eliteAffix === 'shadow_bound' && canSeeHero) {
+    if (effectiveStance(hero) === 'bright' && dist <= 5) {
+      applyStatus(enemy.statuses, 'weakness', 2, 1, 'bright torch');
+    }
+  }
+
   const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 3 ? 1.3 : enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
   // Round 2 balance: relics, weapon traits and upgrade edges make a late-game hero sturdier, so regular foes in the
   // last two regions hit 15% harder to keep the careful-bot band where it was (docs/balance-report.md, 2026-12-12)
   const lateStep = !opts.competitive && !enemy.isBoss && floor.depth >= 16 ? LATE_FOE_DMG : 1;
-  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep;
+  const shadowBonus = enemy.eliteAffix === 'shadow_bound' && effectiveStance(hero) !== 'bright' ? 1.2 : 1;
+  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus;
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {

@@ -1,7 +1,8 @@
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
-import { armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
+import { armorAffixThorns, armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
+import { shatterImpact } from './elements';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
 import { getTile } from './fov';
@@ -188,6 +189,8 @@ export function resolveHeroAttack(
   if (isGuttering(hero)) acc *= GUTTER_ACC; // phase 2: fighting blind with a dead torch
   acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright'); // phase 3 path talents
   acc *= relicAccuracyMult(hero); // round 2: Heavy Heart
+  if (hero.subclass === 'berserker' && hero.hp < hero.maxHp * 0.5) acc *= 1.15;
+  if (opts.thrownItem && hero.subclass === 'freerunner') acc *= 1.15;
   if (!opts.thrownItem && hasEdge(weapon, 'keen')) acc *= 1.15; // round 2 upgrade edges
   else if (!opts.thrownItem && hasEdge(weapon, 'vicious')) acc *= 1.1;
   const def = enemy.defenseSkill;
@@ -239,6 +242,18 @@ export function resolveHeroAttack(
   }
   if (hero.subclass === 'paladin') {
     raw += 4;
+    if (enemy.isElite || enemy.isBoss || /skeleton|ghoul|shade|succubus/i.test(enemy.kind)) {
+      raw = Math.round(raw * 1.2);
+    }
+  }
+  if (hero.subclass === 'warlock') {
+    const debuffs = enemy.statuses.filter((s) =>
+      ['burning', 'poison', 'bleeding', 'slow', 'weakness', 'vulnerable', 'corrosion', 'rooted', 'paralysis'].includes(s.kind)
+    ).length;
+    if (debuffs >= 2) raw = Math.round(raw * 1.25);
+  }
+  if (opts.thrownItem && hero.subclass === 'freerunner') {
+    raw = Math.round(raw * 1.25);
   }
   if (opts.thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
     raw += 2 + hero.equipment.ring.level * 2;
@@ -251,6 +266,18 @@ export function resolveHeroAttack(
   if (opts.thrownItem && activeSynergies.some((s) => s.id === 'deadeye_volley') && rng.chance(0.25)) {
     raw = Math.round(raw * 1.4);
     rangedCrit = true;
+  }
+  if (!opts.thrownItem && activeSynergies.some((s) => s.id === 'frostbite_execution') && (hasStatus(enemy.statuses, 'slow') || hasStatus(enemy.statuses, 'rooted'))) {
+    raw = Math.round(raw * 1.3);
+  }
+  if (!opts.thrownItem && activeSynergies.some((s) => s.id === 'ember_monk')) {
+    raw += 2;
+  }
+  if (activeSynergies.some((s) => s.id === 'cursed_pact')) {
+    raw = Math.round(raw * 1.15);
+  }
+  if (activeSynergies.some((s) => s.id === 'torch_warden')) {
+    raw += 2;
   }
   // Phase 2: a blow out of the dark (doused torch) lands harder
   if (opts.surprise && effectiveStance(hero) === 'doused') raw = Math.round(raw * (has(hero, 'rogue_from_dark') ? 1.5 : DARK_SURPRISE_MULT));
@@ -294,6 +321,12 @@ export function resolveHeroAttack(
       raw *= 2;
       starfall = true;
     }
+  }
+  const famForShatter = weaponFamily(weapon);
+  const isHeavyImpact = !opts.thrownItem && (famForShatter === 'mace' || famForShatter === 'axe');
+  const shatter = shatterImpact(enemy, isHeavyImpact);
+  if (shatter.mult > 1) {
+    raw = Math.round(raw * shatter.mult);
   }
   let finalDmg = Math.max(0, raw - drRoll);
 
@@ -392,12 +425,16 @@ export function resolveEnemyAttack(
     else if (st === 'doused') acc *= SHY_ACC_DARK;
   }
   const shadowStep = hero.talents['shadow_step'] ?? 0;
-  let def = hero.defenseSkill + shadowStep * 2 + (hero.subclass === 'freerunner' ? 3 : 0);
+  let def = hero.defenseSkill + shadowStep * 2 + (hero.subclass === 'freerunner' ? 3 : 0) + (hero.subclass === 'gladiator' && hero.comboCount >= 3 ? 2 : 0);
   if (hero.equipment.ring?.templateId === 'ring_evasion') {
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
   def *= relicDodgeMult(hero, effectiveStance(hero)); // round 2: Moth Wing
-  def *= armorDodgeMult(hero.equipment.armor); // inventory overhaul: Deflecting
+  def *= armorDodgeMult(hero.equipment.armor, hero.equipment.weapon); // inventory overhaul: Deflecting, Nimble-Make, Reckless
+  const enemySynergies = getActiveSynergiesForHero(hero);
+  if (enemySynergies.some((s) => s.id === 'ember_monk') || enemySynergies.some((s) => s.id === 'aegis_reflector')) {
+    def *= 1.12;
+  }
   if (getArmorTrait(hero.equipment.armor) === 'evasive' && opts.floor) {
     // +1 evasion per open tile around the hero (#2585 item 7): strong in rooms, weak in corridors
     const f = opts.floor;

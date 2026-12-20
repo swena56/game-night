@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TileType, type DungeonFloor, type RegionId, type RoomRect } from '../core/types';
 import type { DetailInst, DetailItem } from './environmentDetails';
 import { BevelBox } from './modelKit';
+import { buildLandmarkParts, buildStoryParts } from './worldProps';
 
 /**
  * Room purposes: every room "once served a purpose", and its props say which. A room is given a theme from a hash of
@@ -133,6 +134,11 @@ export function assignRoomThemes(floor: DungeonFloor): Map<number, RoomTheme> {
       out.set(r.id, fixed);
       continue;
     }
+    // world building: a landmark or a storytelling scene is the room's story; wall clutter would only crowd it
+    if (r.landmark || r.story) {
+      out.set(r.id, 'plain');
+      continue;
+    }
     // phase 4 archetypes dress themselves to match what they are
     const byFeature = r.feature ? FEATURE_THEME[r.feature] : undefined;
     if (byFeature) {
@@ -177,7 +183,7 @@ export function assignRoomThemes(floor: DungeonFloor): Map<number, RoomTheme> {
 // Prop kit geometry: a few unit primitives, each instanced once per material class
 
 type GeoKey = 'box' | 'cyl' | 'ball' | 'rock' | 'ring' | 'cone' | 'slab';
-type MatKey = 'wood' | 'stone' | 'iron' | 'bone' | 'cloth' | 'wax' | 'dark' | 'clay';
+type MatKey = 'wood' | 'stone' | 'iron' | 'bone' | 'cloth' | 'wax' | 'dark' | 'clay' | 'glass' | 'glow';
 
 interface Part {
   geo: GeoKey;
@@ -207,6 +213,9 @@ const MATS: Record<MatKey, () => THREE.Material> = {
   wax: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, emissive: 0x3a2a12, emissiveIntensity: 0.6 }),
   dark: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }),
   clay: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
+  // world building: falling water and glassware, and the few things down here that shine by themselves
+  glass: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.55, depthWrite: false }),
+  glow: () => new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
 };
 
 const C = {
@@ -1014,6 +1023,10 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
     }
   }
 
+  // World building: storytelling scenes and the floor's landmark, on the same instanced kit
+  buildStoryParts(kit, floor);
+  buildLandmarkParts(kit, floor, glows, emitters, mist);
+
   // Batch parts into one InstancedMesh per geometry + material class
   const groups = new Map<string, Part[]>();
   for (const p of kit.parts) {
@@ -1027,7 +1040,7 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
   for (const [key, parts] of groups) {
     const [geo, mat] = key.split('|') as [GeoKey, MatKey];
     const inst = new THREE.InstancedMesh(GEOS[geo](), MATS[mat](), parts.length);
-    inst.castShadow = geo !== 'slab' && mat !== 'wax';
+    inst.castShadow = geo !== 'slab' && mat !== 'wax' && mat !== 'glass' && mat !== 'glow';
     inst.receiveShadow = true;
     inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     inst.name = `theme:${key}`;

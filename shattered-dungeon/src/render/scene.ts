@@ -46,6 +46,8 @@ import { glowTexture, sigilDecal, tileMark } from './decals';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
+import { landmarkBodyTiles } from './worldProps';
+import { landmarkDef } from '../core/worldPlaces';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw } from './compactInstances';
@@ -302,6 +304,10 @@ export interface AmbientField {
   theme: RoomTheme;
   /** 0..1 how open the space around the hero is (corridor ≈ 0, a great hall ≈ 1): footsteps echo more */
   space: number;
+  /** a found landmark within hearing: its sound kind, closeness 0..1 and pan */
+  landmark?: string;
+  landmarkNear?: number;
+  landmarkPan?: number;
 }
 
 /** Which intents get a board pip. Sleep, hunt and wander already have marks (zZ, "!") or need none. */
@@ -501,6 +507,8 @@ export class DungeonRenderer {
   private wallCutNow = new Uint8Array(0);
   /** Room purposes on this floor (room id → theme) and what they give off: candle/brazier halos, drips, dust, motes. */
   private roomThemes = new Map<number, RoomTheme>();
+  /** Statue tiles a landmark draws itself (their stock statue mesh is skipped). */
+  private landmarkBody = new Set<number>();
   private themeGlows: ThemeGlow[] = [];
   private themeEmitters: (ThemeEmitter & { next: number })[] = [];
   /** Pooled expanding rings for drips landing and water stirring (cosmetic only). */
@@ -603,6 +611,8 @@ export class DungeonRenderer {
   private composeGoal = new THREE.Vector3();
   private composeNow = new THREE.Vector3();
   private composeKey = '';
+  /** World building: a newly seen landmark holds the camera's lean for a moment (world tiles, elapsed seconds). */
+  private landmarkBeat: { x: number; z: number; until: number } | null = null;
   /** Uncapped seconds since the previous frame (camera catch-up on slow frames). */
   private lastFrameSec = 0;
   private shakeTime = 0;
@@ -2315,6 +2325,14 @@ export class DungeonRenderer {
         // an empty search says nothing on the map (the log has it); a find is worth a word
         if (ev.found > 0) this.addFloater(`FOUND ${ev.found}!`, '#38bdf8', ev.x, 1.0, ev.y, 1, 'info');
         break;
+      case 'discovery': {
+        // a landmark seen for the first time: the camera turns to it for a moment and a soft light rises there
+        if (ev.landmark) {
+          this.landmarkBeat = { x: ev.x, z: ev.y, until: this.elapsed + (this.reduceMotion ? 1.2 : 2.6) };
+          this.glowPulse(ev.x, 1.2, ev.y, 0xf4e2b8, 1.6);
+        }
+        break;
+      }
       case 'sconce_lit': {
         // the sconce catches: a warm flare at the bracket and a few sparks drifting up
         const sx = ev.wx + (ev.x - ev.wx) * 0.7;
@@ -3520,6 +3538,8 @@ export class DungeonRenderer {
 
     // Room purposes: storerooms, flooded chambers, shrines, guard posts, collapsed halls, burial chambers, cells
     const themed = buildRoomThemes(floor, this.wallCoords);
+    // a landmark draws its own body over its statue tiles (render/worldProps.ts)
+    this.landmarkBody = landmarkBodyTiles(floor);
     for (const d of themed.insts) {
       this.worldGroup.add(d.inst);
       this.decorInsts.push(d);
@@ -4637,7 +4657,7 @@ export class DungeonRenderer {
             crys.position.set(x, 0, y);
             return crys;
           });
-        } else if (cell.type === TileType.Statue) {
+        } else if (cell.type === TileType.Statue && !this.landmarkBody.has(y * floor.width + x)) {
           this.placeProp(`statue:${at}`, 's', () => {
             const st = createStatueMesh();
             st.position.set(x, 0, y);
@@ -5213,7 +5233,25 @@ export class DungeonRenderer {
       const hz = Math.round(hero.z);
       const cell = floor.tiles[hz * floor.width + hx];
       const room = cell && cell.roomId >= 0 ? floor.rooms.find((r) => r.id === cell.roomId) : undefined;
+      // a found landmark within hearing (never one still unseen: sound must not give a place away)
+      const lm = floor.landmark;
+      let lmSound: string | undefined;
+      let lmNear = 0;
+      let lmPan = 0;
+      if (lm?.found) {
+        const lx = lm.x + (lm.w - 1) / 2;
+        const lz = lm.y + (lm.h - 1) / 2;
+        const d = Math.hypot(lx - hero.x, lz - hero.z);
+        if (d < 10) {
+          lmSound = landmarkDef(lm.id)?.sound;
+          lmNear = Math.max(0, 1 - d / 10);
+          lmPan = this.panOf(lx, lz);
+        }
+      }
       this.callbacks.onAmbientField({
+        landmark: lmSound,
+        landmarkNear: lmNear,
+        landmarkPan: lmPan,
         torch: best === Infinity ? 0 : Math.max(0, 1 - best / 7),
         torchPan: best === Infinity ? 0 : this.panOf(bx, bz),
         water: Math.min(1, water / 10),
@@ -6929,6 +6967,25 @@ export class DungeonRenderer {
       }
     } else {
       this.composeGoal.set(0, 0, 0);
+    }
+    // a landmark's moment: lean further toward it, unless something awake is close (the fight comes first)
+    if (this.landmarkBeat) {
+      const beat = this.landmarkBeat;
+      const st = this.engine.state;
+      const fl = this.engine.getFloor();
+      const threat = fl.enemies.some((e) => e.hp > 0 && !e.isAlly && e.aiState === 'hunting' && Math.max(Math.abs(e.x - st.hero.x), Math.abs(e.y - st.hero.y)) <= 7);
+      if (this.elapsed > beat.until || threat || !this.followHero) {
+        this.landmarkBeat = null;
+        this.composeKey = '';
+      } else {
+        const viewH = (this.frustumSize * this.camModeZoom) / Math.max(0.1, this.camera.zoom);
+        const dx = beat.x - st.hero.x;
+        const dz = beat.z - st.hero.y;
+        const len = Math.hypot(dx, dz);
+        const cap = viewH * 0.24;
+        const k = len > cap ? cap / len : 0.7;
+        this.composeGoal.set(dx * k, 0, dz * k);
+      }
     }
     this.composeNow.lerp(this.composeGoal, 1 - Math.exp(-2.6 * Math.min(0.5, rawDt)));
     if (this.composeNow.distanceToSquared(this.composeGoal) < 1e-5) this.composeNow.copy(this.composeGoal);

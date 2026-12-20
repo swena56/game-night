@@ -23,6 +23,31 @@ export interface RunStats {
   tacticalHits?: { flanks: number; openings: number; counters: number };
   /** Marked attacks the hero was initially standing in and had moved clear of when they resolved. */
   telegraphsEvaded?: number;
+  /** Total HP restored from potions, food, springs, and relics. */
+  healingConsumed?: number;
+  /** Total torch fuel burned during the expedition. */
+  torchOilUsed?: number;
+  /** Concise chronological milestones (subclass, bosses, relics, shrines). */
+  milestones?: string[];
+}
+
+export function recordHealing(state: GameState, amount: number): void {
+  if (!(amount > 0)) return;
+  const rs = ensure(state);
+  rs.healingConsumed = (rs.healingConsumed ?? 0) + amount;
+}
+
+export function recordTorchOil(state: GameState, amount: number): void {
+  if (!(amount > 0)) return;
+  const rs = ensure(state);
+  rs.torchOilUsed = (rs.torchOilUsed ?? 0) + amount;
+}
+
+export function recordMilestone(state: GameState, label: string): void {
+  const rs = ensure(state);
+  const list = (rs.milestones ??= []);
+  list.push(`F${state.currentDepth}: ${label}`);
+  if (list.length > 40) list.shift();
 }
 
 export function recordTelegraphEvaded(state: GameState): void {

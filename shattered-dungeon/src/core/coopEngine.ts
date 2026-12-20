@@ -13,6 +13,9 @@ import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine } from './actions/shrines';
+import { afterBossSlain, bumpVigilLamp } from './actions/world';
+import { QUEST_VOICES } from './npcVoices';
+import { NPC_ENTRY } from './worldLore';
 import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
@@ -94,7 +97,7 @@ import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
-import { conductShock, flashDamage, type ShockCtx } from './elements';
+import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
 import {
@@ -239,6 +242,9 @@ export class CoopEngine {
       this.scheduler = new TurnScheduler(this.state.scheduler);
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
       this.state.stateRevision = this.state.stateRevision ?? this.state.turnId + 1;
+      for (const [id, actions] of Object.entries(this.state.recentActionIds ?? {})) {
+        if (Array.isArray(actions)) this.recentActionIds.set(id, actions.filter((action): action is string => typeof action === 'string').slice(-MAX_RECENT_ACTIONS));
+      }
       this.state.diagnostics = Array.isArray(this.state.diagnostics) ? this.state.diagnostics.slice(-MAX_DIAGNOSTICS) : [];
       this.diagSeq = (this.state.diagnostics[this.state.diagnostics.length - 1]?.seq ?? 0) + 1;
       for (const hid of this.state.heroOrder) {
@@ -564,6 +570,7 @@ export class CoopEngine {
 
   exportState(): CoopGameState {
     this.syncMeta();
+    this.state.recentActionIds = Object.fromEntries(this.recentActionIds);
     return JSON.parse(JSON.stringify(this.state)) as CoopGameState;
   }
 
@@ -1377,7 +1384,7 @@ export class CoopEngine {
   public handlePlayerCommand(
     heroId: string,
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; actionId?: string } = {}
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string } = {}
   ): { ok: boolean; error?: string; resolved: boolean; duplicate?: boolean } {
     this.lastRejectReason = null;
 
@@ -1411,6 +1418,11 @@ export class CoopEngine {
     }
     if (opts.expectedDepth !== undefined && opts.expectedDepth !== this.state.currentDepth) {
       const error = 'Floor changed — action cancelled.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
+    }
+    if (opts.expectedTurnMode !== undefined && opts.expectedTurnMode !== this.state.turnMode) {
+      const error = 'The situation changed — select your action again.';
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
       return { ok: false, error, resolved: false };
     }
@@ -1524,6 +1536,12 @@ export class CoopEngine {
     if (!eligible.includes(heroId)) {
       const error = 'Not eligible to act this round (recovering from slower action).';
       this.recordDiagnostic('command', `Rejected combat ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
+    }
+
+    if (this.state.intents[heroId]?.confirmed) {
+      const error = 'Your action is already committed for this round.';
+      this.recordDiagnostic('combat', `Rejected combat ${command.type}`, { actorId: heroId, accepted: false, reason: error });
       return { ok: false, error, resolved: false };
     }
 
@@ -1666,7 +1684,7 @@ export class CoopEngine {
             });
           }
         } else {
-          this.addLog(`${hero.playerName}'s action (${intent.label}) could no longer resolve — waited instead.`, 'info');
+          this.addLog(`${hero.playerName}'s action (${intent.label}) could no longer resolve: ${rejectReason}. Waited instead.`, 'info');
           this.recordDiagnostic('combat', `${hero.playerName} combat fallback to wait`, {
             actorId: hero.id,
             accepted: true,
@@ -2031,6 +2049,10 @@ export class CoopEngine {
         const rewards = claimQuest(npc, cmd.rewardChoice, hero.inventory, hero.quickslots);
         for (const r of rewards) this.addItemToHero(hero, r);
         this.addLog(`${hero.playerName} claimed ${rewards.map((r) => r.name).join(' and ')} from ${npc.npcName}!`, 'loot');
+        const voice = QUEST_VOICES[npc.npcName];
+        if (voice) this.addLog(`${npc.npcName}: ${voice.secret}`, 'info');
+        const entry = NPC_ENTRY[npc.npcName];
+        if (entry) this.events.emit({ type: 'discovery', entry, x: npc.x, y: npc.y });
         return true;
       }
       return false;
@@ -2176,6 +2198,7 @@ export class CoopEngine {
 
         // Phase 4: relight a cold sconce; hear out / help the wounded explorer (shared with solo)
         const sconce = floor.sconces?.find((sc) => !sc.lit && sc.x === nx && sc.y === ny);
+        if (sconce?.vigil && !this.state.match && bumpVigilLamp(this.delveCtx(), sconce, hero, hero.playerName)) return 1;
         if (sconce) {
           lightSconce(this.delveCtx(), sconce, hero.playerName);
           const kin = kindleFor(hero, SCONCE_KINDLE);
@@ -2530,7 +2553,12 @@ export class CoopEngine {
           shrine
         );
         if (!ok) {
-          this.lastRejectReason = shrine.kind === 'blood' ? 'Not enough HP to offer.' : 'The party needs 60 gold.';
+          this.lastRejectReason =
+            shrine.kind === 'blood'
+              ? 'Not enough HP to offer.'
+              : shrine.kind === 'omen'
+                ? 'Need 90 torch oil to offer.'
+                : 'The party needs 60 gold.';
           return 0;
         }
         return 1;
@@ -2945,28 +2973,59 @@ export class CoopEngine {
             dmg = this.rng.normalInt(bow.min, bow.max) + talentBonus;
             if (hero.equipment.ring?.templateId === 'ring_sharpshooting') dmg += 2 + hero.equipment.ring.level * 2;
             if (synergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) { dmg = Math.round(dmg * 1.4); wasCrit = true; }
-            if (hero.subclass === 'sniper') dmg = Math.round(dmg * 1.35);
-            else dmg = Math.max(1, dmg - this.rng.int(0, tEnemy.dr));
+            if (hero.subclass === 'sniper' && this.state.match) {
+              // PvP keeps the pre-phase-4 sniper (armour-piercing, no deadeye mark)
+              dmg = Math.round(dmg * 1.35);
+            } else if (hero.subclass === 'sniper') {
+              dmg = Math.round(dmg * 1.35);
+              const dr = (hasStatus(tEnemy.statuses, 'vulnerable') || hasStatus(tEnemy.statuses, 'rooted'))
+                ? Math.floor(tEnemy.dr * 0.5)
+                : tEnemy.dr;
+              dmg = Math.max(1, dmg - this.rng.int(0, dr));
+              if (tEnemy.hp > 0) applyStatus(tEnemy.statuses, 'vulnerable', 2, 1, 'deadeye');
+            } else dmg = Math.max(1, dmg - this.rng.int(0, tEnemy.dr));
           } else if (isTome) {
             dmg = this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus;
             if (hero.subclass === 'priest') {
-              dmg = Math.round(dmg * 1.3);
+              dmg = Math.round(dmg * (/skeleton|ghoul|shade|succubus/i.test(tEnemy.kind) ? 1.55 : 1.3));
               applyStatus(tEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
+              for (const neg of ['poison', 'bleeding', 'weakness'] as const) {
+                if (hasStatus(hero.statuses, neg)) {
+                  removeStatus(hero.statuses, neg);
+                  break;
+                }
+              }
             }
           } else {
             dmg = this.rng.normalInt(3 + item.level * 2, 8 + item.level * 3) + talentBonus;
             if (synergies.some((s) => s.id === 'arcane_conduit')) dmg = Math.round(dmg * 1.2);
             const standingWater = getTile(floor, tEnemy.x, tEnemy.y)?.type === TileType.Water;
-            if (effectKind === 'wand_fireblast' && synergies.some((s) => s.id === 'inferno_resonance')) {
-              dmg = Math.round(dmg * 1.35);
-              applyStatus(tEnemy.statuses, 'burning', 6, 2, 'inferno resonance');
+            if (effectKind === 'wand_fireblast') {
+              if (synergies.some((s) => s.id === 'inferno_resonance')) {
+                dmg = Math.round(dmg * 1.35);
+                applyStatus(tEnemy.statuses, 'burning', 6, 2, 'inferno resonance');
+              }
+              const ts = this.state.match ? 0 : thermalShock(tEnemy, floor.depth);
+              if (ts > 0) dmg += ts;
+              if (!this.state.match) {
+                const trapMsg = interactTrapsWithMagic(floor, tEnemy.x, tEnemy.y, 1, 'fire', this.events);
+                if (trapMsg) this.addLog(trapMsg, 'info');
+              }
             }
             if (effectKind === 'wand_frost') {
               if (standingWater) dmg = Math.round(dmg * 1.4);
               applyStatus(tEnemy.statuses, 'slow', 5, 1, 'frost');
+              if (!this.state.match) {
+                const trapMsg = interactTrapsWithMagic(floor, tEnemy.x, tEnemy.y, 1, 'frost', this.events);
+                if (trapMsg) this.addLog(trapMsg, 'info');
+              }
             }
             if (effectKind === 'wand_lightning') {
               if (standingWater) dmg = Math.round(dmg * 1.5);
+              if (!this.state.match) {
+                const trapMsg = interactTrapsWithMagic(floor, tEnemy.x, tEnemy.y, 1, 'lightning', this.events);
+                if (trapMsg) this.addLog(trapMsg, 'info');
+              }
               if (hasStatus(tEnemy.statuses, 'slow') && synergies.some((s) => s.id === 'thermal_shatter')) {
                 dmg = Math.round(dmg * 1.4);
                 wasCrit = true;
@@ -3004,6 +3063,12 @@ export class CoopEngine {
               conductShock(this.shockCtx(hero), tEnemy.x, tEnemy.y, dmg, arced);
             }
           } else if (effectKind === 'wand_blast_wave') {
+            const shatter = this.state.match ? { mult: 1 } : shatterImpact(tEnemy, true);
+            if (shatter.mult > 1) dmg = Math.round(dmg * shatter.mult);
+            if (!this.state.match) {
+              const trapMsg = interactTrapsWithMagic(floor, tEnemy.x, tEnemy.y, 1, 'blast', this.events);
+              if (trapMsg) this.addLog(trapMsg, 'info');
+            }
             const kdx = Math.sign(tEnemy.x - hero.x);
             const kdy = Math.sign(tEnemy.y - hero.y);
             const blownHero = this.proxyHero(tEnemy);
@@ -3573,6 +3638,10 @@ export class CoopEngine {
       this.onNewFloor(nextFloor, freshFloor);
       this.recordDiagnostic('stairs', `Party descended to Floor ${nextDepth}`, { accepted: true });
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
+      // the first floor of a new region: everyone sees its title (world building, as in solo)
+      if (freshFloor && !this.state.match && getRegionForDepth(nextDepth) !== getRegionForDepth(nextDepth - 1)) {
+        this.events.emit({ type: 'region_enter', region: getRegionForDepth(nextDepth), depth: nextDepth, title: `${rMeta.name} — Floor ${nextDepth}`, subtitle: `Region ${Math.ceil(nextDepth / 5)} of 5`, chapter: true });
+      }
     } else {
       if (floor.depth <= 1) {
         if (this.state.hasAmulet && this.state.ascending) {
@@ -3663,10 +3732,22 @@ export class CoopEngine {
           const arced = floor.enemies.filter((o) => o.id === enemy.id || chebyshev(o.x, o.y, enemy.x, enemy.y) <= 2).map((o) => o.id);
           conductShock(this.shockCtx(hero), enemy.x, enemy.y, Math.round(finalDmg * 0.5), arced);
         }
-        if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
+        if (hero.subclass === 'gladiator') {
+          hero.comboCount = Math.min(8, hero.comboCount + 1);
+          if (hero.comboCount >= 5 && enemy.hp > 0 && !this.state.match) applyStatus(enemy.statuses, 'vulnerable', 2, 1, 'pit fighter');
+        }
         if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
           const staff = hero.equipment.weapon;
           staff.charges = Math.min(staff.maxCharges ?? 4, (staff.charges ?? 0) + 1);
+          // Phase 4 spellblade: a dungeon power (PvP keeps the old battlemage)
+          const wands = this.state.match ? [] : hero.inventory.filter((i) => i.category === 'wand');
+          if (wands.some((w) => w.templateId === 'wand_fireblast') && this.rng.chance(0.25)) applyStatus(enemy.statuses, 'burning', 3, 2, 'spellblade');
+          else if (wands.some((w) => w.templateId === 'wand_frost') && this.rng.chance(0.25)) applyStatus(enemy.statuses, 'slow', 3, 1, 'spellblade');
+          else if (wands.some((w) => w.templateId === 'wand_corruption') && this.rng.chance(0.25)) applyStatus(enemy.statuses, 'weakness', 4, 1, 'spellblade');
+          else if (wands.some((w) => w.templateId === 'wand_regrowth')) hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 1);
+        }
+        if (hero.subclass === 'assassin' && outcome.surprise && enemy.hp > 0 && !this.state.match) {
+          applyStatus(enemy.statuses, 'bleeding', 3, 2, 'assassin');
         }
         if (hero.subclass === 'warlock' && hasStatus(enemy.statuses, 'weakness')) {
           const siphon = Math.max(1, Math.round(finalDmg * 0.35));
@@ -3762,6 +3843,20 @@ export class CoopEngine {
       this.scheduler.remove(enemy.id);
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
       attacker.kills++;
+      if (!enemy.isAlly && !this.state.match) {
+        if (attacker.subclass === 'berserker' && attacker.rage >= 10) {
+          attacker.shield = Math.min(Math.max(attacker.maxShield, 6), attacker.shield + 2);
+        }
+        if (attacker.subclass === 'freerunner' && !hasStatus(attacker.statuses, 'haste')) {
+          applyStatus(attacker.statuses, 'haste', 2, 1, 'windrunner');
+        }
+        if (attacker.subclass === 'assassin' && enemy.statuses.some((s) => s.source === 'assassin')) {
+          const cloak = attacker.inventory.find((i) => i.templateId === 'cloak_of_shadows');
+          if (cloak && cloak.maxCharges && (cloak.charges ?? 0) < cloak.maxCharges) {
+            cloak.charges = (cloak.charges ?? 0) + 1;
+          }
+        }
+      }
       if (!enemy.isAlly) credit(this.state, attacker.id, 'kills');
       // round 2: Grave Salt mends the killer
       const saltHeal = enemy.isAlly || this.state.match ? 0 : Math.min(relicKillHeal(attacker, floor.depth), attacker.maxHp - attacker.hp);
@@ -3854,6 +3949,7 @@ export class CoopEngine {
 
       if (enemy.isBoss && floor.depth % 5 === 0) {
         floor.bossDefeated = true;
+        if (!this.state.match) afterBossSlain(this.delveCtx(), enemy);
         for (const c of floor.tiles) {
           if (c.type === TileType.BossExitLocked) c.type = TileType.DoorOpen;
         }
@@ -5007,24 +5103,28 @@ export class CoopEngine {
           this.addLog(`${hero.playerName} picked up an Iron Key (shared).`, 'loot');
         } else {
           let recipient = hero;
+          let nextLootIndex: number | null = null;
           if (this.state.settings.lootMode === 'round_robin') {
             const alive = this.getAliveHeroes();
             if (alive.length > 0) {
+              const start = this.state.lootRoundRobinIdx % alive.length;
+              const pickerIndex = alive.findIndex((candidate) => candidate.id === hero.id);
+              if (pickerIndex >= 0) nextLootIndex = this.state.lootRoundRobinIdx + ((pickerIndex - start + alive.length) % alive.length) + 1;
               // round robin skips a teammate whose pack is full
               for (let k = 0; k < alive.length; k++) {
-                const cand = alive[(this.state.lootRoundRobinIdx + k) % alive.length];
+                const cand = alive[(start + k) % alive.length];
                 if (canFit(cand, gi.item)) {
                   recipient = cand;
-                  this.state.lootRoundRobinIdx += k;
+                  nextLootIndex = this.state.lootRoundRobinIdx + k + 1;
                   break;
                 }
               }
-              this.state.lootRoundRobinIdx++;
             }
           }
           if (gi.item.templateId !== PACK_STRAP && autoSalvageMatches(recipient, gi.item, this.evalCtx)) {
             const gold = salvageValue(gi.item);
             this.state.sharedGold += gold;
+            if (nextLootIndex !== null) this.state.lootRoundRobinIdx = nextLootIndex;
             this.addLog(`♻️ ${recipient.playerName} auto-salvaged ${gi.item.name} (+${gold}g shared).`, 'loot');
             continue;
           }
@@ -5049,6 +5149,7 @@ export class CoopEngine {
             }
             continue;
           }
+          if (nextLootIndex !== null) this.state.lootRoundRobinIdx = nextLootIndex;
           if (gi.item.questId && floor.questNpc && questKind(floor.questNpc) === 'fetch') {
             const line = questOnStep(floor, recipient.x, recipient.y, recipient.inventory);
             if (line) this.addLog(`📜 ${recipient.playerName}: ${line}`, 'positive');
@@ -5158,6 +5259,7 @@ export class CoopEngine {
       reject: (why) => {
         this.lastRejectReason = why;
       },
+      pvp: !!this.state.match,
     };
   }
 

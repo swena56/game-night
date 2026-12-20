@@ -12,7 +12,11 @@ import { chebyshev, computeFOV, hasLineOfSight, shadowcastTiles } from '../fov';
 import type { SeededRNG } from '../rng';
 import { applyStatus, hasStatus } from '../status';
 import { TileType, type Chest, type DungeonFloor, type Enemy, type ExplorerData, type Hero, type Item, type SconceData } from '../types';
+import { EXPLORER_PLEAS } from '../npcVoices';
 import { LIGHT_DRAWN, LIGHT_SHY, REGION_PROFILE, SCONCE_RADIUS } from '../variety';
+import { journalEntry } from '../worldLore';
+import { landmarkDef, storyDef } from '../worldPlaces';
+import { noticeWorld } from './world';
 
 export interface DelveCtx {
   floor: DungeonFloor;
@@ -266,6 +270,8 @@ export function afterHeroStep(ctx: DelveCtx): void {
     v.clued = true;
     ctx.log(`📜 ${v.lore}`, 'info');
   }
+  // World building: landmarks, storytelling scenes and the guttering chamber
+  noticeWorld(ctx);
   // light-shy foes caught in firelight fight badly
   if (floor.sconces?.some((s) => s.lit)) {
     const lit = litTiles(floor);
@@ -313,10 +319,8 @@ export function bumpExplorer(ctx: ExplorerHelpCtx, explorer: ExplorerData): bool
   const asked = (explorer.askedBy ??= []);
   if (!asked.includes(ctx.hero.id)) {
     asked.push(ctx.hero.id);
-    ctx.log(
-      `${explorer.name}: "Please... food, or a healing draught. I can show you what I found down here." (Bump again to give one.)`,
-      'info'
-    );
+    const plea = EXPLORER_PLEAS[explorer.name] ?? 'Please... food, or a healing draught. I can show you what I found down here.';
+    ctx.log(`${explorer.name}: "${plea}" (Bump again to give one.)`, 'info');
     return true;
   }
   const gave = ctx.takeOne(EXPLORER_WANTS);
@@ -346,6 +350,12 @@ export function bumpExplorer(ctx: ExplorerHelpCtx, explorer: ExplorerData): bool
     `${ctx.heroName} gives ${gave} to ${explorer.name}. They mark ${marked} hidden ${marked === 1 ? 'feature' : 'features'} on your map and hand over ${explorer.reward.name}.${warn}`,
     'loot'
   );
+  // and, warmed a little, they tell what they saw
+  const account = journalEntry(`rumor_${floor.region}`);
+  if (account) {
+    ctx.log(`${explorer.name}: ${account.text}`, 'info');
+    ctx.events.emit({ type: 'discovery', entry: account.id, x: explorer.x, y: explorer.y });
+  }
   return true;
 }
 
@@ -392,6 +402,9 @@ export function afterChestOpened(ctx: DelveCtx, chest: Chest, opener: Hero, open
 /** Inspect text for phase 4 things on a tile (null when there is nothing). */
 export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { title: string; detail: string } | null {
   const s = sconceAt(floor, x, y);
+  if (s?.vigil && !s.lit) {
+    return { title: '🕯️ Wick Vigil Lamp', detail: 'A lamplighters\' lamp, cold. Lighting it takes part of your own flame, and shows every hidden seam and snare on this floor.' };
+  }
   if (s) {
     return s.lit
       ? { title: '🔥 Burning Sconce', detail: 'Its light lays bare hidden seams and traps, and light-shy creatures fight badly in it.' }
@@ -407,6 +420,18 @@ export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { 
   const chest = floor.chests.find((c) => !c.opened && c.x === x && c.y === y);
   if (chest?.cursed) return { title: '☠️ Hexed Chest', detail: 'Black runes crawl over the lid. Rich loot inside, but opening it calls up a guardian and saps your strength.' };
   if (chest?.guardId) return { title: 'Guarded Sarcophagus', detail: 'Something sleeps beside it. Opening the lid will wake it.' };
+  // world building: the landmark and the remains of what happened here (never loot: anything to take is an item)
+  const lm = floor.landmark;
+  if (lm && x >= lm.x && y >= lm.y && x < lm.x + lm.w && y < lm.y + lm.h && lm.rows[y - lm.y][x - lm.x] !== '.') {
+    const def = landmarkDef(lm.id);
+    if (def) return { title: `🏛️ ${def.name}`, detail: def.caption };
+  }
+  for (const st of floor.stories ?? []) {
+    if (!st.props.some((p) => Math.round(p.x) === x && Math.round(p.y) === y)) continue;
+    const def = storyDef(st.id);
+    const entry = def ? journalEntry(def.entry) : undefined;
+    if (def && entry) return { title: entry.title, detail: `${def.line} (Remains: nothing to take but what lies among them.)` };
+  }
   const rit = floor.rituals?.find((r) => r.x === x && r.y === y && !r.done);
   if (rit) {
     const sc = (floor.sconces ?? []).filter((q) => q.roomId === rit.roomId);

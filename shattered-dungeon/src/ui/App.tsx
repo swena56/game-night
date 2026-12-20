@@ -9,6 +9,7 @@ import { relicSlots } from '../core/relics';
 import { RelicDraft } from './RelicDraft';
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
+import { coopViewId, mayControlCoop, watchableHeroes } from './coopSpectate';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { iconize } from './IconText';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
@@ -23,7 +24,7 @@ import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } fr
 import { actionForKey, moveForKey } from './keymap';
 import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
 import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
-import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item } from '../core/types';
+import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item, type RegionId } from '../core/types';
 import { createItemFromTemplate, FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
   BotMode,
@@ -73,12 +74,15 @@ import {
   loadHearth,
   recordRunEmbers,
   saveEndlessScore,
+  recordJournalEntry,
   type RunRecord,
   type UserPreferences,
 } from '../save/storage';
 import { Minimap, mapExploredKey } from './Minimap';
 import { ItemIcon } from './ItemIcon';
 import { Sanctuary, Descent } from './Sanctuary';
+import { ChapterCard, JournalToast } from './WorldUi';
+import { BOSS_INTRO_LINE } from '../core/worldLore';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import { allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
@@ -103,19 +107,6 @@ function isMate(cs: CoopGameState, myId: string, id: string): boolean {
   return (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
 }
 
-/** Phase 6: whose eyes the screen follows — yours, or once you are out of a match, a standing teammate's. */
-function coopViewId(cs: CoopGameState, myId: string): string {
-  const me = cs.heroes[myId];
-  // A spectator has no hero: follow the first living hero (else the first), so the mirror hero and the ally
-  // overlay never both draw it — they share one position entry by id and fought over it (bot watch frames).
-  if (!me) {
-    const live = cs.heroOrder.find((id) => cs.heroes[id] && !cs.heroes[id].dead);
-    return live ?? cs.heroOrder.find((id) => cs.heroes[id]) ?? myId;
-  }
-  if (!cs.match || !me.eliminated) return myId;
-  const mate = cs.heroOrder.map((id) => cs.heroes[id]).find((h) => h && !h.dead && (h.team ?? 0) === (me.team ?? 0));
-  return mate?.id ?? myId;
-}
 import { ORDER_META } from '../core/coopParty';
 import {
   AlchemyModal,
@@ -312,6 +303,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [coopState, setCoopState] = useState<CoopGameState | null>(null);
   const coopStateRef = useRef<CoopGameState | null>(null);
   const coopMirrorRef = useRef<GameEngine | null>(null);
+  const spectateTargetRef = useRef<string | null>(null);
   const [coopPings, setCoopPings] = useState<MapPing[]>([]);
   const coopPingsRef = useRef<MapPing[]>([]);
   coopPingsRef.current = coopPings;
@@ -382,8 +374,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [hoverInfo, setHoverInfo] = useState<ReturnType<GameEngine['inspectTile']>>(null);
   const [enemyDetailsOpen, setEnemyDetailsOpen] = useState(false);
   const [chasmPrompt, setChasmPrompt] = useState(false);
-  const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string } | null>(null);
+  const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string; line?: string } | null>(null);
   const [regionBanner, setRegionBanner] = useState<{ title: string; subtitle: string } | null>(null);
+  // world building: the region title sequence, and new journal entries shown one at a time
+  const [chapter, setChapter] = useState<{ region: RegionId; depth: number; subtitle?: string } | null>(null);
+  const [journalToast, setJournalToast] = useState<string | null>(null);
+  const journalQueueRef = useRef<string[]>([]);
+  const journalTimerRef = useRef(0);
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger'; kind?: 'torch' } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
@@ -512,6 +509,37 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     []
   );
 
+  /** World building events, from the solo engine or a co-op packet: the journal is kept on this device. */
+  const showNextJournal = useCallback(() => {
+    if (journalTimerRef.current) return;
+    const next = journalQueueRef.current.shift();
+    if (!next) {
+      setJournalToast(null);
+      return;
+    }
+    setJournalToast(next);
+    journalTimerRef.current = window.setTimeout(() => {
+      journalTimerRef.current = 0;
+      showNextJournal();
+    }, 3600);
+  }, []);
+  const handleWorldEvent = useCallback(
+    (ev: import('../core/types').SimEvent) => {
+      if (ev.type === 'discovery') {
+        const { isNew } = recordJournalEntry(ev.entry);
+        if (ev.landmark) audioRef.current?.playDiscovery(true);
+        if (!isNew || ev.quiet) return;
+        if (!ev.landmark) audioRef.current?.playDiscovery(false);
+        journalQueueRef.current.push(ev.entry);
+        showNextJournal();
+      } else if (ev.type === 'region_enter' && ev.chapter) {
+        setChapter({ region: ev.region, depth: ev.depth, subtitle: ev.subtitle.startsWith('Region ') ? undefined : ev.subtitle });
+        window.setTimeout(() => setChapter((c) => (c && c.depth === ev.depth ? null : c)), 4600);
+      }
+    },
+    [showNextJournal]
+  );
+
   const replayAudioEvents = useCallback(
     (eng: GameEngine, events: import('../core/types').SimEvent[] = []) => {
       const aud = audioRef.current;
@@ -558,7 +586,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         };
       }
       // one persistent mirror engine, refilled per packet (polish plan phase 5), instead of a new engine each time
-      const viewId = coopViewId(pkt.state, client.playerId);
+      const viewId = coopViewId(pkt.state, client.playerId, spectateTargetRef.current);
+      // Team-only competitive spectators can receive a valid fog-only packet with no visible hero.
+      // Keep the last renderer state covered until the server provides an allowed perspective.
+      if (!viewId || !pkt.state.heroes[viewId]) {
+        forceRefresh();
+        return;
+      }
       const projected = projectCoopToMirror(pkt.state, viewId);
       let mirror = coopMirrorRef.current;
       if (mirror && engineRef.current === mirror) mirror.loadMirrorState(projected);
@@ -570,6 +604,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       rendererRef.current?.applyExternalState(mirror, pkt.events ?? []);
       rendererRef.current?.setAimRivals(visibleAimRivals(pkt.state, viewId));
       replayAudioEvents(mirror, pkt.events ?? []);
+      for (const ev of pkt.events ?? []) handleWorldEvent(ev);
       const allies = pkt.state.heroOrder
         .filter((id) => id !== viewId)
         .map((id) => pkt.state.heroes[id])
@@ -657,6 +692,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onDisconnect: () => {
         setCoopConnected(false);
         coopNetDiagRef.current.connected = false;
+        // A restarted server may resume its last saved snapshot at an earlier revision.
+        // The new connection's first authoritative packet must be allowed to replace the old view.
+        lastCoopRevRef.current.rev = -1;
+      },
+      onRejoinError: (message) => {
+        setToastMsg({ text: `⚠️ ${message}`, tone: 'warn' });
+        window.setTimeout(() => setToastMsg((cur) => (cur?.text === `⚠️ ${message}` ? null : cur)), 5000);
       },
       onLobby: (l) => setCoopLobby(l),
       onState: (pkt) => {
@@ -670,7 +712,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           const next = [...prev.slice(-10), ping];
           const cs = coopStateRef.current;
           if (cs) {
-            const vid = coopViewId(cs, client.playerId);
+            const vid = coopViewId(cs, client.playerId, spectateTargetRef.current);
             const allies = cs.heroOrder.filter((id) => id !== vid).map((id) => cs.heroes[id]).filter(Boolean);
             rendererRef.current?.setCoopOverlay(allies, cs.intents, next, cs.currentDepth, cs.match ? cs.heroes[client.playerId]?.team ?? 0 : undefined);
           }
@@ -686,6 +728,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void): Promise<{ ok: boolean; error?: string }> => {
+      const currentCoop = coopStateRef.current;
+      if (currentCoop && !mayControlCoop(currentCoop, coopClientRef.current?.playerId ?? '')) {
+        return Promise.resolve({ ok: false, error: 'Spectators cannot perform gameplay actions.' });
+      }
       if (cmd.type === 'use_item') {
         // Phase 3: using an item is heard as well as seen (a glug, a crunch, a page turning)
         const it = engineRef.current?.state.hero.inventory.find((i) => i.id === cmd.itemId);
@@ -699,6 +745,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           .sendCommand(cmd, {
             confirm: true,
             expectedDepth: cs.currentDepth,
+            expectedTurnMode: cs.turnMode,
             expectedTurnId: cs.turnMode === 'combat' ? cs.turnId : undefined,
           })
           .then((res) => {
@@ -808,6 +855,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onDisconnect: () => {
         setCoopConnected(false);
         coopNetDiagRef.current.connected = false;
+        lastCoopRevRef.current.rev = -1;
       },
       onLobby: (l) => setCoopLobby(l),
       onState: (pkt) => {
@@ -1041,6 +1089,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         score: engine.state.score,
         cause: engine.state.causeOfDeath,
         heroClass: h.heroClass,
+        subclass: h.subclass !== 'none' ? h.subclass : undefined,
         difficulty: engine.state.config.difficulty,
         turns: engine.state.turn,
         notable: Object.values(engine.state.floorFinds ?? {})
@@ -1048,6 +1097,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           .slice(-4),
         bounties: engine.state.bountiesDone ?? 0,
         boon: engine.state.boon,
+        damageDealt: h.damageDealt,
+        damageTaken: h.damageTaken,
+        healingConsumed: engine.state.runStats?.healingConsumed ?? 0,
+        torchOilUsed: engine.state.runStats?.torchOilUsed ?? 0,
+        finalGear: [h.equipment.weapon, h.equipment.armor, h.equipment.ring]
+          .filter((x): x is NonNullable<typeof x> => Boolean(x))
+          .map((x) => engine.getDisplayName(x)),
+        challenges: engine.state.config.challenges?.length ? [...engine.state.config.challenges] : undefined,
+        milestones: engine.state.runStats?.milestones?.slice(-12),
       };
       appendRunHistory(rec).then(setHistory).catch(() => {});
       if (engine.state.config.seed.startsWith('DAILY-')) {
@@ -1174,9 +1232,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         } else if (ev.type === 'floor_changed' || ev.type === 'death') {
           setHoverInfo(null);
           setEnemyDetailsOpen(false);
+        } else if (ev.type === 'region_enter' && ev.chapter) {
+          handleWorldEvent(ev);
         } else if (ev.type === 'region_enter') {
           setRegionBanner({ title: ev.title, subtitle: ev.subtitle });
           window.setTimeout(() => setRegionBanner(null), 2800);
+        } else if (ev.type === 'discovery') {
+          handleWorldEvent(ev);
         } else if (ev.type === 'state_updated') {
           forceRefresh();
         } else if (ev.type === 'challenge_prompt') {
@@ -2191,9 +2253,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             sovereign_auric: 'Undying Ruler of the Gilded Underhold',
             vaelor: 'Burning Heart of the Ashen Sanctum',
           };
-          setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian' });
+          setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian', line: BOSS_INTRO_LINE[boss.kind] });
           audioRef.current?.playBossIntro();
-          window.setTimeout(() => setBossBanner(null), 2800);
+          window.setTimeout(() => setBossBanner(null), 3600);
         }
       }
 
@@ -2298,7 +2360,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const myCoopId = coopClientRef.current?.playerId ?? '';
   const myCoopHero = coopState ? coopState.heroes[myCoopId] : undefined;
   const spectating = Boolean(coopState && (!myCoopHero || myCoopHero.dead || myCoopHero.eliminated));
-  const watchedName = spectating && coopState ? coopState.heroes[coopViewId(coopState, myCoopId)]?.playerName ?? 'the party' : '';
+  const watchedId = coopState ? coopViewId(coopState, myCoopId, spectateTargetRef.current) : null;
+  const watchedName = spectating && coopState && watchedId ? coopState.heroes[watchedId]?.playerName ?? 'the party' : '';
+  const watchable = spectating && coopState ? watchableHeroes(coopState, myCoopId) : [];
+  const noSpectatorView = spectating && !watchedId;
   // Full backpack (SwapModal.tsx): finds under the hero that didn't fit. The sheet opens by itself for a new find when
   // nothing awake is in view and the player isn't walking a path; otherwise (and after a Cancel) a HUD chip offers it.
   // what the player left on the floor in a swap is theirs to pick up again from the bag, not a new find to offer
@@ -2461,6 +2526,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }}
       data-session-ready={ready ? 'true' : 'false'}
     >
+      {noSpectatorView && (
+        <div className="spd-spectate-private" data-testid="spectate-private" role="status">
+          <strong>Spectating is limited in this match.</strong>
+          <span>The party's view will be available when the match ends.</span>
+        </div>
+      )}
       {!ready && (
         // the saved run is still loading: cover the placeholder run so none of its menus or its floor flash up
         <div className="spd-resume-veil" data-testid="resume-veil" aria-busy="true" aria-live="polite">
@@ -2527,6 +2598,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         />
       )}
 
+      {/* World building: the region's title sequence, and the newest journal entry */}
+      {chapter && !bossBanner && !descent && !(state?.boonOffer?.length) && <ChapterCard region={chapter.region} depth={chapter.depth} subtitle={chapter.subtitle} />}
+      {journalToast && state?.status === 'playing' && (
+        <JournalToast entry={journalToast} onOpen={() => { setJournalToast(null); setModal('journal'); }} />
+      )}
+
       {/* Region Arrival Title Card (#2580 item 9) */}
       {regionBanner && !bossBanner && (
         <div className="spd-region-banner" aria-live="polite">
@@ -2543,6 +2620,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
           <div className="spd-boss-intro-name">{bossBanner.name}</div>
           <div className="spd-boss-intro-title">{bossBanner.subtitle}</div>
+          {bossBanner.line && <div className="spd-boss-intro-line">{bossBanner.line}</div>}
         </div>
       )}
 
@@ -3339,6 +3417,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <UiIcon name="eye" size={16} />
               <span>Spectating <b>{watchedName}</b></span>
               <span className="spd-spectate-sub">{myCoopHero ? (myCoopHero.dead ? 'You have fallen. Following the party.' : 'You are out of this match.') : 'Watching only. You cannot act.'}</span>
+              {watchable.length > 1 && (
+                <label className="spd-spectate-select">Follow
+                  <select
+                    aria-label="Follow party member"
+                    value={watchedId ?? ''}
+                    onChange={(event) => {
+                      spectateTargetRef.current = event.target.value;
+                      if (coopStateRef.current) applyCoopPacket({ state: coopStateRef.current, events: [] });
+                    }}
+                  >
+                    {watchable.map((member) => <option key={member.id} value={member.id}>{member.playerName}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
           )}
           <div className="spd-controls">
@@ -4042,6 +4134,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {ready && eng && state?.status === 'playing' && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
         <Sanctuary offer={state.boonOffer!} onSound={() => audioRef.current?.playUI()} onChoose={(bid) => {
           audioRef.current?.playUI();
+          // the Threshold goes in the journal the first time anyone leaves it (quietly: the descent is the moment)
+          recordJournalEntry('place_threshold');
           if (!fastAnim && !coopState) setDescent({ region: REGION_META[eng.getFloor().region].name, depth: state.currentDepth });
           void dispatchCoopOrLocal({ type: 'choose_boon', boonId: bid }, () => bid ? eng.chooseStartBoon(bid) : eng.skipStartBoon());
         }} />
@@ -4501,6 +4595,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <strong style={{ color: '#fde047' }}>{state.hero.gold}g</strong>
               </div>
               <div className="spd-summary-stat">
+                <span>Subclass</span>
+                <strong>{classDef.subclasses.find((s) => s.id === state.hero.subclass)?.name ?? 'None'}</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Damage Dealt / Taken</span>
+                <strong>{state.hero.damageDealt} / {state.hero.damageTaken}</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Healing / Torch Oil</span>
+                <strong>{state.runStats?.healingConsumed ?? 0} HP / {state.runStats?.torchOilUsed ?? 0} oil</strong>
+              </div>
+              <div className="spd-summary-stat">
+                <span>Seed</span>
+                <strong>{state.config.seed}</strong>
+              </div>
+              <div className="spd-summary-stat">
                 <span>Best Item</span>
                 {bestItem ? (
                   <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--spd-fs-md)' }}>
@@ -4605,6 +4715,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               <button className="spd-btn spd-btn-accent" onClick={() => handleRestart(state.hero.heroClass)}>
                 <UiIcon name="sword" size={16} /> Play Again ({classDef.name})
+              </button>
+              <button
+                className="spd-btn"
+                title="Replay this exact seed and challenge setup"
+                onClick={() => handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed)}
+              >
+                🔁 Replay Seed
               </button>
               <button className="spd-btn" onClick={() => setModal('classSelect')}>
                 🧙 Switch Class

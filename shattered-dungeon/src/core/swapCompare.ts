@@ -5,7 +5,7 @@
  */
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { evaluateItem, usefulnessScore, type EvalContext, type Verdict } from './itemEval';
-import { hasRarity, itemRarity, rarityRank } from './itemRarity';
+import { AFFIX_BY_ID, hasRarity, itemRarity, rarityRank } from './itemRarity';
 import { packCapacity, salvageRefusal, slotsUsed, spareScore, stackTarget, takesSlot } from './inventoryRules';
 import type { DungeonFloor, Hero, Item } from './types';
 
@@ -68,6 +68,20 @@ export function swapDeltas(found: Item, carried: Item, known: (it: Item) => bool
   if (hasRarity(found) && hasRarity(carried)) {
     const d = rarityRank(itemRarity(found)) - rarityRank(itemRarity(carried));
     if (d) out.push({ label: 'tier', diff: d, better: d > 0 });
+  }
+  if (kf && found.affixes?.length) {
+    for (const aid of found.affixes) {
+      const def = AFFIX_BY_ID.get(aid);
+      if (def && def.tier !== 'minor' && !carried.affixes?.includes(aid)) {
+        out.push({ label: def.name, diff: 1, better: true });
+      }
+    }
+  }
+  if (kf && found.enchant && found.enchant !== carried.enchant) {
+    out.push({ label: found.enchant, diff: 1, better: true });
+  }
+  if (kf && found.glyph && found.glyph !== carried.glyph) {
+    out.push({ label: found.glyph, diff: 1, better: true });
   }
   const dv = stackWorth(found) - stackWorth(carried);
   if (dv) out.push({ label: 'g', diff: dv, better: dv > 0 });

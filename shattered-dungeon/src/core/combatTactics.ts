@@ -203,6 +203,16 @@ export function describeEnemyTrigger(enemy: Enemy): string | null {
       return 'Reactive: Absorbs initial hits with a regenerating barrier';
     case 'swift':
       return 'Reactive: Moves and strikes faster than normal foes';
+    case 'regenerating':
+      return 'Reactive: Regrows 2 HP/turn unless burning or corroded';
+    case 'blinking':
+      return 'Reactive: Teleports after a melee hit (root or use range)';
+    case 'coordinated':
+      return 'Aura: Rallies nearby allies for +25% accuracy';
+    case 'summoner':
+      return 'Reactive: Summons a minion when bloodied';
+    case 'shadow_bound':
+      return 'Light-sensitive: Stronger in dark, weakened by Bright torch';
     default:
       if (enemy.isBoss) {
         return 'Boss: Telegraphs heavy area attacks — watch highlighted tiles';

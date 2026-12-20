@@ -288,6 +288,25 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       ctx.fill();
     }
 
+    // A found landmark: a pale diamond, so the floor has a place to steer by
+    const lm = floor.landmark;
+    if (lm?.found) {
+      const cx = (lm.x + lm.w / 2) * scale;
+      const cy = (lm.y + lm.h / 2) * scale;
+      const r = Math.max(3, scale * 1.2);
+      ctx.fillStyle = '#e7d9b8';
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
     // Visible enemies (Boss = neon green, Elite = magenta/gold, Normal = red)
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;

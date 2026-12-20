@@ -85,9 +85,19 @@ export const AFFIX_DEFS: readonly AffixDef[] = [
   { id: 'executioner', name: 'Executioner', slot: 'weapon', tier: 'notable', icon: '🪓', text: '+25% damage to foes below 30% health.', prefix: "Executioner's" },
   { id: 'giantslayer', name: 'Giantslayer', slot: 'weapon', tier: 'notable', icon: '🐉', text: '+25% damage to elites and bosses.', prefix: 'Giantslayer' },
   { id: 'cruel', name: 'Cruel', slot: 'weapon', tier: 'notable', icon: '🩸', text: '+20% damage to burning, poisoned, bleeding, slowed or paralysed foes.', prefix: 'Cruel' },
+  { id: 'reckless', name: 'Reckless', slot: 'weapon', tier: 'notable', icon: '💢', text: '+25% damage, but -10% evasion.', prefix: 'Reckless' },
+  { id: 'arcane_edged', name: 'Spell-Etched', slot: 'weapon', tier: 'notable', icon: '✨', text: '+30% damage to burning, poisoned, corroded or slowed foes; -1 min damage.', prefix: 'Spell-Etched',
+    apply: (it) => { it.minDmg = Math.max(1, (it.minDmg ?? 1) - 1); } },
   { id: 'bastion', name: 'Bastion', slot: 'armor', tier: 'notable', icon: '🏰', text: 'Take 20% less damage while below 40% health.', prefix: 'Bastion' },
   { id: 'deflecting', name: 'Deflecting', slot: 'armor', tier: 'notable', icon: '🌀', text: '+10% evasion.', prefix: 'Deflecting' },
   { id: 'stalwart', name: 'Stalwart', slot: 'armor', tier: 'notable', icon: '🗿', text: 'Charged smashes and elite blows deal 30% less.', prefix: 'Stalwart' },
+  { id: 'thorned', name: 'Briar-Forged', slot: 'armor', tier: 'notable', icon: '🌹', text: 'Reflects 2 damage to melee attackers; -1 max armor.', prefix: 'Briar-Forged',
+    apply: (it) => { it.maxDr = Math.max(it.minDr ?? 0, (it.maxDr ?? 1) - 1); } },
+  { id: 'nimble_make', name: 'Nimble-Make', slot: 'armor', tier: 'notable', icon: '🍃', text: '+12% evasion and -1 STR requirement; -1 max armor.', prefix: 'Nimble',
+    apply: (it) => {
+      if (it.strReq) it.strReq = Math.max(8, it.strReq - 1);
+      it.maxDr = Math.max(it.minDr ?? 0, (it.maxDr ?? 1) - 1);
+    } },
   // signature: Legendary / Mythic powers
   { id: 'kingsbane', name: 'Kingsbane', slot: 'weapon', tier: 'signature', icon: '👑', text: '+40% damage to elites and bosses; +10% to everything else.' },
   { id: 'bloodsong', name: 'Bloodsong', slot: 'weapon', tier: 'signature', icon: '🎶', text: 'Every hit heals you for 15% of the damage dealt.' },
@@ -329,6 +339,7 @@ export function rarityName(item: Item, baseName: string, identified: boolean): s
 // ---------------------------------------------------------------------------------------------------------------
 
 const DEBUFFS = ['burning', 'poison', 'bleeding', 'slow', 'paralysis'];
+const ELEMENTAL_DEBUFFS = ['burning', 'poison', 'corrosion', 'slow'];
 
 /** Damage multiplier from the weapon's affixes against this foe. */
 export function weaponAffixMult(weapon: Item | null | undefined, enemy: Pick<Enemy, 'hp' | 'maxHp' | 'isElite' | 'isBoss' | 'statuses'>): number {
@@ -338,6 +349,8 @@ export function weaponAffixMult(weapon: Item | null | undefined, enemy: Pick<Ene
   if (hasAffix(weapon, 'executioner') && enemy.hp < enemy.maxHp * 0.3) m *= 1.25;
   if (hasAffix(weapon, 'giantslayer') && big) m *= 1.25;
   if (hasAffix(weapon, 'cruel') && enemy.statuses.some((s) => DEBUFFS.includes(s.kind))) m *= 1.2;
+  if (hasAffix(weapon, 'reckless')) m *= 1.25;
+  if (hasAffix(weapon, 'arcane_edged') && enemy.statuses.some((s) => ELEMENTAL_DEBUFFS.includes(s.kind))) m *= 1.3;
   if (hasAffix(weapon, 'kingsbane')) m *= big ? 1.4 : 1.1;
   return m;
 }
@@ -347,9 +360,18 @@ export function weaponLifeShare(weapon: Item | null | undefined): number {
   return hasAffix(weapon, 'bloodsong') ? 0.15 : 0;
 }
 
-/** Evasion multiplier from armour affixes. */
-export function armorDodgeMult(armor: Item | null | undefined): number {
-  return hasAffix(armor, 'deflecting') ? 1.1 : 1;
+/** Evasion multiplier from weapon and armour affixes. */
+export function armorDodgeMult(armor: Item | null | undefined, weapon?: Item | null): number {
+  let m = 1;
+  if (hasAffix(armor, 'deflecting')) m *= 1.1;
+  if (hasAffix(armor, 'nimble_make')) m *= 1.12;
+  if (hasAffix(weapon, 'reckless')) m *= 0.9;
+  return m;
+}
+
+/** Flat thorns damage reflected by armour affixes. */
+export function armorAffixThorns(armor: Item | null | undefined): number {
+  return hasAffix(armor, 'thorned') ? 2 : 0;
 }
 
 /** Damage-taken multiplier from armour affixes for this blow. */

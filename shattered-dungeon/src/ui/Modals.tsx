@@ -1,7 +1,10 @@
 import { RENDER_DELAY, renderOilFor } from '../core/hunger';
 import { copySeed, normalizeSeed } from './copySeed';
 import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
-import { loadHearth, saveHearth } from '../save/storage';
+import { journalFindings, loadHearth, loadJournal, saveHearth } from '../save/storage';
+import { QUEST_VOICES, npcRemark } from '../core/npcVoices';
+import { JOURNAL_ENTRIES } from '../core/worldLore';
+import { Sigil, WorldJournal } from './WorldUi';
 import { EDGE_BY_ID, weaponTrait } from '../core/loot';
 import { RELIC_BY_ID, relicSlots } from '../core/relics';
 import { foeMoveInfo } from '../core/enemyMoves';
@@ -1889,6 +1892,16 @@ export const QuestNpcModal: React.FC<{
 }> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
   const npc = engine.getFloor().questNpc;
   if (!npc) return null;
+  // who they are and what they make of you (npcVoices.ts); `knows` reads this player's own journal
+  const voice = QUEST_VOICES[npc.npcName];
+  const hero = engine.state.hero;
+  const remarkCtx = {
+    torchFuel: hero.torchFuel ?? 450,
+    hpRatio: hero.hp / Math.max(1, hero.maxHp),
+    bossDown: Object.values(engine.state.floors).some((f) => f && f.bossDefeated && f.region === engine.getFloor().region),
+  };
+  const found = journalFindings();
+  const knows = voice?.knows.find((k) => found.has(k.entry));
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -1897,6 +1910,15 @@ export const QuestNpcModal: React.FC<{
           <h3><UiIcon name="chat" size={20} /> {npc.npcName}</h3>
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
+        {voice && (
+          <div className="spd-npc-voice" data-testid="npc-voice">
+            <Sigil id={voice.sigil} size={20} />
+            <span className="spd-npc-epithet">{voice.epithet}</span>
+            <p className="spd-npc-remark">"{npcRemark(voice, remarkCtx)}"</p>
+            {knows && <p className="spd-npc-knows">"{knows.line}"</p>}
+            {npc.rewardClaimed && <p className="spd-npc-secret">{voice.secret}</p>}
+          </div>
+        )}
         {!npc.accepted ? (
           <div>
             <p style={{ fontSize: 'var(--spd-fs-lg)', color: '#e2e8f0' }}>
@@ -2329,7 +2351,7 @@ export const JournalModal: React.FC<{
             Codex ({new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size}/{Object.keys(ENEMY_TEMPLATES).length})
           </button>
           <button className={`spd-btn ${tab === 'lore' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('lore')}>
-            <UiIcon name="journal" size={14} /> Lore ({collectedLore.length}/{LORE_PAGES.length})
+            <UiIcon name="journal" size={14} /> World ({loadJournal().filter((id) => JOURNAL_ENTRIES.some((e) => e.id === id)).length + collectedLore.length}/{JOURNAL_ENTRIES.length + LORE_PAGES.length})
           </button>
           <button className={`spd-btn ${tab === 'daily' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('daily')}>
             📅 Daily ({dailyScores.length})
@@ -2421,36 +2443,7 @@ export const JournalModal: React.FC<{
           </div>
         )}
 
-        {tab === 'lore' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {(['sewers', 'prison', 'caves', 'metropolis', 'halls'] as const).map((reg) => {
-              const pages = LORE_PAGES.filter((p) => p.region === reg);
-              const foundCount = pages.filter((p) => collectedLore.includes(p.id)).length;
-              const complete = foundCount === pages.length;
-              return (
-                <div key={reg} className="spd-inspect-box" style={{ marginTop: 0, borderColor: complete ? '#facc15' : undefined }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <strong>{REGION_META[reg].icon} {REGION_META[reg].name} ({foundCount}/{pages.length})</strong>
-                    <span style={{ fontSize: 'var(--spd-fs-sm)', color: complete ? '#4ade80' : '#a8a29e' }}>
-                      {complete ? '✨ +2 Max HP Bonus Unlocked' : 'Collect all 3 for +2 Max HP'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    {pages.map((p) => {
-                      const has = collectedLore.includes(p.id);
-                      return (
-                        <div key={p.id} style={{ fontSize: 'var(--spd-fs-md)', color: has ? '#e7e5e4' : '#78716c' }}>
-                          <b>{has ? `📜 ${p.title}` : '🔒 Undiscovered Page'}</b>
-                          <div className="spd-hint-line">{has ? p.text : 'Explore floors in this region to find this torn page.'}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {tab === 'lore' && <WorldJournal collectedLore={collectedLore} />}
 
         {tab === 'daily' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -2510,10 +2503,18 @@ export const JournalModal: React.FC<{
                 <div key={r.id} className="spd-inspect-box" style={{ marginTop: 0 }}>
                   <strong>{r.outcome === 'victory' ? '🏆 Victory' : '💀 Defeat'} — Score {r.score}</strong>
                   <div className="spd-hint-line">
-                    {r.heroClass ? `${HERO_CLASS_DEFS[r.heroClass as HeroClass]?.name ?? r.heroClass} · ` : ''}
+                    {r.heroClass ? `${HERO_CLASS_DEFS[r.heroClass as HeroClass]?.name ?? r.heroClass}${r.subclass ? ` (${r.subclass})` : ''} · ` : ''}
                     {r.difficulty === 'hard' ? 'Hard · ' : ''}Seed {r.seed} · Floor {r.depth} · Lv {r.level} · {r.kills} kills
                     {r.turns ? ` · ${r.turns} turns` : ''} · {r.cause || 'Conquered the dungeon'}
                   </div>
+                  {(r.damageDealt != null || r.healingConsumed != null || r.torchOilUsed != null || r.challenges?.length) && (
+                    <div className="spd-hint-line">
+                      {r.damageDealt != null ? `Dmg ${r.damageDealt}/${r.damageTaken ?? 0}` : ''}
+                      {r.healingConsumed != null ? ` · Heal ${r.healingConsumed}` : ''}
+                      {r.torchOilUsed != null ? ` · Oil ${r.torchOilUsed}` : ''}
+                      {r.challenges?.length ? ` · Challenges: ${r.challenges.join(', ')}` : ''}
+                    </div>
+                  )}
                   {(r.notable?.length || r.bounties || r.boon) && (
                     <div className="spd-hint-line">
                       {r.notable?.length ? `Found: ${r.notable.join(', ')}` : ''}

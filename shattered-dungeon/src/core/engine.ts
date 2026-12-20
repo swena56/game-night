@@ -15,7 +15,7 @@ import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
-import { bumpRunCounter, markFlawless, recordFloor, recordHeroDamage, recordTacticalHit, recordTelegraphEvaded } from './runStats';
+import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
 import { achievementsFor } from './meta';
 import {
   DIRS_8,
@@ -71,13 +71,16 @@ import {
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
 import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
 import { TRADEOFF_PREFIX } from './variety';
+import { afterBossSlain, bumpVigilLamp } from './actions/world';
+import { QUEST_VOICES } from './npcVoices';
+import { NPC_ENTRY } from './worldLore';
 import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { buildTestMapFloor } from './testMap';
-import { conductShock, type ShockCtx } from './elements';
+import { conductShock, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
@@ -239,7 +242,7 @@ export class GameEngine {
       torchFuel: TORCH_MAX,
       torchStance: 'bright',
       gold: 0,
-      packSlots: PACK_BASE,
+      packSlots: config.challenges?.includes('small_pack') ? PACK_BASE - 4 : PACK_BASE,
       attackSkill: 10,
       defenseSkill: 5,
       viewDistance: 8,
@@ -303,6 +306,11 @@ export class GameEngine {
     };
 
     this.initSchedulerForFloor(floor1);
+    this.events.subscribe((ev) => {
+      if (ev.type === 'heal' && ev.targetId === this.state.hero.id && ev.amount > 0) {
+        recordHealing(this.state, ev.amount);
+      }
+    });
     this.applyChallengesToFloor(floor1);
     this.recomputeFOV();
     this.addLog(`You descend into the ${REGION_META.sewers.name} as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
@@ -328,6 +336,7 @@ export class GameEngine {
       depth: 1,
       title: `${REGION_META.sewers.name} — Floor 1`,
       subtitle: 'Damp stone tunnels beneath the sunken citadel',
+      chapter: true,
     });
   }
 
@@ -588,6 +597,24 @@ export class GameEngine {
       for (const s of floor.shopItems) {
         s.price = Math.round(s.price * 1.15);
       }
+    }
+    if (ch.includes('volatile_dungeon')) {
+      const trapKinds = ['fire', 'toxic_vent', 'chilling', 'poison_dart'] as const;
+      let placed = 0;
+      for (const cell of floor.tiles) {
+        if (placed >= 3) break;
+        if (cell.type === TileType.Floor && !cell.trap && this.rng.chance(0.02)) {
+          cell.type = TileType.TrapHidden;
+          cell.trap = { kind: this.rng.pick(trapKinds), triggered: false };
+          placed++;
+        }
+      }
+    }
+    if (ch.includes('restricted_gear')) {
+      floor.groundItems = floor.groundItems.filter((g) => {
+        if (g.item.category !== 'weapon' && g.item.category !== 'armor') return true;
+        return this.rng.chance(0.6);
+      });
     }
   }
 
@@ -998,6 +1025,10 @@ export class GameEngine {
 
     // 4c. Phase 4: a cold sconce on the wall -> relight it; the wounded explorer -> hear them out / help them
     const sconce = floor.sconces?.find((s) => !s.lit && s.x === nx && s.y === ny);
+    if (sconce?.vigil && bumpVigilLamp(this.delveCtx(), sconce, this.state.hero, 'You')) {
+      this.finishHeroAction(1);
+      return true;
+    }
     if (sconce) {
       lightSconce(this.delveCtx(), sconce, 'You');
       const kin = kindleFor(this.state.hero, SCONCE_KINDLE);
@@ -1815,6 +1846,7 @@ export class GameEngine {
           depth: nextDepth,
           title: `${rMeta.name} — Floor ${nextDepth}`,
           subtitle: nextFloor.modifier ? `${FLOOR_MODIFIER_META[nextFloor.modifier].icon} ${FLOOR_MODIFIER_META[nextFloor.modifier].name}` : `Region ${Math.ceil(nextDepth / 5)} of 5`,
+          chapter: true,
         });
       }
       this.events.emit({ type: 'state_updated' });
@@ -2724,6 +2756,14 @@ export class GameEngine {
     return chebyshev(this.state.hero.x, this.state.hero.y, npc.x, npc.y) <= 2;
   }
 
+  /** A quest-giver, paid, tells what they have kept to themselves (npcVoices.ts) and the journal records it. */
+  private tellNpcSecret(name: string, x: number, y: number): void {
+    const voice = QUEST_VOICES[name];
+    const entry = NPC_ENTRY[name];
+    if (voice) this.addLog(`${name}: ${voice.secret}`, 'info');
+    if (entry) this.events.emit({ type: 'discovery', entry, x, y });
+  }
+
   public interactQuestNpc(rewardChoice?: 'weapon' | 'armor'): boolean {
     const floor = this.getFloor();
     const npc = floor.questNpc;
@@ -2749,6 +2789,7 @@ export class GameEngine {
       if (wasRescue) bumpRunCounter(this.state, 'rescues');
       for (const r of rewards) this.addItemToInventory(r);
       this.addLog(`${npc.npcName} thanks you and hands over ${rewards.map((r) => this.getDisplayName(r)).join(' and ')}!`, 'loot');
+      this.tellNpcSecret(npc.npcName, npc.x, npc.y);
       this.syncMeta();
       this.events.emit({ type: 'state_updated' });
       return true;
@@ -2764,6 +2805,7 @@ export class GameEngine {
     hero.subclass = subclassId;
     this.recalcHeroDerived();
     const sub = def.subclasses.find((s) => s.id === subclassId)!;
+    recordMilestone(this.state, `Subclass: ${sub.name}`);
     this.addLog(`You embrace the path of the ${sub.name}!`, 'boss');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
@@ -3022,14 +3064,25 @@ export class GameEngine {
           }
           if (hero.subclass === 'sniper') {
             dmg = Math.round(dmg * 1.35);
+            const dr = (hasStatus(targetEnemy.statuses, 'vulnerable') || hasStatus(targetEnemy.statuses, 'rooted'))
+              ? Math.floor(targetEnemy.dr * 0.5)
+              : targetEnemy.dr;
+            dmg = Math.max(1, dmg - this.rng.int(0, dr));
+            if (targetEnemy.hp > 0) applyStatus(targetEnemy.statuses, 'vulnerable', 2, 1, 'deadeye');
           } else {
             dmg = Math.max(1, dmg - this.rng.int(0, targetEnemy.dr));
           }
         } else if (isTome) {
           dmg = this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus;
           if (hero.subclass === 'priest') {
-            dmg = Math.round(dmg * 1.3);
+            dmg = Math.round(dmg * (/skeleton|ghoul|shade|succubus/i.test(targetEnemy.kind) ? 1.55 : 1.3));
             applyStatus(targetEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
+            for (const neg of ['poison', 'bleeding', 'weakness'] as const) {
+              if (hasStatus(hero.statuses, neg)) {
+                removeStatus(hero.statuses, neg);
+                break;
+              }
+            }
           }
         } else {
           const lvl = item.level;
@@ -3038,16 +3091,29 @@ export class GameEngine {
             dmg = Math.round(dmg * 1.2);
           }
           const standingWater = getTile(floor, targetEnemy.x, targetEnemy.y)?.type === TileType.Water;
-          if (effectKind === 'wand_fireblast' && activeSynergies.some((s) => s.id === 'inferno_resonance')) {
-            dmg = Math.round(dmg * 1.35);
-            applyStatus(targetEnemy.statuses, 'burning', 6, 2, 'inferno resonance');
+          if (effectKind === 'wand_fireblast') {
+            if (activeSynergies.some((s) => s.id === 'inferno_resonance')) {
+              dmg = Math.round(dmg * 1.35);
+              applyStatus(targetEnemy.statuses, 'burning', 6, 2, 'inferno resonance');
+            }
+            const ts = thermalShock(targetEnemy, floor.depth);
+            if (ts > 0) {
+              dmg += ts;
+              this.addLog(`🔥❄️ Thermal shock! Fire meets frost for +${ts} damage!`, 'positive');
+            }
+            const trapMsg = interactTrapsWithMagic(floor, targetEnemy.x, targetEnemy.y, 1, 'fire', this.events);
+            if (trapMsg) this.addLog(trapMsg, 'info');
           }
           if (effectKind === 'wand_frost') {
             if (standingWater) dmg = Math.round(dmg * 1.4);
             applyStatus(targetEnemy.statuses, 'slow', 5, 1, 'frost');
+            const trapMsg = interactTrapsWithMagic(floor, targetEnemy.x, targetEnemy.y, 1, 'frost', this.events);
+            if (trapMsg) this.addLog(trapMsg, 'info');
           }
           if (effectKind === 'wand_lightning') {
             if (standingWater) dmg = Math.round(dmg * 1.5);
+            const trapMsg = interactTrapsWithMagic(floor, targetEnemy.x, targetEnemy.y, 1, 'lightning', this.events);
+            if (trapMsg) this.addLog(trapMsg, 'info');
             if (hasStatus(targetEnemy.statuses, 'slow') && activeSynergies.some((s) => s.id === 'thermal_shatter')) {
               dmg = Math.round(dmg * 1.4);
               wasCrit = true;
@@ -3092,6 +3158,13 @@ export class GameEngine {
             applyStatus(targetEnemy.statuses, this.rng.pick(['weakness', 'vulnerable', 'terror']), 8, 1, 'corruption');
           }
           if (effectKind === 'wand_blast_wave') {
+            const shatter = shatterImpact(targetEnemy, true);
+            if (shatter.mult > 1) {
+              dmg = Math.round(dmg * shatter.mult);
+              this.addLog(`💥 Kinetic shatter! ${targetEnemy.name} takes +35% damage!`, 'positive');
+            }
+            const trapMsg = interactTrapsWithMagic(floor, targetEnemy.x, targetEnemy.y, 1, 'blast', this.events);
+            if (trapMsg) this.addLog(trapMsg, 'info');
             const kdx = Math.sign(targetEnemy.x - hero.x);
             const kdy = Math.sign(targetEnemy.y - hero.y);
             let slammed = false;
@@ -3123,6 +3196,12 @@ export class GameEngine {
           }
           if (hero.subclass === 'warlock') {
             applyStatus(targetEnemy.statuses, 'weakness', 8, 1, 'soul mark');
+          }
+          if (this.hasChallenge('unstable_magic') && !isBow && !isTome && this.rng.chance(0.2)) {
+            dmg = Math.round(dmg * 1.35);
+            const surge = this.rng.pick(['burning', 'slow', 'weakness'] as const);
+            applyStatus(hero.statuses, surge, 3, 1, 'wild arcana');
+            this.addLog(`🌀 Wild Arcana surges! +35% bolt damage, but you suffer ${surge}!`, 'danger');
           }
         }
 
@@ -3455,6 +3534,33 @@ export class GameEngine {
     return null;
   }
 
+  /** Dev: stand a few steps from the middle of room `roomId` (screenshot probes), and run the per-step checks there. */
+  public debugGoToRoom(roomId: number): boolean {
+    const floor = this.getFloor();
+    const r = floor.rooms[roomId];
+    if (!r) return false;
+    const cx = r.x + (r.w - 1) / 2;
+    const cy = r.y + (r.h - 1) / 2;
+    let best: { x: number; y: number; d: number } | null = null;
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        const t = getTile(floor, x, y);
+        if (!t || t.roomId !== r.id || !isPassable(t.type) || floor.enemies.some((e) => e.x === x && e.y === y)) continue;
+        // on the camera's near side (screen-down is +x +y), about two and a half tiles out, so the room's middle
+        // sits just above the hero in the frame
+        const d = Math.abs(Math.hypot(x - cx, y - cy) - 2.5) + (x + y < cx + cy + 1 ? 3 : 0);
+        if (!best || d < best.d) best = { x, y, d };
+      }
+    }
+    if (!best) return false;
+    this.state.hero.x = best.x;
+    this.state.hero.y = best.y;
+    this.recomputeFOV();
+    afterHeroStep(this.delveCtx());
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
   public debugRevealFloor(): void {
     const floor = this.getFloor();
     for (const tile of floor.tiles) {
@@ -3584,6 +3690,7 @@ export class GameEngine {
       visibleEnemies: () => this.getVisibleEnemies(),
       alertFloor: (x, y) => this.alertFloor(x, y),
       occupied: (x, y) => Boolean(this.getEnemyAt(x, y)),
+      healMult: this.hasChallenge('scarce_healing') ? 0.6 : 1,
     };
   }
 
@@ -3675,10 +3782,30 @@ export class GameEngine {
         const arced = floor.enemies.filter((o) => o.id === enemy.id || chebyshev(o.x, o.y, enemy.x, enemy.y) <= 2).map((o) => o.id);
         conductShock(this.shockCtx(), enemy.x, enemy.y, Math.round(outcome.damage * 0.5), arced);
       }
-      if (hero.subclass === 'gladiator') hero.comboCount = Math.min(8, hero.comboCount + 1);
+      if (hero.subclass === 'gladiator') {
+        hero.comboCount = Math.min(8, hero.comboCount + 1);
+        if (hero.comboCount >= 5 && enemy.hp > 0) {
+          applyStatus(enemy.statuses, 'vulnerable', 2, 1, 'pit fighter');
+        }
+      }
       if (hero.subclass === 'battlemage' && hero.equipment.weapon?.templateId === 'mages_staff') {
         const st = hero.equipment.weapon;
         st.charges = Math.min(st.maxCharges ?? 4, (st.charges ?? 0) + 1);
+        const wands = hero.inventory.filter((i) => i.category === 'wand');
+        if (wands.some((w) => w.templateId === 'wand_fireblast') && this.rng.chance(0.25)) {
+          applyStatus(enemy.statuses, 'burning', 3, 2, 'spellblade');
+        } else if (wands.some((w) => w.templateId === 'wand_frost') && this.rng.chance(0.25)) {
+          applyStatus(enemy.statuses, 'slow', 3, 1, 'spellblade');
+        } else if (wands.some((w) => w.templateId === 'wand_lightning')) {
+          outcome.damage += 2;
+        } else if (wands.some((w) => w.templateId === 'wand_corruption') && this.rng.chance(0.25)) {
+          applyStatus(enemy.statuses, 'weakness', 4, 1, 'spellblade');
+        } else if (wands.some((w) => w.templateId === 'wand_regrowth')) {
+          hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 1);
+        }
+      }
+      if (hero.subclass === 'assassin' && outcome.surprise && enemy.hp > 0) {
+        applyStatus(enemy.statuses, 'bleeding', 3, 2, 'assassin');
       }
       if (hero.subclass === 'warlock' && hasStatus(enemy.statuses, 'weakness')) {
         const siphon = Math.max(1, Math.round(outcome.damage * 0.35));
@@ -3757,6 +3884,45 @@ export class GameEngine {
       releaseGas(floor, enemy.x, enemy.y, 1, 5);
     }
 
+    // Phase-Shifting (blinking) elite teleports 2-3 tiles away on melee hit unless rooted or on cooldown
+    if (
+      isMelee &&
+      enemy.eliteAffix === 'blinking' &&
+      enemy.hp > 0 &&
+      !enemy.blinkCooldown &&
+      !hasStatus(enemy.statuses, 'rooted') &&
+      !hasStatus(enemy.statuses, 'paralysis')
+    ) {
+      const candidates: { x: number; y: number }[] = [];
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const d = Math.max(Math.abs(dx), Math.abs(dy));
+          if (d < 2 || d > 3) continue;
+          const bx = enemy.x + dx;
+          const by = enemy.y + dy;
+          const bc = getTile(floor, bx, by);
+          if (
+            bc &&
+            isPassable(bc.type, false) &&
+            !(bx === this.state.hero.x && by === this.state.hero.y) &&
+            !floor.enemies.some((o) => o.hp > 0 && o.x === bx && o.y === by)
+          ) {
+            candidates.push({ x: bx, y: by });
+          }
+        }
+      }
+      if (candidates.length > 0) {
+        const dest = this.rng.pick(candidates);
+        const ox = enemy.x;
+        const oy = enemy.y;
+        enemy.x = dest.x;
+        enemy.y = dest.y;
+        enemy.blinkCooldown = 3;
+        this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: dest.x, toY: dest.y });
+        this.addLog(`🌀 ${enemy.name} phase-shifts away!`, 'combat');
+      }
+    }
+
     // The Ironclad Colossus activates a Crystal Pylon when dropping below 50% HP!
     if (
       enemy.kind === 'ironclad_colossus' &&
@@ -3804,6 +3970,18 @@ export class GameEngine {
     this.scheduler.remove(enemy.id);
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
     hero.kills++;
+    if (hero.subclass === 'berserker' && hero.rage >= 10) {
+      hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 2);
+    }
+    if (hero.subclass === 'freerunner' && !hasStatus(hero.statuses, 'haste')) {
+      applyStatus(hero.statuses, 'haste', 2, 1, 'windrunner');
+    }
+    if (hero.subclass === 'assassin' && hasStatus(hero.statuses, 'bleeding') === false && enemy.statuses.some((s) => s.source === 'assassin')) {
+      const cloak = hero.inventory.find((i) => i.templateId === 'cloak_of_shadows');
+      if (cloak && cloak.maxCharges && (cloak.charges ?? 0) < cloak.maxCharges) {
+        cloak.charges = (cloak.charges ?? 0) + 1;
+      }
+    }
     this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
     // A Shard Caller's mites crumble with it (#2585 item 3)
     const mites = floor.enemies.filter((e) => e.summonerId === enemy.id);
@@ -3967,6 +4145,7 @@ export class GameEngine {
     // Any Regional Boss Defeated (Floors 5,10,15,20,25 in Full Run; Floors 3,6,10 in Short Run)!
     if (enemy.isBoss && isBossDepth(floor.depth, this.state.config.maxDepth)) {
       floor.bossDefeated = true;
+      afterBossSlain(this.delveCtx(), enemy);
       for (const cell of floor.tiles) {
         if (cell.type === TileType.BossExitLocked) {
           cell.type = TileType.DoorOpen;
@@ -4316,7 +4495,10 @@ export class GameEngine {
     // 1-floor warning grace and drain. Ascension II and Thin Oil burn it faster.
     const asc = this.state.config.ascensionLevel ?? 0;
     const burnMult = asc >= 2 && this.state.turn % 7 === 0 ? 2 : 1;
+    const fuelBefore = hero.torchFuel ?? 0;
     const warn = burnTorch(hero, burnMult);
+    const fuelAfter = hero.torchFuel ?? 0;
+    if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {
       this.addLog('🕯️ Your torch is burning low. Look for lamp oil, or kindle a wall sconce.', 'info');
     } else if (warn === 'dim') {

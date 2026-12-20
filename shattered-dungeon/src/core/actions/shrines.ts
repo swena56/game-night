@@ -88,6 +88,22 @@ export function activateShrine(ctx: ShrineCtx, shrine: ShrineData): boolean {
     ctx.log(`💰 60g offered to the Altar of Greed: received ${ctx.displayName(reward)}!`, 'loot');
     return true;
   }
+  if (shrine.kind === 'omen') {
+    const oilCost = 90;
+    const fuel = hero.torchFuel ?? 0;
+    if (fuel < oilCost) {
+      ctx.log(`The Altar of the Pale Flame demands ${oilCost} torch oil.`, 'info');
+      return false;
+    }
+    shrine.used = true;
+    hero.torchFuel = Math.max(1, fuel - oilCost);
+    hero.shield = Math.max(hero.shield, 8);
+    applyStatus(hero.statuses, 'haste', 10, 1, 'Pale Flame');
+    applyStatus(hero.statuses, 'barkskin', 12, 3, 'Pale Flame');
+    applyStatus(hero.statuses, 'vulnerable', 4, 1, 'Pale Flame');
+    ctx.log('🕯️ You feed 90 oil to the Pale Flame: Haste, Barkskin & Shielding surge—but you are Vulnerable for 4 turns!', 'positive');
+    return true;
+  }
   // Altar of Fate gamble
   shrine.used = true;
   if (ctx.rng.chance(0.6)) {

@@ -27,6 +27,8 @@ export interface ArtCtx {
   hit: (target: Enemy, amount: number, source: string) => void;
   /** Told why the art was refused (co-op shows it as the reject reason). */
   reject?: (why: string) => void;
+  /** In a competitive match: the PvP trims apply (the Weaponmaster's art bonus stays a dungeon power). */
+  pvp?: boolean;
 }
 
 /**
@@ -82,7 +84,8 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + ownTalent(hero, 'duelist', 'arms_mastery') * 3;
   const strike = (target: Enemy, mult: number, crit = true) => {
     const outcome = resolveHeroAttack(hero, target, ctx.rng, { surprise: true });
-    const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult));
+    const champMult = hero.subclass === 'champion' && !ctx.pvp ? 1.15 : 1;
+    const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult * champMult));
     ctx.events.emit({ type: 'attack', attackerId: hero.id, defenderId: target.id, damage: dmg, hit: true, surprise: true, crit, x: target.x, y: target.y });
     hero.damageDealt += dmg;
     ctx.hit(target, dmg, `${weapon?.name ?? 'Weapon'} (${art.name})`);
@@ -115,6 +118,9 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   }
   const parry = ownTalent(hero, 'duelist', 'iron_will');
   if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);
+  if (hero.subclass === 'champion' && !ctx.pvp) {
+    hero.shield = Math.min(Math.max(hero.maxShield, 8), hero.shield + 3);
+  }
   if (hero.subclass === 'monk') {
     hero.hp = Math.min(hero.maxHp, hero.hp + 4);
     hero.shield = Math.max(hero.shield, 4);

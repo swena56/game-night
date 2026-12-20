@@ -48,6 +48,8 @@ export class CoopClient {
   public readonly playerId: string;
   /** Seat tokens the server handed us, per room; kept in localStorage so a reload can retake the hero. */
   private seatTokens = new Map<string, string>();
+  private joinedRoom: { code: string; name: string; spectator: boolean } | null = null;
+  private roomReady = false;
 
   constructor(playerId?: string) {
     this.playerId = playerId ?? getOrCreatePlayerId();
@@ -89,6 +91,7 @@ export class CoopClient {
       onPing?: (ping: MapPing) => void;
       onChat?: (msg: ChatMessage) => void;
       onError?: () => void;
+      onRejoinError?: (message: string) => void;
     }
   ): void {
     this.disconnect();
@@ -103,8 +106,19 @@ export class CoopClient {
     });
     this.socket = s;
 
-    s.on('connect', () => handlers.onConnect?.());
-    s.on('disconnect', () => handlers.onDisconnect?.());
+    s.on('connect', () => {
+      handlers.onConnect?.();
+      // Game Night reattaches through its own onConnect handler. Ordinary lobby seats need to reclaim
+      // their room after Socket.IO gives the connection a new socket id.
+      const room = this.joinedRoom;
+      if (room) void this.joinRoom(room.code, room.name, room.spectator).then((res) => {
+        if (this.socket !== s) return;
+        if (!res.ok) { handlers.onRejoinError?.(res.error ?? 'Could not reconnect to the party.'); return; }
+        if (res.lobby) handlers.onLobby?.(res.lobby);
+        if (res.packet) handlers.onState?.(res.packet);
+      });
+    });
+    s.on('disconnect', () => { this.roomReady = false; handlers.onDisconnect?.(); });
     s.on('lobby_update', (lobby: LobbyState) => handlers.onLobby?.(lobby));
     s.on('state_update', (packet: ServerStatePacket) => handlers.onState?.(unpackWire(packet)));
     s.on('map_ping', (ping: MapPing) => handlers.onPing?.(ping));
@@ -117,6 +131,7 @@ export class CoopClient {
       this.socket.disconnect();
       this.socket = null;
     }
+    this.roomReady = false;
   }
 
   public listRooms(): Promise<PublicRoomSummary[]> {
@@ -132,9 +147,14 @@ export class CoopClient {
     code?: string
   ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; error?: string }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('create_room', { playerId: this.playerId, name, settings, code }, (res: any) => {
+      if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.timeout(8000).emit('create_room', { playerId: this.playerId, name, settings, code }, (err: Error | null, res: any) => {
+        if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
         this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
+        if (res?.ok && res?.lobby?.roomCode) {
+          this.joinedRoom = { code: res.lobby.roomCode, name, spectator: false };
+          this.roomReady = true;
+        }
         resolve(unpackWire(res));
       });
     });
@@ -144,12 +164,17 @@ export class CoopClient {
     code: string,
     name: string,
     spectator = false
-  ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; chat?: ChatMessage[]; error?: string }> {
+  ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; packet?: ServerStatePacket | null; chat?: ChatMessage[]; error?: string }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
       const seatToken = this.getSeatToken(code, this.playerId);
-      this.socket.emit('join_room', { code, playerId: this.playerId, name, spectator, seatToken }, (res: any) => {
+      this.socket.timeout(8000).emit('join_room', { code, playerId: this.playerId, name, spectator, seatToken }, (err: Error | null, res: any) => {
+        if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
         this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
+        if (res?.ok && res?.lobby?.roomCode) {
+          this.joinedRoom = { code: res.lobby.roomCode, name, spectator };
+          this.roomReady = true;
+        }
         resolve(unpackWire(res));
       });
     });
@@ -168,28 +193,28 @@ export class CoopClient {
   }
 
   public updateSettings(partial: Partial<CoopRoomSettings>): void {
-    this.socket?.emit('update_settings', partial);
+    if (this.socket?.connected && this.roomReady) this.socket.emit('update_settings', partial);
   }
 
   /** Phase 6: choose a team in a competitive lobby (the host may move anyone, bots included). */
   public setTeam(team: number | null, playerId?: string): void {
-    this.socket?.emit('set_team', { team, playerId });
+    if (this.socket?.connected && this.roomReady) this.socket.emit('set_team', { team, playerId });
   }
 
   public selectHero(heroClass: HeroClass): void {
-    this.socket?.emit('select_hero', heroClass);
+    if (this.socket?.connected && this.roomReady) this.socket.emit('select_hero', heroClass);
   }
 
   public setReady(ready: boolean): void {
-    this.socket?.emit('set_ready', ready);
+    if (this.socket?.connected && this.roomReady) this.socket.emit('set_ready', ready);
   }
 
   public addBot(heroClass?: HeroClass): void {
-    this.socket?.emit('add_bot', heroClass);
+    if (this.socket?.connected && this.roomReady) this.socket.emit('add_bot', heroClass);
   }
 
   public removeBot(botId: string): void {
-    this.socket?.emit('remove_bot', botId);
+    if (this.socket?.connected && this.roomReady) this.socket.emit('remove_bot', botId);
   }
 
   public ensureGameNightMatch(payload: {
@@ -210,10 +235,12 @@ export class CoopClient {
     matchNo?: number;
   }): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket; error?: string }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
       const seatToken = this.getSeatToken(payload.code, payload.myPlayerId);
-      this.socket.emit('ensure_game_night_match', { ...payload, seatToken }, (res: any) => {
+      this.socket.timeout(8000).emit('ensure_game_night_match', { ...payload, seatToken }, (err: Error | null, res: any) => {
+        if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
         this.rememberSeat(res?.lobby?.roomCode, payload.myPlayerId, res?.seatToken);
+        if (res?.ok) { this.joinedRoom = null; this.roomReady = true; }
         resolve(unpackWire(res));
       });
     });
@@ -238,27 +265,30 @@ export class CoopClient {
 
   public sendCommand(
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; actionId?: string } = {}
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string } = {}
   ): Promise<{ ok: boolean; error?: string; duplicate?: boolean; stateRevision?: number }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
+      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Reconnecting to the party. Try again shortly.' });
       const actionId = opts.actionId ?? `${this.playerId}_${Date.now().toString(36)}_${++this.actionSeq}`;
-      this.socket.emit('command', { command, ...opts, actionId }, (res: any) => resolve(unpackWire(res)));
+      this.socket.timeout(8000).emit('command', { command, ...opts, actionId }, (err: Error | null, res: any) => {
+        if (err) return resolve({ ok: false, error: 'Connection interrupted. Check the party state before trying again.' });
+        resolve(unpackWire(res));
+      });
     });
   }
 
   public requestSync(): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket | null; error?: string }> {
     return new Promise((resolve) => {
-      if (!this.socket) return resolve({ ok: false, error: 'Not connected.' });
-      this.socket.emit('request_sync', (res: any) => resolve(unpackWire(res)));
+      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.timeout(8000).emit('request_sync', (err: Error | null, res: any) => resolve(err ? { ok: false, error: 'Unable to sync with the party.' } : unpackWire(res)));
     });
   }
 
   public sendPing(kind: PingKind, x: number, y: number): void {
-    this.socket?.emit('ping_map', { kind, x, y });
+    if (this.socket?.connected && this.roomReady) this.socket.emit('ping_map', { kind, x, y });
   }
 
   public sendChat(text: string): void {
-    this.socket?.emit('chat', text);
+    if (this.socket?.connected && this.roomReady) this.socket.emit('chat', text);
   }
 }

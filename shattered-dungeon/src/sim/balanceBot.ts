@@ -27,6 +27,7 @@ export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress',
 export interface RunResult {
   seed: string;
   heroClass: HeroClass;
+  subclass?: string;
   difficulty: 'normal' | 'hard';
   won: boolean;
   deepest: number;
@@ -34,6 +35,11 @@ export interface RunResult {
   cause: string | null;
   turns: number;
   stuck: boolean;
+  damageDealt?: number;
+  damageTaken?: number;
+  healingConsumed?: number;
+  torchOilUsed?: number;
+  relics?: string[];
   picked: Record<string, number>;
   used: Record<string, number>;
   /** Dungeon identity round: one row per floor left (or died on), for the expedition report. */
@@ -588,6 +594,7 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
   return {
     seed,
     heroClass,
+    subclass: st.hero.subclass !== 'none' ? st.hero.subclass : undefined,
     difficulty,
     won: st.status === 'victory',
     deepest: st.hero.deepestFloor,
@@ -595,6 +602,11 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
     cause: st.status === 'dead' ? st.causeOfDeath || 'unknown' : null,
     turns: st.turn,
     stuck,
+    damageDealt: st.hero.damageDealt,
+    damageTaken: st.hero.damageTaken,
+    healingConsumed: st.runStats?.healingConsumed ?? 0,
+    torchOilUsed: st.runStats?.torchOilUsed ?? 0,
+    relics: st.hero.runRelics ? [...st.hero.runRelics] : [],
     picked,
     used,
     floors,
@@ -652,6 +664,9 @@ export interface BalanceReport {
   maxDepth: number;
   seconds: number;
   perClass: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number; deaths: number; stuck: number; turnsPerFloor?: number }>;
+  bySubclass?: Record<string, { runs: number; wins: number; winRate: number; avgFloor: number }>;
+  avgResources?: { damageDealt: number; damageTaken: number; healingConsumed: number; torchOilUsed: number };
+  relicsPicked?: Record<string, number>;
   deathsByFloor: Record<number, number>;
   deathsByCause: Record<string, number>;
   items: Record<string, { picked: number; used: number; useRate: number }>;
@@ -676,6 +691,12 @@ export function runBalance(
     }
   }
   const perClass: BalanceReport['perClass'] = {};
+  const bySubclass: NonNullable<BalanceReport['bySubclass']> = {};
+  const relicsPicked: Record<string, number> = {};
+  let sumDmgDealt = 0;
+  let sumDmgTaken = 0;
+  let sumHeal = 0;
+  let sumOil = 0;
   const deathsByFloor: Record<number, number> = {};
   const deathsByCause: Record<string, number> = {};
   const items: BalanceReport['items'] = {};
@@ -688,6 +709,17 @@ export function runBalance(
     pc.turnsPerFloor = (pc.turnsPerFloor ?? 0) + r.turns / Math.max(1, r.deepest);
     if (r.won) pc.wins++;
     if (r.stuck) pc.stuck++;
+    if (r.subclass) {
+      const sc = (bySubclass[r.subclass] ??= { runs: 0, wins: 0, winRate: 0, avgFloor: 0 });
+      sc.runs++;
+      sc.avgFloor += r.deepest;
+      if (r.won) sc.wins++;
+    }
+    for (const rel of r.relics ?? []) relicsPicked[rel] = (relicsPicked[rel] ?? 0) + 1;
+    sumDmgDealt += r.damageDealt ?? 0;
+    sumDmgTaken += r.damageTaken ?? 0;
+    sumHeal += r.healingConsumed ?? 0;
+    sumOil += r.torchOilUsed ?? 0;
     if (r.diedOn != null) {
       pc.deaths++;
       deathsByFloor[r.diedOn] = (deathsByFloor[r.diedOn] ?? 0) + 1;
@@ -701,7 +733,12 @@ export function runBalance(
     pc.avgFloor = +(pc.avgFloor / pc.runs).toFixed(2);
     pc.turnsPerFloor = Math.round((pc.turnsPerFloor ?? 0) / pc.runs);
   }
+  for (const sc of Object.values(bySubclass)) {
+    sc.winRate = +(sc.wins / sc.runs).toFixed(3);
+    sc.avgFloor = +(sc.avgFloor / sc.runs).toFixed(2);
+  }
   for (const it of Object.values(items)) it.useRate = it.picked ? +(it.used / it.picked).toFixed(2) : 0;
+  const nRuns = Math.max(1, runs.length);
   return {
     report: {
       generatedAt: new Date().toISOString(),
@@ -710,6 +747,14 @@ export function runBalance(
       maxDepth: opts.maxDepth ?? 25,
       seconds: +((Date.now() - t0) / 1000).toFixed(1),
       perClass,
+      bySubclass,
+      avgResources: {
+        damageDealt: Math.round(sumDmgDealt / nRuns),
+        damageTaken: Math.round(sumDmgTaken / nRuns),
+        healingConsumed: Math.round(sumHeal / nRuns),
+        torchOilUsed: Math.round(sumOil / nRuns),
+      },
+      relicsPicked,
       deathsByFloor,
       deathsByCause,
       items,

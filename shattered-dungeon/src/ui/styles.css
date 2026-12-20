@@ -3540,7 +3540,7 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-spectate-banner {
   grid-area: ctx;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  pointer-events: none;
+  pointer-events: auto;
   padding: 7px 12px;
   border-radius: 10px;
   background: linear-gradient(180deg, rgba(28, 33, 44, 0.9), rgba(17, 19, 26, 0.9));
@@ -3552,6 +3552,13 @@ body.spd-pad-active .spd-tip-card :focus {
 }
 .spd-spectate-banner b { color: #f6e4bc; }
 .spd-spectate-sub { flex-basis: 100%; font-size: var(--spd-fs-sm); color: #9fb3cc; }
+.spd-spectate-select { display: flex; align-items: center; gap: 6px; color: #cbd5e1; }
+.spd-spectate-select select { max-width: 13rem; padding: 4px 6px; color: #f6e4bc; background: #1c2029; border: 1px solid #6b7689; border-radius: 5px; }
+.spd-spectate-private {
+  position: absolute; inset: 0; z-index: 10000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 24px; text-align: center; color: #dbe7f7; background: #101218;
+}
 .spd-spectating .spd-hero-card { outline: 1px dashed rgba(147, 197, 253, 0.45); outline-offset: 2px; }
 
 /* the class name never gives way to the Subclass / Talent chips: the chips drop their words first */
@@ -3609,3 +3616,86 @@ body.spd-pad-active .spd-tip-card :focus {
 @keyframes spd-arrival { 0% { opacity: 0; transform: translate(-50%, 6px); } 14%, 78% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -4px); } }
 .spd-reduce-motion .spd-arrival { animation: spd-arrival-still 5.2s linear both; }
 @keyframes spd-arrival-still { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+
+/* === World building: journal note, region title sequence, the world journal, NPC voices === */
+.spd-sigil { flex: none; display: inline-block; vertical-align: middle; }
+.spd-journal-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 43;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(86vw, 380px);
+  padding: 8px 16px 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(214, 196, 160, 0.4);
+  background: linear-gradient(180deg, rgba(24, 20, 16, 0.94), rgba(16, 14, 12, 0.86));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  color: #e7e0d0;
+  text-align: left;
+  cursor: pointer;
+  animation: spdJournalIn 3.6s ease forwards;
+}
+.spd-journal-toast-text { display: flex; flex-direction: column; min-width: 0; }
+.spd-journal-toast-kicker { font-size: var(--spd-fs-xs, 11px); letter-spacing: 0.12em; text-transform: uppercase; color: #a8a29e; }
+.spd-journal-toast strong { font-size: var(--spd-fs-md); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes spdJournalIn {
+  0% { opacity: 0; transform: translate(-50%, -8px); }
+  10% { opacity: 1; transform: translate(-50%, 0); }
+  85% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -4px); }
+}
+.spd-chapter-card {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 41;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(88vw, 520px);
+  text-align: center;
+  color: #e7e0d0;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  animation: spdChapter 4.6s ease forwards;
+}
+.spd-chapter-rule { display: block; width: 60%; height: 1px; background: linear-gradient(90deg, transparent, rgba(231, 224, 208, 0.55), transparent); }
+.spd-chapter-kicker { font-size: var(--spd-fs-sm); letter-spacing: 0.28em; text-transform: uppercase; color: #a8a29e; }
+.spd-chapter-title { font-size: clamp(26px, 7vw, 40px); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.spd-chapter-epigraph { font-size: var(--spd-fs-md); font-style: italic; color: #d6d3d1; }
+@keyframes spdChapter {
+  0% { opacity: 0; letter-spacing: 0.02em; }
+  18% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spd-chapter-card, .spd-journal-toast { animation-duration: 0.01s; animation-fill-mode: none; }
+}
+.spd-world-journal { display: flex; flex-direction: column; gap: 10px; }
+.spd-world-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.spd-world-list { display: flex; flex-direction: column; gap: 8px; }
+.spd-world-region h4 { margin: 6px 0 4px; font-size: var(--spd-fs-md); color: #d6d3d1; letter-spacing: 0.06em; }
+.spd-world-entry { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(120, 113, 108, 0.35); background: rgba(28, 25, 23, 0.55); margin-bottom: 6px; }
+.spd-world-entry.is-hidden { opacity: 0.6; }
+.spd-world-entry.is-solved { border-color: rgba(231, 180, 90, 0.55); }
+.spd-world-entry-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spd-world-sigil-name { margin-left: auto; font-size: var(--spd-fs-xs, 11px); color: #a8a29e; letter-spacing: 0.08em; text-transform: uppercase; }
+.spd-world-text { margin: 4px 0 0; color: #e7e5e4; font-size: var(--spd-fs-md); line-height: 1.45; }
+.spd-world-answer { margin: 6px 0 0; color: #f5e6c4; font-style: italic; line-height: 1.45; }
+.spd-world-links { margin: 4px 0 0; font-size: var(--spd-fs-sm); color: #a8a29e; }
+.spd-world-progress { margin-left: auto; display: inline-flex; gap: 3px; }
+.spd-world-progress i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid #78716c; display: inline-block; }
+.spd-world-progress i.on { background: #e7b45a; border-color: #e7b45a; }
+.spd-npc-voice { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 8px; margin-bottom: 10px; padding: 8px 10px; border-left: 2px solid rgba(214, 196, 160, 0.45); background: rgba(28, 25, 23, 0.5); border-radius: 0 8px 8px 0; }
+.spd-npc-epithet { font-size: var(--spd-fs-sm); letter-spacing: 0.1em; text-transform: uppercase; color: #a8a29e; }
+.spd-npc-remark, .spd-npc-knows, .spd-npc-secret { grid-column: 1 / -1; margin: 2px 0 0; color: #e7e0d0; font-style: italic; }
+.spd-npc-knows { color: #f5e6c4; }
+.spd-npc-secret { color: #d6d3d1; font-style: normal; }
+.spd-boss-intro-line { margin-top: 4px; font-size: var(--spd-fs-md); font-style: italic; color: #d6d3d1; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }

@@ -322,7 +322,16 @@ export interface PuzzleData {
   leverY?: number;
 }
 
-export type EliteAffix = 'vampiric' | 'explosive' | 'swift' | 'shielded';
+export type EliteAffix =
+  | 'vampiric'
+  | 'explosive'
+  | 'swift'
+  | 'shielded'
+  | 'regenerating'
+  | 'blinking'
+  | 'coordinated'
+  | 'summoner'
+  | 'shadow_bound';
 
 export type AIState = 'sleeping' | 'wandering' | 'investigating' | 'hunting' | 'fleeing';
 
@@ -350,6 +359,8 @@ export interface Enemy {
   isBoss: boolean;
   isElite: boolean;
   eliteAffix?: EliteAffix;
+  blinkCooldown?: number;
+  summonedMinion?: boolean;
   aiRole?: AIRole;
   bossPhase?: 1 | 2 | 3;
   /** Round 2 boss scripts: where the boss is in its move rotation. */
@@ -437,7 +448,7 @@ export interface ShopItem {
   originalPrice?: number;
 }
 
-export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring';
+export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring' | 'omen';
 
 export interface ShrineData {
   id: string;
@@ -485,6 +496,9 @@ export interface RoomRect {
   dark?: boolean;
   /** Dungeon identity round: a handcrafted layout stamped into this room (roomTemplates.ts). */
   template?: string;
+  /** World building: a landmark stands in this room, or a storytelling scene is laid out in it (worldPlaces.ts). */
+  landmark?: string;
+  story?: string;
   kind:
     | 'entrance'
     | 'exit'
@@ -556,6 +570,11 @@ export interface DungeonFloor {
   encounters?: { id: string; roomId: number; clued: boolean }[];
   /** Dungeon identity round: handcrafted rooms on this floor, with the line read when each first comes into view. */
   vignettes?: { roomId: number; templateId: string; lore: string; clued: boolean; x: number; y: number }[];
+  /** World building: this floor's landmark, if any, and its storytelling scenes (worldPlaces.ts). */
+  landmark?: import('./worldPlaces').PlacedLandmark;
+  stories?: import('./worldPlaces').PlacedStory[];
+  /** Rare events: a chamber whose flames all go out at once when a hero walks in (roomId), once. */
+  guttering?: { roomId: number; done: boolean };
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
   rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   seed: number;
@@ -573,6 +592,10 @@ export interface SconceData {
   fy: number;
   lit: boolean;
   roomId: number;
+  /** Rare: a Wick vigil lamp. Lighting it costs the hero part of their own flame and shows every secret on the floor. */
+  vigil?: boolean;
+  /** Heroes told what a vigil lamp costs (their next bump lights it). */
+  vigilAsked?: string[];
 }
 
 export interface ExplorerData {
@@ -673,7 +696,16 @@ export interface LogEntry {
   teams?: number[];
 }
 
-export type ChallengeId = 'badder_bosses' | 'hostile_champions' | 'on_diet' | 'into_darkness';
+export type ChallengeId =
+  | 'badder_bosses'
+  | 'hostile_champions'
+  | 'on_diet'
+  | 'into_darkness'
+  | 'scarce_healing'
+  | 'small_pack'
+  | 'volatile_dungeon'
+  | 'unstable_magic'
+  | 'restricted_gear';
 
 export interface GameConfig {
   seed: string;
@@ -786,7 +818,10 @@ export type SimEvent = (
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
   /** Omens in the dark (darkOmens.ts): an unseen foe is heard from (x, y). */
   | { type: 'distant_sound'; x: number; y: number; kind: EnemyKind }
-  | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string }
+  | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }
+  /** World building (worldLore.ts): a journal entry was uncovered at (x, y). `landmark` names a landmark seen for the
+   *  first time (the camera turns to it); `quiet` adds the entry without the on-screen beat. */
+  | { type: 'discovery'; entry: string; x: number; y: number; landmark?: string; quiet?: boolean }
   | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }

@@ -1,4 +1,5 @@
 import { placeRoomTemplate } from './roomTemplates';
+import { placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
 import {
   DIRS_4,
   TileType,
@@ -49,7 +50,7 @@ import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
 import { rollLoot, type LootSource } from './itemRarity';
-import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
+import { ALL_ELITE_AFFIXES, applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
   addSecretShortcuts,
@@ -136,7 +137,10 @@ export function generateFloor(
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
       floor.seed = floorSeed;
-      if (!isBossFloor) addPerilousStairs(floor, floorSeed, maxDepth);
+      if (!isBossFloor) {
+        addPerilousStairs(floor, floorSeed, maxDepth);
+        placeWorld(floor, floorSeed, allocId);
+      }
       return finalizeFloorLoot(floor, depth, floorSeed);
     }
   }
@@ -1146,18 +1150,32 @@ function generateStandardFloor(
           level: 1,
         },
       ];
+      // Phase 4: seeded unusual trade / specialty stock (forked RNG so base layout & stock stay deterministic)
+      const shopRng = new SeededRNG((rng.getState() ^ Math.imul(depth + 7, 0x85ebca6b)) >>> 0);
+      const pactGear = shopRng.pick(['longsword', 'hand_axe', 'war_hammer', 'mail_armor', 'scale_armor'] as const);
+      const unusualPool: { tpl: string; price: number; level?: number; cursed?: boolean }[] = [
+        { tpl: pactGear, price: 65 + depth * 2, level: 2, cursed: true },
+        { tpl: 'throwing_bola', price: 40 },
+        { tpl: 'scroll_enchantment', price: 95 },
+        { tpl: 'potion_haste', price: 85 },
+      ];
+      const extra = shopRng.pick(unusualPool);
+      stock.push(extra);
       let idx = 0;
       for (let y = r.y + 1; y < r.y + r.h - 1 && idx < stock.length; y++) {
         for (let x = r.x + 1; x < r.x + r.w - 1 && idx < stock.length; x++) {
           if (tiles[y * width + x].type === TileType.Floor) {
-            const s = stock[idx++];
+            const s = stock[idx++] as typeof stock[number] & { cursed?: boolean };
+            const shopItem = createItemFromTemplate(s.tpl, allocId(), {
+              identified: true,
+              cursed: s.cursed,
+              level: s.level ?? 0,
+            });
+            if (s.cursed) shopItem.cursedKnown = true;
             shopItems.push({
               x,
               y,
-              item: createItemFromTemplate(s.tpl, allocId(), {
-                identified: true,
-                level: s.tpl.startsWith('ring_') || s.tpl.startsWith('wand_') ? s.level ?? 0 : 0,
-              }),
+              item: shopItem,
               price: s.price,
               isDeal: s.isDeal,
               originalPrice: s.originalPrice,
@@ -1499,7 +1517,7 @@ function generateStandardFloor(
       if (enemy.kind === 'burning_fist') makeStrayFist(enemy);
       // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
       if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
-        applyEliteAffix(enemy, rng.pick(['vampiric', 'explosive', 'swift', 'shielded'] as const));
+        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
       }
       enemies.push(enemy);
       break;
@@ -1687,7 +1705,7 @@ function generateStandardFloor(
         id: allocId(),
         x: sp.x,
         y: sp.y,
-        kind: rng.pick(['blood', 'greed', 'fate'] as const),
+        kind: rng.pick(['blood', 'greed', 'fate', 'omen'] as const),
         used: false,
       });
       break;
@@ -2081,7 +2099,7 @@ function generateStandardFloor(
   // Dungeon identity round: now and then one plain room gets a handcrafted layout (own seeded stream, placed last)
   const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId });
 
-  return {
+  const floor: DungeonFloor = {
     depth,
     region,
     width,
@@ -2113,6 +2131,17 @@ function generateStandardFloor(
     vignettes: vignette ? [vignette] : [],
     seed: 0,
   };
+  return floor;
+}
+
+/** World building: a landmark, storytelling scenes and the rare events, each from its own stream, placed last
+ *  (after the perilous stairs, so nothing is laid over them). */
+function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+  const landmark = placeLandmark(floor, floorSeed);
+  if (landmark) floor.landmark = landmark;
+  const stories = placeStoryScenes(floor, floorSeed, allocId);
+  if (stories.length) floor.stories = stories;
+  placeRareEvents(floor, floorSeed);
 }
 
 export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];

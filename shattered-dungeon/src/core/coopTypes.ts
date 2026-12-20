@@ -327,6 +327,8 @@ export interface CoopGameState {
   turnId: number;
   /** Monotonically increasing authoritative revision for out-of-order packet rejection & diagnostics. */
   stateRevision?: number;
+  /** Server-side bounded command deduplication history, retained across campaign restoration. */
+  recentActionIds?: Record<string, string[]>;
   time: number;
   turnMode: TurnMode;
   combatDeadline: number | null;

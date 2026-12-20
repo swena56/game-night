@@ -11,6 +11,10 @@ export interface AmbientSurroundings {
   water: number;
   theme: string;
   space: number;
+  /** World building: a landmark already found and within hearing, how close (0..1) and where (pan). */
+  landmark?: string;
+  landmarkNear?: number;
+  landmarkPan?: number;
 }
 
 export interface AudioSettings {
@@ -231,6 +235,8 @@ export class DungeonAudio {
       }
       if (!this.ctx || this.ctx.state !== 'running') return;
       this.updateWind();
+      // a hushed landmark (the library, the king's statue) is kept quiet on purpose: no stray cues near it
+      if (this.hushed()) return;
       if (Math.random() < 0.45) this.playAmbientCue();
       else if (Math.random() < 0.22) this.playDistantCue();
     }, 2800);
@@ -1198,6 +1204,138 @@ export class DungeonAudio {
       this.echoIn.gain.setTargetAtTime(0.16 + f.space * 0.24, t, 0.4);
     }
     this.updateWind();
+    this.updateLandmarkBed();
+  }
+
+  private hushed(): boolean {
+    return this.surroundings.landmark === 'hush' && (this.surroundings.landmarkNear ?? 0) > 0.25;
+  }
+
+  // ---- World building: landmark beds and discoveries ----
+  private lmSrc: AudioBufferSourceNode | null = null;
+  private lmFilter: BiquadFilterNode | null = null;
+  private lmPan: StereoPannerNode | null = null;
+  private lmGain: GainNode | null = null;
+  private lmLfo: OscillatorNode | null = null;
+  private lmLfoGain: GainNode | null = null;
+  private lmVoices: OscillatorNode[] = [];
+  private lmKind = '';
+
+  /**
+   * A found landmark's own sound while the hero is near it: falling water, wind through iron, the slow breath behind
+   * the Heart Gate, a held choir note. Chimes and the drowned bell sound now and then instead of looping. Only what
+   * has been found plays, so a sound never gives away a place before it is seen.
+   */
+  private updateLandmarkBed(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const f = this.surroundings;
+    const v = this.settings.muted ? 0 : this.settings.ambienceVolume;
+    const near = f.landmark ? (f.landmarkNear ?? 0) : 0;
+    const kind = near > 0 ? (f.landmark ?? '') : '';
+    const t = ctx.currentTime;
+    const loops = kind === 'falls' || kind === 'wind' || kind === 'breath' || kind === 'choir';
+    if (loops && kind !== this.lmKind) this.stopLandmarkBed();
+    if (loops && !this.lmGain) {
+      this.lmGain = ctx.createGain();
+      this.lmGain.gain.value = 0;
+      this.lmPan = ctx.createStereoPanner();
+      this.lmFilter = ctx.createBiquadFilter();
+      this.lmFilter.connect(this.lmGain).connect(this.lmPan).connect(this.sfxOut(ctx));
+      if (kind === 'choir') {
+        // one held, hollow note: two voices a breath apart and a fifth above, through a closed vowel
+        this.lmFilter.type = 'bandpass';
+        this.lmFilter.frequency.value = 620;
+        this.lmFilter.Q.value = 2.2;
+        for (const hz of [146.8, 147.5, 220.2]) {
+          const o = ctx.createOscillator();
+          o.type = 'sawtooth';
+          o.frequency.value = hz;
+          o.connect(this.lmFilter);
+          o.start();
+          this.lmVoices.push(o);
+        }
+      } else {
+        this.lmSrc = ctx.createBufferSource();
+        this.lmSrc.buffer = this.noise(ctx);
+        this.lmSrc.loop = true;
+        this.lmFilter.type = kind === 'falls' ? 'lowpass' : kind === 'wind' ? 'bandpass' : 'lowpass';
+        this.lmFilter.frequency.value = kind === 'falls' ? 1400 : kind === 'wind' ? 540 : 240;
+        this.lmFilter.Q.value = kind === 'wind' ? 6 : 0.7;
+        this.lmSrc.connect(this.lmFilter);
+        this.lmSrc.start();
+        if (kind === 'breath') {
+          // in, and out, slowly
+          this.lmLfo = ctx.createOscillator();
+          this.lmLfo.frequency.value = 0.11;
+          this.lmLfoGain = ctx.createGain();
+          this.lmLfoGain.gain.value = 0;
+          this.lmLfo.connect(this.lmLfoGain).connect(this.lmGain.gain);
+          this.lmLfo.start();
+        }
+      }
+      this.lmKind = kind;
+    }
+    if (this.lmGain && this.lmPan) {
+      const level = { falls: 0.09, wind: 0.035, breath: 0.07, choir: 0.012 }[this.lmKind] ?? 0;
+      const g = loops ? level * v * near * near : 0;
+      this.lmGain.gain.setTargetAtTime(this.lmKind === 'breath' ? g * 0.5 : g, t, 0.8);
+      if (this.lmLfoGain) this.lmLfoGain.gain.setTargetAtTime(g * 0.5, t, 0.8);
+      this.lmPan.pan.setTargetAtTime(Math.max(-1, Math.min(1, f.landmarkPan ?? 0)), t, 0.3);
+      if (!loops && this.lmGain.gain.value < 0.0005) this.stopLandmarkBed();
+    }
+    if (kind === 'chime' && Math.random() < 0.25 * near) {
+      // crystal answering crystal
+      const hz = [1568, 1760, 2093, 2349][Math.floor(Math.random() * 4)];
+      this.notes([hz, hz * 1.5], { type: 'sine', dur: 1.4, step: 0.18, gain: 0.03 * near, pan: f.landmarkPan, vol: v });
+    }
+    if (kind === 'bell' && Math.random() < 0.05 * near) {
+      // the drowned bell, stirred by the water: a low, muffled bong
+      this.notes([82.4, 164.8], { type: 'sine', dur: 3.2, step: 0, gain: 0.05 * near, pan: f.landmarkPan, vol: v });
+    }
+  }
+
+  private stopLandmarkBed(): void {
+    for (const n of [this.lmSrc, this.lmLfo, ...this.lmVoices]) {
+      try {
+        n?.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.lmGain?.disconnect();
+    this.lmSrc = null;
+    this.lmLfo = null;
+    this.lmLfoGain = null;
+    this.lmVoices = [];
+    this.lmGain = null;
+    this.lmPan = null;
+    this.lmFilter = null;
+    this.lmKind = '';
+  }
+
+  /** Something found: a landmark gets a low swell; a journal entry a soft two-note pluck. */
+  public playDiscovery(landmark: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.muted) return;
+    const v = Math.max(this.settings.sfxVolume, this.settings.ambienceVolume);
+    if (landmark) {
+      const now = ctx.currentTime;
+      for (const [hz, gain] of [[110, 0.05], [164.8, 0.035], [329.6, 0.012]] as const) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = hz;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(gain * v, now + 1.4);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 4.2);
+        o.connect(g).connect(this.sfxOut(ctx));
+        o.start(now);
+        o.stop(now + 4.3);
+      }
+    } else {
+      this.notes([523.25, 784], { type: 'triangle', dur: 0.9, step: 0.16, gain: 0.045, vol: v });
+    }
   }
 
   /** Footsteps and scrapes go out dry and into a short echo. */
@@ -1250,7 +1388,9 @@ export class DungeonAudio {
     }
     const t = ctx.currentTime;
     const deep: Record<RegionId, number> = { sewers: 0.6, prison: 0.75, caves: 0.9, metropolis: 0.8, halls: 1.1 };
-    const base = (deep[this.region] ?? 0.7) * 0.05 * v * (0.6 + this.surroundings.space * 0.6);
+    // hush: the wind drops away near the library and the king's statue
+    const hush = this.surroundings.landmark === 'hush' ? 1 - (this.surroundings.landmarkNear ?? 0) * 0.7 : 1;
+    const base = (deep[this.region] ?? 0.7) * 0.05 * v * (0.6 + this.surroundings.space * 0.6) * hush;
     // gusts: the level and pitch drift toward a new random target every update
     const gust = 0.55 + Math.random() * 0.9;
     this.windGain!.gain.setTargetAtTime(base * gust, t, 1.6);
@@ -1340,6 +1480,12 @@ export class DungeonAudio {
       ['water', f.water > 0.1 || f.theme === 'flooded' || this.region === 'sewers' ? 1.4 : 0.2, 12],
       ['whisper', depth >= 2 ? 0.2 + depth * 0.12 : f.theme === 'burial' || f.theme === 'shrine' ? 0.25 : 0, 90],
       ['stones', f.theme === 'collapsed' ? 1.5 : 0.4, 18],
+      // each region's own far-off sounds: chains in the Gaol, crystal ringing in the Warren, a bell in the Underhold,
+      // the deep rumble of the Sanctum
+      ['chains', this.region === 'prison' ? 1.3 : 0, 22],
+      ['crystal', this.region === 'caves' ? 1.2 : 0, 20],
+      ['farbell', this.region === 'metropolis' ? 0.7 : 0, 60],
+      ['rumble', this.region === 'halls' ? 1.1 : 0, 25],
     ];
     const now = ctx.currentTime;
     const pool = options.filter(([n, w, cd]) => w > 0 && !this.recentCues.includes(n) && (this.cueCooldown.get(n) ?? 0) <= now - cd);
@@ -1400,6 +1546,18 @@ export class DungeonAudio {
         for (let i = 0; i < 2; i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 900 + Math.random() * 400, sweepTo: 1800 + Math.random() * 600, q: 8, gain: 0.03 * v, dur: 0.7, attack: 0.25, pan: pan * 0.6, at: now + i * 0.6 });
         break;
       }
+      case 'chains':
+        for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 2600 + Math.random() * 1800, q: 12, gain: 0.025 * v, dur: 0.09, pan, at: now + i * (0.08 + Math.random() * 0.1) });
+        break;
+      case 'crystal':
+        this.notes([1760 + Math.random() * 600], { type: 'sine', dur: 1.6, gain: 0.025, pan, vol: v });
+        break;
+      case 'farbell':
+        this.notes([196, 392], { type: 'sine', dur: 3.5, step: 0, gain: 0.025, pan, vol: v });
+        break;
+      case 'rumble':
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 90, q: 0.8, gain: 0.09 * v, dur: 2.4, attack: 0.8, pan: pan * 0.4 });
+        break;
       case 'stones':
         // pebbles skittering down a heap
         for (let i = 0; i < 4 + Math.floor(Math.random() * 4); i++) this.noiseBurst(ctx, { type: 'bandpass', freq: 1400 + Math.random() * 1600, q: 5, gain: 0.03 * v, dur: 0.04, pan, at: now + i * (0.05 + Math.random() * 0.09) });
@@ -1418,6 +1576,7 @@ export class DungeonAudio {
       /* already stopped */
     }
     this.windSrc = null;
+    this.stopLandmarkBed();
     this.stopAmbience();
     this.stopMusic();
     this.musicBus = null;

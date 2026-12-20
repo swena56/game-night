@@ -95,7 +95,7 @@ export function takesSlot(item: Item): boolean {
 }
 
 export function packCapacity(hero: Pick<Hero, 'packSlots'>): number {
-  return Math.max(PACK_BASE, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
+  return Math.max(16, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
 }
 
 export function slotsUsed(inventory: readonly Item[]): number {
