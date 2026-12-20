@@ -147,6 +147,7 @@ export function swapWithGround(
   const given = hero.inventory.find((i) => i.id === dropItemId);
   if (!given) return { ok: false, reason: 'That item is no longer in your backpack.' };
   if (given.locked) return { ok: false, reason: 'Locked: unlock it first.' };
+  if (given.questId || given.templateId === 'amulet_of_yendor') return { ok: false, reason: "That can't be left behind." };
   if (mode === 'salvage') {
     const why = salvageRefusal(given);
     if (why) return { ok: false, reason: why };

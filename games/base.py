@@ -20,6 +20,9 @@ class Game:
     # key -> (label, [(value, option label), ...], default)
     settings_schema = {}
     replayable = True  # real-time games opt out of move-by-move replays
+    # A game where nothing moves while a player is away (a turn-based game simulated in the browser): no auto-pause
+    # when the page goes to the background or falls quiet, and no stand-in bot. The ⏸ button still works.
+    away_safe = False
     # 🏅 badges a player can earn in this game: key -> (emoji, name, how to earn it); see award().
     # Every game has "giant" (the room awards it); a game adds its own with badges = {**Game.badges, ...}.
     badges = {"giant": ("🧠", "Giant slayer", "Win against a hard bot")}

@@ -5,6 +5,7 @@ import { createGrassTuft, swayInstancedGrass } from './grassTuft';
 import { createChasmRims } from './chasmRims';
 import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } from './chestModel';
 import * as THREE from 'three';
+import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { isMobileGpu } from './mobileGpu';
 import { GRAPHICS_PRESETS, lowerGraphicsQuality, resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -46,6 +47,8 @@ import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
+import { beginCompactDraw, CompactInstancedMesh, endCompactDraw } from './compactInstances';
+import { ProgramKeeper, programKeepers, retireMaterial } from './programKeeper';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
@@ -198,6 +201,8 @@ export function disposeMaterial(material: THREE.Material): void {
     const t = record[slot];
     if (t?.isTexture && t.userData?.ownedByMaterial) t.dispose();
   }
+  // the last user of a compiled shader is kept (undisposed) so the next floor reuses the program (programKeeper.ts)
+  if (retireMaterial(material)) return;
   material.dispose();
 }
 
@@ -207,6 +212,30 @@ export function ownedTexture<T extends THREE.Texture | null>(texture: T): T {
   return texture;
 }
 
+/**
+ * A wall block as two draw groups instead of a box's six: the four sides (material 0) and the top (material 1). The
+ * bottom face sits on the floor and is never seen, so it is left out. Same vertices, UVs and normals as BoxGeometry.
+ */
+function wallBlockGeometry(w: number, h: number, d: number): THREE.BufferGeometry {
+  const box = new THREE.BoxGeometry(w, h, d);
+  const index = box.getIndex()!;
+  const faces = box.groups; // +x, -x, +y, -y, +z, -z
+  const sides: number[] = [], top: number[] = [];
+  for (const g of faces) {
+    const into = g.materialIndex === 2 ? top : g.materialIndex === 3 ? null : sides;
+    if (!into) continue;
+    for (let i = g.start; i < g.start + g.count; i++) into.push(index.getX(i));
+  }
+  box.setIndex([...sides, ...top]);
+  box.clearGroups();
+  box.addGroup(0, sides.length, 0);
+  box.addGroup(sides.length, top.length, 1);
+  return box;
+}
+
+export { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
+import { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
+
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -214,7 +243,9 @@ function disposeObject(root: THREE.Object3D): void {
     // sprites share one built-in quad; props share geometry/materials marked userData.shared (#2588 item 1)
     if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) mat.forEach((m) => !m.userData?.shared && disposeMaterial(m));
+    // a fire tile's own copies of the shared fire materials (fireLifecycle): freed, but not the shared glow texture
+    if (mat && !Array.isArray(mat) && mat.userData?.fireClone) mat.dispose();
+    else if (Array.isArray(mat)) mat.forEach((m) => !m.userData?.shared && disposeMaterial(m));
     else if (mat && !mat.userData?.shared) disposeMaterial(mat);
     const light = obj as THREE.Light;
     if (light.isLight) light.dispose();
@@ -436,6 +467,13 @@ export class DungeonRenderer {
   /** Global allowance keeps many burning tiles from emitting unbounded ambient smoke. */
   private fireSmokeAllowance = 0;
   private fireEmberAllowance = 0;
+  /** Fires mid-transition (catching, dying down) this frame: the loop stays at full rate so the fades are smooth. */
+  private fireTransitions = 0;
+  /** Burning or dying fire tiles this frame, for their halos (x, z, glow 0..1, size). */
+  private fireHalos: { x: number; z: number; k: number; s: number }[] = [];
+  /** Tiles a seen fire burnt out on this floor: a faint scorch mark stays (cosmetic; never a hazard). */
+  private scorchTiles = new Set<string>();
+  private fireHaloCol = new THREE.Color(0xff7a2a).multiplyScalar(0.5);
   /** Region floor/wall storytelling instanced props gated by tile exploration so nothing floats in unexplored darkness. */
   private decorInsts: { inst: THREE.InstancedMesh; items: DetailItem[] }[] = [];
   /** 1 where a wall is cut away in front of the hero this turn: props hung on it hide with it. */
@@ -512,6 +550,8 @@ export class DungeonRenderer {
   private frustumSize = 11.5;
   /** Close 3/4 view uses a true perspective camera (#2584 item 6); the orthographic one stays for the other modes. */
   private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
+  /** Holds the last material of each compiled shader so floor rebuilds reuse programs instead of relinking them. */
+  private programKeeper: ProgramKeeper;
   private renderPass: RenderPass | null = null;
   private litSpanTick = 0;
   private get viewCam(): THREE.Camera {
@@ -647,6 +687,8 @@ export class DungeonRenderer {
     const mobileGpu = isMobileGpu();
     this.renderer = new THREE.WebGLRenderer({ antialias: !mobileGpu, powerPreference: 'high-performance' });
     this.lightOcclusion = new PointLightOcclusion(this.renderer, this.scene, (material) => this.metalReflections.apply(material));
+    this.programKeeper = new ProgramKeeper(this.renderer);
+    programKeepers.add(this.programKeeper);
     try { this.gpuName(); } catch { /* reported as '' */ }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileGpu ? 1 : 2));
     this.renderer.setSize(w, h);
@@ -1064,8 +1106,13 @@ export class DungeonRenderer {
   /** Render a frame now and return it as a PNG data URL with a caption strip (seed · floor · class). */
   public capturePng(caption: string, filter = 'none'): string {
     this.syncPointLightOcclusion();
-    if (this.postEnabled) this.composer.render();
-    else this.renderer.render(this.scene, this.viewCam);
+    const compact = beginCompactDraw(this.worldGroup, this.viewCam);
+    try {
+      if (this.postEnabled) this.composer.render();
+      else this.renderer.render(this.scene, this.viewCam);
+    } finally {
+      endCompactDraw(compact);
+    }
     const src = this.renderer.domElement;
     const out = document.createElement('canvas');
     out.width = src.width;
@@ -1207,6 +1254,8 @@ export class DungeonRenderer {
       const p = vis.root.position;
       put(p.x, 1.05, p.z, this.bossGlowCol, 2.4, 0.85 + 0.15 * Math.sin(this.elapsed * 3));
     }
+    // fire tiles light the floor around them, growing as they catch and shrinking as they die (never cut off)
+    for (const h of this.fireHalos) if (h.k > 0.01) put(h.x, 0.3, h.z, this.fireHaloCol, 2.1 * h.s, h.k);
     for (let i = this.glowPulses.length - 1; i >= 0; i--) {
       const g = this.glowPulses[i];
       const t = (this.elapsed - g.born) / g.life;
@@ -1260,6 +1309,33 @@ export class DungeonRenderer {
     this.panOffset.addScaledVector(right, -dx * scale);
     this.panOffset.addScaledVector(forward, dy * scale * 1.4);
     this.followHero = false;
+  }
+
+  /**
+   * The player's own framing (turn, zoom, pan), saved with the run's checkpoint so a reload or a phone discarding
+   * the tab comes back to the same view. Camera mode and tilt live in the settings.
+   */
+  public exportCamera(): CameraSnapshot {
+    return {
+      yaw: this.targetYaw,
+      zoom: this.frustumSize,
+      panX: this.panOffset.x,
+      panZ: this.panOffset.z,
+      follow: this.followHero,
+    };
+  }
+
+  /** Restore a saved framing instantly (no sweep), after setEngine has placed the hero. Bad values are ignored. */
+  public importCamera(raw: unknown): boolean {
+    const snap = sanitizeCameraSnapshot(raw);
+    if (!snap) return false;
+    this.targetYaw = this.camYaw = snap.yaw;
+    this.setZoom(snap.zoom);
+    this.followHero = snap.follow;
+    this.panOffset.set(snap.follow ? 0 : snap.panX, 0, snap.follow ? 0 : snap.panZ);
+    const h = this.engine.state.hero;
+    this.camTarget.set(h.x + this.panOffset.x, 0, h.y + this.panOffset.z);
+    return true;
   }
 
   public recenter(instant = false): void {
@@ -2793,7 +2869,10 @@ export class DungeonRenderer {
     this.builtDepth = floor.depth;
     this.builtFloorSeed = floor.seed;
     this.visualFloor = { depth: floor.depth, seed: floor.seed, width: floor.width, height: floor.height };
-    if (!sameFloor) this.resetProps(); // Preserve last-seen props during a same-floor surface rebuild.
+    if (!sameFloor) {
+      this.resetProps(); // Preserve last-seen props during a same-floor surface rebuild.
+      this.scorchTiles.clear();
+    }
     const regionMeta = REGION_META[floor.region];
     if (this.builtRegion !== floor.region) {
       this.textures.dispose();
@@ -2869,7 +2948,7 @@ export class DungeonRenderer {
     this.hemiBase.sky.copy(this.hemiLight.color);
     this.hemiBase.ground.copy(this.hemiLight.groundColor);
     this.hemiBase.intensity = this.hemiLight.intensity;
-    const wallGeo = new THREE.BoxGeometry(1.005, 1.12, 1.005);
+    const wallGeo = wallBlockGeometry(1.005, 1.12, 1.005);
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
       normalMap: this.textures.wallNormal,
@@ -2883,7 +2962,6 @@ export class DungeonRenderer {
     if (surf.wallVeins && this.textures.veins) this.seamPulse = addCrystalSeams(wallSideMat, this.textures.veins);
     const wallMats = [
       wallSideMat,
-      wallSideMat,
       // Recessed cut-stone cap darker than walkable floors so room boundaries and wall height pop cleanly
       new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
@@ -2893,11 +2971,8 @@ export class DungeonRenderer {
         roughness: surf.capMetal > 0 ? 0.42 : 0.88,
         metalness: surf.capMetal,
       }),
-      new THREE.MeshStandardMaterial({ color: 0x1e2428 }),
-      wallSideMat,
-      wallSideMat,
     ];
-    this.wallInst = new THREE.InstancedMesh(wallGeo, wallMats, Math.max(1, this.wallCoords.length));
+    this.wallInst = new CompactInstancedMesh(wallGeo, wallMats, Math.max(1, this.wallCoords.length));
     this.wallInst.castShadow = true;
     this.wallInst.receiveShadow = true;
     this.wallInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3013,7 +3088,7 @@ export class DungeonRenderer {
         roughness: surf.capMetal > 0 ? 0.45 : 0.9,
         metalness: surf.capMetal,
       });
-      this.wallCapInst = new THREE.InstancedMesh(capGeo, capMat, Math.max(1, this.wallCoords.length));
+      this.wallCapInst = new CompactInstancedMesh(capGeo, capMat, Math.max(1, this.wallCoords.length));
       this.wallCapInst.castShadow = true;
       this.wallCapInst.receiveShadow = true;
       this.wallCapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3022,12 +3097,12 @@ export class DungeonRenderer {
 
     if (this.wallPillarCoords.length > 0) {
       const pillarGeo = new BevelBox(0.3, 1.3, 0.3);
-      this.wallPillarInst = new THREE.InstancedMesh(pillarGeo, trimMat, this.wallPillarCoords.length);
+      this.wallPillarInst = new CompactInstancedMesh(pillarGeo, trimMat, this.wallPillarCoords.length);
       this.wallPillarInst.castShadow = true;
       this.wallPillarInst.receiveShadow = true;
       this.wallPillarInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.worldGroup.add(this.wallPillarInst);
-      this.wallPillarCapInst = new THREE.InstancedMesh(new BevelBox(0.38, 0.07, 0.38), trimMat, this.wallPillarCoords.length);
+      this.wallPillarCapInst = new CompactInstancedMesh(new BevelBox(0.38, 0.07, 0.38), trimMat, this.wallPillarCoords.length);
       this.wallPillarCapInst.castShadow = true;
       this.wallPillarCapInst.receiveShadow = true;
       this.wallPillarCapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3039,7 +3114,7 @@ export class DungeonRenderer {
 
     if (this.wallArchCoords.length > 0) {
       const archGeo = new THREE.BoxGeometry(1.06, 0.22, 0.34);
-      this.wallArchInst = new THREE.InstancedMesh(archGeo, trimMat, this.wallArchCoords.length);
+      this.wallArchInst = new CompactInstancedMesh(archGeo, trimMat, this.wallArchCoords.length);
       this.wallArchInst.castShadow = true;
       this.wallArchInst.receiveShadow = true;
       this.wallArchInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3051,7 +3126,7 @@ export class DungeonRenderer {
     if (this.wallNicheCoords.length > 0) {
       const nicheGeo = new THREE.BoxGeometry(0.46, 0.58, 0.12);
       const nicheMat = new THREE.MeshStandardMaterial({ color: 0x2a3136, roughness: 0.94, metalness: 0.05 });
-      this.wallNicheInst = new THREE.InstancedMesh(nicheGeo, nicheMat, this.wallNicheCoords.length);
+      this.wallNicheInst = new CompactInstancedMesh(nicheGeo, nicheMat, this.wallNicheCoords.length);
       this.wallNicheInst.receiveShadow = true;
       this.wallNicheInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.worldGroup.add(this.wallNicheInst);
@@ -3099,7 +3174,7 @@ export class DungeonRenderer {
       });
       if (surf.floorVeins && this.textures.veins && v % 3 === 0) this.veinMats.push(floorMat);
       applyTileLightmap(floorMat, this.tileLightUniforms, this.wallOcclusionUniforms);
-      const inst = new THREE.InstancedMesh(floorGeo, floorMat, bucket.length);
+      const inst = new CompactInstancedMesh(floorGeo, floorMat, bucket.length);
       inst.receiveShadow = true;
       inst.userData.variantIdx = v;
       this.worldGroup.add(inst);
@@ -3113,7 +3188,7 @@ export class DungeonRenderer {
     if (this.waterCoords.length > 0) {
       const waterGeo = new THREE.BoxGeometry(1, 0.08, 1);
       const waterMat = createWaterMaterial(this.textures.water, this.textures.waterNormal, this.tileLightUniforms, this.waterTime, this.wallOcclusionUniforms, this.waterReflection, this.textures.floorVariants[1] ?? null, this.waterDetail);
-      this.waterInst = new THREE.InstancedMesh(waterGeo, waterMat, this.waterCoords.length);
+      this.waterInst = new CompactInstancedMesh(waterGeo, waterMat, this.waterCoords.length);
       this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);
     } else {
@@ -3135,7 +3210,7 @@ export class DungeonRenderer {
     if (this.lavaCoords.length > 0) {
       const lavaGeo = new THREE.BoxGeometry(1, 0.08, 1);
       const lavaMat = createLavaMaterial(this.lavaUniforms);
-      this.lavaInst = new THREE.InstancedMesh(lavaGeo, lavaMat, this.lavaCoords.length);
+      this.lavaInst = new CompactInstancedMesh(lavaGeo, lavaMat, this.lavaCoords.length);
       this.lavaInst.receiveShadow = true; // the crust and bank lip are stone: they take shadows and torchlight
       this.worldGroup.add(this.lavaInst);
     } else {
@@ -4258,6 +4333,8 @@ export class DungeonRenderer {
       fireBedGeo: new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2),
       fireBedMat: new THREE.MeshBasicMaterial({ color: 0x140804, alphaMap: radialTex, transparent: true, opacity: 0.6, depthWrite: false }),
       fireGlowMat: new THREE.MeshBasicMaterial({ color: 0xff6a1a, alphaMap: radialTex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+      // what a burnt-out fire leaves on bare floor: faint soot, plainly not alight
+      scorchMat: new THREE.MeshBasicMaterial({ color: 0x0c0806, alphaMap: radialTex, transparent: true, opacity: 0.34, depthWrite: false }),
       emberGeo: new THREE.DodecahedronGeometry(0.035, 0),
       emberMat: new THREE.MeshBasicMaterial({ color: 0xff7a24 }),
       rimGeo: new THREE.BoxGeometry(0.96, 0.16, 0.96),
@@ -4608,9 +4685,21 @@ export class DungeonRenderer {
             const flame = new THREE.Group();
             flame.position.set(x, 0, y);
             const seed = x * 7.31 + y * 3.17;
-            const bed = new THREE.Mesh(geo('fireBedGeo'), mat('fireBedMat'));
+            // own copies of the bed, glow and ember materials, so this tile can fade on its own (fireLifecycle)
+            const own = (k: string) => {
+              const m = mat(k).clone();
+              m.userData = { fireClone: true };
+              return m;
+            };
+            const bedMat = own('fireBedMat') as THREE.MeshBasicMaterial;
+            const glowMat = own('fireGlowMat') as THREE.MeshBasicMaterial;
+            const emberMat = own('emberMat') as THREE.MeshBasicMaterial;
+            flame.userData.fireMats = { bed: bedMat, glow: glowMat, ember: emberMat };
+            flame.userData.fireLife = newFireLife(cell.fire);
+            flame.userData.fireKey = `fire:${at}`;
+            const bed = new THREE.Mesh(geo('fireBedGeo'), bedMat);
             bed.position.y = 0.012;
-            const glow = new THREE.Mesh(geo('fireBedGeo'), mat('fireGlowMat'));
+            const glow = new THREE.Mesh(geo('fireBedGeo'), glowMat);
             glow.position.y = 0.016;
             glow.scale.setScalar(1.1);
             flame.userData.fireGlow = glow;
@@ -4618,7 +4707,7 @@ export class DungeonRenderer {
             flame.add(bed, glow);
             for (let k = 0; k < 5; k++) {
               const a = seed + k * 1.26;
-              const ember = new THREE.Mesh(geo('emberGeo'), mat('emberMat'));
+              const ember = new THREE.Mesh(geo('emberGeo'), emberMat);
               ember.position.set(Math.cos(a) * (0.12 + (k % 3) * 0.07), 0.02, Math.sin(a) * (0.12 + (k % 3) * 0.07));
               ember.rotation.set(a, a * 2, 0);
               flame.add(ember);
@@ -4643,6 +4732,18 @@ export class DungeonRenderer {
             tongue('fireCoreGeo', 'fireCoreMat', 0, 0, 1.0, 1.0);
             flame.userData.fireLayers = layers;
             return flame;
+          });
+          // the turns left set how big it burns (eased between turns in the animation)
+          const life = this.propMap.get(`fire:${at}`)?.obj.userData.fireLife as FireLife | undefined;
+          if (life) updateRemaining(life, cell.fire);
+          this.scorchTiles.delete(at);
+        } else if (cell.visible && this.scorchTiles.has(at) && cell.type !== TileType.Water && !this.propMap.has(`fire:${at}`)) {
+          this.placeProp(`scorch:${at}`, 's', () => {
+            const m = new THREE.Mesh(geo('fireBedGeo'), mat('scorchMat'));
+            m.position.set(x, 0.009, y);
+            m.rotation.y = (x * 1.7 + y * 2.3) % Math.PI;
+            m.scale.setScalar(0.85);
+            return m;
           });
         }
         if (cell.visible && cell.toxicGas > 0.5) {
@@ -4905,6 +5006,13 @@ export class DungeonRenderer {
       const observedTile = floor.tiles[entry.idx];
       const ephemeral = key.startsWith('fire:') || key.startsWith('gas:') || key.startsWith('draft:');
       if (!ephemeral && observedTile?.explored && !observedTile.visible) continue;
+      // a fire that went out in sight dies down (embers, smoke) instead of vanishing; the animation removes it after
+      const life = entry.obj.userData.fireLife as FireLife | undefined;
+      if (life && observedTile?.visible && life.outAge < AFTERGLOW_SEC) {
+        extinguish(life);
+        this.propSeen.add(key);
+        continue;
+      }
       this.propsGroup.remove(entry.obj);
       disposeObject(entry.obj);
       this.propMap.delete(key);
@@ -5639,6 +5747,7 @@ export class DungeonRenderer {
     if (now - this.lastActivityAt < 1200) return true;
     if (this.projectiles.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
+    if (this.fireTransitions > 0) return true;
     if (this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
     const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
     if (camSig !== this.lastCamSig) {
@@ -6408,6 +6517,9 @@ export class DungeonRenderer {
     // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
     this.fireSmokeAllowance = Math.min(2, this.fireSmokeAllowance + dt * 4);
     this.fireEmberAllowance = Math.min(4, this.fireEmberAllowance + dt * 8);
+    this.fireTransitions = 0;
+    this.fireHalos.length = 0;
+    const fireDone: THREE.Object3D[] = [];
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
         child.position.y = ((child.userData.bobBase as number) ?? 0.05) + Math.sin(this.elapsed * 3.5 + child.userData.bob) * ((child.userData.bobAmp as number) ?? 0.06);
@@ -6432,19 +6544,39 @@ export class DungeonRenderer {
       } else if (child.userData.swayGroup) {
         if (!swayInstancedGrass(child, this.elapsed, this.reduceMotion)) swayGrass(child, this.elapsed, this.reduceMotion);
       } else if (child.userData.fireLayers) {
-        // each tongue licks on its own beat and leans a little; now and then a spark lifts off
+        // fireLifecycle: catch → burn → die down with the turns left → embers → smoke → scorch. Each tongue still
+        // licks on its own beat; the whole fire scales with the eased intensity, and the light only ever fades.
+        const life = child.userData.fireLife as FireLife | undefined;
+        // real time (not the 50 ms-capped frame step), so the fade lasts as long on a slow phone as a fast desktop
+        const look = life ? stepFire(life, Math.min(0.5, this.lastFrameSec)) : null;
         const layers = child.userData.fireLayers as THREE.Object3D[];
         const glow = child.userData.fireGlow as THREE.Object3D | undefined;
+        const mats = child.userData.fireMats as { bed: THREE.MeshBasicMaterial; glow: THREE.MeshBasicMaterial; ember: THREE.MeshBasicMaterial } | undefined;
+        const flameK = look ? look.flame : 1;
+        if (look && look.stage !== 'burning' && look.stage !== 'diminishing') this.fireTransitions++;
+        if (look?.stage === 'out') {
+          fireDone.push(child);
+          continue;
+        }
         if (glow) {
           const phase = child.userData.firePhase as number;
           const flicker = this.reduceMotion ? 1 : 1 + 0.035 * Math.sin(this.elapsed * 7 + phase) + 0.025 * Math.sin(this.elapsed * 13.1 + phase * 1.7);
-          glow.scale.setScalar(1.1 * flicker);
+          glow.scale.setScalar(1.1 * flicker * (look ? look.glowScale : 1));
+        }
+        if (mats && look) {
+          mats.glow.opacity = 0.9 * look.glowOpacity;
+          mats.bed.opacity = 0.6 * look.scorch;
+          // embers cool from orange to soot
+          mats.ember.color.setRGB(0.16 + 0.84 * look.ember, 0.08 + 0.4 * look.ember, 0.05 + 0.09 * look.ember);
         }
         for (const t of layers) {
           const [sc, h] = t.userData.base as [number, number];
           const ph = t.userData.ph as number;
+          t.visible = flameK > 0.02;
+          if (!t.visible) continue;
           const lick = this.reduceMotion ? 0 : Math.sin(this.elapsed * 11 + ph) * 0.14 + Math.sin(this.elapsed * 17.3 + ph * 1.9) * 0.08;
-          t.scale.set(sc * (1 - lick * 0.35), h * (1 + lick), sc * (1 - lick * 0.35));
+          const w = sc * (0.55 + 0.45 * flameK);
+          t.scale.set(w * (1 - lick * 0.35), h * flameK * (1 + lick), w * (1 - lick * 0.35));
           if (!this.reduceMotion) {
             t.rotation.x = Math.sin(this.elapsed * 3.1 + ph) * 0.09;
             t.rotation.z = Math.cos(this.elapsed * 2.7 + ph) * 0.09;
@@ -6454,16 +6586,21 @@ export class DungeonRenderer {
         const fireFloor = this.engine.getFloor();
         const fireX = Math.round(p.x), fireZ = Math.round(p.z);
         const fireVisible = fireX >= 0 && fireZ >= 0 && fireX < fireFloor.width && fireZ < fireFloor.height && fireFloor.tiles[fireZ * fireFloor.width + fireX]?.visible;
-        if (fireVisible && this.fireEmberAllowance >= 1 && this.particleQuality !== 'low' && !this.reduceMotion && Math.random() < dt * 2.5) {
+        if (fireVisible && look) this.fireHalos.push({ x: p.x, z: p.z, k: look.glowOpacity * 0.55, s: look.glowScale });
+        const sparkRate = look ? look.sparkRate : 2.5;
+        const smokeRate = look ? look.smokeRate : 2;
+        const sparkTop = 0.2 + 0.25 * Math.max(0.3, flameK);
+        if (fireVisible && this.fireEmberAllowance >= 1 && this.particleQuality !== 'low' && !this.reduceMotion && Math.random() < dt * sparkRate) {
           this.fireEmberAllowance--;
-          this.pool.emit(p.x + (Math.random() - 0.5) * 0.3, 0.45, p.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, 1.1 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3, Math.random() < 0.5 ? 0xffb040 : 0xff6a20, 0.05, 0.7 + Math.random() * 0.4, -0.6);
+          this.pool.emit(p.x + (Math.random() - 0.5) * 0.3, sparkTop, p.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, 0.6 + Math.random() * 0.6 + flameK * 0.4, (Math.random() - 0.5) * 0.3, Math.random() < 0.5 ? 0xffb040 : 0xff6a20, 0.05, 0.7 + Math.random() * 0.4, -0.6);
         }
-        if (fireVisible && this.fireSmokeAllowance >= 1 && this.particleQuality !== 'low' && !this.reduceMotion && Math.random() < dt * 2) {
+        if (fireVisible && this.fireSmokeAllowance >= 1 && this.particleQuality !== 'low' && !this.reduceMotion && Math.random() < dt * smokeRate) {
           this.fireSmokeAllowance--;
-          this.pool.emit(p.x + (Math.random() - 0.5) * 0.16, 0.72, p.z + (Math.random() - 0.5) * 0.16,
+          const out = look ? look.stage === 'embers' || look.stage === 'smoke' : false;
+          this.pool.emit(p.x + (Math.random() - 0.5) * 0.16, out ? 0.18 : 0.72 * Math.max(0.5, flameK), p.z + (Math.random() - 0.5) * 0.16,
             (Math.random() - 0.5) * 0.18, 0.38 + Math.random() * 0.2, (Math.random() - 0.5) * 0.18,
-            0x69615a, 0.09, 0.9 + Math.random() * 0.4, -0.06,
-            { opacity: 0.28, turbulence: 0.12, sizeCurve: 'expand' });
+            out ? 0x58524c : 0x69615a, 0.09, 0.9 + Math.random() * 0.4, -0.06,
+            { opacity: out ? 0.22 : 0.28, turbulence: 0.12, sizeCurve: 'expand' });
         }
       } else if (child.userData.flicker !== undefined) {
         child.scale.y = 0.85 + Math.sin(this.elapsed * 16 + child.userData.flicker) * 0.25;
@@ -6488,6 +6625,27 @@ export class DungeonRenderer {
         const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
         mat.opacity = Math.sin(t * Math.PI) * 0.36;
       }
+    }
+    // burnt-out fires: the smoke has thinned; drop the prop and leave a scorch mark where it burnt
+    for (const obj of fireDone) {
+      const key = obj.userData.fireKey as string;
+      const entry = this.propMap.get(key);
+      if (entry?.obj !== obj) continue;
+      this.propsGroup.remove(obj);
+      disposeObject(obj);
+      this.propMap.delete(key);
+      const at = key.slice(5);
+      const [sx, sy] = at.split(',').map(Number);
+      if (this.engine.getFloor().tiles[sy * this.engine.getFloor().width + sx]?.type === TileType.Water) continue;
+      this.scorchTiles.add(at);
+      // placed now (not on the next turn) so the soot left by the bed carries straight on
+      const R = this.sharedRes();
+      const m = new THREE.Mesh(R.fireBedGeo as THREE.BufferGeometry, R.scorchMat as THREE.Material);
+      m.position.set(sx, 0.009, sy);
+      m.rotation.y = (sx * 1.7 + sy * 2.3) % Math.PI;
+      m.scale.setScalar(0.85);
+      this.propsGroup.add(m);
+      this.propMap.set(`scorch:${at}`, { obj: m, sig: 's', idx: entry.idx });
     }
 
     // Projectiles with coloured trails & impact flash (#2579 item 9)
@@ -6674,6 +6832,7 @@ export class DungeonRenderer {
     this.syncPointLightOcclusion();
     this.renderer.info.reset();
     this.gpuTimer?.begin(now);
+    const compact = beginCompactDraw(this.worldGroup, this.viewCam);
     try {
       if (this.postEnabled) {
         this.composer.render();
@@ -6681,6 +6840,7 @@ export class DungeonRenderer {
         this.renderer.render(this.scene, this.viewCam);
       }
     } finally {
+      endCompactDraw(compact);
       this.gpuTimer?.end();
     }
     // frame rate and CPU time per drawn frame, averaged each second (#2588 item 10)
@@ -6754,6 +6914,8 @@ export class DungeonRenderer {
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    programKeepers.delete(this.programKeeper);
+    this.programKeeper.dispose();
     window.clearTimeout(this.contextLostTimer);
     this.crashed = true;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);

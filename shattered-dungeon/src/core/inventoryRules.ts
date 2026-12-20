@@ -29,6 +29,64 @@ export function inPouch(item: Pick<Item, 'category'>): boolean {
   return item.category === 'seed' || item.category === 'thrown';
 }
 
+/**
+ * The two pouch sections the backpack shows on their own (QoL update 2026-12-20): seeds and keys are resources, not
+ * equipment decisions. Neither ever takes a slot, so they are picked up even with a full pack.
+ */
+export type PouchSection = 'seeds' | 'keys';
+
+export function pouchSection(item: Pick<Item, 'category'>): PouchSection | null {
+  return item.category === 'seed' ? 'seeds' : item.category === 'key' ? 'keys' : null;
+}
+
+/**
+ * Two keys stack only when they open the same thing: the same kind of key for the same floor (an Iron Key for
+ * floor 4 never merges with one for floor 7, nor with an old any-floor key). Seeds stack by kind.
+ */
+export function sameStack(a: Item, b: Item): boolean {
+  return (
+    a.stackable &&
+    b.stackable &&
+    a.templateId === b.templateId &&
+    a.keyDepth === b.keyDepth &&
+    a.questId === b.questId &&
+    a.loreId === b.loreId
+  );
+}
+
+/** A key's floor, for labels: "Floor 7", or null for an old any-floor key and for anything that isn't a key. */
+export function keyFloorLabel(item: Pick<Item, 'category' | 'keyDepth'>): string | null {
+  return item.category === 'key' && typeof item.keyDepth === 'number' ? `Floor ${item.keyDepth}` : null;
+}
+
+/**
+ * Save migration: seed and key copies that sit apart in an older save (or arrived through an older co-op path) merge
+ * into one stack each. Quantities add up, a lock or favourite on either copy carries over, quickslots follow the
+ * surviving stack. Returns how many entries were merged away; nothing is ever lost.
+ */
+export function mergeLooseStacks(hero: Pick<Hero, 'inventory' | 'quickslots'>): number {
+  let merged = 0;
+  const keep: Item[] = [];
+  for (const it of hero.inventory) {
+    const into = pouchSection(it) ? keep.find((k) => pouchSection(k) && sameStack(k, it)) : undefined;
+    if (!into) {
+      keep.push(it);
+      continue;
+    }
+    into.quantity = Math.max(1, into.quantity) + Math.max(1, it.quantity);
+    if (it.locked) into.locked = true;
+    if (it.favorite) into.favorite = true;
+    if (into.locked || into.favorite) into.junk = undefined;
+    if (it.acquired !== undefined) into.acquired = Math.max(into.acquired ?? 0, it.acquired);
+    if (Array.isArray(hero.quickslots)) {
+      for (let i = 0; i < hero.quickslots.length; i++) if (hero.quickslots[i] === it.id) hero.quickslots[i] = into.id;
+    }
+    merged++;
+  }
+  if (merged) hero.inventory.splice(0, hero.inventory.length, ...keep);
+  return merged;
+}
+
 export function takesSlot(item: Item): boolean {
   if (item.category === 'gold' || item.category === 'key') return false;
   if (inPouch(item)) return false;
@@ -53,7 +111,7 @@ export function freeSlots(hero: Pick<Hero, 'packSlots' | 'inventory'>): number {
 /** The stack this item would merge into, if any. */
 export function stackTarget(inventory: readonly Item[], item: Item): Item | undefined {
   if (!item.stackable) return undefined;
-  return inventory.find((i) => i.templateId === item.templateId && i.keyDepth === item.keyDepth && i.stackable);
+  return inventory.find((i) => sameStack(i, item));
 }
 
 export function canFit(hero: Pick<Hero, 'packSlots' | 'inventory'>, item: Item): boolean {
@@ -93,6 +151,7 @@ export function addToPack(hero: Pick<Hero, 'packSlots' | 'inventory' | 'acquireS
  * per region already behind it); its items all stay, even past the limit.
  */
 export function migratePack(hero: Hero, depth: number, maxDepth = 25): void {
+  if (Array.isArray(hero.inventory)) mergeLooseStacks(hero);
   if (hero.packSlots !== undefined) return;
   const regionsDone = maxDepth === 10 ? (depth > 10 ? 3 : depth > 6 ? 2 : depth > 3 ? 1 : 0) : Math.floor((Math.min(depth, 26) - 1) / 5);
   hero.packSlots = Math.min(PACK_MAX, PACK_BASE + PACK_STEP * Math.max(0, regionsDone));
@@ -246,16 +305,26 @@ export function leastUseful(hero: Hero, ctx: EvalContext, except?: string): Item
   let best: Item | null = null;
   let bestScore = Infinity;
   for (const it of hero.inventory) {
-    if (it.id === except || !takesSlot(it) || it.locked || it.favorite || salvageRefusal(it)) continue;
-    if (ESSENTIAL.has(it.templateId) || it.category === 'food' || it.category === 'fuel') continue;
-    const v = hasRarity(it) ? evaluateItem(hero, it, ctx).verdict : 'none';
-    if (v === 'upgrade' || v === 'potential' || v === 'unique') continue;
-    const tier = it.junk || v === 'junk' ? 0 : v === 'inferior' ? 1 : v === 'none' ? 2 : 3;
-    const score = tier * 100000 + unitSalePrice(it) * Math.max(1, it.quantity);
+    if (it.id === except) continue;
+    const score = spareScore(hero, it, ctx);
     if (score < bestScore) {
       bestScore = score;
       best = it;
     }
   }
   return best;
+}
+
+/**
+ * How easily a full pack can spare this carried item (lower = easier): marked or suggested junk first, then plain
+ * weaker gear, then the cheapest non-essential stack. Infinity for anything that should never go: free items,
+ * locked, favourite, quest and class items, essential supplies, possible upgrades.
+ */
+export function spareScore(hero: Hero, it: Item, ctx: EvalContext): number {
+  if (!takesSlot(it) || it.locked || it.favorite || salvageRefusal(it)) return Infinity;
+  if (ESSENTIAL.has(it.templateId) || it.category === 'food' || it.category === 'fuel') return Infinity;
+  const v = hasRarity(it) ? evaluateItem(hero, it, ctx).verdict : 'none';
+  if (v === 'upgrade' || v === 'potential' || v === 'unique') return Infinity;
+  const tier = it.junk || v === 'junk' ? 0 : v === 'inferior' ? 1 : v === 'none' ? 2 : 3;
+  return tier * 100000 + unitSalePrice(it) * Math.max(1, it.quantity);
 }

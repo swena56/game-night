@@ -569,10 +569,10 @@ class Room:
             hs = self.humans()
             # (after the same grace as the autopilot: a busy page can miss a heartbeat or two; switching away is
             # caught by the page itself within seconds)
-            if len(hs) == 1 and not hs[0].standin and hs[0].silent_for(now) > OFFLINE_GRACE:
+            if len(hs) == 1 and not hs[0].standin and hs[0].silent_for(now) > OFFLINE_GRACE and not getattr(self.game, "away_safe", False):
                 self.pause(hs[0], auto=True)
                 changed = True
-        if self.phase == "playing" and not self.paused and self.settings["autoplay"]:
+        if self.phase == "playing" and not self.paused and self.settings["autoplay"] and not getattr(self.game, "away_safe", False):
             for p in self.contenders():
                 if not p.bot and away(p):
                     self.record_interrupted = True
@@ -1135,6 +1135,8 @@ class Room:
         """auto: the page went to the background, or the player went quiet (the ticker): paused for them."""
         if self.paused:
             return
+        if auto and getattr(self.game, "away_safe", False):
+            return  # nothing moves while they're away: no pause to undo when they come back
         if not self.can_pause(p):
             if auto:
                 return

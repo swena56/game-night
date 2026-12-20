@@ -272,8 +272,17 @@ function startStaticWithCoopProxy(coopPort) {
       })));
       throw e;
     }
-    await pDesk.keyboard.press('Escape');
-    await pMob.keyboard.press('Escape');
+    // the run opens at the Sanctuary (starting offering): step through it as a player does, then close any tip
+    for (const pg of [pDesk, pMob]) {
+      if (await pg.locator('[data-testid="boon-draft"]').count()) {
+        await pg.getByText('Skip introduction', { exact: true }).click();
+        await pg.getByText('Descend without an offering', { exact: true }).click();
+        await pg.waitForTimeout(300);
+        const skip = pg.locator('.descent-skip');
+        if (await skip.count()) await skip.click().catch(() => {});
+      }
+      if (await pg.locator('.spd-tip-card').count()) await pg.keyboard.press('Escape');
+    }
 
     // Both clients must see 3 ally cards each (4 total party members)
     const deskAllies = await pDesk.locator('.spd-party-card').count();

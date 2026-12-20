@@ -77,7 +77,7 @@ import {
 } from '../save/storage';
 import { Minimap, mapExploredKey } from './Minimap';
 import { ItemIcon } from './ItemIcon';
-import { getBoon } from '../core/boons';
+import { Sanctuary, Descent } from './Sanctuary';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import { allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
@@ -133,6 +133,8 @@ import {
   type CoopNetDiagnostics,
 } from './Modals';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
+import { SwapModal, unfittedHere } from './SwapModal';
+import { COOP_HYDRATE_TIMEOUT_MS, HYDRATE_TIMEOUT_MS, sessionReady } from './resumeGate';
 import './styles.css';
 
 export interface ShatteredAppProps {
@@ -189,7 +191,7 @@ export interface ShatteredAppProps {
   onOpenRoomResults?: () => void;
 }
 
-type ActiveModal = 'pause' | 'none' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'coop' | 'trade';
+type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'hero' | 'journal' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -264,13 +266,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<DungeonRenderer | null>(null);
-  const pendingTerrainRef = useRef<{ engine: GameEngine; memory: unknown } | null>(null);
+  const pendingTerrainRef = useRef<{ engine: GameEngine; memory: unknown; camera?: unknown } | null>(null);
   const audioRef = useRef<DungeonAudio | null>(null);
   const bindSoloEngineRef = useRef<((engine: GameEngine) => void) | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const autoWalkTimerRef = useRef<number | null>(null);
   const reportedFinishRef = useRef(false);
 
+  const [descent, setDescent] = useState<{ region: string; depth: number } | null>(null);
+  const finishDescent = useCallback(() => setDescent(null), []);
   const [tick, setTick] = useState(0);
   const [modal, setModal] = useState<ActiveModal>('none');
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -345,6 +349,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearTimeout(t);
   }, [coopChat, commsOpen, chatSeen]);
   const [testPanel, setTestPanel] = useState(() => testMap && isDebugHost());
+  // Session hydration (resumeGate.ts): nothing state-dependent is drawn and no input is taken until the saved run
+  // (or the co-op server's first state) is in, so the fresh placeholder run never flashes its Sanctuary or tips.
+  const [soloHydrated, setSoloHydrated] = useState(() => testMap && isDebugHost());
+  const [coopFailed, setCoopFailed] = useState(false);
+  const [coopWaitOver, setCoopWaitOver] = useState(false);
+  const ready = sessionReady({
+    soloHydrated,
+    coopExpected: Boolean(autoCoop),
+    coopArrived: Boolean(coopState),
+    coopFailed: coopFailed || coopWaitOver,
+  });
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
   const [testPlacement, setTestPlacement] = useState<TestPlacement>(null);
   const [testSpec, setTestSpec] = useState<TestSpawnSpec>({ kind: 'rat', count: 1, elite: '', asleep: false, ally: false, item: 'potion_healing', level: 0, qty: 1 });
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
@@ -784,6 +801,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       },
       onError: () => {
         // The co-op server is down or not deployed: say so once, and the player keeps a solo run.
+        setCoopFailed(true);
         if (coopWarnedRef.current) return;
         coopWarnedRef.current = true;
         setToastMsg({ text: '👥 Co-op server unavailable — playing solo for now.', tone: 'warn' });
@@ -812,6 +830,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [requestCoopSync]);
+
+  // A co-op seat waits for the server's first state, but not forever: past the limit the page plays on solo.
+  useEffect(() => {
+    if (!autoCoop || coopState) return;
+    const id = window.setTimeout(() => setCoopWaitOver(true), COOP_HYDRATE_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [autoCoop, coopState]);
 
   useEffect(() => {
     return () => {
@@ -873,6 +898,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!coopStateRef.current) {
       const memory = rendererRef.current?.exportTerrainMemory(engine);
       if (memory) checkpoint.visualTerrainMemory = memory;
+      const camera = rendererRef.current?.exportCamera();
+      if (camera) (checkpoint as { visualCamera?: unknown }).visualCamera = camera;
     }
     const onResult = (ok: boolean) => {
       if (engineRef.current !== engine) return;
@@ -886,8 +913,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     saveTimerRef.current = window.setTimeout(flushSave, 400);
   }, [flushSave]);
   useEffect(() => {
+    // Leaving the tab (or a phone suspending it) is not a pause: Torchworn is turn-based and waits as it is. The
+    // checkpoint is written, and a walk in progress stops so no steps are taken where the player can't see them.
     const onHide = () => {
-      if (document.visibilityState === 'hidden') flushSave();
+      if (document.visibilityState !== 'hidden') return;
+      stopAutoWalk();
+      flushSave();
     };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', flushSave);
@@ -896,7 +927,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.removeEventListener('pagehide', flushSave);
       flushSave();
     };
-  }, [flushSave]);
+  }, [flushSave, stopAutoWalk]);
 
   const syncAndSave = useCallback(() => {
     const engine = engineRef.current;
@@ -1038,26 +1069,39 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     loadRunHistory().then(setHistory).catch(() => {});
 
-    const restore = (restored: GameEngine, memory?: unknown) => {
+    const restore = (restored: GameEngine, memory?: unknown, camera?: unknown) => {
       lastSavedRef.current = { floor: restored.state.currentDepth, turn: restored.state.turn };
       engineRef.current = restored;
       const renderer = rendererRef.current;
       renderer?.setEngine(restored);
-      if (renderer) renderer.importTerrainMemory(memory);
-      else pendingTerrainRef.current = { engine: restored, memory };
+      if (renderer) {
+        renderer.importTerrainMemory(memory);
+        renderer.importCamera(camera);
+      } else pendingTerrainRef.current = { engine: restored, memory, camera };
       bindSoloEngineRef.current?.(restored);
       forceRefresh();
     };
     let active = true;
-    if (testMap && isDebugHost()) engine.debugLoadTestMap(1);
+    const isTestMap = testMap && isDebugHost();
+    setSoloHydrated(isTestMap);
+    // A stuck IndexedDB must not trap the page behind the veil: after a while the fresh run shows anyway. The timer
+    // re-arms once, because while the 3D scene builds the main thread can be busy for seconds: the read's answer and
+    // this timer then wait in the same queue, and the first expiry must not win over an answer already waiting.
+    let hydrateTimer = 0;
+    if (!isTestMap) {
+      hydrateTimer = window.setTimeout(() => {
+        hydrateTimer = window.setTimeout(() => active && setSoloHydrated(true), 1500);
+      }, HYDRATE_TIMEOUT_MS);
+    }
+    if (isTestMap) engine.debugLoadTestMap(1);
     else void (async () => {
       const saved = await loadGameSlot(roomSlotKey);
       // Game Night slots are scoped to a room and game number. Local restarts can change the seed.
       if (!saved || !active || engineRef.current !== engine || engine.state.turn > 0) return;
       if (saved.config?.seed !== undefined && saved.status !== 'playing') return;
       try {
-        const { visualTerrainMemory, ...gameState } = saved as GameState & { visualTerrainMemory?: unknown };
-        restore(GameEngine.fromState(gameState), visualTerrainMemory);
+        const { visualTerrainMemory, visualCamera, ...gameState } = saved as GameState & { visualTerrainMemory?: unknown; visualCamera?: unknown };
+        restore(GameEngine.fromState(gameState), visualTerrainMemory, visualCamera);
         return;
       } catch (err) {
         console.warn('[shattered] saved run could not be restored', err);
@@ -1067,7 +1111,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       let recovery: GameEngine | undefined;
       if (previous?.status === 'playing') {
         try {
-          const { visualTerrainMemory: _visualTerrainMemory, ...gameState } = previous as GameState & { visualTerrainMemory?: unknown };
+          const { visualTerrainMemory: _visualTerrainMemory, visualCamera: _visualCamera, ...gameState } = previous as GameState & { visualTerrainMemory?: unknown; visualCamera?: unknown };
           recovery = GameEngine.fromState(gameState);
         } catch {
           // Treat a damaged backup as unavailable.
@@ -1083,7 +1127,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setToastMsg({ text: 'The latest checkpoint could not load. A new run has started.', tone: 'danger' });
         await quarantineSave(roomSlotKey, saved);
       }
-    })().catch(() => {});
+    })()
+      .catch(() => {})
+      .finally(() => {
+        window.clearTimeout(hydrateTimer);
+        if (active) setSoloHydrated(true);
+      });
 
     const bindEngineAudio = (eng: GameEngine, aud: DungeonAudio) => {
       return eng.events.subscribe((ev) => {
@@ -1101,10 +1150,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             flyToBag(rendererRef.current?.screenPoint(ev.x, ev.y) ?? null);
           }
         } else if (ev.type === 'pack_full') {
-          // once per item: the bag's banner offers the swap
+          // once per item: the swap sheet opens by itself when it's safe (the effect below), else the HUD chip offers it
           if (lastPackFullRef.current !== ev.itemId) {
             lastPackFullRef.current = ev.itemId;
-            setToastMsg({ text: `🎒 Backpack full: ${ev.itemName} stays on the floor. Open the Bag to swap or salvage.`, tone: 'warn' });
           }
         } else if (ev.type === 'level_up') {
           setLevelUpDismissed(false);
@@ -1222,6 +1270,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       rendererRef.current = renderer;
       if (pendingTerrainRef.current?.engine === eng) {
         renderer.importTerrainMemory(pendingTerrainRef.current.memory);
+        renderer.importCamera(pendingTerrainRef.current.camera);
         pendingTerrainRef.current = null;
       }
       const p = prefsRef.current;
@@ -1444,7 +1493,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   startWeaponArtRef.current = startWeaponArt;
   handleTileClickRef.current = (tx: number, ty: number) => {
     const eng = engineRef.current;
-    if (!eng || eng.state.status !== 'playing' || modal !== 'none') return;
+    if (!eng || !readyRef.current || eng.state.status !== 'playing' || modal !== 'none') return;
 
     stopAutoWalk();
 
@@ -1688,7 +1737,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       // Let focused controls handle their own keyboard activation without also taking a game turn.
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [contenteditable="true"]')) return;
       const eng = engineRef.current;
-      if (!eng) return;
+      // still restoring the saved run: a key now would take a turn on the placeholder run (and block the restore)
+      if (!eng || !readyRef.current) return;
 
       if (photoModeRef.current && e.key !== 'Escape') return;
       if (e.key === 'Escape') {
@@ -1880,7 +1930,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
   useEffect(() => {
-    if (!prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
+    if (!ready || !prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
     const eng = engineRef.current;
     const st = eng?.state;
     if (!eng || !st) return;
@@ -1891,7 +1941,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       markContextTipSeen(next.id);
       setCtxTip(next);
     }
-  }, [tick, prefs.contextTips, ctxTip, coopState, modal]);
+  }, [tick, ready, prefs.contextTips, ctxTip, coopState, modal]);
 
   // Danger confirms follow the setting on whichever engine is current (new runs, restores and co-op mirrors too)
   useEffect(() => {
@@ -2228,6 +2278,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const hero = state?.hero;
   const classDef = hero ? HERO_CLASS_DEFS[hero.heroClass] : HERO_CLASS_DEFS.warrior;
   const floor = eng?.getFloor();
+  // Full backpack (SwapModal.tsx): finds under the hero that didn't fit. The sheet opens by itself for a new find when
+  // nothing awake is in view and the player isn't walking a path; otherwise (and after a Cancel) a HUD chip offers it.
+  // what the player left on the floor in a swap is theirs to pick up again from the bag, not a new find to offer
+  const leftBehindRef = useRef<Set<string>>(new Set());
+  const swapFinds = eng && ready && state?.status === 'playing' && !targetMode ? unfittedHere(eng).filter((f) => !leftBehindRef.current.has(f.id)) : [];
+  const swapKey = swapFinds.map((f) => f.id).join(',');
+  const swapDismissedRef = useRef<Set<string>>(new Set());
+  const closeSwap = useCallback(() => {
+    for (const id of swapKey.split(',')) if (id) swapDismissedRef.current.add(id);
+    setModal((cur) => (cur === 'swap' ? 'none' : cur));
+  }, [swapKey]);
+  useEffect(() => {
+    if (!swapKey || modal !== 'none' || autoCoop?.spectator) return;
+    const e = engineRef.current;
+    if (!e || autoWalkTimerRef.current !== null) return;
+    if (swapKey.split(',').every((id) => swapDismissedRef.current.has(id))) return;
+    if (e.getVisibleEnemies().some((en) => !en.isAlly && en.aiState !== 'sleeping')) return;
+    setModal('swap');
+  }, [swapKey, modal, autoCoop?.spectator]);
   // Photo mode (#2584 item 11)
   const [photoMode, setPhotoMode] = useState(false);
   const [photoTilt, setPhotoTilt] = useState(45);
@@ -2369,7 +2438,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
       }}
+      data-session-ready={ready ? 'true' : 'false'}
     >
+      {!ready && (
+        // the saved run is still loading: cover the placeholder run so none of its menus or its floor flash up
+        <div className="spd-resume-veil" data-testid="resume-veil" aria-busy="true" aria-live="polite">
+          <span className="spd-resume-veil-text">Returning to the dungeon…</span>
+        </div>
+      )}
       <div
         ref={viewportRef}
         className="spd-viewport"
@@ -2507,7 +2583,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {(tipOpenRef.current = Boolean(!autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
+      {(tipOpenRef.current = Boolean(ready && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
         <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
@@ -3804,9 +3880,32 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* MODALS */}
+      {eng && modal === 'swap' && (
+        <SwapModal
+          engine={eng}
+          finds={swapFinds}
+          onClose={closeSwap}
+          onOpenBag={() => setModal('inventory')}
+          onSwap={(groundItemId, dropItemId) => {
+            leftBehindRef.current.add(dropItemId);
+            setModal('none');
+            void dispatchCoopOrLocal({ type: 'swap_ground', groundItemId, dropItemId, mode: 'drop' }, () => {
+              eng.swapGroundItem(groundItemId, dropItemId, 'drop');
+            });
+            syncAndSave();
+            forceRefresh();
+          }}
+        />
+      )}
+      {eng && modal === 'none' && ready && state?.status === 'playing' && !autoCoop?.spectator && swapFinds.length > 0 && (
+        <button className="spd-swap-chip" data-testid="swap-chip" onClick={() => setModal('swap')} aria-label={`Backpack full: swap for ${eng.getDisplayName(swapFinds[0])}`}>
+          🎒 Swap for <b>{eng.getDisplayName(swapFinds[0])}</b>{swapFinds.length > 1 ? ` +${swapFinds.length - 1}` : ''}
+        </button>
+      )}
       {eng && modal === 'inventory' && (
         <InventoryModal
           engine={eng}
+          onOpenSwap={() => setModal('swap')}
           onClose={() => setModal('none')}
           onStartThrow={(id) => setTargetMode({ kind: 'throw', itemId: id })}
           onStartZap={(id) => setTargetMode({ kind: 'zap', itemId: id })}
@@ -3909,43 +4008,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
         );
       })()}
-      {/* Starting boon (#2589 item 8): pick 1 of 3 before the first step; same three for everyone on a seed */}
-      {eng && state?.status === 'playing' && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
-        <div className="spd-modal-backdrop">
-          <div className="spd-modal spd-boon-draft" data-testid="boon-draft">
-            <div className="spd-modal-head">
-              <h3><UiIcon name="spark" size={18} /> Choose a starting boon</h3>
-            </div>
-            <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>One small edge for this run. A shared seed offers everyone the same three.</p>
-            <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
-              {state.boonOffer!.map((bid) => {
-                const b = getBoon(bid);
-                if (!b) return null;
-                return (
-                  <button
-                    key={bid}
-                    className="spd-item-tile spd-boon-tile"
-                    data-boon={bid}
-                    onClick={() => void dispatchCoopOrLocal({ type: 'choose_boon', boonId: bid }, () => eng.chooseStartBoon(bid))}
-                  >
-                    <span style={{ fontSize: 28 }}>{b.icon}</span>
-                    <strong>{b.name}</strong>
-                    <span className="spd-hint-line">{b.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-              <button
-                className="spd-btn"
-                onClick={() => void dispatchCoopOrLocal({ type: 'choose_boon', boonId: '' }, () => eng.skipStartBoon())}
-              >
-                No boon
-              </button>
-            </div>
-          </div>
-        </div>
+      {ready && eng && state?.status === 'playing' && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
+        <Sanctuary offer={state.boonOffer!} onSound={() => audioRef.current?.playUI()} onChoose={(bid) => {
+          audioRef.current?.playUI();
+          if (!fastAnim && !coopState) setDescent({ region: REGION_META[eng.getFloor().region].name, depth: state.currentDepth });
+          void dispatchCoopOrLocal({ type: 'choose_boon', boonId: bid }, () => bid ? eng.chooseStartBoon(bid) : eng.skipStartBoon());
+        }} />
       )}
+      {descent && <Descent region={descent.region} depth={descent.depth} onDone={finishDescent} />}
       {/* Round 2 relics: after a boss, pick 1 of 3 (each helps and costs); a full slot asks which to give up */}
       {eng && state?.status === 'playing' && modal === 'none' && (state.hero.relicOffer?.length ?? 0) > 0 && (
         <RelicDraft

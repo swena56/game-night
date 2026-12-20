@@ -56,6 +56,9 @@ class ShatteredDungeon(Game):
     max_players = 4
     solo_bots = 0
     replayable = False
+    # Turn-based and simulated in the browser: the dungeon waits for the player, so leaving the tab never pauses
+    # the room (returning then needed a tap on the paused cover) and no stand-in bot fakes floor progress.
+    away_safe = True
     badges = {
         **Game.badges,
         "goo_slayer": ("🟢", "Mire Slayer", "Defeat the Mire Sovereign and conquer the dungeon"),

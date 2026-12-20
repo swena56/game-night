@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { beginCompactDraw, CompactInstancedMesh, endCompactDraw } from '../src/render/compactInstances';
+import { ProgramKeeper } from '../src/render/programKeeper';
+
+const hidden = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
+const at = (x: number, z: number) => new THREE.Matrix4().makeTranslation(x, 0, z);
+
+function topDownCamera(span = 10): THREE.OrthographicCamera {
+  const cam = new THREE.OrthographicCamera(-span / 2, span / 2, span / 2, -span / 2, 0.1, 100);
+  cam.position.set(0, 20, 0);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  return cam;
+}
+
+describe('CompactInstancedMesh draws only shown, on-screen instances', () => {
+  const build = () => {
+    const group = new THREE.Group();
+    const mesh = new CompactInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 5);
+    group.add(mesh);
+    mesh.setMatrixAt(0, at(0, 0));
+    mesh.setMatrixAt(1, hidden); // unexplored
+    mesh.setMatrixAt(2, at(2, 1));
+    mesh.setMatrixAt(3, at(60, 0)); // far off screen
+    mesh.setMatrixAt(4, new THREE.Matrix4().makeScale(0.001, 0.001, 0.001).setPosition(1, -10, 1)); // wall-style hide
+    for (let i = 0; i < 5; i++) mesh.setColorAt(i, new THREE.Color(i / 10, 0, 0));
+    return { group, mesh };
+  };
+
+  it('packs the visible instances in order, with their colours, and restores the logical view afterwards', () => {
+    const { group, mesh } = build();
+    const logical = mesh.instanceMatrix;
+    const drawn = beginCompactDraw(group, topDownCamera());
+    expect(drawn).toEqual([mesh]);
+    expect(mesh.count).toBe(2);
+    expect(mesh.instanceMatrix).not.toBe(logical);
+    const m = new THREE.Matrix4();
+    mesh.getMatrixAt(0, m);
+    expect(m.elements[12]).toBe(0);
+    mesh.getMatrixAt(1, m);
+    expect(m.elements[12]).toBe(2);
+    expect(mesh.instanceColor!.getX(1)).toBeCloseTo(0.2);
+    endCompactDraw(drawn);
+    expect(mesh.count).toBe(5);
+    expect(mesh.instanceMatrix).toBe(logical);
+    // logical slots are untouched: game code and tests still read tile indices
+    mesh.getMatrixAt(3, m);
+    expect(m.elements[12]).toBe(60);
+  });
+
+  it('keeps instances just past the screen edge (shadow casters) and drops ones far away', () => {
+    const { group, mesh } = build();
+    mesh.setMatrixAt(3, at(5.6, 0)); // half a tile past the right edge of a 10-wide view
+    mesh.instanceMatrix.needsUpdate = true;
+    const drawn = beginCompactDraw(group, topDownCamera());
+    expect(mesh.count).toBe(3);
+    endCompactDraw(drawn);
+  });
+
+  it('skips re-packing when neither the instances nor the camera changed', () => {
+    const { group, mesh } = build();
+    const cam = topDownCamera();
+    endCompactDraw(beginCompactDraw(group, cam));
+    const packed = (mesh as unknown as { packedMatrix: THREE.InstancedBufferAttribute }).packedMatrix;
+    const version = packed.version;
+    endCompactDraw(beginCompactDraw(group, cam));
+    expect(packed.version).toBe(version);
+    mesh.setMatrixAt(1, at(-1, -1));
+    mesh.instanceMatrix.needsUpdate = true;
+    endCompactDraw(beginCompactDraw(group, cam));
+    expect(packed.version).toBeGreaterThan(version);
+    expect(mesh.drawn).toBe(3);
+  });
+
+  it('hides the mesh for the draw when nothing is shown', () => {
+    const group = new THREE.Group();
+    const mesh = new CompactInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
+    group.add(mesh);
+    mesh.setMatrixAt(0, hidden);
+    mesh.setMatrixAt(1, hidden);
+    const drawn = beginCompactDraw(group, topDownCamera());
+    expect(mesh.visible).toBe(false);
+    endCompactDraw(drawn);
+    expect(mesh.visible).toBe(true);
+    expect(mesh.count).toBe(2);
+  });
+});
+
+describe('ProgramKeeper keeps compiled programs across floor rebuilds', () => {
+  type Program = { usedTimes: number };
+  const fakeRenderer = (programs: Map<THREE.Material, Map<string, Program>>, uniforms = new Map<THREE.Material, Record<string, { value: unknown }>>()) => ({
+    properties: {
+      has: (m: THREE.Material) => programs.has(m),
+      get: (m: THREE.Material) => ({ programs: programs.get(m), uniforms: uniforms.get(m) }),
+    },
+  }) as unknown as THREE.WebGLRenderer;
+
+  it('keeps the last user of a program, lets shared ones be disposed, and swallows repeat disposals', () => {
+    const a = new THREE.MeshStandardMaterial(), b = new THREE.MeshStandardMaterial(), never = new THREE.MeshStandardMaterial();
+    const shared: Program = { usedTimes: 2 };
+    const progs = new Map([[a, new Map([['k1', shared]])], [b, new Map([['k1', shared]])]]);
+    const keeper = new ProgramKeeper(fakeRenderer(progs));
+    expect(keeper.retire(never)).toBe(false); // never drawn: nothing to keep
+    expect(keeper.retire(a)).toBe(false); // b still uses the program
+    shared.usedTimes = 1; // a.dispose() released it
+    expect(keeper.retire(b)).toBe(true);
+    expect(keeper.retire(b)).toBe(true); // the same material on a second mesh
+    expect(keeper.size).toBe(1);
+  });
+
+  it('drops kept materials\' texture references but never touches shared custom uniforms', () => {
+    const map = new THREE.Texture();
+    const shared = { value: new THREE.Texture() };
+    const m = new THREE.MeshStandardMaterial({ map });
+    const own = { value: map as unknown };
+    const keeper = new ProgramKeeper(fakeRenderer(new Map([[m, new Map([['k', { usedTimes: 1 }]])]]), new Map([[m, { map: own, uTileLight: shared }]])));
+    expect(keeper.retire(m)).toBe(true);
+    expect(m.map).toBeNull();
+    expect(own.value).toBeNull();
+    expect(shared.value).toBeInstanceOf(THREE.Texture);
+  });
+
+  it('is bounded: past the limit the oldest kept material is really disposed', () => {
+    const mats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial());
+    const disposed: number[] = [];
+    mats.forEach((m, i) => m.addEventListener('dispose', () => disposed.push(i)));
+    const keeper = new ProgramKeeper(fakeRenderer(new Map(mats.map((m, i) => [m, new Map([[`k${i}`, { usedTimes: 1 }]])]))), 2);
+    for (const m of mats) expect(keeper.retire(m)).toBe(true);
+    expect(disposed).toEqual([0]);
+    keeper.dispose();
+    expect(disposed.sort()).toEqual([0, 1, 2]);
+  });
+});

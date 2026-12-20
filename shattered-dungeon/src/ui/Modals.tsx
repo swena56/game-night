@@ -60,7 +60,7 @@ import { getBoon } from '../core/boons';
 import { canTake, CLASS_PATHS, KEYSTONES, maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemIcon';
 import { weaponSpeedPreview } from './weaponSpeed';
-import { bulkProtection, freeSlots, leastUseful, PACK_MAX, PACK_STRAP, salvageRefusal, salvageValue, sellRefusal, slotsUsed, type ItemMark } from '../core/inventoryRules';
+import { bulkProtection, freeSlots, keyFloorLabel, leastUseful, PACK_MAX, PACK_STRAP, pouchSection, salvageRefusal, salvageValue, sellRefusal, slotsUsed, type ItemMark } from '../core/inventoryRules';
 import { groupKey, usefulnessScore, VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
 import { hasRarity, RARITIES, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import {
@@ -86,6 +86,8 @@ interface ModalProps {
   onStartZap: (itemId: string) => void;
   onCoopCommand?: (cmd: PlayerCommand) => void;
   onRefresh: () => void;
+  /** Full pack with a find underfoot: open the swap sheet (SwapModal.tsx). */
+  onOpenSwap?: () => void;
 }
 
 const CATEGORY_ORDER: Record<string, number> = {
@@ -130,6 +132,64 @@ const isGearItem = (it: Item) => it.category === 'weapon' || it.category === 'ar
 /** Sold / stack value (merchant price for the whole stack). */
 const stackValue = (it: Item) => shopSalePrice(it) * Math.max(1, it.quantity);
 
+/** Where a key stands against the floor the hero is on (inspector and pouch chip titles). */
+export function keyStatusText(item: Item, depth: number): string {
+  if (item.category !== 'key') return '';
+  if (typeof item.keyDepth !== 'number') return 'Opens a lock on any floor.';
+  if (item.keyDepth === depth) return `For Floor ${item.keyDepth}: this floor.`;
+  return item.keyDepth < depth ? `For Floor ${item.keyDepth}, behind you: it opens nothing here.` : `For Floor ${item.keyDepth}, further down.`;
+}
+
+/**
+ * Seeds and keys in their own compact sections (no slots). Stacks show their count; a key shows its floor, and one
+ * for this floor stands out.
+ */
+const PouchSections: React.FC<{ items: Item[]; engine: GameEngine; selectedId?: string; onPick: (id: string) => void }> = ({ items, engine, selectedId, onPick }) => {
+  const depth = engine.state.currentDepth;
+  const seeds = items.filter((it) => pouchSection(it) === 'seeds').sort((a, b) => engine.getDisplayName(a).localeCompare(engine.getDisplayName(b)));
+  const keys = items
+    .filter((it) => pouchSection(it) === 'keys')
+    .sort((a, b) => Number(b.keyDepth === depth) - Number(a.keyDepth === depth) || (b.keyDepth ?? 0) - (a.keyDepth ?? 0) || a.templateId.localeCompare(b.templateId));
+  const chip = (it: Item) => {
+    const name = engine.getDisplayName(it);
+    const floor = keyFloorLabel(it);
+    const here = it.category === 'key' && (it.keyDepth === undefined || it.keyDepth === depth);
+    const stale = it.category === 'key' && typeof it.keyDepth === 'number' && it.keyDepth < depth;
+    return (
+      <button
+        key={it.id}
+        className={`spd-pouch-chip ${selectedId === it.id ? 'selected' : ''} ${here ? 'spd-pouch-here' : ''} ${stale ? 'spd-pouch-stale' : ''}`}
+        aria-pressed={selectedId === it.id}
+        aria-label={`${name}${it.quantity > 1 ? `, ${it.quantity}` : ''}${floor ? `, ${floor}${here ? ', this floor' : ''}` : ''}`}
+        title={it.category === 'key' ? `${name}: ${keyStatusText(it, depth)}` : name}
+        onClick={() => onPick(it.id)}
+      >
+        <ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={18} />
+        <span className="spd-pouch-name">{name.replace(/ Seed$/, '')}</span>
+        {floor && <span className="spd-pouch-floor">F{it.keyDepth}</span>}
+        {it.quantity > 1 && <span className="spd-pouch-qty">×{it.quantity}</span>}
+      </button>
+    );
+  };
+  return (
+    <div className="spd-pouch" role="group" aria-label="Belt pouch: seeds and keys, no slots used">
+      {seeds.length > 0 && (
+        <div className="spd-pouch-row">
+          <span className="spd-pouch-label">🌱 Seeds</span>
+          <div className="spd-pouch-chips">{seeds.map(chip)}</div>
+        </div>
+      )}
+      {keys.length > 0 && (
+        <div className="spd-pouch-row">
+          <span className="spd-pouch-label">🗝️ Keys</span>
+          <div className="spd-pouch-chips">{keys.map(chip)}</div>
+        </div>
+      )}
+      <span className="spd-pouch-free">no slots</span>
+    </div>
+  );
+};
+
 export const InventoryModal: React.FC<ModalProps> = ({
   engine,
   onClose,
@@ -137,6 +197,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   onStartZap,
   onCoopCommand,
   onRefresh,
+  onOpenSwap,
 }) => {
   const hero = engine.state.hero;
   // view state survives closing the bag and selling (inventoryUi.invMemory)
@@ -209,15 +270,20 @@ export const InventoryModal: React.FC<ModalProps> = ({
     (q === 'enchanted' && isEnchanted(it)) ||
     (q === 'usable' && isUsable(it));
 
-  const filterCounts: Record<InvCategory, number> = { all: hero.inventory.length, gear: 0, potions: 0, scrolls: 0, relics: 0, supplies: 0 };
+  const filterCounts: Record<InvCategory, number> = { all: 0, gear: 0, potions: 0, scrolls: 0, relics: 0, supplies: 0 };
   const quickCounts: Record<InvQuick, number> = { none: 0, upgrades: 0, junk: 0, enchanted: 0, usable: 0 };
   for (const it of hero.inventory) {
+    if (pouchSection(it)) continue;
+    filterCounts.all++;
     for (const key of ['gear', 'potions', 'scrolls', 'relics', 'supplies'] as const) if (matchesFilter(it, key)) filterCounts[key]++;
     for (const key of ['upgrades', 'junk', 'enchanted', 'usable'] as const) if (matchesQuick(it, key)) quickCounts[key]++;
   }
 
   const query = search.trim().toLocaleLowerCase();
+  // seeds and keys have their own pouch sections above the grid (no slots): they never crowd the backpack
+  const pouchItems = hero.inventory.filter((it) => pouchSection(it));
   const filtered = hero.inventory.filter((it) => {
+    if (pouchSection(it)) return false;
     if (upgradeMode) return true;
     if (!matchesFilter(it, filter) || !matchesQuick(it, quick)) return false;
     if (rarityFilter !== 'any' && rarityOf(it) !== rarityFilter) return false;
@@ -552,7 +618,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
               className={`spd-pack-meter ${over ? 'spd-pack-over' : used >= cap - 2 ? 'spd-pack-tight' : ''}`}
               role="img"
               aria-label={`Backpack ${used} of ${cap} slots${over ? ', over the limit: new pickups wait on the floor' : ''}`}
-              title="Worn gear, gold, keys and quest items take no slot. A stack takes one."
+              title="Worn gear, gold, seeds, keys, throwing items and quest items take no slot. A stack takes one."
             >
               <span className="spd-pack-track" aria-hidden="true"><span className="spd-pack-fill" style={{ width: `${Math.min(100, (used / cap) * 100)}%` }} /></span>
               <span aria-hidden="true">{used}/{cap}</span>
@@ -607,6 +673,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
               </button>
             ) : (
               <span className="spd-hint-line">Pick an item below, then “Swap” in its details.</span>
+            )}
+            {onOpenSwap && freeSlots(hero) <= 0 && (
+              <button className="spd-btn" data-testid="open-swap" onClick={onOpenSwap}>Compare &amp; swap…</button>
             )}
           </div>
         )}
@@ -798,10 +867,13 @@ export const InventoryModal: React.FC<ModalProps> = ({
               />
             )}
 
+            {!upgradeMode && (filter === 'all' || filter === 'supplies') && pouchItems.length > 0 && (
+              <PouchSections items={pouchItems} engine={engine} selectedId={selected?.id} onPick={pick} />
+            )}
             {/* Backpack: grid or list */}
             <div className="spd-inv-grid-scroll" ref={gridRef} onScroll={onListScroll}>
               {visibleItems.length === 0 ? (
-                <div className="spd-inv-empty">{hero.inventory.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {(search || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any') && <button className="spd-btn" onClick={() => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); }}>Clear filters</button>}</div>
+                <div className="spd-inv-empty">{hero.inventory.length - pouchItems.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {(search || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any') && <button className="spd-btn" onClick={() => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); }}>Clear filters</button>}</div>
               ) : view === 'list' && !upgradeMode ? (
                 <ul className="spd-inv-list" role="listbox" aria-label="Backpack items">
                   {groups.map(({ item: it, count }) => {
@@ -968,6 +1040,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     ? selected.description
                     : 'Unidentified item. Use it or read a Scroll of Identify to uncover its true effect.'}
                 </p>
+                {pouchSection(selected) && (
+                  <p className="spd-hint-line spd-pouch-note">
+                    {selected.category === 'key' ? keyStatusText(selected, engine.state.currentDepth) + ' ' : ''}
+                    Rides in your belt pouch: no backpack slot, and always picked up.
+                  </p>
+                )}
 
                 {/* Active Build Synergies (#2580 item 3) */}
                 {(() => {

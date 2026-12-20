@@ -131,6 +131,21 @@ r, (a, b) = room("lanes", humans=2, bots=0)
 r.act(a, {"type": "autopause"})
 check("autopause is quietly ignored with two humans", not r.paused)
 
+# Torchworn is turn-based and runs in the browser: leaving the tab never pauses it (no paused cover to tap away on
+# return), going quiet doesn't either, and no stand-in bot takes over; the ⏸ button still works.
+r, (ann,) = room("shattered", humans=1, bots=0)
+check("Torchworn: away_safe", getattr(r.game, "away_safe", False))
+r.act(ann, {"type": "autopause"})
+check("Torchworn: the page's autopause is ignored", not r.paused)
+ann.last_seen = time.time() - server.OFFLINE_GRACE - 60
+r.check_offline(time.time())
+check("Torchworn: going quiet neither pauses nor seats a stand-in", not r.paused and not ann.standin and not ann.bot)
+ann.last_seen = time.time()
+r.act(ann, {"type": "pause"})
+check("Torchworn: manual pause still works", r.paused)
+r.act(ann, {"type": "resume"})
+check("Torchworn: and resumes", not r.paused)
+
 # the generic clock shifter
 class P: pass
 class G: pass
