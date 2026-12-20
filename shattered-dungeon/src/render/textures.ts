@@ -45,33 +45,9 @@ export interface SewerTextureSet {
   doorLocked: THREE.CanvasTexture;
   embers: THREE.CanvasTexture;
   pedestal: THREE.CanvasTexture;
-  /** Crystal seam mask for the walls (Crystal Warren) or glowing floor cracks (Ashen Sanctum); null elsewhere (#2588 item 8). */
+  /** Crystal seam mask for the walls (Crystal Warren); null elsewhere (#2588 item 8). */
   veins: THREE.CanvasTexture | null;
   dispose: () => void;
-}
-
-/** A dark mask with bright branching cracks, used as an emissive map (#2588 item 8). */
-function makeVeinTexture(seed: number, color: string, branches: number): THREE.CanvasTexture {
-  let st = seed >>> 0 || 1;
-  const rnd = () => {
-    st = (st * 1664525 + 1013904223) >>> 0;
-    return st / 4294967296;
-  };
-  return makePixelTexture(32, (ctx) => {
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, 32, 32);
-    ctx.fillStyle = color;
-    for (let b = 0; b < branches; b++) {
-      let x = Math.floor(rnd() * 32);
-      let y = Math.floor(rnd() * 32);
-      const len = 6 + Math.floor(rnd() * 12);
-      for (let i = 0; i < len; i++) {
-        ctx.fillRect((x + 32) % 32, (y + 32) % 32, 1, 1);
-        x += Math.round(rnd() * 2 - 1);
-        y += rnd() < 0.7 ? 1 : 0;
-      }
-    }
-  });
 }
 
 /**
@@ -323,13 +299,19 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
       ctx.fillRect(0, 2, 64, 2);
       ctx.fillRect(0, 57, 64, 2);
     } else if (region === 'halls') {
-      // Carved obsidian-stone relief with warm ember trace
-      ctx.fillStyle = 'rgba(138, 38, 44, 0.60)';
+      // Carved basalt relief, its edges worn pale with ash; heat has stained the lower courses a dull rust
+      ctx.fillStyle = 'rgba(18, 14, 13, 0.55)';
       ctx.fillRect(24, 20, 16, 4);
       ctx.fillRect(30, 16, 4, 16);
       ctx.fillRect(24, 28, 16, 4);
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.55)';
-      ctx.fillRect(30, 22, 4, 4);
+      ctx.fillStyle = 'rgba(170, 160, 150, 0.16)';
+      ctx.fillRect(24, 20, 16, 1);
+      ctx.fillRect(24, 28, 16, 1);
+      const heat = ctx.createLinearGradient(0, 40, 0, 64);
+      heat.addColorStop(0, 'rgba(120, 52, 24, 0)');
+      heat.addColorStop(1, 'rgba(120, 52, 24, 0.16)');
+      ctx.fillStyle = heat;
+      ctx.fillRect(0, 40, 64, 24);
     }
 
     // Subtle top rim edge highlight so wall tops separate cleanly from vertical stone faces
@@ -544,9 +526,38 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
       }
       if (variantIdx === 4) {
         // Dusty dirt / grit accumulation in corner
-        ctx.fillStyle = 'rgba(84,72,56,0.24)';
+        ctx.fillStyle = region === 'halls' ? 'rgba(150,142,134,0.2)' : 'rgba(84,72,56,0.24)';
         ctx.fillRect(2, 42, 22, 20);
         ctx.fillRect(10, 36, 14, 10);
+      }
+      if (region === 'halls') {
+        // Volcanic stone: ash settled in the joints, soot scorch on a few slabs, a dull rust bloom where heat
+        // rose through the stone, and fine basalt vesicles. Kept faint so the slab layout still reads.
+        for (const b of blocks) {
+          ctx.fillStyle = 'rgba(160,152,144,0.13)';
+          ctx.fillRect(b.x, b.y + b.h, b.w + 1, 1);
+          ctx.fillRect(b.x + b.w, b.y, 1, b.h + 1);
+          const r = rnd();
+          if (r < 0.22) {
+            const g = ctx.createRadialGradient(b.x + b.w * 0.5, b.y + b.h * 0.5, 1, b.x + b.w * 0.5, b.y + b.h * 0.5, Math.max(b.w, b.h) * 0.6);
+            g.addColorStop(0, 'rgba(10,8,7,0.34)');
+            g.addColorStop(1, 'rgba(10,8,7,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+          } else if (r < 0.36) {
+            const g = ctx.createRadialGradient(b.x + b.w * 0.4, b.y + b.h * 0.6, 1, b.x + b.w * 0.4, b.y + b.h * 0.6, Math.max(b.w, b.h) * 0.55);
+            g.addColorStop(0, 'rgba(128,62,30,0.2)');
+            g.addColorStop(1, 'rgba(128,62,30,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+          }
+        }
+        for (let i = 0; i < 46; i++) {
+          const px = Math.floor(rnd() * 62) + 1;
+          const py = Math.floor(rnd() * 62) + 1;
+          ctx.fillStyle = rnd() < 0.6 ? 'rgba(6,5,5,0.3)' : 'rgba(176,168,160,0.12)';
+          ctx.fillRect(px, py, 1, 1);
+        }
       }
     }, { repeat: true }); // repeat: water samples the stone as a pool bed in world space
 
@@ -661,12 +672,9 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     ctx.fillRect(7, 7, 18, 18);
   });
 
-  const veins =
-    region === 'caves'
-      ? makeSeamTexture(7)
-      : region === 'halls'
-        ? makeVeinTexture(13, '#f97316', 4)
-        : null;
+  // the Sanctum's glowing cracks are now fissure decals placed around the lava (render/volcanic.ts), not a mask
+  // repeated over random flagstones
+  const veins = region === 'caves' ? makeSeamTexture(7) : null;
 
   const wallMaps = deriveNormalAndRoughness(wall, 3.0);
   // Each color variant has its own stone joints and damage; its relief must follow those same features.

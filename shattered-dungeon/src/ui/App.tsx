@@ -229,7 +229,7 @@ function botModeLabel(mode?: BotMode): string {
 
 /**
  * Region colour grade on the 3D view (#2584 item 7), as a CSS filter so it works on every graphics preset:
- * murky green Cisterns, cold steel Gaol, teal-violet Warren, gold Underhold, ember-red Sanctum. Below 25% HP the
+ * murky green Cisterns, cold steel Gaol, teal-violet Warren, gold Underhold, ashen basalt Sanctum. Below 25% HP the
  * view also loses colour, a second danger signal next to the red vignette.
  */
 function gradeFilter(region: string, lowHp: boolean): string {
@@ -240,7 +240,7 @@ function gradeFilter(region: string, lowHp: boolean): string {
     prison: 'contrast(1.06) saturate(0.95)',
     caves: 'contrast(1.05) saturate(1.08)',
     metropolis: 'contrast(1.05) saturate(1.1)',
-    halls: 'contrast(1.07) saturate(1.12)',
+    halls: 'contrast(1.05)', // the light carries the warmth now; extra saturation only reddened it
   };
   const base = grades[region] ?? '';
   return `${base}${lowHp ? ' grayscale(0.45)' : ''}`.trim() || 'none';

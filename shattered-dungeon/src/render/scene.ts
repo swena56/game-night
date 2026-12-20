@@ -43,6 +43,7 @@ import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createS
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
+import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
   attackOutcome,
@@ -383,6 +384,15 @@ export class DungeonRenderer {
   private tileLightUniforms = { uTileLight: { value: null as THREE.Texture | null }, uTileSize: { value: new THREE.Vector2(1, 1) } };
   private albedo = new THREE.Color();
   private lavaInst: THREE.InstancedMesh | null = null;
+  /** Volcanic floors: shared magma shader uniforms, the known-lava bank mask and warm light it throws (render/volcanic.ts). */
+  private readonly lavaUniforms = createLavaUniforms();
+  private lavaMask: { data: Uint8Array; texture: THREE.DataTexture } | null = null;
+  private lavaBake: Float32Array = new Float32Array(0);
+  private lavaTint = new THREE.Color(0xff8a3c);
+  /** Branching fissures around the lava banks; their molten cores breathe with `fissurePulse`. */
+  private fissures: { inst: THREE.InstancedMesh; items: FissureItem[] } | null = null;
+  private readonly fissurePulse = { value: 1 };
+  private lavaEmberTimer = 0;
   /** Shore strips (#2584 item 9): foam on water, a charred rim on lava, along every edge that meets dry ground. */
   private shoreInst: THREE.InstancedMesh | null = null;
   /** Darkened wet stone on the dry side of each known waterline. */
@@ -923,6 +933,7 @@ export class DungeonRenderer {
     this.lodTimer = 0;
     this.waterReflection.value = settings.reflections ? 1 : 0;
     this.waterDetail.value = quality === 'low' ? 0 : 1;
+    this.lavaUniforms.uLavaDetail.value = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
     this.memoryEstimate = null;
     this.postEnabled = settings.postProcessing;
     this.wallOcclusionUniforms.uWallOcclusionStrength.value = settings.ambientOcclusion ? 0.42 : 0;
@@ -1009,16 +1020,20 @@ export class DungeonRenderer {
   /** Per-region wall/floor surface response (#2588 item 8). */
   private static readonly REGION_SURFACE: Record<
     RegionId,
-    { floorRough: number; floorMetal: number; wallRough: number; wallMetal: number; capColor: number; capMetal: number; wallVeins: boolean; floorVeins: boolean }
+    { floorRough: number; floorMetal: number; wallRough: number; wallMetal: number; capColor: number; capMetal: number; wallVeins: boolean; floorVeins: boolean; memoryLift?: number; hemi?: number }
   > = {
     sewers: { floorRough: 0.72, floorMetal: 0.04, wallRough: 0.84, wallMetal: 0.02, capColor: 0x62707d, capMetal: 0, wallVeins: false, floorVeins: false },
     prison: { floorRough: 0.84, floorMetal: 0.02, wallRough: 0.85, wallMetal: 0.06, capColor: 0x596575, capMetal: 0, wallVeins: false, floorVeins: false },
     caves: { floorRough: 0.82, floorMetal: 0.02, wallRough: 0.78, wallMetal: 0.04, capColor: 0x6b6478, capMetal: 0, wallVeins: true, floorVeins: false },
     metropolis: { floorRough: 0.70, floorMetal: 0.08, wallRough: 0.76, wallMetal: 0.12, capColor: 0xc9a24a, capMetal: 0.55, wallVeins: false, floorVeins: false },
-    halls: { floorRough: 0.84, floorMetal: 0.02, wallRough: 0.88, wallMetal: 0.02, capColor: 0x61444d, capMetal: 0, wallVeins: false, floorVeins: true },
+    // basalt is darker than other regions' stone: remembered tiles and the cool fill are lifted so explored halls
+    // still read with a guttering torch, without touching how bright lit stone looks
+    halls: { floorRough: 0.86, floorMetal: 0.02, wallRough: 0.9, wallMetal: 0.02, capColor: 0x4a4442, capMetal: 0, wallVeins: false, floorVeins: false, memoryLift: 1.6, hemi: 1.1 },
   };
   /** Materials whose emissive veins pulse (#2588 item 8). */
   private veinMats: THREE.MeshStandardMaterial[] = [];
+  /** Brightness multiplier for remembered (not visible) stone in regions with dark stone. */
+  private memoryLift = 1;
   /** Pulse uniform of the Crystal Warren wall seams, which glow by the torchlight on them. */
   private seamPulse: { value: number } | null = null;
 
@@ -2777,7 +2792,7 @@ export class DungeonRenderer {
       prison: 0x8f9aa8,
       caves: 0x8aa4b4,
       metropolis: 0xa3acbc,
-      halls: 0xc28090,
+      halls: 0x8e9ab0,
     };
     this.rimLight.color.setHex(rimHexByRegion[floor.region] ?? 0x8e9cab);
 
@@ -2831,6 +2846,8 @@ export class DungeonRenderer {
 
     // Instanced continuous stone walls: 1.005 seamless masonry so adjacent walls connect without pillar gaps
     const surf = DungeonRenderer.REGION_SURFACE[floor.region] ?? DungeonRenderer.REGION_SURFACE.sewers;
+    this.memoryLift = surf.memoryLift ?? 1;
+    this.hemiLight.intensity = surf.hemi ?? 0.92;
     const wallGeo = new THREE.BoxGeometry(1.005, 1.12, 1.005);
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
@@ -3078,17 +3095,21 @@ export class DungeonRenderer {
       this.waterInst = null;
     }
 
-    // Instanced glowing molten lava (blooms warmly on High quality!)
+    // Molten lava: one world-space magma shader over every lava tile (render/volcanic.ts); the bank mask holds only
+    // lava this viewer has seen, so hidden terrain never shapes a shoreline
+    this.lavaMask?.texture.dispose();
+    this.lavaMask = null;
+    this.lavaBake = new Float32Array(floor.tiles.length);
+    if (this.lavaCoords.length > 0) {
+      this.lavaMask = createLavaMask(floor.width, floor.height);
+      this.lavaUniforms.uLavaMask.value = this.lavaMask.texture;
+      this.lavaUniforms.uLavaSize.value.set(floor.width, floor.height);
+    }
     if (this.lavaCoords.length > 0) {
       const lavaGeo = new THREE.BoxGeometry(1, 0.08, 1);
-      const lavaMat = new THREE.MeshStandardMaterial({
-        map: this.textures.lava,
-        emissiveMap: this.textures.lava,
-        emissive: new THREE.Color(0xff5500),
-        emissiveIntensity: 1.15,
-        roughness: 0.4,
-      });
+      const lavaMat = createLavaMaterial(this.lavaUniforms);
       this.lavaInst = new THREE.InstancedMesh(lavaGeo, lavaMat, this.lavaCoords.length);
+      this.lavaInst.receiveShadow = true; // the crust and bank lip are stone: they take shadows and torchlight
       this.worldGroup.add(this.lavaInst);
     } else {
       this.lavaInst = null;
@@ -3369,6 +3390,9 @@ export class DungeonRenderer {
       this.worldGroup.add(d.inst);
       this.decorInsts.push(d);
     }
+    // Volcanic fissures: branching fractures running out from the lava banks, rare and cooled out in the halls
+    this.fissures = REGION_META[floor.region].isLava ? buildFissures(floor, floor.seed, this.fissurePulse) : null;
+    if (this.fissures) this.worldGroup.add(this.fissures.inst);
     this.roomThemes = themed.themes;
     this.themeGlows = themed.glows;
     this.themeEmitters = themed.emitters.map((e, i) => ({ ...e, next: (i * 0.37) % 2 }));
@@ -3391,6 +3415,21 @@ export class DungeonRenderer {
           damp: true,
         });
       }
+    }
+    // Thin smoke hangs over some lava (the Sanctum's mist colour is a smoke grey), never over dry stone
+    for (const lc of this.lavaCoords) {
+      const h = ((lc.x * 73856093) ^ (lc.y * 19349663) ^ (floor.depth * 83492791)) >>> 0;
+      if (h % 3 !== 0) continue;
+      this.mistPatches.push({
+        x: lc.x + (((h >> 4) % 7) - 3) * 0.08,
+        z: lc.y + (((h >> 8) % 7) - 3) * 0.08,
+        idx: lc.idx,
+        scale: 1.6 + ((h >> 12) % 7) * 0.14,
+        phase: (h % 628) / 100,
+        speed: 0.3 + ((h >> 16) % 5) * 0.05,
+        baseY: 0.22 + ((h >> 20) % 4) * 0.05,
+        damp: false,
+      });
     }
     // Ground mist gathers only where it is damp: over water and across flooded chambers, never in dry rooms
     for (const m of themed.mist) {
@@ -3417,7 +3456,7 @@ export class DungeonRenderer {
         prison: 0x9aa9a5,
         caves: 0x9badac,
         metropolis: 0xc2b298,
-        halls: 0xcf806e,
+        halls: 0x4a4440,
       };
       const mistGeo = new THREE.PlaneGeometry(1.0, 1.0);
       mistGeo.rotateX(-Math.PI / 2);
@@ -3535,10 +3574,18 @@ export class DungeonRenderer {
   /** Warm the colour by the baked torch light on this tile so torch pools glow amber against cool ambient shadows. */
   private applyTorchBake(idx: number, visible: boolean): void {
     const b = this.torchBake[idx] ?? 0;
-    if (b <= 0) return;
-    const k = visible ? 0.28 : 0.18;
-    this.tmpColor.multiplyScalar(1 + b * k);
-    this.tmpColor.lerp(this.torchTint, b * (visible ? 0.30 : 0.14));
+    if (b > 0) {
+      const k = visible ? 0.28 : 0.18;
+      this.tmpColor.multiplyScalar(1 + b * k);
+      this.tmpColor.lerp(this.torchTint, b * (visible ? 0.30 : 0.14));
+    }
+    // lava light: localized orange-amber on the stone beside known lava, weaker where a torch already lights it,
+    // so the two never stack into a blown-out patch
+    const l = (this.lavaBake[idx] ?? 0) * (1 - b * 0.5);
+    if (l > 0) {
+      this.tmpColor.multiplyScalar(1 + l * (visible ? 0.5 : 0.22));
+      this.tmpColor.lerp(this.lavaTint, l * (visible ? 0.26 : 0.12));
+    }
   }
   private torchTint = new THREE.Color(0xffa040);
 
@@ -3597,6 +3644,11 @@ export class DungeonRenderer {
       this.builtDepth = -1;
       this.rebuildFloor();
       return;
+    }
+    // known lava shapes the magma banks and warms the stone around it (seen lava only: nothing hidden leaks)
+    if (this.lavaMask) {
+      const knownLava = (i: number) => this.visualTileTypes[i] === TileType.Lava + 1;
+      if (updateLavaMask(this.lavaMask, floor.tiles.length, knownLava)) this.lavaBake = bakeLavaLight(floor, knownLava);
     }
     // Freeze a door at its last visible pose if it leaves view during its swing.
     for (const key of this.doorSwingAnims.keys()) {
@@ -3690,7 +3742,7 @@ export class DungeonRenderer {
         if (cell.visible) {
           this.tmpColor.setHex(0xf5f5f2);
         } else {
-          this.tmpColor.setHex(0x5d636c);
+          this.tmpColor.setHex(0x5d636c).multiplyScalar(this.memoryLift);
         }
         this.tmpColor.multiplyScalar(this.wallCoords[i].tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
@@ -3733,6 +3785,7 @@ export class DungeonRenderer {
           this.wallPillarCapInst.setMatrixAt(i, this.tmpObj.matrix);
         }
         this.tmpColor.setHex(cell.visible ? 0xf5f5f2 : 0x5d636c);
+        if (!cell.visible) this.tmpColor.multiplyScalar(this.memoryLift);
         this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
         this.applyTorchBake(idx, cell.visible);
         this.wallPillarInst.setColorAt(i, this.tmpColor);
@@ -3834,6 +3887,7 @@ export class DungeonRenderer {
           this.albedo.setHex(0xe0c478);
         } else {
           this.tmpColor.setHex(cell.visible ? 0xeff0ee : 0x6a717b);
+          if (!cell.visible) this.tmpColor.multiplyScalar(this.memoryLift);
           this.albedo.setHex(0xeff0ee);
         }
         this.tmpColor.multiplyScalar(tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
@@ -3888,7 +3942,8 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.lavaInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(cell.visible ? 0xffffff : 0x5c2214);
+        // red channel = visibility for the magma shader: remembered lava stays recognisable, dim and unlit
+        this.tmpColor.setHex(cell.visible ? 0xffffff : 0x5e5e5e);
         this.lavaInst.setColorAt(i, this.tmpColor);
       }
       this.lavaInst.instanceMatrix.needsUpdate = true;
@@ -3944,6 +3999,21 @@ export class DungeonRenderer {
       if (colDirty && d.inst.instanceColor) d.inst.instanceColor.needsUpdate = true;
     }
 
+    if (this.fissures) {
+      const { inst, items } = this.fissures;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const cell = floor.tiles[it.idx];
+        // only on ground this viewer has actually seen (same rule as the floor slab under it)
+        const shown = Boolean(cell?.explored) && terrainSurface((this.visualTileTypes[it.idx] || 0) - 1) === 8;
+        inst.setMatrixAt(i, shown ? it.m : this.hiddenMatrix);
+        // red: visibility (a remembered fissure keeps only a dull ember), green: heat, blue: atlas cell (unchanged)
+        if (shown) inst.setColorAt(i, this.tmpColor.setRGB(cell.visible ? 1 : 0.5, it.col.g, it.col.b));
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    }
+
     // Remembered sconces remain, but unseen flames and their illumination cannot reveal private information.
     const glow = this.glowStatic;
     glow.length = 0;
@@ -3988,11 +4058,12 @@ export class DungeonRenderer {
     }
 
     // Glow sources that bloom used to carry alone (#2584 item 5): lava, crystals, active pylons, items
-    const lavaCol = new THREE.Color(0xff5a14).multiplyScalar(0.42);
+    // lava: a soft amber halo on every other visible tile (checkerboard) so neighbouring halos don't pile up into red
+    const lavaCol = new THREE.Color(0xff7a24).multiplyScalar(0.2);
     const crystalCol = new THREE.Color(0x7dd3fc).multiplyScalar(0.4);
     const pylonCol = new THREE.Color(0xa78bfa).multiplyScalar(0.5);
     for (const { x, y, idx } of this.lavaCoords) {
-      if (floor.tiles[idx].visible) glow.push({ x, y: 0.05, z: y, c: lavaCol, size: 1.9, flick: 0.4 });
+      if (floor.tiles[idx].visible && (x + y) % 2 === 0) glow.push({ x, y: 0.05, z: y, c: lavaCol, size: 1.7, flick: 0.3 });
     }
     for (let y = 0; y < floor.height; y++) {
       for (let x = 0; x < floor.width; x++) {
@@ -4924,6 +4995,25 @@ export class DungeonRenderer {
         break;
       }
     }
+
+    // lava breathes a few sparks and now and then a wisp of smoke: small, sparse and rising away from the floor,
+    // so they never sit over a character, an item or the path (none on Low or without atmosphere)
+    this.lavaEmberTimer -= dt;
+    if (this.lavaEmberTimer <= 0 && this.lavaCoords.length > 0 && this.atmosphereEnabled) {
+      this.lavaEmberTimer = (this.particleQuality === 'medium' ? 0.5 : 0.26) * (0.6 + Math.random() * 0.8);
+      for (let tries = 0; tries < 6; tries++) {
+        const l = this.lavaCoords[Math.floor(Math.random() * this.lavaCoords.length)];
+        if (Math.abs(l.x - hero.x) > 7 || Math.abs(l.y - hero.z) > 7 || !floor.tiles[l.idx].visible) continue;
+        const x = l.x + (Math.random() - 0.5) * 0.8, z = l.y + (Math.random() - 0.5) * 0.8;
+        if (Math.random() < 0.82) {
+          const col = Math.random() < 0.7 ? 0xffb04a : 0xffe0a0;
+          this.pool.emit(x, 0.02, z, (Math.random() - 0.5) * 0.1, 0.4 + Math.random() * 0.45, (Math.random() - 0.5) * 0.1, col, 0.022 + Math.random() * 0.012, 1.4 + Math.random() * 1.0, -0.12, { turbulence: 0.22, shape: 'spark', opacity: 0.85 });
+        } else {
+          this.pool.emit(x, 0.15, z, (Math.random() - 0.5) * 0.05, 0.22 + Math.random() * 0.12, (Math.random() - 0.5) * 0.05, 0x2b2623, 0.2, 2.6 + Math.random(), -0.02, { turbulence: 0.12, sizeCurve: 'expand', opacity: 0.16 });
+        }
+        break;
+      }
+    }
   }
 
   private ensureRegionParticles(): void {
@@ -4938,13 +5028,13 @@ export class DungeonRenderer {
       prison: 0xc4c2ba,
       caves: 0xb0d8d4,
       metropolis: 0xe2cc94,
-      halls: 0x8c8280,
+      halls: 0x9a948e,
     };
     this.regionMote = {
       region: this.builtRegion,
       color: regionCol[this.builtRegion] ?? 0xc4c2ba,
       size: 0.034,
-      alpha: this.builtRegion === 'halls' ? 0.34 : this.builtRegion === 'metropolis' ? 0.26 : 0.18,
+      alpha: this.builtRegion === 'halls' ? 0.28 : this.builtRegion === 'metropolis' ? 0.26 : 0.18,
     };
     for (let i = 0; i < desired; i++) {
       this.regionParticles.push({
@@ -6033,6 +6123,9 @@ export class DungeonRenderer {
     // Smoothly scroll water & lava UVs
     this.waterTime.value = this.reduceMotion ? 0 : this.elapsed;
     this.textures.lava.offset.set(this.elapsed * 0.05, -this.elapsed * 0.04);
+    // magma currents creep (frozen under reduced motion); fissure cores breathe slowly, never flash
+    this.lavaUniforms.uLavaTime.value = this.reduceMotion ? 0 : this.elapsed;
+    this.fissurePulse.value = this.reduceMotion ? 1 : 0.9 + Math.sin(this.elapsed * 0.9) * 0.1;
 
     // Smooth foreground wall cutaway interpolation
     if (this.wallInst && this.wallScales.length === this.wallCoords.length) {
@@ -6548,6 +6641,7 @@ export class DungeonRenderer {
     this.textures.dispose();
     this.mistTex?.dispose();
     this.tileLight?.texture.dispose();
+    this.lavaMask?.texture.dispose();
     this.wallOcclusion?.texture.dispose();
     this.shoreTex?.dispose();
     this.bloomPass.dispose();
