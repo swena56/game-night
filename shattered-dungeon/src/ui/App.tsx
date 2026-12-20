@@ -1809,6 +1809,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
+      } else if (action === 'weaponArt') {
+        // #2776: the HUD button's own path (one target fires, several open aiming)
+        e.preventDefault();
+        stopAutoWalk();
+        const h = eng.state.hero;
+        if (h.maxWeaponCharges > 0 && h.weaponCharges > 0) startWeaponArtRef.current(eng);
+      } else if (action === 'throw') {
+        e.preventDefault();
+        stopAutoWalk();
+        const h = eng.state.hero;
+        const thrown = h.inventory.filter((i) => i.category === 'thrown');
+        const pick = thrown.find((i) => h.quickslots.includes(i.id)) ?? thrown[0];
+        if (pick) setTargetMode({ kind: 'throw', itemId: pick.id });
       } else if (action === 'search') {
         e.preventDefault();
         stopAutoWalk();
@@ -3344,7 +3357,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <button
                     className="spd-btn spd-btn-accent"
                     disabled={hero.weaponCharges <= 0}
-                    title={`${art.name}: ${art.summary}`}
+                    title={`${art.name} (G): ${art.summary}`}
                     onClick={() => startWeaponArtRef.current(eng)}
                   >
                     <UiIcon name="sword" size={16} /> {art.name} ({hero.weaponCharges}/{hero.maxWeaponCharges})

@@ -8,6 +8,8 @@ export type KeyAction =
   | 'search'
   | 'closeDoor'
   | 'kick'
+  | 'weaponArt'
+  | 'throw'
   | 'sneak'
   | 'torch'
   | 'autoExplore'
@@ -35,6 +37,8 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'search', label: 'Search', help: 'Search carefully (up to 4 turns, radius grows); you also spot things beside you as you walk', keys: ['f'], rebindable: true },
   { id: 'closeDoor', label: 'Close door', help: 'Close an adjacent open door (blocks sight and gas)', keys: ['v'], rebindable: true },
   { id: 'kick', label: 'Kick', help: 'Kick an adjacent foe one tile (into walls, traps, lava, chasms)', keys: ['k'], rebindable: true },
+  { id: 'weaponArt', label: 'Weapon art', help: 'Use your weapon art (Sweep, Lunge…): one ringed foe fires it, more lets you pick', keys: ['g'], rebindable: true },
+  { id: 'throw', label: 'Throw', help: 'Aim your throwing item (quickslot first, else the first in your bag)', keys: ['b'], rebindable: true },
   { id: 'sneak', label: 'Sneak', help: 'Toggle sneaking: quieter steps, sleeping foes stay asleep', keys: ['z'], rebindable: true },
   { id: 'torch', label: 'Torch', help: 'Cycle your torch: bright (see far, seen far) → low (half the oil) → doused (hidden, sight 2)', keys: ['t'], rebindable: true },
   { id: 'autoExplore', label: 'Auto-explore', help: 'Walk to the nearest unexplored area', keys: ['x'], rebindable: true },

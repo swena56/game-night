@@ -637,6 +637,18 @@
   margin-bottom: 12px;
 }
 
+/* #2775: the head (title + Close) stays put while a long list scrolls under it. It bleeds over the modal's padding
+   (--spd-mp top, --spd-mpx sides, kept in step with each padding rule below) so nothing shows above it. */
+.spd-modal > .spd-modal-head {
+  position: sticky;
+  top: calc(-1 * var(--spd-mp, 16px));
+  z-index: 3;
+  margin: calc(-1 * var(--spd-mp, 16px)) calc(-1 * var(--spd-mpx, 16px)) 12px;
+  padding: var(--spd-mp, 16px) var(--spd-mpx, 16px) 8px;
+  background: #231f1b;
+  border-radius: 8px 8px 0 0;
+}
+
 .spd-modal-head h3 {
   margin: 0;
   font-size: var(--spd-fs-2xl);
@@ -651,6 +663,7 @@
   flex-direction: column;
   overflow: hidden;
   padding: 14px 16px;
+  --spd-mp: 14px;
 }
 
 .spd-pill-badge {
@@ -2043,8 +2056,8 @@ body.shattered-active #tipCard { display: none !important; }
 /* Backpack on small screens: fill the height, scroll inside, action buttons pinned at the bottom */
 @container spd (max-width: 599px) or (max-height: 499px) {
   .spd-modal-backdrop { padding: 6px; }
-  .spd-modal { max-height: 100%; width: 100%; padding: 10px; }
-  .spd-inv-modal { height: 100%; max-height: 100%; padding: 8px 10px; }
+  .spd-modal { max-height: 100%; width: 100%; padding: 10px; --spd-mp: 10px; --spd-mpx: 10px; }
+  .spd-inv-modal { height: 100%; max-height: 100%; padding: 8px 10px; --spd-mp: 8px; --spd-mpx: 10px; }
   .spd-inspector-actions {
     position: sticky;
     bottom: -12px;

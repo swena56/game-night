@@ -26,9 +26,9 @@ code and git history. **No status was changed to done**; flagged reports wait fo
 
 ## Still open: small, worth doing next
 
-- **#2775** Alchemy close button scrolls away: `.spd-modal-head` is not sticky, so a long recipe list scrolls the
-  Close button off screen. One CSS rule (sticky header) for every modal.
-- **#2776** Hotkeys for weapon art (Sweep) and throw: `keymap.ts` has no entry for either.
+- **#2775** DONE: `.spd-modal > .spd-modal-head` is sticky (bleeds over the modal padding via --spd-mp/--spd-mpx).
+- **#2776** DONE: `G` = weapon art (same path as the HUD button), `B` = throw (quickslotted throwable first);
+  both rebindable in Settings and listed in Shortcuts.
 
 ## Logic written but not wired into the game
 

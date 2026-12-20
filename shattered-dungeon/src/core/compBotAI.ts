@@ -237,7 +237,15 @@ function relicGoal(ctx: CompBotCtx, view: DungeonFloor, rivals: CoopHero[], skil
     // with a rival on us and nothing big to lose, a skilled bot turns and fights instead of being cut down mid-run
     if (near.length > 0 && carried < carryAt && skill.retreatAt > 0 && hero.hp / hero.maxHp > 0.5) return null;
     if (hero.x === nearestGate.x && hero.y === nearestGate.y) return decision({ type: 'wait' }, 'Wait for the gate', 'relic rush: gate sealed', 'explore');
-    return stepToward(ctx, view, nearestGate.x, nearestGate.y, `Carry ${carried} out`, 'relic rush: extract', 'explore');
+    const home = stepToward(ctx, view, nearestGate.x, nearestGate.y, `Carry ${carried} out`, 'relic rush: extract', 'explore');
+    if (home) return home;
+    // the gate is public but the way to it may not be mapped yet: push into the dark on the gate's side rather than
+    // dropping back to wandering with the treasure (a floor where the gate sat behind unexplored rooms carried 0 out)
+    const toward = frontierGoal(view, hero.x, hero.y, (x, y) => 2 * chebyshev(x, y, nearestGate.x, nearestGate.y));
+    if (toward) {
+      const step = stepToward(ctx, view, toward.x, toward.y, `Find the way out with ${carried}`, 'relic rush: scout to gate', 'explore');
+      if (step) return step;
+    }
   }
   if (near.length > 0) return null;
   // a rival in sight carrying a prize is worth intercepting (skilled bots only)
