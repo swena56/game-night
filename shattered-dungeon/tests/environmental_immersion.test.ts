@@ -97,6 +97,24 @@ describe('room purposes (storerooms, flooded chambers, shrines, guard posts, col
     expect(built.insts.length).toBeLessThan(30);
     for (const d of built.insts) expect(d.inst).toBeInstanceOf(THREE.InstancedMesh);
   });
+
+  it('assigns non-plain themes to special rooms (shop, alchemy, library, garden, exit, puzzle_vault, boss)', () => {
+    let id = 0;
+    const floor = generateSewerFloor(5, hashSeed('THEMES-special'), 'normal', () => `e${id++}`);
+    const specialKinds = ['shop', 'alchemy', 'library', 'garden', 'exit', 'puzzle_vault', 'boss'] as const;
+    floor.rooms = specialKinds.map((kind, i) => ({
+      id: i,
+      x: 2 + i * 4,
+      y: 2,
+      w: 4,
+      h: 4,
+      kind,
+    }));
+    const themes = assignRoomThemes(floor);
+    for (const r of floor.rooms) {
+      expect(themes.get(r.id)).not.toBe('plain');
+    }
+  });
 });
 
 describe('environmental audio', () => {

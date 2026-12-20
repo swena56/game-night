@@ -94,10 +94,17 @@ function seedNum(floor: DungeonFloor): number {
 /** Special rooms whose purpose is already known: a hoard is kept in a storeroom, a barricade was a guard post. */
 const SPECIAL: Partial<Record<RoomRect['kind'], RoomTheme>> = {
   treasure: 'storage',
+  shop: 'storage',
   barricade_vault: 'guardpost',
   chasm_vault: 'collapsed',
   secret: 'burial',
+  puzzle_vault: 'burial',
   elite_sanctum: 'shrine',
+  alchemy: 'shrine',
+  library: 'shrine',
+  exit: 'shrine',
+  boss: 'shrine',
+  garden: 'flooded',
 };
 
 /** Phase 4 room archetypes → the dressing that sells them (grand halls and caverns keep the regional mix). */
@@ -589,6 +596,8 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
   const emitters: ThemeEmitter[] = [];
   const mist: ThemeBuild['mist'] = [];
   const magic = MAGIC_HEX[region] ?? 0xb8c4ff;
+  const ambushRooms = new Set((floor.ambushes ?? []).map((a) => a.roomId));
+  const encounterByRoom = new Map((floor.encounters ?? []).map((e) => [e.roomId, e.id]));
 
   const wallAt = new Map<number, number>();
   walls.forEach((w, i) => wallAt.set(w.y * W + w.x, i));
@@ -791,6 +800,77 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
       }
       default:
         break;
+    }
+
+    // Visual tells for ambush rooms and set-piece encounters
+    if (ambushRooms.has(r.id)) {
+      let placed = 0;
+      for (const s of pick(0.35, 930)) {
+        if (placed >= 2) break;
+        if (!take(s)) continue;
+        use(s, false);
+        if (placed % 2 === 0) urnsAndBones(kit, R(s, 91));
+        else rubbleHeap(kit, R(s, 92), emitters);
+        placed++;
+      }
+    }
+    const encId = encounterByRoom.get(r.id);
+    if (encId) {
+      for (const s of pick(0.5, 940)) {
+        if (!take(s)) continue;
+        use(s, false);
+        if (encId === 'shield_wall' || encId === 'war_band' || encId === 'stone_guard') {
+          weaponRack(kit, R(s, 93));
+        } else if (encId === 'crypt_court' || encId === 'ember_choir') {
+          candles(kit, R(s, 94), glows);
+        } else {
+          urnsAndBones(kit, R(s, 95));
+        }
+        break;
+      }
+    }
+    if (r.kind === 'puzzle_vault') {
+      for (const p of floor.puzzles ?? []) {
+        if (p.roomId !== r.id) continue;
+        const pts: [number | undefined, number | undefined][] = [
+          [p.leverX, p.leverY],
+          [p.plateX, p.plateY],
+          [p.gateX, p.gateY],
+        ];
+        for (const [px, py] of pts) {
+          if (px === undefined || py === undefined || px < 0 || py < 0 || px >= W || py >= H) continue;
+          emitters.push({ kind: 'magic', x: px, y: 0.35, z: py, idx: py * W + px, color: magic });
+        }
+      }
+    }
+  }
+
+  // Corridor landmarks: sparse wall-anchored accents along hallways (never near doorways or busy tiles)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const idx = y * W + x;
+      const cell = floor.tiles[idx];
+      if (!cell || cell.roomId !== -1 || !GROUND.has(cell.type) || busy.has(idx) || nearDoor(x, y)) continue;
+      if (hash(x, y, seed, 811) >= 0.08) continue;
+      for (const [dx, dy] of DIRS) {
+        if (!isWall(x + dx, y + dy)) continue;
+        const wall = wallAt.get((y + dy) * W + (x + dx));
+        if (wall === undefined) continue;
+        const R: Rand = (k) => hash(x * 13 + dx + 7, y * 17 + dy + 11, seed + 813, k);
+        const roll = hash(x, y, seed, 812);
+        kit.at(x, y, dx, dy, idx, [wall]);
+        if ((region === 'sewers' || region === 'prison') && roll < 0.5) {
+          drainage(kit, R);
+        } else if (region === 'caves' && roll < 0.5) {
+          mineral(kit, R);
+        } else if ((region === 'metropolis' || region === 'halls') && roll < 0.35) {
+          candles(kit, R, glows);
+        } else {
+          const wh = walls[wall]?.h ?? 1.1;
+          pilaster(kit, Math.min(1.08, wh));
+        }
+        break;
+      }
     }
   }
 

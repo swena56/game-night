@@ -372,9 +372,15 @@ function generateBossFloor(
   }
 
   if (region === 'sewers') {
-    for (const [gx, gy] of [[8, 12], [8, 16], [18, 12], [18, 16]]) {
+    for (const [gx, gy] of [[8, 12], [8, 16], [18, 12], [18, 16], [11, 5], [15, 5]]) {
       if (tiles[gy * width + gx].type === TileType.Floor) {
-        setTile(tiles, width, gx, gy, TileType.HighGrass, arena.id);
+        setTile(tiles, width, gx, gy, gy === 5 ? TileType.Grass : TileType.HighGrass, gy === 5 ? entRoom.id : arena.id);
+      }
+    }
+  } else if (region === 'caves') {
+    for (const [cx, cy] of [[6, 10], [20, 10], [6, 18], [20, 18]]) {
+      if (tiles[cy * width + cx].type === TileType.Floor) {
+        setTile(tiles, width, cx, cy, TileType.Crystal, arena.id);
       }
     }
   }
@@ -759,6 +765,26 @@ function generateStandardFloor(
     if (bestScore < 1.25) break;
     const [best] = pairScores.splice(bestIndex, 1);
     edges.push([best.a, best.b]);
+  }
+
+  // Ensure the entrance and exit rooms aren't degree-1 dead-end spurs when another non-leaf room is nearby.
+  for (const anchor of [0, exitIdx]) {
+    const deg = edges.filter(([u, v]) => u === anchor || v === anchor).length;
+    if (deg >= 2) continue;
+    const ca = roomCenter(rooms[anchor]);
+    let bestPeer = -1;
+    let bestDist = 22;
+    for (const r of loopCandidates) {
+      if (r.id === anchor) continue;
+      if (edges.some(([u, v]) => (u === anchor && v === r.id) || (u === r.id && v === anchor))) continue;
+      const cb = roomCenter(r);
+      const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPeer = r.id;
+      }
+    }
+    if (bestPeer >= 0) edges.push([anchor, bestPeer]);
   }
 
   // Carve winding room-avoiding corridors via weighted Dijkstra (#2576)
@@ -1248,11 +1274,15 @@ function generateStandardFloor(
   const unlockedReachable = collectReachable(tiles, width, height, entrance.x, entrance.y, false);
   const openTiles = unlockedReachable.filter((pt) => {
     const cell = tiles[pt.y * width + pt.x];
+    const kind = cell.roomId >= 0 ? rooms[cell.roomId].kind : undefined;
     return (
       cell.type === TileType.Floor &&
       cell.roomId >= 0 &&
-      rooms[cell.roomId].kind !== 'shop' &&
-      rooms[cell.roomId].kind !== 'puzzle_vault' &&
+      kind !== 'shop' &&
+      kind !== 'puzzle_vault' &&
+      kind !== 'cursed_vault' &&
+      kind !== 'timed_arena' &&
+      kind !== 'elite_sanctum' &&
       !(pt.x === entrance.x && pt.y === entrance.y) &&
       !(pt.x === exit.x && pt.y === exit.y)
     );
