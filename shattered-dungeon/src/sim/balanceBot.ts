@@ -369,8 +369,13 @@ export function runBotGame(seed: string, heroClass: HeroClass, difficulty: 'norm
         const cloak = hero.inventory.find((i) => i.templateId === 'cloak_of_shadows' && (i.charges ?? 0) > 0);
         if (cloak && use(cloak)) continue;
       }
+      // A wand zap or a throw ends invisibility (engine zapWand, combat resolveHeroAttack). The careful bot used to
+      // cloak and then zap on the next turn, so the Nightblade spent its mantle charges without ever landing the
+      // surprise strike they exist for and went into late fights with none left (1-2 wins in 20, 2026-12-20 traces).
+      // Under the mantle, hold ranged attacks and close for the dagger blow (3. fight).
+      const cloaked = hero.statuses.some((st) => st.kind === 'invisibility' && st.source === 'cloak');
       const los = hasLineOfSight(floor, hero.x, hero.y, near.x, near.y);
-      if (los && dist <= 6) {
+      if (los && dist <= 6 && !cloaked) {
         const wands = [
           ...hero.inventory.filter((i) => (i.category === 'wand' || i.templateId === 'mages_staff') && (i.charges ?? 0) > 0),
           ...(hero.equipment.weapon?.templateId === 'mages_staff' && (hero.equipment.weapon.charges ?? 0) > 0 ? [hero.equipment.weapon] : []),

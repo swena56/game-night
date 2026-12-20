@@ -2273,7 +2273,10 @@ export function createSpringMesh(used: boolean): THREE.Group {
     })
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.y = 0.27;
+  // #2777: the bowl's top cap is at 0.17 + 0.2 / 2 = 0.27; water at the same height z-fought and flickered.
+  // 0.29 is clear of the cap and still inside the rim (torus 0.26 ± 0.07).
+  water.position.y = 0.29;
+  water.renderOrder = 1;
   g.add(water);
   if (!used) {
     const halo = new THREE.Mesh(

@@ -1,5 +1,25 @@
 # Torchworn balance report (polish plan phase 6)
 
+## 2026-12-20: why the Rogue fell to 1–2 wins in 20
+
+Careful bot, normal, seeds `BAL-normal-rogue-0…19`, on HEAD dfcdbcd: **2/20** wins. Five of the 18 deaths were to the
+Gilded Husk on floors 16–20. Traces of three of those deaths all show the same thing. The bot activates the Smokeweave
+Mantle when a foe comes within 2 tiles (the careful policy's cloak rule), then zaps a wand on its next turn because
+the ranged step comes before the melee step. A zap or a throw ends invisibility. So the mantle never bought a surprise
+blow, the bot cloaked again (1/5 → 0/5 charges), and it reached the region 4–5 fights with no charges left. Round 2 made
+regular foes from floor 16 hit harder, and the class had nothing left to answer that with.
+
+Fix (bot only, no rule change): under the mantle, the careful bot and the co-op bot hold wands and throws and close in
+for the dagger surprise strike. Only the Rogue carries the mantle, so the Warrior/Mage band seeds are unchanged.
+
+| Build | Rogue wins | Gilded Husk deaths | Median deepest floor |
+|---|---:|---:|---:|
+| dfcdbcd | 2/20 | 5 | 20.5 |
+| cloaked bot closes for the blow | **4/20** | 0 | 21.5 |
+
+The Rogue now dies mostly in region 5, like the other classes. Round 1's baseline was 6/20; twenty runs swing by
+about ±3 wins, so the rest of the gap is not established. Reproduce with `runBotGame('BAL-normal-rogue-<i>', 'rogue', 'normal')`.
+
 ## Gameplay audit: food and competitive frost
 
 Food healing modifiers now apply to Honeyed Herb Stew, Delver's Pie and Spiced Meat Pie, including Thin Oil, Ember Mend and Thorned Vow. Grave Salt still prevents food healing. Competitive frost bursts now affect rivals and honor the friendly-fire setting for teammates; ordinary co-op targeting is unchanged.

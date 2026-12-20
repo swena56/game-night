@@ -1781,7 +1781,9 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       rangedOrder.splice(rangedOrder.indexOf(focus), 1);
       rangedOrder.unshift(focus);
     }
-    for (const target of rangedOrder) {
+    // a zap or throw ends the Smokeweave Mantle: under it, close for the surprise blow instead (as the solo bot does)
+    const mantled = hero.statuses.some((st) => st.kind === 'invisibility' && st.source === 'cloak');
+    for (const target of mantled ? [] : rangedOrder) {
       const dist = chebyshev(hero.x, hero.y, target.x, target.y);
       if (dist > 7 || !hasClearLOS(floor, hero.x, hero.y, target.x, target.y)) continue;
       if (defendPt && chebyshev(target.x, target.y, defendPt.x, defendPt.y) > 6) continue;
