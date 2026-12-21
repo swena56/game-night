@@ -108,7 +108,7 @@ class ShatteredDungeon(Game):
         "run_length": ("Run length", [
             ("short", "⚡ Short Run (10 floors · 3 bosses · ~20–30 min)"),
             ("medium", "🌗 Medium Run (15 floors · 3 regions · ~35–45 min)"),
-            ("full", "🏔️ Full Descent (25 floors · 5 bosses · ~55–75 min)"),
+            ("full", "🏔️ Full Descent (The complete expedition · ~55–75 min)"),
             ("rush", "⚔️ Boss Rush (5 bosses back to back · draft between · ~10–15 min)"),
         ], "full"),
         "mode": ("Run mode", [

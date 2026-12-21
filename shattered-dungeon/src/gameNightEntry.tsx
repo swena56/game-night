@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { ShatteredApp } from './ui/App';
 import { CrashGuard } from './ui/CrashGuard';
 import { installDevDiagnostics } from './devDiagnostics';
+import { loadPrefs, shouldShowConventionalDepth } from './save/storage';
 const diagnosticHost = window.location.hostname;
 const localDiagnostics = /^(localhost|127\.0\.0\.1|\[?::1\]?|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test(diagnosticHost) || /\.(local|lan)$/.test(diagnosticHost);
 if (window.location.port === '8000' && localDiagnostics) {
@@ -97,7 +98,8 @@ function registerGameNightUI() {
       const depth = myProg?.depth ?? 1;
       const maxD = sh?.maxDepth === 10 || sh?.maxDepth === 15 ? sh.maxDepth : 25;
       const seed = sh?.seed ?? '';
-      return `⚔️ Floor ${depth}/${maxD}${seed ? ` · ${seed}` : ''}`;
+      const showMax = shouldShowConventionalDepth(loadPrefs());
+      return `⚔️ Floor ${depth}${showMax ? `/${maxD}` : ''}${seed ? ` · ${seed}` : ''}`;
     },
     mount(main: HTMLElement) {
       main.innerHTML = '';

@@ -4,7 +4,7 @@ import { CODEX_BOSSES } from '../core/codexDiscoveries';
 import { RENDER_DELAY, renderOilFor } from '../core/hunger';
 import { copySeed, normalizeSeed } from './copySeed';
 import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
-import { journalFindings, loadHearth, loadJournal, saveHearth } from '../save/storage';
+import { hasCompletedFullExpedition, journalFindings, loadExpeditionJournal, loadHearth, loadJournal, saveHearth } from '../save/storage';
 import { QUEST_VOICES, npcRemark } from '../core/npcVoices';
 import { JOURNAL_ENTRIES } from '../core/worldLore';
 import { Sigil, WorldJournal } from './WorldUi';
@@ -2099,6 +2099,7 @@ export const HeroSelectModal: React.FC<{
   const [rushOn, setRushOn] = useState(false);
   const [seedText, setSeedText] = useState('');
   const maxUnlockedAsc = loadUnlockedAscension();
+  const expeditionDone = hasCompletedFullExpedition();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
   const unlockedMeta = META_UNLOCKS.filter((m) => achievements.includes(m.requiresAchievement));
@@ -2179,7 +2180,7 @@ export const HeroSelectModal: React.FC<{
                     🌗 Medium · 15F
                   </button>
                   <button className={`spd-btn ${!rushOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 25} onClick={() => { setRushOn(false); setSelectedDepth(25); }}>
-                    🏔️ Full · 25F
+                    {expeditionDone ? '🏔️ Full · 25F' : '🏔️ Full Descent'}
                   </button>
                   <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => setRushOn(true)}>
                     <UiIcon name="sword" size={14} /> Boss Rush
@@ -2187,12 +2188,16 @@ export const HeroSelectModal: React.FC<{
                 </div>
                 <div className="spd-hint-line">
                   {rushOn
-                    ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
+                    ? (expeditionDone
+                      ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
+                      : 'Consecutive guardians, picking 1 of 3 items before each (~10–15 min).')
                     : selectedDepth === 10
                       ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
                       : selectedDepth === 15
                         ? '3 regions, a boss every 5th floor, ~35–45 min, +15% XP; the Crown waits on Floor 15.'
-                      : '5 regions, a boss every 5th floor, ~55–75 min.'}
+                      : expeditionDone
+                        ? '5 regions, a boss every 5th floor, ~55–75 min.'
+                        : 'Descend into the unknown depths until the expedition reaches its end (~55–75 min).'}
                 </div>
               </div>
               <div className="spd-inspect-box">
@@ -2360,6 +2365,8 @@ export const JournalModal: React.FC<{
   const collectedLore = loadCollectedLore();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
+  const expeditionDone = hasCompletedFullExpedition();
+  const expeditionJournal = loadExpeditionJournal();
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -2424,7 +2431,9 @@ export const JournalModal: React.FC<{
             <strong>Legendary artifacts</strong>
             {LEGENDARIES.map((l) => {
               const seen = codex.legendaries.includes(l.id);
-              const where = 'boss' in l.source ? `Trophy of ${ENEMY_TEMPLATES[l.source.boss as EnemyKind]?.name ?? l.source.boss}` : `Hidden reliquary, ${REGION_META[l.source.chamber]?.name ?? l.source.chamber}`;
+              const where = seen
+                ? ('boss' in l.source ? `Trophy of ${ENEMY_TEMPLATES[l.source.boss as EnemyKind]?.name ?? l.source.boss}` : `Hidden reliquary, ${REGION_META[l.source.chamber]?.name ?? l.source.chamber}`)
+                : 'Undiscovered relic';
               return (
                 <div key={l.id} className="spd-inspect-box" style={{ marginTop: 0, borderColor: seen ? l.color : undefined }}>
                   <strong>{seen ? `${l.icon} ${l.name}` : '★ ???'}</strong> <span className="spd-hint-line">{where}</span>
@@ -2462,6 +2471,14 @@ export const JournalModal: React.FC<{
 
         {tab === 'stats' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="spd-inspect-box" style={{ marginTop: 0 }} data-testid="expedition-journal-summary">
+              <strong>Expedition Journal</strong>
+              <div className="spd-hint-line">
+                {expeditionJournal.completedExpedition && expeditionJournal.discoveredMaxDepth != null
+                  ? `Expedition completed — charted depth: Floor ${expeditionJournal.discoveredMaxDepth}.`
+                  : `Deepest reached: Floor ${expeditionJournal.deepestReached}. The dungeon's true bottom remains uncharted.`}
+              </div>
+            </div>
             <div className="spd-summary-grid">
               <div className="spd-summary-stat"><span>Runs</span><strong>{lifetime.runs}</strong></div>
               <div className="spd-summary-stat"><span>Wins</span><strong>{lifetime.wins}</strong></div>
@@ -2510,7 +2527,7 @@ export const JournalModal: React.FC<{
           </div>
         )}
 
-        {tab === 'lore' && <WorldJournal collectedLore={collectedLore} />}
+        {tab === 'lore' && <WorldJournal collectedLore={collectedLore} visitedRegions={engine.state.visitedRegions} />}
 
         {tab === 'daily' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -2547,14 +2564,15 @@ export const JournalModal: React.FC<{
           <div className="spd-inv-grid">
             {ACHIEVEMENTS.map((a) => {
               const done = achievements.includes(a.id);
+              const hidden = Boolean(a.spoiler) && !done && !expeditionDone;
               return (
                 <div
                   key={a.id}
                   className="spd-item-tile"
                   style={{ opacity: done ? 1 : 0.45, borderColor: done ? '#facc15' : undefined }}
                 >
-                  <strong>{a.icon} {a.name}</strong>
-                  <span className="spd-hint-line">{a.desc}</span>
+                  <strong>{hidden ? '🔒 Undiscovered Deed' : `${a.icon} ${a.name}`}</strong>
+                  <span className="spd-hint-line">{hidden ? 'Continue descending to uncover this deed.' : a.desc}</span>
                 </div>
               );
             })}
@@ -2802,6 +2820,12 @@ export const SettingsModal: React.FC<{
             <input type="checkbox" checked={prefs.contextTips !== false} onChange={(e) => set('contextTips', e.target.checked)} />
             Show tips the first time something new appears (potions, traps, shrines…)
           </label>
+          {hasCompletedFullExpedition() && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
+              <input type="checkbox" checked={Boolean(prefs.showConventionalDepth)} onChange={(e) => set('showConventionalDepth', e.target.checked)} />
+              Show conventional depth indicators (Floor X/25)
+            </label>
+          )}
           <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             Brightness ({Math.round((prefs.brightness ?? 1) * 100)}%)
             <input type="range" min={0.7} max={1.4} step={0.05} value={prefs.brightness ?? 1} onChange={(e) => set('brightness', parseFloat(e.target.value))} style={{ width: '100%' }} />

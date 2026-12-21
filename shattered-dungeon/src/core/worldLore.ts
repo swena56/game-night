@@ -337,3 +337,30 @@ export function mysteryProgress(m: MysteryDef, found: ReadonlySet<string>): { ha
   const have = m.clues.filter((c) => found.has(c)).length;
   return { have, solved: have >= m.need || (!!m.solvedBy && found.has(m.solvedBy)) };
 }
+
+/** Atmospheric subtitles for entering a region (replaces conventional "Region X of 5" numbering). */
+export const REGION_ARRIVAL_SUBTITLE: Record<RegionId, string> = {
+  sewers: 'Where the lamps first failed',
+  prison: 'The wardens’ silent watch',
+  caves: 'Living stone and deep crystal',
+  metropolis: 'A gilded court in ash',
+  halls: 'Where the warmth begins',
+};
+
+const APPROACH_CUES: Record<number, string> = {
+  18: 'The air carries a dry, mineral warmth from below, as if a great furnace sleeps beneath the flagstones.',
+  19: 'Fine grey ash settles in the mortar between the gilded tiles. The stairs ahead are worn smooth by feet that never climbed back up.',
+  21: 'The stone here is no longer quarried—it is fused and blackened, pulsing with a faint, rhythmic heat.',
+  22: 'A low tremor passes through the floor at long, steady intervals, like the slow breathing of something immense.',
+  23: 'The Choir’s chalk marks grow frantic here, broken mid-stroke. Ahead, the dark itself feels thin and taut.',
+  24: 'Every draft rises from directly beneath your boots, hot with ash and old ember-light. The descent is nearly spent.',
+};
+
+/**
+ * Narrative cues as an expedition approaches and enters the final region, suggesting the end is near
+ * without ever revealing the exact final floor number.
+ */
+export function approachCue(depth: number, maxDepth: number): string | null {
+  if (maxDepth < 20) return null;
+  return APPROACH_CUES[depth] ?? null;
+}

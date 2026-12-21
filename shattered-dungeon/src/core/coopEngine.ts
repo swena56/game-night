@@ -17,7 +17,7 @@ import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, 
 import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
-import { NPC_ENTRY } from './worldLore';
+import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
@@ -3684,6 +3684,10 @@ export class CoopEngine {
       this.recomputeAllFOV();
       const rMeta = REGION_META[getRegionForDepth(nextDepth)];
       this.addLog(`⬇️ The party descended to ${rMeta.name} — Floor ${nextDepth}.`, 'system');
+      if (freshFloor) {
+        const cue = approachCue(nextDepth, this.state.settings.maxDepth);
+        if (cue) this.addLog(cue, 'info');
+      }
       const forkLine = describeForks(nextFloor.descents ?? []);
       if (forkLine) this.addLog(forkLine, 'info');
       this.onNewFloor(nextFloor, freshFloor);
@@ -3691,7 +3695,7 @@ export class CoopEngine {
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
       // the first floor of a new region: everyone sees its title (world building, as in solo)
       if (freshFloor && !this.state.match && getRegionForDepth(nextDepth) !== getRegionForDepth(nextDepth - 1)) {
-        this.events.emit({ type: 'region_enter', region: getRegionForDepth(nextDepth), depth: nextDepth, title: `${rMeta.name} — Floor ${nextDepth}`, subtitle: `Region ${Math.ceil(nextDepth / 5)} of 5`, chapter: true });
+        this.events.emit({ type: 'region_enter', region: getRegionForDepth(nextDepth), depth: nextDepth, title: `${rMeta.name} — Floor ${nextDepth}`, subtitle: REGION_ARRIVAL_SUBTITLE[getRegionForDepth(nextDepth)], chapter: true });
       }
     } else {
       if (floor.depth <= 1) {
@@ -4209,7 +4213,7 @@ export class CoopEngine {
     this.initSchedulerForFloor(f);
     this.recomputeAllFOV();
     this.updateTurnMode();
-    this.addLog(`⚔️ Boss ${stage + 1} of 5: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
+    this.addLog(`⚔️ Boss Trial ${stage + 1}: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
     this.events.emit({ type: 'floor_changed', depth });
     this.events.emit({ type: 'state_updated' });
   }

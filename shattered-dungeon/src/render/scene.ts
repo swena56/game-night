@@ -2956,10 +2956,19 @@ export class DungeonRenderer {
       this.textures = createRegionTextures(floor.region);
       this.builtRegion = floor.region;
     }
-    this.scene.background = new THREE.Color(regionMeta.bgHex);
-    this.scene.fog = new THREE.Fog(regionMeta.fogHex, 38, 62);
+    const approachGlow = floor.depth >= 18 ? Math.min(1, (floor.depth - 17) / 8) : 0;
+    const bgCol = new THREE.Color(regionMeta.bgHex);
+    const fogCol = new THREE.Color(regionMeta.fogHex);
+    if (approachGlow > 0) {
+      const emberTint = new THREE.Color(0x26100c);
+      bgCol.lerp(emberTint, approachGlow * 0.35);
+      fogCol.lerp(emberTint, approachGlow * 0.4);
+    }
+    this.scene.background = bgCol;
+    this.scene.fog = new THREE.Fog(fogCol.getHex(), 38, 62);
     this.hemiLight.color.setHex(regionMeta.ambientSky);
     this.hemiLight.groundColor.setHex(regionMeta.ambientGround);
+    if (approachGlow > 0) this.hemiLight.groundColor.lerp(new THREE.Color(0x522214), approachGlow * 0.35);
     this.dirLight.color.setHex(regionMeta.dirHex);
     const rimHexByRegion: Record<RegionId, number> = {
       sewers: 0x8e9cab,
@@ -5445,11 +5454,12 @@ export class DungeonRenderer {
       metropolis: 0xe2cc94,
       halls: 0x9a948e,
     };
+    const lateEmber = this.builtDepth >= 21 ? 0xd98a64 : this.builtDepth >= 18 ? 0xe0b47c : undefined;
     this.regionMote = {
       region: this.builtRegion,
-      color: regionCol[this.builtRegion] ?? 0xc4c2ba,
+      color: lateEmber ?? (regionCol[this.builtRegion] ?? 0xc4c2ba),
       size: 0.034,
-      alpha: this.builtRegion === 'halls' ? 0.28 : this.builtRegion === 'metropolis' ? 0.26 : 0.18,
+      alpha: this.builtRegion === 'halls' ? 0.28 + Math.min(0.12, Math.max(0, this.builtDepth - 20) * 0.03) : this.builtRegion === 'metropolis' ? 0.26 : 0.18,
     };
     for (let i = 0; i < desired; i++) {
       this.regionParticles.push({

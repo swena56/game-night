@@ -302,7 +302,8 @@ export class DungeonAudio {
     }
   }
 
-  public setRegion(region: RegionId): void {
+  public setRegion(region: RegionId, depth?: number): void {
+    if (typeof depth === 'number') this.floorDepth = depth;
     if (this.region === region) return;
     this.region = region;
     this.musicStep = 0;
@@ -1190,6 +1191,7 @@ export class DungeonAudio {
   private crackleTimer: number | null = null;
   private recentCues: string[] = [];
   private cueCooldown = new Map<string, number>();
+  private floorDepth = 1;
 
   /** The renderer's picture of the hero's surroundings: drives crackle, echo, wind and which distant sounds fit. */
   public setSurroundings(f: AmbientSurroundings): void {
@@ -1478,14 +1480,14 @@ export class DungeonAudio {
       ['knock', 0.3 + depth * 0.15, 45],
       ['creak', f.theme === 'storage' || f.theme === 'guardpost' ? 1.2 : 0.5, 20],
       ['water', f.water > 0.1 || f.theme === 'flooded' || this.region === 'sewers' ? 1.4 : 0.2, 12],
-      ['whisper', depth >= 2 ? 0.2 + depth * 0.12 : f.theme === 'burial' || f.theme === 'shrine' ? 0.25 : 0, 90],
+      ['whisper', depth >= 2 ? 0.2 + depth * 0.12 + (this.floorDepth >= 21 ? 0.25 : 0) : f.theme === 'burial' || f.theme === 'shrine' ? 0.25 : 0, 90],
       ['stones', f.theme === 'collapsed' ? 1.5 : 0.4, 18],
       // each region's own far-off sounds: chains in the Gaol, crystal ringing in the Warren, a bell in the Underhold,
-      // the deep rumble of the Sanctum
+      // the deep rumble of the Sanctum (intensifying as the expedition nears the end)
       ['chains', this.region === 'prison' ? 1.3 : 0, 22],
       ['crystal', this.region === 'caves' ? 1.2 : 0, 20],
       ['farbell', this.region === 'metropolis' ? 0.7 : 0, 60],
-      ['rumble', this.region === 'halls' ? 1.1 : 0, 25],
+      ['rumble', this.region === 'halls' ? 1.1 + Math.max(0, this.floorDepth - 21) * 0.18 : this.region === 'metropolis' && this.floorDepth >= 18 ? 0.55 : 0, 25],
     ];
     const now = ctx.currentTime;
     const pool = options.filter(([n, w, cd]) => w > 0 && !this.recentCues.includes(n) && (this.cueCooldown.get(n) ?? 0) <= now - cd);

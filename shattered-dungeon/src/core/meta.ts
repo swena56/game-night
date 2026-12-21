@@ -11,17 +11,19 @@ export interface AchievementDef {
   icon: string;
   name: string;
   desc: string;
+  /** True when the name or description reveals later regions, bosses, or the dungeon's end. */
+  spoiler?: boolean;
 }
 
 export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'first_blood', icon: '🩸', name: 'First Blood', desc: 'Defeat your first dungeon monster.' },
   { id: 'hoarder', icon: '💰', name: 'Dungeon Hoarder', desc: 'Carry 500 or more gold in a single run.' },
-  { id: 'mire_slayer', icon: '🟢', name: 'Cistern Conqueror', desc: 'Defeat the Mire Sovereign on Floor 5.' },
-  { id: 'gaol_slayer', icon: '⛓️', name: 'Gaol Breaker', desc: 'Defeat Vex, Razor Phantom on Floor 10.' },
-  { id: 'colossus_slayer', icon: '💎', name: 'Machine Breaker', desc: 'Defeat the Ironclad Colossus on Floor 15.' },
-  { id: 'king_slayer', icon: '👑', name: 'Regicide', desc: 'Defeat Sovereign Auric on Floor 20.' },
-  { id: 'heart_slayer', icon: '👁️', name: 'God Slayer', desc: 'Defeat Vaelor and claim the Crown of the Shattered Heart.' },
-  { id: 'true_ascender', icon: '🌟', name: 'True Ascender', desc: 'Ascend back to Floor 1 with the Crown of the Shattered Heart.' },
+  { id: 'mire_slayer', icon: '🟢', name: 'Cistern Conqueror', desc: 'Defeat the Mire Sovereign on Floor 5.', spoiler: true },
+  { id: 'gaol_slayer', icon: '⛓️', name: 'Gaol Breaker', desc: 'Defeat Vex, Razor Phantom on Floor 10.', spoiler: true },
+  { id: 'colossus_slayer', icon: '💎', name: 'Machine Breaker', desc: 'Defeat the Ironclad Colossus on Floor 15.', spoiler: true },
+  { id: 'king_slayer', icon: '👑', name: 'Regicide', desc: 'Defeat Sovereign Auric on Floor 20.', spoiler: true },
+  { id: 'heart_slayer', icon: '👁️', name: 'God Slayer', desc: 'Defeat Vaelor and claim the Crown of the Shattered Heart.', spoiler: true },
+  { id: 'true_ascender', icon: '🌟', name: 'True Ascender', desc: 'Ascend back to Floor 1 with the Crown of the Shattered Heart.', spoiler: true },
   { id: 'win_warrior', icon: '🛡️', name: 'Vanguard Victor', desc: 'Win a run as the Vanguard.' },
   { id: 'win_mage', icon: '🔮', name: 'Runecaster Victor', desc: 'Win a run as the Runecaster.' },
   { id: 'win_rogue', icon: '🗡️', name: 'Nightblade Victor', desc: 'Win a run as the Nightblade.' },
@@ -29,8 +31,8 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'win_duelist', icon: '⚔️', name: 'Bladedancer Victor', desc: 'Win a run as the Bladedancer.' },
   { id: 'win_cleric', icon: '✨', name: 'Lampbearer Victor', desc: 'Win a run as the Lampbearer.' },
   { id: 'daily_win', icon: '📅', name: 'Daily Champion', desc: 'Win a Daily run.' },
-  { id: 'rush_champion', icon: '🔥', name: 'Rush Champion', desc: 'Beat all five bosses in Boss Rush.' },
-  { id: 'endless_30', icon: '🌀', name: 'Into the Endless', desc: 'Reach Floor 30 in the Endless Depths.' },
+  { id: 'rush_champion', icon: '🔥', name: 'Rush Champion', desc: 'Beat all five bosses in Boss Rush.', spoiler: true },
+  { id: 'endless_30', icon: '🌀', name: 'Into the Endless', desc: 'Reach Floor 30 in the Endless Depths.', spoiler: true },
   { id: 'heroic_win', icon: '🏆', name: 'Heroic Deed', desc: 'Win a Heroic run.' },
   { id: 'short_win', icon: '⚡', name: 'Sprinter', desc: 'Win a Short Run.' },
   { id: 'challenger', icon: '🎯', name: 'Challenger', desc: 'Win with at least one challenge on.' },
@@ -40,7 +42,7 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'teetotal_win', icon: '🚱', name: 'Teetotaller', desc: 'Win without drinking a single potion.' },
   { id: 'pure_win', icon: '📜', name: 'Unforged', desc: 'Win without reading a Scroll of Upgrade.' },
   { id: 'speedrunner', icon: '⏱️', name: 'Swift Descent', desc: 'Win a full run in under 15,000 turns.' },
-  { id: 'deep_10', icon: '🪜', name: 'Halfway Down', desc: 'Reach Floor 10.' },
+  { id: 'deep_10', icon: '🪜', name: 'Into the Deep', desc: 'Reach Floor 10.' },
   { id: 'deep_20', icon: '🕳️', name: 'The Deep Places', desc: 'Reach Floor 20.' },
   { id: 'level_15', icon: '⭐', name: 'Seasoned', desc: 'Reach hero level 15.' },
   { id: 'slayer_100', icon: '☠️', name: 'Centurion', desc: 'Slay 100 monsters in one run.' },
@@ -53,8 +55,8 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'relic_bearer', icon: '★', name: 'Relic Bearer', desc: 'Carry a legendary artifact.' },
   { id: 'reliquarian', icon: '🏺', name: 'Reliquarian', desc: 'Carry three legendary artifacts at once.' },
   { id: 'lairbreaker', icon: '🦴', name: 'Lairbreaker', desc: 'Defeat a regional terror in its lair.' },
-  { id: 'lamplighter', icon: '🕯️', name: 'The Avenues Lit', desc: "Relight the Court Lamplighter's lamps." },
-  { id: 'last_verse', icon: '📖', name: 'The Last Verse', desc: "Gather the Ember Scribe's torn hymn pages." },
+  { id: 'lamplighter', icon: '🕯️', name: 'The Avenues Lit', desc: "Relight the Court Lamplighter's lamps.", spoiler: true },
+  { id: 'last_verse', icon: '📖', name: 'The Last Verse', desc: "Gather the Ember Scribe's torn hymn pages.", spoiler: true },
   { id: 'silent_win', icon: '🔕', name: 'Alone in the Dark', desc: 'Win under the Silent Depths omen.' },
   { id: 'iron_win', icon: '⛓️', name: 'Ironbound', desc: 'Win an Iron Expedition.' },
   { id: 'forgotten_win', icon: '🌫️', name: 'Unremembered', desc: 'Win under The Forgotten omen.' },

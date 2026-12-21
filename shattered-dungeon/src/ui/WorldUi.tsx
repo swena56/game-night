@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { ENEMY_TEMPLATES, LORE_PAGES, REGION_META } from '../core/content';
 import type { EnemyKind, RegionId } from '../core/types';
 import { JOURNAL_ENTRIES, MYSTERIES, REGION_EPIGRAPHS, SIGILS, mysteryProgress, type JournalKind, type SigilId } from '../core/worldLore';
-import { journalFindings } from '../save/storage';
+import { hasCompletedFullExpedition, journalFindings, loadExpeditionJournal } from '../save/storage';
 
 const SIGIL_COLOR: Record<SigilId, string> = {
   wick: '#e7b45a',
@@ -104,8 +104,18 @@ function linkLabel(link: string, found: Set<string>): string | null {
  * The world part of the journal: open mysteries first (with how many of their threads are in hand), then what has
  * been found, by kind and region. Unfound entries show only where to look, so the page invites without spoiling.
  */
-export const WorldJournal: React.FC<{ collectedLore: string[] }> = ({ collectedLore }) => {
+export const WorldJournal: React.FC<{ collectedLore: string[]; visitedRegions?: readonly RegionId[] }> = ({ collectedLore, visitedRegions = [] }) => {
   const found = useMemo(() => journalFindings(), []);
+  const discoveredSet = useMemo(() => {
+    const j = loadExpeditionJournal();
+    return new Set<RegionId>([...j.discoveredRegions, ...visitedRegions, 'sewers']);
+  }, [visitedRegions]);
+  const allRevealed = hasCompletedFullExpedition();
+  const visibleRegions = useMemo(
+    () => (allRevealed ? REGIONS : REGIONS.filter((r) => discoveredSet.has(r))),
+    [allRevealed, discoveredSet]
+  );
+  const hasUncharted = visibleRegions.length < REGIONS.length;
   const [section, setSection] = useState<'mysteries' | JournalKind | 'pages'>('mysteries');
   const count = (k: JournalKind) => JOURNAL_ENTRIES.filter((e) => e.kind === k && found.has(e.id)).length;
   const total = (k: JournalKind) => JOURNAL_ENTRIES.filter((e) => e.kind === k).length;
@@ -152,7 +162,7 @@ export const WorldJournal: React.FC<{ collectedLore: string[] }> = ({ collectedL
       )}
       {section !== 'mysteries' && section !== 'pages' && (
         <div className="spd-world-list">
-          {REGIONS.map((reg) => {
+          {visibleRegions.map((reg) => {
             const entries = JOURNAL_ENTRIES.filter((e) => e.kind === section && e.region === reg);
             if (entries.length === 0) return null;
             return (
@@ -176,9 +186,15 @@ export const WorldJournal: React.FC<{ collectedLore: string[] }> = ({ collectedL
               </div>
             );
           })}
+          {hasUncharted && (
+            <div className="spd-world-region">
+              <h4>Uncharted Depths</h4>
+              <p className="spd-hint-line">Deeper regions lie ahead. Descend further to chart them.</p>
+            </div>
+          )}
         </div>
       )}
-      {section === 'pages' && <TornPages collectedLore={collectedLore} />}
+      {section === 'pages' && <TornPages collectedLore={collectedLore} visibleRegions={visibleRegions} hasUncharted={hasUncharted} />}
     </div>
   );
 };
@@ -190,9 +206,9 @@ const HINT: Record<JournalKind, string> = {
   event: 'Something that happens here, now and then.',
 };
 
-const TornPages: React.FC<{ collectedLore: string[] }> = ({ collectedLore }) => (
+const TornPages: React.FC<{ collectedLore: string[]; visibleRegions: RegionId[]; hasUncharted: boolean }> = ({ collectedLore, visibleRegions, hasUncharted }) => (
   <div className="spd-world-list">
-    {REGIONS.map((reg) => {
+    {visibleRegions.map((reg) => {
       const pages = LORE_PAGES.filter((p) => p.region === reg);
       const foundCount = pages.filter((p) => collectedLore.includes(p.id)).length;
       const complete = foundCount === pages.length;
@@ -213,6 +229,12 @@ const TornPages: React.FC<{ collectedLore: string[] }> = ({ collectedLore }) => 
         </div>
       );
     })}
+    {hasUncharted && (
+      <div className="spd-world-region">
+        <h4>Uncharted Depths</h4>
+        <p className="spd-hint-line">More pages await in regions not yet reached.</p>
+      </div>
+    )}
   </div>
 );
 

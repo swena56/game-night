@@ -76,7 +76,7 @@ import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateFloor, is
 import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
-import { NPC_ENTRY } from './worldLore';
+import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
@@ -1889,6 +1889,9 @@ export class GameEngine {
       if (forkLine) this.addLog(forkLine, 'info');
       if (nextDepth % 5 === 0) {
         this.addLog('An ominous presence guards the chamber ahead...', 'boss');
+      } else {
+        const cue = approachCue(nextDepth, this.state.config.maxDepth);
+        if (cue) this.addLog(cue, 'info');
       }
       this.syncMeta();
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
@@ -1901,7 +1904,7 @@ export class GameEngine {
           region: nextRegion,
           depth: nextDepth,
           title: `${rMeta.name} — Floor ${nextDepth}`,
-          subtitle: nextFloor.modifier ? `${FLOOR_MODIFIER_META[nextFloor.modifier].icon} ${FLOOR_MODIFIER_META[nextFloor.modifier].name}` : `Region ${Math.ceil(nextDepth / 5)} of 5`,
+          subtitle: nextFloor.modifier ? `${FLOOR_MODIFIER_META[nextFloor.modifier].icon} ${FLOOR_MODIFIER_META[nextFloor.modifier].name}` : REGION_ARRIVAL_SUBTITLE[nextRegion],
           chapter: true,
         });
       }
@@ -3531,7 +3534,7 @@ export class GameEngine {
     hero.deepestFloor = Math.max(hero.deepestFloor, depth);
     this.initSchedulerForFloor(f);
     this.recomputeFOV();
-    this.addLog(`⚔️ Boss ${stage + 1} of 5: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
+    this.addLog(`⚔️ Boss Trial ${stage + 1}: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
     this.syncMeta();
     this.events.emit({ type: 'floor_changed', depth });
     this.events.emit({ type: 'state_updated' });

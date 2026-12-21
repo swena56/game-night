@@ -29,7 +29,7 @@ import { actionForKey, moveForKey } from './keymap';
 import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
 import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item, type RegionId } from '../core/types';
-import { createItemFromTemplate, FLOOR_MODIFIER_META, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
+import { createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
   BotMode,
   ChatMessage,
@@ -83,6 +83,9 @@ import {
   recordClassWin,
   loadHearth,
   recordRunEmbers,
+  recordExpeditionCompletion,
+  recordExpeditionProgress,
+  shouldShowConventionalDepth,
   saveEndlessScore,
   recordJournalEntry,
   type RunRecord,
@@ -697,6 +700,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           // round 2 Hearth: a co-op expedition earns embers too (not Boss Rush, not competitive matches)
           if (!m && !pkt.state.settings.bossRush) {
             const deepest = meHero.deepestFloor ?? pkt.state.currentDepth;
+            recordExpeditionProgress(deepest, [getRegionForDepth(pkt.state.currentDepth)]);
+            if (won) recordExpeditionCompletion(pkt.state.settings.maxDepth);
             const embers = runEmbers({ deepest, bossesFelled: bossesFelledBy(deepest, pkt.state.settings.maxDepth, won), victory: won, omens: 0 });
             recordRunEmbers(embers);
             setRunEmbersEarned(embers);
@@ -1084,6 +1089,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     // Persistent Codex: what this run has seen joins every earlier run's
     const found = runDiscoveries(engine.state);
     mergeCodex(engine.state.discoveredEnemies, engine.state.identifiedTemplates, found);
+    if (!testMap && !engine.state.config.bossRush) {
+      recordExpeditionProgress(h.deepestFloor, engine.state.visitedRegions);
+      if (engine.state.status === 'victory') recordExpeditionCompletion(engine.state.config.maxDepth);
+    }
 
     if (engine.state.status === 'playing') {
       scheduleSave();
@@ -2366,7 +2375,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const curEng = engineRef.current;
     if (curEng) {
       const fl = curEng.getFloor();
-      audioRef.current?.setRegion(fl.region);
+      audioRef.current?.setRegion(fl.region, fl.depth);
 
       // Boss Intro Banner when first spotting a boss on a floor
       const boss = fl.enemies.find((e) => e.isBoss && e.hp > 0);
@@ -3622,7 +3631,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
 
           <div className="spd-right-col">
-            <div className="spd-card spd-floor-badge" title={`${regionMeta.name} · Floor ${state.currentDepth}/${state.config.maxDepth}`}>
+            <div className="spd-card spd-floor-badge" title={`${regionMeta.name} · Floor ${state.currentDepth}${shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''}`}>
               <span className="spd-floor-name">{REGION_ICON[regionMeta.id] ? <UiIcon name={REGION_ICON[regionMeta.id]} size={16} /> : regionMeta.icon}<span className="spd-floor-region"> {regionMeta.name}</span></span>
               <span className="spd-floor-num">
                 <span className="spd-floor-sep"> · </span>
@@ -3632,7 +3641,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     ? 'One floor'
                     : coopState?.match && coopState.settings.comp
                       ? `Floor ${state.currentDepth}/${coopState.settings.comp.floors}`
-                      : `Floor ${state.currentDepth}/${state.config.maxDepth}`}
+                      : `Floor ${state.currentDepth}${shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''}`}
               </span>
               {floor.modifier && (
                 <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
@@ -4635,7 +4644,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             </div>
             {state && (
               <p className="spd-hint-line spd-pause-sub">
-                {classDef.name} · Level {state.hero.level} · Floor {state.currentDepth}/{state.config.maxDepth} · Turn {state.turn}
+                {classDef.name} · Level {state.hero.level} · Floor {state.currentDepth}{shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''} · Turn {state.turn}
                 {coopState ? ' · Co-op keeps going while you are here' : ''}
               </p>
             )}

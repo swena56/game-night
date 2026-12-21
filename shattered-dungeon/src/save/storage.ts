@@ -1,7 +1,7 @@
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
 import { ALT_KITS, cleanUnlockList, emptyHearth, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
-import type { GameState, HeroClass, Item } from '../core/types';
+import type { GameState, HeroClass, Item, RegionId } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
 import type { GraphicsOverrides, GraphicsQuality } from '../render/graphicsQuality';
 import { isMobileGpu } from '../render/mobileGpu';
@@ -287,6 +287,8 @@ export interface UserPreferences {
   intentPips?: boolean;
   /** Read important log lines (danger, boss, finds) to screen readers through a polite live region. */
   announceLog?: boolean;
+  /** Experienced-player toggle (unlocked after completing the dungeon): show Floor X/25 & region counts. */
+  showConventionalDepth?: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -312,6 +314,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   colorVision: 'off',
   shapeCues: false,
   announceLog: true,
+  showConventionalDepth: false,
 };
 
 export function loadPrefs(): UserPreferences {
@@ -750,4 +753,105 @@ export function saveEndlessScore(seed: string, entry: EndlessScoreEntry): Endles
     /* storage full or blocked */
   }
   return top;
+}
+
+/* ---- Persistent Expedition Journal (concealed max depth & region discovery) ---- */
+
+const EXPEDITION_JOURNAL_KEY = 'spd_expedition_journal_v1';
+const VALID_REGIONS: readonly RegionId[] = ['sewers', 'prison', 'caves', 'metropolis', 'halls'];
+
+export interface ExpeditionJournal {
+  completedExpedition: boolean;
+  discoveredMaxDepth: number | null;
+  discoveredRegions: RegionId[];
+  deepestReached: number;
+}
+
+function defaultExpeditionJournal(): ExpeditionJournal {
+  // Preserve progress for existing veteran saves that already earned heart_slayer before this journal existed.
+  const legacyCompleted = loadUnlockedAchievements().includes('heart_slayer');
+  return {
+    completedExpedition: legacyCompleted,
+    discoveredMaxDepth: legacyCompleted ? 25 : null,
+    discoveredRegions: legacyCompleted ? [...VALID_REGIONS] : ['sewers'],
+    deepestReached: legacyCompleted ? 25 : 1,
+  };
+}
+
+export function loadExpeditionJournal(): ExpeditionJournal {
+  const fallback = defaultExpeditionJournal();
+  try {
+    const raw = localStorage.getItem(EXPEDITION_JOURNAL_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ExpeditionJournal>;
+    const regions = Array.isArray(parsed.discoveredRegions)
+      ? parsed.discoveredRegions.filter((r): r is RegionId => VALID_REGIONS.includes(r as RegionId))
+      : fallback.discoveredRegions;
+    if (!regions.includes('sewers')) regions.unshift('sewers');
+    const completed = Boolean(parsed.completedExpedition) || fallback.completedExpedition;
+    const discoveredMaxDepth =
+      typeof parsed.discoveredMaxDepth === 'number' && parsed.discoveredMaxDepth > 0
+        ? parsed.discoveredMaxDepth
+        : completed
+          ? 25
+          : null;
+    const deepestReached = Math.max(
+      fallback.deepestReached,
+      typeof parsed.deepestReached === 'number' && parsed.deepestReached > 0 ? Math.floor(parsed.deepestReached) : 1
+    );
+    return {
+      completedExpedition: completed,
+      discoveredMaxDepth,
+      discoveredRegions: [...new Set(regions)],
+      deepestReached,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveExpeditionJournal(j: ExpeditionJournal): void {
+  try {
+    localStorage.setItem(EXPEDITION_JOURNAL_KEY, JSON.stringify(j));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
+/** Record reached depth and visited regions in the persistent expedition journal. */
+export function recordExpeditionProgress(deepest: number, regions: readonly RegionId[] = []): ExpeditionJournal {
+  const cur = loadExpeditionJournal();
+  const nextRegions = [...new Set([...cur.discoveredRegions, ...regions.filter((r) => VALID_REGIONS.includes(r))])];
+  const nextDeepest = Math.max(cur.deepestReached, Math.floor(deepest || 1));
+  if (nextDeepest === cur.deepestReached && nextRegions.length === cur.discoveredRegions.length) return cur;
+  const next: ExpeditionJournal = { ...cur, deepestReached: nextDeepest, discoveredRegions: nextRegions };
+  saveExpeditionJournal(next);
+  return next;
+}
+
+/** Record a full expedition victory and reveal the dungeon's true maximum depth in the journal. */
+export function recordExpeditionCompletion(maxDepth: number): ExpeditionJournal {
+  const cur = loadExpeditionJournal();
+  if (maxDepth < 25) {
+    return recordExpeditionProgress(maxDepth);
+  }
+  const next: ExpeditionJournal = {
+    completedExpedition: true,
+    discoveredMaxDepth: Math.max(cur.discoveredMaxDepth ?? 0, maxDepth),
+    discoveredRegions: [...VALID_REGIONS],
+    deepestReached: Math.max(cur.deepestReached, maxDepth),
+  };
+  saveExpeditionJournal(next);
+  return next;
+}
+
+/** True once the player has completed a full expedition (or earned the legacy heart_slayer badge). */
+export function hasCompletedFullExpedition(): boolean {
+  const j = loadExpeditionJournal();
+  return j.completedExpedition && j.discoveredMaxDepth != null;
+}
+
+/** Whether conventional depth indicators (e.g. Floor X/25) should be displayed for this player. */
+export function shouldShowConventionalDepth(prefs?: Pick<UserPreferences, 'showConventionalDepth'>): boolean {
+  return Boolean(prefs?.showConventionalDepth) && hasCompletedFullExpedition();
 }
