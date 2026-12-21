@@ -2,7 +2,7 @@
 export type CreatureVoice = 'squeak' | 'click' | 'rattle' | 'grind' | 'whisper' | 'gurgle' | 'growl' | 'croak' | 'clang';
 
 /** Kinds with a voice chosen by hand; everything else falls through the name patterns below. */
-const EXPLICIT: Record<string, CreatureVoice> = {};
+const EXPLICIT: Record<string, CreatureVoice> = { bog_chanter: 'croak', bell_ringer: 'clang' };
 
 export function setCreatureVoice(kind: string, voice: CreatureVoice): void {
   EXPLICIT[kind] = voice;

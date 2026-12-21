@@ -25,7 +25,7 @@ import { BOSS_SCRIPTS } from './bossScripts';
 import { ENCOUNTER_DEFS } from './encounters';
 import { ROOM_TEMPLATES } from './roomTemplates';
 import { LANDMARKS, STORY_SCENES } from './worldPlaces';
-import { BOSS_ENTRY, BOSS_INTRO_LINE, JOURNAL_ENTRIES, MYSTERIES } from './worldLore';
+import { BOSS_ENTRY, BOSS_INTRO_LINE, BOSS_LAST_WORDS, JOURNAL_ENTRIES, MYSTERIES } from './worldLore';
 import { RELIC_DEFS } from './relics';
 import { BOON_DEFS } from './boons';
 import { REGIONAL_ENCOUNTERS, REGIONAL_RELICS, CAMPFIRE_RECIPES } from './regionalContent';
@@ -141,6 +141,7 @@ registerContentCheck({
       if (!isEnemy(kind)) report('error', where, 'boss script for an unknown enemy');
       if (!BOSS_INTRO_LINE[kind as EnemyKind]) report('error', where, 'no introduction line');
       if (!BOSS_ENTRY[kind as EnemyKind]) report('error', where, 'no journal entry');
+      if (!BOSS_LAST_WORDS[kind as EnemyKind]) report('error', where, 'no defeat line');
     }
   },
 });

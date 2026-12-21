@@ -239,12 +239,16 @@ export type EnemyKind =
   | 'slime'
   | 'fetid_rat'
   | 'mire_sovereign'
+  // Content expansion: a cistern caster that douses torches
+  | 'bog_chanter'
   // Iron Gaol (Floors 6–10)
   | 'skeleton'
   | 'thief'
   | 'prison_guard'
   | 'spark_automaton'
   | 'razor_phantom'
+  // Content expansion: a gaol alarm keeper that wakes the cell block
+  | 'bell_ringer'
   // Crystal Warren (Floors 11–15)
   | 'bat'
   | 'brute'

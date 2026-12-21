@@ -1036,6 +1036,7 @@ function getEnemyProjectileStyle(kind: Enemy['kind']): {
   if (kind === 'razor_phantom') return { color: '#f97316', style: 'fire' };
   if (kind === 'scorpio') return { color: '#f8fafc', style: 'arrow' };
   if (kind === 'chain_binder') return { color: '#a1a1aa', style: 'bolt' };
+  if (kind === 'bog_chanter') return { color: '#65a30d', style: 'corruption' };
   return { color: '#fbbf24', style: 'bolt' };
 }
 
@@ -1443,6 +1444,7 @@ const RANGED_KINDS = new Set<Enemy['kind']>([
   'dwarf_warlock',
   'scorpio',
   'chain_binder',
+  'bog_chanter',
   'razor_phantom',
   'evil_eye',
   'vaelor',

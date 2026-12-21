@@ -50,12 +50,14 @@ export const FOE_MOVES: Record<Exclude<EnemyKind, 'mire_sovereign' | 'razor_phan
   swarm: { name: 'Split', icon: '🪰', text: 'Melee blows split it into two smaller swarms.', counter: 'Use fire, a wand or a thrown weapon.', scripted: false },
   slime: { name: 'Ooze Body', icon: '🟢', text: 'Huge single hits barely hurt it, and it corrodes your armor.', counter: 'Many quick hits, not one big one.', scripted: false },
   fetid_rat: { name: 'Stench', icon: '☁️', text: 'Hitting it may burst a cloud of toxic gas.', counter: 'Kill it from range, or step out of the cloud.', scripted: false },
+  bog_chanter: { name: 'Murk Call', icon: '🫧', text: 'Winds up, then floods the 3×3 around you: the surge slows you and drowns some of your torch oil.', counter: 'Step out of the marked square; close in, it is frail.', scripted: true, windup: true, shape: 'ring', cooldown: 6 },
   // --- Iron Gaol
   skeleton: { name: 'Bone Burst', icon: '💀', text: 'It bursts into shrapnel when it dies next to you.', counter: 'Finish it from range, or step back for the last blow.', scripted: false },
   thief: { name: 'Oil Thief', icon: '🫗', text: 'Steals lamp oil from your torch (or gold), then runs.', counter: 'Kill it before it gets away: it drops what it took.', scripted: true, shape: 'adjacent' },
   prison_guard: { name: 'Chain Pull', icon: '⛓️', text: 'Hooks you from 4 tiles away and drags you next to it.', counter: 'Break line of sight, or stay out of reach.', scripted: false },
   spark_automaton: { name: 'Discharge', icon: '⚡', text: 'Winds up, then shocks everything within 2 tiles.', counter: 'Back off out of the marked ring.', scripted: true, windup: true, shape: 'ring', cooldown: 7 },
   gaol_bulwark: { name: 'Tower Shield', icon: '🛡️', text: 'Blocks most blows from the front; turning costs it a turn.', counter: 'Flank it: step round its side.', scripted: false },
+  bell_ringer: { name: 'Alarm Bell', icon: '🔔', text: 'When it spots you it raises its bell, then rings it: every sleeper within 10 tiles wakes and comes to look.', counter: 'Kill or stagger it while the bell is raised, or slip past unseen.', scripted: true, windup: true, shape: 'self', cooldown: 90 },
   chain_binder: { name: 'Binding Chain', icon: '🔗', text: 'Its chain shot roots you in place.', counter: 'Close in fast or break line of sight.', scripted: false },
   // --- Crystal Caves
   bat: { name: 'Dive', icon: '🦇', text: 'Swoops from 4 tiles onto a hero carrying a bright torch.', counter: 'Turn the torch to Low or douse it.', scripted: true, shape: 'adjacent', cooldown: 5 },
@@ -395,6 +397,48 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
       }
       break;
     }
+    case 'bog_chanter': {
+      ctx.events.emit({ type: 'explosion', x: tiles[0]?.x ?? enemy.x, y: tiles[0]?.y ?? enemy.y, radius: 1, color: '#65a30d' });
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name}'s murk surges up around empty stone.`, 'positive');
+      for (const t of hit) {
+        strike(ctx, t, 0.7, 'murk surge');
+        applyStatus(t.hero.statuses, 'slow', 2, 1, enemy.name);
+        const fuel = torchFuel(t.hero);
+        // Drowns some oil but never puts a torch out on its own: darkness is a pressure, not an instant loss.
+        const left = Math.max(Math.min(fuel, 40), fuel - 45);
+        if (left < fuel) {
+          setFuel(t.hero, left);
+          ctx.cb.addLog(`🫧 Black water slops over your torch: −${fuel - left} oil, and the mud drags at your legs.`, 'danger');
+        }
+      }
+      break;
+    }
+    case 'bell_ringer': {
+      // The bell carries through stone: no path needed. Sleepers and wanderers come to where the hero was seen.
+      let woken = 0;
+      for (const e of floor.enemies) {
+        if (e.id === enemy.id || e.hp <= 0 || e.isAlly || e.isBoss || chebyshev(e.x, e.y, enemy.x, enemy.y) > 10) continue;
+        if (e.aiState !== 'sleeping' && e.aiState !== 'wandering') continue;
+        if (e.aiState === 'sleeping') {
+          woken++;
+          e.alerted = true;
+          ctx.events.emit({ type: 'enemy_alert', enemyId: e.id, state: 'alert', x: e.x, y: e.y });
+        }
+        e.aiState = 'investigating';
+        e.targetX = ctx.hero.x;
+        e.targetY = ctx.hero.y;
+      }
+      ctx.events.emit({ type: 'distant_sound', x: enemy.x, y: enemy.y, kind: 'bell_ringer' });
+      ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 2, color: '#d6a84a' });
+      ctx.cb.addLog(
+        woken > 0 ? `🔔 CLANG! CLANG! The alarm bell wakes ${woken} sleeper${woken > 1 ? 's' : ''} on the block!` : '🔔 The alarm bell clangs through the halls.',
+        'danger'
+      );
+      enemy.aiState = 'fleeing';
+      enemy.fleeTurns = 4;
+      // ringing is not a missed attack: no recovery opening
+      return { timeSpent: 1 };
+    }
     default:
       break;
   }
@@ -454,6 +498,18 @@ export function tryFoeMove(ctx: MoveCtx): MoveResult | null {
       const tiles = lineTiles(floor, enemy.x, enemy.y, hero.x, hero.y, 4);
       if (!onTiles(tiles, hero.x, hero.y)) return null;
       return startWindup(ctx, info, tiles, `${enemy.name} draws back a burning fist! Step off the line!`);
+    }
+    case 'bog_chanter': {
+      if (!canSeeHero || dist < 2 || dist > 5 || !rng.chance(0.5)) return null;
+      const tiles: { x: number; y: number }[] = [];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (openForStrike(floor, hero.x + dx, hero.y + dy)) tiles.push({ x: hero.x + dx, y: hero.y + dy });
+      // the centre first, so the splash lands where the hero stood
+      tiles.sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y));
+      return startWindup(ctx, info, tiles, `${enemy.name}'s throat swells: the water is rising around you! Step out of the marked square!`);
+    }
+    case 'bell_ringer': {
+      if (!canSeeHero || dist > 8) return null;
+      return startWindup(ctx, info, [], `${enemy.name} raises his alarm bell! Stop him before he rings it!`);
     }
     case 'crab': {
       if (enemy.hp > enemy.maxHp * 0.5 || hasStatus(enemy.statuses, 'barkskin')) return null;

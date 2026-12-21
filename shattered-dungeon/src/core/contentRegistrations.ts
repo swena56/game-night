@@ -3,3 +3,4 @@
  * validation set. Add new content modules here.
  */
 import './contentIndex';
+import './ecology';

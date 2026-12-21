@@ -2500,8 +2500,8 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
         : localDepth === 2
           ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
           : localDepth === 3
-            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }]
-            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }],
+            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }]
+            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }],
     prison: [
       { item: 'skeleton', weight: 5 },
       { item: 'thief', weight: 4 },
@@ -2509,6 +2509,7 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
       { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
+      { item: 'bell_ringer', weight: localDepth >= 2 ? 2 : 0 },
     ],
     caves: [
       { item: 'bat', weight: 5 },

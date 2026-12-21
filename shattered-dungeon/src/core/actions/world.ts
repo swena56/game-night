@@ -7,7 +7,7 @@
 import type { EventBus } from '../events';
 import { TORCH_MAX } from '../light';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type SconceData } from '../types';
-import { AFTERMATH_LINE, BOSS_ENTRY } from '../worldLore';
+import { AFTERMATH_LINE, BOSS_ENTRY, BOSS_LAST_WORDS } from '../worldLore';
 import { GUTTER_FUEL, VIGIL_FUEL, landmarkDef, storyDef } from '../worldPlaces';
 
 export interface WorldCtx {
@@ -144,6 +144,8 @@ export function afterBossSlain(ctx: WorldCtx, boss: Enemy): void {
     ctx.events.emit({ type: 'sconce_lit', x: sc.fx, y: sc.fy, wx: sc.x, wy: sc.y });
   }
   for (const r of floor.rooms) r.dark = false;
+  const last = BOSS_LAST_WORDS[boss.kind];
+  if (last) ctx.log(`☠️ ${last}`, 'danger');
   ctx.log(`✨ ${AFTERMATH_LINE[floor.region]}`, 'positive');
   if (entry) ctx.events.emit({ type: 'discovery', entry, x: boss.x, y: boss.y });
 }

@@ -561,6 +561,80 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     });
   },
 
+  bog_chanter({ body: b, main, accent }) {
+    // Bog Chanter: a squat, hunched cistern singer. Wide frog-like head sunk into the shoulders, a swollen pale throat
+    // sac, webbed hands raised to conduct, a dripping reed-and-bone fetish on its back, and wet weed hanging off it.
+    const belly = std('chanter_belly', 0xc9c79a, 0.55);
+    const weed = std('chanter_weed', 0x2f4a22, 0.95);
+    const wet = std('chanter_wet', 0x3a4a2c, 0.25, 0.05);
+    const sac = glow(hex('#a3e635', 0xa3e635), 0.55);
+    // Squat legs, knees out
+    mirror((s) => {
+      b.add(...capsuleLimb(main, [s * 0.1, 0.22, -0.02], [s * 0.2, 0.15, 0.08], 0.06, 0.05));
+      b.add(limb(main, [s * 0.2, 0.15, 0.08], [s * 0.14, 0.04, 0.06], 0.05, 0.035));
+      b.add(part(new SmoothSphere(0.05, 10, 8), wet, [s * 0.15, 0.02, 0.11], undefined, [1.4, 0.4, 1.7]));
+    });
+    // Pear-shaped hunched body leaning forward, pale belly
+    b.add(part(lathe([[0.02, 0.14], [0.2, 0.18], [0.24, 0.3], [0.21, 0.44], [0.14, 0.53], [0.05, 0.56]], 22), main, [0, 0, -0.03], [0.32, 0, 0]));
+    b.add(part(new SmoothSphere(0.16, 16, 12), belly, [0, 0.32, 0.09], [0.32, 0, 0], [1, 1.1, 0.6]));
+    // Wide flat head, low on the shoulders
+    b.add(part(new SmoothSphere(0.15, 18, 14), main, [0, 0.55, 0.12], undefined, [1.35, 0.72, 1.1]));
+    b.add(part(new SmoothTorus(0.12, 0.012, 6, 26, Math.PI), voidMat(), [0, 0.52, 0.2], [Math.PI / 2 + 0.25, 0, Math.PI], [1.3, 1, 1]));
+    // Throat sac (glows faintly, swells when it sings)
+    b.add(part(new SmoothSphere(0.09, 14, 12), sac, [0, 0.45, 0.2], undefined, [1.2, 0.9, 0.9]));
+    // Bulging eyes on top
+    mirror((s) => {
+      b.add(part(new SmoothSphere(0.045, 12, 10), main, [s * 0.1, 0.62, 0.16]));
+      b.add(part(new SmoothSphere(0.028, 10, 8), std('chanter_eye', 0xe8e070, 0.2), [s * 0.11, 0.63, 0.19]));
+      b.add(part(new BevelBox(0.008, 0.03, 0.008), voidMat(), [s * 0.115, 0.63, 0.215]));
+    });
+    // Arms raised to conduct, webbed fingers
+    mirror((s) => {
+      arm(b, main, main, wet, [s * 0.19, 0.42, 0.04], [s * 0.28, 0.5, 0.12], [s * 0.26, 0.64, 0.18], 0.032);
+      for (let i = -1; i <= 1; i++) b.add(part(new SmoothCone(0.012, 0.07, 5), wet, [s * 0.26 + i * 0.022, 0.69, 0.19], [0, 0, i * 0.3]));
+    });
+    // Reed-and-bone fetish on the back, dripping
+    b.add(limb(wood(), [0.02, 0.4, -0.18], [0.06, 0.9, -0.24], 0.012, 0.009));
+    for (let i = 0; i < 4; i++) b.add(part(new SmoothCone(0.01, 0.16, 5), std('reed', 0x8a8a4a, 0.85), [0.06 + (i - 1.5) * 0.02, 0.92, -0.24], [0, 0, (i - 1.5) * 0.25]));
+    b.add(part(new SmoothSphere(0.035, 10, 8), bone(), [0.06, 0.82, -0.24], undefined, [1, 1.2, 0.9]));
+    b.add(part(new SmoothSphere(0.018, 8, 6), accent, [0.06, 0.74, -0.22]));
+    // Hanging weed
+    for (const [x, y, z] of [[0.16, 0.42, 0.02], [-0.15, 0.46, -0.06], [0.05, 0.5, -0.16], [-0.06, 0.36, -0.18]]) {
+      b.add(part(new SmoothCone(0.025, 0.14, 5), weed, [x, y - 0.06, z], [Math.PI, 0, 0], [1, 1, 0.4]));
+    }
+  },
+
+  bell_ringer({ body: b, main, accent }) {
+    // Gaol Bellringer: a stooped old turnkey in a long coat and leather cap, a ring of keys at the belt, holding a
+    // big brass handbell aloft on a chain shackled to his wrist. The bell is the silhouette: read it before he rings.
+    const brass = std('bell_brass', 0xc8973a, 0.3, 0.85);
+    const iron = darkIron();
+    const sk = std('old_skin', 0xc7a58c, 0.75);
+    legs(b, main, main, leather(), { x: 0.08, r: 0.05, hip: 0.32 });
+    // Long coat, stooped forward
+    b.add(part(lathe([[0.17, 0.12], [0.18, 0.2], [0.17, 0.34], [0.18, 0.48], [0.2, 0.58], [0.12, 0.66]], 22), main, [0, 0, 0], [0.18, 0, 0]));
+    b.add(part(new SmoothTorus(0.175, 0.018, 8, 24), leather(), [0, 0.36, 0.03], [Math.PI / 2 + 0.18, 0, 0]));
+    // Ring of keys at the belt
+    b.add(part(new SmoothTorus(0.045, 0.007, 6, 16), iron, [0.13, 0.32, 0.12], [0.3, 0.9, 0]));
+    for (let i = 0; i < 4; i++) b.add(part(new BevelBox(0.012, 0.06, 0.006), iron, [0.11 + i * 0.016, 0.27, 0.14], [0, 0, (i - 1.5) * 0.3]));
+    // Head: cap, long nose, wisps of beard
+    b.add(part(new SmoothSphere(0.1, 16, 12), sk, [0, 0.74, 0.1]));
+    b.add(part(new SmoothSphere(0.11, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), leather(), [0, 0.77, 0.09], [-0.15, 0, 0], [1, 0.7, 1.05]));
+    b.add(part(new SmoothCone(0.022, 0.07, 8), sk, [0, 0.73, 0.21], [Math.PI / 2 + 0.3, 0, 0]));
+    b.add(part(new SmoothCone(0.06, 0.12, 10), std('grey_beard', 0xb8b4ac, 0.95), [0, 0.64, 0.15], [Math.PI + 0.25, 0, 0], [1, 1, 0.6]));
+    eyes(b, std('rheumy_eye', 0xd8d2c0, 0.3), 0.76, 0.185, 0.035, 0.011, 0.5);
+    // Left arm low; right arm raised high holding the bell, shackled to the wrist
+    arm(b, main, main, sk, [-0.18, 0.58, 0.04], [-0.22, 0.44, 0.1], [-0.2, 0.33, 0.16], 0.035);
+    arm(b, main, main, sk, [0.18, 0.6, 0.04], [0.28, 0.76, 0.06], [0.24, 0.95, 0.12], 0.035);
+    b.add(part(new SmoothTorus(0.03, 0.008, 6, 14), iron, [0.24, 0.86, 0.12], [Math.PI / 2, 0, 0]));
+    b.add(...chainLinks(iron, [0.24, 0.86, 0.12], [0.2, 0.5, 0.06], 0.016, 0.005));
+    // The bell: wooden grip, flared brass body, clapper
+    b.add(limb(wood(), [0.24, 0.88, 0.14], [0.24, 0.98, 0.12], 0.014));
+    b.add(part(lathe([[0.002, -0.17], [0.08, -0.18], [0.088, -0.17], [0.065, -0.12], [0.052, -0.06], [0.038, -0.012], [0.002, 0.0]], 22), brass, [0.24, 0.89, 0.15]));
+    b.add(part(new SmoothTorus(0.083, 0.008, 6, 24), accent, [0.24, 0.715, 0.15], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothSphere(0.022, 10, 8), iron, [0.24, 0.7, 0.15]));
+  },
+
   bat({ body: b, main, accent }) {
     // Cavern Shrieker: furry body, tall ears, open fanged mouth, wide scalloped wings
     const fur = main;

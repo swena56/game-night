@@ -669,6 +669,17 @@ export class DungeonAudio {
       case 'whisper':
         this.noiseBurst(ctx, { type: 'bandpass', freq: 2200, sweepTo: 1300, q: 4, gain: 0.04 * v, dur: 0.3, attack: 0.08, at, out });
         break;
+      case 'croak':
+        this.tone(ctx, { type: 'square', f0: 140, f1: 90, at, dur: 0.12, gain: 0.03 * v, out });
+        this.tone(ctx, { type: 'square', f0: 150, f1: 95, at: at + 0.16, dur: 0.14, gain: 0.03 * v, out });
+        break;
+      case 'clang':
+        // a cracked handbell: two inharmonic partials with a long ring
+        for (const [f, g] of [[880, 0.05], [1320 * 1.07, 0.03], [2210, 0.018]] as const) {
+          this.tone(ctx, { type: 'sine', f0: f, f1: f * 0.995, at, dur: 1.1, gain: g * v * 2, out });
+          this.tone(ctx, { type: 'sine', f0: f, f1: f * 0.995, at: at + 0.32, dur: 1.0, gain: g * v * 1.6, out });
+        }
+        break;
       case 'gurgle':
         this.tone(ctx, { type: 'sine', f0: 110, f1: 210, at, dur: 0.14, gain: 0.06 * v, out });
         this.tone(ctx, { type: 'sine', f0: 130, f1: 240, at: at + 0.1, dur: 0.1, gain: 0.04 * v, out });

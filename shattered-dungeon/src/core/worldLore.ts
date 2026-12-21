@@ -260,6 +260,15 @@ export const BOSS_INTRO_LINE: Partial<Record<EnemyKind, string>> = {
   vaelor: 'Coiled around the Crown, where the warmth comes from.',
 };
 
+/** What each guardian says, or does, as it falls: the first beat of the defeat sequence, before the aftermath. */
+export const BOSS_LAST_WORDS: Partial<Record<EnemyKind, string>> = {
+  mire_sovereign: 'The Sovereign sags into its own pool and, for the first time in years, the cistern drains.',
+  razor_phantom: 'Vex straightens, salutes an officer who is not there, and comes apart like smoke. "Relieved," it whispers.',
+  ironclad_colossus: 'The Colossus locks mid-step. Something inside it ticks down, slower, slower, and stops.',
+  sovereign_auric: '"Not yet," says Auric, as he has said ten thousand times. This time the Heart does not answer him.',
+  vaelor: 'Vaelor uncoils. The Crown rolls free, and the warmth of the deep goes with it, up the shaft, toward the sky.',
+};
+
 /** What the floor does after its guardian falls (every sconce relights itself), and the line it reads. */
 export const AFTERMATH_LINE: Record<RegionId, string> = {
   sewers: 'The water stills. One by one, the cold sconces on this floor catch light by themselves.',
