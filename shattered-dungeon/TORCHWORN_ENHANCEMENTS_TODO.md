@@ -23,7 +23,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **12. Wind drafts & flickering corridors** — Add occasional subterranean wind gusts in cavern/cistern hallways that temporarily dim torch radius by 1 tile and extinguish unshielded wall sconces.
 - [x] **13. Torch-throw distraction & illumination** — Let players toss a lit flare or spare torch onto a distant tile to illuminate a dark choke point for 8 turns, luring light-drawn foes or exposing stalkers.
 - [x] **14. Shadow-meld stealth in Doused stance** — Make the Doused torch stance grant a true stealth radius against distant enemies when standing in unlit tiles, enabling ambush builds.
-- [ ] **15. Phosphorescent & bioluminescent flora** — Add glowing cave fungi and crystal clusters that softly illuminate 1–2 tiles; stepping on puff-shrooms releases light-dimming spores.
+- [x] **15. Phosphorescent & bioluminescent flora** — Add glowing cave fungi and crystal clusters that softly illuminate 1–2 tiles; stepping on puff-shrooms releases light-dimming spores.
 - [x] **16. Torchlight sanity / dread meter** — Expand `darkOmens.ts` with escalating sensory cues (whispering echoes, false shadow silhouettes at the edge of FOV) when exploring deeply in Low/Doused light.
 - [ ] **17. Wall-sconce chain relighting** — Allow fire spells or flaming arrows shot past unlit sconces to ignite them from afar, dynamically reshaping room lighting mid-fight.
 - [ ] **18. Eclipse / Blackout floor events** — Add a rare floor modifier where all ambient braziers snuff out periodically, forcing reliance on personal torches and spark spells.

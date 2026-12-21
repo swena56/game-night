@@ -65,6 +65,10 @@ export enum TileType {
   Pillar = 38,
   /** TODO #4: a brazier against a wall: solid; a heavy blow topples it and the oil catches fire. */
   Brazier = 39,
+  /** TODO #15: glowing cave fungus: walkable, lights the tiles beside it. */
+  Fungus = 40,
+  /** TODO #15: a puff-shroom: walkable; stepping on it bursts light-dimming spores. */
+  PuffShroom = 41,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
@@ -695,6 +699,8 @@ export interface Hero {
   maxShield: number;
   /** TODO #2: a shield-bearer waited this turn (holding the shield up); cleared by moving, attacking or using an item. */
   shieldUp?: boolean;
+  /** TODO #15: turns left under puff-shroom spores (torch radius -1). */
+  sporeTurns?: number;
   /** TODO #12: a wind gust is blowing across the hero this turn (torch radius -1). */
   gusting?: boolean;
   /** TODO #11: turns left on each coloured torch oil (Brimstone reveals traps and doors, Frost-Wick chills undead, Lumen widens sight). */

@@ -4867,6 +4867,28 @@ export class DungeonRenderer {
             g.position.set(x, 0, y);
             return g;
           });
+        } else if (cell.type === TileType.Fungus) {
+          // TODO #15: a soft glowing fungus cluster on the wall's foot
+          this.placeProp(`fungus:${at}`, 'fg', () => {
+            const cap = new THREE.Mesh(
+              new THREE.SphereGeometry(0.16, 8, 6),
+              new THREE.MeshStandardMaterial({ color: '#67e8f9', emissive: '#22d3ee', emissiveIntensity: 0.9 })
+            );
+            cap.position.set(x, 0.12, y);
+            cap.scale.set(1, 0.6, 1);
+            return cap;
+          });
+        } else if (cell.type === TileType.PuffShroom) {
+          // TODO #15: a puffy shroom that bursts when trodden on
+          this.placeProp(`shroom:${at}`, 'sh', () => {
+            const cap = new THREE.Mesh(
+              new THREE.SphereGeometry(0.2, 10, 8),
+              new THREE.MeshStandardMaterial({ color: '#fde68a', emissive: '#fbbf24', emissiveIntensity: 0.5 })
+            );
+            cap.position.set(x, 0.14, y);
+            cap.scale.set(1, 0.7, 1);
+            return cap;
+          });
         } else if (cell.type === TileType.Basin) {
           // TODO #3: a sunken basin: a dark dished pool below the floor line
           this.placeProp(`basin:${at}`, 'p', () => {

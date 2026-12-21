@@ -156,6 +156,44 @@ export function placeElevation(floor: DungeonFloor, floorSeed: number): void {
  * pillars need open ground all round; braziers sit against a wall with the floor running along it. Returns an undo, so
  * the caller can drop all of it when the layout fails validation.
  */
+/** TODO #15: room kinds flora never grows in (their set pieces need plain ground). */
+const FLORA_SKIP_KINDS: ReadonlySet<string> = new Set(['entrance', 'exit', 'shop', 'treasure', 'statue', 'elite_sanctum']);
+/** TODO #15: tiles a puzzle or mechanism is built from; flora stays clear of them. */
+const PUZZLE_TILES: ReadonlySet<TileType> = new Set([
+  TileType.PushBlock, TileType.LeverOff, TileType.LeverOn, TileType.PressurePlate, TileType.CollapsingBridge,
+  TileType.VaultGate, TileType.SealedDoor, TileType.Pedestal, TileType.PylonInactive, TileType.PylonActive,
+  TileType.Barricade, TileType.DoorLocked, TileType.DoorSecret, TileType.BossExitLocked, TileType.StairsDown, TileType.StairsUp,
+]);
+
+/**
+ * TODO #15: glowing fungus along room walls and the odd puff-shroom on open floor. Only plain floor outside story rooms
+ * converts, and both tiles stay walkable, so routes are untouched.
+ */
+export function placeFlora(floor: DungeonFloor, floorSeed: number): void {
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|flora`));
+  const { width, height, tiles } = floor;
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const c = tiles[y * width + x];
+      if (c.type !== TileType.Floor) continue;
+      // ordinary rooms only, and never near a puzzle: its routes are built on plain floor
+      const room = c.roomId !== undefined ? floor.rooms[c.roomId] : undefined;
+      if (!room || room.story || FLORA_SKIP_KINDS.has(room.kind)) continue;
+      let nearPuzzle = false;
+      for (let dy = -2; dy <= 2 && !nearPuzzle; dy++) for (let dx = -2; dx <= 2; dx++) if (PUZZLE_TILES.has(at(x + dx, y + dy)?.type ?? TileType.Void)) nearPuzzle = true;
+      if (nearPuzzle) continue;
+      const r = rng.next();
+      const wallSide = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy)?.type === TileType.Wall);
+      if (wallSide) {
+        if (r < 0.025) c.type = TileType.Fungus;
+      } else if (r < 0.004) {
+        c.type = TileType.PuffShroom;
+      }
+    }
+  }
+}
+
 export function placeCovers(floor: DungeonFloor, floorSeed: number): () => void {
   const { width, height, tiles } = floor;
   const placed: number[] = [];
@@ -240,8 +278,9 @@ export function generateFloor(
         addPerilousStairs(floor, floorSeed, maxDepth);
         placeWorld(floor, floorSeed, allocId, difficulty, maxDepth, opts.chambers !== false);
         placeElevation(floor, floorSeed);
-        // crates share the chambers gate: competitive matches keep their fair, unchanged maps (TODO #4)
+        // flora and cover share the chambers gate: competitive matches keep their fair, unchanged maps (TODO #4, #15)
         if (opts.chambers !== false) {
+          placeFlora(floor, floorSeed);
           const undoCovers = placeCovers(floor, floorSeed);
           if (!validateFloor(floor, maxDepth).valid) undoCovers();
         }

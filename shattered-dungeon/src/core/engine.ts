@@ -21,6 +21,7 @@ import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from
 import { COVER_HINT, isCover, smashCover } from './cover';
 import { tickColouredOils } from './oils';
 import { tickWind } from './wind';
+import { burstPuffShroom, lightFlora } from './flora';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -785,6 +786,7 @@ export class GameEngine {
     const baseView = this.hasChallenge('into_darkness') ? 4 : hero.viewDistance;
     const radius = hasStatus(hero.statuses, 'blindness') ? 1 : torchViewRadius(hero, baseView);
     computeTorchFOV(floor, hero.x, hero.y, radius, baseView);
+    lightFlora(floor, hero.x, hero.y); // TODO #15: glowing fungus and crystals light their neighbours
     if (!this.state.rush && senseExit(floor)) this.addLog('🧭 You sense the way down — the stairs are marked on your map.', 'info');
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
@@ -1275,6 +1277,9 @@ export class GameEngine {
     hero.facingY = dy;
     hero.momentum = straight ? run + 1 : 1; // TODO #7: another step along the run
     hero.momentumDir = { dx, dy };
+
+    // TODO #15: a puff-shroom underfoot bursts into light-dimming spores
+    if (burstPuffShroom(hero, floor, nx, ny)) this.addLog('🍄 A puff-shroom bursts underfoot: its spores cloud your flame for a while.', 'info');
 
     // Lever puzzle trigger (#2580 item 5)
     if (cell.type === TileType.LeverOff) {
@@ -4809,6 +4814,7 @@ export class GameEngine {
     const warn = burnTorch(hero, burnMult);
     tickColouredOils(hero, floor, (text, tone) => this.addLog(text, tone)); // TODO #11
     tickWind(hero, floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #12
+    if ((hero.sporeTurns ?? 0) > 0) hero.sporeTurns = (hero.sporeTurns ?? 0) - 1; // TODO #15
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {
