@@ -7,7 +7,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 ## 1. Combat Mechanics & Tactical Depth
 
 - [x] **1. Weapon-specific poise & stagger thresholds** — Give heavy weapons (maces, greataxes) higher poise damage that interrupts enemy wind-ups when a stagger threshold is met, rewarding deliberate weapon swapping.
-- [ ] **2. Directional shields & parry timing** — Allow shield-bearing heroes and tower-shield foes to gain a directional block arc; defending on the turn an enemy wind-up lands triggers a riposte opening.
+- [x] **2. Directional shields & parry timing** — Allow shield-bearing heroes and tower-shield foes to gain a directional block arc; defending on the turn an enemy wind-up lands triggers a riposte opening.
 - [ ] **3. Elevation & knockback fall damage** — Add shallow ledges, pits, and sunken basins where kicking or blasting foes off elevation deals bonus impact damage or drops them into hazards below.
 - [ ] **4. Destructible cover & battlefield props** — Let crates, pillars, braziers, and bookshelves shatter under heavy blows or explosions, spilling oil, splinters, or temporary smoke clouds.
 - [x] **5. Oil-slick & grease elemental chain** — Introduce flammable oil puddles (from shattered barrels or flask throws) that slow movement and ignite into a spreading blaze when touched by fire or sparks.

@@ -17,6 +17,7 @@ import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
+import { heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
 import { igniteArea, type EnvDamageCallback } from './environment';
 import { waterPool } from './elements';
 import { createItemFromTemplate } from './content';
@@ -322,6 +323,25 @@ function startWindup(ctx: MoveCtx, info: FoeMoveInfo, tiles: { x: number; y: num
 // Wind-ups resolve on the tiles they marked
 // -------------------------------------------------------------------------------------------------------------------
 
+/**
+ * TODO #2: a wind-up that lands while a shield-bearer holds its shield up toward the foe. The blow keeps only part of
+ * its damage, and the foe is left open: the next hero blow on it is a riposte (an opening).
+ */
+function shieldWindup(ctx: MoveCtx, t: Target): Target {
+  const { enemy } = ctx;
+  if (!heroShieldCovers(t.hero, enemy.x, enemy.y)) return t;
+  enemy.riposteReady = true;
+  ctx.cb.addLog(`🛡️ Your shield catches ${enemy.name}'s wind-up. It's open: strike back!`, 'positive');
+  return {
+    hero: t.hero,
+    hurt: (amount, source) => {
+      const kept = Math.floor(amount * SHIELD_BLOCK_KEEP);
+      if (amount > kept) ctx.cb.addLog(`Your shield takes ${amount - kept} of the blow.`, 'info');
+      t.hurt(kept, source);
+    },
+  };
+}
+
 /** Called at the start of the foe's turn when it has a wind-up stored. Always uses the turn. */
 export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
   const { enemy, floor } = ctx;
@@ -329,7 +349,9 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
   enemy.windup = undefined;
   const tiles = w.tiles;
   recordEvadedTelegraph(ctx, w);
-  const hit = targets(ctx).filter((t) => onTiles(tiles, t.hero.x, t.hero.y) && !isOut(t.hero));
+  const hit = targets(ctx)
+    .filter((t) => onTiles(tiles, t.hero.x, t.hero.y) && !isOut(t.hero))
+    .map((t) => shieldWindup(ctx, t));
   const info = foeMoveInfo(enemy.kind);
   const name = info?.name ?? 'attack';
 

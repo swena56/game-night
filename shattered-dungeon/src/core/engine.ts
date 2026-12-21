@@ -979,6 +979,7 @@ export class GameEngine {
     if (dx === 0 && dy === 0) return this.waitTurn();
 
     const hero = this.state.hero;
+    hero.shieldUp = false; // TODO #2: moving or striking lowers the shield
     if (hasStatus(hero.statuses, 'paralysis')) {
       this.addLog('You are paralyzed and cannot move!', 'danger');
       this.finishHeroAction(1);
@@ -1250,6 +1251,8 @@ export class GameEngine {
     }
     hero.x = nx;
     hero.y = ny;
+    hero.facingX = dx; // TODO #2: the shield now faces the way you walked
+    hero.facingY = dy;
 
     // Lever puzzle trigger (#2580 item 5)
     if (cell.type === TileType.LeverOff) {
@@ -1561,6 +1564,21 @@ export class GameEngine {
 
   public waitTurn(): boolean {
     if (this.state.status !== 'playing') return false;
+    // TODO #2: a shield-bearer holds the shield up toward the nearest foe for the turn it waits
+    const hero = this.state.hero;
+    if (hero.maxShield > 0) {
+      hero.shieldUp = true;
+      let nearest: { x: number; y: number; d: number } | null = null;
+      for (const e of this.getVisibleEnemies()) {
+        if (e.hp <= 0 || e.isAlly) continue;
+        const d = chebyshev(e.x, e.y, hero.x, hero.y);
+        if (!nearest || d < nearest.d) nearest = { x: e.x, y: e.y, d };
+      }
+      if (nearest) {
+        hero.facingX = Math.sign(nearest.x - hero.x);
+        hero.facingY = Math.sign(nearest.y - hero.y);
+      }
+    }
     this.finishHeroAction(1);
     return true;
   }
@@ -2103,6 +2121,7 @@ export class GameEngine {
   public useItem(itemId: string, targetItemId?: string): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
+    hero.shieldUp = false; // TODO #2: using an item lowers the shield
     const item = hero.inventory.find((i) => i.id === itemId);
     if (!item) return false;
 
@@ -3924,11 +3943,15 @@ export class GameEngine {
     hero.lastTargetEnemyId = enemy.id;
     propagateNoise(floor, hero.x, hero.y, 6, this.events);
 
+    // TODO #2: a riposte (a foe left open by a shield-blocked wind-up) is spent on this blow, hit or miss
+    const riposte = !!enemy.riposteReady;
+    enemy.riposteReady = false;
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, floor });
     if (outcome.windupBroken) this.addLog(`${enemy.name}'s wind-up is broken by the blow's poise!`, 'positive');
+    if (riposte) this.addLog('Riposte! Your blow lands in the open.', 'positive');
     // Gameplay depth phase 1: flank with a thrall, or strike a pinned/staggered foe (shared with co-op)
     const flank = outcome.hit && soloFlank(floor, enemy);
-    const opening = outcome.hit && isPinned(enemy);
+    const opening = outcome.hit && (isPinned(enemy) || riposte);
     if (outcome.hit) outcome.damage = applyTacticalBonus(outcome.damage, flank, opening, { flank: flankBonusFor(hero), opening: openingBonusFor(hero) });
     if (outcome.hit && (flank || opening)) tryTempo(hero, this.state.turn, (t, tone) => this.addLog(t, tone));
     this.events.emit({

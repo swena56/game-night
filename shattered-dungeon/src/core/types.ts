@@ -401,6 +401,8 @@ export interface Enemy {
   facingY?: number;
   /** Gaol Bulwark: true after it spent its turn turning to face you, until its next action. */
   guardDown?: boolean;
+  /** TODO #2: a hero's shield was raised on a foe's wind-up that landed; the next blow on it is a riposte (+opening). */
+  riposteReady?: boolean;
   /** Cinder Herald: the centre of the 3×3 it has marked; it erupts on the herald's next turn. */
   markX?: number;
   markY?: number;
@@ -677,6 +679,11 @@ export interface Hero {
   maxHp: number;
   shield: number;
   maxShield: number;
+  /** TODO #2: a shield-bearer waited this turn (holding the shield up); cleared by moving, attacking or using an item. */
+  shieldUp?: boolean;
+  /** TODO #2: the shield's arc faces this way (unit steps): set by the last step, or toward the nearest foe on a wait. */
+  facingX?: number;
+  facingY?: number;
   shieldRegenAccum: number;
   weaponCharges: number;
   maxWeaponCharges: number;

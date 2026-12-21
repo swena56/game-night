@@ -1,6 +1,6 @@
 import { isSolid } from './fov';
 import { applyStatus, hasStatus } from './status';
-import { TileType, type DungeonFloor, type Enemy, type Item } from './types';
+import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 
 /** Gameplay depth phase 1: positioning rewards shared by solo and co-op. */
 export const FLANK_BONUS = 0.2;
@@ -26,6 +26,26 @@ export function staggerSlammed(enemy: Enemy, turn: number, guard = STAGGER_GUARD
   applyStatus(enemy.statuses, 'paralysis', SLAM_STAGGER_TURNS, 1, 'stagger');
   enemy.staggerReadyAt = turn + guard;
   return true;
+}
+
+/** TODO #2: a shield's arc covers the 3 tiles in front, the same cone a tower shield uses. */
+export const SHIELD_ARC_DOT = 0.7;
+/** A wind-up that lands inside a raised shield's arc keeps this share of its damage. */
+export const SHIELD_BLOCK_KEEP = 0.5;
+
+/** Is this foe's tile inside a raised shield's arc? Only shield-bearers (Vanguard) with the shield up have one. */
+export function heroShieldCovers(
+  hero: Pick<Hero, 'x' | 'y' | 'maxShield' | 'shieldUp' | 'facingX' | 'facingY'>,
+  fromX: number,
+  fromY: number
+): boolean {
+  if (!(hero.maxShield > 0) || !hero.shieldUp) return false;
+  const fx = hero.facingX ?? 0;
+  const fy = hero.facingY ?? 0;
+  const dx = fromX - hero.x;
+  const dy = fromY - hero.y;
+  if ((!fx && !fy) || (!dx && !dy)) return false;
+  return (fx * dx + fy * dy) / (Math.hypot(fx, fy) * Math.hypot(dx, dy)) >= SHIELD_ARC_DOT;
 }
 
 /** Flank (+20%) and opening (+30%) multiply onto a landed blow; each adds at least 1. */
