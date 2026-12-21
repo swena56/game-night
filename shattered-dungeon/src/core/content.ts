@@ -3183,7 +3183,7 @@ export const SHRINE_META: Record<
     name: 'Altar of Greed',
     icon: '💰',
     color: '#facc15',
-    costLabel: 'Offer 60 Gold',
+    costLabel: 'Offer gold',
     rewardLabel: 'Guaranteed Identified Ring, Wand, or Scroll of Upgrade',
     desc: 'A gilded shrine that transmutes dungeon gold into rare relics.',
   },

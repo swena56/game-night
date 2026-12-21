@@ -132,6 +132,12 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     },
   },
   {
+    id: 'merchant',
+    title: 'Merchants',
+    body: 'Each merchant has their own trade: one tempers steel, another cuts enchantments, a third lifts curses. Prices do not rise with depth, so gold you save now still buys the same later.',
+    when: (s) => Boolean(s.floors[s.currentDepth]?.merchant?.met),
+  },
+  {
     id: 'locked_door',
     title: 'Locked doors',
     body: 'Locked doors need an iron key from this floor. Keys are always somewhere reachable; the vault behind holds better loot.',

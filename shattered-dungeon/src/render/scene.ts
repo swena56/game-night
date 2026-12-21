@@ -86,9 +86,6 @@ import {
   type ActorMood,
 } from './combatAnim';
 
-/** Wares a shop is stocked with (core/dungeon.ts shop stock): one stall each. */
-const SHOP_SLOTS = 7;
-
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
 import {
@@ -2423,6 +2420,12 @@ export class DungeonRenderer {
       case 'item_pickup': {
         // a short rise of glints where it was picked up: gold for coin, pale for everything else
         const gold = /\bgold\b/i.test(ev.itemName);
+        if (ev.gold) this.addFloater(`+${ev.gold}`, '#f3cf74', ev.x, 0.9, ev.y, ev.hoard ? 1.25 : 0.85);
+        if (ev.hoard) {
+          // a hoard: coins burst up twice and a ring of light rolls out
+          this.spawnShockwaveRing(ev.x, ev.y, 0xf3cf74, 0.6);
+          emitEffect(this.pool, 'pickupGlint', { x: ev.x, z: ev.y, color: 0xffe9a8, intensity: 2 });
+        }
         // inventory overhaul: Rare and better finds glint in their tier's colour, a little brighter per tier, with its name
         const rank = ev.rarity ?? 0;
         const tierCol = [0xe6dccb, 0x5fd38a, 0x6aa9ff, 0xc58cff, 0xf5c04a, 0xff7a59][Math.min(5, rank)];
@@ -5178,15 +5181,18 @@ export class DungeonRenderer {
     // row), so a sold ware leaves its empty table behind.
     const shopAt = new Map<number, (typeof floor.shopItems)[number]>();
     for (const si of floor.shopItems) shopAt.set(si.y * floor.width + si.x, si);
+    // a deep shop has more tables than wares: only the ones in use (or that have sold) stand
+    const stalls = floor.merchant ? new Set(floor.merchant.slots.map((s) => s.y * floor.width + s.x)) : null;
     for (const r of floor.rooms) {
-      if (r.kind !== 'shop') continue;
+      if (r.kind !== 'shop' || floor.merchant?.closed) continue;
       const slots: number[] = [];
       let explored = false;
       for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
         for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
           const i = y * floor.width + x;
           if (floor.tiles[i]?.explored && this.visualTileTypes[i] !== 0) explored = true;
-          if (floor.tiles[i]?.type === TileType.Floor && slots.length < SHOP_SLOTS) slots.push(i);
+          // before anyone has met them, a shop from an older save has no stall list: its wares mark the stalls
+          if (floor.tiles[i]?.type === TileType.Floor && (stalls ? stalls.has(i) : shopAt.has(i))) slots.push(i);
         }
       }
       if (!explored) continue;
@@ -5202,8 +5208,8 @@ export class DungeonRenderer {
         const si = shopAt.get(i);
         if (!floor.tiles[i]?.visible) return;
         this.propOriginIdx = i;
-        this.placeProp(`shop:stall:${i}`, si ? `${si.price}:${si.originalPrice ?? ''}` : 'sold', () => {
-          const st = createShopStallMesh(si?.price, si?.isDeal ? si.originalPrice : undefined, n);
+        this.placeProp(`shop:stall:${i}`, si ? `${si.price}:${si.originalPrice ?? ''}:${si.showpiece ?? ''}` : 'sold', () => {
+          const st = createShopStallMesh(si?.price, si?.isDeal ? si.originalPrice : undefined, n, si?.showpiece);
           st.position.set(x, 0, y);
           return st;
         });

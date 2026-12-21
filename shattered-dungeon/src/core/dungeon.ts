@@ -53,6 +53,8 @@ import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
 import { rollLoot, type LootSource } from './itemRarity';
+import { ECONOMY, salePrice } from './economy';
+import { merchantPlan, openShop, stallSpots } from './merchantStock';
 import { ALL_ELITE_AFFIXES, applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
@@ -154,7 +156,7 @@ export function generateFloor(
       }
       lastFloorGen.attempts = attempt + 1;
       lastFloorGen.fallback = false;
-      return finalizeFloorLoot(floor, depth, floorSeed);
+      return finalizeFloorLoot(floor, depth, floorSeed, maxDepth, opts.chambers !== false);
     }
   }
   lastFloorGen.attempts = 12;
@@ -163,7 +165,9 @@ export function generateFloor(
   return finalizeFloorLoot(
     isBossFloor ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth) : generateLinearFallbackFloor(depth, rng, difficulty, allocId),
     depth,
-    floorSeed
+    floorSeed,
+    maxDepth,
+    opts.chambers !== false
   );
 }
 
@@ -174,7 +178,8 @@ export function generateFloor(
  */
 export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
 
-export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number): DungeonFloor {
+export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number, maxDepth = 25, roads = true): DungeonFloor {
+  const scattered = new Set(floor.groundItems.filter((g) => g.scatter));
   const thin = new SeededRNG(hashSeed(`${floorSeed}|thin-loot`));
   floor.groundItems = floor.groundItems.filter((g) => {
     if (!g.scatter) return true;
@@ -188,15 +193,77 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     if (item) rollLoot(item, depth, source, floorSeed);
   };
   for (const g of floor.groundItems) roll(g.item, 'floor');
+  // economy overhaul: deep floors stop littering plain gear nobody wears; most of it turns up as the coin it was worth
+  if (depth >= ECONOMY.clutter.fromDepth) {
+    for (const g of floor.groundItems) {
+      const c = g.item.category;
+      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold)) continue;
+      g.item = createItemFromTemplate('gold', g.item.id, { quantity: Math.max(15, salePrice({ ...g.item, identified: true })) });
+    }
+  }
+  if (depth >= ECONOMY.looseUpgrades.fromDepth) {
+    for (const g of floor.groundItems) {
+      if (g.item.templateId === 'scroll_upgrade' && thin.chance(ECONOMY.looseUpgrades.toGold)) g.item = createItemFromTemplate('gold', g.item.id, { quantity: ECONOMY.looseUpgrades.purse });
+    }
+  }
   for (const c of floor.chests) for (const it of c.items) roll(it, c.locked || c.cursed ? 'vault' : 'chest');
-  for (const s of floor.shopItems) roll(s.item, 'shop');
   for (const e of floor.enemies) for (const it of e.carriedItems ?? []) roll(it, 'chest');
   roll(floor.questNpc?.rewardWeapon, 'reward');
   roll(floor.questNpc?.rewardArmor, 'reward');
   for (const r of floor.rituals ?? []) roll(r.reward, 'reward');
   roll(floor.explorer?.reward, 'reward');
   for (const c of floor.challengeRooms ?? []) roll(c.rewardItem, c.championId ? 'champion' : 'vault');
+  placeMerchant(floor, floorSeed, maxDepth, roads);
   return floor;
+}
+
+/**
+ * Economy overhaul: open the floor's shop. Fixed shops use the room the generator set aside; a merchant on the road (and
+ * a short expedition's) sets up in a plain, empty chamber. Stalls never block a step, so the checked layout stands.
+ */
+function placeMerchant(floor: DungeonFloor, floorSeed: number, maxDepth: number, roads: boolean): void {
+  let room = floor.rooms.find((r) => r.kind === 'shop');
+  const plan = merchantPlan(floor.depth, floorSeed, maxDepth, roads);
+  if (room) {
+    openShop(floor, room, floorSeed, plan?.kind ?? 'quartermaster', false);
+    return;
+  }
+  if (!plan || isBossDepth(floor.depth, maxDepth)) return;
+  const taken = occupiedTiles(floor);
+  const reach = new Set(collectReachable(floor.tiles, floor.width, floor.height, floor.entrance.x, floor.entrance.y, false).map((p) => p.y * floor.width + p.x));
+  const inRoom = (r: RoomRect, p: { x: number; y: number }) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
+  const busy = new Set([...(floor.ambushes ?? []), ...(floor.rituals ?? []), ...(floor.encounters ?? []), ...(floor.vignettes ?? []), ...(floor.guttering ? [floor.guttering] : [])].map((a) => a.roomId));
+  const stairs = [floor.entrance, floor.exit];
+  const company = [...(floor.questNpc ? [floor.questNpc] : []), ...(floor.explorer ? [floor.explorer] : []), ...(floor.shrines ?? [])];
+  const blocked = new Set([...floor.tiles.keys()].filter((i) => taken.has(i) || !reach.has(i)));
+  const foesIn = (r: RoomRect) => floor.enemies.filter((e) => inRoom(r, e));
+  const plain = floor.rooms
+    .filter((r) => r.kind === 'standard' && !r.template && !r.landmark && !r.story && !busy.has(r.id) && !stairs.some((p) => inRoom(r, p)))
+    .map((r) => ({ r, spots: stallSpots(floor, r, blocked, true).length, foes: foesIn(r), bare: !r.feature && !company.some((p) => inRoom(r, p)) }))
+    .filter((c) => c.spots >= 4 && !c.foes.some((e) => e.isBoss || e.isElite || e.carriedItems?.length));
+  // an empty, roomy, bare chamber first; failing that one with foes, one with a feature or company, and last a cramped one
+  const roomy = plain.filter((c) => c.spots >= 8);
+  const best = [
+    roomy.filter((c) => c.bare && !c.foes.length), roomy.filter((c) => c.bare), roomy.filter((c) => !c.foes.length), roomy,
+    plain.filter((c) => !c.foes.length), plain,
+  ].find((l) => l.length);
+  if (!best) return;
+  const pick = new SeededRNG(hashSeed(`${floorSeed}|merchant|room`));
+  const chosen = pick.pick(best);
+  room = chosen.r;
+  // nobody trades with a gnoll at their elbow: foes in the way are put in other rooms, never near the way in
+  const away: { x: number; y: number }[] = [];
+  if (chosen.foes.length) {
+    for (const r of floor.rooms) {
+      if (r === room || (r.kind !== 'standard' && r.kind !== 'exit')) continue;
+      for (const s of stallSpots(floor, r, blocked, true)) if (Math.abs(s.x - floor.entrance.x) + Math.abs(s.y - floor.entrance.y) > 10) away.push(s);
+    }
+    if (away.length < chosen.foes.length) return;
+    pick.shuffle(away);
+    chosen.foes.forEach((e, n) => Object.assign(e, away[n]));
+  }
+  room.kind = 'shop';
+  openShop(floor, room, floorSeed, plan.kind, plan.wandering, blocked, true);
 }
 
 /**
@@ -1147,57 +1214,10 @@ function generateStandardFloor(
         item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(25, 60) }),
       });
     } else if (r.kind === 'shop') {
-      const stock: { tpl: string; price: number; isDeal?: boolean; originalPrice?: number; level?: number }[] = [
-        { tpl: 'potion_healing', price: 75 },
-        { tpl: 'scroll_identify', price: 55 },
-        { tpl: 'scroll_remove_curse', price: 65 },
-        { tpl: 'oil_flask', price: 35 },
-        // inventory overhaul: a Pack Strap (+4 backpack slots) is the merchant's gold sink
-        { tpl: 'pack_strap', price: 90 + depth * 6 },
-        { tpl: 'ration', price: 30 },
-        { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
-        // Deal of the Floor: 40% off featured item (#2565)
-        {
-          tpl: rng.pick(['scroll_upgrade', 'potion_strength', ...ALL_RINGS, ...ALL_WANDS]),
-          price: 84,
-          originalPrice: 140,
-          isDeal: true,
-          level: 1,
-        },
-      ];
-      // Phase 4: seeded unusual trade / specialty stock (forked RNG so base layout & stock stay deterministic)
-      const shopRng = new SeededRNG((rng.getState() ^ Math.imul(depth + 7, 0x85ebca6b)) >>> 0);
-      const pactGear = shopRng.pick(['longsword', 'hand_axe', 'war_hammer', 'mail_armor', 'scale_armor'] as const);
-      const unusualPool: { tpl: string; price: number; level?: number; cursed?: boolean }[] = [
-        { tpl: pactGear, price: 65 + depth * 2, level: 2, cursed: true },
-        { tpl: 'throwing_bola', price: 40 },
-        { tpl: 'scroll_enchantment', price: 95 },
-        { tpl: 'potion_haste', price: 85 },
-      ];
-      const extra = shopRng.pick(unusualPool);
-      stock.push(extra);
-      let idx = 0;
-      for (let y = r.y + 1; y < r.y + r.h - 1 && idx < stock.length; y++) {
-        for (let x = r.x + 1; x < r.x + r.w - 1 && idx < stock.length; x++) {
-          if (tiles[y * width + x].type === TileType.Floor) {
-            const s = stock[idx++] as typeof stock[number] & { cursed?: boolean };
-            const shopItem = createItemFromTemplate(s.tpl, allocId(), {
-              identified: true,
-              cursed: s.cursed,
-              level: s.level ?? 0,
-            });
-            if (s.cursed) shopItem.cursedKnown = true;
-            shopItems.push({
-              x,
-              y,
-              item: shopItem,
-              price: s.price,
-              isDeal: s.isDeal,
-              originalPrice: s.originalPrice,
-            });
-          }
-        }
-      }
+      // the merchant and their wares are chosen in finalizeFloorLoot, on their own stream (merchantStock.ts); two draws
+      // are kept so the rest of a seed's floor is laid out as it always was
+      rng.next();
+      rng.next();
     } else if (r.kind === 'standard' && (!r.feature || r.feature === 'cavern' || r.feature === 'collapsed' || r.feature === 'flooded')) {
       // Region-specific liquid pools (Water in Sunken Cisterns/Crystal Warren, Lava in Ashen Sanctum)
       const liquidTile = region === 'halls' ? TileType.Lava : TileType.Water;

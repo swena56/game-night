@@ -11,6 +11,7 @@
  */
 import { evaluateItem, type EvalContext } from './itemEval';
 import { CLASS_TOOLS, hasRarity, itemRarity, rarityRank, type Rarity } from './itemRarity';
+import { ECONOMY, salePrice, type MerchantKind } from './economy';
 import type { Hero, Item } from './types';
 
 export const PACK_BASE = 24;
@@ -229,14 +230,14 @@ export function junkIds(hero: Hero, ctx: EvalContext, which: 'marked' | 'suggest
 // Salvage
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Merchant price for one unit (unchanged from the old shop rule, so old saves sell the same). */
-export function unitSalePrice(item: Item): number {
-  return Math.max(5, Math.round((item.value + item.level * 25) * 0.5));
+/** Merchant price for one unit (economy.ts); a merchant who trades in such goods pays more. */
+export function unitSalePrice(item: Item, merchant?: MerchantKind): number {
+  return salePrice(item, merchant);
 }
 
-/** Breaking an item down anywhere gives 40% of what a merchant pays, for the whole stack. */
+/** Breaking an item down anywhere gives a share of what any merchant pays, for the whole stack. */
 export function salvageValue(item: Item): number {
-  return Math.max(1, Math.round(unitSalePrice(item) * 0.4)) * Math.max(1, item.quantity);
+  return Math.max(1, Math.round(unitSalePrice(item) * ECONOMY.sell.salvage)) * Math.max(1, item.quantity);
 }
 
 export function salvageRefusal(item: Item): string | null {

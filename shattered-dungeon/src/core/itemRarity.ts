@@ -232,8 +232,8 @@ function addAffix(item: Item, def: AffixDef): void {
   def.apply?.(item);
 }
 
-const WEAPON_ENCHANTS = ['blazing', 'chilling', 'venomous', 'shocking', 'vampiric', 'lucky'] as const;
-const ARMOR_GLYPHS = ['brimstone', 'swiftness', 'thorns', 'viscosity', 'camouflage'] as const;
+export const WEAPON_ENCHANTS = ['blazing', 'chilling', 'venomous', 'shocking', 'vampiric', 'lucky'] as const;
+export const ARMOR_GLYPHS = ['brimstone', 'swiftness', 'thorns', 'viscosity', 'camouflage'] as const;
 const WEAPON_EDGES = ['keen', 'vicious', 'sundering'] as const;
 const ARMOR_EDGES = ['warded', 'swift', 'tempered'] as const;
 

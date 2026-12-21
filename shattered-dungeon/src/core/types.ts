@@ -461,6 +461,29 @@ export interface ShopItem {
   price: number;
   isDeal?: boolean;
   originalPrice?: number;
+  /** Economy overhaul: food, oil and healing: never turned over (or refilled) by a restock. */
+  staple?: boolean;
+  /** The merchant's one rare, expensive piece. */
+  showpiece?: boolean;
+}
+
+/** Economy overhaul: who keeps this floor's shop, and what they have done for the hero so far (merchantStock.ts). */
+export interface MerchantState {
+  kind: import('./economy').MerchantKind;
+  /** set up on the road, not in a shop of their own */
+  wandering?: boolean;
+  /** a hero has walked in and been greeted */
+  met?: boolean;
+  /** nobody trades here (Silent Depths) */
+  closed?: boolean;
+  /** where the stalls stand */
+  slots: { x: number; y: number }[];
+  restocks: number;
+  tempers: number;
+  /** enchantments and glyphs on offer */
+  enchants: string[];
+  /** ascension price multiplier */
+  markup?: number;
 }
 
 export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring' | 'omen';
@@ -563,6 +586,7 @@ export interface DungeonFloor {
   /** Inventory overhaul: what was sold to this floor's merchant, to buy back at the price paid (newest last). */
   buyback?: { item: Item; price: number }[];
   shopHaggled?: 'none' | 'success' | 'fail';
+  merchant?: MerchantState;
   shrines?: ShrineData[];
   barrels?: BarrelData[];
   questNpc?: NpcQuest;
@@ -805,6 +829,8 @@ export interface GameState {
   /** Boss Rush progress (#2585 item 8): stage 0-4, and the draft on offer (item templates) when one is open. */
   rush?: { stage: number; draft: string[] };
   /** What the hero picked up on each floor, for the stairs tally (#2585 item 11). */
+  /** Gold found this run, spent or not (the score counts it; economy.ts goldScore). Absent on older saves. */
+  goldFound?: number;
   floorFinds?: Record<number, { items: number; gold: number; notable: string[] }>;
   /** This floor's optional mini-goal (#2589 item 7), and how many were met this run. */
   bounty?: FloorBounty | null;
@@ -845,7 +871,10 @@ export type SimEvent = (
   | { type: 'chest_opened'; x: number; y: number }
   | { type: 'trap_triggered'; x: number; y: number; kind: TrapKind }
   | { type: 'explosion'; x: number; y: number; radius: number; color: string }
-  | { type: 'item_pickup'; x: number; y: number; itemName: string; /** rarity rank 0–5 (itemRarity.ts) */ rarity?: number }
+  | { type: 'item_pickup'; x: number; y: number; itemName: string; /** rarity rank 0–5 (itemRarity.ts) */ rarity?: number; /** coins picked up */ gold?: number; /** a pile worth a flourish */ hoard?: boolean }
+  /** Economy overhaul: a merchant is met for the first time; and coin changed hands. */
+  | { type: 'merchant_met'; kind: import('./economy').MerchantKind; title: string; subtitle: string; x: number; y: number; actorId?: string }
+  | { type: 'transaction'; kind: 'buy' | 'sell' | 'service'; gold: number; x: number; y: number; actorId?: string }
   | { type: 'pack_full'; x: number; y: number; itemId: string; itemName: string }
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
   | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string }

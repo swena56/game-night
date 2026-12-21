@@ -12,6 +12,7 @@ import { Sigil, WorldJournal } from './WorldUi';
 import { EDGE_BY_ID, weaponTrait } from '../core/loot';
 import { RELIC_BY_ID, relicSlots } from '../core/relics';
 import { foeMoveInfo } from '../core/enemyMoves';
+import { greedPrice } from '../core/economy';
 import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
@@ -86,6 +87,8 @@ import {
   type InvSort,
   type InvView,
 } from './inventoryUi';
+
+export { ShopModal } from './MerchantModal';
 
 interface ModalProps {
   engine: GameEngine;
@@ -1222,7 +1225,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             }
                           }}
                         >
-                          <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected)}g)
+                          <UiIcon name="gold" size={14} /> Sell 1 (+{shopSalePrice(selected, engine.getFloor().merchant?.kind)}g)
                         </button>
                         {sellRefusal(selected) && <span className="spd-hint-line">{sellRefusal(selected)}</span>}
                         </>
@@ -1368,274 +1371,13 @@ export const AlchemyModal: React.FC<{
   );
 };
 
-export const ShopModal: React.FC<{
-  engine: GameEngine;
-  onCoopCommand?: (cmd: PlayerCommand) => void;
-  onClose: () => void;
-  onRefresh: () => void;
-}> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
-  const [tab, setTab] = useState<'buy' | 'sell' | 'buyback'>('buy');
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [confirm, setConfirm] = useState<null | { ids: string[]; total: number; label: string }>(null);
-  const floor = engine.getFloor();
-  const hero = engine.state.hero;
-  const gold = hero.gold;
-  const haggleStatus = floor.shopHaggled ?? 'none';
-  const ctx = engine.evalCtx;
-  const atCap = engine.packCapacity() >= PACK_MAX;
-  const packFull = engine.freeSlots() <= 0;
-  const buyback = [...(floor.buyback ?? [])].reverse();
-
-  const run = (cmd: PlayerCommand, local: () => void) => {
-    if (onCoopCommand) onCoopCommand(cmd);
-    else local();
-    onRefresh();
-  };
-
-  // sell view: every backpack item with its price, verdict and whether bulk selling may touch it
-  const rows = hero.inventory.map((it) => {
-    const refusal = sellRefusal(it);
-    const guard = refusal ?? bulkProtection(hero, it, ctx);
-    const ev = engine.evaluateItem(it);
-    return { it, refusal, guard, ev, price: shopSalePrice(it) * Math.max(1, it.quantity), junk: Boolean(it.junk) || ev.verdict === 'junk' };
-  });
-  // junk first, then gear by value, consumables last: the rows you came to sell are at the top
-  const rowRank = (r: (typeof rows)[number]) => (r.junk && !r.guard ? 0 : hasRarity(r.it) ? (r.guard ? 2 : 1) : 3);
-  rows.sort((a, b) => rowRank(a) - rowRank(b) || b.price - a.price);
-  const junkRows = rows.filter((r) => r.junk && !r.guard);
-  const junkTotal = junkRows.reduce((s, r) => s + r.price, 0);
-  const pickedRows = rows.filter((r) => picked.has(r.it.id));
-  const pickedTotal = pickedRows.reduce((s, r) => s + r.price, 0);
-  const pickedBulkOk = pickedRows.every((r) => !r.guard);
-
-  const toggle = (id: string) => {
-    const next = new Set(picked);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPicked(next);
-    setConfirm(null);
-  };
-  const selectWhere = (pred: (r: (typeof rows)[number]) => boolean) => {
-    setPicked(new Set(rows.filter((r) => !r.guard && pred(r)).map((r) => r.it.id)));
-    setConfirm(null);
-  };
-  const doSell = (ids: string[], bulk: boolean) => {
-    run({ type: 'sell_items', itemIds: ids, bulk }, () => engine.sellItems(ids, bulk));
-    setPicked(new Set());
-    setConfirm(null);
-  };
-
-  return (
-    <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal spd-shop-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="spd-modal-head">
-          <h3><UiIcon name="gold" size={20} /> Dungeon Merchant · {gold}g</h3>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {floor.shopItems.length > 0 && (
-              <button
-                className={`spd-btn ${haggleStatus === 'none' ? 'spd-btn-accent' : ''}`}
-                disabled={haggleStatus !== 'none'}
-                onClick={() => {
-                  if (onCoopCommand) onCoopCommand({ type: 'haggle' });
-                  else engine.haggleShop();
-                  onRefresh();
-                }}
-                title="Once per shop: 55% chance for 20% off, 45% chance for +10% markup"
-              >
-                {haggleStatus === 'none'
-                  ? '🎲 Haggle'
-                  : haggleStatus === 'success'
-                    ? '✅ -20% Deal'
-                    : '😠 +10% Markup'}
-              </button>
-            )}
-            <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
-          </div>
-        </div>
-
-        <div className="spd-action-row spd-shop-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'buy'} className={`spd-btn ${tab === 'buy' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buy')}>
-            Buy ({floor.shopItems.length})
-          </button>
-          <button role="tab" aria-selected={tab === 'sell'} className={`spd-btn ${tab === 'sell' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('sell')}>
-            Sell ({hero.inventory.length}){junkRows.length ? ` · 🗑 ${junkRows.length}` : ''}
-          </button>
-          <button role="tab" aria-selected={tab === 'buyback'} className={`spd-btn ${tab === 'buyback' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('buyback')} disabled={!buyback.length}>
-            Buyback ({buyback.length})
-          </button>
-          <span className="spd-hint-line spd-pack-note">Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}</span>
-        </div>
-
-        {tab === 'buy' ? (
-          floor.shopItems.length === 0 ? (
-            <p className="spd-hint-line">The shopkeeper is sold out!</p>
-          ) : (
-            <div className="spd-shop-list">
-              {floor.shopItems.map((si, idx) => {
-                const strap = si.item.templateId === PACK_STRAP;
-                const noRoom = !strap && packFull && !si.item.stackable;
-                const blocked = gold < si.price || (strap && atCap) || noRoom;
-                return (
-                  <div key={si.item.id} className={`spd-shop-row ${si.isDeal ? 'spd-shop-deal' : ''}`} style={rarityStyle(si.item)}>
-                    <div className="spd-icon-well" style={{ borderColor: si.isDeal ? '#facc15' : rarityOf(si.item) ? RARITY_DEFS[rarityOf(si.item)!].color : engine.getItemDisplayColor(si.item) }}>
-                      <ItemIcon item={si.item} displayColor={engine.getItemDisplayColor(si.item)} size={28} />
-                    </div>
-                    <div className="spd-shop-info">
-                      <div className="spd-shop-name">
-                        <strong className="spd-rar-name">{engine.getDisplayName(si.item)}</strong> <RarityTag item={si.item} compact />
-                        {si.isDeal && <span className="spd-deal-tag"><UiIcon name="spark" size={14} /> DEAL OF THE FLOOR</span>}
-                        {hasRarity(si.item) && <VerdictTag verdict={engine.evaluateItem(si.item).verdict} compact />}
-                      </div>
-                      <div className="spd-hint-line">{si.item.description}</div>
-                    </div>
-                    <div className="spd-shop-buy">
-                      <button
-                        className="spd-btn spd-btn-accent"
-                        disabled={blocked}
-                        onClick={() => {
-                          if (onCoopCommand) onCoopCommand({ type: 'buy_shop', index: idx });
-                          else {
-                            engine.buyShopItem(idx);
-                            onRefresh();
-                          }
-                        }}
-                      >
-                        {si.originalPrice && si.originalPrice > si.price ? (
-                          <>
-                            <span style={{ textDecoration: 'line-through', opacity: 0.65, marginRight: 4 }}>{si.originalPrice}g</span>
-                            {si.price}g
-                          </>
-                        ) : (
-                          `Buy · ${si.price}g`
-                        )}
-                      </button>
-                      {gold < si.price && <div className="spd-hint-line">Need {si.price - gold}g more</div>}
-                      {strap && atCap && <div className="spd-hint-line">Backpack is at its largest.</div>}
-                      {noRoom && <div className="spd-hint-line">Backpack full.</div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )
-        ) : tab === 'buyback' ? (
-          <div className="spd-shop-list">
-            {buyback.length === 0 && <p className="spd-hint-line">Nothing sold here yet.</p>}
-            {buyback.map((b) => (
-              <div key={b.item.id} className="spd-shop-row" style={rarityStyle(b.item)}>
-                <div className="spd-icon-well"><ItemIcon item={b.item} displayColor={engine.getItemDisplayColor(b.item)} size={26} /></div>
-                <div className="spd-shop-info">
-                  <strong className="spd-rar-name">{engine.getDisplayName(b.item)}{b.item.quantity > 1 ? ` ×${b.item.quantity}` : ''}</strong> <RarityTag item={b.item} compact />
-                </div>
-                <button
-                  className="spd-btn"
-                  disabled={gold < b.price}
-                  onClick={() => run({ type: 'buyback', itemId: b.item.id }, () => engine.buyBackItem(b.item.id))}
-                >
-                  Buy back · {b.price}g
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : hero.inventory.length === 0 ? (
-          <p className="spd-hint-line">Your backpack has no unequipped items to sell.</p>
-        ) : (
-          <>
-            <div className="spd-sell-tools">
-              <button
-                className="spd-btn spd-btn-accent"
-                disabled={!junkRows.length}
-                onClick={() => setConfirm({ ids: junkRows.map((r) => r.it.id), total: junkTotal, label: `all junk (${junkRows.length})` })}
-              >
-                🗑 Sell all junk{junkRows.length ? ` · +${junkTotal}g` : ''}
-              </button>
-              <button className="spd-chip-btn" onClick={() => selectWhere((r) => r.ev.verdict === 'junk')}>Select suggested junk</button>
-              <button className="spd-chip-btn" onClick={() => selectWhere((r) => Boolean(r.it.junk))}>Select marked junk</button>
-              {picked.size > 0 && <button className="spd-chip-btn" onClick={() => { setPicked(new Set()); setConfirm(null); }}>Clear ({picked.size})</button>}
-            </div>
-            <ul className="spd-sell-list" aria-label="Items to sell">
-              {rows.map(({ it, refusal, guard, ev, price, junk }) => (
-                <li key={it.id} className={`spd-sell-row ${picked.has(it.id) ? 'selected' : ''} ${guard ? 'spd-sell-guarded' : ''}`} style={rarityStyle(it)}>
-                  <label className="spd-sell-pick">
-                    <input
-                      type="checkbox"
-                      checked={picked.has(it.id)}
-                      disabled={Boolean(guard)}
-                      onChange={() => toggle(it.id)}
-                      aria-label={`Select ${engine.getDisplayName(it)}`}
-                    />
-                  </label>
-                  <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>
-                  <span className="spd-row-main">
-                    <span className="spd-row-name spd-rar-name">{engine.getDisplayName(it)}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
-                    <span className="spd-row-sub">
-                      <RarityTag item={it} compact /> <VerdictTag verdict={junk && ev.verdict !== 'junk' ? 'junk' : ev.verdict} compact />
-                      {guard ? <span className="spd-guard"> 🛡 {guard}</span> : null}
-                    </span>
-                  </span>
-                  <span className="spd-row-side">
-                    <button
-                      className={`spd-chip-btn ${it.locked ? 'active' : ''}`}
-                      aria-pressed={Boolean(it.locked)}
-                      aria-label={it.locked ? 'Unlock' : 'Lock'}
-                      title={it.locked ? 'Unlock' : 'Lock: never sold, dropped or salvaged'}
-                      onClick={() => run({ type: 'item_mark', itemId: it.id, mark: 'locked', on: !it.locked }, () => engine.setItemMark(it.id, 'locked', !it.locked))}
-                    >🔒</button>
-                    <button
-                      className={`spd-chip-btn ${it.junk ? 'active' : ''}`}
-                      aria-pressed={Boolean(it.junk)}
-                      aria-label={it.junk ? 'Unmark junk' : 'Mark as junk'}
-                      title={it.junk ? 'Unmark junk' : 'Mark as junk'}
-                      disabled={Boolean(it.locked)}
-                      onClick={() => run({ type: 'item_mark', itemId: it.id, mark: 'junk', on: !it.junk }, () => engine.setItemMark(it.id, 'junk', !it.junk))}
-                    >🗑</button>
-                    <button
-                      className="spd-btn spd-sell-one"
-                      disabled={Boolean(refusal)}
-                      title={refusal ?? `Sell ${it.quantity > 1 ? 'the stack' : 'it'} for ${price}g`}
-                      onClick={() => doSell([it.id], false)}
-                    >
-                      +{price}g
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="spd-sell-footer" aria-live="polite">
-              {confirm ? (
-                <>
-                  <span>Sell {confirm.label} for <b>{confirm.total}g</b>?</span>
-                  <button className="spd-btn spd-btn-accent" onClick={() => doSell(confirm.ids, true)}>Confirm sale</button>
-                  <button className="spd-btn" onClick={() => setConfirm(null)}>Cancel</button>
-                </>
-              ) : (
-                <>
-                  <span>{picked.size ? `${picked.size} selected · +${pickedTotal}g` : 'Tick items to sell several at once.'}</span>
-                  <button
-                    className="spd-btn spd-btn-accent"
-                    disabled={!picked.size || !pickedBulkOk}
-                    onClick={() => setConfirm({ ids: [...picked], total: pickedTotal, label: `${picked.size} item${picked.size === 1 ? '' : 's'}` })}
-                  >
-                    Sell selected
-                  </button>
-                </>
-              )}
-            </div>
-            <p className="spd-hint-line">Sold items wait in Buyback on this floor at the price paid. Locked, favourite, unidentified-but-promising, Legendary and possible-upgrade items are kept out of bulk sales.</p>
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const ShrineModal: React.FC<{
   engine: GameEngine;
   shrine: import('../core/types').ShrineData;
   onClose: () => void;
   onRefresh: () => void;
   /** Co-op: send the trade to the host instead of applying it to the local mirror. */
-  onCoopAccept?: (shrineId: string) => void;
+  onCoopAccept?: (shrineId: string, grand: boolean) => void;
 }> = ({ engine, shrine, onClose, onRefresh, onCoopAccept }) => {
   const meta = SHRINE_META[shrine.kind];
   const hero = engine.state.hero;
@@ -1644,8 +1386,16 @@ export const ShrineModal: React.FC<{
     shrine.kind === 'blood'
       ? hero.hp > hpCost
       : shrine.kind === 'greed'
-        ? hero.gold >= 60
+        ? hero.gold >= greedPrice(engine.getFloor().depth)
         : true;
+  const small = greedPrice(engine.getFloor().depth);
+  const grand = greedPrice(engine.getFloor().depth, true);
+  const accept = (big: boolean) => {
+    if (onCoopAccept) onCoopAccept(shrine.id, big);
+    else engine.activateShrine(shrine.id, big);
+    onRefresh();
+    onClose();
+  };
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -1657,25 +1407,26 @@ export const ShrineModal: React.FC<{
         <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>{meta.desc}</p>
         <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', borderColor: meta.color }}>
           <div style={{ fontSize: 'var(--spd-fs-lg)', marginBottom: 4 }}>
-            <strong style={{ color: '#fca5a5' }}>Offering:</strong> {shrine.kind === 'blood' ? `${hpCost} HP (25% Max HP)` : meta.costLabel}
+            <strong style={{ color: '#fca5a5' }}>Offering:</strong> {shrine.kind === 'blood' ? `${hpCost} HP (25% Max HP)` : shrine.kind === 'greed' ? `${small}g (you carry ${hero.gold}g)` : meta.costLabel}
           </div>
           <div style={{ fontSize: 'var(--spd-fs-lg)' }}>
             <strong style={{ color: '#86efac' }}>Blessing / Outcome:</strong> {meta.rewardLabel}
           </div>
+          {shrine.kind === 'greed' && <div className="spd-hint-line">A grand offering ({grand}g) buys a guardian's hoard instead: identified weapon or armor, Epic or better. The altar answers once.</div>}
         </div>
         <div className="spd-action-row" style={{ marginTop: 6 }}>
           <button
             className="spd-btn spd-btn-accent"
             disabled={!canAfford}
-            onClick={() => {
-              if (onCoopAccept) onCoopAccept(shrine.id);
-              else engine.activateShrine(shrine.id);
-              onRefresh();
-              onClose();
-            }}
+            onClick={() => accept(false)}
           >
-            {canAfford ? `${meta.icon} Accept Trade` : 'Cannot Afford Offering'}
+            {canAfford ? `${meta.icon} ${shrine.kind === 'greed' ? `Offer ${small}g` : 'Accept Trade'}` : shrine.kind === 'greed' ? `Need ${small - hero.gold}g more` : 'Cannot Afford Offering'}
           </button>
+          {shrine.kind === 'greed' && (
+            <button className="spd-btn" disabled={hero.gold < grand} title="Identified weapon or armor, Epic or better" onClick={() => accept(true)}>
+              👑 {hero.gold < grand ? `Grand offering: ${grand}g` : `Grand offering · ${grand}g`}
+            </button>
+          )}
           <button className="spd-btn" onClick={onClose}>Leave Shrine</button>
         </div>
       </div>

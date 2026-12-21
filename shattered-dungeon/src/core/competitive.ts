@@ -570,6 +570,9 @@ export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer
         return !hiddenRival(ev.targetId) && (mine(ev.targetId) || sees(ev.x, ev.y));
       case 'death':
         return !hiddenRival(ev.actorId) && (mine(ev.actorId) || sees(ev.x, ev.y));
+      case 'transaction':
+      case 'merchant_met':
+        return mine(ev.actorId);
       case 'level_up':
         return mine(ev.actorId) || (!ev.actorId && sees(ev.x, ev.y));
       case 'projectile':

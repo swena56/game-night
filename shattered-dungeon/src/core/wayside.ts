@@ -184,7 +184,9 @@ export function bumpWayside(ctx: DelveCtx, ev: WaysideEvent, hero: Hero, heroNam
     }
     case 'drowned_offering': {
       const gold = 30 + ctx.floor.depth * 10;
-      hero.gold += gold;
+      // co-op pays the party's purse (it used to pay a purse co-op never reads)
+      if (ctx.gainGold) ctx.gainGold(gold);
+      else hero.gold += gold;
       if (ctx.rng.chance(0.4)) {
         const bite = Math.max(1, Math.round(hero.maxHp * 0.15));
         hero.hp = Math.max(1, hero.hp - bite);

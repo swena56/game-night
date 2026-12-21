@@ -3,8 +3,11 @@ import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeO
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
-import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_MAX, PACK_STRAP, salvageValue, sanitizeAutoSalvage, setMark } from './inventoryRules';
-import { buyBack, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoSalvage, setMark } from './inventoryRules';
+import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
+import { performService } from './merchantServices';
+import { merchantIntro, merchantOf } from './merchantStock';
+import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot } from './itemRarity';
 import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
@@ -554,7 +557,29 @@ export class CoopEngine {
     const floor = this.getFloor();
     const cell = getTile(floor, hero.x, hero.y);
     if (!cell || cell.roomId < 0) return false;
-    return floor.rooms[cell.roomId]?.kind === 'shop';
+    return floor.rooms[cell.roomId]?.kind === 'shop' && !floor.merchant?.closed;
+  }
+
+  private traded(hero: CoopHero, kind: 'buy' | 'sell' | 'service', gold: number): void {
+    this.events.emit({ type: 'transaction', kind, gold, x: hero.x, y: hero.y, actorId: hero.id });
+  }
+
+  /** Gold found by anyone goes in the shared purse, and counts towards the score whether or not it is spent. */
+  private gainGold(n: number): void {
+    this.state.goldFound = (this.state.goldFound ?? this.state.sharedGold) + n;
+    this.state.sharedGold += n;
+  }
+
+  /** The first of the party into a merchant's room is greeted, once. */
+  private meetMerchant(hero: CoopHero): void {
+    if (!this.heroInShop(hero)) return;
+    const floor = this.getFloor();
+    const m = merchantOf(floor);
+    if (m.met) return;
+    m.met = true;
+    const intro = merchantIntro(floor);
+    this.addLog(intro.line, 'loot');
+    this.events.emit({ type: 'merchant_met', kind: m.kind, title: intro.title, subtitle: intro.subtitle, x: hero.x, y: hero.y, actorId: hero.id });
   }
 
   static fromState(saved: CoopGameState): CoopEngine {
@@ -1459,6 +1484,7 @@ export class CoopEngine {
       command.type === 'choose_subclass' ||
       command.type === 'spend_talent' ||
       command.type === 'buy_shop' ||
+      command.type === 'shop_service' ||
       command.type === 'sell_item' ||
       command.type === 'sell_items' ||
       command.type === 'buyback' ||
@@ -1863,7 +1889,7 @@ export class CoopEngine {
         this.lastRejectReason = 'Stand in the shop to haggle.';
         return false;
       }
-      const res = haggle(this.getFloor(), this.rng, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+      const res = haggle(this.getFloor(), (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
       if (!res) this.lastRejectReason = 'This merchant has already heard your offer.';
       return res !== null;
     }
@@ -1952,20 +1978,30 @@ export class CoopEngine {
     if (cmd.type === 'buy_shop') {
       const floor = this.getFloor();
       if (!this.heroInShop(hero) || !Number.isInteger(cmd.index)) return false;
-      const entry = floor.shopItems[cmd.index];
-      if (!entry || this.state.sharedGold < entry.price) return false;
-      if (entry.item.templateId === PACK_STRAP && packCapacity(hero) >= PACK_MAX) {
-        this.lastRejectReason = 'Your backpack is already as big as it gets.';
+      const res = buyWare(hero, floor, cmd.index, this.state.sharedGold, cmd.itemId, cmd.tradeInId);
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
         return false;
       }
-      if (!canFit(hero, entry.item)) {
-        this.lastRejectReason = 'Your backpack is full: sell or salvage something first.';
+      const { ware, pay, traded } = res.value;
+      this.state.sharedGold -= pay;
+      this.addItemToHero(hero, ware.item);
+      this.addLog(`${hero.playerName} bought ${ware.item.name} for ${ware.price}g${traded ? `, trading in ${traded.name}` : ''}.`, 'loot');
+      this.traded(hero, 'buy', pay);
+      return true;
+    }
+    if (cmd.type === 'shop_service') {
+      if (!this.heroInShop(hero)) {
+        this.lastRejectReason = 'Stand in the shop first.';
         return false;
       }
-      this.state.sharedGold -= entry.price;
-      floor.shopItems.splice(cmd.index, 1);
-      this.addItemToHero(hero, entry.item);
-      this.addLog(`${hero.playerName} bought ${entry.item.name} for ${entry.price}g.`, 'loot');
+      const res = performService(this.consumeCtx(hero), this.getFloor(), this.state.sharedGold, { service: cmd.service, itemId: cmd.itemId, enchant: cmd.enchant, price: cmd.price });
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
+        return false;
+      }
+      this.state.sharedGold -= res.value.paid;
+      this.traded(hero, 'service', res.value.paid);
       return true;
     }
     if (cmd.type === 'sell_item') {
@@ -1977,6 +2013,7 @@ export class CoopEngine {
       }
       this.state.sharedGold += sale.value.price;
       this.addLog(`${hero.playerName} sold ${sale.value.item.name} for ${sale.value.price}g.`, 'loot');
+      this.traded(hero, 'sell', sale.value.price);
       return true;
     }
     // inventory overhaul: bulk sale, buyback, salvage, marks, auto-salvage and full-pack swaps (all atomic here)
@@ -1990,6 +2027,7 @@ export class CoopEngine {
       this.state.sharedGold += res.value.total;
       const n = res.value.lines.length;
       this.addLog(`${hero.playerName} sold ${n === 1 ? res.value.lines[0].item.name : `${n} items`} for ${res.value.total}g.`, 'loot');
+      this.traded(hero, 'sell', res.value.total);
       return true;
     }
     if (cmd.type === 'buyback') {
@@ -2001,6 +2039,7 @@ export class CoopEngine {
       }
       this.state.sharedGold -= res.value.price;
       this.addLog(`${hero.playerName} bought back ${res.value.item.name} for ${res.value.price}g.`, 'loot');
+      this.traded(hero, 'buy', res.value.price);
       return true;
     }
     if (cmd.type === 'salvage_items') {
@@ -2290,6 +2329,7 @@ export class CoopEngine {
               this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
               this.events.emit({ type: 'actor_moved', actorId: ally.id, fromX: nx, fromY: ny, toX: ox, toY: oy });
               this.pickupItemsAt(hero, nx, ny);
+              this.meetMerchant(hero);
               this.recordDiagnostic('command', `${hero.playerName} swapped positions with ${ally.playerName}`, {
                 actorId: hero.id,
                 accepted: true,
@@ -2571,7 +2611,8 @@ export class CoopEngine {
             },
             partyNear: (x, y, r) => this.getAliveHeroes().filter((h) => !h.downed && !hostile(this.state, hero, h) && chebyshev(h.x, h.y, x, y) <= r),
           },
-          shrine
+          shrine,
+          cmd.grand === true
         );
         if (!ok) {
           this.lastRejectReason =
@@ -2579,7 +2620,7 @@ export class CoopEngine {
               ? 'Not enough HP to offer.'
               : shrine.kind === 'omen'
                 ? 'Need 90 torch oil to offer.'
-                : 'The party needs 60 gold.';
+                : `The party needs ${greedPrice(floor.depth, cmd.grand === true)} gold.`;
           return 0;
         }
         return 1;
@@ -3934,15 +3975,8 @@ export class CoopEngine {
         const drop = (templateId: string, options?: { quantity?: number; level?: number }) => {
           floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate(templateId, this.allocId(), options) });
         };
-        const ring = attacker.equipment.ring;
-        if (ring?.templateId === 'ring_wealth' && this.rng.chance(0.35 + ring.level * 0.08)) {
-          drop('gold', { quantity: Math.round(this.rng.int(10, 22) * (1 + 0.25 * (ring.level + 1))) });
-        }
-        if (attacker.equipment.weapon?.enchant === 'lucky' && this.rng.chance(0.5)) {
-          drop('gold', { quantity: this.rng.int(10, 25) });
-        }
-        if (enemy.kind === 'gnoll' && this.rng.chance(0.6)) drop('gold', { quantity: this.rng.int(12, 30) });
-        else if (enemy.kind === 'crab' && this.rng.chance(0.4)) drop('mystery_meat');
+        for (const quantity of foeGold(enemy, { ring: attacker.equipment.ring, weapon: attacker.equipment.weapon }, this.rng)) drop('gold', { quantity });
+        if (enemy.kind === 'crab' && this.rng.chance(0.4)) drop('mystery_meat');
         else if (enemy.kind === 'swarm' && this.rng.chance(0.25)) drop('potion_healing');
         if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
           const template = this.rng.pick(['potion_healing', 'potion_strength', 'scroll_upgrade', 'scroll_identify',
@@ -3952,7 +3986,6 @@ export class CoopEngine {
             y: enemy.y,
             item: rollLoot(createItemFromTemplate(template, this.allocId(), { level: template.startsWith('ring_') || template.startsWith('wand_') ? 1 : 0 }), floor.depth, 'elite', this.state.settings.seed),
           });
-          drop('gold', { quantity: this.rng.int(25, 55) });
           this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
         }
       }
@@ -4014,6 +4047,7 @@ export class CoopEngine {
         this.addLog(`🏆 ${enemy.name} has been defeated! The exit is unsealed!`, 'boss');
         // inventory overhaul: Epic-or-better gear, a bigger pack for everyone, and Mythic Awakening
         if (!this.state.match) {
+          floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('gold', this.allocId(), { quantity: bossGold(floor.depth) }) });
           floor.groundItems.push({
             x: enemy.x,
             y: enemy.y,
@@ -5164,8 +5198,10 @@ export class CoopEngine {
       if (gi.x === x && gi.y === y) {
         if (gi.item.category === 'gold') {
           gi.item.quantity = foragedGold(hero, gi.item.quantity);
-          this.state.sharedGold += gi.item.quantity;
-          this.addLog(`${hero.playerName} collected ${gi.item.quantity}g (shared: ${this.state.sharedGold}g).`, 'loot');
+          const hoard = isHoard(gi.item.quantity, floor.depth);
+          this.gainGold(gi.item.quantity);
+          this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold`, gold: gi.item.quantity, ...(hoard ? { hoard } : {}) });
+          this.addLog(`${hoard ? '💰 A hoard! ' : ''}${hero.playerName} collected ${gi.item.quantity}g (shared: ${this.state.sharedGold}g).`, 'loot');
         } else if (gi.item.templateId === 'iron_key') {
           this.state.sharedKeys[floor.depth] = (this.state.sharedKeys[floor.depth] ?? 0) + gi.item.quantity;
           this.addLog(`${hero.playerName} picked up an Iron Key (shared).`, 'loot');
@@ -5423,7 +5459,7 @@ export class CoopEngine {
     }
     po.done = true;
     const gold = 40 + this.state.currentDepth * 12;
-    this.state.sharedGold += gold;
+    this.gainGold(gold);
     // the reward goes where it helps most: an upgrade for whoever's gear lags, and a mend for everyone standing
     const alive = this.getAliveHeroes();
     const weakest = [...alive].sort(
@@ -5455,7 +5491,7 @@ export class CoopEngine {
       this.addLog(`${meta.icon} Bounty missed: ${meta.name}.`, 'info');
       return;
     }
-    this.state.sharedGold += b.rewardGold;
+    this.gainGold(b.rewardGold);
     const lead = this.getAliveHeroes()[0];
     const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
     if (lead) this.addItemToHero(lead, item);
@@ -5478,6 +5514,7 @@ export class CoopEngine {
   private delveCtx(): DelveCtx {
     const floor = this.getFloor();
     return {
+      gainGold: (n) => this.gainGold(n),
       floor,
       rng: this.rng,
       events: this.events,
@@ -5623,7 +5660,7 @@ export class CoopEngine {
       this.state.currentDepth * 250 +
       maxLvl * 120 +
       totalKills * 35 +
-      this.state.sharedGold * 2 +
+      goldScore(this.state.sharedGold, this.state.goldFound) +
       (this.state.status === 'victory' ? 2000 : 0);
   }
 }

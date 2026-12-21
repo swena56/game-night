@@ -71,7 +71,7 @@ export interface SimResult {
 /** Engine calls a refusal of which is worth counting (returning false means "nothing happened"). */
 const ACTION_METHODS = new Set([
   'moveOrAct', 'useItem', 'zapItem', 'throwItem', 'equipItem', 'unequipSlot', 'dropItem', 'useStairs', 'kickAt',
-  'buyShopItem', 'sellInventoryItem', 'swapGroundItem', 'chooseEdge', 'chooseRelic', 'useWeaponArt', 'escapeHazard',
+  'buyShopItem', 'useShopService', 'sellInventoryItem', 'swapGroundItem', 'chooseEdge', 'chooseRelic', 'useWeaponArt', 'escapeHazard',
   'acceptChallenge', 'activateShrine', 'interactQuestNpc', 'spendTalentPoint', 'chooseSubclass', 'brewRecipe',
 ]);
 

@@ -77,7 +77,10 @@ export type PlayerCommand =
   | { type: 'revive'; targetHeroId: string; itemId?: string }
   | { type: 'give_item'; targetHeroId: string; itemId: string; quantity?: number }
   | { type: 'brew_recipe'; recipeId: string }
-  | { type: 'buy_shop'; index: number }
+  /** `itemId` guards against a stale list; `tradeInId` sells a carried item in the same step. */
+  | { type: 'buy_shop'; index: number; itemId?: string; tradeInId?: string }
+  /** Economy overhaul: pay the merchant for a service at the quoted price. */
+  | { type: 'shop_service'; service: import('./economy').ServiceId; itemId?: string; enchant?: string; price: number }
   | { type: 'sell_item'; itemId: string }
   /** Inventory overhaul (merchant.ts / inventoryRules.ts): whole stacks, all or nothing. */
   | { type: 'sell_items'; itemIds: string[]; bulk?: boolean }
@@ -92,7 +95,7 @@ export type PlayerCommand =
   | { type: 'switch_class'; heroClass: HeroClass }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }
-  | { type: 'use_shrine'; shrineId: string }
+  | { type: 'use_shrine'; shrineId: string; grand?: boolean }
   | { type: 'close_door' }
   | { type: 'map_note'; x: number; y: number; label: string }
   | { type: 'sneak' }
@@ -341,6 +344,8 @@ export interface CoopGameState {
   visibleByHero: Record<string, number[]>; // tile indices visible to each hero
   intents: Record<string, ActionIntent>;   // heroId -> pending tactical action
   sharedGold: number;
+  /** Gold found this run, spent or not (absent on older saves). */
+  goldFound?: number;
   sharedKeys: Record<number, number>;      // depth -> iron keys
   lootRoundRobinIdx: number;
   scheduler: SchedulerEntry[];
