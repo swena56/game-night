@@ -122,6 +122,14 @@ function sleeve(b: THREE.Group, cloth: THREE.Material, hand: THREE.Material, sh:
   b.add(part(new SmoothSphere(r * 0.75, 10, 8), hand, [cuff[0], cuff[1] - 0.03, cuff[2] + 0.02]));
 }
 
+/** True when the kind has a sculpted model (content validator). */
+/** Kinds sculpted directly in models.ts createEnemyModel rather than here. */
+const SCULPTED_IN_MODELS = new Set(['rat', 'albino_rat', 'fetid_rat', 'gnoll']);
+
+export function hasSculptedModel(kind: string): boolean {
+  return kind in BUILDERS || SCULPTED_IN_MODELS.has(kind);
+}
+
 /** Returns true when the kind has a sculpted model here. */
 export function buildMonster(c: MonsterCtx): boolean {
   const f = BUILDERS[c.enemy.kind];

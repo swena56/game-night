@@ -9,6 +9,7 @@ import {
   type DungeonFloor,
   type Enemy,
   type EnemyKind,
+  type RegionId,
   type NpcQuest,
   type QuestKind,
   type FloorModifier,
@@ -1442,57 +1443,7 @@ function generateStandardFloor(
     });
   }
 
-  // Regional enemy spawn tables across all 5 regions (Floors 1–25)
-  const regionTables: Record<typeof region, { item: EnemyKind; weight: number }[]> = {
-    sewers:
-      localDepth === 1
-        ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
-        : localDepth === 2
-          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
-          : localDepth === 3
-            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }]
-            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }],
-    prison: [
-      { item: 'skeleton', weight: 5 },
-      { item: 'thief', weight: 4 },
-      { item: 'spark_automaton', weight: 3 },
-      { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
-      { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
-    ],
-    caves: [
-      { item: 'bat', weight: 5 },
-      { item: 'brute', weight: 4 },
-      { item: 'shaman', weight: 4 },
-      { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
-      { item: 'shard_caller', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'chain_binder', weight: 1 },
-    ],
-    metropolis: [
-      { item: 'dwarf_ghoul', weight: 5 },
-      { item: 'dwarf_warlock', weight: 4 },
-      { item: 'monk_enemy', weight: 4 },
-      { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'gilded_chaplain', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'gaol_bulwark', weight: 1 },
-    ],
-    halls: [
-      { item: 'succubus', weight: 4 },
-      { item: 'evil_eye', weight: 3 },
-      { item: 'scorpio', weight: 3 },
-      // Halls natives (polish plan phase 4); burning fists now roam the halls too, not just the boss arena
-      { item: 'cinder_herald', weight: 3 },
-      { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'brimstone_warden', weight: localDepth >= 2 ? 2 : 1 },
-      { item: 'burning_fist', weight: localDepth >= 3 ? 2 : 0 },
-      // rare deeper variants of earlier roles (scaled up below)
-      { item: 'gaol_bulwark', weight: 1 },
-      { item: 'gilded_chaplain', weight: 1 },
-      { item: 'shard_caller', weight: 1 },
-    ],
-  };
-
-  const table = regionTables[region];
+  const table = regionSpawnTable(region, localDepth);
   // Gentle global pacing ramp across depths 1..25 + quiet breather rooms & packs (#2576)
   // Softer start and a safe landing on the first floor of each region: floors 1-2 had 57% of all bot deaths and
   // the first floor of region 2 was a cliff after an easy boss (#2589 items 1, 3)
@@ -2538,4 +2489,57 @@ export function makeStrayFist(enemy: Enemy): void {
   enemy.minDmg = Math.round(enemy.minDmg * 0.5);
   enemy.maxDmg = Math.round(enemy.maxDmg * 0.5);
   enemy.exp = Math.round(enemy.exp * 0.8);
+}
+
+/** Regional enemy spawn tables across all 5 regions (Floors 1–25). Exported so the content validator can read them. */
+export function regionSpawnTable(region: RegionId, localDepth: number): { item: EnemyKind; weight: number }[] {
+  const tables: Record<RegionId, { item: EnemyKind; weight: number }[]> = {
+    sewers:
+      localDepth === 1
+        ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
+        : localDepth === 2
+          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
+          : localDepth === 3
+            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }]
+            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }],
+    prison: [
+      { item: 'skeleton', weight: 5 },
+      { item: 'thief', weight: 4 },
+      { item: 'spark_automaton', weight: 3 },
+      { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
+      { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
+    ],
+    caves: [
+      { item: 'bat', weight: 5 },
+      { item: 'brute', weight: 4 },
+      { item: 'shaman', weight: 4 },
+      { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
+      { item: 'shard_caller', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'chain_binder', weight: 1 },
+    ],
+    metropolis: [
+      { item: 'dwarf_ghoul', weight: 5 },
+      { item: 'dwarf_warlock', weight: 4 },
+      { item: 'monk_enemy', weight: 4 },
+      { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'gilded_chaplain', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'gaol_bulwark', weight: 1 },
+    ],
+    halls: [
+      { item: 'succubus', weight: 4 },
+      { item: 'evil_eye', weight: 3 },
+      { item: 'scorpio', weight: 3 },
+      // Halls natives (polish plan phase 4); burning fists now roam the halls too, not just the boss arena
+      { item: 'cinder_herald', weight: 3 },
+      { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },
+      { item: 'brimstone_warden', weight: localDepth >= 2 ? 2 : 1 },
+      { item: 'burning_fist', weight: localDepth >= 3 ? 2 : 0 },
+      // rare deeper variants of earlier roles (scaled up below)
+      { item: 'gaol_bulwark', weight: 1 },
+      { item: 'gilded_chaplain', weight: 1 },
+      { item: 'shard_caller', weight: 1 },
+    ],
+  };
+  return tables[region];
 }

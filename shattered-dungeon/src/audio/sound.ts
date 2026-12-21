@@ -1,4 +1,5 @@
 import type { RegionId } from '../core/types';
+import { creatureVoice } from './creatureVoice';
 
 /**
  * Procedural Web Audio soundscape, regional music & SFX synthesizer (100% offline, zero external files).
@@ -650,19 +651,7 @@ export class DungeonAudio {
     const v = this.settings.sfxVolume * 0.8 * gain;
     const at = ctx.currentTime + Math.max(0, delay);
     const out = this.panOut(ctx, pan);
-    const voice = /rat|bat|swarm/.test(kind)
-      ? 'squeak'
-      : /crab|scorpio|spinner|silt/.test(kind)
-        ? 'click'
-        : /skeleton|ghoul/.test(kind)
-          ? 'rattle'
-          : /golem|colossus|automaton|bulwark|ward/.test(kind)
-            ? 'grind'
-            : /phantom|shade|eye|vaelor|succubus|herald|warden/.test(kind)
-              ? 'whisper'
-              : /slime|mire/.test(kind)
-                ? 'gurgle'
-                : 'growl';
+    const voice = creatureVoice(kind);
     switch (voice) {
       case 'squeak':
         this.tone(ctx, { type: 'triangle', f0: 1700 + Math.random() * 400, f1: 2400, at, dur: 0.07, gain: 0.035 * v, out });
