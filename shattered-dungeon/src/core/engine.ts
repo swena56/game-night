@@ -21,7 +21,7 @@ import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from
 import { COVER_HINT, isCover, smashCover } from './cover';
 import { tickColouredOils } from './oils';
 import { tickWind } from './wind';
-import { burstPuffShroom, lightFlora } from './flora';
+import { bounceBeam, burstPuffShroom, lightFlora } from './flora';
 import { igniteSconcesAlong } from './sconceFire';
 import { tickBlackout } from './blackout';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
@@ -3146,7 +3146,7 @@ export class GameEngine {
     }
 
     const effectKind = isStaff ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
-    const line = bresenhamLine(hero.x, hero.y, tx, ty);
+    let line = bresenhamLine(hero.x, hero.y, tx, ty);
     // TODO #17: a fire bolt lights the unlit sconces it flies past
     if (effectKind === 'wand_fireblast') igniteSconcesAlong(floor, line, (t, tone) => this.addLog(t, tone));
     let landX = hero.x;
@@ -3157,6 +3157,13 @@ export class GameEngine {
       const pt = line[i];
       const cell = getTile(floor, pt.x, pt.y);
       if (!cell) break;
+      // TODO #19: a mirror pillar turns the beam, and the beam carries on with the range it has left
+      if (cell.type === TileType.Mirror) {
+        const bent = bounceBeam(floor, line[i - 1], pt, line.length - i);
+        if (!bent) break;
+        line = [...line.slice(0, i + 1), ...bent.slice(1)];
+        continue;
+      }
       if (effectKind === 'wand_disintegration') {
         if (cell.type === TileType.Barricade || cell.type === TileType.HighGrass) {
           cell.type = TileType.Floor;

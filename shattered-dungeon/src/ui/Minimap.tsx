@@ -160,6 +160,9 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           case TileType.PuffShroom:
             color = '#fbbf24';
             break;
+          case TileType.Mirror:
+            color = '#e0f2fe';
+            break;
           case TileType.Chasm:
             color = '#050608';
             break;

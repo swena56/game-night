@@ -4889,6 +4889,16 @@ export class DungeonRenderer {
             cap.scale.set(1, 0.7, 1);
             return cap;
           });
+        } else if (cell.type === TileType.Mirror) {
+          // TODO #19: a polished metal mirror pillar
+          this.placeProp(`mirror:${at}`, 'mr', () => {
+            const m = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.26, 0.3, 1.2, 12),
+              new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.9, roughness: 0.08, emissive: '#7dd3fc', emissiveIntensity: 0.15 })
+            );
+            m.position.set(x, 0.6, y);
+            return m;
+          });
         } else if (cell.type === TileType.Basin) {
           // TODO #3: a sunken basin: a dark dished pool below the floor line
           this.placeProp(`basin:${at}`, 'p', () => {
@@ -7522,6 +7532,7 @@ function tallHeight(floor: DungeonFloor, x: number, y: number): number {
     case TileType.Bookshelf:
       return 1.4;
     case TileType.Pillar:
+    case TileType.Mirror:
       return 1.2;
     case TileType.Brazier:
       return 0.8;

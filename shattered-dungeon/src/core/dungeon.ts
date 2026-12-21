@@ -210,12 +210,15 @@ export function placeCovers(floor: DungeonFloor, floorSeed: number): () => void 
   const q = floor.questNpc;
   if (q?.prisonerX !== undefined && q.prisonerY !== undefined) marked.add(q.prisonerY * width + q.prisonerX);
   const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
-  const passes: { type: TileType; chance: number; wall: boolean; tag: string }[] = [
+  const passes: { type: TileType; chance: number; wall: boolean; tag: string; regions?: RegionId[] }[] = [
     { type: TileType.Crate, chance: 0.03, wall: false, tag: 'crate' },
     { type: TileType.Pillar, chance: 0.02, wall: false, tag: 'pillar' },
     { type: TileType.Brazier, chance: 0.012, wall: true, tag: 'brazier' },
+    // TODO #19: mirror pillars, caves and metropolis only
+    { type: TileType.Mirror, chance: 0.01, wall: false, tag: 'mirror', regions: ['caves', 'metropolis'] },
   ];
   for (const pass of passes) {
+    if (pass.regions && !pass.regions.includes(floor.region)) continue;
     const rng = new SeededRNG(hashSeed(`${floorSeed}|cover|${pass.tag}`));
     for (let y = 2; y < height - 2; y++) {
       for (let x = 2; x < width - 2; x++) {

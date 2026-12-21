@@ -29,6 +29,7 @@ export function isPassable(tile: TileType, levitating = false): boolean {
     tile === TileType.Barricade ||
     tile === TileType.Bookshelf ||
     tile === TileType.Crate ||
+    tile === TileType.Mirror ||
     tile === TileType.Pillar ||
     tile === TileType.Brazier ||
     tile === TileType.IronBars ||
@@ -58,6 +59,7 @@ export function isSolid(tile: TileType): boolean {
     tile === TileType.Barricade ||
     tile === TileType.Bookshelf ||
     tile === TileType.Crate ||
+    tile === TileType.Mirror ||
     tile === TileType.Pillar ||
     tile === TileType.Brazier ||
     tile === TileType.IronBars ||

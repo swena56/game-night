@@ -69,6 +69,8 @@ export enum TileType {
   Fungus = 40,
   /** TODO #15: a puff-shroom: walkable; stepping on it bursts light-dimming spores. */
   PuffShroom = 41,
+  /** TODO #19: a polished mirror pillar: solid; it bounces beams around a corner and relays light into the corners beside it. */
+  Mirror = 42,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
