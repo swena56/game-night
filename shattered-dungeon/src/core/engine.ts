@@ -22,6 +22,7 @@ import { COVER_HINT, isCover, smashCover } from './cover';
 import { tickColouredOils } from './oils';
 import { tickWind } from './wind';
 import { burstPuffShroom, lightFlora } from './flora';
+import { igniteSconcesAlong } from './sconceFire';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -3145,6 +3146,8 @@ export class GameEngine {
 
     const effectKind = isStaff ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
     const line = bresenhamLine(hero.x, hero.y, tx, ty);
+    // TODO #17: a fire bolt lights the unlit sconces it flies past
+    if (effectKind === 'wand_fireblast') igniteSconcesAlong(floor, line, (t, tone) => this.addLog(t, tone));
     let landX = hero.x;
     let landY = hero.y;
     let hitEnemy: Enemy | undefined;
