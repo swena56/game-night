@@ -13,7 +13,15 @@
     "build:bundle": "vite build && SPD_CHUNK=three vite build",
     "build:gallery": "vite build --config dev/gallery.vite.config.ts",
     "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --sourcemap --outfile=dist/server.mjs",
-    "server:prod": "node dist/server.mjs"
+    "server:prod": "node dist/server.mjs",
+    "typecheck": "tsc --noEmit",
+    "validate:floors": "tsx scripts/validateFloors.ts",
+    "simulate": "tsx scripts/simulate.ts",
+    "qa:sweep": "tsx scripts/qaSweep.ts",
+    "test:fast": "vitest run --exclude \"tests/balance_*.test.ts\" --exclude \"tests/phase6_balance.test.ts\" --exclude \"tests/expedition*.test.ts\"",
+    "check:fast": "npm run typecheck && npm run test:fast && tsx scripts/validateFloors.ts 40 && tsx scripts/simulate.ts 6 --depth 6 --turns 4000",
+    "check:nightly": "npm run typecheck && vitest run && tsx scripts/validateFloors.ts 400 --out floor-validation.json && tsx scripts/simulate.ts 60 --json sim-sweep.json && tsx scripts/qaSweep.ts modes 4 && tsx scripts/qaSweep.ts determinism 6",
+    "audit:deps": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "react": "^19.1.0",

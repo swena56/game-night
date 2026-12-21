@@ -97,6 +97,16 @@ function startStaticServer() {
     await page.waitForSelector('.spd-viewport canvas', { timeout: 25000 });
     await page.waitForSelector('.spd-hero-panel', { timeout: 15000 });
 
+    // The run opens on The Threshold (starting boon draft) since the presentation pass: descend without an offering
+    const draft = await page.waitForSelector('[data-testid="boon-draft"]', { timeout: 8000 }).catch(() => null);
+    if (draft) {
+      await page.click('[data-testid="boon-draft"] .sanctuary-link'); // Skip introduction
+      await page.click('[data-testid="boon-draft"] button.sanctuary-link:has-text("Descend without an offering")');
+      await page.waitForSelector('[data-testid="boon-draft"]', { state: 'detached', timeout: 8000 });
+      const descent = await page.$('.descent-skip');
+      if (descent) await descent.click();
+      await page.waitForSelector('.descent', { state: 'detached', timeout: 8000 }).catch(() => {});
+    }
     await page.keyboard.press('Escape'); // Dismiss the first-run tip.
 
     const floorText = await page.textContent('.spd-floor-badge');
@@ -104,7 +114,8 @@ function startStaticServer() {
 
     // Wait 1 turn via Space key and verify turn counter increments
     await page.keyboard.press('Space');
-    await page.waitForTimeout(150);
+    // wait on the turn counter itself rather than a fixed sleep
+    await page.waitForFunction(() => /T[1-9]/.test(document.querySelector('.spd-floor-badge')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => {});
     const afterTurn = await page.textContent('.spd-floor-badge');
     assert.ok(afterTurn && afterTurn.includes('T1'), `Expected turn T1 after Space, got: ${afterTurn}`);
 

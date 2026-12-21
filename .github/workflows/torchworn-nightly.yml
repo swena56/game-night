@@ -1,0 +1,46 @@
+# Torchworn long suites — production readiness §15: full vitest (balance bands included), 10,800-floor generation
+# sweep, 60 full bot runs with stall/loop detection and replayable failure bundles, co-op/PvP mode sweep,
+# determinism. Failure bundles replay with: npx tsx scripts/simulate.ts --replay <bundle.json>
+name: Torchworn nightly
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Full test suite
+        run: npx vitest run
+      - name: Floor validation (400 seeds)
+        run: npx tsx scripts/validateFloors.ts 400 --out floor-validation.json
+      - name: Bot simulations (60 full runs)
+        run: npx tsx scripts/simulate.ts 60 --json sim-sweep.json --bundles sim-failures
+      - name: Co-op / PvP mode sweep and determinism
+        run: |
+          npx tsx scripts/qaSweep.ts modes 4
+          npx tsx scripts/qaSweep.ts determinism 6
+      - name: Keep reports and failure bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: torchworn-nightly
+          path: |
+            shattered-dungeon/floor-validation.json
+            shattered-dungeon/sim-sweep.json
+            shattered-dungeon/sim-failures/
+          if-no-files-found: ignore

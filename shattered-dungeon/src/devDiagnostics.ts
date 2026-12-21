@@ -4,10 +4,12 @@ export interface TorchwornDiagWindow {
   __torchwornGpu?: () => Record<string, unknown> | undefined;
 }
 // Development diagnostics only. Do not collect typed input or room URLs.
+import { BUILD_ID } from './buildInfo';
+
 export function installDevDiagnostics(endpoint: string) {
 const session = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const send = (event: Record<string, unknown>) => {
-  const payload: Record<string, unknown> = { ...event, session };
+  const payload: Record<string, unknown> = { ...event, session, build: BUILD_ID };
   let body = JSON.stringify(payload);
   // The Game Night server accepts at most 10 KB, measured in bytes, not characters.
   // Keep long or non-ASCII stack traces from losing the whole diagnostic to a 413.

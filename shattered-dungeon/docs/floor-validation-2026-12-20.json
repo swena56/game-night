@@ -1,0 +1,50 @@
+{
+ "generator": "2026-12-20.3",
+ "date": "2026-12-21T00:32:29.024Z",
+ "seeds": 400,
+ "floors": 10800,
+ "seconds": 68,
+ "byRegion": {
+  "sewers": {
+   "floors": 2400,
+   "bad": 0,
+   "fallback": 0,
+   "retries": 53,
+   "ms": 11144.90000000005
+  },
+  "prison": {
+   "floors": 2400,
+   "bad": 0,
+   "fallback": 0,
+   "retries": 238,
+   "ms": 13560.800000000103
+  },
+  "caves": {
+   "floors": 2000,
+   "bad": 0,
+   "fallback": 0,
+   "retries": 172,
+   "ms": 12426.000000000076
+  },
+  "metropolis": {
+   "floors": 2000,
+   "bad": 0,
+   "fallback": 0,
+   "retries": 124,
+   "ms": 13298.200000000092
+  },
+  "halls": {
+   "floors": 2000,
+   "bad": 0,
+   "fallback": 0,
+   "retries": 453,
+   "ms": 17474.40000000015
+  }
+ },
+ "byRule": {},
+ "byWarning": {
+  "warn:trap_route": 86
+ },
+ "fallbacks": 0,
+ "failing": []
+}

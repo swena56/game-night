@@ -1,2 +1,5 @@
 sourcemaps/
 dist/
+floor-validation.json
+sim-sweep.json
+sim-failures/

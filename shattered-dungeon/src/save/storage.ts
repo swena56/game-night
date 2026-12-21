@@ -38,9 +38,17 @@ const DB_VERSION = 1;
 const STORE_SAVES = 'saves';
 const STORE_META = 'meta';
 
+/**
+ * One shared connection (phase 6 §10). Opening a new one per save leaked a connection every autosave and, since
+ * opening is asynchronous, let two quick saves commit out of order (the older state landing last). Transactions on
+ * one connection run in the order they are created. A closed or replaced connection is reopened on next use.
+ */
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openDB(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve) => {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
@@ -48,12 +56,33 @@ function openDB(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(STORE_SAVES)) db.createObjectStore(STORE_SAVES);
         if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META);
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        const forget = () => {
+          dbPromise = null;
+        };
+        db.onclose = forget;
+        db.onversionchange = () => {
+          db.close();
+          forget();
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
+  return dbPromise;
+}
+
+/** Forget the shared connection (tests). */
+export function _resetSaveDbForTests(): void {
+  dbPromise = null;
 }
 
 const previousSlot = (slotKey: string) => `previous:${slotKey}`;
@@ -220,6 +249,9 @@ export async function loadRunHistory(): Promise<RunRecord[]> {
 
 export interface UserPreferences {
   gfxQuality: GraphicsQuality;
+  /** Auto graphics (phase 6 §3): the preset follows measured frame rate. Picking a preset or an advanced
+   * override turns it off; missing (older prefs) counts as on, matching the old automatic step-down. */
+  gfxAuto?: boolean;
   graphicsOverrides?: GraphicsOverrides;
   animMode: 'normal' | 'fast' | 'instant';
   sfxVolume: number;
@@ -263,6 +295,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   keyBindings: {},
   contextTips: true,
   gfxQuality: 'high',
+  gfxAuto: true,
   animMode: 'normal',
   sfxVolume: 0.6,
   musicVolume: 0.25,

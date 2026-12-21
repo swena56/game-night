@@ -206,7 +206,7 @@ describe('Phase 4: delve mechanics', () => {
     expect(isLit(f, s.fx, s.fy)).toBe(true);
     expect(f.tiles[key(f, trapAt.x, trapAt.y)].type).toBe(TileType.TrapRevealed);
     expect(f.rooms[s.roomId].dark).toBe(false);
-    expect(logs.join(' ')).toMatch(/relights the sconce/);
+    expect(logs.join(' ')).toMatch(/You relight the sconce/);
   });
 
   it('a ritual completes only when every sconce in its room burns', () => {

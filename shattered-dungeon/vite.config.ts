@@ -2,6 +2,19 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+/** `<version>+<short commit>` for diagnostics and repro snapshots (src/buildInfo.ts). */
+function buildId(): string {
+  const version = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version as string;
+  try {
+    const sha = execSync('git rev-parse --short HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const dirty = execSync('git status --porcelain -- .', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() ? '.dirty' : '';
+    return `${version}+${sha}${dirty}`;
+  } catch {
+    return version;
+  }
+}
 
 /**
  * Two builds (polish plan phase 7), run in this order by `npm run build:bundle`:
@@ -110,6 +123,7 @@ export default defineConfig(({ command }) => {
     plugins: threeOnly ? [threeBuildHelpers()] : [react(), gameBuildHelpers(), devDiagnostics()],
     define: {
       'process.env.NODE_ENV': JSON.stringify(isBuild ? 'production' : 'development'),
+      __TORCHWORN_BUILD__: JSON.stringify(buildId()),
     },
     build: {
       outDir: OUT,

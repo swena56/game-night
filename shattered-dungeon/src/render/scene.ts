@@ -7,7 +7,8 @@ import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } fr
 import * as THREE from 'three';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { isMobileGpu } from './mobileGpu';
-import { GRAPHICS_PRESETS, lowerGraphicsQuality, resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
+import { AutoQualityGovernor } from './autoQuality';
+import { GRAPHICS_PRESETS, resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -280,7 +281,8 @@ export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
   onTileHover: (x: number, y: number) => void;
   onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
-  onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number) => void;
+  /** Auto graphics changed the preset (only while setAutoQuality(true)); direction says which way. */
+  onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number, direction: 'down' | 'up') => void;
   /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
   onContextLost?: () => void;
   onContextRestored?: () => void;
@@ -390,7 +392,12 @@ export class DungeonRenderer {
   private fpsSampleFrames = 0;
   private fpsSampleTime = 0;
   private fpsAutoChecked = false;
+  /** Auto graphics (phase 6 §3): null when the player picked a preset themselves. */
+  private autoGov: AutoQualityGovernor | null = null;
+  private autoHold = false;
+  private lastFrameBusy = false;
   private isSoftwareRenderer = false;
+  private contextLossCount = 0;
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private textures: SewerTextureSet;
@@ -991,6 +998,24 @@ export class DungeonRenderer {
 
   public setAnimationSpeed(speed: number): void {
     this.animSpeed = Math.max(0.5, Math.min(20, speed));
+  }
+
+  /** Turn Auto graphics on (from the current preset) or off. An outside preset change re-syncs it. */
+  public setAutoQuality(enabled: boolean): void {
+    if (!enabled) {
+      this.autoGov = null;
+      return;
+    }
+    const now = performance.now() / 1000;
+    if (!this.autoGov) {
+      this.autoGov = new AutoQualityGovernor(this.gfxQuality);
+      if (this.contextLossCount) this.autoGov.capAt('low');
+    } else if (this.autoGov.quality !== this.gfxQuality) this.autoGov.sync(this.gfxQuality, now);
+  }
+
+  /** What Auto graphics is doing, for the perf panel and diagnostics. */
+  public autoQualityStatus(): { enabled: boolean; quality?: GraphicsQuality; lastFps?: number; windows?: number } {
+    return this.autoGov ? { enabled: true, quality: this.autoGov.quality, lastFps: this.autoGov.lastFps, windows: this.autoGov.windows } : { enabled: false };
   }
 
   public setGraphicsQuality(quality: GraphicsQuality, overrides?: GraphicsOverrides): void {
@@ -5707,6 +5732,9 @@ export class DungeonRenderer {
       }));
     } catch { /* diagnostics must never block recovery */ }
     this.contextLost = true;
+    this.contextLossCount++;
+    // a GPU reset is not a frame-rate problem: Auto graphics stays on Low for the rest of this session
+    this.autoGov?.capAt('low');
     this.gpuTimer?.dispose();
     this.gpuTimer = null;
     this.callbacks.onContextLost?.();
@@ -5751,6 +5779,7 @@ export class DungeonRenderer {
   public async runBenchmark(presets: GraphicsQuality[], seconds: number, onProgress?: (label: string, fraction: number) => void): Promise<BenchmarkResult[]> {
     const savedQuality = this.gfxQuality, savedOverrides = { ...this.graphicsOverrides }, savedYaw = this.targetYaw, savedAuto = this.fpsAutoChecked;
     this.fpsAutoChecked = true;
+    this.autoHold = true;
     const results: BenchmarkResult[] = [];
     try {
       for (let p = 0; p < presets.length; p++) {
@@ -5794,6 +5823,8 @@ export class DungeonRenderer {
       this.targetYaw = savedYaw;
       this.fpsAutoChecked = savedAuto;
       this.setGraphicsQuality(savedQuality, savedOverrides);
+      this.autoHold = false;
+      this.autoGov?.sync(savedQuality, performance.now() / 1000);
       this.poke();
     }
     return results;
@@ -6034,20 +6065,21 @@ export class DungeonRenderer {
     this.lastFrameSec = frameSec;
     this.lastTime = now;
 
-    // Auto-pick graphics preset after first ~120 frames if FPS < 40 (#2582 item 10)
+    // The first ~120 frames render continuously (isBusy) so Auto graphics gets a fair first reading (#2582 item 10)
     if (!this.fpsAutoChecked && frameSec > 0.001 && frameSec < 0.25) {
       this.fpsSampleFrames += 1;
       this.fpsSampleTime += frameSec;
-      if (this.fpsSampleFrames >= 120) {
-        this.fpsAutoChecked = true;
-        const avgFps = this.fpsSampleFrames / Math.max(0.001, this.fpsSampleTime);
-        if (avgFps < 40 && this.gfxQuality !== 'low') {
-          const nextQ = lowerGraphicsQuality(this.gfxQuality);
-          this.setGraphicsQuality(nextQ, {});
-          this.callbacks.onAutoQualityChange?.(nextQ, Math.round(avgFps));
-        }
+      if (this.fpsSampleFrames >= 120) this.fpsAutoChecked = true;
+    }
+    // Auto graphics (phase 6 §3): only back-to-back busy frames measure the GPU; idle frames are throttled on purpose
+    if (this.autoGov && !this.autoHold) {
+      const change = this.autoGov.sample(frameSec, now / 1000, busy && this.lastFrameBusy);
+      if (change) {
+        this.setGraphicsQuality(change.quality, {});
+        this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction);
       }
     }
+    this.lastFrameBusy = busy;
 
     // Brief hit-stop freeze on crits, kills & boss slams for tactile punchiness
     let dt = rawDt;

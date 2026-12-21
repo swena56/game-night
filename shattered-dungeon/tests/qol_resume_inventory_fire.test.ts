@@ -68,7 +68,7 @@ describe('browser resumption and session hydration', () => {
 
   it('start-of-run UI and input wait for hydration (no Sanctuary / tip flash, no turn on the placeholder run)', () => {
     const app = src('src/ui/App.tsx');
-    expect(app).toMatch(/\{ready && eng && state\?\.status === 'playing' && modal === 'none' && \(state\.boonOffer/);
+    expect(app).toMatch(/\{ready && eng && state\?\.status === 'playing' && (?:!spectating && )?modal === 'none' && \(state\.boonOffer/);
     expect(app).toMatch(/tipOpenRef\.current = Boolean\(ready &&/);
     expect(app).toMatch(/if \(!eng \|\| !readyRef\.current\) return;/); // keyboard
     expect(app).toMatch(/!readyRef\.current \|\| eng\.state\.status !== 'playing'/); // taps

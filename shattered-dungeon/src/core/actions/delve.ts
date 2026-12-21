@@ -136,10 +136,12 @@ export function lightSconce(ctx: DelveCtx, sconce: SconceData, by: string): void
       }
     }
   }
+  // solo passes 'You' ("You relight"); co-op passes a player's name ("Ana relights")
+  const relight = by === 'You' ? 'You relight' : `${by} relights`;
   ctx.log(
     found > 0
-      ? `🔥 ${by} relights the sconce. Firelight picks out ${found === 1 ? 'something the dark hid' : `${found} things the dark hid`}!`
-      : `🔥 ${by} relights the sconce.`,
+      ? `🔥 ${relight} the sconce. Firelight picks out ${found === 1 ? 'something the dark hid' : `${found} things the dark hid`}!`
+      : `🔥 ${relight} the sconce.`,
     found > 0 ? 'positive' : 'info'
   );
   if (found > 0) ctx.events.emit({ type: 'search_pulse', x: sconce.fx, y: sconce.fy, found });

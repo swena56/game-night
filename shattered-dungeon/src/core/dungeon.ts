@@ -116,6 +116,9 @@ export function isBossDepth(depth: number, maxDepth = 25): boolean {
   return depth % 5 === 0;
 }
 
+/** How the last generateFloor call went (attempts used, whether it fell back); read by the floor validator sweep. */
+export const lastFloorGen = { attempts: 0, fallback: false };
+
 export function generateFloor(
   depth: number,
   floorSeed: number,
@@ -140,10 +143,17 @@ export function generateFloor(
       if (!isBossFloor) {
         addPerilousStairs(floor, floorSeed, maxDepth);
         placeWorld(floor, floorSeed, allocId);
+        // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
+        // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
+        if (!validateFloor(floor, maxDepth).valid) continue;
       }
+      lastFloorGen.attempts = attempt + 1;
+      lastFloorGen.fallback = false;
       return finalizeFloorLoot(floor, depth, floorSeed);
     }
   }
+  lastFloorGen.attempts = 12;
+  lastFloorGen.fallback = true;
   const rng = new SeededRNG(floorSeed ^ 0x55aa55aa);
   return finalizeFloorLoot(
     isBossFloor ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth) : generateLinearFallbackFloor(depth, rng, difficulty, allocId),
@@ -1617,7 +1627,12 @@ function generateStandardFloor(
   };
 
   const qCfg = questConfigs[depth];
-  const npcSpots = openTiles.filter((p) => !usedCoords.has(`${p.x},${p.y}`));
+  // The quest-giver stands in an ordinary room: vaults are sealed later (a bargain door or gate), which stranded
+  // them behind an optional challenge (phase 6 §5 sweep: VF-50 floor 22, VF-112 floor 17).
+  const vaultKinds = new Set<RoomRect['kind']>(['barricade_vault', 'chasm_vault', 'treasure']);
+  const allNpcSpots = openTiles.filter((p) => !usedCoords.has(`${p.x},${p.y}`));
+  const plainNpcSpots = allNpcSpots.filter((p) => !vaultKinds.has(rooms[tiles[p.y * width + p.x].roomId]?.kind));
+  const npcSpots = plainNpcSpots.length ? plainNpcSpots : allNpcSpots;
   if (qCfg && npcSpots.length > 0) {
     const npcPos = rng.pick(npcSpots);
     if (!usedCoords.has(`${npcPos.x},${npcPos.y}`)) {
@@ -2097,7 +2112,13 @@ function generateStandardFloor(
   }
 
   // Dungeon identity round: now and then one plain room gets a handcrafted layout (own seeded stream, placed last)
-  const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId });
+  // Spots a stamped statue must not cover (#phase6 §5: gallows posts landed on rescue quest-givers)
+  const reserved: { x: number; y: number }[] = [...shopItems, ...barrels];
+  if (questNpc) {
+    reserved.push({ x: questNpc.x, y: questNpc.y });
+    if (questNpc.prisonerX !== undefined && questNpc.prisonerY !== undefined) reserved.push({ x: questNpc.prisonerX, y: questNpc.prisonerY });
+  }
+  const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
   const floor: DungeonFloor = {
     depth,
@@ -2441,6 +2462,12 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
       if (!all.has(s.fy * width + s.fx)) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
     }
     if (floor.explorer && !all.has(floor.explorer.y * width + floor.explorer.x)) return { valid: false, reason: 'Explorer unreachable' };
+    // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
+    // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
+    if (floor.explorer) {
+      const around = collectReachable(tiles, width, height, entrance.x, entrance.y, false, new Set([floor.explorer.y * width + floor.explorer.x]));
+      if (!around.some((p) => p.x === exit.x && p.y === exit.y)) return { valid: false, reason: 'Explorer blocks the only way to the exit' };
+    }
     for (const r of floor.rituals ?? []) {
       if (!all.has(r.y * width + r.x)) return { valid: false, reason: 'Ritual altar unreachable' };
     }

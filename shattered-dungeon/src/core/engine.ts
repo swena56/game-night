@@ -777,7 +777,9 @@ export class GameEngine {
     const hero = this.state.hero;
     const occupied = new Set<number>();
     for (const e of floor.enemies) {
-      if (e.hp > 0 && getTile(floor, e.x, e.y)?.visible) {
+      // allies swap places when bumped (moveOrAct), so they never block a route; counting a ward only while it was in
+      // sight flipped the route with every step past a corner (phase 6 §6: BAL-normal-rogue-1 shuffled for 18k turns)
+      if (e.hp > 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible) {
         occupied.add(e.y * floor.width + e.x);
       }
     }
@@ -795,10 +797,14 @@ export class GameEngine {
   public findAutoExploreTarget(): { x: number; y: number } | null {
     const floor = this.getFloor();
     const hero = this.state.hero;
-    if (this.getVisibleEnemies().length > 0) return null;
+    // a visible foe stops auto-explore; a visible ally (a ward, a charmed creature) no longer does (phase 6 §4)
+    if (this.getVisibleEnemies().some((e) => !e.isAlly)) return null;
     // only targets you can walk to without wading through lava or dropping into a chasm: a pocket behind a lava pool
     // pulled the hero in again and again until it burned to death
     const reach = this.safeReach();
+    // Phase 6 §6: rank targets by walking distance over known ground, not straight-line distance. Two frontiers on
+    // either side of a wall swapped places as "nearest" with every step and the hero shuffled between two tiles.
+    const walk = this.exploreDistances();
     const w = floor.width;
 
     // 1. Check nearby visible ground items first
@@ -806,9 +812,12 @@ export class GameEngine {
     let bestItemDist = Infinity;
     for (const gi of floor.groundItems) {
       const c = getTile(floor, gi.x, gi.y);
+      // phase 6 §6: with a full pack, an item that can't be picked up kept pulling auto-explore back onto it (step on,
+      // "Backpack full", step off, repeat — 15 of 18 bot runs looped this way). Leave it for the bag's swap sheet.
+      if (!canFit(hero, gi.item) && gi.item.templateId !== PACK_STRAP && !gi.item.loreId && !autoSalvageMatches(hero, gi.item, this.evalCtx)) continue;
       // skip items over a chasm or in lava: you can't walk there, and chasing one left auto-explore stuck
       if (c?.explored && c.type !== TileType.Chasm && c.type !== TileType.Lava && reach[gi.y * w + gi.x] && !(gi.x === hero.x && gi.y === hero.y)) {
-        const d = chebyshev(hero.x, hero.y, gi.x, gi.y);
+        const d = walk[gi.y * w + gi.x] >= 0 ? walk[gi.y * w + gi.x] : 1000 + chebyshev(hero.x, hero.y, gi.x, gi.y);
         if (d < bestItemDist) {
           bestItemDist = d;
           bestItem = { x: gi.x, y: gi.y };
@@ -826,8 +835,7 @@ export class GameEngine {
         .filter((c) => c.doorCoords?.some((d) => getTile(floor, d.x, d.y)?.type === TileType.SealedDoor))
         .map((c) => c.roomId)
     );
-    let bestFrontier: { x: number; y: number } | null = null;
-    let bestDist = Infinity;
+    const frontiers: { x: number; y: number; d: number }[] = [];
     for (let y = 1; y < floor.height - 1; y++) {
       for (let x = 1; x < floor.width - 1; x++) {
         const cell = floor.tiles[y * floor.width + x];
@@ -843,15 +851,45 @@ export class GameEngine {
           }
         }
         if (touchesUnexplored) {
-          const dist = chebyshev(hero.x, hero.y, x, y);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestFrontier = { x, y };
-          }
+          const dist = walk[y * w + x] >= 0 ? walk[y * w + x] : 1000 + chebyshev(hero.x, hero.y, x, y);
+          frontiers.push({ x, y, d: dist });
         }
       }
     }
-    return bestFrontier;
+    // stable order: distance, then scan order (the push order)
+    frontiers.sort((a, b) => a.d - b.d);
+    // only offer a frontier the hero's own pathing can reach (it avoids hazards the walk count ignores): a pathless
+    // target sent the bot one step towards it and back, forever (SIM-16 floor 4). Nearest first, a few tries.
+    for (const f of frontiers.slice(0, 12)) if (this.planPathTo(f.x, f.y).length > 0) return { x: f.x, y: f.y };
+    return null;
+  }
+
+  /** Steps from the hero to each tile over explored, safe ground (-1 = not reachable that way). */
+  private exploreDistances(): Int32Array {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const lev = hasStatus(hero.statuses, 'levitation');
+    const w = floor.width;
+    const dist = new Int32Array(w * floor.height).fill(-1);
+    const start = hero.y * w + hero.x;
+    dist[start] = 0;
+    const q = [start];
+    for (let qi = 0; qi < q.length; qi++) {
+      const x = q[qi] % w;
+      const y = (q[qi] / w) | 0;
+      for (const d of DIRS_8) {
+        const nx = x + d.dx;
+        const ny = y + d.dy;
+        if (!inBounds(floor, nx, ny)) continue;
+        const j = ny * w + nx;
+        if (dist[j] >= 0) continue;
+        const cell = floor.tiles[j];
+        if (!cell.explored || !isPassable(cell.type, lev) || (!lev && (cell.type === TileType.Lava || cell.type === TileType.Chasm))) continue;
+        dist[j] = dist[q[qi]] + 1;
+        q.push(j);
+      }
+    }
+    return dist;
   }
 
   /** Tiles the hero can walk to from here without stepping on lava (unless levitating) or into a chasm. */
@@ -4365,6 +4403,11 @@ export class GameEngine {
     return true;
   }
 
+  /** Turn down the pending edge offer (no edge applied). An action, so recorded runs replay it. */
+  public declineEdge(): void {
+    this.state.hero.edgeOffer = undefined;
+  }
+
   /** Round 2: choose the edge for the item a Scroll of Upgrade took to +2 or +4. */
   public chooseEdge(itemId: string, edge: string): boolean {
     const hero = this.state.hero;
@@ -4423,8 +4466,11 @@ export class GameEngine {
     const cell = getTile(this.getFloor(), hero.x, hero.y);
     if (!cell) return false;
     // lava too: a hero left on it (knocked back, levitation ran out) burns every turn, and resting there killed them
-    const onLava = cell.type === TileType.Lava && !hasStatus(hero.statuses, 'levitation');
-    return cell.toxicGas > 0.35 || cell.fire > 0 || onLava;
+    // brimstone armour takes no harm from fire or lava (environment.ts), so neither is a hazard to escape in it
+    // (phase 6 §4: a brimstone bot kept being told to leave lava it was safe on, then walked back)
+    const brimstone = hero.equipment.armor?.glyph === 'brimstone';
+    const onLava = cell.type === TileType.Lava && !hasStatus(hero.statuses, 'levitation') && !brimstone;
+    return cell.toxicGas > 0.35 || (cell.fire > 0 && !brimstone) || onLava;
   }
 
   /** First step of the shortest walk to the nearest tile free of gas, fire and lava (#2589 item 2 'Escape gas'). */

@@ -1,0 +1,53 @@
+# Torchworn (shattered-dungeon/) quality gates — production readiness §15.
+# Fast gate on every push / PR that touches the game; the long suites run nightly (torchworn-nightly.yml).
+name: Torchworn
+
+on:
+  push:
+    paths: ['shattered-dungeon/**', '.github/workflows/torchworn*.yml']
+  pull_request:
+    paths: ['shattered-dungeon/**', '.github/workflows/torchworn*.yml']
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and integration tests (balance suites run nightly)
+        run: npm run test:fast
+      - name: Procedural generation (40 seeds × every depth, party size, perilous, 10-floor runs)
+        run: npx tsx scripts/validateFloors.ts 40 --out floor-validation.json
+      - name: Gameplay simulation smoke (6 bot runs, floors 1–6)
+        run: npx tsx scripts/simulate.ts 6 --depth 6 --turns 4000 --bundles sim-failures
+      - name: Production build
+        run: npm run build:bundle
+      - name: Browser regression (headless Chrome on SwiftShader)
+        working-directory: .
+        run: |
+          (cd tests && npm ci --ignore-scripts)
+          export CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          node tests/shattered_browser.js
+          node tests/shattered_phase6_browser.js
+      - name: Dependency vulnerabilities (runtime deps, high and above)
+        run: npm run audit:deps
+      - name: Keep failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: torchworn-fast-failures
+          path: |
+            shattered-dungeon/floor-validation.json
+            shattered-dungeon/sim-failures/
+          if-no-files-found: ignore

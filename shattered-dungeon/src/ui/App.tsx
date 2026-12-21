@@ -132,6 +132,7 @@ import {
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import { SwapModal, unfittedHere } from './SwapModal';
 import { COOP_HYDRATE_TIMEOUT_MS, HYDRATE_TIMEOUT_MS, sessionReady } from './resumeGate';
+import { BUILD_ID, fingerprint } from '../buildInfo';
 import './styles.css';
 
 export interface ShatteredAppProps {
@@ -416,6 +417,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const soak = soakRef.current;
     if (soak) r.setGraphicsQuality('low', soakOverrides(soak.variant));
     else r.setGraphicsQuality(quality, overrides);
+    // Auto graphics only while no preset or override was chosen by hand (never during a soak test)
+    r.setAutoQuality(!soak && prefsRef.current.gfxAuto !== false && Object.keys(overrides).length === 0);
   };
   const [showEndModal, setShowEndModal] = useState(false);
   /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
@@ -1439,10 +1442,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setToastMsg({ text: '✅ Graphics restored.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics restored') ? null : cur)), 3000);
         },
-        onAutoQualityChange: (quality, avgFps) => {
+        onAutoQualityChange: (quality, avgFps, direction) => {
           setPrefs((prev) => ({ ...prev, gfxQuality: quality, graphicsOverrides: {} }));
           setToastMsg({
-            text: `⚙️ Graphics auto-adjusted to ${quality.toUpperCase()} (${avgFps} fps) for smoother play.`,
+            text: direction === 'up'
+              ? `⚙️ Graphics auto-adjusted up to ${quality.toUpperCase()} (steady ${avgFps} fps).`
+              : `⚙️ Graphics auto-adjusted to ${quality.toUpperCase()} (${avgFps} fps) for smoother play.`,
             tone: 'warn',
           });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics auto-adjusted') ? null : cur)), 4500);
@@ -2888,6 +2893,24 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         getRenderer={() => rendererRef.current}
         online={Boolean(coopState && coopConnected)}
         getServer={() => coopClientRef.current?.serverStats() ?? Promise.resolve(null)}
+        getRun={() => {
+          const eng = engineRef.current;
+          if (!eng) return null;
+          const s = eng.state;
+          return { seed: s.config.seed, heroClass: s.config.heroClass, depth: s.currentDepth, turn: s.turn, status: s.status, auto: rendererRef.current?.autoQualityStatus() ?? { enabled: false } };
+        }}
+        getRepro={() => {
+          // phase 6 §14: everything needed to rebuild this moment offline (GameEngine.fromState(snapshot.state))
+          const eng = engineRef.current;
+          if (!eng) return null;
+          const state = eng.exportState();
+          const text = JSON.stringify(state);
+          return JSON.stringify({
+            kind: 'torchworn-repro', build: BUILD_ID, mode: coopState ? 'coop-view' : 'solo', at: new Date().toISOString(),
+            config: state.config, depth: state.currentDepth, turn: state.turn, hash: fingerprint(text),
+            log: state.log.slice(-20).map((l) => l.text), state,
+          });
+        }}
         soak={{ view: soakView, result: soakResult, canStart: !coopState && state?.status === 'playing', start: startSoak, stop: () => stopSoak('stopped') }}
       />
       {soakView && <SoakChip view={soakView} onStop={() => stopSoak('stopped')} />}
@@ -5034,14 +5057,27 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 };
 
 /** Performance panel (#2588 item 10): refreshed twice a second from the renderer. */
+interface RunDiag {
+  seed: string;
+  heroClass: string;
+  depth: number;
+  turn: number;
+  status: string;
+  auto: ReturnType<DungeonRenderer['autoQualityStatus']>;
+}
+
 function PerfPanel({
   show,
   getStats,
   getRenderer,
   online,
   getServer,
+  getRun,
+  getRepro,
   soak,
 }: {
+  getRun: () => RunDiag | null;
+  getRepro: () => string | null;
   soak: SoakControls;
   getRenderer: () => DungeonRenderer | null;
   show: boolean;
@@ -5135,7 +5171,38 @@ function PerfPanel({
         ≈{formatMiB(st.memory.textureBytes)} tex · {formatMiB(st.memory.geometryBytes)} geo · {formatMiB(st.memory.targetBytes)} targets (estimate)
       </div>
       <div>{formatServerLine(srv, online ? 'online' : 'solo')}</div>
+      <RunDiagLine getRun={getRun} getRepro={getRepro} />
       <SoakSection soak={soak} />
+    </div>
+  );
+}
+
+/** Dev diagnostics (phase 6 §14): which build and run this is, what Auto graphics is doing, and a repro snapshot. */
+function RunDiagLine({ getRun, getRepro }: { getRun: () => RunDiag | null; getRepro: () => string | null }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const run = getRun();
+  if (!run) return null;
+  const auto = run.auto.enabled
+    ? `Auto → ${run.auto.quality} (${run.auto.windows ? `${run.auto.lastFps} fps over ${run.auto.windows} windows` : 'measuring'})`
+    : 'Auto off';
+  return (
+    <div className="spd-perf-run" data-testid="perf-run">
+      build {BUILD_ID} · seed {run.seed} · {run.heroClass} · floor {run.depth} · turn {run.turn} · {run.status} · {auto}{' '}
+      <button
+        type="button"
+        data-testid="perf-copy-repro"
+        onClick={() => {
+          const text = getRepro();
+          if (!text) return;
+          void navigator.clipboard?.writeText(text).then(
+            () => setCopied(`copied ${Math.round(text.length / 1024)} kB`),
+            () => setCopied('clipboard blocked'),
+          );
+        }}
+      >
+        Copy repro
+      </button>
+      {copied && <span> {copied}</span>}
     </div>
   );
 }

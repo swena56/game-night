@@ -93,6 +93,8 @@ export interface TemplateCtx extends Grid {
   chests: Chest[];
   shrines: ShrineData[];
   allocId: () => string;
+  /** Other things standing on the floor (quest-giver, prisoner, shop stalls, barrels) that a block must not cover. */
+  reserved?: { x: number; y: number }[];
 }
 
 export interface PlacedTemplate {
@@ -150,6 +152,7 @@ function tryStamp(ctx: TemplateCtx, r: RoomRect, tpl: RoomTemplate, ox: number, 
     ctx.groundItems.some((g) => g.x === x && g.y === y) ||
     ctx.chests.some((c) => c.x === x && c.y === y) ||
     ctx.shrines.some((s) => s.x === x && s.y === y) ||
+    !!ctx.reserved?.some((p) => p.x === x && p.y === y) ||
     (x === ctx.entrance.x && y === ctx.entrance.y) ||
     (x === ctx.exit.x && y === ctx.exit.y);
   let reward: { x: number; y: number } | null = null;

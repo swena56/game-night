@@ -267,7 +267,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (hero.relicOffer?.length) eng.chooseRelic(botRelicPick(hero.relicOffer) ?? '');
     if (hero.edgeOffer) {
       const pick = botEdgePick(hero.edgeOffer.options);
-      if (!pick || !eng.chooseEdge(hero.edgeOffer.itemId, pick)) hero.edgeOffer = undefined;
+      if (!pick || !eng.chooseEdge(hero.edgeOffer.itemId, pick)) eng.declineEdge();
     }
     // holding the Crown: press Claim Victory, as the game prompts
     if (eng.state.hasAmulet) {
@@ -564,7 +564,9 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (eng.restUntilHealed(120) > 0) continue;
     }
     // 5. explore, unless the floor has run long; then head for the stairs
-    const target = eng.state.turn - floorStart < floorTurns ? eng.findAutoExploreTarget() : null;
+    // (phase 6 §6: a long floor whose stairs were never seen left the bot searching one spot forever — keep exploring)
+    const exitSeen = Boolean(getTile(floor, floor.exit.x, floor.exit.y)?.explored);
+    const target = eng.state.turn - floorStart < floorTurns || !exitSeen ? eng.findAutoExploreTarget() : null;
     const here = getTile(floor, hero.x, hero.y);
     if (!target && here?.type === TileType.StairsDown && !eng.isOnPerilousStairs()) {
       if (eng.useStairs()) continue;

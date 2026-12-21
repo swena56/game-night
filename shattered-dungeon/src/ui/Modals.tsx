@@ -2560,7 +2560,7 @@ export const SettingsModal: React.FC<{
     else if (raw === 'true' || raw === 'false') next[key] = raw === 'true';
     else if (key === 'particleQuality' || key === 'textureDetail' || key === 'modelDetail') next[key] = raw;
     else next[key] = Number(raw);
-    onChange({ ...prefs, graphicsOverrides: sanitizeGraphicsOverrides(next) });
+    onChange({ ...prefs, gfxAuto: false, graphicsOverrides: sanitizeGraphicsOverrides(next) });
   };
   const graphicsFields: { key: keyof GraphicsOverrides; label: string; options: [string, string][] }[] = [
     { key: 'resolutionScale', label: 'Render resolution', options: [['0.5', '50%'], ['0.75', '75%'], ['1', '100%']] },
@@ -2587,12 +2587,25 @@ export const SettingsModal: React.FC<{
           <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>Graphics Quality</div>
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+              <button
+                className={`spd-btn ${prefs.gfxAuto !== false ? 'spd-btn-accent' : ''}`}
+                aria-pressed={prefs.gfxAuto !== false}
+                data-testid="gfx-auto"
+                onClick={() => onChange({ ...prefs, gfxAuto: true, gfxQuality: prefs.gfxQuality === 'ultra' ? 'high' : prefs.gfxQuality, graphicsOverrides: {} })}
+              >
+                Auto
+              </button>
               {(['low', 'medium', 'high', 'ultra'] as const).map((q) => (
-                <button key={q} className={`spd-btn ${prefs.gfxQuality === q ? 'spd-btn-accent' : ''}`} onClick={() => onChange({ ...prefs, gfxQuality: q, graphicsOverrides: {} })}>
+                <button key={q} data-testid={`gfx-${q}`} aria-pressed={prefs.gfxAuto === false && prefs.gfxQuality === q} className={`spd-btn ${prefs.gfxAuto === false && prefs.gfxQuality === q ? 'spd-btn-accent' : ''}`} onClick={() => onChange({ ...prefs, gfxAuto: false, gfxQuality: q, graphicsOverrides: {} })}>
                   {q[0].toUpperCase() + q.slice(1)}
                 </button>
               ))}
             </div>
+            {prefs.gfxAuto !== false && (
+              <div className="spd-hint-line" data-testid="gfx-auto-note">
+                Auto: now {prefs.gfxQuality[0].toUpperCase() + prefs.gfxQuality.slice(1)}. It steps down when play stutters and back up after a long smooth stretch (never to Ultra).
+              </div>
+            )}
           </div>
           <details>
             <summary>Advanced graphics</summary>
