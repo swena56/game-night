@@ -65,12 +65,14 @@
       <small>Cosmetic particles only; no simulation actions are sent.</small>
     </fieldset>
     <fieldset><legend>Comparison</legend>
+      <label>Scenario / weapon / enemy / outcome <input id="scenario" placeholder="e.g. axe / skeleton / critical"></label>
       <div class="row"><button id="reference">Capture reference</button><button id="current">Capture current</button></div>
-      <p><small>Keep the viewport, camera, region, and actor positions fixed for meaningful comparison. Select an image to download it.</small></p>
+      <label>Load reference from earlier build <input id="reference-file" type="file" accept="image/png"></label>
+      <p><small>Capture a reference on the earlier build and download it, then load it here on the new build. Use the same region, viewport, camera, weapon, enemy and action. Capture at the desired phase; timing and simulation outcomes are not controlled by this tool. Select an image to download it.</small></p>
       <div id="comparisons"><figure><figcaption>Reference</figcaption><a download="torchworn-reference.png"><img id="ref-image" alt="Reference capture"></a></figure><figure><figcaption>Current</figcaption><a download="torchworn-current.png"><img id="current-image" alt="Current capture"></a></figure></div>
     </fieldset>
     <fieldset><legend>Live measurements</legend><pre id="status">Starting game…</pre></fieldset>
-    <a href="/dev/gallery.html">Open model and effect gallery</a>
+    <a href="/dev/gallery.html">Open model and effect gallery</a> · <a href="/dev/audio-lab.html">Open combat audio laboratory</a>
   </aside>
   <section id="stage"><iframe id="game" title="Torchworn gameplay test scene" width="960" height="600"></iframe></section>
 </main>

@@ -223,6 +223,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [equipOpen, setEquipOpenRaw] = useState(invMemory.equipOpen);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [showFilters, setShowFilters] = useState(invMemory.quick !== 'none' || invMemory.rarity !== 'any');
   const [confirmSalvage, setConfirmSalvage] = useState<string | null>(null);
   const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' } | null>(null);
   const setSelectedId = (id: string | null) => {
@@ -816,6 +817,36 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 ))}
               </div>
             </div>
+            <div className="spd-inv-tools">
+              <label className="spd-inv-search">
+                <span className="spd-sr-only">Search backpack</span>
+                <input type="search" value={search} disabled={Boolean(upgradeMode)}
+                  placeholder="Search items" onChange={(e) => setSearch(e.target.value)} />
+              </label>
+              <label className="spd-inv-sort">
+                <span className="spd-sr-only">Sort by</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as InvSort)} aria-label="Sort by">
+                  <option value="category">Sort: Type</option>
+                  <option value="rarity">Sort: Rarity</option>
+                  <option value="useful">Sort: Usefulness</option>
+                  <option value="value">Sort: Value</option>
+                  <option value="strength">Sort: Strength</option>
+                  <option value="newest">Sort: Newest</option>
+                  <option value="name">Sort: Name</option>
+                </select>
+              </label>
+              <div className="spd-view-toggle" role="group" aria-label="View">
+                <button className={`spd-btn spd-btn-icon ${view === 'grid' ? 'active' : ''}`} aria-pressed={view === 'grid'} aria-label="Grid view" onClick={() => setView('grid')}>▦</button>
+                <button className={`spd-btn spd-btn-icon ${view === 'list' ? 'active' : ''}`} aria-pressed={view === 'list'} aria-label="List view" onClick={() => setView('list')}>☰</button>
+              </div>
+              <button className={`spd-btn spd-inv-filter-toggle ${quick !== 'none' || rarityFilter !== 'any' ? 'active' : ''}`}
+                aria-expanded={showFilters} aria-controls="spd-inv-more-filters" disabled={Boolean(upgradeMode)} onClick={() => setShowFilters(!showFilters)}>
+                Filters{quick !== 'none' || rarityFilter !== 'any' ? ' •' : ''} <span aria-hidden="true">{showFilters ? '▴' : '▾'}</span>
+              </button>
+              <button className={`spd-btn spd-btn-icon ${hero.autoSalvage?.enabled ? 'active' : ''}`} aria-expanded={showRules} aria-label="Auto-salvage rules" title={`Auto-salvage: ${hero.autoSalvage?.enabled ? 'on' : 'off'}`} onClick={() => setShowRules(!showRules)}>♻</button>
+            </div>
+            {showFilters && !upgradeMode && (
+              <div className="spd-inv-more-filters" id="spd-inv-more-filters">
             {/* Quick filters: upgrades, junk, enchanted, usable */}
             <div className="spd-quick-filters" role="group" aria-label="Quick filters">
               {(
@@ -837,12 +868,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 </button>
               ))}
             </div>
-            <div className="spd-inv-tools">
-              <label className="spd-inv-search">
-                <span className="spd-sr-only">Search backpack</span>
-                <input type="search" value={search} disabled={Boolean(upgradeMode)}
-                  placeholder="Search items" onChange={(e) => setSearch(e.target.value)} />
-              </label>
+                <div className="spd-inv-filter-options">
               <label className="spd-inv-sort">
                 <span className="spd-sr-only">Rarity</span>
                 <select value={rarityFilter} disabled={Boolean(upgradeMode)} onChange={(e) => setRarityFilter(e.target.value as Rarity | 'any')} aria-label="Filter by rarity">
@@ -850,24 +876,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   {RARITIES.map((r) => <option key={r} value={r}>{RARITY_DEFS[r].glyph} {RARITY_DEFS[r].name}</option>)}
                 </select>
               </label>
-              <label className="spd-inv-sort">
-                <span className="spd-sr-only">Sort by</span>
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as InvSort)} aria-label="Sort by">
-                  <option value="category">Sort: Type</option>
-                  <option value="rarity">Sort: Rarity</option>
-                  <option value="useful">Sort: Usefulness</option>
-                  <option value="value">Sort: Value</option>
-                  <option value="strength">Sort: Strength</option>
-                  <option value="newest">Sort: Newest</option>
-                  <option value="name">Sort: Name</option>
-                </select>
-              </label>
-              <div className="spd-view-toggle" role="group" aria-label="View">
-                <button className={`spd-btn spd-btn-icon ${view === 'grid' ? 'active' : ''}`} aria-pressed={view === 'grid'} aria-label="Grid view" onClick={() => setView('grid')}>▦</button>
-                <button className={`spd-btn spd-btn-icon ${view === 'list' ? 'active' : ''}`} aria-pressed={view === 'list'} aria-label="List view" onClick={() => setView('list')}>☰</button>
+                  {(quick !== 'none' || rarityFilter !== 'any') && <button className="spd-btn spd-inv-clear" onClick={() => { setQuick('none'); setRarityFilter('any'); }}>Clear extra filters</button>}
+                </div>
               </div>
-              <button className={`spd-btn spd-btn-icon ${hero.autoSalvage?.enabled ? 'active' : ''}`} aria-expanded={showRules} aria-label="Auto-salvage rules" title={`Auto-salvage: ${hero.autoSalvage?.enabled ? 'on' : 'off'}`} onClick={() => setShowRules(!showRules)}>♻</button>
-            </div>
+            )}
             {showRules && (
               <AutoSalvagePanel
                 rules={hero.autoSalvage}
@@ -878,6 +890,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
             {!upgradeMode && (filter === 'all' || filter === 'supplies') && pouchItems.length > 0 && (
               <PouchSections items={pouchItems} engine={engine} selectedId={selected?.id} onPick={pick} />
             )}
+            <div className="spd-inv-results" aria-live="polite">
+              <span>{upgradeMode ? 'Choose an item' : `${filtered.length} ${filtered.length === 1 ? 'item' : 'items'}`}</span>
+              {!upgradeMode && (search || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any') && (
+                <button className="spd-inv-clear" onClick={() => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); }}>Clear filters</button>
+              )}
+            </div>
             {/* Backpack: grid or list */}
             <div className="spd-inv-grid-scroll" ref={gridRef} onScroll={onListScroll}>
               {visibleItems.length === 0 ? (
@@ -2792,6 +2810,26 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
             Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={prefs.combatShake !== false} onChange={(e) => set('combatShake', e.target.checked)} />
+            Combat camera shake
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={prefs.combatHitStop !== false} onChange={(e) => set('combatHitStop', e.target.checked)} />
+            Combat hit-stop
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={prefs.combatParticles !== false} onChange={(e) => set('combatParticles', e.target.checked)} />
+            Combat impact particles
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={prefs.combatFlashes !== false} onChange={(e) => set('combatFlashes', e.target.checked)} />
+            Combat flashing effects
+          </label>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
+            Combat impact particle intensity ({Math.round((prefs.combatParticleIntensity ?? 1) * 100)}%)
+            <input type="range" min={0} max={1} step={0.1} value={prefs.combatParticleIntensity ?? 1} onChange={(e) => set('combatParticleIntensity', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
           <details className="spd-settings-advanced">
             <summary>Advanced</summary>

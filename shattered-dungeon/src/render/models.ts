@@ -2,8 +2,10 @@ import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BevelBox, bladeGeo, lathe, limb, part, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
+import { BevelBox, bladeGeo, lathe, limb, part, robe, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { sigilDecal } from './decals';
+import { sharedPbrMat } from './assetPipeline';
+import { buildGroundArmorMesh, buildWeaponMesh, classifyWeaponFamily } from './weaponModels';
 
 /** A bevelled pointed blade centred on the origin (drop-in for the old box blades). */
 function centredBlade(len: number, width: number, thick: number): THREE.BufferGeometry {
@@ -452,66 +454,96 @@ export function createHeroModel(
     roughness: 0.25,
   });
 
-  // Articulated legs with cuffed leather boots and knee guards
-  const bootMat = sharedMat('hero_boot', () => new THREE.MeshStandardMaterial({ color: 0x3a2618, roughness: 0.86 }));
+  // Articulated legs with cuffed leather boots, heel, toe cap, and knee guards
+  const bootMat = sharedPbrMat('hero_boot', 'leather', 0x3a2618, { roughness: 0.86 });
   const makeLeg = (side: number): THREE.Group => {
     const g = new THREE.Group();
     g.position.set(side * 0.105, 0.24, 0);
-    const thigh = new THREE.Mesh(new SmoothCylinder(0.064, 0.056, 0.13, 8), secMat);
+    const thigh = new THREE.Mesh(new SmoothCylinder(0.064, 0.056, 0.13, 10), secMat);
     thigh.position.set(0, -0.04, 0);
-    const knee = new THREE.Mesh(new SmoothSphere(0.052, 8, 6), armorTier >= 2 || heroClass === 'warrior' ? steelMat : primaryMat);
+    const knee = new THREE.Mesh(new SmoothSphere(0.052, 10, 8), armorTier >= 2 || heroClass === 'warrior' ? steelMat : primaryMat);
     knee.position.set(0, -0.10, 0.018);
-    const shin = new THREE.Mesh(new SmoothCylinder(0.056, 0.052, 0.11, 8), bootMat);
+    const shin = new THREE.Mesh(new SmoothCylinder(0.056, 0.05, 0.11, 10), bootMat);
     shin.position.set(0, -0.16, 0);
-    const cuff = new THREE.Mesh(new SmoothCylinder(0.064, 0.058, 0.032, 8), bootMat);
+    const cuff = new THREE.Mesh(new SmoothCylinder(0.066, 0.058, 0.032, 10), bootMat);
     cuff.position.set(0, -0.115, 0);
-    const foot = new THREE.Mesh(new BevelBox(0.095, 0.055, 0.155), bootMat);
-    foot.position.set(0, -0.215, 0.03);
-    g.add(thigh, knee, shin, cuff, foot);
+    const foot = new THREE.Mesh(new SmoothSphere(0.052, 10, 8), bootMat);
+    foot.scale.set(0.95, 0.56, 1.52);
+    foot.position.set(0, -0.215, 0.032);
+    const heel = new THREE.Mesh(new BevelBox(0.072, 0.035, 0.062), bootMat);
+    heel.position.set(0, -0.222, -0.025);
+    g.add(thigh, knee, shin, cuff, foot, heel);
     return g;
   };
   const legL = makeLeg(-1);
   const legR = makeLeg(1);
 
-  // Sculpted torso (layered chest armor, waist tassets, leather cross-strap & belt with bronze buckle)
+  // Sculpted torso via lathe profile (tapered waist, broad chest, shoulder slope)
   const torsoRadius = 0.175 + (armorTier - 1) * 0.014;
-  const torso = new THREE.Mesh(new SmoothCylinder(torsoRadius * 1.15, torsoRadius * 0.86, 0.36, 12), primaryMat);
-  torso.position.set(0, 0.43, 0);
+  const torso = part(
+    lathe([
+      [torsoRadius * 0.92, 0.25],
+      [torsoRadius * 0.84, 0.31],
+      [torsoRadius * 0.96, 0.42],
+      [torsoRadius * 1.16, 0.53],
+      [torsoRadius * 1.04, 0.60],
+      [torsoRadius * 0.45, 0.625],
+    ], 16),
+    primaryMat,
+    [0, 0, 0],
+    undefined,
+    [1.06, 1, 0.86]
+  );
 
-  const beltMat = sharedMat('hero_belt', () => new THREE.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.85 }));
-  const buckleMat = sharedMat('hero_buckle', () => new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.35, metalness: 0.75 }));
-  const belt = new THREE.Mesh(new SmoothCylinder(torsoRadius * 0.96, torsoRadius * 0.96, 0.065, 12), beltMat);
-  belt.position.set(0, 0.27, 0);
+  const beltMat = sharedPbrMat('hero_belt', 'leather', 0x3b2a1c, { roughness: 0.85 });
+  const buckleMat = sharedPbrMat('hero_buckle', 'metal', 0xd4af37, { roughness: 0.32, metalness: 0.82 });
+  const belt = new THREE.Mesh(new SmoothTorus(torsoRadius * 0.88, 0.028, 8, 16), beltMat);
+  belt.rotation.x = Math.PI / 2;
+  belt.scale.set(1.06, 0.88, 1);
+  belt.position.set(0, 0.275, 0);
   const buckle = new THREE.Mesh(new BevelBox(0.085, 0.062, 0.042), buckleMat);
-  buckle.position.set(0, 0.27, torsoRadius * 0.95);
+  buckle.position.set(0, 0.275, torsoRadius * 0.82);
   // Diagonal leather baldric / chest strap
-  const strap = new THREE.Mesh(new BevelBox(0.05, 0.38, torsoRadius * 1.98), beltMat);
+  const strap = new THREE.Mesh(new BevelBox(0.048, 0.36, torsoRadius * 1.68), beltMat);
   strap.position.set(0, 0.44, 0.005);
   strap.rotation.z = 0.56;
 
-  // Articulated off-hand arm (upper arm, forearm, leather glove)
+  // Articulated off-hand arm (shoulder joint, upper arm, forearm, cuffed leather glove)
   const armL = new THREE.Group();
   armL.position.set(-torsoRadius - 0.045, 0.52, 0.01);
   armL.rotation.z = 0.22;
-  const upperArmL = new THREE.Mesh(new SmoothCylinder(0.052, 0.046, 0.16, 8), primaryMat);
+  const shoulderJointL = new THREE.Mesh(new SmoothSphere(0.056, 10, 8), primaryMat);
+  const upperArmL = new THREE.Mesh(new SmoothCylinder(0.052, 0.046, 0.16, 10), primaryMat);
   upperArmL.position.set(0, -0.07, 0);
-  const foreArmL = new THREE.Mesh(new SmoothCylinder(0.046, 0.04, 0.14, 8), secMat);
+  const foreArmL = new THREE.Mesh(new SmoothCylinder(0.046, 0.04, 0.14, 10), secMat);
   foreArmL.position.set(-0.01, -0.18, 0.04);
   foreArmL.rotation.x = -0.35;
-  const gloveL = new THREE.Mesh(new SmoothSphere(0.052, 8, 8), beltMat);
+  const cuffL = new THREE.Mesh(new SmoothCylinder(0.048, 0.044, 0.036, 10), beltMat);
+  cuffL.position.set(-0.012, -0.22, 0.058);
+  cuffL.rotation.x = -0.35;
+  const gloveL = new THREE.Mesh(new SmoothSphere(0.048, 10, 8), beltMat);
   gloveL.name = 'offHandGlove';
+  gloveL.scale.set(0.92, 1.1, 1.15);
   gloveL.position.set(-0.015, -0.25, 0.075);
-  armL.add(upperArmL, foreArmL, gloveL);
+  armL.add(shoulderJointL, upperArmL, foreArmL, cuffL, gloveL);
 
-  // Rounded stylized head with eyes
-  const head = new THREE.Mesh(new SmoothSphere(0.155, 12, 10), skinMat);
-  head.position.set(0, 0.75, 0);
+  // Sculpted head with neck, subtle brow ridge, nose bridge, and eyes
+  const neck = new THREE.Mesh(new SmoothCylinder(0.068, 0.082, 0.09, 10), skinMat);
+  neck.position.set(0, 0.635, 0);
+  const head = new THREE.Mesh(new SmoothSphere(0.15, 16, 12), skinMat);
+  head.scale.set(0.96, 1.04, 1.02);
+  head.position.set(0, 0.755, 0);
+  const brow = new THREE.Mesh(new BevelBox(0.15, 0.026, 0.04), skinMat);
+  brow.position.set(0, 0.79, 0.125);
+  const nose = new THREE.Mesh(new SmoothCone(0.022, 0.045, 6), skinMat);
+  nose.rotation.x = Math.PI / 2 - 0.2;
+  nose.position.set(0, 0.75, 0.148);
   const eyeMat = sharedMat('hero_eye', () => new THREE.MeshBasicMaterial({ color: 0x111827 }));
-  const eyeL = new THREE.Mesh(new SmoothSphere(0.022, 6, 6), eyeMat);
-  eyeL.position.set(-0.055, 0.76, 0.135);
+  const eyeL = new THREE.Mesh(new SmoothSphere(0.02, 8, 6), eyeMat);
+  eyeL.position.set(-0.052, 0.765, 0.132);
   const eyeR = eyeL.clone();
-  eyeR.position.x = 0.055;
-  body.add(legL, legR, torso, belt, buckle, strap, armL, head, eyeL, eyeR);
+  eyeR.position.x = 0.052;
+  body.add(legL, legR, torso, belt, buckle, strap, armL, neck, head, brow, nose, eyeL, eyeR);
 
   // Layered shoulder guards (beveled pauldrons, always visible for Vanguard)
   if (armorTier >= 2 || heroClass === 'warrior') {
@@ -560,13 +592,17 @@ export function createHeroModel(
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(torsoRadius + 0.09, 0.46, 0.06);
-  // Articulated weapon-side arm & leather glove attached to weaponPivot
-  const upperArmR = new THREE.Mesh(new SmoothCylinder(0.052, 0.046, 0.16, 8), primaryMat);
+  // Articulated weapon-side arm, cuff, & leather glove attached to weaponPivot
+  const upperArmR = new THREE.Mesh(new SmoothCylinder(0.052, 0.046, 0.16, 10), primaryMat);
   upperArmR.position.set(-0.02, 0.02, -0.02);
   upperArmR.rotation.z = -0.18;
-  const gloveR = new THREE.Mesh(new SmoothSphere(0.052, 8, 8), beltMat);
+  const cuffR = new THREE.Mesh(new SmoothCylinder(0.048, 0.044, 0.036, 10), beltMat);
+  cuffR.position.set(-0.008, -0.025, 0.008);
+  cuffR.rotation.x = 0.35;
+  const gloveR = new THREE.Mesh(new SmoothSphere(0.048, 10, 8), beltMat);
+  gloveR.scale.set(0.92, 1.1, 1.15);
   gloveR.position.set(0, -0.05, 0.03);
-  weaponPivot.add(upperArmR, gloveR);
+  weaponPivot.add(upperArmR, cuffR, gloveR);
   body.add(weaponPivot);
 
   const wTpl = equipment?.weapon?.templateId ?? '';
@@ -578,46 +614,11 @@ export function createHeroModel(
       : steelMat;
 
   if (wTpl) {
-    if (wTpl === 'mages_staff') {
-      const staff = new THREE.Mesh(new SmoothCylinder(0.03, 0.03, 0.88, 6), new THREE.MeshStandardMaterial({ color: 0x6b4423 }));
-      staff.position.set(0, 0.04, 0);
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), accentMat);
-      orb.position.set(0, 0.5, 0);
-      weaponPivot.add(staff, orb);
-    } else if (wTpl.includes('dagger') || wTpl.includes('dirk') || wTpl.includes('sai')) {
-      const blade = new THREE.Mesh(centredBlade(0.28, 0.05, 0.016), weaponMat);
-      blade.position.set(0, 0.04, 0.06);
-      blade.rotation.x = 0.8;
-      weaponPivot.add(blade);
-    } else if (wTpl.includes('greatsword') || wTpl.includes('longsword') || wTpl.includes('runic_blade')) {
-      const isGreat = wTpl.includes('greatsword');
-      const blade = new THREE.Mesh(centredBlade(isGreat ? 0.76 : 0.58, isGreat ? 0.1 : 0.07, 0.022), weaponMat);
-      blade.position.set(0, isGreat ? 0.28 : 0.2, 0.05);
-      blade.rotation.x = 0.5;
-      const guard = new THREE.Mesh(new BevelBox(0.22, 0.045, 0.07), secMat);
-      guard.position.set(0, -0.02, 0.04);
-      weaponPivot.add(blade, guard);
-    } else if (wTpl.includes('axe') || wTpl.includes('hammer') || wTpl.includes('mace') || wTpl.includes('flail') || wTpl.includes('cudgel')) {
-      const haft = new THREE.Mesh(new SmoothCylinder(0.03, 0.03, 0.58, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
-      haft.position.set(0, 0.14, 0.04);
-      haft.rotation.x = 0.55;
-      const headW = new THREE.Mesh(new BevelBox(0.2, 0.16, 0.12), weaponMat);
-      headW.position.set(0, 0.34, 0.16);
-      weaponPivot.add(haft, headW);
-    } else if (wTpl.includes('spear') || wTpl.includes('glaive')) {
-      const pole = new THREE.Mesh(new SmoothCylinder(0.025, 0.025, 0.96, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
-      pole.position.set(0, 0.2, 0.04);
-      pole.rotation.x = 0.45;
-      const tip = new THREE.Mesh(new SmoothCone(0.065, 0.22, 4), weaponMat);
-      tip.position.set(0, 0.62, 0.26);
-      tip.rotation.x = 0.45;
-      weaponPivot.add(pole, tip);
-    } else {
-      const blade = new THREE.Mesh(centredBlade(0.46, 0.06, 0.02), weaponMat);
-      blade.position.set(0, 0.16, 0.04);
-      blade.rotation.x = 0.55;
-      weaponPivot.add(blade);
-    }
+    const fam = classifyWeaponFamily(wTpl);
+    const wp = buildWeaponMesh({ templateId: wTpl, level: wLvl });
+    wp.position.set(0, -0.03, 0.045);
+    wp.rotation.x = fam === 'staff' || fam === 'spear' || fam === 'glaive' ? 0.32 : fam === 'dagger' ? 0.78 : 0.55;
+    weaponPivot.add(wp);
   }
 
   let shieldPivot: THREE.Group | undefined;
@@ -829,41 +830,54 @@ export function createHeroModel(
       hipPouch
     );
   } else if (heroClass === 'rogue') {
-    // hood open at the front (sphere phi runs from -x through +z), so the face and eyes show
-    const hood = new THREE.Mesh(new SmoothSphere(0.185, 20, 14, Math.PI / 2 + 0.62, Math.PI * 2 - 1.24, 0, Math.PI * 0.82), primaryMat);
-    hood.scale.set(1.02, 1.0, 1.12);
+    // Deep sculpted cowl/hood, cloth mask, leather bandolier with throwing knives, layered cloak
+    const hood = new THREE.Mesh(new SmoothSphere(0.188, 20, 14, Math.PI / 2 + 0.62, Math.PI * 2 - 1.24, 0, Math.PI * 0.84), primaryMat);
+    hood.scale.set(1.03, 1.02, 1.14);
     hood.position.set(0, 0.77, -0.03);
+    const hoodRim = new THREE.Mesh(new SmoothTorus(0.17, 0.015, 6, 16, Math.PI * 1.1), secMat);
+    hoodRim.position.set(0, 0.77, 0.03);
+    hoodRim.rotation.set(0.3, Math.PI / 2, 0);
     const mask = new THREE.Mesh(new SmoothSphere(0.158, 18, 10, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.52, Math.PI * 0.3), secMat);
     mask.position.set(0, 0.75, 0.005);
-    body.add(mask);
-    const cowl = new THREE.Mesh(new SmoothCone(0.13, 0.24, 8), primaryMat);
+    body.add(mask, hoodRim);
+    const cowl = new THREE.Mesh(new SmoothCone(0.135, 0.26, 10), primaryMat);
     cowl.rotation.x = -0.85;
     cowl.position.set(0, 0.76, -0.17);
-    const cape = new THREE.Mesh(new SmoothCylinder(0.17, 0.26, 0.48, 8, 1, true, Math.PI * 0.6, Math.PI * 0.8), secMat);
+    const cape = new THREE.Mesh(robe([[0.27, 0.14], [0.22, 0.36], [0.16, 0.58]], 5, 0.022, 18), secMat);
     cape.material = secMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
-    cape.position.set(0, 0.36, -0.03);
-    if (!wTpl) {
-      const daggerR = new THREE.Mesh(new SmoothCone(0.04, 0.32, 4), weaponMat);
-      daggerR.position.set(0, 0.06, 0.08);
-      daggerR.rotation.x = 0.85;
-      weaponPivot.add(daggerR);
+    cape.scale.set(0.95, 1, 0.65);
+    cape.position.set(0, 0.02, -0.09);
+    // Bandolier throwing-knife hilts across chest
+    for (const k of [-0.05, 0.03]) {
+      const hilt = new THREE.Mesh(new SmoothCylinder(0.012, 0.01, 0.07, 6), steelMat);
+      hilt.position.set(k, 0.44 - k * 0.5, torsoRadius * 0.86);
+      hilt.rotation.z = -0.45;
+      body.add(hilt);
     }
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), accentMat);
-    gem.position.set(0, 0.52, 0.16);
+    if (!wTpl) {
+      const wp = buildWeaponMesh({ templateId: 'dagger', level: wLvl });
+      wp.position.set(0, -0.03, 0.045);
+      wp.rotation.x = 0.78;
+      weaponPivot.add(wp);
+    }
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), accentMat);
+    gem.position.set(0, 0.52, torsoRadius * 0.86);
     body.add(hood, cowl, cape, gem);
   } else if (heroClass === 'huntress') {
     // Armor changes the torso material; the cloth hood keeps the huntress's recognizable green.
     const hoodMat = applyRimLight(new THREE.MeshStandardMaterial({ color: pal.primary, roughness: 0.85 }), 0xbad6f2, 0.30);
-    const hood = new THREE.Mesh(new SmoothSphere(0.18, 20, 14, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.72), hoodMat);
+    const hood = new THREE.Mesh(new SmoothSphere(0.182, 20, 14, Math.PI / 2 + 0.7, Math.PI * 2 - 1.4, 0, Math.PI * 0.74), hoodMat);
     hood.position.set(0, 0.77, -0.02);
-    const hoodTip = new THREE.Mesh(new SmoothCone(0.07, 0.16, 12), hoodMat);
+    const hoodTip = new THREE.Mesh(new SmoothCone(0.072, 0.17, 12), hoodMat);
     // Lift the pointed hood above the round silhouette so the archer reads at camera distance.
     hoodTip.position.set(0, 0.91, -0.15);
     hoodTip.rotation.x = -0.65;
-    body.add(hoodTip);
+    // Shoulder cloaklet & leather bracers
+    const shoulderCloak = new THREE.Mesh(lathe([[0.21, 0.48], [0.18, 0.57], [0.12, 0.62]], 16), hoodMat);
+    body.add(hoodTip, shoulderCloak);
     // recurve bow: limbs bowed forward, leather grip, a string
-    const bowWood = sharedMat('hero_bow', () => new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.6 }));
+    const bowWood = sharedPbrMat('hero_bow', 'wood', 0x6b4423, { roughness: 0.65 });
     // The grip belongs at the off-hand glove, including when armor changes the arm's offset.
     const bowGroup = new THREE.Group();
     bowGroup.name = 'huntressBow';
@@ -876,48 +890,73 @@ export function createHeroModel(
     const bow = new THREE.Mesh(new SmoothCylinder(0.026, 0.026, 0.09, 12), beltMat);
     bowGroup.add(bow);
     mergeStaticParts(bowGroup);
-    const quiver = new THREE.Mesh(new SmoothCylinder(0.06, 0.05, 0.36, 8), secMat);
+    const quiver = new THREE.Mesh(new SmoothCylinder(0.058, 0.048, 0.36, 10), secMat);
     quiver.position.set(0.11, 0.48, -0.18);
     quiver.rotation.z = -0.35;
-    const fletch = new THREE.Mesh(new SmoothCone(0.05, 0.09, 6), accentMat);
-    fletch.position.set(0.18, 0.66, -0.18);
-    fletch.rotation.z = -0.35;
-    body.add(hood, quiver, fletch);
+    const quiverRim = new THREE.Mesh(new SmoothTorus(0.056, 0.01, 6, 12), beltMat);
+    quiverRim.position.set(0.17, 0.63, -0.18);
+    quiverRim.rotation.set(Math.PI / 2, 0, -0.35);
+    // Individual arrow fletchings protruding from the quiver
+    for (const [fx, fz] of [[-0.018, -0.01], [0.018, 0.01], [0, -0.022]]) {
+      const fletch = new THREE.Mesh(new SmoothCone(0.018, 0.08, 4), accentMat);
+      fletch.position.set(0.18 + fx, 0.67, -0.18 + fz);
+      fletch.rotation.z = -0.35;
+      body.add(fletch);
+    }
+    body.add(hood, quiver, quiverRim);
   } else if (heroClass === 'duelist') {
-    const cap = new THREE.Mesh(new SmoothCylinder(0.19, 0.22, 0.11, 10), primaryMat);
-    cap.position.set(0, 0.86, 0);
-    const feather = new THREE.Mesh(new SmoothCone(0.045, 0.28, 6), accentMat);
-    feather.position.set(-0.15, 0.99, -0.04);
-    feather.rotation.z = 0.35;
-    const cape = new THREE.Mesh(new SmoothCylinder(0.16, 0.24, 0.44, 8, 1, true, Math.PI * 0.65, Math.PI * 0.7), primaryMat);
+    // Wide-brimmed cavalier hat with sweeping plume, tailored capelet, and basket-hilt rapier
+    const hatCrown = new THREE.Mesh(new SmoothCylinder(0.165, 0.19, 0.12, 14), primaryMat);
+    hatCrown.position.set(0, 0.87, 0);
+    const hatBrim = new THREE.Mesh(new SmoothCylinder(0.29, 0.3, 0.024, 16), primaryMat);
+    hatBrim.position.set(0, 0.83, 0);
+    hatBrim.rotation.z = -0.14;
+    const hatBand = new THREE.Mesh(new SmoothTorus(0.185, 0.016, 6, 16), buckleMat);
+    hatBand.rotation.x = Math.PI / 2;
+    hatBand.position.set(0, 0.845, 0);
+    const feather = new THREE.Mesh(new SmoothCone(0.04, 0.3, 8), accentMat);
+    feather.scale.set(0.6, 1, 1.4);
+    feather.position.set(-0.18, 0.99, -0.05);
+    feather.rotation.set(-0.2, 0, 0.48);
+    const cape = new THREE.Mesh(new SmoothCylinder(0.16, 0.25, 0.46, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), primaryMat);
     cape.material = primaryMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     cape.position.set(0, 0.38, -0.04);
+    const sash = new THREE.Mesh(new SmoothTorus(torsoRadius * 0.92, 0.022, 6, 16), secMat);
+    sash.rotation.set(Math.PI / 2 + 0.18, 0, 0);
+    sash.scale.set(1.06, 0.88, 1);
+    sash.position.set(0, 0.30, 0);
     if (!wTpl) {
-      const rapier = new THREE.Mesh(new SmoothCylinder(0.015, 0.022, 0.58, 6), weaponMat);
-      rapier.position.set(0, 0.12, 0.1);
-      rapier.rotation.x = 0.75;
-      const basket = new THREE.Mesh(new SmoothSphere(0.065, 8, 6), buckleMat);
-      basket.position.set(0, -0.05, 0.02);
-      weaponPivot.add(rapier, basket);
+      const wp = buildWeaponMesh({ templateId: 'rapier', level: wLvl });
+      wp.position.set(0, -0.03, 0.045);
+      wp.rotation.x = 0.65;
+      weaponPivot.add(wp);
     }
-    body.add(cap, feather, cape);
+    body.add(hatCrown, hatBrim, hatBand, feather, cape, sash);
   } else {
-    const mitre = new THREE.Mesh(new SmoothCone(0.165, 0.32, 8), primaryMat);
-    mitre.position.set(0, 0.99, 0);
-    const halo = new THREE.Mesh(new SmoothTorus(0.16, 0.016, 6, 14), accentMat);
-    halo.position.set(0, 0.92, -0.1);
-    const tome = new THREE.Mesh(new BevelBox(0.16, 0.22, 0.055), accentMat);
+    // Tall sculpted mitre with gold trim, radiant halo, layered stole & chained tome, flanged mace
+    const mitre = new THREE.Mesh(new SmoothCone(0.17, 0.34, 10), primaryMat);
+    mitre.scale.set(0.95, 1, 0.8);
+    mitre.position.set(0, 1.0, 0);
+    const mitreBand = new THREE.Mesh(new SmoothTorus(0.165, 0.018, 6, 16), buckleMat);
+    mitreBand.rotation.x = Math.PI / 2;
+    mitreBand.scale.set(0.95, 0.8, 1);
+    mitreBand.position.set(0, 0.855, 0);
+    const halo = new THREE.Mesh(new SmoothTorus(0.17, 0.016, 8, 18), accentMat);
+    halo.position.set(0, 0.92, -0.11);
+    const stole = new THREE.Mesh(new BevelBox(0.10, 0.40, 0.028), secMat);
+    stole.position.set(0, 0.38, torsoRadius * 0.86);
+    const tome = new THREE.Mesh(new BevelBox(0.15, 0.21, 0.055), secMat);
     tome.position.set(-0.26, 0.44, 0.12);
+    const tomeClasp = new THREE.Mesh(new BevelBox(0.03, 0.05, 0.065), buckleMat);
+    tomeClasp.position.set(-0.26, 0.44, 0.12);
     if (!wTpl) {
-      const cudgel = new THREE.Mesh(new SmoothCylinder(0.032, 0.025, 0.46, 6), secMat);
-      cudgel.position.set(0, 0.08, 0.04);
-      cudgel.rotation.x = 0.55;
-      const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), accentMat);
-      lantern.position.set(0, 0.3, 0.17);
-      weaponPivot.add(cudgel, lantern);
+      const wp = buildWeaponMesh({ templateId: 'mace', level: wLvl });
+      wp.position.set(0, -0.03, 0.045);
+      wp.rotation.x = 0.55;
+      weaponPivot.add(wp);
     }
-    body.add(mitre, halo, tome);
+    body.add(mitre, mitreBand, halo, stole, tome, tomeClasp);
   }
 
   let upgradeGlow: THREE.Mesh | undefined;
@@ -1576,39 +1615,18 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     tooth2.position.set(0.09, 0.14, 0);
     group.add(bow, collar, stem, tooth1, tooth2);
   } else if (item.category === 'weapon') {
-    const swordGroup = new THREE.Group();
-    const bronze = sharedMat('item_bronze', () => new THREE.MeshStandardMaterial({ color: 0xb4863c, roughness: 0.38, metalness: 0.72 }));
-    const leather = sharedMat('item_leather', () => new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.9 }));
-    const blade = new THREE.Mesh(new BevelBox(0.056, 0.28, 0.022), mat);
-    blade.position.y = 0.24;
-    const tip = new THREE.Mesh(new SmoothCone(0.034, 0.095, 4), mat);
-    tip.rotation.y = Math.PI / 4;
-    tip.position.y = 0.425;
-    const guard = new THREE.Mesh(new BevelBox(0.18, 0.032, 0.044), bronze);
-    guard.position.y = 0.09;
-    const hilt = new THREE.Mesh(new SmoothCylinder(0.02, 0.022, 0.1, 6), leather);
-    hilt.position.y = 0.02;
-    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), bronze);
-    pommel.position.y = -0.04;
-    swordGroup.add(blade, tip, guard, hilt, pommel);
-    swordGroup.rotation.z = 0.58;
-    swordGroup.position.y = 0.12;
-    group.add(swordGroup);
+    const wp = buildWeaponMesh({
+      templateId: item.templateId,
+      level: item.level,
+      isArtifact,
+      tintHex: color.getHex(),
+      scale: 0.72,
+    });
+    wp.rotation.z = 0.58;
+    wp.position.y = 0.16;
+    group.add(wp);
   } else if (item.category === 'armor') {
-    const bronze = sharedMat('item_bronze', () => new THREE.MeshStandardMaterial({ color: 0xb4863c, roughness: 0.38, metalness: 0.72 }));
-    const cuirass = new THREE.Mesh(new SmoothCylinder(0.14, 0.11, 0.24, 8), mat);
-    cuirass.scale.set(1.08, 1, 0.72);
-    cuirass.position.y = 0.17;
-    const trim = new THREE.Mesh(new SmoothTorus(0.13, 0.018, 6, 12), bronze);
-    trim.rotation.x = Math.PI / 2;
-    trim.scale.set(1.05, 0.74, 1);
-    trim.position.y = 0.27;
-    const pauldronL = new THREE.Mesh(new SmoothSphere(0.068, 7, 6), mat);
-    pauldronL.scale.set(1, 0.65, 0.9);
-    pauldronL.position.set(-0.14, 0.26, 0);
-    const pauldronR = pauldronL.clone();
-    pauldronR.position.x = 0.14;
-    group.add(cuirass, trim, pauldronL, pauldronR);
+    group.add(buildGroundArmorMesh(item.tier ?? 1, mat));
   } else if (item.category === 'fuel') {
     // a stoppered clay jug of lamp oil with an amber glow at the neck (phase 2)
     const clay = sharedMat('fuel_clay', () => new THREE.MeshStandardMaterial({ color: 0x7c4a2a, roughness: 0.85 }));
@@ -1952,8 +1970,8 @@ export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
 export function createAlchemyPotMesh(): THREE.Group {
   const g = new THREE.Group();
   g.add(makeShadow(1.0));
-  const iron = sharedMat('prop_cast_iron', () => new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.58, roughness: 0.52 }));
-  const rimIron = sharedMat('prop_rim_iron', () => new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.68, roughness: 0.4 }));
+  const iron = sharedPbrMat('prop_cast_iron', 'metal', 0x2a2f38, { metalness: 0.62, roughness: 0.56 });
+  const rimIron = sharedPbrMat('prop_rim_iron', 'metal', 0x475569, { metalness: 0.72, roughness: 0.42 });
   const brew = new THREE.MeshStandardMaterial({
     color: 0x22d3ee,
     emissive: 0x0891b2,
@@ -2025,8 +2043,8 @@ export function createBarricadeMesh(): THREE.Group {
 
 export function createBookshelfMesh(): THREE.Group {
   const g = new THREE.Group();
-  const wood = sharedMat('prop_wood_oak', () => new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 }));
-  const trimWood = sharedMat('prop_wood_trim_dark', () => new THREE.MeshStandardMaterial({ color: 0x422614, roughness: 0.9 }));
+  const wood = sharedPbrMat('prop_wood_oak', 'wood', 0x5c3a21, { roughness: 0.85 });
+  const trimWood = sharedPbrMat('prop_wood_trim_dark', 'wood', 0x422614, { roughness: 0.9 });
   const back = new THREE.Mesh(new BevelBox(0.84, 1.08, 0.08), trimWood);
   back.position.set(0, 0.54, -0.16);
   const cornice = new THREE.Mesh(new BevelBox(0.92, 0.09, 0.44), trimWood);
@@ -2068,7 +2086,7 @@ export function createBookshelfMesh(): THREE.Group {
 
 export function createIronBarsMesh(): THREE.Group {
   const g = new THREE.Group();
-  const iron = sharedMat('prop_iron_bars', () => new THREE.MeshStandardMaterial({ color: 0x525d6e, metalness: 0.78, roughness: 0.38 }));
+  const iron = sharedPbrMat('prop_iron_bars', 'metal', 0x525d6e, { metalness: 0.8, roughness: 0.38 });
   for (let b = -1; b <= 1; b++) {
     const pole = new THREE.Mesh(new SmoothCylinder(0.036, 0.038, 1.16, 8), iron);
     pole.position.set(b * 0.26, 0.58, 0);
@@ -2117,8 +2135,8 @@ export function createStatueMesh(): THREE.Group {
   // Weathered carved stone guardian on stepped plinth with hooded cloak and resting greatsword
   const g = new THREE.Group();
   g.add(makeShadow(1.15));
-  const stone = sharedMat('prop_statue_stone', () => new THREE.MeshStandardMaterial({ color: 0x8a95a3, roughness: 0.84 }));
-  const darkStone = sharedMat('prop_stone_dark_warm', () => new THREE.MeshStandardMaterial({ color: 0x555f6d, roughness: 0.9 }));
+  const stone = sharedPbrMat('prop_statue_stone', 'stone', 0x8a95a3, { roughness: 0.86 });
+  const darkStone = sharedPbrMat('prop_stone_dark_warm', 'stone', 0x555f6d, { roughness: 0.92 });
   const plinthBase = new THREE.Mesh(new BevelBox(0.7, 0.12, 0.7), darkStone);
   plinthBase.position.y = 0.06;
   const plinthMid = new THREE.Mesh(new BevelBox(0.56, 0.18, 0.56), stone);

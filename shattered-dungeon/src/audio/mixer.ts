@@ -1,0 +1,396 @@
+import type { RegionId } from '../core/types';
+import { getAudioBuffers, type CachedAudioBuffers } from './buffers';
+import type { AudioBusId, AudioDiagnostics, DungeonBiome } from './types';
+
+export interface BusVolumeState {
+  muted: boolean;
+  masterVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
+  ambienceVolume: number;
+  uiVolume: number;
+}
+
+const MAX_CONCURRENT_VOICES = 28;
+
+interface ActiveVoice {
+  id: number;
+  bus: AudioBusId;
+  endTime: number;
+  priority: number;
+  stop: () => void;
+}
+
+function makeSoftClipCurve(): Float32Array<ArrayBuffer> {
+  const n = 1024;
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / (n - 1) - 1;
+    // Soft knee saturation approaching +/-0.95 ceiling so simultaneous impacts never hard-clip
+    curve[i] = Math.tanh(x * 1.15) * 0.95;
+  }
+  return curve;
+}
+
+export function selectDungeonBiome(region: RegionId, space: number, isLava = false): DungeonBiome {
+  if (isLava || region === 'halls') return 'lava';
+  if (region === 'caves') return 'cavern';
+  if (space >= 0.42 || region === 'metropolis') return 'large_chamber';
+  return 'small_stone';
+}
+
+export class AudioMixer {
+  private ctx: AudioContext;
+  private buffers: CachedAudioBuffers;
+
+  private masterGain: GainNode;
+  private masterHpf: BiquadFilterNode;
+  private compressor: DynamicsCompressorNode;
+  private limiterShaper: WaveShaperNode;
+  private analyser: AnalyserNode;
+  private analyserData: Float32Array<ArrayBuffer>;
+
+  private buses: Record<AudioBusId, GainNode>;
+  private reverbConvolver: ConvolverNode | null = null;
+  private reverbSend: GainNode;
+  private reverbReturn: GainNode;
+  private reverbFilter: BiquadFilterNode;
+
+  private biome: DungeonBiome = 'small_stone';
+  private region: RegionId = 'sewers';
+  private space = 0.3;
+  private duckFactor = 1;
+  private duckUntil = 0;
+  private volumes: BusVolumeState = {
+    muted: false,
+    masterVolume: 1,
+    sfxVolume: 0.6,
+    musicVolume: 0.25,
+    ambienceVolume: 0.3,
+    uiVolume: 0.5,
+  };
+
+  private voices: ActiveVoice[] = [];
+  private nextVoiceId = 1;
+  private pendingCues = new Map<string, Set<() => void>>();
+  private clipCount = 0;
+  private peakDb = -96;
+
+  constructor(ctx: AudioContext) {
+    this.ctx = ctx;
+    this.buffers = getAudioBuffers(ctx);
+
+    this.masterGain = ctx.createGain();
+    this.masterHpf = ctx.createBiquadFilter();
+    this.masterHpf.type = 'highpass';
+    this.masterHpf.frequency.value = 28;
+    this.masterHpf.Q.value = 0.707;
+
+    this.compressor = ctx.createDynamicsCompressor();
+    this.compressor.threshold.value = -8;
+    this.compressor.knee.value = 12;
+    this.compressor.ratio.value = 4;
+    this.compressor.attack.value = 0.003;
+    this.compressor.release.value = 0.14;
+
+    this.limiterShaper = ctx.createWaveShaper();
+    this.limiterShaper.curve = makeSoftClipCurve();
+    this.limiterShaper.oversample = '2x';
+
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.analyserData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
+
+    this.masterGain
+      .connect(this.masterHpf)
+      .connect(this.compressor)
+      .connect(this.limiterShaper)
+      .connect(this.analyser)
+      .connect(ctx.destination);
+
+    // Independent buses
+    const makeBus = () => {
+      const g = ctx.createGain();
+      g.connect(this.masterGain);
+      return g;
+    };
+
+    this.buses = {
+      playerCombat: makeBus(),
+      enemyCombat: makeBus(),
+      magic: makeBus(),
+      enemyVoice: makeBus(),
+      ambience: makeBus(),
+      music: makeBus(),
+      ui: makeBus(),
+    };
+
+    // Slight clarity boost on player combat vs enemy combat
+    this.buses.playerCombat.gain.value = 1.0;
+    this.buses.enemyCombat.gain.value = 0.85;
+
+    // Dungeon acoustics convolution send
+    this.reverbSend = ctx.createGain();
+    this.reverbSend.gain.value = 0.18;
+    this.reverbFilter = ctx.createBiquadFilter();
+    this.reverbFilter.type = 'lowpass';
+    this.reverbFilter.frequency.value = 3400;
+    this.reverbReturn = ctx.createGain();
+    this.reverbReturn.gain.value = 0.32;
+
+    if (typeof ctx.createConvolver === 'function') {
+      this.reverbConvolver = ctx.createConvolver();
+      this.reverbConvolver.buffer = this.buffers.irByBiome[this.biome];
+      this.reverbSend
+        .connect(this.reverbFilter)
+        .connect(this.reverbConvolver)
+        .connect(this.reverbReturn)
+        .connect(this.masterGain);
+    } else {
+      // Fallback for minimal mock contexts in unit tests
+      this.reverbSend.connect(this.reverbFilter).connect(this.reverbReturn).connect(this.masterGain);
+    }
+
+    this.applyVolumes();
+  }
+
+  public getContext(): AudioContext {
+    return this.ctx;
+  }
+
+  public getBuffers(): CachedAudioBuffers {
+    return this.buffers;
+  }
+
+  public getBus(bus: AudioBusId): GainNode {
+    return this.buses[bus];
+  }
+
+  public setVolumes(v: BusVolumeState): void {
+    this.volumes = { ...v };
+    this.applyVolumes();
+  }
+
+  private applyVolumes(): void {
+    const t = this.ctx.currentTime;
+    const muted = this.volumes.muted;
+    const master = muted ? 0 : Math.max(0, Math.min(1, this.volumes.masterVolume));
+    const sfx = Math.max(0, Math.min(1, this.volumes.sfxVolume));
+    const music = Math.max(0, Math.min(1, this.volumes.musicVolume));
+    const amb = Math.max(0, Math.min(1, this.volumes.ambienceVolume));
+    const ui = Math.max(0, Math.min(1, this.volumes.uiVolume));
+
+    const duck = this.ctx.currentTime < this.duckUntil ? this.duckFactor : 1;
+
+    this.masterGain.gain.setTargetAtTime(master, t, 0.015);
+    this.buses.playerCombat.gain.setTargetAtTime(sfx, t, 0.015);
+    this.buses.enemyCombat.gain.setTargetAtTime(sfx * 0.85, t, 0.015);
+    this.buses.magic.gain.setTargetAtTime(sfx * 0.95, t, 0.015);
+    this.buses.enemyVoice.gain.setTargetAtTime(sfx * 0.8, t, 0.015);
+    this.buses.ambience.gain.setTargetAtTime(amb * (0.5 + 0.5 * duck), t, 0.04);
+    this.buses.music.gain.setTargetAtTime(music * duck, t, 0.03);
+    this.buses.ui.gain.setTargetAtTime(ui, t, 0.015);
+  }
+
+  public setAcoustics(region: RegionId, space: number, isLava = false): void {
+    this.region = region;
+    this.space = Math.max(0, Math.min(1, space));
+    const nextBiome = selectDungeonBiome(region, this.space, isLava);
+    if (nextBiome !== this.biome) {
+      this.biome = nextBiome;
+      if (this.reverbConvolver) {
+        this.reverbConvolver.buffer = this.buffers.irByBiome[this.biome];
+      }
+    }
+    const t = this.ctx.currentTime;
+    // Keep reverb subtle so rapid combat transients remain crisp and intelligible
+    const wetByBiome: Record<DungeonBiome, number> = {
+      small_stone: 0.14 + this.space * 0.08,
+      large_chamber: 0.22 + this.space * 0.12,
+      cavern: 0.26 + this.space * 0.12,
+      lava: 0.18 + this.space * 0.08,
+    };
+    const cutoffByBiome: Record<DungeonBiome, number> = {
+      small_stone: 4200,
+      large_chamber: 3100,
+      cavern: 3600,
+      lava: 1450,
+    };
+    this.reverbReturn.gain.setTargetAtTime(wetByBiome[this.biome], t, 0.2);
+    this.reverbFilter.frequency.setTargetAtTime(cutoffByBiome[this.biome], t, 0.2);
+  }
+
+  /** Sidechain duck music and ambience briefly on heavy combat impacts. */
+  public duck(amount = 0.38, durationMs = 220): void {
+    const now = this.ctx.currentTime;
+    const target = Math.max(0.15, Math.min(1, amount));
+    this.duckFactor = target;
+    this.duckUntil = now + durationMs / 1000;
+
+    const mBase = this.volumes.musicVolume;
+    const aBase = this.volumes.ambienceVolume;
+    const mg = this.buses.music.gain;
+    const ag = this.buses.ambience.gain;
+
+    mg.cancelScheduledValues(now);
+    mg.setValueAtTime(mg.value, now);
+    mg.linearRampToValueAtTime(mBase * target, now + 0.015);
+    mg.linearRampToValueAtTime(mBase, now + durationMs / 1000 + 0.14);
+
+    ag.cancelScheduledValues(now);
+    ag.setValueAtTime(ag.value, now);
+    ag.linearRampToValueAtTime(aBase * (0.5 + 0.5 * target), now + 0.02);
+    ag.linearRampToValueAtTime(aBase, now + durationMs / 1000 + 0.16);
+  }
+
+  /**
+   * Create a spatialized output node routed to the target bus (and optionally the biome reverb send).
+   * Player attacks keep minimal distance attenuation so they stay prominent regardless of camera.
+   */
+  public route(opts: {
+    bus: AudioBusId;
+    pan?: number;
+    distance?: number;
+    isPlayer?: boolean;
+    reverbSend?: number;
+  }): AudioNode {
+    const busNode = this.buses[opts.bus];
+    const dist = Math.max(0, opts.distance ?? 0);
+    // Player attacks stay prominent; distant enemies attenuate smoothly without vanishing
+    const atten = opts.isPlayer ? 1 : 1 / (1 + dist * 0.14);
+    const outGain = this.ctx.createGain();
+    outGain.gain.value = atten;
+
+    const panVal = Math.max(-1, Math.min(1, opts.pan ?? 0));
+    if (panVal !== 0 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = opts.isPlayer ? panVal * 0.45 : panVal;
+      outGain.connect(panner).connect(busNode);
+    } else {
+      outGain.connect(busNode);
+    }
+
+    const wet = opts.reverbSend ?? (opts.bus === 'ui' ? 0 : opts.isPlayer ? 0.35 : 0.65);
+    if (wet > 0.01) {
+      const sendTap = this.ctx.createGain();
+      sendTap.gain.value = wet;
+      outGain.connect(sendTap).connect(this.reverbSend);
+    }
+    return outGain;
+  }
+
+  /** Register a voice for polyphony capping and clean lifecycle disposal. */
+  public trackVoice(bus: AudioBusId, endTime: number, priority: number, stop: () => void): boolean {
+    const now = this.ctx.currentTime;
+    this.voices = this.voices.filter((v) => v.endTime > now);
+
+    if (this.voices.length >= MAX_CONCURRENT_VOICES) {
+      // Evict lowest priority, then earliest ending voice
+      let victimIdx = -1;
+      for (let i = 0; i < this.voices.length; i++) {
+        const v = this.voices[i];
+        if (v.priority <= priority) {
+          if (victimIdx === -1 || v.priority < this.voices[victimIdx].priority || v.endTime < this.voices[victimIdx].endTime) {
+            victimIdx = i;
+          }
+        }
+      }
+      if (victimIdx === -1) return false;
+      const [victim] = this.voices.splice(victimIdx, 1);
+      try {
+        victim.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+
+    this.voices.push({
+      id: this.nextVoiceId++,
+      bus,
+      endTime,
+      priority,
+      stop,
+    });
+    return true;
+  }
+
+  /** Register a cancellable scheduled cue (e.g. tied to an actor ID or floor). */
+  public registerCue(key: string, cancel: () => void): void {
+    let set = this.pendingCues.get(key);
+    if (!set) {
+      set = new Set();
+      this.pendingCues.set(key, set);
+    }
+    set.add(cancel);
+  }
+
+  public cancelCues(key?: string): void {
+    if (key) {
+      const set = this.pendingCues.get(key);
+      if (!set) return;
+      for (const fn of set) fn();
+      this.pendingCues.delete(key);
+      return;
+    }
+    for (const set of this.pendingCues.values()) {
+      for (const fn of set) fn();
+    }
+    this.pendingCues.clear();
+  }
+
+  public stopAllActiveVoices(): void {
+    this.cancelCues();
+    for (const v of this.voices) {
+      try {
+        v.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.voices = [];
+  }
+
+  /** Sample real-time analyser for peak dBFS and clipping diagnostics. */
+  public sampleDiagnostics(muted: boolean): AudioDiagnostics {
+    const now = this.ctx.currentTime;
+    this.voices = this.voices.filter((v) => v.endTime > now);
+
+    if (typeof this.analyser.getFloatTimeDomainData === 'function') {
+      this.analyser.getFloatTimeDomainData(this.analyserData);
+      let peak = 0;
+      for (let i = 0; i < this.analyserData.length; i++) {
+        const a = Math.abs(this.analyserData[i]);
+        if (a > peak) peak = a;
+      }
+      if (peak >= 0.99) this.clipCount++;
+      this.peakDb = peak > 1e-5 ? 20 * Math.log10(peak) : -96;
+    }
+
+    return {
+      contextState: this.ctx.state,
+      sampleRate: this.ctx.sampleRate,
+      activeVoices: this.voices.length,
+      peakDb: Math.round(this.peakDb * 10) / 10,
+      clipCount: this.clipCount,
+      biome: this.biome,
+      region: this.region,
+      muted,
+    };
+  }
+
+  public resetDiagnostics(): void {
+    this.clipCount = 0;
+    this.peakDb = -96;
+  }
+
+  public dispose(): void {
+    this.stopAllActiveVoices();
+    try {
+      this.masterGain.disconnect();
+      this.reverbSend.disconnect();
+      this.reverbReturn.disconnect();
+    } catch {
+      /* ignore */
+    }
+  }
+}

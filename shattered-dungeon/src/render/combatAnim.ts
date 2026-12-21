@@ -87,7 +87,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
     s = 0;
   } else if (p < impactAt) {
     phase = 'strike';
-    const k = outCubic((p - windEnd) / (impactAt - windEnd));
+    const k = inOutSine((p - windEnd) / (impactAt - windEnd));
     reach = -0.28 + (over + 0.28) * k;
     s = k;
   } else {
@@ -114,11 +114,16 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       stance = -0.2 * wind + 0.32 * s;
       break;
     case 'smash':
-      weaponX = -2.05 * wind + 1.7 * s;
-      pitch = -0.22 * wind + 0.3 * s;
-      lift = 0.06 * wind;
-      twist = -0.12 * wind + 0.08 * s;
-      stance = -0.15 * wind + 0.26 * s;
+      // Momentum carries the shoulders and weapon beyond contact before the heavy head comes home.
+      // The impulse starts at zero at contact, so it does not move the authoritative impact frame.
+      {
+        const follow = phase === 'recover' ? Math.sin(Math.PI * (p - impactAt) / (1 - impactAt)) : 0;
+        weaponX = -2.05 * wind + 1.7 * s + 0.3 * follow;
+        pitch = -0.22 * wind + 0.3 * s + 0.07 * follow;
+        lift = 0.06 * wind - 0.025 * follow;
+        twist = -0.12 * wind + 0.08 * s + 0.04 * follow;
+        stance = -0.15 * wind + 0.26 * s + 0.06 * follow;
+      }
       break;
     case 'thrust':
       weaponX = -0.35 * wind + 1.45 * s;
@@ -133,13 +138,13 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       pitch = 0.1 * Math.max(s, second);
       twist = 0.18 * Math.max(s, second) - 0.12 * wind;
       stance = 0.24 * Math.max(s, second) - 0.12 * wind;
-      if (phase === 'recover') reach = Math.max(reach * 0.6, second * over);
+      if (phase === 'recover') reach = Math.max(reach, second * over);
       break;
     }
     case 'draw':
       weaponX = -0.55 * wind + 0.2 * s;
       pitch = -0.08 * wind;
-      reach = phase === 'windup' ? -0.6 * wind : reach * 0.4;
+      reach *= 0.4;
       twist = -0.22 * wind + 0.08 * s;
       stance = -0.12 * wind;
       break;
@@ -157,7 +162,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       weaponX = -0.9 * wind + 0.8 * s;
       pitch = -0.2 * wind + 0.12 * s;
       lift = 0.1 * wind + 0.04 * s;
-      reach = phase === 'windup' ? -0.15 * wind : reach * 0.5;
+      reach *= 0.5;
       twist = -0.08 * wind + 0.12 * s;
       break;
     default:
@@ -260,14 +265,14 @@ export interface DeathPose {
 /** Pose at progress p (0..1) of a death. Bodies settle and sink into the floor rather than shrinking to a point. */
 export function deathPose(style: DeathStyle, p: number, rollSign: number): DeathPose {
   p = clamp01(p);
-  const fall = outCubic(Math.min(1, p / 0.55));
+  const fall = inOutSine(Math.min(1, p / 0.55));
   const settle = p > 0.6 ? inOutSine((p - 0.6) / 0.4) : 0;
-  const slide = 0.22 * outCubic(Math.min(1, p / 0.3));
+  const slide = 0.22 * inOutSine(Math.min(1, p / 0.3));
   switch (style) {
     case 'collapse':
       return { pitch: 0, roll: 0.15 * rollSign * fall, sink: -0.06 * fall - 0.25 * settle, scaleXZ: 1 + 0.35 * fall, scaleY: 1 - 0.78 * fall, slide: slide * 0.5, spin: 0 };
     case 'crumble': {
-      const drop = outCubic(Math.min(1, p / 0.4));
+      const drop = inOutSine(Math.min(1, p / 0.4));
       return { pitch: -0.25 * drop, roll: 0.3 * rollSign * drop, sink: -0.3 * drop - 0.3 * settle, scaleXZ: 1 + 0.12 * drop, scaleY: 1 - 0.55 * drop, slide: slide * 0.3, spin: 0 };
     }
     case 'dissolve': {
@@ -430,4 +435,9 @@ export function moodPose(mood: ActorMood | undefined): { lean: number; crouch: n
     default:
       return { lean: 0, crouch: 0, breathRate: 1, breathAmp: 1 };
   }
+}
+
+/** Smooth guard impulse: t is the remaining block time, from 1 at contact to 0 at rest. */
+export function guardReaction(t: number): number {
+  return Math.sin(Math.PI * clamp01(t));
 }

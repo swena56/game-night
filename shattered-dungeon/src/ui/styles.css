@@ -3318,6 +3318,21 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-chip-btn.active { background: #3b2f1c; border-color: #d4b06a; color: #fde68a; }
 .spd-inv-tools { align-items: center; flex-wrap: wrap; }
 .spd-inv-tools .spd-inv-sort select { max-width: 9.5rem; }
+.spd-inv-filter-toggle.active { border-color: #d4b06a; color: #fde68a; }
+.spd-inv-more-filters {
+  padding: 8px; margin: 0 0 8px; border: 1px solid #3f3830; border-radius: 8px; background: #171413;
+}
+.spd-inv-filter-options { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spd-inv-filter-options select {
+  min-height: 32px; padding: 4px 8px; border: 1px solid #57534e; border-radius: 6px; background: #1c1917; color: #f5f5f4;
+}
+.spd-inv-filter-options select:focus-visible, .spd-inv-clear:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }
+.spd-inv-results {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 2px; color: #a8a29e; font-size: var(--spd-fs-sm); font-weight: 700;
+}
+.spd-inv-clear { background: none; border: 0; padding: 3px; color: #e6c78e; cursor: pointer; font: inherit; }
+.spd-inv-clear:hover { color: #fef3c7; text-decoration: underline; }
 .spd-view-toggle { display: inline-flex; gap: 2px; }
 .spd-btn-icon { min-width: 32px; padding: 4px 7px; justify-content: center; }
 .spd-btn-icon.active { background: #3b2f1c; border-color: #d4b06a; color: #fde68a; }

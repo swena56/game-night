@@ -171,11 +171,15 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new SmoothSphere(0.028, 10, 8), boneMat, [0.2, 0.41, 0.2]));
     b.add(...capsuleLimb(boneMat, [-0.16, 0.64, -0.01], [-0.22, 0.5, 0.03], 0.02, 0.018));
     b.add(...capsuleLimb(boneMat, [-0.22, 0.5, 0.03], [-0.22, 0.42, 0.12], 0.017, 0.015));
-    // Notched rusty sword
+    // Tattered burial shroud over shoulders & waist
+    b.add(part(lathe([[0.17, 0.56], [0.15, 0.65], [0.09, 0.68]], 14), darkCloth(), [0, 0, -0.01]));
+    b.add(part(robe([[0.15, 0.24], [0.12, 0.34], [0.09, 0.40]], 5, 0.018, 14), darkCloth(), [0, 0, -0.01]));
+    // Notched rusty sword with crossguard, wrapped grip, and pommel
     const rust = std('rust_steel', 0x8a8178, 0.55, 0.55);
     const sword = part(bladeGeo(0.44, 0.055, 0.012, 0.08), rust, [0.2, 0.43, 0.22], [1.05, 0, 0]);
     b.add(sword, part(new BevelBox(0.13, 0.022, 0.03), darkIron(), [0.2, 0.42, 0.2], [1.05, 0, 0]));
     b.add(limb(leather(), [0.2, 0.4, 0.16], [0.2, 0.37, 0.12], 0.014));
+    b.add(part(new SmoothSphere(0.02, 8, 6), darkIron(), [0.2, 0.36, 0.10]));
     // Cracked round buckler on the left forearm
     const buckler = new SmoothCylinder(0.13, 0.13, 0.024, 22);
     buckler.rotateX(Math.PI / 2);
@@ -192,6 +196,10 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new BevelBox(0.17, 0.28, 0.03), main, [0, 0.32, 0.17], [-0.1, 0, 0])); // tabard
     b.add(part(new SmoothTorus(0.17, 0.022, 8, 26), leather(), [0, 0.37, 0], [Math.PI / 2, 0, 0]));
     b.add(part(new BevelBox(0.06, 0.05, 0.03), gold(), [0, 0.37, 0.175]));
+    // Iron gorget & hanging gaoler's key ring on the hip
+    b.add(part(new SmoothTorus(0.14, 0.024, 8, 20), darkIron(), [0, 0.67, 0.01], [Math.PI / 2 + 0.12, 0, 0]));
+    b.add(part(new SmoothTorus(0.032, 0.006, 6, 12), gold(), [-0.18, 0.33, 0.06], [0, Math.PI / 2, 0]));
+    b.add(limb(gold(), [-0.18, 0.30, 0.06], [-0.18, 0.22, 0.06], 0.006));
     mirror((s) => {
       b.add(part(new SmoothSphere(0.1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), st, [s * 0.22, 0.63, 0], [0, 0, -s * 0.35], [1.05, 0.9, 1.05]));
       b.add(part(new SmoothTorus(0.085, 0.012, 6, 20), gold(), [s * 0.235, 0.61, 0], [Math.PI / 2, -s * 0.35, 0]));
@@ -1064,14 +1072,16 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   slime({ body: b, main, accent }) {
-    // Caustic Slime: a glossy jelly dome with a darker core, sunken eye bulbs, a pseudopod and drips pooling at the base
+    // Caustic Slime: a glossy jelly dome with suspended bone/skull prey, sunken eye bulbs, a pseudopod and drips
     b.add(part(lathe([[0.3, 0], [0.34, 0.08], [0.33, 0.18], [0.26, 0.3], [0.17, 0.4], [0.08, 0.46], [0.001, 0.48]], 28), main, [0, 0, 0], undefined, [1.1, 1, 1.1]));
-    b.add(part(new SmoothSphere(0.12, 14, 12), accent, [0, 0.2, 0.02]));
+    b.add(part(new SmoothSphere(0.11, 14, 12), accent, [0, 0.2, 0.02]));
+    // Half-dissolved skull & femur suspended inside the ooze
+    b.add(part(new SmoothSphere(0.065, 10, 8), bone(), [0.08, 0.16, -0.05], [0.4, 0.3, 0.2], [0.9, 1, 1.05]));
+    b.add(limb(bone(), [-0.11, 0.10, 0.06], [-0.03, 0.22, -0.06], 0.014, 0.012));
     for (const x of [-0.09, 0.09]) {
       b.add(part(new SmoothSphere(0.06, 12, 10), accent, [x, 0.3, 0.27]));
       b.add(part(new SmoothSphere(0.03, 10, 8), voidMat(), [x, 0.3, 0.31], undefined, [1, 1, 0.6]));
     }
-    b.add(part(new SmoothSphere(0.035, 8, 6), std('slime_sheen', 0xffffff, 0.1), [-0.16, 0.36, 0.2], undefined, [1, 0.6, 0.4]));
     b.add(limb(main, [0.22, 0.1, 0], [0.42, 0.03, 0.1], 0.07, 0.05));
     b.add(part(new SmoothSphere(0.05, 10, 8), main, [0.42, 0.03, 0.1], undefined, [1, 0.6, 1]));
     for (let i = 0; i < 5; i++) {

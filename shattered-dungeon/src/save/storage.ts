@@ -260,6 +260,11 @@ export interface UserPreferences {
   uiVolume: number;
   showDpad: boolean;
   reduceMotion: boolean;
+  combatShake: boolean;
+  combatHitStop: boolean;
+  combatParticles: boolean;
+  combatFlashes: boolean;
+  combatParticleIntensity: number;
   uiScale: 90 | 100 | 115 | 130;
   largeText: boolean;
   heroTint: string;
@@ -307,6 +312,11 @@ export const DEFAULT_PREFS: UserPreferences = {
   uiVolume: 0.5,
   showDpad: false,
   reduceMotion: false,
+  combatShake: true,
+  combatHitStop: true,
+  combatParticles: true,
+  combatFlashes: true,
+  combatParticleIntensity: 1,
   uiScale: 100,
   largeText: false,
   heroTint: 'default',

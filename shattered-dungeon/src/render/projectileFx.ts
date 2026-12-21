@@ -28,10 +28,11 @@ export function createProjectileMesh(color: number, style?: ProjectileStyle): TH
   }
   return new THREE.Mesh(elongated ? elongatedGeo! : roundGeo!, mat);
 }
-export function positionProjectile(mesh: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, progress: number): void {
+export function positionProjectile(mesh: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, progress: number, style?: ProjectileStyle): void {
   const t = Math.max(0, Math.min(1, progress));
   mesh.position.lerpVectors(from, to, t);
-  mesh.position.y += Math.sin(t * Math.PI) * 0.45;
+  const arc = style === 'lightning' ? 0.05 : style === 'fire' ? 0.25 : style === 'arrow' ? 0.35 : 0.45;
+  mesh.position.y += Math.sin(t * Math.PI) * arc;
 }
 
 /*
@@ -119,7 +120,7 @@ export function animateProjectile(mesh: THREE.Object3D, style: ProjectileStyle |
   if (style === 'fire') {
     if (halo) halo.scale.setScalar(base * (0.88 + Math.sin(time * 41) * 0.08 + Math.sin(time * 23) * 0.06));
   } else if (style === 'frost') {
-    mesh.rotateZ(0.35);
+    mesh.rotation.z = time * 12;
   } else if (style === 'lightning') {
     if (halo) halo.scale.setScalar(base * (0.7 + Math.random() * 0.6));
     mesh.position.x += (Math.random() - 0.5) * 0.07;

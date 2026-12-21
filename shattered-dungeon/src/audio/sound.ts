@@ -1,5 +1,11 @@
 import type { RegionId } from '../core/types';
 import { creatureVoice } from './creatureVoice';
+import { AudioMixer } from './mixer';
+import { synthesizeCombatImpact, synthesizeSwing } from './combatFoley';
+import { elementFromWandOrStyle, synthesizeMagicAttack } from './magicAudio';
+import type { AudioDiagnostics, CombatOutcome, CombatSoundOptions, MagicElement, TargetMaterial, WeaponCategory } from './types';
+
+export type { AudioDiagnostics, CombatOutcome, CombatSoundOptions, MagicElement, TargetMaterial, WeaponCategory } from './types';
 
 /**
  * Procedural Web Audio soundscape, regional music & SFX synthesizer (100% offline, zero external files).
@@ -20,6 +26,7 @@ export interface AmbientSurroundings {
 
 export interface AudioSettings {
   muted: boolean;
+  masterVolume?: number;  // 0..1 (defaults to 1)
   sfxVolume: number;      // 0..1
   musicVolume: number;    // 0..1
   ambienceVolume: number; // 0..1
@@ -105,8 +112,10 @@ export type FootSurface = 'stone' | 'water' | 'grass' | 'metal' | 'wood' | 'grav
 
 export class DungeonAudio {
   private ctx: AudioContext | null = null;
+  private mixer: AudioMixer | null = null;
   private settings: AudioSettings = {
     muted: false,
+    masterVolume: 1,
     sfxVolume: 0.6,
     musicVolume: 0.25,
     ambienceVolume: 0.3,
@@ -126,11 +135,50 @@ export class DungeonAudio {
   }
 
   public setSettings(partial: Partial<AudioSettings>): void {
+    const prevMuted = this.settings.muted;
     this.settings = { ...this.settings, ...partial };
+    this.syncMixerVolumes();
+    if (this.ctx) {
+      if (this.settings.muted && !prevMuted) {
+        this.mixer?.cancelCues();
+        if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+      } else if (!this.settings.muted && prevMuted && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
   }
 
   public getSettings(): AudioSettings {
     return { ...this.settings };
+  }
+
+  /** Explicit user-gesture unlock for browser autoplay policies. */
+  public unlock(): void {
+    this.ensureContext();
+  }
+
+  /** Handle tab visibility changes cleanly so music/cues never burst on return. */
+  public onVisibilityChange(hidden: boolean): void {
+    if (!this.ctx) return;
+    if (hidden) {
+      this.nextMusicTime = 0;
+      if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    } else if (!this.settings.muted && this.ctx.state === 'suspended') {
+      this.nextMusicTime = 0;
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private syncMixerVolumes(): void {
+    if (!this.mixer) return;
+    this.mixer.setVolumes({
+      muted: this.settings.muted,
+      masterVolume: this.settings.masterVolume ?? 1,
+      sfxVolume: this.settings.sfxVolume,
+      musicVolume: this.settings.musicVolume,
+      ambienceVolume: this.settings.ambienceVolume,
+      uiVolume: this.settings.uiVolume,
+    });
   }
 
   private ensureContext(): AudioContext | null {
@@ -139,6 +187,9 @@ export class DungeonAudio {
       const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return null;
       this.ctx = new Ctor();
+      this.mixer = new AudioMixer(this.ctx);
+      this.syncMixerVolumes();
+      this.mixer.setAcoustics(this.region, this.surroundings.space, this.region === 'halls');
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -146,13 +197,16 @@ export class DungeonAudio {
     return this.ctx;
   }
 
-  // ---- Buses, noise and panning (#2588 item 9) ----
+  // ---- Buses, noise and panning ----
   private musicBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
 
-  /** Music goes through its own gain so big hits can duck it. */
+  /** Music goes through the mixer's dedicated music bus so big hits can duck it. */
   private musicOut(ctx: AudioContext): AudioNode {
+    if (this.mixer && this.mixer.getContext() === ctx) {
+      return this.mixer.getBus('music');
+    }
     if (!this.musicBus || this.musicBus.context !== ctx) {
       this.musicBus = ctx.createGain();
       this.musicBus.connect(ctx.destination);
@@ -161,6 +215,9 @@ export class DungeonAudio {
   }
 
   private sfxOut(ctx: AudioContext): AudioNode {
+    if (this.mixer && this.mixer.getContext() === ctx) {
+      return this.mixer.getBus('playerCombat');
+    }
     if (!this.sfxBus || this.sfxBus.context !== ctx) {
       this.sfxBus = ctx.createGain();
       this.sfxBus.connect(ctx.destination);
@@ -213,8 +270,12 @@ export class DungeonAudio {
     src.stop(now + opts.dur + 0.02);
   }
 
-  /** Dip the music for ~200 ms under a big hit. */
+  /** Dip the music & ambience for ~200 ms under a big hit. */
   public duck(amount = 0.35, ms = 200): void {
+    if (this.mixer) {
+      this.mixer.duck(amount, ms);
+      return;
+    }
     const ctx = this.ctx;
     if (!ctx || !this.musicBus) return;
     const now = ctx.currentTime;
@@ -304,8 +365,13 @@ export class DungeonAudio {
 
   public setRegion(region: RegionId, depth?: number): void {
     if (typeof depth === 'number') this.floorDepth = depth;
-    if (this.region === region) return;
+    this.mixer?.cancelCues();
+    if (this.region === region) {
+      this.mixer?.setAcoustics(region, this.surroundings.space, region === 'halls');
+      return;
+    }
     this.region = region;
+    this.mixer?.setAcoustics(region, this.surroundings.space, region === 'halls');
     this.musicStep = 0;
     this.nextMusicTime = 0;
     if (this.musicTimer !== null) {
@@ -501,11 +567,11 @@ export class DungeonAudio {
     osc.stop(now + 0.09);
   }
 
-  public playHit(crit = false, pan = 0, heavy = false): void {
+  /** Legacy single-oscillator hit for A/B comparison in the developer audio laboratory. */
+  public playLegacyHit(crit = false, pan = 0, heavy = false): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
-    // filtered-noise thud under the tone, panned to where the blow lands, and the music ducks on big ones
     this.noiseBurst(ctx, { type: 'lowpass', freq: crit ? 1800 : 1200, sweepTo: 300, gain: (crit ? 0.22 : 0.14) * this.settings.sfxVolume, dur: crit ? 0.2 : 0.12, pan });
     if (crit || heavy) this.duck(0.35, 200);
     const osc = ctx.createOscillator();
@@ -520,22 +586,77 @@ export class DungeonAudio {
     osc.stop(now + 0.18);
   }
 
-  public playMiss(pan = 0): void {
+  public playHit(crit = false, pan = 0, heavy = false, opts?: CombatSoundOptions): void {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.sfxVolume <= 0) return;
-    const now = ctx.currentTime;
-    // a whoosh of air for the swing that missed
-    this.noiseBurst(ctx, { type: 'bandpass', freq: 900, sweepTo: 2400, q: 1.4, gain: 0.05 * this.settings.sfxVolume, dur: 0.14, attack: 0.03, pan });
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(360, now);
-    osc.frequency.exponentialRampToValueAtTime(170, now + 0.08);
-    gain.gain.setValueAtTime(0.08 * this.settings.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-    osc.connect(gain).connect(this.sfxOut(ctx));
-    osc.start(now);
-    osc.stop(now + 0.1);
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    synthesizeCombatImpact(this.mixer, {
+      weaponCategory: 'sword',
+      material: 'flesh',
+      outcome: crit ? 'crit' : 'hit',
+      crit,
+      pan,
+      intensity: heavy ? 1.3 : 1,
+      ...opts,
+    });
+  }
+
+  public playMiss(pan = 0, opts?: CombatSoundOptions): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    synthesizeCombatImpact(this.mixer, {
+      weaponCategory: opts?.weaponCategory ?? 'sword',
+      outcome: opts?.outcome ?? 'miss',
+      pan,
+      ...opts,
+    });
+  }
+
+  public playCombatSwing(opts: CombatSoundOptions): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    synthesizeSwing(this.mixer, opts);
+  }
+
+  public playCombatImpact(opts: CombatSoundOptions): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    synthesizeCombatImpact(this.mixer, opts);
+  }
+
+  public playMagic(element: MagicElement, opts?: { pan?: number; distance?: number; intensity?: number; delay?: number; isPlayer?: boolean }): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    synthesizeMagicAttack(this.mixer, element, opts);
+  }
+
+  public cancelPendingCues(key?: string): void {
+    this.mixer?.cancelCues(key);
+  }
+
+  public getDiagnostics(): AudioDiagnostics {
+    if (!this.mixer) {
+      return {
+        contextState: this.ctx ? this.ctx.state : 'uninitialized',
+        sampleRate: this.ctx ? this.ctx.sampleRate : 0,
+        activeVoices: 0,
+        peakDb: -96,
+        clipCount: 0,
+        biome: this.region === 'halls' ? 'lava' : this.region === 'caves' ? 'cavern' : 'small_stone',
+        region: this.region,
+        muted: this.settings.muted,
+      };
+    }
+    return this.mixer.sampleDiagnostics(this.settings.muted);
+  }
+
+  public resetDiagnostics(): void {
+    this.mixer?.resetDiagnostics();
+  }
+
+  public setAcoustics(region: RegionId, space: number, isLava = false): void {
+    this.region = region;
+    this.surroundings = { ...this.surroundings, space };
+    this.mixer?.setAcoustics(region, space, isLava);
   }
 
   // ---------------------------------------------------------------- Phase 3: weapons, bodies, creatures
@@ -555,90 +676,57 @@ export class DungeonAudio {
   }
 
   /**
-   * The swing itself, by weapon: a thin blade hiss, a heavy low whump for axes and maces, a short pierce for stabs,
-   * a scrabble for claws and teeth, a breathy gather for spells, a string thrum for bows. `delay` lines it up with the
-   * on-screen strike.
+   * Layered weapon swing synchronized to animation timing.
    */
-  public playSwing(move: string, pan = 0, delay = 0, level = 1): void {
+  public playSwing(move: string, pan = 0, delay = 0, level = 1, opts?: CombatSoundOptions): void {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.sfxVolume <= 0) return;
-    const v = this.settings.sfxVolume * level;
-    const at = ctx.currentTime + Math.max(0, delay);
-    const out = this.panOut(ctx, pan);
-    switch (move) {
-      case 'smash':
-        this.noiseBurst(ctx, { type: 'lowpass', freq: 520, sweepTo: 180, gain: 0.09 * v, dur: 0.2, attack: 0.05, at, out });
-        break;
-      case 'thrust':
-      case 'jab2':
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 1800, sweepTo: 3200, q: 2, gain: 0.05 * v, dur: 0.08, attack: 0.012, at, out });
-        if (move === 'jab2') this.noiseBurst(ctx, { type: 'bandpass', freq: 1900, sweepTo: 3300, q: 2, gain: 0.04 * v, dur: 0.07, attack: 0.01, at: at + 0.09, out });
-        break;
-      case 'bite':
-        this.noiseBurst(ctx, { type: 'highpass', freq: 2400, gain: 0.04 * v, dur: 0.06, at, out });
-        this.noiseBurst(ctx, { type: 'highpass', freq: 2800, gain: 0.03 * v, dur: 0.05, at: at + 0.05, out });
-        break;
-      case 'cast':
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 600, sweepTo: 2200, q: 3, gain: 0.045 * v, dur: 0.3, attack: 0.15, at, out });
-        this.tone(ctx, { type: 'sine', f0: 330, f1: 495, at, dur: 0.32, gain: 0.03 * v, attack: 0.14, out });
-        break;
-      case 'draw':
-        this.tone(ctx, { type: 'triangle', f0: 180, f1: 120, at, dur: 0.12, gain: 0.07 * v, out });
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 2600, sweepTo: 1200, q: 1.5, gain: 0.04 * v, dur: 0.12, at, out });
-        break;
-      case 'flick':
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 1400, sweepTo: 2800, q: 2.5, gain: 0.04 * v, dur: 0.1, attack: 0.02, at, out });
-        break;
-      default:
-        // sword arc / generic lunge: an airy blade hiss
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 1100, sweepTo: 2600, q: 1.6, gain: 0.055 * v, dur: 0.13, attack: 0.03, at, out });
-    }
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    const defaultCat: WeaponCategory =
+      move === 'smash' ? 'hammer'
+      : move === 'thrust' ? 'spear'
+      : move === 'jab2' ? 'dagger'
+      : move === 'draw' ? 'bow'
+      : move === 'flick' || move === 'cast' ? 'wand'
+      : move === 'bite' ? 'natural'
+      : 'sword';
+    synthesizeSwing(this.mixer, {
+      weaponCategory: opts?.weaponCategory ?? defaultCat,
+      pan,
+      delay,
+      gainScale: level,
+      isPlayer: opts?.isPlayer ?? level >= 0.9,
+      ...opts,
+    });
   }
 
-  /** What the blow struck: flesh thuds, bone cracks, stone knocks, metal rings, ooze squelches, spirits hiss, shells crunch; a shield clangs. */
-  public playImpact(material: string, crit = false, pan = 0, delay = 0, heavy = false): void {
+  /** Layered material-aware combat impact synchronized to strike frame. */
+  public playImpact(material: string, crit = false, pan = 0, delay = 0, heavy = false, opts?: CombatSoundOptions): void {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.sfxVolume <= 0) return;
-    const v = this.settings.sfxVolume * (crit ? 1.25 : 1);
-    const at = ctx.currentTime + Math.max(0, delay);
-    const out = this.panOut(ctx, pan);
-    switch (material) {
-      case 'shield':
-        this.tone(ctx, { type: 'triangle', f0: 1240, f1: 1180, at, dur: 0.22, gain: 0.06 * v, out });
-        this.tone(ctx, { type: 'sine', f0: 1860, f1: 1800, at, dur: 0.16, gain: 0.035 * v, out });
-        this.noiseBurst(ctx, { type: 'highpass', freq: 3000, gain: 0.07 * v, dur: 0.05, at, out });
-        break;
-      case 'metal':
-        this.tone(ctx, { type: 'square', f0: 880, f1: 820, at, dur: 0.14, gain: 0.04 * v, out });
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 6, gain: 0.08 * v, dur: 0.1, at, out });
-        break;
-      case 'bone':
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 2200, q: 4, gain: 0.1 * v, dur: 0.05, at, out });
-        this.tone(ctx, { type: 'triangle', f0: 420, f1: 260, at, dur: 0.06, gain: 0.08 * v, out });
-        break;
-      case 'stone':
-        this.noiseBurst(ctx, { type: 'lowpass', freq: 900, sweepTo: 300, gain: 0.14 * v, dur: 0.1, at, out });
-        this.tone(ctx, { type: 'triangle', f0: 160, f1: 90, at, dur: 0.09, gain: 0.1 * v, out });
-        break;
-      case 'ooze':
-        this.tone(ctx, { type: 'sine', f0: 140, f1: 320, at, dur: 0.12, gain: 0.1 * v, out });
-        this.noiseBurst(ctx, { type: 'lowpass', freq: 700, gain: 0.07 * v, dur: 0.12, at, out });
-        break;
-      case 'spirit':
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 2600, sweepTo: 900, q: 3, gain: 0.07 * v, dur: 0.22, attack: 0.02, at, out });
-        this.tone(ctx, { type: 'sine', f0: 660, f1: 330, at, dur: 0.2, gain: 0.04 * v, out });
-        break;
-      case 'chitin':
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 1600, q: 2.5, gain: 0.11 * v, dur: 0.06, at, out });
-        this.noiseBurst(ctx, { type: 'bandpass', freq: 2400, q: 3, gain: 0.07 * v, dur: 0.05, at: at + 0.03, out });
-        break;
-      default:
-        // flesh: a dull body thud
-        this.noiseBurst(ctx, { type: 'lowpass', freq: crit ? 1500 : 1000, sweepTo: 240, gain: (crit ? 0.2 : 0.14) * this.settings.sfxVolume, dur: crit ? 0.18 : 0.11, at, out });
-        this.tone(ctx, { type: 'triangle', f0: crit ? 190 : 150, f1: 55, at, dur: crit ? 0.15 : 0.1, gain: (crit ? 0.18 : 0.13) * this.settings.sfxVolume, out });
-    }
-    if (crit) this.tone(ctx, { type: 'sawtooth', f0: 300, f1: 70, at, dur: 0.14, gain: 0.08 * this.settings.sfxVolume, out });
-    if (crit || heavy) this.duck(0.4, 200);
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    const matMap: Record<string, TargetMaterial> = {
+      shield: 'shield',
+      metal: 'metal',
+      bone: 'bone',
+      stone: 'stone',
+      ooze: 'ooze',
+      spirit: 'spirit',
+      chitin: 'chitin',
+      leather: 'leather',
+      barrier: 'barrier',
+      wood: 'wood',
+      env: 'env',
+    };
+    const resolvedMat: TargetMaterial = matMap[material] ?? 'flesh';
+    const outcome = opts?.outcome ?? (resolvedMat === 'shield' ? 'block' : crit ? 'crit' : 'hit');
+    synthesizeCombatImpact(this.mixer, {
+      material: resolvedMat,
+      outcome,
+      crit,
+      pan,
+      delay,
+      intensity: heavy ? 1.3 : 1,
+      ...opts,
+    });
   }
 
   private lastVoiceAt = 0;
@@ -974,38 +1062,11 @@ export class DungeonAudio {
     });
   }
 
-  public playWandZap(wandKind: string): void {
+  public playWandZap(wandKind: string, pan = 0): void {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.sfxVolume <= 0) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    if (wandKind === 'wand_lightning') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(920, now);
-      osc.frequency.exponentialRampToValueAtTime(180, now + 0.18);
-    } else if (wandKind === 'wand_fireblast') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(90, now + 0.24);
-    } else if (wandKind === 'wand_frost') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1180, now);
-      osc.frequency.exponentialRampToValueAtTime(660, now + 0.2);
-    } else if (wandKind === 'wand_blast_wave') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.exponentialRampToValueAtTime(45, now + 0.22);
-    } else {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(620, now);
-      osc.frequency.exponentialRampToValueAtTime(340, now + 0.16);
-    }
-    gain.gain.setValueAtTime(0.13 * this.settings.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
-    osc.connect(gain).connect(this.sfxOut(ctx));
-    osc.start(now);
-    osc.stop(now + 0.26);
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    const el = elementFromWandOrStyle(wandKind);
+    synthesizeMagicAttack(this.mixer, el, { pan, isPlayer: true, intensity: 1.05 });
   }
 
   public playRegionEnter(): void {
@@ -1129,9 +1190,8 @@ export class DungeonAudio {
 
   public playLightning(pan = 0): void {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.sfxVolume <= 0) return;
-    this.noiseBurst(ctx, { type: 'highpass', freq: 1800, gain: 0.3 * this.settings.sfxVolume, dur: 0.25, attack: 0.002, pan });
-    this.notes([1200], { type: 'sawtooth', dur: 0.2, glideTo: 150, gain: 0.07, pan });
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    synthesizeMagicAttack(this.mixer, 'lightning', { pan, intensity: 1.15 });
   }
 
   public playSearch(found: number): void {
@@ -1139,14 +1199,18 @@ export class DungeonAudio {
   }
 
   public playStatus(kind: string, pan = 0): void {
-    if (kind === 'poison' || kind === 'corrosion') this.notes([220, 207], { type: 'sawtooth', dur: 0.18, step: 0.06, gain: 0.04, pan });
-    else if (kind === 'burning') this.notes([180], { type: 'sawtooth', dur: 0.25, glideTo: 320, gain: 0.05, pan });
-    else if (kind === 'slow' || kind === 'crippled') this.notes([660, 440], { type: 'sine', dur: 0.2, step: 0.06, gain: 0.04, pan });
-    else if (kind === 'paralysis' || kind === 'rooted') this.notes([300, 300], { type: 'square', dur: 0.06, step: 0.08, gain: 0.04, pan });
+    const ctx = this.ensureContext();
+    if (!ctx || !this.mixer || this.settings.sfxVolume <= 0) return;
+    if (kind === 'poison' || kind === 'corrosion') synthesizeMagicAttack(this.mixer, 'poison', { pan, intensity: 0.7 });
+    else if (kind === 'burning') synthesizeMagicAttack(this.mixer, 'fire', { pan, intensity: 0.65 });
+    else if (kind === 'slow' || kind === 'crippled' || kind === 'rooted') synthesizeMagicAttack(this.mixer, 'ice', { pan, intensity: 0.6 });
+    else if (kind === 'paralysis') synthesizeMagicAttack(this.mixer, 'lightning', { pan, intensity: 0.6 });
+    else if (kind === 'weakness' || kind === 'vulnerable' || kind === 'terror') synthesizeMagicAttack(this.mixer, 'dark', { pan, intensity: 0.6 });
     else if (kind === 'haste' || kind === 'barkskin' || kind === 'shielding' || kind === 'invisibility') {
-      this.notes([660, 990], { type: 'sine', dur: 0.22, step: 0.05, gain: 0.045, pan });
+      synthesizeMagicAttack(this.mixer, 'holy', { pan, intensity: 0.55 });
+    } else {
+      synthesizeMagicAttack(this.mixer, 'arcane', { pan, intensity: 0.5 });
     }
-    else this.notes([520], { type: 'triangle', dur: 0.12, gain: 0.035, pan });
   }
 
   public playCoins(): void {
@@ -1193,11 +1257,12 @@ export class DungeonAudio {
   private cueCooldown = new Map<string, number>();
   private floorDepth = 1;
 
-  /** The renderer's picture of the hero's surroundings: drives crackle, echo, wind and which distant sounds fit. */
+  /** The renderer's picture of the hero's surroundings: drives crackle, echo, wind, biome reverb and distant cues. */
   public setSurroundings(f: AmbientSurroundings): void {
     this.surroundings = f;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
+    this.mixer?.setAcoustics(this.region, f.space, f.theme === 'lava' || this.region === 'halls');
     const t = ctx.currentTime;
     // bigger rooms ring longer; corridors give a tight slap-back
     if (this.echoDelay && this.echoFb && this.echoIn) {
@@ -1581,6 +1646,8 @@ export class DungeonAudio {
     this.stopLandmarkBed();
     this.stopAmbience();
     this.stopMusic();
+    this.mixer?.dispose();
+    this.mixer = null;
     this.musicBus = null;
     this.sfxBus = null;
     if (this.ctx) {

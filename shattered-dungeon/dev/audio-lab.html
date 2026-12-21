@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Torchworn Combat Audio Laboratory</title>
+  <style>
+    :root { color-scheme: dark; font: 14px system-ui, sans-serif; background: #10131a; color: #e5ded1; }
+    body { margin: 0; }
+    header { padding: 12px 18px; border-bottom: 1px solid #504a40; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    h1 { margin: 0; font-size: 20px; }
+    p { margin: 4px 0 0; color: #c0b9ad; }
+    main { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; padding: 14px; max-width: 1280px; }
+    fieldset { border: 1px solid #514a3e; border-radius: 6px; padding: 10px 12px; margin: 0; background: #151922; }
+    legend { color: #e8ca8b; font-weight: 600; padding: 0 6px; }
+    label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+    select, button, input { font: inherit; }
+    button, select { background: #252a32; color: #f1e9dc; border: 1px solid #716858; border-radius: 4px; padding: 6px 10px; }
+    button { cursor: pointer; }
+    button.primary { background: #5a3c1d; border-color: #c8964e; font-weight: 600; }
+    button:hover { border-color: #e8ca8b; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+    .checks label { justify-content: flex-start; margin: 2px 0; }
+    pre { background: #0b0e14; border: 1px solid #3c372f; border-radius: 4px; padding: 8px; margin: 6px 0 0; color: #cde2d0; overflow-x: auto; }
+    a { color: #e8ca8b; }
+    small { color: #b8b2a7; }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Torchworn Combat Audio Laboratory <small>developer-only tool</small></h1>
+    <p>Audition layered combat synthesis, weapon profiles, materials, outcomes, magic elements, and dungeon acoustics offline.</p>
+  </div>
+  <a href="/dev/graphics-lab.html">Back to Graphics Lab</a>
+</header>
+
+<main>
+  <fieldset>
+    <legend>Weapon &amp; Attack</legend>
+    <label>Weapon Category
+      <select id="weapon">
+        <option value="dagger">Dagger (Light / Piercing)</option>
+        <option value="rapier">Rapier (Light / Piercing)</option>
+        <option value="sword" selected>Sword (Medium / Slashing)</option>
+        <option value="greatsword">Greatsword (Heavy / Slashing)</option>
+        <option value="axe">Axe (Heavy / Slashing)</option>
+        <option value="hammer">Hammer (Heavy / Crushing)</option>
+        <option value="mace">Mace (Heavy / Crushing)</option>
+        <option value="spear">Spear (Medium / Piercing)</option>
+        <option value="glaive">Glaive (Heavy / Slashing)</option>
+        <option value="staff">Staff (Medium / Crushing)</option>
+        <option value="bow">Bow (Light / Ranged)</option>
+        <option value="wand">Wand (Light / Magic)</option>
+        <option value="fist">Fist / Gloves (Light / Crushing)</option>
+        <option value="natural">Monster Claw / Bite</option>
+      </select>
+    </label>
+    <label>Damage Type
+      <select id="damage-type">
+        <option value="auto">Auto (from weapon)</option>
+        <option value="slashing">Slashing</option>
+        <option value="piercing">Piercing</option>
+        <option value="crushing">Crushing</option>
+        <option value="ranged">Ranged</option>
+        <option value="magic">Magic</option>
+      </select>
+    </label>
+    <label>Target Material
+      <select id="material">
+        <option value="flesh" selected>Flesh / Organic</option>
+        <option value="bone">Bone / Skeleton</option>
+        <option value="leather">Leather / Cloth</option>
+        <option value="metal">Metal Armor</option>
+        <option value="shield">Shield</option>
+        <option value="stone">Stone / Construct</option>
+        <option value="ooze">Slime / Ooze</option>
+        <option value="spirit">Spirit / Ethereal</option>
+        <option value="chitin">Chitin / Shell</option>
+        <option value="barrier">Magical Barrier</option>
+        <option value="wood">Wood / Door</option>
+        <option value="env">Environmental Object</option>
+      </select>
+    </label>
+    <label>Combat Outcome
+      <select id="outcome">
+        <option value="hit" selected>Normal Hit</option>
+        <option value="crit">Critical Hit</option>
+        <option value="killing_blow">Killing Blow</option>
+        <option value="miss">Miss</option>
+        <option value="dodge">Dodge</option>
+        <option value="block">Block</option>
+        <option value="parry">Parry</option>
+        <option value="armor_absorb">Armor Absorption</option>
+        <option value="resistant">Resistant Target</option>
+        <option value="vulnerable">Vulnerable Target</option>
+        <option value="graze">Graze</option>
+      </select>
+    </label>
+    <label><span>Critical Hit Override</span><input id="crit" type="checkbox"></label>
+    <label><span>Legendary Signature</span><input id="legendary" type="checkbox"></label>
+    <label>Upgrade Level <input id="upgrade" type="range" min="0" max="10" step="1" value="0"><span id="upgrade-val">+0</span></label>
+    <label>Intensity <input id="intensity" type="range" min="0.4" max="2.0" step="0.05" value="1.0"><span id="intensity-val">1.00</span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Acoustics, Variation &amp; Layers</legend>
+    <label>Dungeon Acoustics
+      <select id="acoustics">
+        <option value="small_stone">Small Stone Room (Cisterns)</option>
+        <option value="large_chamber">Large Chamber (Underhold)</option>
+        <option value="cavern">Cavern Echo (Warren)</option>
+        <option value="lava">Lava / Oppressive (Sanctum)</option>
+      </select>
+    </label>
+    <label>Stereo Pan <input id="pan" type="range" min="-1" max="1" step="0.1" value="0"><span id="pan-val">0.0</span></label>
+    <label>Pitch Scale <input id="pitch" type="range" min="0.7" max="1.3" step="0.02" value="1.0"><span id="pitch-val">Auto</span></label>
+    <label><span>Randomize Pitch &amp; Gain</span><input id="randomize" type="checkbox" checked></label>
+    <label>Gain Scale <input id="gain" type="range" min="0.4" max="1.5" step="0.05" value="1.0"><span id="gain-val">1.00</span></label>
+    <p><small>Individual Audio Layers</small></p>
+    <div class="checks">
+      <label><input type="checkbox" id="layer-anticipation" checked> Anticipation</label>
+      <label><input type="checkbox" id="layer-swing" checked> Swing</label>
+      <label><input type="checkbox" id="layer-contact" checked> Contact</label>
+      <label><input type="checkbox" id="layer-impactBody" checked> Impact Body</label>
+      <label><input type="checkbox" id="layer-materialResponse" checked> Material</label>
+      <label><input type="checkbox" id="layer-resonance" checked> Resonance</label>
+      <label><input type="checkbox" id="layer-decay" checked> Decay / Reverb</label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Audition &amp; Comparison</legend>
+    <div class="row">
+      <button id="play-full" class="primary">Play Full Attack (Swing + Impact)</button>
+      <button id="play-swing">Swing Only</button>
+      <button id="play-impact">Impact Only</button>
+    </div>
+    <div class="row">
+      <button id="play-legacy">Play Original (Legacy Synth)</button>
+      <button id="play-repeat">Simulate 6 Rapid Attacks</button>
+      <button id="play-clash">Simulate Simultaneous Clash (4x)</button>
+    </div>
+    <hr style="border:0;border-top:1px solid #3c372f;margin:12px 0;">
+    <label>Magic Element
+      <select id="magic-element">
+        <option value="fire">Fire (Ignition &amp; Crackle)</option>
+        <option value="ice">Ice (Crystalline &amp; Shatter)</option>
+        <option value="lightning">Lightning (Buildup &amp; Discharge)</option>
+        <option value="poison">Poison (Hiss &amp; Bubble)</option>
+        <option value="dark">Dark (Sub &amp; Dissonance)</option>
+        <option value="holy">Holy (Harmonic &amp; Bright)</option>
+        <option value="arcane">Arcane</option>
+        <option value="earth">Earth / Blast</option>
+      </select>
+    </label>
+    <div class="row">
+      <button id="play-magic">Cast Magic Element</button>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Audio Diagnostics</legend>
+    <div class="row">
+      <button id="reset-diag">Reset Clip Counter</button>
+    </div>
+    <pre id="diagnostics">Initializing...</pre>
+  </fieldset>
+</main>
+
+<script type="module" src="./audio-lab.ts"></script>
+</body>
+</html>

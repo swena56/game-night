@@ -99,3 +99,11 @@ export function getStatusAnchorOffset(slotIndex: number): { x: number; y: number
     z: Number((Math.sin(angle) * radius).toFixed(3)),
   };
 }
+
+/** Visual recoil only; damage and tile positions remain owned by the simulation. */
+export function impactRecoil(damage: number, maxHp: number, move: string, material: string, critical: boolean): number {
+  const share = maxHp > 0 ? Math.min(1, Math.max(0, damage) / maxHp) : 0;
+  const weight = move === 'smash' ? 1.35 : move === 'jab2' || move === 'bite' ? 0.8 : 1;
+  const mass = material === 'stone' || material === 'metal' ? 0.5 : material === 'bone' ? 0.8 : 1;
+  return Math.min(0.25, (0.07 + share * 0.16) * weight * mass * (critical ? 1.3 : 1));
+}

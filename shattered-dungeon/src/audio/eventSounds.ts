@@ -1,10 +1,33 @@
 import type { SimEvent } from '../core/types';
-import type { DungeonAudio, FootSurface } from './sound';
+import type { CombatOutcome, CombatSoundOptions, DungeonAudio, FootSurface, WeaponCategory } from './sound';
+import type { DamageType, WeaponWeight } from './types';
 
 /**
  * One mapping from game events to sounds, used by solo play (live engine events) and co-op (events
  * replayed from server packets), so both hear the same game.
  */
+export interface AttackDescription {
+  move: string;
+  ranged: boolean;
+  impactDelay: number;
+  swingDelay: number;
+  defenderMaterial: string;
+  defenderIsHero: boolean;
+  attackerIsEnemy: boolean;
+  attackerKind: string;
+  weaponCategory?: WeaponCategory;
+  damageType?: DamageType;
+  weight?: WeaponWeight;
+  upgradeLevel?: number;
+  rarityRank?: number;
+  isLegendary?: boolean;
+  enchant?: string;
+  distance?: number;
+  killingBlow?: boolean;
+  defenderKind?: string;
+  outcome?: CombatOutcome;
+}
+
 export interface EventSoundContext {
   /** Stereo pan -1..1 for a tile, from its screen position. */
   pan: (x: number, y: number) => number;
@@ -19,11 +42,9 @@ export interface EventSoundContext {
   /** True when climbing back up with the Crown. */
   ascending?: boolean;
   /** Phase 3: how the renderer will show this attack (move, strike timing, what was struck). */
-  describeAttack?: (ev: Extract<SimEvent, { type: 'attack' }>) =>
-    | { move: string; ranged: boolean; impactDelay: number; swingDelay: number; defenderMaterial: string; defenderIsHero: boolean; attackerIsEnemy: boolean; attackerKind: string }
-    | undefined;
+  describeAttack?: (ev: Extract<SimEvent, { type: 'attack' }>) => AttackDescription | undefined;
   /** Return true when the renderer accepted a cue on its animation clock. */
-  scheduleAttackCue?: (delay: number, cue: () => void) => boolean;
+  scheduleAttackCue?: (delay: number, cue: () => void, actorId?: string) => boolean;
 }
 
 export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundContext): void {
@@ -44,18 +65,48 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
         else aud.playMiss(pan);
         return;
       }
-      const atStrikeTime = (delay: number, cue: (audioDelay: number) => void) => {
-        if (!c.scheduleAttackCue?.(delay, () => cue(0))) cue(delay);
+      const atStrikeTime = (delay: number, cue: (audioDelay: number) => void, actorId?: string) => {
+        if (!c.scheduleAttackCue?.(delay, () => cue(0), actorId)) cue(delay);
+      };
+      const sharedOpts: CombatSoundOptions = {
+        weaponCategory: d.weaponCategory,
+        damageType: d.damageType,
+        weight: d.weight,
+        upgradeLevel: d.upgradeLevel,
+        rarityRank: d.rarityRank,
+        isLegendary: d.isLegendary,
+        enchant: d.enchant,
+        distance: d.distance,
+        killingBlow: d.killingBlow,
+        defenderKind: d.defenderKind,
+        isPlayer: !d.attackerIsEnemy,
+        intensity: heavy ? 1.3 : ev.graze ? 0.65 : 1,
       };
       // the swing (by weapon or body), a voice from monsters now and then, then what it struck at the strike frame
-      if (!d.ranged) atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1));
+      if (!d.ranged) {
+        atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1, sharedOpts), ev.attackerId);
+      }
       if (d.attackerIsEnemy && d.attackerKind && Math.random() < 0.45) aud.playCreature(d.attackerKind, pan, 0);
       if (!ev.hit) {
-        if (d.ranged) aud.playMiss(pan);
+        const missOutcome: CombatOutcome = d.defenderIsHero ? 'dodge' : 'miss';
+        if (d.ranged) aud.playMiss(pan, { ...sharedOpts, outcome: missOutcome });
+        else atStrikeTime(d.impactDelay, (delay) => aud.playMiss(pan, { ...sharedOpts, delay, outcome: missOutcome }), ev.defenderId);
       } else if (ev.damage <= 0) {
-        atStrikeTime(d.impactDelay, (delay) => aud.playImpact(d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial, false, pan, delay));
+        const mat = d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial;
+        atStrikeTime(
+          d.impactDelay,
+          (delay) => aud.playImpact(mat, false, pan, delay, false, { ...sharedOpts, outcome: d.outcome ?? 'block' }),
+          ev.defenderId
+        );
       } else {
-        atStrikeTime(d.impactDelay, (delay) => aud.playImpact(d.defenderMaterial, ev.crit || ev.surprise, pan, delay, heavy));
+        const outcome: CombatOutcome =
+          d.outcome ??
+          (d.killingBlow ? 'killing_blow' : ev.crit || ev.surprise ? 'crit' : ev.graze ? 'graze' : 'hit');
+        atStrikeTime(
+          d.impactDelay,
+          (delay) => aud.playImpact(d.defenderMaterial, ev.crit || ev.surprise, pan, delay, heavy, { ...sharedOpts, outcome }),
+          ev.defenderId
+        );
       }
       return;
     }
@@ -71,7 +122,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       aud.playLevelUp();
       return;
     case 'zap_fx':
-      aud.playWandZap(ev.wandKind);
+      aud.playWandZap(ev.wandKind, c.pan(ev.toX, ev.toY));
       return;
     case 'item_upgraded':
       aud.playUpgradeChime();
@@ -87,6 +138,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       if ((ev.source || '').toLowerCase().includes('bleed')) aud.playBleedTick();
       return;
     case 'death':
+      aud.cancelPendingCues?.(ev.actorId);
       aud.playDeath(ev.isHero);
       return;
     case 'trap_triggered':
@@ -102,6 +154,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       if (ev.state === 'alert') aud.playAlert(c.pan(ev.x, ev.y));
       return;
     case 'floor_changed':
+      aud.cancelPendingCues?.();
       aud.playStairs(!c.ascending);
       return;
     case 'heal':

@@ -545,10 +545,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       heroPos: { x: eng.state.hero.x, y: eng.state.hero.y },
       ascending: eng.state.ascending,
       describeAttack: (ev) => rendererRef.current?.describeAttack(ev),
-      scheduleAttackCue: (delay, cue) => {
+      scheduleAttackCue: (delay, cue, actorId) => {
         const renderer = rendererRef.current;
         if (!renderer) return false;
-        renderer.scheduleAttackCue(delay, cue);
+        renderer.scheduleAttackCue(delay, cue, actorId);
         return true;
       },
     }),
@@ -958,13 +958,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   useEffect(() => {
     const onVisible = () => {
+      audioRef.current?.onVisibilityChange(document.hidden);
       if (document.visibilityState === 'visible' && coopStateRef.current) {
         void requestCoopSync();
       }
     };
+    const onUnlock = () => audioRef.current?.unlock();
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pointerdown', onUnlock, { once: true, passive: true });
+    window.addEventListener('keydown', onUnlock, { once: true, passive: true });
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pointerdown', onUnlock);
+      window.removeEventListener('keydown', onUnlock);
     };
   }, [requestCoopSync]);
 
@@ -1494,6 +1500,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       applyGfx(renderer, quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
+      renderer.setCombatFeedback(p.combatShake !== false, p.combatHitStop !== false, p.combatParticles !== false, p.combatFlashes !== false, p.combatParticleIntensity ?? 1);
       renderer.setShapeCues(Boolean(p.shapeCues));
       renderer.setIntentPips(p.intentPips !== false);
       renderer.setCameraMode(p.cameraMode ?? 'classic');
@@ -2200,15 +2207,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!rendererRef.current?.contextLost) applyGfx(rendererRef.current, prefs.gfxQuality, prefs.graphicsOverrides ?? {});
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
+    rendererRef.current?.setCombatFeedback(prefs.combatShake !== false, prefs.combatHitStop !== false, prefs.combatParticles !== false, prefs.combatFlashes !== false, prefs.combatParticleIntensity ?? 1);
     rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
     rendererRef.current?.setIntentPips(prefs.intentPips !== false);
     rendererRef.current?.setCameraMode(prefs.cameraMode ?? 'classic');
     audioRef.current?.setSettings({
       muted,
-      sfxVolume: prefs.sfxVolume * (prefs.masterVolume ?? 1),
-      musicVolume: prefs.musicVolume * (prefs.masterVolume ?? 1),
-      ambienceVolume: prefs.ambienceVolume * (prefs.masterVolume ?? 1),
-      uiVolume: prefs.uiVolume * (prefs.masterVolume ?? 1),
+      masterVolume: prefs.masterVolume ?? 1,
+      sfxVolume: prefs.sfxVolume,
+      musicVolume: prefs.musicVolume,
+      ambienceVolume: prefs.ambienceVolume,
+      uiVolume: prefs.uiVolume,
     });
   }, [prefs, muted, rendererGen]);
 

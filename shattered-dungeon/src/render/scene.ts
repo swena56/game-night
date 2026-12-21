@@ -1,3 +1,4 @@
+import { planAttackPresentation, projectilePresentationDuration } from './combatPresentation';
 import { animateProjectile, createProjectileMesh, decorateProjectile, positionProjectile, PROJECTILE_DURATION, trailRecipe, type ProjectileStyle } from './projectileFx';
 import { VisualImpactQueue } from './visualImpactQueue';
 import { swayGrass } from './grassSway';
@@ -18,6 +19,9 @@ import { bakeVisibleTorches, releaseHiddenTorchLights, torchHeat, torchLightKey 
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
+import { itemRarity, rarityRank } from '../core/itemRarity';
+import { weaponCategoryFromTemplate } from '../audio/combatFoley';
+import type { AttackDescription } from '../audio/eventSounds';
 import { computeEnemyTelegraphs, getEnemyIntent, type EnemyIntentKind } from '../core/ai';
 import { effectiveStance, isGuttering, TORCH_DIM, torchFuel } from '../core/light';
 import { torchFrame, type TorchFrameState } from './torchLighting';
@@ -50,14 +54,13 @@ import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { landmarkBodyTiles } from './worldProps';
 import { landmarkDef } from '../core/worldPlaces';
-import { computeCombatContactCue, type CombatOutcomeKind } from './animationCues';
+import { computeCombatContactCue, impactRecoil, type CombatOutcomeKind } from './animationCues';
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw } from './compactInstances';
 import { ProgramKeeper, programKeepers, retireMaterial } from './programKeeper';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
-  attackOutcome,
   attackPose,
   bodyMaterial,
   deathDuration,
@@ -66,6 +69,7 @@ import {
   downedIdlePose,
   enemyMove,
   gaitAmount,
+  guardReaction,
   heroMove,
   impactLook,
   MOVE_TIMING,
@@ -629,6 +633,11 @@ export class DungeonRenderer {
   private trauma = 0;
   private hitStopTime = 0;
   private reduceMotion = false;
+  private combatShake = true;
+  private combatHitStop = true;
+  private combatParticles = true;
+  private combatFlashes = true;
+  private combatParticleIntensity = 1;
 
   // Input / Raycasting
   private raycaster = new THREE.Raycaster();
@@ -921,10 +930,21 @@ export class DungeonRenderer {
     }
   }
 
+  public setCombatFeedback(shake: boolean, hitStop: boolean, particles: boolean, flashes: boolean, intensity: number): void {
+    this.combatShake = shake;
+    this.combatHitStop = hitStop;
+    this.combatParticles = particles;
+    this.combatFlashes = flashes;
+    this.combatParticleIntensity = Number.isFinite(intensity) ? Math.max(0, Math.min(1, intensity)) : 1;
+    if (!flashes) this.shieldFlare = 0;
+    if (!shake) { this.trauma = 0; this.shakeTime = 0; }
+    if (!hitStop) this.hitStopTime = 0;
+  }
+
   private triggerImpact(traumaAdd: number, hitStopSec = 0): void {
     if (this.reduceMotion) return;
-    this.trauma = Math.min(1, this.trauma + traumaAdd);
-    if (hitStopSec > 0 && this.animSpeed <= 2.5) {
+    if (this.combatShake) this.trauma = Math.min(1, this.trauma + traumaAdd);
+    if (this.combatHitStop && hitStopSec > 0 && this.animSpeed <= 2.5) {
       this.hitStopTime = Math.max(this.hitStopTime, hitStopSec);
     }
   }
@@ -2170,6 +2190,9 @@ export class DungeonRenderer {
         break;
       }
       case 'projectile': {
+        const flightDuration = projectilePresentationDuration(PROJECTILE_DURATION, this.animSpeed, this.reduceMotion);
+        // Instant contact must not leave a projectile visibly arriving after its impact.
+        if (flightDuration === 0) break;
         // the hero draws a bow (arrows) or flicks a wand (bolts and magic) when firing (#2584 item 8)
         const hero = this.engine.state.hero;
         if (ev.fromX === hero.x && ev.fromY === hero.y && (ev.toX !== hero.x || ev.toY !== hero.y)) {
@@ -2197,7 +2220,7 @@ export class DungeonRenderer {
           from,
           to,
           t: 0,
-          duration: PROJECTILE_DURATION / this.animSpeed,
+          duration: flightDuration,
           color: colHex,
           trailAccum: 0,
           style: ev.style,
@@ -2455,8 +2478,13 @@ export class DungeonRenderer {
   }
 
   /** Schedule presentation audio on the same clock as the visible strike. */
-  public scheduleAttackCue(delaySec: number, fn: () => void): void {
-    this.queueImpact(delaySec, undefined, fn);
+  public scheduleAttackCue(delaySec: number, fn: () => void, actorId?: string): void {
+    this.queueImpact(delaySec, actorId, fn);
+  }
+
+  public cancelAttackCues(actorId?: string): void {
+    if (actorId) this.pendingImpacts.cancelActor(actorId);
+    else this.pendingImpacts.clear();
   }
 
   private impactDueFor(actorId: string): number {
@@ -2504,36 +2532,47 @@ export class DungeonRenderer {
    * How an attack event will be shown (move, timing, what was struck), so the sound layer can voice the same swing
    * at the same strike frame. Read-only; safe to call before or after the renderer handles the event.
    */
-  public describeAttack(ev: Extract<SimEvent, { type: 'attack' }>): {
-    move: AttackMove;
-    ranged: boolean;
-    impactDelay: number;
-    swingDelay: number;
-    defenderMaterial: BodyMaterial;
-    defenderIsHero: boolean;
-    attackerIsEnemy: boolean;
-    attackerKind: string;
-  } {
+  public describeAttack(ev: Extract<SimEvent, { type: 'attack' }>): AttackDescription {
     const attacker = this.visualFor(ev.attackerId);
     const defender = this.visualFor(ev.defenderId);
     const aT = this.tileOf(ev.attackerId, attacker);
     const dT = this.tileOf(ev.defenderId, defender) ?? { x: ev.x, z: ev.y };
-    const ranged = aT ? Math.hypot(dT.x - aT.x, dT.z - aT.z) > 1.6 : false;
+    const distance = aT ? Math.hypot(dT.x - aT.x, dT.z - aT.z) : 1;
+    const ranged = distance > 1.6;
     const move = this.moveFor(ev.attackerId, ranged);
-    const quick = this.reduceMotion || this.animSpeed > 2.5;
-    const dur = MOVE_TIMING[move].duration / this.animSpeed;
-    const impactDelay = quick ? 0 : ranged ? PROJECTILE_DURATION / this.animSpeed : MOVE_TIMING[move].impactAt * dur;
     const defenderIsHero = this.isHeroId(ev.defenderId);
+    const plan = planAttackPresentation(ev, { move, ranged, speed: this.animSpeed, reducedMotion: this.reduceMotion, defenderIsHero, shielded: false, projectileDuration: PROJECTILE_DURATION });
     const attackerIsEnemy = !this.isHeroId(ev.attackerId);
+    const localHero = ev.attackerId === 'hero' || ev.attackerId === this.engine.state.hero.id;
+    const weapon = !attackerIsEnemy
+      ? (localHero ? this.engine.state.hero.equipment.weapon ?? null : this.allyWeapons.get(ev.attackerId) ?? null)
+      : null;
+    const weaponCategory = attackerIsEnemy
+      ? (move === 'bite' ? 'natural' : move === 'cast' ? 'wand' : move === 'draw' ? 'bow' : move === 'thrust' ? 'spear' : move === 'smash' ? 'hammer' : 'sword')
+      : weaponCategoryFromTemplate(weapon?.templateId);
+    const defEnemy = defenderIsHero ? undefined : this.engine.getFloor().enemies.find((e) => e.id === ev.defenderId);
+    const defHp = defenderIsHero
+      ? (ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id ? this.engine.state.hero.hp : 1)
+      : (defEnemy?.hp ?? 1);
+    const killingBlow = ev.hit && ev.damage > 0 && defHp <= 0;
+    const rarRank = weapon ? rarityRank(itemRarity(weapon)) : 0;
     return {
       move,
       ranged,
-      impactDelay,
-      swingDelay: quick ? 0 : MOVE_TIMING[move].impactAt * dur * 0.7,
-      defenderMaterial: defenderIsHero ? 'flesh' : bodyMaterial(defender?.kind ?? ''),
+      impactDelay: plan.impactDelay,
+      swingDelay: plan.swingDelay,
+      defenderMaterial: defenderIsHero ? 'flesh' : bodyMaterial(defender?.kind ?? defEnemy?.kind ?? ''),
       defenderIsHero,
       attackerIsEnemy,
       attackerKind: attackerIsEnemy ? attacker?.kind ?? '' : '',
+      weaponCategory,
+      upgradeLevel: weapon?.level ?? 0,
+      rarityRank: rarRank,
+      isLegendary: rarRank >= 4,
+      enchant: weapon?.enchant,
+      distance,
+      killingBlow,
+      defenderKind: defenderIsHero ? undefined : (defender?.kind ?? defEnemy?.kind),
     };
   }
 
@@ -2549,7 +2588,7 @@ export class DungeonRenderer {
     const defender = this.visualFor(ev.defenderId);
     const localDef = ev.defenderId === 'hero' || ev.defenderId === this.engine.state.hero.id;
     const heroSideDef = this.isHeroId(ev.defenderId);
-    const aT = attacker ? candidateTile : null;
+    const aT = candidateTile;
     const dT = this.tileOf(ev.defenderId, defender) ?? { x: ev.x, z: ev.y };
     let ux = 0;
     let uz = 0;
@@ -2564,10 +2603,11 @@ export class DungeonRenderer {
       }
     }
     const ranged = dist > 1.6;
-    const move = attacker ? this.moveFor(ev.attackerId, ranged) : 'lunge';
+    const move = this.moveFor(ev.attackerId, ranged);
     const timing = MOVE_TIMING[move];
-    const quick = this.reduceMotion || this.animSpeed > 2.5;
-    const dur = timing.duration / this.animSpeed;
+    const shielded = localDef && this.engine.state.hero.shield > 0;
+    const plan = planAttackPresentation(ev, { move, ranged, speed: this.animSpeed, reducedMotion: this.reduceMotion, defenderIsHero: heroSideDef, shielded, projectileDuration: PROJECTILE_DURATION });
+    const dur = plan.duration;
     if (attacker) {
       if (!this.reduceMotion) {
         attacker.lunge = { dx: ux * timing.reach, dz: uz * timing.reach, t: 1, style: move, speed: 1 / dur };
@@ -2578,14 +2618,11 @@ export class DungeonRenderer {
         // light the attacker's base as its blow lands (#2588 item 7)
         const ax = attacker.root.position.x;
         const az = attacker.root.position.z;
-        this.queueImpact(quick ? 0 : timing.impactAt * dur, undefined, () => { if (visibleEffectTile(this.engine.getFloor(), Math.round(ax), Math.round(az))) this.spawnShockwaveRing(ax, az, 0xb8542c, 0.3); });
+        this.queueImpact(plan.impactDelay, undefined, () => { if (visibleEffectTile(this.engine.getFloor(), Math.round(ax), Math.round(az))) this.spawnShockwaveRing(ax, az, 0xb8542c, 0.3); });
       }
     }
     // a projectile is still in the air: the outcome shows when it arrives
-    const delay = quick ? 0 : ranged ? PROJECTILE_DURATION / this.animSpeed : timing.impactAt * dur;
-    const shielded = localDef && this.engine.state.hero.shield > 0;
-    const outcome = attackOutcome(ev, heroSideDef, shielded);
-    this.queueImpact(delay, ev.defenderId, () => this.showImpact(ev, attacker, defender, ux, uz, move, outcome, ranged, localDef));
+    this.queueImpact(plan.impactDelay, ev.defenderId, () => this.showImpact(ev, attacker, defender, ux, uz, move, plan.outcome, ranged, localDef));
   }
 
   private showImpact(
@@ -2620,21 +2657,22 @@ export class DungeonRenderer {
     if (outcome === 'hit' || outcome === 'crit') {
       if (defender) {
         defender.hitFlash = 1;
-        const push = outcome === 'crit' ? 0.22 : 0.12;
+        const maxHp = localDef ? this.engine.state.hero.maxHp : this.engine.getFloor().enemies.find((e) => e.id === ev.defenderId)?.maxHp ?? 0;
+        const push = impactRecoil(ev.damage, maxHp, move, mat, outcome === 'crit');
         defender.flinch = { dx: ux * push, dz: uz * push, t: 1, speed: outcome === 'crit' ? 2.6 : 4.8 };
         defender.lastHit = { x: ux, z: uz };
       }
       const look = impactLook(mat);
       const n = Math.round(look.count * (outcome === 'crit' ? 1.6 : 1));
-      if (look.shape === 'spark') emitEffect(this.pool, 'impactSparks', { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
-      else if (look.shape === 'wisp') emitEffect(this.pool, 'impactWisps', { x: ev.x, z: ev.y, color: look.color, intensity: n / 6 });
-      else {
+      if (this.combatParticles && look.shape === 'spark') emitEffect(this.pool, 'impactSparks', { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 * this.combatParticleIntensity });
+      else if (this.combatParticles && look.shape === 'wisp') emitEffect(this.pool, 'impactWisps', { x: ev.x, z: ev.y, color: look.color, intensity: n / 6 * this.combatParticleIntensity });
+      else if (this.combatParticles && look.shape !== 'spark' && look.shape !== 'wisp') {
         const effect = look.surface === 'stone' ? 'stoneImpact' : look.surface === 'wood' ? 'woodImpact' : look.surface === 'crystal' ? 'crystalImpact' : 'impact';
-        emitEffect(this.pool, effect, { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 });
+        emitEffect(this.pool, effect, { x: cx, z: cz, dx: ux, dz: uz, color: look.color, intensity: n / 8 * this.combatParticleIntensity });
       }
       if (look.shape === 'blood' || look.shape === 'splash') this.spawnFloorSplat(ev.x + ux * 0.25, ev.y + uz * 0.25, look.shape === 'splash' ? 0x3f5f2a : localDef ? 0x7a1616 : 0x5f1414);
       if (outcome === 'crit') {
-        emitEffect(this.pool, 'critical', { x: cx, y: 0.1, z: cz, dx: ux, dz: uz, intensity: 0.4 });
+        if (this.combatParticles) emitEffect(this.pool, 'critical', { x: cx, y: 0.1, z: cz, dx: ux, dz: uz, intensity: 0.4 * this.combatParticleIntensity });
         this.triggerImpact(0.5, 0.05);
       } else if (localDef) {
         this.triggerImpact(0.3, ev.damage >= Math.max(8, this.engine.state.hero.maxHp * 0.18) ? 0.045 : 0);
@@ -2647,14 +2685,14 @@ export class DungeonRenderer {
         defender.flinch = { dx: ux * 0.06, dz: uz * 0.06, t: 1, speed: 6 };
       }
       // steel on steel: a short fan of sparks off the guard, and the ward flares if that's what took it
-      emitEffect(this.pool, 'block', { x: cx, y: 0.08, z: cz, dx: -ux, dz: -uz });
-      if (localDef && this.engine.state.hero.shield > 0) this.shieldFlare = 1;
+      if (this.combatParticles) emitEffect(this.pool, 'block', { x: cx, y: 0.08, z: cz, dx: -ux, dz: -uz, intensity: this.combatParticleIntensity });
+      if (this.combatFlashes && localDef && this.engine.state.hero.shield > 0) this.shieldFlare = 1;
     } else {
       // a whiff or a sidestep: the defender slips aside (or the blow simply goes wide) and dust kicks up
       const side = (ev.defenderId.length + Math.round(ev.x * 3 + ev.y)) % 2 ? 1 : -1;
       if (defender && outcome === 'dodge') defender.dodge = { px: -uz * side, pz: ux * side, t: 1 };
       else if (defender && cue.defenderTilt === 0) defender.dodge = { px: -uz * side * 0.5, pz: ux * side * 0.5, t: 1 };
-      this.dustPuff(ev.x - uz * side * 0.2, ev.y + ux * side * 0.2, 5);
+      if (this.combatParticles) this.dustPuff(ev.x - uz * side * 0.2, ev.y + ux * side * 0.2, 5 * this.combatParticleIntensity);
     }
     // numbers
     if (outcome === 'dodge') this.addFloater('DODGE', '#9cc9e0', ev.x, 0.95, ev.y, 0.95, 'miss');
@@ -2729,7 +2767,7 @@ export class DungeonRenderer {
   private showDeath(ev: Extract<SimEvent, { type: 'death' }>): void {
     if (!visibleEffectTile(this.engine.getFloor(), ev.x, ev.y)) return;
     if (ev.isHero) {
-      emitEffect(this.pool, 'heroDeath', { x: ev.x, z: ev.y });
+      if (this.combatParticles) emitEffect(this.pool, 'heroDeath', { x: ev.x, z: ev.y, intensity: this.combatParticleIntensity });
       this.triggerImpact(0.75, 0.075);
       return;
     }
@@ -2746,14 +2784,14 @@ export class DungeonRenderer {
       const l = Math.hypot(dx, dz) || 1;
       dir = { x: dx / l, z: dz / l };
     }
-    if (style === 'dissolve') emitEffect(this.pool, 'deathDissolve', { x: ev.x, z: ev.y, color: look.color, intensity: ev.isBoss ? 22 / 12 : 1 });
-    else if (style === 'crumble') {
-      emitEffect(this.pool, 'deathCrumble', { x: ev.x, z: ev.y, color: look.color, intensity: ev.isBoss ? 1.8 : 1 });
-      this.dustPuff(ev.x, ev.y, 8);
-    } else if (style === 'collapse') {
-      emitEffect(this.pool, 'deathCollapse', { x: ev.x, z: ev.y, color: look.color });
-    } else {
-      emitEffect(this.pool, 'deathFall', { x: ev.x, z: ev.y, dx: dir.x, dz: dir.z, color: look.color, intensity: ev.isBoss ? 2 : 1 });
+    if (this.combatParticles && style === 'dissolve') emitEffect(this.pool, 'deathDissolve', { x: ev.x, z: ev.y, color: look.color, intensity: (ev.isBoss ? 22 / 12 : 1) * this.combatParticleIntensity });
+    else if (this.combatParticles && style === 'crumble') {
+      emitEffect(this.pool, 'deathCrumble', { x: ev.x, z: ev.y, color: look.color, intensity: (ev.isBoss ? 1.8 : 1) * this.combatParticleIntensity });
+      this.dustPuff(ev.x, ev.y, 8 * this.combatParticleIntensity);
+    } else if (this.combatParticles && style === 'collapse') {
+      emitEffect(this.pool, 'deathCollapse', { x: ev.x, z: ev.y, color: look.color, intensity: this.combatParticleIntensity });
+    } else if (this.combatParticles && style === 'topple') {
+      emitEffect(this.pool, 'deathFall', { x: ev.x, z: ev.y, dx: dir.x, dz: dir.z, color: look.color, intensity: (ev.isBoss ? 2 : 1) * this.combatParticleIntensity });
     }
     if (ev.isBoss) this.spawnShockwaveRing(ev.x, ev.y, 0xc2843a, 0.6);
     if (dyingVis) {
@@ -3222,6 +3260,22 @@ export class DungeonRenderer {
 
     // Instanced floors across 8 weathered medieval stone variants with randomized rotation & subtle tint
     const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
+    const beveledFloorGeo = new THREE.ExtrudeGeometry(
+      (() => {
+        const s = new THREE.Shape();
+        const h = 0.485;
+        s.moveTo(-h, -h);
+        s.lineTo(h, -h);
+        s.lineTo(h, h);
+        s.lineTo(-h, h);
+        s.closePath();
+        return s;
+      })(),
+      { depth: 0.11, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 }
+    );
+    beveledFloorGeo.rotateX(Math.PI / 2);
+    beveledFloorGeo.translate(0, 0.055, 0);
+    floorGeo.dispose();
     const variantCount = this.textures.floorVariants.length;
     this.floorBuckets = Array.from({ length: variantCount }, () => []);
     for (const fc of this.floorCoords) {
@@ -3260,7 +3314,7 @@ export class DungeonRenderer {
       });
       if (surf.floorVeins && this.textures.veins && v % 3 === 0) this.veinMats.push(floorMat);
       applyTileLightmap(floorMat, this.tileLightUniforms, this.wallOcclusionUniforms);
-      const inst = new CompactInstancedMesh(floorGeo, floorMat, bucket.length);
+      const inst = new CompactInstancedMesh(beveledFloorGeo, floorMat, bucket.length);
       inst.receiveShadow = true;
       inst.userData.variantIdx = v;
       this.worldGroup.add(inst);
@@ -4620,25 +4674,33 @@ export class DungeonRenderer {
                 : cell.type === TileType.BossExitLocked
                   ? mat('bossDoorMat')
                   : mat('doorWoodMat');
-            // Architectural stone doorway frame (jambs + lintel) + hinge-pivoted reinforced door leaf
+            // Architectural stone doorway frame (plinth jambs + chamfered lintel + keystone) + framed oak door leaf
             const doorRoot = new THREE.Group();
             const frameMat = mat('doorFrameMat');
             const ironMat = mat('spikeMat');
             const baseYaw = leftWall ? 0 : -Math.PI / 2;
 
-            // Stone jambs & lintel anchored to the tile
-            const jambGeo = new THREE.BoxGeometry(0.12, 1.18, 0.24);
-            const lintelGeo = new THREE.BoxGeometry(1.04, 0.16, 0.28);
+            // Stone jambs with plinth bases, chamfered lintel & central keystone
+            const jambGeo = new THREE.BoxGeometry(0.13, 1.16, 0.25);
+            const plinthGeo = new THREE.BoxGeometry(0.16, 0.14, 0.29);
+            const lintelGeo = new THREE.BoxGeometry(1.06, 0.17, 0.30);
+            const keystoneGeo = new THREE.BoxGeometry(0.18, 0.22, 0.33);
             const frameGroup = new THREE.Group();
             frameGroup.position.set(x, 0, y);
             frameGroup.rotation.y = baseYaw;
             const jambL = new THREE.Mesh(jambGeo, frameMat);
-            jambL.position.set(-0.46, 0.59, 0);
+            jambL.position.set(-0.46, 0.58, 0);
+            const plinthL = new THREE.Mesh(plinthGeo, frameMat);
+            plinthL.position.set(-0.46, 0.07, 0);
             const jambR = new THREE.Mesh(jambGeo, frameMat);
-            jambR.position.set(0.46, 0.59, 0);
+            jambR.position.set(0.46, 0.58, 0);
+            const plinthR = new THREE.Mesh(plinthGeo, frameMat);
+            plinthR.position.set(0.46, 0.07, 0);
             const lintel = new THREE.Mesh(lintelGeo, frameMat);
-            lintel.position.set(0, 1.14, 0);
-            frameGroup.add(jambL, jambR, lintel);
+            lintel.position.set(0, 1.13, 0);
+            const keystone = new THREE.Mesh(keystoneGeo, frameMat);
+            keystone.position.set(0, 1.14, 0);
+            frameGroup.add(jambL, plinthL, jambR, plinthR, lintel, keystone);
             doorRoot.add(frameGroup);
 
             const hinge = new THREE.Group();
@@ -4646,18 +4708,47 @@ export class DungeonRenderer {
             else hinge.position.set(x, 0.52, y - 0.44);
             const leaf = new THREE.Mesh(geo('doorGeo'), m);
             leaf.position.set(0.44, 0, 0);
-            // Iron hinge straps & brass handle
-            const strapGeo = new THREE.BoxGeometry(0.84, 0.06, 0.14);
+            // Vertical plank seams + top/bottom/center framing rails
+            const stileGeo = new THREE.BoxGeometry(0.06, 1.04, 0.185);
+            const stileL = new THREE.Mesh(stileGeo, m);
+            stileL.position.set(0.04, 0, 0);
+            const stileR = new THREE.Mesh(stileGeo, m);
+            stileR.position.set(0.84, 0, 0);
+            const railGeo = new THREE.BoxGeometry(0.86, 0.075, 0.185);
+            const railTop = new THREE.Mesh(railGeo, m);
+            railTop.position.set(0.44, 0.46, 0);
+            const railBot = new THREE.Mesh(railGeo, m);
+            railBot.position.set(0.44, -0.46, 0);
+            // Forged iron strap hinges with raised rivet heads
+            const strapGeo = new THREE.BoxGeometry(0.76, 0.065, 0.19);
             const strapTop = new THREE.Mesh(strapGeo, ironMat);
-            strapTop.position.set(0.44, 0.28, 0);
+            strapTop.position.set(0.40, 0.28, 0);
             const strapBot = new THREE.Mesh(strapGeo, ironMat);
-            strapBot.position.set(0.44, -0.28, 0);
-            const handle = new THREE.Mesh(
-              new THREE.SphereGeometry(0.045, 6, 6),
-              cell.type === TileType.BossExitLocked ? mat('bossDoorMat') : mat('doorHandleMat')
-            );
-            handle.position.set(0.74, -0.02, 0.08);
-            hinge.add(leaf, strapTop, strapBot, handle);
+            strapBot.position.set(0.40, -0.28, 0);
+            const rivetGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.21, 6);
+            rivetGeo.rotateX(Math.PI / 2);
+            for (const rx of [0.12, 0.42, 0.72]) {
+              const rT = new THREE.Mesh(rivetGeo, ironMat);
+              rT.position.set(rx, 0.28, 0);
+              const rB = new THREE.Mesh(rivetGeo, ironMat);
+              rB.position.set(rx, -0.28, 0);
+              hinge.add(rT, rB);
+            }
+            // Escutcheon plate + ring-pull handle
+            const handleMat = cell.type === TileType.BossExitLocked ? mat('bossDoorMat') : mat('doorHandleMat');
+            const plate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.13, 0.19), ironMat);
+            plate.position.set(0.74, -0.02, 0);
+            const ringGeo = new THREE.TorusGeometry(0.045, 0.012, 6, 12);
+            const ringFront = new THREE.Mesh(ringGeo, handleMat);
+            ringFront.position.set(0.74, -0.05, 0.105);
+            const ringBack = new THREE.Mesh(ringGeo, handleMat);
+            ringBack.position.set(0.74, -0.05, -0.105);
+            hinge.add(leaf, stileL, stileR, railTop, railBot, strapTop, strapBot, plate, ringFront, ringBack);
+            if (cell.type === TileType.DoorLocked || cell.type === TileType.BossExitLocked) {
+              const lockBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.21), handleMat);
+              lockBody.position.set(0.74, 0.06, 0);
+              hinge.add(lockBody);
+            }
             const anim = this.doorSwingAnims.get(at);
             let openFrac = cell.type === TileType.DoorOpen ? 1 : 0;
             if (anim) {
@@ -6303,7 +6394,7 @@ export class DungeonRenderer {
         mimicLid.rotation.x = this.reduceMotion ? jaw : mimicLid.rotation.x + (jaw - mimicLid.rotation.x) * Math.min(1, dt * (pose ? 30 : 16));
       }
       if (vis.shieldPivot && vis !== this.heroVisual) {
-        const up = (vis.blockT ?? 0) > 0 ? 1 : 0;
+        const up = guardReaction(vis.blockT ?? 0);
         vis.shieldPivot.rotation.y += ((up ? -0.12 : -0.54) - vis.shieldPivot.rotation.y) * Math.min(1, dt * 14);
       }
 
@@ -6916,20 +7007,13 @@ export class DungeonRenderer {
         // the spot it reaches for a moment, as a fire or a flash would.
         this.fxGroup.remove(p.mesh);
         disposeObject(p.mesh);
-        if (p.glow) {
-          p.glow.position.set(p.to.x, 0.035, p.to.z);
-          this.transientFx.push({ mesh: p.glow, age: 0, life: 0.42, kind: 'glow', peak: 0.7, grow: [0.8, 1.35] });
-          p.glow = undefined;
-          const r = trailRecipe(p.style, p.color);
-          for (let k = 0; k < 7; k++) {
-            const a = (k / 7) * Math.PI * 2;
-            this.pool.emit(p.to.x, 0.4, p.to.z, Math.cos(a) * 1.1, 0.6 + Math.random() * 0.5, Math.sin(a) * 1.1, r.color, r.size * 1.2, r.life * 1.2, r.gravity, { shape: r.shape });
-          }
-        }
+        // The attack event alone decides whether anything was struck. Ending a flight
+        // must not produce an impact burst on a miss.
+        dropGlow();
         this.projectiles.splice(i, 1);
       } else {
-        positionProjectile(p.mesh, p.from, p.to, p.t);
-        animateProjectile(p.mesh, p.style, this.elapsed, this.reduceMotion);
+        positionProjectile(p.mesh, p.from, p.to, p.t, p.style);
+        animateProjectile(p.mesh, p.style, this.elapsed, this.reduceMotion || !this.combatFlashes);
         if (p.glow) {
           p.glow.position.set(p.mesh.position.x, 0.035, p.mesh.position.z);
           (p.glow.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.min(1, p.t * 4);
@@ -6982,10 +7066,10 @@ export class DungeonRenderer {
             this.pool.emit(p0.x + Math.cos(a) * r, 0.1 + Math.random() * 0.3, p0.z + Math.sin(a) * r, Math.cos(a) * 0.12, 0.9 + Math.random() * 0.9, Math.sin(a) * 0.12, Math.random() < 0.3 ? 0xfff3c4 : fx.color ?? 0xf5b942, 0.06 + Math.random() * 0.05, 0.9 + Math.random() * 0.6, -0.3, { shape: 'soft', turbulence: 0.25 });
           }
         } else if (fx.kind === 'cone' || fx.kind === 'patch') {
-          ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.58 * (1 - prog);
+          ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (this.combatFlashes ? 0.58 : 0.2) * (1 - prog);
         } else if (fx.kind === 'beam') {
           const mat = (fx.mesh as THREE.Mesh | THREE.Line).material as THREE.Material & { opacity: number };
-          mat.opacity = 1 - prog;
+          mat.opacity = (this.combatFlashes ? 1 : 0.2) * (1 - prog);
         }
       }
     }

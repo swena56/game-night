@@ -138,7 +138,7 @@ function capture(id: string): void {
   if (!renderer || !engine) return;
   renderer.poke();
   const image = byId<HTMLImageElement>(id);
-  image.src = renderer.capturePng(`TESTMAP · ${engine.getFloor().region} · ${select('quality').value}`);
+  image.src = renderer.capturePng(`TESTMAP · ${engine.getFloor().region} · ${select('quality').value} · ${byId<HTMLInputElement>('scenario').value.slice(0, 100)}`);
   (image.parentElement as HTMLAnchorElement).href = image.src;
 }
 
@@ -182,6 +182,18 @@ if (!isDebugHost()) {
   };
   byId<HTMLButtonElement>('emit').onclick = () => burst(Math.max(1, Math.min(20, Math.floor(Number(byId<HTMLInputElement>('bursts').value) || 1))));
   byId<HTMLButtonElement>('stress').onclick = () => burst(20);
+  byId<HTMLInputElement>('reference-file').addEventListener('change', (event) => {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (!file || file.type !== 'image/png') return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const image = byId<HTMLImageElement>('ref-image');
+      image.src = reader.result;
+      (image.parentElement as HTMLAnchorElement).href = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
   byId<HTMLButtonElement>('reference').onclick = () => capture('ref-image');
   byId<HTMLButtonElement>('current').onclick = () => capture('current-image');
   let initialized = false;

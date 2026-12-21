@@ -31,3 +31,15 @@ describe('shared projectile presentation', () => {
     expect((a.material as THREE.Material).userData.shared).toBe(true);
   });
 });
+
+it('uses school-specific arcs that arrive exactly at the target', () => {
+  const from = new THREE.Vector3(0, 0.55, 0);
+  const to = new THREE.Vector3(4, 0.35, 0);
+  const bolt = new THREE.Object3D();
+  const fire = new THREE.Object3D();
+  positionProjectile(bolt, from, to, 0.5, 'lightning');
+  positionProjectile(fire, from, to, 0.5, 'fire');
+  expect(fire.position.y).toBeGreaterThan(bolt.position.y);
+  positionProjectile(fire, from, to, 1, 'fire');
+  expect(fire.position.distanceTo(to)).toBeLessThan(1e-10);
+});
