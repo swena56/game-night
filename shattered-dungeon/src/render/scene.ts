@@ -4819,6 +4819,26 @@ export class DungeonRenderer {
             pot.position.set(x, 0, y);
             return pot;
           });
+        } else if (cell.type === TileType.Ledge) {
+          // TODO #3: a raised stone step along a wall
+          this.placeProp(`ledge:${at}`, 'l', () => {
+            const step = new THREE.Mesh(
+              new THREE.BoxGeometry(0.96, 0.28, 0.96),
+              new THREE.MeshStandardMaterial({ color: '#6b6f78', roughness: 0.9 })
+            );
+            step.position.set(x, 0.14, y);
+            return step;
+          });
+        } else if (cell.type === TileType.Basin) {
+          // TODO #3: a sunken basin: a dark dished pool below the floor line
+          this.placeProp(`basin:${at}`, 'p', () => {
+            const pool = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.42, 0.34, 0.1, 14),
+              new THREE.MeshStandardMaterial({ color: '#16303d', roughness: 0.4, metalness: 0.1 })
+            );
+            pool.position.set(x, -0.05, y);
+            return pool;
+          });
         } else if (cell.type === TileType.Barricade) {
           this.placeProp(`bar:${at}`, 'b', () => {
             const bar = createBarricadeMesh();

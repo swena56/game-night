@@ -1490,6 +1490,8 @@ export class GameEngine {
     }
     const fromX = enemy.x;
     const fromY = enemy.y;
+    // TODO #3: a foe shoved off a raised ledge takes a fall's impact when it lands on lower ground
+    const offLedge = floor.tiles[fromY * floor.width + fromX]?.type === TileType.Ledge;
     enemy.x = tx;
     enemy.y = ty;
     this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
@@ -1504,6 +1506,13 @@ export class GameEngine {
       this.addLog(`${by} shoves ${enemy.name} onto a trap!`, 'positive');
       triggerTrap(floor, tx, ty, { isHero: false, enemy }, this.state.hero, this.rng, this.events, this.makeEnvCallbacks());
       if (enemy.hp <= 0 && floor.enemies.includes(enemy)) this.applyDamageToEnemy(enemy, 0, 'trap', false);
+    } else if (dest.type === TileType.Basin) {
+      applyStatus(enemy.statuses, 'rooted', 2, 1, 'the basin');
+      this.addLog(`${by} sinks ${enemy.name} into the basin: stuck for a while!`, 'positive');
+      this.applyDamageToEnemy(enemy, Math.max(1, slam - 1), 'basin', false);
+    } else if (offLedge && dest.type !== TileType.Ledge) {
+      this.addLog(`${by} knocks ${enemy.name} off the ledge! It hits the ground hard.`, 'positive');
+      this.applyDamageToEnemy(enemy, slam, 'fall', false);
     } else {
       this.addLog(`${by} knocks ${enemy.name} back.`, 'combat');
     }

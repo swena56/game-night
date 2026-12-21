@@ -124,6 +124,33 @@ export function isBossDepth(depth: number, maxDepth = 25): boolean {
 /** How the last generateFloor call went (attempts used, whether it fell back); read by the floor validator sweep. */
 export const lastFloorGen = { attempts: 0, fallback: false };
 
+/**
+ * TODO #3: shallow ledges along room walls and sunken basins in open floor. Only plain floor converts, so routes,
+ * stairs and doors are unchanged; both tiles are walkable. A separate RNG keeps the rest of the layout's draws intact.
+ */
+export function placeElevation(floor: DungeonFloor, floorSeed: number): void {
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|elevation`));
+  const { width, height, tiles } = floor;
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const c = tiles[y * width + x];
+      if (c.type !== TileType.Floor) continue;
+      // story rooms keep their plain ground: scene props are placed on it
+      if (c.roomId !== undefined && floor.rooms[c.roomId]?.story) continue;
+      const r = rng.next();
+      const wallSide = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy)?.type === TileType.Wall);
+      if (wallSide) {
+        if (r < 0.04) c.type = TileType.Ledge;
+      } else if (r < 0.006) {
+        let open = true;
+        for (let dy = -1; dy <= 1 && open; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy)?.type !== TileType.Floor) open = false;
+        if (open) c.type = TileType.Basin;
+      }
+    }
+  }
+}
+
 export function generateFloor(
   depth: number,
   floorSeed: number,
@@ -150,6 +177,7 @@ export function generateFloor(
       if (!isBossFloor) {
         addPerilousStairs(floor, floorSeed, maxDepth);
         placeWorld(floor, floorSeed, allocId, difficulty, maxDepth, opts.chambers !== false);
+        placeElevation(floor, floorSeed);
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
         if (!validateFloor(floor, maxDepth).valid) continue;

@@ -55,6 +55,10 @@ export enum TileType {
   VaultGate = 33,
   /** Rune seal across an optional challenge room's doorway: bump it to see the bargain, accept to break it. */
   SealedDoor = 34,
+  /** TODO #3: a shallow raised step along a room wall; a foe shoved off it takes a fall's impact. Walkable, sight stays clear. */
+  Ledge = 35,
+  /** TODO #3: a sunken basin in open floor; a foe shoved into it is stuck for a couple of turns. Walkable. */
+  Basin = 36,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';

@@ -254,7 +254,10 @@ export function kickPays(floor: DungeonFloor, fromX: number, fromY: number, e: E
   const ty = e.y + dy;
   const dest = floor.tiles[ty * floor.width + tx];
   if (!dest) return false;
-  if (dest.type === TileType.Chasm || dest.type === TileType.Lava || dest.type === TileType.TrapRevealed) return true;
+  if (dest.type === TileType.Chasm || dest.type === TileType.Lava || dest.type === TileType.TrapRevealed || dest.type === TileType.Basin) return true;
+  // TODO #3: shoving a foe off a ledge is a fall
+  const onLedge = floor.tiles[e.y * floor.width + e.x]?.type === TileType.Ledge;
+  if (onLedge && dest.type !== TileType.Ledge) return true;
   const blocked = isSolid(dest.type) || dest.type === TileType.DoorClosed || floor.enemies.some((o) => o.hp > 0 && o.x === tx && o.y === ty);
   return blocked && !isPinned(e) && (e.staggerReadyAt ?? -Infinity) <= turn;
 }
