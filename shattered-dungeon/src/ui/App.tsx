@@ -28,6 +28,7 @@ import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } fr
 import { actionForKey, moveForKey } from './keymap';
 import { enterDialog, moveFocus, topDialog, trapTab } from './focusNav';
 import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
+import { localEventName, recordLocalEvent } from './playerAnalytics';
 import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item, type RegionId } from '../core/types';
 import { createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
 import type {
@@ -1292,6 +1293,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     const bindEngineAudio = (eng: GameEngine, aud: DungeonAudio) => {
       return eng.events.subscribe((ev) => {
+        if (prefsRef.current.localAnalytics) {
+          const event = localEventName(ev);
+          if (event) recordLocalEvent(event);
+        }
         playEventSound(aud, ev, soundContext(eng, (id) => id === eng.state.hero.id || id === 'hero'));
         if (ev.type === 'achievement') {
           if (soakRef.current) return; // the soak's god-mode bot earns no badges
@@ -1647,6 +1652,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   );
 
   const handleTileClickRef = useRef<(tx: number, ty: number) => void>(() => {});
+  const aimQuickslotRef = useRef<(eng: GameEngine, kind: 'throw' | 'zap', itemId: string) => void>(() => {});
   const startWeaponArtRef = useRef<(eng: GameEngine) => void>(() => {});
   // A tap on the diagonal neighbour past a wall corner can't be one step (the corner rule refuses it, and the tap
   // used to do nothing): walk around instead. A foe there is still attacked directly, as before.
@@ -1706,6 +1712,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setTargetMode({ kind: 'duelist' });
   };
   startWeaponArtRef.current = startWeaponArt;
+  aimQuickslotRef.current = (eng, kind, itemId) => {
+    const current = targetModeRef.current;
+    if (current?.kind !== kind || current.itemId !== itemId) {
+      setTargetMode({ kind, itemId });
+      return;
+    }
+    const hero = eng.state.hero;
+    const targets = [
+      ...eng.getVisibleEnemies().filter((enemy) => !enemy.isAlly),
+      ...visibleAimRivals(coopStateRef.current, hero.id),
+    ];
+    targets.sort((a, b) =>
+      Math.hypot(a.x - hero.x, a.y - hero.y) - Math.hypot(b.x - hero.x, b.y - hero.y)
+    );
+    if (!targets.length) {
+      flashToast('No visible target nearby. Tap a tile to aim.');
+      return;
+    }
+    handleTileClickRef.current(targets[0].x, targets[0].y);
+  };
   handleTileClickRef.current = (tx: number, ty: number) => {
     const eng = engineRef.current;
     if (!eng || !readyRef.current || eng.state.status !== 'playing' || modal !== 'none') return;
@@ -2033,6 +2059,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       // Top-row Digit1..Digit4 trigger Quickslots 1..4 (preserving Numpad 1..9 for diagonal movement)
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4') {
+        if (e.repeat) return;
         const slotIdx = Number(e.code.slice(5)) - 1;
         const qid = eng.state.hero.quickslots[slotIdx];
         const qItem =
@@ -2044,9 +2071,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           e.preventDefault();
           stopAutoWalk();
           if (qItem.category === 'thrown') {
-            setTargetMode({ kind: 'throw', itemId: qItem.id });
+            aimQuickslotRef.current(eng, 'throw', qItem.id);
           } else if (qItem.category === 'wand' || qItem.templateId === 'mages_staff') {
-            setTargetMode({ kind: 'zap', itemId: qItem.id });
+            aimQuickslotRef.current(eng, 'zap', qItem.id);
           } else if (qItem.templateId === 'scroll_upgrade' || qItem.templateId === 'scroll_identify') {
             setModal('inventory');
           } else {
@@ -2145,13 +2172,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
   useEffect(() => {
+    if (!prefs.contextTips) setCtxTip(null);
+  }, [prefs.contextTips]);
+
+  useEffect(() => {
     if (!ready || !prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
     const eng = engineRef.current;
     const st = eng?.state;
     if (!eng || !st) return;
-    // never interrupt a fight: wait until no awake foe is in view
-    if (eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
     const next = nextContextTip(st, loadSeenContextTips());
+    // Combat guidance is relevant at the first threat; defer other tips until it is safe.
+    if (next?.id !== 'first_threat' && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
     if (next) {
       markContextTipSeen(next.id);
       setCtxTip(next);
@@ -2698,10 +2729,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
     { title: '🧭 Move & Explore', body: 'Click any floor tile, use WASD/Arrows, or press X to auto-explore.' },
-    { title: '⚔️ Combat & Surprise', body: 'Bump an enemy to attack. Luring foes through a doorway guarantees a Surprise Crit!' },
-    { title: '🎒 Bag & Quickslots', body: 'Press I to equip weapons, drink potions, and pin items to keys 1–4.' },
-    { title: '🔍 Search for Secrets', body: 'Notice a cracked wall or suspicious chest? Press F to Search safely.' },
-    { title: '⬇️ Descend Deeper', body: 'Find the cyan Stairs Down (▼ on minimap) and press Enter to reach Floor 2.' },
   ];
 
   // Track the root's size (auto HUD zoom) and the bottom bar's height (tip card sits above it).
@@ -2946,7 +2973,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {(tipOpenRef.current = Boolean(ready && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
+      {(tipOpenRef.current = Boolean(ready && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none')) && (
         <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
@@ -2976,7 +3003,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
-      {ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && state?.status === 'playing' && (
+      {prefs.contextTips && ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && state?.status === 'playing' && (
         <div className="spd-tip-card spd-ctx-tip" role="dialog" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
           <div className="spd-tip-head">
             <strong>{ctxTip.title}</strong>
@@ -3360,12 +3387,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-target-banner">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {targetMode.kind === 'throw'
-              ? <><UiIcon name="target" size={14} /> Tap any tile to throw</>
+              ? <><UiIcon name="target" size={14} /> Tap any tile to throw, or use the quickslot again for the nearest target</>
               : targetMode.kind === 'duelist'
                 ? <><UiIcon name="sword" size={14} /> Tap a ringed foe for {engineRef.current?.getWeaponArtInfo().name ?? 'your Weapon Art'}</>
                 : targetMode.kind === 'kick'
                   ? <><UiIcon name="kick" size={14} /> Tap an adjacent enemy to kick it away</>
-                  : <><UiIcon name="bolt" size={14} /> Tap a target tile to cast</>}
+                  : <><UiIcon name="bolt" size={14} /> Tap a target tile to cast, or use the quickslot again for the nearest target</>}
           </span>
           <button className="spd-btn" onClick={() => setTargetMode(null)}>Cancel</button>
         </div>
@@ -4158,9 +4185,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     aria-label={`Quickslot ${idx + 1}: ${dispName}`}
                     onClick={() => {
                       if (it.category === 'thrown') {
-                        setTargetMode({ kind: 'throw', itemId: it.id });
+                        aimQuickslotRef.current(eng, 'throw', it.id);
                       } else if (it.category === 'wand' || it.templateId === 'mages_staff') {
-                        setTargetMode({ kind: 'zap', itemId: it.id });
+                        aimQuickslotRef.current(eng, 'zap', it.id);
                       } else if (it.templateId === 'scroll_upgrade' || it.templateId === 'scroll_identify') {
                         setModal('inventory');
                       } else {
@@ -4895,7 +4922,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               <div className="spd-summary-stat">
                 <span>Deepest Floor</span>
-                <strong>Floor {state.hero.deepestFloor}{state.config.endless ? ' · Endless' : ` / ${state.config.maxDepth}`}</strong>
+                <strong>Floor {state.hero.deepestFloor}{state.config.endless ? ' · Endless' : shouldShowConventionalDepth(prefs) ? ` / ${state.config.maxDepth}` : ''}</strong>
               </div>
               {runEmbersEarned !== null && (
                 <div className="spd-summary-stat" data-testid="recap-embers">

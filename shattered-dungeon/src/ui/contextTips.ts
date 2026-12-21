@@ -3,7 +3,7 @@ import { TORCH_LOW, torchFuel } from '../core/light';
 import { TileType, type GameState } from '../core/types';
 
 /**
- * Onboarding past the five floor-1 tip cards: each system gets one short tip the first time it shows
+ * Each system gets one short tip the first time it shows
  * up in a run. Seen tips are remembered across runs; the Settings toggle turns them all off.
  */
 export interface ContextTip {
@@ -48,6 +48,18 @@ const seenAt = (s: GameState, x: number, y: number) => Boolean(floorOf(s)?.tiles
 
 /** In priority order: the first unseen one whose condition holds is shown. */
 export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
+  {
+    id: 'first_threat',
+    title: 'A threat approaches',
+    body: 'Move into an adjacent enemy to attack. Each move or attack advances time, so watch how the enemy responds.',
+    when: (s) => (floorOf(s)?.enemies ?? []).some((e) => e.hp > 0 && !e.isAlly && e.aiState !== 'sleeping' && seenAt(s, e.x, e.y)),
+  },
+  {
+    id: 'equipment_discovery',
+    title: 'Equipment',
+    body: 'Open your bag to inspect equipment and compare it with what you wear. Damage, protection and requirements can matter more than the item name.',
+    when: (s) => (floorOf(s)?.groundItems ?? []).some((g) => (g.item.category === 'weapon' || g.item.category === 'armor') && seenAt(s, g.x, g.y)),
+  },
   {
     id: 'cold_sconce',
     title: 'Cold sconces',

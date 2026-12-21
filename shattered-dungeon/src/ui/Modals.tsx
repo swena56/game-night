@@ -1,4 +1,5 @@
 import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
+import { clearLocalAnalytics, readLocalAnalytics } from './playerAnalytics';
 import { CHAMBER_DEFS, type ChamberKind } from '../core/secretChambers';
 import { CODEX_BOSSES } from '../core/codexDiscoveries';
 import { RENDER_DELAY, renderOilFor } from '../core/hunger';
@@ -2638,6 +2639,7 @@ export const SettingsModal: React.FC<{
     onChange({ ...prefs, [k]: v });
   };
   const [confirmReset, setConfirmReset] = useState(false);
+  const [, refreshAnalytics] = useState(0);
   const graphicsOverrides = sanitizeGraphicsOverrides(prefs.graphicsOverrides);
   const setGraphicsOverride = (key: keyof GraphicsOverrides, raw: string) => {
     const next: Record<string, unknown> = { ...graphicsOverrides };
@@ -2820,6 +2822,13 @@ export const SettingsModal: React.FC<{
             <input type="checkbox" checked={prefs.contextTips !== false} onChange={(e) => set('contextTips', e.target.checked)} />
             Show tips the first time something new appears (potions, traps, shrines…)
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={Boolean(prefs.localAnalytics)} onChange={(e) => { if (!e.target.checked) clearLocalAnalytics(); set('localAnalytics', e.target.checked); }} />
+            Record local playtest counts
+          </label>
+          <p className="spd-hint-line">Optional counts stay on this device and are never uploaded. No names, chat or run details are recorded. Counts expire after 30 days and are removed the next time they are accessed; turning this off deletes them.</p>
+          <button className="spd-btn" onClick={() => { clearLocalAnalytics(); refreshAnalytics((n) => n + 1); }}>Delete local playtest counts</button>
+          <details><summary>View local playtest counts</summary><pre>{JSON.stringify(readLocalAnalytics(), null, 2)}</pre></details>
           {hasCompletedFullExpedition() && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
               <input type="checkbox" checked={Boolean(prefs.showConventionalDepth)} onChange={(e) => set('showConventionalDepth', e.target.checked)} />

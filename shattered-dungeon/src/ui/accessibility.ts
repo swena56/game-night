@@ -263,7 +263,7 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'traps',
     category: 'Exploration',
     title: 'Traps & Secret Doors',
-    body: 'Use Search (S) to reveal hidden traps and secret doors around you. Cracked walls and faint drafts hint at concealed rooms.',
+    body: 'Use Search (F by default) to reveal hidden traps and secret doors around you. Cracked walls and faint drafts hint at concealed rooms. Check Shortcuts for your current key bindings.',
     keywords: ['trap', 'secret', 'search', 'hidden', 'door'],
   },
   {

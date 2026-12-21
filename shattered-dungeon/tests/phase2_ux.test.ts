@@ -70,4 +70,23 @@ describe('Phase 2: contextual tips', () => {
     eng.state.status = 'dead';
     expect(nextContextTip(eng.state, seen)).toBe(null);
   });
+
+  it('introduces combat only when a living awake hostile is visible', () => {
+    const eng = run();
+    const seen = CONTEXT_TIPS.map((t) => t.id).filter((id) => id !== 'first_threat');
+    const f = eng.getFloor();
+    const enemy = f.enemies[0];
+    expect(enemy).toBeDefined();
+    f.enemies = [enemy];
+    enemy.hp = Math.max(1, enemy.hp);
+    enemy.isAlly = false;
+    enemy.aiState = 'hunting';
+    const tile = f.tiles[enemy.y * f.width + enemy.x];
+    tile.visible = false;
+    expect(nextContextTip(eng.state, seen)).toBeNull();
+    tile.visible = true;
+    expect(nextContextTip(eng.state, seen)?.id).toBe('first_threat');
+    enemy.aiState = 'sleeping';
+    expect(nextContextTip(eng.state, seen)).toBeNull();
+  });
 });
