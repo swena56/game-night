@@ -28,6 +28,7 @@ export function isPassable(tile: TileType, levitating = false): boolean {
     tile === TileType.DoorSecret ||
     tile === TileType.Barricade ||
     tile === TileType.Bookshelf ||
+    tile === TileType.Crate ||
     tile === TileType.IronBars ||
     tile === TileType.Crystal ||
     tile === TileType.PylonInactive ||
@@ -54,6 +55,7 @@ export function isSolid(tile: TileType): boolean {
     tile === TileType.DoorSecret ||
     tile === TileType.Barricade ||
     tile === TileType.Bookshelf ||
+    tile === TileType.Crate ||
     tile === TileType.IronBars ||
     tile === TileType.Crystal ||
     tile === TileType.PylonInactive ||

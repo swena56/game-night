@@ -151,6 +151,45 @@ export function placeElevation(floor: DungeonFloor, floorSeed: number): void {
   }
 }
 
+/**
+ * TODO #4: wooden crates on open floor: only tiles with eight plain floor neighbours outside story rooms, with nothing
+ * standing on them. Returns an undo, so the caller can drop them when the layout fails validation.
+ */
+export function placeCrates(floor: DungeonFloor, floorSeed: number): () => void {
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|crates`));
+  const { width, height, tiles } = floor;
+  const placed: number[] = [];
+  // every tile something stands on or belongs to: any floor list of positioned objects, plus the quest NPC's prisoner
+  const marked = new Set<number>();
+  for (const v of Object.values(floor)) {
+    const list: unknown[] = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : [];
+    for (const o of list) {
+      const p = o as { x?: unknown; y?: unknown } | null;
+      if (p && typeof p.x === 'number' && typeof p.y === 'number') marked.add(p.y * width + p.x);
+    }
+  }
+  for (const e of floor.enemies) for (const p of e.patrol ?? []) marked.add(p.y * width + p.x);
+  const q = floor.questNpc;
+  if (q?.prisonerX !== undefined && q.prisonerY !== undefined) marked.add(q.prisonerY * width + q.prisonerX);
+  const occupied = (x: number, y: number) => marked.has(y * width + x);
+  for (let y = 2; y < height - 2; y++) {
+    for (let x = 2; x < width - 2; x++) {
+      const c = tiles[y * width + x];
+      if (c.type !== TileType.Floor) continue;
+      if (c.roomId !== undefined && floor.rooms[c.roomId]?.story) continue;
+      if (!(rng.next() < 0.03)) continue;
+      let open = true;
+      for (let dy = -1; dy <= 1 && open; dy++) for (let dx = -1; dx <= 1; dx++) if (tiles[(y + dy) * width + x + dx].type !== TileType.Floor) open = false;
+      if (!open || occupied(x, y)) continue;
+      c.type = TileType.Crate;
+      placed.push(y * width + x);
+    }
+  }
+  return () => {
+    for (const i of placed) tiles[i].type = TileType.Floor;
+  };
+}
+
 export function generateFloor(
   depth: number,
   floorSeed: number,
@@ -178,6 +217,11 @@ export function generateFloor(
         addPerilousStairs(floor, floorSeed, maxDepth);
         placeWorld(floor, floorSeed, allocId, difficulty, maxDepth, opts.chambers !== false);
         placeElevation(floor, floorSeed);
+        // crates share the chambers gate: competitive matches keep their fair, unchanged maps (TODO #4)
+        if (opts.chambers !== false) {
+          const undoCrates = placeCrates(floor, floorSeed);
+          if (!validateFloor(floor, maxDepth).valid) undoCrates();
+        }
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
         if (!validateFloor(floor, maxDepth).valid) continue;

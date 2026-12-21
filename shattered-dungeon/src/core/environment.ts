@@ -68,7 +68,8 @@ export function tickEnvironment(
               nCell.type === TileType.Grass ||
               nCell.type === TileType.DoorClosed ||
               nCell.type === TileType.DoorOpen ||
-              nCell.type === TileType.Barricade;
+              nCell.type === TileType.Barricade ||
+              nCell.type === TileType.Crate;
             if (flammable && nCell.fire === 0 && rng.chance(0.55)) {
               newFires.push(nIdx);
             }
@@ -79,7 +80,8 @@ export function tickEnvironment(
             if (
               cell.type === TileType.HighGrass ||
               cell.type === TileType.Grass ||
-              cell.type === TileType.Barricade
+              cell.type === TileType.Barricade ||
+              cell.type === TileType.Crate
             ) {
               cell.type = TileType.Embers;
             } else if (cell.type === TileType.DoorClosed || cell.type === TileType.DoorOpen) {

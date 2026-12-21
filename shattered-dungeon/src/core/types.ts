@@ -59,6 +59,8 @@ export enum TileType {
   Ledge = 35,
   /** TODO #3: a sunken basin in open floor; a foe shoved into it is stuck for a couple of turns. Walkable. */
   Basin = 36,
+  /** TODO #4: a wooden crate on open floor: solid until a heavy blow smashes it (spilling oil, leaving smoke), or it burns. */
+  Crate = 37,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';

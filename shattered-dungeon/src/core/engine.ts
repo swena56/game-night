@@ -18,6 +18,7 @@ import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
+import { smashCrate } from './cover';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -91,7 +92,7 @@ import { hearOmen, tickDread } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
-import { cleaveRatio, computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
+import { cleaveRatio, computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -1103,6 +1104,18 @@ export class GameEngine {
     // 3. Locked Boss Exit
     if (cell.type === TileType.BossExitLocked) {
       this.addLog('The exit is sealed by the Mire Sovereign. Defeat it first!', 'boss');
+      return false;
+    }
+
+    // TODO #4: a crate holds until a heavy blow (poise 3+: a mace or greataxe) smashes it open
+    if (cell.type === TileType.Crate) {
+      if (weaponPoise(hero.equipment.weapon) >= 3) {
+        smashCrate(floor, nx, ny);
+        this.addLog('💥 Your heavy blow smashes the crate: splinters and oil fly, and smoke rises from the wreck.', 'positive');
+        this.finishHeroAction(getHeroAttackDelay(hero));
+        return true;
+      }
+      this.addLog('A sturdy crate blocks the way. A mace or greataxe could smash it open.', 'info');
       return false;
     }
 

@@ -4829,6 +4829,16 @@ export class DungeonRenderer {
             step.position.set(x, 0.14, y);
             return step;
           });
+        } else if (cell.type === TileType.Crate) {
+          // TODO #4: a wooden crate with plank slats
+          this.placeProp(`crate:${at}`, 'c', () => {
+            const crate = new THREE.Mesh(
+              new THREE.BoxGeometry(0.78, 0.7, 0.78),
+              new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.85 })
+            );
+            crate.position.set(x, 0.35, y);
+            return crate;
+          });
         } else if (cell.type === TileType.Basin) {
           // TODO #3: a sunken basin: a dark dished pool below the floor line
           this.placeProp(`basin:${at}`, 'p', () => {
