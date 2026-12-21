@@ -10,6 +10,7 @@
  * the run's pressure is unchanged when nobody tends the flame. Pure rules shared by solo, co-op and the bots.
  */
 import { relicBurnMult, relicFuelFloor, relicNoticeBonus } from './relics';
+import { artifactBurnMult, artifactNoticeBonus, emberBoxRelight } from './legendaries';
 import { burnMultFor, has } from './talentPaths';
 import type { Hero } from './types';
 
@@ -80,7 +81,7 @@ export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'
   }
   const st = inFirelight ? 'bright' : own;
   // round 2: a Glass Lantern's bright flame shows from further off
-  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own);
+  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own);
   if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern;
   return STANCE_NOTICE[st] + lantern;
 }
@@ -97,7 +98,7 @@ export function addFuel(h: Hero, amount: number): number {
   return torchFuel(h) - before;
 }
 
-export type BurnWarning = 'low' | 'dim' | 'gutter' | null;
+export type BurnWarning = 'low' | 'dim' | 'gutter' | 'ember' | null;
 
 /**
  * Burn one turn of fuel at the hero's stance (times `mult`, e.g. Thin Oil). Returns the warning line crossed, if any.
@@ -111,9 +112,17 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
   }
   const st = h.torchStance ?? 'bright';
   // round 2 relics: Quicksilver / Ember Tongue burn more; a Cinder Heart never lets the flame go out
-  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h));
+  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h));
   h.torchFuel = after;
-  if (before > 0 && after <= 0) return 'gutter';
+  if (before > 0 && after <= 0) {
+    // Pilgrim's Ember Box (legendary): the ember relights a guttering torch, once, then must rekindle
+    const relight = emberBoxRelight(h);
+    if (relight > 0) {
+      h.torchFuel = relight;
+      return 'ember';
+    }
+    return 'gutter';
+  }
   if (before > TORCH_DIM && after <= TORCH_DIM) return 'dim';
   if (before > TORCH_LOW && after <= TORCH_LOW) return 'low';
   return null;

@@ -4,3 +4,4 @@
  */
 import './contentIndex';
 import './ecology';
+import './legendaryChecks';

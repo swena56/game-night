@@ -83,7 +83,7 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const weapon = hero.equipment.weapon;
   const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + ownTalent(hero, 'duelist', 'arms_mastery') * 3;
   const strike = (target: Enemy, mult: number, crit = true) => {
-    const outcome = resolveHeroAttack(hero, target, ctx.rng, { surprise: true });
+    const outcome = resolveHeroAttack(hero, target, ctx.rng, { surprise: true, floor: ctx.floor, pvp: ctx.pvp });
     const champMult = hero.subclass === 'champion' && !ctx.pvp ? 1.15 : 1;
     const dmg = Math.max(3, Math.round((outcome.damage + bonus) * mult * champMult));
     ctx.events.emit({ type: 'attack', attackerId: hero.id, defenderId: target.id, damage: dmg, hit: true, surprise: true, crit, x: target.x, y: target.y });

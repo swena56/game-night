@@ -646,6 +646,8 @@ export interface Hero {
   torchFuel?: number;
   /** How brightly the torch burns: bright (default), low, doused. */
   torchStance?: 'bright' | 'low' | 'doused';
+  /** Legendary artifacts (legendaries.ts): per-floor use of the Governor and the Emberwake oil cap. */
+  artifactState?: { depth: number; oil: number; ward: boolean };
   /** Round 2: relics held for the run (ids from relics.ts), and the three on offer after a boss, if any. */
   runRelics?: string[];
   relicOffer?: string[];

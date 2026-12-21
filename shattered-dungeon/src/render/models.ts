@@ -1,3 +1,4 @@
+import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -1676,9 +1677,9 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     const beam = new THREE.Mesh(
       new SmoothCylinder(0.05, 0.14, 1.65, 8, 1, true),
       new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
+        color: legendaryDef(item.templateId)?.color ?? 0xfef08a,
         transparent: true,
-        opacity: 0.22,
+        opacity: legendaryDef(item.templateId) ? 0.34 : 0.22,
         side: THREE.DoubleSide,
         depthWrite: false,
       })

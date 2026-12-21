@@ -1,3 +1,4 @@
+import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
@@ -2801,7 +2802,7 @@ export class CoopEngine {
           return 1;
         }
         if (hitEnemy) {
-          const out = resolveHeroAttack(hero, hitEnemy, this.rng, { surprise: !hitEnemy.alerted, thrownItem: item, noGraze: Boolean(this.state.match) });
+          const out = resolveHeroAttack(hero, hitEnemy, this.rng, { surprise: !hitEnemy.alerted, thrownItem: item, noGraze: Boolean(this.state.match), floor });
           if (out.hit) this.strikeTarget(hero, hitEnemy, out.damage, false);
           else if (this.proxies.has(hitEnemy)) this.addLog(`${hero.playerName}'s ${item.name} misses ${hitEnemy.name}.`, 'info');
         }
@@ -3120,6 +3121,16 @@ export class CoopEngine {
           });
           const wasAlive = tEnemy.hp > 0;
           this.strikeTarget(hero, tEnemy, dmg, false);
+          // Auric's Prism (legendary): a wand bolt splits once to the nearest other foe (PvE only)
+          if (!rivalHit && !this.state.match && !isBow && !isTome && dmg > 1 && hasArtifact(hero, 'artifact_prism')) {
+            const echo = prismSplitTarget(floor, tEnemy);
+            if (echo) {
+              const half = Math.max(1, Math.round(dmg * 0.5));
+              this.events.emit({ type: 'projectile', fromX: tEnemy.x, fromY: tEnemy.y, toX: echo.x, toY: echo.y, color: '#f0abfc', style: 'magic' });
+              this.strikeTarget(hero, echo, half, false);
+              this.addLog(`🔺 The prism splits ${hero.playerName}'s bolt: ${echo.name} takes ${half}!`, 'combat');
+            }
+          }
           if (!rivalHit && wasAlive && tEnemy.hp <= 0 && !isBow && synergies.some((s) => s.id === 'arcane_conduit') && this.rng.chance(0.25)) {
             item.charges = Math.min(item.maxCharges ?? 3, (item.charges ?? 0) + 1);
           }
@@ -3720,7 +3731,7 @@ export class CoopEngine {
       getTile(floor, enemy.x, enemy.y)?.type === TileType.DoorOpen;
     const surprise = this.state.match ? matchSurprise : willSurpriseAttack(floor, hero, enemy);
 
-    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, noGraze: Boolean(this.state.match) });
+    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, noGraze: Boolean(this.state.match), floor });
     // Co-op Synergy: Flanking Bonus (+20% damage when 2+ teammates are adjacent to the same enemy!)
     const adjacentAllies = this.getAliveHeroes().filter(
       (h) => h.id !== hero.id && !hostile(this.state, hero, h) && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
@@ -3892,6 +3903,9 @@ export class CoopEngine {
       if (!enemy.isAlly) credit(this.state, attacker.id, 'kills');
       // round 2: Grave Salt mends the killer
       const saltHeal = enemy.isAlly || this.state.match ? 0 : Math.min(relicKillHeal(attacker, floor.depth), attacker.maxHp - attacker.hp);
+      // Emberwake Lantern (legendary): the killer's torch drinks the kill
+      const wake = enemy.isAlly || this.state.match ? 0 : emberwakeOil(attacker, floor.depth);
+      if (wake > 0) addFuel(attacker, wake);
       if (saltHeal > 0 && !attacker.downed) {
         attacker.hp += saltHeal;
         this.events.emit({ type: 'heal', targetId: attacker.id, amount: saltHeal, x: attacker.x, y: attacker.y });
@@ -3993,6 +4007,13 @@ export class CoopEngine {
             y: enemy.y,
             item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, attacker, this.state.settings.seed), this.allocId()), floor.depth, 'boss', this.state.settings.seed),
           });
+          // Legendary trophy: one for the party, where the guardian fell
+          const trophy = bossTrophy(enemy.kind);
+          if (trophy) {
+            const item = makeLegendary(trophy, this.allocId(), (t, id) => createItemFromTemplate(t, id));
+            floor.groundItems.push({ x: enemy.x, y: enemy.y, item });
+            this.addLog(`★ ${enemy.name} leaves something behind: ${item.name}.`, 'loot');
+          }
           for (const h of this.getAliveHeroes()) {
             if (expandPack(h) > 0 && !h.isBot) this.addLog(`🎒 ${h.playerName}'s backpack grows to ${packCapacity(h)} slots.`, 'positive');
             for (const it of awakenItems(h)) this.addLog(`🔥 ${h.playerName}'s ${it.title ?? it.name} awakens! (+${it.awakened}/3)`, 'positive');
@@ -5000,6 +5021,7 @@ export class CoopEngine {
         const warn = burnTorch(h);
         if (warn === 'low') this.addLog(`🕯️ ${h.playerName}'s torch is burning low.`, 'info');
         else if (warn === 'dim') this.addLog(`⚠️ ${h.playerName}'s torch sputters — refuel soon!`, 'danger');
+        else if (warn === 'ember') this.addLog(`🧰 ${h.playerName}'s torch dies, and the Pilgrim's Ember Box relights it!`, 'positive');
         else if (warn === 'gutter') {
           this.addLog(`⚠️ ${h.playerName}'s torch gutters out! Their wounds stop mending in the dark.`, 'danger');
           this.recomputeAllFOV();
@@ -5056,10 +5078,10 @@ export class CoopEngine {
       for (const rItem of rechargeable) {
         settleArcaneSurge(h, rItem);
         const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
-          (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25);
+          (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25) * artifactWandRechargeMult(h, rItem);
         if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
           rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
-          const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
+          const rate = artifactRechargeTurns(rItem.templateId) ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
           if (rItem.chargeAccum >= rate) {
             rItem.chargeAccum = 0;
             rItem.charges = (rItem.charges ?? 0) + 1;

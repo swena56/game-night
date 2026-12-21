@@ -319,7 +319,9 @@ describe('world triggers (shared by solo and co-op)', () => {
     afterBossSlain(ctx, { kind: 'mire_sovereign', x: 3, y: 4 } as never);
     expect((f.sconces ?? []).every((s) => s.lit)).toBe(true);
     expect(events.some((e) => e.type === 'discovery' && e.entry === 'boss_mire_sovereign')).toBe(true);
-    expect(logs.length).toBe(1);
+    // the guardian's last words, then the aftermath (content expansion: defeat sequence)
+    expect(logs.length).toBe(2);
+    expect(logs[0]).toContain('cistern drains');
   });
 
   it('solo: walking about on a real floor notices the landmark through the engine, once', () => {

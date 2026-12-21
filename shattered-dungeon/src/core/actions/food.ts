@@ -1,5 +1,6 @@
 import { talentRank } from '../content';
 import { hasRelic, relicHealMult } from '../relics';
+import { artifactHealMult } from '../legendaries';
 import { addFuel, OIL_FLASK } from '../light';
 import { foodTalents, oilTalents } from '../talentPaths';
 import { feed, foodFill } from '../hunger';
@@ -31,7 +32,7 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   // Hunger: every food fills you (On a Diet halves it), even when Grave Salt stops it healing
   const filled = feed(hero, foodFill(item.templateId, dietMultiplier));
   const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
-  dietMultiplier *= ft.healMult * relicHealMult(hero);
+  dietMultiplier *= ft.healMult * relicHealMult(hero) * artifactHealMult(hero);
   // round 2: Grave Salt — food fills you but heals nothing
   const salted = hasRelic(hero, 'grave_salt');
   if (salted) dietMultiplier = 0;

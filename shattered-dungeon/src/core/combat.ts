@@ -3,6 +3,7 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '.
 import { hasEdge, weaponFamily } from './loot';
 import { armorAffixThorns, armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
 import { shatterImpact } from './elements';
+import { adjacentHostiles, artifactArmor, artifactDamageMult, artifactSpeedMult, governorWard, stormglassJolts } from './legendaries';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
 import { getTile } from './fov';
@@ -98,7 +99,7 @@ export function getHeroMoveDelay(hero: Hero): number {
     speed *= 1.2;
   }
   if (hero.subclass === 'freerunner') speed *= 1.35;
-  speed *= relicSpeedMult(hero); // round 2: Quicksilver, Anchor Stone
+  speed *= relicSpeedMult(hero) * artifactSpeedMult(hero); // round 2: Quicksilver, Anchor Stone; Colossus Governor
   if (hasEdge(hero.equipment.armor, 'swift')) speed *= 1.1; // round 2 upgrade edge
   if (hasStatus(hero.statuses, 'haste')) speed *= 3.0;
   if (hasStatus(hero.statuses, 'crippled')) speed *= 0.5;
@@ -160,11 +161,16 @@ export function computeHitChance(
 /**
  * Hero melee (or thrown weapon) attack against an enemy.
  */
+function chebyshevDist(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+}
+
 export function resolveHeroAttack(
   hero: Hero,
   enemy: Enemy,
   rng: SeededRNG,
-  opts: { surprise: boolean; thrownItem?: Item; noGraze?: boolean }
+  /** `floor`: PvE callers pass it so position-based legendaries (Brinkdancer, Stormglass) can read the room. */
+  opts: { surprise: boolean; thrownItem?: Item; noGraze?: boolean; floor?: DungeonFloor; pvp?: boolean }
 ): AttackOutcome {
   // Attacking breaks invisibility
   removeStatus(hero.statuses, 'invisibility');
@@ -300,6 +306,8 @@ export function resolveHeroAttack(
   const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
   // round 2 relics: Glass Lantern, Bloodied Crown, Opening Gambit
   raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched));
+  // legendary artifacts: Gloamreaver (the dark), Brinkdancer (surrounded); PvP keeps its tuning
+  if (!opts.noGraze && !opts.pvp) raw = Math.round(raw * artifactDamageMult(hero, effectiveStance(hero), chebyshevDist(hero, enemy), adjacentHostiles(opts.floor, hero.x, hero.y)));
   enemy.touched = true;
   // round 2 weapon family traits (PvE only)
   if (!opts.thrownItem && !opts.noGraze) {
@@ -382,6 +390,11 @@ export function resolveHeroAttack(
   } else if (weapon?.enchant === 'shocking' && rng.chance(0.45)) {
     shockArc = true;
     note = 'shocking';
+  }
+  // Stormglass Phial: standing in water, every melee hit jolts the pool
+  if (!shockArc && !opts.thrownItem && !opts.noGraze && !opts.pvp && stormglassJolts(hero, opts.floor, TileType.Water)) {
+    shockArc = true;
+    note = note ?? 'stormglass';
   }
 
   // Bloodsong: every hit heals a share of the damage
@@ -505,6 +518,11 @@ export function resolveEnemyAttack(
   }
   minDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0); // round 2: Heavy Heart, Tempered
   maxDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0);
+  if (!opts.noGraze) {
+    // legendary artifacts that cost armor (Stormglass, Brinkdancer); never below zero
+    minDr = Math.max(0, minDr + artifactArmor(hero));
+    maxDr = Math.max(0, maxDr + artifactArmor(hero));
+  }
   const drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   let dmg = Math.max(0, raw - drRoll);
 
@@ -523,6 +541,16 @@ export function resolveEnemyAttack(
     if (hasAffix(armor, 'bulwark')) dmg = Math.max(1, dmg - 2);
   }
 
+  // Colossus Governor: once per floor, a blow that would leave you under a quarter of your health is halved
+  let governed = false;
+  if (!opts.noGraze && opts.floor) {
+    const ward = governorWard(hero, dmg, opts.floor.depth);
+    if (ward.fired) {
+      dmg = ward.dmg;
+      applyStatus(hero.statuses, 'shielding', 3, 2, 'governor');
+      governed = true;
+    }
+  }
   // Absorb with Vanguard Aegis Sigil shield first
   let blockedByShield = 0;
   if (hero.shield > 0 && dmg > 0) {
@@ -541,7 +569,7 @@ export function resolveEnemyAttack(
 
   if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: undying ? 'undying' : 'graze' };
 
-  let note: string | undefined = undying ? 'undying' : undefined;
+  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : undefined;
   // Enemy on-hit special effects
   if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
     applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);

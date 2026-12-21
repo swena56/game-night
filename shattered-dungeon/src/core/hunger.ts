@@ -15,6 +15,7 @@
  *
  * Pure rules shared by solo, co-op and the bots. Competitive matches skip hunger.
  */
+import { artifactHungerMult } from './legendaries';
 import { addFuel, effectiveStance } from './light';
 import { has } from './talentPaths';
 import type { Hero, Item } from './types';
@@ -103,7 +104,7 @@ export type HungerWarning = 'peckish' | 'hungry' | 'starving' | null;
 /** Tick hunger one turn (times `mult`). Returns the stage line crossed, if any. */
 export function tickHunger(h: Hero, mult = 1): HungerWarning {
   const before = hungerOf(h);
-  const after = Math.min(HUNGER_MAX, before + hungerRateFor(h) * mult);
+  const after = Math.min(HUNGER_MAX, before + hungerRateFor(h) * mult * artifactHungerMult(h));
   h.hunger = after;
   if (before < HUNGER_STARVING && after >= HUNGER_STARVING) return 'starving';
   if (before < HUNGER_HUNGRY && after >= HUNGER_HUNGRY) return 'hungry';

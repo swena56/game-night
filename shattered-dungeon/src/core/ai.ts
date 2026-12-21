@@ -1,5 +1,6 @@
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
+import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
 import type { SeededRNG } from './rng';
@@ -820,6 +821,16 @@ export function runEnemyTurn(
             color: boltColor,
             style: boltStyle,
           });
+          // Mirrorcloth Mantle (legendary): one magic bolt in four comes back at the caster. PvE only.
+          if (!opts.noGraze && mirrorclothReflects(hero, boltStyle, rng.next())) {
+            // the caster's own bolt, through its own hide (no hero armor, shields or wards are touched)
+            const dealt = Math.max(1, Math.round(rng.int(enemy.minDmg, enemy.maxDmg) * dmgMult) - rng.int(0, enemy.dr));
+            events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: enemy.x, toY: enemy.y, color: '#e2e8f0', style: boltStyle });
+            cb.damageEnemy(enemy, dealt, 'mirrorcloth');
+            cb.addLog(`🪞 Your Mirrorcloth Mantle turns ${enemy.name}'s bolt back on it for ${dealt}!`, 'positive');
+            if (enemy.hp <= 0) break;
+            continue;
+          }
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
@@ -892,6 +903,7 @@ export function runEnemyTurn(
       cb.addLog(outcome.note === 'wraithweave' ? `👻 ${enemy.name}'s blow passes through your Wraithweave.` : `You dodged ${enemy.name}'s attack.`, 'info');
     } else {
       if (outcome.note === 'undying') cb.addLog(`💀 Undying! Your armor holds back ${enemy.name}'s killing blow.`, 'positive');
+      if (outcome.note === 'governor') cb.addLog(`⚙️ The Colossus Governor catches the blow: half of it, and a shield for 3 turns. (Once per floor.)`, 'positive');
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
         // round 2: Thorned Vow bites back

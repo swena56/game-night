@@ -87,6 +87,94 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
         </>
       );
     }
+    if (tpl === 'artifact_stormglass') {
+      return (
+        <>
+          <path d="M13 4 H19 V9 L24 22 C25 25 23 28 20 28 H12 C9 28 7 25 8 22 L13 9 Z" fill="#0c4a6e" fillOpacity="0.55" stroke="#7dd3fc" strokeWidth="1.6" />
+          <path d="M10.5 19 H21.5 L23 23 C23.5 25 22 26.5 20 26.5 H12 C10 26.5 8.5 25 9 23 Z" fill="#38bdf8" fillOpacity="0.6" />
+          <path d="M17 11 L14 17 H17.5 L15 23" fill="none" stroke="#fef08a" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="12" y="3" width="8" height="2.4" rx="1" fill="#475569" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_gloamreaver') {
+      return (
+        <>
+          <circle cx="16" cy="16" r="11" fill="#1e1b4b" stroke="#818cf8" strokeWidth="1.6" />
+          <path d="M19 7 A9 9 0 1 0 19 25 A11 11 0 0 1 19 7 Z" fill="#c7d2fe" />
+          <circle cx="21" cy="12" r="1.2" fill="#e0e7ff" /><circle cx="23" cy="18" r="0.9" fill="#e0e7ff" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_governor') {
+      return (
+        <>
+          <circle cx="16" cy="16" r="10" fill="#78350f" stroke="#fbbf24" strokeWidth="1.6" />
+          <path d="M16 3.5 V7 M16 25 V28.5 M3.5 16 H7 M25 16 H28.5 M7.2 7.2 L9.6 9.6 M22.4 22.4 L24.8 24.8 M24.8 7.2 L22.4 9.6 M9.6 22.4 L7.2 24.8" stroke="#fbbf24" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="16" cy="16" r="4" fill="#fde68a" stroke="#92400e" strokeWidth="1.2" />
+          <circle cx="12.5" cy="13" r="1.6" fill="#f59e0b" /><circle cx="19.5" cy="19" r="1.6" fill="#f59e0b" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_prism') {
+      return (
+        <>
+          <polygon points="16,4 27,26 5,26" fill="#f0abfc" fillOpacity="0.35" stroke="#f5d0fe" strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M2 17 L13 16" stroke="#fde047" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M19 15 L30 9 M19 17 L30 21" stroke="#e879f9" strokeWidth="1.8" strokeLinecap="round" />
+          <polygon points="16,9 21,19 11,19" fill="#fdf4ff" fillOpacity="0.5" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_emberbox') {
+      return (
+        <>
+          <rect x="6" y="11" width="20" height="14" rx="2" fill="#7c2d12" stroke="#fdba74" strokeWidth="1.5" />
+          <path d="M6 11 L8 7 H24 L26 11" fill="#9a3412" stroke="#fdba74" strokeWidth="1.3" strokeLinejoin="round" />
+          <rect x="14" y="15" width="4" height="4" rx="1" fill="#fbbf24" />
+          <path d="M16 3 C18 5 17.5 6.5 16 7.5 C14.5 6.5 14 5 16 3 Z" fill="#fb923c" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_brinkdancer') {
+      return (
+        <>
+          <path d="M5 9 C11 5 21 13 27 8 L27 13 C21 18 11 10 5 14 Z" fill="#e11d48" stroke="#fda4af" strokeWidth="1.2" />
+          <path d="M14 12 L11 27 L14.5 24 L16 28 L17.5 24 L21 27 L18 12" fill="#be123c" stroke="#fda4af" strokeWidth="1.2" strokeLinejoin="round" />
+          <circle cx="16" cy="11.5" r="2.6" fill="#fde68a" stroke="#b45309" strokeWidth="1" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_emberwake') {
+      return (
+        <>
+          <path d="M12 6 Q16 2 20 6" fill="none" stroke="#c2410c" strokeWidth="1.8" />
+          <path d="M9 9 H23 L21 24 H11 Z" fill="#431407" stroke="#fb923c" strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M16 11 C20 15 19.5 19 16 22 C12.5 19 12 15 16 11 Z" fill="#f97316" />
+          <path d="M16 15 C17.5 17 17.3 19 16 20.3 C14.7 19 14.5 17 16 15 Z" fill="#fef3c7" />
+          <path d="M8 27 H24" stroke="#ef4444" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="1.5 2.2" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_mirrorcloth') {
+      return (
+        <>
+          <path d="M7 5 H25 L23 27 L16 24 L9 27 Z" fill="#cbd5e1" stroke="#f8fafc" strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M11 8 L14 22 M16 7 L18 21 M21 8 L20 22" stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.2" />
+          <path d="M3 12 L9 15 L3 18" fill="none" stroke="#fde047" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    }
+    if (tpl === 'artifact_ascetic') {
+      return (
+        <>
+          <path d="M4 15 H28 C27 23 22 27 16 27 C10 27 5 23 4 15 Z" fill="#78716c" stroke="#d6d3d1" strokeWidth="1.5" />
+          <ellipse cx="16" cy="15" rx="12" ry="2.6" fill="#44403c" stroke="#d6d3d1" strokeWidth="1.2" />
+          <path d="M11 21 Q16 24 21 21" fill="none" stroke="#a8a29e" strokeWidth="1.1" />
+          <circle cx="16" cy="9" r="1.3" fill="#e7e5e4" /><circle cx="12" cy="10.5" r="0.9" fill="#e7e5e4" />
+        </>
+      );
+    }
     if (tpl === 'artifact_chains') {
       return (
         <>

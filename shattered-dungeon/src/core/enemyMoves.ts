@@ -10,6 +10,7 @@
  * the moves off (their foes keep the tuning PvP was balanced with).
  */
 import { relicUnmovable } from './relics';
+import { shockImmune } from './legendaries';
 import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
 import type { SeededRNG } from './rng';
@@ -302,7 +303,7 @@ function conductDischarge(ctx: MoveCtx, tiles: { x: number; y: number }[], alrea
   }
   for (const t of targets(ctx)) {
     const k = t.hero.y * floor.width + t.hero.x;
-    if (already.includes(t) || ring.has(k) || !wet.has(k) || isOut(t.hero) || hasStatus(t.hero.statuses, 'levitation')) continue;
+    if (already.includes(t) || ring.has(k) || !wet.has(k) || isOut(t.hero) || hasStatus(t.hero.statuses, 'levitation') || shockImmune(t.hero)) continue;
     t.hurt(share, `${enemy.name} (charged water)`);
     n++;
   }

@@ -1,3 +1,4 @@
+import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit } from './hearth';
 import { applyEdge, EDGE_BY_ID } from './loot';
@@ -2256,6 +2257,7 @@ export class GameEngine {
       const outcome = resolveHeroAttack(hero, hitEnemy, this.rng, {
         surprise,
         thrownItem: single.category === 'thrown' ? single : undefined,
+        floor,
       });
       this.events.emit({
         type: 'attack',
@@ -3257,6 +3259,17 @@ export class GameEngine {
         hero.damageDealt += dmg;
         const wasAlive = targetEnemy.hp > 0;
         this.applyDamageToEnemy(targetEnemy, this.shieldBlock(targetEnemy, dmg), item.name, false);
+        // Auric's Prism (legendary): a wand bolt splits once to the nearest other foe
+        if (!isBow && !isTome && dmg > 1 && hasArtifact(hero, 'artifact_prism')) {
+          const echo = prismSplitTarget(floor, targetEnemy);
+          if (echo) {
+            const half = Math.max(1, Math.round(dmg * 0.5));
+            this.events.emit({ type: 'projectile', fromX: targetEnemy.x, fromY: targetEnemy.y, toX: echo.x, toY: echo.y, color: '#f0abfc', style: 'magic' });
+            hero.damageDealt += half;
+            this.applyDamageToEnemy(echo, this.shieldBlock(echo, half), "Auric's Prism", false);
+            this.addLog(`🔺 The prism splits the bolt: ${echo.name} takes ${half}!`, 'combat');
+          }
+        }
         if (wasAlive && targetEnemy.hp <= 0 && !isBow && activeSynergies.some((s) => s.id === 'arcane_conduit') && this.rng.chance(0.25)) {
           item.charges = Math.min(item.maxCharges ?? 3, (item.charges ?? 0) + 1);
           this.addLog('✨ Arcane Conduit refunds 1 wand charge!', 'positive');
@@ -3780,7 +3793,7 @@ export class GameEngine {
     hero.lastTargetEnemyId = enemy.id;
     propagateNoise(floor, hero.x, hero.y, 6, this.events);
 
-    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise });
+    const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, floor });
     // Gameplay depth phase 1: flank with a thrall, or strike a pinned/staggered foe (shared with co-op)
     const flank = outcome.hit && soloFlank(floor, enemy);
     const opening = outcome.hit && isPinned(enemy);
@@ -4004,6 +4017,9 @@ export class GameEngine {
       hero.hp += saltHeal;
       this.events.emit({ type: 'heal', targetId: hero.id, amount: saltHeal, x: hero.x, y: hero.y });
     }
+    // Emberwake Lantern (legendary): every kill feeds the torch, within a per-floor cap
+    const wake = enemy.isAlly ? 0 : emberwakeOil(hero, floor.depth);
+    if (wake > 0) addFuel(hero, wake);
     this.resolveChampionDeath(floor, enemy);
     this.scheduler.remove(enemy.id);
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
@@ -4195,6 +4211,13 @@ export class GameEngine {
         item: createItemFromTemplate('gold', this.allocId(), { quantity: 100 + floor.depth * 20 }),
       });
       this.bossLoot(floor, enemy.x, enemy.y);
+      // Legendary trophy: each region guardian leaves the artifact it was built around (legendaryData.ts)
+      const trophy = bossTrophy(enemy.kind);
+      if (trophy) {
+        const item = makeLegendary(trophy, this.allocId(), (t, id) => createItemFromTemplate(t, id));
+        floor.groundItems.push({ x: enemy.x, y: enemy.y, item });
+        this.addLog(`★ ${enemy.name} leaves something behind: ${item.name}.`, 'loot');
+      }
       this.addLog(
         floor.depth === this.state.config.maxDepth
           ? `${enemy.name} shatters into dust! The chamber holding the Crown of the Shattered Heart is unsealed!`
@@ -4549,6 +4572,8 @@ export class GameEngine {
       this.addLog('🕯️ Your torch is burning low. Look for lamp oil, or kindle a wall sconce.', 'info');
     } else if (warn === 'dim') {
       this.addLog('⚠️ Your torch sputters! Refuel soon — or turn it low to stretch the oil.', 'danger');
+    } else if (warn === 'ember') {
+      this.addLog("🧰 Your torch dies, and the Pilgrim's Ember Box breathes it back to life! (The ember rekindles in 500 turns.)", 'positive');
     } else if (warn === 'gutter') {
       this.recomputeFOV();
       this.addLog('⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.', 'danger');
@@ -4661,10 +4686,10 @@ export class GameEngine {
     for (const rItem of rechargeable) {
       settleArcaneSurge(hero, rItem);
       const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
-        (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25);
+        (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25) * artifactWandRechargeMult(hero, rItem);
       if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
         rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
-        const rate = rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12;
+        const rate = artifactRechargeTurns(rItem.templateId) ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
         if (rItem.chargeAccum >= rate) {
           rItem.chargeAccum = 0;
           rItem.charges = (rItem.charges ?? 0) + 1;

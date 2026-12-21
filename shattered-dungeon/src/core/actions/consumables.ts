@@ -1,6 +1,7 @@
 import { applyStatus, removeStatus } from '../status';
 import { edgeOptions, EDGE_LEVELS } from '../loot';
 import { hasRelic, relicHealMult } from '../relics';
+import { artifactHealMult } from '../legendaries';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
 import { isPassable } from '../fov';
 import { diagonalBlocked } from '../pathfinding';
@@ -54,7 +55,7 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   switch (item.templateId) {
     case 'potion_healing': {
       // round 2 relics: a Cinder Heart's potions heal 70%, a Thorned Vow's 25% less
-      const share = (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) * relicHealMult(hero) * (ctx.healMult ?? 1);
+      const share = (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) * relicHealMult(hero) * artifactHealMult(hero) * (ctx.healMult ?? 1);
       const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, Math.round(hero.maxHp * share)));
       hero.hp += heal;
       for (const k of ['poison', 'bleeding', 'crippled', 'weakness'] as const) removeStatus(hero.statuses, k);

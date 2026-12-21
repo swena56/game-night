@@ -130,6 +130,7 @@ export function getRegionForDepth(depth: number): RegionId {
   return 'halls';
 }
 import type { SeededRNG } from './rng';
+import { LEGENDARY_ITEM_TEMPLATES } from './legendaryData';
 
 export interface ItemTemplate {
   templateId: string;
@@ -175,6 +176,8 @@ export const SCROLL_RUNES: readonly { rune: string; label: string }[] = [
 ];
 
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
+  // Legendary artifacts (legendaryData.ts)
+  ...LEGENDARY_ITEM_TEMPLATES,
   // Melee weapons (Tiers 1–3 for Sunken Cisterns & early progression)
   worn_shortsword: {
     templateId: 'worn_shortsword',
