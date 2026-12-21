@@ -588,6 +588,8 @@ export interface DungeonFloor {
   region: RegionId;
   /** TODO #12: turns left in a subterranean wind gust (dims torches, snuffs unshielded sconces). */
   gustTurns?: number;
+  /** TODO #20: the tiles that carry a cinder footprint, so fading touches only those. */
+  trailIdx?: number[];
   width: number;
   height: number;
   tiles: TileCell[];
