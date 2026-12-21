@@ -586,6 +586,8 @@ export interface DungeonFloor {
   stories?: import('./worldPlaces').PlacedStory[];
   /** Rare events: a chamber whose flames all go out at once when a hero walks in (roomId), once. */
   guttering?: { roomId: number; done: boolean };
+  /** Content expansion §6: a wayside event carved into a wall (wayside.ts). */
+  wayside?: import('./wayside').WaysideEvent;
   /** Content expansion: this floor's hidden chamber, if any (secretChambers.ts). */
   chamber?: import('./secretChambers').SecretChamber;
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
@@ -757,6 +759,8 @@ export interface SchedulerEntry {
 export interface GameState {
   version: number;
   config: GameConfig;
+  /** Content expansion §11: a daily or weekly run's recorded calls, for the verified leaderboard (rankedRun.ts). */
+  rankedLog?: import('./rankedRun').RankedLog;
   turn: number;
   time: number;
   currentDepth: number;

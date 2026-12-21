@@ -2333,6 +2333,63 @@ export function createSconceMesh(lit: boolean, dx: number, dz: number): THREE.Gr
   return finishModel(root);
 }
 
+/**
+ * Content expansion §6: a wayside event carved into a wall: a stone surround with the event's feature (an oil seep,
+ * a whispering crack, a blood niche, a hungry stone mouth, a flooded coin niche). Spent ones go dark.
+ */
+export function createWaysideMesh(kind: string, used: boolean, dx: number, dz: number): THREE.Group {
+  const g = new THREE.Group();
+  const stone = sharedMat('way_stone', () => new THREE.MeshStandardMaterial({ color: 0x6b6259, roughness: 0.92 }));
+  const dark = sharedMat('way_dark', () => new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 1 }));
+  // the carved surround: a shallow arch set into the wall face
+  g.add(part(new BevelBox(0.62, 0.9, 0.06), stone, [0, 0.62, 0.02]));
+  g.add(part(new BevelBox(0.44, 0.62, 0.02), dark, [0, 0.6, 0.055]));
+  g.add(part(new SmoothCylinder(0.22, 0.22, 0.06, 18, 1, false, 0, Math.PI), stone, [0, 0.92, 0.02], [Math.PI / 2, 0, Math.PI / 2]));
+  const glow = (color: number, opacity = 0.85) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: used ? opacity * 0.2 : opacity, depthWrite: false });
+  switch (kind) {
+    case 'oil_seep': {
+      const oil = sharedMat('way_oil', () => new THREE.MeshStandardMaterial({ color: 0x120c05, roughness: 0.08, metalness: 0.3 }));
+      g.add(part(new BevelBox(0.05, 0.5, 0.02), oil, [0.04, 0.55, 0.07]));
+      g.add(part(new SmoothCylinder(0.22, 0.24, 0.015, 18), oil, [0.04, 0.012, 0.22], undefined, [1, 1, used ? 0.4 : 1]));
+      break;
+    }
+    case 'whisper_crack': {
+      g.add(part(new BevelBox(0.025, 0.56, 0.02), glow(0x93c5fd), [0, 0.62, 0.07], [0, 0, 0.18]));
+      g.add(part(new BevelBox(0.02, 0.22, 0.02), glow(0x93c5fd, 0.6), [0.07, 0.42, 0.07], [0, 0, -0.5]));
+      break;
+    }
+    case 'blood_niche': {
+      const iron = sharedMat('way_iron', () => new THREE.MeshStandardMaterial({ color: 0x3b2a26, metalness: 0.6, roughness: 0.5 }));
+      g.add(part(new SmoothCylinder(0.13, 0.08, 0.07, 14), stone, [0, 0.42, 0.14]));
+      g.add(part(new SmoothCylinder(0.11, 0.11, 0.01, 14), glow(0x7f1d1d, 0.95), [0, 0.455, 0.14]));
+      g.add(part(new BevelBox(0.04, 0.34, 0.012), iron, [0, 0.74, 0.08], [0, 0, 0.12]));
+      break;
+    }
+    case 'hungry_mouth': {
+      // a stone face: brow, two hollow eyes, and a wide open mouth
+      g.add(part(new SmoothSphere(0.2, 14, 10), stone, [0, 0.66, 0.06], undefined, [1, 1.15, 0.45]));
+      g.add(part(new SmoothSphere(0.035, 8, 6), dark, [-0.07, 0.74, 0.14]), part(new SmoothSphere(0.035, 8, 6), dark, [0.07, 0.74, 0.14]));
+      g.add(part(new SmoothSphere(0.09, 12, 8), dark, [0, 0.56, 0.12], undefined, [1.1, 0.75, 0.5]));
+      if (!used) g.add(part(new SmoothSphere(0.03, 8, 6), glow(0xfbbf24, 0.7), [0, 0.56, 0.15]));
+      break;
+    }
+    case 'drowned_offering': {
+      g.add(part(new BevelBox(0.4, 0.2, 0.12), stone, [0, 0.26, 0.11]));
+      g.add(part(new BevelBox(0.34, 0.02, 0.1), glow(0x0e7490, 0.7), [0, 0.365, 0.11]));
+      if (!used) {
+        const gold = sharedMat('way_gold', () => new THREE.MeshStandardMaterial({ color: 0xd4a72c, metalness: 0.9, roughness: 0.3 }));
+        for (let i = 0; i < 4; i++) g.add(part(new SmoothCylinder(0.03, 0.03, 0.008, 10), gold, [-0.1 + i * 0.065, 0.352, 0.1 + (i % 2) * 0.02], [0.3 * i, 0, 0.2]));
+      }
+      break;
+    }
+  }
+  g.rotation.y = Math.atan2(dx, dz);
+  g.position.set(dx * 0.5, 0, dz * 0.5);
+  const root = new THREE.Group();
+  root.add(g);
+  return finishModel(root);
+}
+
 export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {
   // Coopered wooden barrel: 12 curved vertical staves with alternating wood grain tones,
   // recessed beveled top/bottom lids, hammered iron hoops with rivets, and hazard/oil band.

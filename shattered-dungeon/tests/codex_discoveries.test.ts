@@ -31,3 +31,26 @@ describe('persistent discoveries + new achievements', () => {
     expect(badges).not.toContain('reliquarian');
   });
 });
+
+import { expeditionSummary } from '../src/core/expeditionSummary';
+
+describe('expedition summary', () => {
+  it('lists guardians, relics, secrets and lairs, and closes a victory with the surface epilogue', () => {
+    const e = new GameEngine({ ...cfg, seed: 'SUMMARY-1' } as GameConfig);
+    e.debugSpawnItem('artifact_emberbox');
+    e.debugJumpFloor(7);
+    const f = e.getFloor();
+    f.chamber = { kind: 'lair', region: 'prison', x: 0, y: 0, w: 1, h: 1, door: { x: 0, y: 0 }, clue: { x: 0, y: 0 }, entered: true, defeated: true };
+    e.debugJumpFloor(5);
+    e.getFloor().bossDefeated = true;
+    e.state.status = 'victory';
+    const s = expeditionSummary(e.state);
+    const text = s.highlights.map((h) => h.text).join(' | ');
+    expect(text).toContain("Pilgrim's Ember Box");
+    expect(text).toContain('The Redactor');
+    expect(text).toContain('Lair');
+    expect(text).toContain('Felled');
+    expect(s.epilogue).toContain('Vanguard');
+    expect(s.epilogue).toContain('The Redactor');
+  });
+});

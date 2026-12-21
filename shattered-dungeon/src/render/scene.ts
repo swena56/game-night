@@ -106,6 +106,7 @@ import {
   createPylonMesh,
   createShrineMesh,
   createSconceMesh,
+  createWaysideMesh,
   createSlashArcMesh,
   createStairsMesh,
   stairsDownTreadY,
@@ -5129,6 +5130,16 @@ export class DungeonRenderer {
       this.placeProp(`sconce:${sc.id}`, `${sc.lit}`, () => {
         const mesh = createSconceMesh(sc.lit, sc.fx - sc.x, sc.fy - sc.y);
         mesh.position.set(sc.x, 0, sc.y);
+        return mesh;
+      });
+    }
+    // Content expansion §6: a wayside event carved into a wall
+    const way = floor.wayside;
+    if (way && (floor.tiles[way.fy * floor.width + way.fx]?.visible || floor.tiles[way.y * floor.width + way.x]?.visible)) {
+      this.propOriginIdx = way.fy * floor.width + way.fx;
+      this.placeProp(`wayside:${way.id}`, `${way.kind}:${Boolean(way.used)}`, () => {
+        const mesh = createWaysideMesh(way.kind, Boolean(way.used), way.fx - way.x, way.fy - way.y);
+        mesh.position.set(way.x, 0, way.y);
         return mesh;
       });
     }

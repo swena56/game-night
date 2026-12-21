@@ -1,3 +1,4 @@
+import { bumpWayside } from './wayside';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
@@ -2204,6 +2205,9 @@ export class CoopEngine {
           kickBarrel(this.barrelCtx(hero), barrel, dx, dy);
           return 1;
         }
+
+        // Content expansion §6: a wayside event (offer, then bargain), shared with solo; never in a match
+        if (!this.state.match && floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, hero, hero.playerName)) return 1;
 
         // Phase 4: relight a cold sconce; hear out / help the wounded explorer (shared with solo)
         const sconce = floor.sconces?.find((sc) => !sc.lit && sc.x === nx && sc.y === ny);

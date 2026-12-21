@@ -1,3 +1,4 @@
+import { bumpWayside } from './wayside';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit } from './hearth';
@@ -1068,6 +1069,12 @@ export class GameEngine {
     const barrel = floor.barrels?.find((b) => b.intact && b.x === nx && b.y === ny);
     if (barrel) {
       kickBarrel(this.barrelCtx(), barrel, dx, dy);
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    // 4b2. Content expansion §6: a wayside event carved into the wall (offer, then bargain)
+    if (floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, this.state.hero, 'You')) {
       this.finishHeroAction(1);
       return true;
     }
@@ -3343,6 +3350,20 @@ export class GameEngine {
     }
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
+  }
+
+  /**
+   * End the expedition where it stands (content expansion §11): a ranked run can be banked at its current depth
+   * instead of being left open. Scored like a death on this floor.
+   */
+  public abandonRun(): boolean {
+    if (this.state.status !== 'playing') return false;
+    this.state.status = 'dead';
+    this.state.causeOfDeath = `Turned back on Floor ${this.state.currentDepth}`;
+    this.addLog('🕯️ You turn back and climb toward the light. The expedition ends here.', 'system');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
   }
 
   // ---------------- DEBUG MODE ----------------

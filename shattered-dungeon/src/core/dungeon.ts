@@ -1,3 +1,4 @@
+import { placeWayside } from './wayside';
 import { placeSecretChamber } from './secretChambers';
 import { placeRoomTemplate } from './roomTemplates';
 import { occupiedTiles, placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
@@ -2209,6 +2210,10 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   for (const sc of floor.sconces ?? []) taken.add(sc.y * floor.width + sc.x); // the wall a lamp hangs on is not a door
   const chamber = placeSecretChamber(floor, floorSeed, allocId, taken, difficulty, maxDepth);
   if (chamber) floor.chamber = chamber;
+  // content expansion §6: a wayside choice carved into a wall (never on the chamber's door)
+  if (chamber) taken.add(chamber.door.y * floor.width + chamber.door.x);
+  const way = placeWayside(floor, floorSeed, allocId, taken);
+  if (way) floor.wayside = way;
 }
 
 export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];

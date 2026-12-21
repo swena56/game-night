@@ -7,6 +7,7 @@ import { CoopRoomManager, isValidCommand, type ManagedRoom } from './roomManager
 import type { ServerStatePacket } from '../src/core/coopTypes';
 import { MODE_META } from '../src/core/competitive';
 import { ServerMetrics, healthReport } from './metrics';
+import { LeaderboardStore, handleLeaderboard } from './leaderboard';
 
 export interface CoopServerHandle {
   port: number;
@@ -20,9 +21,11 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   const saveDir = opts.saveDir ?? (process.env.COOP_SAVE_DIR || path.resolve(process.cwd(), 'data/coop-saves'));
   const manager = new CoopRoomManager(saveDir);
   const metrics = new ServerMetrics();
+  const boards = new LeaderboardStore(process.env.LEADERBOARD_DIR || path.resolve(saveDir, '..', 'leaderboards'));
 
   const httpServer = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    if (handleLeaderboard(boards, req, res)) return;
     if (req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(healthReport(manager, metrics)));

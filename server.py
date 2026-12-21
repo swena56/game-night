@@ -2521,26 +2521,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         return self.do_GET()
 
-    def proxy_coop_io(self, method):
+    def proxy_coop_io(self, method, target=None, max_body=512 * 1024, timeout=35):
         """Forward /coop-io/... (Socket.IO long-polling) to the local Node.js Shattered Dungeon Co-op server."""
         import http.client
         coop_port = int(os.environ.get("COOP_PORT", "8001"))
-        suffix = self.path[len("/coop-io"):] or "/"
-        target = "/socket.io" + (suffix if suffix.startswith("/") else "/" + suffix)
+        if target is None:
+            suffix = self.path[len("/coop-io"):] or "/"
+            target = "/socket.io" + (suffix if suffix.startswith("/") else "/" + suffix)
         body = None
         if method == "POST":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 length = 0
-            body = self.rfile.read(max(0, min(length, 512 * 1024)))
+            body = self.rfile.read(max(0, min(length, max_body)))
         headers = {}
         if self.headers.get("Content-Type"):
             headers["Content-Type"] = self.headers["Content-Type"]
         conn = None
         try:
             # COOP_HOST: the co-op container's name under Docker Compose ("coop"); the same machine when run by start.sh
-            conn = http.client.HTTPConnection(os.environ.get("COOP_HOST") or "127.0.0.1", coop_port, timeout=35)
+            conn = http.client.HTTPConnection(os.environ.get("COOP_HOST") or "127.0.0.1", coop_port, timeout=timeout)
             conn.request(method, target, body=body, headers=headers)
             resp = conn.getresponse()
             data = resp.read()
@@ -2685,6 +2686,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.model_gallery()
         if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
             return self.proxy_coop_io("GET")
+        if url.path == "/coop-leaderboard":
+            # Torchworn verified daily/weekly boards (shattered-dungeon/server/leaderboard.ts)
+            return self.proxy_coop_io("GET", target="/leaderboard" + ("?" + url.query if url.query else ""))
         if url.path == "/botwatch" or url.path.startswith("/botwatch/"):
             return self.proxy_botwatch("GET")
         if url.path in self.EDITOR_FILES and not self.editor_ok():
@@ -2848,6 +2852,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
             return self.proxy_coop_io("POST")
+        if url.path == "/coop-leaderboard":
+            # a ranked run's recorded calls: replayed on the co-op server, which can take a while for a long run
+            return self.proxy_coop_io("POST", target="/leaderboard", max_body=8 * 1024 * 1024, timeout=120)
         if url.path.startswith("/botwatch/"):
             return self.proxy_botwatch("POST")
         routes = {"/api/create": create_room, "/api/join": join_room, "/api/join-public": lambda body: join_room(body, public_only=True), "/api/action": do_action, "/api/input": realtime_input,

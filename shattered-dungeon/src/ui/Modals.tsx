@@ -2070,6 +2070,8 @@ export const HeroSelectModal: React.FC<{
     seed?: string
   ) => void;
   onStartDaily?: (cls: HeroClass) => void;
+  /** Content expansion §11: this week's shared, verified expedition. */
+  onStartWeekly?: (cls: HeroClass) => void;
   /** Co-op: only switch class (the run's settings belong to the room). */
   classOnly?: boolean;
   onClose: () => void;
@@ -2082,6 +2084,7 @@ export const HeroSelectModal: React.FC<{
   achievements = [],
   onSelect,
   onStartDaily,
+  onStartWeekly,
   classOnly = false,
   onClose,
 }) => {
@@ -2318,6 +2321,18 @@ export const HeroSelectModal: React.FC<{
                 }}
               >
                 📅 Daily
+              </button>
+            )}
+            {!classOnly && onStartWeekly && (
+              <button
+                className="spd-btn"
+                title="Weekly Expedition: one shared seed all week, normal difficulty, no Hearth unlocks; verified board"
+                onClick={() => {
+                  onStartWeekly(picked);
+                  onClose();
+                }}
+              >
+                🗓️ Weekly
               </button>
             )}
             <button className="spd-btn spd-btn-accent" data-testid="start-run" onClick={start} autoFocus>

@@ -1,3 +1,6 @@
+import { RankedPanel, armRanked } from './RankedPanel';
+import { rankedBoardForSeed, weeklySeed } from '../core/rankedRun';
+import { expeditionSummary } from '../core/expeditionSummary';
 import { runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows, foldRepeats } from './logView';
 import { HUNGER_LABEL, hungerStage } from '../core/hunger';
@@ -1199,6 +1202,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ? { seed, difficulty, heroClass, maxDepth: 25, bossRush: true }
       : { seed, difficulty, heroClass, maxDepth: maxDepth === 10 || maxDepth === 15 ? maxDepth : 25, ...hearthConfig(heroClass, seed.startsWith('DAILY-')) };
     const engine = new GameEngine(cfg);
+    armRanked(engine);
     engineRef.current = engine;
     reportedFinishRef.current = false;
 
@@ -1241,7 +1245,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (saved.config?.seed !== undefined && saved.status !== 'playing') return;
       try {
         const { visualTerrainMemory, visualCamera, ...gameState } = saved as GameState & { visualTerrainMemory?: unknown; visualCamera?: unknown };
-        restore(GameEngine.fromState(gameState), visualTerrainMemory, visualCamera);
+        const restoredEngine = GameEngine.fromState(gameState);
+        armRanked(restoredEngine);
+        restore(restoredEngine, visualTerrainMemory, visualCamera);
         return;
       } catch (err) {
         console.warn('[shattered] saved run could not be restored', err);
@@ -1253,6 +1259,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         try {
           const { visualTerrainMemory: _visualTerrainMemory, visualCamera: _visualCamera, ...gameState } = previous as GameState & { visualTerrainMemory?: unknown; visualCamera?: unknown };
           recovery = GameEngine.fromState(gameState);
+          armRanked(recovery);
         } catch {
           // Treat a damaged backup as unavailable.
         }
@@ -2453,6 +2460,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!forcedSeed) {
       fresh.applyMetaPerks(achievements);
     }
+    armRanked(fresh);
     lastSavedRef.current = null;
     setSaveFailed(false);
     engineRef.current = fresh;
@@ -4366,7 +4374,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           ascensionLevel={state?.config.ascensionLevel ?? 0}
           maxDepth={state?.config.maxDepth ?? maxDepth}
           achievements={achievements}
-          onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed())) : undefined}
+          onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed(), 'normal', 0, 25, false, false)) : undefined}
+          onStartWeekly={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], weeklySeed(), 'normal', 0, 25, false, false)) : undefined}
           classOnly={Boolean(coopState)}
           onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush, customSeed) => {
             if (coopState) {
@@ -4936,6 +4945,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             </div>
 
             {(() => {
+              const exp = expeditionSummary(state);
+              if (!exp.highlights.length && !exp.epilogue) return null;
+              return (
+                <div className="spd-summary-section" data-testid="expedition-highlights" style={{ marginTop: 10 }}>
+                  {exp.epilogue && <p className="spd-summary-cause" style={{ fontStyle: 'italic' }}>{exp.epilogue}</p>}
+                  {exp.highlights.length > 0 && (
+                    <>
+                      <h3>Expedition highlights</h3>
+                      <ul className="spd-highlight-list" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {exp.highlights.map((h, i) => (
+                          <li key={i}><span aria-hidden="true">{h.icon}</span> {h.text}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {(() => {
               const hits = damageBreakdown(state);
               const floors = floorTimeline(state);
               const tactics = state.runStats?.tacticalHits;
@@ -4996,6 +5025,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </div>
               );
             })()}
+
+            {!coopState && rankedBoardForSeed(state.config.seed) && <RankedPanel engine={eng} serverUrl={coopServerUrl} />}
 
             {state.config.endless && (
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
