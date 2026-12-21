@@ -339,8 +339,11 @@ export function resolveHeroAttack(
   }
 
   // Enemy damage reduction (+ a crab's shell, round 2)
+  // TODO #8: a sundered foe has no armour plates left, and every blow bites 20% deeper
+  const sundered = !opts.pvp && !opts.noGraze && hasStatus(enemy.statuses, 'sundered'); // PvE only: matches and PvP keep their tuning
   const shell = getStatus(enemy.statuses, 'barkskin');
-  const enemyDr = enemy.dr + (shell ? Math.round(shell.power) : 0);
+  const enemyDr = sundered ? 0 : enemy.dr + (shell ? Math.round(shell.power) : 0);
+  if (sundered) raw = Math.round(raw * 1.2);
   const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
   // round 2 relics: Glass Lantern, Bloodied Crown, Opening Gambit
   raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched));
@@ -393,6 +396,8 @@ export function resolveHeroAttack(
   }
 
   let note: string | undefined;
+  // TODO #8: a mace's blunt blow that lands sunders the foe's armour plates for the next few turns
+  if (!opts.thrownItem && !opts.pvp && !opts.noGraze && weaponFamily(hero.equipment.weapon) === 'mace') applyStatus(enemy.statuses, 'sundered', 3, 1, hero.equipment.weapon?.name ?? 'mace');
   let vampiricHeal = 0;
   let shockArc = false;
   if (graze) {

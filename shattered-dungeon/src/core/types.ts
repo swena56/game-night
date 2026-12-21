@@ -150,6 +150,8 @@ export interface NpcQuest {
 
 export type StatusKind =
   | 'poison'
+  /** TODO #8: armour plates stripped by a blunt blow: no damage reduction, and blows bite 20% deeper */
+  | 'sundered'
   | 'burning'
   | 'bleeding'
   | 'paralysis'

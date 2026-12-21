@@ -13,7 +13,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **5. Oil-slick & grease elemental chain** — Introduce flammable oil puddles (from shattered barrels or flask throws) that slow movement and ignite into a spreading blaze when touched by fire or sparks.
 - [x] **6. Steam & mist line-of-sight clouds** — When fire or lava meets water, spawn a 3-turn steam cloud that blocks ranged targeting and grants stealth/evasion inside it.
 - [x] **7. Momentum & charge attacks** — Reward moving 2+ tiles in a straight line before a melee strike with a "Lunge" bonus (extra pierce or knockback) for spears and polearms.
-- [ ] **8. Weak-point & armor-break statuses** — Add a "Sundered" debuff from blunt/acid hits that temporarily strips enemy armor plates, visibly exposing high-damage crits.
+- [x] **8. Weak-point & armor-break statuses** — Add a "Sundered" debuff from blunt/acid hits that temporarily strips enemy armor plates, visibly exposing high-damage crits.
 - [ ] **9. Grappling & pull abilities** — Give chains, whips, or hooks the ability to yank ranged foes out of cover or pull allies out of lethal hazard tiles.
 - [x] **10. Overkill & cleave momentum** — When a melee strike kills a weakened foe with excess damage, allow heavy sweeping weapons to carry a fraction of that damage onto an adjacent enemy.
 
