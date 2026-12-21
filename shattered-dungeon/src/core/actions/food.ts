@@ -2,6 +2,7 @@ import { talentRank } from '../content';
 import { hasRelic, relicHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { addFuel, OIL_FLASK } from '../light';
+import { pourColouredOil } from '../oils';
 import { foodTalents, oilTalents } from '../talentPaths';
 import { feed, foodFill } from '../hunger';
 import type { EventBus } from '../events';
@@ -16,6 +17,9 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
   const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin * blessed.mult);
   const got = addFuel(hero, amount);
   log(got > 0 ? `🔥 You top up your torch with ${item.name} (+${Math.round(got)} oil).` : `You pour ${item.name} into an already full torch.`, 'positive');
+  // TODO #11: a coloured oil also starts its own effect
+  const colour = pourColouredOil(hero, item.templateId);
+  if (colour) log(colour, 'positive');
   if (blessed.heal > 0 && hero.hp < hero.maxHp) {
     hero.hp = Math.min(hero.maxHp, hero.hp + blessed.heal);
     log(`✨ The blessed oil mends you (+${blessed.heal} HP).`, 'positive');

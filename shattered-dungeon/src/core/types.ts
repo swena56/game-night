@@ -693,6 +693,8 @@ export interface Hero {
   maxShield: number;
   /** TODO #2: a shield-bearer waited this turn (holding the shield up); cleared by moving, attacking or using an item. */
   shieldUp?: boolean;
+  /** TODO #11: turns left on each coloured torch oil (Brimstone reveals traps and doors, Frost-Wick chills undead, Lumen widens sight). */
+  oilTurns?: { brimstone?: number; frost?: number; lumen?: number };
   /** TODO #7: straight steps taken in one direction (momentum for a spear lunge); reset by any non-move action. */
   momentum?: number;
   momentumDir?: { dx: number; dy: number };

@@ -63,7 +63,13 @@ export function effectiveStance(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchSta
 }
 
 /** Sight radius for this hero, from its base view distance. */
-export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, baseView: number): number {
+export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Partial<Pick<Hero, 'oilTurns'>> & Talented, baseView: number): number {
+  // TODO #11: Lumen oil throws the light two tiles farther while it lasts
+  const lumen = (h.oilTurns?.lumen ?? 0) > 0 ? 2 : 0;
+  return torchViewRadiusBase(h, baseView) + lumen;
+}
+
+function torchViewRadiusBase(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, baseView: number): number {
   const st = effectiveStance(h);
   // phase 3: Starlit / Gloomborn see a little in the dark; Keen Nose loses nothing on low
   if (st === 'doused') return Math.min(baseView, has(h, 'mage_starlit') || has(h, 'ks_gloomborn') ? 3 : DOUSED_VIEW);

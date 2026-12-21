@@ -19,6 +19,7 @@ import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, 
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
+import { tickColouredOils } from './oils';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -4805,6 +4806,7 @@ export class GameEngine {
     const burnMult = asc >= 2 && this.state.turn % 7 === 0 ? 2 : 1;
     const fuelBefore = hero.torchFuel ?? 0;
     const warn = burnTorch(hero, burnMult);
+    tickColouredOils(hero, floor, (text, tone) => this.addLog(text, tone)); // TODO #11
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {

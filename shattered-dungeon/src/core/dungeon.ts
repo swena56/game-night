@@ -1481,6 +1481,12 @@ function generateStandardFloor(
   // Guaranteed regional progression loot: a flask of lamp oil per floor keeps the torch going (phase 2: was a ration)
   const foodPos = pickGroundTile();
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('oil_flask', allocId()) });
+  // TODO #11: one floor in six also has a rare coloured oil beside the lamp oil (from the seed, so the layout's rng is untouched)
+  if (depth > 1 && hashSeed(`${floorSeed}|coloured-oil|${depth}`) % 6 === 0) {
+    const kind = (['oil_brimstone', 'oil_frostwick', 'oil_lumen'] as const)[hashSeed(`${floorSeed}|oil-kind`) % 3];
+    const colourPos = pickGroundTile();
+    groundItems.push({ x: colourPos.x, y: colourPos.y, item: createItemFromTemplate(kind, allocId()) });
+  }
   // ...and food keeps hunger in check (core/hunger.ts): a ration every other floor, a strip of jerky on the rest
   if (depth > 1) {
     const rPos = pickGroundTile();
