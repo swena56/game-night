@@ -20,7 +20,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 ## 2. Darkness, Torch & Atmosphere Systems
 
 - [x] **11. Colored & alchemical torch fuels** — Add rare torch oils (e.g., *Brimstone Oil* that reveals invisible stalkers, *Frost-Wick* that slows adjacent undead, *Lumen Oil* with wider vision).
-- [ ] **12. Wind drafts & flickering corridors** — Add occasional subterranean wind gusts in cavern/cistern hallways that temporarily dim torch radius by 1 tile and extinguish unshielded wall sconces.
+- [x] **12. Wind drafts & flickering corridors** — Add occasional subterranean wind gusts in cavern/cistern hallways that temporarily dim torch radius by 1 tile and extinguish unshielded wall sconces.
 - [x] **13. Torch-throw distraction & illumination** — Let players toss a lit flare or spare torch onto a distant tile to illuminate a dark choke point for 8 turns, luring light-drawn foes or exposing stalkers.
 - [x] **14. Shadow-meld stealth in Doused stance** — Make the Doused torch stance grant a true stealth radius against distant enemies when standing in unlit tiles, enabling ambush builds.
 - [ ] **15. Phosphorescent & bioluminescent flora** — Add glowing cave fungi and crystal clusters that softly illuminate 1–2 tiles; stepping on puff-shrooms releases light-dimming spores.

@@ -63,10 +63,12 @@ export function effectiveStance(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchSta
 }
 
 /** Sight radius for this hero, from its base view distance. */
-export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Partial<Pick<Hero, 'oilTurns'>> & Talented, baseView: number): number {
+export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Partial<Pick<Hero, 'oilTurns' | 'gusting'>> & Talented, baseView: number): number {
   // TODO #11: Lumen oil throws the light two tiles farther while it lasts
   const lumen = (h.oilTurns?.lumen ?? 0) > 0 ? 2 : 0;
-  return torchViewRadiusBase(h, baseView) + lumen;
+  // TODO #12: a wind gust blows the flame in, a tile shorter
+  const gust = h.gusting ? 1 : 0;
+  return Math.max(1, torchViewRadiusBase(h, baseView) + lumen - gust);
 }
 
 function torchViewRadiusBase(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, baseView: number): number {
