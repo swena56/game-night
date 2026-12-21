@@ -23,6 +23,7 @@ import { tickColouredOils } from './oils';
 import { tickWind } from './wind';
 import { burstPuffShroom, lightFlora } from './flora';
 import { igniteSconcesAlong } from './sconceFire';
+import { tickBlackout } from './blackout';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -4818,6 +4819,7 @@ export class GameEngine {
     tickColouredOils(hero, floor, (text, tone) => this.addLog(text, tone)); // TODO #11
     tickWind(hero, floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #12
     if ((hero.sporeTurns ?? 0) > 0) hero.sporeTurns = (hero.sporeTurns ?? 0) - 1; // TODO #15
+    tickBlackout(floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #18
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {

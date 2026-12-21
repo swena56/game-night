@@ -2377,6 +2377,9 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
 }
 
 export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];
+/** TODO #18: the blackout twist: from this depth, and about one calm floor in twelve without another modifier. */
+export const BLACKOUT_MIN_DEPTH = 3;
+export const BLACKOUT_ODDS = 1 / 12;
 
 /**
  * Gameplay depth phase 4: a floor's twist, decided from its seed alone (its own RNG, not the layout's), so the stairs
@@ -2387,7 +2390,11 @@ export function rollFloorModifier(floorSeed: number, depth: number, perilous: bo
   const prng = new SeededRNG((floorSeed ^ 0x7f4a11d) >>> 0);
   const calmRoll = prng.next();
   const calm = depth >= 2 && calmRoll < 0.45 ? FLOOR_MODIFIERS[prng.int(0, FLOOR_MODIFIERS.length - 1)] : undefined;
-  if (!perilous) return calm;
+  if (!perilous) {
+    // TODO #18: a rare blackout on a calm floor that drew no modifier (its own draw, so the others are unchanged)
+    if (!calm && depth >= BLACKOUT_MIN_DEPTH && prng.next() < BLACKOUT_ODDS) return 'blackout';
+    return calm;
+  }
   const pool = FLOOR_MODIFIERS.filter((m) => m !== calm);
   return pool[prng.int(0, pool.length - 1)];
 }

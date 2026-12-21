@@ -310,7 +310,8 @@ export type EnemyKind =
 
 export type AIRole = 'bruiser' | 'pack' | 'ranged' | 'skirmisher' | 'coward' | 'boss';
 
-export type FloorModifier = 'flooded' | 'darkness' | 'swarm' | 'treasure' | 'haunted';
+/** TODO #18: 'blackout' is rare and rolled apart from the main pool (see rollFloorModifier). */
+export type FloorModifier = 'flooded' | 'darkness' | 'swarm' | 'treasure' | 'haunted' | 'blackout';
 
 export interface LevelUpChoice {
   talentId: string;

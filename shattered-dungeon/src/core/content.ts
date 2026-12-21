@@ -2467,6 +2467,13 @@ export const FLOOR_MODIFIER_META: Record<FloorModifier, { name: string; icon: st
     desc: 'Restless elite spirits haunt the chambers.',
     rewardHint: 'Guaranteed enchanted gear or Scroll of Remove Curse.',
   },
+  blackout: {
+    name: 'Blackout',
+    icon: '🌑',
+    color: '#64748b',
+    desc: 'The braziers gutter out for spells of time: only your own torch holds the dark back.',
+    rewardHint: 'A little more loot for those who fight in the dark.',
+  },
 };
 
 /** Enemy ids from before the originality pass (polish plan phase 4), mapped to the names players know. */
