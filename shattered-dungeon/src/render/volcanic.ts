@@ -82,7 +82,7 @@ const NOISE_GLSL = /* glsl */ `
       float d = dot(r, r);
       if (d < f1) { f2 = f1; f1 = d; id = i + g; } else if (d < f2) { f2 = d; }
     }
-    return vec2(sqrt(f2) - sqrt(f1), lvHash(id));
+    return vec2(sqrt(max(f2, 0.0)) - sqrt(max(f1, 0.0)), lvHash(id));
   }
   vec3 lvRamp(float x) {
     vec3 c = mix(vec3(0.0), vec3(0.24, 0.035, 0.01), smoothstep(0.03, 0.24, x));

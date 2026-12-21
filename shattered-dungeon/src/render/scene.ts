@@ -359,6 +359,7 @@ function addCrystalSeams(mat: THREE.MeshStandardMaterial, seams: THREE.Texture):
       .replace(
         '#include <aomap_fragment>',
         `#include <aomap_fragment>
+#ifdef USE_MAP
 {
   float sh = fract(sin(dot(vSeamCell, vec2(12.9898, 78.233))) * 43758.5453);
   if (sh < 0.34) {
@@ -373,7 +374,8 @@ function addCrystalSeams(mat: THREE.MeshStandardMaterial, seams: THREE.Texture):
     reflectedLight.directSpecular *= 1.0 - cut * 0.6;
     totalEmissiveRadiance += seam * clamp(lit * 6.0, 0.0, 1.0) * uSeamPulse;
   }
-}`
+}
+#endif`
       );
   };
   mat.customProgramCacheKey = () => 'crystal-seams';
@@ -5866,15 +5868,32 @@ export class DungeonRenderer {
     this.contextLost = false;
     this.gpuTimer = this.renderer.capabilities.isWebGL2 ? new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext) : null;
     window.clearTimeout(this.contextLostTimer);
-    // re-upload everything: canvas textures, then the floor and props from the engine state
+    // re-upload all material maps and scene data textures, then rebuild composer FBOs and floor
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       const mats = Array.isArray(m) ? m : m ? [m] : [];
       for (const mat of mats) {
-        const map = (mat as THREE.MeshStandardMaterial).map;
-        if (map) map.needsUpdate = true;
+        const std = mat as THREE.MeshStandardMaterial;
+        for (const tex of [std.map, std.normalMap, std.emissiveMap, std.roughnessMap, std.metalnessMap, std.alphaMap, std.aoMap, std.bumpMap]) {
+          if (tex) tex.needsUpdate = true;
+        }
       }
     });
+    if (this.tileLight) this.tileLight.texture.needsUpdate = true;
+    if (this.lavaMask) this.lavaMask.texture.needsUpdate = true;
+    if (this.wallOcclusion) this.wallOcclusion.texture.needsUpdate = true;
+    if (this.shoreTex) this.shoreTex.needsUpdate = true;
+    if (this.mistTex) this.mistTex.needsUpdate = true;
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const samples = this.composerTarget.samples;
+    this.bloomPass.dispose();
+    this.outputPass.dispose();
+    this.composer.dispose();
+    this.composerTarget = new THREE.WebGLRenderTarget(w, h, { samples });
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.24, 0.88);
+    this.composer = this.buildComposer(this.composerTarget);
+    this.handleResize();
     this.builtDepth = -1;
     this.rebuildFloor();
     this.poke();

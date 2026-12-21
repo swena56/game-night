@@ -76,11 +76,16 @@ export function createWaterMaterial(
           for (int n = 0; n < 4; n++) {
             float tt = t * (1.0 - 3.5 / float(n + 1));
             i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-            c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
+            float sx = sin(i.x + tt);
+            float cy = cos(i.y + tt);
+            sx = (sx >= 0.0 ? 1.0 : -1.0) * max(abs(sx), 1e-4);
+            cy = (cy >= 0.0 ? 1.0 : -1.0) * max(abs(cy), 1e-4);
+            float len = max(length(vec2(p.x / (sx / 0.005), p.y / (cy / 0.005))), 1e-4);
+            c += 1.0 / len;
           }
           c /= 4.0;
-          c = 1.17 - pow(c, 1.4);
-          return clamp(pow(abs(c), 8.0), 0.0, 2.0);
+          c = 1.17 - pow(max(c, 0.0001), 1.4);
+          return clamp(pow(max(abs(c), 0.0001), 8.0), 0.0, 2.0);
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float waterDepth = texture2D(uTileLight, vTileUv).a;
@@ -119,7 +124,7 @@ export function createWaterMaterial(
         reflectedLight.directSpecular *= 0.18;
         // Fresnel sheen: cool cavern ambient plus the warm light already known on this tile, gated by visibility.
         float waterFacing = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-        float waterFresnel = 0.02 + 0.98 * pow(1.0 - waterFacing, 5.0);
+        float waterFresnel = 0.02 + 0.98 * pow(max(0.0001, 1.0 - waterFacing), 5.0);
         vec3 waterKnownLight = texture2D(uTileLight, vTileUv).rgb * 2.0;
         reflectedLight.indirectSpecular += (vec3(0.05, 0.065, 0.075) + waterKnownLight * vec3(0.10, 0.08, 0.06)) * waterFresnel * waterKnownLight * uWaterReflection;`);
   };

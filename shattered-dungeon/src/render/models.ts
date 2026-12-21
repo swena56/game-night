@@ -272,7 +272,7 @@ function installShade(mat: THREE.MeshStandardMaterial, opts: ShadeOpts): void {
           `#include <emissivemap_fragment>
         float rimNdotV = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
         float rimUp = smoothstep(-0.35, 0.72, normal.y);
-        float rimEdge = pow(1.0 - rimNdotV, 2.5) * (0.35 + 0.65 * rimUp);
+        float rimEdge = pow(max(0.0001, 1.0 - rimNdotV), 2.5) * (0.35 + 0.65 * rimUp);
         totalEmissiveRadiance += uRimColor * rimEdge * uRimStrength;`
         );
     }
@@ -1000,9 +1000,10 @@ export function createHeroModel(
         varying vec3 vViewPos;
         varying vec3 vLocal;
         void main() {
-          float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPos))), 3.6);
+          float fresnel = pow(max(0.0001, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPos)))), 3.6);
           // a few thin runic threads drifting upward rather than a glassy bubble
-          float bands = 0.35 + 0.65 * smoothstep(0.82, 1.0, sin(vLocal.y * 30.0 - uTime * 1.2 + atan(vLocal.x, vLocal.z) * 3.0));
+          float az = (abs(vLocal.x) + abs(vLocal.z)) > 1e-4 ? atan(vLocal.x, vLocal.z) : 0.0;
+          float bands = 0.35 + 0.65 * smoothstep(0.82, 1.0, sin(vLocal.y * 30.0 - uTime * 1.2 + az * 3.0));
           float foot = smoothstep(-0.45, -0.05, vLocal.y);
           float pulse = 0.92 + 0.08 * sin(uTime * 1.8);
           float alpha = fresnel * (0.16 + uFlare * 0.5) * bands * foot * pulse * uFade;
