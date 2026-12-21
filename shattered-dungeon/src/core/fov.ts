@@ -15,6 +15,11 @@ export function isOpaque(tile: TileType): boolean {
   );
 }
 
+/** True when a tile cell blocks sight (opaque terrain or an active steam/mist cloud). */
+export function isTileOpaque(cell: TileCell): boolean {
+  return isOpaque(cell.type) || (cell.steam ?? 0) > 0;
+}
+
 export function isPassable(tile: TileType, levitating = false): boolean {
   if (
     tile === TileType.Void ||
@@ -107,7 +112,7 @@ export function computeFOV(
  * The tiles a point at (originX, originY) can see within `radius`, by the same rules as vision, without touching the
  * floor's visible/explored flags. The renderer uses it to keep light from passing through walls (#2584).
  */
-export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean = (cell) => isOpaque(cell.type)): Set<number> {
+export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean = (cell) => isTileOpaque(cell)): Set<number> {
   const visible = new Set<number>();
   const r2 = radius * radius;
 
@@ -217,9 +222,15 @@ export function hasLineOfSight(
 ): boolean {
   if (Math.hypot(x1 - x0, y1 - y0) > maxRange) return false;
   const pts = bresenhamLine(x0, y0, x1, y1);
+  // Steam clouds on either endpoint block ranged targeting (distance >= 2) while leaving adjacent melee open.
+  if (pts.length > 2) {
+    const start = getTile(floor, pts[0].x, pts[0].y);
+    const end = getTile(floor, pts[pts.length - 1].x, pts[pts.length - 1].y);
+    if ((start?.steam ?? 0) > 0 || (end?.steam ?? 0) > 0) return false;
+  }
   for (let i = 1; i < pts.length - 1; i++) {
     const cell = getTile(floor, pts[i].x, pts[i].y);
-    if (!cell || isOpaque(cell.type)) return false;
+    if (!cell || isTileOpaque(cell)) return false;
   }
   return true;
 }

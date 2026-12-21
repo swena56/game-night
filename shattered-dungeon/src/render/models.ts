@@ -1762,6 +1762,96 @@ export function createPoisonCloudMesh(seed = 0, density = 3, lethal = false): TH
   return g;
 }
 
+
+/**
+ * Billowing white/pale-blue steam mist cloud when fire or lava meets water.
+ */
+export function createSteamCloudMesh(seed = 0, turns = 3): THREE.Group {
+  const g = new THREE.Group();
+  const tex = getPoisonMistTexture();
+  for (let i = 0; i < 3; i++) {
+    const a = seed * 1.61 + i * 2.1;
+    const ox = Math.sin(a) * 0.32;
+    const oz = Math.cos(a * 1.2) * 0.32;
+    const oy = 0.42 + i * 0.18 + Math.sin(a * 0.8) * 0.06;
+    const scale = 1.15 + (i % 2) * 0.25 + Math.abs(Math.cos(a)) * 0.15;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: Math.min(0.58, 0.2 + turns * 0.12),
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(ox, oy, oz);
+    sp.scale.set(scale, scale, 1);
+    sp.userData.puffBaseY = oy;
+    sp.userData.puffBaseScale = scale;
+    sp.userData.puffPhase = seed + i * 1.7;
+    g.add(sp);
+  }
+  g.userData.poisonSwirl = seed;
+  return g;
+}
+
+
+/** Dark glossy oil slick puddle for oiled floor tiles. */
+export function createOilSlickMesh(seed = 0, turns = 10): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x1c1917,
+    emissive: 0x292524,
+    emissiveIntensity: 0.22,
+    roughness: 0.1,
+    metalness: 0.45,
+    transparent: true,
+    opacity: Math.min(0.86, 0.42 + turns * 0.05),
+    depthWrite: false,
+  });
+  const mainRadius = 0.36 + (Math.abs(Math.sin(seed * 1.37)) * 0.08);
+  const mainGeo = new THREE.CircleGeometry(mainRadius, 12);
+  mainGeo.rotateX(-Math.PI / 2);
+  const main = new THREE.Mesh(mainGeo, mat);
+  main.position.y = 0.024;
+  g.add(main);
+  for (let i = 0; i < 2; i++) {
+    const a = seed * 2.3 + i * 2.5;
+    const r = 0.14 + i * 0.04;
+    const subGeo = new THREE.CircleGeometry(r, 9);
+    subGeo.rotateX(-Math.PI / 2);
+    const sub = new THREE.Mesh(subGeo, mat);
+    sub.position.set(Math.cos(a) * 0.24, 0.025 + i * 0.001, Math.sin(a) * 0.24);
+    g.add(sub);
+  }
+  return g;
+}
+
+/** Burning tossed flare / spare torch illuminating a dark choke point. */
+export function createFlareMesh(seed = 0, turns = 8): THREE.Group {
+  const g = new THREE.Group();
+  const stick = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.045, 0.34, 6),
+    new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
+  );
+  stick.rotation.z = 0.65;
+  stick.rotation.y = seed * 1.1;
+  stick.position.y = 0.07;
+  g.add(stick);
+
+  const ember = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 8, 6),
+    new THREE.MeshBasicMaterial({ color: turns <= 2 ? 0xf97316 : 0xfef08a })
+  );
+  ember.position.set(0.08, 0.14, 0);
+  g.add(ember);
+
+  const glow = new THREE.PointLight(0xfb923c, Math.min(2.2, 0.8 + turns * 0.18), 5.5, 1.5);
+  glow.position.set(0, 0.45, 0);
+  g.add(glow);
+  return g;
+}
+
+
 /** Stone colours and trim for each region's staircase (phase 7: stairs match the region they stand in). */
 const STAIR_STYLE: Record<RegionId, { riser: number; tread: number; worn: number; frame: number; trim: number; trimMetal: number; rough: number }> = {
   sewers: { riser: 0x4b565e, tread: 0x6c7780, worn: 0x87929a, frame: 0x3f4a51, trim: 0x4d825a, trimMetal: 0, rough: 0.8 },
@@ -1951,6 +2041,7 @@ export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): 
   mergeStaticParts(g);
   return g;
 }
+
 
 /**
  * Treasure chest floor prop (chestModel.ts). A dormant mimic is the same chest exactly; an opened mimic shows the
@@ -2530,6 +2621,7 @@ export function createPressurePlateMesh(): THREE.Group {
   return g;
 }
 
+
 export function createPushBlockMesh(): THREE.Group {
   const g = new THREE.Group();
   const stoneMat = sharedMat('prop_push_stone', () => new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82, metalness: 0.15 }));
@@ -2617,6 +2709,7 @@ export function createBridgeMesh(): THREE.Group {
   return g;
 }
 
+
 export function createVaultGateMesh(): THREE.Group {
   const g = new THREE.Group();
   const barMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.3 });
@@ -2689,6 +2782,7 @@ export function createRuneSealMesh(): THREE.Group {
 
   return g;
 }
+
 
 /**
  * Distinct 3D environmental hazard models for discovered traps:
@@ -2811,3 +2905,4 @@ export function createTrapMesh(kind?: string): THREE.Group {
   g.add(outerRing, innerSigil);
   return g;
 }
+

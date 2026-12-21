@@ -335,6 +335,14 @@ export const STORY_SCENES: readonly StoryDef[] = [
     props: [{ k: 'shoes', at: 'wall' }, { k: 'shoes', at: { near: 0, d: 1 } }, { k: 'shoes', at: { near: 0, d: 1 } }, { k: 'pack', at: { near: 0, d: 2 } }],
     line: 'Shoes stand in a neat row along the wall, filled with ash.',
     reward: { chance: 0.35, pool: ['potion_purification', 'potion_frost'], on: 3 } },
+  { id: 'petition_line', entry: 'petition_line', regions: ['metropolis'],
+    props: [{ k: 'desk', at: 'wall', face: 'in' }, { k: 'chair_turned', at: { near: 0, d: 1 }, face: 'out' }, { k: 'shoes', at: { near: 0, d: 1 } }, { k: 'page', at: { near: 0, d: 0 } }],
+    line: "A clerk's desk and a row of shoes left in queue. The ledger is open to the night the lamps went out.",
+    reward: { chance: 0.35, pool: ['scroll_identify', 'scroll_magic_mapping', 'gold'], on: 0 } },
+  { id: 'gilded_oath', entry: 'gilded_oath', regions: ['metropolis'],
+    props: [{ k: 'shrine_broken', at: 'center' }, { k: 'goblet', at: { near: 0, d: 1 } }, { k: 'candle_out', at: { near: 0, d: 1 } }, { k: 'skeleton_kneel', at: { near: 0, d: 1 }, face: 'near' }],
+    line: 'A courtly plinth cracked down the middle, a tipped goblet and a kneeling figure before it.',
+    reward: { chance: 0.35, pool: ['potion_shielding', 'potion_purification', 'gold'], on: 1 } },
 ];
 
 /** First scene on a floor, and a second one. */
@@ -353,7 +361,11 @@ export function placeStoryScenes(floor: DungeonFloor, floorSeed: number, allocId
     const left = pool.filter((s) => !out.some((o) => o.id === s.id));
     if (left.length === 0) break;
     const def = rng.pick(left);
-    const rooms = rng.shuffle(usableRooms(floor).filter((r) => !usedRooms.has(r.id) && r.w >= 4 && r.h >= 4));
+    const plainRooms = usableRooms(floor).filter((r) => !usedRooms.has(r.id) && r.w >= 4 && r.h >= 4);
+    const fallbackRooms = usableRooms(floor, true).filter(
+      (r) => !usedRooms.has(r.id) && r.w >= 4 && r.h >= 4 && !plainRooms.some((p) => p.id === r.id)
+    );
+    const rooms = [...rng.shuffle(plainRooms), ...rng.shuffle(fallbackRooms)];
     for (const r of rooms) {
       const placed = arrange(floor, r, def, occupied, rng);
       if (!placed) continue;

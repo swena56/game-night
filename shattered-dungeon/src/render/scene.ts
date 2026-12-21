@@ -105,6 +105,9 @@ import {
   createIronBarsMesh,
   createLeverMesh,
   createPoisonCloudMesh,
+  createSteamCloudMesh,
+  createOilSlickMesh,
+  createFlareMesh,
   createPressurePlateMesh,
   createPushBlockMesh,
   createPylonMesh,
@@ -2328,6 +2331,17 @@ export class DungeonRenderer {
         this.spawnShockwaveRing(ev.x, ev.y, 0xf59e0b, 0.65);
         this.spawnBurst(ev.x, 0.6, ev.y, 0xf59e0b, 24);
         this.triggerImpact(0.85, 0.08);
+        break;
+      }
+      case 'shadow_glimpse': {
+        if (this.reduceMotion) break;
+        const silhouetteGeo = new THREE.CapsuleGeometry(0.18, 0.72, 4, 8);
+        const silhouetteMat = new THREE.MeshBasicMaterial({ color: 0x09090f, transparent: true, opacity: 0.65, depthWrite: false });
+        const fig = new THREE.Mesh(silhouetteGeo, silhouetteMat);
+        fig.position.set(ev.x, 0.58, ev.y);
+        fig.userData.effectPoint = [ev.x, ev.y];
+        this.fxGroup.add(fig);
+        this.transientFx.push({ mesh: fig, age: 0, life: 0.85, kind: 'ring' });
         break;
       }
       case 'region_enter': {
@@ -5014,6 +5028,30 @@ export class DungeonRenderer {
             const cloud = createPoisonCloudMesh(x * 7 + y, cell.toxicGas, lethal);
             cloud.position.set(x, 0, y);
             return cloud;
+          });
+        }
+        if (cell.visible && (cell.steam ?? 0) > 0) {
+          const steamTurns = cell.steam ?? 0;
+          this.placeProp(`steam:${at}`, `${steamTurns}`, () => {
+            const cloud = createSteamCloudMesh(x * 11 + y, steamTurns);
+            cloud.position.set(x, 0, y);
+            return cloud;
+          });
+        }
+        if (cell.visible && (cell.oil ?? 0) > 0) {
+          const oilTurns = cell.oil ?? 0;
+          this.placeProp(`oil:${at}`, `${oilTurns}`, () => {
+            const slick = createOilSlickMesh(x * 13 + y, oilTurns);
+            slick.position.set(x, 0, y);
+            return slick;
+          });
+        }
+        const flare = floor.flares?.find((f) => f.x === x && f.y === y && f.turns > 0);
+        if (cell.visible && flare) {
+          this.placeProp(`flare:${at}`, `${flare.turns}`, () => {
+            const mesh = createFlareMesh(x * 17 + y, flare.turns);
+            mesh.position.set(x, 0, y);
+            return mesh;
           });
         }
         // Subtle Secret Room Hints (#2564): weathered mortar crack + faint air draft near hidden doors

@@ -77,18 +77,18 @@ import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, isLit, lightSconce, placeFlare, computeTorchFOV, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { buildTestMapFloor } from './testMap';
-import { conductShock, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
-import { hearOmen } from './darkOmens';
+import { conductShock, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
+import { hearOmen, tickDread } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
-import { computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
+import { cleaveRatio, computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -101,6 +101,7 @@ import {
 } from './environment';
 import { getEnemyIntent, getEnemyIntentLabel, isShieldFacing, isWarded, propagateNoise, runEnemyTurn } from './ai';
 import { crackShell, foeMoveInfo } from './enemyMoves';
+import { breakSwarmMorale } from './foeTactics';
 
 export const SAVE_VERSION = 1;
 const MAX_LOG_ENTRIES = 120;
@@ -676,6 +677,36 @@ export class GameEngine {
     const next = nextStance(this.state.hero.torchStance ?? 'bright');
     this.setTorchStance(next);
     return next;
+  }
+
+  /**
+   * Toss a burning flare onto a visible passable tile within range 7, spending 30 torch oil
+   * to illuminate a 3-tile radius for 8 turns, reveal hidden traps/doors, and lure/scatter foes.
+   */
+  public tossFlare(tx: number, ty: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    if (torchFuel(hero) < FLARE_OIL_COST) {
+      this.addLog(`You need at least ${FLARE_OIL_COST} torch oil to toss a flare.`, 'danger');
+      return false;
+    }
+    const cell = getTile(floor, tx, ty);
+    if (!cell || isSolid(cell.type) || chebyshev(hero.x, hero.y, tx, ty) > 7 || !hasLineOfSight(floor, hero.x, hero.y, tx, ty, 7)) {
+      this.addLog('You cannot toss a flare there.', 'info');
+      return false;
+    }
+    addFuel(hero, -FLARE_OIL_COST);
+    const { revealed, lured } = placeFlare(floor, tx, ty, FLARE_TURNS, this.events);
+    this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: tx, toY: ty, color: '#fb923c' });
+    const notes = [
+      revealed > 0 ? `revealed ${revealed} hidden ${revealed === 1 ? 'secret' : 'secrets'}` : '',
+      lured > 0 ? `drew ${lured} ${lured === 1 ? 'foe' : 'foes'} toward the light` : '',
+    ].filter(Boolean);
+    this.addLog(`🔥 You toss a burning flare onto the floor${notes.length ? ` (${notes.join(', ')})` : ''}!`, 'positive');
+    this.recomputeFOV();
+    this.finishHeroAction(1);
+    return true;
   }
 
   public toggleSneak(): boolean {
@@ -2238,6 +2269,24 @@ export class GameEngine {
       } else {
         this.addLog(`The ${single.name} shatters harmlessly on the stone floor.`, 'info');
       }
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    // Thrown Oil Flask shatters into a flammable oil slick (or ignites if it hits fire/lava)
+    if (single.templateId === 'oil_flask' || single.templateId === 'oil_flask_large') {
+      const radius = single.templateId === 'oil_flask_large' ? 2 : 1;
+      const oiled = spawnOilSlick(floor, landX, landY, radius, OIL_TURNS);
+      const flashed = igniteOil(floor, this.events);
+      if (flashed.length) {
+        this.addLog(`🔥 The ${single.name} shatters in flame, igniting a blazing slick!`, 'combat');
+      } else if (oiled > 0) {
+        this.events.emit({ type: 'explosion', x: landX, y: landY, radius, color: '#a16207' });
+        this.addLog(`🛢️ The ${single.name} shatters, coating the floor in a slippery oil slick!`, 'positive');
+      } else {
+        this.addLog(`The ${single.name} shatters harmlessly.`, 'info');
+      }
+      hero.itemsUsed++;
       this.finishHeroAction(1);
       return true;
     }
@@ -3901,12 +3950,47 @@ export class GameEngine {
       if (hero.subclass === 'paladin') {
         hero.shield = Math.min(Math.max(hero.maxShield, 8), hero.shield + 2);
       }
-      this.applyDamageToEnemy(enemy, this.shieldBlock(enemy, outcome.damage), hero.equipment.weapon?.name ?? 'fists', true);
+      const hpBefore = enemy.hp;
+      const dealt = this.shieldBlock(enemy, outcome.damage);
+      this.applyDamageToEnemy(enemy, dealt, hero.equipment.weapon?.name ?? 'fists', true);
       const tags = [outcome.surprise ? 'surprise!' : '', flank ? 'flank +20%!' : '', opening ? 'opening +30%!' : '', outcome.note ?? ''].filter(Boolean).join(', ');
       this.addLog(
         `You hit ${enemy.name} for ${outcome.damage} damage${tags ? ` (${tags})` : ''}.`,
         outcome.surprise ? 'positive' : 'combat'
       );
+
+      // Overkill & cleave momentum: heavy sweeping weapons carry excess damage onto an adjacent foe
+      if (enemy.hp <= 0 && dealt > hpBefore) {
+        const ratio = cleaveRatio(hero.equipment.weapon);
+        const overkill = dealt - hpBefore;
+        if (ratio > 0 && overkill > 0) {
+          const cleaveTarget = floor.enemies.find(
+            (o) =>
+              o.id !== enemy.id &&
+              o.hp > 0 &&
+              !o.isAlly &&
+              chebyshev(o.x, o.y, enemy.x, enemy.y) <= 1 &&
+              chebyshev(o.x, o.y, hero.x, hero.y) <= 1
+          );
+          if (cleaveTarget) {
+            const cleaveDmg = Math.max(1, Math.round(overkill * ratio));
+            this.applyDamageToEnemy(cleaveTarget, cleaveDmg, `${hero.equipment.weapon?.name ?? 'heavy blow'} cleave`, false);
+            hero.damageDealt += cleaveDmg;
+            this.events.emit({
+              type: 'attack',
+              attackerId: hero.id,
+              defenderId: cleaveTarget.id,
+              damage: cleaveDmg,
+              hit: true,
+              surprise: false,
+              crit: false,
+              x: cleaveTarget.x,
+              y: cleaveTarget.y,
+            });
+            this.addLog(`🪓 Your momentum cleaves into ${cleaveTarget.name} for ${cleaveDmg} overkill damage!`, 'combat');
+          }
+        }
+      }
     }
 
     if (enemy.hp > 0) {
@@ -4071,6 +4155,10 @@ export class GameEngine {
       }
     }
     this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
+    const panicked = breakSwarmMorale(floor, enemy, this.events);
+    if (panicked > 0) {
+      this.addLog(`🏳️ With ${enemy.name} slain, ${panicked === 1 ? 'a nearby minion panics' : `${panicked} nearby minions scatter in panic`}!`, 'positive');
+    }
     // A Shard Caller's mites crumble with it (#2585 item 3)
     const mites = floor.enemies.filter((e) => e.summonerId === enemy.id);
     if (mites.length > 0) {
@@ -4613,10 +4701,12 @@ export class GameEngine {
       this.addLog('⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.', 'danger');
     }
     // Omens in the dark (darkOmens.ts): an unseen, awake foe is heard; more often as the flame weakens
+    tickDread(hero, isLit(floor, hero.x, hero.y));
     const omen = hearOmen(floor, hero, this.state.turn);
     if (omen) {
       this.addLog(omen.text, omen.enemyId ? 'danger' : 'info');
       if (omen.kind) this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
+      if (omen.shadow) this.events.emit({ type: 'shadow_glimpse', x: omen.shadow.x, y: omen.shadow.y });
     }
     // Hunger (core/hunger.ts): the only need that costs health, and it never kills
     const hungerWarn = tickHunger(hero);
@@ -4744,6 +4834,7 @@ export class GameEngine {
 
     // Environment tick (fire spread, gas diffusion, tile hazards)
     tickEnvironment(floor, hero, this.rng, this.events, this.makeEnvCallbacks());
+    tickFlares(floor);
 
     // Chain-detonate any intact barrels sitting on burning tiles (#2563)
     igniteBurningBarrels(this.barrelCtx());

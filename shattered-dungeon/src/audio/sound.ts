@@ -111,6 +111,22 @@ const MUSIC_TICK_MS = 60;
 export type FootSurface = 'stone' | 'water' | 'grass' | 'metal' | 'wood' | 'gravel';
 
 export class DungeonAudio {
+  private torchFuelFraction: number | null = null;
+  private torchBurning = false;
+
+  /** Track the local torch independently of nearby sconces. Warn once on crossing 20%. */
+  public setTorchFuel(fraction: number | null, burning: boolean): void {
+    const previous = this.torchFuelFraction;
+    this.torchFuelFraction = fraction === null ? null : Math.max(0, Math.min(1, fraction));
+    this.torchBurning = burning && this.torchFuelFraction !== null && this.torchFuelFraction > 0;
+    if (previous !== null && previous > 0.2 && this.torchFuelFraction !== null && this.torchFuelFraction > 0 && this.torchFuelFraction <= 0.2 && this.torchBurning) {
+      const ctx = this.ensureContext();
+      if (ctx && this.settings.ambienceVolume > 0) {
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 2400, sweepTo: 550, q: 1.2, gain: 0.08 * this.settings.ambienceVolume, dur: 0.5 });
+        this.noiseBurst(ctx, { type: 'highpass', freq: 1900, gain: 0.05 * this.settings.ambienceVolume, dur: 0.12, at: ctx.currentTime + 0.2 });
+      }
+    }
+  }
   private ctx: AudioContext | null = null;
   private mixer: AudioMixer | null = null;
   private settings: AudioSettings = {
@@ -1478,7 +1494,8 @@ export class DungeonAudio {
       const t = ctx.currentTime + Math.random() * 0.1;
       const n = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * 3) : 1;
       for (let i = 0; i < n; i++) {
-        this.noiseBurst(ctx, { type: 'highpass', freq: 2200 + Math.random() * 3500, q: 0.7, gain: (0.02 + Math.random() * 0.03) * f.torch * v, dur: 0.012 + Math.random() * 0.02, pan: f.torchPan, at: t + i * (0.015 + Math.random() * 0.04) });
+        const fuelPitch = this.torchBurning && this.torchFuelFraction !== null ? 0.65 + 0.35 * this.torchFuelFraction : 1;
+        this.noiseBurst(ctx, { type: 'highpass', freq: (2200 + Math.random() * 3500) * fuelPitch, q: 0.7, gain: (0.02 + Math.random() * 0.03) * f.torch * v, dur: 0.012 + Math.random() * 0.02, pan: f.torchPan, at: t + i * (0.015 + Math.random() * 0.04) });
       }
       // the soft roar under the pops when standing right by it
       if (f.torch > 0.6 && Math.random() < 0.15) this.noiseBurst(ctx, { type: 'lowpass', freq: 420, gain: 0.02 * f.torch * v, dur: 0.9, attack: 0.3, pan: f.torchPan, at: t });

@@ -127,6 +127,12 @@ export const JOURNAL_ENTRIES: readonly JournalEntry[] = [
   { id: 'pilgrims_rest', kind: 'record', region: 'halls', sigil: 'choir', title: "Pilgrims' Rest",
     text: 'Shoes in a neat row, filled with ash. The Choir walked the last of the way barefoot, so as not to wake it with their steps.',
     links: ['choir_marks', 'person_fencing_master'] },
+  { id: 'petition_line', kind: 'record', region: 'metropolis', sigil: 'court', title: 'The Petition Queue',
+    text: 'A clerk\'s desk and shoes left in a neat queue. The ledger stops mid-entry on the night of the Guttering: "For oil—", written three times in a steadier hand each time.',
+    links: ['unfinished_feast', 'lm_quiet_library'] },
+  { id: 'gilded_oath', kind: 'record', region: 'metropolis', sigil: 'court', title: 'The Gilded Oath',
+    text: 'A cracked plinth and a goblet overturned in ash. The court swore to keep the Crown\'s watch in shifts; when the Heart cracked, none of them were relieved.',
+    links: ['unfinished_feast', 'lm_sovereign_likeness'] },
 
   // ---- people: the quest-givers, once helped, and strangers met along the way -------------------------------------
   { id: 'person_drowned_lamplighter', kind: 'person', region: 'sewers', sigil: 'wick', title: 'The Drowned Lamplighter',
@@ -246,7 +252,7 @@ export interface MysteryDef {
 export const MYSTERIES: readonly MysteryDef[] = [
   {
     id: 'who_snuffed', question: 'Who let the lamps die?', sigil: 'wick', need: 4,
-    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow'],
+    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow', 'petition_line'],
     answer: 'The lamps did not fail. The Wick put them out themselves, from the bottom up, so that what woke when the Heart was taken would have no light to climb toward. The Wardens jailed them for it.',
   },
   {
@@ -256,7 +262,7 @@ export const MYSTERIES: readonly MysteryDef[] = [
   },
   {
     id: 'the_crown', question: 'What is the Crown of the Shattered Heart?', sigil: 'court', need: 4,
-    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'boss_sovereign_auric'],
+    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'gilded_oath', 'boss_sovereign_auric'],
     answer: 'The Crown is the Heart of the First Flame, cut from the rock and set in gold so a king would never die. It cracked the first night he wore it, and its cracks are the Guttering.',
   },
   {

@@ -8,6 +8,7 @@ import type { EventBus } from './events';
 import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
+import { inSteam } from './elements';
 import { createEnemyFromTemplate, getEnemyAIRole } from './content';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
 import { effectiveStance, noticeRange } from './light';
@@ -421,17 +422,19 @@ export function runEnemyTurn(
   // a blinded foe (Smoke Bomb, #2760) can't see the hero at any range
   // the torch (phase 2): how far this foe can pick the hero out depends on the flame (and on standing in firelight);
   // a foe already on the hunt keeps looking a little further
-  const lightRange = noticeRange(hero, isLit(floor, hero.x, hero.y), LIGHT_DRAWN.has(enemy.kind));
-  const spotRange = Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
+  const heroLit = isLit(floor, hero.x, hero.y);
+  const shadowMelded = effectiveStance(hero) === 'doused' && !heroLit && !hasStatus(hero.statuses, 'burning');
+  const lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind));
+  const spotRange = shadowMelded ? lightRange : Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
   const rawCanSeeHero =
     !heroInvisible &&
     !hasStatus(enemy.statuses, 'blindness') &&
     dist <= Math.max(spotRange, lightRange) &&
     hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, Math.max(8, lightRange));
 
-  // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
+  // Stealth check: sneaking, doused, or shrouded in steam avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
   let canSeeHero = rawCanSeeHero;
-  if (canSeeHero && enemy.aiState === 'sleeping' && (hero.sneaking || effectiveStance(hero) === 'doused')) {
+  if (canSeeHero && enemy.aiState === 'sleeping' && (hero.sneaking || effectiveStance(hero) === 'doused' || inSteam(floor, hero.x, hero.y))) {
     const rogueBonus =
       hero.heroClass === 'rogue' ||
       hero.subclass === 'assassin' ||
@@ -492,8 +495,12 @@ export function runEnemyTurn(
       enemy.aiState = 'hunting';
       enemy.fleeTurns = -1;
     }
-  } else if (enemy.aiState === 'hunting' && enemy.targetX === null) {
-    enemy.aiState = 'wandering';
+  } else if (enemy.aiState === 'hunting' && (enemy.targetX === null || (shadowMelded && dist > lightRange))) {
+    if (enemy.targetX !== null) {
+      enemy.aiState = 'investigating';
+    } else {
+      enemy.aiState = 'wandering';
+    }
     events.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'lost', x: enemy.x, y: enemy.y });
   }
 

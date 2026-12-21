@@ -17,7 +17,8 @@
 import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
 import { chebyshev, getTile, isPassable } from './fov';
 import { effectiveStance, isGuttering } from './light';
-import { hasStatus } from './status';
+import { applyStatus, hasStatus } from './status';
+import type { EventBus } from './events';
 import { LIGHT_SHY } from './variety';
 import { isLit } from './actions/delve';
 
@@ -168,4 +169,35 @@ export function cryForHelp(enemy: Enemy, floor: DungeonFloor, hero: Hero): Enemy
   }
   if (woke.length) cried.add(enemy);
   return woke;
+}
+
+/** Enemy kinds that act as pack alphas, commanders, or banner-bearers. */
+export const LEADER_KINDS: ReadonlySet<EnemyKind> = new Set<EnemyKind>([
+  'bell_ringer',
+  'bog_chanter',
+]);
+
+/**
+ * Swarm leader morale breaks: when a pack's alpha, elite, or commander falls,
+ * awake lesser minions within 6 tiles panic and flee for 2 turns.
+ */
+export function breakSwarmMorale(
+  floor: DungeonFloor,
+  slain: Pick<Enemy, 'id' | 'x' | 'y' | 'kind' | 'isElite' | 'isBoss' | 'isAlly'>,
+  events?: EventBus
+): number {
+  if (slain.isAlly) return 0;
+  if (!slain.isElite && !slain.isBoss && !LEADER_KINDS.has(slain.kind)) return 0;
+  let panicked = 0;
+  for (const other of floor.enemies) {
+    if (other.id === slain.id || other.hp <= 0 || other.isAlly || other.isBoss || other.isElite) continue;
+    if (other.aiState === 'sleeping') continue;
+    if (chebyshev(other.x, other.y, slain.x, slain.y) > 6) continue;
+    applyStatus(other.statuses, 'terror', 2, 1, 'morale break');
+    other.aiState = 'fleeing';
+    other.fleeTurns = 2;
+    events?.emit({ type: 'status_applied', targetId: other.id, kind: 'terror', x: other.x, y: other.y });
+    panicked++;
+  }
+  return panicked;
 }

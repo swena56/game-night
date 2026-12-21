@@ -72,6 +72,10 @@ export interface TileCell {
   fire: number;       // remaining fire turns on tile
   toxicGas: number;   // gas density 0..10
   paralyticGas: number;
+  /** Remaining turns of steam/mist cloud (blocks ranged targeting, grants stealth & evasion). */
+  steam?: number;
+  /** Remaining turns of flammable oil slick (slows movement, ignites into fire). */
+  oil?: number;
   waterDepth?: number;
   variant: number;    // deterministic visual variation 0..3
   roomId: number;
@@ -571,6 +575,8 @@ export interface DungeonFloor {
   torches: { x: number; y: number }[];
   /** Phase 4: wall sconces a hero can light by bumping the wall (fx, fy = the floor tile in front of it). */
   sconces?: SconceData[];
+  /** Active tossed flares / spare torches illuminating tiles for a few turns. */
+  flares?: FlareData[];
   /** Phase 4: a wounded explorer who trades a map of the floor's secrets (and their pack) for food or a draught. */
   explorer?: ExplorerData;
   /** Phase 4: ambush rooms, and whether each has sprung / shown its clue. */
@@ -595,6 +601,12 @@ export interface DungeonFloor {
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
+}
+
+export interface FlareData {
+  x: number;
+  y: number;
+  turns: number;
 }
 
 export interface SconceData {
@@ -657,6 +669,8 @@ export interface Hero {
   torchFuel?: number;
   /** How brightly the torch burns: bright (default), low, doused. */
   torchStance?: 'bright' | 'low' | 'doused';
+  /** Dread meter 0..100: rises in low/doused light, cools in bright firelight. */
+  dread?: number;
   /** Legendary artifacts (legendaries.ts): per-floor use of the Governor and the Emberwake oil cap. */
   artifactState?: { depth: number; oil: number; ward: boolean };
   /** Round 2: relics held for the run (ids from relics.ts), and the three on offer after a boss, if any. */
@@ -841,6 +855,8 @@ export type SimEvent = (
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
   /** Omens in the dark (darkOmens.ts): an unseen foe is heard from (x, y). */
   | { type: 'distant_sound'; x: number; y: number; kind: EnemyKind }
+  /** Dread in the dark (darkOmens.ts): a fleeting false shadow silhouette at the edge of FOV. */
+  | { type: 'shadow_glimpse'; x: number; y: number }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }
   /** World building (worldLore.ts): a journal entry was uncovered at (x, y). `landmark` names a landmark seen for the
    *  first time (the camera turns to it); `quiet` adds the entry without the on-screen beat. */

@@ -284,12 +284,125 @@ export function interactTrapsWithMagic(
   return `The ${element} ${lastAction} ${count === 1 ? 'a trap' : `${count} traps`}!`;
 }
 
+/** Default duration in turns for steam clouds spawned when fire or lava meets water. */
+export const STEAM_TURNS = 3;
+/** Default duration in turns for flammable oil slicks. */
+export const OIL_TURNS = 10;
+
+/** Spawn a steam/mist cloud on (x, y) if it is a non-solid tile. Returns true if steam was placed/refreshed. */
+export function spawnSteam(floor: DungeonFloor, x: number, y: number, turns = STEAM_TURNS): boolean {
+  const cell = getTile(floor, x, y);
+  if (!cell || isSolid(cell.type)) return false;
+  cell.steam = Math.max(cell.steam ?? 0, turns);
+  return true;
+}
+
+/** True when (x, y) is shrouded in a steam/mist cloud. */
+export function inSteam(floor: DungeonFloor, x: number, y: number): boolean {
+  return (getTile(floor, x, y)?.steam ?? 0) > 0;
+}
+
+/**
+ * Splash flammable oil onto passable dry tiles around (cx, cy).
+ * Tiles already on fire or lava ignite immediately instead of holding unlit oil.
+ * Returns the number of tiles newly or further oiled.
+ */
+export function spawnOilSlick(floor: DungeonFloor, cx: number, cy: number, radius = 1, turns = OIL_TURNS): number {
+  let count = 0;
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const cell = getTile(floor, cx + dx, cy + dy);
+      if (!cell || isSolid(cell.type) || cell.type === TileType.Water) continue;
+      if (cell.fire > 0 || cell.type === TileType.Lava) {
+        if (cell.type !== TileType.Lava) cell.fire = Math.max(cell.fire, 5);
+        continue;
+      }
+      cell.oil = Math.max(cell.oil ?? 0, turns);
+      count++;
+    }
+  }
+  return count;
+}
+
+/** True when (x, y) is coated in a flammable oil slick. */
+export function inOil(floor: DungeonFloor, x: number, y: number): boolean {
+  return (getTile(floor, x, y)?.oil ?? 0) > 0;
+}
+
+/**
+ * Fire or lava touching an oil slick ignites the entire connected slick (bounded by FLASH_CAP)
+ * into a 5-turn blaze. Returns the ignited tile coordinates.
+ */
+export function igniteOil(floor: DungeonFloor, events?: EventBus): { x: number; y: number }[] {
+  const { width, height, tiles } = floor;
+  const ignited: { x: number; y: number }[] = [];
+  const done = new Set<number>();
+  const isHeatSource = (c: DungeonFloor['tiles'][number]) => c.fire > 0 || c.type === TileType.Lava;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!isHeatSource(tiles[i])) continue;
+      const seeds: number[] = [];
+      if ((tiles[i].oil ?? 0) > 0) seeds.push(i);
+      for (const d of DIRS_4) {
+        const nx = x + d.dx;
+        const ny = y + d.dy;
+        if (!inBounds(floor, nx, ny)) continue;
+        const ni = ny * width + nx;
+        if ((tiles[ni].oil ?? 0) > 0) seeds.push(ni);
+      }
+      for (const s of seeds) {
+        if (done.has(s)) continue;
+        const start = ignited.length;
+        const queue = [s];
+        done.add(s);
+        while (queue.length && ignited.length - start < FLASH_CAP) {
+          const k = queue.shift()!;
+          const kx = k % width;
+          const ky = (k - kx) / width;
+          ignited.push({ x: kx, y: ky });
+          for (const d of DIRS_4) {
+            const nx = kx + d.dx;
+            const ny = ky + d.dy;
+            if (!inBounds(floor, nx, ny)) continue;
+            const nk = ny * width + nx;
+            if (done.has(nk) || (tiles[nk].oil ?? 0) <= 0) continue;
+            done.add(nk);
+            queue.push(nk);
+          }
+        }
+        const patch = ignited.slice(start);
+        let cx = 0;
+        let cy = 0;
+        for (const p of patch) {
+          const c = tiles[p.y * width + p.x];
+          delete c.oil;
+          if (c.type !== TileType.Water && !isSolid(c.type)) c.fire = Math.max(c.fire, 5);
+          cx += p.x;
+          cy += p.y;
+        }
+        events?.emit({
+          type: 'explosion',
+          x: Math.round(cx / patch.length),
+          y: Math.round(cy / patch.length),
+          radius: Math.min(3, Math.max(1, Math.round(Math.sqrt(patch.length) / 2))),
+          color: '#f97316',
+        });
+      }
+    }
+  }
+  return ignited;
+}
+
 /** One line each for the rules reference and tips. */
 export const ELEMENT_RULES: readonly { icon: string; title: string; text: string }[] = [
   { icon: '⚡', title: 'Shock + water', text: 'Lightning on a wet target runs through the whole pool and hits everyone standing in it, you included.' },
   { icon: '🔥', title: 'Fire + gas', text: 'Flame touching a toxic cloud burns it off in one flash: a burst of damage and fire for everyone inside.' },
+  { icon: '🛢️', title: 'Oil + fire', text: 'Oil slicks slow movement and ignite into a spreading 5-turn blaze when touched by fire or lava.' },
   { icon: '❄️', title: 'Frost + water', text: 'Frost over water freezes whoever is wading there in place for two turns.' },
   { icon: '💧', title: 'Water + fire', text: 'Stepping into water puts out burning; fire never spreads over water.' },
+  { icon: '♨️', title: 'Fire/lava + water', text: 'Fire or lava meeting water raises a 3-turn steam cloud that blocks ranged sight and grants evasion inside.' },
   { icon: '🌫️', title: 'Frost + fire', text: 'A frost burst puts out flames and burning; fire on a chilled or frozen foe deals thermal shock.' },
   { icon: '🔨', title: 'Impact + ice/corrosion', text: 'Heavy weapons and gale blasts shatter frozen or corroded foes for +35% damage.' },
   { icon: '⚙️', title: 'Magic + traps', text: 'Frost disarms fire/dart traps, fire detonates vents at range, and shock/blast shorts out mechanical traps.' },

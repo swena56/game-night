@@ -37,12 +37,18 @@ export interface DelveCtx {
 // Light
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Radius, duration, and oil cost for a tossed flare. */
+export const FLARE_RADIUS = 3;
+export const FLARE_TURNS = 8;
+export const FLARE_OIL_COST = 30;
+
 const litCache = new WeakMap<DungeonFloor, { sig: string; set: Set<number> }>();
 
-/** Tiles lit by the floor's burning sconces (radius 4, line of sight from the tile in front of the sconce). */
+/** Tiles lit by the floor's burning sconces and active tossed flares. */
 export function litTiles(floor: DungeonFloor): Set<number> {
   const lit = (floor.sconces ?? []).filter((s) => s.lit);
-  const sig = lit.map((s) => s.id).join(',');
+  const flares = (floor.flares ?? []).filter((f) => f.turns > 0);
+  const sig = `${lit.map((s) => s.id).join(',')}|${flares.map((f) => `${f.x},${f.y}`).join(';')}`;
   const hit = litCache.get(floor);
   if (hit && hit.sig === sig) return hit.set;
   const set = new Set<number>();
@@ -58,21 +64,35 @@ export function litTiles(floor: DungeonFloor): Set<number> {
       }
     }
   }
+  for (const f of flares) {
+    for (let dy = -FLARE_RADIUS; dy <= FLARE_RADIUS; dy++) {
+      for (let dx = -FLARE_RADIUS; dx <= FLARE_RADIUS; dx++) {
+        const x = f.x + dx;
+        const y = f.y + dy;
+        if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
+        const t = floor.tiles[y * floor.width + x];
+        if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+        if (hasLineOfSight(floor, f.x, f.y, x, y, FLARE_RADIUS + 1)) set.add(y * floor.width + x);
+      }
+    }
+  }
   litCache.set(floor, { sig, set });
   return set;
 }
 
 export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
-  if (!floor.sconces?.some((s) => s.lit)) return false;
+  const hasLight = Boolean(floor.sconces?.some((s) => s.lit) || floor.flares?.some((f) => f.turns > 0));
+  if (!hasLight) return false;
   return litTiles(floor).has(y * floor.width + x);
 }
 
 /**
  * Hero vision with the torch (gameplay depth phase 2): everything within the torch's radius, plus any firelit tile
- * (a burning sconce's glow) the hero has line of sight to within its full view. A doused hero still sees a lit hall.
+ * (a burning sconce's or flare's glow) the hero has line of sight to within its full view. A doused hero still sees a lit hall.
  */
 export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number): Set<number> {
-  if (radius >= fullView || !floor.sconces?.some((s) => s.lit)) return computeFOV(floor, x, y, radius, true);
+  const hasLight = Boolean(floor.sconces?.some((s) => s.lit) || floor.flares?.some((f) => f.turns > 0));
+  if (radius >= fullView || !hasLight) return computeFOV(floor, x, y, radius, true);
   const near = shadowcastTiles(floor, x, y, radius);
   const far = shadowcastTiles(floor, x, y, fullView);
   const lit = litTiles(floor);
@@ -88,6 +108,74 @@ export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radiu
 /** The unlit sconce on wall tile (x, y), if any. */
 export function sconceAt(floor: DungeonFloor, x: number, y: number): SconceData | undefined {
   return floor.sconces?.find((s) => s.x === x && s.y === y);
+}
+
+/**
+ * Place a burning flare at (x, y) for `turns` turns: reveals hidden traps/doors in its glow,
+ * scatters light-shy foes caught inside, and lures nearby light-drawn foes toward the light.
+ */
+export function placeFlare(
+  floor: DungeonFloor,
+  x: number,
+  y: number,
+  turns = FLARE_TURNS,
+  events?: EventBus
+): { revealed: number; lured: number } {
+  if (!floor.flares) floor.flares = [];
+  const existing = floor.flares.find((f) => f.x === x && f.y === y);
+  if (existing) existing.turns = Math.max(existing.turns, turns);
+  else floor.flares.push({ x, y, turns });
+
+  let revealed = 0;
+  for (let dy = -FLARE_RADIUS; dy <= FLARE_RADIUS; dy++) {
+    for (let dx = -FLARE_RADIUS; dx <= FLARE_RADIUS; dx++) {
+      const tx = x + dx;
+      const ty = y + dy;
+      if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) continue;
+      if (!hasLineOfSight(floor, x, y, tx, ty, FLARE_RADIUS + 1)) continue;
+      const cell = floor.tiles[ty * floor.width + tx];
+      if (cell.type === TileType.DoorSecret) {
+        cell.type = TileType.DoorClosed;
+        cell.explored = true;
+        revealed++;
+      } else if (cell.type === TileType.TrapHidden) {
+        cell.type = TileType.TrapRevealed;
+        cell.explored = true;
+        revealed++;
+      }
+    }
+  }
+
+  let lured = 0;
+  for (const e of floor.enemies) {
+    if (e.hp <= 0 || e.isAlly) continue;
+    const d = chebyshev(e.x, e.y, x, y);
+    if (d <= FLARE_RADIUS && LIGHT_SHY.has(e.kind)) {
+      applyStatus(e.statuses, 'terror', 2, 1, 'flare');
+      e.aiState = 'fleeing';
+      e.fleeTurns = 2;
+      events?.emit({ type: 'status_applied', targetId: e.id, kind: 'terror', x: e.x, y: e.y });
+    } else if (
+      d <= 8 &&
+      (LIGHT_DRAWN.has(e.kind) || e.aiState === 'wandering') &&
+      e.aiState !== 'hunting' &&
+      e.aiState !== 'fleeing' &&
+      hasLineOfSight(floor, e.x, e.y, x, y, 8)
+    ) {
+      e.aiState = 'investigating';
+      e.targetX = x;
+      e.targetY = y;
+      lured++;
+    }
+  }
+  return { revealed, lured };
+}
+
+/** Decay active flares each world turn, removing any that burn out. */
+export function tickFlares(floor: DungeonFloor): void {
+  if (!floor.flares?.length) return;
+  for (const f of floor.flares) f.turns -= 1;
+  floor.flares = floor.flares.filter((f) => f.turns > 0);
 }
 
 /**

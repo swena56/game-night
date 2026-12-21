@@ -37,7 +37,7 @@ describe('handcrafted room templates', () => {
   // standard (non-boss) depths in every region
   const depths = [2, 3, 7, 8, 12, 13, 17, 18, 22, 23];
   const floors: DungeonFloor[] = [];
-  for (const d of depths) for (let s = 1; s <= 8; s++) floors.push(gen(d, s * 1013 + d));
+  for (const d of depths) for (let s = 1; s <= 30; s++) floors.push(gen(d, s * 1013 + d));
 
   it('every region gets its template on some floors, and only its own', () => {
     const byRegion: Record<string, Set<string>> = {};

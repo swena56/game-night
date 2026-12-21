@@ -33,6 +33,7 @@ export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
     case 'boss_telegraph': case 'boss_phase': case 'enemy_alert': case 'explosion':
     case 'door_toggled': case 'chest_opened': case 'trap_triggered': case 'item_pickup':
     case 'item_upgraded': case 'level_up': case 'search_pulse': case 'sconce_lit':
+    case 'shadow_glimpse':
       return visibleEffectTile(floor, ev.x, ev.y);
     default: return true;
   }

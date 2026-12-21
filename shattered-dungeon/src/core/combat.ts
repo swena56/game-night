@@ -10,6 +10,8 @@ import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { DARK_SURPRISE_MULT, effectiveStance, GUTTER_ACC, isGuttering, SHY_ACC_BRIGHT, SHY_ACC_DARK } from './light';
 import { accuracyMultFor, dodgeBonusFor, has } from './talentPaths';
+import { inSteam } from './elements';
+import { isLit } from './actions/delve';
 import { LIGHT_SHY } from './variety';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
@@ -33,6 +35,18 @@ export const GRAZE_BAND = 0.8;
 /** A graze deals this share of the rolled damage. */
 export const GRAZE_SHARE = 0.35;
 
+/**
+ * Fraction of excess overkill damage carried onto an adjacent foe for heavy sweeping weapons.
+ * Axes cleave 50%, maces/hammers/heavy weapons (delayMod >= 1.2) cleave 40%; lighter weapons do not cleave.
+ */
+export function cleaveRatio(weapon: Item | null | undefined): number {
+  if (!weapon || weapon.category !== 'weapon') return 0;
+  const fam = weaponFamily(weapon);
+  if (fam === 'axe') return 0.5;
+  if (fam === 'mace' || (weapon.delayMod ?? 1) >= 1.2) return 0.4;
+  return 0;
+}
+
 /** Shared hit roll: 'hit', 'graze' (near miss) or 'miss'. Consumes exactly the two rolls the old check did. */
 export function rollHit(rng: SeededRNG, acc: number, def: number): 'hit' | 'graze' | 'miss' {
   const a = rng.float(0, acc);
@@ -44,10 +58,11 @@ export function rollHit(rng: SeededRNG, acc: number, def: number): 'hit' | 'graz
 export function willSurpriseAttack(floor: DungeonFloor, hero: Hero, enemy: Enemy): boolean {
   const heroCell = getTile(floor, hero.x, hero.y);
   const enemyCell = getTile(floor, enemy.x, enemy.y);
+  const shadowMelded = effectiveStance(hero) === 'doused' && !isLit(floor, hero.x, hero.y) && !hasStatus(hero.statuses, 'burning');
   return (
     enemy.aiState === 'sleeping' ||
     !enemy.alerted ||
-    Boolean(hero.sneaking && enemy.aiState !== 'hunting') ||
+    Boolean((hero.sneaking || shadowMelded) && enemy.aiState !== 'hunting') ||
     hasStatus(hero.statuses, 'invisibility') ||
     enemyCell?.type === TileType.DoorOpen ||
     heroCell?.type === TileType.HighGrass
@@ -199,7 +214,8 @@ export function resolveHeroAttack(
   if (opts.thrownItem && hero.subclass === 'freerunner') acc *= 1.15;
   if (!opts.thrownItem && hasEdge(weapon, 'keen')) acc *= 1.15; // round 2 upgrade edges
   else if (!opts.thrownItem && hasEdge(weapon, 'vicious')) acc *= 1.1;
-  const def = enemy.defenseSkill;
+  let def = enemy.defenseSkill;
+  if (opts.floor && inSteam(opts.floor, enemy.x, enemy.y)) def *= 1.25;
   let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss'; // PvP duels keep their own tuning
   if (roll === 'graze' && hasRelic(hero, 'iron_boot')) roll = 'miss'; // round 2: Iron Boot never grazes
@@ -473,6 +489,9 @@ export function resolveEnemyAttack(
       : 1;
     const b = dodgeBonusFor(hero, effectiveStance(hero), adj);
     def = (def + b.flat) * b.mult;
+  }
+  if (opts.floor && inSteam(opts.floor, hero.x, hero.y)) {
+    def *= 1.25;
   }
 
   let roll = isSmash ? 'hit' : rollHit(rng, acc, def);

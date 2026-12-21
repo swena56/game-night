@@ -18,7 +18,7 @@ import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, isLit, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -100,7 +100,7 @@ import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, 
 import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
-import { hearOmen } from './darkOmens';
+import { hearOmen, tickDread } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
 import {
   adjacentOpenTile,
@@ -5039,12 +5039,14 @@ export class CoopEngine {
           this.recomputeAllFOV();
         }
         // Omens in the dark (darkOmens.ts): one per world turn for the party, heard by a human player
+        if (!h.isBot) tickDread(h, isLit(floor, h.x, h.y));
         if (!omenHeard && !h.isBot) {
           const omen = hearOmen(floor, h, worldTurn, h.playerName);
           if (omen) {
             omenHeard = true;
             this.addLog(omen.text, omen.enemyId ? 'danger' : 'info');
             if (omen.kind) this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
+            if (omen.shadow) this.events.emit({ type: 'shadow_glimpse', x: omen.shadow.x, y: omen.shadow.y });
           }
         }
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills

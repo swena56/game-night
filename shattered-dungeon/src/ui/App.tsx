@@ -205,7 +205,8 @@ type TargetMode =
   | { kind: 'throw'; itemId: string }
   | { kind: 'zap'; itemId: string }
   | { kind: 'duelist' }
-  | { kind: 'kick' };
+  | { kind: 'kick' }
+  | { kind: 'flare' };
 
 /** Unfound relic shards as glinting items on the mirrored floor, so the renderer and minimap show them. */
 function withRelicShards(cs: CoopGameState): CoopGameState['floors'] {
@@ -465,6 +466,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!targetMode) r.setTargeting(null);
     else if (targetMode.kind === 'kick') r.setTargeting({ kind: 'adjacent' });
     else if (targetMode.kind === 'duelist') r.setTargeting({ kind: 'enemy', range: engineRef.current?.getWeaponArtInfo().range ?? 1 });
+    else if (targetMode.kind === 'flare') r.setTargeting({ kind: 'line', aoe: 3 });
     else {
       const inv = engineRef.current?.state.hero.inventory ?? [];
       const item = inv.find((i) => i.id === targetMode.itemId);
@@ -1016,13 +1018,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     });
   }, []);
 
-  const stopAutoWalk = useCallback(() => {
+  const stopAutoWalk = useCallback((): boolean => {
+    const wasActive = autoWalkTimerRef.current !== null;
     autoWalkGenRef.current += 1;
     if (autoWalkTimerRef.current !== null) {
       window.clearInterval(autoWalkTimerRef.current);
       autoWalkTimerRef.current = null;
     }
     rendererRef.current?.setPreviewPath([]);
+    return wasActive;
   }, []);
 
   // Autosave is debounced: a burst of steps (auto-walk, auto-explore) writes once, not every tile.
@@ -1938,6 +1942,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       else if (targetMode.kind === 'zap') eng.zapItem(targetMode.itemId, tx, ty);
       else if (targetMode.kind === 'duelist') eng.useDuelistAbility(tx, ty);
       else if (targetMode.kind === 'kick') eng.kickAt(tx, ty);
+      else if (targetMode.kind === 'flare') eng.tossFlare(tx, ty);
       setTargetMode(null);
       syncAndSave();
       return;
@@ -2101,7 +2106,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       if (step) {
         e.preventDefault();
-        stopAutoWalk();
+        if (stopAutoWalk()) return;
         const [dx, dy] = step;
         dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
       } else if (action === 'wait') {
@@ -2361,7 +2366,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (!eng || eng.state.status !== 'playing') return;
       if ((dx !== 0 || dy !== 0) && now - lastMove > 190) {
         lastMove = now;
-        stopAutoWalk();
+        if (stopAutoWalk()) return;
         dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
       } else if (tapped(0)) {
         stopAutoWalk();
@@ -2703,6 +2708,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const onStairs = heroTile?.type === TileType.StairsDown || heroTile?.type === TileType.StairsUp;
   const heroFuel = hero ? torchFuel(hero) : 0;
   const heroStance = hero ? effectiveStance(hero) : 'bright';
+  const audioHero = coopState ? myCoopHero : hero;
+  const audioFuel = audioHero ? torchFuel(audioHero) : null;
+  const audioStance = audioHero ? effectiveStance(audioHero) : 'doused';
+  useEffect(() => {
+    audioRef.current?.setTorchFuel(audioFuel === null ? null : audioFuel / TORCH_MAX, audioStance !== 'doused');
+  }, [audioFuel, audioStance]);
   const torchTactics = hero && floor ? `${isLit(floor, hero.x, hero.y) ? 'Firelight reveals you as if your torch were bright. ' : ''}Most foes notice you within ${noticeRange(hero, isLit(floor, hero.x, hero.y), false)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : '';
   const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
   // Hunger sits beside the torch; the chip only shows once you are Peckish, so a fed hero's HUD stays as it was
@@ -3454,6 +3465,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <span style={{ width: `${Math.max(0, Math.min(100, (heroFuel / TORCH_MAX) * 100))}%` }} />
                   </span>
                 </button>
+                {!coopState && heroFuel >= 30 && (
+                  <button
+                    type="button"
+                    className="spd-title-chip"
+                    onClick={() => setTargetMode((m) => (m?.kind === 'flare' ? null : { kind: 'flare' }))}
+                    title="Toss a burning flare (30 oil) onto a visible tile to illuminate it for 8 turns and lure/scatter foes"
+                  >
+                    🔥<span className="spd-chip-long"> Flare</span>
+                  </button>
+                )}
                 {bellyStage !== 'fed' && (
                   <span
                     className={`spd-hunger-label spd-belly-chip spd-belly-${bellyStage}${bellyStage === 'starving' ? ' spd-hunger-pulse' : ''}`}
@@ -5014,9 +5035,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               const floors = floorTimeline(state);
               const tactics = state.runStats?.tacticalHits;
               const evaded = state.runStats?.telegraphsEvaded ?? 0;
-              if (!hits.length && floors.length < 2 && !tactics && !evaded) return null;
+              const recentHarm = state.runStats?.recentHarm ?? [];
+              if (!hits.length && floors.length < 2 && !tactics && !evaded && !(state.status === 'dead' && recentHarm.length)) return null;
               return (
                 <div className="spd-summary-extra">
+                  {state.status === 'dead' && recentHarm.length > 0 && (
+                    <div className="spd-summary-section" data-testid="death-recap-timeline">
+                      <h3>Final moments</h3>
+                      <div className="spd-hint-line" style={{ lineHeight: 1.5 }}>
+                        {recentHarm.map((e, i) => (
+                          <span key={`${e.turn}-${i}`}>
+                            {i > 0 ? ' → ' : ''}
+                            Turn {e.turn}: <strong>{e.source}</strong> (-{e.amount}, {e.hpAfter} HP)
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {evaded > 0 && <div className="spd-summary-section"><h3>Attacks avoided</h3><p>{evaded} marked {evaded === 1 ? 'attack' : 'attacks'} escaped</p></div>}
                   {tactics && <div className="spd-summary-section"><h3>Tactical hits</h3><p>{tactics.flanks} flanks · {tactics.openings} openings · {tactics.counters} recovery counters</p></div>}
                   {hits.length > 0 && (
