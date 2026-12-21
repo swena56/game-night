@@ -1,0 +1,274 @@
+/**
+ * The economy in one place: every number that decides what gold is worth, and the pure pricing rules built on them.
+ * Solo, co-op, bots, the merchant screen and the economy simulation (sim/economySim.ts) all read this file.
+ *
+ * The rules the numbers must keep (tests/economy.test.ts checks them):
+ * - The same thing costs the same on every floor. Deeper merchants are dearer only because they sell better things.
+ * - Nothing can be bought and sold back at a profit, whatever discounts stack.
+ * - Food, oil and healing stay cheap; power bought twice costs more the second time.
+ */
+import type { Item, ItemCategory } from './types';
+
+export type MerchantKind = 'quartermaster' | 'armorer' | 'alchemist' | 'arcanist' | 'curio' | 'peddler';
+export type ServiceId = 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock';
+
+export const ECONOMY = {
+  /** Gold coming in, beyond the piles and chests the generator places. */
+  income: {
+    /** foes that carry coin: chance and pile */
+    gnoll: { chance: 0.6, min: 12, max: 30 },
+    elite: { min: 25, max: 55 },
+    lucky: { chance: 0.5, min: 10, max: 25 },
+    wealth: { chance: 0.35, chancePerLevel: 0.08, min: 10, max: 22, perLevel: 0.25 },
+    boss: { base: 110, perFloor: 13 },
+    arenaChest: 120,
+    /** a pile this large (or larger, by depth) is a hoard: a bigger flourish and a line in the log */
+    hoard: { base: 60, perFloor: 5 },
+  },
+
+  /** What the merchant pays, as a share of an item's worth. */
+  sell: {
+    gear: 0.3,
+    other: 0.5,
+    /** a merchant pays this much more for goods of their own trade */
+    specialist: 1.2,
+    min: 5,
+    /** breaking an item down anywhere gives this share of its plain sale price */
+    salvage: 0.4,
+    buybackSlots: 40,
+  },
+
+  /** What the merchant asks, as a multiple of worth. */
+  buy: {
+    markup: 1.6,
+    /** weapons, armor, rings and wands: power costs more than supplies */
+    gear: 2.1,
+    showpiece: 2.8,
+    pact: 0.6,
+    deal: 0.6,
+    haggleWin: 0.8,
+    haggleLose: 1.1,
+    haggleChance: 0.55,
+    ascension: 1.15,
+    min: 10,
+    /** fixed prices for things whose worth says little about what they do for a run */
+    fixed: {
+      scroll_upgrade: 260,
+      potion_strength: 240,
+      pack_strap: 130,
+      artifact_chains: 620, artifact_hourglass: 780, artifact_chalice: 780, artifact_horn: 560,
+      artifact_bell: 620, artifact_lantern: 620, artifact_censer: 620,
+    } as Record<string, number>,
+  },
+
+  services: {
+    /** +1 to a piece of gear: base × growth^(its level), and dearer each time the same smith works */
+    temper: { base: 180, growth: 1.8, perVisit: 0.5 },
+    /** a chosen enchantment or glyph */
+    enchant: { base: 240, perTier: 45, replace: 1.4 },
+    identify: { price: 30 },
+    uncurse: { price: 55 },
+    /** new wares on the unsold and emptied tables: doubles each time on the same floor */
+    restock: { base: 45, perRegion: 15, growth: 2 },
+  },
+
+  /** The Altar of Greed: a small offering, or a grand one for gear worthy of a guardian. */
+  shrine: { greedBase: 60, greedPerFloor: 6, grandMult: 4.5 },
+
+  /** Which merchant keeps the fixed shop on each shop floor (weights). */
+  shops: {
+    3: { quartermaster: 45, armorer: 35, alchemist: 20 },
+    6: { armorer: 50, alchemist: 30, arcanist: 20 },
+    11: { arcanist: 45, armorer: 25, curio: 30 },
+    16: { armorer: 40, curio: 35, arcanist: 25 },
+    21: { arcanist: 35, armorer: 35, alchemist: 30 },
+  } as Record<number, Partial<Record<MerchantKind, number>>>,
+  /** Short expeditions have guardians on the usual shop floors, so their shops stand here instead. */
+  shortRunShops: {
+    2: { quartermaster: 60, armorer: 40 },
+    5: { armorer: 50, alchemist: 50 },
+    8: { arcanist: 50, curio: 50 },
+  } as Record<number, Partial<Record<MerchantKind, number>>>,
+  /** Merchants on the road: seen on ordinary floors away from the fixed shops. */
+  wandering: {
+    /** floor → chance; likelier late, where the fixed shops have run out but the coin has not */
+    floors: { 8: 0.35, 9: 0.3, 13: 0.35, 14: 0.3, 18: 0.35, 19: 0.3, 23: 0.55, 24: 0.55 } as Record<number, number>,
+    kinds: { peddler: 35, armorer: 30, arcanist: 20, alchemist: 15 } as Partial<Record<MerchantKind, number>>,
+    wares: 6,
+  },
+  /** Chance that a merchant has a showpiece, and what tier it is by depth (weights). */
+  showpiece: {
+    chance: { quartermaster: 0.2, armorer: 0.65, alchemist: 0.25, arcanist: 0.65, curio: 1, peddler: 0.3 } as Record<MerchantKind, number>,
+    tiers: [
+      { from: 1, weights: { rare: 55, epic: 45 } },
+      { from: 8, weights: { epic: 78, legendary: 22 } },
+      { from: 16, weights: { epic: 48, legendary: 42, mythic: 10 } },
+    ],
+  },
+  strapChance: { quartermaster: 1, curio: 1, armorer: 0.5, alchemist: 0.5, arcanist: 0.5, peddler: 0.3 } as Record<MerchantKind, number>,
+
+  /** Loose Common gear past this floor is a bag-filler: this share of it turns up as coin instead. */
+  clutter: { fromDepth: 6, toGold: 0.6 },
+  /** Merchants sell upgrades now, so fewer lie about: past this floor, this share of loose Upgrade scrolls is a purse instead. */
+  looseUpgrades: { fromDepth: 6, toGold: 0.6, purse: 90 },
+
+  /** Run score: gold found counts whether or not it was spent; what is still in the purse counts a little more. */
+  score: { found: 1.5, purse: 0.5 },
+} as const;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Who sells what
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface MerchantDef {
+  kind: MerchantKind;
+  name: string;
+  icon: string;
+  /** colour of the shop screen's trim */
+  tint: string;
+  blurb: string;
+  greeting: string;
+  services: readonly ServiceId[];
+  /** item categories this merchant pays extra for */
+  trade: readonly ItemCategory[];
+  tradeText: string;
+}
+
+export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
+  quartermaster: {
+    kind: 'quartermaster', name: 'Quartermaster', icon: '🎒', tint: '#c08a4a',
+    blurb: 'Food, oil, bandages and bigger bags.',
+    greeting: '"Fed, lit and bandaged. That is all anyone down here ever needed."',
+    services: ['identify', 'restock'], trade: ['food', 'fuel', 'thrown'], tradeText: 'food, oil and throwing gear',
+  },
+  armorer: {
+    kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
+    blurb: 'Weapons, armor and a forge that is still hot.',
+    greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
+    services: ['temper', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
+  },
+  alchemist: {
+    kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
+    blurb: 'Draughts, seeds and salts that lift a curse.',
+    greeting: '"Nothing here will kill you. Not if you read the label."',
+    services: ['identify', 'uncurse', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
+  },
+  arcanist: {
+    kind: 'arcanist', name: 'Arcanist', icon: '🔮', tint: '#8f7fd6',
+    blurb: 'Wands, rings, scrolls and enchantments cut to order.',
+    greeting: '"Every blade wants to be something more. I only ask what it wants."',
+    services: ['enchant', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
+  },
+  curio: {
+    kind: 'curio', name: 'Curio Dealer', icon: '🏺', tint: '#d4b06a',
+    blurb: 'One of everything, and never the same one twice.',
+    greeting: '"Look, do not touch. Unless you can pay for it."',
+    services: ['identify', 'uncurse', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
+  },
+  peddler: {
+    kind: 'peddler', name: 'Wandering Peddler', icon: '🧳', tint: '#a8926a',
+    blurb: 'A small pack, a short stay, and whatever fell off the last cart.',
+    greeting: '"A customer with a pulse! Quickly now, before something hears us."',
+    services: ['identify'], trade: [], tradeText: '',
+  },
+};
+
+/** What each smith can temper: the armorer works metal, the arcanist works charms (wands, rings and class foci). */
+export function canTemper(kind: MerchantKind, item: Pick<Item, 'category'>): boolean {
+  if (kind === 'armorer') return item.category === 'weapon' || item.category === 'armor';
+  if (kind === 'arcanist') return item.category === 'wand' || item.category === 'ring';
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Prices
+// ---------------------------------------------------------------------------------------------------------------
+
+export function tidyPrice(n: number): number {
+  return Math.max(ECONOMY.buy.min, Math.round(n / 5) * 5);
+}
+
+const GEAR: ReadonlySet<ItemCategory> = new Set(['weapon', 'armor', 'ring', 'wand'] as ItemCategory[]);
+
+/**
+ * What an item is worth before anyone adds a margin. An unidentified piece is priced as if it were plain +0: the
+ * sale price must not whisper a level the player has not learned (and identifying it is worth paying for).
+ */
+export function itemWorth(item: Pick<Item, 'value' | 'level' | 'category' | 'identified'>): number {
+  const hidden = GEAR.has(item.category) && !item.identified;
+  return item.value + (hidden ? 0 : item.level * 25);
+}
+
+/** What a merchant pays for one unit. `kind` adds the specialist's bonus. */
+export function salePrice(item: Pick<Item, 'value' | 'level' | 'category' | 'identified'>, kind?: MerchantKind): number {
+  const s = ECONOMY.sell;
+  const rate = (GEAR.has(item.category) ? s.gear : s.other) * (kind && MERCHANT_DEFS[kind].trade.includes(item.category) ? s.specialist : 1);
+  return Math.max(s.min, Math.round(itemWorth(item) * rate));
+}
+
+export interface AskOptions {
+  showpiece?: boolean;
+  /** a known-cursed bargain */
+  pact?: boolean;
+}
+
+/** The merchant's plain asking price, before a deal, haggling or ascension. */
+export function askingPrice(item: Pick<Item, 'templateId' | 'value' | 'level' | 'category' | 'identified'>, o: AskOptions = {}): number {
+  const b = ECONOMY.buy;
+  const fixed = b.fixed[item.templateId];
+  if (fixed !== undefined) return fixed;
+  return tidyPrice(itemWorth({ ...item, identified: true }) * (o.showpiece ? b.showpiece : GEAR.has(item.category) ? b.gear : b.markup) * (o.pact ? b.pact : 1));
+}
+
+/** Smith's price for the next +1 on an item, after `done` works at this forge already. */
+export function temperPrice(level: number, done = 0): number {
+  const t = ECONOMY.services.temper;
+  return t.base * Math.pow(t.growth, Math.max(0, level)) * (1 + t.perVisit * done);
+}
+
+export function enchantPrice(tier: number | undefined, replaces: boolean): number {
+  const e = ECONOMY.services.enchant;
+  return (e.base + e.perTier * ((tier ?? 1) - 1)) * (replaces ? e.replace : 1);
+}
+
+export function restockPrice(depth: number, done = 0): number {
+  const r = ECONOMY.services.restock;
+  return (r.base + r.perRegion * Math.floor((Math.max(1, depth) - 1) / 5)) * Math.pow(r.growth, done);
+}
+
+export function greedPrice(depth: number, grand = false): number {
+  const s = ECONOMY.shrine;
+  const small = s.greedBase + s.greedPerFloor * (Math.max(1, depth) - 1);
+  return grand ? tidyPrice(small * s.grandMult) : small;
+}
+
+export function bossGold(depth: number): number {
+  return ECONOMY.income.boss.base + ECONOMY.income.boss.perFloor * depth;
+}
+
+export function isHoard(gold: number, depth: number): boolean {
+  return gold >= ECONOMY.income.hoard.base + ECONOMY.income.hoard.perFloor * depth;
+}
+
+/** Piles of coin a slain foe leaves, rolled in a fixed order so solo and co-op agree. */
+export function foeGold(
+  foe: { kind: string; isElite?: boolean; isBoss?: boolean },
+  killer: { ring?: { templateId: string; level: number } | null; weapon?: { enchant?: string } | null },
+  rng: { chance: (p: number) => boolean; int: (a: number, b: number) => number }
+): number[] {
+  const i = ECONOMY.income;
+  const piles: number[] = [];
+  if (killer.ring?.templateId === 'ring_wealth' && rng.chance(i.wealth.chance + killer.ring.level * i.wealth.chancePerLevel)) {
+    piles.push(Math.round(rng.int(i.wealth.min, i.wealth.max) * (1 + i.wealth.perLevel * (killer.ring.level + 1))));
+  }
+  if (killer.weapon?.enchant === 'lucky' && rng.chance(i.lucky.chance)) piles.push(rng.int(i.lucky.min, i.lucky.max));
+  if (foe.kind === 'gnoll' && rng.chance(i.gnoll.chance)) piles.push(rng.int(i.gnoll.min, i.gnoll.max));
+  if (foe.isElite && !foe.isBoss && foe.kind !== 'mimic') piles.push(rng.int(i.elite.min, i.elite.max));
+  return piles;
+}
+
+/** Gold's share of the run score. Spending is never punished: found gold counts either way. */
+export function goldScore(purse: number, found: number | undefined): number {
+  const s = ECONOMY.score;
+  return Math.round((found ?? purse) * s.found + purse * s.purse);
+}

@@ -1213,8 +1213,25 @@ export class DungeonAudio {
     }
   }
 
-  public playCoins(): void {
-    this.notes([1568, 2093, 1760], { type: 'triangle', dur: 0.12, step: 0.045, gain: 0.06 });
+  /** Coins picked up: a small pile clinks twice, a hoard spills. */
+  public playCoins(amount = 30, hoard = false): void {
+    const all = [1568, 2093, 1760, 2349, 1976, 2637, 2217, 2794];
+    const n = hoard ? 8 : amount >= 60 ? 5 : amount >= 25 ? 3 : 2;
+    this.notes(all.slice(0, n), { type: 'triangle', dur: 0.12, step: 0.045, gain: 0.06 });
+    if (hoard) this.notes([523.25, 783.99], { type: 'sine', dur: 0.5, step: 0.12, gain: 0.05 });
+  }
+
+  /** Coin across the counter: out (falling clinks and a soft knock), in (rising), or paid for work (a hammer tap). */
+  public playTrade(kind: 'buy' | 'sell' | 'service'): void {
+    const f = kind === 'sell' ? [1318.5, 1760, 2093] : kind === 'buy' ? [2093, 1568] : [1760, 1318.5];
+    this.notes(f, { type: 'triangle', dur: 0.1, step: 0.05, gain: 0.05 });
+    if (kind !== 'sell') this.notes([kind === 'service' ? 392 : 165], { type: 'sine', dur: 0.16, gain: 0.06 });
+  }
+
+  /** A merchant found: a warm two-note greeting over a soft bell. */
+  public playMerchantMet(): void {
+    this.notes([392, 587.33, 783.99], { type: 'sine', dur: 0.6, step: 0.13, gain: 0.07 });
+    this.notes([1568], { type: 'triangle', dur: 0.4, gain: 0.03 });
   }
 
   /** Run won: a bright rising fanfare over the music. */

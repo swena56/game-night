@@ -6,7 +6,7 @@
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { evaluateItem, usefulnessScore, type EvalContext, type Verdict } from './itemEval';
 import { AFFIX_BY_ID, hasRarity, itemRarity, rarityRank } from './itemRarity';
-import { packCapacity, salvageRefusal, slotsUsed, spareScore, stackTarget, takesSlot } from './inventoryRules';
+import { packCapacity, salvageRefusal, salvageValue, slotsUsed, unitSalePrice, spareScore, stackTarget, takesSlot } from './inventoryRules';
 import type { DungeonFloor, Hero, Item } from './types';
 
 export type SwapSort = 'suggested' | 'rarity' | 'type' | 'value' | 'useful';
@@ -34,12 +34,8 @@ export interface SwapCandidate {
 
 const TYPE_ORDER: Record<string, number> = { weapon: 1, armor: 2, ring: 3, wand: 4, potion: 5, scroll: 6, food: 7, fuel: 8, thrown: 9, misc: 10 };
 
-function unitValue(it: Item): number {
-  return Math.max(5, Math.round((it.value + it.level * 25) * 0.5));
-}
-
 export function stackWorth(it: Item): number {
-  return unitValue(it) * Math.max(1, it.quantity);
+  return unitSalePrice(it) * Math.max(1, it.quantity);
 }
 
 const avg = (r: { min: number; max: number }) => (r.min + r.max) / 2;
@@ -177,6 +173,6 @@ export function previewSwap(hero: Hero, floor: DungeonFloor, groundItemId: strin
   const rest = hero.inventory.filter((i) => i !== given);
   const stacks = Boolean(stackTarget(rest, ground.item));
   const usedAfter = usedBefore - (takesSlot(given) ? 1 : 0) + (takesSlot(ground.item) && !stacks ? 1 : 0);
-  const gold = mode === 'salvage' ? Math.max(1, Math.round(unitValue(given) * 0.4)) * Math.max(1, given.quantity) : 0;
+  const gold = mode === 'salvage' ? salvageValue(given) : 0;
   return { ok: true, usedBefore, usedAfter, capacity, gold };
 }

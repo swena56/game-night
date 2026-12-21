@@ -2,6 +2,33 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased — economy overhaul
+
+Details, numbers and how to tune it: docs/economy-overhaul.md.
+
+### Added
+- Six kinds of merchant (Quartermaster, Armorer, Alchemist, Arcanist, Curio Dealer, Wandering Peddler), each with their
+  own wares, services and prices for what you sell. Some meet you on the road, on floors without a fixed shop.
+- Services: temper (+1), enchant (you choose), identify, lift a curse, and new wares.
+- Showpieces: one Rare to Mythic item on some merchants' tables, worth saving for.
+- A grand offering at the Altar of Greed: Epic or better gear.
+- Short expeditions have merchants (they had none).
+- New merchant screen: comparison with what you wear, one-tap junk sale with Undo, trade-in when the pack is full.
+- Coins fly to the purse, hoards get a burst, and the phone HUD shows your gold.
+
+### Changed
+- All prices come from `src/core/economy.ts`. The same item costs the same on every floor, and price now follows rarity.
+- Past floor 5, 60% of loose Common gear and 60% of loose Upgrade scrolls are coin instead.
+- The run score counts gold found, spent or not (it used to count only what was left in the purse).
+- Haggling is fixed by the floor's seed: reloading cannot reroll it.
+
+### Fixed
+- A second tap on Buy could buy whatever moved into the gap.
+- Rarity was ignored in shop prices, so a deal could be resold at a profit.
+- The sale price of unidentified gear gave away its level.
+- Selling more than 12 items at once lost the oldest from buyback.
+- Co-op: gold from a wayside event went to a purse nobody could spend.
+
 ## Unreleased — production readiness (phase 6)
 
 ### Fixed

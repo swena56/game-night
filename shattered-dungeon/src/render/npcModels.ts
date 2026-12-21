@@ -653,13 +653,18 @@ function priceTagTexture(price: number, was?: number): THREE.Texture | null {
  * `price` undefined = sold (an empty table with the cloth left rumpled). Wares sit on top at STALL_TOP.
  */
 export const STALL_TOP = 0.34;
-export function createShopStallMesh(price?: number, was?: number, clothHue = 0): THREE.Group {
+export function createShopStallMesh(price?: number, was?: number, clothHue = 0, showpiece = false): THREE.Group {
   const g = new THREE.Group();
   g.name = 'shop:stall';
   const wood = m('stall_wood', 0x6b4a2e, 0.88);
   const dark = m('stall_wood_dark', 0x4a3220, 0.9);
   const cloths = [0x7a2a2a, 0x2a4a6a, 0x3a5a2a, 0x6a4a1a];
-  const cloth = m(`stall_cloth_${clothHue % cloths.length}`, cloths[clothHue % cloths.length], 0.95);
+  const cloth = showpiece ? m('stall_cloth_show', 0x3a1f4a, 0.8) : m(`stall_cloth_${clothHue % cloths.length}`, cloths[clothHue % cloths.length], 0.95);
+  if (showpiece) {
+    // the best thing in the shop stands on a gilt-edged cloth
+    const gilt = m('stall_gilt', 0xd4a94a, 0.35);
+    g.add(part(new BevelBox(0.56, 0.01, 0.56), gilt, [0, STALL_TOP + 0.001, 0]), part(new BevelBox(0.52, 0.02, 0.016), gilt, [0, STALL_TOP - 0.115, 0.258]));
+  }
   g.add(part(new BevelBox(0.7, 0.05, 0.56), wood, [0, STALL_TOP - 0.025, 0]));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(part(new BevelBox(0.05, STALL_TOP - 0.05, 0.05), dark, [sx * 0.3, (STALL_TOP - 0.05) / 2, sz * 0.22]));
   g.add(part(new BevelBox(0.62, 0.02, 0.05), dark, [0, 0.1, 0.22]), part(new BevelBox(0.62, 0.02, 0.05), dark, [0, 0.1, -0.22]));

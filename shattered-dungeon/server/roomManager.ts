@@ -72,7 +72,7 @@ export const SAVE_DEBOUNCE_MS = 1500;
 
 const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
-  'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
+  'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop', 'shop_service',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'render_food', 'choose_boon', 'weapon_art',
   'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract', 'choose_relic', 'choose_edge', 'map_note',
   // inventory overhaul
@@ -89,7 +89,7 @@ function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
   };
 }
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'x', 'y', 'index'];
-const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge', 'groundItemId', 'dropItemId', 'label'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge', 'groundItemId', 'dropItemId', 'label', 'tradeInId', 'service', 'enchant'];
 
 /**
  * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.
@@ -118,6 +118,9 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
     if (c.bulk !== undefined && typeof c.bulk !== 'boolean') return false;
   }
   if (c.type === 'item_mark' && ((c.mark !== 'junk' && c.mark !== 'locked' && c.mark !== 'favorite') || typeof c.on !== 'boolean')) return false;
+  // economy overhaul: a service needs a known name and the price the player agreed to
+  if (c.type === 'shop_service' && (!['temper', 'enchant', 'identify', 'uncurse', 'restock'].includes(String(c.service)) || !Number.isSafeInteger(c.price) || (c.price as number) < 0)) return false;
+  if (c.type === 'use_shrine' && c.grand !== undefined && typeof c.grand !== 'boolean') return false;
   if (c.type === 'swap_ground' && c.mode !== undefined && c.mode !== 'drop' && c.mode !== 'salvage') return false;
   if (c.type === 'auto_salvage' && (!c.rules || typeof c.rules !== 'object')) return false;
   if (c.stance !== undefined && c.stance !== 'bright' && c.stance !== 'low' && c.stance !== 'doused') return false;

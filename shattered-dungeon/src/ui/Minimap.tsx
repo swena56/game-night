@@ -211,8 +211,8 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     }
 
     // Shop area icon ($)
-    if (floor.shopItems.length > 0) {
-      const s0 = floor.shopItems[0];
+    const s0 = floor.merchant?.closed ? undefined : floor.merchant?.slots[0] ?? floor.shopItems[0];
+    if (s0) {
       if (floor.tiles[s0.y * floor.width + s0.x]?.explored) {
         ctx.fillStyle = '#10b981';
         ctx.fillRect(s0.x * scale - 1, s0.y * scale - 1, scale + 2, scale + 2);

@@ -134,6 +134,31 @@ export function walkableFromEntrance(floor: DungeonFloor): Uint8Array {
   return seen;
 }
 
+/**
+ * +1 to a piece of gear (a Scroll of Upgrade, or a smith's work): identifies it, burns off a curse, and at +2 and +4
+ * offers an edge. `line` is the log line, with %s for the item's new name.
+ */
+export function empowerItem(ctx: Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'displayName' | 'recalc' | 'competitive'>, target: Item, line: string): void {
+  const { hero } = ctx;
+  target.level += 1;
+  target.identified = true;
+  if (target.cursed) {
+    target.cursed = false;
+    target.cursedKnown = true;
+  }
+  ctx.recalc();
+  ctx.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: ctx.displayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
+  ctx.log(line.replace('%s', ctx.displayName(target)), 'positive');
+  // round 2: at +2 and +4 a weapon or armor takes an edge of your choosing
+  if (!ctx.competitive && EDGE_LEVELS.includes(target.level)) {
+    const options = edgeOptions(target, target.level);
+    if (options.length) {
+      hero.edgeOffer = { itemId: target.id, options };
+      ctx.log(`✨ ${ctx.displayName(target)} can take an edge: choose one.`, 'loot');
+    }
+  }
+}
+
 /** Read: the effect only (the caller consumes, identifies and spends the turn). */
 export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string): void {
   const { hero, floor } = ctx;
@@ -147,23 +172,7 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
         ctx.log('The Scroll of Upgrade fades with no gear to empower.', 'info');
         break;
       }
-      target.level += 1;
-      target.identified = true;
-      if (target.cursed) {
-        target.cursed = false;
-        target.cursedKnown = true;
-      }
-      ctx.recalc();
-      ctx.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: ctx.displayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
-      ctx.log(`${ctx.displayName(target)} glows with golden power!`, 'positive');
-      // round 2: at +2 and +4 a weapon or armor takes an edge of your choosing
-      if (!ctx.competitive && EDGE_LEVELS.includes(target.level)) {
-        const options = edgeOptions(target, target.level);
-        if (options.length) {
-          hero.edgeOffer = { itemId: target.id, options };
-          ctx.log(`✨ ${ctx.displayName(target)} can take an edge: choose one.`, 'loot');
-        }
-      }
+      empowerItem(ctx, target, '%s glows with golden power!');
       break;
     }
     case 'scroll_identify': {

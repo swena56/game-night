@@ -18,7 +18,8 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { iconize } from './IconText';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
 import { damageBreakdown, floorTimeline } from '../core/runStats';
-import { flyToBag } from './pickupFly';
+import { GoldCount } from './GoldCount';
+import { flyCoins, flyToBag } from './pickupFly';
 import { copySeed } from './copySeed';
 import { colorVisionFilterId, feColorMatrixValues } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
@@ -1314,8 +1315,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }
         } else if (ev.type === 'item_pickup') {
           const p = prefsRef.current;
-          if (!p.reduceMotion && p.animMode !== 'instant' && !/ gold$|^Bounty:/.test(ev.itemName)) {
-            flyToBag(rendererRef.current?.screenPoint(ev.x, ev.y) ?? null);
+          if (!p.reduceMotion && p.animMode !== 'instant' && !/^Bounty:/.test(ev.itemName)) {
+            const from = rendererRef.current?.screenPoint(ev.x, ev.y) ?? null;
+            if (ev.gold) flyCoins(from, ev.hoard ? 5 : 1);
+            else flyToBag(from);
           }
         } else if (ev.type === 'pack_full') {
           // once per item: the swap sheet opens by itself when it's safe (the effect below), else the HUD chip offers it
@@ -1330,6 +1333,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         } else if (ev.type === 'region_enter' && ev.chapter) {
           handleWorldEvent(ev);
         } else if (ev.type === 'region_enter') {
+          setRegionBanner({ title: ev.title, subtitle: ev.subtitle });
+          window.setTimeout(() => setRegionBanner(null), 2800);
+        } else if (ev.type === 'merchant_met') {
           setRegionBanner({ title: ev.title, subtitle: ev.subtitle });
           window.setTimeout(() => setRegionBanner(null), 2800);
         } else if (ev.type === 'discovery') {
@@ -3485,11 +3491,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               <div className="spd-stats-row">
                 <span><UiIcon name="strength" size={15} /> {hero.strength}</span>
-                <span><UiIcon name="gold" size={15} /> {hero.gold}g</span>
+                <span data-spd-gold><UiIcon name="gold" size={15} /> <GoldCount value={hero.gold} /></span>
                 <span><UiIcon name="skull" size={15} /> {hero.kills}</span>
               </div>
               {/* statuses and the floor bounty share one line on phones (styles.css .spd-hero-sub) */}
               <div className="spd-hero-sub">
+              {/* phones hide the stat row above: the purse moves down here */}
+              <span data-spd-gold className="spd-purse-phone" title="Gold"><UiIcon name="gold" size={13} /> <GoldCount value={hero.gold} /></span>
               {hero.statuses.length > 0 && (() => {
                 // damage-over-time forecast: 'Bleeding: 6 over 3 turns', red when it would kill (#2589 item 2)
                 const fc = eng.getDotForecast();
@@ -4634,7 +4642,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <ShrineModal
             engine={eng}
             shrine={sh}
-            onCoopAccept={coopState ? (id) => void dispatchCoopOrLocal({ type: 'use_shrine', shrineId: id }, () => {}) : undefined}
+            onCoopAccept={coopState ? (id, grand) => void dispatchCoopOrLocal({ type: 'use_shrine', shrineId: id, grand }, () => {}) : undefined}
             onClose={() => setModal('none')}
             onRefresh={() => { syncAndSave(); forceRefresh(); }}
           />

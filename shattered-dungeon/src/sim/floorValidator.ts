@@ -14,7 +14,7 @@ import { hashSeed } from '../core/rng';
 import { TileType, type DungeonFloor, type RegionId } from '../core/types';
 
 /** Bump when generation changes in a way that makes old failing-seed records meaningless. */
-export const GENERATOR_VERSION = '2026-12-20.3';
+export const GENERATOR_VERSION = '2026-12-21.1';
 
 export interface FloorIssue {
   /** `warn:` prefixed rules are reported but do not fail a floor. */

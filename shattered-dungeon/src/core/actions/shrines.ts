@@ -1,6 +1,8 @@
 import { createItemFromTemplate, createScaledMimic } from '../content';
+import { greedPrice } from '../economy';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
+import { bossGearTemplate, rollLoot } from '../itemRarity';
 import type { SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import type { DungeonFloor, Enemy, Hero, Item, ShrineData } from '../types';
@@ -29,7 +31,7 @@ export interface ShrineCtx {
 }
 
 /** Try the trade. Returns false (with a log line) when the hero can't pay; true when it happened (spend the turn). */
-export function activateShrine(ctx: ShrineCtx, shrine: ShrineData): boolean {
+export function activateShrine(ctx: ShrineCtx, shrine: ShrineData, grand = false): boolean {
   const { hero } = ctx;
   if (shrine.used) return false;
   if (shrine.kind === 'spring') {
@@ -73,19 +75,29 @@ export function activateShrine(ctx: ShrineCtx, shrine: ShrineData): boolean {
     return true;
   }
   if (shrine.kind === 'greed') {
-    if (ctx.getGold() < 60) {
-      ctx.log('The Altar of Greed demands 60 Gold.', 'info');
+    const price = greedPrice(ctx.floor.depth, grand);
+    if (ctx.getGold() < price) {
+      ctx.log(`The Altar of Greed demands ${price} gold.`, 'info');
       return false;
     }
     shrine.used = true;
-    ctx.spendGold(60);
-    const rewardTpl = ctx.rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_fireblast', 'wand_lightning', 'scroll_upgrade']);
-    const reward = createItemFromTemplate(rewardTpl, ctx.allocId(), {
-      identified: true,
-      level: rewardTpl.startsWith('ring_') || rewardTpl.startsWith('wand_') ? 1 : 0,
-    });
+    ctx.spendGold(price);
+    let reward: Item;
+    if (grand) {
+      // a grand offering: gear fit for a guardian, for the slot the hero is weaker in
+      const seed = `${ctx.floor.seed}|greed`;
+      reward = rollLoot(createItemFromTemplate(bossGearTemplate(ctx.floor.depth, hero, seed), ctx.allocId(), { identified: true }), ctx.floor.depth, 'boss', seed);
+      reward.cursedKnown = true;
+    } else {
+      const rewardTpl = ctx.rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_fireblast', 'wand_lightning', 'scroll_upgrade']);
+      reward = createItemFromTemplate(rewardTpl, ctx.allocId(), {
+        identified: true,
+        level: rewardTpl.startsWith('ring_') || rewardTpl.startsWith('wand_') ? 1 : 0,
+      });
+    }
     ctx.giveItem(reward);
-    ctx.log(`💰 60g offered to the Altar of Greed: received ${ctx.displayName(reward)}!`, 'loot');
+    ctx.events.emit({ type: 'transaction', kind: 'service', gold: price, x: shrine.x, y: shrine.y, actorId: hero.id });
+    ctx.log(`💰 ${price}g offered to the Altar of Greed: received ${ctx.displayName(reward)}!`, 'loot');
     return true;
   }
   if (shrine.kind === 'omen') {

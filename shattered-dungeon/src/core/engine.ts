@@ -4,8 +4,11 @@ import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, a
 import { startKit } from './hearth';
 import { applyEdge, EDGE_BY_ID } from './loot';
 import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
-import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_MAX, PACK_STRAP, expandPack, salvageValue, sanitizeAutoSalvage, setMark, type AddResult, type AutoSalvageRules, type ItemMark } from './inventoryRules';
-import { buyBack, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoSalvage, setMark, type AddResult, type AutoSalvageRules, type ItemMark } from './inventoryRules';
+import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
+import { markUpShop, merchantIntro, merchantOf } from './merchantStock';
+import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
 import { awakenItems, bossGearTemplate, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
 import { eatFood, pourOil } from './actions/food';
@@ -545,6 +548,13 @@ export class GameEngine {
     return { ...f, leftBehind };
   }
 
+  /** Gold found (not traded for): goes in the purse and counts towards the score whether or not it is spent. */
+  private gainGold(n: number): void {
+    const hero = this.state.hero;
+    this.state.goldFound = (this.state.goldFound ?? hero.gold) + n;
+    hero.gold += n;
+  }
+
   private recordFind(item: Item, gold = 0): void {
     const d = this.state.currentDepth;
     this.state.floorFinds ??= {};
@@ -601,9 +611,7 @@ export class GameEngine {
       }
     }
     if (asc >= 2) {
-      for (const s of floor.shopItems) {
-        s.price = Math.round(s.price * 1.15);
-      }
+      markUpShop(floor, ECONOMY.buy.ascension);
     }
     if (ch.includes('volatile_dungeon')) {
       const trapKinds = ['fire', 'toxic_vent', 'chilling', 'poison_dart'] as const;
@@ -621,6 +629,7 @@ export class GameEngine {
       floor.questNpc = undefined;
       floor.explorer = undefined;
       floor.shopItems = [];
+      if (floor.merchant) floor.merchant.closed = true;
     }
     if (ch.includes('restricted_gear')) {
       floor.groundItems = floor.groundItems.filter((g) => {
@@ -638,7 +647,7 @@ export class GameEngine {
       h.deepestFloor * 250 +
       h.level * 120 +
       h.kills * 35 +
-      h.gold * 2 +
+      goldScore(h.gold, this.state.goldFound) +
       (this.state.hasAmulet ? 1500 : 0) +
       (this.state.status === 'victory' ? (this.state.ascending ? 3500 : 1500) : 0);
     const chMult =
@@ -781,7 +790,7 @@ export class GameEngine {
     const floor = this.getFloor();
     const cell = getTile(floor, this.state.hero.x, this.state.hero.y);
     if (!cell || cell.roomId < 0) return false;
-    return floor.rooms[cell.roomId]?.kind === 'shop';
+    return floor.rooms[cell.roomId]?.kind === 'shop' && !floor.merchant?.closed;
   }
 
   public planPathTo(tx: number, ty: number): { x: number; y: number }[] {
@@ -1292,6 +1301,7 @@ export class GameEngine {
 
     // Auto-pickup gold & items on tile
     this.pickupItemsAt(nx, ny);
+    this.meetMerchant();
 
     // Optional Challenge Room triggers (#2579 item 7)
     if (floor.challengeRooms && cell.roomId >= 0) {
@@ -1670,7 +1680,7 @@ export class GameEngine {
         const meta = SHRINE_META[shrine.kind];
         return {
           title: `${meta.icon} ${meta.name}${shrine.used ? ' (Depleted)' : ''}`,
-          detail: shrine.used ? 'The runes have faded.' : `${meta.costLabel} → ${meta.rewardLabel}`,
+          detail: shrine.used ? 'The runes have faded.' : `${shrine.kind === 'greed' ? `Offer ${greedPrice(floor.depth)} gold` : meta.costLabel} → ${meta.rewardLabel}`,
         };
       }
 
@@ -2378,30 +2388,69 @@ export class GameEngine {
     return true;
   }
 
-  public buyShopItem(index: number): boolean {
+  /**
+   * Buy a ware from the merchant in this room. `itemId` guards against a stale list (a second tap never buys the next
+   * thing along); `tradeInId` sells a carried item in the same step, which is how a full pack buys.
+   */
+  public buyShopItem(index: number, itemId?: string, tradeInId?: string): boolean {
     if (this.state.status !== 'playing' || !this.isInShop()) return false;
-    const floor = this.getFloor();
-    const entry = floor.shopItems[index];
-    if (!entry) return false;
-    if (this.state.hero.gold < entry.price) {
-      this.addLog(`Not enough gold (need ${entry.price}g).`, 'info');
+    const hero = this.state.hero;
+    const res = buyWare(hero, this.getFloor(), index, hero.gold, itemId, tradeInId);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
       return false;
     }
-    if (entry.item.templateId === PACK_STRAP && packCapacity(this.state.hero) >= PACK_MAX) {
-      this.addLog('Your backpack is already as big as it gets.', 'info');
-      return false;
-    }
-    if (!canFit(this.state.hero, entry.item)) {
-      this.addLog('Your backpack is full: sell or salvage something first.', 'info');
-      return false;
-    }
-    this.state.hero.gold -= entry.price;
-    floor.shopItems.splice(index, 1);
-    this.addItemToInventory(entry.item);
-    this.addLog(`Purchased ${this.getDisplayName(entry.item)} for ${entry.price}g.`, 'loot');
+    const { ware, pay, traded } = res.value;
+    hero.gold -= pay;
+    this.addItemToInventory(ware.item);
+    this.addLog(`Purchased ${this.getDisplayName(ware.item)}${ware.item.quantity > 1 ? ` ×${ware.item.quantity}` : ''} for ${ware.price}g${traded ? `, trading in ${this.getDisplayName(traded)}` : ''}.`, 'loot');
+    this.afterTrade('buy', pay);
+    return true;
+  }
+
+  private afterTrade(kind: 'buy' | 'sell' | 'service', gold: number): void {
+    const hero = this.state.hero;
+    this.events.emit({ type: 'transaction', kind, gold, x: hero.x, y: hero.y, actorId: hero.id });
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
+  }
+
+  private serviceCtx(): ServiceCtx {
+    return this.consumeCtx();
+  }
+
+  /** What the merchant here will do for gold, with prices (empty away from a shop). */
+  public getShopServices(): ServiceOffer[] {
+    if (!this.isInShop()) return [];
+    return serviceOffers(this.state.hero, this.getFloor(), (i) => this.isItemIdentified(i));
+  }
+
+  /** Pay the merchant for a service. The request carries the price the player saw; a changed price is refused. */
+  public useShopService(req: ServiceRequest): boolean {
+    if (this.state.status !== 'playing' || !this.isInShop()) return false;
+    const hero = this.state.hero;
+    const res = performService(this.serviceCtx(), this.getFloor(), hero.gold, req);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    hero.gold -= res.value.paid;
+    if (res.value.upgraded) bumpRunCounter(this.state, 'upgrades');
+    this.afterTrade('service', res.value.paid);
     return true;
+  }
+
+  /** First step into a merchant's room: they speak up, once. */
+  private meetMerchant(): void {
+    if (!this.isInShop()) return;
+    const floor = this.getFloor();
+    const m = merchantOf(floor);
+    if (m.met) return;
+    m.met = true;
+    const intro = merchantIntro(floor);
+    const { x, y, id } = this.state.hero;
+    this.addLog(intro.line, 'loot');
+    this.events.emit({ type: 'merchant_met', kind: m.kind, title: intro.title, subtitle: intro.subtitle, x, y, actorId: id });
   }
 
   /** Sell an unequipped inventory item back to the shopkeeper for half value (#2565). */
@@ -2412,8 +2461,7 @@ export class GameEngine {
     if (!sale.ok) return false;
     hero.gold += sale.value.price;
     this.addLog(`Sold ${this.getDisplayName(sale.value.item)} to the merchant for ${sale.value.price}g.`, 'loot');
-    this.syncMeta();
-    this.events.emit({ type: 'state_updated' });
+    this.afterTrade('sell', sale.value.price);
     return true;
   }
 
@@ -2429,8 +2477,7 @@ export class GameEngine {
     hero.gold += res.value.total;
     const n = res.value.lines.length;
     this.addLog(`Sold ${n === 1 ? this.getDisplayName(res.value.lines[0].item) : `${n} items`} to the merchant for ${res.value.total}g.`, 'loot');
-    this.syncMeta();
-    this.events.emit({ type: 'state_updated' });
+    this.afterTrade('sell', res.value.total);
     return { ok: true, total: res.value.total };
   }
 
@@ -2445,8 +2492,7 @@ export class GameEngine {
     }
     hero.gold -= res.value.price;
     this.addLog(`Bought back ${this.getDisplayName(res.value.item)} for ${res.value.price}g.`, 'loot');
-    this.syncMeta();
-    this.events.emit({ type: 'state_updated' });
+    this.afterTrade('buy', res.value.price);
     return true;
   }
 
@@ -2505,8 +2551,8 @@ export class GameEngine {
 
   /** Once-per-shop Haggle roll: 55% chance for 20% off, 45% chance for +10% markup (#2565). */
   public haggleShop(): 'success' | 'fail' | null {
-    if (this.state.status !== 'playing') return null;
-    const res = haggle(this.getFloor(), this.rng, (t, tone) => this.addLog(t, tone));
+    if (this.state.status !== 'playing' || !this.isInShop()) return null;
+    const res = haggle(this.getFloor(), (t, tone) => this.addLog(t, tone));
     if (res === null) return null;
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
@@ -2671,7 +2717,7 @@ export class GameEngine {
   }
 
   /** Activate a Shrine / Altar trade (#2562). */
-  public activateShrine(shrineId: string): boolean {
+  public activateShrine(shrineId: string, grand = false): boolean {
     if (this.state.status !== 'playing') return false;
     const floor = this.getFloor();
     const shrine = floor.shrines?.find((s) => s.id === shrineId && !s.used);
@@ -2705,7 +2751,8 @@ export class GameEngine {
           return occ;
         },
       },
-      shrine
+      shrine,
+      grand
     );
     if (!ok) return false;
     this.finishHeroAction(1);
@@ -2717,6 +2764,7 @@ export class GameEngine {
     const floor = this.getFloor();
     const hero = this.state.hero;
     return {
+      gainGold: (n) => this.gainGold(n),
       floor,
       rng: this.rng,
       events: this.events,
@@ -4114,17 +4162,9 @@ export class GameEngine {
       this.addLog(`You defeated ${enemy.name}.`, 'positive');
     }
 
-    // Ring of Wealth bonus gold & treasure drops (#2580)
-    if (hero.equipment.ring?.templateId === 'ring_wealth') {
-      const wLvl = hero.equipment.ring.level;
-      if (this.rng.chance(0.35 + wLvl * 0.08)) {
-        const bonusGold = Math.round(this.rng.int(10, 22) * (1 + 0.25 * (wLvl + 1)));
-        floor.groundItems.push({
-          x: enemy.x,
-          y: enemy.y,
-          item: createItemFromTemplate('gold', this.allocId(), { quantity: bonusGold }),
-        });
-      }
+    // coin the foe leaves: trinkets that draw it out, what it carried, and an elite's purse (economy.ts)
+    for (const quantity of foeGold(enemy, { ring: hero.equipment.ring, weapon: hero.equipment.weapon }, this.rng)) {
+      floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('gold', this.allocId(), { quantity }) });
     }
 
     // Soul Harvest synergy: heal +3 HP on kill if an ally is active
@@ -4137,23 +4177,8 @@ export class GameEngine {
       this.events.emit({ type: 'heal', targetId: hero.id, amount: 3, x: hero.x, y: hero.y });
     }
 
-    // Weapon Enchantment: Lucky bonus gold on kill
-    if (hero.equipment.weapon?.enchant === 'lucky' && this.rng.chance(0.5)) {
-      floor.groundItems.push({
-        x: enemy.x,
-        y: enemy.y,
-        item: createItemFromTemplate('gold', this.allocId(), { quantity: this.rng.int(10, 25) }),
-      });
-    }
-
     // Loot drops
-    if (enemy.kind === 'gnoll' && this.rng.chance(0.6)) {
-      floor.groundItems.push({
-        x: enemy.x,
-        y: enemy.y,
-        item: createItemFromTemplate('gold', this.allocId(), { quantity: this.rng.int(12, 30) }),
-      });
-    } else if (enemy.kind === 'crab' && this.rng.chance(0.4)) {
+    if (enemy.kind === 'crab' && this.rng.chance(0.4)) {
       floor.groundItems.push({
         x: enemy.x,
         y: enemy.y,
@@ -4201,11 +4226,6 @@ export class GameEngine {
         // inventory overhaul: elite gear rolls its tier as elite loot
         item: rollLoot(createItemFromTemplate(dropTpl, this.allocId(), { level: bonusLvl }), floor.depth, 'elite', this.state.config.seed),
       });
-      floor.groundItems.push({
-        x: enemy.x,
-        y: enemy.y,
-        item: createItemFromTemplate('gold', this.allocId(), { quantity: this.rng.int(25, 55) }),
-      });
       this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
     }
 
@@ -4242,7 +4262,7 @@ export class GameEngine {
       floor.groundItems.push({
         x: enemy.x,
         y: enemy.y,
-        item: createItemFromTemplate('gold', this.allocId(), { quantity: 100 + floor.depth * 20 }),
+        item: createItemFromTemplate('gold', this.allocId(), { quantity: bossGold(floor.depth) }),
       });
       this.bossLoot(floor, enemy.x, enemy.y);
       // Legendary trophy: each region guardian leaves the artifact it was built around (legendaryData.ts)
@@ -4409,6 +4429,10 @@ export class GameEngine {
   private startFloorBounty(floor: DungeonFloor): void {
     const b = rollFloorBounty(this.state.config.seed, floor, this.state.hero, this.state.turn);
     this.state.bounty = b;
+    if (floor.merchant && !floor.merchant.met && !floor.merchant.closed) {
+      const def = MERCHANT_DEFS[floor.merchant.kind];
+      this.addLog(`${def.icon} Fresh boot prints and a dropped coin: ${floor.merchant.wandering ? 'someone is trading' : 'a merchant keeps shop'} somewhere on this floor.`, 'loot');
+    }
     if (b) this.addLog(`${BOUNTY_META[b.kind].icon} Floor bounty — ${BOUNTY_META[b.kind].name}: ${b.goal} (optional)`, 'loot');
   }
 
@@ -4425,7 +4449,7 @@ export class GameEngine {
       return;
     }
     const hero = this.state.hero;
-    hero.gold += b.rewardGold;
+    this.gainGold(b.rewardGold);
     const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
     this.addItemToInventory(item);
     this.state.bountiesDone = (this.state.bountiesDone ?? 0) + 1;
@@ -4687,7 +4711,7 @@ export class GameEngine {
                     this.allocId(),
                     { level: 2 }
                   ),
-                  createItemFromTemplate('gold', this.allocId(), { quantity: 120 }),
+                  createItemFromTemplate('gold', this.allocId(), { quantity: ECONOMY.income.arenaChest }),
                 ],
               });
               this.events.emit({ type: 'explosion', x: cx, y: cy, radius: 1, color: '#facc15' });
@@ -4802,10 +4826,11 @@ export class GameEngine {
       if (gi.x === x && gi.y === y) {
         if (gi.item.category === 'gold') {
           gi.item.quantity = foragedGold(hero, gi.item.quantity);
-          hero.gold += gi.item.quantity;
-          this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold` });
+          const hoard = isHoard(gi.item.quantity, floor.depth);
+          this.gainGold(gi.item.quantity);
+          this.events.emit({ type: 'item_pickup', x, y, itemName: `${gi.item.quantity} gold`, gold: gi.item.quantity, ...(hoard ? { hoard } : {}) });
           this.recordFind(gi.item, gi.item.quantity);
-          this.addLog(`Picked up ${gi.item.quantity} gold.`, 'loot');
+          this.addLog(hoard ? `💰 A hoard! ${gi.item.quantity} gold.` : `Picked up ${gi.item.quantity} gold.`, 'loot');
         } else if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
           const lore = LORE_PAGES.find((p) => p.id === gi.item.loreId);
           const { list, isNew } = collectLorePage(gi.item.loreId);

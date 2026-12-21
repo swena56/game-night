@@ -19,6 +19,8 @@ import { landmarkDef, storyDef } from '../worldPlaces';
 import { noticeWorld } from './world';
 
 export interface DelveCtx {
+  /** Pay found gold into the right purse (co-op: the party's). */
+  gainGold?: (n: number) => void;
   floor: DungeonFloor;
   rng: SeededRNG;
   events: EventBus;

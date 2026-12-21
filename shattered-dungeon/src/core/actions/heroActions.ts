@@ -5,7 +5,9 @@ import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
 import { chebyshev, getTile, isSolid } from '../fov';
 import { diagonalBlocked } from '../pathfinding';
-import type { SeededRNG } from '../rng';
+import { ECONOMY, tidyPrice } from '../economy';
+import { merchantOf } from '../merchantStock';
+import { hashSeed, SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
 import { canTake, CLASS_PATHS, KEYSTONES, pendingKeystoneLevel } from '../talentPaths';
@@ -155,21 +157,22 @@ export function shutDoors(floor: DungeonFloor, doors: { x: number; y: number }[]
   }
 }
 
-/** One haggle per shop: 55% for 20% off everything, otherwise +10%. Null when there's nothing to haggle over. */
-export function haggle(floor: DungeonFloor, rng: SeededRNG, log: Log): 'success' | 'fail' | null {
-  if (floor.shopItems.length === 0 || floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
-  if (rng.chance(0.55)) {
-    floor.shopHaggled = 'success';
-    for (const si of floor.shopItems) {
-      si.originalPrice = si.originalPrice ?? si.price;
-      si.price = Math.max(10, Math.round(si.price * 0.8));
-    }
-    log('🎲 Haggle succeeded! The merchant grins and takes 20% off all items!', 'positive');
-  } else {
-    floor.shopHaggled = 'fail';
-    for (const si of floor.shopItems) si.price = Math.round(si.price * 1.1);
-    log('🎲 Haggle failed! The merchant scowls and raises prices by 10%.', 'danger');
+/**
+ * One haggle per shop, over wares and services alike. The merchant's temper is set by the floor's seed, so trying
+ * again from an older save changes nothing. Null when there's nothing to haggle over.
+ */
+export function haggle(floor: DungeonFloor, log: Log): 'success' | 'fail' | null {
+  const m = merchantOf(floor);
+  if (m.closed || (floor.shopItems.length === 0 && !m.slots.length) || floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
+  const b = ECONOMY.buy;
+  const won = new SeededRNG(hashSeed(`${floor.seed}|merchant|haggle|${floor.depth}`)).chance(b.haggleChance);
+  floor.shopHaggled = won ? 'success' : 'fail';
+  for (const si of floor.shopItems) {
+    if (won) si.originalPrice = si.originalPrice ?? si.price;
+    si.price = tidyPrice(si.price * (won ? b.haggleWin : b.haggleLose));
   }
+  if (won) log(`🎲 Haggle succeeded! The merchant grins and takes ${Math.round((1 - b.haggleWin) * 100)}% off everything.`, 'positive');
+  else log(`🎲 Haggle failed! The merchant scowls and raises prices by ${Math.round((b.haggleLose - 1) * 100)}%.`, 'danger');
   return floor.shopHaggled;
 }
 

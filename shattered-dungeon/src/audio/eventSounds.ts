@@ -114,9 +114,15 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       aud.playDoor(c.pan(ev.x, ev.y));
       return;
     case 'item_pickup':
-      if (/\bgold\b/i.test(ev.itemName)) aud.playCoins();
+      if (/\bgold\b/i.test(ev.itemName)) aud.playCoins(ev.gold, ev.hoard);
       else if ((ev.rarity ?? 0) >= 2) aud.playRareFind(ev.rarity ?? 2);
       else aud.playPickup();
+      return;
+    case 'transaction':
+      aud.playTrade(ev.kind);
+      return;
+    case 'merchant_met':
+      aud.playMerchantMet();
       return;
     case 'level_up':
       aud.playLevelUp();
