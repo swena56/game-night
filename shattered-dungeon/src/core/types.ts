@@ -90,6 +90,8 @@ export interface TileCell {
   paralyticGas: number;
   /** Remaining turns of steam/mist cloud (blocks ranged targeting, grants stealth & evasion). */
   steam?: number;
+  /** TODO #20: turns left on a cinder footprint (left by walking with a Bright torch). */
+  trail?: number;
   /** Remaining turns of flammable oil slick (slows movement, ignites into fire). */
   oil?: number;
   waterDepth?: number;

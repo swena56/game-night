@@ -4679,6 +4679,20 @@ export class DungeonRenderer {
         this.propOriginIdx = idx;
         const at = `${x},${y}`;
 
+        // TODO #20: a cinder footprint fades over its turns
+        if (cell.trail && cell.type === TileType.Floor) {
+          const fade = cell.trail / 12;
+          this.placeProp(`trail:${at}`, `t${Math.ceil(cell.trail / 3)}`, () => {
+            const disc = new THREE.Mesh(
+              new THREE.CircleGeometry(0.2, 10),
+              new THREE.MeshBasicMaterial({ color: '#f97316', transparent: true, opacity: 0.1 + 0.45 * fade, depthWrite: false })
+            );
+            disc.rotation.x = -Math.PI / 2;
+            disc.position.set(x, 0.03, y);
+            return disc;
+          });
+        }
+
         if (
           cell.type === TileType.DoorClosed ||
           cell.type === TileType.DoorOpen ||

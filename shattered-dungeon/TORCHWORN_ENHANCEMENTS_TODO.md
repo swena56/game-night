@@ -28,7 +28,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **17. Wall-sconce chain relighting** — Allow fire spells or flaming arrows shot past unlit sconces to ignite them from afar, dynamically reshaping room lighting mid-fight.
 - [x] **18. Eclipse / Blackout floor events** — Add a rare floor modifier where all ambient braziers snuff out periodically, forcing reliance on personal torches and spark spells.
 - [x] **19. Mirror & prism light-bounce tiles** — In Crystal Grotto and Metropolis rooms, place reflective pillars that bounce torchlight or laser/beam spells around corners.
-- [ ] **20. Cinder-trail breadcrumbs** — Leave faint, fading ember footprints for 12 turns when walking with a Bright torch, helping players visually track recent paths in dark mazes.
+- [x] **20. Cinder-trail breadcrumbs** — Leave faint, fading ember footprints for 12 turns when walking with a Bright torch, helping players visually track recent paths in dark mazes.
 
 ## 3. Enemy AI, Bosses & Encounter Variety
 

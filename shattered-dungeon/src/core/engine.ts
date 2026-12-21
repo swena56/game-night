@@ -24,6 +24,7 @@ import { tickWind } from './wind';
 import { bounceBeam, burstPuffShroom, lightFlora } from './flora';
 import { igniteSconcesAlong } from './sconceFire';
 import { tickBlackout } from './blackout';
+import { fadeTrails, leaveTrail } from './trail';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -1273,6 +1274,7 @@ export class GameEngine {
         this.addLog('The bridge creaks, but holds under your weight.', 'info');
       }
     }
+    leaveTrail(floor, hero.x, hero.y, effectiveStance(hero) === 'bright'); // TODO #20: a cinder footprint behind a Bright torch
     hero.x = nx;
     hero.y = ny;
     hero.facingX = dx; // TODO #2: the shield now faces the way you walked
@@ -4827,6 +4829,7 @@ export class GameEngine {
     tickWind(hero, floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #12
     if ((hero.sporeTurns ?? 0) > 0) hero.sporeTurns = (hero.sporeTurns ?? 0) - 1; // TODO #15
     tickBlackout(floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #18
+    fadeTrails(floor); // TODO #20
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {
