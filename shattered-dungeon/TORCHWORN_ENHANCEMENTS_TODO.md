@@ -9,7 +9,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **1. Weapon-specific poise & stagger thresholds** — Give heavy weapons (maces, greataxes) higher poise damage that interrupts enemy wind-ups when a stagger threshold is met, rewarding deliberate weapon swapping.
 - [x] **2. Directional shields & parry timing** — Allow shield-bearing heroes and tower-shield foes to gain a directional block arc; defending on the turn an enemy wind-up lands triggers a riposte opening.
 - [x] **3. Elevation & knockback fall damage** — Add shallow ledges, pits, and sunken basins where kicking or blasting foes off elevation deals bonus impact damage or drops them into hazards below.
-- [x] **4. Destructible cover & battlefield props** — Let crates, pillars, braziers, and bookshelves shatter under heavy blows or explosions, spilling oil, splinters, or temporary smoke clouds.
+- [ ] **4. Destructible cover & battlefield props** — Let crates, pillars, braziers, and bookshelves shatter under heavy blows or explosions, spilling oil, splinters, or temporary smoke clouds. *Progress: crates done (0edec50); pillars, braziers and bookshelves still open.*
 - [x] **5. Oil-slick & grease elemental chain** — Introduce flammable oil puddles (from shattered barrels or flask throws) that slow movement and ignite into a spreading blaze when touched by fire or sparks.
 - [x] **6. Steam & mist line-of-sight clouds** — When fire or lava meets water, spawn a 3-turn steam cloud that blocks ranged targeting and grants stealth/evasion inside it.
 - [ ] **7. Momentum & charge attacks** — Reward moving 2+ tiles in a straight line before a melee strike with a "Lunge" bonus (extra pierce or knockback) for spears and polearms.
