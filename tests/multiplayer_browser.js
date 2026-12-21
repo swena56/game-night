@@ -71,6 +71,7 @@ async function freePort() {
       assert(contrast.every(value => value >= 4.5), `${light ? 'light' : 'dark'} theme text contrast is too low: ${contrast}`);
     }
     await guest.evaluate(() => document.body.classList.remove('light'));
+    await guest.locator('#recommendTitle').click(); // the ideas panel starts folded
     await guest.locator('#recommendTime').selectOption('short');
     await guest.locator('#recommendStyle').selectOption('coop');
     assert.match(await guest.locator('#recommendGames').textContent(), /Co-op snow creatures.*90-second/);

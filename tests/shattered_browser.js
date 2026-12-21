@@ -110,7 +110,8 @@ function startStaticServer() {
     await page.keyboard.press('Escape'); // Dismiss the first-run tip.
 
     const floorText = await page.textContent('.spd-floor-badge');
-    assert.ok(floorText && floorText.includes('Sunken Cisterns · Floor 1/25'), `Expected Floor 1/25 badge, got: ${floorText}`);
+    assert.ok(floorText && /Sunken Cisterns · Floor 1/.test(floorText), `Expected Floor 1 badge, got: ${floorText}`);
+    assert.ok(!floorText.includes('/'), `The badge must not give away the last floor: ${floorText}`);
 
     // Wait 1 turn via Space key and verify turn counter increments
     await page.keyboard.press('Space');
