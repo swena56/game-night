@@ -5,3 +5,4 @@
 import './contentIndex';
 import './ecology';
 import './legendaryChecks';
+import './chamberChecks';

@@ -42,6 +42,7 @@ import {
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
   CHALLENGE_DEFS,
+  sanitizeChallenges,
   createEnemyFromTemplate,
   createItemFromTemplate,
   getArmorTrait,
@@ -192,6 +193,9 @@ export class GameEngine {
       return;
     }
 
+    // content expansion §10: drop conflicting omens; the Iron Expedition leaves the Hearth's gifts behind
+    if (config.challenges?.length) config = { ...config, challenges: sanitizeChallenges(config.challenges) };
+    if (config.challenges?.includes('iron_expedition')) config = { ...config, unlockedEncounters: [], unlockedBoons: [], altKit: false };
     this.rng = new SeededRNG(config.seed);
     this.scheduler = new TurnScheduler();
     const aliases = generateAliases(this.rng);
@@ -208,7 +212,8 @@ export class GameEngine {
     });
     const startInv = startKit(classDef.startItems, config.heroClass, Boolean(config.altKit && config.unlockedKits?.includes(config.heroClass)))
       .map((entry) => createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true }))
-      .filter((it) => !(config.heroic && it.category === 'potion')); // Heroic: no starting potions
+      .filter((it) => !((config.heroic || config.challenges?.includes('iron_expedition')) && it.category === 'potion')) // Heroic / Iron: no starting potions
+      .map((it) => (config.challenges?.includes('forgotten') && (it.category === 'potion' || it.category === 'scroll') ? { ...it, identified: false } : it));
     const quickslots: (string | null)[] = [
       startInv[0]?.id ?? null,
       startInv[1]?.id ?? null,
@@ -291,7 +296,7 @@ export class GameEngine {
       floors: { 1: floor1 },
       hero,
       scheduler: [],
-      identifiedTemplates: [...classDef.identified],
+      identifiedTemplates: config.challenges?.includes('forgotten') ? [] : [...classDef.identified],
       potionAliases: aliases.potionAliases,
       scrollAliases: aliases.scrollAliases,
       itemNotes: {},
@@ -326,7 +331,7 @@ export class GameEngine {
       this.addLog('⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.', 'boss');
     } else {
       // Pick 1 of 3 starting boons (#2589 item 8), seeded so the daily run offers everyone the same three
-      this.state.boonOffer = rollBoonOffer(config.seed, config.unlockedBoons ?? []);
+      if (!config.challenges?.includes('iron_expedition')) this.state.boonOffer = rollBoonOffer(config.seed, config.unlockedBoons ?? []);
       this.startFloorBounty(floor1);
     }
     this.syncMeta();
@@ -610,6 +615,11 @@ export class GameEngine {
           placed++;
         }
       }
+    }
+    if (ch.includes('silent_depths')) {
+      floor.questNpc = undefined;
+      floor.explorer = undefined;
+      floor.shopItems = [];
     }
     if (ch.includes('restricted_gear')) {
       floor.groundItems = floor.groundItems.filter((g) => {
@@ -2815,7 +2825,7 @@ export class GameEngine {
       return true;
     }
 
-    if (!npc.completed && isQuestDone(npc, floor, this.state.hero.inventory) && questKind(npc) === 'fetch') npc.completed = true;
+    if (!npc.completed && isQuestDone(npc, floor, this.state.hero.inventory) && ['fetch', 'gather', 'kindle'].includes(questKind(npc))) npc.completed = true;
     if (npc.completed && rewardChoice) {
       if (questKind(npc) === 'fetch' && !isQuestDone(npc, floor, this.state.hero.inventory)) {
         this.addLog(`${npc.npcName}: "Where is it? Bring it back first."`, 'info');

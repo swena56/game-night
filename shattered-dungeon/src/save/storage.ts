@@ -340,39 +340,68 @@ export type { AchievementDef } from '../core/meta';
 /** Badge list lives with the rules that award it (core/meta.ts, polish plan phase 4). */
 export const ACHIEVEMENTS = ACHIEVEMENT_DEFS;
 
-/** Persistent Codex (phase 4): every enemy seen and item identified, across all runs. */
+/** Persistent Codex (phase 4): every enemy seen and item identified, across all runs. Content expansion §12 adds
+ * legendaries held, secret chambers entered and boss records. */
+export interface BossRecord {
+  slain: number;
+  /** Runs this boss ended. */
+  fell: number;
+}
 export interface Codex {
   enemies: string[];
   items: string[];
+  legendaries: string[];
+  chambers: string[];
+  bosses: Record<string, BossRecord>;
 }
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 export function loadCodex(): Codex {
   try {
     const raw = localStorage.getItem('spd_codex');
     const c = raw ? (JSON.parse(raw) as Partial<Codex>) : {};
     const enemies = Array.isArray(c.enemies) ? [...new Set(c.enemies.map((k) => migrateEnemyKind(k)))] : [];
-    return { enemies, items: Array.isArray(c.items) ? c.items : [] };
+    const bosses: Record<string, BossRecord> = {};
+    if (c.bosses && typeof c.bosses === 'object') {
+      for (const [k, r] of Object.entries(c.bosses)) bosses[k] = { slain: Math.max(0, Number(r?.slain) || 0), fell: Math.max(0, Number(r?.fell) || 0) };
+    }
+    return { enemies, items: strings(c.items), legendaries: strings(c.legendaries), chambers: strings(c.chambers), bosses };
   } catch {
-    return { enemies: [], items: [] };
+    return { enemies: [], items: [], legendaries: [], chambers: [], bosses: {} };
+  }
+}
+
+function writeCodex(c: Codex): void {
+  try {
+    localStorage.setItem('spd_codex', JSON.stringify(c));
+  } catch {
+    // ignore
   }
 }
 
 /** Add this run's discoveries; writes only when something is new. Returns the merged codex. */
-export function mergeCodex(enemies: readonly string[], items: readonly string[]): Codex {
+export function mergeCodex(enemies: readonly string[], items: readonly string[], found: { legendaries?: readonly string[]; chambers?: readonly string[] } = {}): Codex {
   const c = loadCodex();
-  const e = new Set(c.enemies);
-  const i = new Set(c.items);
-  const before = e.size + i.size;
-  enemies.forEach((x) => e.add(x));
-  items.forEach((x) => i.add(x));
-  const next = { enemies: [...e], items: [...i] };
-  if (e.size + i.size !== before) {
-    try {
-      localStorage.setItem('spd_codex', JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }
+  const sets = [new Set(c.enemies), new Set(c.items), new Set(c.legendaries), new Set(c.chambers)];
+  const before = sets.reduce((n, s) => n + s.size, 0);
+  enemies.forEach((x) => sets[0].add(x));
+  items.forEach((x) => sets[1].add(x));
+  found.legendaries?.forEach((x) => sets[2].add(x));
+  found.chambers?.forEach((x) => sets[3].add(x));
+  const next: Codex = { ...c, enemies: [...sets[0]], items: [...sets[1]], legendaries: [...sets[2]], chambers: [...sets[3]] };
+  if (sets.reduce((n, s) => n + s.size, 0) !== before) writeCodex(next);
+  return next;
+}
+
+/** Once per finished run: count the bosses it felled and the one that felled it. */
+export function recordBossResults(slain: readonly string[], slainBy?: string): Codex {
+  const c = loadCodex();
+  const bosses = { ...c.bosses };
+  for (const k of slain) bosses[k] = { slain: (bosses[k]?.slain ?? 0) + 1, fell: bosses[k]?.fell ?? 0 };
+  if (slainBy) bosses[slainBy] = { slain: bosses[slainBy]?.slain ?? 0, fell: (bosses[slainBy]?.fell ?? 0) + 1 };
+  const next = { ...c, bosses };
+  if (slain.length || slainBy) writeCodex(next);
   return next;
 }
 

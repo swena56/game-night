@@ -22,6 +22,12 @@ export function questGoalText(npc: NpcQuest): string {
       return `Free ${npc.prisonerName ?? 'the prisoner'}: clear the guards around them, then step up beside them.`;
     case 'flawless':
       return `Slay the ${targetName(npc)}. If it never lands a hit on you, take both rewards.`;
+    case 'gather':
+      return `Find the ${npc.gatherNeed ?? 3} scattered ${npc.fetchName ?? 'pages'} on this floor (${npc.gathered ?? 0} found).`;
+    case 'kindle': {
+      const n = npc.kindleIds?.length ?? 3;
+      return `Relight the ${n} cold lamps on this floor: stand at each and bump the wall it hangs on.`;
+    }
     default:
       return `Slay a ${targetName(npc)} on this floor.`;
   }
@@ -34,6 +40,10 @@ export function isQuestDone(npc: NpcQuest, floor: DungeonFloor, bag: Item[]): bo
       return bag.some((i) => i.questId === npc.id);
     case 'rescue':
       return Boolean(npc.prisonerFreed);
+    case 'gather':
+      return (npc.gathered ?? 0) >= (npc.gatherNeed ?? 3);
+    case 'kindle':
+      return kindleLeft(npc, floor) === 0;
     default:
       return npc.completed || !floor.enemies.some((e) => e.kind === npc.targetKind && e.hp > 0 && (!npc.targetId || e.id === npc.targetId));
   }
@@ -70,11 +80,41 @@ export function questOnHeroHit(floor: DungeonFloor, source: string, attackerId?:
   return `The ${target.name} drew blood. ${npc.npcName}'s flawless prize is lost, but slaying it still earns a reward.`;
 }
 
-/** After a hero moves or picks something up: fetch and rescue progress. Returns a log line when it changed. */
+/** Kindle: how many of the quest's lamps are still cold. */
+export function kindleLeft(npc: NpcQuest, floor: DungeonFloor): number {
+  const ids = new Set(npc.kindleIds ?? []);
+  return (floor.sconces ?? []).filter((s) => ids.has(s.id) && !s.lit).length;
+}
+
+/** After a hero acts or picks something up: fetch, rescue, gather and kindle progress. Returns a log line when it changed. */
 export function questOnStep(floor: DungeonFloor, hx: number, hy: number, bag: Item[]): string | null {
   const npc = floor.questNpc;
   if (!npc || npc.rewardClaimed) return null;
   const k = questKind(npc);
+  if (k === 'gather') {
+    // pieces are taken from whoever finds them, so a party never has to pool them in one bag
+    let got = 0;
+    for (let i = bag.length - 1; i >= 0; i--) {
+      if (bag[i].questId !== npc.id) continue;
+      got += Math.max(1, bag[i].quantity ?? 1);
+      bag.splice(i, 1);
+    }
+    if (!got) return null;
+    const need = npc.gatherNeed ?? 3;
+    npc.gathered = Math.min(need, (npc.gathered ?? 0) + got);
+    const name = npc.fetchName ?? 'pages';
+    if (npc.gathered >= need) {
+      if (npc.accepted) npc.completed = true;
+      return `That's all ${need} ${name}! Bring them to ${npc.npcName}.`;
+    }
+    return `Found one of the ${name} (${npc.gathered}/${need}).`;
+  }
+  if (k === 'kindle') {
+    if (npc.completed || !npc.kindleIds?.length) return null;
+    if (kindleLeft(npc, floor) > 0) return null;
+    npc.completed = true;
+    return npc.accepted ? `Every lamp ${npc.npcName} asked for burns again. Go and tell them.` : null;
+  }
   if (k === 'rescue' && !npc.prisonerFreed && npc.prisonerX !== undefined && npc.prisonerY !== undefined) {
     if (chebyshev(hx, hy, npc.prisonerX, npc.prisonerY) > 1) return null;
     const px = npc.prisonerX;

@@ -9,6 +9,7 @@ import { TORCH_MAX } from '../light';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type SconceData } from '../types';
 import { AFTERMATH_LINE, BOSS_ENTRY, BOSS_LAST_WORDS } from '../worldLore';
 import { GUTTER_FUEL, VIGIL_FUEL, landmarkDef, storyDef } from '../worldPlaces';
+import { CHAMBER_DEFS, chamberClueLine, insideChamber } from '../secretChambers';
 
 export interface WorldCtx {
   floor: DungeonFloor;
@@ -83,6 +84,39 @@ export function noticeWorld(ctx: WorldCtx): void {
       const h = inside[0];
       ctx.events.emit({ type: 'discovery', entry: 'event_cold_breath', x: h.x, y: h.y });
     }
+  }
+  noticeChamber(ctx);
+}
+
+/**
+ * Secret chambers (secretChambers.ts): the tell is noticed when it comes into view nearby (and the spot marked on the
+ * map), the chamber is announced on entry, and a lair's miniboss falling is noted once.
+ */
+export function noticeChamber(ctx: WorldCtx): void {
+  const { floor } = ctx;
+  const c = floor.chamber;
+  if (!c) return;
+  const door = floor.tiles[c.door.y * floor.width + c.door.x];
+  if (!c.clueSeen && floor.tiles[c.clue.y * floor.width + c.clue.x]?.visible && ctx.heroes().some((h) => Math.max(Math.abs(h.x - c.clue.x), Math.abs(h.y - c.clue.y)) <= 5)) {
+    c.clueSeen = true;
+    if (door?.type === TileType.DoorSecret) {
+      ctx.log(`👁️ ${chamberClueLine(c.region)} Search beside it.`, 'info');
+      const notes = (floor.mapNotes ?? []).filter((n) => n.x !== c.clue.x || n.y !== c.clue.y);
+      floor.mapNotes = [...notes, { x: c.clue.x, y: c.clue.y, label: 'Hollow wall? (search here)' }];
+    }
+  }
+  if (!c.entered && ctx.heroes().some((h) => insideChamber(c, h.x, h.y))) {
+    c.entered = true;
+    const def = CHAMBER_DEFS[c.kind];
+    ctx.log(`${def.icon} ${def.name}. ${def.enter}`, 'positive');
+    const h = ctx.heroes().find((x) => insideChamber(c, x.x, x.y))!;
+    ctx.events.emit({ type: 'discovery', entry: def.entry, x: h.x, y: h.y });
+    if (c.miniboss) ctx.events.emit({ type: 'discovery', entry: `mb_${c.miniboss}`, x: h.x, y: h.y, quiet: true });
+    floor.mapNotes = (floor.mapNotes ?? []).filter((n) => n.x !== c.clue.x || n.y !== c.clue.y);
+  }
+  if (c.minibossId && !c.defeated && !floor.enemies.some((e) => e.id === c.minibossId && e.hp > 0)) {
+    c.defeated = true;
+    ctx.log('☠️ The lair falls silent. Its keeper is dead, and its hoard is yours.', 'positive');
   }
 }
 

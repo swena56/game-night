@@ -95,7 +95,7 @@ export const LAIR_MINIBOSS: Record<RegionId, { encounter: string; base: EnemyKin
   halls: { encounter: 'ash_cartographer', base: 'shade_duelist', name: 'The Ash Cartographer' },
 };
 
-const NEST_KIND: Record<RegionId, EnemyKind> = { sewers: 'crab', prison: 'skeleton', caves: 'brute', metropolis: 'golem', halls: 'burning_fist' };
+const NEST_KIND: Record<RegionId, EnemyKind> = { sewers: 'crab', prison: 'skeleton', caves: 'brute', metropolis: 'golem', halls: 'scorpio' };
 
 export function chamberRng(floorSeed: number): SeededRNG {
   return new SeededRNG((floorSeed ^ 0x5ec2e7c4) >>> 0);
@@ -133,7 +133,7 @@ const rock = (f: DungeonFloor, x: number, y: number) => {
 /** Find a place to cut the chamber: a room edge, a wall, then untouched rock for a short passage and the room. */
 function findSite(floor: DungeonFloor, rng: SeededRNG, occupied: Set<number>): Omit<SecretChamber, 'kind' | 'region'> | null {
   const entranceRoom = at(floor, floor.entrance.x, floor.entrance.y)?.roomId;
-  const rooms = rng.shuffle(floor.rooms.filter((r) => r.kind === 'standard' && r.id !== entranceRoom && !r.template && !r.landmark));
+  const rooms = rng.shuffle(floor.rooms.filter((r) => r.kind === 'standard' && r.id !== entranceRoom && !r.template && !r.landmark && !r.story));
   for (const room of rooms) {
     const edge: { x: number; y: number }[] = [];
     for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) {
@@ -145,14 +145,15 @@ function findSite(floor: DungeonFloor, rng: SeededRNG, occupied: Set<number>): O
       for (const d of rng.shuffle([...DIRS_4])) {
         const door = { x: t.x + d.dx, y: t.y + d.dy };
         const hall = { x: t.x + d.dx * 2, y: t.y + d.dy * 2 };
-        if (!at(floor, door.x, door.y) || at(floor, door.x, door.y)!.type !== TileType.Wall) continue;
+        if (!at(floor, door.x, door.y) || at(floor, door.x, door.y)!.type !== TileType.Wall || occupied.has(door.y * floor.width + door.x)) continue;
         const px = d.dy !== 0 ? 1 : 0;
         const py = d.dx !== 0 ? 1 : 0;
         if (!rock(floor, hall.x, hall.y) || !rock(floor, hall.x + px, hall.y + py) || !rock(floor, hall.x - px, hall.y - py)) continue;
-        // the chamber: 5 across, 3 deep, beyond the passage
+        // the chamber: 5 across (or 3 where the rock is tight), 3 deep, beyond the passage
+        for (const half of [2, 1]) {
         const deep = 3;
         const cells: { x: number; y: number }[] = [];
-        for (let k = 0; k < deep; k++) for (let s = -2; s <= 2; s++) cells.push({ x: hall.x + d.dx * (k + 1) + px * s, y: hall.y + d.dy * (k + 1) + py * s });
+        for (let k = 0; k < deep; k++) for (let s = -half; s <= half; s++) cells.push({ x: hall.x + d.dx * (k + 1) + px * s, y: hall.y + d.dy * (k + 1) + py * s });
         let ok = true;
         for (const p of cells) {
           for (let oy = -1; oy <= 1 && ok; oy++) for (let ox = -1; ox <= 1 && ok; ox++) {
@@ -167,7 +168,8 @@ function findSite(floor: DungeonFloor, rng: SeededRNG, occupied: Set<number>): O
         const ys = cells.map((p) => p.y);
         const x0 = Math.min(...xs);
         const y0 = Math.min(...ys);
-        return { x: x0, y: y0, w: Math.max(...xs) - x0 + 1, h: Math.max(...ys) - y0 + 1, door, clue: t, ...{ _hall: hall, _cells: cells, _d: d } } as never;
+        return { x: x0, y: y0, w: Math.max(...xs) - x0 + 1, h: Math.max(...ys) - y0 + 1, door, clue: t, ...{ _hall: hall, _cells: cells, _d: d, _half: half } } as never;
+        }
       }
     }
   }
@@ -189,10 +191,10 @@ export function placeSecretChamber(
   const kind = chamberKindFor(floor.depth, floorSeed, maxDepth);
   if (!kind) return null;
   const rng = new SeededRNG((floorSeed ^ 0x2b1d7a93) >>> 0);
-  const site = findSite(floor, rng, occupied) as (SecretChamber & { _hall: { x: number; y: number }; _cells: { x: number; y: number }[]; _d: { dx: number; dy: number } }) | null;
+  const site = findSite(floor, rng, occupied) as (SecretChamber & { _hall: { x: number; y: number }; _cells: { x: number; y: number }[]; _d: { dx: number; dy: number }; _half: number }) | null;
   if (!site) return null;
   const region = getRegionForDepth(floor.depth);
-  const { _hall: hall, _cells: cells, _d: d, ...rest } = site;
+  const { _hall: hall, _cells: cells, _d: d, _half: half, ...rest } = site;
   const chamber: SecretChamber = { ...rest, kind, region };
   // cut
   at(floor, chamber.door.x, chamber.door.y)!.type = TileType.DoorSecret;
@@ -202,9 +204,14 @@ export function placeSecretChamber(
   const clueCell = at(floor, chamber.clue.x, chamber.clue.y)!;
   clueCell.type = CLUE[region].tile;
   // furnish: the back row is the far side from the door
-  const back = cells.filter((p) => (p.x - hall.x) * d.dx + (p.y - hall.y) * d.dy === 3);
-  const mid = cells.filter((p) => (p.x - hall.x) * d.dx + (p.y - hall.y) * d.dy === 2);
-  const front = cells.filter((p) => (p.x - hall.x) * d.dx + (p.y - hall.y) * d.dy === 1);
+  const px = d.dy !== 0 ? 1 : 0;
+  const py = d.dx !== 0 ? 1 : 0;
+  const side = (p: { x: number; y: number }) => (p.x - hall.x) * px + (p.y - hall.y) * py;
+  const rowAt = (k: number) => cells.filter((p) => (p.x - hall.x) * d.dx + (p.y - hall.y) * d.dy === k).sort((a, b) => side(a) - side(b));
+  // slots are named on the wide layout (0..4); a narrow chamber folds them onto its three tiles
+  const slots = (row: { x: number; y: number }[]) => [0, 1, 2, 3, 4].map((i) => row[Math.max(0, Math.min(row.length - 1, i - 2 + half))]);
+  const back = slots(rowAt(3));
+  const mid = slots(rowAt(2));
   const centre = (row: { x: number; y: number }[]) => row[2];
   const drop = (p: { x: number; y: number }, item: Item) => floor.groundItems.push({ x: p.x, y: p.y, item });
   const item = (tpl: string, opts: Parameters<typeof createItemFromTemplate>[2] = {}) => createItemFromTemplate(tpl, allocId(), opts);
@@ -225,7 +232,7 @@ export function placeSecretChamber(
       const p = centre(back);
       at(floor, p.x, p.y)!.type = TileType.Pedestal;
       if (id) drop(p, makeLegendary(id, allocId(), (t, i) => createItemFromTemplate(t, i)));
-      for (const s of [back[0], back[4]]) at(floor, s.x, s.y)!.type = TileType.Statue;
+      if (half === 2) for (const s of [back[0], back[4]]) at(floor, s.x, s.y)!.type = TileType.Statue;
       break;
     }
     case 'lair': {
@@ -247,7 +254,7 @@ export function placeSecretChamber(
       break;
     }
     case 'library': {
-      for (const s of [back[0], back[1], back[3], back[4]]) at(floor, s.x, s.y)!.type = TileType.Bookshelf;
+      for (const s of half === 2 ? [back[0], back[1], back[3], back[4]] : [back[0], back[4]]) at(floor, s.x, s.y)!.type = TileType.Bookshelf;
       drop(centre(back), item(rng.chance(0.4) ? 'scroll_upgrade' : rng.pick(['scroll_magic_mapping', 'scroll_identify', 'scroll_remove_curse', 'scroll_teleport'])));
       drop(centre(mid), item(rng.pick(['scroll_enchantment', 'scroll_magic_mapping', 'scroll_lullaby'])));
       break;
@@ -278,7 +285,6 @@ export function placeSecretChamber(
       break;
     }
   }
-  void front;
   for (const p of [hall, ...cells]) occupied.add(p.y * floor.width + p.x);
   return chamber;
 }

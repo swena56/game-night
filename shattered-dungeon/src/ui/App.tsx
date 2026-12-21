@@ -1,3 +1,4 @@
+import { runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows, foldRepeats } from './logView';
 import { HUNGER_LABEL, hungerStage } from '../core/hunger';
 import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
@@ -73,6 +74,7 @@ import {
   unlockNextAscension,
   ACHIEVEMENTS,
   mergeCodex,
+  recordBossResults,
   recordLifetimeRun,
   loadEndlessScores,
   recordClassWin,
@@ -1077,13 +1079,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       recordClassWin(h.heroClass, !!engine.state.config.heroic); // 🏅 class badge, unlocks Heroic (#2585 item 12)
     }
     // Persistent Codex: what this run has seen joins every earlier run's
-    mergeCodex(engine.state.discoveredEnemies, engine.state.identifiedTemplates);
+    const found = runDiscoveries(engine.state);
+    mergeCodex(engine.state.discoveredEnemies, engine.state.identifiedTemplates, found);
 
     if (engine.state.status === 'playing') {
       scheduleSave();
       onSyncProgress?.(summary);
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
+      if (!testMap) recordBossResults(found.bossesSlain, found.slainBy);
       if (!engine.state.config.bossRush && !testMap) {
         // round 2 Hearth: embers for depth, bosses and Omens (challenges) taken
         const won = engine.state.status === 'victory';

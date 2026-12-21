@@ -68,6 +68,28 @@ export const QUEST_VOICES: Record<string, NpcVoice> = {
     secret: '"The lamplighters came quietly. My husband said they looked relieved, like the hard part was over."',
     knows: [{ entry: 'wick_cell', line: 'You read the wall in the lamplighters\' cell. He scrubbed it every morning. It was back every night.' }],
   },
+  'Court Lamplighter': {
+    name: 'Court Lamplighter', region: 'metropolis', sigil: 'court', epithet: 'Lit the avenues for the Gilded Court',
+    remarks: {
+      torchLow: 'That flame is about to go. A lamplighter can hear it.',
+      hurt: 'Out of the dark first. Then the bandages.',
+      bossDown: 'The king is quiet. Perhaps now the avenues can be lit again.',
+      plain: 'Every lamp on this floor was mine. The Court had them put out, one by one.',
+    },
+    secret: '"The order to douse the lamps came sealed in gold. It was not the king\'s hand. It was the Choir\'s."',
+    knows: [{ entry: 'event_vigil_lamp', line: 'You lit one of the Wick vigil lamps. We copied their brass for the avenues. Never their wicks.' }],
+  },
+  'Ember Scribe': {
+    name: 'Ember Scribe', region: 'halls', sigil: 'choir', epithet: 'Kept the Choir\'s hymnal',
+    remarks: {
+      torchLow: 'Mind the flame. Paper and I both remember fire.',
+      hurt: 'Sit. I will read to you. It helps, a little.',
+      bossDown: 'The deep is listening less. I can almost hear the last verse.',
+      plain: 'The hymn that sings the deep to sleep was torn out and scattered. I only remember how it begins.',
+    },
+    secret: '"The last verse is not a song. It is a name. The Choir sang it and the deep turned over in its sleep. Do not sing it."',
+    knows: [{ entry: 'chamber_library', line: 'You found one of the walled-up libraries. The cut verse was there too, once.' }],
+  },
   'Ogre Smith': {
     name: 'Ogre Smith', region: 'caves', sigil: 'court', epithet: 'Forged for the Gilded Court',
     remarks: {

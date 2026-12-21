@@ -1,3 +1,4 @@
+import { isLegendaryArtifact } from './legendaries';
 import type { GameState } from './types';
 
 /**
@@ -47,6 +48,16 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'questmaster', icon: '📯', name: 'Questmaster', desc: 'Complete three quests in one run.' },
   { id: 'flawless_duel', icon: '🤺', name: 'Untouched', desc: "Win the Ashen Fencing Master's flawless duel." },
   { id: 'rescuer', icon: '⛓️‍💥', name: 'Chainbreaker', desc: 'Free a shackled prisoner.' },
+  // content expansion: secrets, relics, lairs, the new quests and omens
+  { id: 'wall_reader', icon: '👁️', name: 'Wall Reader', desc: 'Find a hidden chamber by reading its wall.' },
+  { id: 'relic_bearer', icon: '★', name: 'Relic Bearer', desc: 'Carry a legendary artifact.' },
+  { id: 'reliquarian', icon: '🏺', name: 'Reliquarian', desc: 'Carry three legendary artifacts at once.' },
+  { id: 'lairbreaker', icon: '🦴', name: 'Lairbreaker', desc: 'Defeat a regional terror in its lair.' },
+  { id: 'lamplighter', icon: '🕯️', name: 'The Avenues Lit', desc: "Relight the Court Lamplighter's lamps." },
+  { id: 'last_verse', icon: '📖', name: 'The Last Verse', desc: "Gather the Ember Scribe's torn hymn pages." },
+  { id: 'silent_win', icon: '🔕', name: 'Alone in the Dark', desc: 'Win under the Silent Depths omen.' },
+  { id: 'iron_win', icon: '⛓️', name: 'Ironbound', desc: 'Win an Iron Expedition.' },
+  { id: 'forgotten_win', icon: '🌫️', name: 'Unremembered', desc: 'Win under The Forgotten omen.' },
 ];
 
 /** Every achievement the run's current state satisfies. */
@@ -75,6 +86,14 @@ export function achievementsFor(state: GameState): string[] {
   if ((rs?.quests ?? 0) >= 3) out.push('questmaster');
   if (rs?.flawless) out.push('flawless_duel');
   if (rs?.rescues) out.push('rescuer');
+  const floors = Object.values(state.floors ?? {});
+  if (floors.some((f) => f?.chamber?.entered)) out.push('wall_reader');
+  const relics = new Set(h.inventory.filter((i) => isLegendaryArtifact(i.templateId)).map((i) => i.templateId)).size;
+  if (relics >= 1) out.push('relic_bearer');
+  if (relics >= 3) out.push('reliquarian');
+  if (floors.some((f) => f?.chamber?.defeated)) out.push('lairbreaker');
+  if (floors.some((f) => f?.questNpc?.kind === 'kindle' && f.questNpc.rewardClaimed)) out.push('lamplighter');
+  if (floors.some((f) => f?.questNpc?.kind === 'gather' && f.questNpc.rewardClaimed)) out.push('last_verse');
   if (won) {
     if (rush) {
       out.push('rush_champion');
@@ -92,6 +111,9 @@ export function achievementsFor(state: GameState): string[] {
       if ((rs?.potions ?? 0) === 0) out.push('teetotal_win');
       if ((rs?.upgrades ?? 0) === 0) out.push('pure_win');
       if (cfg.maxDepth >= 25 && state.turn < 15000) out.push('speedrunner');
+      if (cfg.challenges?.includes('silent_depths')) out.push('silent_win');
+      if (cfg.challenges?.includes('iron_expedition')) out.push('iron_win');
+      if (cfg.challenges?.includes('forgotten')) out.push('forgotten_win');
     }
   }
   return out;

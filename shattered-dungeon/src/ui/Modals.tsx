@@ -1,3 +1,6 @@
+import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
+import { CHAMBER_DEFS, type ChamberKind } from '../core/secretChambers';
+import { CODEX_BOSSES } from '../core/codexDiscoveries';
 import { RENDER_DELAY, renderOilFor } from '../core/hunger';
 import { copySeed, normalizeSeed } from './copySeed';
 import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
@@ -22,6 +25,7 @@ import {
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
   CHALLENGE_DEFS,
+  challengeConflict,
   ENEMY_TEMPLATES,
   getActiveSynergiesForItem,
   getArmorDrRange,
@@ -2253,15 +2257,18 @@ export const HeroSelectModal: React.FC<{
                   </span>
                 </div>
                 <div className="spd-hs-challenges">
-                  {CHALLENGE_DEFS.map((ch) => (
-                    <label key={ch.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--spd-fs-md)', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={selectedChallenges.includes(ch.id)} onChange={() => toggleChallenge(ch.id)} />
-                      <span>
-                        <b>{ch.icon} {ch.name}</b>
-                        <div className="spd-hint-line">{ch.desc}</div>
-                      </span>
-                    </label>
-                  ))}
+                  {CHALLENGE_DEFS.map((ch) => {
+                    const clash = selectedChallenges.includes(ch.id) ? null : challengeConflict(selectedChallenges, ch.id);
+                    return (
+                      <label key={ch.id} title={clash?.why} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--spd-fs-md)', cursor: clash ? 'not-allowed' : 'pointer', opacity: clash ? 0.5 : 1 }}>
+                        <input type="checkbox" checked={selectedChallenges.includes(ch.id)} disabled={Boolean(clash)} onChange={() => toggleChallenge(ch.id)} />
+                        <span>
+                          <b>{ch.icon} {ch.name}</b>
+                          <div className="spd-hint-line">{clash ? `Can't combine with ${CHALLENGE_DEFS.find((c) => c.id === clash.other)?.name}: ${clash.why}` : ch.desc}</div>
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
@@ -2331,7 +2338,7 @@ export const JournalModal: React.FC<{
   achievements: string[];
   onClose: () => void;
 }> = ({ engine, history, achievements, onClose, onReplaySeed }) => {
-  const [tab, setTab] = useState<'bestiary' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>('bestiary');
+  const [tab, setTab] = useState<'bestiary' | 'relics' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>('bestiary');
   const codex = loadCodex();
   const lifetime = loadLifetimeStats();
   const [copied, setCopied] = useState<string | null>(null);
@@ -2349,6 +2356,9 @@ export const JournalModal: React.FC<{
         <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
           <button className={`spd-btn ${tab === 'bestiary' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('bestiary')}>
             Codex ({new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size}/{Object.keys(ENEMY_TEMPLATES).length})
+          </button>
+          <button className={`spd-btn ${tab === 'relics' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('relics')}>
+            ★ Relics ({codex.legendaries.length}/{LEGENDARIES.length})
           </button>
           <button className={`spd-btn ${tab === 'lore' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('lore')}>
             <UiIcon name="journal" size={14} /> World ({loadJournal().filter((id) => JOURNAL_ENTRIES.some((e) => e.id === id)).length + collectedLore.length}/{JOURNAL_ENTRIES.length + LORE_PAGES.length})
@@ -2387,6 +2397,48 @@ export const JournalModal: React.FC<{
                       <strong>Move:</strong> {foeMoveInfo(k)!.icon} {foeMoveInfo(k)!.name}. {foeMoveInfo(k)!.text} <em>{foeMoveInfo(k)!.counter}</em>
                     </div>
                   ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === 'relics' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="codex-relics">
+            <div className="spd-hint-line">Every legendary you have carried, every hidden chamber you have read in a wall, and how the guardians have fared against you.</div>
+            <strong>Legendary artifacts</strong>
+            {LEGENDARIES.map((l) => {
+              const seen = codex.legendaries.includes(l.id);
+              const where = 'boss' in l.source ? `Trophy of ${ENEMY_TEMPLATES[l.source.boss as EnemyKind]?.name ?? l.source.boss}` : `Hidden reliquary, ${REGION_META[l.source.chamber]?.name ?? l.source.chamber}`;
+              return (
+                <div key={l.id} className="spd-inspect-box" style={{ marginTop: 0, borderColor: seen ? l.color : undefined }}>
+                  <strong>{seen ? `${l.icon} ${l.name}` : '★ ???'}</strong> <span className="spd-hint-line">{where}</span>
+                  <div className="spd-hint-line">{seen ? <>{l.power} <em>Cost: {l.cost}</em></> : 'Carry it once to record it here.'}</div>
+                  {seen && <div className="spd-hint-line" style={{ fontStyle: 'italic' }}>{l.lore}</div>}
+                </div>
+              );
+            })}
+            <strong>Hidden chambers</strong>
+            <div className="spd-inv-grid">
+              {(Object.keys(CHAMBER_DEFS) as ChamberKind[]).map((k) => {
+                const d = CHAMBER_DEFS[k];
+                const seen = codex.chambers.includes(k);
+                return (
+                  <div key={k} className="spd-item-tile" style={{ opacity: seen ? 1 : 0.45 }}>
+                    <strong>{seen ? `${d.icon} ${d.name}` : '??? '}</strong>
+                    <span className="spd-hint-line">{seen ? d.enter : 'Look for a wall that breathes: water, moss or ash where none should be.'}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <strong>Guardian records</strong>
+            {CODEX_BOSSES.map((k) => {
+              const r = codex.bosses[k];
+              const met = Boolean(r) || codex.enemies.includes(k);
+              return (
+                <div key={k} className="spd-inspect-box" style={{ marginTop: 0 }}>
+                  <strong>{met ? ENEMY_TEMPLATES[k]?.name ?? k : '???'}</strong>{' '}
+                  <span className="spd-hint-line">{r ? `Felled ${r.slain}× · ended ${r.fell} run${r.fell === 1 ? '' : 's'}` : met ? 'Met, never felled' : 'Not yet met'}</span>
                 </div>
               );
             })}

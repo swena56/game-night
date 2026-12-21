@@ -1,5 +1,6 @@
+import { placeSecretChamber } from './secretChambers';
 import { placeRoomTemplate } from './roomTemplates';
-import { placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
+import { occupiedTiles, placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
 import {
   DIRS_4,
   TileType,
@@ -129,7 +130,9 @@ export function generateFloor(
   perilous = false,
   partySize = 1,
   /** Hearth-unlocked set pieces this run may draw (round 2 phase 4); none for daily and shared-seed runs. */
-  extraEncounters: readonly string[] = []
+  extraEncounters: readonly string[] = [],
+  /** Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). */
+  opts: { chambers?: boolean } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -143,7 +146,7 @@ export function generateFloor(
       floor.seed = floorSeed;
       if (!isBossFloor) {
         addPerilousStairs(floor, floorSeed, maxDepth);
-        placeWorld(floor, floorSeed, allocId);
+        placeWorld(floor, floorSeed, allocId, difficulty, maxDepth, opts.chambers !== false);
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
         if (!validateFloor(floor, maxDepth).valid) continue;
@@ -1502,6 +1505,26 @@ function generateStandardFloor(
       guardKind?: EnemyKind;
     }
   > = {
+    // Content expansion: gather (torn pages, taken as found) and kindle (relight the floor's cold lamps)
+    19: {
+      kind: 'kindle',
+      npcName: 'Court Lamplighter',
+      targetKind: 'golem',
+      prompt: 'The Court had my lamps put out. Three of them still have wicks. Light them again, for me, and pick a reward.',
+      r1: ['greatsword', 'war_hammer', 'runic_blade', 'longsword'],
+      r2: ['plate_armor', 'lamellar_coat', 'brigandine'],
+      lvl: 4,
+    },
+    24: {
+      kind: 'gather',
+      npcName: 'Ember Scribe',
+      targetKind: 'shade_duelist',
+      fetchName: 'torn hymn pages',
+      prompt: 'The hymnal was torn apart and the pages scattered on this floor. Find all three; I will remember the rest.',
+      r1: ['greatsword', 'runic_blade', 'war_hammer'],
+      r2: ['plate_armor', 'thornplate', 'lamellar_coat'],
+      lvl: 5,
+    },
     // New quest kinds (polish plan phase 4): fetch, rescue, flawless duel
     4: {
       kind: 'fetch',
@@ -1615,6 +1638,26 @@ function generateStandardFloor(
         keepsake.questId = qid;
         groundItems.push({ x: pos.x, y: pos.y, item: keepsake });
         quest.fetchName = qCfg.fetchName;
+      } else if (kind === 'gather') {
+        // three pieces in three different rooms, each well away from the giver
+        const occupied = new Set(groundItems.map((g) => g.y * width + g.x));
+        const usedRooms = new Set<number>([tiles[npcPos.y * width + npcPos.x].roomId]);
+        quest.gatherNeed = 3;
+        quest.gathered = 0;
+        quest.fetchName = qCfg.fetchName;
+        const far = rng.shuffle(openTiles.filter((t) => Math.max(Math.abs(t.x - npcPos.x), Math.abs(t.y - npcPos.y)) >= 6 && !occupied.has(t.y * width + t.x)));
+        for (let i = 0; i < 3; i++) {
+          const pos = far.find((t) => !usedRooms.has(tiles[t.y * width + t.x].roomId) && !occupied.has(t.y * width + t.x)) ?? far.find((t) => !occupied.has(t.y * width + t.x)) ?? pickGroundTile();
+          usedRooms.add(tiles[pos.y * width + pos.x].roomId);
+          occupied.add(pos.y * width + pos.x);
+          const page = createItemFromTemplate('quest_keepsake', allocId(), { identified: true });
+          page.name = 'Torn Hymn Page';
+          page.description = `${qCfg.npcName} is gathering these. Picking one up sends it to them.`;
+          page.questId = qid;
+          groundItems.push({ x: pos.x, y: pos.y, item: page });
+        }
+      } else if (kind === 'kindle') {
+        quest.kindleIds = []; // chosen once the floor's sconces are hung (prepareKindleQuest)
       } else if (kind === 'rescue') {
         const far = openTiles.filter(
           (t) => Math.max(Math.abs(t.x - npcPos.x), Math.abs(t.y - npcPos.y)) >= 8 && !usedCoords.has(`${t.x},${t.y}`)
@@ -2108,12 +2151,64 @@ function generateStandardFloor(
 
 /** World building: a landmark, storytelling scenes and the rare events, each from its own stream, placed last
  *  (after the perilous stairs, so nothing is laid over them). */
-function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+/**
+ * A kindle quest names three sconces in three rooms away from the giver and puts them out. Hung after the variety
+ * pass; its own generator, so the rest of the floor is unchanged.
+ */
+function prepareKindleQuest(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+  const q = floor.questNpc;
+  if (!q || q.kind !== 'kindle' || q.kindleIds?.length) return;
+  const rng = new SeededRNG((floorSeed ^ 0x6b1e3d57) >>> 0);
+  const giverRoom = floor.tiles[q.y * floor.width + q.x]?.roomId;
+  const shut = new Set<RoomRect['kind']>(['boss', 'barricade_vault', 'chasm_vault', 'treasure', 'puzzle_vault', 'timed_arena']);
+  const pool = rng.shuffle((floor.sconces ?? []).filter((s) => !s.vigil && s.roomId !== giverRoom && !shut.has(floor.rooms[s.roomId]?.kind)));
+  const picked: SconceData[] = [];
+  for (const s of pool) if (picked.length < 3 && !picked.some((p) => p.roomId === s.roomId)) picked.push(s);
+  // too few on this floor: hang cold lamps of the giver's own on ordinary rooms' walls
+  if (picked.length < 3) {
+    const taken = occupiedTiles(floor);
+    // any open room: never a sealed vault, an arena or the boss's hall (they can lock or fight back)
+    const closed = new Set<RoomRect['kind']>(['boss', 'barricade_vault', 'chasm_vault', 'treasure', 'puzzle_vault', 'timed_arena']);
+    const rooms = rng.shuffle(floor.rooms.filter((r) => !closed.has(r.kind) && r.id !== giverRoom && !picked.some((p) => p.roomId === r.id)));
+    for (const r of rooms) {
+      if (picked.length >= 3) break;
+      const spots: SconceData[] = [];
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+        const t = floor.tiles[y * floor.width + x];
+        if (t.type !== TileType.Floor || t.roomId !== r.id || taken.has(y * floor.width + x)) continue;
+        for (const d of DIRS_4) {
+          const wx = x + d.dx;
+          const wy = y + d.dy;
+          const w = floor.tiles[wy * floor.width + wx];
+          if (!w || w.type !== TileType.Wall || (floor.sconces ?? []).some((o) => o.x === wx && o.y === wy)) continue;
+          spots.push({ id: '', x: wx, y: wy, fx: x, fy: y, lit: false, roomId: r.id });
+        }
+      }
+      if (!spots.length) continue;
+      const sc = { ...rng.pick(spots), id: allocId() };
+      floor.sconces = [...(floor.sconces ?? []), sc];
+      picked.push(sc);
+    }
+  }
+  for (const s of pool) if (picked.length < 3 && !picked.includes(s)) picked.push(s);
+  for (const s of picked) s.lit = false;
+  q.kindleIds = picked.map((s) => s.id);
+}
+
+function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => string, difficulty: 'normal' | 'hard' = 'normal', maxDepth = 25, chambers = true): void {
   const landmark = placeLandmark(floor, floorSeed);
   if (landmark) floor.landmark = landmark;
   const stories = placeStoryScenes(floor, floorSeed, allocId);
   if (stories.length) floor.stories = stories;
   placeRareEvents(floor, floorSeed);
+  prepareKindleQuest(floor, floorSeed, allocId);
+  if (!chambers) return;
+  // content expansion: a hidden chamber, cut into untouched rock last (its own generator)
+  const taken = occupiedTiles(floor);
+  for (const st of floor.stories ?? []) for (const p of st.props) taken.add(Math.round(p.y) * floor.width + Math.round(p.x));
+  for (const sc of floor.sconces ?? []) taken.add(sc.y * floor.width + sc.x); // the wall a lamp hangs on is not a door
+  const chamber = placeSecretChamber(floor, floorSeed, allocId, taken, difficulty, maxDepth);
+  if (chamber) floor.chamber = chamber;
 }
 
 export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];

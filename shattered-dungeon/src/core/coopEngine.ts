@@ -272,6 +272,7 @@ export class CoopEngine {
     const partySize = Math.max(1, Math.min(4, roster.length));
     const mode = modeOf(settings);
     const competitive = mode !== 'coop';
+    this.noChambers = competitive;
     const comp = competitive ? normalizeComp(mode, settings.comp) : undefined;
     const teamIds = comp ? dealTeams(roster.slice(0, 4), comp) : roster.slice(0, 4).map(() => 0);
     const teamList = [...new Set(teamIds)].sort((a, b) => a - b);
@@ -605,6 +606,9 @@ export class CoopEngine {
     this.events.emit({ type: 'log', entry });
   }
 
+  /** Competitive modes: no secret chambers (content expansion), so a hunt stays fair. */
+  private noChambers = false;
+
   private buildScaledFloor(
     depth: number,
     floorSeed: number,
@@ -614,7 +618,7 @@ export class CoopEngine {
     perilous = false
   ): DungeonFloor {
     if (this.scaleParty) partySize = this.scaleParty;
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters);
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match });
     // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
     unsealChallengeRooms(floor);
     const extraPlayers = Math.max(0, partySize - 1);
@@ -2045,7 +2049,7 @@ export class CoopEngine {
         }
         return true;
       }
-      if (!npc.completed && questKind(npc) === 'fetch' && isQuestDone(npc, floor, hero.inventory)) npc.completed = true;
+      if (!npc.completed && ['fetch', 'gather', 'kindle'].includes(questKind(npc)) && isQuestDone(npc, floor, hero.inventory)) npc.completed = true;
       if (npc.completed && cmd.rewardChoice) {
         if (questKind(npc) === 'fetch' && !isQuestDone(npc, floor, hero.inventory)) {
           this.addLog(`${npc.npcName} wants the keepsake itself: whoever carries it should hand it over.`, 'info');
@@ -5204,7 +5208,7 @@ export class CoopEngine {
             continue;
           }
           if (nextLootIndex !== null) this.state.lootRoundRobinIdx = nextLootIndex;
-          if (gi.item.questId && floor.questNpc && questKind(floor.questNpc) === 'fetch') {
+          if (gi.item.questId && floor.questNpc && (questKind(floor.questNpc) === 'fetch' || questKind(floor.questNpc) === 'gather')) {
             const line = questOnStep(floor, recipient.x, recipient.y, recipient.inventory);
             if (line) this.addLog(`📜 ${recipient.playerName}: ${line}`, 'positive');
           }

@@ -439,7 +439,65 @@ function ashenFencingMaster(): THREE.Group {
   return finish('Ashen Fencing Master', fig);
 }
 
+/** F19 Court Lamplighter (kindle quest): a stooped lamp-bearer in faded court livery with a long snuffer pole and a cold lantern. */
+function courtLamplighter(): THREE.Group {
+  const coat = m('lamp_coat', 0x3b3a5a, 0.62);
+  const skin = m('lamp_skin', 0xa08470, 0.7);
+  const fig = figure({ coat, skin, h: 0.6, w: 0.135, hem: 0.18, folds: 6 });
+  const b = fig.body;
+  const hy = fig.headY;
+  const brass = m('lamp_brass', 0xb08a3e, 0.35, 0.8);
+  // livery: a gold sash and a stiff collar
+  b.add(part(new BevelBox(0.03, 0.5, 0.012), brass, [0, 0.4, 0.13], [0.1, 0, 0.6]));
+  b.add(part(new SmoothCylinder(0.1, 0.09, 0.05, 18), m('lamp_collar', 0x2a2940, 0.6), [0, hy - 0.08, 0]));
+  // a soft cap with a brass badge
+  b.add(part(new SmoothSphere(0.085, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), m('lamp_cap', 0x23223a, 0.7), [0, hy + 0.03, -0.01], [-0.25, 0, 0]));
+  b.add(part(new SmoothCylinder(0.018, 0.018, 0.006, 12), brass, [0, hy + 0.07, 0.075], [Math.PI / 2 - 0.3, 0, 0]));
+  // the long pole with a snuffer cone at the top, held in the right hand
+  const [cx, cy, cz] = fig.handR;
+  const pole = m('lamp_pole', 0x3a2a1c, 0.6);
+  b.add(limb(pole, [cx + 0.02, 0.0, cz + 0.02], [cx - 0.03, cy + 0.55, cz - 0.04], 0.008, 0.007));
+  b.add(part(new SmoothCylinder(0.004, 0.026, 0.05, 12), brass, [cx - 0.033, cy + 0.58, cz - 0.045]));
+  // a cold lantern in the left hand: brass cage, dark glass
+  const [lx, ly, lz] = fig.handL;
+  b.add(part(new BevelBox(0.07, 0.09, 0.07), m('lamp_glass', 0x1c2530, 0.15, 0.1), [lx, ly - 0.07, lz + 0.02]));
+  b.add(part(new SmoothCylinder(0.045, 0.045, 0.012, 12), brass, [lx, ly - 0.02, lz + 0.02]));
+  b.add(part(new SmoothCylinder(0.045, 0.045, 0.012, 12), brass, [lx, ly - 0.12, lz + 0.02]));
+  b.add(part(new SmoothTorus(0.022, 0.004, 6, 12), brass, [lx, ly, lz + 0.02]));
+  return finish('Court Lamplighter', fig);
+}
+
+/** F24 Ember Scribe (gather quest): an ash-grey scribe with a scorched, empty book held open and a quill behind one ear. */
+function emberScribe(): THREE.Group {
+  const coat = m('scribe_robe', 0x4a4440, 0.8);
+  const skin = m('scribe_skin', 0x8f7868, 0.7);
+  const fig = figure({ coat, skin, h: 0.64, w: 0.13, hem: 0.2, folds: 7 });
+  const b = fig.body;
+  const hy = fig.headY;
+  const ember = m('scribe_ember', 0xff8a3a, 0.4, 0, { emissive: 0xff6a1a, emissiveIntensity: 1.2 });
+  // a hood thrown back, ash smudged on the robe hem
+  b.add(part(new SmoothTorus(0.09, 0.03, 8, 16), m('scribe_hood', 0x37322f, 0.85), [0, hy - 0.06, -0.03], [Math.PI / 2 + 0.3, 0, 0]));
+  b.add(part(new SmoothCylinder(0.2, 0.2, 0.02, 20), m('scribe_ash', 0x2a2522, 0.95), [0, 0.03, 0]));
+  // a quill behind the ear
+  b.add(limb(m('scribe_quill', 0xe8e0d0, 0.6), [0.07, hy + 0.02, -0.01], [0.11, hy + 0.13, -0.05], 0.004, 0.012, 6));
+  // the open book in both hands: scorched covers, blank pages with a glowing torn edge
+  const [rx, ry, rz] = fig.handR;
+  const [lx, , lz] = fig.handL;
+  const bx = (rx + lx) / 2;
+  const bz = Math.max(rz, lz) + 0.05;
+  const cover = m('scribe_cover', 0x3a1e14, 0.7);
+  const page = m('scribe_page', 0xd8cbb0, 0.9);
+  b.add(part(new BevelBox(0.12, 0.012, 0.15), cover, [bx - 0.06, ry, bz], [0, 0, 0.25]));
+  b.add(part(new BevelBox(0.12, 0.012, 0.15), cover, [bx + 0.06, ry, bz], [0, 0, -0.25]));
+  b.add(part(new BevelBox(0.1, 0.01, 0.13), page, [bx - 0.055, ry + 0.012, bz], [0, 0, 0.25]));
+  b.add(part(new BevelBox(0.1, 0.01, 0.13), page, [bx + 0.055, ry + 0.012, bz], [0, 0, -0.25]));
+  b.add(part(new BevelBox(0.006, 0.006, 0.13), ember, [bx + 0.1, ry + 0.035, bz], [0, 0, -0.25]));
+  return finish('Ember Scribe', fig);
+}
+
 const BUILDERS: Record<string, () => THREE.Group> = {
+  'Court Lamplighter': courtLamplighter,
+  'Ember Scribe': emberScribe,
   'Drowned Lamplighter': drownedLamplighter,
   'Exiled Rodwright': exiledRodwright,
   'Ogre Smith': ogreSmith,

@@ -2750,7 +2750,40 @@ export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
   { id: 'volatile_dungeon', icon: '💣', name: 'Volatile Depths', desc: 'More traps and elemental hazards spawn on every floor (+20% score).', scoreBonus: 0.2 },
   { id: 'unstable_magic', icon: '🌀', name: 'Wild Arcana', desc: 'Wand zaps have a 20% chance to trigger a wild surge (+20% score).', scoreBonus: 0.2 },
   { id: 'restricted_gear', icon: '🪓', name: 'Austere Armory', desc: 'Fewer gear drops appear in the dungeon (+25% score).', scoreBonus: 0.25 },
+  // content expansion
+  { id: 'silent_depths', icon: '🔕', name: 'The Silent Depths', desc: 'Nobody to help: no quest-givers, no wounded explorers, and every merchant has shut up shop (+20% score).', scoreBonus: 0.2 },
+  { id: 'iron_expedition', icon: '⛓️', name: 'Iron Expedition', desc: 'Leave the Hearth behind: no starting boon, no Hearth kits or set pieces, no starting potions (+20% score).', scoreBonus: 0.2 },
+  { id: 'forgotten', icon: '🌫️', name: 'The Forgotten', desc: 'Your training is gone: no potion or scroll starts known, not even your own kit (+15% score).', scoreBonus: 0.15 },
 ];
+
+/**
+ * Omens that may not be stacked: together they leave a run with too little to find (content expansion §10). The new-run
+ * screen greys out the second, and a run started with both (an old link, a hand-built seed) drops the later one.
+ */
+export const CHALLENGE_CONFLICTS: readonly { pair: [ChallengeId, ChallengeId]; why: string }[] = [
+  { pair: ['silent_depths', 'restricted_gear'], why: 'No merchants and fewer gear drops leave too little kit to find.' },
+  { pair: ['scarce_healing', 'iron_expedition'], why: 'Weaker healing with no starting potions makes the first floors a coin toss.' },
+];
+
+/** The omen in `ids` that `id` would conflict with, if any. */
+export function challengeConflict(ids: readonly ChallengeId[], id: ChallengeId): { other: ChallengeId; why: string } | null {
+  for (const c of CHALLENGE_CONFLICTS) {
+    const [a, b] = c.pair;
+    if (a === id && ids.includes(b)) return { other: b, why: c.why };
+    if (b === id && ids.includes(a)) return { other: a, why: c.why };
+  }
+  return null;
+}
+
+/** A challenge list with unknown ids, repeats and conflicting later entries removed. */
+export function sanitizeChallenges(ids: readonly ChallengeId[]): ChallengeId[] {
+  const out: ChallengeId[] = [];
+  for (const id of ids) {
+    if (!CHALLENGE_DEFS.some((c) => c.id === id) || out.includes(id) || challengeConflict(out, id)) continue;
+    out.push(id);
+  }
+  return out;
+}
 
 export interface HeroClassDef {
   id: HeroClass;

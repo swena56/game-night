@@ -99,7 +99,9 @@ export type SubclassId =
   | 'paladin';
 
 /** Quest kinds (polish plan phase 4): slay one foe, fetch a keepsake, free a prisoner, or a flawless duel. */
-export type QuestKind = 'slay' | 'fetch' | 'rescue' | 'flawless';
+/** slay / fetch / rescue / flawless; content expansion adds gather (pages consumed as found, party-wide) and kindle
+ * (relight the floor's named cold lamps). */
+export type QuestKind = 'slay' | 'fetch' | 'rescue' | 'flawless' | 'gather' | 'kindle';
 
 export interface NpcQuest {
   id: string;
@@ -119,6 +121,11 @@ export interface NpcQuest {
   /** flawless: the duel target's id, and whether it has landed a hit on you. */
   targetId?: string;
   flawlessBroken?: boolean;
+  /** gather: how many pieces are wanted and how many the party has turned up (each is taken from the bag as found). */
+  gatherNeed?: number;
+  gathered?: number;
+  /** kindle: the sconces to relight. */
+  kindleIds?: string[];
   prompt?: string;
   accepted: boolean;
   completed: boolean;
@@ -579,6 +586,8 @@ export interface DungeonFloor {
   stories?: import('./worldPlaces').PlacedStory[];
   /** Rare events: a chamber whose flames all go out at once when a hero walks in (roomId), once. */
   guttering?: { roomId: number; done: boolean };
+  /** Content expansion: this floor's hidden chamber, if any (secretChambers.ts). */
+  chamber?: import('./secretChambers').SecretChamber;
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
   rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   seed: number;
@@ -711,7 +720,11 @@ export type ChallengeId =
   | 'small_pack'
   | 'volatile_dungeon'
   | 'unstable_magic'
-  | 'restricted_gear';
+  | 'restricted_gear'
+  // content expansion
+  | 'silent_depths'
+  | 'iron_expedition'
+  | 'forgotten';
 
 export interface GameConfig {
   seed: string;

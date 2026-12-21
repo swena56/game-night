@@ -3,6 +3,7 @@
  * deterministically without blocking anything, every trigger fires once in both engines, NPC voices cover every
  * quest-giver, and new regions announce themselves in co-op as in solo.
  */
+import { CHAMBER_DEFS, LAIR_MINIBOSS } from '../src/core/secretChambers';
 import { describe, expect, it } from 'vitest';
 import { afterBossSlain, bumpVigilLamp, noticeWorld, type WorldCtx } from '../src/core/actions/world';
 import { CoopEngine } from '../src/core/coopEngine';
@@ -55,6 +56,9 @@ describe('world lore: the canon holds together', () => {
       ...Object.values(BOSS_ENTRY),
       'event_cold_breath',
       'event_vigil_lamp',
+      // content expansion: secret chambers and the regional minibosses in their lairs
+      ...Object.values(CHAMBER_DEFS).map((d) => d.entry),
+      ...Object.values(LAIR_MINIBOSS).map((m) => `mb_${m.encounter}`),
     ]);
     for (const e of JOURNAL_ENTRIES) expect(sources.has(e.id), e.id).toBe(true);
     for (const s of sources) expect(JOURNAL_ENTRIES.some((e) => e.id === s), s).toBe(true);
