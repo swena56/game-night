@@ -40,7 +40,7 @@ import {
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
-import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isPassable, isSolid } from './fov';
+import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import {
@@ -3084,15 +3084,29 @@ export class GameEngine {
         const pullX = hero.x + Math.sign(tx - hero.x);
         const pullY = hero.y + Math.sign(ty - hero.y);
         const pc = getTile(floor, pullX, pullY);
-        if (pc && isPassable(pc.type, false) && !this.getEnemyAt(pullX, pullY)) {
+        // TODO #9: never drop a yanked body onto a lethal tile: no safe landing, no pull
+        const lethalLanding = !pc || !isPassable(pc.type, false) || pc.type === TileType.Lava || pc.type === TileType.Chasm || pc.fire > 0;
+        if (!lethalLanding && !this.getEnemyAt(pullX, pullY)) {
           item.charges = (item.charges ?? 1) - 1;
           const ox = targetEnemy.x;
           const oy = targetEnemy.y;
+          // TODO #9: the target was standing in cover (grass, shelves, a barricade) or a lethal tile before the yank
+          const from = getTile(floor, ox, oy);
+          const fromCover = !!from && isOpaque(from.type);
+          const fromLethal = !!from && (from.type === TileType.Lava || from.type === TileType.Chasm || from.fire > 0);
           targetEnemy.x = pullX;
           targetEnemy.y = pullY;
           applyStatus(targetEnemy.statuses, 'crippled', 3, 1, 'chains');
           this.events.emit({ type: 'actor_moved', actorId: targetEnemy.id, fromX: ox, fromY: oy, toX: pullX, toY: pullY });
-          this.addLog(`⛓️ Gaolbreaker Chains yank ${targetEnemy.name} right in front of you!`, 'positive');
+          if (fromCover) {
+            const tear = 2 + Math.floor(floor.depth / 3);
+            this.addLog(`⛓️ The chains tear ${targetEnemy.name} out of cover!`, 'positive');
+            this.applyDamageToEnemy(targetEnemy, tear, 'the chains', false);
+          } else if (fromLethal) {
+            this.addLog(`⛓️ The chains haul ${targetEnemy.name} clear of the danger!`, 'positive');
+          } else {
+            this.addLog(`⛓️ Gaolbreaker Chains yank ${targetEnemy.name} right in front of you!`, 'positive');
+          }
           this.finishHeroAction(1);
           return true;
         }
