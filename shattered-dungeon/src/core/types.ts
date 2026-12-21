@@ -691,6 +691,9 @@ export interface Hero {
   maxShield: number;
   /** TODO #2: a shield-bearer waited this turn (holding the shield up); cleared by moving, attacking or using an item. */
   shieldUp?: boolean;
+  /** TODO #7: straight steps taken in one direction (momentum for a spear lunge); reset by any non-move action. */
+  momentum?: number;
+  momentumDir?: { dx: number; dy: number };
   /** TODO #2: the shield's arc faces this way (unit steps): set by the last step, or toward the nearest foe on a wait. */
   facingX?: number;
   facingY?: number;

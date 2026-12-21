@@ -2,7 +2,7 @@ import { bumpWayside } from './wayside';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit } from './hearth';
-import { applyEdge, EDGE_BY_ID } from './loot';
+import { applyEdge, EDGE_BY_ID, weaponFamily } from './loot';
 import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoSalvage, setMark, type AddResult, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
@@ -981,6 +981,10 @@ export class GameEngine {
 
     const hero = this.state.hero;
     hero.shieldUp = false; // TODO #2: moving or striking lowers the shield
+    // TODO #7: the run so far, read before this action spends it
+    const run = hero.momentum ?? 0;
+    const straight = !!hero.momentumDir && hero.momentumDir.dx === dx && hero.momentumDir.dy === dy;
+    hero.momentum = 0;
     if (hasStatus(hero.statuses, 'paralysis')) {
       this.addLog('You are paralyzed and cannot move!', 'danger');
       this.finishHeroAction(1);
@@ -1031,7 +1035,7 @@ export class GameEngine {
         this.finishHeroAction(getHeroMoveDelay(hero));
         return true;
       }
-      return this.attackEnemy(enemy);
+      return this.attackEnemy(enemy, straight && run >= 2);
     }
 
     // 1c. Push-Block Puzzle (#2580 item 5)
@@ -1267,6 +1271,8 @@ export class GameEngine {
     hero.y = ny;
     hero.facingX = dx; // TODO #2: the shield now faces the way you walked
     hero.facingY = dy;
+    hero.momentum = straight ? run + 1 : 1; // TODO #7: another step along the run
+    hero.momentumDir = { dx, dy };
 
     // Lever puzzle trigger (#2580 item 5)
     if (cell.type === TileType.LeverOff) {
@@ -1587,6 +1593,7 @@ export class GameEngine {
 
   public waitTurn(): boolean {
     if (this.state.status !== 'playing') return false;
+    this.state.hero.momentum = 0; // TODO #7: holding still ends a run
     // TODO #2: a shield-bearer holds the shield up toward the nearest foe for the turn it waits
     const hero = this.state.hero;
     if (hero.maxShield > 0) {
@@ -2145,6 +2152,7 @@ export class GameEngine {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
     hero.shieldUp = false; // TODO #2: using an item lowers the shield
+    hero.momentum = 0; // TODO #7: using an item ends a run
     const item = hero.inventory.find((i) => i.id === itemId);
     if (!item) return false;
 
@@ -3940,7 +3948,7 @@ export class GameEngine {
     return true;
   }
 
-  private attackEnemy(enemy: Enemy): boolean {
+  private attackEnemy(enemy: Enemy, lunge = false): boolean {
     const hero = this.state.hero;
     const floor = this.getFloor();
 
@@ -3976,6 +3984,9 @@ export class GameEngine {
     const flank = outcome.hit && soloFlank(floor, enemy);
     const opening = outcome.hit && (isPinned(enemy) || riposte);
     if (outcome.hit) outcome.damage = applyTacticalBonus(outcome.damage, flank, opening, { flank: flankBonusFor(hero), opening: openingBonusFor(hero) });
+    // TODO #7: a spear strike along a run of 2+ straight steps lunges: harder, and the foe is shoved back a tile
+    const lungeOn = lunge && outcome.hit && weaponFamily(hero.equipment.weapon) === 'spear';
+    if (lungeOn) outcome.damage = Math.max(outcome.damage + 1, Math.round(outcome.damage * 1.25));
     if (outcome.hit && (flank || opening)) tryTempo(hero, this.state.turn, (t, tone) => this.addLog(t, tone));
     this.events.emit({
       type: 'attack',
@@ -4053,6 +4064,27 @@ export class GameEngine {
         `You hit ${enemy.name} for ${outcome.damage} damage${tags ? ` (${tags})` : ''}.`,
         outcome.surprise ? 'positive' : 'combat'
       );
+      if (lungeOn && enemy.hp > 0 && !enemy.isBoss && enemy.scale < 1.2) {
+        const lx = enemy.x + Math.sign(enemy.x - hero.x);
+        const ly = enemy.y + Math.sign(enemy.y - hero.y);
+        const beyond = getTile(floor, lx, ly);
+        const clear =
+          !!beyond &&
+          isPassable(beyond.type, false) &&
+          beyond.type !== TileType.Lava &&
+          beyond.type !== TileType.TrapRevealed &&
+          beyond.type !== TileType.TrapHidden &&
+          !this.getEnemyAt(lx, ly) &&
+          !(hero.x === lx && hero.y === ly);
+        if (clear) {
+          const fromX = enemy.x;
+          const fromY = enemy.y;
+          enemy.x = lx;
+          enemy.y = ly;
+          this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: lx, toY: ly });
+          this.addLog(`🔱 Lunge! Your spear drives ${enemy.name} back a tile.`, 'positive');
+        }
+      }
 
       // Overkill & cleave momentum: heavy sweeping weapons carry excess damage onto an adjacent foe
       if (enemy.hp <= 0 && dealt > hpBefore) {
