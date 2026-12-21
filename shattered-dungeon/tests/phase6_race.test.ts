@@ -163,6 +163,31 @@ describe('Phase 6: Race to the Depths', () => {
     expect(race.state.match!.teams[0].raceStatus).toBe('delving');
   });
 
+  it('a copy left behind mid-fight is given up too, and one whose player comes back is not', () => {
+    const race = createEngine('RACEA', settings({ layout: 'ffa' }, 'RACE-LEFT'), [R('a', 'warrior'), R('b', 'warrior')]) as RaceEngine;
+    const lane = race.lanes[1];
+    const b = lane.state.heroes.b;
+    const foe = lane.getFloor().enemies[0];
+    foe.aiState = 'hunting';
+    foe.minDmg = foe.maxDmg = 0; // a fight that neither side ends
+    foe.hp = foe.maxHp = 9999;
+    [foe.x, foe.y] = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [b.x + dx, b.y + dy]).find(([x, y]) => lane.getFloor().tiles[y * lane.getFloor().width + x].type === 2) ?? [b.x + 1, b.y];
+    lane.recomputeAllFOV();
+    lane.updateTurnMode();
+    expect(lane.state.turnMode).toBe('combat');
+    const t0 = Date.now();
+    race.setPlayerConnected('b', false);
+    for (let m = 0; m <= 2; m++) race.tickBots({ now: t0 + m * 60_000 });
+    race.setPlayerConnected('b', true);
+    race.tickBots({ now: t0 + 170_000 });
+    race.setPlayerConnected('b', false);
+    for (let m = 3; m <= 5; m++) race.tickBots({ now: t0 + m * 60_000 });
+    expect(lane.state.turnId).toBeGreaterThan(0); // the engine is still playing the absent hero's turns
+    expect(race.state.match!.teams[1].raceStatus).toBe('delving');
+    race.tickBots({ now: t0 + 6.5 * 60_000 });
+    expect(race.state.match!.teams[1].raceStatus).toBe('timeout');
+  });
+
   it('a saved race restores whole (copies, scoreboard, the finish order)', () => {
     const race = createEngine('RACE8', settings({ layout: 'ffa' }), [R('a', 'warrior'), R('b', 'rogue')]) as RaceEngine;
     for (let i = 0; i < 3; i++) race.handlePlayerCommand('a', { type: 'wait' });

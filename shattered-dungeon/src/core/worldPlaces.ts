@@ -443,8 +443,8 @@ function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupied: Set<
       } else if (spec.at === 'corner') cands = tiles.filter((t) => ok(t) && wallCount(t.x, t.y) >= 2 && !nearDoor(t.x, t.y));
       else if (spec.at === 'wall') cands = tiles.filter((t) => ok(t) && wallCount(t.x, t.y) >= 1 && !nearDoor(t.x, t.y));
       else {
-        // near the middle; a scene with a ring needs every tile round its centre free
-        const ringOk = (t: { x: number; y: number }) => !def.ring || [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => free(t.x + dx, t.y + dy) && !doorSet.has((t.y + dy) * W + t.x + dx)));
+        // near the middle; a scene with a ring needs every tile round its centre free, and none of them in front of a way in
+        const ringOk = (t: { x: number; y: number }) => !def.ring || [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => free(t.x + dx, t.y + dy) && !doorSet.has((t.y + dy) * W + t.x + dx) && !nearDoor(t.x + dx, t.y + dy)));
         cands = tiles.filter((t) => ok(t) && !nearDoor(t.x, t.y) && ringOk(t)).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, 4);
       }
     } else {
@@ -476,8 +476,8 @@ function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupied: Set<
       const y = c.y + Math.sin(a) * def.ring.radius;
       const tx = Math.round(x);
       const ty = Math.round(y);
-      // a ring prop may share a tile with the scene but never sit on a wall, a doorway or something else
-      if (!free(tx, ty) || doorSet.has(ty * W + tx)) return null;
+      // a ring prop may share a tile with the scene but never sit on a wall, a doorway, the tile in front of one, or something else
+      if (!free(tx, ty) || doorSet.has(ty * W + tx) || nearDoor(tx, ty)) return null;
       props.push({ k: def.ring.k, x, y, r: Math.atan2(c.x - x, c.y - y) });
     }
   }

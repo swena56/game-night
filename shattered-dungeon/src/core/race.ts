@@ -17,7 +17,7 @@ import type { SimEvent } from './types';
 export const RACE_GRACE_MS = 5 * 60_000;
 /** With no turn limit set, a race still ends: this many turns per floor. */
 export const RACE_TURNS_PER_FLOOR = 350;
-/** A copy nobody is playing (every hero a disconnected human) is given up after this long without a turn. */
+/** A copy nobody is playing (every hero a disconnected human) is given up after this long. */
 export const RACE_ABANDON_MS = 3 * 60_000;
 
 export type LaneEvent = SimEvent & { lane?: number };
@@ -35,7 +35,8 @@ export class RaceEngine {
   private graceUntil: number | null = null;
   private roomCode: string;
   /** lane → [turnId, wall-clock time it last changed] */
-  private lastProgress: [number, number][] = [];
+  /** Per copy: when it was first seen with nobody playing it (null while someone is). */
+  private emptySince: (number | null)[] = [];
 
   constructor(roomCode: string, settings: CoopRoomSettings, roster: CoopRosterEntry[], saved?: CoopGameState) {
     this.roomCode = roomCode;
@@ -280,13 +281,14 @@ export class RaceEngine {
 
   private abandoned(lane: number, now: number): boolean {
     const st = this.lanes[lane].state;
-    const last = this.lastProgress[lane];
-    if (!last || last[0] !== st.turnId) {
-      this.lastProgress[lane] = [st.turnId, now];
+    // counted from when they left, not from the last turn: with a foe in view the engine keeps playing an absent hero's
+    // turns, and those must not keep the copy open
+    if (st.heroOrder.some((id) => st.heroes[id].isBot || st.heroes[id].connected)) {
+      this.emptySince[lane] = null;
       return false;
     }
-    const nobody = st.heroOrder.every((id) => !st.heroes[id].isBot && !st.heroes[id].connected);
-    return nobody && now - last[1] >= RACE_ABANDON_MS;
+    const since = (this.emptySince[lane] ??= now);
+    return now - since >= RACE_ABANDON_MS;
   }
 
   private bestClear(): TeamInfo | undefined {
