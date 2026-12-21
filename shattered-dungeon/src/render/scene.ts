@@ -4839,6 +4839,34 @@ export class DungeonRenderer {
             crate.position.set(x, 0.35, y);
             return crate;
           });
+        } else if (cell.type === TileType.Pillar) {
+          // TODO #4: a stone column
+          this.placeProp(`pillar:${at}`, 'pl', () => {
+            const col = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.28, 0.32, 1.1, 10),
+              new THREE.MeshStandardMaterial({ color: '#8a8680', roughness: 0.95 })
+            );
+            col.position.set(x, 0.55, y);
+            return col;
+          });
+        } else if (cell.type === TileType.Brazier) {
+          // TODO #4: an iron brazier with a glowing bowl of coals
+          this.placeProp(`brazier:${at}`, 'br', () => {
+            const g = new THREE.Group();
+            const iron = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.14, 0.22, 0.5, 8),
+              new THREE.MeshStandardMaterial({ color: '#3f3f46', roughness: 0.6, metalness: 0.5 })
+            );
+            iron.position.y = 0.25;
+            const coals = new THREE.Mesh(
+              new THREE.SphereGeometry(0.2, 10, 8),
+              new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#f97316', emissiveIntensity: 1.2 })
+            );
+            coals.position.y = 0.6;
+            g.add(iron, coals);
+            g.position.set(x, 0, y);
+            return g;
+          });
         } else if (cell.type === TileType.Basin) {
           // TODO #3: a sunken basin: a dark dished pool below the floor line
           this.placeProp(`basin:${at}`, 'p', () => {
@@ -7471,6 +7499,12 @@ function tallHeight(floor: DungeonFloor, x: number, y: number): number {
       return 1.0;
     case TileType.Bookshelf:
       return 1.4;
+    case TileType.Pillar:
+      return 1.2;
+    case TileType.Brazier:
+      return 0.8;
+    case TileType.Crate:
+      return 0.7;
     default:
       break;
   }

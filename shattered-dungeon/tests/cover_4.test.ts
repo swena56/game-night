@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
-import { smashCrate } from '../src/core/cover';
-import { generateFloor, placeCrates } from '../src/core/dungeon';
+import { smashCover } from '../src/core/cover';
+import { generateFloor, placeCovers } from '../src/core/dungeon';
 import { createItemFromTemplate } from '../src/core/content';
 import { isPassable, isSolid, isOpaque } from '../src/core/fov';
 import { inOil, inSteam } from '../src/core/elements';
@@ -41,11 +41,34 @@ describe('destructible cover (TODO #4)', () => {
   it('smashing a crate opens the tile, spills oil around it and leaves smoke', () => {
     const { floor, cx, cy, at } = openRoom('CRATE-SMASH');
     at(cx + 1, cy).type = TileType.Crate;
-    expect(smashCrate(floor, cx + 1, cy)).toBe(true);
+    expect(smashCover(floor, cx + 1, cy)).not.toBeNull();
     expect(at(cx + 1, cy).type).toBe(TileType.Floor);
     expect(inSteam(floor, cx + 1, cy)).toBe(true);
     expect(inOil(floor, cx + 2, cy)).toBe(true);
-    expect(smashCrate(floor, cx + 1, cy)).toBe(false);
+    expect(smashCover(floor, cx + 1, cy)).toBeNull();
+    expect(smashCover(floor, cx + 1, cy)).toBeNull();
+  });
+
+  it('every kind of cover breaks to open floor, and a brazier lights its oil', () => {
+    const { floor, cx, cy, at } = openRoom('CRATE-KINDS');
+    for (const [dx, t] of [[1, TileType.Pillar], [2, TileType.Brazier], [3, TileType.Bookshelf]] as const) {
+      at(cx + dx, cy).type = t;
+      expect(smashCover(floor, cx + dx, cy)).not.toBeNull();
+      expect(at(cx + dx, cy).type).toBe(TileType.Floor);
+    }
+    at(cx + 2, cy + 3).type = TileType.Brazier;
+    smashCover(floor, cx + 2, cy + 3);
+    expect(at(cx + 2, cy + 3).fire).toBeGreaterThan(0);
+  });
+
+  it('a barrel blast breaks cover around it', () => {
+    const { eng, cx, cy, at } = openRoom('CRATE-BLAST');
+    at(cx + 1, cy).type = TileType.Pillar;
+    eng.getFloor().barrels = [{ id: 'kb', x: cx + 2, y: cy, kind: 'explosive', intact: true } as never];
+    const barrel = eng.getFloor().barrels![0];
+    expect(eng.getFloor().barrels!.length).toBe(1);
+    (eng as unknown as { detonateBarrel(b: unknown): void }).detonateBarrel(barrel);
+    expect(at(cx + 1, cy).type).toBe(TileType.Floor);
   });
 
   it('a mace smashes a crate that a sword cannot', () => {
@@ -73,7 +96,7 @@ describe('destructible cover (TODO #4)', () => {
 
     const floor = generateFloor(4, 7001, 'normal', () => 'c-undo');
     const before = floor.tiles.filter((c) => c.type === TileType.Crate).length;
-    const undo = placeCrates(floor, 7001);
+    const undo = placeCovers(floor, 7001);
     undo();
     expect(floor.tiles.filter((c) => c.type === TileType.Crate).length).toBe(before);
   });

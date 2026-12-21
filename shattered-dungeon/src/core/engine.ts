@@ -18,7 +18,7 @@ import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
-import { smashCrate } from './cover';
+import { COVER_HINT, isCover, smashCover } from './cover';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
@@ -993,6 +993,19 @@ export class GameEngine {
     const cell = getTile(floor, nx, ny);
     if (!cell) return false;
 
+    // TODO #4: cover gives way to a heavy blow (poise 3+: a mace or greataxe); light blows bounce off (bookshelves search)
+    if (isCover(cell.type) && !diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+      if (weaponPoise(hero.equipment.weapon) >= 3) {
+        const line = smashCover(floor, nx, ny);
+        if (line) this.addLog(line, 'positive');
+        this.finishHeroAction(getHeroAttackDelay(hero));
+        return true;
+      }
+      if (cell.type !== TileType.Bookshelf) {
+        this.addLog(COVER_HINT[cell.type] ?? 'It blocks the way.', 'info');
+        return false;
+      }
+    }
     if (cell.type === TileType.Bookshelf && !diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
       const found = searchBookshelf(floor, cell, hero.x, hero.y, this.rng, () => this.allocId());
       this.addLog(found === 'searched' ? 'You already searched this bookshelf.' : found === 'scroll' ? 'You find a scroll among the old books!' : 'You search the bookshelf, but find no scroll.', found === 'scroll' ? 'loot' : 'info');
@@ -1104,18 +1117,6 @@ export class GameEngine {
     // 3. Locked Boss Exit
     if (cell.type === TileType.BossExitLocked) {
       this.addLog('The exit is sealed by the Mire Sovereign. Defeat it first!', 'boss');
-      return false;
-    }
-
-    // TODO #4: a crate holds until a heavy blow (poise 3+: a mace or greataxe) smashes it open
-    if (cell.type === TileType.Crate) {
-      if (weaponPoise(hero.equipment.weapon) >= 3) {
-        smashCrate(floor, nx, ny);
-        this.addLog('💥 Your heavy blow smashes the crate: splinters and oil fly, and smoke rises from the wreck.', 'positive');
-        this.finishHeroAction(getHeroAttackDelay(hero));
-        return true;
-      }
-      this.addLog('A sturdy crate blocks the way. A mace or greataxe could smash it open.', 'info');
       return false;
     }
 

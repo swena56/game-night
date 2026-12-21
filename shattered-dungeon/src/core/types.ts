@@ -61,6 +61,10 @@ export enum TileType {
   Basin = 36,
   /** TODO #4: a wooden crate on open floor: solid until a heavy blow smashes it (spilling oil, leaving smoke), or it burns. */
   Crate = 37,
+  /** TODO #4: a stone pillar on open floor: solid until a heavy blow cracks it to rubble. */
+  Pillar = 38,
+  /** TODO #4: a brazier against a wall: solid; a heavy blow topples it and the oil catches fire. */
+  Brazier = 39,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';

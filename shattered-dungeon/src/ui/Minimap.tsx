@@ -148,6 +148,12 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           case TileType.Crate:
             color = '#8b5a2b';
             break;
+          case TileType.Pillar:
+            color = '#78716c';
+            break;
+          case TileType.Brazier:
+            color = '#fb923c';
+            break;
           case TileType.Chasm:
             color = '#050608';
             break;

@@ -152,14 +152,14 @@ export function placeElevation(floor: DungeonFloor, floorSeed: number): void {
 }
 
 /**
- * TODO #4: wooden crates on open floor: only tiles with eight plain floor neighbours outside story rooms, with nothing
- * standing on them. Returns an undo, so the caller can drop them when the layout fails validation.
+ * TODO #4: destructible cover on plain floor, outside story rooms and clear of anything standing on a tile. Crates and
+ * pillars need open ground all round; braziers sit against a wall with the floor running along it. Returns an undo, so
+ * the caller can drop all of it when the layout fails validation.
  */
-export function placeCrates(floor: DungeonFloor, floorSeed: number): () => void {
-  const rng = new SeededRNG(hashSeed(`${floorSeed}|crates`));
+export function placeCovers(floor: DungeonFloor, floorSeed: number): () => void {
   const { width, height, tiles } = floor;
   const placed: number[] = [];
-  // every tile something stands on or belongs to: any floor list of positioned objects, plus the quest NPC's prisoner
+  // every tile something stands on or belongs to: any floor list of positioned objects, patrol routes, the prisoner
   const marked = new Set<number>();
   for (const v of Object.values(floor)) {
     const list: unknown[] = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : [];
@@ -171,18 +171,41 @@ export function placeCrates(floor: DungeonFloor, floorSeed: number): () => void 
   for (const e of floor.enemies) for (const p of e.patrol ?? []) marked.add(p.y * width + p.x);
   const q = floor.questNpc;
   if (q?.prisonerX !== undefined && q.prisonerY !== undefined) marked.add(q.prisonerY * width + q.prisonerX);
-  const occupied = (x: number, y: number) => marked.has(y * width + x);
-  for (let y = 2; y < height - 2; y++) {
-    for (let x = 2; x < width - 2; x++) {
-      const c = tiles[y * width + x];
-      if (c.type !== TileType.Floor) continue;
-      if (c.roomId !== undefined && floor.rooms[c.roomId]?.story) continue;
-      if (!(rng.next() < 0.03)) continue;
-      let open = true;
-      for (let dy = -1; dy <= 1 && open; dy++) for (let dx = -1; dx <= 1; dx++) if (tiles[(y + dy) * width + x + dx].type !== TileType.Floor) open = false;
-      if (!open || occupied(x, y)) continue;
-      c.type = TileType.Crate;
-      placed.push(y * width + x);
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
+  const passes: { type: TileType; chance: number; wall: boolean; tag: string }[] = [
+    { type: TileType.Crate, chance: 0.03, wall: false, tag: 'crate' },
+    { type: TileType.Pillar, chance: 0.02, wall: false, tag: 'pillar' },
+    { type: TileType.Brazier, chance: 0.012, wall: true, tag: 'brazier' },
+  ];
+  for (const pass of passes) {
+    const rng = new SeededRNG(hashSeed(`${floorSeed}|cover|${pass.tag}`));
+    for (let y = 2; y < height - 2; y++) {
+      for (let x = 2; x < width - 2; x++) {
+        const c = tiles[y * width + x];
+        if (c.type !== TileType.Floor) continue;
+        if (c.roomId !== undefined && floor.rooms[c.roomId]?.story) continue;
+        if (!(rng.next() < pass.chance) || marked.has(y * width + x)) continue;
+        let ok = true;
+        if (pass.wall) {
+          // on a room's edge: a full wall run on one side, and plain floor across the room behind it, so the brazier
+          // never narrows a corridor or cuts a route
+          const run = (dx: number, dy: number, t: TileType) => {
+            for (let k = -1; k <= 1; k++) {
+              const px = dx ? x + dx : x + k;
+              const py = dy ? y + dy : y + k;
+              if (at(px, py)?.type !== t) return false;
+            }
+            return true;
+          };
+          const edges: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+          ok = edges.some(([dx, dy]) => run(dx, dy, TileType.Wall) && run(-dx, -dy, TileType.Floor));
+        } else {
+          for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy)?.type !== TileType.Floor) ok = false;
+        }
+        if (!ok) continue;
+        c.type = pass.type;
+        placed.push(y * width + x);
+      }
     }
   }
   return () => {
@@ -219,8 +242,8 @@ export function generateFloor(
         placeElevation(floor, floorSeed);
         // crates share the chambers gate: competitive matches keep their fair, unchanged maps (TODO #4)
         if (opts.chambers !== false) {
-          const undoCrates = placeCrates(floor, floorSeed);
-          if (!validateFloor(floor, maxDepth).valid) undoCrates();
+          const undoCovers = placeCovers(floor, floorSeed);
+          if (!validateFloor(floor, maxDepth).valid) undoCovers();
         }
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
