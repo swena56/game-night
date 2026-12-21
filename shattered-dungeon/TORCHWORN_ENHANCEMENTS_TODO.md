@@ -6,7 +6,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 
 ## 1. Combat Mechanics & Tactical Depth
 
-- [ ] **1. Weapon-specific poise & stagger thresholds** — Give heavy weapons (maces, greataxes) higher poise damage that interrupts enemy wind-ups when a stagger threshold is met, rewarding deliberate weapon swapping.
+- [x] **1. Weapon-specific poise & stagger thresholds** — Give heavy weapons (maces, greataxes) higher poise damage that interrupts enemy wind-ups when a stagger threshold is met, rewarding deliberate weapon swapping.
 - [ ] **2. Directional shields & parry timing** — Allow shield-bearing heroes and tower-shield foes to gain a directional block arc; defending on the turn an enemy wind-up lands triggers a riposte opening.
 - [ ] **3. Elevation & knockback fall damage** — Add shallow ledges, pits, and sunken basins where kicking or blasting foes off elevation deals bonus impact damage or drops them into hazards below.
 - [ ] **4. Destructible cover & battlefield props** — Let crates, pillars, braziers, and bookshelves shatter under heavy blows or explosions, spilling oil, splinters, or temporary smoke clouds.
@@ -79,7 +79,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [ ] **56. Loadout presets (2-slot quick-swap)** — Add a single hotkey to swap between two saved weapon+offhand sets (e.g., sword-and-shield for corridors vs. bow for open rooms).
 - [ ] **57. Potion & scroll identification mystery toggle** — Offer an optional classic roguelike "Unidentified Potions/Scrolls" mode for veterans who enjoy deduction and risk.
 - [ ] **58. Salvage material crafting** — Convert auto-salvaged junk gear into *Scrap* or *Arcane Dust* used at merchants or camp anvils to repair or re-roll affixes.
-- [ ] **59. Favoriting / locking items against accidental sale** — Add a star/lock toggle on inventory slots so cherished items cannot be salvaged, dropped, or sold by mistake.
+- [x] **59. Favoriting / locking items against accidental sale** — Add a star/lock toggle on inventory slots so cherished items cannot be salvaged, dropped, or sold by mistake.
 - [ ] **60. Gold-sink gambling / mystery chests** — Add a shady subterranean peddler or curio chest where players can wager surplus late-game gold for a chance at Mythic Awakening sparks.
 
 ## 7. 3D Rendering, Combat Presentation & Visual Polish
@@ -106,7 +106,7 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [ ] **77. Optional procedural NPC voice murmurs** — Add short, non-intrusive tonal murmurs or chime motifs for merchants, wounded explorers, and shrine spirits.
 - [ ] **78. Boss theme stingers & phase transitions** — Trigger a dramatic brass/percussion stinger when entering a boss chamber or triggering a phase shift.
 - [ ] **79. Audio-only accessibility cues** — Add optional stereo panning cues for nearby doors, stairs, and hazards for players who rely heavily on sound.
-- [ ] **80. Per-category volume & focus-ducking sliders** — Let players independently tune Ambience, Combat Foley, UI, and Distant Omens, plus auto-duck volume when the tab loses focus.
+- [x] **80. Per-category volume & focus-ducking sliders** — Let players independently tune Ambience, Combat Foley, UI, and Distant Omens, plus auto-duck volume when the tab loses focus.
 
 ## 9. Multiplayer (Co-op, Competitive & Spectators)
 

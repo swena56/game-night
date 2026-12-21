@@ -28,6 +28,28 @@ export interface AttackOutcome {
   note?: string;
   /** a near miss that still clips: GRAZE_SHARE of the damage, no procs, never a crit */
   graze?: boolean;
+  /** the blow's poise broke the foe's wind-up (TODO #1) */
+  windupBroken?: boolean;
+}
+
+/** Poise a weapon's blow carries (TODO #1): heavy weapons break a foe's wind-up; a greataxe is heavier than a hand axe. */
+export function weaponPoise(weapon: Pick<Item, 'templateId'> | null | undefined): number {
+  const fam = weaponFamily(weapon);
+  if (fam === 'mace') return 3;
+  if (fam === 'axe') return /great/i.test(weapon?.templateId ?? '') ? 4 : 2;
+  return 0;
+}
+
+/** Poise a foe needs to absorb before a wind-up breaks: bigger foes are harder to rock. Bosses never break. */
+export function windupPoiseThreshold(enemy: Pick<Enemy, 'maxHp'>): number {
+  return enemy.maxHp >= 30 ? 4 : 3;
+}
+
+/** Does this blow break the foe's wind-up? Only a landed full hit with enough poise, on a foe that is winding up. */
+export function poiseBreaksWindup(weapon: Pick<Item, 'templateId'> | null | undefined, enemy: Pick<Enemy, 'maxHp' | 'isBoss' | 'windup'>): boolean {
+  if (!enemy.windup || enemy.isBoss) return false;
+  const poise = weaponPoise(weapon);
+  return poise > 0 && poise >= windupPoiseThreshold(enemy);
 }
 
 /** A roll that misses but lands within this share of the defence roll grazes instead of whiffing. */
@@ -363,6 +385,13 @@ export function resolveHeroAttack(
     finalDmg = Math.round(finalDmg * 1.33);
   }
 
+  // TODO #1: heavy weapons carry poise; a full hit that meets the foe's threshold breaks its wind-up
+  let windupBroken = false;
+  if (!opts.thrownItem && poiseBreaksWindup(weapon, enemy)) {
+    enemy.windup = undefined;
+    windupBroken = true;
+  }
+
   let note: string | undefined;
   let vampiricHeal = 0;
   let shockArc = false;
@@ -431,6 +460,7 @@ export function resolveHeroAttack(
     vampiricHeal,
     shockArc,
     note,
+    ...(windupBroken ? { windupBroken } : {}),
   };
 }
 

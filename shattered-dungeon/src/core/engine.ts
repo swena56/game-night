@@ -3925,6 +3925,7 @@ export class GameEngine {
     propagateNoise(floor, hero.x, hero.y, 6, this.events);
 
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, floor });
+    if (outcome.windupBroken) this.addLog(`${enemy.name}'s wind-up is broken by the blow's poise!`, 'positive');
     // Gameplay depth phase 1: flank with a thrall, or strike a pinned/staggered foe (shared with co-op)
     const flank = outcome.hit && soloFlank(floor, enemy);
     const opening = outcome.hit && isPinned(enemy);
