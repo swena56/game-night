@@ -27,6 +27,10 @@ export function smashCover(floor: DungeonFloor, x: number, y: number): string | 
   if (!cell || !COVER_TYPES.has(cell.type)) return null;
   const type = cell.type;
   cell.type = TileType.Floor;
+  if (type === TileType.Crate && floor.mimicDisguises?.length) {
+    const idx = floor.mimicDisguises.findIndex((m) => m.x === x && m.y === y);
+    if (idx !== -1) floor.mimicDisguises.splice(idx, 1);
+  }
   switch (type) {
     case TileType.Crate:
       spawnOilSlick(floor, x, y, 1);

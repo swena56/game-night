@@ -239,3 +239,17 @@ export class ParticlePool {
 
 /** Per-preset caps from the report. */
 export const PARTICLE_CAP = { low: 150, medium: 400, high: 1000, ultra: 1400 } as const;
+
+/** Scaled ambient volumetric dust mote & volcanic ash ember budgets per quality preset. */
+export function ambientMoteBudget(
+  quality: 'low' | 'medium' | 'high' | 'ultra',
+  isMobile: boolean,
+): { dustMotes: number; ashEmbers: number } {
+  if (quality === 'low') return { dustMotes: 0, ashEmbers: 0 };
+  const baseDust = quality === 'ultra' ? 30 : quality === 'high' ? 24 : 12;
+  const baseAsh = quality === 'ultra' ? 34 : quality === 'high' ? 28 : 14;
+  return {
+    dustMotes: isMobile ? Math.floor(baseDust * 0.5) : baseDust,
+    ashEmbers: isMobile ? Math.floor(baseAsh * 0.5) : baseAsh,
+  };
+}

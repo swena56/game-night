@@ -48,6 +48,7 @@ export function tickEnvironment(
 
       // Fire simulation
       if (cell.fire > 0) {
+        if (cell.bonePile) cell.bonePile = undefined;
         if (cell.type === TileType.Water) {
           cell.fire = 0;
           newSteam.push(idx);
@@ -83,6 +84,10 @@ export function tickEnvironment(
               cell.type === TileType.Barricade ||
               cell.type === TileType.Crate
             ) {
+              if (cell.type === TileType.Crate && floor.mimicDisguises?.length) {
+                const mIdx = floor.mimicDisguises.findIndex((m) => m.x === x && m.y === y);
+                if (mIdx !== -1) floor.mimicDisguises.splice(mIdx, 1);
+              }
               cell.type = TileType.Embers;
             } else if (cell.type === TileType.DoorClosed || cell.type === TileType.DoorOpen) {
               cell.type = TileType.Embers;
@@ -292,6 +297,7 @@ export function igniteArea(floor: DungeonFloor, cx: number, cy: number, radius: 
         continue;
       }
       cell.fire = Math.max(cell.fire, 4);
+      if (cell.bonePile) cell.bonePile = undefined;
     }
   }
 }

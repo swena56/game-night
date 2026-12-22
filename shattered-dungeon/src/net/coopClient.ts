@@ -301,7 +301,7 @@ export class CoopClient {
 
   public sendCommand(
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string } = {}
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string; asHeroId?: string } = {}
   ): Promise<{ ok: boolean; error?: string; duplicate?: boolean; stateRevision?: number }> {
     return new Promise((resolve) => {
       if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Reconnecting to the party. Try again shortly.' });
@@ -317,6 +317,15 @@ export class CoopClient {
     return new Promise((resolve) => {
       if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
       this.socket.timeout(8000).emit('request_sync', (err: Error | null, res: any) => resolve(err ? { ok: false, error: 'Unable to sync with the party.' } : unpackWire(res)));
+    });
+  }
+
+  public takeoverHero(targetHeroId: string | null): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.timeout(8000).emit('takeover_hero', { targetHeroId }, (err: Error | null, res: any) =>
+        resolve(err ? { ok: false, error: 'Could not reach the party server.' } : unpackWire(res) ?? { ok: false })
+      );
     });
   }
 

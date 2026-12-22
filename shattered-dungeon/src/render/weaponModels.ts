@@ -132,7 +132,10 @@ export function buildWeaponMesh(opts: WeaponBuildOptions): THREE.Group {
       group.add(prong);
     }
     const orb = part(new THREE.OctahedronGeometry(0.078, ornate ? 1 : 0), isArtifact ? gemMat : sharedMat('wp_staff_orb', () => new THREE.MeshStandardMaterial({ color: 0x60a5fa, emissive: 0x2563eb, emissiveIntensity: 0.7, roughness: 0.22 })), [0, 0.6, 0]);
-    group.add(shaft, gripWrap, ferrule, buttCap, orb);
+    const tip = new THREE.Object3D();
+    tip.name = 'projectileTip';
+    tip.position.set(0, 0.64, 0);
+    group.add(shaft, gripWrap, ferrule, buttCap, orb, tip);
     if (ornate) {
       group.add(part(new SmoothTorus(0.11, 0.011, 6, 16), guardMat, [0, 0.6, 0], [0.65, 0.3, 0]));
     }
@@ -220,6 +223,10 @@ export function buildWeaponMesh(opts: WeaponBuildOptions): THREE.Group {
     }
     group.add(part(new SmoothCylinder(0.026, 0.026, 0.1, 10), gripMat, [0, 0, 0]));
     group.add(limb(sharedMat('wp_bowstring', () => new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.5 })), bowPts[0], bowPts[4], 0.004, 0.004, 5));
+    const bowTip = new THREE.Object3D();
+    bowTip.name = 'projectileTip';
+    bowTip.position.set(0, 0, 0.08);
+    group.add(bowTip);
     if (ornate) {
       for (const tip of [bowPts[0], bowPts[4]]) {
         group.add(part(new SmoothSphere(0.018, 8, 6), guardMat, tip));

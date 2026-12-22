@@ -7,8 +7,8 @@ import { copySeed, normalizeSeed } from './copySeed';
 import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
 import { hasCompletedFullExpedition, journalFindings, loadExpeditionJournal, loadHearth, loadJournal, saveHearth } from '../save/storage';
 import { QUEST_VOICES, npcRemark } from '../core/npcVoices';
-import { JOURNAL_ENTRIES } from '../core/worldLore';
-import { Sigil, WorldJournal } from './WorldUi';
+import { INSCRIPTIONS, JOURNAL_ENTRIES } from '../core/worldLore';
+import { InscriptionText, Sigil, WorldJournal } from './WorldUi';
 import { EDGE_BY_ID, weaponTrait } from '../core/loot';
 import { RELIC_BY_ID, relicSlots } from '../core/relics';
 import { foeMoveInfo } from '../core/enemyMoves';
@@ -16,6 +16,10 @@ import { greedPrice } from '../core/economy';
 import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
+import { searchBestiary } from './bestiaryCodex';
+import { compareRuns, filterAndSortRuns, loadRunBuildSnapshots } from './runHistoryBrowser';
+import { ColorVisionPalettePreview, HudLayoutControls } from './Section10Panels';
+import type { HudLayoutPrefs } from './hudLayout';
 import React, { useEffect, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { getHeroPreviewUrl } from '../render/itemThumbnails';
@@ -227,6 +231,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showFilters, setShowFilters] = useState(invMemory.quick !== 'none' || invMemory.rarity !== 'any');
+  const [showMobileTools, setShowMobileTools] = useState(false);
   const [confirmSalvage, setConfirmSalvage] = useState<string | null>(null);
   const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' } | null>(null);
   const setSelectedId = (id: string | null) => {
@@ -826,6 +831,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 <input type="search" value={search} disabled={Boolean(upgradeMode)}
                   placeholder="Search items" onChange={(e) => setSearch(e.target.value)} />
               </label>
+              <button className={`spd-btn spd-mobile-tools-toggle ${showMobileTools ? 'active' : ''}`} aria-expanded={showMobileTools} aria-controls="spd-inv-tool-options" onClick={() => setShowMobileTools(!showMobileTools)}>
+                Options{quick !== 'none' || rarityFilter !== 'any' ? ' •' : ''} <span aria-hidden="true">{showMobileTools ? '▴' : '▾'}</span>
+              </button>
+              <div id="spd-inv-tool-options" className={`spd-inv-tool-options ${showMobileTools ? 'spd-mobile-tools-open' : ''}`}>
               <label className="spd-inv-sort">
                 <span className="spd-sr-only">Sort by</span>
                 <select value={sortBy} onChange={(e) => setSortBy(e.target.value as InvSort)} aria-label="Sort by">
@@ -847,6 +856,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 Filters{quick !== 'none' || rarityFilter !== 'any' ? ' •' : ''} <span aria-hidden="true">{showFilters ? '▴' : '▾'}</span>
               </button>
               <button className={`spd-btn spd-btn-icon ${hero.autoSalvage?.enabled ? 'active' : ''}`} aria-expanded={showRules} aria-label="Auto-salvage rules" title={`Auto-salvage: ${hero.autoSalvage?.enabled ? 'on' : 'off'}`} onClick={() => setShowRules(!showRules)}>♻</button>
+              </div>
             </div>
             {showFilters && !upgradeMode && (
               <div className="spd-inv-more-filters" id="spd-inv-more-filters">
@@ -2122,14 +2132,28 @@ export const HeroSelectModal: React.FC<{
 
 export const JournalModal: React.FC<{
   engine: GameEngine;
+  openInscriptions?: boolean;
   history: RunRecord[];
   /** Start a new run on a past run's seed (#2589 item 10). */
   onReplaySeed?: (seed: string, heroClass?: string) => void;
   achievements: string[];
   onClose: () => void;
-}> = ({ engine, history, achievements, onClose, onReplaySeed }) => {
+}> = ({ engine, history, achievements, onClose, onReplaySeed, openInscriptions = false }) => {
   const [tab, setTab] = useState<'bestiary' | 'relics' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>('bestiary');
+  const [showInscriptions, setShowInscriptions] = useState(openInscriptions);
+  const [bestiaryQuery, setBestiaryQuery] = useState('');
+  const [runOutcome, setRunOutcome] = useState<'all' | 'victory' | 'dead'>('all');
+  const [runSort, setRunSort] = useState<'date' | 'score' | 'depth' | 'turns' | 'kills'>('date');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const codex = loadCodex();
+  // A single saved discovery feeds both the Codex and the World journal, including co-op discoveries.
+  const journal = loadJournal();
+  const floor = engine.getFloor();
+  const current = floor.inscription?.read ? floor.inscription.entry : undefined;
+  const inscriptions = INSCRIPTIONS.filter((e) => journal.includes(e.id))
+    .sort((a, b) => Number(b.id === current) - Number(a.id === current));
+  const seenFoes = new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size;
+  const foeCount = Object.keys(ENEMY_TEMPLATES).length;
   const lifetime = loadLifetimeStats();
   const [copied, setCopied] = useState<string | null>(null);
   const collectedLore = loadCollectedLore();
@@ -2137,6 +2161,17 @@ export const JournalModal: React.FC<{
   const dailyScores = loadDailyScores(dailyDate);
   const expeditionDone = hasCompletedFullExpedition();
   const expeditionJournal = loadExpeditionJournal();
+  const found = journal.filter((id) => JOURNAL_ENTRIES.some((e) => e.id === id)).length + collectedLore.length;
+  const sections: { id: typeof tab; label: string; count?: string | number; icon?: React.ReactNode }[] = [
+    { id: 'bestiary', label: 'Codex', count: `${seenFoes + inscriptions.length}/${foeCount + INSCRIPTIONS.length}` },
+    { id: 'relics', label: 'Relics', count: `${codex.legendaries.length}/${LEGENDARIES.length}`, icon: '★' },
+    { id: 'lore', label: 'World', count: `${found}/${JOURNAL_ENTRIES.length + LORE_PAGES.length}`, icon: <UiIcon name="journal" size={14} /> },
+    { id: 'daily', label: 'Daily', count: dailyScores.length, icon: '📅' },
+    { id: 'identified', label: 'Identified', count: engine.state.identifiedTemplates.length },
+    { id: 'achievements', label: 'Badges', count: `${achievements.length}/${ACHIEVEMENTS.length}`, icon: <UiIcon name="crown" size={14} /> },
+    { id: 'history', label: 'Runs', count: history.length },
+    { id: 'stats', label: 'Stats' },
+  ];
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
@@ -2145,53 +2180,55 @@ export const JournalModal: React.FC<{
           <h3><UiIcon name="journal" size={20} /> Dungeon Journal</h3>
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
-        <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
-          <button className={`spd-btn ${tab === 'bestiary' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('bestiary')}>
-            Codex ({new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size}/{Object.keys(ENEMY_TEMPLATES).length})
-          </button>
-          <button className={`spd-btn ${tab === 'relics' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('relics')}>
-            ★ Relics ({codex.legendaries.length}/{LEGENDARIES.length})
-          </button>
-          <button className={`spd-btn ${tab === 'lore' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('lore')}>
-            <UiIcon name="journal" size={14} /> World ({loadJournal().filter((id) => JOURNAL_ENTRIES.some((e) => e.id === id)).length + collectedLore.length}/{JOURNAL_ENTRIES.length + LORE_PAGES.length})
-          </button>
-          <button className={`spd-btn ${tab === 'daily' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('daily')}>
-            📅 Daily ({dailyScores.length})
-          </button>
-          <button className={`spd-btn ${tab === 'identified' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('identified')}>
-            Identified ({engine.state.identifiedTemplates.length})
-          </button>
-          <button className={`spd-btn ${tab === 'achievements' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('achievements')}>
-            <UiIcon name="crown" size={14} /> Badges ({achievements.length}/{ACHIEVEMENTS.length})
-          </button>
-          <button className={`spd-btn ${tab === 'history' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('history')}>
-            Runs ({history.length})
-          </button>
-          <button className={`spd-btn ${tab === 'stats' ? 'spd-btn-accent' : ''}`} onClick={() => setTab('stats')}>
-            Stats
-          </button>
+        <div className="spd-action-row spd-journal-tabs" role="group" aria-label="Journal section">
+          {sections.map(({ id, label, count, icon }) => (
+            <button key={id} className={`spd-btn ${tab === id ? 'spd-btn-accent' : ''}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
+              {icon && <span aria-hidden="true">{icon}</span>}
+              {label}
+              {count !== undefined && <span className="spd-journal-count">{count}</span>}
+            </button>
+          ))}
         </div>
 
         {tab === 'bestiary' && (
+          <div className="spd-codex-sections" role="group" aria-label="Codex section">
+            <button aria-pressed={!showInscriptions} onClick={() => setShowInscriptions(false)}>Creatures {seenFoes}/{foeCount}</button>
+            <button aria-pressed={showInscriptions} onClick={() => setShowInscriptions(true)}>Inscriptions {inscriptions.length}/{INSCRIPTIONS.length}</button>
+          </div>
+        )}
+        {tab === 'bestiary' && showInscriptions && (
+          <div className="spd-world-list" data-testid="codex-inscriptions">
+            {!inscriptions.length && <div className="spd-hint-line">Look for a relief or plaque on a dungeon wall. Stand before it and read it to keep a copy here.</div>}
+            {inscriptions.map((entry) => <InscriptionText key={entry.id} entry={entry} floor={floor} />)}
+          </div>
+        )}
+        {tab === 'bestiary' && !showInscriptions && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div className="spd-hint-line">The Codex remembers every creature from every run; ✦ marks ones met this run.</div>
-            {(Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).map((k) => {
-              const e = ENEMY_TEMPLATES[k];
-              const thisRun = engine.state.discoveredEnemies.includes(k);
-              const seen = thisRun || codex.enemies.includes(k);
-              return (
-                <div key={k} className="spd-inspect-box" style={{ marginTop: 0 }}>
-                  <strong>{seen ? e.name : '???'}</strong>{thisRun ? <span title="Met this run"> ✦</span> : null}{' '}
-                  {seen && <span className="spd-hint-line">HP {e.maxHp} · Dmg {e.minDmg}–{e.maxDmg} · DR {e.dr} · XP {e.exp}</span>}
-                  <div className="spd-hint-line">{seen ? e.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
-                  {seen && foeMoveInfo(k)?.counter ? (
-                    <div className="spd-hint-line">
-                      <strong>Move:</strong> {foeMoveInfo(k)!.icon} {foeMoveInfo(k)!.name}. {foeMoveInfo(k)!.text} <em>{foeMoveInfo(k)!.counter}</em>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
+            <input
+              type="search"
+              aria-label="Search bestiary by creature, move, weakness, or resistance"
+              placeholder="Search bestiary (name, move, weakness, resistance)..."
+              value={bestiaryQuery}
+              onChange={(e) => setBestiaryQuery(e.target.value)}
+            />
+            {searchBestiary(bestiaryQuery, { discovered: codex.enemies as EnemyKind[], thisRun: engine.state.discoveredEnemies }).map((entry) => (
+              <div key={entry.kind} className="spd-inspect-box" style={{ marginTop: 0 }}>
+                <strong>{entry.discovered ? entry.name : '???'}</strong>{entry.metThisRun ? <span title="Met this run"> ✦</span> : null}{' '}
+                {entry.discovered && <span className="spd-hint-line">HP {entry.hp} · Dmg {entry.minDmg}–{entry.maxDmg} · DR {entry.dr} · XP {entry.exp}</span>}
+                <div className="spd-hint-line">{entry.discovered ? entry.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
+                {entry.discovered && (
+                  <div className="spd-hint-line">
+                    <strong>Weak:</strong> {entry.weaknesses.join(', ')} · <strong>Resists:</strong> {entry.resistances.join(', ')}
+                  </div>
+                )}
+                {entry.discovered && entry.move?.counter ? (
+                  <div className="spd-hint-line">
+                    <strong>Move:</strong> {entry.move.icon} {entry.move.name}. {entry.move.text} <em>{entry.move.counter}</em>
+                  </div>
+                ) : null}
+              </div>
+            ))}
           </div>
         )}
 
@@ -2349,12 +2386,53 @@ export const JournalModal: React.FC<{
           </div>
         )}
 
-        {tab === 'history' && (
+        {tab === 'history' && (() => {
+          const filteredRuns = filterAndSortRuns(history, { outcome: runOutcome, sortBy: runSort });
+          const snapshots = loadRunBuildSnapshots();
+          const runA = compareIds[0] ? history.find((r) => r.id === compareIds[0]) : undefined;
+          const runB = compareIds[1] ? history.find((r) => r.id === compareIds[1]) : undefined;
+          const cmp = runA && runB ? compareRuns(runA, runB, snapshots) : null;
+          const toggleCompare = (id: string) => {
+            setCompareIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev.slice(-1), id]);
+          };
+          return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {history.length === 0 ? (
-              <p className="spd-hint-line">No completed runs yet.</p>
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
+              {(['all', 'victory', 'dead'] as const).map((o) => (
+                <button key={o} className={`spd-btn ${runOutcome === o ? 'spd-btn-accent' : ''}`} onClick={() => setRunOutcome(o)}>
+                  {o === 'all' ? 'All' : o === 'victory' ? 'Victories' : 'Defeats'}
+                </button>
+              ))}
+              <select aria-label="Sort runs by" value={runSort} onChange={(e) => setRunSort(e.target.value as typeof runSort)}>
+                <option value="date">Newest</option>
+                <option value="score">Score</option>
+                <option value="depth">Depth</option>
+                <option value="kills">Kills</option>
+                <option value="turns">Turns</option>
+              </select>
+            </div>
+            {cmp && (
+              <div className="spd-inspect-box" data-testid="run-comparison-box">
+                <strong>Build &amp; Pacing Comparison</strong>
+                <div className="spd-hint-line">
+                  Score Δ {cmp.scoreDelta >= 0 ? `+${cmp.scoreDelta}` : cmp.scoreDelta} · Depth Δ {cmp.depthDelta >= 0 ? `+${cmp.depthDelta}` : cmp.depthDelta} · Kills Δ {cmp.killsDelta >= 0 ? `+${cmp.killsDelta}` : cmp.killsDelta}
+                </div>
+                {(cmp.onlyAGear.length > 0 || cmp.onlyBGear.length > 0) && (
+                  <div className="spd-hint-line">
+                    Gear A: {cmp.onlyAGear.join(', ') || '—'} · Gear B: {cmp.onlyBGear.join(', ') || '—'}
+                  </div>
+                )}
+                {cmp.pacingRows.length > 0 && (
+                  <div className="spd-hint-line">
+                    Pacing: {cmp.pacingRows.slice(0, 5).map((p) => `F${p.depth}: ${p.turnA ?? '—'} vs ${p.turnB ?? '—'}`).join(' · ')}
+                  </div>
+                )}
+              </div>
+            )}
+            {filteredRuns.length === 0 ? (
+              <p className="spd-hint-line">No matching runs yet.</p>
             ) : (
-              history.map((r) => (
+              filteredRuns.map((r) => (
                 <div key={r.id} className="spd-inspect-box" style={{ marginTop: 0 }}>
                   <strong>{r.outcome === 'victory' ? '🏆 Victory' : '💀 Defeat'} — Score {r.score}</strong>
                   <div className="spd-hint-line">
@@ -2377,23 +2455,31 @@ export const JournalModal: React.FC<{
                       {r.boon ? ` · boon: ${getBoon(r.boon)?.name ?? r.boon}` : ''}
                     </div>
                   )}
-                  <button
-                    className="spd-btn"
-                    style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                    onClick={() => void copySeed(r.seed).then((ok) => setCopied(ok ? r.seed : null))}
-                  >
-                    {copied === r.seed ? '✓ Copied' : '📋 Copy seed'}
-                  </button>
-                  {onReplaySeed && (
-                    <button className="spd-btn" style={{ marginTop: 4, alignSelf: 'flex-start' }} onClick={() => onReplaySeed(r.seed, r.heroClass)}>
-                      🔁 Replay seed
+                  <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 4 }}>
+                    <button
+                      className="spd-btn"
+                      onClick={() => void copySeed(r.seed).then((ok) => setCopied(ok ? r.seed : null))}
+                    >
+                      {copied === r.seed ? '✓ Copied' : '📋 Copy seed'}
                     </button>
-                  )}
+                    {onReplaySeed && (
+                      <button className="spd-btn" onClick={() => onReplaySeed(r.seed, r.heroClass)}>
+                        🔁 Replay seed
+                      </button>
+                    )}
+                    <button
+                      className={`spd-btn ${compareIds.includes(r.id) ? 'spd-btn-accent' : ''}`}
+                      onClick={() => toggleCompare(r.id)}
+                    >
+                      {compareIds.includes(r.id) ? '✓ Comparing' : '⚖ Compare'}
+                    </button>
+                  </div>
                 </div>
               ))
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );
@@ -2403,7 +2489,9 @@ export const SettingsModal: React.FC<{
   prefs: UserPreferences;
   onChange: (next: UserPreferences) => void;
   onClose: () => void;
-}> = ({ prefs, onChange, onClose }) => {
+  hudLayout?: HudLayoutPrefs;
+  onHudLayoutChange?: (next: HudLayoutPrefs) => void;
+}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange }) => {
   const set = <K extends keyof UserPreferences>(k: K, v: UserPreferences[K]) => {
     onChange({ ...prefs, [k]: v });
   };
@@ -2511,7 +2599,11 @@ export const SettingsModal: React.FC<{
                 </button>
               ))}
             </div>
+            <ColorVisionPalettePreview mode={prefs.colorVision ?? 'off'} />
           </div>
+          {hudLayout && onHudLayoutChange && (
+            <HudLayoutControls prefs={hudLayout} onChange={onHudLayoutChange} />
+          )}
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={Boolean(prefs.shapeCues)} onChange={(e) => set('shapeCues', e.target.checked)} />
             Shape cues (✕ melee, ○ ranged, ◇ area on threat tiles; capped boss bars) so nothing relies on colour alone

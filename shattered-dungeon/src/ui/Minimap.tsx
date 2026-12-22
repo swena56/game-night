@@ -57,6 +57,10 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
   const [expanded, setExpanded] = useState(false);
   const [mapZoom, setMapZoom] = useState(1);
   const [destination, setDestination] = useState<{ x: number; y: number; depth: number } | null>(null);
+  const sluice = floor.puzzles?.find((p) => p.kind === 'sluice');
+  const showValve = sluice?.kind === 'sluice' && !sluice.solved && floor.tiles[sluice.leverY * floor.width + sluice.leverX]?.explored;
+  const showGate = sluice && floor.tiles[sluice.gateY * floor.width + sluice.gateX]?.explored;
+  const mark = floor.inscription?.seen ? floor.inscription : undefined;
   const [noteText, setNoteText] = useState('');
   const viewRef = useRef({ k: 1, ox: 0, oy: 0 });
   /** When the current press on the map began (0 = none), to tell a tap (walk) from a long press (notes). */
@@ -331,6 +335,42 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       ctx.stroke();
     }
 
+    // Sluice: a wheel at the valve and a barred square at the vault. Keep the open gate marked for the trip back.
+    if (sluice?.kind === 'sluice') {
+      ctx.strokeStyle = '#66fff0';
+      ctx.fillStyle = '#103441';
+      ctx.lineWidth = 1.3;
+      if (showValve) {
+        const cx = (sluice.leverX + 0.5) * scale, cy = (sluice.leverY + 0.5) * scale;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.moveTo(cx - 3.5, cy);
+        ctx.lineTo(cx + 3.5, cy);
+        ctx.moveTo(cx, cy - 3.5);
+        ctx.lineTo(cx, cy + 3.5);
+        ctx.stroke();
+      }
+      if (showGate) {
+        const cx = (sluice.gateX + 0.5) * scale, cy = (sluice.gateY + 0.5) * scale;
+        ctx.fillRect(cx - 3, cy - 3, 6, 6);
+        ctx.strokeRect(cx - 3, cy - 3, 6, 6);
+        if (!sluice.solved) {
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.fillRect(cx - 0.75, cy - 3, 1.5, 6);
+        }
+      }
+    }
+
+    // Mark the wall the party saw. The clue never paints the secret door or overwrites a player's notes.
+    if (mark) {
+      const cx = (mark.x + 0.5) * scale, cy = (mark.y + 0.5) * scale;
+      ctx.fillStyle = mark.read ? '#c1aa7d' : '#ffdf89';
+      ctx.fillRect(cx - 3, cy - 3.5, 6, 7);
+      ctx.fillStyle = '#32241a';
+      for (const dy of [-1.5, 0.5]) ctx.fillRect(cx - 2, cy + dy, 4, 1);
+    }
+
     // Visible enemies (Boss = neon green, Elite = magenta/gold, Normal = red)
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
@@ -378,7 +418,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       return;
     }
     if (expanded) {
-      const estimate = knownRouteEstimate(floor, hero, tx, ty);
+      const estimate = mark?.x === tx && mark.y === ty ? null : knownRouteEstimate(floor, hero, tx, ty);
       setExpanded(false);
       setDestination(null);
       if (estimate && estimate.turns > 0 && onFollowRoute) onFollowRoute(estimate.path);
@@ -585,6 +625,9 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           <span><b style={{ color: '#ef4444' }}>■</b> Foe</span>
           <span><b style={{ color: '#e879f9' }}>■</b> Elite</span>
           <span><b style={{ color: '#fbbf24' }}>■</b> Reminder</span>
+          {mark && <span><b style={{ color: '#ffdf89' }}>▤</b> Inscription</span>}
+          {showValve && <span><b style={{ color: '#66fff0' }}>⊕</b> Valve</span>}
+          {showGate && <span><b style={{ color: '#66fff0' }}>{sluice.solved ? '□' : '◫'}</b> {sluice.solved ? 'Open vault' : 'Flooded vault'}</span>}
         </div>
       )}
       </div>

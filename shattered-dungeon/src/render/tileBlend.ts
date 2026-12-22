@@ -232,3 +232,38 @@ export function alphaFieldTexture(field: Float32Array, w: number, h: number, asL
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Compute wet-surface sheen intensity (0..1) on stone tiles adjacent to water pools and during damp Cisterns drips.
+ */
+export function computeTileWetness(
+  floor: { width: number; height: number; region?: string; tiles: readonly { type: number; visible: boolean }[] },
+  waterType: number,
+  x: number,
+  y: number,
+  activeDripBoost = 0,
+): number {
+  if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) return 0;
+  const center = floor.tiles[y * floor.width + x];
+  if (!center || !center.visible || center.type === waterType) return 0;
+  let wetness = floor.region === 'sewers' ? 0.22 : 0;
+  let adjWater = false;
+  let diagWater = false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= floor.width || ny >= floor.height) continue;
+      const nt = floor.tiles[ny * floor.width + nx];
+      if (nt && nt.type === waterType) {
+        if (dx === 0 || dy === 0) adjWater = true;
+        else diagWater = true;
+      }
+    }
+  }
+  if (adjWater) wetness = Math.max(wetness, 0.72);
+  else if (diagWater) wetness = Math.max(wetness, 0.36);
+  if (activeDripBoost > 0) wetness += activeDripBoost;
+  return Math.max(0, Math.min(1, wetness));
+}

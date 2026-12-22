@@ -3,9 +3,39 @@ import { creatureVoice } from './creatureVoice';
 import { AudioMixer } from './mixer';
 import { synthesizeCombatImpact, synthesizeSwing } from './combatFoley';
 import { elementFromWandOrStyle, synthesizeMagicAttack } from './magicAudio';
-import type { AudioDiagnostics, CombatOutcome, CombatSoundOptions, MagicElement, TargetMaterial, WeaponCategory } from './types';
+import type {
+  AccessibilityCueKind,
+  ArmorWeight,
+  AudioDiagnostics,
+  CombatIntensityTier,
+  CombatOutcome,
+  CombatSoundOptions,
+  EnemyWindupKind,
+  FootSurface,
+  LootRarity,
+  MagicElement,
+  NpcArchetype,
+  RoomAcousticZone,
+  TargetMaterial,
+  WeaponCategory,
+} from './types';
 
-export type { AudioDiagnostics, CombatOutcome, CombatSoundOptions, MagicElement, TargetMaterial, WeaponCategory } from './types';
+export type {
+  AccessibilityCueKind,
+  ArmorWeight,
+  AudioDiagnostics,
+  CombatIntensityTier,
+  CombatOutcome,
+  CombatSoundOptions,
+  EnemyWindupKind,
+  FootSurface,
+  LootRarity,
+  MagicElement,
+  NpcArchetype,
+  RoomAcousticZone,
+  TargetMaterial,
+  WeaponCategory,
+} from './types';
 
 /**
  * Procedural Web Audio soundscape, regional music & SFX synthesizer (100% offline, zero external files).
@@ -31,6 +61,10 @@ export interface AudioSettings {
   musicVolume: number;    // 0..1
   ambienceVolume: number; // 0..1
   uiVolume: number;       // 0..1
+  /** Optional procedural NPC voice murmurs (#77, defaults to true). */
+  npcMurmursEnabled?: boolean;
+  /** Optional audio-only stereo panning accessibility cues (#79, defaults to false). */
+  accessibilityCuesEnabled?: boolean;
 }
 
 interface RegionMusicTheme {
@@ -107,8 +141,32 @@ export function musicPhrase(pattern: number[], bar: number): number[] {
 const MUSIC_LOOKAHEAD_S = 0.25;
 const MUSIC_TICK_MS = 60;
 
-/** What a footstep lands on: each has its own sound. */
-export type FootSurface = 'stone' | 'water' | 'grass' | 'metal' | 'wood' | 'gravel';
+/** Classify an enemy wind-up / telegraph label into a distinct sonic signature (#73). */
+export function classifyWindupKind(label?: string): EnemyWindupKind {
+  const s = (label ?? '').toLowerCase();
+  if (/\b(charge|dash|rush|bull|lunge|ram)\b/.test(s)) return 'charge';
+  if (/\b(slam|crush|crushing|smash|cleave|stomp|quake)\b/.test(s)) return 'slam';
+  if (/\b(leap|pounce|jump|dive)\b/.test(s)) return 'leap';
+  if (/\b(spell|cast|arcane|bolt|hex|curse|ritual)\b/.test(s)) return 'spell';
+  if (/\b(breath|fire|flame|frost|acid|spit|cone)\b/.test(s)) return 'breath';
+  if (/\b(snipe|sniper|aim|shot|arrow|mark|lock)\b/.test(s)) return 'snipe';
+  if (/\b(spin|whirl|whirlwind|sweep|flurry)\b/.test(s)) return 'spin';
+  if (/\b(summon|call|raise|beckon)\b/.test(s)) return 'summon';
+  return 'generic';
+}
+
+/** Normalize a loot rarity tier name or numeric rank into 0..5 (#76). */
+export function lootRarityRank(rarity: LootRarity | number): number {
+  if (typeof rarity === 'number') return Math.max(0, Math.min(5, Math.round(rarity)));
+  switch (rarity) {
+    case 'common': return 0;
+    case 'uncommon': return 1;
+    case 'rare': return 2;
+    case 'epic': return 3;
+    case 'legendary': return 4;
+    case 'mythic': return 5;
+  }
+}
 
 export class DungeonAudio {
   private torchFuelFraction: number | null = null;
@@ -136,6 +194,8 @@ export class DungeonAudio {
     musicVolume: 0.25,
     ambienceVolume: 0.3,
     uiVolume: 0.5,
+    npcMurmursEnabled: true,
+    accessibilityCuesEnabled: false,
   };
   private ambTimer: number | null = null;
   private musicTimer: number | null = null;
@@ -145,9 +205,54 @@ export class DungeonAudio {
   private nextMusicTime = 0;
   private combatIntensity = 0;
   private targetCombatIntensity = 0;
+  private combatTier: CombatIntensityTier = 'ambient';
+  private accessibilityCooldown = new Map<string, number>();
 
-  public setInCombat(inCombat: boolean): void {
-    this.targetCombatIntensity = inCombat ? 1 : 0;
+  public setInCombat(inCombat: boolean, tier?: CombatIntensityTier): void {
+    if (!inCombat) {
+      this.setCombatIntensityTier('ambient');
+      return;
+    }
+    this.setCombatIntensityTier(tier ?? 'boss');
+  }
+
+  /** Set adaptive music intensity tier: ambient drones crossfade into percussion & strings for elites/bosses (#71). */
+  public setCombatIntensityTier(tier: CombatIntensityTier): void {
+    this.combatTier = tier;
+    switch (tier) {
+      case 'ambient':
+        this.targetCombatIntensity = 0;
+        break;
+      case 'skirmish':
+        this.targetCombatIntensity = 0.45;
+        break;
+      case 'elite':
+        this.targetCombatIntensity = 0.8;
+        break;
+      case 'boss':
+        this.targetCombatIntensity = 1.0;
+        break;
+    }
+  }
+
+  /** Inspect current adaptive music layer mix gains for UI/diagnostics/tests (#71). */
+  public getMusicLayerState(): {
+    tier: CombatIntensityTier;
+    combatIntensity: number;
+    targetCombatIntensity: number;
+    droneGain: number;
+    percussionGain: number;
+    stringsGain: number;
+  } {
+    const ci = this.combatIntensity;
+    return {
+      tier: this.combatTier,
+      combatIntensity: ci,
+      targetCombatIntensity: this.targetCombatIntensity,
+      droneGain: Math.max(0.25, 1 - ci * 0.55),
+      percussionGain: ci > 0.05 ? ci : 0,
+      stringsGain: ci >= 0.35 ? Math.min(1, (ci - 0.35) / 0.65) : 0,
+    };
   }
 
   public setSettings(partial: Partial<AudioSettings>): void {
@@ -198,8 +303,9 @@ export class DungeonAudio {
   }
 
   private ensureContext(): AudioContext | null {
-    if (this.settings.muted || typeof window === 'undefined') return null;
+    if (this.settings.muted) return null;
     if (!this.ctx) {
+      if (typeof window === 'undefined') return null;
       const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return null;
       this.ctx = new Ctor();
@@ -439,30 +545,43 @@ export class DungeonAudio {
     const phrase = musicPhrase(theme.pattern, Math.floor(this.musicStep / theme.pattern.length));
     this.musicStep++;
 
-    // Smoothly ramp adaptive combat percussion layer in/out (#2567)
+    // Smoothly ramp adaptive combat percussion & strings layers in/out (#71)
     if (this.targetCombatIntensity > this.combatIntensity) {
-      this.combatIntensity = Math.min(1, this.combatIntensity + 0.25);
+      this.combatIntensity = Math.min(this.targetCombatIntensity, this.combatIntensity + 0.25);
     } else if (this.targetCombatIntensity < this.combatIntensity) {
-      this.combatIntensity = Math.max(0, this.combatIntensity - 0.1);
+      this.combatIntensity = Math.max(this.targetCombatIntensity, this.combatIntensity - 0.12);
     }
 
     const now = Math.max(at, ctx.currentTime);
+    const droneMix = Math.max(0.25, 1 - this.combatIntensity * 0.55);
 
-    // Adaptive combat percussion layer: muted war-drum kick & hi-hat pulse
+    // Adaptive combat percussion layer: war-drum kick, snare accent (elite/boss), & hi-hat pulse
     if (this.combatIntensity > 0.05) {
       const cVol = this.combatIntensity * this.settings.musicVolume;
       if (step % 4 === 0) {
         const kick = ctx.createOscillator();
         const kGain = ctx.createGain();
         kick.type = 'sine';
-        kick.frequency.setValueAtTime(110, now);
+        kick.frequency.setValueAtTime(115, now);
         kick.frequency.exponentialRampToValueAtTime(42, now + 0.14);
         kGain.gain.setValueAtTime(0.0001, now);
-        kGain.gain.linearRampToValueAtTime(0.11 * cVol, now + 0.01);
+        kGain.gain.linearRampToValueAtTime(0.12 * cVol, now + 0.01);
         kGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
         kick.connect(kGain).connect(this.musicOut(ctx));
         kick.start(now);
         kick.stop(now + 0.2);
+      } else if (this.combatIntensity >= 0.55 && step % 8 === 4) {
+        // Driving snare/rimshot hit on backbeats during elite/boss encounters
+        this.noiseBurst(ctx, {
+          type: 'bandpass',
+          freq: 1650,
+          q: 1.8,
+          gain: 0.065 * cVol,
+          dur: 0.11,
+          attack: 0.003,
+          at: now,
+          out: this.musicOut(ctx),
+        });
       } else if (step % 2 === 1) {
         const hat = ctx.createOscillator();
         const hFilter = ctx.createBiquadFilter();
@@ -479,20 +598,58 @@ export class DungeonAudio {
         hat.stop(now + 0.08);
       }
     }
+
+    // Adaptive rhythmic strings ostinato when elites or bosses enter combat (#71)
+    if (this.combatIntensity >= 0.35) {
+      const sLevel = Math.min(1, (this.combatIntensity - 0.35) / 0.65);
+      const sVol = sLevel * this.settings.musicVolume;
+      const strFilter = ctx.createBiquadFilter();
+      strFilter.type = 'lowpass';
+      strFilter.frequency.setValueAtTime(1100 + sLevel * 1200, now);
+      strFilter.connect(this.musicOut(ctx));
+
+      const strNote = theme.scale[(step % 4 === 0 ? 0 : step % 2 === 0 ? 2 : 4) % theme.scale.length] * 0.5;
+      const strDur = Math.min(0.32, (theme.tempoMs / 1000) * 0.72);
+      const strOsc = ctx.createOscillator();
+      const strGain = ctx.createGain();
+      strOsc.type = 'sawtooth';
+      strOsc.frequency.setValueAtTime(strNote, now);
+      strGain.gain.setValueAtTime(0.0001, now);
+      strGain.gain.linearRampToValueAtTime(0.045 * sVol, now + 0.025);
+      strGain.gain.exponentialRampToValueAtTime(0.0001, now + strDur);
+      strOsc.connect(strGain).connect(strFilter);
+      strOsc.start(now);
+      strOsc.stop(now + strDur + 0.03);
+
+      // High octave string tension pulse on boss/elite intensity
+      if (this.combatIntensity >= 0.75 && step % 2 === 0) {
+        const hiOsc = ctx.createOscillator();
+        const hiGain = ctx.createGain();
+        hiOsc.type = 'sawtooth';
+        hiOsc.frequency.setValueAtTime(strNote * 2, now);
+        hiGain.gain.setValueAtTime(0.0001, now);
+        hiGain.gain.linearRampToValueAtTime(0.025 * sVol, now + 0.015);
+        hiGain.gain.exponentialRampToValueAtTime(0.0001, now + strDur * 0.75);
+        hiOsc.connect(hiGain).connect(strFilter);
+        hiOsc.start(now);
+        hiOsc.stop(now + strDur + 0.02);
+      }
+    }
+
     const noteIdx = phrase[step];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(theme.cutoffHz, now);
     filter.connect(this.musicOut(ctx));
 
-    // Subtle bass drone on bar downbeats
+    // Subtle ambient bass drone on bar downbeats (crossfades down during intense combat)
     if (step % 8 === 0) {
       const bass = ctx.createOscillator();
       const bGain = ctx.createGain();
       bass.type = 'sine';
       bass.frequency.setValueAtTime(theme.bassHz, now);
       bGain.gain.setValueAtTime(0.0001, now);
-      bGain.gain.linearRampToValueAtTime(0.08 * this.settings.musicVolume, now + 0.25);
+      bGain.gain.linearRampToValueAtTime(0.08 * this.settings.musicVolume * droneMix, now + 0.25);
       bGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
       bass.connect(bGain).connect(filter);
       bass.start(now);
@@ -507,7 +664,7 @@ export class DungeonAudio {
     osc.frequency.setValueAtTime(freq, now);
     const dur = (theme.tempoMs / 1000) * 1.45;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.065 * this.settings.musicVolume, now + 0.06);
+    gain.gain.linearRampToValueAtTime(0.065 * this.settings.musicVolume * droneMix, now + 0.06);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     osc.connect(gain).connect(filter);
     osc.start(now);
@@ -532,55 +689,82 @@ export class DungeonAudio {
     osc.stop(now + 0.15);
   }
 
-  public playFootstep(surface: FootSurface, pan = 0, level = 1): void {
+  public playFootstep(surface: FootSurface, pan = 0, level = 1, armorWeight: ArmorWeight = 'medium'): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
-    // a noise layer per surface so stone, water, grass and metal sound different with eyes closed (#2588 item 9)
-    const sv = this.settings.sfxVolume * level;
-    // stone and metal ring back off the walls: a short echo that grows with the room
-    const out = surface === 'stone' || surface === 'metal' ? this.echoSend(ctx, pan) : this.panOut(ctx, pan);
+    const weightGain = armorWeight === 'heavy' ? 1.25 : armorWeight === 'light' ? 0.78 : 1.0;
+    const sv = this.settings.sfxVolume * level * weightGain;
+    // Stone, metal, grate, and marble ring back off the walls
+    const out =
+      surface === 'stone' || surface === 'metal' || surface === 'grate' || surface === 'marble'
+        ? this.echoSend(ctx, pan)
+        : this.panOut(ctx, pan);
+
     if (surface === 'water') {
-      this.noiseBurst(ctx, { type: 'lowpass', freq: 1400, sweepTo: 500, gain: 0.09 * sv, dur: 0.22, attack: 0.01, out });
+      // Splashy water: broad lowpass sweep + secondary droplet splash
+      this.noiseBurst(ctx, { type: 'lowpass', freq: 1450, sweepTo: 480, gain: 0.095 * sv, dur: 0.22, attack: 0.01, out });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 2100, sweepTo: 900, q: 1.8, gain: 0.04 * sv, dur: 0.11, attack: 0.01, at: now + 0.04, out });
     } else if (surface === 'grass') {
       this.noiseBurst(ctx, { type: 'highpass', freq: 3200, gain: 0.05 * sv, dur: 0.14, attack: 0.02, out });
     } else if (surface === 'metal') {
       this.noiseBurst(ctx, { type: 'bandpass', freq: 3400, q: 9, gain: 0.06 * sv, dur: 0.16, out });
+    } else if (surface === 'grate') {
+      // Hollow grate: metallic resonant ring + hollow chamber thud
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 720 + Math.random() * 80, q: 8.5, gain: 0.065 * sv, dur: 0.18, out });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 2800, q: 10, gain: 0.035 * sv, dur: 0.12, out });
+    } else if (surface === 'marble') {
+      // Echoing marble: crisp high-mid heel click + bright stone reflection
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 2600 + Math.random() * 250, q: 3.4, gain: 0.06 * sv, dur: 0.055, out });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 1200, q: 2.0, gain: 0.035 * sv, dur: 0.12, at: now + 0.015, out });
     } else if (surface === 'wood') {
-      // a hollow knock on planks
+      // Hollow knock on planks
       this.noiseBurst(ctx, { type: 'bandpass', freq: 650 + Math.random() * 80, q: 3.5, gain: 0.07 * sv, dur: 0.09, out });
     } else if (surface === 'gravel') {
-      // grit and ash crunching underfoot: two quick grainy bursts
-      this.noiseBurst(ctx, { type: 'highpass', freq: 2300, gain: 0.045 * sv, dur: 0.07, out });
-      this.noiseBurst(ctx, { type: 'bandpass', freq: 1100 + Math.random() * 400, q: 1.2, gain: 0.03 * sv, dur: 0.09, attack: 0.03, out });
+      // Grit and ash crunching underfoot: two quick grainy bursts
+      this.noiseBurst(ctx, { type: 'highpass', freq: 2300, gain: 0.05 * sv, dur: 0.07, out });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 1100 + Math.random() * 400, q: 1.2, gain: 0.035 * sv, dur: 0.09, attack: 0.03, out });
     } else {
       this.noiseBurst(ctx, { type: 'bandpass', freq: 1700 + Math.random() * 300, q: 2.2, gain: 0.05 * sv, dur: 0.05, out });
     }
-    if (surface === 'metal') surface = 'stone';
+
+    // Armor-weight foley layer: heavy plate clink/rattle vs medium leather/chain vs light cloth (#72)
+    if (armorWeight === 'heavy') {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 2400 + Math.random() * 300, q: 6.5, gain: 0.032 * sv, dur: 0.08, at: now + 0.015, out });
+    } else if (armorWeight === 'medium') {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 1500, q: 2.5, gain: 0.016 * sv, dur: 0.055, at: now + 0.015, out });
+    }
+
+    const bodySurface = surface === 'metal' || surface === 'marble' ? 'stone' : surface;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    if (surface === 'water') {
+    if (bodySurface === 'water') {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(280, now);
       osc.frequency.exponentialRampToValueAtTime(520, now + 0.07);
-    } else if (surface === 'grass') {
+    } else if (bodySurface === 'grass') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(190, now);
       osc.frequency.exponentialRampToValueAtTime(90, now + 0.06);
-    } else if (surface === 'wood') {
+    } else if (bodySurface === 'wood') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(115, now);
       osc.frequency.exponentialRampToValueAtTime(70, now + 0.08);
-    } else {
+    } else if (bodySurface === 'grate') {
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(140 + Math.random() * 25, now);
-      osc.frequency.exponentialRampToValueAtTime(55, now + 0.05);
+      osc.frequency.setValueAtTime(195, now);
+      osc.frequency.exponentialRampToValueAtTime(88, now + 0.11);
+    } else {
+      const pitchBase = armorWeight === 'heavy' ? 115 : armorWeight === 'light' ? 165 : 140;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(pitchBase + Math.random() * 25, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.055);
     }
     gain.gain.setValueAtTime(0.11 * sv, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
     osc.connect(gain).connect(out);
     osc.start(now);
-    osc.stop(now + 0.09);
+    osc.stop(now + 0.095);
   }
 
   /** Legacy single-oscillator hit for A/B comparison in the developer audio laboratory. */
@@ -669,10 +853,20 @@ export class DungeonAudio {
     this.mixer?.resetDiagnostics();
   }
 
-  public setAcoustics(region: RegionId, space: number, isLava = false): void {
+  public setAcoustics(region: RegionId, space: number, isLava = false, roomTheme?: string): void {
     this.region = region;
-    this.surroundings = { ...this.surroundings, space };
-    this.mixer?.setAcoustics(region, space, isLava);
+    this.surroundings = { ...this.surroundings, space, ...(roomTheme ? { theme: roomTheme } : {}) };
+    this.mixer?.setAcoustics(region, space, isLava, roomTheme);
+  }
+
+  public getAcousticProfile(): {
+    biome: string;
+    zone: RoomAcousticZone;
+    wetGain: number;
+    cutoffHz: number;
+    space: number;
+  } | null {
+    return this.mixer?.getAcousticProfile() ?? null;
   }
 
   // ---------------------------------------------------------------- Phase 3: weapons, bodies, creatures
@@ -936,26 +1130,112 @@ export class DungeonAudio {
   }
 
   public playBossIntro(): void {
+    this.playBossChamberStinger();
+  }
+
+  /**
+   * Dramatic brass & percussion stinger when entering a boss chamber (#78).
+   */
+  public playBossChamberStinger(bossKind?: string, pan = 0): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
     const now = ctx.currentTime;
     const vol = this.settings.sfxVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'music', pan, isPlayer: true, reverbSend: 0.55 })
+      : this.panOut(ctx, pan);
+
+    // Brass flare filter: opens up like low horns + trombones
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(750, now);
-    filter.connect(this.sfxOut(ctx));
-    [73.42, 110.0, 146.83].forEach((freq) => {
+    filter.frequency.setValueAtTime(280, now);
+    filter.frequency.exponentialRampToValueAtTime(1600, now + 0.28);
+    filter.frequency.exponentialRampToValueAtTime(620, now + 1.3);
+    filter.connect(out);
+
+    // Minor-second / fifth brass chord (darker if warden/lord/lich)
+    const root = bossKind && /warden|lich|king/i.test(bossKind) ? 65.41 : 73.42;
+    [root, root * 1.5, root * 2, root * 2.12].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, now);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.09 * vol, now + 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+      gain.gain.linearRampToValueAtTime((idx === 3 ? 0.05 : 0.095) * vol, now + 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
       osc.connect(gain).connect(filter);
       osc.start(now);
-      osc.stop(now + 0.9);
+      osc.stop(now + 1.4);
     });
+
+    // Timpani / war-drum percussion hit + metallic crash
+    const drum = ctx.createOscillator();
+    const dGain = ctx.createGain();
+    drum.type = 'sine';
+    drum.frequency.setValueAtTime(135, now);
+    drum.frequency.exponentialRampToValueAtTime(42, now + 0.35);
+    dGain.gain.setValueAtTime(0.0001, now);
+    dGain.gain.linearRampToValueAtTime(0.24 * vol, now + 0.01);
+    dGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    drum.connect(dGain).connect(out);
+    drum.start(now);
+    drum.stop(now + 0.58);
+
+    this.noiseBurst(ctx, { type: 'highpass', freq: 1800, gain: 0.09 * vol, dur: 0.45, attack: 0.005, at: now, out });
+  }
+
+  /**
+   * Escalating brass & percussion stinger when a boss triggers a phase shift (#78).
+   */
+  public playBossPhaseTransition(phase = 2, pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'music', pan, isPlayer: true, reverbSend: 0.6 })
+      : this.panOut(ctx, pan);
+
+    const p = Math.max(1, Math.min(4, phase));
+    const base = 73.42 * (1 + (p - 1) * 0.12);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(400, now);
+    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.22);
+    filter.connect(out);
+
+    // Double percussion impact for phase shift
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.14;
+      const drum = ctx.createOscillator();
+      const dGain = ctx.createGain();
+      drum.type = 'sine';
+      drum.frequency.setValueAtTime(150 + i * 20, t);
+      drum.frequency.exponentialRampToValueAtTime(44, t + 0.28);
+      dGain.gain.setValueAtTime(0.0001, t);
+      dGain.gain.linearRampToValueAtTime(0.22 * vol, t + 0.008);
+      dGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      drum.connect(dGain).connect(out);
+      drum.start(t);
+      drum.stop(t + 0.4);
+    }
+
+    // Rising brass fanfare
+    [base, base * 1.25, base * 1.5, base * 2].forEach((freq, idx) => {
+      const t = now + idx * 0.07;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.095 * vol, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+      osc.connect(gain).connect(filter);
+      osc.start(t);
+      osc.stop(t + 0.78);
+    });
+
+    this.noiseBurst(ctx, { type: 'bandpass', freq: 2400, q: 1.5, gain: 0.08 * vol, dur: 0.35, attack: 0.004, at: now + 0.14, out });
   }
 
   public playDeath(isHero = false): void {
@@ -1103,20 +1383,142 @@ export class DungeonAudio {
     });
   }
 
-  public playBossTelegraph(): void {
+  public playBossTelegraph(pan = 0, label?: string, distance = 0): void {
+    this.playEnemyWindup(label ? classifyWindupKind(label) : 'generic', pan, distance);
+  }
+
+  /**
+   * Directional, recognizable wind-up signatures for major enemy telegraphs (#73).
+   */
+  public playEnemyWindup(kind: EnemyWindupKind | string, pan = 0, distance = 0): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
+    const resolved: EnemyWindupKind =
+      kind === 'charge' || kind === 'slam' || kind === 'leap' || kind === 'spell' ||
+      kind === 'breath' || kind === 'snipe' || kind === 'spin' || kind === 'summon' || kind === 'generic'
+        ? kind
+        : classifyWindupKind(kind);
+
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(95, now);
-    osc.frequency.linearRampToValueAtTime(60, now + 0.32);
-    gain.gain.setValueAtTime(0.2 * this.settings.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
-    osc.connect(gain).connect(this.sfxOut(ctx));
-    osc.start(now);
-    osc.stop(now + 0.35);
+    const vol = this.settings.sfxVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'enemyCombat', pan, distance, isPlayer: false, reverbSend: 0.45 })
+      : this.panOut(ctx, pan);
+
+    switch (resolved) {
+      case 'charge': {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(85, now);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.34);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.14 * vol, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+        osc.connect(g).connect(out);
+        osc.start(now);
+        osc.stop(now + 0.38);
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 520, sweepTo: 1800, q: 2.2, gain: 0.1 * vol, dur: 0.32, attack: 0.04, at: now, out });
+        break;
+      }
+      case 'slam': {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(52, now + 0.38);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.18 * vol, now + 0.08);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+        osc.connect(g).connect(out);
+        osc.start(now);
+        osc.stop(now + 0.42);
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 380, gain: 0.12 * vol, dur: 0.25, attack: 0.05, at: now, out });
+        break;
+      }
+      case 'leap': {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(780, now + 0.24);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.14 * vol, now + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        osc.connect(g).connect(out);
+        osc.start(now);
+        osc.stop(now + 0.28);
+        break;
+      }
+      case 'spell': {
+        [440, 659.25, 880].forEach((hz, idx) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(hz, now + idx * 0.04);
+          osc.frequency.exponentialRampToValueAtTime(hz * 1.25, now + 0.32);
+          g.gain.setValueAtTime(0.0001, now + idx * 0.04);
+          g.gain.linearRampToValueAtTime(0.08 * vol, now + idx * 0.04 + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+          osc.connect(g).connect(out);
+          osc.start(now + idx * 0.04);
+          osc.stop(now + 0.38);
+        });
+        break;
+      }
+      case 'breath': {
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 420, sweepTo: 2400, q: 2.8, gain: 0.14 * vol, dur: 0.42, attack: 0.12, at: now, out });
+        break;
+      }
+      case 'snipe': {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1180, now);
+        osc.frequency.exponentialRampToValueAtTime(1760, now + 0.18);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.11 * vol, now + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+        osc.connect(g).connect(out);
+        osc.start(now);
+        osc.stop(now + 0.26);
+        break;
+      }
+      case 'spin': {
+        for (let i = 0; i < 3; i++) {
+          this.noiseBurst(ctx, { type: 'bandpass', freq: 900 + i * 240, q: 2.0, gain: 0.09 * vol, dur: 0.09, attack: 0.01, at: now + i * 0.09, out });
+        }
+        break;
+      }
+      case 'summon': {
+        [196, 293.66].forEach((hz) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(hz, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.09 * vol, now + 0.1);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+          osc.connect(g).connect(out);
+          osc.start(now);
+          osc.stop(now + 0.5);
+        });
+        break;
+      }
+      default: {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.linearRampToValueAtTime(60, now + 0.32);
+        g.gain.setValueAtTime(0.16 * vol, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+        osc.connect(g).connect(out);
+        osc.start(now);
+        osc.stop(now + 0.35);
+        break;
+      }
+    }
   }
 
   // ---- Event sounds added in the polish pass: every SimEvent that matters now makes a sound ----
@@ -1263,18 +1665,246 @@ export class DungeonAudio {
   }
 
   public playUI(): void {
+    this.playSpatialUI(0, 'confirm');
+  }
+
+  /**
+   * Spatialized UI feedback chime routed through the UI bus with stereo panning (#76).
+   */
+  public playSpatialUI(pan = 0, kind: 'hover' | 'confirm' | 'alert' | 'back' = 'confirm'): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.uiVolume <= 0) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(640, now);
-    gain.gain.setValueAtTime(0.07 * this.settings.uiVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
-    osc.connect(gain).connect(this.sfxOut(ctx));
-    osc.start(now);
-    osc.stop(now + 0.05);
+    const vol = this.settings.uiVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'ui', pan, isPlayer: true, reverbSend: 0 })
+      : this.panOut(ctx, pan);
+
+    const spec = {
+      hover: { freqs: [780], dur: 0.03, gain: 0.045, type: 'sine' as OscillatorType },
+      confirm: { freqs: [640, 880], dur: 0.045, gain: 0.065, type: 'sine' as OscillatorType },
+      alert: { freqs: [880, 1174.66], dur: 0.08, gain: 0.08, type: 'triangle' as OscillatorType },
+      back: { freqs: [520, 390], dur: 0.045, gain: 0.055, type: 'sine' as OscillatorType },
+    }[kind];
+
+    spec.freqs.forEach((hz, idx) => {
+      const t = now + idx * 0.035;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = spec.type;
+      osc.frequency.setValueAtTime(hz, t);
+      gain.gain.setValueAtTime(spec.gain * vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + spec.dur);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + spec.dur + 0.01);
+    });
+  }
+
+  /**
+   * Spatialized loot drop chime when items hit the floor, differentiating Common vs. Rare vs. Mythic (#76).
+   */
+  public playLootDrop(rarity: LootRarity | number, pan = 0, distance = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const rank = lootRarityRank(rarity);
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'ui', pan, distance, isPlayer: false, reverbSend: rank >= 2 ? 0.35 : 0.1 })
+      : this.panOut(ctx, pan);
+
+    if (rank === 0) {
+      // Common: subtle metallic clink on stone
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(480, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.06);
+      g.gain.setValueAtTime(0.065 * vol, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      osc.connect(g).connect(out);
+      osc.start(now);
+      osc.stop(now + 0.09);
+      return;
+    }
+
+    const tierNotes: Record<number, number[]> = {
+      1: [587.33, 880], // Uncommon
+      2: [659.25, 987.77, 1318.51], // Rare
+      3: [587.33, 880, 1174.66, 1760], // Epic
+      4: [523.25, 783.99, 1046.5, 1318.51, 1567.98], // Legendary
+      5: [523.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0], // Mythic
+    };
+    const freqs = tierNotes[rank] ?? tierNotes[2];
+    const step = rank >= 4 ? 0.055 : 0.065;
+    const noteGain = (rank >= 4 ? 0.11 : rank >= 2 ? 0.085 : 0.07) * vol;
+
+    freqs.forEach((hz, idx) => {
+      const t = now + idx * step;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(noteGain, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (rank >= 4 ? 0.55 : 0.32));
+      osc.connect(g).connect(out);
+      osc.start(t);
+      osc.stop(t + (rank >= 4 ? 0.58 : 0.35));
+    });
+
+    // Mythic & Legendary get a warm low bell fundamental underneath
+    if (rank >= 4) {
+      const bell = ctx.createOscillator();
+      const bg = ctx.createGain();
+      bell.type = 'triangle';
+      bell.frequency.setValueAtTime(rank >= 5 ? 130.81 : 174.61, now);
+      bg.gain.setValueAtTime(0.0001, now);
+      bg.gain.linearRampToValueAtTime(0.095 * vol, now + 0.015);
+      bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+      bell.connect(bg).connect(out);
+      bell.start(now);
+      bell.stop(now + 1.0);
+    }
+  }
+
+  /**
+   * Optional short, non-intrusive procedural NPC voice murmurs & chime motifs (#77).
+   */
+  public playNpcMurmur(archetype: NpcArchetype, pan = 0, distance = 0): void {
+    if (this.settings.npcMurmursEnabled === false) return;
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'enemyVoice', pan, distance, isPlayer: false, reverbSend: 0.25 })
+      : this.panOut(ctx, pan);
+
+    if (archetype === 'merchant') {
+      // Warm, friendly 3-note shopkeeper cadence
+      [246.94, 293.66, 261.63].forEach((hz, idx) => {
+        const t = now + idx * 0.09;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(hz, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.045 * vol, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.16);
+      });
+    } else if (archetype === 'explorer') {
+      // Fragile, breathy descending sigh/murmur for wounded explorers
+      [220, 174.61].forEach((hz, idx) => {
+        const t = now + idx * 0.14;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        osc.frequency.exponentialRampToValueAtTime(hz * 0.88, t + 0.18);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.04 * vol, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.22);
+      });
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 950, q: 3.5, gain: 0.022 * vol, dur: 0.26, attack: 0.05, at: now, out });
+    } else {
+      // Shrine spirit: ethereal glassy fifth chime motif
+      [587.33, 880, 1174.66].forEach((hz, idx) => {
+        const t = now + idx * 0.11;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.038 * vol, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      });
+    }
+  }
+
+  /**
+   * Optional audio-only stereo panning accessibility cues for nearby doors, stairs, and hazards (#79).
+   */
+  public playAccessibilityCue(kind: AccessibilityCueKind, pan = 0, distance = 1): void {
+    if (!this.settings.accessibilityCuesEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.uiVolume <= 0) return;
+    const now = ctx.currentTime;
+    const vol = this.settings.uiVolume;
+    const out = this.mixer
+      ? this.mixer.route({ bus: 'ui', pan, distance: Math.max(0, distance - 1), isPlayer: false, reverbSend: 0 })
+      : this.panOut(ctx, pan);
+
+    if (kind === 'door') {
+      // Crisp double latch knock
+      [0, 0.08].forEach((offset) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, t);
+        osc.frequency.exponentialRampToValueAtTime(160, t + 0.05);
+        g.gain.setValueAtTime(0.08 * vol, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.07);
+      });
+    } else if (kind === 'stairs_down' || kind === 'stairs_up' || kind === 'exit') {
+      const freqs = kind === 'stairs_down' ? [659.25, 523.25, 392.0] : [392.0, 523.25, 659.25];
+      freqs.forEach((hz, idx) => {
+        const t = now + idx * 0.065;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        g.gain.setValueAtTime(0.065 * vol, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.13);
+      });
+    } else {
+      // hazard / trap / lava: urgent pulsing double-ping warning
+      [0, 0.11].forEach((offset) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(kind === 'lava' ? 240 : 480, t);
+        g.gain.setValueAtTime(0.055 * vol, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + 0.085);
+      });
+    }
+  }
+
+  /** Batch-trigger nearby accessibility cues with per-kind cooldown throttling (#79). */
+  public playNearbyAccessibilityCues(
+    cues: Array<{ kind: AccessibilityCueKind; pan: number; distance: number }>,
+    cooldownMs = 1400
+  ): void {
+    if (!this.settings.accessibilityCuesEnabled) return;
+    const nowMs = Date.now();
+    for (const cue of cues) {
+      const key = `${cue.kind}:${Math.round(cue.pan * 2)}`;
+      const last = this.accessibilityCooldown.get(key) ?? 0;
+      if (nowMs - last < cooldownMs) continue;
+      this.accessibilityCooldown.set(key, nowMs);
+      this.playAccessibilityCue(cue.kind, cue.pan, cue.distance);
+    }
   }
 
   // ---- Layered environmental soundscape ----
@@ -1295,13 +1925,17 @@ export class DungeonAudio {
     this.surroundings = f;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
-    this.mixer?.setAcoustics(this.region, f.space, f.theme === 'lava' || this.region === 'halls');
+    this.mixer?.setAcoustics(this.region, f.space, f.theme === 'lava' || this.region === 'halls', f.theme);
     const t = ctx.currentTime;
-    // bigger rooms ring longer; corridors give a tight slap-back
+    // Bigger rooms (Grand Halls, Cisterns) ring longer; tight Gaol corridors stay dry
+    const isDryCorridor = f.theme === 'gaol_corridor' || (this.region === 'prison' && f.space < 0.35);
+    const delayS = isDryCorridor ? 0.055 : 0.07 + f.space * 0.13;
+    const fb = isDryCorridor ? 0.1 : 0.18 + f.space * 0.24;
+    const send = isDryCorridor ? 0.09 : 0.16 + f.space * 0.26;
     if (this.echoDelay && this.echoFb && this.echoIn) {
-      this.echoDelay.delayTime.setTargetAtTime(0.07 + f.space * 0.13, t, 0.4);
-      this.echoFb.gain.setTargetAtTime(0.18 + f.space * 0.22, t, 0.4);
-      this.echoIn.gain.setTargetAtTime(0.16 + f.space * 0.24, t, 0.4);
+      this.echoDelay.delayTime.setTargetAtTime(delayS, t, 0.4);
+      this.echoFb.gain.setTargetAtTime(fb, t, 0.4);
+      this.echoIn.gain.setTargetAtTime(send, t, 0.4);
     }
     this.updateWind();
     this.updateLandmarkBed();

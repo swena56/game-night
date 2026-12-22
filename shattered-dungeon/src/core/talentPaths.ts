@@ -9,7 +9,7 @@
  */
 import { weaponFamily } from './loot';
 import { hasRelic, relicRegenMult } from './relics';
-import type { Hero, HeroClass } from './types';
+import type { Hero, HeroClass, SubclassId } from './types';
 
 export interface PathNodeDef {
   id: string;
@@ -310,4 +310,44 @@ export function openTalents(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>,
     ...universalIds,
   ];
   return ids.filter((id) => canTake(hero, id));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #45: Subclass visual aura & title badges (consumed by 3D hero model & UI)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface SubclassVisualDef {
+  id: Exclude<SubclassId, 'none'>;
+  titleBadge: string;
+  badgeIcon: string;
+  auraColor: string;
+  lanternHue: string;
+  weaponTrailColor: string;
+  mantleStyle: 'spiked' | 'layered' | 'rune' | 'shadow' | 'leaf' | 'radiant';
+  emissiveIntensity: number;
+}
+
+export const SUBCLASS_VISUALS: Record<Exclude<SubclassId, 'none'>, SubclassVisualDef> = {
+  berserker: { id: 'berserker', titleBadge: 'Bloodrager', badgeIcon: '🔥', auraColor: '#ef4444', lanternHue: '#fb7185', weaponTrailColor: '#dc2626', mantleStyle: 'spiked', emissiveIntensity: 0.7 },
+  gladiator: { id: 'gladiator', titleBadge: 'Pit Fighter', badgeIcon: '⚔️', auraColor: '#f59e0b', lanternHue: '#fbbf24', weaponTrailColor: '#f97316', mantleStyle: 'layered', emissiveIntensity: 0.55 },
+  battlemage: { id: 'battlemage', titleBadge: 'Spellblade', badgeIcon: '⚡', auraColor: '#38bdf8', lanternHue: '#7dd3fc', weaponTrailColor: '#0ea5e9', mantleStyle: 'rune', emissiveIntensity: 0.75 },
+  warlock: { id: 'warlock', titleBadge: 'Hexbinder', badgeIcon: '🔮', auraColor: '#a855f7', lanternHue: '#c084fc', weaponTrailColor: '#9333ea', mantleStyle: 'shadow', emissiveIntensity: 0.75 },
+  assassin: { id: 'assassin', titleBadge: 'Cutthroat', badgeIcon: '🗡️', auraColor: '#6366f1', lanternHue: '#818cf8', weaponTrailColor: '#4f46e5', mantleStyle: 'shadow', emissiveIntensity: 0.6 },
+  freerunner: { id: 'freerunner', titleBadge: 'Skirmisher', badgeIcon: '💨', auraColor: '#2dd4bf', lanternHue: '#5eead4', weaponTrailColor: '#14b8a6', mantleStyle: 'layered', emissiveIntensity: 0.55 },
+  sniper: { id: 'sniper', titleBadge: 'Deadeye', badgeIcon: '🎯', auraColor: '#22c55e', lanternHue: '#4ade80', weaponTrailColor: '#16a34a', mantleStyle: 'layered', emissiveIntensity: 0.6 },
+  warden: { id: 'warden', titleBadge: 'Grovekeeper', badgeIcon: '🌿', auraColor: '#10b981', lanternHue: '#34d399', weaponTrailColor: '#059669', mantleStyle: 'leaf', emissiveIntensity: 0.65 },
+  champion: { id: 'champion', titleBadge: 'Weaponmaster', badgeIcon: '🛡️', auraColor: '#eab308', lanternHue: '#fde047', weaponTrailColor: '#ca8a04', mantleStyle: 'spiked', emissiveIntensity: 0.65 },
+  monk: { id: 'monk', titleBadge: 'Ascetic', badgeIcon: '🪷', auraColor: '#06b6d4', lanternHue: '#67e8f9', weaponTrailColor: '#0891b2', mantleStyle: 'rune', emissiveIntensity: 0.6 },
+  priest: { id: 'priest', titleBadge: 'Lightspeaker', badgeIcon: '☀️', auraColor: '#fef08a', lanternHue: '#fef9c3', weaponTrailColor: '#facc15', mantleStyle: 'radiant', emissiveIntensity: 0.8 },
+  paladin: { id: 'paladin', titleBadge: 'Oathkeeper', badgeIcon: '✨', auraColor: '#facc15', lanternHue: '#fde68a', weaponTrailColor: '#eab308', mantleStyle: 'radiant', emissiveIntensity: 0.75 },
+};
+
+export function getSubclassVisual(subclass: SubclassId | undefined | null): SubclassVisualDef | null {
+  if (!subclass || subclass === 'none') return null;
+  return SUBCLASS_VISUALS[subclass] ?? null;
+}
+
+export function formatHeroTitle(name: string, subclass: SubclassId | undefined | null): string {
+  const vis = getSubclassVisual(subclass);
+  return vis ? `${vis.badgeIcon} ${name}, ${vis.titleBadge}` : name;
 }

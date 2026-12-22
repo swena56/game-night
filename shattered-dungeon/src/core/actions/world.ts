@@ -10,6 +10,42 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type SconceData } f
 import { AFTERMATH_LINE, BOSS_ENTRY, BOSS_LAST_WORDS } from '../worldLore';
 import { GUTTER_FUEL, VIGIL_FUEL, landmarkDef, storyDef } from '../worldPlaces';
 import { CHAMBER_DEFS, chamberClueLine, insideChamber } from '../secretChambers';
+import { noticeSection4World } from '../section4Features';
+import { recordFloorCounterplay } from '../bossScripts';
+import { createItemFromTemplate } from '../content';
+
+const BOSS_COUNTERPLAY_META: Record<string, { id: string; title: string; lore: string; bonusItem: string }> = {
+  mire_sovereign: {
+    id: 'counter_mire',
+    title: 'Grounded Current',
+    lore: 'Hearth Lore: "The Mire Sovereign drank from the cisterns, forgetting that water carries the spark."',
+    bonusItem: 'ring_energy',
+  },
+  razor_phantom: {
+    id: 'counter_vex',
+    title: 'Light-Pinned',
+    lore: 'Hearth Lore: "When every sconce burned at once, the Razor Phantom had nowhere left to hide."',
+    bonusItem: 'ring_accuracy',
+  },
+  ironclad_colossus: {
+    id: 'counter_colossus',
+    title: 'Short Circuit',
+    lore: 'Hearth Lore: "Turn a machine’s own weight against its pylons, and its iron heart breaks."',
+    bonusItem: 'scroll_upgrade',
+  },
+  sovereign_auric: {
+    id: 'counter_auric',
+    title: 'Tax Audit',
+    lore: 'Hearth Lore: "Denied his golden tithe, Sovereign Auric starved upon his own throne."',
+    bonusItem: 'ring_wealth',
+  },
+  vaelor: {
+    id: 'counter_vaelor',
+    title: 'Unbroken Flame',
+    lore: 'Hearth Lore: "Even under Vaelor’s eclipse, the Hearth’s sconces kept the dark at bay."',
+    bonusItem: 'scroll_upgrade',
+  },
+};
 
 export interface WorldCtx {
   floor: DungeonFloor;
@@ -86,6 +122,7 @@ export function noticeWorld(ctx: WorldCtx): void {
     }
   }
   noticeChamber(ctx);
+  noticeSection4World(floor, ctx.heroes(), ctx.events, ctx.log);
 }
 
 /**
@@ -169,7 +206,7 @@ export function bumpVigilLamp(ctx: WorldCtx, sconce: SconceData, hero: Hero, her
 }
 
 /** A floor's guardian has fallen: the floor answers (its sconces relight) and the boss's journal entry opens. */
-export function afterBossSlain(ctx: WorldCtx, boss: Enemy): void {
+export function afterBossSlain(ctx: WorldCtx, boss: Enemy): string | null {
   const entry = BOSS_ENTRY[boss.kind];
   const { floor } = ctx;
   for (const sc of floor.sconces ?? []) {
@@ -182,4 +219,32 @@ export function afterBossSlain(ctx: WorldCtx, boss: Enemy): void {
   if (last) ctx.log(`☠️ ${last}`, 'danger');
   ctx.log(`✨ ${AFTERMATH_LINE[floor.region]}`, 'positive');
   if (entry) ctx.events.emit({ type: 'discovery', entry, x: boss.x, y: boss.y });
+
+  // Boss-specific counterplay achievement & bonus reward (#29)
+  const cp = BOSS_COUNTERPLAY_META[boss.kind];
+  if (cp) {
+    // Check kill-time conditions for Auric (reached Phase III with no tithe left) & Vaelor (eclipse active with sconces lit)
+    if (boss.kind === 'sovereign_auric') {
+      const titheLeft = floor.groundItems.some((g) => g.item.templateId === 'gold' && g.item.cursed);
+      if ((boss.bossPhase ?? 1) >= 3 && !titheLeft) recordFloorCounterplay(floor, cp.id);
+    } else if (boss.kind === 'vaelor') {
+      const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
+      const roomSconces = (floor.sconces ?? []).filter((s) => !bossRoom || s.roomId === bossRoom.id);
+      if (floor.eclipse && roomSconces.length > 0 && roomSconces.every((s) => s.lit)) {
+        recordFloorCounterplay(floor, cp.id);
+      }
+    }
+    if (floor.bossCounterplays?.includes(cp.id)) {
+      const bonus = createItemFromTemplate(cp.bonusItem, `cp_${cp.id}_${floor.depth}`, {
+        identified: true,
+        cursed: false,
+        ...(cp.bonusItem.startsWith('ring_') ? { level: 1 } : {}),
+      });
+      floor.groundItems.push({ x: boss.x, y: boss.y, item: bonus });
+      ctx.log(`🏅 Counterplay Feat — ${cp.title}! ${cp.lore}`, 'loot');
+      ctx.log(`🎁 Bonus counterplay reward dropped: ${bonus.name}!`, 'loot');
+      return cp.id;
+    }
+  }
+  return null;
 }

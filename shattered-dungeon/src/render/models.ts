@@ -13,7 +13,9 @@ function centredBlade(len: number, width: number, thick: number): THREE.BufferGe
 }
 import { buildMonster } from './monsterModels';
 import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
-import type { Enemy, HeroClass, HeroEquipment, Item, RegionId } from '../core/types';
+import type { Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
+import { getSubclassVisual } from '../core/talentPaths';
+import type { InscriptionDef } from '../core/worldLore';
 
 export interface ActorVisual {
   root: THREE.Group;
@@ -395,10 +397,53 @@ export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | unde
   }
 }
 
+export interface HeroGearFlags {
+  hasShield: boolean;
+  hasHelm: boolean;
+  hasCloak: boolean;
+  hasLantern: boolean;
+  lanternLit: boolean;
+  shieldTier: number;
+  subclass?: SubclassId;
+}
+
+/** Derive visible equipped gear flags (shield, helm, cloak, off-hand lantern) from hero state. */
+export function deriveHeroGearFlags(hero: {
+  heroClass: HeroClass;
+  subclass?: SubclassId;
+  equipment?: HeroEquipment;
+  shield?: number;
+  torchState?: string;
+  inventory?: readonly { templateId?: string }[];
+  runRelics?: readonly string[];
+}): HeroGearFlags {
+  const wId = hero.equipment?.weapon?.templateId ?? '';
+  const aTier = hero.equipment?.armor?.tier ?? 1;
+  const aGlyph = (hero.equipment?.armor as { glyph?: string } | null | undefined)?.glyph ?? '';
+  const hasShieldWeapon = /shield/i.test(wId);
+  const hasShield = hero.heroClass === 'warrior' || hasShieldWeapon || (hero.shield ?? 0) > 0;
+  const hasHelm = hero.heroClass === 'warrior' || aTier >= 3;
+  const hasCloak = hero.heroClass === 'warrior' || hero.heroClass === 'rogue' || hero.heroClass === 'huntress' || aTier >= 2 || Boolean(aGlyph);
+  const hasLanternRelic = Boolean(hero.runRelics?.some((r) => /lantern/i.test(r)));
+  const hasLanternItem = Boolean(hero.inventory?.some((it) => /lantern/i.test(it.templateId ?? '')));
+  const hasLantern = hasLanternRelic || hasLanternItem || hero.heroClass === 'cleric' || hero.torchState === 'bright';
+  const lanternLit = hero.torchState !== 'doused';
+  return {
+    hasShield,
+    hasHelm,
+    hasCloak,
+    hasLantern,
+    lanternLit,
+    shieldTier: Math.max(1, aTier),
+    subclass: hero.subclass,
+  };
+}
+
 export function createHeroModel(
   heroClass: HeroClass = 'warrior',
   equipment?: HeroEquipment,
-  silhouetteHex = 0x38bdf8
+  silhouetteHex = 0x38bdf8,
+  gear?: Partial<HeroGearFlags>
 ): ActorVisual {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -602,7 +647,10 @@ export function createHeroModel(
   const gloveR = new THREE.Mesh(new SmoothSphere(0.048, 10, 8), beltMat);
   gloveR.scale.set(0.92, 1.1, 1.15);
   gloveR.position.set(0, -0.05, 0.03);
-  weaponPivot.add(upperArmR, cuffR, gloveR);
+  const handTip = new THREE.Object3D();
+  handTip.name = 'handTip';
+  handTip.position.set(0, 0.04, 0.24);
+  weaponPivot.add(upperArmR, cuffR, gloveR, handTip);
   body.add(weaponPivot);
 
   const wTpl = equipment?.weapon?.templateId ?? '';
@@ -811,7 +859,10 @@ export function createHeroModel(
       const ring = new THREE.Mesh(new SmoothTorus(0.125, 0.014, 6, 14), robeTrimMat);
       ring.position.set(0, 0.57, 0);
       ring.rotation.x = 0.65;
-      weaponPivot.add(staff, ferrule, prongL, prongR, orb, ring);
+      const tip = new THREE.Object3D();
+      tip.name = 'projectileTip';
+      tip.position.set(0, 0.62, 0);
+      weaponPivot.add(staff, ferrule, prongL, prongR, orb, ring, tip);
     }
     body.add(
       hatBrim,
@@ -890,6 +941,10 @@ export function createHeroModel(
     const bow = new THREE.Mesh(new SmoothCylinder(0.026, 0.026, 0.09, 12), beltMat);
     bowGroup.add(bow);
     mergeStaticParts(bowGroup);
+    const bowTip = new THREE.Object3D();
+    bowTip.name = 'projectileTip';
+    bowTip.position.set(0, 0, 0.08);
+    bowGroup.add(bowTip);
     const quiver = new THREE.Mesh(new SmoothCylinder(0.058, 0.048, 0.36, 10), secMat);
     quiver.position.set(0.11, 0.48, -0.18);
     quiver.rotation.z = -0.35;
@@ -1026,6 +1081,96 @@ export function createHeroModel(
   statusRing.position.y = 0.62; // Reserve the ground plane for tile hazards.
   statusRing.visible = false;
   root.add(statusRing);
+
+  // #66: Visible equipped gear (shields, helms, cloaks, off-hand lanterns) for any hero class
+  const resolvedGear: HeroGearFlags = {
+    hasShield: gear?.hasShield ?? heroClass === 'warrior',
+    hasHelm: gear?.hasHelm ?? (heroClass === 'warrior' || armorTier >= 3),
+    hasCloak: gear?.hasCloak ?? (heroClass === 'warrior' || heroClass === 'rogue' || heroClass === 'huntress' || armorTier >= 2),
+    hasLantern: gear?.hasLantern ?? (heroClass === 'cleric'),
+    lanternLit: gear?.lanternLit ?? true,
+    shieldTier: gear?.shieldTier ?? armorTier,
+  };
+
+  if (resolvedGear.hasShield && !shieldPivot) {
+    shieldPivot = new THREE.Group();
+    shieldPivot.name = 'equippedShield';
+    shieldPivot.position.set(-0.30, 0.42, 0.19);
+    shieldPivot.rotation.set(-0.28, -0.5, -0.12);
+    const sRim = new THREE.Mesh(new SmoothCylinder(0.2, 0.2, 0.036, 12), steelMat);
+    sRim.rotation.x = Math.PI / 2;
+    const sFace = new THREE.Mesh(new SmoothCylinder(0.16, 0.16, 0.042, 12), secMat);
+    sFace.rotation.x = Math.PI / 2;
+    const sBoss = new THREE.Mesh(new SmoothSphere(0.055, 8, 6), buckleMat);
+    sBoss.position.z = 0.025;
+    shieldPivot.add(sRim, sFace, sBoss);
+    body.add(shieldPivot);
+  }
+  if (resolvedGear.hasHelm && heroClass !== 'warrior' && heroClass !== 'mage' && heroClass !== 'rogue' && heroClass !== 'huntress') {
+    const helm = new THREE.Mesh(new SmoothSphere(0.172, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), steelMat);
+    helm.name = 'equippedHelm';
+    helm.position.set(0, 0.78, 0);
+    const brow = new THREE.Mesh(new SmoothTorus(0.165, 0.014, 6, 14), buckleMat);
+    brow.rotation.x = Math.PI / 2;
+    brow.position.set(0, 0.79, 0);
+    body.add(helm, brow);
+  }
+  if (resolvedGear.hasCloak && heroClass !== 'warrior' && heroClass !== 'rogue' && heroClass !== 'huntress') {
+    const cloak = new THREE.Mesh(new SmoothCylinder(0.17, 0.26, 0.42, 8, 1, true, Math.PI * 0.65, Math.PI * 0.7), secMat);
+    cloak.name = 'equippedCloak';
+    cloak.material = secMat.clone();
+    (cloak.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    cloak.position.set(0, 0.38, -0.05);
+    body.add(cloak);
+  }
+  if (resolvedGear.hasLantern) {
+    const lanternGroup = new THREE.Group();
+    lanternGroup.name = 'offhandLantern';
+    lanternGroup.position.set(-0.02, -0.27, 0.12);
+    const frameMat = sharedPbrMat('lantern_brass', 'metal', 0xb48a3e, { roughness: 0.38, metalness: 0.78 });
+    const subVis = getSubclassVisual(resolvedGear.subclass);
+    const lanternEmissive = subVis ? new THREE.Color(subVis.lanternHue).getHex() : 0xf59e0b;
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: resolvedGear.lanternLit ? (subVis ? new THREE.Color(subVis.lanternHue).getHex() : 0xfef08a) : 0x475569,
+      emissive: resolvedGear.lanternLit ? lanternEmissive : 0x000000,
+      emissiveIntensity: resolvedGear.lanternLit ? 1.25 : 0,
+      roughness: 0.3,
+    });
+    const cap = new THREE.Mesh(new SmoothCone(0.042, 0.036, 6), frameMat);
+    cap.position.y = 0.055;
+    const cage = new THREE.Mesh(new SmoothCylinder(0.032, 0.032, 0.075, 6), coreMat);
+    const base = new THREE.Mesh(new SmoothCylinder(0.038, 0.04, 0.02, 6), frameMat);
+    base.position.y = -0.045;
+    lanternGroup.add(cap, cage, base);
+    armL.add(lanternGroup);
+  }
+
+  // #45: Subclass visual aura & glowing shoulder mantle
+  const subclassVisual = getSubclassVisual(resolvedGear.subclass);
+  if (subclassVisual) {
+    const auraHex = new THREE.Color(subclassVisual.auraColor).getHex();
+    const mantleMat = new THREE.MeshStandardMaterial({
+      color: auraHex,
+      emissive: auraHex,
+      emissiveIntensity: subclassVisual.emissiveIntensity,
+      roughness: 0.35,
+      metalness: 0.45,
+    });
+    for (const side of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new SmoothSphere(0.072, 10, 8), mantleMat);
+      pauldron.scale.set(1.1, 0.65, 1.0);
+      pauldron.position.set(side * 0.21, 0.86, 0);
+      body.add(pauldron);
+    }
+    const auraRing = new THREE.Mesh(
+      new SmoothTorus(0.32, 0.016, 8, 24),
+      new THREE.MeshBasicMaterial({ color: auraHex, transparent: true, opacity: 0.55 })
+    );
+    auraRing.rotation.x = Math.PI / 2;
+    auraRing.position.y = 0.04;
+    root.add(auraRing);
+  }
+
   mergeStaticParts(body, [legL, legR, weaponPivot, shieldPivot]);
 
   finishModel(root);
@@ -2302,7 +2447,7 @@ export function createSlashArcMesh(colorHex = 0xfef08a): THREE.Mesh {
   return m;
 }
 
-export function createShrineMesh(kind: 'blood' | 'greed' | 'fate' | 'spring' | 'omen', used: boolean): THREE.Group {
+export function createShrineMesh(kind: ShrineKind, used: boolean): THREE.Group {
   if (kind === 'spring') return createSpringMesh(used);
   const g = new THREE.Group();
   g.add(makeShadow(1.15));
@@ -2443,6 +2588,89 @@ export function createSconceMesh(lit: boolean, dx: number, dz: number): THREE.Gr
   return finishModel(root);
 }
 
+/** #33. A stone arch or a fractured bronze plate. Its raised mark matches the sigil in the journal. */
+export function createInscriptionMesh(def: InscriptionDef, read: boolean, dx: number, dz: number): THREE.Group {
+  const g = new THREE.Group();
+  const relief = def.form === 'relief';
+  const frame = relief
+    ? sharedMat('relief_limestone', () => new THREE.MeshStandardMaterial({ color: 0xd0b88f, roughness: 0.9 }))
+    : sharedMat('plaque_bronze', () => new THREE.MeshStandardMaterial({ color: 0xb8894c, roughness: 0.55, metalness: 0.35 }));
+  const field = sharedMat('inscription_patina', () => new THREE.MeshStandardMaterial({ color: 0x274441, roughness: 0.85 }));
+  const ink = read
+    ? sharedMat('inscription_faded', () => new THREE.MeshStandardMaterial({ color: 0xd5a566, emissive: 0x4e351c }))
+    : sharedMat('inscription_gold', () => new THREE.MeshBasicMaterial({ color: 0xffdf89 }));
+  if (relief) {
+    g.add(part(new BevelBox(0.76, 0.53, 0.08), frame, [0, 0.405, 0.04]));
+    g.add(part(new SmoothCylinder(0.38, 0.38, 0.078, 24), frame, [0, 0.67, 0.04], [Math.PI / 2, 0, 0]));
+    g.add(part(new SmoothCylinder(0.30, 0.30, 0.025, 24), field, [0, 0.66, 0.08], [Math.PI / 2, 0, 0]));
+    g.add(part(new BevelBox(0.60, 0.42, 0.022), field, [0, 0.45, 0.08]));
+    g.add(part(new BevelBox(0.86, 0.094, 0.16), frame, [0, 0.18, 0.064]));
+    g.add(part(new BevelBox(0.13, 0.12, 0.08), frame, [0, 0.993, 0.071]));
+    for (const x of [-0.35, 0.35]) g.add(part(new BevelBox(0.075, 0.48, 0.08), frame, [x, 0.45, 0.07]));
+  } else {
+    g.add(part(new BevelBox(0.87, 0.73, 0.09), frame, [0, 0.59, 0.035]));
+    g.add(part(new BevelBox(0.79, 0.65, 0.029), field, [0, 0.59, 0.08]));
+    for (const x of [-0.34, 0.34]) {
+      for (const y of [0.32, 0.86]) g.add(part(new SmoothSphere(0.036, 8, 6), frame, [x, y, 0.094]));
+    }
+    // A jagged split running in from the top right, and a broken lower rim.
+    for (const [x, y, tilt] of [[0.25, 0.90, -0.65], [0.24, 0.81, 0.4], [0.21, 0.72, -0.85], [-0.25, 0.28, -0.5]]) {
+      g.add(part(new BevelBox(0.034, 0.15, 0.018), field, [x, y, 0.098], [0, 0, tilt]));
+    }
+  }
+  // Broad strokes survive foreshortening on a phone. All the lettering merges into a single draw call.
+  const stroke = (x: number, y: number, x2: number, y2: number, w = 0.043) => {
+    g.add(part(new THREE.BoxGeometry(Math.hypot(x2 - x, y2 - y) + 0.016, w, 0.019), ink,
+      [(x + x2) / 2, (y + y2) / 2, 0.109], [0, 0, Math.atan2(y2 - y, x2 - x)]));
+  };
+  switch (def.sigil) {
+    case 'wick':
+      g.add(part(new SmoothTorus(0.215, 0.023), ink, [0, 0.65, 0.11]));
+      g.add(part(new SmoothSphere(0.082, 12, 8), ink, [0, 0.61, 0.11], undefined, [1, 1, 0.3]));
+      g.add(part(new SmoothCone(0.081, 0.166, 10), ink, [0, 0.707, 0.11], undefined, [1, 1, 0.3]));
+      break;
+    case 'gaol':
+      g.add(part(new SmoothTorus(0.098, 0.028), ink, [-0.113, 0.74, 0.11]));
+      stroke(-0.055, 0.67, 0.18, 0.45, 0.056);
+      for (const d of [0, 0.079]) stroke(0.17 - d, 0.46 + d, 0.24 - d, 0.53 + d);
+      g.add(part(new SmoothTorus(0.063, 0.017, 6, 12, Math.PI), ink, [-0.155, 0.49, 0.11]));
+      g.add(part(new SmoothTorus(0.063, 0.017, 6, 12, Math.PI), ink, [-0.029, 0.49, 0.11], [0, 0, Math.PI]));
+      break;
+    case 'court':
+      for (const s of [-1, 1]) {
+        stroke(0, 0.748, 0.12 * s, 0.84);
+        stroke(0.12 * s, 0.84, 0.18 * s, 0.716);
+      }
+      stroke(-0.187, 0.716, 0.187, 0.716);
+      g.add(part(new BevelBox(0.225, 0.11, 0.026), ink, [-0.036, 0.49, 0.11]));
+      for (let i = 0; i < 4; i++) stroke(-0.13 + i * 0.063, 0.50, -0.13 + i * 0.063, i === 1 || i === 2 ? 0.64 : 0.60);
+      stroke(0.06, 0.46, 0.15, 0.56);
+      break;
+    case 'nine':
+      for (let i = -3; i <= 3; i++) stroke(i * 0.065, 0.49, i * 0.065, 0.78, 0.03);
+      stroke(-0.21, 0.45, 0.21, 0.83);
+      break;
+    case 'choir':
+      g.add(part(new SmoothTorus(0.207, 0.027, 8, 28, 5.15), ink, [0, 0.635, 0.11], [0, 0, 2.14]));
+      g.add(part(new SmoothSphere(0.047, 8, 6), ink, [0, 0.635, 0.11]));
+      break;
+    case 'deep': {
+      const spiral = Array.from({ length: 32 }, (_, i) => {
+        const r = 0.218 - i * 0.006;
+        return new THREE.Vector3(r * Math.sin(i * 0.32), 0.635 + r * Math.cos(i * 0.32), 0.11);
+      });
+      g.add(part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spiral), 40, 0.023, 6), ink));
+      break;
+    }
+  }
+  stroke(-0.21, 0.36, 0.21, 0.36, 0.023);
+  stroke(-0.13, 0.31, 0.13, 0.31, 0.018);
+  mergeStaticParts(g);
+  g.rotation.y = Math.atan2(dx, dz);
+  g.position.set(dx * 0.5, 0, dz * 0.5);
+  return finishModel(new THREE.Group().add(g));
+}
+
 /**
  * Content expansion §6: a wayside event carved into a wall: a stone surround with the event's feature (an oil seep,
  * a whispering crack, a blood niche, a hungry stone mouth, a flooded coin niche). Spent ones go dark.
@@ -2561,6 +2789,35 @@ export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {
   centerBand.position.y = 0.26;
   g.add(centerBand);
 
+  return finishModel(g);
+}
+
+/** The valve and its gate carry the same six-spoked brass wheel and turquoise hub. */
+function sluiceWheel(on: boolean): THREE.Group {
+  const wheel = new THREE.Group();
+  const brass = sharedMat('sluice_brass', () =>
+    new THREE.MeshStandardMaterial({ color: 0xffbf5e, metalness: 0.48, roughness: 0.38, emissive: 0x6b320a, emissiveIntensity: 0.45 }));
+  const enamel = sharedMat(on ? 'sluice_spent' : 'sluice_lit', () =>
+    new THREE.MeshStandardMaterial({ color: on ? 0x416662 : 0x7ffff3, emissive: on ? 0x102a27 : 0x12c8d0, emissiveIntensity: 0.95 }));
+  wheel.add(part(new SmoothTorus(0.28, 0.042, 8, 24), brass));
+  for (let i = 0; i < 3; i++) wheel.add(part(new BevelBox(0.55, 0.046, 0.045), brass, [0, 0, 0], [0, 0, i * Math.PI / 3]));
+  wheel.add(part(new SmoothCylinder(0.095, 0.095, 0.12, 6), enamel, [0, 0, 0], [Math.PI / 2, 0, 0]));
+  wheel.add(part(new SmoothTorus(0.28, 0.016, 6, 24), enamel, [0, 0, 0.04]));
+  mergeStaticParts(wheel);
+  return wheel;
+}
+
+export function createSluiceValveMesh(on: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const iron = sharedMat('sluice_iron', () => new THREE.MeshStandardMaterial({ color: 0x45616a, metalness: 0.6, roughness: 0.48 }));
+  g.add(part(new SmoothCylinder(0.24, 0.31, 0.12, 8), iron, [0, 0.06, 0]));
+  g.add(part(new SmoothCylinder(0.1, 0.14, 0.22, 10), iron, [0, 0.2, 0]));
+  const wheel = sluiceWheel(on);
+  wheel.position.y = on ? 0.32 : 0.46;
+  wheel.rotation.set(-Math.PI / 2, 0, on ? Math.PI / 6 : 0);
+  g.add(part(new SmoothCylinder(0.05, 0.05, wheel.position.y - 0.26, 8), iron, [0, (wheel.position.y + 0.26) / 2, 0]));
+  g.add(wheel);
+  mergeStaticParts(g);
   return finishModel(g);
 }
 
@@ -2710,7 +2967,7 @@ export function createBridgeMesh(): THREE.Group {
 }
 
 
-export function createVaultGateMesh(): THREE.Group {
+export function createVaultGateMesh(sluice = false): THREE.Group {
   const g = new THREE.Group();
   const barMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.3 });
   for (let i = -2; i <= 2; i++) {
@@ -2721,6 +2978,12 @@ export function createVaultGateMesh(): THREE.Group {
   const cross = new THREE.Mesh(new BevelBox(0.92, 0.1, 0.08), barMat);
   cross.position.set(0, 0.6, 0);
   g.add(cross);
+  if (sluice) {
+    const wheel = sluiceWheel(false);
+    wheel.position.y = 0.64;
+    g.add(wheel);
+  }
+  mergeStaticParts(g);
   return finishModel(g);
 }
 

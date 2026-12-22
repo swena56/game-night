@@ -40,6 +40,14 @@ export interface RunStats {
   torchOilUsed?: number;
   /** Concise chronological milestones (subclass, bosses, relics, shrines). */
   milestones?: string[];
+  /** Boss-specific environmental counterplay achievements earned this run. */
+  bossCounterplays?: string[];
+}
+
+export function recordBossCounterplay(state: GameState, id: string): void {
+  const rs = ensure(state);
+  const list = (rs.bossCounterplays ??= []);
+  if (!list.includes(id)) list.push(id);
 }
 
 export function recordHealing(state: GameState, amount: number): void {

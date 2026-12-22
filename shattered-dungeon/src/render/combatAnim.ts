@@ -17,11 +17,12 @@ export function downedIdlePose(elapsed: number, phase: number, reduceMotion: boo
 export type AttackMove =
   | 'lunge' // generic melee push
   | 'arc' // sword: side sweep
-  | 'thrust' // spear: straight stab
-  | 'smash' // axe / mace / brute: overhead slam
-  | 'jab2' // dagger / fists: two quick pokes
+  | 'thrust' // spear / rapier: straight stab
+  | 'smash' // axe / mace / hammer / greatsword / brute: overhead slam
+  | 'jab2' // dagger: two quick pokes
+  | 'unarmed' // fists / unarmed: cross-body punch & guard tuck
   | 'draw' // bow: pull back and release
-  | 'flick' // wand: snap forward
+  | 'flick' // wand: raise, channel, crisp snap forward
   | 'bite' // beasts: head dips and darts in
   | 'cast'; // casters: rear up, gather, release
 
@@ -36,12 +37,13 @@ export interface MoveTiming {
 
 export const MOVE_TIMING: Record<AttackMove, MoveTiming> = {
   lunge: { duration: 0.3, impactAt: 0.42, reach: 0.34 },
-  arc: { duration: 0.34, impactAt: 0.46, reach: 0.26 },
+  arc: { duration: 0.34, impactAt: 0.46, reach: 0.28 },
   thrust: { duration: 0.3, impactAt: 0.4, reach: 0.46 },
-  smash: { duration: 0.42, impactAt: 0.56, reach: 0.2 },
-  jab2: { duration: 0.32, impactAt: 0.3, reach: 0.24 },
-  draw: { duration: 0.32, impactAt: 0.5, reach: 0.12 },
-  flick: { duration: 0.26, impactAt: 0.36, reach: 0.14 },
+  smash: { duration: 0.44, impactAt: 0.56, reach: 0.22 },
+  jab2: { duration: 0.31, impactAt: 0.3, reach: 0.24 },
+  unarmed: { duration: 0.29, impactAt: 0.38, reach: 0.26 },
+  draw: { duration: 0.34, impactAt: 0.52, reach: 0.12 },
+  flick: { duration: 0.28, impactAt: 0.38, reach: 0.14 },
   bite: { duration: 0.26, impactAt: 0.4, reach: 0.4 },
   cast: { duration: 0.4, impactAt: 0.52, reach: 0.08 },
 };
@@ -64,19 +66,24 @@ export interface AttackPose {
   /** Weapon pivot rotation (x = raise/lower, z = side sweep). */
   weaponX: number;
   weaponZ: number;
-  /** Which beat of the move this frame is in. */
-  phase: 'windup' | 'strike' | 'recover';
+  /** Off-hand / shield counter-balance rotation (x = raise, y = guard sweep). */
+  offhandX: number;
+  offhandY: number;
+  /** Four-phase state: anticipation/windup -> execution/strike -> contact/impact -> recovery. */
+  phase: 'windup' | 'strike' | 'contact' | 'recover';
 }
 
 /**
  * Pose for progress p (0..1) through a move. A miss over-commits (more reach, a slower stumble back).
- * Anticipation, a fast strike and an eased recovery — the three beats that make a blow read as weighty.
+ * Four beats: anticipation (windup), fast execution (strike), contact hold/follow-through (contact), and eased return (recover).
  */
 export function attackPose(move: AttackMove, p: number, missed = false): AttackPose {
   p = clamp01(p);
   const { impactAt } = MOVE_TIMING[move];
   const windEnd = impactAt * 0.72; // wind-up, then a short fast strike into the impact
   const over = missed ? 1.35 : 1;
+  const contactFrac = missed ? 0.28 : 0.16;
+  const contactEnd = impactAt + (1 - impactAt) * contactFrac;
   let reach: number;
   let phase: AttackPose['phase'];
   let s: number; // strike amount 0..1
@@ -90,104 +97,140 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
     const k = inOutSine((p - windEnd) / (impactAt - windEnd));
     reach = -0.28 + (over + 0.28) * k;
     s = k;
+  } else if (p < contactEnd) {
+    phase = 'contact';
+    const r = (p - impactAt) / (1 - impactAt);
+    reach = over;
+    s = 1 - inOutSine(r);
   } else {
     phase = 'recover';
     const r = (p - impactAt) / (1 - impactAt);
-    // hold the contact a beat, then ease home; a miss drifts past before recovering
-    const hold = missed ? 0.3 : 0.16;
-    reach = r < hold ? over : over * (1 - inOutSine((r - hold) / (1 - hold)));
+    reach = over * (1 - inOutSine((r - contactFrac) / (1 - contactFrac)));
     s = 1 - inOutSine(r);
   }
   let pitch = 0;
   let lift = 0;
   let weaponX = 0;
   let weaponZ = 0;
+  let offhandX = 0;
+  let offhandY = 0;
   let twist = 0;
   let stance = 0;
   const wind = phase === 'windup' ? outCubic(p / windEnd) : phase === 'strike' ? 1 - s : 0;
+  const postContact = phase === 'contact' || phase === 'recover';
   switch (move) {
     case 'arc':
-      weaponX = 0.5 * (wind + s);
-      weaponZ = 1.5 * wind - 1.6 * s;
-      pitch = 0.1 * s - 0.08 * wind;
-      twist = -0.3 * wind + 0.38 * s;
-      stance = -0.2 * wind + 0.32 * s;
+      weaponX = 0.55 * (wind + s);
+      weaponZ = 1.65 * wind - 1.75 * s;
+      pitch = 0.12 * s - 0.08 * wind;
+      twist = -0.34 * wind + 0.42 * s;
+      stance = -0.22 * wind + 0.34 * s;
+      offhandX = 0.22 * wind - 0.15 * s;
+      offhandY = 0.25 * wind - 0.3 * s;
       break;
     case 'smash':
       // Momentum carries the shoulders and weapon beyond contact before the heavy head comes home.
       // The impulse starts at zero at contact, so it does not move the authoritative impact frame.
       {
-        const follow = phase === 'recover' ? Math.sin(Math.PI * (p - impactAt) / (1 - impactAt)) : 0;
-        weaponX = -2.05 * wind + 1.7 * s + 0.3 * follow;
-        pitch = -0.22 * wind + 0.3 * s + 0.07 * follow;
-        lift = 0.06 * wind - 0.025 * follow;
-        twist = -0.12 * wind + 0.08 * s + 0.04 * follow;
-        stance = -0.15 * wind + 0.26 * s + 0.06 * follow;
+        const follow = postContact ? Math.sin(Math.PI * (p - impactAt) / (1 - impactAt)) : 0;
+        weaponX = -2.1 * wind + 1.72 * s + 0.32 * follow;
+        pitch = -0.24 * wind + 0.32 * s + 0.08 * follow;
+        lift = 0.08 * wind - 0.03 * follow;
+        twist = -0.14 * wind + 0.1 * s + 0.04 * follow;
+        stance = -0.16 * wind + 0.28 * s + 0.06 * follow;
+        offhandX = 0.35 * wind - 0.2 * s;
+        offhandY = -0.2 * s;
       }
       break;
     case 'thrust':
-      weaponX = -0.35 * wind + 1.45 * s;
-      pitch = 0.14 * s - 0.06 * wind;
-      twist = -0.16 * wind + 0.12 * s;
-      stance = -0.16 * wind + 0.4 * s;
+      weaponX = -0.38 * wind + 1.52 * s;
+      pitch = 0.16 * s - 0.07 * wind;
+      twist = -0.18 * wind + 0.16 * s;
+      stance = -0.18 * wind + 0.44 * s;
+      offhandX = 0.18 * wind;
+      offhandY = -0.28 * s;
       break;
     case 'jab2': {
-      // two pokes: the first lands at impactAt, the second during recovery
-      const second = phase === 'recover' ? Math.sin(clamp01((p - impactAt) / (1 - impactAt) / 0.6) * Math.PI) : 0;
-      weaponX = 1.1 * Math.max(s, second) - 0.3 * wind;
-      pitch = 0.1 * Math.max(s, second);
-      twist = 0.18 * Math.max(s, second) - 0.12 * wind;
-      stance = 0.24 * Math.max(s, second) - 0.12 * wind;
-      if (phase === 'recover') reach = Math.max(reach, second * over);
+      // two quick pokes: the first lands at impactAt, the second during recovery
+      const second = postContact ? Math.sin(clamp01((p - impactAt) / (1 - impactAt) / 0.6) * Math.PI) : 0;
+      weaponX = 1.15 * Math.max(s, second) - 0.32 * wind;
+      weaponZ = -0.35 * s + 0.35 * second;
+      pitch = 0.11 * Math.max(s, second);
+      twist = 0.22 * Math.max(s, second) - 0.14 * wind;
+      stance = 0.26 * Math.max(s, second) - 0.12 * wind;
+      offhandX = 0.28 * s;
+      offhandY = 0.22 * second;
+      if (postContact) reach = Math.max(reach, second * over);
+      break;
+    }
+    case 'unarmed': {
+      // Tight martial cross-punch with shoulder rotation and off-hand guard tuck
+      const follow = postContact ? Math.sin(Math.PI * (p - impactAt) / (1 - impactAt)) * 0.4 : 0;
+      weaponX = -0.45 * wind + 1.35 * s + 0.2 * follow;
+      weaponZ = 0.25 * wind - 0.38 * s;
+      pitch = -0.06 * wind + 0.18 * s;
+      twist = -0.32 * wind + 0.48 * s + 0.1 * follow;
+      stance = -0.2 * wind + 0.38 * s;
+      offhandX = 0.42 * s;
+      offhandY = 0.36 * s;
       break;
     }
     case 'draw':
-      weaponX = -0.55 * wind + 0.2 * s;
-      pitch = -0.08 * wind;
+      weaponX = -0.62 * wind + 0.22 * s;
+      weaponZ = -0.18 * wind;
+      pitch = -0.09 * wind + 0.04 * s;
       reach *= 0.4;
-      twist = -0.22 * wind + 0.08 * s;
-      stance = -0.12 * wind;
+      twist = -0.28 * wind + 0.1 * s;
+      stance = -0.16 * wind + 0.08 * s;
+      offhandX = -0.3 * wind + 0.12 * s;
+      offhandY = 0.25 * wind;
       break;
     case 'flick':
-      weaponX = -0.4 * wind + 1.6 * s;
-      pitch = 0.06 * s;
-      twist = -0.14 * wind + 0.2 * s;
+      weaponX = -0.58 * wind + 1.65 * s;
+      weaponZ = 0.22 * wind - 0.28 * s;
+      pitch = -0.05 * wind + 0.09 * s;
+      lift = 0.03 * wind;
+      twist = -0.18 * wind + 0.24 * s;
+      offhandX = 0.15 * wind;
       break;
     case 'bite':
-      pitch = -0.2 * wind + 0.42 * s;
-      lift = -0.04 * s;
-      stance = -0.12 * wind + 0.3 * s;
+      pitch = -0.22 * wind + 0.44 * s;
+      lift = -0.045 * s;
+      stance = -0.12 * wind + 0.32 * s;
       break;
     case 'cast':
-      weaponX = -0.9 * wind + 0.8 * s;
-      pitch = -0.2 * wind + 0.12 * s;
-      lift = 0.1 * wind + 0.04 * s;
+      weaponX = -0.95 * wind + 0.85 * s;
+      pitch = -0.22 * wind + 0.14 * s;
+      lift = 0.11 * wind + 0.04 * s;
       reach *= 0.5;
-      twist = -0.08 * wind + 0.12 * s;
+      twist = -0.1 * wind + 0.14 * s;
+      offhandX = -0.45 * wind + 0.3 * s;
+      offhandY = -0.2 * wind + 0.2 * s;
       break;
     default:
       weaponX = 1.35 * s - 0.4 * wind;
       pitch = -0.14 * wind + 0.22 * s;
       stance = -0.15 * wind + 0.3 * s;
   }
-  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, phase };
+  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, phase };
 }
 
 /** Hero move from weapon family (melee) or the ranged kind it is using. */
 export function heroMove(family: string, ranged: boolean, bow: boolean): AttackMove {
   if (ranged) return bow ? 'draw' : 'flick';
-  if (family === 'sword') return 'arc';
-  if (family === 'spear') return 'thrust';
-  if (family === 'axe' || family === 'mace' || family === 'hammer') return 'smash';
-  if (family === 'dagger' || family === 'fist') return 'jab2';
+  if (family === 'unarmed' || family === 'fist') return 'unarmed';
+  if (family === 'sword' || family === 'rapier') return 'arc';
+  if (family === 'spear' || family === 'glaive') return 'thrust';
+  if (family === 'axe' || family === 'mace' || family === 'hammer' || family === 'greatsword') return 'smash';
+  if (family === 'dagger') return 'jab2';
   return 'lunge';
 }
 
-const BEASTS = new Set(['rat', 'albino_rat', 'fetid_rat', 'swarm', 'bat', 'crab', 'silt_lurker', 'spinner', 'mimic', 'scorpio', 'gnoll', 'dwarf_ghoul', 'slime']);
+const BEASTS = new Set(['rat', 'albino_rat', 'fetid_rat', 'swarm', 'bat', 'crab', 'silt_lurker', 'spinner', 'mimic', 'scorpio', 'gnoll', 'dwarf_ghoul', 'slime', 'scavenger']);
 const BRUTES = new Set(['brute', 'golem', 'ironclad_colossus', 'gaol_bulwark', 'burning_fist', 'mire_sovereign']);
 const CASTERS = new Set([
   'shaman', 'dwarf_warlock', 'evil_eye', 'arcane_ward', 'shard_caller', 'cinder_herald', 'brimstone_warden', 'succubus',
-  'gilded_chaplain', 'spark_automaton', 'vaelor', 'sovereign_auric',
+  'gilded_chaplain', 'spark_automaton', 'vaelor', 'sovereign_auric', 'cultist_acolyte', 'clockwork_repairer', 'necromancer',
 ]);
 const BLADES = new Set(['skeleton', 'shade_duelist', 'razor_phantom']);
 const SPEARS = new Set(['prison_guard', 'chain_binder']);
@@ -210,7 +253,7 @@ export type BodyMaterial = 'flesh' | 'bone' | 'stone' | 'metal' | 'ooze' | 'spir
 const MATERIAL: Record<string, BodyMaterial> = {
   skeleton: 'bone', dwarf_ghoul: 'bone',
   golem: 'stone', gaol_bulwark: 'stone', arcane_ward: 'stone', shard_caller: 'stone',
-  ironclad_colossus: 'metal', spark_automaton: 'metal', prison_guard: 'metal', mimic: 'metal',
+  ironclad_colossus: 'metal', spark_automaton: 'metal', prison_guard: 'metal', mimic: 'metal', clockwork_repairer: 'metal',
   slime: 'ooze', mire_sovereign: 'ooze', fetid_rat: 'flesh',
   razor_phantom: 'spirit', shade_duelist: 'spirit', evil_eye: 'spirit', vaelor: 'spirit', succubus: 'spirit', cinder_herald: 'spirit', brimstone_warden: 'spirit', burning_fist: 'spirit',
   crab: 'chitin', scorpio: 'chitin', spinner: 'chitin', swarm: 'chitin', silt_lurker: 'chitin',
@@ -241,13 +284,36 @@ export function impactLook(mat: BodyMaterial): { color: number; shape: 'blood' |
 
 export type DeathStyle = 'topple' | 'collapse' | 'crumble' | 'dissolve';
 
+export type DeathParticleKind = 'bone_scatter' | 'spark_short' | 'shadow_wisp' | 'slime_pool' | 'crumble' | 'topple';
+
+export interface DeathProfile {
+  style: DeathStyle;
+  particleKind: DeathParticleKind;
+}
+
+/** Creature-specific death collapse & dissolve profile: skeletons scatter bones, clockwork shorts sparks, shadows wisp away. */
+export function deathProfile(kind: string): DeathProfile {
+  const k = kind.toLowerCase();
+  const m = bodyMaterial(kind);
+  if (m === 'bone' || k.includes('skeleton') || k.includes('bone')) {
+    return { style: 'crumble', particleKind: 'bone_scatter' };
+  }
+  if (k === 'spark_automaton' || k === 'ironclad_colossus' || k.includes('automaton') || k.includes('clockwork') || k.includes('dm')) {
+    return { style: 'crumble', particleKind: 'spark_short' };
+  }
+  if (m === 'spirit' || k.includes('shadow') || k.includes('wraith') || k.includes('phantom') || k.includes('shade') || k.includes('void')) {
+    return { style: 'dissolve', particleKind: 'shadow_wisp' };
+  }
+  if (m === 'stone') return { style: 'crumble', particleKind: 'crumble' };
+  if (m === 'ooze' || k === 'swarm' || k === 'bat' || k === 'spinner' || k.endsWith('rat')) {
+    return { style: 'collapse', particleKind: 'slime_pool' };
+  }
+  return { style: 'topple', particleKind: 'topple' };
+}
+
 /** How a creature dies: people fall over, oozes and swarms slump, constructs and bones crumble, spirits fade out. */
 export function deathStyle(kind: string): DeathStyle {
-  const m = bodyMaterial(kind);
-  if (m === 'spirit') return 'dissolve';
-  if (m === 'bone' || m === 'stone' || kind === 'ironclad_colossus' || kind === 'spark_automaton') return 'crumble';
-  if (m === 'ooze' || kind === 'swarm' || kind === 'bat' || kind === 'spinner' || kind.endsWith('rat')) return 'collapse';
-  return 'topple';
+  return deathProfile(kind).style;
 }
 
 export interface DeathPose {

@@ -282,6 +282,68 @@ export function sanitizeAutoSalvage(raw: unknown): AutoSalvageRules {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// #55: Smart auto-pickup filters
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface AutoPickupConfig {
+  gold: boolean;
+  arrows: boolean;
+  oilFlasks: boolean;
+  /** When true, gear upgrades prompt instead of silently picking up. */
+  promptGearUpgrades: boolean;
+  /** When true, unread (unidentified) scrolls prompt instead of silently picking up. */
+  promptUnreadScrolls: boolean;
+}
+
+export const DEFAULT_AUTO_PICKUP: AutoPickupConfig = {
+  gold: true,
+  arrows: true,
+  oilFlasks: true,
+  promptGearUpgrades: false,
+  promptUnreadScrolls: false,
+};
+
+export function sanitizeAutoPickup(raw: unknown): AutoPickupConfig {
+  const r = (raw ?? {}) as Partial<AutoPickupConfig>;
+  return {
+    gold: r.gold !== false,
+    arrows: r.arrows !== false,
+    oilFlasks: r.oilFlasks !== false,
+    promptGearUpgrades: r.promptGearUpgrades === true,
+    promptUnreadScrolls: r.promptUnreadScrolls === true,
+  };
+}
+
+export function isArrowOrAmmo(item: Pick<Item, 'category' | 'templateId'>): boolean {
+  return item.category === 'thrown' || item.templateId.includes('arrow') || item.templateId.includes('dart');
+}
+
+export function isOilFlask(item: Pick<Item, 'category' | 'templateId'>): boolean {
+  return item.category === 'fuel' || item.templateId.startsWith('oil_flask');
+}
+
+/**
+ * #55: Decide whether stepping onto `item` should auto-collect it or leave it with an optional prompt.
+ */
+export function shouldAutoPickup(hero: Hero, item: Item, ctx: EvalContext): { auto: boolean; promptReason?: string } {
+  const cfg = hero.autoPickup ?? DEFAULT_AUTO_PICKUP;
+  if (item.category === 'gold') return { auto: cfg.gold };
+  if (isArrowOrAmmo(item)) return { auto: cfg.arrows };
+  if (isOilFlask(item)) return { auto: cfg.oilFlasks };
+
+  if (cfg.promptUnreadScrolls && item.category === 'scroll' && !ctx.known(item)) {
+    return { auto: false, promptReason: 'Unread scroll' };
+  }
+  if (cfg.promptGearUpgrades && (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring')) {
+    const v = evaluateItem(hero, item, ctx).verdict;
+    if (v === 'upgrade' || v === 'potential') {
+      return { auto: false, promptReason: v === 'upgrade' ? 'Gear upgrade' : 'Potential upgrade' };
+    }
+  }
+  return { auto: true };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Making room
 // ---------------------------------------------------------------------------------------------------------------
 

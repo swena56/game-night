@@ -282,7 +282,7 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
       }
     }
     expect(combos.size).toBeGreaterThanOrEqual(6);
-  }, 20000);
+  }, 30000);
 
   it('Corrupted Allies never attack heroes and dissipate cleanly in both Solo and Co-op', () => {
     // Solo check

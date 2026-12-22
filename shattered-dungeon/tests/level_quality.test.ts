@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateFloor } from '../src/core/dungeon';
+import { isPassable } from '../src/core/fov';
 import { hashSeed } from '../src/core/rng';
 import { DIRS_4, TileType, type DungeonFloor } from '../src/core/types';
 
@@ -17,6 +18,27 @@ function reachableWithoutHazards(f: DungeonFloor, from = f.entrance): Set<number
     if (!seen.has(n) && !blocked.has(f.tiles[n].type)) { seen.add(n); q.push(n); }
   }
   return seen;
+}
+
+// Follow corridors from the gate until they meet rooms. Let the walk cross one of those rooms on a second pass.
+function roomsBeyondGate(f: DungeonFloor, gate: number, vault: number, via?: number): Set<number> {
+  const ends = new Set<number>();
+  const seen = new Set([gate]);
+  const blocked = new Set((f.barrels ?? []).filter((b) => b.intact).map((b) => b.y * f.width + b.x));
+  if (f.explorer) blocked.add(f.explorer.y * f.width + f.explorer.x);
+  for (const i of seen) {
+    const rid = f.tiles[i].roomId;
+    if (rid >= 0 && rid !== via) {
+      ends.add(rid);
+      continue;
+    }
+    for (const d of DIRS_4) {
+      const n = i + d.dy * f.width + d.dx;
+      const t = f.tiles[n];
+      if (t.roomId !== vault && isPassable(t.type) && t.type !== TileType.Lava && !blocked.has(n)) seen.add(n);
+    }
+  }
+  return ends;
 }
 
 describe('level quality', () => {
@@ -75,7 +97,16 @@ describe('level quality', () => {
     }
   }, 30000);
 
-  it('generates solvable lever, block and bridge puzzles across regions and party sizes', () => {
+  it('keeps a normal lever when smashing a brazier would leave no room between the valve and gate', () => {
+    let id = 0;
+    const floor = generateFloor(17, hashSeed('VF-10|17'), 'normal', () => `q${id++}`, 25, false, 3);
+    const puzzle = floor.puzzles![0];
+    expect(floor.tiles[51 * floor.width + 46].type).toBe(TileType.Brazier);
+    expect(puzzle.kind).toBe('lever');
+    expect(floor.tiles[puzzle.gateY * floor.width + puzzle.gateX].type).toBe(TileType.VaultGate);
+  });
+
+  it('generates solvable lever, sluice, block and bridge puzzles across regions and party sizes', () => {
     const seen = new Set<string>();
     for (const party of [1, 4]) for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 60; seed++) {
       let id = 0;
@@ -84,10 +115,21 @@ describe('level quality', () => {
         seen.add(puzzle.kind);
         const reach = reachableWithoutHazards(floor);
         const index = (x: number, y: number) => y * floor.width + x;
-        if (puzzle.kind === 'lever') {
+        if (puzzle.kind === 'lever' || puzzle.kind === 'sluice') {
           const gate = floor.tiles[index(puzzle.gateX, puzzle.gateY)];
           expect(gate.type, `seed ${seed}`).toBe(TileType.VaultGate);
-          expect(reach.has(index(puzzle.leverX!, puzzle.leverY!)), `lever seed ${seed}`).toBe(true);
+          const lever = index(puzzle.leverX, puzzle.leverY);
+          expect(reach.has(lever), `lever seed ${seed}`).toBe(true);
+          if (puzzle.kind === 'sluice') {
+            const gateIdx = index(puzzle.gateX, puzzle.gateY);
+            const first = roomsBeyondGate(floor, gateIdx, puzzle.roomId);
+            const valveRoom = floor.tiles[lever].roomId;
+            expect(floor.tiles[lever].type).toBe(TileType.LeverOff);
+            expect(reach.has(index(floor.exit.x, floor.exit.y))).toBe(true);
+            expect(first.has(valveRoom), `short circuit seed ${seed}`).toBe(false);
+            expect([...first].some((via) => roomsBeyondGate(floor, gateIdx, puzzle.roomId, via).has(valveRoom)), `two chambers seed ${seed}`).toBe(true);
+            expect(floor.tiles.some((t) => t.roomId === puzzle.roomId && t.type === TileType.Water)).toBe(true);
+          }
           const room = floor.rooms[puzzle.roomId];
           const cx = Math.floor(room.x + room.w / 2), cy = Math.floor(room.y + room.h / 2);
           expect(reach.has(index(cx, cy)), `ungated reward seed ${seed}`).toBe(false);
@@ -117,6 +159,7 @@ describe('level quality', () => {
       }
     }
     expect(seen.has('lever')).toBe(true);
+    expect(seen.has('sluice')).toBe(true);
     expect(seen.has('push_block')).toBe(true);
     expect(seen.has('bridge')).toBe(true);
   }, 60000);

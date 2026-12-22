@@ -7,6 +7,8 @@ import React from 'react';
 import { UiIcon } from './UiIcon';
 import { iconize } from './IconText';
 import { MODE_META } from '../core/competitive';
+import { computeMvpCards } from '../core/expeditionSummary';
+import { canToggleSpectatorFog, coopViewId, cycleSpectateTarget, spectatorDamageBreakdown } from './coopSpectate';
 import type { CompHeroStats, CoopGameState, CoopHero, MatchState, TeamInfo } from '../core/coopTypes';
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
@@ -203,26 +205,67 @@ const STAT_ROWS: { key: keyof CompHeroStats; label: string }[] = [
 
 /** Recognition first for objectives and teamwork, then fighting. */
 function awards(state: CoopGameState): { heroId: string; title: string }[] {
-  const m = state.match!;
-  const ids = (m.roster?.map((r) => r.id) ?? state.heroOrder).filter((id) => m.stats[id]);
-  const best = (k: keyof CompHeroStats) => {
-    let top: string | null = null;
-    for (const id of ids) if (m.stats[id][k] > 0 && (!top || m.stats[id][k] > m.stats[top][k])) top = id;
-    return top;
-  };
-  const out: { heroId: string; title: string }[] = [];
-  const push = (k: keyof CompHeroStats, title: string) => {
-    const id = best(k);
-    if (id && !out.some((a) => a.heroId === id && a.title === title)) out.push({ heroId: id, title });
-  };
-  push('relicValueExtracted', '💎 Treasure Hauler');
-  push('objectives', '🎯 Objective Seeker');
-  push('rescues', '🤝 Rescuer');
-  push('healing', '✨ Lifeline');
-  push('rivalsDefeated', '⚔️ Rival Slayer');
-  if (m.mode === 'race') push('monstersDefeated', '🗡️ Trailblazer');
-  push('damageTaken', '🛡️ Bulwark');
-  return out;
+  return computeMvpCards(state).map((c) => ({ heroId: c.heroId, title: `${c.icon} ${c.title}` }));
+}
+
+/** #87: Spectator free-cam / split-follow controls, fog toggle (non-competitive), and live damage breakdown. */
+export function SpectatorControls(props: {
+  state: CoopGameState;
+  viewerId: string;
+  selectedId: string | null;
+  fogRevealed: boolean;
+  onSelectHero: (heroId: string | null) => void;
+  onToggleFog?: (revealed: boolean) => void;
+}): React.ReactElement | null {
+  const { state, viewerId, selectedId, fogRevealed } = props;
+  const activeId = coopViewId(state, viewerId, selectedId);
+  const activeHero = activeId ? state.heroes[activeId] : undefined;
+  const allowFog = canToggleSpectatorFog(state);
+  const rows = spectatorDamageBreakdown(state);
+  return (
+    <div className="spd-spectator-controls" data-testid="spectator-controls">
+      <div className="spd-spectator-follow">
+        <button
+          type="button"
+          className="spd-btn"
+          data-testid="spectate-prev"
+          onClick={() => props.onSelectHero(cycleSpectateTarget(state, viewerId, activeId, -1))}
+        >
+          ◀ Prev
+        </button>
+        <span className="spd-spectator-target">
+          👁️ {activeHero ? activeHero.playerName : 'Free-cam'}
+        </span>
+        <button
+          type="button"
+          className="spd-btn"
+          data-testid="spectate-next"
+          onClick={() => props.onSelectHero(cycleSpectateTarget(state, viewerId, activeId, 1))}
+        >
+          Next ▶
+        </button>
+        {allowFog && props.onToggleFog && (
+          <button
+            type="button"
+            className={`spd-btn${fogRevealed ? ' spd-btn-accent' : ''}`}
+            data-testid="spectate-fog-toggle"
+            onClick={() => props.onToggleFog?.(!fogRevealed)}
+          >
+            {fogRevealed ? '🌫️ Fog: Off' : '🌫️ Fog: On'}
+          </button>
+        )}
+      </div>
+      {rows.length > 0 && (
+        <div className="spd-spectator-breakdown" data-testid="spectator-damage-breakdown">
+          {rows.map((r) => (
+            <span key={r.heroId} className="spd-spectator-row" style={{ borderColor: r.color }}>
+              {r.name}: {r.damageDealt} dmg ({r.pctDamage}%) · {r.kills}K
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** What comes after the match: the host rematches or goes back to the lobby; everyone else sees who they wait for. */

@@ -164,6 +164,48 @@ function roomSconces(floor: DungeonFloor, room: RoomRect | undefined) {
   return (floor.sconces ?? []).filter((s) => !room || s.roomId === room.id);
 }
 
+/** Record an environmental boss counterplay feat once on the floor. */
+export function recordFloorCounterplay(floor: DungeonFloor, id: string): void {
+  const list = (floor.bossCounterplays ??= []);
+  if (!list.includes(id)) list.push(id);
+}
+
+/** Collapse up to `maxCount` stone pillars in the boss room into rubble (floor) with dust/impact bursts. */
+function collapseArenaPillars(c: MoveCtx, room: RoomRect | undefined, maxCount: number): number {
+  if (!room || maxCount <= 0) return 0;
+  let collapsed = 0;
+  for (let y = room.y; y < room.y + room.h && collapsed < maxCount; y++) {
+    for (let x = room.x; x < room.x + room.w && collapsed < maxCount; x++) {
+      const t = getTile(c.floor, x, y);
+      if (t && t.roomId === room.id && t.type === TileType.Pillar) {
+        t.type = TileType.Floor;
+        c.events.emit({ type: 'explosion', x, y, radius: 1, color: '#a8a29e' });
+        collapsed++;
+      }
+    }
+  }
+  return collapsed;
+}
+
+/** Crack magma vents in the Halls of Ash boss room, turning unoccupied ring tiles into lava & embers. */
+function crackMagmaVents(c: MoveCtx, room: RoomRect | undefined, phase: 2 | 3): number {
+  if (!room) return 0;
+  const cx = room.x + Math.floor(room.w / 2);
+  const cy = room.y + Math.floor(room.h / 2);
+  const [lo, hi] = phase === 2 ? [4, 5] : [2, 3];
+  let cracked = 0;
+  for (const p of roomFloorTiles(c.floor, room)) {
+    const d = chebyshev(p.x, p.y, cx, cy);
+    if (d < lo || d > hi || (p.x + p.y) % 3 !== 0) continue;
+    if (anyHeroAt(c, p.x, p.y) || occupiedByFoe(c.floor, p.x, p.y)) continue;
+    const t = getTile(c.floor, p.x, p.y)!;
+    t.type = (p.x + p.y) % 2 === 0 ? TileType.Lava : TileType.Embers;
+    c.events.emit({ type: 'explosion', x: p.x, y: p.y, radius: 1, color: '#f97316' });
+    cracked++;
+  }
+  return cracked;
+}
+
 // -------------------------------------------------------------------------------------------------------------------
 // The moves
 // -------------------------------------------------------------------------------------------------------------------
@@ -249,6 +291,7 @@ const MOVES: Record<string, BossMove> = {
       if (!spots.length) {
         // nowhere dark to vanish into: the light pins him
         c.enemy.recoveryTurns = Math.max(c.enemy.recoveryTurns ?? 0, 1);
+        recordFloorCounterplay(c.floor, 'counter_vex');
         c.cb.addLog(`${c.enemy.name} reaches for the shadows, but the firelight pins him in place! Strike now!`, 'positive');
         return true;
       }
@@ -389,6 +432,7 @@ function overloadPylons(c: MoveCtx): void {
     }
   }
   if (!blown) return;
+  recordFloorCounterplay(c.floor, 'counter_colossus');
   const dmg = Math.round(c.enemy.maxHp * 0.08 * blown);
   c.cb.damageEnemy(c.enemy, dmg, 'pylon overload');
   c.enemy.recoveryTurns = Math.max(c.enemy.recoveryTurns ?? 0, 2);
@@ -470,6 +514,7 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
           n++;
         }
       }
+      if (phase === 3) collapseArenaPillars(c, room, 2);
       c.cb.addLog(`🌊 PHASE ${phase === 2 ? 'II' : 'III'}: the cistern floods (${n} tiles)! The Sovereign heals in water. Drag the fight onto dry stone.`, 'boss');
     },
   },
@@ -480,9 +525,16 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
       if (phase === 3) {
         const sc = roomSconces(c.floor, room).filter((s) => s.lit);
         for (const s of sc) s.lit = false;
-        c.cb.addLog(`🌑 PHASE III: Vex snuffs ${sc.length ? 'every sconce in the yard' : 'the light'}. Relight them to deny him the shadows!`, 'boss');
+        collapseArenaPillars(c, room, 2);
+        c.cb.addLog(`🌑 PHASE III: Vex snuffs ${sc.length ? 'every sconce in the yard' : 'the light'} and shatters cover. Relight them to deny him the shadows!`, 'boss');
       } else {
-        c.cb.addLog('🔥 PHASE II: Vex readies fire. Watch the lines on the floor.', 'boss');
+        const collapsed = collapseArenaPillars(c, room, 2);
+        const floorTiles = roomFloorTiles(c.floor, room).filter((p) => !anyHeroAt(c, p.x, p.y) && !occupiedByFoe(c.floor, p.x, p.y));
+        for (const p of floorTiles.filter((_, idx) => idx % 7 === 0).slice(0, 4)) {
+          const cell = getTile(c.floor, p.x, p.y);
+          if (cell) cell.oil = Math.max(cell.oil ?? 0, 8);
+        }
+        c.cb.addLog(`🔥 PHASE II: Vex spills oil across the yard${collapsed ? ` and topples ${collapsed} pillar${collapsed > 1 ? 's' : ''}` : ''}. Watch the fire lines!`, 'boss');
       }
     },
   },
@@ -496,16 +548,19 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
       pylons.sort((a, b) => chebyshev(a.x, a.y, c.enemy.x, c.enemy.y) - chebyshev(b.x, b.y, c.enemy.x, c.enemy.y));
       const p = pylons[0];
       if (p && inRoom(c.floor, room, p.x, p.y)) getTile(c.floor, p.x, p.y)!.type = TileType.PylonActive;
-      c.cb.addLog(`⚡ PHASE ${phase === 2 ? 'II' : 'III'}: a corner pylon charges! Lure the Colossus beside it: its own slam will overload it.`, 'boss');
+      const collapsed = collapseArenaPillars(c, room, 2);
+      releaseGas(c.floor, c.enemy.x, c.enemy.y, 1, 2);
+      c.cb.addLog(`⚡ PHASE ${phase === 2 ? 'II' : 'III'}: a corner pylon charges${collapsed ? ` and ${collapsed} pillar${collapsed > 1 ? 's' : ''} collapse` : ''}! Lure the Colossus beside it: its own slam will overload it.`, 'boss');
     },
   },
   sovereign_auric: {
     rotation: [['bone_lance', 'necrotic_nova'], ['raise_court', 'necrotic_nova', 'bone_lance'], ['tithe', 'necrotic_nova', 'bone_lance', 'raise_court']],
     cooldown: [4, 3, 3],
-    onPhase: (c, phase) => {
+    onPhase: (c, phase, room) => {
+      const collapsed = collapseArenaPillars(c, room, 2);
       if (phase === 2) raiseCourt(c, 2);
       else scatterTithe(c, 3);
-      c.cb.addLog(`👑 PHASE ${phase === 2 ? 'II' : 'III'}: the Sovereign ${phase === 2 ? 'calls his court' : 'pays himself in gold'}!`, 'boss');
+      c.cb.addLog(`👑 PHASE ${phase === 2 ? 'II' : 'III'}: the Sovereign ${phase === 2 ? 'calls his court' : 'pays himself in gold'}${collapsed ? ' as gilded pillars crumble' : ''}!`, 'boss');
     },
     everyTurn: (c, room) => {
       const piles = titheCount(c.floor, room);
@@ -519,12 +574,14 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
     rotation: [['cosmic_beam', 'rift_cross'], ['rift_cross', 'cosmic_beam', 'rift_rain'], ['cosmic_beam', 'rift_rain', 'rift_cross']],
     cooldown: [4, 3, 3],
     onPhase: (c, phase, room) => {
+      const vents = crackMagmaVents(c, room, phase);
       if (phase === 3) {
         c.floor.eclipse = true;
         for (const s of roomSconces(c.floor, room)) s.lit = true;
-        c.cb.addLog('🌑 PHASE III: Vaelor eclipses the hall! Only the sconces still burn. Fight from their light.', 'boss');
+        collapseArenaPillars(c, room, 2);
+        c.cb.addLog(`🌑 PHASE III: Vaelor eclipses the hall${vents ? ' and cracks the floor with magma' : ''}! Only the sconces still burn. Fight from their light.`, 'boss');
       } else {
-        c.cb.addLog('☄️ PHASE II: Vaelor tears the sky open. Rifts will fall where you stand.', 'boss');
+        c.cb.addLog(`☄️ PHASE II: Vaelor tears the sky open${vents ? ` and cracks ${vents} magma vent${vents > 1 ? 's' : ''} across the hall` : ''}!`, 'boss');
       }
     },
   },

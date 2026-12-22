@@ -1,5 +1,5 @@
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
-import { relicThorns, relicUnmovable } from './relics';
+import { relicShieldBlocked, relicThorns, relicUnmovable } from './relics';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -10,8 +10,9 @@ import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
 import { inSteam } from './elements';
 import { createEnemyFromTemplate, getEnemyAIRole } from './content';
+import { areRivalFactions } from './ecology';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
-import { effectiveStance, noticeRange } from './light';
+import { addFuel, effectiveStance, noticeRange } from './light';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
 import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
@@ -288,21 +289,51 @@ function runAllyTurn(
     }
   }
 
-  // Stationary Arcane Ward turret: zaps hostiles up to range 5, never moves
+  // #49: Stationary Arcane Ward turret obeys wardStance (flanker / bodyguard / lantern_bearer)
   if (ally.kind === 'arcane_ward') {
-    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= 5) {
+    const stance = ally.wardStance ?? hero.wardStance ?? 'flanker';
+    const distToHero = chebyshev(ally.x, ally.y, hero.x, hero.y);
+    if (stance === 'bodyguard') {
+      if (distToHero <= 3 && !relicShieldBlocked(hero)) {
+        const cap = hero.maxShield + 4;
+        if (hero.shield < cap) hero.shield = Math.min(cap, hero.shield + 2);
+      }
+      // Bodyguard prioritizes the hostile closest to the hero
+      let closest: Enemy | null = null;
+      let bestH = 999;
+      for (const h of hostiles) {
+        const dHero = chebyshev(hero.x, hero.y, h.x, h.y);
+        const dWard = chebyshev(ally.x, ally.y, h.x, h.y);
+        if (dWard <= 5 && dHero < bestH && hasLineOfSight(floor, ally.x, ally.y, h.x, h.y, 5)) {
+          bestH = dHero;
+          closest = h;
+        }
+      }
+      if (closest) target = closest;
+    } else if (stance === 'lantern_bearer') {
+      if (distToHero <= 4) {
+        addFuel(hero, 2);
+        if ((hero.dread ?? 0) > 0) hero.dread = Math.max(0, (hero.dread ?? 0) - 2);
+      }
+    }
+    const maxRange = stance === 'flanker' ? 6 : stance === 'lantern_bearer' ? 4 : 5;
+    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= maxRange) {
       events.emit({
         type: 'projectile',
         fromX: ally.x,
         fromY: ally.y,
         toX: target.x,
         toY: target.y,
-        color: '#2dd4bf',
+        color: stance === 'lantern_bearer' ? '#fbbf24' : stance === 'bodyguard' ? '#60a5fa' : '#2dd4bf',
         style: 'magic',
       });
-      const dmg = Math.max(1, rng.int(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
+      const baseDmg = Math.max(1, rng.int(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
+      const dmg = stance === 'flanker' ? Math.max(1, Math.round(baseDmg * 1.25)) : baseDmg;
       cb.damageEnemy(target, dmg, ally.name);
-      cb.addLog(`Arcane Ward zaps ${target.name} for ${dmg} damage!`, 'positive');
+      if (stance === 'flanker' && target.hp > 0) {
+        applyStatus(target.statuses, 'vulnerable', 2, 1, 'Arcane Ward');
+      }
+      cb.addLog(`Arcane Ward (${stance === 'lantern_bearer' ? 'Lantern' : stance === 'bodyguard' ? 'Bodyguard' : 'Flanker'}) zaps ${target.name} for ${dmg} damage!`, 'positive');
     }
     return { timeSpent: 1 };
   }
@@ -490,10 +521,14 @@ export function runEnemyTurn(
     enemy.targetX = hero.x;
     enemy.targetY = hero.y;
   } else if (enemy.aiState === 'fleeing' && !hasStatus(enemy.statuses, 'terror')) {
-    enemy.fleeTurns = Math.max(0, (enemy.fleeTurns ?? 1) - 1);
-    if (enemy.fleeTurns <= 0) {
-      enemy.aiState = 'hunting';
-      enemy.fleeTurns = -1;
+    if (enemy.kind === 'scavenger' && (enemy.carriedItems?.length ?? 0) > 0) {
+      enemy.fleeTurns = Math.max(1, enemy.fleeTurns ?? 1);
+    } else {
+      enemy.fleeTurns = Math.max(0, (enemy.fleeTurns ?? 1) - 1);
+      if (enemy.fleeTurns <= 0) {
+        enemy.aiState = 'hunting';
+        enemy.fleeTurns = -1;
+      }
     }
   } else if (enemy.aiState === 'hunting' && (enemy.targetX === null || (shadowMelded && dist > lightRange))) {
     if (enemy.targetX !== null) {
@@ -554,7 +589,12 @@ export function runEnemyTurn(
   // last two regions hit 15% harder to keep the careful-bot band where it was (docs/balance-report.md, 2026-12-12)
   const lateStep = !opts.competitive && !enemy.isBoss && floor.depth >= 16 ? LATE_FOE_DMG : 1;
   const shadowBonus = enemy.eliteAffix === 'shadow_bound' && effectiveStance(hero) !== 'bright' ? 1.2 : 1;
-  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus;
+  const bloodFrenzy =
+    enemy.eliteAffix === 'blood_scent' && (hero.hp <= hero.maxHp * 0.6 || hasStatus(hero.statuses, 'bleeding'))
+      ? 1.3
+      : 1;
+  if (bloodFrenzy > 1) applyStatus(enemy.statuses, 'rallied', 2, 1, 'blood-scent');
+  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
@@ -688,6 +728,12 @@ export function runEnemyTurn(
   if (!hasStatus(enemy.statuses, 'charm')) {
     const roleRes = runPositionalRole(enemy, floor, hero, rng, events, cb, opts, canSeeHero, dist);
     if (roleRes) return roleRes;
+  }
+
+  // Territorial faction infighting (#23): rival dungeon ecologies aggro each other in the same chamber
+  if (!opts.competitive && !enemy.isBoss && !enemy.isAlly && enemy.aiState !== 'fleeing' && !hasStatus(enemy.statuses, 'charm')) {
+    const rivalRes = tryFactionInfighting(enemy, floor, hero, rng, events, cb, canSeeHero, dist, dmgMult);
+    if (rivalRes) return rivalRes;
   }
 
   // Fleeing behavior (Terror, cowardice, or Scorpio kiting)
@@ -1047,15 +1093,15 @@ export function runEnemyTurn(
 
 function getEnemyProjectileStyle(kind: Enemy['kind']): {
   color: string;
-  style: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption';
+  style: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' | 'poison' | 'shadow' | 'holy' | 'arcane' | 'blast' | 'disintegration';
 } {
-  if (kind === 'shaman') return { color: '#a855f7', style: 'magic' };
+  if (kind === 'shaman') return { color: '#a855f7', style: 'arcane' };
   if (kind === 'spark_automaton') return { color: '#38bdf8', style: 'lightning' };
-  if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'corruption' };
+  if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'shadow' };
   if (kind === 'razor_phantom') return { color: '#f97316', style: 'fire' };
   if (kind === 'scorpio') return { color: '#f8fafc', style: 'arrow' };
   if (kind === 'chain_binder') return { color: '#a1a1aa', style: 'bolt' };
-  if (kind === 'bog_chanter') return { color: '#65a30d', style: 'corruption' };
+  if (kind === 'bog_chanter') return { color: '#84cc16', style: 'poison' };
   return { color: '#fbbf24', style: 'bolt' };
 }
 
@@ -1170,6 +1216,47 @@ function freeTilesAround(floor: DungeonFloor, hero: Hero, cx: number, cy: number
     out.push({ x, y });
   }
   return out;
+}
+
+/** Territorial faction infighting (#23): attack or close in on a rival-faction foe in the same chamber. */
+function tryFactionInfighting(
+  enemy: Enemy,
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback,
+  canSeeHero: boolean,
+  heroDist: number,
+  dmgMult: number
+): EnemyTurnResult | null {
+  let rival: Enemy | null = null;
+  let rDist = 6;
+  for (const e of floor.enemies) {
+    if (e.id === enemy.id || e.hp <= 0 || e.isAlly || e.isBoss) continue;
+    const d = chebyshev(enemy.x, enemy.y, e.x, e.y);
+    if (d >= rDist) continue;
+    if (!areRivalFactions(enemy.kind, e.kind)) continue;
+    if (!hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 5)) continue;
+    rival = e;
+    rDist = d;
+  }
+  if (!rival) return null;
+  // If hero is already adjacent or closer than the rival, prioritize the hero
+  if (canSeeHero && heroDist <= rDist) return null;
+  if (rDist === 1) {
+    const dmg = Math.max(1, Math.round(rng.int(enemy.minDmg, enemy.maxDmg) * dmgMult) - rng.int(0, rival.dr));
+    events.emit({ type: 'attack', attackerId: enemy.id, defenderId: rival.id, damage: dmg, hit: true, graze: false, surprise: false, crit: false, x: rival.x, y: rival.y });
+    cb.damageEnemy(rival, dmg, enemy.name);
+    if (canSeeHero || getTile(floor, enemy.x, enemy.y)?.visible || getTile(floor, rival.x, rival.y)?.visible) {
+      cb.addLog(`⚔️ ${enemy.name} clashes with ${rival.name} for ${dmg} damage!`, 'info');
+    }
+    return { timeSpent: enemy.attackDelay };
+  }
+  const occupied = buildOccupiedSet(floor, hero, enemy.id);
+  const path = findPath(floor, enemy.x, enemy.y, rival.x, rival.y, { occupied, avoidHazards: true });
+  if (path.length > 0) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+  return null;
 }
 
 /** Species moves for the positional roles; returns null when the enemy should take its normal turn. */
@@ -1336,8 +1423,184 @@ function runPositionalRole(
           return { timeSpent: 1 };
         }
       }
-      // stays a step behind the front line
-      if (canSeeHero && dist === 1 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 1) && rng.chance(0.5)) {
+      // stays in the backline behind frontline allies
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 4)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    case 'cultist_acolyte': {
+      // #22: Backline healer & ward-buffer
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const allies = floor.enemies.filter(
+          (e) =>
+            e.id !== enemy.id &&
+            e.hp > 0 &&
+            !e.isAlly &&
+            chebyshev(e.x, e.y, enemy.x, enemy.y) <= 5 &&
+            hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 5)
+        );
+        const wounded = allies.filter((e) => e.hp < e.maxHp * 0.75).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+        if (wounded) {
+          const amount = Math.max(4, Math.round(wounded.maxHp * 0.25));
+          wounded.hp = Math.min(wounded.maxHp, wounded.hp + amount);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: wounded.x, toY: wounded.y, color: '#c084fc', style: 'magic' });
+          events.emit({ type: 'heal', targetId: wounded.id, amount, x: wounded.x, y: wounded.y });
+          cb.addLog(`🕯️ ${enemy.name} chants and mends ${wounded.name} for ${amount} HP!`, 'danger');
+          return { timeSpent: 1 };
+        }
+        const unshielded = allies.find((e) => (e.shield ?? 0) === 0);
+        if (unshielded) {
+          const ward = Math.max(6, Math.round(unshielded.maxHp * 0.3));
+          unshielded.shield = ward;
+          unshielded.maxShield = Math.max(unshielded.maxShield ?? 0, ward);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: unshielded.x, toY: unshielded.y, color: '#a855f7', style: 'magic' });
+          cb.addLog(`🕯️ ${enemy.name} raises a dark ward (+${ward} shield) around ${unshielded.name}!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    case 'clockwork_repairer': {
+      // #22: Backline mechanical repairer & shield-charger
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const mechKinds = new Set(['spark_automaton', 'golem', 'prison_guard', 'gaol_bulwark', 'ironclad_colossus']);
+        const allies = floor.enemies
+          .filter(
+            (e) =>
+              e.id !== enemy.id &&
+              e.hp > 0 &&
+              !e.isAlly &&
+              chebyshev(e.x, e.y, enemy.x, enemy.y) <= 4 &&
+              hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 4)
+          )
+          .sort((a, b) => (mechKinds.has(b.kind) ? 1 : 0) - (mechKinds.has(a.kind) ? 1 : 0) || a.hp / a.maxHp - b.hp / b.maxHp);
+        const target = allies.find((e) => e.hp < e.maxHp * 0.8 || (e.shield ?? 0) < 4);
+        if (target) {
+          const repair = target.hp < target.maxHp ? Math.max(4, Math.round(target.maxHp * 0.2)) : 0;
+          if (repair > 0) {
+            target.hp = Math.min(target.maxHp, target.hp + repair);
+            events.emit({ type: 'heal', targetId: target.id, amount: repair, x: target.x, y: target.y });
+          }
+          const shield = Math.max(6, Math.round(target.maxHp * 0.35));
+          target.shield = Math.max(target.shield ?? 0, shield);
+          target.maxShield = Math.max(target.maxShield ?? 0, target.shield);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: target.x, toY: target.y, color: '#38bdf8', style: 'lightning' });
+          cb.addLog(`🔧 ${enemy.name} welds ${target.name}${repair > 0 ? ` (+${repair} HP)` : ''} and charges a ${target.shield}-pt shield!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    case 'scavenger': {
+      // #24: Darts in to snatch dropped gold or potions, then flees toward dark alcoves unless cornered
+      const carried = enemy.carriedItems ?? [];
+      if (carried.length > 0) {
+        if (enemy.aiState !== 'fleeing') {
+          enemy.aiState = 'fleeing';
+          enemy.fleeTurns = 10;
+        }
+        // Flee toward nearest unlit tile farther from hero; if cornered (dist === 1 and no escape), fight!
+        const darkGoal = refugeFor(enemy, floor, hero);
+        if (darkGoal) {
+          const step = refugeStep(enemy, floor, hero, darkGoal);
+          if (step) return stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb);
+        }
+        const ox = enemy.x;
+        const oy = enemy.y;
+        const fleeRes = moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+        if (enemy.x !== ox || enemy.y !== oy) return fleeRes;
+        // Cornered: turn and fight!
+        return null;
+      }
+      // Look for ground items within 7 tiles (ignore cursed tithe gold and progression/quest items)
+      const lootIdx = floor.groundItems
+        .map((g, idx) => ({ g, idx, d: chebyshev(enemy.x, enemy.y, g.x, g.y) }))
+        .filter((x) => {
+          const it = x.g.item;
+          if (x.d > 7) return false;
+          if (it.cursed && it.templateId === 'gold') return false;
+          if (it.category === 'key') return false;
+          if (it.templateId === 'amulet_of_yendor' || it.templateId === 'relic_shard' || it.templateId === 'lore_page') return false;
+          return true;
+        })
+        .sort((a, b) => a.d - b.d)[0];
+      if (lootIdx) {
+        const { g, idx } = lootIdx;
+        if (g.x === enemy.x && g.y === enemy.y) {
+          floor.groundItems.splice(idx, 1);
+          (enemy.carriedItems ??= []).push(g.item);
+          enemy.aiState = 'fleeing';
+          enemy.fleeTurns = 10;
+          cb.addLog(`🎒 ${enemy.name} snatches ${g.item.name} and bolts for the shadows!`, 'danger');
+          return { timeSpent: 1 };
+        }
+        const occupied = buildOccupiedSet(floor, hero, enemy.id);
+        const path = findPath(floor, enemy.x, enemy.y, g.x, g.y, { occupied, avoidHazards: true });
+        if (path.length > 0) {
+          const res = stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+          if (enemy.x === g.x && enemy.y === g.y) {
+            const curIdx = floor.groundItems.indexOf(g);
+            if (curIdx !== -1) {
+              floor.groundItems.splice(curIdx, 1);
+              (enemy.carriedItems ??= []).push(g.item);
+              enemy.aiState = 'fleeing';
+              enemy.fleeTurns = 10;
+              cb.addLog(`🎒 ${enemy.name} snatches ${g.item.name} and bolts for the shadows!`, 'danger');
+            }
+          }
+          return res;
+        }
+      }
+      return null;
+    }
+    case 'necromancer': {
+      // #26: Revives bone piles left by slain undead within 6 tiles
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const occupied = buildOccupiedSet(floor, hero, enemy.id);
+        let bestPile: { x: number; y: number; kind: Enemy['kind']; d: number } | null = null;
+        for (let dy = -6; dy <= 6; dy++) {
+          for (let dx = -6; dx <= 6; dx++) {
+            const x = enemy.x + dx;
+            const y = enemy.y + dy;
+            const cell = getTile(floor, x, y);
+            if (!cell?.bonePile || occupied.has(y * floor.width + x)) continue;
+            if (!hasLineOfSight(floor, enemy.x, enemy.y, x, y, 6)) continue;
+            const d = chebyshev(enemy.x, enemy.y, x, y);
+            if (!bestPile || d < bestPile.d) bestPile = { x, y, kind: cell.bonePile, d };
+          }
+        }
+        if (bestPile) {
+          const cell = getTile(floor, bestPile.x, bestPile.y)!;
+          const alloc = opts.allocId ?? (() => `necro_${Math.floor(rng.next() * 1e9)}`);
+          const revived = createEnemyFromTemplate(bestPile.kind, alloc(), bestPile.x, bestPile.y, 'normal');
+          revived.hp = Math.max(4, Math.round(revived.maxHp * 0.7));
+          revived.exp = Math.max(1, Math.floor(revived.exp * 0.5));
+          revived.aiState = 'hunting';
+          revived.alerted = true;
+          revived.targetX = hero.x;
+          revived.targetY = hero.y;
+          floor.enemies.push(revived);
+          cell.bonePile = undefined;
+          enemy.oozeCooldown = 4;
+          events.emit({ type: 'explosion', x: bestPile.x, y: bestPile.y, radius: 1, color: '#a855f7' });
+          cb.addLog(`💀 ${enemy.name} raises the bone pile into a ${revived.name}!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
         return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
       }
       return null;

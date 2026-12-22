@@ -4,7 +4,7 @@
  * floor always offers the same bounty and the daily run stays fair.
  */
 import { hashSeed, SeededRNG } from './rng';
-import { TileType, type DungeonFloor, type FloorBounty, type Hero } from './types';
+import { TileType, type AbyssalContract, type DungeonFloor, type FloorBounty, type Hero } from './types';
 
 export const BOUNTY_META: Record<FloorBounty['kind'], { icon: string; name: string }> = {
   untouched: { icon: '🛡️', name: 'Untouched' },
@@ -93,4 +93,81 @@ export function bountyLabel(b: FloorBounty, turn?: number): string {
     return `${m.icon} ${m.name}: ${Math.max(0, (b.turnLimit ?? 0) - (turn - b.startTurn))} turns left`;
   }
   return `${m.icon} ${m.name}: ${b.goal}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #50: Endless "Abyssal Descent" scaling & escalating floor contracts (depth > 25)
+// ---------------------------------------------------------------------------------------------------------------
+
+export function abyssalScaling(depth: number): { hpMult: number; dmgMult: number; extraElites: number; scoreBonus: number } {
+  const over = Math.max(0, depth - 25);
+  return {
+    hpMult: 1 + over * 0.12,
+    dmgMult: 1 + over * 0.08,
+    extraElites: Math.min(3, Math.floor(over / 3)),
+    scoreBonus: over * 150,
+  };
+}
+
+export function rollAbyssalContract(seed: string, depth: number, hero: Hero): AbyssalContract {
+  const over = Math.max(1, depth - 25);
+  const rng = new SeededRNG((hashSeed(seed) ^ hashSeed(`abyssal-${depth}`)) >>> 0);
+  if (depth % 5 === 0) {
+    return {
+      depth,
+      kind: 'boss_echo',
+      name: `Abyssal Echo (Depth ${depth})`,
+      desc: `Slay 8 foes including the Abyssal Echo on Floor ${depth}.`,
+      status: 'active',
+      startKills: hero.kills,
+      killTarget: 8,
+      rewardGold: 150 + over * 30,
+      rewardItem: 'scroll_upgrade',
+    };
+  }
+  const kind = rng.pick(['blood_tithe', 'dark_pact', 'iron_trial'] as const);
+  const rewardGold = 80 + over * 25;
+  if (kind === 'blood_tithe') {
+    const killTarget = Math.min(12, 5 + Math.floor(over / 2));
+    return {
+      depth,
+      kind,
+      name: 'Contract: Blood Tithe',
+      desc: `Slay ${killTarget} foes on Floor ${depth} to claim the Abyssal cache.`,
+      status: 'active',
+      startKills: hero.kills,
+      killTarget,
+      rewardGold,
+      rewardItem: 'scroll_upgrade',
+    };
+  }
+  if (kind === 'dark_pact') {
+    return {
+      depth,
+      kind,
+      name: 'Contract: Pale Dark',
+      desc: `Descend from Floor ${depth} with your torch intact for bonus oil and gold.`,
+      status: 'active',
+      startKills: hero.kills,
+      rewardGold: rewardGold + 60,
+      rewardItem: 'oil_flask_large',
+    };
+  }
+  return {
+    depth,
+    kind: 'iron_trial',
+    name: 'Contract: Iron Trial',
+    desc: `Slay ${Math.min(10, 4 + Math.floor(over / 2))} foes on Floor ${depth} without fleeing.`,
+    status: 'active',
+    startKills: hero.kills,
+    killTarget: Math.min(10, 4 + Math.floor(over / 2)),
+    rewardGold,
+    rewardItem: 'potion_healing',
+  };
+}
+
+export function evaluateAbyssalContract(c: AbyssalContract, hero: Hero, leaving = false): AbyssalContract['status'] {
+  if (c.status !== 'active') return c.status;
+  if (c.kind === 'dark_pact') return leaving && (hero.torchFuel ?? 0) > 0 ? 'done' : 'active';
+  return hero.kills - c.startKills >= (c.killTarget ?? 1) ? 'done' : 'active';
 }

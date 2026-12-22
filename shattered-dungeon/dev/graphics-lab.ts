@@ -1,5 +1,6 @@
 // Development-only harness: the iframe runs the real game and renderer in its isolated test-map save slot.
 import { EFFECTS, emitEffect, seededRandom, type EffectId } from '../src/render/effects';
+import { buildRegressionMatrix, VisualRegressionHarness } from '../src/render/visualRegression';
 import { isDebugHost } from '../src/ui/debugHost';
 import type { GraphicsOverrides, GraphicsQuality } from '../src/render/graphicsQuality';
 import type { DungeonRenderer } from '../src/render/scene';
@@ -196,6 +197,31 @@ if (!isDebugHost()) {
   });
   byId<HTMLButtonElement>('reference').onclick = () => capture('ref-image');
   byId<HTMLButtonElement>('current').onclick = () => capture('current-image');
+  byId<HTMLButtonElement>('run-regression').onclick = () => {
+    const { renderer, engine } = current();
+    if (!renderer || !engine) return;
+    const harness = new VisualRegressionHarness();
+    const matrix = buildRegressionMatrix();
+    const pairs = harness.runAll(matrix, {
+      loadScene: (regionIndex) => {
+        engine.debugLoadTestMap(regionIndex);
+        renderer.recenter(true);
+        apply();
+      },
+      triggerCombatFrame: () => {
+        const { x, y } = engine.state.hero;
+        emitEffect(renderer.pool, 'critical', { x, z: y, intensity: 1, random: seededRandom(314159) });
+        renderer.poke();
+      },
+      capturePng: (label) => renderer.capturePng(label),
+    });
+    if (pairs.length > 0) {
+      const last = pairs[pairs.length - 1];
+      byId<HTMLImageElement>('ref-image').src = last.beforeDataUrl;
+      byId<HTMLImageElement>('current-image').src = last.afterDataUrl;
+    }
+    byId<HTMLPreElement>('regression-report').textContent = harness.formatReport();
+  };
   let initialized = false;
   window.setInterval(() => {
     const { renderer, engine } = current();

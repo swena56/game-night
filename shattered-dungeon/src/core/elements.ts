@@ -15,6 +15,7 @@
  * unless a reaction actually fires. Competitive matches pass `off` and keep their tuning.
  */
 import { shockImmune } from './legendaries';
+import { recordFloorCounterplay } from './bossScripts';
 import { DIRS_4, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { getTile, inBounds, isSolid } from './fov';
 import type { EventBus } from './events';
@@ -71,6 +72,7 @@ export function conductShock(ctx: ShockCtx, x: number, y: number, dmg: number, s
     if (e.hp <= 0 || e.isAlly || skipIds.includes(e.id) || !wet.has(e.y * ctx.floor.width + e.x)) continue;
     if (hasStatus(e.statuses, 'levitation')) continue;
     points.push({ x: e.x, y: e.y });
+    if (e.kind === 'mire_sovereign') recordFloorCounterplay(ctx.floor, 'counter_mire');
     ctx.damageEnemy(e, share, 'charged water');
     n++;
   }

@@ -18,7 +18,7 @@ import type {
   MatchState,
   TeamInfo,
 } from './coopTypes';
-import type { DungeonFloor, SimEvent } from './types';
+import { TileType, type DungeonFloor, type SimEvent, type TileCell } from './types';
 
 export const TEAM_COLORS = ['#38bdf8', '#f87171', '#4ade80', '#facc15'];
 export const TEAM_NAMES = ['Azure', 'Crimson', 'Verdant', 'Gilded'];
@@ -449,20 +449,98 @@ function filterCore(state: CoopGameState, viewer: ViewerInfo): CoopGameState {
 
   let floors: CoopGameState['floors'] = {};
   if (floor) {
-    const tiles = floor.tiles.map((t, i) => {
+    const at = (x: number, y: number) => y * floor.width + x;
+    const isKnownXY = (x: number, y: number) => {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= floor.width || y >= floor.height) return false;
+      const idx = at(x, y);
+      return vision.has(idx) || explored.has(idx);
+    };
+    const tiles: TileCell[] = floor.tiles.map((t, i) => {
       const vis = vision.has(i);
       const exp = vis || explored.has(i);
-      if (t.visible === vis && t.explored === exp) return t;
-      return { ...t, visible: vis, explored: exp };
+      if (!exp) {
+        // #84: Never leak unexplored tile types, traps, gas, fire, or room ids to competitive clients.
+        return {
+          type: TileType.Void,
+          visible: false,
+          explored: false,
+          fire: 0,
+          toxicGas: 0,
+          paralyticGas: 0,
+          variant: 0,
+          roomId: -1,
+        };
+      }
+      const maskedType =
+        t.type === TileType.DoorSecret ? TileType.Wall :
+        t.type === TileType.TrapHidden ? TileType.Floor :
+        t.type;
+      const maskedTrap = t.type === TileType.TrapHidden ? undefined : t.trap;
+      if (vis) {
+        if (t.visible === vis && t.explored === exp && maskedType === t.type && maskedTrap === t.trap) return t;
+        return { ...t, type: maskedType, trap: maskedTrap, visible: vis, explored: exp };
+      }
+      // Explored but currently out of sight: strip live transient hazards so fogged rooms aren't radar-scanned.
+      return {
+        ...t,
+        type: maskedType,
+        trap: maskedTrap,
+        visible: false,
+        explored: true,
+        fire: 0,
+        toxicGas: 0,
+        paralyticGas: 0,
+        steam: undefined,
+        trail: undefined,
+      };
     });
-    const at = (x: number, y: number) => y * floor.width + x;
+    const knownRoomIds = new Set<number>();
+    for (let i = 0; i < tiles.length; i++) {
+      if (tiles[i].explored && tiles[i].roomId >= 0) knownRoomIds.add(tiles[i].roomId);
+    }
+    const exitKnown = isKnownXY(floor.exit.x, floor.exit.y) || Boolean(floor.exitSensed);
+    const perilousKnown = floor.perilousStairs ? isKnownXY(floor.perilousStairs.x, floor.perilousStairs.y) : false;
     floors = {
       [state.currentDepth]: {
         ...floor,
+        seed: 0,
+        flameDist: undefined,
         tiles,
+        rooms: floor.rooms.filter((r) => knownRoomIds.has(r.id)),
+        exit: exitKnown ? floor.exit : { x: -1, y: -1 },
+        perilousStairs: perilousKnown ? floor.perilousStairs : undefined,
+        descents: floor.descents?.filter((d) => isKnownXY(d.x, d.y)),
         enemies: floor.enemies.filter((e) => vision.has(at(e.x, e.y))),
-        groundItems: floor.groundItems.filter((g) => explored.has(at(g.x, g.y)) || vision.has(at(g.x, g.y))),
-        chests: floor.chests.filter((c) => explored.has(at(c.x, c.y)) || vision.has(at(c.x, c.y))),
+        groundItems: floor.groundItems.filter((g) => isKnownXY(g.x, g.y)),
+        chests: floor.chests.filter((c) => isKnownXY(c.x, c.y)),
+        shrines: floor.shrines?.filter((s) => isKnownXY(s.x, s.y)),
+        barrels: floor.barrels?.filter((b) => isKnownXY(b.x, b.y)),
+        torches: floor.torches.filter((t) => isKnownXY(t.x, t.y)),
+        sconces: floor.sconces?.filter((s) => isKnownXY(s.fx, s.fy) || isKnownXY(s.x, s.y)),
+        flares: floor.flares?.filter((f) => isKnownXY(f.x, f.y)),
+        crackingBridges: floor.crackingBridges?.filter((b) => isKnownXY(b.x, b.y)),
+        treasuries: floor.treasuries?.filter((tr) => isKnownXY(tr.gateX, tr.gateY) || knownRoomIds.has(tr.roomId)),
+        stations: floor.stations?.filter((st) => isKnownXY(st.x, st.y)),
+        weakWalls: floor.weakWalls?.filter((w) => w.seen || isKnownXY(w.x, w.y)),
+        campfires: floor.campfires?.filter((c) => isKnownXY(c.x, c.y)),
+        echoRooms: floor.echoRooms?.filter((e) => knownRoomIds.has(e.roomId)),
+        rituals: floor.rituals?.filter((r) => isKnownXY(r.x, r.y) || knownRoomIds.has(r.roomId)),
+        stories: floor.stories?.filter((s) => isKnownXY(s.x, s.y)),
+        mapNotes: floor.mapNotes?.filter((n) => isKnownXY(n.x, n.y)),
+        mimicDisguises: floor.mimicDisguises?.filter((m) => isKnownXY(m.x, m.y)),
+        ambushes: floor.ambushes?.filter((a) => a.sprung || a.clued || knownRoomIds.has(a.roomId)),
+        encounters: floor.encounters?.filter((e) => e.clued || knownRoomIds.has(e.roomId)),
+        vignettes: floor.vignettes?.filter((v) => v.clued || isKnownXY(v.x, v.y)),
+        questNpc: floor.questNpc && isKnownXY(floor.questNpc.x, floor.questNpc.y) ? floor.questNpc : undefined,
+        merchant: floor.merchant && floor.merchant.slots.some((s) => isKnownXY(s.x, s.y)) ? floor.merchant : undefined,
+        explorer: floor.explorer && isKnownXY(floor.explorer.x, floor.explorer.y) ? floor.explorer : undefined,
+        landmark: floor.landmark && knownRoomIds.has(floor.landmark.roomId) ? floor.landmark : undefined,
+        wayside: floor.wayside && isKnownXY(floor.wayside.x, floor.wayside.y) ? floor.wayside : undefined,
+        inscription: floor.inscription && isKnownXY(floor.inscription.x, floor.inscription.y) ? floor.inscription : undefined,
+        branchStairs: floor.branchStairs && isKnownXY(floor.branchStairs.x, floor.branchStairs.y) ? floor.branchStairs : undefined,
+        transitionRoom: floor.transitionRoom && knownRoomIds.has(floor.transitionRoom.roomId) ? floor.transitionRoom : undefined,
+        chamber: floor.chamber && (floor.chamber.entered || isKnownXY(floor.chamber.door.x, floor.chamber.door.y)) ? floor.chamber : undefined,
+        guttering: floor.guttering && knownRoomIds.has(floor.guttering.roomId) ? floor.guttering : undefined,
       },
     };
   }

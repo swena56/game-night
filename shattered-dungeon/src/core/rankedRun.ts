@@ -10,16 +10,43 @@
  * No streaks: missing a day or a week costs nothing, and a board only ever shows the period's best runs.
  */
 import { GameEngine } from './engine';
-import type { GameConfig, HeroClass } from './types';
+import { hashSeed, SeededRNG } from './rng';
+import type { ChallengeMutatorId, GameConfig, HeroClass } from './types';
 
 export type BoardKind = 'daily' | 'weekly';
+
+export interface MutatorDef {
+  id: ChallengeMutatorId;
+  name: string;
+  icon: string;
+  desc: string;
+  scoreMult: number;
+}
+
+export const MUTATOR_DEFS: Record<ChallengeMutatorId, MutatorDef> = {
+  glass_cannon: { id: 'glass_cannon', name: 'Glass Cannon', icon: '💥', desc: '+35% damage dealt, but -25% max HP.', scoreMult: 1.2 },
+  endless_fog: { id: 'endless_fog', name: 'Endless Fog', icon: '🌫️', desc: 'Torch burns 25% faster and -1 sight range, but +25% score.', scoreMult: 1.25 },
+  double_bounties: { id: 'double_bounties', name: 'Double Bounties', icon: '🪙', desc: 'Floor bounties pay 2× gold, but each floor spawns an extra elite.', scoreMult: 1.15 },
+  ember_surge: { id: 'ember_surge', name: 'Ember Surge', icon: '⚡', desc: 'Wands and weapon arts deal +25% damage, but foes have +20% HP.', scoreMult: 1.15 },
+  iron_gauntlet: { id: 'iron_gauntlet', name: 'Iron Gauntlet', icon: '🛡️', desc: '+2 armor, but healing potions restore 25% less HP.', scoreMult: 1.2 },
+};
+
+export const MUTATOR_IDS = Object.keys(MUTATOR_DEFS) as ChallengeMutatorId[];
+
+/** #46: Deterministically pick the curated mutator for a daily or weekly seed. */
+export function curatedMutatorForSeed(seed: string): ChallengeMutatorId | null {
+  if (!/^(DAILY|WEEKLY)-/.test(seed)) return null;
+  const rng = new SeededRNG((hashSeed(seed) ^ hashSeed('mutator')) >>> 0);
+  return rng.pick(MUTATOR_IDS);
+}
 
 export interface RankedBoard {
   kind: BoardKind;
   /** 2026-12-20 or 2026-W51 */
   period: string;
-  /** daily:2026-12-20 */
+  /** daily:2026-12-20 or daily:2026-12-20:glass_cannon */
   id: string;
+  mutator?: ChallengeMutatorId;
 }
 
 export interface RankedAction {
@@ -84,11 +111,13 @@ export function weeklySeed(now = new Date()): string {
   return `WEEKLY-${isoWeekKey(now)}`;
 }
 
-export function rankedBoardForSeed(seed: string): RankedBoard | null {
+export function rankedBoardForSeed(seed: string, mutators?: readonly ChallengeMutatorId[]): RankedBoard | null {
+  const mut = mutators && mutators.length === 1 && MUTATOR_DEFS[mutators[0]] ? mutators[0] : undefined;
+  const suffix = mut ? `:${mut}` : '';
   let m = /^DAILY-(\d{4}-\d{2}-\d{2})$/.exec(seed);
-  if (m) return { kind: 'daily', period: m[1], id: `daily:${m[1]}` };
+  if (m) return { kind: 'daily', period: m[1], id: `daily:${m[1]}${suffix}`, mutator: mut };
   m = /^WEEKLY-(\d{4}-W\d{2})$/.exec(seed);
-  if (m) return { kind: 'weekly', period: m[1], id: `weekly:${m[1]}` };
+  if (m) return { kind: 'weekly', period: m[1], id: `weekly:${m[1]}${suffix}`, mutator: mut };
   return null;
 }
 
@@ -108,13 +137,16 @@ const CLASSES: readonly HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', '
 
 /** Why this config can't go on a board, or null. */
 export function rankedConfigProblem(cfg: GameConfig): string | null {
-  if (!rankedBoardForSeed(cfg.seed)) return 'not a daily or weekly seed';
+  if (!rankedBoardForSeed(cfg.seed, cfg.mutators)) return 'not a daily or weekly seed';
   if (!CLASSES.includes(cfg.heroClass)) return 'unknown class';
   if (cfg.difficulty !== 'normal') return 'ranked runs are on normal difficulty';
   if ((cfg.maxDepth ?? 25) !== 25) return 'ranked runs are full length';
   if (cfg.bossRush || cfg.endless || cfg.heroic) return 'ranked runs are plain expeditions';
   if ((cfg.ascensionLevel ?? 0) !== 0) return 'no ascension on a board';
   if (cfg.challenges?.length) return 'no omens on a board';
+  if (cfg.mutators && cfg.mutators.length > 0) {
+    if (cfg.mutators.length > 1 || !MUTATOR_DEFS[cfg.mutators[0]]) return 'invalid mutator for ranked board';
+  }
   for (const k of ['unlockedBoons', 'unlockedRelics', 'unlockedEncounters', 'unlockedKits'] as const) {
     const v = (cfg as unknown as Record<string, unknown>)[k];
     if (Array.isArray(v) && v.length) return 'Hearth unlocks are off on a board';
@@ -123,9 +155,9 @@ export function rankedConfigProblem(cfg: GameConfig): string | null {
   return null;
 }
 
-/** The only config a board replays with: built from the seed and class alone. */
-export function canonicalRankedConfig(seed: string, heroClass: HeroClass): GameConfig {
-  return { seed, heroClass, difficulty: 'normal', maxDepth: 25, unlockedBoons: [], unlockedRelics: [], unlockedEncounters: [], unlockedKits: [], altKit: false } as GameConfig;
+/** The only config a board replays with: built from the seed, class, and optional mutator alone. */
+export function canonicalRankedConfig(seed: string, heroClass: HeroClass, mutators: ChallengeMutatorId[] = []): GameConfig {
+  return { seed, heroClass, difficulty: 'normal', maxDepth: 25, mutators: [...mutators], unlockedBoons: [], unlockedRelics: [], unlockedEncounters: [], unlockedKits: [], altKit: false } as GameConfig;
 }
 
 // ---------------------------------------------------------------- recording
@@ -184,13 +216,13 @@ export function cleanName(name: unknown): string {
 /** Replay a submission on a fresh engine; the board entry is built from the replay alone. */
 export function verifyRankedRun(sub: RankedSubmission, now = new Date()): VerifyResult {
   if (!sub || typeof sub !== 'object' || !sub.config || !sub.log || !Array.isArray(sub.log.actions)) return { ok: false, reason: 'malformed submission' };
-  const board = rankedBoardForSeed(String(sub.config.seed));
+  const board = rankedBoardForSeed(String(sub.config.seed), sub.config.mutators);
   if (!board) return { ok: false, reason: 'not a daily or weekly seed' };
   if (!boardOpen(board, now)) return { ok: false, reason: 'that board has closed' };
   const problem = rankedConfigProblem(sub.config);
   if (problem) return { ok: false, reason: problem };
   if (sub.log.actions.length > RANKED_MAX_ACTIONS) return { ok: false, reason: 'run too long to verify' };
-  const eng = new GameEngine(canonicalRankedConfig(sub.config.seed, sub.config.heroClass));
+  const eng = new GameEngine(canonicalRankedConfig(sub.config.seed, sub.config.heroClass, sub.config.mutators ?? []));
   eng.confirmDangers = Boolean(sub.log.confirmDangers);
   const api = eng as unknown as Record<string, unknown>;
   const proto = GameEngine.prototype as unknown as Record<string, unknown>;

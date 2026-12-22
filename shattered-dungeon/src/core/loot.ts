@@ -97,3 +97,101 @@ const BOT_EDGE_ORDER = ['vicious', 'keen', 'sundering', 'tempered', 'warded', 's
 export function botEdgePick(options: readonly string[]): string | undefined {
   return [...options].sort((a, b) => BOT_EDGE_ORDER.indexOf(a) - BOT_EDGE_ORDER.indexOf(b))[0];
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// #48: Weapon family mastery challenges (cosmetic weapon trims & codex lore)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface WeaponMasteryDef {
+  family: WeaponFamily;
+  id: string;
+  name: string;
+  goalText: string;
+  target: number;
+  trimName: string;
+  trimColor: string;
+  lore: string;
+}
+
+export const WEAPON_MASTERY_DEFS: Record<WeaponFamily, WeaponMasteryDef> = {
+  spear: {
+    family: 'spear',
+    id: 'mastery_spear',
+    name: 'Phalanx Reach',
+    goalText: 'Defeat 25 foes with spears at max reach (2 tiles).',
+    target: 25,
+    trimName: 'Gilded Ferrule',
+    trimColor: '#fbbf24',
+    lore: 'The Ashwarden pikemen swore never to let a beast inside the length of a shaft.',
+  },
+  axe: {
+    family: 'axe',
+    id: 'mastery_axe',
+    name: 'Shieldbreaker',
+    goalText: 'Defeat 25 shelled, shielded, or armored foes with axes.',
+    target: 25,
+    trimName: 'Runed Bevel',
+    trimColor: '#f87171',
+    lore: 'Forge-masters notch their bearded axes for every iron carapace split in two.',
+  },
+  dagger: {
+    family: 'dagger',
+    id: 'mastery_dagger',
+    name: 'Unseen Edge',
+    goalText: 'Defeat 30 foes with surprise or flanking dagger strikes.',
+    target: 30,
+    trimName: 'Obsidian Tang',
+    trimColor: '#a78bfa',
+    lore: 'A true Nightblade leaves no witness to name the steel.',
+  },
+  mace: {
+    family: 'mace',
+    id: 'mastery_mace',
+    name: 'Bellringer',
+    goalText: 'Defeat 25 staggered, stunned, or recovering foes with maces.',
+    target: 25,
+    trimName: 'Brass Pommel',
+    trimColor: '#f59e0b',
+    lore: 'When the flanged head rings against stone, even golems forget to stand.',
+  },
+  sword: {
+    family: 'sword',
+    id: 'mastery_sword',
+    name: "Bladedancer's Cadence",
+    goalText: 'Defeat 25 foes with riposte-empowered sword strikes.',
+    target: 25,
+    trimName: 'Silver Fuller',
+    trimColor: '#93c5fd',
+    lore: 'The Bladedancers of the High Court measured mastery by the stillness after a parry.',
+  },
+};
+
+/** Record a weapon-family mastery feat kill; returns updated progress map and whether it newly unlocked. */
+export function recordWeaponMasteryKill(
+  progress: Record<string, number> | undefined,
+  family: WeaponFamily | null | undefined,
+  conditionMet: boolean
+): { progress: Record<string, number>; unlockedNow: boolean } {
+  const next = { ...(progress ?? {}) };
+  if (!family || !conditionMet) return { progress: next, unlockedNow: false };
+  const def = WEAPON_MASTERY_DEFS[family];
+  const prev = next[family] ?? 0;
+  const cur = prev + 1;
+  next[family] = cur;
+  return { progress: next, unlockedNow: prev < def.target && cur >= def.target };
+}
+
+export function isWeaponMasteryUnlocked(progress: Record<string, number> | undefined, family: WeaponFamily): boolean {
+  return (progress?.[family] ?? 0) >= WEAPON_MASTERY_DEFS[family].target;
+}
+
+/** Cosmetic trim unlocked for the equipped weapon's family, or null if not yet mastered. */
+export function weaponTrimFor(
+  progress: Record<string, number> | undefined,
+  weapon: Pick<Item, 'templateId'> | null | undefined
+): { trimName: string; trimColor: string; lore: string } | null {
+  const fam = weaponFamily(weapon);
+  if (!fam || !isWeaponMasteryUnlocked(progress, fam)) return null;
+  const def = WEAPON_MASTERY_DEFS[fam];
+  return { trimName: def.trimName, trimColor: def.trimColor, lore: def.lore };
+}

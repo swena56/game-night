@@ -1,6 +1,6 @@
 import type { RegionId } from '../core/types';
 import { getAudioBuffers, type CachedAudioBuffers } from './buffers';
-import type { AudioBusId, AudioDiagnostics, DungeonBiome } from './types';
+import type { AudioBusId, AudioDiagnostics, DungeonBiome, RoomAcousticZone } from './types';
 
 export interface BusVolumeState {
   muted: boolean;
@@ -39,6 +39,29 @@ export function selectDungeonBiome(region: RegionId, space: number, isLava = fal
   return 'small_stone';
 }
 
+/**
+ * Classifies the room acoustic zone for echo & reverb sizing (#75):
+ * Grand Halls and Cisterns get stronger, longer acoustic reverb than tight, dry Gaol corridors.
+ */
+export function selectAcousticZone(
+  region: RegionId,
+  space: number,
+  theme?: string,
+  isLava = false
+): RoomAcousticZone {
+  if (isLava || region === 'halls') return 'lava';
+  if (region === 'caves') return 'cavern';
+  const t = (theme ?? '').toLowerCase();
+  if (t.includes('cistern') || (region === 'sewers' && space >= 0.48)) return 'cistern';
+  if (t.includes('grand_hall') || t.includes('hall') || region === 'metropolis' || space >= 0.58) {
+    return 'grand_hall';
+  }
+  if (t.includes('gaol') || t.includes('corridor') || (region === 'prison' && space < 0.35) || space < 0.24) {
+    return 'gaol_corridor';
+  }
+  return 'standard_room';
+}
+
 export class AudioMixer {
   private ctx: AudioContext;
   private buffers: CachedAudioBuffers;
@@ -57,8 +80,11 @@ export class AudioMixer {
   private reverbFilter: BiquadFilterNode;
 
   private biome: DungeonBiome = 'small_stone';
+  private acousticZone: RoomAcousticZone = 'standard_room';
   private region: RegionId = 'sewers';
   private space = 0.3;
+  private wetGain = 0.16;
+  private reverbCutoff = 3400;
   private duckFactor = 1;
   private duckUntil = 0;
   private volumes: BusVolumeState = {
@@ -192,10 +218,15 @@ export class AudioMixer {
     this.buses.ui.gain.setTargetAtTime(ui, t, 0.015);
   }
 
-  public setAcoustics(region: RegionId, space: number, isLava = false): void {
+  public setAcoustics(region: RegionId, space: number, isLava = false, roomTheme?: string): void {
     this.region = region;
     this.space = Math.max(0, Math.min(1, space));
-    const nextBiome = selectDungeonBiome(region, this.space, isLava);
+    const zone = selectAcousticZone(region, this.space, roomTheme, isLava);
+    this.acousticZone = zone;
+
+    // Grand halls and cisterns use the larger impulse responses even if base region is sewers/small
+    const biomeSpace = zone === 'grand_hall' || zone === 'cistern' ? Math.max(this.space, 0.6) : this.space;
+    const nextBiome = selectDungeonBiome(region, biomeSpace, isLava);
     if (nextBiome !== this.biome) {
       this.biome = nextBiome;
       if (this.reverbConvolver) {
@@ -203,21 +234,36 @@ export class AudioMixer {
       }
     }
     const t = this.ctx.currentTime;
-    // Keep reverb subtle so rapid combat transients remain crisp and intelligible
-    const wetByBiome: Record<DungeonBiome, number> = {
-      small_stone: 0.14 + this.space * 0.08,
-      large_chamber: 0.22 + this.space * 0.12,
-      cavern: 0.26 + this.space * 0.12,
-      lava: 0.18 + this.space * 0.08,
+    // Tight, dry Gaol corridors vs. lush, spacious Grand Halls & Cisterns
+    const zoneProfile: Record<RoomAcousticZone, { wet: number; cutoff: number }> = {
+      gaol_corridor: { wet: 0.06 + this.space * 0.04, cutoff: 2400 },
+      standard_room: { wet: 0.14 + this.space * 0.08, cutoff: 3600 },
+      grand_hall: { wet: 0.34 + this.space * 0.12, cutoff: 3200 },
+      cistern: { wet: 0.38 + this.space * 0.12, cutoff: 3900 },
+      cavern: { wet: 0.28 + this.space * 0.12, cutoff: 3600 },
+      lava: { wet: 0.18 + this.space * 0.08, cutoff: 1450 },
     };
-    const cutoffByBiome: Record<DungeonBiome, number> = {
-      small_stone: 4200,
-      large_chamber: 3100,
-      cavern: 3600,
-      lava: 1450,
+    const { wet, cutoff } = zoneProfile[zone];
+    this.wetGain = wet;
+    this.reverbCutoff = cutoff;
+    this.reverbReturn.gain.setTargetAtTime(wet, t, 0.2);
+    this.reverbFilter.frequency.setTargetAtTime(cutoff, t, 0.2);
+  }
+
+  public getAcousticProfile(): {
+    biome: DungeonBiome;
+    zone: RoomAcousticZone;
+    wetGain: number;
+    cutoffHz: number;
+    space: number;
+  } {
+    return {
+      biome: this.biome,
+      zone: this.acousticZone,
+      wetGain: this.wetGain,
+      cutoffHz: this.reverbCutoff,
+      space: this.space,
     };
-    this.reverbReturn.gain.setTargetAtTime(wetByBiome[this.biome], t, 0.2);
-    this.reverbFilter.frequency.setTargetAtTime(cutoffByBiome[this.biome], t, 0.2);
   }
 
   /** Sidechain duck music and ambience briefly on heavy combat impacts. */
@@ -373,6 +419,7 @@ export class AudioMixer {
       peakDb: Math.round(this.peakDb * 10) / 10,
       clipCount: this.clipCount,
       biome: this.biome,
+      acousticZone: this.acousticZone,
       region: this.region,
       muted,
     };

@@ -6,7 +6,8 @@
 import React from 'react';
 import { AFFIX_BY_ID, hasRarity, itemRarity, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import { VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
-import { DEFAULT_AUTO_SALVAGE, type AutoSalvageRules } from '../core/inventoryRules';
+import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, type AutoPickupConfig, type AutoSalvageRules } from '../core/inventoryRules';
+import { RUNE_DEFS } from '../core/runes';
 import type { Item } from '../core/types';
 
 export type InvCategory = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
@@ -36,7 +37,7 @@ function loadPrefs(): Partial<InvMemory> {
     return {
       view: p.view === 'list' ? 'list' : 'grid',
       sort: (['category', 'rarity', 'value', 'useful', 'strength', 'newest', 'name'] as const).includes(p.sort as InvSort) ? p.sort : 'category',
-      equipOpen: p.equipOpen !== false,
+      equipOpen: p.equipOpen === true,
     };
   } catch {
     return {};
@@ -51,7 +52,7 @@ export const invMemory: InvMemory = {
   sort: 'category',
   view: 'grid',
   search: '',
-  equipOpen: true,
+  equipOpen: false,
   scrollTop: 0,
   selectedId: null,
   ...loadPrefs(),
@@ -134,7 +135,8 @@ export const ComparisonTable: React.FC<{ ev: ItemEvaluation; wornName?: string }
 /** The item's rolled properties, or a hint of how many are hidden. */
 export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, known }) => {
   const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter(Boolean);
-  if (!affixes.length) return null;
+  const runeDef = item.socketedRune ? RUNE_DEFS[item.socketedRune] : null;
+  if (!affixes.length && !runeDef) return null;
   if (!known) {
     return (
       <div className="spd-affix-list spd-affix-hidden">
@@ -144,6 +146,12 @@ export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, know
   }
   return (
     <ul className="spd-affix-list">
+      {runeDef && (
+        <li className="spd-affix spd-affix-notable" style={{ color: runeDef.color }}>
+          <span aria-hidden="true">🔮</span> <b>{runeDef.name}</b>:{' '}
+          {item.category === 'armor' ? runeDef.armorDesc : runeDef.weaponDesc}
+        </li>
+      )}
       {affixes.map((a) => (
         <li key={a!.id} className={`spd-affix spd-affix-${a!.tier}`}>
           <span aria-hidden="true">{a!.icon}</span> <b>{a!.name}</b>
@@ -181,5 +189,41 @@ export const AutoSalvagePanel: React.FC<{ rules: AutoSalvageRules | undefined; o
         Only suggested junk is broken down, for 40% of its sale price. Locked, favourite, unidentified-but-promising and possible-upgrade items are never touched.
       </p>
     </fieldset>
+  );
+};
+
+export const AutoPickupPanel: React.FC<{ rules: AutoPickupConfig | undefined; onChange: (next: AutoPickupConfig) => void }> = ({ rules, onChange }) => {
+  const r = rules ?? DEFAULT_AUTO_PICKUP;
+  const set = (patch: Partial<AutoPickupConfig>) => onChange({ ...r, ...patch });
+  return (
+    <fieldset className="spd-autosalvage">
+      <legend>Smart auto-pickup filters</legend>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.gold} onChange={(e) => set({ gold: e.target.checked })} /> Gold
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.arrows} onChange={(e) => set({ arrows: e.target.checked })} /> Arrows &amp; thrown
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.oilFlasks} onChange={(e) => set({ oilFlasks: e.target.checked })} /> Oil flasks
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.promptGearUpgrades} onChange={(e) => set({ promptGearUpgrades: e.target.checked })} /> Prompt on gear upgrades
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.promptUnreadScrolls} onChange={(e) => set({ promptUnreadScrolls: e.target.checked })} /> Prompt on unread scrolls
+      </label>
+    </fieldset>
+  );
+};
+
+export const SalvageMaterialsBar: React.FC<{ materials?: { scrap: number; arcaneDust: number } }> = ({ materials }) => {
+  const scrap = materials?.scrap ?? 0;
+  const dust = materials?.arcaneDust ?? 0;
+  return (
+    <div className="spd-stat-chip-row" style={{ display: 'flex', gap: 8, fontSize: 12 }}>
+      <span className="spd-stat-chip" title="Used at merchant anvils to reinforce gear (+1 up to +3)">🔩 Scrap: {scrap}</span>
+      <span className="spd-stat-chip" title="Used at merchant anvils to re-roll affixes on Uncommon+ gear">✨ Arcane Dust: {dust}</span>
+    </div>
   );
 };

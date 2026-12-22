@@ -32,5 +32,17 @@ export class VisualImpactQueue {
   cancelActor(actorId: string): void {
     this.entries = this.entries.filter((e) => e.actorId !== actorId);
   }
+  /** Immediately resolve all queued cues for a specific actor (e.g. before floor transition or death). */
+  flushActor(actorId: string): void {
+    const keep: typeof this.entries = [];
+    const run: typeof this.entries = [];
+    for (const e of this.entries) {
+      if (e.actorId === actorId) run.push(e);
+      else keep.push(e);
+    }
+    this.entries = keep;
+    for (const e of run) e.fn();
+  }
+  hasPending(): boolean { return this.entries.length > 0; }
   get length(): number { return this.entries.length; }
 }

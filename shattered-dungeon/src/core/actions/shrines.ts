@@ -34,6 +34,17 @@ export interface ShrineCtx {
 export function activateShrine(ctx: ShrineCtx, shrine: ShrineData, grand = false): boolean {
   const { hero } = ctx;
   if (shrine.used) return false;
+  // #25: Shrine Mimic ambush
+  if (shrine.isMimic) {
+    shrine.used = true;
+    const spot = adjacentOpenTile(ctx.floor, shrine.x, shrine.y, ctx.occupiedSet()) ?? { x: shrine.x, y: shrine.y };
+    const mimic = createScaledMimic(ctx.allocId(), spot.x, spot.y, ctx.floor.depth, ctx.difficulty);
+    mimic.name = 'Shrine Mimic';
+    ctx.addEnemy(mimic);
+    ctx.events.emit({ type: 'explosion', x: shrine.x, y: shrine.y, radius: 1, color: '#ef4444' });
+    ctx.log('📦 The shrine’s stone splits into jagged teeth — it was a Shrine Mimic!', 'danger');
+    return true;
+  }
   if (shrine.kind === 'spring') {
     shrine.used = true;
     const drinkers = ctx.partyNear?.(shrine.x, shrine.y, 3) ?? [hero];
@@ -98,6 +109,25 @@ export function activateShrine(ctx: ShrineCtx, shrine: ShrineData, grand = false
     ctx.giveItem(reward);
     ctx.events.emit({ type: 'transaction', kind: 'service', gold: price, x: shrine.x, y: shrine.y, actorId: hero.id });
     ctx.log(`💰 ${price}g offered to the Altar of Greed: received ${ctx.displayName(reward)}!`, 'loot');
+    return true;
+  }
+  if (shrine.kind === 'mirror') {
+    if (hero.mirrorUsed) {
+      ctx.log('🪞 The Mirror of Unmaking is dark; you have already remade your talents this expedition.', 'info');
+      return false;
+    }
+    const spent = Object.values(hero.talents).reduce((sum, r) => sum + Math.max(0, r), 0);
+    if (spent <= 0) {
+      ctx.log('🪞 The Mirror of Unmaking reflects nothing — you have no spent talent points to refund.', 'info');
+      return false;
+    }
+    shrine.used = true;
+    hero.mirrorUsed = true;
+    hero.talentPoints += spent;
+    hero.talents = {};
+    ctx.recalc();
+    ctx.events.emit({ type: 'heal', targetId: hero.id, amount: 0, x: shrine.x, y: shrine.y });
+    ctx.log(`🪞 The Mirror of Unmaking shatters your past path: ${spent} talent point${spent === 1 ? '' : 's'} refunded!`, 'positive');
     return true;
   }
   if (shrine.kind === 'omen') {

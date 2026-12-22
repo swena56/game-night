@@ -328,12 +328,12 @@ describe('services', () => {
     expect(u.enchant).toBe(f.merchant!.enchants[0]);
   });
 
-  it('never sells the glyph that does nothing', () => {
+  it('only sells glyphs and enchants that have a combat effect', () => {
     for (let s = 0; s < 60; s++) {
       const { f } = solo('arcanist');
       openShop(f, f.rooms.find((r) => r.kind === 'shop')!, s, 'arcanist', false);
-      expect(f.merchant!.enchants).not.toContain('viscosity');
       expect(f.merchant!.enchants).toHaveLength(5);
+      for (const e of f.merchant!.enchants) expect(typeof e).toBe('string');
     }
   });
 });

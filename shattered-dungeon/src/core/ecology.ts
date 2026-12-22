@@ -79,6 +79,11 @@ export const ENEMY_NICHES: Record<Regular, readonly Niche[]> = {
   cinder_herald: ['caster', 'hazard'],
   shade_duelist: ['ambusher'],
   brimstone_warden: ['support', 'defender'],
+  // Enemy AI archetypes
+  cultist_acolyte: ['support', 'caster'],
+  clockwork_repairer: ['support', 'defender'],
+  scavenger: ['ambusher', 'swarm'],
+  necromancer: ['caster', 'support'],
   // Special
   mimic: ['ambusher'],
 };
@@ -98,6 +103,43 @@ export function regionNiches(region: RegionId): Map<Niche, EnemyKind[]> {
 
 /** The fewest distinct niches a region's population must fill. */
 export const MIN_REGION_NICHES = 6;
+
+/** Territorial dungeon ecologies (#23): rival factions aggro each other when lured into the same chamber. */
+export type Faction = 'feral' | 'clockwork' | 'undead' | 'cult' | 'garrison' | 'boss';
+
+export const ENEMY_FACTIONS: Record<EnemyKind, Faction> = {
+  // Feral beasts & cavern dwellers
+  rat: 'feral', albino_rat: 'feral', fetid_rat: 'feral', gnoll: 'feral', crab: 'feral',
+  swarm: 'feral', slime: 'feral', silt_lurker: 'feral', bat: 'feral', spinner: 'feral',
+  scorpio: 'feral', scavenger: 'feral',
+  // Clockwork automatons & constructs
+  spark_automaton: 'clockwork', golem: 'clockwork', clockwork_repairer: 'clockwork', gaol_bulwark: 'clockwork',
+  // Undead
+  skeleton: 'undead', dwarf_ghoul: 'undead', necromancer: 'undead',
+  // Cult & abyssal casters
+  bog_chanter: 'cult', shaman: 'cult', shard_caller: 'cult', dwarf_warlock: 'cult',
+  gilded_chaplain: 'cult', succubus: 'cult', evil_eye: 'cult', burning_fist: 'cult',
+  cinder_herald: 'cult', brimstone_warden: 'cult', cultist_acolyte: 'cult',
+  // Garrisoned sentinels & humanoids
+  thief: 'garrison', prison_guard: 'garrison', bell_ringer: 'garrison', chain_binder: 'garrison',
+  brute: 'garrison', monk_enemy: 'garrison', shade_duelist: 'garrison',
+  // Bosses & specials (do not infight)
+  mire_sovereign: 'boss', razor_phantom: 'boss', ironclad_colossus: 'boss',
+  sovereign_auric: 'boss', vaelor: 'boss', mimic: 'boss', arcane_ward: 'boss',
+};
+
+const RIVAL_PAIRS = new Set<string>([
+  'feral:clockwork', 'clockwork:feral',
+  'undead:clockwork', 'clockwork:undead',
+  'feral:garrison', 'garrison:feral',
+]);
+
+export function areRivalFactions(a: EnemyKind, b: EnemyKind): boolean {
+  const fa = ENEMY_FACTIONS[a];
+  const fb = ENEMY_FACTIONS[b];
+  if (!fa || !fb || fa === fb) return false;
+  return RIVAL_PAIRS.has(`${fa}:${fb}`);
+}
 
 registerContentCheck({
   id: 'ecology',

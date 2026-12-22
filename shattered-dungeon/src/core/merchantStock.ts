@@ -110,10 +110,16 @@ function showpiece(kind: MerchantKind, depth: number, rng: SeededRNG): Ware | nu
   return { tpl: rng.pick(gearPool(rng.chance(0.5) ? 'weapon' : 'armor', depth)), showpiece: tier };
 }
 
-/** Price multipliers every ware and service on this floor shares: ascension, then the haggle. */
-export function floorPriceMult(floor: Pick<DungeonFloor, 'merchant' | 'shopHaggled'>): number {
+/** #53: Reputation discount per point (4% per bounty/rescue, capped at 25%). */
+export function reputationDiscount(reputation = 0): number {
+  return Math.min(0.25, Math.max(0, reputation) * 0.04);
+}
+
+/** Price multipliers every ware and service on this floor shares: ascension, haggle, and #53 reputation discount. */
+export function floorPriceMult(floor: Pick<DungeonFloor, 'merchant' | 'shopHaggled'>, reputation?: number): number {
   const h = floor.shopHaggled;
-  return (floor.merchant?.markup ?? 1) * (h === 'success' ? ECONOMY.buy.haggleWin : h === 'fail' ? ECONOMY.buy.haggleLose : 1);
+  const rep = reputation ?? floor.merchant?.reputation ?? 0;
+  return (floor.merchant?.markup ?? 1) * (h === 'success' ? ECONOMY.buy.haggleWin : h === 'fail' ? ECONOMY.buy.haggleLose : 1) * (1 - reputationDiscount(rep));
 }
 
 function makeWare(w: Ware, id: string, floor: DungeonFloor, floorSeed: number, rng: SeededRNG): { item: Item; ask: number } {
@@ -166,7 +172,7 @@ function layTables(floor: DungeonFloor, floorSeed: number, staplesToo: boolean):
 function offeredEnchants(kind: MerchantKind, floorSeed: number): string[] {
   if (!MERCHANT_DEFS[kind].services.includes('enchant')) return [];
   const rng = stream(floorSeed, 'enchants');
-  return [...rng.shuffle([...WEAPON_ENCHANTS]).slice(0, 3), ...rng.shuffle(ARMOR_GLYPHS.filter((g) => g !== 'viscosity')).slice(0, 2)];
+  return [...rng.shuffle([...WEAPON_ENCHANTS]).slice(0, 3), ...rng.shuffle([...ARMOR_GLYPHS]).slice(0, 2)];
 }
 
 /**
@@ -233,6 +239,22 @@ export function markUpShop(floor: DungeonFloor, mult: number): void {
   for (const s of floor.shopItems) {
     s.price = tidyPrice(s.price * mult);
     if (s.originalPrice) s.originalPrice = tidyPrice(s.originalPrice * mult);
+  }
+}
+
+/** #53: Sync merchant reputation to the floor and re-price existing shop wares if discount changed. */
+export function applyReputationToShop(floor: DungeonFloor, reputation: number): void {
+  if (!floor.merchant) return;
+  const prevRep = floor.merchant.reputation ?? 0;
+  if (prevRep === reputation) return;
+  floor.merchant.reputation = reputation;
+  const prevFactor = 1 - reputationDiscount(prevRep);
+  const nextFactor = 1 - reputationDiscount(reputation);
+  if (prevFactor <= 0) return;
+  const ratio = nextFactor / prevFactor;
+  for (const s of floor.shopItems) {
+    s.originalPrice = s.originalPrice ?? s.price;
+    s.price = tidyPrice(s.price * ratio);
   }
 }
 

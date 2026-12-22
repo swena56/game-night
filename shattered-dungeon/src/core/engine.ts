@@ -1,13 +1,20 @@
 import { bumpWayside } from './wayside';
+import { describeInscription, noticeInscription, readInscription } from './inscriptions';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
-import { startKit } from './hearth';
-import { applyEdge, EDGE_BY_ID, weaponFamily } from './loot';
-import { RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
-import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoSalvage, setMark, type AddResult, type AutoSalvageRules, type ItemMark } from './inventoryRules';
+import { startKit, startWeapon } from './hearth';
+import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
+import { hasRelic, RELIC_BY_ID, relicKillHeal, relicPool, relicShieldBlocked, relicSpellDamageMult, rollPactOffer, rollRelicOffer, takeRelic } from './relics';
+import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
-import { markUpShop, merchantIntro, merchantOf } from './merchantStock';
+import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount } from './merchantStock';
+import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
+import { runeDamageMultiplier, RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
+import { getVisualTemplateId, setTransmog, type TransmogSlot } from './transmog';
+import { saveLoadout, swapLoadout, type LoadoutSlot } from './loadouts';
+import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from './crafting';
+import { gambleMysteryChest, type GambleTier } from './gambling';
 import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
 import { awakenItems, bossGearTemplate, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
@@ -27,7 +34,7 @@ import { tickBlackout } from './blackout';
 import { fadeTrails, leaveTrail } from './trail';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
-import { bumpRunCounter, markFlawless, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
+import { bumpRunCounter, markFlawless, recordBossCounterplay, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
 import { achievementsFor } from './meta';
 import {
   DIRS_8,
@@ -42,6 +49,7 @@ import {
   type Hero,
   type Item,
   type LogEntry,
+  type WardStance,
 } from './types';
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
@@ -49,6 +57,7 @@ import { TurnScheduler } from './scheduler';
 import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
+import { describeVault, gateHint, noticeSluice, pullLever } from './actions/vaults';
 import {
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
@@ -82,14 +91,16 @@ import {
   applyEliteAffix,
 } from './content';
 import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
-import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
+import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateBranchFloor, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
+import { activateCraftStation, applyCampfireRestBonus, breachWeakWall, recordFailedRunEcho } from './section4Features';
 import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
+import { recordFloorCounterplay } from './bossScripts';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, isLit, lightSconce, placeFlare, computeTorchFOV, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
-import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
+import { abyssalScaling, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { buildTestMapFloor } from './testMap';
@@ -217,12 +228,14 @@ export class GameEngine {
 
     // Initialize chosen Hero Class from HERO_CLASS_DEFS
     const classDef = HERO_CLASS_DEFS[config.heroClass] ?? HERO_CLASS_DEFS.warrior;
-    const startWeapon = createItemFromTemplate(classDef.weapon, allocId(), { identified: true });
+    const useAltKit = Boolean(config.altKit && config.unlockedKits?.includes(config.heroClass));
+    const startWeaponTpl = startWeapon(classDef.weapon, config.heroClass, useAltKit);
+    const startWeaponItem = createItemFromTemplate(startWeaponTpl, allocId(), { identified: true });
     const startArmor = createItemFromTemplate('cloth_armor', allocId(), {
       identified: true,
       hasSeal: classDef.hasSeal,
     });
-    const startInv = startKit(classDef.startItems, config.heroClass, Boolean(config.altKit && config.unlockedKits?.includes(config.heroClass)))
+    const startInv = startKit(classDef.startItems, config.heroClass, useAltKit)
       .map((entry) => createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true }))
       .filter((it) => !((config.heroic || config.challenges?.includes('iron_expedition')) && it.category === 'potion')) // Heroic / Iron: no starting potions
       .map((it) => (config.challenges?.includes('forgotten') && (it.category === 'potion' || it.category === 'scroll') ? { ...it, identified: false } : it));
@@ -230,11 +243,13 @@ export class GameEngine {
       startInv[0]?.id ?? null,
       startInv[1]?.id ?? null,
       startInv[2]?.id ?? null,
-      startWeapon.templateId === 'mages_staff' ? startWeapon.id : startInv[3]?.id ?? null,
+      startWeaponItem.templateId === 'mages_staff' ? startWeaponItem.id : startInv[3]?.id ?? null,
     ];
 
     const asc = config.ascensionLevel ?? 0;
-    const startMaxHp = Math.round(((asc >= 5 ? 18 : 20) + (classDef.bonusHp ?? 0)) * (config.heroic ? 0.75 : 1));
+    const mutators = config.mutators ?? [];
+    const glassMult = mutators.includes('glass_cannon') ? 0.75 : 1;
+    const startMaxHp = Math.max(8, Math.round(((asc >= 5 ? 18 : 20) + (classDef.bonusHp ?? 0)) * (config.heroic ? 0.75 : 1) * glassMult));
     const hero: Hero = {
       id: 'hero',
       heroClass: classDef.id,
@@ -265,7 +280,7 @@ export class GameEngine {
       defenseSkill: 5,
       viewDistance: 8,
       equipment: {
-        weapon: startWeapon,
+          weapon: startWeaponItem,
         armor: startArmor,
         ring: null,
       },
@@ -299,6 +314,22 @@ export class GameEngine {
     hero.x = floor1.entrance.x;
     hero.y = floor1.entrance.y;
 
+    if (config.mysteryConsumables) {
+      for (const it of hero.inventory) {
+        if (it.category === 'potion' || it.category === 'scroll') it.identified = false;
+      }
+    }
+
+    const initialIdentified =
+      config.challenges?.includes('forgotten')
+        ? []
+        : config.mysteryConsumables
+          ? classDef.identified.filter((id) => {
+              const t = ITEM_TEMPLATES[id];
+              return t && t.category !== 'potion' && t.category !== 'scroll';
+            })
+          : [...classDef.identified];
+
     this.state = {
       version: SAVE_VERSION,
       config,
@@ -308,7 +339,7 @@ export class GameEngine {
       floors: { 1: floor1 },
       hero,
       scheduler: [],
-      identifiedTemplates: config.challenges?.includes('forgotten') ? [] : [...classDef.identified],
+      identifiedTemplates: initialIdentified,
       potionAliases: aliases.potionAliases,
       scrollAliases: aliases.scrollAliases,
       itemNotes: {},
@@ -416,7 +447,7 @@ export class GameEngine {
   }
 
   getDisplayName(item: Item): string {
-    const isId = item.identified || this.state.identifiedTemplates.includes(item.templateId);
+    const isId = this.isItemIdentified(item);
     if (item.category === 'potion' && !isId) {
       const alias = this.state.potionAliases[item.templateId];
       return alias ? `${alias.label} Potion` : 'Unidentified Potion';
@@ -449,7 +480,7 @@ export class GameEngine {
   }
 
   getItemDisplayColor(item: Item): string {
-    const isId = item.identified || this.state.identifiedTemplates.includes(item.templateId);
+    const isId = this.isItemIdentified(item);
     if (item.category === 'potion' && !isId) {
       return this.state.potionAliases[item.templateId]?.color ?? item.color;
     }
@@ -457,7 +488,25 @@ export class GameEngine {
   }
 
   isItemIdentified(item: Item): boolean {
+    if (this.state.config.mysteryConsumables && (item.category === 'potion' || item.category === 'scroll')) {
+      return this.state.identifiedTemplates.includes(item.templateId);
+    }
     return item.identified || this.state.identifiedTemplates.includes(item.templateId);
+  }
+
+  /** #57: Toggle classic roguelike unidentified potions/scrolls mode. */
+  public setMysteryConsumables(enabled: boolean): void {
+    this.state.config.mysteryConsumables = enabled;
+    if (enabled) {
+      this.state.identifiedTemplates = this.state.identifiedTemplates.filter((id) => {
+        const t = ITEM_TEMPLATES[id];
+        return t && t.category !== 'potion' && t.category !== 'scroll';
+      });
+      for (const it of this.state.hero.inventory) {
+        if (it.category === 'potion' || it.category === 'scroll') it.identified = false;
+      }
+    }
+    this.events.emit({ type: 'state_updated' });
   }
 
   private allocId(): string {
@@ -581,15 +630,32 @@ export class GameEngine {
   private applyChallengesToFloor(floor: DungeonFloor): void {
     const ch = this.state.config.challenges ?? [];
     const asc = this.state.config.ascensionLevel ?? 0;
-    // Endless Depths (#2585 item 12): +10% health and accuracy per floor past 25
+    // Endless Depths / Abyssal Descent (#2585 item 12, #50): scaling health, damage & accuracy per floor past 25
+    const mutators = this.state.config.mutators ?? [];
     if (floor.depth > 25) {
-      const k = 1 + 0.1 * (floor.depth - 25);
+      const ab = abyssalScaling(floor.depth);
       for (const e of floor.enemies) {
-        e.maxHp = Math.round(e.maxHp * k);
+        e.maxHp = Math.round(e.maxHp * ab.hpMult);
         e.hp = e.maxHp;
-        e.attackSkill = Math.round(e.attackSkill * k);
-        e.minDmg = Math.round(e.minDmg * (1 + 0.05 * (floor.depth - 25)));
-        e.maxDmg = Math.round(e.maxDmg * (1 + 0.05 * (floor.depth - 25)));
+        e.attackSkill = Math.round(e.attackSkill * ab.hpMult);
+        e.minDmg = Math.round(e.minDmg * ab.dmgMult);
+        e.maxDmg = Math.round(e.maxDmg * ab.dmgMult);
+      }
+    }
+    if (mutators.includes('ember_surge')) {
+      for (const e of floor.enemies) {
+        e.maxHp = Math.round(e.maxHp * 1.2);
+        e.hp = e.maxHp;
+      }
+    }
+    if (mutators.includes('double_bounties') && floor.depth % 5 !== 0) {
+      const cand = floor.enemies.find((e) => !e.isBoss && !e.isElite && !e.isAlly);
+      if (cand) {
+        cand.isElite = true;
+        cand.name = `Elite ${cand.name}`;
+        cand.maxHp = Math.round(cand.maxHp * 1.35);
+        cand.hp = cand.maxHp;
+        cand.accentColor = '#facc15';
       }
     }
     for (const e of floor.enemies) {
@@ -790,6 +856,8 @@ export class GameEngine {
     const radius = hasStatus(hero.statuses, 'blindness') ? 1 : torchViewRadius(hero, baseView);
     computeTorchFOV(floor, hero.x, hero.y, radius, baseView);
     lightFlora(floor, hero.x, hero.y); // TODO #15: glowing fungus and crystals light their neighbours
+    if (floor.puzzles?.length) noticeSluice(this.delveCtx());
+    if (floor.inscription && !floor.inscription.seen) noticeInscription(this.delveCtx());
     if (!this.state.rush && senseExit(floor)) this.addLog('🧭 You sense the way down — the stairs are marked on your map.', 'info');
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
@@ -821,6 +889,9 @@ export class GameEngine {
       for (let dx = -1; dx <= 1; dx++) {
         if (getTile(floor, x + dx, y + dy)?.type === TileType.AlchemyPot) return true;
       }
+    }
+    if (floor.stations?.some((s) => !s.used && s.kind === 'distillation' && Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) <= 1)) {
+      return true;
     }
     return false;
   }
@@ -1004,8 +1075,23 @@ export class GameEngine {
     const cell = getTile(floor, nx, ny);
     if (!cell) return false;
 
-    // TODO #4: cover gives way to a heavy blow (poise 3+: a mace or greataxe); light blows bounce off (bookshelves search)
+    // TODO #4 & #25: cover gives way to a heavy blow (poise 3+); disguised crate mimics spring on bump!
     if (isCover(cell.type) && !diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
+      const mIdx = floor.mimicDisguises?.findIndex((m) => m.x === nx && m.y === ny) ?? -1;
+      if (mIdx !== -1 && floor.mimicDisguises) {
+        floor.mimicDisguises.splice(mIdx, 1);
+        cell.type = TileType.Floor;
+        const mimic = createScaledMimic(this.allocId(), nx, ny, floor.depth, this.state.config.difficulty);
+        mimic.name = 'Supply Crate Mimic';
+        floor.enemies.push(mimic);
+        this.scheduler.add(mimic.id, this.state.time + 1);
+        const biteDmg = Math.max(3, Math.round(mimic.maxDmg * 0.8));
+        this.events.emit({ type: 'attack', attackerId: mimic.id, defenderId: hero.id, damage: biteDmg, hit: true, graze: false, surprise: true, crit: false, x: hero.x, y: hero.y });
+        this.damageHero(biteDmg, 'Supply Crate Mimic ambush');
+        this.addLog(`📦 AMBUSH! The supply crate sprouts teeth and bites you for ${biteDmg} damage!`, 'danger');
+        this.finishHeroAction(1);
+        return true;
+      }
       if (weaponPoise(hero.equipment.weapon) >= 3) {
         const line = smashCover(floor, nx, ny);
         if (line) this.addLog(line, 'positive');
@@ -1039,6 +1125,7 @@ export class GameEngine {
         this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: hero.x, toY: hero.y });
         this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: hero.x, fromY: hero.y, toX: ox, toY: oy });
         this.addLog(`You swap places with allied ${enemy.name}.`, 'info');
+        if (cell.type === TileType.LeverOff) pullLever(this.delveCtx(), nx, ny);
         this.finishHeroAction(getHeroMoveDelay(hero));
         return true;
       }
@@ -1093,9 +1180,24 @@ export class GameEngine {
       return false;
     }
 
-    // 1d. Locked Vault Gate (opened by Lever)
+    // 1d. Locked Vault Gate (opened by Lever, Sluice, or #34 Crystal Key)
     if (cell.type === TileType.VaultGate) {
-      this.addLog('This heavy iron vault gate is sealed. Find a lever on this floor to open it!', 'info');
+      const treasury = floor.treasuries?.find((tr) => !tr.opened && tr.gateX === nx && tr.gateY === ny);
+      if (treasury) {
+        const keyIdx = hero.inventory.findIndex(
+          (it) => it.templateId === 'crystal_key' && (it.keyDepth === undefined || it.keyDepth === floor.depth)
+        );
+        if (keyIdx >= 0) {
+          this.consumeInventoryItem(hero.inventory[keyIdx].id, 1);
+          treasury.opened = true;
+          cell.type = TileType.DoorOpen;
+          this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+          this.addLog('💎 You unlock the sealed treasury vault with the Crystal Key!', 'positive');
+          this.finishHeroAction(1);
+          return true;
+        }
+      }
+      this.addLog(gateHint(floor, nx, ny), 'info');
       return false;
     }
 
@@ -1139,6 +1241,37 @@ export class GameEngine {
       return true;
     }
 
+    if (cell.type === TileType.Wall && floor.inscription && readInscription(this.delveCtx(), hero, nx, ny)) {
+      this.finishHeroAction(1);
+      return true;
+    }
+
+    // #37 Secret wall-breach shortcut via Miner's Pickaxe
+    if (cell.type === TileType.Wall && hero.inventory.some((it) => it.templateId === 'pickaxe')) {
+      if (breachWeakWall(floor, nx, ny, this.events, (m, t) => this.addLog(m, t))) {
+        this.finishHeroAction(1);
+        return true;
+      }
+    }
+
+    // #36 Interactive alchemy & forge stations (bump to use)
+    const station = floor.stations?.find((s) => !s.used && s.x === nx && s.y === ny);
+    if (station) {
+      if (this.activateStation(station.id)) return true;
+      return false;
+    }
+
+    // #38 Campfire wandering NPC (bump to greet/trade)
+    const cfBump = floor.campfires?.find((c) => c.npc && !c.npc.traded && c.x === nx && c.y === ny);
+    if (cfBump?.npc) {
+      if (!cfBump.npc.greeted) {
+        cfBump.npc.greeted = true;
+        this.addLog(`🔥 ${cfBump.npc.name}: "Care to trade? ${cfBump.npc.price}g for my ${cfBump.npc.offerItem.name}."`, 'info');
+        return false;
+      }
+      if (this.tradeAtCampfire(cfBump.id)) return true;
+    }
+
     // 4b2. Content expansion §6: a wayside event carved into the wall (offer, then bargain)
     if (floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, this.state.hero, 'You')) {
       this.finishHeroAction(1);
@@ -1162,7 +1295,8 @@ export class GameEngine {
     }
     const explorer = explorerAt(floor, nx, ny);
     if (explorer) {
-      bumpExplorer(
+      const wasHelped = explorer.state === 'helped';
+      const helpedNow = bumpExplorer(
         {
           ...this.delveCtx(),
           hero,
@@ -1178,6 +1312,9 @@ export class GameEngine {
         },
         explorer
       );
+      if (!wasHelped && (helpedNow || explorer.state === 'helped')) {
+        this.gainMerchantReputation('rescuing a wandering explorer');
+      }
       this.finishHeroAction(1);
       return true;
     }
@@ -1285,23 +1422,7 @@ export class GameEngine {
     // TODO #15: a puff-shroom underfoot bursts into light-dimming spores
     if (burstPuffShroom(hero, floor, nx, ny)) this.addLog('🍄 A puff-shroom bursts underfoot: its spores cloud your flame for a while.', 'info');
 
-    // Lever puzzle trigger (#2580 item 5)
-    if (cell.type === TileType.LeverOff) {
-      cell.type = TileType.LeverOn;
-      const puzzle = floor.puzzles?.find((p) => !p.solved && p.kind === 'lever' && p.leverX === nx && p.leverY === ny);
-      if (puzzle) {
-        puzzle.solved = true;
-        const gateCell = getTile(floor, puzzle.gateX, puzzle.gateY);
-        if (gateCell && gateCell.type === TileType.VaultGate) {
-          gateCell.type = TileType.DoorOpen;
-          this.events.emit({ type: 'door_toggled', x: puzzle.gateX, y: puzzle.gateY, open: true });
-        }
-        this.addLog('⚙️ You pull the iron lever — a distant vault gate grinds open!', 'positive');
-      } else {
-        this.addLog('You pull the iron lever.', 'info');
-      }
-      propagateNoise(floor, nx, ny, 5, this.events);
-    }
+    if (cell.type === TileType.LeverOff) pullLever(this.delveCtx(), nx, ny);
 
     if (cell.type === TileType.DoorClosed) {
       cell.type = TileType.DoorOpen;
@@ -1445,6 +1566,11 @@ export class GameEngine {
     }
 
     this.passiveSpot();
+    // #40 Branch sub-floor 2 guaranteed relic pedestal
+    if (floor.branch?.subFloor === 2 && !floor.branch.relicClaimed && floor.branch.relicPos?.x === this.state.hero.x && floor.branch.relicPos?.y === this.state.hero.y) {
+      this.claimBranchRelic();
+    }
+
     afterHeroStep(this.delveCtx());
     // Close a champion's seal before enemies act on the entry step.
     this.tickChallengeSeals(floor);
@@ -1619,6 +1745,8 @@ export class GameEngine {
         hero.facingX = Math.sign(nearest.x - hero.x);
         hero.facingY = Math.sign(nearest.y - hero.y);
       }
+    } else {
+      applyCampfireRestBonus(this.getFloor(), hero, this.events, (m, t) => this.addLog(m, t));
     }
     this.finishHeroAction(1);
     return true;
@@ -1636,14 +1764,19 @@ export class GameEngine {
       this.state.status === 'playing' &&
       hero.hp < hero.maxHp &&
       !isGuttering(hero) &&
-      this.getVisibleEnemies().length === 0
+      !this.getVisibleEnemies().some((e) => !e.isAlly)
     ) {
       const hpBefore = hero.hp;
+      applyCampfireRestBonus(this.getFloor(), hero, this.events, (m, t) => this.addLog(m, t));
       this.finishHeroAction(1);
       rested++;
       if (hero.hp < hpBefore) break; // stop immediately if hurt by poison/gas/etc.
     }
-    if (rested > 0) {
+    if (rested === 0) {
+      if (hero.hp >= hero.maxHp) this.addLog('You are already at full health.', 'info');
+      else if (isGuttering(hero)) this.addLog('Your torch is guttering — refuel oil before resting.', 'info');
+      else if (this.getVisibleEnemies().some((e) => !e.isAlly)) this.addLog('Cannot rest with an enemy in sight.', 'info');
+    } else if (rested > 0) {
       this.addLog(
         hero.hp >= hero.maxHp
           ? `You rested for ${rested} turn${rested === 1 ? '' : 's'} and feel fully restored.`
@@ -1722,12 +1855,13 @@ export class GameEngine {
     enemyMaxShield?: number;
     hitChance?: number;
     threat?: ThreatRating;
+    groundCompare?: GroundCompare | null;
   } | null {
     const floor = this.getFloor();
     const cell = getTile(floor, x, y);
     if (!cell || !cell.explored) return null;
 
-    const delveInfo = describeDelveTile(floor, x, y);
+    const delveInfo = describeInscription(floor, x, y) ?? describeVault(floor, x, y) ?? describeDelveTile(floor, x, y);
     if (delveInfo && !(cell.visible && this.getEnemyAt(x, y))) return delveInfo;
 
     if (cell.visible) {
@@ -1786,6 +1920,34 @@ export class GameEngine {
         };
       }
 
+      // Inspect Craft Station (#36)
+      const station = floor.stations?.find((s) => s.x === x && s.y === y);
+      if (station) {
+        const names = { anvil: '🔨 Ancient Anvil', brazier: '🔥 Enchanting Brazier', distillation: '⚗️ Distillation Bench' } as const;
+        const details = {
+          anvil: 'Single-use forge anvil. Bump or activate to upgrade your equipped weapon or armor (+1).',
+          brazier: 'Single-use arcane brazier. Bump or activate to imbue your equipped weapon with an enchantment.',
+          distillation: 'Single-use alchemy bench. Bump or activate to distill potions into a potent elixir.',
+        } as const;
+        return { title: `${names[station.kind]}${station.used ? ' (Spent)' : ''}`, detail: station.used ? 'The station has gone cold.' : details[station.kind] };
+      }
+
+      // Inspect Campfire (#38)
+      const campfire = floor.campfires?.find((c) => c.x === x && c.y === y);
+      if (campfire) {
+        const npcNote = campfire.npc && !campfire.npc.traded ? ` ${campfire.npc.name} offers ${campfire.npc.offerItem.name} for ${campfire.npc.price}g.` : '';
+        return { title: '🔥 Hearth-Alcove', detail: `Safe resting site: waiting/resting here restores extra HP and torch oil.${npcNote}` };
+      }
+
+      // Inspect Weakened Masonry (#37)
+      const weakWall = floor.weakWalls?.find((w) => !w.breached && w.x === x && w.y === y);
+      if (weakWall) {
+        return {
+          title: 'Weakened Masonry',
+          detail: 'Faint dust trickles from hairline cracks. Explosives, a Miner’s Pickaxe, or earth-shatter magic can breach it.',
+        };
+      }
+
       // Inspect unopened chest (with subtle Mimic clue!)
       const chest = floor.chests.find((c) => !c.opened && c.x === x && c.y === y);
       if (chest) {
@@ -1803,6 +1965,7 @@ export class GameEngine {
       return {
         title: this.getDisplayName(gi.item),
         detail: this.isItemIdentified(gi.item) ? gi.item.description : 'Unidentified item on the floor.',
+        groundCompare: quickCompareGroundItem(this.state.hero, gi.item, this.evalCtx),
       };
     }
 
@@ -1830,9 +1993,11 @@ export class GameEngine {
       [TileType.PylonActive]: ['Supercharged Pylon', 'The Ironclad Colossus is shielded! Attack this glowing pylon to shatter it!'],
       [TileType.TrapRevealed]: ['Revealed Trap', `Active ${cell.trap?.kind.replace('_', ' ') ?? ''} trap. Avoid or trigger by throwing an item.`],
       [TileType.StairsDown]:
-        floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y
-          ? ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides an Upgrade Scroll.']
-          : ['Stairs Down', 'Descend deeper into the dungeon.'],
+        floor.branchStairs && floor.branchStairs.x === x && floor.branchStairs.y === y
+          ? [`🌀 ${floor.branchStairs.name}`, 'Optional 2-floor side-branch: higher risk and a guaranteed relic reward before rejoining the main path.']
+          : floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y
+            ? ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides an Upgrade Scroll.']
+            : ['Stairs Down', 'Descend deeper into the dungeon.'],
       [TileType.StairsUp]: ['Stairs Up', 'Ascend to the previous floor.'],
     };
 
@@ -1922,6 +2087,29 @@ export class GameEngine {
           found++;
           this.addLog('You spotted teeth along the chest seam and exposed a Mimic safely!', 'positive');
         }
+        // #25: Searching near a disguised crate or shrine mimic reveals & wakes it safely
+        const dIdx = floor.mimicDisguises?.findIndex((m) => m.x === x + dx && m.y === y + dy) ?? -1;
+        if (dIdx !== -1 && floor.mimicDisguises) {
+          const disguise = floor.mimicDisguises.splice(dIdx, 1)[0];
+          cell.type = TileType.Floor;
+          const mimic = createScaledMimic(this.allocId(), disguise.x, disguise.y, floor.depth, this.state.config.difficulty);
+          mimic.name = 'Supply Crate Mimic';
+          floor.enemies.push(mimic);
+          this.scheduler.add(mimic.id, this.state.time + 1);
+          found++;
+          this.addLog('You notice the supply crate breathing and expose a Mimic safely!', 'positive');
+        }
+        const mimicShrine = floor.shrines?.find((s) => !s.used && s.isMimic && s.x === x + dx && s.y === y + dy);
+        if (mimicShrine) {
+          mimicShrine.used = true;
+          const spot = adjacentOpenTile(floor, mimicShrine.x, mimicShrine.y, new Set([this.state.hero.y * floor.width + this.state.hero.x])) ?? { x: mimicShrine.x, y: mimicShrine.y };
+          const mimic = createScaledMimic(this.allocId(), spot.x, spot.y, floor.depth, this.state.config.difficulty);
+          mimic.name = 'Shrine Mimic';
+          floor.enemies.push(mimic);
+          this.scheduler.add(mimic.id, this.state.time + 1);
+          found++;
+          this.addLog('You notice the shrine pulsing like flesh and expose a Shrine Mimic safely!', 'positive');
+        }
       }
     }
 
@@ -1949,8 +2137,61 @@ export class GameEngine {
         return true;
       }
 
-      const nextDepth = floor.depth + 1;
+      // #40 Branching mid-run sub-depths: entering branch or progressing through branch -> rejoining main path
+      const takingBranch = floor.branchStairs && floor.branchStairs.x === hero.x && floor.branchStairs.y === hero.y;
+      if (takingBranch && floor.branchStairs) {
+        const b = floor.branchStairs;
+        const branchKey = 1000 + floor.depth * 10 + 1;
+        if (!this.state.floors[branchKey]) {
+          const bSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`branch-${b.branchId}-1`)) >>> 0;
+          this.state.floors[branchKey] = generateBranchFloor(floor.depth, 1, b.branchId, b.name, bSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth);
+        }
+        this.state.currentDepth = branchKey;
+        const nextFloor = this.state.floors[branchKey];
+        hero.x = nextFloor.entrance.x;
+        hero.y = nextFloor.entrance.y;
+        this.recalcHeroDerived();
+        this.initSchedulerForFloor(nextFloor);
+        this.recomputeFOV();
+        this.addLog(`🌀 You descend into ${b.name} — Sub-Depth 1/2 (high risk, relic awaits below).`, 'boss');
+        this.events.emit({ type: 'floor_changed', depth: branchKey });
+        this.events.emit({ type: 'state_updated' });
+        return true;
+      }
+
+      if (floor.branch?.subFloor === 1) {
+        const b = floor.branch;
+        const branchKey = 1000 + b.entryDepth * 10 + 2;
+        if (!this.state.floors[branchKey]) {
+          const bSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`branch-${b.branchId}-2`)) >>> 0;
+          this.state.floors[branchKey] = generateBranchFloor(b.entryDepth, 2, b.branchId, b.name, bSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth);
+        }
+        this.state.currentDepth = branchKey;
+        const nextFloor = this.state.floors[branchKey];
+        hero.x = nextFloor.entrance.x;
+        hero.y = nextFloor.entrance.y;
+        this.recalcHeroDerived();
+        this.initSchedulerForFloor(nextFloor);
+        this.recomputeFOV();
+        this.addLog(`🌀 You descend deeper into ${b.name} — Sub-Depth 2/2. A relic pedestal gleams ahead!`, 'boss');
+        this.events.emit({ type: 'floor_changed', depth: branchKey });
+        this.events.emit({ type: 'state_updated' });
+        return true;
+      }
+
+      const nextDepth = floor.branch?.subFloor === 2 ? floor.branch.returnDepth : floor.depth + 1;
       this.updateBounty(true);
+      if (this.state.abyssalContract && this.state.abyssalContract.status === 'active') {
+        const nextStatus = evaluateAbyssalContract(this.state.abyssalContract, hero, true);
+        if (nextStatus === 'done') {
+          this.state.abyssalContract.status = 'done';
+          this.gainGold(this.state.abyssalContract.rewardGold);
+          const reward = createItemFromTemplate(this.state.abyssalContract.rewardItem, this.allocId(), { identified: true });
+          this.addItemToInventory(reward);
+          this.state.abyssalDepthsCleared = (this.state.abyssalDepthsCleared ?? 0) + 1;
+          this.addLog(`🌀 Abyssal Contract fulfilled! +${this.state.abyssalContract.rewardGold}g and ${reward.name}!`, 'loot');
+        }
+      }
       if (torchFuel(hero) > 0 && torchFuel(hero) <= TORCH_LOW) {
         this.addLog('⚠️ Your torch is low on oil — once it gutters out, the dark starts to wear on you!', 'danger');
       }
@@ -1964,6 +2205,10 @@ export class GameEngine {
         this.trySpawnBonesOnFloor(generated);
         this.state.floors[nextDepth] = generated;
         if (!this.state.rush) this.startFloorBounty(generated);
+        if (this.state.config.endless && nextDepth > 25) {
+          this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, nextDepth, hero);
+          this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'boss');
+        }
       } else if (this.state.bounty && this.state.bounty.depth !== nextDepth) {
         this.state.bounty = null;
       }
@@ -2187,6 +2432,37 @@ export class GameEngine {
     }
     this.pendingConfirm = null;
 
+    if (RUNE_TEMPLATES.includes(item.templateId)) {
+      if (!targetItemId) {
+        this.addLog(`Select a weapon or armor to socket ${this.getDisplayName(item)} into.`, 'info');
+        return false;
+      }
+      return this.socketRuneOnItem(item.id, targetItemId);
+    }
+
+    if (item.templateId === 'awakening_spark') {
+      const target = targetItemId
+        ? [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory].find((i) => i?.id === targetItemId)
+        : hero.equipment.weapon ?? hero.equipment.armor;
+      if (!target || (target.category !== 'weapon' && target.category !== 'armor' && target.category !== 'ring')) {
+        this.addLog('Select a weapon, armor, or ring to awaken with the Mythic Spark.', 'info');
+        return false;
+      }
+      const cur = target.awakened ?? 0;
+      if (cur >= 3) {
+        this.addLog(`${this.getDisplayName(target)} is already fully awakened (+3/3).`, 'info');
+        return false;
+      }
+      target.awakened = cur + 1;
+      target.level += 1;
+      this.consumeInventoryItem(item.id, 1);
+      this.recalcHeroDerived();
+      this.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: this.getDisplayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
+      this.addLog(`🔥 Mythic Awakening Spark surges into ${this.getDisplayName(target)}! (+${target.awakened}/3)`, 'positive');
+      this.finishHeroAction(1);
+      return true;
+    }
+
     if (item.templateId === 'cloak_of_shadows') {
       return this.activateCloak();
     }
@@ -2296,6 +2572,7 @@ export class GameEngine {
           if (c?.type === TileType.Barricade || c?.type === TileType.DoorClosed) {
             c.type = TileType.Embers;
           }
+          breachWeakWall(floor, landX + dx, landY + dy, this.events, (m, t) => this.addLog(m, t));
           const e = this.getEnemyAt(landX + dx, landY + dy);
           if (e) {
             const boom = this.rng.int(10 + floor.depth * 2, 18 + floor.depth * 3);
@@ -2554,6 +2831,7 @@ export class GameEngine {
   private meetMerchant(): void {
     if (!this.isInShop()) return;
     const floor = this.getFloor();
+    applyReputationToShop(floor, this.state.merchantReputation ?? 0);
     const m = merchantOf(floor);
     if (m.met) return;
     m.met = true;
@@ -2613,8 +2891,16 @@ export class GameEngine {
     const res = salvageItems(hero, itemIds);
     if (!res.ok) return { ok: false, gold: 0, reason: res.reason };
     hero.gold += res.value.gold;
+    let scrap = 0;
+    let dust = 0;
+    for (const it of res.value.items) {
+      const y = grantSalvageMaterials(hero, it);
+      scrap += y.scrap;
+      dust += y.arcaneDust;
+    }
     const n = res.value.items.length;
-    this.addLog(`♻️ Salvaged ${n === 1 ? this.getDisplayName(res.value.items[0]) : `${n} items`} for ${res.value.gold}g.`, 'loot');
+    const matNote = scrap || dust ? ` (${[scrap ? `+${scrap} Scrap` : '', dust ? `+${dust} Dust` : ''].filter(Boolean).join(', ')})` : '';
+    this.addLog(`♻️ Salvaged ${n === 1 ? this.getDisplayName(res.value.items[0]) : `${n} items`} for ${res.value.gold}g${matNote}.`, 'loot');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return { ok: true, gold: res.value.gold };
@@ -2633,10 +2919,214 @@ export class GameEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
+  /** #55: Configure smart auto-pickup filters. */
+  public setAutoPickup(rules: AutoPickupConfig): void {
+    this.state.hero.autoPickup = sanitizeAutoPickup(rules);
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** #55: Manually pick up a ground item under the hero (when auto-pickup skipped or prompted). */
+  public pickupGroundItem(itemId?: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const idx = floor.groundItems.findIndex(
+      (g) => g.x === hero.x && g.y === hero.y && (itemId ? g.item.id === itemId : true)
+    );
+    if (idx < 0) return false;
+    const gi = floor.groundItems[idx];
+    if (gi.item.category === 'gold') {
+      floor.groundItems.splice(idx, 1);
+      const qty = foragedGold(hero, gi.item.quantity);
+      this.gainGold(qty);
+      this.addLog(`Picked up ${qty} gold.`, 'loot');
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+    if (this.addItemToInventory(gi.item, false).kind === 'full') {
+      this.events.emit({ type: 'pack_full', x: hero.x, y: hero.y, itemId: gi.item.id, itemName: this.getDisplayName(gi.item) });
+      return false;
+    }
+    floor.groundItems.splice(idx, 1);
+    const name = this.getDisplayName(gi.item);
+    this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: name, rarity: rarityRank(itemRarity(gi.item)) });
+    this.recordFind(gi.item);
+    this.addLog(`Picked up ${name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** #52: Socket an elemental rune into a carried or equipped weapon/armor. */
+  public socketRuneOnItem(runeItemId: string, targetItemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const runeIdx = hero.inventory.findIndex((i) => i.id === runeItemId);
+    if (runeIdx < 0) return false;
+    const runeItem = hero.inventory[runeIdx];
+    const target = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === targetItemId);
+    if (!target) return false;
+    const res = socketRune(target, runeItem);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    if (runeItem.quantity <= 0) {
+      hero.inventory.splice(runeIdx, 1);
+      for (let i = 0; i < hero.quickslots.length; i++) if (hero.quickslots[i] === runeItem.id) hero.quickslots[i] = null;
+    }
+    this.recalcHeroDerived();
+    this.addLog(`🔮 Socketed ${RUNE_DEFS[res.rune].name} into ${this.getDisplayName(target)}.`, 'positive');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** #53: Merchant reputation & loyalty discount. */
+  public getMerchantReputation(): { reputation: number; discountPct: number } {
+    const reputation = this.state.merchantReputation ?? 0;
+    return { reputation, discountPct: Math.round(reputationDiscount(reputation) * 100) };
+  }
+
+  private gainMerchantReputation(reason: string): void {
+    const next = (this.state.merchantReputation ?? 0) + 1;
+    this.state.merchantReputation = next;
+    applyReputationToShop(this.getFloor(), next);
+    const pct = Math.round(reputationDiscount(next) * 100);
+    this.addLog(`🤝 Merchant reputation +1 for ${reason} (${pct}% loyalty discount).`, 'positive');
+  }
+
+  /** #54: Equipment transmog / visual lock. */
+  public setTransmog(slot: TransmogSlot, templateId: string | null): boolean {
+    const ok = setTransmog(this.state.hero, slot, templateId);
+    if (ok) this.events.emit({ type: 'state_updated' });
+    return ok;
+  }
+
+  public getVisualTemplateId(slot: TransmogSlot): string | undefined {
+    return getVisualTemplateId(this.state.hero, slot);
+  }
+
+  /** #56: Save current weapon + offhand/ring to loadout slot 0 or 1. */
+  public saveLoadout(slot: LoadoutSlot, name?: string): boolean {
+    const preset = saveLoadout(this.state.hero, slot, name);
+    this.addLog(`⚔️ Saved Loadout ${slot + 1} (${preset.name}).`, 'info');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** #56: Quick-swap between saved loadout presets. */
+  public quickSwapLoadout(slot?: LoadoutSlot): boolean {
+    if (this.state.status !== 'playing') return false;
+    const res = swapLoadout(this.state.hero, slot);
+    if (!res.ok) {
+      this.addLog(res.reason ?? 'Could not swap loadout.', 'info');
+      return false;
+    }
+    this.recalcHeroDerived();
+    const wName = res.weapon ? this.getDisplayName(res.weapon) : 'Unarmed';
+    this.addLog(`🔄 Swapped to Loadout ${res.slot + 1}: ${wName}.`, 'info');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** #58: Spend Scrap to reinforce a weapon or armor (+1 up to +3). */
+  public craftReinforceWithScrap(itemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const item = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === itemId);
+    if (!item) return false;
+    const res = reinforceWithScrap(hero, item);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    this.recalcHeroDerived();
+    this.addLog(`🛠️ Reinforced ${this.getDisplayName(item)} using ${res.cost} Scrap!`, 'positive');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** #58: Spend Arcane Dust to re-roll affixes on Uncommon+ gear. */
+  public craftRerollAffixes(itemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const item = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory].find((i) => i?.id === itemId);
+    if (!item) return false;
+    const res = rerollAffixesWithDust(hero, item, this.rng);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    this.recalcHeroDerived();
+    this.addLog(`✨ Re-rolled affixes on ${this.getDisplayName(item)} using ${res.cost} Arcane Dust!`, 'positive');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** #60: Wager gold at a shady curio chest for gear or Mythic Awakening Sparks. */
+  public gambleCurioChest(tier: GambleTier): { ok: boolean; reason?: string; item?: Item; isSpark?: boolean } {
+    if (this.state.status !== 'playing') return { ok: false, reason: 'Run is not active.' };
+    const hero = this.state.hero;
+    const res = gambleMysteryChest(hero, tier, this.rng, () => this.allocId(), this.getFloor().depth, this.state.config.seed);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return { ok: false, reason: res.reason };
+    }
+    const { item, isSpark, cost } = res.value;
+    this.addLog(
+      isSpark
+        ? `🎲 Jackpot! Wagered ${cost}g and pulled a ${this.getDisplayName(item)}!`
+        : `🎲 Wagered ${cost}g on a mystery chest: received ${this.getDisplayName(item)}.`,
+      isSpark ? 'positive' : 'loot'
+    );
+    this.afterTrade('buy', cost);
+    return { ok: true, item, isSpark };
+  }
+
   /** Items under the hero that did not fit in the backpack. */
   public groundItemsHere(): Item[] {
     const hero = this.state.hero;
     return this.getFloor().groundItems.filter((g) => g.x === hero.x && g.y === hero.y && g.item.category !== 'gold').map((g) => g.item);
+  }
+
+  /** Use a consumable item directly from the floor under the hero without picking it up into a full backpack. */
+  public useGroundItem(groundItemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const idx = floor.groundItems.findIndex((g) => g.item.id === groundItemId && g.x === hero.x && g.y === hero.y);
+    if (idx < 0) return false;
+    const gi = floor.groundItems[idx];
+    const it = gi.item;
+    const directUsable =
+      it.category === 'food' ||
+      it.category === 'fuel' ||
+      it.category === 'potion' ||
+      it.category === 'seed' ||
+      (it.category === 'scroll' && it.templateId !== 'scroll_upgrade' && it.templateId !== 'scroll_identify');
+    if (!directUsable) return false;
+
+    if (it.quantity > 1) {
+      it.quantity -= 1;
+      const single: Item = { ...it, id: this.allocId(), quantity: 1 };
+      hero.inventory.push(single);
+      const ok = this.useItem(single.id);
+      if (!ok) {
+        const invIdx = hero.inventory.indexOf(single);
+        if (invIdx >= 0) hero.inventory.splice(invIdx, 1);
+        it.quantity += 1;
+      }
+      return ok;
+    }
+
+    floor.groundItems.splice(idx, 1);
+    hero.inventory.push(it);
+    const ok = this.useItem(it.id);
+    if (!ok) {
+      const invIdx = hero.inventory.indexOf(it);
+      if (invIdx >= 0) hero.inventory.splice(invIdx, 1);
+      floor.groundItems.push(gi);
+    }
+    return ok;
   }
 
   /** Full backpack: take a floor item under the hero, dropping (or salvaging) a carried one in its place. */
@@ -2818,6 +3308,94 @@ export class GameEngine {
     this.events.emit({ type: 'explosion', x, y, radius: 1, color: CHALLENGE_ROOM_META.elite_sanctum.color });
   }
 
+  /** #36: Returns an unused craft station adjacent to the hero, if any. */
+  public getNearbyStation(): import('./types').CraftStationData | null {
+    const floor = this.getFloor();
+    const h = this.state.hero;
+    return floor.stations?.find((s) => !s.used && chebyshev(s.x, s.y, h.x, h.y) <= 1) ?? null;
+  }
+
+  /** #36: Activate an adjacent single-use anvil, enchanting brazier, or distillation bench. */
+  public activateStation(stationId?: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const station = stationId
+      ? floor.stations?.find((s) => s.id === stationId && !s.used)
+      : this.getNearbyStation();
+    if (!station || chebyshev(station.x, station.y, hero.x, hero.y) > 1) return false;
+    const ok = activateCraftStation(
+      station,
+      hero,
+      this.rng,
+      this.events,
+      () => this.recalcHeroDerived(),
+      (it) => this.getDisplayName(it),
+      (it) => this.addItemToInventory(it),
+      () => this.allocId(),
+      (text, tone) => this.addLog(text, tone)
+    );
+    if (!ok) return false;
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  /** #38: Trade with an adjacent campfire's wandering NPC. */
+  public tradeAtCampfire(campfireId?: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    const cf = campfireId
+      ? floor.campfires?.find((c) => c.id === campfireId)
+      : floor.campfires?.find((c) => c.npc && !c.npc.traded && chebyshev(c.x, c.y, hero.x, hero.y) <= 1);
+    if (!cf?.npc || cf.npc.traded || chebyshev(cf.x, cf.y, hero.x, hero.y) > 1) return false;
+    if (hero.gold < cf.npc.price) {
+      this.addLog(`${cf.npc.name} asks for ${cf.npc.price}g (you have ${hero.gold}g).`, 'info');
+      return false;
+    }
+    hero.gold -= cf.npc.price;
+    cf.npc.traded = true;
+    this.addItemToInventory(cf.npc.offerItem);
+    this.events.emit({ type: 'transaction', kind: 'buy', gold: cf.npc.price, x: cf.x, y: cf.y, actorId: hero.id });
+    this.addLog(`🔥 You trade ${cf.npc.price}g with ${cf.npc.name} for ${this.getDisplayName(cf.npc.offerItem)}.`, 'loot');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  /** #37: Breach an adjacent weakened masonry wall using a Miner's Pickaxe in inventory. */
+  public breachWallAt(x: number, y: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    if (chebyshev(hero.x, hero.y, x, y) > 1) return false;
+    if (!hero.inventory.some((it) => it.templateId === 'pickaxe')) {
+      this.addLog("You need a Miner's Pickaxe, heavy explosive, or earth-shatter magic to breach this wall.", 'info');
+      return false;
+    }
+    if (!breachWeakWall(this.getFloor(), x, y, this.events, (m, t) => this.addLog(m, t))) return false;
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  /** #40: Claim the guaranteed relic reward on sub-floor 2 of a side-branch. */
+  public claimBranchRelic(): boolean {
+    const floor = this.getFloor();
+    if (!floor.branch || floor.branch.subFloor !== 2 || floor.branch.relicClaimed) return false;
+    floor.branch.relicClaimed = true;
+    const hero = this.state.hero;
+    const offer = rollRelicOffer(
+      `${this.state.config.seed}|branch|${floor.branch.branchId}`,
+      floor.depth,
+      hero.runRelics ?? [],
+      relicPool(this.state.config.unlockedRelics)
+    );
+    if (offer.length > 0) {
+      hero.relicOffer = offer;
+      this.addLog(`✨ ${floor.branch.name} yields an ancient relic choice!`, 'loot');
+    }
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
   /** Returns an unused Shrine adjacent to the hero, if any (#2562). */
   public getAdjacentShrine(): import('./types').ShrineData | null {
     const floor = this.getFloor();
@@ -2865,8 +3443,39 @@ export class GameEngine {
       grand
     );
     if (!ok) return false;
+    if (shrine.kind === 'mirror' && hero.talentPoints > 0) {
+      hero.pendingLevelUpChoices = this.generateLevelUpChoices();
+    }
     this.finishHeroAction(1);
     return true;
+  }
+
+  /** #49: Customize ward/companion tactical behavior stance. */
+  public setWardStance(stance: WardStance): boolean {
+    if (this.state.status !== 'playing') return false;
+    this.state.hero.wardStance = stance;
+    const floor = this.getFloor();
+    for (const e of floor.enemies) {
+      if (e.isAlly && e.allyOwnerId === this.state.hero.id) e.wardStance = stance;
+    }
+    this.addLog(`🔮 Ward behavior set to ${stance === 'lantern_bearer' ? 'Lantern-Bearer' : stance === 'bodyguard' ? 'Defensive Bodyguard' : 'Aggressive Flanker'}.`, 'info');
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public getWardStance(): WardStance {
+    return this.state.hero.wardStance ?? 'flanker';
+  }
+
+  /** #44: Offer optional Pact Relics (e.g., at a Pact Altar or Boss milestone). */
+  public offerPactRelics(): string[] {
+    const offer = rollPactOffer(this.state.config.seed, this.state.currentDepth, this.state.hero.runRelics ?? []);
+    if (offer.length > 0) {
+      this.state.hero.relicOffer = offer;
+      this.addLog('🩸 A Pact Relic whisper rises from the dark — optional power at a steep price.', 'boss');
+      this.events.emit({ type: 'state_updated' });
+    }
+    return offer;
   }
 
   /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
@@ -3004,7 +3613,10 @@ export class GameEngine {
       const rewards = claimQuest(npc, rewardChoice, this.state.hero.inventory, this.state.hero.quickslots);
       bumpRunCounter(this.state, 'quests');
       if (wasFlawless) markFlawless(this.state);
-      if (wasRescue) bumpRunCounter(this.state, 'rescues');
+      if (wasRescue) {
+        bumpRunCounter(this.state, 'rescues');
+        this.gainMerchantReputation('rescuing a prisoner');
+      }
       for (const r of rewards) this.addItemToInventory(r);
       this.addLog(`${npc.npcName} thanks you and hands over ${rewards.map((r) => this.getDisplayName(r)).join(' and ')}!`, 'loot');
       this.tellNpcSecret(npc.npcName, npc.x, npc.y);
@@ -3169,6 +3781,8 @@ export class GameEngine {
       if (effectKind === 'wand_disintegration') {
         if (cell.type === TileType.Barricade || cell.type === TileType.HighGrass) {
           cell.type = TileType.Floor;
+        } else if (cell.type === TileType.Wall && breachWeakWall(floor, pt.x, pt.y, this.events, (m, t) => this.addLog(m, t))) {
+          // breached weakened masonry!
         } else if (isSolid(cell.type)) {
           break;
         }
@@ -3181,7 +3795,12 @@ export class GameEngine {
         }
         continue;
       }
-      if (isSolid(cell.type)) break;
+      if (isSolid(cell.type)) {
+        if (effectKind === 'wand_blast_wave' && cell.type === TileType.Wall) {
+          breachWeakWall(floor, pt.x, pt.y, this.events, (m, t) => this.addLog(m, t));
+        }
+        break;
+      }
       landX = pt.x;
       landY = pt.y;
       const e = this.getEnemyAt(pt.x, pt.y);
@@ -3225,7 +3844,7 @@ export class GameEngine {
                           ? '#f8fafc'
                           : '#60a5fa';
 
-    const projStyle =
+    const projStyle: Extract<SimEvent, { type: 'projectile' }>['style'] =
       effectKind === 'wand_fireblast'
         ? 'fire'
         : effectKind === 'wand_frost'
@@ -3233,12 +3852,22 @@ export class GameEngine {
           : effectKind === 'wand_lightning'
             ? 'lightning'
             : effectKind === 'wand_corruption'
-              ? 'corruption'
-              : isBow
-                ? 'arrow'
-                : 'magic';
+              ? 'shadow'
+              : effectKind === 'wand_blast_wave'
+                ? 'blast'
+                : effectKind === 'wand_regrowth'
+                  ? 'poison'
+                  : effectKind === 'wand_disintegration'
+                    ? 'disintegration'
+                    : effectKind === 'wand_magic_missile' || effectKind === 'wand_warding'
+                      ? 'arcane'
+                      : isTome
+                        ? 'holy'
+                        : isBow
+                          ? 'arrow'
+                          : 'arcane';
 
-    this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: landX, toY: landY, color: beamColor, style: projStyle });
+    this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: landX, toY: landY, color: beamColor, style: projStyle, actorId: hero.id });
     this.events.emit({ type: 'zap_fx', wandKind: effectKind, fromX: hero.x, fromY: hero.y, toX: landX, toY: landY, color: beamColor });
 
     const activeSynergies = getActiveSynergiesForHero(hero);
@@ -3274,6 +3903,7 @@ export class GameEngine {
         const ward = createEnemyFromTemplate('arcane_ward', this.allocId(), landX, landY, 'normal');
         ward.isAlly = true;
         ward.allyOwnerId = hero.id;
+        ward.wardStance = hero.wardStance ?? 'flanker';
         ward.allyTurnsLeft = 8 + item.level * 2;
         ward.minDmg += item.level * 2;
         ward.maxDmg += item.level * 3;
@@ -3512,6 +4142,9 @@ export class GameEngine {
       ty
     );
     if (!ok) return false;
+    if (hasRelic(this.state.hero, 'arcane_duel')) {
+      this.state.hero.arcaneDuelTurns = 4;
+    }
     this.finishHeroAction(1);
     return true;
   }
@@ -3745,9 +4378,11 @@ export class GameEngine {
     this.state.hero.x = f.entrance.x;
     this.state.hero.y = f.entrance.y;
     this.state.hero.deepestFloor = Math.max(this.state.hero.deepestFloor, depth);
+    this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, depth, this.state.hero);
     this.initSchedulerForFloor(f);
     this.recomputeFOV();
-    this.addLog('🌀 You step past the shattered throne into the Endless Depths. Every floor is deadlier; how far can you go?', 'boss');
+    this.addLog('🌀 You step past the shattered throne into the Abyssal Descent. Every floor is deadlier; how far can you go?', 'boss');
+    this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'loot');
     this.syncMeta();
     this.events.emit({ type: 'floor_changed', depth });
     this.events.emit({ type: 'state_updated' });
@@ -3822,6 +4457,11 @@ export class GameEngine {
     this.state.hero.x = best.x;
     this.state.hero.y = best.y;
     this.recomputeFOV();
+    // #40 Branch sub-floor 2 guaranteed relic pedestal
+    if (floor.branch?.subFloor === 2 && !floor.branch.relicClaimed && floor.branch.relicPos?.x === this.state.hero.x && floor.branch.relicPos?.y === this.state.hero.y) {
+      this.claimBranchRelic();
+    }
+
     afterHeroStep(this.delveCtx());
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -4209,6 +4849,35 @@ export class GameEngine {
       }
     }
 
+    // #29: Mire Sovereign shocked in its own pool
+    if (
+      enemy.kind === 'mire_sovereign' &&
+      remaining > 0 &&
+      (source.toLowerCase().includes('lightning') || source === 'charged water') &&
+      getTile(floor, enemy.x, enemy.y)?.type === TileType.Water
+    ) {
+      recordFloorCounterplay(floor, 'counter_mire');
+    }
+
+    // #28: Volatile elite leaks sparks when struck; Mirror-Carapace reflects ranged/magic hits
+    if (enemy.eliteAffix === 'volatile' && remaining > 0 && enemy.hp > 0) {
+      igniteArea(floor, enemy.x, enemy.y, 0);
+      this.addLog(`🌋 ${enemy.name} leaks volatile sparks!`, 'danger');
+    }
+    if (
+      !isMelee &&
+      enemy.eliteAffix === 'mirror_carapace' &&
+      remaining > 0 &&
+      enemy.hp > 0 &&
+      source !== 'mirror_carapace' &&
+      !hasStatus(enemy.statuses, 'paralysis') &&
+      (enemy.recoveryTurns ?? 0) <= 0
+    ) {
+      const reflected = Math.max(1, Math.round(remaining * 0.35));
+      this.damageHero(reflected, `${enemy.name} (Mirror-Carapace)`);
+      this.addLog(`🪞 ${enemy.name}'s Mirror-Carapace reflects ${reflected} damage back at you!`, 'danger');
+    }
+
     // Fetid Rat releases toxic gas when struck!
     if (enemy.kind === 'fetid_rat' && enemy.hp > 0 && this.rng.chance(0.5)) {
       releaseGas(floor, enemy.x, enemy.y, 1, 5);
@@ -4299,6 +4968,29 @@ export class GameEngine {
     // Emberwake Lantern (legendary): every kill feeds the torch, within a per-floor cap
     const wake = enemy.isAlly ? 0 : emberwakeOil(hero, floor.depth);
     if (wake > 0) addFuel(hero, wake);
+    // #44: Ashen Vow (pact_blood_lantern) restores 15 oil & +1 charge on kill
+    if (!enemy.isAlly && hasRelic(hero, 'pact_blood_lantern')) {
+      addFuel(hero, 15);
+      if (hero.weaponCharges < hero.maxWeaponCharges) hero.weaponCharges += 1;
+    }
+    // #48: Weapon family mastery feat tracking
+    if (!enemy.isAlly) {
+      const fam = weaponFamily(hero.equipment.weapon);
+      if (fam) {
+        const dist = chebyshev(hero.x, hero.y, enemy.x, enemy.y);
+        const cond =
+          (fam === 'spear' && dist === 2) ||
+          (fam === 'axe' && ((enemy.shield ?? 0) > 0 || enemy.dr >= 3 || hasStatus(enemy.statuses, 'barkskin'))) ||
+          (fam === 'dagger' && (hasStatus(hero.statuses, 'invisibility') || enemy.aiState === 'sleeping')) ||
+          (fam === 'mace' && (hasStatus(enemy.statuses, 'paralysis') || hasStatus(enemy.statuses, 'crippled'))) ||
+          (fam === 'sword' && Boolean(hero.riposte));
+        const res = recordWeaponMasteryKill(this.state.weaponMasteryKills, fam, cond);
+        this.state.weaponMasteryKills = res.progress;
+        if (res.unlockedNow) {
+          this.addLog(`🏆 Weapon Mastery unlocked for ${fam}!`, 'positive');
+        }
+      }
+    }
     this.resolveChampionDeath(floor, enemy);
     this.scheduler.remove(enemy.id);
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
@@ -4427,11 +5119,20 @@ export class GameEngine {
         // inventory overhaul: elite gear rolls its tier as elite loot
         item: rollLoot(createItemFromTemplate(dropTpl, this.allocId(), { level: bonusLvl }), floor.depth, 'elite', this.state.config.seed),
       });
+      // #52: Elites have a 30% chance to also drop a rare elemental rune
+      if (this.rng.chance(0.3)) {
+        const runeTpl = this.rng.pick(RUNE_TEMPLATES);
+        floor.groundItems.push({
+          x: enemy.x,
+          y: enemy.y,
+          item: createItemFromTemplate(runeTpl, this.allocId(), { identified: true }),
+        });
+      }
       this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
     }
 
-    // Explosive Elite fiery detonation on death (#2553)
-    if (enemy.eliteAffix === 'explosive') {
+    // Explosive & Volatile Elite fiery detonation on death (#2553, #28)
+    if (enemy.eliteAffix === 'explosive' || enemy.eliteAffix === 'volatile') {
       this.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#f97316' });
       igniteArea(floor, enemy.x, enemy.y, 1);
       if (chebyshev(enemy.x, enemy.y, hero.x, hero.y) <= 1) {
@@ -4451,10 +5152,23 @@ export class GameEngine {
       this.addLog(`The Skeleton explodes into sharp bones for ${boom} damage!`, 'danger');
     }
 
+    // #26: Undead leave a bone pile unless burned or over lava/chasm
+    if ((enemy.kind === 'skeleton' || enemy.kind === 'dwarf_ghoul') && !enemy.isAlly) {
+      const dCell = getTile(floor, enemy.x, enemy.y);
+      if (dCell && dCell.fire <= 0 && dCell.type !== TileType.Lava && dCell.type !== TileType.Chasm) {
+        dCell.bonePile = enemy.kind;
+      }
+    }
+
     // Any Regional Boss Defeated (Floors 5,10,15,20,25 in Full Run; Floors 3,6,10 in Short Run)!
     if (enemy.isBoss && isBossDepth(floor.depth, this.state.config.maxDepth)) {
       floor.bossDefeated = true;
-      afterBossSlain(this.delveCtx(), enemy);
+      const cpId = afterBossSlain(this.delveCtx(), enemy);
+      if (cpId) {
+        recordBossCounterplay(this.state, cpId);
+        // Also offer a bonus relic if they haven't maxed out or grant +50 gold
+        this.state.hero.gold += 50;
+      }
       for (const cell of floor.tiles) {
         if (cell.type === TileType.BossExitLocked) {
           cell.type = TileType.DoorOpen;
@@ -4506,6 +5220,10 @@ export class GameEngine {
   private damageHero(amount: number, source: string, attackerId?: string): void {
     const hero = this.state.hero;
     if (amount <= 0 || this.state.status !== 'playing') return;
+    const runeMult = runeDamageMultiplier(hero.equipment.armor, source);
+    if (runeMult < 1) {
+      amount = Math.max(1, Math.round(amount * runeMult));
+    }
     // Early floors: once per floor, a damage-over-time tick leaves you at 1 HP instead of killing you (#2589 item 2)
     if (
       hero.hp - amount <= 0 &&
@@ -4545,6 +5263,7 @@ export class GameEngine {
       this.addLog(`[DEBUG] God mode: ${source} would have killed you; HP restored.`, 'system');
     }
     if (hero.hp <= 0) {
+      recordFailedRunEcho(this.state.config.seed, this.getFloor().depth, hero.x, hero.y, hero.name);
       this.state.status = 'dead';
       this.state.causeOfDeath = `Slain by ${source} on Floor ${this.state.currentDepth}`;
       this.events.emit({ type: 'death', actorId: hero.id, x: hero.x, y: hero.y, isHero: true });
@@ -4650,11 +5369,13 @@ export class GameEngine {
       return;
     }
     const hero = this.state.hero;
-    this.gainGold(b.rewardGold);
+    const goldReward = (this.state.config.mutators ?? []).includes('double_bounties') ? b.rewardGold * 2 : b.rewardGold;
+    this.gainGold(goldReward);
     const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
     this.addItemToInventory(item);
     this.state.bountiesDone = (this.state.bountiesDone ?? 0) + 1;
-    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${b.rewardGold} gold and ${item.name}.`, 'loot');
+    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${goldReward} gold and ${item.name}.`, 'loot');
+    this.gainMerchantReputation('completing a floor bounty');
     this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: `Bounty: ${meta.name}` });
   }
 
@@ -5033,6 +5754,14 @@ export class GameEngine {
     const remaining = [];
     for (const gi of floor.groundItems) {
       if (gi.x === x && gi.y === y) {
+        const autoDecision = shouldAutoPickup(hero, gi.item, this.evalCtx);
+        if (!autoDecision.auto) {
+          remaining.push(gi);
+          if (autoDecision.promptReason) {
+            this.addLog(`✋ ${autoDecision.promptReason} on the floor: ${this.getDisplayName(gi.item)} (press G or click to pick up).`, 'info');
+          }
+          continue;
+        }
         if (gi.item.category === 'gold') {
           gi.item.quantity = foragedGold(hero, gi.item.quantity);
           const hoard = isHoard(gi.item.quantity, floor.depth);
@@ -5056,7 +5785,9 @@ export class GameEngine {
         } else if (gi.item.templateId !== PACK_STRAP && autoSalvageMatches(hero, gi.item, this.evalCtx)) {
           const gold = salvageValue(gi.item);
           hero.gold += gold;
-          this.addLog(`♻️ Auto-salvaged ${this.getDisplayName(gi.item)} (+${gold}g).`, 'loot');
+          const mats = grantSalvageMaterials(hero, gi.item);
+          const matNote = mats.scrap || mats.arcaneDust ? ` (${[mats.scrap ? `+${mats.scrap} Scrap` : '', mats.arcaneDust ? `+${mats.arcaneDust} Dust` : ''].filter(Boolean).join(', ')})` : '';
+          this.addLog(`♻️ Auto-salvaged ${this.getDisplayName(gi.item)} (+${gold}g${matNote}).`, 'loot');
         } else if (this.addItemToInventory(gi.item, false).kind === 'full') {
           remaining.push(gi);
           this.events.emit({ type: 'pack_full', x, y, itemId: gi.item.id, itemName: this.getDisplayName(gi.item) });
@@ -5172,7 +5903,8 @@ export class GameEngine {
       hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);
     }
     const keenEye = hero.talents['keen_eye'] ?? 0;
-    const baseView = this.hasChallenge('into_darkness') ? 4 : 8;
+    const fogPenalty = (this.state.config.mutators ?? []).includes('endless_fog') ? 1 : 0;
+    const baseView = (this.hasChallenge('into_darkness') ? 4 : 8) - fogPenalty;
     // round 2: Vaelor's eclipse darkens the arena more than the darkness twist
     const floorDarkPenalty = this.getFloor().eclipse ? 4 : this.getFloor().modifier === 'darkness' ? 2 : 0;
     const lantern = hasLantern(hero) ? 1 : 0;

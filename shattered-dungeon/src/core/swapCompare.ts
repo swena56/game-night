@@ -4,7 +4,7 @@
  * merchant.swapWithGround, which checks everything before it changes anything (atomic: nothing duplicated or lost).
  */
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
-import { evaluateItem, usefulnessScore, type EvalContext, type Verdict } from './itemEval';
+import { evaluateItem, usefulnessScore, VERDICT_META, type EvalContext, type Verdict } from './itemEval';
 import { AFFIX_BY_ID, hasRarity, itemRarity, rarityRank } from './itemRarity';
 import { packCapacity, salvageRefusal, salvageValue, slotsUsed, unitSalePrice, spareScore, stackTarget, takesSlot } from './inventoryRules';
 import type { DungeonFloor, Hero, Item } from './types';
@@ -175,4 +175,66 @@ export function previewSwap(hero: Hero, floor: DungeonFloor, groundItemId: strin
   const usedAfter = usedBefore - (takesSlot(given) ? 1 : 0) + (takesSlot(ground.item) && !stacks ? 1 : 0);
   const gold = mode === 'salvage' ? salvageValue(given) : 0;
   return { ok: true, usedBefore, usedAfter, capacity, gold };
+}
+
+export interface GroundCompareBadge {
+  label: string;
+  diffText: string;
+  tone: 'good' | 'bad' | 'neutral';
+  uncertain?: boolean;
+}
+
+export interface GroundCompare {
+  verdict: Verdict;
+  verdictLabel: string;
+  verdictGlyph: string;
+  verdictTone: 'good' | 'maybe' | 'neutral' | 'bad' | 'special';
+  wornName?: string;
+  badges: GroundCompareBadge[];
+}
+
+/**
+ * #51: Quick-compare tooltip for ground hover / nearby dropped gear without opening the full swap modal.
+ * Returns null for non-comparable items (gold, keys, potions, etc.).
+ */
+export function quickCompareGroundItem(hero: Hero, item: Item, ctx: EvalContext): GroundCompare | null {
+  if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return null;
+  const ev = evaluateItem(hero, item, ctx);
+  const meta = VERDICT_META[ev.verdict];
+  const worn =
+    item.category === 'weapon'
+      ? hero.equipment.weapon
+      : item.category === 'armor'
+        ? hero.equipment.armor
+        : hero.equipment.ring;
+
+  const badges: GroundCompareBadge[] = [];
+  if (worn) {
+    for (const d of swapDeltas(item, worn, ctx.known)) {
+      if (d.label === 'g') continue;
+      const sign = d.diff > 0 ? '+' : '';
+      const val = Number.isInteger(d.diff) ? String(d.diff) : d.diff.toFixed(1);
+      badges.push({
+        label: d.label,
+        diffText: `${sign}${val}${d.uncertain ? '?' : ''} ${d.label}`,
+        tone: d.better ? 'good' : 'bad',
+        uncertain: d.uncertain,
+      });
+    }
+  } else {
+    badges.push({
+      label: 'slot',
+      diffText: 'Empty slot',
+      tone: 'good',
+    });
+  }
+
+  return {
+    verdict: ev.verdict,
+    verdictLabel: meta.label,
+    verdictGlyph: meta.glyph,
+    verdictTone: meta.tone,
+    wornName: worn?.name,
+    badges,
+  };
 }

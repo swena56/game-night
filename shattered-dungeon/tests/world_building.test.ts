@@ -14,7 +14,7 @@ import { EventBus } from '../src/core/events';
 import { EXPLORER_PLEAS, QUEST_VOICES, npcRemark } from '../src/core/npcVoices';
 import { TileType, type DungeonFloor, type EnemyKind, type Hero, type RegionId, type SimEvent } from '../src/core/types';
 import { floodMask } from '../src/core/variety';
-import { BOSS_ENTRY, BOSS_INTRO_LINE, JOURNAL_ENTRIES, MYSTERIES, NPC_ENTRY, REGION_EPIGRAPHS, SIGILS, mysteryProgress } from '../src/core/worldLore';
+import { BOSS_ENTRY, BOSS_INTRO_LINE, INSCRIPTIONS, JOURNAL_ENTRIES, MYSTERIES, NPC_ENTRY, REGION_EPIGRAPHS, SIGILS, mysteryProgress } from '../src/core/worldLore';
 import { GUTTER_FUEL, LANDMARKS, STORY_SCENES, VIGIL_FUEL } from '../src/core/worldPlaces';
 
 const REGIONS: RegionId[] = ['sewers', 'prison', 'caves', 'metropolis', 'halls'];
@@ -49,6 +49,7 @@ describe('world lore: the canon holds together', () => {
   it('every entry has a source in play: a landmark, a scene, a person, a boss or an event', () => {
     const sources = new Set<string>([
       'place_threshold',
+      ...INSCRIPTIONS.map((i) => i.id),
       ...LANDMARKS.map((l) => l.entry),
       ...STORY_SCENES.map((s) => s.entry),
       ...Object.values(NPC_ENTRY),

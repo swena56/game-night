@@ -21,3 +21,67 @@ export function mayControlCoop(state: CoopGameState, viewerId: string): boolean 
   const hero = state.heroes[viewerId];
   return Boolean(hero && !hero.dead && !hero.eliminated);
 }
+
+/** #87: Smoothly cycle between living permitted heroes (forward or backward). */
+export function cycleSpectateTarget(
+  state: CoopGameState,
+  viewerId: string,
+  currentSelectedId: string | null | undefined,
+  dir: 1 | -1 = 1
+): string | null {
+  const options = watchableHeroes(state, viewerId);
+  if (options.length === 0) return null;
+  const cur = coopViewId(state, viewerId, currentSelectedId);
+  const idx = options.findIndex((h) => h.id === cur);
+  if (idx < 0) return options[0].id;
+  const next = (idx + dir + options.length) % options.length;
+  return options[next].id;
+}
+
+/** #87: Fog-of-war reveal toggle is permitted only in non-competitive co-op rooms. */
+export function canToggleSpectatorFog(state: CoopGameState): boolean {
+  return !state.match;
+}
+
+export interface SpectatorDamageRow {
+  heroId: string;
+  name: string;
+  color: string;
+  damageDealt: number;
+  healingGiven: number;
+  kills: number;
+  damageTaken: number;
+  assists: number;
+  pctDamage: number;
+}
+
+/** #87: Live damage & support breakdown for spectators. */
+export function spectatorDamageBreakdown(state: CoopGameState): SpectatorDamageRow[] {
+  const rows = state.heroOrder
+    .map((id) => state.heroes[id])
+    .filter((h): h is CoopHero => Boolean(h))
+    .map((h) => {
+      const c = state.contributions?.[h.id];
+      const ms = state.match?.stats?.[h.id];
+      const damageDealt = c?.damageDealt ?? ms?.damageToRivals ?? h.damageDealt ?? 0;
+      const healingGiven = c?.healingGiven ?? ms?.healing ?? 0;
+      const kills = c?.kills ?? (ms ? ms.rivalsDefeated + ms.monstersDefeated : h.kills ?? 0);
+      const damageTaken = ms?.damageTaken ?? h.damageTaken ?? 0;
+      const assists = c?.assists ?? ms?.rescues ?? 0;
+      return {
+        heroId: h.id,
+        name: h.playerName,
+        color: h.color,
+        damageDealt,
+        healingGiven,
+        kills,
+        damageTaken,
+        assists,
+        pctDamage: 0,
+      };
+    });
+  const totalDmg = rows.reduce((s, r) => s + r.damageDealt, 0);
+  return rows
+    .map((r) => ({ ...r, pctDamage: totalDmg > 0 ? Math.round((r.damageDealt / totalDmg) * 100) : 0 }))
+    .sort((a, b) => b.damageDealt - a.damageDealt);
+}

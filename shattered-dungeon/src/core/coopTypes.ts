@@ -10,7 +10,45 @@ import type {
 
 export type TurnMode = 'exploration' | 'combat';
 export type LootMode = 'free_for_all' | 'round_robin' | 'shared_pool';
-export type PingKind = 'danger' | 'loot' | 'gather' | 'help';
+export type PingKind =
+  | 'danger'
+  | 'loot'
+  | 'gather'
+  | 'help'
+  | 'stack_here'
+  | 'pull_back'
+  | 'need_oil'
+  | 'chest_trap';
+
+export const VALID_PING_KINDS: readonly PingKind[] = [
+  'danger',
+  'loot',
+  'gather',
+  'help',
+  'stack_here',
+  'pull_back',
+  'need_oil',
+  'chest_trap',
+] as const;
+
+export interface PingIntentMeta {
+  kind: PingKind;
+  icon: string;
+  label: string;
+  shortLabel: string;
+  radialAngleDeg: number;
+}
+
+export const PING_INTENTS: Record<PingKind, PingIntentMeta> = {
+  danger: { kind: 'danger', icon: '⚠️', label: 'Danger', shortLabel: 'Danger', radialAngleDeg: 0 },
+  loot: { kind: 'loot', icon: '💎', label: 'Loot', shortLabel: 'Loot', radialAngleDeg: 45 },
+  gather: { kind: 'gather', icon: '🚩', label: 'Gather', shortLabel: 'Gather', radialAngleDeg: 90 },
+  help: { kind: 'help', icon: '🆘', label: 'Help', shortLabel: 'Help', radialAngleDeg: 135 },
+  stack_here: { kind: 'stack_here', icon: '🎯', label: 'Stack here', shortLabel: 'Stack', radialAngleDeg: 180 },
+  pull_back: { kind: 'pull_back', icon: '🛡️', label: 'Pull back', shortLabel: 'Pull back', radialAngleDeg: 225 },
+  need_oil: { kind: 'need_oil', icon: '🕯️', label: 'Need oil', shortLabel: 'Need oil', radialAngleDeg: 270 },
+  chest_trap: { kind: 'chest_trap', icon: '📦', label: 'Chest / Trap', shortLabel: 'Chest/Trap', radialAngleDeg: 315 },
+};
 
 export interface CoopRoomSettings {
   seed: string;
@@ -89,6 +127,8 @@ export type PlayerCommand =
   | { type: 'item_mark'; itemId: string; mark: 'junk' | 'locked' | 'favorite'; on: boolean }
   | { type: 'auto_salvage'; rules: import('./inventoryRules').AutoSalvageRules }
   | { type: 'swap_ground'; groundItemId: string; dropItemId: string; mode?: 'drop' | 'salvage' }
+  | { type: 'pickup_ground'; groundItemId?: string }
+  | { type: 'use_ground_item'; groundItemId: string }
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: string }
@@ -122,7 +162,11 @@ export type PlayerCommand =
   /** Gameplay depth phase 2 (PvE): how brightly your torch burns (free action). */
   | { type: 'torch_stance'; stance: 'bright' | 'low' | 'doused' }
   /** Phase 6: step onto an extraction point and leave the dungeon with what you carry. */
-  | { type: 'extract' };
+  | { type: 'extract' }
+  /** #86: Deposit an item into the co-op shared party mule chest near the stairs. */
+  | { type: 'stash_deposit'; itemId: string; quantity?: number }
+  /** #86: Withdraw an item from the co-op shared party mule chest near the stairs. */
+  | { type: 'stash_withdraw'; itemId: string; quantity?: number };
 
 /** Phase 5 party orders. Bots weigh them as objectives, never as suicidal instructions. */
 export type PartyOrderKind =
@@ -171,6 +215,12 @@ export interface HeroContribution {
   objectivesDone: number;
   timesDowned: number;
   floorsReached: number;
+  /** #82/#89: Combo assists & support setups triggered by allies. */
+  assists?: number;
+  /** #89: Torch oil burned by this hero. */
+  torchOilUsed?: number;
+  /** #89: Trap damage suffered by this hero. */
+  trapDamageTaken?: number;
 }
 
 export interface ActionIntent {
@@ -291,6 +341,8 @@ export interface CoopHero extends Hero {
   boonOffer?: string[];
   boon?: string;
   connected: boolean;
+  /** #85: Player ID of a trusted teammate temporarily piloting this disconnected hero. */
+  pilotedBy?: string;
   readyForStairs: boolean;
   /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs in co-op). */
   stairsChoice?: 'calm' | 'perilous';
@@ -347,6 +399,8 @@ export interface CoopGameState {
   /** Gold found this run, spent or not (absent on older saves). */
   goldFound?: number;
   sharedKeys: Record<number, number>;      // depth -> iron keys
+  /** #86: Co-op shared party mule chest items (persisted across floors). */
+  sharedStash?: import('./types').Item[];
   lootRoundRobinIdx: number;
   scheduler: SchedulerEntry[];
   identifiedTemplates: string[];

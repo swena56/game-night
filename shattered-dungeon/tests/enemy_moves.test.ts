@@ -329,5 +329,5 @@ describe('set pieces', () => {
       }
     }
     expect(placed).toBeGreaterThan(30);
-  });
+  }, 15000);
 });

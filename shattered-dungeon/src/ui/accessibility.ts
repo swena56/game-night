@@ -1,4 +1,6 @@
 import { TileType, type GameState, type SimEvent } from '../core/types';
+import { describeVault } from '../core/actions/vaults';
+import { describeInscription } from '../core/inscriptions';
 
 export interface InspectedEntry {
   x: number;
@@ -111,7 +113,8 @@ export function inspectNearbyTiles(state: GameState, radius = 6): InspectedEntry
         });
       }
 
-      const featureLabel = FEATURE_LABELS[tile.type];
+      const feature = describeInscription(level, x, y) ?? describeVault(level, x, y);
+      const featureLabel = feature ? `${feature.title}. ${feature.detail}` : FEATURE_LABELS[tile.type];
       if (featureLabel) {
         const isHazard = tile.type === TileType.TrapRevealed || tile.type === TileType.Chasm || tile.type === TileType.Lava;
         entries.push({
@@ -265,6 +268,13 @@ export const RULES_REFERENCE: RuleEntry[] = [
     title: 'Traps & Secret Doors',
     body: 'Use Search (F by default) to reveal hidden traps and secret doors around you. Cracked walls and faint drafts hint at concealed rooms. Check Shortcuts for your current key bindings.',
     keywords: ['trap', 'secret', 'search', 'hidden', 'door'],
+  },
+  {
+    id: 'inscriptions',
+    category: 'Exploration',
+    title: 'Wall Inscriptions',
+    body: 'Tap a relief or plaque to approach it, or stand in front and move toward the wall. Reading takes one turn. Follow the directions from where you stood, then use Search. The Codex keeps the story across runs. Rereading is free.',
+    keywords: ['carving', 'mural', 'relief', 'plaque', 'secret door', 'lore', 'journal', 'codex'],
   },
   {
     id: 'hunger',

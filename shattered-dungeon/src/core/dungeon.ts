@@ -1,4 +1,5 @@
 import { placeWayside } from './wayside';
+import { placeInscription } from './inscriptions';
 import { placeSecretChamber } from './secretChambers';
 import { placeRoomTemplate } from './roomTemplates';
 import { occupiedTiles, placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
@@ -55,6 +56,8 @@ import { crossRoomContains } from './roomShapes';
 import { rollLoot, type LootSource } from './itemRarity';
 import { ECONOMY, salePrice } from './economy';
 import { merchantPlan, openShop, stallSpots } from './merchantStock';
+import { placeSection4Features } from './section4Features';
+import type { BranchId } from './types';
 import { ALL_ELITE_AFFIXES, applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
@@ -63,6 +66,7 @@ import {
   carveCavern,
   planGrandHall,
   populateVariety,
+  roomOpenings,
   varietyRng,
   type Alcove,
 } from './variety';
@@ -293,7 +297,12 @@ export function generateFloor(
       }
       lastFloorGen.attempts = attempt + 1;
       lastFloorGen.fallback = false;
-      return finalizeFloorLoot(floor, depth, floorSeed, maxDepth, opts.chambers !== false);
+      finalizeFloorLoot(floor, depth, floorSeed, maxDepth, opts.chambers !== false);
+      if (!isBossFloor && opts.chambers !== false) {
+        placeLinkedFeatures(floor);
+        placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid);
+      }
+      return floor;
     }
   }
   lastFloorGen.attempts = 12;
@@ -306,6 +315,74 @@ export function generateFloor(
     maxDepth,
     opts.chambers !== false
   );
+}
+
+/** #40: Generate a 2-floor side-branch sub-depth with higher risk and a guaranteed relic reward on sub-floor 2. */
+export function generateBranchFloor(
+  entryDepth: number,
+  subFloor: 1 | 2,
+  branchId: BranchId,
+  branchName: string,
+  floorSeed: number,
+  difficulty: 'normal' | 'hard',
+  allocId: () => string,
+  maxDepth = 25
+): DungeonFloor {
+  const effectiveDepth = Math.max(2, Math.min(maxDepth - 1, entryDepth + subFloor));
+  const floor = generateFloor(effectiveDepth, floorSeed, difficulty, allocId, maxDepth, true, 1, [], { chambers: true });
+  delete floor.branchStairs;
+  delete floor.perilousStairs;
+  floor.branch = {
+    branchId,
+    name: branchName,
+    subFloor,
+    entryDepth,
+    returnDepth: Math.min(maxDepth, entryDepth + 1),
+  };
+
+  // Higher risk: add an extra elite guardian
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|branch_elite`));
+  const nonEntrance = floor.rooms.filter((r) => r.kind === 'standard');
+  if (nonEntrance.length > 0) {
+    const r = rng.pick(nonEntrance);
+    const sx = r.x + Math.floor(r.w / 2);
+    const sy = r.y + Math.floor(r.h / 2);
+    const cell = floor.tiles[sy * floor.width + sx];
+    if (cell && isPassable(cell.type)) {
+      const region = getRegionForDepth(effectiveDepth);
+      const table = region === 'sewers' ? ['gnoll', 'crab'] : region === 'prison' ? ['skeleton', 'prison_guard'] : region === 'caves' ? ['brute', 'shaman'] : ['dwarf_ghoul', 'dwarf_warlock'];
+      const elite = createEnemyFromTemplate(rng.pick(table) as EnemyKind, allocId(), sx, sy, difficulty);
+      applyEliteAffix(elite, rng.pick(ALL_ELITE_AFFIXES));
+      elite.name = `Undercroft ${elite.name}`;
+      floor.enemies.push(elite);
+    }
+  }
+
+  // Sub-floor 2 guarantees a relic pedestal near the exit
+  if (subFloor === 2) {
+    const exitRoom = floor.rooms.find((r) => floor.exit.x >= r.x && floor.exit.x < r.x + r.w && floor.exit.y >= r.y && floor.exit.y < r.y + r.h);
+    let rx = floor.exit.x;
+    let ry = floor.exit.y;
+    if (exitRoom) {
+      for (let y = exitRoom.y; y < exitRoom.y + exitRoom.h; y++) {
+        for (let x = exitRoom.x; x < exitRoom.x + exitRoom.w; x++) {
+          if (x === floor.exit.x && y === floor.exit.y) continue;
+          const t = floor.tiles[y * floor.width + x];
+          if (t && t.type === TileType.Floor) {
+            rx = x;
+            ry = y;
+            t.type = TileType.Pedestal;
+            break;
+          }
+        }
+        if (rx !== floor.exit.x || ry !== floor.exit.y) break;
+      }
+    }
+    floor.branch.relicPos = { x: rx, y: ry };
+    floor.branch.relicClaimed = false;
+  }
+
+  return floor;
 }
 
 /**
@@ -1874,12 +1951,14 @@ function generateStandardFloor(
       if (usedCoords.has(key)) continue;
       if (tiles[sp.y * width + sp.x].roomId <= 0) continue;
       usedCoords.add(key);
+      const isMirror = depth >= 6 && depth <= 18 && rng.chance(0.14);
       shrines.push({
         id: allocId(),
         x: sp.x,
         y: sp.y,
-        kind: rng.pick(['blood', 'greed', 'fate', 'omen'] as const),
+        kind: isMirror ? 'mirror' : rng.pick(['blood', 'greed', 'fate', 'omen'] as const),
         used: false,
+        isMimic: !isMirror && depth >= 3 && rng.chance(0.12),
       });
       break;
     }
@@ -2278,6 +2357,19 @@ function generateStandardFloor(
   }
   const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
+  // #25: Rare crate/pack mimic disguises on depth >= 3
+  const mimicDisguises: { x: number; y: number; kind: 'crate' | 'pack'; revealed?: boolean }[] = [];
+  if (depth >= 3 && rng.chance(modifier === 'treasure' ? 0.35 : 0.18)) {
+    const crates: { x: number; y: number }[] = [];
+    for (let i = 0; i < tiles.length; i++) {
+      if (tiles[i].type === TileType.Crate) crates.push({ x: i % width, y: (i / width) | 0 });
+    }
+    if (crates.length > 0) {
+      const chosen = rng.pick(crates);
+      mimicDisguises.push({ x: chosen.x, y: chosen.y, kind: 'crate' });
+    }
+  }
+
   const floor: DungeonFloor = {
     depth,
     region,
@@ -2308,6 +2400,7 @@ function generateStandardFloor(
     encounters: variety.encounters,
     rituals: variety.rituals,
     vignettes: vignette ? [vignette] : [],
+    mimicDisguises,
     seed: 0,
   };
   return floor;
@@ -2478,6 +2571,93 @@ function addPerilousStairs(floor: DungeonFloor, floorSeed: number, maxDepth: num
   const at = prng.pick(spots);
   floor.tiles[at.y * floor.width + at.x].type = TileType.StairsDown;
   floor.perilousStairs = at;
+}
+
+/** Both the valve and the inscription must be reachable before opening any gates or finding any secrets. */
+function placeLinkedFeatures(floor: DungeonFloor): void {
+  const p = floor.puzzles?.find((p) => p.kind === 'lever');
+  const { tiles, width, height, entrance } = floor;
+  const hasSecret = tiles.some((t) => t.type === TileType.DoorSecret);
+  if (!p && !hasSecret) return;
+  const index = ({ x, y }: { x: number; y: number }) => y * width + x;
+  const blocked = new Set<number>();
+  for (let i = 0; i < tiles.length; i++) {
+    if (!isPassable(tiles[i].type) || tiles[i].type === TileType.Lava) blocked.add(i);
+  }
+  if (floor.explorer) blocked.add(index(floor.explorer));
+  for (const b of floor.barrels ?? []) if (b.intact) blocked.add(index(b));
+  const outside = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, false, blocked).map(index));
+  if (p?.kind === 'lever' && outside.has(index(floor.exit))) placeSluice(floor, p, outside, blocked);
+  if (hasSecret) placeInscription(floor, outside);
+}
+
+/** #32. Keep the original chest, loot and gate. If the link won't fit, leave the ordinary lever as generated. */
+function placeSluice(floor: DungeonFloor, p: Extract<PuzzleData, { kind: 'lever' | 'sluice' }>, outside: Set<number>, blocked: Set<number>): void {
+  const { tiles, rooms, width, height } = floor;
+  const vault = rooms[p.roomId];
+  // roomOpenings ignores the closed gate itself. A second opening could bypass it.
+  if (roomOpenings(floor, vault).length) return;
+  const reward = roomCenter(vault);
+  const inside = collectReachable(tiles, width, height, reward.x, reward.y, false, blocked);
+  if (!inside.some(({ x, y }) => Math.abs(x - p.gateX) + Math.abs(y - p.gateY) === 1)) return;
+
+  const gate = p.gateY * width + p.gateX;
+  // A barrel, a brazier or a secret door can disappear. Trace the carved passage to every chamber it
+  // borders, even behind obstacles, so clearing the passage never makes the valve just one room away.
+  const adjacent = new Set<number>();
+  const passage = new Set([gate]);
+  for (const i of passage) {
+    for (const { dx, dy } of DIRS_4) {
+      const n = i + dy * width + dx;
+      const t = tiles[n];
+      if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+      if (t.roomId >= 0) adjacent.add(t.roomId);
+      else passage.add(n);
+    }
+  }
+
+  // Count chambers along routes the hero can actually walk. Entering a different room costs one.
+  // Moving within a room or through merging corridors costs zero. Stop after the second room.
+  const distance = new Uint8Array(tiles.length).fill(3);
+  distance[gate] = 0;
+  const layers: number[][] = [[gate], [], []];
+  for (let d = 0; d <= 2; d++) {
+    for (const i of layers[d]) {
+      if (distance[i] !== d) continue;
+      const from = tiles[i].roomId;
+      for (const { dx, dy } of DIRS_4) {
+        const n = i + dy * width + dx;
+        if (!outside.has(n)) continue;
+        const to = tiles[n].roomId;
+        const cost = d + Number(to >= 0 && to !== from);
+        if (cost >= distance[n]) continue;
+        distance[n] = cost;
+        layers[cost].push(n);
+      }
+    }
+  }
+  const busy = occupiedTiles(floor);
+  const spots = layers[2].filter((i) => {
+    const t = tiles[i], r = rooms[t.roomId];
+    if (distance[i] !== 2 || !r || adjacent.has(r.id) || busy.has(i) || t.type !== TileType.Floor) return false;
+    if (r.template || r.story || r.landmark || !['standard', 'garden', 'library', 'alchemy', 'exit'].includes(r.kind)) return false;
+    // Keep the valve off thresholds and give its map marker space beside the stairs.
+    if (DIRS_8_LOCAL.some(([dx, dy]) => tiles[i + dy * width + dx].type === TileType.StairsDown)) return false;
+    return DIRS_4.every(({ dx, dy }) => tiles[i + dy * width + dx].roomId === r.id);
+  });
+  if (!spots.length) return;
+  const at = new SeededRNG(`${floor.seed}|sluice`).pick(spots);
+  tiles[p.leverY * width + p.leverX].type = TileType.Floor;
+  p.kind = 'sluice';
+  p.leverX = at % width;
+  p.leverY = Math.floor(at / width);
+  tiles[at].type = TileType.LeverOff;
+  for (const t of tiles) {
+    if (t.roomId === vault.id && t.type === TileType.Floor) {
+      t.type = TileType.Water;
+      t.waterDepth = 2;
+    }
+  }
 }
 
 function collectReachable(
@@ -2768,10 +2948,10 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       localDepth === 1
         ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
         : localDepth === 2
-          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
+          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }, { item: 'scavenger', weight: 1 }]
           : localDepth === 3
-            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }]
-            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }],
+            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }]
+            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }],
     prison: [
       { item: 'skeleton', weight: 5 },
       { item: 'thief', weight: 4 },
@@ -2780,6 +2960,9 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
       { item: 'bell_ringer', weight: localDepth >= 2 ? 2 : 0 },
+      { item: 'clockwork_repairer', weight: localDepth >= 2 ? 2 : 0 },
+      { item: 'necromancer', weight: localDepth >= 3 ? 2 : 0 },
+      { item: 'scavenger', weight: 1 },
     ],
     caves: [
       { item: 'bat', weight: 5 },
@@ -2788,6 +2971,8 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
       { item: 'shard_caller', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'chain_binder', weight: 1 },
+      { item: 'clockwork_repairer', weight: localDepth >= 2 ? 1 : 0 },
+      { item: 'scavenger', weight: 1 },
     ],
     metropolis: [
       { item: 'dwarf_ghoul', weight: 5 },
@@ -2796,6 +2981,8 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'gilded_chaplain', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'gaol_bulwark', weight: 1 },
+      { item: 'necromancer', weight: localDepth >= 2 ? 2 : 0 },
+      { item: 'clockwork_repairer', weight: 1 },
     ],
     halls: [
       { item: 'succubus', weight: 4 },
@@ -2806,6 +2993,7 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'brimstone_warden', weight: localDepth >= 2 ? 2 : 1 },
       { item: 'burning_fist', weight: localDepth >= 3 ? 2 : 0 },
+      { item: 'cultist_acolyte', weight: 1 },
       // rare deeper variants of earlier roles (scaled up below)
       { item: 'gaol_bulwark', weight: 1 },
       { item: 'gilded_chaplain', weight: 1 },

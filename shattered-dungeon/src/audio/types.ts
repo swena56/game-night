@@ -19,6 +19,10 @@ export type WeaponCategory =
 
 export type WeaponWeight = 'light' | 'medium' | 'heavy';
 
+export type ArmorWeight = 'light' | 'medium' | 'heavy';
+
+export type FootSurface = 'stone' | 'water' | 'grass' | 'metal' | 'wood' | 'gravel' | 'grate' | 'marble';
+
 export type DamageType = 'slashing' | 'piercing' | 'crushing' | 'ranged' | 'magic';
 
 /** Physical target material for material-aware impact synthesis. */
@@ -62,6 +66,27 @@ export type MagicElement =
   | 'earth';
 
 export type DungeonBiome = 'small_stone' | 'large_chamber' | 'cavern' | 'lava';
+
+export type RoomAcousticZone = 'gaol_corridor' | 'standard_room' | 'grand_hall' | 'cistern' | 'cavern' | 'lava';
+
+export type CombatIntensityTier = 'ambient' | 'skirmish' | 'elite' | 'boss';
+
+export type EnemyWindupKind =
+  | 'charge'
+  | 'slam'
+  | 'leap'
+  | 'spell'
+  | 'breath'
+  | 'snipe'
+  | 'spin'
+  | 'summon'
+  | 'generic';
+
+export type LootRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+
+export type NpcArchetype = 'merchant' | 'explorer' | 'shrine_spirit';
+
+export type AccessibilityCueKind = 'door' | 'stairs_down' | 'stairs_up' | 'hazard' | 'trap' | 'lava' | 'exit';
 
 export type AudioBusId =
   | 'playerCombat'
@@ -126,6 +151,10 @@ export interface CombatSoundOptions {
   layers?: Partial<CombatLayerMask>;
   /** Target enemy kind (used for killing blow death vocalization). */
   defenderKind?: string;
+  /** Defender or wearer armor weight for material-aware clash & foley. */
+  armorWeight?: ArmorWeight;
+  /** Tile surface under the clash for room/floor resonance. */
+  surface?: FootSurface;
 }
 
 export interface AudioDiagnostics {
@@ -135,6 +164,7 @@ export interface AudioDiagnostics {
   peakDb: number;
   clipCount: number;
   biome: DungeonBiome;
+  acousticZone?: RoomAcousticZone;
   region: RegionId;
   muted: boolean;
 }

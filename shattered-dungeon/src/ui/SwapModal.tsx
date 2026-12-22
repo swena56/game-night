@@ -39,11 +39,53 @@ export interface SwapModalProps {
   engine: GameEngine;
   /** The finds on offer (unfittedHere, minus what the player just left here themselves). */
   finds: Item[];
-  /** Take the ground item, leave the carried one on the floor (coop command or local engine call). */
-  onSwap: (groundItemId: string, dropItemId: string) => void;
+  /** Take the ground item, leave or salvage the carried one (coop command or local engine call). */
+  onSwap: (groundItemId: string, dropItemId: string, mode?: 'drop' | 'salvage') => void;
+  /** Use a carried item directly from the backpack-full modal (drink, eat, read, refuel, activate). */
+  onUseCarried?: (itemId: string) => void;
+  /** Equip a carried weapon, armor, or ring directly from the modal. */
+  onEquipCarried?: (itemId: string) => void;
+  /** Activate shadow-veil cloak directly from the modal. */
+  onActivateCloak?: () => void;
+  /** Use a consumable ground item directly off the floor without picking it up. */
+  onUseGround?: (groundItemId: string) => void;
+  /** Pick up the ground item once a backpack slot has been freed. */
+  onTakeGround?: (groundItemId: string) => void;
   onClose: () => void;
   /** Open the full backpack instead (for marking, salvaging, using things). */
   onOpenBag?: () => void;
+}
+
+type CarriedAction = { label: string; kind: 'use' | 'equip' | 'cloak' };
+
+function carriedAction(it: Item): CarriedAction | null {
+  if (it.category === 'weapon' || it.category === 'armor' || it.category === 'ring') {
+    return { label: 'Equip', kind: 'equip' };
+  }
+  if (it.templateId === 'cloak_of_shadows') {
+    return (it.charges ?? 0) > 0 ? { label: 'Cloak', kind: 'cloak' } : null;
+  }
+  if (it.templateId === 'artifact_hourglass' || it.templateId === 'artifact_horn' || it.templateId === 'artifact_bell') {
+    return (it.charges ?? 0) > 0 ? { label: 'Use', kind: 'use' } : null;
+  }
+  if (it.category === 'potion') return { label: 'Drink', kind: 'use' };
+  if (it.category === 'food') return { label: 'Eat', kind: 'use' };
+  if (it.category === 'fuel') return { label: 'Refuel', kind: 'use' };
+  if (it.category === 'scroll' && it.templateId !== 'scroll_upgrade' && it.templateId !== 'scroll_identify') {
+    return { label: it.templateId.startsWith('stone_') ? 'Use' : 'Read', kind: 'use' };
+  }
+  return null;
+}
+
+function groundActionLabel(it: Item): string | null {
+  if (it.category === 'potion') return 'Drink';
+  if (it.category === 'food') return 'Eat';
+  if (it.category === 'fuel') return 'Refuel';
+  if (it.category === 'seed') return 'Use';
+  if (it.category === 'scroll' && it.templateId !== 'scroll_upgrade' && it.templateId !== 'scroll_identify') {
+    return it.templateId.startsWith('stone_') ? 'Use' : 'Read';
+  }
+  return null;
 }
 
 function statLine(engine: GameEngine, it: Item): string {
@@ -72,7 +114,18 @@ const DeltaChip: React.FC<{ d: SwapDelta }> = ({ d }) => {
   );
 };
 
-export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onClose, onOpenBag }) => {
+export const SwapModal: React.FC<SwapModalProps> = ({
+  engine,
+  finds,
+  onSwap,
+  onUseCarried,
+  onEquipCarried,
+  onActivateCloak,
+  onUseGround,
+  onTakeGround,
+  onClose,
+  onOpenBag,
+}) => {
   const hero = engine.state.hero;
   const [foundId, setFoundId] = useState<string | null>(finds[0]?.id ?? null);
   const found = finds.find((f) => f.id === foundId) ?? finds[0];
@@ -106,15 +159,18 @@ export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onC
   }
   const picked = all.find((c) => c.item.id === pickId) ?? null;
   const preview = found && picked ? previewSwap(hero, engine.getFloor(), found.id, picked.item.id) : null;
+  const salvagePreview = found && picked ? previewSwap(hero, engine.getFloor(), found.id, picked.item.id, 'salvage') : null;
 
   if (!found) return null;
   const foundEval = hasRarity(found) ? evaluateItem(hero, found, ctx) : null;
   const known = engine.isItemIdentified(found);
   const name = (it: Item) => engine.getDisplayName(it);
 
-  const confirm = () => {
-    if (!picked || !preview?.ok) return;
-    onSwap(found.id, picked.item.id);
+  const confirm = (mode: 'drop' | 'salvage' = 'drop') => {
+    if (!picked) return;
+    const pv = mode === 'salvage' ? salvagePreview : preview;
+    if (!pv?.ok) return;
+    onSwap(found.id, picked.item.id, mode);
     setPickId(null);
   };
 
@@ -122,8 +178,17 @@ export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onC
     const it = c.item;
     const sel = pickId === it.id;
     const v = c.verdict;
+    const act = carriedAction(it);
+    const runAction =
+      act?.kind === 'use' && onUseCarried
+        ? () => onUseCarried(it.id)
+        : act?.kind === 'equip' && onEquipCarried
+          ? () => onEquipCarried(it.id)
+          : act?.kind === 'cloak' && onActivateCloak
+            ? () => onActivateCloak()
+            : null;
     return (
-      <li key={it.id}>
+      <li key={it.id} className="spd-swap-li">
         <button
           className={`spd-swap-row ${sel ? 'selected' : ''} ${c.blocked ? 'blocked' : ''}`}
           style={rarityStyle(it)}
@@ -153,9 +218,23 @@ export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onC
             {v !== 'none' && <VerdictTag verdict={v} compact />}
           </span>
         </button>
+        {act && runAction && (
+          <button
+            type="button"
+            className="spd-btn spd-swap-use-btn"
+            data-testid={`swap-use-${it.id}`}
+            aria-label={`${act.label} ${name(it)}`}
+            onClick={runAction}
+          >
+            {act.label}
+          </button>
+        )}
       </li>
     );
   };
+
+  const fitsNow = canFit(hero, found);
+  const groundUseLabel = groundActionLabel(found);
 
   return (
     <div className="spd-modal-backdrop spd-swap-backdrop" onClick={onClose} data-testid="swap-modal">
@@ -190,6 +269,17 @@ export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onC
             <AffixList item={found} known={known} />
             <p className="spd-swap-desc">{known ? found.description : 'Unidentified: use it or read a Scroll of Identify to learn what it is.'}</p>
           </div>
+          {groundUseLabel && onUseGround && (
+            <button
+              type="button"
+              className="spd-btn spd-swap-ground-use"
+              data-testid="swap-use-ground"
+              aria-label={`${groundUseLabel} ${name(found)} from floor`}
+              onClick={() => onUseGround(found.id)}
+            >
+              {groundUseLabel}
+            </button>
+          )}
         </div>
 
         <div className="spd-swap-tools">
@@ -219,7 +309,12 @@ export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onC
         </ul>
 
         <div className="spd-swap-preview" aria-live="polite">
-          {picked && preview ? (
+          {fitsNow && onTakeGround ? (
+            <span className="spd-swap-preview-text">
+              Room in backpack! Take <b className="spd-rar-name" style={rarityStyle(found)}>{name(found)}</b>
+              <span className="spd-hint-line"> · {slotsUsed(hero.inventory)}/{packCapacity(hero)} slots</span>
+            </span>
+          ) : picked && preview ? (
             preview.ok ? (
               <span className="spd-swap-preview-text">
                 Take <b className="spd-rar-name" style={rarityStyle(found)}>{name(found)}</b> · leave <b className="spd-rar-name" style={rarityStyle(picked.item)}>{name(picked.item)}{picked.item.quantity > 1 ? ` ×${picked.item.quantity}` : ''}</b> on the floor
@@ -236,7 +331,18 @@ export const SwapModal: React.FC<SwapModalProps> = ({ engine, finds, onSwap, onC
           <div className="spd-swap-actions">
             {onOpenBag && <button className="spd-btn" onClick={onOpenBag}>Open bag</button>}
             <button className="spd-btn" onClick={onClose}>Cancel</button>
-            <button className="spd-btn spd-btn-accent" data-testid="swap-confirm" disabled={!preview?.ok} onClick={confirm}>Swap</button>
+            {fitsNow && onTakeGround ? (
+              <button className="spd-btn spd-btn-accent" data-testid="swap-take" onClick={() => onTakeGround(found.id)}>Take</button>
+            ) : (
+              <>
+                {salvagePreview?.ok && salvagePreview.gold > 0 && (
+                  <button className="spd-btn" data-testid="swap-salvage" onClick={() => confirm('salvage')} title={`Salvage ${name(picked!.item)} for ${salvagePreview.gold}g`}>
+                    Salvage +{salvagePreview.gold}g
+                  </button>
+                )}
+                <button className="spd-btn spd-btn-accent" data-testid="swap-confirm" disabled={!preview?.ok} onClick={() => confirm('drop')}>Swap</button>
+              </>
+            )}
           </div>
         </div>
       </div>

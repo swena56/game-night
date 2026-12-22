@@ -287,6 +287,14 @@ function checkRitual(ctx: DelveCtx, roomId: number): void {
 export function afterHeroStep(ctx: DelveCtx): void {
   const { floor } = ctx;
   const heroes = ctx.heroes();
+  // #26: stepping onto a bone pile scatters/smashes it so necromancers cannot revive it
+  for (const h of heroes) {
+    const cell = floor.tiles[h.y * floor.width + h.x];
+    if (cell?.bonePile) {
+      cell.bonePile = undefined;
+      ctx.log('🦴 You scatter the bone pile underfoot.', 'info');
+    }
+  }
   for (const amb of floor.ambushes ?? []) {
     if (amb.sprung) continue;
     const group = floor.enemies.filter((e) => e.ambushRoom === amb.roomId && e.hp > 0);
@@ -512,6 +520,20 @@ export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { 
   const chest = floor.chests.find((c) => !c.opened && c.x === x && c.y === y);
   if (chest?.cursed) return { title: '☠️ Hexed Chest', detail: 'Black runes crawl over the lid. Rich loot inside, but opening it calls up a guardian and saps your strength.' };
   if (chest?.guardId) return { title: 'Guarded Sarcophagus', detail: 'Something sleeps beside it. Opening the lid will wake it.' };
+  const crateMimic = floor.mimicDisguises?.find((m) => m.x === x && m.y === y);
+  if (crateMimic) {
+    return {
+      title: crateMimic.revealed ? '⚠️ Disguised Mimic!' : 'Supply Crate',
+      detail: 'Look closely: the wooden slats are breathing softly and a faint drop of saliva glistens on the lid.',
+    };
+  }
+  const shrineMimic = floor.shrines?.find((s) => !s.used && s.isMimic && s.x === x && s.y === y);
+  if (shrineMimic) {
+    return {
+      title: 'Suspicious Altar',
+      detail: 'The stone altar pulses faintly like warm flesh. Approach with caution.',
+    };
+  }
   // world building: the landmark and the remains of what happened here (never loot: anything to take is an item)
   const lm = floor.landmark;
   if (lm && x >= lm.x && y >= lm.y && x < lm.x + lm.w && y < lm.y + lm.h && lm.rows[y - lm.y][x - lm.x] !== '.') {

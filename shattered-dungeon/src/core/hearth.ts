@@ -10,7 +10,7 @@
  *
  * This module is pure; storage lives in save/storage.ts (`spd_hearth_v1`).
  */
-import type { ChallengeId, HeroClass } from './types';
+import type { ChallengeId, HeroClass, SubclassId } from './types';
 
 export type UnlockKind = 'boon' | 'relic' | 'encounter' | 'kit';
 
@@ -45,15 +45,97 @@ export const HEARTH_UNLOCKS: readonly UnlockDef[] = [
 
 export const UNLOCK_BY_ID: ReadonlyMap<string, UnlockDef> = new Map(HEARTH_UNLOCKS.map((u) => [u.id, u]));
 
+/** #42: Alternate starting loadouts per class (weapon + item kit), unlocked via Hearth or milestones. */
+export interface AltLoadoutDef {
+  heroClass: HeroClass;
+  unlockId: string;
+  name: string;
+  desc: string;
+  milestoneDesc: string;
+  /** Alternate starting weapon template (or null to keep base weapon + extra spell/wand). */
+  weapon: string | null;
+  drop: string[];
+  add: { tpl: string; qty?: number }[];
+}
+
+export const ALT_LOADOUTS: Record<HeroClass, AltLoadoutDef> = {
+  warrior: {
+    heroClass: 'warrior',
+    unlockId: 'kit_warrior',
+    name: 'Vanguard: Skirmisher Loadout',
+    desc: 'Start with a Spear, stones, and a bola in place of the shortsword and healing potion.',
+    milestoneDesc: 'Reach Floor 5 or spend 40 Embers.',
+    weapon: 'spear',
+    drop: ['potion_healing'],
+    add: [{ tpl: 'throwing_stone', qty: 3 }, { tpl: 'throwing_bola', qty: 1 }],
+  },
+  mage: {
+    heroClass: 'mage',
+    unlockId: 'kit_mage',
+    name: 'Runecaster: Pyromancer Loadout',
+    desc: 'Start with a Wand of Fireblast and two oil flasks in place of the Liquid Flame.',
+    milestoneDesc: 'Defeat 1 boss or spend 40 Embers.',
+    weapon: null,
+    drop: ['potion_liquid_flame'],
+    add: [{ tpl: 'wand_fireblast', qty: 1 }, { tpl: 'oil_flask', qty: 2 }],
+  },
+  rogue: {
+    heroClass: 'rogue',
+    unlockId: 'kit_rogue',
+    name: 'Nightblade: Cutpurse Loadout',
+    desc: 'Start with a Dirk, caltrops, and a bola in place of the dagger and healing potion.',
+    milestoneDesc: 'Reach Floor 5 or spend 40 Embers.',
+    weapon: 'dirk',
+    drop: ['potion_healing'],
+    add: [{ tpl: 'caltrops', qty: 1 }, { tpl: 'throwing_bola', qty: 1 }],
+  },
+  huntress: {
+    heroClass: 'huntress',
+    unlockId: 'kit_huntress',
+    name: 'Thornstalker: Trapper Loadout',
+    desc: 'Start with Sai, caltrops, and stones in place of studded gloves and seeds.',
+    milestoneDesc: 'Defeat 1 boss or spend 40 Embers.',
+    weapon: 'sai',
+    drop: ['seed_sungrass', 'seed_earthroot'],
+    add: [{ tpl: 'caltrops', qty: 1 }, { tpl: 'throwing_stone', qty: 3 }],
+  },
+  duelist: {
+    heroClass: 'duelist',
+    unlockId: 'kit_duelist',
+    name: 'Bladedancer: Cleaver Loadout',
+    desc: 'Start with a Hand Axe and a mapping scroll in place of the rapier and healing potion.',
+    milestoneDesc: 'Reach Floor 5 or spend 40 Embers.',
+    weapon: 'hand_axe',
+    drop: ['potion_healing'],
+    add: [{ tpl: 'scroll_magic_mapping', qty: 1 }],
+  },
+  cleric: {
+    heroClass: 'cleric',
+    unlockId: 'kit_cleric',
+    name: 'Lampbearer: Pilgrim Loadout',
+    desc: 'Start with a Mace, two rations, and oil in place of the cudgel and healing potion.',
+    milestoneDesc: 'Defeat 1 boss or spend 40 Embers.',
+    weapon: 'mace',
+    drop: ['potion_healing'],
+    add: [{ tpl: 'ration', qty: 2 }, { tpl: 'oil_flask', qty: 1 }],
+  },
+};
+
 /** The alternate starting kits: one starting item swapped for these (a sidegrade, not more stuff). */
 export const ALT_KITS: Record<HeroClass, { drop: string[]; add: { tpl: string; qty?: number }[] }> = {
-  warrior: { drop: ['potion_healing'], add: [{ tpl: 'throwing_stone', qty: 3 }, { tpl: 'throwing_bola', qty: 1 }] },
-  mage: { drop: ['potion_liquid_flame'], add: [{ tpl: 'oil_flask', qty: 2 }] },
-  rogue: { drop: ['potion_healing'], add: [{ tpl: 'caltrops', qty: 1 }, { tpl: 'throwing_bola', qty: 1 }] },
-  huntress: { drop: ['seed_sungrass', 'seed_earthroot'], add: [{ tpl: 'caltrops', qty: 1 }, { tpl: 'throwing_stone', qty: 3 }] },
-  duelist: { drop: ['potion_healing'], add: [{ tpl: 'scroll_magic_mapping', qty: 1 }] },
-  cleric: { drop: ['potion_healing'], add: [{ tpl: 'ration', qty: 2 }, { tpl: 'oil_flask', qty: 1 }] },
+  warrior: { drop: ALT_LOADOUTS.warrior.drop, add: ALT_LOADOUTS.warrior.add },
+  mage: { drop: ALT_LOADOUTS.mage.drop, add: ALT_LOADOUTS.mage.add },
+  rogue: { drop: ALT_LOADOUTS.rogue.drop, add: ALT_LOADOUTS.rogue.add },
+  huntress: { drop: ALT_LOADOUTS.huntress.drop, add: ALT_LOADOUTS.huntress.add },
+  duelist: { drop: ALT_LOADOUTS.duelist.drop, add: ALT_LOADOUTS.duelist.add },
+  cleric: { drop: ALT_LOADOUTS.cleric.drop, add: ALT_LOADOUTS.cleric.add },
 };
+
+/** #42: Starting weapon template for a class, honoring the alternate loadout when selected. */
+export function startWeapon(baseWeapon: string, heroClass: HeroClass, alt: boolean): string {
+  if (!alt) return baseWeapon;
+  return ALT_LOADOUTS[heroClass]?.weapon ?? baseWeapon;
+}
 
 /** The starting kit for a class, with the alternate kit's swap made when it is chosen. */
 export function startKit(base: readonly { tpl: string; qty?: number }[], heroClass: HeroClass, alt: boolean): { tpl: string; qty?: number }[] {
@@ -62,6 +144,66 @@ export function startKit(base: readonly { tpl: string; qty?: number }[], heroCla
   return [...base.filter((e) => !k.drop.includes(e.tpl)), ...k.add];
 }
 
+/** #42: Unlock alternate loadouts automatically when Hearth milestones are met. */
+export function applyHearthMilestones(save: HearthSave, stats: { deepest: number; bossesFelled: number; victory?: boolean; heroClass?: HeroClass }): HearthSave {
+  const unlocked = new Set(save.unlocked);
+  if (stats.deepest >= 5) {
+    unlocked.add('kit_warrior');
+    unlocked.add('kit_rogue');
+    unlocked.add('kit_duelist');
+  }
+  if (stats.bossesFelled >= 1) {
+    unlocked.add('kit_mage');
+    unlocked.add('kit_huntress');
+    unlocked.add('kit_cleric');
+  }
+  if (stats.victory && stats.heroClass) {
+    unlocked.add(ALT_LOADOUTS[stats.heroClass].unlockId);
+  }
+  if (unlocked.size === save.unlocked.length) return save;
+  return { ...save, unlocked: [...unlocked] };
+}
+
+/** #47: Physical trophies for defeated bosses in the Hearth trophy room. */
+export interface TrophyDef {
+  id: string;
+  bossKind: string;
+  name: string;
+  icon: string;
+  pedestal: string;
+  lore: string;
+}
+
+export const TROPHY_DEFS: readonly TrophyDef[] = [
+  { id: 'trophy_mire', bossKind: 'mire_sovereign', name: 'Crown of Silt', icon: '🟢', pedestal: 'Cistern Pedestal', lore: 'Dredged from the Mire Sovereign’s flooded throne.' },
+  { id: 'trophy_vex', bossKind: 'vex_phantom', name: 'Shattered Shackles', icon: '⛓️', pedestal: 'Gaol Pedestal', lore: 'Vex’s phantom chains, bound in cold iron.' },
+  { id: 'trophy_colossus', bossKind: 'ironclad_colossus', name: 'Dynamo Core', icon: '💎', pedestal: 'Forge Pedestal', lore: 'A humming crystal heart pried from the Ironclad Colossus.' },
+  { id: 'trophy_auric', bossKind: 'sovereign_auric', name: 'Gilded Signet', icon: '👑', pedestal: 'Court Pedestal', lore: 'Sovereign Auric’s heavy seal, still warm with ember-gold.' },
+  { id: 'trophy_vaelor', bossKind: 'vaelor', name: 'Horn of the Eclipse', icon: '👁️', pedestal: 'Abyssal Pedestal', lore: 'A splinter of Vaelor’s crown, quenched in dawnlight.' },
+  { id: 'trophy_ascender', bossKind: 'ascender', name: 'Sunlit Lantern', icon: '🌟', pedestal: 'Hearth Mantle', lore: 'Carried back to the surface with the Crown of the Shattered Heart.' },
+];
+
+export const TROPHY_BY_BOSS: ReadonlyMap<string, TrophyDef> = new Map(TROPHY_DEFS.map((t) => [t.bossKind, t]));
+
+/** #47: A plaque recording a victorious build in the Hearth. */
+export interface RunMemorial {
+  id: string;
+  date: string;
+  heroName: string;
+  heroClass: HeroClass;
+  subclass: SubclassId;
+  level: number;
+  deepest: number;
+  turns: number;
+  score: number;
+  weaponName?: string;
+  armorName?: string;
+  relics: string[];
+  mutators?: string[];
+}
+
+export const MAX_MEMORIALS = 20;
+
 export interface HearthSave {
   embers: number;
   /** Embers ever earned (for the recap and the title line). */
@@ -69,10 +211,46 @@ export interface HearthSave {
   unlocked: string[];
   /** Classes the player has set to start with their alternate kit. */
   altKits?: string[];
+  /** #47: Unlocked boss trophy ids. */
+  trophies?: string[];
+  /** #47: Plaques recording victorious builds. */
+  memorials?: RunMemorial[];
+  /** #48: Weapon family mastery feat kill counts. */
+  weaponMastery?: Record<string, number>;
 }
 
 export function emptyHearth(): HearthSave {
-  return { embers: 0, earned: 0, unlocked: [] };
+  return { embers: 0, earned: 0, unlocked: [], trophies: [], memorials: [], weaponMastery: {} };
+}
+
+/** #47: Record a defeated boss (by bossKind or trophy id) into the Hearth trophy room. */
+export function recordTrophy(save: HearthSave, bossOrTrophyId: string): HearthSave {
+  const def = TROPHY_BY_BOSS.get(bossOrTrophyId) ?? TROPHY_DEFS.find((t) => t.id === bossOrTrophyId);
+  if (!def) return save;
+  const cur = save.trophies ?? [];
+  if (cur.includes(def.id)) return save;
+  return { ...save, trophies: [...cur, def.id] };
+}
+
+/** #47: Record a victorious run memorial plaque, keeping the top MAX_MEMORIALS by score. */
+export function recordMemorial(save: HearthSave, memorial: RunMemorial): HearthSave {
+  const existing = (save.memorials ?? []).filter((m) => m.id !== memorial.id);
+  const next = [memorial, ...existing].sort((a, b) => b.score - a.score || a.turns - b.turns).slice(0, MAX_MEMORIALS);
+  return { ...save, memorials: next };
+}
+
+/** #47: Read the Hearth trophy room state for UI/inspection. */
+export function hearthTrophyRoom(save: HearthSave | null | undefined): {
+  unlockedTrophies: TrophyDef[];
+  lockedTrophies: TrophyDef[];
+  memorials: RunMemorial[];
+} {
+  const owned = new Set(save?.trophies ?? []);
+  return {
+    unlockedTrophies: TROPHY_DEFS.filter((t) => owned.has(t.id)),
+    lockedTrophies: TROPHY_DEFS.filter((t) => !owned.has(t.id)),
+    memorials: [...(save?.memorials ?? [])],
+  };
 }
 
 /** Omen payout: each challenge (Omen) taken adds this share to the run's embers. */

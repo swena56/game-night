@@ -2,7 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { Server } from 'socket.io';
 import type { HeroClass } from '../src/core/types';
-import type { CoopRoomSettings, PingKind, PlayerCommand } from '../src/core/coopTypes';
+import { VALID_PING_KINDS, type CoopRoomSettings, type PingKind, type PlayerCommand } from '../src/core/coopTypes';
 import { CoopRoomManager, isValidCommand, type ManagedRoom } from './roomManager';
 import type { ServerStatePacket } from '../src/core/coopTypes';
 import { MODE_META } from '../src/core/competitive';
@@ -348,6 +348,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
           expectedDepth?: number;
           expectedTurnMode?: 'combat' | 'exploration';
           actionId?: string;
+          asHeroId?: string;
         },
         cb?: (res: unknown) => void
       ) => {
@@ -366,6 +367,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
             expectedDepth: Number.isInteger(payload.expectedDepth) ? payload.expectedDepth : undefined,
             expectedTurnMode: payload.expectedTurnMode === 'combat' || payload.expectedTurnMode === 'exploration' ? payload.expectedTurnMode : undefined,
             actionId: typeof payload.actionId === 'string' && payload.actionId.length <= 64 ? payload.actionId : undefined,
+            asHeroId: typeof payload.asHeroId === 'string' && payload.asHeroId.length <= 64 ? payload.asHeroId : undefined,
           });
           if (res.ok && res.packet) {
             sendState(room, res.packet);
@@ -408,10 +410,22 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       if (typeof cb === 'function') cb(healthReport(manager, metrics));
     });
 
+    socket.on('takeover_hero', (payload: { targetHeroId?: string | null } = {}, cb?: (res: unknown) => void) => {
+      const reply = typeof cb === 'function' ? cb : () => {};
+      const meta = socketRoom.get(socket.id);
+      if (!meta) return reply({ ok: false, error: 'Not in a room.' });
+      const room = manager.getRoom(meta.code);
+      if (!room) return reply({ ok: false, error: 'Room not found.' });
+      const targetHeroId = typeof payload?.targetHeroId === 'string' ? payload.targetHeroId : null;
+      const res = manager.takeoverDisconnectedHero(room, meta.playerId, targetHeroId);
+      if (res.ok && res.packet) sendState(room, res.packet);
+      reply({ ok: res.ok, error: res.error });
+    });
+
     socket.on('ping_map', (payload: { kind: PingKind; x: number; y: number }) => {
       const meta = socketRoom.get(socket.id);
       if (!meta || !allow(socket.id, 'ping')) return;
-      if (!payload || typeof payload.kind !== 'string' || !Number.isInteger(payload.x) || !Number.isInteger(payload.y)) return;
+      if (!payload || !VALID_PING_KINDS.includes(payload.kind) || !Number.isInteger(payload.x) || !Number.isInteger(payload.y)) return;
       const room = manager.getRoom(meta.code);
       if (!room) return;
       const revBefore = room.engine?.state.stateRevision;

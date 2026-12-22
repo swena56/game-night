@@ -4,7 +4,8 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { iconize } from './IconText';
-import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind } from '../core/coopTypes';
+import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind, PingKind } from '../core/coopTypes';
+import { PING_INTENTS, VALID_PING_KINDS } from '../core/coopTypes';
 import {
   computeAwards,
   emptyContribution,
@@ -264,6 +265,84 @@ export const CoopExpeditionSummary: React.FC<{ state: CoopGameState }> = ({ stat
           </tbody>
         </table>
       </details>
+    </div>
+  );
+};
+
+/** #83: Quick radial ping wheel with tactical intent icons ("Stack here", "Pull back", "Need oil", "Chest/Trap", etc.). */
+export const TacticalPingWheel: React.FC<{
+  activeKind: PingKind | null;
+  onSelect: (kind: PingKind) => void;
+}> = ({ activeKind, onSelect }) => (
+  <div className="spd-ping-wheel" role="group" aria-label="Tactical map pings" data-testid="tactical-ping-wheel">
+    {VALID_PING_KINDS.map((kind) => {
+      const meta = PING_INTENTS[kind];
+      return (
+        <button
+          key={kind}
+          type="button"
+          className={`spd-btn spd-ping-wheel-btn${activeKind === kind ? ' spd-btn-accent' : ''}`}
+          title={meta.label}
+          aria-pressed={activeKind === kind}
+          onClick={() => onSelect(kind)}
+        >
+          <span aria-hidden="true">{meta.icon}</span>
+          <span>{meta.shortLabel}</span>
+        </button>
+      );
+    })}
+  </div>
+);
+
+/** #88: Combat turn-timer state with gentle pulse in the final 5 seconds. */
+export function getCombatTimerState(
+  state: Pick<CoopGameState, 'turnMode' | 'combatDeadline'>,
+  now = Date.now()
+): { active: boolean; remainingSec: number; urgent: boolean } {
+  if (state.turnMode !== 'combat' || state.combatDeadline === null) {
+    return { active: false, remainingSec: 0, urgent: false };
+  }
+  const remainingSec = Math.max(0, Math.ceil((state.combatDeadline - now) / 1000));
+  return { active: true, remainingSec, urgent: remainingSec > 0 && remainingSec <= 5 };
+}
+
+/** #88: Avatar ring status for party members during combat rounds. */
+export function getHeroReadinessRing(
+  state: Pick<CoopGameState, 'turnMode' | 'heroes' | 'eligibleHeroIds' | 'intents'>,
+  heroId: string
+): 'locked' | 'pending' | 'recovering' | 'down' {
+  const h = state.heroes[heroId];
+  if (!h || h.dead || h.downed || h.eliminated) return 'down';
+  if (state.turnMode !== 'combat') return 'pending';
+  if (state.eligibleHeroIds && !state.eligibleHeroIds.includes(heroId)) return 'recovering';
+  return state.intents[heroId]?.confirmed ? 'locked' : 'pending';
+}
+
+/** #88: Subtle avatar rings around party members who locked in combat intent + final-5s pulse. */
+export const PartyReadinessRings: React.FC<{ state: CoopGameState; now?: number }> = ({ state, now }) => {
+  const timer = getCombatTimerState(state, now);
+  return (
+    <div className={`spd-readiness-bar${timer.urgent ? ' spd-timer-urgent' : ''}`} data-testid="party-readiness-rings">
+      {state.heroOrder.map((id) => {
+        const h = state.heroes[id];
+        if (!h) return null;
+        const ring = getHeroReadinessRing(state, id);
+        return (
+          <span
+            key={id}
+            className={`spd-avatar-ring spd-ring-${ring}`}
+            style={{ borderColor: ring === 'locked' ? '#4ade80' : h.color }}
+            title={`${h.playerName}: ${ring}`}
+          >
+            {h.playerName.slice(0, 2)}
+          </span>
+        );
+      })}
+      {timer.active && (
+        <span className={`spd-turn-countdown${timer.urgent ? ' urgent' : ''}`} data-testid="combat-timer-pill">
+          ⏳ {timer.remainingSec}s
+        </span>
+      )}
     </div>
   );
 };

@@ -10,6 +10,8 @@ import { bulkProtection, leastUseful, sellRefusal, slotsUsed, unitSalePrice } fr
 import type { StatDelta } from '../core/itemEval';
 import { hasRarity, RARITY_DEFS } from '../core/itemRarity';
 import { buyRefusal } from '../core/merchant';
+import { DUST_REROLL_COST, SCRAP_REINFORCE_CAP, SCRAP_REINFORCE_COST } from '../core/crafting';
+import { GAMBLE_TIERS, type GambleTier } from '../core/gambling';
 import { ENCHANT_TEXT, isGlyph, SERVICE_META, type ServiceTarget } from '../core/merchantServices';
 import { merchantOf } from '../core/merchantStock';
 import type { Item, ShopItem } from '../core/types';
@@ -252,7 +254,13 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
               )}
             </>
           ) : (
-            <span>Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}{def.tradeText ? ` · pays extra for ${def.tradeText}` : ''}</span>
+            <span>
+            Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}
+            {def.tradeText ? ` · pays extra for ${def.tradeText}` : ''}
+            {!onCoopCommand && engine.getMerchantReputation().discountPct > 0
+              ? ` · 🤝 Loyalty -${engine.getMerchantReputation().discountPct}%`
+              : ''}
+          </span>
           )}
         </div>
 
@@ -279,6 +287,34 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 </button>
                 {haggled === 'none' && <span className="spd-hint-line">One try. {Math.round(ECONOMY.buy.haggleChance * 100)}%: everything here 20% cheaper. Otherwise 10% dearer.</span>}
               </div>
+            )}
+            {!onCoopCommand && (
+              <section className="spd-mk-service" style={{ marginTop: 12 }}>
+                <header className="spd-mk-service-head">
+                  <span>🎲 <b>Shady Curio Chest</b></span>
+                </header>
+                <p className="spd-hint-line">Wager surplus gold for high-tier gear or a Mythic Awakening Spark.</p>
+                <div className="spd-mk-targets" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {(Object.keys(GAMBLE_TIERS) as GambleTier[]).map((tKey) => {
+                    const gDef = GAMBLE_TIERS[tKey];
+                    return (
+                      <button
+                        key={tKey}
+                        className="spd-btn"
+                        disabled={gold < gDef.cost}
+                        title={gDef.description}
+                        onClick={() => {
+                          const r = engine.gambleCurioChest(tKey);
+                          setNote(r.ok && r.item ? { text: r.isSpark ? `Jackpot! Won ${name(r.item)}!` : `Won ${name(r.item)}.`, tone: 'good' } : { text: r.reason ?? 'Could not wager.', tone: 'bad' });
+                          onRefresh();
+                        }}
+                      >
+                        {gDef.name} · {gDef.cost}g
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             )}
           </>
         )}
@@ -347,6 +383,48 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 </section>
               );
             })}
+            {!onCoopCommand && (
+              <section className="spd-mk-service">
+                <header className="spd-mk-service-head">
+                  <span>🛠️ <b>Salvage Anvil</b></span>
+                  <span className="spd-hint-line">
+                    Scrap: {hero.salvageMaterials?.scrap ?? 0} · Arcane Dust: {hero.salvageMaterials?.arcaneDust ?? 0}
+                  </span>
+                </header>
+                <p className="spd-hint-line">
+                  Spend {SCRAP_REINFORCE_COST} Scrap to reinforce gear (+1 up to +{SCRAP_REINFORCE_CAP}), or {DUST_REROLL_COST} Arcane Dust to re-roll affixes on Uncommon+ gear.
+                </p>
+                <ul className="spd-mk-targets">
+                  {[hero.equipment.weapon, hero.equipment.armor, ...hero.inventory.filter((i) => i.category === 'weapon' || i.category === 'armor')]
+                    .filter((i): i is Item => Boolean(i))
+                    .slice(0, 6)
+                    .map((it) => {
+                      const canScrap = (hero.salvageMaterials?.scrap ?? 0) >= SCRAP_REINFORCE_COST && it.level < SCRAP_REINFORCE_CAP;
+                      const canDust = (hero.salvageMaterials?.arcaneDust ?? 0) >= DUST_REROLL_COST && hasRarity(it) && rarityOf(it) !== 'common';
+                      return (
+                        <li key={it.id} className="spd-mk-target">
+                          <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>
+                          <span className="spd-mk-ware-text">{name(it)}</span>
+                          <button
+                            className="spd-btn"
+                            disabled={!canScrap}
+                            onClick={() => { engine.craftReinforceWithScrap(it.id); onRefresh(); }}
+                          >
+                            +{SCRAP_REINFORCE_COST} Scrap
+                          </button>
+                          <button
+                            className="spd-btn"
+                            disabled={!canDust}
+                            onClick={() => { engine.craftRerollAffixes(it.id); onRefresh(); }}
+                          >
+                            🎲 {DUST_REROLL_COST} Dust
+                          </button>
+                        </li>
+                      );
+                    })}
+                </ul>
+              </section>
+            )}
           </div>
         )}
 

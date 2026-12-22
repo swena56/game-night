@@ -30,6 +30,7 @@ export const ENCHANT_TEXT: Record<string, string> = {
   brimstone: 'fire cannot burn you',
   swiftness: 'you walk 20% faster',
   thorns: '40% of blows leave the attacker bleeding',
+  viscosity: 'defers 30% of heavy hits over 3 turns',
   camouflage: 'tall grass hides you',
 };
 

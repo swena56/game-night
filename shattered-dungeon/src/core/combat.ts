@@ -345,8 +345,11 @@ export function resolveHeroAttack(
   const enemyDr = sundered ? 0 : enemy.dr + (shell ? Math.round(shell.power) : 0);
   if (sundered) raw = Math.round(raw * 1.2);
   const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
-  // round 2 relics: Glass Lantern, Bloodied Crown, Opening Gambit
-  raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched));
+  // round 2 & pact/synergy relics: Glass Lantern, Bloodied Crown, Opening Gambit, Crimson Pact, Glass Covenant, Vigilant Shroud
+  raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched, !opts.thrownItem));
+  if (!opts.noGraze && !opts.pvp && hasRelic(hero, 'shadow_warden') && (effectiveStance(hero) === 'doused' || hasStatus(hero.statuses, 'invisibility')) && opts.surprise) {
+    applyStatus(enemy.statuses, 'vulnerable', 2, 1, 'Vigilant Shroud');
+  }
   // legendary artifacts: Gloamreaver (the dark), Brinkdancer (surrounded); PvP keeps its tuning
   if (!opts.noGraze && !opts.pvp) raw = Math.round(raw * artifactDamageMult(hero, effectiveStance(hero), chebyshevDist(hero, enemy), adjacentHostiles(opts.floor, hero.x, hero.y)));
   enemy.touched = true;
@@ -441,6 +444,22 @@ export function resolveHeroAttack(
     shockArc = true;
     note = 'shocking';
   }
+  // #52: Elemental rune socketed into weapon (25% proc chance, independent of weapon enchant)
+  if (!opts.thrownItem && weapon?.socketedRune && rng.chance(0.25)) {
+    if (weapon.socketedRune === 'ember') {
+      applyStatus(enemy.statuses, 'burning', 3, 2, 'ember rune');
+      note = note ?? 'ember rune';
+    } else if (weapon.socketedRune === 'frost') {
+      applyStatus(enemy.statuses, 'slow', 3, 1, 'frost rune');
+      note = note ?? 'frost rune';
+    } else if (weapon.socketedRune === 'venom') {
+      applyStatus(enemy.statuses, 'poison', 4, 2, 'venom rune');
+      note = note ?? 'venom rune';
+    } else if (weapon.socketedRune === 'storm') {
+      shockArc = true;
+      note = note ?? 'storm rune';
+    }
+  }
   // Stormglass Phial: standing in water, every melee hit jolts the pool
   if (!shockArc && !opts.thrownItem && !opts.noGraze && !opts.pvp && stormglassJolts(hero, opts.floor, TileType.Water)) {
     shockArc = true;
@@ -456,6 +475,13 @@ export function resolveHeroAttack(
   }
   if (starfall && !note) note = 'starfall';
   const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit || starfall;
+  if (!opts.noGraze && !opts.pvp && hasRelic(hero, 'gale_fletching') && (crit || opts.surprise)) {
+    const cloak = hero.inventory.find((it) => it.templateId === 'cloak_of_shadows');
+    if (cloak && (cloak.charges ?? 0) < (cloak.maxCharges ?? 0)) {
+      cloak.charges = (cloak.charges ?? 0) + 1;
+    }
+    applyStatus(hero.statuses, 'haste', 2, 1, 'Gale Fletching');
+  }
   return {
     hit: true,
     surprise: opts.surprise,
@@ -576,6 +602,9 @@ export function resolveEnemyAttack(
     // legendary artifacts that cost armor (Stormglass, Brinkdancer); never below zero
     minDr = Math.max(0, minDr + artifactArmor(hero));
     maxDr = Math.max(0, maxDr + artifactArmor(hero));
+  } else {
+    minDr = Math.max(0, minDr);
+    maxDr = Math.max(0, maxDr);
   }
   const drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   let dmg = Math.max(0, raw - drRoll);
@@ -621,9 +650,19 @@ export function resolveEnemyAttack(
     undying = true;
   }
 
+  // Armor Glyph of Viscosity: defers 30% of heavy hits into a 3-turn trickle
+  let viscous = false;
+  if (!graze && !undying && armor?.glyph === 'viscosity' && dmg >= 4) {
+    const deferred = Math.max(1, Math.floor(dmg * 0.3));
+    dmg -= deferred;
+    const perTurn = Math.max(1, Math.round(deferred / 3));
+    applyStatus(hero.statuses, 'bleeding', 3, perTurn, 'viscosity');
+    viscous = true;
+  }
+
   if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: undying ? 'undying' : 'graze' };
 
-  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : undefined;
+  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : viscous ? 'viscosity' : undefined;
   // Enemy on-hit special effects
   if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
     applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);

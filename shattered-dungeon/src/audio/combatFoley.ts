@@ -403,12 +403,13 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
   const at = ctx.currentTime + Math.max(0, opts.delay ?? 0) + (Math.random() - 0.5) * 0.004;
 
   const bus = isPlayer ? 'playerCombat' : 'enemyCombat';
+  const surfaceReverbBoost = opts.surface === 'marble' ? 0.16 : opts.surface === 'grate' ? 0.1 : 0;
   const out = mixer.route({
     bus,
     pan: opts.pan,
     distance: opts.distance,
     isPlayer,
-    reverbSend: layers.decay ? (isPlayer ? 0.35 : 0.6) : 0,
+    reverbSend: layers.decay ? Math.min(1, (isPlayer ? 0.35 : 0.6) + surfaceReverbBoost) : 0,
   });
 
   // --- Non-contact outcomes: Miss & Dodge ---
@@ -544,6 +545,108 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
       isParry,
       isCrit,
     });
+
+    // Armor-weight foley on weapon clash (#72)
+    if (opts.armorWeight === 'heavy') {
+      playFilteredNoise(mixer, ctx, bufs.whiteNoise, {
+        bus,
+        type: 'bandpass',
+        freq: 2150 * pitch,
+        q: 5.5,
+        gain: 0.048 * outcomeGain,
+        dur: 0.11,
+        attack: 0.002,
+        at: at + 0.004,
+        out,
+      });
+      playOsc(mixer, ctx, {
+        bus,
+        type: 'triangle',
+        f0: 430 * pitch,
+        f1: 310 * pitch,
+        gain: 0.04 * outcomeGain,
+        dur: 0.12,
+        attack: 0.002,
+        at: at + 0.004,
+        out,
+      });
+    } else if (opts.armorWeight === 'medium') {
+      playFilteredNoise(mixer, ctx, bufs.pinkNoise, {
+        bus,
+        type: 'bandpass',
+        freq: 1450 * pitch,
+        q: 3.0,
+        gain: 0.032 * outcomeGain,
+        dur: 0.075,
+        attack: 0.002,
+        at: at + 0.004,
+        out,
+      });
+    } else if (opts.armorWeight === 'light') {
+      playFilteredNoise(mixer, ctx, bufs.pinkNoise, {
+        bus,
+        type: 'highpass',
+        freq: 2600 * pitch,
+        q: 1.0,
+        gain: 0.028 * outcomeGain,
+        dur: 0.055,
+        attack: 0.002,
+        at: at + 0.003,
+        out,
+      });
+    }
+
+    // Tile-surface clash resonance (#72)
+    if (opts.surface === 'water') {
+      playFilteredNoise(mixer, ctx, bufs.pinkNoise, {
+        bus,
+        type: 'lowpass',
+        freq: 1350 * pitch,
+        sweepTo: 460 * pitch,
+        q: 1.2,
+        gain: 0.05 * outcomeGain,
+        dur: 0.14,
+        attack: 0.005,
+        at: at + 0.01,
+        out,
+      });
+    } else if (opts.surface === 'gravel') {
+      playFilteredNoise(mixer, ctx, bufs.whiteNoise, {
+        bus,
+        type: 'highpass',
+        freq: 2300 * pitch,
+        q: 1.4,
+        gain: 0.038 * outcomeGain,
+        dur: 0.08,
+        attack: 0.003,
+        at: at + 0.008,
+        out,
+      });
+    } else if (opts.surface === 'grate') {
+      playFilteredNoise(mixer, ctx, bufs.whiteNoise, {
+        bus,
+        type: 'bandpass',
+        freq: 680 * pitch,
+        q: 7.5,
+        gain: 0.046 * outcomeGain,
+        dur: 0.16,
+        attack: 0.002,
+        at: at + 0.006,
+        out,
+      });
+    } else if (opts.surface === 'marble') {
+      playFilteredNoise(mixer, ctx, bufs.whiteNoise, {
+        bus,
+        type: 'bandpass',
+        freq: 2800 * pitch,
+        q: 3.2,
+        gain: 0.036 * outcomeGain,
+        dur: 0.12,
+        attack: 0.002,
+        at: at + 0.004,
+        out,
+      });
+    }
   }
 
   // 6. Resonance layer: weapon metallic ring, upgrade sheen, legendary signature, crit accent
