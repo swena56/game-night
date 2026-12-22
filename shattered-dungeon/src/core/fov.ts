@@ -15,6 +15,17 @@ export function isOpaque(tile: TileType): boolean {
   );
 }
 
+/** #2599: a shut door stops a projectile; one left ajar lets it through the gap. */
+export function stopsProjectile(cell: TileCell): boolean {
+  if ((cell.ward ?? 0) > 0) return true;
+  return (isSolid(cell.type) && cell.type !== TileType.IronBars) || (cell.type === TileType.DoorClosed && !cell.ajar);
+}
+
+/** #2599: a door ajar shows only what lies straight through the gap, so it blocks every slanted line. */
+function gapOpen(cell: TileCell, straight: boolean): boolean {
+  return straight && cell.type === TileType.DoorClosed && Boolean(cell.ajar) && (cell.steam ?? 0) <= 0;
+}
+
 /** True when a tile cell blocks sight (opaque terrain or an active steam/mist cloud). */
 export function isTileOpaque(cell: TileCell): boolean {
   return isOpaque(cell.type) || (cell.steam ?? 0) > 0;
@@ -78,6 +89,12 @@ export function inBounds(floor: DungeonFloor, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < floor.width && y < floor.height;
 }
 
+/** The alchemy pot within reach of (x, y), if there is one. */
+export function potNear(floor: DungeonFloor, x: number, y: number): { x: number; y: number } | null {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (getTile(floor, x + dx, y + dy)?.type === TileType.AlchemyPot) return { x: x + dx, y: y + dy };
+  return null;
+}
+
 export function getTile(floor: DungeonFloor, x: number, y: number) {
   if (!inBounds(floor, x, y)) return null;
   return floor.tiles[y * floor.width + x];
@@ -106,6 +123,16 @@ export function computeFOV(
   markExplored = true
 ): Set<number> {
   const visible = shadowcastTiles(floor, originX, originY, radius);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    let through = false;
+    for (let i = 1; i <= radius; i++) {
+      const cell = getTile(floor, originX + dx * i, originY + dy * i);
+      if (!cell) break;
+      if (through) visible.add((originY + dy * i) * floor.width + originX + dx * i);
+      if (gapOpen(cell, true)) through = true;
+      else if (isTileOpaque(cell)) break;
+    }
+  }
   for (let i = 0; i < floor.tiles.length; i++) {
     const isVis = visible.has(i);
     floor.tiles[i].visible = isVis;
@@ -238,7 +265,7 @@ export function hasLineOfSight(
   }
   for (let i = 1; i < pts.length - 1; i++) {
     const cell = getTile(floor, pts[i].x, pts[i].y);
-    if (!cell || isTileOpaque(cell)) return false;
+    if (!cell || (cell.ward ?? 0) > 0 || (isTileOpaque(cell) && !gapOpen(cell, x0 === x1 || y0 === y1))) return false;
   }
   return true;
 }

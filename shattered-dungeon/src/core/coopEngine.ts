@@ -1,7 +1,8 @@
 import { bumpWayside } from './wayside';
+import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
 import { noticeInscription, readInscription } from './inscriptions';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
-import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
+import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
 import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoSalvage, setMark } from './inventoryRules';
@@ -17,7 +18,7 @@ import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
 import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
-import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
+import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
@@ -75,11 +76,12 @@ import {
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
-import { bresenhamLine, chebyshev, computeFOV, getTile, inBounds, isPassable, isSolid } from './fov';
+import { bresenhamLine, chebyshev, computeFOV, getTile, potNear, inBounds, isPassable, isSolid, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { COVER_HINT, isCover, smashCover } from './cover';
-import { gateHint, noticeSluice, pullLever } from './actions/vaults';
+import { gateHint, noticeSluice, pullLever, twinBearing } from './actions/vaults';
+import { breachTargets, claimOf, liveOffers, stillReady, twinAt } from './actions/party';
 import {
   ALCHEMY_RECIPES,
   createEnemyFromTemplate,
@@ -104,7 +106,8 @@ import {
 import { describeForks, descentPreviews, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
-import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { applyTacticalBonus, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen, tickDread } from './darkOmens';
@@ -639,6 +642,16 @@ export class CoopEngine {
   /** Competitive modes: no secret chambers (content expansion), so a hunt stays fair. */
   private noChambers = false;
 
+  /** The next floor as the stairs would make it, for a scouting report (#2618). Nothing is kept. */
+  private peekNextFloor(): DungeonFloor | null {
+    const depth = this.state.currentDepth + 1;
+    if (depth > this.state.settings.maxDepth) return null;
+    if (this.state.floors[depth]) return this.state.floors[depth];
+    let n = 0;
+    const seed = (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${depth}`)) >>> 0;
+    return this.buildScaledFloor(depth, seed, this.state.settings.difficulty, this.state.heroOrder.length, () => `peek_${n++}`);
+  }
+
   private buildScaledFloor(
     depth: number,
     floorSeed: number,
@@ -902,6 +915,11 @@ export class CoopEngine {
       .map((h) => h.id);
   }
 
+  /** #2693: did this numbered action count? Asked by a player whose connection dropped before the answer came. */
+  public tookAction(actionId: string): boolean {
+    return [...this.recentActionIds.values()].some((ids) => ids.includes(actionId));
+  }
+
   public getEligibleHeroIds(): string[] {
     const alive = this.getAliveHeroes();
     if (alive.length === 0) return [];
@@ -1087,6 +1105,8 @@ export class CoopEngine {
         }
         this.pendingClearAt = this.state.time;
         this.recordDiagnostic('combat', 'Returned to exploration mode');
+        this.state.handoffs = undefined;
+        this.state.offers = undefined;
       }
       if (this.pendingClearAt !== null && this.state.time - this.pendingClearAt >= COMBAT_CLEAR_DELAY) {
         this.pendingClearAt = null;
@@ -1247,7 +1267,7 @@ export class CoopEngine {
    */
   private runExplorationBots(
     excludeHeroId?: string,
-    opts: { skipIfAllWait?: boolean } = {}
+    opts: { skipIfAllWait?: boolean; /** during a fight: only those who are not in it, each at their own clock */ outsideFight?: boolean } = {}
   ): { actedCount: number; meaningfulCount: number; actedHeroIds: Set<string> } {
     const depthBefore = this.state.currentDepth;
     const floor = this.getFloor();
@@ -1282,12 +1302,13 @@ export class CoopEngine {
       if (
         this.state.status !== 'playing' ||
         this.state.currentDepth !== depthBefore ||
-        this.state.turnMode === 'combat'
+        (this.state.turnMode === 'combat' && !opts.outsideFight)
       ) {
         break;
       }
       const bot = this.state.heroes[hid];
       if (!bot || !bot.isBot || bot.dead || bot.downed) continue;
+      if (opts.outsideFight && (this.isHeroInLocalEncounter(bot) || this.scheduler.getNextTime(bot.id) > this.state.time + 0.45)) continue;
 
       const freeCmd = pickBotFreeProgression(bot);
       if (freeCmd) this.executeFreeCommand(bot, freeCmd);
@@ -1597,7 +1618,11 @@ export class CoopEngine {
       command.type === 'choose_boon' ||
       command.type === 'choose_relic' ||
       command.type === 'choose_edge' ||
+      command.type === 'choose_prep' ||
       command.type === 'party_order' ||
+      command.type === 'set_quickslot' ||
+      command.type === 'party_ask' ||
+      command.type === 'party_answer' ||
       command.type === 'map_note' ||
       command.type === 'cancel_orders' ||
       command.type === 'bot_personality' ||
@@ -1766,12 +1791,18 @@ export class CoopEngine {
     for (const hid of eligible) {
       if (!this.state.intents[hid]?.confirmed) return false;
     }
+    if (this.askAboutClash(eligible)) return false;
 
+    const order = this.state.breach?.ready ?? [];
     // Sort eligible heroes deterministically by nextTime, then heroOrder
     const ordered = [...eligible].sort((a, b) => {
       const ta = this.scheduler.getNextTime(a);
       const tb = this.scheduler.getNextTime(b);
       if (Math.abs(ta - tb) > 1e-6) return ta - tb;
+      // #2633: whoever got ready at the door first goes through it first
+      const ra = order.indexOf(a);
+      const rb = order.indexOf(b);
+      if (ra >= 0 && rb >= 0) return ra - rb;
       return this.state.heroOrder.indexOf(a) - this.state.heroOrder.indexOf(b);
     });
 
@@ -1870,8 +1901,12 @@ export class CoopEngine {
     }
 
     this.state.intents = {};
+    this.state.offers = liveOffers(this.state.offers, this.state.heroes, this.state.turnId);
+    if (order.length > 1) this.state.breach = undefined;
     if (this.state.status === 'playing' && this.state.currentDepth === depthBefore) {
       this.advanceEnemiesAndWorld();
+      // a teammate across the map does not stand and wait for the fight to end: they come, or see to themselves
+      if (this.state.status === 'playing' && !this.state.match && this.getEncounterHeroIds().length) this.runExplorationBots(undefined, { outsideFight: true });
     }
     this.noteCombatProgress();
     this.state.turnId += 1;
@@ -1929,6 +1964,10 @@ export class CoopEngine {
     } else if (cmd.type === 'give_item') {
       const t = this.state.heroes[cmd.targetHeroId];
       label = `Give item to ${t?.playerName ?? 'ally'}`;
+    } else if (cmd.type === 'hand_turn') {
+      label = `Give their turn to ${this.state.heroes[cmd.targetHeroId]?.playerName ?? 'ally'}`;
+    } else if (cmd.type === 'breach') {
+      label = 'Ready to breach';
     }
 
     return {
@@ -1942,7 +1981,119 @@ export class CoopEngine {
     };
   }
 
+  /** #2635: two people committed to one thing. Both are asked again, once a round, before anything is spent. */
+  private askAboutClash(eligible: string[]): boolean {
+    if (this.state.match || this.state.clashAsked === this.state.turnId) return false;
+    const claims = new Map<string, { label: string; ids: string[] }>();
+    for (const id of eligible) {
+      const h = this.state.heroes[id];
+      const cmd = this.state.intents[id]?.command;
+      const c = h && !h.isBot && h.connected && cmd ? claimOf(h, cmd, this.getFloor()) : null;
+      if (!c) continue;
+      const list = claims.get(c.key) ?? { label: c.label, ids: [] };
+      list.ids.push(id);
+      claims.set(c.key, list);
+    }
+    const clash = [...claims.values()].filter((c) => c.ids.length > 1);
+    if (!clash.length) return false;
+    this.state.clashAsked = this.state.turnId;
+    for (const c of clash) {
+      for (const id of c.ids) this.state.intents[id] = { ...this.state.intents[id], confirmed: false, label: `${this.state.intents[id].label} (also ${c.ids.filter((o) => o !== id).map((o) => this.state.heroes[o].playerName).join(', ')})` };
+      this.addLog(`${c.ids.map((id) => this.state.heroes[id].playerName).join(' and ')} are both going for ${c.label}. Choose again, or repeat it to insist.`, 'info');
+    }
+    return true;
+  }
+
+  /** #2634: one of the twin levers, by whoever steps on it. */
+  private pullTwin(hero: CoopHero, x: number, y: number): boolean {
+    const floor = this.getFloor();
+    const side = twinAt(floor, x, y);
+    const t = floor.twin;
+    if (!side || !t || t.done) return false;
+    if (t.first && t.first.at !== side && t.first.by === hero.id) {
+      this.addLog(`The lever springs back. ${hero.playerName} already pulled its pair, so this one needs another hero.`, 'info');
+      return true;
+    }
+    getTile(floor, x, y)!.type = TileType.LeverOn;
+    propagateNoise(floor, x, y, 4, this.events);
+    if (!t.first) {
+      t.first = { by: hero.id, at: side };
+      this.addLog(`${hero.playerName} pulls a twin lever. Its pair is to the ${twinBearing(floor, x, y)}, and another hero must pull it.`, 'positive');
+      return true;
+    }
+    t.done = true;
+    for (const id of ['scroll_upgrade', 'potion_healing']) {
+      floor.groundItems.push({ x: t.meet.x, y: t.meet.y, item: createItemFromTemplate(id, this.allocId(), { identified: true }) });
+    }
+    const cell = getTile(floor, t.meet.x, t.meet.y);
+    if (cell) cell.explored = true;
+    this.events.emit({ type: 'explosion', x: t.meet.x, y: t.meet.y, radius: 1, color: '#facc15' });
+    this.addLog(`Both levers are down. A cache rises between them, marked on the map: meet there.`, 'loot');
+    floor.mapNotes = [...(floor.mapNotes ?? []).filter((n) => n.x !== t.meet.x || n.y !== t.meet.y), { x: t.meet.x, y: t.meet.y, label: 'Meet here: twin cache' }];
+    return true;
+  }
+
+  /** #2631, #2636: a yes to the last thing `from` asked of `hero`. */
+  private agreeTo(hero: CoopHero, from: CoopHero): boolean {
+    const offers = liveOffers(this.state.offers, this.state.heroes, this.state.turnId);
+    const offer = offers.find((o) => o.from === from.id && o.to === hero.id && !o.agreed);
+    if (!offer) {
+      this.lastRejectReason = 'That offer has lapsed.';
+      return false;
+    }
+    const busy = (h: CoopHero) => this.state.turnMode === 'combat' && (!this.getEligibleHeroIds().includes(h.id) || this.state.intents[h.id]?.confirmed);
+    if (busy(from) || (offer.kind === 'swap' && busy(hero))) {
+      this.lastRejectReason = `${busy(from) ? from.playerName : 'You'} already committed to something else this round.`;
+      return false;
+    }
+    if (offer.kind === 'swap') {
+      this.state.offers = offers.filter((o) => o !== offer);
+      const step = (a: CoopHero, b: CoopHero): PlayerCommand => ({ type: 'move', dx: b.x - a.x, dy: b.y - a.y });
+      if (this.state.turnMode !== 'combat') return this.handlePlayerCommand(from.id, step(from, hero)).ok;
+      this.state.intents[from.id] = this.describeIntent(from, step(from, hero), true);
+      this.state.intents[hero.id] = this.describeIntent(hero, step(hero, from), true);
+      this.tryResolveCombatRound();
+      return true;
+    }
+    offer.agreed = true;
+    this.state.offers = offers;
+    return this.handlePlayerCommand(from.id, { type: 'give_item', targetHeroId: hero.id, itemId: offer.itemId!, quick: true }).ok;
+  }
+
   private executeFreeCommand(hero: CoopHero, cmd: PlayerCommand): boolean {
+    if (cmd.type === 'set_quickslot') {
+      if (cmd.index < 0 || cmd.index >= 4 || (cmd.itemId && !hero.inventory.some((i) => i.id === cmd.itemId))) {
+        this.lastRejectReason = 'That item is no longer in your pack.';
+        return false;
+      }
+      hero.quickslots = [0, 1, 2, 3].map((i) => (i === cmd.index ? cmd.itemId || null : hero.quickslots[i] === cmd.itemId ? null : hero.quickslots[i] ?? null));
+      return true;
+    }
+    if (cmd.type === 'party_ask') {
+      const ally = this.state.heroes[cmd.targetHeroId];
+      if (this.state.match || !ally || ally.id === hero.id || ally.dead || ally.downed || chebyshev(hero.x, hero.y, ally.x, ally.y) !== 1) {
+        this.lastRejectReason = 'Stand right beside a teammate for that.';
+        return false;
+      }
+      const item = cmd.kind === 'hand' ? hero.inventory.find((i) => i.id === cmd.itemId) : undefined;
+      if (cmd.kind === 'hand' && !item) return false;
+      const itemName = item && (item.identified || this.state.identifiedTemplates.includes(item.templateId) ? item.name : `an unknown ${item.category}`);
+      this.state.offers = [
+        ...liveOffers(this.state.offers, this.state.heroes, this.state.turnId).filter((o) => o.from !== hero.id),
+        { kind: cmd.kind, from: hero.id, to: ally.id, turnId: this.state.turnId, ...(item ? { itemId: item.id, itemName } : {}) },
+      ];
+      if (ally.isBot || !ally.connected) return this.agreeTo(ally, hero);
+      this.addLog(cmd.kind === 'swap' ? `${hero.playerName} asks ${ally.playerName} to trade places.` : `${hero.playerName} holds out ${itemName} to ${ally.playerName}.`, 'info');
+      return true;
+    }
+    if (cmd.type === 'party_answer') {
+      const from = this.state.heroes[cmd.targetHeroId];
+      if (!from) return false;
+      if (cmd.yes) return this.agreeTo(hero, from);
+      this.state.offers = (this.state.offers ?? []).filter((o) => o.from !== from.id || o.to !== hero.id);
+      this.addLog(`${hero.playerName} turns ${from.playerName} down.`, 'info');
+      return true;
+    }
     if (cmd.type === 'stash_deposit' || cmd.type === 'stash_withdraw') {
       if (this.state.match) {
         this.lastRejectReason = 'Shared party chest is only available in co-op.';
@@ -2096,6 +2247,20 @@ export class CoopEngine {
       if (!res) this.lastRejectReason = 'This merchant has already heard your offer.';
       return res !== null;
     }
+    if (cmd.type === 'choose_prep') {
+      const ok = takePrep(
+        {
+          floor: this.getFloor(),
+          hero,
+          allocId: () => this.allocId(),
+          giveItem: (it) => this.addItemToHero(hero, it),
+          log: (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone),
+        },
+        cmd.choice
+      );
+      if (!ok) this.lastRejectReason = 'That preparation is no longer on offer.';
+      return ok;
+    }
     if (cmd.type === 'choose_relic') {
       const offer = hero.relicOffer;
       if (!offer?.length) {
@@ -2198,7 +2363,7 @@ export class CoopEngine {
         this.lastRejectReason = 'Stand in the shop first.';
         return false;
       }
-      const res = performService(this.consumeCtx(hero), this.getFloor(), this.state.sharedGold, { service: cmd.service, itemId: cmd.itemId, enchant: cmd.enchant, price: cmd.price });
+      const res = performService({ ...this.consumeCtx(hero), peekNext: () => this.peekNextFloor() }, this.getFloor(), this.state.sharedGold, { service: cmd.service, itemId: cmd.itemId, enchant: cmd.enchant, price: cmd.price });
       if (!res.ok) {
         this.lastRejectReason = res.reason;
         return false;
@@ -2299,6 +2464,7 @@ export class CoopEngine {
         return false;
       }
       floor.groundItems.splice(gIdx, 1);
+      clearCacheNote(floor, gi);
       if (res.kind === 'strap') this.addLog(`🎒 ${hero.playerName}'s backpack grows to ${packCapacity(hero)} slots.`, 'positive');
       else this.addLog(`${hero.playerName} picked up ${gi.item.name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
       this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: gi.item.name, rarity: hasRarity(gi.item) ? rarityRank(itemRarity(gi.item)) : 0 });
@@ -2364,7 +2530,21 @@ export class CoopEngine {
   }
 
   private executeTurnCommandScoped(hero: CoopHero, cmd: PlayerCommand): number {
+    const from = `${hero.x},${hero.y}`;
     const cost = this.executeTurnCommandInner(hero, cmd);
+    if (cost > 0) {
+      // Echo elites repeat what a hero did (#2607)
+      hero.lastHeroAction =
+        cmd.type === 'zap_item' || cmd.type === 'throw_item'
+          ? 'cast'
+          : cmd.type === 'kick' || cmd.type === 'weapon_art'
+            ? 'attack'
+            : from !== `${hero.x},${hero.y}`
+              ? 'move'
+              : cmd.type === 'move'
+                ? 'attack'
+                : 'wait';
+    }
     if (cost > 0 && !hero.dead) {
       // Fetch / rescue quest progress (shared rules in quests.ts, polish plan phase 4)
       const line = questOnStep(this.getFloor(), hero.x, hero.y, hero.inventory);
@@ -2467,7 +2647,7 @@ export class CoopEngine {
               enemy.y = oy;
               this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
               this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: nx, fromY: ny, toX: ox, toY: oy });
-              if (cell.type === TileType.LeverOff) pullLever(this.delveCtx(), nx, ny, hero.playerName);
+              if (cell.type === TileType.LeverOff && !this.pullTwin(hero, nx, ny)) pullLever(this.delveCtx(), nx, ny, hero.playerName);
               return getHeroMoveDelay(hero);
             }
             this.lastRejectReason = 'Allied Arcane Ward occupies that tile.';
@@ -2528,6 +2708,11 @@ export class CoopEngine {
           }
         }
 
+        if (!this.state.match && liftShortcut(floor, nx, ny, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone))) {
+          this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+          return 1;
+        }
+        if (!this.state.match && floor.power && bumpSocket(this.delveCtx(), hero, nx, ny)) return 1;
         // Content expansion §6: a wayside event (offer, then bargain), shared with solo; never in a match
         if (!this.state.match && floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, hero, hero.playerName)) return 1;
 
@@ -2611,7 +2796,7 @@ export class CoopEngine {
               ally.readyForStairs = false;
               this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: nx, toY: ny });
               this.events.emit({ type: 'actor_moved', actorId: ally.id, fromX: nx, fromY: ny, toX: ox, toY: oy });
-              if (cell.type === TileType.LeverOff) pullLever(this.delveCtx(), nx, ny, hero.playerName);
+              if (cell.type === TileType.LeverOff && !this.pullTwin(hero, nx, ny)) pullLever(this.delveCtx(), nx, ny, hero.playerName);
               this.pickupItemsAt(hero, nx, ny);
               this.meetMerchant(hero);
               this.recordDiagnostic('command', `${hero.playerName} swapped positions with ${ally.playerName}`, {
@@ -2671,7 +2856,17 @@ export class CoopEngine {
             this.state.sharedKeys[floor.depth] = keys - 1;
             cell.type = TileType.DoorOpen;
             this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+            this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'unlock', x: hero.x, y: hero.y, toX: nx, toY: ny });
             this.addLog(`${hero.playerName} unlocked the iron door (shared key).`, 'positive');
+            return 1;
+          }
+          const seal = hero.inventory.find((it) => it.templateId === 'artifact_petition_seal');
+          if (seal) {
+            this.consumeItem(hero, seal.id, 1);
+            cell.type = TileType.DoorOpen;
+            this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+            this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'unlock', x: hero.x, y: hero.y, toX: nx, toY: ny });
+            this.addLog(`🔏 ${hero.playerName} presses the Petition Seal to the lock. It opens, and the seal breaks.`, 'positive');
             return 1;
           }
           this.lastRejectReason = 'Door is locked — find an Iron Key on this floor.';
@@ -2690,6 +2885,7 @@ export class CoopEngine {
           for (const it of chest.items) floor.groundItems.push({ x: nx, y: ny, item: it });
           chest.items = [];
           this.events.emit({ type: 'chest_opened', x: nx, y: ny });
+          this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'open', x: hero.x, y: hero.y, toX: nx, toY: ny });
           this.addLog(`${hero.playerName} opened a treasure chest!`, 'loot');
           afterChestOpened(this.delveCtx(), chest, hero, hero.playerName);
           return 1;
@@ -2725,7 +2921,7 @@ export class CoopEngine {
           }
         }
 
-        if (cell.type === TileType.LeverOff) pullLever(this.delveCtx(), nx, ny, hero.playerName);
+        if (cell.type === TileType.LeverOff && !this.pullTwin(hero, nx, ny)) pullLever(this.delveCtx(), nx, ny, hero.playerName);
 
         if (cell.type === TileType.DoorClosed) {
           cell.type = TileType.DoorOpen;
@@ -2792,16 +2988,30 @@ export class CoopEngine {
         }
         // Curses bind equipped gear; an item in the backpack can still be handed over.
         if (item.templateId === 'amulet_of_yendor') return 0;
+        const near = cmd.quick ? chebyshev(hero.x, hero.y, ally.x, ally.y) <= 1 : true;
+        const freeSlot = [0, 1, 2, 3].find((i) => !ally.quickslots[i] || !ally.inventory.some((it) => it.id === ally.quickslots[i]));
+        const offer = cmd.quick ? this.state.offers?.find((o) => o.kind === 'hand' && o.from === hero.id && o.to === ally.id && o.itemId === item.id && o.agreed) : undefined;
+        if (cmd.quick && (!near || (freeSlot === undefined && !offer))) {
+          this.lastRejectReason = near ? `${ally.playerName}'s quick slots are full. Ask first.` : 'Stand right beside them to put it in their hand.';
+          return 0;
+        }
         if (!canFit(ally, item)) {
           this.lastRejectReason = `${ally.playerName}'s backpack is full.`;
           return 0;
         }
+        this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'give', x: hero.x, y: hero.y, toX: ally.x, toY: ally.y });
         const shared = quantity === item.quantity ? item : { ...item, id: this.allocId(), quantity };
         if (shared === item) {
           hero.inventory.splice(idx, 1);
           hero.quickslots = hero.quickslots.map((id) => id === item.id ? null : id);
         } else item.quantity -= quantity;
         this.addItemToHero(ally, shared);
+        if (cmd.quick) {
+          // stacks may merge, so find what it became in their pack
+          const got = ally.inventory.find((i) => i.id === shared.id) ?? ally.inventory.find((i) => i.templateId === shared.templateId);
+          if (got && !ally.quickslots.includes(got.id)) ally.quickslots = [0, 1, 2, 3].map((i) => (i === (freeSlot ?? 3) ? got.id : ally.quickslots[i] ?? null));
+          if (offer) this.state.offers = this.state.offers?.filter((o) => o !== offer);
+        }
         credit(this.state, hero.id, 'itemsShared');
         const identified = item.identified || this.state.identifiedTemplates.includes(item.templateId);
         const displayName = !identified && item.category === 'potion'
@@ -2822,6 +3032,88 @@ export class CoopEngine {
         shutDoors(floor, doors, this.events);
         propagateNoise(floor, hero.x, hero.y, hero.sneaking ? 1 : 3, this.events);
         this.addLog(`🚪 ${hero.playerName} pulls ${doors.length === 1 ? 'the door' : `${doors.length} doors`} shut.`, 'info');
+        return 1;
+      }
+
+      case 'crack_door': {
+        if (!crackDoor(floor, hero, cmd.x, cmd.y, this.events, (t) => this.addLog(`🚪 ${hero.playerName}: you ${t}`, 'info'))) {
+          this.lastRejectReason = 'Stand square to a shut door to ease it ajar.';
+          return 0;
+        }
+        this.recomputeAllFOV();
+        return 1;
+      }
+
+      case 'hand_turn': {
+        const ally = this.state.heroes[cmd.targetHeroId];
+        const why =
+          this.state.match || this.state.turnMode !== 'combat'
+            ? 'You can only give a turn away in a co-op fight.'
+            : !ally || ally.id === hero.id || ally.dead || ally.downed || !this.isHeroInLocalEncounter(ally)
+              ? 'Give it to a teammate standing in this fight.'
+              : this.state.handoffs?.includes(hero.id)
+                ? 'You have already given a turn away this fight.'
+                : null;
+        if (why) {
+          this.lastRejectReason = why;
+          return 0;
+        }
+        this.state.handoffs = [...(this.state.handoffs ?? []), hero.id];
+        // someone still to act this round banks it; someone sitting the round out can act now, not in the past
+        this.scheduler.hasten(ally!.id, 1, this.state.intents[ally!.id] ? undefined : this.state.time);
+        this.addLog(`${hero.playerName} gives a turn to ${ally!.playerName}, who acts again before anyone else.`, 'positive');
+        return 1;
+      }
+
+      case 'breach': {
+        const cell = getTile(floor, cmd.x, cmd.y);
+        if (this.state.match || cell?.type !== TileType.DoorClosed || chebyshev(hero.x, hero.y, cmd.x, cmd.y) !== 1) {
+          this.lastRejectReason = 'Stand beside a shut door to get ready.';
+          return 0;
+        }
+        const same = this.state.breach && this.state.breach.x === cmd.x && this.state.breach.y === cmd.y && this.state.breach.depth === floor.depth;
+        const b = same ? this.state.breach! : { x: cmd.x, y: cmd.y, depth: floor.depth, ready: [] as string[] };
+        b.ready = [...stillReady(b, this.state.heroes).filter((id) => id !== hero.id), hero.id];
+        // bots at your shoulder follow your lead
+        for (const o of this.getAliveHeroes()) {
+          if (o.isBot && !o.downed && !b.ready.includes(o.id) && chebyshev(o.x, o.y, cmd.x, cmd.y) <= 2) b.ready.push(o.id);
+        }
+        this.state.breach = b;
+        const names = b.ready.map((id) => this.state.heroes[id].playerName);
+        if (b.ready.length < 2) {
+          this.addLog(`${hero.playerName} is ready at the door. It goes in when one more is.`, 'info');
+          return 1;
+        }
+        const caught = breachTargets(floor, cmd, hero);
+        cell.type = TileType.DoorOpen;
+        this.events.emit({ type: 'door_toggled', x: cmd.x, y: cmd.y, open: true });
+        for (const e of caught) {
+          e.alerted = true;
+          e.aiState = 'hunting';
+          e.targetX = hero.x;
+          e.targetY = hero.y;
+          staggerSlammed(e, this.state.turnId);
+        }
+        propagateNoise(floor, cmd.x, cmd.y, 8, this.events);
+        this.addLog(`The door bursts in${caught.length ? `, staggering ${caught.length}` : ''}! Order: ${names.join(', then ')}.`, 'positive');
+        this.recomputeAllFOV();
+        return 0.05;
+      }
+
+      case 'brace': {
+        const near = [
+          ...floor.enemies.filter((e) => e.hp > 0 && !e.isAlly),
+          ...this.getAliveHeroes().filter((h) => h.id !== hero.id && !h.downed && hostile(this.state, hero, h)),
+        ]
+          .filter((e) => getTile(floor, e.x, e.y)?.visible)
+          .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y))[0];
+        if (!near || isPvp(this.state)) {
+          this.lastRejectReason = near ? 'Bracing is not part of matches.' : 'Nothing in sight to brace against.';
+          return 0;
+        }
+        if (hero.maxShield > 0) hero.shieldUp = true;
+        braceHero(hero, near.x, near.y);
+        this.addLog(`▣ ${hero.playerName} braces for the next blow.`, 'info');
         return 1;
       }
 
@@ -2993,8 +3285,7 @@ export class CoopEngine {
           return 0;
         }
         const [item] = hero.inventory.splice(idx, 1);
-        floor.groundItems.push({ x: hero.x, y: hero.y, item });
-        hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
+        layDown(floor, hero, item, cmd.cache === true && !this.state.match, item.name);
         return 1;
       }
 
@@ -3064,6 +3355,11 @@ export class CoopEngine {
       case 'throw_item': {
         const item = hero.inventory.find((i) => i.id === cmd.itemId);
         if (!item || !inBounds(floor, cmd.tx, cmd.ty) || chebyshev(hero.x, hero.y, cmd.tx, cmd.ty) > CoopEngine.MAX_TARGET_RANGE) return 0;
+        const ward = wardBetween(floor, hero.x, hero.y, cmd.tx, cmd.ty);
+        if (ward) {
+          this.lastRejectReason = wardRefusal(ward);
+          return 0;
+        }
         const line = bresenhamLine(hero.x, hero.y, cmd.tx, cmd.ty);
         let lx = hero.x;
         let ly = hero.y;
@@ -3071,7 +3367,7 @@ export class CoopEngine {
         for (let i = 1; i < line.length; i++) {
           const pt = line[i];
           const c = getTile(floor, pt.x, pt.y);
-          if (!c || isSolid(c.type)) break;
+          if (!c || stopsProjectile(c)) break;
           lx = pt.x;
           ly = pt.y;
           const e = this.targetAt(pt.x, pt.y, hero);
@@ -3187,6 +3483,11 @@ export class CoopEngine {
           }
         }
 
+        const ward = wardBetween(floor, hero.x, hero.y, cmd.tx, cmd.ty);
+        if (ward) {
+          this.lastRejectReason = wardRefusal(ward);
+          return 0;
+        }
         const effectKind = item.templateId === 'mages_staff' ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
         const line = bresenhamLine(hero.x, hero.y, cmd.tx, cmd.ty);
         let lx = hero.x;
@@ -3199,7 +3500,7 @@ export class CoopEngine {
           if (!c) break;
           if (effectKind === 'wand_disintegration') {
             if (c.type === TileType.Barricade || c.type === TileType.HighGrass) c.type = TileType.Floor;
-            else if (isSolid(c.type)) break;
+            else if (stopsProjectile(c)) break;
             lx = pt.x;
             ly = pt.y;
             const e = this.targetAt(pt.x, pt.y, hero);
@@ -3212,7 +3513,7 @@ export class CoopEngine {
             if (mateHit) pierced.push(mateHit);
             continue;
           }
-          if (isSolid(c.type)) break;
+          if (stopsProjectile(c)) break;
           lx = pt.x;
           ly = pt.y;
           const e = this.targetAt(pt.x, pt.y, hero);
@@ -3498,6 +3799,8 @@ export class CoopEngine {
         const brewed = createItemFromTemplate(r.resultTemplateId, this.allocId(), { quantity: r.resultQty, identified: true });
         this.addItemToHero(hero, brewed);
         this.addLog(`${hero.playerName} brewed ${brewed.name}!`, 'positive');
+        const pot = potNear(this.getFloor(), hero.x, hero.y);
+        if (pot) this.events.emit({ type: 'brewed', actorId: hero.id, ...pot, parts: r.ingredients.length, color: brewed.color });
         return 1;
       }
 
@@ -3752,6 +4055,7 @@ export class CoopEngine {
       this.lastRejectReason = 'That healing draught is gone.';
       return 0;
     }
+    this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'help', x: hero.x, y: hero.y, toX: ally.x, toY: ally.y });
     const need = reviveActionsNeeded(hero, Boolean(draught));
     const progress = ally.reviveBy?.heroId === hero.id ? ally.reviveBy.progress + 1 : 1;
     if (progress < need) {
@@ -3969,6 +4273,7 @@ export class CoopEngine {
       for (const h of Object.values(this.state.heroes)) h.stairsChoice = undefined;
       this.updateBounty(true);
       const freshFloor = !this.state.floors[nextDepth];
+      let routeLine = '';
       if (!this.state.floors[nextDepth]) {
         const seed = (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${nextDepth}`)) >>> 0;
         this.state.floors[nextDepth] = this.buildScaledFloor(
@@ -3980,10 +4285,11 @@ export class CoopEngine {
           perilous
         );
         if (perilous) {
-          this.makePerilousFloor(this.state.floors[nextDepth]);
-          this.addLog('☠️ An elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
+          this.makePerilousFloor(this.state.floors[nextDepth], !floor.regionExit);
+          if (!floor.regionExit) this.addLog('☠️ An elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
         }
         const built = this.state.floors[nextDepth];
+        if (floor.regionExit) routeLine = applyRegionRoute(built, perilous, seed, () => this.allocId());
         if (!this.state.match) {
           built.descents = descentPreviews(built, (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${nextDepth + 1}`)) >>> 0, this.state.settings.maxDepth);
         }
@@ -4012,8 +4318,11 @@ export class CoopEngine {
         const cue = approachCue(nextDepth, this.state.settings.maxDepth);
         if (cue) this.addLog(cue, 'info');
       }
+      if (routeLine) this.addLog(routeLine, 'info');
       const forkLine = describeForks(nextFloor.descents ?? []);
       if (forkLine) this.addLog(forkLine, 'info');
+      const call = freshFloor && !this.state.match ? rescueCall(nextFloor, nextFloor.entrance) : null;
+      if (call) this.addLog(call, 'danger');
       this.onNewFloor(nextFloor, freshFloor);
       this.recordDiagnostic('stairs', `Party descended to Floor ${nextDepth}`, { accepted: true });
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
@@ -4075,7 +4384,15 @@ export class CoopEngine {
     // Phase 5 synergy: a foe pinned by a teammate (paralysed by a slam or weapon art, rooted, crippled) is an opening
     const opening = isPinned(enemy);
     const pathBonus = this.state.match ? undefined : { flank: flankBonusFor(hero), opening: openingBonusFor(hero) };
-    const finalDmg = outcome.hit ? applyTacticalBonus(outcome.damage, adjacentAllies > 0, opening, pathBonus) : outcome.damage;
+    let finalDmg = outcome.hit ? applyTacticalBonus(outcome.damage, adjacentAllies > 0, opening, pathBonus) : outcome.damage;
+    if (outcome.hit && !this.state.match) {
+      // #2594: heavy guards turn toward a repeated angle, whoever strikes from it
+      const guard = evaluateAdaptiveGuard(enemy, enemy.x - hero.x, enemy.y - hero.y);
+      if (guard.multiplier !== 1) {
+        finalDmg = guard.state === 'broken' ? Math.max(finalDmg + 1, Math.round(finalDmg * guard.multiplier)) : Math.max(1, Math.round(finalDmg * guard.multiplier));
+        this.addLog(guard.state === 'broken' ? `⚔️ ${hero.playerName} finds a new angle and breaks ${enemy.name}'s guard!` : `🛡️ ${enemy.name} has turned its guard to that side.`, guard.state === 'broken' ? 'positive' : 'info');
+      }
+    }
     if (outcome.hit && !this.state.match && (adjacentAllies > 0 || opening)) {
       tryTempo(hero, this.state.turnId, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
     }
@@ -4546,7 +4863,7 @@ export class CoopEngine {
   }
 
   /** The perilous floor for the party: one elite and a guaranteed upgrade scroll at the far end (#2589 item 6). */
-  private makePerilousFloor(floor: DungeonFloor): void {
+  private makePerilousFloor(floor: DungeonFloor, reward = true): void {
     floor.perilous = true;
     const pool = floor.enemies.filter((e) => !e.isBoss && !e.isElite && !e.isAlly);
     if (pool.length > 0) {
@@ -4555,6 +4872,7 @@ export class CoopEngine {
       e.maxHp = Math.round(e.maxHp * 1.25);
       e.hp = e.maxHp;
     }
+    if (!reward) return;
     const far = floor.rooms
       .map((r) => ({ x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) }))
       .filter((p) => getTile(floor, p.x, p.y)?.type === TileType.Floor)
@@ -5348,12 +5666,11 @@ export class CoopEngine {
         }
       }
     } else {
-      let minHeroTime = Infinity;
-      for (const h of alive) {
-        const t = this.scheduler.getNextTime(h.id);
-        if (t < minHeroTime) minHeroTime = t;
-      }
-      targetTime = minHeroTime;
+      // The fight keeps its own time: a teammate across the map has no turn in it, so the world must not wait for
+      // theirs (it used to, and foes, poison and fire all stopped until someone walked back). They keep up instead.
+      const fighting = this.state.match ? [] : alive.filter((h) => this.isHeroInLocalEncounter(h));
+      targetTime = Math.min(...(fighting.length ? fighting : alive).map((h) => this.scheduler.getNextTime(h.id)));
+      if (fighting.length) for (const h of alive) if (this.scheduler.getNextTime(h.id) < targetTime) this.scheduler.add(h.id, targetTime);
     }
 
     const prevInt = Math.floor(this.state.time);
@@ -5550,6 +5867,7 @@ export class CoopEngine {
     }
 
     const alive = this.getAliveHeroes();
+    if (!this.state.match) tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
     const lead = alive[0];
     if (lead) {
       const flashed = tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));
@@ -5598,7 +5916,7 @@ export class CoopEngine {
     this.collectShard(hero, x, y);
     const rem = [];
     for (const gi of floor.groundItems) {
-      if (gi.x === x && gi.y === y) {
+      if (gi.x === x && gi.y === y && !gi.cached) {
         if (gi.item.category === 'gold') {
           gi.item.quantity = foragedGold(hero, gi.item.quantity);
           const hoard = isHoard(gi.item.quantity, floor.depth);
@@ -5792,6 +6110,13 @@ export class CoopEngine {
       if (floor.pityHint) this.addLog('✨ Something valuable glints somewhere on this floor...', 'loot');
     }
     if (this.state.settings.bossRush) return;
+    if (fresh && !this.state.match) {
+      for (const h of Object.values(this.state.heroes)) {
+        if (h.dead) continue;
+        onNewDepth(h, floor.depth, this.state.settings.maxDepth, (t, tone) => this.addLog(`${h.playerName}: ${t}`, tone));
+        if (h.isBot && h.prepOffer) this.executeFreeCommand(h, { type: 'choose_prep', choice: botPrepPick(h) });
+      }
+    }
     const b = rollFloorBounty(this.state.settings.seed, floor, this.partyBountyHero(), this.state.turnId);
     this.state.bounty = b;
     if (b) this.addLog(`${BOUNTY_META[b.kind].icon} Party bounty — ${BOUNTY_META[b.kind].name}: ${b.goal} (optional)`, 'loot');
@@ -5918,6 +6243,12 @@ export class CoopEngine {
     const floor = this.getFloor();
     return {
       gainGold: (n) => this.gainGold(n),
+      gold: () => this.state.sharedGold,
+      spendGold: (n) => {
+        if (this.state.sharedGold < n) return false;
+        this.state.sharedGold -= n;
+        return true;
+      },
       floor,
       rng: this.rng,
       events: this.events,
@@ -5982,6 +6313,7 @@ export class CoopEngine {
     }
     if (item.category === 'fuel') {
       consume();
+      this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'pour', x: hero.x, y: hero.y, color: item.color });
       pourOil(hero, item, (text, tone) => this.addLog(`${hero.playerName}: ${text}`, tone));
       this.recomputeAllFOV();
       return 1;

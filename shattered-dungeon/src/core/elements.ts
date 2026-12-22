@@ -14,7 +14,7 @@
  * Every reaction is deterministic (no random draws), so seeded floors, co-op lockstep and replays are unchanged
  * unless a reaction actually fires. Competitive matches pass `off` and keep their tuning.
  */
-import { shockImmune } from './legendaries';
+import { insulatorTakes, shockImmune } from './legendaries';
 import { recordFloorCounterplay } from './bossScripts';
 import { DIRS_4, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { getTile, inBounds, isSolid } from './fov';
@@ -81,6 +81,10 @@ export function conductShock(ctx: ShockCtx, x: number, y: number, dmg: number, s
     if (shockImmune(h)) continue; // Stormglass Phial
     if (hasStatus(h.statuses, 'levitation')) continue;
     points.push({ x: h.x, y: h.y });
+    if (insulatorTakes(h)) {
+      ctx.addLog('⚡ The Porcelain Insulator takes the jolt and cracks.', 'positive');
+      continue;
+    }
     ctx.damageHero(h, share, 'charged water');
     n++;
   }

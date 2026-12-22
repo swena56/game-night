@@ -6,6 +6,7 @@ import { shatterImpact } from './elements';
 import { adjacentHostiles, artifactArmor, artifactDamageMult, artifactSpeedMult, governorWard, stormglassJolts } from './legendaries';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
+import { spendBrace } from './combatTactics';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { DARK_SURPRISE_MULT, effectiveStance, GUTTER_ACC, isGuttering, SHY_ACC_BRIGHT, SHY_ACC_DARK } from './light';
@@ -342,7 +343,8 @@ export function resolveHeroAttack(
   // TODO #8: a sundered foe has no armour plates left, and every blow bites 20% deeper
   const sundered = !opts.pvp && !opts.noGraze && hasStatus(enemy.statuses, 'sundered'); // PvE only: matches and PvP keep their tuning
   const shell = getStatus(enemy.statuses, 'barkskin');
-  const enemyDr = sundered ? 0 : enemy.dr + (shell ? Math.round(shell.power) : 0);
+  const pierce = hero.equipment.weapon?.templateId === 'weapon_riveters_pike' ? 2 : 0; // it finds the rivet line
+  const enemyDr = sundered ? 0 : Math.max(0, enemy.dr - pierce) + (shell ? Math.round(shell.power) : 0);
   if (sundered) raw = Math.round(raw * 1.2);
   const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
   // round 2 & pact/synergy relics: Glass Lantern, Bloodied Crown, Opening Gambit, Crimson Pact, Glass Covenant, Vigilant Shroud
@@ -624,6 +626,14 @@ export function resolveEnemyAttack(
     if (hasAffix(armor, 'bulwark')) dmg = Math.max(1, dmg - 2);
   }
 
+  // #2593: a braced hero meets a blow from the front
+  let braced = false;
+  if (!graze && dmg > 0) {
+    const b = spendBrace(hero, enemy.x, enemy.y, dmg);
+    dmg = b.damage;
+    braced = b.spent;
+  }
+
   // Colossus Governor: once per floor, a blow that would leave you under a quarter of your health is halved
   let governed = false;
   if (!opts.noGraze && opts.floor) {
@@ -662,7 +672,7 @@ export function resolveEnemyAttack(
 
   if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: undying ? 'undying' : 'graze' };
 
-  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : viscous ? 'viscosity' : undefined;
+  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : viscous ? 'viscosity' : braced ? 'braced' : undefined;
   // Enemy on-hit special effects
   if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
     applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);

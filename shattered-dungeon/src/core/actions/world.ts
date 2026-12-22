@@ -7,7 +7,7 @@
 import type { EventBus } from '../events';
 import { TORCH_MAX } from '../light';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type SconceData } from '../types';
-import { AFTERMATH_LINE, BOSS_ENTRY, BOSS_LAST_WORDS } from '../worldLore';
+import { AFTERMATH_LINE, BOSS_ENTRY, BOSS_LAST_WORDS, EPILOGUE } from '../worldLore';
 import { GUTTER_FUEL, VIGIL_FUEL, landmarkDef, storyDef } from '../worldPlaces';
 import { CHAMBER_DEFS, chamberClueLine, insideChamber } from '../secretChambers';
 import { noticeSection4World } from '../section4Features';
@@ -91,6 +91,8 @@ export function noticeWorld(ctx: WorldCtx): void {
       }
     }
     ctx.log(`📜 ${line}`, 'info');
+    // a rival's annotated map (#2684) gives away the stairs
+    if (s.id.startsWith('camp_')) floor.mapNotes = [...(floor.mapNotes ?? []).filter((n) => n.x !== floor.exit.x || n.y !== floor.exit.y), { x: floor.exit.x, y: floor.exit.y, label: 'Way down (from the camp map)' }];
     ctx.events.emit({ type: 'discovery', entry: def.entry, x: s.x, y: s.y });
   }
   // the guttering chamber: the first time anyone steps inside, every flame in it bows toward the deep and dies
@@ -218,6 +220,7 @@ export function afterBossSlain(ctx: WorldCtx, boss: Enemy): string | null {
   const last = BOSS_LAST_WORDS[boss.kind];
   if (last) ctx.log(`☠️ ${last}`, 'danger');
   ctx.log(`✨ ${AFTERMATH_LINE[floor.region]}`, 'positive');
+  ctx.log(`📖 ${EPILOGUE[floor.region]}`, 'info');
   if (entry) ctx.events.emit({ type: 'discovery', entry, x: boss.x, y: boss.y });
 
   // Boss-specific counterplay achievement & bonus reward (#29)

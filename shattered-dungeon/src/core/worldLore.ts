@@ -17,6 +17,7 @@
  * Nothing here changes play. Entries are unlocked by `discovery` events (both engines emit them; co-op clients get them
  * in the state packet), and the journal itself lives on each player's device, across runs.
  */
+import { REGIONAL_JOURNAL } from './regionalJournal';
 import type { EnemyKind, RegionId } from './types';
 
 export type SigilId = 'wick' | 'gaol' | 'court' | 'choir' | 'nine' | 'deep';
@@ -89,6 +90,7 @@ export const INSCRIPTIONS: readonly InscriptionDef[] = [
 
 export const JOURNAL_ENTRIES: readonly JournalEntry[] = [
   ...INSCRIPTIONS,
+  ...REGIONAL_JOURNAL,
   // ---- places: the Threshold and the landmarks -------------------------------------------------------------------
   { id: 'place_threshold', kind: 'place', region: 'sewers', sigil: 'nine', title: 'The Threshold',
     text: 'A last chapel above the shaft. Each descent leaves what it can spare on the altar for the next. The words over the door are a Wick vow.',
@@ -357,6 +359,15 @@ export const AFTERMATH_LINE: Record<RegionId, string> = {
   caves: 'The crystals dim, and the sconces on this floor take up the light they leave.',
   metropolis: 'A sigh passes through the halls. The sconces on this floor burn again, as if for a feast.',
   halls: 'The heat drops away. Every flame on the floor stands up straight.',
+};
+
+/** What is said after a guardian falls (#2685): one thing that changed, and someone who lives with it. */
+export const EPILOGUE: Record<RegionId, string> = {
+  sewers: 'Far off, the great sluice drains clear. Diver Kell\'s voice comes down a pipe: "Hear that? They have stopped groaning. I might go below the third grate now. Might."',
+  prison: 'The courtyard portcullis goes up by itself, for the first time in years. An old turnkey is standing under it. "Well," he says, to nobody. "Go on, then. Everyone. Go on."',
+  caves: 'The arc lamps die along the workshop roof, and the rock stops shaking. "It was holding that door for us," someone says in the dark. "It thought it was helping."',
+  metropolis: 'High above, a conservatory mirror tilts and catches a sliver of real daylight. Gardener Lin has her hand in it, and is not saying anything at all.',
+  halls: 'In the pilgrims\' shelter the brazier burns white. Soren puts his boots on. "She will be wanting to come back up," he says. "Someone should be on the stair."',
 };
 
 /** Quest-giver → the entry they tell once their task is done. */

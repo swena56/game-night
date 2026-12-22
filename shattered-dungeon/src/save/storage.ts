@@ -1,3 +1,4 @@
+import type { FloorRoute } from '../core/runModes';
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
 import { ALT_KITS, cleanUnlockList, emptyHearth, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
@@ -31,6 +32,19 @@ export interface RunRecord {
   finalGear?: string[];
   challenges?: string[];
   milestones?: string[];
+  /** #2639: what was done on each floor. */
+  routes?: FloorRoute[];
+}
+
+/** #2640: a seed worth another visit, with the setup it was played with. */
+export interface SeedBookmark {
+  seed: string;
+  heroClass: string;
+  note: string;
+  savedAt: string;
+  difficulty: 'normal' | 'hard';
+  maxDepth: number;
+  challenges: string[];
 }
 
 const DB_NAME = 'shattered_dungeon_3d';
@@ -208,6 +222,40 @@ export async function deleteGameSlot(slotKey: string): Promise<void> {
   }
 }
 
+const BOOKMARK_KEY = 'spd_seed_bookmarks';
+const MAX_BOOKMARKS = 40;
+
+export function loadBookmarks(): SeedBookmark[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(BOOKMARK_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((b): b is SeedBookmark => Boolean(b) && typeof b.seed === 'string' && typeof b.heroClass === 'string')
+      .map((b) => ({ ...b, note: String(b.note ?? ''), challenges: Array.isArray(b.challenges) ? b.challenges : [], maxDepth: Number(b.maxDepth) || 25 }));
+  } catch {
+    return [];
+  }
+}
+
+function writeBookmarks(list: SeedBookmark[]): SeedBookmark[] {
+  try {
+    localStorage.setItem(BOOKMARK_KEY, JSON.stringify(list));
+  } catch {
+    // storage full or blocked: the list still works until the page closes
+  }
+  return list;
+}
+
+/** Save a seed; saving the same seed and class again updates its note. */
+export function saveBookmark(b: SeedBookmark): SeedBookmark[] {
+  const rest = loadBookmarks().filter((x) => x.seed !== b.seed || x.heroClass !== b.heroClass);
+  return writeBookmarks([{ ...b, note: b.note.replace(/\s+/g, ' ').trim().slice(0, 120) }, ...rest].slice(0, MAX_BOOKMARKS));
+}
+
+export function removeBookmark(seed: string, heroClass: string): SeedBookmark[] {
+  return writeBookmarks(loadBookmarks().filter((x) => x.seed !== seed || x.heroClass !== heroClass));
+}
+
 export async function appendRunHistory(record: RunRecord): Promise<RunRecord[]> {
   const list = await loadRunHistory();
   const next = [record, ...list].slice(0, 30);
@@ -274,6 +322,8 @@ export interface UserPreferences {
   cameraMode: 'classic' | 'topdown' | 'close';
   /** Per-region colour grade on the 3D view (#2584). */
   colorGrade: boolean;
+  /** Directional captions for the sounds that matter (#2696). */
+  soundCaptions?: boolean;
   /** Performance panel: frame time, draw calls, triangles, shader programs (#2588 item 10). */
   showPerf?: boolean;
   /** Scales every audio channel (0..1). */

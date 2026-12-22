@@ -1,3 +1,4 @@
+import { isSideRun } from './runModes';
 import { isLegendaryArtifact } from './legendaries';
 import type { GameState } from './types';
 
@@ -70,6 +71,7 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
 
 /** Every achievement the run's current state satisfies. */
 export function achievementsFor(state: GameState): string[] {
+  if (isSideRun(state.config)) return [];
   const out: string[] = [];
   const h = state.hero;
   const cfg = state.config;

@@ -1,3 +1,4 @@
+import { setFloorMapNote } from '../exploration';
 import { boonRing, getBoon } from '../boons';
 import { resolveHeroAttack } from '../combat';
 import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, ownTalent, talentRank, UNIVERSAL_TALENTS } from '../content';
@@ -150,9 +151,43 @@ export function closableDoors(floor: DungeonFloor, x0: number, y0: number, block
   return out;
 }
 
+const CACHE_NOTE = 'Cache: ';
+
+/** Take a stack out of the hands (already out of the pack) and leave it on the hero's tile. */
+export function layDown(floor: DungeonFloor, hero: Hero, item: Item, cache: boolean, name: string): void {
+  floor.groundItems.push(cache ? { x: hero.x, y: hero.y, item, cached: true } : { x: hero.x, y: hero.y, item });
+  hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
+  if (cache) setFloorMapNote(floor, hero.x, hero.y, `${CACHE_NOTE}${name}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`);
+}
+
+/** A cache taken back comes off the map, unless something else is still in it. */
+export function clearCacheNote(floor: DungeonFloor, gi: { x: number; y: number; cached?: boolean }): void {
+  if (!gi.cached || floor.groundItems.some((g) => g.cached && g.x === gi.x && g.y === gi.y)) return;
+  floor.mapNotes = floor.mapNotes?.filter((n) => n.x !== gi.x || n.y !== gi.y || !n.label.startsWith(CACHE_NOTE));
+}
+
+/** #2599: orthogonal shut (or ajar) doors beside a hero: the ones whose gap they can stand square to. */
+export function doorsToCrack(floor: DungeonFloor, x0: number, y0: number): { x: number; y: number }[] {
+  return [[0, -1], [1, 0], [0, 1], [-1, 0]]
+    .map(([dx, dy]) => ({ x: x0 + dx, y: y0 + dy }))
+    .filter((d) => getTile(floor, d.x, d.y)?.type === TileType.DoorClosed);
+}
+
+/** Ease a shut door ajar or push an ajar one to. Quiet: it only carries a tile. */
+export function crackDoor(floor: DungeonFloor, hero: { x: number; y: number }, x: number, y: number, events: EventBus, log: (rest: string) => void): boolean {
+  if (!doorsToCrack(floor, hero.x, hero.y).some((d) => d.x === x && d.y === y)) return false;
+  const cell = getTile(floor, x, y)!;
+  cell.ajar = cell.ajar ? undefined : true;
+  events.emit({ type: 'door_toggled', x, y, open: Boolean(cell.ajar) });
+  log(cell.ajar ? 'ease the door ajar: shots pass the gap, and little else shows.' : 'push the door to.');
+  return true;
+}
+
 export function shutDoors(floor: DungeonFloor, doors: { x: number; y: number }[], events: EventBus): void {
   for (const d of doors) {
-    getTile(floor, d.x, d.y)!.type = TileType.DoorClosed;
+    const cell = getTile(floor, d.x, d.y)!;
+    cell.type = TileType.DoorClosed;
+    cell.ajar = undefined;
     events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: false });
   }
 }

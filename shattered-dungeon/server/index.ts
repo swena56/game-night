@@ -389,6 +389,14 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
       }
     );
 
+    socket.on('action_status', (actionId: unknown, cb?: (res: unknown) => void) => {
+      if (typeof cb !== 'function') return;
+      const meta = socketRoom.get(socket.id);
+      const engine = meta && manager.getRoom(meta.code)?.engine;
+      if (!engine || typeof actionId !== 'string' || actionId.length > 64) return cb({ ok: false });
+      cb({ ok: true, counted: engine.tookAction(actionId) });
+    });
+
     socket.on('request_sync', (cb?: (res: unknown) => void) => {
       const meta = socketRoom.get(socket.id);
       if (!meta) return cb?.({ ok: false, error: 'Not in a room.' });

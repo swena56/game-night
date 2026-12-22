@@ -1,4 +1,5 @@
 import { bumpWayside } from './wayside';
+import { applyRegionRoute, bumpSocket, liftShortcut, previewFall, rescueCall, tickSetPieces } from './actions/setpieces';
 import { describeInscription, noticeInscription, readInscription } from './inscriptions';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
@@ -22,7 +23,7 @@ import { eatFood, pourOil } from './actions/food';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
-import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact } from './actions/items';
+import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
@@ -54,7 +55,7 @@ import {
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
-import { bresenhamLine, chebyshev, computeFOV, getTile, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid } from './fov';
+import { bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { describeVault, gateHint, noticeSluice, pullLever } from './actions/vaults';
@@ -103,11 +104,14 @@ import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuse
 import { abyssalScaling, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
+import { bossPractice, isSideRun, lengthXpMult, ONE_EMBER, practiceBossName } from './runModes';
 import { buildTestMapFloor } from './testMap';
 import { conductShock, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
 import { hearOmen, tickDread } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
-import { applyTacticalBonus, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { onNewDepth, takePrep } from './actions/prep';
+import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { cleaveRatio, computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import {
@@ -228,14 +232,16 @@ export class GameEngine {
 
     // Initialize chosen Hero Class from HERO_CLASS_DEFS
     const classDef = HERO_CLASS_DEFS[config.heroClass] ?? HERO_CLASS_DEFS.warrior;
+    const practice = bossPractice(config.practice);
+    const fixedKit = practice ?? (config.scenario === 'one_ember' ? ONE_EMBER : null);
     const useAltKit = Boolean(config.altKit && config.unlockedKits?.includes(config.heroClass));
-    const startWeaponTpl = startWeapon(classDef.weapon, config.heroClass, useAltKit);
+    const startWeaponTpl = fixedKit?.weapon ?? startWeapon(classDef.weapon, config.heroClass, useAltKit);
     const startWeaponItem = createItemFromTemplate(startWeaponTpl, allocId(), { identified: true });
-    const startArmor = createItemFromTemplate('cloth_armor', allocId(), {
+    const startArmor = createItemFromTemplate(fixedKit?.armor ?? 'cloth_armor', allocId(), {
       identified: true,
       hasSeal: classDef.hasSeal,
     });
-    const startInv = startKit(classDef.startItems, config.heroClass, useAltKit)
+    const startInv = (practice?.consumables ?? (config.scenario ? [] : startKit(classDef.startItems, config.heroClass, useAltKit)))
       .map((entry) => createItemFromTemplate(entry.tpl, allocId(), { quantity: entry.qty ?? 1, identified: true }))
       .filter((it) => !((config.heroic || config.challenges?.includes('iron_expedition')) && it.category === 'potion')) // Heroic / Iron: no starting potions
       .map((it) => (config.challenges?.includes('forgotten') && (it.category === 'potion' || it.category === 'scroll') ? { ...it, identified: false } : it));
@@ -270,7 +276,9 @@ export class GameEngine {
       level: 1,
       exp: 0,
       expToNext: 10,
-      strength: 10,
+      // a fixed kit is always one the hero can carry
+      strength: Math.max(10, ...(fixedKit ? [startWeaponItem.strReq ?? 10, startArmor.strReq ?? 10] : [])),
+      singleLight: config.scenario === 'one_ember' || undefined,
       hunger: 0,
       torchFuel: TORCH_MAX,
       torchStance: 'bright',
@@ -368,8 +376,14 @@ export class GameEngine {
       const aDef = ASCENSION_DEFS[Math.min(5, asc)];
       this.addLog(`Ascension ${asc} active: ${aDef.rule}`, 'boss');
     }
-    this.trySpawnBonesOnFloor(floor1);
-    if (config.bossRush && config.maxDepth === 25) {
+    if (!isSideRun(config)) this.trySpawnBonesOnFloor(floor1);
+    if (practice) {
+      this.matchLevel(3 + practice.stage * 4);
+      this.enterBossTrial(practice.stage);
+      this.addLog(`⚔️ Practice: ${practiceBossName(practice)}. Nothing here counts toward your record.`, 'boss');
+    } else if (config.scenario === 'one_ember') {
+      this.addLog(`${ONE_EMBER.icon} ${ONE_EMBER.title}: ${ONE_EMBER.goal}`, 'boss');
+    } else if (config.bossRush && config.maxDepth === 25) {
       this.state.rush = { stage: 0, draft: this.rollRushDraft(0) };
       this.addLog('⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.', 'boss');
     } else {
@@ -379,7 +393,7 @@ export class GameEngine {
     }
     this.syncMeta();
     recordFloor(this.state, this.state.currentDepth);
-    this.events.emit({
+    if (!practice) this.events.emit({
       type: 'region_enter',
       region: 'sewers',
       depth: 1,
@@ -553,7 +567,7 @@ export class GameEngine {
   }
 
   /** The perilous floor (#2585 item 6): a forced twist (from generation), one elite, and a guaranteed upgrade scroll. */
-  private makePerilous(floor: DungeonFloor): void {
+  private makePerilous(floor: DungeonFloor, reward = true): void {
     floor.perilous = true;
     const pool = floor.enemies.filter((e) => !e.isBoss && !e.isElite && !e.isAlly);
     if (pool.length > 0) {
@@ -562,6 +576,7 @@ export class GameEngine {
       e.maxHp = Math.round(e.maxHp * 1.25);
       e.hp = e.maxHp;
     }
+    if (!reward) return; // a region's short way out pays in steps, not scrolls
     const far = floor.rooms
       .map((r) => ({ x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) }))
       .filter((p) => getTile(floor, p.x, p.y)?.type === TileType.Floor)
@@ -942,6 +957,7 @@ export class GameEngine {
     let bestItem: { x: number; y: number } | null = null;
     let bestItemDist = Infinity;
     for (const gi of floor.groundItems) {
+      if (gi.cached) continue; // left there on purpose (#2616)
       const c = getTile(floor, gi.x, gi.y);
       // phase 6 §6: with a full pack, an item that can't be picked up kept pulling auto-explore back onto it (step on,
       // "Backpack full", step off, repeat — 15 of 18 bot runs looped this way). Leave it for the bag's swap sheet.
@@ -1032,6 +1048,8 @@ export class GameEngine {
     const seen = new Uint8Array(w * floor.height);
     const start = hero.y * w + hero.x;
     seen[start] = 1;
+    // the spore room (#2623) kills anyone who isn't timing their steps: going in is the player's call, never auto-explore's
+    const spores = floor.breathing && floor.tiles[start].roomId !== floor.breathing.roomId ? floor.breathing.roomId : undefined;
     const q = [start];
     for (let qi = 0; qi < q.length; qi++) {
       const x = q[qi] % w;
@@ -1044,6 +1062,7 @@ export class GameEngine {
         if (seen[j]) continue;
         const t = floor.tiles[j].type;
         if (!isPassable(t, lev) || (!lev && (t === TileType.Lava || t === TileType.Chasm))) continue;
+        if (spores !== undefined && floor.tiles[j].roomId === spores) continue;
         seen[j] = 1;
         q.push(j);
       }
@@ -1219,7 +1238,18 @@ export class GameEngine {
         this.consumeInventoryItem(hero.inventory[keyIdx].id, 1);
         cell.type = TileType.DoorOpen;
         this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+        this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'unlock', x: hero.x, y: hero.y, toX: nx, toY: ny });
         this.addLog('You unlock the iron door with an Iron Key.', 'positive');
+        this.finishHeroAction(1);
+        return true;
+      }
+      const seal = hero.inventory.find((it) => it.templateId === 'artifact_petition_seal');
+      if (seal) {
+        this.consumeInventoryItem(seal.id, 1);
+        cell.type = TileType.DoorOpen;
+        this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+        this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'unlock', x: hero.x, y: hero.y, toX: nx, toY: ny });
+        this.addLog('🔏 You press the Petition Seal to the lock. It opens, and the seal breaks.', 'positive');
         this.finishHeroAction(1);
         return true;
       }
@@ -1270,6 +1300,16 @@ export class GameEngine {
         return false;
       }
       if (this.tradeAtCampfire(cfBump.id)) return true;
+    }
+
+    if (liftShortcut(floor, nx, ny, (t, tone) => this.addLog(t, tone))) {
+      this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
+      this.finishHeroAction(1);
+      return true;
+    }
+    if (floor.power && bumpSocket(this.delveCtx(), this.state.hero, nx, ny)) {
+      this.finishHeroAction(1);
+      return true;
     }
 
     // 4b2. Content expansion §6: a wayside event carved into the wall (offer, then bargain)
@@ -1354,6 +1394,7 @@ export class GameEngine {
       }
       chest.items = [];
       this.events.emit({ type: 'chest_opened', x: nx, y: ny });
+      this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'open', x: hero.x, y: hero.y, toX: nx, toY: ny });
       this.addLog('You pry open the treasure chest!', 'loot');
       afterChestOpened(this.delveCtx(), chest, hero, 'you');
       this.finishHeroAction(1);
@@ -1788,6 +1829,111 @@ export class GameEngine {
   }
 
   /**
+   * #2597: Wait turn-by-turn until a chosen cooldown/charge resource is ready,
+   * interrupting immediately if a hostile appears, hero takes damage, or torch gutters.
+   */
+  public restUntilReady(target: 'weapon' | 'shield' | 'tempo' | 'any' = 'any', maxTurns = 40): number {
+    if (this.state.status !== 'playing') return 0;
+    const hero = this.state.hero;
+    const isReady = (): boolean => {
+      const weaponReady = hero.maxWeaponCharges <= 0 || hero.weaponCharges >= hero.maxWeaponCharges;
+      const shieldReady = hero.maxShield <= 0 || hero.shield >= hero.maxShield;
+      const tempoReady = (hero.tempoReadyAt ?? 0) <= this.state.turn;
+      if (target === 'weapon') return weaponReady;
+      if (target === 'shield') return shieldReady;
+      if (target === 'tempo') return tempoReady;
+      return weaponReady && shieldReady && tempoReady;
+    };
+    if (isReady()) {
+      this.addLog('Your abilities are already ready.', 'info');
+      return 0;
+    }
+    if (isGuttering(hero)) {
+      this.addLog('Your torch is guttering — refuel oil before waiting.', 'info');
+      return 0;
+    }
+    if (this.getVisibleEnemies().some((e) => !e.isAlly)) {
+      this.addLog('Cannot wait until ready with an enemy in sight.', 'info');
+      return 0;
+    }
+    let waited = 0;
+    while (
+      waited < maxTurns &&
+      this.state.status === 'playing' &&
+      !isReady() &&
+      !isGuttering(hero) &&
+      !this.getVisibleEnemies().some((e) => !e.isAlly)
+    ) {
+      const hpBefore = hero.hp;
+      this.finishHeroAction(1);
+      waited++;
+      if (hero.hp < hpBefore) break;
+    }
+    if (waited > 0) {
+      this.addLog(
+        isReady()
+          ? `Waited ${waited} turn${waited === 1 ? '' : 's'} — abilities ready.`
+          : `Wait interrupted after ${waited} turn${waited === 1 ? '' : 's'}.`,
+        'info',
+      );
+    }
+    return waited;
+  }
+
+  /** Shut or ajar doors beside the hero that can be eased open a crack, or pushed to (#2599). */
+  public getAjarDoors(): { x: number; y: number }[] {
+    const { x, y } = this.state.hero;
+    return doorsToCrack(this.getFloor(), x, y);
+  }
+
+  /** #2599: ease a shut door ajar, or push an ajar one to. Shots pass the gap; sight only straight through it. */
+  public toggleDoorAjar(x: number, y: number): boolean {
+    if (this.state.status !== 'playing') return false;
+    if (!crackDoor(this.getFloor(), this.state.hero, x, y, this.events, (t) => this.addLog(`🚪 You ${t}`, 'info'))) return false;
+    this.recomputeFOV();
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  /** #2593: spend a turn setting your feet toward the nearest foe; the next blow from that side lands softer. */
+  public brace(): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const near = this.getVisibleEnemies()
+      .filter((e) => e.hp > 0 && !e.isAlly)
+      .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y))[0];
+    if (!near) {
+      this.addLog('Nothing in sight to brace against.', 'info');
+      return false;
+    }
+    hero.momentum = 0;
+    if (hero.maxShield > 0) hero.shieldUp = true;
+    braceHero(hero, near.x, near.y);
+    this.addLog(`▣ You set your feet toward ${near.name}: its next blow lands softer.`, 'info');
+    this.finishHeroAction(1);
+    return true;
+  }
+
+  /** #2603, #2604: answer the preparation on offer ('' turns it down). Free. */
+  public choosePrep(choice: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const ok = takePrep(
+      {
+        floor: this.getFloor(),
+        hero: this.state.hero,
+        allocId: () => this.allocId(),
+        giveItem: (it) => this.addItemToInventory(it),
+        log: (t, tone) => this.addLog(t, tone),
+      },
+      choice
+    );
+    if (!ok) return false;
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /**
    * Intentional Chasm Jump: drops the hero to depth + 1 for 35% max HP damage + Bleeding.
    */
   public fallIntoChasm(): boolean {
@@ -1798,7 +1944,8 @@ export class GameEngine {
       return false;
     }
     const nextDepth = floor.depth + 1;
-    if (!this.state.floors[nextDepth]) {
+    const firstVisit = !this.state.floors[nextDepth];
+    if (firstVisit) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
       const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       this.applyChallengesToFloor(generated);
@@ -1808,8 +1955,10 @@ export class GameEngine {
     const hero = this.state.hero;
     this.state.currentDepth = nextDepth;
     const nextFloor = this.state.floors[nextDepth];
-    hero.x = nextFloor.entrance.x;
-    hero.y = nextFloor.entrance.y;
+    // #2622: a fall lands away from any stairs, so the way back has to be found
+    const landing = this.fallLanding(nextFloor);
+    hero.x = landing.x;
+    hero.y = landing.y;
     hero.deepestFloor = Math.max(hero.deepestFloor, nextDepth);
     this.initSchedulerForFloor(nextFloor);
 
@@ -1822,9 +1971,26 @@ export class GameEngine {
     this.recomputeFOV();
     this.syncMeta();
     this.events.emit({ type: 'floor_changed', depth: nextDepth });
+    if (firstVisit && !isSideRun(this.state.config)) onNewDepth(hero, nextDepth, this.state.config.maxDepth, (t, tone) => this.addLog(t, tone));
     this.announcePity();
     this.events.emit({ type: 'state_updated' });
     return true;
+  }
+
+  /** #2622: an open tile well away from the floor's stairs, the same one every time for the same floor. */
+  private fallLanding(floor: DungeonFloor): { x: number; y: number } {
+    const taken = new Set(floor.enemies.filter((e) => e.hp > 0).map((e) => `${e.x},${e.y}`));
+    const spots = floor.rooms
+      .filter((r) => r.kind === 'standard')
+      .map((r) => ({ x: r.x + Math.floor(r.w / 2), y: r.y + Math.floor(r.h / 2) }))
+      .filter((p) => getTile(floor, p.x, p.y)?.type === TileType.Floor && !taken.has(`${p.x},${p.y}`))
+      .filter((p) => findPath(floor, floor.entrance.x, floor.entrance.y, p.x, p.y).length >= 10 && findPath(floor, p.x, p.y, floor.exit.x, floor.exit.y).length >= 6);
+    return spots.length ? spots[hashSeed(`fall|${floor.seed}`) % spots.length] : floor.entrance;
+  }
+
+  /** #2622: what a jump gives up, from what the hero has actually seen. */
+  public previewFall(): string {
+    return previewFall(this.getFloor());
   }
 
   /**
@@ -1855,6 +2021,7 @@ export class GameEngine {
     enemyMaxShield?: number;
     hitChance?: number;
     threat?: ThreatRating;
+    enemyTrigger?: string;
     groundCompare?: GroundCompare | null;
   } | null {
     const floor = this.getFloor();
@@ -1888,6 +2055,7 @@ export class GameEngine {
             const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);
             return mv && mv.counter ? `${mv.icon} ${mv.name}: ${mv.text} ${mv.counter}` : undefined;
           })(),
+          enemyTrigger: enemy.isAlly ? undefined : describeEnemyTrigger(enemy) ?? undefined,
           enemyStatuses: enemy.statuses.map((s) => ({ kind: s.kind, turns: s.duration })),
           enemyPumpedUp: enemy.pumpedUp,
           isBoss: enemy.isBoss,
@@ -1960,6 +2128,9 @@ export class GameEngine {
       }
     }
 
+    const npc = floor.questNpc;
+    if (npc && npc.x === x && npc.y === y) return { title: npc.npcName, detail: 'Step up to them to talk.' };
+
     const gi = floor.groundItems.find((i) => i.x === x && i.y === y);
     if (gi) {
       return {
@@ -1973,7 +2144,9 @@ export class GameEngine {
       [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning.'],
       [TileType.Lava]: ['Molten Lava', 'Ignites and sears anything without Levitation or Brimstone armor!'],
       [TileType.HighGrass]: ['Tall Grass', 'Blocks vision, grants surprise attacks, and yields Mist Beads or Seeds when trampled.'],
-      [TileType.DoorClosed]: ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack!'],
+      [TileType.DoorClosed]: cell.ajar
+        ? ['Door Ajar', 'Shots pass through the gap both ways, but you only see straight through it.']
+        : ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack! Stand beside it to ease it ajar and shoot through the gap.'],
       [TileType.DoorLocked]: ['Locked Iron Door', 'Requires an Iron Key found elsewhere on this floor.'],
       [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or Fireblast!'],
       [TileType.SealedDoor]: (() => {
@@ -1996,9 +2169,22 @@ export class GameEngine {
         floor.branchStairs && floor.branchStairs.x === x && floor.branchStairs.y === y
           ? [`🌀 ${floor.branchStairs.name}`, 'Optional 2-floor side-branch: higher risk and a guaranteed relic reward before rejoining the main path.']
           : floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y
-            ? ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides an Upgrade Scroll.']
-            : ['Stairs Down', 'Descend deeper into the dungeon.'],
+            ? floor.regionExit
+              ? ['Collapsed Shaft', 'The short way out of this region: a twisted floor with an elite, but the way through it is plain to see.']
+              : ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides an Upgrade Scroll.']
+            : floor.regionExit
+              ? ['Supply Gallery', 'The long way out of this region: an ordinary floor with extra food and lamp oil on it.']
+              : ['Stairs Down', 'Descend deeper into the dungeon.'],
       [TileType.StairsUp]: ['Stairs Up', 'Ascend to the previous floor.'],
+      [TileType.DoorOpen]: ['Open Door', 'Stands open. Foes can see and shoot through it.'],
+      [TileType.BossExitLocked]: ['Sealed Way Down', 'It opens when the guardian of this floor falls.'],
+      [TileType.Crate]: ['Wooden Crate', 'Cover against shots. A heavy blow smashes it.'],
+      [TileType.Pillar]: ['Stone Pillar', 'Cover against shots. A heavy blow cracks it to rubble.'],
+      [TileType.Brazier]: ['Standing Brazier', 'A heavy blow topples it, and the burning oil spreads.'],
+      [TileType.Mirror]: ['Mirror Pillar', 'Polished to a shine: beams bounce off it around the corner.'],
+      [TileType.PuffShroom]: ['Puff-Shroom', 'Stepping on it bursts a cloud of spores that dims your light.'],
+      [TileType.Ledge]: ['Raised Ledge', 'A foe shoved off it takes a fall.'],
+      [TileType.Basin]: ['Sunken Basin', 'A foe shoved into it is stuck for a couple of turns.'],
     };
 
     const info = tileInfo[cell.type];
@@ -2125,6 +2311,13 @@ export class GameEngine {
     if (!cell) return false;
 
     if (cell.type === TileType.StairsDown) {
+      if (this.state.config.scenario === 'one_ember' && floor.depth >= ONE_EMBER.goalDepth) {
+        this.state.status = 'victory';
+        this.addLog(`🏆 Out, with ${Math.ceil(torchFuel(hero))} oil to spare.`, 'boss');
+        this.syncMeta();
+        this.events.emit({ type: 'state_updated' });
+        return true;
+      }
       if (floor.depth >= this.state.config.maxDepth) {
         if (floor.depth % 5 === 0 && !floor.bossDefeated) {
           this.addLog('Defeat the floor boss before descending further!', 'boss');
@@ -2196,12 +2389,15 @@ export class GameEngine {
         this.addLog('⚠️ Your torch is low on oil — once it gutters out, the dark starts to wear on you!', 'danger');
       }
       const perilous = !!floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y;
-      if (!this.state.floors[nextDepth]) {
+      const firstVisit = !this.state.floors[nextDepth];
+      let routeLine = '';
+      if (firstVisit) {
         const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
         const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, perilous, 1, this.state.config.unlockedEncounters ?? []);
         this.applyChallengesToFloor(generated);
         this.applyPityToFloor(generated);
-        if (perilous) this.makePerilous(generated);
+        if (perilous) this.makePerilous(generated, !floor.regionExit);
+        if (floor.regionExit) routeLine = applyRegionRoute(generated, perilous, nextSeed, () => this.allocId());
         this.trySpawnBonesOnFloor(generated);
         this.state.floors[nextDepth] = generated;
         if (!this.state.rush) this.startFloorBounty(generated);
@@ -2223,7 +2419,9 @@ export class GameEngine {
       const nextRegion = getRegionForDepth(nextDepth);
       const rMeta = REGION_META[nextRegion];
       this.addLog(`You descend to ${rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
-      if (perilous && nextFloor.perilous) {
+      if (routeLine) {
+        this.addLog(routeLine, 'info');
+      } else if (perilous && nextFloor.perilous) {
         this.addLog('☠️ You took the perilous way down: an elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
       }
       if (nextFloor.modifier) {
@@ -2232,12 +2430,15 @@ export class GameEngine {
       }
       const forkLine = describeForks(this.getDescents());
       if (forkLine) this.addLog(forkLine, 'info');
+      const call = firstVisit ? rescueCall(nextFloor, hero) : null;
+      if (call) this.addLog(call, 'danger');
       if (nextDepth % 5 === 0) {
         this.addLog('An ominous presence guards the chamber ahead...', 'boss');
       } else {
         const cue = approachCue(nextDepth, this.state.config.maxDepth);
         if (cue) this.addLog(cue, 'info');
       }
+      if (firstVisit && !this.state.config.bossRush && !isSideRun(this.state.config)) onNewDepth(hero, nextDepth, this.state.config.maxDepth, (t, tone) => this.addLog(t, tone));
       this.syncMeta();
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
       this.announcePity();
@@ -2387,7 +2588,8 @@ export class GameEngine {
     return true;
   }
 
-  public dropItem(itemId: string): boolean {
+  /** Put a stack down here. `cache` marks the spot (#2616): it stays on the map and isn't swept up again underfoot. */
+  public dropItem(itemId: string, cache = false): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
     const idx = hero.inventory.findIndex((i) => i.id === itemId);
@@ -2397,9 +2599,8 @@ export class GameEngine {
       return false;
     }
     const [item] = hero.inventory.splice(idx, 1);
-    this.getFloor().groundItems.push({ x: hero.x, y: hero.y, item });
-    hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
-    this.addLog(`Dropped ${this.getDisplayName(item)}.`, 'info');
+    layDown(this.getFloor(), hero, item, cache, this.getDisplayName(item));
+    this.addLog(cache ? `Stashed ${this.getDisplayName(item)}. The spot is on your map.` : `Dropped ${this.getDisplayName(item)}.`, 'info');
     this.finishHeroAction(1);
     return true;
   }
@@ -2478,6 +2679,7 @@ export class GameEngine {
     if (item.category === 'fuel') {
       this.consumeInventoryItem(itemId, 1);
       hero.itemsUsed++;
+      this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'pour', x: hero.x, y: hero.y, color: item.color });
       pourOil(hero, item, (text, tone) => this.addLog(text, tone), this.hasChallenge('on_diet') ? 0.5 : 1);
       this.recomputeFOV();
       this.finishHeroAction(1);
@@ -2517,6 +2719,11 @@ export class GameEngine {
     const floor = this.getFloor();
     const item = hero.inventory.find((i) => i.id === itemId);
     if (!item || !inBounds(floor, tx, ty)) return false;
+    const ward = wardBetween(floor, hero.x, hero.y, tx, ty);
+    if (ward) {
+      this.addLog(wardRefusal(ward), 'info');
+      return false;
+    }
 
     const line = bresenhamLine(hero.x, hero.y, tx, ty);
     let landX = hero.x;
@@ -2526,7 +2733,7 @@ export class GameEngine {
     for (let i = 1; i < line.length; i++) {
       const pt = line[i];
       const cell = getTile(floor, pt.x, pt.y);
-      if (!cell || isSolid(cell.type)) break;
+      if (!cell || stopsProjectile(cell)) break;
       landX = pt.x;
       landY = pt.y;
       const e = this.getEnemyAt(pt.x, pt.y);
@@ -2547,6 +2754,7 @@ export class GameEngine {
 
     const single = this.takeOneFromInventory(itemId);
     if (!single) return false;
+    this.actedAs = 'cast';
     hero.itemsUsed++;
 
     // Iconic Runestones on impact!
@@ -2771,6 +2979,8 @@ export class GameEngine {
     this.identifyTemplate(recipe.resultTemplateId);
     this.addItemToInventory(brewed);
     this.addLog(`Brewed ${brewed.name} in the Alchemy Pot!`, 'positive');
+    const pot = potNear(this.getFloor(), this.state.hero.x, this.state.hero.y);
+    if (pot) this.events.emit({ type: 'brewed', actorId: this.state.hero.id, ...pot, parts: recipe.ingredients.length, color: brewed.color });
     this.finishHeroAction(1);
     return true;
   }
@@ -2803,7 +3013,18 @@ export class GameEngine {
   }
 
   private serviceCtx(): ServiceCtx {
-    return this.consumeCtx();
+    return { ...this.consumeCtx(), peekNext: () => this.peekNextFloor() };
+  }
+
+  /** The next floor exactly as the stairs would make it, for a scouting report. Nothing is kept. */
+  private peekNextFloor(): DungeonFloor | null {
+    const cfg = this.state.config;
+    const depth = this.state.currentDepth + 1;
+    if (depth > cfg.maxDepth || this.getFloor().branch) return null;
+    if (this.state.floors[depth]) return this.state.floors[depth];
+    let n = 0;
+    const seed = (hashSeed(cfg.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
+    return generateFloor(depth, seed, cfg.difficulty, () => `peek_${n++}`, cfg.maxDepth, false, 1, cfg.unlockedEncounters ?? []);
   }
 
   /** What the merchant here will do for gold, with prices (empty away from a shop). */
@@ -2948,6 +3169,7 @@ export class GameEngine {
       return false;
     }
     floor.groundItems.splice(idx, 1);
+    clearCacheNote(floor, gi);
     const name = this.getDisplayName(gi.item);
     this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: name, rarity: rarityRank(itemRarity(gi.item)) });
     this.recordFind(gi.item);
@@ -3484,6 +3706,12 @@ export class GameEngine {
     const hero = this.state.hero;
     return {
       gainGold: (n) => this.gainGold(n),
+      gold: () => this.state.hero.gold,
+      spendGold: (n) => {
+        if (this.state.hero.gold < n) return false;
+        this.state.hero.gold -= n;
+        return true;
+      },
       floor,
       rng: this.rng,
       events: this.events,
@@ -3759,6 +3987,11 @@ export class GameEngine {
       return true;
     }
 
+    const ward = wardBetween(floor, hero.x, hero.y, tx, ty);
+    if (ward) {
+      this.addLog(wardRefusal(ward), 'info');
+      return false;
+    }
     const effectKind = isStaff ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
     let line = bresenhamLine(hero.x, hero.y, tx, ty);
     // TODO #17: a fire bolt lights the unlit sconces it flies past
@@ -3783,7 +4016,7 @@ export class GameEngine {
           cell.type = TileType.Floor;
         } else if (cell.type === TileType.Wall && breachWeakWall(floor, pt.x, pt.y, this.events, (m, t) => this.addLog(m, t))) {
           // breached weakened masonry!
-        } else if (isSolid(cell.type)) {
+        } else if (stopsProjectile(cell)) {
           break;
         }
         landX = pt.x;
@@ -3795,7 +4028,7 @@ export class GameEngine {
         }
         continue;
       }
-      if (isSolid(cell.type)) {
+      if (stopsProjectile(cell)) {
         if (effectKind === 'wand_blast_wave' && cell.type === TileType.Wall) {
           breachWeakWall(floor, pt.x, pt.y, this.events, (m, t) => this.addLog(m, t));
         }
@@ -3844,30 +4077,31 @@ export class GameEngine {
                           ? '#f8fafc'
                           : '#60a5fa';
 
-    const projStyle: Extract<SimEvent, { type: 'projectile' }>['style'] =
+    const projStyle =
       effectKind === 'wand_fireblast'
-        ? 'fire'
+        ? ('fire' as const)
         : effectKind === 'wand_frost'
-          ? 'frost'
+          ? ('frost' as const)
           : effectKind === 'wand_lightning'
-            ? 'lightning'
+            ? ('lightning' as const)
             : effectKind === 'wand_corruption'
-              ? 'shadow'
+              ? ('shadow' as const)
               : effectKind === 'wand_blast_wave'
-                ? 'blast'
+                ? ('blast' as const)
                 : effectKind === 'wand_regrowth'
-                  ? 'poison'
+                  ? ('poison' as const)
                   : effectKind === 'wand_disintegration'
-                    ? 'disintegration'
+                    ? ('disintegration' as const)
                     : effectKind === 'wand_magic_missile' || effectKind === 'wand_warding'
-                      ? 'arcane'
+                      ? ('arcane' as const)
                       : isTome
-                        ? 'holy'
+                        ? ('holy' as const)
                         : isBow
-                          ? 'arrow'
-                          : 'arcane';
+                          ? ('arrow' as const)
+                          : ('arcane' as const);
 
     this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: landX, toY: landY, color: beamColor, style: projStyle, actorId: hero.id });
+    this.actedAs = 'cast';
     this.events.emit({ type: 'zap_fx', wandKind: effectKind, fromX: hero.x, fromY: hero.y, toX: landX, toY: landY, color: beamColor });
 
     const activeSynergies = getActiveSynergiesForHero(hero);
@@ -4325,7 +4559,18 @@ export class GameEngine {
     this.addLog(`🎁 Drafted ${this.getDisplayName(item)}.`, 'loot');
     rush.draft = [];
     // levels to match the boss: 3 / 7 / 11 / 15 / 19, each one a talent pick
-    const target = 3 + stage * 4;
+    this.matchLevel(3 + stage * 4);
+    this.enterBossTrial(stage);
+    this.addLog(`⚔️ Boss Trial ${stage + 1}: ${REGION_META[getRegionForDepth(this.state.currentDepth)].name}, Floor ${this.state.currentDepth}.`, 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'floor_changed', depth: this.state.currentDepth });
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Raise the hero to `target`, each level a talent pick, and heal: a boss trial meets you at its own strength. */
+  private matchLevel(target: number): void {
+    const hero = this.state.hero;
     while (hero.level < target) {
       hero.level++;
       hero.maxHp += 5;
@@ -4337,6 +4582,10 @@ export class GameEngine {
     if (hero.talentPoints > 0) hero.pendingLevelUpChoices = this.generateLevelUpChoices();
     hero.hp = hero.maxHp;
     this.recalcHeroDerived();
+  }
+
+  private enterBossTrial(stage: number): void {
+    const hero = this.state.hero;
     const depth = GameEngine.rushDepth(stage);
     const seedN = (hashSeed(this.state.config.seed) ^ hashSeed(`rush-${depth}`)) >>> 0;
     const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
@@ -4348,16 +4597,11 @@ export class GameEngine {
     hero.deepestFloor = Math.max(hero.deepestFloor, depth);
     this.initSchedulerForFloor(f);
     this.recomputeFOV();
-    this.addLog(`⚔️ Boss Trial ${stage + 1}: ${REGION_META[getRegionForDepth(depth)].name}, Floor ${depth}.`, 'boss');
-    this.syncMeta();
-    this.events.emit({ type: 'floor_changed', depth });
-    this.events.emit({ type: 'state_updated' });
-    return true;
   }
 
   /** Endless Depths is offered after a full-length win that didn't ascend (#2585 item 12). */
   public canContinueEndless(): boolean {
-    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush;
+    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush && !isSideRun(this.state.config);
   }
 
   /** Carry the run on below the final boss: scaling floors with no end; the run is scored by depth when it ends. */
@@ -4657,7 +4901,19 @@ export class GameEngine {
     // Gameplay depth phase 1: flank with a thrall, or strike a pinned/staggered foe (shared with co-op)
     const flank = outcome.hit && soloFlank(floor, enemy);
     const opening = outcome.hit && (isPinned(enemy) || riposte);
-    if (outcome.hit) outcome.damage = applyTacticalBonus(outcome.damage, flank, opening, { flank: flankBonusFor(hero), opening: openingBonusFor(hero) });
+    if (outcome.hit) {
+      outcome.damage = applyTacticalBonus(outcome.damage, flank, opening, { flank: flankBonusFor(hero), opening: openingBonusFor(hero) });
+      // #2594: Adaptive melee guard rewards alternating attack angles.
+      const guard = evaluateAdaptiveGuard(enemy, enemy.x - hero.x, enemy.y - hero.y);
+      if (guard.state === 'adapted') {
+        outcome.damage = Math.max(1, Math.round(outcome.damage * guard.multiplier));
+        this.addLog(`🛡️ ${enemy.name} adapts its guard to that angle (-25% dmg).`, 'info');
+      } else if (guard.state === 'broken') {
+        outcome.damage = Math.max(outcome.damage + 1, Math.round(outcome.damage * guard.multiplier));
+        this.addLog(`⚔️ New attack angle breaks ${enemy.name}'s guard (+15% dmg)!`, 'positive');
+      }
+    }
+    this.actedAs = 'attack';
     // TODO #7: a spear strike along a run of 2+ straight steps lunges: harder, and the foe is shoved back a tile
     const lungeOn = lunge && outcome.hit && weaponFamily(hero.equipment.weapon) === 'spear';
     if (lungeOn) outcome.damage = Math.max(outcome.damage + 1, Math.round(outcome.damage * 1.25));
@@ -5025,8 +5281,7 @@ export class GameEngine {
 
     // Award EXP if hero is not overleveled
     if (hero.level <= enemy.maxLvl) {
-      const shortMult = this.state.config.maxDepth === 10 ? 1.35 : this.state.config.maxDepth === 15 ? 1.15 : 1.0;
-      const xpMult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * shortMult;
+      const xpMult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * lengthXpMult(this.state.config.maxDepth);
       const xpGain = Math.max(1, Math.round(enemy.exp * xpMult));
       hero.exp += xpGain;
       this.addLog(`You defeated ${enemy.name} (+${xpGain} XP).`, enemy.isBoss ? 'boss' : 'positive');
@@ -5194,12 +5449,17 @@ export class GameEngine {
         'boss'
       );
       // round 2 relics: choose one of three (not in Boss Rush, which has its own draft, nor after the last boss)
-      if (!this.state.config.bossRush && floor.depth < this.state.config.maxDepth) {
+      if (!this.state.config.bossRush && this.state.config.practice === undefined && floor.depth < this.state.config.maxDepth) {
         const offer = rollRelicOffer(this.state.config.seed, floor.depth, hero.runRelics ?? [], relicPool(this.state.config.unlockedRelics));
         if (offer.length) {
           hero.relicOffer = offer;
           this.addLog('🏺 A relic stirs in the dust: choose one to carry for the rest of the run.', 'loot');
         }
+      }
+      if (this.state.config.practice !== undefined) {
+        this.state.status = 'victory';
+        this.addLog(`🏆 ${enemy.name} falls in ${this.state.turn} turns.`, 'boss');
+        this.syncMeta();
       }
       // Boss Rush (#2585 item 8): straight to the next draft, or the win after the fifth boss
       const rush = this.state.rush;
@@ -5271,8 +5531,16 @@ export class GameEngine {
     }
   }
 
+  /** What the action being resolved was, when it wasn't a plain step or wait (Echo elites repeat it, #2607). */
+  private actedAs: Hero['lastHeroAction'];
+  private actedFrom = '';
+
   private finishHeroAction(cost: number): void {
     const hero = this.state.hero;
+    const at = `${this.state.currentDepth}:${hero.x},${hero.y}`;
+    hero.lastHeroAction = this.actedAs ?? (at !== this.actedFrom ? 'move' : 'wait');
+    this.actedAs = undefined;
+    this.actedFrom = at;
     const questLine = questOnStep(this.getFloor(), hero.x, hero.y, hero.inventory);
     if (questLine) this.addLog(`📜 ${questLine}`, 'positive');
     this.scheduler.spend(hero.id, cost);
@@ -5551,6 +5819,7 @@ export class GameEngine {
     if ((hero.sporeTurns ?? 0) > 0) hero.sporeTurns = (hero.sporeTurns ?? 0) - 1; // TODO #15
     tickBlackout(floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #18
     fadeTrails(floor); // TODO #20
+    tickSetPieces(floor, [hero], (text, tone) => this.addLog(text, tone));
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {
@@ -5559,6 +5828,11 @@ export class GameEngine {
       this.addLog('⚠️ Your torch sputters! Refuel soon — or turn it low to stretch the oil.', 'danger');
     } else if (warn === 'ember') {
       this.addLog("🧰 Your torch dies, and the Pilgrim's Ember Box breathes it back to life! (The ember rekindles in 500 turns.)", 'positive');
+    } else if (warn === 'gutter' && this.state.config.scenario === 'one_ember') {
+      this.state.status = 'dead';
+      this.state.causeOfDeath = `Your one ember went out on Floor ${this.state.currentDepth}`;
+      this.addLog('🕯️ Your one ember goes out.', 'danger');
+      return;
     } else if (warn === 'gutter') {
       this.recomputeFOV();
       this.addLog('⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.', 'danger');
@@ -5753,7 +6027,7 @@ export class GameEngine {
     const hero = this.state.hero;
     const remaining = [];
     for (const gi of floor.groundItems) {
-      if (gi.x === x && gi.y === y) {
+      if (gi.x === x && gi.y === y && !gi.cached) {
         const autoDecision = shouldAutoPickup(hero, gi.item, this.evalCtx);
         if (!autoDecision.auto) {
           remaining.push(gi);

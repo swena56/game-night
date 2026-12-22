@@ -1,3 +1,4 @@
+import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicShieldBlocked, relicThorns, relicUnmovable } from './relics';
 import { mirrorclothReflects } from './legendaries';
@@ -429,6 +430,13 @@ export function runEnemyTurn(
   if ((enemy.recoveryTurns ?? 0) > 0) {
     enemy.recoveryTurns = (enemy.recoveryTurns ?? 1) - 1;
     return { timeSpent: 1 };
+  }
+
+  // #2607: an Echo elite does what the hero did a turn ago
+  if (enemy.aiState !== 'sleeping' && enemy.aiState !== 'fleeing') {
+    const echoed = advanceMimicAction(enemy, hero.lastHeroAction);
+    if (echoed === 'wait') return { timeSpent: 1 };
+    if (echoed === 'move' && chebyshev(enemy.x, enemy.y, hero.x, hero.y) <= 1) return { timeSpent: 1 };
   }
 
   // Boss phases: round 2 scripted bosses go through three phases (each costs them a turn); matches keep the old two
@@ -956,6 +964,7 @@ export function runEnemyTurn(
       cb.addLog(outcome.note === 'wraithweave' ? `👻 ${enemy.name}'s blow passes through your Wraithweave.` : `You dodged ${enemy.name}'s attack.`, 'info');
     } else {
       if (outcome.note === 'undying') cb.addLog(`💀 Undying! Your armor holds back ${enemy.name}'s killing blow.`, 'positive');
+      if (outcome.note === 'braced') cb.addLog(`▣ You meet ${enemy.name}'s blow braced: it lands at half force.`, 'positive');
       if (outcome.note === 'governor') cb.addLog(`⚙️ The Colossus Governor catches the blow: half of it, and a shield for 3 turns. (Once per floor.)`, 'positive');
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
@@ -1248,6 +1257,16 @@ function tryFactionInfighting(
     const dmg = Math.max(1, Math.round(rng.int(enemy.minDmg, enemy.maxDmg) * dmgMult) - rng.int(0, rival.dr));
     events.emit({ type: 'attack', attackerId: enemy.id, defenderId: rival.id, damage: dmg, hit: true, graze: false, surprise: false, crit: false, x: rival.x, y: rival.y });
     cb.damageEnemy(rival, dmg, enemy.name);
+    if (rival.hp <= 0 && (enemy.rivalsBeaten ?? 0) < 2) {
+      // #2609: whichever survives is the stronger for it (twice at most)
+      enemy.rivalsBeaten = (enemy.rivalsBeaten ?? 0) + 1;
+      const more = Math.max(2, Math.round(enemy.maxHp * 0.2));
+      enemy.maxHp += more;
+      enemy.hp = Math.min(enemy.maxHp, enemy.hp + more * 2);
+      enemy.minDmg += 1;
+      enemy.maxDmg += 1;
+      if (getTile(floor, enemy.x, enemy.y)?.visible) cb.addLog(`💪 ${enemy.name} stands over its rival, and is the stronger for it: +${more} health, +1 damage.`, 'danger');
+    }
     if (canSeeHero || getTile(floor, enemy.x, enemy.y)?.visible || getTile(floor, rival.x, rival.y)?.visible) {
       cb.addLog(`⚔️ ${enemy.name} clashes with ${rival.name} for ${dmg} damage!`, 'info');
     }
@@ -1510,6 +1529,23 @@ function runPositionalRole(
         if (enemy.aiState !== 'fleeing') {
           enemy.aiState = 'fleeing';
           enemy.fleeTurns = 10;
+        }
+        // #2608: with a way out it can reach before you, it makes for the stairs, and takes the goods with it
+        const out = getTile(floor, floor.exit.x, floor.exit.y)?.type === TileType.StairsDown && getTile(floor, floor.exit.x, floor.exit.y)?.explored ? floor.exit : null;
+        if (out && !opts.competitive) {
+          if (chebyshev(enemy.x, enemy.y, out.x, out.y) <= 1) {
+            floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
+            cb.addLog(`🎒 ${enemy.name} is gone down the stairs with ${carried.map((c) => c.name).join(' and ')}.`, 'danger');
+            return { timeSpent: 1 };
+          }
+          const way = findPath(floor, enemy.x, enemy.y, out.x, out.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true, allowGoalOccupied: true });
+          if (way.length && way.length <= 30 && way.length < chebyshev(hero.x, hero.y, out.x, out.y) + 4 && chebyshev(way[0].x, way[0].y, hero.x, hero.y) > 1) {
+            if (!enemy.bolting) {
+              enemy.bolting = true;
+              if (getTile(floor, enemy.x, enemy.y)?.visible) cb.addLog(`🎒 ${enemy.name} is making for the stairs. Cut it off, or let it go.`, 'danger');
+            }
+            return stepEnemy(enemy, way[0].x, way[0].y, floor, hero, rng, events, cb);
+          }
         }
         // Flee toward nearest unlit tile farther from hero; if cornered (dist === 1 and no escape), fight!
         const darkGoal = refugeFor(enemy, floor, hero);
@@ -1903,6 +1939,12 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
     };
   }
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  if (enemy.eliteAffix === 'echo' && enemy.queuedMimicAction && dist <= 2) {
+    const next = enemy.queuedMimicAction;
+    return next === 'wait' || next === 'move'
+      ? { kind: 'recover', label: next === 'wait' ? '🔁 Echoes your wait: stands still' : '🔁 Echoes your step: will not strike' }
+      : { kind: 'melee', label: '🔁 Echoes your attack: will strike' };
+  }
   const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
   if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
   if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };

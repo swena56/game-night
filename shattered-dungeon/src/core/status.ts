@@ -32,6 +32,7 @@ export const STATUS_META: Record<StatusKind, StatusMeta> = {
   barkskin: { kind: 'barkskin', label: 'Barkskin', code: 'BRK', shape: '⬢', color: '#a16207', positive: true, description: 'Natural armor increases damage reduction.' },
   sundered: { kind: 'sundered', label: 'Sundered', code: 'SND', shape: '◈', color: '#fbbf24', positive: false, description: 'Armour plates stripped: no damage reduction, and blows bite deeper.' },
   rooted: { kind: 'rooted', label: 'Rooted', code: 'ROT', shape: '✖', color: '#d97706', positive: false, description: 'Pinned in place and unable to move.' },
+  braced: { kind: 'braced', label: 'Braced', code: 'BRC', shape: '▣', color: '#cbd5e1', positive: true, description: 'Feet set: the next blow from the front deals 45% less, then the brace is spent.' },
   rallied: { kind: 'rallied', label: 'Rallied', code: 'RAL', shape: '♪', color: '#f59e0b', positive: true, description: 'Driven on by a drum: hits more often.' },
 };
 

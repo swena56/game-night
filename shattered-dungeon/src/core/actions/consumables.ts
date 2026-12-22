@@ -53,6 +53,7 @@ export const SHARED_SCROLLS = [
 /** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
 export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   const { hero, floor } = ctx;
+  ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'drink', x: hero.x, y: hero.y, color: item.color });
   switch (item.templateId) {
     case 'potion_healing': {
       // round 2 & pact relics: Cinder Heart, Blood Canticle, Crimson Pact, Thorned Vow
@@ -174,6 +175,7 @@ export function empowerItem(ctx: Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'd
 /** Read: the effect only (the caller consumes, identifies and spends the turn). */
 export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string): void {
   const { hero, floor } = ctx;
+  ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'read', x: hero.x, y: hero.y });
   switch (item.templateId) {
     case 'scroll_upgrade': {
       // gear and wands only (a potion or scroll target would soak up the upgrade for nothing)

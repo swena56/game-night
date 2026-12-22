@@ -118,6 +118,11 @@ export class HuntEngine {
     this.engineOf(heroId)?.setPlayerConnected(heroId, connected);
   }
 
+  /** #2693: the hero may have changed floor since, so every floor is asked. */
+  tookAction(actionId: string): boolean {
+    return this.engines().some((e) => e.tookAction(actionId));
+  }
+
   handlePlayerCommand(
     heroId: string,
     command: Parameters<CoopEngine['handlePlayerCommand']>[1],

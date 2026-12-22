@@ -96,6 +96,8 @@ function tradeGoods(kind: MerchantKind, depth: number, rng: SeededRNG): Ware[] {
       break;
   }
   if (rng.chance(ECONOMY.strapChance[kind])) out.push({ tpl: 'pack_strap' });
+  if ((kind === 'arcanist' || kind === 'curio') && rng.chance(0.6)) out.push({ tpl: 'stillglass_ward' });
+  if ((kind === 'arcanist' || kind === 'curio' || kind === 'peddler') && rng.chance(0.5)) out.push({ tpl: 'lampblack_salt' });
   return out;
 }
 
@@ -228,7 +230,7 @@ export function merchantOf(floor: DungeonFloor): MerchantState {
 export function restockShop(floor: DungeonFloor): void {
   const m = merchantOf(floor);
   m.restocks++;
-  floor.shopItems = floor.shopItems.filter((s) => s.staple);
+  floor.shopItems = floor.shopItems.filter((s) => s.staple || s.held);
   layTables(floor, floor.seed, false);
 }
 

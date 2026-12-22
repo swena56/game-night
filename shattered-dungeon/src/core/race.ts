@@ -155,6 +155,11 @@ export class RaceEngine {
     if (i >= 0) this.lanes[i].setPlayerConnected(heroId, connected);
   }
 
+  /** #2693: whichever lane it was sent to. */
+  tookAction(actionId: string): boolean {
+    return this.lanes.some((l) => l.tookAction(actionId));
+  }
+
   handlePlayerCommand(
     heroId: string,
     command: Parameters<CoopEngine['handlePlayerCommand']>[1],

@@ -95,8 +95,20 @@ export function takesSlot(item: Item): boolean {
   return !FREE_TEMPLATES.has(item.templateId);
 }
 
-export function packCapacity(hero: Pick<Hero, 'packSlots'>): number {
+export function packCapacity(hero: Pick<Hero, 'packSlots' | 'packDebt'>): number {
+  return Math.max(16, baseSlots(hero) - (hero.packDebt?.slots ?? 0));
+}
+
+function baseSlots(hero: Pick<Hero, 'packSlots'>): number {
   return Math.max(16, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
+}
+
+/** #2611: what a slot can be kept free for. */
+export const HOLD_KINDS = { healing: 'Healing potions', fuel: 'Lamp oil', food: 'Food' } as const;
+export type HoldKind = keyof typeof HOLD_KINDS;
+
+function isHeld(item: Pick<Item, 'category' | 'templateId'>, hold: HoldKind): boolean {
+  return hold === 'healing' ? item.templateId === 'potion_healing' : item.category === hold;
 }
 
 export function slotsUsed(inventory: readonly Item[]): number {
@@ -105,7 +117,7 @@ export function slotsUsed(inventory: readonly Item[]): number {
   return n;
 }
 
-export function freeSlots(hero: Pick<Hero, 'packSlots' | 'inventory'>): number {
+export function freeSlots(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory'>): number {
   return packCapacity(hero) - slotsUsed(hero.inventory);
 }
 
@@ -115,13 +127,17 @@ export function stackTarget(inventory: readonly Item[], item: Item): Item | unde
   return inventory.find((i) => sameStack(i, item));
 }
 
-export function canFit(hero: Pick<Hero, 'packSlots' | 'inventory'>, item: Item): boolean {
-  return !takesSlot(item) || Boolean(stackTarget(hero.inventory, item)) || freeSlots(hero) > 0;
+export function canFit(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'autoSalvage'>, item: Item): boolean {
+  if (!takesSlot(item) || stackTarget(hero.inventory, item)) return true;
+  // the kept slot counts as taken for everything else until its own kind is in it
+  const hold = hero.autoSalvage?.hold;
+  const kept = hold && !isHeld(item, hold) && !hero.inventory.some((i) => isHeld(i, hold)) ? 1 : 0;
+  return freeSlots(hero) > kept;
 }
 
 /** Grow the backpack. Returns the slots actually added (0 at the cap). */
 export function expandPack(hero: Pick<Hero, 'packSlots'>, slots = PACK_STEP): number {
-  const before = packCapacity(hero);
+  const before = baseSlots(hero);
   hero.packSlots = Math.min(PACK_MAX, before + slots);
   return hero.packSlots - before;
 }
@@ -133,7 +149,7 @@ export function expandPack(hero: Pick<Hero, 'packSlots'>, slots = PACK_STEP): nu
  */
 export type AddResult = { kind: 'stacked' | 'added'; item: Item } | { kind: 'strap'; slots: number } | { kind: 'full' };
 
-export function addToPack(hero: Pick<Hero, 'packSlots' | 'inventory' | 'acquireSeq'>, item: Item, force = true): AddResult {
+export function addToPack(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'acquireSeq' | 'autoSalvage'>, item: Item, force = true): AddResult {
   if (item.templateId === PACK_STRAP) return { kind: 'strap', slots: expandPack(hero, PACK_STEP * Math.max(1, item.quantity)) };
   const into = stackTarget(hero.inventory, item);
   if (into) {
@@ -255,6 +271,8 @@ export interface AutoSalvageRules {
   duplicates: boolean;
   /** plain weaker gear (the evaluation's junk) */
   inferior: boolean;
+  /** #2611: keep one slot free for this */
+  hold?: HoldKind;
 }
 
 export const DEFAULT_AUTO_SALVAGE: AutoSalvageRules = { enabled: false, maxRarity: 'common', duplicates: true, inferior: true };
@@ -278,6 +296,7 @@ export function sanitizeAutoSalvage(raw: unknown): AutoSalvageRules {
     maxRarity: r.maxRarity === 'uncommon' || r.maxRarity === 'rare' ? r.maxRarity : 'common',
     duplicates: r.duplicates !== false,
     inferior: r.inferior !== false,
+    hold: typeof r.hold === 'string' && Object.hasOwn(HOLD_KINDS, r.hold) ? r.hold : undefined,
   };
 }
 

@@ -10,6 +10,7 @@
  */
 import { createItemFromTemplate } from './content';
 import { SeededRNG } from './rng';
+import { COMMISSION_CHANCE, LORE_SETS, LORE_SET_CHANCE, REGIONAL_ROOMS, RIVALS, RIVAL_CHANCE, ROOM_CHANCE, SMALL_SCENES, newRoomState, regionalScene, setEntry, type RoomState } from './regionalRooms';
 import { DIRS_4, TileType, type DungeonFloor, type Item, type RegionId, type RoomRect } from './types';
 import { roomOpenings, tryBlock } from './variety';
 
@@ -90,13 +91,19 @@ export interface StoryProp {
   y: number;
   /** Facing, radians. */
   r: number;
+  /** Which of several alike (the red, green or blue valve). */
+  v?: number;
 }
 
 export type StoryPropKind =
   | 'skeleton_sit' | 'skeleton_lie' | 'skeleton_kneel' | 'barricade' | 'candle_out' | 'shrine_broken' | 'bedroll'
   | 'cold_fire' | 'pack' | 'page' | 'chains' | 'tally' | 'pick' | 'lantern_crushed' | 'rubble' | 'alembic' | 'stain'
   | 'crate_broken' | 'chalk_circle' | 'bone_pile' | 'nest' | 'lamp_pole' | 'desk' | 'table_long' | 'goblet'
-  | 'chair_turned' | 'shoes';
+  | 'chair_turned' | 'shoes'
+  // the regional rooms (regionalRooms.ts)
+  | 'cabinet' | 'gauge' | 'figure' | 'ghost' | 'eggs' | 'nameplates' | 'nameplate' | 'chart' | 'valve' | 'oven' | 'booth'
+  | 'hooks' | 'target' | 'bench' | 'specimen' | 'tray' | 'fossil' | 'lift' | 'glassroot' | 'limb' | 'press' | 'clock'
+  | 'mirror' | 'fern' | 'brazier' | 'boat' | 'mask' | 'crown' | 'plate' | 'telescope' | 'mural' | 'knots' | 'artwork';
 
 export interface PlacedStory {
   id: string;
@@ -106,6 +113,10 @@ export interface PlacedStory {
   y: number;
   props: StoryProp[];
   found: boolean;
+  /** A regional room's own state (actions/regional.ts). */
+  room?: RoomState;
+  /** The travelling artisan's camp: 'new' until someone has spoken to her. */
+  commission?: 'new' | 'met';
   /** A secret door the scene points to (a stash the dead kept), marked on the map when the scene is read. */
   lead?: { x: number; y: number };
 }
@@ -149,6 +160,43 @@ export function occupiedTiles(floor: DungeonFloor): Set<number> {
     const t = floor.tiles[i].type;
     if (t === TileType.StairsDown || t === TileType.StairsUp || t === TileType.AlchemyPot || t === TileType.Pedestal || t === TileType.PressurePlate || t === TileType.TrapHidden || t === TileType.TrapRevealed) s.add(i);
   }
+  return s;
+}
+
+/** occupiedTiles, plus everything later stages put down: wall pieces and the floor before them, stations, levers, scenes. */
+export function claimedTiles(floor: DungeonFloor): Set<number> {
+  const s = occupiedTiles(floor);
+  const add = (x: unknown, y: unknown) => {
+    if (typeof x === 'number' && typeof y === 'number') s.add(Math.round(y) * floor.width + Math.round(x));
+  };
+  const mark = (v: unknown) => {
+    if (!v || typeof v !== 'object') return;
+    const p = v as Record<string, unknown>;
+    add(p.x, p.y);
+    add(p.fx, p.fy);
+    add(p.gateX, p.gateY);
+    add(p.leverX, p.leverY);
+    add(p.searchX, p.searchY);
+  };
+  for (const v of Object.values(floor)) Array.isArray(v) ? v.forEach(mark) : mark(v);
+  mark(floor.chamber?.door);
+  floor.power?.sockets.forEach(mark);
+  floor.breathing?.stops.forEach(mark);
+  for (const t of floor.echoRooms ?? []) for (const e of t.echoes) add(e.x, e.y), add(e.trapX, e.trapY);
+  if (floor.twin) [floor.twin.a, floor.twin.b, floor.twin.meet].forEach(mark);
+  for (const st of floor.stories ?? []) for (const t of storyTiles(st, floor.width)) s.add(t);
+  // lever and valve tiles, whatever put them there
+  floor.tiles.forEach((t, i) => (t.type === TileType.LeverOff || t.type === TileType.LeverOn) && s.add(i));
+  return s;
+}
+
+/** Rooms that already have a purpose of their own (section 4, set pieces, the room a valve floods). */
+export function claimedRooms(floor: DungeonFloor): Set<number> {
+  const s = new Set<number>();
+  const own = [...(floor.treasuries ?? []), ...(floor.echoRooms ?? []), ...(floor.campfires ?? []), ...(floor.transitionRoom ? [floor.transitionRoom] : []), ...(floor.breathing ? [floor.breathing] : []), ...(floor.power ? [floor.power] : [])];
+  for (const o of own) s.add(o.roomId);
+  if (floor.branchStairs) s.add(floor.tiles[floor.branchStairs.y * floor.width + floor.branchStairs.x].roomId);
+  for (const p of floor.puzzles ?? []) if ('floodRoomId' in p && p.floodRoomId !== undefined) s.add(p.floodRoomId);
   return s;
 }
 
@@ -393,6 +441,87 @@ export function placeStoryScenes(floor: DungeonFloor, floorSeed: number, allocId
   return out;
 }
 
+/**
+ * The regional rooms and the smaller scenes that go with them (a document from a set, a rival's camp, the artisan).
+ * Their own stream, so the ordinary scenes of a seed stay where they were. At most one of each kind to a floor.
+ */
+export function placeRegionalScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string): PlacedStory[] {
+  const rng = new SeededRNG((floorSeed ^ 0x51d3b7a9) >>> 0);
+  const out: PlacedStory[] = [];
+  if (floor.rooms.some((r) => r.kind === 'boss')) return out;
+  const occupied = claimedTiles(floor);
+  const used = new Set<number>([...(floor.stories ?? []).map((s) => s.roomId), ...claimedRooms(floor)]);
+  if (floor.landmark) used.add(floor.landmark.roomId);
+  if (floor.guttering) used.add(floor.guttering.roomId);
+  const roomsFor = (size: number) => rng.shuffle(usableRooms(floor, true).filter((r) => !used.has(r.id) && r.w >= size && r.h >= size));
+  const place = (def: StoryDef, size: number): PlacedStory | null => {
+    for (const r of roomsFor(size)) {
+      const s = arrange(floor, r, def, occupied, rng);
+      if (!s) continue;
+      used.add(r.id);
+      r.story = def.id;
+      for (const t of storyTiles(s, floor.width)) occupied.add(t);
+      return s;
+    }
+    return null;
+  };
+  if (rng.chance(ROOM_CHANCE)) {
+    for (const def of rng.shuffle(REGIONAL_ROOMS.filter((d) => d.regions.includes(floor.region) && floor.depth >= (d.minDepth ?? 1)))) {
+      const s = place(def, 4);
+      if (!s) continue;
+      s.room = newRoomState(def, rng);
+      if (def.away && !placeAway(floor, s, def.away.k, occupied, used, rng)) {
+        used.delete(s.roomId);
+        delete floor.rooms[s.roomId].story;
+        continue;
+      }
+      out.push(s);
+      break;
+    }
+  }
+  const small: StoryDef[] = [];
+  const set = LORE_SETS.find((l) => l.region === floor.region);
+  // neighbouring floors carry different parts, so one run can gather most of a set
+  if (set && rng.chance(LORE_SET_CHANCE)) small.push(regionalScene(setEntry(set.id, (floor.depth + rng.int(0, 1) * 2) % set.parts.length))!);
+  const camps = RIVALS.flatMap((r) => r.camps.map((c, i) => ({ id: `camp_${r.id}_${i + 1}`, region: c.region }))).filter((c) => c.region === floor.region);
+  if (camps.length && rng.chance(RIVAL_CHANCE)) small.push(regionalScene(rng.pick(camps).id)!);
+  if (rng.chance(COMMISSION_CHANCE)) small.push(SMALL_SCENES.find((s) => s.id === `artisan_${floor.region}`)!);
+  for (const def of small) {
+    const s = place(def, 3);
+    if (!s) continue;
+    if (def.id.startsWith('artisan_')) s.commission = 'new';
+    if (def.reward && rng.chance(def.reward.chance)) {
+      const p = s.props[def.reward.on];
+      floor.groundItems.push({ x: Math.round(p.x), y: Math.round(p.y), item: createItemFromTemplate(rng.pick(def.reward.pool), allocId()) as Item });
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+/** The thing a room is waiting for, left on plain ground in another room. */
+function placeAway(floor: DungeonFloor, s: PlacedStory, k: StoryPropKind, occupied: Set<number>, used: Set<number>, rng: SeededRNG): boolean {
+  for (const r of rng.shuffle(usableRooms(floor, true).filter((q) => !used.has(q.id)))) {
+    const openings = new Set(roomOpenings(floor, r).map((p) => p.y * floor.width + p.x));
+    const spots: { x: number; y: number }[] = [];
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const i = y * floor.width + x;
+      const t = floor.tiles[i];
+      if (t.roomId !== r.id || t.type !== TileType.Floor || occupied.has(i) || openings.has(i)) continue;
+      if (DIRS_4.some((d) => openings.has((y + d.dy) * floor.width + x + d.dx))) continue;
+      spots.push({ x, y });
+    }
+    if (!spots.length) continue;
+    const at = rng.pick(spots);
+    s.room!.away = at;
+    s.room!.awayProp = { k, ...at, r: 0 };
+    occupied.add(at.y * floor.width + at.x);
+    used.add(r.id);
+    return true;
+  }
+  return false;
+}
+
 function nearestSecretDoor(floor: DungeonFloor, x: number, y: number): { x: number; y: number } | undefined {
   let best: { x: number; y: number } | undefined;
   let bd = Infinity;
@@ -462,11 +591,12 @@ function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupied: Set<
     const t = rng.pick(cands);
     taken.add(t.y * W + t.x);
     let rot: number;
+    const v = props.filter((q) => q.k === spec.k).length; // the first, second or third of its kind here
     if (spec.face === 'near' && typeof spec.at !== 'string') rot = faceTo(t.x, t.y, props[spec.at.near].x, props[spec.at.near].y);
     else if (spec.face === 'out') rot = faceTo(cx, cy, t.x, t.y);
     else if (spec.k === 'skeleton_lie' || spec.k === 'bedroll' || spec.k === 'stain' || spec.k === 'pick' || spec.k === 'rubble' || spec.k === 'bone_pile') rot = rng.float(0, Math.PI * 2);
     else rot = faceTo(t.x, t.y, cx, cy);
-    props.push({ k: spec.k, x: t.x, y: t.y, r: rot });
+    props.push({ k: spec.k, x: t.x, y: t.y, r: rot, ...(v ? { v } : {}) });
   }
   if (def.ring) {
     const c = props[0];
@@ -490,12 +620,13 @@ export function landmarkDef(id: string): LandmarkDef | undefined {
 }
 
 export function storyDef(id: string): StoryDef | undefined {
-  return STORY_SCENES.find((s) => s.id === id);
+  return STORY_SCENES.find((s) => s.id === id) ?? regionalScene(id);
 }
 
 /** Tiles under a scene's props (rounded), for inspect text and tests. */
 export function storyTiles(s: PlacedStory, width: number): Set<number> {
-  return new Set(s.props.map((p) => Math.round(p.y) * width + Math.round(p.x)));
+  const all = s.room?.awayProp ? [...s.props, s.room.awayProp] : s.props;
+  return new Set(all.map((p) => Math.round(p.y) * width + Math.round(p.x)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

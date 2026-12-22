@@ -10,14 +10,14 @@
  * the moves off (their foes keep the tuning PvP was balanced with).
  */
 import { relicUnmovable } from './relics';
-import { shockImmune } from './legendaries';
+import { insulatorTakes, shockImmune } from './legendaries';
 import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
-import { heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
+import { applyChargeStoneCrash, heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
 import { igniteArea, type EnvDamageCallback } from './environment';
 import { waterPool } from './elements';
 import { createItemFromTemplate } from './content';
@@ -309,6 +309,10 @@ function conductDischarge(ctx: MoveCtx, tiles: { x: number; y: number }[], alrea
   for (const t of targets(ctx)) {
     const k = t.hero.y * floor.width + t.hero.x;
     if (already.includes(t) || ring.has(k) || !wet.has(k) || isOut(t.hero) || hasStatus(t.hero.statuses, 'levitation') || shockImmune(t.hero)) continue;
+    if (insulatorTakes(t.hero)) {
+      ctx.cb.addLog('⚡ The Porcelain Insulator takes the jolt and cracks.', 'positive');
+      continue;
+    }
     t.hurt(share, `${enemy.name} (charged water)`);
     n++;
   }
@@ -404,6 +408,14 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
         ctx.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: stopX, toY: stopY });
       }
       const victim = hit.find((t) => chebyshev(t.hero.x, t.hero.y, enemy.x, enemy.y) <= 1);
+      // #2606: a charge that finds stone instead of a hero cracks the charger's own guard. Nothing says so beforehand.
+      const cdx = sgn((tiles[0]?.x ?? ox) - ox);
+      const cdy = sgn((tiles[0]?.y ?? oy) - oy);
+      if (!victim && (cdx || cdy) && applyChargeStoneCrash(enemy, floor, enemy.x + cdx, enemy.y + cdy)) {
+        ctx.events.emit({ type: 'explosion', x: enemy.x + cdx, y: enemy.y + cdy, radius: 0, color: '#a8a29e' });
+        ctx.cb.addLog(`🪨 ${enemy.name} charges headlong into the stone and its guard cracks!`, 'positive');
+        break;
+      }
       if (victim) strike(ctx, victim, w.moveId === 'gnoll' ? 1.6 : 1.5, name.toLowerCase());
       else ctx.cb.addLog(`${enemy.name}'s ${name.toLowerCase()} bites empty air. It's open!`, 'positive');
       break;

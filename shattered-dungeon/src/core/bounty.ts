@@ -12,6 +12,8 @@ export const BOUNTY_META: Record<FloorBounty['kind'], { icon: string; name: stri
   elite: { icon: '💀', name: 'Elite Hunt' },
   secret: { icon: '🔎', name: 'Hidden Way' },
   hunter: { icon: '⚔️', name: 'Cull the Floor' },
+  survey: { icon: '🗺️', name: 'Map the Wings' },
+  unsprung: { icon: '🪤', name: 'Light Feet' },
 };
 
 const REWARD_ITEMS = ['potion_healing', 'scroll_identify', 'throwing_bola', 'seed_sungrass', 'smoke_bomb'];
@@ -20,6 +22,17 @@ function countSecrets(floor: DungeonFloor): number {
   let n = 0;
   for (const t of floor.tiles) if (t.type === TileType.DoorSecret) n++;
   return n;
+}
+
+function countTraps(floor: DungeonFloor, sprung: boolean): number {
+  let n = 0;
+  for (const t of floor.tiles) if (sprung ? t.type === TileType.TrapTriggered : t.type === TileType.TrapHidden || t.type === TileType.TrapRevealed) n++;
+  return n;
+}
+
+/** Rooms whose middle has been seen. Sealed rooms don't count toward the target, so it never needs a secret door. */
+function roomsMapped(floor: DungeonFloor): number {
+  return floor.rooms.filter((r) => floor.tiles[Math.floor(r.y + r.h / 2) * floor.width + Math.floor(r.x + r.w / 2)]?.explored).length;
 }
 
 /** Pick the bounty for a floor, or null for boss floors (the boss is the goal there). */
@@ -31,6 +44,8 @@ export function rollFloorBounty(seed: string, floor: DungeonFloor, hero: Hero, t
   const kinds: FloorBounty['kind'][] = ['untouched', 'swift', 'hunter'];
   if (elite) kinds.push('elite', 'elite');
   if (secrets > 0) kinds.push('secret');
+  if (floor.rooms.length >= 6) kinds.push('survey');
+  if (countTraps(floor, false) >= 3) kinds.push('unsprung');
   const kind = rng.pick(kinds);
   const gold = 20 + floor.depth * 8;
   const rewardItem = rng.pick(REWARD_ITEMS);
@@ -59,6 +74,12 @@ export function rollFloorBounty(seed: string, floor: DungeonFloor, hero: Hero, t
       return { ...base, targetId: elite!.id, goal: `Slay the elite ${elite!.name}.` };
     case 'secret':
       return { ...base, secretsAtStart: secrets, goal: 'Find a hidden door on this floor.' };
+    case 'survey': {
+      const roomTarget = Math.ceil(floor.rooms.length * 0.65);
+      return { ...base, roomTarget, rooms: roomsMapped(floor), goal: `Map ${roomTarget} rooms on this floor.` };
+    }
+    case 'unsprung':
+      return { ...base, goal: 'Leave this floor without setting off a trap.' };
   }
 }
 
@@ -81,6 +102,12 @@ export function evaluateBounty(b: FloorBounty, floor: DungeonFloor, hero: Hero, 
       return floor.enemies.some((e) => e.id === b.targetId && e.hp > 0) ? 'active' : 'done';
     case 'secret':
       return countSecrets(floor) < (b.secretsAtStart ?? 0) ? 'done' : 'active';
+    case 'survey':
+      b.rooms = roomsMapped(floor);
+      return b.rooms >= (b.roomTarget ?? Infinity) ? 'done' : 'active';
+    case 'unsprung':
+      if (countTraps(floor, true) > 0) return 'failed';
+      return leaving ? 'done' : 'active';
   }
 }
 
@@ -92,6 +119,7 @@ export function bountyLabel(b: FloorBounty, turn?: number): string {
   if (b.kind === 'swift' && turn !== undefined) {
     return `${m.icon} ${m.name}: ${Math.max(0, (b.turnLimit ?? 0) - (turn - b.startTurn))} turns left`;
   }
+  if (b.kind === 'survey') return `${m.icon} ${m.name}: ${b.rooms ?? 0}/${b.roomTarget} rooms`;
   return `${m.icon} ${m.name}: ${b.goal}`;
 }
 

@@ -31,7 +31,7 @@ export class EventBus {
     // a later state, because the source may have moved by the time it filters a batch.
     if (this.effectAudience && (event.type === 'projectile' || event.type === 'zap_fx' || event.type === 'lightning_arc' ||
       event.type === 'explosion' || event.type === 'search_pulse' || event.type === 'door_toggled' ||
-      event.type === 'chest_opened' || event.type === 'item_pickup' || event.type === 'trap_triggered' ||
+      event.type === 'chest_opened' || event.type === 'gesture' || event.type === 'brewed' || event.type === 'item_pickup' || event.type === 'trap_triggered' ||
       event.type === 'sconce_lit' || event.type === 'enemy_alert')) {
       event = { ...event, effectAudience: this.effectAudience() };
     }

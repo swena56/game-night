@@ -1,5 +1,6 @@
 import { isSolid } from './fov';
-import { applyStatus, hasStatus } from './status';
+import { diagonalBlocked } from './pathfinding';
+import { applyStatus, hasStatus, removeStatus } from './status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 
 /** Gameplay depth phase 1: positioning rewards shared by solo and co-op. */
@@ -11,6 +12,34 @@ export const SLAM_STAGGER_TURNS = 1;
 /** A foe that can't fight back properly this turn: paralysed (or staggered), rooted or crippled. */
 export function isPinned(e: Enemy): boolean {
   return hasStatus(e.statuses, 'paralysis') || hasStatus(e.statuses, 'rooted') || hasStatus(e.statuses, 'crippled');
+}
+
+/**
+ * Find the best adjacent hostile target step `{ dx, dy }` when the player triggers Wait,
+ * returning `null` if no valid melee target is in range (or the hero is paralyzed).
+ */
+export function findWaitAttackStep(
+  hero: Pick<Hero, 'x' | 'y' | 'statuses' | 'lastTargetEnemyId'>,
+  floor: DungeonFloor,
+): { dx: number; dy: number } | null {
+  if (hasStatus(hero.statuses, 'paralysis')) return null;
+  let best: Enemy | null = null;
+  let bestScore = Infinity;
+  for (const e of floor.enemies) {
+    if (e.hp <= 0 || e.isAlly) continue;
+    const dx = e.x - hero.x;
+    const dy = e.y - hero.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) continue;
+    if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) continue;
+    const isLast = hero.lastTargetEnemyId && e.id === hero.lastTargetEnemyId ? -10000 : 0;
+    const diagPenalty = Math.abs(dx) + Math.abs(dy) === 2 ? 0.5 : 0;
+    const score = isLast + e.hp + diagPenalty;
+    if (score < bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  return best ? { dx: best.x - hero.x, dy: best.y - hero.y } : null;
 }
 
 /** After a stagger, a foe can't be staggered again for this many turns, so kicks never chain into a lock. */
@@ -68,177 +97,93 @@ export function soloFlank(floor: DungeonFloor, enemy: Enemy): boolean {
   );
 }
 
-/** #2590: Single turn entry for the 'Final turns' Run Summary recap. */
-export interface FinalTurnEntry {
-  turn: number;
-  hpBefore: number;
-  hpAfter: number;
-  action: string;
-  events: string[];
+/** #2592: where a kick would send this foe, by the rules both engines' shoves follow. */
+export interface KickOutcome {
+  /** The tile it ends on: its own when it can't be moved. */
+  x: number;
+  y: number;
+  kind: 'heavy' | 'wall' | 'door' | 'foe' | 'chasm' | 'lava' | 'trap' | 'basin' | 'fall' | 'open';
+  label: string;
 }
 
-export function pushFinalTurn(
-  history: FinalTurnEntry[],
-  entry: FinalTurnEntry,
-  maxEntries = 5,
-): FinalTurnEntry[] {
-  const next = [...history, entry];
-  return next.length > maxEntries ? next.slice(next.length - maxEntries) : next;
+const KICK_LABEL: Record<KickOutcome['kind'], string> = {
+  heavy: "too heavy, won't move",
+  wall: 'into the wall',
+  door: 'into the door',
+  foe: 'into another foe',
+  chasm: 'into the chasm',
+  lava: 'into lava',
+  trap: 'onto a trap',
+  basin: 'into the basin',
+  fall: 'off the ledge',
+  open: 'back one tile',
+};
+
+export function kickOutcome(floor: DungeonFloor, fromX: number, fromY: number, e: Enemy): KickOutcome {
+  const at = (kind: KickOutcome['kind'], x = e.x, y = e.y): KickOutcome => ({ x, y, kind, label: KICK_LABEL[kind] });
+  if (e.isBoss || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2) return at('heavy');
+  const x = e.x + Math.sign(e.x - fromX);
+  const y = e.y + Math.sign(e.y - fromY);
+  const dest = x < 0 || y < 0 || x >= floor.width || y >= floor.height ? undefined : floor.tiles[y * floor.width + x];
+  if (!dest || isSolid(dest.type)) return at('wall');
+  if (dest.type === TileType.DoorClosed) return at('door');
+  if (dest.visible && floor.enemies.some((o) => o.hp > 0 && o.x === x && o.y === y)) return at('foe');
+  if (dest.type === TileType.Chasm) return at('chasm', x, y);
+  if (dest.type === TileType.Lava) return at('lava', x, y);
+  if (dest.type === TileType.TrapRevealed) return at('trap', x, y); // a hidden trap stays a surprise
+  if (dest.type === TileType.Basin) return at('basin', x, y);
+  if (floor.tiles[e.y * floor.width + e.x]?.type === TileType.Ledge && dest.type !== TileType.Ledge) return at('fall', x, y);
+  return at('open', x, y);
 }
 
-/** #2591: Weapon speed comparison relative to an enemy's action speed. */
-export interface WeaponSpeedComparison {
-  currentDelay: number;
-  candidateDelay: number;
-  delta: number;
-  enemyDoubleActs: boolean;
-  summary: string;
-}
+/** #2593: a braced hero takes this share of the next blow from the front; the brace is then spent. */
+export const BRACE_KEEP = 0.55;
+/** The brace holds through the foes' next turn and one more. */
+export const BRACE_TURNS = 2;
 
-export function compareWeaponSpeed(
-  current: (Item & { attackDelay?: number; delay?: number }) | undefined,
-  candidate: Item & { attackDelay?: number; delay?: number },
-  enemySpeed = 1.0,
-): WeaponSpeedComparison {
-  const currentDelay = current?.attackDelay ?? current?.delay ?? 1.0;
-  const candidateDelay = candidate.attackDelay ?? candidate.delay ?? 1.0;
-  const delta = Number((candidateDelay - currentDelay).toFixed(2));
-  const enemyDoubleActs = candidateDelay >= 2.0 / Math.max(0.25, enemySpeed);
-  let summary = 'Same attack speed';
-  if (delta > 0.05) {
-    summary = enemyDoubleActs
-      ? `Slower (+${delta}t) — nearby foes may act twice between swings`
-      : `Slower (+${delta}t per swing)`;
-  } else if (delta < -0.05) {
-    summary = `Faster (${delta}t per swing)`;
+/** Set the feet toward (tx, ty) and brace. The status carries the expiry; facing carries the direction. */
+export function braceHero(hero: Hero, tx: number, ty: number): void {
+  const dx = Math.sign(tx - hero.x);
+  const dy = Math.sign(ty - hero.y);
+  if (dx || dy) {
+    hero.facingX = dx;
+    hero.facingY = dy;
   }
-  return { currentDelay, candidateDelay, delta, enemyDoubleActs, summary };
+  applyStatus(hero.statuses, 'braced', BRACE_TURNS, 1, 'brace');
 }
 
-/** #2592: Knockback landing tile preview. */
-export interface KnockbackPreview {
-  path: Array<{ x: number; y: number }>;
-  landing: { x: number; y: number };
-  collision: 'none' | 'wall' | 'chasm' | 'actor';
-  bonusDamage: number;
+/** Take the brace off a landed blow: the reduced damage when it came from the front, else the damage unchanged. */
+export function spendBrace(hero: Hero, fromX: number, fromY: number, damage: number): { damage: number; spent: boolean } {
+  if (damage <= 0 || !hasStatus(hero.statuses, 'braced')) return { damage, spent: false };
+  const fx = hero.facingX ?? 0;
+  const fy = hero.facingY ?? 0;
+  const dx = fromX - hero.x;
+  const dy = fromY - hero.y;
+  if ((!fx && !fy) || (!dx && !dy)) return { damage, spent: false };
+  if ((fx * dx + fy * dy) / (Math.hypot(fx, fy) * Math.hypot(dx, dy)) < SHIELD_ARC_DOT) return { damage, spent: false };
+  removeStatus(hero.statuses, 'braced');
+  return { damage: Math.max(1, Math.round(damage * BRACE_KEEP)), spent: true };
 }
 
-export function previewKnockback(
-  level: DungeonFloor,
-  fromX: number,
-  fromY: number,
-  targetX: number,
-  targetY: number,
-  distance: number,
-): KnockbackPreview {
-  const dx = Math.sign(targetX - fromX);
-  const dy = Math.sign(targetY - fromY);
-  const path: Array<{ x: number; y: number }> = [];
-  let cx = targetX;
-  let cy = targetY;
-
-  if (dx === 0 && dy === 0) {
-    return { path, landing: { x: cx, y: cy }, collision: 'none', bonusDamage: 0 };
-  }
-
-  for (let step = 0; step < distance; step++) {
-    const nx = cx + dx;
-    const ny = cy + dy;
-    if (nx < 0 || ny < 0 || nx >= level.width || ny >= level.height) {
-      return { path, landing: { x: cx, y: cy }, collision: 'wall', bonusDamage: 4 };
-    }
-    const tile = level.tiles[ny * level.width + nx];
-    if (!tile || tile.type === TileType.Wall || tile.type === TileType.DoorClosed || tile.type === TileType.DoorLocked || tile.type === TileType.Barricade) {
-      return { path, landing: { x: cx, y: cy }, collision: 'wall', bonusDamage: 4 };
-    }
-    if (level.enemies.some((e) => e.hp > 0 && e.x === nx && e.y === ny)) {
-      return { path, landing: { x: cx, y: cy }, collision: 'actor', bonusDamage: 3 };
-    }
-    cx = nx;
-    cy = ny;
-    path.push({ x: cx, y: cy });
-    if (tile.type === TileType.Chasm) {
-      return { path, landing: { x: cx, y: cy }, collision: 'chasm', bonusDamage: 0 };
-    }
-  }
-
-  return { path, landing: { x: cx, y: cy }, collision: 'none', bonusDamage: 0 };
-}
-
-/** #2593: Defensive brace state & frontal damage mitigation. */
-export interface BraceState {
-  activeUntilTurn: number;
-  reductionRatio: number;
-}
-
-export function createDefensiveBrace(currentTurn: number, duration = 2, reductionRatio = 0.45): BraceState {
-  return {
-    activeUntilTurn: currentTurn + duration,
-    reductionRatio,
-  };
-}
-
-export function applyBraceToIncomingHit(
-  brace: BraceState | null,
-  currentTurn: number,
-  rawDamage: number,
-): { damage: number; consumed: boolean } {
-  if (!brace || currentTurn > brace.activeUntilTurn || rawDamage <= 0) {
-    return { damage: rawDamage, consumed: false };
-  }
-  const reduced = Math.max(1, Math.round(rawDamage * (1 - brace.reductionRatio)));
-  return { damage: reduced, consumed: true };
-}
-
-/** #2598: Preview a thrown item's impact area, clipped by solid walls. */
-export function previewThrowImpact(
-  level: DungeonFloor,
-  centerX: number,
-  centerY: number,
-  radius: number,
-): Array<{ x: number; y: number }> {
-  const affected: Array<{ x: number; y: number }> = [];
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      if (Math.abs(dx) + Math.abs(dy) > radius + (radius >= 2 ? 1 : 0)) continue;
-      const x = centerX + dx;
-      const y = centerY + dy;
-      if (x < 0 || y < 0 || x >= level.width || y >= level.height) continue;
-      const tile = level.tiles[y * level.width + x];
-      if (!tile || tile.type === TileType.Wall || tile.type === TileType.DoorClosed || tile.type === TileType.DoorLocked) continue;
-      affected.push({ x, y });
-    }
-  }
-  return affected;
-}
-
-/** #2605: Readable description of an enemy's reactive trigger / affix. */
+/** #2605: what sets this foe off, in plain words, for the inspect card. Null when nothing does. */
 export function describeEnemyTrigger(enemy: Enemy): string | null {
-  switch (enemy.eliteAffix) {
-    case 'explosive':
-      return 'Reactive: Explodes on death (step back before landing the killing blow)';
-    case 'vampiric':
-      return 'Reactive: Heals on every melee hit landed';
-    case 'shielded':
-      return 'Reactive: Absorbs initial hits with a regenerating barrier';
-    case 'swift':
-      return 'Reactive: Moves and strikes faster than normal foes';
-    case 'regenerating':
-      return 'Reactive: Regrows 2 HP/turn unless burning or corroded';
-    case 'blinking':
-      return 'Reactive: Teleports after a melee hit (root or use range)';
-    case 'coordinated':
-      return 'Aura: Rallies nearby allies for +25% accuracy';
-    case 'summoner':
-      return 'Reactive: Summons a minion when bloodied';
-    case 'shadow_bound':
-      return 'Light-sensitive: Stronger in dark, weakened by Bright torch';
-    default:
-      if (enemy.isBoss) {
-        return 'Boss: Telegraphs heavy area attacks — watch highlighted tiles';
-      }
-      return null;
-  }
+  const t: Partial<Record<NonNullable<Enemy['eliteAffix']>, string>> = {
+    explosive: 'When it dies: explodes across the tiles around it.',
+    vampiric: 'When it hits you: heals for half the damage.',
+    regenerating: 'Each turn: regrows 2 HP, unless burning or corroded.',
+    blinking: 'When struck in melee: teleports away, unless rooted.',
+    summoner: 'When bloodied: calls one minion.',
+    volatile: 'When struck: throws sparks onto nearby tiles. Explodes on death.',
+    mirror_carapace: 'When shot or zapped: throws 35% of it back, until staggered.',
+    blood_scent: 'When you bleed or drop below 60% HP: hits 30% harder.',
+    echo: 'Repeats your last action one turn late: strike and it strikes, step and it only steps, wait and it waits.',
+  };
+  const out = enemy.eliteAffix ? t[enemy.eliteAffix] : undefined;
+  if (out) return out;
+  if (enemy.adaptiveGuard) return 'When hit twice from the same side: turns its guard there (-25%). A new angle breaks it (+15%).';
+  if (enemy.kind === 'swarm') return 'When hit in melee: splits in two.';
+  if (enemy.kind === 'skeleton') return 'When it dies: bursts into bone shards.';
+  return null;
 }
 
 /**
@@ -261,3 +206,85 @@ export function kickPays(floor: DungeonFloor, fromX: number, fromY: number, e: E
   const blocked = isSolid(dest.type) || dest.type === TileType.DoorClosed || floor.enemies.some((o) => o.hp > 0 && o.x === tx && o.y === ty);
   return blocked && !isPinned(e) && (e.staggerReadyAt ?? -Infinity) <= turn;
 }
+
+/**
+ * #2594: Evaluate adaptive melee guard for an incoming strike from direction `(dx, dy)`.
+ * Repeated hits from the same angle are mitigated (-25%); switching angles breaks the guard (+15%) and resets it.
+ */
+export function evaluateAdaptiveGuard(
+  enemy: Pick<Enemy, 'adaptiveGuard' | 'lastHitDir'>,
+  dx: number,
+  dy: number,
+): { multiplier: number; state: 'none' | 'fresh' | 'adapted' | 'broken' } {
+  if (!enemy.adaptiveGuard) return { multiplier: 1, state: 'none' };
+  const ndx = Math.sign(dx);
+  const ndy = Math.sign(dy);
+  const prev = enemy.lastHitDir;
+  if (!prev) {
+    enemy.lastHitDir = { dx: ndx, dy: ndy, streak: 1 };
+    return { multiplier: 1, state: 'fresh' };
+  }
+  if (prev.dx === ndx && prev.dy === ndy) {
+    prev.streak += 1;
+    return { multiplier: 0.75, state: 'adapted' };
+  }
+  enemy.lastHitDir = { dx: ndx, dy: ndy, streak: 1 };
+  return { multiplier: 1.15, state: 'broken' };
+}
+
+/**
+ * #2606: When a charging enemy slams into solid stone, its armor cracks (Sundered for 3 turns).
+ */
+export function applyChargeStoneCrash(enemy: Pick<Enemy, 'statuses'>, floor: DungeonFloor, x: number, y: number): boolean {
+  const tile = floor.tiles[y * floor.width + x];
+  if (!tile || tile.type !== TileType.Wall) return false;
+  applyStatus(enemy.statuses, 'sundered', 3, 1, 'stone_crash');
+  return true;
+}
+
+/**
+ * #2607: Determine the delayed mirrored action for a mimic foe based on the hero's last action.
+ */
+export function advanceMimicAction(
+  enemy: Pick<Enemy, 'eliteAffix' | 'queuedMimicAction'>,
+  heroLastAction: Hero['lastHeroAction'],
+): 'attack' | 'move' | 'wait' | 'cast' | null {
+  if (enemy.eliteAffix !== 'echo') return null;
+  const toExecute = enemy.queuedMimicAction ?? 'wait';
+  enemy.queuedMimicAction = heroLastAction ?? 'wait';
+  return toExecute;
+}
+
+export type BossAntechamberChoice = 'heal' | 'charges' | 'ward';
+
+/** #2603: Limited pre-boss recovery options outside boss doors. */
+export const BOSS_ANTECHAMBER_CHOICES: Record<BossAntechamberChoice, { label: string; summary: string }> = {
+  heal: { label: 'Bind Wounds', summary: 'Recover 35% of your max HP.' },
+  charges: { label: 'Channel Focus', summary: '+2 charges to your weapon and wands.' },
+  ward: { label: 'Raise Ward', summary: '12 shielding for the fight ahead.' },
+};
+
+export type RegionPrepChoice = 'traversal' | 'defense';
+
+/** #2604: Post-boss follow-up preparation tied to the upcoming region. */
+export const REGION_PREP_CHOICES: Record<
+  'prison' | 'caves' | 'metropolis' | 'halls',
+  Record<RegionPrepChoice, { label: string; summary: string }>
+> = {
+  prison: {
+    traversal: { label: "Turnkey's Floor Plan", summary: '+30 torch oil, and every trap on this floor is marked.' },
+    defense: { label: 'Gaol Ward', summary: '+4 max HP and 8 shielding.' },
+  },
+  caves: {
+    traversal: { label: 'Torchbearer Pack', summary: '+70 torch oil for the unlit galleries.' },
+    defense: { label: 'Stonehide Tonic', summary: '+4 max HP and a Potion of Purification against cave gas.' },
+  },
+  metropolis: {
+    traversal: { label: 'Clockwork Key', summary: '+30 torch oil and +1 charge to your weapon and wands.' },
+    defense: { label: 'Arcane Grounding', summary: '+5 max HP and 8 shielding.' },
+  },
+  halls: {
+    traversal: { label: 'Ashen Crossing', summary: '+30 torch oil and a Potion of Levitation to cross the magma.' },
+    defense: { label: 'Demonbane Vow', summary: '+8 max HP.' },
+  },
+};

@@ -11,6 +11,7 @@
  *  - Competitive matches ignore every legendary (their tuning is fixed): callers pass `pvp`.
  */
 import { LEGENDARY_BY_ID, LEGENDARY_DEFS, type LegendaryDef, type LegendaryId } from './legendaryData';
+import { FOUND_ITEM_BY_ID } from './regionalItems';
 import type { DungeonFloor, Enemy, Hero, Item } from './types';
 
 type Carrier = { inventory?: Item[] } | null | undefined;
@@ -58,12 +59,27 @@ export function artifactSpeedMult(hero: Carrier): number {
 
 /** Armor added (negative: lost) to both ends of the hero's armor roll. */
 export function artifactArmor(hero: Carrier): number {
-  return (hasArtifact(hero, 'artifact_stormglass') ? -1 : 0) + (hasArtifact(hero, 'artifact_brinkdancer') ? -1 : 0);
+  // Turnkey Buckler (regionalItems.ts): a cell lock plate on the forearm
+  return (hasArtifact(hero, 'artifact_stormglass') ? -1 : 0) + (hasArtifact(hero, 'artifact_brinkdancer') ? -1 : 0) + (hasFound(hero, 'artifact_turnkey_buckler') ? 1 : 0);
 }
 
 /** How much further a Bright torch gives the hero away. */
 export function artifactNoticeBonus(hero: Carrier, stance: string): number {
-  return hasArtifact(hero, 'artifact_mirrorcloth') && stance === 'bright' ? 1 : 0;
+  return (hasArtifact(hero, 'artifact_mirrorcloth') && stance === 'bright' ? 1 : 0) + (hasFound(hero, 'artifact_turnkey_buckler') ? 1 : 0);
+}
+
+/** Is a found object (regionalItems.ts) in the pack? */
+export function hasFound(hero: Carrier, templateId: string): boolean {
+  return Boolean(hero?.inventory?.some((i) => i.templateId === templateId));
+}
+
+/** Porcelain Insulator: takes this jolt and cracks (the cracked one stays in the pack). True when it did. */
+export function insulatorTakes(hero: Carrier): boolean {
+  const it = hero?.inventory?.find((i) => i.templateId === 'artifact_porcelain_insulator');
+  const cracked = FOUND_ITEM_BY_ID.get('artifact_cracked_insulator');
+  if (!it || !cracked) return false;
+  Object.assign(it, { templateId: cracked.id, name: cracked.name, description: cracked.description, value: cracked.value, color: cracked.color });
+  return true;
 }
 
 export const EMBERBOX_RELIGHT = 150;

@@ -3,11 +3,14 @@
  * own state (both the solo run summary and tests use it): guardians felled, relics carried, secrets found, terrors
  * slain in their lairs, quests, badges, and on victory a closing epilogue.
  */
+import { isSideRun } from './runModes';
 import { HERO_CLASS_DEFS } from './content';
 import { ACHIEVEMENT_DEFS } from './meta';
 import { isLegendaryArtifact, legendaryDef } from './legendaries';
 import { CHAMBER_DEFS, LAIR_MINIBOSS } from './secretChambers';
 import { buildSurfaceReturnScene } from './regionalContent';
+import { storyDef } from './worldPlaces';
+import { journalEntry } from './worldLore';
 import { computeAwards } from './coopParty';
 import type { CompHeroStats, CoopGameState } from './coopTypes';
 import type { GameState } from './types';
@@ -46,6 +49,8 @@ export function expeditionSummary(state: GameState): ExpeditionSummary {
   }
   const terrors = floors.filter((f) => f.chamber?.defeated).map((f) => LAIR_MINIBOSS[f.chamber!.region].name);
   if (terrors.length) out.push({ icon: '🦴', text: `Slew ${terrors.join(' and ')} in ${terrors.length === 1 ? 'its lair' : 'their lairs'}` });
+  const finished = floors.flatMap((f) => (f.stories ?? []).filter((st) => st.room?.done).map((st) => st.id));
+  if (finished.length) out.push({ icon: '📖', text: `Finished ${finished.length} forgotten ${finished.length === 1 ? 'room' : 'rooms'}: ${finished.map((id) => journalEntry(storyDef(id)?.entry ?? '')?.title).filter(Boolean).join(', ')}` });
   const rs = state.runStats;
   if (rs?.quests) out.push({ icon: '🤝', text: `Helped ${rs.quests} ${rs.quests === 1 ? 'soul' : 'souls'} in the dark${rs.rescues ? `, freed ${rs.rescues} from chains` : ''}${rs.flawless ? ', won a flawless duel' : ''}` });
   if ((rs?.telegraphsEvaded ?? 0) >= 10) out.push({ icon: '💨', text: `Stepped out of ${rs!.telegraphsEvaded} marked attacks` });
@@ -56,11 +61,14 @@ export function expeditionSummary(state: GameState): ExpeditionSummary {
   const awards = runAwards(state, bosses.length);
 
   let epilogue: string | undefined;
-  if (state.status === 'victory' && !state.config.bossRush) {
+  if (state.status === 'victory' && !state.config.bossRush && !isSideRun(state.config)) {
     epilogue = buildSurfaceReturnScene({
-      heroClass: (HERO_CLASS_DEFS[state.hero.heroClass]?.name ?? state.hero.heroClass) as never,
+      heroClass: HERO_CLASS_DEFS[state.hero.heroClass]?.name ?? state.hero.heroClass,
       relicsCollected: relicNames,
       minibossesDefeated: terrors,
+      roomsFinished: finished,
+      commission: state.hero.commission?.length ?? 0,
+      explorerSaved: floors.some((f) => f.explorer?.state === 'helped'),
     });
   } else if (state.status === 'dead' && bosses.length) {
     out.push({ icon: '🕯️', text: 'The torch went out, but the guardians you felled stay in the codex for the next descent.' });

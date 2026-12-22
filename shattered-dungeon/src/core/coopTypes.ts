@@ -106,14 +106,23 @@ export type PlayerCommand =
   | { type: 'use_item'; itemId: string; targetItemId?: string }
   | { type: 'equip_item'; itemId: string }
   | { type: 'unequip_slot'; slot: 'weapon' | 'armor' | 'ring' }
-  | { type: 'drop_item'; itemId: string }
+  | { type: 'drop_item'; itemId: string; cache?: boolean }
   | { type: 'throw_item'; itemId: string; tx: number; ty: number }
   | { type: 'zap_item'; itemId: string; tx: number; ty: number }
   | { type: 'activate_cloak' }
   | { type: 'duelist_ability'; tx: number; ty: number }
   | { type: 'drink_dew' }
   | { type: 'revive'; targetHeroId: string; itemId?: string }
-  | { type: 'give_item'; targetHeroId: string; itemId: string; quantity?: number }
+  | { type: 'give_item'; targetHeroId: string; itemId: string; quantity?: number; quick?: boolean }
+  /** Pin an item to quick slot `index` ('' clears it). Free. */
+  | { type: 'set_quickslot'; index: number; itemId: string }
+  /** #2631, #2636: ask a neighbour to trade places, or to take an item straight to hand. Free. */
+  | { type: 'party_ask'; kind: 'swap' | 'hand'; targetHeroId: string; itemId?: string }
+  | { type: 'party_answer'; targetHeroId: string; yes: boolean }
+  /** #2632: spend your turn to give a friend theirs again, once per fight. */
+  | { type: 'hand_turn'; targetHeroId: string }
+  /** #2633: get ready at a shut door. */
+  | { type: 'breach'; x: number; y: number }
   | { type: 'brew_recipe'; recipeId: string }
   /** `itemId` guards against a stale list; `tradeInId` sells a carried item in the same step. */
   | { type: 'buy_shop'; index: number; itemId?: string; tradeInId?: string }
@@ -137,6 +146,12 @@ export type PlayerCommand =
   | { type: 'kick'; tx: number; ty: number }
   | { type: 'use_shrine'; shrineId: string; grand?: boolean }
   | { type: 'close_door' }
+  /** #2599: ease a shut door ajar, or push an ajar one to. */
+  | { type: 'crack_door'; x: number; y: number }
+  /** #2593: set your feet toward the nearest foe. */
+  | { type: 'brace' }
+  /** #2603, #2604: answer your own preparation offer ('' turns it down). Free. */
+  | { type: 'choose_prep'; choice: string }
   | { type: 'map_note'; x: number; y: number; label: string }
   | { type: 'sneak' }
   | { type: 'haggle' }
@@ -437,6 +452,12 @@ export interface CoopGameState {
   nextAlertId?: number;
   /** Phase 5 stalemate breaker: visible foes that ignored the party for many still rounds (no longer hold combat). */
   standoffIds?: string[];
+  /** Working together (actions/party.ts): open offers, a door being readied, who gave a turn away this fight, and the
+   *  round whose clash was already pointed out. */
+  offers?: import('./actions/party').PartyOffer[];
+  breach?: import('./actions/party').Breach;
+  handoffs?: string[];
+  clashAsked?: number;
   /** Phase 6: competitive match state (absent in co-op). */
   match?: MatchState;
   /** Race to the Depths (server-side and saves only): each team's own copy of the dungeon. Never sent to a client. */

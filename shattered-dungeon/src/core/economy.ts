@@ -10,7 +10,7 @@
 import type { Item, ItemCategory } from './types';
 
 export type MerchantKind = 'quartermaster' | 'armorer' | 'alchemist' | 'arcanist' | 'curio' | 'peddler';
-export type ServiceId = 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock';
+export type ServiceId = 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock' | 'hold' | 'scout' | 'bargain';
 
 export const ECONOMY = {
   /** Gold coming in, beyond the piles and chests the generator places. */
@@ -68,6 +68,12 @@ export const ECONOMY = {
     enchant: { base: 240, perTier: 45, replace: 1.4 },
     identify: { price: 30 },
     uncurse: { price: 55 },
+    /** #2617: share of the price paid to hold a ware */
+    hold: { share: 0.25, min: 5 },
+    /** #2618: one true fact about the next floor */
+    scout: { base: 12, perFloor: 3 },
+    /** #2615: a curse lifted for nothing now, for pack slots until this many new floors */
+    bargain: { slots: 4, floors: 2 },
     /** new wares on the unsold and emptied tables: doubles each time on the same floor */
     restock: { base: 45, perRegion: 15, growth: 2 },
   },
@@ -139,7 +145,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'quartermaster', name: 'Quartermaster', icon: '🎒', tint: '#c08a4a',
     blurb: 'Food, oil, bandages and bigger bags.',
     greeting: '"Fed, lit and bandaged. That is all anyone down here ever needed."',
-    services: ['identify', 'restock'], trade: ['food', 'fuel', 'thrown'], tradeText: 'food, oil and throwing gear',
+    services: ['scout', 'identify', 'restock'], trade: ['food', 'fuel', 'thrown'], tradeText: 'food, oil and throwing gear',
   },
   armorer: {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
@@ -151,7 +157,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
     blurb: 'Draughts, seeds and salts that lift a curse.',
     greeting: '"Nothing here will kill you. Not if you read the label."',
-    services: ['identify', 'uncurse', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
+    services: ['identify', 'uncurse', 'bargain', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
   },
   arcanist: {
     kind: 'arcanist', name: 'Arcanist', icon: '🔮', tint: '#8f7fd6',
@@ -163,13 +169,13 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'curio', name: 'Curio Dealer', icon: '🏺', tint: '#d4b06a',
     blurb: 'One of everything, and never the same one twice.',
     greeting: '"Look, do not touch. Unless you can pay for it."',
-    services: ['identify', 'uncurse', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
+    services: ['scout', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
   },
   peddler: {
     kind: 'peddler', name: 'Wandering Peddler', icon: '🧳', tint: '#a8926a',
     blurb: 'A small pack, a short stay, and whatever fell off the last cart.',
     greeting: '"A customer with a pulse! Quickly now, before something hears us."',
-    services: ['identify'], trade: [], tradeText: '',
+    services: ['scout', 'identify'], trade: [], tradeText: '',
   },
 };
 

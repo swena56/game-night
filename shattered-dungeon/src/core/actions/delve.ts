@@ -17,10 +17,15 @@ import { LIGHT_DRAWN, LIGHT_SHY, REGION_PROFILE, SCONCE_RADIUS } from '../variet
 import { journalEntry } from '../worldLore';
 import { landmarkDef, storyDef } from '../worldPlaces';
 import { noticeWorld } from './world';
+import { describeRegional, tickRegional } from './regional';
+import { hasFound } from '../legendaries';
 
 export interface DelveCtx {
   /** Pay found gold into the right purse (co-op: the party's). */
   gainGold?: (n: number) => void;
+  /** The purse a trade is paid from, and paying from it (false when it is short). */
+  gold?: () => number;
+  spendGold?: (n: number) => boolean;
   floor: DungeonFloor;
   rng: SeededRNG;
   events: EventBus;
@@ -171,6 +176,19 @@ export function placeFlare(
     }
   }
   return { revealed, lured };
+}
+
+/** Drain Lantern: sealed while its bearer wades, and it flares the moment they step out onto dry ground. */
+export function tickDrainLanterns(ctx: DelveCtx): void {
+  for (const h of ctx.heroes()) {
+    if (!hasFound(h, 'artifact_drain_lantern')) continue;
+    const wet = ctx.floor.tiles[h.y * ctx.floor.width + h.x]?.type === TileType.Water;
+    if (h.lanternSealed && !wet) {
+      const { revealed } = placeFlare(ctx.floor, h.x, h.y, 3, ctx.events);
+      ctx.log(`🏮 The Drain Lantern snaps open and flares.${revealed ? ` It shows ${revealed} hidden thing${revealed === 1 ? '' : 's'}!` : ''}`, revealed ? 'positive' : 'info');
+    }
+    h.lanternSealed = wet;
+  }
 }
 
 /** Decay active flares each world turn, removing any that burn out. */
@@ -372,6 +390,8 @@ export function afterHeroStep(ctx: DelveCtx): void {
   }
   // World building: landmarks, storytelling scenes and the guttering chamber
   noticeWorld(ctx);
+  tickRegional(ctx);
+  tickDrainLanterns(ctx);
   // light-shy foes caught in firelight fight badly
   if (floor.sconces?.some((s) => s.lit)) {
     const lit = litTiles(floor);
@@ -540,6 +560,8 @@ export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { 
     const def = landmarkDef(lm.id);
     if (def) return { title: `🏛️ ${def.name}`, detail: def.caption };
   }
+  const regional = describeRegional(floor, x, y);
+  if (regional) return regional;
   for (const st of floor.stories ?? []) {
     if (!st.props.some((p) => Math.round(p.x) === x && Math.round(p.y) === y)) continue;
     const def = storyDef(st.id);

@@ -131,6 +131,7 @@ export function getRegionForDepth(depth: number): RegionId {
 }
 import type { SeededRNG } from './rng';
 import { LEGENDARY_ITEM_TEMPLATES } from './legendaryData';
+import { FOUND_ITEM_TEMPLATES } from './regionalItems';
 
 export interface ItemTemplate {
   templateId: string;
@@ -178,6 +179,8 @@ export const SCROLL_RUNES: readonly { rune: string; label: string }[] = [
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Legendary artifacts (legendaryData.ts)
   ...LEGENDARY_ITEM_TEMPLATES,
+  // Objects and food found in the regional rooms (regionalItems.ts)
+  ...FOUND_ITEM_TEMPLATES,
   // Melee weapons (Tiers 1–3 for Sunken Cisterns & early progression)
   worn_shortsword: {
     templateId: 'worn_shortsword',
@@ -2489,6 +2492,13 @@ export interface AlchemyRecipe {
 }
 
 export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
+  // the campfire recipes (#2687) and the Glassroot Lamp (#2654)
+  { id: 'cook_cistern_broth', name: "Cook Watchman Corin's Cistern Broth", ingredients: ['mystery_meat', 'seed_sungrass'], resultTemplateId: 'food_cistern_broth', resultQty: 2, description: 'Boil a Grey Haunch with Sunmoss until it stops moving.' },
+  { id: 'cook_hardtack', name: "Bake the Cellblock Baker's Hardtack", ingredients: ['ration', 'throwing_stone'], resultTemplateId: 'food_hearth_hardtack', resultQty: 3, description: 'Pound a ration flat with a throwing stone and bake it hard.' },
+  { id: 'cook_miners_stew', name: "Cook Foreman Bera's Miner's Stew", ingredients: ['mystery_meat', 'ration'], resultTemplateId: 'food_miners_stew', resultQty: 1, description: 'One haunch, one ration, one tin.' },
+  { id: 'cook_tea', name: "Steep Gardener Lin's Conservatory Tea", ingredients: ['seed_dreamleaf', 'seed_icecap'], resultTemplateId: 'food_conservatory_tea', resultQty: 1, description: 'Dusk Poppy and Frostcap, steeped cold.' },
+  { id: 'cook_flatbread', name: "Bake Pilgrim Soren's Ash Flatbread", ingredients: ['ration', 'seed_firebloom'], resultTemplateId: 'food_ash_flatbread', resultQty: 2, description: 'A ration, and an Emberbud to bake it on.' },
+  { id: 'make_glassroot_lamp', name: 'Make a Glassroot Lamp', ingredients: ['glassroot_shard', 'oil_flask'], resultTemplateId: 'glassroot_lamp', resultQty: 1, description: 'Feed the shard a flask of oil and it will remember being lit.' },
   {
     id: 'brew_healing',
     name: 'Brew Potion of Healing',
@@ -3253,6 +3263,7 @@ export function createEnemyFromTemplate(
     accentColor: tpl.accentColor,
     scale: tpl.scale,
     description: tpl.description,
+    adaptiveGuard: kind === 'gaol_bulwark' || kind === 'golem' ? true : undefined,
   };
 }
 
@@ -3268,6 +3279,7 @@ export const ELITE_AFFIX_META: Record<EliteAffix, { label: string; icon: string;
   shadow_bound: { label: 'Shadow-Bound', icon: '🌑', color: '#64748b', desc: 'Hits harder in darkness; weakened by a Bright torch.' },
   volatile: { label: 'Volatile', icon: '🌋', color: '#f97316', desc: 'Leaks sparks onto adjacent tiles when struck and explodes on death.' },
   mirror_carapace: { label: 'Mirror-Carapace', icon: '🪞', color: '#e2e8f0', desc: 'Reflects 35% of ranged & magic damage back at the attacker until staggered.' },
+  echo: { label: 'Echoing', icon: '🔁', color: '#a5b4fc', desc: 'Repeats your last action, one turn late.' },
   blood_scent: { label: 'Blood-Scent', icon: '🦈', color: '#dc2626', desc: 'Frenzies (+30% damage) when you are bleeding or below 60% HP.' },
 };
 
@@ -3284,6 +3296,7 @@ export const ALL_ELITE_AFFIXES: readonly EliteAffix[] = [
   'volatile',
   'mirror_carapace',
   'blood_scent',
+  'echo',
 ];
 
 export interface WeaponArtDef {
@@ -3296,7 +3309,7 @@ export interface WeaponArtDef {
 
 export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
   const id = (weapon?.templateId ?? '').toLowerCase();
-  if (id.includes('spear') || id.includes('glaive')) {
+  if (id.includes('spear') || id.includes('glaive') || id.includes('pike')) {
     return {
       family: 'spear',
       name: 'Piercing Lunge',
@@ -3486,6 +3499,7 @@ export const ELITE_AFFIX_TELL: Record<EliteAffix, string> = {
   shadow_bound: 'Shadow-Bound: thrives in darkness, but falters under a Bright torch.',
   volatile: 'Volatile: leaks sparks when struck and explodes on death. Finish it from range.',
   mirror_carapace: 'Mirror-Carapace: reflects ranged & magic hits until staggered.',
+  echo: 'Echoing: repeats your last action one turn late.',
   blood_scent: 'Blood-Scent: frenzies when you are bleeding or below 60% HP.',
 };
 

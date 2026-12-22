@@ -32,7 +32,7 @@ export const WEAPON_TRAITS: Record<WeaponFamily, WeaponTraitDef> = {
 export function weaponFamily(weapon: Pick<Item, 'templateId'> | null | undefined): WeaponFamily | null {
   if (!weapon) return null;
   const id = weapon.templateId.toLowerCase();
-  if (id.includes('spear') || id.includes('glaive')) return 'spear';
+  if (id.includes('spear') || id.includes('glaive') || id.includes('pike')) return 'spear';
   if (id.includes('axe')) return 'axe';
   if (id.includes('dagger') || id.includes('dirk') || id.includes('sai') || id.includes('assassin')) return 'dagger';
   if (id.includes('mace') || id.includes('hammer') || id.includes('staff') || id.includes('cudgel')) return 'mace';

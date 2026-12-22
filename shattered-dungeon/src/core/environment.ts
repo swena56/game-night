@@ -40,6 +40,8 @@ export function tickEnvironment(
         if (cell.steam <= 0) delete cell.steam;
       }
 
+      if ((cell.ward ?? 0) > 0 && --cell.ward! <= 0) delete cell.ward;
+
       // Oil slick decay
       if ((cell.oil ?? 0) > 0) {
         cell.oil = cell.oil! - 1;

@@ -3,6 +3,13 @@ import { compass } from '../darkOmens';
 import { getTile } from '../fov';
 import { TileType, type DungeonFloor, type PuzzleData } from '../types';
 import type { DelveCtx } from './delve';
+import { twinAt } from './party';
+
+/** From one twin lever toward the other. */
+export function twinBearing(floor: DungeonFloor, x: number, y: number): string {
+  const o = twinAt(floor, x, y) === 'a' ? floor.twin!.b : floor.twin!.a;
+  return compass(o.x - x, o.y - y);
+}
 
 type Mechanism = Extract<PuzzleData, { kind: 'lever' | 'sluice' }>;
 
@@ -20,8 +27,15 @@ export function gateHint(floor: DungeonFloor, x: number, y: number): string {
   return `A brass valve two rooms to the ${compass(p.leverX - x, p.leverY - y)} drains this vault.`;
 }
 
-function valveHint(p: Mechanism): string {
-  return `Step on the valve to drain the vault two rooms ${vaultBearing(p)}.`;
+/** #2624: the room the drained water will run into, by bearing from the valve. */
+function floodBearing(floor: DungeonFloor, p: Mechanism): string | null {
+  const r = p.floodRoomId === undefined ? undefined : floor.rooms[p.floodRoomId];
+  return r ? compass(r.x + Math.floor(r.w / 2) - p.leverX, r.y + Math.floor(r.h / 2) - p.leverY) : null;
+}
+
+function valveHint(floor: DungeonFloor, p: Mechanism): string {
+  const flood = floodBearing(floor, p);
+  return `Step on the valve to drain the vault two rooms ${vaultBearing(p)}.${flood ? ` The water will run into a room to the ${flood}: wet footing, and no fire will hold there.` : ''}`;
 }
 
 export function describeVault(floor: DungeonFloor, x: number, y: number): { title: string; detail: string } | null {
@@ -30,7 +44,10 @@ export function describeVault(floor: DungeonFloor, x: number, y: number): { titl
   if (t !== TileType.LeverOff && t !== TileType.LeverOn) return null;
   const p = floor.puzzles?.find((p) => p.leverX === x && p.leverY === y);
   if (p?.kind === 'sluice') {
-    return { title: 'Sluice Valve', detail: p.solved ? `The vault two rooms to the ${vaultBearing(p)} has drained.` : valveHint(p) };
+    return { title: 'Sluice Valve', detail: p.solved ? `The vault two rooms to the ${vaultBearing(p)} has drained.` : valveHint(floor, p) };
+  }
+  if (floor.twin && twinAt(floor, x, y)) {
+    return { title: 'Twin Lever', detail: floor.twin.done ? 'Both levers are down.' : t === TileType.LeverOff ? `One of a pair. The other is to the ${twinBearing(floor, x, y)}. A different hero must pull each.` : 'This one is down. A different hero must pull the other.' };
   }
   return { title: 'Iron Lever', detail: t === TileType.LeverOff ? 'Step onto it to open a vault gate.' : 'The lever has been pulled.' };
 }
@@ -45,7 +62,7 @@ export function noticeSluice({ floor, log }: Pick<DelveCtx, 'floor' | 'log'>): v
     }
     if (!p.valveSeen && getTile(floor, p.leverX, p.leverY)?.visible) {
       p.valveSeen = true;
-      log(valveHint(p), 'info');
+      log(valveHint(floor, p), 'info');
     }
   }
 }
@@ -68,13 +85,20 @@ export function pullLever({ floor, events, log }: Pick<DelveCtx, 'floor' | 'even
       delete t.waterDepth;
     }
   }
+  if (p.kind === 'sluice' && p.floodRoomId !== undefined) {
+    for (const t of floor.tiles) {
+      if (t.roomId !== p.floodRoomId || t.type !== TileType.Floor) continue;
+      t.type = TileType.Water;
+      t.fire = 0;
+    }
+  }
   const gate = getTile(floor, p.gateX, p.gateY);
   if (gate?.type === TileType.VaultGate) {
     gate.type = TileType.DoorOpen;
     events.emit({ type: 'door_toggled', x: p.gateX, y: p.gateY, open: true });
   }
   if (p.kind === 'sluice') {
-    const result = `The vault two rooms to the ${vaultBearing(p)} drains and opens!`;
+    const result = `The vault two rooms to the ${vaultBearing(p)} drains and opens!${floodBearing(floor, p) ? ` The room to the ${floodBearing(floor, p)} floods.` : ''}`;
     log(player ? `${player} turns the brass valve. ${result}` : result, 'positive');
   } else {
     log(player ? `${player} pulls a lever and a vault gate grinds open!` : '⚙️ You pull the iron lever — a distant vault gate grinds open!', 'positive');

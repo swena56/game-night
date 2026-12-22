@@ -1,8 +1,10 @@
 import { placeWayside } from './wayside';
+import { placeSetPieces } from './actions/setpieces';
+import { placeTwinLevers } from './actions/party';
 import { placeInscription } from './inscriptions';
 import { placeSecretChamber } from './secretChambers';
 import { placeRoomTemplate } from './roomTemplates';
-import { occupiedTiles, placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
+import { claimedTiles, occupiedTiles, placeLandmark, placeRareEvents, placeRegionalScenes, storyTiles, placeStoryScenes } from './worldPlaces';
 import {
   DIRS_4,
   TileType,
@@ -281,6 +283,15 @@ export function generateFloor(
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
       floor.seed = floorSeed;
+      if (isBossFloor && opts.chambers !== false && depth < maxDepth && !isBossDepth(depth + 1, maxDepth)) {
+        // #2628: the short way down, beside the ordinary stairs behind the same locked door
+        const short = { x: floor.exit.x + 2, y: floor.exit.y };
+        if (floor.tiles[short.y * floor.width + short.x]?.type === TileType.Floor) {
+          floor.tiles[short.y * floor.width + short.x].type = TileType.StairsDown;
+          floor.perilousStairs = short;
+          floor.regionExit = true;
+        }
+      }
       if (!isBossFloor) {
         addPerilousStairs(floor, floorSeed, maxDepth);
         placeWorld(floor, floorSeed, allocId, difficulty, maxDepth, opts.chambers !== false);
@@ -301,6 +312,8 @@ export function generateFloor(
       if (!isBossFloor && opts.chambers !== false) {
         placeLinkedFeatures(floor);
         placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid);
+        placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
+        thinHealing(floor, floorSeed, partySize);
       }
       return floor;
     }
@@ -2462,7 +2475,7 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   if (!chambers) return;
   // content expansion: a hidden chamber, cut into untouched rock last (its own generator)
   const taken = occupiedTiles(floor);
-  for (const st of floor.stories ?? []) for (const p of st.props) taken.add(Math.round(p.y) * floor.width + Math.round(p.x));
+  for (const st of floor.stories ?? []) for (const t of storyTiles(st, floor.width)) taken.add(t);
   for (const sc of floor.sconces ?? []) taken.add(sc.y * floor.width + sc.x); // the wall a lamp hangs on is not a door
   const chamber = placeSecretChamber(floor, floorSeed, allocId, taken, difficulty, maxDepth);
   if (chamber) floor.chamber = chamber;
@@ -2470,6 +2483,51 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   if (chamber) taken.add(chamber.door.y * floor.width + chamber.door.x);
   const way = placeWayside(floor, floorSeed, allocId, taken);
   if (way) floor.wayside = way;
+}
+
+/**
+ * Everything that takes whatever room is left: the set pieces, then the regional rooms, document sets, camps and the
+ * artisan (regionalRooms.ts), then the twin levers. They come after the shop, the treasury, the side stairs
+ * and the craft stations, so none of those lose their place, and a piece that spoils the floor is taken out again
+ * instead of costing the whole layout.
+ */
+function placeLateScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string, maxDepth: number, partySize: number): void {
+  const attempt = (place: () => void) => {
+    // two levels deep is as far as any of them reaches: a tile's type, a foe's place, a room's story, a new list entry
+    const copy = (v: unknown): unknown => (Array.isArray(v) ? v.map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o)) : v && typeof v === 'object' ? { ...v } : v);
+    const before = Object.fromEntries(Object.entries(floor).map(([k, v]) => [k, copy(v)]));
+    place();
+    if (validateFloor(floor, maxDepth).valid) return;
+    for (const k of Object.keys(floor)) delete (floor as unknown as Record<string, unknown>)[k];
+    Object.assign(floor, before);
+  };
+  // the set pieces need the biggest rooms, so they choose first
+  attempt(() => placeSetPieces(floor, floorSeed, allocId, claimedTiles(floor)));
+  attempt(() => {
+    const regional = placeRegionalScenes(floor, floorSeed, allocId);
+    if (regional.length) floor.stories = [...(floor.stories ?? []), ...regional];
+  });
+  if (partySize > 1) attempt(() => placeTwinLevers(floor, floorSeed, claimedTiles(floor)));
+}
+
+/** Of the healing potions lying on a floor past the first region, the share swapped for another potion (solo). */
+export const HEAL_SWAP = 0.6;
+const HEAL_STANDINS = ['potion_frost', 'potion_haste', 'potion_purification', 'potion_shielding', 'potion_liquid_flame'] as const;
+
+/**
+ * Balance: every source of loot on a floor can lay down a healing potion, and by floor 16 a careful hero carried ten to
+ * twenty spare full heals, so nothing on the way could threaten them (docs/balance-report.md, 2026-12-22). Past the first
+ * region most of them become another potion, so a floor holds as much loot as before. A party shares what it finds
+ * and keeps more of them.
+ */
+function thinHealing(floor: DungeonFloor, floorSeed: number, partySize: number): void {
+  if (floor.depth <= 5) return;
+  for (const gi of floor.groundItems) {
+    if (gi.item.templateId !== 'potion_healing' || gi.item.questId) continue;
+    const roll = hashSeed(`heal|${floorSeed}|${gi.x},${gi.y}`);
+    if ((roll % 1000) / 1000 >= HEAL_SWAP / Math.max(1, partySize)) continue;
+    gi.item = createItemFromTemplate(HEAL_STANDINS[(roll >>> 10) % HEAL_STANDINS.length], gi.item.id);
+  }
 }
 
 export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];
@@ -2500,6 +2558,8 @@ export interface DescentPreview {
   x: number;
   y: number;
   perilous: boolean;
+  /** #2628: this is the choice at a boss's exit: a short rough way, or a long supplied one */
+  regionExit?: boolean;
   /** the next floor is a boss chamber */
   boss: boolean;
   modifier?: FloorModifier;
@@ -2513,8 +2573,9 @@ export function descentPreviews(floor: DungeonFloor, nextSeed: number, maxDepth 
   const out: DescentPreview[] = [
     { x: floor.exit.x, y: floor.exit.y, perilous: false, boss, modifier: boss ? undefined : rollFloorModifier(nextSeed, nextDepth, false) },
   ];
+  if (floor.regionExit) out[0].regionExit = true;
   if (floor.perilousStairs) {
-    out.push({ x: floor.perilousStairs.x, y: floor.perilousStairs.y, perilous: true, boss: false, modifier: rollFloorModifier(nextSeed, nextDepth, true) });
+    out.push({ x: floor.perilousStairs.x, y: floor.perilousStairs.y, perilous: true, boss: false, modifier: rollFloorModifier(nextSeed, nextDepth, true), ...(floor.regionExit ? { regionExit: true } : {}) });
   }
   return out;
 }
@@ -2525,6 +2586,7 @@ export function describeForks(ds: DescentPreview[]): string | null {
   const name = (d: DescentPreview) => (d.boss ? '👑 a boss' : d.modifier ? `${FLOOR_MODIFIER_META[d.modifier].icon} ${FLOOR_MODIFIER_META[d.modifier].name}` : 'a plain floor');
   const calm = ds.find((d) => !d.perilous);
   const peril = ds.find((d) => d.perilous);
+  if (calm?.regionExit) return `Two ways out of here: the supply gallery is the long way, to ${name(calm)} stocked with food and oil; the collapsed shaft is short, to ${peril ? name(peril) : '?'} with an elite, but you will see the way through.`;
   return `🔀 Two ways down here: the calm stairs lead to ${calm ? name(calm) : '?'}; the red, perilous stairs to ${peril ? name(peril) : '?'} with an elite and an Upgrade Scroll.`;
 }
 
@@ -2652,6 +2714,17 @@ function placeSluice(floor: DungeonFloor, p: Extract<PuzzleData, { kind: 'lever'
   p.leverX = at % width;
   p.leverY = Math.floor(at / width);
   tiles[at].type = TileType.LeverOff;
+  // #2624: the water has to go somewhere. A plain, dry, empty room takes it, and the valve says which.
+  const dry = rooms.filter((r) => {
+    if (r.kind !== 'standard' || r.template || r.story || r.landmark || r.feature || r.id === vault.id || r.id === tiles[at].roomId || r.id === floor.breathing?.roomId) return false;
+    let open = 0;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const t = tiles[y * width + x];
+      if (t.roomId === r.id && t.type === TileType.Floor) open++;
+    }
+    return open >= 12;
+  });
+  if (dry.length) p.floodRoomId = new SeededRNG(`${floor.seed}|flood`).pick(dry).id;
   for (const t of tiles) {
     if (t.roomId === vault.id && t.type === TileType.Floor) {
       t.type = TileType.Water;

@@ -54,6 +54,12 @@ export class TurnScheduler {
     return entry.nextTime;
   }
 
+  /** Bring an actor's next action forward (a turn given to them), but not before `notBefore`. */
+  hasten(actorId: string, by: number, notBefore = -Infinity): void {
+    const entry = this.entries.find((e) => e.actorId === actorId);
+    if (entry) entry.nextTime = Math.max(notBefore, Math.round((entry.nextTime - by) * 10000) / 10000);
+  }
+
   /** Peek the actor whose turn is earliest. */
   peekNext(heroId = 'hero'): SchedulerEntry | null {
     if (this.entries.length === 0) return null;

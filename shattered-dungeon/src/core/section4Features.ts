@@ -20,7 +20,7 @@ import {
 import type { EventBus } from './events';
 import { getTile, isPassable } from './fov';
 import { rollLoot } from './itemRarity';
-import { TORCH_MAX } from './light';
+import { addFuel } from './light';
 import { hashSeed, SeededRNG } from './rng';
 import {
   TileType,
@@ -820,10 +820,9 @@ export function applyCampfireRestBonus(
     const actualHp = Math.min(hero.maxHp - hero.hp, hpBoost);
     hero.hp += actualHp;
     healed += actualHp;
-    const prevFuel = typeof hero.torchFuel === 'number' ? hero.torchFuel : TORCH_MAX;
-    hero.torchFuel = Math.min(TORCH_MAX, prevFuel + 40);
+    const oil = Math.round(addFuel(hero, 40));
     if (actualHp > 0) events.emit({ type: 'heal', targetId: hero.id, amount: actualHp, x: hero.x, y: hero.y });
-    log(`🔥 You warm yourself by the hearth-alcove (+${actualHp} HP, +40 torch oil).`, 'positive');
+    log(`🔥 You warm yourself by the hearth-alcove (+${actualHp} HP${oil > 0 ? `, +${oil} torch oil` : ''}).`, 'positive');
   }
   return healed;
 }

@@ -6,6 +6,7 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { botPrepPick } from '../core/actions/prep';
 import { sharePool } from '../core/elements';
 import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
@@ -266,6 +267,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     }
     // round 2: take a relic after a boss and an edge after an upgrade, as a player would
     if (hero.relicOffer?.length) eng.chooseRelic(botRelicPick(hero.relicOffer) ?? '');
+    if (hero.prepOffer) eng.choosePrep(botPrepPick(hero));
     if (hero.edgeOffer) {
       const pick = botEdgePick(hero.edgeOffer.options);
       if (!pick || !eng.chooseEdge(hero.edgeOffer.itemId, pick)) eng.declineEdge();
