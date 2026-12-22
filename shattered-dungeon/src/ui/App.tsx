@@ -97,6 +97,7 @@ import { ItemIcon } from './ItemIcon';
 import { Sanctuary, Descent } from './Sanctuary';
 import { ChapterCard, JournalToast } from './WorldUi';
 import { BOSS_INTRO_LINE } from '../core/worldLore';
+import { isStagedBoss, STAGE_NUMERAL, stageLines, stageName, wardStatus } from '../core/bossStages';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import { allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
@@ -398,7 +399,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [hoverInfo, setHoverInfo] = useState<ReturnType<GameEngine['inspectTile']>>(null);
   const [enemyDetailsOpen, setEnemyDetailsOpen] = useState(false);
   const [chasmPrompt, setChasmPrompt] = useState(false);
-  const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string; line?: string } | null>(null);
+  const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string; line?: string; stage?: string } | null>(null);
+  const bossBannerTimer = useRef(0);
+  /** Multi-stage bosses: the stage last shown for each boss, so a change (solo or co-op) raises one banner. */
+  const bossStageRef = useRef<Map<string, number>>(new Map());
   const [regionBanner, setRegionBanner] = useState<{ title: string; subtitle: string } | null>(null);
   // world building: the region title sequence, and new journal entries shown one at a time
   const [chapter, setChapter] = useState<{ region: RegionId; depth: number; subtitle?: string } | null>(null);
@@ -2433,7 +2437,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           };
           setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian', line: BOSS_INTRO_LINE[boss.kind] });
           audioRef.current?.playBossIntro();
-          window.setTimeout(() => setBossBanner(null), 3600);
+          window.clearTimeout(bossBannerTimer.current);
+          bossBannerTimer.current = window.setTimeout(() => setBossBanner(null), 3600);
+        }
+        // a new stage of the fight: name it (loading into the middle of one stays quiet)
+        const stage = boss.bossPhase ?? 1;
+        const shown = bossStageRef.current.get(key);
+        bossStageRef.current.set(key, stage);
+        if (shown !== undefined && stage > shown && isStagedBoss(boss.kind) && !coopStateRef.current?.match) {
+          const goal = wardStatus(fl, boss);
+          setBossBanner({
+            stage: STAGE_NUMERAL[stage],
+            name: stageName(boss.kind, stage),
+            subtitle: boss.name,
+            line: goal ? `Warded: destroy ${goal.label}` : undefined,
+          });
+          window.clearTimeout(bossBannerTimer.current);
+          bossBannerTimer.current = window.setTimeout(() => setBossBanner(null), 2400);
         }
       }
 
@@ -2517,6 +2537,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     scheduleSave();
     reportedFinishRef.current = false;
     seenBossesRef.current.clear();
+    bossStageRef.current.clear();
+    window.clearTimeout(bossBannerTimer.current);
     prevHungerStageRef.current = 'fed';
     prevLowHpRef.current = false;
     setBossBanner(null);
@@ -2798,7 +2820,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${spectating ? 'spd-spectating' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${spectating ? 'spd-spectating' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
@@ -2895,7 +2917,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {bossBanner && (
         <div className="spd-boss-intro" aria-live="polite">
           <div className="spd-boss-intro-sub">
-            <UiIcon name="sword" size={14} /> BOSS ENCOUNTER <UiIcon name="sword" size={14} />
+            <UiIcon name="sword" size={14} /> {bossBanner.stage ? `STAGE ${bossBanner.stage}` : 'BOSS ENCOUNTER'} <UiIcon name="sword" size={14} />
           </div>
           <div className="spd-boss-intro-name">{bossBanner.name}</div>
           <div className="spd-boss-intro-title">{bossBanner.subtitle}</div>
@@ -2905,15 +2927,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* Top-of-Screen Boss Health Bar */}
       {activeBoss && floor && state?.status === 'playing' && (() => {
-        const bossShielded = activeBoss.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive);
+        const ward = wardStatus(floor, activeBoss);
+        const staged = isStagedBoss(activeBoss.kind) && !coopState?.match;
+        const stage = activeBoss.bossPhase ?? 1;
+        const lines = stageLines(!coopState && (state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5);
+        const bossShielded = Boolean(ward) || activeBoss.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive);
         return (
         <div className="spd-boss-bar-wrap">
           <div className="spd-boss-bar-head">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <UiIcon name="crown" size={14} /> {activeBoss.name}{(activeBoss.bossPhase ?? 1) >= 3 ? ' · PHASE III' : (activeBoss.bossPhase ?? 1) >= 2 ? ' · PHASE II' : ''}
+              <UiIcon name="crown" size={14} /> {activeBoss.name}{staged ? ` · STAGE ${STAGE_NUMERAL[stage]}` : stage >= 2 ? ' · PHASE II' : ''}
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              {bossShielded
+              {ward
+                ? <><UiIcon name="shield" size={13} /> WARDED</>
+                : bossShielded
                 ? <><UiIcon name="shield" size={13} /> PYLON SHIELDED</>
                 : (activeBoss.recoveryTurns ?? 0) > 0
                   ? <><UiIcon name="spark" size={13} /> RECOVERING (+25% DMG)</>
@@ -2927,7 +2955,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               className={`spd-boss-bar-fill ${bossShielded ? 'shielded' : activeBoss.pumpedUp > 0 ? 'pumped' : ''}`}
               style={{ width: `${Math.max(0, Math.min(100, (activeBoss.hp / Math.max(1, activeBoss.maxHp)) * 100))}%` }}
             />
+            {staged && lines.map((f) => <span key={f} className="spd-boss-bar-mark" style={{ left: `${f * 100}%` }} />)}
           </div>
+          {ward && <div className="spd-boss-bar-goal">Destroy {ward.label} · {ward.turns} turn{ward.turns === 1 ? '' : 's'} left</div>}
         </div>
         );
       })()}

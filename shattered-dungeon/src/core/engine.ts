@@ -82,6 +82,7 @@ import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuse
 import { bountyLabel, evaluateBounty, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
+import { gateBossDamage, wardStatus } from './bossStages';
 import { buildTestMapFloor } from './testMap';
 import { conductShock, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
@@ -3805,8 +3806,10 @@ export class GameEngine {
     const hero = this.state.hero;
     const floor = this.getFloor();
 
-    // The Ironclad Colossus Pylon Invulnerability Check!
-    if (enemy.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive)) {
+    // The Ironclad Colossus Pylon Invulnerability Check! (and any boss behind its stage ward, bossStages.ts)
+    const ward = wardStatus(floor, enemy);
+    const pylonShield = enemy.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive);
+    if (ward || pylonShield) {
       this.events.emit({
         type: 'attack',
         attackerId: hero.id,
@@ -3818,7 +3821,7 @@ export class GameEngine {
         x: enemy.x,
         y: enemy.y,
       });
-      this.addLog('⚡ The Ironclad Colossus is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!', 'boss');
+      this.addLog(pylonShield ? '⚡ The Ironclad Colossus is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!' : `🛡️ Your blow slides off ${enemy.name}'s ward. Destroy ${ward!.label} first!`, 'boss');
       this.finishHeroAction(getHeroAttackDelay(hero));
       return true;
     }
@@ -3931,7 +3934,12 @@ export class GameEngine {
 
   private applyDamageToEnemy(enemy: Enemy, amount: number, source: string, isMelee: boolean): void {
     const floor = this.getFloor();
-    let remaining = amount;
+    // Multi-stage bosses: nothing passes a ward, and one blow can't skip the rest of a stage
+    let remaining = gateBossDamage(enemy, amount, (this.state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5);
+    if (remaining <= 0 && amount > 0) {
+      this.events.emit({ type: 'boss_warded', enemyId: enemy.id, x: enemy.x, y: enemy.y });
+      return;
+    }
     if (enemy.shield && enemy.shield > 0 && remaining > 0) {
       const absorbed = Math.min(enemy.shield, remaining);
       enemy.shield -= absorbed;

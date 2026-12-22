@@ -1,3 +1,4 @@
+import { gateBossDamage } from '../src/core/bossStages';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { CoopEngine } from '../src/core/coopEngine';
@@ -226,25 +227,30 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
           addLog: () => {},
         };
 
-        for (let turn = 0; turn < 80 && hero.hp > 0 && boss.hp > 0; turn++) {
+        // The duel plays by the stage rules (bossStages.ts): what holds a ward up is fought first, and fights back
+        let ids = 0;
+        for (let turn = 0; turn < 140 && hero.hp > 0 && boss.hp > 0; turn++) {
+          const sources = floor.enemies.filter((e) => e.wardFor && e.hp > 0);
+          const target = sources.sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y))[0] ?? boss;
           if (hero.hp <= hero.maxHp * 0.35 && potsLeft > 0) {
             potsLeft--;
             hero.hp = hero.maxHp;
           } else if (boss.pumpedUp >= 2 && chebyshev(hero.x, hero.y, boss.x, boss.y) <= 2) {
             // Smart hero steps back from telegraphed slam
             hero.x = Math.max(2, hero.x - Math.sign(boss.x - hero.x || 1));
-          } else if (chebyshev(hero.x, hero.y, boss.x, boss.y) > 1) {
-            hero.x += Math.sign(boss.x - hero.x);
-            hero.y += Math.sign(boss.y - hero.y);
+          } else if (chebyshev(hero.x, hero.y, target.x, target.y) > 1) {
+            hero.x += Math.sign(target.x - hero.x);
+            hero.y += Math.sign(target.y - hero.y);
           } else {
-            const out = resolveHeroAttack(hero, boss, rng, { surprise: false });
-            if (out.hit) boss.hp = Math.max(0, boss.hp - out.damage);
+            const out = resolveHeroAttack(hero, target, rng, { surprise: false });
+            if (out.hit) target.hp = Math.max(0, target.hp - gateBossDamage(target, out.damage));
+            floor.enemies = floor.enemies.filter((e) => e.hp > 0);
           }
 
-          if (boss.hp > 0) {
-            runEnemyTurn(boss, floor, hero, rng, events, cb);
-            if ((boss.bossPhase ?? 1) >= 2) sawPhase2 = true;
+          for (const e of boss.hp > 0 ? [...floor.enemies] : []) {
+            if (e.hp > 0 && hero.hp > 0) runEnemyTurn(e, floor, hero, rng, events, cb, { allocId: () => `duel_${ids++}` });
           }
+          if ((boss.bossPhase ?? 1) >= 2) sawPhase2 = true;
         }
         if (boss.hp <= 0 && hero.hp > 0) wins++;
       }

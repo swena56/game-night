@@ -181,7 +181,14 @@ export function describeSoundCaption(
       return {
         id: captionSeq++,
         direction: 'Boss',
-        text: `${ev.name} enters phase ${ev.phase}`,
+        text: `${ev.name} enters stage ${ev.phase}`,
+        priority: 'high',
+      };
+    case 'boss_ward_broken':
+      return {
+        id: captionSeq++,
+        direction: 'Boss',
+        text: `${ev.name}'s ward shatters`,
         priority: 'high',
       };
     default:

@@ -86,7 +86,7 @@ describe('boss phases', () => {
       expect(advanceBossPhase(ctx(floor, boss, hero, cb))).toBe(true);
       expect(boss.bossPhase).toBe(3);
       expect(advanceBossPhase(ctx(floor, boss, hero, cb))).toBe(false);
-      expect(logs.some((l) => /PHASE (II|III)/.test(l)), kind).toBe(true);
+      expect(logs.some((l) => /STAGE (II|III)/.test(l)), kind).toBe(true);
     }
   });
 });

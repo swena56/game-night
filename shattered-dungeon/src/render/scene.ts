@@ -2324,12 +2324,21 @@ export class DungeonRenderer {
         break;
       }
       case 'boss_phase': {
-        this.addFloater(`PHASE ${ev.phase}!`, '#f59e0b', ev.x, 1.55, ev.y);
+        this.addFloater(`STAGE ${ev.phase === 3 ? 'III' : 'II'}!`, '#f59e0b', ev.x, 1.55, ev.y);
         this.spawnShockwaveRing(ev.x, ev.y, 0xf59e0b, 0.65);
         this.spawnBurst(ev.x, 0.6, ev.y, 0xf59e0b, 24);
         this.triggerImpact(0.85, 0.08);
         break;
       }
+      case 'boss_warded':
+        this.addFloater('WARDED', '#93c5fd', ev.x, 1.4, ev.y);
+        break;
+      case 'boss_ward_broken':
+        this.addFloater('WARD BROKEN!', '#facc15', ev.x, 1.55, ev.y);
+        this.spawnShockwaveRing(ev.x, ev.y, 0xfde68a, 0.6);
+        this.spawnBurst(ev.x, 0.7, ev.y, 0xfde68a, 26);
+        this.triggerImpact(0.8, 0.08);
+        break;
       case 'region_enter': {
         if (!this.reduceMotion) {
           this.regionSweepTimer = 1.4;
@@ -5644,6 +5653,14 @@ export class DungeonRenderer {
         vis.hpBarFill.position.x = -(1 - ratio) * 0.29;
       }
 
+      // Multi-stage bosses: grow a little with each stage, gather shards, and wear the ward between stages
+      if (e.isBoss && vis.stageWard && vis.stageShards) {
+        const stage = e.bossPhase ?? 1;
+        vis.baseScale = e.scale * (1 + (stage - 1) * 0.07);
+        vis.stageWard.visible = Boolean(e.stageWard);
+        vis.stageShards.children.forEach((s, i) => (s.visible = i < (stage - 1) * 2));
+      }
+
       // Boss telegraph ring
       if (vis.telegraphRing) {
         vis.telegraphRing.visible = e.pumpedUp > 0;
@@ -5722,6 +5739,24 @@ export class DungeonRenderer {
     this.actorPositions.delete(id);
   }
 
+  /** Multi-stage bosses: a line on the floor from each visible ward source to the boss it protects. */
+  private addWardTethers(floor: DungeonFloor): void {
+    for (const src of floor.enemies) {
+      if (!src.wardFor || src.hp <= 0) continue;
+      const boss = floor.enemies.find((e) => e.id === src.wardFor && e.hp > 0);
+      if (!boss || !floor.tiles[src.y * floor.width + src.x]?.visible || !floor.tiles[boss.y * floor.width + boss.x]?.visible) continue;
+      const dx = boss.x - src.x;
+      const dz = boss.y - src.y;
+      const tether = new THREE.Mesh(
+        new THREE.PlaneGeometry(Math.hypot(dx, dz), 0.07).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(boss.accentColor), transparent: true, opacity: 0.6, depthWrite: false })
+      );
+      tether.position.set((src.x + boss.x) / 2, 0.075, (src.y + boss.y) / 2);
+      tether.rotation.y = -Math.atan2(dz, dx);
+      this.telegraphGroup.add(tether);
+    }
+  }
+
   private syncEnemyTelegraphs(): void {
     // Dispose previous telegraph meshes
     for (const child of [...this.telegraphGroup.children]) {
@@ -5738,6 +5773,7 @@ export class DungeonRenderer {
 
     if (this.engine.state.status !== 'playing') return;
     const floor = this.engine.getFloor();
+    this.addWardTethers(floor);
     const tiles = computeEnemyTelegraphs(floor, this.engine.state.hero);
     if (tiles.length === 0) return;
 
@@ -6489,6 +6525,13 @@ export class DungeonRenderer {
       if (vis.hpBarBg) {
         vis.hpBarBg.quaternion.copy(this.viewCam.quaternion);
       }
+
+      // Boss stage ward and orbiting shards
+      if (vis.stageWard?.visible) {
+        if (!this.reduceMotion) vis.stageWard.rotation.y = this.elapsed * 0.5;
+        (vis.stageWard.material as THREE.MeshBasicMaterial).opacity = this.reduceMotion ? 0.55 : 0.5 + Math.sin(this.elapsed * 3) * 0.15;
+      }
+      if (vis.stageShards && !this.reduceMotion) vis.stageShards.rotation.y = -this.elapsed * 0.9;
 
       // Boss telegraph ring pulse
       if (vis.telegraphRing && vis.telegraphRing.visible) {

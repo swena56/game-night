@@ -137,6 +137,26 @@
   border-radius: 5px;
   overflow: hidden;
   border: 1px solid #44403c;
+  position: relative;
+}
+
+/* where the next stages of the fight begin */
+.spd-boss-bar-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fef08a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65);
+}
+
+.spd-boss-bar-goal {
+  margin-top: 4px;
+  font-size: var(--spd-fs-sm);
+  font-weight: 700;
+  color: #bae6fd;
+  text-align: center;
 }
 
 .spd-boss-bar-fill {
@@ -211,6 +231,9 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
   pointer-events: none;
 }
+
+/* clear of the boss bar while it carries the ward's objective line */
+.spd-boss-warded .spd-toast { top: 88px; }
 
 .spd-toast-warn {
   background: rgba(113, 63, 18, 0.94);
@@ -2816,8 +2839,11 @@ body.spd-pad-active .spd-tip-card :focus {
   }
   .spd-boss-bar-head { font-size: var(--spd-fs-sm); margin-bottom: 3px; }
   .spd-boss-bar-track { height: 8px; }
+  .spd-boss-bar-goal { margin-top: 2px; }
   .spd-has-boss .spd-enemy-card.spd-enemy-compact,
   .spd-has-boss .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
+  .spd-boss-warded .spd-enemy-card.spd-enemy-compact,
+  .spd-boss-warded .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 70px); }
 }
 
 /* Backpack header health pill (#2764) */
@@ -3166,6 +3192,8 @@ body.spd-pad-active .spd-tip-card :focus {
 /* toasts open under the top HUD (and the co-op turn banner) instead of over the hero's name and HP */
 @container spd (max-width: 599px) {
   .spd-toast { top: calc(var(--spd-top-h, 92px) + 34px); }
+  .spd-has-boss .spd-toast { top: calc(var(--spd-top-h, 92px) + 52px); }
+  .spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 68px); }
 }
 /* drawn icons inline with text (IconText): sit on the text's centre line with a little air */
 .spd-inline-icon { margin: 0 1px; vertical-align: -0.15em !important; }

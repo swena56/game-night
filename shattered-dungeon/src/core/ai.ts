@@ -14,6 +14,7 @@ import { effectiveStance, noticeRange } from './light';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
 import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
+import { holdsWard, tickStageWard, WARDED_CAST_DMG, wardStatus } from './bossStages';
 import { cryForHelp, isStalking, refugeFor, refugeStep, resetStalk, stalkerOpening, stalkStep } from './foeTactics';
 import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type MoveBystander } from './enemyMoves';
 
@@ -374,6 +375,19 @@ export function runEnemyTurn(
 ): EnemyTurnResult {
   if (enemy.hp <= 0) return { timeSpent: 1 };
 
+  // A ward source rooted to its tile (Vaelor's Heart Shards)
+  if (enemy.anchored) return { timeSpent: 1 };
+
+  // Staged bosses (bossStages.ts): a finished stage gives way to the next one, and the ward between them runs, even
+  // while the boss is stunned or reeling, so the fight can't stall at a stage line. Matches keep the old two phases.
+  const scripted = enemy.isBoss && !enemy.isAlly && !opts.competitive && isScriptedBoss(enemy.kind);
+  if (scripted) {
+    const stageCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId };
+    if (!enemy.stageWard && advanceBossPhase(stageCtx, opts.phaseThreshold)) return { timeSpent: 1 };
+    const ward = tickStageWard(stageCtx);
+    if (ward === 'broken' || ward === 'faded') return { timeSpent: 1 };
+  }
+
   // Paralysis skips turn (and a stagger or stun breaks any wind-up)
   if (hasStatus(enemy.statuses, 'paralysis')) {
     if (enemy.windup) {
@@ -399,14 +413,7 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
-  // Boss phases: round 2 scripted bosses go through three phases (each costs them a turn); matches keep the old two
-  const scripted = enemy.isBoss && !opts.competitive && isScriptedBoss(enemy.kind);
-  if (scripted) {
-    const phaseCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId };
-    if (advanceBossPhase(phaseCtx, opts.phaseThreshold)) return { timeSpent: 1 };
-  } else if (enemy.isBoss) {
-    checkBossPhaseTransition(enemy, floor, hero, rng, events, cb, opts);
-  }
+  if (enemy.isBoss && !scripted) checkBossPhaseTransition(enemy, floor, hero, rng, events, cb, opts);
 
   // Mire Sovereign special: regenerates 1 HP per turn while standing in water!
   const standingCell = getTile(floor, enemy.x, enemy.y);
@@ -551,8 +558,10 @@ export function runEnemyTurn(
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
-    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId });
+    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId });
     if (res && !res.free) return res;
+    // behind its ward a boss only casts its marked moves; the fight is with whatever holds the ward up
+    if (holdsWard(enemy)) return { timeSpent: 1 };
   }
 
   // Telegraphed charge attacks (Mire Sovereign Pump-Up, Ironclad Colossus Overdrive, Sovereign Auric Nova, Evil Eye Deathgaze, Vaelor Cosmic Blast)
@@ -1611,6 +1620,8 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   }
   if (hasStatus(enemy.statuses, 'rooted')) return { kind: 'stunned', label: 'Rooted (unable to move)' };
   if (hasStatus(enemy.statuses, 'charm')) return { kind: 'stunned', label: 'Charmed (docile)' };
+  const ward = wardStatus(floor, enemy);
+  if (ward && !enemy.windup) return { kind: 'hunt', label: `🛡️ Warded: destroy ${ward.label} first (${ward.turns} turns)` };
   if ((enemy.recoveryTurns ?? 0) > 0) return { kind: 'recover', label: '😮‍💨 Recovering — counterattack for +25% dmg!' };
   if (enemy.aiState === 'sleeping') return { kind: 'sleep', label: 'Sleeping — sneak attack ready' };
   if (enemy.windup) {
@@ -1632,6 +1643,7 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
       label: enemy.kind === 'evil_eye' || enemy.kind === 'vaelor' ? '⚠️ Charging beam — break LOS!' : '⚠️ Charging area slam — step back!',
     };
   }
+  if (enemy.anchored) return { kind: 'hunt', label: '🔗 Holds up the ward: destroy it' };
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
   if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };

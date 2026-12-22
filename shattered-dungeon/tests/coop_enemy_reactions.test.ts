@@ -54,6 +54,7 @@ describe('co-op enemy encounter reactions', () => {
     const { game, floor, hero, enemy, damage } = setup('ironclad_colossus');
     const pylon = floor.tiles[enemy.y * floor.width + enemy.x - 1];
     pylon.type = TileType.PylonInactive;
+    enemy.bossPhase = 2; // past the first stage line, which one blow can't cross (bossStages.ts)
     damage(50);
     expect(pylon.type).toBe(TileType.PylonActive);
     (game as any).heroAttackEnemy(hero, enemy);

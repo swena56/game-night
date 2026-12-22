@@ -7,6 +7,7 @@
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
 import { sharePool } from '../core/elements';
+import { withoutWardedBoss } from '../core/bossStages';
 import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
@@ -277,7 +278,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     const before = eng.state.turn;
     const keysBefore = keyCount();
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
-    const near = foes.sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
+    // a warded boss can't be hurt: fight what holds the ward up (its marked tiles are still read from `foes`)
+    const near = withoutWardedBoss(foes).sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
 
     // A separate experimental policy leaves the historical careful baseline intact. Douse only for an
     // immediately available surprise, then restore sight; darkness alone does not make an alerted foe unaware.

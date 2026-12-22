@@ -1,3 +1,4 @@
+import { withoutWardedBoss } from './bossStages';
 import { sharePool } from './elements';
 import { canFit, isImportantPickup, leastUseful } from './inventoryRules';
 import type { EvalContext } from './itemEval';
@@ -1170,8 +1171,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
   if (order && firstHearing) bs.ackedOrders = [...(bs.ackedOrders ?? []).slice(-8), order.id];
 
   // Visible hostile enemies ONLY (strictly respects fog of war and ignores allied wards/corrupted allies)
-  const visibleHostiles = floor.enemies
-    .filter((e) => e.hp > 0 && !e.isAlly && Boolean(getTile(floor, e.x, e.y)?.visible))
+  // (a boss behind its stage ward can't be hurt, so while a ward source is in view the bots leave the boss alone)
+  const visibleHostiles = withoutWardedBoss(floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && Boolean(getTile(floor, e.x, e.y)?.visible)))
     .sort((a, b) => {
       // Prioritize enemies threatening adjacent allies or lowest HP, then distance
       const da = chebyshev(hero.x, hero.y, a.x, a.y);

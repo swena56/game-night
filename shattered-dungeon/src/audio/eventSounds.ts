@@ -131,8 +131,13 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       aud.playRegionEnter();
       return;
     case 'boss_telegraph':
-    case 'boss_phase':
       aud.playBossTelegraph();
+      return;
+    case 'boss_phase':
+      aud.playBossIntro();
+      return;
+    case 'boss_ward_broken':
+      aud.playExplosion(c.pan(ev.x, ev.y), true);
       return;
     case 'damage':
       if ((ev.source || '').toLowerCase().includes('bleed')) aud.playBleedTick();

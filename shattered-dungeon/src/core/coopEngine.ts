@@ -99,6 +99,7 @@ import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
+import { gateBossDamage, wardStatus } from './bossStages';
 import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
@@ -3730,10 +3731,12 @@ export class CoopEngine {
 
   private heroAttackEnemy(hero: CoopHero, enemy: Enemy): void {
     const floor = this.getFloor();
-    if (enemy.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive)) {
+    const ward = wardStatus(floor, enemy);
+    const pylonShield = enemy.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive);
+    if (ward || pylonShield) {
       this.events.emit({ type: 'attack', attackerId: hero.id, defenderId: enemy.id, damage: 0, hit: false,
         surprise: false, crit: false, x: enemy.x, y: enemy.y });
-      this.addLog('⚡ The Ironclad Colossus is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!', 'boss');
+      this.addLog(pylonShield ? '⚡ The Ironclad Colossus is supercharged and invulnerable! Destroy the glowing Crystal Pylon first!' : `🛡️ ${hero.playerName}'s blow slides off ${enemy.name}'s ward. Destroy ${ward!.label} first!`, 'boss');
       return;
     }
     const matchSurprise =
@@ -3837,6 +3840,14 @@ export class CoopEngine {
 
   private damageEnemy(enemy: Enemy, amount: number, attacker: CoopHero, isMelee: boolean): void {
     const floor = this.getFloor();
+    // Multi-stage bosses (dungeon runs only): nothing passes a ward, and one blow can't skip the rest of a stage
+    if (!this.state.match && amount > 0) {
+      amount = gateBossDamage(enemy, amount);
+      if (amount <= 0) {
+        this.events.emit({ type: 'boss_warded', enemyId: enemy.id, x: enemy.x, y: enemy.y });
+        return;
+      }
+    }
     if (enemy.shield && enemy.shield > 0 && amount > 0) {
       const absorbed = Math.min(enemy.shield, amount);
       enemy.shield -= absorbed;

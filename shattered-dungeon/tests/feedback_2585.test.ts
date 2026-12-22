@@ -491,6 +491,7 @@ describe('Feedback #2585 item 8: boss rush', () => {
       expect(eng.state.hero.hp).toBe(eng.state.hero.maxHp);
       const boss = eng.getFloor().enemies.find((e) => e.isBoss);
       expect(boss, `boss on floor ${(stage + 1) * 5}`).toBeTruthy();
+      boss!.bossPhase = 3; // one blow can only end the last stage of a boss (bossStages.ts)
       kill(boss!);
     }
     expect(eng.state.status).toBe('victory');

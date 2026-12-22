@@ -2397,7 +2397,7 @@ export const ASCENSION_DEFS: readonly AscensionDef[] = [
   { level: 1, name: 'Ascension I — Keen Foes', rule: 'Enemies gain +10% HP and +10% accuracy.', scoreMult: 1.2 },
   { level: 2, name: 'Ascension II — Thin Oil', rule: 'Your torch burns 15% faster, shop prices +15% and wounds heal a third slower.', scoreMult: 1.4 },
   { level: 3, name: 'Ascension III — Elite Vanguard', rule: 'Elite champions are far more common: about one foe in six.', scoreMult: 1.65 },
-  { level: 4, name: 'Ascension IV — Empowered Bosses', rule: 'Bosses gain +30% HP, hit 15% harder and enter Phase II at 60% HP.', scoreMult: 1.95 },
+  { level: 4, name: 'Ascension IV — Empowered Bosses', rule: 'Bosses gain +30% HP, hit 15% harder and enter Stage II at 75% HP and Stage III at 42%.', scoreMult: 1.95 },
   { level: 5, name: 'Ascension V — Shattered Apex', rule: 'Starting Max HP -10% and enemies deal +15% damage.', scoreMult: 2.3 },
 ];
 

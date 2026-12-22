@@ -1,12 +1,12 @@
 /**
  * Boss scripts (gameplay depth round 2, phase 2).
  *
- * Every boss fights in three phases (at 66% and 33% HP; earlier under ascension), and each phase has a rotation of
+ * Every boss fights in three stages (at 66% and 33% HP; earlier under ascension), and each stage has a rotation of
  * telegraphed moves run through the same wind-up engine regular foes use (enemyMoves.ts): the boss marks its tiles
  * one turn ahead and strikes exactly those. Between moves it fights as it always did.
  *
  * - Burst a boss for 12% of its health while it winds up and the move breaks: it reels for 2 turns.
- * - Every phase change costs the boss a turn. Its telegraphed moves are heavy smashes: dodge them, don't trade.
+ * - Every stage change costs the boss a turn and opens with a ward to break (bossStages.ts). Its telegraphed moves are heavy smashes: dodge them, don't trade.
  * - Each boss has one arena trick that uses the round 1 systems (water, sconces and light, pylons, gold, darkness).
  *
  * Shared by both engines through runEnemyTurn. Competitive matches keep the old boss behaviour.
@@ -16,6 +16,7 @@ import { TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect 
 import { chebyshev, getTile, hasLineOfSight } from './fov';
 import { applyStatus } from './status';
 import { createEnemyFromTemplate, createItemFromTemplate } from './content';
+import { breakStageWard, isStagedBoss, raiseStageWard, STAGE_NUMERAL, stageLines, stageName } from './bossStages';
 import { igniteArea, releaseGas } from './environment';
 import { litTiles } from './actions/delve';
 import {
@@ -238,6 +239,7 @@ const MOVES: Record<string, BossMove> = {
     name: 'Shadow Step',
     icon: '💨',
     now: (c) => {
+      if (c.enemy.stageWard) return false; // he holds his ground behind his afterimages
       const room = bossRoom(c.floor);
       const lit = litTiles(c.floor);
       const spots = roomFloorTiles(c.floor, room).filter(
@@ -389,6 +391,7 @@ function overloadPylons(c: MoveCtx): void {
     }
   }
   if (!blown) return;
+  if (c.enemy.stageWard && !c.floor.tiles.some((t) => t.type === TileType.PylonActive)) breakStageWard(c);
   const dmg = Math.round(c.enemy.maxHp * 0.08 * blown);
   c.cb.damageEnemy(c.enemy, dmg, 'pylon overload');
   c.enemy.recoveryTurns = Math.max(c.enemy.recoveryTurns ?? 0, 2);
@@ -470,7 +473,7 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
           n++;
         }
       }
-      c.cb.addLog(`🌊 PHASE ${phase === 2 ? 'II' : 'III'}: the cistern floods (${n} tiles)! The Sovereign heals in water. Drag the fight onto dry stone.`, 'boss');
+      c.cb.addLog(`🌊 The cistern floods (${n} tiles)! The Sovereign heals in water. Drag the fight onto dry stone.`, 'boss');
     },
   },
   razor_phantom: {
@@ -480,32 +483,33 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
       if (phase === 3) {
         const sc = roomSconces(c.floor, room).filter((s) => s.lit);
         for (const s of sc) s.lit = false;
-        c.cb.addLog(`🌑 PHASE III: Vex snuffs ${sc.length ? 'every sconce in the yard' : 'the light'}. Relight them to deny him the shadows!`, 'boss');
+        c.cb.addLog(`🌑 Vex snuffs ${sc.length ? 'every sconce in the yard' : 'the light'}. Relight them to deny him the shadows!`, 'boss');
       } else {
-        c.cb.addLog('🔥 PHASE II: Vex readies fire. Watch the lines on the floor.', 'boss');
+        c.cb.addLog('🔥 Vex readies fire. Watch the lines on the floor.', 'boss');
       }
     },
   },
   ironclad_colossus: {
     rotation: [['overdrive_slam', 'piston_line'], ['piston_line', 'overdrive_slam', 'steam_vent'], ['overdrive_slam', 'steam_vent', 'piston_line']],
     cooldown: [3, 2, 2],
-    onPhase: (c, phase, room) => {
+    onPhase: (c, _phase, room) => {
       // one more corner pylon charges each phase: lure the Colossus next to it and let it slam
       const pylons: { x: number; y: number }[] = [];
       for (let i = 0; i < c.floor.tiles.length; i++) if (c.floor.tiles[i].type === TileType.PylonInactive) pylons.push({ x: i % c.floor.width, y: (i / c.floor.width) | 0 });
       pylons.sort((a, b) => chebyshev(a.x, a.y, c.enemy.x, c.enemy.y) - chebyshev(b.x, b.y, c.enemy.x, c.enemy.y));
-      const p = pylons[0];
+      const lit = c.floor.tiles.some((t) => t.type === TileType.PylonActive);
+      const p = lit ? undefined : pylons[0];
       if (p && inRoom(c.floor, room, p.x, p.y)) getTile(c.floor, p.x, p.y)!.type = TileType.PylonActive;
-      c.cb.addLog(`⚡ PHASE ${phase === 2 ? 'II' : 'III'}: a corner pylon charges! Lure the Colossus beside it: its own slam will overload it.`, 'boss');
+      c.cb.addLog('⚡ A corner pylon charges!', 'boss');
     },
   },
   sovereign_auric: {
     rotation: [['bone_lance', 'necrotic_nova'], ['raise_court', 'necrotic_nova', 'bone_lance'], ['tithe', 'necrotic_nova', 'bone_lance', 'raise_court']],
     cooldown: [4, 3, 3],
     onPhase: (c, phase) => {
-      if (phase === 2) raiseCourt(c, 2);
-      else scatterTithe(c, 3);
-      c.cb.addLog(`👑 PHASE ${phase === 2 ? 'II' : 'III'}: the Sovereign ${phase === 2 ? 'calls his court' : 'pays himself in gold'}!`, 'boss');
+      // stage II's court is the ward itself (bossStages.ts)
+      if (phase === 3) scatterTithe(c, 3);
+      c.cb.addLog(`👑 The Sovereign ${phase === 2 ? 'calls his court' : 'pays himself in gold'}!`, 'boss');
     },
     everyTurn: (c, room) => {
       const piles = titheCount(c.floor, room);
@@ -522,9 +526,9 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
       if (phase === 3) {
         c.floor.eclipse = true;
         for (const s of roomSconces(c.floor, room)) s.lit = true;
-        c.cb.addLog('🌑 PHASE III: Vaelor eclipses the hall! Only the sconces still burn. Fight from their light.', 'boss');
+        c.cb.addLog('🌑 Vaelor eclipses the hall! Only the sconces still burn. Fight from their light.', 'boss');
       } else {
-        c.cb.addLog('☄️ PHASE II: Vaelor tears the sky open. Rifts will fall where you stand.', 'boss');
+        c.cb.addLog('☄️ Vaelor tears the sky open. Rifts will fall where you stand.', 'boss');
       }
     },
   },
@@ -542,7 +546,7 @@ export function bossMoveName(id: string): { name: string; icon: string } | undef
 /** The phase a boss should be in at its current health. `threshold` is the old single-phase line (0.5, 0.6 at A4+). */
 export function phaseFor(enemy: Enemy, threshold = 0.5): 1 | 2 | 3 {
   const f = enemy.hp / Math.max(1, enemy.maxHp);
-  const [p2, p3] = threshold >= 0.6 ? [0.75, 0.42] : [0.66, 0.33];
+  const [p2, p3] = stageLines(threshold);
   return f <= p3 ? 3 : f <= p2 ? 2 : 1;
 }
 
@@ -563,7 +567,9 @@ export function advanceBossPhase(c: MoveCtx, threshold?: number): boolean {
   e.moveCooldown = 1;
   c.events.emit({ type: 'boss_phase', enemyId: e.id, phase: next, x: e.x, y: e.y, name: e.name });
   c.events.emit({ type: 'explosion', x: e.x, y: e.y, radius: 2, color: e.accentColor || '#f59e0b' });
+  c.cb.addLog(`⚔️ STAGE ${STAGE_NUMERAL[next]}: ${stageName(e.kind, next)}`, 'boss');
   BOSS_SCRIPTS[e.kind].onPhase(c, next, bossRoom(c.floor));
+  if (isStagedBoss(e.kind)) raiseStageWard(c, next);
   return true;
 }
 

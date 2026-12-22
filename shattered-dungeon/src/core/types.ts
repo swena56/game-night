@@ -374,6 +374,12 @@ export interface Enemy {
   summonedMinion?: boolean;
   aiRole?: AIRole;
   bossPhase?: 1 | 2 | 3;
+  /** Multi-stage bosses (bossStages.ts): the ward a new stage opens with; no damage gets through while it holds. */
+  stageWard?: { turns: number; total: number };
+  /** Multi-stage bosses: this foe holds up that boss's ward. */
+  wardFor?: string;
+  /** Rooted for good: never moves or attacks (Vaelor's Heart Shards). */
+  anchored?: boolean;
   /** Round 2 boss scripts: where the boss is in its move rotation. */
   bossMoveIdx?: number;
   recoveryTurns?: number;
@@ -836,6 +842,8 @@ export type SimEvent = (
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
   | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string }
   | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string }
+  | { type: 'boss_warded'; enemyId: string; x: number; y: number }
+  | { type: 'boss_ward_broken'; enemyId: string; x: number; y: number; name: string }
   | { type: 'enemy_alert'; enemyId: string; state: 'alert' | 'lost'; x: number; y: number }
   | { type: 'zap_fx'; wandKind: string; fromX: number; fromY: number; toX: number; toY: number; color: string }
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }

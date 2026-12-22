@@ -31,6 +31,10 @@ export interface ActorVisual {
   allyRing?: THREE.Mesh;
   statusRing?: THREE.Mesh;
   wardenAura?: THREE.Mesh;
+  /** Multi-stage bosses: the shell shown while the ward between stages holds. */
+  stageWard?: THREE.Mesh;
+  /** Multi-stage bosses: shards that orbit it, two per stage gone. */
+  stageShards?: THREE.Group;
   sleepSprite?: THREE.Sprite;
   alertSprite?: THREE.Sprite;
   /** Board intent pip (phase 1): what this foe does next. */
@@ -1421,7 +1425,31 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   root.add(hpBarBg);
 
   let telegraphRing: THREE.Mesh | undefined;
+  let stageWard: THREE.Mesh | undefined;
+  let stageShards: THREE.Group | undefined;
   if (enemy.isBoss) {
+    // Multi-stage fights (core/bossStages.ts): each stage looks different at a glance, by shape and not only by colour
+    const accent = new THREE.Color(enemy.accentColor || '#f59e0b');
+    stageWard = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.62 * enemy.scale, 1),
+      new THREE.MeshBasicMaterial({ color: accent.clone().lerp(new THREE.Color(0xffffff), 0.35), wireframe: true, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    stageWard.position.y = 0.55 * enemy.scale;
+    stageWard.visible = false;
+    root.add(stageWard);
+    stageShards = new THREE.Group();
+    const shardGeo = new THREE.OctahedronGeometry(0.085, 0);
+    const shardMat = new THREE.MeshBasicMaterial({ color: accent });
+    for (let i = 0; i < 4; i++) {
+      const shard = new THREE.Mesh(shardGeo, shardMat);
+      const a = (i % 2) * Math.PI + (i > 1 ? Math.PI / 2 : 0);
+      shard.position.set(Math.cos(a) * 0.62 * enemy.scale, i > 1 ? 0.12 : 0, Math.sin(a) * 0.62 * enemy.scale);
+      shard.scale.set(0.7, 1.7, 0.7);
+      shard.visible = false;
+      stageShards.add(shard);
+    }
+    stageShards.position.y = 0.72 * enemy.scale;
+    root.add(stageShards);
     telegraphRing = new THREE.Mesh(
       new THREE.RingGeometry(2.15, 2.45, 32),
       new THREE.MeshBasicMaterial({
@@ -1505,6 +1533,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     body,
     shadow,
     wardenAura,
+    stageWard,
+    stageShards,
     hpBarBg,
     hpBarFill,
     telegraphRing,
