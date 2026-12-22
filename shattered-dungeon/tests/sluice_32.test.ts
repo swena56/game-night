@@ -58,7 +58,7 @@ describe('linked sluice rooms (#32)', () => {
     engine.recomputeFOV();
     engine.recomputeFOV();
     expect(engine.state.log.filter((l) => l.text.includes('Step on the valve'))).toHaveLength(1);
-    expect(inspectNearbyTiles(engine.state).find((t) => t.x === p.leverX && t.y === p.leverY)?.summary).toContain('two rooms west');
+    expect(inspectNearbyTiles(engine.state, engine).find((t) => t.x === p.leverX && t.y === p.leverY)?.summary).toContain('two rooms west');
     const events: SimEvent[] = [];
     engine.events.subscribe((e) => events.push(e));
     const dx = p.leverX - hero.x, dy = p.leverY - hero.y;

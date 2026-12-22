@@ -247,7 +247,7 @@ describe('Section 10 UI & Accessibility (#91, #93–#100)', () => {
     const encoded = encodeSeedShareCard(card);
     const parsed = parseSeedShareCard(encoded);
     expect(parsed).toEqual(card);
-    expect(formatSeedCardText(card)).toContain('Class: mage');
+    expect(formatSeedCardText(card)).toContain('Class: Runecaster');
     expect(formatSeedCardText(card)).toContain('Mutators: darkness, ironman');
 
     const html = renderToStaticMarkup(

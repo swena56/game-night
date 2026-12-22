@@ -15,6 +15,9 @@ import { EXPLORER_PLEAS, QUEST_VOICES, npcRemark } from '../src/core/npcVoices';
 import { TileType, type DungeonFloor, type EnemyKind, type Hero, type RegionId, type SimEvent } from '../src/core/types';
 import { floodMask } from '../src/core/variety';
 import { BOSS_ENTRY, BOSS_INTRO_LINE, INSCRIPTIONS, JOURNAL_ENTRIES, MYSTERIES, NPC_ENTRY, REGION_EPIGRAPHS, SIGILS, mysteryProgress } from '../src/core/worldLore';
+import { REGIONAL_ROOMS, SMALL_SCENES } from '../src/core/regionalRooms';
+import { FOUND_ITEMS } from '../src/core/regionalItems';
+import { recipeEntry } from '../src/core/regionalJournal';
 import { GUTTER_FUEL, LANDMARKS, STORY_SCENES, VIGIL_FUEL } from '../src/core/worldPlaces';
 
 const REGIONS: RegionId[] = ['sewers', 'prison', 'caves', 'metropolis', 'halls'];
@@ -52,6 +55,10 @@ describe('world lore: the canon holds together', () => {
       ...INSCRIPTIONS.map((i) => i.id),
       ...LANDMARKS.map((l) => l.entry),
       ...STORY_SCENES.map((s) => s.entry),
+      ...REGIONAL_ROOMS.map((s) => s.entry),
+      ...SMALL_SCENES.map((s) => s.entry),
+      ...FOUND_ITEMS.filter((d) => d.category === 'food').map((d) => recipeEntry(d.id)),
+      'the_physician',
       ...Object.values(NPC_ENTRY),
       ...REGIONS.map((r) => `rumor_${r}`),
       ...Object.values(BOSS_ENTRY),
@@ -325,7 +332,9 @@ describe('world triggers (shared by solo and co-op)', () => {
     expect((f.sconces ?? []).every((s) => s.lit)).toBe(true);
     expect(events.some((e) => e.type === 'discovery' && e.entry === 'boss_mire_sovereign')).toBe(true);
     // the guardian's last words, then the aftermath (content expansion: defeat sequence)
-    expect(logs.length).toBe(2);
+    // ...and what it changed for someone who lives there (#2685)
+    expect(logs.length).toBe(3);
+    expect(logs[2]).toContain('Diver Kell');
     expect(logs[0]).toContain('cistern drains');
   });
 

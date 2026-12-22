@@ -113,7 +113,7 @@ describe('wall inscriptions (#33)', () => {
       expect(f.mapNotes[0].label).toBe('Leave this alone');
       expect(getTile(f, m.doorX, m.doorY)?.type).toBe(TileType.DoorSecret);
       expect(e.inspectTile(m.x, m.y)?.title).toBe(def.title);
-      expect(inspectNearbyTiles(e.state).find((t) => t.x === m.x && t.y === m.y)?.summary).toContain(direction);
+      expect(inspectNearbyTiles(e.state, e).find((t) => t.x === m.x && t.y === m.y)?.summary).toContain(direction);
       const restored = GameEngine.fromState(e.exportState());
       const floor = restored.getFloor(), h = restored.state.hero;
       expect(floor.inscription).toEqual(m);
