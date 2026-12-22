@@ -6,6 +6,9 @@ import { BevelBox, bladeGeo, lathe, limb, part, robe, sharedMat, slab, SmoothCon
 import { sigilDecal } from './decals';
 import { sharedPbrMat } from './assetPipeline';
 import { buildGroundArmorMesh, buildWeaponMesh, classifyWeaponFamily } from './weaponModels';
+import { buildLegendaryGroundModel } from './legendaryModels';
+import { buildSpecialItemModel } from './specialItemModels';
+import { buildFoundItemModel } from './foundItemModels';
 
 /** A bevelled pointed blade centred on the origin (drop-in for the old box blades). */
 function centredBlade(len: number, width: number, thick: number): THREE.BufferGeometry {
@@ -14,6 +17,7 @@ function centredBlade(len: number, width: number, thick: number): THREE.BufferGe
 import { buildMonster } from './monsterModels';
 import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
 import type { Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
+import { createBowString } from './bowString';
 import { getSubclassVisual } from '../core/talentPaths';
 import type { InscriptionDef } from '../core/worldLore';
 
@@ -48,11 +52,15 @@ export interface ActorVisual {
   /** Presentation-only twist applied on the previous frame, removed before tracking facing. */
   attackTwist?: number;
   /** Defender reaction (#2584 item 8): lean away from the blow; a crit staggers longer. */
-  flinch?: { dx: number; dz: number; t: number; speed: number };
+  flinch?: { dx: number; dz: number; t: number; speed: number; stagger?: number };
   /** Phase 3: face the target before the blow; seconds left to hold that facing. */
   aim?: { yaw: number; hold: number };
   /** Phase 3: sidestep (dodge) offset direction and progress 1 → 0. */
   dodge?: { px: number; pz: number; t: number };
+  /** Something done with the hands (animationCues.ts): seconds in, and what is held. */
+  gesture?: { kind: import('./animationCues').GestureKind; t: number; prop?: THREE.Object3D };
+  /** Seconds since a summoned creature began to rise; undefined once it stands. */
+  rise?: number;
   /** Phase 3: shield raised to take a blow, 1 → 0. */
   blockT?: number;
   /** Phase 3: the attack in flight missed, so it over-commits and stumbles back. */
@@ -937,10 +945,10 @@ export function createHeroModel(
     const bowPts: V3[] = [[0, 0.224, -0.12], [0, 0.14, -0.03], [0, 0, 0], [0, -0.14, -0.03], [0, -0.224, -0.12]];
     for (let i = 0; i < 4; i++) bowGroup.add(limb(bowWood, bowPts[i], bowPts[i + 1], i === 0 || i === 3 ? 0.012 : 0.02, 0.02));
     for (const t of [bowPts[0], bowPts[4]]) bowGroup.add(part(new SmoothSphere(0.016, 8, 6), accentMat, t));
-    bowGroup.add(limb(sharedMat('hero_bowstring', () => new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.5 })), bowPts[0], bowPts[4], 0.004, 0.004, 5));
     const bow = new THREE.Mesh(new SmoothCylinder(0.026, 0.026, 0.09, 12), beltMat);
     bowGroup.add(bow);
     mergeStaticParts(bowGroup);
+    bowGroup.add(createBowString(bowPts[0], bowPts[4]));
     const bowTip = new THREE.Object3D();
     bowTip.name = 'projectileTip';
     bowTip.position.set(0, 0, 0.08);
@@ -1697,7 +1705,10 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     group.add(gem, ring);
     return group;
   }
-  if (item.category === 'potion') {
+  const legendaryModel = buildFoundItemModel(item.templateId, mat) ?? buildSpecialItemModel(item.templateId, mat) ?? (isArtifact ? buildLegendaryGroundModel(item.templateId, mat) : null);
+  if (legendaryModel) {
+    group.add(legendaryModel);
+  } else if (item.category === 'potion') {
     const glassMat = sharedMat('potion_glass', () => new THREE.MeshStandardMaterial({ color: 0xc4dde1, roughness: 0.29, metalness: 0.08 }));
     const corkMat = sharedMat('potion_cork', () => new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.92 }));
     // Coloured belly up to the base of the neck (the top-down camera mostly sees the shoulder, and colour is how players
@@ -1843,7 +1854,7 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
       new THREE.MeshBasicMaterial({
         color: legendaryDef(item.templateId)?.color ?? 0xfef08a,
         transparent: true,
-        opacity: legendaryDef(item.templateId) ? 0.34 : 0.22,
+        opacity: legendaryDef(item.templateId) ? 0.14 : 0.22,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -2204,14 +2215,16 @@ export function createChestMesh(opened: boolean, isMimic = false): THREE.Group {
   return finishModel(g);
 }
 
+/** The resting colour of what is in the pot. */
+export const POT_BREW = { color: 0x22d3ee, emissive: 0x0891b2 };
+
 export function createAlchemyPotMesh(): THREE.Group {
   const g = new THREE.Group();
   g.add(makeShadow(1.0));
   const iron = sharedPbrMat('prop_cast_iron', 'metal', 0x2a2f38, { metalness: 0.62, roughness: 0.56 });
   const rimIron = sharedPbrMat('prop_rim_iron', 'metal', 0x475569, { metalness: 0.72, roughness: 0.42 });
   const brew = new THREE.MeshStandardMaterial({
-    color: 0x22d3ee,
-    emissive: 0x0891b2,
+    ...POT_BREW,
     emissiveIntensity: 0.78,
     roughness: 0.18,
   });
@@ -2244,7 +2257,10 @@ export function createAlchemyPotMesh(): THREE.Group {
   b1.position.set(0.08, 0.5, 0.04);
   const b2 = new THREE.Mesh(new SmoothSphere(0.03, 6, 6), brew);
   b2.position.set(-0.09, 0.495, -0.05);
-  g.add(belly, collar, lip, liquid, b1, b2);
+  const surface = new THREE.Group();
+  surface.name = 'potLiquid';
+  surface.add(liquid, b1, b2);
+  g.add(belly, collar, lip, surface);
   return finishModel(g);
 }
 

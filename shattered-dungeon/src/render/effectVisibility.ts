@@ -31,7 +31,7 @@ export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
       return ev.points.every((p, i) => visibleEffectTile(floor, p.x, p.y) && (i === 0 || visibleEffectPath(floor, ev.points[i - 1].x, ev.points[i - 1].y, p.x, p.y)));
     case 'attack': case 'damage': case 'heal': case 'death': case 'status_applied':
     case 'boss_telegraph': case 'boss_phase': case 'enemy_alert': case 'explosion':
-    case 'door_toggled': case 'chest_opened': case 'trap_triggered': case 'item_pickup':
+    case 'door_toggled': case 'chest_opened': case 'gesture': case 'brewed': case 'trap_triggered': case 'item_pickup':
     case 'item_upgraded': case 'level_up': case 'search_pulse': case 'sconce_lit':
     case 'shadow_glimpse':
       return visibleEffectTile(floor, ev.x, ev.y);

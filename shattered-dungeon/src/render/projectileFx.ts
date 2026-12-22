@@ -449,3 +449,51 @@ export class TemporaryLightPool {
     this.lights.length = 0;
   }
 }
+
+/**
+ * Object pool for projectile root meshes and their decorated children.
+ * Avoids per-shot THREE.Mesh allocations and disposal churn during rapid ranged combat.
+ */
+export class ProjectileMeshPool {
+  private free = new Map<string, THREE.Mesh[]>();
+
+  private key(color: number, style?: ProjectileStyle): string {
+    return `${style ?? 'default'}:${color}`;
+  }
+
+  acquire(color: number, style: ProjectileStyle | undefined, glow: THREE.Texture | null): THREE.Mesh {
+    const k = this.key(color, style);
+    const bucket = this.free.get(k);
+    const reused = bucket?.pop();
+    if (reused) {
+      reused.visible = true;
+      reused.scale.setScalar(
+        style === 'fire' ? 0.88 : style === 'shadow' || style === 'corruption' ? 1.05 : style === 'poison' ? 0.85 : style === 'blast' || style === 'disintegration' ? 0.92 : style === 'arcane' || style === 'magic' ? 0.8 : 1
+      );
+      reused.rotation.set(0, 0, 0);
+      return reused;
+    }
+    const mesh = createProjectileMesh(color, style);
+    decorateProjectile(mesh, color, style, glow);
+    mesh.userData.poolKey = k;
+    return mesh;
+  }
+
+  release(mesh: THREE.Mesh): void {
+    mesh.visible = false;
+    const k = mesh.userData.poolKey as string | undefined;
+    if (!k) return;
+    let bucket = this.free.get(k);
+    if (!bucket) {
+      bucket = [];
+      this.free.set(k, bucket);
+    }
+    if (bucket.length < 12) {
+      bucket.push(mesh);
+    }
+  }
+
+  clear(): void {
+    this.free.clear();
+  }
+}

@@ -82,15 +82,12 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
         isPlayer: !d.attackerIsEnemy,
         intensity: heavy ? 1.3 : ev.graze ? 0.65 : 1,
       };
-      // the swing (by weapon or body), a voice from monsters now and then, then what it struck at the strike frame
-      if (!d.ranged) {
-        atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1, sharedOpts), ev.attackerId);
-      }
+      // the swing or release (by weapon or body), a voice from monsters now and then, then what it struck at the contact/arrival frame
+      atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1, sharedOpts), ev.attackerId);
       if (d.attackerIsEnemy && d.attackerKind && Math.random() < 0.45) aud.playCreature(d.attackerKind, pan, 0);
       if (!ev.hit) {
         const missOutcome: CombatOutcome = d.defenderIsHero ? 'dodge' : 'miss';
-        if (d.ranged) aud.playMiss(pan, { ...sharedOpts, outcome: missOutcome });
-        else atStrikeTime(d.impactDelay, (delay) => aud.playMiss(pan, { ...sharedOpts, delay, outcome: missOutcome }), ev.defenderId);
+        atStrikeTime(d.impactDelay, (delay) => aud.playMiss(pan, { ...sharedOpts, delay, outcome: missOutcome }), ev.defenderId);
       } else if (ev.damage <= 0) {
         const mat = d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial;
         atStrikeTime(

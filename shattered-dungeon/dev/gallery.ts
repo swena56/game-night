@@ -6,6 +6,7 @@ import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION, type Pro
 import { attackPose, bodyMaterial, deathDuration, deathPose, deathStyle, heroMove, impactLook, MOVE_TIMING } from '../src/render/combatAnim';
 import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
+import * as C from '../src/render/coverModels';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
 import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type HeroEquipment, type RegionId, type TrapKind } from '../src/core/types';
@@ -42,6 +43,8 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshSt
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
+// Descending stairs are recessed below y=0; the gallery's solid floor otherwise hides their treads.
+if (set === 'stairs') floor.position.y = -1.5;
 
 type Entry = { name: string; make: () => THREE.Object3D };
 const entries: Entry[] = [];
@@ -66,6 +69,8 @@ if (set === 'heroes') {
   const p: [string, () => THREE.Object3D][] = [
     ['stairs down', () => M.createStairsMesh(true)], ['stairs up', () => M.createStairsMesh(false)],
     ['chest', () => M.createChestMesh(false)], ['chest open', () => M.createChestMesh(true)], ['mimic', () => M.createChestMesh(false, true)], ['mimic open', () => M.createChestMesh(true, true)],
+    ['crate', () => C.createCrateMesh(3)], ['crate mimic', () => C.createCrateMesh(8, true)], ['pillar', () => C.createPillarMesh(2)], ['brazier', () => C.createBrazierMesh(1)],
+    ['mirror', () => C.createMirrorMesh()], ['ledge', () => C.createLedgeMesh(5)], ['basin', () => C.createBasinMesh(4)], ['fungus', () => C.createFungusMesh(2)], ['puff-shroom', () => C.createPuffShroomMesh(6)],
     ['alchemy', M.createAlchemyPotMesh], ['barricade', M.createBarricadeMesh], ['bookshelf', M.createBookshelfMesh], ['bars', M.createIronBarsMesh],
     ['crystal', M.createCrystalMesh], ['statue', M.createStatueMesh], ['pylon', () => M.createPylonMesh(true)], ['pylon off', () => M.createPylonMesh(false)],
     ...(['blood', 'greed', 'fate', 'spring'] as const).flatMap((kind) => [

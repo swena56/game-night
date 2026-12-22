@@ -121,7 +121,16 @@ export function buildWeaponMesh(opts: WeaponBuildOptions): THREE.Group {
     }
   };
 
-  if (family === 'staff') {
+  if (opts.templateId === 'studded_gloves') {
+    group.name = 'studded_gloves';
+    group.add(part(new BevelBox(0.16, 0.2, 0.1), gripMat, [0, 0.08, 0]));
+    group.add(part(new BevelBox(0.18, 0.065, 0.11), darkSteelMat, [0, -0.015, 0]));
+    for (let i = 0; i < 4; i++) {
+      group.add(part(new SmoothSphere(0.03, 8, 6), gripMat, [-0.06 + i * 0.04, 0.19, 0]));
+      group.add(part(new SmoothSphere(0.012, 8, 6), steelMat, [-0.06 + i * 0.04, 0.13, 0.055]));
+    }
+    group.add(part(new SmoothSphere(0.045, 8, 6), gripMat, [0.105, 0.07, 0]));
+  } else if (family === 'staff') {
     const shaft = part(new SmoothCylinder(0.022, 0.028, 0.92, 10), woodMat, [0, 0.06, 0]);
     const gripWrap = part(new SmoothCylinder(0.028, 0.028, 0.18, 10), gripMat, [0, 0.0, 0]);
     const ferrule = part(new SmoothCylinder(0.036, 0.026, 0.1, 10), guardMat, [0, 0.48, 0]);
