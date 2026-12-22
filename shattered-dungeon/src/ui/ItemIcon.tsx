@@ -520,6 +520,10 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
   if (item.templateId === 'cloak_of_shadows') {
     return { label: `Activate Cloak (${item.charges ?? 0}/${item.maxCharges ?? 5})`, icon: '', iconName: 'sneak', kind: 'cloak' };
   }
+  if (item.templateId === 'surveyors_chalk') return { label: `Mark the floor (${item.quantity} left)`, icon: '', iconName: 'spark', kind: 'use' };
+  if (item.templateId === 'stillglass_ward') return { label: 'Raise the ward', icon: '', iconName: 'shield', kind: 'use' };
+  if (item.templateId === 'lampblack_salt') return { label: 'Burn charges for oil', icon: '', iconName: 'spark', kind: 'use' };
+  if (item.templateId === 'glassroot_lamp') return { label: 'Set down the lamp', icon: '', iconName: 'spark', kind: 'use' };
   if (item.templateId === 'artifact_hourglass' || item.templateId === 'artifact_horn' || item.templateId === 'artifact_bell') {
     return { label: `Activate (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '', iconName: 'spark', kind: 'use' };
   }

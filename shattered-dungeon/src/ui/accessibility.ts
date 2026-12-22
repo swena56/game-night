@@ -1,6 +1,4 @@
-import { TileType, type GameState, type SimEvent } from '../core/types';
-import { describeVault } from '../core/actions/vaults';
-import { describeInscription } from '../core/inscriptions';
+import { TileType, type GameState, type Item, type SimEvent } from '../core/types';
 
 export interface InspectedEntry {
   x: number;
@@ -50,86 +48,64 @@ export function relativeDirection(fromX: number, fromY: number, toX: number, toY
   return ns || ew;
 }
 
-const FEATURE_LABELS: Partial<Record<TileType, string>> = {
-  [TileType.StairsDown]: 'Stairs down',
-  [TileType.StairsUp]: 'Stairs up',
-  [TileType.DoorClosed]: 'Closed door',
-  [TileType.DoorOpen]: 'Open door',
-  [TileType.DoorLocked]: 'Locked door (key required)',
-  [TileType.BossExitLocked]: 'Boss door',
-  [TileType.AlchemyPot]: 'Alchemy pot',
-  [TileType.Barricade]: 'Wooden barricade',
-  [TileType.TrapRevealed]: 'Revealed trap',
-  [TileType.Chasm]: 'Chasm',
-  [TileType.Lava]: 'Lava',
-  [TileType.Pedestal]: 'Pedestal',
-  [TileType.SealedDoor]: 'Rune seal (optional challenge room)',
-};
+/** What the look list asks the game about a tile and an item: the same answers a tap on the board gives. */
+export interface LookSource {
+  inspectTile(x: number, y: number): { title: string; detail: string } | null;
+  getDisplayName(item: Item): string;
+}
+
+/** Ground cover: described when tapped, but a list of every tuft of grass would bury what matters. */
+const GROUND = new Set<TileType>([TileType.Void, TileType.Wall, TileType.Floor, TileType.Water, TileType.Grass, TileType.HighGrass, TileType.Embers, TileType.Ledge, TileType.Basin, TileType.Bookshelf, TileType.Crystal, TileType.Statue, TileType.Fungus, TileType.IronBars]);
+const PLAIN_TITLES = new Set(['Water', 'Tall Grass', 'Dungeon Bookshelf', 'Glowing Crystal', 'Iron Bars', 'Raised Ledge', 'Sunken Basin']);
+const HAZARDS = new Set<TileType>([TileType.TrapRevealed, TileType.Chasm, TileType.Lava, TileType.CollapsingBridge]);
 
 /**
  * #2692: Keyboard-accessible board inspector.
  * Scans visible tiles within `radius` in reading order (north-to-south, west-to-east)
  * and returns concise descriptions of enemies, items, hazards, and interactable features.
+ * Touching tiles of one thing (a lava pool, a landmark) make one entry, placed at its nearest tile.
  */
-export function inspectNearbyTiles(state: GameState, radius = 6): InspectedEntry[] {
+export function inspectNearbyTiles(state: GameState, look: LookSource, radius = 6): InspectedEntry[] {
   const { hero } = state;
   const level = state.floors[state.currentDepth];
   if (!level) return [];
   const entries: InspectedEntry[] = [];
+  const things: { title: string; detail: string; hazard: boolean; tiles: { x: number; y: number }[] }[] = [];
+  const far = (p: { x: number; y: number }) => Math.max(Math.abs(p.x - hero.x), Math.abs(p.y - hero.y));
+  const add = (x: number, y: number, category: InspectedEntry['category'], summary: string) =>
+    entries.push({ x, y, direction: relativeDirection(hero.x, hero.y, x, y), distance: far({ x, y }), category, summary });
 
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const x = hero.x + dx;
-      const y = hero.y + dy;
-      if (x < 0 || y < 0 || x >= level.width || y >= level.height) continue;
+  for (let y = Math.max(0, hero.y - radius); y <= Math.min(level.height - 1, hero.y + radius); y++) {
+    for (let x = Math.max(0, hero.x - radius); x <= Math.min(level.width - 1, hero.x + radius); x++) {
       const tile = level.tiles[y * level.width + x];
-      if (!tile || !tile.visible) continue;
-      const dist = Math.max(Math.abs(dx), Math.abs(dy));
-      const dir = relativeDirection(hero.x, hero.y, x, y);
+      if (!tile?.visible) continue;
 
       const enemy = level.enemies.find((e) => e.hp > 0 && e.x === x && e.y === y);
       if (enemy) {
         const statuses = enemy.statuses.length > 0 ? ` [${enemy.statuses.map((s) => s.kind).join(', ')}]` : '';
-        const intent = enemy.aiState === 'hunting' ? 'hunting' : enemy.aiState === 'sleeping' ? 'asleep' : 'wandering';
-        entries.push({
-          x,
-          y,
-          direction: dir,
-          distance: dist,
-          category: 'enemy',
-          summary: `${enemy.name} (${enemy.hp}/${enemy.maxHp} HP, ${intent})${statuses}`,
-        });
+        const intent = enemy.isAlly ? 'on your side' : enemy.aiState === 'hunting' ? 'hunting' : enemy.aiState === 'sleeping' ? 'asleep' : 'wandering';
+        add(x, y, 'enemy', `${enemy.name} (${enemy.hp}/${enemy.maxHp} HP, ${intent})${statuses}`);
+        continue; // it stands in front of whatever else is there
       }
-
       const items = level.groundItems.filter((g) => g.x === x && g.y === y);
-      for (const g of items) {
-        entries.push({
-          x,
-          y,
-          direction: dir,
-          distance: dist,
-          category: 'item',
-          summary: g.item.name,
-        });
-      }
+      for (const g of items) add(x, y, 'item', look.getDisplayName(g.item));
+      const sale = level.shopItems.find((s) => s.x === x && s.y === y);
+      if (sale) add(x, y, 'item', `${look.getDisplayName(sale.item)}, for sale at ${sale.price} gold`);
 
-      const feature = describeInscription(level, x, y) ?? describeVault(level, x, y);
-      const featureLabel = feature ? `${feature.title}. ${feature.detail}` : FEATURE_LABELS[tile.type];
-      if (featureLabel) {
-        const isHazard = tile.type === TileType.TrapRevealed || tile.type === TileType.Chasm || tile.type === TileType.Lava;
-        entries.push({
-          x,
-          y,
-          direction: dir,
-          distance: dist,
-          category: isHazard ? 'hazard' : 'feature',
-          summary: featureLabel,
-        });
-      }
+      const info = items.length || sale ? null : look.inspectTile(x, y);
+      if (!info) continue;
+      // on plain ground only a thing standing there is worth a line, not the ground itself
+      if (GROUND.has(tile.type) && PLAIN_TITLES.has(info.title)) continue;
+      const touching = things.find((t) => t.title === info.title && t.detail === info.detail && t.tiles.some((p) => Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1));
+      if (touching) touching.tiles.push({ x, y });
+      else things.push({ ...info, hazard: HAZARDS.has(tile.type), tiles: [{ x, y }] });
     }
   }
-
-  return entries;
+  for (const t of things) {
+    const near = t.tiles.reduce((a, b) => (far(b) < far(a) ? b : a));
+    add(near.x, near.y, t.hazard ? 'hazard' : 'feature', `${t.title}${t.hazard && t.tiles.length > 1 ? ` (${t.tiles.length} tiles)` : ''}. ${t.detail}`);
+  }
+  return entries.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 let captionSeq = 1;
@@ -180,6 +156,13 @@ export function describeSoundCaption(
         };
       }
       return null;
+    case 'boss_telegraph':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: ev.label ? `The guardian winds up: ${ev.label.toLowerCase()}` : 'The guardian winds up',
+        priority: 'high',
+      };
     case 'boss_phase':
       return {
         id: captionSeq++,
@@ -332,7 +315,12 @@ export function buildDiagnosticSnapshot(state: GameState): DiagnosticSnapshot {
     level: state.hero.level,
     hp: `${state.hero.hp}/${state.hero.maxHp}`,
     statusEffects: state.hero.statuses.map((s) => `${s.kind}(${s.duration})`),
-    activeBoons: state.boon ? [state.boon] : [],
+    activeBoons: [
+      ...(state.boon ? [state.boon] : []),
+      ...(state.config.challenges ?? []),
+      ...(state.config.ascensionLevel ? [`ascension ${state.config.ascensionLevel}`] : []),
+      ...(state.floors[state.currentDepth]?.modifier ? [`${state.floors[state.currentDepth]!.modifier} floor`] : []),
+    ],
     mode: state.config.bossRush ? 'boss_rush' : 'standard',
   };
 }

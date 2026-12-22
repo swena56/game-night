@@ -1,3 +1,6 @@
+import { HERO_CLASS_DEFS } from '../core/content';
+import type { HeroClass } from '../core/types';
+
 /** Copy a seed to the clipboard (with a textarea fallback for older browsers). Resolves true on success. */
 export async function copySeed(seed: string): Promise<boolean> {
   try {
@@ -93,7 +96,7 @@ export function parseSeedShareCard(raw: string): SeedShareCard | null {
 /** Human-readable summary for a seed-sharing card. */
 export function formatSeedCardText(card: SeedShareCard): string {
   const tags: string[] = [];
-  if (card.heroClass) tags.push(`Class: ${card.heroClass}`);
+  if (card.heroClass) tags.push(`Class: ${HERO_CLASS_DEFS[card.heroClass as HeroClass]?.name ?? card.heroClass}`);
   if (card.difficulty) tags.push(`Difficulty: ${card.difficulty}`);
   if (card.maxDepth) tags.push(`Floors: ${card.maxDepth}`);
   if (card.mutators && card.mutators.length > 0) tags.push(`Mutators: ${card.mutators.join(', ')}`);

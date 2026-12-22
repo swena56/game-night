@@ -1,3 +1,9 @@
+import { DUST_REROLL_COST, salvageMaterialYield, SCRAP_REINFORCE_COST } from '../core/crafting';
+import { unitSalePrice } from '../core/inventoryRules';
+import type { MerchantKind } from '../core/economy';
+import { BOSS_PRACTICE, bossPractice, ONE_EMBER, practiceBossName, practiceUnlocked, runDepth } from '../core/runModes';
+import { SeedBookmarks } from './SeedBookmarks';
+import type { SeedBookmark } from '../save/storage';
 import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
 import { clearLocalAnalytics, readLocalAnalytics } from './playerAnalytics';
 import { CHAMBER_DEFS, type ChamberKind } from '../core/secretChambers';
@@ -8,6 +14,9 @@ import { buyUnlock, canBuy, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, type
 import { hasCompletedFullExpedition, journalFindings, loadExpeditionJournal, loadHearth, loadJournal, saveHearth } from '../save/storage';
 import { QUEST_VOICES, npcRemark } from '../core/npcVoices';
 import { INSCRIPTIONS, JOURNAL_ENTRIES } from '../core/worldLore';
+import { classReading } from '../core/regionalItems';
+import { gearTrial, upgradePreview } from './upgradePreview';
+import { RelicExhibit } from './RelicExhibit';
 import { InscriptionText, Sigil, WorldJournal } from './WorldUi';
 import { EDGE_BY_ID, weaponTrait } from '../core/loot';
 import { RELIC_BY_ID, relicSlots } from '../core/relics';
@@ -91,6 +100,8 @@ import {
   type InvSort,
   type InvView,
 } from './inventoryUi';
+
+const isEligibleGear = (it: Item) => ['weapon', 'armor', 'ring', 'wand'].includes(it.category) && it.templateId !== 'spirit_bow' && !it.templateId.startsWith('artifact_');
 
 export { ShopModal } from './MerchantModal';
 
@@ -463,6 +474,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   const handlePinQuickslot = (slotIdx: number, itemId: string) => {
     const current = hero.quickslots[slotIdx];
+    if (onCoopCommand) onCoopCommand({ type: 'set_quickslot', index: slotIdx, itemId: current === itemId ? '' : itemId });
     if (current === itemId) {
       engine.setQuickslot(slotIdx, null);
     } else {
@@ -786,6 +798,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             {it.category === 'weapon' && `${getWeaponDamageRange(it).min}–${getWeaponDamageRange(it).max} dmg`}
                             {it.category === 'armor' && `${getArmorDrRange(it).min}–${getArmorDrRange(it).max} DR`}
                             {it.category === 'ring' && (it.level > 0 ? `+${it.level} Ring` : 'Equipped')}
+                            {upgradeMode?.kind === 'upgrade' && known(it) && <span style={{ display: 'block' }}>{upgradePreview(hero, it).join(' · ')}</span>}
                             {heavy && <span style={{ color: '#f87171', marginLeft: 4 }}><UiIcon name="warning" size={14} /> Heavy</span>}
                           </div>
                         </div>
@@ -1049,8 +1062,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].icon} {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].label}: {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}
                       </span>
                     )}
-                    {selected.enchant && known(selected) && <span className="spd-prop-chip spd-prop-ench">✦ {selected.enchant}</span>}
-                    {selected.glyph && known(selected) && <span className="spd-prop-chip spd-prop-ench">✦ {selected.glyph}</span>}
+                    {selected.enchant && known(selected) && <span className="spd-prop-chip spd-prop-ench spd-prop-name">✦ {selected.enchant}</span>}
+                    {selected.glyph && known(selected) && <span className="spd-prop-chip spd-prop-ench spd-prop-name">✦ {selected.glyph}</span>}
                     {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal"><UiIcon name="shield" size={13} /> Aegis Sigil</span>}
                     {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse"><UiIcon name="skull" size={13} /> Cursed</span>}
                     {!engine.isItemIdentified(selected) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
@@ -1074,11 +1087,31 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   );
                 })()}
 
+                {!isEquipped && (() => {
+                  // unidentified gear is judged as +0, like the comparison above
+                  const rows = gearTrial(hero, known(selected) ? selected : { ...selected, level: 0 });
+                  return rows.length > 0 && (
+                    <details className="spd-trial" data-testid="gear-trial">
+                      <summary>Try it out (takes no time)</summary>
+                      <table>
+                        <thead><tr><th scope="col">In your hands</th><th scope="col">Now</th><th scope="col">With this</th></tr></thead>
+                        <tbody>{rows.map((r) => <tr key={r.label}><th scope="row">{r.label}</th><td>{r.now}</td><td className={r.better ? 'is-better' : 'is-worse'}>{r.better ? '▲' : '▼'} {r.then}</td></tr>)}</tbody>
+                      </table>
+                    </details>
+                  );
+                })()}
+                {known(selected) && isEligibleGear(selected) && (upgradeMode?.kind === 'upgrade' || hero.inventory.some((i) => i.templateId === 'scroll_upgrade')) && (
+                  <p className="spd-hint-line" data-testid="upgrade-preview">One upgrade: {upgradePreview(hero, selected).join(' · ')}</p>
+                )}
+
                 <p className="spd-inspector-desc">
                   {engine.isItemIdentified(selected)
                     ? selected.description
                     : 'Unidentified item. Use it or read a Scroll of Identify to uncover its true effect.'}
                 </p>
+                {classReading(selected.templateId, hero.heroClass) && (
+                  <p className="spd-hint-line" data-testid="class-reading"><em>As a {HERO_CLASS_DEFS[hero.heroClass].name}, you notice: {classReading(selected.templateId, hero.heroClass)}</em></p>
+                )}
                 {pouchSection(selected) && (
                   <p className="spd-hint-line spd-pouch-note">
                     {selected.category === 'key' ? keyStatusText(selected, engine.state.currentDepth) + ' ' : ''}
@@ -1257,10 +1290,22 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           <UiIcon name="trash" size={14} /> Drop
                         </button>
                       )}
+                      {!isEquipped && selected.stackable && selected.category !== 'key' && !selected.locked && (
+                        <button
+                          className="spd-btn"
+                          title="Leave it here and mark the spot on your map, to come back for"
+                          onClick={() => {
+                            run({ type: 'drop_item', itemId: selected.id, cache: true }, () => engine.dropItem(selected.id, true));
+                            setSelectedId(null);
+                          }}
+                        >
+                          Stash here
+                        </button>
+                      )}
                       {!isEquipped && !salvageRefusal(selected) && (
                         confirmSalvage === selected.id ? (
                           <button className="spd-btn spd-btn-ghost-danger" onClick={() => salvage(selectedGroup && selectedGroup.count > 1 ? [selected.id] : [selected.id])}>
-                            ♻ Confirm salvage (+{salvageValue(selected)}g)
+                            ♻ Confirm salvage (+{salvageValue(selected)}g{salvageMats(selected)})
                           </button>
                         ) : (
                           <button className="spd-btn" onClick={() => setConfirmSalvage(selected.id)} title="Break it down for 40% of its sale price. Works anywhere.">
@@ -1270,6 +1315,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       )}
                     </div>
 
+                    {!isEquipped && confirmSalvage === selected.id && !salvageRefusal(selected) && <SalvageCompare item={selected} hero={hero} merchant={engine.getFloor().merchant?.kind} coop={Boolean(onCoopCommand)} />}
                     {/* Marks: lock, favourite, junk */}
                     {hasRarity(selected) || !selected.stackable ? (
                       <div className="spd-mark-row" role="group" aria-label="Marks">
@@ -1832,6 +1878,32 @@ const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
   );
 };
 
+/** " · 2 scrap, 1 dust" for a salvage button; empty when the item gives neither. */
+function salvageMats(item: Item): string {
+  const { scrap, arcaneDust } = salvageMaterialYield(item);
+  return `${scrap ? `, ${scrap} scrap` : ''}${arcaneDust ? `, ${arcaneDust} dust` : ''}`;
+}
+
+/** #2612: what breaking an item down brings against selling it, and what those materials would then cover. */
+const SalvageCompare: React.FC<{ item: Item; hero: GameEngine['state']['hero']; merchant?: MerchantKind; coop: boolean }> = ({ item, hero, merchant, coop }) => {
+  const y = coop ? { scrap: 0, arcaneDust: 0 } : salvageMaterialYield(item);
+  const scrap = (hero.salvageMaterials?.scrap ?? 0) + y.scrap;
+  const dust = (hero.salvageMaterials?.arcaneDust ?? 0) + y.arcaneDust;
+  return (
+    <p className="spd-hint-line" data-testid="salvage-compare">
+      Salvage: {salvageValue(item)}g{coop ? '' : salvageMats(item)}. {sellRefusal(item) ? 'No merchant will take it.' : `Sold to a merchant: ${unitSalePrice(item, merchant) * Math.max(1, item.quantity)}g.`}
+      {y.scrap > 0 && ` Scrap would stand at ${scrap}/${SCRAP_REINFORCE_COST} toward +1 on a weapon or armor${scrap >= SCRAP_REINFORCE_COST ? ': enough' : ''}.`}
+      {y.arcaneDust > 0 && ` Dust at ${dust}/${DUST_REROLL_COST} toward new affixes${dust >= DUST_REROLL_COST ? ': enough' : ''}.`}
+    </p>
+  );
+};
+
+/** A practice fight or scenario; empty for a real run. */
+export interface RunTrial {
+  practice?: number;
+  scenario?: 'one_ember';
+}
+
 export const HeroSelectModal: React.FC<{
   current: HeroClass;
   challenges?: ChallengeId[];
@@ -1847,7 +1919,8 @@ export const HeroSelectModal: React.FC<{
     maxDepth?: number,
     heroic?: boolean,
     bossRush?: boolean,
-    seed?: string
+    seed?: string,
+    trial?: RunTrial
   ) => void;
   onStartDaily?: (cls: HeroClass) => void;
   /** Content expansion §11: this week's shared, verified expedition. */
@@ -1872,11 +1945,15 @@ export const HeroSelectModal: React.FC<{
   const [selectedChallenges, setSelectedChallenges] = useState<ChallengeId[]>(challenges);
   const [selectedDiff, setSelectedDiff] = useState<'normal' | 'hard'>(difficulty);
   const [selectedAsc, setSelectedAsc] = useState<number>(ascensionLevel);
-  const [selectedDepth, setSelectedDepth] = useState<number>(maxDepth === 10 || maxDepth === 15 ? maxDepth : 25);
+  const [selectedDepth, setSelectedDepth] = useState<number>(runDepth(maxDepth));
   // Heroic variants (#2585 item 12): a class's win badge unlocks its harder version
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
   const [rushOn, setRushOn] = useState(false);
+  const [trial, setTrial] = useState<RunTrial>({});
+  const trialOn = trial.practice !== undefined || Boolean(trial.scenario);
+  const deepestReached = loadExpeditionJournal().deepestReached;
+  const practiceNow = bossPractice(trial.practice);
   const [seedText, setSeedText] = useState('');
   const maxUnlockedAsc = loadUnlockedAscension();
   const expeditionDone = hasCompletedFullExpedition();
@@ -1897,11 +1974,12 @@ export const HeroSelectModal: React.FC<{
   const pickedWon = classWins.includes(picked);
   const heroicNow = heroicOn && pickedWon;
   const start = () => {
-    onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined);
+    if (trialOn) onSelect(trial.scenario ? ONE_EMBER.heroClass : picked, [], selectedDiff, 0, 25, false, false, normalizeSeed(seedText) || undefined, trial);
+    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, {});
     onClose();
   };
-  const summary = [
-    rushOn ? 'Boss Rush' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
+  const summary = trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
+    rushOn ? 'Boss Rush' : selectedDepth === 5 ? 'Quick run' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
     bonusPct > 0 ? `+${bonusPct}% score` : '',
@@ -1953,16 +2031,19 @@ export const HeroSelectModal: React.FC<{
               <div className="spd-inspect-box">
                 <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>⏱️ Length</strong>
                 <div className="spd-hs-seg">
-                  <button className={`spd-btn ${!rushOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 10} onClick={() => { setRushOn(false); setSelectedDepth(10); }}>
+                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 5 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 5} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(5); }}>
+                    Quick · 5F
+                  </button>
+                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 10} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(10); }}>
                     <UiIcon name="bolt" size={14} /> Short · 10F
                   </button>
-                  <button className={`spd-btn ${!rushOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 15} onClick={() => { setRushOn(false); setSelectedDepth(15); }}>
+                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 15} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(15); }}>
                     🌗 Medium · 15F
                   </button>
-                  <button className={`spd-btn ${!rushOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && selectedDepth === 25} onClick={() => { setRushOn(false); setSelectedDepth(25); }}>
+                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 25} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(25); }}>
                     {expeditionDone ? '🏔️ Full · 25F' : '🏔️ Full Descent'}
                   </button>
-                  <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => setRushOn(true)}>
+                  <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => { setTrial({}); setRushOn(true); }}>
                     <UiIcon name="sword" size={14} /> Boss Rush
                   </button>
                 </div>
@@ -1971,6 +2052,8 @@ export const HeroSelectModal: React.FC<{
                     ? (expeditionDone
                       ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
                       : 'Consecutive guardians, picking 1 of 3 items before each (~10–15 min).')
+                    : selectedDepth === 5
+                      ? 'One region and one boss, ~10–15 min, +50% XP; the Crown waits on Floor 5.'
                     : selectedDepth === 10
                       ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
                       : selectedDepth === 15
@@ -1979,6 +2062,26 @@ export const HeroSelectModal: React.FC<{
                         ? '5 regions, a boss every 5th floor, ~55–75 min.'
                         : 'Descend into the unknown depths until the expedition reaches its end (~55–75 min).'}
                 </div>
+                <details className="spd-hs-trials" open={trialOn || undefined}>
+                  <summary>Practice and scenarios</summary>
+                  <div className="spd-hs-seg" role="group" aria-label="Boss practice">
+                    {BOSS_PRACTICE.map((p) => {
+                      const open = practiceUnlocked(deepestReached, p.stage);
+                      const on = trial.practice === p.stage;
+                      return (
+                        <button key={p.stage} className={`spd-btn spd-btn-sm ${on ? 'spd-btn-accent' : ''}`} aria-pressed={on} disabled={!open} title={open ? undefined : 'Reach this guardian in a run to practise it'} onClick={() => { setRushOn(false); setTrial(on ? {} : { practice: p.stage }); }}>
+                          {open ? practiceBossName(p) : '🔒 Unmet guardian'}
+                        </button>
+                      );
+                    })}
+                    <button className={`spd-btn spd-btn-sm ${trial.scenario ? 'spd-btn-accent' : ''}`} aria-pressed={Boolean(trial.scenario)} onClick={() => { setRushOn(false); setTrial(trial.scenario ? {} : { scenario: 'one_ember' }); }}>
+                      {ONE_EMBER.icon} {ONE_EMBER.title}
+                    </button>
+                  </div>
+                  <div className="spd-hint-line">
+                    {trial.scenario ? `${ONE_EMBER.goal} Sword and leather armor.` : practiceNow ? 'A fixed kit and level for this fight.' : 'Fight a guardian you have met, or play a one-idea challenge.'} Nothing here counts toward your record.
+                  </div>
+                </details>
               </div>
               <div className="spd-inspect-box">
                 <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🏔️ Difficulty</strong>
@@ -2092,7 +2195,7 @@ export const HeroSelectModal: React.FC<{
         {/* Start bar: always in view at the bottom, says exactly what will start */}
         <div className="spd-hs-footer">
           <div className="spd-hs-summary">
-            <b>{pickedDef.icon} {heroicNow ? `Heroic ${pickedDef.name}` : pickedDef.name}</b>
+            <b>{trial.scenario ? HERO_CLASS_DEFS[ONE_EMBER.heroClass].icon : pickedDef.icon} {trial.scenario ? HERO_CLASS_DEFS[ONE_EMBER.heroClass].name : heroicNow && !trialOn ? `Heroic ${pickedDef.name}` : pickedDef.name}</b>
             {!classOnly && <span className="spd-hint-line"> {summary}</span>}
           </div>
           <div className="spd-hs-actions">
@@ -2135,7 +2238,7 @@ export const JournalModal: React.FC<{
   openInscriptions?: boolean;
   history: RunRecord[];
   /** Start a new run on a past run's seed (#2589 item 10). */
-  onReplaySeed?: (seed: string, heroClass?: string) => void;
+  onReplaySeed?: (seed: string, heroClass?: string, setup?: SeedBookmark) => void;
   achievements: string[];
   onClose: () => void;
 }> = ({ engine, history, achievements, onClose, onReplaySeed, openInscriptions = false }) => {
@@ -2249,6 +2352,7 @@ export const JournalModal: React.FC<{
                 </div>
               );
             })}
+            <RelicExhibit found={[...codex.items, ...engine.state.identifiedTemplates]} heroClass={engine.state.hero.heroClass} />
             <strong>Hidden chambers</strong>
             <div className="spd-inv-grid">
               {(Object.keys(CHAMBER_DEFS) as ChamberKind[]).map((k) => {
@@ -2397,6 +2501,7 @@ export const JournalModal: React.FC<{
           };
           return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <SeedBookmarks engine={engine} onPlay={onReplaySeed ? (b) => onReplaySeed(b.seed, b.heroClass, b) : undefined} />
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
               {(['all', 'victory', 'dead'] as const).map((o) => (
                 <button key={o} className={`spd-btn ${runOutcome === o ? 'spd-btn-accent' : ''}`} onClick={() => setRunOutcome(o)}>
@@ -2454,6 +2559,21 @@ export const JournalModal: React.FC<{
                       {r.bounties ? ` · ${r.bounties} bount${r.bounties === 1 ? 'y' : 'ies'}` : ''}
                       {r.boon ? ` · boon: ${getBoon(r.boon)?.name ?? r.boon}` : ''}
                     </div>
+                  )}
+                  {r.routes && r.routes.length > 0 && (
+                    <details className="spd-run-route">
+                      <summary>Route by floor</summary>
+                      <ol>
+                        {r.routes.map((f) => (
+                          <li key={f.depth}>
+                            <strong>Floor {f.depth}</strong> {f.turns} turns
+                            {f.rooms > 1 ? ` · ${f.seen >= f.rooms ? 'every room seen' : `skipped ${f.rooms - f.seen} of ${f.rooms} rooms`}` : ''}
+                            {f.returns ? ` · came back ${f.returns === 1 ? 'once' : `${f.returns} times`}` : ''}
+                            {f.finds.length ? ` · found ${f.finds.join(', ')}` : ''}
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
                   )}
                   <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 4 }}>
                     <button
@@ -2584,6 +2704,10 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.colorGrade !== false} onChange={(e) => set('colorGrade', e.target.checked)} />
             Region colour grading (each region gets its own mood; the view greys out at low HP)
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={prefs.soundCaptions === true} onChange={(e) => set('soundCaptions', e.target.checked)} data-testid="pref-captions" />
+            Sound captions (writes out important sounds your hero can hear, with their direction)
           </label>
           <div>
             <div className="spd-hint-line" style={{ marginBottom: 4 }}>Colour vision</div>

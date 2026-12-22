@@ -2,6 +2,7 @@
  * The merchant's screen: wares, services, selling and buyback. Every price shown comes from the same shared rules the
  * engines charge by (core/economy.ts, merchantStock.ts, merchantServices.ts); nothing is priced here.
  */
+import { upgradePreview } from './upgradePreview';
 import React, { useEffect, useRef, useState } from 'react';
 import type { PlayerCommand } from '../core/coopTypes';
 import { ECONOMY, MERCHANT_DEFS, type ServiceId } from '../core/economy';
@@ -12,7 +13,7 @@ import { hasRarity, RARITY_DEFS } from '../core/itemRarity';
 import { buyRefusal } from '../core/merchant';
 import { DUST_REROLL_COST, SCRAP_REINFORCE_CAP, SCRAP_REINFORCE_COST } from '../core/crafting';
 import { GAMBLE_TIERS, type GambleTier } from '../core/gambling';
-import { ENCHANT_TEXT, isGlyph, SERVICE_META, type ServiceTarget } from '../core/merchantServices';
+import { ENCHANT_TEXT, holdDeposit, isGlyph, SCOUT_KINDS, SERVICE_META, type ServiceTarget } from '../core/merchantServices';
 import { merchantOf } from '../core/merchantStock';
 import type { Item, ShopItem } from '../core/types';
 import { moveFocus } from './focusNav';
@@ -89,6 +90,10 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
         pending.current = null;
         const last = engine.state.log[engine.state.log.length - 1];
         setNote({ text: last?.text ?? 'That did not go through.', tone: 'bad' });
+      } else if (engine.state.hero.gold === gold) {
+        // free work: no purse change will come along to confirm it
+        pending.current = null;
+        setNote({ text, tone: 'good', undo });
       }
     }
     onRefresh();
@@ -110,6 +115,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     const ev = engine.evaluateItem(it);
     const short = si.price - gold;
     const why = buyRefusal(hero, floor, si, gold);
+    const deposit = holdDeposit(floor, it.id);
     const noRoom = why !== null && short <= 0;
     // a full pack trades the least useful thing it holds in the same tap
     const trade = noRoom && spare && !buyRefusal(hero, floor, si, gold, spare) ? spare : null;
@@ -149,6 +155,12 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             {trade ? `⇄ ${si.price - credit}g` : `${short > 0 ? '' : 'Buy · '}${si.price}g`}
           </button>
           {short > 0 && <span className="spd-hint-line">Need {short}g more</span>}
+          {si.held && <span className="spd-hint-line">Held for you</span>}
+          {short > 0 && deposit !== null && deposit <= gold && (
+            <button className="spd-btn spd-btn-sm" title={SERVICE_META.hold.text} onClick={() => act({ type: 'shop_service', service: 'hold', itemId: it.id, price: deposit }, () => engine.useShopService({ service: 'hold', itemId: it.id, price: deposit }), `${name(it)} is held for you.`)}>
+              Hold · {deposit}g
+            </button>
+          )}
           {trade && <span className="spd-hint-line">Pack full: trades in {name(trade)}</span>}
           {noRoom && !trade && <span className="spd-hint-line">{it.templateId === 'pack_strap' ? 'Backpack is at its largest.' : 'Backpack full.'}</span>}
         </div>
@@ -202,12 +214,12 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     );
   const serviceNote = (id: ServiceId, t: ServiceTarget): string => {
     const it = t.item;
-    if (id === 'temper') return `+${it.level} → +${it.level + 1}`;
+    if (id === 'temper') return engine.isItemIdentified(it) ? [`+${it.level} → +${it.level + 1}`, ...upgradePreview(engine.state.hero, it)].join(' · ') : 'one level better, whatever it is';
     if (id === 'enchant') {
       const now = it.category === 'armor' ? it.glyph : it.enchant;
       return now ? `replaces ${now}` : 'plain';
     }
-    return id === 'uncurse' ? 'cursed' : 'unidentified';
+    return id === 'uncurse' || id === 'bargain' ? 'cursed' : 'unidentified';
   };
 
   const tabs: [Tab, string][] = [
@@ -339,6 +351,27 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                   </section>
                 );
               }
+              if (o.id === 'scout') {
+                const price = o.from ?? 0;
+                return (
+                  <section key={o.id} className="spd-mk-service">
+                    <div className="spd-mk-service-head">
+                      <span aria-hidden="true">{meta.icon}</span>
+                      <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{meta.text}</span></span>
+                    </div>
+                    <div className="spd-mk-scout">
+                      {SCOUT_KINDS.map((k) => m.scouted?.[k]
+                        ? <span key={k} className="spd-mk-report">{m.scouted[k]}</span>
+                        : (
+                          <button key={k} className={`spd-btn ${gold >= price ? 'spd-btn-accent' : ''}`} disabled={gold < price}
+                            onClick={() => act({ type: 'shop_service', service: 'scout', enchant: k, price }, () => engine.useShopService({ service: 'scout', enchant: k, price }), 'Report bought.')}>
+                            {{ danger: 'Its dangers', prize: 'Its prizes', way: 'The way through' }[k]} · {price}g
+                          </button>
+                        ))}
+                    </div>
+                  </section>
+                );
+              }
               const on = service === o.id;
               const pool = o.id === 'enchant' ? o.targets.filter((t) => enchant && isGlyph(enchant) === (t.item.category === 'armor')) : o.targets;
               return (
@@ -346,7 +379,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                   <button className="spd-mk-service-head" aria-expanded={on} disabled={!o.targets.length} onClick={() => setService(on ? null : o.id)}>
                     <span aria-hidden="true">{meta.icon}</span>
                     <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{meta.text}</span></span>
-                    <span className={`spd-mk-from ${o.from !== null && o.from > gold ? 'spd-mk-poor' : ''}`}>{o.from !== null ? `from ${o.from}g` : 'nothing to do'}</span>
+                    <span className={`spd-mk-from ${o.from !== null && o.from > gold ? 'spd-mk-poor' : ''}`}>{o.from === null ? 'nothing to do' : o.from === 0 ? 'no gold' : `from ${o.from}g`}</span>
                   </button>
                   {on && o.id === 'enchant' && (
                     <div className="spd-mk-enchants" role="group" aria-label="Enchantments on offer">
@@ -374,7 +407,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                               disabled={Boolean(why)}
                               aria-label={`${meta.name} ${name(t.item)} for ${t.price} gold`}
                               onClick={() => useService(o.id, t.price, `${meta.name}: ${name(t.item)}, ${t.price}g.`, t)}
-                            >{t.price}g</button>
+                            >{t.price ? `${t.price}g` : 'Agree'}</button>
                           </li>
                         );
                       })}
