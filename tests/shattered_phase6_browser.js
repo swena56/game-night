@@ -94,7 +94,7 @@ function startStaticServer() {
     // perf panel: build id, seed, Auto status
     const run = await page.waitForSelector('[data-testid="perf-run"]', { timeout: 15000 });
     const runText = await run.textContent();
-    assert.match(runText, /build 0\.\d+\.\d+\+[0-9a-f]{7}/, `build id in perf panel: ${runText}`);
+    assert.match(runText, /build \d+\.\d+\.\d+\+[0-9a-f]{7}/, `build id in perf panel: ${runText}`);
     assert.match(runText, /seed E2E-P6/, runText);
     assert.match(runText, /Auto → (low|medium|high)/, `Auto on by default for existing prefs: ${runText}`);
 
