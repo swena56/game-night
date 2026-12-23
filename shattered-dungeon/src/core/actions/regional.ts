@@ -129,7 +129,8 @@ function touch(ctx: DelveCtx, s: PlacedStory, def: RegionalRoomDef, i: number, h
     if (room.turned === room.answer.length) finish(ctx, s, def, hero);
   } else if (!room.answer.slice(0, room.turned).includes(i)) {
     room.turned = room.answer[0] === i ? 1 : 0;
-    say(`${point.text} The pipes cough and go quiet. ${room.turned ? 'That is the first of the order again.' : 'Start again from the first.'}`);
+    if (def.fumble) say(`${point.text} ${def.fumble}`);
+    else say(`${point.text} The pipes cough and go quiet. ${room.turned ? 'That is the first of the order again.' : 'Start again from the first.'}`);
   }
 }
 

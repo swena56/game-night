@@ -1,3 +1,4 @@
+import { gearStat } from '../src/core/gearMods';
 /**
  * Inventory overhaul (2026-12-19): rarity tiers and loot rolls, backpack limits and stacking, item evaluation,
  * merchant bulk sales / buyback / salvage, protected items, save migration, combat affixes and co-op sync.
@@ -18,7 +19,6 @@ import {
   rarityRank,
   RARITIES,
   rollLoot,
-  weaponAffixMult,
   type Rarity,
 } from '../src/core/itemRarity';
 import {
@@ -103,12 +103,13 @@ describe('rarity tiers', () => {
     }
   });
 
-  it('rings and wands top out at Legendary and gain levels, not affixes', () => {
+  it('rings and wands top out at Legendary; a ring from Rare up has one charm', () => {
     const ring = createItemFromTemplate('ring_might', 'r1');
     applyRarity(ring, 'mythic', new SeededRNG(1));
     expect(ring.rarity).toBe('legendary');
     expect(ring.level).toBe(3);
-    expect(ring.affixes).toBeUndefined();
+    expect(ring.affixes).toHaveLength(1);
+    expect(AFFIX_BY_ID.get(ring.affixes![0])?.tier).toBe('charm');
   });
 
   it('items from old saves get a tier from what they carry, with stats untouched', () => {
@@ -424,8 +425,10 @@ describe('combat affixes', () => {
     const w = item('sword', 'w');
     w.affixes = ['executioner', 'giantslayer'];
     const foe = { hp: 2, maxHp: 10, isElite: true, isBoss: false, statuses: [] } as unknown as Enemy;
-    expect(weaponAffixMult(w, foe)).toBeCloseTo(1.5625);
-    expect(weaponAffixMult(w, { ...foe, hp: 10, isElite: false } as Enemy)).toBe(1);
+    const hero = solo().state.hero;
+    hero.equipment = { weapon: w, armor: null, ring: null };
+    expect(gearStat(hero, 'damage', { foe })).toBeCloseTo(1.5625);
+    expect(gearStat(hero, 'damage', { foe: { ...foe, hp: 10, isElite: false } as Enemy })).toBe(1);
   });
 
   it('Undying saves the wearer once per floor', () => {

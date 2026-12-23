@@ -9,7 +9,7 @@ import { ECONOMY, MERCHANT_DEFS, type ServiceId } from '../core/economy';
 import type { GameEngine } from '../core/engine';
 import { bulkProtection, leastUseful, sellRefusal, slotsUsed, unitSalePrice } from '../core/inventoryRules';
 import type { StatDelta } from '../core/itemEval';
-import { hasRarity, RARITY_DEFS } from '../core/itemRarity';
+import { hasRarity, RARITY_DEFS, retuneRefusal, retuneTarget } from '../core/itemRarity';
 import { buyRefusal } from '../core/merchant';
 import { DUST_REROLL_COST, SCRAP_REINFORCE_CAP, SCRAP_REINFORCE_COST } from '../core/crafting';
 import { GAMBLE_TIERS, type GambleTier } from '../core/gambling';
@@ -166,7 +166,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
         </div>
         {expanded && (ev.deltas.length > 0 || (it.affixes?.length ?? 0) > 0) && (
           <div className="spd-mk-detail">
-            <AffixList item={it} known />
+            <AffixList item={it} known hero={hero} floor={floor} />
             <ComparisonTable ev={ev} wornName={wornName(engine, it)} />
           </div>
         )}
@@ -218,6 +218,10 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     if (id === 'enchant') {
       const now = it.category === 'armor' ? it.glyph : it.enchant;
       return now ? `replaces ${now}` : 'plain';
+    }
+    if (id === 'rework') {
+      const d = retuneTarget(it);
+      return d ? `${d.icon} ${d.name}: ${d.text}` : '';
     }
     return id === 'uncurse' || id === 'bargain' ? 'cursed' : 'unidentified';
   };
@@ -425,7 +429,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                   </span>
                 </header>
                 <p className="spd-hint-line">
-                  Spend {SCRAP_REINFORCE_COST} Scrap to reinforce gear (+1 up to +{SCRAP_REINFORCE_CAP}), or {DUST_REROLL_COST} Arcane Dust to re-roll affixes on Uncommon+ gear.
+                  Spend {SCRAP_REINFORCE_COST} Scrap to reinforce gear (+1 up to +{SCRAP_REINFORCE_CAP}), or {DUST_REROLL_COST} Arcane Dust to change one property for another of its kind (twice an item at most).
                 </p>
                 <ul className="spd-mk-targets">
                   {[hero.equipment.weapon, hero.equipment.armor, ...hero.inventory.filter((i) => i.category === 'weapon' || i.category === 'armor')]
@@ -433,7 +437,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                     .slice(0, 6)
                     .map((it) => {
                       const canScrap = (hero.salvageMaterials?.scrap ?? 0) >= SCRAP_REINFORCE_COST && it.level < SCRAP_REINFORCE_CAP;
-                      const canDust = (hero.salvageMaterials?.arcaneDust ?? 0) >= DUST_REROLL_COST && hasRarity(it) && rarityOf(it) !== 'common';
+                      const canDust = (hero.salvageMaterials?.arcaneDust ?? 0) >= DUST_REROLL_COST && engine.isItemIdentified(it) && retuneRefusal(it) === null;
                       return (
                         <li key={it.id} className="spd-mk-target">
                           <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>

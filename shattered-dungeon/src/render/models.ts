@@ -1,3 +1,4 @@
+import { createBossAspect } from './bossPoses';
 import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
@@ -42,6 +43,11 @@ export interface ActorVisual {
   stageWard?: THREE.Mesh;
   /** Multi-stage bosses: shards that orbit it, two per stage gone. */
   stageShards?: THREE.Group;
+  /** Guardians: the part of its own that shows its stage and what makes it weak or strong (bossPoses.ts). */
+  aspect?: THREE.Group;
+  poseRoll?: number;
+  /** Guardians: the blow that is landing (or breaking) right now, 0..1 through it. */
+  release?: { pose: import('../core/encounter').BossPose; result: 'hit' | 'missed' | 'broken'; u: number };
   sleepSprite?: THREE.Sprite;
   alertSprite?: THREE.Sprite;
   /** Board intent pip (phase 1): what this foe does next. */
@@ -1518,6 +1524,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   let telegraphRing: THREE.Mesh | undefined;
   let stageWard: THREE.Mesh | undefined;
   let stageShards: THREE.Group | undefined;
+  let aspect: THREE.Group | undefined;
   if (enemy.isBoss) {
     // Multi-stage fights (core/bossStages.ts): each stage looks different at a glance, by shape and not only by colour
     const accent = new THREE.Color(enemy.accentColor || '#f59e0b');
@@ -1541,6 +1548,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     }
     stageShards.position.y = 0.72 * enemy.scale;
     root.add(stageShards);
+    aspect = createBossAspect(enemy.kind, accent.getHex(), enemy.scale);
+    root.add(aspect);
     telegraphRing = new THREE.Mesh(
       new THREE.RingGeometry(2.15, 2.45, 32),
       new THREE.MeshBasicMaterial({
@@ -1626,6 +1635,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     wardenAura,
     stageWard,
     stageShards,
+    aspect,
     hpBarBg,
     hpBarFill,
     telegraphRing,

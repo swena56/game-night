@@ -6,7 +6,7 @@ import type { CoopRoomSettings } from '../src/core/coopTypes';
 
 const settings: CoopRoomSettings = { seed: 'REACTIONS', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Reactions' };
 
-function setup(kind: EnemyKind) {
+function setup(kind: EnemyKind, match = false) {
   const game = new CoopEngine('REACT', settings, [
     { playerId: 'a', name: 'A', heroClass: 'warrior' },
     { playerId: 'b', name: 'B', heroClass: 'mage' },
@@ -22,6 +22,7 @@ function setup(kind: EnemyKind) {
   const enemy = createEnemyFromTemplate(kind, 'target', x, y, 'normal');
   enemy.hp = enemy.maxHp = 100;
   floor.enemies = [enemy];
+  if (match) (game as any).state.match = { mode: 'duel', teams: {}, scores: {} };
   (game as any).rng.chance = () => true;
   const damage = (amount: number, melee = true) => (game as any).damageEnemy(enemy, amount, hero, melee);
   return { game, floor, hero, other, enemy, damage };
@@ -50,8 +51,8 @@ describe('co-op enemy encounter reactions', () => {
     expect(floor.tiles[enemy.y * floor.width + enemy.x].toxicGas).toBeGreaterThan(0);
   });
 
-  it('activates a pylon at half health and blocks melee until it is destroyed', () => {
-    const { game, floor, hero, enemy, damage } = setup('ironclad_colossus');
+  it('in a match, activates a pylon at half health and blocks melee until it is destroyed', () => {
+    const { game, floor, hero, enemy, damage } = setup('ironclad_colossus', true);
     const pylon = floor.tiles[enemy.y * floor.width + enemy.x - 1];
     pylon.type = TileType.PylonInactive;
     enemy.bossPhase = 2; // past the first stage line, which one blow can't cross (bossStages.ts)
@@ -64,12 +65,25 @@ describe('co-op enemy encounter reactions', () => {
     expect(enemy.hp).toBeLessThan(50);
   });
 
-  it('summons Auric’s retainers into an unoccupied tile', () => {
-    const { floor, enemy, other, damage } = setup('sovereign_auric');
+  it('in a match, summons Auric’s retainers into an unoccupied tile', () => {
+    const { floor, enemy, other, damage } = setup('sovereign_auric', true);
     damage(1);
     const ghoul = floor.enemies.find((e) => e !== enemy)!;
     expect(ghoul.kind).toBe('dwarf_ghoul');
     expect(`${ghoul.x},${ghoul.y}`).not.toBe(`${other.x},${other.y}`);
+  });
+
+  it('leaves both old reactions out of a dungeon run, where the guardians have stages', () => {
+    const col = setup('ironclad_colossus');
+    const pylon = col.floor.tiles[col.enemy.y * col.floor.width + col.enemy.x - 1];
+    pylon.type = TileType.PylonInactive;
+    col.enemy.bossPhase = 2;
+    col.damage(50);
+    expect(pylon.type).toBe(TileType.PylonInactive);
+    const auric = setup('sovereign_auric');
+    const before = auric.floor.enemies.length;
+    for (let i = 0; i < 20; i++) auric.damage(1);
+    expect(auric.floor.enemies).toHaveLength(before);
   });
 
   it('awards the killer’s wealth and lucky bonuses and guaranteed elite treasure', () => {

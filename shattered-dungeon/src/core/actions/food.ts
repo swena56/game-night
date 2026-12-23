@@ -10,12 +10,13 @@ import type { SeededRNG } from '../rng';
 import { applyStatus, removeStatus } from '../status';
 import type { Hero, Item } from '../types';
 import type { Log } from './items';
+import { gearStat } from '../gearMods';
 import { mealComfort } from './darkness';
 
 /** Pour a flask of lamp oil into the torch (gameplay depth phase 2). Thin Oil (`thin` < 1) waters it down. */
 export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
   const blessed = oilTalents(hero); // phase 3 Blessed Oil
-  const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin * blessed.mult);
+  const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin * blessed.mult * gearStat(hero, 'oilGain'));
   const got = addFuel(hero, amount);
   log(got > 0 ? `🔥 You top up your torch with ${item.name} (+${Math.round(got)} oil).` : `You pour ${item.name} into an already full torch.`, 'positive');
   // TODO #11: a coloured oil also starts its own effect

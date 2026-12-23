@@ -130,7 +130,7 @@ const rock = (f: DungeonFloor, x: number, y: number) => {
 };
 
 /** Find a place to cut the chamber: a room edge, a wall, then untouched rock for a short passage and the room. */
-function findSite(floor: DungeonFloor, rng: SeededRNG, occupied: Set<number>): Omit<SecretChamber, 'kind' | 'region'> | null {
+export function findSite(floor: DungeonFloor, rng: SeededRNG, occupied: Set<number>, /** only walls whose face shows in the default view */ facing = false): Omit<SecretChamber, 'kind' | 'region'> | null {
   const entranceRoom = at(floor, floor.entrance.x, floor.entrance.y)?.roomId;
   const rooms = rng.shuffle(floor.rooms.filter((r) => r.kind === 'standard' && r.id !== entranceRoom && !r.template && !r.landmark && !r.story));
   for (const room of rooms) {
@@ -142,6 +142,7 @@ function findSite(floor: DungeonFloor, rng: SeededRNG, occupied: Set<number>): O
       const c = at(floor, t.x, t.y);
       if (!c || c.type !== TileType.Floor || occupied.has(t.y * floor.width + t.x)) continue;
       for (const d of rng.shuffle([...DIRS_4])) {
+        if (facing && (d.dx > 0 || d.dy > 0)) continue;
         const door = { x: t.x + d.dx, y: t.y + d.dy };
         const hall = { x: t.x + d.dx * 2, y: t.y + d.dy * 2 };
         if (!at(floor, door.x, door.y) || at(floor, door.x, door.y)!.type !== TileType.Wall || occupied.has(door.y * floor.width + door.x)) continue;

@@ -15,7 +15,7 @@ import { hashSeed } from '../core/rng';
 import { TileType, type DungeonFloor, type RegionId } from '../core/types';
 
 /** Bump when generation changes in a way that makes old failing-seed records meaningless. */
-export const GENERATOR_VERSION = '2026-12-21.1';
+export const GENERATOR_VERSION = '2026-12-23.1';
 
 export interface FloorIssue {
   /** `warn:` prefixed rules are reported but do not fail a floor. */
@@ -165,6 +165,18 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
     let near = false;
     for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) if (open[idx(s.x + dx, s.y + dy)] ?? 0) near = true;
     if (!near) add('story_reach', `story ${s.id} at ${s.x},${s.y} cannot be approached`);
+  }
+
+  // discoveries: everything a hero has to stand beside can be stood beside, and nothing shares a tile
+  const beside = (x: number, y: number) => [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => (dx || dy) && (open[idx(x + dx, y + dy)] ?? 0)));
+  for (const s of floor.signs ?? []) if (!open[idx(s.x, s.y)]) add('sign_reach', `sign ${s.id} at ${s.x},${s.y} cannot be stood on`);
+  for (const e of floor.echoes ?? []) if (!open[idx(e.x, e.y)]) add('echo_reach', `echo ${e.id} at ${e.x},${e.y} is not on open ground`);
+  if (floor.strange && !beside(floor.strange.x, floor.strange.y)) add('strange_reach', `${floor.strange.id} at ${floor.strange.x},${floor.strange.y} cannot be approached`);
+  if (floor.veiled) {
+    const v = floor.veiled;
+    if (!open[idx(v.fx, v.fy)]) add('veiled_reach', `veiled ${v.kind} at ${v.x},${v.y} cannot be stood before`);
+    if (at(v.x, v.y)?.type !== TileType.Wall) add('veiled_wall', `veiled ${v.kind} at ${v.x},${v.y} is not in a wall`);
+    if (v.cells?.some((c) => at(c.x, c.y)?.type !== TileType.Wall)) add('veiled_rock', `the room behind ${v.x},${v.y} is not solid rock`);
   }
 
   // boss arenas: enough open floor around the boss to fight a party

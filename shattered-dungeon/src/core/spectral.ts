@@ -75,7 +75,7 @@ export function readMark(floor: DungeonFloor, hero: Hero, allies: readonly Hero[
 }
 
 /** Reachable plain floor in rooms and passages, away from everything already placed. */
-function openGround(floor: DungeonFloor): { x: number; y: number; roomId: number }[] {
+export function openGround(floor: DungeonFloor): { x: number; y: number; roomId: number }[] {
   const w = floor.width;
   const taken = new Set<number>();
   const mark = (p?: { x: number; y: number } | null) => p && taken.add(p.y * w + p.x);

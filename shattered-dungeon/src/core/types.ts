@@ -258,8 +258,10 @@ export interface Item {
   edges?: string[];
   /** Inventory overhaul: tier (itemRarity.ts). Absent on items from older saves: read it with itemRarity(). */
   rarity?: import('./itemRarity').Rarity;
-  /** Affix ids rolled with the tier (itemRarity.ts AFFIX_DEFS). */
+  /** Affix ids rolled with the tier (affixData.ts). */
   affixes?: string[];
+  /** Times a property was changed (itemRarity.ts retune). */
+  retunes?: number;
   /** A Legendary / Mythic item's own name. */
   title?: string;
   /** Mythic Awakening: how many times it has grown. */
@@ -497,7 +499,13 @@ export interface Enemy {
   /** Phase 4: lying in wait in this room; the whole group springs when a hero walks in. */
   ambushRoom?: number;
   /** Round 2 signature moves: a telegraphed move waiting to land on these tiles on the foe's next turn. */
-  windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number; threatenedHeroIds?: string[] };
+  windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number; threatenedHeroIds?: string[];
+    /** Guardians (encounter.ts): boss turns until it lands, how many there were, how it stands, and how to answer it. */
+    turns?: number; total?: number; pose?: import('./encounter').BossPose; counter?: string };
+  /** Guardians: numbers an encounter keeps on its boss (summons so far, heat, attacks resting). */
+  tally?: Record<string, number>;
+  /** Made of shadow: it burns away in any light the place itself gives. */
+  lightBane?: boolean;
   /** Round 2: turns until the foe's signature move is ready again. */
   moveCooldown?: number;
   /** Round 2: a hero has landed a blow on this foe (Opening Gambit's first hit). */
@@ -722,6 +730,14 @@ export interface DungeonFloor {
   guttering?: { roomId: number; done: boolean };
   /** Content expansion §6: a wayside event carved into a wall (wayside.ts). */
   wayside?: import('./wayside').WaysideEvent;
+  /** Discoveries (docs/discovery.md): writing only one kind of light shows, a moment the stone kept, a strange room, a
+   *  thing in the wall for a frayed mind. None in competitive matches. */
+  signs?: import('./hiddenSigns').HiddenSign[];
+  echoes?: import('./echoes').PlacedEcho[];
+  strange?: import('./strangeRooms').PlacedStrange;
+  veiled?: import('./veiled').VeiledThing;
+  /** The Hollow's journal page has been offered on this floor. */
+  namedHollow?: boolean;
   /** #2621, #2623: loose bars between far-apart rooms; a room of spores with a moving clear patch (setpieces.ts). */
   shortcut?: import('./actions/setpieces').Shortcut;
   breathing?: import('./actions/setpieces').BreathingRoom;
@@ -771,6 +787,8 @@ export interface DungeonFloor {
   scent?: number[];
   /** Competitive matches: foes keep their old senses. */
   plainSenses?: boolean;
+  /** Competitive matches: gear rolls only the properties matches have always had. */
+  classicGear?: boolean;
   /** The last turn a hero was here, so a return knows how long the floor was left alone. */
   tendedAt?: number;
   seed: number;
@@ -872,6 +890,8 @@ export interface SconceData {
   fy: number;
   lit: boolean;
   roomId: number;
+  /** Put out by a guardian mid-fight: lighting it again steadies the hero who does. */
+  snuffed?: boolean;
   /** Rare: a Wick vigil lamp. Lighting it costs the hero part of their own flame and shows every secret on the floor. */
   vigil?: boolean;
   /** Heroes told what a vigil lamp costs (their next bump lights it). */
@@ -986,6 +1006,8 @@ export interface Hero {
   salvageMaterials?: { scrap: number; arcaneDust: number };
   /** Undying armour: the floor it last saved the wearer on. */
   undyingFloor?: number;
+  /** Rests, limits and charges of what the hero's gear does (actions/gear.ts). */
+  gear?: import('./actions/gear').GearState;
   /** Counter for Item.acquired. */
   acquireSeq?: number;
   attackSkill: number;
@@ -1195,8 +1217,13 @@ export type SimEvent = (
   | { type: 'transaction'; kind: 'buy' | 'sell' | 'service'; gold: number; x: number; y: number; actorId?: string }
   | { type: 'pack_full'; x: number; y: number; itemId: string; itemName: string }
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
-  | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string }
-  | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string }
+  | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string; pose?: import('./encounter').BossPose; /** boss turns until it lands */ turns?: number; kind?: EnemyKind }
+  /** A guardian's attack was broken, or landed on `tiles`. */
+  | { type: 'boss_attack'; enemyId: string; x: number; y: number; move: string; pose?: import('./encounter').BossPose; result: 'hit' | 'missed' | 'broken'; tiles: { x: number; y: number }[]; kind?: EnemyKind }
+  /** A guardian is dead and its arena is settling. */
+  | { type: 'boss_fallen'; kind: EnemyKind; x: number; y: number }
+  | { type: 'sconce_snuffed'; x: number; y: number }
+  | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string; kind?: EnemyKind }
   | { type: 'boss_warded'; enemyId: string; x: number; y: number }
   | { type: 'boss_ward_broken'; enemyId: string; x: number; y: number; name: string }
   | { type: 'enemy_alert'; enemyId: string; state: import('./awareness').AlertCue; x: number; y: number }
@@ -1210,12 +1237,18 @@ export type SimEvent = (
   | { type: 'hollow_stir'; enemyId: string; phase: 'stalk' | 'hunt' | 'fade'; x: number; y: number }
   /** A mark only the dark shows was read (spectral.ts). */
   | { type: 'spectral_read'; x: number; y: number }
+  | { type: 'sign_read'; x: number; y: number; by: import('./hiddenSigns').SeeBy }
+  | { type: 'echo'; echo: string; x: number; y: number; figures: import('./echoes').EchoFigure[] }
+  | { type: 'veil_parted'; x: number; y: number; kind: import('./veiled').VeiledKind }
+  | { type: 'strange_used'; x: number; y: number; room: string }
   /** #39: Haunted echo-room replays a ghostly silhouette hinting at a trap location. */
   | { type: 'echo_replay'; x: number; y: number; trapX: number; trapY: number; label: string }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }
   /** World building (worldLore.ts): a journal entry was uncovered at (x, y). `landmark` names a landmark seen for the
    *  first time (the camera turns to it); `quiet` adds the entry without the on-screen beat. */
   | { type: 'discovery'; entry: string; x: number; y: number; landmark?: string; readerId?: string; quiet?: boolean }
+  /** A worn property did something (actions/gear.ts): at the foe it struck, or at the hero. */
+  | { type: 'gear_trigger'; heroId: string; affix: string; theme: import('./affixData').GearTheme; x: number; y: number }
   | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }

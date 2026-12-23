@@ -97,7 +97,7 @@ export function activateShrine(ctx: ShrineCtx, shrine: ShrineData, grand = false
     if (grand) {
       // a grand offering: gear fit for a guardian, for the slot the hero is weaker in
       const seed = `${ctx.floor.seed}|greed`;
-      reward = rollLoot(createItemFromTemplate(bossGearTemplate(ctx.floor.depth, hero, seed), ctx.allocId(), { identified: true }), ctx.floor.depth, 'boss', seed);
+      reward = rollLoot(createItemFromTemplate(bossGearTemplate(ctx.floor.depth, hero, seed), ctx.allocId(), { identified: true }), ctx.floor.depth, 'boss', seed, { lean: hero, classic: ctx.floor.classicGear });
       reward.cursedKnown = true;
     } else {
       const rewardTpl = ctx.rng.pick(['ring_might', 'ring_haste', 'ring_furor', 'wand_fireblast', 'wand_lightning', 'scroll_upgrade']);

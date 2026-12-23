@@ -159,6 +159,14 @@ export function describeSoundCaption(
       }
       if (ev.state === 'suspicious') return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: 'Something listens', priority: 'normal' };
       return null;
+    case 'echo':
+    case 'veil_parted':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: ev.type === 'echo' ? 'An old sound, a long way off' : 'A held note, from the wall',
+        priority: 'normal',
+      };
     case 'hollow_stir':
       return {
         id: captionSeq++,
@@ -310,6 +318,13 @@ export const RULES_REFERENCE: RuleEntry[] = [
     title: 'What the Dark Is Good For',
     body: 'With your torch doused most foes must come close to notice you, and blows from hiding land harder. Some floors also carry a pale mark that only shows with your flame out and no fire near you: step on it to see the floor\'s secrets, open a hidden cache, or go veiled for a while. A Gloam Ring, found only that way, halves what the dark costs you and makes you hit harder in it.',
     keywords: ['doused', 'dark', 'mark', 'spectral', 'gloam', 'stealth', 'secret', 'hidden', 'cache'],
+  },
+  {
+    id: 'discoveries',
+    category: 'Exploration',
+    title: 'Reading the Dungeon',
+    body: 'Some writing shows only by one kind of light: a bright torch held close, a fire that is not yours, a colder light such as crystal or a spell, or none at all. The stain it leaves tells you which. Now and then a room is unlike the others, with one thing standing in the middle of it: bump that once to hear what it asks, again to accept, or walk away. When nothing is hunting you, the stone may replay a moment it kept; it is only a memory and cannot touch you. Between 20 and 59 sanity a hero may also notice things set in a wall that a settled mind misses. Those stay put, have a name when inspected and answer a bump. Shapes that vanish are only nerves. Below 20 nothing answers.',
+    keywords: ['discovery', 'writing', 'sign', 'echo', 'memory', 'shrine', 'journal', 'mystery', 'veiled', 'peddler', 'secret', 'light', 'sanity', 'hallucination'],
   },
   {
     id: 'coop',

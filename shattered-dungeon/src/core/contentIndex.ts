@@ -24,7 +24,7 @@ import { FOE_MOVES } from './enemyMoves';
 import { BOSS_SCRIPTS } from './bossScripts';
 import { ENCOUNTER_DEFS } from './encounters';
 import { ROOM_TEMPLATES } from './roomTemplates';
-import { LANDMARKS, STORY_SCENES, type StoryDef } from './worldPlaces';
+import { LANDMARKS, LATE_SCENES, STORY_SCENES, type StoryDef } from './worldPlaces';
 import { BOSS_ENTRY, BOSS_INTRO_LINE, BOSS_LAST_WORDS, JOURNAL_ENTRIES, MYSTERIES } from './worldLore';
 import { RELIC_DEFS } from './relics';
 import { BOON_DEFS } from './boons';
@@ -92,7 +92,7 @@ export function contentCensus(): Record<string, number> {
     encounters: ENCOUNTER_DEFS.length,
     roomTemplates: ROOM_TEMPLATES.length,
     landmarks: LANDMARKS.length,
-    storyScenes: STORY_SCENES.length,
+    storyScenes: STORY_SCENES.length + LATE_SCENES.length,
     journalEntries: JOURNAL_ENTRIES.length,
     mysteries: MYSTERIES.length,
     relics: RELIC_DEFS.length,
@@ -208,7 +208,7 @@ registerContentCheck({
       const w = l.rows[0]?.length ?? 0;
       if (!w || l.rows.some((r) => r.length !== w)) report('error', where, 'ragged layout');
     }
-    const scenes: readonly StoryDef[] = [...STORY_SCENES, ...REGIONAL_ROOMS, ...SMALL_SCENES];
+    const scenes: readonly StoryDef[] = [...STORY_SCENES, ...LATE_SCENES, ...REGIONAL_ROOMS, ...SMALL_SCENES];
     for (const d of dupes(scenes.map((s) => s.id))) report('error', `stories:${d}`, 'duplicate id');
     for (const r of REGIONAL_ROOMS) {
       const where = `rooms:${r.id}`;

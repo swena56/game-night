@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { collapsedRows, foldRepeats } from '../src/ui/logView';
+import { collapsedRows, foldRepeats, offerRows } from '../src/ui/logView';
 import { composeLean } from '../src/render/cameraComposition';
 import { moodFor, moodPose } from '../src/render/combatAnim';
 import { assignRoomThemes, buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
@@ -36,6 +36,13 @@ describe('event feed (ui/logView.ts)', () => {
   });
   it('a short log comes back whole', () => {
     expect(collapsedRows([line(1, 'a'), line(2, 'b')], 3).map((r) => r.text)).toEqual(['a', 'b']);
+  });
+  it('a bargain stays readable with whatever follows it, and only while it is news', () => {
+    const offer = line(5, 'Black Hearth: 90 oil. Feed it? (Bump again to accept, or walk away.)');
+    expect(offerRows([line(4, 'a'), offer])!.map((r) => r.id)).toEqual([5]);
+    expect(offerRows([line(4, 'a'), offer, line(6, 'Loose bars stand in the wall here.')])!.map((r) => r.id)).toEqual([5, 6]);
+    expect(offerRows([offer, line(7, 'A rat bites you.', 'combat')])).toBeUndefined();
+    expect(offerRows([])).toBeUndefined();
   });
 });
 

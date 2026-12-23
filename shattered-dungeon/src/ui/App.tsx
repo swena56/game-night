@@ -1,9 +1,10 @@
+import { BossHud } from './BossHud';
 import { sanityOf, sanityOutlook, sanityState, sanityTier } from '../core/sanity';
 import { RankedPanel, armRanked } from './RankedPanel';
 import { rankedBoardForSeed, weeklySeed } from '../core/rankedRun';
 import { expeditionSummary } from '../core/expeditionSummary';
 import { runDiscoveries } from '../core/codexDiscoveries';
-import { collapsedRows, foldRepeats } from './logView';
+import { collapsedRows, foldRepeats, offerRows } from './logView';
 import { HUNGER_LABEL, hungerStage } from '../core/hunger';
 import { revealedByLight } from '../core/senses';
 import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
@@ -1976,7 +1977,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const sconce = floorNow.sconces?.find((s) => !s.lit && s.x === tx && s.y === ty);
       const ex = floorNow.explorer && floorNow.explorer.state === 'waiting' && floorNow.explorer.x === tx && floorNow.explorer.y === ty;
       const shelf = tile?.type === TileType.Bookshelf;
-      if (mark || sconce || ex || shelf) {
+      const odd = floorNow.strange?.found && floorNow.strange.x === tx && floorNow.strange.y === ty;
+      const veil = floorNow.veiled?.seen && !floorNow.veiled.used && floorNow.veiled.x === tx && floorNow.veiled.y === ty ? floorNow.veiled : undefined;
+      if (mark || sconce || ex || shelf || odd || veil) {
         const bump = () => {
           const h = engineRef.current?.state.hero;
           if (!h || Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) !== 1) return;
@@ -1989,10 +1992,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }
         };
         const hero = eng.state.hero;
-        const face = mark ?? sconce;
+        const face = mark ?? sconce ?? veil;
         const stands = face
           ? [{ x: face.fx, y: face.fy }]
-          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && (!shelf || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
+          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && ((!shelf && !odd) || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
         if (stands.some((p) => p.x === hero.x && p.y === hero.y)) {
           bump();
           return;
@@ -2705,7 +2708,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             vaelor: 'Burning Heart of the Ashen Sanctum',
           };
           setBossBanner({ name: boss.name, subtitle: BOSS_TITLES[boss.kind] ?? 'Floor Guardian', line: BOSS_INTRO_LINE[boss.kind] });
-          audioRef.current?.playBossIntro();
+          audioRef.current?.playBossIntro(boss.kind);
           window.clearTimeout(bossBannerTimer.current);
           bossBannerTimer.current = window.setTimeout(() => setBossBanner(null), 3600);
         }
@@ -3131,7 +3134,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${spectating ? 'spd-spectating' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${activeBoss?.windup ? 'spd-boss-winding' : ''} ${spectating ? 'spd-spectating' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
@@ -3247,41 +3250,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Top-of-Screen Boss Health Bar */}
-      {activeBoss && floor && state?.status === 'playing' && (() => {
-        const ward = wardStatus(floor, activeBoss);
-        const staged = isStagedBoss(activeBoss.kind) && !coopState?.match;
-        const stage = activeBoss.bossPhase ?? 1;
-        const lines = stageLines(!coopState && (state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5);
-        const bossShielded = Boolean(ward) || activeBoss.kind === 'ironclad_colossus' && floor.tiles.some((t) => t.type === TileType.PylonActive);
-        return (
-        <div className="spd-boss-bar-wrap">
-          <div className="spd-boss-bar-head">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <UiIcon name="crown" size={14} /> {activeBoss.name}{staged ? ` · STAGE ${STAGE_NUMERAL[stage]}` : stage >= 2 ? ' · PHASE II' : ''}
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              {ward
-                ? <><UiIcon name="shield" size={13} /> WARDED</>
-                : bossShielded
-                ? <><UiIcon name="shield" size={13} /> PYLON SHIELDED</>
-                : (activeBoss.recoveryTurns ?? 0) > 0
-                  ? <><UiIcon name="spark" size={13} /> RECOVERING (+25% DMG)</>
-                  : activeBoss.pumpedUp > 0
-                    ? <><UiIcon name="warning" size={13} /> CHARGING SLAM</>
-                    : `${activeBoss.hp} / ${activeBoss.maxHp}`}
-            </span>
-          </div>
-          <div className="spd-boss-bar-track">
-            <div
-              className={`spd-boss-bar-fill ${bossShielded ? 'shielded' : activeBoss.pumpedUp > 0 ? 'pumped' : ''}`}
-              style={{ width: `${Math.max(0, Math.min(100, (activeBoss.hp / Math.max(1, activeBoss.maxHp)) * 100))}%` }}
-            />
-            {staged && lines.map((f) => <span key={f} className="spd-boss-bar-mark" style={{ left: `${f * 100}%` }} />)}
-          </div>
-          {ward && <div className="spd-boss-bar-goal">Destroy {ward.label} · {ward.turns} turn{ward.turns === 1 ? '' : 's'} left</div>}
-        </div>
-        );
-      })()}
+      {activeBoss && floor && state?.status === 'playing' && (
+        <BossHud boss={activeBoss} floor={floor} ascension={coopState ? 0 : state.config.ascensionLevel ?? 0} match={Boolean(coopState?.match)} />
+      )}
 
       {saveFailed && !coopState && state?.status === 'playing' && (
         <div className="spd-save-warning">
@@ -4209,13 +4180,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div ref={setHudBottomEl} className={`spd-hud-bottom ${hpFlash ? 'spd-hp-damage-flash' : ''}`}>
           <div
             ref={logBoxRef}
-            className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : ''}`}
+            className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : offerRows(state.log) ? 'spd-log-offer' : ''}`}
             onClick={() => setMobileLogOpen((v) => !v)}
             title="Tap for the full event history"
             aria-expanded={mobileLogOpen}
           >
             {mobileLogOpen && <div className="spd-log-head">Event history · tap to close</div>}
-            {(mobileLogOpen ? foldRepeats(state.log) : collapsedRows(state.log)).map((row) => (
+            {(mobileLogOpen ? foldRepeats(state.log) : offerRows(state.log) ?? collapsedRows(state.log)).map((row) => (
               <div key={row.id} className={`spd-log-line spd-log-${row.tone}`}>
                 {row.text}
                 {row.count > 1 && <span className="spd-log-count"> ×{row.count}</span>}

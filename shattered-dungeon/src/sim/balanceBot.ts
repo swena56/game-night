@@ -9,6 +9,7 @@
 import { botPrepPick } from '../core/actions/prep';
 import { sharePool } from '../core/elements';
 import { withoutWardedBoss } from '../core/bossStages';
+import { wayOut } from '../core/bossMarks';
 import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
@@ -85,6 +86,8 @@ export interface BotOptions {
    * floors and bosses get measured too.
    */
   policy?: 'careful' | 'strong' | 'rogue';
+  /** Never steps off marked tiles: what the warnings are worth is the gap between this and the ordinary bot. */
+  ignoreMarks?: boolean;
   /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
   ascension?: number;
   /** Play this engine (the live solo run) instead of building one from seed/class. */
@@ -377,9 +380,11 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     // reads the red tiles; the bot does the same). Prefer a tile next to the winding foe, to punish its recovery.
     {
       const marked = new Set<number>();
-      for (const e of foes) for (const t of e.windup?.tiles ?? []) marked.add(t.y * floor.width + t.x);
-      if (marked.has(hero.y * floor.width + hero.x)) {
-        const winder = foes.find((e) => e.windup?.tiles.some((t) => t.x === hero.x && t.y === hero.y));
+      // a guardian's marks show even while the dark hides the guardian (computeEnemyTelegraphs)
+      const winding = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && e.windup && (foes.includes(e) || e.isBoss));
+      for (const e of winding) for (const t of e.windup?.tiles ?? []) marked.add(t.y * floor.width + t.x);
+      if (!opts.ignoreMarks && marked.has(hero.y * floor.width + hero.x)) {
+        const winder = winding.find((e) => e.windup?.tiles.some((t) => t.x === hero.x && t.y === hero.y));
         let best: { dx: number; dy: number; d: number } | null = null;
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
@@ -394,6 +399,9 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
             if (!best || d < best.d) best = { dx, dy, d };
           }
         }
+        // no clear tile beside us: a guardian's marks can be several steps deep, so take the first step of the way out
+        const way = best ? null : wayOut(floor, hero, winding.flatMap((e) => e.windup?.tiles ?? []));
+        if (way?.length) best = { dx: way[0].x - hero.x, dy: way[0].y - hero.y, d: 0 };
         if (best) {
           eng.moveOrAct(best.dx, best.dy);
           if (eng.state.turn !== before) continue;
@@ -540,7 +548,9 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       } else {
         const path = eng.planPathTo(near.x, near.y);
         if (path.length > 14) noWay.set(near.id, (noWay.get(near.id) ?? 0) + 1); // seen over a gap, a long way round
-        if (path.length > 0) eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+        const intoMarks = !opts.ignoreMarks && path.length > 0 && foes.some((e) => e.isBoss && e.windup?.tiles.some((t) => t.x === path[0].x && t.y === path[0].y));
+        if (intoMarks) eng.waitTurn(); // nobody walks back into a guardian's marks
+        else if (path.length > 0) eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
         else {
           noWay.set(near.id, (noWay.get(near.id) ?? 0) + 1);
           eng.waitTurn();

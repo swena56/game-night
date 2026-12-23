@@ -2,7 +2,7 @@ import { lateFoeStep } from './lateFoes';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
-import { armorAffixThorns } from './itemRarity';
+import { gearStat } from './gearMods';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -23,7 +23,8 @@ import { AWARENESS_INFO, awarenessState, beginSearch, BLIND_LIMIT, disengage, ho
 import { balksAtFire, carrionTurn, duckStep, isFeeding, mayFeud, waterFor } from './ecosystem';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
-import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
+import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
+import { at as byStage } from './encounterShapes';
 import { holdsWard, tickStageWard, WARDED_CAST_DMG, wardStatus } from './bossStages';
 import { cryForHelp, isStalking, refugeFor, refugeStep, resetStalk, stalkerOpening, stalkStep } from './foeTactics';
 import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type MoveBystander } from './enemyMoves';
@@ -42,6 +43,8 @@ export interface EnemyTurnOptions {
   competitive?: boolean;
   /** Co-op: the other heroes a telegraphed move can also catch on its marked tiles. */
   bystanders?: MoveBystander[];
+  /** Time until a hero can act again, from now. */
+  readyIn?: (heroId: string) => number;
 }
 
 /** A noise at (x, y) that carries `radius` tiles (noise.ts). Returns how many sleepers it woke. */
@@ -310,7 +313,8 @@ export function runEnemyTurn(
   // while the boss is stunned or reeling, so the fight can't stall at a stage line. Matches keep the old two phases.
   const scripted = enemy.isBoss && !enemy.isAlly && !opts.competitive && isScriptedBoss(enemy.kind);
   if (scripted) {
-    const stageCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId };
+    holdArena(floor, enemy, hero);
+    const stageCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId, readyIn: opts.readyIn };
     if (!enemy.stageWard && advanceBossPhase(stageCtx, opts.phaseThreshold)) return { timeSpent: 1 };
     const ward = tickStageWard(stageCtx);
     if (ward === 'broken' || ward === 'faded') return { timeSpent: 1 };
@@ -542,14 +546,16 @@ export function runEnemyTurn(
       ? 1.3
       : 1;
   if (bloodFrenzy > 1) applyStatus(enemy.statuses, 'rallied', 2, 1, 'blood-scent');
-  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
+  let dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
-    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId });
+    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId, readyIn: opts.readyIn });
     if (res && !res.free) return res;
     // behind its ward a boss only casts its marked moves; the fight is with whatever holds the ward up
     if (holdsWard(enemy)) return { timeSpent: 1 };
+    // its ordinary blows carry no warning, so a guardian's weight is in the ones that do
+    dmgMult *= byStage(BOSS_SCRIPTS[enemy.kind as keyof typeof BOSS_SCRIPTS].basic ?? 1, enemy.bossPhase ?? 1);
   }
 
   // Telegraphed charge attacks (Mire Sovereign Pump-Up, Ironclad Colossus Overdrive, Sovereign Auric Nova, Evil Eye Deathgaze, Vaelor Cosmic Blast)
@@ -592,6 +598,7 @@ export function runEnemyTurn(
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
       const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, isPumpSmash: true, dmgMult });
+      cb.onStruck?.(enemy, outcome);
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
@@ -783,6 +790,7 @@ export function runEnemyTurn(
             style: 'corruption',
           });
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * 0.85 });
+          cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
@@ -854,6 +862,7 @@ export function runEnemyTurn(
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
+          cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, enemy.name);
             if (outcome.graze) {
@@ -931,7 +940,7 @@ export function runEnemyTurn(
         const vow = opts.competitive ? 0 : relicThorns(hero, floor.depth);
         if (vow > 0 && enemy.hp > 0) cb.damageEnemy(enemy, vow, 'Thorned Vow');
         // Briar-Forged armour, and the Aegis Reflector pairing on top of it
-        const briar = armorAffixThorns(hero.equipment.armor) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
+        const briar = gearStat(hero, 'thorns', { floor, classic: opts.competitive }) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
         if (briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
@@ -971,6 +980,7 @@ export function runEnemyTurn(
         outcome.damage > 0 ? 'combat' : 'info'
       );
     }
+    cb.onStruck?.(enemy, outcome);
 
     const delay = enemy.attackDelay * getAttackDelayMultiplier(enemy.statuses);
     return { timeSpent: delay };
@@ -1842,14 +1852,18 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
   for (const enemy of floor.enemies) {
     if (enemy.hp <= 0 || enemy.isAlly) continue;
     const eCell = getTile(floor, enemy.x, enemy.y);
-    if (!eCell?.visible) continue;
+    // a guardian's marks show even when the dark hides the guardian: an attack nobody could see coming isn't a warning
+    const guardian = enemy.isBoss && Boolean(enemy.windup?.turns);
+    if (!eCell?.visible && !guardian) continue;
     if (enemy.aiState === 'sleeping' || enemy.aiState === 'fleeing') continue;
     if ((enemy.recoveryTurns ?? 0) > 0) continue;
     if (hasStatus(enemy.statuses, 'paralysis') || hasStatus(enemy.statuses, 'charm')) continue;
 
     // Round 2 signature moves: the wind-up lands on exactly these tiles next turn
     if (enemy.windup) {
-      for (const t of enemy.windup.tiles) put(t.x, t.y, 'aoe', 'critical', enemy.id);
+      // a longer wind-up is a warning until its last turn, and marks that only call something up stay one
+      const now = (enemy.windup.turns ?? 1) <= 1 && enemy.windup.pose !== 'command';
+      for (const t of enemy.windup.tiles) put(t.x, t.y, 'aoe', now ? 'critical' : 'warning', enemy.id);
       continue;
     }
 
@@ -1946,7 +1960,8 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
     const info = foeMoveInfo(enemy.kind);
     const name = enemy.windup.name ?? info?.name ?? 'Wind-up';
     const icon = enemy.windup.icon ?? info?.icon ?? '⚠️';
-    return { kind: 'windup', label: `${icon} ${name} next turn: get off the marked tiles!` };
+    const n = enemy.windup.turns ?? 1;
+    return { kind: 'windup', label: `${icon} ${name} ${n > 1 ? `in ${n} turns` : 'next turn'}: ${enemy.windup.counter ?? 'get off the marked tiles!'}` };
   }
   if (enemy.aiState === 'fleeing') return { kind: 'flee', label: 'Fleeing from you' };
   if (enemy.pumpedUp >= 2) {

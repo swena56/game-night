@@ -115,6 +115,8 @@ export interface MoveCtx {
   dist: number;
   bystanders?: MoveBystander[];
   allocId?: () => string;
+  /** Time until this hero can act again, from now (the scheduler knows): warnings are measured in the hero's own turns. */
+  readyIn?: (heroId: string) => number;
 }
 
 const BOSS_KINDS = new Set<EnemyKind>(['mire_sovereign', 'razor_phantom', 'ironclad_colossus', 'sovereign_auric', 'vaelor']);
