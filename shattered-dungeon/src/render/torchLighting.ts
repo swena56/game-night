@@ -1,9 +1,10 @@
-import { isOpaque, shadowcastTiles } from '../core/fov';
+import { shadowcastTiles } from '../core/fov';
+import { isOpaqueProp } from './visualTopology';
 import type { DungeonFloor, TileCell } from '../core/types';
 
 /** Unknown cells block visual light independently of their hidden terrain type. */
 export function blocksVisualLight(cell: TileCell): boolean {
-  return !cell.visible || isOpaque(cell.type);
+  return !cell.visible || isOpaqueProp(cell.type);
 }
 
 /** Shared heat signal keeps the flame silhouette and its pooled illumination in step. */
@@ -12,6 +13,13 @@ export function torchHeat(time: number, phase: number, reducedMotion: boolean): 
   return Math.sin(time * 9 + phase) * 0.5 + Math.cos(time * 15.3 + phase * 1.3) * 0.24 -
     Math.max(0, Math.sin(time * 0.9 + phase * 0.7) - 0.92) * 9;
 }
+
+/**
+ * How bright a wall torch is drawn (#2786). Looks only: the rules light a tile from their own radius (core), so sanity,
+ * stealth and oil don't move with these.
+ */
+export const TORCH_POOL_INTENSITY = 12;
+export const TORCH_BAKE_RADIUS = 6.5;
 
 export interface TorchSource { x: number; y: number }
 

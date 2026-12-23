@@ -31,6 +31,18 @@ export function isTileOpaque(cell: TileCell): boolean {
   return isOpaque(cell.type) || (cell.steam ?? 0) > 0;
 }
 
+/**
+ * Tall grass thins sight instead of ending it (#2788): a line passes this many grass tiles, and the next one hides what
+ * is behind it. From inside a field you see three tiles around you. The rule is the same for heroes and foes, so whoever
+ * can be seen can see back.
+ */
+export const GRASS_SIGHT = 2;
+
+/** Tall grass and nothing else in the way (steam over the grass still blocks). */
+function isThinGrass(cell: TileCell): boolean {
+  return cell.type === TileType.HighGrass && (cell.steam ?? 0) <= 0;
+}
+
 export function isPassable(tile: TileType, levitating = false): boolean {
   if (
     tile === TileType.Void ||
@@ -147,7 +159,25 @@ export function computeFOV(
  * The tiles a point at (originX, originY) can see within `radius`, by the same rules as vision, without touching the
  * floor's visible/explored flags. The renderer uses it to keep light from passing through walls (#2584).
  */
-export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean = (cell) => isTileOpaque(cell)): Set<number> {
+export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks?: (cell: TileCell, x: number, y: number) => boolean): Set<number> {
+  if (blocks) return castShadows(floor, originX, originY, radius, blocks);
+  const visible = castShadows(floor, originX, originY, radius, isTileOpaque);
+  let grass = false;
+  for (const i of visible) if (isThinGrass(floor.tiles[i])) { grass = true; break; }
+  if (!grass) return visible;
+  // what could be seen if the grass weren't there, kept only where few enough blades stand in the way
+  const w = floor.width;
+  for (const i of castShadows(floor, originX, originY, radius, (cell) => isTileOpaque(cell) && !isThinGrass(cell))) {
+    if (visible.has(i)) continue;
+    const line = bresenhamLine(originX, originY, i % w, Math.floor(i / w));
+    let blades = 0;
+    for (let k = 1; k < line.length - 1; k++) if (isThinGrass(floor.tiles[line[k].y * w + line[k].x])) blades++;
+    if (blades <= GRASS_SIGHT) visible.add(i);
+  }
+  return visible;
+}
+
+function castShadows(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean): Set<number> {
   const visible = new Set<number>();
   const r2 = radius * radius;
 
@@ -263,8 +293,13 @@ export function hasLineOfSight(
     const end = getTile(floor, pts[pts.length - 1].x, pts[pts.length - 1].y);
     if ((start?.steam ?? 0) > 0 || (end?.steam ?? 0) > 0) return false;
   }
+  let blades = 0;
   for (let i = 1; i < pts.length - 1; i++) {
     const cell = getTile(floor, pts[i].x, pts[i].y);
+    if (cell && isThinGrass(cell) && (cell.ward ?? 0) <= 0) {
+      if (++blades > GRASS_SIGHT) return false;
+      continue;
+    }
     if (!cell || (cell.ward ?? 0) > 0 || (isTileOpaque(cell) && !gapOpen(cell, x0 === x1 || y0 === y1))) return false;
   }
   return true;

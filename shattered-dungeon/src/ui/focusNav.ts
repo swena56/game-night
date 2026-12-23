@@ -17,6 +17,19 @@ export function topDialog(root: ParentNode | null): HTMLElement | null {
   return tips.length ? tips[tips.length - 1] : null;
 }
 
+/**
+ * Names the window drawn over the dungeon, or null. Several (a relic to choose, a preparation, the chasm warning) are drawn
+ * straight from the run's state, not from `modal`, and keys used to reach the hero behind them. Asking the page covers those
+ * and any window added later.
+ */
+export function windowInWay(root: ParentNode | null): string | null {
+  const backs = root?.querySelectorAll<HTMLElement>('.spd-modal-backdrop');
+  if (!backs?.length) return null;
+  const back = backs[backs.length - 1];
+  const win = back.querySelector<HTMLElement>('.spd-modal');
+  return back.dataset.testid || win?.dataset.testid || win?.className || 'window';
+}
+
 export function focusables(el: HTMLElement): HTMLElement[] {
   return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => {
     if (n.closest('details:not([open])') && n.tagName !== 'SUMMARY') return false;

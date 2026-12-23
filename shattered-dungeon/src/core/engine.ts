@@ -2176,7 +2176,7 @@ export class GameEngine {
     const tileInfo: Partial<Record<TileType, [string, string]>> = {
       [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning.'],
       [TileType.Lava]: ['Molten Lava', 'Ignites and sears anything without Levitation or Brimstone armor!'],
-      [TileType.HighGrass]: ['Tall Grass', 'Blocks vision, grants surprise attacks, and yields Mist Beads or Seeds when trampled.'],
+      [TileType.HighGrass]: ['Tall Grass', 'Hides whatever stands more than two tiles deep in it, grants surprise attacks, and yields Mist Beads or Seeds when trampled.'],
       [TileType.DoorClosed]: cell.ajar
         ? ['Door Ajar', 'Shots pass through the gap both ways, but you only see straight through it.']
         : ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack! Stand beside it to ease it ajar and shoot through the gap.'],

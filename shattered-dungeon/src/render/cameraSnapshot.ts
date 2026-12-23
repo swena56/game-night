@@ -9,6 +9,11 @@ export interface CameraSnapshot {
 }
 
 /** Validate a camera framing read back from a save: anything malformed or out of range gives null. */
+/** Tiles of height the view may show: from a close-up to a whole room on a phone (#2785, was capped at 24). */
+export const MIN_ZOOM = 2.8;
+export const MAX_ZOOM = 34;
+export const clampZoom = (tiles: number): number => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, tiles));
+
 export function sanitizeCameraSnapshot(raw: unknown): CameraSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -19,5 +24,5 @@ export function sanitizeCameraSnapshot(raw: unknown): CameraSnapshot | null {
   const panX = num(r.panX) ?? 0;
   const panZ = num(r.panZ) ?? 0;
   const lim = (v: number) => Math.max(-60, Math.min(60, v));
-  return { yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), zoom: Math.max(2.8, Math.min(24, zoom)), panX: lim(panX), panZ: lim(panZ), follow: r.follow !== false };
+  return { yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), zoom: clampZoom(zoom), panX: lim(panX), panZ: lim(panZ), follow: r.follow !== false };
 }
