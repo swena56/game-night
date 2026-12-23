@@ -59,6 +59,7 @@ import {
   BRAZIER_FIRE_Y, createBasinMesh, createBrazierMesh, createCrateMesh, createFungusMesh, createLedgeMesh, createMirrorMesh,
   createPillarMesh, createPuffShroomMesh, LEDGE_TOP,
 } from './coverModels';
+import { createDoorMesh, createNicheGeometry, DOOR_SWING } from './doorModel';
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
@@ -452,8 +453,6 @@ export class DungeonRenderer {
   /** A cap stone on each pillar, wider than the shaft, so pillar tops read as finished. */
   private wallPillarCapInst: THREE.InstancedMesh | null = null;
   private wallPillarCoords: { x: number; y: number; wx: number; wz: number; idx: number; top: number }[] = [];
-  private wallArchInst: THREE.InstancedMesh | null = null;
-  private wallArchCoords: { x: number; y: number; idx: number; rotY: number }[] = [];
   private wallNicheInst: THREE.InstancedMesh | null = null;
   private wallNicheCoords: { x: number; y: number; wx: number; wz: number; idx: number; rotY: number }[] = [];
   private floorInsts: THREE.InstancedMesh[] = [];
@@ -3431,7 +3430,6 @@ export class DungeonRenderer {
 
     // Modular architectural details: corner pilasters, doorway archways, and recessed straight-wall alcoves
     this.wallPillarCoords = [];
-    this.wallArchCoords = [];
     this.wallNicheCoords = [];
     const isWallAt = (tx: number, ty: number): boolean => {
       if (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height) return true;
@@ -3506,19 +3504,6 @@ export class DungeonRenderer {
       }
     }
 
-    // Doorway stone archways spanning between wall jambs
-    for (let y = 1; y < floor.height - 1; y++) {
-      for (let x = 1; x < floor.width - 1; x++) {
-        const idx = y * floor.width + x;
-        if (!isDoorAt(x, y)) continue;
-        if (isWallAt(x - 1, y) && isWallAt(x + 1, y)) {
-          this.wallArchCoords.push({ x, y, idx, rotY: 0 });
-        } else if (isWallAt(x, y - 1) && isWallAt(x, y + 1)) {
-          this.wallArchCoords.push({ x, y, idx, rotY: Math.PI / 2 });
-        }
-      }
-    }
-
     const trimMat = new THREE.MeshStandardMaterial({
       map: this.textures.wallTop,
       normalMap: this.textures.wallNormal,
@@ -3563,20 +3548,9 @@ export class DungeonRenderer {
       this.wallPillarCapInst = null;
     }
 
-    if (this.wallArchCoords.length > 0) {
-      const archGeo = new THREE.BoxGeometry(1.06, 0.22, 0.34);
-      this.wallArchInst = new CompactInstancedMesh(archGeo, trimMat, this.wallArchCoords.length);
-      this.wallArchInst.castShadow = true;
-      this.wallArchInst.receiveShadow = true;
-      this.wallArchInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.worldGroup.add(this.wallArchInst);
-    } else {
-      this.wallArchInst = null;
-    }
-
     if (this.wallNicheCoords.length > 0) {
-      const nicheGeo = new THREE.BoxGeometry(0.46, 0.58, 0.12);
-      const nicheMat = new THREE.MeshStandardMaterial({ color: 0x2a3136, roughness: 0.94, metalness: 0.05 });
+      const nicheGeo = createNicheGeometry();
+      const nicheMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.03 });
       this.wallNicheInst = new CompactInstancedMesh(nicheGeo, nicheMat, this.wallNicheCoords.length);
       this.wallNicheInst.receiveShadow = true;
       this.wallNicheInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -4500,41 +4474,6 @@ export class DungeonRenderer {
       }
     }
 
-    if (this.wallArchInst) {
-      for (let i = 0; i < this.wallArchCoords.length; i++) {
-        const { x, y, idx, rotY } = this.wallArchCoords[i];
-        const cell = floor.tiles[idx];
-        const rememberedType = this.visualTileTypes[idx] - 1;
-        if (!cell.explored || (rememberedType !== TileType.DoorClosed && rememberedType !== TileType.DoorOpen && rememberedType !== TileType.DoorLocked)) {
-          this.wallArchInst.setMatrixAt(i, this.hiddenMatrix);
-          continue;
-        }
-        const relX = x - hero.x;
-        const relZ = y - hero.y;
-        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
-        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
-          const sx = x - cutSubjects[k].x;
-          const sz = y - cutSubjects[k].y;
-          const along = sx * camDirX + sz * camDirZ;
-          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
-        }
-        if (inFront) {
-          this.wallArchInst.setMatrixAt(i, this.hiddenMatrix);
-          continue;
-        }
-        this.tmpObj.position.set(x, 1.01, y);
-        this.tmpObj.rotation.set(0, rotY, 0);
-        this.tmpObj.scale.set(1, 1, 1);
-        this.tmpObj.updateMatrix();
-        this.wallArchInst.setMatrixAt(i, this.tmpObj.matrix);
-        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xf2f2ef : 0x5d636c);
-        this.applyTorchBake(idx, this.seenLook(cell.visible));
-        this.wallArchInst.setColorAt(i, this.tmpColor);
-      }
-      this.wallArchInst.instanceMatrix.needsUpdate = true;
-      if (this.wallArchInst.instanceColor) this.wallArchInst.instanceColor.needsUpdate = true;
-    }
-
     if (this.wallNicheInst) {
       for (let i = 0; i < this.wallNicheCoords.length; i++) {
         const { x, y, wx, wz, idx, rotY } = this.wallNicheCoords[i];
@@ -4847,9 +4786,6 @@ export class DungeonRenderer {
     // Shared by fireBedMat and fireGlowMat: owned, and Texture.dispose() is idempotent.
     const radialTex = ownedTexture(alphaFieldTexture(radial, RN, RN, true));
     const r: Record<string, THREE.BufferGeometry | THREE.Material> = {
-      doorGeo: new THREE.BoxGeometry(0.92, 1.05, 0.16),
-      doorWoodMat: new THREE.MeshStandardMaterial({ map: this.textures.doorWood, roughness: 0.78 }),
-      doorLockedMat: new THREE.MeshStandardMaterial({ map: this.textures.doorLocked, roughness: 0.55, metalness: 0.45 }),
       doorFrameMat: new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
         color: 0x8e99a6,
@@ -4858,8 +4794,6 @@ export class DungeonRenderer {
       }),
       coverStoneMat: new THREE.MeshStandardMaterial({ map: this.textures.floorVariants[0], color: 0xf0ece2, roughness: 0.92 }),
       coverStoneDarkMat: new THREE.MeshStandardMaterial({ map: this.textures.floorVariants[0], color: 0xa3a3a6, roughness: 0.95 }),
-      doorHandleMat: new THREE.MeshStandardMaterial({ color: 0xdfb152, metalness: 0.78, roughness: 0.32 }),
-      bossDoorMat: new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x39ff14, emissiveIntensity: 0.45 }),
       grassGeo: new THREE.BoxGeometry(0.042, 0.42, 0.016),
       grassMat: new THREE.MeshStandardMaterial({ color: 0x3b7a42, roughness: 0.92 }),
       grassMatLight: new THREE.MeshStandardMaterial({ color: 0x55964e, roughness: 0.9 }),
@@ -5047,103 +4981,11 @@ export class DungeonRenderer {
           cell.type === TileType.BossExitLocked
         ) {
           this.placeProp(`door:${at}`, `${cell.type}:${knownType(x - 1, y) === TileType.Wall}`, () => {
-            const leftWall = x > 0 && knownType(x - 1, y) === TileType.Wall;
-            const m =
-              cell.type === TileType.DoorLocked
-                ? mat('doorLockedMat')
-                : cell.type === TileType.BossExitLocked
-                  ? mat('bossDoorMat')
-                  : mat('doorWoodMat');
-            // Architectural stone doorway frame (plinth jambs + chamfered lintel + keystone) + framed oak door leaf
-            const doorRoot = new THREE.Group();
-            const frameMat = mat('doorFrameMat');
-            const ironMat = mat('spikeMat');
-            const baseYaw = leftWall ? 0 : -Math.PI / 2;
-
-            // Stone jambs with plinth bases, chamfered lintel & central keystone
-            const jambGeo = new THREE.BoxGeometry(0.13, 1.16, 0.25);
-            const plinthGeo = new THREE.BoxGeometry(0.16, 0.14, 0.29);
-            const lintelGeo = new THREE.BoxGeometry(1.06, 0.17, 0.30);
-            const keystoneGeo = new THREE.BoxGeometry(0.18, 0.22, 0.33);
-            const frameGroup = new THREE.Group();
-            frameGroup.position.set(x, 0, y);
-            frameGroup.rotation.y = baseYaw;
-            const jambL = new THREE.Mesh(jambGeo, frameMat);
-            jambL.position.set(-0.46, 0.58, 0);
-            const plinthL = new THREE.Mesh(plinthGeo, frameMat);
-            plinthL.position.set(-0.46, 0.07, 0);
-            const jambR = new THREE.Mesh(jambGeo, frameMat);
-            jambR.position.set(0.46, 0.58, 0);
-            const plinthR = new THREE.Mesh(plinthGeo, frameMat);
-            plinthR.position.set(0.46, 0.07, 0);
-            const lintel = new THREE.Mesh(lintelGeo, frameMat);
-            lintel.position.set(0, 1.13, 0);
-            const keystone = new THREE.Mesh(keystoneGeo, frameMat);
-            keystone.position.set(0, 1.14, 0);
-            frameGroup.add(jambL, plinthL, jambR, plinthR, lintel, keystone);
-            doorRoot.add(frameGroup);
-
-            const hinge = new THREE.Group();
-            if (leftWall) hinge.position.set(x - 0.44, 0.52, y);
-            else hinge.position.set(x, 0.52, y - 0.44);
-            const leaf = new THREE.Mesh(geo('doorGeo'), m);
-            leaf.position.set(0.44, 0, 0);
-            // Vertical plank seams + top/bottom/center framing rails
-            const stileGeo = new THREE.BoxGeometry(0.06, 1.04, 0.185);
-            const stileL = new THREE.Mesh(stileGeo, m);
-            stileL.position.set(0.04, 0, 0);
-            const stileR = new THREE.Mesh(stileGeo, m);
-            stileR.position.set(0.84, 0, 0);
-            const railGeo = new THREE.BoxGeometry(0.86, 0.075, 0.185);
-            const railTop = new THREE.Mesh(railGeo, m);
-            railTop.position.set(0.44, 0.46, 0);
-            const railBot = new THREE.Mesh(railGeo, m);
-            railBot.position.set(0.44, -0.46, 0);
-            // Forged iron strap hinges with raised rivet heads
-            const strapGeo = new THREE.BoxGeometry(0.76, 0.065, 0.19);
-            const strapTop = new THREE.Mesh(strapGeo, ironMat);
-            strapTop.position.set(0.40, 0.28, 0);
-            const strapBot = new THREE.Mesh(strapGeo, ironMat);
-            strapBot.position.set(0.40, -0.28, 0);
-            const rivetGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.21, 6);
-            rivetGeo.rotateX(Math.PI / 2);
-            for (const rx of [0.12, 0.42, 0.72]) {
-              const rT = new THREE.Mesh(rivetGeo, ironMat);
-              rT.position.set(rx, 0.28, 0);
-              const rB = new THREE.Mesh(rivetGeo, ironMat);
-              rB.position.set(rx, -0.28, 0);
-              hinge.add(rT, rB);
-            }
-            // Escutcheon plate + ring-pull handle
-            const handleMat = cell.type === TileType.BossExitLocked ? mat('bossDoorMat') : mat('doorHandleMat');
-            const plate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.13, 0.19), ironMat);
-            plate.position.set(0.74, -0.02, 0);
-            const ringGeo = new THREE.TorusGeometry(0.045, 0.012, 6, 12);
-            const ringFront = new THREE.Mesh(ringGeo, handleMat);
-            ringFront.position.set(0.74, -0.05, 0.105);
-            const ringBack = new THREE.Mesh(ringGeo, handleMat);
-            ringBack.position.set(0.74, -0.05, -0.105);
-            hinge.add(leaf, stileL, stileR, railTop, railBot, strapTop, strapBot, plate, ringFront, ringBack);
-            if (cell.type === TileType.DoorLocked || cell.type === TileType.BossExitLocked) {
-              // #2699: Bold padlock + cross-bar silhouette readable at default zoom in dark rooms.
-              const lockBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.24), handleMat);
-              lockBody.position.set(0.45, 0.02, 0);
-              const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 6, 12, Math.PI), ironMat);
-              shackle.position.set(0.45, 0.1, 0);
-              const crossBar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.18), ironMat);
-              crossBar.position.set(0.44, 0.02, 0);
-              const keyhole = new THREE.Mesh(
-                new THREE.BoxGeometry(0.035, 0.06, 0.25),
-                new THREE.MeshStandardMaterial({
-                  color: cell.type === TileType.BossExitLocked ? 0xf87171 : 0xfbbf24,
-                  emissive: cell.type === TileType.BossExitLocked ? 0xdc2626 : 0xd97706,
-                  emissiveIntensity: 0.75,
-                  roughness: 0.35,
-                }),
-              );
-              keyhole.position.set(0.45, 0.01, 0);
-              hinge.add(crossBar, lockBody, shackle, keyhole);
-            }
+            const alongX = x > 0 && knownType(x - 1, y) === TileType.Wall;
+            const kind = cell.type === TileType.DoorLocked ? 'locked' : cell.type === TileType.BossExitLocked ? 'boss' : 'wood';
+            const { root: doorRoot, hinge } = createDoorMesh(kind, x * 7 + y * 13, mat('doorFrameMat'));
+            doorRoot.position.set(x, 0, y);
+            doorRoot.rotation.y = alongX ? 0 : -Math.PI / 2;
             const anim = this.doorSwingAnims.get(at);
             let openFrac = cell.type === TileType.DoorOpen ? 1 : cell.ajar ? 0.32 : 0;
             if (anim) {
@@ -5151,14 +4993,13 @@ export class DungeonRenderer {
               const ease = 1 - Math.pow(1 - p, 3);
               openFrac = anim.opening ? ease : 1 - ease;
             }
-            hinge.rotation.y = baseYaw + openFrac * (Math.PI * 0.48);
+            hinge.rotation.y = openFrac * DOOR_SWING;
             // the swing animation looks the door up among propsGroup's children, which is doorRoot, not the hinge:
             // with the key on the hinge it never swung, and an incremental rebuild froze a shut door open and an
             // opened door shut (#2752, #2759)
             doorRoot.userData.doorKey = at;
             doorRoot.userData.doorHinge = hinge;
-            doorRoot.userData.doorBaseYaw = baseYaw;
-            doorRoot.add(hinge);
+            doorRoot.userData.doorBaseYaw = 0; // the root carries the doorway's direction
             return doorRoot;
           });
         } else if (cell.type === TileType.Chasm) {
@@ -7573,7 +7414,7 @@ export class DungeonRenderer {
         for (const child of this.propsGroup.children) {
           if (child.userData.doorKey === key) {
             const hinge = (child.userData.doorHinge as THREE.Object3D | undefined) ?? child;
-            hinge.rotation.y = (child.userData.doorBaseYaw as number) + openFrac * (Math.PI * 0.48);
+            hinge.rotation.y = (child.userData.doorBaseYaw as number) + openFrac * DOOR_SWING;
           }
         }
         if (p >= 1) this.doorSwingAnims.delete(key);

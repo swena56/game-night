@@ -7,6 +7,7 @@ import { attackPose, bodyMaterial, deathDuration, deathPose, deathStyle, heroMov
 import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
 import * as C from '../src/render/coverModels';
+import * as D from '../src/render/doorModel';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
 import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type HeroEquipment, type RegionId, type TrapKind } from '../src/core/types';
@@ -70,6 +71,7 @@ if (set === 'heroes') {
     ['stairs down', () => M.createStairsMesh(true)], ['stairs up', () => M.createStairsMesh(false)],
     ['chest', () => M.createChestMesh(false)], ['chest open', () => M.createChestMesh(true)], ['mimic', () => M.createChestMesh(false, true)], ['mimic open', () => M.createChestMesh(true, true)],
     ['crate', () => C.createCrateMesh(3)], ['crate mimic', () => C.createCrateMesh(8, true)], ['pillar', () => C.createPillarMesh(2)], ['brazier', () => C.createBrazierMesh(1)],
+    ...(['wood', 'locked', 'boss'] as const).flatMap((k) => ([['shut', 0], ['ajar', 0.32], ['open', 1]] as const).map(([n, f]): [string, () => THREE.Object3D] => [`door ${k} ${n}`, () => { const d = D.createDoorMesh(k, f * 5); d.hinge.rotation.y = f * D.DOOR_SWING; return d.root; }])),
     ['mirror', () => C.createMirrorMesh()], ['ledge', () => C.createLedgeMesh(5)], ['basin', () => C.createBasinMesh(4)], ['fungus', () => C.createFungusMesh(2)], ['puff-shroom', () => C.createPuffShroomMesh(6)],
     ['alchemy', M.createAlchemyPotMesh], ['barricade', M.createBarricadeMesh], ['bookshelf', M.createBookshelfMesh], ['bars', M.createIronBarsMesh],
     ['crystal', M.createCrystalMesh], ['statue', M.createStatueMesh], ['pylon', () => M.createPylonMesh(true)], ['pylon off', () => M.createPylonMesh(false)],
