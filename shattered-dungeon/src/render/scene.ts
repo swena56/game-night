@@ -69,7 +69,7 @@ import { landmarkDef } from '../core/worldPlaces';
 import { GESTURE_TIME, backpedals, computeCombatContactCue, gesturePose, impactRecoil, summonRise, type CombatOutcomeKind, type GestureKind } from './animationCues';
 import { buildGestureProp, createWardPane, poseGestureProp, wardEdges } from './gestureProps';
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
-import { beginCompactDraw, CompactInstancedMesh, endCompactDraw } from './compactInstances';
+import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved } from './compactInstances';
 import { ProgramKeeper, programKeepers, retireMaterial } from './programKeeper';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
@@ -4036,6 +4036,7 @@ export class DungeonRenderer {
       });
       this.mistInst = new THREE.InstancedMesh(mistGeo, mistMat, this.mistPatches.length);
       this.mistInst.renderOrder = 3;
+      this.mistInst.frustumCulled = false; // patches appear and drift every frame: bounds measured once go stale
       this.mistInst.visible = this.atmosphereEnabled;
       for (let i = 0; i < this.mistPatches.length; i++) {
         this.mistInst.setMatrixAt(i, this.hiddenMatrix);
@@ -4709,7 +4710,7 @@ export class DungeonRenderer {
           colDirty = true;
         }
       }
-      d.inst.instanceMatrix.needsUpdate = true;
+      instancesMoved(d.inst);
       if (colDirty && d.inst.instanceColor) d.inst.instanceColor.needsUpdate = true;
     }
 
@@ -4724,7 +4725,7 @@ export class DungeonRenderer {
         // red: visibility (a remembered fissure keeps only a dull ember), green: heat, blue: atlas cell (unchanged)
         if (shown) inst.setColorAt(i, this.tmpColor.setRGB(this.seenLook(cell.visible) ? 1 : 0.5, it.col.g, it.col.b));
       }
-      inst.instanceMatrix.needsUpdate = true;
+      instancesMoved(inst);
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     }
 

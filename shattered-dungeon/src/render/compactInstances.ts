@@ -143,6 +143,18 @@ export class CompactInstancedMesh extends THREE.InstancedMesh {
 
 const viewProj = new THREE.Matrix4();
 
+/**
+ * Call after writing new matrices to a plain InstancedMesh. three.js measures an instanced mesh's bounds once, on its
+ * first draw, when most scenery is still hidden: anything revealed later lay outside them and vanished with the whole
+ * mesh whenever the first few instances were off screen (#2781: barrel hoops without their barrels). Clearing the
+ * bounds makes the next draw measure them again.
+ */
+export function instancesMoved(mesh: THREE.InstancedMesh): void {
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.boundingSphere = null;
+  mesh.boundingBox = null;
+}
+
 /** Pack and swap in every CompactInstancedMesh directly under `group` for a render by `camera`. */
 export function beginCompactDraw(group: THREE.Object3D, camera: THREE.Camera, margin?: number): CompactInstancedMesh[] {
   camera.updateMatrixWorld();

@@ -112,4 +112,26 @@ describe('point light masks', () => {
     expect(oldRender).toHaveBeenCalledOnce();
     occlusion.dispose(); material.dispose();
   });
+
+  it('declares its shader names once when a hook already contains the patch (hot reload, wrapped materials)', () => {
+    const game = new THREE.Scene(), material = new THREE.MeshStandardMaterial();
+    const renderer = { renderBufferDirect: vi.fn() } as unknown as THREE.WebGLRenderer;
+    const occlusion = new PointLightOcclusion(renderer, game);
+    const f = floor();
+    occlusion.update(f, { x: 1, y: 1 }, [], torchLightKey(f, []));
+    patchPointLightMaterial(material, renderer, game);
+    const patchedOnce = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, r) => patchedOnce.call(material, shader, r);
+    patchPointLightMaterial(material, renderer, game);
+    const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <lights_fragment_begin>\n#include <opaque_fragment>' };
+    material.onBeforeCompile(shader as never, renderer);
+    const count = (text: string, part: string) => text.split(part).length - 1;
+    expect(count(shader.vertexShader, 'varying vec2 vPointMaskWorld')).toBe(1);
+    expect(count(shader.vertexShader, 'vec4 pointMaskWorld =')).toBe(1);
+    expect(count(shader.fragmentShader, 'uniform sampler2D uPointMask;')).toBe(1);
+    // the outer patch's uniforms are the live ones: leaving the game scene switches them off
+    material.onBeforeRender(renderer, new THREE.Scene(), new THREE.Camera(), new THREE.BufferGeometry(), new THREE.Mesh(), new THREE.Group());
+    expect(shader.uniforms.uPointMaskEnabled.value).toBe(0);
+    occlusion.dispose(); material.dispose();
+  });
 });
