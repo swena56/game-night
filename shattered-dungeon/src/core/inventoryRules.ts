@@ -11,6 +11,7 @@
  */
 import { evaluateItem, type EvalContext } from './itemEval';
 import { CLASS_TOOLS, hasRarity, itemRarity, rarityRank, type Rarity } from './itemRarity';
+import { ECONOMY, salePrice, type MerchantKind } from './economy';
 import type { Hero, Item } from './types';
 
 export const PACK_BASE = 24;
@@ -94,8 +95,20 @@ export function takesSlot(item: Item): boolean {
   return !FREE_TEMPLATES.has(item.templateId);
 }
 
-export function packCapacity(hero: Pick<Hero, 'packSlots'>): number {
+export function packCapacity(hero: Pick<Hero, 'packSlots' | 'packDebt'>): number {
+  return Math.max(16, baseSlots(hero) - (hero.packDebt?.slots ?? 0));
+}
+
+function baseSlots(hero: Pick<Hero, 'packSlots'>): number {
   return Math.max(16, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
+}
+
+/** #2611: what a slot can be kept free for. */
+export const HOLD_KINDS = { healing: 'Healing potions', fuel: 'Lamp oil', food: 'Food' } as const;
+export type HoldKind = keyof typeof HOLD_KINDS;
+
+function isHeld(item: Pick<Item, 'category' | 'templateId'>, hold: HoldKind): boolean {
+  return hold === 'healing' ? item.templateId === 'potion_healing' : item.category === hold;
 }
 
 export function slotsUsed(inventory: readonly Item[]): number {
@@ -104,7 +117,7 @@ export function slotsUsed(inventory: readonly Item[]): number {
   return n;
 }
 
-export function freeSlots(hero: Pick<Hero, 'packSlots' | 'inventory'>): number {
+export function freeSlots(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory'>): number {
   return packCapacity(hero) - slotsUsed(hero.inventory);
 }
 
@@ -114,13 +127,17 @@ export function stackTarget(inventory: readonly Item[], item: Item): Item | unde
   return inventory.find((i) => sameStack(i, item));
 }
 
-export function canFit(hero: Pick<Hero, 'packSlots' | 'inventory'>, item: Item): boolean {
-  return !takesSlot(item) || Boolean(stackTarget(hero.inventory, item)) || freeSlots(hero) > 0;
+export function canFit(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'autoSalvage'>, item: Item): boolean {
+  if (!takesSlot(item) || stackTarget(hero.inventory, item)) return true;
+  // the kept slot counts as taken for everything else until its own kind is in it
+  const hold = hero.autoSalvage?.hold;
+  const kept = hold && !isHeld(item, hold) && !hero.inventory.some((i) => isHeld(i, hold)) ? 1 : 0;
+  return freeSlots(hero) > kept;
 }
 
 /** Grow the backpack. Returns the slots actually added (0 at the cap). */
 export function expandPack(hero: Pick<Hero, 'packSlots'>, slots = PACK_STEP): number {
-  const before = packCapacity(hero);
+  const before = baseSlots(hero);
   hero.packSlots = Math.min(PACK_MAX, before + slots);
   return hero.packSlots - before;
 }
@@ -132,7 +149,7 @@ export function expandPack(hero: Pick<Hero, 'packSlots'>, slots = PACK_STEP): nu
  */
 export type AddResult = { kind: 'stacked' | 'added'; item: Item } | { kind: 'strap'; slots: number } | { kind: 'full' };
 
-export function addToPack(hero: Pick<Hero, 'packSlots' | 'inventory' | 'acquireSeq'>, item: Item, force = true): AddResult {
+export function addToPack(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'acquireSeq' | 'autoSalvage'>, item: Item, force = true): AddResult {
   if (item.templateId === PACK_STRAP) return { kind: 'strap', slots: expandPack(hero, PACK_STEP * Math.max(1, item.quantity)) };
   const into = stackTarget(hero.inventory, item);
   if (into) {
@@ -229,14 +246,14 @@ export function junkIds(hero: Hero, ctx: EvalContext, which: 'marked' | 'suggest
 // Salvage
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Merchant price for one unit (unchanged from the old shop rule, so old saves sell the same). */
-export function unitSalePrice(item: Item): number {
-  return Math.max(5, Math.round((item.value + item.level * 25) * 0.5));
+/** Merchant price for one unit (economy.ts); a merchant who trades in such goods pays more. */
+export function unitSalePrice(item: Item, merchant?: MerchantKind): number {
+  return salePrice(item, merchant);
 }
 
-/** Breaking an item down anywhere gives 40% of what a merchant pays, for the whole stack. */
+/** Breaking an item down anywhere gives a share of what any merchant pays, for the whole stack. */
 export function salvageValue(item: Item): number {
-  return Math.max(1, Math.round(unitSalePrice(item) * 0.4)) * Math.max(1, item.quantity);
+  return Math.max(1, Math.round(unitSalePrice(item) * ECONOMY.sell.salvage)) * Math.max(1, item.quantity);
 }
 
 export function salvageRefusal(item: Item): string | null {
@@ -254,6 +271,8 @@ export interface AutoSalvageRules {
   duplicates: boolean;
   /** plain weaker gear (the evaluation's junk) */
   inferior: boolean;
+  /** #2611: keep one slot free for this */
+  hold?: HoldKind;
 }
 
 export const DEFAULT_AUTO_SALVAGE: AutoSalvageRules = { enabled: false, maxRarity: 'common', duplicates: true, inferior: true };
@@ -277,7 +296,70 @@ export function sanitizeAutoSalvage(raw: unknown): AutoSalvageRules {
     maxRarity: r.maxRarity === 'uncommon' || r.maxRarity === 'rare' ? r.maxRarity : 'common',
     duplicates: r.duplicates !== false,
     inferior: r.inferior !== false,
+    hold: typeof r.hold === 'string' && Object.hasOwn(HOLD_KINDS, r.hold) ? r.hold : undefined,
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #55: Smart auto-pickup filters
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface AutoPickupConfig {
+  gold: boolean;
+  arrows: boolean;
+  oilFlasks: boolean;
+  /** When true, gear upgrades prompt instead of silently picking up. */
+  promptGearUpgrades: boolean;
+  /** When true, unread (unidentified) scrolls prompt instead of silently picking up. */
+  promptUnreadScrolls: boolean;
+}
+
+export const DEFAULT_AUTO_PICKUP: AutoPickupConfig = {
+  gold: true,
+  arrows: true,
+  oilFlasks: true,
+  promptGearUpgrades: false,
+  promptUnreadScrolls: false,
+};
+
+export function sanitizeAutoPickup(raw: unknown): AutoPickupConfig {
+  const r = (raw ?? {}) as Partial<AutoPickupConfig>;
+  return {
+    gold: r.gold !== false,
+    arrows: r.arrows !== false,
+    oilFlasks: r.oilFlasks !== false,
+    promptGearUpgrades: r.promptGearUpgrades === true,
+    promptUnreadScrolls: r.promptUnreadScrolls === true,
+  };
+}
+
+export function isArrowOrAmmo(item: Pick<Item, 'category' | 'templateId'>): boolean {
+  return item.category === 'thrown' || item.templateId.includes('arrow') || item.templateId.includes('dart');
+}
+
+export function isOilFlask(item: Pick<Item, 'category' | 'templateId'>): boolean {
+  return item.category === 'fuel' || item.templateId.startsWith('oil_flask');
+}
+
+/**
+ * #55: Decide whether stepping onto `item` should auto-collect it or leave it with an optional prompt.
+ */
+export function shouldAutoPickup(hero: Hero, item: Item, ctx: EvalContext): { auto: boolean; promptReason?: string } {
+  const cfg = hero.autoPickup ?? DEFAULT_AUTO_PICKUP;
+  if (item.category === 'gold') return { auto: cfg.gold };
+  if (isArrowOrAmmo(item)) return { auto: cfg.arrows };
+  if (isOilFlask(item)) return { auto: cfg.oilFlasks };
+
+  if (cfg.promptUnreadScrolls && item.category === 'scroll' && !ctx.known(item)) {
+    return { auto: false, promptReason: 'Unread scroll' };
+  }
+  if (cfg.promptGearUpgrades && (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring')) {
+    const v = evaluateItem(hero, item, ctx).verdict;
+    if (v === 'upgrade' || v === 'potential') {
+      return { auto: false, promptReason: v === 'upgrade' ? 'Gear upgrade' : 'Potential upgrade' };
+    }
+  }
+  return { auto: true };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

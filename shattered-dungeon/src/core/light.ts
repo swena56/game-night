@@ -24,6 +24,8 @@ export const TORCH_MAX = 450;
 export const TORCH_LOW = 150;
 /** Fuel at or below this is the urgent warning (the old "ravenous" line at 360 hunger). */
 export const TORCH_DIM = 90;
+/** A trimmed wick (#2614) burns this much of the usual oil. */
+export const TORCH_LONG_BURN = 0.8;
 /** One flask of lamp oil (the old ration's 300). */
 export const OIL_FLASK = 300;
 /** Kindling a cold wall sconce tops up the torch from it, once per sconce. */
@@ -63,7 +65,18 @@ export function effectiveStance(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchSta
 }
 
 /** Sight radius for this hero, from its base view distance. */
-export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, baseView: number): number {
+export function torchViewRadius(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Partial<Pick<Hero, 'oilTurns' | 'gusting' | 'sporeTurns' | 'torchCraft'>> & Talented, baseView: number): number {
+  // TODO #11: Lumen oil throws the light two tiles farther while it lasts
+  const lumen = (h.oilTurns?.lumen ?? 0) > 0 ? 2 : 0;
+  // TODO #12: a wind gust blows the flame in, a tile shorter
+  const gust = h.gusting ? 1 : 0;
+  // TODO #15: puff-shroom spores cloud the flame, one tile shorter
+  const spores = (h.sporeTurns ?? 0) > 0 ? 1 : 0;
+  const wide = h.torchCraft?.pick === 'wide' && effectiveStance(h) !== 'doused' ? 1 : 0; // #2614
+  return Math.max(1, torchViewRadiusBase(h, baseView) + wide + lumen - gust - spores);
+}
+
+function torchViewRadiusBase(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, baseView: number): number {
   const st = effectiveStance(h);
   // phase 3: Starlit / Gloomborn see a little in the dark; Keen Nose loses nothing on low
   if (st === 'doused') return Math.min(baseView, has(h, 'mage_starlit') || has(h, 'ks_gloomborn') ? 3 : DOUSED_VIEW);
@@ -94,6 +107,7 @@ export function setFuel(h: Hero, fuel: number): void {
 /** Add fuel; returns how much the torch actually took. */
 export function addFuel(h: Hero, amount: number): number {
   const before = torchFuel(h);
+  if (h.singleLight && amount > 0) return 0;
   setFuel(h, before + amount);
   return torchFuel(h) - before;
 }
@@ -110,9 +124,10 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
     h.torchFuel = 0;
     return null;
   }
+  if (h.lanternSealed) return null; // Drain Lantern: shut tight while its bearer wades
   const st = h.torchStance ?? 'bright';
   // round 2 relics: Quicksilver / Ember Tongue burn more; a Cinder Heart never lets the flame go out
-  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h));
+  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1));
   h.torchFuel = after;
   if (before > 0 && after <= 0) {
     // Pilgrim's Ember Box (legendary): the ember relights a guttering torch, once, then must rekindle

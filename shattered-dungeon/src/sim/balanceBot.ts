@@ -6,6 +6,7 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { botPrepPick } from '../core/actions/prep';
 import { sharePool } from '../core/elements';
 import { withoutWardedBoss } from '../core/bossStages';
 import { allUnlocks } from '../core/hearth';
@@ -20,6 +21,7 @@ import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
 import { botTalentScore, openTalents } from '../core/talentPaths';
 import { botRelicPick } from '../core/relics';
 import { botEdgePick } from '../core/loot';
+import { isGlyph } from '../core/merchantServices';
 import { isImportantPickup, junkIds, leastUseful } from '../core/inventoryRules';
 import { isLit } from '../core/actions/delve';
 
@@ -266,6 +268,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     }
     // round 2: take a relic after a boss and an edge after an upgrade, as a player would
     if (hero.relicOffer?.length) eng.chooseRelic(botRelicPick(hero.relicOffer) ?? '');
+    if (hero.prepOffer) eng.choosePrep(botPrepPick(hero));
     if (hero.edgeOffer) {
       const pick = botEdgePick(hero.edgeOffer.options);
       if (!pick || !eng.chooseEdge(hero.edgeOffer.itemId, pick)) eng.declineEdge();
@@ -633,10 +636,87 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   };
 }
 
-const SHOP_ORDER = ['potion_strength', 'scroll_upgrade', 'potion_healing', 'oil_flask', 'ration', 'potion_shielding', 'pasty'];
-/** how many of a stock item the bot wants to carry before it stops buying more */
-const SHOP_CAP: Record<string, number> = { potion_healing: 4, oil_flask: 2, ration: 3, pasty: 2, potion_shielding: 2 };
+/** supplies the bot tops up first, and how many it wants to carry */
+const SUPPLIES: [string[], number][] = [
+  [['potion_healing'], 4],
+  [['oil_flask', 'oil_flask_large'], 3],
+  [['ration', 'pasty', 'meat_pie', 'honeyed_stew'], 3],
+];
+/** gold a careful delver keeps back for the next merchant's food, oil and healing */
+const RESERVE = 110;
 
+/**
+ * Trade like a sensible player: sell what is plainly junk, top up supplies, wear anything better on the tables, then
+ * put the rest into the forge, strength and enchantments, always keeping a little back.
+ */
+function shop(eng: GameEngine, used: Record<string, number>): void {
+  const hero = eng.state.hero;
+  const wears = hero.inventory.filter((i) => (i.category === 'weapon' || i.category === 'armor' || i.category === 'ring') && gearScore(i, hero.strength) <= (hero.equipment[i.category as 'weapon' | 'armor'] ? gearScore(hero.equipment[i.category as 'weapon' | 'armor']!, hero.strength) : -1));
+  const surplus = new Set([...junkIds(hero, eng.evalCtx), ...wears.filter((i) => !i.locked && !i.favorite && i.id !== hero.equipment.ring?.id).map((i) => i.id)]);
+  for (const id of surplus) if (eng.sellItems([id], false).ok) bump(used, 'sold');
+  const wares = () => eng.getFloor().shopItems;
+  const buy = (pick: (tpl: string) => boolean, keep: number) => {
+    const i = wares().findIndex((si) => pick(si.item.templateId) && si.price <= hero.gold - keep);
+    if (i < 0) return false;
+    const { id, templateId } = wares()[i].item;
+    const spare = eng.freeSlots() <= 0 ? leastUseful(hero, eng.evalCtx)?.id : undefined;
+    if (!eng.buyShopItem(i, id) && !(spare && eng.buyShopItem(i, id, spare))) return false;
+    bump(used, `shop:${templateId}`);
+    return true;
+  };
+  for (const [tpls, want] of SUPPLIES) {
+    const held = () => hero.inventory.filter((i) => tpls.includes(i.templateId)).reduce((n, i) => n + i.quantity, 0);
+    while (held() < want && buy((t) => tpls.includes(t), 0));
+  }
+  for (let n = 0; n < 24; n++) {
+    // something on the tables plainly better than what is worn
+    const better = wares().findIndex((si) => {
+      const c = si.item.category;
+      if ((c !== 'weapon' && c !== 'armor') || si.price > hero.gold - RESERVE) return false;
+      const ev = eng.evaluateItem(si.item);
+      return !si.item.cursed && ev.verdict === 'upgrade' && ev.ratio > 1.2;
+    });
+    if (better >= 0) {
+      const item = wares()[better].item;
+      if (eng.buyShopItem(better, item.id)) {
+        eng.equipItem(item.id);
+        bump(used, 'shop:gear');
+        return; // wearing it took a turn: look again next step
+      }
+    }
+    if (buy((t) => t === 'potion_strength' || t === 'scroll_upgrade' || t === 'pack_strap', RESERVE)) continue;
+    const offers = eng.getShopServices();
+    // the forge: whichever worn piece is cheapest to raise (what is unidentified is read first)
+    const id = offers.find((o) => o.id === 'identify')?.targets.find((t) => t.worn);
+    if (id && id.price <= hero.gold - RESERVE && eng.useShopService({ service: 'identify', itemId: id.item.id, price: id.price })) continue;
+    const curse = offers.find((o) => o.id === 'uncurse')?.targets.find((t) => t.worn);
+    if (curse && curse.price <= hero.gold && eng.useShopService({ service: 'uncurse', itemId: curse.item.id, price: curse.price })) continue;
+    const foci = new Set(['spirit_bow', 'holy_tome']);
+    const temper = offers.find((o) => o.id === 'temper')?.targets.filter((t) => !t.refusal && (t.worn || foci.has(t.item.templateId))).sort((a, b) => a.price - b.price)[0];
+    const ench = offers.find((o) => o.id === 'enchant')?.targets.find((t) => t.worn && !t.refusal && !(t.item.category === 'armor' ? t.item.glyph : t.item.enchant));
+    if (ench && ench.price <= hero.gold - RESERVE) {
+      const pick = eng.getFloor().merchant!.enchants.find((e) => isGlyph(e) === (ench.item.category === 'armor'));
+      if (pick && eng.useShopService({ service: 'enchant', itemId: ench.item.id, enchant: pick, price: ench.price })) {
+        bump(used, 'service:enchant');
+        continue;
+      }
+    }
+    if (temper && temper.price <= hero.gold - RESERVE && eng.useShopService({ service: 'temper', itemId: temper.item.id, price: temper.price })) {
+      bump(used, 'service:temper');
+      const offer = hero.edgeOffer;
+      if (offer) eng.chooseEdge(offer.itemId, botEdgePick(offer.options) ?? offer.options[0]);
+      continue;
+    }
+    if (buy((t) => t === 'potion_shielding' || t === 'artifact_chalice' || t === 'artifact_hourglass', RESERVE * 2)) continue;
+    // rich, and nothing here worth having: pay for a look at the rest of the cart
+    const fresh = offers.find((o) => o.id === 'restock');
+    if (fresh?.from && fresh.from * 8 <= hero.gold && eng.getFloor().merchant!.restocks < 2 && eng.useShopService({ service: 'restock', price: fresh.from })) {
+      bump(used, 'service:restock');
+      continue;
+    }
+    break;
+  }
+}
 
 /**
  * Out-of-fight growth a practised player does (polish plan phase 6): pick a subclass at level 3, spend talent points
@@ -659,16 +739,9 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
     bump(used, `talent:${ids[0].replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
   }
   if (eng.isInShop()) {
-    const floor = eng.getFloor();
-    for (const tpl of SHOP_ORDER) {
-      const held = hero.inventory.filter((i) => i.templateId === tpl).reduce((n, i) => n + i.quantity, 0);
-      if (held >= (SHOP_CAP[tpl] ?? 99)) continue;
-      const idx = floor.shopItems.findIndex((si) => si.item.templateId === tpl && si.price <= hero.gold);
-      if (idx >= 0 && eng.buyShopItem(idx)) {
-        bump(used, `shop:${tpl}`);
-        return false;
-      }
-    }
+    const before = eng.state.turn;
+    shop(eng, used);
+    if (eng.state.turn !== before) return true;
   }
   if (eng.isNearQuestNpc() && eng.interactQuestNpc('armor')) {
     bump(used, 'quest');

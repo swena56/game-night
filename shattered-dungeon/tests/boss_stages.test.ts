@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BOSS_STAGES, gateBossDamage, stageLines, tickStageWard, wardStatus, WARD_BREAK_REEL, withoutWardedBoss, type StagedBoss } from '../src/core/bossStages';
 import { BOSS_SCRIPTS } from '../src/core/bossScripts';
 import { runEnemyTurn } from '../src/core/ai';
-import { createEnemyFromTemplate } from '../src/core/content';
+import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
+import { chebyshev, getTile, isPassable } from '../src/core/fov';
 import { CoopEngine } from '../src/core/coopEngine';
 import { generateFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
@@ -165,6 +166,103 @@ describe('the ward between stages', () => {
     expect(s.boss.bossPhase).toBe(2);
     expect(s.boss.stageWard).toBeUndefined();
     expect(tickStageWard({ enemy: s.boss } as never)).toBeNull();
+  });
+});
+
+describe('nothing gets past the ward, and nothing locks it', () => {
+  it('a retainer turned to your side stops holding the ward up, in both engines', () => {
+    const place = (eng: GameEngine | CoopEngine, h: { x: number; y: number }) => {
+      const floor = eng.getFloor();
+      const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([x, y]) => isPassable(getTile(floor, h.x + x, h.y + y)!.type))!;
+      const boss = createEnemyFromTemplate('sovereign_auric', 'boss1', h.x + dx * 30, h.y + dy * 30, 'normal');
+      boss.stageWard = { turns: 9, total: 1 };
+      const foe = createEnemyFromTemplate('dwarf_ghoul', 'src', h.x + dx, h.y + dy, 'normal');
+      foe.wardFor = foe.summonerId = boss.id;
+      foe.hp = 1;
+      floor.enemies = [boss, foe];
+      expect(wardStatus(floor, boss)!.left).toBe(1);
+      return { floor, boss, foe };
+    };
+    const wand = () => ({ ...createItemFromTemplate('wand_corruption', 'w1'), charges: 3, maxCharges: 3 });
+
+    const solo = new GameEngine({ seed: 'TURN', difficulty: 'normal', heroClass: 'mage', maxDepth: 25 });
+    solo.skipStartBoon();
+    solo.state.hero.inventory.push(wand());
+    const a = place(solo, solo.state.hero);
+    solo.zapItem('w1', a.foe.x, a.foe.y);
+    expect(a.foe.isAlly).toBe(true);
+    expect(wardStatus(a.floor, a.boss)!.left).toBe(0);
+
+    const coop = new CoopEngine('TRN', { seed: 'TRN', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Turn' }, [{ playerId: 'p1', name: 'Ann', heroClass: 'mage' }]);
+    const h = Object.values(coop.state.heroes)[0];
+    h.inventory.push(wand());
+    const b = place(coop, h);
+    coop.handlePlayerCommand(h.id, { type: 'zap_item', itemId: 'w1', tx: b.foe.x, ty: b.foe.y });
+    expect(b.foe.isAlly).toBe(true);
+    expect(wardStatus(b.floor, b.boss)!.left).toBe(0);
+  });
+
+  it('a boss saved mid-fight before stages existed catches up instead of staying unhurt', () => {
+    for (const share of [0.4, 0.2]) {
+      const s = setup('mire_sovereign');
+      s.boss.hp = Math.floor(s.boss.maxHp * share);
+      s.boss.bossPhase = undefined;
+      let turns = 0;
+      while (s.boss.hp > 0 && turns++ < 60) {
+        s.smash();
+        s.cb.damageEnemy(s.boss, 9999);
+        s.turn();
+      }
+      expect(s.boss.hp, `saved at ${share}`).toBeLessThanOrEqual(0);
+      expect(turns).toBeLessThan(12);
+    }
+  });
+
+  it("every ward source can be reached on foot, whatever falls or cracks open", () => {
+    for (const kind of KINDS) {
+      if (kind === 'ironclad_colossus') continue;
+      for (let seed = 1; seed <= 40; seed++) {
+        const s = setup(kind, seed * 977);
+        const room = s.floor.rooms.find((r) => r.kind === 'boss')!;
+        // from the arena's own tiles nearest the way in
+        const start = s.floor.tiles.map((t, i) => ({ t, x: i % s.floor.width, y: Math.floor(i / s.floor.width) }))
+          .filter((p) => p.t.roomId === room.id && isPassable(p.t.type))
+          .sort((p, q) => chebyshev(p.x, p.y, s.floor.entrance.x, s.floor.entrance.y) - chebyshev(q.x, q.y, s.floor.entrance.x, s.floor.entrance.y))[0];
+        s.hero.x = start.x;
+        s.hero.y = start.y;
+        for (const stage of [2, 3] as const) {
+          s.toLine(stage);
+          s.turn();
+          const safe = (x: number, y: number) => { const t = getTile(s.floor, x, y); return Boolean(t && isPassable(t.type) && t.type !== TileType.Lava && t.type !== TileType.Chasm && !(x === s.boss.x && y === s.boss.y)); };
+          const seen = new Set([`${s.hero.x},${s.hero.y}`]);
+          const q = [{ x: s.hero.x, y: s.hero.y }];
+          for (let c = q.pop(); c; c = q.pop()) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const x = c.x + dx, y = c.y + dy;
+            if (seen.has(`${x},${y}`) || !safe(x, y)) continue;
+            if (dx && dy && !safe(c.x + dx, c.y) && !safe(c.x, c.y + dy)) continue;
+            seen.add(`${x},${y}`);
+            q.push({ x, y });
+          }
+          for (const src of s.floor.enemies.filter((e) => e.wardFor)) expect(seen.has(`${src.x},${src.y}`), `${kind} seed ${seed} stage ${stage} at ${src.x},${src.y}`).toBe(true);
+          s.smash();
+          s.turn();
+          s.boss.recoveryTurns = 0;
+        }
+      }
+    }
+  }, 60_000);
+
+  it('a kick never moves a boss', () => {
+    const eng = new GameEngine({ seed: 'STAGE-KICK', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    eng.skipStartBoon();
+    const h = eng.state.hero;
+    const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([x, y]) => isPassable(getTile(eng.getFloor(), h.x + x, h.y + y)!.type))!;
+    const boss = createEnemyFromTemplate('vaelor', 'boss1', h.x + dx, h.y + dy, 'normal');
+    eng.getFloor().enemies = [boss];
+    getTile(eng.getFloor(), h.x + 2 * dx, h.y + 2 * dy)!.type = TileType.Chasm;
+    eng.kickAt(boss.x, boss.y);
+    expect([boss.x, boss.y]).toEqual([h.x + dx, h.y + dy]);
+    expect(eng.getFloor().enemies).toContain(boss);
   });
 });
 

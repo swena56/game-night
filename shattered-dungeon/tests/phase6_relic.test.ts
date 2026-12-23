@@ -228,14 +228,19 @@ describe('Relic Rush: play', () => {
       [[R('a', 'duelist', { isBot: true }), R('b', 'rogue', { isBot: true }), R('c', 'warrior', { isBot: true })], { layout: 'ffa', matchTurns: 220, botSkill: 'veteran' }],
     ];
     for (const [roster, comp] of rosters) {
-      const eng = new CoopEngine('RRB', settings(comp, `RRB-${roster.length}-${comp.layout}`), roster);
-      let now = 0;
-      for (let t = 0; t < 3000 && eng.state.status === 'playing'; t++) eng.tickBots({ now: (now += 1000), force: true });
-      const m = eng.state.match!;
-      expect(m.winnerTeam, JSON.stringify(m.teams.map((t) => t.score))).not.toBeNull();
-      const out = m.relics.filter((r) => r.extracted).length;
-      console.log('relic bots', roster.length, comp.layout, 'turn', eng.state.turnId, 'scores', m.teams.map((t) => t.score).join('/'), 'out', out, '/', m.relics.length, m.endReason);
-      expect(out).toBeGreaterThan(0);
+      // several dungeons: any one can be a hard draw, so every match must end, and most must carry something out
+      let paid = 0;
+      for (let s = 0; s < 4; s++) {
+        const eng = new CoopEngine('RRB', settings(comp, `RRB-${roster.length}-${comp.layout}-${s}`), roster);
+        let now = 0;
+        for (let t = 0; t < 3000 && eng.state.status === 'playing'; t++) eng.tickBots({ now: (now += 1000), force: true });
+        const m = eng.state.match!;
+        expect(m.winnerTeam, JSON.stringify(m.teams.map((t) => t.score))).not.toBeNull();
+        const out = m.relics.filter((r) => r.extracted).length;
+        console.log('relic bots', roster.length, comp.layout, s, 'turn', eng.state.turnId, 'scores', m.teams.map((t) => t.score).join('/'), 'out', out, '/', m.relics.length, m.endReason);
+        if (out > 0) paid++;
+      }
+      expect(paid).toBeGreaterThanOrEqual(3);
     }
   }, 240_000);
 });

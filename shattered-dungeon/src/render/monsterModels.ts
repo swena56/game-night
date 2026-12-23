@@ -1116,6 +1116,55 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     });
   },
 
+  cultist_acolyte(ctx) {
+    // Cultist Acolyte: hooded robe with glowing purple ward-orb and rune sash
+    const { body: b, main, accent } = ctx;
+    const orb = glow(0xc084fc, 1.4);
+    const robeMat = std('cultist_robe', 0x3b0764, 0.85);
+    robedFigure(b, robeMat, accent, { hem: 0.25 });
+    eyes(b, orb, 0.76, 0.16, 0.032, 0.012, 0.5);
+    sleeve(b, robeMat, skin(), [0.14, 0.6, 0], [0.22, 0.5, 0.16]);
+    sleeve(b, robeMat, skin(), [-0.14, 0.6, 0], [-0.2, 0.44, 0.1]);
+    b.add(part(new SmoothSphere(0.06, 12, 10), orb, [0.22, 0.54, 0.18]));
+  },
+
+  clockwork_repairer(ctx) {
+    // Clockwork Repairer: brass maintenance rig with welding torch arm and glowing cyan core
+    const { body: b, main, accent } = ctx;
+    const core = glow(0x38bdf8, 1.4);
+    b.add(part(new SmoothSphere(0.2, 16, 12), main, [0, 0.52, 0], undefined, [1, 0.85, 1]));
+    b.add(part(new SmoothTorus(0.205, 0.02, 8, 28), accent, [0, 0.52, 0], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothSphere(0.06, 12, 10), core, [0, 0.52, 0.19], undefined, [1, 1, 0.5]));
+    b.add(limb(accent, [0.18, 0.5, 0.06], [0.3, 0.42, 0.2], 0.022, 0.014));
+    b.add(part(new SmoothSphere(0.035, 10, 8), core, [0.3, 0.42, 0.22]));
+    b.add(limb(main, [-0.18, 0.5, 0.06], [-0.28, 0.44, 0.16], 0.02, 0.015));
+  },
+
+  scavenger(ctx) {
+    // Loot Gremlin: hunched nimble goblinoid with a bulging sack on its back
+    const { body: b, main, accent } = ctx;
+    const eye = glow(0xfacc15, 1.2);
+    legs(b, main, leather(), leather(), { x: 0.08, r: 0.045 });
+    b.add(part(new SmoothSphere(0.15, 14, 10), main, [0, 0.38, 0.02], undefined, [1, 1.15, 0.9]));
+    b.add(part(new SmoothSphere(0.11, 12, 10), main, [0, 0.6, 0.06]));
+    eyes(b, eye, 0.62, 0.14, 0.04, 0.016, 0.6);
+    // Loot sack on back
+    b.add(part(new SmoothSphere(0.14, 12, 10), accent, [0, 0.44, -0.14], undefined, [1, 1.1, 0.9]));
+  },
+
+  necromancer(ctx) {
+    // Bone Necromancer: tall dark-robed caster with skull-topped staff and violet soul-flame
+    const { body: b, main, accent } = ctx;
+    const flame = glow(0xa855f7, 1.5);
+    const robeMat = std('necro_robe', 0x1e1b4b, 0.85);
+    robedFigure(b, robeMat, bone(), { hem: 0.27 });
+    eyes(b, flame, 0.78, 0.16, 0.032, 0.013, 0.6);
+    sleeve(b, robeMat, bone(), [0.15, 0.6, 0], [0.24, 0.48, 0.16]);
+    b.add(limb(darkIron(), [0.24, 0.05, 0.16], [0.24, 0.85, 0.16], 0.018, 0.015));
+    b.add(part(new SmoothSphere(0.055, 10, 8), bone(), [0.24, 0.9, 0.16]));
+    b.add(part(new SmoothSphere(0.045, 10, 8), flame, [0.24, 0.98, 0.16]));
+  },
+
   arcane_ward({ body: b, main, accent }) {
     // Arcane Ward: a faceted crystal held in a tilted rune ring on a hex plinth, with three shards orbiting
     const core = glow(0xffffff, 1.0);

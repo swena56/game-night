@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { sharedMat } from './modelKit';
 
 /**
@@ -9,9 +7,7 @@ import { sharedMat } from './modelKit';
  * Design goals:
  * - Standardizes scale (1 unit = 1 tile, +z = forward, y = 0 floor), origin, and attachment points.
  * - Separates visual models from gameplay collision (visuals live purely under render/).
- * - Supports centralized caching, cloning, and safe disposal (preserving shared materials/geometries).
- * - Supports programmatic GLB/glTF export and external GLB override registration so future
- *   Blender-authored assets can replace any procedural asset without touching gameplay logic.
+ * - Holds the triangle and draw-call budgets every model is measured against.
  * - Provides deterministic procedural PBR normal + roughness maps (via DataTexture, no DOM required)
  *   for forged metal, aged wood, pebbled leather, and carved stone/bone.
  */
@@ -72,131 +68,6 @@ export function measureAsset(root: THREE.Object3D): AssetMetrics {
     else if (m) mats.add(m);
   });
   return { triangles, drawCalls, geometries: geos.size, materials: mats.size };
-}
-
-/** Safely dispose non-shared geometries and materials in an Object3D subtree. */
-export function disposeAsset(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry && !mesh.geometry.userData?.shared) {
-      mesh.geometry.dispose();
-    }
-    const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) {
-      for (const m of mat) {
-        if (m && !m.userData?.shared) m.dispose();
-      }
-    } else if (mat && !mat.userData?.shared) {
-      mat.dispose();
-    }
-  });
-}
-
-/** Clone a cached template asset, sharing immutable geometries & shared materials. */
-export function cloneAsset<T extends THREE.Object3D>(template: T): T {
-  const cloned = template.clone(true) as T;
-  cloned.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh && mesh.geometry) {
-      mesh.geometry.userData.shared = true;
-    }
-  });
-  return cloned;
-}
-
-// ---------------------------------------------------------------------------
-// Asset Registry + GLB/glTF Pipeline
-// ---------------------------------------------------------------------------
-
-interface RegisteredAsset {
-  key: string;
-  category: AssetCategory;
-  build: () => THREE.Object3D;
-  cached?: THREE.Object3D;
-  externalGlb?: THREE.Group;
-}
-
-const ASSET_REGISTRY = new Map<string, RegisteredAsset>();
-
-export function registerAsset(key: string, category: AssetCategory, build: () => THREE.Object3D): void {
-  const existing = ASSET_REGISTRY.get(key);
-  ASSET_REGISTRY.set(key, {
-    key,
-    category,
-    build,
-    externalGlb: existing?.externalGlb,
-  });
-}
-
-/**
- * Register a pre-loaded GLB/glTF Group (e.g. from Blender) to override a procedural asset
- * without modifying any gameplay or scene code.
- */
-export function registerExternalAssetOverride(key: string, glbRoot: THREE.Group): void {
-  const existing = ASSET_REGISTRY.get(key);
-  if (existing) {
-    existing.externalGlb = glbRoot;
-    existing.cached = undefined;
-  } else {
-    ASSET_REGISTRY.set(key, {
-      key,
-      category: 'prop',
-      build: () => cloneAsset(glbRoot),
-      externalGlb: glbRoot,
-    });
-  }
-}
-
-export function clearExternalAssetOverride(key: string): void {
-  const entry = ASSET_REGISTRY.get(key);
-  if (entry) {
-    entry.externalGlb = undefined;
-    entry.cached = undefined;
-  }
-}
-
-/** Instantiate an asset by key (uses external GLB override if present, else procedural builder). */
-export function instantiateAsset(key: string): THREE.Object3D | null {
-  const entry = ASSET_REGISTRY.get(key);
-  if (!entry) return null;
-  if (entry.externalGlb) return cloneAsset(entry.externalGlb);
-  if (!entry.cached) {
-    entry.cached = entry.build();
-  }
-  return cloneAsset(entry.cached);
-}
-
-/** Export any procedural Three.js Object3D to a standard GLB (or glTF JSON in Node without FileReader) buffer. */
-export function exportAssetToGLB(root: THREE.Object3D): Promise<ArrayBuffer> {
-  const exporter = new GLTFExporter();
-  const binary = typeof FileReader !== 'undefined';
-  return new Promise((resolve, reject) => {
-    exporter.parse(
-      root,
-      (result) => {
-        if (result instanceof ArrayBuffer) resolve(result);
-        else {
-          const json = JSON.stringify(result);
-          resolve(new TextEncoder().encode(json).buffer);
-        }
-      },
-      (err) => reject(err),
-      { binary }
-    );
-  });
-}
-
-/** Parse a binary GLB ArrayBuffer into a Three.js Group. */
-export function loadAssetFromGLB(buffer: ArrayBuffer): Promise<THREE.Group> {
-  const loader = new GLTFLoader();
-  return new Promise((resolve, reject) => {
-    loader.parse(
-      buffer,
-      '',
-      (gltf) => resolve(gltf.scene),
-      (err) => reject(err)
-    );
-  });
 }
 
 // ---------------------------------------------------------------------------

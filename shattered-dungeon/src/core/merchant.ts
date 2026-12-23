@@ -5,12 +5,13 @@
  * is refused, so a sale can never take an item without paying, pay twice, or leave a stale quickslot. Gold is
  * returned to the caller, which owns the purse (the hero's gold solo, the party's shared gold in co-op).
  */
-import { addToPack, bulkProtection, canFit, salvageRefusal, salvageValue, sellRefusal, unitSalePrice } from './inventoryRules';
+import { ECONOMY, type MerchantKind } from './economy';
+import { addToPack, bulkProtection, canFit, PACK_MAX, PACK_STRAP, packCapacity, salvageRefusal, salvageValue, sellRefusal, unitSalePrice } from './inventoryRules';
 import type { EvalContext } from './itemEval';
-import type { DungeonFloor, Hero, Item } from './types';
+import type { DungeonFloor, Hero, Item, ShopItem } from './types';
 
 /** How many sold items a merchant keeps for buyback. */
-export const BUYBACK_LIMIT = 12;
+export const BUYBACK_LIMIT = ECONOMY.sell.buybackSlots;
 
 export type TxResult<T> = { ok: true; value: T } | { ok: false; reason: string };
 
@@ -34,7 +35,7 @@ export interface SaleLine {
  * Price a set of whole stacks for sale. `bulk` applies the bulk protections (favourites, unidentified, Legendary…);
  * a hand sale only the hard refusals (quest, visibly cursed, locked).
  */
-export function quoteSale(hero: Hero, itemIds: readonly string[], ctx: EvalContext, bulk: boolean): TxResult<{ lines: SaleLine[]; total: number }> {
+export function quoteSale(hero: Hero, itemIds: readonly string[], ctx: EvalContext, bulk: boolean, merchant?: MerchantKind): TxResult<{ lines: SaleLine[]; total: number }> {
   const seen = new Set<string>();
   const lines: SaleLine[] = [];
   for (const id of itemIds) {
@@ -45,7 +46,7 @@ export function quoteSale(hero: Hero, itemIds: readonly string[], ctx: EvalConte
     const why = bulk ? bulkProtection(hero, item, ctx) : sellRefusal(item);
     if (why) return { ok: false, reason: `${item.name}: ${why}` };
     const quantity = Math.max(1, item.quantity);
-    lines.push({ item, quantity, price: unitSalePrice(item) * quantity });
+    lines.push({ item, quantity, price: unitSalePrice(item, merchant) * quantity });
   }
   if (!lines.length) return { ok: false, reason: 'Nothing to sell.' };
   return { ok: true, value: { lines, total: lines.reduce((s, l) => s + l.price, 0) } };
@@ -53,7 +54,7 @@ export function quoteSale(hero: Hero, itemIds: readonly string[], ctx: EvalConte
 
 /** Sell whole stacks. Returns the gold earned; the caller adds it to the purse. */
 export function sellItems(hero: Hero, floor: DungeonFloor, itemIds: readonly string[], ctx: EvalContext, bulk: boolean): TxResult<{ lines: SaleLine[]; total: number }> {
-  const quote = quoteSale(hero, itemIds, ctx, bulk);
+  const quote = quoteSale(hero, itemIds, ctx, bulk, floor.merchant?.kind);
   if (!quote.ok) return quote;
   for (const line of quote.value.lines) {
     const idx = hero.inventory.indexOf(line.item);
@@ -72,7 +73,7 @@ export function sellOneUnit(hero: Hero, floor: DungeonFloor, itemId: string): Tx
   if (!item) return { ok: false, reason: 'That item is no longer in your backpack.' };
   const why = sellRefusal(item);
   if (why) return { ok: false, reason: why };
-  const price = unitSalePrice(item);
+  const price = unitSalePrice(item, floor.merchant?.kind);
   let sold: Item;
   if (item.stackable && item.quantity > 1) {
     item.quantity--;
@@ -87,6 +88,43 @@ export function sellOneUnit(hero: Hero, floor: DungeonFloor, itemId: string): Tx
   return { ok: true, value: { item, price } };
 }
 
+/** Why this ware can't be bought right now with this purse and pack, or null. `tradeIn` is sold in the same breath. */
+export function buyRefusal(hero: Hero, floor: DungeonFloor, ware: ShopItem, purse: number, tradeIn?: Item): string | null {
+  if (tradeIn) {
+    const why = sellRefusal(tradeIn);
+    if (why) return `${tradeIn.name}: ${why}`;
+  }
+  const credit = tradeIn ? unitSalePrice(tradeIn, floor.merchant?.kind) * Math.max(1, tradeIn.quantity) : 0;
+  if (purse + credit < ware.price) return `Not enough gold (need ${ware.price}g).`;
+  if (ware.item.templateId === PACK_STRAP) return packCapacity(hero) >= PACK_MAX ? 'Your backpack is already as big as it gets.' : null;
+  const pack = tradeIn ? { packSlots: hero.packSlots, inventory: hero.inventory.filter((i) => i !== tradeIn) } : hero;
+  return canFit(pack, ware.item) ? null : 'Your backpack is full: sell or salvage something first.';
+}
+
+/**
+ * Buy a ware, by its place and (when given) its id: with an id, a stale list or a second tap can never buy whatever
+ * slid into the gap. With `tradeInId` a carried item is sold in the same step, which is how a full pack buys. Returns
+ * what the purse pays (negative when the trade-in is worth more); the caller puts the ware in the pack.
+ */
+export function buyWare(hero: Hero, floor: DungeonFloor, index: number, purse: number, itemId?: string, tradeInId?: string): TxResult<{ ware: ShopItem; pay: number; traded?: Item }> {
+  const ware = floor.shopItems[index];
+  if (!ware || (itemId !== undefined && ware.item.id !== itemId)) return { ok: false, reason: 'That has already been sold.' };
+  const tradeIn = tradeInId === undefined ? undefined : hero.inventory.find((i) => i.id === tradeInId);
+  if (tradeInId !== undefined && !tradeIn) return { ok: false, reason: 'That item is no longer in your backpack.' };
+  const why = buyRefusal(hero, floor, ware, purse, tradeIn);
+  if (why) return { ok: false, reason: why };
+  let credit = 0;
+  if (tradeIn) {
+    credit = unitSalePrice(tradeIn, floor.merchant?.kind) * Math.max(1, tradeIn.quantity);
+    hero.inventory.splice(hero.inventory.indexOf(tradeIn), 1);
+    clearQuickslots(hero, tradeIn.id);
+    tradeIn.junk = undefined;
+    rememberSale(floor, tradeIn, credit);
+  }
+  floor.shopItems.splice(index, 1);
+  return { ok: true, value: { ware, pay: ware.price - credit, traded: tradeIn } };
+}
+
 /** Buy back something sold to this merchant, at the price it fetched. Returns the gold to take from the purse. */
 export function buyBack(hero: Hero, floor: DungeonFloor, itemId: string, purse: number): TxResult<{ item: Item; price: number }> {
   const list = floor.buyback ?? [];
@@ -98,17 +136,6 @@ export function buyBack(hero: Hero, floor: DungeonFloor, itemId: string, purse: 
   list.splice(idx, 1);
   addToPack(hero, entry.item, true);
   return { ok: true, value: { item: entry.item, price: entry.price } };
-}
-
-/** Break an item (whole stack) down anywhere for a little gold. */
-export function salvageItem(hero: Hero, itemId: string): TxResult<{ item: Item; gold: number }> {
-  const item = hero.inventory.find((i) => i.id === itemId);
-  if (!item) return { ok: false, reason: 'That item is no longer in your backpack.' };
-  const why = salvageRefusal(item);
-  if (why) return { ok: false, reason: why };
-  hero.inventory.splice(hero.inventory.indexOf(item), 1);
-  clearQuickslots(hero, item.id);
-  return { ok: true, value: { item, gold: salvageValue(item) } };
 }
 
 /** Salvage several at once (all-or-nothing). */

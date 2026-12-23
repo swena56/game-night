@@ -15,6 +15,22 @@ export function isOpaque(tile: TileType): boolean {
   );
 }
 
+/** #2599: a shut door stops a projectile; one left ajar lets it through the gap. */
+export function stopsProjectile(cell: TileCell): boolean {
+  if ((cell.ward ?? 0) > 0) return true;
+  return (isSolid(cell.type) && cell.type !== TileType.IronBars) || (cell.type === TileType.DoorClosed && !cell.ajar);
+}
+
+/** #2599: a door ajar shows only what lies straight through the gap, so it blocks every slanted line. */
+function gapOpen(cell: TileCell, straight: boolean): boolean {
+  return straight && cell.type === TileType.DoorClosed && Boolean(cell.ajar) && (cell.steam ?? 0) <= 0;
+}
+
+/** True when a tile cell blocks sight (opaque terrain or an active steam/mist cloud). */
+export function isTileOpaque(cell: TileCell): boolean {
+  return isOpaque(cell.type) || (cell.steam ?? 0) > 0;
+}
+
 export function isPassable(tile: TileType, levitating = false): boolean {
   if (
     tile === TileType.Void ||
@@ -23,6 +39,10 @@ export function isPassable(tile: TileType, levitating = false): boolean {
     tile === TileType.DoorSecret ||
     tile === TileType.Barricade ||
     tile === TileType.Bookshelf ||
+    tile === TileType.Crate ||
+    tile === TileType.Mirror ||
+    tile === TileType.Pillar ||
+    tile === TileType.Brazier ||
     tile === TileType.IronBars ||
     tile === TileType.Crystal ||
     tile === TileType.PylonInactive ||
@@ -49,6 +69,10 @@ export function isSolid(tile: TileType): boolean {
     tile === TileType.DoorSecret ||
     tile === TileType.Barricade ||
     tile === TileType.Bookshelf ||
+    tile === TileType.Crate ||
+    tile === TileType.Mirror ||
+    tile === TileType.Pillar ||
+    tile === TileType.Brazier ||
     tile === TileType.IronBars ||
     tile === TileType.Crystal ||
     tile === TileType.PylonInactive ||
@@ -63,6 +87,12 @@ export function isSolid(tile: TileType): boolean {
 
 export function inBounds(floor: DungeonFloor, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < floor.width && y < floor.height;
+}
+
+/** The alchemy pot within reach of (x, y), if there is one. */
+export function potNear(floor: DungeonFloor, x: number, y: number): { x: number; y: number } | null {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (getTile(floor, x + dx, y + dy)?.type === TileType.AlchemyPot) return { x: x + dx, y: y + dy };
+  return null;
 }
 
 export function getTile(floor: DungeonFloor, x: number, y: number) {
@@ -93,6 +123,16 @@ export function computeFOV(
   markExplored = true
 ): Set<number> {
   const visible = shadowcastTiles(floor, originX, originY, radius);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    let through = false;
+    for (let i = 1; i <= radius; i++) {
+      const cell = getTile(floor, originX + dx * i, originY + dy * i);
+      if (!cell) break;
+      if (through) visible.add((originY + dy * i) * floor.width + originX + dx * i);
+      if (gapOpen(cell, true)) through = true;
+      else if (isTileOpaque(cell)) break;
+    }
+  }
   for (let i = 0; i < floor.tiles.length; i++) {
     const isVis = visible.has(i);
     floor.tiles[i].visible = isVis;
@@ -107,7 +147,7 @@ export function computeFOV(
  * The tiles a point at (originX, originY) can see within `radius`, by the same rules as vision, without touching the
  * floor's visible/explored flags. The renderer uses it to keep light from passing through walls (#2584).
  */
-export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean = (cell) => isOpaque(cell.type)): Set<number> {
+export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean = (cell) => isTileOpaque(cell)): Set<number> {
   const visible = new Set<number>();
   const r2 = radius * radius;
 
@@ -217,9 +257,15 @@ export function hasLineOfSight(
 ): boolean {
   if (Math.hypot(x1 - x0, y1 - y0) > maxRange) return false;
   const pts = bresenhamLine(x0, y0, x1, y1);
+  // Steam clouds on either endpoint block ranged targeting (distance >= 2) while leaving adjacent melee open.
+  if (pts.length > 2) {
+    const start = getTile(floor, pts[0].x, pts[0].y);
+    const end = getTile(floor, pts[pts.length - 1].x, pts[pts.length - 1].y);
+    if ((start?.steam ?? 0) > 0 || (end?.steam ?? 0) > 0) return false;
+  }
   for (let i = 1; i < pts.length - 1; i++) {
     const cell = getTile(floor, pts[i].x, pts[i].y);
-    if (!cell || isOpaque(cell.type)) return false;
+    if (!cell || (cell.ward ?? 0) > 0 || (isTileOpaque(cell) && !gapOpen(cell, x0 === x1 || y0 === y1))) return false;
   }
   return true;
 }

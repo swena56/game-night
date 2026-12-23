@@ -10,7 +10,45 @@ import type {
 
 export type TurnMode = 'exploration' | 'combat';
 export type LootMode = 'free_for_all' | 'round_robin' | 'shared_pool';
-export type PingKind = 'danger' | 'loot' | 'gather' | 'help';
+export type PingKind =
+  | 'danger'
+  | 'loot'
+  | 'gather'
+  | 'help'
+  | 'stack_here'
+  | 'pull_back'
+  | 'need_oil'
+  | 'chest_trap';
+
+export const VALID_PING_KINDS: readonly PingKind[] = [
+  'danger',
+  'loot',
+  'gather',
+  'help',
+  'stack_here',
+  'pull_back',
+  'need_oil',
+  'chest_trap',
+] as const;
+
+export interface PingIntentMeta {
+  kind: PingKind;
+  icon: string;
+  label: string;
+  shortLabel: string;
+  radialAngleDeg: number;
+}
+
+export const PING_INTENTS: Record<PingKind, PingIntentMeta> = {
+  danger: { kind: 'danger', icon: '⚠️', label: 'Danger', shortLabel: 'Danger', radialAngleDeg: 0 },
+  loot: { kind: 'loot', icon: '💎', label: 'Loot', shortLabel: 'Loot', radialAngleDeg: 45 },
+  gather: { kind: 'gather', icon: '🚩', label: 'Gather', shortLabel: 'Gather', radialAngleDeg: 90 },
+  help: { kind: 'help', icon: '🆘', label: 'Help', shortLabel: 'Help', radialAngleDeg: 135 },
+  stack_here: { kind: 'stack_here', icon: '🎯', label: 'Stack here', shortLabel: 'Stack', radialAngleDeg: 180 },
+  pull_back: { kind: 'pull_back', icon: '🛡️', label: 'Pull back', shortLabel: 'Pull back', radialAngleDeg: 225 },
+  need_oil: { kind: 'need_oil', icon: '🕯️', label: 'Need oil', shortLabel: 'Need oil', radialAngleDeg: 270 },
+  chest_trap: { kind: 'chest_trap', icon: '📦', label: 'Chest / Trap', shortLabel: 'Chest/Trap', radialAngleDeg: 315 },
+};
 
 export interface CoopRoomSettings {
   seed: string;
@@ -68,16 +106,28 @@ export type PlayerCommand =
   | { type: 'use_item'; itemId: string; targetItemId?: string }
   | { type: 'equip_item'; itemId: string }
   | { type: 'unequip_slot'; slot: 'weapon' | 'armor' | 'ring' }
-  | { type: 'drop_item'; itemId: string }
+  | { type: 'drop_item'; itemId: string; cache?: boolean }
   | { type: 'throw_item'; itemId: string; tx: number; ty: number }
   | { type: 'zap_item'; itemId: string; tx: number; ty: number }
   | { type: 'activate_cloak' }
   | { type: 'duelist_ability'; tx: number; ty: number }
   | { type: 'drink_dew' }
   | { type: 'revive'; targetHeroId: string; itemId?: string }
-  | { type: 'give_item'; targetHeroId: string; itemId: string; quantity?: number }
+  | { type: 'give_item'; targetHeroId: string; itemId: string; quantity?: number; quick?: boolean }
+  /** Pin an item to quick slot `index` ('' clears it). Free. */
+  | { type: 'set_quickslot'; index: number; itemId: string }
+  /** #2631, #2636: ask a neighbour to trade places, or to take an item straight to hand. Free. */
+  | { type: 'party_ask'; kind: 'swap' | 'hand'; targetHeroId: string; itemId?: string }
+  | { type: 'party_answer'; targetHeroId: string; yes: boolean }
+  /** #2632: spend your turn to give a friend theirs again, once per fight. */
+  | { type: 'hand_turn'; targetHeroId: string }
+  /** #2633: get ready at a shut door. */
+  | { type: 'breach'; x: number; y: number }
   | { type: 'brew_recipe'; recipeId: string }
-  | { type: 'buy_shop'; index: number }
+  /** `itemId` guards against a stale list; `tradeInId` sells a carried item in the same step. */
+  | { type: 'buy_shop'; index: number; itemId?: string; tradeInId?: string }
+  /** Economy overhaul: pay the merchant for a service at the quoted price. */
+  | { type: 'shop_service'; service: import('./economy').ServiceId; itemId?: string; enchant?: string; price: number }
   | { type: 'sell_item'; itemId: string }
   /** Inventory overhaul (merchant.ts / inventoryRules.ts): whole stacks, all or nothing. */
   | { type: 'sell_items'; itemIds: string[]; bulk?: boolean }
@@ -85,15 +135,24 @@ export type PlayerCommand =
   | { type: 'salvage_items'; itemIds: string[] }
   | { type: 'item_mark'; itemId: string; mark: 'junk' | 'locked' | 'favorite'; on: boolean }
   | { type: 'auto_salvage'; rules: import('./inventoryRules').AutoSalvageRules }
+  | { type: 'auto_pickup'; rules: import('./inventoryRules').AutoPickupConfig }
   | { type: 'swap_ground'; groundItemId: string; dropItemId: string; mode?: 'drop' | 'salvage' }
+  | { type: 'pickup_ground'; groundItemId?: string }
+  | { type: 'use_ground_item'; groundItemId: string }
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: string }
   | { type: 'switch_class'; heroClass: HeroClass }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }
-  | { type: 'use_shrine'; shrineId: string }
+  | { type: 'use_shrine'; shrineId: string; grand?: boolean }
   | { type: 'close_door' }
+  /** #2599: ease a shut door ajar, or push an ajar one to. */
+  | { type: 'crack_door'; x: number; y: number }
+  /** #2593: set your feet toward the nearest foe. */
+  | { type: 'brace' }
+  /** #2603, #2604: answer your own preparation offer ('' turns it down). Free. */
+  | { type: 'choose_prep'; choice: string }
   | { type: 'map_note'; x: number; y: number; label: string }
   | { type: 'sneak' }
   | { type: 'haggle' }
@@ -168,6 +227,12 @@ export interface HeroContribution {
   objectivesDone: number;
   timesDowned: number;
   floorsReached: number;
+  /** #82/#89: Combo assists & support setups triggered by allies. */
+  assists?: number;
+  /** #89: Torch oil burned by this hero. */
+  torchOilUsed?: number;
+  /** #89: Trap damage suffered by this hero. */
+  trapDamageTaken?: number;
 }
 
 export interface ActionIntent {
@@ -288,6 +353,8 @@ export interface CoopHero extends Hero {
   boonOffer?: string[];
   boon?: string;
   connected: boolean;
+  /** #85: Player ID of a trusted teammate temporarily piloting this disconnected hero. */
+  pilotedBy?: string;
   readyForStairs: boolean;
   /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs in co-op). */
   stairsChoice?: 'calm' | 'perilous';
@@ -341,6 +408,8 @@ export interface CoopGameState {
   visibleByHero: Record<string, number[]>; // tile indices visible to each hero
   intents: Record<string, ActionIntent>;   // heroId -> pending tactical action
   sharedGold: number;
+  /** Gold found this run, spent or not (absent on older saves). */
+  goldFound?: number;
   sharedKeys: Record<number, number>;      // depth -> iron keys
   lootRoundRobinIdx: number;
   scheduler: SchedulerEntry[];
@@ -378,6 +447,12 @@ export interface CoopGameState {
   nextAlertId?: number;
   /** Phase 5 stalemate breaker: visible foes that ignored the party for many still rounds (no longer hold combat). */
   standoffIds?: string[];
+  /** Working together (actions/party.ts): open offers, a door being readied, who gave a turn away this fight, and the
+   *  round whose clash was already pointed out. */
+  offers?: import('./actions/party').PartyOffer[];
+  breach?: import('./actions/party').Breach;
+  handoffs?: string[];
+  clashAsked?: number;
   /** Phase 6: competitive match state (absent in co-op). */
   match?: MatchState;
   /** Race to the Depths (server-side and saves only): each team's own copy of the dungeon. Never sent to a client. */

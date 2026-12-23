@@ -1,3 +1,4 @@
+import { isSideRun } from './runModes';
 import { isLegendaryArtifact } from './legendaries';
 import type { GameState } from './types';
 
@@ -60,10 +61,17 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'silent_win', icon: '🔕', name: 'Alone in the Dark', desc: 'Win under the Silent Depths omen.' },
   { id: 'iron_win', icon: '⛓️', name: 'Ironbound', desc: 'Win an Iron Expedition.' },
   { id: 'forgotten_win', icon: '🌫️', name: 'Unremembered', desc: 'Win under The Forgotten omen.' },
+  // Boss counterplay achievements (#29)
+  { id: 'counter_mire', icon: '⚡', name: 'Grounded Current', desc: 'Shock the Mire Sovereign in its own pool and defeat it.', spoiler: true },
+  { id: 'counter_vex', icon: '🕯️', name: 'Light-Pinned', desc: 'Pin Vex, the Razor Phantom in firelight and defeat him.', spoiler: true },
+  { id: 'counter_colossus', icon: '🔋', name: 'Short Circuit', desc: 'Overload a charged pylon against the Ironclad Colossus and defeat it.', spoiler: true },
+  { id: 'counter_auric', icon: '🪙', name: 'Tax Audit', desc: 'Defeat Sovereign Auric with no Golden Tithe left on the floor.', spoiler: true },
+  { id: 'counter_vaelor', icon: '🔥', name: 'Unbroken Flame', desc: "Defeat Vaelor after his eclipse with the hall's sconces burning.", spoiler: true },
 ];
 
 /** Every achievement the run's current state satisfies. */
 export function achievementsFor(state: GameState): string[] {
+  if (isSideRun(state.config)) return [];
   const out: string[] = [];
   const h = state.hero;
   const cfg = state.config;
@@ -96,6 +104,9 @@ export function achievementsFor(state: GameState): string[] {
   if (floors.some((f) => f?.chamber?.defeated)) out.push('lairbreaker');
   if (floors.some((f) => f?.questNpc?.kind === 'kindle' && f.questNpc.rewardClaimed)) out.push('lamplighter');
   if (floors.some((f) => f?.questNpc?.kind === 'gather' && f.questNpc.rewardClaimed)) out.push('last_verse');
+  for (const cp of rs?.bossCounterplays ?? []) {
+    if (!out.includes(cp)) out.push(cp);
+  }
   if (won) {
     if (rush) {
       out.push('rush_champion');

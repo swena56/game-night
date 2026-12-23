@@ -21,6 +21,7 @@ import type {
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
 import { findPath } from './pathfinding';
 import { hasStatus } from './status';
+import { getWeaponDamageRange } from './content';
 import { isPinned, kickPays } from './combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from './light';
 import { HUNGER_LABEL, HUNGER_PECKISH, hungerBlocksRegen, hungerOf, hungerStage, isStarving } from './hunger';
@@ -547,6 +548,7 @@ function findExplorationCandidates(
   const distGrid = new Int16Array(w * h).fill(-1);
   const startIdx = hero.y * w + hero.x;
   distGrid[startIdx] = 0;
+  const cell0Room = floor.tiles[startIdx].roomId;
 
   const queue: number[] = [startIdx];
   let qHead = 0;
@@ -606,7 +608,7 @@ function findExplorationCandidates(
           chests.push({ x: nx, y: ny, dist: d + 1, sx: cx, sy: cy });
         }
       }
-      if (hasKeys && nCell.type === TileType.DoorLocked && nCell.explored && !lockedSeen.has(nIdx)) {
+      if (hasKeys && nCell.type === TileType.DoorLocked && (nx === cx || ny === cy) && nCell.explored && !lockedSeen.has(nIdx)) {
         const dKey = `door:${nx},${ny}`;
         const tKey = `tile:${nx},${ny}`;
         if (!blacklist.has(dKey) && !blacklist.has(tKey)) {
@@ -619,6 +621,8 @@ function findExplorationCandidates(
       if (!nCell.explored) continue;
       if (!isPassable(nCell.type, lev)) continue;
       if (nCell.type === TileType.Lava && !lev) continue;
+      // the spore room (#2623) is a timing puzzle: a person's choice, never a bot's errand
+      if (floor.breathing && nCell.roomId === floor.breathing.roomId && cell0Room !== floor.breathing.roomId) continue;
       if (dir.dx !== 0 && dir.dy !== 0) {
         const a1 = getTile(floor, cx + dir.dx, cy);
         const a2 = getTile(floor, cx, cy + dir.dy);
@@ -633,6 +637,7 @@ function findExplorationCandidates(
   // Evaluate explored reachable ground items
   const items: { x: number; y: number; dist: number; priority: number; name: string }[] = [];
   for (const gi of floor.groundItems) {
+    if (gi.cached) continue; // a teammate's stash is theirs to fetch (#2616)
     const gIdx = gi.y * w + gi.x;
     const d = distGrid[gIdx];
     if (d <= 0) continue;
@@ -644,7 +649,7 @@ function findExplorationCandidates(
     if (occupied.has(gIdx)) continue;
     if (hero.isBot && inAvoidArea(state, gi.x, gi.y)) continue;
     // inventory overhaul: an item that won't fit in a full pack is left where it is (walking to it again and again stalled the bot)
-    if (hero.isBot && !canFit(hero, gi.item) && !(isImportantPickup(hero, gi.item, botEvalCtx(state)) && leastUseful(hero, botEvalCtx(state)))) continue;
+    if (!canFit(hero, gi.item) && !(hero.isBot && isImportantPickup(hero, gi.item, botEvalCtx(state)) && leastUseful(hero, botEvalCtx(state)))) continue;
     // Loot courtesy (phase 5): a bot leaves an item a person is standing next to for that person
     if (
       hero.isBot &&
@@ -1689,7 +1694,9 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
     // 7c. Tactical Kick into trap / chasm / lava, or a staggering wall/foe slam (any class from phase 1; Vanguard always)
     if (adjEnemies.length > 0 && (hero.heroClass === 'warrior' || (!state.match && hero.hp > hero.maxHp * 0.3))) {
       const kickTarget = findTacticalKick(floor, hero, adjEnemies, state.turnId);
-      if (kickTarget) {
+      // a foe one blow from death is worth hitting, not moving; and two kicks running only chase it round the room
+      const blow = hero.equipment.weapon ? getWeaponDamageRange(hero.equipment.weapon).min : 1;
+      if (kickTarget && kickTarget.hp > blow && bs.lastCommandType !== 'kick') {
         return finalize(bs, {
           command: { type: 'kick', tx: kickTarget.x, ty: kickTarget.y },
           label: `Bot: Kick ${kickTarget.name}`,
@@ -2334,7 +2341,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
   // 10c. Unlock reachable explored locked door when party holds a key
   if (state.turnMode === 'exploration' && scan.lockedDoors.length > 0) {
     for (const door of scan.lockedDoors) {
-      const d = chebyshev(hero.x, hero.y, door.x, door.y);
+      // a door is worked from in front of it: from the corner the key never reaches the lock
+      const d = Math.abs(hero.x - door.x) + Math.abs(hero.y - door.y);
       if (d === 1) {
         return finalize(bs, {
           command: { type: 'move', dx: door.x - hero.x, dy: door.y - hero.y },

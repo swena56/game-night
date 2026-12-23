@@ -144,8 +144,9 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
  * into a transparent portrait for the Equipment interface.
  */
 export function getHeroPreviewUrl(hero: Hero): string | null {
-  const wTpl = hero.equipment.weapon?.templateId || 'none';
-  const aTpl = hero.equipment.armor?.templateId || 'none';
+  const visEquip = hero.equipment;
+  const wTpl = visEquip.weapon?.templateId || 'none';
+  const aTpl = visEquip.armor?.templateId || 'none';
   const key = `hero:${hero.heroClass}:${wTpl}:${aTpl}`;
   const cached = heroPreviewCache.get(key);
   if (cached) return cached;
@@ -156,7 +157,7 @@ export function getHeroPreviewUrl(hero: Hero): string | null {
   let root: THREE.Object3D | undefined;
   try {
     const { scene, camera } = setupStudioScene();
-    const visual = createHeroModel(hero.heroClass, hero.equipment);
+    const visual = createHeroModel(hero.heroClass, visEquip);
     root = visual.root;
     visual.root.rotation.y = Math.PI * 0.14;
     scene.add(visual.root);

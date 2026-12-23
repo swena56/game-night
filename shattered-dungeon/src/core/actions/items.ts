@@ -1,8 +1,10 @@
-import { addFuel } from '../light';
+import { addFuel, TORCH_MAX, torchFuel } from '../light';
 import { isShieldFacing, isWarded } from '../ai';
 import { frostBurst, igniteArea } from '../environment';
 import type { EventBus } from '../events';
-import { chebyshev, getTile } from '../fov';
+import { bresenhamLine, chebyshev, getTile, isPassable } from '../fov';
+import { CHALK_TURNS, LAMP_TURNS, SALT_CHARGES, SALT_OIL, WARD_TURNS } from '../regionalItems';
+import { placeFlare } from './delve';
 import { applyStatus, hasStatus, removeStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
 
@@ -12,9 +14,61 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '.
  */
 export type Log = (text: string, tone: 'info' | 'positive' | 'danger' | 'combat') => void;
 
+function spendOne(hero: Hero, item: Item): void {
+  if (item.quantity > 1) item.quantity -= 1;
+  else hero.inventory = hero.inventory.filter((i) => i.id !== item.id);
+}
+
+/** Turns left on a ward between the hero and a target, or 0. Asked before a shot, so nothing is wasted on it. */
+export function wardBetween(floor: DungeonFloor, x0: number, y0: number, x1: number, y1: number): number {
+  for (const p of bresenhamLine(x0, y0, x1, y1).slice(1)) {
+    const w = getTile(floor, p.x, p.y)?.ward ?? 0;
+    if (w > 0) return w;
+  }
+  return 0;
+}
+export const wardRefusal = (turns: number) => `The stillglass stops that. Step past the ring, or wait ${turns} turn${turns === 1 ? '' : 's'}.`;
+
 /** Activated artifacts. 'none' = not one of these, 'empty' = no charges (no turn spent), 'used' = done. */
 export function useChargedArtifact(floor: DungeonFloor, hero: Hero, item: Item, events: EventBus, log: Log): 'none' | 'empty' | 'used' {
   const tpl = item.templateId;
+  if (tpl === 'surveyors_chalk' || tpl === 'glassroot_lamp') {
+    const chalk = tpl === 'surveyors_chalk';
+    const { revealed } = placeFlare(floor, hero.x, hero.y, chalk ? CHALK_TURNS : LAMP_TURNS, events);
+    if (chalk) floor.mapNotes = [...(floor.mapNotes ?? []).filter((n) => n.x !== hero.x || n.y !== hero.y), { x: hero.x, y: hero.y, label: 'Chalk mark' }];
+    spendOne(hero, item);
+    const seen = revealed ? ` It shows ${revealed} hidden thing${revealed === 1 ? '' : 's'}!` : '';
+    log(chalk ? `✏️ You chalk a glowing mark on the floor.${seen}` : `💡 The Glassroot Lamp burns white at your feet.${seen}`, 'positive');
+    return 'used';
+  }
+  if (tpl === 'stillglass_ward') {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const c = dx || dy ? getTile(floor, hero.x + dx, hero.y + dy) : null;
+      if (c && isPassable(c.type)) c.ward = WARD_TURNS;
+    }
+    spendOne(hero, item);
+    log(`🔮 The air goes still around you: for ${WARD_TURNS} turns no shot, spell or throw crosses the ring. Not even yours.`, 'positive');
+    return 'used';
+  }
+  if (tpl === 'lampblack_salt') {
+    const sources = [...hero.inventory, hero.equipment.weapon].filter((i): i is Item => Boolean(i && (i.category === 'wand' || i.templateId === 'mages_staff') && i.templateId !== 'spirit_bow' && !i.templateId.startsWith('artifact_') && (i.charges ?? 0) > 0));
+    const room = Math.floor((TORCH_MAX - torchFuel(hero)) / SALT_OIL);
+    if (!sources.length || room < 1 || hero.singleLight) {
+      log(!sources.length ? 'You have no wand charges for the salt to burn.' : hero.singleLight ? 'Nothing feeds this torch.' : 'Your torch has no room for more oil yet.', 'info');
+      return 'empty';
+    }
+    let burnt = 0;
+    while (burnt < Math.min(SALT_CHARGES, room)) {
+      const top = sources.reduce((a, b) => ((b.charges ?? 0) > (a.charges ?? 0) ? b : a));
+      if ((top.charges ?? 0) <= 0) break;
+      top.charges = top.charges! - 1;
+      burnt++;
+    }
+    addFuel(hero, burnt * SALT_OIL);
+    spendOne(hero, item);
+    log(`🔥 The salt eats ${burnt} wand charge${burnt === 1 ? '' : 's'} and spits light: +${burnt * SALT_OIL} oil.`, 'positive');
+    return 'used';
+  }
   if (tpl !== 'artifact_hourglass' && tpl !== 'artifact_bell' && tpl !== 'artifact_horn') return 'none';
   if ((item.charges ?? 0) <= 0) {
     log(

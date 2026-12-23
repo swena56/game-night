@@ -203,7 +203,7 @@ export function sigilDecal(style: SigilStyle, colorHex: number | THREE.Color, ra
  * - aoe: dashed border over a faint wash (an ability's area)
  * - aim: a small diamond pip (a step on an aim line)
  */
-export type TileMarkStyle = 'danger' | 'hover' | 'aoe' | 'aim';
+export type TileMarkStyle = 'danger' | 'hover' | 'aoe' | 'aim' | 'hazard_cracked' | 'hazard_rune';
 
 const tileCache = new Map<TileMarkStyle, THREE.CanvasTexture>();
 
@@ -264,6 +264,54 @@ function drawTile(style: TileMarkStyle): THREE.CanvasTexture | null {
     g.lineWidth = 3;
     g.setLineDash([10, 8]);
     g.strokeRect(m, m, S - 2 * m, S - 2 * m);
+  } else if (style === 'hazard_cracked') {
+    // High-contrast cracked-earth radial fracture lines + outer warning border for dark rooms
+    const cx = S / 2;
+    g.globalAlpha = 0.22;
+    g.fillRect(m, m, S - 2 * m, S - 2 * m);
+    g.globalAlpha = 0.92;
+    g.lineWidth = 3;
+    g.strokeRect(m, m, S - 2 * m, S - 2 * m);
+    g.lineCap = 'round';
+    const rays = 6;
+    for (let i = 0; i < rays; i++) {
+      const a = (i / rays) * Math.PI * 2 + 0.28;
+      const midR = S * 0.2;
+      const endR = S * 0.39;
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.moveTo(cx, cx);
+      g.lineTo(cx + Math.cos(a + 0.14) * midR, cx + Math.sin(a + 0.14) * midR);
+      g.lineTo(cx + Math.cos(a - 0.08) * endR, cx + Math.sin(a - 0.08) * endR);
+      g.stroke();
+    }
+  } else if (style === 'hazard_rune') {
+    // Crisp diegetic ground rune circle + cardinal chevrons for ranged/caster wind-ups
+    const cx = S / 2;
+    const r = S * 0.34;
+    g.globalAlpha = 0.92;
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(cx, cx, r, 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = 0.65;
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.arc(cx, cx, r * 0.68, 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = 0.95;
+    g.lineWidth = 2.5;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const px = cx + Math.cos(a) * r;
+      const py = cx + Math.sin(a) * r;
+      g.beginPath();
+      g.moveTo(px + Math.cos(a) * 9, py + Math.sin(a) * 9);
+      g.lineTo(px + Math.cos(a + 2.4) * 7, py + Math.sin(a + 2.4) * 7);
+      g.moveTo(px + Math.cos(a) * 9, py + Math.sin(a) * 9);
+      g.lineTo(px + Math.cos(a - 2.4) * 7, py + Math.sin(a - 2.4) * 7);
+      g.stroke();
+    }
   } else {
     g.globalAlpha = 1;
     g.beginPath();
@@ -302,4 +350,87 @@ export function tileMark(style: TileMarkStyle, colorHex: number, size = 1, opaci
     polygonOffsetFactor: -1,
   });
   return new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+}
+
+let footprintTex: THREE.CanvasTexture | null | undefined;
+
+function drawFootprints(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  g.fillStyle = '#fff';
+  g.shadowColor = 'rgba(255, 255, 255, 0.7)';
+  g.shadowBlur = 5;
+
+  // Draw one boot print centered at (bx, by) pointing up (-Y), tilted slightly outward by `tilt`.
+  const boot = (bx: number, by: number, tilt: number): void => {
+    g.save();
+    g.translate(bx, by);
+    g.rotate(tilt);
+
+    // Forefoot / sole: tapered rounded oval, wider at the ball of the foot
+    g.beginPath();
+    g.moveTo(0, -21);
+    g.bezierCurveTo(10, -21, 12, -10, 10, -1);
+    g.bezierCurveTo(8, 3, 5, 4, 0, 4);
+    g.bezierCurveTo(-5, 4, -8, 3, -10, -1);
+    g.bezierCurveTo(-12, -10, -10, -21, 0, -21);
+    g.closePath();
+    g.fill();
+
+    // Clear arch gap between sole (y<=4) and heel (y>=9) so it reads unmistakably as a boot print
+    g.beginPath();
+    g.moveTo(-7, 9);
+    g.lineTo(7, 9);
+    g.quadraticCurveTo(8, 19, 0, 20);
+    g.quadraticCurveTo(-8, 19, -7, 9);
+    g.closePath();
+    g.fill();
+
+    g.restore();
+  };
+
+  // Staggered pair: left boot slightly ahead, right boot slightly behind
+  boot(S * 0.36, S * 0.42, -0.1);
+  boot(S * 0.64, S * 0.58, 0.1);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/**
+ * A pair of glowing boot-print decals for cinder-trail breadcrumbs, oriented along `angleRad`
+ * (0 points toward -Z / North). Falls back to two small ellipses when canvas is unavailable.
+ */
+export function footprintDecal(colorHex: number | THREE.Color, opacity = 0.6, angleRad = 0, mirror = false): THREE.Mesh {
+  if (footprintTex === undefined) {
+    try {
+      footprintTex = drawFootprints();
+    } catch {
+      footprintTex = null;
+    }
+  }
+  const color = colorHex instanceof THREE.Color ? colorHex.clone() : new THREE.Color(colorHex);
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    map: footprintTex ?? undefined,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: footprintTex ? opacity : opacity * 0.45,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), mat);
+  mesh.rotation.order = 'YXZ';
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.rotation.y = angleRad;
+  if (mirror) mesh.scale.x = -1;
+  return mesh;
 }

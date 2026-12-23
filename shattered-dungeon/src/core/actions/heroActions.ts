@@ -1,3 +1,4 @@
+import { setFloorMapNote } from '../exploration';
 import { boonRing, getBoon } from '../boons';
 import { resolveHeroAttack } from '../combat';
 import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, ownTalent, talentRank, UNIVERSAL_TALENTS } from '../content';
@@ -5,7 +6,9 @@ import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
 import { chebyshev, getTile, isSolid } from '../fov';
 import { diagonalBlocked } from '../pathfinding';
-import type { SeededRNG } from '../rng';
+import { ECONOMY, tidyPrice } from '../economy';
+import { merchantOf } from '../merchantStock';
+import { hashSeed, SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
 import { canTake, CLASS_PATHS, KEYSTONES, pendingKeystoneLevel } from '../talentPaths';
@@ -148,28 +151,63 @@ export function closableDoors(floor: DungeonFloor, x0: number, y0: number, block
   return out;
 }
 
+const CACHE_NOTE = 'Cache: ';
+
+/** Take a stack out of the hands (already out of the pack) and leave it on the hero's tile. */
+export function layDown(floor: DungeonFloor, hero: Hero, item: Item, cache: boolean, name: string): void {
+  floor.groundItems.push(cache ? { x: hero.x, y: hero.y, item, cached: true } : { x: hero.x, y: hero.y, item });
+  hero.quickslots = hero.quickslots.map((q) => (q === item.id ? null : q)); // no slot pinned to a dropped item
+  if (cache) setFloorMapNote(floor, hero.x, hero.y, `${CACHE_NOTE}${name}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`);
+}
+
+/** A cache taken back comes off the map, unless something else is still in it. */
+export function clearCacheNote(floor: DungeonFloor, gi: { x: number; y: number; cached?: boolean }): void {
+  if (!gi.cached || floor.groundItems.some((g) => g.cached && g.x === gi.x && g.y === gi.y)) return;
+  floor.mapNotes = floor.mapNotes?.filter((n) => n.x !== gi.x || n.y !== gi.y || !n.label.startsWith(CACHE_NOTE));
+}
+
+/** #2599: orthogonal shut (or ajar) doors beside a hero: the ones whose gap they can stand square to. */
+export function doorsToCrack(floor: DungeonFloor, x0: number, y0: number): { x: number; y: number }[] {
+  return [[0, -1], [1, 0], [0, 1], [-1, 0]]
+    .map(([dx, dy]) => ({ x: x0 + dx, y: y0 + dy }))
+    .filter((d) => getTile(floor, d.x, d.y)?.type === TileType.DoorClosed);
+}
+
+/** Ease a shut door ajar or push an ajar one to. Quiet: it only carries a tile. */
+export function crackDoor(floor: DungeonFloor, hero: { x: number; y: number }, x: number, y: number, events: EventBus, log: (rest: string) => void): boolean {
+  if (!doorsToCrack(floor, hero.x, hero.y).some((d) => d.x === x && d.y === y)) return false;
+  const cell = getTile(floor, x, y)!;
+  cell.ajar = cell.ajar ? undefined : true;
+  events.emit({ type: 'door_toggled', x, y, open: Boolean(cell.ajar) });
+  log(cell.ajar ? 'ease the door ajar: shots pass the gap, and little else shows.' : 'push the door to.');
+  return true;
+}
+
 export function shutDoors(floor: DungeonFloor, doors: { x: number; y: number }[], events: EventBus): void {
   for (const d of doors) {
-    getTile(floor, d.x, d.y)!.type = TileType.DoorClosed;
+    const cell = getTile(floor, d.x, d.y)!;
+    cell.type = TileType.DoorClosed;
+    cell.ajar = undefined;
     events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: false });
   }
 }
 
-/** One haggle per shop: 55% for 20% off everything, otherwise +10%. Null when there's nothing to haggle over. */
-export function haggle(floor: DungeonFloor, rng: SeededRNG, log: Log): 'success' | 'fail' | null {
-  if (floor.shopItems.length === 0 || floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
-  if (rng.chance(0.55)) {
-    floor.shopHaggled = 'success';
-    for (const si of floor.shopItems) {
-      si.originalPrice = si.originalPrice ?? si.price;
-      si.price = Math.max(10, Math.round(si.price * 0.8));
-    }
-    log('🎲 Haggle succeeded! The merchant grins and takes 20% off all items!', 'positive');
-  } else {
-    floor.shopHaggled = 'fail';
-    for (const si of floor.shopItems) si.price = Math.round(si.price * 1.1);
-    log('🎲 Haggle failed! The merchant scowls and raises prices by 10%.', 'danger');
+/**
+ * One haggle per shop, over wares and services alike. The merchant's temper is set by the floor's seed, so trying
+ * again from an older save changes nothing. Null when there's nothing to haggle over.
+ */
+export function haggle(floor: DungeonFloor, log: Log): 'success' | 'fail' | null {
+  const m = merchantOf(floor);
+  if (m.closed || (floor.shopItems.length === 0 && !m.slots.length) || floor.shopHaggled === 'success' || floor.shopHaggled === 'fail') return null;
+  const b = ECONOMY.buy;
+  const won = new SeededRNG(hashSeed(`${floor.seed}|merchant|haggle|${floor.depth}`)).chance(b.haggleChance);
+  floor.shopHaggled = won ? 'success' : 'fail';
+  for (const si of floor.shopItems) {
+    if (won) si.originalPrice = si.originalPrice ?? si.price;
+    si.price = tidyPrice(si.price * (won ? b.haggleWin : b.haggleLose));
   }
+  if (won) log(`🎲 Haggle succeeded! The merchant grins and takes ${Math.round((1 - b.haggleWin) * 100)}% off everything.`, 'positive');
+  else log(`🎲 Haggle failed! The merchant scowls and raises prices by ${Math.round((b.haggleLose - 1) * 100)}%.`, 'danger');
   return floor.shopHaggled;
 }
 

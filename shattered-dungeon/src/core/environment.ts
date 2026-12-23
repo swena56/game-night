@@ -4,7 +4,7 @@ import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { getArmorTrait } from './content';
-import { combustGas, flashDamage, freezeWater } from './elements';
+import { combustGas, flashDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS } from './elements';
 
 export interface EnvDamageCallback {
   damageHero: (amount: number, source: string) => void;
@@ -26,6 +26,7 @@ export function tickEnvironment(
 ): { x: number; y: number }[] {
   const { width, height, tiles } = floor;
   const newFires: number[] = [];
+  const newSteam: number[] = [];
   const nextToxic = new Float32Array(tiles.length);
 
   for (let y = 0; y < height; y++) {
@@ -33,24 +34,45 @@ export function tickEnvironment(
       const idx = y * width + x;
       const cell = tiles[idx];
 
+      // Steam / mist cloud decay
+      if ((cell.steam ?? 0) > 0) {
+        cell.steam = cell.steam! - 1;
+        if (cell.steam <= 0) delete cell.steam;
+      }
+
+      if ((cell.ward ?? 0) > 0 && --cell.ward! <= 0) delete cell.ward;
+
+      // Oil slick decay
+      if ((cell.oil ?? 0) > 0) {
+        cell.oil = cell.oil! - 1;
+        if (cell.oil <= 0) delete cell.oil;
+      }
+
       // Fire simulation
       if (cell.fire > 0) {
+        if (cell.bonePile) cell.bonePile = undefined;
         if (cell.type === TileType.Water) {
           cell.fire = 0;
+          newSteam.push(idx);
         } else {
-          // Spread to adjacent flammable tiles
+          // Spread to adjacent flammable tiles, or raise steam if fire borders water
           for (const d of DIRS_4) {
             const nx = x + d.dx;
             const ny = y + d.dy;
             if (!inBounds(floor, nx, ny)) continue;
             const nIdx = ny * width + nx;
             const nCell = tiles[nIdx];
+            if (nCell.type === TileType.Water) {
+              newSteam.push(nIdx);
+              continue;
+            }
             const flammable =
               nCell.type === TileType.HighGrass ||
               nCell.type === TileType.Grass ||
               nCell.type === TileType.DoorClosed ||
               nCell.type === TileType.DoorOpen ||
-              nCell.type === TileType.Barricade;
+              nCell.type === TileType.Barricade ||
+              nCell.type === TileType.Crate;
             if (flammable && nCell.fire === 0 && rng.chance(0.55)) {
               newFires.push(nIdx);
             }
@@ -61,12 +83,30 @@ export function tickEnvironment(
             if (
               cell.type === TileType.HighGrass ||
               cell.type === TileType.Grass ||
-              cell.type === TileType.Barricade
+              cell.type === TileType.Barricade ||
+              cell.type === TileType.Crate
             ) {
+              if (cell.type === TileType.Crate && floor.mimicDisguises?.length) {
+                const mIdx = floor.mimicDisguises.findIndex((m) => m.x === x && m.y === y);
+                if (mIdx !== -1) floor.mimicDisguises.splice(mIdx, 1);
+              }
               cell.type = TileType.Embers;
             } else if (cell.type === TileType.DoorClosed || cell.type === TileType.DoorOpen) {
               cell.type = TileType.Embers;
             }
+          }
+        }
+      }
+
+      // Lava meeting adjacent water raises steam
+      if (cell.type === TileType.Lava) {
+        for (const d of DIRS_4) {
+          const nx = x + d.dx;
+          const ny = y + d.dy;
+          if (!inBounds(floor, nx, ny)) continue;
+          const nIdx = ny * width + nx;
+          if (tiles[nIdx].type === TileType.Water) {
+            newSteam.push(nIdx);
           }
         }
       }
@@ -93,6 +133,11 @@ export function tickEnvironment(
   for (const idx of newFires) {
     tiles[idx].fire = Math.max(tiles[idx].fire, 3);
   }
+  for (const idx of newSteam) {
+    const sx = idx % width;
+    const sy = (idx - sx) / width;
+    spawnSteam(floor, sx, sy, STEAM_TURNS);
+  }
   for (let i = 0; i < tiles.length; i++) {
     tiles[i].toxicGas = nextToxic[i] > 0.35 ? Math.min(10, nextToxic[i]) : 0;
   }
@@ -109,12 +154,28 @@ export function tickEnvironment(
     }
   }
 
-  // Apply tile hazards to Hero (Fire, Lava, Toxic Gas)
+  // Element reactions: fire or lava touching an oil slick ignites the whole slick into a blaze
+  const oilIgnited = igniteOil(floor, events);
+  if (oilIgnited.length) {
+    const burst = Math.max(2, Math.round(2 + floor.depth * 0.25));
+    const onOilFire = (x: number, y: number) => oilIgnited.some((p) => p.x === x && p.y === y);
+    cb.addLog('🔥 The oil slick ignites in a spreading blaze!', 'danger');
+    if (onOilFire(hero.x, hero.y) && hero.hp > 0) cb.damageHero(burst, 'oil blaze');
+    for (const e of [...floor.enemies]) {
+      if (e.hp > 0 && onOilFire(e.x, e.y)) cb.damageEnemy(e, burst, 'oil blaze');
+    }
+  }
+
+  // Apply tile hazards to Hero (Fire, Lava, Toxic Gas, Oil)
   const heroCell = getTile(floor, hero.x, hero.y);
   if (heroCell) {
     const hasBrimstone = hero.equipment.armor?.glyph === 'brimstone';
     const fireproof = getArmorTrait(hero.equipment.armor) === 'fireproof'; // #2585 item 7
     const isLev = hasStatus(hero.statuses, 'levitation');
+    if ((heroCell.oil ?? 0) > 0 && !isLev && !hasStatus(hero.statuses, 'slow')) {
+      applyStatus(hero.statuses, 'slow', 2, 1, 'oil slick');
+      events.emit({ type: 'status_applied', targetId: hero.id, kind: 'slow', x: hero.x, y: hero.y });
+    }
     if (heroCell.fire > 0) {
       if (hasBrimstone) {
         hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 1);
@@ -143,6 +204,9 @@ export function tickEnvironment(
     if (!cell) continue;
     if (cell.fire > 0) {
       applyStatus(enemy.statuses, 'burning', 4, 2, 'fire');
+    }
+    if ((cell.oil ?? 0) > 0 && !hasStatus(enemy.statuses, 'levitation') && !hasStatus(enemy.statuses, 'slow')) {
+      applyStatus(enemy.statuses, 'slow', 2, 1, 'oil slick');
     }
     if (cell.type === TileType.Lava && enemy.kind !== 'burning_fist' && enemy.kind !== 'vaelor') {
       cb.damageEnemy(enemy, Math.max(2, Math.round(floor.depth * 0.25)), 'molten lava');
@@ -224,11 +288,18 @@ export function triggerTrap(
 export function igniteArea(floor: DungeonFloor, cx: number, cy: number, radius: number): void {
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
-      const cell = getTile(floor, cx + dx, cy + dy);
-      if (!cell || cell.type === TileType.Wall || cell.type === TileType.Void || cell.type === TileType.Water) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      const cell = getTile(floor, nx, ny);
+      if (!cell || cell.type === TileType.Wall || cell.type === TileType.Void) {
+        continue;
+      }
+      if (cell.type === TileType.Water) {
+        spawnSteam(floor, nx, ny, STEAM_TURNS);
         continue;
       }
       cell.fire = Math.max(cell.fire, 4);
+      if (cell.bonePile) cell.bonePile = undefined;
     }
   }
 }

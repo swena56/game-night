@@ -2,9 +2,10 @@
  * Pickup juice (polish plan phase 3): a small glowing token flies from where an item was picked up to the Bag button,
  * which gives a little bump when it lands. Pure DOM + Web Animations, nothing to clean up afterwards.
  */
-export function flyToBag(from: { x: number; y: number } | null, color = '#facc15'): void {
+export function flyToBag(from: { x: number; y: number } | null, color = '#facc15', target = '[data-spd-bag]'): void {
   if (!from || typeof document === 'undefined') return;
-  const bag = document.querySelector<HTMLElement>('[data-spd-bag]');
+  // the purse has one home on phones and another on wide screens: fly to the one on show
+  const bag = [...document.querySelectorAll<HTMLElement>(target)].find((el) => el.getBoundingClientRect().width > 0);
   if (!bag) return;
   const r = bag.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return;
@@ -35,4 +36,10 @@ export function flyToBag(from: { x: number; y: number } | null, color = '#facc15
   };
   if (anim) anim.onfinish = done;
   else window.setTimeout(done, 620);
+}
+
+/** Coins fly to the purse instead; a hoard sends a handful, one after another. */
+export function flyCoins(from: { x: number; y: number } | null, n = 1): void {
+  if (!from) return;
+  for (let i = 0; i < n; i++) window.setTimeout(() => flyToBag({ x: from.x + (i % 3) * 7 - 7, y: from.y - i * 4 }, '#f5c542', '[data-spd-gold]'), i * 70);
 }

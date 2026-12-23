@@ -42,9 +42,9 @@ const { chromium } = require('playwright-core');
       window.UI.shattered.render({ code: 'SHOP', gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'PHONE-SHOP', difficulty: 'normal', progress: {} } }, { act: async () => ({}), quiet: () => {} });
     });
     await page.waitForSelector('[data-spd-bag]', { timeout: 60000 });
-    await page.getByText('No boon', { exact: true }).click();
     await page.evaluate(() => {
       const e = window.__spdDebug.engine();
+      e.state.boonOffer = []; // skip the opening boon draft
       const ids = ['dagger', 'studded_gloves', 'rapier', 'cudgel', 'wand_lightning', 'ring_haste', 'potion_healing', 'scroll_upgrade'];
       for (let i = 0; i < 5; i++) for (const id of ids) e.debugSpawnItem(id, i);
       const f = e.getFloor();
@@ -53,15 +53,17 @@ const { chromium } = require('playwright-core');
       e.events.emit({ type: 'state_updated' });
     });
     await page.getByRole('button', { name: 'Shop', exact: true }).click();
-    await page.locator('.spd-shop-modal').getByRole('button', { name: /Sell Items/ }).click();
+    await page.locator('.spd-shop-modal').locator('[data-tab=sell]').click();
     const gold = await page.evaluate(() => window.__spdDebug.engine().state.hero.gold);
-    await page.locator('.spd-shop-modal button').filter({ hasText: 'Sell ·' }).first().click();
+    await page.locator('.spd-shop-modal .spd-sell-one:enabled').first().click();
     assert.ok(await page.evaluate((old) => window.__spdDebug.engine().state.hero.gold > old, gold), 'selling must award gold');
+    // the forged shop gets its merchant, and so its stalls, when it first opens: let them be built before measuring
+    await page.waitForTimeout(1500);
     const before = await page.evaluate(() => ({ ...window.__spdDebug.renderer().renderer.info.memory }));
     for (let i = 0; i < 12; i++) {
-      await page.locator('.spd-shop-modal').getByRole('button', { name: /Buy \(/ }).click();
-      await page.locator('.spd-shop-modal').getByRole('button', { name: /Sell Items/ }).click();
-      await page.locator('.spd-shop-modal button').filter({ hasText: 'Sell ·' }).first().click();
+      await page.locator('.spd-shop-modal').locator('[data-tab=wares]').click();
+      await page.locator('.spd-shop-modal').locator('[data-tab=sell]').click();
+      await page.locator('.spd-shop-modal .spd-sell-one:enabled').first().click();
     }
     const after = await page.evaluate(() => ({ ...window.__spdDebug.renderer().renderer.info.memory }));
     assert.ok(after.textures <= before.textures + 4 && after.geometries <= before.geometries + 20,

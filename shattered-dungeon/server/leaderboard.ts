@@ -20,7 +20,7 @@ export class LeaderboardStore {
   }
 
   get(board: string): RankedEntry[] {
-    if (!/^(daily:\d{4}-\d{2}-\d{2}|weekly:\d{4}-W\d{2})$/.test(board)) return [];
+    if (!/^(daily:\d{4}-\d{2}-\d{2}|weekly:\d{4}-W\d{2})(:[a-z_]+)?$/.test(board)) return [];
     let b = this.boards.get(board);
     if (!b) {
       try {

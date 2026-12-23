@@ -123,7 +123,7 @@ export function rankedConfigProblem(cfg: GameConfig): string | null {
   return null;
 }
 
-/** The only config a board replays with: built from the seed and class alone. */
+/** The only config a board replays with: built from the seed, and class alone. */
 export function canonicalRankedConfig(seed: string, heroClass: HeroClass): GameConfig {
   return { seed, heroClass, difficulty: 'normal', maxDepth: 25, unlockedBoons: [], unlockedRelics: [], unlockedEncounters: [], unlockedKits: [], altKit: false } as GameConfig;
 }

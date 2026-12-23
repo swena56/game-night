@@ -10,6 +10,7 @@
  * the same; competitive matches never offer relics.
  */
 import { hashSeed, SeededRNG } from './rng';
+import type { HeroClass } from './types';
 
 export interface RelicDef {
   id: string;
@@ -19,6 +20,8 @@ export interface RelicDef {
   down: string;
   /** Only in the pool once unlocked at the Hearth (phase 4). */
   locked?: boolean;
+  /** #41: Cross-class synergy relic bridging two archetypes. */
+  synergy?: [HeroClass, HeroClass];
 }
 
 export const RELIC_DEFS: readonly RelicDef[] = [
@@ -38,10 +41,16 @@ export const RELIC_DEFS: readonly RelicDef[] = [
   { id: 'warden_key', name: "Warden's Key", icon: '🗝️', up: '+1 armor.', down: 'You deal 10% less damage.', locked: true },
   { id: 'hunters_eye', name: "Stalker's Eye", icon: '👁️', up: 'You hit 15% more often.', down: 'You dodge 10% less.', locked: true },
   { id: 'ember_lung', name: 'Ember Lung', icon: '🫁', up: 'Your torch burns 40% less oil.', down: 'You take 15% more damage.', locked: true },
+  // #41 Cross-class synergy relics
+  { id: 'aegis_conduit', name: 'Aegis Conduit', icon: '💠', synergy: ['warrior', 'mage'], up: 'Excess shield beyond max converts into +1 Wand/Spell power per 3 excess (up to +5) for your next zap.', down: 'Your wands and spells recharge 20% slower.' },
+  { id: 'gale_fletching', name: 'Gale Fletching', icon: '🪶', synergy: ['huntress', 'rogue'], up: 'Ranged and surprise crits restore 1 Smokeweave Mantle charge and grant 2 turns of Haste.', down: '-1 armor.' },
+  { id: 'blood_canticle', name: 'Blood Canticle', icon: '🩸', synergy: ['warrior', 'cleric'], up: 'Healing above max HP converts 50% of overflow into shielding (up to 10).', down: 'Healing potions restore 15% less HP.' },
+  { id: 'arcane_duel', name: 'Runed Rapier-Knot', icon: '⚡', synergy: ['duelist', 'mage'], up: 'Expending a Weapon Art grants +25% wand/staff damage for 4 turns; wand zaps restore 1 weapon charge (6t cd).', down: 'You take 10% more damage while at 0 weapon charges.' },
+  { id: 'shadow_warden', name: 'Vigilant Shroud', icon: '🌘', synergy: ['rogue', 'cleric'], up: 'While Doused or Invisible, radiant bolts and surprise strikes deal +20% damage and inflict Vulnerable (2t).', down: 'Your torch burns 20% more oil.' },
 ];
 
 /** What a bot takes from an offer: sturdy, always-on relics first; ones that need a playstyle last. */
-const BOT_RELIC_ORDER = ['heavy_heart', 'warden_key', 'hunters_eye', 'ember_lung', 'cinder_heart', 'thorned_vow', 'bloodied_crown', 'iron_boot', 'opening_gambit', 'glass_lantern', 'anchor_stone', 'quicksilver', 'ember_tongue', 'grave_salt', 'moth_wing'];
+const BOT_RELIC_ORDER = ['heavy_heart', 'warden_key', 'hunters_eye', 'ember_lung', 'cinder_heart', 'thorned_vow', 'bloodied_crown', 'iron_boot', 'opening_gambit', 'glass_lantern', 'anchor_stone', 'quicksilver', 'ember_tongue', 'grave_salt', 'moth_wing', 'aegis_conduit', 'blood_canticle', 'gale_fletching', 'arcane_duel', 'shadow_warden'];
 export function botRelicPick(offer: readonly string[]): string | undefined {
   return [...offer].sort((a, b) => (BOT_RELIC_ORDER.indexOf(a) + 99) % 99 - (BOT_RELIC_ORDER.indexOf(b) + 99) % 99)[0];
 }
@@ -66,7 +75,7 @@ export function hasRelic(hero: { runRelics?: string[] } | null | undefined, id: 
  * Three relics on offer, from the run seed and the floor, never ones the hero holds. `pool` lets unlocks (phase 4)
  * add relics; daily and shared runs pass the base pool so everyone sees the same three.
  */
-export function rollRelicOffer(seed: string, depth: number, held: readonly string[] = [], pool: readonly RelicDef[] = RELIC_DEFS): string[] {
+export function rollRelicOffer(seed: string, depth: number, held: readonly string[] = [], pool: readonly RelicDef[] = relicPool()): string[] {
   const rng = new SeededRNG((hashSeed(seed) ^ hashSeed(`relic-${depth}`)) >>> 0);
   return rng.shuffle(pool.map((r) => r.id).filter((id) => !held.includes(id))).slice(0, 3);
 }
@@ -75,7 +84,7 @@ export function rollRelicOffer(seed: string, depth: number, held: readonly strin
  * Take a relic. When every slot is full, `replace` names the relic to give up (the first is replaced if omitted).
  * Returns the relic given up, if any.
  */
-export function takeRelic(hero: { runRelics?: string[]; level?: number; maxHp: number; hp: number }, id: string, replace?: string): string | null {
+export function takeRelic(hero: { runRelics?: string[]; level?: number; maxHp: number; hp: number; shield?: number }, id: string, replace?: string): string | null {
   if (!RELIC_BY_ID.has(id)) return null;
   const relics = hero.runRelics ?? (hero.runRelics = []);
   if (relics.includes(id)) return null;
@@ -104,7 +113,12 @@ type R = { runRelics?: string[] };
 
 /** Multiplier on torch oil burn. */
 export function relicBurnMult(hero: R): number {
-  return (hasRelic(hero, 'quicksilver') ? 1.4 : 1) * (hasRelic(hero, 'ember_tongue') ? 1.25 : 1) * (hasRelic(hero, 'ember_lung') ? 0.6 : 1);
+  return (
+    (hasRelic(hero, 'quicksilver') ? 1.4 : 1) *
+    (hasRelic(hero, 'ember_tongue') ? 1.25 : 1) *
+    (hasRelic(hero, 'ember_lung') ? 0.6 : 1) *
+    (hasRelic(hero, 'shadow_warden') ? 1.2 : 1)
+  );
 }
 
 /** Lowest the torch can burn to (Cinder Heart keeps 1 oil, so it never gutters). */
@@ -115,6 +129,14 @@ export function relicFuelFloor(hero: R): number {
 /** Multiplier on healing from food and potions. */
 export function relicHealMult(hero: R): number {
   return hasRelic(hero, 'thorned_vow') ? 0.75 : 1;
+}
+
+/** Multiplier on Potion of Healing restoration (Cinder Heart, Blood Canticle). */
+export function relicPotionHealMult(hero: R): number {
+  return (
+    (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) *
+    (hasRelic(hero, 'blood_canticle') ? 0.85 : 1)
+  );
 }
 
 /** Multiplier on natural regeneration's interval (higher is slower). */
@@ -128,18 +150,77 @@ export function relicSpeedMult(hero: R): number {
 }
 
 /** Damage multiplier on the hero's blows. `firstHit`: the hero has not hit this foe before. */
-export function relicDamageMult(hero: R & { hp: number; maxHp: number }, stance: string, firstHit: boolean): number {
+export function relicDamageMult(
+  hero: R & { hp: number; maxHp: number; statuses?: { kind: string }[] },
+  stance: string,
+  firstHit: boolean
+): number {
   let m = 1;
   if (hasRelic(hero, 'glass_lantern') && stance === 'bright') m *= 1.2;
   if (hasRelic(hero, 'bloodied_crown') && hero.hp < hero.maxHp * 0.5) m *= 1.25;
   if (hasRelic(hero, 'opening_gambit')) m *= firstHit ? 1.6 : 0.9;
   if (hasRelic(hero, 'warden_key')) m *= 0.9;
+  const hidden = stance === 'doused' || Boolean(hero.statuses?.some((s) => s.kind === 'invisibility'));
+  if (hasRelic(hero, 'shadow_warden') && hidden && firstHit) m *= 1.2;
   return m;
 }
 
+/** What a bolt is thrown from: relics that speak of wands leave the bow alone, radiant ones only touch the Psalter. */
+export type BoltKind = 'wand' | 'tome' | 'bow';
+
+type Caster = R & { arcaneDuelTurns?: number; statuses?: { kind: string }[] };
+
+function unseen(hero: Caster, stance: string): boolean {
+  return stance === 'doused' || Boolean(hero.statuses?.some((s) => s.kind === 'invisibility'));
+}
+
+/** Multiplier on bolt damage from cross-class relics. Ask before the zap ends invisibility. */
+export function relicSpellDamageMult(hero: Caster, stance: string, kind: BoltKind = 'wand'): number {
+  let m = 1;
+  if (kind === 'wand' && hasRelic(hero, 'arcane_duel') && (hero.arcaneDuelTurns ?? 0) > 0) m *= 1.25;
+  if (kind === 'tome' && relicRadiantAmbush(hero, stance)) m *= 1.2;
+  return m;
+}
+
+/** Vigilant Shroud: a radiant bolt from the dark also leaves its target Vulnerable. */
+export function relicRadiantAmbush(hero: Caster, stance: string): boolean {
+  return hasRelic(hero, 'shadow_warden') && unseen(hero, stance);
+}
+
+/** Aegis Conduit: spend shield held beyond the maximum, 3 points for +1 on this zap's damage, up to +5. */
+export function spendExcessShield(hero: R & { shield: number; maxShield: number }): number {
+  if (!hasRelic(hero, 'aegis_conduit')) return 0;
+  const power = Math.min(5, Math.floor(Math.max(0, hero.shield - hero.maxShield) / 3));
+  hero.shield -= power * 3;
+  return power;
+}
+
+/** Runed Rapier-Knot: a weapon art charges the next 4 turns' zaps (5, as the art's own turn is the first to pass). */
+export function relicArtUsed(hero: R & { arcaneDuelTurns?: number }): void {
+  if (hasRelic(hero, 'arcane_duel')) hero.arcaneDuelTurns = 5;
+}
+
+/** Runed Rapier-Knot: a wand zap gives back 1 weapon charge, at most once in 6 turns. True when it did. */
+export function relicZapCharge(hero: R & { weaponCharges: number; maxWeaponCharges: number; arcaneDuelChargeAt?: number }, turn: number): boolean {
+  if (!hasRelic(hero, 'arcane_duel') || hero.weaponCharges >= hero.maxWeaponCharges) return false;
+  if (hero.arcaneDuelChargeAt !== undefined && turn - hero.arcaneDuelChargeAt < 6) return false;
+  hero.weaponCharges += 1;
+  hero.arcaneDuelChargeAt = turn;
+  return true;
+}
+
+/** Once a turn for each hero: relic timers run down. */
+export function tickRelics(hero: R & { arcaneDuelTurns?: number }): void {
+  if (hero.arcaneDuelTurns) hero.arcaneDuelTurns -= 1;
+}
+
 /** Multiplier on damage the hero takes. */
-export function relicTakenMult(hero: R, stance: string): number {
-  return (hasRelic(hero, 'moth_wing') && stance === 'bright' ? 1.2 : 1) * (hasRelic(hero, 'ember_lung') ? 1.15 : 1);
+export function relicTakenMult(hero: R & { weaponCharges?: number }, stance: string): number {
+  return (
+    (hasRelic(hero, 'moth_wing') && stance === 'bright' ? 1.2 : 1) *
+    (hasRelic(hero, 'ember_lung') ? 1.15 : 1) *
+    (hasRelic(hero, 'arcane_duel') && (hero.weaponCharges ?? 1) <= 0 ? 1.1 : 1)
+  );
 }
 
 /** Multiplier on the hero's dodge (defense). */
@@ -154,7 +235,22 @@ export function relicAccuracyMult(hero: R): number {
 
 /** Extra armor (added to both ends of the armor roll). */
 export function relicArmor(hero: R): number {
-  return (hasRelic(hero, 'heavy_heart') ? 1 : 0) + (hasRelic(hero, 'warden_key') ? 1 : 0);
+  return (
+    (hasRelic(hero, 'heavy_heart') ? 1 : 0) +
+    (hasRelic(hero, 'warden_key') ? 1 : 0) -
+    (hasRelic(hero, 'gale_fletching') ? 1 : 0)
+  );
+}
+
+/** Wand recharge rate multiplier (Aegis Conduit slows recharge by 20%). */
+export function relicWandRechargeMult(hero: R): number {
+  return hasRelic(hero, 'aegis_conduit') ? 0.8 : 1;
+}
+
+/** Shielding gained from overflow healing via Blood Canticle (50% of overflow, up to 10). */
+export function relicOverflowShield(hero: R, overflowHp: number): number {
+  if (!hasRelic(hero, 'blood_canticle') || overflowHp <= 0) return 0;
+  return Math.min(10, Math.max(1, Math.round(overflowHp * 0.5)));
 }
 
 /** Can things throw, pull or root this hero? */

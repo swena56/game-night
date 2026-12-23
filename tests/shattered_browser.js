@@ -103,14 +103,15 @@ function startStaticServer() {
       await page.click('[data-testid="boon-draft"] .sanctuary-link'); // Skip introduction
       await page.click('[data-testid="boon-draft"] button.sanctuary-link:has-text("Descend without an offering")');
       await page.waitForSelector('[data-testid="boon-draft"]', { state: 'detached', timeout: 8000 });
-      const descent = await page.$('.descent-skip');
-      if (descent) await descent.click();
-      await page.waitForSelector('.descent', { state: 'detached', timeout: 8000 }).catch(() => {});
+      // The transition can finish on its own while Playwright waits for a click target to settle.
+      await page.evaluate(() => document.querySelector('.descent-skip')?.click());
+      await page.waitForSelector('.descent', { state: 'detached', timeout: 8000 });
     }
     await page.keyboard.press('Escape'); // Dismiss the first-run tip.
 
     const floorText = await page.textContent('.spd-floor-badge');
-    assert.ok(floorText && floorText.includes('Sunken Cisterns · Floor 1/25'), `Expected Floor 1/25 badge, got: ${floorText}`);
+    assert.ok(floorText && /Sunken Cisterns · Floor 1/.test(floorText), `Expected Floor 1 badge, got: ${floorText}`);
+    assert.ok(!floorText.includes('/'), `The badge must not give away the last floor: ${floorText}`);
 
     // Wait 1 turn via Space key and verify turn counter increments
     await page.keyboard.press('Space');
@@ -234,11 +235,46 @@ function startStaticServer() {
       for (const [name, box] of [['modal', layout.modal], ['last item', layout.last]]) {
         assert.ok(box.left >= -1 && box.top >= -1 && box.right <= width + 1 && box.bottom <= height + 1,
           `${name} escapes ${width}x${height}: ${JSON.stringify(box)}`);
-      }      await spdShot(page, `solo-bag-${width}x${height}`);
+      }
+      await spdShot(page, `solo-bag-${width}x${height}`);
     }
 
-    // Close modal & unmount cleanly
+    // An inscription can be read on a phone and reopened with a movement key without spending a second turn.
     await page.keyboard.press('Escape');
+    await page.locator('.spd-inv-modal').waitFor({ state: 'hidden', timeout: 5000 });
+    await page.setViewportSize({ width: 320, height: 568 });
+    const inscription = await page.evaluate(() => {
+      const engine = window.__spdDebug.engine();
+      engine.debugClearEnemies();
+      const mark = engine.getFloor().inscription;
+      if (!mark) throw new Error('Expected a wall inscription on E2E-SEED-1');
+      Object.assign(engine.state.hero, { x: mark.fx, y: mark.fy });
+      engine.recomputeFOV();
+      engine.events.emit({ type: 'state_updated' });
+      return { key: mark.fx === mark.x ? 'ArrowUp' : 'ArrowLeft', entry: mark.entry };
+    });
+    await page.getByTestId('read-inscription').click();
+    const reader = page.getByTestId('inscription-reader');
+    await reader.waitFor();
+    const clue = await reader.locator('.spd-inscription-clue').innerText();
+    assert.match(clue, /steps .*Search/);
+    const turn = await page.evaluate(() => window.__spdDebug.engine().state.turn);
+    await reader.getByText('Continue').click();
+    await page.keyboard.press(inscription.key);
+    await reader.waitFor();
+    assert.equal(await page.evaluate(() => window.__spdDebug.engine().state.turn), turn);
+    await reader.getByText('Open Codex').click();
+    const records = page.getByTestId('codex-inscriptions');
+    await records.waitFor();
+    assert.equal(await records.locator(`[data-entry="${inscription.entry}"]`).count(), 1);
+    assert.equal(await records.locator('.spd-inscription-clue').innerText(), clue);
+    const tabs = await page.locator('.spd-journal-tabs button').evaluateAll((buttons) =>
+      buttons.map((b) => ({ top: b.offsetTop, height: b.offsetHeight, overflow: b.scrollWidth > b.offsetWidth + 1 })));
+    assert.equal(new Set(tabs.map((b) => b.top)).size, 2);
+    assert.ok(tabs.every((b) => b.height >= 44 && !b.overflow));
+    await spdShot(page, 'inscription-codex-320x568');
+    await page.keyboard.press('Escape');
+    await records.waitFor({ state: 'hidden' });
     await page.evaluate(() => window.UI.shattered.unmount());
 
     assert.deepEqual(errors, [], `Browser errors encountered: ${errors.join('; ')}`);

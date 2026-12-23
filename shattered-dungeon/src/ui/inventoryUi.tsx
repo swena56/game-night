@@ -1,3 +1,4 @@
+import type { GameEngine } from '../core/engine';
 /**
  * Inventory overhaul UI pieces shared by the backpack and the merchant: rarity and verdict tags (each readable
  * without colour: a shape glyph and a word), the comparison table, the auto-salvage rules panel, and the view memory
@@ -6,7 +7,8 @@
 import React from 'react';
 import { AFFIX_BY_ID, hasRarity, itemRarity, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import { VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
-import { DEFAULT_AUTO_SALVAGE, type AutoSalvageRules } from '../core/inventoryRules';
+import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, HOLD_KINDS, type AutoPickupConfig, type AutoSalvageRules } from '../core/inventoryRules';
+import { RUNE_DEFS } from '../core/runes';
 import type { Item } from '../core/types';
 
 export type InvCategory = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
@@ -36,7 +38,7 @@ function loadPrefs(): Partial<InvMemory> {
     return {
       view: p.view === 'list' ? 'list' : 'grid',
       sort: (['category', 'rarity', 'value', 'useful', 'strength', 'newest', 'name'] as const).includes(p.sort as InvSort) ? p.sort : 'category',
-      equipOpen: p.equipOpen !== false,
+      equipOpen: p.equipOpen === true,
     };
   } catch {
     return {};
@@ -51,7 +53,7 @@ export const invMemory: InvMemory = {
   sort: 'category',
   view: 'grid',
   search: '',
-  equipOpen: true,
+  equipOpen: false,
   scrollTop: 0,
   selectedId: null,
   ...loadPrefs(),
@@ -134,7 +136,8 @@ export const ComparisonTable: React.FC<{ ev: ItemEvaluation; wornName?: string }
 /** The item's rolled properties, or a hint of how many are hidden. */
 export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, known }) => {
   const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter(Boolean);
-  if (!affixes.length) return null;
+  const runeDef = item.socketedRune ? RUNE_DEFS[item.socketedRune] : null;
+  if (!affixes.length && !runeDef) return null;
   if (!known) {
     return (
       <div className="spd-affix-list spd-affix-hidden">
@@ -144,6 +147,12 @@ export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, know
   }
   return (
     <ul className="spd-affix-list">
+      {runeDef && (
+        <li className="spd-affix spd-affix-notable" style={{ color: runeDef.color }}>
+          <span aria-hidden="true">🔮</span> <b>{runeDef.name}</b>:{' '}
+          {item.category === 'armor' ? runeDef.armorDesc : runeDef.weaponDesc}
+        </li>
+      )}
       {affixes.map((a) => (
         <li key={a!.id} className={`spd-affix spd-affix-${a!.tier}`}>
           <span aria-hidden="true">{a!.icon}</span> <b>{a!.name}</b>
@@ -159,7 +168,7 @@ export const AutoSalvagePanel: React.FC<{ rules: AutoSalvageRules | undefined; o
   const set = (patch: Partial<AutoSalvageRules>) => onChange({ ...r, ...patch });
   return (
     <fieldset className="spd-autosalvage">
-      <legend>Auto-salvage pickups</legend>
+      <legend>Auto-salvage and kept slot</legend>
       <label className="spd-check">
         <input type="checkbox" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> On
       </label>
@@ -177,9 +186,77 @@ export const AutoSalvagePanel: React.FC<{ rules: AutoSalvageRules | undefined; o
       <label className="spd-check">
         <input type="checkbox" checked={r.inferior} disabled={!r.enabled} onChange={(e) => set({ inferior: e.target.checked })} /> Weaker gear
       </label>
+      <label className="spd-inline-field">
+        Keep a slot free for
+        <select value={r.hold ?? ''} onChange={(e) => set({ hold: (e.target.value || undefined) as AutoSalvageRules['hold'] })}>
+          <option value="">Nothing</option>
+          {Object.entries(HOLD_KINDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
       <p className="spd-hint-line">
         Only suggested junk is broken down, for 40% of its sale price. Locked, favourite, unidentified-but-promising and possible-upgrade items are never touched.
       </p>
     </fieldset>
+  );
+};
+
+export const AutoPickupPanel: React.FC<{ rules: AutoPickupConfig | undefined; onChange: (next: AutoPickupConfig) => void }> = ({ rules, onChange }) => {
+  const r = rules ?? DEFAULT_AUTO_PICKUP;
+  const set = (patch: Partial<AutoPickupConfig>) => onChange({ ...r, ...patch });
+  return (
+    <fieldset className="spd-autosalvage">
+      <legend>Smart auto-pickup filters</legend>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.gold} onChange={(e) => set({ gold: e.target.checked })} /> Gold
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.arrows} onChange={(e) => set({ arrows: e.target.checked })} /> Arrows &amp; thrown
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.oilFlasks} onChange={(e) => set({ oilFlasks: e.target.checked })} /> Oil flasks
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.promptGearUpgrades} onChange={(e) => set({ promptGearUpgrades: e.target.checked })} /> Prompt on gear upgrades
+      </label>
+      <label className="spd-check">
+        <input type="checkbox" checked={r.promptUnreadScrolls} onChange={(e) => set({ promptUnreadScrolls: e.target.checked })} /> Prompt on unread scrolls
+      </label>
+    </fieldset>
+  );
+};
+
+export const SalvageMaterialsBar: React.FC<{ materials?: { scrap: number; arcaneDust: number } }> = ({ materials }) => {
+  const scrap = materials?.scrap ?? 0;
+  const dust = materials?.arcaneDust ?? 0;
+  return (
+    <div className="spd-stat-chip-row" style={{ display: 'flex', gap: 8, fontSize: 12 }}>
+      <span className="spd-stat-chip" title="Used at merchant anvils to reinforce gear (+1 up to +3)">🔩 Scrap: {scrap}</span>
+      <span className="spd-stat-chip" title="Used at merchant anvils to re-roll affixes on Uncommon+ gear">✨ Arcane Dust: {dust}</span>
+    </div>
+  );
+};
+
+/** #56: two weapon + ring sets, saved from what is worn now and put on with a tap (Shift+X swaps them too). */
+export const LoadoutBar: React.FC<{ engine: GameEngine; onChange: () => void }> = ({ engine, onChange }) => {
+  const h = engine.state.hero;
+  const nameOf = (id: string | null | undefined) => {
+    const item = id ? [h.equipment.weapon, h.equipment.ring, ...h.inventory].find((i) => i?.id === id) : undefined;
+    return item ? engine.getDisplayName(item) : '';
+  };
+  return (
+    <div className="spd-loadouts" role="group" aria-label="Weapon and ring sets">
+      {([0, 1] as const).map((slot) => {
+        const set = h.loadouts?.[slot];
+        const worn = Boolean(set) && set!.weaponId === (h.equipment.weapon?.id ?? null) && set!.offhandId === (h.equipment.ring?.id ?? null);
+        const names = set ? [nameOf(set.weaponId), nameOf(set.offhandId)].filter(Boolean).join(' + ') || 'Bare hands' : 'Empty';
+        return (
+          <div key={slot} className="spd-loadout">
+            <span className="spd-loadout-name"><b>Set {slot + 1}</b> {names}</span>
+            <button className="spd-btn" onClick={() => { engine.saveLoadout(slot); onChange(); }} aria-label={`Save what you wear as set ${slot + 1}`}>Save</button>
+            <button className="spd-btn" disabled={!set || worn} onClick={() => { engine.quickSwapLoadout(slot); onChange(); }} aria-label={`Wear set ${slot + 1}`}>{worn ? 'Worn' : 'Wear'}</button>
+          </div>
+        );
+      })}
+    </div>
   );
 };

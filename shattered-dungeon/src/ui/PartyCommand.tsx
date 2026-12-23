@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { iconize } from './IconText';
 import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind } from '../core/coopTypes';
+import { PING_INTENTS, VALID_PING_KINDS } from '../core/coopTypes';
 import {
   computeAwards,
   emptyContribution,
@@ -267,3 +268,15 @@ export const CoopExpeditionSummary: React.FC<{ state: CoopGameState }> = ({ stat
     </div>
   );
 };
+
+/** #88: Combat turn-timer state with gentle pulse in the final 5 seconds. */
+export function getCombatTimerState(
+  state: Pick<CoopGameState, 'turnMode' | 'combatDeadline'>,
+  now = Date.now()
+): { active: boolean; remainingSec: number; urgent: boolean } {
+  if (state.turnMode !== 'combat' || state.combatDeadline === null) {
+    return { active: false, remainingSec: 0, urgent: false };
+  }
+  const remainingSec = Math.max(0, Math.ceil((state.combatDeadline - now) / 1000));
+  return { active: true, remainingSec, urgent: remainingSec > 0 && remainingSec <= 5 };
+}

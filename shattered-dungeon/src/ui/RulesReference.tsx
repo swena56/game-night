@@ -1,26 +1,58 @@
 import React, { useState } from 'react';
-import { searchRulesReference } from './accessibility';
+import type { EnemyKind } from '../core/types';
+import { searchCodexAndRules } from './bestiaryCodex';
 
-/** Searchable help that can be opened from an active run without advancing it. */
-export function RulesReference({ onClose }: { onClose: () => void }): React.ReactElement {
+/** Searchable help & mid-run Bestiary/Mechanics Codex that can be opened without advancing a turn. */
+export function RulesReference({
+  onClose,
+  discoveredEnemies = [],
+}: {
+  onClose: () => void;
+  discoveredEnemies?: readonly EnemyKind[];
+}): React.ReactElement {
   const [query, setQuery] = useState('');
-  const entries = searchRulesReference(query);
+  const [scope, setScope] = useState<'all' | 'rules' | 'bestiary'>('all');
+  const { rules, monsters } = searchCodexAndRules(query, discoveredEnemies);
+  const showRules = scope === 'all' || scope === 'rules';
+  const showBestiary = (scope === 'all' || scope === 'bestiary') && discoveredEnemies.length > 0;
+
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <section className="spd-modal" role="dialog" aria-modal="true" aria-labelledby="spd-rules-title" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3 id="spd-rules-title">Rules reference</h3>
+          <h3 id="spd-rules-title">Mechanics Codex &amp; Bestiary</h3>
           <button className="spd-btn" onClick={onClose}>Back to pause menu</button>
         </div>
-        <label htmlFor="spd-rules-search">Search rules</label>
+        <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginBottom: 6 }} role="group" aria-label="Codex filter">
+          <button className={`spd-btn ${scope === 'all' ? 'spd-btn-accent' : ''}`} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All</button>
+          <button className={`spd-btn ${scope === 'rules' ? 'spd-btn-accent' : ''}`} aria-pressed={scope === 'rules'} onClick={() => setScope('rules')}>Rules ({rules.length})</button>
+          <button className={`spd-btn ${scope === 'bestiary' ? 'spd-btn-accent' : ''}`} aria-pressed={scope === 'bestiary'} onClick={() => setScope('bestiary')}>Bestiary ({monsters.length})</button>
+        </div>
+        <label htmlFor="spd-rules-search">Search rules or defeated monsters</label>
         <input id="spd-rules-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
         <div aria-live="polite">
-          {entries.length ? entries.map((entry) => (
+          {showRules && rules.map((entry) => (
             <article key={entry.id} className="spd-inspect-box">
               <strong>{entry.title}</strong> <span className="spd-hint-line">{entry.category}</span>
               <p>{entry.body}</p>
             </article>
-          )) : <p>No matching rules.</p>}
+          ))}
+          {showBestiary && monsters.map((m) => (
+            <article key={m.kind} className="spd-inspect-box">
+              <strong>{m.name}</strong>{' '}
+              <span className="spd-hint-line">HP {m.hp} · Dmg {m.minDmg}–{m.maxDmg} · DR {m.dr}</span>
+              <p>{m.description}</p>
+              <div className="spd-hint-line">
+                Weak: {m.weaknesses.join(', ')} · Resists: {m.resistances.join(', ')}
+              </div>
+              {m.move && (
+                <div className="spd-hint-line">
+                  Move: {m.move.icon} {m.move.name} — {m.move.text}
+                </div>
+              )}
+            </article>
+          ))}
+          {((showRules && !rules.length) && (!showBestiary || !monsters.length)) && <p>No matching entries.</p>}
         </div>
       </section>
     </div>

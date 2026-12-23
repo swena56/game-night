@@ -1,15 +1,18 @@
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
-import { armorAffixThorns, armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
+import { armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
 import { shatterImpact } from './elements';
 import { adjacentHostiles, artifactArmor, artifactDamageMult, artifactSpeedMult, governorWard, stormglassJolts } from './legendaries';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
+import { spendBrace } from './combatTactics';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { DARK_SURPRISE_MULT, effectiveStance, GUTTER_ACC, isGuttering, SHY_ACC_BRIGHT, SHY_ACC_DARK } from './light';
 import { accuracyMultFor, dodgeBonusFor, has } from './talentPaths';
+import { inSteam } from './elements';
+import { isLit } from './actions/delve';
 import { LIGHT_SHY } from './variety';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
@@ -26,12 +29,46 @@ export interface AttackOutcome {
   note?: string;
   /** a near miss that still clips: GRAZE_SHARE of the damage, no procs, never a crit */
   graze?: boolean;
+  /** the blow's poise broke the foe's wind-up (TODO #1) */
+  windupBroken?: boolean;
+}
+
+/** Poise a weapon's blow carries (TODO #1): heavy weapons break a foe's wind-up; a greataxe is heavier than a hand axe. */
+export function weaponPoise(weapon: Pick<Item, 'templateId'> | null | undefined): number {
+  const fam = weaponFamily(weapon);
+  if (fam === 'mace') return 3;
+  if (fam === 'axe') return /great/i.test(weapon?.templateId ?? '') ? 4 : 2;
+  return 0;
+}
+
+/** Poise a foe needs to absorb before a wind-up breaks: bigger foes are harder to rock. Bosses never break. */
+export function windupPoiseThreshold(enemy: Pick<Enemy, 'maxHp'>): number {
+  return enemy.maxHp >= 30 ? 4 : 3;
+}
+
+/** Does this blow break the foe's wind-up? Only a landed full hit with enough poise, on a foe that is winding up. */
+export function poiseBreaksWindup(weapon: Pick<Item, 'templateId'> | null | undefined, enemy: Pick<Enemy, 'maxHp' | 'isBoss' | 'windup'>): boolean {
+  if (!enemy.windup || enemy.isBoss) return false;
+  const poise = weaponPoise(weapon);
+  return poise > 0 && poise >= windupPoiseThreshold(enemy);
 }
 
 /** A roll that misses but lands within this share of the defence roll grazes instead of whiffing. */
 export const GRAZE_BAND = 0.8;
 /** A graze deals this share of the rolled damage. */
 export const GRAZE_SHARE = 0.35;
+
+/**
+ * Fraction of excess overkill damage carried onto an adjacent foe for heavy sweeping weapons.
+ * Axes cleave 50%, maces/hammers/heavy weapons (delayMod >= 1.2) cleave 40%; lighter weapons do not cleave.
+ */
+export function cleaveRatio(weapon: Item | null | undefined): number {
+  if (!weapon || weapon.category !== 'weapon') return 0;
+  const fam = weaponFamily(weapon);
+  if (fam === 'axe') return 0.5;
+  if (fam === 'mace' || (weapon.delayMod ?? 1) >= 1.2) return 0.4;
+  return 0;
+}
 
 /** Shared hit roll: 'hit', 'graze' (near miss) or 'miss'. Consumes exactly the two rolls the old check did. */
 export function rollHit(rng: SeededRNG, acc: number, def: number): 'hit' | 'graze' | 'miss' {
@@ -44,10 +81,11 @@ export function rollHit(rng: SeededRNG, acc: number, def: number): 'hit' | 'graz
 export function willSurpriseAttack(floor: DungeonFloor, hero: Hero, enemy: Enemy): boolean {
   const heroCell = getTile(floor, hero.x, hero.y);
   const enemyCell = getTile(floor, enemy.x, enemy.y);
+  const shadowMelded = effectiveStance(hero) === 'doused' && !isLit(floor, hero.x, hero.y) && !hasStatus(hero.statuses, 'burning');
   return (
     enemy.aiState === 'sleeping' ||
     !enemy.alerted ||
-    Boolean(hero.sneaking && enemy.aiState !== 'hunting') ||
+    Boolean((hero.sneaking || shadowMelded) && enemy.aiState !== 'hunting') ||
     hasStatus(hero.statuses, 'invisibility') ||
     enemyCell?.type === TileType.DoorOpen ||
     heroCell?.type === TileType.HighGrass
@@ -165,6 +203,14 @@ function chebyshevDist(a: { x: number; y: number }, b: { x: number; y: number })
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 }
 
+/** Gale Fletching: a ranged or surprise crit gives back a mantle charge and a burst of speed. */
+export function galeFletching(hero: Hero): void {
+  if (!hasRelic(hero, 'gale_fletching')) return;
+  const cloak = hero.inventory.find((it) => it.templateId === 'cloak_of_shadows');
+  if (cloak && (cloak.charges ?? 0) < (cloak.maxCharges ?? 0)) cloak.charges = (cloak.charges ?? 0) + 1;
+  applyStatus(hero.statuses, 'haste', 2, 1, 'Gale Fletching');
+}
+
 export function resolveHeroAttack(
   hero: Hero,
   enemy: Enemy,
@@ -199,7 +245,8 @@ export function resolveHeroAttack(
   if (opts.thrownItem && hero.subclass === 'freerunner') acc *= 1.15;
   if (!opts.thrownItem && hasEdge(weapon, 'keen')) acc *= 1.15; // round 2 upgrade edges
   else if (!opts.thrownItem && hasEdge(weapon, 'vicious')) acc *= 1.1;
-  const def = enemy.defenseSkill;
+  let def = enemy.defenseSkill;
+  if (opts.floor && inSteam(opts.floor, enemy.x, enemy.y)) def *= 1.25;
   let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss'; // PvP duels keep their own tuning
   if (roll === 'graze' && hasRelic(hero, 'iron_boot')) roll = 'miss'; // round 2: Iron Boot never grazes
@@ -301,11 +348,18 @@ export function resolveHeroAttack(
   }
 
   // Enemy damage reduction (+ a crab's shell, round 2)
+  // TODO #8: a sundered foe has no armour plates left, and every blow bites 20% deeper
+  const sundered = !opts.pvp && !opts.noGraze && hasStatus(enemy.statuses, 'sundered'); // PvE only: matches and PvP keep their tuning
   const shell = getStatus(enemy.statuses, 'barkskin');
-  const enemyDr = enemy.dr + (shell ? Math.round(shell.power) : 0);
+  const pierce = hero.equipment.weapon?.templateId === 'weapon_riveters_pike' ? 2 : 0; // it finds the rivet line
+  const enemyDr = sundered ? 0 : Math.max(0, enemy.dr - pierce) + (shell ? Math.round(shell.power) : 0);
+  if (sundered) raw = Math.round(raw * 1.2);
   const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
-  // round 2 relics: Glass Lantern, Bloodied Crown, Opening Gambit
+  // round 2 & synergy relics: Glass Lantern, Bloodied Crown, Opening Gambit, Vigilant Shroud
   raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched));
+  if (!opts.noGraze && !opts.pvp && hasRelic(hero, 'shadow_warden') && (effectiveStance(hero) === 'doused' || hasStatus(hero.statuses, 'invisibility')) && opts.surprise) {
+    applyStatus(enemy.statuses, 'vulnerable', 2, 1, 'Vigilant Shroud');
+  }
   // legendary artifacts: Gloamreaver (the dark), Brinkdancer (surrounded); PvP keeps its tuning
   if (!opts.noGraze && !opts.pvp) raw = Math.round(raw * artifactDamageMult(hero, effectiveStance(hero), chebyshevDist(hero, enemy), adjacentHostiles(opts.floor, hero.x, hero.y)));
   enemy.touched = true;
@@ -347,7 +401,16 @@ export function resolveHeroAttack(
     finalDmg = Math.round(finalDmg * 1.33);
   }
 
+  // TODO #1: heavy weapons carry poise; a full hit that meets the foe's threshold breaks its wind-up
+  let windupBroken = false;
+  if (!opts.thrownItem && poiseBreaksWindup(weapon, enemy)) {
+    enemy.windup = undefined;
+    windupBroken = true;
+  }
+
   let note: string | undefined;
+  // TODO #8: a mace's blunt blow that lands sunders the foe's armour plates for the next few turns
+  if (!opts.thrownItem && !opts.pvp && !opts.noGraze && weaponFamily(hero.equipment.weapon) === 'mace') applyStatus(enemy.statuses, 'sundered', 3, 1, hero.equipment.weapon?.name ?? 'mace');
   let vampiricHeal = 0;
   let shockArc = false;
   if (graze) {
@@ -391,6 +454,22 @@ export function resolveHeroAttack(
     shockArc = true;
     note = 'shocking';
   }
+  // #52: Elemental rune socketed into weapon (25% proc chance, independent of weapon enchant)
+  if (!opts.thrownItem && weapon?.socketedRune && rng.chance(0.25)) {
+    if (weapon.socketedRune === 'ember') {
+      applyStatus(enemy.statuses, 'burning', 3, 2, 'ember rune');
+      note = note ?? 'ember rune';
+    } else if (weapon.socketedRune === 'frost') {
+      applyStatus(enemy.statuses, 'slow', 3, 1, 'frost rune');
+      note = note ?? 'frost rune';
+    } else if (weapon.socketedRune === 'venom') {
+      applyStatus(enemy.statuses, 'poison', 4, 2, 'venom rune');
+      note = note ?? 'venom rune';
+    } else if (weapon.socketedRune === 'storm') {
+      shockArc = true;
+      note = note ?? 'storm rune';
+    }
+  }
   // Stormglass Phial: standing in water, every melee hit jolts the pool
   if (!shockArc && !opts.thrownItem && !opts.noGraze && !opts.pvp && stormglassJolts(hero, opts.floor, TileType.Water)) {
     shockArc = true;
@@ -406,6 +485,7 @@ export function resolveHeroAttack(
   }
   if (starfall && !note) note = 'starfall';
   const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit || starfall;
+  if (!opts.noGraze && !opts.pvp && (crit || opts.surprise)) galeFletching(hero);
   return {
     hit: true,
     surprise: opts.surprise,
@@ -415,6 +495,7 @@ export function resolveHeroAttack(
     vampiricHeal,
     shockArc,
     note,
+    ...(windupBroken ? { windupBroken } : {}),
   };
 }
 
@@ -474,6 +555,9 @@ export function resolveEnemyAttack(
     const b = dodgeBonusFor(hero, effectiveStance(hero), adj);
     def = (def + b.flat) * b.mult;
   }
+  if (opts.floor && inSteam(opts.floor, hero.x, hero.y)) {
+    def *= 1.25;
+  }
 
   let roll = isSmash ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss';
@@ -522,6 +606,9 @@ export function resolveEnemyAttack(
     // legendary artifacts that cost armor (Stormglass, Brinkdancer); never below zero
     minDr = Math.max(0, minDr + artifactArmor(hero));
     maxDr = Math.max(0, maxDr + artifactArmor(hero));
+  } else {
+    minDr = Math.max(0, minDr);
+    maxDr = Math.max(0, maxDr);
   }
   const drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   let dmg = Math.max(0, raw - drRoll);
@@ -539,6 +626,14 @@ export function resolveEnemyAttack(
     }
     dmg = Math.round(dmg * armorTakenMult(armor, hero, isSmash || Boolean(enemy.isElite || enemy.isBoss)));
     if (hasAffix(armor, 'bulwark')) dmg = Math.max(1, dmg - 2);
+  }
+
+  // #2593: a braced hero meets a blow from the front
+  let braced = false;
+  if (!graze && dmg > 0) {
+    const b = spendBrace(hero, enemy.x, enemy.y, dmg);
+    dmg = b.damage;
+    braced = b.spent;
   }
 
   // Colossus Governor: once per floor, a blow that would leave you under a quarter of your health is halved
@@ -567,9 +662,19 @@ export function resolveEnemyAttack(
     undying = true;
   }
 
+  // Armor Glyph of Viscosity: defers 30% of heavy hits into a 3-turn trickle
+  let viscous = false;
+  if (!graze && !undying && armor?.glyph === 'viscosity' && dmg >= 4) {
+    const deferred = Math.max(1, Math.floor(dmg * 0.3));
+    dmg -= deferred;
+    const perTurn = Math.max(1, Math.round(deferred / 3));
+    applyStatus(hero.statuses, 'bleeding', 3, perTurn, 'viscosity');
+    viscous = true;
+  }
+
   if (graze) return { hit: true, graze: true, surprise: false, crit: false, damage: dmg, blockedByShield, note: undying ? 'undying' : 'graze' };
 
-  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : undefined;
+  let note: string | undefined = undying ? 'undying' : governed ? 'governor' : viscous ? 'viscosity' : braced ? 'braced' : undefined;
   // Enemy on-hit special effects
   if (enemy.kind === 'albino_rat' && rng.chance(0.5)) {
     applyStatus(hero.statuses, 'bleeding', 4, 2, enemy.name);

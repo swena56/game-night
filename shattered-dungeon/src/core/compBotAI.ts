@@ -327,7 +327,7 @@ function rangedItem(hero: CoopHero) {
 }
 
 function throwable(hero: CoopHero) {
-  return hero.inventory.find((i) => i.category === 'weapon' && (i.templateId === 'dart' || i.templateId === 'throwing_knife' || i.templateId.includes('dart')));
+  return hero.inventory.find((i) => i.category === 'thrown' && ['throwing_knife', 'throwing_stone', 'throwing_bola', 'fishing_spear'].includes(i.templateId));
 }
 
 /** Free actions before the turn: veteran bots douse their torch to stalk unseen, and relight once in a fight. */

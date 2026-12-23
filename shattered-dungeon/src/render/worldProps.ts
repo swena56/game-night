@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import type { DungeonFloor } from '../core/types';
 import type { PlacedLandmark, StoryProp } from '../core/worldPlaces';
+import { REGIONAL_PROP } from './regionalProps';
 
 /** What roomThemes' Kit offers (structural, so there is no import cycle). */
 export interface PropKit {
@@ -59,20 +60,47 @@ function jit(seed: number, k: number): number {
 // ---------------------------------------------------------------------------------------------------------------
 
 function skull(k: PropKit, p: [number, number, number], s = 0.11, tilt = 0): void {
-  k.put('ball', 'bone', K.bone, p, [s, s * 0.9, s * 1.1], [tilt, 0, 0]);
-  k.put('slab', 'dark', K.char, [p[0], p[1] - s * 0.05, p[2] + s * 0.42], [s * 0.6, s * 0.18, s * 0.1], [tilt, 0, 0]);
+  const r: [number, number, number] = [tilt, 0, 0];
+  const at = (x: number, y: number, z: number): [number, number, number] => offset(p, r, x * s, y * s, z * s);
+  // Cranium, cheekbones and jaw give the head a readable silhouette even at dungeon scale.
+  k.put('ball', 'bone', K.bone, p, [s * 1.15, s, s * 1.1], r);
+  k.put('ball', 'bone', K.boneOld, at(0, -0.35, 0.25), [s * 0.78, s * 0.42, s * 0.76], r);
+  for (const side of [-1, 1]) {
+    k.put('ball', 'dark', K.char, at(side * 0.26, 0.02, 0.49), [s * 0.28, s * 0.3, s * 0.12], r);
+    k.put('ball', 'bone', K.bone, at(side * 0.4, -0.22, 0.35), [s * 0.24, s * 0.18, s * 0.3], r);
+  }
+  k.put('ball', 'dark', K.char, at(0, -0.2, 0.51), [s * 0.14, s * 0.18, s * 0.1], r);
+  k.put('slab', 'dark', K.char, at(0, -0.38, 0.52), [s * 0.46, s * 0.045, s * 0.06], r);
+}
+
+/** Transform a local detail with its parent pose, so lying and tilted remains stay assembled. */
+function offset(p: [number, number, number], r: [number, number, number], x: number, y: number, z: number): [number, number, number] {
+  const v = new THREE.Vector3(x, y, z).applyEuler(new THREE.Euler(...r));
+  return [p[0] + v.x, p[1] + v.y, p[2] + v.z];
 }
 
 function ribs(k: PropKit, p: [number, number, number], r: [number, number, number]): void {
-  k.put('box', 'bone', K.boneOld, p, [0.2, 0.22, 0.12], r);
-  for (let i = 0; i < 3; i++) k.put('slab', 'bone', K.bone, [p[0], p[1] - 0.06 + i * 0.06, p[2] + 0.065], [0.22, 0.018, 0.02], r);
+  // Open ribs, spine and sternum instead of a solid rectangular torso.
+  k.put('cyl', 'bone', K.boneOld, offset(p, r, 0, 0, -0.035), [0.025, 0.22, 0.025], r);
+  k.put('cyl', 'bone', K.bone, offset(p, r, 0, 0, 0.055), [0.018, 0.16, 0.018], r);
+  const ringRotation = new THREE.Euler().setFromQuaternion(
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(...r))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)),
+  );
+  const rr: [number, number, number] = [ringRotation.x, ringRotation.y, ringRotation.z];
+  for (let i = 0; i < 3; i++) {
+    const y = 0.055 - i * 0.055;
+    const width = 0.18 - i * 0.015;
+    k.put('ring', 'bone', i === 1 ? K.boneOld : K.bone, offset(p, r, 0, y, 0.005), [width, 0.13, 0.13], rr);
+  }
 }
 
 function limb(k: PropKit, a: [number, number, number], len: number, r: [number, number, number], hex = K.bone): void {
   k.put('cyl', 'bone', hex, a, [0.035, len, 0.035], r);
 }
 
-const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
+const PROP: Partial<Record<StoryProp['k'], (k: PropKit, seed: number, v: number) => void>> = {
+  ...REGIONAL_PROP,
   skeleton_sit(k, sd) {
     // slumped against something, head fallen to one side
     k.put('ball', 'bone', K.boneOld, [0, 0.07, -0.12], [0.18, 0.1, 0.14]);
@@ -107,6 +135,11 @@ const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
     k.put('slab', 'wood', K.wood, [0, 0.26, -0.2], [0.86, 0.5, 0.06], [0.08, jit(sd, 1) * 0.2 - 0.1, 0]);
     k.put('cyl', 'wood', K.woodOld, [-0.36, 0.24, -0.05], [0.05, 0.34, 0.05], [Math.PI / 2, 0, 0]);
     k.put('cyl', 'wood', K.woodOld, [0.36, 0.24, -0.05], [0.05, 0.34, 0.05], [Math.PI / 2, 0, 0]);
+    // Individual boards and cross braces make the overturned tabletop readable.
+    for (let i = 0; i < 3; i++) {
+      k.put('slab', 'wood', shade(K.wood, 0.85 + i * 0.12), [0, 0.1 + i * 0.16, -0.16], [0.82, 0.145, 0.025], [0.08, 0, 0]);
+    }
+    k.put('slab', 'wood', K.woodOld, [0, 0.26, -0.135], [0.07, 0.48, 0.025], [0.08, 0, -0.65]);
     k.put('box', 'wood', shade(K.wood, 1.2), [0.25, 0.16, 0.12], 0.3, [0, 0.4, 0]);
     k.put('slab', 'wood', K.woodOld, [-0.15, 0.02, 0.25], [0.7, 0.03, 0.09], [0, 0.6, 0]);
     k.put('slab', 'wood', K.woodOld, [-0.05, 0.045, 0.32], [0.6, 0.03, 0.08], [0, -0.3, 0]);
@@ -123,11 +156,15 @@ const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
     k.put('rock', 'stone', shade(k.stone, 0.8), [0.3, 0.06, 0.24], 0.12);
     // the idol, knocked down and lying on its side
     k.put('cone', 'stone', shade(k.stone, 1.1), [-0.26, 0.07, 0.24], [0.12, 0.3, 0.12], [0, 0, Math.PI / 2 + jit(sd, 4) * 0.3]);
+    k.put('ball', 'stone', shade(k.stone, 1.08), [-0.42, 0.075, 0.24], [0.11, 0.12, 0.11]);
+    k.put('slab', 'stone', shade(k.stone, 0.7), [-0.16, 0.08, 0.24], [0.035, 0.13, 0.14]);
     k.put('ring', 'stone', shade(k.stone, 1.15), [0, 0.3, 0.18], [0.12, 0.12, 0.04]);
   },
   bedroll(k) {
     k.put('slab', 'cloth', K.cloth, [0, 0.025, 0], [0.42, 0.05, 0.9]);
-    k.put('cyl', 'cloth', shade(K.cloth, 0.8), [0, 0.07, 0.4], [0.08, 0.42, 0.08], [0, 0, Math.PI / 2]);
+    k.put('slab', 'cloth', shade(K.cloth, 1.15), [0, 0.054, -0.23], [0.32, 0.02, 0.22]);
+    k.put('cyl', 'cloth', shade(K.cloth, 0.8), [0, 0.07, 0.4], [0.12, 0.42, 0.12], [0, 0, Math.PI / 2]);
+    for (const x of [-0.13, 0.13]) k.put('slab', 'cloth', K.clothDark, [x, 0.13, 0.4], [0.035, 0.012, 0.13]);
   },
   cold_fire(k, sd) {
     for (let i = 0; i < 7; i++) {
@@ -140,7 +177,12 @@ const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
   },
   pack(k) {
     k.put('box', 'cloth', K.clothDark, [0, 0.13, 0], [0.26, 0.26, 0.18], [0.2, 0, 0]);
-    k.put('slab', 'cloth', shade(K.clothDark, 0.7), [0, 0.2, 0.095], [0.04, 0.24, 0.02]);
+    k.put('slab', 'cloth', K.cloth, [0, 0.22, 0.1], [0.24, 0.1, 0.025], [0.2, 0, 0]);
+    for (const x of [-0.075, 0.075]) {
+      k.put('slab', 'cloth', shade(K.clothDark, 0.65), [x, 0.15, 0.115], [0.025, 0.19, 0.018]);
+      k.put('slab', 'iron', K.iron, [x, 0.12, 0.127], [0.035, 0.025, 0.008]);
+    }
+    k.put('cyl', 'cloth', K.cloth, [0, 0.29, -0.015], [0.065, 0.24, 0.065], [0, 0, Math.PI / 2]);
   },
   page(k) {
     // a weathered page under a stone, grey with damp (never the clean parchment of a lore page)
@@ -163,10 +205,13 @@ const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
   },
   pick(k, sd) {
     k.put('cyl', 'wood', K.wood, [0, 0.03, 0], [0.03, 0.6, 0.03], [Math.PI / 2, 0, 0]);
-    k.put('cone', 'iron', K.iron, [0.1, 0.03, 0.29], [0.05, 0.3, 0.05], [0, 0, Math.PI / 2 + jit(sd, 1) * 0.2]);
+    k.put('box', 'iron', K.iron, [0, 0.035, 0.27], [0.075, 0.055, 0.07]);
+    for (const side of [-1, 1]) k.put('cone', 'iron', K.iron, [side * 0.1, 0.035, 0.27], [0.055, 0.2, 0.045], [0, 0, -side * (Math.PI / 2 + jit(sd, 1) * 0.1)]);
   },
   lantern_crushed(k) {
-    k.put('box', 'iron', K.iron, [0, 0.05, 0], [0.16, 0.1, 0.16], [0.3, 0.4, 0.2]);
+    k.put('slab', 'iron', K.iron, [0, 0.025, 0], [0.17, 0.025, 0.16], [0, 0.4, 0.1]);
+    k.put('slab', 'iron', K.iron, [0.02, 0.1, 0], [0.15, 0.025, 0.14], [0.25, 0.4, 0.3]);
+    for (const x of [-0.06, 0.06]) k.put('cyl', 'iron', K.iron, [x, 0.06, 0.055], [0.012, 0.1, 0.012], [0.3, 0, x < 0 ? 0.3 : -0.35]);
     k.put('ring', 'iron', K.iron, [0, 0.11, 0], [0.06, 0.06, 0.06]);
     k.put('ball', 'glass', 0xd8d0b0, [0.12, 0.01, 0.08], [0.04, 0.01, 0.03]);
     k.put('ball', 'glass', 0xd8d0b0, [-0.1, 0.01, 0.1], [0.03, 0.01, 0.04]);
@@ -187,7 +232,12 @@ const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
     k.put('cyl', 'dark', 0x231c19, [0, 0.003, 0], [0.5 + jit(sd, 1) * 0.3, 0.004, 0.36 + jit(sd, 2) * 0.2]);
   },
   crate_broken(k, sd) {
-    k.put('box', 'wood', K.wood, [0, 0.14, 0], [0.34, 0.28, 0.34], [0, jit(sd, 1), 0.1]);
+    // A partial shell leaves a dark, open interior where boards have fallen away.
+    k.put('slab', 'wood', K.woodOld, [0, 0.02, 0], [0.34, 0.04, 0.34]);
+    k.put('slab', 'wood', K.wood, [-0.15, 0.14, 0], [0.035, 0.25, 0.34], [0, 0, 0.06]);
+    k.put('slab', 'wood', shade(K.wood, 1.1), [0, 0.14, -0.15], [0.34, 0.25, 0.035]);
+    k.put('slab', 'wood', K.woodOld, [0.13, 0.09, 0], [0.035, 0.14, 0.3], [0, 0, -0.2]);
+    for (const y of [0.07, 0.2]) k.put('slab', 'wood', K.woodOld, [0, y, -0.13], [0.32, 0.025, 0.015]);
     k.put('slab', 'wood', K.woodOld, [0.25, 0.015, 0.2], [0.36, 0.025, 0.08], [0, jit(sd, 2) * 3, 0]);
     k.put('slab', 'wood', K.woodOld, [-0.22, 0.015, 0.26], [0.32, 0.025, 0.07], [0, jit(sd, 3) * 3, 0]);
     k.put('slab', 'wood', shade(K.woodOld, 0.8), [-0.05, 0.31, 0.05], [0.34, 0.025, 0.1], [0.4, 0.3, 0]);
@@ -257,14 +307,14 @@ const PROP: Record<StoryProp['k'], (k: PropKit, seed: number) => void> = {
 export function buildStoryParts(k: PropKit, floor: DungeonFloor): void {
   const W = floor.width;
   for (const s of floor.stories ?? []) {
-    s.props.forEach((p, i) => {
+    [...s.props, ...(s.room?.awayProp ? [s.room.awayProp] : [])].forEach((p, i) => {
       const tx = Math.round(p.x);
       const ty = Math.round(p.y);
       const idx = ty * W + tx;
       const sd = tx * 31 + ty * 17 + i;
       // goblets and glassware share the table's tile; their own heights already sit them on its top
       k.atPoint(p.x, p.y, p.r, idx);
-      PROP[p.k](k, sd);
+      PROP[p.k]?.(k, sd, p.v ?? 0);
     });
   }
 }

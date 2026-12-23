@@ -5,15 +5,8 @@ import { createEnemyFromTemplate, createItemFromTemplate, ITEM_TEMPLATES } from 
 import type { HeroClass } from '../src/core/types';
 import {
   ASSET_BUDGETS,
-  clearExternalAssetOverride,
-  disposeAsset,
-  exportAssetToGLB,
   getPbrMaps,
-  instantiateAsset,
-  loadAssetFromGLB,
   measureAsset,
-  registerAsset,
-  registerExternalAssetOverride,
   seededRng,
 } from '../src/render/assetPipeline';
 import { buildGroundArmorMesh, buildWeaponMesh, classifyWeaponFamily } from '../src/render/weaponModels';
@@ -46,63 +39,6 @@ describe('Asset pipeline & PBR materials', () => {
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
   });
 
-  it('supports asset registration, cloning, external GLB override, and disposal', () => {
-    registerAsset('test_dagger', 'weapon', () => buildWeaponMesh({ templateId: 'dagger', level: 1 }));
-    const inst = instantiateAsset('test_dagger');
-    expect(inst).not.toBeNull();
-    assertFiniteGeometry(inst!);
-
-    const override = new THREE.Group();
-    override.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial()));
-    registerExternalAssetOverride('test_dagger', override);
-    const overridden = instantiateAsset('test_dagger');
-    expect(overridden).not.toBeNull();
-    const metrics = measureAsset(overridden!);
-    expect(metrics.triangles).toBe(12);
-
-    clearExternalAssetOverride('test_dagger');
-    disposeAsset(inst!);
-    disposeAsset(overridden!);
-  });
-
-  it('round-trips a procedural mesh through GLB export and GLTFLoader', async () => {
-    const origFR = globalThis.FileReader;
-    if (!origFR) {
-      (globalThis as unknown as { FileReader: unknown }).FileReader = class {
-        result: ArrayBuffer | string | null = null;
-        onloadend: (() => void) | null = null;
-        readAsArrayBuffer(blob: Blob) {
-          blob.arrayBuffer().then((buf) => { this.result = buf; this.onloadend?.(); });
-        }
-        readAsDataURL(blob: Blob) {
-          blob.arrayBuffer().then((buf) => {
-            const b64 = Buffer.from(buf).toString('base64');
-            this.result = `data:${blob.type || 'application/octet-stream'};base64,${b64}`;
-            this.onloadend?.();
-          });
-        }
-      };
-    }
-    try {
-      const group = new THREE.Group();
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.65, 0.02),
-        new THREE.MeshStandardMaterial({ color: 0xb4bec9, metalness: 0.8, roughness: 0.32 })
-      );
-      const guard = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, 0.03, 0.05),
-        new THREE.MeshStandardMaterial({ color: 0xd6a642, metalness: 0.85, roughness: 0.25 })
-      );
-      group.add(blade, guard);
-      const glb = await exportAssetToGLB(group);
-      expect(glb.byteLength).toBeGreaterThan(100);
-      const loaded = await loadAssetFromGLB(glb);
-      assertFiniteGeometry(loaded);
-      expect(measureAsset(loaded).triangles).toBe(24);
-    } finally {
-      if (!origFR) delete (globalThis as unknown as { FileReader?: unknown }).FileReader;
-    }
-  });
 });
 
 describe('Hero, weapon, and enemy model quality overhaul', () => {

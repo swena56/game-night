@@ -523,6 +523,8 @@ body.light .conn-banner { background: #fff1cc; color: #4a3300; }
 @media (prefers-reduced-motion: reduce) { .conn-banner { animation: none; } }
 .toast { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: #000d; padding: 10px 16px; border-radius: var(--r-md);
   z-index: 35; max-width: 90vw; animation: pop .2s ease-out; }
+@media (max-width: 640px) { body[data-screen="lobby"] .toast { top: 64px; bottom: auto; } }
+body.shattered-active { overflow: hidden; }
 .toast-btn { margin-left: var(--s3); padding: var(--s1) var(--s4); background: var(--accent); color: #1b1300; border: 0; font-weight: 700; }
 
 /* floating buttons, chat, preferences */

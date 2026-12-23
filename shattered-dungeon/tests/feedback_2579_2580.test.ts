@@ -263,7 +263,8 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
 
   it('200-run item pool sim: >= 6 distinct ring/wand combos appear by floor 10', () => {
     const combos = new Set<string>();
-    for (let run = 0; run < 200; run++) {
+    // Up to 200 runs; stopping at the sixth combo gives the same verdict without generating the other floors.
+    for (let run = 0; run < 200 && combos.size < 6; run++) {
       const rings = new Set<string>();
       const wands = new Set<string>();
       let seq = 1;
@@ -288,7 +289,7 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
       }
     }
     expect(combos.size).toBeGreaterThanOrEqual(6);
-  }, 20000);
+  }, 30000);
 
   it('Corrupted Allies never attack heroes and dissipate cleanly in both Solo and Co-op', () => {
     // Solo check

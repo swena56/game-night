@@ -72,11 +72,13 @@ export const SAVE_DEBOUNCE_MS = 1500;
 
 const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'move', 'wait', 'search', 'stairs', 'use_item', 'equip_item', 'unequip_slot', 'drop_item', 'throw_item',
-  'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop',
+  'zap_item', 'activate_cloak', 'duelist_ability', 'drink_dew', 'revive', 'give_item', 'brew_recipe', 'buy_shop', 'shop_service',
   'sell_item', 'quest_npc', 'choose_subclass', 'spend_talent', 'switch_class', 'kick', 'rush_pick', 'use_shrine', 'close_door', 'sneak', 'haggle', 'imbue_staff', 'render_food', 'choose_boon', 'weapon_art',
-  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract', 'choose_relic', 'choose_edge', 'map_note',
+  'party_order', 'cancel_orders', 'bot_personality', 'torch', 'torch_stance', 'extract', 'choose_relic', 'choose_edge', 'map_note', 'crack_door', 'brace', 'choose_prep',
   // inventory overhaul
   'sell_items', 'buyback', 'salvage_items', 'item_mark', 'auto_salvage', 'swap_ground',
+  // working together (actions/party.ts)
+  'set_quickslot', 'party_ask', 'party_answer', 'hand_turn', 'breach',
 ]);
 /** Round 2 Hearth: the host's unlocks, known ids only. */
 function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
@@ -89,7 +91,7 @@ function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
   };
 }
 const NUMBER_FIELDS = ['dx', 'dy', 'tx', 'ty', 'x', 'y', 'index'];
-const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge', 'groundItemId', 'dropItemId', 'label'];
+const STRING_FIELDS = ['itemId', 'targetItemId', 'targetHeroId', 'recipeId', 'templateId', 'slot', 'rewardChoice', 'subclassId', 'talentId', 'heroClass', 'shrineId', 'boonId', 'kind', 'botId', 'personality', 'relicId', 'replaceId', 'edge', 'groundItemId', 'dropItemId', 'label', 'tradeInId', 'service', 'enchant', 'choice'];
 
 /**
  * Shape check for a command from the wire: known type, integer coordinates in a sane range, short id strings.
@@ -110,6 +112,9 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   if (c.type === 'move' && (typeof c.dx !== 'number' || typeof c.dy !== 'number' || Math.abs(c.dx) > 1 || Math.abs(c.dy) > 1)) return false;
   if (c.type === 'map_note' && (typeof c.x !== 'number' || typeof c.y !== 'number' || typeof c.label !== 'string')) return false;
   if (c.type === 'give_item' && c.quantity !== undefined && (!Number.isSafeInteger(c.quantity) || (c.quantity as number) < 1)) return false;
+  if (c.type === 'set_quickslot' && (typeof c.index !== 'number' || typeof c.itemId !== 'string')) return false;
+  if (c.type === 'party_answer' && typeof c.yes !== 'boolean') return false;
+  if (c.quick !== undefined && typeof c.quick !== 'boolean') return false;
   if (c.lit !== undefined && typeof c.lit !== 'boolean') return false;
   // inventory overhaul: id lists, marks and salvage rules
   if (c.itemIds !== undefined && (!Array.isArray(c.itemIds) || c.itemIds.length > 200 || c.itemIds.some((v) => typeof v !== 'string' || v.length > 80))) return false;
@@ -118,6 +123,9 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
     if (c.bulk !== undefined && typeof c.bulk !== 'boolean') return false;
   }
   if (c.type === 'item_mark' && ((c.mark !== 'junk' && c.mark !== 'locked' && c.mark !== 'favorite') || typeof c.on !== 'boolean')) return false;
+  // economy overhaul: a service needs a known name and the price the player agreed to
+  if (c.type === 'shop_service' && (!['temper', 'enchant', 'identify', 'uncurse', 'restock', 'hold', 'scout', 'bargain'].includes(String(c.service)) || !Number.isSafeInteger(c.price) || (c.price as number) < 0)) return false;
+  if (c.type === 'use_shrine' && c.grand !== undefined && typeof c.grand !== 'boolean') return false;
   if (c.type === 'swap_ground' && c.mode !== undefined && c.mode !== 'drop' && c.mode !== 'salvage') return false;
   if (c.type === 'auto_salvage' && (!c.rules || typeof c.rules !== 'object')) return false;
   if (c.stance !== undefined && c.stance !== 'bright' && c.stance !== 'low' && c.stance !== 'doused') return false;
@@ -912,7 +920,7 @@ export class CoopRoomManager {
     room: ManagedRoom,
     playerId: string,
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string } = {}
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string; asHeroId?: string } = {}
   ): { ok: boolean; error?: string; packet?: ServerStatePacket; duplicate?: boolean } {
     if (!room.engine || room.phase !== 'playing') {
       return { ok: false, error: 'Game is not running.' };
@@ -922,7 +930,19 @@ export class CoopRoomManager {
       return { ok: false, error: 'Spectators cannot issue gameplay commands.' };
     }
 
-    const res = room.engine.handlePlayerCommand(playerId, command, opts);
+    let actorId = playerId;
+    if (opts.asHeroId && opts.asHeroId !== playerId) {
+      if (room.engine.state.match) {
+        return { ok: false, error: 'Hero takeover is only available in co-op.' };
+      }
+      const targetHero = room.engine.state.heroes[opts.asHeroId];
+      if (!targetHero || targetHero.isBot || targetHero.connected || targetHero.pilotedBy !== playerId) {
+        return { ok: false, error: 'You are not piloting that hero.' };
+      }
+      actorId = opts.asHeroId;
+    }
+
+    const res = room.engine.handlePlayerCommand(actorId, command, opts);
     if (!res.ok) return { ok: false, error: res.error };
     if (res.duplicate) return { ok: true, duplicate: true };
 
@@ -938,6 +958,44 @@ export class CoopRoomManager {
       ok: true,
       packet: this.makeStatePacket(room),
     };
+  }
+
+  /** #85: Allow a connected co-op party member to temporarily pilot a disconnected friend's hero. */
+  public takeoverDisconnectedHero(
+    room: ManagedRoom,
+    actorId: string,
+    targetHeroId: string | null
+  ): { ok: boolean; error?: string; packet?: ServerStatePacket } {
+    if (!room.engine || room.phase !== 'playing') return { ok: false, error: 'Game is not running.' };
+    if (room.engine.state.match) return { ok: false, error: 'Hero takeover is only available in co-op.' };
+    const actor = room.players.get(actorId);
+    if (!actor || actor.spectator || actor.isBot || !actor.connected) {
+      return { ok: false, error: 'Only connected party members can pilot a hero.' };
+    }
+    if (!targetHeroId) {
+      let changed = false;
+      for (const h of Object.values(room.engine.state.heroes)) {
+        if (h.pilotedBy === actorId) {
+          h.pilotedBy = undefined;
+          changed = true;
+        }
+      }
+      if (!changed) return { ok: true };
+      room.engine.state.stateRevision = (room.engine.state.stateRevision ?? 0) + 1;
+      this.schedulePersist(room);
+      return { ok: true, packet: this.makeStatePacket(room) };
+    }
+    const target = room.engine.state.heroes[targetHeroId];
+    if (!target) return { ok: false, error: 'Hero not found.' };
+    if (target.isBot) return { ok: false, error: 'Bot seats cannot be taken over.' };
+    if (target.connected) return { ok: false, error: 'That hero is currently connected.' };
+    if (target.pilotedBy && target.pilotedBy !== actorId && actorId !== room.hostId) {
+      return { ok: false, error: 'Another party member is already piloting that hero.' };
+    }
+    target.pilotedBy = actorId;
+    room.engine.state.stateRevision = (room.engine.state.stateRevision ?? 0) + 1;
+    this.schedulePersist(room);
+    return { ok: true, packet: this.makeStatePacket(room) };
   }
 
   public addPing(room: ManagedRoom, playerId: string, kind: PingKind, x: number, y: number): MapPing | null {

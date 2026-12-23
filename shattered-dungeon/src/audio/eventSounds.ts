@@ -82,15 +82,12 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
         isPlayer: !d.attackerIsEnemy,
         intensity: heavy ? 1.3 : ev.graze ? 0.65 : 1,
       };
-      // the swing (by weapon or body), a voice from monsters now and then, then what it struck at the strike frame
-      if (!d.ranged) {
-        atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1, sharedOpts), ev.attackerId);
-      }
+      // the swing or release (by weapon or body), a voice from monsters now and then, then what it struck at the contact/arrival frame
+      atStrikeTime(d.swingDelay, (delay) => aud.playSwing(d.move, pan, delay, d.attackerIsEnemy ? 0.75 : 1, sharedOpts), ev.attackerId);
       if (d.attackerIsEnemy && d.attackerKind && Math.random() < 0.45) aud.playCreature(d.attackerKind, pan, 0);
       if (!ev.hit) {
         const missOutcome: CombatOutcome = d.defenderIsHero ? 'dodge' : 'miss';
-        if (d.ranged) aud.playMiss(pan, { ...sharedOpts, outcome: missOutcome });
-        else atStrikeTime(d.impactDelay, (delay) => aud.playMiss(pan, { ...sharedOpts, delay, outcome: missOutcome }), ev.defenderId);
+        atStrikeTime(d.impactDelay, (delay) => aud.playMiss(pan, { ...sharedOpts, delay, outcome: missOutcome }), ev.defenderId);
       } else if (ev.damage <= 0) {
         const mat = d.defenderIsHero || d.defenderMaterial === 'metal' ? 'shield' : d.defenderMaterial;
         atStrikeTime(
@@ -114,9 +111,15 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       aud.playDoor(c.pan(ev.x, ev.y));
       return;
     case 'item_pickup':
-      if (/\bgold\b/i.test(ev.itemName)) aud.playCoins();
+      if (/\bgold\b/i.test(ev.itemName)) aud.playCoins(ev.gold, ev.hoard);
       else if ((ev.rarity ?? 0) >= 2) aud.playRareFind(ev.rarity ?? 2);
       else aud.playPickup();
+      return;
+    case 'transaction':
+      aud.playTrade(ev.kind);
+      return;
+    case 'merchant_met':
+      aud.playMerchantMet();
       return;
     case 'level_up':
       aud.playLevelUp();
@@ -131,10 +134,14 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       aud.playRegionEnter();
       return;
     case 'boss_telegraph':
-      aud.playBossTelegraph();
+      aud.playBossTelegraph(c.pan(ev.x, ev.y), ev.label);
       return;
     case 'boss_phase':
-      aud.playBossIntro();
+      if (typeof aud.playBossPhaseTransition === 'function') {
+        aud.playBossPhaseTransition(ev.phase, c.pan(ev.x, ev.y));
+      } else {
+        aud.playBossTelegraph(c.pan(ev.x, ev.y), ev.name);
+      }
       return;
     case 'boss_ward_broken':
       aud.playExplosion(c.pan(ev.x, ev.y), true);

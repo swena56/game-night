@@ -1,5 +1,7 @@
 import { chebyshev, getTile, isPassable } from '../fov';
 import { igniteArea } from '../environment';
+import { smashCoversAround } from '../cover';
+import { igniteOil, OIL_TURNS, spawnOilSlick } from '../elements';
 import type { EventBus } from '../events';
 import { applyStatus } from '../status';
 import { TileType, type BarrelData, type DungeonFloor, type Enemy } from '../types';
@@ -23,6 +25,8 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
   if (barrel.kind === 'explosive') {
     ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#f97316' });
     igniteArea(floor, barrel.x, barrel.y, 1);
+    // TODO #4: the blast also breaks cover around it
+    for (const line of smashCoversAround(floor, barrel.x, barrel.y, 1)) ctx.log(line, 'combat');
     const dmg = 12 + floor.depth * 3;
     for (const e of [...floor.enemies]) {
       if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
@@ -40,6 +44,7 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
         if (c && (c.fire > 0 || c.type === TileType.Lava)) hasFireNearby = true;
       }
     }
+    spawnOilSlick(floor, barrel.x, barrel.y, 1, OIL_TURNS);
     for (const e of floor.enemies) {
       if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
         applyStatus(e.statuses, 'crippled', 5, 1, 'Oil slick');
@@ -49,6 +54,7 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
     if (hasFireNearby) {
       ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#fb923c' });
       igniteArea(floor, barrel.x, barrel.y, 2);
+      igniteOil(floor, ctx.events);
       ctx.log('🔥 The spilled oil catches fire in a blazing inferno!', 'combat');
     } else {
       ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 1, color: '#a16207' });

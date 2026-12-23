@@ -6,6 +6,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GameEngine, migrateSaveState } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
+import { resolveEnemyAttack } from '../src/core/combat';
+import { SeededRNG } from '../src/core/rng';
+import { CoopEngine } from '../src/core/coopEngine';
+import type { CoopRoomSettings } from '../src/core/coopTypes';
 import {
   addToPack,
   canFit,
@@ -411,8 +415,116 @@ describe('full-backpack item swap', () => {
   it('the sheet is wired into the app (auto-open when safe, HUD chip, bag button) and sends one swap_ground', () => {
     const app = src('src/ui/App.tsx');
     expect(app).toMatch(/modal === 'swap' && \(\s*<SwapModal/);
-    expect(app).toMatch(/type: 'swap_ground', groundItemId, dropItemId, mode: 'drop'/);
+    expect(app).toMatch(/type: 'swap_ground', groundItemId, dropItemId, mode/);
     expect(app).toMatch(/data-testid="swap-chip"/);
     expect(src('src/ui/Modals.tsx')).toMatch(/data-testid="open-swap"/);
+  });
+
+  it('useGroundItem consumes food/potions directly off the floor when backpack is full, and restores on danger-confirm cancel', () => {
+    const { eng, hero, floor } = setup();
+    hero.hunger = 50;
+    const ration = item('ration', 'ground_ration');
+    floor.groundItems.push({ x: hero.x, y: hero.y, item: ration });
+    expect(eng.useGroundItem(ration.id)).toBe(true);
+    expect(hero.hunger).toBeLessThan(50);
+    expect(floor.groundItems.some((g) => g.item.id === ration.id)).toBe(false);
+
+    // Unknown potion next to an enemy asks for confirmation first and stays on the floor
+    eng.confirmDangers = true;
+    const pot = { ...item('potion_toxic_gas', 'ground_pot'), identified: false };
+    eng.state.identifiedTemplates = eng.state.identifiedTemplates.filter((t) => t !== 'potion_toxic_gas');
+    floor.groundItems.push({ x: hero.x, y: hero.y, item: pot });
+    floor.enemies.push({
+      id: 'foe1', kind: 'rat', name: 'Rat', x: hero.x + 1, y: hero.y,
+      hp: 10, maxHp: 10, attack: 2, defense: 0, speed: 1, xpValue: 1,
+      aiState: 'hunting', alerted: true, statuses: [], isAlly: false,
+    } as any);
+    expect(eng.useGroundItem(pot.id)).toBe(false);
+    expect(floor.groundItems.some((g) => g.item.id === pot.id)).toBe(true);
+    // Second attempt confirms and drinks it off the floor
+    expect(eng.useGroundItem(pot.id)).toBe(true);
+    expect(floor.groundItems.some((g) => g.item.id === pot.id)).toBe(false);
+  });
+
+  it('using a carried item frees a backpack slot so the ground item can be taken', () => {
+    const { eng, hero, floor, found } = setup();
+    hero.hp = 10;
+    hero.maxHp = 30;
+    const pot = item('potion_healing', 'bag_pot');
+    hero.inventory[0] = pot;
+    expect(canFit(hero, found)).toBe(false);
+    expect(eng.useItem(pot.id)).toBe(true);
+    expect(canFit(hero, found)).toBe(true);
+    expect(eng.pickupGroundItem(found.id)).toBe(true);
+    expect(hero.inventory.some((i) => i.id === found.id)).toBe(true);
+    expect(floor.groundItems.some((g) => g.item.id === found.id)).toBe(false);
+  });
+
+  it('co-op supports use_ground_item and pickup_ground commands when backpack is full', () => {
+    const settings: CoopRoomSettings = {
+      seed: 'swap-coop', difficulty: 'normal', maxPlayers: 2, maxDepth: 25,
+      hardcore: false, lootMode: 'free_for_all', turnTimerSec: 20, isPublic: false, roomName: 'SwapTest',
+    };
+    const coop = new CoopEngine('TEST', settings, [{ playerId: 'p1', name: 'Ada', heroClass: 'warrior' }]);
+    const floor = coop.getFloor();
+    floor.enemies = [];
+    const hero = coop.state.heroes.p1;
+    hero.inventory = Array.from({ length: 24 }, (_, idx) => item('dagger', `c${idx}`));
+    hero.inventory[0] = item('ration', 'bag_food');
+    hero.hunger = 40;
+    const groundFood = item('ration', 'g_food');
+    const groundMace = item('mace', 'g_mace');
+    floor.groundItems.push({ x: hero.x, y: hero.y, item: groundFood });
+    floor.groundItems.push({ x: hero.x, y: hero.y, item: groundMace });
+
+    // Use ground food directly off the floor
+    expect(coop.handlePlayerCommand('p1', { type: 'use_ground_item', groundItemId: groundFood.id }).ok).toBe(true);
+    expect(hero.hunger).toBeLessThan(40);
+    expect(floor.groundItems.some((g) => g.item.id === groundFood.id)).toBe(false);
+
+    // Use carried food to free a slot, then pick up the ground mace
+    expect(coop.handlePlayerCommand('p1', { type: 'use_item', itemId: 'bag_food' }).ok).toBe(true);
+    expect(coop.handlePlayerCommand('p1', { type: 'pickup_ground', groundItemId: groundMace.id }).ok).toBe(true);
+    expect(hero.inventory.some((i) => i.id === groundMace.id)).toBe(true);
+    expect(floor.groundItems.some((g) => g.item.id === groundMace.id)).toBe(false);
+  });
+
+  it('SwapModal exposes carried-item use, ground-item use, and Take when space opens up', () => {
+    const swapModal = src('src/ui/SwapModal.tsx');
+    const app = src('src/ui/App.tsx');
+    expect(swapModal).toMatch(/data-testid=\{`swap-use-\$\{it\.id\}`\}/);
+    expect(swapModal).toMatch(/data-testid="swap-use-ground"/);
+    expect(swapModal).toMatch(/data-testid="swap-take"/);
+    expect(swapModal).toMatch(/data-testid="swap-salvage"/);
+    expect(app).toMatch(/onUseCarried=/);
+    expect(app).toMatch(/onUseGround=/);
+    expect(app).toMatch(/onTakeGround=/);
+  });
+
+  it('swapGroundItem salvage mode converts the replaced item to gold', () => {
+    const { eng, hero, floor, found } = setup();
+    const goldBefore = hero.gold;
+    const pv = previewSwap(hero, floor, found.id, 'd0', 'salvage');
+    expect(pv.ok).toBe(true);
+    expect(pv.gold).toBeGreaterThan(0);
+    expect(eng.swapGroundItem(found.id, 'd0', 'salvage')).toBe(true);
+    expect(hero.gold).toBe(goldBefore + pv.gold);
+    expect(hero.inventory.some((i) => i.id === found.id)).toBe(true);
+    expect(floor.groundItems.some((g) => g.item.id === 'd0')).toBe(false);
+  });
+
+  it('viscosity armor glyph defers 30% of a heavy hit into a 3-turn trickle', () => {
+    const { hero, floor } = setup();
+    hero.defenseSkill = 0;
+    hero.equipment.armor = { ...item('leather_armor', 'visc_armor'), level: 0, glyph: 'viscosity' };
+    const foe = {
+      id: 'brute', kind: 'gnoll_brute', name: 'Brute', x: hero.x + 1, y: hero.y,
+      hp: 30, maxHp: 30, minDmg: 25, maxDmg: 25, attackSkill: 999, speed: 1, xpValue: 5,
+      aiState: 'hunting', alerted: true, statuses: [], isAlly: false,
+    } as any;
+    const res = resolveEnemyAttack(foe, hero, new SeededRNG('visc-1'), { floor });
+    expect(res.hit).toBe(true);
+    expect(res.note).toBe('viscosity');
+    expect(hero.statuses.some((s) => s.kind === 'bleeding' && s.duration === 3)).toBe(true);
   });
 });

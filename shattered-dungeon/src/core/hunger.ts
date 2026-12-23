@@ -44,6 +44,11 @@ export const FOOD_FILL: Record<string, number> = {
   chargrilled_meat: 200,
   mystery_meat: 150,
   trail_jerky: 100,
+  food_cistern_broth: 150,
+  food_hearth_hardtack: 200,
+  food_miners_stew: 400,
+  food_conservatory_tea: 80,
+  food_ash_flatbread: 200,
 };
 export const FOOD_FILL_DEFAULT = 150;
 

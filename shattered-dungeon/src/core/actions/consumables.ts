@@ -1,6 +1,7 @@
 import { applyStatus, removeStatus } from '../status';
+import { breachWeakWall } from '../section4Features';
 import { edgeOptions, EDGE_LEVELS } from '../loot';
-import { hasRelic, relicHealMult } from '../relics';
+import { relicHealMult, relicOverflowShield, relicPotionHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
 import { isPassable } from '../fov';
@@ -46,18 +47,26 @@ export const SHARED_POTIONS = [
 
 export const SHARED_SCROLLS = [
   'scroll_upgrade', 'scroll_identify', 'scroll_remove_curse', 'scroll_magic_mapping', 'scroll_teleport', 'scroll_terror',
-  'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'stone_enchantment',
+  'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'scroll_earth_shatter', 'stone_enchantment',
 ] as const;
 
 /** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
 export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   const { hero, floor } = ctx;
+  ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'drink', x: hero.x, y: hero.y, color: item.color });
   switch (item.templateId) {
     case 'potion_healing': {
-      // round 2 relics: a Cinder Heart's potions heal 70%, a Thorned Vow's 25% less
-      const share = (hasRelic(hero, 'cinder_heart') ? 0.7 : 1) * relicHealMult(hero) * artifactHealMult(hero) * (ctx.healMult ?? 1);
-      const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, Math.round(hero.maxHp * share)));
+      // round 2 & synergy relics: Cinder Heart, Blood Canticle, Thorned Vow
+      const share = relicPotionHealMult(hero) * relicHealMult(hero) * artifactHealMult(hero) * (ctx.healMult ?? 1);
+      const rawHeal = Math.round(hero.maxHp * share);
+      const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, rawHeal));
+      const overflow = Math.max(0, rawHeal - heal);
       hero.hp += heal;
+      const bonusShield = relicOverflowShield(hero, overflow);
+      if (bonusShield > 0) {
+        hero.shield = Math.min(hero.maxShield + 10, hero.shield + bonusShield);
+        ctx.log(`🩸 Blood Canticle converts overflow healing into +${bonusShield} shielding!`, 'positive');
+      }
       for (const k of ['poison', 'bleeding', 'crippled', 'weakness'] as const) removeStatus(hero.statuses, k);
       ctx.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
       ctx.log(share >= 1 ? 'A Potion of Healing closes every wound.' : `A Potion of Healing mends ${heal} HP.`, 'positive');
@@ -134,9 +143,35 @@ export function walkableFromEntrance(floor: DungeonFloor): Uint8Array {
   return seen;
 }
 
+/**
+ * +1 to a piece of gear (a Scroll of Upgrade, or a smith's work): identifies it, burns off a curse, and at +2 and +4
+ * offers an edge. `line` is the log line, with %s for the item's new name.
+ */
+export function empowerItem(ctx: Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'displayName' | 'recalc' | 'competitive'>, target: Item, line: string): void {
+  const { hero } = ctx;
+  target.level += 1;
+  target.identified = true;
+  if (target.cursed) {
+    target.cursed = false;
+    target.cursedKnown = true;
+  }
+  ctx.recalc();
+  ctx.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: ctx.displayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
+  ctx.log(line.replace('%s', ctx.displayName(target)), 'positive');
+  // round 2: at +2 and +4 a weapon or armor takes an edge of your choosing
+  if (!ctx.competitive && EDGE_LEVELS.includes(target.level)) {
+    const options = edgeOptions(target, target.level);
+    if (options.length) {
+      hero.edgeOffer = { itemId: target.id, options };
+      ctx.log(`✨ ${ctx.displayName(target)} can take an edge: choose one.`, 'loot');
+    }
+  }
+}
+
 /** Read: the effect only (the caller consumes, identifies and spends the turn). */
 export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string): void {
   const { hero, floor } = ctx;
+  ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'read', x: hero.x, y: hero.y });
   switch (item.templateId) {
     case 'scroll_upgrade': {
       // gear and wands only (a potion or scroll target would soak up the upgrade for nothing)
@@ -147,23 +182,7 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
         ctx.log('The Scroll of Upgrade fades with no gear to empower.', 'info');
         break;
       }
-      target.level += 1;
-      target.identified = true;
-      if (target.cursed) {
-        target.cursed = false;
-        target.cursedKnown = true;
-      }
-      ctx.recalc();
-      ctx.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: ctx.displayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
-      ctx.log(`${ctx.displayName(target)} glows with golden power!`, 'positive');
-      // round 2: at +2 and +4 a weapon or armor takes an edge of your choosing
-      if (!ctx.competitive && EDGE_LEVELS.includes(target.level)) {
-        const options = edgeOptions(target, target.level);
-        if (options.length) {
-          hero.edgeOffer = { itemId: target.id, options };
-          ctx.log(`✨ ${ctx.displayName(target)} can take an edge: choose one.`, 'loot');
-        }
-      }
+      empowerItem(ctx, target, '%s glows with golden power!');
       break;
     }
     case 'scroll_identify': {
@@ -251,6 +270,24 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
       w.identified = true;
       ctx.events.emit({ type: 'item_upgraded', itemId: w.id, itemName: ctx.displayName(w), level: w.level, kind: 'enchant', x: hero.x, y: hero.y });
       ctx.log(`${ctx.displayName(w)} shimmers with elemental power!`, 'positive');
+      break;
+    }
+    case 'scroll_earth_shatter': {
+      ctx.events.emit({ type: 'explosion', x: hero.x, y: hero.y, radius: 3, color: '#a8a29e' });
+      let breached = 0;
+      for (const ww of floor.weakWalls ?? []) {
+        if (!ww.breached && Math.max(Math.abs(ww.x - hero.x), Math.abs(ww.y - hero.y)) <= 3) {
+          if (breachWeakWall(floor, ww.x, ww.y, ctx.events, ctx.log)) breached++;
+        }
+      }
+      for (const e of floor.enemies) {
+        if (e.hp > 0 && !e.isAlly && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 2) {
+          applyStatus(e.statuses, 'paralysis', 2, 1, 'Earth-Shatter');
+        }
+      }
+      if (breached === 0) {
+        ctx.log('🪨 A seismic tremor shakes the stone around you!', 'combat');
+      }
       break;
     }
   }

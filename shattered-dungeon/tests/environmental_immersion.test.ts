@@ -4,6 +4,7 @@ import { generateSewerFloor } from '../src/core/dungeon';
 import { hashSeed } from '../src/core/rng';
 import { TileType, type RegionId } from '../src/core/types';
 import { assignRoomThemes, buildRoomThemes, type RoomTheme } from '../src/render/roomThemes';
+import { storyTiles } from '../src/core/worldPlaces';
 import { DungeonAudio } from '../src/audio/sound';
 import { playEventSound } from '../src/audio/eventSounds';
 
@@ -20,6 +21,32 @@ function wallsOf(floor: ReturnType<typeof generateSewerFloor>) {
 
 const DOORS = new Set([TileType.DoorClosed, TileType.DoorOpen, TileType.DoorLocked, TileType.BossExitLocked, TileType.SealedDoor, TileType.VaultGate]);
 const depths: Record<RegionId, number> = { sewers: 2, prison: 7, caves: 12, metropolis: 17, halls: 22 };
+
+/**
+ * Props that crowd a doorway. Wall props keep clear of a door on every side, diagonals included. Storytelling scenes may
+ * stand beside a door (a barricade does so on purpose) but never on it or straight in front of it (worldPlaces.ts).
+ * Landmarks place their own bodies under that same rule, and the rest of a landmark is walkable greenery.
+ */
+function crowdedDoors(floor: ReturnType<typeof generateSewerFloor>, build: ReturnType<typeof buildRoomThemes>): string[] {
+  const W = floor.width;
+  const story = new Set((floor.stories ?? []).flatMap((s) => [...storyTiles(s, W)]));
+  const bad = new Set<string>();
+  for (const d of build.insts) {
+    if (d.inst.name === 'theme:cracks') continue;
+    for (const it of d.items) {
+      const x = it.idx % W;
+      const y = Math.floor(it.idx / W);
+      const lm = floor.landmark;
+      if (lm && x >= lm.x && x < lm.x + lm.w && y >= lm.y && y < lm.y + lm.h) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (story.has(it.idx) && dx !== 0 && dy !== 0) continue;
+        const n = floor.tiles[(y + dy) * W + x + dx];
+        if (n && DOORS.has(n.type)) bad.add(`${d.inst.name} at ${x},${y}`);
+      }
+    }
+  }
+  return [...bad];
+}
 
 describe('room purposes (storerooms, flooded chambers, shrines, guard posts, collapsed halls, burial chambers, cells)', () => {
   for (const [region, depth] of Object.entries(depths) as [RegionId, number][]) {
@@ -42,16 +69,9 @@ describe('room purposes (storerooms, flooded chambers, shrines, guard posts, col
         for (const it of d.items) {
           const t = floor.tiles[it.idx].type;
           expect(t === TileType.Wall || t === TileType.Void).toBe(false);
-          if (d.inst.name === 'theme:cracks') continue;
-          // wall props stay off a door's approach so they never crowd a doorway
-          const x = it.idx % W;
-          const y = Math.floor(it.idx / W);
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-            const n = floor.tiles[(y + dy) * W + x + dx];
-            if (n) expect(DOORS.has(n.type)).toBe(false);
-          }
         }
       }
+      expect(crowdedDoors(floor, a)).toEqual([]);
       // the stairs tiles carry no themed furniture
       for (const p of [floor.entrance, floor.exit]) {
         const idx = p.y * W + p.x;
@@ -64,6 +84,21 @@ describe('room purposes (storerooms, flooded chambers, shrines, guard posts, col
       for (const e of [...a.emitters, ...a.glows]) expect(floor.tiles[e.idx]).toBeTruthy();
     });
   }
+
+  it('never crowds a doorway, over many floors', () => {
+    const bad: string[] = [];
+    let scenes = 0;
+    for (const [region, depth] of Object.entries(depths) as [RegionId, number][]) {
+      for (let s = 0; s < 120; s++) {
+        let id = 0;
+        const floor = generateSewerFloor(depth, hashSeed(`SW-${region}-${s}`), 'normal', () => `e${id++}`);
+        scenes += floor.stories?.length ?? 0;
+        for (const b of crowdedDoors(floor, buildRoomThemes(floor, wallsOf(floor)))) bad.push(`${region} ${s}: ${b}`);
+      }
+    }
+    console.log('scenes placed', scenes);
+    expect(bad).toEqual([]);
+  }, 60_000);
 
   it('leans each region toward its own kind of room', () => {
     const count = (region: RegionId): Record<string, number> => {

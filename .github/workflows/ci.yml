@@ -37,15 +37,15 @@ jobs:
           python3 tests/group_ideas_settings.py
       - name: Run Node unit tests
         run: |
-          cd tests && npm ci --ignore-scripts
-          node feedback_admin_model.js
-          node feedback_admin_interactions.js
-          node shell_platform_test.js
-          node presence_stale.js
-          node skydrop_steering.js
-          node putt_gesture_replay.js
-          node bridge_bid_grid.js
-          node darts_input.js
+          npm ci --prefix tests --ignore-scripts
+          node tests/feedback_admin_model.js
+          node tests/feedback_admin_interactions.js
+          node tests/shell_platform_test.js
+          node tests/presence_stale.js
+          node tests/skydrop_steering.js
+          node tests/putt_gesture_replay.js
+          node tests/bridge_bid_grid.js
+          node tests/darts_input.js
       - name: Run two-player browser flow
         run: node tests/multiplayer_browser.js
       - name: Run platform polish browser checks

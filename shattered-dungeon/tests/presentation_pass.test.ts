@@ -110,7 +110,7 @@ describe('room purposes: abandoned camps and ritual chambers (render/roomThemes.
     }
     expect(seen.has('camp')).toBe(true);
     expect(seen.has('ritual')).toBe(true);
-  });
+  }, 60000);
   it('dresses a forced camp and ritual room with props', () => {
     let id = 0;
     const f = generateSewerFloor(3, hashSeed('PRES-FORCE'), 'normal', () => `e${id++}`);

@@ -4,9 +4,9 @@
  * merchant.swapWithGround, which checks everything before it changes anything (atomic: nothing duplicated or lost).
  */
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
-import { evaluateItem, usefulnessScore, type EvalContext, type Verdict } from './itemEval';
+import { evaluateItem, usefulnessScore, VERDICT_META, type EvalContext, type Verdict } from './itemEval';
 import { AFFIX_BY_ID, hasRarity, itemRarity, rarityRank } from './itemRarity';
-import { packCapacity, salvageRefusal, slotsUsed, spareScore, stackTarget, takesSlot } from './inventoryRules';
+import { packCapacity, salvageRefusal, salvageValue, slotsUsed, unitSalePrice, spareScore, stackTarget, takesSlot } from './inventoryRules';
 import type { DungeonFloor, Hero, Item } from './types';
 
 export type SwapSort = 'suggested' | 'rarity' | 'type' | 'value' | 'useful';
@@ -34,12 +34,8 @@ export interface SwapCandidate {
 
 const TYPE_ORDER: Record<string, number> = { weapon: 1, armor: 2, ring: 3, wand: 4, potion: 5, scroll: 6, food: 7, fuel: 8, thrown: 9, misc: 10 };
 
-function unitValue(it: Item): number {
-  return Math.max(5, Math.round((it.value + it.level * 25) * 0.5));
-}
-
 export function stackWorth(it: Item): number {
-  return unitValue(it) * Math.max(1, it.quantity);
+  return unitSalePrice(it) * Math.max(1, it.quantity);
 }
 
 const avg = (r: { min: number; max: number }) => (r.min + r.max) / 2;
@@ -177,6 +173,68 @@ export function previewSwap(hero: Hero, floor: DungeonFloor, groundItemId: strin
   const rest = hero.inventory.filter((i) => i !== given);
   const stacks = Boolean(stackTarget(rest, ground.item));
   const usedAfter = usedBefore - (takesSlot(given) ? 1 : 0) + (takesSlot(ground.item) && !stacks ? 1 : 0);
-  const gold = mode === 'salvage' ? Math.max(1, Math.round(unitValue(given) * 0.4)) * Math.max(1, given.quantity) : 0;
+  const gold = mode === 'salvage' ? salvageValue(given) : 0;
   return { ok: true, usedBefore, usedAfter, capacity, gold };
+}
+
+export interface GroundCompareBadge {
+  label: string;
+  diffText: string;
+  tone: 'good' | 'bad' | 'neutral';
+  uncertain?: boolean;
+}
+
+export interface GroundCompare {
+  verdict: Verdict;
+  verdictLabel: string;
+  verdictGlyph: string;
+  verdictTone: 'good' | 'maybe' | 'neutral' | 'bad' | 'special';
+  wornName?: string;
+  badges: GroundCompareBadge[];
+}
+
+/**
+ * #51: Quick-compare tooltip for ground hover / nearby dropped gear without opening the full swap modal.
+ * Returns null for non-comparable items (gold, keys, potions, etc.).
+ */
+export function quickCompareGroundItem(hero: Hero, item: Item, ctx: EvalContext): GroundCompare | null {
+  if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return null;
+  const ev = evaluateItem(hero, item, ctx);
+  const meta = VERDICT_META[ev.verdict];
+  const worn =
+    item.category === 'weapon'
+      ? hero.equipment.weapon
+      : item.category === 'armor'
+        ? hero.equipment.armor
+        : hero.equipment.ring;
+
+  const badges: GroundCompareBadge[] = [];
+  if (worn) {
+    for (const d of swapDeltas(item, worn, ctx.known)) {
+      if (d.label === 'g') continue;
+      const sign = d.diff > 0 ? '+' : '';
+      const val = Number.isInteger(d.diff) ? String(d.diff) : d.diff.toFixed(1);
+      badges.push({
+        label: d.label,
+        diffText: `${sign}${val}${d.uncertain ? '?' : ''} ${d.label}`,
+        tone: d.better ? 'good' : 'bad',
+        uncertain: d.uncertain,
+      });
+    }
+  } else {
+    badges.push({
+      label: 'slot',
+      diffText: 'Empty slot',
+      tone: 'good',
+    });
+  }
+
+  return {
+    verdict: ev.verdict,
+    verdictLabel: meta.label,
+    verdictGlyph: meta.glyph,
+    verdictTone: meta.tone,
+    wornName: worn?.name,
+    badges,
+  };
 }

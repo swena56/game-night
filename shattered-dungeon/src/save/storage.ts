@@ -1,5 +1,7 @@
+import type { FloorRoute } from '../core/runModes';
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
-import { ALT_KITS, cleanUnlockList, emptyHearth, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
+import { ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
+import { WEAPON_MASTERY_DEFS } from '../core/loot';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
 import type { GameState, HeroClass, Item, RegionId } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
@@ -31,6 +33,19 @@ export interface RunRecord {
   finalGear?: string[];
   challenges?: string[];
   milestones?: string[];
+  /** #2639: what was done on each floor. */
+  routes?: FloorRoute[];
+}
+
+/** #2640: a seed worth another visit, with the setup it was played with. */
+export interface SeedBookmark {
+  seed: string;
+  heroClass: string;
+  note: string;
+  savedAt: string;
+  difficulty: 'normal' | 'hard';
+  maxDepth: number;
+  challenges: string[];
 }
 
 const DB_NAME = 'shattered_dungeon_3d';
@@ -208,6 +223,40 @@ export async function deleteGameSlot(slotKey: string): Promise<void> {
   }
 }
 
+const BOOKMARK_KEY = 'spd_seed_bookmarks';
+const MAX_BOOKMARKS = 40;
+
+export function loadBookmarks(): SeedBookmark[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(BOOKMARK_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((b): b is SeedBookmark => Boolean(b) && typeof b.seed === 'string' && typeof b.heroClass === 'string')
+      .map((b) => ({ ...b, note: String(b.note ?? ''), challenges: Array.isArray(b.challenges) ? b.challenges : [], maxDepth: Number(b.maxDepth) || 25 }));
+  } catch {
+    return [];
+  }
+}
+
+function writeBookmarks(list: SeedBookmark[]): SeedBookmark[] {
+  try {
+    localStorage.setItem(BOOKMARK_KEY, JSON.stringify(list));
+  } catch {
+    // storage full or blocked: the list still works until the page closes
+  }
+  return list;
+}
+
+/** Save a seed; saving the same seed and class again updates its note. */
+export function saveBookmark(b: SeedBookmark): SeedBookmark[] {
+  const rest = loadBookmarks().filter((x) => x.seed !== b.seed || x.heroClass !== b.heroClass);
+  return writeBookmarks([{ ...b, note: b.note.replace(/\s+/g, ' ').trim().slice(0, 120) }, ...rest].slice(0, MAX_BOOKMARKS));
+}
+
+export function removeBookmark(seed: string, heroClass: string): SeedBookmark[] {
+  return writeBookmarks(loadBookmarks().filter((x) => x.seed !== seed || x.heroClass !== heroClass));
+}
+
 export async function appendRunHistory(record: RunRecord): Promise<RunRecord[]> {
   const list = await loadRunHistory();
   const next = [record, ...list].slice(0, 30);
@@ -258,6 +307,8 @@ export interface UserPreferences {
   musicVolume: number;
   ambienceVolume: number;
   uiVolume: number;
+  /** Directional chimes for nearby doors, stairs and hazards (#79). */
+  audioCues?: boolean;
   showDpad: boolean;
   reduceMotion: boolean;
   combatShake: boolean;
@@ -274,6 +325,8 @@ export interface UserPreferences {
   cameraMode: 'classic' | 'topdown' | 'close';
   /** Per-region colour grade on the 3D view (#2584). */
   colorGrade: boolean;
+  /** Directional captions for the sounds that matter (#2696). */
+  soundCaptions?: boolean;
   /** Performance panel: frame time, draw calls, triangles, shader programs (#2588 item 10). */
   showPerf?: boolean;
   /** Scales every audio channel (0..1). */
@@ -717,6 +770,15 @@ export function loadHearth(): HearthSave {
       earned: Math.max(0, Math.floor(Number(v.earned) || 0)),
       unlocked: cleanUnlockList(v.unlocked, (id) => UNLOCK_BY_ID.has(id)),
       altKits: cleanUnlockList(v.altKits, (id) => id in ALT_KITS),
+      trophies: cleanUnlockList(v.trophies, (id) => TROPHY_DEFS.some((t) => t.id === id)),
+      memorials: (Array.isArray(v.memorials) ? v.memorials : [])
+        .filter((m: Partial<RunMemorial> | null) => m && typeof m.id === 'string' && typeof m.heroName === 'string' && Number.isFinite(m.score) && Number.isFinite(m.turns))
+        .slice(0, MAX_MEMORIALS),
+      weaponMastery: Object.fromEntries(
+        Object.entries((v.weaponMastery ?? {}) as Record<string, unknown>)
+          .filter(([family, n]) => family in WEAPON_MASTERY_DEFS && Number(n) > 0)
+          .map(([family, n]) => [family, Math.floor(Number(n))])
+      ),
     };
   } catch {
     return emptyHearth();
@@ -735,6 +797,15 @@ export function saveHearth(save: HearthSave): void {
 export function recordRunEmbers(embers: number): HearthSave {
   const cur = loadHearth();
   const next = { ...cur, embers: cur.embers + Math.max(0, embers), earned: cur.earned + Math.max(0, embers) };
+  saveHearth(next);
+  return next;
+}
+
+/** Hang up what a finished run earned besides embers: boss trophies, feat kills and, for a win, its plaque. */
+export function recordRunHonours(run: { bosses: readonly string[]; mastery?: Record<string, number>; memorial?: RunMemorial }): HearthSave {
+  let next = recordMastery(loadHearth(), run.mastery);
+  for (const boss of run.bosses) next = recordTrophy(next, boss);
+  if (run.memorial) next = recordMemorial(recordTrophy(next, 'trophy_ascender'), run.memorial);
   saveHearth(next);
   return next;
 }

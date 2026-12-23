@@ -374,6 +374,16 @@ describe('Phase 6: hidden information', () => {
     expect(filterStateFor(eng.state, { playerId: 'a' }).log.some((l) => l.id === line.id)).toBe(false);
   });
 
+  it('a rival in plain sight still does not show what they paid or which merchant they found', () => {
+    const eng = new CoopEngine('R', settings('crucible'), DUO);
+    face(eng, 'a', 'b', 3);
+    const b = eng.state.heroes.b;
+    const at = { x: b.x, y: b.y, actorId: 'b' };
+    const trade = [{ type: 'transaction', kind: 'buy', gold: 75, ...at }, { type: 'merchant_met', kind: 'curio', title: 'Curio Dealer', subtitle: '', ...at }] as Parameters<typeof filterEventsFor>[0];
+    expect(filterEventsFor(trade, eng.state, { playerId: 'a' })).toEqual([]);
+    expect(filterEventsFor(trade, eng.state, { playerId: 'b' })).toHaveLength(2);
+  });
+
   it('does not disclose a hidden rival on a visible tile while preserving damage feedback to a teammate', () => {
     const eng = new CoopEngine('R', settings('crucible'), DUO);
     face(eng, 'a', 'b', 3);

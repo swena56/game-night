@@ -1,7 +1,10 @@
 import { placeWayside } from './wayside';
+import { placeSetPieces } from './actions/setpieces';
+import { placeTwinLevers } from './actions/party';
+import { placeInscription } from './inscriptions';
 import { placeSecretChamber } from './secretChambers';
 import { placeRoomTemplate } from './roomTemplates';
-import { occupiedTiles, placeLandmark, placeRareEvents, placeStoryScenes } from './worldPlaces';
+import { claimedTiles, occupiedTiles, placeLandmark, placeRareEvents, placeRegionalScenes, storyTiles, placeStoryScenes } from './worldPlaces';
 import {
   DIRS_4,
   TileType,
@@ -53,6 +56,10 @@ import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
 import { rollLoot, type LootSource } from './itemRarity';
+import { ECONOMY, salePrice } from './economy';
+import { merchantPlan, openShop, stallSpots } from './merchantStock';
+import { placeSection4Features } from './section4Features';
+import type { BranchId } from './types';
 import { ALL_ELITE_AFFIXES, applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, FLOOR_MODIFIER_META, getRegionForDepth, REGION_META, rollChampionReward } from './content';
 import {
   addRewardAlcoves,
@@ -61,6 +68,7 @@ import {
   carveCavern,
   planGrandHall,
   populateVariety,
+  roomOpenings,
   varietyRng,
   type Alcove,
 } from './variety';
@@ -122,6 +130,136 @@ export function isBossDepth(depth: number, maxDepth = 25): boolean {
 /** How the last generateFloor call went (attempts used, whether it fell back); read by the floor validator sweep. */
 export const lastFloorGen = { attempts: 0, fallback: false };
 
+/**
+ * TODO #3: shallow ledges along room walls and sunken basins in open floor. Only plain floor converts, so routes,
+ * stairs and doors are unchanged; both tiles are walkable. A separate RNG keeps the rest of the layout's draws intact.
+ */
+export function placeElevation(floor: DungeonFloor, floorSeed: number): void {
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|elevation`));
+  const { width, height, tiles } = floor;
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const c = tiles[y * width + x];
+      if (c.type !== TileType.Floor) continue;
+      // story rooms keep their plain ground: scene props are placed on it
+      if (c.roomId !== undefined && floor.rooms[c.roomId]?.story) continue;
+      const r = rng.next();
+      const wallSide = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy)?.type === TileType.Wall);
+      if (wallSide) {
+        if (r < 0.04) c.type = TileType.Ledge;
+      } else if (r < 0.006) {
+        let open = true;
+        for (let dy = -1; dy <= 1 && open; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy)?.type !== TileType.Floor) open = false;
+        if (open) c.type = TileType.Basin;
+      }
+    }
+  }
+}
+
+/**
+ * TODO #4: destructible cover on plain floor, outside story rooms and clear of anything standing on a tile. Crates and
+ * pillars need open ground all round; braziers sit against a wall with the floor running along it. Returns an undo, so
+ * the caller can drop all of it when the layout fails validation.
+ */
+/** TODO #15: room kinds flora never grows in (their set pieces need plain ground). */
+const FLORA_SKIP_KINDS: ReadonlySet<string> = new Set(['entrance', 'exit', 'shop', 'treasure', 'statue', 'elite_sanctum']);
+/** TODO #15: tiles a puzzle or mechanism is built from; flora stays clear of them. */
+const PUZZLE_TILES: ReadonlySet<TileType> = new Set([
+  TileType.PushBlock, TileType.LeverOff, TileType.LeverOn, TileType.PressurePlate, TileType.CollapsingBridge,
+  TileType.VaultGate, TileType.SealedDoor, TileType.Pedestal, TileType.PylonInactive, TileType.PylonActive,
+  TileType.Barricade, TileType.DoorLocked, TileType.DoorSecret, TileType.BossExitLocked, TileType.StairsDown, TileType.StairsUp,
+]);
+
+/**
+ * TODO #15: glowing fungus along room walls and the odd puff-shroom on open floor. Only plain floor outside story rooms
+ * converts, and both tiles stay walkable, so routes are untouched.
+ */
+export function placeFlora(floor: DungeonFloor, floorSeed: number): void {
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|flora`));
+  const { width, height, tiles } = floor;
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const c = tiles[y * width + x];
+      if (c.type !== TileType.Floor) continue;
+      // ordinary rooms only, and never near a puzzle: its routes are built on plain floor
+      const room = c.roomId !== undefined ? floor.rooms[c.roomId] : undefined;
+      if (!room || room.story || FLORA_SKIP_KINDS.has(room.kind)) continue;
+      let nearPuzzle = false;
+      for (let dy = -2; dy <= 2 && !nearPuzzle; dy++) for (let dx = -2; dx <= 2; dx++) if (PUZZLE_TILES.has(at(x + dx, y + dy)?.type ?? TileType.Void)) nearPuzzle = true;
+      if (nearPuzzle) continue;
+      const r = rng.next();
+      const wallSide = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy)?.type === TileType.Wall);
+      if (wallSide) {
+        if (r < 0.025) c.type = TileType.Fungus;
+      } else if (r < 0.004) {
+        c.type = TileType.PuffShroom;
+      }
+    }
+  }
+}
+
+export function placeCovers(floor: DungeonFloor, floorSeed: number): () => void {
+  const { width, height, tiles } = floor;
+  const placed: number[] = [];
+  // every tile something stands on or belongs to: any floor list of positioned objects, patrol routes, the prisoner
+  const marked = new Set<number>();
+  for (const v of Object.values(floor)) {
+    const list: unknown[] = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : [];
+    for (const o of list) {
+      const p = o as { x?: unknown; y?: unknown } | null;
+      if (p && typeof p.x === 'number' && typeof p.y === 'number') marked.add(p.y * width + p.x);
+    }
+  }
+  for (const e of floor.enemies) for (const p of e.patrol ?? []) marked.add(p.y * width + p.x);
+  const q = floor.questNpc;
+  if (q?.prisonerX !== undefined && q.prisonerY !== undefined) marked.add(q.prisonerY * width + q.prisonerX);
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < width && y < height ? tiles[y * width + x] : undefined);
+  const passes: { type: TileType; chance: number; wall: boolean; tag: string; regions?: RegionId[] }[] = [
+    { type: TileType.Crate, chance: 0.03, wall: false, tag: 'crate' },
+    { type: TileType.Pillar, chance: 0.02, wall: false, tag: 'pillar' },
+    { type: TileType.Brazier, chance: 0.012, wall: true, tag: 'brazier' },
+    // TODO #19: mirror pillars, caves and metropolis only
+    { type: TileType.Mirror, chance: 0.01, wall: false, tag: 'mirror', regions: ['caves', 'metropolis'] },
+  ];
+  for (const pass of passes) {
+    if (pass.regions && !pass.regions.includes(floor.region)) continue;
+    const rng = new SeededRNG(hashSeed(`${floorSeed}|cover|${pass.tag}`));
+    for (let y = 2; y < height - 2; y++) {
+      for (let x = 2; x < width - 2; x++) {
+        const c = tiles[y * width + x];
+        if (c.type !== TileType.Floor) continue;
+        if (c.roomId !== undefined && floor.rooms[c.roomId]?.story) continue;
+        if (!(rng.next() < pass.chance) || marked.has(y * width + x)) continue;
+        let ok = true;
+        if (pass.wall) {
+          // on a room's edge: a full wall run on one side, and plain floor across the room behind it, so the brazier
+          // never narrows a corridor or cuts a route
+          const run = (dx: number, dy: number, t: TileType) => {
+            for (let k = -1; k <= 1; k++) {
+              const px = dx ? x + dx : x + k;
+              const py = dy ? y + dy : y + k;
+              if (at(px, py)?.type !== t) return false;
+            }
+            return true;
+          };
+          const edges: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+          ok = edges.some(([dx, dy]) => run(dx, dy, TileType.Wall) && run(-dx, -dy, TileType.Floor));
+        } else {
+          for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy)?.type !== TileType.Floor) ok = false;
+        }
+        if (!ok) continue;
+        c.type = pass.type;
+        placed.push(y * width + x);
+      }
+    }
+  }
+  return () => {
+    for (const i of placed) tiles[i].type = TileType.Floor;
+  };
+}
+
 export function generateFloor(
   depth: number,
   floorSeed: number,
@@ -132,8 +270,11 @@ export function generateFloor(
   partySize = 1,
   /** Hearth-unlocked set pieces this run may draw (round 2 phase 4); none for daily and shared-seed runs. */
   extraEncounters: readonly string[] = [],
-  /** Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). */
-  opts: { chambers?: boolean } = {}
+  /**
+   * Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). Co-op passes
+   * sideStairs: false: only solo runs can enter a side branch, and there they would lead to the ordinary next floor.
+   */
+  opts: { chambers?: boolean; sideStairs?: boolean } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -145,16 +286,39 @@ export function generateFloor(
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
       floor.seed = floorSeed;
+      if (isBossFloor && opts.chambers !== false && depth < maxDepth && !isBossDepth(depth + 1, maxDepth)) {
+        // #2628: the short way down, beside the ordinary stairs behind the same locked door
+        const short = { x: floor.exit.x + 2, y: floor.exit.y };
+        if (floor.tiles[short.y * floor.width + short.x]?.type === TileType.Floor) {
+          floor.tiles[short.y * floor.width + short.x].type = TileType.StairsDown;
+          floor.perilousStairs = short;
+          floor.regionExit = true;
+        }
+      }
       if (!isBossFloor) {
         addPerilousStairs(floor, floorSeed, maxDepth);
         placeWorld(floor, floorSeed, allocId, difficulty, maxDepth, opts.chambers !== false);
+        placeElevation(floor, floorSeed);
+        // flora and cover share the chambers gate: competitive matches keep their fair, unchanged maps (TODO #4, #15)
+        if (opts.chambers !== false) {
+          placeFlora(floor, floorSeed);
+          const undoCovers = placeCovers(floor, floorSeed);
+          if (!validateFloor(floor, maxDepth).valid) undoCovers();
+        }
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
         if (!validateFloor(floor, maxDepth).valid) continue;
       }
       lastFloorGen.attempts = attempt + 1;
       lastFloorGen.fallback = false;
-      return finalizeFloorLoot(floor, depth, floorSeed);
+      finalizeFloorLoot(floor, depth, floorSeed, maxDepth, opts.chambers !== false);
+      if (!isBossFloor && opts.chambers !== false) {
+        placeLinkedFeatures(floor);
+        placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid, opts.sideStairs !== false);
+        placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
+        thinHealing(floor, floorSeed, partySize);
+      }
+      return floor;
     }
   }
   lastFloorGen.attempts = 12;
@@ -163,8 +327,78 @@ export function generateFloor(
   return finalizeFloorLoot(
     isBossFloor ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth) : generateLinearFallbackFloor(depth, rng, difficulty, allocId),
     depth,
-    floorSeed
+    floorSeed,
+    maxDepth,
+    opts.chambers !== false
   );
+}
+
+/** #40: Generate a 2-floor side-branch sub-depth with higher risk and a guaranteed relic reward on sub-floor 2. */
+export function generateBranchFloor(
+  entryDepth: number,
+  subFloor: 1 | 2,
+  branchId: BranchId,
+  branchName: string,
+  floorSeed: number,
+  difficulty: 'normal' | 'hard',
+  allocId: () => string,
+  maxDepth = 25
+): DungeonFloor {
+  const effectiveDepth = Math.max(2, Math.min(maxDepth - 1, entryDepth + subFloor));
+  const floor = generateFloor(effectiveDepth, floorSeed, difficulty, allocId, maxDepth, true, 1, [], { chambers: true });
+  delete floor.branchStairs;
+  delete floor.perilousStairs;
+  floor.branch = {
+    branchId,
+    name: branchName,
+    subFloor,
+    entryDepth,
+    returnDepth: Math.min(maxDepth, entryDepth + 1),
+  };
+
+  // Higher risk: add an extra elite guardian
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|branch_elite`));
+  const nonEntrance = floor.rooms.filter((r) => r.kind === 'standard');
+  if (nonEntrance.length > 0) {
+    const r = rng.pick(nonEntrance);
+    const sx = r.x + Math.floor(r.w / 2);
+    const sy = r.y + Math.floor(r.h / 2);
+    const cell = floor.tiles[sy * floor.width + sx];
+    if (cell && isPassable(cell.type)) {
+      const region = getRegionForDepth(effectiveDepth);
+      const table = region === 'sewers' ? ['gnoll', 'crab'] : region === 'prison' ? ['skeleton', 'prison_guard'] : region === 'caves' ? ['brute', 'shaman'] : ['dwarf_ghoul', 'dwarf_warlock'];
+      const elite = createEnemyFromTemplate(rng.pick(table) as EnemyKind, allocId(), sx, sy, difficulty);
+      applyEliteAffix(elite, rng.pick(ALL_ELITE_AFFIXES));
+      elite.name = `Undercroft ${elite.name}`;
+      floor.enemies.push(elite);
+    }
+  }
+
+  // Sub-floor 2 guarantees a relic pedestal near the exit
+  if (subFloor === 2) {
+    const exitRoom = floor.rooms.find((r) => floor.exit.x >= r.x && floor.exit.x < r.x + r.w && floor.exit.y >= r.y && floor.exit.y < r.y + r.h);
+    let rx = floor.exit.x;
+    let ry = floor.exit.y;
+    if (exitRoom) {
+      for (let y = exitRoom.y; y < exitRoom.y + exitRoom.h; y++) {
+        for (let x = exitRoom.x; x < exitRoom.x + exitRoom.w; x++) {
+          if (x === floor.exit.x && y === floor.exit.y) continue;
+          const t = floor.tiles[y * floor.width + x];
+          if (t && t.type === TileType.Floor) {
+            rx = x;
+            ry = y;
+            t.type = TileType.Pedestal;
+            break;
+          }
+        }
+        if (rx !== floor.exit.x || ry !== floor.exit.y) break;
+      }
+    }
+    floor.branch.relicPos = { x: rx, y: ry };
+    floor.branch.relicClaimed = false;
+  }
+
+  return floor;
 }
 
 /**
@@ -174,7 +408,8 @@ export function generateFloor(
  */
 export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
 
-export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number): DungeonFloor {
+export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number, maxDepth = 25, roads = true): DungeonFloor {
+  const scattered = new Set(floor.groundItems.filter((g) => g.scatter));
   const thin = new SeededRNG(hashSeed(`${floorSeed}|thin-loot`));
   floor.groundItems = floor.groundItems.filter((g) => {
     if (!g.scatter) return true;
@@ -188,15 +423,77 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     if (item) rollLoot(item, depth, source, floorSeed);
   };
   for (const g of floor.groundItems) roll(g.item, 'floor');
+  // economy overhaul: deep floors stop littering plain gear nobody wears; most of it turns up as the coin it was worth
+  if (depth >= ECONOMY.clutter.fromDepth) {
+    for (const g of floor.groundItems) {
+      const c = g.item.category;
+      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold)) continue;
+      g.item = createItemFromTemplate('gold', g.item.id, { quantity: Math.max(15, salePrice({ ...g.item, identified: true })) });
+    }
+  }
+  if (depth >= ECONOMY.looseUpgrades.fromDepth) {
+    for (const g of floor.groundItems) {
+      if (g.item.templateId === 'scroll_upgrade' && thin.chance(ECONOMY.looseUpgrades.toGold)) g.item = createItemFromTemplate('gold', g.item.id, { quantity: ECONOMY.looseUpgrades.purse });
+    }
+  }
   for (const c of floor.chests) for (const it of c.items) roll(it, c.locked || c.cursed ? 'vault' : 'chest');
-  for (const s of floor.shopItems) roll(s.item, 'shop');
   for (const e of floor.enemies) for (const it of e.carriedItems ?? []) roll(it, 'chest');
   roll(floor.questNpc?.rewardWeapon, 'reward');
   roll(floor.questNpc?.rewardArmor, 'reward');
   for (const r of floor.rituals ?? []) roll(r.reward, 'reward');
   roll(floor.explorer?.reward, 'reward');
   for (const c of floor.challengeRooms ?? []) roll(c.rewardItem, c.championId ? 'champion' : 'vault');
+  placeMerchant(floor, floorSeed, maxDepth, roads);
   return floor;
+}
+
+/**
+ * Economy overhaul: open the floor's shop. Fixed shops use the room the generator set aside; a merchant on the road (and
+ * a short expedition's) sets up in a plain, empty chamber. Stalls never block a step, so the checked layout stands.
+ */
+function placeMerchant(floor: DungeonFloor, floorSeed: number, maxDepth: number, roads: boolean): void {
+  let room = floor.rooms.find((r) => r.kind === 'shop');
+  const plan = merchantPlan(floor.depth, floorSeed, maxDepth, roads);
+  if (room) {
+    openShop(floor, room, floorSeed, plan?.kind ?? 'quartermaster', false);
+    return;
+  }
+  if (!plan || isBossDepth(floor.depth, maxDepth)) return;
+  const taken = occupiedTiles(floor);
+  const reach = new Set(collectReachable(floor.tiles, floor.width, floor.height, floor.entrance.x, floor.entrance.y, false).map((p) => p.y * floor.width + p.x));
+  const inRoom = (r: RoomRect, p: { x: number; y: number }) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
+  const busy = new Set([...(floor.ambushes ?? []), ...(floor.rituals ?? []), ...(floor.encounters ?? []), ...(floor.vignettes ?? []), ...(floor.guttering ? [floor.guttering] : [])].map((a) => a.roomId));
+  const stairs = [floor.entrance, floor.exit];
+  const company = [...(floor.questNpc ? [floor.questNpc] : []), ...(floor.explorer ? [floor.explorer] : []), ...(floor.shrines ?? [])];
+  const blocked = new Set([...floor.tiles.keys()].filter((i) => taken.has(i) || !reach.has(i)));
+  const foesIn = (r: RoomRect) => floor.enemies.filter((e) => inRoom(r, e));
+  const plain = floor.rooms
+    .filter((r) => r.kind === 'standard' && !r.template && !r.landmark && !r.story && !busy.has(r.id) && !stairs.some((p) => inRoom(r, p)))
+    .map((r) => ({ r, spots: stallSpots(floor, r, blocked, true).length, foes: foesIn(r), bare: !r.feature && !company.some((p) => inRoom(r, p)) }))
+    .filter((c) => c.spots >= 4 && !c.foes.some((e) => e.isBoss || e.isElite || e.carriedItems?.length));
+  // an empty, roomy, bare chamber first; failing that one with foes, one with a feature or company, and last a cramped one
+  const roomy = plain.filter((c) => c.spots >= 8);
+  const best = [
+    roomy.filter((c) => c.bare && !c.foes.length), roomy.filter((c) => c.bare), roomy.filter((c) => !c.foes.length), roomy,
+    plain.filter((c) => !c.foes.length), plain,
+  ].find((l) => l.length);
+  if (!best) return;
+  const pick = new SeededRNG(hashSeed(`${floorSeed}|merchant|room`));
+  const chosen = pick.pick(best);
+  room = chosen.r;
+  // nobody trades with a gnoll at their elbow: foes in the way are put in other rooms, never near the way in
+  const away: { x: number; y: number }[] = [];
+  if (chosen.foes.length) {
+    for (const r of floor.rooms) {
+      if (r === room || (r.kind !== 'standard' && r.kind !== 'exit')) continue;
+      for (const s of stallSpots(floor, r, blocked, true)) if (Math.abs(s.x - floor.entrance.x) + Math.abs(s.y - floor.entrance.y) > 10) away.push(s);
+    }
+    if (away.length < chosen.foes.length) return;
+    pick.shuffle(away);
+    chosen.foes.forEach((e, n) => Object.assign(e, away[n]));
+  }
+  room.kind = 'shop';
+  openShop(floor, room, floorSeed, plan.kind, plan.wandering, blocked, true);
 }
 
 /**
@@ -1147,57 +1444,10 @@ function generateStandardFloor(
         item: createItemFromTemplate('gold', allocId(), { quantity: rng.int(25, 60) }),
       });
     } else if (r.kind === 'shop') {
-      const stock: { tpl: string; price: number; isDeal?: boolean; originalPrice?: number; level?: number }[] = [
-        { tpl: 'potion_healing', price: 75 },
-        { tpl: 'scroll_identify', price: 55 },
-        { tpl: 'scroll_remove_curse', price: 65 },
-        { tpl: 'oil_flask', price: 35 },
-        // inventory overhaul: a Pack Strap (+4 backpack slots) is the merchant's gold sink
-        { tpl: 'pack_strap', price: 90 + depth * 6 },
-        { tpl: 'ration', price: 30 },
-        { tpl: rng.pick(['leather_armor', 'hand_axe', 'spear', ...ALL_WANDS]), price: 110 },
-        // Deal of the Floor: 40% off featured item (#2565)
-        {
-          tpl: rng.pick(['scroll_upgrade', 'potion_strength', ...ALL_RINGS, ...ALL_WANDS]),
-          price: 84,
-          originalPrice: 140,
-          isDeal: true,
-          level: 1,
-        },
-      ];
-      // Phase 4: seeded unusual trade / specialty stock (forked RNG so base layout & stock stay deterministic)
-      const shopRng = new SeededRNG((rng.getState() ^ Math.imul(depth + 7, 0x85ebca6b)) >>> 0);
-      const pactGear = shopRng.pick(['longsword', 'hand_axe', 'war_hammer', 'mail_armor', 'scale_armor'] as const);
-      const unusualPool: { tpl: string; price: number; level?: number; cursed?: boolean }[] = [
-        { tpl: pactGear, price: 65 + depth * 2, level: 2, cursed: true },
-        { tpl: 'throwing_bola', price: 40 },
-        { tpl: 'scroll_enchantment', price: 95 },
-        { tpl: 'potion_haste', price: 85 },
-      ];
-      const extra = shopRng.pick(unusualPool);
-      stock.push(extra);
-      let idx = 0;
-      for (let y = r.y + 1; y < r.y + r.h - 1 && idx < stock.length; y++) {
-        for (let x = r.x + 1; x < r.x + r.w - 1 && idx < stock.length; x++) {
-          if (tiles[y * width + x].type === TileType.Floor) {
-            const s = stock[idx++] as typeof stock[number] & { cursed?: boolean };
-            const shopItem = createItemFromTemplate(s.tpl, allocId(), {
-              identified: true,
-              cursed: s.cursed,
-              level: s.level ?? 0,
-            });
-            if (s.cursed) shopItem.cursedKnown = true;
-            shopItems.push({
-              x,
-              y,
-              item: shopItem,
-              price: s.price,
-              isDeal: s.isDeal,
-              originalPrice: s.originalPrice,
-            });
-          }
-        }
-      }
+      // the merchant and their wares are chosen in finalizeFloorLoot, on their own stream (merchantStock.ts); two draws
+      // are kept so the rest of a seed's floor is laid out as it always was
+      rng.next();
+      rng.next();
     } else if (r.kind === 'standard' && (!r.feature || r.feature === 'cavern' || r.feature === 'collapsed' || r.feature === 'flooded')) {
       // Region-specific liquid pools (Water in Sunken Cisterns/Crystal Warren, Lava in Ashen Sanctum)
       const liquidTile = region === 'halls' ? TileType.Lava : TileType.Water;
@@ -1366,6 +1616,12 @@ function generateStandardFloor(
   // Guaranteed regional progression loot: a flask of lamp oil per floor keeps the torch going (phase 2: was a ration)
   const foodPos = pickGroundTile();
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('oil_flask', allocId()) });
+  // TODO #11: one floor in six also has a rare coloured oil beside the lamp oil (from the seed, so the layout's rng is untouched)
+  if (depth > 1 && hashSeed(`${floorSeed}|coloured-oil|${depth}`) % 6 === 0) {
+    const kind = (['oil_brimstone', 'oil_frostwick', 'oil_lumen'] as const)[hashSeed(`${floorSeed}|oil-kind`) % 3];
+    const colourPos = pickGroundTile();
+    groundItems.push({ x: colourPos.x, y: colourPos.y, item: createItemFromTemplate(kind, allocId()) });
+  }
   // ...and food keeps hunger in check (core/hunger.ts): a ration every other floor, a strip of jerky on the rest
   if (depth > 1) {
     const rPos = pickGroundTile();
@@ -1711,12 +1967,14 @@ function generateStandardFloor(
       if (usedCoords.has(key)) continue;
       if (tiles[sp.y * width + sp.x].roomId <= 0) continue;
       usedCoords.add(key);
+      const isMirror = depth >= 6 && depth <= 18 && rng.chance(0.14);
       shrines.push({
         id: allocId(),
         x: sp.x,
         y: sp.y,
-        kind: rng.pick(['blood', 'greed', 'fate', 'omen'] as const),
+        kind: isMirror ? 'mirror' : rng.pick(['blood', 'greed', 'fate', 'omen'] as const),
         used: false,
+        isMimic: !isMirror && depth >= 3 && rng.chance(0.12),
       });
       break;
     }
@@ -2115,6 +2373,19 @@ function generateStandardFloor(
   }
   const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
+  // #25: Rare crate/pack mimic disguises on depth >= 3
+  const mimicDisguises: { x: number; y: number; kind: 'crate' | 'pack'; revealed?: boolean }[] = [];
+  if (depth >= 3 && rng.chance(modifier === 'treasure' ? 0.35 : 0.18)) {
+    const crates: { x: number; y: number }[] = [];
+    for (let i = 0; i < tiles.length; i++) {
+      if (tiles[i].type === TileType.Crate) crates.push({ x: i % width, y: (i / width) | 0 });
+    }
+    if (crates.length > 0) {
+      const chosen = rng.pick(crates);
+      mimicDisguises.push({ x: chosen.x, y: chosen.y, kind: 'crate' });
+    }
+  }
+
   const floor: DungeonFloor = {
     depth,
     region,
@@ -2145,6 +2416,7 @@ function generateStandardFloor(
     encounters: variety.encounters,
     rituals: variety.rituals,
     vignettes: vignette ? [vignette] : [],
+    mimicDisguises,
     seed: 0,
   };
   return floor;
@@ -2206,7 +2478,7 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   if (!chambers) return;
   // content expansion: a hidden chamber, cut into untouched rock last (its own generator)
   const taken = occupiedTiles(floor);
-  for (const st of floor.stories ?? []) for (const p of st.props) taken.add(Math.round(p.y) * floor.width + Math.round(p.x));
+  for (const st of floor.stories ?? []) for (const t of storyTiles(st, floor.width)) taken.add(t);
   for (const sc of floor.sconces ?? []) taken.add(sc.y * floor.width + sc.x); // the wall a lamp hangs on is not a door
   const chamber = placeSecretChamber(floor, floorSeed, allocId, taken, difficulty, maxDepth);
   if (chamber) floor.chamber = chamber;
@@ -2216,7 +2488,55 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   if (way) floor.wayside = way;
 }
 
+/**
+ * Everything that takes whatever room is left: the set pieces, then the regional rooms, document sets, camps and the
+ * artisan (regionalRooms.ts), then the twin levers. They come after the shop, the treasury, the side stairs
+ * and the craft stations, so none of those lose their place, and a piece that spoils the floor is taken out again
+ * instead of costing the whole layout.
+ */
+function placeLateScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string, maxDepth: number, partySize: number): void {
+  const attempt = (place: () => void) => {
+    // two levels deep is as far as any of them reaches: a tile's type, a foe's place, a room's story, a new list entry
+    const copy = (v: unknown): unknown => (Array.isArray(v) ? v.map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o)) : v && typeof v === 'object' ? { ...v } : v);
+    const before = Object.fromEntries(Object.entries(floor).map(([k, v]) => [k, copy(v)]));
+    place();
+    if (validateFloor(floor, maxDepth).valid) return;
+    for (const k of Object.keys(floor)) delete (floor as unknown as Record<string, unknown>)[k];
+    Object.assign(floor, before);
+  };
+  // the set pieces need the biggest rooms, so they choose first
+  attempt(() => placeSetPieces(floor, floorSeed, allocId, claimedTiles(floor)));
+  attempt(() => {
+    const regional = placeRegionalScenes(floor, floorSeed, allocId);
+    if (regional.length) floor.stories = [...(floor.stories ?? []), ...regional];
+  });
+  if (partySize > 1) attempt(() => placeTwinLevers(floor, floorSeed, claimedTiles(floor)));
+}
+
+/** Of the healing potions lying on a floor past the first region, the share swapped for another potion (solo). */
+export const HEAL_SWAP = 0.6;
+const HEAL_STANDINS = ['potion_frost', 'potion_haste', 'potion_purification', 'potion_shielding', 'potion_liquid_flame'] as const;
+
+/**
+ * Balance: every source of loot on a floor can lay down a healing potion, and by floor 16 a careful hero carried ten to
+ * twenty spare full heals, so nothing on the way could threaten them (docs/balance-report.md, 2026-12-22). Past the first
+ * region most of them become another potion, so a floor holds as much loot as before. A party shares what it finds
+ * and keeps more of them.
+ */
+function thinHealing(floor: DungeonFloor, floorSeed: number, partySize: number): void {
+  if (floor.depth <= 5) return;
+  for (const gi of floor.groundItems) {
+    if (gi.item.templateId !== 'potion_healing' || gi.item.questId) continue;
+    const roll = hashSeed(`heal|${floorSeed}|${gi.x},${gi.y}`);
+    if ((roll % 1000) / 1000 >= HEAL_SWAP / Math.max(1, partySize)) continue;
+    gi.item = createItemFromTemplate(HEAL_STANDINS[(roll >>> 10) % HEAL_STANDINS.length], gi.item.id);
+  }
+}
+
 export const FLOOR_MODIFIERS: readonly FloorModifier[] = ['flooded', 'darkness', 'swarm', 'treasure', 'haunted'];
+/** TODO #18: the blackout twist: from this depth, and about one calm floor in twelve without another modifier. */
+export const BLACKOUT_MIN_DEPTH = 3;
+export const BLACKOUT_ODDS = 1 / 12;
 
 /**
  * Gameplay depth phase 4: a floor's twist, decided from its seed alone (its own RNG, not the layout's), so the stairs
@@ -2227,7 +2547,11 @@ export function rollFloorModifier(floorSeed: number, depth: number, perilous: bo
   const prng = new SeededRNG((floorSeed ^ 0x7f4a11d) >>> 0);
   const calmRoll = prng.next();
   const calm = depth >= 2 && calmRoll < 0.45 ? FLOOR_MODIFIERS[prng.int(0, FLOOR_MODIFIERS.length - 1)] : undefined;
-  if (!perilous) return calm;
+  if (!perilous) {
+    // TODO #18: a rare blackout on a calm floor that drew no modifier (its own draw, so the others are unchanged)
+    if (!calm && depth >= BLACKOUT_MIN_DEPTH && prng.next() < BLACKOUT_ODDS) return 'blackout';
+    return calm;
+  }
   const pool = FLOOR_MODIFIERS.filter((m) => m !== calm);
   return pool[prng.int(0, pool.length - 1)];
 }
@@ -2237,6 +2561,8 @@ export interface DescentPreview {
   x: number;
   y: number;
   perilous: boolean;
+  /** #2628: this is the choice at a boss's exit: a short rough way, or a long supplied one */
+  regionExit?: boolean;
   /** the next floor is a boss chamber */
   boss: boolean;
   modifier?: FloorModifier;
@@ -2250,8 +2576,9 @@ export function descentPreviews(floor: DungeonFloor, nextSeed: number, maxDepth 
   const out: DescentPreview[] = [
     { x: floor.exit.x, y: floor.exit.y, perilous: false, boss, modifier: boss ? undefined : rollFloorModifier(nextSeed, nextDepth, false) },
   ];
+  if (floor.regionExit) out[0].regionExit = true;
   if (floor.perilousStairs) {
-    out.push({ x: floor.perilousStairs.x, y: floor.perilousStairs.y, perilous: true, boss: false, modifier: rollFloorModifier(nextSeed, nextDepth, true) });
+    out.push({ x: floor.perilousStairs.x, y: floor.perilousStairs.y, perilous: true, boss: false, modifier: rollFloorModifier(nextSeed, nextDepth, true), ...(floor.regionExit ? { regionExit: true } : {}) });
   }
   return out;
 }
@@ -2262,6 +2589,7 @@ export function describeForks(ds: DescentPreview[]): string | null {
   const name = (d: DescentPreview) => (d.boss ? '👑 a boss' : d.modifier ? `${FLOOR_MODIFIER_META[d.modifier].icon} ${FLOOR_MODIFIER_META[d.modifier].name}` : 'a plain floor');
   const calm = ds.find((d) => !d.perilous);
   const peril = ds.find((d) => d.perilous);
+  if (calm?.regionExit) return `Two ways out of here: the supply gallery is the long way, to ${name(calm)} stocked with food and oil; the collapsed shaft is short, to ${peril ? name(peril) : '?'} with an elite, but you will see the way through.`;
   return `🔀 Two ways down here: the calm stairs lead to ${calm ? name(calm) : '?'}; the red, perilous stairs to ${peril ? name(peril) : '?'} with an elite and an Upgrade Scroll.`;
 }
 
@@ -2308,6 +2636,104 @@ function addPerilousStairs(floor: DungeonFloor, floorSeed: number, maxDepth: num
   const at = prng.pick(spots);
   floor.tiles[at.y * floor.width + at.x].type = TileType.StairsDown;
   floor.perilousStairs = at;
+}
+
+/** Both the valve and the inscription must be reachable before opening any gates or finding any secrets. */
+function placeLinkedFeatures(floor: DungeonFloor): void {
+  const p = floor.puzzles?.find((p) => p.kind === 'lever');
+  const { tiles, width, height, entrance } = floor;
+  const hasSecret = tiles.some((t) => t.type === TileType.DoorSecret);
+  if (!p && !hasSecret) return;
+  const index = ({ x, y }: { x: number; y: number }) => y * width + x;
+  const blocked = new Set<number>();
+  for (let i = 0; i < tiles.length; i++) {
+    if (!isPassable(tiles[i].type) || tiles[i].type === TileType.Lava) blocked.add(i);
+  }
+  if (floor.explorer) blocked.add(index(floor.explorer));
+  for (const b of floor.barrels ?? []) if (b.intact) blocked.add(index(b));
+  const outside = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, false, blocked).map(index));
+  if (p?.kind === 'lever' && outside.has(index(floor.exit))) placeSluice(floor, p, outside, blocked);
+  if (hasSecret) placeInscription(floor, outside);
+}
+
+/** #32. Keep the original chest, loot and gate. If the link won't fit, leave the ordinary lever as generated. */
+function placeSluice(floor: DungeonFloor, p: Extract<PuzzleData, { kind: 'lever' | 'sluice' }>, outside: Set<number>, blocked: Set<number>): void {
+  const { tiles, rooms, width, height } = floor;
+  const vault = rooms[p.roomId];
+  // roomOpenings ignores the closed gate itself. A second opening could bypass it.
+  if (roomOpenings(floor, vault).length) return;
+  const reward = roomCenter(vault);
+  const inside = collectReachable(tiles, width, height, reward.x, reward.y, false, blocked);
+  if (!inside.some(({ x, y }) => Math.abs(x - p.gateX) + Math.abs(y - p.gateY) === 1)) return;
+
+  const gate = p.gateY * width + p.gateX;
+  // A barrel, a brazier or a secret door can disappear. Trace the carved passage to every chamber it
+  // borders, even behind obstacles, so clearing the passage never makes the valve just one room away.
+  const adjacent = new Set<number>();
+  const passage = new Set([gate]);
+  for (const i of passage) {
+    for (const { dx, dy } of DIRS_4) {
+      const n = i + dy * width + dx;
+      const t = tiles[n];
+      if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+      if (t.roomId >= 0) adjacent.add(t.roomId);
+      else passage.add(n);
+    }
+  }
+
+  // Count chambers along routes the hero can actually walk. Entering a different room costs one.
+  // Moving within a room or through merging corridors costs zero. Stop after the second room.
+  const distance = new Uint8Array(tiles.length).fill(3);
+  distance[gate] = 0;
+  const layers: number[][] = [[gate], [], []];
+  for (let d = 0; d <= 2; d++) {
+    for (const i of layers[d]) {
+      if (distance[i] !== d) continue;
+      const from = tiles[i].roomId;
+      for (const { dx, dy } of DIRS_4) {
+        const n = i + dy * width + dx;
+        if (!outside.has(n)) continue;
+        const to = tiles[n].roomId;
+        const cost = d + Number(to >= 0 && to !== from);
+        if (cost >= distance[n]) continue;
+        distance[n] = cost;
+        layers[cost].push(n);
+      }
+    }
+  }
+  const busy = occupiedTiles(floor);
+  const spots = layers[2].filter((i) => {
+    const t = tiles[i], r = rooms[t.roomId];
+    if (distance[i] !== 2 || !r || adjacent.has(r.id) || busy.has(i) || t.type !== TileType.Floor) return false;
+    if (r.template || r.story || r.landmark || !['standard', 'garden', 'library', 'alchemy', 'exit'].includes(r.kind)) return false;
+    // Keep the valve off thresholds and give its map marker space beside the stairs.
+    if (DIRS_8_LOCAL.some(([dx, dy]) => tiles[i + dy * width + dx].type === TileType.StairsDown)) return false;
+    return DIRS_4.every(({ dx, dy }) => tiles[i + dy * width + dx].roomId === r.id);
+  });
+  if (!spots.length) return;
+  const at = new SeededRNG(`${floor.seed}|sluice`).pick(spots);
+  tiles[p.leverY * width + p.leverX].type = TileType.Floor;
+  p.kind = 'sluice';
+  p.leverX = at % width;
+  p.leverY = Math.floor(at / width);
+  tiles[at].type = TileType.LeverOff;
+  // #2624: the water has to go somewhere. A plain, dry, empty room takes it, and the valve says which.
+  const dry = rooms.filter((r) => {
+    if (r.kind !== 'standard' || r.template || r.story || r.landmark || r.feature || r.id === vault.id || r.id === tiles[at].roomId || r.id === floor.breathing?.roomId) return false;
+    let open = 0;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const t = tiles[y * width + x];
+      if (t.roomId === r.id && t.type === TileType.Floor) open++;
+    }
+    return open >= 12;
+  });
+  if (dry.length) p.floodRoomId = new SeededRNG(`${floor.seed}|flood`).pick(dry).id;
+  for (const t of tiles) {
+    if (t.roomId === vault.id && t.type === TileType.Floor) {
+      t.type = TileType.Water;
+      t.waterDepth = 2;
+    }
+  }
 }
 
 function collectReachable(
@@ -2598,10 +3024,10 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       localDepth === 1
         ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
         : localDepth === 2
-          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }]
+          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }, { item: 'scavenger', weight: 1 }]
           : localDepth === 3
-            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }]
-            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }],
+            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }]
+            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }],
     prison: [
       { item: 'skeleton', weight: 5 },
       { item: 'thief', weight: 4 },
@@ -2610,6 +3036,9 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
       { item: 'bell_ringer', weight: localDepth >= 2 ? 2 : 0 },
+      { item: 'clockwork_repairer', weight: localDepth >= 2 ? 2 : 0 },
+      { item: 'necromancer', weight: localDepth >= 3 ? 2 : 0 },
+      { item: 'scavenger', weight: 1 },
     ],
     caves: [
       { item: 'bat', weight: 5 },
@@ -2618,6 +3047,8 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
       { item: 'shard_caller', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'chain_binder', weight: 1 },
+      { item: 'clockwork_repairer', weight: localDepth >= 2 ? 1 : 0 },
+      { item: 'scavenger', weight: 1 },
     ],
     metropolis: [
       { item: 'dwarf_ghoul', weight: 5 },
@@ -2626,6 +3057,8 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'gilded_chaplain', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'gaol_bulwark', weight: 1 },
+      { item: 'necromancer', weight: localDepth >= 2 ? 2 : 0 },
+      { item: 'clockwork_repairer', weight: 1 },
     ],
     halls: [
       { item: 'succubus', weight: 4 },
@@ -2636,6 +3069,7 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },
       { item: 'brimstone_warden', weight: localDepth >= 2 ? 2 : 1 },
       { item: 'burning_fist', weight: localDepth >= 3 ? 2 : 0 },
+      { item: 'cultist_acolyte', weight: 1 },
       // rare deeper variants of earlier roles (scaled up below)
       { item: 'gaol_bulwark', weight: 1 },
       { item: 'gilded_chaplain', weight: 1 },

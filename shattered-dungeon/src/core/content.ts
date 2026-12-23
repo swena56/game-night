@@ -131,6 +131,7 @@ export function getRegionForDepth(depth: number): RegionId {
 }
 import type { SeededRNG } from './rng';
 import { LEGENDARY_ITEM_TEMPLATES } from './legendaryData';
+import { FOUND_ITEM_TEMPLATES } from './regionalItems';
 
 export interface ItemTemplate {
   templateId: string;
@@ -178,6 +179,8 @@ export const SCROLL_RUNES: readonly { rune: string; label: string }[] = [
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Legendary artifacts (legendaryData.ts)
   ...LEGENDARY_ITEM_TEMPLATES,
+  // Objects and food found in the regional rooms (regionalItems.ts)
+  ...FOUND_ITEM_TEMPLATES,
   // Melee weapons (Tiers 1–3 for Sunken Cisterns & early progression)
   worn_shortsword: {
     templateId: 'worn_shortsword',
@@ -413,6 +416,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 80,
     color: '#e879f9',
     description: 'Imbues your equipped weapon with a powerful elemental enchantment.',
+    alwaysIdentified: true,
+  },
+  scroll_earth_shatter: {
+    templateId: 'scroll_earth_shatter',
+    name: 'Scroll of Earth-Shatter',
+    category: 'scroll',
+    stackable: true,
+    value: 65,
+    color: '#a8a29e',
+    description: 'Unleashes a seismic tremor that cracks weakened masonry walls and staggers nearby foes.',
     alwaysIdentified: true,
   },
   // Iconic classic Artifacts
@@ -1199,6 +1212,36 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Thick lamp oil. Pour it into your torch to keep the flame alive (+300 oil).',
     alwaysIdentified: true,
   },
+  oil_brimstone: {
+    templateId: 'oil_brimstone',
+    name: 'Vial of Brimstone Oil',
+    category: 'fuel',
+    stackable: true,
+    value: 90,
+    color: '#dc2626',
+    description: 'Sulphurous oil. Burns hot: for a while it sniffs out hidden traps and secret doors nearby (+300 oil).',
+    alwaysIdentified: true,
+  },
+  oil_frostwick: {
+    templateId: 'oil_frostwick',
+    name: 'Flask of Frost-Wick Oil',
+    category: 'fuel',
+    stackable: true,
+    value: 90,
+    color: '#7dd3fc',
+    description: 'Cold, pale oil. For a while the flame chills the dead: skeletons and ghouls beside you move slowly (+300 oil).',
+    alwaysIdentified: true,
+  },
+  oil_lumen: {
+    templateId: 'oil_lumen',
+    name: 'Phial of Lumen Oil',
+    category: 'fuel',
+    stackable: true,
+    value: 90,
+    color: '#fde68a',
+    description: 'Clear, bright oil. For a while your torch throws its light farther (+300 oil).',
+    alwaysIdentified: true,
+  },
   oil_flask_large: {
     templateId: 'oil_flask_large',
     name: 'Jar of Rendered Tallow',
@@ -1365,6 +1408,56 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Stitches four more slots onto your backpack (up to 48). Used as soon as you take it.',
     alwaysIdentified: true,
   },
+  rune_ember: {
+    templateId: 'rune_ember',
+    name: 'Ember Rune',
+    category: 'misc',
+    stackable: true,
+    value: 75,
+    color: '#f97316',
+    description: 'Socket into a weapon for 25% ignite chance, or into armor for 50% fire resistance.',
+    alwaysIdentified: true,
+  },
+  rune_frost: {
+    templateId: 'rune_frost',
+    name: 'Frost Rune',
+    category: 'misc',
+    stackable: true,
+    value: 75,
+    color: '#38bdf8',
+    description: 'Socket into a weapon for 25% chill chance, or into armor for 50% frost resistance.',
+    alwaysIdentified: true,
+  },
+  rune_venom: {
+    templateId: 'rune_venom',
+    name: 'Venom Rune',
+    category: 'misc',
+    stackable: true,
+    value: 75,
+    color: '#4ade80',
+    description: 'Socket into a weapon for 25% poison chance, or into armor for 50% poison resistance.',
+    alwaysIdentified: true,
+  },
+  rune_storm: {
+    templateId: 'rune_storm',
+    name: 'Storm Rune',
+    category: 'misc',
+    stackable: true,
+    value: 85,
+    color: '#facc15',
+    description: 'Socket into a weapon for 25% lightning arc chance, or into armor for 50% shock resistance.',
+    alwaysIdentified: true,
+  },
+  awakening_spark: {
+    templateId: 'awakening_spark',
+    name: 'Mythic Awakening Spark',
+    category: 'misc',
+    stackable: true,
+    value: 250,
+    color: '#f59e0b',
+    description: 'A volatile ember of mythic power. Use on a Mythic or Legendary item to awaken its potential (+1 awakening).',
+    alwaysIdentified: true,
+  },
   quest_keepsake: {
     templateId: 'quest_keepsake',
     name: 'Lost Keepsake',
@@ -1393,6 +1486,26 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 0,
     color: '#facc15',
     description: 'Unlocks a golden treasure chest on this dungeon floor.',
+    alwaysIdentified: true,
+  },
+  crystal_key: {
+    templateId: 'crystal_key',
+    name: 'Crystal Key',
+    category: 'key',
+    stackable: true,
+    value: 0,
+    color: '#38bdf8',
+    description: 'An ornate key wrested from an elite guardian. Unlocks a sealed treasury vault on this floor.',
+    alwaysIdentified: true,
+  },
+  pickaxe: {
+    templateId: 'pickaxe',
+    name: "Miner's Pickaxe",
+    category: 'thrown',
+    stackable: false,
+    value: 45,
+    color: '#94a3b8',
+    description: 'Heavy iron pickaxe. Bump a weakened masonry wall while carrying it to breach a shortcut.',
     alwaysIdentified: true,
   },
   gold: {
@@ -2196,6 +2309,86 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.12,
     description: 'Its brimstone aura halves the damage you deal to foes within 2 tiles of it. Take the warden down first, or pull fights away from it.',
   },
+  cultist_acolyte: {
+    kind: 'cultist_acolyte',
+    name: 'Cultist Acolyte',
+    maxHp: 18,
+    attackSkill: 11,
+    defenseSkill: 8,
+    minDmg: 2,
+    maxDmg: 6,
+    dr: 1,
+    exp: 6,
+    maxLvl: 14,
+    moveSpeed: 1.0,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#581c87',
+    accentColor: '#c084fc',
+    scale: 0.95,
+    description: 'Chants from the backline to mend wounded allies and raise dark wards around them.',
+  },
+  clockwork_repairer: {
+    kind: 'clockwork_repairer',
+    name: 'Clockwork Repairer',
+    maxHp: 28,
+    attackSkill: 13,
+    defenseSkill: 11,
+    minDmg: 3,
+    maxDmg: 8,
+    dr: 3,
+    exp: 8,
+    maxLvl: 18,
+    moveSpeed: 0.95,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#92400e',
+    accentColor: '#38bdf8',
+    scale: 0.96,
+    description: 'A brass maintenance rig that stays behind frontline automatons, welding plating and recharging shields.',
+  },
+  scavenger: {
+    kind: 'scavenger',
+    name: 'Loot Gremlin',
+    maxHp: 16,
+    attackSkill: 12,
+    defenseSkill: 13,
+    minDmg: 2,
+    maxDmg: 5,
+    dr: 0,
+    exp: 5,
+    maxLvl: 14,
+    moveSpeed: 1.25,
+    attackDelay: 0.9,
+    isBoss: false,
+    isElite: false,
+    color: '#65a30d',
+    accentColor: '#facc15',
+    scale: 0.85,
+    description: 'Nimble dungeon scavenger that darts in to snatch dropped gold or potions and flees toward dark alcoves.',
+  },
+  necromancer: {
+    kind: 'necromancer',
+    name: 'Bone Necromancer',
+    maxHp: 30,
+    attackSkill: 15,
+    defenseSkill: 11,
+    minDmg: 4,
+    maxDmg: 9,
+    dr: 2,
+    exp: 10,
+    maxLvl: 22,
+    moveSpeed: 0.95,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#312e81',
+    accentColor: '#a855f7',
+    scale: 1.0,
+    description: 'Raises slain skeletons from their bone piles unless you smash the bones or consecrate them with fire.',
+  },
   mimic: {
     kind: 'mimic',
     name: 'Mimic',
@@ -2277,6 +2470,10 @@ export const ENEMY_AI_ROLES: Record<EnemyKind, AIRole> = {
   cinder_herald: 'coward',
   shade_duelist: 'skirmisher',
   brimstone_warden: 'coward',
+  cultist_acolyte: 'skirmisher',
+  clockwork_repairer: 'skirmisher',
+  scavenger: 'skirmisher',
+  necromancer: 'skirmisher',
   mimic: 'bruiser',
   arcane_ward: 'ranged',
 };
@@ -2295,6 +2492,13 @@ export interface AlchemyRecipe {
 }
 
 export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
+  // the campfire recipes (#2687) and the Glassroot Lamp (#2654)
+  { id: 'cook_cistern_broth', name: "Cook Watchman Corin's Cistern Broth", ingredients: ['mystery_meat', 'seed_sungrass'], resultTemplateId: 'food_cistern_broth', resultQty: 2, description: 'Boil a Grey Haunch with Sunmoss until it stops moving.' },
+  { id: 'cook_hardtack', name: "Bake the Cellblock Baker's Hardtack", ingredients: ['ration', 'throwing_stone'], resultTemplateId: 'food_hearth_hardtack', resultQty: 3, description: 'Pound a ration flat with a throwing stone and bake it hard.' },
+  { id: 'cook_miners_stew', name: "Cook Foreman Bera's Miner's Stew", ingredients: ['mystery_meat', 'ration'], resultTemplateId: 'food_miners_stew', resultQty: 1, description: 'One haunch, one ration, one tin.' },
+  { id: 'cook_tea', name: "Steep Gardener Lin's Conservatory Tea", ingredients: ['seed_dreamleaf', 'seed_icecap'], resultTemplateId: 'food_conservatory_tea', resultQty: 1, description: 'Dusk Poppy and Frostcap, steeped cold.' },
+  { id: 'cook_flatbread', name: "Bake Pilgrim Soren's Ash Flatbread", ingredients: ['ration', 'seed_firebloom'], resultTemplateId: 'food_ash_flatbread', resultQty: 2, description: 'A ration, and an Emberbud to bake it on.' },
+  { id: 'make_glassroot_lamp', name: 'Make a Glassroot Lamp', ingredients: ['glassroot_shard', 'oil_flask'], resultTemplateId: 'glassroot_lamp', resultQty: 1, description: 'Feed the shard a flask of oil and it will remember being lit.' },
   {
     id: 'brew_healing',
     name: 'Brew Potion of Healing',
@@ -2436,6 +2640,13 @@ export const FLOOR_MODIFIER_META: Record<FloorModifier, { name: string; icon: st
     color: '#c084fc',
     desc: 'Restless elite spirits haunt the chambers.',
     rewardHint: 'Guaranteed enchanted gear or Scroll of Remove Curse.',
+  },
+  blackout: {
+    name: 'Blackout',
+    icon: '🌑',
+    color: '#64748b',
+    desc: 'The braziers gutter out for spells of time: only your own torch holds the dark back.',
+    rewardHint: 'A little more loot for those who fight in the dark.',
   },
 };
 
@@ -2661,16 +2872,15 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'aegis_reflector',
     name: 'Aegis Reflector',
     icon: '🛡️',
-    desc: 'Thorns/Briar-Forged Armor + Ring of Elements/Tenacity: +2 thorns retaliation & +12% evasion.',
+    desc: 'Thorns, Briar-Forged or Bulwark Armor + Ring of Regeneration: +2 thorns retaliation & +12% evasion.',
     matches: (h) =>
       (h.equipment.armor?.glyph === 'thorns' || Boolean(h.equipment.armor?.affixes?.includes('thorned')) || Boolean(h.equipment.armor?.affixes?.includes('bulwark'))) &&
-      (heroOwnsTemplate(h, 'ring_elements') || heroOwnsTemplate(h, 'ring_tenacity')),
+      heroOwnsTemplate(h, 'ring_regeneration'),
     involvesItem: (i) =>
       i.glyph === 'thorns' ||
       Boolean(i.affixes?.includes('thorned')) ||
       Boolean(i.affixes?.includes('bulwark')) ||
-      i.templateId === 'ring_elements' ||
-      i.templateId === 'ring_tenacity',
+      i.templateId === 'ring_regeneration',
   },
   {
     id: 'frostbite_execution',
@@ -3052,6 +3262,7 @@ export function createEnemyFromTemplate(
     accentColor: tpl.accentColor,
     scale: tpl.scale,
     description: tpl.description,
+    adaptiveGuard: kind === 'gaol_bulwark' || kind === 'golem' ? true : undefined,
   };
 }
 
@@ -3065,6 +3276,10 @@ export const ELITE_AFFIX_META: Record<EliteAffix, { label: string; icon: string;
   coordinated: { label: 'Commander', icon: '📯', color: '#eab308', desc: 'Rallies nearby allies for +25% accuracy.' },
   summoner: { label: 'Brood-Caller', icon: '🕸️', color: '#a855f7', desc: 'Summons a weak minion once when bloodied.' },
   shadow_bound: { label: 'Shadow-Bound', icon: '🌑', color: '#64748b', desc: 'Hits harder in darkness; weakened by a Bright torch.' },
+  volatile: { label: 'Volatile', icon: '🌋', color: '#f97316', desc: 'Leaks sparks onto adjacent tiles when struck and explodes on death.' },
+  mirror_carapace: { label: 'Mirror-Carapace', icon: '🪞', color: '#e2e8f0', desc: 'Reflects 35% of ranged & magic damage back at the attacker until staggered.' },
+  echo: { label: 'Echoing', icon: '🔁', color: '#a5b4fc', desc: 'Repeats your last action, one turn late.' },
+  blood_scent: { label: 'Blood-Scent', icon: '🦈', color: '#dc2626', desc: 'Frenzies (+30% damage) when you are bleeding or below 60% HP.' },
 };
 
 export const ALL_ELITE_AFFIXES: readonly EliteAffix[] = [
@@ -3077,6 +3292,10 @@ export const ALL_ELITE_AFFIXES: readonly EliteAffix[] = [
   'coordinated',
   'summoner',
   'shadow_bound',
+  'volatile',
+  'mirror_carapace',
+  'blood_scent',
+  'echo',
 ];
 
 export interface WeaponArtDef {
@@ -3089,7 +3308,7 @@ export interface WeaponArtDef {
 
 export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
   const id = (weapon?.templateId ?? '').toLowerCase();
-  if (id.includes('spear') || id.includes('glaive')) {
+  if (id.includes('spear') || id.includes('glaive') || id.includes('pike')) {
     return {
       family: 'spear',
       name: 'Piercing Lunge',
@@ -3183,7 +3402,7 @@ export const SHRINE_META: Record<
     name: 'Altar of Greed',
     icon: '💰',
     color: '#facc15',
-    costLabel: 'Offer 60 Gold',
+    costLabel: 'Offer gold',
     rewardLabel: 'Guaranteed Identified Ring, Wand, or Scroll of Upgrade',
     desc: 'A gilded shrine that transmutes dungeon gold into rare relics.',
   },
@@ -3202,6 +3421,14 @@ export const SHRINE_META: Record<
     costLabel: 'Offer 90 Torch Oil',
     rewardLabel: 'Haste (10t) + Barkskin (12t) + Shielding, but Vulnerable (4t)',
     desc: 'A cold brazier that trades your torchlight for a fleeting, reckless surge of speed and wards.',
+  },
+  mirror: {
+    name: 'Mirror of Unmaking',
+    icon: '🪞',
+    color: '#e2e8f0',
+    costLabel: 'Once per expedition',
+    rewardLabel: 'Refund and reallocate all spent talent points',
+    desc: 'A silvered glass that unravels past choices, returning every talent point to be forged anew.',
   },
 };
 
@@ -3247,6 +3474,10 @@ export const ELITE_AFFIX_TELL: Record<EliteAffix, string> = {
   coordinated: 'Commander: rallies nearby allies until it falls.',
   summoner: 'Brood-Caller: calls a weak minion when it drops below half health.',
   shadow_bound: 'Shadow-Bound: thrives in darkness, but falters under a Bright torch.',
+  volatile: 'Volatile: leaks sparks when struck and explodes on death. Finish it from range.',
+  mirror_carapace: 'Mirror-Carapace: reflects ranged & magic hits until staggered.',
+  echo: 'Echoing: repeats your last action one turn late.',
+  blood_scent: 'Blood-Scent: frenzies when you are bleeding or below 60% HP.',
 };
 
 /** Pick a Champion's Seal reward: an identified, never-cursed weapon or armor scaled to the depth. */

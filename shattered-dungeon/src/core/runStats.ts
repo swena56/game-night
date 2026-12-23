@@ -10,10 +10,21 @@ export interface FloorMark {
   level: number;
 }
 
+/** Recent harm event recorded for the death-recap timeline. */
+export interface HarmEvent {
+  turn: number;
+  depth: number;
+  source: string;
+  amount: number;
+  hpAfter: number;
+}
+
 export interface RunStats {
   floors: FloorMark[];
   /** Damage the hero took, keyed by what dealt it ("gnoll brute", "poison", …). */
   damageBySource: Record<string, number>;
+  /** Last 6 damage events for the death-recap timeline. */
+  recentHarm?: HarmEvent[];
   /** Run counters for "win without…" achievements and quest badges (phase 4). */
   potions?: number;
   upgrades?: number;
@@ -29,6 +40,14 @@ export interface RunStats {
   torchOilUsed?: number;
   /** Concise chronological milestones (subclass, bosses, relics, shrines). */
   milestones?: string[];
+  /** Boss-specific environmental counterplay achievements earned this run. */
+  bossCounterplays?: string[];
+}
+
+export function recordBossCounterplay(state: GameState, id: string): void {
+  const rs = ensure(state);
+  const list = (rs.bossCounterplays ??= []);
+  if (!list.includes(id)) list.push(id);
 }
 
 export function recordHealing(state: GameState, amount: number): void {
@@ -114,6 +133,15 @@ export function recordHeroDamage(state: GameState, source: string, amount: numbe
   const rs = ensure(state);
   const key = (source || 'unknown').trim().toLowerCase().slice(0, 40) || 'unknown';
   rs.damageBySource[key] = (rs.damageBySource[key] ?? 0) + amount;
+  if (!rs.recentHarm) rs.recentHarm = [];
+  rs.recentHarm.push({
+    turn: state.turn,
+    depth: state.currentDepth,
+    source: key,
+    amount,
+    hpAfter: state.hero.hp,
+  });
+  if (rs.recentHarm.length > 6) rs.recentHarm.splice(0, rs.recentHarm.length - 6);
 }
 
 /** One row per floor visit, oldest first; the last row runs to the current state. */

@@ -17,6 +17,7 @@
  * Nothing here changes play. Entries are unlocked by `discovery` events (both engines emit them; co-op clients get them
  * in the state packet), and the journal itself lives on each player's device, across runs.
  */
+import { REGIONAL_JOURNAL } from './regionalJournal';
 import type { EnemyKind, RegionId } from './types';
 
 export type SigilId = 'wick' | 'gaol' | 'court' | 'choir' | 'nine' | 'deep';
@@ -51,7 +52,45 @@ export interface JournalEntry {
   links?: string[];
 }
 
+/** The inscription itself survives a run. Its directions belong to the particular wall where it was read. */
+export type InscriptionDef = JournalEntry & { form: 'relief' | 'plaque' };
+
+export const INSCRIPTIONS: readonly InscriptionDef[] = [
+  { id: 'relief_cisterns', region: 'sewers', kind: 'record', form: 'relief', sigil: 'wick', title: 'The Last Bucket',
+    text: 'A line of keepers passes buckets up the stair. At the top, a child pours the water over a lamp. Someone has polished the little hands smooth.',
+    links: ['lm_weeping_culvert', 'person_drowned_lamplighter'] },
+  { id: 'plaque_cisterns', region: 'sewers', kind: 'record', form: 'plaque', sigil: 'gaol', title: 'Flood Marks',
+    text: 'The Sluice Warden cut a line here for every flood. The last line runs up the wall, across the ceiling and down the other side. Beside it he wrote “Still warm.”',
+    links: ['person_sluice_warden', 'lm_sunken_bell'] },
+  { id: 'relief_gaol', region: 'prison', kind: 'record', form: 'relief', sigil: 'gaol', title: 'Changing the Guard',
+    text: 'Two Wardens clasp hands over a flame. The one coming off watch has worn through his boots. Beneath his visor the mason has cut a row of bare teeth.',
+    links: ['roll_call', 'lm_warden_gate'] },
+  { id: 'plaque_gaol', region: 'prison', kind: 'record', form: 'plaque', sigil: 'wick', title: 'Prisoners’ Effects',
+    text: 'The clerk lists forty lamp hooks, forty pairs of shears and a single box of matches. The seal on the box was intact when the Wick surrendered.',
+    links: ['wick_cell', 'person_turnkeys_widow'] },
+  { id: 'relief_caves', region: 'caves', kind: 'record', form: 'relief', sigil: 'deep', title: 'The Sounding Shaft',
+    text: 'A miner lowers a plumb line into the rock. Far below him the line curls into a coil. A second hand has carved the same coil around his wrist.',
+    links: ['lm_glimmer_garden', 'person_cartographer'] },
+  { id: 'plaque_caves', region: 'caves', kind: 'record', form: 'plaque', sigil: 'nine', title: 'The Borrowed Pick',
+    text: '“Sixth descent. Took a pick from the Fifth. Left two spare heads for the Seventh.” A smaller hand has added “Thank you.”',
+    links: ['last_dig', 'nine_camp'] },
+  { id: 'relief_court', region: 'metropolis', kind: 'record', form: 'relief', sigil: 'court', title: 'A Fitting for Auric',
+    text: 'A goldsmith holds the Crown above Auric’s brow. Two apprentices brace the Heart with tongs. The sculptor cut three faint outlines around it, as if it moved.',
+    links: ['person_ogre_smith', 'lm_sovereign_likeness'] },
+  { id: 'plaque_court', region: 'metropolis', kind: 'record', form: 'plaque', sigil: 'court', title: 'The Coronation Bill',
+    text: 'The Court paid for a crown, a feast and a hundred years of candles. The final charge, entered the next morning, was for a single gold staple to mend the crown.',
+    links: ['unfinished_feast', 'gilded_oath'] },
+  { id: 'relief_halls', region: 'halls', kind: 'record', form: 'relief', sigil: 'choir', title: 'A Rest in the Music',
+    text: 'The Choir descends in pairs, a note above each head. Halfway down the stair the notes stop. The singers have turned to listen to the stone beneath their feet.',
+    links: ['choir_marks', 'lm_ember_choir'] },
+  { id: 'plaque_halls', region: 'halls', kind: 'record', form: 'plaque', sigil: 'nine', title: 'The Ninth Answer',
+    text: 'Nine names run down the brass. Below them someone has scratched “We called the roll at the gate. Something in the dark answered for each of us.”',
+    links: ['lm_heart_gate', 'place_threshold'] },
+];
+
 export const JOURNAL_ENTRIES: readonly JournalEntry[] = [
+  ...INSCRIPTIONS,
+  ...REGIONAL_JOURNAL,
   // ---- places: the Threshold and the landmarks -------------------------------------------------------------------
   { id: 'place_threshold', kind: 'place', region: 'sewers', sigil: 'nine', title: 'The Threshold',
     text: 'A last chapel above the shaft. Each descent leaves what it can spare on the altar for the next. The words over the door are a Wick vow.',
@@ -127,6 +166,12 @@ export const JOURNAL_ENTRIES: readonly JournalEntry[] = [
   { id: 'pilgrims_rest', kind: 'record', region: 'halls', sigil: 'choir', title: "Pilgrims' Rest",
     text: 'Shoes in a neat row, filled with ash. The Choir walked the last of the way barefoot, so as not to wake it with their steps.',
     links: ['choir_marks', 'person_fencing_master'] },
+  { id: 'petition_line', kind: 'record', region: 'metropolis', sigil: 'court', title: 'The Petition Queue',
+    text: 'A clerk\'s desk and shoes left in a neat queue. The ledger stops mid-entry on the night of the Guttering: "For oil—", written three times in a steadier hand each time.',
+    links: ['unfinished_feast', 'lm_quiet_library'] },
+  { id: 'gilded_oath', kind: 'record', region: 'metropolis', sigil: 'court', title: 'The Gilded Oath',
+    text: 'A cracked plinth and a goblet overturned in ash. The court swore to keep the Crown\'s watch in shifts; when the Heart cracked, none of them were relieved.',
+    links: ['unfinished_feast', 'lm_sovereign_likeness'] },
 
   // ---- people: the quest-givers, once helped, and strangers met along the way -------------------------------------
   { id: 'person_drowned_lamplighter', kind: 'person', region: 'sewers', sigil: 'wick', title: 'The Drowned Lamplighter',
@@ -246,27 +291,27 @@ export interface MysteryDef {
 export const MYSTERIES: readonly MysteryDef[] = [
   {
     id: 'who_snuffed', question: 'Who let the lamps die?', sigil: 'wick', need: 4,
-    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow'],
+    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow', 'petition_line', 'relief_cisterns', 'plaque_gaol'],
     answer: 'The lamps did not fail. The Wick put them out themselves, from the bottom up, so that what woke when the Heart was taken would have no light to climb toward. The Wardens jailed them for it.',
   },
   {
     id: 'dead_posts', question: 'Why do the dead keep their posts?', sigil: 'gaol', need: 3,
-    clues: ['page:prison_1', 'roll_call', 'boss_razor_phantom', 'lm_warden_gate', 'rumor_prison', 'person_turnkeys_widow'],
+    clues: ['page:prison_1', 'roll_call', 'boss_razor_phantom', 'lm_warden_gate', 'rumor_prison', 'person_turnkeys_widow', 'relief_gaol'],
     answer: 'The Wardens swore by the flame, and an oath sworn by the Heart holds until the Heart is whole again. The guards still walk because the Heart is still broken.',
   },
   {
     id: 'the_crown', question: 'What is the Crown of the Shattered Heart?', sigil: 'court', need: 4,
-    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'boss_sovereign_auric'],
+    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'gilded_oath', 'boss_sovereign_auric', 'relief_court', 'plaque_court'],
     answer: 'The Crown is the Heart of the First Flame, cut from the rock and set in gold so a king would never die. It cracked the first night he wore it, and its cracks are the Guttering.',
   },
   {
     id: 'the_nine', question: 'Who came down before you?', sigil: 'nine', need: 3,
-    clues: ['place_threshold', 'nine_camp', 'last_stand', 'broken_cache', 'last_dig', 'person_broker', 'person_cartographer', 'rumor_sewers', 'rumor_caves', 'rumor_metropolis'],
+    clues: ['place_threshold', 'nine_camp', 'last_stand', 'broken_cache', 'last_dig', 'person_broker', 'person_cartographer', 'rumor_sewers', 'rumor_caves', 'rumor_metropolis', 'plaque_caves', 'plaque_halls'],
     answer: 'Nine descents before yours, each leaving its spare tools at the Threshold for the next. Theirs are the camps, the caches and the torn pages. Someone will find yours.',
   },
   {
     id: 'the_bottom', question: 'What waits at the bottom?', sigil: 'deep', need: 4, solvedBy: 'boss_vaelor',
-    clues: ['page:halls_1', 'lm_ember_choir', 'lm_heart_gate', 'choir_marks', 'pilgrims_rest', 'person_fencing_master', 'event_cold_breath', 'rumor_halls', 'lm_glimmer_garden'],
+    clues: ['page:halls_1', 'lm_ember_choir', 'lm_heart_gate', 'choir_marks', 'pilgrims_rest', 'person_fencing_master', 'event_cold_breath', 'rumor_halls', 'lm_glimmer_garden', 'plaque_cisterns', 'relief_caves', 'relief_halls'],
     answer: 'Vaelor is no demon. It is what the First Flame becomes without its Heart: a hunger that coils around the last warm thing and climbs toward any other.',
   },
 ];
@@ -314,6 +359,15 @@ export const AFTERMATH_LINE: Record<RegionId, string> = {
   caves: 'The crystals dim, and the sconces on this floor take up the light they leave.',
   metropolis: 'A sigh passes through the halls. The sconces on this floor burn again, as if for a feast.',
   halls: 'The heat drops away. Every flame on the floor stands up straight.',
+};
+
+/** What is said after a guardian falls (#2685): one thing that changed, and someone who lives with it. */
+export const EPILOGUE: Record<RegionId, string> = {
+  sewers: 'Far off, the great sluice drains clear. Diver Kell\'s voice comes down a pipe: "Hear that? They have stopped groaning. I might go below the third grate now. Might."',
+  prison: 'The courtyard portcullis goes up by itself, for the first time in years. An old turnkey is standing under it. "Well," he says, to nobody. "Go on, then. Everyone. Go on."',
+  caves: 'The arc lamps die along the workshop roof, and the rock stops shaking. "It was holding that door for us," someone says in the dark. "It thought it was helping."',
+  metropolis: 'High above, a conservatory mirror tilts and catches a sliver of real daylight. Gardener Lin has her hand in it, and is not saying anything at all.',
+  halls: 'In the pilgrims\' shelter the brazier burns white. Soren puts his boots on. "She will be wanting to come back up," he says. "Someone should be on the stair."',
 };
 
 /** Quest-giver → the entry they tell once their task is done. */

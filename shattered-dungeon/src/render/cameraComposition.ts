@@ -29,6 +29,10 @@ export interface CompositionInput {
   maxLean: number;
   /** Tile types that are not walkable ground (walls, secret doors, chasm). */
   solid: ReadonlySet<number>;
+  /** Tile types representing open doorways for gentle peek framing. */
+  doorTypes?: ReadonlySet<number>;
+  /** Optional ranged target to gently frame when aiming or targeting. */
+  rangedTarget?: { x: number; y: number } | null;
 }
 
 const FOE_RADIUS = 7;
@@ -58,6 +62,17 @@ export function composeLean(input: CompositionInput): { x: number; z: number } {
     // the midpoint between the hero and the foes' centre: both stay on screen
     lx = (fx / n) * 0.5;
     lz = (fz / n) * 0.5;
+  } else if (input.rangedTarget && visible(input.rangedTarget.x, input.rangedTarget.y)) {
+    const dx = input.rangedTarget.x - hero.x;
+    const dz = input.rangedTarget.y - hero.y;
+    const d = Math.hypot(dx, dz);
+    if (d > 0 && d <= FOE_RADIUS + 4) {
+      lx = dx * 0.28;
+      lz = dz * 0.28;
+    } else {
+      lx = 0;
+      lz = 0;
+    }
   } else {
     // 2. the visible room around the hero: lean toward its middle, so a wall edge doesn't eat half the frame
     let minX = hero.x;
@@ -77,6 +92,28 @@ export function composeLean(input: CompositionInput): { x: number; z: number } {
     }
     lx = ((minX + maxX) / 2 - hero.x) * 0.4;
     lz = ((minY + maxY) / 2 - hero.y) * 0.4;
+    // 2b. gentle doorway peek when standing near an open doorway
+    if (input.doorTypes && input.doorTypes.size > 0) {
+      let ddx = 0;
+      let ddz = 0;
+      let dCount = 0;
+      for (let y = hero.y - 2; y <= hero.y + 2; y++) {
+        for (let x = hero.x - 2; x <= hero.x + 2; x++) {
+          if (x === hero.x && y === hero.y) continue;
+          if (!visible(x, y)) continue;
+          const t = floor.tiles[y * floor.width + x];
+          if (input.doorTypes.has(t.type)) {
+            ddx += x - hero.x;
+            ddz += y - hero.y;
+            dCount++;
+          }
+        }
+      }
+      if (dCount > 0) {
+        lx += (ddx / dCount) * 0.22;
+        lz += (ddz / dCount) * 0.22;
+      }
+    }
     // 3. a visible point of interest nearby pulls a little further
     const pts = (input.points ?? []).filter((p) => visible(p.x, p.y) && Math.max(Math.abs(p.x - hero.x), Math.abs(p.y - hero.y)) <= 5);
     if (pts.length) {

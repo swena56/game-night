@@ -55,6 +55,22 @@ export enum TileType {
   VaultGate = 33,
   /** Rune seal across an optional challenge room's doorway: bump it to see the bargain, accept to break it. */
   SealedDoor = 34,
+  /** TODO #3: a shallow raised step along a room wall; a foe shoved off it takes a fall's impact. Walkable, sight stays clear. */
+  Ledge = 35,
+  /** TODO #3: a sunken basin in open floor; a foe shoved into it is stuck for a couple of turns. Walkable. */
+  Basin = 36,
+  /** TODO #4: a wooden crate on open floor: solid until a heavy blow smashes it (spilling oil, leaving smoke), or it burns. */
+  Crate = 37,
+  /** TODO #4: a stone pillar on open floor: solid until a heavy blow cracks it to rubble. */
+  Pillar = 38,
+  /** TODO #4: a brazier against a wall: solid; a heavy blow topples it and the oil catches fire. */
+  Brazier = 39,
+  /** TODO #15: glowing cave fungus: walkable, lights the tiles beside it. */
+  Fungus = 40,
+  /** TODO #15: a puff-shroom: walkable; stepping on it bursts light-dimming spores. */
+  PuffShroom = 41,
+  /** TODO #19: a polished mirror pillar: solid; it bounces beams around a corner and relays light into the corners beside it. */
+  Mirror = 42,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
@@ -72,11 +88,23 @@ export interface TileCell {
   fire: number;       // remaining fire turns on tile
   toxicGas: number;   // gas density 0..10
   paralyticGas: number;
+  /** Remaining turns of steam/mist cloud (blocks ranged targeting, grants stealth & evasion). */
+  steam?: number;
+  /** #2610: turns left on a stillglass ward. Shots, spells and throws stop here from either side; walkers do not. */
+  ward?: number;
+  /** TODO #20: turns left on a cinder footprint (left by walking with a Bright torch). */
+  trail?: number;
+  /** Remaining turns of flammable oil slick (slows movement, ignites into fire). */
+  oil?: number;
+  /** TODO #26: bone pile left by slain undead; necromancers can revive it unless smashed or burned/consecrated. */
+  bonePile?: EnemyKind;
   waterDepth?: number;
   variant: number;    // deterministic visual variation 0..3
   roomId: number;
   /** Whether the contents of this bookshelf have already been searched. */
   bookshelfSearched?: boolean;
+  /** #2599: Partially open door — lets projectiles fire through a narrow lane while keeping the room mostly hidden. */
+  ajar?: boolean;
 }
 
 export type RegionId = 'sewers' | 'prison' | 'caves' | 'metropolis' | 'halls';
@@ -136,6 +164,8 @@ export interface NpcQuest {
 
 export type StatusKind =
   | 'poison'
+  /** TODO #8: armour plates stripped by a blunt blow: no damage reduction, and blows bite 20% deeper */
+  | 'sundered'
   | 'burning'
   | 'bleeding'
   | 'paralysis'
@@ -156,13 +186,17 @@ export type StatusKind =
   | 'barkskin'
   | 'rooted'
   /** Round 2: a shaman's drum; the foe hits more often. */
-  | 'rallied';
+  | 'rallied'
+  /** #2593: feet set; the next blow from the front lands softer. */
+  | 'braced';
 
 export interface StatusEffect {
   kind: StatusKind;
   duration: number;
   power: number;
   source?: string;
+  /** Co-op hero id who applied this status, used for combo assist callouts (#82). */
+  appliedByHeroId?: string;
 }
 
 export type ItemCategory =
@@ -182,6 +216,7 @@ export type ItemCategory =
 
 export type WeaponEnchant = 'blazing' | 'chilling' | 'venomous' | 'shocking' | 'lucky' | 'vampiric';
 export type ArmorGlyph = 'brimstone' | 'swiftness' | 'thorns' | 'viscosity' | 'camouflage';
+export type RuneId = 'ember' | 'frost' | 'venom' | 'storm';
 
 export interface Item {
   id: string;
@@ -229,6 +264,8 @@ export interface Item {
   title?: string;
   /** Mythic Awakening: how many times it has grown. */
   awakened?: number;
+  /** #52: Elemental rune socketed into weapon or armor. */
+  socketedRune?: RuneId;
   /** Player marks (inventoryRules.ts): junk is offered for bulk sale; locked and favourite items are protected. */
   junk?: boolean;
   locked?: boolean;
@@ -284,13 +321,19 @@ export type EnemyKind =
   | 'cinder_herald'
   | 'shade_duelist'
   | 'brimstone_warden'
+  // Enemy AI archetypes (#22, #24, #26)
+  | 'cultist_acolyte'
+  | 'clockwork_repairer'
+  | 'scavenger'
+  | 'necromancer'
   // Special
   | 'mimic'
   | 'arcane_ward';
 
 export type AIRole = 'bruiser' | 'pack' | 'ranged' | 'skirmisher' | 'coward' | 'boss';
 
-export type FloorModifier = 'flooded' | 'darkness' | 'swarm' | 'treasure' | 'haunted';
+/** TODO #18: 'blackout' is rare and rolled apart from the main pool (see rollFloorModifier). */
+export type FloorModifier = 'flooded' | 'darkness' | 'swarm' | 'treasure' | 'haunted' | 'blackout';
 
 export interface LevelUpChoice {
   talentId: string;
@@ -320,18 +363,18 @@ export interface ChallengeRoomData {
   rewardItem?: Item;
 }
 
-export interface PuzzleData {
+export type PuzzleData = {
   id: string;
   roomId: number;
-  kind: 'lever' | 'push_block' | 'bridge';
   solved: boolean;
   gateX: number;
   gateY: number;
   plateX?: number;
   plateY?: number;
-  leverX?: number;
-  leverY?: number;
-}
+} & (
+  | { kind: 'lever' | 'sluice'; /** #2624: the room this valve floods when it drains the vault */ floodRoomId?: number; leverX: number; leverY: number; gateSeen?: boolean; valveSeen?: boolean }
+  | { kind: 'push_block' | 'bridge'; leverX?: never; leverY?: never }
+);
 
 export type EliteAffix =
   | 'vampiric'
@@ -342,11 +385,20 @@ export type EliteAffix =
   | 'blinking'
   | 'coordinated'
   | 'summoner'
-  | 'shadow_bound';
+  | 'shadow_bound'
+  | 'volatile'
+  | 'mirror_carapace'
+  | 'blood_scent'
+  /** #2607: repeats the hero's last action, one turn late. */
+  | 'echo';
 
 export type AIState = 'sleeping' | 'wandering' | 'investigating' | 'hunting' | 'fleeing';
 
 export interface Enemy {
+  /** #2609: rivals of another faction this foe has killed; each made it stronger. */
+  rivalsBeaten?: number;
+  /** #2608: a thief making for the stairs with something of yours. */
+  bolting?: boolean;
   id: string;
   kind: EnemyKind;
   name: string;
@@ -403,6 +455,8 @@ export interface Enemy {
   facingY?: number;
   /** Gaol Bulwark: true after it spent its turn turning to face you, until its next action. */
   guardDown?: boolean;
+  /** TODO #2: a hero's shield was raised on a foe's wind-up that landed; the next blow on it is a riposte (+opening). */
+  riposteReady?: boolean;
   /** Cinder Herald: the centre of the 3×3 it has marked; it erupts on the herald's next turn. */
   markX?: number;
   markY?: number;
@@ -413,6 +467,8 @@ export interface Enemy {
   /** Phase 4 encounters: a patrol route (room centres walked in a loop) and the waypoint it is heading for. */
   patrol?: { x: number; y: number }[];
   patrolIdx?: number;
+  /** TODO #27: garrisoned sentinel has already blown its alarm horn. */
+  alarmSounded?: boolean;
   /** Phase 4: a guardian keeps within 3 tiles of its post when not hunting. */
   guardX?: number;
   guardY?: number;
@@ -428,6 +484,11 @@ export interface Enemy {
   encounterId?: string;
   /** Round 2 set pieces: a guard steps between the hero and this foe. */
   wardId?: string;
+  /** #2594: Guard adapts to repeated strikes from the same angle and breaks when flanked. */
+  adaptiveGuard?: boolean;
+  lastHitDir?: { dx: number; dy: number; streak: number };
+  /** #2607: what an Echo elite will do on its next turn. */
+  queuedMimicAction?: 'attack' | 'move' | 'wait' | 'cast';
   color: string;
   accentColor: string;
   scale: number;
@@ -440,6 +501,8 @@ export interface GroundItem {
   item: Item;
   /** Floor generation only: loose loot scattered on the floor (thinned and rolled in finalizeFloorLoot, then removed). */
   scatter?: boolean;
+  /** Stashed on purpose (#2616): stepping on it doesn't pick it up again. */
+  cached?: boolean;
 }
 
 export interface Chest {
@@ -463,9 +526,39 @@ export interface ShopItem {
   price: number;
   isDeal?: boolean;
   originalPrice?: number;
+  /** Economy overhaul: food, oil and healing: never turned over (or refilled) by a restock. */
+  staple?: boolean;
+  /** The merchant's one rare, expensive piece. */
+  showpiece?: boolean;
+  /** Held against a deposit (#2617): restocks leave it, and the deposit is off the price. */
+  held?: boolean;
 }
 
-export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring' | 'omen';
+/** Economy overhaul: who keeps this floor's shop, and what they have done for the hero so far (merchantStock.ts). */
+export interface MerchantState {
+  kind: import('./economy').MerchantKind;
+  /** #2618: reports bought here, by kind. */
+  scouted?: Partial<Record<import('./merchantServices').ScoutKind, string>>;
+  /** set up on the road, not in a shop of their own */
+  wandering?: boolean;
+  /** a hero has walked in and been greeted */
+  met?: boolean;
+  /** nobody trades here (Silent Depths) */
+  closed?: boolean;
+  /** where the stalls stand */
+  slots: { x: number; y: number }[];
+  restocks: number;
+  tempers: number;
+  /** enchantments and glyphs on offer */
+  enchants: string[];
+  /** ascension price multiplier */
+  markup?: number;
+  /** #53: synced merchant reputation points for discount calculation. */
+  reputation?: number;
+}
+
+export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring' | 'omen' | 'mirror';
+
 
 export interface ShrineData {
   id: string;
@@ -473,6 +566,8 @@ export interface ShrineData {
   y: number;
   kind: ShrineKind;
   used: boolean;
+  /** TODO #25: rare shrine mimic disguised as an altar. */
+  isMimic?: boolean;
 }
 
 export type BarrelKind = 'explosive' | 'oil';
@@ -542,6 +637,14 @@ export interface DungeonFloor {
   /** Player-authored reminders on explored tiles, persisted with this floor. */
   mapNotes?: { x: number; y: number; label: string }[];
   region: RegionId;
+  /** TODO #12: turns left in a subterranean wind gust (dims torches, snuffs unshielded sconces). */
+  gustTurns?: number;
+  /** TODO #20: the tiles that carry a cinder footprint, so fading touches only those. */
+  trailIdx?: number[];
+  /** TODO #29: boss environmental counterplay feats triggered on this floor (e.g. 'counter_mire'). */
+  bossCounterplays?: string[];
+  /** TODO #25: rare mimics disguised as supply crates or merchant packs. */
+  mimicDisguises?: { x: number; y: number; kind: 'crate' | 'pack'; revealed?: boolean }[];
   width: number;
   height: number;
   tiles: TileCell[];
@@ -565,6 +668,7 @@ export interface DungeonFloor {
   /** Inventory overhaul: what was sold to this floor's merchant, to buy back at the price paid (newest last). */
   buyback?: { item: Item; price: number }[];
   shopHaggled?: 'none' | 'success' | 'fail';
+  merchant?: MerchantState;
   shrines?: ShrineData[];
   barrels?: BarrelData[];
   questNpc?: NpcQuest;
@@ -577,6 +681,8 @@ export interface DungeonFloor {
   torches: { x: number; y: number }[];
   /** Phase 4: wall sconces a hero can light by bumping the wall (fx, fy = the floor tile in front of it). */
   sconces?: SconceData[];
+  /** Active tossed flares / spare torches illuminating tiles for a few turns. */
+  flares?: FlareData[];
   /** Phase 4: a wounded explorer who trades a map of the floor's secrets (and their pack) for food or a draught. */
   explorer?: ExplorerData;
   /** Phase 4: ambush rooms, and whether each has sprung / shown its clue. */
@@ -594,13 +700,122 @@ export interface DungeonFloor {
   guttering?: { roomId: number; done: boolean };
   /** Content expansion §6: a wayside event carved into a wall (wayside.ts). */
   wayside?: import('./wayside').WaysideEvent;
+  /** #2621, #2623: loose bars between far-apart rooms; a room of spores with a moving clear patch (setpieces.ts). */
+  shortcut?: import('./actions/setpieces').Shortcut;
+  breathing?: import('./actions/setpieces').BreathingRoom;
+  /** #2626: a room whose three sockets share a little power. */
+  power?: import('./actions/setpieces').PowerRoom;
+  /** #2628: a boss's exit room with two ways out of the region (the perilous stairs are the short one). */
+  regionExit?: boolean;
+  /** #2634: co-op's paired levers and where their cache rises. */
+  twin?: import('./actions/party').TwinLevers;
+  /** A regional relief or plaque, read by facing the wall from its clear approach. */
+  inscription?: import('./inscriptions').WallInscription;
   /** Content expansion: this floor's hidden chamber, if any (secretChambers.ts). */
   chamber?: import('./secretChambers').SecretChamber;
   /** Phase 4: ritual rooms — light every sconce in the room to raise the reward onto the altar. */
   rituals?: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
+  /** #34: Optional risk-reward Locked Treasury vaults unlocked by crystal keys carried by elites. */
+  treasuries?: TreasuryVaultData[];
+  /** #35: Dynamic transitional border room on the final standard floor of each biome. */
+  transitionRoom?: TransitionRoomData;
+  /** #36: Rare single-use alchemy & forge stations in quiet rooms. */
+  stations?: CraftStationData[];
+  /** #37: Weakened masonry walls that can be breached by explosives, pickaxes, or earth-shatter magic. */
+  weakWalls?: WeakWallData[];
+  /** #38: Safe hearth-alcoves for extra rest recovery and optional wandering NPC trade. */
+  campfires?: CampfireData[];
+  /** #39: Haunted echo-rooms that replay ghostly silhouettes hinting at trap locations. */
+  echoRooms?: EchoRoomData[];
+  /** #40: Optional side-branch descent stairs leading to a 2-floor sub-depth. */
+  branchStairs?: BranchStairsData;
+  /** #40: Metadata when this floor is part of a 2-floor side-branch sub-depth. */
+  branch?: BranchFloorData;
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
+}
+
+export interface TreasuryVaultData {
+  roomId: number;
+  gateX: number;
+  gateY: number;
+  opened: boolean;
+  keyId?: string;
+}
+
+export interface TransitionRoomData {
+  roomId: number;
+  fromRegion: RegionId;
+  toRegion: RegionId;
+  title: string;
+  flavor: string;
+  seen: boolean;
+}
+
+export type CraftStationKind = 'anvil' | 'brazier' | 'distillation';
+
+export interface CraftStationData {
+  id: string;
+  kind: CraftStationKind;
+  x: number;
+  y: number;
+  roomId: number;
+  used: boolean;
+}
+
+export interface WeakWallData {
+  x: number;
+  y: number;
+  breached?: boolean;
+  seen?: boolean;
+}
+
+export interface CampfireData {
+  id: string;
+  x: number;
+  y: number;
+  roomId: number;
+  rested?: boolean;
+  npc?: {
+    name: string;
+    title: string;
+    greeted?: boolean;
+    traded?: boolean;
+    offerItem: Item;
+    price: number;
+  };
+}
+
+export interface EchoRoomData {
+  roomId: number;
+  triggered: boolean;
+  echoes: { x: number; y: number; trapX: number; trapY: number; label: string }[];
+}
+
+export type BranchId = 'flooded_undercroft' | 'sunken_ossuary' | 'obsidian_vaults';
+
+export interface BranchStairsData {
+  x: number;
+  y: number;
+  branchId: BranchId;
+  name: string;
+}
+
+export interface BranchFloorData {
+  branchId: BranchId;
+  name: string;
+  subFloor: 1 | 2;
+  entryDepth: number;
+  returnDepth: number;
+  relicClaimed?: boolean;
+  relicPos?: { x: number; y: number };
+}
+
+export interface FlareData {
+  x: number;
+  y: number;
+  turns: number;
 }
 
 export interface SconceData {
@@ -625,6 +840,8 @@ export interface ExplorerData {
   x: number;
   y: number;
   state: 'waiting' | 'helped';
+  /** #2625: turns until they bleed out; none for one who can wait. */
+  turnsLeft?: number;
   /** Who has been asked (first bump asks, the second bump gives). */
   askedBy?: string[];
   reward: Item;
@@ -634,6 +851,12 @@ export interface HeroEquipment {
   weapon: Item | null;
   armor: Item | null;
   ring: Item | null;
+}
+
+export interface LoadoutPreset {
+  name?: string;
+  weaponId: string | null;
+  offhandId?: string | null;
 }
 
 export interface Hero {
@@ -647,6 +870,20 @@ export interface Hero {
   maxHp: number;
   shield: number;
   maxShield: number;
+  /** TODO #2: a shield-bearer waited this turn (holding the shield up); cleared by moving, attacking or using an item. */
+  shieldUp?: boolean;
+  /** TODO #15: turns left under puff-shroom spores (torch radius -1). */
+  sporeTurns?: number;
+  /** TODO #12: a wind gust is blowing across the hero this turn (torch radius -1). */
+  gusting?: boolean;
+  /** TODO #11: turns left on each coloured torch oil (Brimstone reveals traps and doors, Frost-Wick chills undead, Lumen widens sight). */
+  oilTurns?: { brimstone?: number; frost?: number; lumen?: number };
+  /** TODO #7: straight steps taken in one direction (momentum for a spear lunge); reset by any non-move action. */
+  momentum?: number;
+  momentumDir?: { dx: number; dy: number };
+  /** TODO #2: the shield's arc faces this way (unit steps): set by the last step, or toward the nearest foe on a wait. */
+  facingX?: number;
+  facingY?: number;
   shieldRegenAccum: number;
   weaponCharges: number;
   maxWeaponCharges: number;
@@ -661,10 +898,18 @@ export interface Hero {
   hunger: number;
   /** Torch fuel, 0..TORCH_MAX (core/light.ts). Absent on pre-torch saves: read it with torchFuel(). */
   torchFuel?: number;
+  /** One Ember Left: nothing puts fuel back in this torch. */
+  singleLight?: boolean;
   /** How brightly the torch burns: bright (default), low, doused. */
   torchStance?: 'bright' | 'low' | 'doused';
+  /** Dread meter 0..100: rises in low/doused light, cools in bright firelight. */
+  dread?: number;
   /** Legendary artifacts (legendaries.ts): per-floor use of the Governor and the Emberwake oil cap. */
   artifactState?: { depth: number; oil: number; ward: boolean };
+  /** Drain Lantern: shut while its bearer stands in water. */
+  lanternSealed?: boolean;
+  /** Regions where the travelling artisan has shown this hero her commission. */
+  commission?: RegionId[];
   /** Round 2: relics held for the run (ids from relics.ts), and the three on offer after a boss, if any. */
   runRelics?: string[];
   relicOffer?: string[];
@@ -675,8 +920,19 @@ export interface Hero {
   gold: number;
   /** Inventory overhaul: backpack slots (inventoryRules.ts); absent = the base size. */
   packSlots?: number;
+  /** Slots owed for a curse lifted on credit (#2615), until this many new floors are reached. */
+  packDebt?: { slots: number; floors: number };
+  /** Floors left behind with the torch never out, and what that practice was turned into (#2614). */
+  torchCraft?: { floors: number; pick?: 'wide' | 'long' };
   /** Optional rules that salvage matching pickups automatically. Off unless the player turns them on. */
   autoSalvage?: import('./inventoryRules').AutoSalvageRules;
+  /** #55: Smart auto-pickup filters. */
+  autoPickup?: import('./inventoryRules').AutoPickupConfig;
+  /** #56: 2-slot quick-swap loadout presets. */
+  loadouts?: [LoadoutPreset?, LoadoutPreset?];
+  activeLoadout?: 0 | 1;
+  /** #58: Salvage crafting materials (Scrap & Arcane Dust). */
+  salvageMaterials?: { scrap: number; arcaneDust: number };
   /** Undying armour: the floor it last saved the wearer on. */
   undyingFloor?: number;
   /** Counter for Item.acquired. */
@@ -702,6 +958,17 @@ export interface Hero {
   /** gameplay depth phase 3: Tempo's cooldown (turn it is ready again) and Ember Heart's once-per-floor mark */
   tempoReadyAt?: number;
   emberHeartFloor?: number;
+  /** #41: Cross-class relic synergy tracking. */
+  arcaneDuelTurns?: number;
+  arcaneDuelChargeAt?: number;
+  /** #43: Mirror of Unmaking respec used once per expedition. */
+  mirrorUsed?: boolean;
+  /** #2607: Last major action taken by the hero (for mimic foes). */
+  lastHeroAction?: 'attack' | 'move' | 'wait' | 'cast';
+  /** #2603, #2604: a free preparation on offer (boss threshold or new region). */
+  prepOffer?: import('./actions/prep').PrepOffer;
+  /** #2604: Post-boss preparation choice for the upcoming region. */
+  regionPrepBonus?: { region: RegionId; choice: 'traversal' | 'defense' };
   ringEquipTurns?: number;
   kills: number;
   damageDealt: number;
@@ -734,6 +1001,18 @@ export type ChallengeId =
   | 'iron_expedition'
   | 'forgotten';
 
+export interface AbyssalContract {
+  depth: number;
+  kind: 'blood_tithe' | 'dark_pact' | 'iron_trial' | 'boss_echo';
+  name: string;
+  desc: string;
+  status: 'active' | 'done' | 'failed';
+  startKills: number;
+  killTarget?: number;
+  rewardGold: number;
+  rewardItem: string;
+}
+
 export interface GameConfig {
   seed: string;
   difficulty: 'normal' | 'hard';
@@ -755,6 +1034,12 @@ export interface GameConfig {
   endless?: boolean;
   /** Boss Rush (#2585 item 8): the five bosses back to back, with a pick-1-of-3 draft before each. */
   bossRush?: boolean;
+  /** Boss practice (#2601): the stage (0-4) fought with a fixed kit; see runModes.ts. */
+  practice?: number;
+  /** A one-idea scenario with a fixed kit and goal (#2638). */
+  scenario?: 'one_ember';
+  /** #57: Classic roguelike unidentified potions/scrolls mode. */
+  mysteryConsumables?: boolean;
 }
 
 export interface SchedulerEntry {
@@ -797,6 +1082,8 @@ export interface GameState {
   /** Boss Rush progress (#2585 item 8): stage 0-4, and the draft on offer (item templates) when one is open. */
   rush?: { stage: number; draft: string[] };
   /** What the hero picked up on each floor, for the stairs tally (#2585 item 11). */
+  /** Gold found this run, spent or not (the score counts it; economy.ts goldScore). Absent on older saves. */
+  goldFound?: number;
   floorFinds?: Record<number, { items: number; gold: number; notable: string[] }>;
   /** This floor's optional mini-goal (#2589 item 7), and how many were met this run. */
   bounty?: FloorBounty | null;
@@ -806,11 +1093,18 @@ export interface GameState {
   /** Starting boons on offer (#2589 item 8) until one is picked, and the one picked. */
   boonOffer?: string[];
   boon?: string;
+  /** #48: Weapon family mastery feat kills this run. */
+  weaponMasteryKills?: Record<string, number>;
+  /** #50: Endless Abyssal Descent floor contract & cleared count. */
+  abyssalContract?: AbyssalContract | null;
+  abyssalDepthsCleared?: number;
+  /** #53: Merchant reputation points earned from bounties and rescues. */
+  merchantReputation?: number;
 }
 
 export interface FloorBounty {
   depth: number;
-  kind: 'untouched' | 'swift' | 'elite' | 'secret' | 'hunter';
+  kind: 'untouched' | 'swift' | 'elite' | 'secret' | 'hunter' | 'survey' | 'unsprung';
   goal: string;
   status: 'active' | 'done' | 'failed';
   startTurn: number;
@@ -820,6 +1114,9 @@ export interface FloorBounty {
   killTarget?: number;
   targetId?: string;
   secretsAtStart?: number;
+  /** survey: rooms to map, and how many are mapped so far */
+  roomTarget?: number;
+  rooms?: number;
   rewardGold: number;
   rewardItem: string;
 }
@@ -832,12 +1129,19 @@ export type SimEvent = (
   | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }
   | { type: 'heal'; targetId: string; amount: number; x: number; y: number }
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }
-  | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string; style?: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' }
+  | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string; style?: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' | 'poison' | 'shadow' | 'holy' | 'arcane' | 'blast' | 'disintegration'; actorId?: string }
   | { type: 'door_toggled'; x: number; y: number; open: boolean }
   | { type: 'chest_opened'; x: number; y: number }
+  /** Something done with the hands (#2708, #2721-#2729): shown, never waited for. (toX, toY) is who or what it is done to. */
+  | { type: 'gesture'; actorId: string; kind: 'drink' | 'read' | 'eat' | 'pour' | 'open' | 'unlock' | 'help' | 'give'; x: number; y: number; toX?: number; toY?: number; color?: string }
+  /** #2726: something came out of the alchemy pot at (x, y); `parts` ingredients went in. */
+  | { type: 'brewed'; actorId: string; x: number; y: number; parts: number; color: string }
   | { type: 'trap_triggered'; x: number; y: number; kind: TrapKind }
   | { type: 'explosion'; x: number; y: number; radius: number; color: string }
-  | { type: 'item_pickup'; x: number; y: number; itemName: string; /** rarity rank 0–5 (itemRarity.ts) */ rarity?: number }
+  | { type: 'item_pickup'; x: number; y: number; itemName: string; /** rarity rank 0–5 (itemRarity.ts) */ rarity?: number; /** coins picked up */ gold?: number; /** a pile worth a flourish */ hoard?: boolean }
+  /** Economy overhaul: a merchant is met for the first time; and coin changed hands. */
+  | { type: 'merchant_met'; kind: import('./economy').MerchantKind; title: string; subtitle: string; x: number; y: number; actorId?: string }
+  | { type: 'transaction'; kind: 'buy' | 'sell' | 'service'; gold: number; x: number; y: number; actorId?: string }
   | { type: 'pack_full'; x: number; y: number; itemId: string; itemName: string }
   | { type: 'status_applied'; targetId: string; kind: StatusKind; x: number; y: number }
   | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string }
@@ -849,10 +1153,14 @@ export type SimEvent = (
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
   /** Omens in the dark (darkOmens.ts): an unseen foe is heard from (x, y). */
   | { type: 'distant_sound'; x: number; y: number; kind: EnemyKind }
+  /** Dread in the dark (darkOmens.ts): a fleeting false shadow silhouette at the edge of FOV. */
+  | { type: 'shadow_glimpse'; x: number; y: number }
+  /** #39: Haunted echo-room replays a ghostly silhouette hinting at a trap location. */
+  | { type: 'echo_replay'; x: number; y: number; trapX: number; trapY: number; label: string }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }
   /** World building (worldLore.ts): a journal entry was uncovered at (x, y). `landmark` names a landmark seen for the
    *  first time (the camera turns to it); `quiet` adds the entry without the on-screen beat. */
-  | { type: 'discovery'; entry: string; x: number; y: number; landmark?: string; quiet?: boolean }
+  | { type: 'discovery'; entry: string; x: number; y: number; landmark?: string; readerId?: string; quiet?: boolean }
   | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }
@@ -861,6 +1169,8 @@ export type SimEvent = (
   | { type: 'state_updated' }
   /** Phase 4: a wall sconce was relit (wx, wy = the wall tile; x, y = the floor tile in front). */
   | { type: 'sconce_lit'; x: number; y: number; wx: number; wy: number }
+  /** #82: Ally combo detonation / assist callout. */
+  | { type: 'combo_assist'; attackerId: string; setterId: string; enemyId: string; comboName: string; bonusDamage: number; x: number; y: number }
   /** A run achievement was met (polish plan phase 4); the UI persists and toasts it. */
   | { type: 'achievement'; id: string }
 ) & {

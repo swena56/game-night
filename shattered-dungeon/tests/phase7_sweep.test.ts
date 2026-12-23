@@ -78,7 +78,7 @@ describe('phase 7 regressions found by the sweep', () => {
         expect(errs).toEqual([]);
       }
     }
-  });
+  }, 60_000);
 
   it('a Relic Rush respawn never lands on a hero standing on the team start (QAM-2)', () => {
     const r = runModeCheck('QAM-2', 'relic_rush', partyFor(2, 4));

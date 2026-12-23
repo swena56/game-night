@@ -3,6 +3,7 @@
  * legendary artifacts held, secret chambers entered, and boss records (felled, and who felled you). Pure: the save layer
  * (save/storage.ts) merges the result into local storage.
  */
+import { FOUND_ITEM_BY_ID } from './regionalItems';
 import { ENEMY_TEMPLATES } from './content';
 import { isLegendaryArtifact } from './legendaries';
 import type { GameState } from './types';
@@ -15,6 +16,7 @@ export interface RunDiscoveries {
   bossesSlain: string[];
   /** The boss that ended this run, if one did. */
   slainBy?: string;
+  items: string[];
 }
 
 export function runDiscoveries(state: GameState): RunDiscoveries {
@@ -37,7 +39,9 @@ export function runDiscoveries(state: GameState): RunDiscoveries {
     const cause = state.causeOfDeath.toLowerCase();
     slainBy = CODEX_BOSSES.find((k) => cause.includes((ENEMY_TEMPLATES[k]?.name ?? k).toLowerCase()));
   }
-  return { legendaries: [...legendaries], chambers: [...chambers], bossesSlain: [...bossesSlain], slainBy };
+  // found objects (regionalItems.ts) join the exhibit as soon as they are in the pack
+  const items = [...state.hero.inventory, state.hero.equipment?.weapon].filter((i) => i && FOUND_ITEM_BY_ID.has(i.templateId)).map((i) => i!.templateId);
+  return { items, legendaries: [...legendaries], chambers: [...chambers], bossesSlain: [...bossesSlain], slainBy };
 }
 
 function bossForDepth(depth: number): string | undefined {

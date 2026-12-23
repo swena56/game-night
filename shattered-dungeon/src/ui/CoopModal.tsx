@@ -439,7 +439,10 @@ export const TradeModal: React.FC<{
   getDisplayName: (item: Item) => string;
   getDisplayColor: (item: Item) => string;
   onClose: () => void;
-}> = ({ allies, initialTargetId, items, onGive, getDisplayName, getDisplayColor, onClose }) => {
+  /** #2636: straight into their quick slot, when standing right beside them. */
+  me?: { x: number; y: number };
+  onHand?: (ally: CoopHero, itemId: string) => Promise<{ ok: boolean; error?: string }>;
+}> = ({ allies, initialTargetId, items, onGive, me, onHand, getDisplayName, getDisplayColor, onClose }) => {
   const [targetId, setTargetId] = useState<string>(allies.find((ally) => ally.id === initialTargetId)?.id ?? allies[0]?.id ?? '');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -500,6 +503,18 @@ export const TradeModal: React.FC<{
                     }}>
                     {busy ? 'Sending…' : 'Confirm gift'}
                   </button>
+                  {onHand && me && target && selected.category !== 'armor' && Math.max(Math.abs(target.x - me.x), Math.abs(target.y - me.y)) <= 1 && (
+                    <button className="spd-btn" disabled={busy} title="Put it in their quick slot, ready to use. If their slots are full they are asked first."
+                      onClick={async () => {
+                        setBusy(true);
+                        const result = await onHand(target, selected.id).catch(() => ({ ok: false, error: 'Could not reach the party. Check your connection and try again.' }));
+                        setBusy(false);
+                        if (result.ok) onClose();
+                        else setError(result.error ?? 'The item could not be given.');
+                      }}>
+                      Straight to hand
+                    </button>
+                  )}
                 </div>
               </div>
             ) : tradable.length === 0 ? (

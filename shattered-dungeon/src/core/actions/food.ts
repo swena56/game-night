@@ -2,6 +2,7 @@ import { talentRank } from '../content';
 import { hasRelic, relicHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { addFuel, OIL_FLASK } from '../light';
+import { pourColouredOil } from '../oils';
 import { foodTalents, oilTalents } from '../talentPaths';
 import { feed, foodFill } from '../hunger';
 import type { EventBus } from '../events';
@@ -16,6 +17,9 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
   const amount = Math.round((item.templateId === 'oil_flask_large' ? OIL_FLASK * 1.5 : OIL_FLASK) * thin * blessed.mult);
   const got = addFuel(hero, amount);
   log(got > 0 ? `🔥 You top up your torch with ${item.name} (+${Math.round(got)} oil).` : `You pour ${item.name} into an already full torch.`, 'positive');
+  // TODO #11: a coloured oil also starts its own effect
+  const colour = pourColouredOil(hero, item.templateId);
+  if (colour) log(colour, 'positive');
   if (blessed.heal > 0 && hero.hp < hero.maxHp) {
     hero.hp = Math.min(hero.maxHp, hero.hp + blessed.heal);
     log(`✨ The blessed oil mends you (+${blessed.heal} HP).`, 'positive');
@@ -29,6 +33,7 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
  */
 export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus, log: Log, dietMultiplier = 1): number {
   let delay = 2;
+  events.emit({ type: 'gesture', actorId: hero.id, kind: 'eat', x: hero.x, y: hero.y, color: item.color });
   // Hunger: every food fills you (On a Diet halves it), even when Grave Salt stops it healing
   const filled = feed(hero, foodFill(item.templateId, dietMultiplier));
   const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
@@ -57,6 +62,22 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
     removeStatus(hero.statuses, 'poison');
     removeStatus(hero.statuses, 'bleeding');
     heal(Math.round(Math.max(4, hero.maxHp * 0.35) * dietMultiplier));
+  } else if (item.templateId === 'food_cistern_broth') {
+    removeStatus(hero.statuses, 'poison');
+    heal(Math.round(Math.max(3, hero.maxHp * 0.15) * dietMultiplier));
+  } else if (item.templateId === 'food_hearth_hardtack') {
+    hero.shield = Math.max(hero.shield, 4 + hero.level);
+  } else if (item.templateId === 'food_miners_stew') {
+    delay = 3;
+    if (!salted) applyStatus(hero.statuses, 'healing', Math.max(2, Math.round(10 * dietMultiplier)), Math.max(1, Math.round(hero.maxHp * 0.03)), "miner's stew");
+  } else if (item.templateId === 'food_conservatory_tea') {
+    delay = 1;
+    removeStatus(hero.statuses, 'weakness');
+    for (const w of hero.inventory) if (w.category === 'wand' && w.maxCharges) w.charges = Math.min(w.maxCharges, (w.charges ?? 0) + 1);
+  } else if (item.templateId === 'food_ash_flatbread') {
+    removeStatus(hero.statuses, 'slow');
+    removeStatus(hero.statuses, 'rooted');
+    heal(Math.round(Math.max(3, hero.maxHp * 0.12) * dietMultiplier));
   } else if (item.templateId === 'trail_jerky') {
     delay = 0.5;
     applyStatus(hero.statuses, 'haste', 2, 1, 'trail jerky');

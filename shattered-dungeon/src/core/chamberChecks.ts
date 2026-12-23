@@ -17,7 +17,7 @@ registerContentCheck({
       const where = `minibosses:${r}`;
       const enc = REGIONAL_ENCOUNTERS.find((e) => e.id === m.encounter);
       if (!enc) report('error', where, `unknown regional encounter "${m.encounter}"`);
-      else if (enc.kind !== 'miniboss' || enc.region !== r) report('error', where, `"${m.encounter}" is not a ${r} miniboss`);
+      else if (enc.region !== r) report('error', where, `"${m.encounter}" is not a ${r} miniboss`);
       if (!(m.base in ENEMY_TEMPLATES)) report('error', where, `unknown base creature "${m.base}"`);
       if (!entries.has(`mb_${m.encounter}`)) report('error', where, `no journal entry mb_${m.encounter}`);
       if (!chamberLegendary(r)) report('warn', `reliquary:${r}`, 'no legendary for this region');

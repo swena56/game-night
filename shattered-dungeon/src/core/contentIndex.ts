@@ -24,11 +24,12 @@ import { FOE_MOVES } from './enemyMoves';
 import { BOSS_SCRIPTS } from './bossScripts';
 import { ENCOUNTER_DEFS } from './encounters';
 import { ROOM_TEMPLATES } from './roomTemplates';
-import { LANDMARKS, STORY_SCENES } from './worldPlaces';
+import { LANDMARKS, STORY_SCENES, type StoryDef } from './worldPlaces';
 import { BOSS_ENTRY, BOSS_INTRO_LINE, BOSS_LAST_WORDS, JOURNAL_ENTRIES, MYSTERIES } from './worldLore';
 import { RELIC_DEFS } from './relics';
 import { BOON_DEFS } from './boons';
-import { REGIONAL_ENCOUNTERS, REGIONAL_RELICS, CAMPFIRE_RECIPES } from './regionalContent';
+import { REGIONAL_ENCOUNTERS } from './regionalContent';
+import { REGIONAL_ROOMS, SMALL_SCENES } from './regionalRooms';
 import { generateFloor, regionSpawnTable } from './dungeon';
 import { creatureVoice } from '../audio/creatureVoice';
 import type { EnemyKind, RegionId } from './types';
@@ -100,6 +101,7 @@ export function contentCensus(): Record<string, number> {
     challenges: CHALLENGE_DEFS.length,
     alchemy: ALCHEMY_RECIPES.length,
     regionalEncounters: REGIONAL_ENCOUNTERS.length,
+    regionalRooms: REGIONAL_ROOMS.length,
     ...Object.fromEntries(extraCensus.map(([k, f]) => [k, f()])),
   };
 }
@@ -206,8 +208,14 @@ registerContentCheck({
       const w = l.rows[0]?.length ?? 0;
       if (!w || l.rows.some((r) => r.length !== w)) report('error', where, 'ragged layout');
     }
-    for (const d of dupes(STORY_SCENES.map((s) => s.id))) report('error', `stories:${d}`, 'duplicate id');
-    for (const s of STORY_SCENES) {
+    const scenes: readonly StoryDef[] = [...STORY_SCENES, ...REGIONAL_ROOMS, ...SMALL_SCENES];
+    for (const d of dupes(scenes.map((s) => s.id))) report('error', `stories:${d}`, 'duplicate id');
+    for (const r of REGIONAL_ROOMS) {
+      const where = `rooms:${r.id}`;
+      for (const p of r.points) if (!r.props[p.p]) report('error', where, `point "${p.name}" has no prop`);
+      for (const t of [...(r.prize?.pool ?? []), ...(r.trades ?? []).flatMap((q) => [q.gives, ...(q.wants ?? [])])]) if (!isItem(t)) report('error', where, `unknown item "${t}"`);
+    }
+    for (const s of scenes) {
       const where = `stories:${s.id}`;
       if (!entries.has(s.entry)) report('error', where, `unknown journal entry "${s.entry}"`);
       for (const r of s.regions) if (!isRegion(r)) report('error', where, `unknown region "${r}"`);
@@ -277,8 +285,6 @@ registerContentCheck({
     for (const a of ACHIEVEMENT_DEFS) if (!a.name || !a.desc || !a.icon) report('error', `achievements:${a.id}`, 'missing name, description or icon');
     for (const d of dupes(CHALLENGE_DEFS.map((c) => c.id))) report('error', `challenges:${d}`, 'duplicate id');
     for (const d of dupes(REGIONAL_ENCOUNTERS.map((e) => e.id))) report('error', `regional:${d}`, 'duplicate id');
-    for (const d of dupes(REGIONAL_RELICS.map((e) => e.id))) report('error', `regionalRelics:${d}`, 'duplicate id');
-    for (const d of dupes(CAMPFIRE_RECIPES.map((e) => e.id))) report('error', `recipes:${d}`, 'duplicate id');
     for (const r of REGIONS) if (!REGION_META[r]) report('error', `regions:${r}`, 'no region metadata');
   },
 });

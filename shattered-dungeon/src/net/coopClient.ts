@@ -122,6 +122,8 @@ export class CoopClient {
       onChat?: (msg: ChatMessage) => void;
       onError?: () => void;
       onRejoinError?: (message: string) => void;
+      /** #2693: back in the room. `last` is the action still unanswered when the line dropped, if any. */
+      onRejoined?: (last: { label: string; counted: boolean } | null) => void;
     },
     options: { restoreRoom?: boolean } = {}
   ): void {
@@ -141,6 +143,7 @@ export class CoopClient {
     });
     this.socket = s;
 
+    let dropped = false;
     s.on('connect', () => {
       handlers.onConnect?.();
       // Game Night reattaches through its own onConnect handler. Ordinary lobby seats need to reclaim
@@ -151,9 +154,17 @@ export class CoopClient {
         if (!res.ok) { handlers.onRejoinError?.(res.error ?? 'Could not reconnect to the party.'); return; }
         if (res.lobby) handlers.onLobby?.(res.lobby);
         if (res.packet) handlers.onState?.(res.packet);
+        if (!dropped) return;
+        dropped = false;
+        const open = this.unanswered;
+        this.unanswered = null;
+        if (!open) { handlers.onRejoined?.(null); return; }
+        s.timeout(8000).emit('action_status', open.id, (err: Error | null, st: { ok?: boolean; counted?: boolean } | undefined) => {
+          if (this.socket === s) handlers.onRejoined?.({ label: open.label, counted: !err && Boolean(st?.counted) });
+        });
       });
     });
-    s.on('disconnect', () => { this.roomReady = false; handlers.onDisconnect?.(); });
+    s.on('disconnect', () => { dropped = true; this.roomReady = false; handlers.onDisconnect?.(); });
     s.on('lobby_update', (lobby: LobbyState) => handlers.onLobby?.(lobby));
     s.on('state_update', (packet: ServerStatePacket) => handlers.onState?.(unpackWire(packet)));
     s.on('map_ping', (ping: MapPing) => handlers.onPing?.(ping));
@@ -290,6 +301,8 @@ export class CoopClient {
   }
 
   private actionSeq = 0;
+  /** The last action sent that the server has not answered yet. */
+  private unanswered: { id: string; label: string } | null = null;
 
   /** Host, once a match is over: play again on a fresh seed, or take everyone back to the lobby. */
   public afterMatch(choice: 'rematch' | 'lobby'): Promise<{ ok: boolean; error?: string }> {
@@ -301,12 +314,14 @@ export class CoopClient {
 
   public sendCommand(
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string } = {}
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string; asHeroId?: string } = {}
   ): Promise<{ ok: boolean; error?: string; duplicate?: boolean; stateRevision?: number }> {
     return new Promise((resolve) => {
       if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Reconnecting to the party. Try again shortly.' });
       const actionId = opts.actionId ?? `${this.playerId}_${Date.now().toString(36)}_${++this.actionSeq}`;
+      this.unanswered = { id: actionId, label: command.type };
       this.socket.timeout(8000).emit('command', { command, ...opts, actionId }, (err: Error | null, res: any) => {
+        if (!err && this.unanswered?.id === actionId) this.unanswered = null;
         if (err) return resolve({ ok: false, error: 'Connection interrupted. Check the party state before trying again.' });
         resolve(unpackWire(res));
       });
@@ -317,6 +332,15 @@ export class CoopClient {
     return new Promise((resolve) => {
       if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
       this.socket.timeout(8000).emit('request_sync', (err: Error | null, res: any) => resolve(err ? { ok: false, error: 'Unable to sync with the party.' } : unpackWire(res)));
+    });
+  }
+
+  public takeoverHero(targetHeroId: string | null): Promise<{ ok: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Not connected.' });
+      this.socket.timeout(8000).emit('takeover_hero', { targetHeroId }, (err: Error | null, res: any) =>
+        resolve(err ? { ok: false, error: 'Could not reach the party server.' } : unpackWire(res) ?? { ok: false })
+      );
     });
   }
 

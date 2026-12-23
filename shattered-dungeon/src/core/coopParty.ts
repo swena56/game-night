@@ -320,7 +320,7 @@ export function contributionOf(state: CoopGameState, heroId: string): HeroContri
 export function credit(state: CoopGameState, heroId: string | undefined, key: keyof HeroContribution, amount = 1): void {
   if (!heroId || !state.heroes[heroId] || !amount) return;
   const c = contributionOf(state, heroId);
-  c[key] += amount;
+  c[key] = (c[key] ?? 0) + amount;
   // a competitive match keeps its own scoreboard (§15): support counts there too
   const m = state.match;
   if (m && (key === 'healingGiven' || key === 'alliesRescued')) {
@@ -348,16 +348,19 @@ export function computeAwards(state: CoopGameState): ExpeditionAward[] {
   const c = (id: string) => state.contributions?.[id] ?? emptyContribution();
   const titles: { key: keyof HeroContribution; title: string; icon: string; unit: string; min: number }[] = [
     { key: 'alliesRescued', title: 'Lifeline', icon: '💖', unit: 'allies rescued', min: 1 },
+    { key: 'assists', title: 'Most Assists', icon: '⚡', unit: 'combo assists', min: 1 },
     { key: 'healingGiven', title: 'Mender', icon: '✨', unit: 'healing given', min: 8 },
     { key: 'damagePrevented', title: 'Bulwark', icon: '🛡️', unit: 'damage taken off allies', min: 6 },
     { key: 'itemsShared', title: 'Quartermaster', icon: '🎒', unit: 'items shared', min: 1 },
+    { key: 'torchOilUsed', title: 'Torchbearer', icon: '🕯️', unit: 'oil burned', min: 30 },
     { key: 'roomsDiscovered', title: 'Pathfinder', icon: '🧭', unit: 'rooms found first', min: 4 },
     { key: 'secretsFound', title: 'Secret-keeper', icon: '🗝️', unit: 'secrets found', min: 1 },
     { key: 'trapsFound', title: 'Trapwise', icon: '⚠️', unit: 'traps found', min: 1 },
     { key: 'objectivesDone', title: 'Relic-seeker', icon: '💠', unit: 'party objectives', min: 1 },
-    { key: 'bossDamage', title: 'Giantsbane', icon: '👑', unit: 'damage to bosses', min: 10 },
+    { key: 'bossDamage', title: 'Boss Slayer', icon: '👑', unit: 'damage to bosses', min: 10 },
     { key: 'kills', title: 'Vanquisher', icon: '⚔️', unit: 'foes defeated', min: 3 },
     { key: 'damageDealt', title: 'Spearhead', icon: '🗡️', unit: 'damage dealt', min: 20 },
+    { key: 'trapDamageTaken', title: 'Trap Magnet', icon: '🧲', unit: 'damage from traps', min: 10 },
   ];
   const awards: ExpeditionAward[] = [];
   const taken = new Set<string>();
@@ -366,7 +369,7 @@ export function computeAwards(state: CoopGameState): ExpeditionAward[] {
     let bestV = 0;
     for (const id of ids) {
       if (taken.has(id)) continue;
-      const v = c(id)[t.key];
+      const v = c(id)[t.key] ?? 0;
       if (v >= t.min && v > bestV) {
         best = id;
         bestV = v;

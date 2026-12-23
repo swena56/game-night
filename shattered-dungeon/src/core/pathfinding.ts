@@ -24,6 +24,33 @@ export function diagonalBlocked(floor: DungeonFloor, x: number, y: number, dx: n
   return Boolean((a1 && isSolid(a1.type)) || (a2 && isSolid(a2.type)));
 }
 
+const DIAGONAL_COST = 1.05;
+
+/** Extra cost of stepping onto a tile that hurts. */
+function hazardCost(cell: DungeonFloor['tiles'][number], levitating: boolean): number {
+  let cost = 0;
+  if (cell.fire > 0) cost += 12;
+  if (cell.toxicGas > 0) cost += 10;
+  if (cell.paralyticGas > 0) cost += 10;
+  if (cell.type === TileType.TrapRevealed) cost += 15;
+  if (cell.type === TileType.Lava && !levitating) cost += 25;
+  return cost;
+}
+
+/** What a route costs as findPath counts it, hazards avoided (the goal's own hazard is free, as there). */
+export function pathCost(floor: DungeonFloor, startX: number, startY: number, path: { x: number; y: number }[], levitating = false): number {
+  let cost = 0;
+  let x = startX;
+  let y = startY;
+  path.forEach((p, i) => {
+    cost += p.x !== x && p.y !== y ? DIAGONAL_COST : 1;
+    if (i < path.length - 1) cost += hazardCost(floor.tiles[p.y * floor.width + p.x], levitating);
+    x = p.x;
+    y = p.y;
+  });
+  return cost;
+}
+
 /**
  * 8-directional A* pathfinding with corner-cutting protection and hazard weighting.
  * Returns array of steps EXCLUDING start and INCLUDING goal, or [] if unreachable.
@@ -130,18 +157,12 @@ export function findPath(
       // Prevent diagonal corner cutting through solid walls
       if (diagonalBlocked(floor, cx, cy, dir.dx, dir.dy)) continue;
 
-      let stepCost = dir.dx !== 0 && dir.dy !== 0 ? 1.05 : 1.0;
+      let stepCost = dir.dx !== 0 && dir.dy !== 0 ? DIAGONAL_COST : 1.0;
       if (!isGoal && softOccupied?.has(nIdx)) {
         stepCost += 6;
       }
       if (!isGoal && opts.extraCost) stepCost += opts.extraCost.get(nIdx) ?? 0;
-      if (avoidHazards && !isGoal) {
-        if (cell.fire > 0) stepCost += 12;
-        if (cell.toxicGas > 0) stepCost += 10;
-        if (cell.paralyticGas > 0) stepCost += 10;
-        if (cell.type === TileType.TrapRevealed) stepCost += 15;
-        if (cell.type === TileType.Lava && !levitating) stepCost += 25;
-      }
+      if (avoidHazards && !isGoal) stepCost += hazardCost(cell, levitating);
 
       const tentativeG = curG + stepCost;
       if (tentativeG < (gScore.get(nIdx) ?? Infinity)) {

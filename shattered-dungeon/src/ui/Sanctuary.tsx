@@ -6,7 +6,7 @@ import { ItemIcon } from './ItemIcon';
 import './sanctuary.css';
 
 /** A presentation-only threshold: offers and their effects remain owned by the engine. */
-export function Sanctuary({ offer, onChoose, onSound }: { offer: string[]; onChoose: (id: string) => void; onSound: () => void }) {
+export function Sanctuary({ offer, onChoose, onSound, onOpenSandbox }: { offer: string[]; onChoose: (id: string) => void; onSound: () => void; onOpenSandbox?: () => void }) {
   const [atAltar, setAtAltar] = useState(false);
   return <div className="sanctuary" role="dialog" aria-modal="true" aria-labelledby="sanctuary-title" data-testid="boon-draft">
     <div className="sanctuary-architecture" aria-hidden="true"><div className="sanctuary-arch"/><div className="sanctuary-gate"/><div className="sanctuary-altar"/><div className="sanctuary-relics"/><i className="sanctuary-candle left"/><i className="sanctuary-candle right"/><div className="sanctuary-dust"/></div>
@@ -32,6 +32,11 @@ export function Sanctuary({ offer, onChoose, onSound }: { offer: string[]; onCho
           </button>;
         })}</div>
         <button className="sanctuary-link" onClick={() => onChoose('')}>Descend without an offering</button>
+        {onOpenSandbox && (
+          <button className="sanctuary-link" onClick={onOpenSandbox} data-testid="sanctuary-training-btn">
+            ⚔️ Enter Training Courtyard (test weapons &amp; spells)
+          </button>
+        )}
       </>}
     </div>
   </div>;

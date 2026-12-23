@@ -10,13 +10,14 @@
  * the moves off (their foes keep the tuning PvP was balanced with).
  */
 import { relicUnmovable } from './relics';
-import { shockImmune } from './legendaries';
+import { insulatorTakes, shockImmune } from './legendaries';
 import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
+import { applyChargeStoneCrash, heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
 import { igniteArea, type EnvDamageCallback } from './environment';
 import { waterPool } from './elements';
 import { createItemFromTemplate } from './content';
@@ -81,6 +82,10 @@ export const FOE_MOVES: Record<Exclude<EnemyKind, 'mire_sovereign' | 'razor_phan
   cinder_herald: { name: 'Sigil', icon: '🔶', text: 'Brands a 3×3 square around you that erupts next turn.', counter: 'Step out of the square.', scripted: false },
   shade_duelist: { name: 'Slip Away', icon: '🗡️', text: 'Lunges, then slips back out of reach.', counter: 'Corner it against a wall.', scripted: false },
   brimstone_warden: { name: 'Brimstone Ward', icon: '🛡️', text: 'Its aura shields foes near it.', counter: 'Kill the warden or pull foes away from it.', scripted: false },
+  cultist_acolyte: { name: 'Dark Ward & Mend', icon: '🕯️', text: 'Stays in the backline, shielding and mending wounded allies.', counter: 'Close in past its frontline or silence it.', scripted: false },
+  clockwork_repairer: { name: 'Weld & Shield', icon: '🔧', text: 'Repairs wounded allies and charges their plating from the backline.', counter: 'Focus it before it shields an automaton.', scripted: false },
+  scavenger: { name: 'Loot Snatch', icon: '🎒', text: 'Darts in to grab dropped gold or potions, then flees into the dark.', counter: 'Corner it or slay it to recover your loot.', scripted: false },
+  necromancer: { name: 'Bone Revival', icon: '💀', text: 'Raises slain skeletons back from intact bone piles.', counter: 'Smash bone piles underfoot or burn them with fire.', scripted: false },
   // --- Anywhere
   mimic: { name: 'Disguise', icon: '📦', text: 'Waits as a treasure chest.', counter: 'Treasure floors hide more of them.', scripted: false },
   arcane_ward: { name: 'Ward', icon: '🔷', text: 'A conjured ally that guards you.', counter: '', scripted: false },
@@ -304,6 +309,10 @@ function conductDischarge(ctx: MoveCtx, tiles: { x: number; y: number }[], alrea
   for (const t of targets(ctx)) {
     const k = t.hero.y * floor.width + t.hero.x;
     if (already.includes(t) || ring.has(k) || !wet.has(k) || isOut(t.hero) || hasStatus(t.hero.statuses, 'levitation') || shockImmune(t.hero)) continue;
+    if (insulatorTakes(t.hero)) {
+      ctx.cb.addLog('⚡ The Porcelain Insulator takes the jolt and cracks.', 'positive');
+      continue;
+    }
     t.hurt(share, `${enemy.name} (charged water)`);
     n++;
   }
@@ -322,6 +331,25 @@ function startWindup(ctx: MoveCtx, info: FoeMoveInfo, tiles: { x: number; y: num
 // Wind-ups resolve on the tiles they marked
 // -------------------------------------------------------------------------------------------------------------------
 
+/**
+ * TODO #2: a wind-up that lands while a shield-bearer holds its shield up toward the foe. The blow keeps only part of
+ * its damage, and the foe is left open: the next hero blow on it is a riposte (an opening).
+ */
+function shieldWindup(ctx: MoveCtx, t: Target): Target {
+  const { enemy } = ctx;
+  if (!heroShieldCovers(t.hero, enemy.x, enemy.y)) return t;
+  enemy.riposteReady = true;
+  ctx.cb.addLog(`🛡️ Your shield catches ${enemy.name}'s wind-up. It's open: strike back!`, 'positive');
+  return {
+    hero: t.hero,
+    hurt: (amount, source) => {
+      const kept = Math.floor(amount * SHIELD_BLOCK_KEEP);
+      if (amount > kept) ctx.cb.addLog(`Your shield takes ${amount - kept} of the blow.`, 'info');
+      t.hurt(kept, source);
+    },
+  };
+}
+
 /** Called at the start of the foe's turn when it has a wind-up stored. Always uses the turn. */
 export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
   const { enemy, floor } = ctx;
@@ -329,9 +357,37 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
   enemy.windup = undefined;
   const tiles = w.tiles;
   recordEvadedTelegraph(ctx, w);
-  const hit = targets(ctx).filter((t) => onTiles(tiles, t.hero.x, t.hero.y) && !isOut(t.hero));
+  const hit = targets(ctx)
+    .filter((t) => onTiles(tiles, t.hero.x, t.hero.y) && !isOut(t.hero))
+    .map((t) => shieldWindup(ctx, t));
   const info = foeMoveInfo(enemy.kind);
   const name = info?.name ?? 'attack';
+
+  if (w.moveId === 'sound_alarm') {
+    enemy.alarmSounded = true;
+    let woken = 0;
+    for (const e of floor.enemies) {
+      if (e.id === enemy.id || e.hp <= 0 || e.isAlly || e.isBoss || chebyshev(e.x, e.y, enemy.x, enemy.y) > 12) continue;
+      if (e.aiState !== 'sleeping' && e.aiState !== 'wandering') continue;
+      if (e.aiState === 'sleeping') {
+        woken++;
+        e.alerted = true;
+        ctx.events.emit({ type: 'enemy_alert', enemyId: e.id, state: 'alert', x: e.x, y: e.y });
+      }
+      e.aiState = 'investigating';
+      e.targetX = ctx.hero.x;
+      e.targetY = ctx.hero.y;
+    }
+    ctx.events.emit({ type: 'distant_sound', x: enemy.x, y: enemy.y, kind: 'bell_ringer' });
+    ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 2, color: '#eab308' });
+    ctx.cb.addLog(
+      woken > 0
+        ? `📯 ${enemy.name} blows the alarm horn, alerting ${woken} nearby guard${woken > 1 ? 's' : ''}!`
+        : `📯 ${enemy.name} blows the alarm horn through the garrison!`,
+      'danger'
+    );
+    return { timeSpent: 1 };
+  }
 
   switch (w.moveId) {
     case 'gnoll':
@@ -352,6 +408,14 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
         ctx.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX: ox, fromY: oy, toX: stopX, toY: stopY });
       }
       const victim = hit.find((t) => chebyshev(t.hero.x, t.hero.y, enemy.x, enemy.y) <= 1);
+      // #2606: a charge that finds stone instead of a hero cracks the charger's own guard. Nothing says so beforehand.
+      const cdx = sgn((tiles[0]?.x ?? ox) - ox);
+      const cdy = sgn((tiles[0]?.y ?? oy) - oy);
+      if (!victim && (cdx || cdy) && applyChargeStoneCrash(enemy, floor, enemy.x + cdx, enemy.y + cdy)) {
+        ctx.events.emit({ type: 'explosion', x: enemy.x + cdx, y: enemy.y + cdy, radius: 0, color: '#a8a29e' });
+        ctx.cb.addLog(`🪨 ${enemy.name} charges headlong into the stone and its guard cracks!`, 'positive');
+        break;
+      }
       if (victim) strike(ctx, victim, w.moveId === 'gnoll' ? 1.6 : 1.5, name.toLowerCase());
       else ctx.cb.addLog(`${enemy.name}'s ${name.toLowerCase()} bites empty air. It's open!`, 'positive');
       break;
@@ -460,9 +524,39 @@ export function tryFoeMove(ctx: MoveCtx): MoveResult | null {
   const { enemy, floor, hero, rng, canSeeHero, dist } = ctx;
   if (BOSS_KINDS.has(enemy.kind) || enemy.isAlly || enemy.summonerId) return null;
   const info = foeMoveInfo(enemy.kind);
-  if (!info?.scripted) return null;
   if ((enemy.moveCooldown ?? 0) > 0) enemy.moveCooldown = (enemy.moveCooldown ?? 1) - 1;
   const ready = (enemy.moveCooldown ?? 0) <= 0;
+  // #27: Garrisoned sentinels wind up "Sound Alarm" once if nearby rooms have sleepers/wanderers
+  if (
+    (enemy.kind === 'prison_guard' || enemy.kind === 'monk_enemy') &&
+    !enemy.alarmSounded &&
+    ready &&
+    canSeeHero &&
+    dist <= 7 &&
+    !hasStatus(enemy.statuses, 'charm') &&
+    enemy.aiState !== 'fleeing' &&
+    enemy.aiState !== 'sleeping' &&
+    !isOut(hero)
+  ) {
+    const nearby = floor.enemies.some(
+      (e) =>
+        e.id !== enemy.id &&
+        e.hp > 0 &&
+        !e.isAlly &&
+        !e.isBoss &&
+        (e.aiState === 'sleeping' || e.aiState === 'wandering') &&
+        chebyshev(e.x, e.y, enemy.x, enemy.y) <= 12
+    );
+    if (nearby) {
+      enemy.windup = { moveId: 'sound_alarm', tiles: [], fromX: enemy.x, fromY: enemy.y, name: 'Sound Alarm', icon: '📯' };
+      enemy.moveCooldown = 6;
+      ctx.events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1, label: 'Sound Alarm' });
+      ctx.cb.addLog(`📯 ${enemy.name} raises a war-horn to sound the alarm! Interrupt or stagger it!`, 'danger');
+      return { timeSpent: 1 };
+    }
+  }
+
+  if (!info?.scripted) return null;
   if (!ready || hasStatus(enemy.statuses, 'charm') || enemy.aiState === 'fleeing' || enemy.aiState === 'sleeping') return null;
   if (isOut(hero)) return null;
 

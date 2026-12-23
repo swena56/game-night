@@ -4,8 +4,9 @@
  */
 import React, { useMemo, useState } from 'react';
 import { ENEMY_TEMPLATES, LORE_PAGES, REGION_META } from '../core/content';
-import type { EnemyKind, RegionId } from '../core/types';
-import { JOURNAL_ENTRIES, MYSTERIES, REGION_EPIGRAPHS, SIGILS, mysteryProgress, type JournalKind, type SigilId } from '../core/worldLore';
+import type { DungeonFloor, EnemyKind, RegionId } from '../core/types';
+import { inscriptionDef, inscriptionHint, type WallInscription } from '../core/inscriptions';
+import { JOURNAL_ENTRIES, MYSTERIES, REGION_EPIGRAPHS, SIGILS, mysteryProgress, type InscriptionDef, type JournalKind, type SigilId } from '../core/worldLore';
 import { hasCompletedFullExpedition, journalFindings, loadExpeditionJournal } from '../save/storage';
 
 const SIGIL_COLOR: Record<SigilId, string> = {
@@ -55,6 +56,47 @@ export const Sigil: React.FC<{ id: SigilId; size?: number; dim?: boolean }> = ({
 };
 
 const KIND_LABEL: Record<JournalKind, string> = { place: 'Place', person: 'Person', record: 'Record', event: 'Event' };
+
+/** Keep the permanent text separate from the clue for the current floor. */
+export const InscriptionText: React.FC<{ entry: InscriptionDef; floor: DungeonFloor }> = ({ entry, floor }) => {
+  const m = floor.inscription;
+  return (
+    <article className="spd-inscription" data-entry={entry.id}>
+      <header>
+        <Sigil id={entry.sigil} size={36} />
+        <div>
+          <span>{REGION_META[entry.region].name} · {entry.form === 'relief' ? 'Stone relief' : 'Ruined plaque'}</span>
+          <h3>{entry.title}</h3>
+        </div>
+      </header>
+      <p>{entry.text}</p>
+      {m?.read && m.entry === entry.id && (
+        <div className="spd-inscription-clue">
+          <strong>Floor {floor.depth}</strong>
+          <span>{inscriptionHint(floor, m)}</span>
+        </div>
+      )}
+    </article>
+  );
+};
+
+export const InscriptionReader: React.FC<{
+  floor: DungeonFloor;
+  mark: WallInscription;
+  onCodex: () => void;
+  onClose: () => void;
+}> = ({ floor, mark, onCodex, onClose }) => (
+  <div className="spd-modal-backdrop" onClick={onClose}>
+    <div className="spd-modal spd-inscription-reader" role="dialog" aria-modal="true" aria-label={inscriptionDef(mark).title}
+      data-testid="inscription-reader" onClick={(e) => e.stopPropagation()}>
+      <InscriptionText entry={inscriptionDef(mark)} floor={floor} />
+      <footer>
+        <button className="spd-btn" onClick={onCodex}>Open Codex</button>
+        <button className="spd-btn spd-btn-accent" autoFocus onClick={onClose}>Continue</button>
+      </footer>
+    </div>
+  </div>
+);
 
 /** "New in the journal": a quiet note that slides in and goes again; tap opens the journal. */
 export const JournalToast: React.FC<{ entry: string; onOpen: () => void }> = ({ entry, onOpen }) => {
@@ -178,7 +220,7 @@ export const WorldJournal: React.FC<{ collectedLore: string[]; visitedRegions?: 
                         <strong>{has ? e.title : 'Not yet found'}</strong>
                         {has && <span className="spd-world-sigil-name">{SIGILS[e.sigil].name}</span>}
                       </div>
-                      <p className={has ? 'spd-world-text' : 'spd-hint-line'}>{has ? e.text : HINT[section]}</p>
+                      <p className={has ? 'spd-world-text' : 'spd-hint-line'}>{has ? e.text : 'form' in e ? 'Read a carved wall or plaque in this region.' : HINT[section]}</p>
                       {links.length > 0 && <p className="spd-world-links">See also: {links.join(' · ')}</p>}
                     </div>
                   );

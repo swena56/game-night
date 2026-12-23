@@ -300,7 +300,7 @@ async function test() {
     const spectatorAngle = tabletop.style.transform;
     assert.notEqual(spectatorAngle, angleBeforeThrow);
     frame(window.performance.now() + 700);
-    assert.equal(currentLanding.hasAttribute('hidden'), false);
+    assert.ok(currentLanding.hasAttribute('hidden')); // #1457: the flat landing dot hides while the board is tilted
     assert.equal(tabletop.style.transform, spectatorAngle);
     render();
     frame(window.performance.now() + 1160);
@@ -308,6 +308,7 @@ async function test() {
     render();
     assert.ok(currentLanding.hasAttribute('hidden'));
 
+    inspect.click(); // back to the head-on view, where the landing dot shows
     reducedMotion = true;
     darts.shot = { ...darts.shot, id: 10 };
     darts.darts = [darts.shot];

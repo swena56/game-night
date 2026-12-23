@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createEnemyFromTemplate } from '../src/core/content';
-import { compass, hearOmen, omenInterval, HEAR_RANGE } from '../src/core/darkOmens';
+import { compass, dreadTier, hearOmen, omenInterval, tickDread, HEAR_RANGE } from '../src/core/darkOmens';
 import { TORCH_DIM } from '../src/core/light';
 import { TileType } from '../src/core/types';
 
@@ -90,5 +90,33 @@ describe('omens in the dark', () => {
       if (o) again.push(`${t}:${o.text}`);
     }
     expect(again).toEqual(lines);
+  });
+
+  it('escalates dread in low/doused light, cools in bright firelight, and emits edge-of-FOV shadow glimpses', () => {
+    const { floor, hero, cx, cy } = setup();
+    // Make an area around the hero visible so edge-of-FOV shadow tiles exist
+    for (let dy = -5; dy <= 5; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const t = floor.tiles[(cy + dy) * floor.width + (cx + dx)];
+        if (t) t.visible = true;
+      }
+    }
+
+    hero.torchStance = 'doused';
+    for (let i = 0; i < 30; i++) tickDread(hero, false);
+    expect(hero.dread).toBeGreaterThanOrEqual(50);
+    expect(['tense', 'haunted']).toContain(dreadTier(hero.dread ?? 0));
+
+    const every = omenInterval(hero);
+    const o = hearOmen(floor, hero, every * 2);
+    expect(o).not.toBeNull();
+    expect(o?.shadow).toBeDefined();
+    expect(Math.max(Math.abs(o!.shadow!.x - cx), Math.abs(o!.shadow!.y - cy))).toBeGreaterThanOrEqual(2);
+
+    // Bright torch / sconce light cools dread back down
+    hero.torchStance = 'bright';
+    for (let i = 0; i < 30; i++) tickDread(hero, true);
+    expect(hero.dread).toBe(0);
+    expect(dreadTier(hero.dread ?? 0)).toBe('calm');
   });
 });

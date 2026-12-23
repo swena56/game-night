@@ -151,6 +151,13 @@ function wardFoes(floor: DungeonFloor, boss: Enemy): Enemy[] {
   return floor.enemies.filter((e) => e.hp > 0 && e.wardFor === boss.id);
 }
 
+/** A ward source turned to a hero's side holds nothing up any more: turning it counts as removing it. */
+export function releaseWardSource(e: Enemy): void {
+  e.wardFor = undefined;
+  e.summonerId = undefined; // and it doesn't crumble with the boss
+  e.anchored = undefined;
+}
+
 export interface WardStatus {
   left: number;
   turns: number;

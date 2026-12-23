@@ -16,7 +16,7 @@
  * Every change that can block movement goes through `tryBlock`, which undoes it if any tile that could be reached
  * before can no longer be reached.
  */
-import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getEnemyAIRole } from './content';
+import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate } from './content';
 import { SeededRNG } from './rng';
 import { ENCOUNTER_CHANCE, encounterPool, encounterRng } from './encounters';
 import {
@@ -1071,14 +1071,17 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
   };
   // none on the first floor: it stays the gentle start it was tuned to be (#2589 item 1)
   const patrols = ctx.depth >= 2 ? 1 + (ctx.partySize >= 3 ? 1 : 0) : 0;
-  const walkers = ctx.enemies.filter((e) => e.aiState === 'wandering' && !e.isBoss && e.ambushRoom === undefined && e.guardX === undefined);
+  const GARRISON_PATROL_KINDS = new Set<EnemyKind>(['prison_guard', 'gaol_bulwark', 'chain_binder', 'bell_ringer', 'monk_enemy', 'golem']);
+  const walkers = ctx.enemies.filter((e) => !e.isBoss && e.ambushRoom === undefined && e.guardX === undefined && (e.aiState === 'wandering' || GARRISON_PATROL_KINDS.has(e.kind)));
   vrng.shuffle(walkers);
+  walkers.sort((a, b) => (GARRISON_PATROL_KINDS.has(b.kind) ? 1 : 0) - (GARRISON_PATROL_KINDS.has(a.kind) ? 1 : 0));
   for (let i = 0; i < Math.min(patrols, walkers.length); i++) {
     const e = walkers[i];
     const home = rooms[ctx.tiles[idx(ctx, e.x, e.y)].roomId];
     if (!home) continue;
     const route = routeFrom(home);
     if (route.length >= 2) {
+      e.aiState = 'wandering';
       e.patrol = route;
       e.patrolIdx = 1;
     }
@@ -1216,7 +1219,3 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
   return res;
 }
 
-/** Is this enemy kind one that ranged/role code treats as a group fighter (used by tests). */
-export function isPackKind(kind: EnemyKind): boolean {
-  return getEnemyAIRole(kind) === 'pack';
-}

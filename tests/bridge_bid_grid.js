@@ -15,6 +15,7 @@ const context = {
   ]},
   ctx:{el:(tag, cls, text) => Object.assign(dom.window.document.createElement(tag), {className:cls || '',textContent:text || ''})},
   send:a => sent.push(a),
+  pendingBid:null, // the optional confirm step (#2439) is off by default, so a tap sends the call
 };
 vm.createContext(context);
 vm.runInContext(code, context);

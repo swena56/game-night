@@ -1,5 +1,7 @@
+import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
+import { armorAffixThorns } from './itemRarity';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -8,7 +10,9 @@ import type { EventBus } from './events';
 import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
-import { createEnemyFromTemplate, getEnemyAIRole } from './content';
+import { inSteam } from './elements';
+import { getActiveSynergiesForHero, createEnemyFromTemplate, getEnemyAIRole } from './content';
+import { areRivalFactions } from './ecology';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
 import { effectiveStance, noticeRange } from './light';
 import { isLit, litTiles } from './actions/delve';
@@ -288,20 +292,14 @@ function runAllyTurn(
     }
   }
 
-  // Stationary Arcane Ward turret: zaps hostiles up to range 5, never moves
+  // A conjured Arcane Ward stands still and shoots
   if (ally.kind === 'arcane_ward') {
-    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= 5) {
-      events.emit({
-        type: 'projectile',
-        fromX: ally.x,
-        fromY: ally.y,
-        toX: target.x,
-        toY: target.y,
-        color: '#2dd4bf',
-        style: 'magic',
-      });
-      const dmg = Math.max(1, rng.int(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
+    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= 6) {
+      events.emit({ type: 'projectile', fromX: ally.x, fromY: ally.y, toX: target.x, toY: target.y, color: '#2dd4bf', style: 'magic' });
+      const baseDmg = Math.max(1, rng.int(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
+      const dmg = Math.max(1, Math.round(baseDmg * 1.25));
       cb.damageEnemy(target, dmg, ally.name);
+      if (target.hp > 0) applyStatus(target.statuses, 'vulnerable', 2, 1, 'Arcane Ward');
       cb.addLog(`Arcane Ward zaps ${target.name} for ${dmg} damage!`, 'positive');
     }
     return { timeSpent: 1 };
@@ -413,6 +411,13 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
+  // #2607: an Echo elite does what the hero did a turn ago
+  if (enemy.aiState !== 'sleeping' && enemy.aiState !== 'fleeing') {
+    const echoed = advanceMimicAction(enemy, hero.lastHeroAction);
+    if (echoed === 'wait') return { timeSpent: 1 };
+    if (echoed === 'move' && chebyshev(enemy.x, enemy.y, hero.x, hero.y) <= 1) return { timeSpent: 1 };
+  }
+
   if (enemy.isBoss && !scripted) checkBossPhaseTransition(enemy, floor, hero, rng, events, cb, opts);
 
   // Mire Sovereign special: regenerates 1 HP per turn while standing in water!
@@ -428,17 +433,19 @@ export function runEnemyTurn(
   // a blinded foe (Smoke Bomb, #2760) can't see the hero at any range
   // the torch (phase 2): how far this foe can pick the hero out depends on the flame (and on standing in firelight);
   // a foe already on the hunt keeps looking a little further
-  const lightRange = noticeRange(hero, isLit(floor, hero.x, hero.y), LIGHT_DRAWN.has(enemy.kind));
-  const spotRange = Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
+  const heroLit = isLit(floor, hero.x, hero.y);
+  const shadowMelded = effectiveStance(hero) === 'doused' && !heroLit && !hasStatus(hero.statuses, 'burning');
+  const lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind));
+  const spotRange = shadowMelded ? lightRange : Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
   const rawCanSeeHero =
     !heroInvisible &&
     !hasStatus(enemy.statuses, 'blindness') &&
     dist <= Math.max(spotRange, lightRange) &&
     hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, Math.max(8, lightRange));
 
-  // Stealth check: sneaking hero avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
+  // Stealth check: sneaking, doused, or shrouded in steam avoids waking sleeping enemies at dist >= 2 (and often at dist 1 for Nightblade)
   let canSeeHero = rawCanSeeHero;
-  if (canSeeHero && enemy.aiState === 'sleeping' && (hero.sneaking || effectiveStance(hero) === 'doused')) {
+  if (canSeeHero && enemy.aiState === 'sleeping' && (hero.sneaking || effectiveStance(hero) === 'doused' || inSteam(floor, hero.x, hero.y))) {
     const rogueBonus =
       hero.heroClass === 'rogue' ||
       hero.subclass === 'assassin' ||
@@ -494,13 +501,21 @@ export function runEnemyTurn(
     enemy.targetX = hero.x;
     enemy.targetY = hero.y;
   } else if (enemy.aiState === 'fleeing' && !hasStatus(enemy.statuses, 'terror')) {
-    enemy.fleeTurns = Math.max(0, (enemy.fleeTurns ?? 1) - 1);
-    if (enemy.fleeTurns <= 0) {
-      enemy.aiState = 'hunting';
-      enemy.fleeTurns = -1;
+    if (enemy.kind === 'scavenger' && (enemy.carriedItems?.length ?? 0) > 0) {
+      enemy.fleeTurns = Math.max(1, enemy.fleeTurns ?? 1);
+    } else {
+      enemy.fleeTurns = Math.max(0, (enemy.fleeTurns ?? 1) - 1);
+      if (enemy.fleeTurns <= 0) {
+        enemy.aiState = 'hunting';
+        enemy.fleeTurns = -1;
+      }
     }
-  } else if (enemy.aiState === 'hunting' && enemy.targetX === null) {
-    enemy.aiState = 'wandering';
+  } else if (enemy.aiState === 'hunting' && (enemy.targetX === null || (shadowMelded && dist > lightRange))) {
+    if (enemy.targetX !== null) {
+      enemy.aiState = 'investigating';
+    } else {
+      enemy.aiState = 'wandering';
+    }
     events.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'lost', x: enemy.x, y: enemy.y });
   }
 
@@ -554,7 +569,12 @@ export function runEnemyTurn(
   // last two regions hit 15% harder to keep the careful-bot band where it was (docs/balance-report.md, 2026-12-12)
   const lateStep = !opts.competitive && !enemy.isBoss && floor.depth >= 16 ? LATE_FOE_DMG : 1;
   const shadowBonus = enemy.eliteAffix === 'shadow_bound' && effectiveStance(hero) !== 'bright' ? 1.2 : 1;
-  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus;
+  const bloodFrenzy =
+    enemy.eliteAffix === 'blood_scent' && (hero.hp <= hero.maxHp * 0.6 || hasStatus(hero.statuses, 'bleeding'))
+      ? 1.3
+      : 1;
+  if (bloodFrenzy > 1) applyStatus(enemy.statuses, 'rallied', 2, 1, 'blood-scent');
+  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
@@ -690,6 +710,12 @@ export function runEnemyTurn(
   if (!hasStatus(enemy.statuses, 'charm')) {
     const roleRes = runPositionalRole(enemy, floor, hero, rng, events, cb, opts, canSeeHero, dist);
     if (roleRes) return roleRes;
+  }
+
+  // Territorial faction infighting (#23): rival dungeon ecologies aggro each other in the same chamber
+  if (!opts.competitive && !enemy.isBoss && !enemy.isAlly && enemy.aiState !== 'fleeing' && !hasStatus(enemy.statuses, 'charm')) {
+    const rivalRes = tryFactionInfighting(enemy, floor, hero, rng, events, cb, canSeeHero, dist, dmgMult);
+    if (rivalRes) return rivalRes;
   }
 
   // Fleeing behavior (Terror, cowardice, or Scorpio kiting)
@@ -912,12 +938,16 @@ export function runEnemyTurn(
       cb.addLog(outcome.note === 'wraithweave' ? `👻 ${enemy.name}'s blow passes through your Wraithweave.` : `You dodged ${enemy.name}'s attack.`, 'info');
     } else {
       if (outcome.note === 'undying') cb.addLog(`💀 Undying! Your armor holds back ${enemy.name}'s killing blow.`, 'positive');
+      if (outcome.note === 'braced') cb.addLog(`▣ You meet ${enemy.name}'s blow braced: it lands at half force.`, 'positive');
       if (outcome.note === 'governor') cb.addLog(`⚙️ The Colossus Governor catches the blow: half of it, and a shield for 3 turns. (Once per floor.)`, 'positive');
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
         // round 2: Thorned Vow bites back
-        const thorns = opts.competitive ? 0 : relicThorns(hero, floor.depth);
-        if (thorns > 0 && enemy.hp > 0) cb.damageEnemy(enemy, thorns, 'Thorned Vow');
+        const vow = opts.competitive ? 0 : relicThorns(hero, floor.depth);
+        if (vow > 0 && enemy.hp > 0) cb.damageEnemy(enemy, vow, 'Thorned Vow');
+        // Briar-Forged armour, and the Aegis Reflector pairing on top of it
+        const briar = armorAffixThorns(hero.equipment.armor) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
+        if (briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
           applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');
@@ -1049,15 +1079,15 @@ export function runEnemyTurn(
 
 function getEnemyProjectileStyle(kind: Enemy['kind']): {
   color: string;
-  style: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption';
+  style: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' | 'poison' | 'shadow' | 'holy' | 'arcane' | 'blast' | 'disintegration';
 } {
-  if (kind === 'shaman') return { color: '#a855f7', style: 'magic' };
+  if (kind === 'shaman') return { color: '#a855f7', style: 'arcane' };
   if (kind === 'spark_automaton') return { color: '#38bdf8', style: 'lightning' };
-  if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'corruption' };
+  if (kind === 'dwarf_warlock') return { color: '#e879f9', style: 'shadow' };
   if (kind === 'razor_phantom') return { color: '#f97316', style: 'fire' };
   if (kind === 'scorpio') return { color: '#f8fafc', style: 'arrow' };
   if (kind === 'chain_binder') return { color: '#a1a1aa', style: 'bolt' };
-  if (kind === 'bog_chanter') return { color: '#65a30d', style: 'corruption' };
+  if (kind === 'bog_chanter') return { color: '#84cc16', style: 'poison' };
   return { color: '#fbbf24', style: 'bolt' };
 }
 
@@ -1172,6 +1202,57 @@ function freeTilesAround(floor: DungeonFloor, hero: Hero, cx: number, cy: number
     out.push({ x, y });
   }
   return out;
+}
+
+/** Territorial faction infighting (#23): attack or close in on a rival-faction foe in the same chamber. */
+function tryFactionInfighting(
+  enemy: Enemy,
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback,
+  canSeeHero: boolean,
+  heroDist: number,
+  dmgMult: number
+): EnemyTurnResult | null {
+  let rival: Enemy | null = null;
+  let rDist = 6;
+  for (const e of floor.enemies) {
+    if (e.id === enemy.id || e.hp <= 0 || e.isAlly || e.isBoss) continue;
+    const d = chebyshev(enemy.x, enemy.y, e.x, e.y);
+    if (d >= rDist) continue;
+    if (!areRivalFactions(enemy.kind, e.kind)) continue;
+    if (!hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 5)) continue;
+    rival = e;
+    rDist = d;
+  }
+  if (!rival) return null;
+  // If hero is already adjacent or closer than the rival, prioritize the hero
+  if (canSeeHero && heroDist <= rDist) return null;
+  if (rDist === 1) {
+    const dmg = Math.max(1, Math.round(rng.int(enemy.minDmg, enemy.maxDmg) * dmgMult) - rng.int(0, rival.dr));
+    events.emit({ type: 'attack', attackerId: enemy.id, defenderId: rival.id, damage: dmg, hit: true, graze: false, surprise: false, crit: false, x: rival.x, y: rival.y });
+    cb.damageEnemy(rival, dmg, enemy.name);
+    if (rival.hp <= 0 && (enemy.rivalsBeaten ?? 0) < 2) {
+      // #2609: whichever survives is the stronger for it (twice at most)
+      enemy.rivalsBeaten = (enemy.rivalsBeaten ?? 0) + 1;
+      const more = Math.max(2, Math.round(enemy.maxHp * 0.2));
+      enemy.maxHp += more;
+      enemy.hp = Math.min(enemy.maxHp, enemy.hp + more * 2);
+      enemy.minDmg += 1;
+      enemy.maxDmg += 1;
+      if (getTile(floor, enemy.x, enemy.y)?.visible) cb.addLog(`💪 ${enemy.name} stands over its rival, and is the stronger for it: +${more} health, +1 damage.`, 'danger');
+    }
+    if (canSeeHero || getTile(floor, enemy.x, enemy.y)?.visible || getTile(floor, rival.x, rival.y)?.visible) {
+      cb.addLog(`⚔️ ${enemy.name} clashes with ${rival.name} for ${dmg} damage!`, 'info');
+    }
+    return { timeSpent: enemy.attackDelay };
+  }
+  const occupied = buildOccupiedSet(floor, hero, enemy.id);
+  const path = findPath(floor, enemy.x, enemy.y, rival.x, rival.y, { occupied, avoidHazards: true });
+  if (path.length > 0) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+  return null;
 }
 
 /** Species moves for the positional roles; returns null when the enemy should take its normal turn. */
@@ -1338,8 +1419,201 @@ function runPositionalRole(
           return { timeSpent: 1 };
         }
       }
-      // stays a step behind the front line
-      if (canSeeHero && dist === 1 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 1) && rng.chance(0.5)) {
+      // stays in the backline behind frontline allies
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 4)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    case 'cultist_acolyte': {
+      // #22: Backline healer & ward-buffer
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const allies = floor.enemies.filter(
+          (e) =>
+            e.id !== enemy.id &&
+            e.hp > 0 &&
+            !e.isAlly &&
+            chebyshev(e.x, e.y, enemy.x, enemy.y) <= 5 &&
+            hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 5)
+        );
+        const wounded = allies.filter((e) => e.hp < e.maxHp * 0.75).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+        if (wounded) {
+          const amount = Math.max(4, Math.round(wounded.maxHp * 0.25));
+          wounded.hp = Math.min(wounded.maxHp, wounded.hp + amount);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: wounded.x, toY: wounded.y, color: '#c084fc', style: 'magic' });
+          events.emit({ type: 'heal', targetId: wounded.id, amount, x: wounded.x, y: wounded.y });
+          cb.addLog(`🕯️ ${enemy.name} chants and mends ${wounded.name} for ${amount} HP!`, 'danger');
+          return { timeSpent: 1 };
+        }
+        const unshielded = allies.find((e) => (e.shield ?? 0) === 0);
+        if (unshielded) {
+          const ward = Math.max(6, Math.round(unshielded.maxHp * 0.3));
+          unshielded.shield = ward;
+          unshielded.maxShield = Math.max(unshielded.maxShield ?? 0, ward);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: unshielded.x, toY: unshielded.y, color: '#a855f7', style: 'magic' });
+          cb.addLog(`🕯️ ${enemy.name} raises a dark ward (+${ward} shield) around ${unshielded.name}!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    case 'clockwork_repairer': {
+      // #22: Backline mechanical repairer & shield-charger
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const mechKinds = new Set(['spark_automaton', 'golem', 'prison_guard', 'gaol_bulwark', 'ironclad_colossus']);
+        const allies = floor.enemies
+          .filter(
+            (e) =>
+              e.id !== enemy.id &&
+              e.hp > 0 &&
+              !e.isAlly &&
+              chebyshev(e.x, e.y, enemy.x, enemy.y) <= 4 &&
+              hasLineOfSight(floor, enemy.x, enemy.y, e.x, e.y, 4)
+          )
+          .sort((a, b) => (mechKinds.has(b.kind) ? 1 : 0) - (mechKinds.has(a.kind) ? 1 : 0) || a.hp / a.maxHp - b.hp / b.maxHp);
+        const target = allies.find((e) => e.hp < e.maxHp * 0.8 || (e.shield ?? 0) < 4);
+        if (target) {
+          const repair = target.hp < target.maxHp ? Math.max(4, Math.round(target.maxHp * 0.2)) : 0;
+          if (repair > 0) {
+            target.hp = Math.min(target.maxHp, target.hp + repair);
+            events.emit({ type: 'heal', targetId: target.id, amount: repair, x: target.x, y: target.y });
+          }
+          const shield = Math.max(6, Math.round(target.maxHp * 0.35));
+          target.shield = Math.max(target.shield ?? 0, shield);
+          target.maxShield = Math.max(target.maxShield ?? 0, target.shield);
+          enemy.oozeCooldown = 3;
+          events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: target.x, toY: target.y, color: '#38bdf8', style: 'lightning' });
+          cb.addLog(`🔧 ${enemy.name} welds ${target.name}${repair > 0 ? ` (+${repair} HP)` : ''} and charges a ${target.shield}-pt shield!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
+        return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+      }
+      return null;
+    }
+    case 'scavenger': {
+      // #24: Darts in to snatch dropped gold or potions, then flees toward dark alcoves unless cornered
+      const carried = enemy.carriedItems ?? [];
+      if (carried.length > 0) {
+        if (enemy.aiState !== 'fleeing') {
+          enemy.aiState = 'fleeing';
+          enemy.fleeTurns = 10;
+        }
+        // #2608: with a way out it can reach before you, it makes for the stairs, and takes the goods with it
+        const out = getTile(floor, floor.exit.x, floor.exit.y)?.type === TileType.StairsDown && getTile(floor, floor.exit.x, floor.exit.y)?.explored ? floor.exit : null;
+        if (out && !opts.competitive) {
+          if (chebyshev(enemy.x, enemy.y, out.x, out.y) <= 1) {
+            floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
+            cb.addLog(`🎒 ${enemy.name} is gone down the stairs with ${carried.map((c) => c.name).join(' and ')}.`, 'danger');
+            return { timeSpent: 1 };
+          }
+          const way = findPath(floor, enemy.x, enemy.y, out.x, out.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true, allowGoalOccupied: true });
+          if (way.length && way.length <= 30 && way.length < chebyshev(hero.x, hero.y, out.x, out.y) + 4 && chebyshev(way[0].x, way[0].y, hero.x, hero.y) > 1) {
+            if (!enemy.bolting) {
+              enemy.bolting = true;
+              if (getTile(floor, enemy.x, enemy.y)?.visible) cb.addLog(`🎒 ${enemy.name} is making for the stairs. Cut it off, or let it go.`, 'danger');
+            }
+            return stepEnemy(enemy, way[0].x, way[0].y, floor, hero, rng, events, cb);
+          }
+        }
+        // Flee toward nearest unlit tile farther from hero; if cornered (dist === 1 and no escape), fight!
+        const darkGoal = refugeFor(enemy, floor, hero);
+        if (darkGoal) {
+          const step = refugeStep(enemy, floor, hero, darkGoal);
+          if (step) return stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb);
+        }
+        const ox = enemy.x;
+        const oy = enemy.y;
+        const fleeRes = moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+        if (enemy.x !== ox || enemy.y !== oy) return fleeRes;
+        // Cornered: turn and fight!
+        return null;
+      }
+      // Look for ground items within 7 tiles (ignore cursed tithe gold and progression/quest items)
+      const lootIdx = floor.groundItems
+        .map((g, idx) => ({ g, idx, d: chebyshev(enemy.x, enemy.y, g.x, g.y) }))
+        .filter((x) => {
+          const it = x.g.item;
+          if (x.d > 7) return false;
+          if (it.cursed && it.templateId === 'gold') return false;
+          if (it.category === 'key') return false;
+          if (it.templateId === 'amulet_of_yendor' || it.templateId === 'relic_shard' || it.templateId === 'lore_page') return false;
+          return true;
+        })
+        .sort((a, b) => a.d - b.d)[0];
+      if (lootIdx) {
+        const { g, idx } = lootIdx;
+        if (g.x === enemy.x && g.y === enemy.y) {
+          floor.groundItems.splice(idx, 1);
+          (enemy.carriedItems ??= []).push(g.item);
+          enemy.aiState = 'fleeing';
+          enemy.fleeTurns = 10;
+          cb.addLog(`🎒 ${enemy.name} snatches ${g.item.name} and bolts for the shadows!`, 'danger');
+          return { timeSpent: 1 };
+        }
+        const occupied = buildOccupiedSet(floor, hero, enemy.id);
+        const path = findPath(floor, enemy.x, enemy.y, g.x, g.y, { occupied, avoidHazards: true });
+        if (path.length > 0) {
+          const res = stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+          if (enemy.x === g.x && enemy.y === g.y) {
+            const curIdx = floor.groundItems.indexOf(g);
+            if (curIdx !== -1) {
+              floor.groundItems.splice(curIdx, 1);
+              (enemy.carriedItems ??= []).push(g.item);
+              enemy.aiState = 'fleeing';
+              enemy.fleeTurns = 10;
+              cb.addLog(`🎒 ${enemy.name} snatches ${g.item.name} and bolts for the shadows!`, 'danger');
+            }
+          }
+          return res;
+        }
+      }
+      return null;
+    }
+    case 'necromancer': {
+      // #26: Revives bone piles left by slain undead within 6 tiles
+      if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
+      if (enemy.oozeCooldown <= 0) {
+        const occupied = buildOccupiedSet(floor, hero, enemy.id);
+        let bestPile: { x: number; y: number; kind: Enemy['kind']; d: number } | null = null;
+        for (let dy = -6; dy <= 6; dy++) {
+          for (let dx = -6; dx <= 6; dx++) {
+            const x = enemy.x + dx;
+            const y = enemy.y + dy;
+            const cell = getTile(floor, x, y);
+            if (!cell?.bonePile || occupied.has(y * floor.width + x)) continue;
+            if (!hasLineOfSight(floor, enemy.x, enemy.y, x, y, 6)) continue;
+            const d = chebyshev(enemy.x, enemy.y, x, y);
+            if (!bestPile || d < bestPile.d) bestPile = { x, y, kind: cell.bonePile, d };
+          }
+        }
+        if (bestPile) {
+          const cell = getTile(floor, bestPile.x, bestPile.y)!;
+          const alloc = opts.allocId ?? (() => `necro_${Math.floor(rng.next() * 1e9)}`);
+          const revived = createEnemyFromTemplate(bestPile.kind, alloc(), bestPile.x, bestPile.y, 'normal');
+          revived.hp = Math.max(4, Math.round(revived.maxHp * 0.7));
+          revived.exp = Math.max(1, Math.floor(revived.exp * 0.5));
+          revived.aiState = 'hunting';
+          revived.alerted = true;
+          revived.targetX = hero.x;
+          revived.targetY = hero.y;
+          floor.enemies.push(revived);
+          cell.bonePile = undefined;
+          enemy.oozeCooldown = 4;
+          events.emit({ type: 'explosion', x: bestPile.x, y: bestPile.y, radius: 1, color: '#a855f7' });
+          cb.addLog(`💀 ${enemy.name} raises the bone pile into a ${revived.name}!`, 'danger');
+          return { timeSpent: 1 };
+        }
+      }
+      if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
         return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
       }
       return null;
@@ -1645,6 +1919,12 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   }
   if (enemy.anchored) return { kind: 'hunt', label: '🔗 Holds up the ward: destroy it' };
   const dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  if (enemy.eliteAffix === 'echo' && enemy.queuedMimicAction && dist <= 2) {
+    const next = enemy.queuedMimicAction;
+    return next === 'wait' || next === 'move'
+      ? { kind: 'recover', label: next === 'wait' ? '🔁 Echoes your wait: stands still' : '🔁 Echoes your step: will not strike' }
+      : { kind: 'melee', label: '🔁 Echoes your attack: will strike' };
+  }
   const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
   if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
   if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };
