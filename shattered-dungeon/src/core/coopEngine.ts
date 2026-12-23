@@ -105,7 +105,7 @@ import {
 } from './content';
 import { describeForks, descentPreviews, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { galeFletching, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
+import { blowLoudness, zapLoudness, galeFletching, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
@@ -127,6 +127,8 @@ import {
   type EnvDamageCallback,
 } from './environment';
 import { propagateNoise, runEnemyTurn } from './ai';
+import { ALARM_RESPONDERS, LOUDNESS, makeNoise } from './noise';
+import { leaveCarrion, settleFloor, tickEcosystem } from './ecosystem';
 import { crackShell, type MoveBystander } from './enemyMoves';
 import {
   dealTeams,
@@ -845,6 +847,9 @@ export class CoopEngine {
   }
 
   private initSchedulerForFloor(floor: DungeonFloor): void {
+    // by the room's mode, not state.match: the first floor is set up before the match record exists
+    if (modeOf(this.state.settings) !== 'coop') floor.plainSenses = true;
+    settleFloor(floor, this.state.turnId - (floor.tendedAt ?? this.state.turnId), this.getAliveHeroes());
     this.scheduler.clear();
     for (const hid of this.state.heroOrder) {
       const h = this.state.heroes[hid];
@@ -2630,6 +2635,7 @@ export class CoopEngine {
           }
           if (weaponPoise(hero.equipment.weapon) >= 3) {
             const line = smashCover(floor, nx, ny);
+            if (!this.state.match) makeNoise(floor, nx, ny, LOUDNESS.smash, this.events);
             if (line) this.addLog(line, 'positive');
             return getHeroAttackDelay(hero);
           }
@@ -3494,6 +3500,7 @@ export class CoopEngine {
                               ? 'arrow'
                               : 'arcane';
         this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color, style: coopProjStyle, actorId: hero.id });
+        if (!this.state.match) makeNoise(floor, hero.x, hero.y, zapLoudness(effectKind), this.events);
         this.events.emit({ type: 'zap_fx', wandKind: effectKind, fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color });
 
         if (effectKind === 'wand_fireblast') {
@@ -4463,6 +4470,7 @@ export class CoopEngine {
       enemy.targetY = hero.y;
       enemy.alerted = true;
     }
+    if (!this.state.match) makeNoise(floor, hero.x, hero.y, blowLoudness(hero.equipment.weapon, outcome.surprise && enemy.hp <= 0), this.events);
   }
 
   /**
@@ -4659,6 +4667,7 @@ export class CoopEngine {
         this.state.orders = this.state.orders.filter((o) => !(o.kind === 'attack' && o.targetId === enemy.id));
       }
       this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
+      leaveCarrion(floor, enemy);
       // what it carried (phase 4 rival delvers, hexbound guardians) falls where it died
       for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
       enemy.carriedItems = [];
@@ -5869,6 +5878,8 @@ export class CoopEngine {
 
     if (!this.state.match && floor.enemies.some((e) => e.kind === 'hollow')) sweepHollows(this.hollowCtx(worldTurn));
     const alive = this.getAliveHeroes();
+    if (this.state.match) floor.plainSenses = true; // a match saved by an older build
+    tickEcosystem(floor, alive, this.state.turnId);
     if (!this.state.match) tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
     const lead = alive[0];
     if (lead) {
@@ -6410,7 +6421,12 @@ export class CoopEngine {
       damageHero: (amt, src) => this.damageHero(targetHero, attacker ? this.vanguardGuard(targetHero, attacker, amt) : amt, src, attacker && src === attacker.name ? attacker.id : undefined),
       damageEnemy: (e, amt) => this.damageEnemy(e, amt, targetHero, false),
       alertFloor: (x, y) => {
-        for (const e of this.getFloor().enemies) {
+        const floor = this.getFloor();
+        if (!this.state.match) {
+          makeNoise(floor, x, y, LOUDNESS.alarm, this.events, { alarm: true, responders: ALARM_RESPONDERS });
+          return;
+        }
+        for (const e of floor.enemies) {
           if (chebyshev(e.x, e.y, x, y) <= 14) {
             e.aiState = 'investigating';
             e.targetX = x;

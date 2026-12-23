@@ -1,3 +1,4 @@
+import { hangMissingSconces } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
@@ -320,6 +321,7 @@ export function generateFloor(
         placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
         thinHealing(floor, floorSeed, partySize);
         placeDarkness(floor, floorSeed, allocId);
+        hangMissingSconces(floor);
       }
       return floor;
     }

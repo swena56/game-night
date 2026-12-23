@@ -1,5 +1,6 @@
 import { chebyshev, getTile, hasLineOfSight, inBounds } from '../core/fov';
 import { effectiveStance, isGuttering, noticeRange } from '../core/light';
+import { revealedByLight } from '../core/senses';
 import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type GameState } from '../core/types';
 
@@ -98,7 +99,7 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
 
   // Danger-arc: enemies that do not currently have LOS (or are beyond notice range) at hero's position,
   // but will gain LOS at the hovered destination tile.
-  const nRange = noticeRange(hero, false, false);
+  const nRange = noticeRange(hero, revealedByLight(floor, hero), false);
   const newLosEnemies: DangerArcEnemy[] = [];
   for (const e of floor.enemies) {
     if (e.hp <= 0) continue;

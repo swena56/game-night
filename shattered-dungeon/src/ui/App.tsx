@@ -5,8 +5,8 @@ import { expeditionSummary } from '../core/expeditionSummary';
 import { runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows, foldRepeats } from './logView';
 import { HUNGER_LABEL, hungerStage } from '../core/hunger';
+import { revealedByLight } from '../core/senses';
 import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
-import { isLit } from '../core/actions/delve';
 import { gateHint } from '../core/actions/vaults';
 import { facingInscription, inscriptionDef } from '../core/inscriptions';
 import { bossesFelledBy, nextUnlock, runEmbers, TROPHY_DEFS } from '../core/hearth';
@@ -962,7 +962,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!me) return;
     const next = nextStance(me?.torchStance ?? 'bright');
     const floor = cs?.floors[cs.currentDepth] ?? eng.getFloor();
-    const lit = isLit(floor, me.x, me.y);
+    const lit = revealedByLight(floor, { ...me, torchStance: next });
     const range = noticeRange({ ...me, torchStance: next }, lit, false);
     const text = `${lit ? 'Firelight reveals you. ' : ''}Most foes notice you within ${range} tiles and line of sight.${next === 'doused' ? ' Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.' : ''}`;
     void dispatchCoopOrLocal({ type: 'torch_stance', stance: next }, () => eng.setTorchStance(next)).then((result) => {
@@ -3013,7 +3013,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   useEffect(() => {
     audioRef.current?.setTorchFuel(audioFuel === null ? null : audioFuel / TORCH_MAX, audioStance !== 'doused');
   }, [audioFuel, audioStance]);
-  const torchTactics = hero && floor ? `${isLit(floor, hero.x, hero.y) ? 'Firelight reveals you as if your torch were bright. ' : ''}Most foes notice you within ${noticeRange(hero, isLit(floor, hero.x, hero.y), false)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : '';
+  const torchTactics = hero && floor ? `${revealedByLight(floor, hero) ? 'Firelight reveals you as if your torch were bright. ' : ''}Most foes notice you within ${noticeRange(hero, revealedByLight(floor, hero), false)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : '';
   const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
   // Hunger sits beside the torch; the chip only shows once you are Peckish, so a fed hero's HUD stays as it was
   const bellyStage = hero ? hungerStage(hero) : 'fed';
@@ -3550,6 +3550,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       {hoverInfo.enemyIntent}
                     </div>
                   )}
+                  {hoverInfo.enemySenses && <div className="spd-hint-line spd-enemy-senses">Senses: {hoverInfo.enemySenses}.</div>}
                   {hoverInfo.enemyMove && <div className="spd-hint-line spd-enemy-move">{hoverInfo.enemyMove}</div>}
                   {hoverInfo.enemyTrigger && <div className="spd-hint-line spd-enemy-trigger">⚑ {hoverInfo.enemyTrigger}</div>}
                   {hoverInfo.willSurprise && (

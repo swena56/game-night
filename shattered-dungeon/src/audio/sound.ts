@@ -1583,6 +1583,11 @@ export class DungeonAudio {
     this.notes([740, 988], { type: 'square', dur: 0.09, step: 0.07, gain: 0.06, pan });
   }
 
+  /** A foe caught something but isn't sure: one soft, low note, well under the alarm of being spotted. */
+  public playGlimpse(pan = 0): void {
+    this.notes([330], { type: 'triangle', dur: 0.12, step: 0.07, gain: 0.035, pan });
+  }
+
   public playStairs(down = true): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;

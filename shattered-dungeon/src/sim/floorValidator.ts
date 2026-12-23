@@ -7,6 +7,7 @@
  *
  * Pure and deterministic: no engine, no renderer. Used by scripts/validateFloors.ts and tests/floor_validator.test.ts.
  */
+import { darkWalk, MAX_DARK_WALK } from '../core/lightPockets';
 import { generateFloor, isBossDepth, lastFloorGen, validateFloor } from '../core/dungeon';
 import { isPassable } from '../core/fov';
 import { getRegionForDepth } from '../core/content';
@@ -177,6 +178,12 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
       }
       if (room < 24) add('boss_arena', `only ${room} open tiles within 3 of the boss`);
     }
+  }
+
+  // light to get back to, so the dark can't strand anyone
+  if (!boss) {
+    const { steps } = darkWalk(floor);
+    if (steps > MAX_DARK_WALK) add('dark_walk', steps === Infinity ? 'part of the floor has no flame to walk to' : `${steps} steps to the nearest flame at worst`);
   }
 
   // party spawn: 4 safe tiles (not lava/traps/enemies) within a short walk of the entrance

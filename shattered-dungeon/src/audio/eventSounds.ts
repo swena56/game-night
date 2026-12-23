@@ -164,6 +164,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       return;
     case 'enemy_alert':
       if (ev.state === 'alert') aud.playAlert(c.pan(ev.x, ev.y));
+      else if (ev.state === 'suspicious') aud.playGlimpse?.(c.pan(ev.x, ev.y));
       return;
     case 'floor_changed':
       aud.cancelPendingCues?.();

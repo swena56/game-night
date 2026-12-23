@@ -1,3 +1,4 @@
+import { awarenessState } from '../core/awareness';
 import { SANITY } from '../core/sanity';
 import { TileType, type GameState, type Item, type SimEvent } from '../core/types';
 
@@ -84,7 +85,7 @@ export function inspectNearbyTiles(state: GameState, look: LookSource, radius = 
       const enemy = level.enemies.find((e) => e.hp > 0 && e.x === x && e.y === y);
       if (enemy) {
         const statuses = enemy.statuses.length > 0 ? ` [${enemy.statuses.map((s) => s.kind).join(', ')}]` : '';
-        const intent = enemy.isAlly ? 'on your side' : enemy.aiState === 'hunting' ? 'hunting' : enemy.aiState === 'sleeping' ? 'asleep' : 'wandering';
+        const intent = enemy.isAlly ? 'on your side' : enemy.aiState === 'sleeping' ? 'asleep' : { unaware: 'wandering', suspicious: 'suspicious', investigating: 'investigating a noise', engaged: enemy.aiState === 'fleeing' ? 'fleeing' : 'hunting', searching: 'searching for you', disengaged: 'giving up' }[awarenessState(enemy)];
         add(x, y, 'enemy', `${enemy.name} (${enemy.hp}/${enemy.maxHp} HP, ${intent})${statuses}`);
         continue; // it stands in front of whatever else is there
       }
@@ -156,6 +157,7 @@ export function describeSoundCaption(
           priority: 'normal',
         };
       }
+      if (ev.state === 'suspicious') return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: 'Something listens', priority: 'normal' };
       return null;
     case 'hollow_stir':
       return {

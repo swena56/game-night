@@ -4,6 +4,8 @@ import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { getArmorTrait } from './content';
+import { FIREPROOF } from './senses';
+import { LOUDNESS, makeNoise } from './noise';
 import { combustGas, flashDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS } from './elements';
 
 export interface EnvDamageCallback {
@@ -147,6 +149,7 @@ export function tickEnvironment(
   if (flashed.length) {
     const burst = flashDamage(floor.depth);
     const onFlash = (x: number, y: number) => flashed.some((p) => p.x === x && p.y === y);
+    if (!floor.plainSenses) makeNoise(floor, flashed[0].x, flashed[0].y, LOUDNESS.loudSpell, events);
     cb.addLog('🔥 The gas catches! The whole cloud goes up in a flash!', 'danger');
     if (onFlash(hero.x, hero.y) && hero.hp > 0) cb.damageHero(burst, 'gas flash');
     for (const e of [...floor.enemies]) {
@@ -202,7 +205,7 @@ export function tickEnvironment(
     if (enemy.hp <= 0) continue;
     const cell = getTile(floor, enemy.x, enemy.y);
     if (!cell) continue;
-    if (cell.fire > 0) {
+    if (cell.fire > 0 && (floor.plainSenses || !FIREPROOF.has(enemy.kind))) {
       applyStatus(enemy.statuses, 'burning', 4, 2, 'fire');
     }
     if ((cell.oil ?? 0) > 0 && !hasStatus(enemy.statuses, 'levitation') && !hasStatus(enemy.statuses, 'slow')) {
@@ -243,6 +246,7 @@ export function triggerTrap(
   cell.trap.triggered = true;
   cell.type = TileType.TrapTriggered;
   events.emit({ type: 'trap_triggered', x, y, kind });
+  if (!floor.plainSenses && kind !== 'alarm') makeNoise(floor, x, y, LOUDNESS.trap, events);
 
   if (kind === 'fire') {
     igniteArea(floor, x, y, 1);

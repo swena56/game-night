@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from './UiIcon';
+import { EcoPanel } from './EcoPanel';
 import { ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../core/content';
 import type { GameEngine } from '../core/engine';
 import { sanityOf, sanityOutlook, solaceLeft } from '../core/sanity';
@@ -101,6 +102,8 @@ export const TestMapPanel: React.FC<{
         fontSize: 'var(--spd-fs-md)',
         background: 'rgba(10, 12, 16, 0.92)',
         pointerEvents: 'auto',
+        maxHeight: 'calc(100vh - 130px)',
+        overflowY: 'auto',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -204,6 +207,7 @@ export const TestMapPanel: React.FC<{
             <button className={btn()} data-testid="dev-hollow-hunt" onClick={act(() => engine.debugSummonHollow('hunt'))}>Hollow hunts</button>
           </div>
           <pre data-testid="dev-illumination" style={{ margin: '5px 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--spd-fs-xs)' }}>{illuminationReadout(engine)}</pre>
+          <EcoPanel engine={engine} />
         </>
       )}
     </div>

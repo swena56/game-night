@@ -199,6 +199,7 @@ describe('Torch-throw distraction & illumination', () => {
 describe('Shadow-meld stealth in Doused stance', () => {
   it('drops hunting enemies to investigating beyond doused notice range and grants surprise attacks', () => {
     const { floor, hero, cx, cy } = arena('SHADOW-1');
+    floor.torches = []; // a wall torch this close would give the hero away (living dungeon)
     floor.sconces = [];
     floor.flares = [];
     hero.torchStance = 'doused';

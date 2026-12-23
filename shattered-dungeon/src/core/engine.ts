@@ -116,7 +116,7 @@ import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGu
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
-import { cleaveRatio, computeHitChance, estimateThreat, galeFletching, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
+import { blowLoudness, zapLoudness, cleaveRatio, computeHitChance, estimateThreat, galeFletching, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -127,6 +127,9 @@ import {
   triggerTrap,
   type EnvDamageCallback,
 } from './environment';
+import { sensesLine } from './senses';
+import { ALARM_RESPONDERS, LOUDNESS, makeNoise } from './noise';
+import { leaveCarrion, settleFloor, tickEcosystem } from './ecosystem';
 import { getEnemyIntent, getEnemyIntentLabel, isShieldFacing, isWarded, propagateNoise, runEnemyTurn } from './ai';
 import { crackShell, foeMoveInfo } from './enemyMoves';
 import { breakSwarmMorale } from './foeTactics';
@@ -823,6 +826,7 @@ export class GameEngine {
   }
 
   private initSchedulerForFloor(floor: DungeonFloor): void {
+    settleFloor(floor, this.state.turn - (floor.tendedAt ?? this.state.turn), [this.state.hero]);
     this.scheduler.clear();
     this.scheduler.add(this.state.hero.id, this.state.time);
     for (const e of floor.enemies) {
@@ -1094,6 +1098,7 @@ export class GameEngine {
       }
       if (weaponPoise(hero.equipment.weapon) >= 3) {
         const line = smashCover(floor, nx, ny);
+        makeNoise(floor, nx, ny, LOUDNESS.smash, this.events);
         if (line) this.addLog(line, 'positive');
         this.finishHeroAction(getHeroAttackDelay(hero));
         return true;
@@ -1993,6 +1998,8 @@ export class GameEngine {
     enemyXp?: number;
     enemyState?: string;
     enemyIntent?: string;
+    /** What it is good and bad at noticing (senses.ts). */
+    enemySenses?: string;
     enemyTactical?: 'windup' | 'recover';
     /** Round 2: the foe's signature move and how to beat it. */
     enemyMove?: string;
@@ -2034,6 +2041,7 @@ export class GameEngine {
           enemyXp: enemy.exp,
           enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
           enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
+          enemySenses: enemy.isAlly || enemy.isBoss ? undefined : sensesLine(enemy.kind) || undefined,
           enemyTactical: (() => { const kind = getEnemyIntent(enemy, floor, this.state.hero).kind; return kind === 'windup' || kind === 'recover' ? kind : undefined; })(),
           enemyMove: (() => {
             const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);
@@ -2758,6 +2766,7 @@ export class GameEngine {
 
     if (single.templateId === 'stone_blast') {
       this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
+      makeNoise(floor, landX, landY, LOUDNESS.explosion, this.events);
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           const c = getTile(floor, landX + dx, landY + dy);
@@ -4005,7 +4014,7 @@ export class GameEngine {
     const boltPower = (n: number) => Math.round((n + boltRelic.flat) * boltRelic.mult);
     if (boltKind === 'wand') relicZapCharge(hero, this.state.turn);
     removeStatus(hero.statuses, 'invisibility');
-    propagateNoise(floor, hero.x, hero.y, 6, this.events);
+    makeNoise(floor, hero.x, hero.y, zapLoudness(effectKind), this.events);
 
     const beamColor =
       effectKind === 'wand_fireblast'
@@ -4682,6 +4691,18 @@ export class GameEngine {
     this.events.emit({ type: 'state_updated' });
   }
 
+  /** Dev only: the floor was edited by hand; put everyone on it back in the turn order. */
+  public debugResync(): void {
+    this.initSchedulerForFloor(this.getFloor());
+    this.recomputeFOV();
+  }
+
+  /** Dev only: a noise out of nowhere, then a turn passes. */
+  public debugNoise(x: number, y: number, radius: number): void {
+    makeNoise(this.getFloor(), x, y, radius, this.events);
+    this.finishHeroAction(1);
+  }
+
   public debugFullHeal(): void {
     const h = this.state.hero;
     h.hp = h.maxHp;
@@ -4870,7 +4891,6 @@ export class GameEngine {
 
     const surprise = willSurpriseAttack(floor, hero, enemy);
     hero.lastTargetEnemyId = enemy.id;
-    propagateNoise(floor, hero.x, hero.y, 6, this.events);
 
     // TODO #2: a riposte (a foe left open by a shield-blocked wind-up) is spent on this blow, hit or miss
     const riposte = !!enemy.riposteReady;
@@ -5036,6 +5056,7 @@ export class GameEngine {
       enemy.targetY = hero.y;
       enemy.alerted = true;
     }
+    makeNoise(floor, hero.x, hero.y, blowLoudness(hero.equipment.weapon, outcome.surprise && enemy.hp <= 0), this.events);
 
     this.finishHeroAction(getHeroAttackDelay(hero));
     return true;
@@ -5252,6 +5273,7 @@ export class GameEngine {
       }
     }
     this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
+    leaveCarrion(floor, enemy);
     const panicked = breakSwarmMorale(floor, enemy, this.events);
     if (panicked > 0) {
       this.addLog(`🏳️ With ${enemy.name} slain, ${panicked === 1 ? 'a nearby minion panics' : `${panicked} nearby minions scatter in panic`}!`, 'positive');
@@ -5806,6 +5828,7 @@ export class GameEngine {
     if ((hero.sporeTurns ?? 0) > 0) hero.sporeTurns = (hero.sporeTurns ?? 0) - 1; // TODO #15
     tickBlackout(floor, this.state.turn, (text, tone) => this.addLog(text, tone)); // TODO #18
     fadeTrails(floor); // TODO #20
+    tickEcosystem(floor, [hero], this.state.turn);
     tickSetPieces(floor, [hero], (text, tone) => this.addLog(text, tone));
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
@@ -5991,14 +6014,7 @@ export class GameEngine {
 
   private alertFloor(x: number, y: number): void {
     const floor = this.getFloor();
-    for (const e of floor.enemies) {
-      if (chebyshev(e.x, e.y, x, y) <= 14) {
-        e.aiState = 'investigating';
-        e.targetX = x;
-        e.targetY = y;
-        e.alerted = true;
-      }
-    }
+    makeNoise(floor, x, y, LOUDNESS.alarm, this.events, { alarm: true, responders: ALARM_RESPONDERS });
   }
 
   /**

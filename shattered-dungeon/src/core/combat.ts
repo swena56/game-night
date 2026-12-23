@@ -14,6 +14,7 @@ import { accuracyMultFor, dodgeBonusFor, has } from './talentPaths';
 import { inSteam } from './elements';
 import { isLit } from './actions/delve';
 import { LIGHT_SHY } from './variety';
+import { LOUDNESS } from './noise';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
 
@@ -39,6 +40,23 @@ export function weaponPoise(weapon: Pick<Item, 'templateId'> | null | undefined)
   if (fam === 'mace') return 3;
   if (fam === 'axe') return /great/i.test(weapon?.templateId ?? '') ? 4 : 2;
   return 0;
+}
+
+/**
+ * How far this blow is heard (noise.ts). Heavy weapons ring out, light ones and bare hands don't, and finishing a foe
+ * that never saw it coming hardly makes a sound, whatever it was done with.
+ */
+export function blowLoudness(weapon: Pick<Item, 'templateId'> | null | undefined, quietKill: boolean): number {
+  if (quietKill) return LOUDNESS.quietKill;
+  if (weaponPoise(weapon) >= 2) return LOUDNESS.heavyWeapon;
+  return !weapon || weaponFamily(weapon) === 'dagger' ? LOUDNESS.lightWeapon : LOUDNESS.weapon;
+}
+
+/** How far a zap is heard: thunder, fire and force carry; frost, thorns and whispers don't. */
+export function zapLoudness(effect: string): number {
+  if (/fireblast|lightning|blast_wave|disintegration/.test(effect)) return LOUDNESS.loudSpell;
+  if (/frost|regrowth|corruption|warding|bow/.test(effect)) return LOUDNESS.quietSpell;
+  return LOUDNESS.spell;
 }
 
 /** Poise a foe needs to absorb before a wind-up breaks: bigger foes are harder to rock. Bosses never break. */

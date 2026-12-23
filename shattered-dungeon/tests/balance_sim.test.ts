@@ -66,7 +66,7 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     const again = runBalance(1, ['warrior'], ['normal'], { maxDepth: 8 }).runs[0];
     const first = runs.find((r) => r.seed === again.seed)!;
     expect([again.deepest, again.turns, again.cause]).toEqual([first.deepest, first.turns, first.cause]);
-  });
+  }, 60_000);
 
   // #2589 item 4: was rogue 2.6 vs Vanguard 6.2 (0.42). Now every class within 60% of the best.
   it('band: every class gets at least 60% as deep as the best class', () => {

@@ -421,6 +421,24 @@ export interface Enemy {
   targetX: number | null;
   targetY: number | null;
   alerted: boolean;
+  /** Living dungeon (awareness.ts): how sure it is that someone is there, 0..100. It fades when nothing backs it up. */
+  awareness?: number;
+  /** Looking for someone it lost or something it heard: turns left, the last sure spot, and how it goes about it. */
+  search?: { left: number; x: number; y: number; step: number; arrived: boolean };
+  /** Its territory: where it was first found, and whether it was resting there. It goes back after losing a target. */
+  homeX?: number;
+  homeY?: number;
+  homeRest?: boolean;
+  goingHome?: boolean;
+  /** Turns of quiet at home before it settles down to rest again. */
+  restIn?: number;
+  /** Turns hunting without a sight of its prey. */
+  lostFor?: number;
+  /** The way its prey was last seen moving (unit steps): what a cunning foe searches along. */
+  headX?: number;
+  headY?: number;
+  /** A shooter ducked out of sight after its last shot, so it shoots before it ducks again. */
+  ducked?: boolean;
   isBoss: boolean;
   isElite: boolean;
   eliteAffix?: EliteAffix;
@@ -743,6 +761,18 @@ export interface DungeonFloor {
   spokeDark?: boolean;
   /** Marks only the dark shows (spectral.ts). */
   spectral?: import('./spectral').SpectralMark[];
+  /** Living dungeon (noise.ts): how many foes noise has roused lately. It fades; while high, only close noise wakes more. */
+  stir?: number;
+  /** Bodies scavengers will come to feed on (ecosystem.ts). */
+  carrion?: { x: number; y: number; turns: number }[];
+  /** Foes killed by rival foes here. Past FEUD_CAP they stop killing each other. */
+  feuds?: number;
+  /** Tiles a hero lately walked, oldest first: what a hound follows. Water washes it out. */
+  scent?: number[];
+  /** Competitive matches: foes keep their old senses. */
+  plainSenses?: boolean;
+  /** The last turn a hero was here, so a return knows how long the floor was left alone. */
+  tendedAt?: number;
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
@@ -1169,7 +1199,7 @@ export type SimEvent = (
   | { type: 'boss_phase'; enemyId: string; phase: number; x: number; y: number; name: string }
   | { type: 'boss_warded'; enemyId: string; x: number; y: number }
   | { type: 'boss_ward_broken'; enemyId: string; x: number; y: number; name: string }
-  | { type: 'enemy_alert'; enemyId: string; state: 'alert' | 'lost'; x: number; y: number }
+  | { type: 'enemy_alert'; enemyId: string; state: import('./awareness').AlertCue; x: number; y: number }
   | { type: 'zap_fx'; wandKind: string; fromX: number; fromY: number; toX: number; toY: number; color: string }
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
   /** Omens in the dark (darkOmens.ts): an unseen foe is heard from (x, y). */

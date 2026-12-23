@@ -1,6 +1,7 @@
 import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
+import type { AlertCue } from '../core/awareness';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BevelBox, bladeGeo, capsuleLimb, lathe, limb, part, robe, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { sigilDecal } from './decals';
@@ -46,7 +47,7 @@ export interface ActorVisual {
   /** Board intent pip (phase 1): what this foe does next. */
   intentSprite?: THREE.Sprite;
   alertTimer?: number;
-  alertKind?: 'alert' | 'lost' | null;
+  alertKind?: AlertCue | null;
   windupKind?: 'none' | 'melee' | 'ranged' | 'aoe' | 'critical';
   windupOrb?: THREE.Mesh;
   silhouetteMesh?: THREE.Mesh;
@@ -108,9 +109,11 @@ function getSleepSpriteTexture(): THREE.CanvasTexture {
 
 let cachedAlertTex: THREE.CanvasTexture | null = null;
 let cachedLostTex: THREE.CanvasTexture | null = null;
-export function getAlertSpriteTexture(kind: 'alert' | 'lost'): THREE.CanvasTexture {
+let cachedGlimpseTex: THREE.CanvasTexture | null = null;
+export function getAlertSpriteTexture(kind: AlertCue): THREE.CanvasTexture {
   if (kind === 'alert' && cachedAlertTex) return cachedAlertTex;
   if (kind === 'lost' && cachedLostTex) return cachedLostTex;
+  if (kind !== 'alert' && kind !== 'lost' && cachedGlimpseTex) return cachedGlimpseTex;
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 64;
@@ -120,13 +123,15 @@ export function getAlertSpriteTexture(kind: 'alert' | 'lost'): THREE.CanvasTextu
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(15,23,42,0.9)';
-  const glyph = kind === 'alert' ? '!' : '?';
+  // red ! it has you, yellow ? it caught something, grey … it gave up
+  const glyph = kind === 'alert' ? '!' : kind === 'lost' ? '…' : '?';
   ctx.strokeText(glyph, 32, 34);
-  ctx.fillStyle = kind === 'alert' ? '#ef4444' : '#facc15';
+  ctx.fillStyle = kind === 'alert' ? '#ef4444' : kind === 'lost' ? '#94a3b8' : '#facc15';
   ctx.fillText(glyph, 32, 34);
   const tex = new THREE.CanvasTexture(c);
   if (kind === 'alert') cachedAlertTex = tex;
-  else cachedLostTex = tex;
+  else if (kind === 'lost') cachedLostTex = tex;
+  else cachedGlimpseTex = tex;
   return tex;
 }
 
