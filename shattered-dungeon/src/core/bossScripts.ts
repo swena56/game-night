@@ -1,169 +1,29 @@
 /**
- * Boss scripts (gameplay depth round 2, phase 2).
+ * The five guardians, as data for the encounter framework (encounter.ts). Each one asks for something different:
  *
- * Every boss fights in three stages (at 66% and 33% HP; earlier under ascension), and each stage has a rotation of
- * telegraphed moves run through the same wind-up engine regular foes use (enemyMoves.ts): the boss marks its tiles
- * one turn ahead and strikes exactly those. Between moves it fights as it always did.
+ *   Mire Sovereign   the ground: water feeds it and carries its surge; dry stone and the drain valves are yours
+ *   Vex              light: he is strong in shadow, weak in firelight, and puts the lights out one by one
+ *   Colossus         cover and patience: it can't stop a charge, and it has to cool down
+ *   Sovereign Auric  the court: hold the graves shut, take his gold, and don't meet his eye
+ *   Vaelor           all of it at once: the eye, the dark tide, and a light worth keeping
  *
- * - Burst a boss for 12% of its health while it winds up and the move breaks: it reels for 2 turns.
- * - Every stage change costs the boss a turn and opens with a ward to break (bossStages.ts). Its telegraphed moves are heavy smashes: dodge them, don't trade.
- * - Each boss has one arena trick that uses the round 1 systems (water, sconces and light, pylons, gold, darkness).
- *
- * Shared by both engines through runEnemyTurn. Competitive matches keep the old boss behaviour.
+ * Every boss fights in three stages (bossStages.ts), each opening with something in the arena to deal with. Shared by both
+ * engines through runEnemyTurn. Competitive matches keep the old boss behaviour.
  */
-import { relicUnmovable } from './relics';
 import { TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect } from './types';
-import { chebyshev, getTile, hasLineOfSight } from './fov';
-import { applyStatus } from './status';
-import { createEnemyFromTemplate, createItemFromTemplate } from './content';
-import { breakStageWard, isStagedBoss, raiseStageWard, STAGE_NUMERAL, stageLines, stageName } from './bossStages';
-import { igniteArea, releaseGas } from './environment';
-import { litTiles } from './actions/delve';
+import { chebyshev, getTile } from './fov';
+import { createItemFromTemplate } from './content';
+import { hasStatus } from './status';
+import { breakStageWard, gateBossDamage, isStagedBoss, raiseStageWard, STAGE_NUMERAL, stageLines, stageName } from './bossStages';
+import { releaseGas } from './environment';
+import { anyHeroAt, occupiedByFoe, targets, type MoveCtx } from './enemyMoves';
+import { arenaSconces, arenaTiles, bossRoom, placeLit, type Tiles } from './encounterShapes';
 import {
-  knockBack,
-  lineTiles,
-  onTiles,
-  openForStrike,
-  occupiedByFoe,
-  anyHeroAt,
-  ringTiles,
-  recordEvadedTelegraph,
-  standable,
-  strike,
-  targets,
-  threatenedHeroes,
-  type MoveCtx,
-  type Target,
-} from './enemyMoves';
+  activeConditions, announce, breakLeft, conditionMult, consider, considerAll, continueWindup, fell, fellPillars, openSpots, snuff, summon, tally, tickEncounter,
+  type BossAttack, type Choice, type Condition, type Encounter, type Summon,
+} from './encounter';
 
 export type BossKind = 'mire_sovereign' | 'razor_phantom' | 'ironclad_colossus' | 'sovereign_auric' | 'vaelor';
-
-type Tiles = { x: number; y: number }[];
-
-interface BossMove {
-  id: string;
-  name: string;
-  icon: string;
-  /** For a wind-up: the tiles it will strike, or null when it can't be used from here. */
-  aim?: (ctx: MoveCtx) => Tiles | null;
-  /** Lands on the heroes standing on the marked tiles. */
-  land?: (ctx: MoveCtx, tiles: Tiles, hit: Target[]) => void;
-  /** An instant move (no wind-up): returns false when it can't be used now. */
-  now?: (ctx: MoveCtx) => boolean;
-}
-
-interface BossScript {
-  /** Move ids in rotation, per phase (index 0 = phase 1). */
-  rotation: [string[], string[], string[]];
-  /** Boss turns between moves, per phase. */
-  cooldown: [number, number, number];
-  /** What changes in the arena when a phase starts (2 or 3). */
-  onPhase: (ctx: MoveCtx, phase: 2 | 3, room: RoomRect | undefined) => void;
-  /** Every turn, before anything else (Auric's gold tithe). */
-  everyTurn?: (ctx: MoveCtx, room: RoomRect | undefined) => void;
-}
-
-const BREAK_SHARE = 0.12;
-
-// -------------------------------------------------------------------------------------------------------------------
-// Shapes
-// -------------------------------------------------------------------------------------------------------------------
-
-/** A Bresenham line from the boss through (tx, ty), `len` tiles long, stopping at walls. */
-function rayTiles(floor: DungeonFloor, x0: number, y0: number, tx: number, ty: number, len: number): Tiles {
-  const out: Tiles = [];
-  const dx = Math.abs(tx - x0);
-  const dy = Math.abs(ty - y0);
-  if (!dx && !dy) return out;
-  const sx = x0 < tx ? 1 : -1;
-  const sy = y0 < ty ? 1 : -1;
-  let err = dx - dy;
-  let cx = x0;
-  let cy = y0;
-  while (out.length < len) {
-    const e2 = 2 * err;
-    if (e2 > -dy) {
-      err -= dy;
-      cx += dx ? sx : 0;
-    }
-    if (e2 < dx) {
-      err += dx;
-      cy += dy ? sy : 0;
-    }
-    if (!openForStrike(floor, cx, cy)) break;
-    out.push({ x: cx, y: cy });
-  }
-  return out;
-}
-
-function squareAt(floor: DungeonFloor, cx: number, cy: number, r: number): Tiles {
-  const out: Tiles = [];
-  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (openForStrike(floor, cx + dx, cy + dy)) out.push({ x: cx + dx, y: cy + dy });
-  return out;
-}
-
-function crossAt(floor: DungeonFloor, cx: number, cy: number, r: number): Tiles {
-  const out: Tiles = openForStrike(floor, cx, cy) ? [{ x: cx, y: cy }] : [];
-  for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    for (let i = 1; i <= r; i++) {
-      const x = cx + ux * i;
-      const y = cy + uy * i;
-      if (!openForStrike(floor, x, y)) break;
-      out.push({ x, y });
-    }
-  }
-  return out;
-}
-
-/** A fan of tiles within `r` of the boss, within about 50° of the line to the hero, in sight. */
-function fanTiles(floor: DungeonFloor, ex: number, ey: number, hx: number, hy: number, r: number): Tiles {
-  const out: Tiles = [];
-  const ax = hx - ex;
-  const ay = hy - ey;
-  const al = Math.hypot(ax, ay) || 1;
-  for (let dy = -r; dy <= r; dy++) {
-    for (let dx = -r; dx <= r; dx++) {
-      if (!dx && !dy) continue;
-      const cos = (dx * ax + dy * ay) / (Math.hypot(dx, dy) * al);
-      if (cos < 0.64) continue;
-      const x = ex + dx;
-      const y = ey + dy;
-      if (openForStrike(floor, x, y) && hasLineOfSight(floor, ex, ey, x, y, r + 1)) out.push({ x, y });
-    }
-  }
-  return out;
-}
-
-function aligned(ex: number, ey: number, hx: number, hy: number): boolean {
-  const adx = Math.abs(hx - ex);
-  const ady = Math.abs(hy - ey);
-  return adx === 0 || ady === 0 || adx === ady;
-}
-
-function bossRoom(floor: DungeonFloor): RoomRect | undefined {
-  return floor.rooms.find((r) => r.kind === 'boss');
-}
-
-function inRoom(floor: DungeonFloor, room: RoomRect | undefined, x: number, y: number): boolean {
-  if (!room) return true;
-  return getTile(floor, x, y)?.roomId === room.id;
-}
-
-function roomFloorTiles(floor: DungeonFloor, room: RoomRect | undefined): Tiles {
-  if (!room) return [];
-  const out: Tiles = [];
-  for (let y = room.y; y < room.y + room.h; y++) {
-    for (let x = room.x; x < room.x + room.w; x++) {
-      const t = getTile(floor, x, y);
-      if (t && t.roomId === room.id && t.type === TileType.Floor) out.push({ x, y });
-    }
-  }
-  return out;
-}
-
-function roomSconces(floor: DungeonFloor, room: RoomRect | undefined) {
-  return (floor.sconces ?? []).filter((s) => !room || s.roomId === room.id);
-}
 
 /** Record an environmental boss counterplay feat once on the floor. */
 export function recordFloorCounterplay(floor: DungeonFloor, id: string): void {
@@ -171,254 +31,64 @@ export function recordFloorCounterplay(floor: DungeonFloor, id: string): void {
   if (!list.includes(id)) list.push(id);
 }
 
-/** Collapse up to `maxCount` stone pillars in the boss room into rubble (floor) with dust/impact bursts. */
-function collapseArenaPillars(c: MoveCtx, room: RoomRect | undefined, maxCount: number): number {
-  if (!room || maxCount <= 0) return 0;
-  let collapsed = 0;
-  for (let y = room.y; y < room.y + room.h && collapsed < maxCount; y++) {
-    for (let x = room.x; x < room.x + room.w && collapsed < maxCount; x++) {
-      const t = getTile(c.floor, x, y);
-      if (t && t.roomId === room.id && t.type === TileType.Pillar) {
-        t.type = TileType.Floor;
-        c.events.emit({ type: 'explosion', x, y, radius: 1, color: '#a8a29e' });
-        collapsed++;
-      }
-    }
-  }
-  return collapsed;
-}
-
-/** Crack magma vents in the Halls of Ash boss room, turning unoccupied ring tiles into lava & embers. */
-function crackMagmaVents(c: MoveCtx, room: RoomRect | undefined, phase: 2 | 3): number {
-  if (!room) return 0;
-  const cx = room.x + Math.floor(room.w / 2);
-  const cy = room.y + Math.floor(room.h / 2);
-  const [lo, hi] = phase === 2 ? [4, 5] : [2, 3];
-  let cracked = 0;
-  for (const p of roomFloorTiles(c.floor, room)) {
-    const d = chebyshev(p.x, p.y, cx, cy);
-    if (d < lo || d > hi || (p.x + p.y) % 3 !== 0) continue;
-    if (anyHeroAt(c, p.x, p.y) || occupiedByFoe(c.floor, p.x, p.y)) continue;
-    const t = getTile(c.floor, p.x, p.y)!;
-    t.type = (p.x + p.y) % 2 === 0 ? TileType.Lava : TileType.Embers;
-    c.events.emit({ type: 'explosion', x: p.x, y: p.y, radius: 1, color: '#f97316' });
-    cracked++;
-  }
-  return cracked;
-}
+const inRoom = (floor: DungeonFloor, room: RoomRect | undefined, x: number, y: number) => !room || getTile(floor, x, y)?.roomId === room.id;
+const typeAt = (floor: DungeonFloor, e: Enemy) => getTile(floor, e.x, e.y)?.type;
 
 // -------------------------------------------------------------------------------------------------------------------
-// The moves
+// Things they call up, and pieces of the arena they use
 // -------------------------------------------------------------------------------------------------------------------
 
-const MOVES: Record<string, BossMove> = {
-  // --- Mire Sovereign
-  tidal_slam: {
-    id: 'tidal_slam',
-    name: 'Tidal Slam',
-    icon: '🌊',
-    aim: (c) => (c.dist <= ((c.enemy.bossPhase ?? 1) >= 3 ? 4 : 3) ? ringTiles(c.floor, c.enemy.x, c.enemy.y, (c.enemy.bossPhase ?? 1) >= 3 ? 3 : 2) : null),
-    land: (c, _t, hit) => {
-      c.events.emit({ type: 'explosion', x: c.enemy.x, y: c.enemy.y, radius: 2, color: '#39ff14' });
-      for (const t of hit) if (strike(c, t, 1, 'tidal slam', true) > 0) applyStatus(t.hero.statuses, 'corrosion', 6, 1, c.enemy.name);
-    },
-  },
-  undertow: {
-    id: 'undertow',
-    name: 'Undertow',
-    icon: '🌀',
-    aim: (c) => (c.dist >= 2 && c.dist <= 5 && aligned(c.enemy.x, c.enemy.y, c.hero.x, c.hero.y) ? lineTiles(c.floor, c.enemy.x, c.enemy.y, c.hero.x, c.hero.y, 5) : null),
-    land: (c, tiles, hit) => {
-      for (const t of hit) {
-        // dragged to the tile in front of the sovereign (into its water, usually)
-        const front = tiles.find((p) => chebyshev(p.x, p.y, c.enemy.x, c.enemy.y) === 1);
-        if (front && !relicUnmovable(t.hero) && standable(c.floor, front.x, front.y) && !occupiedByFoe(c.floor, front.x, front.y) && !anyHeroAt(c, front.x, front.y)) {
-          const ox = t.hero.x;
-          const oy = t.hero.y;
-          t.hero.x = front.x;
-          t.hero.y = front.y;
-          c.events.emit({ type: 'actor_moved', actorId: t.hero.id, fromX: ox, fromY: oy, toX: front.x, toY: front.y });
-        }
-        strike(c, t, 0.6, 'undertow', true);
-      }
-      if (!hit.length) c.cb.addLog('The undertow sucks at empty water.', 'positive');
-    },
-  },
-  ooze_rain: {
-    id: 'ooze_rain',
-    name: 'Ooze Rain',
-    icon: '🟢',
-    aim: (c) => (c.canSeeHero && c.dist <= 7 ? squareAt(c.floor, c.hero.x, c.hero.y, 1) : null),
-    land: (c, tiles, hit) => {
-      c.events.emit({ type: 'explosion', x: tiles[4]?.x ?? c.hero.x, y: tiles[4]?.y ?? c.hero.y, radius: 1, color: '#39ff14' });
-      for (const t of hit) if (strike(c, t, 0.7, 'ooze rain', true) > 0) applyStatus(t.hero.statuses, 'corrosion', 8, 1, c.enemy.name);
-    },
-  },
+const RETAINER: Summon = { kind: 'dwarf_ghoul', name: 'Court Retainer', alive: 3, total: 7, hp: 0.06, dmg: 0.55 };
+const PALE_ECHO: Summon = { kind: 'shade_duelist', name: 'Pale Echo', color: '#1e1b4b', accent: '#c4b5fd', alive: 2, total: 5, hp: 0.05, dmg: 0.4, lightBane: true };
 
-  // --- Vex, the Razor Phantom
-  shuriken_fan: {
-    id: 'shuriken_fan',
-    name: 'Shuriken Fan',
-    icon: '✴️',
-    aim: (c) => (c.canSeeHero && c.dist <= 3 ? fanTiles(c.floor, c.enemy.x, c.enemy.y, c.hero.x, c.hero.y, 3) : null),
-    land: (c, _t, hit) => {
-      for (const t of hit) if (strike(c, t, 0.65, 'shuriken fan', true) > 0 && (c.enemy.bossPhase ?? 1) >= 2) applyStatus(t.hero.statuses, 'bleeding', 3, 2, c.enemy.name);
-      if (!hit.length) c.cb.addLog('The shuriken clatter off the stone behind you.', 'positive');
-    },
-  },
-  fire_line: {
-    id: 'fire_line',
-    name: 'Fire Line',
-    icon: '🔥',
-    aim: (c) => (c.canSeeHero && c.dist >= 2 && c.dist <= 6 ? rayTiles(c.floor, c.enemy.x, c.enemy.y, c.hero.x, c.hero.y, 6) : null),
-    land: (c, tiles, hit) => {
-      for (const p of tiles) if (getTile(c.floor, p.x, p.y)?.type !== TileType.Water) igniteArea(c.floor, p.x, p.y, 0);
-      for (const t of hit) if (strike(c, t, 0.75, 'fire line', true) > 0) applyStatus(t.hero.statuses, 'burning', 3, 1, c.enemy.name);
-    },
-  },
-  shadow_step: {
-    id: 'shadow_step',
-    name: 'Shadow Step',
-    icon: '💨',
-    now: (c) => {
-      if (c.enemy.stageWard) return false; // he holds his ground behind his afterimages
-      const room = bossRoom(c.floor);
-      const lit = litTiles(c.floor);
-      const spots = roomFloorTiles(c.floor, room).filter(
-        (p) =>
-          !lit.has(p.y * c.floor.width + p.x) &&
-          targets(c).every((t) => chebyshev(p.x, p.y, t.hero.x, t.hero.y) >= 3) &&
-          !occupiedByFoe(c.floor, p.x, p.y, c.enemy.id)
-      );
-      if (!spots.length) {
-        // nowhere dark to vanish into: the light pins him
-        c.enemy.recoveryTurns = Math.max(c.enemy.recoveryTurns ?? 0, 1);
-        recordFloorCounterplay(c.floor, 'counter_vex');
-        c.cb.addLog(`${c.enemy.name} reaches for the shadows, but the firelight pins him in place! Strike now!`, 'positive');
-        return true;
-      }
-      const dst = c.rng.pick(spots);
-      const ox = c.enemy.x;
-      const oy = c.enemy.y;
-      c.enemy.x = dst.x;
-      c.enemy.y = dst.y;
-      c.events.emit({ type: 'actor_moved', actorId: c.enemy.id, fromX: ox, fromY: oy, toX: dst.x, toY: dst.y });
-      c.cb.addLog(`${c.enemy.name} melts into the dark and steps out somewhere else. Light the sconces to pin him!`, 'boss');
-      return true;
-    },
-  },
+/** Lit sconces of the arena a guardian could put out, always leaving `keep` burning. Nearest to the boss first. */
+function dimTargets(c: MoveCtx, keep: number): Tiles | null {
+  const lit = arenaSconces(c.floor).filter((s) => s.lit);
+  if (lit.length <= keep) return null;
+  const s = [...lit].sort((a, b) => chebyshev(a.fx, a.fy, c.enemy.x, c.enemy.y) - chebyshev(b.fx, b.fy, c.enemy.x, c.enemy.y) || (a.id < b.id ? -1 : 1))[0];
+  const out: Tiles = [{ x: s.fx, y: s.fy }];
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && inRoom(c.floor, bossRoom(c.floor), s.fx + dx, s.fy + dy) && getTile(c.floor, s.fx + dx, s.fy + dy)?.type === TileType.Floor) out.push({ x: s.fx + dx, y: s.fy + dy });
+  return out;
+}
 
-  // --- The Ironclad Colossus
-  overdrive_slam: {
-    id: 'overdrive_slam',
-    name: 'Overdrive Slam',
-    icon: '💥',
-    aim: (c) => {
-      const r = (c.enemy.bossPhase ?? 1) >= 2 ? 3 : 2;
-      return c.dist <= r ? ringTiles(c.floor, c.enemy.x, c.enemy.y, r) : null;
-    },
-    land: (c, _t, hit) => {
-      c.events.emit({ type: 'explosion', x: c.enemy.x, y: c.enemy.y, radius: 3, color: '#f59e0b' });
-      releaseGas(c.floor, c.enemy.x, c.enemy.y, 1, 2);
-      for (const t of hit) {
-        const d = strike(c, t, 1.2, 'overdrive slam', true);
-        if (d > 0) knockBack(c, t, c.enemy.x, c.enemy.y, d);
-      }
-      overloadPylons(c);
-    },
-  },
-  piston_line: {
-    id: 'piston_line',
-    name: 'Piston Drive',
-    icon: '🔩',
-    aim: (c) => (c.dist >= 2 && c.dist <= 5 && aligned(c.enemy.x, c.enemy.y, c.hero.x, c.hero.y) ? lineTiles(c.floor, c.enemy.x, c.enemy.y, c.hero.x, c.hero.y, 5) : null),
-    land: (c, tiles, hit) => {
-      // it charges down the line and stops before the first thing in the way
-      const ox = c.enemy.x;
-      const oy = c.enemy.y;
-      for (const p of tiles) {
-        if (anyHeroAt(c, p.x, p.y) || occupiedByFoe(c.floor, p.x, p.y, c.enemy.id) || !standable(c.floor, p.x, p.y)) break;
-        c.enemy.x = p.x;
-        c.enemy.y = p.y;
-      }
-      if (c.enemy.x !== ox || c.enemy.y !== oy) c.events.emit({ type: 'actor_moved', actorId: c.enemy.id, fromX: ox, fromY: oy, toX: c.enemy.x, toY: c.enemy.y });
-      for (const t of hit) {
-        const d = strike(c, t, 0.85, 'piston drive', true);
-        if (d > 0) knockBack(c, t, c.enemy.x, c.enemy.y, d);
-      }
-      overloadPylons(c);
-    },
-  },
-  steam_vent: {
-    id: 'steam_vent',
-    name: 'Steam Vent',
-    icon: '♨️',
-    aim: (c) => (c.dist <= 4 ? crossAt(c.floor, c.enemy.x, c.enemy.y, 4).filter((p) => p.x !== c.enemy.x || p.y !== c.enemy.y) : null),
-    land: (c, _t, hit) => {
-      releaseGas(c.floor, c.enemy.x, c.enemy.y, 1, 3);
-      for (const t of hit) strike(c, t, 0.65, 'steam vent', true);
-    },
-  },
+/** Graves: up to three open tiles near the heroes, spread out, never boxing anyone in. */
+function graves(c: MoveCtx): Tiles | null {
+  const alive = c.floor.enemies.filter((e) => e.hp > 0 && e.summonerId === c.enemy.id && !e.wardFor).length;
+  const left = Math.min(RETAINER.alive - alive, RETAINER.total - tally(c.enemy, `summoned_${RETAINER.name}`), 2);
+  if (left <= 0) return null;
+  const spots = c.rng.shuffle(arenaTiles(c.floor).filter((p) => {
+    const d = Math.min(...targets(c).map((t) => chebyshev(p.x, p.y, t.hero.x, t.hero.y)));
+    return d <= 4 && !occupiedByFoe(c.floor, p.x, p.y);
+  }));
+  const out: Tiles = [];
+  for (const p of spots) if (out.length < left && out.every((q) => chebyshev(p.x, p.y, q.x, q.y) >= 2)) out.push(p);
+  return out.length ? out : null;
+}
 
-  // --- Sovereign Auric
-  bone_lance: {
-    id: 'bone_lance',
-    name: 'Bone Lance',
-    icon: '🦴',
-    aim: (c) => (c.canSeeHero && c.dist >= 2 && c.dist <= 6 ? rayTiles(c.floor, c.enemy.x, c.enemy.y, c.hero.x, c.hero.y, 7) : null),
-    land: (c, _t, hit) => {
-      for (const t of hit) strike(c, t, 0.7, 'bone lance', true);
-      if (!hit.length) c.cb.addLog('The bone lance shatters on the far wall.', 'positive');
-    },
-  },
-  necrotic_nova: {
-    id: 'necrotic_nova',
-    name: 'Necrotic Nova',
-    icon: '💀',
-    aim: (c) => (c.dist <= 2 ? ringTiles(c.floor, c.enemy.x, c.enemy.y, 2) : null),
-    land: (c, _t, hit) => {
-      c.events.emit({ type: 'explosion', x: c.enemy.x, y: c.enemy.y, radius: 2, color: '#a855f7' });
-      for (const t of hit) if (strike(c, t, 1, 'necrotic nova', true) > 0) applyStatus(t.hero.statuses, 'weakness', 4, 1, c.enemy.name);
-    },
-  },
-  raise_court: { id: 'raise_court', name: 'Raise the Court', icon: '👑', now: (c) => raiseCourt(c, 2) },
-  tithe: { id: 'tithe', name: 'Golden Tithe', icon: '🪙', now: (c) => scatterTithe(c, 3) },
+function scatterTithe(c: MoveCtx, n: number): boolean {
+  const room = bossRoom(c.floor);
+  const have = titheCount(c.floor, room);
+  if (have >= 3) return false;
+  const spots = arenaTiles(c.floor).filter(
+    (p) => targets(c).every((t) => chebyshev(p.x, p.y, t.hero.x, t.hero.y) >= 2) && !c.floor.groundItems.some((g) => g.x === p.x && g.y === p.y)
+  );
+  const alloc = c.allocId ?? (() => `tithe_${Math.floor(c.rng.next() * 1e9)}`);
+  let made = 0;
+  for (const p of c.rng.shuffle(spots).slice(0, n - have)) {
+    const gold = createItemFromTemplate('gold', alloc(), { quantity: 15 + c.floor.depth });
+    gold.cursed = true;
+    gold.name = 'Tithe Gold';
+    c.floor.groundItems.push({ x: p.x, y: p.y, item: gold });
+    made++;
+  }
+  if (!made) return false;
+  c.cb.addLog(`🪙 ${c.enemy.name} scatters a golden tithe. Every pile left on the floor feeds him: pick them up!`, 'boss');
+  return true;
+}
 
-  // --- Vaelor
-  cosmic_beam: {
-    id: 'cosmic_beam',
-    name: 'Cosmic Beam',
-    icon: '⚡',
-    aim: (c) => (c.canSeeHero && c.dist >= 2 && c.dist <= 7 ? rayTiles(c.floor, c.enemy.x, c.enemy.y, c.hero.x, c.hero.y, 9) : null),
-    land: (c, tiles, hit) => {
-      const end = tiles[tiles.length - 1] ?? { x: c.hero.x, y: c.hero.y };
-      c.events.emit({ type: 'projectile', fromX: c.enemy.x, fromY: c.enemy.y, toX: end.x, toY: end.y, color: '#f43f5e', style: 'lightning' });
-      for (const t of hit) strike(c, t, 1.0, 'cosmic beam', true);
-      if (!hit.length) c.cb.addLog('The cosmic beam scorches the stone where you stood.', 'positive');
-    },
-  },
-  rift_cross: {
-    id: 'rift_cross',
-    name: 'Rift Cross',
-    icon: '✚',
-    aim: (c) => (c.canSeeHero && c.dist <= 7 ? crossAt(c.floor, c.hero.x, c.hero.y, 2) : null),
-    land: (c, tiles, hit) => {
-      for (const p of tiles) c.events.emit({ type: 'explosion', x: p.x, y: p.y, radius: 0, color: '#c084fc' });
-      for (const t of hit) if (strike(c, t, 0.85, 'rift cross', true) > 0) applyStatus(t.hero.statuses, 'burning', 2, 1, c.enemy.name);
-    },
-  },
-  rift_rain: {
-    id: 'rift_rain',
-    name: 'Rift Rain',
-    icon: '☄️',
-    aim: (c) => (c.canSeeHero && c.dist <= 7 ? squareAt(c.floor, c.hero.x, c.hero.y, 1) : null),
-    land: (c, tiles, hit) => {
-      const mid = tiles.find((p) => p.x === tiles[0].x + 1 && p.y === tiles[0].y + 1) ?? tiles[0];
-      if (mid) igniteArea(c.floor, mid.x, mid.y, 0);
-      for (const t of hit) strike(c, t, 0.75, 'rift rain', true);
-    },
-  },
-};
+function titheCount(floor: DungeonFloor, room = bossRoom(floor)): number {
+  return floor.groundItems.filter((g) => g.item.templateId === 'gold' && g.item.cursed && inRoom(floor, room, g.x, g.y)).length;
+}
 
 /** The Colossus' arena trick: a slam next to a charged pylon overloads it. The pylon goes dark and the Colossus reels. */
 function overloadPylons(c: MoveCtx): void {
@@ -442,132 +112,325 @@ function overloadPylons(c: MoveCtx): void {
   c.cb.addLog(`⚡ The slam overloads the pylon! ${c.enemy.name} takes ${dmg} and staggers for 2 turns!`, 'positive');
 }
 
-function raiseCourt(c: MoveCtx, n: number): boolean {
+/** Crack magma vents in the last arena, turning unoccupied ring tiles into lava and embers. Every bridge stays open. */
+function crackMagmaVents(c: MoveCtx, stage: 2 | 3): number {
   const room = bossRoom(c.floor);
-  const court = c.floor.enemies.filter((e) => e.hp > 0 && !e.isBoss && !e.isAlly && inRoom(c.floor, room, e.x, e.y)).length;
-  if (court >= 3) return false;
-  const alloc = c.allocId ?? (() => `court_${Math.floor(c.rng.next() * 1e9)}`);
-  const spots = roomFloorTiles(c.floor, room).filter(
-    (p) => chebyshev(p.x, p.y, c.enemy.x, c.enemy.y) <= 2 && !occupiedByFoe(c.floor, p.x, p.y) && !anyHeroAt(c, p.x, p.y)
-  );
-  let made = 0;
-  for (const p of c.rng.shuffle(spots).slice(0, Math.min(n, 3 - court))) {
-    const g = createEnemyFromTemplate('dwarf_ghoul', alloc(), p.x, p.y, 'normal');
-    g.name = 'Court Retainer';
-    g.exp = 1;
-    g.aiState = 'hunting';
-    g.alerted = true;
-    g.targetX = c.hero.x;
-    g.targetY = c.hero.y;
-    g.summonerId = c.enemy.id;
-    c.floor.enemies.push(g);
-    made++;
+  if (!room) return 0;
+  const cx = room.x + Math.floor(room.w / 2);
+  const cy = room.y + Math.floor(room.h / 2);
+  const [lo, hi] = stage === 2 ? [4, 5] : [2, 3];
+  let cracked = 0;
+  for (const p of arenaTiles(c.floor)) {
+    const d = chebyshev(p.x, p.y, cx, cy);
+    if (d < lo || d > hi || (p.x + p.y) % 3 !== 0 || p.x === cx || p.y === cy) continue;
+    if (anyHeroAt(c, p.x, p.y) || occupiedByFoe(c.floor, p.x, p.y)) continue;
+    getTile(c.floor, p.x, p.y)!.type = (p.x + p.y) % 2 === 0 ? TileType.Lava : TileType.Embers;
+    c.events.emit({ type: 'explosion', x: p.x, y: p.y, radius: 1, color: '#f97316' });
+    cracked++;
   }
-  if (!made) return false;
-  c.events.emit({ type: 'explosion', x: c.enemy.x, y: c.enemy.y, radius: 2, color: '#fde68a' });
-  c.cb.addLog(`👑 ${c.enemy.name} raises ${made} retainer${made > 1 ? 's' : ''} from the floor! They crumble when he falls.`, 'boss');
+  return cracked;
+}
+
+/** A drain valve on the arena floor (a lever tile): the water on its side of the arena runs out. Both engines call this. */
+export function pullArenaValve(floor: DungeonFloor, x: number, y: number, log: (t: string, tone: 'positive' | 'info') => void): boolean {
+  const room = bossRoom(floor);
+  const cell = getTile(floor, x, y);
+  if (!room || cell?.type !== TileType.LeverOff || cell.roomId !== room.id) return false;
+  cell.type = TileType.LeverOn;
+  const mid = room.x + Math.floor(room.w / 2);
+  let n = 0;
+  for (const p of arenaTiles(floor, [TileType.Water])) {
+    if (Math.sign(p.x - mid) !== Math.sign(x - mid) && p.x !== mid) continue;
+    getTile(floor, p.x, p.y)!.type = TileType.Floor;
+    n++;
+  }
+  log(n ? `🔧 The valve grinds round and ${n} tiles of water run out of this side of the cistern.` : '🔧 The valve grinds round. There is nothing left to drain on this side.', n ? 'positive' : 'info');
   return true;
 }
 
-function scatterTithe(c: MoveCtx, n: number): boolean {
-  const room = bossRoom(c.floor);
-  const have = titheCount(c.floor, room);
-  if (have >= 3) return false;
-  const spots = roomFloorTiles(c.floor, room).filter(
-    (p) => targets(c).every((t) => chebyshev(p.x, p.y, t.hero.x, t.hero.y) >= 2) && !c.floor.groundItems.some((g) => g.x === p.x && g.y === p.y)
-  );
-  const alloc = c.allocId ?? (() => `tithe_${Math.floor(c.rng.next() * 1e9)}`);
-  let made = 0;
-  for (const p of c.rng.shuffle(spots).slice(0, n - have)) {
-    const gold = createItemFromTemplate('gold', alloc(), { quantity: 15 + c.floor.depth });
-    gold.cursed = true;
-    gold.name = 'Tithe Gold';
-    c.floor.groundItems.push({ x: p.x, y: p.y, item: gold });
-    made++;
-  }
-  if (!made) return false;
-  c.cb.addLog(`🪙 ${c.enemy.name} scatters a golden tithe. Every pile left on the floor feeds him: pick them up!`, 'boss');
-  return true;
-}
-
-function titheCount(floor: DungeonFloor, room: RoomRect | undefined): number {
-  return floor.groundItems.filter((g) => g.item.templateId === 'gold' && g.item.cursed && inRoom(floor, room, g.x, g.y)).length;
-}
-
 // -------------------------------------------------------------------------------------------------------------------
-// The scripts
+// The attacks
 // -------------------------------------------------------------------------------------------------------------------
 
-export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
+const LIST: BossAttack[] = [
+  // --- Mire Sovereign
+  {
+    id: 'tidal_slam', name: 'Tidal Slam', icon: '🌊', pose: 'swell', counter: 'Step out of the ring, or hit it hard while it swells.',
+    shape: { k: 'ring', r: [2, 2, 3] }, warn: 2, range: [1, 3], open: { miss: 2 },
+    effects: [{ k: 'burst', color: '#39ff14' }, { k: 'strike', mult: 1.35 }, { k: 'status', kind: 'corrosion', turns: 5, power: 1 }],
+    missed: 'The slam sends water up the walls and nothing else.',
+  },
+  {
+    id: 'undertow', name: 'Undertow', icon: '🌀', pose: 'aim', counter: 'Step sideways off the line.',
+    shape: { k: 'lane', len: 5 }, warn: 1, range: [2, 5],
+    effects: [{ k: 'pull' }, { k: 'strike', mult: 0.6 }], missed: 'The undertow sucks at empty floor.',
+  },
+  {
+    id: 'ooze_rain', name: 'Ooze Rain', icon: '🟢', pose: 'throw', counter: 'Leave the marked square. It leaves water behind.',
+    shape: { k: 'square', r: 1 }, warn: 1, range: [2, 7], rest: 5,
+    effects: [
+      { k: 'burst', color: '#39ff14', at: 'tiles' }, { k: 'strike', mult: 0.6 }, { k: 'status', kind: 'corrosion', turns: 5, power: 1 },
+      { k: 'do', run: (c, tiles) => { for (const p of tiles) { const t = getTile(c.floor, p.x, p.y); if (t?.type === TileType.Floor && (p.x + p.y) % 2 === 0 && !anyHeroAt(c, p.x, p.y)) t.type = TileType.Water; } } },
+    ],
+  },
+  {
+    id: 'flood_surge', name: 'Flood Surge', icon: '💧', pose: 'command', counter: 'Get onto dry stone. A drain valve empties half the room.',
+    shape: { k: 'water', r: 12 }, warn: 2, rest: 6, breakAt: 0.12,
+    effects: [{ k: 'burst', color: '#22d3ee', at: 'tiles' }, { k: 'strike', mult: 1.2, label: 'surge' }, { k: 'status', kind: 'slow', turns: 2, power: 1 }],
+    missed: 'The whole pool leaps at once and falls back. You are standing on dry stone.',
+  },
+
+  // --- Vex, the Razor Phantom
+  {
+    id: 'shuriken_fan', name: 'Shuriken Fan', icon: '✴️', pose: 'throw', counter: 'Step out of the fan, or put a pillar between you.',
+    shape: { k: 'fan', r: 3 }, warn: 1, range: [1, 3],
+    effects: [{ k: 'strike', mult: 0.85 }, { k: 'status', kind: 'bleeding', turns: 3, power: 2, from: 2 }], missed: 'The shuriken clatter off the stone behind you.',
+  },
+  {
+    id: 'fire_line', name: 'Fire Line', icon: '🔥', pose: 'aim', counter: 'Step off the line. Its fire is light too, and he hates that.',
+    shape: { k: 'ray', len: 6 }, warn: 1, range: [1, 6],
+    effects: [{ k: 'beam', color: '#f97316', style: 'fire' }, { k: 'ignite', where: 'all' }, { k: 'strike', mult: 0.75 }, { k: 'status', kind: 'burning', turns: 3, power: 1 }],
+  },
+  {
+    id: 'shadow_step', name: 'Shadow Step', icon: '💨', pose: 'cast', counter: 'He can only step into the dark. Keep the sconces lit.', warn: 0,
+    now: (c) => {
+      if (c.enemy.stageWard) return false; // he holds his ground behind his afterimages
+      const spots = openSpots(c, (p) => targets(c).every((t) => chebyshev(p.x, p.y, t.hero.x, t.hero.y) >= 3) && !placeLit(c.floor, p.x, p.y));
+      if (!spots.length) {
+        // nowhere dark to vanish into: the light pins him
+        c.enemy.recoveryTurns = Math.max(c.enemy.recoveryTurns ?? 0, 2);
+        recordFloorCounterplay(c.floor, 'counter_vex');
+        c.cb.addLog(`${c.enemy.name} reaches for the shadows, but the firelight pins him in place! Strike now!`, 'positive');
+        return true;
+      }
+      const dst = c.rng.pick(spots);
+      c.events.emit({ type: 'actor_moved', actorId: c.enemy.id, fromX: c.enemy.x, fromY: c.enemy.y, toX: dst.x, toY: dst.y });
+      c.enemy.x = dst.x;
+      c.enemy.y = dst.y;
+      c.cb.addLog(`${c.enemy.name} melts into the dark and steps out somewhere else. Lit ground is closed to him.`, 'boss');
+      return true;
+    },
+  },
+  {
+    id: 'snuff_flame', name: 'Snuff the Flame', icon: '🌫️', pose: 'snuff', counter: 'Hit him now and the light stays on.',
+    pick: (c) => dimTargets(c, 0), warn: 1, arena: true, rest: 3, breakAt: 0.05,
+    effects: [{ k: 'strike', mult: 0.4 }, { k: 'snuff' }],
+  },
+  {
+    id: 'lights_out', name: 'Lights Out', icon: '🌑', pose: 'cast', counter: 'Stand in firelight: any sconce, wall torch or open flame.',
+    shape: { k: 'dark', r: 4 }, warn: 2, blind: true, arena: true, rest: 4, breakAt: 0.12, open: { always: 1, miss: 2 },
+    effects: [{ k: 'burst', color: '#7f1d1d', at: 'tiles' }, { k: 'strike', mult: 1.4, label: 'cut from the dark' }, { k: 'mind', loss: 8 }],
+    missed: 'Blades flash through every shadow in the yard. None of them reach the light.',
+  },
+
+  // --- The Ironclad Colossus
+  {
+    id: 'overdrive_slam', name: 'Overdrive Slam', icon: '💥', pose: 'slam', counter: 'Walk out of the ring, or stand behind a pillar.',
+    shape: { k: 'ring', r: [2, 2, 3] }, warn: 2, range: [1, 3], breakAt: 0.12, open: { miss: 1, always: 1 }, wrecks: true,
+    effects: [
+      { k: 'burst', color: '#f59e0b', r: 3 }, { k: 'strike', mult: 1.15 }, { k: 'push' }, { k: 'wreck' },
+      { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); overloadPylons(c); } },
+    ],
+  },
+  {
+    id: 'piston_line', name: 'Piston Drive', icon: '🔩', pose: 'charge', counter: "It can't stop: put a pillar at the end of the line.",
+    shape: { k: 'lane', len: [5, 6, 7] }, warn: 1, range: [1, 7], wrecks: true,
+    effects: [{ k: 'charge', stun: 3 }, { k: 'strike', mult: 0.85 }, { k: 'push' }, { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); overloadPylons(c); } }],
+    missed: 'The Colossus thunders past.',
+  },
+  {
+    id: 'steam_vent', name: 'Steam Vent', icon: '♨️', pose: 'vent', counter: 'Stand on a diagonal: the jets only run straight.',
+    shape: { k: 'cross', at: 'self', r: 4 }, warn: 1, range: [1, 4], rest: 4,
+    effects: [{ k: 'gas', r: 1, density: 1.2 }, { k: 'strike', mult: 0.7 }, { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); } }],
+  },
+  {
+    id: 'cool_down', name: 'Core Vent', icon: '🌡️', pose: 'vent', counter: 'Its plates are open. Hit it with everything.', warn: 0, blind: true,
+    when: (c) => tally(c.enemy, 'heat') >= 3,
+    now: (c) => {
+      c.enemy.tally!.heat = 0;
+      c.enemy.recoveryTurns = Math.max(c.enemy.recoveryTurns ?? 0, 3);
+      tally(c.enemy, 'core_open');
+      c.enemy.tally!.core_open = 1;
+      c.events.emit({ type: 'boss_attack', kind: c.enemy.kind, enemyId: c.enemy.id, x: c.enemy.x, y: c.enemy.y, move: 'cool_down', pose: 'vent', result: 'missed', tiles: [] });
+      c.cb.addLog(`🌡️ ${c.enemy.name} overheats! Its plates slide open to cool the core. Strike it now!`, 'positive');
+      return true;
+    },
+  },
+
+  // --- Sovereign Auric
+  {
+    id: 'bone_lance', name: 'Bone Lance', icon: '🦴', pose: 'aim', counter: 'Step off the line, or keep a statue between you.',
+    shape: { k: 'ray', len: 7 }, warn: 1, range: [1, 7], effects: [{ k: 'beam', color: '#fde68a', style: 'arcane' }, { k: 'strike', mult: 0.8 }], missed: 'The bone lance shatters on the far wall.',
+  },
+  {
+    id: 'necrotic_nova', name: 'Necrotic Nova', icon: '💀', pose: 'swell', counter: 'Two steps back, or break it.',
+    shape: { k: 'ring', r: 2 }, warn: 2, range: [1, 2], open: { miss: 2 },
+    effects: [{ k: 'burst', color: '#a855f7' }, { k: 'strike', mult: 1 }, { k: 'status', kind: 'weakness', turns: 4, power: 1 }],
+  },
+  {
+    id: 'raise_court', name: 'Raise the Court', icon: '👑', pose: 'command', counter: 'Stand on a grave to keep it shut.',
+    pick: graves, warn: 2, arena: true, rest: 5, effects: [{ k: 'summon', what: RETAINER }],
+  },
+  {
+    id: 'royal_decree', name: 'Royal Decree', icon: '👁️', pose: 'gaze', counter: 'Get out of his sight: behind a statue, or right out of the lines.',
+    shape: { k: 'gaze', r: 9 }, warn: 2, rest: 6, breakAt: 0.12, open: { always: 1, miss: 2 },
+    effects: [{ k: 'burst', color: '#fde68a', r: 3 }, { k: 'strike', mult: 0.6, label: 'decree' }, { k: 'mind', loss: 14 }, { k: 'status', kind: 'weakness', turns: 5, power: 1 }],
+    missed: '"KNEEL." Nobody is in sight to do it.',
+  },
+  { id: 'tithe', name: 'Golden Tithe', icon: '🪙', pose: 'command', counter: 'Pick the gold up. Every pile feeds him.', warn: 0, rest: 6, now: (c) => scatterTithe(c, 3) },
+
+  // --- Vaelor
+  {
+    id: 'cosmic_beam', name: 'Cosmic Beam', icon: '⚡', pose: 'aim', counter: 'Off the line, or behind stone. It brings pillars down.',
+    shape: { k: 'ray', len: 10 }, warn: 1, range: [1, 9], wrecks: true,
+    effects: [{ k: 'beam', color: '#f43f5e', style: 'lightning' }, { k: 'strike', mult: 1 }, { k: 'wreck' }], missed: 'The cosmic beam scorches the stone where you stood.',
+  },
+  {
+    id: 'rift_cross', name: 'Rift Cross', icon: '✚', pose: 'cast', counter: 'One diagonal step.',
+    shape: { k: 'cross', at: 'hero', r: 2 }, warn: 1, range: [1, 8],
+    effects: [{ k: 'burst', color: '#c084fc', at: 'tiles' }, { k: 'strike', mult: 0.85 }, { k: 'status', kind: 'burning', turns: 2, power: 1 }],
+  },
+  {
+    id: 'rift_rain', name: 'Rift Rain', icon: '☄️', pose: 'throw', counter: 'Leave the square. The middle of it burns after.',
+    shape: { k: 'square', r: 1 }, warn: 1, range: [1, 8], effects: [{ k: 'ignite', where: 'middle' }, { k: 'strike', mult: 0.75 }],
+  },
+  {
+    id: 'open_gaze', name: 'The Open Eye', icon: '👁️', pose: 'gaze', counter: 'Break its line of sight with a pillar, or strike the eye while it stares.',
+    shape: { k: 'gaze', r: 10 }, warn: 2, rest: 7, breakAt: 0.07, open: { always: 1, miss: 2 },
+    effects: [{ k: 'strike', mult: 0.5, label: 'gaze' }, { k: 'mind', loss: 16 }], missed: 'The eye sweeps the hall and finds only stone.',
+  },
+  {
+    id: 'pale_echoes', name: 'Pale Echoes', icon: '🫥', pose: 'command', counter: 'They burn away in firelight. Lead them to a sconce.', warn: 0, blind: true, rest: 7,
+    // it calls to whoever is closest to breaking: a frayed mind is answered by two, a steady one by one
+    now: (c) => {
+      const prey = targets(c).filter((t) => t.hero.hp > 0).sort((a, b) => (a.hero.sanity ?? 100) - (b.hero.sanity ?? 100))[0]?.hero;
+      if (!prey) return false;
+      const want = (prey.sanity ?? 100) < 40 ? 2 : 1;
+      const spots = c.rng.shuffle(openSpots(c, (p) => { const d = chebyshev(p.x, p.y, prey.x, prey.y); return d >= 3 && d <= 5 && !placeLit(c.floor, p.x, p.y); }));
+      const n = summon(c, PALE_ECHO, spots.slice(0, want));
+      if (!n) return false;
+      c.cb.addLog(`🫥 ${n === 1 ? 'Something with your face steps' : 'Two things with your face step'} out of the dark. They cannot stand firelight.`, 'boss');
+      return true;
+    },
+  },
+  {
+    id: 'devour_light', name: 'Devour the Light', icon: '🕯️', pose: 'snuff', counter: 'Hurt it and it lets the flame go. A dead sconce can be lit again.',
+    pick: (c) => dimTargets(c, 1), warn: 2, arena: true, blind: true, rest: 4, breakAt: 0.06,
+    effects: [{ k: 'strike', mult: 0.4 }, { k: 'snuff' }],
+  },
+  {
+    id: 'dark_tide', name: 'The Dark Tide', icon: '🌑', pose: 'cast', counter: 'Stand in the light of a sconce, a flame or the lava.',
+    shape: { k: 'dark', r: 4 }, warn: 2, blind: true, arena: true, rest: 5, breakAt: 0.12, open: { always: 2 },
+    effects: [{ k: 'burst', color: '#312e81', at: 'tiles' }, { k: 'strike', mult: 1.4, label: 'dark tide' }, { k: 'mind', loss: 12 }],
+    missed: 'The tide breaks on the edge of the light and goes out again.',
+  },
+];
+export const BOSS_ATTACKS: Readonly<Record<string, BossAttack>> = Object.fromEntries(LIST.map((a) => [a.id, a]));
+
+// -------------------------------------------------------------------------------------------------------------------
+// The guardians
+// -------------------------------------------------------------------------------------------------------------------
+
+const open = (_f: DungeonFloor, b: Enemy) => (b.recoveryTurns ?? 0) > 0;
+
+export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
   mire_sovereign: {
-    rotation: [['tidal_slam', 'undertow'], ['ooze_rain', 'tidal_slam', 'undertow'], ['undertow', 'tidal_slam', 'ooze_rain']],
-    cooldown: [4, 3, 3],
-    onPhase: (c, phase, room) => {
+    attacks: ['tidal_slam', 'undertow', 'ooze_rain', 'flood_surge'],
+    rotation: [['tidal_slam', 'undertow'], ['ooze_rain', 'tidal_slam', 'undertow'], ['flood_surge', 'tidal_slam', 'undertow', 'ooze_rain']],
+    cooldown: [3, 3, 2],
+    basic: [1.1, 1.2, 1.3],
+    weight: 1.7,
+    conditions: [
+      { id: 'soaked', icon: '💧', label: 'In the water', text: 'It drinks the pool: hurt 25% less, and healing. Draw it onto dry stone.', mult: 0.75, when: (f, b) => typeAt(f, b) === TileType.Water },
+      { id: 'boiling', icon: '🔥', label: 'Boiling', text: 'On fire: hurt 25% more.', mult: 1.25, when: (_f, b) => hasStatus(b.statuses, 'burning') },
+    ],
+    onPhase: (c, stage) => {
       // the water rises in rings from the walls inward (it regenerates standing in water: fight it on dry stone)
+      const room = bossRoom(c.floor);
       if (!room) return;
       const cx = room.x + Math.floor(room.w / 2);
       const cy = room.y + Math.floor(room.h / 2);
-      const [lo, hi] = phase === 2 ? [5, 6] : [3, 4];
+      const [lo, hi] = stage === 2 ? [5, 6] : [3, 4];
       let n = 0;
-      for (const p of roomFloorTiles(c.floor, room)) {
+      for (const p of arenaTiles(c.floor)) {
         const d = chebyshev(p.x, p.y, cx, cy);
         if (d >= lo && d <= hi && (p.x + p.y) % 2 === 0) {
-          const t = getTile(c.floor, p.x, p.y)!;
-          t.type = TileType.Water;
+          getTile(c.floor, p.x, p.y)!.type = TileType.Water;
           n++;
         }
       }
-      if (phase === 3) collapseArenaPillars(c, room, 2);
-      c.cb.addLog(`🌊 The cistern floods (${n} tiles)! The Sovereign heals in water. Drag the fight onto dry stone.`, 'boss');
+      for (const p of arenaTiles(c.floor, [TileType.LeverOn])) getTile(c.floor, p.x, p.y)!.type = TileType.LeverOff;
+      if (stage === 3) fellPillars(c, 2);
+      c.cb.addLog(`🌊 The cistern floods (${n} tiles)! The Sovereign heals in water. Step on a drain valve to empty that side.`, 'boss');
     },
   },
   razor_phantom: {
-    rotation: [['shuriken_fan', 'shadow_step'], ['fire_line', 'shuriken_fan', 'shadow_step'], ['shadow_step', 'fire_line', 'shuriken_fan']],
-    cooldown: [4, 3, 2],
-    onPhase: (c, phase, room) => {
-      if (phase === 3) {
-        const sc = roomSconces(c.floor, room).filter((s) => s.lit);
-        for (const s of sc) s.lit = false;
-        collapseArenaPillars(c, room, 2);
-        c.cb.addLog(`🌑 Vex snuffs ${sc.length ? 'every sconce in the yard' : 'the light'} and shatters cover. Relight them to deny him the shadows!`, 'boss');
+    attacks: ['shuriken_fan', 'fire_line', 'shadow_step', 'snuff_flame', 'lights_out'],
+    rotation: [['shuriken_fan', 'snuff_flame', 'shadow_step'], ['fire_line', 'shuriken_fan', 'snuff_flame', 'shadow_step'], ['lights_out', 'shadow_step', 'shuriken_fan', 'snuff_flame', 'fire_line']],
+    cooldown: [3, 2, 2],
+    basic: [0.95, 1.05, 1.15],
+    weight: 1.8,
+    conditions: [
+      { id: 'shadowed', icon: '🌑', label: 'In shadow', text: 'Half there: hurt 30% less. Light the sconce nearest him.', mult: 0.7, when: (f, b) => !placeLit(f, b.x, b.y) },
+      { id: 'lit', icon: '🕯️', label: 'In the light', text: 'Firelight makes him solid: hurt 20% more.', mult: 1.2, when: (f, b) => placeLit(f, b.x, b.y) },
+    ],
+    onPhase: (c, stage) => {
+      if (stage === 3) {
+        const lit = arenaSconces(c.floor).filter((s) => s.lit);
+        for (const s of lit) snuff(c, s);
+        fellPillars(c, 2);
+        c.cb.addLog(`🌑 Vex puts out ${lit.length ? 'every sconce in the yard' : 'the last of the light'}. Only the wall torches burn. Relight the sconces to deny him the shadows!`, 'boss');
       } else {
-        const collapsed = collapseArenaPillars(c, room, 2);
-        const floorTiles = roomFloorTiles(c.floor, room).filter((p) => !anyHeroAt(c, p.x, p.y) && !occupiedByFoe(c.floor, p.x, p.y));
-        for (const p of floorTiles.filter((_, idx) => idx % 7 === 0).slice(0, 4)) {
-          const cell = getTile(c.floor, p.x, p.y);
-          if (cell) cell.oil = Math.max(cell.oil ?? 0, 8);
+        const fallen = fellPillars(c, 1);
+        const ground = openSpots(c, () => true);
+        for (const p of ground.filter((_, i) => i % 7 === 0).slice(0, 4)) {
+          const cell = getTile(c.floor, p.x, p.y)!;
+          cell.oil = Math.max(cell.oil ?? 0, 8);
         }
-        c.cb.addLog(`🔥 Vex spills oil across the yard${collapsed ? ` and topples ${collapsed} pillar${collapsed > 1 ? 's' : ''}` : ''}. Watch the fire lines!`, 'boss');
+        c.cb.addLog(`🔥 Vex spills oil across the yard${fallen ? ' and topples a pillar' : ''}. Watch the fire lines!`, 'boss');
       }
     },
   },
   ironclad_colossus: {
-    rotation: [['overdrive_slam', 'piston_line'], ['piston_line', 'overdrive_slam', 'steam_vent'], ['overdrive_slam', 'steam_vent', 'piston_line']],
+    attacks: ['overdrive_slam', 'piston_line', 'steam_vent', 'cool_down'],
+    rotation: [['cool_down', 'overdrive_slam', 'piston_line'], ['cool_down', 'piston_line', 'overdrive_slam', 'steam_vent'], ['cool_down', 'overdrive_slam', 'steam_vent', 'piston_line']],
     cooldown: [3, 2, 2],
-    onPhase: (c, _phase, room) => {
-      // one more corner pylon charges each phase: lure the Colossus next to it and let it slam
-      const pylons: { x: number; y: number }[] = [];
-      for (let i = 0; i < c.floor.tiles.length; i++) if (c.floor.tiles[i].type === TileType.PylonInactive) pylons.push({ x: i % c.floor.width, y: (i / c.floor.width) | 0 });
-      pylons.sort((a, b) => chebyshev(a.x, a.y, c.enemy.x, c.enemy.y) - chebyshev(b.x, b.y, c.enemy.x, c.enemy.y));
+    basic: [1.1, 1.2, 1.3],
+    weight: 1.6,
+    conditions: [
+      { id: 'core_open', icon: '🌡️', label: 'Core open', text: 'Its plates are open to cool: hurt 35% more.', mult: 1.35, when: (f, b) => open(f, b) && (b.tally?.core_open ?? 0) > 0 },
+      { id: 'plated', icon: '🛡️', label: 'Plates shut', text: 'Hurt 15% less until it overheats, crashes or reels.', mult: 0.85, when: (f, b) => !open(f, b) },
+    ],
+    everyTurn: (c) => {
+      if (!(c.enemy.recoveryTurns ?? 0) && c.enemy.tally?.core_open) c.enemy.tally.core_open = 0;
+    },
+    onPhase: (c) => {
+      // one corner pylon charges each stage: lure the Colossus next to it and let it slam
+      const room = bossRoom(c.floor);
       const lit = c.floor.tiles.some((t) => t.type === TileType.PylonActive);
-      const p = lit ? undefined : pylons[0];
+      const p = lit ? undefined : arenaTiles(c.floor, [TileType.PylonInactive]).sort((a, b) => chebyshev(a.x, a.y, c.enemy.x, c.enemy.y) - chebyshev(b.x, b.y, c.enemy.x, c.enemy.y))[0];
       if (p && inRoom(c.floor, room, p.x, p.y)) getTile(c.floor, p.x, p.y)!.type = TileType.PylonActive;
-      const collapsed = collapseArenaPillars(c, room, 2);
-      releaseGas(c.floor, c.enemy.x, c.enemy.y, 1, 2);
-      c.cb.addLog(`⚡ A corner pylon charges${collapsed ? ` and ${collapsed} pillar${collapsed > 1 ? 's' : ''} collapse` : ''}! Lure the Colossus beside it: its own slam will overload it.`, 'boss');
+      releaseGas(c.floor, c.enemy.x, c.enemy.y, 1, 1);
+      c.cb.addLog('⚡ A corner pylon charges! Smash it, or lure the Colossus beside it: its own slam will overload it.', 'boss');
     },
   },
   sovereign_auric: {
-    rotation: [['bone_lance', 'necrotic_nova'], ['raise_court', 'necrotic_nova', 'bone_lance'], ['tithe', 'necrotic_nova', 'bone_lance', 'raise_court']],
-    cooldown: [4, 3, 3],
-    onPhase: (c, phase, room) => {
-      const collapsed = collapseArenaPillars(c, room, 2);
+    attacks: ['bone_lance', 'necrotic_nova', 'raise_court', 'royal_decree', 'tithe'],
+    rotation: [['bone_lance', 'necrotic_nova', 'raise_court'], ['royal_decree', 'necrotic_nova', 'raise_court', 'bone_lance'], ['tithe', 'royal_decree', 'necrotic_nova', 'bone_lance', 'raise_court']],
+    cooldown: [3, 2, 2],
+    basic: [1.05, 1.15, 1.25],
+    weight: 2,
+    conditions: [
+      { id: 'attended', icon: '👑', label: 'Attended', text: 'A retainer at his side takes part of each blow: hurt 20% less.', mult: 0.8, when: (f, b) => f.enemies.some((e) => e.hp > 0 && e.summonerId === b.id && !e.wardFor && chebyshev(e.x, e.y, b.x, b.y) <= 1) },
+      { id: 'bankrupt', icon: '🪙', label: 'Bankrupt', text: 'No tithe left on the floor: hurt 25% more.', mult: 1.25, when: (f, b) => (b.bossPhase ?? 1) >= 3 && titheCount(f) === 0 },
+    ],
+    onPhase: (c, stage) => {
       // stage II's court is the ward itself (bossStages.ts)
-      if (phase === 3) scatterTithe(c, 3);
-      c.cb.addLog(`👑 The Sovereign ${phase === 2 ? 'calls his court' : 'pays himself in gold'}${collapsed ? ' as gilded pillars crumble' : ''}!`, 'boss');
+      if (stage === 3) scatterTithe(c, 3);
+      c.cb.addLog(`👑 The Sovereign ${stage === 2 ? 'calls his court' : 'pays himself in gold'}!`, 'boss');
     },
-    everyTurn: (c, room) => {
-      const piles = titheCount(c.floor, room);
+    everyTurn: (c) => {
+      const piles = titheCount(c.floor);
       if (!piles || c.enemy.hp >= c.enemy.maxHp) return;
       const heal = Math.max(1, Math.round(c.enemy.maxHp * 0.005)) * piles;
       c.enemy.hp = Math.min(c.enemy.maxHp, c.enemy.hp + heal);
@@ -575,15 +438,29 @@ export const BOSS_SCRIPTS: Record<BossKind, BossScript> = {
     },
   },
   vaelor: {
-    rotation: [['cosmic_beam', 'rift_cross'], ['rift_cross', 'cosmic_beam', 'rift_rain'], ['cosmic_beam', 'rift_rain', 'rift_cross']],
-    cooldown: [4, 3, 3],
-    onPhase: (c, phase, room) => {
-      const vents = crackMagmaVents(c, room, phase);
-      if (phase === 3) {
+    attacks: ['cosmic_beam', 'rift_cross', 'rift_rain', 'open_gaze', 'pale_echoes', 'devour_light', 'dark_tide'],
+    rotation: [
+      ['cosmic_beam', 'open_gaze', 'rift_cross'],
+      ['rift_cross', 'pale_echoes', 'cosmic_beam', 'rift_rain', 'open_gaze'],
+      ['dark_tide', 'cosmic_beam', 'devour_light', 'open_gaze', 'rift_cross', 'pale_echoes'],
+    ],
+    cooldown: [2, 2, 2],
+    basic: [0.7, 0.85, 1],
+    weight: 1.6,
+    conditions: [
+      { id: 'staring', icon: '👁️', label: 'Eye open', text: 'While it stares it can be hurt: 30% more.', mult: 1.3, when: (_f, b) => b.windup?.moveId === 'open_gaze' || b.windup?.moveId === 'cosmic_beam' },
+      { id: 'veiled', icon: '🌑', label: 'Veiled', text: 'It hides in the dark it made: hurt 25% less. Light the sconces.', mult: 0.75, when: (f, b) => Boolean(f.eclipse) && !placeLit(f, b.x, b.y) },
+    ],
+    onPhase: (c, stage) => {
+      const vents = crackMagmaVents(c, stage);
+      if (stage === 3) {
         c.floor.eclipse = true;
-        for (const s of roomSconces(c.floor, room)) s.lit = true;
-        collapseArenaPillars(c, room, 2);
-        c.cb.addLog(`🌑 Vaelor eclipses the hall${vents ? ' and cracks the floor with magma' : ''}! Only the sconces still burn. Fight from their light.`, 'boss');
+        for (const s of arenaSconces(c.floor)) {
+          s.lit = true;
+          s.snuffed = undefined;
+        }
+        fellPillars(c, 1);
+        c.cb.addLog(`🌑 Vaelor eclipses the hall${vents ? ' and cracks the floor with magma' : ''}! Your torch shrinks, but the sconces still burn. Keep them lit and fight from their light.`, 'boss');
       } else {
         c.cb.addLog(`☄️ Vaelor tears the sky open${vents ? ` and cracks ${vents} magma vent${vents > 1 ? 's' : ''} across the hall` : ''}!`, 'boss');
       }
@@ -596,8 +473,40 @@ export function isScriptedBoss(kind: EnemyKind): kind is BossKind {
 }
 
 export function bossMoveName(id: string): { name: string; icon: string } | undefined {
-  const m = MOVES[id];
+  const m = BOSS_ATTACKS[id];
   return m ? { name: m.name, icon: m.icon } : undefined;
+}
+
+/** What makes this boss weaker or stronger right now (boss bar, inspect card). Empty for anything that isn't one. */
+export function bossConditions(floor: DungeonFloor, boss: Enemy): Condition[] {
+  return isScriptedBoss(boss.kind) && !boss.isAlly ? activeConditions(floor, boss, BOSS_SCRIPTS[boss.kind]) : [];
+}
+
+/** Health to take off to break what it is winding up, or null when damage won't. */
+export function bossBreakLeft(boss: Enemy): number | null {
+  return boss.windup ? breakLeft(boss, BOSS_ATTACKS[boss.windup.moveId]) : null;
+}
+
+/**
+ * What a blow really does to a guardian: its conditions first, then the ward and the stage line (bossStages.ts). Any
+ * other foe takes the blow as it is. Both engines call this for every point of damage a boss takes.
+ */
+export function bossDamage(floor: DungeonFloor, boss: Enemy, amount: number, threshold = 0.5): number {
+  if (!boss.isBoss || boss.isAlly || amount <= 0 || !isScriptedBoss(boss.kind)) return amount;
+  return gateBossDamage(boss, Math.max(1, Math.round(amount * conditionMult(floor, boss, BOSS_SCRIPTS[boss.kind]))), threshold);
+}
+
+/**
+ * A guardian holds its arena: once it knows of the heroes, it keeps after any it could see who is standing in it. It used
+ * to lose the trail behind a pillar, wander out to the entrance and forget the fight.
+ */
+export function holdArena(floor: DungeonFloor, boss: Enemy, hero: { x: number; y: number; hp: number; statuses: Enemy['statuses'] }): void {
+  if (!boss.alerted || boss.aiState === 'sleeping' || boss.aiState === 'fleeing' || hero.hp <= 0 || hasStatus(hero.statuses, 'invisibility')) return;
+  const room = bossRoom(floor);
+  if (!room || getTile(floor, hero.x, hero.y)?.roomId !== room.id) return;
+  boss.aiState = 'hunting';
+  boss.targetX = hero.x;
+  boss.targetY = hero.y;
 }
 
 /** The phase a boss should be in at its current health. `threshold` is the old single-phase line (0.5, 0.6 at A4+). */
@@ -622,69 +531,69 @@ export function advanceBossPhase(c: MoveCtx, threshold?: number): boolean {
   e.windup = undefined;
   e.bossMoveIdx = 0;
   e.moveCooldown = 1;
-  c.events.emit({ type: 'boss_phase', enemyId: e.id, phase: next, x: e.x, y: e.y, name: e.name });
+  c.events.emit({ type: 'boss_phase', kind: e.kind, enemyId: e.id, phase: next, x: e.x, y: e.y, name: e.name });
   c.events.emit({ type: 'explosion', x: e.x, y: e.y, radius: 2, color: e.accentColor || '#f59e0b' });
   c.cb.addLog(`⚔️ STAGE ${STAGE_NUMERAL[next]}: ${stageName(e.kind, next)}`, 'boss');
-  BOSS_SCRIPTS[e.kind].onPhase(c, next, bossRoom(c.floor));
+  BOSS_SCRIPTS[e.kind].onPhase(c, next);
   if (isStagedBoss(e.kind)) raiseStageWard(c, next);
   return true;
 }
 
 /**
- * The scripted part of a boss turn: land a stored wind-up, or start the next move in the rotation when its cooldown
- * is up. Returns null to let the boss fight normally this turn.
+ * The scripted part of a boss turn: carry on with a stored wind-up, or start the next attack in the rotation when its
+ * cooldown is up. Returns null to let the boss fight normally this turn.
  */
 export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean } | null {
   const e = c.enemy;
   if (!isScriptedBoss(e.kind)) return null;
   const script = BOSS_SCRIPTS[e.kind];
-  const room = bossRoom(c.floor);
-  script.everyTurn?.(c, room);
+  tickEncounter(c);
+  script.everyTurn?.(c);
 
   if (e.windup) {
-    const w = e.windup;
-    e.windup = undefined;
-    const move = MOVES[w.moveId];
-    if (w.hpAt !== undefined && w.hpAt - e.hp >= e.maxHp * BREAK_SHARE) {
-      e.recoveryTurns = Math.max(e.recoveryTurns ?? 0, 2);
-      c.cb.addLog(`💥 You broke ${e.name}'s ${move?.name ?? 'attack'}! It reels for 2 turns.`, 'positive');
-      return { timeSpent: 1 };
-    }
-    recordEvadedTelegraph(c, w);
-    const hit = targets(c).filter((t) => onTiles(w.tiles, t.hero.x, t.hero.y));
-    move?.land?.(c, w.tiles, hit);
-    if (!hit.length) e.recoveryTurns = Math.max(e.recoveryTurns ?? 0, 1);
+    continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight);
     return { timeSpent: 1 };
   }
-
   if ((e.moveCooldown ?? 0) > 0) {
     e.moveCooldown = (e.moveCooldown ?? 1) - 1;
     return null;
   }
-  if (!c.canSeeHero || e.aiState !== 'hunting') return null;
-  const phase = e.bossPhase ?? 1;
-  const rot = script.rotation[phase - 1];
-  // try the moves in rotation order from where it left off; the first one usable from here is the one it does
+  if (e.aiState !== 'hunting') return null;
+  const stage = e.bossPhase ?? 1;
+  const rot = script.rotation[stage - 1];
+  // try the attacks in rotation order from where it left off; the first one usable from here is the one it does
   for (let k = 0; k < rot.length; k++) {
     const i = ((e.bossMoveIdx ?? 0) + k) % rot.length;
-    const move = MOVES[rot[i]];
-    if (!move) continue;
-    if (move.now) {
-      if (!move.now(c)) continue;
-      e.bossMoveIdx = i + 1;
-      e.moveCooldown = script.cooldown[phase - 1];
-      return { timeSpent: 1 };
-    }
-    const tiles = move.aim?.(c);
-    if (!tiles || !tiles.length) continue;
-    // only a move that would catch someone where they stand now is worth winding up
-    if (!targets(c).some((t) => onTiles(tiles, t.hero.x, t.hero.y))) continue;
-    e.bossMoveIdx = i + 1;
-    e.moveCooldown = script.cooldown[phase - 1];
-    e.windup = { moveId: move.id, tiles, fromX: e.x, fromY: e.y, name: move.name, icon: move.icon, hpAt: e.hp, threatenedHeroIds: threatenedHeroes(c, tiles) };
-    c.events.emit({ type: 'boss_telegraph', enemyId: e.id, x: e.x, y: e.y, stage: 1, label: move.name });
-    c.cb.addLog(`${move.icon} ${e.name} winds up ${move.name}! Get off the marked tiles, or hit it hard to break it.`, 'boss');
+    const a = BOSS_ATTACKS[rot[i]];
+    const choice = consider(c, a);
+    if (choice.why !== null) continue;
+    if (a.now) {
+      if (!a.now(c)) continue;
+      if (a.rest) tally(e, `rest_${a.id}`, a.rest);
+    } else announce(c, a, choice);
+    e.bossMoveIdx = (i + 1) % rot.length;
+    e.moveCooldown = script.cooldown[stage - 1];
     return { timeSpent: 1 };
   }
   return null;
 }
+
+/** Why each attack of the current stage can or can't be used right now (developer overlay and tests). */
+export function explainBoss(c: MoveCtx): Choice[] {
+  return isScriptedBoss(c.enemy.kind) ? considerAll(c, BOSS_SCRIPTS[c.enemy.kind], BOSS_ATTACKS) : [];
+}
+
+/** Developer laboratory: start a chosen attack now, whatever the rotation says. Returns why it can't be, or null. */
+export function forceAttack(c: MoveCtx, id: string): string | null {
+  const a = BOSS_ATTACKS[id];
+  if (!a || !isScriptedBoss(c.enemy.kind)) return 'no such attack';
+  if (c.enemy.tally) c.enemy.tally[`rest_${id}`] = 0;
+  const choice = consider(c, { ...a, when: undefined });
+  if (choice.why !== null) return choice.why;
+  c.enemy.windup = undefined;
+  if (a.now) return a.now(c) ? null : 'nothing to do it with';
+  announce(c, a, choice);
+  return null;
+}
+
+export { fell };

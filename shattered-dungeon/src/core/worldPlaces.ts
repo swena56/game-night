@@ -10,7 +10,7 @@
  */
 import { createItemFromTemplate } from './content';
 import { isPassable } from './fov';
-import { SeededRNG } from './rng';
+import { hashSeed, SeededRNG } from './rng';
 import { COMMISSION_CHANCE, LORE_SETS, LORE_SET_CHANCE, REGIONAL_ROOMS, RIVALS, RIVAL_CHANCE, ROOM_CHANCE, SMALL_SCENES, newRoomState, regionalScene, setEntry, type RoomState } from './regionalRooms';
 import { DIRS_4, TileType, type DungeonFloor, type Item, type RegionId, type RoomRect } from './types';
 import { roomOpenings, tryBlock } from './variety';
@@ -101,6 +101,9 @@ export type StoryPropKind =
   | 'cold_fire' | 'pack' | 'page' | 'chains' | 'tally' | 'pick' | 'lantern_crushed' | 'rubble' | 'alembic' | 'stain'
   | 'crate_broken' | 'chalk_circle' | 'bone_pile' | 'nest' | 'lamp_pole' | 'desk' | 'table_long' | 'goblet'
   | 'chair_turned' | 'shoes'
+  | 'grave_open' | 'shield' | 'machine' | 'candle_heap' | 'brazier_cold' | 'portrait' | 'torch_stub' | 'vigil_lamp'
+  // the solid thing in the middle of a strange room, drawn by discoveryModels.ts
+  | 'focal'
   // the regional rooms (regionalRooms.ts)
   | 'cabinet' | 'gauge' | 'figure' | 'ghost' | 'eggs' | 'nameplates' | 'nameplate' | 'chart' | 'valve' | 'oven' | 'booth'
   | 'hooks' | 'target' | 'bench' | 'specimen' | 'tray' | 'fossil' | 'lift' | 'glassroot' | 'limb' | 'press' | 'clock'
@@ -217,7 +220,7 @@ export function claimedRooms(floor: DungeonFloor): Set<number> {
 }
 
 /** Rooms a landmark or a scene may use: plain chambers, not the start, not a handcrafted room or a special one. */
-function usableRooms(floor: DungeonFloor, anyFeature = false): RoomRect[] {
+export function usableRooms(floor: DungeonFloor, anyFeature = false): RoomRect[] {
   const entranceRoom = floor.tiles[floor.entrance.y * floor.width + floor.entrance.x]?.roomId;
   const ambush = new Set((floor.ambushes ?? []).map((a) => a.roomId));
   const ritual = new Set((floor.rituals ?? []).map((a) => a.roomId));
@@ -327,7 +330,7 @@ function stamp(floor: DungeonFloor, r: RoomRect, rows: string[], ox: number, oy:
 
 type Spot = 'door' | 'wall' | 'corner' | 'center';
 
-interface PropSpec {
+export interface PropSpec {
   k: StoryPropKind;
   at: Spot | { near: number; d?: number };
   /** Face the room's middle (default), away from it, or toward the prop it stands near. */
@@ -409,19 +412,77 @@ export const STORY_SCENES: readonly StoryDef[] = [
     reward: { chance: 0.35, pool: ['potion_shielding', 'potion_purification', 'gold'], on: 1 } },
 ];
 
+/**
+ * Scenes placed after the shop, the treasury and the stairs have had their pick of rooms (placeLateScene): on a small floor
+ * an early scene can take the one room a merchant would have used.
+ */
+export const LATE_SCENES: readonly StoryDef[] = [
+  { id: 'sluice_engine', entry: 'sc_sluice_engine', regions: ['sewers'],
+    props: [{ k: 'machine', at: 'wall', face: 'in' }, { k: 'stain', at: { near: 0, d: 1 } }, { k: 'skeleton_sit', at: { near: 0, d: 1 }, face: 'near' }, { k: 'rubble', at: { near: 0, d: 2 } }],
+    line: 'A pump lies in pieces, beaten apart with its own handles. It used to keep the lower stair dry.',
+    reward: { chance: 0.35, pool: ['oil_flask', 'throwing_stone'], on: 2 } },
+  { id: 'drowned_watch', entry: 'sc_drowned_watch', regions: ['sewers', 'prison', 'caves'], minDepth: 2,
+    props: [{ k: 'barricade', at: 'door', face: 'in' }, { k: 'pack', at: { near: 0, d: 1 } }, { k: 'skeleton_sit', at: { near: 0, d: 1 }, face: 'near' }, { k: 'lantern_crushed', at: { near: 0, d: 2 } }],
+    line: 'A door wedged shut with packs and bedframes. The lanterns beside it are full, and none was ever lit.',
+    reward: { chance: 0.5, pool: ['oil_flask', 'vigil_candle'], on: 3 } },
+  { id: 'opened_graves', entry: 'sc_opened_graves', regions: ['prison', 'caves', 'halls'],
+    props: [{ k: 'grave_open', at: 'wall', face: 'in' }, { k: 'grave_open', at: { near: 0, d: 2 }, face: 'in' }, { k: 'torch_stub', at: { near: 0, d: 1 } }, { k: 'torch_stub', at: { near: 1, d: 1 } }],
+    line: 'Graves stand open, their lids set neatly to one side. There is a spent torch beside each.' },
+  { id: 'shield_wall', entry: 'sc_shield_wall', regions: ['prison', 'metropolis'],
+    props: [{ k: 'shield', at: 'center' }, { k: 'shield', at: { near: 0, d: 1 } }, { k: 'skeleton_lie', at: { near: 0, d: 1 } }, { k: 'skeleton_lie', at: { near: 0, d: 2 } }],
+    line: 'A line of shields, still locked together, facing the way down. There is not a dent in any of them.',
+    reward: { chance: 0.3, pool: ['throwing_knife', 'potion_shielding'], on: 3 } },
+  { id: 'wax_hoard', entry: 'sc_wax_hoard', regions: ['caves', 'sewers', 'halls'], minDepth: 3,
+    props: [{ k: 'candle_heap', at: 'corner' }, { k: 'nest', at: { near: 0, d: 1 } }, { k: 'candle_heap', at: { near: 0, d: 1 } }],
+    line: 'Hundreds of candle ends, sorted by size and piled round a small nest. None has been chewed.',
+    reward: { chance: 0.5, pool: ['vigil_candle'], on: 2 } },
+  { id: 'scraped_faces', entry: 'sc_scraped_faces', regions: ['metropolis'],
+    props: [{ k: 'portrait', at: 'wall', face: 'in' }, { k: 'portrait', at: { near: 0, d: 2 }, face: 'in' }, { k: 'chair_turned', at: { near: 0, d: 1 }, face: 'out' }],
+    line: 'Portraits in good frames, each with its name. Where the faces should be there is only bare board.' },
+  { id: 'cold_ring', entry: 'sc_cold_ring', regions: ['halls'],
+    props: [{ k: 'chalk_circle', at: 'center' }], ring: { k: 'brazier_cold', n: 5, radius: 1.15 },
+    line: 'Braziers in a ring, each drowned with sand. One set of handprints goes all the way round.' },
+  { id: 'last_light', entry: 'sc_last_light', regions: ['halls', 'metropolis'], minDepth: 17,
+    props: [{ k: 'stain', at: 'center' }], ring: { k: 'torch_stub', n: 9, radius: 0.95 },
+    line: 'Torch stubs, burnt down to the grip, ring a bare patch of floor just big enough for one.',
+    reward: { chance: 0.4, pool: ['oil_flask'], on: 0 } },
+];
+
 /** First scene on a floor, and a second one. */
 export const STORY_CHANCE: [number, number] = [0.7, 0.3];
 
 /** Place up to two storytelling scenes (never two of the same kind). Rewards go on the floor as normal items. */
 export function placeStoryScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string): PlacedStory[] {
-  const rng = storyRng(floorSeed);
-  const out: PlacedStory[] = [];
-  const pool = STORY_SCENES.filter((s) => s.regions.includes(floor.region) && floor.depth >= (s.minDepth ?? 1));
-  const occupied = occupiedTiles(floor);
-  for (const i of sealedOffTiles(floor)) occupied.add(i);
   const usedRooms = new Set<number>();
   if (floor.landmark) usedRooms.add(floor.landmark.roomId);
-  for (const chance of STORY_CHANCE) {
+  const occupied = occupiedTiles(floor);
+  for (const i of sealedOffTiles(floor)) occupied.add(i);
+  return placeScenes(floor, STORY_SCENES, STORY_CHANCE, storyRng(floorSeed), occupied, usedRooms, allocId);
+}
+
+export const LATE_SCENE_CHANCE = 0.5;
+
+/** One more scene in whatever room is left, from its own stream. */
+export function placeLateScene(floor: DungeonFloor, floorSeed: number, allocId: () => string): PlacedStory[] {
+  const rng = new SeededRNG(hashSeed(`${floorSeed}:late-scene`));
+  const usedRooms = claimedRooms(floor);
+  for (const s of [...(floor.stories ?? []), ...(floor.strange ? [floor.strange] : []), ...(floor.landmark ? [floor.landmark] : []), ...(floor.guttering ? [floor.guttering] : []), ...(floor.wayside ? [floor.wayside] : [])]) usedRooms.add(s.roomId);
+  if (!rng.chance(LATE_SCENE_CHANCE)) return [];
+  // little room is left by now, so when the scene drawn fits nowhere another may
+  const occupied = claimedTiles(floor);
+  for (const i of sealedOffTiles(floor)) occupied.add(i);
+  // a ring needs the most open floor and seldom fits, so where it does, it goes first
+  for (const def of rng.shuffle([...LATE_SCENES]).sort((a, b) => Number(!!b.ring) - Number(!!a.ring))) {
+    const placed = placeScenes(floor, [def], [1], rng, occupied, usedRooms, allocId);
+    if (placed.length) return placed;
+  }
+  return [];
+}
+
+function placeScenes(floor: DungeonFloor, scenes: readonly StoryDef[], chances: readonly number[], rng: SeededRNG, occupied: Set<number>, usedRooms: Set<number>, allocId: () => string): PlacedStory[] {
+  const out: PlacedStory[] = [];
+  const pool = scenes.filter((s) => s.regions.includes(floor.region) && floor.depth >= (s.minDepth ?? 1));
+  for (const chance of chances) {
     if (!rng.chance(chance)) break;
     const left = pool.filter((s) => !out.some((o) => o.id === s.id));
     if (left.length === 0) break;
@@ -557,7 +618,7 @@ function nearestSecretDoor(floor: DungeonFloor, x: number, y: number): { x: numb
 }
 
 /** Lay a scene's props out in a room on free, plain ground. Returns null when the room can't hold it. */
-function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupied: Set<number>, rng: SeededRNG): PlacedStory | null {
+export function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupied: Set<number>, rng: SeededRNG): PlacedStory | null {
   const W = floor.width;
   const free = (x: number, y: number) => {
     const c = floor.tiles[y * W + x];
@@ -638,7 +699,7 @@ export function landmarkDef(id: string): LandmarkDef | undefined {
 }
 
 export function storyDef(id: string): StoryDef | undefined {
-  return STORY_SCENES.find((s) => s.id === id) ?? regionalScene(id);
+  return STORY_SCENES.find((s) => s.id === id) ?? LATE_SCENES.find((s) => s.id === id) ?? regionalScene(id);
 }
 
 /** Tiles under a scene's props (rounded), for inspect text and tests. */

@@ -1,4 +1,5 @@
-import { gateBossDamage } from '../src/core/bossStages';
+import { bossDamage } from '../src/core/bossScripts';
+import { wayOut } from '../src/core/bossMarks';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { CoopEngine } from '../src/core/coopEngine';
@@ -229,12 +230,20 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
 
         // The duel plays by the stage rules (bossStages.ts): what holds a ward up is fought first, and fights back
         let ids = 0;
+        let read: { tiles?: object; seen: boolean } = { seen: false };
         for (let turn = 0; turn < 140 && hero.hp > 0 && boss.hp > 0; turn++) {
           const sources = floor.enemies.filter((e) => e.wardFor && e.hp > 0);
           const target = sources.sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y))[0] ?? boss;
+          // an ordinary player, not a perfect one: reads two warnings in three
+          if (boss.windup && boss.windup.tiles !== read.tiles) read = { tiles: boss.windup.tiles, seen: rng.chance(2 / 3) };
+          const way = read.seen ? wayOut(floor, hero, boss.windup?.tiles ?? []) : [];
           if (hero.hp <= hero.maxHp * 0.35 && potsLeft > 0) {
             potsLeft--;
             hero.hp = hero.maxHp;
+          } else if (way?.length) {
+            // and walks off the tiles a guardian has marked (encounter.ts)
+            hero.x = way[0].x;
+            hero.y = way[0].y;
           } else if (boss.pumpedUp >= 2 && chebyshev(hero.x, hero.y, boss.x, boss.y) <= 2) {
             // Smart hero steps back from telegraphed slam
             hero.x = Math.max(2, hero.x - Math.sign(boss.x - hero.x || 1));
@@ -243,7 +252,7 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
             hero.y += Math.sign(target.y - hero.y);
           } else {
             const out = resolveHeroAttack(hero, target, rng, { surprise: false });
-            if (out.hit) target.hp = Math.max(0, target.hp - gateBossDamage(target, out.damage));
+            if (out.hit) target.hp = Math.max(0, target.hp - bossDamage(floor, target, out.damage));
             floor.enemies = floor.enemies.filter((e) => e.hp > 0);
           }
 
@@ -255,9 +264,10 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
         if (boss.hp <= 0 && hero.hp > 0) wins++;
       }
       const winRate = wins / runs;
+      if (process.env.SHOW_RATES) console.log(`rate ${setup.kind} ${winRate}`);
       expect(sawPhase2).toBe(true);
-      expect(winRate).toBeGreaterThanOrEqual(0.2);
-      expect(winRate).toBeLessThanOrEqual(0.9);
+      expect(winRate, setup.kind).toBeGreaterThanOrEqual(0.2);
+      expect(winRate, setup.kind).toBeLessThanOrEqual(0.9);
     }
   });
 

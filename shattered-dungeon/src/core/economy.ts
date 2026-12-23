@@ -10,7 +10,7 @@
 import type { Item, ItemCategory } from './types';
 
 export type MerchantKind = 'quartermaster' | 'armorer' | 'alchemist' | 'arcanist' | 'curio' | 'peddler';
-export type ServiceId = 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock' | 'hold' | 'scout' | 'bargain';
+export type ServiceId = 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock' | 'hold' | 'scout' | 'bargain' | 'rework';
 
 export const ECONOMY = {
   /** Gold coming in, beyond the piles and chests the generator places. */
@@ -66,6 +66,8 @@ export const ECONOMY = {
     temper: { base: 180, growth: 1.8, perVisit: 0.5 },
     /** a chosen enchantment or glyph */
     enchant: { base: 240, perTier: 45, replace: 1.4 },
+    /** one property changed for another of its kind; dearer by tier, and the second time */
+    rework: { base: 90, perRank: 45, again: 1.6 },
     identify: { price: 30 },
     uncurse: { price: 55 },
     /** #2617: share of the price paid to hold a ware */
@@ -151,7 +153,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
     blurb: 'Weapons, armor and a forge that is still hot.',
     greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
-    services: ['temper', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
+    services: ['temper', 'rework', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
   },
   alchemist: {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
@@ -235,6 +237,11 @@ export function temperPrice(level: number, done = 0): number {
 export function enchantPrice(tier: number | undefined, replaces: boolean): number {
   const e = ECONOMY.services.enchant;
   return (e.base + e.perTier * ((tier ?? 1) - 1)) * (replaces ? e.replace : 1);
+}
+
+export function reworkPrice(rank: number, done = 0): number {
+  const r = ECONOMY.services.rework;
+  return (r.base + r.perRank * rank) * Math.pow(r.again, done);
 }
 
 export function restockPrice(depth: number, done = 0): number {

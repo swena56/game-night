@@ -184,6 +184,7 @@ function registerGameNightUI() {
             bossRush={bossRush}
             roomSlotKey={`room_${key}`}
             autoCoop={autoCoop}
+            title={!autoCoop && !bossRush}
             onSyncProgress={(summary) => {
               const now = Date.now();
               if (now - lastSyncAt > 4000) {

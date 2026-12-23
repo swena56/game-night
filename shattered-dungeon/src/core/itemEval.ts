@@ -17,6 +17,7 @@
 import { getActiveSynergiesForItem, getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { getEffectiveStrength } from './combat';
 import { weaponFamily, WEAPON_TRAITS } from './loot';
+import { pactOf } from './affixData';
 import { AFFIX_BY_ID, CLASS_TOOLS, hasRarity, isArtifact, itemRarity, rarityRank } from './itemRarity';
 import type { Hero, Item } from './types';
 
@@ -68,7 +69,7 @@ function propertyBonus(item: Item): number {
   let b = 0;
   for (const a of item.affixes ?? []) {
     const t = AFFIX_BY_ID.get(a)?.tier;
-    b += t === 'notable' ? 0.12 : t === 'signature' ? 0.25 : t === 'mythic' ? 0.1 : 0;
+    b += t === 'notable' || t === 'pact' ? 0.12 : t === 'signature' ? 0.25 : t === 'mythic' ? 0.1 : 0;
   }
   if (item.enchant || item.glyph) b += 0.12;
   b += (item.edges?.length ?? 0) * 0.06;
@@ -279,6 +280,11 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
     const likely = worn ? power(item, 2, Math.max(strength, req)) / wornPower : 9;
     if (ratio >= 0.85 || likely >= UPGRADE_AT) return done('potential', ratio, deltas);
     return done(valuable ? 'sidegrade' : 'inferior', ratio, deltas);
+  }
+  const pact = pactOf(item);
+  if (item.cursed && item.cursedKnown && pact) {
+    reasons.unshift(`Cursed: it binds to you once worn. ${pact.name}: ${pact.text} ${pact.drawback}`);
+    return done('sidegrade', ratio, deltas);
   }
   if (item.cursed && item.cursedKnown) {
     reasons.unshift('Known to be cursed: it binds to you once worn.');

@@ -83,7 +83,7 @@ const DEPTHS = (process.env.DEPTHS || '1,2,3,4,6,7,8,9,11,12,13,14,16,17,18,19,2
       await tab.first().click();
       await page.waitForTimeout(400);
       await shot('90-journal-mysteries');
-      await page.getByRole('tab', { name: /^Places/ }).click();
+      await page.getByRole('tab', { name: /^History/ }).click();
       await page.waitForTimeout(300);
       await shot('91-journal-places');
     }

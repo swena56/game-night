@@ -266,7 +266,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
               {foundEval && foundEval.verdict !== 'none' && <VerdictTag verdict={foundEval.verdict} compact />}
             </div>
             {foundEval && foundEval.reasons.length > 0 && <div className="spd-swap-reasons">{foundEval.reasons.join(' ')}</div>}
-            <AffixList item={found} known={known} />
+            <AffixList item={found} known={known} hero={engine.state.hero} floor={engine.getFloor()} />
             <p className="spd-swap-desc">{known ? found.description : 'Unidentified: use it or read a Scroll of Identify to learn what it is.'}</p>
           </div>
           {groundUseLabel && onUseGround && (

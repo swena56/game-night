@@ -1,3 +1,4 @@
+import { LOUDNESS, makeNoise } from '../noise';
 import { chebyshev, getTile, isPassable } from '../fov';
 import { igniteArea } from '../environment';
 import { smashCoversAround } from '../cover';
@@ -24,6 +25,7 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
   const { floor } = ctx;
   if (barrel.kind === 'explosive') {
     ctx.events.emit({ type: 'explosion', x: barrel.x, y: barrel.y, radius: 2, color: '#f97316' });
+    if (!floor.plainSenses) makeNoise(floor, barrel.x, barrel.y, LOUDNESS.explosion, ctx.events);
     igniteArea(floor, barrel.x, barrel.y, 1);
     // TODO #4: the blast also breaks cover around it
     for (const line of smashCoversAround(floor, barrel.x, barrel.y, 1)) ctx.log(line, 'combat');

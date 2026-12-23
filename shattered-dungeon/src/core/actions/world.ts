@@ -12,6 +12,7 @@ import { GUTTER_FUEL, VIGIL_FUEL, landmarkDef, storyDef } from '../worldPlaces';
 import { CHAMBER_DEFS, chamberClueLine, insideChamber } from '../secretChambers';
 import { noticeSection4World } from '../section4Features';
 import { recordFloorCounterplay } from '../bossScripts';
+import { settleArena } from '../encounterAftermath';
 import { createItemFromTemplate } from '../content';
 
 const BOSS_COUNTERPLAY_META: Record<string, { id: string; title: string; lore: string; bonusItem: string }> = {
@@ -211,7 +212,13 @@ export function bumpVigilLamp(ctx: WorldCtx, sconce: SconceData, hero: Hero, her
 export function afterBossSlain(ctx: WorldCtx, boss: Enemy): string | null {
   const entry = BOSS_ENTRY[boss.kind];
   const { floor } = ctx;
+  // read before the hall is put to rights: the feat is for keeping the lights in through the eclipse
+  const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
+  const roomSconces = (floor.sconces ?? []).filter((s) => !bossRoom || s.roomId === bossRoom.id);
+  const heldTheLight = Boolean(floor.eclipse) && roomSconces.length > 0 && roomSconces.every((s) => s.lit);
+  settleArena(ctx, boss);
   for (const sc of floor.sconces ?? []) {
+    sc.snuffed = undefined;
     if (sc.lit) continue;
     sc.lit = true;
     ctx.events.emit({ type: 'sconce_lit', x: sc.fx, y: sc.fy, wx: sc.x, wy: sc.y });
@@ -224,18 +231,15 @@ export function afterBossSlain(ctx: WorldCtx, boss: Enemy): string | null {
   if (entry) ctx.events.emit({ type: 'discovery', entry, x: boss.x, y: boss.y });
 
   // Boss-specific counterplay achievement & bonus reward (#29)
+  // (a save from before branches lost their guardians may still hold one: its feat is not paid twice)
   const cp = BOSS_COUNTERPLAY_META[boss.kind];
-  if (cp) {
+  if (cp && !floor.branch) {
     // Check kill-time conditions for Auric (reached Phase III with no tithe left) & Vaelor (eclipse active with sconces lit)
     if (boss.kind === 'sovereign_auric') {
       const titheLeft = floor.groundItems.some((g) => g.item.templateId === 'gold' && g.item.cursed);
       if ((boss.bossPhase ?? 1) >= 3 && !titheLeft) recordFloorCounterplay(floor, cp.id);
     } else if (boss.kind === 'vaelor') {
-      const bossRoom = floor.rooms.find((r) => r.kind === 'boss');
-      const roomSconces = (floor.sconces ?? []).filter((s) => !bossRoom || s.roomId === bossRoom.id);
-      if (floor.eclipse && roomSconces.length > 0 && roomSconces.every((s) => s.lit)) {
-        recordFloorCounterplay(floor, cp.id);
-      }
+      if (heldTheLight) recordFloorCounterplay(floor, cp.id);
     }
     if (floor.bossCounterplays?.includes(cp.id)) {
       const bonus = createItemFromTemplate(cp.bonusItem, `cp_${cp.id}_${floor.depth}`, {

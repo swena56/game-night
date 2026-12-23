@@ -1,6 +1,9 @@
+import { pactOf } from './affixData';
+import { hangMissingSconces } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
+import { placeDiscoveries } from './discoveries';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
 import { placeInscription } from './inscriptions';
@@ -320,6 +323,8 @@ export function generateFloor(
         placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
         thinHealing(floor, floorSeed, partySize);
         placeDarkness(floor, floorSeed, allocId);
+        hangMissingSconces(floor);
+        placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
       }
       return floor;
     }
@@ -347,7 +352,9 @@ export function generateBranchFloor(
   allocId: () => string,
   maxDepth = 25
 ): DungeonFloor {
-  const effectiveDepth = Math.max(2, Math.min(maxDepth - 1, entryDepth + subFloor));
+  let effectiveDepth = Math.max(2, Math.min(maxDepth - 1, entryDepth + subFloor));
+  // a branch holds an elite, never the region's guardian: that would spoil the real fight and pay its trophy twice
+  if (isBossDepth(effectiveDepth, maxDepth)) effectiveDepth -= 1;
   const floor = generateFloor(effectiveDepth, floorSeed, difficulty, allocId, maxDepth, true, 1, [], { chambers: true });
   delete floor.branchStairs;
   delete floor.perilousStairs;
@@ -423,15 +430,18 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     const keep = c === 'weapon' || c === 'armor' ? SCATTER_KEEP.gear : c === 'ring' ? SCATTER_KEEP.ring : c === 'wand' ? SCATTER_KEEP.wand : 1;
     return thin.next() < keep;
   });
+  // two finds on one floor are seldom the same thing twice
+  const seen = new Set<string>();
+  if (!roads) floor.classicGear = true;
   const roll = (item: Item | undefined, source: LootSource) => {
-    if (item) rollLoot(item, depth, source, floorSeed);
+    if (item) rollLoot(item, depth, source, floorSeed, { seen, classic: !roads });
   };
   for (const g of floor.groundItems) roll(g.item, 'floor');
   // economy overhaul: deep floors stop littering plain gear nobody wears; most of it turns up as the coin it was worth
   if (depth >= ECONOMY.clutter.fromDepth) {
     for (const g of floor.groundItems) {
       const c = g.item.category;
-      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold)) continue;
+      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold) || pactOf(g.item)) continue;
       g.item = createItemFromTemplate('gold', g.item.id, { quantity: Math.max(15, salePrice({ ...g.item, identified: true })) });
     }
   }
@@ -583,6 +593,15 @@ function generateLinearFallbackFloor(
 /** Backward-compatible alias for Floor 1–5 callers/tests. */
 export const generateSewerFloor = generateFloor;
 
+/**
+ * A guardian's health on its own floor, over its template (which matches use as it is). Every attack that matters is
+ * warned now (encounter.ts), so a fight has to last long enough for the warnings to be the fight. Measured on full runs:
+ * without it a hero who read the marks left floors 5-20 with over 85% health (scripts/bossLab.ts, balance-report.md).
+ */
+const GUARDIAN_VIGOR: Partial<Record<EnemyKind, number>> = {
+  mire_sovereign: 1.35, razor_phantom: 1.6, ironclad_colossus: 1.5, sovereign_auric: 1.25, vaelor: 1.4,
+};
+
 function generateBossFloor(
   depth: number,
   rng: SeededRNG,
@@ -645,8 +664,11 @@ function generateBossFloor(
           ? [[9, 10], [17, 10], [9, 14], [17, 14], [9, 18], [17, 18]]
           : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
   for (const [px, py] of pillars) {
-    setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Wall, arena.id);
+    setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Pillar, arena.id);
   }
+
+  // Floor 5 (Mire Sovereign): a drain valve either side; each empties its half of the cistern (pullArenaValve)
+  if (depth === 5) for (const [vx, vy] of [[7, 13], [19, 15]]) setTile(tiles, width, vx, vy, TileType.LeverOff, arena.id);
 
   // Floor 15 (Ironclad Colossus): 4 corner Crystal Pylons!
   if (depth === 15) {
@@ -724,9 +746,20 @@ function generateBossFloor(
   const enemies: Enemy[] = [
     createEnemyFromTemplate(meta.bossKind, allocId(), 13, 17, difficulty),
   ];
+  {
+    // a short run's hero reaches its guardians with half the gear, so they get half the extra health
+    const extra = (GUARDIAN_VIGOR[meta.bossKind] ?? 1) - 1;
+    const boss = enemies[0];
+    boss.hp = boss.maxHp = Math.round(boss.maxHp * (1 + (maxDepth >= 25 ? extra : extra / 2)));
+  }
 
   if (depth === 25) {
-    enemies.push(createEnemyFromTemplate('burning_fist', allocId(), 10, 16, difficulty));
+    // Vaelor's attendant: half a Cinder Talon. At full strength it did three times Vaelor's own damage to a hero.
+    const talon = createEnemyFromTemplate('burning_fist', allocId(), 10, 16, difficulty);
+    talon.hp = talon.maxHp = Math.round(talon.maxHp * 0.5);
+    talon.minDmg = Math.round(talon.minDmg * 0.45);
+    talon.maxDmg = Math.round(talon.maxDmg * 0.45);
+    enemies.push(talon);
   }
 
   const groundItems: GroundItem[] = [

@@ -5,7 +5,6 @@ import { GameEngine } from '../src/core/engine';
 import { getTile, isPassable } from '../src/core/fov';
 import { floorNumber } from '../src/core/runStats';
 import { hashSeed } from '../src/core/rng';
-import { recordFailedRunEcho } from '../src/core/section4Features';
 import { TileType, type SimEvent } from '../src/core/types';
 import { packStateTiles, unpackStateTiles } from '../src/core/wire';
 
@@ -232,9 +231,8 @@ describe('Section 4 Dungeon & World Features (#34–#40)', () => {
     expect(hero.inventory.reduce((s, it) => s + it.quantity, 0)).toBe(totalQtyBefore + cf.npc!.offerItem.quantity);
   });
 
-  it('#39: creates haunted echo-rooms that replay ghostly silhouettes and reveal hidden traps (plus past-run echoes)', () => {
+  it('#39: creates haunted echo-rooms that replay ghostly silhouettes and reveal hidden traps', () => {
     const { seed } = findFloorWith(2, (f) => (f.echoRooms?.length ?? 0) > 0, 120);
-    recordFailedRunEcho(seed, 2, 10, 10, 'Past Hero');
 
     const engine = new GameEngine({ seed, heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
     engine.skipStartBoon();

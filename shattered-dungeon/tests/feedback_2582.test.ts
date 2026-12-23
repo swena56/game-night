@@ -118,24 +118,6 @@ describe('Feedback #2582 & Bot Functionality Acceptance Checks', () => {
     expect(hasStatus(hero.statuses, 'invisibility')).toBe(true);
   });
 
-  it('bones cache spawns fallen hero item + gold on matching depth', () => {
-    const eng = new GameEngine({ seed: 'BONES-TEST', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
-    const floor = eng.getFloor();
-    const beforeCount = floor.groundItems.length;
-    const relic = createItemFromTemplate('longsword', 'old_sword', { level: 2, identified: true });
-    const spawned = eng.trySpawnBonesOnFloor(floor, {
-      depth: 1,
-      heroClass: 'warrior',
-      causeOfDeath: 'Slain by Cistern Vole',
-      item: relic,
-      gold: 80,
-      savedAt: new Date().toISOString(),
-    });
-    expect(spawned).toBe(true);
-    expect(floor.groundItems.length).toBe(beforeCount + 2);
-    expect(floor.groundItems.some((gi) => gi.item.templateId === 'longsword' && gi.item.level === 2)).toBe(true);
-  });
-
   it('co-op bots act in exploration, auto-confirm combat without waiting, revive downed allies, and never block stairs', () => {
     const engine = new CoopEngine(
       'BOT1',

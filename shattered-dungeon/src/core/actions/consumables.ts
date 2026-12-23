@@ -1,3 +1,4 @@
+import { LOUDNESS, makeNoise } from '../noise';
 import { applyStatus, removeStatus } from '../status';
 import { breachWeakWall } from '../section4Features';
 import { edgeOptions, EDGE_LEVELS } from '../loot';
@@ -274,6 +275,7 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
     }
     case 'scroll_earth_shatter': {
       ctx.events.emit({ type: 'explosion', x: hero.x, y: hero.y, radius: 3, color: '#a8a29e' });
+      if (!floor.plainSenses) makeNoise(floor, hero.x, hero.y, LOUDNESS.collapse, ctx.events);
       let breached = 0;
       for (const ww of floor.weakWalls ?? []) {
         if (!ww.breached && Math.max(Math.abs(ww.x - hero.x), Math.abs(ww.y - hero.y)) <= 3) {

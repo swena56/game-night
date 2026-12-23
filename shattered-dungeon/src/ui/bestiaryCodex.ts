@@ -1,6 +1,7 @@
 import { ENEMY_TEMPLATES } from '../core/content';
 import { foeMoveInfo, type FoeMoveInfo } from '../core/enemyMoves';
 import type { EnemyKind } from '../core/types';
+import type { FoeKnowledge } from '../save/profile';
 import { RULES_REFERENCE, searchRulesReference, type RuleEntry } from './accessibility';
 
 export interface BestiaryEntry {
@@ -19,6 +20,8 @@ export interface BestiaryEntry {
   weaknesses: string[];
   discovered: boolean;
   metThisRun: boolean;
+  /** 1 seen, 2 beaten (its numbers), 3 its ways learnt (weaknesses, its move). profile.ts foeKnowledge. */
+  known: FoeKnowledge;
 }
 
 export function deriveEnemyTraits(kind: EnemyKind, description: string): { resistances: string[]; weaknesses: string[] } {
@@ -59,7 +62,11 @@ export function deriveEnemyTraits(kind: EnemyKind, description: string): { resis
   return { resistances: [...resistances], weaknesses: [...weaknesses] };
 }
 
-export function buildBestiaryEntries(discovered: readonly EnemyKind[], thisRun: readonly EnemyKind[] = []): BestiaryEntry[] {
+/** How well a kind is known, given whether it has been seen. Left out, everything seen is known in full. */
+export type Knowledge = (kind: EnemyKind, seen: boolean) => FoeKnowledge;
+const full: Knowledge = (_k, seen) => (seen ? 3 : 0);
+
+export function buildBestiaryEntries(discovered: readonly EnemyKind[], thisRun: readonly EnemyKind[] = [], knowledge: Knowledge = full): BestiaryEntry[] {
   const seenSet = new Set<EnemyKind>([...discovered, ...thisRun]);
   const runSet = new Set<EnemyKind>(thisRun);
   return (Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).map((kind) => {
@@ -81,6 +88,7 @@ export function buildBestiaryEntries(discovered: readonly EnemyKind[], thisRun: 
       weaknesses: traits.weaknesses,
       discovered: seenSet.has(kind),
       metThisRun: runSet.has(kind),
+      known: knowledge(kind, seenSet.has(kind)),
     };
   });
 }
@@ -91,9 +99,9 @@ export function buildBestiaryEntries(discovered: readonly EnemyKind[], thisRun: 
  */
 export function searchBestiary(
   query: string,
-  opts: { discovered: readonly EnemyKind[]; thisRun?: readonly EnemyKind[]; onlyDiscovered?: boolean },
+  opts: { discovered: readonly EnemyKind[]; thisRun?: readonly EnemyKind[]; onlyDiscovered?: boolean; knowledge?: Knowledge },
 ): BestiaryEntry[] {
-  const entries = buildBestiaryEntries(opts.discovered, opts.thisRun);
+  const entries = buildBestiaryEntries(opts.discovered, opts.thisRun, opts.knowledge);
   const q = query.trim().toLowerCase();
   return entries.filter((entry) => {
     if (opts.onlyDiscovered && !entry.discovered) return false;
@@ -103,11 +111,8 @@ export function searchBestiary(
       entry.name,
       entry.kind,
       entry.description,
-      entry.move?.name ?? '',
-      entry.move?.text ?? '',
-      entry.move?.counter ?? '',
-      ...entry.resistances,
-      ...entry.weaknesses,
+      // a search finds nothing the page would not show
+      ...(entry.known >= 3 ? [entry.move?.name ?? '', entry.move?.text ?? '', entry.move?.counter ?? '', ...entry.resistances, ...entry.weaknesses] : []),
     ]
       .join(' ')
       .toLowerCase();
@@ -118,8 +123,9 @@ export function searchBestiary(
 export function searchCodexAndRules(
   query: string,
   discovered: readonly EnemyKind[],
+  knowledge?: Knowledge,
 ): { rules: RuleEntry[]; monsters: BestiaryEntry[] } {
   const rules = query.trim() ? searchRulesReference(query) : RULES_REFERENCE;
-  const monsters = searchBestiary(query, { discovered, onlyDiscovered: true });
+  const monsters = searchBestiary(query, { discovered, onlyDiscovered: true, knowledge });
   return { rules, monsters };
 }

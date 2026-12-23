@@ -1,12 +1,13 @@
 /**
  * One turn of the dark for one hero, in order: what light reaches them (illumination.ts), what it does to their mind
- * (sanity.ts), what they imagine (psyche.ts), and what comes (hollow.ts). Both engines call this once per hero per
+ * (sanity.ts), what they imagine (psyche.ts), what comes (hollow.ts), and what they notice (discovery.ts). Both engines call this once per hero per
  * committed world turn, after the torch has burned; competitive matches never do.
  */
 import { tickHollow, type HollowCtx } from '../hollow';
 import { psycheCue } from '../psyche';
 import { darkProfile, restoreSanity, SANITY, sanityWarning, tickSanity, type SanityTick } from '../sanity';
 import type { Hero } from '../types';
+import { tickDiscoveries } from './discovery';
 
 export function tickDarkness(ctx: HollowCtx, hero: Hero, who = 'You'): SanityTick {
   const { floor } = ctx;
@@ -28,6 +29,7 @@ export function tickDarkness(ctx: HollowCtx, hero: Hero, who = 'You'): SanityTic
     if (cue.text && who === 'You') ctx.log(cue.text, 'info');
   }
   tickHollow(ctx, hero, t.outlook, who);
+  tickDiscoveries(ctx, hero, allies);
   return t;
 }
 

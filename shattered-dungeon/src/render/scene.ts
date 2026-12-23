@@ -1,3 +1,5 @@
+import { applyPose, type PoseOut, bossReleasePose, bossWindupPose, RELEASE_SECONDS, updateBossAspect } from './bossPoses';
+import { bossConditions } from '../core/bossScripts';
 import { visibleMarks } from '../core/spectral';
 import { bowDraw, poseBowString } from './bowString';
 import { AttackSequence } from './attackSequence';
@@ -9,6 +11,7 @@ import { createGrassTuft, swayInstancedGrass } from './grassTuft';
 import { createChasmRims } from './chasmRims';
 import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } from './chestModel';
 import * as THREE from 'three';
+import { THEME_META } from '../core/affixData';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { ContextRecoveryBanner, isMobileGpu } from './mobileGpu';
 import { AutoQualityGovernor } from './autoQuality';
@@ -65,6 +68,10 @@ import { bonesGeometry, chasmEdges, crackGeometry, createChasmEdges, createTrapM
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
+import { hashSeed } from '../core/rng';
+import { createEchoFigure, createRemains, createSignMesh, createStrangeFocal, createVeiledMesh } from './discoveryModels';
+import type { EchoFigure } from '../core/echoes';
+import { isFrayed, signDef } from '../core/hiddenSigns';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { landmarkBodyTiles } from './worldProps';
 import { landmarkDef } from '../core/worldPlaces';
@@ -203,7 +210,10 @@ interface TransientFx {
   mesh: THREE.Object3D;
   age: number;
   life: number;
-  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers' | 'figment';
+  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers' | 'figment' | 'echo';
+  /** echo: the tiles it walks through, and how it carries itself */
+  path?: { x: number; y: number }[];
+  pose?: EchoFigure['pose'];
   /** rune: turns per second (negative = the other way) */
   spin?: number;
   /** rune / glow: peak opacity, and scale at start and end */
@@ -980,6 +990,21 @@ export class DungeonRenderer {
     this.fxGroup.add(fig);
     const strength = this.mindEffects === 'reduced' ? 0.55 : 1;
     this.transientFx.push({ mesh: fig, age: 0, life: cue === 'shadow' ? 1.1 : 1.9, kind: 'figment', peak: (0.5 + tier * 0.08) * strength, spin: cue === 'shadow' ? (x % 2 ? 0.9 : -0.9) : 0 });
+  }
+
+  /** A moment the stone kept (core/echoes.ts): pale figures walk their paths and are gone. The board plays on. */
+  private spawnEcho(figures: readonly EchoFigure[]): void {
+    if (this.mindEffects === 'off') return;
+    const strength = this.mindEffects === 'reduced' ? 0.4 : 0.62;
+    for (const f of figures) {
+      // with motion reduced they stand where the moment happened, and fade
+      const path = this.reduceMotion ? [f.path[Math.floor(f.path.length / 2)]] : f.path;
+      const mesh = createEchoFigure(f.pose === 'tall');
+      mesh.position.set(path[0].x, 0, path[0].y);
+      mesh.rotation.y = this.camYaw;
+      this.fxGroup.add(mesh);
+      this.transientFx.push({ mesh, age: -f.delay, life: f.secs, kind: 'echo', peak: strength, path, pose: f.pose });
+    }
   }
 
   public setCombatFeedback(shake: boolean, hitStop: boolean, particles: boolean, flashes: boolean, intensity: number): void {
@@ -2553,11 +2578,34 @@ export class DungeonRenderer {
         this.spawnShockwaveRing(ev.x, ev.y, 0xb8b4ff, 0.8);
         this.spawnBurst(ev.x, 0.3, ev.y, 0xb8b4ff, 18);
         break;
+      case 'sign_read':
+        this.transientFx.push({ mesh: this.floorGlow(ev.x, ev.y, 0xd8cba8, 1.1, 0), age: 0, life: 1.6, kind: 'glow', peak: 0.4, grow: [0.7, 1.1] });
+        break;
+      case 'veil_parted':
+        this.transientFx.push({ mesh: this.floorGlow(ev.x, ev.y, 0xaeb6d6, 1.3, 0), age: 0, life: 2, kind: 'glow', peak: 0.35, grow: [0.5, 1.1] });
+        break;
+      case 'strange_used':
+        this.glowPulse(ev.x, 0.8, ev.y, 0xf0d9a8, 1.2);
+        break;
+      case 'echo':
+        this.spawnEcho(ev.figures);
+        break;
+      case 'echo_replay':
+        // the haunted echo-room's lone figure: from where it stood to the trap that ended it
+        this.spawnEcho([{ pose: 'walk', path: [{ x: ev.x, y: ev.y }, { x: ev.trapX, y: ev.trapY }], delay: 0, secs: 2.6 }]);
+        break;
       case 'region_enter': {
         if (!this.reduceMotion) {
           this.regionSweepTimer = 1.4;
           this.regionSweepYawBase = this.targetYaw;
         }
+        break;
+      }
+      case 'gear_trigger': {
+        // one small sign in the property's own colour; what it did (sparks, arcs, numbers) is shown by its own events
+        const col = new THREE.Color(THEME_META[ev.theme].color).getHex();
+        this.glowPulse(ev.x, 0.7, ev.y, col, 0.9);
+        if (!this.reduceMotion) this.spawnBurst(ev.x, 0.5, ev.y, col, 6);
         break;
       }
       case 'item_upgraded': {
@@ -2695,7 +2743,31 @@ export class DungeonRenderer {
         }
         break;
       }
+      case 'boss_attack': {
+        const bv = this.enemyVisuals.get(ev.enemyId);
+        if (bv && ev.pose) bv.release = { pose: ev.pose, result: ev.result, u: 0 };
+        if (ev.result === 'broken') {
+          this.addFloater('BROKEN!', '#facc15', ev.x, 1.5, ev.y);
+          this.spawnShockwaveRing(ev.x, ev.y, 0xfde68a, 0.5);
+          this.triggerImpact(0.6, 0.06);
+        } else if (ev.pose === 'slam' || ev.pose === 'swell' || ev.pose === 'charge') {
+          this.spawnShockwaveRing(ev.x, ev.y, 0xd6d3d1, 0.7);
+          this.triggerImpact(0.7, 0.06);
+        }
+        break;
+      }
+      case 'sconce_snuffed':
+        emitEffect(this.pool, 'shadow', { x: ev.x, z: ev.y, intensity: 0.8 });
+        break;
+      case 'boss_fallen':
+        this.spawnShockwaveRing(ev.x, ev.y, 0xfde68a, 1.1);
+        this.glowPulse(ev.x, 0.8, ev.y, 0xffd9a0, 1.6);
+        break;
       case 'boss_telegraph':
+        if (ev.pose && ev.stage === 2) {
+          this.addFloater(`${ev.turns ?? 1}…`, '#fb923c', ev.x, 1.4, ev.y);
+          break;
+        }
         this.addFloater(ev.label ? `${ev.label.toUpperCase()}!` : ev.stage === 2 ? 'SMASH!' : 'PUMPING UP!', ev.label ? '#fb923c' : '#39ff14', ev.x, 1.4, ev.y);
         break;
       case 'state_updated':
@@ -3245,6 +3317,40 @@ export class DungeonRenderer {
     mesh.position.set(x + (Math.random() - 0.5) * 0.3, 0.018, z + (Math.random() - 0.5) * 0.3);
     this.fxGroup.add(mesh);
     this.floorSplats.push({ mesh, age: 0, life: 6.0 });
+  }
+
+  /** The colour the player chose for the hero's cloak, or null for the class's own. */
+  private heroCloak: string | null = null;
+  public setHeroCloak(hex: string | null): void {
+    this.heroCloak = hex; // the next sync sees a new signature and rebuilds the hero
+  }
+
+  /** How the room's light answers the end of a run (endings.ts moods); eased in, and lifted for the next run. */
+  private static readonly MOODS = {
+    dawn: { hemi: 2.1, hero: 1.25, tint: 0xffca8a, by: 0.55 },
+    night: { hemi: 0.5, hero: 0.1, tint: 0x4a5fa8, by: 0.7 },
+    still: { hemi: 1.2, hero: 0.65, tint: 0xd8d4c8, by: 0.6 },
+    ember: { hemi: 0.5, hero: 0.55, tint: 0xffb066, by: 0.5 },
+    gold: { hemi: 1.8, hero: 1, tint: 0xfff0cc, by: 0.55 },
+    death: { hemi: 0.6, hero: 0.3, tint: 0x8a5a5a, by: 0.45 },
+  } as const;
+  private mood: keyof typeof DungeonRenderer.MOODS | null = null;
+  private moodIn = 0;
+  private readonly moodTint = new THREE.Color();
+  public concludeMood(mood: keyof typeof DungeonRenderer.MOODS | null): void {
+    this.mood = mood;
+    this.moodIn = mood && this.reduceMotion ? 1 : 0;
+  }
+
+  private applyMood(dt: number): void {
+    if (!this.mood) return;
+    const m = DungeonRenderer.MOODS[this.mood];
+    this.moodIn = Math.min(1, this.moodIn + dt / 3);
+    const k = this.moodIn * this.moodIn * (3 - 2 * this.moodIn);
+    this.hemiLight.color.lerp(this.moodTint.setHex(m.tint), k * m.by);
+    this.hemiLight.intensity *= 1 + (m.hemi - 1) * k;
+    this.heroLight.intensity *= 1 + (m.hero - 1) * k;
+    this.bounceLight.intensity *= 1 + (Math.min(1, m.hero) - 1) * k;
   }
 
   /** Seconds of victory embers left, and the clock for the next volley. */
@@ -5166,7 +5272,7 @@ export class DungeonRenderer {
           });
         } else if (cell.type === TileType.LeverOff || cell.type === TileType.LeverOn) {
           // Environmental Puzzle Props (Lever, Pressure Plate, Push-Block, Collapsing Bridge, Vault Gate) (#2580 item 5)
-          const valve = floor.puzzles?.some((p) => p.kind === 'sluice' && p.leverX === x && p.leverY === y);
+          const valve = floor.puzzles?.some((p) => p.kind === 'sluice' && p.leverX === x && p.leverY === y) || floor.rooms.some((r) => r.kind === 'boss' && r.id === cell.roomId);
           this.placeProp(`lever:${at}`, `${cell.type}:${valve}`, () => {
             const m = valve ? createSluiceValveMesh(cell.type === TileType.LeverOn) : createLeverMesh(cell.type === TileType.LeverOn);
             m.position.set(x, 0, y);
@@ -5347,6 +5453,16 @@ export class DungeonRenderer {
           this.placeProp(`gloam:${at}`, gloamMark.kind, () => {
             const mesh = createSpectralMarkMesh(gloamMark.kind);
             mesh.position.set(x, 0.03, y);
+            return mesh;
+          });
+        }
+        // writing one kind of light brings out (core/hiddenSigns.ts): a stain until it is read
+        const sign = floor.signs?.find((q) => q.x === x && q.y === y);
+        if (sign) {
+          const by = signDef(sign.id)?.by ?? 'flame';
+          this.placeProp(`sign:${at}`, `${by}:${Boolean(sign.read)}`, () => {
+            const mesh = createSignMesh(by, Boolean(sign.read), x * 7919 + y * 104729);
+            mesh.position.set(x, 0.026, y);
             return mesh;
           });
         }
@@ -5603,6 +5719,35 @@ export class DungeonRenderer {
       this.placeProp(`wayside:${way.id}`, `${way.kind}:${Boolean(way.used)}`, () => {
         const mesh = createWaysideMesh(way.kind, Boolean(way.used), way.fx - way.x, way.fy - way.y);
         mesh.position.set(way.x, 0, way.y);
+        return mesh;
+      });
+    }
+    // a strange room's middle, and a thing in the wall that only a frayed mind has seen
+    const odd = floor.strange;
+    if (odd && floor.tiles[odd.y * floor.width + odd.x]?.explored) {
+      this.propOriginIdx = odd.y * floor.width + odd.x;
+      this.placeProp(`strange:${odd.id}`, `${Boolean(odd.done)}`, () => {
+        const mesh = createStrangeFocal(odd.id, Boolean(odd.done));
+        mesh.position.set(odd.x, 0, odd.y);
+        return mesh;
+      });
+    }
+    const bones = floor.legacy;
+    if (bones && floor.tiles[bones.y * floor.width + bones.x]?.explored) {
+      this.propOriginIdx = bones.y * floor.width + bones.x;
+      this.placeProp(`legacy:${bones.who.id}`, '', () => {
+        const mesh = createRemains(hashSeed(bones.who.id));
+        mesh.position.set(bones.x, 0, bones.y);
+        return mesh;
+      });
+    }
+    const veil = floor.veiled;
+    if (veil?.seen && floor.tiles[veil.fy * floor.width + veil.fx]?.visible) {
+      const clear = isFrayed(this.engine.state.hero);
+      this.propOriginIdx = veil.fy * floor.width + veil.fx;
+      this.placeProp(`veiled:${veil.kind}`, `${Boolean(veil.used)}:${clear}`, () => {
+        const mesh = createVeiledMesh(veil.kind, Boolean(veil.used), clear, veil.fx - veil.x, veil.fy - veil.y);
+        mesh.position.set(veil.x, 0, veil.y);
         return mesh;
       });
     }
@@ -6000,8 +6145,9 @@ export class DungeonRenderer {
 
     // Rebuild hero 3D model whenever equipped weapon/armor/tier/level/shield/lantern/cloak changes (#2580 item 7, #66)
     const gearFlags = deriveHeroGearFlags(hero);
+    if (this.heroCloak) gearFlags.hasCloak = true;
     const visEquip = hero.equipment;
-    const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}`;
+    const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}|${this.heroCloak ?? ''}`;
     if (equipSig !== this.heroEquipSig) {
       this.heroEquipSig = equipSig;
       const oldPos = this.heroVisual.root.position.clone();
@@ -6009,6 +6155,13 @@ export class DungeonRenderer {
       this.actorsGroup.remove(this.heroVisual.root);
       disposeObject(this.heroVisual.root);
       this.heroVisual = createHeroModel(hero.heroClass, visEquip, 0x38bdf8, gearFlags);
+      if (this.heroCloak) {
+        const hex = this.heroCloak;
+        // these meshes own their material (models.ts), so nothing shared changes colour
+        this.heroVisual.root.traverse((o) => {
+          if (o.name === 'heroCape' || o.name === 'equippedCloak') ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(hex);
+        });
+      }
       this.heroVisual.root.position.copy(oldPos);
       this.heroVisual.body.rotation.y = oldRotY;
       this.actorsGroup.add(this.heroVisual.root);
@@ -6090,6 +6243,8 @@ export class DungeonRenderer {
         vis.stageShards.children.forEach((s, i) => (s.visible = i < (stage - 1) * 2));
       }
 
+      if (e.isBoss && vis.aspect) this.bossMood.set(e.id, bossConditions(floor, e).map((k) => k.id));
+
       // Boss telegraph ring
       if (vis.telegraphRing) {
         vis.telegraphRing.visible = e.pumpedUp > 0;
@@ -6161,6 +6316,9 @@ export class DungeonRenderer {
     }
   }
 
+  /** What makes each guardian on the floor weak or strong now (bossConditions), for its aspect. */
+  private bossMood = new Map<string, string[]>();
+
   private dropEnemyVisual(id: string, vis: ActorVisual): void {
     this.actorsGroup.remove(vis.root);
     disposeObject(vis.root);
@@ -6186,6 +6344,42 @@ export class DungeonRenderer {
     }
   }
 
+  /**
+   * The edge of a guardian's marked ground, drawn as one line round the whole area: thin amber while it winds up, thick
+   * red when it lands next. Unlit, so it reads the same in the dark. One draw call.
+   */
+  private outlineGuardianMarks(floor: DungeonFloor, tiles: { x: number; y: number; severity: string; sourceEnemyId: string }[]): void {
+    const boss = floor.enemies.find((e) => e.isBoss && e.hp > 0 && e.windup?.turns);
+    if (!boss) return;
+    const mine = tiles.filter((t) => t.sourceEnemyId === boss.id);
+    const has = new Set(mine.map((t) => t.y * floor.width + t.x));
+    const edges: { x: number; z: number; across: boolean }[] = [];
+    for (const t of mine) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!has.has((t.y + dy) * floor.width + t.x + dx)) edges.push({ x: t.x + dx * 0.48, z: t.y + dy * 0.48, across: dy !== 0 });
+      }
+    }
+    if (!edges.length) return;
+    const now = mine.some((t) => t.severity === 'critical');
+    const calls = boss.windup?.pose === 'command'; // graves: nothing strikes there
+    const line = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, now ? 0.13 : 0.06).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: calls ? 0xc4b5fd : now ? 0xff4d3d : 0xffb347, transparent: true, opacity: now ? 0.95 : 0.8, depthWrite: false, toneMapped: false }),
+      edges.length
+    );
+    const m = new THREE.Matrix4();
+    const turn = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+    edges.forEach((e, i) => {
+      m.identity();
+      if (!e.across) m.copy(turn);
+      m.setPosition(e.x, 0.05, e.z);
+      line.setMatrixAt(i, m);
+    });
+    line.renderOrder = 3;
+    line.frustumCulled = false;
+    this.telegraphGroup.add(line);
+  }
+
   private syncEnemyTelegraphs(): void {
     // Dispose previous telegraph meshes
     for (const child of [...this.telegraphGroup.children]) {
@@ -6206,6 +6400,7 @@ export class DungeonRenderer {
     const tiles = playing ? computeEnemyTelegraphs(floor, this.engine.state.hero) : [];
     this.fadeBrokenMarks(floor, tiles);
     if (tiles.length === 0) return;
+    this.outlineGuardianMarks(floor, tiles);
 
     for (const t of tiles) {
       const srcVis = this.enemyVisuals.get(t.sourceEnemyId);
@@ -6831,6 +7026,10 @@ export class DungeonRenderer {
       }
       vis.body.rotation.y -= vis.attackTwist ?? 0;
       vis.attackTwist = 0;
+      if (vis.poseRoll) {
+        vis.body.rotation.z -= vis.poseRoll; // likewise a guardian's lean from the last frame
+        vis.poseRoll = 0;
+      }
       if (wantYaw !== null) {
         vis.body.rotation.y = this.reduceMotion ? wantYaw : turnToward(vis.body.rotation.y, wantYaw, dt, turnRate);
       }
@@ -6987,12 +7186,12 @@ export class DungeonRenderer {
       if (wk !== 'none') {
         // a coiled, readable threat pose: slower and smaller than before so it doesn't jitter
         const pulse = this.reduceMotion ? 0 : Math.sin(this.elapsed * (wk === 'critical' ? 9 : 4.5));
-        const want = wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
+        const want = vis.aspect && wk === 'critical' ? 0 : wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
         vis.basePitch = (vis.basePitch ?? 0) + (want - (vis.basePitch ?? 0)) * Math.min(1, dt * 8);
         vis.body.rotation.x = vis.basePitch + atkPitch;
         if (wk === 'aoe' || wk === 'critical') vis.body.position.y += Math.abs(pulse) * 0.05;
         if (vis.windupOrb) {
-          vis.windupOrb.visible = wk === 'ranged' || wk === 'aoe' || wk === 'critical';
+          vis.windupOrb.visible = !vis.aspect && (wk === 'ranged' || wk === 'aoe' || wk === 'critical'); // a guardian's pose says it
           if (vis.windupOrb.visible) {
             const sc = 0.85 + Math.abs(pulse) * 0.55;
             vis.windupOrb.scale.setScalar(sc);
@@ -7018,13 +7217,35 @@ export class DungeonRenderer {
       // Crisp hit-flash scale punch when struck
       if (vis.hitFlash > 0) {
         vis.hitFlash = Math.max(0, vis.hitFlash - dt * 6);
-        const punch = 1 + Math.sin(vis.hitFlash * Math.PI) * 0.18;
+        const punch = 1 + Math.sin(vis.hitFlash * Math.PI) * (vis.aspect ? 0.07 : 0.18); // a guardian barely gives
         vis.body.scale.set(vis.baseScale * punch, vis.baseScale * (2 - punch * 0.95), vis.baseScale * punch);
       } else {
         // breathing: a slow chest rise at rest, gone while walking or swinging
         const br = pose ? 0 : breathe * 0.014 * mood.breathAmp * idle;
         const sink = pose ? 0 : mood.crouch * (this.reduceMotion ? 0.5 : 1);
         vis.body.scale.set(vis.baseScale * (1 - br * 0.4 + sink * 0.3), vis.baseScale * (1 + br - sink), vis.baseScale * (1 - br * 0.4 + sink * 0.3));
+      }
+
+      // A guardian's own body language: the pose of the attack it is winding up, then the blow (bossPoses.ts)
+      if (vis.aspect) {
+        const foe = this.engine.getFloor().enemies.find((e) => e.id === id);
+        const w = foe?.windup;
+        vis.body.position.x = 0;
+        vis.body.position.z = 0;
+        const strikePose = (p: PoseOut) => {
+          applyPose(vis.body, p, vis.body.rotation.y);
+          vis.poseRoll = p.roll;
+          vis.attackTwist = (vis.attackTwist ?? 0) + p.yaw;
+        };
+        if (vis.release) {
+          vis.release.u += dt / RELEASE_SECONDS;
+          if (vis.release.u >= 1) vis.release = undefined;
+          else strikePose(bossReleasePose(vis.release.pose, vis.release.result, this.reduceMotion ? vis.release.u * 0.5 + 0.5 : vis.release.u));
+        } else if (w?.pose) {
+          const total = Math.max(1, w.total ?? 1);
+          strikePose(bossWindupPose(w.pose, (total - (w.turns ?? 1) + 1) / total, this.elapsed, this.reduceMotion));
+        }
+        if (foe) updateBossAspect(vis.aspect, this.bossMood.get(id) ?? [], foe.bossPhase ?? 1, this.elapsed, this.reduceMotion);
       }
 
       // Hands: a bottle tipped, a scroll unrolled, a knee on the floor beside a fallen friend
@@ -7227,6 +7448,7 @@ export class DungeonRenderer {
     // The dungeon's own ambient never moves with the torch: going out takes away the torch's light and nothing else.
     // (It used to rise by a third in the dark, which handed most of the lost light straight back.)
     this.hemiLight.intensity = this.hemiBase.intensity;
+    this.applyMood(rawDt);
     if (this.vision) stepVisionField(this.vision, rawDt, tf.visionFade);
     // embers drift down from a starving flame; smoke curls off a dead wick
     if (!this.reduceMotion && this.heroVisual.root.visible) {
@@ -7643,13 +7865,25 @@ export class DungeonRenderer {
       const path = fx.mesh.userData.effectPath as [number, number, number, number] | undefined;
       const footprint = fx.kind === 'ring' ? 0.34 * (1 + Math.min(1, fx.age / fx.life) * 3.8) : fx.kind === 'patch' ? 0.9 : 0;
       const visible = path ? visibleEffectPath(this.engine.getFloor(), ...path) : visibleEffectFootprint(this.engine.getFloor(), fx.mesh.position.x, fx.mesh.position.z, footprint);
-      if (fx.age >= fx.life || !visible) {
+      if (fx.kind === 'echo') fx.mesh.visible = visible; // a figure may step out of sight and back
+      if (fx.age >= fx.life || (!visible && fx.kind !== 'echo')) {
         this.fxGroup.remove(fx.mesh);
         disposeObject(fx.mesh);
         this.transientFx.splice(i, 1);
       } else {
         const prog = fx.age / fx.life;
-        if (fx.kind === 'figment') {
+        if (fx.kind === 'echo') {
+          const m = fx.mesh as THREE.Mesh;
+          const p = Math.max(0, prog);
+          (m.material as THREE.MeshBasicMaterial).opacity = fx.age < 0 ? 0 : (fx.peak ?? 0.5) * Math.min(1, p / 0.18) * Math.min(1, (1 - p) / 0.3);
+          const path = fx.path!;
+          const t = p * (path.length - 1), i = Math.min(path.length - 2, Math.floor(t));
+          if (i >= 0) m.position.set(path[i].x + (path[i + 1].x - path[i].x) * (t - i), 0, path[i].y + (path[i + 1].y - path[i].y) * (t - i));
+          m.rotation.y = this.camYaw;
+          if (fx.pose === 'kneel') m.scale.y = 0.72 - 0.1 * Math.sin(Math.min(1, p * 1.6) * Math.PI);
+          else if (!this.reduceMotion && fx.pose === 'work') m.rotation.z = 0.28 * Math.sin(fx.age * 5.2);
+          else if (!this.reduceMotion && fx.pose === 'walk' && path.length > 1) m.position.y = Math.abs(Math.sin(fx.age * 6.5)) * 0.035;
+        } else if (fx.kind === 'figment') {
           // thickens slowly, stands, thins away; it never pops in or flashes
           const m = fx.mesh as THREE.Mesh;
           (m.material as THREE.MeshBasicMaterial).opacity = (fx.peak ?? 0.5) * Math.min(1, prog / 0.3) * Math.min(1, (1 - prog) / 0.45);

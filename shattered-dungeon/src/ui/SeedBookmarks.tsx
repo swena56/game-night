@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { HERO_CLASS_DEFS } from '../core/content';
 import type { GameEngine } from '../core/engine';
 import type { HeroClass } from '../core/types';
-import { loadBookmarks, removeBookmark, saveBookmark, type SeedBookmark } from '../save/storage';
+import { loadBookmarks, removeBookmark, runLengthLabel, saveBookmark, type SeedBookmark } from '../save/storage';
 
 /** #2640: seeds worth another visit, each with a note and the setup it was played with. */
 export function SeedBookmarks({ engine, onPlay }: { engine: GameEngine; onPlay?: (b: SeedBookmark) => void }) {
@@ -36,7 +36,7 @@ export function SeedBookmarks({ engine, onPlay }: { engine: GameEngine; onPlay?:
           <div>
             <strong>{b.note || b.seed}</strong>
             <div className="spd-hint-line">
-              {HERO_CLASS_DEFS[b.heroClass as HeroClass]?.name ?? b.heroClass} · {b.maxDepth} floors{b.difficulty === 'hard' ? ' · Hard' : ''}
+              {HERO_CLASS_DEFS[b.heroClass as HeroClass]?.name ?? b.heroClass} · {runLengthLabel(b.maxDepth)}{b.difficulty === 'hard' ? ' · Hard' : ''}
               {b.challenges.length ? ` · ${b.challenges.length} ${b.challenges.length === 1 ? 'omen' : 'omens'}` : ''}{b.note ? ` · ${b.seed}` : ''}
             </div>
           </div>

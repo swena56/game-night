@@ -4,6 +4,7 @@ import { getTile } from '../fov';
 import { TileType, type DungeonFloor, type PuzzleData } from '../types';
 import type { DelveCtx } from './delve';
 import { twinAt } from './party';
+import { pullArenaValve } from '../bossScripts';
 
 /** From one twin lever toward the other. */
 export function twinBearing(floor: DungeonFloor, x: number, y: number): string {
@@ -49,6 +50,9 @@ export function describeVault(floor: DungeonFloor, x: number, y: number): { titl
   if (floor.twin && twinAt(floor, x, y)) {
     return { title: 'Twin Lever', detail: floor.twin.done ? 'Both levers are down.' : t === TileType.LeverOff ? `One of a pair. The other is to the ${twinBearing(floor, x, y)}. A different hero must pull each.` : 'This one is down. A different hero must pull the other.' };
   }
+  if (floor.rooms.some((r) => r.kind === 'boss' && r.id === getTile(floor, x, y)?.roomId)) {
+    return { title: 'Drain Valve', detail: t === TileType.LeverOff ? 'Step onto it to drain this half of the cistern.' : 'Open. If the water rises again it will need another turn.' };
+  }
   return { title: 'Iron Lever', detail: t === TileType.LeverOff ? 'Step onto it to open a vault gate.' : 'The lever has been pulled.' };
 }
 
@@ -71,6 +75,7 @@ export function noticeSluice({ floor, log }: Pick<DelveCtx, 'floor' | 'log'>): v
 export function pullLever({ floor, events, log }: Pick<DelveCtx, 'floor' | 'events' | 'log'>, x: number, y: number, player?: string): void {
   const lever = getTile(floor, x, y);
   if (lever?.type !== TileType.LeverOff) return;
+  if (pullArenaValve(floor, x, y, log)) return;
   lever.type = TileType.LeverOn;
   const p = floor.puzzles?.find((p) => !p.solved && p.leverX === x && p.leverY === y);
   if (!p || (p.kind !== 'lever' && p.kind !== 'sluice')) {

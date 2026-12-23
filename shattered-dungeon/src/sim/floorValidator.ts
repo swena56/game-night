@@ -7,6 +7,7 @@
  *
  * Pure and deterministic: no engine, no renderer. Used by scripts/validateFloors.ts and tests/floor_validator.test.ts.
  */
+import { darkWalk, MAX_DARK_WALK } from '../core/lightPockets';
 import { generateFloor, isBossDepth, lastFloorGen, validateFloor } from '../core/dungeon';
 import { isPassable } from '../core/fov';
 import { getRegionForDepth } from '../core/content';
@@ -166,6 +167,18 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
     if (!near) add('story_reach', `story ${s.id} at ${s.x},${s.y} cannot be approached`);
   }
 
+  // discoveries: everything a hero has to stand beside can be stood beside, and nothing shares a tile
+  const beside = (x: number, y: number) => [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => (dx || dy) && (open[idx(x + dx, y + dy)] ?? 0)));
+  for (const s of floor.signs ?? []) if (!open[idx(s.x, s.y)]) add('sign_reach', `sign ${s.id} at ${s.x},${s.y} cannot be stood on`);
+  for (const e of floor.echoes ?? []) if (!open[idx(e.x, e.y)]) add('echo_reach', `echo ${e.id} at ${e.x},${e.y} is not on open ground`);
+  if (floor.strange && !beside(floor.strange.x, floor.strange.y)) add('strange_reach', `${floor.strange.id} at ${floor.strange.x},${floor.strange.y} cannot be approached`);
+  if (floor.veiled) {
+    const v = floor.veiled;
+    if (!open[idx(v.fx, v.fy)]) add('veiled_reach', `veiled ${v.kind} at ${v.x},${v.y} cannot be stood before`);
+    if (at(v.x, v.y)?.type !== TileType.Wall) add('veiled_wall', `veiled ${v.kind} at ${v.x},${v.y} is not in a wall`);
+    if (v.cells?.some((c) => at(c.x, c.y)?.type !== TileType.Wall)) add('veiled_rock', `the room behind ${v.x},${v.y} is not solid rock`);
+  }
+
   // boss arenas: enough open floor around the boss to fight a party
   if (boss) {
     const b = floor.enemies.find((e) => e.isBoss);
@@ -177,6 +190,12 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
       }
       if (room < 24) add('boss_arena', `only ${room} open tiles within 3 of the boss`);
     }
+  }
+
+  // light to get back to, so the dark can't strand anyone
+  if (!boss) {
+    const { steps } = darkWalk(floor);
+    if (steps > MAX_DARK_WALK) add('dark_walk', steps === Infinity ? 'part of the floor has no flame to walk to' : `${steps} steps to the nearest flame at worst`);
   }
 
   // party spawn: 4 safe tiles (not lava/traps/enemies) within a short walk of the entrance

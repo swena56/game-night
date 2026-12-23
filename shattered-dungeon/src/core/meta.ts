@@ -14,6 +14,8 @@ export interface AchievementDef {
   desc: string;
   /** True when the name or description reveals later regions, bosses, or the dungeon's end. */
   spoiler?: boolean;
+  /** Not listed at all until earned: it would give an ending away. */
+  hidden?: boolean;
 }
 
 export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
@@ -67,6 +69,15 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'counter_colossus', icon: '🔋', name: 'Short Circuit', desc: 'Overload a charged pylon against the Ironclad Colossus and defeat it.', spoiler: true },
   { id: 'counter_auric', icon: '🪙', name: 'Tax Audit', desc: 'Defeat Sovereign Auric with no Golden Tithe left on the floor.', spoiler: true },
   { id: 'counter_vaelor', icon: '🔥', name: 'Unbroken Flame', desc: "Defeat Vaelor after his eclipse with the hall's sconces burning.", spoiler: true },
+  // endings round: what became of the Heart, and what is learnt across runs (these are given by save/settle.ts)
+  { id: 'ending_rekindled', icon: '🔥', name: 'The Lamps Relit', desc: 'Give the Heart back to be a fire again.', hidden: true },
+  { id: 'ending_long_dark', icon: '🌑', name: 'The Long Dark', desc: 'Give the Heart to the ones who were forgotten.', hidden: true },
+  { id: 'ending_last_verse', icon: '⭕', name: 'The Song Finished', desc: 'Break the Heart, and let everything sleep.', hidden: true },
+  { id: 'ending_tenth_watch', icon: '🕯️', name: 'The Tenth Watch', desc: 'Keep the Heart burning low, and stay to mind it.', hidden: true },
+  { id: 'many_ends', icon: '🔀', name: 'No One Answer', desc: 'Bring three different stories to an end.', spoiler: true },
+  { id: 'remembered', icon: '🦴', name: 'Somebody You Knew', desc: 'Come across what one of your own earlier heroes left behind.' },
+  { id: 'naturalist', icon: '🔎', name: 'Field Notes', desc: 'Learn the ways of ten different creatures.' },
+  { id: 'six_callings', icon: '🎭', name: 'Six Callings', desc: 'Reach Floor 5 with every class.' },
 ];
 
 /** Every achievement the run's current state satisfies. */
@@ -113,6 +124,7 @@ export function achievementsFor(state: GameState): string[] {
     } else {
       out.push(`win_${h.heroClass}`);
       if (state.ascending) out.push('true_ascender');
+      if (state.ending && ACHIEVEMENT_DEFS.some((a) => a.id === `ending_${state.ending}`)) out.push(`ending_${state.ending}`);
       if (cfg.seed.startsWith('DAILY-')) out.push('daily_win');
       if (cfg.heroic) out.push('heroic_win');
       if (cfg.maxDepth === 10) out.push('short_win');

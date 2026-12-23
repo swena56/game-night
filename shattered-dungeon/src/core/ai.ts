@@ -2,7 +2,7 @@ import { lateFoeStep } from './lateFoes';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
-import { armorAffixThorns } from './itemRarity';
+import { gearStat } from './gearMods';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -17,9 +17,14 @@ import { areRivalFactions } from './ecology';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
 import { hollowStep, inRealLight } from './hollow';
 import { effectiveStance, noticeRange } from './light';
+import { makeNoise } from './noise';
+import { flameInSight, revealedByLight, sensesOf, vigilance } from './senses';
+import { AWARENESS_INFO, awarenessState, beginSearch, BLIND_LIMIT, disengage, homeward, notice, searchTurn, settleIn, trackHeading } from './awareness';
+import { balksAtFire, carrionTurn, duckStep, isFeeding, mayFeud, waterFor } from './ecosystem';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
-import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
+import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
+import { at as byStage } from './encounterShapes';
 import { holdsWard, tickStageWard, WARDED_CAST_DMG, wardStatus } from './bossStages';
 import { cryForHelp, isStalking, refugeFor, refugeStep, resetStalk, stalkerOpening, stalkStep } from './foeTactics';
 import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type MoveBystander } from './enemyMoves';
@@ -38,90 +43,13 @@ export interface EnemyTurnOptions {
   competitive?: boolean;
   /** Co-op: the other heroes a telegraphed move can also catch on its marked tiles. */
   bystanders?: MoveBystander[];
+  /** Time until a hero can act again, from now. */
+  readyIn?: (heroId: string) => number;
 }
 
-/**
- * BFS sound propagation from (x, y) with max sound distance `radius`.
- * Closed doors attenuate sound (+2 cost); solid walls block sound completely.
- * Wakes sleeping non-ally enemies within earshot and sets them to investigate.
- */
-export function propagateNoise(
-  floor: DungeonFloor,
-  originX: number,
-  originY: number,
-  radius: number,
-  events?: EventBus,
-  cb?: Pick<EnvDamageCallback, 'addLog'>
-): number {
-  if (radius <= 0) return 0;
-  const { width, height } = floor;
-  const distGrid = new Int16Array(width * height).fill(9999);
-  const startIdx = originY * width + originX;
-  if (!inBounds(floor, originX, originY)) return 0;
-  distGrid[startIdx] = 0;
-
-  // Bucketed BFS (sound costs are 1 or 3)
-  const queue: { x: number; y: number; d: number }[] = [{ x: originX, y: originY, d: 0 }];
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.d - b.d);
-    const cur = queue.shift()!;
-    const cIdx = cur.y * width + cur.x;
-    if (cur.d > distGrid[cIdx] || cur.d >= radius) continue;
-
-    for (const dir of DIRS_4) {
-      const nx = cur.x + dir.dx;
-      const ny = cur.y + dir.dy;
-      if (!inBounds(floor, nx, ny)) continue;
-      const cell = getTile(floor, nx, ny);
-      if (!cell) continue;
-      if (
-        cell.type === TileType.Void ||
-        cell.type === TileType.Wall ||
-        cell.type === TileType.DoorSecret ||
-        cell.type === TileType.Barricade ||
-        cell.type === TileType.Bookshelf
-      ) {
-        continue;
-      }
-      const stepCost =
-        cell.type === TileType.DoorClosed ||
-        cell.type === TileType.DoorLocked ||
-        cell.type === TileType.VaultGate
-          ? 3
-          : 1;
-      const nd = cur.d + stepCost;
-      if (nd > radius) continue;
-      const nIdx = ny * width + nx;
-      if (nd < distGrid[nIdx]) {
-        distGrid[nIdx] = nd;
-        queue.push({ x: nx, y: ny, d: nd });
-      }
-    }
-  }
-
-  let woken = 0;
-  for (const enemy of floor.enemies) {
-    if (enemy.hp <= 0 || enemy.isAlly || enemy.isBoss) continue;
-    const ed = distGrid[enemy.y * width + enemy.x];
-    if (ed <= radius) {
-      if (enemy.aiState === 'sleeping') {
-        enemy.aiState = 'investigating';
-        enemy.targetX = originX;
-        enemy.targetY = originY;
-        enemy.alerted = true;
-        woken++;
-        events?.emit({ type: 'enemy_alert', enemyId: enemy.id, state: 'alert', x: enemy.x, y: enemy.y });
-      } else if (enemy.aiState === 'wandering') {
-        enemy.aiState = 'investigating';
-        enemy.targetX = originX;
-        enemy.targetY = originY;
-      }
-    }
-  }
-  if (woken > 0 && cb && radius >= 6) {
-    cb.addLog(`The commotion alerts ${woken} nearby monster${woken > 1 ? 's' : ''}!`, 'info');
-  }
-  return woken;
+/** A noise at (x, y) that carries `radius` tiles (noise.ts). Returns how many sleepers it woke. */
+export function propagateNoise(floor: DungeonFloor, x: number, y: number, radius: number, events?: EventBus): number {
+  return makeNoise(floor, x, y, radius, events);
 }
 
 /**
@@ -134,10 +62,11 @@ function alertNearbySleepers(
   heroY: number,
   events: EventBus
 ): void {
-  const woken = propagateNoise(floor, source.x, source.y, 4, events);
+  const call = floor.plainSenses ? 4 : vigilance(floor.region).call;
+  const woken = propagateNoise(floor, source.x, source.y, call, events);
   if (woken > 0) {
     for (const e of floor.enemies) {
-      if (e.hp > 0 && !e.isAlly && e.aiState === 'investigating' && chebyshev(e.x, e.y, source.x, source.y) <= 4) {
+      if (e.hp > 0 && !e.isAlly && e.aiState === 'investigating' && chebyshev(e.x, e.y, source.x, source.y) <= call) {
         e.targetX = heroX;
         e.targetY = heroY;
       }
@@ -372,6 +301,10 @@ export function runEnemyTurn(
   opts: EnemyTurnOptions = {}
 ): EnemyTurnResult {
   if (enemy.hp <= 0) return { timeSpent: 1 };
+  // the living dungeon's senses, searching and ecology (awareness.ts, ecosystem.ts); matches keep the old ones
+  const living = !opts.competitive && !enemy.isBoss && !enemy.isAlly && enemy.kind !== 'hollow';
+  if (opts.competitive) floor.plainSenses = true;
+  if (living) settleIn(enemy);
 
   // A ward source rooted to its tile (Vaelor's Heart Shards)
   if (enemy.anchored) return { timeSpent: 1 };
@@ -380,7 +313,8 @@ export function runEnemyTurn(
   // while the boss is stunned or reeling, so the fight can't stall at a stage line. Matches keep the old two phases.
   const scripted = enemy.isBoss && !enemy.isAlly && !opts.competitive && isScriptedBoss(enemy.kind);
   if (scripted) {
-    const stageCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId };
+    holdArena(floor, enemy, hero);
+    const stageCtx = { enemy, floor, hero, rng, events, cb, dmgMult: 1, noGraze: opts.noGraze, canSeeHero: false, dist: chebyshev(enemy.x, enemy.y, hero.x, hero.y), bystanders: opts.bystanders, allocId: opts.allocId, readyIn: opts.readyIn };
     if (!enemy.stageWard && advanceBossPhase(stageCtx, opts.phaseThreshold)) return { timeSpent: 1 };
     const ward = tickStageWard(stageCtx);
     if (ward === 'broken' || ward === 'faded') return { timeSpent: 1 };
@@ -439,9 +373,11 @@ export function runEnemyTurn(
   // a blinded foe (Smoke Bomb, #2760) can't see the hero at any range
   // the torch (phase 2): how far this foe can pick the hero out depends on the flame (and on standing in firelight);
   // a foe already on the hunt keeps looking a little further
-  const heroLit = isLit(floor, hero.x, hero.y);
+  const heroLit = living ? dist <= 12 && revealedByLight(floor, hero) : isLit(floor, hero.x, hero.y);
   const shadowMelded = effectiveStance(hero) === 'doused' && !heroLit && !hasStatus(hero.statuses, 'burning');
-  const lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind));
+  let lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind));
+  // some creatures don't need your light to find you
+  if (living) lightRange = Math.max(lightRange, sensesOf(enemy.kind).darkSight);
   const spotRange = shadowMelded ? lightRange : Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
   // The Hollow hunts a mind, not a light: the dark hides nobody from it
   const sensed = enemy.kind === 'hollow' && enemy.hollow?.phase === 'hunt' && dist <= 12;
@@ -466,6 +402,19 @@ export function runEnemyTurn(
   }
 
   const prevState = enemy.aiState;
+  if (living) {
+    if (enemy.aiState === 'hunting') {
+      enemy.search = undefined;
+      enemy.goingHome = undefined;
+      enemy.restIn = undefined;
+    }
+    // at the edge of its senses a foe looks twice before it is sure (and one that is eating hardly looks at all)
+    const range = isFeeding(enemy, floor) ? Math.ceil(lightRange / 2) : lightRange;
+    const glimpsed = canSeeHero;
+    canSeeHero = notice(enemy, canSeeHero, dist, range, vigilance(floor.region).sure, events);
+    if (glimpsed && !canSeeHero && enemy.aiState !== 'sleeping' && !hasStatus(enemy.statuses, 'terror')) return { timeSpent: 1 };
+    if (canSeeHero) trackHeading(enemy, hero);
+  }
 
   // State transitions
   if (hasStatus(enemy.statuses, 'terror')) {
@@ -518,6 +467,22 @@ export function runEnemyTurn(
         enemy.fleeTurns = -1;
       }
     }
+  } else if (living && enemy.aiState === 'hunting') {
+    // out of sight: it makes for where it last saw you, and searches from there (or from here, if it can't get there).
+    // Put your light out beyond its reach and it has lost you at once: a blow from the dark is a surprise again
+    enemy.lostFor = (enemy.lostFor ?? 0) + 1;
+    if (enemy.targetX === null || enemy.targetY === null || (enemy.x === enemy.targetX && enemy.y === enemy.targetY) || enemy.lostFor > BLIND_LIMIT || (shadowMelded && dist > lightRange)) {
+      beginSearch(enemy, floor, events);
+    }
+  } else if (living && enemy.aiState === 'investigating' && !hasStatus(enemy.statuses, 'terror')) {
+    if (!enemy.search) enemy.search = { left: 24, x: enemy.targetX ?? enemy.x, y: enemy.targetY ?? enemy.y, step: 0, arrived: false };
+    if (!enemy.search.arrived && enemy.x === enemy.targetX && enemy.y === enemy.targetY) beginSearch(enemy, floor, events);
+    else if (!searchTurn(enemy, floor)) {
+      disengage(enemy, events);
+      if (getTile(floor, enemy.x, enemy.y)?.visible) cb.addLog(`${enemy.name} gives up the search and turns back.`, 'info');
+      return { timeSpent: 1 };
+    }
+    if (enemy.targetX === null) return { timeSpent: 1 }; // it stands and listens
   } else if (enemy.aiState === 'hunting' && (enemy.targetX === null || (shadowMelded && dist > lightRange))) {
     if (enemy.targetX !== null) {
       enemy.aiState = 'investigating';
@@ -581,14 +546,16 @@ export function runEnemyTurn(
       ? 1.3
       : 1;
   if (bloodFrenzy > 1) applyStatus(enemy.statuses, 'rallied', 2, 1, 'blood-scent');
-  const dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
+  let dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
-    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId });
+    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId, readyIn: opts.readyIn });
     if (res && !res.free) return res;
     // behind its ward a boss only casts its marked moves; the fight is with whatever holds the ward up
     if (holdsWard(enemy)) return { timeSpent: 1 };
+    // its ordinary blows carry no warning, so a guardian's weight is in the ones that do
+    dmgMult *= byStage(BOSS_SCRIPTS[enemy.kind as keyof typeof BOSS_SCRIPTS].basic ?? 1, enemy.bossPhase ?? 1);
   }
 
   // Telegraphed charge attacks (Mire Sovereign Pump-Up, Ironclad Colossus Overdrive, Sovereign Auric Nova, Evil Eye Deathgaze, Vaelor Cosmic Blast)
@@ -631,6 +598,7 @@ export function runEnemyTurn(
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
       const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, isPumpSmash: true, dmgMult });
+      cb.onStruck?.(enemy, outcome);
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
@@ -719,9 +687,16 @@ export function runEnemyTurn(
     if (roleRes) return roleRes;
   }
 
+  // Alight, with water close by: it breaks off to put itself out
+  if (living && enemy.aiState !== 'fleeing' && !(canSeeHero && dist === 1)) {
+    const water = waterFor(enemy, floor);
+    const path = water ? findPath(floor, enemy.x, enemy.y, water.x, water.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true }) : [];
+    if (path.length > 0 && path.length <= 5) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+  }
+
   // Territorial faction infighting (#23): rival dungeon ecologies aggro each other in the same chamber
   if (!opts.competitive && !enemy.isBoss && !enemy.isAlly && enemy.aiState !== 'fleeing' && !hasStatus(enemy.statuses, 'charm')) {
-    const rivalRes = tryFactionInfighting(enemy, floor, hero, rng, events, cb, canSeeHero, dist, dmgMult);
+    const rivalRes = !mayFeud(enemy, floor, hero) ? null : tryFactionInfighting(enemy, floor, hero, rng, events, cb, canSeeHero, dist, dmgMult);
     if (rivalRes) return rivalRes;
   }
 
@@ -790,6 +765,16 @@ export function runEnemyTurn(
       }
     }
 
+    if (living && isRanged) {
+      const duck = duckStep(enemy, floor, hero, dist);
+      if (duck) {
+        enemy.ducked = true;
+        cb.addLog(`${enemy.name} ducks out of sight.`, 'info');
+        return stepEnemy(enemy, duck.x, duck.y, floor, hero, rng, events, cb);
+      }
+      enemy.ducked = false; // about to shoot
+    }
+
     if (isRanged) {
       // Mire Sovereign Phase 2: Ooze Lob at distance 2..5
       if (enemy.kind === 'mire_sovereign') {
@@ -805,6 +790,7 @@ export function runEnemyTurn(
             style: 'corruption',
           });
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * 0.85 });
+          cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
@@ -876,6 +862,7 @@ export function runEnemyTurn(
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
+          cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, enemy.name);
             if (outcome.graze) {
@@ -953,7 +940,7 @@ export function runEnemyTurn(
         const vow = opts.competitive ? 0 : relicThorns(hero, floor.depth);
         if (vow > 0 && enemy.hp > 0) cb.damageEnemy(enemy, vow, 'Thorned Vow');
         // Briar-Forged armour, and the Aegis Reflector pairing on top of it
-        const briar = armorAffixThorns(hero.equipment.armor) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
+        const briar = gearStat(hero, 'thorns', { floor, classic: opts.competitive }) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
         if (briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
@@ -993,6 +980,7 @@ export function runEnemyTurn(
         outcome.damage > 0 ? 'combat' : 'info'
       );
     }
+    cb.onStruck?.(enemy, outcome);
 
     const delay = enemy.attackDelay * getAttackDelayMultiplier(enemy.statuses);
     return { timeSpent: delay };
@@ -1002,6 +990,7 @@ export function runEnemyTurn(
   if (enemy.aiState === 'hunting' || enemy.aiState === 'investigating') {
     if (enemy.targetX !== null && enemy.targetY !== null) {
       if (enemy.x === enemy.targetX && enemy.y === enemy.targetY) {
+        if (living) return { timeSpent: 1 }; // the search takes over next turn
         enemy.targetX = null;
         enemy.targetY = null;
         enemy.aiState = 'wandering';
@@ -1030,6 +1019,9 @@ export function runEnemyTurn(
 
       if (path.length > 0) {
         const next = path[0];
+        if (living && balksAtFire(enemy, floor, next.x, next.y)) return { timeSpent: 1 }; // beasts wait out a flame
+        // light-shy foes look for you as far as the edge of the light, and no further unless they have seen you
+        if (living && enemy.aiState === 'investigating' && LIGHT_SHY.has(enemy.kind) && isLit(floor, next.x, next.y) && !isLit(floor, enemy.x, enemy.y)) return { timeSpent: 1 };
         if (!(next.x === hero.x && next.y === hero.y) && !occupied.has(next.y * floor.width + next.x)) {
           return stepEnemy(enemy, next.x, next.y, floor, hero, rng, events, cb);
         }
@@ -1037,9 +1029,31 @@ export function runEnemyTurn(
     }
   }
 
+  // Living dungeon: a calm scavenger goes to a body; a light-drawn creature goes to look at a flame
+  if (living && enemy.aiState === 'wandering') {
+    const food = carrionTurn(enemy, floor);
+    if (food === 'eat') return { timeSpent: 1 };
+    if (food) {
+      const occupied = buildOccupiedSet(floor, hero, enemy.id);
+      const path = findPath(floor, enemy.x, enemy.y, food.x, food.y, { occupied, avoidHazards: true });
+      if (path.length > 0 && path.length <= 10 && !occupied.has(path[0].y * floor.width + path[0].x)) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+    }
+    if (LIGHT_DRAWN.has(enemy.kind) && !enemy.goingHome) {
+      const flame = flameInSight(floor, enemy.x, enemy.y, 7);
+      if (flame && chebyshev(enemy.x, enemy.y, flame.x, flame.y) > 2) {
+        const occupied = buildOccupiedSet(floor, hero, enemy.id);
+        const path = findPath(floor, enemy.x, enemy.y, flame.x, flame.y, { occupied, avoidHazards: true });
+        const next = path[0];
+        if (next && (getTile(floor, next.x, next.y)?.fire ?? 0) <= 0 && !occupied.has(next.y * floor.width + next.x)) return stepEnemy(enemy, next.x, next.y, floor, hero, rng, events, cb);
+      }
+    }
+  }
+
   // Phase 4 patrols walk their loop of rooms; guardians drift back to their post
   if (enemy.aiState === 'wandering') {
-    const goal = wanderGoal(enemy);
+    const home = living ? homeward(enemy) : null;
+    if ((enemy.aiState as string) === 'sleeping') return { timeSpent: 1 }; // settled down to rest again
+    const goal = home ?? wanderGoal(enemy);
     if (goal) {
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
       // reuse the walk planned last turn while its next tile is still open (a full search every turn was costly)
@@ -1056,6 +1070,11 @@ export function runEnemyTurn(
         return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
       }
       patrolPaths.delete(enemy);
+      if (home && !path.length) {
+        // cut off from home: this will do instead
+        enemy.homeX = enemy.x;
+        enemy.homeY = enemy.y;
+      }
       if (enemy.patrol?.length) enemy.patrolIdx = ((enemy.patrolIdx ?? 0) + 1) % enemy.patrol.length; // blocked: next leg
       return { timeSpent: 1 };
     }
@@ -1241,6 +1260,7 @@ function tryFactionInfighting(
     const dmg = Math.max(1, Math.round(rng.int(enemy.minDmg, enemy.maxDmg) * dmgMult) - rng.int(0, rival.dr));
     events.emit({ type: 'attack', attackerId: enemy.id, defenderId: rival.id, damage: dmg, hit: true, graze: false, surprise: false, crit: false, x: rival.x, y: rival.y });
     cb.damageEnemy(rival, dmg, enemy.name);
+    if (rival.hp <= 0) floor.feuds = (floor.feuds ?? 0) + 1;
     if (rival.hp <= 0 && (enemy.rivalsBeaten ?? 0) < 2) {
       // #2609: whichever survives is the stronger for it (twice at most)
       enemy.rivalsBeaten = (enemy.rivalsBeaten ?? 0) + 1;
@@ -1832,14 +1852,18 @@ export function computeEnemyTelegraphs(floor: DungeonFloor, hero: Hero): EnemyTe
   for (const enemy of floor.enemies) {
     if (enemy.hp <= 0 || enemy.isAlly) continue;
     const eCell = getTile(floor, enemy.x, enemy.y);
-    if (!eCell?.visible) continue;
+    // a guardian's marks show even when the dark hides the guardian: an attack nobody could see coming isn't a warning
+    const guardian = enemy.isBoss && Boolean(enemy.windup?.turns);
+    if (!eCell?.visible && !guardian) continue;
     if (enemy.aiState === 'sleeping' || enemy.aiState === 'fleeing') continue;
     if ((enemy.recoveryTurns ?? 0) > 0) continue;
     if (hasStatus(enemy.statuses, 'paralysis') || hasStatus(enemy.statuses, 'charm')) continue;
 
     // Round 2 signature moves: the wind-up lands on exactly these tiles next turn
     if (enemy.windup) {
-      for (const t of enemy.windup.tiles) put(t.x, t.y, 'aoe', 'critical', enemy.id);
+      // a longer wind-up is a warning until its last turn, and marks that only call something up stay one
+      const now = (enemy.windup.turns ?? 1) <= 1 && enemy.windup.pose !== 'command';
+      for (const t of enemy.windup.tiles) put(t.x, t.y, 'aoe', now ? 'critical' : 'warning', enemy.id);
       continue;
     }
 
@@ -1936,7 +1960,8 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
     const info = foeMoveInfo(enemy.kind);
     const name = enemy.windup.name ?? info?.name ?? 'Wind-up';
     const icon = enemy.windup.icon ?? info?.icon ?? '⚠️';
-    return { kind: 'windup', label: `${icon} ${name} next turn: get off the marked tiles!` };
+    const n = enemy.windup.turns ?? 1;
+    return { kind: 'windup', label: `${icon} ${name} ${n > 1 ? `in ${n} turns` : 'next turn'}: ${enemy.windup.counter ?? 'get off the marked tiles!'}` };
   }
   if (enemy.aiState === 'fleeing') return { kind: 'flee', label: 'Fleeing from you' };
   if (enemy.pumpedUp >= 2) {
@@ -1964,9 +1989,9 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };
   if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
   if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
-  if (enemy.aiState === 'investigating') return { kind: 'search', label: '❓ Investigating noise' };
-  if (enemy.aiState === 'hunting') return { kind: 'hunt', label: '🎯 Hunting — closing distance' };
-  return { kind: 'wander', label: '🚶 Wandering' };
+  const mind = awarenessState(enemy);
+  const label = isFeeding(enemy, floor) ? '🍖 Feeding: it pays little attention' : `${AWARENESS_INFO[mind].icon} ${AWARENESS_INFO[mind].label}`;
+  return { kind: mind === 'engaged' ? 'hunt' : mind === 'investigating' || mind === 'searching' || mind === 'suspicious' ? 'search' : 'wander', label };
 }
 
 /**

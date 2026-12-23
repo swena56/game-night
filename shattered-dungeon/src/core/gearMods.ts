@@ -1,0 +1,169 @@
+/**
+ * What worn gear adds up to. Every rule that gear can change asks here (`gearStat`), so solo, co-op, the bots and the
+ * inventory agree, and no rule tests for a property by name.
+ *
+ * Stacking, in full:
+ *   - weapon, armor and ring count; what is in the pack does not
+ *   - the same property worn twice counts once
+ *   - different properties multiply (damage, evasion, ...) or add (critical chance, healing, ...)
+ *   - then LIMITS holds the total, whatever was stacked
+ *
+ * No random draws and no state: the triggered half, with its rests, costs and limits, is actions/gear.ts.
+ * Competitive matches pass `classic` and only see the properties (and numbers) they have always had.
+ */
+import { AFFIX_BY_ID, type AddStat, type AffixDef, type GearCond, type GearStat, type GearTheme, type StatMod } from './affixData';
+import { getTile } from './fov';
+import { illuminationAt, LIGHT_BANDS } from './illumination';
+import { sanityOf } from './sanity';
+import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
+
+type Wearer = Pick<Hero, 'equipment'>;
+
+/** The least and most all worn gear together can do to each number. */
+export const LIMITS: Record<GearStat, readonly [number, number]> = {
+  damage: [0.6, 2],
+  accuracy: [0.6, 1.5],
+  dodge: [0.6, 1.6],
+  taken: [0.55, 1.5],
+  speed: [0.7, 1.3],
+  spell: [0.6, 1.6],
+  burn: [0.6, 2],
+  oilGain: [0.5, 1.5],
+  hazard: [0.4, 2],
+  sanityLoss: [0.4, 2],
+  sanityGain: [0.3, 1.5],
+  hollow: [0.5, 2.5],
+  crit: [0, 0.45],
+  critBonus: [0, 0.5],
+  life: [0, 0.2],
+  phase: [0, 0.2],
+  thorns: [0, 6],
+  flatTaken: [-3, 3],
+  noise: [-3, 5],
+  notice: [-2, 3],
+  deathward: [0, 1],
+};
+const ADDED: ReadonlySet<GearStat> = new Set<AddStat>(['crit', 'critBonus', 'life', 'phase', 'thorns', 'flatTaken', 'noise', 'notice', 'deathward']);
+
+/** A critical hit's damage before anything raises it. */
+export const CRIT_MULT = 1.5;
+/** Armor at which a foe counts as armored. */
+export const ARMORED_DR = 3;
+
+/** What the caller knows about the moment. Anything left out makes the conditions that need it false. */
+export interface GearMoment {
+  floor?: DungeonFloor;
+  foe?: Pick<Enemy, 'hp' | 'maxHp' | 'statuses'> & Partial<Pick<Enemy, 'isElite' | 'isBoss' | 'dr' | 'shield' | 'x' | 'y'>>;
+  surprise?: boolean;
+  /** A charged smash, or a blow from an elite or boss. */
+  heavyBlow?: boolean;
+  fromAfar?: boolean;
+  classic?: boolean;
+}
+
+/** Is the hero standing in real light, in darkness, or in between? Logical light only. */
+export function lightAt(floor: DungeonFloor, hero: Hero): 'lit' | 'dark' | 'between' {
+  const i = LIGHT_BANDS.indexOf(illuminationAt(floor, hero.x, hero.y, { hero }).band);
+  return i >= LIGHT_BANDS.indexOf('steady') ? 'lit' : i <= LIGHT_BANDS.indexOf('dim') ? 'dark' : 'between';
+}
+
+/** The properties at work: worn, each counted once. */
+export function wornAffixes(hero: Wearer, classic = false): AffixDef[] {
+  const out: AffixDef[] = [];
+  for (const it of [hero.equipment?.weapon, hero.equipment?.armor, hero.equipment?.ring]) {
+    for (const id of it?.affixes ?? []) {
+      const d = AFFIX_BY_ID.get(id);
+      if (d && (!classic || d.classic) && !out.includes(d)) out.push(d);
+    }
+  }
+  return out;
+}
+
+export function condHolds(c: GearCond | undefined, hero: Hero, m: GearMoment): boolean {
+  if (!c) return true;
+  if (c.sanityBelow !== undefined && sanityOf(hero) >= c.sanityBelow) return false;
+  if (c.sanityFrom !== undefined && sanityOf(hero) < c.sanityFrom) return false;
+  if (c.hpBelow !== undefined && hero.hp >= hero.maxHp * c.hpBelow) return false;
+  if (c.charged && !(hero.gear?.charged ?? 0)) return false;
+  if (c.surprise && !m.surprise) return false;
+  if (c.heavyBlow && !m.heavyBlow) return false;
+  if (c.fromAfar && !m.fromAfar) return false;
+  const foe = m.foe;
+  if (c.foeHpBelow !== undefined && !(foe && foe.hp < foe.maxHp * c.foeHpBelow)) return false;
+  if (c.foeBig && !(foe && (foe.isElite || foe.isBoss))) return false;
+  if (c.foeArmored && !(foe && ((foe.dr ?? 0) >= ARMORED_DR || (foe.shield ?? 0) > 0 || foe.statuses.some((s) => s.kind === 'barkskin')))) return false;
+  if (c.foeStatus && !foe?.statuses.some((s) => c.foeStatus!.includes(s.kind))) return false;
+  if (c.foeInWater && !inWater(m)) return false;
+  if (c.foeWetOrChilled && !(inWater(m) || foe?.statuses.some((s) => s.kind === 'slow'))) return false;
+  // last, as it is the only one that takes any working out
+  if (c.light && !(m.floor && lightAt(m.floor, hero) === c.light)) return false;
+  return true;
+}
+
+function inWater(m: GearMoment): boolean {
+  return Boolean(m.floor && m.foe?.x !== undefined && m.foe.y !== undefined && getTile(m.floor, m.foe.x, m.foe.y)?.type === TileType.Water);
+}
+
+function statsOf(d: AffixDef, classic?: boolean): readonly StatMod[] {
+  return (classic && typeof d.classic === 'object' ? d.classic.stats : d.stats) ?? [];
+}
+
+/** What worn gear does to one number: a multiplier (1 = nothing) or an amount to add (0 = nothing), within LIMITS. */
+export function gearStat(hero: Hero, stat: GearStat, m: GearMoment = {}): number {
+  const add = ADDED.has(stat);
+  let v = add ? 0 : 1;
+  let any = false;
+  for (const d of wornAffixes(hero, m.classic)) {
+    for (const s of statsOf(d, m.classic)) {
+      if (s.stat !== stat || !condHolds(s.when, hero, m)) continue;
+      v = add ? v + s.n : v * s.n;
+      any = true;
+    }
+  }
+  if (!any) return v;
+  return Math.max(LIMITS[stat][0], Math.min(LIMITS[stat][1], v));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// For the player: is it working now, and where is this gear heading?
+// ---------------------------------------------------------------------------------------------------------------
+
+/** always: no condition. on/off: depends on the hero, judged now. moment: depends on the foe or the blow. */
+export type AffixState = 'always' | 'on' | 'off' | 'moment';
+
+const FOE_KEYS: readonly (keyof GearCond)[] = ['foeHpBelow', 'foeBig', 'foeStatus', 'foeArmored', 'foeInWater', 'foeWetOrChilled', 'surprise', 'heavyBlow', 'fromAfar'];
+
+/** Is this property at work where the hero stands? */
+export function affixState(d: AffixDef, hero: Hero, floor?: DungeonFloor): AffixState {
+  const mine: GearCond[] = [];
+  let needsMoment = Boolean(d.triggers?.length);
+  // the condition the power needs, not one that only sets when its price is paid
+  for (const s of d.stats ?? []) {
+    if (!s.when) continue;
+    const own = Object.fromEntries(Object.entries(s.when).filter(([k]) => !FOE_KEYS.includes(k as keyof GearCond))) as GearCond;
+    if (Object.keys(own).length < Object.keys(s.when).length) needsMoment = true;
+    if (Object.keys(own).length) mine.push(own);
+  }
+  for (const t of d.triggers ?? []) if (t.when?.light || t.when?.sanityBelow !== undefined) mine.push(t.when.light ? { light: t.when.light } : { sanityBelow: t.when.sanityBelow });
+  if (!mine.length) return needsMoment ? 'moment' : 'always';
+  return condHolds(mine[0], hero, { floor }) ? 'on' : 'off';
+}
+
+/** Themes of the properties on one item (minor ones don't make a build). */
+export function itemThemes(item: Pick<Item, 'affixes'>): GearTheme[] {
+  const out: GearTheme[] = [];
+  for (const id of item.affixes ?? []) {
+    const d = AFFIX_BY_ID.get(id);
+    if (d && d.tier !== 'minor' && d.tier !== 'mythic' && !out.includes(d.theme)) out.push(d.theme);
+  }
+  return out;
+}
+
+/** Themes the worn gear shares, strongest first: how many worn pieces carry each. */
+export function wornThemes(hero: Wearer): { theme: GearTheme; pieces: number }[] {
+  const n = new Map<GearTheme, number>();
+  for (const it of [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring]) {
+    if (it) for (const t of itemThemes(it)) n.set(t, (n.get(t) ?? 0) + 1);
+  }
+  return [...n].map(([theme, pieces]) => ({ theme, pieces })).sort((a, b) => b.pieces - a.pieces || (a.theme < b.theme ? -1 : 1));
+}

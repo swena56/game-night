@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { ENEMY_TEMPLATES, LORE_PAGES, REGION_META } from '../core/content';
 import type { DungeonFloor, EnemyKind, RegionId } from '../core/types';
 import { inscriptionDef, inscriptionHint, type WallInscription } from '../core/inscriptions';
-import { JOURNAL_ENTRIES, MYSTERIES, REGION_EPIGRAPHS, SIGILS, mysteryProgress, type InscriptionDef, type JournalKind, type SigilId } from '../core/worldLore';
+import { JOURNAL_ENTRIES, MYSTERIES, REGION_EPIGRAPHS, SIGILS, mysteryProgress, JOURNAL_TOPICS, journalTopic, type InscriptionDef, type JournalKind, type JournalTopic, type SigilId } from '../core/worldLore';
 import { hasCompletedFullExpedition, journalFindings, loadExpeditionJournal } from '../save/storage';
 
 const SIGIL_COLOR: Record<SigilId, string> = {
@@ -144,29 +144,29 @@ function linkLabel(link: string, found: Set<string>): string | null {
 
 /**
  * The world part of the journal: open mysteries first (with how many of their threads are in hand), then what has
- * been found, by kind and region. Unfound entries show only where to look, so the page invites without spoiling.
+ * been found, by what it is about and by region. What is still missing shows as one line a region, with the ways to
+ * look for it, so the page invites without spoiling.
  */
 export const WorldJournal: React.FC<{ collectedLore: string[]; visitedRegions?: readonly RegionId[] }> = ({ collectedLore, visitedRegions = [] }) => {
   const found = useMemo(() => journalFindings(), []);
   const discoveredSet = useMemo(() => {
     const j = loadExpeditionJournal();
-    return new Set<RegionId>([...j.discoveredRegions, ...visitedRegions, 'sewers']);
-  }, [visitedRegions]);
+    // whatever has been found is shown, wherever it came from: a tab must not count an entry it then hides
+    const from = JOURNAL_ENTRIES.filter((e) => found.has(e.id)).map((e) => e.region);
+    return new Set<RegionId>([...j.discoveredRegions, ...visitedRegions, ...from, 'sewers']);
+  }, [visitedRegions, found]);
   const allRevealed = hasCompletedFullExpedition();
   const visibleRegions = useMemo(
     () => (allRevealed ? REGIONS : REGIONS.filter((r) => discoveredSet.has(r))),
     [allRevealed, discoveredSet]
   );
   const hasUncharted = visibleRegions.length < REGIONS.length;
-  const [section, setSection] = useState<'mysteries' | JournalKind | 'pages'>('mysteries');
-  const count = (k: JournalKind) => JOURNAL_ENTRIES.filter((e) => e.kind === k && found.has(e.id)).length;
-  const total = (k: JournalKind) => JOURNAL_ENTRIES.filter((e) => e.kind === k).length;
+  const [section, setSection] = useState<'mysteries' | JournalTopic | 'pages'>('mysteries');
+  // counted, never totalled: how much is left to find is one of the things there is to find out
+  const count = (k: JournalTopic) => JOURNAL_ENTRIES.filter((e) => journalTopic(e) === k && found.has(e.id)).length;
   const tabs: { id: typeof section; label: string }[] = [
     { id: 'mysteries', label: `Mysteries (${MYSTERIES.filter((m) => mysteryProgress(m, found).solved).length}/${MYSTERIES.length})` },
-    { id: 'place', label: `Places ${count('place')}/${total('place')}` },
-    { id: 'person', label: `People ${count('person')}/${total('person')}` },
-    { id: 'record', label: `Records ${count('record')}/${total('record')}` },
-    { id: 'event', label: `Events ${count('event')}/${total('event')}` },
+    ...JOURNAL_TOPICS.map((t) => ({ id: t.id, label: `${t.label} ${count(t.id)}` })),
     { id: 'pages', label: `Torn pages ${collectedLore.length}/${LORE_PAGES.length}` },
   ];
   return (
@@ -195,7 +195,7 @@ export const WorldJournal: React.FC<{ collectedLore: string[]; visitedRegions?: 
                     ))}
                   </span>
                 </div>
-                {p.solved ? <p className="spd-world-answer">{m.answer}</p> : <p className="spd-hint-line">{p.have === 0 ? 'Nothing yet. Keep your eyes open below.' : 'Threads so far:'}</p>}
+                {p.solved ? <p className="spd-world-answer">{m.answer}{m.open && <em> Still open.</em>}</p> : <p className="spd-hint-line">{p.have === 0 ? 'Nothing yet. Keep your eyes open below.' : 'Threads so far:'}</p>}
                 {threads.length > 0 && <p className="spd-world-links">{threads.join(' · ')}</p>}
               </div>
             );
@@ -204,27 +204,28 @@ export const WorldJournal: React.FC<{ collectedLore: string[]; visitedRegions?: 
       )}
       {section !== 'mysteries' && section !== 'pages' && (
         <div className="spd-world-list">
+          <div className="spd-hint-line">{JOURNAL_TOPICS.find((t) => t.id === section)?.blurb}</div>
           {visibleRegions.map((reg) => {
-            const entries = JOURNAL_ENTRIES.filter((e) => e.kind === section && e.region === reg);
+            const entries = JOURNAL_ENTRIES.filter((e) => journalTopic(e) === section && e.region === reg);
             if (entries.length === 0) return null;
             return (
               <div key={reg} className="spd-world-region">
                 <h4>{REGION_META[reg].name}</h4>
-                {entries.map((e) => {
-                  const has = found.has(e.id);
-                  const links = has ? (e.links ?? []).map((l) => linkLabel(l, found)).filter((x): x is string => !!x) : [];
+                {entries.filter((e) => found.has(e.id)).map((e) => {
+                  const links = (e.links ?? []).map((l) => linkLabel(l, found)).filter((x): x is string => !!x);
                   return (
-                    <div key={e.id} className={`spd-world-entry ${has ? '' : 'is-hidden'}`} data-entry={e.id}>
+                    <div key={e.id} className="spd-world-entry" data-entry={e.id}>
                       <div className="spd-world-entry-head">
-                        <Sigil id={e.sigil} dim={!has} />
-                        <strong>{has ? e.title : 'Not yet found'}</strong>
-                        {has && <span className="spd-world-sigil-name">{SIGILS[e.sigil].name}</span>}
+                        <Sigil id={e.sigil} />
+                        <strong>{e.title}</strong>
+                        <span className="spd-world-sigil-name">{KIND_LABEL[e.kind]} · {SIGILS[e.sigil].name}</span>
                       </div>
-                      <p className={has ? 'spd-world-text' : 'spd-hint-line'}>{has ? e.text : 'form' in e ? 'Read a carved wall or plaque in this region.' : HINT[section]}</p>
+                      <p className="spd-world-text">{e.text}</p>
                       {links.length > 0 && <p className="spd-world-links">See also: {links.join(' · ')}</p>}
                     </div>
                   );
                 })}
+                {entries.some((e) => !found.has(e.id)) && <p className="spd-hint-line">There is more to find here. {lookFor(entries.filter((e) => !found.has(e.id)))}</p>}
               </div>
             );
           })}
@@ -242,10 +243,14 @@ export const WorldJournal: React.FC<{ collectedLore: string[]; visitedRegions?: 
 };
 
 const HINT: Record<JournalKind, string> = {
-  place: 'A landmark somewhere in this region.',
-  person: 'Someone down here has something to tell.',
-  record: 'Remains that show what happened, in some room of this region.',
-  event: 'Something that happens here, now and then.',
+  place: 'rooms unlike the others',
+  person: 'someone with something to tell',
+  record: 'remains, and writing that shows by some lights and not by others',
+  event: 'things that happen when it is quiet',
+};
+const lookFor = (missing: { kind: JournalKind }[]): string => {
+  const ways = [...new Set(missing.map((e) => HINT[e.kind]))];
+  return `Look for ${ways.length > 1 ? `${ways.slice(0, -1).join('; ')}; and ${ways[ways.length - 1]}` : ways[0]}.`;
 };
 
 const TornPages: React.FC<{ collectedLore: string[]; visibleRegions: RegionId[]; hasUncharted: boolean }> = ({ collectedLore, visibleRegions, hasUncharted }) => (

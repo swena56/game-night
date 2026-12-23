@@ -4,6 +4,7 @@
  * serialise, so co-op clients see it through the normal state sync; the light itself (which tiles are lit) is
  * derived from `sconce.lit`, never from the renderer's lights.
  */
+import { describeDiscovery } from './discovery';
 import { createScaledMimic } from '../content';
 import { ENCOUNTER_DEFS } from '../encounters';
 import { adjacentOpenTile } from '../environment';
@@ -41,6 +42,8 @@ export interface DelveCtx {
   occupiedSet: () => Set<number>;
   /** Living heroes on this floor (solo: just the one). */
   heroes: () => Hero[];
+  /** This hero found something hidden (gear may answer: actions/gear.ts). */
+  onDiscover?: (hero: Hero) => void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -528,6 +531,8 @@ export function afterChestOpened(ctx: DelveCtx, chest: Chest, opener: Hero, open
 
 /** Inspect text for phase 4 things on a tile (null when there is nothing). */
 export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { title: string; detail: string } | null {
+  const known = describeDiscovery(floor, x, y);
+  if (known) return known;
   const s = sconceAt(floor, x, y);
   if (s?.vigil && !s.lit) {
     return { title: '🕯️ Wick Vigil Lamp', detail: 'A lamplighters\' lamp, cold. Lighting it takes part of your own flame, and shows every hidden seam and snare on this floor.' };

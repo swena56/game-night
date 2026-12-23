@@ -2995,6 +2995,11 @@ export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
   { id: 'silent_depths', icon: '🔕', name: 'The Silent Depths', desc: 'Nobody to help: no quest-givers, no wounded explorers, and every merchant has shut up shop (+20% score).', scoreBonus: 0.2 },
   { id: 'iron_expedition', icon: '⛓️', name: 'Iron Expedition', desc: 'Leave the Hearth behind: no starting boon, no Hearth kits or set pieces, no starting potions (+20% score).', scoreBonus: 0.2 },
   { id: 'forgotten', icon: '🌫️', name: 'The Forgotten', desc: 'Your training is gone: no potion or scroll starts known, not even your own kit (+15% score).', scoreBonus: 0.15 },
+  // endings round
+  { id: 'keen_hunters', icon: '👁️', name: 'Keen Hunters', desc: 'Everything down there makes you out from two tiles further away (+20% score).', scoreBonus: 0.2 },
+  { id: 'lean_markets', icon: '🪙', name: 'Lean Markets', desc: 'Merchants carry half the stock and ask a third more for it (+15% score).', scoreBonus: 0.15 },
+  { id: 'restless_dark', icon: '🫥', name: 'Restless Dark', desc: 'What lives in the dark notices you twice as fast (+20% score).', scoreBonus: 0.2 },
+  { id: 'thin_mind', icon: '🧠', name: 'Thin Mind', desc: 'Darkness wears your sanity down half again as fast (+20% score).', scoreBonus: 0.2 },
 ];
 
 /**
@@ -3004,6 +3009,7 @@ export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
 export const CHALLENGE_CONFLICTS: readonly { pair: [ChallengeId, ChallengeId]; why: string }[] = [
   { pair: ['silent_depths', 'restricted_gear'], why: 'No merchants and fewer gear drops leave too little kit to find.' },
   { pair: ['scarce_healing', 'iron_expedition'], why: 'Weaker healing with no starting potions makes the first floors a coin toss.' },
+  { pair: ['silent_depths', 'lean_markets'], why: 'There are no merchants left to be lean.' },
 ];
 
 /** The omen in `ids` that `id` would conflict with, if any. */

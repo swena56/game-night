@@ -1,3 +1,6 @@
+import type { EnemyKind } from '../core/types';
+import { guardianCue, type GuardianCue } from './guardianVoices';
+import type { BossPose } from '../core/encounter';
 import type { RegionId } from '../core/types';
 import { creatureVoice } from './creatureVoice';
 import { AudioMixer } from './mixer';
@@ -1129,8 +1132,36 @@ export class DungeonAudio {
     });
   }
 
-  public playBossIntro(): void {
-    this.playBossChamberStinger();
+  public playBossIntro(kind?: EnemyKind): void {
+    this.playBossChamberStinger(kind);
+    if (kind) this.playGuardian(kind, 'enter');
+  }
+
+  /** A guardian's own voice (guardianVoices.ts). False when this creature has none, so the caller can use a plain cue. */
+  public playGuardian(kind: EnemyKind, cue: GuardianCue, pose?: BossPose, pan = 0): boolean {
+    const sound = guardianCue(kind, cue, pose);
+    if (!sound) return false;
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return true;
+    const now = ctx.currentTime;
+    const vol = this.settings.sfxVolume;
+    const out = this.mixer ? this.mixer.route({ bus: 'enemyCombat', pan, distance: 0, isPlayer: false, reverbSend: 0.4 }) : this.panOut(ctx, pan);
+    for (const n of sound.notes) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t = now + n.at;
+      osc.type = n.wave;
+      osc.frequency.setValueAtTime(Math.max(20, n.from), t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, n.to), t + n.dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(n.gain * vol, t + Math.min(0.05, n.dur / 3));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
+      osc.connect(g).connect(out);
+      osc.start(t);
+      osc.stop(t + n.dur + 0.03);
+    }
+    for (const h of sound.hiss) this.noiseBurst(ctx, { type: h.type, freq: h.freq, sweepTo: h.to, gain: h.gain * vol, dur: h.dur, at: now + h.at, out });
+    return true;
   }
 
   /**
@@ -1583,6 +1614,11 @@ export class DungeonAudio {
     this.notes([740, 988], { type: 'square', dur: 0.09, step: 0.07, gain: 0.06, pan });
   }
 
+  /** A foe caught something but isn't sure: one soft, low note, well under the alarm of being spotted. */
+  public playGlimpse(pan = 0): void {
+    this.notes([330], { type: 'triangle', dur: 0.12, step: 0.07, gain: 0.035, pan });
+  }
+
   public playStairs(down = true): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
@@ -1614,6 +1650,16 @@ export class DungeonAudio {
 
   public playSearch(found: number): void {
     this.notes(found > 0 ? [440, 660, 880] : [440], { type: 'sine', dur: found > 0 ? 0.3 : 0.18, step: 0.07, gain: 0.05 });
+  }
+
+  private gearToneAt = 0;
+  /** Worn gear answering: two soft notes, pitched by its theme, and never more than one of them a third of a second. */
+  public playGearTrigger(theme: string): void {
+    const now = performance.now();
+    if (now - this.gearToneAt < 350) return;
+    this.gearToneAt = now;
+    const root = ({ light: 523, dark: 196, heavy: 147, precision: 784, defence: 294, elemental: 622, consumable: 440, mind: 233, resource: 392 } as Record<string, number>)[theme] ?? 392;
+    this.notes([root, root * 1.5], { type: 'triangle', dur: 0.16, step: 0.05, gain: 0.028 });
   }
 
   public playStatus(kind: string, pan = 0): void {
@@ -1656,6 +1702,20 @@ export class DungeonAudio {
   public playVictorySting(): void {
     this.notes([523.25, 659.25, 783.99, 1046.5], { type: 'triangle', dur: 0.5, step: 0.14, gain: 0.14 });
     this.notes([261.63, 392, 523.25], { type: 'sine', dur: 1.4, step: 0.14, gain: 0.08 });
+  }
+
+  /** A run that ended well: a phrase for each way it can (endings.ts moods), slow enough to read over. */
+  public playEnding(mood: 'dawn' | 'night' | 'still' | 'ember' | 'gold'): void {
+    const phrase = {
+      dawn: { line: [261.63, 329.63, 392, 523.25, 659.25, 783.99], bass: [130.81, 196], step: 0.42, type: 'triangle' as OscillatorType },
+      night: { line: [293.66, 277.18, 220, 207.65, 146.83], bass: [73.42, 69.3], step: 0.75, type: 'sine' as OscillatorType },
+      still: { line: [440, 392, 349.23, 392, 293.66, 261.63], bass: [87.31, 130.81], step: 0.6, type: 'sine' as OscillatorType },
+      ember: { line: [220, 261.63, 246.94, 329.63, 293.66], bass: [110, 98], step: 0.58, type: 'sine' as OscillatorType },
+      gold: { line: [392, 493.88, 587.33, 783.99, 739.99, 783.99], bass: [196, 146.83], step: 0.34, type: 'triangle' as OscillatorType },
+    }[mood];
+    if (mood === 'night') this.playExtinguish();
+    this.notes(phrase.line, { type: phrase.type, dur: 1.5, step: phrase.step, gain: 0.09 });
+    this.notes(phrase.bass, { type: 'sine', dur: 3.4, step: phrase.step * 2.5, gain: 0.08 });
   }
 
   /** Run lost: a falling minor line, low and slow. */
@@ -2007,6 +2067,28 @@ export class DungeonAudio {
     } else {
       this.notes([523.25, 784], { type: 'triangle', dur: 0.9, step: 0.16, gain: 0.045, vol: v });
     }
+  }
+
+  /** A moment the stone kept: a held breath of a chord, and as many soft steps as there are people in it (0: none). */
+  public playEcho(pan: number, figures: number): void {
+    const level = this.settings.unsettlingVolume ?? 0.7;
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.muted || level <= 0.01) return;
+    const now = ctx.currentTime;
+    for (const [hz, gain] of [[220, 0.022], [277.2, 0.012], [415.3, 0.007]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = hz;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(gain * level, now + 0.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (figures ? 3.4 : 1.9));
+      o.connect(g).connect(this.echoSend(ctx, pan));
+      o.start(now);
+      o.stop(now + 3.5);
+    }
+    const out = this.echoSend(ctx, pan);
+    for (let i = 0; i < Math.min(9, figures * 2); i++) this.noiseBurst(ctx, { type: 'lowpass', freq: 340 + Math.random() * 120, q: 1.2, gain: 0.03 * level, dur: 0.1, at: now + 0.4 + i * 0.29 + Math.random() * 0.08, out });
   }
 
   /** Footsteps and scrapes go out dry and into a short echo. */

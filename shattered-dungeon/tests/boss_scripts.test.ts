@@ -104,8 +104,9 @@ describe('rotations', () => {
     runBossScript(c);
     expect(boss.windup?.threatenedHeroIds).toContain(hero.id);
     hero.x = -100; hero.y = -100;
-    runBossScript(c);
+    while (boss.windup) runBossScript(c); // a slam takes two turns to land
     expect(evaded).toBe(1);
+    boss.tally = {};
     placeHeroNear(floor, boss, hero, 1);
     boss.moveCooldown = 0;
     boss.bossMoveIdx = 0;
@@ -131,7 +132,11 @@ describe('rotations', () => {
     expect(r).not.toBeNull();
     expect(boss.windup?.name).toBeDefined();
     expect(boss.windup!.tiles.some((t) => t.x === hero.x && t.y === hero.y)).toBe(true);
-    runBossScript(ctx(floor, boss, hero, cb));
+    const turns = boss.windup!.turns!;
+    for (let i = 0; i < turns; i++) {
+      expect(dmg).toHaveLength(0); // nothing lands before its count is up
+      runBossScript(ctx(floor, boss, hero, cb));
+    }
     expect(boss.windup).toBeUndefined();
     expect(dmg.length).toBeGreaterThan(0);
   });
@@ -225,7 +230,7 @@ describe('arena tricks', () => {
     boss.bossMoveIdx = 0;
     runBossScript(ctx(floor, boss, hero, cb));
     expect((boss as Enemy).windup?.moveId).toBe('overdrive_slam');
-    runBossScript(ctx(floor, boss, hero, cb));
+    while (boss.windup) runBossScript(ctx(floor, boss, hero, cb));
     expect(floor.tiles[py * floor.width + px].type).toBe(TileType.PylonInactive);
     expect(enemyDmg.length).toBeGreaterThan(0);
     expect(boss.recoveryTurns).toBe(2);

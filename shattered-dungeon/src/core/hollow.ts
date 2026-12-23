@@ -21,6 +21,7 @@ import { createEnemyFromTemplate } from './content';
 import type { EventBus } from './events';
 import { chebyshev, getTile, isPassable } from './fov';
 import { illuminationAt, isSafeGround, LIGHT_BANDS, type LightBand } from './illumination';
+import { gearStat } from './gearMods';
 import { hashSeed } from './rng';
 import { darknessMult, darkProfile, restoreSanity, sanityOf, type SanityOutlook } from './sanity';
 import { applyStatus } from './status';
@@ -64,13 +65,15 @@ export interface HollowCtx {
   turn: number;
   events: EventBus;
   difficulty: 'normal' | 'hard';
-  log: (text: string, tone: 'info' | 'positive' | 'danger') => void;
+  log: (text: string, tone: 'info' | 'positive' | 'danger' | 'loot') => void;
   allocId: () => string;
   addEnemy: (e: Enemy) => void;
   /** Take it off the floor and out of the turn order, with no kill credited to anyone. */
   removeEnemy: (e: Enemy) => void;
   occupiedSet: () => Set<number>;
   heroes: () => Hero[];
+  /** This hero found something hidden (gear may answer: actions/gear.ts). */
+  onDiscover?: (hero: Hero) => void;
 }
 
 const isLitBand = (b: LightBand) => LIGHT_BANDS.indexOf(b) >= LIGHT_BANDS.indexOf('steady');
@@ -171,7 +174,7 @@ export function tickHollow(ctx: HollowCtx, hero: Hero, outlook: SanityOutlook, w
   const { floor } = ctx;
   const you = who === 'You';
   const sanity = sanityOf(hero);
-  const gain = (HOLLOW.gain[outlook.band] ?? 0) * darkProfile(floor).hollow * darknessMult(hero) * (2 - sanity / 100);
+  const gain = (HOLLOW.gain[outlook.band] ?? 0) * darkProfile(floor).hollow * darknessMult(hero) * gearStat(hero, 'hollow') * (hero.trial?.hollow ?? 1) * (2 - sanity / 100);
   const inGrace = outlook.grace > 0;
   const before = hero.hollowNotice ?? 0;
   const notice = Math.max(0, Math.min(100, before + (inGrace ? 0 : gain) - (HOLLOW.loss[outlook.band] ?? 0)));

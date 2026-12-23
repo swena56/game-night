@@ -1,4 +1,4 @@
-import type { RunRecord } from '../save/storage';
+import { runKind, type RunRecord } from '../core/runRecord';
 
 export interface FloorPacingSample {
   depth: number;
@@ -48,6 +48,8 @@ export interface RunFilterOptions {
   heroClass?: string;
   sortBy?: 'date' | 'score' | 'depth' | 'turns' | 'kills';
   query?: string;
+  /** runKind, or 'all'. */
+  kind?: string;
 }
 
 /** #99: Filter and sort local run history records. */
@@ -60,8 +62,9 @@ export function filterAndSortRuns(runs: readonly RunRecord[], opts: RunFilterOpt
   const filtered = runs.filter((r) => {
     if (outcome !== 'all' && r.outcome !== outcome) return false;
     if (heroClass && r.heroClass !== heroClass) return false;
+    if (opts.kind && opts.kind !== 'all' && runKind(r) !== opts.kind) return false;
     if (q) {
-      const hay = `${r.seed} ${r.heroClass ?? ''} ${r.subclass ?? ''} ${r.cause} ${(r.finalGear ?? []).join(' ')}`.toLowerCase();
+      const hay = `${r.name ?? ''} ${r.seed} ${r.heroClass ?? ''} ${r.subclass ?? ''} ${r.cause} ${[...(r.finalGear ?? []), ...(r.rareFinds ?? []), ...(r.relics ?? [])].join(' ')}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -109,8 +112,8 @@ export function compareRuns(
   const onlyAGear = [...gearA].filter((g) => !gearB.has(g));
   const onlyBGear = [...gearB].filter((g) => !gearA.has(g));
 
-  const talA = new Set(snapA?.talents ?? []);
-  const talB = new Set(snapB?.talents ?? []);
+  const talA = new Set(snapA?.talents ?? runA.talents ?? []);
+  const talB = new Set(snapB?.talents ?? runB.talents ?? []);
   const sharedTalents = [...talA].filter((t) => talB.has(t));
   const onlyATalents = [...talA].filter((t) => !talB.has(t));
   const onlyBTalents = [...talB].filter((t) => !talA.has(t));

@@ -127,16 +127,31 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'zap_fx':
       aud.playWandZap(ev.wandKind, c.pan(ev.toX, ev.toY));
       return;
+    case 'gear_trigger':
+      // the hero's own gear only, and quiet: it plays under the blow that set it off
+      if (ev.heroId === c.heroId) aud.playGearTrigger(ev.theme);
+      return;
     case 'item_upgraded':
       aud.playUpgradeChime();
       return;
     case 'region_enter':
       aud.playRegionEnter();
       return;
+    case 'boss_attack':
+      if (ev.kind) aud.playGuardian?.(ev.kind, ev.result === 'broken' ? 'broken' : 'land', ev.pose, c.pan(ev.x, ev.y));
+      return;
+    case 'boss_fallen':
+      aud.playGuardian?.(ev.kind, 'fall', undefined, c.pan(ev.x, ev.y));
+      return;
+    case 'sconce_snuffed':
+      aud.playGuardian?.('razor_phantom', 'snuff', undefined, c.pan(ev.x, ev.y));
+      return;
     case 'boss_telegraph':
+      if (ev.kind && ev.pose && aud.playGuardian?.(ev.kind, ev.stage === 2 ? 'hold' : 'warn', ev.pose, c.pan(ev.x, ev.y))) return;
       aud.playBossTelegraph(c.pan(ev.x, ev.y), ev.label);
       return;
     case 'boss_phase':
+      if (ev.kind) aud.playGuardian?.(ev.kind, 'stage', undefined, c.pan(ev.x, ev.y));
       if (typeof aud.playBossPhaseTransition === 'function') {
         aud.playBossPhaseTransition(ev.phase, c.pan(ev.x, ev.y));
       } else {
@@ -164,6 +179,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       return;
     case 'enemy_alert':
       if (ev.state === 'alert') aud.playAlert(c.pan(ev.x, ev.y));
+      else if (ev.state === 'suspicious') aud.playGlimpse?.(c.pan(ev.x, ev.y));
       return;
     case 'floor_changed':
       aud.cancelPendingCues?.();
@@ -190,6 +206,16 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'hollow_stir':
       aud.playHollow(ev.phase, c.pan(ev.x, ev.y));
       return;
+    case 'echo':
+      aud.playEcho(c.pan(ev.x, ev.y), ev.figures.length);
+      return;
+    case 'echo_replay':
+      aud.playEcho(c.pan(ev.x, ev.y), 1);
+      return;
+    case 'veil_parted':
+      aud.playEcho(c.pan(ev.x, ev.y), 0);
+      return;
+    case 'sign_read':
     case 'spectral_read':
       aud.playSearch(1);
       return;

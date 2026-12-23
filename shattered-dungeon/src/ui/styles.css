@@ -85,6 +85,9 @@
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
 }
 
+/* the banner never covers a warning */
+.spd-boss-winding .spd-boss-intro { top: 46%; }
+
 .spd-boss-intro-sub {
   font-size: var(--spd-fs-md);
   font-weight: 800;
@@ -159,6 +162,23 @@
   text-align: center;
 }
 
+.spd-boss-move {
+  margin-top: 4px;
+  padding: 4px 8px 5px;
+  border-left: 3px solid #fb923c;
+  background: rgba(12, 10, 14, 0.78);
+  text-align: left;
+}
+.spd-boss-move.now { border-left: 6px solid #f87171; }
+.spd-boss-move-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; color: #ffedd5; font-size: var(--spd-fs-sm); }
+.spd-boss-move.now .spd-boss-move-head span:last-child { color: #fecaca; }
+.spd-boss-move-text { color: #e7e5e4; font-size: var(--spd-fs-sm); line-height: 1.3; }
+.spd-boss-break { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: var(--spd-fs-xs); color: #fde68a; }
+.spd-boss-break-track { flex: 1; height: 4px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.spd-boss-break-track > span { display: block; height: 100%; background: #facc15; }
+.spd-boss-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 3px; }
+.spd-boss-chip { padding: 1px 7px; font-size: var(--spd-fs-xs); background: rgba(12, 10, 14, 0.78); border: 1px solid #78716c; color: #e7e5e4; }
+.spd-boss-chip.weak { border-color: #facc15; color: #fef08a; }
 .spd-boss-bar-fill {
   height: 100%;
   background: linear-gradient(90deg, #991b1b, #ef4444, #f97316);
@@ -233,7 +253,9 @@
 }
 
 /* clear of the boss bar while it carries the ward's objective line */
-.spd-boss-warded .spd-toast { top: 88px; }
+.spd-has-boss .spd-toast { top: 88px; }
+.spd-boss-winding .spd-toast { top: 142px; }
+.spd-boss-winding.spd-boss-warded .spd-toast { top: 160px; }
 
 .spd-toast-warn {
   background: rgba(113, 63, 18, 0.94);
@@ -2863,6 +2885,8 @@ body.spd-pad-active .spd-tip-card :focus {
   .spd-has-boss .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
   .spd-boss-warded .spd-enemy-card.spd-enemy-compact,
   .spd-boss-warded .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 70px); }
+  .spd-boss-winding .spd-enemy-card.spd-enemy-compact,
+  .spd-boss-winding .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 106px); }
 }
 
 /* Backpack header health pill (#2764) */
@@ -3187,7 +3211,7 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-hs-challenges { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--spd-sp-3); }
 .spd-hs-footer {
   position: sticky; bottom: 0; z-index: 2;
-  margin: 12px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  margin: 12px calc(-1 * var(--spd-mpx, 16px)) 0; padding: 10px var(--spd-mpx, 16px) calc(10px + env(safe-area-inset-bottom, 0px));
   display: flex; align-items: center; justify-content: space-between; gap: var(--spd-sp-5); flex-wrap: wrap;
   background: linear-gradient(180deg, rgba(22, 20, 20, 0.92), #161414 40%);
   border-top: 1px solid #8a7351;
@@ -3220,6 +3244,8 @@ body.spd-pad-active .spd-tip-card :focus {
   .spd-toast { top: calc(var(--spd-top-h, 92px) + 34px); }
   .spd-has-boss .spd-toast { top: calc(var(--spd-top-h, 92px) + 52px); }
   .spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 68px); }
+  .spd-boss-winding .spd-toast { top: calc(var(--spd-top-h, 92px) + 106px); }
+  .spd-boss-winding.spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 124px); }
 }
 /* drawn icons inline with text (IconText): sit on the text's centre line with a little air */
 .spd-inline-icon { margin: 0 1px; vertical-align: -0.15em !important; }
@@ -4195,3 +4221,25 @@ button.spd-mk-service-head:disabled { cursor: default; opacity: 0.55; }
 .spd-field { display: block; margin-top: 8px; color: #d6d3d1; font-weight: 600; }
 .spd-field textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 8px 10px; background: #17130f; color: #f5f0e6; border: 1px solid #4b4038; border-radius: 6px; font: inherit; font-weight: 400; font-size: max(16px, 1em); resize: vertical; }
 .spd-offline-banner { border-radius: 10px; background: rgba(69, 47, 10, 0.95); border-color: #fbbf24; }
+
+/* A bargain waiting for its second bump is read in full: nobody should have to open the log to learn the price. */
+.spd-hud-bottom .spd-log.spd-log-offer:not(.spd-log-expanded) { max-height: 40vh; overflow-y: auto; border-color: rgba(214, 172, 79, 0.6); background: rgba(20, 19, 22, 0.88); -webkit-mask-image: none; mask-image: none; }
+.spd-log.spd-log-offer:not(.spd-log-expanded) .spd-log-line { display: block; white-space: normal; overflow: visible; opacity: 1; }
+
+/* Gear properties: is it working now, what it costs, what it goes with. Words as well as colour. */
+.spd-affix-text, .spd-affix-cost { display: block; }
+.spd-affix-cost { color: #fca5a5; }
+.spd-affix-pact { background: color-mix(in srgb, #b91c1c 16%, #1a1614); border-left-color: #b91c1c; }
+.spd-affix-state { float: right; margin-left: 8px; padding: 0 6px; border-radius: 8px; font-size: var(--spd-fs-sm); line-height: 1.5; border: 1px solid currentColor; color: #a8a29e; }
+.spd-affix-state.spd-affix-on { color: #86efac; }
+.spd-affix-goes { padding: 1px 7px; font-size: var(--spd-fs-sm); }
+.spd-build-line { margin: 2px 0 6px; font-size: var(--spd-fs-sm); color: #a8a29e; }
+.spd-build-chip { margin-right: 8px; white-space: nowrap; }
+
+/* Phones: only the main button stays pinned over the details sheet. Pinning every action hid what the item does. */
+@container spd (max-width: 599px) {
+  .spd-inv-layout > .spd-inv-right.spd-sheet-open { max-height: 64%; }
+  .spd-inv-right .spd-inspector-actions { display: contents; }
+  .spd-inv-right .spd-inspector-actions > * { margin-top: 6px; }
+  .spd-inv-right .spd-inspector-actions > .spd-btn-primary-cta { position: sticky; bottom: 0; z-index: 2; background-color: #2a2016; box-shadow: 0 0 0 6px #121011; }
+}

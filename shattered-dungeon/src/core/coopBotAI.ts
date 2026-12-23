@@ -1,4 +1,5 @@
 import { withoutWardedBoss } from './bossStages';
+import { wayOut } from './bossMarks';
 import { sharePool } from './elements';
 import { canFit, isImportantPickup, leastUseful } from './inventoryRules';
 import type { EvalContext } from './itemEval';
@@ -1209,6 +1210,11 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
         if (marked.has(ny * floor.width + nx) || !canStepTo(floor, hero, nx, ny, hardOccupied) || isTileHazard(floor, nx, ny, lev) > 0) continue;
         const dd = winder ? chebyshev(nx, ny, winder.x, winder.y) : 0;
         if (!best || dd < best.d) best = { dx: d.dx, dy: d.dy, d: dd };
+      }
+      if (!best) {
+        // a guardian's marks can be several steps deep: take the first step of the shortest way out
+        const way = wayOut(floor, hero, floor.enemies.flatMap((e) => (e.hp > 0 && !e.isAlly ? e.windup?.tiles ?? [] : [])));
+        if (way?.length && canStepTo(floor, hero, way[0].x, way[0].y, hardOccupied)) best = { dx: way[0].x - hero.x, dy: way[0].y - hero.y, d: 0 };
       }
       if (best) {
         const tx = hero.x + best.dx;

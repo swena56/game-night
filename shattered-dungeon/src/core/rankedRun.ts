@@ -119,6 +119,7 @@ export function rankedConfigProblem(cfg: GameConfig): string | null {
     const v = (cfg as unknown as Record<string, unknown>)[k];
     if (Array.isArray(v) && v.length) return 'Hearth unlocks are off on a board';
   }
+  if (cfg.origin || cfg.legacy?.length) return 'origins and old heroes are off on a board';
   if (cfg.altKit) return 'Hearth kits are off on a board';
   return null;
 }

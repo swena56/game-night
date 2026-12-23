@@ -1,6 +1,8 @@
+import { createBossAspect } from './bossPoses';
 import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
+import type { AlertCue } from '../core/awareness';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BevelBox, bladeGeo, capsuleLimb, lathe, limb, part, robe, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { sigilDecal } from './decals';
@@ -41,12 +43,17 @@ export interface ActorVisual {
   stageWard?: THREE.Mesh;
   /** Multi-stage bosses: shards that orbit it, two per stage gone. */
   stageShards?: THREE.Group;
+  /** Guardians: the part of its own that shows its stage and what makes it weak or strong (bossPoses.ts). */
+  aspect?: THREE.Group;
+  poseRoll?: number;
+  /** Guardians: the blow that is landing (or breaking) right now, 0..1 through it. */
+  release?: { pose: import('../core/encounter').BossPose; result: 'hit' | 'missed' | 'broken'; u: number };
   sleepSprite?: THREE.Sprite;
   alertSprite?: THREE.Sprite;
   /** Board intent pip (phase 1): what this foe does next. */
   intentSprite?: THREE.Sprite;
   alertTimer?: number;
-  alertKind?: 'alert' | 'lost' | null;
+  alertKind?: AlertCue | null;
   windupKind?: 'none' | 'melee' | 'ranged' | 'aoe' | 'critical';
   windupOrb?: THREE.Mesh;
   silhouetteMesh?: THREE.Mesh;
@@ -108,9 +115,11 @@ function getSleepSpriteTexture(): THREE.CanvasTexture {
 
 let cachedAlertTex: THREE.CanvasTexture | null = null;
 let cachedLostTex: THREE.CanvasTexture | null = null;
-export function getAlertSpriteTexture(kind: 'alert' | 'lost'): THREE.CanvasTexture {
+let cachedGlimpseTex: THREE.CanvasTexture | null = null;
+export function getAlertSpriteTexture(kind: AlertCue): THREE.CanvasTexture {
   if (kind === 'alert' && cachedAlertTex) return cachedAlertTex;
   if (kind === 'lost' && cachedLostTex) return cachedLostTex;
+  if (kind !== 'alert' && kind !== 'lost' && cachedGlimpseTex) return cachedGlimpseTex;
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 64;
@@ -120,13 +129,15 @@ export function getAlertSpriteTexture(kind: 'alert' | 'lost'): THREE.CanvasTextu
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(15,23,42,0.9)';
-  const glyph = kind === 'alert' ? '!' : '?';
+  // red ! it has you, yellow ? it caught something, grey … it gave up
+  const glyph = kind === 'alert' ? '!' : kind === 'lost' ? '…' : '?';
   ctx.strokeText(glyph, 32, 34);
-  ctx.fillStyle = kind === 'alert' ? '#ef4444' : '#facc15';
+  ctx.fillStyle = kind === 'alert' ? '#ef4444' : kind === 'lost' ? '#94a3b8' : '#facc15';
   ctx.fillText(glyph, 32, 34);
   const tex = new THREE.CanvasTexture(c);
   if (kind === 'alert') cachedAlertTex = tex;
-  else cachedLostTex = tex;
+  else if (kind === 'lost') cachedLostTex = tex;
+  else cachedGlimpseTex = tex;
   return tex;
 }
 
@@ -704,6 +715,7 @@ export function createHeroModel(
     const cape = new THREE.Mesh(new SmoothCylinder(0.17, 0.26, 0.44, 8, 1, true, Math.PI * 0.65, Math.PI * 0.7), secMat);
     cape.material = secMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    cape.name = 'heroCape';
     cape.position.set(0, 0.39, -0.04);
     if (!wTpl) {
       // Properly proportioned tapered sword with pommel, grip, crossguard, and blade
@@ -910,6 +922,7 @@ export function createHeroModel(
     cape.material = secMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     cape.scale.set(0.95, 1, 0.65);
+    cape.name = 'heroCape';
     cape.position.set(0, 0.02, -0.09);
     // Bandolier throwing-knife hilts across chest
     for (const k of [-0.05, 0.03]) {
@@ -937,7 +950,8 @@ export function createHeroModel(
     hoodTip.position.set(0, 0.91, -0.15);
     hoodTip.rotation.x = -0.65;
     // Shoulder cloaklet & leather bracers
-    const shoulderCloak = new THREE.Mesh(lathe([[0.21, 0.48], [0.18, 0.57], [0.12, 0.62]], 16), hoodMat);
+    const shoulderCloak = new THREE.Mesh(lathe([[0.21, 0.48], [0.18, 0.57], [0.12, 0.62]], 16), hoodMat.clone());
+    shoulderCloak.name = 'heroCape';
     body.add(hoodTip, shoulderCloak);
     // recurve bow: limbs bowed forward, leather grip, a string
     const bowWood = sharedPbrMat('hero_bow', 'wood', 0x6b4423, { roughness: 0.65 });
@@ -988,6 +1002,7 @@ export function createHeroModel(
     const cape = new THREE.Mesh(new SmoothCylinder(0.16, 0.25, 0.46, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), primaryMat);
     cape.material = primaryMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    cape.name = 'heroCape';
     cape.position.set(0, 0.38, -0.04);
     const sash = new THREE.Mesh(new SmoothTorus(torsoRadius * 0.92, 0.022, 6, 16), secMat);
     sash.rotation.set(Math.PI / 2 + 0.18, 0, 0);
@@ -1513,6 +1528,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   let telegraphRing: THREE.Mesh | undefined;
   let stageWard: THREE.Mesh | undefined;
   let stageShards: THREE.Group | undefined;
+  let aspect: THREE.Group | undefined;
   if (enemy.isBoss) {
     // Multi-stage fights (core/bossStages.ts): each stage looks different at a glance, by shape and not only by colour
     const accent = new THREE.Color(enemy.accentColor || '#f59e0b');
@@ -1536,6 +1552,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     }
     stageShards.position.y = 0.72 * enemy.scale;
     root.add(stageShards);
+    aspect = createBossAspect(enemy.kind, accent.getHex(), enemy.scale);
+    root.add(aspect);
     telegraphRing = new THREE.Mesh(
       new THREE.RingGeometry(2.15, 2.45, 32),
       new THREE.MeshBasicMaterial({
@@ -1621,6 +1639,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     wardenAura,
     stageWard,
     stageShards,
+    aspect,
     hpBarBg,
     hpBarFill,
     telegraphRing,
