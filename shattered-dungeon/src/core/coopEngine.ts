@@ -3784,7 +3784,7 @@ export class CoopEngine {
   }
 
   /**
-   * Stalemate breaker: when 20 combat rounds in a row change nothing (no one moves, no one is hurt), the visible
+   * Stalemate breaker: when 20 combat rounds in a row change nothing (no one in sight moves, no one is hurt), the visible
    * foes that never stirred are set aside so the party can get on with the floor instead of waiting forever.
    */
   private noteCombatProgress(): void {
@@ -3799,7 +3799,8 @@ export class CoopEngine {
         return h ? `${h.x},${h.y},${h.hp},${h.downed ? 1 : 0}` : '';
       }).join(';') +
       '|' +
-      floor.enemies.filter((e) => e.hp > 0).map((e) => `${e.id}:${e.x},${e.y},${e.hp}`).join(';');
+      // only foes in sight: a patrol wandering elsewhere kept resetting the count, and a sleeper in view held the party for ever
+      floor.enemies.filter((e) => e.hp > 0 && getTile(floor, e.x, e.y)?.visible).map((e) => `${e.id}:${e.x},${e.y},${e.hp}`).join(';');
     this.staleRounds = sig === this.combatSig ? this.staleRounds + 1 : 0;
     this.combatSig = sig;
     if (this.staleRounds < 20) return;
