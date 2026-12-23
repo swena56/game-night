@@ -251,20 +251,22 @@ class ShatteredDungeon(Game):
     def _maybe_finish_room(self):
         if all(v["status"] != "playing" for v in self.progress.values()):
             winners = [pid for pid, v in self.progress.items() if v["status"] == "victory"]
+            players_map = getattr(self.room, "players", {})
             if winners:
                 best_id = max(winners, key=lambda pid: self.progress[pid]["score"])
+                winner_obj = players_map.get(best_id, best_id)
+                best_name = getattr(winner_obj, "name", best_id)
+                self.room.finish(winner_obj, f"🏆 {best_name} conquered the dungeon with {self.progress[best_id]['score']} pts!")
+                return True
+            # Nobody conquered it, so nobody wins: say who got furthest, but no crown and no win XP
+            best_id = max(self.progress, key=lambda pid: (self.progress[pid]["depth"], self.progress[pid]["score"]))
+            best = self.progress[best_id]
+            name = getattr(players_map.get(best_id), "name", best_id)
+            if len(self.progress) == 1:
+                summary = f"💀 The dungeon wins. {name} reached Floor {best['depth']} with {best['score']} pts."
             else:
-                best_id = max(self.players, key=lambda pid: self.progress[pid]["score"])
-            players_map = getattr(self.room, "players", {})
-            winner_obj = players_map.get(best_id, best_id)
-            best_name = getattr(winner_obj, "name", best_id)
-            best_st = self.progress[best_id]
-            summary = (
-                f"🏆 {best_name} conquered the dungeon with {best_st['score']} pts!"
-                if winners
-                else f"⚔️ Descent complete — {best_name} led with {best_st['score']} pts."
-            )
-            self.room.finish(winner_obj, summary)
+                summary = f"💀 The dungeon wins. {name} got furthest: Floor {best['depth']}, {best['score']} pts."
+            self.room.finish(None, summary)
             return True
         return False
 

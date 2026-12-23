@@ -100,6 +100,7 @@ def test_registered_and_flow():
     assert r.game.progress[b.id]["status"] == "victory"
     assert r.game.progress[b.id]["score"] == 4800
     test_run_after_the_room_is_over()
+    test_nobody_wins_when_everyone_falls()
     print("shattered_rules.py: ALL PASSED")
 
 
@@ -130,6 +131,40 @@ def test_run_after_the_room_is_over():
         except server.GameError:
             continue
         raise AssertionError(f"accepted {bad}")
+
+
+def test_nobody_wins_when_everyone_falls():
+    """Dying used to crown the best score, so a solo death said "You win!" and paid win XP."""
+    import server
+    r = server.Room("FALL1")
+    p = r.add_player("Alice")
+    r.change_settings(p, {"game": "shattered"})
+    r.start(check_unlock=False)
+    r.act(p, {"type": "finish", "outcome": "dead", "depth": 2, "score": 370})
+    assert r.phase == "over" and r.winner is None
+    assert p.wins == 0 and p.streak == 0 and p.played == 1
+    last = r.history[-1]
+    assert not any(row["won"] for row in last["players"]) and not last.get("draw")
+    assert "Alice reached Floor 2" in last["text"]
+
+    r = server.Room("FALL2")
+    a, b = r.add_player("Alice"), r.add_player("Bob")
+    r.change_settings(a, {"game": "shattered"})
+    r.start(check_unlock=False)
+    r.act(a, {"type": "finish", "outcome": "dead", "depth": 3, "score": 2000})
+    assert r.phase == "playing"
+    r.act(b, {"type": "finish", "outcome": "dead", "depth": 5, "score": 900})
+    assert r.phase == "over" and r.winner is None and a.wins == b.wins == 0
+    assert "Bob got furthest: Floor 5" in r.history[-1]["text"]
+
+    # one survivor still wins, whatever the others scored
+    r = server.Room("FALL3")
+    a, b = r.add_player("Alice"), r.add_player("Bob")
+    r.change_settings(a, {"game": "shattered"})
+    r.start(check_unlock=False)
+    r.act(a, {"type": "finish", "outcome": "dead", "depth": 9, "score": 9000})
+    r.act(b, {"type": "finish", "outcome": "victory", "depth": 25, "score": 100})
+    assert r.winner == b.id and b.wins == 1 and a.wins == 0
 
 
 def test_competitive_flow():
