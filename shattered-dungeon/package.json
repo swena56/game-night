@@ -17,10 +17,11 @@
     "typecheck": "tsc --noEmit",
     "validate:floors": "tsx scripts/validateFloors.ts",
     "simulate": "tsx scripts/simulate.ts",
+    "balance:band": "tsx scripts/balanceBand.ts",
     "qa:sweep": "tsx scripts/qaSweep.ts",
     "test:fast": "vitest run --exclude \"tests/balance_*.test.ts\" --exclude \"tests/phase6_balance.test.ts\" --exclude \"tests/expedition*.test.ts\"",
     "check:fast": "npm run typecheck && npm run test:fast && tsx scripts/validateContent.ts 2 && tsx scripts/validateFloors.ts 40 && tsx scripts/simulate.ts 6 --depth 6 --turns 4000",
-    "check:nightly": "npm run typecheck && vitest run && tsx scripts/validateContent.ts 8 && tsx scripts/validateFloors.ts 400 --out floor-validation.json && tsx scripts/simulate.ts 60 --json sim-sweep.json && tsx scripts/qaSweep.ts modes 4 && tsx scripts/qaSweep.ts determinism 6",
+    "check:nightly": "npm run typecheck && vitest run && tsx scripts/validateContent.ts 8 && tsx scripts/validateFloors.ts 400 --out floor-validation.json && tsx scripts/simulate.ts 60 --json sim-sweep.json && tsx scripts/balanceBand.ts && tsx scripts/qaSweep.ts modes 4 && tsx scripts/qaSweep.ts determinism 6",
     "audit:deps": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {

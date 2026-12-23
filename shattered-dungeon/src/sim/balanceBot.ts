@@ -15,7 +15,7 @@ import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
 import { hasBridgeEscape } from '../core/bridgeSafety';
 import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
 import { GameEngine } from '../core/engine';
-import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
+import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../core/fov';
 import { findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
@@ -235,6 +235,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
   let chase: { x: number; y: number; ttl: number } | null = null;
   let fightTurns = 0; // turns in a row with a foe in reach
+  // a floor that has run far too long: stop turning back for lamps or a last corner and commit to the stairs (P4A-12, P4A-36)
+  const overdue = () => eng.state.turn - floorStart > floorTurns * 4;
   let lampGoal: string | undefined; // the cold sconce it is walking to
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
@@ -339,7 +341,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const spare = hero.inventory.find((i) => i.category === 'food');
       if (!oil && spare && foes.length === 0 && torchFuel(hero) <= TORCH_DIM && hungerOf(hero) < HUNGER_PECKISH && eng.renderFood(spare.id)) continue;
       // no oil: walk to a cold sconce it has seen and kindle the torch from it
-      if (!oil && foes.length === 0) {
+      if (!oil && foes.length === 0 && !overdue()) {
         const cold = (floor.sconces ?? [])
           .filter((sc) => !sc.lit && getTile(floor, sc.fx, sc.fy)?.explored)
           // keep to the sconce it set out for: two of them can swap places as "nearest" with every step (P3-8 floor 24)
@@ -461,7 +463,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       // surprise strike they exist for and went into late fights with none left (1-2 wins in 20, 2026-12-20 traces).
       // Under the mantle, hold ranged attacks and close for the dagger blow (3. fight).
       const cloaked = hero.statuses.some((st) => st.kind === 'invisibility' && st.source === 'cloak');
-      const los = hasLineOfSight(floor, hero.x, hero.y, near.x, near.y);
+      const los = hasLineOfSight(floor, hero.x, hero.y, near.x, near.y) && shotReaches(floor, hero.x, hero.y, near.x, near.y);
       if (los && dist <= 6 && !cloaked) {
         const wands = [
           ...hero.inventory.filter((i) => (i.category === 'wand' || i.templateId === 'mages_staff') && (i.charges ?? 0) > 0),
@@ -596,7 +598,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     // 5. explore, unless the floor has run long; then head for the stairs
     // (phase 6 §6: a long floor whose stairs were never seen left the bot searching one spot forever — keep exploring)
     const exitSeen = Boolean(getTile(floor, floor.exit.x, floor.exit.y)?.explored);
-    const target = eng.state.turn - floorStart < floorTurns || !exitSeen ? eng.findAutoExploreTarget() : null;
+    const target = eng.state.turn - floorStart < floorTurns || (!exitSeen && !overdue()) ? eng.findAutoExploreTarget() : null;
     const here = getTile(floor, hero.x, hero.y);
     if (!target && here?.type === TileType.StairsDown && !eng.isOnPerilousStairs()) {
       if (eng.useStairs()) continue;

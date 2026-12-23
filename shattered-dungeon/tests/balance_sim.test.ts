@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ALL_CLASSES, runBalance, runBotGame, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
+import { ALL_CLASSES, runBalance, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
 
 /**
  * Balance harness (#2585 item 9). A seeded bot plays real runs; the bands below are the report's: no class far
@@ -49,7 +49,8 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     expect(deaths + runs.filter((r) => !r.cause && r.deepest >= 8).length).toBe(36);
     expect(Object.values(report.deathsByCause).reduce((a, b) => a + b, 0)).toBe(deaths);
     expect(report.items.potion_healing?.picked ?? 0).toBeGreaterThan(0);
-    expect(report.seconds).toBeLessThan(120);
+    // turns, not seconds: a stopwatch only measures how busy the machine is
+    expect(Math.max(...runs.map((r) => r.turns))).toBeLessThan(12_000);
   });
 
   it('is deterministic for a seed', () => {
@@ -105,20 +106,6 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     expect(Object.keys(report.items).some((k) => k.startsWith('shop:'))).toBe(true);
   });
 
-  // Polish plan phase 6 target: a careful player wins 15-35% on normal (docs/balance-report.md).
-  // Four runs swung between 0 and 75% on unrelated level-generation changes, so this takes eight (16 runs: 25% at the
-  // level-quality round, 44% before it).
-  it('band: the careful bot wins 15-35% of full-length normal runs', async () => {
-    // Yield between complete runs so Vitest can service worker RPC while this CPU-heavy check runs.
-    const full: RunResult[] = [];
-    for (const heroClass of ['warrior', 'mage'] as const) {
-      for (let i = 0; i < 8; i++) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        full.push(runBotGame(`BAL-normal-${heroClass}-${i}`, heroClass, 'normal', { maxDepth: 25 }));
-      }
-    }
-    const avg = full.filter((run) => run.won).length / full.length;
-    expect(avg).toBeGreaterThanOrEqual(0.15);
-    expect(avg).toBeLessThanOrEqual(0.35);
-  }, 400_000);
+  // The 15-35% win band needs 120 runs to mean anything (16 of them miss it 4 times in 10 at a true 25%): it has its own
+  // nightly step, scripts/balanceBand.ts.
 });

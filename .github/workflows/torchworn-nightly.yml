@@ -30,6 +30,8 @@ jobs:
         run: npx tsx scripts/validateFloors.ts 400 --out floor-validation.json
       - name: Bot simulations (60 full runs)
         run: npx tsx scripts/simulate.ts 60 --json sim-sweep.json --bundles sim-failures
+      - name: Balance band (120 careful runs must win 15-35%)
+        run: npx tsx scripts/balanceBand.ts --json balance-band.json
       - name: Co-op / PvP mode sweep and determinism
         run: |
           npx tsx scripts/qaSweep.ts modes 4
@@ -42,5 +44,6 @@ jobs:
           path: |
             shattered-dungeon/floor-validation.json
             shattered-dungeon/sim-sweep.json
+            shattered-dungeon/balance-band.json
             shattered-dungeon/sim-failures/
           if-no-files-found: ignore
