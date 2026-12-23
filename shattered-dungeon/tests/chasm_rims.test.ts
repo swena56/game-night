@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createChasmRims } from '../src/render/chasmRims';
+import { CHASM_DEPTH } from '../src/render/floorPieces';
 
 describe('chasm rim batching', () => {
   it('places each recessed tile in one instanced mesh with a usable culling bound', () => {
@@ -15,7 +16,7 @@ describe('chasm rim batching', () => {
       mesh.getMatrixAt(index, matrix);
       position.setFromMatrixPosition(matrix);
       expect(position.x).toBe(x);
-      expect(position.y).toBeCloseTo(-0.14);
+      expect(position.y).toBeCloseTo(-CHASM_DEPTH);
       expect(position.z).toBe(y);
       expect(mesh.boundingSphere!.containsPoint(position)).toBe(true);
     });

@@ -61,6 +61,7 @@ import {
   createPillarMesh, createPuffShroomMesh, LEDGE_TOP,
 } from './coverModels';
 import { createDoorMesh, createNicheGeometry, DOOR_SWING } from './doorModel';
+import { bonesGeometry, chasmEdges, crackGeometry, createChasmEdges, createTrapMesh, fungusGlow, grateGeometry, mossGeometry, mushroomGeometry, paintedIron, paintedPlain, pipeGeometry, spikeRingGeometry } from './floorPieces';
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
@@ -141,7 +142,6 @@ import {
   createStatueMesh,
   createVaultGateMesh,
   createRuneSealMesh,
-  createTrapMesh,
   Ease,
   getAlertSpriteTexture,
   getIntentPipTexture,
@@ -3867,9 +3867,7 @@ export class DungeonRenderer {
         }
       }
       if (grateCoords.length > 0) {
-        const grateGeo = new THREE.BoxGeometry(0.56, 0.025, 0.56);
-        const grateMat = new THREE.MeshStandardMaterial({ color: 0x4a3b32, roughness: 0.78, metalness: 0.55 });
-        const grateInst = new THREE.InstancedMesh(grateGeo, grateMat, grateCoords.length);
+        const grateInst = new THREE.InstancedMesh(grateGeometry(), paintedIron(), grateCoords.length);
         grateInst.receiveShadow = true;
         const items: { idx: number; m: THREE.Matrix4 }[] = [];
         grateCoords.forEach((g, i) => {
@@ -3885,14 +3883,12 @@ export class DungeonRenderer {
         this.decorInsts.push({ inst: grateInst, items });
       }
       if (mossCoords.length > 0) {
-        const mossGeo = new THREE.DodecahedronGeometry(0.11, 0);
-        const mossMat = new THREE.MeshStandardMaterial({ color: 0x3b6344, roughness: 0.92, metalness: 0.02 });
-        const mossInst = new THREE.InstancedMesh(mossGeo, mossMat, mossCoords.length);
+        const mossInst = new THREE.InstancedMesh(mossGeometry(), paintedPlain(), mossCoords.length);
         const items: { idx: number; m: THREE.Matrix4 }[] = [];
         mossCoords.forEach((m, i) => {
-          this.tmpObj.position.set(m.x, 0.05, m.y);
+          this.tmpObj.position.set(m.x, 0.015, m.y);
           this.tmpObj.rotation.set(0, m.rot, 0);
-          this.tmpObj.scale.set(m.s, m.s * 0.65, m.s);
+          this.tmpObj.scale.set(m.s, m.s, m.s);
           this.tmpObj.updateMatrix();
           items.push({ idx: m.idx, m: this.tmpObj.matrix.clone() });
           mossInst.setMatrixAt(i, this.hiddenMatrix);
@@ -3902,17 +3898,10 @@ export class DungeonRenderer {
         this.decorInsts.push({ inst: mossInst, items });
       }
       if (mushCoords.length > 0) {
-        const capGeo = new THREE.ConeGeometry(0.065, 0.06, 6);
-        const capMat = new THREE.MeshStandardMaterial({
-          color: 0x5eead4,
-          emissive: 0x2dd4bf,
-          emissiveIntensity: 0.35,
-          roughness: 0.65,
-        });
-        const mushInst = new THREE.InstancedMesh(capGeo, capMat, mushCoords.length);
+        const mushInst = new THREE.InstancedMesh(mushroomGeometry(true), fungusGlow(), mushCoords.length);
         const items: { idx: number; m: THREE.Matrix4 }[] = [];
         mushCoords.forEach((m, i) => {
-          this.tmpObj.position.set(m.x + m.offX, 0.07, m.y + m.offZ);
+          this.tmpObj.position.set(m.x + m.offX, 0, m.y + m.offZ);
           this.tmpObj.rotation.set(0, i * 1.1, 0);
           this.tmpObj.scale.set(1, 1, 1);
           this.tmpObj.updateMatrix();
@@ -3936,10 +3925,7 @@ export class DungeonRenderer {
         }
       }
       if (pipeCoords.length > 0) {
-        const pipeGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.32, 8);
-        pipeGeo.rotateX(Math.PI / 2);
-        const pipeMat = new THREE.MeshStandardMaterial({ color: 0x6b4432, roughness: 0.72, metalness: 0.62 });
-        const pipeInst = new THREE.InstancedMesh(pipeGeo, pipeMat, pipeCoords.length);
+        const pipeInst = new THREE.InstancedMesh(pipeGeometry(), paintedIron(), pipeCoords.length);
         const items: { idx: number; m: THREE.Matrix4 }[] = [];
         pipeCoords.forEach((p, i) => {
           this.tmpObj.position.set(p.x, 0.32, p.y);
@@ -4551,7 +4537,8 @@ export class DungeonRenderer {
         const cell = floor.tiles[idx];
         const seenType = (this.visualTileTypes[idx] || 0) - 1;
         // down stairs are cut into the floor (#2770): their own landing replaces the slab
-        if (!cell.explored || terrainSurface(seenType) !== 8 || seenType === TileType.StairsDown || cell.type === TileType.StairsDown) {
+        // and a bridge hangs over the drop, not on a slab of its own
+        if (!cell.explored || terrainSurface(seenType) !== 8 || seenType === TileType.CollapsingBridge || seenType === TileType.StairsDown || cell.type === TileType.StairsDown) {
           this.tmpObj.position.set(x, -10, y);
           this.tmpObj.rotation.set(0, 0, 0);
           this.tmpObj.scale.set(0.001, 0.001, 0.001);
@@ -4872,17 +4859,9 @@ export class DungeonRenderer {
       emberMat: new THREE.MeshBasicMaterial({ color: 0xff7a24 }),
       rimGeo: new THREE.BoxGeometry(0.96, 0.16, 0.96),
       rimMat: new THREE.MeshBasicMaterial({ color: 0x050608 }),
-      trapGeo: new THREE.BoxGeometry(0.6, 0.05, 0.6),
-      trapMat: new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.5 }),
-      crackXGeo: new THREE.BoxGeometry(0.03, 0.72, 0.34),
-      crackZGeo: new THREE.BoxGeometry(0.34, 0.72, 0.03),
-      crackMat: new THREE.MeshBasicMaterial({ color: 0x0b0e14, transparent: true, opacity: 0.42 }),
+      crackMat: new THREE.MeshBasicMaterial({ color: 0x0b0e14, transparent: true, opacity: 0.5, depthWrite: false }),
       draftGeo: new THREE.SphereGeometry(0.045, 5, 5),
       draftMat: new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.35, depthWrite: false }),
-      plankGeo: new THREE.BoxGeometry(0.92, 0.08, 0.92),
-      plankMat: new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 }),
-      spikeGeo: new THREE.ConeGeometry(0.05, 0.32, 5),
-      spikeMat: new THREE.MeshStandardMaterial({ color: 0x3a3236, metalness: 0.6, roughness: 0.4 }),
     };
     for (const v of Object.values(r)) v.userData.shared = true;
     this.propRes = r;
@@ -4979,7 +4958,7 @@ export class DungeonRenderer {
         const cell = floor.tiles[idx];
         if (!cell.explored) continue;
         if (!cell.visible) {
-          if (this.visualTileTypes[idx] === TileType.Chasm + 1) chasmRims.push({ x, y });
+          if (this.visualTileTypes[idx] === TileType.Chasm + 1 || this.visualTileTypes[idx] === TileType.CollapsingBridge + 1) chasmRims.push({ x, y });
           continue;
         }
         this.propOriginIdx = idx;
@@ -5068,12 +5047,7 @@ export class DungeonRenderer {
             if (perilous) {
               // perilous stairs (#2585 item 6): blood-red glow and a ring of iron spikes
               tintPerilousStairs(stairs);
-              for (let k = 0; k < 8; k++) {
-                const a = (k / 8) * Math.PI * 2;
-                const sp = new THREE.Mesh(geo('spikeGeo'), mat('spikeMat'));
-                sp.position.set(Math.cos(a) * 0.46, 0.16, Math.sin(a) * 0.46);
-                stairs.add(sp);
-              }
+              stairs.add(new THREE.Mesh(spikeRingGeometry(), paintedIron()));
             }
             return stairs;
           });
@@ -5170,35 +5144,16 @@ export class DungeonRenderer {
           const hasNorthWall = y > 0 && knownType(x, y - 1) === TileType.Wall;
           if (hasAdjWater && hash % 7 === 0) {
             this.placeProp(`grate:${at}`, 'g', () => {
-              const grate = new THREE.Group();
-              grate.position.set(x, 0.015, y);
-              const iron = mat('spikeMat');
-              const rim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.46), iron);
-              grate.add(rim);
-              const hole = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.024, 0.36), mat('rimMat'));
-              grate.add(hole);
-              for (let b = -1; b <= 1; b++) {
-                const bar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, 0.38), iron);
-                bar.position.x = b * 0.1;
-                grate.add(bar);
-              }
+              const grate = new THREE.Mesh(grateGeometry(), paintedIron());
+              grate.position.set(x, 0.006, y);
+              grate.scale.setScalar(0.84);
               return grate;
             });
           } else if (hasNorthWall && hash % 11 === 0) {
             this.placeProp(`shroom:${at}`, 'm', () => {
-              const g = new THREE.Group();
-              g.position.set(x + ((hash % 5) - 2) * 0.12, 0, y - 0.38);
-              const stemMat = mat('plankMat');
-              const capMat = mat('grassMat');
-              for (let k = 0; k < 2; k++) {
-                const s = k === 0 ? 1 : 0.72;
-                const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * s, 0.025 * s, 0.08 * s, 5), stemMat);
-                stem.position.set(k * 0.09, 0.04 * s, k * 0.04);
-                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.06 * s, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
-                cap.position.set(k * 0.09, 0.08 * s, k * 0.04);
-                g.add(stem, cap);
-              }
-              return g;
+              const m = new THREE.Mesh(mushroomGeometry(false), paintedPlain());
+              m.position.set(x + ((hash % 5) - 2) * 0.12, 0, y - 0.38);
+              return m;
             });
           }
         } else if (cell.type === TileType.TrapRevealed) {
@@ -5247,6 +5202,7 @@ export class DungeonRenderer {
             return m;
           });
         } else if (cell.type === TileType.CollapsingBridge) {
+          chasmRims.push({ x, y });
           this.placeProp(`plank:${at}`, 'p', () => {
             const bridge = createBridgeMesh();
             bridge.position.set(x, 0, y);
@@ -5260,20 +5216,10 @@ export class DungeonRenderer {
 
         if (cell.visible && cell.bonePile) {
           this.placeProp(`bone:${at}`, `b:${cell.bonePile}`, () => {
-            const g = new THREE.Group();
-            g.position.set(x, 0, y);
-            const boneMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.85 });
-            for (const [bx, bz, rot] of [[-0.08, 0.04, 0.6], [0.08, -0.05, -0.7], [0.02, 0.08, 1.4]]) {
-              const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.34, 6), boneMat);
-              bone.rotation.z = Math.PI / 2;
-              bone.rotation.y = rot;
-              bone.position.set(bx, 0.035, bz);
-              g.add(bone);
-            }
-            const skull = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), boneMat);
-            skull.position.set(-0.04, 0.08, -0.02);
-            g.add(skull);
-            return g;
+            const m = new THREE.Mesh(bonesGeometry(), paintedPlain());
+            m.position.set(x, 0, y);
+            m.rotation.y = (x * 5 + y * 3) % 6;
+            return m;
           });
         }
 
@@ -5421,8 +5367,9 @@ export class DungeonRenderer {
               continue;
             }
             this.placeProp(`crack:${at}`, `${d.dx},${d.dz}`, () => {
-              const crack = new THREE.Mesh(geo(d.dx !== 0 ? 'crackXGeo' : 'crackZGeo'), mat('crackMat'));
-              crack.position.set(x + d.dx * 0.505, 0.52, y + d.dz * 0.505);
+              const crack = new THREE.Mesh(crackGeometry((x + y) % 3), mat('crackMat'));
+              crack.rotation.y = Math.atan2(d.dx, d.dz);
+              crack.position.set(x + d.dx * 0.512, 0.52, y + d.dz * 0.512);
               return crack;
             });
             // Faint drifting draft mote when visible
@@ -5454,6 +5401,11 @@ export class DungeonRenderer {
     if (chasmRims.length) {
       const signature = chasmRims.map(({ x, y }) => `${x},${y}`).join(';');
       this.placeProp('rim:batch', signature, () => createChasmRims(chasmRims, geo('rimGeo'), mat('rimMat')));
+      const edges = chasmEdges(chasmRims, (x, y) => {
+        const t = knownType(x, y);
+        return t < 0 || t === TileType.Void ? null : t === TileType.Chasm || t === TileType.CollapsingBridge;
+      });
+      this.placeProp('rimedge:batch', edges.map((e) => `${e.x},${e.y},${e.dx},${e.dy}`).join(';'), () => createChasmEdges(edges));
     }
 
     // Chests (a wakened mimic is drawn by its monster, which stands where the chest was)

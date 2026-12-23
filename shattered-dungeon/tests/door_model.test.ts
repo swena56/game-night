@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createDoorMesh, createNicheGeometry, cutBox, DOOR_SWING, type DoorKind } from '../src/render/doorModel';
+import { createDoorMesh, createNicheGeometry, DOOR_SWING, type DoorKind } from '../src/render/doorModel';
+import { cutBox } from '../src/render/bakedParts';
 
 const meshes = (o: THREE.Object3D) => {
   const out: THREE.Mesh[] = [];

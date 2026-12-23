@@ -8,6 +8,7 @@ import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
 import * as C from '../src/render/coverModels';
 import * as D from '../src/render/doorModel';
+import * as F from '../src/render/floorPieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
 import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type HeroEquipment, type RegionId, type TrapKind } from '../src/core/types';
@@ -82,7 +83,10 @@ if (set === 'heroes') {
     ]),
     ['barrel boom', () => M.createBarrelMesh('explosive')], ['barrel oil', () => M.createBarrelMesh('oil')], ['lever on', () => M.createLeverMesh(true)], ['lever off', () => M.createLeverMesh(false)],
     ['plate', M.createPressurePlateMesh], ['push block', M.createPushBlockMesh], ['bridge', M.createBridgeMesh], ['vault gate', M.createVaultGateMesh], ['rune seal', M.createRuneSealMesh],
-    ...(['poison_dart', 'fire', 'alarm', 'chilling', 'toxic_vent', 'gripping'] as TrapKind[]).map((kind) => [`trap ${kind}`, () => M.createTrapMesh(kind)] as [string, () => THREE.Object3D]),
+    ...(['poison_dart', 'fire', 'alarm', 'chilling', 'toxic_vent', 'gripping'] as TrapKind[]).map((kind) => [`trap ${kind}`, () => F.createTrapMesh(kind)] as [string, () => THREE.Object3D]),
+    ['drain', () => new THREE.Mesh(F.grateGeometry(), F.paintedIron())], ['pipe', () => new THREE.Mesh(F.pipeGeometry(), F.paintedIron())], ['moss', () => new THREE.Mesh(F.mossGeometry(), F.paintedPlain())],
+    ['mushrooms', () => new THREE.Mesh(F.mushroomGeometry(false), F.paintedPlain())], ['glowcaps', () => new THREE.Mesh(F.mushroomGeometry(true), F.fungusGlow())], ['bones', () => new THREE.Mesh(F.bonesGeometry(), F.paintedPlain())],
+    ['spike ring', () => new THREE.Mesh(F.spikeRingGeometry(), F.paintedIron())], ['chasm edge', () => new THREE.Mesh(F.chasmEdgeGeometry(0), F.paintedStone())],
     ['prisoner', createPrisonerFigure], ...QUEST_NPC_NAMES.map((n) => [n, () => createQuestNpcMesh(n)] as [string, () => THREE.Object3D]),
   ];
   for (const [name, make] of p) entries.push({ name, make });
