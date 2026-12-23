@@ -13,6 +13,13 @@ export function torchHeat(time: number, phase: number, reducedMotion: boolean): 
     Math.max(0, Math.sin(time * 0.9 + phase * 0.7) - 0.92) * 9;
 }
 
+/**
+ * How bright a wall torch is drawn (#2786). Looks only: the rules light a tile from their own radius (core), so sanity,
+ * stealth and oil don't move with these.
+ */
+export const TORCH_POOL_INTENSITY = 12;
+export const TORCH_BAKE_RADIUS = 6.5;
+
 export interface TorchSource { x: number; y: number }
 
 /** A cache key includes exact obstruction positions and visible sources, not a collision-prone checksum. */

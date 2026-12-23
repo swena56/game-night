@@ -2,6 +2,17 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.0.1 (unreleased)
+
+### Changed
+- The view zooms out further: 34 tiles tall, up from 24 (#2785).
+- Wall torches are drawn brighter and reach a little further. What counts as lit in the rules is unchanged (#2786).
+- Tall grass parts around heroes, foes you can see and loot, so it no longer hides them (#2788). It still blocks sight.
+
+### Fixed
+- Tapping a sealed vault opened its bargain and the same tap closed it again, so only the button worked. A tap that opens
+  any window no longer presses what appears under the finger (#2789).
+
 ## 1.0.0 (release candidate, 2026-12-23)
 
 ### Added

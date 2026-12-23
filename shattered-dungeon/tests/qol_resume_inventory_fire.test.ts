@@ -97,7 +97,7 @@ describe('browser resumption and session hydration', () => {
     expect(app).toMatch(/renderer\.importCamera\(camera\)/);
     expect(sanitizeCameraSnapshot({ yaw: Math.PI * 5, zoom: 99, panX: 3, panZ: -500, follow: false })).toEqual({
       yaw: expect.closeTo(Math.PI, 5),
-      zoom: 24,
+      zoom: 34,
       panX: 3,
       panZ: -60,
       follow: false,

@@ -166,6 +166,7 @@ import {
 } from './Modals';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import { SwapModal, unfittedHere } from './SwapModal';
+import { guardGhostClicks } from './ghostClick';
 import { COOP_HYDRATE_TIMEOUT_MS, HYDRATE_TIMEOUT_MS, sessionReady } from './resumeGate';
 import { BUILD_ID, fingerprint } from '../buildInfo';
 import './styles.css';
@@ -2996,6 +2997,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
     { title: '🧭 Move & Explore', body: 'Click any floor tile, use WASD/Arrows, or press X to auto-explore.' },
   ];
+
+  // A tap on the dungeon that opens a window must not also press what appears under the finger (#2789).
+  useEffect(() => (rootRef.current ? guardGhostClicks(rootRef.current) : undefined), []);
 
   // Track the root's size (auto HUD zoom) and the bottom bar's height (tip card sits above it).
   useEffect(() => {

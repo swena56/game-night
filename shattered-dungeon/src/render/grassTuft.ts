@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-type Blade = { mesh: THREE.InstancedMesh; index: number; pose: THREE.Object3D; phase: number; baseZ: number };
+type Blade = { mesh: THREE.InstancedMesh; index: number; pose: THREE.Object3D; phase: number; baseZ: number; height: number };
 export interface GrassResources {
   blade: THREE.BufferGeometry;
   moss: THREE.BufferGeometry;
@@ -40,7 +40,7 @@ export function createGrassTuft(x: number, y: number, resources: GrassResources)
     matching.forEach(({ pose, phase }, index) => {
       pose.updateMatrix();
       mesh.setMatrixAt(index, pose.matrix);
-      blades.push({ mesh, index, pose, phase, baseZ: pose.rotation.z });
+      blades.push({ mesh, index, pose, phase, baseZ: pose.rotation.z, height: pose.scale.y });
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
@@ -57,15 +57,44 @@ export function createGrassTuft(x: number, y: number, resources: GrassResources)
     group.add(stem, cap);
   }
   group.userData.swayGroup = true;
+  group.userData.grassTile = { x, y };
   group.userData.instancedGrassBlades = blades;
   return group;
+}
+
+/** How much of its height a parted blade loses, so whatever stands in or behind it can be seen (#2788). */
+const PART_DEPTH = 0.62;
+
+/**
+ * Does the tuft at (x, y) stand between the camera and one of these things? True on the thing's own tile and the
+ * tile in front of it, seen from the camera; `yaw` is the camera's turn around the hero. Pass only what the player
+ * can already see: parted grass round a hidden foe would give it away.
+ */
+export function grassCovers(x: number, y: number, seen: readonly { x: number; y: number }[], yaw: number): boolean {
+  const cx = Math.sin(yaw), cy = Math.cos(yaw);
+  return seen.some((s) => {
+    const dx = x - s.x, dy = y - s.y;
+    const toward = dx * cx + dy * cy;
+    const across = dx * cy - dy * cx;
+    return toward > -0.6 && toward < 1.5 && Math.abs(across) < 0.8;
+  });
+}
+
+/** Ease a tuft towards parted (true) or upright; the next sway draws it. */
+export function partGrass(group: THREE.Object3D, parted: boolean, dt: number, reduceMotion: boolean): void {
+  const now = (group.userData.parted as number | undefined) ?? 0;
+  const want = parted ? 1 : 0;
+  group.userData.parted = reduceMotion || Math.abs(want - now) < 0.01 ? want : now + (want - now) * Math.min(1, dt * 7);
 }
 
 /** Animate individual blade matrices without touching the moss or mushrooms. */
 export function swayInstancedGrass(group: THREE.Object3D, elapsed: number, reduceMotion: boolean): boolean {
   const blades = group.userData.instancedGrassBlades as Blade[] | undefined;
   if (!blades) return false;
+  const stand = 1 - PART_DEPTH * ((group.userData.parted as number | undefined) ?? 0);
   for (const blade of blades) {
+    blade.pose.scale.y = blade.height * stand;
+    blade.pose.position.y = 0.2 * blade.height * stand;
     blade.pose.rotation.z = blade.baseZ + (reduceMotion ? 0 : Math.sin(elapsed * 2.4 + blade.phase) * 0.12);
     blade.pose.updateMatrix();
     blade.mesh.setMatrixAt(blade.index, blade.pose.matrix);
