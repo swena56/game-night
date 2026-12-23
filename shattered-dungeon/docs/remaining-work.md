@@ -131,7 +131,7 @@ In `~/game-night-bosses`, merge `torchworn-content` into `torchworn-boss-stages`
 
 ### 3C. Shader errors
 
-> **Fixed on branch `torchworn-small-fixes` (`871a9c9`), not merged yet.** A second light patch on the same material is now skipped. Unit test only; the original error wasn't reproduced in a browser.
+> **Fixed on branch `torchworn-small-fixes` (`871a9c9`), merged as `65ce41d` and live.** A second light patch on the same material is now skipped. Unit test only; the original error wasn't reproduced in a browser.
 
 Logged 12-22 in four sessions, each time **before** any context loss, so losing the context doesn't explain them. Three give the
 same message, `'pointMaskWorld' : redefinition`: a material received the light-mask patch twice. All four were `dev` builds. Likely
@@ -165,9 +165,38 @@ cause, not confirmed: hot reload gives `pointLightOcclusion.ts` a fresh record o
 - [ ] #2757 (rename to Torchworn) looks done; confirm no old name shows
 - [ ] Correct `../../docs/shattered-dungeon-feedback-plan.md`: its 206 "done" rows only mean claimed in code
 
+**Batch 1 checked in a browser, 12-22 (bundle `65ce41d`, phone size).** Ready for the owner to confirm and close; nothing was marked done.
+
+| Report | Result |
+|---|---|
+| #2759 close door | Works: "Close Door" button, and the door shuts |
+| #2761 room result hidden | Fixed: the run summary comes first, and "Room Results" opens the room's card. See 3H for what that card says |
+| #2762 map buttons in the way | Fixed: zoom and close sit above the map |
+| #2763 chest looks full | Opens and is empty, apart from an item still lying there to be picked up |
+| #2771 talk button | Text fits, and tapping the character starts the talk |
+| #2773 tap the map to walk | Works |
+| #2774 large bag | New layout with a details panel |
+| #2775 alchemy Close | Stays on screen while the list scrolls |
+| #2777 spring water | Flat and clean in a still picture; flicker needs a look in motion |
+| #2778 light on floor 22 | The room, props and exits read clearly; the owner judges |
+| #2779 drink when the bag is full | Works: health went from 9 to 20 and the sheet stayed open. Solo only; co-op not tried |
+| #2768 hotkey style | On a phone, four equal slots. Desktop not checked |
+| #2772 game crash | Can't be checked: the report has no details. Later crashes are logged |
+
+Seen on the way: outside Game Night, the full-screen map uses the browser's serif font. Check whether it does inside Game Night too.
+
+### 3H. Dying alone says "You win!"
+
+Found 12-22 by really dying in a one-player room: the room card shows a crown, "Winner", +15 XP for a win, and counts a win. When nobody
+conquers the dungeon, `_maybe_finish_room` in `games/shattered.py` names the best score the winner, even when there is only one player.
+
+- [x] Decided 12-22: if nobody conquers the dungeon, nobody wins, alone or in a group. The card says who got furthest
+- [x] Fixed in `games/shattered.py`, with rules tests for one player, a fallen group and a single survivor
+- [ ] Needs a server restart to go live
+
 ### 3F. Barrels drawn without their wood (#2781)
 
-> **Fixed on branch `torchworn-small-fixes` (`871a9c9`), not merged yet.** Bounds are measured again when scenery is revealed. 13 of 18 room stops had missing scenery before, 0 after. More is drawn now: one storage room went from 162 to 251 draw calls and 29k to 75k triangles, so take the phase 5 baseline after this lands.
+> **Fixed on branch `torchworn-small-fixes` (`871a9c9`), merged as `65ce41d` and live.** Bounds are measured again when scenery is revealed. 13 of 18 room stops had missing scenery before, 0 after. More is drawn now: one storage room went from 162 to 251 draw calls and 29k to 75k triangles, so take the phase 5 baseline after this lands.
 
 `barrels()` in `roomThemes.ts` makes a wooden cylinder and two rust hoops, drawn as separate instanced meshes. The screenshot
 (floor 3, Low graphics) shows only hoops. Likely cause: Three.js works out each mesh's bounds once, on first draw, while most props
@@ -181,7 +210,7 @@ while the wood goes, so confirm in the game. Grates, moss, mushrooms, pipes and 
 
 ### 3G. The lobby says "Fallen" during a live run
 
-> **Fixed on branch `torchworn-small-fixes` (`871a9c9`), not merged yet.** The server follows a run started after the room's game ended; the recorded result stays.
+> **Fixed on branch `torchworn-small-fixes` (`871a9c9`), merged as `65ce41d` and live.** The server follows a run started after the room's game ended; the recorded result stays.
 
 Seen in the same screenshot: the header reads "Fallen in the Dungeon" and the player chip shows 💀 F2, while the hero stands on floor 3 at
 full health. In `games/shattered.py`, `finish` marks the player dead, and `sync` updates the numbers but never sets them back to playing.
