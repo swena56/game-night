@@ -111,6 +111,59 @@ export const bonesGeometry = (): THREE.BufferGeometry =>
     });
   });
 
+// ---------- storeroom goods ----------
+// Vertex colours here are shares of the instance's own timber colour, so one geometry serves dark and pale wood alike.
+
+const grey = (v: number) => new THREE.Color(v, v, v).getHex(THREE.LinearSRGBColorSpace);
+/** Iron as a share of brown timber: darker, and pulled toward blue. */
+const BAND = new THREE.Color(0.42, 0.55, 0.85).getHex(THREE.LinearSRGBColorSpace);
+
+/** A coopered cask, 0.44 tall on y = 0: bulging staves in uneven tones, four hoops, a sunken head and a bung. */
+export const caskGeometry = (): THREE.BufferGeometry =>
+  baked('cask', (b) => {
+    const r = noise(17), N = 12;
+    const rings: [number, number][] = [[0.142, 0], [0.166, 0.11], [0.175, 0.22], [0.166, 0.33], [0.142, 0.44]];
+    for (let i = 0; i < N; i++)
+      b.paint(grey(0.74 + r(i) * 0.26), (p) => {
+        p.add(new THREE.LatheGeometry(rings.map(([x, y]) => new THREE.Vector2(x, y)), 1, (i / N) * Math.PI * 2, (Math.PI * 2) / N), [0, 0, 0]);
+      });
+    b.paint(BAND, (p) => {
+      for (const [y, a, c] of [[0.035, 0.152, 0.157], [0.125, 0.171, 0.174], [0.315, 0.174, 0.171], [0.405, 0.157, 0.152]]) p.add(new THREE.CylinderGeometry(c, a, 0.034, N, 1, true), [0, y, 0]);
+    });
+    b.paint(grey(0.42), (p) => p.add(new THREE.CircleGeometry(0.14, N), [0, 0.422, 0], [-Math.PI / 2, 0, 0]));
+    b.paint(grey(0.85), (p) => {
+      for (let i = -1; i < 2; i++) p.add(box(0.072, 0.008, i ? 0.21 : 0.265), [i * 0.077, 0.424, 0]);
+      p.add(new THREE.CylinderGeometry(0.02, 0.024, 0.02, 6), [0, 0.22, 0.177], [Math.PI / 2, 0, 0]);
+    });
+  });
+
+/** A nailed crate, one unit each way, standing on y = 0: gapped boards in a frame, one brace a side, iron corners. */
+export const crateGeometry = (): THREE.BufferGeometry =>
+  baked('storecrate', (b) => {
+    const r = noise(29);
+    b.paint(grey(0.14), (p) => p.add(box(0.88, 0.9, 0.88), [0, 0.48, 0]));
+    for (let s = 0; s < 4; s++) {
+      const a = (s * Math.PI) / 2, sin = Math.sin(a), cos = Math.cos(a);
+      const side = (g: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0) => {
+        if (rz) g.rotateZ(rz);
+        b.add(g, [cos * x + sin * z, y, -sin * x + cos * z], [0, a, 0]);
+      };
+      for (let i = 0; i < 4; i++) b.paint(grey(0.72 + r(s * 4 + i) * 0.28), () => side(box(0.84, 0.17, 0.05), 0, 0.2 + i * 0.2, 0.445));
+      b.paint(grey(0.56), () => {
+        for (const y of [0.075, 0.925]) side(box(0.84, 0.13, 0.05), 0, y, 0.468);
+        side(box(0.98, 0.1, 0.035), 0, 0.5, 0.472, (s % 2 ? 1 : -1) * 0.72);
+        side(box(0.13, 1, 0.13), 0.432, 0.5, 0.432);
+      });
+      b.paint(BAND, () => {
+        for (const y of [0.09, 0.91]) side(box(0.17, 0.1, 0.17), 0.425, y, 0.425);
+      });
+    }
+    for (let i = 0; i < 5; i++) b.paint(grey(0.74 + r(i + 40) * 0.26), (p) => p.add(box(0.178, 0.05, 0.98), [(i - 2) * 0.19, 1.0 + r(i + 50) * 0.012, 0]));
+    b.paint(grey(0.56), (p) => {
+      for (const z of [-0.3, 0.3]) p.add(box(0.96, 0.035, 0.11), [0, 1.035, z]);
+    });
+  });
+
 // ---------- chasms ----------
 
 /** How far down the dark lies. */

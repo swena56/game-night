@@ -8,7 +8,7 @@ const bounds = (g: THREE.BufferGeometry) => (g.computeBoundingBox(), g.boundingB
 
 describe('floor pieces', () => {
   it('each piece is one shared, coloured, finite geometry that stays inside its tile', () => {
-    const all = { grate: F.grateGeometry(), pipe: F.pipeGeometry(), moss: F.mossGeometry(), caps: F.mushroomGeometry(true), mushrooms: F.mushroomGeometry(false), bones: F.bonesGeometry(), spikes: F.spikeRingGeometry(), edge0: F.chasmEdgeGeometry(0), edge1: F.chasmEdgeGeometry(1), edge2: F.chasmEdgeGeometry(2) };
+    const all = { grate: F.grateGeometry(), pipe: F.pipeGeometry(), moss: F.mossGeometry(), caps: F.mushroomGeometry(true), mushrooms: F.mushroomGeometry(false), bones: F.bonesGeometry(), spikes: F.spikeRingGeometry(), edge0: F.chasmEdgeGeometry(0), edge1: F.chasmEdgeGeometry(1), edge2: F.chasmEdgeGeometry(2), cask: F.caskGeometry(), crate: F.crateGeometry() };
     for (const [name, g] of Object.entries(all)) {
       expect(g.userData.shared, name).toBe(true);
       expect(g.attributes.color, name).toBeDefined();

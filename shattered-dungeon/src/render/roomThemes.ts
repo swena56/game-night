@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TileType, type DungeonFloor, type RegionId, type RoomRect } from '../core/types';
 import type { DetailInst, DetailItem } from './environmentDetails';
+import { caskGeometry, crateGeometry } from './floorPieces';
 import { BevelBox } from './modelKit';
 import { buildLandmarkParts, buildStoryParts } from './worldProps';
 
@@ -182,8 +183,8 @@ export function assignRoomThemes(floor: DungeonFloor): Map<number, RoomTheme> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Prop kit geometry: a few unit primitives, each instanced once per material class
 
-type GeoKey = 'box' | 'cyl' | 'ball' | 'rock' | 'ring' | 'cone' | 'slab';
-type MatKey = 'wood' | 'stone' | 'iron' | 'bone' | 'cloth' | 'wax' | 'dark' | 'clay' | 'glass' | 'glow';
+type GeoKey = 'box' | 'cyl' | 'ball' | 'rock' | 'ring' | 'cone' | 'slab' | 'cask' | 'crate';
+type MatKey = 'wood' | 'stone' | 'iron' | 'bone' | 'cloth' | 'wax' | 'dark' | 'clay' | 'glass' | 'glow' | 'timber';
 
 interface Part {
   geo: GeoKey;
@@ -202,9 +203,13 @@ const GEOS: Record<GeoKey, () => THREE.BufferGeometry> = {
   rock: () => new THREE.DodecahedronGeometry(0.5, 0),
   ring: () => new THREE.TorusGeometry(0.5, 0.12, 6, 14),
   cone: () => new THREE.ConeGeometry(0.5, 1, 8),
+  // whole props baked into one piece, standing on y = 0 (use with 'timber', which reads their painted shades)
+  cask: caskGeometry,
+  crate: crateGeometry,
 };
 
 const MATS: Record<MatKey, () => THREE.Material> = {
+  timber: () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84, metalness: 0.05, flatShading: true }),
   wood: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0 }),
   stone: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0.02, flatShading: false }),
   iron: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.7 }),
@@ -294,10 +299,8 @@ function crateStack(k: Kit, r: Rand): void {
     const s = (i === 0 ? 0.38 : 0.3) + r(2 + i) * 0.06;
     const x = (r(5 + i) - 0.5) * 0.3;
     const hex = tone(i % 2 ? C.woodPale : C.wood, r(9 + i));
-    k.put('box', 'wood', hex, [x, y + s / 2, 0.06 + s / 2], s, [0, (r(12 + i) - 0.5) * 0.5, 0]);
-    // dark iron corner straps across the face
-    k.put('slab', 'iron', C.iron, [x, y + s * 0.82, 0.06 + s + 0.004], [s * 1.01, 0.028, 0.01], [0, (r(12 + i) - 0.5) * 0.5, 0]);
-    y += s;
+    k.put('crate', 'timber', hex, [x, y, 0.06 + s / 2], s, [0, (r(12 + i) - 0.5) * 0.5, 0]);
+    y += s * 1.05;
     if (r(20 + i) < 0.35) break;
   }
   if (r(30) < 0.5) {
@@ -329,13 +332,11 @@ function barrels(k: Kit, r: Rand): void {
     const hex = tone(C.woodDark, r(2 + i));
     if (i === 1 && r(5) < 0.5) {
       // tipped over, staves sprung
-      k.put('cyl', 'wood', hex, [x, 0.17, 0.3], [0.33, 0.44, 0.33], [Math.PI / 2, 0, r(6) - 0.5]);
+      k.put('cask', 'timber', hex, [x, 0.17, 0.1], 1, [Math.PI / 2, 0, r(6) - 0.5]);
       k.put('slab', 'wood', hex, [x + 0.2, 0.01, 0.55], [0.06, 0.02, 0.36], [0, r(7) * 3, 0]);
       continue;
     }
-    k.put('cyl', 'wood', hex, [x, 0.22, 0.2], [0.34, 0.44, 0.34]);
-    for (const hy of [0.08, 0.36]) k.put('ring', 'iron', C.rust, [x, hy, 0.2], [0.35, 0.35, 0.18], [Math.PI / 2, 0, 0]);
-    k.put('cyl', 'wood', tone(C.wood, r(8 + i)), [x, 0.445, 0.2], [0.3, 0.01, 0.3]);
+    k.put('cask', 'timber', hex, [x, 0, 0.2], 1, [0, r(8 + i) * 6, 0]);
   }
   if (r(10) < 0.5) k.put('ring', 'cloth', 0x8a7550, [0.42, 0.02, 0.42], [0.2, 0.2, 0.5], [Math.PI / 2, 0, 0]); // rope coil
 }
