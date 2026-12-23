@@ -42,11 +42,14 @@ enough that old failing-seed records stop meaning anything.
 
 ## Rollback
 
+* **Prefer fixing forward once people have played a release.** A run saved by the newer build can't go back.
 * **Client**: `git revert <release commit>` (or check out the previous tag's `static/games/shattered*` files), commit,
-  then redeploy. Saves stay compatible as long as `SAVE_VERSION` didn't change. If it did, the older build refuses
-  newer saves with "Save is from a newer version". The save is set aside (quarantined), not deleted.
-* **Co-op server**: redeploy the previous image tag. Rooms in progress resume from `data/` snapshots when the save
-  shape is unchanged. If it changed, they are quarantined and players start a new room.
+  then redeploy. When `SAVE_VERSION` changed, the older build refuses newer saves with "Save is from a newer version" and
+  sets them aside, not deleted. An unchanged number only promises that *older* saves still load: a newer save can hold a
+  foe, item or bounty the older build doesn't know. 1.0 raised it to 2.
+* **Co-op server**: redeploy the previous image tag. From 1.0 on, a party save from a newer build is renamed
+  `<room>.json.newer-v<N>` and the players are told. Builds before 1.0 never check, so move `data/` saves away first when
+  rolling back past it.
 
 ## Error reporting and privacy
 

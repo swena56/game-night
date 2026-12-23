@@ -5,7 +5,7 @@ import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeO
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
-import { RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
+import { dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
@@ -131,7 +131,8 @@ import { getEnemyIntent, getEnemyIntentLabel, isShieldFacing, isWarded, propagat
 import { crackShell, foeMoveInfo } from './enemyMoves';
 import { breakSwarmMorale } from './foeTactics';
 
-export const SAVE_VERSION = 1;
+/** 2 = Torchworn 1.0: bosses in stages, sanity, new foes and bounties. An older build refuses such a run instead of crashing on it. */
+export const SAVE_VERSION = 2;
 const MAX_LOG_ENTRIES = 120;
 
 /** A saved run that can't be restored (damaged, or written by a newer build). */
@@ -139,7 +140,7 @@ export class SaveLoadError extends Error {}
 
 /**
  * Bring a stored run up to the current save format, or throw SaveLoadError when it isn't a usable run.
- * Add a step here (and bump SAVE_VERSION) whenever GameState changes shape: `if (v < 2) { ...; v = 2; }`.
+ * Add a step here (and bump SAVE_VERSION) whenever GameState changes shape: `if (v < 3) { ... }`.
  */
 export function migrateSaveState(raw: unknown): GameState {
   if (!raw || typeof raw !== 'object') throw new SaveLoadError('Save is empty.');
@@ -158,6 +159,7 @@ export function migrateSaveState(raw: unknown): GameState {
     throw new SaveLoadError('Save is missing the current floor.');
   }
   if (s.status !== 'playing' && s.status !== 'victory' && s.status !== 'dead') throw new SaveLoadError('Save has no run status.');
+  if (v < 2) dropGoneRelics(hero);
   // Fields added after version 1 shipped: fill the defaults older saves lack
   s.log = Array.isArray(s.log) ? s.log : [];
   s.scheduler = Array.isArray(s.scheduler) ? s.scheduler : [];

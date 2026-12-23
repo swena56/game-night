@@ -62,6 +62,11 @@ export function relicPool(unlocked: readonly string[] = []): RelicDef[] {
 
 export const RELIC_BY_ID: ReadonlyMap<string, RelicDef> = new Map(RELIC_DEFS.map((r) => [r.id, r]));
 
+/** Relics that no longer exist (the pact relics) leave an old save quietly. */
+export function dropGoneRelics(hero: { runRelics?: string[] }): void {
+  if (hero.runRelics) hero.runRelics = hero.runRelics.filter((id) => RELIC_BY_ID.has(id));
+}
+
 /** Relics a hero may hold at once (a second slot from the level 12 keystone tier). */
 export function relicSlots(hero: { level?: number }): number {
   return (hero.level ?? 1) >= 12 ? 2 : 1;

@@ -17,6 +17,7 @@ import type {
   PublicRoomSummary,
   ServerStatePacket,
 } from '../src/core/coopTypes';
+import { isNewerCoopSave } from '../src/core/coopEngine';
 import { createEngine, engineFromState, type MatchEngine } from '../src/core/matchEngine';
 import { raceEventsFor, raceViewFor } from '../src/core/race';
 import { huntEventsFor, huntViewFor } from '../src/core/hunt';
@@ -160,6 +161,8 @@ export function wireState(s: CoopGameState): CoopGameState {
 export class CoopRoomManager {
   private rooms = new Map<string, ManagedRoom>();
   private saveDir: string;
+  /** Rooms whose save was set aside because a newer build wrote it. */
+  private newerSaves = new Set<string>();
   private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(saveDir: string) {
@@ -266,6 +269,7 @@ export class CoopRoomManager {
 
   public persistCampaign(room: ManagedRoom): void {
     if (!room.engine) return;
+    this.newerSaves.delete(room.code.toUpperCase()); // a fresh dungeon under this code
     try {
       const pending = this.pendingSaves.get(room.code);
       if (pending) {
@@ -291,6 +295,13 @@ export class CoopRoomManager {
     if (!fs.existsSync(fp)) return null;
     try {
       const data = JSON.parse(fs.readFileSync(fp, 'utf-8')) as Record<string, unknown>;
+      const inner = data?.format === 2 && data.state && typeof data.state === 'object' ? (data.state as { version?: unknown }) : data;
+      if (inner && isNewerCoopSave(inner)) {
+        // written by a newer Torchworn (this one was rolled back): keep the file, but never load or overwrite it
+        fs.renameSync(fp, `${fp}.newer-v${inner.version}`);
+        this.newerSaves.add(code.toUpperCase());
+        return null;
+      }
       if (data?.format === 2 && data.state && typeof data.state === 'object') {
         const room = data.room as SavedRoomMetadata | undefined;
         return { state: data.state as CoopGameState, room };
@@ -300,6 +311,11 @@ export class CoopRoomManager {
     } catch {
       return null;
     }
+  }
+
+  /** Say so when this room's save was set aside, rather than "not found" or a silent fresh start. */
+  private refuseNewerSave(code: string): void {
+    if (this.newerSaves.has(code.toUpperCase())) throw new Error('This saved dungeon is from a newer version of Torchworn. It was kept, but this version cannot open it.');
   }
 
   public loadSavedCampaign(code: string): CoopGameState | null {
@@ -324,6 +340,7 @@ export class CoopRoomManager {
   /** An existing player can reattach directly to a saved manual room after a server restart. */
   private resumeSavedRoom(code: string, playerId: string, seatToken?: string): ManagedRoom | null {
     const saved = this.readSavedCampaign(code);
+    this.refuseNewerSave(code);
     if (!saved?.room || saved.state?.status !== 'playing' || !Array.isArray(saved.room.seatTokens)) return null;
     const token = saved.room.seatTokens.find(([id]) => id === playerId)?.[1];
     if (!token || token !== seatToken || !saved.state.heroes?.[playerId] || saved.state.heroes[playerId].isBot) {
@@ -642,6 +659,7 @@ export class CoopRoomManager {
 
     if (resumeSaved) {
       const campaign = this.readSavedCampaign(room.code);
+      this.refuseNewerSave(room.code);
       const saved = campaign?.state;
       if (saved?.status === 'playing') {
         if (!saved.heroes?.[playerId] || saved.heroes[playerId].isBot) throw new Error('Your saved hero is not in this dungeon.');

@@ -33,6 +33,8 @@ export interface CoopSimOptions {
   stopWhen?: (eng: CoopEngine) => boolean;
   /** Synthetic clock per tick in ms (competitive pacing uses wall time); default real time. */
   tickClockMs?: number;
+  /** Play on from this dungeon (a loaded save) instead of starting one; its first `humans` heroes are scripted. */
+  resume?: CoopEngine;
   /** Called after every tick (debugging and tests). */
   onTick?: (eng: CoopEngine, tick: number) => void;
 }
@@ -62,7 +64,11 @@ export interface CoopSimResult {
 export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
   const t0 = Date.now();
   const humans = opts.humans ?? 0;
-  const roster: CoopRosterEntry[] = opts.classes.map((c, i) => ({
+  const roster: CoopRosterEntry[] = opts.resume ? opts.resume.state.heroOrder.map((id, i) => {
+    const h = opts.resume!.state.heroes[id];
+    h.isBot = i >= humans;
+    return { playerId: id, name: h.playerName, heroClass: h.heroClass, isBot: h.isBot };
+  }) : opts.classes.map((c, i) => ({
     playerId: i < humans ? `h${i + 1}` : `b${i + 1}`,
     name: i < humans ? `Human ${i + 1}` : `Bot ${i + 1}`,
     heroClass: c,
@@ -81,7 +87,7 @@ export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
     roomName: 'sim',
     ...(opts.mode ? { mode: opts.mode, comp: (opts.comp ?? {}) as CompSettings } : {}),
   };
-  const eng = new CoopEngine('SIM', settings, roster);
+  const eng = opts.resume ?? new CoopEngine('SIM', settings, roster);
   const target = opts.targetDepth ?? 4;
   const maxTicks = opts.maxTicks ?? 2500;
 

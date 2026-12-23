@@ -1,0 +1,82 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { CoopRoomManager } from '../server/roomManager';
+import { CoopEngine, COOP_SAVE_VERSION } from '../src/core/coopEngine';
+import type { CoopGameState } from '../src/core/coopTypes';
+import { GameEngine, SAVE_VERSION } from '../src/core/engine';
+import type { GameState } from '../src/core/types';
+import { runBotGame } from '../src/sim/balanceBot';
+import { runCoopExpedition } from '../src/sim/coopSim';
+import { coopInvariants, soloInvariants } from '../src/sim/qaSweep';
+
+/**
+ * Runs saved by earlier builds (98c8865 of 2026-12-20, main at 252c872 of 2026-12-21) must open and play on. Every release adds two of its
+ * own to tests/fixtures/saves (docs/RELEASE.md).
+ */
+const DIR = path.join(__dirname, 'fixtures/saves');
+const load = <T>(f: string): T => JSON.parse(gunzipSync(fs.readFileSync(path.join(DIR, f))).toString()) as T;
+const files = fs.readdirSync(DIR);
+
+describe('saves from earlier versions', () => {
+  for (const f of files.filter((n) => !n.includes('coop'))) {
+    it(`${f} keeps its hero and plays on`, () => {
+      const raw = load<GameState>(f);
+      const before = [raw.hero.gold, raw.hero.hp, raw.hero.maxHp, raw.hero.inventory.map((i) => i.templateId).join()];
+      const eng = GameEngine.fromState(raw);
+      const h = eng.state.hero;
+      expect(eng.state.version).toBe(SAVE_VERSION);
+      expect([h.gold, h.hp, h.maxHp, h.inventory.map((i) => i.templateId).join()]).toEqual(before);
+      expect(h.sanity).toBe(100);
+      expect(soloInvariants(eng)).toEqual([]);
+      const turn = eng.state.turn;
+      runBotGame('old', h.heroClass, 'normal', { engine: eng, policy: 'strong', maxTurns: turn + 100 });
+      expect(eng.state.turn).toBeGreaterThan(turn);
+      expect(soloInvariants(eng)).toEqual([]);
+      expect(GameEngine.fromState(JSON.parse(JSON.stringify(eng.exportState()))).state.turn).toBe(eng.state.turn);
+    }, 30_000);
+  }
+
+  for (const f of files.filter((n) => n.includes('coop'))) {
+    it(`${f} keeps its party and plays 200 rounds, one player dropping out and returning`, () => {
+      const raw = load<CoopGameState>(f);
+      const before = [raw.sharedGold, ...raw.heroOrder.map((id) => [raw.heroes[id].hp, raw.heroes[id].inventory.length])];
+      const eng = CoopEngine.fromState(raw);
+      const st = eng.state;
+      expect(st.version).toBe(COOP_SAVE_VERSION);
+      expect([st.sharedGold, ...st.heroOrder.map((id) => [st.heroes[id].hp, st.heroes[id].inventory.length])]).toEqual(before);
+      const res = runCoopExpedition({ seed: 'old', classes: [], resume: eng, humans: 1, maxTicks: 200, targetDepth: 99, disconnectAt: 60, reconnectAfter: 40 });
+      expect(res.ticks).toBeGreaterThan(50);
+      expect(coopInvariants(eng, st.heroOrder)).toEqual([]);
+      expect(CoopEngine.fromState(eng.exportState()).state.turnId).toBe(eng.state.turnId);
+    }, 60_000);
+  }
+
+  it('a relic that no longer exists leaves quietly', () => {
+    const raw = load<GameState>('98c8865-cleric-f1-mid.json.gz');
+    raw.hero.runRelics = ['pact_glass_cannon'];
+    expect(GameEngine.fromState(raw).state.hero.runRelics).toEqual([]);
+  });
+
+  it('a party save from a newer build is refused, said so, and kept', () => {
+    const raw = load<CoopGameState>('main-coop-f3.json.gz');
+    raw.version = COOP_SAVE_VERSION + 1;
+    expect(() => CoopEngine.fromState(structuredClone(raw))).toThrow(/newer version/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'torchworn-newer-'));
+    try {
+      const m = new CoopRoomManager(dir);
+      const file = (m as unknown as { saveFilePath(c: string): string }).saveFilePath('NEWER');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const text = JSON.stringify({ format: 2, state: raw, room: { hostId: raw.heroOrder[0], seatTokens: [[raw.heroOrder[0], 'tok']] } });
+      fs.writeFileSync(file, text);
+      expect(() => m.joinRoom('NEWER', 's1', raw.heroOrder[0], 'Ann', false, 'tok')).toThrow(/newer version/);
+      const kept = fs.readdirSync(path.dirname(file)).filter((n) => n.includes('newer-v'));
+      expect(kept).toHaveLength(1);
+      expect(fs.readFileSync(path.join(path.dirname(file), kept[0]), 'utf8')).toBe(text);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

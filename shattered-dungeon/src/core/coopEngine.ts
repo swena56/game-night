@@ -4,7 +4,7 @@ import { noticeInscription, readInscription } from './inscriptions';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
-import { botRelicPick, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
+import { botRelicPick, dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
 import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
@@ -168,7 +168,11 @@ import type { FlamePlan } from './lastFlame';
 import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView, visibleRivals } from './compBotAI';
 import type { Hero } from './types';
 
-const COOP_SAVE_VERSION = 1;
+export const COOP_SAVE_VERSION = 2;
+
+/** True for a party save written by a newer build than this one: it must be set aside, not loaded. */
+export const isNewerCoopSave = (saved: { version?: unknown }): boolean => typeof saved.version === 'number' && saved.version > COOP_SAVE_VERSION;
+
 const MAX_LOG = 140;
 const MAX_DIAGNOSTICS = 80;
 const MAX_RECENT_ACTIONS = 32;
@@ -595,6 +599,9 @@ export class CoopEngine {
   }
 
   static fromState(saved: CoopGameState): CoopEngine {
+    if (isNewerCoopSave(saved)) throw new Error(`Save is from a newer version (${saved.version}).`);
+    if ((saved.version ?? 1) < 2) for (const h of Object.values(saved.heroes ?? {})) dropGoneRelics(h);
+    saved.version = COOP_SAVE_VERSION;
     // older co-op saves stored bare talent slot ids (polish plan phase 4)
     for (const h of Object.values(saved.heroes ?? {})) {
       migrateTalentIds(h);
