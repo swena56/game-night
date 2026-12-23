@@ -13,7 +13,7 @@
  * Every kind of source has its own profile (LIGHT_PROFILES). At most one source of each kind counts for a tile (the
  * strongest: standing over a lava lake is not two hundred lights), and the kinds combine as 1 - Π(1 - light), so
  * overlapping lights always add something and never pass 1. A source needs a clear line to the tile, by the same rules
- * as sight: walls, shut doors, tall grass and steam all block it.
+ * as sight: walls, shut doors and steam block it, and tall grass does past two tiles.
  */
 import { getTile, hasLineOfSight, isPassable } from './fov';
 import { effectiveStance, TORCH_DIM, torchFuel } from './light';

@@ -8,6 +8,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - The view zooms out further: 34 tiles tall, up from 24 (#2785).
 - Wall torches are drawn brighter and reach a little further. What counts as lit in the rules is unchanged (#2786).
 - Tall grass parts around heroes, foes you can see and loot, so it no longer hides them (#2788).
+- You can see through two tiles of tall grass, and so can foes. The third still hides what is behind it (#2788).
 
 ### Fixed
 - Tapping a sealed vault opened its bargain and the same tap closed it again, so only the button worked. A tap that opens

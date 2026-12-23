@@ -49,7 +49,7 @@ import { summarizeFrames, type BenchmarkResult } from './benchmark';
 import { SOAK_HIDDEN_LAYER, soakHide } from './soakFlags';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
-import { isVisualWall, observeVisualTopology } from './visualTopology';
+import { isOpaqueProp, isVisualWall, observeVisualTopology } from './visualTopology';
 import { terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
 import { PARTICLE_CAP, ParticlePool, ambientMoteBudget } from './particles';
 import { emitEffect } from './effects';
@@ -3503,7 +3503,7 @@ export class DungeonRenderer {
         if (!value) continue;
         const type = (value - 1) as TileType;
         this.visualTileTypes[i] = value;
-        this.visualTopology[i] = isVisualWall(type) ? 3 : isOpaque(type) ? 2 : 1;
+        this.visualTopology[i] = isVisualWall(type) ? 3 : isOpaqueProp(type) ? 2 : 1;
         this.waterTileMemory[i] = type === TileType.Water ? 2 : 1;
       }
     }

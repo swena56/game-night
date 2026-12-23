@@ -1,9 +1,10 @@
-import { isOpaque, shadowcastTiles } from '../core/fov';
+import { shadowcastTiles } from '../core/fov';
+import { isOpaqueProp } from './visualTopology';
 import type { DungeonFloor, TileCell } from '../core/types';
 
 /** Unknown cells block visual light independently of their hidden terrain type. */
 export function blocksVisualLight(cell: TileCell): boolean {
-  return !cell.visible || isOpaque(cell.type);
+  return !cell.visible || isOpaqueProp(cell.type);
 }
 
 /** Shared heat signal keeps the flame silhouette and its pooled illumination in step. */
