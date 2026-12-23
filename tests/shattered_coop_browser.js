@@ -414,6 +414,14 @@ function startStaticWithCoopProxy(coopPort) {
     assert.match(await pDesk.textContent('[data-testid="pilot-banner"]'), /Leading Bob/);
     assert.equal(await pDesk.evaluate(() => window.__spdCoop.state.heroes.h2.pilotedBy), 'h1');
     assert.equal(await pDesk.locator('.spd-party-card[data-ally-id="h1"]').count(), 1, 'her own hero is listed with the party meanwhile');
+    await pDesk.addStyleTag({ content: '[data-testid="coop-dev-diagnostics"] { display: none !important; }' }); // the developer overlay opened above
+    // the way back can be reached at phone and desktop size, and nothing lies over it
+    for (const size of [{ width: 390, height: 780 }, { width: 1600, height: 1000 }]) {
+      await pDesk.setViewportSize(size);
+      await pDesk.waitForTimeout(600);
+      await pDesk.getByTestId('pilot-stop').click({ trial: true, timeout: 15000 });
+      await spdShot(pDesk, `pilot_${size.width}`);
+    }
     await pDesk.getByTestId('pilot-stop').click();
     await pDesk.waitForFunction(() => !window.__spdCoop.state.heroes.h2.pilotedBy, undefined, { polling: 200, timeout: 15000 });
     assert.equal(await pDesk.locator('[data-testid="pilot-banner"]').count(), 0);

@@ -4000,6 +4000,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   : null;
                 return (
                 <div className="spd-party-list">
+                  {myCoopId !== mySeatId && (
+                    <div className="spd-pilot" data-testid="pilot-banner" role="status">
+                      <span>Leading <b>{myCoopHero?.playerName}</b></span>
+                      <button className="spd-btn spd-btn-accent" data-testid="pilot-stop" onClick={() => leadHero(null)}>{coopState.heroes[mySeatId]?.dead ? 'Stop leading' : 'Back to your hero'}</button>
+                      <span className="spd-pilot-sub">
+                        {coopState.turnMode === 'combat' && coopState.eligibleHeroIds?.includes(mySeatId) && !coopState.intents[mySeatId]
+                          ? 'Your own hero has not acted yet this round.' : 'They get their hero back when they return.'}
+                      </span>
+                    </div>
+                  )}
                   <div className="spd-party-meta">
                     <span>Loot: <b style={{ color: '#e8d5a8' }}>{lootLabel}</b></span>
                     {nextLoot && <span title="The next eligible member with room receives the item.">Next: {nextLoot.playerName} (if space)</span>}
@@ -4212,17 +4222,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             ))}
           </div>
 
-          {coopState && myCoopId !== mySeatId && (
-            <div className="spd-spectate-banner" data-testid="pilot-banner" role="status">
-              <UiIcon name="eye" size={16} />
-              <span>Leading <b>{myCoopHero?.playerName}</b></span>
-              <button className="spd-btn spd-btn-accent" data-testid="pilot-stop" onClick={() => leadHero(null)}>{coopState.heroes[mySeatId]?.dead ? 'Stop leading' : 'Back to your hero'}</button>
-              <span className="spd-spectate-sub">
-                {coopState.turnMode === 'combat' && coopState.eligibleHeroIds?.includes(mySeatId) && !coopState.intents[mySeatId]
-                  ? 'Your own hero has not acted yet this round.' : 'They get their hero back when they return.'}
-              </span>
-            </div>
-          )}
           {spectating && (
             <div className="spd-spectate-banner" data-testid="spectate-banner" role="status">
               <UiIcon name="eye" size={16} />

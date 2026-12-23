@@ -2519,6 +2519,9 @@ body.spd-pad-active .spd-tip-card :focus {
 
 .spd-party-inspect { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
 .spd-party-inspect:focus-visible { outline: 1px solid #e8d5a8; outline-offset: 2px; }
+.spd-pilot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 9px; border-radius: 8px; border: 1px solid rgba(147, 197, 253, 0.38); background: rgba(22, 27, 37, 0.9); color: #dbe7f7; font-size: var(--spd-fs-md); pointer-events: auto; }
+.spd-pilot b { color: #f6e4bc; }
+.spd-pilot-sub { flex-basis: 100%; font-size: var(--spd-fs-sm); color: #9fb3cc; }
 .spd-party-details { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; color: #cbd5e1; font-size: var(--spd-fs-xs); }
 .spd-party-details .spd-btn { padding: 3px 6px; font-size: var(--spd-fs-xs); }
 
