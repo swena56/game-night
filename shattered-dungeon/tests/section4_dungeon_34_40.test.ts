@@ -3,6 +3,7 @@ import { createItemFromTemplate } from '../src/core/content';
 import { generateFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
 import { getTile, isPassable } from '../src/core/fov';
+import { floorNumber } from '../src/core/runStats';
 import { hashSeed } from '../src/core/rng';
 import { recordFailedRunEcho } from '../src/core/section4Features';
 import { TileType, type SimEvent } from '../src/core/types';
@@ -298,6 +299,14 @@ describe('Section 4 Dungeon & World Features (#34–#40)', () => {
     const sub2 = engine.getFloor();
     expect(sub2.branch).toMatchObject({ branchId: 'flooded_undercroft', subFloor: 2, entryDepth: 3, returnDepth: 4 });
     expect(sub2.branch!.relicPos).toBeDefined();
+    // the branch's made-up floor key must never reach the player ("Slain by toxic gas on Floor 1072")
+    expect(floorNumber(engine.state)).toBe(sub2.depth);
+    expect(sub2.depth).toBeLessThan(10);
+    const doomed = GameEngine.fromState(JSON.parse(JSON.stringify(engine.exportState())));
+    doomed.state.hero.shield = 0;
+    (doomed as unknown as { damageHero(n: number, by: string): void }).damageHero(9999, 'toxic gas');
+    expect(doomed.state.causeOfDeath).toMatch(new RegExp(`on Floor ${sub2.depth}$`));
+    expect(doomed.state.status).toBe('dead');
 
     // Claim guaranteed relic reward on sub-floor 2
     Object.assign(engine.state.hero, sub2.branch!.relicPos!);

@@ -62,10 +62,15 @@ export function recordTorchOil(state: GameState, amount: number): void {
   rs.torchOilUsed = (rs.torchOilUsed ?? 0) + amount;
 }
 
+/** The floor number to show a player. Side branches are filed under made-up keys (1071, 1072…), which must never show. */
+export function floorNumber(state: Pick<GameState, 'currentDepth' | 'floors'>): number {
+  return state.floors[state.currentDepth]?.depth ?? state.currentDepth;
+}
+
 export function recordMilestone(state: GameState, label: string): void {
   const rs = ensure(state);
   const list = (rs.milestones ??= []);
-  list.push(`F${state.currentDepth}: ${label}`);
+  list.push(`F${floorNumber(state)}: ${label}`);
   if (list.length > 40) list.shift();
 }
 
@@ -113,13 +118,14 @@ function mark(state: GameState, depth: number): FloorMark {
 function ensure(state: GameState): RunStats {
   if (!state.runStats) {
     // Older saves: start the timeline where we are, so the totals still add up
-    state.runStats = { floors: [mark(state, state.currentDepth)], damageBySource: {} };
+    state.runStats = { floors: [mark(state, floorNumber(state))], damageBySource: {} };
   }
   return state.runStats;
 }
 
 /** Call when the hero arrives on a floor (descend, ascend, teleport, Boss Rush stage). */
 export function recordFloor(state: GameState, depth: number): void {
+  depth = state.floors[depth]?.depth ?? depth;
   const rs = ensure(state);
   const prev = rs.floors[rs.floors.length - 1];
   if (prev && prev.depth === depth && prev.turn === state.turn) return;
@@ -136,7 +142,7 @@ export function recordHeroDamage(state: GameState, source: string, amount: numbe
   if (!rs.recentHarm) rs.recentHarm = [];
   rs.recentHarm.push({
     turn: state.turn,
-    depth: state.currentDepth,
+    depth: floorNumber(state),
     source: key,
     amount,
     hpAfter: state.hero.hp,
@@ -147,7 +153,7 @@ export function recordHeroDamage(state: GameState, source: string, amount: numbe
 /** One row per floor visit, oldest first; the last row runs to the current state. */
 export function floorTimeline(state: GameState): FloorTimelineRow[] {
   const rs = ensure(state);
-  const marks = [...rs.floors, mark(state, state.currentDepth)];
+  const marks = [...rs.floors, mark(state, floorNumber(state))];
   const rows: FloorTimelineRow[] = [];
   for (let i = 0; i < marks.length - 1; i++) {
     const a = marks[i];

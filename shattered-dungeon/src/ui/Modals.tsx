@@ -3060,7 +3060,7 @@ export const DebugModal: React.FC<{
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div className="spd-hint-line" style={{ marginBottom: 10 }}>
-          Seed: <b>{engine.state.config.seed}</b> · Floor {engine.state.currentDepth} · Turn {engine.state.turn} · Time {engine.state.time.toFixed(2)}
+          Seed: <b>{engine.state.config.seed}</b> · Floor {engine.getFloor().depth} · Turn {engine.state.turn} · Time {engine.state.time.toFixed(2)}
         </div>
         {coopState && (
           <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10, fontSize: 'var(--spd-fs-md)' }}>

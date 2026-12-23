@@ -34,7 +34,7 @@ import { tickBlackout } from './blackout';
 import { fadeTrails, leaveTrail } from './trail';
 import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
-import { bumpRunCounter, markFlawless, recordBossCounterplay, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
+import { floorNumber, bumpRunCounter, markFlawless, recordBossCounterplay, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
 import { achievementsFor } from './meta';
 import {
   DIRS_8,
@@ -5513,7 +5513,7 @@ export class GameEngine {
     if (hero.hp <= 0) {
       recordFailedRunEcho(this.state.config.seed, this.getFloor().depth, hero.x, hero.y, hero.name);
       this.state.status = 'dead';
-      this.state.causeOfDeath = `Slain by ${source} on Floor ${this.state.currentDepth}`;
+      this.state.causeOfDeath = `Slain by ${source} on Floor ${floorNumber(this.state)}`;
       this.events.emit({ type: 'death', actorId: hero.id, x: hero.x, y: hero.y, isHero: true });
       this.addLog(`You were killed by ${source}...`, 'danger');
     }
@@ -5819,7 +5819,7 @@ export class GameEngine {
       this.addLog("🧰 Your torch dies, and the Pilgrim's Ember Box breathes it back to life! (The ember rekindles in 500 turns.)", 'positive');
     } else if (warn === 'gutter' && this.state.config.scenario === 'one_ember') {
       this.state.status = 'dead';
-      this.state.causeOfDeath = `Your one ember went out on Floor ${this.state.currentDepth}`;
+      this.state.causeOfDeath = `Your one ember went out on Floor ${floorNumber(this.state)}`;
       this.addLog('🕯️ Your one ember goes out.', 'danger');
       return;
     } else if (warn === 'gutter') {

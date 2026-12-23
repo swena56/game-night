@@ -20,7 +20,7 @@ import { controlledHeroId, coopViewId, mayControlCoop, watchableHeroes } from '.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { iconize } from './IconText';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
-import { damageBreakdown, floorTimeline } from '../core/runStats';
+import { floorNumber, damageBreakdown, floorTimeline } from '../core/runStats';
 import { GoldCount } from './GoldCount';
 import { flyCoins, flyToBag } from './pickupFly';
 import { copySeed } from './copySeed';
@@ -1202,7 +1202,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!engine || soakRef.current) return; // soak runs earn nothing: no codex, embers, progress or save
     const h = engine.state.hero;
     const summary = {
-      depth: engine.state.currentDepth,
+      depth: floorNumber(engine.state),
       level: h.level,
       hp: h.hp,
       maxHp: h.maxHp,
@@ -1302,7 +1302,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (candidates.length > 0) {
           candidates.sort((a, b) => (b.level * 3 + (b.tier ?? 1) * 2) - (a.level * 3 + (a.tier ?? 1) * 2));
           saveBonesCache({
-            depth: engine.state.currentDepth,
+            depth: floorNumber(engine.state),
             heroClass: h.heroClass,
             causeOfDeath: engine.state.causeOfDeath,
             item: { ...candidates[0], cursed: false },
@@ -1318,7 +1318,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         date: new Date().toISOString(),
         seed: engine.state.config.seed,
         outcome: engine.state.status,
-        depth: engine.state.currentDepth,
+        depth: floorNumber(engine.state),
         level: h.level,
         kills: h.kills,
         score: engine.state.score,
@@ -2762,7 +2762,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onOk();
       return;
     }
-    setAbandonAsk({ className: HERO_CLASS_DEFS[st.hero.heroClass]?.name ?? 'hero', depth: st.currentDepth, level: st.hero.level, onOk });
+    setAbandonAsk({ className: HERO_CLASS_DEFS[st.hero.heroClass]?.name ?? 'hero', depth: floorNumber(st), level: st.hero.level, onOk });
   };
 
   const handleRestart = (
@@ -2991,12 +2991,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const r = rendererRef.current;
     if (!st || !r) return;
     const cls = HERO_CLASS_DEFS[st.hero.heroClass]?.name ?? st.hero.heroClass;
-    const caption = `Torchworn · Seed ${st.config.seed} · Floor ${st.currentDepth} · ${cls} Lv ${st.hero.level}`;
+    const caption = `Torchworn · Seed ${st.config.seed} · Floor ${floorNumber(st)} · ${cls} Lv ${st.hero.level}`;
     const fl = engineRef.current?.getFloor();
     const url = r.capturePng(caption, prefs.colorGrade !== false && fl ? gradeFilter(fl.region, false) : 'none');
     const a = document.createElement('a');
     a.href = url;
-    a.download = `torchworn-${st.config.seed}-F${st.currentDepth}.png`;
+    a.download = `torchworn-${st.config.seed}-F${floorNumber(st)}.png`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3115,10 +3115,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!state || state.status !== 'playing') return;
     replayFramesRef.current = appendReplayFrame(replayFramesRef.current, captureReplayFrame(state));
     const samples = floorPacingRef.current;
-    if (!samples.some((s) => s.depth === state.currentDepth)) {
+    if (!samples.some((s) => s.depth === floorNumber(state))) {
       floorPacingRef.current = [
         ...samples,
-        { depth: state.currentDepth, turn: state.turn, hp: state.hero.hp, maxHp: state.hero.maxHp },
+        { depth: floorNumber(state), turn: state.turn, hp: state.hero.hp, maxHp: state.hero.maxHp },
       ];
     }
   }, [state?.turn, state?.currentDepth, state?.status]);
@@ -4103,7 +4103,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
 
           <div className="spd-right-col">
-            <div className="spd-card spd-floor-badge" title={`${regionMeta.name} · Floor ${state.currentDepth}${shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''}`}>
+            <div className="spd-card spd-floor-badge" title={`${regionMeta.name} · Floor ${floorNumber(state)}${shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''}`}>
               <span className="spd-floor-name">{REGION_ICON[regionMeta.id] ? <UiIcon name={REGION_ICON[regionMeta.id]} size={16} /> : regionMeta.icon}<span className="spd-floor-region"> {regionMeta.name}</span></span>
               <span className="spd-floor-num">
                 <span className="spd-floor-sep"> · </span>
@@ -4113,7 +4113,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     ? 'One floor'
                     : coopState?.match && coopState.settings.comp
                       ? `Floor ${state.currentDepth}/${coopState.settings.comp.floors}`
-                      : `Floor ${state.currentDepth}${shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''}`}
+                      : `Floor ${floorNumber(state)}${shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''}`}
               </span>
               {floor.modifier && (
                 <span style={{ color: FLOOR_MODIFIER_META[floor.modifier].color, fontWeight: 700 }} title={FLOOR_MODIFIER_META[floor.modifier].desc}>
@@ -5228,7 +5228,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             </div>
             {state && (
               <p className="spd-hint-line spd-pause-sub">
-                {classDef.name} · Level {state.hero.level} · Floor {state.currentDepth}{shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''} · Turn {state.turn}
+                {classDef.name} · Level {state.hero.level} · Floor {floorNumber(state)}{shouldShowConventionalDepth(prefs) ? `/${state.config.maxDepth}` : ''} · Turn {state.turn}
                 {coopState ? ' · Co-op keeps going while you are here' : ''}
               </p>
             )}
@@ -5406,7 +5406,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: 0, color: '#f87171' }}><UiIcon name="warning" size={20} /> Jump into the Chasm?</h3>
             <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>
-              You are not levitating! Jumping drops you to Floor {eng.state.currentDepth + 1} for ~35% max HP fall damage and bleeding.
+              You are not levitating! Jumping drops you to Floor {floorNumber(eng.state) + 1} for ~35% max HP fall damage and bleeding.
             </p>
             <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>{eng.previewFall()}</p>
             <div className="spd-action-row">
@@ -5491,7 +5491,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   : 'Run Summary — You Have Fallen'}
               </h2>
               <div className="spd-summary-sub">
-                {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {state.currentDepth}
+                {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {floorNumber(state)}
               </div>
               <div className="spd-summary-sub" style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
                 <span>Seed {state.config.seed}</span>
