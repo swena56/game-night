@@ -676,6 +676,8 @@ export interface RoomRect {
 
 export interface DungeonFloor {
   depth: number;
+  /** Short runs: the depth its ordinary foes are as tough as (lateFoes.ts). */
+  foeDepth?: number;
   /** Player-authored reminders on explored tiles, persisted with this floor. */
   mapNotes?: { x: number; y: number; label: string }[];
   region: RegionId;

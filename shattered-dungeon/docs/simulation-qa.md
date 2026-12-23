@@ -1,7 +1,8 @@
 # Simulation and quality checks
 
 Torchworn can be played without a screen, by the same rules players get, thousands of times. This page says what is where,
-how to use it, what it found, and what it cannot tell you. Developers only: it names guardians and endings.
+how to use it. What it found, and what it cannot tell you, is in
+[simulation-qa-findings.md](simulation-qa-findings.md). Developers only: it names guardians and endings.
 
 ## Quick use
 

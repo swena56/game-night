@@ -125,6 +125,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   const trod = new Map<number, number>();
   let last = -1;
   let boldUntil = -1;
+  /** Ground stood on this floor: what could not be seen from there will not be seen by going back. */
+  const stood = new Set<number>();
   if (eng.state.boonOffer?.length) act('chooseStartBoon', eng.state.boonOffer[0]);
 
   while (eng.state.status === 'playing') {
@@ -142,8 +144,10 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       searched.clear();
       giveUp.clear();
       trod.clear();
+      stood.clear();
     }
     const here = hero.y * w + hero.x;
+    stood.add(here);
     if (here !== last) {
       const times = (trod.get(here) ?? 0) + 1;
       trod.set(here, times);
@@ -243,7 +247,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
         if (step(near.x, near.y)) continue;
       } else {
         const path = eng.planPathTo(near.x, near.y);
-        if (!path.length || path.length > 14) giveUp.set(near.id, (giveUp.get(near.id) ?? 0) + 1);
+        // setting out after it from the same tile over and over: it is lost from sight on the way each time
+        if (!path.length || path.length > 14 || (trod.get(here) ?? 0) > 3) giveUp.set(near.id, (giveUp.get(near.id) ?? 0) + 1);
         const intoMarks = path.length > 0 && marks.some((t) => t.x === path[0].x && t.y === path[0].y);
         if (path.length && !intoMarks && step(path[0].x, path[0].y)) continue;
       }
@@ -281,7 +286,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     const leave = stairs && s.turn - arrived >= p.floorTurns;
     // auto-explore stops while any foe is in sight, asleep or fleeing ones too; a player walks on by hand.
     // after coming back to one spot too often it keeps to its own search, as the two can point opposite ways at a sleeper's edge of sight
-    const more = leave ? null : foes.length || s.turn < boldUntil ? frontier(eng) : eng.findAutoExploreTarget();
+    const more = leave ? null : foes.length || s.turn < boldUntil ? frontier(eng, stood) : eng.findAutoExploreTarget();
     if (more && goTo(more)) continue;
     // the Crown and other goals stand in plain sight once a floor is explored
     const crown = floor.tiles.findIndex((t) => t.explored && t.type === TileType.Pedestal);
@@ -353,7 +358,7 @@ function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: numb
 }
 
 /** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers. */
-function frontier(eng: GameEngine): { x: number; y: number } | null {
+function frontier(eng: GameEngine, stood: ReadonlySet<number>): { x: number; y: number } | null {
   const floor = eng.getFloor();
   const { x: hx, y: hy } = eng.state.hero;
   const w = floor.width;
@@ -372,7 +377,7 @@ function frontier(eng: GameEngine): { x: number; y: number } | null {
       seen[j] = 1;
       q.push(j);
     }
-    if (edge && at > 0) return { x, y };
+    if (edge && at > 0 && !stood.has(q[at])) return { x, y };
   }
   return null;
 }

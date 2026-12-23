@@ -169,7 +169,7 @@ export function spendBrace(hero: Hero, fromX: number, fromY: number, damage: num
 export function describeEnemyTrigger(enemy: Enemy): string | null {
   const t: Partial<Record<NonNullable<Enemy['eliteAffix']>, string>> = {
     explosive: 'When it dies: explodes across the tiles around it.',
-    vampiric: 'When it hits you: heals for half the damage.',
+    vampiric: 'When it hits you: heals for up to half the damage.',
     regenerating: 'Each turn: regrows 2 HP, unless burning or corroded.',
     blinking: 'When struck in melee: teleports away, unless rooted.',
     summoner: 'When bloodied: calls one minion.',

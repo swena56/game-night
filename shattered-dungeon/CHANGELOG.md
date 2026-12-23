@@ -30,7 +30,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ### Changed
 - Deaths have weight: a stagger, a fall, a bounce and a beat lying still.
-- Ordinary foes from floor 11 on are tougher, to keep pace with what merchants sell (docs/balance-report.md).
+- Ordinary foes are tougher from floor 4 on, most of all on floors 6 to 15, which had become a stroll. Ten-floor runs get
+  harder sooner. Most guardians hit harder.
 - The Thornwood Bow gains a little extra damage from level 13, to keep pace with those foes.
 - Origins replace the old perks that gave every later run free supplies. Each one gives and takes.
 - Player against player: the Thornstalker has 6 more health.
@@ -46,6 +47,10 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Iron bars, cave crystals and statues could wall off a room or a vault door.
 - A side branch's merchant and the main floor's could sell two things that counted as one.
 - Tithe Gold lost its name when a run was loaded, and then its curse would not lift.
+- A wall lamp could have a brazier standing where you need to stand to use it.
+- Lamp light went through a door that had just been shut, and stayed out of one just opened, until the run was reloaded.
+- A necromancer could raise a skeleton on its own tile.
+- A relic choice that went wrong could throw the whole offer away.
 - A refused action (walking at a wall, using what can't be used) lowered a raised shield or spent a run-up.
 - Wand bolts, arrows and thrown weapons were removed the moment they were fired.
 - The aim line and Quick Throw ignored crates and pillars that stop a shot.

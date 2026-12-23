@@ -423,7 +423,7 @@ export function generateBranchFloor(
 export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
 
 export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number, maxDepth = 25, roads = true): DungeonFloor {
-  if (roads) toughenLateFoes(floor, depth); // `roads` is off in competitive matches
+  if (roads) toughenLateFoes(floor, depth, maxDepth); // `roads` is off in competitive matches
   const scattered = new Set(floor.groundItems.filter((g) => g.scatter));
   const thin = new SeededRNG(hashSeed(`${floorSeed}|thin-loot`));
   floor.groundItems = floor.groundItems.filter((g) => {
@@ -641,6 +641,14 @@ const GUARDIAN_VIGOR: Partial<Record<EnemyKind, number>> = {
   mire_sovereign: 1.35, razor_phantom: 1.6, ironclad_colossus: 1.5, sovereign_auric: 1.25, vaelor: 1.4,
 };
 
+/**
+ * How much harder a guardian hits on its own floor, over its template. Full runs reach guardians far better equipped than
+ * the lab's kits do, and lost 3 of 1,040 fights (docs/simulation-qa-findings.md). More health alone only made the fights longer, and
+ * more than this left a hero with one healing potion no chance. Sovereign Auric stays: with the
+ * torch out that fight is the hardest already, and 1.1 left an armoured hero no win in four.
+ */
+const GUARDIAN_MIGHT: Partial<Record<EnemyKind, number>> = { mire_sovereign: 1.2, razor_phantom: 1.1, ironclad_colossus: 1.25, vaelor: 1.3 };
+
 function generateBossFloor(
   depth: number,
   rng: SeededRNG,
@@ -786,10 +794,14 @@ function generateBossFloor(
     createEnemyFromTemplate(meta.bossKind, allocId(), 13, 17, difficulty),
   ];
   {
-    // a short run's hero reaches its guardians with half the gear, so they get half the extra health
+    // a short run's hero reaches its guardians with half the gear, so they get half the extra health and might
     const extra = (GUARDIAN_VIGOR[meta.bossKind] ?? 1) - 1;
     const boss = enemies[0];
     boss.hp = boss.maxHp = Math.round(boss.maxHp * (1 + (maxDepth >= 25 ? extra : extra / 2)) * knob('bossHealth'));
+    const harder = (GUARDIAN_MIGHT[meta.bossKind] ?? 1) - 1;
+    const might = 1 + (maxDepth >= 25 ? harder : harder / 2);
+    boss.minDmg = Math.round(boss.minDmg * might);
+    boss.maxDmg = Math.round(boss.maxDmg * might);
   }
 
   if (depth === 25) {

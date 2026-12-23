@@ -6,6 +6,7 @@ import { GameEngine } from '../src/core/engine';
 import { CoopEngine } from '../src/core/coopEngine';
 import { runEnemyTurn } from '../src/core/ai';
 import { EventBus } from '../src/core/events';
+import { isLit } from '../src/core/actions/delve';
 import { spendTalent } from '../src/core/actions/heroActions';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { getTile } from '../src/core/fov';
@@ -201,6 +202,23 @@ describe('defects the agents found', () => {
     Object.assign(necro, { x: near[1].x, y: near[1].y, oozeCooldown: 0 });
     runEnemyTurn(necro, f, h, new SeededRNG(1), new EventBus(), cb, {});
     expect(f.enemies.filter((q) => q.kind === 'skeleton').map((q) => [q.x, q.y])).toEqual([[under.x, under.y]]);
+  });
+  it("a lamp's light stops at a door that shuts and comes back when it opens", () => {
+    const e = fresh('LAMP-DOOR');
+    const f = e.getFloor();
+    const w = f.width;
+    // a corridor: lamp at the left end, a door in the middle
+    for (let y = 1; y <= 3; y++) for (let x = 1; x <= 9; x++) f.tiles[y * w + x].type = y === 2 && x > 1 && x < 9 ? TileType.Floor : TileType.Wall;
+    f.flares = [];
+    f.sconces = [{ id: 'l1', x: 3, y: 1, fx: 3, fy: 2, lit: true, roomId: 0 }];
+    const door = f.tiles[2 * w + 4];
+    expect(isLit(f, 5, 2)).toBe(true);
+    door.type = TileType.DoorClosed;
+    expect(isLit(f, 5, 2)).toBe(false);
+    door.type = TileType.DoorOpen;
+    expect(isLit(f, 5, 2)).toBe(true);
+    door.steam = 3;
+    expect(isLit(f, 5, 2)).toBe(false);
   });
   it('a relic that is not on offer is refused, and the offer stands', () => {
     const e = fresh('RELIC-1');

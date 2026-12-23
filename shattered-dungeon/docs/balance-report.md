@@ -1,5 +1,8 @@
 # Torchworn balance report (polish plan phase 6)
 
+> Replaced later the same day: foes are tougher from floor 4 on and the careful bot wins 24% of 120 runs. See
+> [simulation-qa-findings.md](simulation-qa-findings.md).
+
 ## 2026-12-23: the 1.0 numbers
 
 Careful bot, Normal, full runs, 120 fresh seeds (prefix `FINAL`, not used for tuning): **33/120 = 28%**, target 15–35%.

@@ -3304,7 +3304,7 @@ export function createEnemyFromTemplate(
 }
 
 export const ELITE_AFFIX_META: Record<EliteAffix, { label: string; icon: string; color: string; desc: string }> = {
-  vampiric: { label: 'Vampiric', icon: '🩸', color: '#ef4444', desc: 'Drains 50% of damage dealt as HP.' },
+  vampiric: { label: 'Vampiric', icon: '🩸', color: '#ef4444', desc: 'Heals itself for up to half the damage it deals.' },
   explosive: { label: 'Explosive', icon: '💥', color: '#f97316', desc: 'Detonates in a fiery 3×3 blast on death.' },
   swift: { label: 'Swift', icon: '⚡', color: '#38bdf8', desc: 'Moves and strikes significantly faster.' },
   shielded: { label: 'Shielded', icon: '🛡️', color: '#60a5fa', desc: 'Protected by an arcane damage barrier.' },

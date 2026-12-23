@@ -7,7 +7,7 @@
  *
  * Bump TUNING_VERSION when a balance table changes, so reports from before and after are not mixed up.
  */
-export const TUNING_VERSION = '2026-12-23.1';
+export const TUNING_VERSION = '2026-12-23.2';
 
 export interface KnobDef {
   what: string;
@@ -23,7 +23,7 @@ export const KNOBS = {
   lateHealth: { what: 'extra health of foes on floors 16-20 (0 = none, 1 = as shipped)', min: 0, max: 3, source: 'lateFoes.ts' },
   lateDamage: { what: 'extra damage of foes on floors 16-20 (0 = none, 1 = as shipped)', min: 0, max: 3, source: 'lateFoes.ts' },
   bossHealth: { what: 'health of guardians on their own floor', min: 0.25, max: 4, source: 'GUARDIAN_VIGOR in dungeon.ts' },
-  bossDamage: { what: 'damage of guardians', min: 0.25, max: 4, source: 'bossScripts.ts' },
+  bossDamage: { what: 'damage of guardians', min: 0.25, max: 4, source: 'GUARDIAN_MIGHT in dungeon.ts' },
   foeCount: { what: 'foes placed on an ordinary floor', min: 0.25, max: 2, source: 'dungeon.ts' },
   shopPrice: { what: "a merchant's asking price", min: 0.25, max: 4, source: 'economy.ts' },
   goldIncome: { what: 'coin carried by foes and guardians', min: 0, max: 4, source: 'economy.ts' },

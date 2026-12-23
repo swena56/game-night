@@ -1,4 +1,4 @@
-import { lateFoeStep } from './lateFoes';
+import { foeDepth, lateFoeStep } from './lateFoes';
 import { knob } from './tuning';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
@@ -540,7 +540,7 @@ export function runEnemyTurn(
 
   const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 3 ? 1.3 : enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
   // regular foes hit harder the deeper they live, to keep pace with a late hero's gear (docs/balance-report.md)
-  const lateStep = !opts.competitive && !enemy.isBoss ? lateFoeStep(floor.depth).dmg : 1;
+  const lateStep = !opts.competitive && !enemy.isBoss ? lateFoeStep(foeDepth(floor)).dmg : 1;
   const shadowBonus = enemy.eliteAffix === 'shadow_bound' && effectiveStance(hero) !== 'bright' ? 1.2 : 1;
   const bloodFrenzy =
     enemy.eliteAffix === 'blood_scent' && (hero.hp <= hero.maxHp * 0.6 || hasStatus(hero.statuses, 'bleeding'))
@@ -951,7 +951,8 @@ export function runEnemyTurn(
         if (outcome.graze) {
           // a graze only clips: no bite, venom, charm or theft rides on it
         } else if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
-          const heal = Math.max(1, Math.round(outcome.damage * 0.5));
+          // half of the blow before its depth made it stronger: healing by the full blow, a vampiric Gaol Bulwark never fell
+          const heal = Math.max(1, Math.round((outcome.damage * 0.5) / lateStep));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
           events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
         } else if (enemy.kind === 'spinner') {

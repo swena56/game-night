@@ -9,7 +9,7 @@ import { createScaledMimic } from '../content';
 import { ENCOUNTER_DEFS } from '../encounters';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
-import { chebyshev, computeFOV, hasLineOfSight, shadowcastTiles } from '../fov';
+import { chebyshev, computeFOV, hasLineOfSight, isTileOpaque, shadowcastTiles } from '../fov';
 import { findPath } from '../pathfinding';
 import type { SeededRNG } from '../rng';
 import { applyStatus, hasStatus } from '../status';
@@ -55,7 +55,17 @@ export const FLARE_RADIUS = 3;
 export const FLARE_TURNS = 8;
 export const FLARE_OIL_COST = 30;
 
-const litCache = new WeakMap<DungeonFloor, { sig: string; set: Set<number> }>();
+const litCache = new WeakMap<DungeonFloor, { sig: string; near: number[]; walls: number; set: Set<number> }>();
+
+/** What stops sight on `near`, as one number: a door that opens or shuts, steam and burnt grass all change what a lamp reaches. */
+function sightHash(floor: DungeonFloor, near: readonly number[]): number {
+  let h = 0;
+  for (const i of near) {
+    const t = floor.tiles[i];
+    h = (Math.imul(h, 31) + (isTileOpaque(t) ? 1 : 0) + (t.ajar ? 2 : 0)) | 0;
+  }
+  return h;
+}
 
 /** Tiles lit by the floor's burning sconces and active tossed flares. */
 export function litTiles(floor: DungeonFloor): Set<number> {
@@ -63,8 +73,9 @@ export function litTiles(floor: DungeonFloor): Set<number> {
   const flares = (floor.flares ?? []).filter((f) => f.turns > 0);
   const sig = `${lit.map((s) => s.id).join(',')}|${flares.map((f) => `${f.x},${f.y}`).join(';')}`;
   const hit = litCache.get(floor);
-  if (hit && hit.sig === sig) return hit.set;
+  if (hit && hit.sig === sig && hit.walls === sightHash(floor, hit.near)) return hit.set;
   const set = new Set<number>();
+  const near = new Set<number>();
   for (const s of lit) {
     for (let dy = -SCONCE_RADIUS; dy <= SCONCE_RADIUS; dy++) {
       for (let dx = -SCONCE_RADIUS; dx <= SCONCE_RADIUS; dx++) {
@@ -73,6 +84,7 @@ export function litTiles(floor: DungeonFloor): Set<number> {
         if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
         const t = floor.tiles[y * floor.width + x];
         if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+        near.add(y * floor.width + x);
         if (hasLineOfSight(floor, s.fx, s.fy, x, y, SCONCE_RADIUS + 1)) set.add(y * floor.width + x);
       }
     }
@@ -85,11 +97,13 @@ export function litTiles(floor: DungeonFloor): Set<number> {
         if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
         const t = floor.tiles[y * floor.width + x];
         if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+        near.add(y * floor.width + x);
         if (hasLineOfSight(floor, f.x, f.y, x, y, FLARE_RADIUS + 1)) set.add(y * floor.width + x);
       }
     }
   }
-  litCache.set(floor, { sig, set });
+  const list = [...near];
+  litCache.set(floor, { sig, near: list, walls: sightHash(floor, list), set });
   return set;
 }
 

@@ -142,6 +142,14 @@ export function engineConfigFor(c: SimConfig): GameConfig {
 }
 
 /** Questions, not commands: they change nothing, so they are left out of recordings. */
+/** Time this process has worked, where it can be told: a machine that stalls or sleeps is not a run that hangs. */
+const busyMs = (): number => {
+  const p = (globalThis as { process?: { cpuUsage?: () => { user: number; system: number } } }).process;
+  if (!p?.cpuUsage) return performance.now();
+  const u = p.cpuUsage();
+  return (u.user + u.system) / 1000;
+};
+
 const QUERIES = /^(get|is|evaluate|export|groundItemsHere|freeSlots|packCapacity|planPathTo|findAutoExploreTarget|preview|inspect|descentHere|crownOffer|debug)/;
 
 /**
@@ -256,6 +264,7 @@ export function* simulateSteps(config: SimConfig): Generator<void, SimResult, vo
 
 function* playSteps(config: SimConfig): Generator<void, SimResult, void> {
   const t0 = performance.now();
+  const busy0 = busyMs();
   const agent = AGENTS[config.agent ?? AGENT_OF_POLICY[config.policy ?? 'careful']];
   const tester = agent.id === 'random' || agent.id === 'exploit';
   const engineConfig = engineConfigFor(config);
@@ -335,11 +344,11 @@ function* playSteps(config: SimConfig): Generator<void, SimResult, void> {
     if (long.length > loopSteps * 9) long.shift();
     if (recent.length > loopSteps) recent.shift();
     if (!tester && recent.length >= loopSteps && new Set(recent).size <= 3) fail('loop', `${loopSteps} steps within ${new Set(recent).size} tiles at ${h.x},${h.y}`);
-    if (!tester && long.length >= loopSteps * 9 && new Set(long).size <= 4) fail('loop', `${long.length} steps within ${new Set(long).size} tiles at ${h.x},${h.y}, with foes in sight`);
+    if (config.agent !== 'random' && long.length >= loopSteps * 9 && new Set(long).size <= 4) fail('loop', `${long.length} steps within ${new Set(long).size} tiles at ${h.x},${h.y}, with foes in sight`);
     if (checkEvery) watch.follow(eng);
     if (checkEvery && (arrived || stepRef.step % checkEvery === 0)) checkRules();
     if (foul) fail('illegal_command', foul);
-    if (config.maxMs && stepRef.step % 20 === 0 && performance.now() - t0 > config.maxMs) fail('timeout', `still playing after ${config.maxMs} ms, turn ${s.turn}`);
+    if (config.maxMs && stepRef.step % 20 === 0 && busyMs() - busy0 > config.maxMs) fail('timeout', `still playing after ${config.maxMs} ms, turn ${s.turn}`);
     if (problem) throw new StopRun();
     // a run that spends decisions without turns is bounded by the stall check; this bounds one that spends both
     if (s.turn >= maxTurns || stepRef.step > maxTurns * 4) { capped = true; throw new StopRun(); }
