@@ -2,7 +2,7 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## Unreleased: 1.0
+## 1.0.0 (release candidate, 2026-12-23)
 
 ### Added
 - **Darkness means something.** Light is worked out tile by tile from every real source, so putting your torch out takes
