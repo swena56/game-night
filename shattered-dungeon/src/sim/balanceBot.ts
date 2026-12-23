@@ -607,6 +607,14 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     let path = eng.planPathTo(goal.x, goal.y);
     // planPathTo avoids hazards; when a trap or gas blocks the only way, accept the risk like a player would
     if (path.length === 0) path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: false, allowGoalOccupied: true });
+    // a spore room airs out whenever nobody is near, so its short cut looked clear from afar and foul up close, and the
+    // bot walked to and fro for ever (T2-12): on a floor that has run far too long, count it as foul throughout
+    const foul = overdue() && floor.breathing && floor.rooms[floor.breathing.roomId];
+    if (foul && path.length > 0) {
+      const extraCost = new Map<number, number>();
+      for (let y = foul.y; y < foul.y + foul.h; y++) for (let x = foul.x; x < foul.x + foul.w; x++) extraCost.set(y * floor.width + x, 10);
+      path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: true, allowGoalOccupied: true, extraCost });
+    }
     if (path.length > 0) {
       eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
     } else if (!target && here?.type === TileType.StairsDown) {

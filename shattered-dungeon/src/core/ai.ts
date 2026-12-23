@@ -1,3 +1,4 @@
+import { lateFoeStep } from './lateFoes';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
@@ -26,9 +27,6 @@ import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type Mov
 export interface EnemyTurnResult {
   timeSpent: number;
 }
-
-/** Round 2: damage step for regular foes from floor 16 on (PvE only). */
-export const LATE_FOE_DMG = 1.15;
 
 export interface EnemyTurnOptions {
   /** Competitive matches keep all-or-nothing hits (gameplay depth phase 1 grazes are PvE only). */
@@ -575,9 +573,8 @@ export function runEnemyTurn(
   }
 
   const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 3 ? 1.3 : enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
-  // Round 2 balance: relics, weapon traits and upgrade edges make a late-game hero sturdier, so regular foes in the
-  // last two regions hit 15% harder to keep the careful-bot band where it was (docs/balance-report.md, 2026-12-12)
-  const lateStep = !opts.competitive && !enemy.isBoss && floor.depth >= 16 ? LATE_FOE_DMG : 1;
+  // regular foes hit harder the deeper they live, to keep pace with a late hero's gear (docs/balance-report.md)
+  const lateStep = !opts.competitive && !enemy.isBoss ? lateFoeStep(floor.depth).dmg : 1;
   const shadowBonus = enemy.eliteAffix === 'shadow_bound' && effectiveStance(hero) !== 'bright' ? 1.2 : 1;
   const bloodFrenzy =
     enemy.eliteAffix === 'blood_scent' && (hero.hp <= hero.maxHp * 0.6 || hasStatus(hero.statuses, 'bleeding'))

@@ -1,3 +1,4 @@
+import { toughenLateFoes } from './lateFoes';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
 import { placeSetPieces } from './actions/setpieces';
@@ -411,6 +412,7 @@ export function generateBranchFloor(
 export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
 
 export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number, maxDepth = 25, roads = true): DungeonFloor {
+  if (roads) toughenLateFoes(floor, depth); // `roads` is off in competitive matches
   const scattered = new Set(floor.groundItems.filter((g) => g.scatter));
   const thin = new SeededRNG(hashSeed(`${floorSeed}|thin-loot`));
   floor.groundItems = floor.groundItems.filter((g) => {
