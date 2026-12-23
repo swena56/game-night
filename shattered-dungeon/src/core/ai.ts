@@ -1562,7 +1562,8 @@ function runPositionalRole(
         }
         const occupied = buildOccupiedSet(floor, hero, enemy.id);
         const path = findPath(floor, enemy.x, enemy.y, g.x, g.y, { occupied, avoidHazards: true });
-        if (path.length > 0) {
+        // a path may end on an occupied goal: never step onto whoever is standing on the loot
+        if (path.length > 0 && !occupied.has(path[0].y * floor.width + path[0].x)) {
           const res = stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
           if (enemy.x === g.x && enemy.y === g.y) {
             const curIdx = floor.groundItems.indexOf(g);

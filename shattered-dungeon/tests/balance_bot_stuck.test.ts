@@ -7,6 +7,9 @@ describe('the balance bot plays every run to an end', () => {
     { seed: 'P3-7', heroClass: 'cleric', was: 'waiting on a foe it could see and never reach' },
     { seed: 'P3-8', heroClass: 'warrior', was: 'two sconces swapping places as nearest' },
     { seed: 'P3-10', heroClass: 'duelist', was: 'resting while starving' },
+    { seed: 'P3C-1', heroClass: 'mage', was: 'stranded on a chasm island' },
+    { seed: 'P3C-6', heroClass: 'warrior', was: 'swatting summoned mites for ever' },
+    { seed: 'P3C-19', heroClass: 'cleric', was: 'turning back for a sleeper 23 steps away' },
   ] as const;
   for (const { seed, heroClass, was } of runs) {
     it(`${seed} (${heroClass}): ${was}`, () => {

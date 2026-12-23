@@ -2809,7 +2809,8 @@ export class CoopEngine {
           return 0;
         }
         if (!isPassable(cell.type, lev)) {
-          this.lastRejectReason = 'Path is blocked.';
+          if (cell.type === TileType.Chasm && this.climbOffIsland(hero, dx, dy)) return 1;
+          this.lastRejectReason = cell.type === TileType.Chasm ? 'You need Levitation to cross the chasm.' : 'Path is blocked.';
           return 0;
         }
 
@@ -4032,6 +4033,37 @@ export class CoopEngine {
     );
     if (!allNear) return false;
     this.goStairs(waiterCell.type === TileType.StairsDown ? 'down' : 'up', waiter);
+    return true;
+  }
+
+  /**
+   * A hero whose levitation ran out on a chasm island had no way off, and the stairs wait for everyone, so the whole
+   * party was stuck. Solo drops to the next floor; a party shares its floor, so here they climb across, at the price
+   * of a solo jump (35% of max HP and bleeding), though it never fells them.
+   */
+  private climbOffIsland(hero: CoopHero, dx: number, dy: number): boolean {
+    const floor = this.getFloor();
+    if (hasBridgeEscape(floor, hero.x, hero.y)) return false;
+    let best: { x: number; y: number; d: number } | null = null;
+    for (let y = hero.y - 4; y <= hero.y + 4; y++) {
+      for (let x = hero.x - 4; x <= hero.x + 4; x++) {
+        const t = getTile(floor, x, y);
+        if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.fire > 0) continue;
+        if (this.getEnemyAt(x, y) || this.getHeroAt(x, y) || !hasBridgeEscape(floor, x, y)) continue;
+        // nearest to the tile they reached for, so they come out on the side they chose
+        const d = Math.abs(x - (hero.x + 2 * dx)) + Math.abs(y - (hero.y + 2 * dy));
+        if (!best || d < best.d) best = { x, y, d };
+      }
+    }
+    if (!best) return false;
+    this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: hero.x, fromY: hero.y, toX: best.x, toY: best.y });
+    hero.x = best.x;
+    hero.y = best.y;
+    hero.readyForStairs = false;
+    this.addLog(`🧗 ${hero.playerName} climbs down into the chasm and out the far side, battered.`, 'danger');
+    const hurt = Math.min(hero.hp - 1, Math.round(hero.maxHp * 0.35));
+    if (hurt > 0) this.damageHero(hero, hurt, 'chasm climb');
+    if (hero.hp > 1) applyStatus(hero.statuses, 'bleeding', 4, 2, 'chasm climb');
     return true;
   }
 

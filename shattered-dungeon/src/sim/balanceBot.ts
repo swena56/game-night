@@ -12,6 +12,7 @@ import { withoutWardedBoss } from '../core/bossStages';
 import { allUnlocks } from '../core/hearth';
 import { kickPays } from '../core/combatTactics';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
+import { hasBridgeEscape } from '../core/bridgeSafety';
 import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
 import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable } from '../core/fov';
@@ -104,6 +105,7 @@ const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss',
 const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding'];
 const THROW_POTIONS = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
 
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifiedTemplates.includes(it.templateId);
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
 
@@ -232,6 +234,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   // where the foe we were closing on was last seen: tall grass or a corner can hide it for a step, and turning back to
   // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
   let chase: { x: number; y: number; ttl: number } | null = null;
+  let fightTurns = 0; // turns in a row with a foe in reach
   let lampGoal: string | undefined; // the cold sconce it is walking to
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
@@ -508,11 +511,22 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     else if (chase && (chase.ttl-- <= 0 || (chase.x === hero.x && chase.y === hero.y))) chase = null;
     if (!near && chase) {
       const path = eng.planPathTo(chase.x, chase.y);
-      if (path.length > 0) {
+      // not worth a detour longer than the chase itself (P3C-19: 23 steps round to a sleeper, for ever)
+      if (path.length > 0 && path.length <= chase.ttl + 1) {
         eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
         if (eng.state.turn !== before) continue;
       }
       chase = null;
+    }
+    fightTurns = near ? fightTurns + 1 : 0;
+    // a fight that will not end is being fed: leave the summoned and go for whoever calls them (P3C-6: mites for ever)
+    const caller = near && fightTurns > 60 ? foes.find((e) => foes.some((m) => m.summonerId === e.id)) : undefined;
+    if (caller && chebyshev(hero.x, hero.y, caller.x, caller.y) > 1) {
+      const path = eng.planPathTo(caller.x, caller.y);
+      if (path.length > 0 && !eng.getEnemyAt(path[0].x, path[0].y)) {
+        eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+        if (eng.state.turn !== before) continue;
+      }
     }
     if (near) {
       const dx = Math.sign(near.x - hero.x);
@@ -523,6 +537,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
         eng.moveOrAct(dx, dy);
       } else {
         const path = eng.planPathTo(near.x, near.y);
+        if (path.length > 14) noWay.set(near.id, (noWay.get(near.id) ?? 0) + 1); // seen over a gap, a long way round
         if (path.length > 0) eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
         else {
           noWay.set(near.id, (noWay.get(near.id) ?? 0) + 1);
@@ -596,6 +611,9 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       eng.useStairs();
     } else {
       // the way on is hidden (a secret door): search from the reachable spot nearest the exit that we haven't tried
+      // stranded on an island in a chasm: jump, as the game offers a player
+      const edge = DIRS.some(([ex, ey]) => getTile(floor, hero.x + ex, hero.y + ey)?.type === TileType.Chasm);
+      if (edge && !hasBridgeEscape(floor, hero.x, hero.y) && eng.fallIntoChasm()) continue;
       const spot = searchSpot(floor, hero.x, hero.y, searched);
       if (spot && (spot.x !== hero.x || spot.y !== hero.y)) {
         const p2 = findPath(floor, hero.x, hero.y, spot.x, spot.y, { avoidHazards: false });
