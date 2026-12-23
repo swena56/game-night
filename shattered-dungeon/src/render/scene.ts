@@ -7,7 +7,7 @@ import { computeHitStopSec, planAttackPresentation, projectilePresentationDurati
 import { animateProjectile, createFlightRibbonMesh, decorateProjectile, enchantTrailColor, positionProjectile, PROJECTILE_DURATION, projectileDurationForDistance, ProjectileMeshPool, TemporaryLightPool, trailRecipe, type ProjectileStyle } from './projectileFx';
 import { VisualImpactQueue } from './visualImpactQueue';
 import { swayGrass } from './grassSway';
-import { createGrassTuft, swayInstancedGrass } from './grassTuft';
+import { createGrassTuft, grassCovers, partGrass, swayInstancedGrass } from './grassTuft';
 import { createChasmRims } from './chasmRims';
 import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } from './chestModel';
 import * as THREE from 'three';
@@ -21,7 +21,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { bresenhamLine, isOpaque, isPassable, shadowcastTiles, stopsProjectile } from '../core/fov';
-import { bakeVisibleTorches, releaseHiddenTorchLights, standingFires, torchHeat, torchLightKey } from './torchLighting';
+import { TORCH_BAKE_RADIUS, TORCH_POOL_INTENSITY, bakeVisibleTorches, releaseHiddenTorchLights, standingFires, torchHeat, torchLightKey } from './torchLighting';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
@@ -49,7 +49,7 @@ import { summarizeFrames, type BenchmarkResult } from './benchmark';
 import { SOAK_HIDDEN_LAYER, soakHide } from './soakFlags';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
-import { isVisualWall, observeVisualTopology } from './visualTopology';
+import { isOpaqueProp, isVisualWall, observeVisualTopology } from './visualTopology';
 import { terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
 import { PARTICLE_CAP, ParticlePool, ambientMoteBudget } from './particles';
 import { emitEffect } from './effects';
@@ -301,7 +301,7 @@ function wallBlockGeometry(w: number, h: number, d: number): THREE.BufferGeometr
 }
 
 export { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
-import { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
+import { clampZoom, sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
 
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -1329,7 +1329,7 @@ export class DungeonRenderer {
     }
     const hex = REGION_META[this.engine.getFloor().region]?.torchHex ?? 0xff9a36;
     while (this.torchPool.length < n) {
-      const light = new THREE.PointLight(hex, 0, 8.2, 1.92);
+      const light = new THREE.PointLight(hex, 0, 9.4, 1.8);
       light.position.set(0, -20, 0);
       this.scene.add(light);
       this.torchPool.push({ light, torch: -1, level: 0 });
@@ -1385,7 +1385,7 @@ export class DungeonRenderer {
       if (t) {
         slot.light.position.set(t.x, 1.18, t.y);
         const f = torchHeat(this.elapsed, t.phase, this.reduceMotion);
-        slot.light.intensity = (6.1 + f) * slot.level;
+        slot.light.intensity = (TORCH_POOL_INTENSITY + f) * slot.level;
       } else {
         slot.light.intensity = 0;
       }
@@ -1460,12 +1460,12 @@ export class DungeonRenderer {
   }
 
   public zoomBy(delta: number): void {
-    this.frustumSize = Math.max(2.8, Math.min(24, this.frustumSize + delta));
+    this.frustumSize = clampZoom(this.frustumSize + delta);
     this.handleResize();
   }
 
   public setZoom(frustum: number): void {
-    this.frustumSize = Math.max(2.8, Math.min(24, frustum));
+    this.frustumSize = clampZoom(frustum);
     this.handleResize();
   }
 
@@ -3503,7 +3503,7 @@ export class DungeonRenderer {
         if (!value) continue;
         const type = (value - 1) as TileType;
         this.visualTileTypes[i] = value;
-        this.visualTopology[i] = isVisualWall(type) ? 3 : isOpaque(type) ? 2 : 1;
+        this.visualTopology[i] = isVisualWall(type) ? 3 : isOpaqueProp(type) ? 2 : 1;
         this.waterTileMemory[i] = type === TileType.Water ? 2 : 1;
       }
     }
@@ -4239,7 +4239,7 @@ export class DungeonRenderer {
     const key = torchLightKey(floor, sources, this.visualTopology);
     if (key === this.lightKey && this.torchBake.length === floor.tiles.length) return;
     this.lightKey = key;
-    const bake = bakeVisibleTorches(floor, sources, 5.5, this.visualTopology);
+    const bake = bakeVisibleTorches(floor, sources, TORCH_BAKE_RADIUS, this.visualTopology);
     for (let i = 0; i < this.torchLights.length; i++) this.torchLights[i].lit = bake.visibleTiles[i];
     this.torchBake = bake.strength;
   }
@@ -4341,11 +4341,26 @@ export class DungeonRenderer {
     this.visionInstant = false;
   }
 
+  /** Heroes, foes and loot drawn on screen now, for the grass to part around. Hidden foes are never listed. */
+  private thingsInView(): { x: number; y: number }[] {
+    const floor = this.engine.getFloor();
+    const out: { x: number; y: number }[] = [];
+    const drawn = (vis: ActorVisual) => { if (vis.root.visible) out.push({ x: vis.root.position.x, y: vis.root.position.z }); };
+    drawn(this.heroVisual);
+    for (const vis of this.allyVisuals.values()) drawn(vis);
+    for (const e of floor.enemies) {
+      const vis = this.enemyVisuals.get(e.id);
+      if (vis && e.hp > 0 && floor.tiles[e.y * floor.width + e.x]?.visible) drawn(vis);
+    }
+    for (const g of floor.groundItems) if (floor.tiles[g.y * floor.width + g.x]?.visible) out.push(g);
+    return out;
+  }
+
   /** Warm the colour by the baked torch light on this tile so torch pools glow amber against cool ambient shadows. */
   private applyTorchBake(idx: number, visible: boolean): void {
     const b = this.torchBake[idx] ?? 0;
     if (b > 0) {
-      const k = visible ? 0.28 : 0.18;
+      const k = visible ? 0.65 : 0.28;
       this.tmpColor.multiplyScalar(1 + b * k);
       this.tmpColor.lerp(this.torchTint, b * (visible ? 0.30 : 0.14));
     }
@@ -7680,6 +7695,7 @@ export class DungeonRenderer {
     this.fireTransitions = 0;
     this.fireHalos.length = 0;
     const fireDone: THREE.Object3D[] = [];
+    const grassSubjects = this.thingsInView();
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
         child.position.y = ((child.userData.bobBase as number) ?? 0.05) + Math.sin(this.elapsed * 3.5 + child.userData.bob) * ((child.userData.bobAmp as number) ?? 0.06);
@@ -7702,6 +7718,8 @@ export class DungeonRenderer {
           scaleNpcGlow(child, f);
         }
       } else if (child.userData.swayGroup) {
+        const tile = child.userData.grassTile as { x: number; y: number } | undefined;
+        if (tile) partGrass(child, grassCovers(tile.x, tile.y, grassSubjects, this.camYaw), dt, this.reduceMotion);
         if (!swayInstancedGrass(child, this.elapsed, this.reduceMotion)) swayGrass(child, this.elapsed, this.reduceMotion);
       } else if (child.userData.fireLayers) {
         // fireLifecycle: catch → burn → die down with the turns left → embers → smoke → scorch. Each tongue still
@@ -8091,8 +8109,10 @@ export class DungeonRenderer {
           ? this.persp.position.distanceTo(this.camTarget)
           : camR;
       const isClose = this.viewCam === this.persp;
-      this.scene.fog.near = activeCamDist + (isClose ? 5.5 : 7.5);
-      this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0);
+      // zoomed out past the old limit, the far edge of the view is further off: push the fog back with it
+      const wide = Math.max(0, this.frustumSize - 24) * 0.6;
+      this.scene.fog.near = activeCamDist + (isClose ? 5.5 : 7.5) + wide;
+      this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0) + wide;
     }
 
     this.updateModelLod(now);

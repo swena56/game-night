@@ -34,7 +34,7 @@ import { isDebugHost } from './debugHost';
 import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } from './TestMapPanel';
 import { actionForKey, moveForKey } from './keymap';
 import { rejoinText } from './rejoinText';
-import { enterDialog, handleModalKeyNav, moveFocus, moveFocusGrid, stepReticle, topDialog } from './focusNav';
+import { enterDialog, handleModalKeyNav, moveFocus, moveFocusGrid, stepReticle, topDialog, windowInWay } from './focusNav';
 import { computeTurnPreview, type TurnPreview } from './turnPreview';
 import { loadHudLayout, resolveCompactHud, resolveMobileDpad, saveHudLayout, toggleLogCollapsed, type HudLayoutPrefs } from './hudLayout';
 import { appendReplayFrame, captureReplayFrame, createReplayBundle, type ReplayFrame } from './replayViewer';
@@ -166,6 +166,7 @@ import {
 } from './Modals';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import { SwapModal, unfittedHere } from './SwapModal';
+import { guardGhostClicks } from './ghostClick';
 import { COOP_HYDRATE_TIMEOUT_MS, HYDRATE_TIMEOUT_MS, sessionReady } from './resumeGate';
 import { BUILD_ID, fingerprint } from '../buildInfo';
 import './styles.css';
@@ -445,6 +446,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const floorPacingRef = useRef<FloorPacingSample[]>([]);
   const [enemyDetailsOpen, setEnemyDetailsOpen] = useState(false);
   const [chasmPrompt, setChasmPrompt] = useState(false);
+  const chasmPromptRef = useRef(chasmPrompt);
+  chasmPromptRef.current = chasmPrompt;
   const [bossBanner, setBossBanner] = useState<{ name: string; subtitle: string; line?: string; stage?: string } | null>(null);
   const bossBannerTimer = useRef(0);
   /** Multi-stage bosses: the stage last shown for each boss, so a change (solo or co-op) raises one banner. */
@@ -2118,6 +2121,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setModal('none');
           return;
         }
+        if (chasmPromptRef.current) {
+          setChasmPrompt(false);
+          return;
+        }
         if (tipOpenRef.current) {
           setTipIndex(-1);
           try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
@@ -2142,7 +2149,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setModal('pause');
         return;
       }
-      if (modal !== 'none' || abandonAskRef.current || !readyRef.current || (eng.state.hasAmulet && !eng.state.ascending) || (eng.state.boonOffer?.length ?? 0) > 0) return;
+      if (modal !== 'none' || titleOpen || windowInWay(rootRef.current) || abandonAskRef.current || !readyRef.current || (eng.state.hasAmulet && !eng.state.ascending) || (eng.state.boonOffer?.length ?? 0) > 0) return;
 
       const binds = prefsRef.current.keyBindings;
       const action = actionForKey(e.key, binds);
@@ -2456,13 +2463,25 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [targetMode, pingMode, orderMode]);
 
   // Windows: focus the top one when it opens, keep Tab inside it, hand focus back when it closes
-  const windowOpen = modal !== 'none' || !!abandonAsk || !!ctxTip;
+  // windows drawn from the run's state (relic, edge, preparation, Boss Rush, chasm) count too: read them off the page
+  const [stateWindow, setStateWindow] = useState<string | null>(null);
+  useEffect(() => {
+    const now = windowInWay(rootRef.current);
+    if (now !== stateWindow) setStateWindow(now);
+  });
+  const windowOpen = modal !== 'none' || !!abandonAsk || !!ctxTip || !!stateWindow;
   useEffect(() => {
     if (!windowOpen) return;
     const before = document.activeElement as HTMLElement | null;
     const raf = requestAnimationFrame(() => {
       const top = topDialog(rootRef.current);
-      if (top) enterDialog(top);
+      if (!top) return;
+      // a choice that lasts the run opens mid-fight: focus the window, not its first option, so a held key can't take it
+      if (modal === 'none' && !abandonAskRef.current && !ctxTip && !top.contains(document.activeElement)) {
+        top.tabIndex = -1;
+        top.focus({ preventScroll: true });
+      }
+      enterDialog(top);
     });
     const onTab = (e: KeyboardEvent) => {
       const top = topDialog(rootRef.current);
@@ -2474,7 +2493,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.removeEventListener('keydown', onTab);
       if (before && document.contains(before)) before.focus({ preventScroll: true });
     };
-  }, [windowOpen, modal, abandonAsk, ctxTip]);
+  }, [windowOpen, modal, abandonAsk, ctxTip, stateWindow]);
 
   // Gamepad: in play, stick/D-pad move, A stairs-or-wait, B search, X bag, Y auto-explore, LB/RB rotate,
   // Start pause, Back journal. In a window, D-pad/stick move focus, A presses, B/Start go back.
@@ -2996,6 +3015,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
     { title: '🧭 Move & Explore', body: 'Click any floor tile, use WASD/Arrows, or press X to auto-explore.' },
   ];
+
+  // A tap on the dungeon that opens a window must not also press what appears under the finger (#2789).
+  useEffect(() => (rootRef.current ? guardGhostClicks(rootRef.current) : undefined), []);
 
   // Track the root's size (auto HUD zoom) and the bottom bar's height (tip card sits above it).
   useEffect(() => {

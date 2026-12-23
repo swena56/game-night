@@ -2,6 +2,33 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.0.1 (unreleased)
+
+### Changed
+- Ordinary foes are tougher from floor 4 on, most of all on floors 6 to 15, which had become a stroll. Ten-floor runs get
+  harder sooner. Most guardians hit harder.
+- The view zooms out further: 34 tiles tall, up from 24 (#2785).
+- Wall torches are drawn brighter and reach a little further. What counts as lit in the rules is unchanged (#2786).
+- Tall grass parts around heroes, foes you can see and loot, so it no longer hides them (#2788).
+- You can see through two tiles of tall grass, and so can foes. The third still hides what is behind it (#2788).
+
+### Fixed
+- A talent of another class, or one that doesn't exist, could be learnt by a client that asked for it, in co-op too.
+- A camp's fire could take the place of the Vault-Keeper, and the treasury's only key went with it.
+- Iron bars, cave crystals and statues could wall off a room or a vault door.
+- A side branch's merchant and the main floor's could sell two things that counted as one.
+- Tithe Gold lost its name when a run was loaded, and then its curse would not lift.
+- A wall lamp could have a brazier standing where you need to stand to use it.
+- Lamp light went through a door that had just been shut, and stayed out of one just opened, until the run was reloaded.
+- A necromancer could raise a skeleton on its own tile.
+- A relic choice that went wrong could throw the whole offer away.
+- A refused action (walking at a wall, using what can't be used) lowered a raised shield or spent a run-up.
+- Tapping a sealed vault opened its bargain and the same tap closed it again, so only the button worked. A tap that opens
+  any window no longer presses what appears under the finger (#2789).
+- Keys no longer move the hero behind a window that is waiting for a choice (relic, edge, preparation, Boss Rush, the chasm
+  warning) or behind the title. Those choices can't be taken by a key held down as they open, and Escape closes the chasm warning.
+- Co-op: a sleeping foe in view could hold the party in combat for ever while a patrol moved elsewhere.
+
 ## 1.0.0 (release candidate, 2026-12-23)
 
 ### Added
@@ -30,8 +57,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ### Changed
 - Deaths have weight: a stagger, a fall, a bounce and a beat lying still.
-- Ordinary foes are tougher from floor 4 on, most of all on floors 6 to 15, which had become a stroll. Ten-floor runs get
-  harder sooner. Most guardians hit harder.
+- Ordinary foes from floor 11 on are tougher, to keep pace with what merchants sell (docs/balance-report.md).
 - The Thornwood Bow gains a little extra damage from level 13, to keep pace with those foes.
 - Origins replace the old perks that gave every later run free supplies. Each one gives and takes.
 - Player against player: the Thornstalker has 6 more health.
@@ -42,16 +68,6 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Paying Arcane Dust to re-roll an item's properties removed them all. It now changes one and keeps the rest.
 - Co-op: elemental armor runes never took effect.
 - Side branches could hold a whole guardian floor, which paid its trophy and feat twice.
-- A talent of another class, or one that doesn't exist, could be learnt by a client that asked for it, in co-op too.
-- A camp's fire could take the place of the Vault-Keeper, and the treasury's only key went with it.
-- Iron bars, cave crystals and statues could wall off a room or a vault door.
-- A side branch's merchant and the main floor's could sell two things that counted as one.
-- Tithe Gold lost its name when a run was loaded, and then its curse would not lift.
-- A wall lamp could have a brazier standing where you need to stand to use it.
-- Lamp light went through a door that had just been shut, and stayed out of one just opened, until the run was reloaded.
-- A necromancer could raise a skeleton on its own tile.
-- A relic choice that went wrong could throw the whole offer away.
-- A refused action (walking at a wall, using what can't be used) lowered a raised shield or spent a run-up.
 - Wand bolts, arrows and thrown weapons were removed the moment they were fired.
 - The aim line and Quick Throw ignored crates and pillars that stop a shot.
 - Flares gave no light.
