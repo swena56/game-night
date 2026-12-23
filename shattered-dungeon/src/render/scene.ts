@@ -4983,7 +4983,7 @@ export class DungeonRenderer {
           this.placeProp(`door:${at}`, `${cell.type}:${knownType(x - 1, y) === TileType.Wall}`, () => {
             const alongX = x > 0 && knownType(x - 1, y) === TileType.Wall;
             const kind = cell.type === TileType.DoorLocked ? 'locked' : cell.type === TileType.BossExitLocked ? 'boss' : 'wood';
-            const { root: doorRoot, hinge } = createDoorMesh(kind, x * 7 + y * 13, mat('doorFrameMat'));
+            const { root: doorRoot, hinge } = createDoorMesh(kind, x * 7 + y * 13, mat('doorFrameMat'), floor.region);
             doorRoot.position.set(x, 0, y);
             doorRoot.rotation.y = alongX ? 0 : -Math.PI / 2;
             const anim = this.doorSwingAnims.get(at);

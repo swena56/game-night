@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { RegionId } from '../core/types';
 import { sharedPbrMat } from './assetPipeline';
 import { sharedMat, type V3 } from './modelKit';
 
@@ -210,6 +211,49 @@ function bakeDoor(kind: DoorKind, variant: number): DoorGeos {
 
 const BAKED = new Map<string, DoorGeos>();
 
+/** What each region has done to its doorways: one small extra mesh on the frame, both faces. */
+function bakeDressing(region: RegionId, variant: number): THREE.BufferGeometry {
+  const rnd = noise(variant * 23 + 3);
+  const b = new Bake();
+  for (const f of [-1, 1]) {
+    const z = f * 0.145;
+    if (region === 'sewers') {
+      // moss hanging off the arch and creeping up the plinths
+      for (let i = 0; i < 5; i++) b.add(new THREE.ConeGeometry(0.035 + rnd(i) * 0.02, 0.1 + rnd(i + 9) * 0.12, 5, 1, true), [-0.42 + i * 0.2 + rnd(i + 4) * 0.06, 1.05, z], [Math.PI, 0, 0]);
+      for (const s of [-1, 1]) b.add(new THREE.IcosahedronGeometry(0.08, 0).scale(1, 0.6, 0.6), [s * 0.45, 0.13, f * 0.165]);
+    } else if (region === 'prison') {
+      // rusted staples in the jambs, and a length of chain
+      for (const s of [-1, 1]) for (const y of [0.36, 0.82]) b.add(new THREE.BoxGeometry(0.15, 0.045, 0.03), [s * 0.465, y, f * 0.15]);
+      for (let i = 0; i < 2; i++) b.add(new THREE.TorusGeometry(0.034, 0.01, 3, 4), [0.465, 0.77 - i * 0.055, f * 0.175], [0, i % 2 ? Math.PI / 2 : 0, 0]);
+    } else if (region === 'caves') {
+      // crystals grown out of the joints
+      const at: V3[] = [[-0.47, 0.2, 0], [0.46, 0.9, 0], [0.3, 1.2, 0]];
+      at.forEach(([x, y], i) => {
+        for (let k = -1; k <= 1; k++) b.add(new THREE.OctahedronGeometry(0.035, 0).scale(0.8, 2.1 - Math.abs(k) * 0.7 + rnd(i * 3 + k + 5) * 0.4, 0.8), [x + k * 0.035, y + 0.03, f * 0.15], [f * 0.5, 0, -k * 0.45]);
+      });
+    } else if (region === 'metropolis') {
+      // a gilded band round each jamb and a boss on the keystone
+      for (const s of [-1, 1]) for (const y of [0.17, 0.98]) b.add(new THREE.BoxGeometry(0.17, 0.04, 0.03), [s * 0.465, y, f * 0.15]);
+      b.add(new THREE.OctahedronGeometry(0.06, 0).scale(1, 1.2, 0.4), [0, 1.175, f * 0.175]);
+    } else {
+      // embers glowing in cracks through the basalt
+      const cracks: [number, number, number][] = [[-0.47, 0.3, 0.3], [-0.45, 0.42, -0.5], [0.47, 0.62, -0.25], [0.45, 0.75, 0.55], [0.2, 1.15, 0.9]];
+      cracks.forEach(([x, y, a], i) => b.add(new THREE.OctahedronGeometry(0.05, 0).scale(0.2, 1.5 + rnd(i) * 0.5, 0.2), [x, y, f * 0.146], [0, 0, a]));
+    }
+  }
+  return b.done();
+}
+
+const DRESSINGS = new Map<string, THREE.BufferGeometry>();
+const dressingMat = (region: RegionId): THREE.Material =>
+  sharedMat(`door_dressing_${region}`, () => {
+    if (region === 'sewers') return new THREE.MeshStandardMaterial({ color: 0x4d6b35, roughness: 1, flatShading: true });
+    if (region === 'prison') return new THREE.MeshStandardMaterial({ color: 0x8a4a2a, roughness: 0.85, metalness: 0.3 });
+    if (region === 'caves') return new THREE.MeshStandardMaterial({ color: 0x8b7bf0, emissive: 0x5b45d8, emissiveIntensity: 0.55, roughness: 0.25, flatShading: true });
+    if (region === 'metropolis') return new THREE.MeshStandardMaterial({ color: 0xd8a93f, roughness: 0.35, metalness: 0.6, emissive: 0x6b4a10, emissiveIntensity: 0.25 });
+    return new THREE.MeshStandardMaterial({ color: 0xff7a2a, emissive: 0xff4a10, emissiveIntensity: 1.2, roughness: 0.6 });
+  });
+
 export interface DoorMesh {
   root: THREE.Group;
   /** Turn this about y: 0 shut, DOOR_SWING open. */
@@ -217,7 +261,7 @@ export interface DoorMesh {
 }
 
 /** A framed door at the origin, across the x axis. `stone` is the scene's own frame material, so it matches the walls. */
-export function createDoorMesh(kind: DoorKind, seed = 0, stone?: THREE.Material): DoorMesh {
+export function createDoorMesh(kind: DoorKind, seed = 0, stone?: THREE.Material, region?: RegionId): DoorMesh {
   const variant = ((Math.floor(seed) % DOOR_VARIANTS) + DOOR_VARIANTS) % DOOR_VARIANTS;
   const key = `${kind}${variant}`;
   let geos = BAKED.get(key);
@@ -232,6 +276,12 @@ export function createDoorMesh(kind: DoorKind, seed = 0, stone?: THREE.Material)
 
   const root = new THREE.Group();
   root.add(new THREE.Mesh(geos.frame, stone ?? sharedPbrMat('door_stone', 'stone', 0x8a8a86, { roughness: 0.92 })));
+  if (region) {
+    const dk = `${region}${variant}`;
+    let g = DRESSINGS.get(dk);
+    if (!g) DRESSINGS.set(dk, (g = bakeDressing(region, variant)));
+    root.add(new THREE.Mesh(g, dressingMat(region)));
+  }
   const hinge = new THREE.Group();
   hinge.position.x = DOOR_HINGE_X;
   hinge.add(new THREE.Mesh(geos.wood, timber), new THREE.Mesh(geos.iron, iron));
@@ -247,11 +297,12 @@ export function createDoorMesh(kind: DoorKind, seed = 0, stone?: THREE.Material)
 
 /**
  * The niche in a wall face: a stone surround with an arched head and a sill around a dark recess. One geometry with
- * vertex colours, for the scene's instanced mesh. Centred on the opening; the wall is behind it (-z).
+ * vertex colours, for the scene's instanced mesh. Centred on the opening. The scene sets it 2 cm into the wall, so the
+ * recess has to stand further out than that (z > 0.02) or bricks show through the arch.
  */
 export function createNicheGeometry(): THREE.BufferGeometry {
   const b = new Bake();
-  b.add(new THREE.BoxGeometry(0.32, 0.46, 0.03), [0, 0.01, -0.03]).tint(0, 0x14171a);
+  b.add(new THREE.BoxGeometry(0.32, 0.46, 0.03), [0, 0.01, 0.02]).tint(0, 0x14171a);
   let from = b.count;
   for (const s of [-1, 1]) {
     b.add(cutBox(0.075, 0.23, 0.115, 0.012), [s * 0.192, -0.125, 0]);
@@ -263,8 +314,8 @@ export function createNicheGeometry(): THREE.BufferGeometry {
   b.tint(from, 0x8d9296);
   // something left on the sill: a candle stub in its wax
   from = b.count;
-  b.add(new THREE.CylinderGeometry(0.022, 0.026, 0.11, 7), [0.06, -0.175, 0.02]);
-  b.add(new THREE.CylinderGeometry(0.03, 0.05, 0.018, 7), [0.06, -0.222, 0.02]);
+  b.add(new THREE.CylinderGeometry(0.022, 0.026, 0.11, 7), [0.06, -0.175, 0.07]);
+  b.add(new THREE.CylinderGeometry(0.03, 0.05, 0.018, 7), [0.06, -0.222, 0.06]);
   b.tint(from, 0xb9ad8c);
   const out = b.done();
   out.userData.shared = false; // the scene owns and frees this one

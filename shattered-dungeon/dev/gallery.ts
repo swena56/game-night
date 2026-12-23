@@ -72,6 +72,7 @@ if (set === 'heroes') {
     ['chest', () => M.createChestMesh(false)], ['chest open', () => M.createChestMesh(true)], ['mimic', () => M.createChestMesh(false, true)], ['mimic open', () => M.createChestMesh(true, true)],
     ['crate', () => C.createCrateMesh(3)], ['crate mimic', () => C.createCrateMesh(8, true)], ['pillar', () => C.createPillarMesh(2)], ['brazier', () => C.createBrazierMesh(1)],
     ...(['wood', 'locked', 'boss'] as const).flatMap((k) => ([['shut', 0], ['ajar', 0.32], ['open', 1]] as const).map(([n, f]): [string, () => THREE.Object3D] => [`door ${k} ${n}`, () => { const d = D.createDoorMesh(k, f * 5); d.hinge.rotation.y = f * D.DOOR_SWING; return d.root; }])),
+    ...(['sewers', 'prison', 'caves', 'metropolis', 'halls'] as const).map((r): [string, () => THREE.Object3D] => [`door ${r}`, () => D.createDoorMesh('wood', 1, undefined, r).root]),
     ['mirror', () => C.createMirrorMesh()], ['ledge', () => C.createLedgeMesh(5)], ['basin', () => C.createBasinMesh(4)], ['fungus', () => C.createFungusMesh(2)], ['puff-shroom', () => C.createPuffShroomMesh(6)],
     ['alchemy', M.createAlchemyPotMesh], ['barricade', M.createBarricadeMesh], ['bookshelf', M.createBookshelfMesh], ['bars', M.createIronBarsMesh],
     ['crystal', M.createCrystalMesh], ['statue', M.createStatueMesh], ['pylon', () => M.createPylonMesh(true)], ['pylon off', () => M.createPylonMesh(false)],

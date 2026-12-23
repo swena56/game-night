@@ -40,6 +40,21 @@ describe('door models', () => {
     });
   }
 
+  it('every region dresses its doorway in one more draw, clear of the leaf', () => {
+    for (const region of ['sewers', 'prison', 'caves', 'metropolis', 'halls'] as const) {
+      for (const kind of ['wood', 'locked', 'boss'] as const) {
+        const { root } = createDoorMesh(kind, 2, undefined, region);
+        expect(meshes(root).length).toBeLessThanOrEqual(5);
+        expect(tris(root)).toBeLessThanOrEqual(1800);
+        const g = (root.children[1] as THREE.Mesh).geometry;
+        g.computeBoundingBox();
+        expect(g.boundingBox!.min.y).toBeGreaterThanOrEqual(0);
+        expect(Math.max(g.boundingBox!.max.x, -g.boundingBox!.min.x)).toBeLessThan(0.6);
+        expect(g.userData.shared).toBe(true);
+      }
+    }
+  });
+
   it('faces point outwards with finite normals', () => {
     for (const g of [cutBox(1, 0.4, 0.2), cutBox(0.2, 0.2, 0.3, 0.02, 0.8), createNicheGeometry()]) {
       const n = g.attributes.normal.array;
@@ -57,5 +72,9 @@ describe('door models', () => {
     g.computeBoundingBox();
     expect(g.boundingBox!.max.x).toBeLessThan(0.3);
     expect(g.attributes.position.count / 3).toBeLessThan(700);
+    // the dark recess (the first box) stands clear of the wall face, 2 cm out from the niche's origin
+    let front = -1;
+    for (let i = 0; i < 36; i++) front = Math.max(front, g.attributes.position.getZ(i));
+    expect(front).toBeGreaterThan(0.03);
   });
 });
