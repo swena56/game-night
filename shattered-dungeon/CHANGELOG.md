@@ -20,6 +20,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 ### Changed
 - Deaths have weight: a stagger, a fall, a bounce and a beat lying still.
 - Ordinary foes from floor 11 on are tougher, to keep pace with what merchants sell (docs/balance-report.md).
+- The Thornwood Bow gains a little extra damage from level 13, to keep pace with those foes.
+- Player against player: the Thornstalker has 6 more health.
 - Runs saved in 1.0 can't be opened by older versions, which now say so instead of crashing. Older runs still open.
 - When nobody conquers the dungeon, nobody is named the winner.
 
@@ -27,6 +29,9 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Wand bolts, arrows and thrown weapons were removed the moment they were fired.
 - The aim line and Quick Throw ignored crates and pillars that stop a shot.
 - Flares gave no light.
+- Dying in a side branch named "Floor 1072", as did the floor badge, the run history and the room's scoreboard. A hero who died
+  there also left their bones on a floor nobody could reach.
+- Co-op: a follower could keep stepping out of a doorway to make way for a leader already on the stairs.
 - Storeroom barrels could be drawn without their wood.
 - A chasm island could strand a hero.
 
