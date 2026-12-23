@@ -265,6 +265,7 @@ function runAllyTurn(
     ally.allyTurnsLeft -= 1;
     if (ally.allyTurnsLeft <= 0) {
       ally.hp = 0;
+      floor.enemies = floor.enemies.filter((e) => e.id !== ally.id); // gone, not left on the floor (and in saves) at 0 HP
       events.emit({ type: 'explosion', x: ally.x, y: ally.y, radius: 1, color: '#a855f7' });
       events.emit({ type: 'death', actorId: ally.id, x: ally.x, y: ally.y, isHero: false, isBoss: false });
       cb.addLog(`${ally.name} dissipates in a wisp of violet smoke.`, 'info');

@@ -23,7 +23,7 @@ import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, isLit, lightSconce, computeTorchFOV, senseExit, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, isLit, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -603,6 +603,7 @@ export class CoopEngine {
       h.torchStance = h.torchStance ?? 'bright';
     }
     migrateFloorEnemyIds(saved.floors as unknown as Parameters<typeof migrateFloorEnemyIds>[0]);
+    for (const floor of Object.values(saved.floors)) unblockExplorer(floor);
     return new CoopEngine(saved.roomCode, saved.settings, [], saved);
   }
 

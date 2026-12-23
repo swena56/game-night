@@ -364,7 +364,7 @@ export function generateBranchFloor(
     const sx = r.x + Math.floor(r.w / 2);
     const sy = r.y + Math.floor(r.h / 2);
     const cell = floor.tiles[sy * floor.width + sx];
-    if (cell && isPassable(cell.type)) {
+    if (cell && isPassable(cell.type) && !floor.enemies.some((e) => e.x === sx && e.y === sy)) {
       const region = getRegionForDepth(effectiveDepth);
       const table = region === 'sewers' ? ['gnoll', 'crab'] : region === 'prison' ? ['skeleton', 'prison_guard'] : region === 'caves' ? ['brute', 'shaman'] : ['dwarf_ghoul', 'dwarf_warlock'];
       const elite = createEnemyFromTemplate(rng.pick(table) as EnemyKind, allocId(), sx, sy, difficulty);

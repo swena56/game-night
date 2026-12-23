@@ -9,6 +9,7 @@ import { ENCOUNTER_DEFS } from '../encounters';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
 import { chebyshev, computeFOV, hasLineOfSight, shadowcastTiles } from '../fov';
+import { findPath } from '../pathfinding';
 import type { SeededRNG } from '../rng';
 import { applyStatus, hasStatus } from '../status';
 import { TileType, type Chest, type DungeonFloor, type Enemy, type ExplorerData, type Hero, type Item, type SconceData } from '../types';
@@ -574,6 +575,35 @@ export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { 
     return { title: 'Ritual Altar', detail: `Light every sconce in this chamber to raise its offering (${sc.filter((q) => q.lit).length}/${sc.length} lit).` };
   }
   return null;
+}
+
+/**
+ * Old saves: floors made before the generator's check could leave the waiting explorer in the only way on, and with
+ * nothing to give them the floor beyond was cut off for good. Move them to the nearest open tile that clears the route.
+ */
+export function unblockExplorer(floor: DungeonFloor): boolean {
+  const ex = floor.explorer;
+  const { entrance, exit } = floor;
+  if (!ex || ex.state !== 'waiting' || !entrance || !exit) return false;
+  const open = () => findPath(floor, entrance.x, entrance.y, exit.x, exit.y, { avoidHazards: false }).length > 0;
+  if (open()) return false;
+  const from = { x: ex.x, y: ex.y };
+  const taken = new Set(
+    [entrance, exit, ...floor.enemies, ...floor.groundItems, ...floor.chests, ...floor.shopItems, ...(floor.shrines ?? [])].map((p) => p.y * floor.width + p.x)
+  );
+  const spots: { x: number; y: number }[] = [];
+  floor.tiles.forEach((t, i) => {
+    if (t.type === TileType.Floor && !taken.has(i)) spots.push({ x: i % floor.width, y: Math.floor(i / floor.width) });
+  });
+  spots.sort((a, b) => chebyshev(a.x, a.y, from.x, from.y) - chebyshev(b.x, b.y, from.x, from.y));
+  for (const spot of spots.slice(0, 80)) {
+    ex.x = spot.x;
+    ex.y = spot.y;
+    if (open() && findPath(floor, entrance.x, entrance.y, ex.x, ex.y, { avoidHazards: false }).length > 0) return true;
+  }
+  ex.x = from.x;
+  ex.y = from.y;
+  return false; // something else closes the way (a locked door, a sealed room): leave them be
 }
 
 /** The explorer occupying (x, y), if they are still waiting there. */

@@ -232,6 +232,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   // where the foe we were closing on was last seen: tall grass or a corner can hide it for a step, and turning back to
   // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
   let chase: { x: number; y: number; ttl: number } | null = null;
+  const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
     yield;
     if (eng.state.status !== 'playing') break;
@@ -282,7 +283,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     const keysBefore = keyCount();
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
     // a warded boss can't be hurt: fight what holds the ward up (its marked tiles are still read from `foes`)
-    const near = withoutWardedBoss(foes).sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
+    // a foe in sight across a chasm, with no way to it: after a few turns of waiting for it to come, get on with the floor
+    const near = withoutWardedBoss(foes).filter((e) => (noWay.get(e.id) ?? 0) < 12 || chebyshev(hero.x, hero.y, e.x, e.y) <= 1).sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
 
     // A separate experimental policy leaves the historical careful baseline intact. Douse only for an
     // immediately available surprise, then restore sight; darkness alone does not make an alerted foe unaware.
@@ -518,7 +520,10 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       } else {
         const path = eng.planPathTo(near.x, near.y);
         if (path.length > 0) eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
-        else eng.waitTurn();
+        else {
+          noWay.set(near.id, (noWay.get(near.id) ?? 0) + 1);
+          eng.waitTurn();
+        }
       }
       if (eng.state.turn === before) eng.waitTurn();
       continue;

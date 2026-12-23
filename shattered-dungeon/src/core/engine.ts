@@ -97,7 +97,7 @@ import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { recordFloorCounterplay } from './bossScripts';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, isLit, lightSconce, placeFlare, computeTorchFOV, senseExit, tickFlares, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, isLit, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { abyssalScaling, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
@@ -422,6 +422,7 @@ export class GameEngine {
   /** Restore a run; throws SaveLoadError when the save can't be used (see migrateSaveState). */
   static fromState(saved: GameState, opts: { preserveFov?: boolean } = {}): GameEngine {
     const state = migrateSaveState(saved);
+    for (const floor of Object.values(state.floors)) unblockExplorer(floor);
     return new GameEngine(state.config, state, opts);
   }
 

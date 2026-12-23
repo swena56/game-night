@@ -303,4 +303,51 @@ describe('both engines honour the stages', () => {
     hit(9999);
     expect(floor.enemies).not.toContain(boss);
   });
+
+  it('co-op: every boss is fought through both wards, broken or waited out, with a server restart in the middle', () => {
+    for (const kind of KINDS) {
+      let eng = new CoopEngine('CWD', { seed: `CWD-${kind}`, difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'Wards' }, [{ playerId: 'p1', name: 'Ann', heroClass: 'warrior' }]);
+      let n = 0;
+      const floor = generateFloor(DEPTH[kind], 4242, 'normal', () => `id${n++}`);
+      floor.enemies = floor.enemies.filter((e) => e.isBoss);
+      eng.state.floors[eng.state.currentDepth] = floor;
+      const hero = () => Object.values(eng.state.heroes)[0];
+      const boss = () => eng.getFloor().enemies.find((e) => e.isBoss)!;
+      Object.assign(hero(), { x: boss().x, y: boss().y - 3 });
+      boss().aiState = 'hunting';
+      boss().alerted = true;
+      const wait = () => {
+        const h = hero();
+        h.hp = h.maxHp = 99999;
+        h.statuses = [];
+        eng.handlePlayerCommand(h.id, { type: 'wait' });
+      };
+      const waitFor = (what: string, done: () => boolean, limit: number) => {
+        for (let i = 0; i < limit && !done(); i++) wait();
+        expect(done(), `${kind}: ${what}`).toBe(true);
+      };
+      const toLine = (stage: 2 | 3) => (boss().hp = Math.floor(boss().maxHp * stageLines()[stage - 2]));
+
+      toLine(2);
+      waitFor('ward II goes up', () => !!boss().stageWard, 6);
+      // the server restarts with the ward still up
+      const before = wardStatus(eng.getFloor(), boss());
+      eng = CoopEngine.fromState(JSON.parse(JSON.stringify(eng.exportState())));
+      expect(wardStatus(eng.getFloor(), boss()), kind).toEqual(before);
+      // ignored, it runs out on its own
+      waitFor('ward II runs out', () => !boss().stageWard, BOSS_STAGES[kind].turns + 4);
+      expect(boss().bossPhase, kind).toBe(2);
+
+      toLine(3);
+      waitFor('ward III goes up', () => !!boss().stageWard && boss().bossPhase === 3, 8);
+      const f = eng.getFloor();
+      f.enemies = f.enemies.filter((e) => e.wardFor !== boss().id);
+      for (const t of f.tiles) if (t.type === TileType.PylonActive) t.type = TileType.Floor;
+      waitFor('ward III breaks', () => !boss().stageWard, 3);
+
+      const b = boss();
+      (eng as unknown as { damageEnemy(e: Enemy, n: number, a: Hero, m: boolean): void }).damageEnemy(b, 99999, hero(), false);
+      expect(eng.getFloor().enemies, kind).not.toContain(b);
+    }
+  });
 });
