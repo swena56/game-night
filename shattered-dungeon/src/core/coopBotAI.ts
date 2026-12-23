@@ -745,6 +745,7 @@ function tryYieldDoorway(
         a.connected &&
         !a.dead &&
         !a.downed &&
+        !a.readyForStairs && // standing on the stairs, not waiting to pass: making way for them kept a follower in the doorway for ever
         chebyshev(hero.x, hero.y, a.x, a.y) <= (state.turnMode === 'combat' ? 3 : 4)
     )
     .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));

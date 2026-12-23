@@ -155,9 +155,13 @@ export function getHeroMoveDelay(hero: Hero): number {
  * Exact hit probability (%) for UI Combat Readability (#2582 item 9).
  * Matches resolveHeroAttack's Uniform(0, acc) >= Uniform(0, def) roll.
  */
-/** The Thornwood (spirit) bow's damage range at a hero level: endless arrows that never miss, so it scales gently. */
+/**
+ * The Thornwood (spirit) bow's damage range at a hero level: endless arrows that never miss, so it scales gently. From
+ * level 13 it grows faster, to keep pace with the tougher foes of floors 11 on (lateFoes.ts).
+ */
 export function spiritBowRange(level: number): { min: number; max: number } {
-  return { min: 2 + Math.floor(level / 3), max: 6 + Math.floor(level / 2) };
+  const late = Math.floor(Math.max(0, level - 12) * 0.5);
+  return { min: 2 + Math.floor(level / 3) + late, max: 6 + Math.floor(level / 2) + late };
 }
 
 /** The Ember Psalter's Guiding Light bolt at a hero level (it never misses and recharges, so it scales gently). */

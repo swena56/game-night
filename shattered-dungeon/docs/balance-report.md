@@ -1,5 +1,48 @@
 # Torchworn balance report (polish plan phase 6)
 
+## 2026-12-23: the 1.0 numbers
+
+Careful bot, Normal, full runs, 120 fresh seeds (prefix `FINAL`, not used for tuning): **33/120 = 28%**, target 15–35%.
+Every run ended. This was before the Huntress's bow was raised (below); with it the total comes to about 30%, worked out, not replayed.
+
+| Warrior | Mage | Rogue | Huntress | Duelist | Cleric | All |
+|---:|---:|---:|---:|---:|---:|---:|
+| 5/20 | 4/20 | 6/20 | 2/20 | 11/20 | 5/20 | 33/120 |
+
+One of the 87 deaths was on floors 1–2; 48 were on floors 21–24. Damage over time (burning, gas, bleeding, lava) made 17 of 87 (20%).
+Reproduce: `npx tsx scripts/balanceBand.ts --prefix FINAL`.
+
+**Why it needed tuning.** With the merchants, chests and services of the economy work, the bot won about 60%.
+
+**What changed.** `lateFoes.ts`: ordinary foes from floor 11 on have 1.4 times the health, and hit for 1.2 times (floors 11–15) or 1.4 times
+(floors 16–25) as much. The 1.4 replaces the old `LATE_FOE_DMG` of 1.15; it is not on top of it. Bosses, allies and matches are untouched.
+
+Sweeps, health / damage on floors 11, 16 and 21. Rows with different seeds can't be compared closely: one setting won 2 of 14 on one set and
+9 of the first 14 on another.
+
+| Setting | Seeds | Wins |
+|---|---|---:|
+| 1.3 / 1.2, 1.35, 1.3 | T1 | 14/36 |
+| 1.35 / 1.2, 1.4, 1.35 | T1 | 17/35 |
+| **1.4 / 1.2, 1.4, 1.4 (shipped)** | T2 | 18/60 |
+| 1.4 / 1.3, 1.5, 1.4 | T2 | 18/60 |
+
+Health or damage alone hardly moved the rate: the hero rests to full between fights.
+
+**Player against player.** Over 120 bot duels a class, the Thornstalker (huntress) won 18%. With 6 more health in PvP only it wins 34%. The duel test
+used 30 duels a class, which was too few, and blamed the Duelist; it now uses 80.
+
+**Bot fix.** It paced for ever outside a spore room that airs out when nobody is near (seed T2-12).
+
+**The Huntress.** 2/20 here and 3/40 on more fresh seeds: 5/60, under the 10% floor. The bow does 8–15 at level 18, set when late foes had
+less health. From level 13 it now gains one extra damage every second level: 9/40 on those same seeds (one extra a level gave 18/40, too much), and
+**10/42 = 24%** on fresh ones.
+
+**Spot checks.** Hard: 3/30, all ended (before the bow change). The nine known stuck-bot runs all end, P3C-19 included. Co-op parties
+(`coopSim.ts --depth 12 --seeds 2`, 4,000 ticks): none reached floor 12, most were on floors 7–9 when time ran out, 2 of 12 died. Two humans with
+two bots stood on floor 2 for the whole run on both seeds, and did so before this work too. On seed 1 a follower kept clearing a doorway for a
+leader already on the stairs: fixed. On seed 2 the two scripted humans each wait for the other to lead: the script's fault, left alone.
+
 ## 2026-12-20: why the Rogue fell to 1–2 wins in 20
 
 Careful bot, normal, seeds `BAL-normal-rogue-0…19`, on HEAD dfcdbcd: **2/20** wins. Five of the 18 deaths were to the

@@ -14,7 +14,7 @@ This section replaces the tables and boxes below where they differ.
 |---|---|
 | 2 wiring | Done, except a browser check of #85 ("Lead" on an absent teammate's party card): unit tests pass, the browser test hasn't reached that step yet |
 | 3 bosses and bugs | Done, in `main` |
-| 4 balance | **Not confirmed.** Draft numbers in `lateFoes.ts` won 30% of 60 fresh runs (mage 0/10, huntress 1/10). The 120-run check, prefix `FINAL`, was still playing when this was written |
+| 4 balance | Done: `lateFoes.ts`, the bow in `combat.ts`, results in `balance-report.md`. The 120-run band is its own step in the nightly |
 | 5 art | Groups 1–4 built; group 5 (projectiles) was already done with #2780. **Waiting for the owner to approve the look.** |
 | 6 release | Saves done (`SAVE_VERSION` 2, fixtures in `tests/fixtures/saves`). Gates, version and tag still to do |
 
@@ -30,13 +30,10 @@ Low graphics, seed PROFILE-1, before (`db7a224`) and after the art groups, `PROF
 
 ### Next steps, in order
 
-1. [ ] **Confirm the balance:** `npx tsx scripts/balanceBand.ts --prefix FINAL`, nothing else running. Pass: 15–35%, no run that never
-       ends, no class under 10%, floors 1–2 under 35% of deaths. If it misses, tune `lateFoes.ts` and use a **new** prefix. A class under 10% on
-       20 runs is only a hint: replay that class on fresh seeds before changing it
-2. [ ] Spot-check Hard (`scripts/simulate.ts --difficulty hard`), co-op (`scripts/coopSim.ts`) and `scripts/pvpMatrix.ts 12`
-3. [ ] Run `tests/balance_bot_stuck.test.ts`. P3C-19 failed before the bot fixes and hasn't been rerun; T2-12 is new
-4. [ ] Write the results into `balance-report.md`: the win table, the sweeps, and the Thornstalker's +6 PvP health
-       (18% → 34% of 120 duels in the matrix)
+1. [x] Balance confirmed: 28% of 120 fresh runs. The Huntress was under 10%, so the bow was raised: 24% of 42 fresh runs
+2. [x] Hard, co-op and PvP spot-checked
+3. [x] `tests/balance_bot_stuck.test.ts` passes, P3C-19 included
+4. [x] Results are in `balance-report.md`
 5. [ ] Full test suite: not run on this branch yet. Check that `enemy_moves` and `feedback_2579_2580` keep inside their time limits
 6. [ ] Browser scripts from 6A, one at a time on a quiet machine. `shattered_coop_browser.js` failed twice beside the simulations: once waiting for
        the drop-out (wait since raised to 90 s), once waiting for the refused-seat message. Rerun it before calling either one load
