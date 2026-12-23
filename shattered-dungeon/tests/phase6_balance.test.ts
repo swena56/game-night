@@ -22,7 +22,8 @@ describe('class balance in PvP', () => {
     const games: Record<string, number> = {};
     for (let i = 0; i < CLASSES.length; i++) {
       for (let j = i + 1; j < CLASSES.length; j++) {
-        for (const seed of ['BAL-0', 'BAL-1', 'BAL-2']) {
+        // 80 duels a class: three seeds (30 duels) swung a class's rate by 40 points
+        for (const seed of Array.from({ length: 8 }, (_, n) => `BAL-${n}`)) {
           for (const swap of [false, true]) {
             const pair = swap ? [CLASSES[j], CLASSES[i]] : [CLASSES[i], CLASSES[j]];
             const roster: CoopRosterEntry[] = pair.map((c, x) => ({ playerId: `p${x}`, name: c, heroClass: c, isBot: true }));

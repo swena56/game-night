@@ -206,6 +206,8 @@ export const PVP_GUARD_TURNS = 2;
 export const PVP_VANGUARD_HP = 6;
 /** Extra PvP health for the Mage: phase 7 matrix had it at ~20% duel wins (none of 8 against the rogue or the fencer). */
 export const PVP_MAGE_HP = 3;
+/** Extra PvP health for the Thornstalker: over 120 duels a class (1.0 audit) it won 18%, and none against the Vanguard. */
+export const PVP_HUNTRESS_HP = 6;
 /** Turns of immunity to paralysis/root after a rival's crowd control ends (no permanent lockdown). */
 export const PVP_CC_IMMUNITY = 4;
 
@@ -506,6 +508,10 @@ export class CoopEngine {
           }
           if (h.heroClass === 'mage') {
             h.maxHp += PVP_MAGE_HP;
+            h.hp = h.maxHp;
+          }
+          if (h.heroClass === 'huntress') {
+            h.maxHp += PVP_HUNTRESS_HP;
             h.hp = h.maxHp;
           }
         }
