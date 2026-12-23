@@ -1,6 +1,6 @@
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
-import { relicShieldBlocked, relicThorns, relicUnmovable } from './relics';
+import { relicThorns, relicUnmovable } from './relics';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -295,7 +295,7 @@ function runAllyTurn(
     const stance = ally.wardStance ?? hero.wardStance ?? 'flanker';
     const distToHero = chebyshev(ally.x, ally.y, hero.x, hero.y);
     if (stance === 'bodyguard') {
-      if (distToHero <= 3 && !relicShieldBlocked(hero)) {
+      if (distToHero <= 3) {
         const cap = hero.maxShield + 4;
         if (hero.shield < cap) hero.shield = Math.min(cap, hero.shield + 2);
       }

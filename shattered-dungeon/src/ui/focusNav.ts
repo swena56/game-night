@@ -168,38 +168,15 @@ export function handleModalKeyNav(el: HTMLElement, e: KeyboardEvent, onClose?: (
   return moveFocusGrid(el, dir);
 }
 
-/** #94: Move a targeting reticle one tile in `dir`, clamped to floor bounds. */
+/** #94: Move the aim marker one tile, clamped to the floor. */
 export function stepReticle(
   pos: { x: number; y: number },
-  dir: NavDirection,
+  dx: number,
+  dy: number,
   bounds: { width: number; height: number },
 ): { x: number; y: number } {
-  const dx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
-  const dy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
   return {
     x: Math.max(0, Math.min(bounds.width - 1, pos.x + dx)),
     y: Math.max(0, Math.min(bounds.height - 1, pos.y + dy)),
   };
-}
-
-export type GamepadNavAction = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'prevTab' | 'nextTab';
-
-/** #94: Standard gamepad navigation mapping (D-pad, Left Stick, A/B, LB/RB). */
-export function readGamepadNavAction(gp: Pick<Gamepad, 'axes' | 'buttons'>): GamepadNavAction | null {
-  const b = gp.buttons;
-  if (b[0]?.pressed) return 'confirm';
-  if (b[1]?.pressed) return 'back';
-  if (b[4]?.pressed) return 'prevTab';
-  if (b[5]?.pressed) return 'nextTab';
-  if (b[12]?.pressed) return 'up';
-  if (b[13]?.pressed) return 'down';
-  if (b[14]?.pressed) return 'left';
-  if (b[15]?.pressed) return 'right';
-  const ax = gp.axes[0] ?? 0;
-  const ay = gp.axes[1] ?? 0;
-  if (ay < -0.5) return 'up';
-  if (ay > 0.5) return 'down';
-  if (ax < -0.5) return 'left';
-  if (ax > 0.5) return 'right';
-  return null;
 }

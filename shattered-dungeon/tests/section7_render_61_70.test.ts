@@ -3,7 +3,6 @@ import { computeHitStopSec, planAttackPresentation } from '../src/render/combatP
 import { VisualImpactQueue } from '../src/render/visualImpactQueue';
 import { createFlightRibbonMesh, enchantTrailColor } from '../src/render/projectileFx';
 import { deathProfile, deathStyle } from '../src/render/combatAnim';
-import { computeTileWetness } from '../src/render/tileBlend';
 import { ambientMoteBudget } from '../src/render/particles';
 import { createHeroModel, deriveHeroGearFlags } from '../src/render/models';
 import { tileMark } from '../src/render/decals';
@@ -79,24 +78,6 @@ describe('Section 7 Render & Presentation (#61–#70)', () => {
       expect(deathProfile('shadow_stalker')).toEqual({ style: 'dissolve', particleKind: 'shadow_wisp' });
       expect(deathStyle('wraith')).toBe('dissolve');
       expect(deathStyle('gnoll')).toBe('topple');
-    });
-  });
-
-  describe('#64 Dynamic puddles & wet-surface sheen', () => {
-    it('increases wetness on tiles adjacent to water and during Cisterns drips', () => {
-      const WATER = 5;
-      const FLOOR = 1;
-      const tiles = Array.from({ length: 25 }, () => ({ type: FLOOR, visible: true }));
-      tiles[2 * 5 + 2] = { type: WATER, visible: true };
-      const prisonFloor = { width: 5, height: 5, region: 'prison', tiles };
-      const cisternsFloor = { width: 5, height: 5, region: 'sewers', tiles };
-
-      expect(computeTileWetness(prisonFloor, WATER, 2, 2)).toBe(0); // water itself
-      expect(computeTileWetness(prisonFloor, WATER, 2, 1)).toBeCloseTo(0.72); // 4-neighbor
-      expect(computeTileWetness(prisonFloor, WATER, 1, 1)).toBeCloseTo(0.36); // diagonal
-      expect(computeTileWetness(prisonFloor, WATER, 0, 0)).toBe(0); // dry far tile
-      expect(computeTileWetness(cisternsFloor, WATER, 0, 0)).toBeCloseTo(0.22); // Cisterns dampness
-      expect(computeTileWetness(cisternsFloor, WATER, 0, 0, 0.35)).toBeCloseTo(0.57); // Cisterns + drip
     });
   });
 

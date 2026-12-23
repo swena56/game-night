@@ -270,8 +270,8 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'elements',
     category: 'Combat',
     title: 'Elements & Terrain',
-    body: 'Lightning on a wet target runs through the whole pool and jolts everyone standing in it, you included. Flame touching a toxic cloud burns it off in one flash that hurts everyone inside. Frost over water freezes whoever is wading there in place for two turns. Water puts out burning, and frost puts out fire.',
-    keywords: ['element', 'water', 'lightning', 'shock', 'fire', 'gas', 'frost', 'ice', 'freeze', 'terrain'],
+    body: 'Lightning on a wet target runs through the whole pool and jolts everyone standing in it, you included. Flame touching a toxic cloud burns it off in one flash that hurts everyone inside. Frost over water freezes whoever is wading there in place for two turns. Water puts out burning, and frost puts out fire. Oil slows movement and goes up in a spreading blaze when fire or lava touches it. Fire or lava meeting water raises steam that blocks ranged sight. Heavy weapons and gale blasts shatter frozen or corroded foes for 35% more damage. Frost disarms fire and dart traps, fire sets off gas vents from range, and shocks short out mechanical traps.',
+    keywords: ['element', 'water', 'lightning', 'shock', 'fire', 'gas', 'frost', 'ice', 'freeze', 'terrain', 'oil', 'steam', 'trap', 'corrosion'],
   },
   {
     id: 'dark',

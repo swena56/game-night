@@ -1858,6 +1858,12 @@ export class DungeonRenderer {
     return best;
   }
 
+  /** Point the aim marker at a tile chosen with the keyboard or a gamepad. */
+  public showReticle(tile: { x: number; y: number }): void {
+    this.showHover(tile);
+    this.poke();
+  }
+
   private showHover(tile: { x: number; y: number } | null): void {
     this.hoverTile = tile;
     if (!tile) {

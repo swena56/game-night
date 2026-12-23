@@ -5,7 +5,7 @@ import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeO
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
-import { hasRelic, RELIC_BY_ID, relicKillHeal, relicPool, relicShieldBlocked, relicSpellDamageMult, rollPactOffer, rollRelicOffer, takeRelic } from './relics';
+import { hasRelic, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
@@ -113,7 +113,7 @@ import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGu
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
-import { cleaveRatio, computeHitChance, estimateThreat, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
+import { cleaveRatio, computeHitChance, estimateThreat, galeFletching, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
   frostBurst,
@@ -253,9 +253,7 @@ export class GameEngine {
     ];
 
     const asc = config.ascensionLevel ?? 0;
-    const mutators = config.mutators ?? [];
-    const glassMult = mutators.includes('glass_cannon') ? 0.75 : 1;
-    const startMaxHp = Math.max(8, Math.round(((asc >= 5 ? 18 : 20) + (classDef.bonusHp ?? 0)) * (config.heroic ? 0.75 : 1) * glassMult));
+    const startMaxHp = Math.max(8, Math.round(((asc >= 5 ? 18 : 20) + (classDef.bonusHp ?? 0)) * (config.heroic ? 0.75 : 1)));
     const hero: Hero = {
       id: 'hero',
       heroClass: classDef.id,
@@ -646,7 +644,6 @@ export class GameEngine {
     const ch = this.state.config.challenges ?? [];
     const asc = this.state.config.ascensionLevel ?? 0;
     // Endless Depths / Abyssal Descent (#2585 item 12, #50): scaling health, damage & accuracy per floor past 25
-    const mutators = this.state.config.mutators ?? [];
     if (floor.depth > 25) {
       const ab = abyssalScaling(floor.depth);
       for (const e of floor.enemies) {
@@ -655,22 +652,6 @@ export class GameEngine {
         e.attackSkill = Math.round(e.attackSkill * ab.hpMult);
         e.minDmg = Math.round(e.minDmg * ab.dmgMult);
         e.maxDmg = Math.round(e.maxDmg * ab.dmgMult);
-      }
-    }
-    if (mutators.includes('ember_surge')) {
-      for (const e of floor.enemies) {
-        e.maxHp = Math.round(e.maxHp * 1.2);
-        e.hp = e.maxHp;
-      }
-    }
-    if (mutators.includes('double_bounties') && floor.depth % 5 !== 0) {
-      const cand = floor.enemies.find((e) => !e.isBoss && !e.isElite && !e.isAlly);
-      if (cand) {
-        cand.isElite = true;
-        cand.name = `Elite ${cand.name}`;
-        cand.maxHp = Math.round(cand.maxHp * 1.35);
-        cand.hp = cand.maxHp;
-        cand.accentColor = '#facc15';
       }
     }
     for (const e of floor.enemies) {
@@ -3689,17 +3670,6 @@ export class GameEngine {
     return this.state.hero.wardStance ?? 'flanker';
   }
 
-  /** #44: Offer optional Pact Relics (e.g., at a Pact Altar or Boss milestone). */
-  public offerPactRelics(): string[] {
-    const offer = rollPactOffer(this.state.config.seed, this.state.currentDepth, this.state.hero.runRelics ?? []);
-    if (offer.length > 0) {
-      this.state.hero.relicOffer = offer;
-      this.addLog('🩸 A Pact Relic whisper rises from the dark — optional power at a steep price.', 'boss');
-      this.events.emit({ type: 'state_updated' });
-    }
-    return offer;
-  }
-
   /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
   private delveCtx(): DelveCtx {
     const floor = this.getFloor();
@@ -4051,6 +4021,15 @@ export class GameEngine {
       }
     }
 
+    // relics that touch bolts: read before the zap ends invisibility
+    const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
+    const boltRelic = {
+      mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind),
+      flat: isBow ? 0 : spendExcessShield(hero),
+      ambush: isTome && relicRadiantAmbush(hero, effectiveStance(hero)),
+    };
+    const boltPower = (n: number) => Math.round((n + boltRelic.flat) * boltRelic.mult);
+    if (boltKind === 'wand') relicZapCharge(hero, this.state.turn);
     removeStatus(hero.statuses, 'invisibility');
     propagateNoise(floor, hero.x, hero.y, 6, this.events);
 
@@ -4159,13 +4138,14 @@ export class GameEngine {
         if (isBow) {
           // endless and never-missing, so it scales gently (gameplay depth: the harness now fires it, and it was 70% wins)
           const { min, max } = spiritBowRange(hero.level);
-          dmg = this.rng.normalInt(min, max) + talentBonus;
+          dmg = boltPower(this.rng.normalInt(min, max) + talentBonus);
           if (hero.equipment.ring?.templateId === 'ring_sharpshooting') {
             dmg += 2 + hero.equipment.ring.level * 2;
           }
           if (activeSynergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) {
             dmg = Math.round(dmg * 1.4);
             wasCrit = true;
+            galeFletching(hero);
           }
           if (hero.subclass === 'sniper') {
             dmg = Math.round(dmg * 1.35);
@@ -4178,7 +4158,8 @@ export class GameEngine {
             dmg = Math.max(1, dmg - this.rng.int(0, targetEnemy.dr));
           }
         } else if (isTome) {
-          dmg = this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus;
+          dmg = boltPower(this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus);
+          if (boltRelic.ambush) applyStatus(targetEnemy.statuses, 'vulnerable', 2, 1, 'Vigilant Shroud');
           if (hero.subclass === 'priest') {
             dmg = Math.round(dmg * (/skeleton|ghoul|shade|succubus/i.test(targetEnemy.kind) ? 1.55 : 1.3));
             applyStatus(targetEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
@@ -4191,7 +4172,7 @@ export class GameEngine {
           }
         } else {
           const lvl = item.level;
-          dmg = this.rng.normalInt(3 + lvl * 2, 8 + lvl * 3) + talentBonus;
+          dmg = boltPower(this.rng.normalInt(3 + lvl * 2, 8 + lvl * 3) + talentBonus);
           if (activeSynergies.some((s) => s.id === 'arcane_conduit')) {
             dmg = Math.round(dmg * 1.2);
           }
@@ -4376,9 +4357,7 @@ export class GameEngine {
       ty
     );
     if (!ok) return false;
-    if (hasRelic(this.state.hero, 'arcane_duel')) {
-      this.state.hero.arcaneDuelTurns = 4;
-    }
+    relicArtUsed(this.state.hero);
     this.finishHeroAction(1);
     return true;
   }
@@ -5224,11 +5203,6 @@ export class GameEngine {
     // Emberwake Lantern (legendary): every kill feeds the torch, within a per-floor cap
     const wake = enemy.isAlly ? 0 : emberwakeOil(hero, floor.depth);
     if (wake > 0) addFuel(hero, wake);
-    // #44: Ashen Vow (pact_blood_lantern) restores 15 oil & +1 charge on kill
-    if (!enemy.isAlly && hasRelic(hero, 'pact_blood_lantern')) {
-      addFuel(hero, 15);
-      if (hero.weaponCharges < hero.maxWeaponCharges) hero.weaponCharges += 1;
-    }
     // #48: Weapon family mastery feat tracking
     if (!enemy.isAlly) {
       const fam = weaponFamily(hero.equipment.weapon);
@@ -5637,12 +5611,11 @@ export class GameEngine {
       return;
     }
     const hero = this.state.hero;
-    const goldReward = (this.state.config.mutators ?? []).includes('double_bounties') ? b.rewardGold * 2 : b.rewardGold;
-    this.gainGold(goldReward);
+    this.gainGold(b.rewardGold);
     const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
     this.addItemToInventory(item);
     this.state.bountiesDone = (this.state.bountiesDone ?? 0) + 1;
-    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${goldReward} gold and ${item.name}.`, 'loot');
+    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${b.rewardGold} gold and ${item.name}.`, 'loot');
     this.gainMerchantReputation('completing a floor bounty');
     this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: `Bounty: ${meta.name}` });
   }
@@ -5926,6 +5899,7 @@ export class GameEngine {
     }
 
     lanternSweep(floor, hero, (t, tone) => this.addLog(t, tone));
+    tickRelics(hero);
     syncShieldStatus(hero);
 
     // Vanguard Aegis Sigil shield recharge
@@ -5947,7 +5921,8 @@ export class GameEngine {
     for (const rItem of rechargeable) {
       settleArcaneSurge(hero, rItem);
       const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
-        (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25) * artifactWandRechargeMult(hero, rItem);
+        (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25) * artifactWandRechargeMult(hero, rItem) *
+        (benefitsFromArcaneSurge(rItem) ? relicWandRechargeMult(hero) : 1);
       if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
         rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
         const rate = artifactRechargeTurns(rItem.templateId) ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
@@ -6177,8 +6152,7 @@ export class GameEngine {
       hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);
     }
     const keenEye = hero.talents['keen_eye'] ?? 0;
-    const fogPenalty = (this.state.config.mutators ?? []).includes('endless_fog') ? 1 : 0;
-    const baseView = (this.hasChallenge('into_darkness') ? 4 : 8) - fogPenalty;
+    const baseView = this.hasChallenge('into_darkness') ? 4 : 8;
     // round 2: Vaelor's eclipse darkens the arena more than the darkness twist
     const floorDarkPenalty = this.getFloor().eclipse ? 4 : this.getFloor().modifier === 'darkness' ? 2 : 0;
     const lantern = hasLantern(hero) ? 1 : 0;

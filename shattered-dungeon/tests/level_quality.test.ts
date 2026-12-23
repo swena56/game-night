@@ -106,9 +106,9 @@ describe('level quality', () => {
     expect(floor.tiles[puzzle.gateY * floor.width + puzzle.gateX].type).toBe(TileType.VaultGate);
   });
 
-  it('generates solvable lever, sluice, block and bridge puzzles across regions and party sizes', () => {
+  it.each([1, 4])('generates solvable lever, sluice, block and bridge puzzles across regions for a party of %i', (party) => {
     const seen = new Set<string>();
-    for (const party of [1, 4]) for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 60; seed++) {
+    for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 60; seed++) {
       let id = 0;
       const floor = generateFloor(depth, hashSeed(`puzzle-quality-${depth}-${party}-${seed}`), difficulty, () => `q${id++}`, 25, false, party);
       for (const puzzle of floor.puzzles ?? []) {

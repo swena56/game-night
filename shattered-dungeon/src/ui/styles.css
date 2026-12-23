@@ -2403,6 +2403,10 @@ body.spd-pad-active .spd-tip-card :focus {
   font-size: var(--spd-fs-md);
 }
 
+.spd-combat-pill.urgent { color: #fca5a5; animation: spd-turn-urgent 1s ease-in-out infinite; }
+@keyframes spd-turn-urgent { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .spd-combat-pill.urgent { animation: none; } }
+
 .spd-combat-readiness {
   display: inline-flex;
   align-items: center;
@@ -2961,7 +2965,7 @@ body.spd-pad-active .spd-tip-card :focus {
   gap: var(--spd-sp-3);
   padding: 7px;
 }
-.spd-ping-row { display: flex; gap: var(--spd-sp-2); }
+.spd-ping-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spd-sp-2); }
 .spd-ping-btn { flex: 1; justify-content: center; font-size: var(--spd-fs-sm); padding: 3px 6px; gap: var(--spd-sp-2); min-height: 32px; }
 .spd-chat-log {
   max-height: 84px;
@@ -3423,7 +3427,7 @@ body.spd-pad-active .spd-tip-card :focus {
   .spd-inv-tools { flex-wrap: wrap; gap: 6px; }
   .spd-inv-tools .spd-inv-search { flex: 1 1 0; }
   .spd-mobile-tools-toggle { display: inline-flex; min-height: 36px; }
-  .spd-inv-tool-options { display: none; flex: 1 0 100%; padding: 8px; border: 1px solid #3f3830; border-radius: 8px; background: #171413; }
+  .spd-inv-tool-options { display: none; flex: 1 0 100%; box-sizing: border-box; padding: 8px; border: 1px solid #3f3830; border-radius: 8px; background: #171413; }
   .spd-inv-tool-options.spd-mobile-tools-open { display: flex; }
   .spd-inv-tool-options .spd-inv-sort { flex: 1 1 auto; }
   .spd-inv-tool-options .spd-inv-sort select { width: 100%; max-width: none; }

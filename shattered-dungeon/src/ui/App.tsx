@@ -8,7 +8,7 @@ import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TO
 import { isLit } from '../core/actions/delve';
 import { gateHint } from '../core/actions/vaults';
 import { facingInscription, inscriptionDef } from '../core/inscriptions';
-import { bossesFelledBy, nextUnlock, runEmbers } from '../core/hearth';
+import { bossesFelledBy, nextUnlock, runEmbers, TROPHY_DEFS } from '../core/hearth';
 import { hearthConfig, hearthPools } from './hearthUi';
 import { EDGE_BY_ID } from '../core/loot';
 import { relicSlots } from '../core/relics';
@@ -23,7 +23,7 @@ import { damageBreakdown, floorTimeline } from '../core/runStats';
 import { GoldCount } from './GoldCount';
 import { flyCoins, flyToBag } from './pickupFly';
 import { copySeed } from './copySeed';
-import { colorVisionCssVars, colorVisionFilterId, feColorMatrixValues } from './colorVision';
+import { colorVisionFilterId, feColorMatrixValues, statusColor } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
 import { captionFor, LookAround, ProblemReport, showCaption, SoundCaptions } from './AccessPanels';
 import { getActionUnavailableReason } from './accessibility';
@@ -32,7 +32,7 @@ import { isDebugHost } from './debugHost';
 import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } from './TestMapPanel';
 import { actionForKey, moveForKey } from './keymap';
 import { rejoinText } from './rejoinText';
-import { enterDialog, handleModalKeyNav, moveFocus, topDialog } from './focusNav';
+import { enterDialog, handleModalKeyNav, moveFocus, moveFocusGrid, stepReticle, topDialog } from './focusNav';
 import { computeTurnPreview, type TurnPreview } from './turnPreview';
 import { loadHudLayout, resolveCompactHud, resolveMobileDpad, saveHudLayout, toggleLogCollapsed, type HudLayoutPrefs } from './hudLayout';
 import { appendReplayFrame, captureReplayFrame, createReplayBundle, type ReplayFrame } from './replayViewer';
@@ -53,6 +53,7 @@ import type {
   PingKind,
   PlayerCommand,
 } from '../core/coopTypes';
+import { PING_INTENTS, VALID_PING_KINDS } from '../core/coopTypes';
 import { CoopClient, defaultCoopServerUrl } from '../net/coopClient';
 import { formatClientLine, formatServerLine, gameNightProbe, type ServerStatsLite } from './perfProbe';
 import { getTile } from '../core/fov';
@@ -99,6 +100,7 @@ import {
   recordClassWin,
   loadHearth,
   recordRunEmbers,
+  recordRunHonours,
   recordExpeditionCompletion,
   recordExpeditionProgress,
   shouldShowConventionalDepth,
@@ -115,7 +117,7 @@ import { ChapterCard, InscriptionReader, JournalToast } from './WorldUi';
 import { BOSS_INTRO_LINE } from '../core/worldLore';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
-import { allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
+import { getCombatTimerState, allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
 import { EliminatedBanner, MatchBar, MatchResults } from './MatchHud';
 
 /** Phase 6 Relic Rush: what the scene marks — relics this team knows lie on the ground here, and the gates. */
@@ -493,6 +495,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const ctxTipRef = useRef(ctxTip);
   ctxTipRef.current = ctxTip;
   const targetModeRef = useRef(targetMode);
+  /** Where keyboard/gamepad aiming points; null until the first direction press. */
+  const reticleRef = useRef<{ x: number; y: number } | null>(null);
+  const aimStepRef = useRef<(dx: number, dy: number) => boolean>(() => false);
+  const aimConfirmRef = useRef<() => boolean>(() => false);
   targetModeRef.current = targetMode;
   // Phase 3 tactical indicators: aiming shows eligible foes and, for throws and wands, where it lands and what it covers
   useEffect(() => {
@@ -753,6 +759,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             const embers = runEmbers({ deepest, bossesFelled: bossesFelledBy(deepest, pkt.state.settings.maxDepth, won), victory: won, omens: 0 });
             recordRunEmbers(embers);
             setRunEmbersEarned(embers);
+            recordRunHonours({
+              // one guardian per region, in the order of the trophies
+              bosses: TROPHY_DEFS.slice(0, bossesFelledBy(deepest, pkt.state.settings.maxDepth, won)).map((t) => t.bossKind),
+              memorial: won
+                ? {
+                    id: `${pkt.state.roomCode}-${pkt.state.settings.seed}`,
+                    date: new Date().toLocaleDateString('en-CA'), // the player's own day, YYYY-MM-DD
+                    heroName: meHero.playerName,
+                    heroClass: meHero.heroClass,
+                    subclass: meHero.subclass,
+                    level: meHero.level,
+                    deepest,
+                    turns: pkt.state.turnId,
+                    score: pkt.state.score,
+                    weaponName: meHero.equipment.weapon?.name,
+                    armorName: meHero.equipment.armor?.name,
+                    relics: [...(meHero.runRelics ?? [])],
+                  }
+                : undefined,
+            });
           }
           if (won) {
             audioRef.current?.playVictorySting();
@@ -952,8 +978,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       return;
     }
     const id = window.setInterval(() => {
-      const rem = Math.max(0, Math.ceil(((coopState.combatDeadline ?? 0) - Date.now()) / 1000));
-      setCountdownSec(rem);
+      setCountdownSec(getCombatTimerState(coopState).remainingSec);
     }, 250);
     return () => window.clearInterval(id);
   }, [coopState]);
@@ -1185,6 +1210,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         });
         recordRunEmbers(embers);
         setRunEmbersEarned(embers);
+        recordRunHonours({
+          bosses: found.bossesSlain,
+          mastery: engine.state.weaponMasteryKills,
+          memorial: won
+            ? {
+                id: `solo-${Date.now()}`,
+                date: new Date().toLocaleDateString('en-CA'), // the player's own day, YYYY-MM-DD
+                heroName: HERO_CLASS_DEFS[h.heroClass].name,
+                heroClass: h.heroClass,
+                subclass: h.subclass,
+                level: h.level,
+                deepest: h.deepestFloor,
+                turns: engine.state.turn,
+                score: engine.state.score,
+                weaponName: h.equipment.weapon ? engine.getDisplayName(h.equipment.weapon) : undefined,
+                armorName: h.equipment.armor ? engine.getDisplayName(h.equipment.armor) : undefined,
+                relics: [...(h.runRelics ?? [])],
+              }
+            : undefined,
+        });
       }
       if (!engine.state.config.bossRush && !side) {
         recordLifetimeRun({
@@ -1206,7 +1251,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           depth: h.deepestFloor,
           score: engine.state.score,
           heroClass: h.heroClass,
-          date: new Date().toISOString().slice(0, 10),
+          date: new Date().toLocaleDateString('en-CA'), // the player's own day, YYYY-MM-DD
         });
       }
       // Save Hero's Remains / Bones Cache on death (#2582 item 8) so the next run can recover one item
@@ -1831,6 +1876,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
     handleTileClickRef.current(targets[0].x, targets[0].y);
   };
+  // Keyboard and gamepad aiming (#94): directions move the marker, Enter / A confirms on it.
+  aimStepRef.current = (dx, dy) => {
+    const eng = engineRef.current;
+    if (!eng || (!targetMode && !pingMode && !orderMode)) return false;
+    const floor = eng.getFloor();
+    reticleRef.current = stepReticle(reticleRef.current ?? eng.state.hero, dx, dy, floor);
+    rendererRef.current?.showReticle(reticleRef.current);
+    return true;
+  };
+  aimConfirmRef.current = () => {
+    if (!targetMode && !pingMode && !orderMode) return false;
+    const at = reticleRef.current;
+    if (at) handleTileClickRef.current(at.x, at.y);
+    else flashToast('Move the marker onto a tile first.');
+    return true;
+  };
   handleTileClickRef.current = (tx: number, ty: number) => {
     const eng = engineRef.current;
     if (!eng || !readyRef.current || eng.state.status !== 'playing' || modal !== 'none') return;
@@ -2084,7 +2145,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Keyboard controls (WASD / Arrows / Numpad / Q&E rotate / Space wait / S search / I inventory / Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+      // typing goes to the field, but Escape still closes the window around it
+      if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
         return;
       }
       // Let focused controls handle their own keyboard activation without also taking a game turn.
@@ -2215,9 +2277,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       const step = moveForKey(e.key, binds);
 
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && aimConfirmRef.current()) {
+        e.preventDefault();
+        return;
+      }
       if (step) {
         e.preventDefault();
         if (stopAutoWalk()) return;
+        if (aimStepRef.current(step[0], step[1])) return;
         const [dx, dy] = step;
         dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
       } else if (action === 'wait') {
@@ -2408,6 +2475,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     prevHpRef.current = h.hp;
   }, [tick, prefs.reduceMotion]);
 
+  useEffect(() => {
+    reticleRef.current = null;
+  }, [targetMode, pingMode, orderMode]);
+
   // Windows: focus the top one when it opens, keep Tab inside it, hand focus back when it closes
   const windowOpen = modal !== 'none' || !!abandonAsk || !!ctxTip;
   useEffect(() => {
@@ -2431,6 +2502,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Gamepad: in play, stick/D-pad move, A stairs-or-wait, B search, X bag, Y auto-explore, LB/RB rotate,
   // Start pause, Back journal. In a window, D-pad/stick move focus, A presses, B/Start go back.
+  // While aiming, D-pad/stick move the marker, A confirms, B cancels.
   const [padActive, setPadActive] = useState(false);
   const padActiveRef = useRef(false);
   const startAutoWalkRef = useRef(startAutoWalk);
@@ -2455,7 +2527,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const pad = [...(navigator.getGamepads() ?? [])].find((p) => p && p.connected);
       if (!pad) return;
       const pressed = pad.buttons.map((b) => b.pressed);
-      const tapped = (i: number) => pressed[i] && !prev[i];
+      const before = prev;
+      const tapped = (i: number) => pressed[i] && !before[i];
       const ax = pad.axes[0] ?? 0;
       const ay = pad.axes[1] ?? 0;
       let dx = ax < -0.5 ? -1 : ax > 0.5 ? 1 : 0;
@@ -2478,7 +2551,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (inWindow && top) {
         if ((dx !== 0 || dy !== 0) && now - lastMove > 180) {
           lastMove = now;
-          moveFocus(top, dy < 0 || dx < 0 ? -1 : 1);
+          moveFocusGrid(top, dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right');
         }
         if (tapped(0)) {
           const a = document.activeElement as HTMLElement | null;
@@ -2498,8 +2571,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if ((dx !== 0 || dy !== 0) && now - lastMove > 190) {
         lastMove = now;
         if (stopAutoWalk()) return;
+        if (aimStepRef.current(dx, dy)) return;
         dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
       } else if (tapped(0)) {
+        if (aimConfirmRef.current()) return;
         stopAutoWalk();
         const onStairs = (() => {
           const c = getTile(eng.getFloor(), eng.state.hero.x, eng.state.hero.y);
@@ -2508,6 +2583,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (onStairs) dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
         else dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
       } else if (tapped(1)) {
+        if (targetModeRef.current) {
+          setTargetMode(null);
+          return;
+        }
         stopAutoWalk();
         dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
       } else if (tapped(2)) {
@@ -2970,7 +3049,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
-        ...(colorVisionCssVars(prefs.colorVision ?? 'off') as React.CSSProperties),
       }}
       data-session-ready={ready ? 'true' : 'false'}
     >
@@ -3174,11 +3252,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
 
-      {padActive && (windowOpen || tipOpenRef.current) && (
+      {padActive && (windowOpen || tipOpenRef.current || aiming) && (
         <div className="spd-pad-hints" aria-hidden="true">
-          <span><span className="spd-pad-glyph spd-pad-a">A</span>Select</span>
-          <span><span className="spd-pad-glyph spd-pad-b">B</span>Back</span>
-          <span>✥ Move</span>
+          <span><span className="spd-pad-glyph spd-pad-a">A</span>{aiming && !windowOpen ? 'Fire' : 'Select'}</span>
+          <span><span className="spd-pad-glyph spd-pad-b">B</span>{aiming && !windowOpen ? 'Cancel' : 'Back'}</span>
+          <span>✥ {aiming && !windowOpen ? 'Aim' : 'Move'}</span>
         </div>
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
@@ -3455,7 +3533,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           .map((p) => p.playerName);
         return (
           <div className="spd-target-banner spd-coop-combat-banner" data-testid="coop-combat-banner">
-            <span className="spd-combat-pill">
+            <span className={`spd-combat-pill${!myReady && getCombatTimerState(coopState).urgent ? ' urgent' : ''}`}>
               <UiIcon name="sword" size={14} /> Combat · R{coopState.turnId + 1}{countdownSec !== null ? ` · ${countdownSec}s` : ''}
             </span>
             <span className="spd-combat-readiness" title={`${readyCount} of ${eligiblePlayers.length} eligible party members ready`}>
@@ -3742,7 +3820,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       <span
                         key={st.kind}
                         className={`spd-status-pill spd-status-${st.kind}${part && fc.lethal ? ' spd-status-lethal' : ''}`}
-                        style={{ color: meta.color }}
+                        style={{ color: statusColor(prefs.colorVision ?? 'off', st.kind, meta.color) }}
                         title={explain}
                         role="button"
                         tabIndex={0}
@@ -4521,16 +4599,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   log, pings and the chat box open in a popover above the dock, so folded they take no row at all */}
               {coopState && (() => {
                 const unread = Math.max(0, coopChat.length - chatSeen);
-                const PING_META: Record<PingKind, { icon: string; label: string }> = {
-                  danger: { icon: '⚠️', label: 'Danger' },
-                  loot: { icon: '💰', label: 'Loot' },
-                  gather: { icon: '🚩', label: 'Gather' },
-                  help: { icon: '🆘', label: 'Help' },
-                  stack_here: { icon: '🎯', label: 'Stack here' },
-                  pull_back: { icon: '🛡️', label: 'Pull back' },
-                  need_oil: { icon: '🕯️', label: 'Need oil' },
-                  chest_trap: { icon: '📦', label: 'Chest / Trap' },
-                };
                 return (
                   <div className={`spd-comms${commsOpen ? ' open' : ''}`}>
                     <button
@@ -4571,12 +4639,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                           }
                         />
                         <div className="spd-ping-row">
-                          {(['danger', 'loot', 'gather', 'help'] as PingKind[]).map((pk) => (
+                          {VALID_PING_KINDS.map((pk) => (
                             <button
                               key={pk}
                               className={`spd-btn spd-ping-btn ${pingMode === pk ? 'spd-btn-accent' : ''}`}
-                              title={`Ping: ${PING_META[pk].label}`}
-                              aria-label={`Ping ${PING_META[pk].label}`}
+                              title={`Ping: ${PING_INTENTS[pk].label}`}
+                              aria-label={`Ping ${PING_INTENTS[pk].label}`}
                               aria-pressed={pingMode === pk}
                               onClick={() => {
                                 setPingMode(pingMode === pk ? null : pk);
@@ -4584,8 +4652,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                                 setCommsOpen(false);
                               }}
                             >
-                              <span aria-hidden="true">{PING_META[pk].icon}</span>
-                              <span className="spd-ping-label">{PING_META[pk].label}</span>
+                              <span aria-hidden="true">{PING_INTENTS[pk].icon}</span>
+                              <span className="spd-ping-label">{PING_INTENTS[pk].shortLabel}</span>
                             </button>
                           ))}
                         </div>

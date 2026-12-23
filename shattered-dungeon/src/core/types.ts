@@ -960,7 +960,6 @@ export interface Hero {
   tempoReadyAt?: number;
   emberHeartFloor?: number;
   /** #41: Cross-class relic synergy tracking. */
-  excessShieldSpellBonus?: number;
   arcaneDuelTurns?: number;
   arcaneDuelChargeAt?: number;
   /** #43: Mirror of Unmaking respec used once per expedition. */
@@ -1005,13 +1004,6 @@ export type ChallengeId =
   | 'iron_expedition'
   | 'forgotten';
 
-export type ChallengeMutatorId =
-  | 'glass_cannon'
-  | 'endless_fog'
-  | 'double_bounties'
-  | 'ember_surge'
-  | 'iron_gauntlet';
-
 export interface AbyssalContract {
   depth: number;
   kind: 'blood_tithe' | 'dark_pact' | 'iron_trial' | 'boss_echo';
@@ -1030,8 +1022,6 @@ export interface GameConfig {
   heroClass: HeroClass;
   maxDepth: number;
   challenges?: ChallengeId[];
-  /** #46: Daily/weekly curated mutators. */
-  mutators?: ChallengeMutatorId[];
   ascensionLevel?: number;
   /** Round 2 Hearth unlocks this run may draw on (relics, set pieces); empty for daily and shared-seed runs. */
   unlockedRelics?: string[];

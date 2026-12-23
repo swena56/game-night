@@ -400,16 +400,3 @@ export function igniteOil(floor: DungeonFloor, events?: EventBus): { x: number; 
   }
   return ignited;
 }
-
-/** One line each for the rules reference and tips. */
-export const ELEMENT_RULES: readonly { icon: string; title: string; text: string }[] = [
-  { icon: '⚡', title: 'Shock + water', text: 'Lightning on a wet target runs through the whole pool and hits everyone standing in it, you included.' },
-  { icon: '🔥', title: 'Fire + gas', text: 'Flame touching a toxic cloud burns it off in one flash: a burst of damage and fire for everyone inside.' },
-  { icon: '🛢️', title: 'Oil + fire', text: 'Oil slicks slow movement and ignite into a spreading 5-turn blaze when touched by fire or lava.' },
-  { icon: '❄️', title: 'Frost + water', text: 'Frost over water freezes whoever is wading there in place for two turns.' },
-  { icon: '💧', title: 'Water + fire', text: 'Stepping into water puts out burning; fire never spreads over water.' },
-  { icon: '♨️', title: 'Fire/lava + water', text: 'Fire or lava meeting water raises a 3-turn steam cloud that blocks ranged sight and grants evasion inside.' },
-  { icon: '🌫️', title: 'Frost + fire', text: 'A frost burst puts out flames and burning; fire on a chilled or frozen foe deals thermal shock.' },
-  { icon: '🔨', title: 'Impact + ice/corrosion', text: 'Heavy weapons and gale blasts shatter frozen or corroded foes for +35% damage.' },
-  { icon: '⚙️', title: 'Magic + traps', text: 'Frost disarms fire/dart traps, fire detonates vents at range, and shock/blast shorts out mechanical traps.' },
-];

@@ -7,7 +7,7 @@ import { TileType, type Enemy } from '../src/core/types';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { CoopRoomManager } from '../server/roomManager';
 import { canToggleSpectatorFog, cycleSpectateTarget, spectatorDamageBreakdown } from '../src/ui/coopSpectate';
-import { getCombatTimerState, getHeroReadinessRing } from '../src/ui/PartyCommand';
+import { getCombatTimerState } from '../src/ui/PartyCommand';
 
 function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettings {
   return {
@@ -288,9 +288,6 @@ describe('Section 9 Multiplayer & Co-op (#81–#90)', () => {
       } as any,
     };
 
-    expect(getHeroReadinessRing(state, 'p1')).toBe('locked');
-    expect(getHeroReadinessRing(state, 'p2')).toBe('pending');
-    expect(getHeroReadinessRing(state, 'p3')).toBe('recovering');
 
     const urgentTimer = getCombatTimerState(state, now);
     expect(urgentTimer.active).toBe(true);

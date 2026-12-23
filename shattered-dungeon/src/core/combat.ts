@@ -203,6 +203,14 @@ function chebyshevDist(a: { x: number; y: number }, b: { x: number; y: number })
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 }
 
+/** Gale Fletching: a ranged or surprise crit gives back a mantle charge and a burst of speed. */
+export function galeFletching(hero: Hero): void {
+  if (!hasRelic(hero, 'gale_fletching')) return;
+  const cloak = hero.inventory.find((it) => it.templateId === 'cloak_of_shadows');
+  if (cloak && (cloak.charges ?? 0) < (cloak.maxCharges ?? 0)) cloak.charges = (cloak.charges ?? 0) + 1;
+  applyStatus(hero.statuses, 'haste', 2, 1, 'Gale Fletching');
+}
+
 export function resolveHeroAttack(
   hero: Hero,
   enemy: Enemy,
@@ -347,8 +355,8 @@ export function resolveHeroAttack(
   const enemyDr = sundered ? 0 : Math.max(0, enemy.dr - pierce) + (shell ? Math.round(shell.power) : 0);
   if (sundered) raw = Math.round(raw * 1.2);
   const drRoll = enemyDr > 0 ? rng.int(shell ? Math.round(shell.power) : 0, enemyDr) : 0;
-  // round 2 & pact/synergy relics: Glass Lantern, Bloodied Crown, Opening Gambit, Crimson Pact, Glass Covenant, Vigilant Shroud
-  raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched, !opts.thrownItem));
+  // round 2 & synergy relics: Glass Lantern, Bloodied Crown, Opening Gambit, Vigilant Shroud
+  raw = Math.round(raw * relicDamageMult(hero, effectiveStance(hero), !enemy.touched));
   if (!opts.noGraze && !opts.pvp && hasRelic(hero, 'shadow_warden') && (effectiveStance(hero) === 'doused' || hasStatus(hero.statuses, 'invisibility')) && opts.surprise) {
     applyStatus(enemy.statuses, 'vulnerable', 2, 1, 'Vigilant Shroud');
   }
@@ -477,13 +485,7 @@ export function resolveHeroAttack(
   }
   if (starfall && !note) note = 'starfall';
   const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit || starfall;
-  if (!opts.noGraze && !opts.pvp && hasRelic(hero, 'gale_fletching') && (crit || opts.surprise)) {
-    const cloak = hero.inventory.find((it) => it.templateId === 'cloak_of_shadows');
-    if (cloak && (cloak.charges ?? 0) < (cloak.maxCharges ?? 0)) {
-      cloak.charges = (cloak.charges ?? 0) + 1;
-    }
-    applyStatus(hero.statuses, 'haste', 2, 1, 'Gale Fletching');
-  }
+  if (!opts.noGraze && !opts.pvp && (crit || opts.surprise)) galeFletching(hero);
   return {
     hit: true,
     surprise: opts.surprise,

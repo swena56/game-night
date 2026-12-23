@@ -1,7 +1,7 @@
 import { applyStatus, removeStatus } from '../status';
 import { breachWeakWall } from '../section4Features';
 import { edgeOptions, EDGE_LEVELS } from '../loot';
-import { relicHealMult, relicOverflowShield, relicPotionHealMult, relicShieldBlocked } from '../relics';
+import { relicHealMult, relicOverflowShield, relicPotionHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
 import { isPassable } from '../fov';
@@ -56,7 +56,7 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'drink', x: hero.x, y: hero.y, color: item.color });
   switch (item.templateId) {
     case 'potion_healing': {
-      // round 2 & pact relics: Cinder Heart, Blood Canticle, Crimson Pact, Thorned Vow
+      // round 2 & synergy relics: Cinder Heart, Blood Canticle, Thorned Vow
       const share = relicPotionHealMult(hero) * relicHealMult(hero) * artifactHealMult(hero) * (ctx.healMult ?? 1);
       const rawHeal = Math.round(hero.maxHp * share);
       const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, rawHeal));
@@ -107,10 +107,6 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
       ctx.log('Bitter frost chills everything nearby!', 'info');
       break;
     case 'potion_shielding': {
-      if (relicShieldBlocked(hero)) {
-        ctx.log('🏺 Hollow Vessel rejects the arcane barrier!', 'info');
-        break;
-      }
       const shield = 12 + hero.level * 3;
       hero.shield = Math.max(hero.shield, shield);
       ctx.log(`An arcane barrier absorbs up to ${shield} damage!`, 'positive');

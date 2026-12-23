@@ -144,26 +144,6 @@ export function startKit(base: readonly { tpl: string; qty?: number }[], heroCla
   return [...base.filter((e) => !k.drop.includes(e.tpl)), ...k.add];
 }
 
-/** #42: Unlock alternate loadouts automatically when Hearth milestones are met. */
-export function applyHearthMilestones(save: HearthSave, stats: { deepest: number; bossesFelled: number; victory?: boolean; heroClass?: HeroClass }): HearthSave {
-  const unlocked = new Set(save.unlocked);
-  if (stats.deepest >= 5) {
-    unlocked.add('kit_warrior');
-    unlocked.add('kit_rogue');
-    unlocked.add('kit_duelist');
-  }
-  if (stats.bossesFelled >= 1) {
-    unlocked.add('kit_mage');
-    unlocked.add('kit_huntress');
-    unlocked.add('kit_cleric');
-  }
-  if (stats.victory && stats.heroClass) {
-    unlocked.add(ALT_LOADOUTS[stats.heroClass].unlockId);
-  }
-  if (unlocked.size === save.unlocked.length) return save;
-  return { ...save, unlocked: [...unlocked] };
-}
-
 /** #47: Physical trophies for defeated bosses in the Hearth trophy room. */
 export interface TrophyDef {
   id: string;
@@ -176,7 +156,7 @@ export interface TrophyDef {
 
 export const TROPHY_DEFS: readonly TrophyDef[] = [
   { id: 'trophy_mire', bossKind: 'mire_sovereign', name: 'Crown of Silt', icon: '🟢', pedestal: 'Cistern Pedestal', lore: 'Dredged from the Mire Sovereign’s flooded throne.' },
-  { id: 'trophy_vex', bossKind: 'vex_phantom', name: 'Shattered Shackles', icon: '⛓️', pedestal: 'Gaol Pedestal', lore: 'Vex’s phantom chains, bound in cold iron.' },
+  { id: 'trophy_vex', bossKind: 'razor_phantom', name: 'Shattered Shackles', icon: '⛓️', pedestal: 'Gaol Pedestal', lore: 'Vex’s phantom chains, bound in cold iron.' },
   { id: 'trophy_colossus', bossKind: 'ironclad_colossus', name: 'Dynamo Core', icon: '💎', pedestal: 'Forge Pedestal', lore: 'A humming crystal heart pried from the Ironclad Colossus.' },
   { id: 'trophy_auric', bossKind: 'sovereign_auric', name: 'Gilded Signet', icon: '👑', pedestal: 'Court Pedestal', lore: 'Sovereign Auric’s heavy seal, still warm with ember-gold.' },
   { id: 'trophy_vaelor', bossKind: 'vaelor', name: 'Horn of the Eclipse', icon: '👁️', pedestal: 'Abyssal Pedestal', lore: 'A splinter of Vaelor’s crown, quenched in dawnlight.' },
@@ -199,7 +179,6 @@ export interface RunMemorial {
   weaponName?: string;
   armorName?: string;
   relics: string[];
-  mutators?: string[];
 }
 
 export const MAX_MEMORIALS = 20;
@@ -239,18 +218,11 @@ export function recordMemorial(save: HearthSave, memorial: RunMemorial): HearthS
   return { ...save, memorials: next };
 }
 
-/** #47: Read the Hearth trophy room state for UI/inspection. */
-export function hearthTrophyRoom(save: HearthSave | null | undefined): {
-  unlockedTrophies: TrophyDef[];
-  lockedTrophies: TrophyDef[];
-  memorials: RunMemorial[];
-} {
-  const owned = new Set(save?.trophies ?? []);
-  return {
-    unlockedTrophies: TROPHY_DEFS.filter((t) => owned.has(t.id)),
-    lockedTrophies: TROPHY_DEFS.filter((t) => !owned.has(t.id)),
-    memorials: [...(save?.memorials ?? [])],
-  };
+/** #48: add one run's feat kills to the lifetime counts. */
+export function recordMastery(save: HearthSave, kills: Record<string, number> | undefined): HearthSave {
+  const total = { ...(save.weaponMastery ?? {}) };
+  for (const [family, n] of Object.entries(kills ?? {})) if (n > 0) total[family] = (total[family] ?? 0) + n;
+  return { ...save, weaponMastery: total };
 }
 
 /** Omen payout: each challenge (Omen) taken adds this share to the run's embers. */

@@ -59,7 +59,7 @@ describe('embers', () => {
     expect(loadHearth().embers).toBe(35);
     expect(loadHearth().earned).toBe(35);
     localStorage.setItem('spd_hearth_v1', JSON.stringify({ embers: -5, unlocked: ['nope', 'boon_slinger', 7] }));
-    expect(loadHearth()).toEqual({ embers: 0, earned: 0, unlocked: ['boon_slinger'], altKits: [] });
+    expect(loadHearth()).toEqual({ embers: 0, earned: 0, unlocked: ['boon_slinger'], altKits: [], trophies: [], memorials: [], weaponMastery: {} });
     localStorage.setItem('spd_hearth_v1', '{broken');
     expect(loadHearth()).toEqual(emptyHearth());
   });

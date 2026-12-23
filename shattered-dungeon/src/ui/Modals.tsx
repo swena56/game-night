@@ -26,6 +26,7 @@ import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
 import { searchBestiary } from './bestiaryCodex';
+import { HearthHonours } from './HearthHonours';
 import { compareRuns, filterAndSortRuns, loadRunBuildSnapshots } from './runHistoryBrowser';
 import { ColorVisionPalettePreview, HudLayoutControls } from './Section10Panels';
 import type { HudLayoutPrefs } from './hudLayout';
@@ -87,7 +88,7 @@ import { groupKey, usefulnessScore, VERDICT_META, type ItemEvaluation, type Verd
 import { hasRarity, RARITIES, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import {
   AffixList,
-  AutoSalvagePanel,
+  AutoPickupPanel, AutoSalvagePanel,
   ComparisonTable,
   invMemory,
   rarityOf,
@@ -868,7 +869,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 aria-expanded={showFilters} aria-controls="spd-inv-more-filters" disabled={Boolean(upgradeMode)} onClick={() => setShowFilters(!showFilters)}>
                 Filters{quick !== 'none' || rarityFilter !== 'any' ? ' •' : ''} <span aria-hidden="true">{showFilters ? '▴' : '▾'}</span>
               </button>
-              <button className={`spd-btn spd-btn-icon ${hero.autoSalvage?.enabled ? 'active' : ''}`} aria-expanded={showRules} aria-label="Auto-salvage rules" title={`Auto-salvage: ${hero.autoSalvage?.enabled ? 'on' : 'off'}`} onClick={() => setShowRules(!showRules)}>♻</button>
+              <button className={`spd-btn spd-btn-icon ${hero.autoSalvage?.enabled ? 'active' : ''}`} aria-expanded={showRules} aria-label="Auto-salvage and pickup rules" title={`Pickup rules · auto-salvage: ${hero.autoSalvage?.enabled ? 'on' : 'off'}`} onClick={() => setShowRules(!showRules)}>♻</button>
               </div>
             </div>
             {showFilters && !upgradeMode && (
@@ -910,6 +911,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
               <AutoSalvagePanel
                 rules={hero.autoSalvage}
                 onChange={(next) => run({ type: 'auto_salvage', rules: next }, () => engine.setAutoSalvage(next))}
+              />
+            )}
+            {showRules && (
+              <AutoPickupPanel
+                rules={hero.autoPickup}
+                onChange={(next) => run({ type: 'auto_pickup', rules: next }, () => engine.setAutoPickup(next))}
               />
             )}
 
@@ -1838,7 +1845,7 @@ const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
         <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🔥 The Hearth</strong>
         <span style={{ color: '#fb923c', fontWeight: 700 }}>{save.embers} embers</span>
         <button className="spd-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="hearth-toggle">
-          {open ? 'Close' : 'Unlocks'}
+          {open ? 'Close' : 'Unlocks & trophies'}
         </button>
       </div>
       <div className="spd-hint-line">Runs earn embers. Unlocks add new options to find; they never make the hero stronger. Daily and typed-in seeds use the base pools.</div>
@@ -1874,6 +1881,7 @@ const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
           })}
         </div>
       )}
+      {open && <HearthHonours save={save} />}
     </div>
   );
 };

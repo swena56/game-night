@@ -1200,50 +1200,6 @@ export function createHeroModel(
   };
 }
 
-/** Rescue-quest prisoner (polish plan phase 4): a kneeling figure in iron shackles chained to a floor ring. */
-export function createPrisonerMesh(): THREE.Group {
-  const g = new THREE.Group();
-  const cloth = new THREE.MeshStandardMaterial({ color: 0x8b7d6b, roughness: 0.95 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xd6b08c, roughness: 0.8 });
-  const iron = new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.75, roughness: 0.45 });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.2, 4, 8), cloth);
-  torso.position.set(0, 0.3, 0);
-  torso.rotation.x = 0.35;
-  const head = new THREE.Mesh(new SmoothSphere(0.1, 10, 8), skin);
-  head.position.set(0, 0.52, 0.07);
-  const legs = new THREE.Mesh(new BevelBox(0.24, 0.1, 0.26), cloth);
-  legs.position.set(0, 0.07, -0.02);
-  const cuffL = new THREE.Mesh(new SmoothTorus(0.045, 0.014, 5, 10), iron);
-  cuffL.position.set(-0.08, 0.26, 0.14);
-  const cuffR = cuffL.clone();
-  cuffR.position.x = 0.08;
-  const post = new THREE.Mesh(new SmoothCylinder(0.03, 0.04, 0.5, 6), iron);
-  post.position.set(0.26, 0.25, -0.12);
-  const chain = new THREE.Mesh(new SmoothCylinder(0.012, 0.012, 0.32, 4), iron);
-  chain.position.set(0.17, 0.27, 0.02);
-  chain.rotation.z = 1.1;
-  g.add(torso, head, legs, cuffL, cuffR, post, chain);
-  return finishModel(g);
-}
-
-export function createSadGhostMesh(): THREE.Group {
-  const g = new THREE.Group();
-  const ghostMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    emissive: 0x94a3b8,
-    emissiveIntensity: 0.7,
-    transparent: true,
-    opacity: 0.65,
-    roughness: 0.2,
-  });
-  const shroud = new THREE.Mesh(new SmoothCone(0.26, 0.72, 8), ghostMat);
-  shroud.position.y = 0.46;
-  const head = new THREE.Mesh(new SmoothSphere(0.16, 10, 10), ghostMat);
-  head.position.y = 0.84;
-  g.add(shroud, head);
-  return finishModel(g);
-}
-
 /**
  * Stylized low-poly 3D enemy models tailored to each Sewer species + Mire Sovereign Boss.
  */

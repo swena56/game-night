@@ -14,18 +14,14 @@ import {
 } from '../src/ui/hudLayout';
 import {
   isTextEntryElement,
-  readGamepadNavAction,
   RETICLE_DIR_KEYS,
   stepReticle,
 } from '../src/ui/focusNav';
 import {
   COLOR_VISION_MODES,
-  colorVisionCssVars,
   contrastRatio,
   ELEMENT_PALETTES,
-  getAccessibleStatusStyle,
-  RARITY_PALETTES,
-  TELEGRAPH_PALETTES,
+  statusColor,
 } from '../src/ui/colorVision';
 import { searchBestiary, searchCodexAndRules } from '../src/ui/bestiaryCodex';
 import { RulesReference } from '../src/ui/RulesReference';
@@ -161,57 +157,41 @@ describe('Section 10 UI & Accessibility (#91, #93–#100)', () => {
     expect(html).toContain('Tap-to-Move');
   });
 
-  it('#94: supports keyboard reticle movement, text-entry guard, and standard gamepad navigation', () => {
+  it('#94: supports keyboard reticle movement, and text-entry guard', () => {
     expect(RETICLE_DIR_KEYS.w).toBe('up');
     expect(RETICLE_DIR_KEYS.ArrowRight).toBe('right');
-    expect(stepReticle({ x: 0, y: 0 }, 'left', { width: 10, height: 10 })).toEqual({ x: 0, y: 0 });
-    expect(stepReticle({ x: 4, y: 4 }, 'down', { width: 10, height: 10 })).toEqual({ x: 4, y: 5 });
+    expect(stepReticle({ x: 0, y: 0 }, -1, 0, { width: 10, height: 10 })).toEqual({ x: 0, y: 0 });
+    expect(stepReticle({ x: 4, y: 4 }, 0, 1, { width: 10, height: 10 })).toEqual({ x: 4, y: 5 });
 
     expect(isTextEntryElement(null)).toBe(false);
     expect(isTextEntryElement({ tagName: 'TEXTAREA' } as unknown as Element)).toBe(true);
     expect(isTextEntryElement({ tagName: 'INPUT', type: 'search' } as unknown as Element)).toBe(true);
     expect(isTextEntryElement({ tagName: 'INPUT', type: 'checkbox' } as unknown as Element)).toBe(false);
-
-    expect(
-      readGamepadNavAction({
-        axes: [0, 0],
-        buttons: [{ pressed: true }] as unknown as readonly GamepadButton[],
-      }),
-    ).toBe('confirm');
-    expect(
-      readGamepadNavAction({
-        axes: [-0.9, 0],
-        buttons: [] as unknown as readonly GamepadButton[],
-      }),
-    ).toBe('left');
   });
 
-  it('#95: provides colorblind-safe & high-contrast elemental, rarity, and telegraph palettes with distinct shapes', () => {
+  it('#95: provides colorblind-safe & high-contrast status colours with distinct shapes', () => {
     for (const { id } of COLOR_VISION_MODES) {
       const elems = Object.values(ELEMENT_PALETTES[id]);
-      const rarities = Object.values(RARITY_PALETTES[id]);
-      const telegraphs = Object.values(TELEGRAPH_PALETTES[id]);
 
       // Distinct shapes within each category
       expect(new Set(elems.map((e) => e.shape)).size).toBe(elems.length);
-      expect(new Set(rarities.map((r) => r.shape)).size).toBe(rarities.length);
-      expect(new Set(telegraphs.map((t) => t.shape)).size).toBe(telegraphs.length);
 
       // High contrast (>= 4.5:1) against their badge background
-      for (const entry of [...elems, ...rarities, ...telegraphs]) {
+      for (const entry of elems) {
         expect(contrastRatio(entry.color, entry.bg)).toBeGreaterThanOrEqual(4.5);
       }
     }
 
-    const vars = colorVisionCssVars('deuteranopia');
-    expect(vars['--spd-elem-fire']).toBeDefined();
-    expect(getAccessibleStatusStyle('tritanopia', 'telegraph', 'melee').shape).toBe('✕');
+    // the status pills in the HUD use the palette, and only when a setting is on
+    expect(statusColor('deuteranopia', 'burning', '#f97316')).toBe(ELEMENT_PALETTES.deuteranopia.fire.color);
+    expect(statusColor('off', 'burning', '#f97316')).toBe('#f97316');
+    expect(statusColor('deuteranopia', 'haste', '#facc15')).toBe('#facc15');
 
     const html = renderToStaticMarkup(
       React.createElement(ColorVisionPalettePreview, { mode: 'deuteranopia' }),
     );
     expect(html).toContain('Deuteranopia');
-    expect(html).toContain('Melee threat');
+    expect(html).toContain('Poison');
   });
 
   it('#96: provides searchable Bestiary & mid-run Mechanics Codex with resistances and weaknesses', () => {

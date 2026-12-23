@@ -1,6 +1,7 @@
 import type { FloorRoute } from '../core/runModes';
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
-import { ALT_KITS, cleanUnlockList, emptyHearth, UNLOCK_BY_ID, type HearthSave } from '../core/hearth';
+import { ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
+import { WEAPON_MASTERY_DEFS } from '../core/loot';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
 import type { GameState, HeroClass, Item, RegionId } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
@@ -767,6 +768,15 @@ export function loadHearth(): HearthSave {
       earned: Math.max(0, Math.floor(Number(v.earned) || 0)),
       unlocked: cleanUnlockList(v.unlocked, (id) => UNLOCK_BY_ID.has(id)),
       altKits: cleanUnlockList(v.altKits, (id) => id in ALT_KITS),
+      trophies: cleanUnlockList(v.trophies, (id) => TROPHY_DEFS.some((t) => t.id === id)),
+      memorials: (Array.isArray(v.memorials) ? v.memorials : [])
+        .filter((m: Partial<RunMemorial> | null) => m && typeof m.id === 'string' && typeof m.heroName === 'string' && Number.isFinite(m.score) && Number.isFinite(m.turns))
+        .slice(0, MAX_MEMORIALS),
+      weaponMastery: Object.fromEntries(
+        Object.entries((v.weaponMastery ?? {}) as Record<string, unknown>)
+          .filter(([family, n]) => family in WEAPON_MASTERY_DEFS && Number(n) > 0)
+          .map(([family, n]) => [family, Math.floor(Number(n))])
+      ),
     };
   } catch {
     return emptyHearth();
@@ -785,6 +795,15 @@ export function saveHearth(save: HearthSave): void {
 export function recordRunEmbers(embers: number): HearthSave {
   const cur = loadHearth();
   const next = { ...cur, embers: cur.embers + Math.max(0, embers), earned: cur.earned + Math.max(0, embers) };
+  saveHearth(next);
+  return next;
+}
+
+/** Hang up what a finished run earned besides embers: boss trophies, feat kills and, for a win, its plaque. */
+export function recordRunHonours(run: { bosses: readonly string[]; mastery?: Record<string, number>; memorial?: RunMemorial }): HearthSave {
+  let next = recordMastery(loadHearth(), run.mastery);
+  for (const boss of run.bosses) next = recordTrophy(next, boss);
+  if (run.memorial) next = recordMemorial(recordTrophy(next, 'trophy_ascender'), run.memorial);
   saveHearth(next);
   return next;
 }

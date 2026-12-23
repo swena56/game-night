@@ -4,8 +4,8 @@ import { noticeInscription, readInscription } from './inscriptions';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
-import { botRelicPick, RELIC_BY_ID, relicKillHeal, relicPool, rollRelicOffer, takeRelic } from './relics';
-import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoSalvage, setMark } from './inventoryRules';
+import { botRelicPick, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
+import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
 import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
 import { merchantIntro, merchantOf } from './merchantStock';
@@ -105,7 +105,7 @@ import {
 } from './content';
 import { describeForks, descentPreviews, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
-import { getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
+import { galeFletching, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
@@ -1609,6 +1609,7 @@ export class CoopEngine {
       command.type === 'salvage_items' ||
       command.type === 'item_mark' ||
       command.type === 'auto_salvage' ||
+      command.type === 'auto_pickup' ||
       command.type === 'swap_ground' ||
       command.type === 'pickup_ground' ||
       command.type === 'quest_npc' ||
@@ -2431,6 +2432,10 @@ export class CoopEngine {
       hero.autoSalvage = sanitizeAutoSalvage(cmd.rules);
       return true;
     }
+    if (cmd.type === 'auto_pickup') {
+      hero.autoPickup = sanitizeAutoPickup(cmd.rules);
+      return true;
+    }
     if (cmd.type === 'swap_ground') {
       const res = swapWithGround(hero, this.getFloor(), String(cmd.groundItemId), String(cmd.dropItemId), cmd.mode === 'salvage' ? 'salvage' : 'drop');
       if (!res.ok) {
@@ -3142,6 +3147,7 @@ export class CoopEngine {
         if (!ok) {
           return 0;
         }
+        relicArtUsed(hero);
         return 1;
       }
 
@@ -3528,6 +3534,15 @@ export class CoopEngine {
             hero.shield = Math.max(hero.shield, ownTalent(hero, 'mage', 'iron_will') * 4);
           }
         }
+        // relics that touch bolts: read before the zap ends invisibility
+        const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
+        const boltRelic = {
+          mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind),
+          flat: isBow ? 0 : spendExcessShield(hero),
+          ambush: isTome && relicRadiantAmbush(hero, effectiveStance(hero)),
+        };
+        const boltPower = (n: number) => Math.round((n + boltRelic.flat) * boltRelic.mult);
+        if (boltKind === 'wand') relicZapCharge(hero, Math.floor(this.state.time));
         removeStatus(hero.statuses, 'invisibility');
         const coopProjStyle: Extract<SimEvent, { type: 'projectile' }>['style'] =
           effectKind === 'wand_fireblast'
@@ -3619,9 +3634,9 @@ export class CoopEngine {
           let dmg: number;
           if (isBow) {
             const bow = spiritBowRange(hero.level);
-            dmg = this.rng.normalInt(bow.min, bow.max) + talentBonus;
+            dmg = boltPower(this.rng.normalInt(bow.min, bow.max) + talentBonus);
             if (hero.equipment.ring?.templateId === 'ring_sharpshooting') dmg += 2 + hero.equipment.ring.level * 2;
-            if (synergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) { dmg = Math.round(dmg * 1.4); wasCrit = true; }
+            if (synergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) { dmg = Math.round(dmg * 1.4); wasCrit = true; galeFletching(hero); }
             if (hero.subclass === 'sniper' && this.state.match) {
               // PvP keeps the pre-phase-4 sniper (armour-piercing, no deadeye mark)
               dmg = Math.round(dmg * 1.35);
@@ -3634,7 +3649,8 @@ export class CoopEngine {
               if (tEnemy.hp > 0) applyStatus(tEnemy.statuses, 'vulnerable', 2, 1, 'deadeye');
             } else dmg = Math.max(1, dmg - this.rng.int(0, tEnemy.dr));
           } else if (isTome) {
-            dmg = this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus;
+            dmg = boltPower(this.rng.normalInt(psalterRange(hero.level).min, psalterRange(hero.level).max) + talentBonus);
+            if (boltRelic.ambush) applyStatus(tEnemy.statuses, 'vulnerable', 2, 1, 'Vigilant Shroud');
             if (hero.subclass === 'priest') {
               dmg = Math.round(dmg * (/skeleton|ghoul|shade|succubus/i.test(tEnemy.kind) ? 1.55 : 1.3));
               applyStatus(tEnemy.statuses, 'vulnerable', 6, 1, 'guiding light');
@@ -3646,7 +3662,7 @@ export class CoopEngine {
               }
             }
           } else {
-            dmg = this.rng.normalInt(3 + item.level * 2, 8 + item.level * 3) + talentBonus;
+            dmg = boltPower(this.rng.normalInt(3 + item.level * 2, 8 + item.level * 3) + talentBonus);
             if (synergies.some((s) => s.id === 'arcane_conduit')) dmg = Math.round(dmg * 1.2);
             const standingWater = getTile(floor, tEnemy.x, tEnemy.y)?.type === TileType.Water;
             if (effectKind === 'wand_fireblast') {
@@ -3774,6 +3790,7 @@ export class CoopEngine {
         if (!useWeaponArt(this.artCtx(hero), cmd.tx, cmd.ty)) {
           return 0;
         }
+        relicArtUsed(hero);
         return 1;
       }
 
@@ -5826,6 +5843,7 @@ export class CoopEngine {
         }
       }
 
+      tickRelics(h);
       // Vanguard Aegis Sigil shield recharge
       if (h.equipment.armor?.hasSeal && h.shield < h.maxShield) {
         h.shieldRegenAccum += hungerRechargeMult(h);
@@ -5846,7 +5864,8 @@ export class CoopEngine {
       for (const rItem of rechargeable) {
         settleArcaneSurge(h, rItem);
         const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
-          (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25) * artifactWandRechargeMult(h, rItem);
+          (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25) * artifactWandRechargeMult(h, rItem) *
+          (benefitsFromArcaneSurge(rItem) ? relicWandRechargeMult(h) : 1);
         if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
           rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
           const rate = artifactRechargeTurns(rItem.templateId) ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);

@@ -3,8 +3,6 @@ import type { HeroClass } from '../core/types';
 import {
   COLOR_VISION_MODES,
   ELEMENT_PALETTES,
-  RARITY_PALETTES,
-  TELEGRAPH_PALETTES,
   type ColorVision,
 } from './colorVision';
 import {
@@ -78,29 +76,17 @@ export const HudLayoutControls: React.FC<{
   </div>
 );
 
-/** #95: Live preview of elemental, rarity, and telegraph colors + distinct icon shapes. */
+/** #95: Live preview of the elemental status colours and shapes. */
 export const ColorVisionPalettePreview: React.FC<{ mode: ColorVision }> = ({ mode }) => {
   const elems = Object.values(ELEMENT_PALETTES[mode]);
-  const rarities = Object.values(RARITY_PALETTES[mode]);
-  const telegraphs = Object.values(TELEGRAPH_PALETTES[mode]);
   const label = COLOR_VISION_MODES.find((m) => m.id === mode)?.label ?? 'Off';
   return (
     <div className="spd-inspect-box" data-testid="cvd-palette-preview" aria-label={`Palette preview for ${label}`}>
-      <div className="spd-hint-line">High-contrast status &amp; shape cues ({label})</div>
+      <div className="spd-hint-line">Status colours ({label})</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
         {elems.map((e) => (
           <span key={e.label} className="spd-cvd-chip" style={{ color: e.color, background: e.bg, borderColor: e.color }}>
             <span aria-hidden="true">{e.shape}</span> {e.label}
-          </span>
-        ))}
-        {telegraphs.map((t) => (
-          <span key={t.label} className="spd-cvd-chip" style={{ color: t.color, background: t.bg, borderColor: t.color }}>
-            <span aria-hidden="true">{t.shape}</span> {t.label}
-          </span>
-        ))}
-        {rarities.map((r) => (
-          <span key={r.label} className="spd-cvd-chip" style={{ color: r.color, background: r.bg, borderColor: r.color }}>
-            <span aria-hidden="true">{r.shape}</span> {r.label}
           </span>
         ))}
       </div>
