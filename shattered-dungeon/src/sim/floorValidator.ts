@@ -12,10 +12,10 @@ import { generateFloor, isBossDepth, lastFloorGen, validateFloor } from '../core
 import { isPassable } from '../core/fov';
 import { getRegionForDepth } from '../core/content';
 import { hashSeed } from '../core/rng';
-import { TileType, type DungeonFloor, type RegionId } from '../core/types';
+import { TileType, type DungeonFloor, type Item, type RegionId } from '../core/types';
 
 /** Bump when generation changes in a way that makes old failing-seed records meaningless. */
-export const GENERATOR_VERSION = '2026-12-23.1';
+export const GENERATOR_VERSION = '2026-12-23.3';
 
 export interface FloorIssue {
   /** `warn:` prefixed rules are reported but do not fail a floor. */
@@ -39,7 +39,22 @@ export interface FloorReport extends FloorCase {
   fallback: boolean;
   issues: FloorIssue[];
   warnings: FloorIssue[];
+  /** What the floor offers before a foe drops anything. */
+  supplies: Supplies;
   ms: number;
+}
+
+export interface Supplies { food: number; oil: number; healing: number; gear: number; gold: number; chests: number; foes: number; merchant: number; flames: number; secrets: number }
+
+export function suppliesOf(floor: DungeonFloor): Supplies {
+  const items = [...floor.groundItems.map((g) => g.item), ...floor.chests.filter((c) => !c.isMimic).flatMap((c) => c.items)];
+  const count = (f: (i: Item) => boolean) => items.filter(f).reduce((a, i) => a + (i.quantity ?? 1), 0);
+  return {
+    food: count((i) => i.category === 'food' && !i.templateId.startsWith('oil_flask')), oil: count((i) => i.templateId.startsWith('oil_flask')),
+    healing: count((i) => i.templateId === 'potion_healing'), gear: count((i) => i.category === 'weapon' || i.category === 'armor' || i.category === 'ring'), gold: count((i) => i.category === 'gold'),
+    chests: floor.chests.length, foes: floor.enemies.length, merchant: floor.shopItems.length ? 1 : 0, flames: floor.torches.length + (floor.sconces?.length ?? 0),
+    secrets: floor.tiles.filter((t) => t.type === TileType.DoorSecret).length + (floor.chamber ? 1 : 0),
+  };
 }
 
 const DIRS4 = [
@@ -77,6 +92,42 @@ function reach(floor: DungeonFloor, sx: number, sy: number, openDoors: boolean, 
     }
   }
   return seen;
+}
+
+/**
+ * Play the locks: walk what is open, pick up the iron keys on the way, spend one per door, and go on until nothing more
+ * opens. A puzzle's gate opens once its lever can be walked up to (a puzzle without one counts as solvable). Returns the
+ * ground covered and the doors that stay shut. Secret doors count as found.
+ */
+export function openInOrder(floor: DungeonFloor): { seen: Uint8Array; shut: { x: number; y: number }[]; keysLeft: number } {
+  const { width: w, tiles } = floor;
+  const doors = tiles.flatMap((t, i) => (t.type === TileType.DoorLocked ? [i] : []));
+  const opened = new Set<number>();
+  const freed = new Set<number>(); // puzzle gates, which cost no key
+  const sweep = () => {
+    for (const i of [...opened, ...freed]) tiles[i].type = TileType.DoorOpen;
+    const secret = tiles.flatMap((t, i) => (t.type === TileType.DoorSecret ? [i] : []));
+    for (const i of secret) tiles[i].type = TileType.DoorOpen;
+    const seen = reach(floor, floor.entrance.x, floor.entrance.y, false);
+    for (const i of secret) tiles[i].type = TileType.DoorSecret;
+    for (const i of opened) tiles[i].type = TileType.DoorLocked;
+    for (const i of freed) tiles[i].type = TileType.VaultGate;
+    return seen;
+  };
+  const beside = (seen: Uint8Array, i: number) => DIRS4.map(([dx, dy]) => i + dy * w + dx).filter((n) => seen[n]);
+  for (;;) {
+    const seen = sweep();
+    const near = (x: number, y: number) => [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => seen[(y + dy) * w + x + dx]));
+    const gate = (floor.puzzles ?? []).find((p) => p.gateX !== undefined && p.gateY !== undefined && tiles[p.gateY * w + p.gateX]?.type === TileType.VaultGate
+      && !opened.has(p.gateY * w + p.gateX) && !freed.has(p.gateY * w + p.gateX) && (p.leverX === undefined || p.leverY === undefined || near(p.leverX, p.leverY)));
+    if (gate) { freed.add(gate.gateY! * w + gate.gateX!); continue; }
+    const keys = floor.groundItems.filter((g) => g.item.templateId === 'iron_key' && (g.item.keyDepth ?? floor.depth) === floor.depth && seen[g.y * w + g.x])
+      .reduce((a, g) => a + (g.item.quantity ?? 1), 0) - opened.size;
+    // a second door into a room already open needs no key of its own
+    const useful = doors.filter((i) => !opened.has(i) && beside(seen, i).length > 0 && DIRS4.some(([dx, dy]) => { const n = i + dy * w + dx; return tiles[n] && isPassable(tiles[n].type, false) && !seen[n]; }));
+    if (!useful.length || keys <= 0) return { seen, shut: (useful.length ? useful : doors.filter((i) => !opened.has(i) && !beside(seen, i).length)).map((i) => ({ x: i % w, y: (i / w) | 0 })), keysLeft: keys };
+    opened.add(useful[0]);
+  }
 }
 
 const OPTIONAL_ROOMS = new Set(['barricade_vault', 'chasm_vault', 'cursed_vault', 'timed_arena', 'elite_sanctum', 'puzzle_vault', 'treasure']);
@@ -179,6 +230,45 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
     if (v.cells?.some((c) => at(c.x, c.y)?.type !== TileType.Wall)) add('veiled_rock', `the room behind ${v.x},${v.y} is not solid rock`);
   }
 
+  // a wall lamp is lit and put out from the tile before it: cover standing there makes it, and a quest for it, impossible
+  for (const l of floor.sconces ?? []) {
+    const front = at(l.fx, l.fy)?.type;
+    if (front === undefined || !isPassable(front, false)) add('lamp_front', `the tile before the lamp at ${l.x},${l.y} is filled (${front === undefined ? 'off the map' : TileType[front]})`);
+  }
+
+  // locks, in the order a hero meets them: a key for every room behind one, and none of those keys behind its own door
+  const locks = openInOrder(floor);
+  if (locks.shut.length) add('key_order', `locked door at ${locks.shut.map((d) => `${d.x},${d.y}`).join(' and ')} can never be opened with the keys on this floor`);
+  for (const t of floor.treasuries ?? []) {
+    if (t.opened) continue;
+    const loose = floor.groundItems.some((g) => g.item.id === t.keyId && locks.seen[idx(g.x, g.y)]);
+    const keeper = floor.enemies.find((e) => e.carriedItems?.some((i) => i.id === t.keyId));
+    if (!loose && !(keeper && locks.seen[idx(keeper.x, keeper.y)])) add('treasury_key', `the crystal key for the gate at ${t.gateX},${t.gateY} is out of reach`);
+  }
+  // ground nothing can reach with every door, gate and puzzle open: a room, or a piece of one, that was walled away
+  {
+    const wasGate = tiles.flatMap((t, i) => (t.type === TileType.VaultGate || t.type === TileType.SealedDoor || t.type === TileType.Barricade || t.type === TileType.Chasm || t.type === TileType.PushBlock ? [[i, t.type] as const] : []));
+    for (const [i] of wasGate) tiles[i].type = TileType.Floor;
+    const all = reach(floor, floor.entrance.x, floor.entrance.y, true);
+    for (const [i, t] of wasGate) tiles[i].type = t;
+    const lost = tiles.flatMap((t, i) => (!all[i] && isPassable(t.type, false) ? [i] : []));
+    if (lost.length >= 6) add('cut_off', `${lost.length} tiles of open ground nobody can reach, the first at ${lost[0] % w},${(lost[0] / w) | 0}`);
+  }
+  // the hidden chamber's clue can be walked up to, and its door really leads in
+  if (floor.chamber) {
+    const c = floor.chamber;
+    if (!open[idx(c.clue.x, c.clue.y)]) add('chamber_clue', `the clue at ${c.clue.x},${c.clue.y} cannot be reached`);
+    let inside = false;
+    for (let y = c.y; y < c.y + c.h; y++) for (let x = c.x; x < c.x + c.w; x++) if (open[idx(x, y)]) inside = true;
+    if (!inside) add('chamber_door', `the hidden ${c.kind} at ${c.x},${c.y} has no way in`);
+  }
+  for (const [what, list] of [['campfire', floor.campfires], ['station', floor.stations], ['branch', floor.branchStairs ? [floor.branchStairs] : []]] as const) {
+    for (const o of list ?? []) if (!open[idx(o.x, o.y)] && !beside(o.x, o.y)) add(`${what}_reach`, `${what} at ${o.x},${o.y} cannot be reached`);
+  }
+  // one id, one thing: a command names its target by id
+  const ids = [...floor.enemies.map((e) => e.id), ...floor.groundItems.map((g) => g.item.id), ...floor.chests.flatMap((c) => [c.id, ...c.items.map((i) => i.id)])];
+  if (new Set(ids).size !== ids.length) add('duplicate_id', `${ids.length - new Set(ids).size} ids used twice`);
+
   // boss arenas: enough open floor around the boss to fight a party
   if (boss) {
     const b = floor.enemies.find((e) => e.isBoss);
@@ -231,7 +321,7 @@ export function checkFloorCase(c: FloorCase): FloorReport {
   const all = inspectFloor(floor, c.maxDepth, c.partySize);
   const issues = all.filter((i) => !i.rule.startsWith('warn:'));
   const warnings = all.filter((i) => i.rule.startsWith('warn:'));
-  return { ...c, region: getRegionForDepth(c.depth), generator: GENERATOR_VERSION, attempts: gen.attempts, fallback: gen.fallback, issues, warnings, ms: +(performance.now() - t0).toFixed(1) };
+  return { ...c, region: getRegionForDepth(c.depth), generator: GENERATOR_VERSION, attempts: gen.attempts, fallback: gen.fallback, issues, warnings, supplies: suppliesOf(floor), ms: +(performance.now() - t0).toFixed(1) };
 }
 
 /** The sweep's case list: every depth of both run lengths, solo and party, ordinary and perilous. */

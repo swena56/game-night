@@ -280,10 +280,14 @@ describe('whole fights', () => {
       l.boss.hp = 1;
       l.hero.hp = 100;
       l.hero.sanity = 30;
-      const spot = arenaTiles(l.floor).find((p) => chebyshev(p.x, p.y, l.boss.x, l.boss.y) === 1)!;
-      Object.assign(l.hero, spot);
-      l.eng.debugResync();
-      for (let i = 0; i < 25 && l.boss.hp > 0; i++) l.eng.moveOrAct(l.boss.x - l.hero.x, l.boss.y - l.hero.y);
+      for (let i = 0; i < 25 && l.boss.hp > 0; i++) {
+        // it may have moved off: a blow only reaches the next tile
+        if (chebyshev(l.hero.x, l.hero.y, l.boss.x, l.boss.y) !== 1) {
+          Object.assign(l.hero, arenaTiles(l.floor).find((p) => chebyshev(p.x, p.y, l.boss.x, l.boss.y) === 1)!);
+          l.eng.debugResync();
+        }
+        l.eng.moveOrAct(l.boss.x - l.hero.x, l.boss.y - l.hero.y);
+      }
       return { dead: l.boss.hp <= 0, sanity: l.hero.sanity, fire: l.floor.tiles.some((t) => t.roomId === bossRoom(l.floor)!.id && (t.fire > 0 || t.type === TileType.PylonActive)), eclipse: Boolean(l.floor.eclipse) };
     });
     for (const x of r) {

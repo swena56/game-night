@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-shots');
 const TAG = process.argv[3] || 'shot';
 fs.mkdirSync(OUT, { recursive: true });
@@ -26,6 +27,7 @@ const only = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(PROFIL
     await page.goto(`${BASE}?seed=SHOTS-1`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 90000 });
     if (process.env.INTRO) { await page.waitForTimeout(1500); await shot('0-intro'); }
+    await passTitle(page);
     await page.getByText('Skip introduction', { exact: true }).click();
     await page.getByText('Descend without an offering', { exact: true }).click();
     await page.waitForTimeout(400);

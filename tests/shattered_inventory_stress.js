@@ -2,6 +2,7 @@
 // Use a varied full inventory: a pile of copies of one item misses item-specific rendering errors.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 
 (async () => {
   const browser = await chromium.launch({
@@ -29,6 +30,7 @@ const { chromium } = require('playwright-core');
     });
     await page.goto('http://localhost:5173/?seed=INVENTORY-STRESS');
     await page.waitForSelector('[data-spd-bag]', { timeout: 60000 });
+    await passTitle(page);
     await page.getByText('No boon', { exact: true }).click();
     const spawned = await page.evaluate(async () => {
       const { ITEM_TEMPLATES } = await import('/src/core/content.ts');

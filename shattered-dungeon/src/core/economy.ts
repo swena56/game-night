@@ -7,6 +7,7 @@
  * - Nothing can be bought and sold back at a profit, whatever discounts stack.
  * - Food, oil and healing stay cheap; power bought twice costs more the second time.
  */
+import { knob } from './tuning';
 import type { Item, ItemCategory } from './types';
 
 export type MerchantKind = 'quartermaster' | 'armorer' | 'alchemist' | 'arcanist' | 'curio' | 'peddler' | 'archivist' | 'lampless';
@@ -268,8 +269,8 @@ export interface AskOptions {
 export function askingPrice(item: Pick<Item, 'templateId' | 'value' | 'level' | 'category' | 'identified'>, o: AskOptions = {}): number {
   const b = ECONOMY.buy;
   const fixed = b.fixed[item.templateId];
-  if (fixed !== undefined) return fixed;
-  return tidyPrice(itemWorth({ ...item, identified: true }) * (o.showpiece ? b.showpiece : GEAR.has(item.category) ? b.gear : b.markup) * (o.pact ? b.pact : 1));
+  if (fixed !== undefined) return knob('shopPrice') === 1 ? fixed : tidyPrice(fixed * knob('shopPrice'));
+  return tidyPrice(itemWorth({ ...item, identified: true }) * (o.showpiece ? b.showpiece : GEAR.has(item.category) ? b.gear : b.markup) * (o.pact ? b.pact : 1) * knob('shopPrice'));
 }
 
 /** Smith's price for the next +1 on an item, after `done` works at this forge already. */
@@ -310,7 +311,7 @@ export function greedPrice(depth: number, grand = false): number {
 }
 
 export function bossGold(depth: number): number {
-  return ECONOMY.income.boss.base + ECONOMY.income.boss.perFloor * depth;
+  return Math.round((ECONOMY.income.boss.base + ECONOMY.income.boss.perFloor * depth) * knob('goldIncome'));
 }
 
 export function isHoard(gold: number, depth: number): boolean {
@@ -333,7 +334,7 @@ export function foeGold(
   if (killer.weapon?.enchant === 'lucky' && rng.chance(i.lucky.chance)) piles.push(rng.int(i.lucky.min, i.lucky.max));
   if (foe.kind === 'gnoll' && rng.chance(i.gnoll.chance)) piles.push(rng.int(i.gnoll.min, i.gnoll.max));
   if (foe.isElite && !foe.isBoss && foe.kind !== 'mimic') piles.push(rng.int(i.elite.min, i.elite.max));
-  return piles;
+  return knob('goldIncome') === 1 ? piles : piles.map((g) => Math.round(g * knob('goldIncome'))).filter((g) => g > 0);
 }
 
 /** Gold's share of the run score. Spending is never punished: found gold counts either way. */

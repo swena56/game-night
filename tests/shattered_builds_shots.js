@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-builds');
 fs.mkdirSync(OUT, { recursive: true });
 const BASE = process.env.SPD_URL || 'http://localhost:5199/';
@@ -17,6 +18,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5199/';
     page.on('pageerror', (e) => bad.push(`page error: ${e.message}`));
     await page.goto(`${BASE}?testmap=1&seed=BUILDS`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 120000 });
+    await passTitle(page);
     for (const t of ['Skip introduction', 'Descend without an offering']) {
       const b = page.getByText(t, { exact: true });
       if (await b.count()) await b.first().click({ timeout: 3000 }).catch(() => {});

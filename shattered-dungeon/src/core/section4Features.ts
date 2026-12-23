@@ -459,7 +459,8 @@ export function placeCampfire(
     (r) =>
       isQuietRoom(floor, r) &&
       !floor.stations?.some((s) => s.roomId === r.id) &&
-      !floor.enemies.some((e) => inRoom(r, e.x, e.y) && (e.isBoss || floor.chests.some((c) => c.guardId === e.id)))
+      // never a room with a chest's guard or a foe that carries something: clearing it took the treasury's only key away
+      !floor.enemies.some((e) => inRoom(r, e.x, e.y) && (e.isBoss || !!e.carriedItems?.length || floor.chests.some((c) => c.guardId === e.id)))
   );
   if (quiet.length === 0) return;
 

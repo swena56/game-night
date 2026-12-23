@@ -1,0 +1,61 @@
+{
+ "what": "Runs that once broke a rule, hung or walked in circles, and short runs of the agents most likely to. Each must finish clean and replay to the same state. Add the seed of a fixed defect here with a line on what it was.",
+ "runs": [
+  {
+   "seed": "EX-2",
+   "agent": "exploit",
+   "heroClass": "rogue",
+   "maxTurns": 3500,
+   "why": "chooseLevelUpTalent took a talent that does not exist"
+  },
+  {
+   "seed": "TRY-1",
+   "agent": "exploit",
+   "heroClass": "warrior",
+   "maxTurns": 1200,
+   "why": "a refused item use lowered a raised shield and ended a run-up"
+  },
+  {
+   "seed": "TRY-1",
+   "agent": "survivalist",
+   "heroClass": "warrior",
+   "maxTurns": 2500,
+   "why": "paced between two tiles for thousands of turns with an avoided foe in sight"
+  },
+  {
+   "seed": "TRY-1",
+   "agent": "speedrunner",
+   "heroClass": "warrior",
+   "maxTurns": 2500,
+   "why": "the same, from an agent that avoids most fights"
+  },
+  {
+   "seed": "TRY-1",
+   "agent": "hoarder",
+   "heroClass": "warrior",
+   "maxTurns": 2500,
+   "why": "a pack past its limit after rewards was reported as broken"
+  },
+  {
+   "seed": "REG-1",
+   "agent": "balanced",
+   "heroClass": "mage",
+   "maxTurns": 3000,
+   "why": "writing merchant.done from the bot made its replays differ"
+  },
+  {
+   "seed": "REG-2",
+   "agent": "random",
+   "heroClass": "cleric",
+   "maxTurns": 1500,
+   "why": "random legal play, for commands no careful agent gives"
+  },
+  {
+   "seed": "REG-3",
+   "agent": "darkness",
+   "heroClass": "rogue",
+   "maxTurns": 2500,
+   "why": "low sanity, torch out and the Hollow"
+  }
+ ]
+}

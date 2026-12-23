@@ -4,6 +4,7 @@
 // geometry/texture counts, the estimated GPU footprint and the collected JS heap after each cycle. Fails if the
 // counts keep growing. SwiftShader frame rates are meaningless; this checks leaks, not speed.
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const { readFileSync } = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -32,6 +33,7 @@ const path = require('node:path');
       window.UI.shattered.render({ code: 'SOAK', gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'SOAK-1', difficulty: 'normal', progress: {} } }, { act: async () => ({}), quiet: () => {} });
     });
     await page.waitForFunction(() => window.__spdDebug?.renderer() && document.querySelector('.spd-viewport canvas'), null, { timeout: 30000 });
+    await passTitle(page);
     const samples = [];
     const started = Date.now();
     for (let c = 0; c < cycles; c++) {

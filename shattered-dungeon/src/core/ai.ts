@@ -1,4 +1,5 @@
 import { lateFoeStep } from './lateFoes';
+import { knob } from './tuning';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
@@ -546,7 +547,7 @@ export function runEnemyTurn(
       ? 1.3
       : 1;
   if (bloodFrenzy > 1) applyStatus(enemy.statuses, 'rallied', 2, 1, 'blood-scent');
-  let dmgMult = (opts.enemyDmgMult ?? 1.0) * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
+  let dmgMult = (opts.enemyDmgMult ?? 1.0) * knob(enemy.isBoss ? 'bossDamage' : 'foeDamage') * phaseBoost * lateStep * shadowBonus * bloodFrenzy;
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
@@ -1617,7 +1618,8 @@ function runPositionalRole(
             const x = enemy.x + dx;
             const y = enemy.y + dy;
             const cell = getTile(floor, x, y);
-            if (!cell?.bonePile || occupied.has(y * floor.width + x)) continue;
+            // `occupied` leaves out the necromancer itself: it would raise the pile it stands on into its own tile
+            if (!cell?.bonePile || (dx === 0 && dy === 0) || occupied.has(y * floor.width + x)) continue;
             if (!hasLineOfSight(floor, enemy.x, enemy.y, x, y, 6)) continue;
             const d = chebyshev(enemy.x, enemy.y, x, y);
             if (!bestPile || d < bestPile.d) bestPile = { x, y, kind: cell.bonePile, d };

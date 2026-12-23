@@ -1092,6 +1092,27 @@ export class GameEngine {
 
   public moveOrAct(dx: number, dy: number): boolean {
     if (this.state.status !== 'playing') return false;
+    if (!Number.isInteger(dx) || !Number.isInteger(dy) || Math.abs(dx) > 1 || Math.abs(dy) > 1) return false; // one step at a time
+    return this.keepStanceIfRefused(() => this.stepOrAct(dx, dy));
+  }
+
+  /**
+   * A refused action is free, and costs nothing else either: walking into a wall or being asked "are you sure?" used to
+   * lower a raised shield and end a spear's run-up (found by the exploit agent, sim/agents.ts).
+   */
+  private keepStanceIfRefused(act: () => boolean): boolean {
+    const hero = this.state.hero;
+    const { shieldUp, momentum } = hero;
+    const turn = this.state.turn;
+    const ok = act();
+    if (!ok && this.state.turn === turn) {
+      hero.shieldUp = shieldUp;
+      hero.momentum = momentum;
+    }
+    return ok;
+  }
+
+  private stepOrAct(dx: number, dy: number): boolean {
     if (dx === 0 && dy === 0) return this.waitTurn();
 
     const hero = this.state.hero;
@@ -1654,7 +1675,7 @@ export class GameEngine {
     const fix = (it: Item | null | undefined) => {
       const tpl = it && ITEM_TEMPLATES[it.templateId];
       // quest keepsakes carry their own story name ("Sluice Warden's Locket"); the template only says "Lost Keepsake"
-      if (it && tpl && !it.questId) it.name = it.tradeoff ? `${TRADEOFF_PREFIX[it.tradeoff]} ${tpl.name}` : tpl.name;
+      if (it && tpl && !it.questId && it.category !== 'gold') it.name = it.tradeoff ? `${TRADEOFF_PREFIX[it.tradeoff]} ${tpl.name}` : tpl.name;
     };
     const hero = state.hero;
     hero.inventory.forEach(fix);
@@ -2642,6 +2663,10 @@ export class GameEngine {
 
   public useItem(itemId: string, targetItemId?: string): boolean {
     if (this.state.status !== 'playing') return false;
+    return this.keepStanceIfRefused(() => this.applyItem(itemId, targetItemId));
+  }
+
+  private applyItem(itemId: string, targetItemId?: string): boolean {
     const hero = this.state.hero;
     hero.shieldUp = false; // TODO #2: using an item lowers the shield
     hero.momentum = 0; // TODO #7: using an item ends a run
@@ -5834,8 +5859,10 @@ export class GameEngine {
     const hero = this.state.hero;
     const offer = hero.relicOffer;
     if (!offer?.length) return false;
+    // '' turns the offer down; an id that isn't in it is refused and the offer stands
+    if (id && !offer.includes(id)) return false;
     hero.relicOffer = undefined;
-    if (id && offer.includes(id)) {
+    if (id) {
       const lost = takeRelic(hero, id, replace);
       const def = RELIC_BY_ID.get(id)!;
       this.addLog(`${def.icon} You take the ${def.name}${lost ? `, leaving the ${RELIC_BY_ID.get(lost)?.name ?? lost} behind` : ''}.`, 'loot');

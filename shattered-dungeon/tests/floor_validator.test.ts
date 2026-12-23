@@ -4,6 +4,7 @@ import { isPassable } from '../src/core/fov';
 import { hashSeed } from '../src/core/rng';
 import { checkFloorCase, floorCases, inspectFloor } from '../src/sim/floorValidator';
 import { TileType } from '../src/core/types';
+import { tryBlock } from '../src/core/variety';
 
 describe('production readiness §5: final-floor validation', () => {
   it('a prison room template no longer stamps a gallows post onto the rescue quest-giver (VF-5/VF-6/VF-17 floor 9)', () => {
@@ -67,5 +68,57 @@ describe('production readiness §5: world stamps are validated too', () => {
       const r = checkFloorCase({ seed, depth, maxDepth: 25, perilous, partySize: party });
       expect(r.issues, `${seed} d${depth}`).toEqual([]);
     }
+  });
+});
+
+describe('simulation QA: locks are played, not assumed open', () => {
+  it('floors that shipped broken are whole: a treasury key burnt with its keeper, rooms cut off by gaol bars', () => {
+    for (const [seed, depth, perilous, party] of [['VF-7', 3, true, 4], ['VF-71', 9, true, 4], ['VF-53', 8, false, 2], ['VF-58', 8, false, 3]] as const) {
+      expect(checkFloorCase({ seed, depth, maxDepth: 25, perilous, partySize: party }).issues, `${seed} d${depth}`).toEqual([]);
+    }
+  });
+  it('a gate with a lever that can be reached is no dead end', () => {
+    for (const [seed, depth, party] of [['VF-33', 19, 2], ['VF-112', 17, 1]] as const) expect(checkFloorCase({ seed, depth, maxDepth: 25, perilous: false, partySize: party }).issues, seed).toEqual([]);
+  });
+  it('notices a missing key, a key behind its own door, and a walled-off room', () => {
+    const make = () => {
+      for (let i = 0; ; i++) {
+        let n = 1;
+        const f = generateFloor(4, hashSeed(`LOCK-${i}|4`), 'normal', () => `l${n++}`);
+        if (f.tiles.some((t) => t.type === TileType.DoorLocked) && !(f.puzzles ?? []).length) return f;
+      }
+    };
+    const rules = (f: ReturnType<typeof make>) => inspectFloor(f).map((i) => i.rule);
+    expect(rules(make())).not.toContain('key_order');
+    const none = make();
+    none.groundItems = none.groundItems.filter((g) => g.item.templateId !== 'iron_key');
+    expect(rules(none)).toContain('key_order');
+    const inside = make();
+    const vault = inside.rooms.find((r) => r.kind === 'treasure')!;
+    Object.assign(inside.groundItems.find((g) => g.item.templateId === 'iron_key')!, { x: vault.x + 1, y: vault.y + 1 });
+    expect(rules(inside)).toContain('key_order');
+    const walled = make();
+    walled.tiles.forEach((t) => { if (t.type === TileType.DoorLocked) t.type = TileType.Wall; });
+    expect(rules(walled)).toContain('cut_off');
+  });
+});
+
+describe('nothing walls ground off', () => {
+  it('no cover stands on the tile a wall lamp is used from (LAMP-1 floor 24 and others)', () => {
+    for (const [seed, depth, partySize, perilous] of [['LAMP-1', 24, 2, false], ['LAMP-10', 8, 3, false], ['LAMP-27', 4, 4, true]] as const)
+      expect(checkFloorCase({ seed, depth, maxDepth: 25, perilous, partySize }).issues, seed).toEqual([]);
+  });
+  it('a statue is not set where a brazier already fills the other way round (FRESH2-83 floor 13)', () => {
+    expect(checkFloorCase({ seed: 'FRESH2-83', depth: 13, maxDepth: 25, perilous: true, partySize: 4 }).issues).toEqual([]);
+  });
+  it.each([TileType.Crate, TileType.Pillar, TileType.Brazier, TileType.Mirror])('tryBlock counts cover (%i) as solid', (cover) => {
+    // two ways from left to right; cover fills one, so the other may not be blocked
+    const rows = ['#####', '#...#', '#.#.#', '#...#', '#####'];
+    const tiles = rows.flatMap((r) => [...r].map((c) => ({ type: c === '#' ? TileType.Wall : TileType.Floor, visible: false, explored: false, fire: 0, toxicGas: 0, paralyticGas: 0, variant: 0, roomId: 0 })));
+    const g = { tiles, width: 5, height: 5 };
+    tiles[1 * 5 + 2].type = cover;
+    expect(tryBlock(g, 1, 1, [{ x: 2, y: 3 }], TileType.Statue)).toBe(false);
+    tiles[1 * 5 + 2].type = TileType.Floor;
+    expect(tryBlock(g, 1, 1, [{ x: 2, y: 3 }], TileType.Statue)).toBe(true);
   });
 });

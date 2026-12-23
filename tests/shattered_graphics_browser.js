@@ -2,6 +2,7 @@
 // GRAPHICS_SHOT=/tmp/torchworn.png node tests/shattered_graphics_browser.js
 // Set GRAPHICS_CLIENT_JS to an older built client to capture a comparable baseline.
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const { readFileSync, writeFileSync, mkdirSync } = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -39,6 +40,7 @@ const path = require('node:path');
       window.UI.shattered.render({ code: 'GRAPHICS', gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'PROFILE-1', difficulty: 'normal', progress: {} } }, { act: async () => ({}), quiet: () => {} });
     });
     await page.waitForFunction(() => window.__spdDebug?.renderer() && document.querySelector('.spd-viewport canvas'), null, { timeout: 30000 });
+    await passTitle(page);
     const boon = page.getByRole('button', { name: 'No boon' });
     if (await boon.isVisible()) await boon.click();
     const skip = page.getByRole('button', { name: 'Skip', exact: true });

@@ -118,6 +118,8 @@ no oscillation over 10 simulated minutes at the edge, idle and gap filtering, an
 
 ## 6. Simulation framework (§6)
 
+> Replaced on 2026-12-23. How it works now: [simulation-qa.md](simulation-qa.md).
+
 `src/sim/simHarness.ts` + `scripts/simulate.ts`. These wrap the existing bot with:
 * the **action history**: every top-level engine call, with nested calls excluded so each replays exactly once;
 * **detectors**: stall (300 decisions on one turn), loop (400 decisions on ≤ 3 tiles with no foe in sight, no healing,
@@ -186,6 +188,6 @@ cd shattered-dungeon
 npm run check:fast                                   # ~3 min on 4 cores
 npx tsx scripts/validateFloors.ts 400 --prefix VH     # 10,800 floors, ~70 s
 npx tsx scripts/simulate.ts 60 --json /tmp/sim.json  # ~7 min
-npx tsx scripts/simulate.ts --replay data/sim-failures/<bundle>.json
+npx tsx scripts/simulate.ts --replay sim-failures/<bundle>.json
 node ../tests/shattered_phase6_browser.js            # after npm run build:bundle
 ```

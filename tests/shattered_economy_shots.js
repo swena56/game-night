@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-economy');
 fs.mkdirSync(OUT, { recursive: true });
 const BASE = process.env.SPD_URL || 'http://localhost:5201/';
@@ -22,6 +23,7 @@ if (!SIZES.length) { console.error(`unknown size: ${process.argv[3]}`); process.
     page.on('pageerror', (e) => bad.push(`page error: ${e.message}`));
     await page.goto(`${BASE}?testmap=1&seed=ECONOMY`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 120000 });
+    await passTitle(page);
     const quiet = async () => {
       for (const label of ['Skip introduction', 'Descend without an offering', 'No more tips', 'Got it', 'Skip']) {
         const b = page.getByText(label, { exact: true });

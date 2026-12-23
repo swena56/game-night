@@ -1,5 +1,6 @@
 # Torchworn (shattered-dungeon/) quality gates — production readiness §15.
-# Fast gate on every push / PR that touches the game; the long suites run nightly (torchworn-nightly.yml).
+# Tier 1, every push and PR that touches the game: must be quick and must never fail by chance. Tier 2 (main) adds wider
+# generation and every agent; tier 3 is torchworn-nightly.yml. A win rate never fails tier 1 or 2.
 name: Torchworn
 
 on:
@@ -28,9 +29,13 @@ jobs:
       - name: Unit and integration tests (balance suites run nightly)
         run: npm run test:fast
       - name: Procedural generation (40 seeds × every depth, party size, perilous, 10-floor runs)
-        run: npx tsx scripts/validateFloors.ts 40 --out floor-validation.json
-      - name: Gameplay simulation smoke (6 bot runs, floors 1–6)
-        run: npx tsx scripts/simulate.ts 6 --depth 6 --turns 4000 --bundles sim-failures
+        run: npx tsx scripts/validateFloors.ts 40 --workers 3 --out floor-validation.json
+      - name: Runs that once broke a rule
+        run: npm run simulate:regression
+      - name: Every agent, one short run each, replayed and compared
+        run: npx tsx scripts/simulate.ts --runs 14 --agent all --turns 1500 --prefix PR --verify 1 --bundles sim-failures --json sim-report.json
+      - name: Speed of the rules, against the baseline
+        run: npm run perf -- --json perf.json
       - name: Production build
         run: npm run build:bundle
       - name: Browser regression (headless Chrome on SwiftShader)
@@ -63,5 +68,44 @@ jobs:
           name: torchworn-fast-failures
           path: |
             shattered-dungeon/floor-validation.json
+            shattered-dungeon/sim-report.json
+            shattered-dungeon/perf.json
+            shattered-dungeon/sim-failures/
+          if-no-files-found: ignore
+
+  # Tier 2: main only. Broader, still only broken rules fail it.
+  main:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - name: Procedural generation (160 seeds)
+        run: npx tsx scripts/validateFloors.ts 160 --workers 3 --prefix MAIN --out floor-validation.json
+      - name: Every agent, 3 full runs each
+        run: npx tsx scripts/simulate.ts --runs 42 --agent all --workers 3 --prefix MAIN --verify 5 --bundles sim-failures --json sim-report.json --csv sim-runs.csv
+      - name: Every guardian and build, torch out and a frayed mind
+        run: |
+          npx tsx scripts/bossLab.ts sweep 2 --json boss-lit.json
+          npx tsx scripts/bossLab.ts sweep 2 --light torch_out --sanity 20 --json boss-dark.json
+      - name: Keep reports and failure bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: torchworn-main
+          path: |
+            shattered-dungeon/floor-validation.json
+            shattered-dungeon/sim-report.json
+            shattered-dungeon/sim-runs.csv
+            shattered-dungeon/boss-*.json
             shattered-dungeon/sim-failures/
           if-no-files-found: ignore

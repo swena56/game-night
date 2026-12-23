@@ -1,6 +1,7 @@
 // Run with the Torchworn Vite dev server on localhost:5173 (or SPD_URL): node tests/shattered_webgl_recovery.js
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 
 const URL = process.env.SPD_URL || 'http://localhost:5173/';
 
@@ -73,6 +74,7 @@ const URL = process.env.SPD_URL || 'http://localhost:5173/';
     });
     await inventoryPage.goto(`${URL}?seed=THUMB-LOSS`);
     await inventoryPage.waitForSelector('[data-spd-bag]', { timeout: 60000 });
+    await passTitle(inventoryPage);
     await inventoryPage.getByText('Skip introduction', { exact: true }).click();
     await inventoryPage.getByText('Descend without an offering', { exact: true }).click();
     const skipDescent = inventoryPage.locator('.descent-skip');

@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-qol');
 fs.mkdirSync(OUT, { recursive: true });
@@ -45,6 +46,7 @@ async function run(name, opts) {
     const seed = `QOL-${name.toUpperCase()}`;
     await page.goto(`${BASE}?seed=${seed}`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 90000 });
+    await passTitle(page);
     await page.getByText('Skip introduction', { exact: true }).click();
     await page.getByText('Descend without an offering', { exact: true }).click();
     await page.waitForTimeout(400);

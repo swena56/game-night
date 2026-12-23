@@ -1,6 +1,6 @@
 # Torchworn long suites — production readiness §15: full vitest (balance bands included), 10,800-floor generation
-# sweep, 60 full bot runs with stall/loop detection and replayable failure bundles, co-op/PvP mode sweep,
-# determinism. Failure bundles replay with: npx tsx scripts/simulate.ts --replay <bundle.json>
+# sweep, 168 full runs by every agent with replayable failure bundles, the win band, guardians, co-op/PvP mode sweep,
+# determinism. Open sim-sweep.json in the dashboard (npm run dashboard). Failure bundles replay with: npx tsx scripts/simulate.ts --replay <bundle.json>
 name: Torchworn nightly
 
 on:
@@ -27,9 +27,16 @@ jobs:
       - name: Full test suite
         run: npx vitest run
       - name: Floor validation (400 seeds)
-        run: npx tsx scripts/validateFloors.ts 400 --out floor-validation.json
-      - name: Bot simulations (60 full runs)
-        run: npx tsx scripts/simulate.ts 60 --json sim-sweep.json --bundles sim-failures
+        run: npx tsx scripts/validateFloors.ts 400 --workers 3 --out floor-validation.json
+      - name: Fresh floors (100 seeds nobody has seen)
+        run: npx tsx scripts/validateFloors.ts 100 --workers 3 --prefix "N$(date +%j)" --out floor-validation-fresh.json
+      - name: Every agent (168 full runs, seeds of the day)
+        run: npx tsx scripts/simulate.ts --runs 168 --agent all --workers 3 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
+      - name: Guardians against every build, in light and without
+        run: |
+          npx tsx scripts/bossLab.ts sweep 10 --json boss-lit.json
+          npx tsx scripts/bossLab.ts sweep 10 --light torch_out --json boss-torch-out.json
+          npx tsx scripts/bossLab.ts sweep 10 --sanity 20 --json boss-frayed.json
       - name: Balance band (120 careful runs must win 15-35%)
         run: npx tsx scripts/balanceBand.ts --json balance-band.json
       - name: Co-op / PvP mode sweep and determinism
@@ -42,8 +49,9 @@ jobs:
         with:
           name: torchworn-nightly
           path: |
-            shattered-dungeon/floor-validation.json
-            shattered-dungeon/sim-sweep.json
+            shattered-dungeon/floor-validation*.json
+            shattered-dungeon/sim-sweep.*
+            shattered-dungeon/boss-*.json
             shattered-dungeon/balance-band.json
             shattered-dungeon/sim-failures/
           if-no-files-found: ignore

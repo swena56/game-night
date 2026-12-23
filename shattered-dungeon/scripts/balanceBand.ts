@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ALL_CLASSES } from '../src/sim/balanceBot';
+import type { ReportFile } from '../src/sim/report';
 
 const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -26,12 +27,13 @@ async function worker(): Promise<void> {
   for (let c = queue.shift(); c; c = queue.shift()) {
     const out = join(dir, `${c}.json`);
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [...process.execArgv, 'scripts/simulate.ts', String(perClass), '--classes', c!, '--prefix', `${prefix}-${c}`, '--bundles', 'sim-failures', '--json', out], { stdio: ['ignore', 'ignore', 'inherit'] });
+      const child = spawn(process.execPath, [...process.execArgv, 'scripts/simulate.ts', String(perClass), '--classes', c!, '--prefix', `${prefix}-${c}`, '--workers', '1', '--bundles', 'sim-failures', '--json', out], { stdio: ['ignore', 'ignore', 'inherit'] });
       child.on('error', reject);
       child.on('exit', () => resolve()); // exit 1 only means a run got stuck; that is counted below
     });
-    const s = JSON.parse(readFileSync(out, 'utf8'));
-    const stuck = s.turnCapped + Object.values(s.problems as Record<string, number>).reduce((a, b) => a + b, 0);
+    const { report: r } = JSON.parse(readFileSync(out, 'utf8')) as ReportFile;
+    const s = { won: r.total.won, runs: r.total.runs, causes: r.causes };
+    const stuck = r.total.capped + r.total.problems;
     rows.push({ heroClass: c, won: s.won, runs: s.runs, stuck, causes: s.causes });
     console.log(`${c.padEnd(9)} ${s.won}/${s.runs}${stuck ? `  ${stuck} never ended` : ''}${s.won / s.runs < 0.1 ? '  under 10%: check on fresh seeds' : ''}`);
   }

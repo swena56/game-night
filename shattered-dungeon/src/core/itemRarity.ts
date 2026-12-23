@@ -11,6 +11,7 @@
  *
  * Everything here is pure, so the solo engine, co-op engine, bots and UI agree.
  */
+import { knob } from './tuning';
 import { hashSeed, SeededRNG } from './rng';
 import { AFFIX_BY_ID, AFFIX_DEFS, pactOf, type AffixDef, type AffixTier } from './affixData';
 import { ITEM_TEMPLATES } from './content';
@@ -146,7 +147,7 @@ export function rarityWeights(luck: number, classic = false): Record<Rarity, num
 }
 
 export function pickRarity(rng: SeededRNG, depth: number, source: LootSource, cap: Rarity = 'mythic', classic = false): Rarity {
-  const w = rarityWeights(depth + SOURCE_LUCK[source], classic);
+  const w = rarityWeights((depth + SOURCE_LUCK[source]) * (classic ? 1 : knob('lootLuck')), classic);
   const floorRank = rarityRank(SOURCE_FLOOR_TIER[source] ?? 'common');
   const capRank = rarityRank(cap);
   const pool = RARITIES.filter((r) => rarityRank(r) >= Math.min(floorRank, capRank) && rarityRank(r) <= capRank);

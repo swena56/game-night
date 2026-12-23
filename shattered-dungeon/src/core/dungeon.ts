@@ -1,6 +1,7 @@
 import { pactOf } from './affixData';
 import { hangMissingSconces } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
+import { knob } from './tuning';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
 import { placeDiscoveries } from './discoveries';
@@ -76,6 +77,7 @@ import {
   roomOpenings,
   varietyRng,
   type Alcove,
+  tryBlock,
 } from './variety';
 
 export interface FloorValidationResult {
@@ -213,8 +215,10 @@ export function placeCovers(floor: DungeonFloor, floorSeed: number): () => void 
   for (const v of Object.values(floor)) {
     const list: unknown[] = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : [];
     for (const o of list) {
-      const p = o as { x?: unknown; y?: unknown } | null;
+      const p = o as { x?: unknown; y?: unknown; fx?: unknown; fy?: unknown } | null;
       if (p && typeof p.x === 'number' && typeof p.y === 'number') marked.add(p.y * width + p.x);
+      // what hangs on a wall is used from the tile before it (fx, fy): a brazier there put a lamp out of reach
+      if (p && typeof p.fx === 'number' && typeof p.fy === 'number') marked.add(p.fy * width + p.fx);
     }
   }
   for (const e of floor.enemies) for (const p of e.patrol ?? []) marked.add(p.y * width + p.x);
@@ -785,7 +789,7 @@ function generateBossFloor(
     // a short run's hero reaches its guardians with half the gear, so they get half the extra health
     const extra = (GUARDIAN_VIGOR[meta.bossKind] ?? 1) - 1;
     const boss = enemies[0];
-    boss.hp = boss.maxHp = Math.round(boss.maxHp * (1 + (maxDepth >= 25 ? extra : extra / 2)));
+    boss.hp = boss.maxHp = Math.round(boss.maxHp * (1 + (maxDepth >= 25 ? extra : extra / 2)) * knob('bossHealth'));
   }
 
   if (depth === 25) {
@@ -1550,6 +1554,8 @@ function generateStandardFloor(
         }
       }
       // Region-specific architectural identities (#2576)
+      const grid = { tiles, width, height };
+      const start = roomCenter(rooms[0]);
       if (region === 'sewers' && r.w >= 5 && rng.chance(0.55)) {
         // Sunken Cisterns: drainage water channel cutting across the room
         const cy = r.y + Math.floor(r.h / 2);
@@ -1561,16 +1567,15 @@ function generateStandardFloor(
       } else if (region === 'prison' && r.w >= 5 && r.h >= 5 && rng.chance(0.5)) {
         // Iron Gaol: iron bar cell partition
         const bx = r.x + 1;
-        for (let y = r.y + 1; y < r.y + r.h - 2; y++) {
-          if (tiles[y * width + bx].type === TileType.Floor) {
-            setTile(tiles, width, bx, y, TileType.IronBars, r.id);
-          }
-        }
+        const bars: { x: number; y: number }[] = [];
+        for (let y = r.y + 1; y < r.y + r.h - 2; y++) if (tiles[y * width + bx].type === TileType.Floor) bars.push({ x: bx, y });
+        // in a room whose corners were already carved away the row can close off the strip behind it, and the door there
+        if (tryBlock(grid, start.x, start.y, bars, TileType.IronBars)) for (const b of bars) tiles[b.y * width + b.x].roomId = r.id;
       } else if (region === 'caves' && rng.chance(0.6)) {
         const kx = rng.int(r.x + 1, r.x + r.w - 2);
         const ky = rng.int(r.y + 1, r.y + r.h - 2);
-        if (tiles[ky * width + kx].type === TileType.Floor) {
-          setTile(tiles, width, kx, ky, TileType.Crystal, r.id);
+        if (tiles[ky * width + kx].type === TileType.Floor && tryBlock(grid, start.x, start.y, [{ x: kx, y: ky }], TileType.Crystal)) {
+          tiles[ky * width + kx].roomId = r.id;
         }
       } else if (region === 'metropolis' && r.w >= 6 && r.h >= 6 && rng.chance(0.65)) {
         // Gilded Underhold: grand symmetric 4-pillar hall
@@ -1580,8 +1585,8 @@ function generateStandardFloor(
           [r.x + 1, r.y + r.h - 2],
           [r.x + r.w - 2, r.y + r.h - 2],
         ]) {
-          if (tiles[py * width + px].type === TileType.Floor) {
-            setTile(tiles, width, px, py, TileType.Statue, r.id);
+          if (tiles[py * width + px].type === TileType.Floor && tryBlock(grid, start.x, start.y, [{ x: px, y: py }], TileType.Statue)) {
+            tiles[py * width + px].roomId = r.id;
           }
         }
       } else if (region === 'halls' && r.w >= 6 && r.h >= 6 && rng.chance(0.55)) {
@@ -1780,7 +1785,7 @@ function generateStandardFloor(
   // Softer start and a safe landing on the first floor of each region: floors 1-2 had 57% of all bot deaths and
   // the first floor of region 2 was a cliff after an easy boss (#2589 items 1, 3)
   const landing = localDepth === 1 && depth > 1;
-  const enemyCount = Math.min(18, 6 + Math.floor(depth * 0.45) + localDepth) - (depth <= 2 ? 1 : 0) - (landing ? 2 : 0);
+  const enemyCount = Math.round((Math.min(18, 6 + Math.floor(depth * 0.45) + localDepth) - (depth <= 2 ? 1 : 0) - (landing ? 2 : 0)) * knob('foeCount'));
   const sleepChance = depth <= 2 ? 0.65 : landing ? 0.6 : 0.45;
   const quietRoomIds = new Set<number>([0]);
   // Nests are deliberate encounters; assigning them as quiet rooms silently removed their brood and hoard.

@@ -183,8 +183,9 @@ function layTables(floor: DungeonFloor, floorSeed: number, staplesToo: boolean):
   const dealPool = laid.map((w, i) => ({ w, i })).filter(({ w }) => !w.staple && !w.showpiece && !w.pact && w.tpl !== 'pack_strap');
   const deal = dealPool.length ? rng.pick(dealPool).i : -1;
   const mult = floorPriceMult(floor);
+  // a side floor has the depth of a main one: named by depth alone, what was bought there shared an id with this floor's stock
   laid.forEach((w, i) => {
-    const { item, ask } = makeWare(w, `m${floor.depth}r${m.restocks}_${i}`, floor, floorSeed, rng);
+    const { item, ask } = makeWare(w, `m${floor.depth}r${m.restocks}_${i}_${(floorSeed >>> 0).toString(36)}`, floor, floorSeed, rng);
     const full = tidyPrice(ask * mult);
     const si: ShopItem = { x: free[i].x, y: free[i].y, item, price: i === deal ? tidyPrice(ask * mult * ECONOMY.buy.deal) : full };
     if (i === deal) {

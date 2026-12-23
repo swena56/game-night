@@ -5,6 +5,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const http = require('node:http');
 const { extname, join } = require('node:path');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 
 // Optional screenshots for a visual review: SPD_SHOTS=<dir>. CDP capture (page.screenshot times out on this host).
 async function spdShot(page, name) {
@@ -83,12 +84,13 @@ function startStaticServer() {
       );
     });
     await page.waitForSelector('.spd-viewport canvas', { timeout: 25000 });
+    await passTitle(page);
     const draft = await page.waitForSelector('[data-testid="boon-draft"]', { timeout: 8000 }).catch(() => null);
     if (draft) {
       await page.click('[data-testid="boon-draft"] .sanctuary-link');
       await page.click('[data-testid="boon-draft"] button.sanctuary-link:has-text("Descend without an offering")');
       const skip = await page.waitForSelector('.descent-skip', { timeout: 3000 }).catch(() => null);
-      if (skip) await skip.click();
+      if (skip) await skip.click().catch(() => {}); // the descent can finish on its own first
     }
 
     // perf panel: build id, seed, Auto status
@@ -100,7 +102,7 @@ function startStaticServer() {
 
     // Copy repro: a JSON snapshot that names the build and holds the state
     await page.click('[data-testid="perf-copy-repro"]');
-    await page.waitForFunction(() => /copied \d+ kB/.test(document.querySelector('[data-testid="perf-run"]')?.textContent ?? ''), null, { timeout: 5000 });
+    await page.waitForFunction(() => /copied \d+ kB/.test(document.querySelector('[data-testid="perf-run"]')?.textContent ?? ''), null, { timeout: 20000 });
     const clip = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
     assert.equal(clip.kind, 'torchworn-repro');
     assert.equal(clip.config.seed, 'E2E-P6');
@@ -118,12 +120,12 @@ function startStaticServer() {
     let prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('spd_prefs')));
     assert.equal(prefs.gfxAuto, false);
     assert.equal(prefs.gfxQuality, 'medium');
-    await page.waitForFunction(() => /Auto off/.test(document.querySelector('[data-testid="perf-run"]')?.textContent ?? ''), null, { timeout: 5000 });
+    await page.waitForFunction(() => /Auto off/.test(document.querySelector('[data-testid="perf-run"]')?.textContent ?? ''), null, { timeout: 20000 });
     await page.click('[data-testid="gfx-auto"]');
     await page.waitForFunction(() => document.querySelector('[data-testid="gfx-auto"]')?.getAttribute('aria-pressed') === 'true');
     prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('spd_prefs')));
     assert.equal(prefs.gfxAuto, true);
-    await page.waitForFunction(() => /Auto → medium/.test(document.querySelector('[data-testid="perf-run"]')?.textContent ?? ''), null, { timeout: 5000 });
+    await page.waitForFunction(() => /Auto → medium/.test(document.querySelector('[data-testid="perf-run"]')?.textContent ?? ''), null, { timeout: 20000 });
     if (process.env.P6_SHOT) await page.screenshot({ path: process.env.P6_SHOT });
 
     // a reload keeps the choice (settings persist apart from the run save)

@@ -1,3 +1,4 @@
+import { knob } from './tuning';
 import type { DungeonFloor } from './types';
 
 /**
@@ -13,12 +14,14 @@ export const LATE_FOES: { fromDepth: number; hp: number; dmg: number }[] = [
 ];
 
 export function lateFoeStep(depth: number): { hp: number; dmg: number } {
-  return LATE_FOES.find((s) => depth >= s.fromDepth) ?? { hp: 1, dmg: 1 };
+  const s = LATE_FOES.find((x) => depth >= x.fromDepth) ?? { hp: 1, dmg: 1 };
+  if (depth < 16 || depth > 20) return s;
+  return { hp: 1 + (s.hp - 1) * knob('lateHealth'), dmg: 1 + (s.dmg - 1) * knob('lateDamage') };
 }
 
 /** Call once, while a floor is being made. */
 export function toughenLateFoes(floor: DungeonFloor, depth: number): void {
-  const { hp } = lateFoeStep(depth);
+  const hp = lateFoeStep(depth).hp * knob('foeHealth');
   if (hp === 1) return;
   for (const e of floor.enemies) if (!e.isBoss && !e.isAlly) e.hp = e.maxHp = Math.round(e.maxHp * hp);
 }

@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Torchworn simulation results</title>
+<style>
+:root{color-scheme:light;--bg:#f6f6f5;--card:#fff;--ink:#191919;--soft:#666;--line:#e3e3e0;--a:#257de0;--b:#f47230;--bad:#c22f30;--warn:#8a5a00}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--line:#333;--a:#338ced;--b:#e76624;--bad:#f08a8a;--warn:#e0b050}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 2px}p{margin:4px 0;color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin:12px 0}label{display:grid;gap:2px;font-size:12px;color:var(--soft)}
+select,input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:36px;max-width:260px}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--a);outline-offset:1px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:12px;margin:12px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}.tile b{display:block;font-size:24px;font-weight:600}.tile span{color:var(--soft);font-size:12px}
+.note{border-left:3px solid var(--warn);padding:6px 10px;background:var(--card);margin:6px 0;color:var(--ink)}.note.bad{border-color:var(--bad)}
+.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--card);color:var(--soft);font-weight:500;font-size:12px}th:first-child,td:first-child,.l{text-align:left}td.wrap{white-space:normal;min-width:220px;text-align:left}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--bg)}code{font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--soft);font-size:11px}.key{display:flex;gap:14px;font-size:12px;color:var(--soft)}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--card);padding:6px 9px;border-radius:6px;font-size:12px;white-space:pre-line;z-index:9;max-width:280px}
+</style></head><body><main>
+<h1>Torchworn simulation results</h1><p>For developers. Everything here is measured by playing the real rules without a screen. It shows endings and guardians, so it spoils the game.</p>
+<div class="row"><label>Report<select id="report"></select></label><label>Compare with<select id="against"></select></label><label>Open report files<input id="file" type="file" accept=".json" multiple></label></div>
+<div class="row" id="filters"></div><div id="out" aria-live="polite"></div></main><div id="tip" hidden></div><script type="module" src="./sim-dashboard.ts"></script></body></html>

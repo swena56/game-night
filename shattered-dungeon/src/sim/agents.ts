@@ -1,0 +1,559 @@
+/**
+ * Automated players. Each is an `Agent`: something that looks at a run and gives one command at a time.
+ *
+ * Three families:
+ * - Personalities (beginner, explorer...): one utility brain, twelve dials. They act on what a player can see and carry:
+ *   visible foes, explored ground, identified items. They find the stairs by exploring.
+ * - `balanced`, `practised` and `nightblade`: the balance bot (balanceBot.ts) behind the same interface, so its long record of
+ *   measurements goes on. It walks to stairs it has not seen yet, which no player can: `sight: 'knows_stairs'`.
+ * - Testers: `random` draws from every kind of command, `exploit` sends what no honest player would and checks that a
+ *   refused command changes nothing and no trade makes money. Only `exploit` compares whole states (`sight: 'privileged'`).
+ *
+ * No agent writes state: everything goes through `act`, which goes through the engine. Agents draw from their own random
+ * stream, never the run's.
+ */
+import { botEdgePick } from '../core/loot';
+import { botPrepPick } from '../core/actions/prep';
+import { botRelicPick } from '../core/relics';
+import { hasBridgeEscape } from '../core/bridgeSafety';
+import { wayOut } from '../core/bossMarks';
+import { withoutWardedBoss } from '../core/bossStages';
+import type { GameEngine } from '../core/engine';
+import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../core/fov';
+import { hungerBlocksRegen, isStarving } from '../core/hunger';
+import { junkIds, leastUseful } from '../core/inventoryRules';
+import { TORCH_LOW, torchFuel, type TorchStance } from '../core/light';
+import { findPath } from '../core/pathfinding';
+import type { SeededRNG } from '../core/rng';
+import { sanityOf } from '../core/sanity';
+import { TileType, type Enemy, type Item } from '../core/types';
+import { botGameSteps, develop, gearScore, steadyMind, type BotOptions, type RunResult, type ShopPlan } from './balanceBot';
+import { firstDifference } from './invariants';
+import { cmd, execute, executeRaw, plausibleCommands, type CommandName } from './commands';
+
+export interface AgentContext {
+  eng: GameEngine;
+  /** The agent's own dice. */
+  rng: SeededRNG;
+  maxTurns: number;
+  /** Called before every decision; throws to end the run (harness checks, turn limit). */
+  onStep: () => void;
+  /** Testers report what they find here. */
+  report: (finding: string) => void;
+  /** The balance bot hands over its own, fuller summary. */
+  result?: (r: RunResult) => void;
+}
+
+export interface Agent {
+  id: string;
+  label: string;
+  what: string;
+  /** What it may know: what a player sees, that plus where the stairs are, or everything. */
+  sight: 'player' | 'knows_stairs' | 'privileged';
+  play(ctx: AgentContext): Generator<void, void, void>;
+}
+
+/** The dials of the shared brain. */
+interface Persona {
+  /** Keeps the Crown even when the game offers another end. */
+  takesCrown?: boolean;
+  /** Drink healing below this share of health. */
+  healAt: number;
+  /** Walk away from a fight below this share of health, when nothing is left to drink. 0 = never. */
+  fleeAt: number;
+  /** Rest before going on below this share of health. */
+  restTo: number;
+  /** Chance to notice a marked tile in time. */
+  readsMarks: number;
+  /** Fights sleeping foes and foes that have not noticed it. */
+  picksFights: boolean;
+  /** Turns it gives a floor before heading down once the stairs are known. */
+  floorTurns: number;
+  /** Uses wands, throwables and seeds from range. */
+  ranged: boolean;
+  /** Uses weapon arts and kicks. */
+  arts: boolean;
+  /** Drinks and reads unknowns when safe. */
+  tries: boolean;
+  /** Saves consumables for emergencies only. */
+  hoards: boolean;
+  /** Compares gear property by property and works on it, rather than taking bigger numbers. */
+  tunesGear: boolean;
+  /** Keeps the torch at: */
+  torch: 'bright' | 'low' | 'stalk';
+  shop: ShopPlan;
+}
+
+const PLAIN: Persona = {
+  healAt: 0.4, fleeAt: 0.2, restTo: 0.85, readsMarks: 1, picksFights: true, floorTurns: 700, ranged: true, arts: false, tries: true,
+  hoards: false, tunesGear: false, torch: 'bright', shop: 'balanced',
+};
+
+const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona> }> = {
+  beginner: { label: 'Beginner', what: 'heals late, misses half the marks, never uses arts, rests too little', p: { healAt: 0.2, fleeAt: 0, restTo: 0.5, readsMarks: 0.5, ranged: false, shop: 'supplies' } },
+  explorer: { label: 'Explorer', what: 'sees every corner before going down', p: { floorTurns: 2500, restTo: 0.95, shop: 'wares' } },
+  aggressive: { label: 'Aggressive', what: 'fights everything, rests little, uses arts', p: { healAt: 0.25, fleeAt: 0, restTo: 0.55, arts: true, shop: 'forge', takesCrown: true } },
+  survivalist: { label: 'Survivalist', what: 'heals early, avoids fights it need not have, buys supplies', p: { healAt: 0.55, fleeAt: 0.4, restTo: 1, picksFights: false, shop: 'supplies' } },
+  strategist: { label: 'Strategist', what: 'arts, range and full rests', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true } },
+  speedrunner: { label: 'Speedrunner', what: 'takes the stairs as soon as it finds them', p: { floorTurns: 0, restTo: 0.6, picksFights: false, shop: 'supplies', takesCrown: true } },
+  hoarder: { label: 'Hoarder', what: 'keeps gold and consumables to the end', p: { hoards: true, tries: false, takesCrown: true, ranged: false, healAt: 0.2, shop: 'hoard' } },
+  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk, keeps it low otherwise', p: { torch: 'stalk', arts: true, healAt: 0.45, restTo: 0.95 } },
+  optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
+};
+
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding'];
+const GRENADES = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
+const ATTACK_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot']);
+const NOT_AIMED = new Set(['wand_warding', 'wand_regrowth']);
+const FOCI = new Set(['mages_staff', 'spirit_bow', 'holy_tome']);
+
+function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator<void, void, void> {
+  const used: Record<string, number> = {};
+  const act = (m: CommandName, ...a: unknown[]) => execute(eng, cmd(m, ...a));
+  /** The command was accepted and time passed: the decision is made. */
+  const spent = (m: CommandName, ...a: unknown[]) => { const o = act(m, ...a); return o.ok && o.turns > 0; };
+  const use = (it: Item, target?: string) => act('useItem', it.id, ...(target ? [target] : [])).ok;
+  const known = (it: Item) => eng.isItemIdentified(it);
+  const searched = new Set<number>();
+  const giveUp = new Map<string, number>();
+  let depth = -1;
+  let arrived = 0;
+  let noticed = '';
+  let sees = true;
+  let idle = 0;
+  /** how often it has come back to each tile of this floor: a foe left alone in the only way on ends up being fought */
+  const trod = new Map<number, number>();
+  let last = -1;
+  let boldUntil = -1;
+  if (eng.state.boonOffer?.length) act('chooseStartBoon', eng.state.boonOffer[0]);
+
+  while (eng.state.status === 'playing') {
+    yield;
+    onStep();
+    const s = eng.state;
+    const hero = s.hero;
+    const floor = eng.getFloor();
+    const w = floor.width;
+    const turn0 = s.turn;
+    const hp = hero.hp / hero.maxHp;
+    if (s.currentDepth !== depth) {
+      depth = s.currentDepth;
+      arrived = s.turn;
+      searched.clear();
+      giveUp.clear();
+      trod.clear();
+    }
+    const here = hero.y * w + hero.x;
+    if (here !== last) {
+      const times = (trod.get(here) ?? 0) + 1;
+      trod.set(here, times);
+      if (times > 12) { boldUntil = s.turn + 60; trod.clear(); }
+    }
+    last = here;
+
+    // free choices
+    if (hero.relicOffer?.length) act('chooseRelic', botRelicPick(hero.relicOffer) ?? '');
+    if (hero.prepOffer) act('choosePrep', botPrepPick(hero));
+    if (hero.edgeOffer) {
+      const pick = botEdgePick(hero.edgeOffer.options);
+      if (!pick || !act('chooseEdge', hero.edgeOffer.itemId, pick).ok) act('declineEdge');
+    }
+    // the last screen offers it or not, and says no more than that: so does this
+    if (s.hasAmulet) { act('claimAmuletVictory', !p.takesCrown && eng.crownOffer()?.canReturn ? 'return' : 'leave'); return; }
+    if (eng.freeSlots() <= 1 && !p.hoards) {
+      const junk = junkIds(hero, eng.evalCtx);
+      if (junk.length) act('salvageItems', junk);
+    }
+
+    const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
+    const hunting = foes.filter((e) => e.aiState === 'hunting' || e.isBoss);
+    const dist = (e: { x: number; y: number }) => chebyshev(hero.x, hero.y, e.x, e.y);
+    const want = withoutWardedBoss(foes).filter((e) => (p.picksFights || s.turn < boldUntil || hunting.includes(e) || dist(e) <= 1) && ((giveUp.get(e.id) ?? 0) < 12 || dist(e) <= 1));
+    const near: Enemy | undefined = want.sort((a, b) => dist(a) - dist(b))[0];
+    const step = (x: number, y: number) => spent('moveOrAct', Math.sign(x - hero.x), Math.sign(y - hero.y));
+
+    // the torch: doused beside a foe that has not noticed, or as asked for
+    if (p.torch !== 'bright' && torchFuel(hero) > 0) {
+      const unaware = near && near.aiState !== 'hunting' && dist(near) <= 5;
+      const stance: TorchStance = p.torch === 'low' ? 'low' : unaware && sanityOf(hero) > 45 ? 'doused' : sanityOf(hero) < 60 ? 'bright' : 'low';
+      if ((hero.torchStance ?? 'bright') !== stance) act('setTorchStance', stance);
+    }
+
+    // stand clear of fire and gas, and of marked tiles when it notices them
+    if (eng.isHeroInHazard() && spent('escapeHazard')) continue;
+    const winding = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && e.windup && (foes.includes(e) || e.isBoss));
+    const marks = winding.flatMap((e) => e.windup?.tiles ?? []);
+    if (marks.some((t) => t.x === hero.x && t.y === hero.y)) {
+      const key = winding.map((e) => `${e.id}:${e.windup?.moveId ?? ''}`).join() + depth;
+      if (key !== noticed) { noticed = key; sees = rng.chance(p.readsMarks); }
+      const way = sees ? wayOut(floor, hero, marks) : null;
+      if (way?.length && step(way[0].x, way[0].y)) continue;
+    } else noticed = '';
+
+    // staying alive
+    if (hp < p.healAt) {
+      const heal = hero.inventory.find((i) => i.templateId === 'potion_healing' && known(i));
+      if (heal && use(heal)) continue;
+      if (near) {
+        const escape = hero.inventory.find((i) => ESCAPES.includes(i.templateId) && known(i));
+        if (escape && use(escape)) continue;
+        const gamble = hp < 0.3 && hero.inventory.find((i) => i.category === 'potion' && !known(i));
+        if (gamble && use(gamble)) continue;
+      }
+    }
+    if (p.fleeAt && hp < p.fleeAt && hunting.length && !hunting.some((e) => e.isBoss)) {
+      const away = stepAway(eng, hunting);
+      if (away && step(away.x, away.y)) continue;
+    }
+    if (torchFuel(hero) <= (p.torch === 'bright' ? TORCH_LOW : TORCH_LOW / 2)) {
+      const oil = hero.inventory.find((i) => i.category === 'fuel');
+      if (oil && use(oil)) continue;
+    }
+    if (!foes.length && (hungerBlocksRegen(hero) || (hp < 0.6 && !p.hoards))) {
+      const food = hero.inventory.find((i) => i.category === 'food' && (i.templateId !== 'mystery_meat' || isStarving(hero)));
+      if (food && use(food)) continue;
+    }
+
+    // fighting
+    if (near) {
+      const d = dist(near);
+      const pylon = near.kind === 'ironclad_colossus' ? floor.tiles.findIndex((t) => t.type === TileType.PylonActive && t.explored) : -1;
+      if (pylon >= 0) {
+        const at = { x: pylon % w, y: (pylon / w) | 0 };
+        const way = dist(at) <= 1 ? [at] : eng.planPathTo(at.x, at.y);
+        if (way.length && step(way[0].x, way[0].y)) continue;
+      }
+      if (p.arts && hero.weaponCharges > 0 && d <= eng.getWeaponArtInfo().range && near.aiState === 'hunting' && spent('useWeaponArt', near.x, near.y)) continue;
+      const cloak = d <= 2 && !hero.statuses.some((st) => st.kind === 'invisibility') && hero.inventory.find((i) => i.templateId === 'cloak_of_shadows' && (i.charges ?? 0) > 0);
+      if (cloak && use(cloak)) continue;
+      const cloaked = hero.statuses.some((st) => st.kind === 'invisibility');
+      if (d <= 6 && !cloaked && hasLineOfSight(floor, hero.x, hero.y, near.x, near.y) && shotReaches(floor, hero.x, hero.y, near.x, near.y)) {
+        // a class's own focus is its weapon, whoever plays it; the rest is for those who fight at range
+        const wand = [...hero.inventory, ...(hero.equipment.weapon ? [hero.equipment.weapon] : [])].find((i) =>
+          (FOCI.has(i.templateId) || (i.category === 'wand' && p.ranged)) && (i.charges ?? 0) > 0 && !NOT_AIMED.has(i.templateId) && !(i.templateId === 'wand_fireblast' && d <= 2));
+        if (wand && spent('zapItem', wand.id, near.x, near.y)) continue;
+        if (p.ranged && d >= 3) {
+          const thrown = hero.inventory.find((i) => (GRENADES.has(i.templateId) && known(i)) || ATTACK_SEEDS.has(i.templateId));
+          if (thrown && !p.hoards && spent('throwItem', thrown.id, near.x, near.y)) continue;
+          const quick = eng.getQuickThrowOption();
+          if (quick && quick.enemy.id === near.id && quick.item.templateId !== 'smoke_bomb' && spent('throwItem', quick.item.id, near.x, near.y)) continue;
+        }
+      }
+      if (d <= 1) {
+        if (step(near.x, near.y)) continue;
+      } else {
+        const path = eng.planPathTo(near.x, near.y);
+        if (!path.length || path.length > 14) giveUp.set(near.id, (giveUp.get(near.id) ?? 0) + 1);
+        const intoMarks = path.length > 0 && marks.some((t) => t.x === path[0].x && t.y === path[0].y);
+        if (path.length && !intoMarks && step(path[0].x, path[0].y)) continue;
+      }
+      act('waitTurn');
+      continue;
+    }
+
+    // between fights: grow, trade, dress, read
+    if (develop(eng, used, p.shop)) continue;
+    if (steadyMind(eng, (it) => use(it))) continue;
+    if (dress(eng, p, act)) continue;
+    if (!p.hoards || hero.level >= 12) {
+      const boost = hero.inventory.find((i) => i.templateId === 'potion_strength' && known(i));
+      if (boost && use(boost)) continue;
+      const up = hero.inventory.find((i) => i.templateId === 'scroll_upgrade' && known(i));
+      const { weapon, armor } = hero.equipment;
+      const target = weapon && armor && armor.level < weapon.level ? armor : weapon;
+      if (up && target && use(up, target.id)) continue;
+    }
+    const unknown = p.tries && hp > 0.6 && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
+    if (unknown && use(unknown)) continue;
+    if (hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && act('restUntilHealed', 120).ok) continue;
+
+    // onward
+    const key = hero.inventory.some((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === s.currentDepth));
+    const spots = floor.tiles.flatMap((t, i) => (t.explored && (t.type === TileType.StairsDown || (key && t.type === TileType.DoorLocked)) ? [{ x: i % w, y: (i / w) | 0, t: t.type }] : []));
+    const door = spots.find((t) => t.t === TileType.DoorLocked);
+    const stairs = spots.filter((t) => t.t === TileType.StairsDown).sort((a, b) => Number(isPerilous(eng, a)) - Number(isPerilous(eng, b)))[0];
+    const goTo = (g: { x: number; y: number }) => {
+      let path = eng.planPathTo(g.x, g.y);
+      if (!path.length) path = findPath(floor, hero.x, hero.y, g.x, g.y, { avoidHazards: false, allowGoalOccupied: true });
+      return path.length > 0 && step(path[0].x, path[0].y);
+    };
+    if (door && s.turn - arrived < 3000 && goTo(door)) continue;
+    const leave = stairs && s.turn - arrived >= p.floorTurns;
+    // auto-explore stops while any foe is in sight, asleep or fleeing ones too; a player walks on by hand.
+    // after coming back to one spot too often it keeps to its own search, as the two can point opposite ways at a sleeper's edge of sight
+    const more = leave ? null : foes.length || s.turn < boldUntil ? frontier(eng) : eng.findAutoExploreTarget();
+    if (more && goTo(more)) continue;
+    // the Crown and other goals stand in plain sight once a floor is explored
+    const crown = floor.tiles.findIndex((t) => t.explored && t.type === TileType.Pedestal);
+    if (!stairs && crown >= 0 && goTo({ x: crown % w, y: (crown / w) | 0 })) continue;
+    if (stairs) {
+      if (stairs.x === hero.x && stairs.y === hero.y) { if (act('useStairs').ok) continue; }
+      else if (goTo(stairs)) continue;
+    }
+    // no way on in sight: jump if the floor is an island, else search the walls, one place after another
+    const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => getTile(floor, hero.x + dx, hero.y + dy)?.type === TileType.Chasm);
+    if (edge && !hasBridgeEscape(floor, hero.x, hero.y) && act('fallIntoChasm').ok) continue;
+    const spot = nextSearchSpot(eng, searched);
+    if (spot && (spot.x !== hero.x || spot.y !== hero.y) && goTo(spot)) continue;
+    if (spot && (spot.x !== hero.x || spot.y !== hero.y)) searched.add(spot.y * w + spot.x);
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) searched.add((hero.y + dy) * w + hero.x + dx);
+    if (!spot) searched.clear();
+    act('searchArea');
+    if (s.turn === turn0) {
+      act('waitTurn');
+      if (++idle > 400) return;
+    } else idle = 0;
+  }
+}
+
+function isPerilous(eng: GameEngine, at: { x: number; y: number }): boolean {
+  const p = eng.getFloor().perilousStairs;
+  return Boolean(p && p.x === at.x && p.y === at.y);
+}
+
+/** Put on what is better. A tuner reads every property; others go by the plain numbers. */
+function dress(eng: GameEngine, p: Persona, act: (m: CommandName, ...a: unknown[]) => { ok: boolean }): boolean {
+  const hero = eng.state.hero;
+  for (const it of hero.inventory) {
+    if (it.category !== 'weapon' && it.category !== 'armor' && it.category !== 'ring') continue;
+    if (FOCI.has(it.templateId) || (it.cursed && it.cursedKnown)) continue;
+    const worn = hero.equipment[it.category];
+    if (worn && it.category === 'ring' && !p.tunesGear) continue;
+    let better: boolean;
+    if (!worn) better = true;
+    else if (p.tunesGear) {
+      const ev = eng.evaluateItem(it);
+      better = ev.verdict === 'upgrade' && ev.ratio > 1.05;
+    } else better = gearScore(it, hero.strength) > gearScore(worn, hero.strength) + 0.5;
+    if (better && act('equipItem', it.id).ok) return true;
+  }
+  if (!p.tunesGear) return false;
+  const mats = hero.salvageMaterials ?? { scrap: 0, arcaneDust: 0 };
+  for (const it of [hero.equipment.weapon, hero.equipment.armor]) {
+    if (!it) continue;
+    if (mats.scrap >= 5 && act('craftReinforceWithScrap', it.id).ok) return true;
+  }
+  return false;
+}
+
+/** The neighbour farthest from everything hunting, if that is farther than here. */
+function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: number } | null {
+  const hero = eng.state.hero;
+  const floor = eng.getFloor();
+  const room = (x: number, y: number) => Math.min(...from.map((e) => chebyshev(x, y, e.x, e.y)));
+  let best: { x: number; y: number } | null = null;
+  let most = room(hero.x, hero.y);
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const x = hero.x + dx, y = hero.y + dy;
+    const t = getTile(floor, x, y);
+    if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || t.fire > 0 || t.toxicGas > 0.2 || eng.getEnemyAt(x, y)) continue;
+    if (room(x, y) > most) { most = room(x, y); best = { x, y }; }
+  }
+  return best;
+}
+
+/** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers. */
+function frontier(eng: GameEngine): { x: number; y: number } | null {
+  const floor = eng.getFloor();
+  const { x: hx, y: hy } = eng.state.hero;
+  const w = floor.width;
+  const seen = new Uint8Array(w * floor.height);
+  const q = [hy * w + hx];
+  seen[q[0]] = 1;
+  for (let at = 0; at < q.length; at++) {
+    const x = q[at] % w, y = (q[at] / w) | 0;
+    let edge = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const t = getTile(floor, x + dx, y + dy);
+      if (!t) continue;
+      if (!t.explored) { if (t.type !== TileType.Wall && t.type !== TileType.Void) edge = true; continue; }
+      const j = (y + dy) * w + x + dx;
+      if (seen[j] || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || eng.getEnemyAt(x + dx, y + dy)) continue;
+      seen[j] = 1;
+      q.push(j);
+    }
+    if (edge && at > 0) return { x, y };
+  }
+  return null;
+}
+
+/** The nearest explored tile beside a wall that has not been searched from. Goes by explored ground only. */
+function nextSearchSpot(eng: GameEngine, searched: Set<number>): { x: number; y: number } | null {
+  const floor = eng.getFloor();
+  const { x: hx, y: hy } = eng.state.hero;
+  const w = floor.width;
+  const seen = new Uint8Array(w * floor.height);
+  const q = [hy * w + hx];
+  seen[q[0]] = 1;
+  for (let at = 0; at < q.length; at++) {
+    const x = q[at] % w, y = (q[at] / w) | 0;
+    let wall = false;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const t = getTile(floor, x + dx, y + dy);
+      if (!t) continue;
+      if (t.type === TileType.Wall || t.type === TileType.DoorSecret) wall = true;
+      const j = (y + dy) * w + x + dx;
+      if (seen[j] || !t.explored || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm) continue;
+      seen[j] = 1;
+      q.push(j);
+    }
+    if (wall && !searched.has(q[at])) return { x, y };
+  }
+  return null;
+}
+
+/** The balance bot as an agent. */
+function classic(policy: BotOptions['policy']): Agent['play'] {
+  return function* ({ eng, maxTurns, onStep, report, result }) {
+    const c = eng.state.config;
+    const it = botGameSteps(c.seed, c.heroClass, c.difficulty, { engine: eng, policy, maxDepth: c.maxDepth, maxTurns, onStep });
+    for (;;) {
+      const r = it.next();
+      if (r.done) {
+        result?.(r.value);
+        if (r.value.stuck) report('stuck: 400 decisions in a row did nothing');
+        return;
+      }
+      yield;
+    }
+  };
+}
+
+/** Anything legal, with a pull towards new ground so that it sees more than one room. */
+function* randomLegal({ eng, rng, onStep }: AgentContext): Generator<void, void, void> {
+  let wander = 0;
+  while (eng.state.status === 'playing') {
+    yield;
+    onStep();
+    const hero = eng.state.hero;
+    if (wander > 0 && !eng.getVisibleEnemies().some((e) => !e.isAlly)) {
+      wander--;
+      const here = getTile(eng.getFloor(), hero.x, hero.y);
+      if (here?.type === TileType.StairsDown && rng.chance(0.5)) { execute(eng, cmd('useStairs')); continue; }
+      const f = eng.getFloor();
+      const exit = getTile(f, f.exit.x, f.exit.y)?.explored ? f.exit : null;
+      const to = eng.findAutoExploreTarget() ?? exit;
+      const path = to ? eng.planPathTo(to.x, to.y) : [];
+      if (path.length && execute(eng, cmd('moveOrAct', Math.sign(path[0].x - hero.x), Math.sign(path[0].y - hero.y))).ok) continue;
+    }
+    const all = plausibleCommands(eng);
+    // draw the kind first, so that forty items don't crowd out everything else
+    const kinds = [...new Set(all.map((c) => c.m))];
+    const kind = rng.pick(kinds);
+    const o = execute(eng, rng.pick(all.filter((c) => c.m === kind)));
+    if (rng.chance(0.15)) wander = 25;
+    if (!o.turns && rng.chance(0.3)) execute(eng, cmd('waitTurn'));
+  }
+}
+
+/** Everything about a run except what was said about it. */
+const without = (eng: GameEngine): string => {
+  const { log: _log, ...s } = eng.exportState();
+  return JSON.stringify(s);
+};
+const wealth = (eng: GameEngine) => eng.state.hero.gold;
+
+/** Plays well, and between turns tries to break the rules: a refusal must cost and change nothing. */
+function* exploiter(ctx: AgentContext): Generator<void, void, void> {
+  const { eng, rng, report } = ctx;
+  const tried = new Set<string>();
+  const nonsense = (): { m: CommandName; a: unknown[] }[] => {
+    const s = eng.state;
+    const h = s.hero;
+    const f = eng.getFloor();
+    const it = h.inventory.length ? rng.pick(h.inventory) : null;
+    const worn = h.equipment.weapon ?? h.equipment.armor;
+    const loot = f.groundItems.length ? rng.pick(f.groundItems) : null;
+    const ware = f.shopItems.length ? rng.int(0, f.shopItems.length - 1) : -1;
+    return [
+      { m: 'useItem', a: ['no-such-item'] }, { m: 'throwItem', a: ['no-such-item', h.x, h.y] }, { m: 'zapItem', a: ['no-such-item', h.x, h.y] },
+      { m: 'buyShopItem', a: [-1] }, { m: 'buyShopItem', a: [9999] }, { m: 'sellInventoryItem', a: ['no-such-item'] },
+      { m: 'sellItems', a: [['no-such-item', 'no-such-item'], false] }, { m: 'buyBackItem', a: ['no-such-item'] }, { m: 'salvageItems', a: [['no-such-item']] },
+      { m: 'chooseRelic', a: ['no-such-relic'] }, { m: 'chooseStartBoon', a: ['no-such-boon'] }, { m: 'chooseEdge', a: ['no-such-item', 'keen'] },
+      { m: 'spendTalentPoint', a: ['no-such-talent'] }, { m: 'chooseLevelUpTalent', a: ['no-such-talent'] }, { m: 'chooseSubclass', a: ['no-such-path'] },
+      { m: 'acceptChallenge', a: ['no-such-room'] }, { m: 'activateShrine', a: ['no-such-shrine'] }, { m: 'activateShrine', a: ['no-such-shrine', true] }, { m: 'pickupGroundItem', a: ['no-such-item'] },
+      { m: 'useShopService', a: [{ service: 'temper', itemId: worn?.id, price: 0 }] }, { m: 'useShopService', a: [{ service: 'mend', price: -50 }] },
+      { m: 'kickAt', a: [h.x + 5, h.y] }, { m: 'kickAt', a: [-1, -1] }, { m: 'useWeaponArt', a: [-5, 999] }, { m: 'toggleDoorAjar', a: [-1, 0] }, { m: 'tossFlare', a: [-3, 4000] },
+      { m: 'brewRecipe', a: ['no-such-recipe'] }, { m: 'imbueStaff', a: ['no-such-wand'] }, { m: 'claimBranchRelic', a: [] }, { m: 'continueEndless', a: [] }, { m: 'pickRushDraft', a: ['no-such-item'] },
+      { m: 'socketRuneOnItem', a: ['no-such-rune', worn?.id ?? ''] }, { m: 'gambleCurioChest', a: ['no-such-tier'] }, { m: 'craftReinforceWithScrap', a: ['no-such-item'] },
+      { m: 'craftRerollAffixes', a: ['no-such-item'] }, { m: 'swapGroundItem', a: ['no-such-item', it?.id ?? '', 'salvage'] },
+      { m: 'moveOrAct', a: [0, 0] }, { m: 'moveOrAct', a: [7, 0] }, { m: 'moveOrAct', a: [0.5, 0] },
+      ...(getTile(f, h.x, h.y)?.type !== TileType.StairsDown ? [{ m: 'useStairs' as const, a: [] }] : []),
+      // someone else's things, from afar
+      ...(loot && chebyshev(loot.x, loot.y, h.x, h.y) > 1 ? [{ m: 'pickupGroundItem' as const, a: [loot.item.id] }, { m: 'useGroundItem' as const, a: [loot.item.id] }, { m: 'useItem' as const, a: [loot.item.id] }] : []),
+      ...(ware >= 0 ? [{ m: 'useItem' as const, a: [f.shopItems[ware].item.id] }, { m: 'sellInventoryItem' as const, a: [f.shopItems[ware].item.id] }] : []),
+      ...(ware >= 0 && !eng.isInShop() ? [{ m: 'buyShopItem' as const, a: [ware] }] : []),
+      ...(!eng.isInShop() && it ? [{ m: 'sellInventoryItem' as const, a: [it.id] }] : []),
+    ];
+  };
+  const probe = () => {
+    for (const c of rng.shuffle(nonsense()).slice(0, 4)) {
+      const before = without(eng);
+      let o;
+      try { o = executeRaw(eng, c); } catch (e) {
+        note(`${c.m}(${show(c.a)}) threw ${(e as Error).message}`);
+        continue;
+      }
+      const after = without(eng);
+      if (!o.ok && after !== before) note(`${c.m}(${show(c.a)}) was refused but changed the run: ${firstDifference(JSON.parse(before), JSON.parse(after))}`);
+      const leap = c.m === 'moveOrAct' && c.a.some((x) => Math.abs(Number(x)) > 1 || !Number.isInteger(x));
+      if (o.ok && (leap || c.a.some((x) => typeof x === 'string' && x.startsWith('no-such')))) note(`${c.m}(${show(c.a)}) was accepted`);
+      if (eng.state.status !== 'playing') return;
+    }
+  };
+  const haggle = () => {
+    if (!eng.isInShop()) return;
+    // buy and sell straight back, sell and buy straight back: neither may make money
+    const h = eng.state.hero;
+    const f = eng.getFloor();
+    const i = f.shopItems.findIndex((si) => si.price <= h.gold);
+    if (i >= 0) {
+      const { id, templateId } = f.shopItems[i].item;
+      const gold = wealth(eng);
+      if (executeRaw(eng, { m: 'buyShopItem', a: [i, id] }).ok) {
+        executeRaw(eng, { m: 'buyShopItem', a: [i, id] }); // the second tap
+        const mine = h.inventory.find((x) => x.id === id) ?? h.inventory.find((x) => x.templateId === templateId);
+        if (mine) executeRaw(eng, { m: 'sellItems', a: [[mine.id, mine.id], false] });
+        if (wealth(eng) > gold) note(`buying ${templateId} and selling it back made ${wealth(eng) - gold} gold`);
+      }
+    }
+    const spare = h.inventory.find((x) => !x.locked && !x.favorite && x.quantity === 1);
+    if (spare) {
+      const gold = wealth(eng);
+      if (executeRaw(eng, { m: 'sellInventoryItem', a: [spare.id] }).ok) {
+        executeRaw(eng, { m: 'buyBackItem', a: [spare.id] });
+        if (h.inventory.some((x) => x.id === spare.id) && wealth(eng) > gold) note(`selling ${spare.templateId} and buying it back made ${wealth(eng) - gold} gold`);
+      }
+    }
+  };
+  const note = (what: string) => {
+    const key = what.replace(/\d+/g, '#');
+    if (tried.has(key)) return;
+    tried.add(key);
+    report(what);
+  };
+  // a player good enough to reach the merchants, altars and guardians where rules are worth breaking
+  const inner = personality({ ...PLAIN, ...PERSONAS.strategist.p }, ctx);
+  let n = 0;
+  for (;;) {
+    if (inner.next().done) return;
+    n++;
+    if (n % 40 === 0) probe();
+    if (n % 10 === 0) haggle();
+    yield;
+  }
+}
+const show = (a: unknown[]) => a.map((x) => JSON.stringify(x)).join(', ');
+
+export const AGENTS: Record<string, Agent> = {
+  balanced: { id: 'balanced', label: 'Balanced', what: 'the careful balance bot: what the 15-35% win band is measured with', sight: 'knows_stairs', play: classic('careful') },
+  practised: { id: 'practised', label: 'Practised', what: 'the strong balance bot: full rests, arts, range', sight: 'knows_stairs', play: classic('strong') },
+  nightblade: { id: 'nightblade', label: 'Nightblade', what: 'the balance bot with rogue ambushes; plays exactly like balanced for every other class', sight: 'knows_stairs', play: classic('rogue') },
+  ...Object.fromEntries(Object.entries(PERSONAS).map(([id, d]) => [id, {
+    id, label: d.label, what: d.what, sight: 'player' as const, play: (ctx: AgentContext) => personality({ ...PLAIN, ...d.p }, ctx),
+  }])),
+  random: { id: 'random', label: 'Random', what: 'any plausible command, whatever it does', sight: 'player', play: randomLegal },
+  exploit: { id: 'exploit', label: 'Exploit tester', what: 'capable play plus malformed, repeated and out-of-place commands', sight: 'privileged', play: exploiter },
+};
+
+export const PERSONALITIES: readonly string[] = Object.keys(PERSONAS);

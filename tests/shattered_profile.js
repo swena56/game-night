@@ -1,5 +1,6 @@
 // Reproducible renderer baseline. Run from repo root: node tests/shattered_profile.js (PROFILE_QUALITY=low|medium|high fixes the graphics level)
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const { readFileSync } = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -28,6 +29,7 @@ const path = require('node:path');
       window.UI.shattered.render({ code: 'PROFILE', gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'PROFILE-1', difficulty: 'normal', progress: {} } }, { act: async () => ({}), quiet: () => {} });
     });
     await page.waitForFunction(() => window.__spdDebug?.renderer() && document.querySelector('.spd-viewport canvas'), null, { timeout: 30000 });
+    await passTitle(page);
     const samples = [];
     for (const depth of [1, 6, 11, 16, 21]) {
       const sample = await page.evaluate(async (d) => {

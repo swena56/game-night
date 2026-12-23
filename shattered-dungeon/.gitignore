@@ -4,3 +4,13 @@ floor-validation.json
 sim-sweep.json
 sim-failures/
 balance-band.json
+
+# reports the QA scripts write (npm run simulate, validate:floors, perf)
+sim-failures/
+sim-report.json
+sim-runs.csv
+sim-sweep.*
+boss-*.json
+perf.json
+floor-validation*.json
+balance-band.json

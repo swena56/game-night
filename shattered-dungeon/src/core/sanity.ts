@@ -13,6 +13,7 @@ import { gearStat } from './gearMods';
 import { effectiveStance } from './light';
 import { hasRelic } from './relics';
 import { has } from './talentPaths';
+import { knob } from './tuning';
 import type { DungeonFloor, Hero, RegionId } from './types';
 
 export const SANITY = {
@@ -92,7 +93,7 @@ export function darknessMult(h: Hero): number {
   m *= gearStat(h, 'sanityLoss');
   m *= h.trial?.drain ?? 1;
   if ((h.sanityWard ?? 0) > 0) m *= SANITY.wardMult;
-  return Math.max(SANITY.minResist, m);
+  return Math.max(SANITY.minResist, m) * knob('sanityLoss');
 }
 
 /** What the light is doing to this hero's mind, for the rules and for the HUD to explain. */

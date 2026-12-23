@@ -124,7 +124,7 @@ const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifi
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
 
 /** A gear score, so the bot only swaps for something clearly better that it is strong enough to wear. */
-function gearScore(it: Item, str: number): number {
+export function gearScore(it: Item, str: number): number {
   if (it.cursed && it.cursedKnown) return -99;
   const pen = Math.max(0, (it.strReq ?? 10) - str) * 3;
   if (it.category === 'weapon') return ((it.minDmg ?? 1) + (it.maxDmg ?? 4)) / 2 + it.level * 1.5 - pen;
@@ -700,7 +700,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
 const UNEASY = 45;
 
 /** Out of a fight and rattled: drink a cordial, or set a candle down when the torch is nearly out. */
-function steadyMind(eng: GameEngine, use: (it: Item) => boolean): boolean {
+export function steadyMind(eng: GameEngine, use: (it: Item) => boolean): boolean {
   const hero = eng.state.hero;
   if (sanityOf(hero) >= UNEASY || (hero.sanityWard ?? 0) > 0) return false;
   const cordial = hero.inventory.find((i) => i.templateId === 'wick_cordial');
@@ -824,7 +824,10 @@ function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'b
  * (taking the level-up draft when offered), buy healing and upgrades in shops, and take quests. Returns true when it
  * used the step (so the caller re-plans); free actions return false and fall through.
  */
-function develop(eng: GameEngine, used: Record<string, number>, plan?: ShopPlan): boolean {
+/** Lampless merchants the bot has already dimmed its torch for. Kept here, not on the floor: writing game state broke replays. */
+const turnedDown = new WeakSet<object>();
+
+export function develop(eng: GameEngine, used: Record<string, number>, plan?: ShopPlan): boolean {
   const hero = eng.state.hero;
   if (hero.subclass === 'none' && hero.level >= 3) {
     const def = HERO_CLASS_DEFS[hero.heroClass];
@@ -843,7 +846,7 @@ function develop(eng: GameEngine, used: Record<string, number>, plan?: ShopPlan)
   const m = eng.getFloor().merchant;
   const at = getTile(eng.getFloor(), hero.x, hero.y);
   const shy = m?.kind === 'lampless' && plan === 'wares' && eng.getFloor().rooms[at?.roomId ?? -1]?.kind === 'shop' && !eng.getVisibleEnemies().some((e) => !e.isAlly && e.hp > 0);
-  if (shy && !eng.isInShop() && !m.done?.includes('bot') && eng.setTorchStance('low')) (m.done ??= []).push('bot');
+  if (shy && !eng.isInShop() && !turnedDown.has(m) && eng.setTorchStance('low')) turnedDown.add(m);
   if (eng.isInShop()) {
     const before = eng.state.turn;
     shop(eng, used, plan);

@@ -13,6 +13,7 @@ import { relicBurnMult, relicFuelFloor, relicNoticeBonus } from './relics';
 import { artifactBurnMult, artifactNoticeBonus, emberBoxRelight } from './legendaries';
 import { gearStat } from './gearMods';
 import { burnMultFor, has } from './talentPaths';
+import { knob } from './tuning';
 import type { Hero } from './types';
 
 type Talented = { talents?: Record<string, number> };
@@ -131,7 +132,7 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
   if (h.lanternSealed) return null; // Drain Lantern: shut tight while its bearer wades
   const st = h.torchStance ?? 'bright';
   // round 2 relics: Quicksilver / Ember Tongue burn more; a Cinder Heart never lets the flame go out
-  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1));
+  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * knob('torchBurn') * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1));
   h.torchFuel = after;
   if (before > 0 && after <= 0) {
     // Pilgrim's Ember Box (legendary): the ember relights a guttering torch, once, then must rekindle

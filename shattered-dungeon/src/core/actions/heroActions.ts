@@ -305,11 +305,21 @@ export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number
   return delta;
 }
 
+/**
+ * Is this a talent the hero's class has at all? `canTake` only knows ranks and order, and any other string used to pass:
+ * a co-op client could name another class's talent, or one that doesn't exist, and be given it (found by sim/agents.ts).
+ */
+function isTalentOf(hero: Pick<Hero, 'heroClass'>, id: string): boolean {
+  return KEYSTONES.some((k) => k.id === id) || UNIVERSAL_TALENTS.some((t) => t.id === id)
+    || (CLASS_PATHS[hero.heroClass] ?? []).some((p) => p.tiers[0] === id || p.tiers[1].id === id || p.tiers[2].id === id)
+    || (HERO_CLASS_DEFS[hero.heroClass]?.talents ?? []).some((t) => t.id === id);
+}
+
 export function spendTalent(hero: Hero, talentId: string): boolean {
   if (hero.talentPoints <= 0) return false;
   const cur = hero.talents[talentId] ?? 0;
   // gameplay depth phase 3: path nodes need their tier, keystones their level, and only one keystone per level
-  if (!canTake(hero, talentId)) return false;
+  if (!isTalentOf(hero, talentId) || !canTake(hero, talentId)) return false;
   // record what older-save wands already carry before the rank goes up, so they still get this rank's charge
   if (talentId === 'arcane_surge') for (const it of [hero.equipment.weapon, ...hero.inventory]) if (it) settleArcaneSurge(hero, it);
   hero.talents[talentId] = cur + 1;

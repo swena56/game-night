@@ -236,6 +236,11 @@ function connects(t: TileType): boolean {
     t !== TileType.PylonInactive &&
     t !== TileType.PylonActive &&
     t !== TileType.Statue &&
+    // cover (TODO #4, #19): left out of this list, a statue could be set beside a brazier and shut a passage between them
+    t !== TileType.Crate &&
+    t !== TileType.Pillar &&
+    t !== TileType.Brazier &&
+    t !== TileType.Mirror &&
     t !== TileType.Chasm &&
     t !== TileType.PushBlock &&
     t !== TileType.Barricade &&

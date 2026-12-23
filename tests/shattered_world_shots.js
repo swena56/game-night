@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
+const { passTitle } = require('./shattered_title');
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-world');
 fs.mkdirSync(OUT, { recursive: true });
 const BASE = process.env.SPD_URL || 'http://localhost:5199/';
@@ -19,6 +20,7 @@ const DEPTHS = (process.env.DEPTHS || '1,2,3,4,6,7,8,9,11,12,13,14,16,17,18,19,2
   const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   await page.goto(`${BASE}?seed=${process.env.SEED || 'WORLD-SHOTS-1'}`);
   await page.waitForSelector('[data-spd-bag]', { timeout: 120000 });
+  await passTitle(page);
   await page.getByText('Skip introduction', { exact: true }).click();
   await page.getByText('Descend without an offering', { exact: true }).click();
   await page.waitForTimeout(400);

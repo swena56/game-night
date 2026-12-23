@@ -5,6 +5,17 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 ## 1.0.0 (release candidate, 2026-12-23)
 
 ### Added
+- **A living dungeon.** Foes act on what they could see, hear or smell. Noise carries by weapon and stops at walls. A foe
+  that loses you searches in its own way, gives up and goes home. A mark over its head shows what it knows.
+- **Guardians rebuilt.** All five have warned attacks whose marks are exactly the tiles hit, wind-ups you can break, and
+  arenas you can use against them. Competitive matches keep the older bosses.
+- **Gear with a purpose.** Properties that reward a way of playing, charms on Rare rings, signature powers on Legendary
+  and Mythic gear, and pacts on cursed gear: real power at a real price.
+- **Things to discover.** Hidden signs that need the right light, echoes, ten rare strange rooms, and things only a
+  frayed mind sees. The journal keeps what you find.
+- **Endings.** What you did on the way down decides how it can end. Also a title screen, an archive of past runs,
+  origins, cloaks and traces of earlier runs.
+- More specialist merchants and services, with scarcer stock (docs/economy-overhaul.md).
 - **Darkness means something.** Light is worked out tile by tile from every real source, so putting your torch out takes
   away only its own light. Time in the dark wears down a sanity meter (0 to 100, five states). It never costs health.
 - **The Hollow**, which notices those who stay in the dark too long. It warns, watches, follows and then hunts. Real light
@@ -21,11 +32,21 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Deaths have weight: a stagger, a fall, a bounce and a beat lying still.
 - Ordinary foes from floor 11 on are tougher, to keep pace with what merchants sell (docs/balance-report.md).
 - The Thornwood Bow gains a little extra damage from level 13, to keep pace with those foes.
+- Origins replace the old perks that gave every later run free supplies. Each one gives and takes.
 - Player against player: the Thornstalker has 6 more health.
 - Runs saved in 1.0 can't be opened by older versions, which now say so instead of crashing. Older runs still open.
 - When nobody conquers the dungeon, nobody is named the winner.
 
 ### Fixed
+- Paying Arcane Dust to re-roll an item's properties removed them all. It now changes one and keeps the rest.
+- Co-op: elemental armor runes never took effect.
+- Side branches could hold a whole guardian floor, which paid its trophy and feat twice.
+- A talent of another class, or one that doesn't exist, could be learnt by a client that asked for it, in co-op too.
+- A camp's fire could take the place of the Vault-Keeper, and the treasury's only key went with it.
+- Iron bars, cave crystals and statues could wall off a room or a vault door.
+- A side branch's merchant and the main floor's could sell two things that counted as one.
+- Tithe Gold lost its name when a run was loaded, and then its curse would not lift.
+- A refused action (walking at a wall, using what can't be used) lowered a raised shield or spent a run-up.
 - Wand bolts, arrows and thrown weapons were removed the moment they were fired.
 - The aim line and Quick Throw ignored crates and pillars that stop a shot.
 - Flares gave no light.
@@ -40,7 +61,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Side branches, runes and endless descent are solo only.
 - Some phones reset their graphics. The view recovers by itself.
 
-## Unreleased — economy overhaul
+## 1.0.0, part 2 — economy overhaul
 
 Details, numbers and how to tune it: docs/economy-overhaul.md.
 
@@ -67,7 +88,7 @@ Details, numbers and how to tune it: docs/economy-overhaul.md.
 - Selling more than 12 items at once lost the oldest from buyback.
 - Co-op: gold from a wayside event went to a purse nobody could spend.
 
-## Unreleased — production readiness (phase 6)
+## 1.0.0, part 3 — production readiness
 
 ### Fixed
 - **Softlock**: a wounded explorer could spawn in the only corridor to the stairs. They block their tile until helped,
