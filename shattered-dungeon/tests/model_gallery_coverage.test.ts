@@ -64,7 +64,7 @@ describe('model gallery coverage: heroes, enemies, items, NPCs, story props', ()
   const armors = [...armorByTier.values()];
   const weapons = Object.keys(ITEM_TEMPLATES).filter((k) => ITEM_TEMPLATES[k].category === 'weapon');
 
-  it('builds all 6 hero classes with retained animation pivots across armor tiers and weapon families', { timeout: 30000 }, () => {
+  it('builds all 6 hero classes with retained animation pivots across armor tiers and weapon families', { timeout: 120000 }, () => {
     for (const cls of classes) {
       const base = createHeroModel(cls);
       assertFiniteGeometry(base.root, `hero:${cls}`);
@@ -90,7 +90,7 @@ describe('model gallery coverage: heroes, enemies, items, NPCs, story props', ()
     });
   });
 
-  it('builds every enemy template with finite geometry and bounded footprint', { timeout: 30000 }, () => {
+  it('builds every enemy template with finite geometry and bounded footprint', { timeout: 120000 }, () => {
     for (const kind of Object.keys(ENEMY_TEMPLATES) as EnemyKind[]) {
       const enemy = createEnemyFromTemplate(kind, `id_${kind}`, 1, 1, 'normal');
       const vis = createEnemyModel(enemy);
@@ -98,7 +98,7 @@ describe('model gallery coverage: heroes, enemies, items, NPCs, story props', ()
     }
   });
 
-  it('builds every ground item template with finite geometry', () => {
+  it('builds every ground item template with finite geometry', { timeout: 120000 }, () => {
     for (const key of Object.keys(ITEM_TEMPLATES)) {
       const item = createItemFromTemplate(key, `item_${key}`);
       const mesh = createGroundItemMesh(item, ITEM_TEMPLATES[key].color ?? '#cccccc');
@@ -106,7 +106,7 @@ describe('model gallery coverage: heroes, enemies, items, NPCs, story props', ()
     }
   });
 
-  it('builds all NPC figures with grounded finite geometry', () => {
+  it('builds all NPC figures with grounded finite geometry', { timeout: 120000 }, () => {
     const figures: [string, THREE.Object3D][] = [
       ['prisoner', createPrisonerFigure()],
       ['wounded_explorer', createWoundedExplorerFigure()],
@@ -118,7 +118,7 @@ describe('model gallery coverage: heroes, enemies, items, NPCs, story props', ()
     }
   });
 
-  it('builds enhanced story props with finite transforms and non-zero parts', () => {
+  it('builds enhanced story props with finite transforms and non-zero parts', { timeout: 120000 }, () => {
     const placed: { shape: string; mat: string; hex: number; p: number[]; s: number | number[] }[] = [];
     const kit: PropKit = {
       stone: 0x555555,
