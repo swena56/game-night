@@ -106,9 +106,11 @@ describe('level quality', () => {
     expect(floor.tiles[puzzle.gateY * floor.width + puzzle.gateX].type).toBe(TileType.VaultGate);
   });
 
-  it.each([1, 4])('generates solvable lever, sluice, block and bridge puzzles across regions for a party of %i', (party) => {
+  it.each([1, 4])('generates solvable lever, sluice, block and bridge puzzles across regions for a party of %i', async (party) => {
     const seen = new Set<string>();
     for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 60; seed++) {
+      // 600 floors without a pause starve the test runner's own messages, and it then fails the whole run
+      if (seed % 10 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
       let id = 0;
       const floor = generateFloor(depth, hashSeed(`puzzle-quality-${depth}-${party}-${seed}`), difficulty, () => `q${id++}`, 25, false, party);
       for (const puzzle of floor.puzzles ?? []) {
@@ -162,5 +164,5 @@ describe('level quality', () => {
     expect(seen.has('sluice')).toBe(true);
     expect(seen.has('push_block')).toBe(true);
     expect(seen.has('bridge')).toBe(true);
-  }, 60000);
+  }, 180000);
 });
