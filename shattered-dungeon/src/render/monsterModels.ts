@@ -1128,28 +1128,95 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new SmoothSphere(0.06, 12, 10), orb, [0.22, 0.54, 0.18]));
   },
 
-  clockwork_repairer(ctx) {
-    // Clockwork Repairer: brass maintenance rig with welding torch arm and glowing cyan core
-    const { body: b, main, accent } = ctx;
+  clockwork_repairer({ body: b, main, accent }) {
+    // Clockwork Repairer: a squat boiler on three bent legs, a lens for a face, one arm a welding torch, the other a wrench
+    const brass = std('brass', 0xb68a3a, 0.36, 0.8);
+    const iron = darkIron();
     const core = glow(0x38bdf8, 1.4);
-    b.add(part(new SmoothSphere(0.2, 16, 12), main, [0, 0.52, 0], undefined, [1, 0.85, 1]));
-    b.add(part(new SmoothTorus(0.205, 0.02, 8, 28), accent, [0, 0.52, 0], [Math.PI / 2, 0, 0]));
-    b.add(part(new SmoothSphere(0.06, 12, 10), core, [0, 0.52, 0.19], undefined, [1, 1, 0.5]));
-    b.add(limb(accent, [0.18, 0.5, 0.06], [0.3, 0.42, 0.2], 0.022, 0.014));
-    b.add(part(new SmoothSphere(0.035, 10, 8), core, [0.3, 0.42, 0.22]));
-    b.add(limb(main, [-0.18, 0.5, 0.06], [-0.28, 0.44, 0.16], 0.02, 0.015));
+    // three jointed legs on round feet
+    for (const a of [0.6, Math.PI - 0.6, -Math.PI / 2]) {
+      const x = Math.cos(a), z = Math.sin(a);
+      b.add(...capsuleLimb(iron, [x * 0.12, 0.36, z * 0.12], [x * 0.27, 0.3, z * 0.27], 0.032, 0.034));
+      b.add(limb(brass, [x * 0.27, 0.3, z * 0.27], [x * 0.25, 0.04, z * 0.25], 0.028, 0.016));
+      b.add(part(new SmoothCylinder(0.035, 0.055, 0.04, 12), iron, [x * 0.25, 0.02, z * 0.25]));
+    }
+    // riveted boiler body, waist gear, gauge
+    b.add(part(lathe([[0.06, 0.28], [0.15, 0.32], [0.2, 0.42], [0.2, 0.54], [0.15, 0.64], [0.07, 0.67]], 22), main));
+    b.add(part(gearGeo(0.225, 14, 0.035), brass, [0, 0.4, 0], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothTorus(0.198, 0.016, 8, 28), accent, [0, 0.55, 0], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothCylinder(0.055, 0.055, 0.03, 16), brass, [0, 0.48, 0.195], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothCylinder(0.042, 0.042, 0.034, 16), bone(), [0, 0.48, 0.198], [Math.PI / 2, 0, 0]));
+    b.add(part(new BevelBox(0.007, 0.036, 0.006), iron, [0.008, 0.488, 0.217], [0, 0, -0.6]));
+    // head: a turret with one big lens under a brow plate, and an aerial
+    b.add(part(new SmoothCylinder(0.05, 0.06, 0.06, 14), iron, [0, 0.69, 0]));
+    b.add(part(new SmoothSphere(0.115, 18, 14), main, [0, 0.79, 0], undefined, [1.05, 0.88, 1]));
+    b.add(part(new SmoothCylinder(0.068, 0.076, 0.07, 18), brass, [0, 0.79, 0.1], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothSphere(0.052, 14, 10), core, [0, 0.79, 0.132], undefined, [1, 1, 0.5]));
+    b.add(part(new BevelBox(0.13, 0.018, 0.08), iron, [0, 0.862, 0.105], [0.35, 0, 0]));
+    b.add(limb(iron, [0.07, 0.87, -0.03], [0.1, 1.0, -0.06], 0.007), part(new SmoothSphere(0.016, 8, 6), core, [0.1, 1.01, -0.06]));
+    // right: torch arm with a hose from the tank on its back
+    b.add(part(new SmoothSphere(0.055, 14, 10), brass, [0.21, 0.58, 0]));
+    b.add(...capsuleLimb(iron, [0.23, 0.57, 0.01], [0.31, 0.45, 0.08], 0.032, 0.03));
+    b.add(limb(brass, [0.31, 0.45, 0.08], [0.29, 0.45, 0.26], 0.03, 0.022));
+    b.add(limb(iron, [0.29, 0.45, 0.25], [0.28, 0.45, 0.33], 0.018, 0.011));
+    b.add(part(new SmoothCone(0.024, 0.09, 10), core, [0.277, 0.45, 0.375], [Math.PI / 2, 0, 0]));
+    b.add(part(new SmoothCylinder(0.06, 0.06, 0.24, 16), brass, [0.02, 0.56, -0.2], [0, 0, 0.15]));
+    b.add(limb(leather(), [0.06, 0.66, -0.19], [0.25, 0.64, -0.08], 0.012), limb(leather(), [0.25, 0.64, -0.08], [0.31, 0.47, 0.07], 0.012));
+    // left: an open wrench
+    b.add(part(new SmoothSphere(0.055, 14, 10), brass, [-0.21, 0.58, 0]));
+    b.add(...capsuleLimb(iron, [-0.23, 0.57, 0.01], [-0.31, 0.44, 0.07], 0.032, 0.03));
+    b.add(limb(brass, [-0.31, 0.44, 0.07], [-0.3, 0.42, 0.21], 0.028, 0.022));
+    b.add(part(new BevelBox(0.03, 0.2, 0.022), steel(), [-0.3, 0.46, 0.25], [0.35, 0, 0]));
+    mirror((s) => b.add(part(new BevelBox(0.024, 0.075, 0.024), steel(), [-0.3 + s * 0.03, 0.585, 0.295], [0.35, 0, -s * 0.25])));
   },
 
-  scavenger(ctx) {
-    // Loot Gremlin: hunched nimble goblinoid with a bulging sack on its back
-    const { body: b, main, accent } = ctx;
+  scavenger({ body: b, main, accent }) {
+    // Loot Gremlin: a hunched goblin, all ears, nose and grin, with long arms and a sack too big for it
     const eye = glow(0xfacc15, 1.2);
-    legs(b, main, leather(), leather(), { x: 0.08, r: 0.045 });
-    b.add(part(new SmoothSphere(0.15, 14, 10), main, [0, 0.38, 0.02], undefined, [1, 1.15, 0.9]));
-    b.add(part(new SmoothSphere(0.11, 12, 10), main, [0, 0.6, 0.06]));
-    eyes(b, eye, 0.62, 0.14, 0.04, 0.016, 0.6);
-    // Loot sack on back
-    b.add(part(new SmoothSphere(0.14, 12, 10), accent, [0, 0.44, -0.14], undefined, [1, 1.1, 0.9]));
+    const hide = std('gremlin_rag', 0x5a4030, 0.92);
+    const claw = std('gremlin_claw', 0x2a2620, 0.6);
+    // bandy legs and long bare feet
+    mirror((s) => {
+      b.add(...capsuleLimb(main, [s * 0.07, 0.29, -0.01], [s * 0.13, 0.18, 0.06], 0.046, 0.036));
+      b.add(limb(main, [s * 0.13, 0.18, 0.06], [s * 0.1, 0.05, 0.0], 0.034, 0.024));
+      b.add(part(new SmoothSphere(0.042, 10, 8), main, [s * 0.105, 0.028, 0.045], undefined, [0.9, 0.6, 1.9]));
+      for (let i = -1; i < 2; i++) b.add(part(new SmoothCone(0.01, 0.035, 5), claw, [s * 0.105 + i * 0.022, 0.018, 0.13], [Math.PI / 2, 0, 0]));
+    });
+    // pot belly under a ragged jerkin and a rope belt
+    b.add(part(new SmoothSphere(0.13, 16, 12), main, [0, 0.36, 0.03], [0.25, 0, 0], [1, 1.12, 0.95]));
+    b.add(part(robe([[0.165, 0.24], [0.15, 0.31], [0.142, 0.4], [0.115, 0.49], [0.06, 0.53]], 6, 0.022, 20), hide, [0, 0, 0.01], [0.16, 0, 0]));
+    b.add(part(new SmoothTorus(0.163, 0.013, 6, 22), accent, [0, 0.335, 0.045], [Math.PI / 2 + 0.16, 0, 0]));
+    // wide low head thrust forward
+    const hx: V3 = [0, 0.62, 0.13];
+    b.add(limb(main, [0, 0.49, 0.04], [0, 0.58, 0.1], 0.055, 0.05));
+    b.add(part(new SmoothSphere(0.125, 18, 14), main, hx, undefined, [1.12, 0.88, 0.95]));
+    b.add(part(new SmoothSphere(0.085, 14, 10), main, [0, 0.565, 0.18], undefined, [1.15, 0.6, 0.85])); // jaw
+    b.add(part(new BevelBox(0.17, 0.03, 0.05), main, [0, 0.67, 0.21], [0.35, 0, 0])); // brow
+    b.add(part(new SmoothCone(0.032, 0.14, 10), main, [0, 0.605, 0.29], [Math.PI / 2 + 0.35, 0, 0])); // long nose
+    eyes(b, eye, 0.643, 0.228, 0.056, 0.024, 0.85);
+    mirror((s) => b.add(part(new SmoothSphere(0.008, 6, 5), voidMat(), [s * 0.054, 0.642, 0.245], undefined, [0.7, 1.3, 0.6])));
+    b.add(part(new BevelBox(0.13, 0.026, 0.02), voidMat(), [0, 0.563, 0.243])); // grin
+    for (let i = 0; i < 5; i++) b.add(part(new SmoothCone(0.011, i === 0 || i === 4 ? 0.042 : 0.026, 4), tooth(), [(i - 2) * 0.027, i % 2 ? 0.573 : 0.556, 0.256], [i % 2 ? Math.PI : 0, 0, 0]));
+    // ears like sails, paler inside; one has a ring in it
+    mirror((s) => {
+      b.add(part(new SmoothCone(0.062, 0.26, 10), main, [s * 0.24, 0.67, 0.08], [-0.2, 0, -s * 1.2], [1, 1, 0.38]));
+      b.add(part(new SmoothCone(0.036, 0.19, 8), std('gremlin_ear', 0xb56a55, 0.8), [s * 0.225, 0.665, 0.1], [-0.2, 0, -s * 1.2], [1, 1, 0.3]));
+    });
+    b.add(part(new SmoothTorus(0.022, 0.005, 6, 14), gold(), [0.29, 0.655, 0.09], [0, 0.6, 0]));
+    // long arms: one grips the sack's neck over the shoulder, the other reaches, claws spread
+    b.add(...capsuleLimb(main, [-0.13, 0.48, 0.03], [-0.24, 0.42, 0.06], 0.036, 0.03));
+    b.add(limb(main, [-0.24, 0.42, 0.06], [-0.15, 0.55, 0.0], 0.029, 0.024), part(new SmoothSphere(0.036, 10, 8), main, [-0.14, 0.56, -0.01]));
+    b.add(...capsuleLimb(main, [0.13, 0.48, 0.03], [0.25, 0.36, 0.08], 0.036, 0.03));
+    b.add(limb(main, [0.25, 0.36, 0.08], [0.24, 0.34, 0.25], 0.028, 0.023), part(new SmoothSphere(0.034, 10, 8), main, [0.24, 0.34, 0.26]));
+    for (let i = -1; i < 2; i++) b.add(limb(main, [0.24 + i * 0.018, 0.345, 0.275], [0.24 + i * 0.036, 0.35, 0.335], 0.011, 0.008), part(new SmoothCone(0.009, 0.034, 5), claw, [0.24 + i * 0.04, 0.35, 0.35], [Math.PI / 2, 0, -i * 0.25]));
+    // the sack: lumpy, tied, patched, with loot poking out
+    b.add(part(new SmoothSphere(0.17, 16, 12), accent, [0.01, 0.45, -0.17], [0, 0, 0.1], [1.05, 1.1, 0.95]));
+    b.add(part(new SmoothSphere(0.1, 12, 10), accent, [0.09, 0.36, -0.21]), part(new SmoothSphere(0.085, 12, 10), accent, [-0.09, 0.39, -0.22]));
+    b.add(part(new SmoothCone(0.075, 0.13, 12), accent, [-0.06, 0.64, -0.12], [Math.PI - 0.35, 0, 0.45]));
+    b.add(part(new SmoothTorus(0.036, 0.012, 6, 16), leather(), [-0.045, 0.61, -0.13], [Math.PI / 2 - 0.35, 0.3, 0]));
+    b.add(part(new BevelBox(0.09, 0.09, 0.012), hide, [0.06, 0.47, -0.335], [0.1, 0, 0.3]));
+    b.add(part(new SmoothCylinder(0.03, 0.022, 0.07, 12), gold(), [-0.02, 0.72, -0.13], [0.3, 0, 0.3]));
+    b.add(part(new SmoothSphere(0.022, 8, 6), glow(0xf43f5e, 0.7), [-0.09, 0.7, -0.1]));
   },
 
   necromancer(ctx) {

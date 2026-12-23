@@ -2,7 +2,7 @@ import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
 import type { AttackMove } from './combatAnim';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BevelBox, bladeGeo, lathe, limb, part, robe, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
+import { BevelBox, bladeGeo, capsuleLimb, lathe, limb, part, robe, sharedMat, slab, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { sigilDecal } from './decals';
 import { sharedPbrMat } from './assetPipeline';
 import { buildGroundArmorMesh, buildWeaponMesh, classifyWeaponFamily } from './weaponModels';
@@ -1449,47 +1449,24 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     const eyeR = eyeL.clone();
     eyeR.position.x = 0.062;
 
-    // Four articulated legs (shoulder/thigh -> knee/hock -> shin -> clawed paw)
+    // Four legs: rounded at every joint, so no cut cylinder ends show from above
     for (const sx of [-1, 1]) {
-      // Front leg (lean, braced forward)
-      const fShoulder = new THREE.Mesh(new SmoothCylinder(0.048, 0.036, 0.18, 6), mainMat);
-      fShoulder.position.set(sx * 0.125, 0.29, 0.21);
-      fShoulder.rotation.x = -0.18;
-      const fKnee = new THREE.Mesh(new SmoothSphere(0.036, 6, 6), coatDark);
-      fKnee.position.set(sx * 0.125, 0.2, 0.19);
-      const fShin = new THREE.Mesh(new SmoothCylinder(0.032, 0.026, 0.18, 6), coatDark);
-      fShin.position.set(sx * 0.125, 0.11, 0.22);
-      fShin.rotation.x = 0.18;
-      const fPaw = new THREE.Mesh(new BevelBox(0.062, 0.032, 0.095), coatDark);
-      fPaw.position.set(sx * 0.125, 0.02, 0.25);
-
-      // Hind leg (powerful spring-loaded haunch -> hock -> shin -> paw)
-      const hThigh = new THREE.Mesh(new SmoothCylinder(0.056, 0.04, 0.19, 6), mainMat);
-      hThigh.position.set(sx * 0.135, 0.29, -0.2);
-      hThigh.rotation.x = 0.38;
-      const hHock = new THREE.Mesh(new SmoothSphere(0.035, 6, 6), coatDark);
-      hHock.position.set(sx * 0.135, 0.2, -0.27);
-      const hShin = new THREE.Mesh(new SmoothCylinder(0.032, 0.025, 0.19, 6), coatDark);
-      hShin.position.set(sx * 0.135, 0.105, -0.23);
-      hShin.rotation.x = -0.34;
-      const hPaw = new THREE.Mesh(new BevelBox(0.062, 0.032, 0.095), coatDark);
-      hPaw.position.set(sx * 0.135, 0.02, -0.19);
-
-      body.add(fShoulder, fKnee, fShin, fPaw, hThigh, hHock, hShin, hPaw);
+      body.add(...capsuleLimb(mainMat, [sx * 0.1, 0.38, 0.19], [sx * 0.125, 0.21, 0.18], 0.062, 0.037));
+      body.add(limb(coatDark, [sx * 0.125, 0.21, 0.18], [sx * 0.125, 0.04, 0.235], 0.034, 0.025));
+      body.add(...capsuleLimb(mainMat, [sx * 0.095, 0.38, -0.2], [sx * 0.135, 0.22, -0.16], 0.078, 0.042));
+      body.add(...capsuleLimb(coatDark, [sx * 0.135, 0.22, -0.16], [sx * 0.135, 0.13, -0.28], 0.036, 0.027));
+      body.add(limb(coatDark, [sx * 0.135, 0.13, -0.28], [sx * 0.135, 0.03, -0.23], 0.027, 0.025));
+      for (const z of [0.255, -0.205]) {
+        body.add(part(new SmoothSphere(0.036, 10, 8), coatDark, [sx * 0.13, 0.024, z], undefined, [0.95, 0.65, 1.45]));
+        for (let i = -1; i < 2; i++) body.add(part(new SmoothCone(0.008, 0.028, 4), noseMat, [sx * 0.13 + i * 0.018, 0.016, z + 0.055], [Math.PI / 2, 0, 0]));
+      }
     }
 
-    // Articulated curved tail (3 tapered segments)
-    const tail1 = new THREE.Mesh(new SmoothCylinder(0.034, 0.026, 0.18, 6), mainMat);
-    tail1.position.set(0, 0.42, -0.36);
-    tail1.rotation.x = Math.PI / 2 - 0.38;
-    const tail2 = new THREE.Mesh(new SmoothCylinder(0.026, 0.018, 0.18, 6), coatDark);
-    tail2.position.set(0, 0.49, -0.5);
-    tail2.rotation.x = Math.PI / 2 - 0.65;
-    const tail3 = new THREE.Mesh(new SmoothCone(0.018, 0.13, 5), coatDark);
-    tail3.position.set(0, 0.59, -0.59);
-    tail3.rotation.x = -0.55;
+    // A tail that curves up from the haunches in one line
+    const tail: V3[] = [[0, 0.41, -0.33], [0, 0.42, -0.45], [0, 0.49, -0.55], [0, 0.6, -0.59]];
+    body.add(...capsuleLimb(mainMat, tail[0], tail[1], 0.036, 0.031), ...capsuleLimb(coatDark, tail[1], tail[2], 0.031, 0.026), limb(coatDark, tail[2], tail[3], 0.026, 0.004));
 
-    body.add(ribcage, waist, haunches, neck, skull, upperMuzzle, lowerJaw, nose, eyeL, eyeR, tail1, tail2, tail3);
+    body.add(ribcage, waist, haunches, neck, skull, upperMuzzle, lowerJaw, nose, eyeL, eyeR);
   } else {
     // Any kind without its own builder yet (new content): a plain blob, so it still shows up
     const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 1), mainMat);
