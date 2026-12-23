@@ -130,6 +130,15 @@ export function stateHash(eng: GameEngine): string {
 
 /** Play one bot run under the harness. */
 export function simulate(config: SimConfig): SimResult {
+  const steps = simulateSteps(config);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The same run, yielding before every bot decision, so a caller can pause between them (a long run blocks its thread). */
+export function* simulateSteps(config: SimConfig): Generator<void, SimResult, void> {
   const t0 = performance.now();
   const engineConfig = engineConfigFor(config);
   const eng = new GameEngine(engineConfig);
@@ -193,6 +202,7 @@ export function simulate(config: SimConfig): SimResult {
         run = r.value;
         break;
       }
+      yield;
     }
     if (run.stuck) fail('bot_stuck', 'the bot gave up (400 idle decisions)');
   } catch (err) {
