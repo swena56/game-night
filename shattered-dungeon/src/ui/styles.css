@@ -2334,7 +2334,6 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-pad-start { background: #e7e5e4; border-radius: 4px; width: auto; padding: 0 4px; }
 
 /* Settings: key rebinding */
-.spd-settings-keys summary { cursor: pointer; font-size: var(--spd-fs-lg); padding: 6px 0; min-height: 32px; }
 .spd-rebind { display: flex; flex-direction: column; gap: var(--spd-sp-3); padding: 4px 0 6px; }
 .spd-rebind-row {
   display: flex;
@@ -2867,7 +2866,6 @@ body.spd-pad-active .spd-tip-card :focus {
 }
 .spd-death-banner-title { display: inline-flex; align-items: center; gap: var(--spd-sp-4); }
 .spd-run-summary h2 { justify-content: center; }
-.spd-settings-advanced > summary { cursor: pointer; font-size: var(--spd-fs-lg); color: #a8a29e; min-height: 28px; display: list-item; }
 
 /* Portrait phone: the hero strip spans the full width, so the boss bar docks under it instead of covering the
    hero's own health bar; the enemy card and tile tip step down below the boss bar. */
@@ -4259,4 +4257,37 @@ button.spd-mk-service-head:disabled { cursor: default; opacity: 0.55; }
   .spd-inv-right .spd-inspector-actions { display: contents; }
   .spd-inv-right .spd-inspector-actions > * { margin-top: 6px; }
   .spd-inv-right .spd-inspector-actions > .spd-btn-primary-cta { position: sticky; bottom: 0; z-index: 2; background-color: #2a2016; box-shadow: 0 0 0 6px #121011; }
+}
+
+/* Settings: fixed head and tabs, one scrolling page of rows. The height stays put so changing tab never moves the window. */
+.spd-modal.spd-settings { width: min(640px, 96%); height: min(700px, calc(88% / var(--spd-hud-zoom, 1))); display: flex; flex-direction: column; overflow: hidden; }
+.spd-settings > .spd-modal-head { flex: none; }
+.spd-set-tabs { flex: none; display: flex; gap: 4px; margin-bottom: 4px; }
+.spd-set-tabs .spd-btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+.spd-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 6px; }
+.spd-set-section { padding: 10px 0 6px; }
+.spd-set-section + .spd-set-section { border-top: 1px solid #3f3830; }
+.spd-set-section h4 { margin: 0 0 2px; font-size: var(--spd-fs-md); letter-spacing: 0.06em; text-transform: uppercase; color: #d4b06a; }
+.spd-set-section p { margin: 2px 0 6px; }
+.spd-set-row { display: flex; justify-content: space-between; align-items: center; gap: 6px 16px; min-height: 40px; padding: 2px 0; font-size: var(--spd-fs-lg); }
+label.spd-set-row { cursor: pointer; }
+.spd-set-row.is-disabled { opacity: 0.55; cursor: default; }
+.spd-set-row.is-choice { flex-wrap: wrap; }
+.spd-set-label { min-width: 0; color: #e7e5e4; }
+.spd-set-label small { display: block; font-size: var(--spd-fs-md); color: #a8a29e; }
+.spd-set-row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #d4b06a; }
+.spd-set-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.spd-set-slider { flex: 0 1 60%; display: flex; align-items: center; gap: 8px; }
+.spd-set-slider input { flex: 1; min-width: 0; accent-color: #d4b06a; }
+.spd-set-slider output { flex: none; width: 42px; text-align: right; font-variant-numeric: tabular-nums; color: #a8a29e; }
+.spd-set-more summary { cursor: pointer; display: list-item; padding: 8px 0; font-size: var(--spd-fs-lg); color: #d6d3d1; }
+.spd-set-help { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 6px 0; font-size: var(--spd-fs-md); color: #a8a29e; }
+.spd-set-help dt { color: #e7e5e4; }
+.spd-set-help dd { margin: 0; }
+.spd-set-counts { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: var(--spd-fs-md); color: #a8a29e; }
+.spd-set-foot { padding: 12px 0 4px; border-top: 1px solid #3f3830; }
+@container spd (max-width: 599px) or (max-height: 499px) {
+  .spd-modal.spd-settings { width: 100%; height: 100%; }
+  .spd-set-tabs { gap: 3px; }
+  .spd-set-tabs .spd-btn { padding: 4px 3px; font-size: var(--spd-fs-md); }
 }

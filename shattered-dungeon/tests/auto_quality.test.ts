@@ -78,8 +78,9 @@ describe('production readiness §3: Auto graphics governor', () => {
   });
 
   it('the settings screen offers Auto, and a hand-picked preset or override turns it off', () => {
-    const modals = readFileSync('src/ui/Modals.tsx', 'utf8');
-    expect(modals).toMatch(/data-testid="gfx-auto"/);
+    const modals = readFileSync('src/ui/SettingsModal.tsx', 'utf8');
+    expect(modals).toMatch(/testId="gfx"/);
+    expect(modals).toMatch(/\['auto', 'Auto'\]/);
     expect(modals).toMatch(/gfxAuto: false, gfxQuality: q/);
     expect(modals).toMatch(/gfxAuto: false, graphicsOverrides: sanitizeGraphicsOverrides/);
     const app = readFileSync('src/ui/App.tsx', 'utf8');

@@ -52,7 +52,6 @@ import {
 import {
   ColorVisionPalettePreview,
   HearthSandboxModal,
-  HudLayoutControls,
   ReplayViewerModal,
   SeedSharePanel,
 } from '../src/ui/Section10Panels';
@@ -147,14 +146,6 @@ describe('Section 10 UI & Accessibility (#91, #93–#100)', () => {
 
     prefs = setMobileInputMode(prefs, 'dpad');
     expect(resolveMobileDpad(prefs, false, false)).toBe(true);
-
-    const html = renderToStaticMarkup(
-      React.createElement(HudLayoutControls, { prefs, onChange: () => {} }),
-    );
-    expect(html).toContain('Action Bar: Compact');
-    expect(html).toContain('Log Panel: Collapsed');
-    expect(html).toContain('Thumb D-Pad');
-    expect(html).toContain('Tap-to-Move');
   });
 
   it('#94: supports keyboard reticle movement, and text-entry guard', () => {

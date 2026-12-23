@@ -348,12 +348,17 @@ export const DEFAULT_PREFS: UserPreferences = {
   unsettlingVolume: 0.7,
 };
 
-export function loadPrefs(): UserPreferences {
+/** The defaults for this device: a phone's graphics preset, and the system's reduced-motion setting. */
+export function defaultPrefs(): UserPreferences {
   const sysReduce =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const defaults = { ...DEFAULT_PREFS, gfxQuality: isMobileGpu() ? 'medium' as const : DEFAULT_PREFS.gfxQuality, reduceMotion: sysReduce };
+  return { ...DEFAULT_PREFS, gfxQuality: isMobileGpu() ? 'medium' as const : DEFAULT_PREFS.gfxQuality, reduceMotion: sysReduce };
+}
+
+export function loadPrefs(): UserPreferences {
+  const defaults = defaultPrefs();
   try {
     const raw = kv.getItem('spd_prefs');
     return raw ? { ...defaults, ...(JSON.parse(raw) as Partial<UserPreferences>) } : defaults;

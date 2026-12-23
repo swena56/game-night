@@ -36,6 +36,7 @@ import { actionForKey, moveForKey } from './keymap';
 import { rejoinText } from './rejoinText';
 import { enterDialog, handleModalKeyNav, moveFocus, moveFocusGrid, stepReticle, topDialog, windowInWay } from './focusNav';
 import { computeTurnPreview, type TurnPreview } from './turnPreview';
+import { SettingsModal } from './SettingsModal';
 import { loadHudLayout, resolveCompactHud, resolveMobileDpad, saveHudLayout, toggleLogCollapsed, type HudLayoutPrefs } from './hudLayout';
 import { appendReplayFrame, captureReplayFrame, createReplayBundle, type ReplayFrame } from './replayViewer';
 import { saveRunBuildSnapshot, type FloorPacingSample } from './runHistoryBrowser';
@@ -157,7 +158,6 @@ import {
   JournalModal,
   LevelUpChoiceModal,
   QuestNpcModal,
-  SettingsModal,
   ShopModal,
   ShortcutsModal,
   ShrineModal,

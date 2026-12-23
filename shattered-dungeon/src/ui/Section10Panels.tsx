@@ -23,58 +23,12 @@ import {
   type SandboxDummyKind,
 } from './hearthSandbox';
 import {
-  cycleActionBarMode,
-  setMobileInputMode,
-  toggleLogCollapsed,
-  type HudLayoutPrefs,
-  type MobileInputMode,
-} from './hudLayout';
-import {
   parseReplay,
   rotatePointForCamera,
   serializeReplay,
   stepReplayIndex,
   type ReplayBundle,
 } from './replayViewer';
-
-/** #93: Customizable HUD layout & compact mobile controls. */
-export const HudLayoutControls: React.FC<{
-  prefs: HudLayoutPrefs;
-  onChange: (next: HudLayoutPrefs) => void;
-}> = ({ prefs, onChange }) => (
-  <div className="spd-inspect-box" data-testid="hud-layout-controls">
-    <strong>HUD Layout &amp; Mobile Ergonomics</strong>
-    <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
-      <button
-        className={`spd-btn ${prefs.actionBarMode === 'compact' ? 'spd-btn-accent' : ''}`}
-        aria-pressed={prefs.actionBarMode === 'compact'}
-        onClick={() => onChange(cycleActionBarMode(prefs))}
-      >
-        Action Bar: {prefs.actionBarMode === 'compact' ? 'Compact' : 'Standard'}
-      </button>
-      <button
-        className={`spd-btn ${prefs.logCollapsed ? 'spd-btn-accent' : ''}`}
-        aria-pressed={prefs.logCollapsed}
-        onClick={() => onChange(toggleLogCollapsed(prefs))}
-      >
-        Log Panel: {prefs.logCollapsed ? 'Collapsed' : 'Expanded'}
-      </button>
-    </div>
-    <div className="spd-hint-line" style={{ marginTop: 6 }}>Mobile Movement Input</div>
-    <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 4 }} role="group" aria-label="Mobile movement mode">
-      {(['auto', 'dpad', 'tap'] as MobileInputMode[]).map((mode) => (
-        <button
-          key={mode}
-          className={`spd-btn ${prefs.mobileInputMode === mode ? 'spd-btn-accent' : ''}`}
-          aria-pressed={prefs.mobileInputMode === mode}
-          onClick={() => onChange(setMobileInputMode(prefs, mode))}
-        >
-          {mode === 'auto' ? 'Auto' : mode === 'dpad' ? 'Thumb D-Pad' : 'Tap-to-Move'}
-        </button>
-      ))}
-    </div>
-  </div>
-);
 
 /** #95: Live preview of the elemental status colours and shapes. */
 export const ColorVisionPalettePreview: React.FC<{ mode: ColorVision }> = ({ mode }) => {

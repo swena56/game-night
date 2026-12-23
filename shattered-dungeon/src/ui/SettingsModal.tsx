@@ -1,0 +1,408 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { sanitizeGraphicsOverrides, type GraphicsOverrides } from '../render/graphicsQuality';
+import { defaultPrefs, hasCompletedFullExpedition, type UserPreferences } from '../save/storage';
+import { COLOR_VISION_MODES } from './colorVision';
+import { DEFAULT_HUD_LAYOUT, resolveMobileDpad, type HudLayoutPrefs } from './hudLayout';
+import { isReservedKey, KEY_ACTIONS, keyLabel, keysFor, normKey, type KeyAction, type KeyBindings } from './keymap';
+import { clearLocalAnalytics, readLocalAnalytics } from './playerAnalytics';
+import { ColorVisionPalettePreview } from './Section10Panels';
+import { UiIcon } from './UiIcon';
+
+const TABS = [
+  ['display', 'Display'],
+  ['sound', 'Sound'],
+  ['gameplay', 'Gameplay'],
+  ['controls', 'Controls'],
+  ['access', 'Accessibility'],
+] as const;
+export type SettingsTab = (typeof TABS)[number][0];
+
+/** The tab last looked at, so reopening the window lands where the player left it. */
+let lastTab: SettingsTab = 'display';
+
+const GRAPHICS_FIELDS: { key: keyof GraphicsOverrides; label: string; options: [string, string][] }[] = [
+  { key: 'resolutionScale', label: 'Render resolution', options: [['0.5', '50%'], ['0.75', '75%'], ['1', '100%']] },
+  { key: 'pixelRatio', label: 'Pixel ratio limit', options: [['1', '1×'], ['1.5', '1.5×'], ['2', '2×']] },
+  { key: 'ambientOcclusion', label: 'Wall contact shading', options: [['false', 'Off'], ['true', 'On']] },
+  { key: 'reflections', label: 'Water and metal reflections', options: [['false', 'Off'], ['true', 'On']] },
+  { key: 'modelDetail', label: 'Model detail', options: [['adaptive', 'Adaptive'], ['full', 'Full']] },
+  { key: 'shadowSize', label: 'Shadows', options: [['0', 'Off'], ['512', '512'], ['1024', '1024'], ['2048', '2048']] },
+  { key: 'textureDetail', label: 'Floor surface detail', options: [['shared', 'Shared'], ['detailed', 'Detailed']] },
+  { key: 'particleQuality', label: 'Particle density', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] },
+  { key: 'torchBudget', label: 'Wall torch lights', options: [['0', '0'], ['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']] },
+  { key: 'postProcessing', label: 'Bloom', options: [['false', 'Off'], ['true', 'On']] },
+  { key: 'postSamples', label: 'Post-processing antialiasing', options: [['0', 'Off'], ['2', '2× MSAA'], ['4', '4× MSAA']] },
+  { key: 'atmosphere', label: 'Mist and ambient particles', options: [['false', 'Off'], ['true', 'On']] },
+];
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <section className="spd-set-section" aria-label={title}>
+    <h4>{title}</h4>
+    {children}
+  </section>
+);
+
+const Toggle: React.FC<{ label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; testId?: string }> = ({
+  label, hint, checked, onChange, disabled, testId,
+}) => (
+  <label className={`spd-set-row ${disabled ? 'is-disabled' : ''}`}>
+    <span className="spd-set-label">
+      {label}
+      {hint && <small>{hint}</small>}
+    </span>
+    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
+  </label>
+);
+
+const Slider: React.FC<{ label: string; hint?: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; testId?: string }> = ({
+  label, hint, value, onChange, min = 0, max = 1, step = 0.05, testId,
+}) => (
+  <label className="spd-set-row">
+    <span className="spd-set-label">
+      {label}
+      {hint && <small>{hint}</small>}
+    </span>
+    <span className="spd-set-slider">
+      <input type="range" min={min} max={max} step={step} value={value} aria-valuetext={pct(value)} onChange={(e) => onChange(parseFloat(e.target.value))} data-testid={testId} />
+      <output>{pct(value)}</output>
+    </span>
+  </label>
+);
+
+interface ChoiceProps<T extends string | number> {
+  label: string;
+  hint?: string;
+  value: T | null;
+  options: readonly (readonly [T, string])[];
+  onChange: (v: T) => void;
+  testId?: string;
+}
+function Choice<T extends string | number>({ label, hint, value, options, onChange, testId }: ChoiceProps<T>): React.ReactElement {
+  return (
+    <div className="spd-set-row is-choice">
+      <span className="spd-set-label">
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <div className="spd-set-options" role="group" aria-label={label}>
+        {options.map(([id, text]) => (
+          <button key={id} type="button" className={`spd-btn ${value === id ? 'spd-btn-accent' : ''}`} aria-pressed={value === id} data-testid={testId && `${testId}-${id}`} onClick={() => onChange(id)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const SettingsModal: React.FC<{
+  prefs: UserPreferences;
+  onChange: (next: UserPreferences) => void;
+  onClose: () => void;
+  hudLayout: HudLayoutPrefs;
+  onHudLayoutChange: (next: HudLayoutPrefs) => void;
+  initialTab?: SettingsTab;
+}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange, initialTab }) => {
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? lastTab);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const set = <K extends keyof UserPreferences>(k: K, v: UserPreferences[K]) => onChange({ ...prefs, [k]: v });
+  const pickTab = (id: SettingsTab) => {
+    lastTab = id;
+    setTab(id);
+    setConfirmReset(false);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  };
+  const reset = () => {
+    if (!confirmReset) return setConfirmReset(true);
+    setConfirmReset(false);
+    clearLocalAnalytics();
+    // the cloak is picked on the hero sheet, not here
+    onChange({ ...defaultPrefs(), heroTint: prefs.heroTint });
+    onHudLayoutChange({ ...DEFAULT_HUD_LAYOUT });
+  };
+  const panel = { prefs, onChange, set, hudLayout, onHudLayoutChange };
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose}>
+      <div className="spd-modal spd-settings" data-testid="settings" onClick={(e) => e.stopPropagation()}>
+        <div className="spd-modal-head">
+          <h3><UiIcon name="settings" size={20} /> Settings</h3>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
+        </div>
+        <div className="spd-set-tabs" role="group" aria-label="Settings section">
+          {TABS.map(([id, label]) => (
+            <button key={id} type="button" className={`spd-btn ${tab === id ? 'spd-btn-accent' : ''}`} aria-pressed={tab === id} data-testid={`settings-tab-${id}`} onClick={() => pickTab(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="spd-set-body" ref={bodyRef}>
+          {tab === 'display' && <DisplayTab {...panel} />}
+          {tab === 'sound' && <SoundTab {...panel} />}
+          {tab === 'gameplay' && <GameplayTab {...panel} />}
+          {tab === 'controls' && <ControlsTab {...panel} />}
+          {tab === 'access' && <AccessTab {...panel} />}
+          <div className="spd-set-foot">
+            <button type="button" className={`spd-btn ${confirmReset ? 'spd-btn-danger' : ''}`} onClick={reset} data-testid="settings-reset">
+              {confirmReset ? 'Tap again to reset every tab' : 'Reset all settings'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface PanelProps {
+  prefs: UserPreferences;
+  onChange: (next: UserPreferences) => void;
+  set: <K extends keyof UserPreferences>(k: K, v: UserPreferences[K]) => void;
+  hudLayout: HudLayoutPrefs;
+  onHudLayoutChange: (next: HudLayoutPrefs) => void;
+}
+
+const DisplayTab: React.FC<PanelProps> = ({ prefs, onChange, set, hudLayout, onHudLayoutChange }) => {
+  const auto = prefs.gfxAuto !== false;
+  const graphicsOverrides = sanitizeGraphicsOverrides(prefs.graphicsOverrides);
+  const setGraphicsOverride = (key: keyof GraphicsOverrides, raw: string) => {
+    const next: Record<string, unknown> = { ...graphicsOverrides };
+    if (raw === 'auto') delete next[key];
+    else if (raw === 'true' || raw === 'false') next[key] = raw === 'true';
+    else if (key === 'particleQuality' || key === 'textureDetail' || key === 'modelDetail') next[key] = raw;
+    else next[key] = Number(raw);
+    onChange({ ...prefs, gfxAuto: false, graphicsOverrides: sanitizeGraphicsOverrides(next) });
+  };
+  const [full, setFull] = useState(() => typeof document !== 'undefined' && Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const sync = () => setFull(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  return (
+    <>
+      <Section title="Graphics">
+        <Choice
+          label="Quality"
+          testId="gfx"
+          value={auto ? 'auto' : prefs.gfxQuality}
+          options={[['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]}
+          onChange={(q) => {
+            if (q === 'auto') onChange({ ...prefs, gfxAuto: true, gfxQuality: prefs.gfxQuality === 'ultra' ? 'high' : prefs.gfxQuality, graphicsOverrides: {} });
+            else onChange({ ...prefs, gfxAuto: false, gfxQuality: q, graphicsOverrides: {} });
+          }}
+        />
+        {auto && (
+          <p className="spd-hint-line" data-testid="gfx-auto-note">
+            Now {prefs.gfxQuality[0].toUpperCase() + prefs.gfxQuality.slice(1)}. Auto steps down when play stutters and back up once it runs smoothly.
+          </p>
+        )}
+        <details className="spd-set-more">
+          <summary>Advanced graphics</summary>
+          <p className="spd-hint-line">Changing one of these turns Auto off. Picking a quality above clears them.</p>
+          <div className="spd-graphics-grid">
+            {GRAPHICS_FIELDS.map(({ key, label, options }) => (
+              <label key={key}>
+                <span>{label}</span>
+                <select value={String(graphicsOverrides[key] ?? 'auto')} onChange={(event) => setGraphicsOverride(key, event.target.value)}>
+                  <option value="auto">Preset</option>
+                  {options.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="spd-hint-line">Post-processing antialiasing needs bloom on. Your device may cap some of these.</p>
+          <Toggle label="Performance panel" hint="Frame time, draw calls and triangles" checked={Boolean(prefs.showPerf)} onChange={(v) => set('showPerf', v)} />
+        </details>
+      </Section>
+      <Section title="View">
+        <Choice label="Camera" value={prefs.cameraMode ?? 'classic'} options={[['classic', 'Classic'], ['topdown', 'Top-down'], ['close', 'Close-up']]} onChange={(v) => set('cameraMode', v)} />
+        <Slider label="Brightness" min={0.7} max={1.4} value={prefs.brightness ?? 1} onChange={(v) => set('brightness', v)} />
+        <Toggle label="Region colours" hint="Each region has its own tint, and the view greys at low health" checked={prefs.colorGrade !== false} onChange={(v) => set('colorGrade', v)} />
+        <Slider
+          label="Combat particles"
+          hint="0% turns them off"
+          step={0.1}
+          value={prefs.combatParticles === false ? 0 : prefs.combatParticleIntensity ?? 1}
+          onChange={(v) => onChange({ ...prefs, combatParticles: v > 0, combatParticleIntensity: v })}
+        />
+        {typeof document !== 'undefined' && document.fullscreenEnabled && (
+          <Toggle
+            label="Full screen"
+            checked={full}
+            onChange={(v) => { (v ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {}); }}
+          />
+        )}
+      </Section>
+      <Section title="Interface">
+        <Choice label="Interface size" value={prefs.uiScale} options={[[90, '90%'], [100, '100%'], [115, '115%'], [130, '130%']] as const} onChange={(v) => set('uiScale', v)} />
+        <Toggle label="Larger text" hint="Game log and item names" checked={prefs.largeText} onChange={(v) => set('largeText', v)} />
+        <Toggle label="Compact action bar" checked={hudLayout.actionBarMode === 'compact'} onChange={(v) => onHudLayoutChange({ ...hudLayout, actionBarMode: v ? 'compact' : 'standard' })} />
+        <Toggle label="Collapse the game log" checked={hudLayout.logCollapsed} onChange={(v) => onHudLayoutChange({ ...hudLayout, logCollapsed: v })} />
+        {hasCompletedFullExpedition() && (
+          <Toggle label="Show total floors" hint="Floor 3/25 instead of Floor 3" checked={Boolean(prefs.showConventionalDepth)} onChange={(v) => set('showConventionalDepth', v)} />
+        )}
+      </Section>
+    </>
+  );
+};
+
+const SoundTab: React.FC<PanelProps> = ({ prefs, set }) => (
+  <Section title="Volume">
+    <Slider label="Master" value={prefs.masterVolume ?? 1} onChange={(v) => set('masterVolume', v)} />
+    <Slider label="Effects" value={prefs.sfxVolume} onChange={(v) => set('sfxVolume', v)} />
+    <Slider label="Music" value={prefs.musicVolume} onChange={(v) => set('musicVolume', v)} />
+    <Slider label="Ambience" value={prefs.ambienceVolume} onChange={(v) => set('ambienceVolume', v)} />
+    <Slider label="Interface" value={prefs.uiVolume} onChange={(v) => set('uiVolume', v)} />
+    <Slider label="Unsettling sounds" hint="Whispers, steps and breathing at low sanity" value={prefs.unsettlingVolume ?? 0.7} onChange={(v) => set('unsettlingVolume', v)} testId="pref-unsettling" />
+  </Section>
+);
+
+const GameplayTab: React.FC<PanelProps> = ({ prefs, set }) => {
+  const [, refresh] = useState(0);
+  const counts = Object.entries(readLocalAnalytics());
+  return (
+    <>
+      <Section title="Play">
+        <Choice label="Animation speed" value={prefs.animMode} options={[['normal', 'Normal'], ['fast', 'Fast'], ['instant', 'Instant']]} onChange={(v) => set('animMode', v)} />
+        <Toggle label="Enemy intent markers" hint="Show what each foe will do next" checked={prefs.intentPips !== false} onChange={(v) => set('intentPips', v)} />
+        <Toggle label="First-time tips" hint="Explain new things as they appear" checked={prefs.contextTips !== false} onChange={(v) => set('contextTips', v)} />
+        <Toggle label="Skip danger warnings" hint="Step on traps and lava, or drink unknown potions near foes, without being asked" checked={Boolean(prefs.skipConfirms)} onChange={(v) => set('skipConfirms', v)} />
+      </Section>
+      <Section title="Playtest counts">
+        <Toggle
+          label="Count events on this device"
+          hint="Floors, deaths, pickups and level-ups. Never uploaded, and dropped after 30 days. Turning this off deletes them."
+          checked={Boolean(prefs.localAnalytics)}
+          onChange={(v) => { if (!v) clearLocalAnalytics(); set('localAnalytics', v); }}
+        />
+        {counts.length > 0 && (
+          <div className="spd-set-counts">
+            <span>{counts.map(([name, n]) => `${name.replace(/_/g, ' ')}: ${n}`).join(' · ')}</span>
+            <button type="button" className="spd-btn" onClick={() => { clearLocalAnalytics(); refresh((n) => n + 1); }}>Delete counts</button>
+          </div>
+        )}
+      </Section>
+    </>
+  );
+};
+
+const ControlsTab: React.FC<PanelProps> = ({ prefs, set, hudLayout, onHudLayoutChange }) => (
+  <>
+    <Section title="Touch and mouse">
+      <Toggle
+        label="On-screen D-pad"
+        hint="Tapping the floor to move always works"
+        checked={resolveMobileDpad(hudLayout, prefs.showDpad, false)}
+        onChange={(v) => {
+          // an older layout setting could also force the pad on or off: hand the choice back to this switch
+          if (hudLayout.mobileInputMode !== 'auto') onHudLayoutChange({ ...hudLayout, mobileInputMode: 'auto' });
+          set('showDpad', v);
+        }}
+      />
+      <dl className="spd-set-help">
+        <dt>Move</dt><dd>Click or tap</dd>
+        <dt>Rotate</dt><dd>Right-drag</dd>
+        <dt>Zoom</dt><dd>Scroll or pinch</dd>
+        <dt>Pan</dt><dd>Shift-drag or two-finger swipe</dd>
+      </dl>
+    </Section>
+    <Section title="Keyboard">
+      <p className="spd-hint-line">Pick an action, then press its new key. {keysFor('help', prefs.keyBindings).map(keyLabel).join('/')} lists every shortcut.</p>
+      <KeyRebinder bindings={prefs.keyBindings ?? {}} onChange={(kb) => set('keyBindings', kb)} />
+    </Section>
+  </>
+);
+
+const AccessTab: React.FC<PanelProps> = ({ prefs, onChange, set }) => {
+  const mind = prefs.mindEffects ?? 'full';
+  const vision = prefs.colorVision ?? 'off';
+  const still = prefs.reduceMotion ? 'Already off with reduced motion' : undefined;
+  return (
+    <>
+      <Section title="Motion and flashing">
+        <Toggle label="Reduce motion" hint="No screen shake, hit pauses or pulsing overlays" checked={prefs.reduceMotion} onChange={(v) => set('reduceMotion', v)} />
+        <Toggle label="Camera shake" hint={still} disabled={prefs.reduceMotion} checked={!prefs.reduceMotion && prefs.combatShake !== false} onChange={(v) => set('combatShake', v)} />
+        <Toggle label="Pause on heavy hits" hint={still} disabled={prefs.reduceMotion} checked={!prefs.reduceMotion && prefs.combatHitStop !== false} onChange={(v) => set('combatHitStop', v)} />
+        <Toggle label="Combat flashes" checked={prefs.combatFlashes !== false} onChange={(v) => set('combatFlashes', v)} />
+        <Toggle label="Steady flame" hint="Your torch never flickers" checked={Boolean(prefs.steadyFlame)} onChange={(v) => set('steadyFlame', v)} testId="pref-steady-flame" />
+      </Section>
+      <Section title="Low sanity">
+        <Choice label="Visions" hint="Looks only; the rules stay the same" testId="pref-mind" value={mind} options={[['full', 'Full'], ['reduced', 'Reduced'], ['off', 'Off']]} onChange={(v) => set('mindEffects', v)} />
+        <Toggle label="Blurred screen edges" disabled={mind === 'off'} checked={mind !== 'off' && prefs.mindDistortion !== false} onChange={(v) => set('mindDistortion', v)} testId="pref-distortion" />
+      </Section>
+      <Section title="Colour and shape">
+        <Choice
+          label="Colour vision"
+          value={vision}
+          options={COLOR_VISION_MODES.map(({ id, label }) => [id, label] as const)}
+          onChange={(id) => onChange({ ...prefs, colorVision: id, shapeCues: id !== 'off' ? true : prefs.shapeCues })}
+        />
+        {vision !== 'off' && <ColorVisionPalettePreview mode={vision} />}
+        <Toggle label="Shape cues" hint="Threat tiles show ✕ melee, ○ ranged, ◇ area" checked={Boolean(prefs.shapeCues)} onChange={(v) => set('shapeCues', v)} />
+      </Section>
+      <Section title="Hearing and screen readers">
+        <Toggle label="Sound captions" hint="Important sounds in words, with their direction" checked={prefs.soundCaptions === true} onChange={(v) => set('soundCaptions', v)} testId="pref-captions" />
+        <Toggle label="Audio guide" hint="Chimes from nearby doors, stairs, traps and lava" checked={Boolean(prefs.audioCues)} onChange={(v) => set('audioCues', v)} />
+        <Toggle label="Announce the game log" hint="Screen readers speak danger, bosses and finds" checked={prefs.announceLog !== false} onChange={(v) => set('announceLog', v)} />
+      </Section>
+    </>
+  );
+};
+
+/** Settings section: rebind each action; press a key to assign, Esc to cancel. */
+const KeyRebinder: React.FC<{ bindings: KeyBindings; onChange: (next: KeyBindings) => void }> = ({ bindings, onChange }) => {
+  const [listening, setListening] = useState<KeyAction | null>(null);
+  const [warn, setWarn] = useState('');
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setListening(null);
+        return;
+      }
+      if (isReservedKey(e.key) || /^Digit[1-4]$/.test(e.code)) {
+        setWarn(`${keyLabel(e.key)} is for movement or quickslots; pick another key.`);
+        return;
+      }
+      const k = normKey(e.key);
+      const clash = KEY_ACTIONS.find((a) => a.id !== listening && keysFor(a.id, bindings).includes(k));
+      const next: KeyBindings = { ...bindings, [listening]: [k] };
+      if (clash) {
+        // the other action loses that key; if it had nothing else left, it gets its default back
+        const rest = keysFor(clash.id, bindings).filter((x) => x !== k);
+        next[clash.id] = rest.length ? rest : clash.keys.filter((x) => normKey(x) !== k);
+        setWarn(`${keyLabel(k)} moved from ${clash.label}.`);
+      } else {
+        setWarn('');
+      }
+      onChange(next);
+      setListening(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listening, bindings, onChange]);
+  return (
+    <div className="spd-rebind" data-testid="key-rebind">
+      {KEY_ACTIONS.filter((a) => a.rebindable).map((a) => (
+        <div key={a.id} className="spd-rebind-row">
+          <span>{a.label}</span>
+          <button
+            className={`spd-btn ${listening === a.id ? 'spd-btn-accent' : ''}`}
+            aria-label={`Rebind ${a.label}`}
+            onClick={() => setListening(listening === a.id ? null : a.id)}
+          >
+            {listening === a.id ? 'Press a key…' : keysFor(a.id, bindings).map(keyLabel).join(' / ')}
+          </button>
+        </div>
+      ))}
+      {warn && <div className="spd-hint-line">{warn}</div>}
+      <button className="spd-btn" onClick={() => { onChange({}); setWarn(''); }}>
+        Reset keys to defaults
+      </button>
+    </div>
+  );
+};

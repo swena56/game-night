@@ -5,6 +5,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 ## 1.0.1 (unreleased)
 
 ### Changed
+- Settings are sorted into five tabs (Display, Sound, Gameplay, Controls, Accessibility) with shorter wording. The two D-pad
+  settings are one switch, and combat particles are one slider. Reset also puts back the action bar and log.
 - Ordinary foes are tougher from floor 4 on, most of all on floors 6 to 15, which had become a stroll. Ten-floor runs get
   harder sooner. Most guardians hit harder.
 - The view zooms out further: 34 tiles tall, up from 24 (#2785).

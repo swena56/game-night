@@ -5,7 +5,6 @@ import { BOSS_PRACTICE, bossPractice, ONE_EMBER, practiceBossName, practiceUnloc
 import { SeedBookmarks } from './SeedBookmarks';
 import type { SeedBookmark } from '../save/storage';
 import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
-import { clearLocalAnalytics, readLocalAnalytics } from './playerAnalytics';
 import { CHAMBER_DEFS, type ChamberKind } from '../core/secretChambers';
 import { CODEX_BOSSES } from '../core/codexDiscoveries';
 import { RENDER_DELAY, renderOilFor } from '../core/hunger';
@@ -24,13 +23,10 @@ import { foeMoveInfo } from '../core/enemyMoves';
 import { greedPrice } from '../core/economy';
 import { shopSalePrice } from '../core/actions/shop';
 import { questGoalText, questKind } from '../core/quests';
-import { COLOR_VISION_MODES } from './colorVision';
 import { searchBestiary } from './bestiaryCodex';
 import { HearthHonours } from './HearthHonours';
 import { canSocketRune, RUNE_TEMPLATES } from '../core/runes';
 import { compareRuns, filterAndSortRuns, loadRunBuildSnapshots } from './runHistoryBrowser';
-import { ColorVisionPalettePreview, HudLayoutControls } from './Section10Panels';
-import type { HudLayoutPrefs } from './hudLayout';
 import { ArchivePanel } from './ArchivePanel';
 import { ConclusionLab } from './ConclusionLab';
 import { EndingsPanel, FieldcraftPanel } from './journalPanels';
@@ -42,7 +38,6 @@ import { cloakTint } from '../save/storage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { getHeroPreviewUrl } from '../render/itemThumbnails';
-import { sanitizeGraphicsOverrides, type GraphicsOverrides } from '../render/graphicsQuality';
 import type { GameEngine } from '../core/engine';
 import type { ChallengeId, EnemyKind, HeroClass, Item } from '../core/types';
 import type { CoopGameState, PlayerCommand } from '../core/coopTypes';
@@ -74,17 +69,9 @@ import {
   loadCodex,
   loadLifetimeStats,
   CLOAKS,
-  DEFAULT_PREFS,
-  type UserPreferences,
 } from '../save/storage';
 import {
   helpRows,
-  isReservedKey,
-  KEY_ACTIONS,
-  keyLabel,
-  keysFor,
-  normKey,
-  type KeyAction,
   type KeyBindings,
 } from './keymap';
 import { getBoon } from '../core/boons';
@@ -2562,366 +2549,6 @@ export const JournalModal: React.FC<{
         {tab === 'fieldcraft' && <FieldcraftPanel profile={profile} now={engine.state.chronicle} />}
         {tab === 'history' && <ArchivePanel engine={engine} history={history} onReplaySeed={onReplaySeed} />}
       </div>
-    </div>
-  );
-};
-
-export const SettingsModal: React.FC<{
-  prefs: UserPreferences;
-  onChange: (next: UserPreferences) => void;
-  onClose: () => void;
-  hudLayout?: HudLayoutPrefs;
-  onHudLayoutChange?: (next: HudLayoutPrefs) => void;
-}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange }) => {
-  const set = <K extends keyof UserPreferences>(k: K, v: UserPreferences[K]) => {
-    onChange({ ...prefs, [k]: v });
-  };
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [, refreshAnalytics] = useState(0);
-  const graphicsOverrides = sanitizeGraphicsOverrides(prefs.graphicsOverrides);
-  const setGraphicsOverride = (key: keyof GraphicsOverrides, raw: string) => {
-    const next: Record<string, unknown> = { ...graphicsOverrides };
-    if (raw === 'auto') delete next[key];
-    else if (raw === 'true' || raw === 'false') next[key] = raw === 'true';
-    else if (key === 'particleQuality' || key === 'textureDetail' || key === 'modelDetail') next[key] = raw;
-    else next[key] = Number(raw);
-    onChange({ ...prefs, gfxAuto: false, graphicsOverrides: sanitizeGraphicsOverrides(next) });
-  };
-  const graphicsFields: { key: keyof GraphicsOverrides; label: string; options: [string, string][] }[] = [
-    { key: 'resolutionScale', label: 'Render resolution', options: [['0.5', '50%'], ['0.75', '75%'], ['1', '100%']] },
-    { key: 'pixelRatio', label: 'Pixel ratio limit', options: [['1', '1×'], ['1.5', '1.5×'], ['2', '2×']] },
-    { key: 'ambientOcclusion', label: 'Wall contact shading', options: [['false', 'Off'], ['true', 'On']] },
-    { key: 'reflections', label: 'Water and metal reflections', options: [['false', 'Off'], ['true', 'On']] },
-    { key: 'modelDetail', label: 'Model detail', options: [['adaptive', 'Adaptive'], ['full', 'Full']] },
-    { key: 'shadowSize', label: 'Shadows', options: [['0', 'Off'], ['512', '512'], ['1024', '1024'], ['2048', '2048']] },
-    { key: 'textureDetail', label: 'Floor surface detail', options: [['shared', 'Shared'], ['detailed', 'Detailed']] },
-    { key: 'particleQuality', label: 'Particle density', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] },
-    { key: 'torchBudget', label: 'Wall torch lights', options: [['0', '0'], ['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']] },
-    { key: 'postProcessing', label: 'Bloom', options: [['false', 'Off'], ['true', 'On']] },
-    { key: 'postSamples', label: 'Post-processing antialiasing', options: [['0', 'Off'], ['2', '2× MSAA'], ['4', '4× MSAA']] },
-    { key: 'atmosphere', label: 'Mist and ambient particles', options: [['false', 'Off'], ['true', 'On']] },
-  ];
-  return (
-    <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="spd-modal-head">
-          <h3><UiIcon name="settings" size={20} /> Graphics, Audio &amp; Controls</h3>
-          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div>
-            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Graphics Quality</div>
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-              <button
-                className={`spd-btn ${prefs.gfxAuto !== false ? 'spd-btn-accent' : ''}`}
-                aria-pressed={prefs.gfxAuto !== false}
-                data-testid="gfx-auto"
-                onClick={() => onChange({ ...prefs, gfxAuto: true, gfxQuality: prefs.gfxQuality === 'ultra' ? 'high' : prefs.gfxQuality, graphicsOverrides: {} })}
-              >
-                Auto
-              </button>
-              {(['low', 'medium', 'high', 'ultra'] as const).map((q) => (
-                <button key={q} data-testid={`gfx-${q}`} aria-pressed={prefs.gfxAuto === false && prefs.gfxQuality === q} className={`spd-btn ${prefs.gfxAuto === false && prefs.gfxQuality === q ? 'spd-btn-accent' : ''}`} onClick={() => onChange({ ...prefs, gfxAuto: false, gfxQuality: q, graphicsOverrides: {} })}>
-                  {q[0].toUpperCase() + q.slice(1)}
-                </button>
-              ))}
-            </div>
-            {prefs.gfxAuto !== false && (
-              <div className="spd-hint-line" data-testid="gfx-auto-note">
-                Auto: now {prefs.gfxQuality[0].toUpperCase() + prefs.gfxQuality.slice(1)}. It steps down when play stutters and back up after a long smooth stretch (never to Ultra).
-              </div>
-            )}
-          </div>
-          <details>
-            <summary>Advanced graphics</summary>
-            <p className="spd-hint-line">Choose a preset to reset these controls. Device limits may reduce the selected settings; game indicators remain visible.</p>
-            <div className="spd-graphics-grid">
-              {graphicsFields.map(({ key, label, options }) => (
-                <label key={key}>
-                  <span>{label}</span>
-                  <select value={String(graphicsOverrides[key] ?? 'auto')} onChange={(event) => setGraphicsOverride(key, event.target.value)}>
-                    <option value="auto">Preset</option>
-                    {options.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-                  </select>
-                </label>
-              ))}
-            </div>
-            <p className="spd-hint-line">Post-processing MSAA applies when bloom is on. Direct-render antialiasing is chosen when the view starts.</p>
-          </details>
-          <div>
-            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Camera</div>
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-              {([
-                ['classic', 'Classic'],
-                ['topdown', 'Top-down'],
-                ['close', 'Close 3/4'],
-              ] as const).map(([m, label]) => (
-                <button key={m} className={`spd-btn ${(prefs.cameraMode ?? 'classic') === m ? 'spd-btn-accent' : ''}`} onClick={() => set('cameraMode', m)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.colorGrade !== false} onChange={(e) => set('colorGrade', e.target.checked)} />
-            Region colour grading (each region gets its own mood; the view greys out at low HP)
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.soundCaptions === true} onChange={(e) => set('soundCaptions', e.target.checked)} data-testid="pref-captions" />
-            Sound captions (writes out important sounds your hero can hear, with their direction)
-          </label>
-          <div>
-            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Colour vision</div>
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }} role="group" aria-label="Colour vision filter">
-              {COLOR_VISION_MODES.map(({ id, label }) => (
-                <button
-                  key={id}
-                  className={`spd-btn ${(prefs.colorVision ?? 'off') === id ? 'spd-btn-accent' : ''}`}
-                  aria-pressed={(prefs.colorVision ?? 'off') === id}
-                  onClick={() => onChange({ ...prefs, colorVision: id, shapeCues: id !== 'off' ? true : prefs.shapeCues })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <ColorVisionPalettePreview mode={prefs.colorVision ?? 'off'} />
-          </div>
-          {hudLayout && onHudLayoutChange && (
-            <HudLayoutControls prefs={hudLayout} onChange={onHudLayoutChange} />
-          )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={Boolean(prefs.shapeCues)} onChange={(e) => set('shapeCues', e.target.checked)} />
-            Shape cues (✕ melee, ○ ranged, ◇ area on threat tiles; capped boss bars) so nothing relies on colour alone
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.intentPips !== false} onChange={(e) => set('intentPips', e.target.checked)} />
-            Intent pips over foes: what each one does next (strike, shoot, charge, pull, open to a hit, fleeing)
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.announceLog !== false} onChange={(e) => set('announceLog', e.target.checked)} />
-            Screen reader: announce important log lines (danger, bosses, finds)
-          </label>
-          <div>
-            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Animation Speed</div>
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-              {(['normal', 'fast', 'instant'] as const).map((m) => (
-                <button key={m} className={`spd-btn ${prefs.animMode === m ? 'spd-btn-accent' : ''}`} onClick={() => set('animMode', m)}>
-                  {m[0].toUpperCase() + m.slice(1)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            Master Volume ({Math.round((prefs.masterVolume ?? 1) * 100)}%)
-            <input type="range" min={0} max={1} step={0.05} value={prefs.masterVolume ?? 1} onChange={(e) => set('masterVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            SFX Volume ({Math.round(prefs.sfxVolume * 100)}%)
-            <input type="range" min={0} max={1} step={0.05} value={prefs.sfxVolume} onChange={(e) => set('sfxVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            Music Volume ({Math.round(prefs.musicVolume * 100)}%)
-            <input type="range" min={0} max={1} step={0.05} value={prefs.musicVolume} onChange={(e) => set('musicVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            Ambience Volume ({Math.round(prefs.ambienceVolume * 100)}%)
-            <input type="range" min={0} max={1} step={0.05} value={prefs.ambienceVolume} onChange={(e) => set('ambienceVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            Unsettling sounds ({Math.round((prefs.unsettlingVolume ?? 0.7) * 100)}%): whispers, steps and breathing at low sanity
-            <input type="range" min={0} max={1} step={0.05} value={prefs.unsettlingVolume ?? 0.7} onChange={(e) => set('unsettlingVolume', parseFloat(e.target.value))} style={{ width: '100%' }} data-testid="pref-unsettling" />
-          </label>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            UI Volume ({Math.round(prefs.uiVolume * 100)}%)
-            <input type="range" min={0} max={1} step={0.05} value={prefs.uiVolume} onChange={(e) => set('uiVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={Boolean(prefs.audioCues)} onChange={(e) => set('audioCues', e.target.checked)} />
-            Audio guide: chimes from the direction of nearby doors, stairs, traps and lava
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.showDpad} onChange={(e) => set('showDpad', e.target.checked)} />
-            Show on-screen mobile D-pad
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
-            Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
-          </label>
-          <div>
-            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Low sanity effects (what you see only; the rules never change)</div>
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }} role="group" aria-label="Low sanity effects">
-              {([['full', 'Full'], ['reduced', 'Reduced'], ['off', 'Off']] as const).map(([id, label]) => (
-                <button key={id} className={`spd-btn ${(prefs.mindEffects ?? 'full') === id ? 'spd-btn-accent' : ''}`} aria-pressed={(prefs.mindEffects ?? 'full') === id} onClick={() => set('mindEffects', id)} data-testid={`pref-mind-${id}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={prefs.mindDistortion !== false} disabled={(prefs.mindEffects ?? 'full') === 'off'} onChange={(e) => set('mindDistortion', e.target.checked)} data-testid="pref-distortion" />
-            Blurred, drained screen edges at low sanity
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={Boolean(prefs.steadyFlame)} onChange={(e) => set('steadyFlame', e.target.checked)} data-testid="pref-steady-flame" />
-            Steady flame (your torch never flickers or sputters)
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={prefs.combatShake !== false} onChange={(e) => set('combatShake', e.target.checked)} />
-            Combat camera shake
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={prefs.combatHitStop !== false} onChange={(e) => set('combatHitStop', e.target.checked)} />
-            Combat hit-stop
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={prefs.combatParticles !== false} onChange={(e) => set('combatParticles', e.target.checked)} />
-            Combat impact particles
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={prefs.combatFlashes !== false} onChange={(e) => set('combatFlashes', e.target.checked)} />
-            Combat flashing effects
-          </label>
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            Combat impact particle intensity ({Math.round((prefs.combatParticleIntensity ?? 1) * 100)}%)
-            <input type="range" min={0} max={1} step={0.1} value={prefs.combatParticleIntensity ?? 1} onChange={(e) => set('combatParticleIntensity', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          <details className="spd-settings-advanced">
-            <summary>Advanced</summary>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer', marginTop: 6 }}>
-              <input type="checkbox" checked={Boolean(prefs.showPerf)} onChange={(e) => set('showPerf', e.target.checked)} />
-              Show performance panel (frame time, draw calls, triangles)
-            </label>
-          </details>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.largeText} onChange={(e) => set('largeText', e.target.checked)} />
-            Larger text for game log &amp; item names
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={Boolean(prefs.skipConfirms)} onChange={(e) => set('skipConfirms', e.target.checked)} />
-            Skip danger confirms (step onto traps/lava and drink unknown potions next to foes without asking)
-          </label>
-          <div>
-            <div className="spd-hint-line" style={{ marginBottom: 4 }}>UI Scale</div>
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-              {([90, 100, 115, 130] as const).map((sc) => (
-                <button key={sc} className={`spd-btn ${prefs.uiScale === sc ? 'spd-btn-accent' : ''}`} onClick={() => set('uiScale', sc)}>
-                  {sc}%
-                </button>
-              ))}
-            </div>
-          </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={prefs.contextTips !== false} onChange={(e) => set('contextTips', e.target.checked)} />
-            Show tips the first time something new appears (potions, traps, shrines…)
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input type="checkbox" checked={Boolean(prefs.localAnalytics)} onChange={(e) => { if (!e.target.checked) clearLocalAnalytics(); set('localAnalytics', e.target.checked); }} />
-            Record local playtest counts
-          </label>
-          <p className="spd-hint-line">Optional counts stay on this device and are never uploaded. No names, chat or run details are recorded. Counts expire after 30 days and are removed the next time they are accessed; turning this off deletes them.</p>
-          <button className="spd-btn" onClick={() => { clearLocalAnalytics(); refreshAnalytics((n) => n + 1); }}>Delete local playtest counts</button>
-          <details><summary>View local playtest counts</summary><pre>{JSON.stringify(readLocalAnalytics(), null, 2)}</pre></details>
-          {hasCompletedFullExpedition() && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
-              <input type="checkbox" checked={Boolean(prefs.showConventionalDepth)} onChange={(e) => set('showConventionalDepth', e.target.checked)} />
-              Show conventional depth indicators (Floor X/25)
-            </label>
-          )}
-          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
-            Brightness ({Math.round((prefs.brightness ?? 1) * 100)}%)
-            <input type="range" min={0.7} max={1.4} step={0.05} value={prefs.brightness ?? 1} onChange={(e) => set('brightness', parseFloat(e.target.value))} style={{ width: '100%' }} />
-          </label>
-          {typeof document !== 'undefined' && document.fullscreenEnabled && (
-            <button
-              className="spd-btn"
-              style={{ alignSelf: 'flex-start' }}
-              onClick={() => {
-                if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-                else document.documentElement.requestFullscreen().catch(() => {});
-              }}
-            >
-              {document.fullscreenElement ? 'Leave full screen' : 'Full screen'}
-            </button>
-          )}
-          <details className="spd-settings-keys">
-            <summary>Keyboard keys</summary>
-            <KeyRebinder bindings={prefs.keyBindings ?? {}} onChange={(kb) => set('keyBindings', kb)} />
-          </details>
-          <div className="spd-hint-line">
-            Controls: Click/Tap to move · Right-drag rotates · Scroll/Pinch zooms · Shift-drag or two-finger swipe pans · Press {keysFor('help').map(keyLabel).join('/')} for every shortcut.
-          </div>
-          <button
-            className={`spd-btn ${confirmReset ? 'spd-btn-danger' : ''}`}
-            style={{ alignSelf: 'flex-start' }}
-            onClick={() => {
-              if (!confirmReset) {
-                setConfirmReset(true);
-                return;
-              }
-              setConfirmReset(false);
-              onChange({ ...DEFAULT_PREFS });
-            }}
-          >
-            {confirmReset ? 'Tap again to reset everything' : 'Reset all settings'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/** Settings section: rebind each action; press a key to assign, Esc to cancel. */
-const KeyRebinder: React.FC<{ bindings: KeyBindings; onChange: (next: KeyBindings) => void }> = ({ bindings, onChange }) => {
-  const [listening, setListening] = useState<KeyAction | null>(null);
-  const [warn, setWarn] = useState('');
-  useEffect(() => {
-    if (!listening) return;
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') {
-        setListening(null);
-        return;
-      }
-      if (isReservedKey(e.key) || /^Digit[1-4]$/.test(e.code)) {
-        setWarn(`${keyLabel(e.key)} is for movement or quickslots; pick another key.`);
-        return;
-      }
-      const k = normKey(e.key);
-      const clash = KEY_ACTIONS.find((a) => a.id !== listening && keysFor(a.id, bindings).includes(k));
-      const next: KeyBindings = { ...bindings, [listening]: [k] };
-      if (clash) {
-        // the other action loses that key; if it had nothing else left, it gets its default back
-        const rest = keysFor(clash.id, bindings).filter((x) => x !== k);
-        next[clash.id] = rest.length ? rest : clash.keys.filter((x) => normKey(x) !== k);
-        setWarn(`${keyLabel(k)} moved from ${clash.label}.`);
-      } else {
-        setWarn('');
-      }
-      onChange(next);
-      setListening(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [listening, bindings, onChange]);
-  return (
-    <div className="spd-rebind" data-testid="key-rebind">
-      {KEY_ACTIONS.filter((a) => a.rebindable).map((a) => (
-        <div key={a.id} className="spd-rebind-row">
-          <span>{a.label}</span>
-          <button
-            className={`spd-btn ${listening === a.id ? 'spd-btn-accent' : ''}`}
-            aria-label={`Rebind ${a.label}`}
-            onClick={() => setListening(listening === a.id ? null : a.id)}
-          >
-            {listening === a.id ? 'Press a key…' : keysFor(a.id, bindings).map(keyLabel).join(' / ')}
-          </button>
-        </div>
-      ))}
-      {warn && <div className="spd-hint-line">{warn}</div>}
-      <button className="spd-btn" onClick={() => { onChange({}); setWarn(''); }}>
-        Reset keys to defaults
-      </button>
     </div>
   );
 };
