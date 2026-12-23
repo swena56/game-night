@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ALL_CLASSES, runBalance, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
 
@@ -12,12 +14,19 @@ let report: BalanceReport;
 let runs: RunResult[];
 // Capped at floor 8 so the suite stays quick on the single-core dev box (#2589 item 5: the bot now uses wands, throws,
 // seeds and keys and gets much deeper, so full-length runs take ~5 s each). `npm run balance` does the full descent.
+// One process per class, three at a time: in one thread the sweep outlasts its limit on a busy host.
+const part = async (heroClass: string): Promise<{ report: BalanceReport; runs: RunResult[] }> => {
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'scripts/balancePart.ts', heroClass, '6', '8'], { maxBuffer: 64 << 20 });
+  return JSON.parse(stdout);
+};
 beforeAll(async () => {
   runs = [];
-  for (const heroClass of ALL_CLASSES) {
-    // A whole sweep can block the worker RPC for more than a minute on a busy host.
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const part = runBalance(6, [heroClass], ['normal'], { maxDepth: 8 });
+  const parts: Awaited<ReturnType<typeof part>>[] = [];
+  let next = 0;
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let i = next++; i < ALL_CLASSES.length; i = next++) parts[i] = await part(ALL_CLASSES[i]);
+  }));
+  for (const part of parts) {
     runs.push(...part.runs);
     if (!report) {
       report = part.report;
@@ -34,7 +43,7 @@ beforeAll(async () => {
       total.useRate = total.picked ? +(total.used / total.picked).toFixed(2) : 0;
     }
   }
-}, 180_000);
+}, 600_000);
 
 const DOT = /gas|bleeding|burning|ooze|starvation|poison/;
 
