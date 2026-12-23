@@ -2,6 +2,38 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased: 1.0
+
+### Added
+- **Darkness means something.** Light is worked out tile by tile from every real source, so putting your torch out takes
+  away only its own light. Time in the dark wears down a sanity meter (0 to 100, five states). It never costs health.
+- **The Hollow**, which notices those who stay in the dark too long. It warns, watches, follows and then hunts. Real light
+  undoes it, and it pays nothing.
+- Vigil Candles, the Wick-Keeper's Cordial, the Gloam Ring, and marks that only the dark shows.
+- Settings for low-sanity effects, a steady flame and the volume of unsettling sounds. None of them changes the rules.
+- Bosses fight in stages, with wards to break between them.
+- Regional rooms, party teamwork, run modes, preparation choices and accessibility options.
+- Co-op: lead an absent teammate's hero from the party panel until they return.
+- Doors, traps, drains, pipes, bones, cracks, chasm edges, casks and crates are modelled, and cost fewer draw calls.
+- New models for the Loot Gremlin, the Clockwork Repairer and the Scavenger Hound.
+
+### Changed
+- Deaths have weight: a stagger, a fall, a bounce and a beat lying still.
+- Ordinary foes from floor 11 on are tougher, to keep pace with what merchants sell (docs/balance-report.md).
+- Runs saved in 1.0 can't be opened by older versions, which now say so instead of crashing. Older runs still open.
+- When nobody conquers the dungeon, nobody is named the winner.
+
+### Fixed
+- Wand bolts, arrows and thrown weapons were removed the moment they were fired.
+- The aim line and Quick Throw ignored crates and pillars that stop a shot.
+- Flares gave no light.
+- Storeroom barrels could be drawn without their wood.
+- A chasm island could strand a hero.
+
+### Known limits
+- Side branches, runes and endless descent are solo only.
+- Some phones reset their graphics. The view recovers by itself.
+
 ## Unreleased — economy overhaul
 
 Details, numbers and how to tune it: docs/economy-overhaul.md.

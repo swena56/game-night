@@ -6,6 +6,51 @@ This details the "Finish Torchworn: 1.0" plan approved earlier today
 (`~/.claude/plans/quiet-prancing-octopus-of-aeb63503-ab76-4dc1-9ad7-4b76eb520058.md`). Another session is carrying that
 plan out in this working tree: check `git log` and `git status` before starting an item.
 
+## Status, 2026-12-23 (branch `torchworn-1.0`)
+
+This section replaces the tables and boxes below where they differ.
+
+| Phase | State |
+|---|---|
+| 2 wiring | Done, except a browser check of #85 ("Lead" on an absent teammate's party card): unit tests pass, the browser test hasn't reached that step yet |
+| 3 bosses and bugs | Done, in `main` |
+| 4 balance | **Not confirmed.** Draft numbers in `lateFoes.ts` won 30% of 60 fresh runs (mage 0/10, huntress 1/10). The 120-run check, prefix `FINAL`, was still playing when this was written |
+| 5 art | Groups 1–4 built; group 5 (projectiles) was already done with #2780. **Waiting for the owner to approve the look.** |
+| 6 release | Saves done (`SAVE_VERSION` 2, fixtures in `tests/fixtures/saves`). Gates, version and tag still to do |
+
+Low graphics, seed PROFILE-1, before (`db7a224`) and after the art groups, `PROFILE_QUALITY=low node tests/shattered_profile.js`:
+
+| Floor | Draw calls | Triangles |
+|---|---|---|
+| 1 | 97 → 97 | 43,439 → 42,943 |
+| 6 | 131 → 114 | 76,871 → 77,855 |
+| 11 | 144 → 126 | 97,485 → 96,525 |
+| 16 | 202 → 148 | 84,483 → 94,431 |
+| 21 | 113 → 95 | 62,237 → 61,549 |
+
+### Next steps, in order
+
+1. [ ] **Confirm the balance:** `npx tsx scripts/balanceBand.ts --prefix FINAL`, nothing else running. Pass: 15–35%, no run that never
+       ends, no class under 10%, floors 1–2 under 35% of deaths. If it misses, tune `lateFoes.ts` and use a **new** prefix. A class under 10% on
+       20 runs is only a hint: replay that class on fresh seeds before changing it
+2. [ ] Spot-check Hard (`scripts/simulate.ts --difficulty hard`), co-op (`scripts/coopSim.ts`) and `scripts/pvpMatrix.ts 12`
+3. [ ] Run `tests/balance_bot_stuck.test.ts`. P3C-19 failed before the bot fixes and hasn't been rerun; T2-12 is new
+4. [ ] Write the results into `balance-report.md`: the win table, the sweeps, and the Thornstalker's +6 PvP health
+       (18% → 34% of 120 duels in the matrix)
+5. [ ] Full test suite: not run on this branch yet. Check that `enemy_moves` and `feedback_2579_2580` keep inside their time limits
+6. [ ] Browser scripts from 6A, one at a time on a quiet machine. `shattered_coop_browser.js` failed twice beside the simulations: once waiting for
+       the drop-out (wait since raised to 90 s), once waiting for the refused-seat message. Rerun it before calling either one load
+7. [ ] Watch the new death animations in a browser; look again at the gremlin's belt and the repairer's brow
+8. [ ] Reconnect soak, 1,860 s, with nothing else running
+9. [ ] Before/after pictures of art groups 1–4 for the owner
+10. [ ] Changelog under 1.0.0, version 1.0.0, commit, then rebuild the bundle from that clean commit and commit it
+11. [ ] Ask the owner, one OK each: merge to `main`, push, tag `torchworn-v1.0.0`, restart port 8000
+
+`npm run audit:deps` found 0 vulnerabilities on 2026-12-23.
+
+Only the owner can do: approve the art, 6C (device benchmarks, a solo and a co-op run, listening to the new sounds), and
+closing reports.
+
 ## Rules
 
 - 1.0 is a feature freeze plus the art overhaul. Finishing something half-connected is fine; new rooms, foes, items and
