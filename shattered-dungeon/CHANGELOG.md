@@ -7,11 +7,14 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 ### Changed
 - The view zooms out further: 34 tiles tall, up from 24 (#2785).
 - Wall torches are drawn brighter and reach a little further. What counts as lit in the rules is unchanged (#2786).
-- Tall grass parts around heroes, foes you can see and loot, so it no longer hides them (#2788). It still blocks sight.
+- Tall grass parts around heroes, foes you can see and loot, so it no longer hides them (#2788).
 
 ### Fixed
 - Tapping a sealed vault opened its bargain and the same tap closed it again, so only the button worked. A tap that opens
   any window no longer presses what appears under the finger (#2789).
+- Keys no longer move the hero behind a window that is waiting for a choice (relic, edge, preparation, Boss Rush, the chasm
+  warning) or behind the title. Those choices can't be taken by a key held down as they open, and Escape closes the chasm warning.
+- Co-op: a sleeping foe in view could hold the party in combat for ever while a patrol moved elsewhere.
 
 ## 1.0.0 (release candidate, 2026-12-23)
 

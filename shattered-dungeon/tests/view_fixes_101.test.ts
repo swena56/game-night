@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { MAX_ZOOM, sanitizeCameraSnapshot } from '../src/render/cameraSnapshot';
 import { createGrassTuft, grassCovers, partGrass, swayInstancedGrass } from '../src/render/grassTuft';
 import { guardGhostClicks } from '../src/ui/ghostClick';
+import { windowInWay } from '../src/ui/focusNav';
 
 describe('zooming out (#2785)', () => {
   it('goes past the old limit of 24 and survives a saved camera', () => {
@@ -63,5 +64,16 @@ describe('a tap that opens a window does not press it (#2789)', () => {
     on.pointerdown({ target: canvas });
     expect(click(button, 0)).toBe(false); // Enter on a focused button
     expect(click(canvas)).toBe(false);
+  });
+});
+
+describe('keys and open windows', () => {
+  it('names the top window on the page, however it was opened', () => {
+    const back = (testid?: string, cls = 'spd-modal') => ({ dataset: { testid }, querySelector: () => ({ dataset: {}, className: cls }) });
+    const page = (...b: unknown[]) => ({ querySelectorAll: () => b }) as unknown as ParentNode;
+    expect(windowInWay(null)).toBeNull();
+    expect(windowInWay(page())).toBeNull();
+    expect(windowInWay(page(back('relic-draft')))).toBe('relic-draft');
+    expect(windowInWay(page(back('a'), back(undefined, 'spd-modal spd-overlay-end')))).toBe('spd-modal spd-overlay-end');
   });
 });
