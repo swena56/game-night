@@ -103,6 +103,9 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
   const compile: THREE.Material['onBeforeCompile'] = function (shader, glRenderer) {
     oldCompile.call(material, shader, glRenderer);
     Object.assign(shader.uniforms, uniforms);
+    // The hook underneath may already be this patch: a builder that wrapped it, or an earlier copy of this module after
+    // a hot reload. Declaring everything twice doesn't compile, so only take over its uniforms.
+    if (shader.vertexShader.includes('vPointMaskWorld')) return;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPointMaskWorld;')
       .replace('#include <project_vertex>', `#include <project_vertex>
