@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { simulate } from '../src/sim/simHarness';
+
+/** Whole runs on seeds where the balance bot once stopped making progress (nightly: about 15 seconds each). */
+describe('the balance bot plays every run to an end', () => {
+  const runs = [
+    { seed: 'P3-7', heroClass: 'cleric', was: 'waiting on a foe it could see and never reach' },
+    { seed: 'P3-8', heroClass: 'warrior', was: 'two sconces swapping places as nearest' },
+    { seed: 'P3-10', heroClass: 'duelist', was: 'resting while starving' },
+  ] as const;
+  for (const { seed, heroClass, was } of runs) {
+    it(`${seed} (${heroClass}): ${was}`, () => {
+      const r = simulate({ seed, heroClass, maxDepth: 25, maxTurns: 20000, checkEvery: 0 });
+      expect(r.problem?.reason).toBeUndefined();
+      expect(r.run!.turns).toBeLessThan(20000);
+    }, 120000);
+  }
+});

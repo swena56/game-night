@@ -1,6 +1,8 @@
-// Run with the Torchworn Vite dev server on localhost:5173: node tests/shattered_webgl_recovery.js
+// Run with the Torchworn Vite dev server on localhost:5173 (or SPD_URL): node tests/shattered_webgl_recovery.js
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+
+const URL = process.env.SPD_URL || 'http://localhost:5173/';
 
 (async () => {
   const browser = await chromium.launch({
@@ -21,9 +23,10 @@ const { chromium } = require('playwright-core');
           return original.call(this, kind, ...args);
         };
       }, permanent);
-      await page.goto('http://localhost:5173/?seed=WEBGL-RECOVERY');
+      await page.goto(`${URL}?seed=WEBGL-RECOVERY`);
       if (permanent) {
-        await page.getByText('The 3D view keeps failing.', { exact: false }).waitFor({ timeout: 45000 });
+        await page.getByRole('alertdialog', { name: '3D view paused' }).waitFor({ timeout: 45000 });
+        await page.getByRole('button', { name: 'Reload page' }).waitFor();
       } else {
         await page.waitForFunction(() => window.testWebglFailures > 0 && !!window.__spdDebug?.renderer(), null, { timeout: 45000 });
         await page.waitForSelector('.spd-viewport canvas', { timeout: 45000 });
@@ -68,9 +71,12 @@ const { chromium } = require('playwright-core');
         return context;
       };
     });
-    await inventoryPage.goto('http://localhost:5173/?seed=THUMB-LOSS');
+    await inventoryPage.goto(`${URL}?seed=THUMB-LOSS`);
     await inventoryPage.waitForSelector('[data-spd-bag]', { timeout: 60000 });
-    await inventoryPage.getByText('No boon', { exact: true }).click();
+    await inventoryPage.getByText('Skip introduction', { exact: true }).click();
+    await inventoryPage.getByText('Descend without an offering', { exact: true }).click();
+    const skipDescent = inventoryPage.locator('.descent-skip');
+    if (await skipDescent.count()) await skipDescent.click().catch(() => {});
     await inventoryPage.locator('[data-spd-bag]').click();
     await inventoryPage.waitForSelector('.spd-inv-modal');
     await inventoryPage.waitForFunction(() => window.testWebglContexts.length >= 2);
@@ -85,7 +91,7 @@ const { chromium } = require('playwright-core');
     await inventoryPage.close();
 
     const lossPage = await browser.newPage();
-    await lossPage.goto('http://localhost:5173/?seed=MAIN-CONTEXT-LOSS');
+    await lossPage.goto(`${URL}?seed=MAIN-CONTEXT-LOSS`);
     await lossPage.waitForSelector('.spd-viewport canvas', { timeout: 60000 });
     await lossPage.evaluate(() => {
       const renderer = window.__spdDebug.renderer();
@@ -95,7 +101,7 @@ const { chromium } = require('playwright-core');
     await lossPage.close();
 
     const page = await browser.newPage();
-    await page.goto('http://localhost:5173/');
+    await page.goto(URL);
     await page.evaluate(async () => {
       const { default: React } = await import('/node_modules/.vite/deps/react.js');
       const { default: { createRoot } } = await import('/node_modules/.vite/deps/react-dom_client.js');

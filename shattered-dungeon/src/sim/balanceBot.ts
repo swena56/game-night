@@ -232,6 +232,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   // where the foe we were closing on was last seen: tall grass or a corner can hide it for a step, and turning back to
   // explore then flip-flopped forever between seeing it and not (a floor-2 run starved that way)
   let chase: { x: number; y: number; ttl: number } | null = null;
+  let lampGoal: string | undefined; // the cold sconce it is walking to
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
     yield;
@@ -338,7 +339,10 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (!oil && foes.length === 0) {
         const cold = (floor.sconces ?? [])
           .filter((sc) => !sc.lit && getTile(floor, sc.fx, sc.fy)?.explored)
-          .sort((a, b) => chebyshev(hero.x, hero.y, a.fx, a.fy) - chebyshev(hero.x, hero.y, b.fx, b.fy))[0];
+          // keep to the sconce it set out for: two of them can swap places as "nearest" with every step (P3-8 floor 24)
+          .sort((a, b) => Number(b.id === lampGoal) - Number(a.id === lampGoal) || chebyshev(hero.x, hero.y, a.fx, a.fy) - chebyshev(hero.x, hero.y, b.fx, b.fy))
+          .find((sc) => (hero.x === sc.fx && hero.y === sc.fy) || eng.planPathTo(sc.fx, sc.fy).length > 0);
+        lampGoal = cold?.id;
         if (cold) {
           if (hero.x === cold.fx && hero.y === cold.fy) {
             eng.moveOrAct(cold.x - hero.x, cold.y - hero.y);
@@ -570,7 +574,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
     const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
     if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
-    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70) {
+    // starving, wounds don't close: resting would only pass the time (P3-10 floor 24)
+    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70 && !isStarving(hero)) {
       if (eng.restUntilHealed(120) > 0) continue;
     }
     // 5. explore, unless the floor has run long; then head for the stairs

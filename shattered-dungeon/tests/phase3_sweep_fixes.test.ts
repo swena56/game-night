@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateBranchFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
-import { simulate } from '../src/sim/simHarness';
 
 describe('defects found by the phase 3 bot games', () => {
   it('no two foes share a tile on a side-branch floor (P3-13)', () => {
@@ -25,10 +24,4 @@ describe('defects found by the phase 3 bot games', () => {
     for (let i = 0; i < 4; i++) e.waitTurn();
     expect(e.getFloor().enemies.filter((q) => q.isAlly)).toEqual([]);
   });
-
-  it('the bot does not wait for ever on a foe it can see and never reach (P3-7 floor 16)', () => {
-    const r = simulate({ seed: 'P3-7', heroClass: 'cleric', maxDepth: 25, maxTurns: 20000, checkEvery: 0 });
-    expect(r.problem?.reason).toBeUndefined();
-    expect(r.run!.turns).toBeLessThan(20000);
-  }, 120000);
 });
