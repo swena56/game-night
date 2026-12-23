@@ -21,7 +21,7 @@ import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from
 import { gambleMysteryChest, type GambleTier } from './gambling';
 import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
-import { awakenItems, bossGearTemplate, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
+import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
 import { eatFood, pourOil } from './actions/food';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -93,9 +93,13 @@ import {
   boltTalentBonus,
   applyEliteAffix,
 } from './content';
-import { collectLorePage, loadBonesCache, clearBonesCache, type BonesCacheEntry } from '../save/storage';
+import { collectLorePage } from '../save/storage';
+import { migrateChronicle, newChronicle, noteDeed, type DeedId, noteFind, noteKill, observe, tickChronicle } from './chronicle';
+import { canReturnHeart, DEED_WEIGHT, endingFor, leanOf, leanWhisper, NO_RETURN, RETURN_OFFER, settleEndingFloor, type CrownChoice } from './endings';
+import { cleanTraces, placeLegacy, tickLegacy, type LegacyTrace } from './legacy';
+import { applyOrigin, ORIGIN_BY_ID } from './origins';
 import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateBranchFloor, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
-import { activateCraftStation, applyCampfireRestBonus, breachWeakWall, recordFailedRunEcho } from './section4Features';
+import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
 import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { bossDamage, explainBoss, forceAttack, recordFloorCounterplay } from './bossScripts';
@@ -201,6 +205,9 @@ export function migrateSaveState(raw: unknown): GameState {
 /** Damage sources the early-floor save covers (#2589 item 2): ticks and clouds, not hits. */
 const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 'toxic gas', 'starvation', 'the dark', 'fire']);
 
+/** Who this hero is: the run's own id where it has one, or its seed. */
+const nameKey = (c: GameConfig): string => `${c.runId ?? c.seed}|${c.heroClass}`;
+
 export class GameEngine {
   public state: GameState;
   public readonly events: EventBus;
@@ -218,6 +225,8 @@ export class GameEngine {
     this.events.subscribe((ev) => {
       if (ev.type === 'floor_changed' && this.state) recordFloor(this.state, ev.depth);
       if (ev.type === 'telegraph_evaded' && this.state && ev.heroId === this.state.hero.id) recordTelegraphEvaded(this.state);
+      if (this.state?.chronicle) observe(this.state.chronicle, ev, this.state.floors[this.state.currentDepth], this.state.turn);
+      if (ev.type === 'heal' && this.state && ev.targetId === this.state.hero.id && ev.amount > 0) recordHealing(this.state, ev.amount);
       if (ev.type === 'attack' && this.state && ev.attackerId === this.state.hero.id && ev.hit && ev.tactical) recordTacticalHit(this.state, ev.tactical);
       // Achievements (phase 4): re-checked whenever the run's state settles; each one announced once per run
       if ((ev.type === 'state_updated' || ev.type === 'death' || ev.type === 'floor_changed') && this.state) this.checkAchievements();
@@ -225,6 +234,7 @@ export class GameEngine {
 
     if (existingState) {
       this.state = JSON.parse(JSON.stringify(existingState)) as GameState;
+      this.state.chronicle = migrateChronicle(this.state.chronicle, nameKey(this.state.config));
       this.rng = new SeededRNG(this.state.rngState);
       this.rng.setState(this.state.rngState);
       this.scheduler = new TurnScheduler(this.state.scheduler);
@@ -238,7 +248,10 @@ export class GameEngine {
 
     // content expansion §10: drop conflicting omens; the Iron Expedition leaves the Hearth's gifts behind
     if (config.challenges?.length) config = { ...config, challenges: sanitizeChallenges(config.challenges) };
-    if (config.challenges?.includes('iron_expedition')) config = { ...config, unlockedEncounters: [], unlockedBoons: [], altKit: false };
+    if (config.challenges?.includes('iron_expedition')) config = { ...config, unlockedEncounters: [], unlockedBoons: [], altKit: false, origin: undefined };
+    // an origin is for an ordinary run; traces only ever arrive clean
+    if (config.origin && (isSideRun(config) || config.bossRush || !ORIGIN_BY_ID.has(config.origin))) config = { ...config, origin: undefined };
+    if (config.legacy) config = { ...config, legacy: cleanTraces(config.legacy) };
     this.rng = new SeededRNG(config.seed);
     this.scheduler = new TurnScheduler();
     const aliases = generateAliases(this.rng);
@@ -331,6 +344,15 @@ export class GameEngine {
       itemsUsed: 0,
       deepestFloor: 1,
     };
+    const omens = config.challenges ?? [];
+    if (omens.includes('keen_hunters') || omens.includes('restless_dark') || omens.includes('thin_mind')) {
+      hero.trial = {
+        notice: omens.includes('keen_hunters') ? 2 : undefined,
+        hollow: omens.includes('restless_dark') ? 2 : undefined,
+        drain: omens.includes('thin_mind') ? 1.5 : undefined,
+      };
+    }
+    const learned = applyOrigin(hero, config, (tpl, qty = 1) => createItemFromTemplate(tpl, allocId(), { quantity: qty, identified: true }));
 
     const floor1Seed = (hashSeed(config.seed) ^ hashSeed('floor-1')) >>> 0;
     const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? []);
@@ -362,7 +384,7 @@ export class GameEngine {
       floors: { 1: floor1 },
       hero,
       scheduler: [],
-      identifiedTemplates: initialIdentified,
+      identifiedTemplates: [...new Set([...initialIdentified, ...learned])],
       potionAliases: aliases.potionAliases,
       scrollAliases: aliases.scrollAliases,
       itemNotes: {},
@@ -375,14 +397,10 @@ export class GameEngine {
       causeOfDeath: '',
       score: 0,
       discoveredEnemies: [],
+      chronicle: newChronicle(nameKey(config)),
     };
 
     this.initSchedulerForFloor(floor1);
-    this.events.subscribe((ev) => {
-      if (ev.type === 'heal' && ev.targetId === this.state.hero.id && ev.amount > 0) {
-        recordHealing(this.state, ev.amount);
-      }
-    });
     this.applyChallengesToFloor(floor1);
     this.recomputeFOV();
     this.addLog(`You descend into the ${REGION_META.sewers.name} as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
@@ -391,7 +409,8 @@ export class GameEngine {
       const aDef = ASCENSION_DEFS[Math.min(5, asc)];
       this.addLog(`Ascension ${asc} active: ${aDef.rule}`, 'boss');
     }
-    if (!isSideRun(config)) this.trySpawnBonesOnFloor(floor1);
+    if (config.origin) this.addLog(`${ORIGIN_BY_ID.get(config.origin)!.icon} ${ORIGIN_BY_ID.get(config.origin)!.name}: ${ORIGIN_BY_ID.get(config.origin)!.gives} ${ORIGIN_BY_ID.get(config.origin)!.takes}`, 'info');
+    placeLegacy(floor1, config, allocId);
     if (practice) {
       this.matchLevel(3 + practice.stage * 4);
       this.enterBossTrial(practice.stage);
@@ -638,6 +657,7 @@ export class GameEngine {
       return;
     }
     f.items += 1;
+    if (hasRarity(item) && rarityRank(itemRarity(item)) >= 2) noteFind(this.state.chronicle, this.getDisplayName(item));
     if (GameEngine.isNotableFind(item)) {
       f.notable.push(this.getDisplayName(item));
       this.state.pityDry = 0;
@@ -686,6 +706,12 @@ export class GameEngine {
     }
     if (asc >= 2) {
       markUpShop(floor, ECONOMY.buy.ascension);
+    }
+    if (ch.includes('lean_markets') && floor.shopItems.length) {
+      floor.shopItems = floor.shopItems.slice(0, Math.max(2, Math.ceil(floor.shopItems.length / 2)));
+      const before = floor.merchant?.markup ?? 1;
+      markUpShop(floor, 1.33);
+      if (floor.merchant) floor.merchant.markup = before * 1.33;
     }
     if (ch.includes('volatile_dungeon')) {
       const trapKinds = ['fire', 'toxic_vent', 'chilling', 'poison_dart'] as const;
@@ -2332,10 +2358,8 @@ export class GameEngine {
           this.addLog('Defeat the floor boss before descending further!', 'boss');
           return false;
         }
-        this.state.status = 'victory';
         this.addLog('You conquered the dungeon depths!', 'boss');
-        this.syncMeta();
-        this.events.emit({ type: 'state_updated' });
+        this.conclude('leave');
         return true;
       }
 
@@ -2407,7 +2431,7 @@ export class GameEngine {
         this.applyPityToFloor(generated);
         if (perilous) this.makePerilous(generated, !floor.regionExit);
         if (floor.regionExit) routeLine = applyRegionRoute(generated, perilous, nextSeed, () => this.allocId());
-        this.trySpawnBonesOnFloor(generated);
+        placeLegacy(generated, this.state.config, () => this.allocId());
         this.state.floors[nextDepth] = generated;
         if (!this.state.rush) this.startFloorBounty(generated);
         if (this.state.config.endless && nextDepth > 25) {
@@ -2462,6 +2486,10 @@ export class GameEngine {
           subtitle: nextFloor.modifier ? `${FLOOR_MODIFIER_META[nextFloor.modifier].icon} ${FLOOR_MODIFIER_META[nextFloor.modifier].name}` : REGION_ARRIVAL_SUBTITLE[nextRegion],
           chapter: true,
         });
+        if (canReturnHeart(this.state.config.maxDepth) && !this.state.config.endless && !this.state.config.bossRush) {
+          const whisper = leanWhisper(this.state, this.state.visitedRegions.length - 1);
+          if (whisper) this.addLog(whisper, 'info');
+        }
       }
       this.events.emit({ type: 'state_updated' });
       return true;
@@ -2470,10 +2498,8 @@ export class GameEngine {
     if (cell.type === TileType.StairsUp) {
       if (floor.depth <= 1) {
         if (this.state.hasAmulet && this.state.ascending) {
-          this.state.status = 'victory';
-          this.addLog('You emerge into the sunlight bearing the Crown of the Shattered Heart! TRUE ASCENT VICTORY!', 'boss');
-          this.syncMeta();
-          this.events.emit({ type: 'state_updated' });
+          this.addLog('You emerge into the daylight with the Crown of the Shattered Heart in your arms.', 'boss');
+          this.conclude('leave');
           return true;
         }
         this.addLog('There is no turning back without the Crown of the Shattered Heart.', 'info');
@@ -4383,37 +4409,37 @@ export class GameEngine {
     return this.useWeaponArt(tx, ty);
   }
 
-  /** Apply permanent cross-run meta unlocks earned via achievements (#2570). */
-  public applyMetaPerks(unlockedAchievements: string[]): void {
-    const hero = this.state.hero;
-    const set = new Set(unlockedAchievements);
-    if (set.has('mire_slayer')) {
-      this.addItemToInventory(createItemFromTemplate('ration', this.allocId()));
-    }
-    if (set.has('hoarder')) {
-      hero.gold += 50;
-    }
-    if (set.has('gaol_slayer')) {
-      this.addItemToInventory(createItemFromTemplate('scroll_magic_mapping', this.allocId(), { identified: true }));
-    }
-    this.syncMeta();
-    this.events.emit({ type: 'state_updated' });
-  }
-
   // ---------------- DEBUG MODE ----------------
 
-  public claimAmuletVictory(): void {
-    if (!this.state.hasAmulet) return;
-    this.state.status = 'victory';
-    this.addLog('You hold the Crown of the Shattered Heart aloft and claim victory!', 'boss');
+  /** The last choice: take the Crown and go, or give it back where the run has earned that (endings.ts). */
+  public claimAmuletVictory(choice: CrownChoice = 'leave'): void {
+    if (!this.state.hasAmulet || this.state.status !== 'playing') return;
+    this.addLog(choice === 'return' ? 'You set the Crown down in the rock.' : 'You turn for the stair with the Crown under your arm.', 'boss');
+    this.conclude(choice);
+  }
+
+  /** What the last screen may say about giving the Crown back, and whether it is on offer. */
+  public crownOffer(): { canReturn: boolean; line: string } | null {
+    if (!canReturnHeart(this.state.config.maxDepth) || this.state.config.endless) return null;
+    const lean = leanOf(this.state);
+    return { canReturn: Boolean(lean), line: lean ? RETURN_OFFER[lean] : NO_RETURN };
+  }
+
+  /** End the run well. The deeds decide which ending it is; the floor it happens on shows it. */
+  private conclude(choice: CrownChoice): void {
+    const s = this.state;
+    s.ending = s.config.endless ? undefined : endingFor(s, s.config.maxDepth, choice === 'return' && s.hasAmulet ? 'return' : 'leave');
+    s.status = 'victory';
+    if (s.ending) settleEndingFloor(this.getFloor(), s.ending);
     this.syncMeta();
+    this.events.emit({ type: 'run_end', outcome: 'victory', ending: s.ending, x: s.hero.x, y: s.hero.y });
     this.events.emit({ type: 'state_updated' });
   }
 
   public beginAmuletAscent(): void {
     if (!this.state.hasAmulet) return;
     this.state.ascending = true;
-    this.addLog('The Amulet pulses with power! Ascend all the way back to Floor 1 to escape!', 'boss');
+    this.addLog('The Crown leans in your arms toward the stair. Climb all the way back to Floor 1!', 'boss');
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
   }
@@ -4446,37 +4472,44 @@ export class GameEngine {
     return { item, enemy, hitChance: hitInfo.percent };
   }
 
-  /** Spawn a fallen hero's Bones Cache on a matching floor depth (#2582 item 8). */
-  public trySpawnBonesOnFloor(floor: DungeonFloor, explicitCache?: BonesCacheEntry | null): boolean {
-    const cache = explicitCache !== undefined ? explicitCache : loadBonesCache();
-    if (!cache || cache.depth !== floor.depth) return false;
-    const spot = floor.tiles.find(
-      (t, idx) => {
-        const x = idx % floor.width;
-        const y = Math.floor(idx / floor.width);
-        return (
-          t.type === TileType.Floor &&
-          chebyshev(x, y, floor.entrance.x, floor.entrance.y) >= 2 &&
-          !floor.groundItems.some((gi) => gi.x === x && gi.y === y)
-        );
-      }
-    );
-    if (!spot) return false;
-    const idx = floor.tiles.indexOf(spot);
-    const bx = idx % floor.width;
-    const by = Math.floor(idx / floor.width);
-    const cloned: Item = { ...cache.item, id: this.allocId(), cursed: false };
-    floor.groundItems.push({ x: bx, y: by, item: cloned });
-    if (cache.gold > 0) {
-      floor.groundItems.push({
-        x: bx,
-        y: by,
-        item: createItemFromTemplate('gold', this.allocId(), { quantity: Math.min(150, cache.gold) }),
-      });
-    }
-    if (explicitCache === undefined) clearBonesCache();
-    this.addLog(`🦴 You sense the remains of a fallen ${HERO_CLASS_DEFS[cache.heroClass]?.name ?? 'hero'} on this floor…`, 'loot');
-    return true;
+  /** Dev: do enough of one kind of thing for the deep to take a view (endings.ts), then put the Crown in hand. */
+  public debugLean(way: 'flame' | 'dark' | 'rest' | 'balance' | 'none', crown = true): void {
+    const lists: Record<string, DeedId[]> = {
+      flame: ['wick_shrine', 'black_hearth'], dark: ['veiled_shrine', 'veiled_peddler'], rest: ['choir_circle', 'lair_terror', 'kept_flame'],
+      balance: ['wick_shrine', 'black_hearth', 'veiled_shrine', 'veiled_peddler'], none: [],
+    };
+    const ch = this.state.chronicle!;
+    for (const id of Object.keys(DEED_WEIGHT) as DeedId[]) delete ch.deeds[id];
+    for (const id of lists[way]) noteDeed(ch, id, { depth: this.getFloor().depth, turn: this.state.turn });
+    if (crown) this.state.hasAmulet = true;
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Dev: the last step of the climb. */
+  public debugConcludeClimb(): void {
+    if (this.state.ascending && this.state.status === 'playing') this.conclude('leave');
+  }
+
+  /** Dev: die here and now of this. */
+  public debugDie(source: string): void {
+    this.debugGodMode = false;
+    this.state.hero.hp = 1;
+    this.state.hero.shield = 0;
+    this.damageHero(9999, source);
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Dev: lay a trace of an earlier hero on this floor. */
+  public debugTrace(who: LegacyTrace): boolean {
+    const floor = this.getFloor();
+    floor.legacy = undefined;
+    const placed = placeLegacy(floor, { ...this.state.config, legacy: [{ ...who, depth: floor.depth }] }, () => this.allocId());
+    if (placed) this.initSchedulerForFloor(floor);
+    this.recomputeFOV();
+    this.events.emit({ type: 'state_updated' });
+    return Boolean(placed);
   }
 
   public debugJumpFloor(depth: number): void {
@@ -4584,13 +4617,14 @@ export class GameEngine {
 
   /** Endless Depths is offered after a full-length win that didn't ascend (#2585 item 12). */
   public canContinueEndless(): boolean {
-    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush && !isSideRun(this.state.config);
+    return this.state.status === 'victory' && (this.state.ending ?? 'daylight') === 'daylight' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush && !isSideRun(this.state.config);
   }
 
   /** Carry the run on below the final boss: scaling floors with no end; the run is scored by depth when it ends. */
   public continueEndless(): boolean {
     if (!this.canContinueEndless()) return false;
     this.state.config.endless = true;
+    this.state.ending = undefined;
     this.state.config.maxDepth = 999;
     this.state.status = 'playing';
     const depth = 26;
@@ -5342,6 +5376,7 @@ export class GameEngine {
     this.scheduler.remove(enemy.id);
     floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
     hero.kills++;
+    noteKill(this.state.chronicle, enemy.kind);
     if (hero.subclass === 'berserker' && hero.rage >= 10) {
       hero.shield = Math.min(Math.max(hero.maxShield, 6), hero.shield + 2);
     }
@@ -5617,11 +5652,11 @@ export class GameEngine {
       this.addLog(`[DEBUG] God mode: ${source} would have killed you; HP restored.`, 'system');
     }
     if (hero.hp <= 0) {
-      recordFailedRunEcho(this.state.config.seed, this.getFloor().depth, hero.x, hero.y, hero.name);
       this.state.status = 'dead';
       this.state.causeOfDeath = `Slain by ${source} on Floor ${floorNumber(this.state)}`;
       this.events.emit({ type: 'death', actorId: hero.id, x: hero.x, y: hero.y, isHero: true });
       this.addLog(`You were killed by ${source}...`, 'danger');
+      this.events.emit({ type: 'run_end', outcome: 'dead', x: hero.x, y: hero.y });
     }
   }
 
@@ -5929,6 +5964,7 @@ export class GameEngine {
       this.state.status = 'dead';
       this.state.causeOfDeath = `Your one ember went out on Floor ${floorNumber(this.state)}`;
       this.addLog('🕯️ Your one ember goes out.', 'danger');
+      this.events.emit({ type: 'run_end', outcome: 'dead', x: hero.x, y: hero.y });
       return;
     } else if (warn === 'gutter') {
       this.recomputeFOV();
@@ -5942,6 +5978,8 @@ export class GameEngine {
     }
     // Sanity and what comes of it (actions/darkness.ts)
     tickDarkness(this.hollowCtx(), hero);
+    if (this.state.chronicle) tickChronicle(this.state.chronicle, hero, floor);
+    tickLegacy({ floor, events: this.events, log: (t, tone) => this.addLog(t, tone) }, hero);
     tickGear(this.gearCtx(), hero);
     // Hunger (core/hunger.ts): the only need that costs health, and it never kills
     const hungerWarn = tickHunger(hero);
@@ -6168,7 +6206,7 @@ export class GameEngine {
           if (gi.item.templateId === 'iron_key') this.pointToVault(gi.item.keyDepth);
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
-            this.addLog('You hold the Crown of the Shattered Heart! Claim Victory now or ascend back to Floor 1!', 'boss');
+            this.addLog('You hold the Crown of the Shattered Heart! It is heavier than it looks, and warm on the side that faces down.', 'boss');
           }
         }
       } else {

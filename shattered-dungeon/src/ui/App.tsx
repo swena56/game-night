@@ -79,38 +79,35 @@ import type { TorchwornDiagWindow } from '../devDiagnostics';
 import { DungeonAudio, type FootSurface } from '../audio/sound';
 import { playEventSound, type EventSoundContext } from '../audio/eventSounds';
 import {
-  appendRunHistory,
   deleteGameSlot,
-  getDailyDateKey,
   getDailySeed,
   loadGameSlot,
   loadPrefs,
-  loadRunHistory,
   loadUnlockedAchievements,
   quarantineSave,
-  saveBonesCache,
-  saveDailyScore,
   saveGameSlot,
   savePrefs,
   unlockAchievementIds,
-  unlockNextAscension,
   ACHIEVEMENTS,
   mergeCodex,
-  recordBossResults,
-  recordLifetimeRun,
   loadEndlessScores,
-  recordClassWin,
   loadHearth,
-  recordRunEmbers,
-  recordRunHonours,
-  recordExpeditionCompletion,
   recordExpeditionProgress,
   shouldShowConventionalDepth,
-  saveEndlessScore,
   recordJournalEntry,
-  type RunRecord,
+  loadLifetimeStats,
+  cloakTint,
   type UserPreferences,
 } from '../save/storage';
+import type { RunRecord } from '../core/runRecord';
+import { paysProgress } from '../core/runRecord';
+import { importOldRuns, loadArchive } from '../save/archive';
+import { loadProfile, profileIsNewer, updateProfile } from '../save/profile';
+import { alreadyOver, hasFinishedRun, settleAbandoned, settleCoopRun, settleRun, type Settlement } from '../save/settle';
+import { pickTraces } from '../core/legacy';
+import { endingScene } from '../core/endings';
+import { conclusionTitle, CrownChoice, DeathScene, EndingScene, RunConclusion } from './RunEnd';
+import { Title } from './Title';
 import { Minimap, mapExploredKey } from './Minimap';
 import { PartyOffers, TeamworkActions } from './CoopTeamwork';
 import { ItemIcon } from './ItemIcon';
@@ -181,6 +178,10 @@ export interface ShatteredAppProps {
   /** Boss Rush from the Game Night 'Run length' setting (#2589 item 6). */
   bossRush?: boolean;
   roomSlotKey?: string;
+  /** No seed was asked for: once the default one has been played out, the next page starts on a new one. */
+  seedIsDefault?: boolean;
+  /** Open on the title screen when there is no run under way. */
+  title?: boolean;
   /** Dev only (debug hosts): start in the test map with the spawn panel open (standalone `?testmap=1`). */
   testMap?: boolean;
   autoCoop?: {
@@ -226,6 +227,9 @@ export interface ShatteredAppProps {
   }) => void;
   onOpenRoomResults?: () => void;
 }
+
+/** As a ref: takes the keyboard without scrolling the window down to it. */
+const focusInPlace = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
 
 type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'hero' | 'journal' | 'inscription' | 'inscriptionCodex' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'look' | 'report' | 'coop' | 'trade';
 
@@ -285,6 +289,12 @@ function gradeFilter(region: string, lowHp: boolean): string {
   return `${base}${lowHp ? ' grayscale(0.45)' : ''}`.trim() || 'none';
 }
 
+const newRunId = (): string => `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Earlier heroes this dungeon may hold a trace of: ordinary runs only. */
+const tracesFor = (cfg: GameConfig): Partial<GameConfig> =>
+  cfg.entry === 'seeded' || cfg.bossRush || isSideRun(cfg) || /^(DAILY|WEEKLY)-/.test(cfg.seed) ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) };
+
 export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   seed,
   difficulty,
@@ -293,6 +303,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   bossRush = false,
   roomSlotKey = 'autosave',
   testMap = false,
+  seedIsDefault = false,
+  title = false,
   autoCoop,
   onSyncProgress,
   onFinishRun,
@@ -421,7 +433,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     coopFailed: coopFailed || coopWaitOver,
   });
   const readyRef = useRef(ready);
-  readyRef.current = ready;
   const [testPlacement, setTestPlacement] = useState<TestPlacement>(null);
   const [testSpec, setTestSpec] = useState<TestSpawnSpec>({ kind: 'rat', count: 1, elite: '', asleep: false, ally: false, item: 'potion_healing', level: 0, qty: 1 });
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
@@ -470,7 +481,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   };
   const [showEndModal, setShowEndModal] = useState(false);
   /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
-  const [runEmbersEarned, setRunEmbersEarned] = useState<number | null>(null);
+  /** What the finished run earned and opened (save/settle.ts); null while one is under way. */
+  const [settlement, setSettlement] = useState<Settlement | null>(null);
+  /** Badges first earned during this run, for its summary. */
+  const freshBadgesRef = useRef<string[]>([]);
+  const [journalTab, setJournalTab] = useState<'history' | undefined>(undefined);
+  const [titleOpen, setTitleOpen] = useState(() => title && !autoCoop && !testMap);
+  readyRef.current = ready && !titleOpen; // no turns are taken behind the title
   const [matchResultsClosed, setMatchResultsClosed] = useState(false);
   const noRoom = useRef({ subscribe: () => () => {}, get: () => undefined as { phase?: string; isHost: boolean; hostName?: string } | undefined }).current;
   const gnRoom = useSyncExternalStore(gameNightRoom?.subscribe ?? noRoom.subscribe, gameNightRoom?.get ?? noRoom.get);
@@ -584,6 +601,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       status: cs.status,
       hasAmulet: cs.hasAmulet,
       ascending: cs.ascending,
+      chronicle: cs.chronicle,
+      ending: cs.ending,
+      goldFound: cs.goldFound,
       causeOfDeath: cs.causeOfDeath,
       score: cs.score,
       discoveredEnemies: cs.discoveredEnemies,
@@ -765,39 +785,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           reportedFinishRef.current = true;
           const m = pkt.state.match;
           const won = m ? m.winnerTeam === (pkt.state.heroes[client.playerId]?.team ?? -2) : pkt.state.status === 'victory';
-          // round 2 Hearth: a co-op expedition earns embers too (not Boss Rush, not competitive matches)
-          if (!m && !pkt.state.settings.bossRush) {
-            const deepest = meHero.deepestFloor ?? pkt.state.currentDepth;
-            recordExpeditionProgress(deepest, [getRegionForDepth(pkt.state.currentDepth)]);
-            if (won) recordExpeditionCompletion(pkt.state.settings.maxDepth);
-            const embers = runEmbers({ deepest, bossesFelled: bossesFelledBy(deepest, pkt.state.settings.maxDepth, won), victory: won, omens: 0 });
-            recordRunEmbers(embers);
-            setRunEmbersEarned(embers);
-            recordRunHonours({
-              // one guardian per region, in the order of the trophies
-              bosses: TROPHY_DEFS.slice(0, bossesFelledBy(deepest, pkt.state.settings.maxDepth, won)).map((t) => t.bossKind),
-              memorial: won
-                ? {
-                    id: `${pkt.state.roomCode}-${pkt.state.settings.seed}`,
-                    date: new Date().toLocaleDateString('en-CA'), // the player's own day, YYYY-MM-DD
-                    heroName: meHero.playerName,
-                    heroClass: meHero.heroClass,
-                    subclass: meHero.subclass,
-                    level: meHero.level,
-                    deepest,
-                    turns: pkt.state.turnId,
-                    score: pkt.state.score,
-                    weaponName: meHero.equipment.weapon?.name,
-                    armorName: meHero.equipment.armor?.name,
-                    relics: [...(meHero.runRelics ?? [])],
-                  }
-                : undefined,
-            });
+          // a co-op expedition earns embers too (not Boss Rush, not competitive matches), once per run and player
+          const done = settleCoopRun(pkt.state, client.playerId);
+          setSettlement(done);
+          if (done.record) {
+            setHistory(loadArchive());
+            setAchievements(loadUnlockedAchievements());
           }
-          if (won) {
-            audioRef.current?.playVictorySting();
-            rendererRef.current?.celebrate();
-          } else audioRef.current?.playDefeatSting();
+          playConclusion(won, pkt.state.match ? undefined : pkt.state.ending);
           onFinishRun?.({
             ...summary,
             outcome: won ? 'victory' : 'dead',
@@ -1198,6 +1193,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
   }, [flushSave, stopAutoWalk]);
 
+  /** The run is over: the light in the room and the music answer it (scene.ts, sound.ts). */
+  const playConclusion = useCallback((won: boolean, ending?: GameState['ending']) => {
+    const mood = ending ? endingScene(ending, 25).mood : undefined;
+    rendererRef.current?.concludeMood(won ? mood ?? null : 'death');
+    if (won && !mood) {
+      audioRef.current?.playVictorySting();
+      rendererRef.current?.celebrate();
+    } else if (won) {
+      audioRef.current?.playEnding(mood!);
+      if (mood === 'dawn' || mood === 'gold') rendererRef.current?.celebrate();
+    } else audioRef.current?.playDefeatSting();
+  }, []);
+
   const syncAndSave = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || soakRef.current) return; // soak runs earn nothing: no codex, embers, progress or save
@@ -1216,17 +1224,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     // Achievements are announced by the engine's event stream (phase 4); this catches anything a save restored
     engine.checkAchievements();
     const side = isSideRun(engine.state.config);
-    // a five-floor win is a win, but not one that opens the next Ascension or a Heroic class
-    if (engine.state.status === 'victory' && !side && engine.state.config.maxDepth >= 10) {
-      unlockNextAscension(engine.state.config.ascensionLevel ?? 0);
-      recordClassWin(h.heroClass, !!engine.state.config.heroic); // 🏅 class badge, unlocks Heroic (#2585 item 12)
-    }
     // Persistent Codex: what this run has seen joins every earlier run's
     const found = runDiscoveries(engine.state);
     mergeCodex(engine.state.discoveredEnemies, [...engine.state.identifiedTemplates, ...found.items], found);
     if (!testMap && !engine.state.config.bossRush && !side) {
       recordExpeditionProgress(h.deepestFloor, engine.state.visitedRegions);
-      if (engine.state.status === 'victory') recordExpeditionCompletion(engine.state.config.maxDepth);
     }
 
     if (engine.state.status === 'playing') {
@@ -1234,132 +1236,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       onSyncProgress?.(summary);
     } else if (!reportedFinishRef.current) {
       reportedFinishRef.current = true;
-      if (!testMap && !side) recordBossResults(found.bossesSlain, found.slainBy);
-      if (!engine.state.config.bossRush && !testMap && !side) {
-        // round 2 Hearth: embers for depth, bosses and Omens (challenges) taken
-        const won = engine.state.status === 'victory';
-        const embers = runEmbers({
-          deepest: h.deepestFloor,
-          bossesFelled: bossesFelledBy(h.deepestFloor, engine.state.config.maxDepth, won),
-          victory: won,
-          omens: engine.state.config.challenges ?? [],
-        });
-        recordRunEmbers(embers);
-        setRunEmbersEarned(embers);
-        recordRunHonours({
-          bosses: found.bossesSlain,
-          mastery: engine.state.weaponMasteryKills,
-          memorial: won
-            ? {
-                id: `solo-${Date.now()}`,
-                date: new Date().toLocaleDateString('en-CA'), // the player's own day, YYYY-MM-DD
-                heroName: HERO_CLASS_DEFS[h.heroClass].name,
-                heroClass: h.heroClass,
-                subclass: h.subclass,
-                level: h.level,
-                deepest: h.deepestFloor,
-                turns: engine.state.turn,
-                score: engine.state.score,
-                weaponName: h.equipment.weapon ? engine.getDisplayName(h.equipment.weapon) : undefined,
-                armorName: h.equipment.armor ? engine.getDisplayName(h.equipment.armor) : undefined,
-                relics: [...(h.runRelics ?? [])],
-              }
-            : undefined,
-        });
-      }
-      if (!engine.state.config.bossRush && !side) {
-        recordLifetimeRun({
-          heroClass: h.heroClass,
-          outcome: engine.state.status === 'victory' ? 'victory' : 'dead',
-          kills: h.kills,
-          turns: engine.state.turn,
-          deepest: h.deepestFloor,
-          cause: engine.state.causeOfDeath,
-        });
-      }
-      if (engine.state.status === 'victory') {
-        audioRef.current?.playVictorySting();
-        rendererRef.current?.celebrate();
-      } else audioRef.current?.playDefeatSting();
+      const done = testMap ? null : settleRun(engine.state, (i) => engine.getDisplayName(i), freshBadgesRef.current);
+      setSettlement(done);
+      playConclusion(engine.state.status === 'victory', engine.state.ending);
       deleteGameSlot(roomSlotKey).catch(() => {});
-      if (engine.state.config.endless) {
-        saveEndlessScore(engine.state.config.seed, {
-          depth: h.deepestFloor,
-          score: engine.state.score,
-          heroClass: h.heroClass,
-          date: new Date().toLocaleDateString('en-CA'), // the player's own day, YYYY-MM-DD
-        });
-      }
-      // Save Hero's Remains / Bones Cache on death (#2582 item 8) so the next run can recover one item
-      if (engine.state.status === 'dead' && !side) {
-        const candidates = [
-          h.equipment.ring,
-          h.equipment.weapon,
-          h.equipment.armor,
-          ...h.inventory.filter(
-            (i) => i.category !== 'key' && i.templateId !== 'gold' && i.templateId !== 'amulet_of_yendor'
-          ),
-        ].filter((x): x is NonNullable<typeof x> => Boolean(x));
-        if (candidates.length > 0) {
-          candidates.sort((a, b) => (b.level * 3 + (b.tier ?? 1) * 2) - (a.level * 3 + (a.tier ?? 1) * 2));
-          saveBonesCache({
-            depth: floorNumber(engine.state),
-            heroClass: h.heroClass,
-            causeOfDeath: engine.state.causeOfDeath,
-            item: { ...candidates[0], cursed: false },
-            gold: Math.min(150, Math.round(h.gold * 0.5)),
-            savedAt: new Date().toISOString(),
-          });
-        }
-      }
-      if (side) return;
-      const rec: RunRecord = {
-        routes: floorRoutes(engine.state),
-        id: `${Date.now()}`,
-        date: new Date().toISOString(),
-        seed: engine.state.config.seed,
-        outcome: engine.state.status,
-        depth: floorNumber(engine.state),
-        level: h.level,
-        kills: h.kills,
-        score: engine.state.score,
-        cause: engine.state.causeOfDeath,
-        heroClass: h.heroClass,
-        subclass: h.subclass !== 'none' ? h.subclass : undefined,
-        difficulty: engine.state.config.difficulty,
-        turns: engine.state.turn,
-        notable: Object.values(engine.state.floorFinds ?? {})
-          .flatMap((f) => f.notable)
-          .slice(-4),
-        bounties: engine.state.bountiesDone ?? 0,
-        boon: engine.state.boon,
-        damageDealt: h.damageDealt,
-        damageTaken: h.damageTaken,
-        healingConsumed: engine.state.runStats?.healingConsumed ?? 0,
-        torchOilUsed: engine.state.runStats?.torchOilUsed ?? 0,
-        finalGear: [h.equipment.weapon, h.equipment.armor, h.equipment.ring]
-          .filter((x): x is NonNullable<typeof x> => Boolean(x))
-          .map((x) => engine.getDisplayName(x)),
-        challenges: engine.state.config.challenges?.length ? [...engine.state.config.challenges] : undefined,
-        milestones: engine.state.runStats?.milestones?.slice(-12),
-      };
-      appendRunHistory(rec).then(setHistory).catch(() => {});
-      saveRunBuildSnapshot({
-        runId: rec.id,
-        talents: Object.entries(h.talents).filter(([, r]) => (r ?? 0) > 0).map(([id, rank]) => `${id}:${rank}`),
-        gear: rec.finalGear ?? [],
-        floorPacing: floorPacingRef.current,
-        mode: coopState ? 'coop' : 'solo',
-      });
-      if (engine.state.config.seed.startsWith('DAILY-')) {
-        saveDailyScore({
-          dateKey: getDailyDateKey(),
-          heroClass: h.heroClass,
-          depth: h.deepestFloor,
-          turns: engine.state.turn,
-          score: engine.state.score,
-          outcome: engine.state.status,
-        });
+      if (side || !done) return;
+      setHistory(loadArchive());
+      setAchievements(loadUnlockedAchievements());
+      if (done.record && !done.already) {
+        saveRunBuildSnapshot({ runId: done.record.id, talents: done.record.talents ?? [], gear: done.record.finalGear ?? [], floorPacing: floorPacingRef.current, mode: 'solo' });
       }
       onFinishRun?.({
         ...summary,
@@ -1367,13 +1252,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         cause: engine.state.causeOfDeath,
       });
     }
-  }, [roomSlotKey, onSyncProgress, onFinishRun, scheduleSave]);
+  }, [roomSlotKey, onSyncProgress, onFinishRun, scheduleSave, playConclusion]);
 
   // Initialize engine, renderer, and audio once
   useEffect(() => {
-    const cfg: GameConfig = bossRush
-      ? { seed, difficulty, heroClass, maxDepth: 25, bossRush: true }
-      : { seed, difficulty, heroClass, maxDepth: runDepth(maxDepth), ...hearthConfig(heroClass, seed.startsWith('DAILY-')) };
+    // The page's own run has a fixed id, so a page reloaded after it ended can't earn it again: the seed is known by
+    // then. A default seed simply moves on to a new dungeon.
+    let own: Pick<GameConfig, 'seed' | 'runId' | 'entry'> = { seed, runId: `${roomSlotKey}:${seed}` };
+    if (!testMap && loadProfile().settled.includes(own.runId!)) {
+      own = seedIsDefault ? { seed: `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, runId: newRunId() } : { seed, runId: newRunId(), entry: 'seeded' };
+    }
+    let cfg: GameConfig = bossRush
+      ? { ...own, difficulty, heroClass, maxDepth: 25, bossRush: true }
+      : { ...own, difficulty, heroClass, maxDepth: runDepth(maxDepth), ...hearthConfig(heroClass, seed.startsWith('DAILY-') || own.entry === 'seeded') };
+    if (!testMap && !autoCoop) cfg = { ...cfg, ...tracesFor(cfg) };
     const engine = new GameEngine(cfg);
     armRanked(engine);
     engineRef.current = engine;
@@ -1384,7 +1276,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     audio.startMusic();
     audioRef.current = audio;
 
-    loadRunHistory().then(setHistory).catch(() => {});
+    setHistory(loadArchive());
+    importOldRuns().then(setHistory).catch(() => {});
+    if (profileIsNewer()) setToastMsg({ text: 'Your journal was written by a newer version of the game. It is shown, but nothing new will be added to it here.', tone: 'warn' });
 
     const restore = (restored: GameEngine, memory?: unknown, camera?: unknown) => {
       lastSavedRef.current = { floor: restored.state.currentDepth, turn: restored.state.turn };
@@ -1396,6 +1290,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         renderer.importCamera(camera);
       } else pendingTerrainRef.current = { engine: restored, memory, camera };
       bindSoloEngineRef.current?.(restored);
+      restored.state.config.runId ??= newRunId(); // a save from before runs had one
+      setTitleOpen(false); // a run under way opens straight into itself
       forceRefresh();
     };
     let active = true;
@@ -1416,6 +1312,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       // Game Night slots are scoped to a room and game number. Local restarts can change the seed.
       if (!saved || !active || engineRef.current !== engine || engine.state.turn > 0) return;
       if (saved.config?.seed !== undefined && saved.status !== 'playing') return;
+      // the page closed between the end of this run and the save being cleared: it has been paid out, and is over
+      if (alreadyOver(saved)) {
+        await deleteGameSlot(roomSlotKey);
+        return;
+      }
       try {
         const { visualTerrainMemory, visualCamera, ...gameState } = saved as GameState & { visualTerrainMemory?: unknown; visualCamera?: unknown };
         const restoredEngine = GameEngine.fromState(gameState);
@@ -1428,7 +1329,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const previous = await loadGameSlot(roomSlotKey, true);
       if (!active || engineRef.current !== engine || engine.state.turn > 0) return;
       let recovery: GameEngine | undefined;
-      if (previous?.status === 'playing') {
+      if (previous?.status === 'playing' && !alreadyOver(previous)) {
         try {
           const { visualTerrainMemory: _visualTerrainMemory, visualCamera: _visualCamera, ...gameState } = previous as GameState & { visualTerrainMemory?: unknown; visualCamera?: unknown };
           recovery = GameEngine.fromState(gameState);
@@ -1465,11 +1366,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           if (c) showCaption(c);
         }
         playEventSound(aud, ev, soundContext(eng, (id) => id === eng.state.hero.id || id === 'hero'));
+        if (ev.type === 'legacy_met' && !soakRef.current) updateProfile((p) => { if (!p.met.includes(ev.id)) p.met.push(ev.id); });
         if (ev.type === 'achievement') {
           if (soakRef.current) return; // the soak's god-mode bot earns no badges
           // Engine-announced badge (phase 4): persist, and toast only the first time ever
           if (!loadUnlockedAchievements().includes(ev.id)) {
             setAchievements(unlockAchievementIds([ev.id]));
+            freshBadgesRef.current.push(ev.id);
             const def = ACHIEVEMENTS.find((a) => a.id === ev.id);
             if (def) setToastMsg({ text: `${def.icon} Badge earned: ${def.name}. ${def.desc}`, tone: 'warn' });
           }
@@ -1668,6 +1571,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
       renderer.setCombatFeedback(p.combatShake !== false, p.combatHitStop !== false, p.combatParticles !== false, p.combatFlashes !== false, p.combatParticleIntensity ?? 1);
+      renderer.setHeroCloak(cloakTint(p.heroTint, loadUnlockedAchievements()));
       renderer.setShapeCues(Boolean(p.shapeCues));
       renderer.setIntentPips(p.intentPips !== false);
       renderer.setCameraMode(p.cameraMode ?? 'classic');
@@ -2189,6 +2093,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
       // Let focused controls handle their own keyboard activation without also taking a game turn.
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [contenteditable="true"]')) return;
+      if (e.key === 'Escape' && titleOpen) { // over the title there is no game to pause, only a window to close
+        if (abandonAskRef.current) setAbandonAsk(null);
+        else setModal('none');
+        return;
+      }
       const eng = engineRef.current;
       // still restoring the saved run: a key now would take a turn on the placeholder run (and block the restore)
       if (!eng || !readyRef.current) return;
@@ -2233,7 +2142,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setModal('pause');
         return;
       }
-      if (modal !== 'none' || abandonAskRef.current || (eng.state.boonOffer?.length ?? 0) > 0) return;
+      if (modal !== 'none' || abandonAskRef.current || !readyRef.current || (eng.state.hasAmulet && !eng.state.ascending) || (eng.state.boonOffer?.length ?? 0) > 0) return;
 
       const binds = prefsRef.current.keyBindings;
       const action = actionForKey(e.key, binds);
@@ -2416,7 +2325,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modal, stopAutoWalk, syncAndSave]);
+  }, [titleOpen, modal, stopAutoWalk, syncAndSave]);
 
   // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
   useEffect(() => {
@@ -2424,7 +2333,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [prefs.contextTips]);
 
   useEffect(() => {
-    if (!ready || !prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
+    if (!ready || titleOpen || !prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
     const eng = engineRef.current;
     const st = eng?.state;
     if (!eng || !st) return;
@@ -2485,6 +2394,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (prefsRef.current.audioCues) aud.playNearbyAccessibilityCues(nearbyAudioCues(f, h, (x, y) => rendererRef.current?.screenPan(x, y) ?? 0));
   }, [tick, ready]);
 
+  useEffect(() => {
+    rendererRef.current?.setHeroCloak(cloakTint(prefs.heroTint, achievements));
+    forceRefresh();
+  }, [prefs.heroTint, achievements, forceRefresh]);
+
   // Delay Run Summary modal on death so the 3D hero death animation plays unobstructed
   const runStatus = engineRef.current?.state.status;
   useEffect(() => {
@@ -2492,12 +2406,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       setShowEndModal(false);
       return;
     }
-    const delayMs =
-      prefs.reduceMotion || prefs.animMode === 'instant'
-        ? 220
-        : runStatus === 'dead'
-          ? 1600
-          : 450;
+    const e = engineRef.current;
+    const still = prefs.reduceMotion || prefs.animMode === 'instant';
+    const match = Boolean(coopStateRef.current?.match);
+    // the scenes (RunEnd.tsx) hand over by themselves: an ending when it has been read, a death after a moment
+    if (!match && runStatus === 'victory' && e?.state.ending) return;
+    if (!match && runStatus === 'dead' && !still) return;
+    const delayMs = still ? 220 : runStatus === 'dead' ? 1600 : 450;
     const showSummary = () => {
       window.clearTimeout(id);
       window.removeEventListener('keydown', onSkip);
@@ -2607,6 +2522,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       markPad(true);
       const now = performance.now();
       const top = topDialog(rootRef.current);
+      // the title and the scenes that close a run are screens of their own, with nothing of the game under them
+      const screen = top ? null : rootRef.current?.querySelector<HTMLElement>('.spd-ending, .spd-death-scene, .spd-title');
+      if (screen) {
+        if ((dx !== 0 || dy !== 0) && now - lastMove > 180) {
+          lastMove = now;
+          moveFocusGrid(screen, dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right');
+        }
+        if (tapped(0)) {
+          const a = document.activeElement as HTMLElement | null;
+          (a && screen.contains(a) ? a : screen).click();
+        }
+        return;
+      }
       const inWindow = !!top && (top.classList.contains('spd-modal') || top.classList.contains('spd-confirm') || top.classList.contains('spd-tip-card'));
 
       if (inWindow && top) {
@@ -2781,9 +2709,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   ) => {
     const old = engineRef.current?.state.config;
     // left out: the same kind of run again, so losing to a practice boss puts you back in front of it
-    const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario, mysteryConsumables: old?.mysteryConsumables };
+    const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario, mysteryConsumables: old?.mysteryConsumables, origin: old?.origin };
     const side = isSideRun(trial);
     stopAutoWalk();
+    if (engineRef.current && !coopStateRef.current && !testMap) settleAbandoned(engineRef.current.state); // what it learnt is kept
     deleteGameSlot(roomSlotKey).catch(() => {});
     const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
     const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
@@ -2791,8 +2720,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const chosenAsc = newAscension ?? engineRef.current?.state.config.ascensionLevel ?? 0;
     const chosenDepth = newMaxDepth ?? engineRef.current?.state.config.maxDepth ?? maxDepth;
     const freshSeed = forcedSeed ?? `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-    const fresh = new GameEngine({
+    const setup: GameConfig = {
       seed: freshSeed,
+      runId: newRunId(),
+      entry: forcedSeed && !/^(DAILY|WEEKLY)-/.test(forcedSeed) ? 'seeded' : 'random',
       difficulty: chosenDiff,
       heroClass: chosenClass,
       maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : runDepth(chosenDepth),
@@ -2803,10 +2734,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       bossRush: newBossRush ?? engineRef.current?.state.config.bossRush ?? false,
       // round 2 Hearth: a typed-in or daily seed is shared, so it gets the base pools
       ...hearthConfig(chosenClass, Boolean(forcedSeed) || side),
-    });
-    if (!forcedSeed && !side) {
-      fresh.applyMetaPerks(achievements);
-    }
+    };
+    // a shared seed is the same dungeon with the same start for everyone
+    if (forcedSeed || side) setup.origin = undefined;
+    const fresh = new GameEngine({ ...setup, ...tracesFor(setup) });
+    setSettlement(null);
+    setTitleOpen(false);
+    freshBadgesRef.current = [];
+    rendererRef.current?.concludeMood(null);
     armRanked(fresh);
     lastSavedRef.current = null;
     setSaveFailed(false);
@@ -3304,7 +3239,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {(tipOpenRef.current = Boolean(ready && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
+      {(tipOpenRef.current = Boolean(ready && !titleOpen && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
         <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
@@ -4922,6 +4857,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           difficulty={state?.config.difficulty}
           ascensionLevel={state?.config.ascensionLevel ?? 0}
           maxDepth={state?.config.maxDepth ?? maxDepth}
+          origin={state?.config.origin}
+          cloak={{ id: prefs.heroTint, onPick: (id) => setPrefs((p) => { const next = { ...p, heroTint: id }; savePrefs(next); return next; }) }}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed(), 'normal', 0, 25, false, false, {})) : undefined}
           onStartWeekly={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], weeklySeed(), 'normal', 0, 25, false, false, {})) : undefined}
@@ -5000,7 +4937,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </div>
         );
       })()}
-      {ready && eng && state?.status === 'playing' && !spectating && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
+      {ready && titleOpen && eng && state && !coopState && modal === 'none' && (
+        <Title
+          state={state}
+          underWay={state.status === 'playing' && state.turn > 0}
+          firstTime={!hasFinishedRun()}
+          runs={loadLifetimeStats().runs}
+          endings={Object.keys(loadProfile().endings).length}
+          onBegin={() => { audioRef.current?.playUI(); setTitleOpen(false); }}
+          onNewRun={() => setModal('classSelect')}
+          onJournal={() => { setJournalTab(undefined); setModal('journal'); }}
+          onRuns={() => { setJournalTab('history'); setModal('journal'); }}
+          onSettings={() => setModal('settings')}
+        />
+      )}
+      {ready && !titleOpen && eng && state?.status === 'playing' && !spectating && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (
         <Sanctuary offer={state.boonOffer!} onSound={() => audioRef.current?.playUI()} onOpenSandbox={() => setSandboxOpen(true)} onChoose={(bid) => {
           audioRef.current?.playUI();
           // the Threshold goes in the journal the first time anyone leaves it (quietly: the descent is the moment)
@@ -5162,9 +5113,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <JournalModal
           engine={eng}
           openInscriptions={modal === 'inscriptionCodex'}
+          openTab={journalTab}
           history={history}
           achievements={achievements}
-          onClose={() => setModal('none')}
+          onClose={() => { setJournalTab(undefined); setModal('none'); }}
           onReplaySeed={
             coopState
               ? undefined
@@ -5190,7 +5142,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {modal === 'look' && state && engineRef.current && <LookAround state={state} look={engineRef.current} onClose={() => setModal('none')} onWalk={(x, y) => { setModal('none'); handleTileClickRef.current(x, y); }} />}
       {modal === 'report' && state && <ProblemReport state={state} build={BUILD_ID} onClose={() => setModal('pause')} />}
-      {modal === 'rules' && <RulesReference discoveredEnemies={state?.discoveredEnemies ?? []} onClose={() => setModal('pause')} />}
+      {modal === 'rules' && <RulesReference discoveredEnemies={state?.discoveredEnemies ?? []} chronicle={state?.chronicle} onClose={() => setModal('pause')} />}
       {modal === 'pause' && (
         <div className="spd-modal-backdrop" onClick={() => setModal('none')} data-testid="pause-menu">
           <div className="spd-modal spd-pause" onClick={(e) => e.stopPropagation()}>
@@ -5237,6 +5189,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <button className="spd-btn" onClick={() => setModal('classSelect')}>
                 {coopState ? 'Switch class' : 'New run…'}
               </button>
+              {!coopState && !testMap && (
+                <button className="spd-btn" data-testid="to-title" onClick={() => { flushSave(); setTitleOpen(true); setModal('none'); }}>
+                  Main menu
+                </button>
+              )}
               {!coopState && state?.status === 'playing' && (
                 <button
                   className="spd-btn spd-btn-danger"
@@ -5317,6 +5274,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && modal === 'debug' && isDevDebug && (
         <DebugModal
           engine={eng}
+          onConclude={coopState ? undefined : () => { setModal('none'); syncAndSave(); forceRefresh(); }}
           onOpenTestMap={coopState ? undefined : () => { eng.debugLoadTestMap(eng.state.currentDepth); setTestPanel(true); setModal('none'); syncAndSave(); forceRefresh(); }}
           coopState={coopState}
           coopDiag={coopNetDiagRef.current}
@@ -5399,48 +5357,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
 
-      {/* AMULET OF YENDOR CHOICE (Floor 25) */}
-      {eng && state && state.status === 'playing' && state.hasAmulet && !state.ascending && (
-        <div className="spd-modal-backdrop">
-          <div className="spd-modal spd-overlay-end">
-            <h2 style={{ margin: 0, color: '#facc15' }}><UiIcon name="crown" size={20} /> Crown of the Shattered Heart Claimed!</h2>
-            <p style={{ margin: 0, color: '#e2e8f0', fontSize: 'var(--spd-fs-xl)' }}>
-              The legendary artifact radiates immense power. Will you end your quest in triumph now, or brave the perilous ascent all the way back to Floor 1?
-            </p>
-            <div className="spd-action-row">
-              <button
-                className="spd-btn spd-btn-accent"
-                onClick={() => {
-                  eng.claimAmuletVictory();
-                  syncAndSave();
-                }}
-              >
-                <UiIcon name="crown" size={16} /> Claim Victory Now
-              </button>
-              <button
-                className="spd-btn"
-                onClick={() => {
-                  eng.beginAmuletAscent();
-                  syncAndSave();
-                }}
-              >
-                ⬆️ Ascend to Floor 1 (+3,500 pts)
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* THE CROWN: go, climb, or give it back where the run has earned that (endings.ts) */}
+      {eng && state && !coopState && state.status === 'playing' && state.hasAmulet && !state.ascending && modal === 'none' && (
+        <CrownChoice
+          offer={eng.crownOffer()}
+          onChoose={(c) => {
+            if (c === 'climb') eng.beginAmuletAscent();
+            else eng.claimAmuletVictory(c);
+            syncAndSave();
+          }}
+        />
       )}
 
-      {/* BRIEF DRAMATIC DEATH BANNER WHILE 3D DEATH ANIMATION PLAYS */}
-      {state && eng && state.status === 'dead' && !showEndModal && (
-        <button
-          type="button"
-          className="spd-death-banner"
-          onClick={() => setShowEndModal(true)}
-        >
-          <span className="spd-death-banner-title"><UiIcon name="skull" size={22} /> YOU HAVE FALLEN</span>
-          <span className="spd-death-banner-sub">Click or press Space for Run Summary</span>
-        </button>
+      {state && eng && state.status === 'dead' && !showEndModal && !coopState?.match && !prefs.reduceMotion && prefs.animMode !== 'instant' && (
+        <DeathScene state={state} onDone={() => setShowEndModal(true)} />
+      )}
+      {state && eng && state.status === 'victory' && state.ending && !showEndModal && !coopState?.match && (
+        <EndingScene state={state} still={prefs.reduceMotion || prefs.animMode === 'instant'} onDone={() => setShowEndModal(true)} />
       )}
 
       {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}
@@ -5452,14 +5385,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <h2 style={{ margin: 0, color: state.status === 'victory' ? '#facc15' : '#ef4444' }}>
                 <UiIcon name={state.status === 'victory' ? 'crown' : 'skull'} size={22} />{' '}
                 {state.status === 'victory'
-                  ? state.ascending
-                    ? 'True Ascent Victory!'
+                  ? state.ending
+                    ? conclusionTitle(state)
                     : state.config.practice !== undefined
                       ? 'Guardian Beaten'
                       : state.config.scenario
                         ? `${ONE_EMBER.title}: Complete`
                         : 'Dungeon Conquered!'
-                  : 'Run Summary — You Have Fallen'}
+                  : conclusionTitle(state)}
               </h2>
               <div className="spd-summary-sub">
                 {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {floorNumber(state)}
@@ -5476,16 +5409,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               <p className="spd-summary-cause">
                 {state.status === 'victory'
-                  ? state.ascending
-                    ? 'You ascended from the Ashen Sanctum to the surface bearing the Crown of the Shattered Heart!'
+                  ? state.ending
+                    ? endingScene(state.ending, state.config.maxDepth).epigraph
                     : state.config.practice !== undefined
                       ? 'Practice only: nothing was added to your record.'
                       : state.config.scenario
                         ? `You climbed out with ${Math.ceil(state.hero.torchFuel ?? 0)} oil left in the torch.`
-                        : 'You conquered the depths and claimed the Crown of the Shattered Heart!'
+                        : state.config.bossRush ? 'Five guardians, one after another.' : 'As far down as anyone has been.'
                   : state.causeOfDeath}
               </p>
             </div>
+
+            <RunConclusion state={state} settlement={settlement} />
 
             {coopState && <CoopExpeditionSummary state={coopState} />}
 
@@ -5498,10 +5433,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <span>Deepest Floor</span>
                 <strong>Floor {state.hero.deepestFloor}{state.config.endless ? ' · Endless' : shouldShowConventionalDepth(prefs) ? ` / ${state.config.maxDepth}` : ''}</strong>
               </div>
-              {runEmbersEarned !== null && (
+              {settlement?.embers != null && (
                 <div className="spd-summary-stat" data-testid="recap-embers">
                   <span>🔥 Embers earned</span>
-                  <strong style={{ color: '#fb923c' }}>+{runEmbersEarned}</strong>
+                  <strong style={{ color: '#fb923c' }}>+{settlement.embers}</strong>
                   {(() => {
                     const hs = loadHearth();
                     const nu = nextUnlock(hs);
@@ -5522,8 +5457,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <strong>{state.hero.kills}</strong>
               </div>
               <div className="spd-summary-stat">
-                <span>Gold Collected</span>
-                <strong style={{ color: '#fde047' }}>{state.hero.gold}g</strong>
+                <span>Gold found / spent</span>
+                <strong style={{ color: '#fde047' }}>{state.goldFound ?? state.hero.gold} / {state.chronicle?.goldSpent ?? 0}</strong>
               </div>
               <div className="spd-summary-stat">
                 <span>Subclass</span>
@@ -5535,16 +5470,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               <div className="spd-summary-stat">
                 <span>Healing / Torch Oil</span>
-                <strong>{state.runStats?.healingConsumed ?? 0} HP / {state.runStats?.torchOilUsed ?? 0} oil</strong>
+                <strong>{state.runStats?.healingConsumed ?? 0} HP / {Math.round(state.runStats?.torchOilUsed ?? 0)} oil</strong>
               </div>
-              <div className="spd-summary-stat">
-                <span>Seed</span>
-                <strong>{state.config.seed}</strong>
-              </div>
+              {state.chronicle && (
+                <div className="spd-summary-stat">
+                  <span>Lowest sanity / dark turns</span>
+                  <strong>{state.chronicle.sanityLow} / {state.chronicle.dark}</strong>
+                </div>
+              )}
               <div className="spd-summary-stat">
                 <span>Best Item</span>
                 {bestItem ? (
-                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--spd-fs-md)' }}>
+                  <strong style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 5, whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 'var(--spd-fs-md)' }}>
                     <ItemIcon item={bestItem} displayColor={eng.getItemDisplayColor(bestItem)} size={18} />
                     {eng.getDisplayName(bestItem)}
                   </strong>
@@ -5683,24 +5620,26 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     eng.continueEndless();
                     reportedFinishRef.current = false;
                     setShowEndModal(false);
+                    setSettlement(null);
+                    rendererRef.current?.concludeMood(null);
                     syncAndSave();
                   }}
                 >
                   🌀 Continue into the Endless Depths
                 </button>
               )}
-              <button className="spd-btn spd-btn-accent" onClick={() => handleRestart(state.hero.heroClass)}>
+              <button className="spd-btn spd-btn-accent" ref={focusInPlace} data-testid="play-again" onClick={() => handleRestart(state.hero.heroClass)}>
                 <UiIcon name="sword" size={16} /> Play Again ({classDef.name})
               </button>
               <button
                 className="spd-btn"
-                title="Replay this exact seed and challenge setup"
+                title="The same dungeon and omens again. A chosen seed earns no embers or Ascension."
                 onClick={() => handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed)}
               >
                 🔁 Replay Seed
               </button>
               <button className="spd-btn" onClick={() => setModal('classSelect')}>
-                🧙 Switch Class
+                New run…
               </button>
               <button className="spd-btn" onClick={() => setModal('journal')}>
                 <UiIcon name="journal" size={16} /> Journal

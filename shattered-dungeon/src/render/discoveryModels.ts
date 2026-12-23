@@ -217,3 +217,23 @@ export function createEchoFigure(tall: boolean): THREE.Mesh {
   geo.translate(0, tall ? 0.95 : 0.65, 0); // stands on its feet, so bowing and swaying pivot there
   return new THREE.Mesh(geo, mat);
 }
+
+/** An earlier hero of the player's own (core/legacy.ts): bones laid out by nobody, a burnt-out torch, a scratched name. */
+export function createRemains(seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const bone = std('bone', 0xc9bea4, 0.82);
+  const laid = new THREE.Group();
+  laid.add(part(new SmoothSphere(0.1, 14, 10), bone, [0, 0.08, 0.3], [0.5, 0.3, 0], [1.05, 0.95, 1.1]));
+  for (const x of [-0.036, 0.036]) laid.add(part(new SmoothSphere(0.024, 8, 6), M.soot(), [x + 0.02, 0.105, 0.39]));
+  for (let i = 0; i < 4; i++) laid.add(part(new SmoothTorus(0.11 - i * 0.012, 0.014, 6, 16), bone, [0, 0.04, 0.14 - i * 0.07], [0, 0, 0], [1, 0.6, 1]));
+  for (const [x, z, a, l] of [[-0.09, -0.3, 0.12, 0.34], [0.09, -0.28, -0.2, 0.32], [-0.23, 0.08, 0.7, 0.26], [0.24, 0.12, -0.9, 0.24]] as const) {
+    laid.add(part(new SmoothCylinder(0.017, 0.021, l, 8), bone, [x, 0.028, z], [Math.PI / 2, 0, a]));
+  }
+  // a rag of the cloak under them, and the torch just past the hand
+  laid.add(part(new BevelBox(0.42, 0.012, 0.6), M.cloth(), [0, 0.012, 0.02], [0, 0.2, 0]));
+  laid.add(part(new SmoothCylinder(0.022, 0.028, 0.36, 10), M.wood(), [0.36, 0.035, 0.2], [Math.PI / 2, 0, 0.5]));
+  laid.add(part(new SmoothSphere(0.05, 10, 8), M.soot(), [0.27, 0.05, 0.36]));
+  laid.rotation.y = ((seed % 628) / 100);
+  g.add(laid);
+  return finishModel(g);
+}

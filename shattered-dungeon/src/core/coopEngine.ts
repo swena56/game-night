@@ -9,6 +9,8 @@ import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeO
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
+import { migrateChronicle, newChronicle, noteFind, noteKill, observe, tickChronicle } from './chronicle';
+import { endingFor, settleEndingFloor } from './endings';
 import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
 import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
@@ -263,12 +265,16 @@ export class CoopEngine {
   ) {
     this.events = new EventBus();
     this.events.subscribe((ev) => this.stepEvents.push(ev));
+    this.events.subscribe((ev) => {
+      if (this.state?.chronicle && !this.state.match) observe(this.state.chronicle, ev, this.state.floors[this.state.currentDepth], this.state.turnId);
+    });
     this.scaleParty = settings.scaleParty;
     // round 2 Hearth: the host's set pieces (co-op only; matches keep the base pools)
     this.extraEncounters = !settings.mode || settings.mode === 'coop' ? [...(settings.unlocks?.encounters ?? [])] : [];
 
     if (existingState) {
       this.state = JSON.parse(JSON.stringify(existingState)) as CoopGameState;
+      if (!this.state.match) this.state.chronicle = migrateChronicle(this.state.chronicle, this.state.settings.seed);
       this.rng = new SeededRNG(this.state.rngState);
       this.rng.setState(this.state.rngState);
       this.scheduler = new TurnScheduler(this.state.scheduler);
@@ -495,6 +501,7 @@ export class CoopEngine {
       log: [],
       status: 'playing',
       causeOfDeath: '',
+      chronicle: competitive ? undefined : newChronicle(settings.seed),
       score: 0,
       discoveredEnemies: [],
       diagnostics: [],
@@ -4222,6 +4229,14 @@ export class CoopEngine {
     return e;
   }
 
+  /** The party's run ends well. Nobody is asked: what they did together on the way down has already decided it. */
+  private concludeRun(): void {
+    this.state.status = 'victory';
+    if (this.state.match || this.state.settings.bossRush) return;
+    this.state.ending = endingFor(this.state, this.state.settings.maxDepth, this.state.hasAmulet ? 'return' : 'leave');
+    settleEndingFloor(this.getFloor(), this.state.ending);
+  }
+
   /** The Hollow Hunt: the match was decided on another floor — stop here too. */
   public concludeMatch(): void {
     if (this.state.status !== 'playing') return;
@@ -4244,8 +4259,8 @@ export class CoopEngine {
     if (dir === 'down') {
       if (floor.depth >= this.state.settings.maxDepth) {
         if (floor.depth % 5 === 0 && !floor.bossDefeated) return;
-        this.state.status = 'victory';
         this.addLog('🏆 Your party conquered the dungeon!', 'boss');
+        this.concludeRun();
         return;
       }
       const nextDepth = floor.depth + 1;
@@ -4328,7 +4343,7 @@ export class CoopEngine {
     } else {
       if (floor.depth <= 1) {
         if (this.state.hasAmulet && this.state.ascending) {
-          this.state.status = 'victory';
+          this.concludeRun();
           this.addLog('🌟 The party escaped to the surface with the Crown of the Shattered Heart!', 'boss');
         }
         return;
@@ -4652,6 +4667,7 @@ export class CoopEngine {
       this.scheduler.remove(enemy.id);
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
       attacker.kills++;
+      if (!this.state.match) noteKill(this.state.chronicle, enemy.kind);
       if (!enemy.isAlly && !this.state.match) {
         if (attacker.subclass === 'berserker' && attacker.rage >= 10) {
           attacker.shield = Math.min(Math.max(attacker.maxShield, 6), attacker.shield + 2);
@@ -5834,7 +5850,11 @@ export class CoopEngine {
           }
         }
         // Sanity and what comes of it (actions/darkness.ts). Bots carry on regardless: they keep their torches lit.
-        if (!h.isBot) tickDarkness(this.hollowCtx(worldTurn), h, h.playerName);
+        if (!h.isBot) {
+          tickDarkness(this.hollowCtx(worldTurn), h, h.playerName);
+          // one mind keeps the party's count of dark turns: whoever leads it
+          if (this.state.chronicle && h === this.getAliveHeroes().find((o) => !o.isBot)) tickChronicle(this.state.chronicle, h, floor);
+        }
         tickGear(this.gearCtx(h), h);
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills
         const hungerWarn = tickHunger(h);
@@ -6019,9 +6039,10 @@ export class CoopEngine {
           }
           this.events.emit({ type: 'item_pickup', x, y, itemName: gi.item.name, rarity: hasRarity(gi.item) ? rarityRank(itemRarity(gi.item)) : 0 });
           this.addLog(`${recipient.playerName} received ${gi.item.name}.`, 'loot');
+          if (hasRarity(gi.item) && rarityRank(itemRarity(gi.item)) >= 2) noteFind(this.state.chronicle, gi.item.name);
           if (gi.item.templateId === 'amulet_of_yendor') {
             this.state.hasAmulet = true;
-            this.state.status = 'victory';
+            this.concludeRun();
             this.addLog(`🏆 ${recipient.playerName} claimed the Crown of the Shattered Heart! VICTORY!`, 'boss');
           }
         }

@@ -39,7 +39,7 @@ import {
 } from '../src/ui/hearthSandbox';
 import { Sanctuary } from '../src/ui/Sanctuary';
 import { compareRuns, filterAndSortRuns } from '../src/ui/runHistoryBrowser';
-import type { RunRecord } from '../src/save/storage';
+import type { RunRecord } from '../src/core/runRecord';
 import {
   appendReplayFrame,
   captureReplayFrame,

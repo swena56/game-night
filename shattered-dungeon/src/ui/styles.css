@@ -3211,7 +3211,7 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-hs-challenges { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--spd-sp-3); }
 .spd-hs-footer {
   position: sticky; bottom: 0; z-index: 2;
-  margin: 12px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  margin: 12px calc(-1 * var(--spd-mpx, 16px)) 0; padding: 10px var(--spd-mpx, 16px) calc(10px + env(safe-area-inset-bottom, 0px));
   display: flex; align-items: center; justify-content: space-between; gap: var(--spd-sp-5); flex-wrap: wrap;
   background: linear-gradient(180deg, rgba(22, 20, 20, 0.92), #161414 40%);
   border-top: 1px solid #8a7351;

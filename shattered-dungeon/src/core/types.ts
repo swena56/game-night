@@ -736,6 +736,8 @@ export interface DungeonFloor {
   echoes?: import('./echoes').PlacedEcho[];
   strange?: import('./strangeRooms').PlacedStrange;
   veiled?: import('./veiled').VeiledThing;
+  /** What an earlier hero left on this floor (legacy.ts). */
+  legacy?: import('./legacy').PlacedLegacy;
   /** The Hollow's journal page has been offered on this floor. */
   namedHollow?: boolean;
   /** #2621, #2623: loose bars between far-apart rooms; a room of spores with a moving clear patch (setpieces.ts). */
@@ -924,6 +926,8 @@ export interface LoadoutPreset {
 }
 
 export interface Hero {
+  /** What the run's omens do to this hero (engine.ts): seen from further off, sought sooner by the Hollow, a thinner mind. */
+  trial?: { notice?: number; hollow?: number; drain?: number };
   id: string;
   heroClass: HeroClass;
   subclass: SubclassId;
@@ -1072,7 +1076,12 @@ export type ChallengeId =
   // content expansion
   | 'silent_depths'
   | 'iron_expedition'
-  | 'forgotten';
+  | 'forgotten'
+  // endings round: each opened by something found or done
+  | 'keen_hunters'
+  | 'lean_markets'
+  | 'restless_dark'
+  | 'thin_mind';
 
 export interface AbyssalContract {
   depth: number;
@@ -1109,6 +1118,14 @@ export interface GameConfig {
   bossRush?: boolean;
   /** Boss practice (#2601): the stage (0-4) fought with a fixed kit; see runModes.ts. */
   practice?: number;
+  /** Endings round: set by the page, never by the engine. This run's own id (its record and rewards are filed under it). */
+  runId?: string;
+  /** Whether the player chose this seed (runRecord.ts runEntryOf); a seeded run earns no Hearth, Ascension or class badges. */
+  entry?: 'random' | 'seeded';
+  /** Another way to set out (origins.ts). */
+  origin?: import('./origins').OriginId;
+  /** Earlier heroes of the player's own this dungeon may hold a trace of (legacy.ts). */
+  legacy?: import('./legacy').LegacyTrace[];
   /** A one-idea scenario with a fixed kit and goal (#2638). */
   scenario?: 'one_ember';
   /** #57: Classic roguelike unidentified potions/scrolls mode. */
@@ -1171,6 +1188,10 @@ export interface GameState {
   /** #50: Endless Abyssal Descent floor contract & cleared count. */
   abyssalContract?: AbyssalContract | null;
   abyssalDepthsCleared?: number;
+  /** What this run will be remembered by (chronicle.ts). */
+  chronicle?: import('./chronicle').Chronicle;
+  /** How it ended, once it has ended well (endings.ts). */
+  ending?: import('./endings').EndingId;
   /** #53: Merchant reputation points earned from bounties and rescues. */
   merchantReputation?: number;
 }
@@ -1241,6 +1262,9 @@ export type SimEvent = (
   | { type: 'echo'; echo: string; x: number; y: number; figures: import('./echoes').EchoFigure[] }
   | { type: 'veil_parted'; x: number; y: number; kind: import('./veiled').VeiledKind }
   | { type: 'strange_used'; x: number; y: number; room: string }
+  | { type: 'legacy_met'; id: string; name: string; kind: import('./legacy').LegacyKind; x: number; y: number }
+  /** The run is over: `ending` for one that ended well, none for a practice win. */
+  | { type: 'run_end'; outcome: 'victory' | 'dead'; ending?: import('./endings').EndingId; x: number; y: number }
   /** #39: Haunted echo-room replays a ghostly silhouette hinting at a trap location. */
   | { type: 'echo_replay'; x: number; y: number; trapX: number; trapY: number; label: string }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }

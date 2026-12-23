@@ -1,41 +1,12 @@
-import type { FloorRoute } from '../core/runModes';
+import { kv } from './kv';
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
 import { ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
 import { WEAPON_MASTERY_DEFS } from '../core/loot';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
-import type { GameState, HeroClass, Item, RegionId } from '../core/types';
+import type { GameState, RegionId } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
 import type { GraphicsOverrides, GraphicsQuality } from '../render/graphicsQuality';
 import { isMobileGpu } from '../render/mobileGpu';
-
-export interface RunRecord {
-  id: string;
-  date: string;
-  seed: string;
-  outcome: 'victory' | 'dead';
-  depth: number;
-  level: number;
-  kills: number;
-  score: number;
-  cause: string;
-  /** Added for the run journal (#2589 item 10); older records lack them. */
-  heroClass?: string;
-  subclass?: string;
-  difficulty?: string;
-  turns?: number;
-  notable?: string[];
-  bounties?: number;
-  boon?: string;
-  damageDealt?: number;
-  damageTaken?: number;
-  healingConsumed?: number;
-  torchOilUsed?: number;
-  finalGear?: string[];
-  challenges?: string[];
-  milestones?: string[];
-  /** #2639: what was done on each floor. */
-  routes?: FloorRoute[];
-}
 
 /** #2640: a seed worth another visit, with the setup it was played with. */
 export interface SeedBookmark {
@@ -126,9 +97,9 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
   }
   try {
     const key = `spd_save_${slotKey}`;
-    const previous = localStorage.getItem(key);
-    if (previous !== null) localStorage.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
-    localStorage.setItem(key, JSON.stringify(state));
+    const previous = kv.getItem(key);
+    if (previous !== null) kv.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
+    kv.setItem(key, JSON.stringify(state));
     return true;
   } catch {
     return false;
@@ -158,12 +129,12 @@ export async function quarantineSave(slotKey: string, raw: unknown): Promise<voi
     return;
   }
   try {
-    localStorage.setItem(`spd_save_${key}`, JSON.stringify(raw));
+    kv.setItem(`spd_save_${key}`, JSON.stringify(raw));
   } catch {
     /* no room for the copy: still drop the bad save */
   }
   try {
-    localStorage.removeItem(`spd_save_${slotKey}`);
+    kv.removeItem(`spd_save_${slotKey}`);
   } catch {
     /* ignore */
   }
@@ -188,7 +159,7 @@ export async function loadGameSlot(slotKey: string, previous = false): Promise<G
   // localStorage also holds runs saved while IndexedDB was unavailable or full
   const raw = (() => {
     try {
-      return localStorage.getItem(`spd_save_${slotKey}`);
+      return kv.getItem(`spd_save_${slotKey}`);
     } catch {
       return null;
     }
@@ -216,8 +187,8 @@ export async function deleteGameSlot(slotKey: string): Promise<void> {
   }
   // also clear a localStorage copy (written when IndexedDB was unavailable or full)
   try {
-    localStorage.removeItem(`spd_save_${slotKey}`);
-    localStorage.removeItem(`spd_save_${previousSlot(slotKey)}`);
+    kv.removeItem(`spd_save_${slotKey}`);
+    kv.removeItem(`spd_save_${previousSlot(slotKey)}`);
   } catch {
     // ignore
   }
@@ -228,7 +199,7 @@ const MAX_BOOKMARKS = 40;
 
 export function loadBookmarks(): SeedBookmark[] {
   try {
-    const list = JSON.parse(localStorage.getItem(BOOKMARK_KEY) ?? '[]') as unknown;
+    const list = JSON.parse(kv.getItem(BOOKMARK_KEY) ?? '[]') as unknown;
     if (!Array.isArray(list)) return [];
     return list
       .filter((b): b is SeedBookmark => Boolean(b) && typeof b.seed === 'string' && typeof b.heroClass === 'string')
@@ -240,7 +211,7 @@ export function loadBookmarks(): SeedBookmark[] {
 
 function writeBookmarks(list: SeedBookmark[]): SeedBookmark[] {
   try {
-    localStorage.setItem(BOOKMARK_KEY, JSON.stringify(list));
+    kv.setItem(BOOKMARK_KEY, JSON.stringify(list));
   } catch {
     // storage full or blocked: the list still works until the page closes
   }
@@ -257,42 +228,25 @@ export function removeBookmark(seed: string, heroClass: string): SeedBookmark[] 
   return writeBookmarks(loadBookmarks().filter((x) => x.seed !== seed || x.heroClass !== heroClass));
 }
 
-export async function appendRunHistory(record: RunRecord): Promise<RunRecord[]> {
-  const list = await loadRunHistory();
-  const next = [record, ...list].slice(0, 30);
-  const db = await openDB();
-  if (db) {
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_META, 'readwrite');
-      tx.objectStore(STORE_META).put(next, 'history');
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } else {
-    try {
-      localStorage.setItem('spd_history', JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }
-  return next;
-}
-
-export async function loadRunHistory(): Promise<RunRecord[]> {
+/** The run list as builds before the archive kept it (archive.ts brings it across once). Null when it can't be read. */
+export async function loadOldRunHistory(): Promise<unknown[] | null> {
   const db = await openDB();
   if (db) {
     return new Promise((resolve) => {
-      const tx = db.transaction(STORE_META, 'readonly');
-      const req = tx.objectStore(STORE_META).get('history');
-      req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as RunRecord[]) : []);
-      req.onerror = () => resolve([]);
+      try {
+        const req = db.transaction(STORE_META, 'readonly').objectStore(STORE_META).get('history');
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
     });
   }
   try {
-    const raw = localStorage.getItem('spd_history');
-    return raw ? (JSON.parse(raw) as RunRecord[]) : [];
+    const list = JSON.parse(kv.getItem('spd_history') ?? '[]') as unknown;
+    return Array.isArray(list) ? list : [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -401,7 +355,7 @@ export function loadPrefs(): UserPreferences {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const defaults = { ...DEFAULT_PREFS, gfxQuality: isMobileGpu() ? 'medium' as const : DEFAULT_PREFS.gfxQuality, reduceMotion: sysReduce };
   try {
-    const raw = localStorage.getItem('spd_prefs');
+    const raw = kv.getItem('spd_prefs');
     return raw ? { ...defaults, ...(JSON.parse(raw) as Partial<UserPreferences>) } : defaults;
   } catch {
     return defaults;
@@ -410,7 +364,7 @@ export function loadPrefs(): UserPreferences {
 
 export function savePrefs(prefs: UserPreferences): void {
   try {
-    localStorage.setItem('spd_prefs', JSON.stringify(prefs));
+    kv.setItem('spd_prefs', JSON.stringify(prefs));
   } catch {
     // ignore
   }
@@ -439,7 +393,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 
 export function loadCodex(): Codex {
   try {
-    const raw = localStorage.getItem('spd_codex');
+    const raw = kv.getItem('spd_codex');
     const c = raw ? (JSON.parse(raw) as Partial<Codex>) : {};
     const enemies = Array.isArray(c.enemies) ? [...new Set(c.enemies.map((k) => migrateEnemyKind(k)))] : [];
     const bosses: Record<string, BossRecord> = {};
@@ -454,7 +408,7 @@ export function loadCodex(): Codex {
 
 function writeCodex(c: Codex): void {
   try {
-    localStorage.setItem('spd_codex', JSON.stringify(c));
+    kv.setItem('spd_codex', JSON.stringify(c));
   } catch {
     // ignore
   }
@@ -500,7 +454,7 @@ const EMPTY_LIFETIME: LifetimeStats = { runs: 0, wins: 0, kills: 0, turns: 0, de
 
 export function loadLifetimeStats(): LifetimeStats {
   try {
-    const raw = localStorage.getItem('spd_lifetime');
+    const raw = kv.getItem('spd_lifetime');
     return raw ? { ...EMPTY_LIFETIME, ...(JSON.parse(raw) as Partial<LifetimeStats>) } : { ...EMPTY_LIFETIME };
   } catch {
     return { ...EMPTY_LIFETIME };
@@ -529,7 +483,7 @@ export function recordLifetimeRun(run: {
     s.deathsByCause = { ...s.deathsByCause, [k]: (s.deathsByCause[k] ?? 0) + 1 };
   }
   try {
-    localStorage.setItem('spd_lifetime', JSON.stringify(s));
+    kv.setItem('spd_lifetime', JSON.stringify(s));
   } catch {
     // ignore
   }
@@ -538,7 +492,7 @@ export function recordLifetimeRun(run: {
 
 export function loadUnlockedAchievements(): string[] {
   try {
-    const raw = localStorage.getItem('spd_achievements');
+    const raw = kv.getItem('spd_achievements');
     // badge ids renamed in the originality pass (phase 4)
     return raw ? [...new Set((JSON.parse(raw) as string[]).map((a) => LEGACY_ACHIEVEMENT_IDS[a] ?? a))] : [];
   } catch {
@@ -551,7 +505,7 @@ export function unlockAchievementIds(ids: string[]): string[] {
   for (const id of ids) cur.add(id);
   const next = [...cur];
   try {
-    localStorage.setItem('spd_achievements', JSON.stringify(next));
+    kv.setItem('spd_achievements', JSON.stringify(next));
   } catch {
     // ignore
   }
@@ -583,7 +537,7 @@ export interface DailyScoreEntry {
 
 export function loadDailyScores(dateKey = getDailyDateKey()): DailyScoreEntry[] {
   try {
-    const raw = localStorage.getItem(`spd_daily_${dateKey}`);
+    const raw = kv.getItem(`spd_daily_${dateKey}`);
     const list: DailyScoreEntry[] = raw ? JSON.parse(raw) : [];
     return list.sort((a, b) => b.depth - a.depth || a.turns - b.turns || b.score - a.score);
   } catch {
@@ -597,7 +551,7 @@ export function saveDailyScore(entry: DailyScoreEntry): DailyScoreEntry[] {
   cur.sort((a, b) => b.depth - a.depth || a.turns - b.turns || b.score - a.score);
   const top = cur.slice(0, 10);
   try {
-    localStorage.setItem(`spd_daily_${entry.dateKey}`, JSON.stringify(top));
+    kv.setItem(`spd_daily_${entry.dateKey}`, JSON.stringify(top));
   } catch {
     // ignore
   }
@@ -608,7 +562,7 @@ export function saveDailyScore(entry: DailyScoreEntry): DailyScoreEntry[] {
 
 export function loadCollectedLore(): string[] {
   try {
-    const raw = localStorage.getItem('spd_lore_pages');
+    const raw = kv.getItem('spd_lore_pages');
     return raw ? (JSON.parse(raw) as string[]) : [];
   } catch {
     return [];
@@ -621,7 +575,7 @@ export function collectLorePage(loreId: string): { list: string[]; isNew: boolea
   cur.add(loreId);
   const list = [...cur];
   try {
-    localStorage.setItem('spd_lore_pages', JSON.stringify(list));
+    kv.setItem('spd_lore_pages', JSON.stringify(list));
   } catch {
     // ignore
   }
@@ -633,7 +587,7 @@ export function collectLorePage(loreId: string): { list: string[]; isNew: boolea
 
 export function loadJournal(): string[] {
   try {
-    const raw = localStorage.getItem('spd_journal');
+    const raw = kv.getItem('spd_journal');
     const list = raw ? (JSON.parse(raw) as unknown) : [];
     return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
   } catch {
@@ -645,7 +599,7 @@ export function recordJournalEntry(id: string): { isNew: boolean } {
   const cur = loadJournal();
   if (cur.includes(id)) return { isNew: false };
   try {
-    localStorage.setItem('spd_journal', JSON.stringify([...cur, id]));
+    kv.setItem('spd_journal', JSON.stringify([...cur, id]));
   } catch {
     // ignore
   }
@@ -657,32 +611,39 @@ export function journalFindings(): Set<string> {
   return new Set([...loadJournal(), ...loadCollectedLore().map((p) => `page:${p}`)]);
 }
 
-// ---------------- META UNLOCKS (#2570) ----------------
+// ---------------- CLOAKS (#2570) ----------------
+// Colours for the hero's cloak, opened by badges and endings. Looks only: what used to be free supplies here are the
+// origins now (core/origins.ts), each with a price.
 
-export interface MetaUnlockDef {
+export interface CloakDef {
   id: string;
   requiresAchievement: string;
   name: string;
   icon: string;
-  desc: string;
-  kind: 'tint' | 'perk';
-  tintHex?: string;
+  tintHex: string;
 }
 
-export const META_UNLOCKS: readonly MetaUnlockDef[] = [
-  { id: 'tint_crimson', requiresAchievement: 'first_blood', name: 'Crimson Cloak', icon: '🔴', desc: 'Cosmetic crimson hero palette.', kind: 'tint', tintHex: '#dc2626' },
-  { id: 'tint_emerald', requiresAchievement: 'mire_slayer', name: 'Emerald Cloak', icon: '🟢', desc: 'Cosmetic emerald hero palette.', kind: 'tint', tintHex: '#10b981' },
-  { id: 'perk_provisions', requiresAchievement: 'mire_slayer', name: 'Veteran Provisions', icon: '🍖', desc: 'Start every run with +1 extra Ration of Food.', kind: 'perk' },
-  { id: 'perk_gold', requiresAchievement: 'hoarder', name: 'Merchant Purse', icon: '💰', desc: 'Start every run with +50 Gold.', kind: 'perk' },
-  { id: 'tint_gold', requiresAchievement: 'heart_slayer', name: 'Aurelia Crown Tint', icon: '🟡', desc: 'Cosmetic golden champion palette.', kind: 'tint', tintHex: '#facc15' },
-  { id: 'perk_mapping', requiresAchievement: 'gaol_slayer', name: 'Cartographer Scroll', icon: '🗺️', desc: 'Start every run with +1 Scroll of Magic Mapping.', kind: 'perk' },
+export const CLOAKS: readonly CloakDef[] = [
+  { id: 'tint_crimson', requiresAchievement: 'first_blood', name: 'Crimson Cloak', icon: '🔴', tintHex: '#a32a2a' },
+  { id: 'tint_emerald', requiresAchievement: 'mire_slayer', name: 'Emerald Cloak', icon: '🟢', tintHex: '#1f7a55' },
+  { id: 'tint_gold', requiresAchievement: 'heart_slayer', name: 'Gilded Cloak', icon: '🟡', tintHex: '#c79a2e' },
+  { id: 'tint_ember', requiresAchievement: 'ending_rekindled', name: "Lamplighter's Cloak", icon: '🔥', tintHex: '#d8682a' },
+  { id: 'tint_dusk', requiresAchievement: 'ending_long_dark', name: 'Dusk Cloak', icon: '🌑', tintHex: '#3b4470' },
+  { id: 'tint_ash', requiresAchievement: 'ending_last_verse', name: 'Ash Cloak', icon: '⭕', tintHex: '#9a968c' },
+  { id: 'tint_watch', requiresAchievement: 'ending_tenth_watch', name: "Watchman's Cloak", icon: '🕯️', tintHex: '#7a5b34' },
 ];
+
+/** The cloak colour to draw, if the one chosen is still one the player has. */
+export function cloakTint(id: string | undefined, achievements: readonly string[]): string | null {
+  const c = CLOAKS.find((x) => x.id === id);
+  return c && achievements.includes(c.requiresAchievement) ? c.tintHex : null;
+}
 
 // ---------------- ASCENSION LADDER (#2580) ----------------
 
 export function loadUnlockedAscension(): number {
   try {
-    const raw = localStorage.getItem('spd_unlocked_ascension');
+    const raw = kv.getItem('spd_unlocked_ascension');
     const parsed = raw ? parseInt(raw, 10) : 0;
     return Number.isFinite(parsed) ? Math.max(0, Math.min(5, parsed)) : 0;
   } catch {
@@ -694,52 +655,11 @@ export function unlockNextAscension(completedLevel: number): number {
   const cur = loadUnlockedAscension();
   const next = Math.min(5, Math.max(cur, completedLevel + 1));
   try {
-    localStorage.setItem('spd_unlocked_ascension', String(next));
+    kv.setItem('spd_unlocked_ascension', String(next));
   } catch {
     // ignore
   }
   return next;
-}
-
-// ---------------- HERO'S REMAINS / BONES CACHE (#2582 item 8) ----------------
-
-export interface BonesCacheEntry {
-  depth: number;
-  heroClass: HeroClass;
-  causeOfDeath: string;
-  item: Item;
-  gold: number;
-  savedAt: string;
-}
-
-const BONES_KEY = 'spd_bones_cache_v1';
-
-export function saveBonesCache(entry: BonesCacheEntry): void {
-  try {
-    localStorage.setItem(BONES_KEY, JSON.stringify(entry));
-  } catch {
-    // ignore quota errors
-  }
-}
-
-export function loadBonesCache(): BonesCacheEntry | null {
-  try {
-    const raw = localStorage.getItem(BONES_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as BonesCacheEntry;
-    if (!parsed || typeof parsed.depth !== 'number' || !parsed.item) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function clearBonesCache(): void {
-  try {
-    localStorage.removeItem(BONES_KEY);
-  } catch {
-    // ignore
-  }
 }
 
 /* ---- Ending & replay (#2585 item 12) ---- */
@@ -747,7 +667,7 @@ export function clearBonesCache(): void {
 /** Classes the player has won with: each earns a 🏅 badge on the class picker and unlocks its Heroic variant. */
 export function loadClassWins(): string[] {
   try {
-    const raw = localStorage.getItem('spd_class_wins');
+    const raw = kv.getItem('spd_class_wins');
     const v = raw ? JSON.parse(raw) : [];
     return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
   } catch {
@@ -760,7 +680,7 @@ export function recordClassWin(heroClass: string, heroic = false): string[] {
   const keys = heroic ? [heroClass, `${heroClass}:heroic`] : [heroClass];
   const next = [...list, ...keys.filter((k) => !list.includes(k))];
   try {
-    localStorage.setItem('spd_class_wins', JSON.stringify(next));
+    kv.setItem('spd_class_wins', JSON.stringify(next));
   } catch {
     /* storage full or blocked */
   }
@@ -774,7 +694,7 @@ const HEARTH_KEY = 'spd_hearth_v1';
 /** Embers and unlocks. Missing or broken storage reads as a fresh Hearth. */
 export function loadHearth(): HearthSave {
   try {
-    const raw = localStorage.getItem(HEARTH_KEY);
+    const raw = kv.getItem(HEARTH_KEY);
     const v = raw ? JSON.parse(raw) : null;
     if (!v || typeof v !== 'object') return emptyHearth();
     return {
@@ -799,7 +719,7 @@ export function loadHearth(): HearthSave {
 
 export function saveHearth(save: HearthSave): void {
   try {
-    localStorage.setItem(HEARTH_KEY, JSON.stringify(save));
+    kv.setItem(HEARTH_KEY, JSON.stringify(save));
   } catch {
     /* storage full or blocked */
   }
@@ -832,7 +752,7 @@ export interface EndlessScoreEntry {
 /** Endless Depths leaderboard per seed: the five deepest runs, ties broken by score. */
 export function loadEndlessScores(seed: string): EndlessScoreEntry[] {
   try {
-    const raw = localStorage.getItem(`spd_endless_${seed}`);
+    const raw = kv.getItem(`spd_endless_${seed}`);
     const v = raw ? JSON.parse(raw) : [];
     return Array.isArray(v) ? v : [];
   } catch {
@@ -843,7 +763,7 @@ export function loadEndlessScores(seed: string): EndlessScoreEntry[] {
 export function saveEndlessScore(seed: string, entry: EndlessScoreEntry): EndlessScoreEntry[] {
   const top = [...loadEndlessScores(seed), entry].sort((a, b) => b.depth - a.depth || b.score - a.score).slice(0, 5);
   try {
-    localStorage.setItem(`spd_endless_${seed}`, JSON.stringify(top));
+    kv.setItem(`spd_endless_${seed}`, JSON.stringify(top));
   } catch {
     /* storage full or blocked */
   }
@@ -876,7 +796,7 @@ function defaultExpeditionJournal(): ExpeditionJournal {
 export function loadExpeditionJournal(): ExpeditionJournal {
   const fallback = defaultExpeditionJournal();
   try {
-    const raw = localStorage.getItem(EXPEDITION_JOURNAL_KEY);
+    const raw = kv.getItem(EXPEDITION_JOURNAL_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ExpeditionJournal>;
     const regions = Array.isArray(parsed.discoveredRegions)
@@ -907,7 +827,7 @@ export function loadExpeditionJournal(): ExpeditionJournal {
 
 function saveExpeditionJournal(j: ExpeditionJournal): void {
   try {
-    localStorage.setItem(EXPEDITION_JOURNAL_KEY, JSON.stringify(j));
+    kv.setItem(EXPEDITION_JOURNAL_KEY, JSON.stringify(j));
   } catch {
     /* storage full or blocked */
   }

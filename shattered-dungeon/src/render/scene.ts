@@ -68,7 +68,8 @@ import { bonesGeometry, chasmEdges, crackGeometry, createChasmEdges, createTrapM
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
-import { createEchoFigure, createSignMesh, createStrangeFocal, createVeiledMesh } from './discoveryModels';
+import { hashSeed } from '../core/rng';
+import { createEchoFigure, createRemains, createSignMesh, createStrangeFocal, createVeiledMesh } from './discoveryModels';
 import type { EchoFigure } from '../core/echoes';
 import { isFrayed, signDef } from '../core/hiddenSigns';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
@@ -3318,6 +3319,40 @@ export class DungeonRenderer {
     this.floorSplats.push({ mesh, age: 0, life: 6.0 });
   }
 
+  /** The colour the player chose for the hero's cloak, or null for the class's own. */
+  private heroCloak: string | null = null;
+  public setHeroCloak(hex: string | null): void {
+    this.heroCloak = hex; // the next sync sees a new signature and rebuilds the hero
+  }
+
+  /** How the room's light answers the end of a run (endings.ts moods); eased in, and lifted for the next run. */
+  private static readonly MOODS = {
+    dawn: { hemi: 2.1, hero: 1.25, tint: 0xffca8a, by: 0.55 },
+    night: { hemi: 0.5, hero: 0.1, tint: 0x4a5fa8, by: 0.7 },
+    still: { hemi: 1.2, hero: 0.65, tint: 0xd8d4c8, by: 0.6 },
+    ember: { hemi: 0.5, hero: 0.55, tint: 0xffb066, by: 0.5 },
+    gold: { hemi: 1.8, hero: 1, tint: 0xfff0cc, by: 0.55 },
+    death: { hemi: 0.6, hero: 0.3, tint: 0x8a5a5a, by: 0.45 },
+  } as const;
+  private mood: keyof typeof DungeonRenderer.MOODS | null = null;
+  private moodIn = 0;
+  private readonly moodTint = new THREE.Color();
+  public concludeMood(mood: keyof typeof DungeonRenderer.MOODS | null): void {
+    this.mood = mood;
+    this.moodIn = mood && this.reduceMotion ? 1 : 0;
+  }
+
+  private applyMood(dt: number): void {
+    if (!this.mood) return;
+    const m = DungeonRenderer.MOODS[this.mood];
+    this.moodIn = Math.min(1, this.moodIn + dt / 3);
+    const k = this.moodIn * this.moodIn * (3 - 2 * this.moodIn);
+    this.hemiLight.color.lerp(this.moodTint.setHex(m.tint), k * m.by);
+    this.hemiLight.intensity *= 1 + (m.hemi - 1) * k;
+    this.heroLight.intensity *= 1 + (m.hero - 1) * k;
+    this.bounceLight.intensity *= 1 + (Math.min(1, m.hero) - 1) * k;
+  }
+
   /** Seconds of victory embers left, and the clock for the next volley. */
   private celebrateLeft = 0;
   private celebrateNext = 0;
@@ -5697,6 +5732,15 @@ export class DungeonRenderer {
         return mesh;
       });
     }
+    const bones = floor.legacy;
+    if (bones && floor.tiles[bones.y * floor.width + bones.x]?.explored) {
+      this.propOriginIdx = bones.y * floor.width + bones.x;
+      this.placeProp(`legacy:${bones.who.id}`, '', () => {
+        const mesh = createRemains(hashSeed(bones.who.id));
+        mesh.position.set(bones.x, 0, bones.y);
+        return mesh;
+      });
+    }
     const veil = floor.veiled;
     if (veil?.seen && floor.tiles[veil.fy * floor.width + veil.fx]?.visible) {
       const clear = isFrayed(this.engine.state.hero);
@@ -6101,8 +6145,9 @@ export class DungeonRenderer {
 
     // Rebuild hero 3D model whenever equipped weapon/armor/tier/level/shield/lantern/cloak changes (#2580 item 7, #66)
     const gearFlags = deriveHeroGearFlags(hero);
+    if (this.heroCloak) gearFlags.hasCloak = true;
     const visEquip = hero.equipment;
-    const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}`;
+    const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}|${this.heroCloak ?? ''}`;
     if (equipSig !== this.heroEquipSig) {
       this.heroEquipSig = equipSig;
       const oldPos = this.heroVisual.root.position.clone();
@@ -6110,6 +6155,13 @@ export class DungeonRenderer {
       this.actorsGroup.remove(this.heroVisual.root);
       disposeObject(this.heroVisual.root);
       this.heroVisual = createHeroModel(hero.heroClass, visEquip, 0x38bdf8, gearFlags);
+      if (this.heroCloak) {
+        const hex = this.heroCloak;
+        // these meshes own their material (models.ts), so nothing shared changes colour
+        this.heroVisual.root.traverse((o) => {
+          if (o.name === 'heroCape' || o.name === 'equippedCloak') ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(hex);
+        });
+      }
       this.heroVisual.root.position.copy(oldPos);
       this.heroVisual.body.rotation.y = oldRotY;
       this.actorsGroup.add(this.heroVisual.root);
@@ -7396,6 +7448,7 @@ export class DungeonRenderer {
     // The dungeon's own ambient never moves with the torch: going out takes away the torch's light and nothing else.
     // (It used to rise by a third in the dark, which handed most of the lost light straight back.)
     this.hemiLight.intensity = this.hemiBase.intensity;
+    this.applyMood(rawDt);
     if (this.vision) stepVisionField(this.vision, rawDt, tf.visionFade);
     // embers drift down from a starving flame; smoke curls off a dead wick
     if (!this.reduceMotion && this.heroVisual.root.visible) {

@@ -715,6 +715,7 @@ export function createHeroModel(
     const cape = new THREE.Mesh(new SmoothCylinder(0.17, 0.26, 0.44, 8, 1, true, Math.PI * 0.65, Math.PI * 0.7), secMat);
     cape.material = secMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    cape.name = 'heroCape';
     cape.position.set(0, 0.39, -0.04);
     if (!wTpl) {
       // Properly proportioned tapered sword with pommel, grip, crossguard, and blade
@@ -921,6 +922,7 @@ export function createHeroModel(
     cape.material = secMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     cape.scale.set(0.95, 1, 0.65);
+    cape.name = 'heroCape';
     cape.position.set(0, 0.02, -0.09);
     // Bandolier throwing-knife hilts across chest
     for (const k of [-0.05, 0.03]) {
@@ -948,7 +950,8 @@ export function createHeroModel(
     hoodTip.position.set(0, 0.91, -0.15);
     hoodTip.rotation.x = -0.65;
     // Shoulder cloaklet & leather bracers
-    const shoulderCloak = new THREE.Mesh(lathe([[0.21, 0.48], [0.18, 0.57], [0.12, 0.62]], 16), hoodMat);
+    const shoulderCloak = new THREE.Mesh(lathe([[0.21, 0.48], [0.18, 0.57], [0.12, 0.62]], 16), hoodMat.clone());
+    shoulderCloak.name = 'heroCape';
     body.add(hoodTip, shoulderCloak);
     // recurve bow: limbs bowed forward, leather grip, a string
     const bowWood = sharedPbrMat('hero_bow', 'wood', 0x6b4423, { roughness: 0.65 });
@@ -999,6 +1002,7 @@ export function createHeroModel(
     const cape = new THREE.Mesh(new SmoothCylinder(0.16, 0.25, 0.46, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), primaryMat);
     cape.material = primaryMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    cape.name = 'heroCape';
     cape.position.set(0, 0.38, -0.04);
     const sash = new THREE.Mesh(new SmoothTorus(torsoRadius * 0.92, 0.022, 6, 16), secMat);
     sash.rotation.set(Math.PI / 2 + 0.18, 0, 0);

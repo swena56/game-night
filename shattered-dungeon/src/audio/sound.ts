@@ -1704,6 +1704,20 @@ export class DungeonAudio {
     this.notes([261.63, 392, 523.25], { type: 'sine', dur: 1.4, step: 0.14, gain: 0.08 });
   }
 
+  /** A run that ended well: a phrase for each way it can (endings.ts moods), slow enough to read over. */
+  public playEnding(mood: 'dawn' | 'night' | 'still' | 'ember' | 'gold'): void {
+    const phrase = {
+      dawn: { line: [261.63, 329.63, 392, 523.25, 659.25, 783.99], bass: [130.81, 196], step: 0.42, type: 'triangle' as OscillatorType },
+      night: { line: [293.66, 277.18, 220, 207.65, 146.83], bass: [73.42, 69.3], step: 0.75, type: 'sine' as OscillatorType },
+      still: { line: [440, 392, 349.23, 392, 293.66, 261.63], bass: [87.31, 130.81], step: 0.6, type: 'sine' as OscillatorType },
+      ember: { line: [220, 261.63, 246.94, 329.63, 293.66], bass: [110, 98], step: 0.58, type: 'sine' as OscillatorType },
+      gold: { line: [392, 493.88, 587.33, 783.99, 739.99, 783.99], bass: [196, 146.83], step: 0.34, type: 'triangle' as OscillatorType },
+    }[mood];
+    if (mood === 'night') this.playExtinguish();
+    this.notes(phrase.line, { type: phrase.type, dur: 1.5, step: phrase.step, gain: 0.09 });
+    this.notes(phrase.bass, { type: 'sine', dur: 3.4, step: phrase.step * 2.5, gain: 0.08 });
+  }
+
   /** Run lost: a falling minor line, low and slow. */
   public playDefeatSting(): void {
     this.notes([392, 349.23, 311.13, 261.63], { type: 'sine', dur: 0.7, step: 0.32, gain: 0.12 });

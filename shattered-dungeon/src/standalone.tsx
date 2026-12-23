@@ -37,10 +37,13 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   // dev: `?testmap=1` opens the test arena with the spawn panel (debug hosts only), in its own save slot
   const testMap = new URLSearchParams(location.search).get('testmap') === '1';
+  const asked = new URLSearchParams(location.search).get('seed');
   createRoot(rootEl).render(
     <CrashGuard>
       <ShatteredApp
-        seed={testMap ? 'TESTMAP' : new URLSearchParams(location.search).get('seed') ?? 'DEMO-1'}
+        seed={testMap ? 'TESTMAP' : asked ?? 'DEMO-1'}
+        seedIsDefault={!asked}
+        title={!asked || new URLSearchParams(location.search).get('title') === '1'}
         difficulty="normal"
         testMap={testMap}
         roomSlotKey={testMap ? 'devtest' : undefined}

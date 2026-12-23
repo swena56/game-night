@@ -31,7 +31,15 @@ import { canSocketRune, RUNE_TEMPLATES } from '../core/runes';
 import { compareRuns, filterAndSortRuns, loadRunBuildSnapshots } from './runHistoryBrowser';
 import { ColorVisionPalettePreview, HudLayoutControls } from './Section10Panels';
 import type { HudLayoutPrefs } from './hudLayout';
-import React, { useEffect, useState } from 'react';
+import { ArchivePanel } from './ArchivePanel';
+import { ConclusionLab } from './ConclusionLab';
+import { EndingsPanel, FieldcraftPanel } from './journalPanels';
+import { ORIGIN_BY_ID, ORIGINS, originsOpen, type OriginId } from '../core/origins';
+import type { RunRecord } from '../core/runRecord';
+import { foeKnowledge, loadProfile } from '../save/profile';
+import { hasFinishedRun, omenOpen, OMEN_OPENS, openedBy } from '../save/settle';
+import { cloakTint } from '../save/storage';
+import React, { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { getHeroPreviewUrl } from '../render/itemThumbnails';
 import { sanitizeGraphicsOverrides, type GraphicsOverrides } from '../render/graphicsQuality';
@@ -65,9 +73,8 @@ import {
   loadClassWins,
   loadCodex,
   loadLifetimeStats,
-  META_UNLOCKS,
+  CLOAKS,
   DEFAULT_PREFS,
-  type RunRecord,
   type UserPreferences,
 } from '../save/storage';
 import {
@@ -1928,6 +1935,8 @@ export interface RunTrial {
   mysteryConsumables?: boolean;
   practice?: number;
   scenario?: 'one_ember';
+  /** Another way to set out (core/origins.ts). */
+  origin?: OriginId;
 }
 
 export const HeroSelectModal: React.FC<{
@@ -1937,6 +1946,9 @@ export const HeroSelectModal: React.FC<{
   ascensionLevel?: number;
   maxDepth?: number;
   achievements?: string[];
+  origin?: OriginId;
+  /** The hero's cloak: looks only, changed at once. */
+  cloak?: { id: string; onPick: (id: string) => void };
   onSelect: (
     cls: HeroClass,
     challenges: ChallengeId[],
@@ -1961,6 +1973,8 @@ export const HeroSelectModal: React.FC<{
   ascensionLevel = 0,
   maxDepth = 25,
   achievements = [],
+  origin,
+  cloak,
   onSelect,
   onStartDaily,
   onStartWeekly,
@@ -1986,7 +2000,13 @@ export const HeroSelectModal: React.FC<{
   const expeditionDone = hasCompletedFullExpedition();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
-  const unlockedMeta = META_UNLOCKS.filter((m) => achievements.includes(m.requiresAchievement));
+  const known = useMemo(() => openedBy(), []);
+  // before a first run is over the window keeps to hero, length and difficulty
+  const seasoned = hasFinishedRun(known);
+  const openOrigins = originsOpen(known);
+  const [originId, setOriginId] = useState<OriginId | undefined>(origin && openOrigins.includes(origin) ? origin : undefined);
+  const seeded = Boolean(normalizeSeed(seedText));
+  const originNow = seeded || trialOn || rushOn || selectedChallenges.includes('iron_expedition') ? undefined : originId;
 
   const toggleChallenge = (id: ChallengeId) => {
     setSelectedChallenges((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
@@ -2002,13 +2022,14 @@ export const HeroSelectModal: React.FC<{
   const heroicNow = heroicOn && pickedWon;
   const start = () => {
     if (trialOn) onSelect(trial.scenario ? ONE_EMBER.heroClass : picked, [], selectedDiff, 0, 25, false, false, normalizeSeed(seedText) || undefined, trial);
-    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, mysteryOn ? { mysteryConsumables: true } : {});
+    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, { ...(mysteryOn ? { mysteryConsumables: true } : {}), origin: originNow });
     onClose();
   };
   const summary = trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
     rushOn ? 'Boss Rush' : selectedDepth === 5 ? 'Quick run' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
+    originNow ? ORIGIN_BY_ID.get(originNow)!.name : '',
     mysteryOn ? 'Unlabelled' : '',
     bonusPct > 0 ? `+${bonusPct}% score` : '',
     normalizeSeed(seedText) ? `seed ${normalizeSeed(seedText)}` : '',
@@ -2090,7 +2111,7 @@ export const HeroSelectModal: React.FC<{
                         ? '5 regions, a boss every 5th floor, ~55–75 min.'
                         : 'Descend into the unknown depths until the expedition reaches its end (~55–75 min).'}
                 </div>
-                <details className="spd-hs-trials" open={trialOn || undefined}>
+                {seasoned && <details className="spd-hs-trials" open={trialOn || undefined}>
                   <summary>Practice and scenarios</summary>
                   <div className="spd-hs-seg" role="group" aria-label="Boss practice">
                     {BOSS_PRACTICE.map((p) => {
@@ -2109,7 +2130,7 @@ export const HeroSelectModal: React.FC<{
                   <div className="spd-hint-line">
                     {trial.scenario ? `${ONE_EMBER.goal} Sword and leather armor.` : practiceNow ? 'A fixed kit and level for this fight.' : 'Fight a guardian you have met, or play a one-idea challenge.'} Nothing here counts toward your record.
                   </div>
-                </details>
+                </details>}
               </div>
               <div className="spd-inspect-box">
                 <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🏔️ Difficulty</strong>
@@ -2143,8 +2164,30 @@ export const HeroSelectModal: React.FC<{
               </div>
             </div>
 
-            {/* 3. Extras, folded away: heroic, seed, challenges, meta unlocks */}
-            <details className="spd-hs-more">
+            {seasoned && (
+              <div className="spd-inspect-box" style={{ marginTop: 10 }} data-testid="origins">
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Origin</strong>
+                <div className="spd-hs-challenges" role="radiogroup" aria-label="Origin">
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--spd-fs-md)' }}>
+                    <input type="radio" name="origin" checked={!originNow} onChange={() => setOriginId(undefined)} />
+                    <span><b>As you are</b><div className="spd-hint-line">Your class's own kit, and nothing owed.</div></span>
+                  </label>
+                  {ORIGINS.map((o) => {
+                    const open = openOrigins.includes(o.id);
+                    return (
+                      <label key={o.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--spd-fs-md)', opacity: open ? 1 : 0.55 }}>
+                        <input type="radio" name="origin" checked={originNow === o.id} disabled={!open || seeded || trialOn || rushOn || selectedChallenges.includes('iron_expedition')} onChange={() => setOriginId(o.id)} />
+                        <span><b>{open ? `${o.icon} ${o.name}` : '🔒 Not yet known'}</b><div className="spd-hint-line">{open ? `${o.gives} ${o.takes}` : o.hint}</div></span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {(seeded || selectedChallenges.includes('iron_expedition')) && <div className="spd-hint-line">{seeded ? 'A chosen seed starts everyone the same way.' : 'The Iron Expedition leaves origins behind.'}</div>}
+              </div>
+            )}
+
+            {/* 3. Extras, folded away: heroic, seed, omens, cloak */}
+            {seasoned && <details className="spd-hs-more">
               <summary>
                 3 · Extras <span className="spd-hint-line">Heroic, seed, challenges{bonusPct > 0 ? ` · +${bonusPct}% score` : ''}</span>
               </summary>
@@ -2170,7 +2213,7 @@ export const HeroSelectModal: React.FC<{
                   aria-label="Custom seed; leave blank for a random dungeon"
                   style={{ minWidth: 140, minHeight: 32, padding: '4px 8px', background: '#171514', color: '#f5f5f4', border: '1px solid #443d35', borderRadius: 6 }}
                 />
-                <span>Same seed, same dungeon. Custom seeds skip meta perks.</span>
+                <span>Same seed, same dungeon. A chosen seed fills the journal and the archive but earns no embers or Ascension.</span>
               </label>
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -2181,6 +2224,11 @@ export const HeroSelectModal: React.FC<{
                 </div>
                 <div className="spd-hs-challenges">
                   {CHALLENGE_DEFS.map((ch) => {
+                    if (!omenOpen(ch.id, known)) {
+                      return (
+                        <div key={ch.id} style={{ fontSize: 'var(--spd-fs-md)', opacity: 0.55 }}><b>🔒 An omen not yet read</b><div className="spd-hint-line">{OMEN_OPENS[ch.id]!.hint}</div></div>
+                      );
+                    }
                     const clash = selectedChallenges.includes(ch.id) ? null : challengeConflict(selectedChallenges, ch.id);
                     return (
                       <label key={ch.id} title={clash?.why} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--spd-fs-md)', cursor: clash ? 'not-allowed' : 'pointer', opacity: clash ? 0.5 : 1 }}>
@@ -2194,33 +2242,20 @@ export const HeroSelectModal: React.FC<{
                   })}
                 </div>
               </div>
-              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                <strong style={{ fontSize: 'var(--spd-fs-lg)', color: '#fde68a' }}>
-                  🏅 Meta Unlocks ({unlockedMeta.length}/{META_UNLOCKS.length})
-                </strong>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {META_UNLOCKS.map((m) => {
-                    const ok = achievements.includes(m.requiresAchievement);
-                    return (
-                      <span
-                        key={m.id}
-                        title={`${m.desc} (Requires: ${m.requiresAchievement})`}
-                        style={{
-                          fontSize: 'var(--spd-fs-sm)',
-                          padding: '2px 7px',
-                          borderRadius: 5,
-                          border: `1px solid ${ok ? '#facc15' : '#44403c'}`,
-                          background: ok ? 'rgba(113, 63, 18, 0.35)' : 'rgba(28, 25, 23, 0.5)',
-                          color: ok ? '#fef08a' : '#78716c',
-                        }}
-                      >
-                        {m.icon} {m.name} {ok ? '✓' : '🔒'}
-                      </span>
-                    );
-                  })}
+              {cloak && (
+                <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+                  <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Cloak</strong> <span className="spd-hint-line">Looks only.</span>
+                  <div className="spd-cloaks" role="group" aria-label="Cloak colour" style={{ marginTop: 6 }}>
+                    <button className={`spd-btn spd-btn-sm ${cloakTint(cloak.id, achievements) ? '' : 'spd-btn-accent'}`} aria-pressed={!cloakTint(cloak.id, achievements)} onClick={() => cloak.onPick('default')}>Plain</button>
+                    {CLOAKS.filter((c) => achievements.includes(c.requiresAchievement)).map((c) => (
+                      <button key={c.id} className={`spd-btn spd-btn-sm ${cloak.id === c.id ? 'spd-btn-accent' : ''}`} aria-pressed={cloak.id === c.id} onClick={() => cloak.onPick(c.id)}>
+                        <span className="spd-cloak-dot" style={{ background: c.tintHex }} />{c.name}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            </details>
+              )}
+            </details>}
           </>
         )}
 
@@ -2268,18 +2303,17 @@ export const HeroSelectModal: React.FC<{
 export const JournalModal: React.FC<{
   engine: GameEngine;
   openInscriptions?: boolean;
+  openTab?: 'history';
   history: RunRecord[];
   /** Start a new run on a past run's seed (#2589 item 10). */
   onReplaySeed?: (seed: string, heroClass?: string, setup?: SeedBookmark) => void;
   achievements: string[];
   onClose: () => void;
-}> = ({ engine, history, achievements, onClose, onReplaySeed, openInscriptions = false }) => {
-  const [tab, setTab] = useState<'bestiary' | 'relics' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>('bestiary');
+}> = ({ engine, history, achievements, onClose, onReplaySeed, openInscriptions = false, openTab }) => {
+  const [tab, setTab] = useState<'bestiary' | 'endings' | 'fieldcraft' | 'relics' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>(openTab ?? 'bestiary');
+  const [profile] = useState(loadProfile);
   const [showInscriptions, setShowInscriptions] = useState(openInscriptions);
   const [bestiaryQuery, setBestiaryQuery] = useState('');
-  const [runOutcome, setRunOutcome] = useState<'all' | 'victory' | 'dead'>('all');
-  const [runSort, setRunSort] = useState<'date' | 'score' | 'depth' | 'turns' | 'kills'>('date');
-  const [compareIds, setCompareIds] = useState<string[]>([]);
   const codex = loadCodex();
   // A single saved discovery feeds both the Codex and the World journal, including co-op discoveries.
   const journal = loadJournal();
@@ -2290,7 +2324,6 @@ export const JournalModal: React.FC<{
   const seenFoes = new Set([...codex.enemies, ...engine.state.discoveredEnemies]).size;
   const foeCount = Object.keys(ENEMY_TEMPLATES).length;
   const lifetime = loadLifetimeStats();
-  const [copied, setCopied] = useState<string | null>(null);
   const collectedLore = loadCollectedLore();
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
@@ -2301,9 +2334,11 @@ export const JournalModal: React.FC<{
     { id: 'bestiary', label: 'Codex', count: `${seenFoes + inscriptions.length}/${foeCount + INSCRIPTIONS.length}` },
     { id: 'relics', label: 'Relics', count: `${codex.legendaries.length}/${LEGENDARIES.length}`, icon: '★' },
     { id: 'lore', label: 'World', count: `${found}`, icon: <UiIcon name="journal" size={14} /> },
+    { id: 'fieldcraft', label: 'Fieldcraft' },
+    { id: 'endings', label: 'Endings', count: Object.keys(profile.endings).length || undefined },
     { id: 'daily', label: 'Daily', count: dailyScores.length, icon: '📅' },
     { id: 'identified', label: 'Identified', count: engine.state.identifiedTemplates.length },
-    { id: 'achievements', label: 'Badges', count: `${achievements.length}/${ACHIEVEMENTS.length}`, icon: <UiIcon name="crown" size={14} /> },
+    { id: 'achievements', label: 'Badges', count: `${achievements.length}/${ACHIEVEMENTS.filter((a) => !a.hidden || achievements.includes(a.id)).length}`, icon: <UiIcon name="crown" size={14} /> },
     { id: 'history', label: 'Runs', count: history.length },
     { id: 'stats', label: 'Stats' },
   ];
@@ -2347,17 +2382,18 @@ export const JournalModal: React.FC<{
               value={bestiaryQuery}
               onChange={(e) => setBestiaryQuery(e.target.value)}
             />
-            {searchBestiary(bestiaryQuery, { discovered: codex.enemies as EnemyKind[], thisRun: engine.state.discoveredEnemies }).map((entry) => (
+            {searchBestiary(bestiaryQuery, { discovered: codex.enemies as EnemyKind[], thisRun: engine.state.discoveredEnemies, knowledge: (k, seen) => foeKnowledge(k, seen, profile, engine.state.chronicle) }).map((entry) => (
               <div key={entry.kind} className="spd-inspect-box" style={{ marginTop: 0 }}>
                 <strong>{entry.discovered ? entry.name : '???'}</strong>{entry.metThisRun ? <span title="Met this run"> ✦</span> : null}{' '}
-                {entry.discovered && <span className="spd-hint-line">HP {entry.hp} · Dmg {entry.minDmg}–{entry.maxDmg} · DR {entry.dr} · XP {entry.exp}</span>}
+                {entry.known >= 2 && <span className="spd-hint-line">HP {entry.hp} · Dmg {entry.minDmg}–{entry.maxDmg} · DR {entry.dr} · XP {entry.exp}</span>}
                 <div className="spd-hint-line">{entry.discovered ? entry.description : 'Encounter this creature in the dungeon to log its entry.'}</div>
-                {entry.discovered && (
+                {(entry.known === 1 || entry.known === 2) && <div className="spd-hint-line">{entry.known === 1 ? 'Beat one to learn its measure.' : 'Fight more of them, or walk out of one of its marked attacks, to learn its ways.'}</div>}
+                {entry.known >= 3 && (
                   <div className="spd-hint-line">
                     <strong>Weak:</strong> {entry.weaknesses.join(', ')} · <strong>Resists:</strong> {entry.resistances.join(', ')}
                   </div>
                 )}
-                {entry.discovered && entry.move?.counter ? (
+                {entry.known >= 3 && entry.move?.counter ? (
                   <div className="spd-hint-line">
                     <strong>Move:</strong> {entry.move.icon} {entry.move.name}. {entry.move.text} <em>{entry.move.counter}</em>
                   </div>
@@ -2505,7 +2541,7 @@ export const JournalModal: React.FC<{
 
         {tab === 'achievements' && (
           <div className="spd-inv-grid">
-            {ACHIEVEMENTS.map((a) => {
+            {ACHIEVEMENTS.filter((a) => !a.hidden || achievements.includes(a.id)).map((a) => {
               const done = achievements.includes(a.id);
               const hidden = Boolean(a.spoiler) && !done && !expeditionDone;
               return (
@@ -2522,116 +2558,9 @@ export const JournalModal: React.FC<{
           </div>
         )}
 
-        {tab === 'history' && (() => {
-          const filteredRuns = filterAndSortRuns(history, { outcome: runOutcome, sortBy: runSort });
-          const snapshots = loadRunBuildSnapshots();
-          const runA = compareIds[0] ? history.find((r) => r.id === compareIds[0]) : undefined;
-          const runB = compareIds[1] ? history.find((r) => r.id === compareIds[1]) : undefined;
-          const cmp = runA && runB ? compareRuns(runA, runB, snapshots) : null;
-          const toggleCompare = (id: string) => {
-            setCompareIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev.slice(-1), id]);
-          };
-          return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <SeedBookmarks engine={engine} onPlay={onReplaySeed ? (b) => onReplaySeed(b.seed, b.heroClass, b) : undefined} />
-            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-              {(['all', 'victory', 'dead'] as const).map((o) => (
-                <button key={o} className={`spd-btn ${runOutcome === o ? 'spd-btn-accent' : ''}`} onClick={() => setRunOutcome(o)}>
-                  {o === 'all' ? 'All' : o === 'victory' ? 'Victories' : 'Defeats'}
-                </button>
-              ))}
-              <select aria-label="Sort runs by" value={runSort} onChange={(e) => setRunSort(e.target.value as typeof runSort)}>
-                <option value="date">Newest</option>
-                <option value="score">Score</option>
-                <option value="depth">Depth</option>
-                <option value="kills">Kills</option>
-                <option value="turns">Turns</option>
-              </select>
-            </div>
-            {cmp && (
-              <div className="spd-inspect-box" data-testid="run-comparison-box">
-                <strong>Build &amp; Pacing Comparison</strong>
-                <div className="spd-hint-line">
-                  Score Δ {cmp.scoreDelta >= 0 ? `+${cmp.scoreDelta}` : cmp.scoreDelta} · Depth Δ {cmp.depthDelta >= 0 ? `+${cmp.depthDelta}` : cmp.depthDelta} · Kills Δ {cmp.killsDelta >= 0 ? `+${cmp.killsDelta}` : cmp.killsDelta}
-                </div>
-                {(cmp.onlyAGear.length > 0 || cmp.onlyBGear.length > 0) && (
-                  <div className="spd-hint-line">
-                    Gear A: {cmp.onlyAGear.join(', ') || '—'} · Gear B: {cmp.onlyBGear.join(', ') || '—'}
-                  </div>
-                )}
-                {cmp.pacingRows.length > 0 && (
-                  <div className="spd-hint-line">
-                    Pacing: {cmp.pacingRows.slice(0, 5).map((p) => `F${p.depth}: ${p.turnA ?? '—'} vs ${p.turnB ?? '—'}`).join(' · ')}
-                  </div>
-                )}
-              </div>
-            )}
-            {filteredRuns.length === 0 ? (
-              <p className="spd-hint-line">No matching runs yet.</p>
-            ) : (
-              filteredRuns.map((r) => (
-                <div key={r.id} className="spd-inspect-box" style={{ marginTop: 0 }}>
-                  <strong>{r.outcome === 'victory' ? '🏆 Victory' : '💀 Defeat'} — Score {r.score}</strong>
-                  <div className="spd-hint-line">
-                    {r.heroClass ? `${HERO_CLASS_DEFS[r.heroClass as HeroClass]?.name ?? r.heroClass}${r.subclass ? ` (${r.subclass})` : ''} · ` : ''}
-                    {r.difficulty === 'hard' ? 'Hard · ' : ''}Seed {r.seed} · Floor {r.depth} · Lv {r.level} · {r.kills} kills
-                    {r.turns ? ` · ${r.turns} turns` : ''} · {r.cause || 'Conquered the dungeon'}
-                  </div>
-                  {(r.damageDealt != null || r.healingConsumed != null || r.torchOilUsed != null || r.challenges?.length) && (
-                    <div className="spd-hint-line">
-                      {r.damageDealt != null ? `Dmg ${r.damageDealt}/${r.damageTaken ?? 0}` : ''}
-                      {r.healingConsumed != null ? ` · Heal ${r.healingConsumed}` : ''}
-                      {r.torchOilUsed != null ? ` · Oil ${r.torchOilUsed}` : ''}
-                      {r.challenges?.length ? ` · Challenges: ${r.challenges.join(', ')}` : ''}
-                    </div>
-                  )}
-                  {(r.notable?.length || r.bounties || r.boon) && (
-                    <div className="spd-hint-line">
-                      {r.notable?.length ? `Found: ${r.notable.join(', ')}` : ''}
-                      {r.bounties ? ` · ${r.bounties} bount${r.bounties === 1 ? 'y' : 'ies'}` : ''}
-                      {r.boon ? ` · boon: ${getBoon(r.boon)?.name ?? r.boon}` : ''}
-                    </div>
-                  )}
-                  {r.routes && r.routes.length > 0 && (
-                    <details className="spd-run-route">
-                      <summary>Route by floor</summary>
-                      <ol>
-                        {r.routes.map((f) => (
-                          <li key={f.depth}>
-                            <strong>Floor {f.depth}</strong> {f.turns} turns
-                            {f.rooms > 1 ? ` · ${f.seen >= f.rooms ? 'every room seen' : `skipped ${f.rooms - f.seen} of ${f.rooms} rooms`}` : ''}
-                            {f.returns ? ` · came back ${f.returns === 1 ? 'once' : `${f.returns} times`}` : ''}
-                            {f.finds.length ? ` · found ${f.finds.join(', ')}` : ''}
-                          </li>
-                        ))}
-                      </ol>
-                    </details>
-                  )}
-                  <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 4 }}>
-                    <button
-                      className="spd-btn"
-                      onClick={() => void copySeed(r.seed).then((ok) => setCopied(ok ? r.seed : null))}
-                    >
-                      {copied === r.seed ? '✓ Copied' : '📋 Copy seed'}
-                    </button>
-                    {onReplaySeed && (
-                      <button className="spd-btn" onClick={() => onReplaySeed(r.seed, r.heroClass)}>
-                        🔁 Replay seed
-                      </button>
-                    )}
-                    <button
-                      className={`spd-btn ${compareIds.includes(r.id) ? 'spd-btn-accent' : ''}`}
-                      onClick={() => toggleCompare(r.id)}
-                    >
-                      {compareIds.includes(r.id) ? '✓ Comparing' : '⚖ Compare'}
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          );
-        })()}
+        {tab === 'endings' && <EndingsPanel profile={profile} />}
+        {tab === 'fieldcraft' && <FieldcraftPanel profile={profile} now={engine.state.chronicle} />}
+        {tab === 'history' && <ArchivePanel engine={engine} history={history} onReplaySeed={onReplaySeed} />}
       </div>
     </div>
   );
@@ -3040,11 +2969,14 @@ export const DebugModal: React.FC<{
   onRequestCoopSync?: () => void;
   /** Dev test map (ui/TestMapPanel.tsx); not offered in co-op. */
   onOpenTestMap?: () => void;
+  /** Close this and let the page settle a run that was just ended from here. */
+  onConclude?: () => void;
   onClose: () => void;
   onRefresh: () => void;
 }> = ({
   engine,
   onOpenTestMap,
+  onConclude,
   coopState,
   coopDiag,
   showCoopDiagOverlay,
@@ -3066,6 +2998,7 @@ export const DebugModal: React.FC<{
         <div className="spd-hint-line" style={{ marginBottom: 10 }}>
           Seed: <b>{engine.state.config.seed}</b> · Floor {engine.getFloor().depth} · Turn {engine.state.turn} · Time {engine.state.time.toFixed(2)}
         </div>
+        {onConclude && <ConclusionLab engine={engine} onConclude={onConclude} onRefresh={onRefresh} />}
         {coopState && (
           <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10, fontSize: 'var(--spd-fs-md)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>

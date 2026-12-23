@@ -76,23 +76,6 @@ const BRANCH_DEFS: { minDepth: number; maxDepth: number; branchId: BranchId; nam
   { minDepth: 12, maxDepth: 14, branchId: 'obsidian_vaults', name: 'The Obsidian Vaults' },
 ];
 
-/** Optional in-memory registry of past failed runs on a seed for Haunted Echo-Rooms (#39). */
-const pastRunEchoMemory = new Map<string, { x: number; y: number; label: string }[]>();
-
-export function recordFailedRunEcho(seed: string, depth: number, x: number, y: number, label = 'fallen delver'): void {
-  const key = `${seed}|${depth}`;
-  const list = pastRunEchoMemory.get(key) ?? [];
-  if (!list.some((e) => e.x === x && e.y === y)) {
-    list.push({ x, y, label });
-    if (list.length > 6) list.shift();
-    pastRunEchoMemory.set(key, list);
-  }
-}
-
-export function getFailedRunEchoes(seed: string, depth: number): { x: number; y: number; label: string }[] {
-  return pastRunEchoMemory.get(`${seed}|${depth}`) ?? [];
-}
-
 function inRoom(r: RoomRect, x: number, y: number): boolean {
   return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
@@ -553,17 +536,7 @@ export function placeEchoRoom(
     traps.push({ x: spot.x, y: spot.y });
   }
 
-  const pastEchoes = runSeed ? getFailedRunEchoes(runSeed, floor.depth) : [];
-  const echoes = traps.slice(0, 2).map((tr, i) => {
-    const past = pastEchoes[i];
-    return {
-      x: past?.x ?? tr.x,
-      y: past?.y ?? tr.y,
-      trapX: tr.x,
-      trapY: tr.y,
-      label: past ? `echo of ${past.label}` : 'ghostly explorer',
-    };
-  });
+  const echoes = traps.slice(0, 2).map((tr) => ({ x: tr.x, y: tr.y, trapX: tr.x, trapY: tr.y, label: 'ghostly explorer' }));
 
   const echoRoom: EchoRoomData = {
     roomId: candidate.id,

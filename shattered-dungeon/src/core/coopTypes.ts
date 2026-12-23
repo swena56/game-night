@@ -423,6 +423,9 @@ export interface CoopGameState {
   hasAmulet?: boolean;
   ascending?: boolean;
   causeOfDeath: string;
+  /** What this run will be remembered by, and how it ended (co-op only; chronicle.ts, endings.ts). */
+  chronicle?: import('./chronicle').Chronicle;
+  ending?: import('./endings').EndingId;
   score: number;
   discoveredEnemies: EnemyKind[];
   /** Party Boss Rush (#2589 item 6): stage 0-4 and each hero's open draft (empty once picked). */

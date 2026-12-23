@@ -95,7 +95,7 @@ export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'
   }
   const st = inFirelight ? 'bright' : own;
   // round 2: a Glass Lantern's bright flame shows from further off
-  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own) + ((h as Hero).equipment ? gearStat(h as Hero, 'notice') : 0);
+  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own) + ((h as Hero).equipment ? gearStat(h as Hero, 'notice') : 0) + ((h as Hero).trial?.notice ?? 0);
   if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern;
   return STANCE_NOTICE[st] + lantern;
 }
