@@ -53,6 +53,14 @@ describe('production readiness §5: quest-givers outside vaults', () => {
 });
 
 describe('production readiness §5: world stamps are validated too', () => {
+  it('story scenes, regional rooms and loose documents keep out of barred vaults and cut-off cave pockets', () => {
+    const cases = [['VF-130', 8, false, 3], ['VF-183', 6, true, 4], ['VF-185', 6, false, 2], ['VF-261', 13, false, 2], ['REL1-143', 13, true, 4]] as const;
+    for (const [seed, depth, perilous, party] of cases) {
+      const r = checkFloorCase({ seed, depth, maxDepth: 25, perilous, partySize: party });
+      expect(r.issues, `${seed} d${depth}`).toEqual([]);
+    }
+  });
+
   it('story scenes and landmarks placed after the core check cannot strand items or force lava (VG sweep)', () => {
     const cases = [['VG-205', 11, false, 2], ['VG-239', 8, true, 4], ['VG-270', 22, false, 3], ['VG-291', 9, true, 4], ['VG-370', 8, false, 3]] as const;
     for (const [seed, depth, perilous, party] of cases) {

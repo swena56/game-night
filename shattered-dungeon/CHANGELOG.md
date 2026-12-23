@@ -34,6 +34,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Co-op: a follower could keep stepping out of a doorway to make way for a leader already on the stairs.
 - Storeroom barrels could be drawn without their wood.
 - A chasm island could strand a hero.
+- About one floor in 2,500 put a story scene behind bars or in a sealed cave pocket, where nobody could reach it.
 
 ### Known limits
 - Side branches, runes and endless descent are solo only.

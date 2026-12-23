@@ -9,6 +9,7 @@
  * over like rubble.
  */
 import { createItemFromTemplate } from './content';
+import { isPassable } from './fov';
 import { SeededRNG } from './rng';
 import { COMMISSION_CHANCE, LORE_SETS, LORE_SET_CHANCE, REGIONAL_ROOMS, RIVALS, RIVAL_CHANCE, ROOM_CHANCE, SMALL_SCENES, newRoomState, regionalScene, setEntry, type RoomState } from './regionalRooms';
 import { DIRS_4, TileType, type DungeonFloor, type Item, type RegionId, type RoomRect } from './types';
@@ -188,6 +189,21 @@ export function claimedTiles(floor: DungeonFloor): Set<number> {
   // lever and valve tiles, whatever put them there
   floor.tiles.forEach((t, i) => (t.type === TileType.LeverOff || t.type === TileType.LeverOn) && s.add(i));
   return s;
+}
+
+/** Open tiles no walk from the entrance gets to: a barred vault, a cave pocket cut off from the rest of its room. */
+function sealedOffTiles(floor: DungeonFloor): number[] {
+  const { width: w, tiles } = floor;
+  const opens = (t: TileType) => t === TileType.DoorLocked || t === TileType.DoorSecret || t === TileType.BossExitLocked;
+  const seen = new Set([floor.entrance.y * w + floor.entrance.x]);
+  for (const i of seen) {
+    const x = i % w;
+    for (const n of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+      const t = tiles[n]?.type;
+      if (t !== undefined && (isPassable(t, false) || opens(t))) seen.add(n);
+    }
+  }
+  return tiles.flatMap((t, i) => (isPassable(t.type, false) && !seen.has(i) ? [i] : []));
 }
 
 /** Rooms that already have a purpose of their own (section 4, set pieces, the room a valve floods). */
@@ -402,6 +418,7 @@ export function placeStoryScenes(floor: DungeonFloor, floorSeed: number, allocId
   const out: PlacedStory[] = [];
   const pool = STORY_SCENES.filter((s) => s.regions.includes(floor.region) && floor.depth >= (s.minDepth ?? 1));
   const occupied = occupiedTiles(floor);
+  for (const i of sealedOffTiles(floor)) occupied.add(i);
   const usedRooms = new Set<number>();
   if (floor.landmark) usedRooms.add(floor.landmark.roomId);
   for (const chance of STORY_CHANCE) {
@@ -450,6 +467,7 @@ export function placeRegionalScenes(floor: DungeonFloor, floorSeed: number, allo
   const out: PlacedStory[] = [];
   if (floor.rooms.some((r) => r.kind === 'boss')) return out;
   const occupied = claimedTiles(floor);
+  for (const i of sealedOffTiles(floor)) occupied.add(i);
   const used = new Set<number>([...(floor.stories ?? []).map((s) => s.roomId), ...claimedRooms(floor)]);
   if (floor.landmark) used.add(floor.landmark.roomId);
   if (floor.guttering) used.add(floor.guttering.roomId);
