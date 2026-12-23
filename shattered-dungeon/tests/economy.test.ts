@@ -402,6 +402,7 @@ describe('co-op', () => {
     const boss = createEnemyFromTemplate('mire_sovereign', 'boss', hero.x + 1, hero.y, 'normal');
     boss.isBoss = true;
     boss.hp = 1;
+    boss.bossPhase = 3; // staged bosses can only fall in their last stage
     f.enemies.push(boss);
     const at = (e as unknown as { damageEnemy: (...a: unknown[]) => unknown }).damageEnemy;
     expect(typeof at).toBe('function');

@@ -909,8 +909,7 @@ export class GameEngine {
     const w = floor.width;
 
     // 1. Check nearby visible ground items first
-    let bestItem: { x: number; y: number } | null = null;
-    let bestItemDist = Infinity;
+    const items: { x: number; y: number; d: number }[] = [];
     for (const gi of floor.groundItems) {
       if (gi.cached) continue; // left there on purpose (#2616)
       const c = getTile(floor, gi.x, gi.y);
@@ -920,15 +919,11 @@ export class GameEngine {
       // skip items over a chasm or in lava: you can't walk there, and chasing one left auto-explore stuck
       if (c?.explored && c.type !== TileType.Chasm && c.type !== TileType.Lava && reach[gi.y * w + gi.x] && !(gi.x === hero.x && gi.y === hero.y)) {
         const d = walk[gi.y * w + gi.x] >= 0 ? walk[gi.y * w + gi.x] : 1000 + chebyshev(hero.x, hero.y, gi.x, gi.y);
-        if (d < bestItemDist) {
-          bestItemDist = d;
-          bestItem = { x: gi.x, y: gi.y };
-        }
+        items.push({ x: gi.x, y: gi.y, d });
       }
     }
-    if (bestItem && this.planPathTo(bestItem.x, bestItem.y).length > 0) {
-      return bestItem;
-    }
+    const item = this.cheapestRoute(items);
+    if (item) return item;
 
     // 2. Find nearest explored tile adjacent to an unexplored passable tile
     // (never inside a sealed challenge room: you can see in through the seal, but it's optional and unreachable)
@@ -958,16 +953,23 @@ export class GameEngine {
         }
       }
     }
-    // stable order: distance, then scan order (the push order)
-    frontiers.sort((a, b) => a.d - b.d);
-    // Offer the frontier with the cheapest real route, not the smallest walk count: the count cuts corners and ignores
-    // traps the route goes round, so two targets swapped places as "nearest" with every step (FIN-3 floor 9). A
-    // frontier with no route is never offered (SIM-16 floor 4). No route is cheaper than its walk count, so stop there.
+    return this.cheapestRoute(frontiers);
+  }
+
+  /**
+   * The spot with the cheapest real route, not the smallest walk count `d`: the count cuts corners and ignores traps the
+   * route goes round, so two targets swapped places as "nearest" with every step (FIN-3 floor 9). A spot with no route is
+   * passed over, not a reason to give up on the rest (SIM-16). No route is cheaper than its walk count: stop there.
+   */
+  private cheapestRoute(spots: { x: number; y: number; d: number }[]): { x: number; y: number } | null {
+    const floor = this.getFloor();
+    const hero = this.state.hero;
     const lev = hasStatus(hero.statuses, 'levitation');
     let best: { x: number; y: number } | null = null;
     let bestCost = Infinity;
     let tries = 0;
-    for (const f of frontiers) {
+    // stable order: distance, then the order given
+    for (const f of [...spots].sort((a, b) => a.d - b.d)) {
       if (f.d >= bestCost || (best && tries >= 12) || tries >= 40) break;
       tries++;
       const path = this.planPathTo(f.x, f.y);
@@ -978,8 +980,7 @@ export class GameEngine {
         best = { x: f.x, y: f.y };
       }
     }
-    if (best) return best;
-    return null;
+    return best;
   }
 
   /** Steps from the hero to each tile over explored, safe ground (-1 = not reachable that way). */
