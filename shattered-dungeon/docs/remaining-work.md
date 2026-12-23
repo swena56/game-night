@@ -303,11 +303,15 @@ draw calls and triangles for both; and nothing that hides a wind-up mark, item o
 
 ### 6B. Saves
 
+> **Working plan: `plan-saves.md`**, with test results. 31 old saves load in the new version without a fault. The reverse isn't safe: 1 of 18
+> new saves crashed the previous version. Decided: raise `SAVE_VERSION` to 2, so older
+> versions refuse 1.0 saves instead of crashing.
+
 - [ ] Make test saves **now**, before they are hard to make: play or simulate on `main` and on `98c8865` (before the economy change), and
       keep the files as test fixtures. Solo and co-op, early floor, late floor, mid-boss, full pack
 - [ ] Load each in the release build and play ten turns. New fields must have defaults; removed ones (transmog, ward behaviour, stash,
       pact relics) must be ignored, including a pact relic the hero already holds
-- [ ] Decide whether `SAVE_VERSION` (still 1) needs a step. If it is raised, rollback stops being free: older builds refuse newer saves
+- [ ] Raise `SAVE_VERSION` to 2 with a migration step (decided 12-22). Leaving it at 1 doesn't make rollback safe (see the working plan); raising it makes older builds refuse newer saves cleanly
 - [ ] Interrupt a save, then recover from it
 
 ### 6C. Owner's checks
@@ -329,7 +333,7 @@ draw calls and triangles for both; and nothing that hides a wind-up mark, item o
 a context loss. Anything else can be listed as known and fixed in 1.0.1.
 
 **Exit:** CI and nightly green on the tagged commit, and the local server shows that build.
-**If it goes wrong:** follow "Rollback" in `RELEASE.md`. Saves stay compatible only while `SAVE_VERSION` is unchanged.
+**If it goes wrong:** follow "Rollback" in `RELEASE.md`. Expect runs saved in 1.0 to be lost or to crash in the older version, whatever `SAVE_VERSION` says; prefer fixing forward.
 
 ## Order
 
