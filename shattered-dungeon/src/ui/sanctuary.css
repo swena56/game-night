@@ -14,3 +14,5 @@
 @media(prefers-reduced-motion:reduce) { .sanctuary-dust,.sanctuary-candle:before { animation:none; }.descent-gate { display:none; }.descent,.descent-title { animation:none; } }
 
 .sanctuary-relics { position:absolute; bottom:10%; left:12%; width:50px; height:75px; border:3px solid #6a6652; border-radius:45% 45% 30% 30%; transform:rotate(-17deg); opacity:.48; box-shadow:inset 0 0 0 5px #171c17; }.sanctuary-relics:after { content:""; position:absolute; width:5px; height:115px; left:70px; bottom:-4px; background:#6a6652; transform:rotate(32deg); box-shadow:0 -8px 0 3px #393e31; }
+/* why a co-op seat was refused, or the server is missing, must show over the Sanctuary the player lands on */
+.sanctuary ~ .spd-toast, :has(> .sanctuary) > .spd-toast { z-index:36; top:16px; }

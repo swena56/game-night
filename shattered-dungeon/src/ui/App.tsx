@@ -999,7 +999,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setCoopConnected(true);
         coopNetDiagRef.current.connected = true;
         coopWarnedRef.current = false;
-        const res = await client.ensureGameNightMatch({
+        const join = () => client.ensureGameNightMatch({
           code: autoCoop.roomCode,
           seed,
           difficulty,
@@ -1014,6 +1014,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           comp: autoCoop.comp,
           matchNo: autoCoop.matchNo,
         });
+        let res = await join();
+        for (let i = 0; i < 2 && !res.ok && /try again|slow down/i.test(res.error ?? ''); i++) {
+          await new Promise((r) => window.setTimeout(r, 1500));
+          res = await join();
+        }
+        if (!res.ok && !coopStateRef.current) {
+          // Refused (for example, the seat is in use on another device): say why, never drop into a solo run in silence.
+          setCoopFailed(true);
+          setToastMsg({ text: `👥 Couldn't join the party: ${res.error ?? 'no answer from the server.'} Playing solo for now.`, tone: 'warn' });
+          window.setTimeout(() => setToastMsg((cur) => (cur?.tone === 'warn' ? null : cur)), 10000);
+        }
         if (res.ok && res.lobby) setCoopLobby(res.lobby);
         if (res.ok && res.packet) {
           applyCoopPacket(res.packet);

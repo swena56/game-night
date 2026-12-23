@@ -221,6 +221,41 @@ function startStaticWithCoopProxy(coopPort) {
     await page1.keyboard.press('Escape');
 
     if (shotDir) await page1.screenshot({ path: join(shotDir, 'scenario_a_1h_1b_desktop.png'), animations: 'disabled', timeout: 60000 });
+    // The same seat from another device is refused: it must say so, not drop into a solo run in silence.
+    await page1.setViewportSize({ width: 240, height: 160 }); // two full 3D pages on one software renderer take over a minute to start
+    const ctxTaken = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    const pageTaken = await ctxTaken.newPage();
+    const takenLog = [];
+    const takenAt = Date.now();
+    pageTaken.on('console', (m) => takenLog.push(m.text().slice(0, 200)));
+    pageTaken.on('pageerror', (e) => takenLog.push(`pageerror ${e.message.slice(0, 300)}`));
+    await pageTaken.goto(url, { waitUntil: 'networkidle' });
+    await pageTaken.evaluate(() => {
+      window.UI.shattered.mount(document.getElementById('arena'));
+      window.UI.shattered.render(
+        {
+          code: 'E2EB1', gameNo: 1, phase: 'playing', host: 'h1', me: { id: 'h1', name: 'Alice' },
+          players: [{ id: 'h1', name: 'Alice', bot: false }, { id: 'b1', name: 'Lyra (Bot)', bot: true }],
+          shattered: { seed: 'E2E-BOT-LIVE-1', difficulty: 'normal', heroClass: 'warrior', maxDepth: 10, progress: {} },
+        },
+        { act: async () => ({}), quiet: () => {} }
+      );
+    });
+    await pageTaken.getByText("Couldn't join the party: That hero is already taken by another device.").waitFor({ timeout: 90000 }).catch(async (e) => {
+      console.error('[e2e] refused page:', takenLog.join(' | '), await pageTaken.evaluate(() => document.body.innerText.slice(0, 500)));
+      await spdShot(pageTaken, 'seat_refused_missing');
+      throw e;
+    });
+    const covered = await pageTaken.evaluate(() => {
+      const t = document.querySelector('.spd-toast');
+      const r = t.getBoundingClientRect();
+      t.style.pointerEvents = 'auto';
+      return !t.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
+    assert.equal(covered, false, 'the refusal must be on top, not behind the Sanctuary');
+    await spdShot(pageTaken, 'seat_refused');
+    console.log(`[e2e] A refused seat says why (${Math.round((Date.now() - takenAt) / 1000)} s)`);
+    await ctxTaken.close();
     await ctx1.close();
 
     // =========================================================================
