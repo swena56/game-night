@@ -395,6 +395,28 @@ class ShatteredDungeon(Game):
             return
         raise GameError("Unknown Torchworn action.")
 
+    def act_over(self, p, a):
+        """
+        Tapping "play again" on the death screen starts a new run on that device while the room still shows the last
+        result. Follow that run in the player's status, so a living hero isn't shown as fallen. The room's own result
+        (winner, summary, scores) is already recorded and stays as it is.
+        """
+        if p.spectator or p.id not in self.progress:
+            raise GameError("You are watching this run.")
+        if a.get("type") not in ("sync", "finish") or getattr(self, "comp", None):
+            raise GameError("The game isn't running.")
+        status = "playing"
+        if a["type"] == "finish":
+            status = a.get("outcome")
+            if status not in ("victory", "dead"):
+                raise GameError("Invalid run outcome.")
+        st = self.progress[p.id]
+        for k in ("depth", "level", "hp", "maxHp", "gold", "kills", "turns", "score"):
+            if k in a and isinstance(a[k], (int, float)):
+                st[k] = int(a[k])
+        st["status"] = status
+        st["cause"] = str(a.get("cause", ""))[:120] if status == "dead" else ""
+
     def _finish_competitive(self):
         """End the room from the co-op server's verified result, exactly once (a client's word is only a nudge)."""
         if self.match_result is not None or self.room.phase == "over":

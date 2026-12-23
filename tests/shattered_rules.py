@@ -99,7 +99,37 @@ def test_registered_and_flow():
     assert r.phase == "over"
     assert r.game.progress[b.id]["status"] == "victory"
     assert r.game.progress[b.id]["score"] == 4800
+    test_run_after_the_room_is_over()
     print("shattered_rules.py: ALL PASSED")
+
+
+def test_run_after_the_room_is_over():
+    """"Play again" on the death screen starts a run while the room is over: the player must not stay "fallen"."""
+    import server
+    r = server.Room("AGAIN")
+    p = r.add_player("Alice")
+    r.change_settings(p, {"game": "shattered"})
+    r.start(check_unlock=False)
+    r.act(p, {"type": "finish", "outcome": "dead", "depth": 2, "score": 1933, "cause": "Slain by a rat"})
+    assert r.phase == "over"
+    assert "💀" in r.game.meta(p)
+    played, points, history = p.played, p.points, len(r.history)
+
+    r.act(p, {"type": "sync", "depth": 3, "level": 5, "hp": 40, "maxHp": 40, "score": 700})
+    assert r.phase == "over"
+    assert r.game.progress[p.id]["status"] == "playing"
+    assert "💀" not in r.game.meta(p) and "F3" in r.game.meta(p)
+
+    r.act(p, {"type": "finish", "outcome": "victory", "depth": 25, "score": 90000})
+    assert "🏆" in r.game.meta(p)
+    # the later run changes the status only, never the room's recorded result
+    assert (p.played, p.points, len(r.history)) == (played, points, history)
+    for bad in ({"type": "nonsense"}, {"type": "finish", "outcome": "cheated"}):
+        try:
+            r.act(p, bad)
+        except server.GameError:
+            continue
+        raise AssertionError(f"accepted {bad}")
 
 
 def test_competitive_flow():
