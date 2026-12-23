@@ -328,31 +328,55 @@ export interface DeathPose {
   spin: number;
 }
 
-/** Pose at progress p (0..1) of a death. Bodies settle and sink into the floor rather than shrinking to a point. */
+/**
+ * Pose at progress p (0..1) of a death. Bodies have weight: a moment's stagger from the blow, a fall that gathers speed,
+ * a bounce off the floor, a beat lying still, then they settle into the ground rather than shrinking to a point.
+ */
 export function deathPose(style: DeathStyle, p: number, rollSign: number): DeathPose {
   p = clamp01(p);
-  const fall = inOutSine(Math.min(1, p / 0.55));
-  const settle = p > 0.6 ? inOutSine((p - 0.6) / 0.4) : 0;
-  const slide = 0.22 * inOutSine(Math.min(1, p / 0.3));
+  const span = (a: number, b: number) => clamp01((p - a) / (b - a));
+  const bump = (t: number) => Math.sin(Math.PI * t) ** 2; // up and back, at rest at both ends
+  const slide = 0.22 * inOutSine(span(0, 0.3));
+  const settle = inOutSine(span(0.78, 1));
   switch (style) {
-    case 'collapse':
-      return { pitch: 0, roll: 0.15 * rollSign * fall, sink: -0.06 * fall - 0.25 * settle, scaleXZ: 1 + 0.35 * fall, scaleY: 1 - 0.78 * fall, slide: slide * 0.5, spin: 0 };
+    case 'collapse': {
+      // small beasts are knocked off their feet and land on their side; soft ones just spread
+      const fall = span(0.04, 0.4) ** 1.6;
+      const hop = bump(span(0, 0.4));
+      const squash = bump(span(0.38, 0.56));
+      return { pitch: -0.12 * hop, roll: 0.5 * rollSign * fall, sink: 0.1 * hop - 0.06 * fall - 0.25 * settle, scaleXZ: 1 + 0.35 * fall + 0.08 * squash, scaleY: 1 - 0.7 * fall - 0.08 * squash - 0.05 * settle, slide: slide * 0.8, spin: 0.35 * rollSign * fall };
+    }
     case 'crumble': {
-      const drop = inOutSine(Math.min(1, p / 0.4));
-      return { pitch: -0.25 * drop, roll: 0.3 * rollSign * drop, sink: -0.3 * drop - 0.3 * settle, scaleXZ: 1 + 0.12 * drop, scaleY: 1 - 0.55 * drop, slide: slide * 0.3, spin: 0 };
+      // the joints go one after another: a shudder, the knees, then everything
+      const shudder = Math.sin(p * 90) * 0.05 * span(0, 0.06) * (1 - span(0.2, 0.32));
+      const knees = span(0.12, 0.3) ** 2;
+      const rest = span(0.34, 0.56) ** 2;
+      const jolt = bump(span(0.56, 0.68)) * 0.04;
+      return { pitch: -0.1 * knees - 0.25 * rest, roll: shudder + rollSign * (0.08 * knees + 0.26 * rest), sink: -0.12 * knees - 0.18 * rest + jolt - 0.3 * settle, scaleXZ: 1 + 0.16 * rest, scaleY: 1 - 0.14 * knees - 0.44 * rest, slide: slide * 0.3, spin: 0.2 * rollSign * rest };
     }
     case 'dissolve': {
+      // drawn up thin like smoke, turning, before it is gone
       const k = inOutSine(p);
-      return { pitch: -0.2 * k, roll: 0, sink: 0.25 * k, scaleXZ: 1 - 0.85 * k, scaleY: 1 - 0.6 * k, slide: slide * 0.6, spin: 1.6 * k };
+      const stretch = bump(span(0, 0.7));
+      return { pitch: -0.2 * k, roll: 0.06 * rollSign * stretch, sink: 0.3 * k, scaleXZ: 1 - 0.9 * k, scaleY: 1 + 0.28 * stretch - 0.55 * k * k, slide: slide * 0.6, spin: 2.2 * k * k };
     }
-    default:
-      return { pitch: -(Math.PI / 2) * fall, roll: 0.25 * rollSign * fall, sink: -0.12 * fall - 0.32 * settle, scaleXZ: 1, scaleY: 1, slide, spin: 0 };
+    default: {
+      const stagger = bump(span(0, 0.24));
+      const fall = span(0.14, 0.5) ** 2.2;
+      const bounce = bump(span(0.5, 0.64));
+      return { pitch: -0.16 * stagger - (Math.PI / 2) * fall + 0.13 * bounce, roll: rollSign * (0.05 * stagger + 0.25 * fall), sink: -0.03 * stagger - 0.1 * fall - 0.34 * settle, scaleXZ: 1, scaleY: 1, slide, spin: 0.25 * rollSign * fall };
+    }
   }
 }
 
-/** Seconds a death takes (bosses linger). */
+/** Progress at which the body meets the floor, for the dust and the thud. */
+export function deathLanding(style: DeathStyle): number {
+  return style === 'collapse' ? 0.4 : style === 'crumble' ? 0.56 : 0.5;
+}
+
+/** Seconds a death takes (bosses linger). Nothing waits on it: the tile is free at once. */
 export function deathDuration(style: DeathStyle, boss: boolean): number {
-  const base = style === 'dissolve' ? 0.8 : style === 'crumble' ? 0.7 : style === 'collapse' ? 0.6 : 0.85;
+  const base = style === 'dissolve' ? 0.9 : style === 'crumble' ? 1.05 : style === 'collapse' ? 0.85 : 1.15;
   return boss ? base * 1.5 : base;
 }
 

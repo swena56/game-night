@@ -79,6 +79,7 @@ import {
   attackPose,
   bodyMaterial,
   deathDuration,
+  deathLanding,
   deathPose,
   deathProfile,
   deathStyle,
@@ -7161,7 +7162,7 @@ export class DungeonRenderer {
         da.root.position.set(da.startX + Math.sin(yaw) * pose.slide, 0, da.startZ + Math.cos(yaw) * pose.slide);
       }
       da.root.visible = visibleEffectTile(this.engine.getFloor(), Math.round(da.root.position.x), Math.round(da.root.position.z));
-      if (da.root.visible && da.dust && !da.settled && p > 0.5) {
+      if (da.root.visible && da.dust && !da.settled && p > deathLanding(da.style ?? 'topple')) {
         da.settled = true;
         this.dustPuff(da.root.position.x + Math.sin(yaw) * 0.3, da.root.position.z + Math.cos(yaw) * 0.3, 5);
       }
