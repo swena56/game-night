@@ -88,6 +88,7 @@ export const FOE_MOVES: Record<Exclude<EnemyKind, 'mire_sovereign' | 'razor_phan
   necromancer: { name: 'Bone Revival', icon: '💀', text: 'Raises slain skeletons back from intact bone piles.', counter: 'Smash bone piles underfoot or burn them with fire.', scripted: false },
   // --- Anywhere
   mimic: { name: 'Disguise', icon: '📦', text: 'Waits as a treasure chest.', counter: 'Treasure floors hide more of them.', scripted: false },
+  hollow: { name: 'Drawn to the Dark', icon: '🌑', text: 'Follows a frayed mind through the dark, then hunts it.', counter: 'Any real light: torch, fire, lava or a candle. Three turns of it and it is gone.', scripted: true, shape: 'adjacent' },
   arcane_ward: { name: 'Ward', icon: '🔷', text: 'A conjured ally that guards you.', counter: '', scripted: false },
 };
 

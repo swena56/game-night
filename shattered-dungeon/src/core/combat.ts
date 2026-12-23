@@ -334,6 +334,9 @@ export function resolveHeroAttack(
   }
   // Phase 2: a blow out of the dark (doused torch) lands harder
   if (opts.surprise && effectiveStance(hero) === 'doused') raw = Math.round(raw * (has(hero, 'rogue_from_dark') ? 1.5 : DARK_SURPRISE_MULT));
+  // Gloam Ring: with your own flame out, every blow is heavier (PvE only)
+  const gloam = hero.equipment.ring;
+  if (gloam?.templateId === 'ring_gloam' && !opts.pvp && !opts.noGraze && effectiveStance(hero) === 'doused') raw = Math.round(raw * (1.15 + 0.05 * gloam.level));
   // Phase 3 path talents
   if (opts.thrownItem && has(hero, 'rogue_flick')) raw += 3;
   const enemyBurning = hasStatus(enemy.statuses, 'burning');

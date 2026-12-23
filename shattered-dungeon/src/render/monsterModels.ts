@@ -1165,6 +1165,28 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new SmoothSphere(0.045, 10, 8), flame, [0.24, 0.98, 0.16]));
   },
 
+  hollow({ body: b }) {
+    // The Hollow: a tall cowl with nobody in it. No legs, no face: two pale points where a face would be, arms too long,
+    // and a hem that comes apart into smoke
+    const cloth = std('hollow_cloth', 0x15131f, 0.96, 0, { side: THREE.DoubleSide });
+    const inner = std('hollow_inner', 0x050409, 1);
+    const wisp = std('hollow_wisp', 0x1b1828, 1, 0, { transparent: true, opacity: 0.6, depthWrite: false });
+    const eye = glow(0xc7d2fe, 1.7);
+    b.add(part(lathe([[0.2, 0.16], [0.17, 0.32], [0.14, 0.52], [0.17, 0.72], [0.12, 0.84], [0.07, 0.88]], 22), cloth));
+    b.add(part(new SmoothSphere(0.13, 18, 14), cloth, [0, 0.95, -0.02], [0.2, 0, 0], [0.95, 1.2, 1]));
+    b.add(part(new SmoothSphere(0.1, 16, 12), inner, [0, 0.93, 0.055], undefined, [0.85, 1.1, 0.75]));
+    eyes(b, eye, 0.945, 0.128, 0.032, 0.011);
+    mirror((s) => {
+      b.add(limb(cloth, [s * 0.15, 0.74, 0], [s * 0.23, 0.46, 0.08], 0.05, 0.034));
+      b.add(limb(cloth, [s * 0.23, 0.46, 0.08], [s * 0.2, 0.2, 0.19], 0.03, 0.014));
+      for (let i = -1; i < 2; i++) b.add(limb(inner, [s * 0.2, 0.2, 0.19], [s * 0.2 + i * 0.03, 0.08, 0.23], 0.009, 0.004));
+    });
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      b.add(part(new SmoothCone(0.06, 0.26, 8), wisp, [Math.cos(a) * 0.15, 0.11, Math.sin(a) * 0.15], [Math.PI + Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35]));
+    }
+  },
+
   arcane_ward({ body: b, main, accent }) {
     // Arcane Ward: a faceted crystal held in a tilted rune ring on a hex plinth, with three shards orbiting
     const core = glow(0xffffff, 1.0);

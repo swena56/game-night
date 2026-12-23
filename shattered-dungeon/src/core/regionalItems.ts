@@ -71,6 +71,12 @@ export const FOUND_ITEMS: readonly FoundItemDef[] = [
   { id: 'lampblack_salt', name: 'Lampblack Salt', category: 'misc', region: 'prison', color: '#fdba74', value: 45,
     description: 'Burns spare magic for light: turns up to 3 charges from your wands into torch oil, 75 oil for each. The wand with the most charges pays first.',
     use: 'A lamplighter\'s trick, for nights when the oil cart did not come.', place: 'Merchants of oil, wands and curiosities', readings: {} },
+  { id: 'vigil_candle', name: 'Vigil Candle', category: 'misc', region: 'sewers', color: '#fde8b8', value: 35,
+    description: 'Set it down where you stand: for 40 turns it burns small and steady, needs no oil, and calms the mind of anyone beside it. The Hollow will not come near. It cannot be picked up again.',
+    use: 'The Wick left one at every turning, for whoever came after with a dead lamp.', place: 'Any floor; merchants of oil and oddities', readings: {} },
+  { id: 'wick_cordial', name: "Wick-Keeper's Cordial", category: 'misc', region: 'prison', color: '#e0a458', value: 50,
+    description: 'Restores 35 sanity, and for 25 turns the dark weighs on you a quarter as much.',
+    use: 'Night-watch issue: one mouthful at the lamp, one at the end of the round.', place: 'Floor 3 and below; merchants of oil and oddities', readings: {} },
   // ---- campfire recipes (#2687): one from each region's kitchen or shelter; all can be cooked at a pot -------------
   { id: 'food_cistern_broth', name: 'Cistern Broth', category: 'food', region: 'sewers', color: '#4d7c5f', value: 30,
     description: "Watchman Corin's recipe. Mends some health and stops poison.", use: '"Boil it until it stops moving."', place: "The watchman's pot", readings: {} },
@@ -94,7 +100,7 @@ export function classReading(templateId: string, heroClass: HeroClass): string |
   return FOUND_ITEM_BY_ID.get(templateId)?.readings[heroClass];
 }
 
-const STACKS: ReadonlySet<string> = new Set(['surveyors_chalk', 'coin_misstrike', 'glassroot_shard', 'glassroot_lamp', 'stillglass_ward', 'lampblack_salt']);
+const STACKS: ReadonlySet<string> = new Set(['surveyors_chalk', 'coin_misstrike', 'glassroot_shard', 'glassroot_lamp', 'stillglass_ward', 'lampblack_salt', 'vigil_candle', 'wick_cordial']);
 
 export const FOUND_ITEM_TEMPLATES = Object.fromEntries(
   FOUND_ITEMS.map((d) => [d.id, {

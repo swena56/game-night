@@ -1,3 +1,4 @@
+import { visibleMarks } from '../core/spectral';
 import { bowDraw, poseBowString } from './bowString';
 import { AttackSequence } from './attackSequence';
 import { computeHitStopSec, planAttackPresentation, projectilePresentationDuration } from './combatPresentation';
@@ -17,7 +18,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { bresenhamLine, isOpaque, isPassable, shadowcastTiles } from '../core/fov';
-import { bakeVisibleTorches, releaseHiddenTorchLights, torchHeat, torchLightKey } from './torchLighting';
+import { bakeVisibleTorches, releaseHiddenTorchLights, standingFires, torchHeat, torchLightKey } from './torchLighting';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
@@ -121,6 +122,9 @@ import {
   createSteamCloudMesh,
   createOilSlickMesh,
   createFlareMesh,
+  createVigilCandleMesh,
+  createSpectralMarkMesh,
+  figmentTexture,
   createPressurePlateMesh,
   createPushBlockMesh,
   createPylonMesh,
@@ -197,7 +201,7 @@ interface TransientFx {
   mesh: THREE.Object3D;
   age: number;
   life: number;
-  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers';
+  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers' | 'figment';
   /** rune: turns per second (negative = the other way) */
   spin?: number;
   /** rune / glow: peak opacity, and scale at start and end */
@@ -957,6 +961,25 @@ export class DungeonRenderer {
       this.shakeTime = 0;
       this.hitStopTime = 0;
     }
+  }
+
+  /** What a frayed mind sees, and whether the hero's flame holds still. Looks only: the rules never read these. */
+  private mindEffects: 'full' | 'reduced' | 'off' = 'full';
+  private steadyFlame = false;
+  public setMindEffects(level: 'full' | 'reduced' | 'off', steadyFlame: boolean): void {
+    this.mindEffects = level;
+    this.steadyFlame = steadyFlame;
+  }
+
+  /** A shape at the edge of sight: a soft-edged standing shadow that thickens, holds and thins away. */
+  private spawnFigment(x: number, y: number, cue: 'silhouette' | 'shadow', tier: number): void {
+    const mat = new THREE.MeshBasicMaterial({ map: figmentTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const fig = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.5), mat);
+    fig.position.set(x, 0.76, y);
+    fig.rotation.y = this.camYaw;
+    this.fxGroup.add(fig);
+    const strength = this.mindEffects === 'reduced' ? 0.55 : 1;
+    this.transientFx.push({ mesh: fig, age: 0, life: cue === 'shadow' ? 1.1 : 1.9, kind: 'figment', peak: (0.5 + tier * 0.08) * strength, spin: cue === 'shadow' ? (x % 2 ? 0.9 : -0.9) : 0 });
   }
 
   public setCombatFeedback(shake: boolean, hitStop: boolean, particles: boolean, flashes: boolean, intensity: number): void {
@@ -2507,17 +2530,29 @@ export class DungeonRenderer {
         this.spawnBurst(ev.x, 0.7, ev.y, 0xfde68a, 26);
         this.triggerImpact(0.8, 0.08);
         break;
-      case 'shadow_glimpse': {
-        if (this.reduceMotion) break;
-        const silhouetteGeo = new THREE.CapsuleGeometry(0.18, 0.72, 4, 8);
-        const silhouetteMat = new THREE.MeshBasicMaterial({ color: 0x09090f, transparent: true, opacity: 0.65, depthWrite: false });
-        const fig = new THREE.Mesh(silhouetteGeo, silhouetteMat);
-        fig.position.set(ev.x, 0.58, ev.y);
-        fig.userData.effectPoint = [ev.x, ev.y];
-        this.fxGroup.add(fig);
-        this.transientFx.push({ mesh: fig, age: 0, life: 0.85, kind: 'ring' });
+      case 'psyche': {
+        // what a frayed mind sees (core/psyche.ts): only for the hero whose mind it is, only as much as the player
+        // has asked for, and never anything with a health bar, a name or a tile of its own
+        if (this.mindEffects === 'off' || ev.heroId !== this.engine.state.hero.id) break;
+        if (ev.cue !== 'silhouette' && ev.cue !== 'shadow') break;
+        if (this.mindEffects === 'reduced' && ev.cue === 'shadow') break;
+        this.spawnFigment(ev.x, ev.y, ev.cue, ev.tier);
         break;
       }
+      case 'hollow_stir': {
+        const n = this.reduceMotion ? 6 : ev.phase === 'hunt' ? 22 : 16;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          this.pool.emit(ev.x + Math.cos(a) * 0.2, 0.2 + Math.random() * 0.8, ev.y + Math.sin(a) * 0.2,
+            Math.cos(a) * 0.3, 0.35 + Math.random() * 0.4, Math.sin(a) * 0.3, i % 5 === 0 ? 0xc7d2fe : 0x1b1828, 0.16, 1.3, -0.1,
+            { shape: 'soft', sizeCurve: 'expand', turbulence: 0.3, opacity: 0.55 });
+        }
+        break;
+      }
+      case 'spectral_read':
+        this.spawnShockwaveRing(ev.x, ev.y, 0xb8b4ff, 0.8);
+        this.spawnBurst(ev.x, 0.3, ev.y, 0xb8b4ff, 18);
+        break;
       case 'region_enter': {
         if (!this.reduceMotion) {
           this.regionSweepTimer = 1.4;
@@ -4131,10 +4166,13 @@ export class DungeonRenderer {
    */
   private rebakeTorchLight(floor: DungeonFloor): void {
     observeVisualTopology(floor, this.visualTopology);
-    const key = torchLightKey(floor, this.torchLights, this.visualTopology);
+    // every steady flame lights the ground round it, not only the wall torches: the dungeon keeps its own light when the
+    // hero's goes out (point lights outside the torch pool are masked off, so this is the only light these give)
+    const sources = [...this.torchLights, ...standingFires(floor)];
+    const key = torchLightKey(floor, sources, this.visualTopology);
     if (key === this.lightKey && this.torchBake.length === floor.tiles.length) return;
     this.lightKey = key;
-    const bake = bakeVisibleTorches(floor, this.torchLights, 5.5, this.visualTopology);
+    const bake = bakeVisibleTorches(floor, sources, 5.5, this.visualTopology);
     for (let i = 0; i < this.torchLights.length; i++) this.torchLights[i].lit = bake.visibleTiles[i];
     this.torchBake = bake.strength;
   }
@@ -4764,6 +4802,14 @@ export class DungeonRenderer {
       glow.push({ x: gx, y: 1.08, z: gz, c: torchCoreCol, size: 1.5, flick: 1 });
       glow.push({ x: gx, y: 1.0, z: gz, c: torchBloomCol, size: 3.4, flick: 0.65 });
     }
+    // a tossed flare or a Vigil Candle: a bright heart and a wide warm pool on the ground
+    for (const f of floor.flares ?? []) {
+      if (f.turns <= 0 || !floor.tiles[f.y * floor.width + f.x]?.visible) continue;
+      const k = f.turns <= (f.candle ? 8 : 2) ? 0.55 : 1;
+      const col = new THREE.Color(f.candle ? 0xffb45e : 0xff8f3a);
+      glow.push({ x: f.x, y: f.candle ? 0.5 : 0.42, z: f.y, c: col.clone().multiplyScalar(0.6 * k), size: 1.1, flick: 0.6 });
+      glow.push({ x: f.x, y: 1, z: f.y, c: col.multiplyScalar(0.26 * k), size: 3.4, flick: 0.3 });
+    }
     for (const rit of floor.rituals ?? []) {
       if (rit.done) continue;
       const cell = floor.tiles[rit.y * floor.width + rit.x];
@@ -4989,6 +5035,7 @@ export class DungeonRenderer {
     }
     const heroPos = this.engine.state.hero;
     const chasmRims: { x: number; y: number }[] = [];
+    const gloamMarks = visibleMarks(floor, heroPos);
     const knownType = (x: number, y: number): number =>
       x < 0 || y < 0 || x >= floor.width || y >= floor.height ? -1 : (this.visualTileTypes[y * floor.width + x] || 0) - 1;
 
@@ -5500,9 +5547,18 @@ export class DungeonRenderer {
         }
         const flare = floor.flares?.find((f) => f.x === x && f.y === y && f.turns > 0);
         if (cell.visible && flare) {
-          this.placeProp(`flare:${at}`, `${flare.turns}`, () => {
-            const mesh = createFlareMesh(x * 17 + y, flare.turns);
+          this.placeProp(`flare:${at}`, flare.candle ? `candle${flare.turns <= 8 ? ':low' : ''}` : `${flare.turns}`, () => {
+            const mesh = flare.candle ? createVigilCandleMesh(flare.turns <= 8) : createFlareMesh(x * 17 + y, flare.turns);
             mesh.position.set(x, 0, y);
+            return mesh;
+          });
+        }
+        // what only the dark shows (core/spectral.ts)
+        const gloamMark = gloamMarks.find((m) => m.x === x && m.y === y);
+        if (gloamMark) {
+          this.placeProp(`gloam:${at}`, gloamMark.kind, () => {
+            const mesh = createSpectralMarkMesh(gloamMark.kind);
+            mesh.position.set(x, 0.03, y);
             return mesh;
           });
         }
@@ -7355,7 +7411,7 @@ export class DungeonRenderer {
     const h = this.engine.state.hero;
     const tf = torchFrame(this.torchState, {
       heroId: h.id, stance: effectiveStance(h), guttering: isGuttering(h), fuel: torchFuel(h), dimAt: TORCH_DIM,
-      dt: rawDt, time: this.elapsed, reducedMotion: this.reduceMotion,
+      dt: rawDt, time: this.elapsed, reducedMotion: this.reduceMotion || this.steadyFlame,
     });
     this.torchGlow = tf.glow;
     const heroFlicker = tf.flicker;
@@ -7370,11 +7426,13 @@ export class DungeonRenderer {
     // turns into a faint cool fill so the ground at your feet, foes beside you and what you can pick up stay readable
     this.bounceLight.position.set(hPos.x, 0.22, hPos.z);
     this.bounceLight.color.copy(DungeonRenderer.BOUNCE_WARM).lerp(DungeonRenderer.BOUNCE_COOL, dark);
-    this.bounceLight.intensity = Math.max((1.15 + heroFlicker * 0.12) * (0.35 + 0.65 * this.torchGlow) * tf.sputter, 0.95 * dark);
+    this.bounceLight.intensity = Math.max((1.15 + heroFlicker * 0.12) * (0.35 + 0.65 * this.torchGlow) * tf.sputter, 0.62 * dark);
     // cool ambient once the flame is gone: the dark reads as blue night, not as black, unlit geometry
     this.hemiLight.color.copy(this.hemiBase.sky).lerp(DungeonRenderer.DARK_SKY, dark * 0.65);
     this.hemiLight.groundColor.copy(this.hemiBase.ground).lerp(DungeonRenderer.DARK_GROUND, dark * 0.5);
-    this.hemiLight.intensity = this.hemiBase.intensity * (1 + 0.35 * dark);
+    // The dungeon's own ambient never moves with the torch: going out takes away the torch's light and nothing else.
+    // (It used to rise by a third in the dark, which handed most of the lost light straight back.)
+    this.hemiLight.intensity = this.hemiBase.intensity;
     if (this.vision) stepVisionField(this.vision, rawDt, tf.visionFade);
     // embers drift down from a starving flame; smoke curls off a dead wick
     if (!this.reduceMotion && this.heroVisual.root.visible) {
@@ -7797,7 +7855,16 @@ export class DungeonRenderer {
         this.transientFx.splice(i, 1);
       } else {
         const prog = fx.age / fx.life;
-        if (fx.kind === 'ring') {
+        if (fx.kind === 'figment') {
+          // thickens slowly, stands, thins away; it never pops in or flashes
+          const m = fx.mesh as THREE.Mesh;
+          (m.material as THREE.MeshBasicMaterial).opacity = (fx.peak ?? 0.5) * Math.min(1, prog / 0.3) * Math.min(1, (1 - prog) / 0.45);
+          m.rotation.y = this.camYaw;
+          if (!this.reduceMotion && fx.spin) {
+            m.position.x += Math.cos(this.camYaw) * fx.spin * rawDt;
+            m.position.z -= Math.sin(this.camYaw) * fx.spin * rawDt;
+          }
+        } else if (fx.kind === 'ring') {
           fx.mesh.scale.setScalar(1 + prog * 3.8);
           ((fx.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - prog);
         } else if (fx.kind === 'pillar') {

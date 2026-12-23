@@ -10,6 +10,7 @@ import type { SeededRNG } from '../rng';
 import { applyStatus, removeStatus } from '../status';
 import type { Hero, Item } from '../types';
 import type { Log } from './items';
+import { mealComfort } from './darkness';
 
 /** Pour a flask of lamp oil into the torch (gameplay depth phase 2). Thin Oil (`thin` < 1) waters it down. */
 export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
@@ -36,6 +37,7 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   events.emit({ type: 'gesture', actorId: hero.id, kind: 'eat', x: hero.x, y: hero.y, color: item.color });
   // Hunger: every food fills you (On a Diet halves it), even when Grave Salt stops it healing
   const filled = feed(hero, foodFill(item.templateId, dietMultiplier));
+  mealComfort(hero, log);
   const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
   dietMultiplier *= ft.healMult * relicHealMult(hero) * artifactHealMult(hero);
   // round 2: Grave Salt — food fills you but heals nothing

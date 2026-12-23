@@ -5,6 +5,7 @@ import type { EventBus } from '../events';
 import { bresenhamLine, chebyshev, getTile, isPassable } from '../fov';
 import { CHALK_TURNS, LAMP_TURNS, SALT_CHARGES, SALT_OIL, WARD_TURNS } from '../regionalItems';
 import { placeFlare } from './delve';
+import { restoreSanity, SANITY, sanityOf } from '../sanity';
 import { applyStatus, hasStatus, removeStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
 
@@ -39,6 +40,26 @@ export function useChargedArtifact(floor: DungeonFloor, hero: Hero, item: Item, 
     spendOne(hero, item);
     const seen = revealed ? ` It shows ${revealed} hidden thing${revealed === 1 ? '' : 's'}!` : '';
     log(chalk ? `✏️ You chalk a glowing mark on the floor.${seen}` : `💡 The Glassroot Lamp burns white at your feet.${seen}`, 'positive');
+    return 'used';
+  }
+  if (tpl === 'vigil_candle') {
+    const { revealed } = placeFlare(floor, hero.x, hero.y, SANITY.candleTurns, events);
+    const candle = floor.flares?.find((f) => f.x === hero.x && f.y === hero.y);
+    if (candle) candle.candle = true;
+    spendOne(hero, item);
+    log(`🕯️ You set a Vigil Candle down and it takes at once. For ${SANITY.candleTurns} turns nothing hollow will come near it.${revealed ? ` It shows ${revealed} hidden thing${revealed === 1 ? '' : 's'}!` : ''}`, 'positive');
+    return 'used';
+  }
+  if (tpl === 'wick_cordial') {
+    if (sanityOf(hero) >= SANITY.max && (hero.sanityWard ?? 0) > 0) {
+      log('Your mind is as steady as the cordial can make it.', 'info');
+      return 'empty';
+    }
+    const got = Math.round(restoreSanity(hero, SANITY.cordialRestore));
+    hero.sanityWard = Math.max(hero.sanityWard ?? 0, SANITY.cordialWard);
+    events.emit({ type: 'gesture', actorId: hero.id, kind: 'drink', x: hero.x, y: hero.y, color: item.color });
+    spendOne(hero, item);
+    log(`🫗 The cordial tastes of smoke and honey. Your thoughts line up again${got > 0 ? ` (+${got} sanity)` : ''}, and for ${SANITY.cordialWard} turns the dark weighs a quarter as much.`, 'positive');
     return 'used';
   }
   if (tpl === 'stillglass_ward') {

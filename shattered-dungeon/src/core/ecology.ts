@@ -86,6 +86,7 @@ export const ENEMY_NICHES: Record<Regular, readonly Niche[]> = {
   necromancer: ['caster', 'support'],
   // Special
   mimic: ['ambusher'],
+  hollow: ['ambusher'],
 };
 
 /** The niches a region's spawn tables cover across all five of its floors. */
@@ -125,7 +126,7 @@ export const ENEMY_FACTIONS: Record<EnemyKind, Faction> = {
   brute: 'garrison', monk_enemy: 'garrison', shade_duelist: 'garrison',
   // Bosses & specials (do not infight)
   mire_sovereign: 'boss', razor_phantom: 'boss', ironclad_colossus: 'boss',
-  sovereign_auric: 'boss', vaelor: 'boss', mimic: 'boss', arcane_ward: 'boss',
+  sovereign_auric: 'boss', vaelor: 'boss', mimic: 'boss', arcane_ward: 'boss', hollow: 'boss',
 };
 
 const RIVAL_PAIRS = new Set<string>([

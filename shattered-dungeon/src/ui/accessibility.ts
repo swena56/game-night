@@ -1,3 +1,4 @@
+import { SANITY } from '../core/sanity';
 import { TileType, type GameState, type Item, type SimEvent } from '../core/types';
 
 export interface InspectedEntry {
@@ -156,6 +157,13 @@ export function describeSoundCaption(
         };
       }
       return null;
+    case 'hollow_stir':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: ev.phase === 'hunt' ? 'The Hollow comes for you' : ev.phase === 'stalk' ? 'The Hollow draws near' : 'The Hollow lets go',
+        priority: ev.phase === 'fade' ? 'normal' : 'high',
+      };
     case 'boss_telegraph':
       return {
         id: captionSeq++,
@@ -270,7 +278,7 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'hunger',
     category: 'Survival',
     title: 'Your Torch, Hunger & Healing',
-    body: 'Your torch burns oil every turn: Bright (see far, seen far), Low (half the oil, shorter sight) or Doused (no oil, sight 2, foes must come close to notice you, surprise blows hit harder). Tap the torch chip or press T to switch. Pour lamp oil or bump a cold wall sconce to refuel. When it gutters out you fight worse and your wounds stop mending, but the dark itself never hurts you. Hunger grows more slowly and never kills: Hungry stops your wounds mending on their own, Starving makes your blows softer, your charges slower and slowly drains your health down to 1 HP. Food fills you and heals. Resting doused slows hunger; a guttered torch speeds it. Short on oil? Any food can be rendered into oil from your bag instead of eaten.',
+    body: 'Your torch burns oil every turn: Bright (see far, seen far), Low (half the oil, shorter sight) or Doused (no oil, sight 2, foes must come close to notice you, surprise blows hit harder). Tap the torch chip or press T to switch. Pour lamp oil or bump a cold wall sconce to refuel. When it gutters out you fight worse and your wounds stop mending, and the dark wears on your sanity (see Darkness, Sanity & The Hollow). Your last warning comes about 25 turns before the flame dies. Hunger grows more slowly and never kills: Hungry stops your wounds mending on their own, Starving makes your blows softer, your charges slower and slowly drains your health down to 1 HP. Food fills you and heals. Resting doused slows hunger; a guttered torch speeds it. Short on oil? Any food can be rendered into oil from your bag instead of eaten.',
     keywords: ['torch', 'oil', 'light', 'dark', 'hunger', 'food', 'ration', 'heal', 'potion', 'hp'],
   },
   {
@@ -284,8 +292,22 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'dark',
     category: 'Exploration',
     title: 'Sounds in the Dark & Stalkers',
-    body: 'Now and then you hear a foe you cannot see: the log names the sound and its direction. Every sound is a real, awake foe; sleeping ones make none. The weaker your flame, the more you hear. Hounds, gilded ghouls and shade fencers stalk: they hang back from a strong hero with a bright torch and pounce when the flame is low, you are hurt, or another foe is on you. Frightened foes run to wake their packmates, or into the dark.',
+    body: 'Now and then you hear a foe you cannot see: the log names the sound and its direction. Every foe the log names is real and awake; sleeping ones make none. (Below 80 sanity you may also hear whispers and steps that are not there: those never name a foe, and Settings can turn them off.) The weaker your flame, the more you hear. Hounds, gilded ghouls and shade fencers stalk: they hang back from a strong hero with a bright torch and pounce when the flame is low, you are hurt, or another foe is on you. Frightened foes run to wake their packmates, or into the dark.',
     keywords: ['sound', 'hear', 'dark', 'stalk', 'stalker', 'flee', 'omen', 'torch'],
+  },
+  {
+    id: 'sanity',
+    category: 'Survival',
+    title: 'Darkness, Sanity & The Hollow',
+    body: `Sanity runs from 0 to 100 and only moves when a turn passes. After ${SANITY.grace} turns of darkness it starts to fall: about 2 a turn in full dark, less in dim or cold light, less on the first floors, more in the deepest. A healthy torch mends it, a campfire, shop or sanctuary mends it faster, and wall fires, braziers and lava hold it still. Comfort you do not pay for in oil or wax runs out: ${SANITY.solacePerFloor} a floor. Crystals and fungus light the way but comfort nobody. Low sanity costs no health and weakens nothing: it draws The Hollow. It warns, then watches, then (from the Gaol down) follows, and below 40 sanity it hunts. Real light holds it off and undoes it in three turns. It is slower than you, and beating it earns nothing. A Vigil Candle makes a safe light anywhere for ${SANITY.candleTurns} turns, a Wick-Keeper's Cordial gives back ${SANITY.cordialRestore}, and any meal gives ${SANITY.mealRestore}.`,
+    keywords: ['sanity', 'mind', 'dark', 'darkness', 'hollow', 'light', 'torch', 'candle', 'cordial', 'uneasy', 'terrified', 'whisper'],
+  },
+  {
+    id: 'gloam',
+    category: 'Exploration',
+    title: 'What the Dark Is Good For',
+    body: 'With your torch doused most foes must come close to notice you, and blows from hiding land harder. Some floors also carry a pale mark that only shows with your flame out and no fire near you: step on it to see the floor\'s secrets, open a hidden cache, or go veiled for a while. A Gloam Ring, found only that way, halves what the dark costs you and makes you hit harder in it.',
+    keywords: ['doused', 'dark', 'mark', 'spectral', 'gloam', 'stealth', 'secret', 'hidden', 'cache'],
   },
   {
     id: 'coop',

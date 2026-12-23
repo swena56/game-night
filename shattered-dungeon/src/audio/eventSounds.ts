@@ -183,6 +183,16 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       // an unseen foe heard in the dark: its voice, soft and from its side of the screen
       aud.playCreature(ev.kind, c.pan(ev.x, ev.y), 0, 0.45);
       return;
+    case 'psyche':
+      // only the hero whose mind it is hears it
+      if (ev.heroId === c.heroId) aud.playPsyche(ev.cue, c.pan(ev.x, ev.y), ev.tier, c.heroPos ? c.footSurface(c.heroPos.x, c.heroPos.y) : 'stone');
+      return;
+    case 'hollow_stir':
+      aud.playHollow(ev.phase, c.pan(ev.x, ev.y));
+      return;
+    case 'spectral_read':
+      aud.playSearch(1);
+      return;
     case 'lightning_arc': {
       const p = ev.points[ev.points.length - 1];
       aud.playLightning(p ? c.pan(p.x, p.y) : 0);

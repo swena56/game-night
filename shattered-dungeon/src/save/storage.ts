@@ -347,6 +347,14 @@ export interface UserPreferences {
   intentPips?: boolean;
   /** Read important log lines (danger, boss, finds) to screen readers through a polite live region. */
   announceLog?: boolean;
+  /** Dynamic darkness: how much of a frayed mind is shown (shapes, screen edge). Looks only; the rules are the same. */
+  mindEffects?: 'full' | 'reduced' | 'off';
+  /** The soft blur and drained colour at the screen's edge at low sanity. */
+  mindDistortion?: boolean;
+  /** Hold the hero's flame steady: no flicker, no sputter. */
+  steadyFlame?: boolean;
+  /** Whispers, footsteps and breathing that aren't there; 0 turns them off. */
+  unsettlingVolume?: number;
   /** Experienced-player toggle (unlocked after completing the dungeon): show Floor X/25 & region counts. */
   showConventionalDepth?: boolean;
 }
@@ -380,6 +388,10 @@ export const DEFAULT_PREFS: UserPreferences = {
   shapeCues: false,
   announceLog: true,
   showConventionalDepth: false,
+  mindEffects: 'full',
+  mindDistortion: true,
+  steadyFlame: false,
+  unsettlingVolume: 0.7,
 };
 
 export function loadPrefs(): UserPreferences {

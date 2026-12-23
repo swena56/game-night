@@ -1506,7 +1506,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const barY = enemy.isBoss ? 1.45 : Math.min(1.05, Math.max(0.55, (Number.isFinite(bodyTop) ? bodyTop : 1) + 0.18));
   root.userData.overheadY = barY;
   // Gait for the walk animation in scene.ts: floating things bob, everything else waddles
-  const HOVERING = new Set<string>(['spark_automaton', 'arcane_ward', 'burning_fist', 'evil_eye', 'vaelor', 'swarm', 'bat', 'shard_caller']);
+  const HOVERING = new Set<string>(['spark_automaton', 'arcane_ward', 'burning_fist', 'evil_eye', 'vaelor', 'swarm', 'bat', 'shard_caller', 'hollow']);
   root.userData.gait = HOVERING.has(enemy.kind) ? 'hover' : 'waddle';
 
   // Overhead HP bar (shown when injured or boss)
@@ -1987,12 +1987,65 @@ export function createFlareMesh(seed = 0, turns = 8): THREE.Group {
   ember.position.set(0.08, 0.14, 0);
   g.add(ember);
 
-  const glow = new THREE.PointLight(0xfb923c, Math.min(2.2, 0.8 + turns * 0.18), 5.5, 1.5);
-  glow.position.set(0, 0.45, 0);
-  g.add(glow);
   return g;
 }
 
+
+/** A Vigil Candle set on the floor: a squat stub in a tin dish, one small flame, a close warm light. */
+export function createVigilCandleMesh(low = false): THREE.Group {
+  const g = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.y = y;
+    g.add(m);
+    return m;
+  };
+  const h = low ? 0.1 : 0.22;
+  add(new THREE.CylinderGeometry(0.13, 0.1, 0.03, 18), new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.45, metalness: 0.7 }), 0.02);
+  add(new THREE.CylinderGeometry(0.055, 0.068, h, 14), new THREE.MeshStandardMaterial({ color: 0xf3e6c4, roughness: 0.6, emissive: 0x6b4a1c, emissiveIntensity: 0.35 }), 0.03 + h / 2);
+  add(new THREE.ConeGeometry(0.026, 0.1, 10), new THREE.MeshBasicMaterial({ color: 0xffd98a }), h + 0.1);
+  return g;
+}
+
+/** A mark only the dark shows: pale line-work lying on the floor. Each kind has its own shape, not only a colour. */
+export function createSpectralMarkMesh(kind: 'way' | 'cache' | 'veil'): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xb8b4ff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const flat = (geo: THREE.BufferGeometry, x = 0, z = 0, rot = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.set(-Math.PI / 2, 0, rot);
+    m.position.set(x, 0, z);
+    g.add(m);
+  };
+  flat(new THREE.RingGeometry(0.36, 0.385, 40));
+  if (kind === 'way') for (let i = 0; i < 4; i++) flat(new THREE.CircleGeometry(0.1, 3), Math.cos((i * Math.PI) / 2) * 0.2, Math.sin((i * Math.PI) / 2) * 0.2, (-i * Math.PI) / 2);
+  else if (kind === 'cache') flat(new THREE.RingGeometry(0.16, 0.2, 4), 0, 0, Math.PI / 4);
+  else flat(new THREE.RingGeometry(0.17, 0.24, 24, 1, 0.5, Math.PI * 1.25));
+  return g;
+}
+
+let figmentTex: THREE.Texture | null = null;
+/** The soft standing shadow used for what a frayed mind sees. Drawn once and shared, so it is marked to be kept. */
+export function figmentTexture(): THREE.Texture {
+  if (figmentTex) return figmentTex;
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const u = (i / size - 0.5) * 2, v = j / size; // v 0 at the feet
+    const head = Math.hypot(u / 0.2, (v - 0.83) / 0.1);
+    const half = v < 0.72 ? 0.2 + 0.16 * Math.sin(Math.min(1, v / 0.72) * Math.PI * 0.85) : 0.1;
+    const body = Math.max(Math.abs(u) / half, v > 0.72 ? 1 + (v - 0.72) * 14 : 0);
+    const d = Math.min(head, body);
+    const a = Math.max(0, Math.min(1, (1.35 - d) / 0.6)) * Math.min(1, v / 0.22);
+    data.set([7, 6, 13, Math.round(255 * a)], (j * size + i) * 4);
+  }
+  figmentTex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  figmentTex.colorSpace = THREE.SRGBColorSpace;
+  figmentTex.magFilter = figmentTex.minFilter = THREE.LinearFilter;
+  figmentTex.userData.shared = true;
+  figmentTex.needsUpdate = true;
+  return figmentTex;
+}
 
 /** Stone colours and trim for each region's staircase (phase 7: stairs match the region they stand in). */
 const STAIR_STYLE: Record<RegionId, { riser: number; tread: number; worn: number; frame: number; trim: number; trimMetal: number; rough: number }> = {

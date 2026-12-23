@@ -1,3 +1,4 @@
+import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
@@ -317,6 +318,7 @@ export function generateFloor(
         placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid, opts.sideStairs !== false);
         placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
         thinHealing(floor, floorSeed, partySize);
+        placeDarkness(floor, floorSeed, allocId);
       }
       return floor;
     }

@@ -112,7 +112,10 @@ export function addFuel(h: Hero, amount: number): number {
   return torchFuel(h) - before;
 }
 
-export type BurnWarning = 'low' | 'dim' | 'gutter' | 'ember' | null;
+export type BurnWarning = 'low' | 'dim' | 'dying' | 'gutter' | 'ember' | null;
+
+/** Oil left when the flame gives its last warning: about 25 turns at Bright, twice that at Low. */
+export const TORCH_DYING = 25;
 
 /**
  * Burn one turn of fuel at the hero's stance (times `mult`, e.g. Thin Oil). Returns the warning line crossed, if any.
@@ -138,6 +141,7 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
     }
     return 'gutter';
   }
+  if (before > TORCH_DYING && after <= TORCH_DYING) return 'dying';
   if (before > TORCH_DIM && after <= TORCH_DIM) return 'dim';
   if (before > TORCH_LOW && after <= TORCH_LOW) return 'low';
   return null;

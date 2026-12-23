@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createEnemyFromTemplate } from '../src/core/content';
-import { compass, dreadTier, hearOmen, omenInterval, tickDread, HEAR_RANGE } from '../src/core/darkOmens';
+import { compass, hearOmen, omenInterval, HEAR_RANGE } from '../src/core/darkOmens';
 import { TORCH_DIM } from '../src/core/light';
 import { TileType } from '../src/core/types';
 
@@ -73,50 +73,10 @@ describe('omens in the dark', () => {
     expect(hearOmen(floor, hero, every)).toBeNull();
   });
 
-  it('a guttering torch adds plain unease when nothing is there, and stays deterministic', () => {
+  it('says nothing when nothing is out there, however dark it is and however frayed the mind', () => {
     const { floor, hero } = setup();
     hero.torchFuel = 0;
-    const every = omenInterval(hero);
-    const lines = [];
-    for (let t = 1; t <= every * 12; t++) {
-      const o = hearOmen(floor, hero, t);
-      if (o) lines.push(`${t}:${o.text}`);
-    }
-    expect(lines.length).toBe(4);
-    expect(lines.every((l) => /🕯️/.test(l))).toBe(true);
-    const again = [];
-    for (let t = 1; t <= every * 12; t++) {
-      const o = hearOmen(floor, hero, t);
-      if (o) again.push(`${t}:${o.text}`);
-    }
-    expect(again).toEqual(lines);
-  });
-
-  it('escalates dread in low/doused light, cools in bright firelight, and emits edge-of-FOV shadow glimpses', () => {
-    const { floor, hero, cx, cy } = setup();
-    // Make an area around the hero visible so edge-of-FOV shadow tiles exist
-    for (let dy = -5; dy <= 5; dy++) {
-      for (let dx = -5; dx <= 5; dx++) {
-        const t = floor.tiles[(cy + dy) * floor.width + (cx + dx)];
-        if (t) t.visible = true;
-      }
-    }
-
-    hero.torchStance = 'doused';
-    for (let i = 0; i < 30; i++) tickDread(hero, false);
-    expect(hero.dread).toBeGreaterThanOrEqual(50);
-    expect(['tense', 'haunted']).toContain(dreadTier(hero.dread ?? 0));
-
-    const every = omenInterval(hero);
-    const o = hearOmen(floor, hero, every * 2);
-    expect(o).not.toBeNull();
-    expect(o?.shadow).toBeDefined();
-    expect(Math.max(Math.abs(o!.shadow!.x - cx), Math.abs(o!.shadow!.y - cy))).toBeGreaterThanOrEqual(2);
-
-    // Bright torch / sconce light cools dread back down
-    hero.torchStance = 'bright';
-    for (let i = 0; i < 30; i++) tickDread(hero, true);
-    expect(hero.dread).toBe(0);
-    expect(dreadTier(hero.dread ?? 0)).toBe('calm');
+    hero.sanity = 0;
+    for (let t = 1; t <= 120; t++) expect(hearOmen(floor, hero, t)).toBeNull();
   });
 });

@@ -97,7 +97,7 @@ import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { recordFloorCounterplay } from './bossScripts';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, isLit, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { abyssalScaling, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
@@ -106,7 +106,11 @@ import { gateBossDamage, releaseWardSource, wardStatus } from './bossStages';
 import { bossPractice, isSideRun, lengthXpMult, ONE_EMBER, practiceBossName } from './runModes';
 import { buildTestMapFloor } from './testMap';
 import { conductShock, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
-import { hearOmen, tickDread } from './darkOmens';
+import { hearOmen } from './darkOmens';
+import { tickDarkness } from './actions/darkness';
+import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
+import { migrateSanity, SANITY, sanityOf, sanityTier } from './sanity';
+import { readMark } from './spectral';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { onNewDepth, takePrep } from './actions/prep';
@@ -171,6 +175,7 @@ export function migrateSaveState(raw: unknown): GameState {
     hero.hunger = 0;
   }
   hero.torchStance = hero.torchStance ?? 'bright';
+  migrateSanity(hero);
   // Inventory overhaul: a pack size earned so far, and every item kept (even past the limit)
   migratePack(hero, depth, cfg.maxDepth);
   // Originality pass (phase 4): old enemy and badge ids
@@ -279,6 +284,7 @@ export class GameEngine {
       hunger: 0,
       torchFuel: TORCH_MAX,
       torchStance: 'bright',
+      sanity: SANITY.max,
       gold: 0,
       packSlots: config.challenges?.includes('small_pack') ? PACK_BASE - 4 : PACK_BASE,
       attackSkill: 10,
@@ -1781,10 +1787,12 @@ export class GameEngine {
       !this.getVisibleEnemies().some((e) => !e.isAlly)
     ) {
       const hpBefore = hero.hp;
+      const mindBefore = sanityTier(sanityOf(hero));
       applyCampfireRestBonus(this.getFloor(), hero, this.events, (m, t) => this.addLog(m, t));
       this.finishHeroAction(1);
       rested++;
       if (hero.hp < hpBefore) break; // stop immediately if hurt by poison/gas/etc.
+      if (sanityTier(sanityOf(hero)) > mindBefore) break; // resting in the dark never slides past a warning
     }
     if (rested === 0) {
       if (hero.hp >= hero.maxHp) this.addLog('You are already at full health.', 'info');
@@ -1838,9 +1846,10 @@ export class GameEngine {
       !this.getVisibleEnemies().some((e) => !e.isAlly)
     ) {
       const hpBefore = hero.hp;
+      const mindBefore = sanityTier(sanityOf(hero));
       this.finishHeroAction(1);
       waited++;
-      if (hero.hp < hpBefore) break;
+      if (hero.hp < hpBefore || sanityTier(sanityOf(hero)) > mindBefore) break;
     }
     if (waited > 0) {
       this.addLog(
@@ -3621,6 +3630,19 @@ export class GameEngine {
   }
 
   /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
+  private hollowCtx(): HollowCtx {
+    return {
+      ...this.delveCtx(),
+      turn: this.state.turn,
+      log: (text, tone) => this.addLog(text, tone),
+      removeEnemy: (e) => {
+        this.scheduler.remove(e.id);
+        const floor = this.getFloor();
+        floor.enemies = floor.enemies.filter((o) => o.id !== e.id);
+      },
+    };
+  }
+
   private delveCtx(): DelveCtx {
     const floor = this.getFloor();
     const hero = this.state.hero;
@@ -4664,9 +4686,48 @@ export class GameEngine {
     h.shield = h.maxShield;
     h.torchFuel = TORCH_MAX;
     h.hunger = 0;
+    h.sanity = SANITY.max;
+    h.darkTurns = h.hollowNotice = h.hollowStage = 0;
     h.statuses = [];
     this.addLog('[DEBUG] Restored HP, Shield, torch oil and hunger.', 'system');
     this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Dev only: put sanity at a value (the meters that follow from it settle on the next turn). */
+  public debugSetSanity(v: number): void {
+    const h = this.state.hero;
+    h.sanity = Math.max(0, Math.min(SANITY.max, v));
+    this.addLog(`[DEBUG] Sanity set to ${Math.round(h.sanity)}.`, 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Dev only: burn the torch out, or fill it again. */
+  public debugSetTorch(fuel: number): void {
+    this.state.hero.torchFuel = Math.max(0, Math.min(TORCH_MAX, fuel));
+    this.recomputeFOV();
+    this.addLog(`[DEBUG] Torch oil set to ${Math.round(this.state.hero.torchFuel)}.`, 'system');
+    this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Dev only: pass `turns` real turns on the spot. Stops for death or a foe in sight. Returns the turns passed. */
+  public debugPassTurns(turns: number): number {
+    let n = 0;
+    while (n < turns && this.state.status === 'playing') {
+      this.finishHeroAction(1);
+      n++;
+      if (this.getVisibleEnemies().some((e) => !e.isAlly)) break;
+    }
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return n;
+  }
+
+  /** Dev only: call The Hollow now, whatever the depth or the meters say. */
+  public debugSummonHollow(phase: 'stalk' | 'hunt'): boolean {
+    const e = summonHollow(this.hollowCtx(), this.state.hero, phase);
+    this.addLog(e ? `[DEBUG] The Hollow (${phase}) at ${e.x},${e.y}.` : '[DEBUG] No dark, reachable ground for The Hollow here.', 'system');
+    this.events.emit({ type: 'state_updated' });
+    return Boolean(e);
   }
 
   /** Dev only (test map panel): a killing blow refills HP instead. Not saved with the run. */
@@ -5137,6 +5198,14 @@ export class GameEngine {
   private handleEnemyDeath(enemy: Enemy): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
+    // The Hollow pays nothing, so it can't be farmed: no experience, coin, loot, kill count or on-kill effects
+    if (enemy.kind === 'hollow') {
+      this.scheduler.remove(enemy.id);
+      floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
+      this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false });
+      this.addLog(hollowSlain(floor, enemy, hero, this.state.turn), 'positive');
+      return;
+    }
     // round 2: Grave Salt mends you on every kill
     const saltHeal = enemy.isAlly ? 0 : Math.min(relicKillHeal(hero, floor.depth), hero.maxHp - hero.hp);
     if (saltHeal > 0) {
@@ -5742,6 +5811,8 @@ export class GameEngine {
       this.addLog('🕯️ Your torch is burning low. Look for lamp oil, or kindle a wall sconce.', 'info');
     } else if (warn === 'dim') {
       this.addLog('⚠️ Your torch sputters! Refuel soon — or turn it low to stretch the oil.', 'danger');
+    } else if (warn === 'dying') {
+      this.addLog(`⚠️ Your torch is nearly out: about ${Math.max(1, Math.round((hero.torchFuel ?? 0) / Math.max(0.1, fuelBefore - fuelAfter)))} turns of flame left.`, 'danger');
     } else if (warn === 'ember') {
       this.addLog("🧰 Your torch dies, and the Pilgrim's Ember Box breathes it back to life! (The ember rekindles in 500 turns.)", 'positive');
     } else if (warn === 'gutter' && this.state.config.scenario === 'one_ember') {
@@ -5754,13 +5825,13 @@ export class GameEngine {
       this.addLog('⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.', 'danger');
     }
     // Omens in the dark (darkOmens.ts): an unseen, awake foe is heard; more often as the flame weakens
-    tickDread(hero, isLit(floor, hero.x, hero.y));
     const omen = hearOmen(floor, hero, this.state.turn);
     if (omen) {
-      this.addLog(omen.text, omen.enemyId ? 'danger' : 'info');
-      if (omen.kind) this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
-      if (omen.shadow) this.events.emit({ type: 'shadow_glimpse', x: omen.shadow.x, y: omen.shadow.y });
+      this.addLog(omen.text, 'danger');
+      this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
     }
+    // Sanity and what comes of it (actions/darkness.ts)
+    tickDarkness(this.hollowCtx(), hero);
     // Hunger (core/hunger.ts): the only need that costs health, and it never kills
     const hungerWarn = tickHunger(hero);
     if (hungerWarn) {

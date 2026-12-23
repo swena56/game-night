@@ -1,3 +1,4 @@
+import { sanityOf, sanityOutlook, sanityState, sanityTier } from '../core/sanity';
 import { RankedPanel, armRanked } from './RankedPanel';
 import { rankedBoardForSeed, weeklySeed } from '../core/rankedRun';
 import { expeditionSummary } from '../core/expeditionSummary';
@@ -2428,6 +2429,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     rendererRef.current?.setAnimationSpeed(prefs.animMode === 'instant' ? 16 : prefs.animMode === 'fast' ? 2.5 : 1.0);
     rendererRef.current?.setReduceMotion(prefs.reduceMotion);
     rendererRef.current?.setCombatFeedback(prefs.combatShake !== false, prefs.combatHitStop !== false, prefs.combatParticles !== false, prefs.combatFlashes !== false, prefs.combatParticleIntensity ?? 1);
+    rendererRef.current?.setMindEffects(prefs.mindEffects ?? 'full', Boolean(prefs.steadyFlame));
     rendererRef.current?.setShapeCues(Boolean(prefs.shapeCues));
     rendererRef.current?.setIntentPips(prefs.intentPips !== false);
     rendererRef.current?.setCameraMode(prefs.cameraMode ?? 'classic');
@@ -2439,6 +2441,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ambienceVolume: prefs.ambienceVolume,
       uiVolume: prefs.uiVolume,
       accessibilityCuesEnabled: Boolean(prefs.audioCues),
+      unsettlingVolume: prefs.unsettlingVolume ?? 0.7,
     });
   }, [prefs, muted, rendererGen]);
 
@@ -2996,6 +2999,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
   // Hunger sits beside the torch; the chip only shows once you are Peckish, so a fed hero's HUD stays as it was
   const bellyStage = hero ? hungerStage(hero) : 'fed';
+  // Sanity, as the rules see it right now (core/sanity.ts); matches don't use it
+  const mind = hero && floor && !coopState?.match
+    ? { ...sanityState(hero), value: Math.round(sanityOf(hero)), tier: sanityTier(sanityOf(hero)), look: sanityOutlook(floor, hero, coopState ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead) : []) }
+    : null;
+  const mindText = mind
+    ? `Sanity ${mind.value} of 100, ${mind.label}. ${mind.look.trend === 'falling'
+      ? mind.look.grace > 0 ? `Steady for ${mind.look.grace} more turn${mind.look.grace === 1 ? '' : 's'}, then falling` : `Falling ${Math.abs(mind.look.rate).toFixed(1)} a turn`
+      : mind.look.trend === 'rising' ? `Rising ${mind.look.rate.toFixed(1)} a turn` : 'Holding'}: ${mind.look.reason}.`
+    : '';
   const staff = hero?.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : null;
   const cloak = hero?.inventory.find((i) => i.templateId === 'cloak_of_shadows') ?? null;
   const bow = hero?.inventory.find((i) => i.templateId === 'spirit_bow') ?? null;
@@ -3171,6 +3183,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             <UiIcon name="close" size={13} /> Exit
           </button>
         </div>
+      )}
+
+      {/* A frayed mind closes the edges of the view in; the middle, where the game is played, is never touched */}
+      {mind && mind.tier > 0 && (prefs.mindEffects ?? 'full') !== 'off' && state?.status === 'playing' && (
+        <div
+          className={`spd-mind-veil spd-mind-veil-${mind.tier}${prefs.mindEffects === 'reduced' ? ' spd-mind-veil-soft' : ''}${prefs.mindDistortion !== false && prefs.gfxQuality !== 'low' ? ' spd-mind-veil-blur' : ''}`}
+          data-testid="mind-veil"
+          aria-hidden="true"
+        />
       )}
 
       {/* Crimson edge vignette when bleeding, critically low HP, or slain */}
@@ -3818,6 +3839,24 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <span style={{ width: `${Math.max(0, Math.min(100, (heroFuel / TORCH_MAX) * 100))}%` }} />
                   </span>
                 </button>
+                {mind && (
+                  <button
+                    type="button"
+                    className={`spd-hunger-label spd-mind-chip spd-mind-${mind.tier}`}
+                    data-testid="sanity-chip"
+                    data-trend={mind.look.trend}
+                    title={mindText}
+                    aria-label={mindText}
+                    onClick={() => {
+                      setToastMsg({ text: mindText, tone: mind.tier >= 2 ? 'danger' : 'warn' });
+                      window.setTimeout(() => setToastMsg((cur) => (cur?.text === mindText ? null : cur)), 4000);
+                    }}
+                  >
+                    <UiIcon name="mind" size={14} /> {mind.value}
+                    <span aria-hidden="true" className="spd-mind-trend">{mind.look.trend === 'falling' ? (mind.look.grace > 0 ? '…' : '▾') : mind.look.trend === 'rising' ? '▴' : ''}</span>
+                    {mind.tier > 0 && <span className="spd-chip-long">{mind.label}</span>}
+                  </button>
+                )}
                 {!coopState && heroFuel >= 30 && (
                   <button
                     type="button"

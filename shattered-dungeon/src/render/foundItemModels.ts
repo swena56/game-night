@@ -62,6 +62,17 @@ export function buildFoundItemModel(id: string, color: THREE.Material): THREE.Gr
       for (const [x, h, t] of [[0, 0.27, 0], [-0.045, 0.18, 0.35], [0.045, 0.18, -0.35]] as const) g.add(part(new THREE.ConeGeometry(0.04, h, 6), color, [x, 0.05 + h / 2, 0], [0, 0, t]));
       ring(0.1, 0.01, brass, [0, 0.13, 0], flat);
       break;
+    case 'vigil_candle':
+      cyl(0.12, 0.09, 0.03, brass, [0, 0.03, 0]);
+      cyl(0.05, 0.062, 0.2, color, [0, 0.14, 0]);
+      cyl(0.006, 0.006, 0.04, dark, [0, 0.26, 0]);
+      break;
+    case 'wick_cordial':
+      cyl(0.07, 0.085, 0.16, color, [0, 0.09, 0]);
+      cyl(0.028, 0.05, 0.07, color, [0, 0.2, 0]);
+      cyl(0.03, 0.03, 0.03, dark, [0, 0.25, 0]);
+      ring(0.082, 0.009, brass, [0, 0.1, 0], flat);
+      break;
     case 'stillglass_ward':
       ring(0.13, 0.016, brass, [0, 0.05, 0], flat);
       g.add(part(new SmoothSphere(0.1, 16, 10), color, [0, 0.12, 0]));

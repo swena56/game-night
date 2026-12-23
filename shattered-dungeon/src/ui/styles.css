@@ -3250,6 +3250,29 @@ body.spd-pad-active .spd-tip-card :focus {
   min-height: 24px;
 }
 .spd-torch-chip:focus-visible { outline: 2px solid #fdba74; outline-offset: 2px; border-radius: 4px; }
+/* Sanity chip beside the torch: tap says the state, the direction and why */
+.spd-mind-chip { background: none; border: 0; padding: 0 2px 3px; margin: 0 0 0 6px; font: inherit; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; min-height: 24px; color: #cbd5e1; }
+.spd-mind-chip:focus-visible { outline: 2px solid #c7d2fe; outline-offset: 2px; border-radius: 4px; }
+.spd-mind-1 { color: #c4b5fd; }
+.spd-mind-2 { color: #facc15; }
+.spd-mind-3 { color: #fb923c; }
+.spd-mind-4 { color: #f87171; }
+.spd-mind-trend { min-width: 0.7em; }
+.spd-hud-top .spd-mind-chip { min-height: 28px; }
+/* narrow HUDs keep the number, colour and arrow; the word is in the tap text and the log */
+@media (max-width: 860px) { .spd-mind-chip .spd-chip-long { display: none; } }
+/* The view's edge at low sanity. Only the rim is covered, and it changes slowly: no pulse, no flash */
+.spd-mind-veil { position: absolute; inset: 0; pointer-events: none; z-index: 3; opacity: 0; transition: opacity 1.6s ease;
+  background: radial-gradient(ellipse 72% 68% at 50% 50%, transparent 62%, rgba(8, 7, 16, 0.55) 86%, rgba(5, 4, 11, 0.9) 100%); }
+.spd-mind-veil-1 { opacity: 0.28; }
+.spd-mind-veil-2 { opacity: 0.5; }
+.spd-mind-veil-3 { opacity: 0.72; }
+.spd-mind-veil-4 { opacity: 0.9; }
+.spd-mind-veil-soft { opacity: 0.25; }
+.spd-mind-veil-3.spd-mind-veil-blur::after, .spd-mind-veil-4.spd-mind-veil-blur::after { content: ''; position: absolute; inset: 0;
+  backdrop-filter: blur(1.6px) saturate(0.55); -webkit-backdrop-filter: blur(1.6px) saturate(0.55);
+  mask-image: radial-gradient(ellipse 74% 70% at 50% 50%, transparent 66%, #000 96%); -webkit-mask-image: radial-gradient(ellipse 74% 70% at 50% 50%, transparent 66%, #000 96%); }
+
 /* Hunger chip beside the torch: only shown once Peckish */
 .spd-belly-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; margin-left: 6px; }
 .spd-belly-peckish { color: #d6c7a1; }

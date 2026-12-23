@@ -61,6 +61,8 @@ export interface AudioSettings {
   uiVolume: number;       // 0..1
   /** Optional audio-only stereo panning accessibility cues (#79, defaults to false). */
   accessibilityCuesEnabled?: boolean;
+  /** What a frayed mind hears (psyche.ts), apart from every other channel: 0 turns it off. */
+  unsettlingVolume?: number;
 }
 
 interface RegionMusicTheme {
@@ -173,7 +175,9 @@ export class DungeonAudio {
     const previous = this.torchFuelFraction;
     this.torchFuelFraction = fraction === null ? null : Math.max(0, Math.min(1, fraction));
     this.torchBurning = burning && this.torchFuelFraction !== null && this.torchFuelFraction > 0;
-    if (previous !== null && previous > 0.2 && this.torchFuelFraction !== null && this.torchFuelFraction > 0 && this.torchFuelFraction <= 0.2 && this.torchBurning) {
+    const f = this.torchFuelFraction;
+    // a spit as the oil passes a fifth, then closer and closer together as it runs down
+    if (previous !== null && f !== null && f > 0 && this.torchBurning && [0.2, 0.13, 0.08, 0.055, 0.035, 0.02, 0.01].some((l) => previous > l && f <= l)) {
       const ctx = this.ensureContext();
       if (ctx && this.settings.ambienceVolume > 0) {
         this.noiseBurst(ctx, { type: 'bandpass', freq: 2400, sweepTo: 550, q: 1.2, gain: 0.08 * this.settings.ambienceVolume, dur: 0.5 });
@@ -191,6 +195,7 @@ export class DungeonAudio {
     ambienceVolume: 0.3,
     uiVolume: 0.5,
     accessibilityCuesEnabled: false,
+    unsettlingVolume: 0.7,
   };
   private ambTimer: number | null = null;
   private musicTimer: number | null = null;
@@ -2132,6 +2137,64 @@ export class DungeonAudio {
    * The rarer layer: distant sounds chosen for the place, never the same one twice running and each with its own
    * cool-down, so long sessions don't settle into a loop. Deeper regions lean toward the unsettling.
    */
+  private lastPsyche: { kind: string; at: number } = { kind: '', at: -99 };
+  /**
+   * What the mind makes up in the dark (core/psyche.ts). Quiet, from a side, through the room's own echo, on its own
+   * volume; never twice in four seconds, and held back while music says a fight is on.
+   */
+  public playPsyche(kind: 'whisper' | 'footsteps' | 'creak' | 'breath' | 'shadow' | 'silhouette', pan: number, tier: number, surface: FootSurface = 'stone'): void {
+    const level = this.settings.unsettlingVolume ?? 0.7;
+    if (this.settings.muted || level <= 0.01 || this.combatIntensity > 0.5) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastPsyche.at < 4) return;
+    this.lastPsyche = { kind, at: now };
+    const v = level * (0.55 + 0.15 * Math.max(0, tier - 1));
+    const p = Math.max(-0.9, Math.min(0.9, pan || (Math.random() < 0.5 ? -0.7 : 0.7)));
+    switch (kind) {
+      case 'whisper': {
+        const n = 2 + (tier >= 3 ? 1 : 0);
+        for (let i = 0; i < n; i++) {
+          this.noiseBurst(ctx, { type: 'bandpass', freq: 850 + Math.random() * 500, sweepTo: 1500 + Math.random() * 900, q: 7, gain: 0.03 * v, dur: 0.38 + Math.random() * 0.3, attack: 0.12, pan: p, at: now + i * (0.3 + Math.random() * 0.22) });
+        }
+        break;
+      }
+      case 'footsteps': {
+        // someone else's steps, stopping a moment after yours would
+        const send = this.echoSend(ctx, p);
+        const n = 2 + Math.floor(Math.random() * 2);
+        const soft = surface === 'water' ? 900 : 420;
+        for (let i = 0; i < n; i++) this.noiseBurst(ctx, { type: 'lowpass', freq: soft + Math.random() * 120, q: 1.4, gain: 0.06 * v * (1 - i * 0.18), dur: 0.11, at: now + 0.25 + i * (0.46 + Math.random() * 0.06), out: send });
+        break;
+      }
+      case 'creak':
+        this.creak(ctx, now, 0.022 * v, p, 0.7 + Math.random() * 0.5);
+        break;
+      case 'breath':
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 480, sweepTo: 760, q: 1.6, gain: 0.03 * v, dur: 0.9, attack: 0.4, pan: p });
+        this.noiseBurst(ctx, { type: 'bandpass', freq: 640, sweepTo: 340, q: 1.6, gain: 0.034 * v, dur: 1.2, attack: 0.3, pan: p, at: now + 1.05 });
+        break;
+      default:
+        // a shape at the edge of sight: the air moves, no sting
+        this.noiseBurst(ctx, { type: 'lowpass', freq: 210, sweepTo: 120, q: 0.9, gain: 0.055 * v, dur: 1.5, attack: 0.55, pan: p });
+    }
+  }
+
+  /** The Hollow itself, which is real, so it plays on the ordinary effects channel: it comes, turns on you, or lets go. */
+  public playHollow(phase: 'stalk' | 'hunt' | 'fade', pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    const now = ctx.currentTime;
+    if (phase === 'fade') {
+      this.noiseBurst(ctx, { type: 'bandpass', freq: 900, sweepTo: 2600, q: 1.2, gain: 0.05 * v, dur: 1.1, attack: 0.15, pan });
+      return;
+    }
+    this.noiseBurst(ctx, { type: 'lowpass', freq: 150, sweepTo: phase === 'hunt' ? 320 : 90, q: 1.2, gain: (phase === 'hunt' ? 0.16 : 0.1) * v, dur: 1.4, attack: 0.35, pan });
+    this.notes(phase === 'hunt' ? [87.3, 92.5] : [73.4], { type: 'sine', dur: 1.5, step: 0, gain: 0.05, pan, vol: v });
+  }
+
   private playDistantCue(): void {
     const ctx = this.ctx;
     if (!ctx) return;

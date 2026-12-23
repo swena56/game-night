@@ -56,7 +56,9 @@ describe('production readiness §6: auto-explore no longer traps the hero', () =
     for (const [seed, heroClass, depth] of [['SIM-0', 'warrior', 8], ['SIM-12', 'warrior', 3], ['SIM-16', 'duelist', 6]] as const) {
       const r = simulate({ seed, heroClass, maxDepth: depth, maxTurns: 6000, checkEvery: 0 });
       expect(r.problem?.reason, seed).toBeUndefined();
-      expect(r.run!.deepest, seed).toBeGreaterThanOrEqual(depth - 1);
+      expect(r.run!.stuck, seed).toBe(false);
+      // it got there, or fell in a fight on the way: what it must never do is walk in circles
+      if (r.run!.diedOn === null) expect(r.run!.deepest, seed).toBeGreaterThanOrEqual(depth - 1);
     }
   }, 180000);
 

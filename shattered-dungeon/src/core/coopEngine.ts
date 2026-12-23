@@ -23,7 +23,7 @@ import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, isLit, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -111,7 +111,10 @@ import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { gateBossDamage, releaseWardSource, wardStatus } from './bossStages';
 import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
-import { hearOmen, tickDread } from './darkOmens';
+import { hearOmen } from './darkOmens';
+import { tickDarkness } from './actions/darkness';
+import { hollowSlain, sweepHollows, type HollowCtx } from './hollow';
+import { migrateSanity, SANITY } from './sanity';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
 import {
   adjacentOpenTile,
@@ -403,6 +406,7 @@ export class CoopEngine {
         hunger: 0,
         torchFuel: TORCH_MAX,
         torchStance: 'bright',
+        sanity: SANITY.max,
         gold: 0,
         packSlots: PACK_BASE,
         attackSkill: 10,
@@ -601,6 +605,7 @@ export class CoopEngine {
         h.hunger = 0;
       }
       h.torchStance = h.torchStance ?? 'bright';
+      migrateSanity(h);
     }
     migrateFloorEnemyIds(saved.floors as unknown as Parameters<typeof migrateFloorEnemyIds>[0]);
     for (const floor of Object.values(saved.floors)) unblockExplorer(floor);
@@ -4596,6 +4601,18 @@ export class CoopEngine {
       if (ghoul) this.addLog(`${enemy.name} summons a ${ghoul.name}!`, 'boss');
     }
 
+    // The Hollow pays nothing, so it can't be farmed (hollow.ts): as in solo
+    if (enemy.hp <= 0 && enemy.kind === 'hollow') {
+      this.scheduler.remove(enemy.id);
+      floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
+      if (this.state.orders?.some((o) => o.kind === 'attack' && o.targetId === enemy.id)) {
+        this.state.orders = this.state.orders.filter((o) => !(o.kind === 'attack' && o.targetId === enemy.id));
+      }
+      this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false });
+      this.addLog(hollowSlain(floor, enemy, attacker, this.state.turnId), 'positive');
+      return;
+    }
+
     if (enemy.hp <= 0) {
       this.scheduler.remove(enemy.id);
       floor.enemies = floor.enemies.filter((e) => e.id !== enemy.id);
@@ -5755,22 +5772,23 @@ export class CoopEngine {
         if (burned > 0) credit(this.state, h.id, 'torchOilUsed', Math.round(burned));
         if (warn === 'low') this.addLog(`🕯️ ${h.playerName}'s torch is burning low.`, 'info');
         else if (warn === 'dim') this.addLog(`⚠️ ${h.playerName}'s torch sputters — refuel soon!`, 'danger');
+        else if (warn === 'dying') this.addLog(`⚠️ ${h.playerName}'s torch is nearly out.`, 'danger');
         else if (warn === 'ember') this.addLog(`🧰 ${h.playerName}'s torch dies, and the Pilgrim's Ember Box relights it!`, 'positive');
         else if (warn === 'gutter') {
           this.addLog(`⚠️ ${h.playerName}'s torch gutters out! Their wounds stop mending in the dark.`, 'danger');
           this.recomputeAllFOV();
         }
         // Omens in the dark (darkOmens.ts): one per world turn for the party, heard by a human player
-        if (!h.isBot) tickDread(h, isLit(floor, h.x, h.y));
         if (!omenHeard && !h.isBot) {
           const omen = hearOmen(floor, h, worldTurn, h.playerName);
           if (omen) {
             omenHeard = true;
-            this.addLog(omen.text, omen.enemyId ? 'danger' : 'info');
-            if (omen.kind) this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
-            if (omen.shadow) this.events.emit({ type: 'shadow_glimpse', x: omen.shadow.x, y: omen.shadow.y });
+            this.addLog(omen.text, 'danger');
+            this.events.emit({ type: 'distant_sound', x: omen.x, y: omen.y, kind: omen.kind });
           }
         }
+        // Sanity and what comes of it (actions/darkness.ts). Bots carry on regardless: they keep their torches lit.
+        if (!h.isBot) tickDarkness(this.hollowCtx(worldTurn), h, h.playerName);
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills
         const hungerWarn = tickHunger(h);
         if (hungerWarn) {
@@ -5836,6 +5854,7 @@ export class CoopEngine {
       }
     }
 
+    if (!this.state.match && floor.enemies.some((e) => e.kind === 'hollow')) sweepHollows(this.hollowCtx(worldTurn));
     const alive = this.getAliveHeroes();
     if (!this.state.match) tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
     const lead = alive[0];
@@ -6209,6 +6228,19 @@ export class CoopEngine {
   }
 
   /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
+  private hollowCtx(turn: number): HollowCtx {
+    return {
+      ...this.delveCtx(),
+      turn,
+      log: (text, tone) => this.addLog(text, tone),
+      removeEnemy: (e) => {
+        this.scheduler.remove(e.id);
+        const floor = this.getFloor();
+        floor.enemies = floor.enemies.filter((o) => o.id !== e.id);
+      },
+    };
+  }
+
   private delveCtx(): DelveCtx {
     const floor = this.getFloor();
     return {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from './UiIcon';
 import { ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../core/content';
 import type { GameEngine } from '../core/engine';
+import { sanityOf, sanityOutlook, solaceLeft } from '../core/sanity';
 import type { EliteAffix, EnemyKind } from '../core/types';
 
 /**
@@ -35,6 +36,14 @@ export function spawnEnemies(engine: GameEngine, spec: TestSpawnSpec, x: number,
   for (let i = 0; i < spec.count; i++) {
     engine.debugSpawnEnemyAt(spec.kind, x, y, { elite: spec.elite || undefined, asleep: spec.asleep, ally: spec.ally });
   }
+}
+
+/** The rules' own view of the light and the mind at the hero's feet. */
+export function illuminationReadout(engine: GameEngine): string {
+  const h = engine.state.hero;
+  const o = sanityOutlook(engine.getFloor(), h);
+  const src = o.light.sources.map((s) => `${s.kind} ${s.brightness.toFixed(2)}/${s.comfort.toFixed(2)}`).join(', ') || 'none';
+  return `${o.band}: light ${o.light.brightness.toFixed(2)}, comfort ${o.light.comfort.toFixed(2)}\n${src}\nsanity ${sanityOf(h).toFixed(1)} ${o.rate >= 0 ? '+' : ''}${o.rate.toFixed(2)}/turn (${o.reason})\ngrace ${o.grace}, dark turns ${h.darkTurns ?? 0}, comfort left ${solaceLeft(engine.getFloor(), h).toFixed(0)}\nnotice ${(h.hollowNotice ?? 0).toFixed(0)} (stage ${h.hollowStage ?? 0})`;
 }
 
 export const TestMapPanel: React.FC<{
@@ -175,6 +184,26 @@ export const TestMapPanel: React.FC<{
             <button className={btn()} onClick={act(() => engine.debugClearEnemies())}><UiIcon name="trash" size={14} /> Clear monsters</button>
             <button className={btn()} onClick={act(() => engine.debugLoadTestMap(engine.state.currentDepth))}>↺ Reset map</button>
           </div>
+
+          <div style={{ ...row, marginTop: 8 }}>
+            <b>Darkness</b>
+            {[100, 70, 50, 30, 10].map((v) => (
+              <button key={v} className={btn()} style={{ padding: '2px 6px' }} data-testid={`dev-sanity-${v}`} onClick={act(() => engine.debugSetSanity(v))}>{v}</button>
+            ))}
+          </div>
+          <div style={row}>
+            <button className={btn()} data-testid="dev-torch-out" onClick={act(() => engine.debugSetTorch(0))}>Torch out</button>
+            <button className={btn()} data-testid="dev-torch-dying" onClick={act(() => engine.debugSetTorch(26))}>Dying</button>
+            <button className={btn()} onClick={act(() => engine.debugSetTorch(450))}>Full</button>
+          </div>
+          <div style={row}>
+            {[10, 50, 150].map((n) => (
+              <button key={n} className={btn()} data-testid={`dev-pass-${n}`} onClick={act(() => engine.debugPassTurns(n))}>Pass {n}</button>
+            ))}
+            <button className={btn()} data-testid="dev-hollow-stalk" onClick={act(() => engine.debugSummonHollow('stalk'))}>Hollow follows</button>
+            <button className={btn()} data-testid="dev-hollow-hunt" onClick={act(() => engine.debugSummonHollow('hunt'))}>Hollow hunts</button>
+          </div>
+          <pre data-testid="dev-illumination" style={{ margin: '5px 0 0', whiteSpace: 'pre-wrap', fontSize: 'var(--spd-fs-xs)' }}>{illuminationReadout(engine)}</pre>
         </>
       )}
     </div>

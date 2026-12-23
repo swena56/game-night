@@ -22,6 +22,7 @@ export type UiIconName =
   | 'door'
   | 'stairsDown'
   | 'stairsUp'
+  | 'mind'
   | 'food'
   | 'torch'
   | 'oil'
@@ -214,6 +215,14 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
       <rect x="13" y="4" width="6" height="4" rx="1" fill="#78716c" stroke={OUT} strokeWidth="1" />
       <path d="M12 8 L20 8 L20 11 C24 13 25 17 25 21 C25 26 21 29 16 29 C11 29 7 26 7 21 C7 17 8 13 12 11 Z" fill="#fde68a" fillOpacity="0.35" stroke="#e7e5e4" strokeWidth="1.6" />
       <path d="M8.6 19 C11 18 21 18 23.4 19 C24 24 21 27.5 16 27.5 C11 27.5 8 24 8.6 19 Z" fill="#f59e0b" />
+    </>
+  ),
+  mind: (
+    <>
+      <path d="M2.5 16 C8 7.5 24 7.5 29.5 16 C24 24.5 8 24.5 2.5 16 Z" fill="#e2e8f0" stroke={OUT} strokeWidth="1.6" strokeLinejoin="round" />
+      <circle cx="16" cy="16" r="5.6" fill="#7c6fd0" stroke={OUT} strokeWidth="1.2" />
+      <circle cx="16" cy="16" r="2.5" fill="#14121f" />
+      <circle cx="18.2" cy="13.8" r="1.2" fill="#fff" />
     </>
   ),
   food: (

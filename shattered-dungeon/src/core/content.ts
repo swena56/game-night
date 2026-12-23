@@ -912,6 +912,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     color: '#38bdf8',
     description: 'Grants +15% dodge skill per level, helping you slip past enemy blows.',
   },
+  // found only where the dark hides things (spectral.ts)
+  ring_gloam: {
+    templateId: 'ring_gloam',
+    name: 'Gloam Ring',
+    category: 'ring',
+    stackable: false,
+    value: 160,
+    color: '#6d6a9c',
+    description: 'Darkness costs you half the sanity. While your torch is out, your blows land 15% harder (+5% per level).',
+  },
   ring_accuracy: {
     templateId: 'ring_accuracy',
     name: 'Ring of Accuracy',
@@ -2389,6 +2399,26 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     scale: 1.0,
     description: 'Raises slain skeletons from their bone piles unless you smash the bones or consecrate them with fire.',
   },
+  hollow: {
+    kind: 'hollow',
+    name: 'The Hollow',
+    maxHp: 14,
+    attackSkill: 9,
+    defenseSkill: 6,
+    minDmg: 2,
+    maxDmg: 5,
+    dr: 0,
+    exp: 0,
+    maxLvl: 0,
+    moveSpeed: 0.9,
+    attackDelay: 1.0,
+    isBoss: false,
+    isElite: false,
+    color: '#14121f',
+    accentColor: '#c7d2fe',
+    scale: 1.08,
+    description: 'It comes to a mind left too long in the dark. Real light frightens it, weakens it, and in a few turns undoes it. It is a little slower than you are. It leaves nothing behind.',
+  },
   mimic: {
     kind: 'mimic',
     name: 'Mimic',
@@ -2475,6 +2505,7 @@ export const ENEMY_AI_ROLES: Record<EnemyKind, AIRole> = {
   scavenger: 'skirmisher',
   necromancer: 'skirmisher',
   mimic: 'bruiser',
+  hollow: 'bruiser',
   arcane_ward: 'ranged',
 };
 

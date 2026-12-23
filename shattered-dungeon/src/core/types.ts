@@ -328,7 +328,9 @@ export type EnemyKind =
   | 'necromancer'
   // Special
   | 'mimic'
-  | 'arcane_ward';
+  | 'arcane_ward'
+  // What the dark sends (hollow.ts)
+  | 'hollow';
 
 export type AIRole = 'bruiser' | 'pack' | 'ranged' | 'skirmisher' | 'coward' | 'boss';
 
@@ -446,6 +448,8 @@ export interface Enemy {
   maxShield?: number;
   carriedItems?: Item[];
   statuses: StatusEffect[];
+  /** The Hollow (hollow.ts): following at a distance or hunting, whom, how long, and turns spent in real light. */
+  hollow?: { phase: 'stalk' | 'hunt'; heroId: string; age: number; lit: number };
   // Boss / special state
   pumpedUp: number;        // Mire Sovereign: 0 = normal, 1..2 = charging AoE smash
   oozeCooldown: number;
@@ -731,6 +735,14 @@ export interface DungeonFloor {
   branchStairs?: BranchStairsData;
   /** #40: Metadata when this floor is part of a 2-floor side-branch sub-depth. */
   branch?: BranchFloorData;
+  /** Comfort already taken from this floor's free lights, by hero id (sanity.ts). */
+  solace?: Record<string, number>;
+  /** The Hollow on this floor: how many have come, and the first turn another may (hollow.ts). */
+  hollow?: { count: number; readyAt: number };
+  /** The region's line about its dark has been said on this floor. */
+  spokeDark?: boolean;
+  /** Marks only the dark shows (spectral.ts). */
+  spectral?: import('./spectral').SpectralMark[];
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
@@ -816,6 +828,8 @@ export interface FlareData {
   x: number;
   y: number;
   turns: number;
+  /** A Vigil Candle: small and steady, and it comforts as well as shows (illumination.ts). */
+  candle?: boolean;
 }
 
 export interface SconceData {
@@ -902,8 +916,15 @@ export interface Hero {
   singleLight?: boolean;
   /** How brightly the torch burns: bright (default), low, doused. */
   torchStance?: 'bright' | 'low' | 'doused';
-  /** Dread meter 0..100: rises in low/doused light, cools in bright firelight. */
-  dread?: number;
+  /** Sanity 0..100 (sanity.ts); absent = 100. */
+  sanity?: number;
+  /** Turns spent in bad light lately: the grace before sanity starts to go. */
+  darkTurns?: number;
+  /** Turns left on a Wick-Keeper's Cordial: the dark costs a quarter as much. */
+  sanityWard?: number;
+  /** How far The Hollow has noticed this hero, 0..100, and the last warning stage announced (hollow.ts). */
+  hollowNotice?: number;
+  hollowStage?: number;
   /** Legendary artifacts (legendaries.ts): per-floor use of the Governor and the Emberwake oil cap. */
   artifactState?: { depth: number; oil: number; ward: boolean };
   /** Drain Lantern: shut while its bearer stands in water. */
@@ -1153,8 +1174,12 @@ export type SimEvent = (
   | { type: 'lightning_arc'; points: { x: number; y: number }[]; color: string }
   /** Omens in the dark (darkOmens.ts): an unseen foe is heard from (x, y). */
   | { type: 'distant_sound'; x: number; y: number; kind: EnemyKind }
-  /** Dread in the dark (darkOmens.ts): a fleeting false shadow silhouette at the edge of FOV. */
-  | { type: 'shadow_glimpse'; x: number; y: number }
+  /** Sanity (psyche.ts): something only this hero sees or hears. Never real, never about the game's numbers. */
+  | { type: 'psyche'; heroId: string; cue: import('./psyche').PsycheCueKind; tier: number; x: number; y: number }
+  /** The Hollow (hollow.ts): it has come, turned hostile, or gone. */
+  | { type: 'hollow_stir'; enemyId: string; phase: 'stalk' | 'hunt' | 'fade'; x: number; y: number }
+  /** A mark only the dark shows was read (spectral.ts). */
+  | { type: 'spectral_read'; x: number; y: number }
   /** #39: Haunted echo-room replays a ghostly silhouette hinting at a trap location. */
   | { type: 'echo_replay'; x: number; y: number; trapX: number; trapY: number; label: string }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }

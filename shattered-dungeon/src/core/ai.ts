@@ -14,6 +14,7 @@ import { inSteam } from './elements';
 import { getActiveSynergiesForHero, createEnemyFromTemplate, getEnemyAIRole } from './content';
 import { areRivalFactions } from './ecology';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
+import { hollowStep, inRealLight } from './hollow';
 import { effectiveStance, noticeRange } from './light';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
@@ -406,6 +407,12 @@ export function runEnemyTurn(
     return { timeSpent: 1 };
   }
 
+  // The Hollow, following (hollow.ts): it keeps its distance in the dark and never strikes. What turns it hostile or
+  // sends it away is settled on the world turn; frightened by light, it runs like anything else.
+  if (enemy.kind === 'hollow' && enemy.hollow?.phase === 'stalk' && !hasStatus(enemy.statuses, 'terror')) {
+    return hollowStalkTurn(enemy, floor, hero, rng, events, cb);
+  }
+
   // Boss safe recovery window after big charged attacks
   if ((enemy.recoveryTurns ?? 0) > 0) {
     enemy.recoveryTurns = (enemy.recoveryTurns ?? 1) - 1;
@@ -438,7 +445,9 @@ export function runEnemyTurn(
   const shadowMelded = effectiveStance(hero) === 'doused' && !heroLit && !hasStatus(hero.statuses, 'burning');
   const lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind));
   const spotRange = shadowMelded ? lightRange : Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);
-  const rawCanSeeHero =
+  // The Hollow hunts a mind, not a light: the dark hides nobody from it
+  const sensed = enemy.kind === 'hollow' && enemy.hollow?.phase === 'hunt' && dist <= 12;
+  const rawCanSeeHero = sensed ||
     !heroInvisible &&
     !hasStatus(enemy.statuses, 'blindness') &&
     dist <= Math.max(spotRange, lightRange) &&
@@ -1694,6 +1703,32 @@ function stepEnemy(
 
   const speed = enemy.moveSpeed * getMoveSpeedMultiplier(enemy.statuses);
   return { timeSpent: Math.max(0.25, 1.0 / speed) };
+}
+
+/** A following Hollow's turn: hold a ring of 4 to 6 tiles round its hero, and never step into real light. */
+function hollowStalkTurn(enemy: Enemy, floor: DungeonFloor, hero: Hero, rng: SeededRNG, events: EventBus, cb: EnvDamageCallback): EnemyTurnResult {
+  const want = hollowStep(enemy, floor, hero);
+  if (want === 'hold') return { timeSpent: 1 };
+  const occupied = buildOccupiedSet(floor, hero, enemy.id);
+  const now = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
+  let next: { x: number; y: number } | null = null;
+  if (want === 'closer') {
+    next = findPath(floor, enemy.x, enemy.y, hero.x, hero.y, { avoidHazards: true, occupied, allowGoalOccupied: true })[0] ?? null;
+  } else {
+    let best = now;
+    for (const d of DIRS_8) {
+      const nx = enemy.x + d.dx, ny = enemy.y + d.dy;
+      const c = getTile(floor, nx, ny);
+      if (!c || !isPassable(c.type, false) || c.type === TileType.Lava || c.fire > 0 || occupied.has(ny * floor.width + nx)) continue;
+      const far = chebyshev(nx, ny, hero.x, hero.y);
+      if (far > best) {
+        best = far;
+        next = { x: nx, y: ny };
+      }
+    }
+  }
+  if (!next || occupied.has(next.y * floor.width + next.x) || (next.x === hero.x && next.y === hero.y) || inRealLight(floor, next.x, next.y, [hero])) return { timeSpent: 1 };
+  return stepEnemy(enemy, next.x, next.y, floor, hero, rng, events, cb);
 }
 
 function moveAwayFrom(

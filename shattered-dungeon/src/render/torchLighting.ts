@@ -53,6 +53,16 @@ export function bakeVisibleTorches(floor: DungeonFloor, torches: readonly TorchS
   return { strength, visibleTiles };
 }
 
+/** Flames that burn where they stand besides the wall torches: relit sconces, flares and candles, hearths, braziers. */
+export function standingFires(floor: DungeonFloor): TorchSource[] {
+  return [
+    ...(floor.sconces ?? []).filter((s) => s.lit).map((s) => ({ x: s.fx, y: s.fy })),
+    ...(floor.flares ?? []).filter((f) => f.turns > 0).map((f) => ({ x: f.x, y: f.y })),
+    ...(floor.campfires ?? []).map((c) => ({ x: c.x, y: c.y })),
+    ...(floor.stations ?? []).filter((s) => s.kind === 'brazier' && !s.used).map((s) => ({ x: s.x, y: s.y })),
+  ];
+}
+
 /** Release unseen sources immediately while retaining the renderer's fixed-size light pool. */
 export function releaseHiddenTorchLights(
   slots: { torch: number; level: number; light: { intensity: number } }[],
@@ -144,7 +154,9 @@ export function torchFrame(s: TorchFrameState, inp: TorchFrameInput): TorchFrame
   const burnP = burning ? 1 - s.outTimer / TORCH_BURNOUT_SECS : 0;
   let flicker = 0, sputter = 1;
   if (!inp.reducedMotion) {
-    flicker = (Math.sin(t * 6.4) * 0.28 + Math.cos(t * 11.7) * 0.14) * (1 + low * 1.6 + burnP * 2);
+    // three waves that never line up twice, and a slow wandering draught that swells and starves them: a flame, not a pulse
+    const draught = 0.7 + 0.3 * Math.sin(t * 0.83 + 1.1) * Math.sin(t * 0.31) + 0.25 * Math.sin(t * 2.17 + Math.sin(t * 0.57) * 2.4);
+    flicker = (Math.sin(t * 6.4) * 0.26 + Math.cos(t * 11.7) * 0.13 + Math.sin(t * 19.1 + 0.6) * 0.06 * (1 + low)) * draught * (1 + low * 1.6 + burnP * 2);
     // sputter: sharp dips where two incommensurate waves line up, deeper and more frequent as the oil runs out
     const gate = Math.max(0, Math.sin(t * 17.3) * Math.sin(t * 5.9 + 1.7));
     const depth = burning ? 0.35 + 0.55 * burnP : low * 0.45;

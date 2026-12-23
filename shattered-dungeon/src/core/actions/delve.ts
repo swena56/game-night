@@ -20,6 +20,8 @@ import { landmarkDef, storyDef } from '../worldPlaces';
 import { noticeWorld } from './world';
 import { describeRegional, tickRegional } from './regional';
 import { hasFound } from '../legendaries';
+import { environmentLitTiles } from '../illumination';
+import { readMark } from '../spectral';
 
 export interface DelveCtx {
   /** Pay found gold into the right purse (co-op: the party's). */
@@ -97,14 +99,17 @@ export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
 /**
  * Hero vision with the torch (gameplay depth phase 2): everything within the torch's radius, plus any firelit tile
  * (a burning sconce's or flare's glow) the hero has line of sight to within its full view. A doused hero still sees a lit hall.
+ * `environment` (PvE) adds the dungeon's other fires: lava, wall torches, braziers, hearths and anything burning go on
+ * showing the ground beside them when the torch is out (illumination.ts). Matches keep their fair, tuned sight.
  */
-export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number): Set<number> {
+export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number, environment = true): Set<number> {
   const hasLight = Boolean(floor.sconces?.some((s) => s.lit) || floor.flares?.some((f) => f.turns > 0));
-  if (radius >= fullView || !hasLight) return computeFOV(floor, x, y, radius, true);
+  if (radius >= fullView || (!hasLight && !environment)) return computeFOV(floor, x, y, radius, true);
   const near = shadowcastTiles(floor, x, y, radius);
   const far = shadowcastTiles(floor, x, y, fullView);
   const lit = litTiles(floor);
   for (const i of far) if (lit.has(i)) near.add(i);
+  if (environment) for (const i of environmentLitTiles(floor, x, y, fullView, far)) near.add(i);
   for (let i = 0; i < floor.tiles.length; i++) {
     const v = near.has(i);
     floor.tiles[i].visible = v;
@@ -306,6 +311,7 @@ function checkRitual(ctx: DelveCtx, roomId: number): void {
 export function afterHeroStep(ctx: DelveCtx): void {
   const { floor } = ctx;
   const heroes = ctx.heroes();
+  if (floor.spectral?.length) for (const h of heroes) readMark(floor, h, heroes.filter((o) => o.id !== h.id), ctx.events, (t, tone) => ctx.log(t, tone));
   // #26: stepping onto a bone pile scatters/smashes it so necromancers cannot revive it
   for (const h of heroes) {
     const cell = floor.tiles[h.y * floor.width + h.x];

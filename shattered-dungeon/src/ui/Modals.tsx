@@ -2795,6 +2795,10 @@ export const SettingsModal: React.FC<{
             <input type="range" min={0} max={1} step={0.05} value={prefs.ambienceVolume} onChange={(e) => set('ambienceVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
           <label style={{ fontSize: 'var(--spd-fs-md)' }}>
+            Unsettling sounds ({Math.round((prefs.unsettlingVolume ?? 0.7) * 100)}%): whispers, steps and breathing at low sanity
+            <input type="range" min={0} max={1} step={0.05} value={prefs.unsettlingVolume ?? 0.7} onChange={(e) => set('unsettlingVolume', parseFloat(e.target.value))} style={{ width: '100%' }} data-testid="pref-unsettling" />
+          </label>
+          <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             UI Volume ({Math.round(prefs.uiVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.uiVolume} onChange={(e) => set('uiVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
           </label>
@@ -2809,6 +2813,24 @@ export const SettingsModal: React.FC<{
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => set('reduceMotion', e.target.checked)} />
             Reduce motion (disable screen shake, hit-stop &amp; pulsing overlays)
+          </label>
+          <div>
+            <div className="spd-hint-line" style={{ marginBottom: 4 }}>Low sanity effects (what you see only; the rules never change)</div>
+            <div className="spd-action-row" style={{ justifyContent: 'flex-start' }} role="group" aria-label="Low sanity effects">
+              {([['full', 'Full'], ['reduced', 'Reduced'], ['off', 'Off']] as const).map(([id, label]) => (
+                <button key={id} className={`spd-btn ${(prefs.mindEffects ?? 'full') === id ? 'spd-btn-accent' : ''}`} aria-pressed={(prefs.mindEffects ?? 'full') === id} onClick={() => set('mindEffects', id)} data-testid={`pref-mind-${id}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={prefs.mindDistortion !== false} disabled={(prefs.mindEffects ?? 'full') === 'off'} onChange={(e) => set('mindDistortion', e.target.checked)} data-testid="pref-distortion" />
+            Blurred, drained screen edges at low sanity
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={Boolean(prefs.steadyFlame)} onChange={(e) => set('steadyFlame', e.target.checked)} data-testid="pref-steady-flame" />
+            Steady flame (your torch never flickers or sputters)
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <input type="checkbox" checked={prefs.combatShake !== false} onChange={(e) => set('combatShake', e.target.checked)} />

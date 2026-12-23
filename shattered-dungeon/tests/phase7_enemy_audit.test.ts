@@ -4,7 +4,7 @@ import { GameEngine } from '../src/core/engine';
 import type { EliteAffix, EnemyKind } from '../src/core/types';
 import { ALLY_ONLY, auditEnemy, homeDepth } from '../scripts/enemyAudit';
 
-const KINDS = (Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).filter((k) => !ALLY_ONLY.has(k));
+const KINDS = (Object.keys(ENEMY_TEMPLATES) as EnemyKind[]).filter((k) => !ALLY_ONLY.has(k) && k !== 'hollow'); // The Hollow pays nothing: its own check below
 const CHECKS = ['spawned', 'attacked', 'died', 'deathEvent', 'removed', 'rewarded', 'payout'] as const;
 
 // Phase 7 §4: every foe spawns, swings, dies, leaves the floor and pays out; bosses unseal, elites drop treasure
@@ -17,6 +17,11 @@ describe('phase 7 enemy audit', () => {
   it.each(['vampiric', 'explosive', 'swift', 'shielded'] as EliteAffix[])('every %s elite still dies and drops its treasure', (affix) => {
     const bad = KINDS.filter((k) => !ENEMY_TEMPLATES[k].isBoss).map((k) => auditEnemy(k, 'AUDIT', affix)).filter((r) => CHECKS.some((c) => !r[c]));
     expect(bad.map((r) => `${r.kind}: ${CHECKS.filter((c) => !r[c]).join(',')} ${r.note}`)).toEqual([]);
+  });
+
+  it('The Hollow spawns, swings, dies and leaves the floor, but credits no kill and pays nothing', () => {
+    const r = auditEnemy('hollow');
+    expect(CHECKS.filter((c) => !r[c]), r.note).toEqual(['died', 'rewarded']);
   });
 
   it('a Chain Binder cannot keep the hero rooted shot after shot', () => {

@@ -255,7 +255,7 @@ const MATERIAL: Record<string, BodyMaterial> = {
   golem: 'stone', gaol_bulwark: 'stone', arcane_ward: 'stone', shard_caller: 'stone',
   ironclad_colossus: 'metal', spark_automaton: 'metal', prison_guard: 'metal', mimic: 'metal', clockwork_repairer: 'metal',
   slime: 'ooze', mire_sovereign: 'ooze', fetid_rat: 'flesh',
-  razor_phantom: 'spirit', shade_duelist: 'spirit', evil_eye: 'spirit', vaelor: 'spirit', succubus: 'spirit', cinder_herald: 'spirit', brimstone_warden: 'spirit', burning_fist: 'spirit',
+  hollow: 'spirit', razor_phantom: 'spirit', shade_duelist: 'spirit', evil_eye: 'spirit', vaelor: 'spirit', succubus: 'spirit', cinder_herald: 'spirit', brimstone_warden: 'spirit', burning_fist: 'spirit',
   crab: 'chitin', scorpio: 'chitin', spinner: 'chitin', swarm: 'chitin', silt_lurker: 'chitin',
 };
 export function bodyMaterial(kind: string): BodyMaterial {

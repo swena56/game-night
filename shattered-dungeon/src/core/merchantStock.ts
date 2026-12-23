@@ -98,6 +98,9 @@ function tradeGoods(kind: MerchantKind, depth: number, rng: SeededRNG): Ware[] {
   if (rng.chance(ECONOMY.strapChance[kind])) out.push({ tpl: 'pack_strap' });
   if ((kind === 'arcanist' || kind === 'curio') && rng.chance(0.6)) out.push({ tpl: 'stillglass_ward' });
   if ((kind === 'arcanist' || kind === 'curio' || kind === 'peddler') && rng.chance(0.5)) out.push({ tpl: 'lampblack_salt' });
+  // something for the dark (no draw, so the rest of the stock is what it was)
+  if (kind === 'quartermaster' || kind === 'peddler') out.push({ tpl: 'vigil_candle' });
+  if (kind === 'alchemist' || kind === 'peddler') out.push({ tpl: 'wick_cordial' });
   return out;
 }
 
