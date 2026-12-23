@@ -371,6 +371,26 @@ describe('Objectives, scaling, pacing, credit', () => {
     expect(eng.state.standoffIds).toContain(foe.id);
   });
 
+  it('the stalemate breaker is not reset by a patrol nobody can see', () => {
+    const eng = new CoopEngine('P5M2', settings({ seed: 'PHASE5-M' }), ROSTER);
+    quiet(eng);
+    const tiles = patch(eng, 20);
+    const sleeper = foeAt(eng, tiles[15].x, tiles[15].y);
+    sleeper.aiState = 'sleeping' as Enemy['aiState'];
+    getTile(eng.getFloor(), sleeper.x, sleeper.y)!.visible = true;
+    const patrol = foeAt(eng, tiles[17].x, tiles[17].y);
+    patrol.aiState = 'wandering' as Enemy['aiState'];
+    eng.state.turnMode = 'combat';
+    for (let i = 0; i < 22; i++) {
+      const t = tiles[17 + (i % 2)];
+      patrol.x = t.x;
+      patrol.y = t.y;
+      getTile(eng.getFloor(), t.x, t.y)!.visible = false;
+      (eng as any).noteCombatProgress();
+    }
+    expect(eng.state.standoffIds).toEqual([sleeper.id]);
+  });
+
   it('awards credit support, exploration and teamwork, not only damage', () => {
     const eng = new CoopEngine('P5N', settings({ seed: 'PHASE5-N' }), ROSTER);
     credit(eng.state, 'h1', 'damageDealt', 300);
