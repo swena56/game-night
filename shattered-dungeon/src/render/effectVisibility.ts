@@ -19,8 +19,10 @@ export function visibleEffectFootprint(floor: VisibleFloor, x: number, y: number
   return true;
 }
 export function visibleEffectPath(floor: VisibleFloor, fromX: number, fromY: number, toX: number, toY: number): boolean {
-  if (!visibleEffectTile(floor, fromX, fromY) || !visibleEffectTile(floor, toX, toY)) return false;
-  return bresenhamLine(fromX, fromY, toX, toY).every(({ x, y }) => visibleEffectTile(floor, x, y));
+  // a drawn shot starts at the shooter's hand, between tiles: unrounded, no tile matched and every shot vanished (#2780)
+  const [x0, y0, x1, y1] = [fromX, fromY, toX, toY].map(Math.round);
+  if (!visibleEffectTile(floor, x0, y0) || !visibleEffectTile(floor, x1, y1)) return false;
+  return bresenhamLine(x0, y0, x1, y1).every(({ x, y }) => visibleEffectTile(floor, x, y));
 }
 /** Non-positional events still reach the renderer; paths are omitted if any traversed tile is hidden. */
 export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
