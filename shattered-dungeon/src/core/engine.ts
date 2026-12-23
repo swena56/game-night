@@ -13,12 +13,12 @@ import { dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, re
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
-import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount } from './merchantStock';
+import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount, shyMerchant, tradesWith } from './merchantStock';
 import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
 import { runeDamageMultiplier, RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
 import { saveLoadout, swapLoadout, type LoadoutSlot } from './loadouts';
 import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from './crafting';
-import { gambleMysteryChest, type GambleTier } from './gambling';
+import { openBox, type GambleTier } from './gambling';
 import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
 import { awakenItems, bossGearTemplate, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
@@ -887,7 +887,7 @@ export class GameEngine {
     const floor = this.getFloor();
     const cell = getTile(floor, this.state.hero.x, this.state.hero.y);
     if (!cell || cell.roomId < 0) return false;
-    return floor.rooms[cell.roomId]?.kind === 'shop' && !floor.merchant?.closed;
+    return floor.rooms[cell.roomId]?.kind === 'shop' && tradesWith(floor, this.state.hero);
   }
 
   public planPathTo(tx: number, ty: number): { x: number; y: number }[] {
@@ -3056,8 +3056,11 @@ export class GameEngine {
 
   /** First step into a merchant's room: they speak up, once. */
   private meetMerchant(): void {
-    if (!this.isInShop()) return;
     const floor = this.getFloor();
+    if (!this.isInShop()) {
+      shyMerchant(floor, this.state.hero, (t, tone) => this.addLog(t, tone));
+      return;
+    }
     applyReputationToShop(floor, this.state.merchantReputation ?? 0);
     const m = merchantOf(floor);
     if (m.met) return;
@@ -3281,9 +3284,9 @@ export class GameEngine {
 
   /** #60: Wager gold at a shady curio chest for gear or Mythic Awakening Sparks. */
   public gambleCurioChest(tier: GambleTier): { ok: boolean; reason?: string; item?: Item; isSpark?: boolean } {
-    if (this.state.status !== 'playing') return { ok: false, reason: 'Run is not active.' };
+    if (this.state.status !== 'playing' || !this.isInShop()) return { ok: false, reason: 'No merchant here.' };
     const hero = this.state.hero;
-    const res = gambleMysteryChest(hero, tier, this.rng, () => this.allocId(), this.getFloor().depth, this.state.config.seed);
+    const res = openBox(hero, this.getFloor(), tier, () => this.allocId());
     if (!res.ok) {
       this.addLog(res.reason, 'info');
       return { ok: false, reason: res.reason };
@@ -4387,7 +4390,7 @@ export class GameEngine {
       this.addItemToInventory(createItemFromTemplate('ration', this.allocId()));
     }
     if (set.has('hoarder')) {
-      hero.gold += 50;
+      this.gainGold(50);
     }
     if (set.has('gaol_slayer')) {
       this.addItemToInventory(createItemFromTemplate('scroll_magic_mapping', this.allocId(), { identified: true }));
@@ -5128,6 +5131,8 @@ export class GameEngine {
 
   private applyDamageToEnemy(enemy: Enemy, amount: number, source: string, isMelee: boolean): void {
     const floor = this.getFloor();
+    // already slain and cleared away: a chain or a blast working from an older list must not kill (and pay) twice
+    if (enemy.hp <= 0 && !floor.enemies.includes(enemy)) return;
     // Multi-stage bosses: nothing passes a ward, and one blow can't skip the rest of a stage
     let remaining = gateBossDamage(enemy, amount, (this.state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5);
     if (remaining <= 0 && amount > 0) {
@@ -5488,7 +5493,7 @@ export class GameEngine {
       if (cpId) {
         recordBossCounterplay(this.state, cpId);
         // Also offer a bonus relic if they haven't maxed out or grant +50 gold
-        this.state.hero.gold += 50;
+        this.gainGold(50);
       }
       for (const cell of floor.tiles) {
         if (cell.type === TileType.BossExitLocked) {
@@ -5687,7 +5692,7 @@ export class GameEngine {
     this.state.bounty = b;
     if (floor.merchant && !floor.merchant.met && !floor.merchant.closed) {
       const def = MERCHANT_DEFS[floor.merchant.kind];
-      this.addLog(`${def.icon} Fresh boot prints and a dropped coin: ${floor.merchant.wandering ? 'someone is trading' : 'a merchant keeps shop'} somewhere on this floor.`, 'loot');
+      this.addLog(`${def.icon} Fresh boot prints and a dropped coin: ${floor.merchant.kind === 'lampless' ? 'and they stop where the light does. Something is trading' : floor.merchant.wandering ? 'someone is trading' : 'a merchant keeps shop'} somewhere on this floor.`, 'loot');
     }
     if (b) this.addLog(`${BOUNTY_META[b.kind].icon} Floor bounty — ${BOUNTY_META[b.kind].name}: ${b.goal} (optional)`, 'loot');
   }

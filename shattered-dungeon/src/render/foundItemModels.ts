@@ -73,6 +73,13 @@ export function buildFoundItemModel(id: string, color: THREE.Material): THREE.Gr
       cyl(0.03, 0.03, 0.03, dark, [0, 0.25, 0]);
       ring(0.082, 0.009, brass, [0, 0.1, 0], flat);
       break;
+    case 'keepers_charm':
+      // a knot of wick round a stub of candle, on a brass ring
+      ring(0.12, 0.012, brass, [0, 0.13, 0], [Math.PI / 2 - 0.5, 0, 0]);
+      cyl(0.04, 0.045, 0.12, color, [0, 0.08, 0]);
+      for (const y of [0.05, 0.09]) ring(0.046, 0.009, dark, [0, y, 0], flat);
+      cyl(0.005, 0.005, 0.035, dark, [0, 0.155, 0]);
+      break;
     case 'stillglass_ward':
       ring(0.13, 0.016, brass, [0, 0.05, 0], flat);
       g.add(part(new SmoothSphere(0.1, 16, 10), color, [0, 0.12, 0]));

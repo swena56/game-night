@@ -5,9 +5,11 @@
  */
 import { tickHollow, type HollowCtx } from '../hollow';
 import { psycheCue } from '../psyche';
-import { darkProfile, restoreSanity, SANITY, sanityWarning, tickSanity, type SanityTick } from '../sanity';
+import { darkProfile, restoreSanity, SANITY, sanityOf, sanityWarning, tickSanity, type SanityTick } from '../sanity';
+import { addFuel, torchFuel } from '../light';
 import type { Hero } from '../types';
 import { tickDiscoveries } from './discovery';
+import { spendOne } from './items';
 
 export function tickDarkness(ctx: HollowCtx, hero: Hero, who = 'You'): SanityTick {
   const { floor } = ctx;
@@ -23,6 +25,7 @@ export function tickDarkness(ctx: HollowCtx, hero: Hero, who = 'You'): SanityTic
   } else if (t.better === 'composed') {
     ctx.log(`✨ ${who === 'You' ? 'Your mind steadies' : `${who}'s mind steadies`}. The dark is only dark again.`, 'positive');
   }
+  burnCharm(ctx, hero, who);
   const cue = psycheCue(floor, hero, ctx.turn);
   if (cue) {
     ctx.events.emit({ type: 'psyche', heroId: hero.id, cue: cue.kind, tier: cue.tier, x: cue.x, y: cue.y });
@@ -31,6 +34,22 @@ export function tickDarkness(ctx: HollowCtx, hero: Hero, who = 'You'): SanityTic
   tickHollow(ctx, hero, t.outlook, who);
   tickDiscoveries(ctx, hero, allies);
   return t;
+}
+
+export const CHARM = { sanityUnder: 20, sanity: 25, ward: 15, oil: 150 } as const;
+
+/** A Keeper's Charm goes up in place of the hero: the torch out, or a mind about to be. One burns at a time. */
+export function burnCharm(ctx: Pick<HollowCtx, 'log'>, hero: Hero, who = 'You'): boolean {
+  const out = torchFuel(hero) <= 0 && !hero.singleLight;
+  if (!out && sanityOf(hero) >= CHARM.sanityUnder) return false;
+  const charm = hero.inventory.find((i) => i.templateId === 'keepers_charm');
+  if (!charm || hero.hp <= 0) return false;
+  spendOne(hero, charm);
+  const oil = hero.singleLight ? 0 : Math.round(addFuel(hero, CHARM.oil));
+  const mind = Math.round(restoreSanity(hero, CHARM.sanity));
+  hero.sanityWard = Math.max(hero.sanityWard ?? 0, CHARM.ward);
+  ctx.log(`🪢 ${who === 'You' ? 'Your' : `${who}'s`} Keeper's Charm catches light by itself and is gone (${[oil > 0 ? `+${oil} oil` : '', mind > 0 ? `+${mind} sanity` : ''].filter(Boolean).join(', ')}).`, 'positive');
+  return true;
 }
 
 /** A hot meal steadies the nerves a little (food.ts). */

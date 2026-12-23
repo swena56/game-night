@@ -119,7 +119,7 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       aud.playTrade(ev.kind);
       return;
     case 'merchant_met':
-      aud.playMerchantMet();
+      aud.playMerchantMet(ev.kind);
       return;
     case 'level_up':
       aud.playLevelUp();

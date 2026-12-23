@@ -5592,8 +5592,9 @@ export class DungeonRenderer {
         this.propOriginIdx = keeper;
         const kx = keeper % floor.width;
         const ky = Math.floor(keeper / floor.width);
-        this.placeProp(`shop:merchant:${r.id}`, `${kx},${ky}`, () => {
-          const fig = createMerchantFigure();
+        const kind = floor.merchant?.kind;
+        this.placeProp(`shop:merchant:${r.id}`, `${kx},${ky},${kind ?? ''}`, () => {
+          const fig = createMerchantFigure(kind);
           fig.position.set(kx + 0.22, 0, ky + 0.22);
           fig.userData.phase = kx * 1.3 + ky;
           return fig;

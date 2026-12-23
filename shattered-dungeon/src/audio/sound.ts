@@ -1,3 +1,4 @@
+import type { MerchantKind } from '../core/economy';
 import type { RegionId } from '../core/types';
 import { creatureVoice } from './creatureVoice';
 import { AudioMixer } from './mixer';
@@ -165,6 +166,17 @@ export function lootRarityRank(rarity: LootRarity | number): number {
     case 'mythic': return 5;
   }
 }
+
+const MERCHANT_CUES: Record<MerchantKind, { notes: number[]; type: OscillatorType; dur: number; step: number; over: number }> = {
+  quartermaster: { notes: [392, 587.33, 783.99], type: 'sine', dur: 0.6, step: 0.13, over: 1568 },
+  armorer: { notes: [293.66, 293.66, 440], type: 'triangle', dur: 0.32, step: 0.16, over: 2349 }, // hammer, hammer, ring
+  alchemist: { notes: [523.25, 659.25, 622.25], type: 'sine', dur: 0.35, step: 0.1, over: 1318.5 },
+  arcanist: { notes: [493.88, 739.99, 987.77], type: 'sine', dur: 0.9, step: 0.18, over: 1975.5 },
+  curio: { notes: [466.16, 554.37, 830.61], type: 'triangle', dur: 0.4, step: 0.11, over: 1661.2 },
+  peddler: { notes: [587.33, 783.99, 880], type: 'triangle', dur: 0.28, step: 0.09, over: 1760 },
+  archivist: { notes: [349.23, 440, 523.25], type: 'sine', dur: 0.8, step: 0.2, over: 1046.5 },
+  lampless: { notes: [220, 207.65, 155.56], type: 'sine', dur: 1.4, step: 0.34, over: 311.13 },
+};
 
 export class DungeonAudio {
   private torchFuelFraction: number | null = null;
@@ -1662,9 +1674,11 @@ export class DungeonAudio {
   }
 
   /** A merchant found: a warm two-note greeting over a soft bell. */
-  public playMerchantMet(): void {
-    this.notes([392, 587.33, 783.99], { type: 'sine', dur: 0.6, step: 0.13, gain: 0.07 });
-    this.notes([1568], { type: 'triangle', dur: 0.4, gain: 0.03 });
+  public playMerchantMet(kind: MerchantKind = 'quartermaster'): void {
+    // the same three-note bell for all of them, voiced for the trade: you know who it is before you see them
+    const cue = MERCHANT_CUES[kind] ?? MERCHANT_CUES.quartermaster;
+    this.notes(cue.notes, { type: cue.type, dur: cue.dur, step: cue.step, gain: 0.07 });
+    this.notes([cue.over], { type: 'triangle', dur: 0.4, gain: 0.03 });
   }
 
   /** Run won: a bright rising fanfare over the music. */

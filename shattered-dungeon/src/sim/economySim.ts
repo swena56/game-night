@@ -6,10 +6,25 @@
  * anything else that moves the purse is loot (up) or theft (down). No three.js, no DOM.
  */
 import { GameEngine } from '../core/engine';
-import { junkIds } from '../core/inventoryRules';
+import { junkIds, takesSlot } from '../core/inventoryRules';
+import { hasRarity, itemRarity } from '../core/itemRarity';
+import { torchFuel } from '../core/light';
+import { isStarving } from '../core/hunger';
+import { sanityOf } from '../core/sanity';
 import type { HeroClass, ShopItem } from '../core/types';
 import { botGameSteps, type BotOptions, type RunResult } from './balanceBot';
 import { engineConfigFor } from './simHarness';
+
+/** Ways to play, for comparing how each fares in the same economy: how it fights, and what it buys. */
+export const STRATEGIES = {
+  balanced: { policy: 'careful', shopPlan: 'balanced', text: 'a careful delver who buys a little of everything' },
+  cautious: { policy: 'careful', shopPlan: 'supplies', text: 'survival first: draughts, oil, candles; the forge with what is left' },
+  aggressive: { policy: 'strong', shopPlan: 'forge', text: 'opens fights at range and puts the coin into the forge' },
+  stealth: { policy: 'rogue', shopPlan: 'balanced', text: 'ambushes from the dark (the Nightblade; other classes play carefully)' },
+  conserve: { policy: 'careful', shopPlan: 'hoard', text: 'buys food, oil and healing and nothing else' },
+  specialist: { policy: 'careful', shopPlan: 'wares', text: 'enchantments, properties and rare wares; never plain levels' },
+} as const satisfies Record<string, { policy: BotOptions['policy']; shopPlan: BotOptions['shopPlan']; text: string }>;
+export type Strategy = keyof typeof STRATEGIES;
 
 export type EarnSource = 'loot' | 'resale' | 'salvage';
 
@@ -21,6 +36,17 @@ export interface EconomyFloor {
   stolen: number;
   /** purse when leaving */
   purse: number;
+  /** pieces of gear that came into the pack here, and how many of them were junk on arrival */
+  gear: number;
+  gearJunk: number;
+  /** bot steps here, and how many of them with a full pack, a dead torch, or a mind under 40 */
+  steps: number;
+  full: number;
+  unlit: number;
+  shaken: number;
+  /** oil and sanity gained here */
+  oilIn: number;
+  sanityIn: number;
 }
 
 export interface MerchantVisit {
@@ -53,9 +79,15 @@ export interface EconomyRun {
   gearLevels: number;
   purchases: Record<string, number>;
   run: RunResult;
+  /** gear that came into the pack, by tier */
+  gearByTier: Record<string, number>;
+  /** Slot-taking stacks by `category:item`, summed over every step taken with a full pack. */
+  packWhenFull: Record<string, number>;
+  /** what the hero was out of when they died, if anything (never the whole story, but worth counting) */
+  shortOf: string[];
 }
 
-export interface EconomySimOptions extends Pick<BotOptions, 'policy' | 'maxDepth' | 'maxTurns' | 'ascension' | 'unlocks'> {
+export interface EconomySimOptions extends Pick<BotOptions, 'policy' | 'shopPlan' | 'maxDepth' | 'maxTurns' | 'ascension' | 'unlocks'> {
   /** keep the hero alive so every run measures the whole descent (deaths otherwise hide the late economy) */
   immortal?: boolean;
 }
@@ -83,7 +115,7 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   const row = (): EconomyFloor => {
     const depth = eng.state.currentDepth;
     let f = floors.find((x) => x.depth === depth);
-    if (!f) floors.push((f = { depth, earned: { loot: 0, resale: 0, salvage: 0 }, spent: {}, stolen: 0, purse: 0 }));
+    if (!f) floors.push((f = { depth, earned: { loot: 0, resale: 0, salvage: 0 }, spent: {}, stolen: 0, purse: 0, gear: 0, gearJunk: 0, steps: 0, full: 0, unlit: 0, shaken: 0, oilIn: 0, sanityIn: 0 }));
     return f;
   };
   const book = (label: EarnSource | string, kind: 'earn' | 'spend' | 'other') => {
@@ -132,7 +164,41 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   wrap('salvageItems', 'earn', () => 'salvage');
   wrap('swapGroundItem', 'earn', () => 'salvage');
 
+  const known = new Set<string>();
+  const gearByTier: Record<string, number> = {};
+  const packWhenFull: Record<string, number> = {};
+  let oil = torchFuel(hero());
+  let mind = sanityOf(hero());
+  const watch = () => {
+    const h = hero();
+    const f = row();
+    f.steps++;
+    if (eng.freeSlots() <= 0) {
+      f.full++;
+      for (const it of h.inventory) {
+        if (takesSlot(it)) packWhenFull[`${it.category}:${it.templateId}`] = (packWhenFull[`${it.category}:${it.templateId}`] ?? 0) + 1;
+      }
+    }
+    if (torchFuel(h) <= 0) f.unlit++;
+    if (sanityOf(h) < 40) f.shaken++;
+    f.oilIn += Math.max(0, torchFuel(h) - oil);
+    f.sanityIn += Math.max(0, sanityOf(h) - mind);
+    oil = torchFuel(h);
+    mind = sanityOf(h);
+    for (const it of h.inventory) {
+      if (known.has(it.id)) continue;
+      known.add(it.id);
+      if (!hasRarity(it)) continue;
+      f.gear++;
+      const tier = itemRarity(it);
+      gearByTier[tier] = (gearByTier[tier] ?? 0) + 1;
+      if (eng.evaluateItem(it).verdict === 'junk') f.gearJunk++;
+    }
+  };
+  for (const it of [...hero().inventory, hero().equipment.weapon, hero().equipment.armor, hero().equipment.ring]) if (it) known.add(it.id);
+
   const onStep = () => {
+    watch();
     if (opts.immortal) {
       hero().hp = hero().maxHp;
       hero().hunger = Math.min(hero().hunger ?? 0, 200);
@@ -170,7 +236,7 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
     visit.left = hero().gold;
   };
 
-  const it = botGameSteps(seed, heroClass, 'normal', { engine: eng, policy: opts.policy, maxDepth: opts.maxDepth, maxTurns: opts.maxTurns ?? 15000, onStep });
+  const it = botGameSteps(seed, heroClass, 'normal', { engine: eng, policy: opts.policy, shopPlan: opts.shopPlan, maxDepth: opts.maxDepth, maxTurns: opts.maxTurns ?? 15000, onStep });
   let run: RunResult;
   for (;;) {
     const r = it.next();
@@ -181,13 +247,78 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   }
   book('', 'other');
   const h = hero();
+  const shortOf: string[] = [];
+  if (run.diedOn != null) {
+    if (torchFuel(h) <= 0) shortOf.push('oil');
+    if (isStarving(h)) shortOf.push('food');
+    if (sanityOf(h) < 20) shortOf.push('sanity');
+    if (!h.inventory.some((i) => i.templateId === 'potion_healing')) shortOf.push('healing');
+  }
   return {
     seed, heroClass, deepest: h.deepestFloor, won: run.won, floors, visits, merchantsSeen: merchantFloors.size, endPurse: h.gold,
-    gearLevels: (h.equipment.weapon?.level ?? 0) + (h.equipment.armor?.level ?? 0), purchases, run,
+    gearLevels: (h.equipment.weapon?.level ?? 0) + (h.equipment.armor?.level ?? 0), purchases, run, gearByTier, packWhenFull, shortOf,
+  };
+}
+
+/** Regions by floor (short expeditions fold into the first two or three). */
+const regionOf = (depth: number) => (depth > 100 ? 'side ways' : `floors ${Math.floor((depth - 1) / 5) * 5 + 1}-${Math.floor((depth - 1) / 5) * 5 + 5}`);
+
+export interface RegionRow {
+  region: string;
+  runs: number;
+  earned: number;
+  spent: number;
+  purse: number;
+  gear: number;
+  /** shares, 0..1 */
+  gearJunk: number;
+  full: number;
+  unlit: number;
+  shaken: number;
+  oilIn: number;
+  sanityIn: number;
+}
+
+/** What each stretch of the dungeon gives, takes and leaves a run with. */
+export function regionRows(runs: EconomyRun[]): RegionRow[] {
+  const names = [...new Set(runs.flatMap((r) => r.floors.map((f) => f.depth)).sort((a, b) => a - b).map(regionOf))];
+  return names.map((region) => {
+    const per = runs.map((r) => r.floors.filter((f) => regionOf(f.depth) === region)).filter((fs) => fs.length);
+    const n = per.length;
+    const sum = (g: (f: EconomyFloor) => number) => per.reduce((s, fs) => s + fs.reduce((t, f) => t + g(f), 0), 0);
+    const steps = Math.max(1, sum((f) => f.steps));
+    const share = (g: (f: EconomyFloor) => number, of: number) => +(sum(g) / Math.max(1, of)).toFixed(3);
+    return {
+      region, runs: n, earned: Math.round(sum((f) => total(f.earned)) / n), spent: Math.round(sum((f) => total(f.spent)) / n),
+      purse: Math.round(per.reduce((s, fs) => s + fs[fs.length - 1].purse, 0) / n), gear: +(sum((f) => f.gear) / n).toFixed(1),
+      gearJunk: share((f) => f.gearJunk, sum((f) => f.gear)), full: share((f) => f.full, steps), unlit: share((f) => f.unlit, steps),
+      shaken: share((f) => f.shaken, steps), oilIn: Math.round(sum((f) => f.oilIn) / n), sanityIn: Math.round(sum((f) => f.sanityIn) / n),
+    };
+  });
+}
+
+/** One line per strategy, for spotting a plan that beats the rest. */
+export function strategyRow(runs: EconomyRun[]) {
+  const n = Math.max(1, runs.length);
+  const r = economyReport(runs);
+  const upgrades = Object.entries(r.spentBy).filter(([k]) => k.startsWith('service:')).reduce((s, [, v]) => s + v.count, 0);
+  const deaths = runs.filter((x) => x.run.diedOn != null);
+  return {
+    runs: runs.length, wins: r.wins, deepest: r.avgDeepest, earned: r.earnedPerRun, spent: r.spentPerRun, left: r.endPurse.mean,
+    services: +(upgrades / n).toFixed(1), gear: r.gearLevels, deaths: deaths.length,
+    shortOf: deaths.flatMap((x) => x.shortOf).reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {}),
   };
 }
 
 export interface EconomyReport {
+  gearLevels: number;
+  regions: RegionRow[];
+  /** consumables used per run, most used first */
+  usedPerRun: [string, number][];
+  gearByTier: Record<string, number>;
+  /** Slot-taking stacks by `category:item`, summed over every step taken with a full pack. */
+  packWhenFull: Record<string, number>;
+  shortOf: Record<string, number>;
   runs: number;
   wins: number;
   avgDeepest: number;
@@ -249,7 +380,15 @@ export function economyReport(runs: EconomyRun[]): EconomyReport {
       endPurse: mean(rs.map((r) => r.endPurse)), gearLevels: +(rs.reduce((s, r) => s + r.gearLevels, 0) / rs.length).toFixed(1),
     };
   }
+  const tally = (pick: (r: EconomyRun) => Record<string, number>) => {
+    const m: Record<string, number> = {};
+    for (const r of runs) for (const [k, v] of Object.entries(pick(r))) m[k] = (m[k] ?? 0) + v;
+    return m;
+  };
   return {
+    gearLevels: +(runs.reduce((s, r) => s + r.gearLevels, 0) / n).toFixed(1), regions: regionRows(runs),
+    usedPerRun: Object.entries(tally((r) => r.run.used)).filter(([k]) => !/[:]|^sold$|^quest$|^torch_/.test(k)).map(([k, v]): [string, number] => [k, +(v / n).toFixed(1)]).sort((a, b) => b[1] - a[1]),
+    gearByTier: tally((r) => r.gearByTier), packWhenFull: tally((r) => r.packWhenFull), shortOf: tally((r) => Object.fromEntries(r.shortOf.map((k) => [k, 1]))),
     runs: runs.length, wins: runs.filter((r) => r.won).length, avgDeepest: +(runs.reduce((s, r) => s + r.deepest, 0) / n).toFixed(1), perFloor,
     earnedPerRun: Math.round(allEarned / n), spentPerRun: Math.round(allSpent / n), spentShare: +(allSpent / Math.max(1, allEarned)).toFixed(2),
     resaleShare: +(allResale / Math.max(1, allEarned)).toFixed(2),

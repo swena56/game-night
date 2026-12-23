@@ -205,6 +205,13 @@ describe('Section 6 Loot & Economy (#51–#58, #60)', () => {
     const engine = makeEngine();
     const hero = engine.state.hero;
     hero.gold = 2000;
+    // only at a dealer's stall: it used to work from anywhere on the floor
+    expect(engine.gambleCurioChest('mythic_coffer').ok).toBe(false);
+    expect(hero.gold).toBe(2000);
+    const f = engine.getFloor();
+    const room = f.rooms[f.tiles[hero.y * f.width + hero.x].roomId];
+    room.kind = 'shop';
+    openShop(f, room, f.seed, 'curio', false);
 
     const res = engine.gambleCurioChest('mythic_coffer');
     expect(res.ok).toBe(true);

@@ -126,19 +126,27 @@ export const SOURCE_FLOOR_TIER: Partial<Record<LootSource, Rarity>> = {
 };
 
 /** Relative weights of each tier at a given luck (depth + source bonus). Tuned in tests/loot_rarity.test.ts. */
-export function rarityWeights(luck: number): Record<Rarity, number> {
+export function rarityWeights(luck: number, classic = false): Record<Rarity, number> {
+  // competitive matches keep the table they were balanced on
+  if (classic) {
+    return {
+      common: Math.max(8, 62 - 2.2 * luck), uncommon: 28, rare: 8 + 0.9 * luck, epic: Math.max(0, 0.55 * (luck - 4)),
+      legendary: Math.max(0, 0.22 * (luck - 9)), mythic: Math.max(0, 0.07 * (luck - 15)),
+    };
+  }
   return {
     common: Math.max(8, 62 - 2.2 * luck),
-    uncommon: 28,
-    rare: 8 + 0.9 * luck,
-    epic: Math.max(0, 0.55 * (luck - 4)),
-    legendary: Math.max(0, 0.22 * (luck - 9)),
+    uncommon: 30,
+    // economy round 2: a run picked up more Rare and better pieces than Common ones, so none of them were an event
+    rare: 7 + 0.55 * luck,
+    epic: Math.max(0, 0.38 * (luck - 4)),
+    legendary: Math.max(0, 0.16 * (luck - 9)),
     mythic: Math.max(0, 0.07 * (luck - 15)),
   };
 }
 
-export function pickRarity(rng: SeededRNG, depth: number, source: LootSource, cap: Rarity = 'mythic'): Rarity {
-  const w = rarityWeights(depth + SOURCE_LUCK[source]);
+export function pickRarity(rng: SeededRNG, depth: number, source: LootSource, cap: Rarity = 'mythic', classic = false): Rarity {
+  const w = rarityWeights(depth + SOURCE_LUCK[source], classic);
   const floorRank = rarityRank(SOURCE_FLOOR_TIER[source] ?? 'common');
   const capRank = rarityRank(cap);
   const pool = RARITIES.filter((r) => rarityRank(r) >= Math.min(floorRank, capRank) && rarityRank(r) <= capRank);
@@ -315,7 +323,7 @@ export function rollLoot(item: Item, depth: number, source: LootSource, seed: nu
   }
   const rng = new SeededRNG((hashSeed(`${seed}|${item.id}|loot`) ^ Math.imul(depth + 1, 0x9e3779b1)) >>> 0);
   // a hand-placed enchantment (statue rooms) means at least Rare
-  let r = pickRarity(rng, depth, source);
+  let r = pickRarity(rng, depth, source, 'mythic', o.classic);
   if ((item.enchant || item.glyph) && rarityRank(r) < 2) r = 'rare';
   applyRarity(item, r, rng, o);
   return item;

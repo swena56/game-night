@@ -9,6 +9,7 @@ import * as M from '../src/render/models';
 import * as C from '../src/render/coverModels';
 import * as D from '../src/render/doorModel';
 import * as F from '../src/render/floorPieces';
+import { MERCHANT_DEFS, type MerchantKind } from '../src/core/economy';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createWoundedExplorerFigure, QUEST_NPC_NAMES } from '../src/render/npcModels';
 import { createEnemyFromTemplate, createItemFromTemplate, ENEMY_TEMPLATES, ITEM_TEMPLATES } from '../src/core/content';
 import { TileType, type DungeonFloor, type EnemyKind, type HeroClass, type HeroEquipment, type RegionId, type TrapKind } from '../src/core/types';
@@ -98,7 +99,7 @@ if (set === 'heroes') {
 } else if (set === 'npcs') {
   entries.push({ name: 'prisoner', make: createPrisonerFigure });
   entries.push({ name: 'wounded explorer', make: createWoundedExplorerFigure });
-  entries.push({ name: 'merchant', make: createMerchantFigure });
+  for (const kind of Object.keys(MERCHANT_DEFS) as MerchantKind[]) entries.push({ name: `merchant ${kind}`, make: () => createMerchantFigure(kind) });
   for (const n of QUEST_NPC_NAMES) entries.push({ name: n, make: () => createQuestNpcMesh(n) });
 } else if (set === 'items') {
   for (const k of Object.keys(ITEM_TEMPLATES)) entries.push({ name: k, make: () => M.createGroundItemMesh(createItemFromTemplate(k, k), ITEM_TEMPLATES[k].color ?? '#ccc') });

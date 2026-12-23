@@ -60,7 +60,7 @@ export const ALL_WANDS = [
 import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
-import { rollLoot, type LootSource } from './itemRarity';
+import { isArtifact, rollLoot, type LootSource } from './itemRarity';
 import { ECONOMY, salePrice } from './economy';
 import { merchantPlan, openShop, stallSpots } from './merchantStock';
 import { placeSection4Features } from './section4Features';
@@ -425,9 +425,11 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     delete g.scatter;
     const c = g.item.category;
     // wands are a delver's ranged answer (strong bots lost late fights without them); rings were the redundant pile
-    const keep = c === 'weapon' || c === 'armor' ? SCATTER_KEEP.gear : c === 'ring' ? SCATTER_KEEP.ring : c === 'wand' ? SCATTER_KEEP.wand : 1;
+    const share = roads ? ECONOMY.scatter : SCATTER_KEEP;
+    const keep = c === 'weapon' || c === 'armor' ? share.gear : c === 'ring' ? share.ring : c === 'wand' ? share.wand : 1;
     return thin.next() < keep;
   });
+  if (roads) thinChests(floor, new SeededRNG(hashSeed(`${floorSeed}|thin-chests`)));
   // two finds on one floor are seldom the same thing twice
   const seen = new Set<string>();
   if (!roads) floor.classicGear = true;
@@ -460,6 +462,39 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
 }
 
 /**
+ * Economy round 2: an ordinary chest gave a ring and a wand on nearly every floor, about fifty a run, most of them the
+ * third copy of something. Some now hold supplies instead, some hold less, and deep piles are smaller. A chest is never
+ * left empty, and locked, cursed and early ones are as they were. Its own stream: nothing else on the floor moves.
+ */
+function thinChests(floor: DungeonFloor, rng: SeededRNG): void {
+  const t = ECONOMY.chests;
+  if (floor.depth >= t.goldFrom) {
+    for (const it of [...floor.groundItems.map((g) => g.item), ...floor.chests.flatMap((c) => c.items)]) {
+      if (it.templateId === 'gold') it.quantity = Math.max(5, Math.round(it.quantity * t.gold));
+    }
+  }
+  if (floor.depth < t.fromDepth) return;
+  // a statue's enchanted blade stood on one floor in three, the commonest loose Rare of all: some now guard supplies
+  for (const g of floor.groundItems) {
+    if (g.item.category !== 'weapon' || !g.item.enchant || g.item.questId || isArtifact(g.item)) continue;
+    const room = floor.rooms.find((r) => g.x >= r.x && g.x < r.x + r.w && g.y >= r.y && g.y < r.y + r.h);
+    if (room?.kind === 'statue' && !rng.chance(t.statue)) g.item = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), g.item.id);
+  }
+  for (const c of floor.chests) {
+    if (c.locked || c.cursed) continue;
+    for (const it of [...c.items]) {
+      const keep = it.category === 'ring' ? t.keep.ring : it.category === 'wand' ? t.keep.wand : it.category === 'weapon' || it.category === 'armor' ? t.keep.gear : 1;
+      if (isArtifact(it) || it.questId || rng.chance(keep)) continue;
+      const at = c.items.indexOf(it);
+      if (c.items.length > 1 && !rng.chance(t.supplies)) c.items.splice(at, 1);
+      else c.items[at] = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), it.id);
+    }
+  }
+}
+/** What a chest holds in place of a spare trinket: things that are used up. */
+const CHEST_SUPPLIES = ['oil_flask', 'ration', 'potion_healing', 'vigil_candle', 'scroll_identify', 'smoke_bomb', 'seed_sungrass'];
+
+/**
  * Economy overhaul: open the floor's shop. Fixed shops use the room the generator set aside; a merchant on the road (and
  * a short expedition's) sets up in a plain, empty chamber. Stalls never block a step, so the checked layout stands.
  */
@@ -480,7 +515,7 @@ function placeMerchant(floor: DungeonFloor, floorSeed: number, maxDepth: number,
   const blocked = new Set([...floor.tiles.keys()].filter((i) => taken.has(i) || !reach.has(i)));
   const foesIn = (r: RoomRect) => floor.enemies.filter((e) => inRoom(r, e));
   const plain = floor.rooms
-    .filter((r) => r.kind === 'standard' && !r.template && !r.landmark && !r.story && !busy.has(r.id) && !stairs.some((p) => inRoom(r, p)))
+    .filter((r) => r.kind === 'standard' && r.feature !== 'nest' && !r.template && !r.landmark && !r.story && !busy.has(r.id) && !stairs.some((p) => inRoom(r, p)))
     .map((r) => ({ r, spots: stallSpots(floor, r, blocked, true).length, foes: foesIn(r), bare: !r.feature && !company.some((p) => inRoom(r, p)) }))
     .filter((c) => c.spots >= 4 && !c.foes.some((e) => e.isBoss || e.isElite || e.carriedItems?.length));
   // an empty, roomy, bare chamber first; failing that one with foes, one with a feature or company, and last a cramped one

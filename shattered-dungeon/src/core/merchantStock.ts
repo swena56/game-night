@@ -5,10 +5,12 @@
  */
 import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
 import { ALL_RINGS, ALL_WANDS } from './dungeon';
+import { effectiveStance } from './light';
 import { askingPrice, ECONOMY, MERCHANT_DEFS, tidyPrice, type MerchantKind } from './economy';
 import { applyRarity, ARMOR_GLYPHS, RARITY_DEFS, rarityName, rollLoot, sealPact, WEAPON_ENCHANTS, type Rarity } from './itemRarity';
 import { hashSeed, SeededRNG } from './rng';
-import { TileType, type DungeonFloor, type Item, type MerchantState, type RoomRect, type ShopItem } from './types';
+import { RUNE_DEFS } from './runes';
+import { TileType, type DungeonFloor, type Hero, type Item, type MerchantState, type RoomRect, type RuneId, type ShopItem } from './types';
 
 interface Ware {
   tpl: string;
@@ -37,12 +39,23 @@ export function merchantPlan(depth: number, floorSeed: number, maxDepth = 25, ro
   const fixed = ECONOMY.shops[depth];
   if (fixed) return { kind: weighted(rng, fixed), wandering: false };
   const r = ECONOMY.wandering;
-  if (!roads || !rng.chance(r.floors[depth] ?? 0)) return null;
-  return { kind: weighted(rng, r.kinds), wandering: true };
+  if (!roads) return null;
+  if (rng.chance(r.floors[depth] ?? 0)) return { kind: weighted(rng, r.kinds), wandering: true };
+  const l = ECONOMY.lampless;
+  return depth >= l.from && stream(floorSeed, 'lampless').chance(l.chance) ? { kind: 'lampless', wandering: true } : null;
+}
+
+/**
+ * Will the merchant in this room deal with this hero? The Lampless keeps no company with a torch held high: turn it
+ * down, or out. Everyone else trades with anyone until they close.
+ */
+export function tradesWith(floor: DungeonFloor, hero: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'>): boolean {
+  const m = floor.merchant;
+  return !m?.closed && (m?.kind !== 'lampless' || effectiveStance(hero) !== 'bright');
 }
 
 /** Weapons or armour of the depth's tier or the one below it. */
-function gearPool(category: 'weapon' | 'armor', depth: number): string[] {
+export function gearPool(category: 'weapon' | 'armor', depth: number): string[] {
   const top = Math.max(2, Math.min(5, Math.ceil(depth / 5) + 1));
   return Object.values(ITEM_TEMPLATES)
     .filter((t) => t.category === category && !t.alwaysIdentified && (t.tier === top || t.tier === top - 1) && (t.tier ?? 0) >= 2 && t.templateId !== 'mages_staff')
@@ -60,6 +73,7 @@ const THROWN: [string, number][] = [['throwing_knife', 4], ['fishing_spear', 2],
 function staples(kind: MerchantKind, depth: number): Ware[] {
   const food = depth >= 16 ? 'honeyed_stew' : depth >= 8 ? 'pasty' : 'ration';
   const oil = depth >= 11 ? 'oil_flask_large' : 'oil_flask';
+  if (kind === 'lampless') return [];
   if (kind === 'peddler') return [{ tpl: oil }, { tpl: food }];
   const base: Ware[] = [{ tpl: 'potion_healing' }, { tpl: food }, { tpl: oil }];
   if (kind === 'quartermaster') base.push({ tpl: 'potion_healing' }, { tpl: 'ration' });
@@ -91,10 +105,20 @@ function tradeGoods(kind: MerchantKind, depth: number, rng: SeededRNG): Ware[] {
     case 'curio':
       out.push(...some(ALL_RINGS, 2), ...some(ALL_WANDS, 1), { tpl: rng.pick(gearPool(rng.chance(0.5) ? 'weapon' : 'armor', depth)), pact: true });
       break;
+    case 'archivist':
+      out.push(...some(UTILITY_SCROLLS, 3), { tpl: rng.chance(0.4) ? 'scroll_upgrade' : 'scroll_enchantment' }, { tpl: 'keepers_charm' }, { tpl: 'wick_cordial' });
+      break;
+    case 'lampless':
+      out.push(
+        { tpl: rng.pick(gearPool('weapon', depth)), pact: true }, { tpl: rng.pick(gearPool('armor', depth)), pact: true },
+        { tpl: 'oil_lumen' }, { tpl: rng.chance(0.4) ? 'ring_gloam' : 'keepers_charm' }
+      );
+      return out;
     case 'peddler':
       out.push(...some(['scroll_upgrade', 'potion_strength', 'scroll_enchantment', 'potion_healing', 'potion_haste', 'scroll_magic_mapping', ...ALL_RINGS.slice(0, 3), ...ALL_WANDS.slice(0, 3)], 2), thrown());
       break;
   }
+  if (kind === 'arcanist') out.push({ tpl: 'keepers_charm' });
   if (rng.chance(ECONOMY.strapChance[kind])) out.push({ tpl: 'pack_strap' });
   if ((kind === 'arcanist' || kind === 'curio') && rng.chance(0.6)) out.push({ tpl: 'stillglass_ward' });
   if ((kind === 'arcanist' || kind === 'curio' || kind === 'peddler') && rng.chance(0.5)) out.push({ tpl: 'lampblack_salt' });
@@ -109,7 +133,7 @@ function showpiece(kind: MerchantKind, depth: number, rng: SeededRNG): Ware | nu
   if (!rng.chance(ECONOMY.showpiece.chance[kind])) return null;
   const tiers = [...ECONOMY.showpiece.tiers].reverse().find((t) => depth >= t.from) ?? ECONOMY.showpiece.tiers[0];
   const tier = weighted<Rarity>(rng, tiers.weights as Partial<Record<Rarity, number>>);
-  const artifact = kind === 'quartermaster' || kind === 'alchemist' || ((kind === 'curio' || kind === 'peddler') && rng.chance(0.5));
+  const artifact = kind === 'quartermaster' || kind === 'alchemist' || kind === 'archivist' || ((kind === 'curio' || kind === 'peddler' || kind === 'lampless') && rng.chance(0.5));
   if (artifact) return { tpl: rng.pick(ARTIFACTS), showpiece: 'epic' };
   if (kind === 'arcanist') return { tpl: rng.pick([...ALL_WANDS, ...ALL_RINGS]), showpiece: tier };
   return { tpl: rng.pick(gearPool(rng.chance(0.5) ? 'weapon' : 'armor', depth)), showpiece: tier };
@@ -181,6 +205,18 @@ function offeredEnchants(kind: MerchantKind, floorSeed: number): string[] {
   return [...rng.shuffle([...WEAPON_ENCHANTS]).slice(0, 3), ...rng.shuffle([...ARMOR_GLYPHS]).slice(0, 2)];
 }
 
+/** Two of the four elements, for a merchant who cuts runes. */
+function offeredRunes(kind: MerchantKind, floorSeed: number): RuneId[] | undefined {
+  if (!MERCHANT_DEFS[kind].services.includes('attune')) return undefined;
+  return stream(floorSeed, 'runes').shuffle(Object.keys(RUNE_DEFS) as RuneId[]).slice(0, 2);
+}
+
+/** The elements on offer (a shop from an older save works them out on first asking). */
+export function runesOf(floor: DungeonFloor): RuneId[] {
+  const m = merchantOf(floor);
+  return (m.runes ??= offeredRunes(m.kind, floor.seed)) ?? [];
+}
+
 /**
  * Floor tiles where a stall can stand: the inside of a shop room, or, for a merchant who takes what room there is
  * (`wide`), every tile that is not in a doorway.
@@ -211,6 +247,7 @@ export function openShop(floor: DungeonFloor, room: RoomRect, floorSeed: number,
   const spots = stallSpots(floor, room, taken, wide).slice(0, wandering ? ECONOMY.wandering.wares : MAX_STALLS);
   floor.merchant = { kind, slots: spots, restocks: 0, tempers: 0, enchants: offeredEnchants(kind, floorSeed) };
   if (wandering) floor.merchant.wandering = true;
+  floor.merchant.runes = offeredRunes(kind, floorSeed);
   floor.shopItems = [];
   layTables(floor, floorSeed, true);
   return floor.merchant;
@@ -262,6 +299,15 @@ export function applyReputationToShop(floor: DungeonFloor, reputation: number): 
     s.originalPrice = s.originalPrice ?? s.price;
     s.price = tidyPrice(s.price * ratio);
   }
+}
+
+/** A hero walks up to the Lampless with a bright torch: say, once, why nobody will deal. */
+export function shyMerchant(floor: DungeonFloor, hero: Pick<Hero, 'x' | 'y' | 'torchFuel' | 'hunger' | 'torchStance'>, log: (t: string, tone: 'info') => void): void {
+  const m = floor.merchant;
+  if (!m || m.kind !== 'lampless' || m.closed || m.shied || tradesWith(floor, hero)) return;
+  if (floor.rooms[floor.tiles[hero.y * floor.width + hero.x]?.roomId]?.kind !== 'shop') return;
+  m.shied = true;
+  log('🌑 Tables, and wares on them, and a shape behind that turns away from your torch. It might deal with you if the light were lower.', 'info');
 }
 
 /** What a merchant says when a hero first walks in: who they are, and the piece they are proudest of. */

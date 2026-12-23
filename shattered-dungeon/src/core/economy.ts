@@ -9,8 +9,15 @@
  */
 import type { Item, ItemCategory } from './types';
 
-export type MerchantKind = 'quartermaster' | 'armorer' | 'alchemist' | 'arcanist' | 'curio' | 'peddler';
-export type ServiceId = 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock' | 'hold' | 'scout' | 'bargain' | 'rework';
+export type MerchantKind = 'quartermaster' | 'armorer' | 'alchemist' | 'arcanist' | 'curio' | 'peddler' | 'archivist' | 'lampless';
+export type ServiceId =
+  | 'temper' | 'enchant' | 'identify' | 'uncurse' | 'restock' | 'hold' | 'scout' | 'bargain' | 'rework'
+  // survival: the lamp, the body, the mind, and a hand for whoever has nothing left
+  | 'refuel' | 'mend' | 'steady' | 'alms'
+  // specialization
+  | 'edge' | 'attune' | 'transmute' | 'survey'
+  // paid for in peace of mind, never coin
+  | 'whisper' | 'barter' | 'unname';
 
 export const ECONOMY = {
   /** Gold coming in, beyond the piles and chests the generator places. */
@@ -42,8 +49,8 @@ export const ECONOMY = {
   buy: {
     markup: 1.6,
     /** weapons, armor, rings and wands: power costs more than supplies */
-    gear: 2.1,
-    showpiece: 2.8,
+    gear: 2.4,
+    showpiece: 3.6,
     pact: 0.6,
     deal: 0.6,
     haggleWin: 0.8,
@@ -63,7 +70,25 @@ export const ECONOMY = {
 
   services: {
     /** +1 to a piece of gear: base × growth^(its level), and dearer each time the same smith works */
-    temper: { base: 180, growth: 1.8, perVisit: 0.5 },
+    temper: { base: 180, growth: 1.8, perVisit: 0.5, perMerchant: 2 },
+    /** an edge of the player's own choosing; one bought edge to a piece, three edges in all */
+    edge: { base: 200, perTier: 30, most: 3 },
+    /** an elemental rune cut into a weapon or armor */
+    attune: { price: 150, replace: 1.4 },
+    /** one piece for another of its kind and tier; once a piece */
+    transmute: { base: 90, perRank: 45 },
+    /** lamp filled on the spot: cheaper by the drop than flasks, but none of it can be carried off */
+    refuel: { perOil: 0.1, least: 60 },
+    mend: { price: 75 },
+    steady: { price: 45, sanity: 40, ward: 40 },
+    /** given to a hero who can't pay for the cheapest flask or loaf: once a merchant */
+    alms: { oilUnder: 90, purseUnder: 40 },
+    survey: { price: 60 },
+    /** the Lampless take a share of a mind. `spare` must be left over, so a shaken hero has nothing to sell */
+    whisper: { sanity: 25 },
+    barter: { sanity: 30 },
+    unname: { sanity: 15 },
+    sanitySpare: 20,
     /** a chosen enchantment or glyph */
     enchant: { base: 240, perTier: 45, replace: 1.4 },
     /** one property changed for another of its kind; dearer by tier, and the second time */
@@ -86,10 +111,10 @@ export const ECONOMY = {
   /** Which merchant keeps the fixed shop on each shop floor (weights). */
   shops: {
     3: { quartermaster: 45, armorer: 35, alchemist: 20 },
-    6: { armorer: 50, alchemist: 30, arcanist: 20 },
-    11: { arcanist: 45, armorer: 25, curio: 30 },
-    16: { armorer: 40, curio: 35, arcanist: 25 },
-    21: { arcanist: 35, armorer: 35, alchemist: 30 },
+    6: { armorer: 45, alchemist: 25, arcanist: 15, archivist: 15 },
+    11: { arcanist: 35, armorer: 25, curio: 20, archivist: 20 },
+    16: { armorer: 35, curio: 25, arcanist: 20, archivist: 20 },
+    21: { arcanist: 30, armorer: 30, alchemist: 25, archivist: 15 },
   } as Record<number, Partial<Record<MerchantKind, number>>>,
   /** Short expeditions have guardians on the usual shop floors, so their shops stand here instead. */
   shortRunShops: {
@@ -101,22 +126,29 @@ export const ECONOMY = {
   wandering: {
     /** floor → chance; likelier late, where the fixed shops have run out but the coin has not */
     floors: { 8: 0.35, 9: 0.3, 13: 0.35, 14: 0.3, 18: 0.35, 19: 0.3, 23: 0.55, 24: 0.55 } as Record<number, number>,
-    kinds: { peddler: 35, armorer: 30, arcanist: 20, alchemist: 15 } as Partial<Record<MerchantKind, number>>,
+    kinds: { peddler: 30, armorer: 25, arcanist: 20, alchemist: 15, archivist: 10 } as Partial<Record<MerchantKind, number>>,
     wares: 6,
   },
+  /** The Lampless: on a floor with no other merchant, and only for a hero whose torch is not held high. */
+  lampless: { from: 7, chance: 0.22 },
   /** Chance that a merchant has a showpiece, and what tier it is by depth (weights). */
   showpiece: {
-    chance: { quartermaster: 0.2, armorer: 0.65, alchemist: 0.25, arcanist: 0.65, curio: 1, peddler: 0.3 } as Record<MerchantKind, number>,
+    chance: { quartermaster: 0.2, armorer: 0.65, alchemist: 0.25, arcanist: 0.65, curio: 1, peddler: 0.3, archivist: 0.35, lampless: 1 } as Record<MerchantKind, number>,
     tiers: [
       { from: 1, weights: { rare: 55, epic: 45 } },
       { from: 8, weights: { epic: 78, legendary: 22 } },
       { from: 16, weights: { epic: 48, legendary: 42, mythic: 10 } },
     ],
   },
-  strapChance: { quartermaster: 1, curio: 1, armorer: 0.5, alchemist: 0.5, arcanist: 0.5, peddler: 0.3 } as Record<MerchantKind, number>,
+  strapChance: { quartermaster: 1, curio: 1, armorer: 0.5, alchemist: 0.5, arcanist: 0.5, peddler: 0.3, archivist: 0.3, lampless: 0 } as Record<MerchantKind, number>,
+
+  /** Share of loose gear that stays on the floor (competitive matches keep SCATTER_KEEP in dungeon.ts). */
+  scatter: { gear: 0.4, ring: 0.3, wand: 0.5 },
+  /** Ordinary chests from floor 3: the share of each kind kept, and how often a supply takes its place. */
+  chests: { fromDepth: 3, keep: { ring: 0.35, wand: 0.4, gear: 0.7 }, supplies: 0.45, statue: 0.45, goldFrom: 6, gold: 0.65 },
 
   /** Loose Common gear past this floor is a bag-filler: this share of it turns up as coin instead. */
-  clutter: { fromDepth: 6, toGold: 0.6 },
+  clutter: { fromDepth: 6, toGold: 0.35 },
   /** Merchants sell upgrades now, so fewer lie about: past this floor, this share of loose Upgrade scrolls is a purse instead. */
   looseUpgrades: { fromDepth: 6, toGold: 0.6, purse: 90 },
 
@@ -147,37 +179,49 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'quartermaster', name: 'Quartermaster', icon: '🎒', tint: '#c08a4a',
     blurb: 'Food, oil, bandages and bigger bags.',
     greeting: '"Fed, lit and bandaged. That is all anyone down here ever needed."',
-    services: ['scout', 'identify', 'restock'], trade: ['food', 'fuel', 'thrown'], tradeText: 'food, oil and throwing gear',
+    services: ['refuel', 'steady', 'scout', 'identify', 'restock'], trade: ['food', 'fuel', 'thrown'], tradeText: 'food, oil and throwing gear',
   },
   armorer: {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
     blurb: 'Weapons, armor and a forge that is still hot.',
     greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
-    services: ['temper', 'rework', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
+    services: ['temper', 'edge', 'rework', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
   },
   alchemist: {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
     blurb: 'Draughts, seeds and salts that lift a curse.',
     greeting: '"Nothing here will kill you. Not if you read the label."',
-    services: ['identify', 'uncurse', 'bargain', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
+    services: ['mend', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
   },
   arcanist: {
     kind: 'arcanist', name: 'Arcanist', icon: '🔮', tint: '#8f7fd6',
     blurb: 'Wands, rings, scrolls and enchantments cut to order.',
     greeting: '"Every blade wants to be something more. I only ask what it wants."',
-    services: ['enchant', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
+    services: ['enchant', 'attune', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
   },
   curio: {
     kind: 'curio', name: 'Curio Dealer', icon: '🏺', tint: '#d4b06a',
     blurb: 'One of everything, and never the same one twice.',
     greeting: '"Look, do not touch. Unless you can pay for it."',
-    services: ['scout', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
+    services: ['transmute', 'scout', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
   },
   peddler: {
     kind: 'peddler', name: 'Wandering Peddler', icon: '🧳', tint: '#a8926a',
     blurb: 'A small pack, a short stay, and whatever fell off the last cart.',
     greeting: '"A customer with a pulse! Quickly now, before something hears us."',
-    services: ['scout', 'identify'], trade: [], tradeText: '',
+    services: ['refuel', 'scout', 'identify'], trade: [], tradeText: '',
+  },
+  archivist: {
+    kind: 'archivist', name: 'Archivist', icon: '📚', tint: '#7fa3b8',
+    blurb: 'Scrolls, surveys, and a quiet chair under a good lamp.',
+    greeting: '"Everything lost down here was written down first. Sit. Which page do you need?"',
+    services: ['survey', 'steady', 'scout', 'identify', 'uncurse', 'restock'], trade: ['scroll', 'misc'], tradeText: 'scrolls and curiosities',
+  },
+  lampless: {
+    kind: 'lampless', name: 'The Lampless', icon: '🌑', tint: '#8a86b8',
+    blurb: 'Things that were given up. It does not take coin for all of them.',
+    greeting: '"There. Easier, is it not, when neither of us can see what the other is."',
+    services: ['whisper', 'barter', 'unname'], trade: [], tradeText: '',
   },
 };
 
@@ -244,6 +288,16 @@ export function reworkPrice(rank: number, done = 0): number {
   return (r.base + r.perRank * rank) * Math.pow(r.again, done);
 }
 
+export function edgePrice(tier: number | undefined): number {
+  const e = ECONOMY.services.edge;
+  return e.base + e.perTier * ((tier ?? 1) - 1);
+}
+
+export function transmutePrice(rank: number): number {
+  const t = ECONOMY.services.transmute;
+  return t.base + t.perRank * rank;
+}
+
 export function restockPrice(depth: number, done = 0): number {
   const r = ECONOMY.services.restock;
   return (r.base + r.perRegion * Math.floor((Math.max(1, depth) - 1) / 5)) * Math.pow(r.growth, done);
@@ -265,12 +319,14 @@ export function isHoard(gold: number, depth: number): boolean {
 
 /** Piles of coin a slain foe leaves, rolled in a fixed order so solo and co-op agree. */
 export function foeGold(
-  foe: { kind: string; isElite?: boolean; isBoss?: boolean },
+  foe: { kind: string; isElite?: boolean; isBoss?: boolean; summonerId?: string },
   killer: { ring?: { templateId: string; level: number } | null; weapon?: { enchant?: string } | null },
   rng: { chance: (p: number) => boolean; int: (a: number, b: number) => number }
 ): number[] {
   const i = ECONOMY.income;
   const piles: number[] = [];
+  // what is called up can be called up again: a caller left alive must not be a purse without a bottom
+  if (foe.summonerId || foe.kind === 'hollow') return piles;
   if (killer.ring?.templateId === 'ring_wealth' && rng.chance(i.wealth.chance + killer.ring.level * i.wealth.chancePerLevel)) {
     piles.push(Math.round(rng.int(i.wealth.min, i.wealth.max) * (1 + i.wealth.perLevel * (killer.ring.level + 1))));
   }

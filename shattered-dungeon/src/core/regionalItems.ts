@@ -77,6 +77,9 @@ export const FOUND_ITEMS: readonly FoundItemDef[] = [
   { id: 'wick_cordial', name: "Wick-Keeper's Cordial", category: 'misc', region: 'prison', color: '#e0a458', value: 50,
     description: 'Restores 35 sanity, and for 25 turns the dark weighs on you a quarter as much.',
     use: 'Night-watch issue: one mouthful at the lamp, one at the end of the round.', place: 'Floor 3 and below; merchants of oil and oddities', readings: {} },
+  { id: 'keepers_charm', name: "Keeper's Charm", category: 'misc', region: 'prison', color: '#ffd9a0', value: 60,
+    description: 'Works by itself, once, from your pack. When your torch goes out or your mind sinks below 20, it burns up: 150 oil for the torch, 25 sanity, and 15 turns of the dark weighing a quarter as much.',
+    use: 'A wick, a hair and a knot. Every keeper carried one and none would say who for.', place: 'Archivists and arcanists', readings: {} },
   // ---- campfire recipes (#2687): one from each region's kitchen or shelter; all can be cooked at a pot -------------
   { id: 'food_cistern_broth', name: 'Cistern Broth', category: 'food', region: 'sewers', color: '#4d7c5f', value: 30,
     description: "Watchman Corin's recipe. Mends some health and stops poison.", use: '"Boil it until it stops moving."', place: "The watchman's pot", readings: {} },
@@ -100,7 +103,7 @@ export function classReading(templateId: string, heroClass: HeroClass): string |
   return FOUND_ITEM_BY_ID.get(templateId)?.readings[heroClass];
 }
 
-const STACKS: ReadonlySet<string> = new Set(['surveyors_chalk', 'coin_misstrike', 'glassroot_shard', 'glassroot_lamp', 'stillglass_ward', 'lampblack_salt', 'vigil_candle', 'wick_cordial']);
+const STACKS: ReadonlySet<string> = new Set(['surveyors_chalk', 'coin_misstrike', 'glassroot_shard', 'glassroot_lamp', 'stillglass_ward', 'lampblack_salt', 'vigil_candle', 'wick_cordial', 'keepers_charm']);
 
 export const FOUND_ITEM_TEMPLATES = Object.fromEntries(
   FOUND_ITEMS.map((d) => [d.id, {
