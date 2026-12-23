@@ -1,6 +1,7 @@
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
+import { armorAffixThorns } from './itemRarity';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -10,10 +11,10 @@ import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatu
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
 import { inSteam } from './elements';
-import { createEnemyFromTemplate, getEnemyAIRole } from './content';
+import { getActiveSynergiesForHero, createEnemyFromTemplate, getEnemyAIRole } from './content';
 import { areRivalFactions } from './ecology';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
-import { addFuel, effectiveStance, noticeRange } from './light';
+import { effectiveStance, noticeRange } from './light';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
 import { advanceBossPhase, isScriptedBoss, runBossScript } from './bossScripts';
@@ -290,51 +291,15 @@ function runAllyTurn(
     }
   }
 
-  // #49: Stationary Arcane Ward turret obeys wardStance (flanker / bodyguard / lantern_bearer)
+  // A conjured Arcane Ward stands still and shoots
   if (ally.kind === 'arcane_ward') {
-    const stance = ally.wardStance ?? hero.wardStance ?? 'flanker';
-    const distToHero = chebyshev(ally.x, ally.y, hero.x, hero.y);
-    if (stance === 'bodyguard') {
-      if (distToHero <= 3) {
-        const cap = hero.maxShield + 4;
-        if (hero.shield < cap) hero.shield = Math.min(cap, hero.shield + 2);
-      }
-      // Bodyguard prioritizes the hostile closest to the hero
-      let closest: Enemy | null = null;
-      let bestH = 999;
-      for (const h of hostiles) {
-        const dHero = chebyshev(hero.x, hero.y, h.x, h.y);
-        const dWard = chebyshev(ally.x, ally.y, h.x, h.y);
-        if (dWard <= 5 && dHero < bestH && hasLineOfSight(floor, ally.x, ally.y, h.x, h.y, 5)) {
-          bestH = dHero;
-          closest = h;
-        }
-      }
-      if (closest) target = closest;
-    } else if (stance === 'lantern_bearer') {
-      if (distToHero <= 4) {
-        addFuel(hero, 2);
-        if ((hero.dread ?? 0) > 0) hero.dread = Math.max(0, (hero.dread ?? 0) - 2);
-      }
-    }
-    const maxRange = stance === 'flanker' ? 6 : stance === 'lantern_bearer' ? 4 : 5;
-    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= maxRange) {
-      events.emit({
-        type: 'projectile',
-        fromX: ally.x,
-        fromY: ally.y,
-        toX: target.x,
-        toY: target.y,
-        color: stance === 'lantern_bearer' ? '#fbbf24' : stance === 'bodyguard' ? '#60a5fa' : '#2dd4bf',
-        style: 'magic',
-      });
+    if (target && chebyshev(ally.x, ally.y, target.x, target.y) <= 6) {
+      events.emit({ type: 'projectile', fromX: ally.x, fromY: ally.y, toX: target.x, toY: target.y, color: '#2dd4bf', style: 'magic' });
       const baseDmg = Math.max(1, rng.int(ally.minDmg, ally.maxDmg) - rng.int(0, Math.max(0, target.dr)));
-      const dmg = stance === 'flanker' ? Math.max(1, Math.round(baseDmg * 1.25)) : baseDmg;
+      const dmg = Math.max(1, Math.round(baseDmg * 1.25));
       cb.damageEnemy(target, dmg, ally.name);
-      if (stance === 'flanker' && target.hp > 0) {
-        applyStatus(target.statuses, 'vulnerable', 2, 1, 'Arcane Ward');
-      }
-      cb.addLog(`Arcane Ward (${stance === 'lantern_bearer' ? 'Lantern' : stance === 'bodyguard' ? 'Bodyguard' : 'Flanker'}) zaps ${target.name} for ${dmg} damage!`, 'positive');
+      if (target.hp > 0) applyStatus(target.statuses, 'vulnerable', 2, 1, 'Arcane Ward');
+      cb.addLog(`Arcane Ward zaps ${target.name} for ${dmg} damage!`, 'positive');
     }
     return { timeSpent: 1 };
   }
@@ -969,8 +934,11 @@ export function runEnemyTurn(
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
         // round 2: Thorned Vow bites back
-        const thorns = opts.competitive ? 0 : relicThorns(hero, floor.depth);
-        if (thorns > 0 && enemy.hp > 0) cb.damageEnemy(enemy, thorns, 'Thorned Vow');
+        const vow = opts.competitive ? 0 : relicThorns(hero, floor.depth);
+        if (vow > 0 && enemy.hp > 0) cb.damageEnemy(enemy, vow, 'Thorned Vow');
+        // Briar-Forged armour, and the Aegis Reflector pairing on top of it
+        const briar = armorAffixThorns(hero.equipment.armor) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
+        if (briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
           applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');

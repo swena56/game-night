@@ -307,6 +307,8 @@ export interface UserPreferences {
   musicVolume: number;
   ambienceVolume: number;
   uiVolume: number;
+  /** Directional chimes for nearby doors, stairs and hazards (#79). */
+  audioCues?: boolean;
   showDpad: boolean;
   reduceMotion: boolean;
   combatShake: boolean;

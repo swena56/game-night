@@ -138,17 +138,6 @@ export function buyBack(hero: Hero, floor: DungeonFloor, itemId: string, purse: 
   return { ok: true, value: { item: entry.item, price: entry.price } };
 }
 
-/** Break an item (whole stack) down anywhere for a little gold. */
-export function salvageItem(hero: Hero, itemId: string): TxResult<{ item: Item; gold: number }> {
-  const item = hero.inventory.find((i) => i.id === itemId);
-  if (!item) return { ok: false, reason: 'That item is no longer in your backpack.' };
-  const why = salvageRefusal(item);
-  if (why) return { ok: false, reason: why };
-  hero.inventory.splice(hero.inventory.indexOf(item), 1);
-  clearQuickslots(hero, item.id);
-  return { ok: true, value: { item, gold: salvageValue(item) } };
-}
-
 /** Salvage several at once (all-or-nothing). */
 export function salvageItems(hero: Hero, itemIds: readonly string[]): TxResult<{ items: Item[]; gold: number }> {
   const items: Item[] = [];

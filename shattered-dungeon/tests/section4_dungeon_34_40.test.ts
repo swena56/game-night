@@ -170,8 +170,9 @@ describe('Section 4 Dungeon & World Features (#34–#40)', () => {
     engine.recomputeFOV();
     expect(engine.inspectTile(ww.x, ww.y)?.title).toBe('Weakened Masonry');
 
-    // Without pickaxe: cannot breach
-    expect(engine.breachWallAt(ww.x, ww.y)).toBe(false);
+    // Without a pickaxe, walking into it does nothing
+    engine.moveOrAct(ww.x - adj.x, ww.y - adj.y);
+    expect(ww.breached).toBeFalsy();
 
     // With pickaxe: bumping/breaching opens shortcut
     engine.state.hero.inventory.push(createItemFromTemplate('pickaxe', 'pick1'));

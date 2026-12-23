@@ -623,10 +623,11 @@ export function placeSection4Features(
   difficulty: 'normal' | 'hard',
   maxDepth: number,
   runSeed?: string,
-  isValid?: (floor: DungeonFloor) => boolean
+  isValid?: (floor: DungeonFloor) => boolean,
+  sideStairs = true
 ): void {
   const rng = new SeededRNG(hashSeed(`${floorSeed}|section4`));
-  placeBranchStairs(floor, maxDepth);
+  if (sideStairs) placeBranchStairs(floor, maxDepth);
   placeTransitionRoom(floor, maxDepth, isValid);
   placeLockedTreasury(floor, rng, allocId, difficulty, isValid);
   const reach = walkableFromEntrance(floor);

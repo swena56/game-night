@@ -1,4 +1,4 @@
-import type { AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId, WardStance } from './types';
+import type { AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -2872,16 +2872,15 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'aegis_reflector',
     name: 'Aegis Reflector',
     icon: '🛡️',
-    desc: 'Thorns/Briar-Forged Armor + Ring of Elements/Tenacity: +2 thorns retaliation & +12% evasion.',
+    desc: 'Thorns, Briar-Forged or Bulwark Armor + Ring of Regeneration: +2 thorns retaliation & +12% evasion.',
     matches: (h) =>
       (h.equipment.armor?.glyph === 'thorns' || Boolean(h.equipment.armor?.affixes?.includes('thorned')) || Boolean(h.equipment.armor?.affixes?.includes('bulwark'))) &&
-      (heroOwnsTemplate(h, 'ring_elements') || heroOwnsTemplate(h, 'ring_tenacity')),
+      heroOwnsTemplate(h, 'ring_regeneration'),
     involvesItem: (i) =>
       i.glyph === 'thorns' ||
       Boolean(i.affixes?.includes('thorned')) ||
       Boolean(i.affixes?.includes('bulwark')) ||
-      i.templateId === 'ring_elements' ||
-      i.templateId === 'ring_tenacity',
+      i.templateId === 'ring_regeneration',
   },
   {
     id: 'frostbite_execution',
@@ -3430,28 +3429,6 @@ export const SHRINE_META: Record<
     costLabel: 'Once per expedition',
     rewardLabel: 'Refund and reallocate all spent talent points',
     desc: 'A silvered glass that unravels past choices, returning every talent point to be forged anew.',
-  },
-};
-
-/** #49: Ward/companion tactical stances. */
-export const WARD_STANCE_META: Record<WardStance, { id: WardStance; name: string; icon: string; desc: string }> = {
-  flanker: {
-    id: 'flanker',
-    name: 'Aggressive Flanker',
-    icon: '⚔️',
-    desc: 'Extended range (6 tiles), +25% damage, and applies Vulnerable on hit.',
-  },
-  bodyguard: {
-    id: 'bodyguard',
-    name: 'Defensive Bodyguard',
-    icon: '🛡️',
-    desc: 'Prioritizes threats closest to you and grants +2 shielding per turn while within 3 tiles.',
-  },
-  lantern_bearer: {
-    id: 'lantern_bearer',
-    name: 'Lantern-Bearer',
-    icon: '🏮',
-    desc: 'Restores +2 torch oil and calms dread by 2 each turn while within 4 tiles.',
   },
 };
 

@@ -108,6 +108,35 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await tools.waitFor({ state: 'detached', timeout: 5000 });
     await shot('status-colour');
 
+    // --- a rune is set by picking a weapon; two sets are saved and swapped; the materials show
+    await page.evaluate(() => {
+      const e = window.__spdDebug.engine();
+      e.debugSpawnItem('rune_ember');
+      e.debugSpawnItem('spear');
+      for (const g of [...e.getFloor().groundItems]) if (g.x === e.state.hero.x && g.y === e.state.hero.y) e.pickupGroundItem(g.item.id);
+      e.state.hero.salvageMaterials = { scrap: 3, arcaneDust: 1 };
+      e.events.emit({ type: 'state_updated' });
+    });
+    await page.locator('[data-spd-bag]').click();
+    await page.getByLabel('Save what you wear as set 1').click();
+    await shot('sets');
+    const wornId = () => page.evaluate(() => window.__spdDebug.engine().state.hero.equipment.weapon.id);
+    const first = await wornId();
+    await page.evaluate(() => { const e = window.__spdDebug.engine(); e.state.hero.strength = 20; e.useItem(e.state.hero.inventory.find((i) => i.templateId === 'spear').id); });
+    await page.getByLabel('Save what you wear as set 2').click();
+    assert.notEqual(await wornId(), first);
+    await page.getByLabel('Wear set 1').click();
+    assert.equal(await wornId(), first, 'set 1 is worn again');
+    assert.match(await page.locator('.spd-inv-modal').innerText(), /Scrap: 3/);
+    await page.locator('.spd-inv-modal').getByText(/Rune/).first().click();
+    await page.getByRole('button', { name: /^(set into gear)/i }).first().click();
+    await page.getByText('Select a Weapon or Armor to set the rune into').waitFor();
+    await shot('rune-target');
+    await page.locator('.spd-target-eligible').first().click();
+    await page.waitForTimeout(200);
+    assert.ok(await page.evaluate(() => { const h = window.__spdDebug.engine().state.hero; return [h.equipment.weapon, h.equipment.armor, ...h.inventory].some((i) => i?.socketedRune === 'ember'); }), 'the rune is set');
+    if (await page.locator('.spd-modal').count()) await page.keyboard.press('Escape');
+
     // --- a won run hangs its trophies, and they survive a reload
     await page.evaluate(() => {
       const e = window.__spdDebug.engine();
@@ -142,6 +171,18 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await shot('hearth');
     assert.match(await page.getByTestId('hearth-honours').innerText(), /15\//);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways overflow');
+    // --- the unlabelled option hides potion names in the run it starts
+    await page.getByText('3 · Extras').click();
+    await page.getByLabel(/Unlabelled potions/).check();
+    await shot('mystery-option');
+    await page.getByRole('button', { name: /Start Run/ }).click();
+    await page.waitForTimeout(400);
+    if (await page.locator('.spd-confirm').count()) { await page.locator('.spd-confirm').getByRole('button', { name: /start|abandon|yes/i }).first().click(); }
+    await page.waitForTimeout(1000);
+    const run = await page.evaluate(() => { const e = window.__spdDebug.engine(); const p = e.state.hero.inventory.find((i) => i.category === 'potion'); return { on: e.state.config.mysteryConsumables, name: p ? e.getDisplayName(p) : null }; });
+    console.log('unlabelled run:', JSON.stringify(run));
+    assert.equal(run.on, true);
+    assert.ok(run.name === null || !/Healing/.test(run.name), 'the starting potion hides its name');
     assert.deepEqual(errors, []);
     console.log('ALL PASSED', OUT);
   } catch (e) {

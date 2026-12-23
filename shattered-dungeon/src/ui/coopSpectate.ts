@@ -38,11 +38,6 @@ export function cycleSpectateTarget(
   return options[next].id;
 }
 
-/** #87: Fog-of-war reveal toggle is permitted only in non-competitive co-op rooms. */
-export function canToggleSpectatorFog(state: CoopGameState): boolean {
-  return !state.match;
-}
-
 export interface SpectatorDamageRow {
   heroId: string;
   name: string;

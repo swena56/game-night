@@ -118,7 +118,9 @@ import { BOSS_INTRO_LINE } from '../core/worldLore';
 import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
 import { CoopLobbyModal, TradeModal } from './CoopModal';
 import { getCombatTimerState, allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
-import { EliminatedBanner, MatchBar, MatchResults } from './MatchHud';
+import { EliminatedBanner, MatchBar, MatchResults, SpectatorControls } from './MatchHud';
+import { nearbyAudioCues } from '../audio/nearbyCues';
+import { itemRarity, rarityRank } from '../core/itemRarity';
 
 /** Phase 6 Relic Rush: what the scene marks — relics this team knows lie on the ground here, and the gates. */
 function matchMarkers(cs: CoopGameState): { kind: 'relic' | 'gate' | 'hearth'; x: number; y: number; value?: number; open?: boolean }[] {
@@ -2421,8 +2423,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       musicVolume: prefs.musicVolume,
       ambienceVolume: prefs.ambienceVolume,
       uiVolume: prefs.uiVolume,
+      accessibilityCuesEnabled: Boolean(prefs.audioCues),
     });
   }, [prefs, muted, rendererGen]);
+
+  // Loot landing in view chimes by rarity (#76), and the audio guide sounds what is near (#79)
+  const knownLootRef = useRef<{ floor: unknown; ids: Set<string> }>({ floor: null, ids: new Set() });
+  useEffect(() => {
+    const eng = engineRef.current;
+    const aud = audioRef.current;
+    if (!eng || !aud || !ready) return;
+    const f = eng.getFloor();
+    const h = eng.state.hero;
+    const fresh = f.groundItems.filter((g) => !knownLootRef.current.ids.has(g.item.id));
+    const key = `${eng.state.config.seed}:${f.depth}`;
+    const sameFloor = knownLootRef.current.floor === key;
+    knownLootRef.current = { floor: key, ids: new Set(f.groundItems.map((g) => g.item.id)) };
+    if (sameFloor && fresh.length) {
+      const seen = fresh.filter((g) => getTile(f, g.x, g.y)?.visible);
+      const best = seen.sort((a, b) => rarityRank(itemRarity(b.item)) - rarityRank(itemRarity(a.item)))[0];
+      if (best) aud.playLootDrop(rarityRank(itemRarity(best.item)), rendererRef.current?.screenPan(best.x, best.y) ?? 0, Math.hypot(best.x - h.x, best.y - h.y));
+    }
+    if (prefsRef.current.audioCues) aud.playNearbyAccessibilityCues(nearbyAudioCues(f, h, (x, y) => rendererRef.current?.screenPan(x, y) ?? 0));
+  }, [tick, ready]);
 
   // Delay Run Summary modal on death so the 3D hero death animation plays unobstructed
   const runStatus = engineRef.current?.state.status;
@@ -2704,7 +2727,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   ) => {
     const old = engineRef.current?.state.config;
     // left out: the same kind of run again, so losing to a practice boss puts you back in front of it
-    const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario };
+    const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario, mysteryConsumables: old?.mysteryConsumables };
     const side = isSideRun(trial);
     stopAutoWalk();
     deleteGameSlot(roomSlotKey).catch(() => {});
@@ -4093,19 +4116,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <UiIcon name="eye" size={16} />
               <span>Spectating <b>{watchedName}</b></span>
               <span className="spd-spectate-sub">{myCoopHero ? (myCoopHero.dead ? 'You have fallen. Following the party.' : 'You are out of this match.') : 'Watching only. You cannot act.'}</span>
-              {watchable.length > 1 && (
-                <label className="spd-spectate-select">Follow
-                  <select
-                    aria-label="Follow party member"
-                    value={watchedId ?? ''}
-                    onChange={(event) => {
-                      spectateTargetRef.current = event.target.value;
-                      if (coopStateRef.current) applyCoopPacket({ state: coopStateRef.current, events: [] });
-                    }}
-                  >
-                    {watchable.map((member) => <option key={member.id} value={member.id}>{member.playerName}</option>)}
-                  </select>
-                </label>
+              {coopState && watchable.length > 0 && (
+                <SpectatorControls
+                  state={coopState}
+                  viewerId={myCoopId}
+                  selectedId={watchedId}
+                  onSelectHero={(id) => {
+                    spectateTargetRef.current = id;
+                    if (coopStateRef.current) applyCoopPacket({ state: coopStateRef.current, events: [] });
+                  }}
+                />
               )}
             </div>
           )}

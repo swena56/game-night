@@ -84,8 +84,6 @@ export type EnemyWindupKind =
 
 export type LootRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
-export type NpcArchetype = 'merchant' | 'explorer' | 'shrine_spirit';
-
 export type AccessibilityCueKind = 'door' | 'stairs_down' | 'stairs_up' | 'hazard' | 'trap' | 'lava' | 'exit';
 
 export type AudioBusId =

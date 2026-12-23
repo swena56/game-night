@@ -661,7 +661,7 @@ export class CoopEngine {
     perilous = false
   ): DungeonFloor {
     if (this.scaleParty) partySize = this.scaleParty;
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match });
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match, sideStairs: false });
     // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
     unsealChallengeRooms(floor);
     const extraPlayers = Math.max(0, partySize - 1);
@@ -740,29 +740,6 @@ export class CoopEngine {
       floor.groundItems.push({ x: p1.x, y: p1.y, item: createItemFromTemplate('oil_flask', allocId()) });
       const p2 = rng.pick(openSpots);
       floor.groundItems.push({ x: p2.x, y: p2.y, item: createItemFromTemplate('potion_healing', allocId()) });
-    }
-
-    // #86: Place a shared party mule chest near the floor entrance stairs in co-op.
-    if (!this.state?.match && floor.entrance) {
-      let stashSpot: { x: number; y: number } | undefined;
-      for (const r of [1, 2]) {
-        for (let dy = -r; dy <= r && !stashSpot; dy++) {
-          for (let dx = -r; dx <= r && !stashSpot; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const sx = floor.entrance.x + dx;
-            const sy = floor.entrance.y + dy;
-            const tile = getTile(floor, sx, sy);
-            if (
-              tile &&
-              (tile.type === TileType.Floor || tile.type === TileType.Grass) &&
-              !(sx === floor.exit.x && sy === floor.exit.y)
-            ) {
-              stashSpot = { x: sx, y: sy };
-            }
-          }
-        }
-      }
-      floor.sharedStashPos = stashSpot ?? { x: floor.entrance.x, y: floor.entrance.y };
     }
 
     return floor;
@@ -1629,9 +1606,7 @@ export class CoopEngine {
       command.type === 'bot_personality' ||
       command.type === 'torch' ||
       command.type === 'torch_stance' ||
-      command.type === 'extract' ||
-      command.type === 'stash_deposit' ||
-      command.type === 'stash_withdraw'
+      command.type === 'extract'
     ) {
       const ok = this.executeFreeCommand(hero, command);
       if (ok) {
@@ -2094,75 +2069,6 @@ export class CoopEngine {
       this.state.offers = (this.state.offers ?? []).filter((o) => o.from !== from.id || o.to !== hero.id);
       this.addLog(`${hero.playerName} turns ${from.playerName} down.`, 'info');
       return true;
-    }
-    if (cmd.type === 'stash_deposit' || cmd.type === 'stash_withdraw') {
-      if (this.state.match) {
-        this.lastRejectReason = 'Shared party chest is only available in co-op.';
-        return false;
-      }
-      const floor = this.getFloor();
-      const nearStash =
-        (floor.sharedStashPos && chebyshev(hero.x, hero.y, floor.sharedStashPos.x, floor.sharedStashPos.y) <= 2) ||
-        chebyshev(hero.x, hero.y, floor.entrance.x, floor.entrance.y) <= 2 ||
-        chebyshev(hero.x, hero.y, floor.exit.x, floor.exit.y) <= 2;
-      if (!nearStash) {
-        this.lastRejectReason = 'Move near the party mule chest by the stairs to use it.';
-        return false;
-      }
-      const stash = (this.state.sharedStash ??= []);
-      const MAX_SHARED_STASH = 24;
-      if (cmd.type === 'stash_deposit') {
-        const idx = hero.inventory.findIndex((i) => i.id === cmd.itemId);
-        if (idx < 0) {
-          this.lastRejectReason = 'Item not in inventory.';
-          return false;
-        }
-        const item = hero.inventory[idx];
-        const qty = item.stackable ? Math.max(1, Math.min(item.quantity, Math.floor(cmd.quantity ?? item.quantity))) : 1;
-        const mergeTarget = item.stackable ? stash.find((s) => s.templateId === item.templateId && s.level === item.level) : undefined;
-        if (!mergeTarget && stash.length >= MAX_SHARED_STASH) {
-          this.lastRejectReason = 'Shared party chest is full.';
-          return false;
-        }
-        if (item.stackable && qty < item.quantity) {
-          item.quantity -= qty;
-          const clone = { ...item, id: this.allocId(), quantity: qty };
-          if (mergeTarget) mergeTarget.quantity += qty;
-          else stash.push(clone);
-        } else {
-          hero.inventory.splice(idx, 1);
-          if (mergeTarget) mergeTarget.quantity += item.quantity;
-          else stash.push(item);
-        }
-        credit(this.state, hero.id, 'itemsShared');
-        this.addLog(`🧳 ${hero.playerName} stowed ${item.name}${qty > 1 ? ` x${qty}` : ''} in the party mule chest.`, 'loot');
-        return true;
-      } else {
-        const idx = stash.findIndex((i) => i.id === cmd.itemId);
-        if (idx < 0) {
-          this.lastRejectReason = 'Item not in shared chest.';
-          return false;
-        }
-        const item = stash[idx];
-        const qty = item.stackable ? Math.max(1, Math.min(item.quantity, Math.floor(cmd.quantity ?? item.quantity))) : 1;
-        const heroMerge = item.stackable ? hero.inventory.find((i) => i.templateId === item.templateId && i.level === item.level) : undefined;
-        if (!heroMerge && hero.inventory.length >= packCapacity(hero)) {
-          this.lastRejectReason = 'Your pack is full.';
-          return false;
-        }
-        if (item.stackable && qty < item.quantity) {
-          item.quantity -= qty;
-          const clone = { ...item, id: this.allocId(), quantity: qty };
-          if (heroMerge) heroMerge.quantity += qty;
-          else hero.inventory.push(clone);
-        } else {
-          stash.splice(idx, 1);
-          if (heroMerge) heroMerge.quantity += item.quantity;
-          else hero.inventory.push(item);
-        }
-        this.addLog(`🧳 ${hero.playerName} took ${item.name}${qty > 1 ? ` x${qty}` : ''} from the party mule chest.`, 'loot');
-        return true;
-      }
     }
     if (cmd.type === 'extract') {
       const m = this.state.match;

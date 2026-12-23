@@ -270,8 +270,11 @@ export function generateFloor(
   partySize = 1,
   /** Hearth-unlocked set pieces this run may draw (round 2 phase 4); none for daily and shared-seed runs. */
   extraEncounters: readonly string[] = [],
-  /** Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). */
-  opts: { chambers?: boolean } = {}
+  /**
+   * Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). Co-op passes
+   * sideStairs: false: only solo runs can enter a side branch, and there they would lead to the ordinary next floor.
+   */
+  opts: { chambers?: boolean; sideStairs?: boolean } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -311,7 +314,7 @@ export function generateFloor(
       finalizeFloorLoot(floor, depth, floorSeed, maxDepth, opts.chambers !== false);
       if (!isBossFloor && opts.chambers !== false) {
         placeLinkedFeatures(floor);
-        placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid);
+        placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid, opts.sideStairs !== false);
         placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
         thinHealing(floor, floorSeed, partySize);
       }

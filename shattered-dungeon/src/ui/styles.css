@@ -3370,6 +3370,10 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-check, .spd-inline-field { display: inline-flex; align-items: center; gap: 4px; }
 .spd-inline-field select { background: #1c1917; color: #f5f5f4; border: 1px solid #57534e; border-radius: 4px; }
 
+.spd-loadouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.spd-loadout { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--spd-fs-sm); color: #d6d3d1; }
+.spd-loadout-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Denser grid: smaller cards, less padding, names two lines max */
 .spd-inv-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
 .spd-item-card { padding: 5px 4px 4px; }
@@ -3715,8 +3719,11 @@ button.spd-mk-service-head:disabled { cursor: default; opacity: 0.55; }
 }
 .spd-spectate-banner b { color: #f6e4bc; }
 .spd-spectate-sub { flex-basis: 100%; font-size: var(--spd-fs-sm); color: #9fb3cc; }
-.spd-spectate-select { display: flex; align-items: center; gap: 6px; color: #cbd5e1; }
-.spd-spectate-select select { max-width: 13rem; padding: 4px 6px; color: #f6e4bc; background: #1c2029; border: 1px solid #6b7689; border-radius: 5px; }
+.spd-spectator-controls { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.spd-spectator-follow { display: flex; align-items: center; gap: 8px; }
+.spd-spectator-target { flex: 1; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: #f6e4bc; }
+.spd-spectator-breakdown { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: var(--spd-fs-sm); color: #cbd5e1; }
+.spd-spectator-row { padding: 2px 6px; border-left: 3px solid; background: rgba(28, 32, 41, 0.8); border-radius: 3px; }
 .spd-spectate-private {
   position: absolute; inset: 0; z-index: 10000;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;

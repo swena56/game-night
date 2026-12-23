@@ -532,6 +532,7 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
     if (item.templateId.startsWith('stone_')) return { label: 'Use Runestone', icon: '', iconName: 'spark', kind: 'use' };
     return { label: 'Read Scroll', icon: '', iconName: 'journal', kind: 'use' };
   }
+  if (item.templateId.startsWith('rune_')) return { label: 'Set into gear', icon: '', iconName: 'spark', kind: 'use' };
   if (item.category === 'fuel') return { label: 'Refuel Torch', icon: '', iconName: 'oil', kind: 'use' };
   if (item.category === 'food') return { label: 'Eat Food', icon: '', iconName: 'food', kind: 'use' };
   if (item.category === 'seed') return { label: 'Plant / Use Seed', icon: '', iconName: 'spark', kind: 'use' };

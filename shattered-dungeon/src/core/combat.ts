@@ -1,7 +1,7 @@
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
-import { armorAffixThorns, armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
+import { armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
 import { shatterImpact } from './elements';
 import { adjacentHostiles, artifactArmor, artifactDamageMult, artifactSpeedMult, governorWard, stormglassJolts } from './legendaries';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';

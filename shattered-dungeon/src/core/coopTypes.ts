@@ -178,11 +178,7 @@ export type PlayerCommand =
   /** Gameplay depth phase 2 (PvE): how brightly your torch burns (free action). */
   | { type: 'torch_stance'; stance: 'bright' | 'low' | 'doused' }
   /** Phase 6: step onto an extraction point and leave the dungeon with what you carry. */
-  | { type: 'extract' }
-  /** #86: Deposit an item into the co-op shared party mule chest near the stairs. */
-  | { type: 'stash_deposit'; itemId: string; quantity?: number }
-  /** #86: Withdraw an item from the co-op shared party mule chest near the stairs. */
-  | { type: 'stash_withdraw'; itemId: string; quantity?: number };
+  | { type: 'extract' };
 
 /** Phase 5 party orders. Bots weigh them as objectives, never as suicidal instructions. */
 export type PartyOrderKind =
@@ -415,8 +411,6 @@ export interface CoopGameState {
   /** Gold found this run, spent or not (absent on older saves). */
   goldFound?: number;
   sharedKeys: Record<number, number>;      // depth -> iron keys
-  /** #86: Co-op shared party mule chest items (persisted across floors). */
-  sharedStash?: import('./types').Item[];
   lootRoundRobinIdx: number;
   scheduler: SchedulerEntry[];
   identifiedTemplates: string[];

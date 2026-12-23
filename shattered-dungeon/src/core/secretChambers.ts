@@ -22,7 +22,6 @@ import { DIRS_4, TileType, type DungeonFloor, type Enemy, type EnemyKind, type I
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth } from './content';
 import { rollLoot } from './itemRarity';
 import { chamberLegendary, makeLegendary } from './legendaries';
-import { REGIONAL_ENCOUNTERS } from './regionalContent';
 
 export type ChamberKind = 'relic' | 'lair' | 'vault' | 'library' | 'camp' | 'garden' | 'nest';
 
@@ -302,10 +301,6 @@ export function makeMiniboss(base: EnemyKind, name: string, id: string, x: numbe
   e.isElite = true;
   e.aiState = 'sleeping';
   return e;
-}
-
-export function regionalMinibossLore(encounter: string): string | undefined {
-  return REGIONAL_ENCOUNTERS.find((r) => r.id === encounter)?.loreSnippet;
 }
 
 /** The clue line for a region. */

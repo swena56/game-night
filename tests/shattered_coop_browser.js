@@ -29,6 +29,18 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
 };
 
+// The run opens at the Sanctuary (starting offering): step through it as a player does, then close any tip.
+async function enterDungeon(pg) {
+  if (await pg.locator('[data-testid="boon-draft"]').count()) {
+    await pg.getByText('Skip introduction', { exact: true }).click();
+    await pg.getByText('Descend without an offering', { exact: true }).click();
+    await pg.waitForTimeout(300);
+    const skip = pg.locator('.descent-skip');
+    if (await skip.count()) await skip.click().catch(() => {});
+  }
+  if (await pg.locator('.spd-tip-card').count()) await pg.keyboard.press('Escape');
+}
+
 function waitForHealth(port, timeoutMs = 15000) {
   const start = Date.now();
   return new Promise((resolve, reject) => {
@@ -178,7 +190,7 @@ function startStaticWithCoopProxy(coopPort) {
       console.error('[e2e] DOM text on p1 timeout:', await page1.evaluate(() => document.body.innerText.slice(0, 600)));
       throw e;
     }
-    await page1.keyboard.press('Escape'); // dismiss tip
+    await enterDungeon(page1);
 
     const initialBadge = await page1.textContent('.spd-floor-badge');
     // Wait for autonomous bot heartbeat ticks while Alice does nothing
@@ -273,17 +285,7 @@ function startStaticWithCoopProxy(coopPort) {
       })));
       throw e;
     }
-    // the run opens at the Sanctuary (starting offering): step through it as a player does, then close any tip
-    for (const pg of [pDesk, pMob]) {
-      if (await pg.locator('[data-testid="boon-draft"]').count()) {
-        await pg.getByText('Skip introduction', { exact: true }).click();
-        await pg.getByText('Descend without an offering', { exact: true }).click();
-        await pg.waitForTimeout(300);
-        const skip = pg.locator('.descent-skip');
-        if (await skip.count()) await skip.click().catch(() => {});
-      }
-      if (await pg.locator('.spd-tip-card').count()) await pg.keyboard.press('Escape');
-    }
+    for (const pg of [pDesk, pMob]) await enterDungeon(pg);
 
     // Both clients must see 3 ally cards each (4 total party members)
     const deskAllies = await pDesk.locator('.spd-party-card').count();
@@ -388,14 +390,20 @@ function startStaticWithCoopProxy(coopPort) {
       console.error('[e2e] spectator banner unavailable');
       throw error;
     }
-    const follow = spectator.getByLabel('Follow party member');
-    await follow.waitFor({ timeout: 10000 });
-    const choices = await follow.locator('option').all();
-    assert.ok(choices.length > 1, 'a spectator can choose another living party member');
-    const nextValue = await choices[1].getAttribute('value');
-    const nextName = await choices[1].textContent();
-    await follow.selectOption(nextValue);
-    assert.match(await spectator.textContent('[data-testid="spectate-banner"]'), new RegExp(nextName));
+    const watched = spectator.locator('.spd-spectator-target');
+    await watched.waitFor({ timeout: 10000 });
+    const firstName = await watched.textContent();
+    await spectator.getByTestId('spectate-next').click();
+    await spectator.waitForFunction((n) => document.querySelector('.spd-spectator-target')?.textContent !== n, firstName, { timeout: 10000 });
+    assert.ok(await spectator.getByTestId('spectator-damage-breakdown').isVisible(), 'a co-op spectator sees the damage breakdown');
+    const nextName = (await watched.textContent()).replace(/^\W+/u, '').trim();
+    assert.match(await spectator.locator('[data-testid="spectate-banner"] b').first().textContent(), new RegExp(nextName));
+    // the scene jumps to the new hero even while the party stands still (it used to show an empty corner of the map)
+    await spectator.waitForFunction(() => {
+      const d = window.__spdDebug, h = d.engine().state.hero, p = d.renderer().heroVisual.root.position;
+      return Math.hypot(p.x - h.x, p.z - h.y) < 1.5;
+    }, undefined, { timeout: 5000 });
+    await spdShot(spectator, 'spectator-controls');
     const attempted = await spectator.evaluate(() => window.__spdCoop.send({ type: 'wait' }));
     assert.equal(attempted.ok, false, 'spectators cannot submit gameplay commands');
     await specContext.close();

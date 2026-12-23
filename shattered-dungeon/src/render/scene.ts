@@ -19,7 +19,6 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { bresenhamLine, isOpaque, isPassable, shadowcastTiles } from '../core/fov';
 import { bakeVisibleTorches, releaseHiddenTorchLights, torchHeat, torchLightKey } from './torchLighting';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
-import { resolveVisualEquipment } from '../core/transmog';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
 import { REGION_META, getWeaponFamilyArt } from '../core/content';
 import { inscriptionDef } from '../core/inscriptions';
@@ -1015,6 +1014,7 @@ export class DungeonRenderer {
     const newDepth = engine.state.currentDepth;
     const newSeed = engine.getFloor().seed;
     const newClass = engine.state.hero.heroClass;
+    const viewerChanged = this.visualViewerId !== engine.state.hero.id;
     this.engine = engine;
 
     if (newClass !== this.builtHeroClass) {
@@ -1035,8 +1035,11 @@ export class DungeonRenderer {
       this.syncEntities(true);
       this.recenter(true);
     } else {
-      this.syncEntities(false);
+      // a spectator who switches hero jumps to them: easing from the last one, or from a fresh model at 0,0, shows nothing
+      if (viewerChanged) this.snapAlliesOnNextOverlay = true;
+      this.syncEntities(viewerChanged);
       this.updateTileVisibility();
+      if (viewerChanged) this.recenter(true);
     }
 
     for (const ev of events) {
@@ -2672,11 +2675,6 @@ export class DungeonRenderer {
   /** Schedule presentation audio on the same clock as the visible strike. */
   public scheduleAttackCue(delaySec: number, fn: () => void, actorId?: string): void {
     this.queueImpact(delaySec, actorId, fn);
-  }
-
-  public cancelAttackCues(actorId?: string): void {
-    if (actorId) this.pendingImpacts.cancelActor(actorId);
-    else this.pendingImpacts.clear();
   }
 
   private readonly attackSequence = new AttackSequence();
@@ -6142,7 +6140,7 @@ export class DungeonRenderer {
 
     // Rebuild hero 3D model whenever equipped weapon/armor/tier/level/shield/lantern/cloak changes (#2580 item 7, #66)
     const gearFlags = deriveHeroGearFlags(hero);
-    const visEquip = resolveVisualEquipment(hero);
+    const visEquip = hero.equipment;
     const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}`;
     if (equipSig !== this.heroEquipSig) {
       this.heroEquipSig = equipSig;

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Hero, Item } from '../core/types';
-import { resolveVisualEquipment } from '../core/transmog';
 import { createGroundItemMesh, createHeroModel } from './models';
 import { isMobileGpu } from './mobileGpu';
 
@@ -145,7 +144,7 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
  * into a transparent portrait for the Equipment interface.
  */
 export function getHeroPreviewUrl(hero: Hero): string | null {
-  const visEquip = resolveVisualEquipment(hero);
+  const visEquip = hero.equipment;
   const wTpl = visEquip.weapon?.templateId || 'none';
   const aTpl = visEquip.armor?.templateId || 'none';
   const key = `hero:${hero.heroClass}:${wTpl}:${aTpl}`;

@@ -16,7 +16,7 @@
  * Every change that can block movement goes through `tryBlock`, which undoes it if any tile that could be reached
  * before can no longer be reached.
  */
-import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate, getEnemyAIRole } from './content';
+import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate } from './content';
 import { SeededRNG } from './rng';
 import { ENCOUNTER_CHANCE, encounterPool, encounterRng } from './encounters';
 import {
@@ -1219,7 +1219,3 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
   return res;
 }
 
-/** Is this enemy kind one that ranged/role code treats as a group fighter (used by tests). */
-export function isPackKind(kind: EnemyKind): boolean {
-  return getEnemyAIRole(kind) === 'pack';
-}

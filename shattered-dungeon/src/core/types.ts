@@ -478,8 +478,6 @@ export interface Enemy {
   encounterId?: string;
   /** Round 2 set pieces: a guard steps between the hero and this foe. */
   wardId?: string;
-  /** #49: Ward/companion tactical stance. */
-  wardStance?: WardStance;
   /** #2594: Guard adapts to repeated strikes from the same angle and breaks when flanked. */
   adaptiveGuard?: boolean;
   lastHitDir?: { dx: number; dy: number; streak: number };
@@ -555,7 +553,6 @@ export interface MerchantState {
 
 export type ShrineKind = 'blood' | 'greed' | 'fate' | 'spring' | 'omen' | 'mirror';
 
-export type WardStance = 'flanker' | 'bodyguard' | 'lantern_bearer';
 
 export interface ShrineData {
   id: string;
@@ -728,8 +725,6 @@ export interface DungeonFloor {
   branchStairs?: BranchStairsData;
   /** #40: Metadata when this floor is part of a 2-floor side-branch sub-depth. */
   branch?: BranchFloorData;
-  /** #86: Co-op shared party mule chest position near the stairs. */
-  sharedStashPos?: { x: number; y: number };
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
@@ -927,8 +922,6 @@ export interface Hero {
   autoSalvage?: import('./inventoryRules').AutoSalvageRules;
   /** #55: Smart auto-pickup filters. */
   autoPickup?: import('./inventoryRules').AutoPickupConfig;
-  /** #54: Equipment transmog / visual lock templateIds. */
-  transmog?: { weapon?: string; armor?: string };
   /** #56: 2-slot quick-swap loadout presets. */
   loadouts?: [LoadoutPreset?, LoadoutPreset?];
   activeLoadout?: 0 | 1;
@@ -964,8 +957,6 @@ export interface Hero {
   arcaneDuelChargeAt?: number;
   /** #43: Mirror of Unmaking respec used once per expedition. */
   mirrorUsed?: boolean;
-  /** #49: Preferred ward/companion behavior stance. */
-  wardStance?: WardStance;
   /** #2607: Last major action taken by the hero (for mimic foes). */
   lastHeroAction?: 'attack' | 'move' | 'wait' | 'cast';
   /** #2603, #2604: a free preparation on offer (boss threshold or new region). */

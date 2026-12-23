@@ -117,7 +117,6 @@ describe('Section 8 Audio (#71-#73, #75-#79)', () => {
       audio.playEnemyWindup('charge', 0.5);
       audio.playLootDrop('mythic', -0.3);
       audio.playSpatialUI(0.2, 'confirm');
-      audio.playNpcMurmur('merchant', 0);
       audio.playBossChamberStinger('warden');
       audio.playBossPhaseTransition(2, 0.1);
       audio.setSettings({ accessibilityCuesEnabled: true });
@@ -284,25 +283,6 @@ describe('Section 8 Audio (#71-#73, #75-#79)', () => {
     const beforeUi = createdOscs.length;
     audio.playSpatialUI(-0.35, 'alert');
     expect(createdOscs.length).toBeGreaterThan(beforeUi);
-    audio.dispose();
-  });
-
-  it('#77 plays optional procedural NPC murmurs for merchants, wounded explorers, and shrine spirits', () => {
-    const { ctx, createdOscs, createdBufs } = makeMockAudioContext();
-    const audio = new DungeonAudio();
-    attachMockContext(audio, ctx);
-
-    for (const npc of ['merchant', 'explorer', 'shrine_spirit'] as const) {
-      const before = createdOscs.length + createdBufs.length;
-      audio.playNpcMurmur(npc, 0.25, 1);
-      expect(createdOscs.length + createdBufs.length).toBeGreaterThan(before);
-    }
-
-    // Disabling optional murmurs suppresses synthesis
-    audio.setSettings({ npcMurmursEnabled: false });
-    const beforeDisabled = createdOscs.length + createdBufs.length;
-    audio.playNpcMurmur('merchant', 0, 0);
-    expect(createdOscs.length + createdBufs.length).toBe(beforeDisabled);
     audio.dispose();
   });
 

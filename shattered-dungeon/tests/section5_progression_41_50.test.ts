@@ -21,15 +21,14 @@ import {
   startWeapon,
   TROPHY_DEFS,
 } from '../src/core/hearth';
-import { formatHeroTitle, getSubclassVisual, SUBCLASS_VISUALS } from '../src/core/talentPaths';
+import { getSubclassVisual } from '../src/core/talentPaths';
 import {
   isWeaponMasteryUnlocked,
   recordWeaponMasteryKill,
   WEAPON_MASTERY_DEFS,
-  weaponTrimFor,
 } from '../src/core/loot';
 import { abyssalScaling, evaluateAbyssalContract, rollAbyssalContract } from '../src/core/bounty';
-import { createEnemyFromTemplate, SHRINE_META, WARD_STANCE_META } from '../src/core/content';
+import { createEnemyFromTemplate, SHRINE_META } from '../src/core/content';
 import { runEnemyTurn } from '../src/core/ai';
 import { EventBus } from '../src/core/events';
 import { CODEX_BOSSES } from '../src/core/codexDiscoveries';
@@ -108,8 +107,8 @@ describe('Section 5 (#41-#50): Endgame, Meta & Replayability', () => {
     expect(eng2.activateShrine('shrine_mirror_2')).toBe(false);
   });
 
-  // #45 Subclass visual aura & title badges
-  it('#45: every subclass has visual aura & title badge metadata wired into hero gear flags', () => {
+  // #45 Subclass visual aura
+  it('#45: every subclass has visual aura metadata wired into hero gear flags', () => {
     const subs: Exclude<SubclassId, 'none'>[] = [
       'berserker', 'gladiator', 'battlemage', 'warlock', 'assassin', 'freerunner',
       'sniper', 'warden', 'champion', 'monk', 'priest', 'paladin',
@@ -119,10 +118,8 @@ describe('Section 5 (#41-#50): Endgame, Meta & Replayability', () => {
       expect(vis).toBeDefined();
       expect(vis!.auraColor).toMatch(/^#/);
       expect(vis!.lanternHue).toMatch(/^#/);
-      expect(SUBCLASS_VISUALS[s].titleBadge.length).toBeGreaterThan(0);
     }
     expect(getSubclassVisual('none')).toBeNull();
-    expect(formatHeroTitle('Aria', 'paladin')).toContain('Oathkeeper');
     const flags = deriveHeroGearFlags({ heroClass: 'cleric', subclass: 'paladin' });
     expect(flags.subclass).toBe('paladin');
   });
@@ -168,41 +165,6 @@ describe('Section 5 (#41-#50): Endgame, Meta & Replayability', () => {
     const final = recordWeaponMasteryKill(prog, 'spear', true);
     expect(final.unlockedNow).toBe(true);
     expect(isWeaponMasteryUnlocked(final.progress, 'spear')).toBe(true);
-    const trim = weaponTrimFor(final.progress, { templateId: 'spear' });
-    expect(trim?.trimName).toBe('Gilded Ferrule');
-  });
-
-  // #49 Companion & ward customization
-  it('#49: ward customization supports flanker, bodyguard, and lantern-bearer stances', () => {
-    expect(Object.keys(WARD_STANCE_META)).toEqual(['flanker', 'bodyguard', 'lantern_bearer']);
-    const eng = new GameEngine({ seed: 'WARD-TEST', difficulty: 'normal', heroClass: 'mage', maxDepth: 25 });
-    expect(eng.setWardStance('bodyguard')).toBe(true);
-    expect(eng.getWardStance()).toBe('bodyguard');
-
-    const floor = eng.getFloor();
-    const hero = eng.exportState().hero;
-    const ward = createEnemyFromTemplate('arcane_ward', 'ward_1', hero.x + 1, hero.y, 'normal');
-    ward.isAlly = true;
-    ward.wardStance = 'bodyguard';
-    floor.enemies.push(ward);
-
-    const events = new EventBus();
-    const rng = new SeededRNG(42);
-    const cb = {
-      damageEnemy: () => {},
-      damageHero: () => {},
-      addLog: () => {},
-      alertFloor: () => {},
-    };
-    runEnemyTurn(ward, floor, hero, rng, events, cb);
-    expect(hero.shield).toBe(2);
-
-    ward.wardStance = 'lantern_bearer';
-    hero.torchFuel = 100;
-    hero.dread = 10;
-    runEnemyTurn(ward, floor, hero, rng, events, cb);
-    expect(hero.torchFuel).toBe(102);
-    expect(hero.dread).toBe(8);
   });
 
   // #50 Endless "Abyssal Descent" post-win mode

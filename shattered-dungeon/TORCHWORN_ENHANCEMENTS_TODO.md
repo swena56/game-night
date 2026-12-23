@@ -4,6 +4,8 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 
 ---
 
+**Checked for 1.0 on 2026-12-22.** Every function and class method in `src/` and `server/` was walked from the real entry points (page, engines, server), so code that only tests call no longer counts as done. Unticked items were removed or are half done; the note says which. This shows each feature can be reached, not that it is balanced or looks right.
+
 ## 1. Combat Mechanics & Tactical Depth
 
 - [x] **1. Weapon-specific poise & stagger thresholds** — Give heavy weapons (maces, greataxes) higher poise damage that interrupts enemy wind-ups when a stagger threshold is met, rewarding deliberate weapon swapping.
@@ -54,30 +56,30 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **37. Secret wall-breach shortcuts** — Allow heavy explosives, pickaxes, or earth-shatter spells to crack weakened masonry walls marked by faint dust-trickle particles.
 - [x] **38. Campfire & rest-site encounters** — Occasionally generate safe hearth-alcoves where resting restores extra HP/oil, or triggers a quiet dialogue/trade with a wandering NPC.
 - [x] **39. Haunted echo-rooms** — Create rare rooms that replay ghostly silhouettes of previous explorers (or the player's own past failed runs on that seed) hinting at trap locations.
-- [x] **40. Branching mid-run sub-depths** — Offer an optional side-branch descent (e.g., *The Flooded Undercroft*) for 2 floors with higher risk and guaranteed relic rewards before rejoining the main path.
+- [x] **40. Branching mid-run sub-depths** — Offer an optional side-branch descent (e.g., *The Flooded Undercroft*) for 2 floors with higher risk and guaranteed relic rewards before rejoining the main path. *(Solo only: the party can't split across two floors, so co-op floors have no side stairs. `generateFloor` option `sideStairs`)*
 
 ## 5. Classes, Talents, Relics & Progression
 
-- [x] **41. Cross-class relic synergies** — Design rare relics that bridge two archetypes (e.g., converting excess block into spell power, or making ranged crits refresh dash cooldowns).
+- [x] **41. Cross-class relic synergies** — Design rare relics that bridge two archetypes (e.g., converting excess block into spell power, or making ranged crits refresh dash cooldowns). *(The three bridge relics act in both engines since da0ac58. `relics.ts`, `relic_bolts.test.ts`)*
 - [x] **42. Alternate starting loadouts per class** — Let players unlock a second starting weapon/spell kit for each of the 6 classes via Hearth milestones, changing early-game playstyle.
 - [x] **43. Talent respec shrine** — Add a rare mid-run *Mirror of Unmaking* shrine that lets players refund and reallocate talent points once per expedition.
-- [x] **44. Cursed / Pact relics with high upside** — Introduce optional *Pact Relics* (e.g., "+35% melee damage, but healing potions restore 30% less") for high-skill risk-takers.
-- [x] **45. Subclass visual aura & title badges** — Reflect chosen subclasses on the hero's 3D model (e.g., glowing shoulder mantle, distinct lantern hue, or weapon trail).
-- [x] **46. Daily & weekly seeded challenge mutators** — Add curated expedition mutators (e.g., *Glass Cannon*, *Endless Fog*, *Double Bounties*) with separate ranked leaderboards.
-- [x] **47. Hearth trophy room & run memorials** — Expand the Sanctuary/Hearth hub with physical trophies for defeated bosses and plaques recording victorious builds.
-- [x] **48. Mastery challenges per weapon family** — Track feats like "Defeat 25 foes with spears at max reach" to unlock small cosmetic weapon trims or codex lore.
-- [x] **49. Companion & ward customization** — Allow summoners/ward-users to pick between specialized ward behaviors (aggressive flanker, defensive bodyguard, or lantern-bearer).
-- [x] **50. Endless "Abyssal Descent" post-win mode** — Let victorious heroes optionally continue past the final floor into scaling endless depths with escalating floor contracts.
+- [ ] **44. Cursed / Pact relics with high upside** — Introduce optional *Pact Relics* (e.g., "+35% melee damage, but healing potions restore 30% less") for high-skill risk-takers. *(Removed 2026-12-22: pact relics were never offered. The ordinary relics already pair a strength with a cost)*
+- [x] **45. Subclass visual aura & title badges** — Reflect chosen subclasses on the hero's 3D model (e.g., glowing shoulder mantle, distinct lantern hue, or weapon trail). *(Aura and lantern hue only; title badges and weapon trims were removed. `render/models.ts`)*
+- [x] **46. Daily & weekly seeded challenge mutators** — Add curated expedition mutators (e.g., *Glass Cannon*, *Endless Fog*, *Double Bounties*) with separate ranked leaderboards. *(Daily and weekly boards are real; the extra mutators were never applied and were removed. Omens cover chosen challenges)*
+- [x] **47. Hearth trophy room & run memorials** — Expand the Sanctuary/Hearth hub with physical trophies for defeated bosses and plaques recording victorious builds. *(Shown in the Hearth. `ui/HearthHonours.tsx`)*
+- [x] **48. Mastery challenges per weapon family** — Track feats like "Defeat 25 foes with spears at max reach" to unlock small cosmetic weapon trims or codex lore. *(Feat counts and lore are shown in the Hearth; weapon trims were removed. `ui/HearthHonours.tsx`)*
+- [ ] **49. Companion & ward customization** — Allow summoners/ward-users to pick between specialized ward behaviors (aggressive flanker, defensive bodyguard, or lantern-bearer). *(Removed 2026-12-22: no screen offered the choice. The ward keeps its flanker behaviour)*
+- [x] **50. Endless "Abyssal Descent" post-win mode** — Let victorious heroes optionally continue past the final floor into scaling endless depths with escalating floor contracts. *(Solo only)*
 
 ## 6. Loot, Crafting, Economy & Inventory UX
 
 - [x] **51. Quick-compare tooltip directly on ground hover** — Show an inline green/red stat delta badge when hovering or standing near dropped gear without opening the full swap modal.
 - [x] **52. Item enchantment & rune socketing** — Allow rare elemental runes dropped by elites to be socketed into weapons or armor to add status procs or resistances.
 - [x] **53. Merchant haggling & reputation** — Give merchants a loyalty/reputation discount when players complete floor bounties or rescue wandering explorers.
-- [x] **54. Equipment transmog / visual lock** — Let players keep the 3D appearance of a favorite armor or weapon model while equipping higher-stat gear.
-- [x] **55. Smart auto-pickup filters** — Add configurable toggles to auto-collect gold, arrows, and oil flasks while prompting only on gear upgrades or unread scrolls.
-- [x] **56. Loadout presets (2-slot quick-swap)** — Add a single hotkey to swap between two saved weapon+offhand sets (e.g., sword-and-shield for corridors vs. bow for open rooms).
-- [x] **57. Potion & scroll identification mystery toggle** — Offer an optional classic roguelike "Unidentified Potions/Scrolls" mode for veterans who enjoy deduction and risk.
+- [ ] **54. Equipment transmog / visual lock** — Let players keep the 3D appearance of a favorite armor or weapon model while equipping higher-stat gear. *(Removed 2026-12-22: no screen offered it. Old saves still load)*
+- [x] **55. Smart auto-pickup filters** — Add configurable toggles to auto-collect gold, arrows, and oil flasks while prompting only on gear upgrades or unread scrolls. *(Backpack → Options. Co-op command `auto_pickup`)*
+- [x] **56. Loadout presets (2-slot quick-swap)** — Add a single hotkey to swap between two saved weapon+offhand sets (e.g., sword-and-shield for corridors vs. bow for open rooms). *(Backpack, solo only. `LoadoutBar` in `ui/inventoryUi.tsx`)*
+- [x] **57. Potion & scroll identification mystery toggle** — Offer an optional classic roguelike "Unidentified Potions/Scrolls" mode for veterans who enjoy deduction and risk. *(New Run → Extras → Unlabelled potions and scrolls, solo only)*
 - [x] **58. Salvage material crafting** — Convert auto-salvaged junk gear into *Scrap* or *Arcane Dust* used at merchants or camp anvils to repair or re-roll affixes.
 - [x] **59. Favoriting / locking items against accidental sale** — Add a star/lock toggle on inventory slots so cherished items cannot be salvaged, dropped, or sold by mistake.
 - [x] **60. Gold-sink gambling / mystery chests** — Add a shady subterranean peddler or curio chest where players can wager surplus late-game gold for a chance at Mythic Awakening sparks.
@@ -103,9 +105,9 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **74. Torch crackle & low-oil sputter cues** — Modulate continuous subtle torch crackle pitch and add a distinct hiss/sputter warning when oil drops below 20%.
 - [x] **75. Echo & reverb zones by room size** — Apply stronger acoustic reverb in Grand Halls and Cisterns compared to tight, dry Gaol corridors.
 - [x] **76. Spatialized UI & loot drop chimes** — Differentiate rarity tiers (Common vs. Rare vs. Mythic) with distinct harmonic chimes when items hit the floor.
-- [x] **77. Optional procedural NPC voice murmurs** — Add short, non-intrusive tonal murmurs or chime motifs for merchants, wounded explorers, and shrine spirits.
+- [ ] **77. Optional procedural NPC voice murmurs** — Add short, non-intrusive tonal murmurs or chime motifs for merchants, wounded explorers, and shrine spirits. *(Removed 2026-12-22 at the owner's request)*
 - [x] **78. Boss theme stingers & phase transitions** — Trigger a dramatic brass/percussion stinger when entering a boss chamber or triggering a phase shift.
-- [x] **79. Audio-only accessibility cues** — Add optional stereo panning cues for nearby doors, stairs, and hazards for players who rely heavily on sound.
+- [x] **79. Audio-only accessibility cues** — Add optional stereo panning cues for nearby doors, stairs, and hazards for players who rely heavily on sound. *(Options, off by default. `audio/nearbyCues.ts`)*
 - [x] **80. Per-category volume & focus-ducking sliders** — Let players independently tune Ambience, Combat Foley, UI, and Distant Omens, plus auto-duck volume when the tab loses focus.
 
 ## 9. Multiplayer (Co-op, Competitive & Spectators)
@@ -114,10 +116,10 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **82. Combo & assist callouts in co-op** — Highlight when one player's status effect (e.g., Wet, Staggered, Oiled) is detonated by an ally's strike, awarding small assist bonuses.
 - [x] **83. Tactical map pings with intent icons** — Expand co-op pings with quick radial wheels ("Stack here", "Pull back", "Need oil", "Chest/Trap") visible on both 3D world and minimap.
 - [x] **84. Strict fog-of-war server filtering for competitive** — Strip unexplored tile/floor metadata from competitive client snapshots (`multiplayer-phase5-audit.md`) so map-hacking is impossible.
-- [x] **85. Seamless mid-floor drop-in / bot-takeover** — Allow a disconnected friend to reclaim their seat smoothly or let a trusted party member temporarily pilot a disconnected hero.
-- [x] **86. Co-op shared stash / camp mule chest** — Place a shared party chest near floor stairs so teammates can drop spare consumables or class-specific gear for each other without trading one-by-one.
-- [x] **87. Spectator free-cam & split-follow controls** — Let spectators cycle smoothly between living players, toggle fog-of-war view (in non-competitive rooms), and view live damage breakdowns.
-- [x] **88. Quick-ready & turn-timer visual urgency** — Show subtle avatar rings around party members who have locked in their combat intent, plus a clear gentle pulse in the final 5 seconds.
+- [ ] **85. Seamless mid-floor drop-in / bot-takeover** — Allow a disconnected friend to reclaim their seat smoothly or let a trusted party member temporarily pilot a disconnected hero. *(Half done: a returning friend gets their seat back and the bot covers meanwhile. The server can hand a hero to a teammate, but no screen does)*
+- [ ] **86. Co-op shared stash / camp mule chest** — Place a shared party chest near floor stairs so teammates can drop spare consumables or class-specific gear for each other without trading one-by-one. *(Removed 2026-12-22: no screen opened it. Heroes can still trade and drop items)*
+- [x] **87. Spectator free-cam & split-follow controls** — Let spectators cycle smoothly between living players, toggle fog-of-war view (in non-competitive rooms), and view live damage breakdowns. *(Cycling and the damage breakdown (hidden in matches). There is no free camera or fog toggle. `SpectatorControls` in `ui/MatchHud.tsx`)*
+- [x] **88. Quick-ready & turn-timer visual urgency** — Show subtle avatar rings around party members who have locked in their combat intent, plus a clear gentle pulse in the final 5 seconds. *(The final-seconds pulse is real; the avatar rings were removed because the party list already shows who is ready)*
 - [x] **89. Post-match co-op & competitive MVP cards** — Add fun end-of-run awards ("Torchbearer", "Most Assists", "Trap Magnet", "Boss Slayer") to the expedition summary screen.
 - [x] **90. Automated network-chaos & packet-loss CI test** — Add a deterministic test harness simulating delayed/duplicate Socket.IO packets and mid-turn reconnects to prevent desync regressions.
 
@@ -132,4 +134,4 @@ A structured backlog of 100 distinct enhancements across gameplay, atmosphere, A
 - [x] **97. Instant "Re-roll Seed" & Seed-Sharing Cards** — Add a one-click seed copy/paste card with class & mutator tags so friends can race the exact same dungeon layout.
 - [x] **98. Built-in sandbox / training room from Hearth** — Let players test new weapons, spells, and elemental combos against target dummies in a safe Sanctuary courtyard before descending.
 - [x] **99. Local run-history & build-comparison browser** — Store compact summaries of past solo/co-op runs locally so players can compare gear, talents, and floor-by-floor pacing over time.
-- [x] **100. Exportable turn-by-turn replay viewer** — Leverage the deterministic simulation/repro snapshot system to let players scrub through and watch key boss fights or deaths from any camera angle.
+- [x] **100. Exportable turn-by-turn replay viewer** — Leverage the deterministic simulation/repro snapshot system to let players scrub through and watch key boss fights or deaths from any camera angle. *(A flat grid of the last 200 recorded turns that can be rotated, not a 3D replay. `ReplayViewerModal` in `ui/Section10Panels.tsx`)*

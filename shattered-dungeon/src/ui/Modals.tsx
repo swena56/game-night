@@ -27,6 +27,7 @@ import { questGoalText, questKind } from '../core/quests';
 import { COLOR_VISION_MODES } from './colorVision';
 import { searchBestiary } from './bestiaryCodex';
 import { HearthHonours } from './HearthHonours';
+import { canSocketRune, RUNE_TEMPLATES } from '../core/runes';
 import { compareRuns, filterAndSortRuns, loadRunBuildSnapshots } from './runHistoryBrowser';
 import { ColorVisionPalettePreview, HudLayoutControls } from './Section10Panels';
 import type { HudLayoutPrefs } from './hudLayout';
@@ -88,7 +89,7 @@ import { groupKey, usefulnessScore, VERDICT_META, type ItemEvaluation, type Verd
 import { hasRarity, RARITIES, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import {
   AffixList,
-  AutoPickupPanel, AutoSalvagePanel,
+  AutoPickupPanel, AutoSalvagePanel, LoadoutBar, SalvageMaterialsBar,
   ComparisonTable,
   invMemory,
   rarityOf,
@@ -245,7 +246,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [showFilters, setShowFilters] = useState(invMemory.quick !== 'none' || invMemory.rarity !== 'any');
   const [showMobileTools, setShowMobileTools] = useState(false);
   const [confirmSalvage, setConfirmSalvage] = useState<string | null>(null);
-  const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' } | null>(null);
+  const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' | 'rune' } | null>(null);
   const setSelectedId = (id: string | null) => {
     setSelectedIdRaw(id);
     setConfirmSalvage(null);
@@ -385,6 +386,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
     if (upgradeMode.kind === 'upgrade') {
       return item.category === 'weapon' || item.category === 'armor' || item.category === 'ring' || item.category === 'wand';
     }
+    if (upgradeMode.kind === 'rune') return canSocketRune(item) === null;
     return !engine.isItemIdentified(item);
   };
 
@@ -405,6 +407,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
   };
 
   const handleUse = (item: Item) => {
+    if (RUNE_TEMPLATES.includes(item.templateId)) {
+      setUpgradeMode({ scrollId: item.id, kind: 'rune' });
+      setSheetOpen(false);
+      return;
+    }
     if (item.category === 'scroll' && (item.templateId === 'scroll_upgrade' || item.templateId === 'scroll_identify')) {
       setUpgradeMode({
         scrollId: item.id,
@@ -673,7 +680,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
               <b>
                 {upgradeMode.kind === 'upgrade'
                   ? 'Select a Weapon, Armor, Ring, or Wand to Upgrade (+1):'
-                  : 'Select an Unidentified Item to Identify:'}
+                  : upgradeMode.kind === 'rune'
+                    ? 'Select a Weapon or Armor to set the rune into:'
+                    : 'Select an Unidentified Item to Identify:'}
               </b>
             </span>
             <button className="spd-btn" onClick={() => setUpgradeMode(null)}>Cancel</button>
@@ -813,6 +822,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
               </div>
             </div>
             )}
+
+            {!upgradeMode && !onCoopCommand && <LoadoutBar engine={engine} onChange={onRefresh} />}
+            {!upgradeMode && (hero.salvageMaterials?.scrap || hero.salvageMaterials?.arcaneDust) ? <SalvageMaterialsBar materials={hero.salvageMaterials} /> : null}
 
             {/* Category tabs */}
             <div className="spd-filter-bar">
@@ -1908,6 +1920,8 @@ const SalvageCompare: React.FC<{ item: Item; hero: GameEngine['state']['hero']; 
 
 /** A practice fight or scenario; empty for a real run. */
 export interface RunTrial {
+  /** #57: potions and scrolls hide their names until used. */
+  mysteryConsumables?: boolean;
   practice?: number;
   scenario?: 'one_ember';
 }
@@ -1958,6 +1972,7 @@ export const HeroSelectModal: React.FC<{
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
   const [rushOn, setRushOn] = useState(false);
+  const [mysteryOn, setMysteryOn] = useState(false);
   const [trial, setTrial] = useState<RunTrial>({});
   const trialOn = trial.practice !== undefined || Boolean(trial.scenario);
   const deepestReached = loadExpeditionJournal().deepestReached;
@@ -1983,13 +1998,14 @@ export const HeroSelectModal: React.FC<{
   const heroicNow = heroicOn && pickedWon;
   const start = () => {
     if (trialOn) onSelect(trial.scenario ? ONE_EMBER.heroClass : picked, [], selectedDiff, 0, 25, false, false, normalizeSeed(seedText) || undefined, trial);
-    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, {});
+    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, mysteryOn ? { mysteryConsumables: true } : {});
     onClose();
   };
   const summary = trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
     rushOn ? 'Boss Rush' : selectedDepth === 5 ? 'Quick run' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
+    mysteryOn ? 'Unlabelled' : '',
     bonusPct > 0 ? `+${bonusPct}% score` : '',
     normalizeSeed(seedText) ? `seed ${normalizeSeed(seedText)}` : '',
   ].filter(Boolean).join(' · ');
@@ -2132,6 +2148,10 @@ export const HeroSelectModal: React.FC<{
                 <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
                 <UiIcon name="sword" size={14} /> Heroic: 3/4 max HP and no starting potions, for ×1.5 score.{' '}
                 {classWins.length === 0 ? 'Unlock it by winning a run; each class earns its own 🏅.' : 'Only classes with a 🏅 can go Heroic.'}
+              </label>
+              <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                <input type="checkbox" checked={mysteryOn} onChange={(e) => setMysteryOn(e.target.checked)} />
+                ❓ Unlabelled potions and scrolls: learn what each one does by using it.
               </label>
               <label className="spd-hint-line" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                 🌱 Seed
@@ -2777,6 +2797,10 @@ export const SettingsModal: React.FC<{
           <label style={{ fontSize: 'var(--spd-fs-md)' }}>
             UI Volume ({Math.round(prefs.uiVolume * 100)}%)
             <input type="range" min={0} max={1} step={0.05} value={prefs.uiVolume} onChange={(e) => set('uiVolume', parseFloat(e.target.value))} style={{ width: '100%' }} />
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={Boolean(prefs.audioCues)} onChange={(e) => set('audioCues', e.target.checked)} />
+            Audio guide: chimes from the direction of nearby doors, stairs, traps and lava
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-lg)', cursor: 'pointer' }}>
             <input type="checkbox" checked={prefs.showDpad} onChange={(e) => set('showDpad', e.target.checked)} />

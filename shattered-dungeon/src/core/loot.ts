@@ -185,13 +185,3 @@ export function isWeaponMasteryUnlocked(progress: Record<string, number> | undef
   return (progress?.[family] ?? 0) >= WEAPON_MASTERY_DEFS[family].target;
 }
 
-/** Cosmetic trim unlocked for the equipped weapon's family, or null if not yet mastered. */
-export function weaponTrimFor(
-  progress: Record<string, number> | undefined,
-  weapon: Pick<Item, 'templateId'> | null | undefined
-): { trimName: string; trimColor: string; lore: string } | null {
-  const fam = weaponFamily(weapon);
-  if (!fam || !isWeaponMasteryUnlocked(progress, fam)) return null;
-  const def = WEAPON_MASTERY_DEFS[fam];
-  return { trimName: def.trimName, trimColor: def.trimColor, lore: def.lore };
-}

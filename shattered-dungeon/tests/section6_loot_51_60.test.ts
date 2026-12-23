@@ -4,7 +4,6 @@ import { createItemFromTemplate } from '../src/core/content';
 import { quickCompareGroundItem } from '../src/core/swapCompare';
 import { runeDamageMultiplier, RUNE_TEMPLATES, socketRune } from '../src/core/runes';
 import { floorPriceMult, openShop, reputationDiscount } from '../src/core/merchantStock';
-import { getVisualTemplateId, resolveVisualEquipment, setTransmog } from '../src/core/transmog';
 import { DEFAULT_AUTO_PICKUP, sanitizeAutoPickup, shouldAutoPickup } from '../src/core/inventoryRules';
 import { saveLoadout, swapLoadout } from '../src/core/loadouts';
 import { DUST_REROLL_COST, grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust, salvageMaterialYield, SCRAP_REINFORCE_COST } from '../src/core/crafting';
@@ -99,26 +98,6 @@ describe('Section 6 Loot & Economy (#51–#58, #60)', () => {
     expect(floorPriceMult(floor)).toBeCloseTo(baseMult * 0.96);
   });
 
-  it('#54: equipment transmog keeps 3D visual templateId while equipping higher-stat gear', () => {
-    const engine = makeEngine();
-    const hero = engine.state.hero;
-
-    expect(engine.setTransmog('weapon', 'greatsword')).toBe(true);
-    expect(engine.getVisualTemplateId('weapon')).toBe('greatsword');
-
-    const vis = resolveVisualEquipment(hero);
-    expect(vis.weapon?.templateId).toBe('greatsword');
-    // Actual equipped weapon stats remain unchanged
-    expect(hero.equipment.weapon?.templateId).not.toBe('greatsword');
-
-    // Invalid category is rejected
-    expect(setTransmog(hero, 'weapon', 'plate_armor')).toBe(false);
-
-    // Clearing transmog restores actual item appearance
-    expect(engine.setTransmog('weapon', null)).toBe(true);
-    expect(getVisualTemplateId(hero, 'weapon')).toBe(hero.equipment.weapon?.templateId);
-  });
-
   it('#55: smart auto-pickup filters control gold, arrows, oil flasks, upgrades, and unread scrolls', () => {
     const engine = makeEngine();
     const hero = engine.state.hero;
@@ -188,9 +167,6 @@ describe('Section 6 Loot & Economy (#51–#58, #60)', () => {
     expect(engine.getDisplayName(pot)).toMatch(/Potion$/);
     expect(engine.getDisplayName(scroll)).toMatch(/^Scroll of /);
 
-    // Toggling off restores identification for identified items
-    engine.setMysteryConsumables(false);
-    expect(engine.isItemIdentified(pot)).toBe(true);
   });
 
   it('#58: salvage material crafting yields Scrap & Arcane Dust to reinforce gear and re-roll affixes', () => {

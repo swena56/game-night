@@ -14,7 +14,6 @@ import type {
   FootSurface,
   LootRarity,
   MagicElement,
-  NpcArchetype,
   RoomAcousticZone,
   TargetMaterial,
   WeaponCategory,
@@ -31,7 +30,6 @@ export type {
   FootSurface,
   LootRarity,
   MagicElement,
-  NpcArchetype,
   RoomAcousticZone,
   TargetMaterial,
   WeaponCategory,
@@ -61,8 +59,6 @@ export interface AudioSettings {
   musicVolume: number;    // 0..1
   ambienceVolume: number; // 0..1
   uiVolume: number;       // 0..1
-  /** Optional procedural NPC voice murmurs (#77, defaults to true). */
-  npcMurmursEnabled?: boolean;
   /** Optional audio-only stereo panning accessibility cues (#79, defaults to false). */
   accessibilityCuesEnabled?: boolean;
 }
@@ -194,7 +190,6 @@ export class DungeonAudio {
     musicVolume: 0.25,
     ambienceVolume: 0.3,
     uiVolume: 0.5,
-    npcMurmursEnabled: true,
     accessibilityCuesEnabled: false,
   };
   private ambTimer: number | null = null;
@@ -1766,69 +1761,6 @@ export class DungeonAudio {
       bell.connect(bg).connect(out);
       bell.start(now);
       bell.stop(now + 1.0);
-    }
-  }
-
-  /**
-   * Optional short, non-intrusive procedural NPC voice murmurs & chime motifs (#77).
-   */
-  public playNpcMurmur(archetype: NpcArchetype, pan = 0, distance = 0): void {
-    if (this.settings.npcMurmursEnabled === false) return;
-    const ctx = this.ensureContext();
-    if (!ctx || this.settings.sfxVolume <= 0) return;
-    const now = ctx.currentTime;
-    const vol = this.settings.sfxVolume;
-    const out = this.mixer
-      ? this.mixer.route({ bus: 'enemyVoice', pan, distance, isPlayer: false, reverbSend: 0.25 })
-      : this.panOut(ctx, pan);
-
-    if (archetype === 'merchant') {
-      // Warm, friendly 3-note shopkeeper cadence
-      [246.94, 293.66, 261.63].forEach((hz, idx) => {
-        const t = now + idx * 0.09;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(hz, t);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.045 * vol, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-        osc.connect(g).connect(out);
-        osc.start(t);
-        osc.stop(t + 0.16);
-      });
-    } else if (archetype === 'explorer') {
-      // Fragile, breathy descending sigh/murmur for wounded explorers
-      [220, 174.61].forEach((hz, idx) => {
-        const t = now + idx * 0.14;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(hz, t);
-        osc.frequency.exponentialRampToValueAtTime(hz * 0.88, t + 0.18);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.04 * vol, t + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-        osc.connect(g).connect(out);
-        osc.start(t);
-        osc.stop(t + 0.22);
-      });
-      this.noiseBurst(ctx, { type: 'bandpass', freq: 950, q: 3.5, gain: 0.022 * vol, dur: 0.26, attack: 0.05, at: now, out });
-    } else {
-      // Shrine spirit: ethereal glassy fifth chime motif
-      [587.33, 880, 1174.66].forEach((hz, idx) => {
-        const t = now + idx * 0.11;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(hz, t);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.038 * vol, t + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
-        osc.connect(g).connect(out);
-        osc.start(t);
-        osc.stop(t + 0.38);
-      });
     }
   }
 

@@ -79,8 +79,6 @@ const COMMAND_TYPES = new Set<PlayerCommand['type']>([
   'sell_items', 'buyback', 'salvage_items', 'item_mark', 'auto_salvage', 'swap_ground',
   // working together (actions/party.ts)
   'set_quickslot', 'party_ask', 'party_answer', 'hand_turn', 'breach',
-  // #86 shared stash
-  'stash_deposit', 'stash_withdraw',
 ]);
 /** Round 2 Hearth: the host's unlocks, known ids only. */
 function cleanUnlocks(v: unknown): CoopRoomSettings['unlocks'] {
@@ -113,7 +111,7 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   }
   if (c.type === 'move' && (typeof c.dx !== 'number' || typeof c.dy !== 'number' || Math.abs(c.dx) > 1 || Math.abs(c.dy) > 1)) return false;
   if (c.type === 'map_note' && (typeof c.x !== 'number' || typeof c.y !== 'number' || typeof c.label !== 'string')) return false;
-  if ((c.type === 'give_item' || c.type === 'stash_deposit' || c.type === 'stash_withdraw') && c.quantity !== undefined && (!Number.isSafeInteger(c.quantity) || (c.quantity as number) < 1)) return false;
+  if (c.type === 'give_item' && c.quantity !== undefined && (!Number.isSafeInteger(c.quantity) || (c.quantity as number) < 1)) return false;
   if (c.type === 'set_quickslot' && (typeof c.index !== 'number' || typeof c.itemId !== 'string')) return false;
   if (c.type === 'party_answer' && typeof c.yes !== 'boolean') return false;
   if (c.quick !== undefined && typeof c.quick !== 'boolean') return false;

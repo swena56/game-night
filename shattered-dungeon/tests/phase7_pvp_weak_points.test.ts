@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { CoopEngine, PVP_MAGE_HP, type CoopRosterEntry } from '../src/core/coopEngine';
 import type { CompSettings, CoopRoomSettings } from '../src/core/coopTypes';
+import { createItemFromTemplate } from '../src/core/content';
 import type { HeroClass } from '../src/core/types';
 
 const R = (id: string, c: HeroClass): CoopRosterEntry => ({ playerId: id, name: id, heroClass: c, isBot: true });
@@ -25,6 +26,17 @@ describe('phase 7 PvP weak points', () => {
     const pvpGap = mage(pvp).maxHp - rogue(pvp).maxHp;
     expect(pvpGap - coopGap).toBe(PVP_MAGE_HP);
     expect(mage(pvp).hp).toBe(mage(pvp).maxHp);
+  });
+
+  it('a bot with throwing knives throws them at a rival', () => {
+    const e = new CoopEngine('T', settings('crucible', { layout: 'ffa', kit: 'class' }, 'P7-THROW'), [R('a', 'warrior'), R('b', 'warrior')]);
+    for (const h of Object.values(e.state.heroes)) h.inventory.push({ ...createItemFromTemplate('throwing_knife', `k-${h.id}`), quantity: 5 });
+    const knife = createItemFromTemplate('throwing_knife', 'k').color;
+    let thrown = 0;
+    e.events.subscribe((ev) => { if (ev.type === 'projectile' && ev.color === knife) thrown++; });
+    let now = 0;
+    for (let t = 0; t < 400 && !thrown && e.state.status === 'playing'; t++) e.tickBots({ now: (now += 1000), force: true });
+    expect(thrown).toBeGreaterThan(0);
   });
 
   it('2v2 Relic Rush bots carry treasure out on the seeds where they used to brawl empty-handed', () => {

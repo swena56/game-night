@@ -8,7 +8,7 @@ import { UiIcon } from './UiIcon';
 import { iconize } from './IconText';
 import { MODE_META } from '../core/competitive';
 import { computeMvpCards } from '../core/expeditionSummary';
-import { canToggleSpectatorFog, coopViewId, cycleSpectateTarget, spectatorDamageBreakdown } from './coopSpectate';
+import { coopViewId, cycleSpectateTarget, spectatorDamageBreakdown } from './coopSpectate';
 import type { CompHeroStats, CoopGameState, CoopHero, MatchState, TeamInfo } from '../core/coopTypes';
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
@@ -208,20 +208,18 @@ function awards(state: CoopGameState): { heroId: string; title: string }[] {
   return computeMvpCards(state).map((c) => ({ heroId: c.heroId, title: `${c.icon} ${c.title}` }));
 }
 
-/** #87: Spectator free-cam / split-follow controls, fog toggle (non-competitive), and live damage breakdown. */
+/** #87: step between the heroes a spectator may follow, with a live damage breakdown in co-op. */
 export function SpectatorControls(props: {
   state: CoopGameState;
   viewerId: string;
   selectedId: string | null;
-  fogRevealed: boolean;
   onSelectHero: (heroId: string | null) => void;
-  onToggleFog?: (revealed: boolean) => void;
 }): React.ReactElement | null {
-  const { state, viewerId, selectedId, fogRevealed } = props;
+  const { state, viewerId, selectedId } = props;
   const activeId = coopViewId(state, viewerId, selectedId);
   const activeHero = activeId ? state.heroes[activeId] : undefined;
-  const allowFog = canToggleSpectatorFog(state);
-  const rows = spectatorDamageBreakdown(state);
+  // a rival's numbers are not a spectator's to see mid-match
+  const rows = state.match ? [] : spectatorDamageBreakdown(state);
   return (
     <div className="spd-spectator-controls" data-testid="spectator-controls">
       <div className="spd-spectator-follow">
@@ -234,7 +232,7 @@ export function SpectatorControls(props: {
           ◀ Prev
         </button>
         <span className="spd-spectator-target">
-          👁️ {activeHero ? activeHero.playerName : 'Free-cam'}
+          👁️ {activeHero ? activeHero.playerName : 'Nobody'}
         </span>
         <button
           type="button"
@@ -244,16 +242,6 @@ export function SpectatorControls(props: {
         >
           Next ▶
         </button>
-        {allowFog && props.onToggleFog && (
-          <button
-            type="button"
-            className={`spd-btn${fogRevealed ? ' spd-btn-accent' : ''}`}
-            data-testid="spectate-fog-toggle"
-            onClick={() => props.onToggleFog?.(!fogRevealed)}
-          >
-            {fogRevealed ? '🌫️ Fog: Off' : '🌫️ Fog: On'}
-          </button>
-        )}
       </div>
       {rows.length > 0 && (
         <div className="spd-spectator-breakdown" data-testid="spectator-damage-breakdown">

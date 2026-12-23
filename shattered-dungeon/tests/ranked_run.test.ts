@@ -21,6 +21,24 @@ import {
 
 const NOW = new Date('2026-12-20T12:00:00Z');
 
+/** End the run the way a player's ends: walk on with no healing and never strike back. Works on any day's seed. */
+function playToDeath(e: GameEngine): void {
+  for (let i = 0; i < 6000 && e.state.status === 'playing'; i++) {
+    const h = e.state.hero;
+    if (e.state.boonOffer?.length) e.skipStartBoon();
+    if (e.getVisibleEnemies().some((f) => !f.isAlly && Math.max(Math.abs(f.x - h.x), Math.abs(f.y - h.y)) <= 1)) {
+      e.waitTurn();
+      continue;
+    }
+    const floor = e.getFloor();
+    const next = e.findAutoExploreTarget() ?? floor.exit;
+    const step = e.planPathTo(next.x, next.y)[0];
+    if (step) e.moveOrAct(step.x - h.x, step.y - h.y);
+    else if (h.x === floor.exit.x && h.y === floor.exit.y) e.useStairs();
+    else e.waitTurn();
+  }
+}
+
 function playRanked(seed: string, maxTurns = 4000): RankedSubmission {
   const cfg = canonicalRankedConfig(seed, 'warrior');
   const e = new GameEngine(cfg);
@@ -30,7 +48,7 @@ function playRanked(seed: string, maxTurns = 4000): RankedSubmission {
   e.confirmDangers = false; // a mid-run settings change is recorded too
   const steps = botGameSteps(seed, 'warrior', 'normal', { engine: e, maxDepth: 25, maxTurns, floorTurns: 400 });
   for (let i = 0; i < 200000; i++) if (steps.next().done) break;
-  if (e.state.status === 'playing') e.abandonRun();
+  playToDeath(e);
   const st = e.exportState();
   return { name: 'Tester', config: cfg, log, claimed: { score: st.score, depth: st.hero.deepestFloor, turns: st.turn, status: st.status } };
 }

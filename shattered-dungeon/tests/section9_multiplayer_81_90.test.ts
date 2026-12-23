@@ -6,7 +6,7 @@ import { PING_INTENTS, VALID_PING_KINDS, type CoopRoomSettings, type PingKind } 
 import { TileType, type Enemy } from '../src/core/types';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { CoopRoomManager } from '../server/roomManager';
-import { canToggleSpectatorFog, cycleSpectateTarget, spectatorDamageBreakdown } from '../src/ui/coopSpectate';
+import { cycleSpectateTarget, spectatorDamageBreakdown } from '../src/ui/coopSpectate';
 import { getCombatTimerState } from '../src/ui/PartyCommand';
 
 function makeSettings(overrides: Partial<CoopRoomSettings> = {}): CoopRoomSettings {
@@ -227,32 +227,6 @@ describe('Section 9 Multiplayer & Co-op (#81–#90)', () => {
     expect(stalePilot.ok).toBe(false);
   });
 
-  it('#86 co-op shared stash / camp mule chest near stairs', () => {
-    const engine = makeCoopEngine(2);
-    const floor = engine.getFloor();
-    expect(floor.sharedStashPos).toBeDefined();
-
-    const h1 = engine.state.heroes.p1;
-    const h2 = engine.state.heroes.p2;
-    h1.x = floor.sharedStashPos!.x;
-    h1.y = floor.sharedStashPos!.y;
-    h2.x = floor.entrance.x;
-    h2.y = floor.entrance.y;
-
-    const pot = createItemFromTemplate('potion_healing', 'mule_pot_1', { identified: true });
-    h1.inventory.push(pot);
-
-    const dep = engine.handlePlayerCommand('p1', { type: 'stash_deposit', itemId: 'mule_pot_1' });
-    expect(dep.ok).toBe(true);
-    expect(engine.state.sharedStash?.some((i) => i.id === 'mule_pot_1')).toBe(true);
-    expect(h1.inventory.some((i) => i.id === 'mule_pot_1')).toBe(false);
-
-    const wit = engine.handlePlayerCommand('p2', { type: 'stash_withdraw', itemId: 'mule_pot_1' });
-    expect(wit.ok).toBe(true);
-    expect(h2.inventory.some((i) => i.id === 'mule_pot_1')).toBe(true);
-    expect(engine.state.sharedStash?.length).toBe(0);
-  });
-
   it('#87 spectator free-cam & split-follow controls', () => {
     const engine = makeCoopEngine(2);
     engine.state.contributions = {
@@ -260,7 +234,6 @@ describe('Section 9 Multiplayer & Co-op (#81–#90)', () => {
       p2: { damageDealt: 10, damagePrevented: 0, healingGiven: 12, alliesRescued: 1, kills: 1, bossDamage: 0, roomsDiscovered: 1, secretsFound: 0, trapsFound: 0, itemsShared: 0, objectivesDone: 0, timesDowned: 0, floorsReached: 1, assists: 2 },
     };
 
-    expect(canToggleSpectatorFog(engine.state)).toBe(true);
     const next1 = cycleSpectateTarget(engine.state, 'spectator_1', 'p1', 1);
     expect(next1).toBe('p2');
     const prev1 = cycleSpectateTarget(engine.state, 'spectator_1', 'p2', -1);

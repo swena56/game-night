@@ -1,3 +1,4 @@
+import type { GameEngine } from '../core/engine';
 /**
  * Inventory overhaul UI pieces shared by the backpack and the merchant: rarity and verdict tags (each readable
  * without colour: a shape glyph and a word), the comparison table, the auto-salvage rules panel, and the view memory
@@ -231,6 +232,31 @@ export const SalvageMaterialsBar: React.FC<{ materials?: { scrap: number; arcane
     <div className="spd-stat-chip-row" style={{ display: 'flex', gap: 8, fontSize: 12 }}>
       <span className="spd-stat-chip" title="Used at merchant anvils to reinforce gear (+1 up to +3)">🔩 Scrap: {scrap}</span>
       <span className="spd-stat-chip" title="Used at merchant anvils to re-roll affixes on Uncommon+ gear">✨ Arcane Dust: {dust}</span>
+    </div>
+  );
+};
+
+/** #56: two weapon + ring sets, saved from what is worn now and put on with a tap (Shift+X swaps them too). */
+export const LoadoutBar: React.FC<{ engine: GameEngine; onChange: () => void }> = ({ engine, onChange }) => {
+  const h = engine.state.hero;
+  const nameOf = (id: string | null | undefined) => {
+    const item = id ? [h.equipment.weapon, h.equipment.ring, ...h.inventory].find((i) => i?.id === id) : undefined;
+    return item ? engine.getDisplayName(item) : '';
+  };
+  return (
+    <div className="spd-loadouts" role="group" aria-label="Weapon and ring sets">
+      {([0, 1] as const).map((slot) => {
+        const set = h.loadouts?.[slot];
+        const worn = Boolean(set) && set!.weaponId === (h.equipment.weapon?.id ?? null) && set!.offhandId === (h.equipment.ring?.id ?? null);
+        const names = set ? [nameOf(set.weaponId), nameOf(set.offhandId)].filter(Boolean).join(' + ') || 'Bare hands' : 'Empty';
+        return (
+          <div key={slot} className="spd-loadout">
+            <span className="spd-loadout-name"><b>Set {slot + 1}</b> {names}</span>
+            <button className="spd-btn" onClick={() => { engine.saveLoadout(slot); onChange(); }} aria-label={`Save what you wear as set ${slot + 1}`}>Save</button>
+            <button className="spd-btn" disabled={!set || worn} onClick={() => { engine.quickSwapLoadout(slot); onChange(); }} aria-label={`Wear set ${slot + 1}`}>{worn ? 'Worn' : 'Wear'}</button>
+          </div>
+        );
+      })}
     </div>
   );
 };

@@ -5,14 +5,13 @@ import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeO
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
-import { hasRelic, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
+import { RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
 import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount } from './merchantStock';
 import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
 import { runeDamageMultiplier, RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
-import { getVisualTemplateId, setTransmog, type TransmogSlot } from './transmog';
 import { saveLoadout, swapLoadout, type LoadoutSlot } from './loadouts';
 import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from './crafting';
 import { gambleMysteryChest, type GambleTier } from './gambling';
@@ -50,7 +49,6 @@ import {
   type Hero,
   type Item,
   type LogEntry,
-  type WardStance,
 } from './types';
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
@@ -108,7 +106,7 @@ import { bossPractice, isSideRun, lengthXpMult, ONE_EMBER, practiceBossName } fr
 import { buildTestMapFloor } from './testMap';
 import { conductShock, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
 import { hearOmen, tickDread } from './darkOmens';
-import { addFuel, burnTorch, effectiveStance, isGuttering, nextStance, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
+import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
@@ -507,20 +505,6 @@ export class GameEngine {
   }
 
   /** #57: Toggle classic roguelike unidentified potions/scrolls mode. */
-  public setMysteryConsumables(enabled: boolean): void {
-    this.state.config.mysteryConsumables = enabled;
-    if (enabled) {
-      this.state.identifiedTemplates = this.state.identifiedTemplates.filter((id) => {
-        const t = ITEM_TEMPLATES[id];
-        return t && t.category !== 'potion' && t.category !== 'scroll';
-      });
-      for (const it of this.state.hero.inventory) {
-        if (it.category === 'potion' || it.category === 'scroll') it.identified = false;
-      }
-    }
-    this.events.emit({ type: 'state_updated' });
-  }
-
   private allocId(): string {
     return `e_${this.state.nextEntityId++}`;
   }
@@ -751,12 +735,6 @@ export class GameEngine {
     return true;
   }
 
-  public cycleTorchStance(): TorchStance {
-    const next = nextStance(this.state.hero.torchStance ?? 'bright');
-    this.setTorchStance(next);
-    return next;
-  }
-
   /**
    * Toss a burning flare onto a visible passable tile within range 7, spending 30 torch oil
    * to illuminate a 3-tile radius for 8 turns, reveal hidden traps/doors, and lure/scatter foes.
@@ -867,11 +845,6 @@ export class GameEngine {
   public getVisibleEnemies(): Enemy[] {
     const floor = this.getFloor();
     return floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible));
-  }
-
-  /** Easy / even / deadly for the hero as geared now (#2589 item 9). */
-  public getThreat(enemy: Enemy): ThreatRating {
-    return estimateThreat(this.getFloor(), this.state.hero, enemy);
   }
 
   public getEnemyAt(x: number, y: number): Enemy | undefined {
@@ -3197,17 +3170,6 @@ export class GameEngine {
     this.addLog(`🤝 Merchant reputation +1 for ${reason} (${pct}% loyalty discount).`, 'positive');
   }
 
-  /** #54: Equipment transmog / visual lock. */
-  public setTransmog(slot: TransmogSlot, templateId: string | null): boolean {
-    const ok = setTransmog(this.state.hero, slot, templateId);
-    if (ok) this.events.emit({ type: 'state_updated' });
-    return ok;
-  }
-
-  public getVisualTemplateId(slot: TransmogSlot): string | undefined {
-    return getVisualTemplateId(this.state.hero, slot);
-  }
-
   /** #56: Save current weapon + offhand/ring to loadout slot 0 or 1. */
   public saveLoadout(slot: LoadoutSlot, name?: string): boolean {
     const preset = saveLoadout(this.state.hero, slot, name);
@@ -3565,20 +3527,6 @@ export class GameEngine {
     return true;
   }
 
-  /** #37: Breach an adjacent weakened masonry wall using a Miner's Pickaxe in inventory. */
-  public breachWallAt(x: number, y: number): boolean {
-    if (this.state.status !== 'playing') return false;
-    const hero = this.state.hero;
-    if (chebyshev(hero.x, hero.y, x, y) > 1) return false;
-    if (!hero.inventory.some((it) => it.templateId === 'pickaxe')) {
-      this.addLog("You need a Miner's Pickaxe, heavy explosive, or earth-shatter magic to breach this wall.", 'info');
-      return false;
-    }
-    if (!breachWeakWall(this.getFloor(), x, y, this.events, (m, t) => this.addLog(m, t))) return false;
-    this.finishHeroAction(1);
-    return true;
-  }
-
   /** #40: Claim the guaranteed relic reward on sub-floor 2 of a side-branch. */
   public claimBranchRelic(): boolean {
     const floor = this.getFloor();
@@ -3651,23 +3599,6 @@ export class GameEngine {
     }
     this.finishHeroAction(1);
     return true;
-  }
-
-  /** #49: Customize ward/companion tactical behavior stance. */
-  public setWardStance(stance: WardStance): boolean {
-    if (this.state.status !== 'playing') return false;
-    this.state.hero.wardStance = stance;
-    const floor = this.getFloor();
-    for (const e of floor.enemies) {
-      if (e.isAlly && e.allyOwnerId === this.state.hero.id) e.wardStance = stance;
-    }
-    this.addLog(`🔮 Ward behavior set to ${stance === 'lantern_bearer' ? 'Lantern-Bearer' : stance === 'bodyguard' ? 'Defensive Bodyguard' : 'Aggressive Flanker'}.`, 'info');
-    this.events.emit({ type: 'state_updated' });
-    return true;
-  }
-
-  public getWardStance(): WardStance {
-    return this.state.hero.wardStance ?? 'flanker';
   }
 
   /** Context for the shared phase 4 delve code (core/actions/delve.ts). */
@@ -4116,7 +4047,6 @@ export class GameEngine {
         const ward = createEnemyFromTemplate('arcane_ward', this.allocId(), landX, landY, 'normal');
         ward.isAlly = true;
         ward.allyOwnerId = hero.id;
-        ward.wardStance = hero.wardStance ?? 'flanker';
         ward.allyTurnsLeft = 8 + item.level * 2;
         ward.minDmg += item.level * 2;
         ward.maxDmg += item.level * 3;
@@ -4380,20 +4310,6 @@ export class GameEngine {
     }
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
-  }
-
-  /**
-   * End the expedition where it stands (content expansion §11): a ranked run can be banked at its current depth
-   * instead of being left open. Scored like a death on this floor.
-   */
-  public abandonRun(): boolean {
-    if (this.state.status !== 'playing') return false;
-    this.state.status = 'dead';
-    this.state.causeOfDeath = `Turned back on Floor ${this.state.currentDepth}`;
-    this.addLog('🕯️ You turn back and climb toward the light. The expedition ends here.', 'system');
-    this.syncMeta();
-    this.events.emit({ type: 'state_updated' });
-    return true;
   }
 
   // ---------------- DEBUG MODE ----------------

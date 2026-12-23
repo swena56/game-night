@@ -174,10 +174,6 @@ export function hostile(state: Pick<CoopGameState, 'settings'>, a: CoopHero | un
   return teamOf(a) !== teamOf(b);
 }
 
-export function sameTeam(a: CoopHero | undefined, b: CoopHero | undefined): boolean {
-  return Boolean(a && b) && teamOf(a) === teamOf(b);
-}
-
 export function emptyStats(): CompHeroStats {
   return {
     rivalsDefeated: 0,

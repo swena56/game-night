@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { iconize } from './IconText';
-import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind, PingKind } from '../core/coopTypes';
+import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind } from '../core/coopTypes';
 import { PING_INTENTS, VALID_PING_KINDS } from '../core/coopTypes';
 import {
   computeAwards,
