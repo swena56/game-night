@@ -101,6 +101,64 @@ function limb(k: PropKit, a: [number, number, number], len: number, r: [number, 
 
 const PROP: Partial<Record<StoryProp['k'], (k: PropKit, seed: number, v: number) => void>> = {
   ...REGIONAL_PROP,
+  grave_open(k, sd) {
+    // a cut grave with its slab set aside, square to it: nobody was in a hurry
+    k.put('box', 'stone', shade(k.stone, 0.85), [-0.24, 0.07, 0], [0.09, 0.14, 0.86]);
+    k.put('box', 'stone', shade(k.stone, 0.85), [0.24, 0.07, 0], [0.09, 0.14, 0.86]);
+    k.put('box', 'stone', shade(k.stone, 0.8), [0, 0.07, 0.4], [0.42, 0.14, 0.08]);
+    k.put('box', 'stone', shade(k.stone, 0.8), [0, 0.07, -0.4], [0.42, 0.14, 0.08]);
+    k.put('slab', 'dark', K.char, [0, 0.03, 0], [0.4, 0.02, 0.74]);
+    k.put('slab', 'stone', k.stone, [0.37, 0.12, 0.02 + jit(sd, 1) * 0.04], [0.42, 0.05, 0.84], [0, 0, -0.5]);
+  },
+  shield(k, sd) {
+    // upright, propped on a spear butt, face to the enemy
+    k.put('cyl', 'iron', K.iron, [0, 0.32, 0], [0.52, 0.04, 0.52], [Math.PI / 2 - 0.14, 0, 0]);
+    k.put('ball', 'iron', K.bronze, [0, 0.33, 0.035], [0.13, 0.13, 0.08]);
+    k.put('ring', 'iron', K.bronze, [0, 0.32, 0.015], [0.5, 0.5, 0.5], [-0.14, 0, 0]);
+    k.put('cyl', 'wood', K.woodOld, [0.1, 0.26, -0.18], [0.035, 0.66, 0.035], [0.7, 0, 0.1 + jit(sd, 1) * 0.2]);
+  },
+  machine(k, sd) {
+    k.put('box', 'iron', K.iron, [0, 0.16, -0.12], [0.62, 0.3, 0.34]);
+    k.put('cyl', 'iron', K.bronze, [-0.14, 0.42, -0.12], [0.2, 0.36, 0.2], [0, 0, 0.2]);
+    k.put('ring', 'iron', K.iron, [0.22, 0.4, 0.0], [0.4, 0.4, 0.4], [0.3, 0.5, 0]);
+    k.put('cyl', 'iron', K.bronze, [0.2, 0.05, 0.24], [0.06, 0.44, 0.06], [Math.PI / 2, 0, 1 + jit(sd, 1)]);
+    k.put('box', 'iron', shade(K.iron, 0.7), [-0.24, 0.04, 0.22], [0.16, 0.05, 0.12], [0, jit(sd, 2) * 3, 0]);
+  },
+  candle_heap(k, sd) {
+    for (let i = 0; i < 13; i++) {
+      const a = jit(sd, i) * Math.PI * 2;
+      const r = 0.05 + jit(sd, i + 20) * 0.27;
+      const h = 0.05 + jit(sd, i + 40) * 0.1;
+      k.put('cyl', 'wax', shade(K.wax, 0.7 + jit(sd, i + 60) * 0.3), [Math.cos(a) * r, h / 2 + (0.3 - r) * 0.25, Math.sin(a) * r], [0.05, h, 0.05], i % 4 === 0 ? [1.4, a, 0] : [0, 0, 0]);
+    }
+  },
+  brazier_cold(k) {
+    k.put('cyl', 'iron', K.iron, [0, 0.16, 0], [0.06, 0.3, 0.06]);
+    k.put('cyl', 'iron', K.iron, [0, 0.02, 0], [0.24, 0.04, 0.24]);
+    k.put('cyl', 'iron', shade(K.iron, 0.85), [0, 0.34, 0], [0.32, 0.12, 0.32]);
+    k.put('ball', 'stone', 0x8d8064, [0, 0.39, 0], [0.27, 0.09, 0.27]);
+  },
+  portrait(k, sd) {
+    // leaning back against the wall it fell from
+    const t: [number, number, number] = [-0.2, 0, (jit(sd, 1) - 0.5) * 0.12];
+    k.put('box', 'wood', K.gold, [0, 0.34, -0.3], [0.46, 0.62, 0.05], t);
+    k.put('box', 'wood', shade(K.woodOld, 0.7), [0, 0.34, -0.272], [0.36, 0.52, 0.04], t);
+    k.put('ball', 'wood', shade(K.wood, 1.35), [0, 0.4, -0.262], [0.16, 0.2, 0.03], t);
+    k.put('box', 'cloth', 0x4b2f3a, [0, 0.2, -0.245], [0.26, 0.14, 0.03], t);
+  },
+  torch_stub(k, sd) {
+    const y = jit(sd, 1) * 3;
+    k.put('cyl', 'wood', K.woodOld, [0, 0.035, 0], [0.05, 0.2, 0.05], [Math.PI / 2, 0, y]);
+    k.put('ball', 'dark', K.char, [Math.sin(-y) * 0.1, 0.04, Math.cos(y) * 0.1], [0.08, 0.07, 0.08]);
+  },
+  vigil_lamp(k, _sd, v) {
+    // a lamp on a post; the notches are the thing to count (v is which of the four it is)
+    k.put('cyl', 'stone', k.stone, [0, 0.03, 0], [0.28, 0.06, 0.28]);
+    k.put('cyl', 'wood', K.wood, [0, 0.3, 0], [0.08, 0.52, 0.08]);
+    k.put('cyl', 'iron', K.bronze, [0, 0.6, 0], [0.2, 0.08, 0.2]);
+    k.put('ball', 'glow', 0xffc56b, [0, 0.69, 0], [0.07, 0.13, 0.07]);
+    for (let i = 0; i <= v; i++) k.put('ring', 'bone', K.chalk, [0, 0.18 + i * 0.085, 0], [0.13, 0.13, 0.1], [Math.PI / 2, 0, 0]);
+  },
   skeleton_sit(k, sd) {
     // slumped against something, head fallen to one side
     k.put('ball', 'bone', K.boneOld, [0, 0.07, -0.12], [0.18, 0.1, 0.14]);
@@ -317,6 +375,12 @@ export function buildStoryParts(k: PropKit, floor: DungeonFloor): void {
       PROP[p.k]?.(k, sd, p.v ?? 0);
     });
   }
+  // a strange room's dressing; the thing in the middle is drawn by discoveryModels.ts, as it changes when used
+  (floor.strange?.props ?? []).forEach((p, i) => {
+    const tx = Math.round(p.x), ty = Math.round(p.y);
+    k.atPoint(p.x, p.y, p.r, ty * W + tx);
+    PROP[p.k]?.(k, tx * 31 + ty * 17 + i, p.v ?? 0);
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -548,6 +612,7 @@ export function buildLandmarkParts(k: PropKit, floor: DungeonFloor, glows: World
 /** The tiles whose stock statue mesh the landmark replaces. */
 export function landmarkBodyTiles(floor: DungeonFloor): Set<number> {
   const out = new Set<number>();
+  if (floor.strange) out.add(floor.strange.y * floor.width + floor.strange.x);
   const lm = floor.landmark;
   if (!lm) return out;
   for (const c of cells(lm, 'X')) out.add(c.y * floor.width + c.x);

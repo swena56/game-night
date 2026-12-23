@@ -17,6 +17,7 @@
  * Nothing here changes play. Entries are unlocked by `discovery` events (both engines emit them; co-op clients get them
  * in the state packet), and the journal itself lives on each player's device, across runs.
  */
+import { DISCOVERY_JOURNAL } from './discoveryLore';
 import { REGIONAL_JOURNAL } from './regionalJournal';
 import type { EnemyKind, RegionId } from './types';
 
@@ -40,6 +41,16 @@ export const SIGILS: Record<SigilId, SigilDef> = {
 
 export type JournalKind = 'place' | 'person' | 'record' | 'event';
 
+/** How the journal is sorted for reading: what an entry is about, whatever form it was found in. */
+export type JournalTopic = 'history' | 'expeditions' | 'entities' | 'factions' | 'rituals';
+export const JOURNAL_TOPICS: readonly { id: JournalTopic; label: string; blurb: string }[] = [
+  { id: 'history', label: 'History', blurb: 'What this place was, and the night it changed.' },
+  { id: 'expeditions', label: 'Expeditions', blurb: 'Those who came down before you.' },
+  { id: 'entities', label: 'Entities', blurb: 'What lives here, or does something like it.' },
+  { id: 'factions', label: 'Factions', blurb: 'The Wick, the Wardens, the Court and the Choir.' },
+  { id: 'rituals', label: 'Rituals and artifacts', blurb: 'Oaths, flames, crowns and circles.' },
+];
+
 export interface JournalEntry {
   id: string;
   kind: JournalKind;
@@ -50,6 +61,19 @@ export interface JournalEntry {
   sigil: SigilId;
   /** Related journal entries, torn pages (`page:<id>`) and creatures (`foe:<kind>`). */
   links?: string[];
+  /** Where the journal files it; by default its sigil and kind decide (journalTopic). */
+  topic?: JournalTopic;
+}
+
+const RITUAL_ENTRIES = new Set(['event_vigil_lamp', 'wax_laboratory', 'gilded_oath', 'choir_marks', 'relief_court', 'plaque_court', 'chamber_reliquary', 'the_physician']);
+
+export function journalTopic(e: JournalEntry): JournalTopic {
+  if (e.topic) return e.topic;
+  if (RITUAL_ENTRIES.has(e.id)) return 'rituals';
+  if (e.sigil === 'nine') return 'expeditions';
+  if (e.id.startsWith('boss_') || e.id.startsWith('mb_') || e.sigil === 'deep') return 'entities';
+  if (e.kind === 'place' || e.kind === 'event') return 'history';
+  return 'factions';
 }
 
 /** The inscription itself survives a run. Its directions belong to the particular wall where it was read. */
@@ -91,6 +115,7 @@ export const INSCRIPTIONS: readonly InscriptionDef[] = [
 export const JOURNAL_ENTRIES: readonly JournalEntry[] = [
   ...INSCRIPTIONS,
   ...REGIONAL_JOURNAL,
+  ...DISCOVERY_JOURNAL,
   // ---- places: the Threshold and the landmarks -------------------------------------------------------------------
   { id: 'place_threshold', kind: 'place', region: 'sewers', sigil: 'nine', title: 'The Threshold',
     text: 'A last chapel above the shaft. Each descent leaves what it can spare on the altar for the next. The words over the door are a Wick vow.',
@@ -286,33 +311,50 @@ export interface MysteryDef {
   /** An entry that answers it outright when found (the end of the story does). */
   solvedBy?: string;
   answer: string;
+  /** No entry settles it: enough threads bring up the readings people have given it, and it stays a question. */
+  open?: boolean;
 }
 
 export const MYSTERIES: readonly MysteryDef[] = [
   {
     id: 'who_snuffed', question: 'Who let the lamps die?', sigil: 'wick', need: 4,
-    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow', 'petition_line', 'relief_cisterns', 'plaque_gaol'],
+    clues: ['page:sewers_1', 'wick_vigil', 'fallen_lamplighter', 'lm_gaol_beacon', 'wick_cell', 'person_drowned_lamplighter', 'lm_quiet_library', 'boss_mire_sovereign', 'person_turnkeys_widow', 'petition_line', 'relief_cisterns', 'plaque_gaol', 'sign_soot_tally', 'echo_bucket_line', 'echo_surrender', 'sign_bridge_orders', 'room_vigil_lamps', 'sc_sluice_engine'],
     answer: 'The lamps did not fail. The Wick put them out themselves, from the bottom up, so that what woke when the Heart was taken would have no light to climb toward. The Wardens jailed them for it.',
   },
   {
     id: 'dead_posts', question: 'Why do the dead keep their posts?', sigil: 'gaol', need: 3,
-    clues: ['page:prison_1', 'roll_call', 'boss_razor_phantom', 'lm_warden_gate', 'rumor_prison', 'person_turnkeys_widow', 'relief_gaol'],
+    clues: ['page:prison_1', 'roll_call', 'boss_razor_phantom', 'lm_warden_gate', 'rumor_prison', 'person_turnkeys_widow', 'relief_gaol', 'sign_warden_oath', 'echo_round', 'sc_shield_wall', 'sc_opened_graves'],
     answer: 'The Wardens swore by the flame, and an oath sworn by the Heart holds until the Heart is whole again. The guards still walk because the Heart is still broken.',
   },
   {
     id: 'the_crown', question: 'What is the Crown of the Shattered Heart?', sigil: 'court', need: 4,
-    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'gilded_oath', 'boss_sovereign_auric', 'relief_court', 'plaque_court'],
+    clues: ['page:metropolis_1', 'page:halls_3', 'lm_sovereign_likeness', 'person_rodwright', 'person_ogre_smith', 'wax_laboratory', 'unfinished_feast', 'gilded_oath', 'boss_sovereign_auric', 'relief_court', 'plaque_court', 'sign_physician_plea', 'echo_coronation', 'room_glass_flame', 'sign_gilt_face'],
     answer: 'The Crown is the Heart of the First Flame, cut from the rock and set in gold so a king would never die. It cracked the first night he wore it, and its cracks are the Guttering.',
   },
   {
     id: 'the_nine', question: 'Who came down before you?', sigil: 'nine', need: 3,
-    clues: ['place_threshold', 'nine_camp', 'last_stand', 'broken_cache', 'last_dig', 'person_broker', 'person_cartographer', 'rumor_sewers', 'rumor_caves', 'rumor_metropolis', 'plaque_caves', 'plaque_halls'],
+    clues: ['place_threshold', 'nine_camp', 'last_stand', 'broken_cache', 'last_dig', 'person_broker', 'person_cartographer', 'rumor_sewers', 'rumor_caves', 'rumor_metropolis', 'plaque_caves', 'plaque_halls', 'sc_drowned_watch', 'echo_sixth', 'sign_ash_names', 'sc_last_light', 'room_peddlers_rest'],
     answer: 'Nine descents before yours, each leaving its spare tools at the Threshold for the next. Theirs are the camps, the caches and the torn pages. Someone will find yours.',
   },
   {
     id: 'the_bottom', question: 'What waits at the bottom?', sigil: 'deep', need: 4, solvedBy: 'boss_vaelor',
-    clues: ['page:halls_1', 'lm_ember_choir', 'lm_heart_gate', 'choir_marks', 'pilgrims_rest', 'person_fencing_master', 'event_cold_breath', 'rumor_halls', 'lm_glimmer_garden', 'plaque_cisterns', 'relief_caves', 'relief_halls'],
+    clues: ['page:halls_1', 'lm_ember_choir', 'lm_heart_gate', 'choir_marks', 'pilgrims_rest', 'person_fencing_master', 'event_cold_breath', 'rumor_halls', 'lm_glimmer_garden', 'plaque_cisterns', 'relief_caves', 'relief_halls', 'sign_choir_rest', 'echo_choir', 'sc_cold_ring', 'room_singing_stone'],
     answer: 'Vaelor is no demon. It is what the First Flame becomes without its Heart: a hunger that coils around the last warm thing and climbs toward any other.',
+  },
+  {
+    id: 'the_dark', question: 'What does the dark take from you?', sigil: 'wick', need: 4,
+    clues: ['sign_tide_dark', 'sign_drowned_name', 'sign_miners_chalk', 'sign_physician_plea', 'echo_last_climb', 'echo_sixth', 'room_glass_flame', 'room_unlit_library', 'deep_echo_caves', 'room_choir_circle', 'who_kept_it', 'sign_servants'],
+    answer: 'The First Flame was where the deep kept its memory, and whatever its light fell on was remembered. Where no light falls the deep forgets, and it forgets you while you stand in it. What you feel slipping is not your nerve.',
+  },
+  {
+    id: 'the_hollow', question: 'What is the thing that follows?', sigil: 'deep', need: 4,
+    clues: ['the_hollow_name', 'sign_unsigned', 'sign_cell_count', 'sc_scraped_faces', 'deep_echo_sewers', 'deep_echo_prison', 'deep_echo_metropolis', 'deep_echo_halls', 'echo_ninth', 'sc_last_light', 'veiled_shrine', 'veiled_peddler', 'sc_wax_hoard'],
+    answer: 'The Hollow is what stays when a person has been wholly forgotten: no name and no face, only the wish to stand near somebody who still has both. Fire reminds it of what it was. That is why it goes.',
+  },
+  {
+    id: 'the_tenth', question: 'Why does this place know you?', sigil: 'nine', need: 3, open: true,
+    clues: ['sign_tenth', 'room_tenth_camp', 'room_singing_stone', 'plaque_halls', 'veiled_door', 'sign_ash_names', 'person_cartographer'],
+    answer: 'Some say each descent is the same one, forgotten at the bottom and begun again at the top. Some say the deep only shows you what you bring. The camp was laid for you by someone. Nobody has written down who.',
   },
 ];
 

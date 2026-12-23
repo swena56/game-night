@@ -127,6 +127,10 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'zap_fx':
       aud.playWandZap(ev.wandKind, c.pan(ev.toX, ev.toY));
       return;
+    case 'gear_trigger':
+      // the hero's own gear only, and quiet: it plays under the blow that set it off
+      if (ev.heroId === c.heroId) aud.playGearTrigger(ev.theme);
+      return;
     case 'item_upgraded':
       aud.playUpgradeChime();
       return;
@@ -191,6 +195,16 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'hollow_stir':
       aud.playHollow(ev.phase, c.pan(ev.x, ev.y));
       return;
+    case 'echo':
+      aud.playEcho(c.pan(ev.x, ev.y), ev.figures.length);
+      return;
+    case 'echo_replay':
+      aud.playEcho(c.pan(ev.x, ev.y), 1);
+      return;
+    case 'veil_parted':
+      aud.playEcho(c.pan(ev.x, ev.y), 0);
+      return;
+    case 'sign_read':
     case 'spectral_read':
       aud.playSearch(1);
       return;

@@ -30,6 +30,8 @@ const depths: Record<RegionId, number> = { sewers: 2, prison: 7, caves: 12, metr
 function crowdedDoors(floor: ReturnType<typeof generateSewerFloor>, build: ReturnType<typeof buildRoomThemes>): string[] {
   const W = floor.width;
   const story = new Set((floor.stories ?? []).flatMap((s) => [...storyTiles(s, W)]));
+  // a strange room is laid out by the same rule
+  for (const p of floor.strange?.props ?? []) story.add(Math.round(p.y) * W + Math.round(p.x));
   const bad = new Set<string>();
   for (const d of build.insts) {
     if (d.inst.name === 'theme:cracks') continue;

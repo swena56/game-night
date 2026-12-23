@@ -2,7 +2,7 @@ import { lateFoeStep } from './lateFoes';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { relicThorns, relicUnmovable } from './relics';
-import { armorAffixThorns } from './itemRarity';
+import { gearStat } from './gearMods';
 import { mirrorclothReflects } from './legendaries';
 import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
@@ -592,6 +592,7 @@ export function runEnemyTurn(
     }
     if (dist <= range && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, range + 1)) {
       const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, isPumpSmash: true, dmgMult });
+      cb.onStruck?.(enemy, outcome);
       events.emit({
         type: 'attack',
         attackerId: enemy.id,
@@ -783,6 +784,7 @@ export function runEnemyTurn(
             style: 'corruption',
           });
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * 0.85 });
+          cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
@@ -854,6 +856,7 @@ export function runEnemyTurn(
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
             dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
           });
+          cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, enemy.name);
             if (outcome.graze) {
@@ -931,7 +934,7 @@ export function runEnemyTurn(
         const vow = opts.competitive ? 0 : relicThorns(hero, floor.depth);
         if (vow > 0 && enemy.hp > 0) cb.damageEnemy(enemy, vow, 'Thorned Vow');
         // Briar-Forged armour, and the Aegis Reflector pairing on top of it
-        const briar = armorAffixThorns(hero.equipment.armor) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
+        const briar = gearStat(hero, 'thorns', { floor, classic: opts.competitive }) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
         if (briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
@@ -971,6 +974,7 @@ export function runEnemyTurn(
         outcome.damage > 0 ? 'combat' : 'info'
       );
     }
+    cb.onStruck?.(enemy, outcome);
 
     const delay = enemy.attackDelay * getAttackDelayMultiplier(enemy.statuses);
     return { timeSpent: delay };

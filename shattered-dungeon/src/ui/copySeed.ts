@@ -1,3 +1,4 @@
+import { runLengthLabel } from '../save/storage';
 import { HERO_CLASS_DEFS } from '../core/content';
 import type { HeroClass } from '../core/types';
 
@@ -98,7 +99,7 @@ export function formatSeedCardText(card: SeedShareCard): string {
   const tags: string[] = [];
   if (card.heroClass) tags.push(`Class: ${HERO_CLASS_DEFS[card.heroClass as HeroClass]?.name ?? card.heroClass}`);
   if (card.difficulty) tags.push(`Difficulty: ${card.difficulty}`);
-  if (card.maxDepth) tags.push(`Floors: ${card.maxDepth}`);
+  if (card.maxDepth) tags.push(runLengthLabel(card.maxDepth));
   if (card.mutators && card.mutators.length > 0) tags.push(`Mutators: ${card.mutators.join(', ')}`);
   return `Seed ${card.seed}${tags.length ? ` · ${tags.join(' · ')}` : ''}`;
 }

@@ -6,7 +6,7 @@
 import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
 import { ALL_RINGS, ALL_WANDS } from './dungeon';
 import { askingPrice, ECONOMY, MERCHANT_DEFS, tidyPrice, type MerchantKind } from './economy';
-import { applyRarity, ARMOR_GLYPHS, RARITY_DEFS, rarityName, rollLoot, WEAPON_ENCHANTS, type Rarity } from './itemRarity';
+import { applyRarity, ARMOR_GLYPHS, RARITY_DEFS, rarityName, rollLoot, sealPact, WEAPON_ENCHANTS, type Rarity } from './itemRarity';
 import { hashSeed, SeededRNG } from './rng';
 import { TileType, type DungeonFloor, type Item, type MerchantState, type RoomRect, type ShopItem } from './types';
 
@@ -129,12 +129,13 @@ export function floorPriceMult(floor: Pick<DungeonFloor, 'merchant' | 'shopHaggl
 
 function makeWare(w: Ware, id: string, floor: DungeonFloor, floorSeed: number, rng: SeededRNG): { item: Item; ask: number } {
   const item = createItemFromTemplate(w.tpl, id, { identified: true, quantity: w.quantity ?? 1, level: w.pact ? 2 : 0, cursed: w.pact });
-  if (w.showpiece) applyRarity(item, w.showpiece, rng);
+  if (w.showpiece) applyRarity(item, w.showpiece, rng, { classic: floor.classicGear });
   else if (w.pact) {
     item.rarity = 'uncommon';
     item.value = Math.round(item.value * RARITY_DEFS.uncommon.valueMult);
     item.cursedKnown = true;
-  } else rollLoot(item, floor.depth, 'shop', floorSeed);
+    if (!floor.classicGear) sealPact(item, String(floorSeed));
+  } else rollLoot(item, floor.depth, 'shop', floorSeed, { classic: floor.classicGear });
   // a merchant knows what they are selling: nothing on the table hides a curse
   if (!w.pact) item.cursed = false;
   return { item, ask: askingPrice(item, { showpiece: Boolean(w.showpiece), pact: w.pact }) * Math.max(1, w.quantity ?? 1) };

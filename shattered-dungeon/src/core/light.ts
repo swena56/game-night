@@ -11,6 +11,7 @@
  */
 import { relicBurnMult, relicFuelFloor, relicNoticeBonus } from './relics';
 import { artifactBurnMult, artifactNoticeBonus, emberBoxRelight } from './legendaries';
+import { gearStat } from './gearMods';
 import { burnMultFor, has } from './talentPaths';
 import type { Hero } from './types';
 
@@ -94,7 +95,7 @@ export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'
   }
   const st = inFirelight ? 'bright' : own;
   // round 2: a Glass Lantern's bright flame shows from further off
-  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own);
+  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own) + ((h as Hero).equipment ? gearStat(h as Hero, 'notice') : 0);
   if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern;
   return STANCE_NOTICE[st] + lantern;
 }
@@ -130,7 +131,7 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
   if (h.lanternSealed) return null; // Drain Lantern: shut tight while its bearer wades
   const st = h.torchStance ?? 'bright';
   // round 2 relics: Quicksilver / Ember Tongue burn more; a Cinder Heart never lets the flame go out
-  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1));
+  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1));
   h.torchFuel = after;
   if (before > 0 && after <= 0) {
     // Pilgrim's Ember Box (legendary): the ember relights a guttering torch, once, then must rekindle

@@ -532,6 +532,8 @@ function filterCore(state: CoopGameState, viewer: ViewerInfo): CoopGameState {
         explorer: floor.explorer && isKnownXY(floor.explorer.x, floor.explorer.y) ? floor.explorer : undefined,
         landmark: floor.landmark && knownRoomIds.has(floor.landmark.roomId) ? floor.landmark : undefined,
         wayside: floor.wayside && isKnownXY(floor.wayside.x, floor.wayside.y) ? floor.wayside : undefined,
+        // discoveries are never placed in a match; dropped here as well so nothing could give one away
+        signs: undefined, echoes: undefined, strange: undefined, veiled: undefined,
         inscription: floor.inscription && isKnownXY(floor.inscription.x, floor.inscription.y) ? floor.inscription : undefined,
         branchStairs: floor.branchStairs && isKnownXY(floor.branchStairs.x, floor.branchStairs.y) ? floor.branchStairs : undefined,
         transitionRoom: floor.transitionRoom && knownRoomIds.has(floor.transitionRoom.roomId) ? floor.transitionRoom : undefined,

@@ -15,10 +15,14 @@ import { EXPLORER_PLEAS, QUEST_VOICES, npcRemark } from '../src/core/npcVoices';
 import { TileType, type DungeonFloor, type EnemyKind, type Hero, type RegionId, type SimEvent } from '../src/core/types';
 import { floodMask } from '../src/core/variety';
 import { BOSS_ENTRY, BOSS_INTRO_LINE, INSCRIPTIONS, JOURNAL_ENTRIES, MYSTERIES, NPC_ENTRY, REGION_EPIGRAPHS, SIGILS, mysteryProgress } from '../src/core/worldLore';
+import { SIGNS } from '../src/core/hiddenSigns';
+import { ECHOES } from '../src/core/echoes';
+import { STRANGE_ROOMS } from '../src/core/strangeRooms';
+import { VEILED_DEFS } from '../src/core/veiled';
 import { REGIONAL_ROOMS, SMALL_SCENES } from '../src/core/regionalRooms';
 import { FOUND_ITEMS } from '../src/core/regionalItems';
 import { recipeEntry } from '../src/core/regionalJournal';
-import { GUTTER_FUEL, LANDMARKS, STORY_SCENES, VIGIL_FUEL } from '../src/core/worldPlaces';
+import { GUTTER_FUEL, LANDMARKS, LATE_SCENES, STORY_SCENES, VIGIL_FUEL } from '../src/core/worldPlaces';
 
 const REGIONS: RegionId[] = ['sewers', 'prison', 'caves', 'metropolis', 'halls'];
 
@@ -54,7 +58,7 @@ describe('world lore: the canon holds together', () => {
       'place_threshold',
       ...INSCRIPTIONS.map((i) => i.id),
       ...LANDMARKS.map((l) => l.entry),
-      ...STORY_SCENES.map((s) => s.entry),
+      ...[...STORY_SCENES, ...LATE_SCENES].map((s) => s.entry),
       ...REGIONAL_ROOMS.map((s) => s.entry),
       ...SMALL_SCENES.map((s) => s.entry),
       ...FOUND_ITEMS.filter((d) => d.category === 'food').map((d) => recipeEntry(d.id)),
@@ -67,6 +71,13 @@ describe('world lore: the canon holds together', () => {
       // content expansion: secret chambers and the regional minibosses in their lairs
       ...Object.values(CHAMBER_DEFS).map((d) => d.entry),
       ...Object.values(LAIR_MINIBOSS).map((m) => `mb_${m.encounter}`),
+      // discoveries: signs, echoes, strange rooms, veiled things and the Hollow
+      ...SIGNS.map((d) => d.id),
+      ...ECHOES.flatMap((d) => [d.id, ...(d.deep ? [d.deep.entry] : [])]),
+      ...STRANGE_ROOMS.map((d) => d.entry),
+      ...Object.values(VEILED_DEFS).map((d) => d.entry),
+      'who_kept_it',
+      'the_hollow_name',
     ]);
     for (const e of JOURNAL_ENTRIES) expect(sources.has(e.id), e.id).toBe(true);
     for (const s of sources) expect(JOURNAL_ENTRIES.some((e) => e.id === s), s).toBe(true);
@@ -188,7 +199,7 @@ describe('landmarks and storytelling scenes: placement', () => {
     const lms = new Set(big.map((f) => f.landmark?.id).filter(Boolean));
     const sts = new Set(big.flatMap((f) => (f.stories ?? []).map((s) => s.id)));
     for (const l of LANDMARKS) expect(lms.has(l.id), l.id).toBe(true);
-    for (const s of STORY_SCENES) expect(sts.has(s.id), s.id).toBe(true);
+    for (const s of [...STORY_SCENES, ...LATE_SCENES]) expect(sts.has(s.id), s.id).toBe(true);
     // every region gets at least one landmark kind and three scene kinds
     for (const r of REGIONS) {
       expect(big.some((f) => f.region === r && f.landmark), r).toBe(true);
@@ -245,7 +256,7 @@ describe('world triggers (shared by solo and co-op)', () => {
     const near = worldCtx(f, [heroAt(s.x + 2, s.y)]);
     noticeWorld(near.ctx);
     expect(s.found).toBe(true);
-    expect(near.events.find((e) => e.type === 'discovery')).toMatchObject({ entry: STORY_SCENES.find((d) => d.id === s.id)!.entry });
+    expect(near.events.find((e) => e.type === 'discovery')).toMatchObject({ entry: [...STORY_SCENES, ...LATE_SCENES].find((d) => d.id === s.id)!.entry });
     expect(f.mapNotes?.some((n) => n.x === s.lead!.x && n.y === s.lead!.y)).toBe(true);
     expect(f.tiles[s.lead!.y * f.width + s.lead!.x].explored).toBe(true);
     // the seam is marked, not opened: it still has to be searched for

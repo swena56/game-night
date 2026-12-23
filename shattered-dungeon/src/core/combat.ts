@@ -1,7 +1,7 @@
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
-import { armorDodgeMult, armorTakenMult, hasAffix, weaponAffixMult, weaponLifeShare } from './itemRarity';
+import { CRIT_MULT, gearStat, type GearMoment } from './gearMods';
 import { shatterImpact } from './elements';
 import { adjacentHostiles, artifactArmor, artifactDamageMult, artifactSpeedMult, governorWard, stormglassJolts } from './legendaries';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
@@ -32,6 +32,8 @@ export interface AttackOutcome {
   graze?: boolean;
   /** the blow's poise broke the foe's wind-up (TODO #1) */
   windupBroken?: boolean;
+  /** the blow left the foe with an affliction it did not have */
+  afflicted?: boolean;
 }
 
 /** Poise a weapon's blow carries (TODO #1): heavy weapons break a foe's wind-up; a greataxe is heavier than a hand axe. */
@@ -46,10 +48,11 @@ export function weaponPoise(weapon: Pick<Item, 'templateId'> | null | undefined)
  * How far this blow is heard (noise.ts). Heavy weapons ring out, light ones and bare hands don't, and finishing a foe
  * that never saw it coming hardly makes a sound, whatever it was done with.
  */
-export function blowLoudness(weapon: Pick<Item, 'templateId'> | null | undefined, quietKill: boolean): number {
-  if (quietKill) return LOUDNESS.quietKill;
-  if (weaponPoise(weapon) >= 2) return LOUDNESS.heavyWeapon;
-  return !weapon || weaponFamily(weapon) === 'dagger' ? LOUDNESS.lightWeapon : LOUDNESS.weapon;
+export function blowLoudness(weapon: Pick<Item, 'templateId'> | null | undefined, quietKill: boolean, hero?: Hero): number {
+  const worn = hero ? gearStat(hero, 'noise') : 0; // Hushed, Clamour Pact
+  if (quietKill) return Math.max(1, LOUDNESS.quietKill + worn);
+  const base = weaponPoise(weapon) >= 2 ? LOUDNESS.heavyWeapon : !weapon || weaponFamily(weapon) === 'dagger' ? LOUDNESS.lightWeapon : LOUDNESS.weapon;
+  return Math.max(2, base + worn);
 }
 
 /** How far a zap is heard: thunder, fire and force carry; frost, thorns and whispers don't. */
@@ -155,7 +158,7 @@ export function getHeroMoveDelay(hero: Hero): number {
     speed *= 1.2;
   }
   if (hero.subclass === 'freerunner') speed *= 1.35;
-  speed *= relicSpeedMult(hero) * artifactSpeedMult(hero); // round 2: Quicksilver, Anchor Stone; Colossus Governor
+  speed *= relicSpeedMult(hero) * artifactSpeedMult(hero) * gearStat(hero, 'speed'); // round 2: Quicksilver, Anchor Stone; Colossus Governor
   if (hasEdge(hero.equipment.armor, 'swift')) speed *= 1.1; // round 2 upgrade edge
   if (hasStatus(hero.statuses, 'haste')) speed *= 3.0;
   if (hasStatus(hero.statuses, 'crippled')) speed *= 0.5;
@@ -212,7 +215,7 @@ export function computeHitChance(
     }
   }
   if (isGuttering(hero)) acc *= GUTTER_ACC;
-  acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright');
+  acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright') * gearStat(hero, 'accuracy', { floor });
   const def = Math.max(0.01, enemy.defenseSkill);
   const prob = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
   return { percent: Math.max(5, Math.min(99, Math.round(prob * 100))), surprise: false };
@@ -267,6 +270,11 @@ export function resolveHeroAttack(
   if (opts.thrownItem && hero.subclass === 'freerunner') acc *= 1.15;
   if (!opts.thrownItem && hasEdge(weapon, 'keen')) acc *= 1.15; // round 2 upgrade edges
   else if (!opts.thrownItem && hasEdge(weapon, 'vicious')) acc *= 1.1;
+  // what worn gear knows about this blow; matches only see the properties they have always had
+  const classic = Boolean(opts.noGraze || opts.pvp);
+  const moment: GearMoment = { floor: opts.floor, foe: enemy, surprise: opts.surprise, classic };
+  acc *= gearStat(hero, 'accuracy', moment);
+  const ailments = enemy.statuses.length;
   let def = enemy.defenseSkill;
   if (opts.floor && inSteam(opts.floor, enemy.x, enemy.y)) def *= 1.25;
   let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
@@ -400,13 +408,14 @@ export function resolveHeroAttack(
     else if (fam === 'sword' && hero.riposte) raw = Math.round(raw * 1.2);
   }
   if (!opts.thrownItem) hero.riposte = false;
-  // inventory overhaul: rarity affixes (Executioner, Giantslayer, Cruel, Kingsbane; Starfall doubles one hit in five)
-  let starfall = false;
-  if (!opts.thrownItem && weapon?.affixes?.length) {
-    raw = Math.round(raw * weaponAffixMult(weapon, enemy));
-    if (hasAffix(weapon, 'starfall') && rng.chance(0.2)) {
-      raw *= 2;
-      starfall = true;
+  // worn properties, then one critical roll for all of them together
+  let gearCrit = false;
+  if (!opts.thrownItem) {
+    raw = Math.round(raw * gearStat(hero, 'damage', moment));
+    const critChance = gearStat(hero, 'crit', moment);
+    if (critChance > 0 && rng.chance(critChance)) {
+      raw = Math.round(raw * (CRIT_MULT + gearStat(hero, 'critBonus', moment)));
+      gearCrit = true;
     }
   }
   const famForShatter = weaponFamily(weapon);
@@ -501,15 +510,15 @@ export function resolveHeroAttack(
     note = note ?? 'stormglass';
   }
 
-  // Bloodsong: every hit heals a share of the damage
-  const life = opts.thrownItem ? 0 : weaponLifeShare(weapon);
+  // Bloodsong, Leech Pact: every hit heals a share of the damage
+  const life = opts.thrownItem ? 0 : gearStat(hero, 'life', moment);
   if (life > 0 && finalDmg > 0) {
     const heal = Math.max(1, Math.round(finalDmg * life));
     vampiricHeal += heal;
-    if (!note) note = `bloodsong +${heal}`;
+    if (!note) note = `drained +${heal}`;
   }
-  if (starfall && !note) note = 'starfall';
-  const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit || starfall;
+  if (gearCrit && !note) note = 'critical';
+  const crit = (opts.surprise && Boolean(isAssassinBlade)) || rangedCrit || gearCrit;
   if (!opts.noGraze && !opts.pvp && (crit || opts.surprise)) galeFletching(hero);
   return {
     hit: true,
@@ -521,6 +530,7 @@ export function resolveHeroAttack(
     shockArc,
     note,
     ...(windupBroken ? { windupBroken } : {}),
+    ...(enemy.statuses.length > ailments ? { afflicted: true } : {}),
   };
 }
 
@@ -549,7 +559,14 @@ export function resolveEnemyAttack(
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
   def *= relicDodgeMult(hero, effectiveStance(hero)); // round 2: Moth Wing
-  def *= armorDodgeMult(hero.equipment.armor, hero.equipment.weapon); // inventory overhaul: Deflecting, Nimble-Make, Reckless
+  const moment: GearMoment = {
+    floor: opts.floor,
+    foe: enemy,
+    heavyBlow: isSmash || Boolean(enemy.isElite || enemy.isBoss),
+    fromAfar: chebyshevDist(enemy, hero) > 1,
+    classic: opts.noGraze,
+  };
+  def *= gearStat(hero, 'dodge', moment);
   const enemySynergies = getActiveSynergiesForHero(hero);
   if (enemySynergies.some((s) => s.id === 'ember_monk') || enemySynergies.some((s) => s.id === 'aegis_reflector')) {
     def *= 1.12;
@@ -643,14 +660,17 @@ export function resolveEnemyAttack(
   }
   dmg = Math.round(dmg * relicTakenMult(hero, effectiveStance(hero))); // round 2: Moth Wing
   if (graze) dmg = hasEdge(hero.equipment.armor, 'warded') ? 0 : Math.round(dmg * GRAZE_SHARE); // round 2: Warded
-  // inventory overhaul: armour affixes
+  // worn properties
   const armor = hero.equipment.armor;
-  if (armor?.affixes?.length && dmg > 0) {
-    if (hasAffix(armor, 'wraithweave') && !graze && rng.chance(0.125)) {
+  if (dmg > 0) {
+    const phase = graze ? 0 : gearStat(hero, 'phase', moment);
+    if (phase > 0 && rng.chance(phase)) {
       return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0, note: 'wraithweave' };
     }
-    dmg = Math.round(dmg * armorTakenMult(armor, hero, isSmash || Boolean(enemy.isElite || enemy.isBoss)));
-    if (hasAffix(armor, 'bulwark')) dmg = Math.max(1, dmg - 2);
+    dmg = Math.round(dmg * gearStat(hero, 'taken', moment));
+    const flat = gearStat(hero, 'flatTaken', moment);
+    // half the blow always gets through (matches: at least 1), or many small foes could never hurt a Bulwark
+    if (flat) dmg = Math.max(moment.classic ? 1 : Math.ceil(dmg / 2), dmg + flat);
   }
 
   // #2593: a braced hero meets a blow from the front
@@ -681,7 +701,7 @@ export function resolveEnemyAttack(
 
   // Undying armour: once per floor, a killing blow leaves the wearer at 1 health
   let undying = false;
-  if (dmg >= hero.hp && hero.hp > 1 && hasAffix(armor, 'undying') && opts.floor && hero.undyingFloor !== opts.floor.depth) {
+  if (dmg >= hero.hp && hero.hp > 1 && opts.floor && gearStat(hero, 'deathward', moment) > 0 && hero.undyingFloor !== opts.floor.depth) {
     hero.undyingFloor = opts.floor.depth;
     dmg = hero.hp - 1;
     undying = true;

@@ -9,6 +9,7 @@ import { createGrassTuft, swayInstancedGrass } from './grassTuft';
 import { createChasmRims } from './chasmRims';
 import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } from './chestModel';
 import * as THREE from 'three';
+import { THEME_META } from '../core/affixData';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { ContextRecoveryBanner, isMobileGpu } from './mobileGpu';
 import { AutoQualityGovernor } from './autoQuality';
@@ -65,6 +66,9 @@ import { bonesGeometry, chasmEdges, crackGeometry, createChasmEdges, createTrapM
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
+import { createEchoFigure, createSignMesh, createStrangeFocal, createVeiledMesh } from './discoveryModels';
+import type { EchoFigure } from '../core/echoes';
+import { isFrayed, signDef } from '../core/hiddenSigns';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { landmarkBodyTiles } from './worldProps';
 import { landmarkDef } from '../core/worldPlaces';
@@ -203,7 +207,10 @@ interface TransientFx {
   mesh: THREE.Object3D;
   age: number;
   life: number;
-  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers' | 'figment';
+  kind: 'pillar' | 'ring' | 'beam' | 'cone' | 'patch' | 'rune' | 'glow' | 'embers' | 'figment' | 'echo';
+  /** echo: the tiles it walks through, and how it carries itself */
+  path?: { x: number; y: number }[];
+  pose?: EchoFigure['pose'];
   /** rune: turns per second (negative = the other way) */
   spin?: number;
   /** rune / glow: peak opacity, and scale at start and end */
@@ -980,6 +987,21 @@ export class DungeonRenderer {
     this.fxGroup.add(fig);
     const strength = this.mindEffects === 'reduced' ? 0.55 : 1;
     this.transientFx.push({ mesh: fig, age: 0, life: cue === 'shadow' ? 1.1 : 1.9, kind: 'figment', peak: (0.5 + tier * 0.08) * strength, spin: cue === 'shadow' ? (x % 2 ? 0.9 : -0.9) : 0 });
+  }
+
+  /** A moment the stone kept (core/echoes.ts): pale figures walk their paths and are gone. The board plays on. */
+  private spawnEcho(figures: readonly EchoFigure[]): void {
+    if (this.mindEffects === 'off') return;
+    const strength = this.mindEffects === 'reduced' ? 0.4 : 0.62;
+    for (const f of figures) {
+      // with motion reduced they stand where the moment happened, and fade
+      const path = this.reduceMotion ? [f.path[Math.floor(f.path.length / 2)]] : f.path;
+      const mesh = createEchoFigure(f.pose === 'tall');
+      mesh.position.set(path[0].x, 0, path[0].y);
+      mesh.rotation.y = this.camYaw;
+      this.fxGroup.add(mesh);
+      this.transientFx.push({ mesh, age: -f.delay, life: f.secs, kind: 'echo', peak: strength, path, pose: f.pose });
+    }
   }
 
   public setCombatFeedback(shake: boolean, hitStop: boolean, particles: boolean, flashes: boolean, intensity: number): void {
@@ -2553,11 +2575,34 @@ export class DungeonRenderer {
         this.spawnShockwaveRing(ev.x, ev.y, 0xb8b4ff, 0.8);
         this.spawnBurst(ev.x, 0.3, ev.y, 0xb8b4ff, 18);
         break;
+      case 'sign_read':
+        this.transientFx.push({ mesh: this.floorGlow(ev.x, ev.y, 0xd8cba8, 1.1, 0), age: 0, life: 1.6, kind: 'glow', peak: 0.4, grow: [0.7, 1.1] });
+        break;
+      case 'veil_parted':
+        this.transientFx.push({ mesh: this.floorGlow(ev.x, ev.y, 0xaeb6d6, 1.3, 0), age: 0, life: 2, kind: 'glow', peak: 0.35, grow: [0.5, 1.1] });
+        break;
+      case 'strange_used':
+        this.glowPulse(ev.x, 0.8, ev.y, 0xf0d9a8, 1.2);
+        break;
+      case 'echo':
+        this.spawnEcho(ev.figures);
+        break;
+      case 'echo_replay':
+        // the haunted echo-room's lone figure: from where it stood to the trap that ended it
+        this.spawnEcho([{ pose: 'walk', path: [{ x: ev.x, y: ev.y }, { x: ev.trapX, y: ev.trapY }], delay: 0, secs: 2.6 }]);
+        break;
       case 'region_enter': {
         if (!this.reduceMotion) {
           this.regionSweepTimer = 1.4;
           this.regionSweepYawBase = this.targetYaw;
         }
+        break;
+      }
+      case 'gear_trigger': {
+        // one small sign in the property's own colour; what it did (sparks, arcs, numbers) is shown by its own events
+        const col = new THREE.Color(THEME_META[ev.theme].color).getHex();
+        this.glowPulse(ev.x, 0.7, ev.y, col, 0.9);
+        if (!this.reduceMotion) this.spawnBurst(ev.x, 0.5, ev.y, col, 6);
         break;
       }
       case 'item_upgraded': {
@@ -5350,6 +5395,16 @@ export class DungeonRenderer {
             return mesh;
           });
         }
+        // writing one kind of light brings out (core/hiddenSigns.ts): a stain until it is read
+        const sign = floor.signs?.find((q) => q.x === x && q.y === y);
+        if (sign) {
+          const by = signDef(sign.id)?.by ?? 'flame';
+          this.placeProp(`sign:${at}`, `${by}:${Boolean(sign.read)}`, () => {
+            const mesh = createSignMesh(by, Boolean(sign.read), x * 7919 + y * 104729);
+            mesh.position.set(x, 0.026, y);
+            return mesh;
+          });
+        }
         // Subtle Secret Room Hints (#2564): weathered mortar crack + faint air draft near hidden doors
         if (cell.type === TileType.DoorSecret) {
           const dirs = [
@@ -5603,6 +5658,26 @@ export class DungeonRenderer {
       this.placeProp(`wayside:${way.id}`, `${way.kind}:${Boolean(way.used)}`, () => {
         const mesh = createWaysideMesh(way.kind, Boolean(way.used), way.fx - way.x, way.fy - way.y);
         mesh.position.set(way.x, 0, way.y);
+        return mesh;
+      });
+    }
+    // a strange room's middle, and a thing in the wall that only a frayed mind has seen
+    const odd = floor.strange;
+    if (odd && floor.tiles[odd.y * floor.width + odd.x]?.explored) {
+      this.propOriginIdx = odd.y * floor.width + odd.x;
+      this.placeProp(`strange:${odd.id}`, `${Boolean(odd.done)}`, () => {
+        const mesh = createStrangeFocal(odd.id, Boolean(odd.done));
+        mesh.position.set(odd.x, 0, odd.y);
+        return mesh;
+      });
+    }
+    const veil = floor.veiled;
+    if (veil?.seen && floor.tiles[veil.fy * floor.width + veil.fx]?.visible) {
+      const clear = isFrayed(this.engine.state.hero);
+      this.propOriginIdx = veil.fy * floor.width + veil.fx;
+      this.placeProp(`veiled:${veil.kind}`, `${Boolean(veil.used)}:${clear}`, () => {
+        const mesh = createVeiledMesh(veil.kind, Boolean(veil.used), clear, veil.fx - veil.x, veil.fy - veil.y);
+        mesh.position.set(veil.x, 0, veil.y);
         return mesh;
       });
     }
@@ -7643,13 +7718,25 @@ export class DungeonRenderer {
       const path = fx.mesh.userData.effectPath as [number, number, number, number] | undefined;
       const footprint = fx.kind === 'ring' ? 0.34 * (1 + Math.min(1, fx.age / fx.life) * 3.8) : fx.kind === 'patch' ? 0.9 : 0;
       const visible = path ? visibleEffectPath(this.engine.getFloor(), ...path) : visibleEffectFootprint(this.engine.getFloor(), fx.mesh.position.x, fx.mesh.position.z, footprint);
-      if (fx.age >= fx.life || !visible) {
+      if (fx.kind === 'echo') fx.mesh.visible = visible; // a figure may step out of sight and back
+      if (fx.age >= fx.life || (!visible && fx.kind !== 'echo')) {
         this.fxGroup.remove(fx.mesh);
         disposeObject(fx.mesh);
         this.transientFx.splice(i, 1);
       } else {
         const prog = fx.age / fx.life;
-        if (fx.kind === 'figment') {
+        if (fx.kind === 'echo') {
+          const m = fx.mesh as THREE.Mesh;
+          const p = Math.max(0, prog);
+          (m.material as THREE.MeshBasicMaterial).opacity = fx.age < 0 ? 0 : (fx.peak ?? 0.5) * Math.min(1, p / 0.18) * Math.min(1, (1 - p) / 0.3);
+          const path = fx.path!;
+          const t = p * (path.length - 1), i = Math.min(path.length - 2, Math.floor(t));
+          if (i >= 0) m.position.set(path[i].x + (path[i + 1].x - path[i].x) * (t - i), 0, path[i].y + (path[i + 1].y - path[i].y) * (t - i));
+          m.rotation.y = this.camYaw;
+          if (fx.pose === 'kneel') m.scale.y = 0.72 - 0.1 * Math.sin(Math.min(1, p * 1.6) * Math.PI);
+          else if (!this.reduceMotion && fx.pose === 'work') m.rotation.z = 0.28 * Math.sin(fx.age * 5.2);
+          else if (!this.reduceMotion && fx.pose === 'walk' && path.length > 1) m.position.y = Math.abs(Math.sin(fx.age * 6.5)) * 0.035;
+        } else if (fx.kind === 'figment') {
           // thickens slowly, stands, thins away; it never pops in or flashes
           const m = fx.mesh as THREE.Mesh;
           (m.material as THREE.MeshBasicMaterial).opacity = (fx.peak ?? 0.5) * Math.min(1, prog / 0.3) * Math.min(1, (1 - prog) / 0.45);

@@ -3,8 +3,7 @@
  * Converts salvaged/auto-salvaged junk gear into Scrap and Arcane Dust used at merchants or camp anvils
  * to reinforce gear (+1 level) or re-roll affixes.
  */
-import { applyRarity, hasRarity, itemRarity, rarityRank } from './itemRarity';
-import type { SeededRNG } from './rng';
+import { hasRarity, itemRarity, rarityRank, retune, retuneRefusal, type AffixDef } from './itemRarity';
 import type { Hero, Item } from './types';
 
 export const SCRAP_REINFORCE_COST = 3;
@@ -59,23 +58,22 @@ export function reinforceWithScrap(hero: Hero, item: Item): { ok: true; cost: nu
   return { ok: true, cost: SCRAP_REINFORCE_COST };
 }
 
-/** Spend Arcane Dust to re-roll affixes on an item of Uncommon+ rarity. */
+/** Spend Arcane Dust to change one property for another of its kind (itemRarity.ts retune). */
 export function rerollAffixesWithDust(
   hero: Hero,
-  item: Item,
-  rng: SeededRNG
-): { ok: true; cost: number; affixes: string[] } | { ok: false; reason: string } {
-  if (!hasRarity(item)) return { ok: false, reason: 'That item cannot hold affixes.' };
-  if (item.cursed && item.cursedKnown) return { ok: false, reason: 'Lift the curse before re-rolling affixes.' };
-  const rarity = itemRarity(item);
-  if (rarity === 'common') return { ok: false, reason: 'Common items have no affixes to re-roll.' };
+  item: Item
+): { ok: true; cost: number; from: AffixDef; to: AffixDef } | { ok: false; reason: string } {
+  if (!hasRarity(item)) return { ok: false, reason: 'That item cannot hold properties.' };
+  if (!item.identified) return { ok: false, reason: 'Identify it first.' };
+  const no = retuneRefusal(item);
+  if (no) return { ok: false, reason: no };
   const mats = hero.salvageMaterials ?? { scrap: 0, arcaneDust: 0 };
   if (mats.arcaneDust < DUST_REROLL_COST) {
     return { ok: false, reason: `Need ${DUST_REROLL_COST} Arcane Dust (have ${mats.arcaneDust}).` };
   }
+  const done = retune(item);
+  if (!done) return { ok: false, reason: 'There is nothing else it could become.' };
   mats.arcaneDust -= DUST_REROLL_COST;
   hero.salvageMaterials = mats;
-  item.affixes = undefined;
-  applyRarity(item, rarity, rng);
-  return { ok: true, cost: DUST_REROLL_COST, affixes: item.affixes ?? [] };
+  return { ok: true, cost: DUST_REROLL_COST, ...done };
 }

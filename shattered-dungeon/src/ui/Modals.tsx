@@ -86,9 +86,12 @@ import { getCategoryDisplayLabel, getPrimaryActionMeta, ItemIcon } from './ItemI
 import { weaponSpeedPreview } from './weaponSpeed';
 import { bulkProtection, freeSlots, keyFloorLabel, leastUseful, PACK_MAX, PACK_STRAP, pouchSection, salvageRefusal, salvageValue, sellRefusal, slotsUsed, type ItemMark } from '../core/inventoryRules';
 import { groupKey, usefulnessScore, VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
-import { hasRarity, RARITIES, RARITY_DEFS, type Rarity } from '../core/itemRarity';
+import { AFFIX_BY_ID, hasRarity, RARITIES, RARITY_DEFS, type Rarity } from '../core/itemRarity';
+import { ENCHANT_TEXT } from '../core/merchantServices';
 import {
   AffixList,
+  BuildLine,
+  propertyWords,
   AutoPickupPanel, AutoSalvagePanel, LoadoutBar, SalvageMaterialsBar,
   ComparisonTable,
   invMemory,
@@ -287,7 +290,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   for (const it of hero.inventory) evals.set(it.id, engine.evaluateItem(it));
   const verdictOf = (it: Item): Verdict => evals.get(it.id)?.verdict ?? 'none';
   const isJunk = (it: Item) => Boolean(it.junk) || verdictOf(it) === 'junk';
-  const isEnchanted = (it: Item) => Boolean(it.enchant || it.glyph || it.edges?.length || it.affixes?.some((a) => a !== 'honed' && a !== 'balanced' && a !== 'featherweight' && a !== 'quickened' && a !== 'reinforced' && a !== 'padded'));
+  const isEnchanted = (it: Item) => Boolean(it.enchant || it.glyph || it.edges?.length || it.affixes?.some((a) => AFFIX_BY_ID.get(a)?.tier !== 'minor'));
   const isUsable = (it: Item) => {
     if (it.category === 'weapon' || it.category === 'armor') return hero.strength >= getItemStrengthReq(it) && !(it.cursed && it.cursedKnown);
     if (it.maxCharges && it.templateId !== 'spirit_bow') return (it.charges ?? 0) > 0;
@@ -317,7 +320,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
     if (upgradeMode) return true;
     if (!matchesFilter(it, filter) || !matchesQuick(it, quick)) return false;
     if (rarityFilter !== 'any' && rarityOf(it) !== rarityFilter) return false;
-    return !query || `${engine.getDisplayName(it)} ${getCategoryDisplayLabel(it)} ${rarityOf(it) ?? ''}`.toLocaleLowerCase().includes(query);
+    return !query || `${engine.getDisplayName(it)} ${getCategoryDisplayLabel(it)} ${rarityOf(it) ?? ''} ${known(it) ? propertyWords(it) : ''}`.toLocaleLowerCase().includes(query);
   });
   const sorted = [...filtered].sort((a, b) => {
     const fav = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite));
@@ -729,6 +732,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
             >
               <span aria-hidden="true">{equipOpen ? '▾' : '▸'}</span> Equipped
             </button>
+            <BuildLine hero={hero} />
             {!equipOpen ? (
               <div className="spd-equip-mini" role="group" aria-label="Equipped gear">
                 {(['weapon', 'armor', 'ring'] as const).map((slot) => {
@@ -855,7 +859,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
               <label className="spd-inv-search">
                 <span className="spd-sr-only">Search backpack</span>
                 <input type="search" value={search} disabled={Boolean(upgradeMode)}
-                  placeholder="Search items" onChange={(e) => setSearch(e.target.value)} />
+                  placeholder="Search items, or fire, dark, crit…" onChange={(e) => setSearch(e.target.value)} />
               </label>
               <button className={`spd-btn spd-mobile-tools-toggle ${showMobileTools ? 'active' : ''}`} aria-expanded={showMobileTools} aria-controls="spd-inv-tool-options" onClick={() => setShowMobileTools(!showMobileTools)}>
                 Options{quick !== 'none' || rarityFilter !== 'any' ? ' •' : ''} <span aria-hidden="true">{showMobileTools ? '▴' : '▾'}</span>
@@ -892,7 +896,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 [
                   ['upgrades', '▲ Upgrades'],
                   ['junk', '🗑 Junk'],
-                  ['enchanted', '✦ Enchanted'],
+                  ['enchanted', '✦ Special'],
                   ['usable', '✓ Usable now'],
                 ] as const
               ).map(([key, label]) => (
@@ -1081,15 +1085,15 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].icon} {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].label}: {ARMOR_TRAIT_INFO[getArmorTrait(selected)!].text}
                       </span>
                     )}
-                    {selected.enchant && known(selected) && <span className="spd-prop-chip spd-prop-ench spd-prop-name">✦ {selected.enchant}</span>}
-                    {selected.glyph && known(selected) && <span className="spd-prop-chip spd-prop-ench spd-prop-name">✦ {selected.glyph}</span>}
+                    {selected.enchant && known(selected) && <span className="spd-prop-chip spd-prop-ench spd-prop-name">✦ {selected.enchant}{ENCHANT_TEXT[selected.enchant] ? `: ${ENCHANT_TEXT[selected.enchant]}` : ''}</span>}
+                    {selected.glyph && known(selected) && <span className="spd-prop-chip spd-prop-ench spd-prop-name">✦ {selected.glyph}{ENCHANT_TEXT[selected.glyph] ? `: ${ENCHANT_TEXT[selected.glyph]}` : ''}</span>}
                     {selected.hasSeal && <span className="spd-prop-chip spd-prop-seal"><UiIcon name="shield" size={13} /> Aegis Sigil</span>}
                     {selected.cursed && selected.cursedKnown && <span className="spd-prop-chip spd-prop-curse"><UiIcon name="skull" size={13} /> Cursed</span>}
                     {!engine.isItemIdentified(selected) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
                   </div>
                 )}
 
-                <AffixList item={selected} known={known(selected)} />
+                <AffixList item={selected} known={known(selected)} hero={hero} floor={engine.getFloor()} />
 
                 {isEquipped ? renderWornStats(selected) : selectedEval && selectedEval.deltas.length > 0 ? (
                   <ComparisonTable ev={selectedEval} wornName={wornFor(selected) ? engine.getDisplayName(wornFor(selected)!) : undefined} />
@@ -2296,7 +2300,7 @@ export const JournalModal: React.FC<{
   const sections: { id: typeof tab; label: string; count?: string | number; icon?: React.ReactNode }[] = [
     { id: 'bestiary', label: 'Codex', count: `${seenFoes + inscriptions.length}/${foeCount + INSCRIPTIONS.length}` },
     { id: 'relics', label: 'Relics', count: `${codex.legendaries.length}/${LEGENDARIES.length}`, icon: '★' },
-    { id: 'lore', label: 'World', count: `${found}/${JOURNAL_ENTRIES.length + LORE_PAGES.length}`, icon: <UiIcon name="journal" size={14} /> },
+    { id: 'lore', label: 'World', count: `${found}`, icon: <UiIcon name="journal" size={14} /> },
     { id: 'daily', label: 'Daily', count: dailyScores.length, icon: '📅' },
     { id: 'identified', label: 'Identified', count: engine.state.identifiedTemplates.length },
     { id: 'achievements', label: 'Badges', count: `${achievements.length}/${ACHIEVEMENTS.length}`, icon: <UiIcon name="crown" size={14} /> },

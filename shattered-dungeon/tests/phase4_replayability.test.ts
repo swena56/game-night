@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { BUILD_SYNERGIES, CHALLENGE_DEFS, createEnemyFromTemplate, createItemFromTemplate, ELITE_AFFIX_META, getActiveSynergiesForHero, applyEliteAffix } from '../src/core/content';
 import { interactTrapsWithMagic, shatterImpact, thermalShock } from '../src/core/elements';
-import { armorAffixThorns, armorDodgeMult, weaponAffixMult } from '../src/core/itemRarity';
+import { gearStat } from '../src/core/gearMods';
+import type { Hero, Item } from '../src/core/types';
 import { swapDeltas } from '../src/core/swapCompare';
 import { activateShrine } from '../src/core/actions/shrines';
 import { packCapacity } from '../src/core/inventoryRules';
@@ -37,18 +38,19 @@ describe('Phase 4: Replayability, Build Diversity & Emergent Gameplay', () => {
     const spellSword = createItemFromTemplate('longsword', 'ss1', { identified: true });
     spellSword.affixes = ['arcane_edged'];
     const enemy = createEnemyFromTemplate('rat', 'e1', 2, 2, 'normal');
-    expect(weaponAffixMult(recklessAxe, enemy)).toBeCloseTo(1.25);
+    const wearing = (weapon: Item | null, armor: Item | null = null) => ({ equipment: { weapon, armor, ring: null }, hp: 20, maxHp: 20 }) as unknown as Hero;
+    expect(gearStat(wearing(recklessAxe), 'damage', { foe: enemy })).toBeCloseTo(1.25);
 
     applyStatus(enemy.statuses, 'burning', 4, 2, 'test');
-    expect(weaponAffixMult(spellSword, enemy)).toBeCloseTo(1.3);
+    expect(gearStat(wearing(spellSword), 'damage', { foe: enemy })).toBeCloseTo(1.3);
 
     const thornedArmor = createItemFromTemplate('leather_armor', 'ta1', { identified: true });
     thornedArmor.affixes = ['thorned'];
-    expect(armorAffixThorns(thornedArmor)).toBe(2);
+    expect(gearStat(wearing(null, thornedArmor), 'thorns')).toBe(3);
 
     const nimbleArmor = createItemFromTemplate('cloth_armor', 'na1', { identified: true });
     nimbleArmor.affixes = ['nimble_make'];
-    expect(armorDodgeMult(nimbleArmor, recklessAxe)).toBeCloseTo(1.12 * 0.9);
+    expect(gearStat(wearing(recklessAxe, nimbleArmor), 'dodge')).toBeCloseTo(1.12 * 0.9);
 
     const deltas = swapDeltas(recklessAxe, createItemFromTemplate('dagger', 'd1', { identified: true }), () => true);
     expect(deltas.some((d) => d.label === 'Reckless')).toBe(true);

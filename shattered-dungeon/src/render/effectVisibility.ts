@@ -34,8 +34,8 @@ export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
     case 'attack': case 'damage': case 'heal': case 'death': case 'status_applied':
     case 'boss_telegraph': case 'boss_phase': case 'boss_warded': case 'boss_ward_broken': case 'enemy_alert': case 'explosion':
     case 'door_toggled': case 'chest_opened': case 'gesture': case 'brewed': case 'trap_triggered': case 'item_pickup':
-    case 'item_upgraded': case 'level_up': case 'search_pulse': case 'sconce_lit':
-    case 'hollow_stir': case 'spectral_read':
+    case 'item_upgraded': case 'gear_trigger': case 'level_up': case 'search_pulse': case 'sconce_lit':
+    case 'hollow_stir': case 'spectral_read': case 'sign_read': case 'strange_used': case 'echo': case 'echo_replay':
       return visibleEffectTile(floor, ev.x, ev.y);
     case 'psyche':
       return ev.cue === 'silhouette' || ev.cue === 'shadow' ? visibleEffectTile(floor, ev.x, ev.y) : true;

@@ -9,6 +9,7 @@
  * Pure rules, shared by solo and co-op. Competitive matches skip all of it. Every number is in SANITY.
  */
 import { illuminationAt, isRefuge, LIGHT_PROFILES, torchStrength, BAND_LINES, type Illumination, type LightBand } from './illumination';
+import { gearStat } from './gearMods';
 import { effectiveStance } from './light';
 import { hasRelic } from './relics';
 import { has } from './talentPaths';
@@ -88,6 +89,7 @@ export function darknessMult(h: Hero): number {
   if (has(h, 'ks_gloomborn')) m *= 0.5;
   if (hasRelic(h, 'moth_wing') || hasRelic(h, 'shadow_warden')) m *= 0.75;
   if (h.equipment.ring?.templateId === 'ring_gloam') m *= 0.5;
+  m *= gearStat(h, 'sanityLoss');
   if ((h.sanityWard ?? 0) > 0) m *= SANITY.wardMult;
   return Math.max(SANITY.minResist, m);
 }
@@ -129,7 +131,7 @@ export function sanityOutlook(floor: DungeonFloor, h: Hero, allies: readonly Her
       else rate = 0;
       reason = rate > 0 ? main : 'this place has no more comfort to give';
     }
-    rate = cur >= SANITY.max ? 0 : rate * region.mend;
+    rate = cur >= SANITY.max ? 0 : rate * region.mend * gearStat(h, 'sanityGain');
   } else if (rate < 0) {
     rate *= region.drain * darknessMult(h);
     const out = effectiveStance(h) === 'doused';
@@ -191,7 +193,7 @@ export function tickSanity(floor: DungeonFloor, h: Hero, allies: readonly Hero[]
 /** Give sanity back (a draught, a meal, a Hollow driven off). Returns how much was gained. */
 export function restoreSanity(h: Hero, amount: number): number {
   const before = sanityOf(h);
-  h.sanity = tidy(before + amount);
+  h.sanity = tidy(before + amount * gearStat(h, 'sanityGain'));
   return h.sanity - before;
 }
 

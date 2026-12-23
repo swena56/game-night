@@ -946,6 +946,11 @@ export function hasCompletedFullExpedition(): boolean {
   return j.completedExpedition && j.discoveredMaxDepth != null;
 }
 
+/** How long a run is, in words. The full descent is not numbered until this player has been to the bottom of it. */
+export function runLengthLabel(maxDepth: number): string {
+  return maxDepth >= 25 && !hasCompletedFullExpedition() ? 'Full descent' : `${maxDepth} floors`;
+}
+
 /** Whether conventional depth indicators (e.g. Floor X/25) should be displayed for this player. */
 export function shouldShowConventionalDepth(prefs?: Pick<UserPreferences, 'showConventionalDepth'>): boolean {
   return Boolean(prefs?.showConventionalDepth) && hasCompletedFullExpedition();

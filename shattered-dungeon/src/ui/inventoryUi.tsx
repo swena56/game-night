@@ -9,7 +9,9 @@ import { AFFIX_BY_ID, hasRarity, itemRarity, RARITY_DEFS, type Rarity } from '..
 import { VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
 import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, HOLD_KINDS, type AutoPickupConfig, type AutoSalvageRules } from '../core/inventoryRules';
 import { RUNE_DEFS } from '../core/runes';
-import type { Item } from '../core/types';
+import { THEME_META, type AffixDef } from '../core/affixData';
+import { affixState, itemThemes, wornThemes, type AffixState } from '../core/gearMods';
+import type { DungeonFloor, Hero, Item } from '../core/types';
 
 export type InvCategory = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
 export type InvQuick = 'none' | 'upgrades' | 'junk' | 'enchanted' | 'usable';
@@ -133,9 +135,19 @@ export const ComparisonTable: React.FC<{ ev: ItemEvaluation; wornName?: string }
   );
 };
 
-/** The item's rolled properties, or a hint of how many are hidden. */
-export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, known }) => {
-  const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter(Boolean);
+const STATE_META: Record<AffixState, { label: string; cls: string; title: string }> = {
+  always: { label: 'Always on', cls: 'on', title: 'No condition' },
+  on: { label: '● Active now', cls: 'on', title: 'Its condition holds where you stand' },
+  off: { label: '○ Not now', cls: 'off', title: 'Its condition does not hold where you stand' },
+  moment: { label: 'When it happens', cls: 'moment', title: 'Depends on the foe or the blow' },
+};
+
+/**
+ * The item's rolled properties, or a hint of how many are hidden: what each does, whether it is working where the hero
+ * stands (for gear not worn: whether it would be), what it costs, and what it goes with.
+ */
+export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floor?: DungeonFloor }> = ({ item, known, hero, floor }) => {
+  const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter((a): a is AffixDef => Boolean(a));
   const runeDef = item.socketedRune ? RUNE_DEFS[item.socketedRune] : null;
   if (!affixes.length && !runeDef) return null;
   if (!known) {
@@ -145,6 +157,8 @@ export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, know
       </div>
     );
   }
+  const worn = hero ? [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].filter((i): i is Item => Boolean(i) && i!.id !== item.id && i!.category !== item.category) : [];
+  const shared = itemThemes(item).filter((t) => worn.some((i) => itemThemes(i).includes(t)));
   return (
     <ul className="spd-affix-list">
       {runeDef && (
@@ -153,13 +167,50 @@ export const AffixList: React.FC<{ item: Item; known: boolean }> = ({ item, know
           {item.category === 'armor' ? runeDef.armorDesc : runeDef.weaponDesc}
         </li>
       )}
-      {affixes.map((a) => (
-        <li key={a!.id} className={`spd-affix spd-affix-${a!.tier}`}>
-          <span aria-hidden="true">{a!.icon}</span> <b>{a!.name}</b>
-          {a!.id === 'awakening' && item.awakened ? ` (${item.awakened}/3)` : ''}: {a!.text}
+      {affixes.map((a) => {
+        const st = hero && a.tier !== 'minor' && a.tier !== 'mythic' ? STATE_META[affixState(a, hero, floor)] : null;
+        return (
+          <li key={a.id} className={`spd-affix spd-affix-${a.tier}`}>
+            <span aria-hidden="true">{a.icon}</span> <b>{a.name}</b>
+            {a.id === 'awakening' && item.awakened ? ` (${item.awakened}/3)` : ''}
+            {st && <span className={`spd-affix-state spd-affix-${st.cls}`} title={st.title}>{st.label}</span>}
+            <span className="spd-affix-text">{a.text}</span>
+            {a.drawback && <span className="spd-affix-cost">Price: {a.drawback}</span>}
+          </li>
+        );
+      })}
+      {shared.map((t) => (
+        <li key={t} className="spd-affix-goes" style={{ color: THEME_META[t].color }}>
+          <span aria-hidden="true">{THEME_META[t].icon}</span> {THEME_META[t].name}: goes with your {worn.find((i) => itemThemes(i).includes(t))!.category}.
         </li>
       ))}
     </ul>
+  );
+};
+
+/** Words the backpack search finds an item by: its properties, their themes and what they say. */
+export function propertyWords(item: Item): string {
+  return (item.affixes ?? [])
+    .map((a) => AFFIX_BY_ID.get(a))
+    .map((d) => (d ? `${d.name} ${THEME_META[d.theme].name} ${d.text}` : ''))
+    .concat(item.enchant ?? '', item.glyph ?? '')
+    .join(' ');
+}
+
+/** What the worn gear is good at, when two or more pieces pull the same way. */
+export const BuildLine: React.FC<{ hero: Hero }> = ({ hero }) => {
+  const themes = wornThemes(hero);
+  if (!themes.length) return null;
+  const main = themes.filter((t) => t.pieces >= 2);
+  return (
+    <p className="spd-build-line">
+      {main.length > 0 ? 'Your gear pulls together: ' : 'Your gear leans: '}
+      {(main.length ? main : themes).map(({ theme, pieces }) => (
+        <span key={theme} className="spd-build-chip" style={{ color: THEME_META[theme].color }}>
+          <span aria-hidden="true">{THEME_META[theme].icon}</span> {THEME_META[theme].name}{pieces > 1 ? ` ×${pieces}` : ''}
+        </span>
+      ))}
+    </p>
   );
 };
 

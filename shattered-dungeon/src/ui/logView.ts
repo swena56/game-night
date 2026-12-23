@@ -52,3 +52,15 @@ export function collapsedRows(log: readonly LogEntry[], slots = 3, window = 8): 
   const keep = rest.slice(0, slots - 1).sort((a, b) => a.i - b.i).map((x) => x.r);
   return [...keep, newest];
 }
+
+/**
+ * A bargain just put to the hero (wayside.ts, discovery.ts) and what was said since, for as long as it is news: the
+ * closed log shows these whole, so nobody accepts a price they could not read. Undefined when there is none.
+ */
+export function offerRows(log: readonly LogEntry[]): LogRow[] | undefined {
+  const last = log[log.length - 1];
+  for (let i = log.length - 1; last && i >= 0 && log[i].turn >= last.turn - 1; i--) {
+    if (log[i].text.includes('(Bump again to accept')) return foldRepeats([log[i], ...log.slice(i + 1).slice(-2)]);
+  }
+  return undefined;
+}

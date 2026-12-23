@@ -1,7 +1,9 @@
+import { pactOf } from './affixData';
 import { hangMissingSconces } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
+import { placeDiscoveries } from './discoveries';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
 import { placeInscription } from './inscriptions';
@@ -322,6 +324,7 @@ export function generateFloor(
         thinHealing(floor, floorSeed, partySize);
         placeDarkness(floor, floorSeed, allocId);
         hangMissingSconces(floor);
+        placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
       }
       return floor;
     }
@@ -425,15 +428,18 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     const keep = c === 'weapon' || c === 'armor' ? SCATTER_KEEP.gear : c === 'ring' ? SCATTER_KEEP.ring : c === 'wand' ? SCATTER_KEEP.wand : 1;
     return thin.next() < keep;
   });
+  // two finds on one floor are seldom the same thing twice
+  const seen = new Set<string>();
+  if (!roads) floor.classicGear = true;
   const roll = (item: Item | undefined, source: LootSource) => {
-    if (item) rollLoot(item, depth, source, floorSeed);
+    if (item) rollLoot(item, depth, source, floorSeed, { seen, classic: !roads });
   };
   for (const g of floor.groundItems) roll(g.item, 'floor');
   // economy overhaul: deep floors stop littering plain gear nobody wears; most of it turns up as the coin it was worth
   if (depth >= ECONOMY.clutter.fromDepth) {
     for (const g of floor.groundItems) {
       const c = g.item.category;
-      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold)) continue;
+      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold) || pactOf(g.item)) continue;
       g.item = createItemFromTemplate('gold', g.item.id, { quantity: Math.max(15, salePrice({ ...g.item, identified: true })) });
     }
   }

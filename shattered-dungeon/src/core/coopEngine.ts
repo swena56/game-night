@@ -1,6 +1,10 @@
 import { bumpWayside } from './wayside';
+import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
 import { noticeInscription, readInscription } from './inscriptions';
+import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
+import { gearStat } from './gearMods';
+import { runeDamageMultiplier } from './runes';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
@@ -2516,6 +2520,7 @@ export class CoopEngine {
               c.type = TileType.DoorClosed;
               found++;
               credit(this.state, hero.id, 'secretsFound');
+              this.gearEvent(hero, 'discover');
             } else if (c.type === TileType.TrapHidden) {
               c.type = TileType.TrapRevealed;
               found++;
@@ -2652,6 +2657,7 @@ export class CoopEngine {
         if (!this.state.match && floor.power && bumpSocket(this.delveCtx(), hero, nx, ny)) return 1;
         // Content expansion §6: a wayside event (offer, then bargain), shared with solo; never in a match
         if (!this.state.match && floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, hero, hero.playerName)) return 1;
+        if (!this.state.match && bumpDiscovery(this.delveCtx(), nx, ny, hero, hero.playerName)) return 1;
 
         // Phase 4: relight a cold sconce; hear out / help the wounded explorer (shared with solo)
         const sconce = floor.sconces?.find((sc) => !sc.lit && sc.x === nx && sc.y === ny);
@@ -2661,6 +2667,7 @@ export class CoopEngine {
           const kin = kindleFor(hero, SCONCE_KINDLE);
           const got = this.state.match ? 0 : addFuel(hero, kin.oil);
           if (got > 0) this.addLog(`🔥 ${hero.playerName} feeds their torch from the sconce (+${Math.round(got)} oil).`, 'positive');
+          this.gearEvent(hero, 'kindle');
           if (!this.state.match) {
             // phase 3 paths: Bonfire Heart refills the sigil, Sanctuary heals
             if (kin.refillShield && hero.maxShield > hero.shield) hero.shield = hero.maxShield;
@@ -3394,6 +3401,7 @@ export class CoopEngine {
           }
           if (ally) {
             item.charges = (item.charges ?? 1) - 1;
+            this.gearEvent(hero, 'cast');
             // PvP balance (§10): a full barrier per charge out-lasts any rival; against rivals it is half as thick
             const baseShield = 6 + hero.level * 2 + ownTalent(hero, 'cleric', 'iron_will') * 3;
             const sh = isPvp(this.state) ? Math.round(baseShield * PVP_SHIELD_MULT) : baseShield;
@@ -3470,12 +3478,13 @@ export class CoopEngine {
         // relics that touch bolts: read before the zap ends invisibility
         const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
         const boltRelic = {
-          mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind),
+          mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind) * (isBow || this.state.match ? 1 : gearStat(hero, 'spell', { floor, foe: hitEnemy })),
           flat: isBow ? 0 : spendExcessShield(hero),
           ambush: isTome && relicRadiantAmbush(hero, effectiveStance(hero)),
         };
         const boltPower = (n: number) => Math.round((n + boltRelic.flat) * boltRelic.mult);
         if (boltKind === 'wand') relicZapCharge(hero, Math.floor(this.state.time));
+        if (!isBow) this.gearEvent(hero, 'cast');
         removeStatus(hero.statuses, 'invisibility');
         const coopProjStyle: Extract<SimEvent, { type: 'projectile' }>['style'] =
           effectKind === 'wand_fireblast'
@@ -3500,7 +3509,7 @@ export class CoopEngine {
                               ? 'arrow'
                               : 'arcane';
         this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color, style: coopProjStyle, actorId: hero.id });
-        if (!this.state.match) makeNoise(floor, hero.x, hero.y, zapLoudness(effectKind), this.events);
+        if (!this.state.match) makeNoise(floor, hero.x, hero.y, zapLoudness(effectKind) + gearStat(hero, 'noise'), this.events);
         this.events.emit({ type: 'zap_fx', wandKind: effectKind, fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color });
 
         if (effectKind === 'wand_fireblast') {
@@ -4459,6 +4468,7 @@ export class CoopEngine {
         `${hero.playerName} hits ${enemy.name} for ${totalLanded}${tags ? ` (${tags})` : ''}.`,
         outcome.surprise || adjacentAllies > 0 || opening || comboBonus > 0 ? 'positive' : 'combat'
       );
+      if (!this.state.match) gearOnBlow(this.gearCtx(hero), hero, enemy, { ...outcome, damage: finalDmg });
     } else {
       if (!this.state.match) hero.comboCount = 0;
       this.addLog(`${hero.playerName} missed ${enemy.name}.`, 'info');
@@ -4470,7 +4480,7 @@ export class CoopEngine {
       enemy.targetY = hero.y;
       enemy.alerted = true;
     }
-    if (!this.state.match) makeNoise(floor, hero.x, hero.y, blowLoudness(hero.equipment.weapon, outcome.surprise && enemy.hp <= 0), this.events);
+    if (!this.state.match) makeNoise(floor, hero.x, hero.y, blowLoudness(hero.equipment.weapon, outcome.surprise && enemy.hp <= 0, hero), this.events);
   }
 
   /**
@@ -4655,6 +4665,7 @@ export class CoopEngine {
       if (!enemy.isAlly) credit(this.state, attacker.id, 'kills');
       // round 2: Grave Salt mends the killer
       const saltHeal = enemy.isAlly || this.state.match ? 0 : Math.min(relicKillHeal(attacker, floor.depth), attacker.maxHp - attacker.hp);
+      if (!enemy.isAlly && !attacker.downed) this.gearEvent(attacker, 'kill', { foe: enemy });
       // Emberwake Lantern (legendary): the killer's torch drinks the kill
       const wake = enemy.isAlly || this.state.match ? 0 : emberwakeOil(attacker, floor.depth);
       if (wake > 0) addFuel(attacker, wake);
@@ -4684,7 +4695,7 @@ export class CoopEngine {
           floor.groundItems.push({
             x: enemy.x,
             y: enemy.y,
-            item: rollLoot(createItemFromTemplate(template, this.allocId(), { level: template.startsWith('ring_') || template.startsWith('wand_') ? 1 : 0 }), floor.depth, 'elite', this.state.settings.seed),
+            item: rollLoot(createItemFromTemplate(template, this.allocId(), { level: template.startsWith('ring_') || template.startsWith('wand_') ? 1 : 0 }), floor.depth, 'elite', this.state.settings.seed, { lean: attacker, classic: Boolean(this.state.match) }),
           });
           this.addLog(`★ Elite ${enemy.name} dropped bonus treasure!`, 'loot');
         }
@@ -4765,7 +4776,7 @@ export class CoopEngine {
           floor.groundItems.push({
             x: enemy.x,
             y: enemy.y,
-            item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, attacker, this.state.settings.seed), this.allocId()), floor.depth, 'boss', this.state.settings.seed),
+            item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, attacker, this.state.settings.seed), this.allocId()), floor.depth, 'boss', this.state.settings.seed, { lean: attacker, classic: Boolean(this.state.match) }),
           });
           // Legendary trophy: one for the party, where the guardian fell
           const trophy = bossTrophy(enemy.kind);
@@ -5588,6 +5599,12 @@ export class CoopEngine {
         stat(this.state, this.pvpAttacker.id, 'damageToRivals', Math.min(amount, hero.hp));
       }
     }
+    if (!this.state.match) {
+      // an elemental rune in the armor, and what gear does about hazards: as in solo
+      const rune = runeDamageMultiplier(hero.equipment.armor, source);
+      if (rune < 1) amount = Math.max(1, Math.round(amount * rune));
+      amount = hazardDamage(hero, amount, source, Boolean(attackerId));
+    }
     if (!this.state.match && tryEmberHeart(hero, this.state.currentDepth, amount)) {
       amount = hero.hp - 1;
       this.addLog(`🔥 ${hero.playerName}'s Ember Heart flares and holds them up (-${EMBERHEART_COST} oil).`, 'positive');
@@ -5601,6 +5618,7 @@ export class CoopEngine {
       ? actorSightings(this.state, this.getFloor(), this.pvpAttacker.id) : undefined;
     this.events.emit({ type: 'damage', targetId: hero.id, amount, source, x: hero.x, y: hero.y, color: '#ef4444', sourceAudience });
     trySecondWind(hero, this.state.currentDepth, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+    this.gearEvent(hero, 'hurt', { damage: amount });
     const duelLine = questOnHeroHit(this.getFloor(), source, attackerId);
     if (duelLine) this.addLog(`📜 ${duelLine}`, 'danger');
 
@@ -5811,6 +5829,7 @@ export class CoopEngine {
         }
         // Sanity and what comes of it (actions/darkness.ts). Bots carry on regardless: they keep their torches lit.
         if (!h.isBot) tickDarkness(this.hollowCtx(worldTurn), h, h.playerName);
+        tickGear(this.gearCtx(h), h);
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills
         const hungerWarn = tickHunger(h);
         if (hungerWarn) {
@@ -6265,6 +6284,25 @@ export class CoopEngine {
     };
   }
 
+  /** Context for what this hero's worn gear does (core/actions/gear.ts). Matches never use it. */
+  private gearCtx(hero: CoopHero): GearCtx {
+    return {
+      floor: this.getFloor(),
+      rng: this.rng,
+      events: this.events,
+      log: (text, tone) => this.addLog(`${hero.playerName}: ${text}`, tone),
+      hurtFoe: (e, amount) => {
+        if (e.hp <= 0) return;
+        hero.damageDealt += amount;
+        this.damageEnemy(e, amount, hero, false);
+      },
+    };
+  }
+
+  private gearEvent(hero: CoopHero, on: Parameters<typeof fireGear>[2], h: Parameters<typeof fireGear>[3] = {}): void {
+    if (!this.state.match) fireGear(this.gearCtx(hero), hero, on, h);
+  }
+
   private delveCtx(): DelveCtx {
     const floor = this.getFloor();
     return {
@@ -6292,6 +6330,7 @@ export class CoopEngine {
         return occ;
       },
       heroes: () => this.getAliveHeroes().filter((h) => !h.downed),
+      onDiscover: (h) => this.gearEvent(h as CoopHero, 'discover'),
     };
   }
 
@@ -6352,12 +6391,14 @@ export class CoopEngine {
       consume();
       this.identifyTemplate(item.templateId);
       applyPotion(this.consumeCtx(hero), item);
+      this.gearEvent(hero, 'consume');
       return 1;
     }
     if (item.category === 'scroll') {
       consume();
       this.identifyTemplate(item.templateId);
       applyScroll(this.consumeCtx(hero), item, targetItemId);
+      this.gearEvent(hero, 'consume');
       if (hero.isBot && hero.edgeOffer) {
         const pick = botEdgePick(hero.edgeOffer.options);
         if (pick) this.chooseEdgeFor(hero, hero.edgeOffer.itemId, pick);
@@ -6420,6 +6461,9 @@ export class CoopEngine {
     return {
       damageHero: (amt, src) => this.damageHero(targetHero, attacker ? this.vanguardGuard(targetHero, attacker, amt) : amt, src, attacker && src === attacker.name ? attacker.id : undefined),
       damageEnemy: (e, amt) => this.damageEnemy(e, amt, targetHero, false),
+      onStruck: (e, outcome) => {
+        if (!this.state.match) gearOnStruck(this.gearCtx(targetHero), targetHero, e, outcome);
+      },
       alertFloor: (x, y) => {
         const floor = this.getFloor();
         if (!this.state.match) {

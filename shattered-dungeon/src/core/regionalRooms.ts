@@ -38,6 +38,9 @@ export interface RegionalRoomDef extends StoryDef {
   trades?: TradeDef[];
   /** What finishing the room gives, and what is said. Read-only rooms finish when everything has been read. */
   prize?: { pool: string[]; line: string };
+  /** 'turn' points: a fixed order the room itself hints at, in place of a seeded one, and what a wrong one does. */
+  order?: number[];
+  fumble?: string;
 }
 
 /** Kept on the placed scene (plain data: saved and synced with the floor). */
@@ -148,6 +151,18 @@ export const REGIONAL_ROOMS: readonly RegionalRoomDef[] = [
     ],
     away: { k: 'desk', name: 'Deserted desk', text: 'The duty desk. The last entry reads "Hobb, 1 cell, dawn." You take the ring of keys beside it.' },
     prize: { pool: ['potion_strength', 'scroll_upgrade'], line: 'The lock turns. The cell is empty and has been for years. "There," says Hobb, very tired, and is not there any more. His watch box is.' } },
+  { id: 'vigil_of_lamps', entry: 'room_vigil_lamps', regions: ['prison', 'sewers', 'metropolis'], minDepth: 2,
+    props: [{ k: 'vigil_lamp', at: 'center' }, { k: 'vigil_lamp', at: near(0, 2) }, { k: 'vigil_lamp', at: near(0, 2) }, { k: 'vigil_lamp', at: near(0, 2) }],
+    line: 'Four small lamps on posts, cut with one, two, three and four notches: how many stairs down each one hung. Round the walls, worn by many hands: "Leave no light with the dark beneath it."',
+    points: [
+      { p: 0, name: 'Lamp of one notch', does: 'turn', text: 'You pinch out the lamp of one notch.' },
+      { p: 1, name: 'Lamp of two notches', does: 'turn', text: 'You pinch out the lamp of two notches.' },
+      { p: 2, name: 'Lamp of three notches', does: 'turn', text: 'You pinch out the lamp of three notches.' },
+      { p: 3, name: 'Lamp of four notches', does: 'turn', text: 'You pinch out the lamp of four notches.' },
+    ],
+    order: [3, 2, 1, 0],
+    fumble: 'It lights again by itself, and so do the others. There was still dark beneath a light.',
+    prize: { pool: ['wick_cordial', 'oil_flask_large', 'scroll_magic_mapping'], line: 'Four threads of smoke stand straight up and join. A keeper\'s locker clicks open in the wall.' } },
   // ---- caves ------------------------------------------------------------------------------------------------------
   { id: 'abandoned_assay_lab', entry: 'room_assay_lab', regions: ['caves'],
     props: [{ k: 'specimen', at: 'center' }, { k: 'tray', at: near(0, 2) }, { k: 'tray', at: near(0, 2) }, { k: 'tray', at: near(0, 2) }],
@@ -357,7 +372,7 @@ export function newRoomState(def: RegionalRoomDef, rng: SeededRNG): RoomState {
   const of = (does: RoomPoint['does']) => def.points.map((p, i) => (p.does === does ? i : -1)).filter((i) => i >= 0);
   const turns = of('turn');
   const picks = of('pick');
-  return { read: [], answer: turns.length ? rng.shuffle([...turns]) : picks.length ? [rng.pick(picks)] : [], turned: 0, on: {} };
+  return { read: [], answer: def.order ? [...def.order] : turns.length ? rng.shuffle([...turns]) : picks.length ? [rng.pick(picks)] : [], turned: 0, on: {} };
 }
 
 export function regionalScene(id: string): StoryDef | undefined {

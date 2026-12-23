@@ -3,7 +3,7 @@ import { RankedPanel, armRanked } from './RankedPanel';
 import { rankedBoardForSeed, weeklySeed } from '../core/rankedRun';
 import { expeditionSummary } from '../core/expeditionSummary';
 import { runDiscoveries } from '../core/codexDiscoveries';
-import { collapsedRows, foldRepeats } from './logView';
+import { collapsedRows, foldRepeats, offerRows } from './logView';
 import { HUNGER_LABEL, hungerStage } from '../core/hunger';
 import { revealedByLight } from '../core/senses';
 import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
@@ -1976,7 +1976,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const sconce = floorNow.sconces?.find((s) => !s.lit && s.x === tx && s.y === ty);
       const ex = floorNow.explorer && floorNow.explorer.state === 'waiting' && floorNow.explorer.x === tx && floorNow.explorer.y === ty;
       const shelf = tile?.type === TileType.Bookshelf;
-      if (mark || sconce || ex || shelf) {
+      const odd = floorNow.strange?.found && floorNow.strange.x === tx && floorNow.strange.y === ty;
+      const veil = floorNow.veiled?.seen && !floorNow.veiled.used && floorNow.veiled.x === tx && floorNow.veiled.y === ty ? floorNow.veiled : undefined;
+      if (mark || sconce || ex || shelf || odd || veil) {
         const bump = () => {
           const h = engineRef.current?.state.hero;
           if (!h || Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) !== 1) return;
@@ -1989,10 +1991,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }
         };
         const hero = eng.state.hero;
-        const face = mark ?? sconce;
+        const face = mark ?? sconce ?? veil;
         const stands = face
           ? [{ x: face.fx, y: face.fy }]
-          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && (!shelf || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
+          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && ((!shelf && !odd) || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
         if (stands.some((p) => p.x === hero.x && p.y === hero.y)) {
           bump();
           return;
@@ -4209,13 +4211,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div ref={setHudBottomEl} className={`spd-hud-bottom ${hpFlash ? 'spd-hp-damage-flash' : ''}`}>
           <div
             ref={logBoxRef}
-            className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : ''}`}
+            className={`spd-card spd-log ${mobileLogOpen ? 'spd-log-expanded' : offerRows(state.log) ? 'spd-log-offer' : ''}`}
             onClick={() => setMobileLogOpen((v) => !v)}
             title="Tap for the full event history"
             aria-expanded={mobileLogOpen}
           >
             {mobileLogOpen && <div className="spd-log-head">Event history · tap to close</div>}
-            {(mobileLogOpen ? foldRepeats(state.log) : collapsedRows(state.log)).map((row) => (
+            {(mobileLogOpen ? foldRepeats(state.log) : offerRows(state.log) ?? collapsedRows(state.log)).map((row) => (
               <div key={row.id} className={`spd-log-line spd-log-${row.tone}`}>
                 {row.text}
                 {row.count > 1 && <span className="spd-log-count"> ×{row.count}</span>}

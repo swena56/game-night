@@ -194,9 +194,11 @@ describe('Section 6 Loot & Economy (#51–#58, #60)', () => {
     expect(target.level).toBe(1);
     expect(hero.salvageMaterials!.scrap).toBe(beforeScrap - SCRAP_REINFORCE_COST);
 
-    const dRes = rerollAffixesWithDust(hero, target, rng);
+    const dRes = rerollAffixesWithDust(hero, target);
     expect(dRes.ok).toBe(true);
     expect(hero.salvageMaterials!.arcaneDust).toBe(beforeDust - DUST_REROLL_COST);
+    // it changes one property and keeps the rest (it used to strip them all)
+    expect(target.affixes).toHaveLength(2);
   });
 
   it('#60: gold-sink gambling mystery chests wager gold for gear or Mythic Awakening Sparks', () => {

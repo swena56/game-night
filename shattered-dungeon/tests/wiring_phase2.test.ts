@@ -60,8 +60,8 @@ describe('phase 2 wiring', () => {
       return [...new Set(hits)];
     };
     expect(taken([], null)).toEqual([]);
-    expect(taken(['thorned'], null)).toEqual([2]);
-    expect(taken(['thorned'], 'ring_regeneration')).toEqual([4]);
+    expect(taken(['thorned'], null)).toEqual([3]);
+    expect(taken(['thorned'], 'ring_regeneration')).toEqual([5]);
   });
 
   it('every item a set bonus or rule names exists', () => {

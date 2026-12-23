@@ -4195,3 +4195,25 @@ button.spd-mk-service-head:disabled { cursor: default; opacity: 0.55; }
 .spd-field { display: block; margin-top: 8px; color: #d6d3d1; font-weight: 600; }
 .spd-field textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 8px 10px; background: #17130f; color: #f5f0e6; border: 1px solid #4b4038; border-radius: 6px; font: inherit; font-weight: 400; font-size: max(16px, 1em); resize: vertical; }
 .spd-offline-banner { border-radius: 10px; background: rgba(69, 47, 10, 0.95); border-color: #fbbf24; }
+
+/* A bargain waiting for its second bump is read in full: nobody should have to open the log to learn the price. */
+.spd-hud-bottom .spd-log.spd-log-offer:not(.spd-log-expanded) { max-height: 40vh; overflow-y: auto; border-color: rgba(214, 172, 79, 0.6); background: rgba(20, 19, 22, 0.88); -webkit-mask-image: none; mask-image: none; }
+.spd-log.spd-log-offer:not(.spd-log-expanded) .spd-log-line { display: block; white-space: normal; overflow: visible; opacity: 1; }
+
+/* Gear properties: is it working now, what it costs, what it goes with. Words as well as colour. */
+.spd-affix-text, .spd-affix-cost { display: block; }
+.spd-affix-cost { color: #fca5a5; }
+.spd-affix-pact { background: color-mix(in srgb, #b91c1c 16%, #1a1614); border-left-color: #b91c1c; }
+.spd-affix-state { float: right; margin-left: 8px; padding: 0 6px; border-radius: 8px; font-size: var(--spd-fs-sm); line-height: 1.5; border: 1px solid currentColor; color: #a8a29e; }
+.spd-affix-state.spd-affix-on { color: #86efac; }
+.spd-affix-goes { padding: 1px 7px; font-size: var(--spd-fs-sm); }
+.spd-build-line { margin: 2px 0 6px; font-size: var(--spd-fs-sm); color: #a8a29e; }
+.spd-build-chip { margin-right: 8px; white-space: nowrap; }
+
+/* Phones: only the main button stays pinned over the details sheet. Pinning every action hid what the item does. */
+@container spd (max-width: 599px) {
+  .spd-inv-layout > .spd-inv-right.spd-sheet-open { max-height: 64%; }
+  .spd-inv-right .spd-inspector-actions { display: contents; }
+  .spd-inv-right .spd-inspector-actions > * { margin-top: 6px; }
+  .spd-inv-right .spd-inspector-actions > .spd-btn-primary-cta { position: sticky; bottom: 0; z-index: 2; background-color: #2a2016; box-shadow: 0 0 0 6px #121011; }
+}

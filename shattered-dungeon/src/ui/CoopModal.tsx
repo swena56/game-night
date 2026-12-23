@@ -1,3 +1,4 @@
+import { runLengthLabel } from '../save/storage';
 import { UiIcon } from './UiIcon';
 import { hearthPools } from './hearthUi';
 import React, { useEffect, useState } from 'react';
@@ -214,7 +215,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                   {publicRooms.map((r) => (
                     <div key={r.roomCode} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div>
-                        <strong>{r.roomName}</strong> <span className="spd-hint-line">[{r.roomCode}] · {r.playerCount}/{r.maxPlayers} · {r.maxDepth}F · {r.phase}</span>
+                        <strong>{r.roomName}</strong> <span className="spd-hint-line">[{r.roomCode}] · {r.playerCount}/{r.maxPlayers} · {runLengthLabel(r.maxDepth)} · {r.phase}</span>
                       </div>
                       <button className="spd-btn spd-btn-accent" onClick={() => handleJoin(r.roomCode, r.phase !== 'lobby')}>
                         {r.phase === 'lobby' ? 'Join' : '👁️ Spectate'}
@@ -286,7 +287,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
             {isHost && lobby.phase === 'lobby' && modeOf(lobby.settings) === 'coop' && (
               <div className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 <label className="spd-hint-line">
-                  Floors:
+                  Length:
                   <select
                     className="spd-btn"
                     style={{ marginLeft: 4 }}
@@ -295,7 +296,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                   >
                     <option value={5}>5 (Sunken Cisterns)</option>
                     <option value={15}>15 (Medium · 3 regions)</option>
-                    <option value={25}>25 (Full)</option>
+                    <option value={25}>{runLengthLabel(25)}</option>
                   </select>
                 </label>
                 <label className="spd-hint-line">

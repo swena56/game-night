@@ -12,6 +12,8 @@ export interface EnvDamageCallback {
   damageHero: (amount: number, source: string) => void;
   damageEnemy: (enemy: Enemy, amount: number, source: string) => void;
   alertFloor: (x: number, y: number) => void;
+  /** A foe's blow at the hero has been worked out (hit, dodged or soaked). */
+  onStruck?: (enemy: Enemy, outcome: import('./combat').AttackOutcome) => void;
   addLog: (text: string, tone?: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system') => void;
 }
 

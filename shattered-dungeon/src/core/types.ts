@@ -258,8 +258,10 @@ export interface Item {
   edges?: string[];
   /** Inventory overhaul: tier (itemRarity.ts). Absent on items from older saves: read it with itemRarity(). */
   rarity?: import('./itemRarity').Rarity;
-  /** Affix ids rolled with the tier (itemRarity.ts AFFIX_DEFS). */
+  /** Affix ids rolled with the tier (affixData.ts). */
   affixes?: string[];
+  /** Times a property was changed (itemRarity.ts retune). */
+  retunes?: number;
   /** A Legendary / Mythic item's own name. */
   title?: string;
   /** Mythic Awakening: how many times it has grown. */
@@ -722,6 +724,14 @@ export interface DungeonFloor {
   guttering?: { roomId: number; done: boolean };
   /** Content expansion §6: a wayside event carved into a wall (wayside.ts). */
   wayside?: import('./wayside').WaysideEvent;
+  /** Discoveries (docs/discovery.md): writing only one kind of light shows, a moment the stone kept, a strange room, a
+   *  thing in the wall for a frayed mind. None in competitive matches. */
+  signs?: import('./hiddenSigns').HiddenSign[];
+  echoes?: import('./echoes').PlacedEcho[];
+  strange?: import('./strangeRooms').PlacedStrange;
+  veiled?: import('./veiled').VeiledThing;
+  /** The Hollow's journal page has been offered on this floor. */
+  namedHollow?: boolean;
   /** #2621, #2623: loose bars between far-apart rooms; a room of spores with a moving clear patch (setpieces.ts). */
   shortcut?: import('./actions/setpieces').Shortcut;
   breathing?: import('./actions/setpieces').BreathingRoom;
@@ -771,6 +781,8 @@ export interface DungeonFloor {
   scent?: number[];
   /** Competitive matches: foes keep their old senses. */
   plainSenses?: boolean;
+  /** Competitive matches: gear rolls only the properties matches have always had. */
+  classicGear?: boolean;
   /** The last turn a hero was here, so a return knows how long the floor was left alone. */
   tendedAt?: number;
   seed: number;
@@ -986,6 +998,8 @@ export interface Hero {
   salvageMaterials?: { scrap: number; arcaneDust: number };
   /** Undying armour: the floor it last saved the wearer on. */
   undyingFloor?: number;
+  /** Rests, limits and charges of what the hero's gear does (actions/gear.ts). */
+  gear?: import('./actions/gear').GearState;
   /** Counter for Item.acquired. */
   acquireSeq?: number;
   attackSkill: number;
@@ -1210,12 +1224,18 @@ export type SimEvent = (
   | { type: 'hollow_stir'; enemyId: string; phase: 'stalk' | 'hunt' | 'fade'; x: number; y: number }
   /** A mark only the dark shows was read (spectral.ts). */
   | { type: 'spectral_read'; x: number; y: number }
+  | { type: 'sign_read'; x: number; y: number; by: import('./hiddenSigns').SeeBy }
+  | { type: 'echo'; echo: string; x: number; y: number; figures: import('./echoes').EchoFigure[] }
+  | { type: 'veil_parted'; x: number; y: number; kind: import('./veiled').VeiledKind }
+  | { type: 'strange_used'; x: number; y: number; room: string }
   /** #39: Haunted echo-room replays a ghostly silhouette hinting at a trap location. */
   | { type: 'echo_replay'; x: number; y: number; trapX: number; trapY: number; label: string }
   | { type: 'region_enter'; region: RegionId; depth: number; title: string; subtitle: string; /** first floor of the region: the title sequence plays */ chapter?: boolean }
   /** World building (worldLore.ts): a journal entry was uncovered at (x, y). `landmark` names a landmark seen for the
    *  first time (the camera turns to it); `quiet` adds the entry without the on-screen beat. */
   | { type: 'discovery'; entry: string; x: number; y: number; landmark?: string; readerId?: string; quiet?: boolean }
+  /** A worn property did something (actions/gear.ts): at the foe it struck, or at the hero. */
+  | { type: 'gear_trigger'; heroId: string; affix: string; theme: import('./affixData').GearTheme; x: number; y: number }
   | { type: 'item_upgraded'; itemId: string; itemName: string; level: number; kind: 'upgrade' | 'enchant'; x: number; y: number }
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }
