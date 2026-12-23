@@ -402,10 +402,24 @@ function startStaticWithCoopProxy(coopPort) {
       await pMob.screenshot({ path: join(shotDir, 'scenario_b_4p_mobile.png'), animations: 'disabled', timeout: 60000 });
     }
 
-    // Close the two WebGL views before opening another on software-rendered test machines.
-    await ctxDesk.close();
+    // #85: Bob drops out; Alice leads his hero from the party panel, acts as him, then goes back to her own.
     await ctxMob.close();
     await browserMob.close();
+    const bobGone = () => { const s = window.__spdCoop?.state; return s && !s.heroes.h2.connected; };
+    // this proxy passes no WebSockets, so the server learns of a closed page only from its ping timeout
+    await pDesk.waitForFunction(bobGone, undefined, { polling: 500, timeout: 90000 });
+    if (!(await pDesk.getByTestId('pilot-h2').count())) await pDesk.getByLabel('Inspect Bob').click();
+    await pDesk.getByTestId('pilot-h2').click();
+    await pDesk.waitForSelector('[data-testid="pilot-banner"]', { timeout: 15000 });
+    assert.match(await pDesk.textContent('[data-testid="pilot-banner"]'), /Leading Bob/);
+    assert.equal(await pDesk.evaluate(() => window.__spdCoop.state.heroes.h2.pilotedBy), 'h1');
+    assert.equal(await pDesk.locator('.spd-party-card[data-ally-id="h1"]').count(), 1, 'her own hero is listed with the party meanwhile');
+    await pDesk.getByTestId('pilot-stop').click();
+    await pDesk.waitForFunction(() => !window.__spdCoop.state.heroes.h2.pilotedBy, undefined, { polling: 200, timeout: 15000 });
+    assert.equal(await pDesk.locator('[data-testid="pilot-banner"]').count(), 0);
+
+    // Close the WebGL view before opening another on software-rendered test machines.
+    await ctxDesk.close();
 
     // A spectator can switch between the server-visible party members but cannot command them.
     const specContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

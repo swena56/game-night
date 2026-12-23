@@ -1,4 +1,4 @@
-// Reproducible renderer baseline. Run from repo root: node tests/shattered_profile.js
+// Reproducible renderer baseline. Run from repo root: node tests/shattered_profile.js (PROFILE_QUALITY=low|medium|high fixes the graphics level)
 const { chromium } = require('playwright-core');
 const { readFileSync } = require('node:fs');
 const http = require('node:http');
@@ -18,6 +18,8 @@ const path = require('node:path');
   try {
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const quality = process.env.PROFILE_QUALITY;
+    if (quality) await page.addInitScript((q) => localStorage.setItem('spd_prefs', JSON.stringify({ gfxQuality: q, gfxAuto: false, contextTips: false })), quality);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'networkidle' });
@@ -34,6 +36,14 @@ const path = require('node:path');
         renderer.recenter(true);
         renderer.poke();
         await new Promise((resolve) => setTimeout(resolve, 1200));
+        // a software renderer can take seconds to build the floor: wait until two readings in a row agree
+        for (let i = 0, last = -1; i < 20; i++) {
+          renderer.poke();
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          const now = renderer.getPerfStats().triangles;
+          if (now === last && now > 1000) break;
+          last = now;
+        }
         const frames = [];
         let previous = performance.now(), start = previous;
         await new Promise((resolve) => {
