@@ -53,7 +53,7 @@ import {
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
-import { bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, stopsProjectile } from './fov';
+import { bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, shotReaches, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath, pathCost } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { describeVault, gateHint, noticeSluice, pullLever } from './actions/vaults';
@@ -4391,7 +4391,7 @@ export class GameEngine {
         const c = getTile(floor, e.x, e.y);
         if (!c?.visible) return false;
         const d = chebyshev(hero.x, hero.y, e.x, e.y);
-        return d >= 1 && d <= 7 && hasLineOfSight(floor, hero.x, hero.y, e.x, e.y);
+        return d >= 1 && d <= 7 && hasLineOfSight(floor, hero.x, hero.y, e.x, e.y) && shotReaches(floor, hero.x, hero.y, e.x, e.y);
       })
       .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
     if (visibleEnemies.length === 0) return null;

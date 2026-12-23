@@ -17,7 +17,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { bresenhamLine, isOpaque, isPassable, shadowcastTiles } from '../core/fov';
+import { bresenhamLine, isOpaque, isPassable, shadowcastTiles, stopsProjectile } from '../core/fov';
 import { bakeVisibleTorches, releaseHiddenTorchLights, standingFires, torchHeat, torchLightKey } from './torchLighting';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
@@ -1930,7 +1930,7 @@ export class DungeonRenderer {
     for (let i = 1; i < line.length; i++) {
       const pt = line[i];
       const cell = floor.tiles[pt.y * floor.width + pt.x];
-      if (!cell || (isOpaque(cell.type) && !cell.ajar)) break;
+      if (!cell || stopsProjectile(cell)) break; // the same test the shot itself uses
       land = pt;
       if (floor.enemies.some((e) => e.x === pt.x && e.y === pt.y && e.hp > 0) || this.aimRivals.some((r) => r.x === pt.x && r.y === pt.y)) break;
     }

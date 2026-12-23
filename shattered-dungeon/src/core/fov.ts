@@ -270,6 +270,17 @@ export function hasLineOfSight(
   return true;
 }
 
+/**
+ * True if a shot from (x0,y0) gets as far as (x1,y1). Crates, pillars, statues and the like stop a shot without hiding
+ * what stands behind them, so a foe in plain sight can still be out of reach.
+ */
+export function shotReaches(floor: DungeonFloor, x0: number, y0: number, x1: number, y1: number): boolean {
+  return bresenhamLine(x0, y0, x1, y1).slice(1).every((p) => {
+    const cell = getTile(floor, p.x, p.y);
+    return !!cell && !stopsProjectile(cell);
+  });
+}
+
 export function chebyshev(x0: number, y0: number, x1: number, y1: number): number {
   return Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
 }
