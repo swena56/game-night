@@ -15,7 +15,7 @@ import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '.
  */
 export type Log = (text: string, tone: 'info' | 'positive' | 'danger' | 'combat') => void;
 
-function spendOne(hero: Hero, item: Item): void {
+export function spendOne(hero: Hero, item: Item): void {
   if (item.quantity > 1) item.quantity -= 1;
   else hero.inventory = hero.inventory.filter((i) => i.id !== item.id);
 }

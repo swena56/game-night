@@ -210,7 +210,8 @@ export function sellRefusal(item: Item): string | null {
 
 /**
  * Why an item is kept out of bulk selling and auto-salvage, or null. On top of sellRefusal: favourites, unidentified
- * items, class tools, Legendary and Mythic items, and anything that might be an upgrade.
+ * items, class tools, Legendary and Mythic items, and anything that might be an upgrade. The last two kinds of doubt are
+ * the game's guess, so a piece the player marked for sale themselves goes: the mark is their answer.
  */
 export function bulkProtection(hero: Hero, item: Item, ctx: EvalContext): string | null {
   const refuse = sellRefusal(item);
@@ -218,6 +219,7 @@ export function bulkProtection(hero: Hero, item: Item, ctx: EvalContext): string
   if (item.favorite) return 'Favourite.';
   if (CLASS_TOOLS.has(item.templateId)) return 'Class tool.';
   if (hasRarity(item) && rarityRank(itemRarity(item)) >= 4) return `${itemRarity(item) === 'mythic' ? 'Mythic' : 'Legendary'}: sell it by hand if you mean to.`;
+  if (item.junk) return null;
   const v = evaluateItem(hero, item, ctx).verdict;
   // unidentified items are kept unless the evaluation proved even a +3 copy would be junk
   if (hasRarity(item) && !ctx.known(item) && v !== 'junk') return 'Unidentified: it might be valuable.';

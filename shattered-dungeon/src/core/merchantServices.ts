@@ -5,14 +5,24 @@
  */
 import type { ConsumeCtx } from './actions/consumables';
 import { empowerItem } from './actions/consumables';
-import { canTemper, ECONOMY, enchantPrice, MERCHANT_DEFS, restockPrice, reworkPrice, temperPrice, tidyPrice, type ServiceId } from './economy';
-import { ARMOR_GLYPHS, itemRarity, rarityRank, retune, retuneRefusal, retuneTarget } from './itemRarity';
+import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
+import { ALL_RINGS, ALL_WANDS } from './dungeon';
+import { canTemper, ECONOMY, edgePrice, enchantPrice, MERCHANT_DEFS, restockPrice, reworkPrice, temperPrice, tidyPrice, transmutePrice, type ServiceId } from './economy';
+import { openSeams } from './hiddenSigns';
+import { HUNGER_PECKISH, hungerOf } from './hunger';
+import { addToPack } from './inventoryRules';
+import { applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, retuneTarget, type Rarity } from './itemRarity';
+import { addFuel, TORCH_MAX, torchFuel } from './light';
+import { applyEdge, EDGE_BY_ID, EDGE_DEFS } from './loot';
+import { hashSeed, SeededRNG } from './rng';
+import { RUNE_DEFS } from './runes';
+import { restoreSanity, SANITY, sanityOf } from './sanity';
 import type { TxResult } from './merchant';
-import { floorPriceMult, merchantOf, restockShop } from './merchantStock';
+import { floorPriceMult, gearPool, merchantOf, restockShop, runesOf } from './merchantStock';
 import { FLOOR_MODIFIER_META } from './content';
 import { findPath } from './pathfinding';
 import { TileType, type RoomRect } from './types';
-import type { ArmorGlyph, DungeonFloor, Hero, Item, WeaponEnchant } from './types';
+import type { ArmorGlyph, DungeonFloor, Hero, Item, RuneId, WeaponEnchant } from './types';
 
 export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text: string }> = {
   temper: { name: 'Temper', icon: '⚒️', text: '+1 to one piece of gear. Dearer the finer it already is, and with each work here.' },
@@ -20,6 +30,17 @@ export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text:
   rework: { name: 'Rework a property', icon: '🔧', text: 'Change one property for another of its kind. What it becomes is the smith’s to find, not yours to choose; each piece takes this twice at most.' },
   identify: { name: 'Identify', icon: '🔎', text: 'Learn exactly what one item is.' },
   uncurse: { name: 'Lift curse', icon: '🕊️', text: 'Break the curse on one item.' },
+  refuel: { name: 'Fill the lamp', icon: '🛢️', text: 'Your torch filled to the brim, here and now. Cheaper than flasks, but none of it goes in the pack.' },
+  mend: { name: 'Tend wounds', icon: '🩹', text: 'Full health, and poison, bleeding and burns seen to. Once at each merchant.' },
+  steady: { name: 'A quiet hour', icon: '🪑', text: `A chair by the lamp and nobody screaming: +${ECONOMY.services.steady.sanity} sanity, and for ${ECONOMY.services.steady.ward} turns the dark weighs a quarter as much. Once at each merchant.` },
+  alms: { name: 'A hand up', icon: '🤲', text: 'You have no light or no food, and not the coin for either. This one is on the house.' },
+  edge: { name: 'Set an edge', icon: '🗡️', text: 'An edge of your choosing, no level needed. One bought edge to a piece, three edges in all.' },
+  attune: { name: 'Cut a rune', icon: '🔥', text: 'An element cut into a weapon or armor. A new rune takes the place of the old one.' },
+  transmute: { name: 'Exchange a piece', icon: '♻️', text: 'Hand over a piece from your pack for another of the same kind, tier and level. You don’t choose which. Its enchantments and edges are not carried over, and what you get can’t be exchanged again.' },
+  survey: { name: 'Survey of this floor', icon: '🗺️', text: 'Every hidden door and hidden trap on this floor, marked. It may be that there are none.' },
+  whisper: { name: 'What it has seen', icon: '👁️', text: 'All it knows of the next floor, and every hidden door and trap on this one.' },
+  barter: { name: 'Give one up', icon: '⚖️', text: 'Hand over a Rare or Epic piece from your pack. It hands back one of the same kind, a tier finer. You don’t choose which. Once.' },
+  unname: { name: 'Unname a curse', icon: '🌑', text: 'It takes a curse off one item, and keeps it.' },
   hold: { name: 'Hold a ware', icon: '🤝', text: 'Leave a quarter of the price: it stays here for you and the deposit comes off the bill.' },
   scout: { name: 'Scouting report', icon: '🧭', text: 'One true thing about the next floor: its dangers, its prizes, or the way through.' },
   bargain: { name: 'Curse on credit', icon: '📜', text: `Break a curse for nothing now. ${ECONOMY.services.bargain.slots} pack slots are tied up until you have reached ${ECONOMY.services.bargain.floors} new floors.` },
@@ -56,6 +77,8 @@ export type ScoutKind = (typeof SCOUT_KINDS)[number];
 export interface ServiceTarget {
   item: Item;
   price: number;
+  /** what it takes from the hero's mind, on top of any gold */
+  sanity?: number;
   worn: boolean;
   /** why this one can't be done, or null */
   refusal: string | null;
@@ -66,6 +89,98 @@ export interface ServiceOffer {
   targets: ServiceTarget[];
   /** cheapest price that can actually be bought now, or null when there is nothing to do */
   from: number | null;
+  /** paid in sanity, not gold */
+  sanity?: number;
+  /** why a service without targets can't be had right now */
+  refusal?: string | null;
+}
+
+/** Services done to the hero or the floor, not to an item. */
+export const PLAIN_SERVICES: ReadonlySet<ServiceId> = new Set(['refuel', 'mend', 'steady', 'alms', 'survey', 'whisper']);
+/** Services that ask for a choice first (sent as `enchant`). */
+export function serviceChoices(id: ServiceId, floor: DungeonFloor): { id: string; name: string; slot: 'weapon' | 'armor' | 'any'; text: string }[] {
+  if (id === 'enchant') return merchantOf(floor).enchants.map((e) => ({ id: e, name: e[0].toUpperCase() + e.slice(1), slot: isGlyph(e) ? 'armor' : 'weapon', text: ENCHANT_TEXT[e] }));
+  if (id === 'edge') return EDGE_DEFS.map((e) => ({ id: e.id, name: `${e.icon} ${e.name}`, slot: e.slot, text: e.text }));
+  if (id === 'attune') return runesOf(floor).map((r) => ({ id: r, name: RUNE_DEFS[r].name, slot: 'any', text: `On a weapon: ${RUNE_DEFS[r].weaponDesc}. On armor: ${RUNE_DEFS[r].armorDesc}.` }));
+  return [];
+}
+
+/** Does this item already carry that choice? */
+export function carriesChoice(id: ServiceId, item: Item, choice: string): boolean {
+  if (id === 'enchant') return (item.category === 'armor' ? item.glyph : item.enchant) === choice;
+  if (id === 'edge') return Boolean(item.edges?.includes(choice));
+  return id === 'attune' && item.socketedRune === choice;
+}
+
+const isGear = (i: Item) => (i.category === 'weapon' || i.category === 'armor' || i.category === 'ring' || i.category === 'wand') && !CLASS_TOOLS.has(i.templateId) && !isArtifact(i) && !i.questId;
+
+/** Why this hero can't give up that much of their mind, or null. A shaken hero has nothing to sell. */
+export function sanityRefusal(hero: Hero, cost: number): string | null {
+  const need = cost + ECONOMY.services.sanitySpare;
+  return sanityOf(hero) >= need ? null : `It wants no part of a mind this worn (needs ${need} sanity).`;
+}
+
+/** What a plain service would cost this hero, and why it can't be had. Null when it isn't worth showing at all. */
+export function plainQuote(id: ServiceId, hero: Hero, floor: DungeonFloor): { price: number; sanity?: number; refusal: string | null } | null {
+  const m = merchantOf(floor);
+  const s = ECONOMY.services;
+  const mult = floorPriceMult(floor);
+  const had = (key: string) => m.done?.includes(key) ?? false;
+  const mine = had(`${id}:${hero.id}`) ? 'Once at each merchant.' : null;
+  switch (id) {
+    case 'refuel': {
+      const room = Math.round(TORCH_MAX - torchFuel(hero));
+      return { price: tidyPrice(room * s.refuel.perOil * mult), refusal: hero.singleLight ? 'Nothing feeds this torch.' : room < s.refuel.least ? 'Your torch is full enough.' : null };
+    }
+    case 'mend':
+      return { price: tidyPrice(s.mend.price * mult), refusal: mine ?? (hero.hp >= hero.maxHp && !hero.statuses.some((x) => HURTS.has(x.kind)) ? 'You are not hurt.' : null) };
+    case 'steady':
+      return { price: tidyPrice(s.steady.price * mult), refusal: mine ?? (sanityOf(hero) >= SANITY.max && (hero.sanityWard ?? 0) >= s.steady.ward ? 'Your mind is already as steady as it gets.' : null) };
+    case 'survey':
+      return { price: tidyPrice(s.survey.price * mult), refusal: had(id) ? 'You have had the survey of this floor.' : null };
+    case 'alms':
+      return !had(id) && almsFor(hero) ? { price: 0, refusal: null } : null;
+    case 'whisper':
+      return { price: 0, sanity: s.whisper.sanity, refusal: had(id) ? 'It has told you all it knows.' : sanityRefusal(hero, s.whisper.sanity) };
+    default:
+      return null;
+  }
+}
+
+/** What a hero with nothing left is given, or null. Light comes first: it is what they can't find in the dark. */
+export function almsFor(hero: Hero): 'oil_flask' | 'ration' | null {
+  const s = ECONOMY.services.alms;
+  if (hero.gold >= s.purseUnder) return null;
+  const has = (c: string) => hero.inventory.some((i) => i.category === c);
+  if (!hero.singleLight && torchFuel(hero) < s.oilUnder && !has('fuel')) return 'oil_flask';
+  return hungerOf(hero) >= HUNGER_PECKISH && !has('food') ? 'ration' : null;
+}
+
+/** What a mending takes away. */
+const HURTS: ReadonlySet<string> = new Set(['poison', 'bleeding', 'burning', 'weakness', 'slow', 'chill']);
+
+/**
+ * What an exchange or a barter gives. Fixed by the item and the floor, so asking again after a reload gives the same
+ * answer. An exchange keeps the kind, tier and level; a barter raises the tier.
+ */
+export function exchanged(item: Item, floor: DungeonFloor, raise: boolean): Item | null {
+  const rank = rarityRank(itemRarity(item)) + (raise ? 1 : 0);
+  const rarity = RARITIES[rank] as Rarity | undefined;
+  if (!rarity) return null;
+  const rng = new SeededRNG(hashSeed(`${floor.seed}|merchant|${raise ? 'barter' : 'exchange'}|${item.id}`));
+  const gear = item.category === 'weapon' || item.category === 'armor';
+  const pool = (item.category === 'ring' ? [...ALL_RINGS] : item.category === 'wand' ? [...ALL_WANDS]
+    : raise ? gearPool(item.category as 'weapon' | 'armor', floor.depth)
+      : Object.values(ITEM_TEMPLATES).filter((t) => t.category === item.category && t.tier === item.tier && !t.alwaysIdentified && !CLASS_TOOLS.has(t.templateId)).map((t) => t.templateId)
+  ).filter((t) => t !== item.templateId);
+  if (!pool.length) return null;
+  const out = createItemFromTemplate(rng.pick(pool), `${item.id}_${raise ? 'b' : 'x'}`, { identified: true, level: 0, cursed: false });
+  applyRarity(out, rarity, rng, { classic: floor.classicGear });
+  out.cursed = false;
+  out.cursedKnown = true;
+  if (gear || !raise) out.level = Math.max(raise ? out.level : 0, item.level);
+  out.transmuted = true;
+  return out;
 }
 
 export type ServiceCtx = Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'identifyTemplate' | 'isIdentified' | 'displayName' | 'recalc' | 'competitive'> & {
@@ -87,6 +202,7 @@ export function serviceTargets(service: ServiceId, hero: Hero, floor: DungeonFlo
   const m = merchantOf(floor);
   if (m.closed || !MERCHANT_DEFS[m.kind].services.includes(service) || service === 'restock') return [];
   const mult = floorPriceMult(floor);
+  const s = ECONOMY.services;
   const out: ServiceTarget[] = [];
   for (const { item, worn } of owned(hero)) {
     const visiblyCursed = item.cursed && item.cursedKnown;
@@ -95,7 +211,25 @@ export function serviceTargets(service: ServiceId, hero: Hero, floor: DungeonFlo
     if (service === 'temper') {
       if (!canTemper(m.kind, item)) continue;
       const waiting = hero.edgeOffer ? 'Choose the edge you were offered first.' : null;
-      out.push({ item, worn, price: tidyPrice(temperPrice(known(item) ? item.level : 0, m.tempers) * mult), refusal: gate ?? waiting });
+      out.push({ item, worn, price: tidyPrice(temperPrice(known(item) ? item.level : 0, m.tempers) * mult), refusal: gate ?? waiting ?? (m.tempers >= s.temper.perMerchant ? 'The forge is spent. Another smith, another day.' : null) });
+    } else if (service === 'edge') {
+      if (item.category !== 'weapon' && item.category !== 'armor') continue;
+      const full = (item.edges?.length ?? 0) >= s.edge.most ? 'It can hold no more edges.' : null;
+      out.push({ item, worn, price: tidyPrice(edgePrice(item.tier) * mult), refusal: gate ?? (item.honed ? 'A smith has already set an edge on it.' : full) });
+    } else if (service === 'attune') {
+      if (item.category !== 'weapon' && item.category !== 'armor') continue;
+      out.push({ item, worn, price: tidyPrice(s.attune.price * (item.socketedRune ? s.attune.replace : 1) * mult), refusal: gate });
+    } else if (service === 'transmute' || service === 'barter') {
+      if (worn || !isGear(item)) continue;
+      const rank = rarityRank(itemRarity(item));
+      const raise = service === 'barter';
+      if (raise && (rank < 2 || rank > 3)) continue;
+      const kept = item.locked ? 'Locked: unlock it first.' : item.favorite ? 'Favourite.' : null;
+      const spent = raise ? (m.done?.includes('barter') ? 'Once was enough.' : sanityRefusal(hero, s.barter.sanity)) : item.transmuted ? 'It has been exchanged once already.' : null;
+      out.push({ item, worn, price: raise ? 0 : tidyPrice(transmutePrice(rank) * mult), ...(raise ? { sanity: s.barter.sanity } : {}), refusal: gate ?? kept ?? spent });
+    } else if (service === 'unname') {
+      if (!visiblyCursed) continue;
+      out.push({ item, worn, price: 0, sanity: s.unname.sanity, refusal: sanityRefusal(hero, s.unname.sanity) });
     } else if (service === 'enchant') {
       if (item.category !== 'weapon' && item.category !== 'armor') continue;
       const has = item.category === 'weapon' ? item.enchant : item.glyph;
@@ -167,16 +301,88 @@ export function scoutFact(next: DungeonFloor, kind: ScoutKind): string {
   return `${at}: the way down lies ${ns}${ns && ew ? '-' : ''}${ew} of where you arrive${steps ? `, about ${steps} steps` : ''}.`;
 }
 
+/** `hero.gold` is the purse that pays (co-op hands in the party's). */
 export function serviceOffers(hero: Hero, floor: DungeonFloor, known: (i: Item) => boolean): ServiceOffer[] {
   const m = merchantOf(floor);
   if (m.closed) return [];
-  return MERCHANT_DEFS[m.kind].services.map((id) => {
+  const alms = plainQuote('alms', hero, floor);
+  const ids: ServiceId[] = [...(alms && m.kind !== 'lampless' ? (['alms'] as const) : []), ...MERCHANT_DEFS[m.kind].services];
+  return ids.map((id): ServiceOffer => {
+    if (PLAIN_SERVICES.has(id)) {
+      const q = plainQuote(id, hero, floor)!;
+      return { id, targets: [], from: q.refusal ? null : q.price, refusal: q.refusal, ...(q.sanity ? { sanity: q.sanity } : {}) };
+    }
     if (id === 'restock') return { id, targets: [], from: restockQuote(floor) };
     if (id === 'scout') return { id, targets: [], from: scoutPrice(floor) };
     const targets = serviceTargets(id, hero, floor, known);
     const open = targets.filter((t) => !t.refusal).map((t) => t.price);
-    return { id, targets, from: open.length ? Math.min(...open) : null };
+    const sanity = targets[0]?.sanity;
+    return { id, targets, from: open.length ? Math.min(...open) : null, ...(sanity ? { sanity } : {}) };
   });
+}
+
+/** Exactly what was quoted, whatever gear says about gaining sanity. */
+function payInMind(hero: Hero, cost: number): void {
+  hero.sanity = Math.max(0, sanityOf(hero) - cost);
+}
+
+function performPlain(ctx: ServiceCtx, floor: DungeonFloor, purse: number, req: ServiceRequest): TxResult<{ paid: number; upgraded?: boolean }> {
+  const { hero } = ctx;
+  const m = merchantOf(floor);
+  const no = (reason: string) => ({ ok: false as const, reason });
+  // co-op buys from the party's purse, which is the one that decides who needs a hand
+  const q = plainQuote(req.service, req.service === 'alms' ? { ...hero, gold: purse } : hero, floor);
+  if (!q) return no('There is nothing to do.');
+  if (q.refusal) return no(q.refusal);
+  if (req.price !== q.price) return no('The price has changed.');
+  if (purse < q.price) return no(`Not enough gold (need ${q.price}g).`);
+  const s = ECONOMY.services;
+  const once = (key: string) => (m.done ??= []).push(key);
+  switch (req.service) {
+    case 'refuel': {
+      const got = Math.round(addFuel(hero, TORCH_MAX));
+      ctx.log(`🛢️ The lamp is filled to the brim (+${got} oil).`, 'positive');
+      break;
+    }
+    case 'mend': {
+      const got = hero.maxHp - hero.hp;
+      hero.hp = hero.maxHp;
+      hero.statuses = hero.statuses.filter((x) => !HURTS.has(x.kind));
+      once(`mend:${hero.id}`);
+      ctx.recalc();
+      ctx.log(`🩹 Cleaned, stitched and salted (+${got} HP).`, 'positive');
+      break;
+    }
+    case 'steady': {
+      const got = Math.round(restoreSanity(hero, s.steady.sanity));
+      hero.sanityWard = Math.max(hero.sanityWard ?? 0, s.steady.ward);
+      once(`steady:${hero.id}`);
+      ctx.log(`🪑 You sit where the light is good and nobody asks you anything${got > 0 ? ` (+${got} sanity)` : ''}. For ${s.steady.ward} turns the dark weighs a quarter as much.`, 'positive');
+      break;
+    }
+    case 'alms': {
+      const tpl = almsFor({ ...hero, gold: purse })!;
+      const gift = createItemFromTemplate(tpl, `alms_${floor.depth}_${hero.id}`, { identified: true });
+      once('alms');
+      ctx.log(`🤲 "${tpl === 'ration' ? 'Eat' : 'Take a light'}. Pay whoever is next in need of it." You are given ${gift.name}.`, 'positive');
+      addToPack(hero, gift, true);
+      break;
+    }
+    case 'survey':
+    case 'whisper': {
+      once(req.service);
+      if (req.service === 'whisper') {
+        payInMind(hero, s.whisper.sanity);
+        ctx.log(`👁️ It tells you, in your own voice (−${s.whisper.sanity} sanity).`, 'danger');
+        const next = ctx.peekNext?.() ?? null;
+        if (next) for (const k of SCOUT_KINDS) ctx.log(`👁️ ${scoutFact(next, k)}`, 'info');
+      }
+      const n = openSeams(floor);
+      ctx.log(n ? `🗺️ ${n} hidden ${n === 1 ? 'thing is' : 'things are'} marked on this floor.` : '🗺️ Nothing on this floor is hidden.', 'positive');
+      break;
+    }
+  }
+  return { ok: true, value: { paid: q.price } };
 }
 
 /** Do the work. Nothing changes unless it all can; the caller takes `paid` from the purse. */
@@ -194,7 +400,9 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
     ctx.log(`🤝 ${ctx.displayName(ware.item)} is put by for you: ${ware.price}g to pay.`, 'loot');
     return { ok: true, value: { paid: due } };
   }
-  if (m.closed || !MERCHANT_DEFS[m.kind].services.includes(req.service)) return no('This merchant does not do that.');
+  const alms = req.service === 'alms' && m.kind !== 'lampless';
+  if (m.closed || (!alms && !MERCHANT_DEFS[m.kind].services.includes(req.service))) return no('This merchant does not do that.');
+  if (PLAIN_SERVICES.has(req.service)) return performPlain(ctx, floor, purse, req);
   if (req.service === 'scout') {
     const kind = SCOUT_KINDS.find((k) => k === req.enchant);
     if (!kind) return no('Ask about one thing.');
@@ -223,6 +431,7 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
   if (req.price !== t.price) return no('The price has changed.');
   if (purse < t.price) return no(`Not enough gold (need ${t.price}g).`);
   const { item } = t;
+  const choice = String(req.enchant ?? '');
   const name = ctx.displayName(item);
   switch (req.service) {
     case 'temper':
@@ -248,6 +457,49 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
       ctx.log(`🔧 ${name}: ${done.from.name} is worked into ${done.to.name}. ${done.to.text}`, 'positive');
       return { ok: true, value: { paid: t.price } };
     }
+    case 'edge': {
+      const def = EDGE_BY_ID.get(choice);
+      if (!def || def.slot !== item.category) return no('Choose an edge that fits it.');
+      if (!applyEdge(item, choice)) return no('It already carries that.');
+      item.honed = true;
+      ctx.recalc();
+      ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: name, level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
+      ctx.log(`🗡️ The smith sets a ${def.name} edge on ${name}. ${def.text}`, 'positive');
+      return { ok: true, value: { paid: t.price, upgraded: true } };
+    }
+    case 'attune': {
+      if (!runesOf(floor).includes(choice as RuneId)) return no('That rune is not on offer here.');
+      if (item.socketedRune === choice) return no('It already carries that.');
+      item.socketedRune = choice as RuneId;
+      ctx.recalc();
+      ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: name, level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
+      ctx.log(`🔥 ${RUNE_DEFS[choice as RuneId].name} is cut into ${name}.`, 'positive');
+      return { ok: true, value: { paid: t.price } };
+    }
+    case 'transmute':
+    case 'barter': {
+      const raise = req.service === 'barter';
+      const got = exchanged(item, floor, raise);
+      if (!got) return no('There is nothing to give you for that.');
+      // out and in within one step: the pack never holds both, and never neither
+      const at = ctx.hero.inventory.indexOf(item);
+      ctx.hero.inventory.splice(at, 1);
+      for (let i = 0; i < ctx.hero.quickslots.length; i++) if (ctx.hero.quickslots[i] === item.id) ctx.hero.quickslots[i] = null;
+      addToPack(ctx.hero, got, true);
+      if (raise) {
+        (m.done ??= []).push('barter');
+        payInMind(ctx.hero, ECONOMY.services.barter.sanity);
+      }
+      ctx.log(raise ? `⚖️ It takes ${name} from your hands without touching them, and ${ctx.displayName(got)} is there instead (−${ECONOMY.services.barter.sanity} sanity).` : `♻️ ${name} goes under the counter. ${ctx.displayName(got)} comes up.`, 'loot');
+      return { ok: true, value: { paid: t.price } };
+    }
+    case 'unname':
+      item.cursed = false;
+      item.cursedKnown = true;
+      payInMind(ctx.hero, ECONOMY.services.unname.sanity);
+      ctx.recalc();
+      ctx.log(`🌑 It says a word you can't keep hold of, and the curse on ${item.name} is not there any more (−${ECONOMY.services.unname.sanity} sanity).`, 'positive');
+      return { ok: true, value: { paid: 0 } };
     case 'identify':
       item.identified = true;
       item.cursedKnown = true;

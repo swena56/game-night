@@ -22,10 +22,13 @@ import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/
 import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
 import { botTalentScore, openTalents } from '../core/talentPaths';
 import { botRelicPick } from '../core/relics';
-import { botEdgePick } from '../core/loot';
+import { botEdgePick, EDGE_DEFS } from '../core/loot';
+import type { ServiceId } from '../core/economy';
 import { isGlyph } from '../core/merchantServices';
+import { runesOf } from '../core/merchantStock';
 import { isImportantPickup, junkIds, leastUseful } from '../core/inventoryRules';
 import { isLit } from '../core/actions/delve';
+import { sanityOf } from '../core/sanity';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -71,6 +74,12 @@ export interface FloorStat {
   died: boolean;
 }
 
+/**
+ * What a delver puts first at a merchant: a bit of everything, survival, the forge, wares and enchantments (never the
+ * forge), or as little as possible.
+ */
+export type ShopPlan = 'balanced' | 'supplies' | 'forge' | 'wares' | 'hoard';
+
 export interface BotOptions {
   maxDepth?: number;
   /** Round 2 Hearth: run with every unlock ('all') or the base pools (default). The band must hold for both. */
@@ -88,6 +97,8 @@ export interface BotOptions {
   policy?: 'careful' | 'strong' | 'rogue';
   /** Never steps off marked tiles: what the warnings are worth is the gap between this and the ordinary bot. */
   ignoreMarks?: boolean;
+  /** How it spends at a merchant (economy lab). Default 'balanced'. */
+  shopPlan?: ShopPlan;
   /** Ascension level 0–5 (polish plan phase 6: each level should lower the win rate). */
   ascension?: number;
   /** Play this engine (the live solo run) instead of building one from seed/class. */
@@ -560,7 +571,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       continue;
     }
     // 4. safe: grow the hero (polish plan phase 6) — subclass, talents, shop, quests — then gear up, identify, rest
-    if (develop(eng, used)) continue;
+    if (develop(eng, used, opts.shopPlan)) continue;
+    if (steadyMind(eng, use)) continue;
     const str = hero.strength;
     const better = hero.inventory.find(
       (i) =>
@@ -684,12 +696,27 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   };
 }
 
+/** Below this a careful player reaches for something to settle their nerves (the Hollow comes at 40). */
+const UNEASY = 45;
+
+/** Out of a fight and rattled: drink a cordial, or set a candle down when the torch is nearly out. */
+function steadyMind(eng: GameEngine, use: (it: Item) => boolean): boolean {
+  const hero = eng.state.hero;
+  if (sanityOf(hero) >= UNEASY || (hero.sanityWard ?? 0) > 0) return false;
+  const cordial = hero.inventory.find((i) => i.templateId === 'wick_cordial');
+  if (cordial) return use(cordial);
+  const candle = torchFuel(hero) < TORCH_LOW ? hero.inventory.find((i) => i.templateId === 'vigil_candle') : undefined;
+  return Boolean(candle && !eng.getFloor().flares?.some((f) => f.candle && chebyshev(f.x, f.y, hero.x, hero.y) <= 3) && use(candle));
+}
+
 /** supplies the bot tops up first, and how many it wants to carry */
 const SUPPLIES: [string[], number][] = [
   [['potion_healing'], 4],
   [['oil_flask', 'oil_flask_large'], 3],
   [['ration', 'pasty', 'meat_pie', 'honeyed_stew'], 3],
 ];
+/** what each plan adds to those counts */
+const EXTRA_SUPPLIES: Record<ShopPlan, number> = { balanced: 0, supplies: 2, forge: -1, wares: 0, hoard: 0 };
 /** gold a careful delver keeps back for the next merchant's food, oil and healing */
 const RESERVE = 110;
 
@@ -697,8 +724,9 @@ const RESERVE = 110;
  * Trade like a sensible player: sell what is plainly junk, top up supplies, wear anything better on the tables, then
  * put the rest into the forge, strength and enchantments, always keeping a little back.
  */
-function shop(eng: GameEngine, used: Record<string, number>): void {
+function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'balanced'): void {
   const hero = eng.state.hero;
+  const forges = plan === 'balanced' || plan === 'forge' || plan === 'supplies';
   const wears = hero.inventory.filter((i) => (i.category === 'weapon' || i.category === 'armor' || i.category === 'ring') && gearScore(i, hero.strength) <= (hero.equipment[i.category as 'weapon' | 'armor'] ? gearScore(hero.equipment[i.category as 'weapon' | 'armor']!, hero.strength) : -1));
   const surplus = new Set([...junkIds(hero, eng.evalCtx), ...wears.filter((i) => !i.locked && !i.favorite && i.id !== hero.equipment.ring?.id).map((i) => i.id)]);
   for (const id of surplus) if (eng.sellItems([id], false).ok) bump(used, 'sold');
@@ -712,9 +740,23 @@ function shop(eng: GameEngine, used: Record<string, number>): void {
     bump(used, `shop:${templateId}`);
     return true;
   };
+  // what only a merchant can do for the hero themselves: a hand up, wounds, nerves, the lamp
+  const plain = (id: ServiceId, wanted: boolean, keep = 0) => {
+    const o = wanted ? eng.getShopServices().find((x) => x.id === id) : undefined;
+    if (o && o.from !== null && !o.sanity && o.from <= hero.gold - keep && eng.useShopService({ service: id, price: o.from })) bump(used, `service:${id}`);
+  };
+  plain('alms', true);
+  plain('mend', hero.hp < hero.maxHp * 0.55);
+  plain('steady', sanityOf(hero) < 60);
+  plain('refuel', torchFuel(hero) < TORCH_LOW * 1.5);
   for (const [tpls, want] of SUPPLIES) {
     const held = () => hero.inventory.filter((i) => tpls.includes(i.templateId)).reduce((n, i) => n + i.quantity, 0);
-    while (held() < want && buy((t) => tpls.includes(t), 0));
+    while (held() < want + EXTRA_SUPPLIES[plan] && buy((t) => tpls.includes(t), 0));
+  }
+  if (plan === 'hoard') return;
+  if (plan === 'supplies') {
+    const has = (t: string) => hero.inventory.some((i) => i.templateId === t);
+    for (const t of ['wick_cordial', 'vigil_candle', 'potion_shielding']) if (!has(t)) buy((x) => x === t, 0);
   }
   for (let n = 0; n < 24; n++) {
     // something on the tables plainly better than what is worn
@@ -749,7 +791,18 @@ function shop(eng: GameEngine, used: Record<string, number>): void {
         continue;
       }
     }
-    if (temper && temper.price <= hero.gold - RESERVE && eng.useShopService({ service: 'temper', itemId: temper.item.id, price: temper.price })) {
+    // a power for what is worn: an element or an edge, before a third plain level
+    const add = (id: ServiceId, has: (i: Item) => boolean, choose: (i: Item) => string | undefined) => {
+      const t = offers.find((o) => o.id === id)?.targets.find((x) => x.worn && !x.refusal && !has(x.item) && x.price <= hero.gold - RESERVE);
+      const pick = t && choose(t.item);
+      if (!t || !pick || !eng.useShopService({ service: id, itemId: t.item.id, enchant: pick, price: t.price })) return false;
+      bump(used, `service:${id}`);
+      return true;
+    };
+    const edge = () => add('edge', (i) => Boolean(i.honed), (i) => botEdgePick(EDGE_DEFS.filter((e) => e.slot === i.category && !i.edges?.includes(e.id)).map((e) => e.id)));
+    if (add('attune', (i) => Boolean(i.socketedRune), () => runesOf(eng.getFloor())[0])) continue;
+    if ((!forges || (temper && temper.price > 260) || !temper) && edge()) continue;
+    if (forges && temper && temper.price <= hero.gold - RESERVE && eng.useShopService({ service: 'temper', itemId: temper.item.id, price: temper.price })) {
       bump(used, 'service:temper');
       const offer = hero.edgeOffer;
       if (offer) eng.chooseEdge(offer.itemId, botEdgePick(offer.options) ?? offer.options[0]);
@@ -771,7 +824,7 @@ function shop(eng: GameEngine, used: Record<string, number>): void {
  * (taking the level-up draft when offered), buy healing and upgrades in shops, and take quests. Returns true when it
  * used the step (so the caller re-plans); free actions return false and fall through.
  */
-function develop(eng: GameEngine, used: Record<string, number>): boolean {
+function develop(eng: GameEngine, used: Record<string, number>, plan?: ShopPlan): boolean {
   const hero = eng.state.hero;
   if (hero.subclass === 'none' && hero.level >= 3) {
     const def = HERO_CLASS_DEFS[hero.heroClass];
@@ -786,9 +839,15 @@ function develop(eng: GameEngine, used: Record<string, number>): boolean {
     if (!ids.length || !eng.spendTalentPoint(ids[0])) break;
     bump(used, `talent:${ids[0].replace(/^[a-z]+_(?=arms|iron|hearty)/, '')}`);
   }
+  // the Lampless deals with nobody who holds a torch high: turn it down while it is worth it, then up again
+  const m = eng.getFloor().merchant;
+  const at = getTile(eng.getFloor(), hero.x, hero.y);
+  const shy = m?.kind === 'lampless' && plan === 'wares' && eng.getFloor().rooms[at?.roomId ?? -1]?.kind === 'shop' && !eng.getVisibleEnemies().some((e) => !e.isAlly && e.hp > 0);
+  if (shy && !eng.isInShop() && !m.done?.includes('bot') && eng.setTorchStance('low')) (m.done ??= []).push('bot');
   if (eng.isInShop()) {
     const before = eng.state.turn;
-    shop(eng, used);
+    shop(eng, used, plan);
+    if (shy) eng.setTorchStance('bright');
     if (eng.state.turn !== before) return true;
   }
   if (eng.isNearQuestNpc() && eng.interactQuestNpc('armor')) {

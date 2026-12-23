@@ -1,3 +1,4 @@
+import { MERCHANT_DEFS, type MerchantKind } from '../core/economy';
 import * as THREE from 'three';
 import { BevelBox, chainLinks, lathe, limb, part, robe, sharedMat, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { applyRimLight, finishModel, makeShadow, mergeStaticParts } from './models';
@@ -569,15 +570,96 @@ export function createWoundedExplorerFigure(): THREE.Group {
 // ---------------------------------------------------------------------------------------------------------------
 // Shop dressing (botwatch review 2026-12-09: the shop was wares lying on bare floor with no one selling them)
 
+interface MerchantLook {
+  coat: number; sleeve: number; apron: number; beard: number; hat: number; band: number; feather: number; ledger: number;
+  bearded: boolean;
+  head: 'hat' | 'cap' | 'hood' | 'circlet' | 'turban' | 'bald';
+  tool: 'ledger' | 'hammer' | 'flask' | 'orb' | 'idol' | 'staff' | 'scroll' | 'none';
+  lamp: number; glow: number;
+}
+
+/** One body, eight trades: what each wears, holds and lights their stall with. */
+const MERCHANT_LOOKS: Record<MerchantKind, MerchantLook> = {
+  quartermaster: { coat: 0x5a3d2a, sleeve: 0x7a5634, apron: 0x8a6a44, beard: 0x8a8478, hat: 0x3a2a1e, band: 0x8a2a1e, feather: 0xc8402a, ledger: 0x5b1f1a, bearded: true, head: 'hat', tool: 'ledger', lamp: 0xffc46b, glow: 1.8 },
+  armorer: { coat: 0x3b3330, sleeve: 0x8d6a52, apron: 0x2b211b, beard: 0x3a2418, hat: 0x2a2422, band: 0xd9773f, feather: 0xd9773f, ledger: 0x4a4a50, bearded: true, head: 'bald', tool: 'hammer', lamp: 0xff8a3c, glow: 2.1 },
+  alchemist: { coat: 0x2f4a3a, sleeve: 0x3f6350, apron: 0xb9b48e, beard: 0xd8d4c4, hat: 0x26382d, band: 0x6fae7c, feather: 0x6fae7c, ledger: 0x2f4a3a, bearded: false, head: 'cap', tool: 'flask', lamp: 0x9df0a8, glow: 1.6 },
+  arcanist: { coat: 0x3a2f5c, sleeve: 0x51437c, apron: 0x2a2244, beard: 0xcfcbe0, hat: 0x2a2244, band: 0xd4b06a, feather: 0x8f7fd6, ledger: 0x3a2f5c, bearded: true, head: 'circlet', tool: 'orb', lamp: 0xb9a6ff, glow: 1.9 },
+  curio: { coat: 0x6e2f33, sleeve: 0x8c4240, apron: 0xb0873e, beard: 0x2a1e16, hat: 0xc9a24e, band: 0x3f7f86, feather: 0x3f7f86, ledger: 0x6e2f33, bearded: true, head: 'turban', tool: 'idol', lamp: 0xffd27a, glow: 1.8 },
+  peddler: { coat: 0x6b5f45, sleeve: 0x7d7052, apron: 0x54603f, beard: 0xa39a86, hat: 0x4c4a35, band: 0x54603f, feather: 0x9aa85e, ledger: 0x54603f, bearded: true, head: 'hood', tool: 'staff', lamp: 0xffc46b, glow: 1.6 },
+  archivist: { coat: 0x33475a, sleeve: 0x466078, apron: 0x2a3742, beard: 0xe2ddd0, hat: 0x2a3742, band: 0xc9b88a, feather: 0xe8dcc0, ledger: 0x33475a, bearded: false, head: 'cap', tool: 'scroll', lamp: 0xffe2ae, glow: 2 },
+  lampless: { coat: 0x17151f, sleeve: 0x1f1c2a, apron: 0x100f16, beard: 0x17151f, hat: 0x121019, band: 0x2c2840, feather: 0x2c2840, ledger: 0x100f16, bearded: false, head: 'hood', tool: 'none', lamp: 0x6f6ab0, glow: 0.5 },
+};
+
+function merchantHeadgear(b: THREE.Object3D, look: MerchantLook, kind: MerchantKind, hy: number): void {
+  const cloth = m(`merchant_hat_${kind}`, look.hat, 0.85);
+  const band = m(`merchant_band_${kind}`, look.band, 0.5);
+  switch (look.head) {
+    case 'cap':
+      b.add(part(new SmoothCylinder(0.075, 0.1, 0.07, 18), cloth, [0, hy + 0.085, -0.005]));
+      b.add(part(new SmoothTorus(0.098, 0.01, 6, 22), band, [0, hy + 0.055, 0], [Math.PI / 2, 0, 0]));
+      break;
+    case 'hood':
+      b.add(part(new SmoothSphere(0.125, 16, 12), cloth, [0, hy + 0.03, -0.035], undefined, [1, 1.12, 0.95]));
+      b.add(part(new SmoothTorus(0.1, 0.018, 8, 22), cloth, [0, hy + 0.01, 0.045]));
+      break;
+    case 'circlet':
+      b.add(part(new SmoothTorus(0.095, 0.009, 6, 24), m('merchant_circlet', look.band, 0.3, 0.85), [0, hy + 0.05, 0], [Math.PI / 2, 0, 0]));
+      b.add(part(new SmoothSphere(0.017, 10, 8), glowMat('merchant_circlet_gem', look.lamp, 1.2), [0, hy + 0.055, 0.095]));
+      break;
+    case 'turban':
+      for (const [y, r] of [[0.06, 0.092], [0.09, 0.08], [0.115, 0.055]]) b.add(part(new SmoothTorus(r, 0.028, 8, 24), cloth, [0, hy + y, 0], [Math.PI / 2 + 0.12, 0, 0]));
+      b.add(part(new SmoothSphere(0.02, 10, 8), band, [0, hy + 0.09, 0.105]));
+      break;
+    default:
+      // a smith's bare head and the band that keeps the sweat out of their eyes
+      b.add(part(new SmoothTorus(0.093, 0.013, 6, 22), band, [0, hy + 0.045, 0], [Math.PI / 2, 0, 0]));
+  }
+}
+
+function merchantTool(b: THREE.Object3D, tool: MerchantLook['tool'], x: number, y: number, z: number): void {
+  const wood = m('merchant_wood', 0x5a4028, 0.85);
+  const steel = m('merchant_steel', 0x8b8f98, 0.35, 0.8);
+  const gold = m('merchant_gold', 0xd4a63c, 0.3, 0.85);
+  switch (tool) {
+    case 'hammer':
+      b.add(limb(wood, [x, y - 0.06, z], [x, y + 0.14, z + 0.03], 0.011));
+      b.add(part(new BevelBox(0.11, 0.055, 0.055), steel, [x, y + 0.15, z + 0.03], [0.15, 0.3, 0]));
+      break;
+    case 'flask':
+      b.add(part(new SmoothSphere(0.045, 14, 10), glowMat('merchant_flask', 0x7fe08c, 0.7), [x, y + 0.02, z + 0.03]));
+      b.add(part(new SmoothCylinder(0.014, 0.018, 0.05, 10), m('merchant_glass', 0xcfe8dc, 0.2), [x, y + 0.075, z + 0.03]));
+      b.add(part(new SmoothCylinder(0.017, 0.017, 0.018, 8), wood, [x, y + 0.105, z + 0.03]));
+      break;
+    case 'orb':
+      b.add(part(new SmoothTorus(0.04, 0.007, 6, 20), gold, [x, y + 0.015, z + 0.03], [Math.PI / 2, 0, 0]));
+      b.add(part(new SmoothSphere(0.042, 16, 12), glowMat('merchant_orb', 0xa08cff, 1.1), [x, y + 0.05, z + 0.03]));
+      break;
+    case 'idol':
+      b.add(part(new BevelBox(0.05, 0.02, 0.05), wood, [x, y + 0.01, z + 0.03]));
+      b.add(part(new SmoothCylinder(0.014, 0.028, 0.08, 10), gold, [x, y + 0.055, z + 0.03]));
+      b.add(part(new SmoothSphere(0.02, 10, 8), gold, [x, y + 0.11, z + 0.03]));
+      break;
+    case 'staff':
+      b.add(limb(wood, [x, 0.02, z + 0.02], [x, y + 0.3, z + 0.02], 0.012));
+      b.add(part(new SmoothSphere(0.05, 12, 10), m('merchant_bundle', 0x8a6a44, 0.9), [x, y + 0.26, z - 0.03], undefined, [1.1, 0.85, 1]));
+      break;
+    case 'scroll':
+      b.add(part(new BevelBox(0.12, 0.004, 0.13), m('merchant_page', 0xe8dcc0, 0.9), [x + 0.04, y + 0.03, z + 0.03], [0.5, 0, 0.05]));
+      for (const dz of [-0.065, 0.065]) b.add(part(new SmoothCylinder(0.011, 0.011, 0.15, 8), wood, [x + 0.04, y + 0.033 - dz * 0.48, z + 0.03 + dz * 0.88], [0, 0, Math.PI / 2]));
+      break;
+  }
+}
+
 /** The dungeon merchant: a stout figure in a leather apron and wide hat, a ledger in one hand and a lantern in the other. */
-export function createMerchantFigure(): THREE.Group {
-  const coat = m('merchant_coat', 0x5a3d2a, 0.82);
+export function createMerchantFigure(kind: MerchantKind = 'quartermaster'): THREE.Group {
+  const look = MERCHANT_LOOKS[kind] ?? MERCHANT_LOOKS.quartermaster;
+  const coat = m(`merchant_coat_${kind}`, look.coat, 0.82);
   const skin = m('merchant_skin', 0xc49a7a, 0.75);
-  const fig = figure({ coat, skin, h: 0.6, w: 0.17, hem: 0.24, folds: 7, sleeve: m('merchant_sleeve', 0x7a5634, 0.85) });
+  const fig = figure({ coat, skin, h: 0.6, w: 0.17, hem: 0.24, folds: 7, sleeve: m(`merchant_sleeve_${kind}`, look.sleeve, 0.85) });
   const b = fig.body;
   const hy = fig.headY;
   // leather apron with a coin pocket, a belt and a fat purse
-  const apron = m('merchant_apron', 0x8a6a44, 0.7);
+  const apron = m(`merchant_apron_${kind}`, look.apron, 0.7);
   b.add(part(new BevelBox(0.2, 0.34, 0.02), apron, [0, 0.3, 0.2], [0.18, 0, 0]));
   b.add(part(new BevelBox(0.1, 0.06, 0.02), m('merchant_pocket', 0x6b4f30, 0.75), [0, 0.24, 0.225], [0.18, 0, 0]));
   b.add(part(new SmoothTorus(0.19, 0.018, 6, 26), m('merchant_belt', 0x2e2018, 0.6), [0, 0.44, 0], [Math.PI / 2, 0, 0], [1, 0.82, 1]));
@@ -585,28 +667,32 @@ export function createMerchantFigure(): THREE.Group {
   b.add(part(new SmoothSphere(0.016, 8, 6), gold, [0, 0.44, 0.17]));
   b.add(part(new SmoothSphere(0.055, 12, 10), m('merchant_purse', 0x4a3622, 0.85), [0.18, 0.36, 0.04], undefined, [1, 1.25, 0.85]));
   // bushy beard, nose and dark eyes
-  const beard = m('merchant_beard', 0x8a8478, 0.95);
-  b.add(part(new SmoothSphere(0.07, 12, 10), beard, [0, hy - 0.06, 0.05], undefined, [1.1, 1.05, 0.8]));
+  const beard = m(`merchant_beard_${kind}`, look.beard, 0.95);
+  if (look.bearded) b.add(part(new SmoothSphere(0.07, 12, 10), beard, [0, hy - 0.06, 0.05], undefined, [1.1, 1.05, 0.8]));
   b.add(part(new SmoothSphere(0.022, 8, 6), skin, [0, hy, 0.09]));
   eyes(b, hy + 0.025, 0.08, m('merchant_eye', 0x1a1410, 0.4), 0.032, 0.01);
-  // wide-brimmed hat with a red feather
-  const hat = m('merchant_hat', 0x3a2a1e, 0.8);
-  b.add(part(new SmoothCylinder(0.17, 0.17, 0.014, 24), hat, [0, hy + 0.07, 0]));
-  b.add(part(new SmoothCylinder(0.08, 0.095, 0.09, 20), hat, [0, hy + 0.12, 0]));
-  b.add(part(new SmoothCylinder(0.097, 0.097, 0.02, 20), m('merchant_band', 0x8a2a1e, 0.6), [0, hy + 0.09, 0]));
-  b.add(limb(m('merchant_feather', 0xc8402a, 0.7), [-0.08, hy + 0.1, -0.02], [-0.16, hy + 0.26, -0.1], 0.016, 0.004, 6));
-  // ledger held open in the left hand
+  if (look.head === 'hat') {
+    // wide-brimmed hat with a red feather
+    const hat = m(`merchant_hat_${kind}`, look.hat, 0.8);
+    b.add(part(new SmoothCylinder(0.17, 0.17, 0.014, 24), hat, [0, hy + 0.07, 0]));
+    b.add(part(new SmoothCylinder(0.08, 0.095, 0.09, 20), hat, [0, hy + 0.12, 0]));
+    b.add(part(new SmoothCylinder(0.097, 0.097, 0.02, 20), m(`merchant_band_${kind}`, look.band, 0.6), [0, hy + 0.09, 0]));
+    b.add(limb(m(`merchant_feather_${kind}`, look.feather, 0.7), [-0.08, hy + 0.1, -0.02], [-0.16, hy + 0.26, -0.1], 0.016, 0.004, 6));
+  } else merchantHeadgear(b, look, kind, hy);
   const [lx, ly, lz] = fig.handL;
-  b.add(part(new BevelBox(0.12, 0.016, 0.09), m('merchant_ledger', 0x5b1f1a, 0.7), [lx + 0.04, ly + 0.03, lz + 0.03], [0.5, 0, 0.1]));
-  b.add(part(new BevelBox(0.11, 0.008, 0.08), m('merchant_page', 0xe8dcc0, 0.9), [lx + 0.04, ly + 0.042, lz + 0.03], [0.5, 0, 0.1]));
+  if (look.tool === 'ledger') {
+    // ledger held open in the left hand
+    b.add(part(new BevelBox(0.12, 0.016, 0.09), m(`merchant_ledger_${kind}`, look.ledger, 0.7), [lx + 0.04, ly + 0.03, lz + 0.03], [0.5, 0, 0.1]));
+    b.add(part(new BevelBox(0.11, 0.008, 0.08), m('merchant_page', 0xe8dcc0, 0.9), [lx + 0.04, ly + 0.042, lz + 0.03], [0.5, 0, 0.1]));
+  } else merchantTool(b, look.tool, lx, ly, lz);
   // a small lantern hanging from the right hand
   const [rx, ry, rz] = fig.handR;
   const brass = m('merchant_brass', 0xa07a3a, 0.4, 0.7);
   b.add(limb(brass, [rx, ry, rz], [rx, ry - 0.08, rz], 0.004));
   b.add(part(new SmoothCylinder(0.035, 0.04, 0.012, 10), brass, [rx, ry - 0.08, rz]));
   b.add(part(new SmoothCylinder(0.04, 0.04, 0.012, 10), brass, [rx, ry - 0.17, rz]));
-  const flame = part(new SmoothCylinder(0.03, 0.034, 0.075, 10), glowMat('merchant_lamp', 0xffc46b, 1.8), [rx, ry - 0.125, rz]);
-  const root = finish('Dungeon Merchant', fig, [flame], 0.7);
+  const flame = part(new SmoothCylinder(0.03, 0.034, 0.075, 10), glowMat(`merchant_lamp_${kind}`, look.lamp, look.glow), [rx, ry - 0.125, rz]);
+  const root = finish(MERCHANT_DEFS[kind]?.name ?? 'Dungeon Merchant', fig, [flame], 0.7);
   fig.body.add(flame);
   setGlow(root, flame);
   return root;

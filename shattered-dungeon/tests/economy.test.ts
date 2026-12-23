@@ -7,6 +7,7 @@ import { askingPrice, bossGold, ECONOMY, goldScore, greedPrice, MERCHANT_DEFS, s
 import { GameEngine } from '../src/core/engine';
 import { bulkProtection } from '../src/core/inventoryRules';
 import { applyRarity, RARITIES } from '../src/core/itemRarity';
+import { SERVICE_META } from '../src/core/merchantServices';
 import { floorPriceMult, markUpShop, merchantOf, merchantPlan, openShop, restockShop } from '../src/core/merchantStock';
 import { SeededRNG } from '../src/core/rng';
 import type { DungeonFloor, Item } from '../src/core/types';
@@ -99,7 +100,8 @@ describe('merchants', () => {
         const room = f.rooms.find((r) => r.kind === 'shop')!;
         f.shopItems = [];
         openShop(f, room, 99 + depth, kind, kind === 'peddler');
-        expect(f.shopItems.some((s) => s.staple)).toBe(true);
+        // the Lampless sells what was given up, not bread; everyone else keeps you alive
+        expect(f.shopItems.some((s) => s.staple)).toBe(kind !== 'lampless');
         for (const s of f.shopItems) {
           expect(s.price).toBeGreaterThanOrEqual(10);
           expect(s.item.cursed && !s.item.cursedKnown).toBeFalsy();
@@ -111,7 +113,7 @@ describe('merchants', () => {
   });
 
   it('merchants differ in trade and no one does everything', () => {
-    for (const kind of KINDS) expect(MERCHANT_DEFS[kind].services.length).toBeLessThan(6);
+    for (const kind of KINDS) expect(MERCHANT_DEFS[kind].services.length / Object.keys(SERVICE_META).length).toBeLessThan(0.35);
     expect(new Set(KINDS.map((k) => MERCHANT_DEFS[k].services.join())).size).toBeGreaterThan(3);
     expect(MERCHANT_DEFS.armorer.services).not.toContain('enchant');
     expect(MERCHANT_DEFS.peddler.services).not.toContain('temper');

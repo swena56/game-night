@@ -4,10 +4,12 @@
  * or high-tier gear.
  */
 import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
-import { addToPack } from './inventoryRules';
+import type { MerchantKind } from './economy';
+import { addToPack, freeSlots } from './inventoryRules';
 import { applyRarity, rollLoot } from './itemRarity';
-import type { SeededRNG } from './rng';
-import type { Hero, Item } from './types';
+import { hashSeed, SeededRNG } from './rng';
+import { merchantOf, tradesWith } from './merchantStock';
+import type { DungeonFloor, Hero, Item } from './types';
 
 export type GambleTier = 'curio' | 'gilded' | 'mythic_coffer';
 
@@ -42,6 +44,28 @@ export const GAMBLE_TIERS: Record<GambleTier, GambleTierDef> = {
     description: '800g — Epic/Legendary gear or a 45% chance at a Mythic Awakening Spark.',
   },
 };
+
+/** Who keeps sealed boxes under the counter. */
+export const BOX_SELLERS: ReadonlySet<MerchantKind> = new Set(['curio', 'peddler']);
+
+/** Why this box can't be opened here, or null. One of each to a merchant, so a full purse can't roll until it wins. */
+export function gambleRefusal(hero: Hero, floor: DungeonFloor, tier: GambleTier): string | null {
+  if (!Object.hasOwn(GAMBLE_TIERS, tier)) return 'No such box.';
+  const m = merchantOf(floor);
+  if (!BOX_SELLERS.has(m.kind) || !tradesWith(floor, hero)) return 'Nobody here sells sealed boxes.';
+  if (m.wagers?.includes(tier)) return 'You have opened that one.';
+  if (hero.gold < GAMBLE_TIERS[tier].cost) return `Need ${GAMBLE_TIERS[tier].cost - hero.gold}g more`;
+  return freeSlots(hero) < 1 ? 'Your backpack is full.' : null;
+}
+
+/** Open a merchant's box. What is in it was settled when the floor was made, so a reload can't change it. */
+export function openBox(hero: Hero, floor: DungeonFloor, tier: GambleTier, allocId: () => string): ReturnType<typeof gambleMysteryChest> {
+  const reason = gambleRefusal(hero, floor, tier);
+  if (reason) return { ok: false, reason };
+  const res = gambleMysteryChest(hero, tier, new SeededRNG(hashSeed(`${floor.seed}|merchant|box|${tier}`)), allocId, floor.depth, floor.seed);
+  if (res.ok) (merchantOf(floor).wagers ??= []).push(tier);
+  return res;
+}
 
 export interface GambleOutcome {
   tier: GambleTier;

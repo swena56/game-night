@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { cleanUnlockList } from '../src/core/hearth';
+import { SERVICE_META } from '../src/core/merchantServices';
 import { BOON_DEFS } from '../src/core/boons';
 import { RELIC_BY_ID } from '../src/core/relics';
 import { ENCOUNTER_DEFS } from '../src/core/encounters';
@@ -125,7 +126,7 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   }
   if (c.type === 'item_mark' && ((c.mark !== 'junk' && c.mark !== 'locked' && c.mark !== 'favorite') || typeof c.on !== 'boolean')) return false;
   // economy overhaul: a service needs a known name and the price the player agreed to
-  if (c.type === 'shop_service' && (!['temper', 'enchant', 'identify', 'uncurse', 'restock', 'hold', 'scout', 'bargain'].includes(String(c.service)) || !Number.isSafeInteger(c.price) || (c.price as number) < 0)) return false;
+  if (c.type === 'shop_service' && (!Object.hasOwn(SERVICE_META, String(c.service)) || !Number.isSafeInteger(c.price) || (c.price as number) < 0)) return false;
   if (c.type === 'use_shrine' && c.grand !== undefined && typeof c.grand !== 'boolean') return false;
   if (c.type === 'swap_ground' && c.mode !== undefined && c.mode !== 'drop' && c.mode !== 'salvage') return false;
   if (c.type === 'auto_salvage' && (!c.rules || typeof c.rules !== 'object')) return false;

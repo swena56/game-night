@@ -268,6 +268,10 @@ export interface Item {
   awakened?: number;
   /** #52: Elemental rune socketed into weapon or armor. */
   socketedRune?: RuneId;
+  /** a smith has set an edge of the player's choosing (one a piece) */
+  honed?: boolean;
+  /** came out of a dealer's exchange, and can't go into another */
+  transmuted?: boolean;
   /** Player marks (inventoryRules.ts): junk is offered for bulk sale; locked and favourite items are protected. */
   junk?: boolean;
   locked?: boolean;
@@ -579,6 +583,14 @@ export interface MerchantState {
   slots: { x: number; y: number }[];
   restocks: number;
   tempers: number;
+  /** elemental runes this merchant can cut */
+  runes?: RuneId[];
+  /** one-time services already given: the service, or service:hero for the ones each hero may have once */
+  done?: string[];
+  /** curio boxes already opened here */
+  wagers?: string[];
+  /** the Lampless has been noticed by a hero whose torch was too bright for it */
+  shied?: boolean;
   /** enchantments and glyphs on offer */
   enchants: string[];
   /** ascension price multiplier */

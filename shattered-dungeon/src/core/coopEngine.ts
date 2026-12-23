@@ -14,7 +14,7 @@ import { endingFor, settleEndingFloor } from './endings';
 import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
 import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
-import { merchantIntro, merchantOf } from './merchantStock';
+import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
 import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot } from './itemRarity';
 import type { EvalContext } from './itemEval';
@@ -594,7 +594,7 @@ export class CoopEngine {
     const floor = this.getFloor();
     const cell = getTile(floor, hero.x, hero.y);
     if (!cell || cell.roomId < 0) return false;
-    return floor.rooms[cell.roomId]?.kind === 'shop' && !floor.merchant?.closed;
+    return floor.rooms[cell.roomId]?.kind === 'shop' && tradesWith(floor, hero);
   }
 
   private traded(hero: CoopHero, kind: 'buy' | 'sell' | 'service', gold: number): void {
@@ -609,8 +609,11 @@ export class CoopEngine {
 
   /** The first of the party into a merchant's room is greeted, once. */
   private meetMerchant(hero: CoopHero): void {
-    if (!this.heroInShop(hero)) return;
     const floor = this.getFloor();
+    if (!this.heroInShop(hero)) {
+      shyMerchant(floor, hero, (t, tone) => this.addLog(t, tone));
+      return;
+    }
     const m = merchantOf(floor);
     if (m.met) return;
     m.met = true;
@@ -4569,6 +4572,8 @@ export class CoopEngine {
 
   private damageEnemy(enemy: Enemy, amount: number, attacker: CoopHero, isMelee: boolean): void {
     const floor = this.getFloor();
+    // already slain and cleared away: it must not die (and pay) twice
+    if (enemy.hp <= 0 && !floor.enemies.includes(enemy)) return;
     // Multi-stage bosses (dungeon runs only): nothing passes a ward, and one blow can't skip the rest of a stage
     if (!this.state.match && amount > 0) {
       amount = bossDamage(floor, enemy, amount);

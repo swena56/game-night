@@ -9,12 +9,13 @@ import { ECONOMY, MERCHANT_DEFS, type ServiceId } from '../core/economy';
 import type { GameEngine } from '../core/engine';
 import { bulkProtection, leastUseful, sellRefusal, slotsUsed, unitSalePrice } from '../core/inventoryRules';
 import type { StatDelta } from '../core/itemEval';
-import { hasRarity, RARITY_DEFS, retuneRefusal, retuneTarget } from '../core/itemRarity';
+import { hasRarity, itemRarity, RARITY_DEFS, rarityRank, retuneRefusal, retuneTarget } from '../core/itemRarity';
 import { buyRefusal } from '../core/merchant';
 import { DUST_REROLL_COST, SCRAP_REINFORCE_CAP, SCRAP_REINFORCE_COST } from '../core/crafting';
-import { GAMBLE_TIERS, type GambleTier } from '../core/gambling';
-import { ENCHANT_TEXT, holdDeposit, isGlyph, SCOUT_KINDS, SERVICE_META, type ServiceTarget } from '../core/merchantServices';
+import { BOX_SELLERS, GAMBLE_TIERS, gambleRefusal, type GambleTier } from '../core/gambling';
+import { carriesChoice, holdDeposit, PLAIN_SERVICES, SCOUT_KINDS, SERVICE_META, serviceChoices, type ServiceTarget } from '../core/merchantServices';
 import { merchantOf } from '../core/merchantStock';
+import { sanityOf } from '../core/sanity';
 import type { Item, ShopItem } from '../core/types';
 import { moveFocus } from './focusNav';
 import { GoldCount } from './GoldCount';
@@ -23,6 +24,41 @@ import { AffixList, ComparisonTable, rarityOf, rarityStyle, RarityTag, VerdictTa
 import { UiIcon } from './UiIcon';
 
 type Tab = 'wares' | 'services' | 'sell' | 'buyback';
+
+/** What a list can be narrowed to. A chip is only shown when it would show something. */
+const KINDS = {
+  all: { label: 'All', has: () => true },
+  gear: { label: 'Gear', has: (i: Item) => i.category === 'weapon' || i.category === 'armor' || i.category === 'ring' },
+  magic: { label: 'Magic', has: (i: Item) => i.category === 'wand' || i.category === 'scroll' || i.category === 'potion' },
+  other: { label: 'Supplies', has: (i: Item) => !['weapon', 'armor', 'ring', 'wand', 'scroll', 'potion'].includes(i.category) },
+} as const;
+type Kind = keyof typeof KINDS;
+
+/** Coin enough to stop and ask about, and a finer piece than anyone sells by accident. */
+const ASK_FROM = 300;
+const FINE_RANK = 2;
+
+interface Confirm {
+  title: string;
+  /** what goes and what comes, one line each */
+  lines: string[];
+  yes: string;
+  go: () => void;
+}
+
+const Chips: React.FC<{ items: Item[]; value: Kind; onPick: (k: Kind) => void; label: string }> = ({ items, value, onPick, label }) => {
+  const shown = (Object.keys(KINDS) as Kind[]).filter((k) => k === 'all' || items.some(KINDS[k].has));
+  if (shown.length < 3) return null;
+  return (
+    <div className="spd-mk-chips" role="group" aria-label={label}>
+      {shown.map((k) => (
+        <button key={k} className={`spd-chip-btn ${value === k ? 'active' : ''}`} aria-pressed={value === k} onClick={() => onPick(k)}>
+          {KINDS[k].label} {items.filter(KINDS[k].has).length}
+        </button>
+      ))}
+    </div>
+  );
+};
 
 interface Props {
   engine: GameEngine;
@@ -53,6 +89,10 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
   const [service, setService] = useState<ServiceId | null>(null);
   const [enchant, setEnchant] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; tone: 'good' | 'bad'; undo?: string[] } | null>(null);
+  const [wareKind, setWareKind] = useState<Kind>('all');
+  const [sellKind, setSellKind] = useState<Kind>('all');
+  const [find, setFind] = useState('');
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   // what the last tap will say once the purse really moves (co-op answers a moment later)
   const pending = useRef<{ text: string; undo?: string[]; gold: number } | null>(null);
 
@@ -66,6 +106,10 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
   const buyback = [...(floor.buyback ?? [])].reverse();
   const offers = engine.getShopServices();
   const haggled = floor.shopHaggled ?? 'none';
+  const mind = sanityOf(hero);
+  const free = engine.packCapacity() - slotsUsed(hero.inventory);
+  /** Ask first when the deal is large or can't be taken back; otherwise go ahead. */
+  const ask = (needed: boolean, c: Confirm) => (needed ? setConfirm(c) : c.go());
 
   useEffect(() => {
     const p = pending.current;
@@ -104,11 +148,17 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
   const buy = (si: ShopItem, tradeIn?: Item) => {
     const index = floor.shopItems.indexOf(si);
     const id = si.item.id;
-    act(
-      { type: 'buy_shop', index, itemId: id, ...(tradeIn ? { tradeInId: tradeIn.id } : {}) },
-      () => engine.buyShopItem(index, id, tradeIn?.id),
-      `Bought ${name(si.item)} for ${si.price}g${tradeIn ? `, trading in ${name(tradeIn)}` : ''}.`
-    );
+    const credit = tradeIn ? unitSalePrice(tradeIn, m.kind) * Math.max(1, tradeIn.quantity) : 0;
+    ask(si.price >= ASK_FROM || Boolean(tradeIn && hasRarity(tradeIn) && rarityRank(itemRarity(tradeIn)) >= FINE_RANK), {
+      title: `Buy ${name(si.item)}?`,
+      lines: [`You pay ${si.price}g${credit ? `, less ${credit}g for ${name(tradeIn!)}` : ''}.`, `Your purse: ${gold}g → ${gold - si.price + credit}g.`, ...(si.item.cursed ? ['It is cursed: once worn, it stays on until the curse is lifted.'] : [])],
+      yes: `Buy · ${si.price - credit}g`,
+      go: () => act(
+        { type: 'buy_shop', index, itemId: id, ...(tradeIn ? { tradeInId: tradeIn.id } : {}) },
+        () => engine.buyShopItem(index, id, tradeIn?.id),
+        `Bought ${name(si.item)} for ${si.price}g${tradeIn ? `, trading in ${name(tradeIn)}` : ''}.`
+      ),
+    });
   };
   const wareRow = (si: ShopItem) => {
     const it = si.item;
@@ -173,9 +223,12 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
       </li>
     );
   };
-  const show = floor.shopItems.filter((s) => s.showpiece);
-  const goods = floor.shopItems.filter((s) => !s.showpiece && !s.staple);
-  const staples = floor.shopItems.filter((s) => s.staple);
+  // a filter left on when its last ware sold must not leave an empty screen
+  const wareFilter = floor.shopItems.some((s) => KINDS[wareKind].has(s.item)) ? KINDS[wareKind].has : KINDS.all.has;
+  const tables = floor.shopItems.filter((s) => wareFilter(s.item));
+  const show = tables.filter((s) => s.showpiece);
+  const goods = tables.filter((s) => !s.showpiece && !s.staple);
+  const staples = tables.filter((s) => s.staple);
 
   // ---- selling
   const rows = hero.inventory.map((it) => {
@@ -185,15 +238,41 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     const unit = unitSalePrice(it, m.kind);
     return { it, refusal, guard, ev, unit, price: unit * Math.max(1, it.quantity), extra: def.trade.includes(it.category), junk: Boolean(it.junk) || ev.verdict === 'junk' };
   });
+  const mark = (it: Item, what: 'locked' | 'favorite' | 'junk', on: boolean) => {
+    if (onCoopCommand) onCoopCommand({ type: 'item_mark', itemId: it.id, mark: what, on });
+    else engine.setItemMark(it.id, what, on);
+    onRefresh();
+  };
   // junk first, then gear by value, consumables last: the rows you came to sell are at the top
   const rowRank = (r: (typeof rows)[number]) => (r.junk && !r.guard ? 0 : hasRarity(r.it) ? (r.guard ? 2 : 1) : 3);
   rows.sort((a, b) => rowRank(a) - rowRank(b) || b.price - a.price);
   const junk = rows.filter((r) => r.junk && !r.guard);
+  // plainly weaker than what is worn, with no property that might matter to a build: a suggestion, never a sale
+  const weaker = rows.filter((r) => !r.guard && !r.junk && r.ev.verdict === 'inferior' && !(r.it.affixes?.length || r.it.enchant || r.it.glyph || r.it.edges?.length || r.it.socketedRune));
+  const sellFilter = rows.some((r) => KINDS[sellKind].has(r.it)) ? KINDS[sellKind].has : KINDS.all.has;
+  const sought = find.trim().toLowerCase();
+  const listed = rows.filter((r) => sellFilter(r.it) && (!sought || name(r.it).toLowerCase().includes(sought)));
   const total = (rs: typeof rows) => rs.reduce((s, r) => s + r.price, 0);
   // an item can leave the pack (or be locked) while it is ticked: only what may still be sold counts
   const chosen = rows.filter((r) => picked.has(r.it.id) && !r.guard);
   const sell = (rs: typeof rows, bulk: boolean) => {
     const ids = rs.map((r) => r.it.id);
+    const fine = rs.filter((r) => hasRarity(r.it) && rarityRank(itemRarity(r.it)) >= FINE_RANK && r.ev.verdict !== 'junk');
+    const better = rs.filter((r) => r.ev.verdict === 'upgrade' || r.ev.verdict === 'potential');
+    const loved = rs.filter((r) => r.it.favorite);
+    ask(fine.length + better.length + loved.length > 0, {
+      title: rs.length === 1 ? `Sell ${name(rs[0].it)}?` : `Sell ${rs.length} items?`,
+      lines: [
+        ...(fine.length ? [`${fine.slice(0, 4).map((r) => `${RARITY_DEFS[itemRarity(r.it)].name}: ${name(r.it)}`).join(', ')}${fine.length > 4 ? ` and ${fine.length - 4} more` : ''}.`] : []),
+        ...(better.length ? [`${better.slice(0, 4).map((r) => name(r.it)).join(', ')}${better.length > 4 ? ` and ${better.length - 4} more` : ''} may be better than what you wear.`] : []),
+        ...(loved.length ? ['It is one of your favourites.'] : []),
+        `You get ${total(rs)}g. It stays under Buyback at that price for as long as you are on this floor.`,
+      ],
+      yes: `Sell · +${total(rs)}g`,
+      go: () => sellNow(rs, ids, bulk),
+    });
+  };
+  const sellNow = (rs: typeof rows, ids: string[], bulk: boolean) => {
     setPicked(new Set());
     act({ type: 'sell_items', itemIds: ids, bulk }, () => engine.sellItems(ids, bulk), `Sold ${rs.length === 1 ? name(rs[0].it) : `${rs.length} items`} for ${total(rs)}g.`, ids);
   };
@@ -206,12 +285,28 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
   };
 
   // ---- services
-  const useService = (id: ServiceId, price: number, text: string, target?: ServiceTarget) =>
-    act(
-      { type: 'shop_service', service: id, price, ...(target ? { itemId: target.item.id } : {}), ...(id === 'enchant' && enchant ? { enchant } : {}) },
-      () => engine.useShopService({ service: id, price, itemId: target?.item.id, enchant: id === 'enchant' ? enchant ?? undefined : undefined }),
-      text
-    );
+  const useService = (id: ServiceId, price: number, text: string, target?: ServiceTarget, sanity = target?.sanity ?? 0) => {
+    const picks = serviceChoices(id, floor);
+    const choice = picks.find((c) => c.id === enchant);
+    const gone = id === 'transmute' || id === 'barter';
+    ask(price >= ASK_FROM || sanity > 0 || gone, {
+      title: `${SERVICE_META[id].name}${target ? `: ${name(target.item)}` : ''}?`,
+      lines: [
+        SERVICE_META[id].text,
+        ...(target && !gone ? [serviceNote(id, target)] : []),
+        ...(choice ? [`${choice.name}. ${choice.text}`] : []),
+        ...(price ? [`Your purse: ${gold}g → ${gold - price}g.`] : []),
+        ...(sanity ? [`Your sanity: ${Math.round(mind)} → ${Math.round(mind - sanity)}. No gold.`] : []),
+        ...(gone ? ['There is no buying it back.'] : []),
+      ].filter(Boolean),
+      yes: sanity ? `Agree · −${sanity} sanity` : `Agree · ${price}g`,
+      go: () => act(
+        { type: 'shop_service', service: id, price, ...(target ? { itemId: target.item.id } : {}), ...(choice ? { enchant: choice.id } : {}) },
+        () => engine.useShopService({ service: id, price, itemId: target?.item.id, enchant: choice?.id }),
+        text
+      ),
+    });
+  };
   const serviceNote = (id: ServiceId, t: ServiceTarget): string => {
     const it = t.item;
     if (id === 'temper') return engine.isItemIdentified(it) ? [`+${it.level} → +${it.level + 1}`, ...upgradePreview(engine.state.hero, it)].join(' · ') : 'one level better, whatever it is';
@@ -219,11 +314,18 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
       const now = it.category === 'armor' ? it.glyph : it.enchant;
       return now ? `replaces ${now}` : 'plain';
     }
+    if (id === 'edge') return it.edges?.length ? `${it.edges.length} of ${ECONOMY.services.edge.most} edges` : 'no edge yet';
+    if (id === 'attune') return it.socketedRune ? `replaces the ${it.socketedRune} rune` : 'no rune yet';
+    if (id === 'transmute' || id === 'barter') {
+      const now = itemRarity(it);
+      const next = (['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'] as const)[rarityRank(now) + 1];
+      return id === 'transmute' ? `for another ${RARITY_DEFS[now].name} ${it.category}` : `for ${next === 'epic' ? 'an' : 'a'} ${RARITY_DEFS[next].name} ${it.category}`;
+    }
     if (id === 'rework') {
       const d = retuneTarget(it);
       return d ? `${d.icon} ${d.name}: ${d.text}` : '';
     }
-    return id === 'uncurse' || id === 'bargain' ? 'cursed' : 'unidentified';
+    return id === 'uncurse' || id === 'bargain' || id === 'unname' ? 'cursed' : 'unidentified';
   };
 
   const tabs: [Tab, string][] = [
@@ -234,6 +336,17 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
   ];
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (confirm) {
+      if (e.key !== 'Escape') return;
+      setConfirm(null);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type === 'search') {
+      if (e.key !== 'Escape') e.stopPropagation(); // letters typed here are not the game's keys
+      return;
+    }
     const i = tabs.findIndex(([t]) => t === tab);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') moveFocus(e.currentTarget, e.key === 'ArrowDown' ? 1 : -1);
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -271,7 +384,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             </>
           ) : (
             <span>
-            Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}
+            Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}{free <= 0 ? ' · full' : ''}
             {def.tradeText ? ` · pays extra for ${def.tradeText}` : ''}
             {!onCoopCommand && engine.getMerchantReputation().discountPct > 0
               ? ` · 🤝 Loyalty -${engine.getMerchantReputation().discountPct}%`
@@ -280,8 +393,22 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
           )}
         </div>
 
+        {confirm && (
+          <div className="spd-mk-confirm" role="alertdialog" aria-label={confirm.title}>
+            <div className="spd-mk-confirm-card">
+              <h4>{confirm.title}</h4>
+              {confirm.lines.map((l) => <p key={l}>{l}</p>)}
+              <div className="spd-mk-confirm-row">
+                <button className="spd-btn" onClick={() => setConfirm(null)}>Cancel</button>
+                <button className="spd-btn spd-btn-accent" autoFocus onClick={() => { setConfirm(null); confirm.go(); }}>{confirm.yes}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {tab === 'wares' && (
           <>
+            <Chips items={floor.shopItems.map((s) => s.item)} value={wareKind} onPick={setWareKind} label="Show wares" />
             {floor.shopItems.length === 0 && <p className="spd-hint-line">The tables are bare. {def.services.includes('restock') ? 'Ask for new wares under Services.' : ''}</p>}
             {show.length > 0 && <ul className="spd-mk-list">{show.map(wareRow)}</ul>}
             {goods.length > 0 && <><h4 className="spd-mk-h">On the tables</h4><ul className="spd-mk-list">{goods.map(wareRow)}</ul></>}
@@ -304,12 +431,12 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 {haggled === 'none' && <span className="spd-hint-line">One try. {Math.round(ECONOMY.buy.haggleChance * 100)}%: everything here 20% cheaper. Otherwise 10% dearer.</span>}
               </div>
             )}
-            {!onCoopCommand && (
+            {!onCoopCommand && BOX_SELLERS.has(m.kind) && (
               <section className="spd-mk-service" style={{ marginTop: 12 }}>
                 <header className="spd-mk-service-head">
-                  <span>🎲 <b>Shady Curio Chest</b></span>
+                  <span>🎲 <b>Sealed boxes</b></span>
                 </header>
-                <p className="spd-hint-line">Wager surplus gold for high-tier gear or a Mythic Awakening Spark.</p>
+                <p className="spd-hint-line">Gear you can’t see until it is yours, or a Mythic Awakening Spark. One of each to a customer.</p>
                 <div className="spd-mk-targets" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {(Object.keys(GAMBLE_TIERS) as GambleTier[]).map((tKey) => {
                     const gDef = GAMBLE_TIERS[tKey];
@@ -317,15 +444,20 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                       <button
                         key={tKey}
                         className="spd-btn"
-                        disabled={gold < gDef.cost}
-                        title={gDef.description}
-                        onClick={() => {
-                          const r = engine.gambleCurioChest(tKey);
-                          setNote(r.ok && r.item ? { text: r.isSpark ? `Jackpot! Won ${name(r.item)}!` : `Won ${name(r.item)}.`, tone: 'good' } : { text: r.reason ?? 'Could not wager.', tone: 'bad' });
-                          onRefresh();
-                        }}
+                        disabled={gambleRefusal(hero, floor, tKey) !== null}
+                        title={gambleRefusal(hero, floor, tKey) ?? gDef.description}
+                        onClick={() => ask(true, {
+                          title: `Open the ${gDef.name}?`,
+                          lines: [gDef.description, `Your purse: ${gold}g → ${gold - gDef.cost}g.`, 'What is inside is yours, wanted or not.'],
+                          yes: `Open · ${gDef.cost}g`,
+                          go: () => {
+                            const r = engine.gambleCurioChest(tKey);
+                            setNote(r.ok && r.item ? { text: r.isSpark ? `Jackpot! Won ${name(r.item)}!` : `Won ${name(r.item)}.`, tone: 'good' } : { text: r.reason ?? 'Could not open it.', tone: 'bad' });
+                            onRefresh();
+                          },
+                        })}
                       >
-                        {gDef.name} · {gDef.cost}g
+                        {m.wagers?.includes(tKey) ? `${gDef.name} · opened` : `${gDef.name} · ${gDef.cost}g`}
                       </button>
                     );
                   })}
@@ -342,6 +474,24 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             )}
             {offers.map((o) => {
               const meta = SERVICE_META[o.id];
+              if (PLAIN_SERVICES.has(o.id)) {
+                const price = o.from ?? 0;
+                const why = o.refusal ?? (gold < price ? `Need ${price - gold}g more` : null);
+                return (
+                  <section key={o.id} className="spd-mk-service">
+                    <div className="spd-mk-service-head">
+                      <span aria-hidden="true">{meta.icon}</span>
+                      <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{why ?? meta.text}</span></span>
+                      <button
+                        className={`spd-btn ${why ? '' : 'spd-btn-accent'} ${o.sanity ? 'spd-mk-mind' : ''}`}
+                        disabled={why !== null}
+                        aria-label={`${meta.name}${o.sanity ? ` for ${o.sanity} sanity` : price ? ` for ${price} gold` : ''}`}
+                        onClick={() => useService(o.id, price, `${meta.name}: done.`, undefined, o.sanity)}
+                      >{o.refusal ? '—' : o.sanity ? `−${o.sanity} 🧠` : price ? `${price}g` : 'Take it'}</button>
+                    </div>
+                  </section>
+                );
+              }
               if (o.id === 'restock') {
                 const price = o.from ?? 0;
                 return (
@@ -377,19 +527,21 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 );
               }
               const on = service === o.id;
-              const pool = o.id === 'enchant' ? o.targets.filter((t) => enchant && isGlyph(enchant) === (t.item.category === 'armor')) : o.targets;
+              const picks = serviceChoices(o.id, floor);
+              const choice = picks.find((c) => c.id === enchant);
+              const pool = picks.length ? o.targets.filter((t) => choice && (choice.slot === 'any' || choice.slot === t.item.category)) : o.targets;
               return (
                 <section key={o.id} className={`spd-mk-service ${on ? 'active' : ''}`}>
                   <button className="spd-mk-service-head" aria-expanded={on} disabled={!o.targets.length} onClick={() => setService(on ? null : o.id)}>
                     <span aria-hidden="true">{meta.icon}</span>
                     <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{meta.text}</span></span>
-                    <span className={`spd-mk-from ${o.from !== null && o.from > gold ? 'spd-mk-poor' : ''}`}>{o.from === null ? 'nothing to do' : o.from === 0 ? 'no gold' : `from ${o.from}g`}</span>
+                    <span className={`spd-mk-from ${o.from !== null && o.from > gold ? 'spd-mk-poor' : ''}`}>{o.from === null ? (o.targets[0]?.refusal ? 'not now' : 'nothing to do') : o.sanity ? `−${o.sanity} sanity` : o.from === 0 ? 'no gold' : `from ${o.from}g`}</span>
                   </button>
-                  {on && o.id === 'enchant' && (
-                    <div className="spd-mk-enchants" role="group" aria-label="Enchantments on offer">
-                      {m.enchants.map((e) => (
-                        <button key={e} className={`spd-mk-enchant ${enchant === e ? 'active' : ''}`} aria-pressed={enchant === e} onClick={() => setEnchant(e)}>
-                          <strong>{e[0].toUpperCase() + e.slice(1)}</strong> <span>{isGlyph(e) ? 'armor' : 'weapon'} · {ENCHANT_TEXT[e]}</span>
+                  {on && picks.length > 0 && (
+                    <div className="spd-mk-enchants" role="group" aria-label={`${meta.name}: choose one`}>
+                      {picks.map((c) => (
+                        <button key={c.id} className={`spd-mk-enchant ${enchant === c.id ? 'active' : ''}`} aria-pressed={enchant === c.id} onClick={() => setEnchant(c.id)}>
+                          <strong>{c.name}</strong> <span>{c.slot === 'any' ? '' : `${c.slot} · `}{c.text}</span>
                         </button>
                       ))}
                     </div>
@@ -397,7 +549,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                   {on && pool.length > 0 && (
                     <ul className="spd-mk-targets">
                       {pool.map((t) => {
-                        const has = o.id === 'enchant' && (t.item.category === 'armor' ? t.item.glyph : t.item.enchant) === enchant;
+                        const has = choice !== undefined && carriesChoice(o.id, t.item, choice.id);
                         const why = t.refusal ?? (has ? 'It already carries that.' : gold < t.price ? `Need ${t.price - gold}g more` : null);
                         return (
                           <li key={t.item.id} className="spd-mk-target" style={rarityStyle(t.item)}>
@@ -409,9 +561,9 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                             <button
                               className={`spd-btn ${why ? '' : 'spd-btn-accent'}`}
                               disabled={Boolean(why)}
-                              aria-label={`${meta.name} ${name(t.item)} for ${t.price} gold`}
+                              aria-label={`${meta.name} ${name(t.item)} for ${t.sanity ? `${t.sanity} sanity` : `${t.price} gold`}`}
                               onClick={() => useService(o.id, t.price, `${meta.name}: ${name(t.item)}, ${t.price}g.`, t)}
-                            >{t.price ? `${t.price}g` : 'Agree'}</button>
+                            >{t.sanity ? `−${t.sanity} 🧠` : t.price ? `${t.price}g` : 'Agree'}</button>
                           </li>
                         );
                       })}
@@ -486,10 +638,20 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
               <button className="spd-btn spd-btn-accent" disabled={!junk.length} onClick={() => sell(junk, true)}>
                 🗑 {junk.length ? `Sell all junk (${junk.length}) · +${total(junk)}g` : 'No junk to sell'}
               </button>
+              {weaker.length > 0 && (
+                <button className="spd-btn" title="Weaker than what you wear, and with no property of its own. Nothing is sold until you say so." onClick={() => setPicked(new Set([...picked, ...weaker.map((r) => r.it.id)]))}>
+                  Tick weaker gear ({weaker.length})
+                </button>
+              )}
               {chosen.length > 0 && <button className="spd-chip-btn" onClick={() => setPicked(new Set())}>Clear ({chosen.length})</button>}
             </div>
+            <div className="spd-mk-sift">
+              <Chips items={hero.inventory} value={sellKind} onPick={setSellKind} label="Show items" />
+              {hero.inventory.length > 8 && <input type="search" className="spd-mk-find" placeholder="Find an item" aria-label="Find an item to sell" value={find} onChange={(e) => setFind(e.target.value)} />}
+            </div>
+            {listed.length === 0 && <p className="spd-hint-line">Nothing you carry matches.</p>}
             <ul className="spd-sell-list" aria-label="Items to sell">
-              {rows.map(({ it, refusal, guard, ev, unit, price, extra, junk: isJunk }) => (
+              {listed.map(({ it, refusal, guard, ev, unit, price, extra, junk: isJunk }) => (
                 <li key={it.id} className={`spd-sell-row ${picked.has(it.id) ? 'selected' : ''} ${guard ? 'spd-sell-guarded' : ''}`} style={rarityStyle(it)}>
                   <label className="spd-sell-pick">
                     <input
@@ -519,12 +681,23 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                       aria-pressed={Boolean(it.locked)}
                       aria-label={it.locked ? 'Unlock' : 'Lock'}
                       title={it.locked ? 'Unlock' : 'Lock: never sold, dropped or salvaged'}
-                      onClick={() => {
-                        if (onCoopCommand) onCoopCommand({ type: 'item_mark', itemId: it.id, mark: 'locked', on: !it.locked });
-                        else engine.setItemMark(it.id, 'locked', !it.locked);
-                        onRefresh();
-                      }}
+                      onClick={() => mark(it, 'locked', !it.locked)}
                     >🔒</button>
+                    <button
+                      className={`spd-chip-btn ${it.favorite ? 'active' : ''}`}
+                      aria-pressed={Boolean(it.favorite)}
+                      aria-label={`Favourite ${name(it)}`}
+                      title="Favourite: kept out of every bulk sale"
+                      onClick={() => mark(it, 'favorite', !it.favorite)}
+                    >{it.favorite ? '★' : '☆'}</button>
+                    <button
+                      className={`spd-chip-btn ${it.junk ? 'active' : ''}`}
+                      aria-pressed={Boolean(it.junk)}
+                      aria-label={`Mark ${name(it)} for sale later`}
+                      title={it.locked ? 'Unlock it first' : 'Junk: goes with the next "Sell all junk"'}
+                      disabled={Boolean(it.locked) || Boolean(refusal)}
+                      onClick={() => mark(it, 'junk', !it.junk)}
+                    >🗑</button>
                     {it.quantity > 1 && (
                       <button
                         className="spd-chip-btn"

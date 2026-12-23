@@ -232,7 +232,7 @@ export function isRefuge(floor: DungeonFloor, x: number, y: number, light: Illum
   if (hearth && Math.max(Math.abs(hearth.x - x), Math.abs(hearth.y - y)) <= 2) return true;
   const room = floor.rooms[getTile(floor, x, y)?.roomId ?? -1];
   if (!room) return false;
-  return room.feature === 'sanctuary' || (room.kind === 'shop' && !floor.merchant?.closed);
+  return room.feature === 'sanctuary' || (room.kind === 'shop' && !floor.merchant?.closed && floor.merchant?.kind !== 'lampless');
 }
 
 /** Tiles walkable enough to stand on without harm (shared by the marks' and The Hollow's placement). */

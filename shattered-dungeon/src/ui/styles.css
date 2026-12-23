@@ -3519,6 +3519,10 @@ body.spd-pad-active .spd-tip-card :focus {
   .spd-equip-chip { min-height: 42px; }
   .spd-inv-results { padding: 8px 2px; }
   .spd-sell-row { gap: var(--spd-sp-2); padding: 4px; }
+  .spd-sell-row { flex-wrap: wrap; }
+  .spd-sell-row .spd-row-main { flex: 1 1 116px; }
+  .spd-sell-row .spd-row-side { margin-left: auto; }
+  .spd-sell-row .spd-sell-one { min-width: 48px; padding-inline: 4px; }
   .spd-sell-row .spd-row-icon { display: none; }
   .spd-sell-row .spd-row-side { gap: 2px; }
   .spd-sell-row .spd-chip-btn { padding: 2px 5px; min-width: 0; }
@@ -3530,7 +3534,8 @@ body.spd-pad-active .spd-tip-card :focus {
 .spd-deal-tag { font-size: var(--spd-fs-xs); font-weight: 800; padding: 1px 6px; border-radius: 4px; background: #facc15; color: #1c1917; }
 .spd-sell-tools { display: flex; flex-wrap: wrap; gap: var(--spd-sp-3); align-items: center; margin-bottom: 6px; }
 .spd-sell-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 46vh; overflow-y: auto; }
-.spd-sell-row { cursor: default; min-width: 0; }
+.spd-sell-row { cursor: default; min-width: 0; flex: 0 0 auto; height: auto; box-sizing: border-box; }
+.spd-sell-row .spd-row-sub { white-space: normal; }
 .spd-sell-list { overflow-x: hidden; padding-right: 4px; }
 .spd-sell-guarded { opacity: 0.78; }
 .spd-sell-pick { display: inline-flex; padding: 4px; }
@@ -3609,6 +3614,18 @@ button.spd-mk-service-head:disabled { cursor: default; opacity: 0.55; }
 .spd-mk .spd-sell-row .spd-chip-btn, .spd-mk-note .spd-chip-btn { min-height: 34px; min-width: 34px; }
 @media (pointer: coarse) { .spd-mk .spd-sell-row .spd-chip-btn, .spd-mk-note .spd-chip-btn { min-height: 40px; min-width: 40px; } }
 .spd-mk:focus { outline: none; }
+.spd-mk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.spd-mk-chips .spd-chip-btn { min-height: 34px; padding-inline: 10px; }
+@media (pointer: coarse) { .spd-mk-chips .spd-chip-btn { min-height: 40px; } }
+.spd-mk-sift { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.spd-mk-find { flex: 1 1 150px; max-width: 260px; min-height: 36px; padding: 4px 10px; border-radius: 8px; border: 1px solid #3f3830; background: #1f1b18; color: #e7e5e4; font: inherit; }
+.spd-mk-mind:not(:disabled) { background: #3a3560; border-color: #8a86b8; color: #e6e3ff; }
+.spd-mk-confirm { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(8, 6, 5, 0.72); }
+.spd-mk-confirm-card { width: min(420px, 100%); max-height: 80vh; overflow: auto; padding: 14px 16px; border-radius: 10px; border: 1px solid var(--mk); background: #1c1816; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); }
+.spd-mk-confirm-card h4 { margin: 0 0 6px; color: #f6e4bc; }
+.spd-mk-confirm-card p { margin: 4px 0; font-size: var(--spd-fs-md); color: #d6cfc4; }
+.spd-mk-confirm-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.spd-mk-confirm-row .spd-btn { min-height: 44px; min-width: 96px; justify-content: center; }
 
 /* HUD bag button: slots used */
 .spd-bag-count { font-size: var(--spd-fs-xs); font-weight: 800; margin-left: 3px; font-variant-numeric: tabular-nums; opacity: 0.9; }
