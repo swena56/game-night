@@ -16,7 +16,7 @@ import { relicSlots } from '../core/relics';
 import { RelicDraft } from './RelicDraft';
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
-import { coopViewId, mayControlCoop, watchableHeroes } from './coopSpectate';
+import { controlledHeroId, coopViewId, mayControlCoop, watchableHeroes } from './coopSpectate';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { iconize } from './IconText';
 import { GameEngine, SAVE_VERSION } from '../core/engine';
@@ -138,6 +138,12 @@ function matchMarkers(cs: CoopGameState): { kind: 'relic' | 'gate' | 'hearth'; x
 }
 
 /** Phase 6: a teammate (always, in co-op) — rivals never appear in party panels, trades or revives. */
+/** Command options that send an order to an absent teammate's hero while this player leads it (#85). */
+function actingAs(cs: CoopGameState, playerId: string): { asHeroId?: string } {
+  const id = controlledHeroId(cs, playerId);
+  return id === playerId ? {} : { asHeroId: id };
+}
+
 function isMate(cs: CoopGameState, myId: string, id: string): boolean {
   if (!cs.match) return true;
   return (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
@@ -885,6 +891,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.clearTimeout(timer);
   }, [manualRestore, connectCoop]);
 
+  /** #85: play an absent teammate's hero, or (null) hand it back to the party AI. */
+  const leadHero = useCallback((id: string | null) => {
+    void coopClientRef.current?.takeoverHero(id).then((res) => {
+      if (res.ok || !res.error) return;
+      const text = `⚠️ ${res.error}`;
+      setToastMsg({ text, tone: 'warn' });
+      window.setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), 2600);
+    });
+  }, []);
+
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void): Promise<{ ok: boolean; error?: string }> => {
       const currentCoop = coopStateRef.current;
@@ -913,6 +929,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         coopNetDiagRef.current.lastCommandLabel = cmd.type;
         return coopClientRef.current
           .sendCommand(cmd, {
+            ...actingAs(cs, coopClientRef.current.playerId),
             confirm: cs.turnMode !== 'combat' || !planCombatRef.current,
             expectedDepth: cs.currentDepth,
             expectedTurnMode: cs.turnMode,
@@ -941,7 +958,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const eng = engineRef.current;
     if (!eng) return;
     const cs = coopStateRef.current;
-    const me = cs && coopClientRef.current ? cs.heroes[coopClientRef.current.playerId] : eng.state.hero;
+    const me = cs && coopClientRef.current ? cs.heroes[controlledHeroId(cs, coopClientRef.current.playerId)] : eng.state.hero;
     if (!me) return;
     const next = nextStance(me?.torchStance ?? 'bright');
     const floor = cs?.floors[cs.currentDepth] ?? eng.getFloor();
@@ -963,14 +980,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     try {
       for (let i = 0; i < 60; i++) {
         const cs = coopStateRef.current;
-        const me = cs && coopClientRef.current ? cs.heroes[coopClientRef.current.playerId] : undefined;
+        const me = cs && coopClientRef.current ? cs.heroes[controlledHeroId(cs, coopClientRef.current.playerId)] : undefined;
         const mirror = engineRef.current;
         if (!cs || !me || cs.status !== 'playing' || cs.turnMode !== 'exploration') break;
         if (me.hp >= me.maxHp || isGuttering(me) || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
         const hpBefore = me.hp;
         const res = await dispatchCoopOrLocal({ type: 'wait' }, () => {});
         if (!res.ok) break;
-        const after = coopStateRef.current?.heroes[coopClientRef.current!.playerId];
+        const after = coopStateRef.current?.heroes[controlledHeroId(coopStateRef.current, coopClientRef.current!.playerId)];
         if (after && after.hp < hpBefore) break;
       }
     } finally {
@@ -2921,7 +2938,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const inscription = floor?.inscription;
   // Spectating (a bot-watch seat, or fallen / out of a match): the screen follows someone else, so the controls go
   // away and a banner says whose eyes these are.
-  const myCoopId = coopClientRef.current?.playerId ?? '';
+  const mySeatId = coopClientRef.current?.playerId ?? '';
+  const myCoopId = controlledHeroId(coopState, mySeatId); // an absent teammate's hero while leading them (#85)
   const myCoopHero = coopState ? coopState.heroes[myCoopId] : undefined;
   const spectating = Boolean(coopState && (!myCoopHero || myCoopHero.dead || myCoopHero.eliminated));
   // Restored saves and co-op snapshots can arrive without the original discovery event.
@@ -3599,7 +3617,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* TACTICAL CO-OP COMBAT BANNER */}
       {coopState && coopState.turnMode === 'combat' && (!coopState.match || coopState.match.winnerTeam === null) && (() => {
-        const myId = coopClientRef.current!.playerId;
+        const myId = myCoopId;
         const me = coopState.heroes[myId];
         const alivePlayers = coopState.heroOrder
           .map((id) => coopState.heroes[id])
@@ -3667,11 +3685,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   onClick={async () => {
                     const current = coopStateRef.current;
                     const client = coopClientRef.current;
-                    const intent = current && client ? current.intents[client.playerId] : undefined;
+                    const intent = current && client ? current.intents[controlledHeroId(current, client.playerId)] : undefined;
                     if (!current || !client || !intent || intent.confirmed) return;
                     setConfirmingIntent(true);
                     try {
-                      const result = await client.sendCommand(intent.command, { confirm: true, expectedDepth: current.currentDepth, expectedTurnMode: 'combat', expectedTurnId: current.turnId });
+                      const result = await client.sendCommand(intent.command, { ...actingAs(current, client.playerId), confirm: true, expectedDepth: current.currentDepth, expectedTurnMode: 'combat', expectedTurnId: current.turnId });
                       if (!result.ok && result.error) {
                         const text = `⚠️ ${result.error}`;
                         setToastMsg({ text, tone: 'warn' });
@@ -4000,7 +4018,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     )}
                   </div>
                   {coopState.heroOrder
-                    .filter((id) => id !== coopClientRef.current!.playerId && isMate(coopState, coopClientRef.current!.playerId, id))
+                    .filter((id) => id !== myCoopId && isMate(coopState, myCoopId, id))
                     .map((id) => {
                       const ally = coopState.heroes[id];
                       const intent = coopState.intents[id];
@@ -4018,9 +4036,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                                 {ally.playerName}
                               </button>
                               <span className="spd-party-hp">{ally.hp}/{ally.maxHp}</span>
-                              {!ally.dead && coopState.heroes[coopClientRef.current!.playerId] && (
+                              {!ally.dead && coopState.heroes[myCoopId] && (
                                 <span className="spd-party-bearing" title="Distance and direction">
-                                  {allyBearing(coopState.heroes[coopClientRef.current!.playerId], ally)}
+                                  {allyBearing(coopState.heroes[myCoopId], ally)}
                                 </span>
                               )}
                               {ally.downed ? (
@@ -4032,7 +4050,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                                   {iconize(botIdentity(ally).icon, 12)} {iconize(botOrderTag(coopState, ally) ?? botModeLabel(ally.botState?.mode), 12)}
                                 </span>
                               ) : !ally.connected ? (
-                                <span className="spd-party-tag">Offline (AI)</span>
+                                <span className="spd-party-tag">{ally.pilotedBy ? `Led by ${coopState.heroes[ally.pilotedBy]?.playerName ?? 'a friend'}` : 'Offline (AI)'}</span>
                               ) : ally.readyForStairs ? (
                                 <span className="spd-party-tag" style={{ color: '#38bdf8' }}>At Stairs</span>
                               ) : coopState.turnMode === 'combat' && !intent ? (
@@ -4063,6 +4081,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                                   <button className="spd-btn" onClick={() => setMapOpen(true)}>Show map</button>
                                   {!spectating && !ally.dead && <button className="spd-btn" disabled={!myCoopHero || Math.max(Math.abs(ally.x - myCoopHero.x), Math.abs(ally.y - myCoopHero.y)) > 2}
                                     title="Move within two tiles to share an item" onClick={() => setModal('trade')}>Trade</button>}
+                                  {!coopState.match && coopState.heroes[mySeatId] && !ally.isBot && !ally.connected && !ally.dead && (!ally.pilotedBy || ally.pilotedBy === mySeatId) && myCoopId === mySeatId && (
+                                    <button className="spd-btn" data-testid={`pilot-${id}`} title="Play this hero until they come back" onClick={() => leadHero(id)}>Lead {ally.playerName}</button>
+                                  )}
                                 </div>
                               </div>
                             )}
@@ -4191,6 +4212,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             ))}
           </div>
 
+          {coopState && myCoopId !== mySeatId && (
+            <div className="spd-spectate-banner" data-testid="pilot-banner" role="status">
+              <UiIcon name="eye" size={16} />
+              <span>Leading <b>{myCoopHero?.playerName}</b></span>
+              <button className="spd-btn spd-btn-accent" data-testid="pilot-stop" onClick={() => leadHero(null)}>{coopState.heroes[mySeatId]?.dead ? 'Stop leading' : 'Back to your hero'}</button>
+              <span className="spd-spectate-sub">
+                {coopState.turnMode === 'combat' && coopState.eligibleHeroIds?.includes(mySeatId) && !coopState.intents[mySeatId]
+                  ? 'Your own hero has not acted yet this round.' : 'They get their hero back when they return.'}
+              </span>
+            </div>
+          )}
           {spectating && (
             <div className="spd-spectate-banner" data-testid="spectate-banner" role="status">
               <UiIcon name="eye" size={16} />
@@ -4234,7 +4266,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     </button>
                   ))}
               {coopState && !spectating && coopClientRef.current && (
-                <TeamworkActions state={coopState} myId={coopClientRef.current.playerId} send={(cmd) => void dispatchCoopOrLocal(cmd, () => {})} />
+                <TeamworkActions state={coopState} myId={myCoopId} send={(cmd) => void dispatchCoopOrLocal(cmd, () => {})} />
               )}
               {coopState &&
                 hero &&

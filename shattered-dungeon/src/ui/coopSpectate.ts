@@ -9,8 +9,15 @@ export function watchableHeroes(state: CoopGameState, viewerId: string): CoopHer
     .filter((hero) => !state.match || !viewer || (hero.team ?? 0) === (viewer.team ?? 0));
 }
 
+/** #85: the hero this player's commands move: an absent teammate's while leading them, otherwise their own. */
+export function controlledHeroId(state: CoopGameState | null | undefined, playerId: string): string {
+  if (!state || state.match) return playerId;
+  return state.heroOrder.find((id) => state.heroes[id]?.pilotedBy === playerId && !state.heroes[id].connected && !state.heroes[id].dead) ?? playerId;
+}
+
 /** The controlled hero keeps its own view; spectators follow a living permitted hero if one exists. */
 export function coopViewId(state: CoopGameState, viewerId: string, selectedId?: string | null): string | null {
+  viewerId = controlledHeroId(state, viewerId);
   const viewer = state.heroes[viewerId];
   if (viewer && !viewer.dead && !viewer.eliminated) return viewerId;
   const options = watchableHeroes(state, viewerId);
@@ -18,7 +25,7 @@ export function coopViewId(state: CoopGameState, viewerId: string, selectedId?: 
 }
 
 export function mayControlCoop(state: CoopGameState, viewerId: string): boolean {
-  const hero = state.heroes[viewerId];
+  const hero = state.heroes[controlledHeroId(state, viewerId)];
   return Boolean(hero && !hero.dead && !hero.eliminated);
 }
 

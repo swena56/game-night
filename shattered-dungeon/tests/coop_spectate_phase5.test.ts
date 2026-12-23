@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CoopEngine } from '../src/core/coopEngine';
 import { filterEventsFor, filterStateFor, normalizeComp } from '../src/core/competitive';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
-import { coopViewId, mayControlCoop, watchableHeroes } from '../src/ui/coopSpectate';
+import { controlledHeroId, coopViewId, mayControlCoop, watchableHeroes } from '../src/ui/coopSpectate';
 
 const settings: CoopRoomSettings = {
   seed: 'SPECTATE-5', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false,
@@ -26,6 +26,22 @@ describe('spectator perspective', () => {
     expect(coopViewId(state, 'b', 'c')).toBe('b');
     expect(mayControlCoop(state, 'b')).toBe(true);
     expect(mayControlCoop(state, 'outsider')).toBe(false);
+  });
+
+  it('#85: leading an absent teammate moves the view and the controls to their hero, until they return', () => {
+    const state = new CoopEngine('WATCH', settings, roster).state;
+    state.heroes.b.connected = false;
+    expect(controlledHeroId(state, 'a')).toBe('a');
+    state.heroes.b.pilotedBy = 'a';
+    expect(controlledHeroId(state, 'a')).toBe('b');
+    expect(coopViewId(state, 'a')).toBe('b');
+    expect(controlledHeroId(state, 'c')).toBe('c');
+    // a fallen player can still lead a friend's hero
+    state.heroes.a.dead = true;
+    expect(mayControlCoop(state, 'a')).toBe(true);
+    state.heroes.b.connected = true;
+    expect(controlledHeroId(state, 'a')).toBe('a');
+    expect(mayControlCoop(state, 'a')).toBe(false);
   });
 
   it('does not offer rivals to a fallen player or invent a view for a fog-only spectator', () => {
