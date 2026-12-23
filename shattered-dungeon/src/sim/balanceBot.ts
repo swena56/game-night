@@ -251,6 +251,11 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   let fightTurns = 0; // turns in a row with a foe in reach
   // a floor that has run far too long: stop turning back for lamps or a last corner and commit to the stairs (P4A-12, P4A-36)
   const overdue = () => eng.state.turn - floorStart > floorTurns * 4;
+  // lava it has no way round is crossed in one go: stepping back out and planning the same route again burned it to death
+  let wade: { x: number; y: number } | null = null;
+  const isLava = (x: number, y: number) =>
+    getTile(eng.getFloor(), x, y)?.type === TileType.Lava && eng.state.hero.equipment.armor?.glyph !== 'brimstone';
+  const throughLava = (p: { x: number; y: number }[]) => p.some((q) => isLava(q.x, q.y));
   let lampGoal: string | undefined; // the cold sconce it is walking to
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
@@ -316,6 +321,12 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     }
 
     // 0. step out of gas or fire: walk to clean air, else to the clearest neighbour
+    if (!isLava(hero.x, hero.y)) wade = null;
+    if (wade) {
+      const on = findPath(floor, hero.x, hero.y, wade.x, wade.y, { avoidHazards: true, allowGoalOccupied: true });
+      if (on.length > 0) eng.moveOrAct(on[0].x - hero.x, on[0].y - hero.y);
+      if (eng.state.turn !== before) continue;
+    }
     if (eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
     const hereT = getTile(floor, hero.x, hero.y);
     if (hereT && (hereT.toxicGas > 0.2 || hereT.fire > 0)) {
@@ -360,7 +371,11 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
           .filter((sc) => !sc.lit && getTile(floor, sc.fx, sc.fy)?.explored)
           // keep to the sconce it set out for: two of them can swap places as "nearest" with every step (P3-8 floor 24)
           .sort((a, b) => Number(b.id === lampGoal) - Number(a.id === lampGoal) || chebyshev(hero.x, hero.y, a.fx, a.fy) - chebyshev(hero.x, hero.y, b.fx, b.fy))
-          .find((sc) => (hero.x === sc.fx && hero.y === sc.fy) || eng.planPathTo(sc.fx, sc.fy).length > 0);
+          .find((sc) => {
+            if (hero.x === sc.fx && hero.y === sc.fy) return true;
+            const p = eng.planPathTo(sc.fx, sc.fy);
+            return p.length > 0 && !throughLava(p);
+          });
         lampGoal = cold?.id;
         if (cold) {
           if (hero.x === cold.fx && hero.y === cold.fy) {
@@ -625,10 +640,19 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (!target && here?.type === TileType.StairsDown && !eng.isOnPerilousStairs()) {
       if (eng.useStairs()) continue;
     }
-    const goal = target ?? floor.exit;
+    let goal = target ?? floor.exit;
     let path = eng.planPathTo(goal.x, goal.y);
     // planPathTo avoids hazards; when a trap or gas blocks the only way, accept the risk like a player would
     if (path.length === 0) path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: false, allowGoalOccupied: true });
+    // a corner behind lava isn't worth the burns when the stairs can be reached without them
+    if (target && throughLava(path)) {
+      const down = findPath(floor, hero.x, hero.y, floor.exit.x, floor.exit.y, { avoidHazards: true, allowGoalOccupied: true });
+      if (here?.type === TileType.StairsDown && !eng.isOnPerilousStairs() && eng.useStairs()) continue;
+      if (down.length > 0 && !throughLava(down)) {
+        goal = floor.exit;
+        path = down;
+      }
+    }
     // a spore room airs out whenever nobody is near, so its short cut looked clear from afar and foul up close, and the
     // bot walked to and fro for ever (T2-12): on a floor that has run far too long, count it as foul throughout
     const foul = overdue() && floor.breathing && floor.rooms[floor.breathing.roomId];
@@ -638,6 +662,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: true, allowGoalOccupied: true, extraCost });
     }
     if (path.length > 0) {
+      if (isLava(path[0].x, path[0].y)) wade = goal;
       eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
     } else if (!target && here?.type === TileType.StairsDown) {
       eng.useStairs();
@@ -649,6 +674,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const spot = searchSpot(floor, hero.x, hero.y, searched);
       if (spot && (spot.x !== hero.x || spot.y !== hero.y)) {
         const p2 = findPath(floor, hero.x, hero.y, spot.x, spot.y, { avoidHazards: false });
+        if (p2.length > 0 && isLava(p2[0].x, p2[0].y)) wade = spot;
         if (p2.length > 0) eng.moveOrAct(p2[0].x - hero.x, p2[0].y - hero.y);
         else searched.add(spot.y * floor.width + spot.x);
       } else {

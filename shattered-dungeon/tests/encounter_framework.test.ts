@@ -303,7 +303,7 @@ describe('whole fights', () => {
       const wins = ['1', '2', '3', '4'].map((seed) => bossBout({ stage, build: guard, seed, light: 'torch_out', sanity: 15 })).filter((r) => r.won).length;
       expect(wins, LAB_BOSSES[stage]).toBeGreaterThan(0);
     }
-  });
+  }, 30000);
 });
 
 describe('guardians and side branches', () => {

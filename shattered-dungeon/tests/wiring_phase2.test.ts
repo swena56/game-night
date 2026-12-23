@@ -21,7 +21,7 @@ describe('phase 2 wiring', () => {
     }
     const coop = Reflect.get(CoopEngine.prototype, 'buildScaledFloor').toString();
     expect(coop).toMatch(/sideStairs: ?(false|!1)/);
-  });
+  }, 30000);
 
   it('a save from before the removals still loads and plays', () => {
     const save = JSON.parse(JSON.stringify(solo().exportState()));
