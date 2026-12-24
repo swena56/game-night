@@ -1,3 +1,4 @@
+import { sigilHolds, sigilKnits } from './aegis';
 import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
@@ -6218,7 +6219,7 @@ export class GameEngine {
       hero.shieldRegenAccum += hungerRechargeMult(hero);
       if (hero.shieldRegenAccum >= sealRegenEveryFor(hero, 12, effectiveStance(hero) === 'bright')) {
         hero.shieldRegenAccum = 0;
-        hero.shield = Math.min(hero.maxShield, hero.shield + 1);
+        hero.shield = Math.min(hero.maxShield, hero.shield + sigilKnits(hero));
       }
     }
 
@@ -6446,11 +6447,7 @@ export class GameEngine {
 
   private recalcHeroDerived(): void {
     const hero = this.state.hero;
-    const ironWill = ownTalent(hero, 'warrior', 'iron_will');
-    const sealBase = hero.equipment.armor?.hasSeal
-      ? 4 + (hero.equipment.armor.tier ?? 1) + hero.equipment.armor.level + ironWill * 2
-      : 0;
-    hero.maxShield = sealBase;
+    hero.maxShield = sigilHolds(hero);
     if (hero.equipment.armor?.hasSeal) {
       hero.shield = Math.min(hero.shield, hero.maxShield);
     }

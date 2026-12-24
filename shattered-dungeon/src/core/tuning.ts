@@ -7,7 +7,7 @@
  *
  * Bump TUNING_VERSION when a balance table changes, so reports from before and after are not mixed up.
  */
-export const TUNING_VERSION = '2026-12-24.1';
+export const TUNING_VERSION = '2026-12-24.2';
 
 export interface KnobDef {
   what: string;

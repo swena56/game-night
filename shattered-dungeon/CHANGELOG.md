@@ -2,6 +2,15 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.3.1 (unreleased)
+
+### Changed
+- The Vanguard's Aegis Sigil grows with every level and knits back by a share of itself. While it holds, your blows land 25%
+  harder.
+- The Lampbearer's blows carry light while the torch burns Bright, more at higher levels.
+- Choosing a relic, an edge or a path: full-width cards you can read, side by side where there is room, with a tick on the one
+  you picked. They were squeezed into narrow columns.
+
 ## 1.3.0 (unreleased)
 
 The descent bites. Measurements, and what they can't show, are in docs/descent-1.3.md.

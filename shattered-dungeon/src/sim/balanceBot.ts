@@ -125,6 +125,9 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const known = (eng: GameEngine, it: Item) => it.identified || eng.state.identifiedTemplates.includes(it.templateId);
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
 
+/** Little or no barrier left, for a hero who can raise one. */
+export const lowBarrier = (h: { heroClass: HeroClass; shield: number; level: number }): boolean => h.heroClass === 'cleric' && h.shield < 2 + h.level / 2;
+
 /** A gear score, so the bot only swaps for something clearly better that it is strong enough to wear. */
 export function gearScore(it: Item, str: number): number {
   if (it.cursed && it.cursedKnown) return -99;
@@ -360,6 +363,11 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
         const gamble = hero.inventory.find((i) => i.category === 'potion' && !known(eng, i));
         if (gamble && use(gamble)) continue;
       }
+    }
+    // the Lampbearer's barrier goes up as a fight reaches it; without this the bot played that hero with its main defence unused
+    if (near && !near.anchored && near.aiState === 'hunting' && chebyshev(near.x, near.y, hero.x, hero.y) <= 2 && lowBarrier(hero)) {
+      const psalter = hero.inventory.find((i) => i.templateId === 'holy_tome' && (i.charges ?? 0) > 0);
+      if (psalter && zap(psalter, hero.x, hero.y)) continue;
     }
     // 2. keep the torch alive (phase 2: oil replaced food as the clock); food is a heal now, eaten when hurt and safe
     if (torchFuel(hero) <= TORCH_LOW) {

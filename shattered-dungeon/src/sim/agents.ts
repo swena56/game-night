@@ -27,7 +27,7 @@ import { findPath } from '../core/pathfinding';
 import type { SeededRNG } from '../core/rng';
 import { sanityOf } from '../core/sanity';
 import { TileType, type Enemy, type Item } from '../core/types';
-import { botGameSteps, develop, gearScore, steadyMind, type BotOptions, type RunResult, type ShopPlan } from './balanceBot';
+import { botGameSteps, develop, gearScore, lowBarrier, steadyMind, type BotOptions, type RunResult, type ShopPlan } from './balanceBot';
 import { firstDifference } from './invariants';
 import { cmd, execute, executeRaw, plausibleCommands, type CommandName } from './commands';
 
@@ -228,6 +228,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
         if (way.length && step(way[0].x, way[0].y)) continue;
       }
       if (p.arts && hero.weaponCharges > 0 && d <= eng.getWeaponArtInfo().range && near.aiState === 'hunting' && spent('useWeaponArt', near.x, near.y)) continue;
+      const psalter = d <= 2 && near.aiState === 'hunting' && lowBarrier(hero) && hero.inventory.find((i) => i.templateId === 'holy_tome' && (i.charges ?? 0) > 0);
+      if (psalter && spent('zapItem', psalter.id, hero.x, hero.y)) continue;
       const cloak = d <= 2 && !hero.statuses.some((st) => st.kind === 'invisibility') && hero.inventory.find((i) => i.templateId === 'cloak_of_shadows' && (i.charges ?? 0) > 0);
       if (cloak && use(cloak)) continue;
       const cloaked = hero.statuses.some((st) => st.kind === 'invisibility');

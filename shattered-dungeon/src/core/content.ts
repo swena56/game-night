@@ -3053,7 +3053,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     id: 'warrior',
     name: 'Vanguard',
     icon: '🛡️',
-    tagline: 'Aegis Sigil shielding, durability, and melee mastery.',
+    tagline: 'An Aegis Sigil that grows with you. While it holds, your blows land 25% harder.',
     weapon: 'worn_shortsword',
     hasSeal: true,
     startItems: [
@@ -3179,7 +3179,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     id: 'cleric',
     name: 'Lampbearer',
     icon: '✨',
-    tagline: 'Ember Psalter spells, protective barriers, and radiant strikes.',
+    tagline: 'Ember Psalter spells and barriers. While your torch burns Bright, your blows carry its light.',
     weapon: 'cudgel',
     hasSeal: false,
     startItems: [

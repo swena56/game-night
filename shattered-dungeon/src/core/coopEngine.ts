@@ -1,3 +1,4 @@
+import { sigilHolds, sigilKnits } from './aegis';
 import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
@@ -5981,7 +5982,7 @@ export class CoopEngine {
         // §10 audit: the Vanguard's defensive identity barely registered in a duel at 1 per 12 turns
         if (h.shieldRegenAccum >= (isPvp(this.state) ? PVP_SEAL_REGEN : sealRegenEveryFor(h, 12, effectiveStance(h) === 'bright'))) {
           h.shieldRegenAccum = 0;
-          h.shield = Math.min(h.maxShield, h.shield + 1);
+          h.shield = Math.min(h.maxShield, h.shield + sigilKnits(h, Boolean(this.state.match)));
         }
       }
 
@@ -6573,10 +6574,7 @@ export class CoopEngine {
   }
 
   private recalcHeroDerived(hero: CoopHero): void {
-    const ironWill = ownTalent(hero, 'warrior', 'iron_will');
-    hero.maxShield = hero.equipment.armor?.hasSeal
-      ? 4 + (hero.equipment.armor.tier ?? 1) + hero.equipment.armor.level + ironWill * 2
-      : 0;
+    hero.maxShield = sigilHolds(hero, Boolean(this.state.match));
     if (hero.heroClass === 'duelist') {
       hero.maxWeaponCharges = hero.subclass === 'champion' ? 4 : 2;
       hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);

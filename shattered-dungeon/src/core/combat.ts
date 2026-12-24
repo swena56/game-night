@@ -1,3 +1,4 @@
+import { radiantBlow, sigilMight } from './aegis';
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
@@ -329,6 +330,7 @@ export function resolveHeroAttack(
       raw = Math.round(raw * 1.2);
     }
   }
+  if (!opts.thrownItem && !classic) raw = Math.round(raw * sigilMight(hero)) + radiantBlow(hero); // aegis.ts
   if (hero.subclass === 'warlock') {
     const debuffs = enemy.statuses.filter((s) =>
       ['burning', 'poison', 'bleeding', 'slow', 'weakness', 'vulnerable', 'corrosion', 'rooted', 'paralysis'].includes(s.kind)

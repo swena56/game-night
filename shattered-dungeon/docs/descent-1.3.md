@@ -35,17 +35,32 @@ Competitive matches keep the old rules. Boss Rush and side runs keep the old res
 
 Balanced bot, Normal, all six classes, the same seeds (`DESC-0` to `DESC-119`).
 
-| | 1.2.0 | 1.3, first final batch | 1.3 as committed |
+| | 1.2.0 | An easier draft | 1.3.0 as released |
 |---|---|---|---|
-| Won | 23 of 106 (22%) | 41 of 106 (39%) | 5 of the first 22 (23%) |
-| Damage on floor 21, middle run | 507 | 248 | not measured yet |
-| Died on floors 21 to 24, of those who reached 21 | 34 of 57 | 17 of 58 | |
-| Guardian fights lost | 1 of 356 | 3 of 384 | |
-| Runs whose sanity fell below 80 | 18 | 73 | |
-| Runs that broke a rule or hung | 1 | 0 | |
+| Won | 23 of 106 (22%) | 41 of 106 (39%) | 20 of 106 (19%); 23 of 120 over all seeds |
+| Damage on floor 21, middle run | 507 | 248 | 300 |
+| Died on floors 21 to 24, of those who reached 21 | 34 of 57 | 17 of 58 | 25 of 46 |
+| Deaths before floor 16 | 30 of 83 | 26 of 65 | 33 of 86 |
+| Guardian fights lost | 1 of 356 | 3 of 384 | 4 of 343 |
+| Runs whose sanity fell below 80 | 18 | 73 | 67 |
+| Runs that broke a rule or hung | 1 | 0 | 0 |
 
-The first final batch had made the game easier. Foe toughness on floors 4 and up had been lowered as well as the unfair parts being taken out. It is back where it was on floors 4 to 20 and a touch higher from 21 (`lateFoes.ts`), and the
-Cleric refills three wands, not two: that hero won 1 of 18 both before and after. **The committed numbers have only 22 runs behind them**; a full batch and a batch on Hard are still owed.
+The draft had lowered foe toughness on floors 4 and up as well as taking the unfair parts out. It is back where it was on floors 4 to 20 and a touch higher from 21 (`lateFoes.ts`).
+
+By hero, won of about 18 each, 1.2.0 then 1.3.0: Warrior 6, 1; Rogue 3, 6; Huntress 2, 6; Duelist 6, 3; Mage 5, 4; Cleric 1, 0. Too few to rank, but the two who fight at arm's length were plainly behind.
+
+**Why, and what 1.3.1 did.** With the same spear a Duelist dealt 25 a swing, the Vanguard 14 and the Lampbearer 15. Both had been promised strength in melee and had none outside one path each; a pack of wands hid it. And the balance bot never
+raised the Lampbearer's barrier, so that hero had always been measured without its main defence. Now (`core/aegis.ts`) the Aegis Sigil grows a point a level and is whole again in about 72 turns whatever its size, a Vanguard's blows land 25%
+harder while it holds, and a Lampbearer's carry light from a Bright torch. The bots raise the barrier.
+
+| 40 runs each: 20 old seeds, 20 fresh | Won | Typical damage, floors 16 to 19 |
+|---|---|---|
+| Vanguard | 9 of 40 (23%); was 2 of 20 | 180, was 304 |
+| Lampbearer | 6 of 40 (15%); was 1 of 20 | 288, was 333 |
+
+The Lampbearer is still the hardest hero to win with. The other four are untouched.
+
+**Hard**: 24 runs, 5 won (21%), about the same as Normal. The new Hard may not be harder. There is no 1.2.0 figure for Hard to compare it with.
 
 ## Guardians
 
