@@ -66,6 +66,10 @@ or frightened, and never misses a tap.
 
 ### 2.1 Danger arrives late and all at once
 
+**Partly fixed since.** Ordinary foes on floors 4–15 became tougher on 12-23 (`7384fb3`, now live). On the same 60 seeds, damage on floor 7 went from 9 to 33 and on
+floor 12 from 46 to 93, and the careful bot's win rate from 34% to 24% (29 of 120). So the step up to floor 16 is now nearer two times than four, and there is some
+headroom again. The figures below are from before that change. See `simulation-qa-findings.md`.
+
 From the balance check of the merged build (`5d79356`, 2026-12-23, careful bot, Normal):
 
 - In 120 runs, only 11 deaths came before floor 16.
@@ -230,6 +234,26 @@ the same privacy terms.
 - [ ] Prompts closed without choosing
 - [ ] A "Copy my play notes" button, so a willing player can paste them into a report. No automatic upload
 
+All six are built on the branch `torchworn-phase9` (not merged). The notes hold totals only, never a list of what was done and when. They are off by default, solo only, and deleted after 30 days.
+
+**What is still missing, set against the questions this plan asks** (read from `playNotes.ts`, 2026-12-23):
+
+| Question | Can the notes answer it? | Smallest addition |
+|---|---|---|
+| Which hero and path do people play, and how far do they get? (15) | **No.** A finished run holds its time, floor and result only | Hero, path and difficulty on each finished run |
+| What kills people? The bot says the Ember Stinger. (12A) | **No.** Deaths are only counted | The name of the killer on each finished run |
+| Is running out of torchlight a real problem? | No | Minutes played with the torch out |
+| Do people use relics, wands and weapon arts, or forget them? (14A) | No | One total for each kind of tool |
+| Do people start another run? (17) | Partly. Finished runs are listed, abandoned ones are not | A count of runs started |
+| Where is the time spent? (12C) | Yes | |
+| Are guardians too easy for people too? (13) | Yes: turns, health lost and results | |
+| Do taps misfire? (10B) | Yes | |
+
+- [ ] Add hero, path, difficulty and killer to each finished run. These come first: without them, a pasted note can't be compared with a bot run of the same hero (S)
+- [ ] Add runs started, tool totals and minutes in the dark (S)
+- [ ] Update the wording beside the setting at the same time, since it promises exactly what is kept. Someone who already agreed should be asked again, as was done when the five old counters were replaced
+- [ ] Leave out anything that could identify a person or retrace a run: no seeds, names, dates of play or order of events
+
 #### 9D. One measuring page
 
 - [ ] A script that prints, for one build: win rate, damage and deaths by floor, guardian results, full-pack share, spending, and results per class
@@ -323,6 +347,27 @@ The question for any screenshot of a fight: *can someone who wasn't playing say 
 default zoom than 1.0 did.
 **Out of scope:** new art, new controls, moving the whole HUD.
 **Risk:** "clearer" turns into "brighter" and the mood goes. The darkness is the game's identity: clear up what matters and leave the rest black.
+
+##### Bug: forge stations are invisible, and one of them uses up potions (found 2026-12-23)
+
+Some solo floors hold a single-use forge station: an anvil (+1 to the weapon), a brazier (a new enchantment) or a distillation bench. **Nothing draws them.** A brazier gives off light; the other two
+show nothing at all. They appeared on 7 of 60 floors checked. The only way to find one is to tap its tile and read the description, or to walk into it.
+
+Walking into one uses it at once, with no question. Tried on real floors:
+
+| Station | What one ordinary step did |
+|---|---|
+| Distillation bench | **Two Potions of Healing became one Potion of Shielding** |
+| Brazier | **A Vampiric weapon became Chilling** |
+| Anvil | The weapon gained a level |
+
+So a player can lose healing or a good enchantment without knowing why. The combat log is the only clue.
+
+- [ ] Ask before a bench or brazier is used, and say what it will take (S). **Do this first: it stops the loss even while the stations can't be seen**
+- [ ] Draw all three. The Ogre Smith's model already contains an anvil to start from (M)
+- [ ] Make auto-walk go around them (S)
+- [ ] In co-op, either make them work or stop placing them (S)
+- [ ] Add a check that every floor feature a hero can bump into has something drawn for it. This one was missed because each part worked by itself (S)
 
 ---
 
@@ -432,12 +477,33 @@ baseline won 12 of 24, too few to say anything about the win rate. Distance from
 | Clockwork Sentinel (walks to you) | 3 | 1.0 | 4 | 1.0 |
 
 The hero only catches a stinger when it runs out of room. The advice is true, but it costs five to ten hits. The test hero had starting gear, so trust the counts and not
-the damage. Doors, cover, wands and thrown items weren't tested.
+the damage. Wands and thrown items weren't tested.
+
+**Hiding, measured on real floors.** One hero against one shooter 5 tiles away in plain sight, on generated floors 17–19 and 22–24, about 35 starts each:
+
+| Foe | What the hero does | Turns, middle case | Hits taken, middle case | Bad case (1 in 10) | Not managed in 30 turns |
+|---|---|---|---|---|---|
+| Ember Stinger | Walk up to it | 9 | 7 | 15 hits | 4 of 35 |
+| Ember Stinger | Get out of its sight | 3 | **0** | 8 hits | 1 of 35 |
+| Hex Scribe | Walk up to it | 10 | 6 | 15 hits | 5 of 36 |
+| Hex Scribe | Get out of its sight | 3 | **2** | 5 hits | 1 of 36 |
+
+- **The right answer exists, and the game teaches the wrong one.** "Corner it" and "close in" cost three times or more what stepping out of sight does.
+- Cover is near but not next door. Over 840 positions, safety was 3 steps away in the middle case and 7 or 8 in the worst tenth. Only about 40% had it within two steps, which
+  is what the Oculus's beam allows, so that beam is often unavoidable when it starts in the open.
+- **Hiding buys two turns, not an ambush.** In 110 of 112 tries the shooter came round and shot again, after 2 turns for a stinger and 1 for a scribe in the middle case. Every
+  stinger fired from 3 tiles away or more; 20 of 58 scribes came within 2. So hiding is good for a drink or a retreat, but it doesn't bring a stinger into reach. No advice alone fixes this creature.
+
+**What the harder middle changed.** Floors 11–15 now use 1.65x health and 1.6x damage, but 16–25 still use 1.4x. The multiplier *falls* at floor 16, so nearly all of what
+is left of the jump comes from the roster. That supports the list below. Repeat the baseline before acting on it.
 
 **So tune the roster, not the multiplier:**
 
+- [x] (1.0.3) Change both counters in the codex: keep after it, it gives two steps and then has to stand
 - [ ] **Give the Ember Stinger a tell.** It raises its tail and marks your tile, then fires next turn; stepping behind anything spoils the shot. Same damage, half as often (M)
-- [ ] **Let a chase succeed.** A shooter that has backed off twice in a row stands for a turn. One rule for all of them, in `tryRangedKiteStep` (S)
+- [x] (1.0.3, live) **Let a chase succeed.** A shooter that has backed off twice is winded for a turn and then stands. On real floors the worst tenth of stinger chases went
+  from 17 turns and 15 hits to 9 and 7. It didn't make the game easier: 60 matched runs won 12 before and 10 after, and deaths on floors 16–20 went from 10 to 15. That is within chance, but
+  check it in the next 120-run band, since a shooter that stops retreating also shoots more
 - [ ] A crippled hero can't be crippled again until it has worn off, as the chain binder's root already works (S)
 - [ ] Hex Scribe: the same retreat rule first, then measure. Add a tell only if it still leads its floors (S)
 - [ ] Brass Acolyte: a visible stance the turn before its palm strike, so there is a moment to step aside (S)
@@ -606,6 +672,52 @@ Read from the code, 2026-12-23. The bot already plays most class tools, so the j
 - [ ] Run 120 per class. Earlier class results came from 10 to 40 runs, too few to act on
 - [ ] Reset the win band for this policy. `balance-report.md` has left this question open since 12-12: with all tools in use, the bot won 53%
 
+##### What each path says, and what it does (read from the code, 2026-12-23)
+
+The choice comes at level 3, can't be undone, takes one tap without a confirmation, and rests on one sentence per path. That sentence is often incomplete.
+
+| Path | What the card says | What the card leaves out |
+|---|---|---|
+| Pit Fighter | "Consecutive melee hits build Combo for devastating bonus strikes" | A hit adds 1 damage per combo, up to 8. From 3 combo, +2 evasion; from 5, each hit leaves the foe Vulnerable. **Only a miss resets it**, so it carries over between fights and floors. **The screen never shows it** |
+| Hexbinder | Zaps weaken; melee on weakened foes siphons health and feeds the torch | It heals 35% of the damage dealt. A foe with two or more ailments takes 25% more. It asks the least sturdy hero to fight up close |
+| Skirmisher | Moves 35% faster, +3 evasion | Thrown weapons are 15% more accurate and hit 25% harder, and a kill gives 2 turns of haste. **It is a thrown-weapon path and doesn't say so** |
+| Grovekeeper | Tall grass gives Barkskin and more aether | Barkskin is worth 2 + level for 6 turns, but only from *trampling* tall grass, which uses the grass up. It adds nothing to the bow |
+| Ascetic | Weapon arts heal 4 and shield 4 | Nothing. But 4 is a fixed number: useful at level 3, barely noticeable at level 20 |
+| Oathkeeper | "Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding" | **It is always on, for every melee hit.** Elites, guardians and undead also take 20% more. The card reads as if a skill must be used first |
+| Weaponmaster | +2 charges, faster recovery | Arts also hit 15% harder and shield 3 |
+
+- **The HUD uses the wrong names.** Someone who picks Pit Fighter is called "Gladiator" from then on, a Hexbinder becomes "Warlock", a Skirmisher "Freerunner". The screen prints
+  the internal id instead of the name on the card (`App.tsx`, the hero title). It affects all twelve paths.
+- **The Pit Fighter's whole idea is invisible.** A combo that nobody can see can't shape a decision. Showing it is worth more than any number change.
+
+- [ ] Show the path's real name in the HUD (S)
+- [ ] Show the Pit Fighter's combo beside the health bar, with a mark at 3 and at 5 (S)
+- [ ] Decide whether combo should fade out of combat. If it stays as it is, say so on the card: "only a miss resets it" (S)
+- [ ] Rewrite the cards so each says what the hero will *do* differently, then the numbers (S)
+- [ ] Ask for a second tap before the choice is final (S)
+- [ ] Let the Ascetic's heal and shield grow with level (S, a balance change: check with matched games)
+- [ ] Give the Grovekeeper a reason to choose *where* to use its grass. There is enough everywhere: about 28 tall-grass tiles a floor in all five regions, and none of 80 generated
+      floors had fewer than 10. But a tile works once, for 6 turns, on floors that take about 600 turns. So the skill is saving a patch for a fight, and the card should say that (S)
+
+**Do the unplayed paths hold up?** A first look: 34 matched games on the same seeds, careful bot, Normal, build 1.0.2. The batch was cut short, so this is 5 to 7 games a hero.
+
+| Hero | Usual path: won, mean deepest floor | Other path: won, mean deepest floor |
+|---|---|---|
+| Vanguard (6) | Bloodrager: 1, 21.7 | Pit Fighter: 1, 18.5 |
+| Runecaster (5) | Spellblade: 0, 16.2 | Hexbinder: 0, 16.0 |
+| Nightblade (5) | Cutthroat: 1, 20.0 | Skirmisher: 2, 22.6 |
+| Thornstalker (5) | Deadeye: 3, 22.2 | Grovekeeper: **0, 15.2** |
+| Bladedancer (7) | Weaponmaster: 1, 20.6 | Ascetic: 2, 20.0 |
+| Lampbearer (6) | Lightspeaker: 0, 15.7 | Oathkeeper: 1, 18.5 |
+| **All (34)** | **6 won, 19.4** | **6 won, 18.6** |
+
+- **Overall the two sets are level**, and no game got stuck. The unplayed paths aren't broken as a group.
+- **Grovekeeper is the one to check first.** Five games prove nothing alone, but the direction fits the code: it gives up the Deadeye's 35% stronger bow for armour the bot never goes looking for. A
+  person who saves grass for a fight may do better.
+- Don't rank single paths on this table.
+
+- [ ] Play 40 matched Thornstalker games, Deadeye against Grovekeeper, before changing either (S)
+
 #### 15B. A loop for each hero
 
 Each class should have one sentence describing its best turn. Proposed targets, to be checked against what the class does now:
@@ -648,27 +760,66 @@ actions in one fight.
 
 **Aim:** flow, identity. **Size:** XL. **Depends on:** the engineering track (6A). Can run beside 14 or 15 if they don't touch the engines.
 
-**Why.** Co-op is one of the best reasons to play this inside Game Night, and it has the most structural debt. Combat covers the *whole floor*: any visible foe puts every player into
-rounds (`multiplayer-phase5-audit.md`).
+**Why.** Co-op is one of the best reasons to play this inside Game Night, and it has the most structural debt.
+
+**Correction, 2026-12-23.** This plan first said a fight puts every player on the floor into rounds. That is no longer true. A hero is in a fight if they can see a foe the party sees, are
+within 9 tiles of one, or are within 6 tiles of a teammate who is. Everyone else moves freely. What is left is smaller than first thought, and one part of it is a bug.
 
 #### 16A. Measure the waiting
 
-- [ ] Time each player spends unable to act, by cause: a teammate choosing, a timer, animations, being downed, gathering at the stairs
+Where a player can be stopped, read from the code:
+
+| Cause | How long | Notes |
+|---|---|---|
+| **Joining a fight after exploring** | One round for every step taken ahead of the fight | **Bug, below** |
+| A teammate hasn't confirmed | Up to the turn timer, 25 seconds by default | The button names who you are waiting for |
+| Recovering from a slow action | A round or so | Meant to happen |
+| Gathering at the stairs | Until every connected player is within 2 tiles or has voted | No time limit |
+| A teammate picking a relic | Until they pick | The window names them |
+| Downed | Until revived | 16C gives them something to do |
+
+**The bug: running to help gets you frozen.** Free steps outside a fight move that hero's clock on, while the fight's clock waits for its own rounds. On joining, a hero may act only when
+their clock is within 0.45 of the earliest. Slow clocks are brought forward, but fast ones are never brought back. Measured on six floors: 5, 10, 20 and 40 steps ahead cost exactly 5, 10, 20 and
+40 rounds locked out, every time. Foes can still attack that hero, and the only explanation is "recovering from slower action".
+
+- [x] (1.0.2) On joining a fight, set a hero's clock to no later than one round after the fight's. Not in matches, where the clock is what keeps rivals fair (S)
+- [x] A test: explore 20 steps, join, act within two rounds. And one that stepping in and out of a fight doesn't earn extra turns (S)
+- [ ] Time each player spends unable to act, by the causes above, in real sessions
 - [ ] Watch the co-op pair from phase 9 with this in mind
 
 #### 16B. Fights belong to those in them
 
-- [ ] Define who is in an encounter: whoever sees or is seen by its foes, plus anyone who walks in
-- [ ] Others keep exploring freely, and can run to help
+- [x] Define who is in an encounter, and let the others keep exploring: already in the game (see above)
+- [ ] Two separate fights on one floor still share one round. Decide whether they should (M)
 - [ ] Settle the awkward cases on paper first: joining mid-round, a foe chased from one fight into another, a downed player outside the fight, stairs taken during combat, a reconnection
 - [ ] Put it behind a room setting until it has survived real use
 
 #### 16C. Things only a party can do
 
-- [ ] Small combinations that need no planning: one staggers, the other punishes; one carries the light, the other works in the dark
-- [ ] Credit for helping. The summary names who carried the light, revived and took the blow, not only who dealt damage
-- [ ] Something to do while downed: a small, useful action each round
-- [ ] Bring over what solo has and co-op doesn't: side branches, runes, curio boxes, the salvage anvil. Decide on each; leaving one out is fine if the game says so
+Corrected 2026-12-23 after reading the code: **most of this already exists. What's missing is that players are told, and one part of it doesn't work.**
+
+| What two heroes can do together | In the game? | Does the player find out? |
+|---|---|---|
+| Stand on both sides of a foe: +20% | Yes | Combat log and help page |
+| Hit a foe a friend has stunned, rooted or crippled: +30% | Yes | Combat log and help page |
+| Vanguard beside a friend draws the foe and takes a quarter off the blow | Yes | Only a "Guard" column in the party table. Not on the class card or in the help page |
+| Trade places, hand over an item, give a turn away | Yes | Buttons appear when they apply |
+| Breach a door together; pull twin levers | Yes | Buttons appear when they apply |
+| **Combo: a friend's ailment set off by your hit, +15%** | **No. It has never worked in play** | It couldn't be seen anyway |
+| Fire on oil, shock in water: +25% | Only with a Blazing or Shocking melee weapon. Wands don't count | Combat log only |
+
+- **The combo is dead code.** It looks for who applied the ailment (`appliedByHeroId`), and nothing in the game ever fills that in. Its test passes because the test writes the field by hand.
+  Tried in a real co-op fight: a Bladedancer stunned a foe, a Vanguard hit it, and no combo fired. The `combo_assist` event also has no picture or sound.
+- **A downed hero can do nothing at all.** Every command is refused with "Wait for a teammate to revive you". They can still ping the map.
+
+- [ ] Record who applied each ailment, so combos fire, and test it through real commands. It adds 15% on top of the +30% for a stunned foe, so check the balance first (S)
+- [ ] Give the combo a short callout and sound, naming both heroes (S)
+- [ ] Let wands set off oil and water combos too. That is where most fire and shock comes from (S)
+- [ ] Say on the Vanguard's card what standing beside a friend does (S)
+- [ ] Add assists to the party table, and carried light: who burned oil is counted already but not shown (S)
+- [ ] One small action each round while downed: crawl one tile, or point out a foe so the next hit on it is an opening (M)
+- [ ] Bring over what solo has and co-op doesn't: side branches, the salvage anvil, curio boxes, breakable weak walls. Decide on each; leaving one out is fine if the game says so
+- [ ] Forge stations are placed on co-op floors (4 of 12 first floors) but co-op has no code to use them. See the station bug in 10C
 - [ ] Teach co-op bots to shop
 
 #### 16D. Trust
@@ -760,6 +911,23 @@ The 45 creatures share eight attack motions (`enemyMove` in `combatAnim.ts`): bi
 - [ ] The strike lands when the sound and number do. Check this at normal and fast speeds
 - [ ] A miss, a block and a dodge look different from each other
 - [ ] Death animations were redone for 1.0; have the owner look before doing more
+
+**How loud things are, measured 2026-12-23** (#2791). The game's sound code at its default volumes, in a desktop browser. "Phone" removes the low notes a small speaker can't play. Closer to 0 is louder:
+
+| Sound | Peak, full | Peak, phone |
+|---|---|---|
+| Music and ambience together | -47 dB | -52 dB (ambience alone reached -43) |
+| Sword hit | -29 dB | **-39 dB** |
+| Magic missile | -37 dB | -34 dB |
+| Frost wand | -29 dB | -29 dB |
+| Sword swing | **-52 dB** | **-50 dB** |
+| A foe's swing | **-56 dB** | **-55 dB** |
+
+- Hits and wands do stand out from the background, so they aren't drowned out. Everything is quiet, though, so a phone at a normal volume may lose it.
+- Swings are as quiet as the background, so a miss is close to silent. A sword hit loses 10 dB on a phone because most of it is bass.
+- [x] (1.0.3) Raise swings, and give hits a higher, sharper layer that a phone can play
+- [x] (1.0.3) Raise the overall level by about 5 dB; the limiter was already there
+- [ ] Judge it by ear on two phones (S)
 
 #### 18B. Music that knows what is happening
 
@@ -859,15 +1027,17 @@ Reports from play that still need something. Generated idea lists are left out; 
 | #2782 | Goblins are low-quality models | 1.0 art group 3, awaiting the owner's look |
 | #2783 | Wand projectiles and death animations | Projectiles fixed and deaths redone in 1.0; confirm. Any rest: 18A |
 | #2784 | Use an item from the "pack full" window | Checked on 12-22: works, except putting on found gear directly. Rest: 14C |
-| #2785 | Zoom out further | 1.0.1, built |
-| #2786 | Wall torches should give more light | Looks: 1.0.1, built. Rules: 12 |
+| #2785 | Zoom out further | Done in 1.0.1 |
+| #2786 | Wall torches should give more light | Looks: done in 1.0.1. Rules: 12 |
 | #2787 | Better enemy attack animations | 10C for reading them, 18A for the full pass |
-| #2788 | Grass shouldn't block the view completely | 1.0.1: drawn grass committed, line of sight built (decision 10) |
-| #2789 | Cursed door closes the prompt | 1.0.1, built |
+| #2788 | Grass shouldn't block the view completely | Done in 1.0.1 (decision 10) |
+| #2789 | Cursed door closes the prompt | Done in 1.0.1 |
+| #2790 | Hard to tell an enemy from a temporary ally | Done in 1.0.2: blue ring, blue health bar, and a card that says ally |
+| #2791 | Wands and attacks need sound effects | Both already have sounds, and the code sends them out with no obvious fault. Measured, see 18A: not drowned out, but quiet overall, and a swing is almost silent |
 | #2598 | Preview a throw's area (idea list) | 10C |
 | #2602 | Boss mastery objective (idea list) | 13B |
 
-**Decided 2026-12-23:** #2785, #2786, #2788 and #2789 go in a 1.0.1, after 1.0. Built on branch `torchworn-1.0.1`, not yet merged.
+**Decided 2026-12-23:** #2785, #2786, #2788 and #2789 go in a 1.0.1, after 1.0. Merged into `torchworn-content` and live the same day.
 
 ---
 
@@ -910,6 +1080,11 @@ changelog, open reports up to #2789, and the code named in the text.
 | 2026-12-23 | 12A answered by simulation: the roster causes the floor-16 jump, and there is a second one at floor 21. Window audit added to 10B |
 | 2026-12-23 | 17A counted: new things run out by about run 10, so the plan now spreads content between runs. Keys behind windows confirmed as a bug (10B) |
 | 2026-12-23 | Counters for region 4 and 5 creatures checked: most damage comes from two shooters that give no warning and are hard to catch (12A). 15A corrected: the bot already uses most class tools, but only one class uses weapon arts and half the paths are never played |
+| 2026-12-23 | Updated for 1.0.1 and the harder middle, both live (2.1, 12A). Phase 16 corrected: co-op fights are already local. Found that exploring before joining a co-op fight locks a hero out (16A). Reports #2790 and #2791 added |
+| 2026-12-23 | Hiding from shooters measured on real floors: it works far better than the chase the codex recommends (12A). Co-op lockout and ally look done in 1.0.2 |
+| 2026-12-23 | Shooters do follow a hero who hides, but stay at range, so advice alone won't fix the stinger (12A). Loudness measured for #2791 (18A) |
+| 2026-12-23 | 15A: what each path really does against what its card says, wrong path names in the HUD, and a first look at the six unplayed paths. 9C: what the new play notes can't answer yet. Shooters that stand their ground don't raise the win rate (12A) |
+| 2026-12-23 | 16C corrected: most teamwork already exists, but the combo bonus has never worked and is now a repair item. New bug in 10C: invisible forge stations that use up potions or replace an enchantment on contact. 1.0.3 is live |
 
-**Worth deepening next:** where co-op players wait (16A), whether cover and doors really stop a stinger on generated floors (12A), and which of the unplayed paths hold up (15A).
+**Worth deepening next:** whether the Grovekeeper is really weak (15A), whether deaths on floors 16 to 20 rose with the shooter change (12A), and whether campfires, weak walls and echo rooms can be seen (10C).
 Each can be done by reading code or with a small simulation, without touching the 1.0 branch.
