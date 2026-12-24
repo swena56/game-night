@@ -677,9 +677,9 @@ body.shattered-active #tipCard { display: none !important; }
 .spd-perf-panel { position: absolute; top: 56px; left: 8px; z-index: 40; pointer-events: none; font: 12px/1.35 ui-monospace, Menlo, monospace; color: var(--venom-hi); background: color-mix(in srgb, var(--ob-0) 72%, transparent); border: 1px solid var(--iron); border-radius: var(--r-1); padding: 4px 7px; }
 .spd-perf-panel b { color: var(--venom-hi); }
 .spd-perf-bench { pointer-events: auto; margin-bottom: 3px; display: flex; flex-direction: column; gap: 3px; }
-.spd-perf-bench button { font: inherit; color: var(--bone-3); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 6px 8px; min-height: 32px; cursor: pointer; align-self: flex-start; }
+.spd-perf-bench button { font: inherit; color: var(--ob-0); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 6px 8px; min-height: 32px; cursor: pointer; align-self: flex-start; }
 .spd-perf-bench textarea { font: 11px/1.3 ui-monospace, Menlo, monospace; width: min(92vw, 560px); color: var(--bone); background: var(--ob-0); border: 1px solid var(--iron); border-radius: var(--r-1); }
-.spd-perf-run button { pointer-events: auto; font: inherit; color: var(--bone-3); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 4px 8px; min-height: 28px; cursor: pointer; }
+.spd-perf-run button { pointer-events: auto; font: inherit; color: var(--ob-0); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 4px 8px; min-height: 28px; cursor: pointer; }
 
 /* Abandon-run confirm: sits above every other window */
 .spd-confirm-backdrop { z-index: 60; }
@@ -1115,7 +1115,7 @@ body.spd-pad-active .spd-modal :focus {
   padding: 0 3px;
   border-radius: var(--r-2);
   background: var(--ember);
-  color: var(--bone);
+  color: var(--ob-0);
   font-size: var(--spd-fs-xs);
   font-weight: 800;
   line-height: 15px;
@@ -1695,12 +1695,12 @@ body.spd-pad-active .spd-modal :focus {
 }
 .spd-replay-cell.is-hero {
   background: var(--frost);
-  color: var(--bone);
+  color: var(--ob-0);
   font-weight: 700;
 }
 .spd-replay-cell.is-enemy {
   background: var(--blood);
-  color: var(--blood-hi);
+  color: var(--bone);
   font-weight: 700;
 }
 
@@ -1777,10 +1777,15 @@ label.spd-set-row { cursor: pointer; }
 .spd-set-slider { flex: 0 1 60%; display: flex; align-items: center; gap: 8px; }
 .spd-set-slider input { flex: 1; min-width: 0; accent-color: var(--gold-hi); }
 .spd-set-slider output { flex: none; width: 42px; text-align: right; font-variant-numeric: tabular-nums; color: var(--bone-2); }
-.spd-set-more summary { cursor: pointer; display: list-item; padding: 8px 0; font-size: var(--spd-fs-lg); color: var(--bone); }
+.spd-set-more summary { cursor: pointer; display: list-item; box-sizing: border-box; padding: 11px 0; font-size: var(--spd-fs-lg); color: var(--bone); }
 .spd-set-help { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 6px 0; font-size: var(--spd-fs-md); color: var(--bone-2); }
 .spd-set-help dt { color: var(--bone); }
 .spd-set-help dd { margin: 0; }
+.spd-about { border-top: 1px solid var(--iron); font-size: var(--spd-fs-md); color: var(--bone-2); line-height: 1.45; }
+.spd-about summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--bone); }
+.spd-about ul { margin: 0 0 10px; padding-left: 18px; }
+.spd-about li { margin-bottom: 6px; }
+.spd-about-legal { white-space: pre-line; }
 .spd-set-foot { padding: 12px 0 4px; border-top: 1px solid var(--iron); }
 @container spd (max-width: 599px) or (max-height: 499px) {
   .spd-modal.spd-settings { width: 100%; height: 100%; }

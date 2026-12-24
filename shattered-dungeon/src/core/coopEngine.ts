@@ -3794,6 +3794,8 @@ export class CoopEngine {
               }
             }
           }
+          // a wand sets off what a teammate laid; water and oil already count in the wand's own damage above
+          if (!rivalHit && !isBow && !isTome) dmg += this.checkAndTriggerComboAssist(hero, tEnemy, dmg, { ailmentsOnly: true });
           this.events.emit({
             type: 'attack',
             attackerId: hero.id,
@@ -4595,7 +4597,7 @@ export class CoopEngine {
     attacker: CoopHero,
     enemy: Enemy,
     baseDmg: number,
-    opts: { element?: 'fire' | 'shock' | 'frost' | 'physical' } = {}
+    opts: { element?: 'fire' | 'shock' | 'frost' | 'physical'; ailmentsOnly?: boolean } = {}
   ): number {
     if (this.state.match || enemy.isAlly || enemy.hp <= 0 || baseDmg <= 0) return 0;
     const floor = this.getFloor();
@@ -4604,7 +4606,7 @@ export class CoopEngine {
     let bonusDmg = 0;
     let setterId: string | undefined;
 
-    if (opts.element === 'fire' && (cell?.oil ?? 0) > 0) {
+    if (!opts.ailmentsOnly && opts.element === 'fire' && (cell?.oil ?? 0) > 0) {
       comboName = 'Blaze Detonation';
       bonusDmg = Math.max(3, Math.round(baseDmg * 0.25));
       if (cell) {
@@ -4612,7 +4614,7 @@ export class CoopEngine {
         cell.fire = Math.max(cell.fire, 3);
       }
       applyStatus(enemy.statuses, 'burning', 3, 2, attacker.playerName);
-    } else if (opts.element === 'shock' && cell?.type === TileType.Water) {
+    } else if (!opts.ailmentsOnly && opts.element === 'shock' && cell?.type === TileType.Water) {
       comboName = 'Storm Surge';
       bonusDmg = Math.max(3, Math.round(baseDmg * 0.25));
     } else {

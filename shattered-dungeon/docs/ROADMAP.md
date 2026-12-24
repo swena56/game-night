@@ -287,7 +287,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Performance:** export under a second. **Done:** checked on one iPhone and one Android phone.
 
 #### TW-104 Fights you can read
-**P1 · L · risk: brighter kills the mood · status: every throw and the fire and frost wands show what they cover (1.2, uncommitted); a hard turn is summed up in the log; the whole-room view and the picture test are open · needs: 003 for the test pictures**
+**P1 · L · risk: brighter kills the mood · status: every throw and the fire and frost wands show what they cover (1.2, on `torchworn-1.2`); a hard turn is summed up in the log; the whole-room view and the picture test are open · needs: 003 for the test pictures**
 - **Evidence:** reports #2787, #2788 and #2790 were about reading a fight. No preview exists for where a throw's blast is cut off by walls (#2598).
 - **Problem:** the rules warn fairly, but the picture doesn't always pass it on.
 - **Solution:** an order of importance (marks, foes, hero, items, world); throw previews; a last-turn recap; a whole-room view.
@@ -313,7 +313,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** a tester acts sensibly within 15 s after a day. **Test:** the first tap only closes the card. **Performance:** no flash on resume (`shattered_qol_browser.js`). **Done:** old saves count as a short break.
 
 #### TW-107 Prompts and targeting out of `App.tsx`
-**P2 · M · risk medium · status: begun (1.2, uncommitted): the end-of-run window, the performance panel and small helpers are out, 5,610 lines left; prompts and targeting are not · needs: 001**
+**P2 · M · risk medium · status: begun (1.2, on `torchworn-1.2`): the end-of-run window, the performance panel and small helpers are out, 5,610 lines left; prompts and targeting are not · needs: 001**
 - **Evidence and problem:** each window has its own rules, which caused #2789 and keys moving the hero behind windows.
 - **Solution:** one prompt host with one set of rules, and one targeting module. **Player benefit:** windows behave the same everywhere.
 - **Approach:** move, don't rewrite; one kind of window at a time. **Files:** `ui/App.tsx`, `ui/Modals.tsx`, `ui/focusNav.ts`.
@@ -382,7 +382,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** two heroes of a class at floor 20 share at most two thirds of their talents. **Test:** 120 runs a class. **Performance:** none. **Done:** two builds a class win.
 
 #### TW-304 Playable by more people
-**P1 · M · risk: takes room from the dungeon · status: many settings, weak defaults; smallest base text is 12 px (1.2, uncommitted) · needs: 102**
+**P1 · M · risk: takes room from the dungeon · status: many settings, weak defaults; 12 px smallest text (1.2); contrast and button size are measured on ten phone screens (uncommitted); first-launch choice, aids and full runs by keyboard and screen reader are open · needs: 102**
 - **Evidence:** colour-vision modes, captions, reduced motion and larger text exist. Base text starts at 11 px, and contrast has not been checked as a whole. No full run by keyboard or screen reader is on record.
 - **Problem:** help hidden in settings doesn't reach those who need it. **Solution:** 12 px smallest text on phones, 44 px main controls and checked contrast as defaults; a skippable first-launch choice; three aids fixed at the start of a run.
 - **Player benefit:** more people can play. **Approach:** show less, rather than shrink. **Files:** `ui/theme.css`, `ui/hud.css`, `ui/accessibility.ts`, `core/types.ts` (aids in the config).
@@ -426,8 +426,8 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** three or more new kinds in run 10. **Test:** a count over 10 imagined players, 25 runs each. **Performance:** none. **Done:** two returning players say something surprised them.
 
 #### TW-405 Honest co-op
-**P2 · M · risk low · status: playable, unmeasured; bots' results are no longer made up (1.2, uncommitted) · needs: 305 in part**
-- **Evidence:** co-op difficulty and waiting time have never been measured. When every person has fallen, `games/shattered.py` advances the bots with random numbers, even to a win. Wands don't set off party combos.
+**P2 · M · risk low · status: playable, unmeasured; bots' results are no longer made up (1.2); wands set off party combos (uncommitted); waiting is not measured · needs: 305 in part**
+- **Evidence:** co-op difficulty and waiting time have never been measured. When every person has fallen, `games/shattered.py` advances the bots with random numbers, even to a win. Wands didn't set off party combos.
 - **Problem:** it isn't known to be good, and its results can be invented. **Solution:** measure waiting by cause; end a room on what happened; let wands set off combos; require round checks.
 - **Player benefit:** less waiting, true results. **Approach:** small fixes only; the rework waits for TW-701. **Files:** `core/coopEngine.ts`, `games/shattered.py`, `server/`.
 - **Accept when:** waiting is reported by cause for one real session. **Test:** soak with reconnects; chaos test. **Performance:** commands under 25 ms at the 95th percentile. **Done:** labelled beta, with known limits listed.
@@ -470,7 +470,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 6: open the doors (2.0)
 
 #### TW-601 Its own name on everything
-**P0 for a public release · M · risk: may force renames or rewrites · status: first reading done, see `origins.md`: 14 names replaced (1.2); the weapon numbers match the original's and wait for the owner · start the reading now**
+**P0 for a public release · M · risk: may force renames or rewrites · status: first reading done, see `origins.md`: 14 names replaced (1.2); credits and licences are in Settings (uncommitted); the weapon numbers match the original's and wait for the owner · start the reading now**
 - **Evidence:** `games/shattered.py` says "inspired by Shattered Pixel Dungeon", a GPL-licensed game. An originality pass was made on 7 December (`f718cb1`), and names on screen are mostly its own. The six classes and twelve paths still use that game's ids inside, and parts such as strength requirements, upgrade scrolls and several item names follow it closely. There is no licence file for this project.
 - **Problem:** ideas are free to share, but copied text or code is not. Nobody has checked which is which, and only the owner can take advice on it.
 - **Solution:** list every name, text, number table and formula that resembles the original; replace what isn't clearly its own; choose a licence; add a credits page with three.js, React, Socket.IO and the fonts.
@@ -478,20 +478,20 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** each listed item is marked own, common to the genre, or replaced. **Test:** a script that fails on a list of names not to use. **Performance:** none. **Done:** the owner has signed it off.
 
 #### TW-602 Every browser, and pictures that don't drift
-**P1 · M · risk low · status: Chromium only on record; a one-floor run for Firefox and WebKit is in the nightly (1.2, uncommitted, not yet run on GitHub) · needs: 002**
+**P1 · M · risk low · status: Chromium only on record; a one-floor run for Firefox and WebKit is in the nightly (1.2, on `torchworn-1.2`, not yet run on GitHub) · needs: 002**
 - **Evidence:** no browser script runs Firefox or Safari's engine; `RELEASE.md` promises both. `shattered_graphics_browser.js` is stale.
 - **Problem:** support is claimed, not tested. **Solution:** one short run in Firefox and WebKit each night; 12 fixed pictures compared; repair or remove the stale script.
 - **Player benefit:** works on an iPhone. **Approach:** WebKit on Linux is not Safari on a phone, so also try one iPhone by hand. **Files:** `tests/shattered_browser.js`, workflows, `render/visualRegression.ts`.
 - **Accept when:** both engines finish a floor. **Test:** itself. **Performance:** under 15 minutes. **Done:** the supported list is true.
 
 #### TW-603 In by the first torch
-**P1 · M · risk medium · status: about 990 kB compressed in one go · needs: 005**
+**P1 · M · risk medium · status: about 1,012 kB compressed in one go; a test stops it growing past 1,030 (uncommitted) · needs: 005**
 - **Evidence:** shattered.js 832 kB, three.js 134 kB, CSS 26 kB, all compressed. **Problem:** a first visit on a phone may be slow; it has not been timed. **Solution:** load the first region, then the rest while the player chooses a hero.
 - **Player benefit:** playing in seconds. **Approach:** the bundle must stay usable offline through the service worker. **Files:** `vite.config.ts`, `gameNightEntry.tsx`, `static/sw.js`.
 - **Accept when:** first step in under 10 s on a typical mobile connection. **Test:** throttled browser, first and second visit. **Performance:** first load at most 600 kB. **Done:** the size is a gate.
 
 #### TW-604 Running it for strangers
-**P1 · M · risk medium · status: deploys by hand; the co-op server has a cap on rooms (1.2, uncommitted) · needs: 001**
+**P1 · M · risk medium · status: deploys by hand; the co-op server has a cap on rooms (1.2); what leaves the device is told in Settings (uncommitted) · needs: 001**
 - **Evidence:** the public site sends no error signal; the co-op server has no limit on rooms; rollback is written down, never practised.
 - **Problem:** fine for friends, thin for strangers. **Solution:** a cap on rooms; origin limits; an alert on health; a practised rollback; a feedback link inside the game; a short privacy page.
 - **Player benefit:** it is up, and someone listens. **Approach:** keep it small: one server, one script. **Files:** `server/index.ts`, `server/roomManager.ts`, `compose*.yaml`, `docs/RELEASE.md`.

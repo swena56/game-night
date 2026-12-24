@@ -39,7 +39,8 @@ regions by name. A pass on 7 December (`f718cb1`) replaced most of them.
 | Socket.IO 4.8 | MIT |
 | Alegreya SC, Barlow Semi Condensed | SIL Open Font License; texts in `static/fonts/OFL-*.txt` |
 
-No page in the game shows these yet, and the built bundle should carry the MIT notices.
+Settings shows these with the MIT notice in full (`ui/Credits.tsx`), so the built bundle carries it too. `tests/credits.test.ts`
+fails if a bundled package isn't named.
 
 ## What the owner needs to decide
 

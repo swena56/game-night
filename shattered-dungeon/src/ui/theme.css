@@ -178,7 +178,8 @@
 
 .spd-root :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
 @media (pointer: coarse) {
-  .spd-btn { min-height: 44px; }
+  .spd-btn { min-height: 44px; min-width: 44px; }
+  .spd-root details > summary { min-height: 44px; }
   .spd-chip-btn, .spd-btn-sm { min-height: 40px; }
 }
 

@@ -67,6 +67,7 @@
 
 .spd-filter-tabs { margin-bottom: 7px; flex: 0 0 auto; }
 .spd-filter-tabs .tw-tab { padding-inline: 7px; min-height: 34px; }
+@media (pointer: coarse) { .spd-filter-tabs .tw-tab { min-height: 44px; } }
 .spd-inv-tools { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .spd-inv-tool-options { display: flex; align-items: center; gap: 6px; }
 .spd-inv-search { flex: 1 1 110px; min-width: 0; }

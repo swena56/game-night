@@ -94,6 +94,32 @@ describe('combos', () => {
     expect(foe.hp).toBeLessThanOrEqual(after);
     expect(combos).toHaveLength(1);
   });
+
+  it("a wand sets off what a teammate laid, once, and never the caster's own", () => {
+    const { eng, floor, a, b } = party();
+    const foe = createEnemyFromTemplate('gnoll', 'g', a.x + 1, a.y, 'normal');
+    Object.assign(foe, { hp: 400, maxHp: 400, defenseSkill: 0, attackSkill: 0 });
+    floor.enemies.push(foe);
+    for (const [h, id, kind] of [[a, 'wa', 'wand_frost'], [b, 'wb', 'wand_magic_missile']] as const) {
+      const wand = createItemFromTemplate(kind, id, { identified: true });
+      wand.charges = 5;
+      h.inventory.push(wand);
+    }
+    const combos: { attackerId: string; setterId: string; bonusDamage: number }[] = [];
+    eng.events.subscribe((e) => { if (e.type === 'combo_assist') combos.push(e); });
+    eng.recomputeAllFOV();
+    eng.updateTurnMode();
+    const zap = (p: 'p1' | 'p2', id: string) => eng.handlePlayerCommand(p, { type: 'zap_item', itemId: id, tx: foe.x, ty: foe.y }, { confirm: true });
+    const wait = (p: 'p1' | 'p2') => eng.handlePlayerCommand(p, { type: 'wait' }, { confirm: true });
+    zap('p1', 'wa'); wait('p2');
+    zap('p1', 'wa'); wait('p2');
+    expect(combos).toHaveLength(0);
+    wait('p1'); zap('p2', 'wb');
+    expect(combos).toEqual([expect.objectContaining({ attackerId: 'p2', setterId: 'p1' })]);
+    expect(combos[0].bonusDamage).toBeGreaterThan(0);
+    wait('p1'); zap('p2', 'wb');
+    expect(combos).toHaveLength(1);
+  });
 });
 
 describe('the wire', () => {

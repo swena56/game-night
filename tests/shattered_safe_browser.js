@@ -2,6 +2,7 @@
 //   SPD_URL=http://localhost:5173/ node tests/shattered_safe_browser.js [outDir] [part,part]
 // Parts: choice (20 fast taps choose no relic), explore (keeps going, a tap only stops it), slow (storage answers after 10 s),
 // tabs (one tab at a time), back (the return card), file (progress out and in again), salvage (asking moves nothing),
+// legible (contrast and button sizes on the first screens),
 // fault (a broken rule says so and the game goes on), aside (a run waits while another is played), aim (a throw shows what it covers; look at aim.png).
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -52,6 +53,84 @@ const DESK = { viewport: { width: 1280, height: 800 } };
   const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
 
   const parts = {
+    // every screen a phone shows first: text that can be read, buttons that can be hit
+    async legible() {
+      const ctx = await browser.newContext(PHONE);
+      const page = await open(ctx, 'SAFE-READ');
+      const found = [];
+      const sweep = async (where) => {
+        await page.waitForTimeout(700);
+        await shot(page, `read-${where}`);
+        found.push(...(await page.evaluate(() => {
+          const rgba = (c) => { const m = c.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0]; return [m[0], m[1], m[2], m[3] ?? 1]; };
+          const over = (t, b) => [0, 1, 2].map((i) => t[i] * t[3] + b[i] * (1 - t[3]));
+          const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const name = (el) => `${el.tagName.toLowerCase()}.${String(el.className?.baseVal ?? el.className).split(' ').slice(0, 2).join('.')} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 28)}"`;
+          const onTop = (el, r) => { const x = r.left + r.width / 2, y = r.top + r.height / 2; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false; const t = document.elementFromPoint(x, y); return t && (el.contains(t) || t.contains(el)); };
+          const out = [];
+          for (const el of document.querySelectorAll('.spd-root *')) {
+            const own = [...el.childNodes].some((n) => n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.textContent));
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height || !onTop(el, r)) continue;
+            const cs = getComputedStyle(el);
+            if (own && cs.visibility === 'visible' && !el.closest('[aria-disabled="true"], :disabled')) {
+              // everything behind the text, down to the first solid colour; a picture can't be judged from here
+              const layers = []; let picture = false, solid = false, fade = 1;
+              for (let n = el; n && !solid; n = n.parentElement) {
+                const s = getComputedStyle(n);
+                fade *= Number(s.opacity);
+                if (/url|gradient/.test(s.backgroundImage)) { picture = true; break; }
+                const b = rgba(s.backgroundColor);
+                if (b[3] > 0) layers.push(b);
+                solid = b[3] === 1;
+              }
+              if (!picture) {
+                const back = layers.reverse().reduce((b, l) => over(l, b), [60, 50, 40]);
+                const c = rgba(cs.color); c[3] *= fade;
+                const [hi, lo] = [lum(over(c, back)), lum(back)].sort((x, y) => y - x);
+                const ratio = (hi + 0.05) / (lo + 0.05), size = parseFloat(cs.fontSize);
+                const need = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700) ? 3 : 4.5;
+                if (ratio < need) out.push(`contrast ${ratio.toFixed(1)}: ${name(el)}`);
+              }
+            }
+            if (el.matches('button, summary, select, [role="button"], [role="tab"]')) {
+              // the area that answers a finger, found by asking the page: a button may reach past its picture
+              const hits = (x, y) => { const t = document.elementFromPoint(x, y); return Boolean(t) && el.contains(t); };
+              const mx = r.left + r.width / 2, my = r.top + r.height / 2;
+              const reach = (dx, dy) => { let n = 0; while (n < 400 && hits(mx + dx * (n + 1), my + dy * (n + 1))) n++; return n; };
+              // part of it may be scrolled out of sight or under something else, so its own size counts too
+              const w = Math.max(r.width, reach(-1, 0) + reach(1, 0) + 1), h = Math.max(r.height, reach(0, -1) + reach(0, 1) + 1);
+              if (Math.min(w, h) < 40) out.push(`small ${Math.round(w)}x${Math.round(h)}: ${name(el)}`);
+            }
+          }
+          return [...new Set(out)];
+        })).map((f) => `${where}: ${f}`));
+      };
+      await sweep('threshold');
+      await begin(page);
+      await quiet(page);
+      await sweep('game');
+      await page.locator('[data-spd-bag]').click();
+      await sweep('bag');
+      await page.keyboard.press('Escape');
+      const setting = page.locator('[data-testid="settings"]');
+      for (let i = 0; i < 5 && !(await page.getByText('Settings', { exact: true }).first().isVisible()); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(400); }
+      await sweep('menu');
+      await page.getByText('Settings', { exact: true }).first().click();
+      await setting.waitFor();
+      for (const t of ['display', 'sound', 'gameplay', 'controls', 'access']) { await page.locator(`[data-testid="settings-tab-${t}"]`).click(); await sweep(`settings-${t}`); }
+      for (const t of ['about-privacy', 'about-credits']) await page.locator(`[data-testid="${t}"] summary`).click();
+      await page.locator('[data-testid="about-privacy"]').scrollIntoViewIfNeeded();
+      await sweep('credits');
+      await setting.getByText('Close', { exact: true }).click();
+      for (let i = 0; i < 5 && !(await page.getByText('Main menu', { exact: true }).isVisible()); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(400); }
+      await page.getByText('Main menu', { exact: true }).click();
+      await page.locator('[data-testid="title-screen"]').waitFor();
+      await sweep('title');
+      console.log(found.join('\n'));
+      assert.deepEqual(found, [], 'text too faint or buttons too small');
+      await ctx.close();
+    },
     async choice() {
       const ctx = await browser.newContext(PHONE);
       const page = await open(ctx, 'SAFE-CHOICE');

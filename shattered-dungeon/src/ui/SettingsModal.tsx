@@ -8,6 +8,7 @@ import { BUILD_ID } from '../buildInfo';
 import { notesText, playNotes } from './playNotes';
 import { ProgressFile, type ProgressPort } from './ProgressFile';
 import { ColorVisionPalettePreview } from './Section10Panels';
+import { Credits } from './Credits';
 import { UiIcon } from './UiIcon';
 
 const TABS = [
@@ -147,6 +148,7 @@ export const SettingsModal: React.FC<{
           {tab === 'gameplay' && <GameplayTab {...panel} />}
           {tab === 'controls' && <ControlsTab {...panel} />}
           {tab === 'access' && <AccessTab {...panel} />}
+          <Credits />
           <div className="spd-set-foot">
             <button type="button" className={`spd-btn ${confirmReset ? 'spd-btn-danger' : ''}`} onClick={reset} data-testid="settings-reset">
               {confirmReset ? 'Tap again to reset every tab' : 'Reset all settings'}

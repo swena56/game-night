@@ -19,6 +19,10 @@ Clearer, kinder, and safe to put down.
 - A run can be set aside while you play another, and the main menu or the end of the other run takes you back to it. There is
   room for one. It goes along in a progress file.
 - When a turn hurts from more than one side, or takes a quarter of your health, the log sums up what did it.
+- In a party, a wand sets off what a teammate laid on a foe, as a blow already did.
+- Settings end with what leaves your device, and with credits and licences.
+- On phones, the torch and sanity gauges, the oil and food buttons and the backpack's tabs are easier to hit. Text on four
+  small coloured labels can be read.
 - The Pit Fighter's combo is shown.
 - Resting says what oil it burned, and its button what it can cost at most.
 - An error page that says what is saved and lets you copy a report. Faults that don't stop the game show a bar with the same.

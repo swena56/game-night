@@ -52,6 +52,7 @@
 }
 /* a finger-sized target around a slim gauge */
 .tw-vital-btn::after { content: ''; position: absolute; inset: -5px -4px -8px; }
+@media (pointer: coarse) { .tw-vital-btn::after { inset: -14px -4px -9px; } } /* over the health bar, which is no button */
 .tw-vital-btn .tw-gauge { width: 100%; }
 .tw-stance { font-size: var(--spd-fs-sm); line-height: 1.1; padding-left: 20px; color: var(--bone-3); white-space: nowrap; }
 /* sanity takes more of the row as it matters more */
@@ -362,5 +363,5 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 /* upright phones: the gauges need the width, so supplies take a row of their own */
 @container spd (max-width: 479px) {
   .tw-supplies { grid-column: 1 / -1; margin-top: 7px; }
-  .tw-supply { flex: 1; flex-direction: row; gap: 5px; min-height: 36px; }
+  .tw-supply { flex: 1; flex-direction: row; gap: 5px; min-height: 42px; }
 }
