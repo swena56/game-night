@@ -16,7 +16,7 @@ export type ServiceId =
   // survival: the lamp, the body, the mind, and a hand for whoever has nothing left
   | 'refuel' | 'mend' | 'steady' | 'alms'
   // specialization
-  | 'edge' | 'attune' | 'transmute' | 'survey'
+  | 'edge' | 'attune' | 'transmute' | 'survey' | 'charge'
   // paid for in peace of mind, never coin
   | 'whisper' | 'barter' | 'unname';
 
@@ -80,7 +80,10 @@ export const ECONOMY = {
     transmute: { base: 90, perRank: 45 },
     /** lamp filled on the spot: cheaper by the drop than flasks, but none of it can be carried off */
     refuel: { perOil: 0.1, least: 60 },
-    mend: { price: 75 },
+    /** dearer the deeper it is asked for: past the second floor nothing else mends everything (wounds.ts) */
+    mend: { base: 65, perFloor: 5 },
+    /** a wand filled on the spot, by the charge: the only refill for one the hero isn't attuned to (attunement.ts) */
+    charge: { perCharge: 14, perLevel: 0.15 },
     steady: { price: 45, sanity: 40, ward: 40 },
     /** given to a hero who can't pay for the cheapest flask or loaf: once a merchant */
     alms: { oilUnder: 90, purseUnder: 40 },
@@ -198,19 +201,19 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'arcanist', name: 'Arcanist', icon: '🔮', tint: '#8f7fd6',
     blurb: 'Wands, rings, scrolls and enchantments cut to order.',
     greeting: '"Every blade wants to be something more. I only ask what it wants."',
-    services: ['enchant', 'attune', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
+    services: ['charge', 'enchant', 'attune', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
   },
   curio: {
     kind: 'curio', name: 'Curio Dealer', icon: '🏺', tint: '#d4b06a',
     blurb: 'One of everything, and never the same one twice.',
     greeting: '"Look, do not touch. Unless you can pay for it."',
-    services: ['transmute', 'scout', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
+    services: ['transmute', 'charge', 'scout', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['ring', 'misc'], tradeText: 'rings and curiosities',
   },
   peddler: {
     kind: 'peddler', name: 'Wandering Peddler', icon: '🧳', tint: '#a8926a',
     blurb: 'A small pack, a short stay, and whatever fell off the last cart.',
     greeting: '"A customer with a pulse! Quickly now, before something hears us."',
-    services: ['refuel', 'scout', 'identify'], trade: [], tradeText: '',
+    services: ['refuel', 'charge', 'scout', 'identify'], trade: [], tradeText: '',
   },
   archivist: {
     kind: 'archivist', name: 'Archivist', icon: '📚', tint: '#7fa3b8',
@@ -287,6 +290,17 @@ export function enchantPrice(tier: number | undefined, replaces: boolean): numbe
 export function reworkPrice(rank: number, done = 0): number {
   const r = ECONOMY.services.rework;
   return (r.base + r.perRank * rank) * Math.pow(r.again, done);
+}
+
+export function mendPrice(depth: number): number {
+  const m = ECONOMY.services.mend;
+  return m.base + m.perFloor * depth;
+}
+
+/** Filling a wand: each missing charge, a little dearer in a finer wand. */
+export function chargePrice(item: Pick<Item, 'level' | 'charges' | 'maxCharges'>): number {
+  const c = ECONOMY.services.charge;
+  return Math.max(0, (item.maxCharges ?? 0) - (item.charges ?? 0)) * c.perCharge * (1 + c.perLevel * Math.max(0, item.level));
 }
 
 export function edgePrice(tier: number | undefined): number {

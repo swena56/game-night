@@ -2,6 +2,41 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.3.0 (unreleased)
+
+The descent bites. Measurements, and what they can't show, are in docs/descent-1.3.md.
+
+### Added
+- Guardians answer a hero who keeps their distance: each has an attack that reaches across its arena. A third hit in a row by
+  the same means (wands, throws or shots) is read, and does half as much until you strike by hand, change means or break
+  one of its attacks. A mark on the guardian says so.
+- From its later stages a guardian marks an attack and still fights that turn, chains attacks at the end, and is open for
+  less time after a miss. The Mire Sovereign, where marks are learned, only does so at the end.
+- The Ember Stinger's heavy spine and the Brass Acolyte's palm strike are marked a turn ahead.
+- A throw or a bolt aimed at a powder keg sets it off.
+- Merchants who know wands refill them, for gold.
+- Each difficulty says what it changes.
+
+### Changed
+- Resting mends up to three quarters of your health (three fifths on Hard); the health gauge marks the line. The first two
+  floors mend fully. Firelight, food, draughts, springs and camps go above it, a fire up to a set amount a floor.
+- Only a hero's best wands gather charge by themselves: four for the Mage, three for the Cleric, one for the rest. Others keep
+  the charges they have and can be refilled.
+- Hard is less about health: foes have a tenth more, not a quarter. Guardians read you sooner and press from the start, and a
+  second draught soon after the first does half as much.
+- Creatures of the last region arrive earlier, a few at a time, instead of all on floor 21, and deep foes grow in smaller steps.
+- Some middle floors give a vigil candle in place of an oil flask.
+- Below the first region a carried torch steadies your mind only so far, less the deeper you are; the sanity gauge marks the
+  line. Fires, candles and draughts do the rest. Hex Scribes, Veil Sirens, the Oculus of Ruin and necromancers fray it when
+  they hurt you.
+- Mending at a merchant costs more on deeper floors.
+- Guardians no longer flee in terror; it weakens them instead.
+
+### Fixed
+- A foe killed twice in one moment paid its experience and loot twice.
+- Two Clockwork Repairers could keep each other alive for ever. Each now has parts for five repairs.
+- A guardian that marked an attack without giving up its turn could lose the attack.
+
 ## 1.2.0 (unreleased)
 
 Clearer, kinder, and safe to put down.

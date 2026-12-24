@@ -22,7 +22,7 @@ Tick a box only with evidence: a run, a commit, a session note. "The code exists
 |---|---|
 | **1.1.1** | It is on `main` and tagged; stations and combos have been seen working in a real co-op room; the reconnect soak passed |
 | **1.2** | Explore takes under 10 presses on an empty lit floor; 20 fast taps through a guardian's death choose nothing; every interruption case keeps the run; five newcomers did better than the first five |
-| **1.3** | No ordinary floor costs over 1.5 times the one before; the careful bot loses 8–15% of guardian fights from floor 10; two people name a tense moment before floor 10 |
+| **1.3** | No ordinary floor costs over 1.5 times the one before; the careful bot loses 8–15% of guardian fights from floor 10; two people name a tense moment before floor 10. **State 24 December:** built, not met; see [descent-1.3.md](descent-1.3.md). The 8–15% line needs the owner's decision: the bots only reach it by shutting out a hero in shop gear |
 | **1.4** | Fewer items than before; every class within 12 points of the average; five floors finished by keyboard, by screen reader and with one thumb |
 | **1.5** | Two of three testers douse the torch unprompted; the room causes 10–15% of kills; three or more new kinds in run 10 |
 | **1.6** | An hour on a mid-range phone with no lost context; the owner approves the pictures and the sound; half of testers can say what light has to do with memory |

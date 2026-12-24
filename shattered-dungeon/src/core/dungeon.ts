@@ -295,6 +295,7 @@ export function generateFloor(
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
       floor.seed = floorSeed;
+      if (difficulty === 'hard') floor.hard = true;
       if (isBossFloor && opts.chambers !== false && depth < maxDepth && !isBossDepth(depth + 1, maxDepth)) {
         // #2628: the short way down, beside the ordinary stairs behind the same locked door
         const short = { x: floor.exit.x + 2, y: floor.exit.y };
@@ -637,17 +638,17 @@ export const generateSewerFloor = generateFloor;
  * warned now (encounter.ts), so a fight has to last long enough for the warnings to be the fight. Measured on full runs:
  * without it a hero who read the marks left floors 5-20 with over 85% health (scripts/bossLab.ts, balance-report.md).
  */
-const GUARDIAN_VIGOR: Partial<Record<EnemyKind, number>> = {
+export const GUARDIAN_VIGOR: Partial<Record<EnemyKind, number>> = {
   mire_sovereign: 1.35, razor_phantom: 1.6, ironclad_colossus: 1.5, sovereign_auric: 1.25, vaelor: 1.4,
 };
 
 /**
- * How much harder a guardian hits on its own floor, over its template. Full runs reach guardians far better equipped than
- * the lab's kits do, and lost 3 of 1,040 fights (docs/simulation-qa-findings.md). More health alone only made the fights longer, and
- * more than this left a hero with one healing potion no chance. Sovereign Auric stays: with the
- * torch out that fight is the hardest already, and 1.1 left an armoured hero no win in four.
+ * How much harder a guardian hits on its own floor, over its template: about as hard as the ordinary foes of the floors
+ * just above it do (lateFoes.ts). They had been left behind, so Sovereign Auric's blow was lighter than a City guard's.
+ * It is no answer on its own: guardians were harmless because they spent nine turns in ten not striking (docs/descent-1.3.md).
+ * The Mire Sovereign, met on floor 5, keeps its template; Auric gets least, since that fight is the hardest with the torch out.
  */
-const GUARDIAN_MIGHT: Partial<Record<EnemyKind, number>> = { mire_sovereign: 1.2, razor_phantom: 1.1, ironclad_colossus: 1.25, vaelor: 1.3 };
+export const GUARDIAN_MIGHT: Partial<Record<EnemyKind, number>> = { razor_phantom: 1.15, ironclad_colossus: 1.35, sovereign_auric: 1.05, vaelor: 1.3 };
 
 function generateBossFloor(
   depth: number,
@@ -1704,7 +1705,7 @@ function generateStandardFloor(
 
   // Guaranteed regional progression loot: a flask of lamp oil per floor keeps the torch going (phase 2: was a ration)
   const foodPos = pickGroundTile();
-  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate('oil_flask', allocId()) });
+  groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate(floorLight(depth), allocId()) });
   // TODO #11: one floor in six also has a rare coloured oil beside the lamp oil (from the seed, so the layout's rng is untouched)
   if (depth > 1 && hashSeed(`${floorSeed}|coloured-oil|${depth}`) % 6 === 0) {
     const kind = (['oil_brimstone', 'oil_frostwick', 'oil_lumen'] as const)[hashSeed(`${floorSeed}|oil-kind`) % 3];
@@ -2602,18 +2603,27 @@ function placeLateScenes(floor: DungeonFloor, floorSeed: number, allocId: () => 
   if (partySize > 1) attempt(() => placeTwinLevers(floor, floorSeed, claimedTiles(floor)));
 }
 
-/** Of the healing potions lying on a floor past the first region, the share swapped for another potion (solo). */
-export const HEAL_SWAP = 0.6;
+/**
+ * The light a floor always gives. Heroes left the middle floors with four to six spare flasks and the deep ones with none
+ * (roadmap TW-402), so some middle floors give a vigil candle instead: a place to be safe in, set down where it matters,
+ * rather than more walking. The deep floors keep their flask.
+ */
+export function floorLight(depth: number): 'oil_flask' | 'vigil_candle' {
+  return depth > 3 && depth < 10 && depth % 2 === 0 ? 'vigil_candle' : 'oil_flask';
+}
+
+/** Of the healing potions lying on a floor past the second, the share swapped for another potion (solo). */
+export const HEAL_SWAP = 0.8;
 const HEAL_STANDINS = ['potion_frost', 'potion_haste', 'potion_purification', 'potion_shielding', 'potion_liquid_flame'] as const;
 
 /**
  * Balance: every source of loot on a floor can lay down a healing potion, and by floor 16 a careful hero carried ten to
- * twenty spare full heals, so nothing on the way could threaten them (docs/balance-report.md, 2026-12-22). Past the first
- * region most of them become another potion, so a floor holds as much loot as before. A party shares what it finds
+ * twenty spare full heals, so nothing on the way could threaten them (docs/balance-report.md, 2026-12-22). Past the second
+ * floor most of them become another potion, so a floor holds as much loot as before. A party shares what it finds
  * and keeps more of them.
  */
 function thinHealing(floor: DungeonFloor, floorSeed: number, partySize: number): void {
-  if (floor.depth <= 5) return;
+  if (floor.depth <= 2) return;
   for (const gi of floor.groundItems) {
     if (gi.item.templateId !== 'potion_healing' || gi.item.questId) continue;
     const roll = hashSeed(`heal|${floorSeed}|${gi.x},${gi.y}`);
@@ -3148,11 +3158,17 @@ export function regionSpawnTable(region: RegionId, localDepth: number): { item: 
       { item: 'gaol_bulwark', weight: 1 },
       { item: 'necromancer', weight: localDepth >= 2 ? 2 : 0 },
       { item: 'clockwork_repairer', weight: 1 },
+      // two of the Halls' own come up to meet the hero a floor early, so floor 21 isn't six strangers at once
+      { item: 'cinder_herald', weight: localDepth >= 4 ? 2 : 0 },
+      { item: 'succubus', weight: localDepth >= 4 ? 2 : 0 },
     ],
     halls: [
+      // ...and the first floor of the Halls still has some of the City in it, while the two that kill from afar are rare
+      { item: 'monk_enemy', weight: localDepth === 1 ? 3 : 0 },
+      { item: 'dwarf_ghoul', weight: localDepth === 1 ? 3 : 0 },
       { item: 'succubus', weight: 4 },
-      { item: 'evil_eye', weight: 3 },
-      { item: 'scorpio', weight: 3 },
+      { item: 'evil_eye', weight: localDepth === 1 ? 1 : 3 },
+      { item: 'scorpio', weight: localDepth === 1 ? 1 : 3 },
       // Halls natives (polish plan phase 4); burning fists now roam the halls too, not just the boss arena
       { item: 'cinder_herald', weight: 3 },
       { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },

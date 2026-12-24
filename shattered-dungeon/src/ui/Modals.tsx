@@ -1,3 +1,4 @@
+import { DIFFICULTY_TEXT } from '../core/difficulty';
 import type { StationOffer } from '../core/section4Features';
 import { DUST_REROLL_COST,salvageMaterialYield,SCRAP_REINFORCE_COST } from '../core/crafting';
 import { unitSalePrice } from '../core/inventoryRules';
@@ -1934,6 +1935,7 @@ export const HeroSelectModal: React.FC<{
                     Hard
                   </button>
                 </div>
+                <div className="spd-hint-line">{DIFFICULTY_TEXT[selectedDiff]}</div>
                 <div className="spd-hs-seg">
                   {ASCENSION_DEFS.map((a) => {
                     const locked = a.level > maxUnlockedAsc;

@@ -12,7 +12,7 @@
 import { relicUnmovable } from './relics';
 import { insulatorTakes, shockImmune } from './legendaries';
 import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
-import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
+import { chebyshev, getTile, hasLineOfSight, isPassable, isSolid } from './fov';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus } from './status';
@@ -71,13 +71,13 @@ export const FOE_MOVES: Record<Exclude<EnemyKind, 'mire_sovereign' | 'razor_phan
   // --- Gilded Metropolis
   dwarf_ghoul: { name: 'Pounce', icon: '🧟', text: 'Crouches, then leaps 2 tiles onto you.', counter: 'Step off the marked line.', scripted: true, windup: true, shape: 'line', cooldown: 6 },
   dwarf_warlock: { name: 'Withering Bolt', icon: '🟣', text: 'Its bolts leave you weakened.', counter: 'Close in: it gives two steps, then has to stand, and it is frail up close.', scripted: false },
-  monk_enemy: { name: 'Palm Strike', icon: '🖐️', text: 'A strike that throws you back a tile; against a wall it crushes.', counter: 'Keep open floor behind you.', scripted: true, shape: 'adjacent', cooldown: 4 },
+  monk_enemy: { name: 'Palm Strike', icon: '🖐️', text: 'Settles into a stance, then drives a palm through the two tiles in front of it and throws you back; against a wall it crushes.', counter: 'Step round it off the marked line, then punish the stance.', scripted: true, windup: true, shape: 'line', cooldown: 5 },
   golem: { name: 'Ground Slam', icon: '🗿', text: 'Winds up, then slams every tile around it and throws you back.', counter: 'Step out of the ring; never take it with your back to a wall.', scripted: true, windup: true, shape: 'ring', cooldown: 6 },
   gilded_chaplain: { name: 'Mending', icon: '✨', text: 'Heals the most hurt foe near it.', counter: 'Focus the chaplain first.', scripted: false },
   // --- Ember Halls
   succubus: { name: 'Beckon', icon: '💋', text: 'Draws you a step towards it from 3 tiles away.', counter: 'Break line of sight.', scripted: true, shape: 'ranged', cooldown: 6 },
   evil_eye: { name: 'Deathgaze', icon: '👁️', text: 'Charges a beam along a line to you.', counter: 'Break line of sight before it fires.', scripted: false },
-  scorpio: { name: 'Crippling Sting', icon: '🦂', text: 'Keeps its distance and stings you lame.', counter: 'Keep after it: it gives two steps, then has to stand.', scripted: false },
+  scorpio: { name: 'Crippling Sting', icon: '🦂', text: 'Its tail rises, then a heavy spine flies down a marked line and lames whoever is on it. Its ordinary spines are light.', counter: 'Step off the line, or put something solid between you. Then keep after it: it gives two steps and has to stand.', scripted: true, windup: true, shape: 'line', cooldown: 5 },
   burning_fist: { name: 'Flame Line', icon: '🔥', text: 'Winds up, then sends fire down a 4-tile line and relights sconces.', counter: 'Step off the line; water puts the fire out.', scripted: true, windup: true, shape: 'line', cooldown: 7 },
   cinder_herald: { name: 'Sigil', icon: '🔶', text: 'Brands a 3×3 square around you that erupts next turn.', counter: 'Step out of the square.', scripted: false },
   shade_duelist: { name: 'Slip Away', icon: '🗡️', text: 'Lunges, then slips back out of reach.', counter: 'Corner it against a wall.', scripted: false },
@@ -127,6 +127,20 @@ const BOSS_KINDS = new Set<EnemyKind>(['mire_sovereign', 'razor_phantom', 'ironc
 
 function sgn(n: number): number {
   return n > 0 ? 1 : n < 0 ? -1 : 0;
+}
+
+/** The straight flight of a shot from one tile through another for `len`, up to the first thing that stops it. */
+export function shotTiles(floor: DungeonFloor, x0: number, y0: number, tx: number, ty: number, len: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  const n = Math.max(Math.abs(tx - x0), Math.abs(ty - y0));
+  if (n === 0) return out;
+  for (let i = 1; i <= len; i++) {
+    const x = x0 + Math.round(((tx - x0) * i) / n);
+    const y = y0 + Math.round(((ty - y0) * i) / n);
+    if (!openForStrike(floor, x, y) || isSolid(getTile(floor, x, y)!.type)) break;
+    out.push({ x, y });
+  }
+  return out;
 }
 
 export function openForStrike(floor: DungeonFloor, x: number, y: number): boolean {
@@ -429,6 +443,24 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
       for (const t of hit) strike(ctx, t, 2.1, 'haymaker');
       break;
     }
+    case 'monk_enemy': {
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name}'s palm splits the air where you stood. It's open!`, 'positive');
+      for (const t of hit) {
+        const dmg = strike(ctx, t, 1.7, 'palm strike');
+        if (dmg > 0) knockBack(ctx, t, enemy.x, enemy.y, dmg);
+      }
+      break;
+    }
+    case 'scorpio': {
+      const end = tiles[tiles.length - 1];
+      if (end) ctx.events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: end.x, toY: end.y, color: '#fbbf24', style: 'arrow' });
+      if (hit.length === 0) ctx.cb.addLog(`${enemy.name}'s spine shatters on the stone. Its tail is spent: close in!`, 'positive');
+      for (const t of hit) {
+        const dmg = strike(ctx, t, 1.8, 'heavy spine');
+        if (dmg > 0) applyStatus(t.hero.statuses, 'crippled', 3, 1, enemy.name);
+      }
+      break;
+    }
     case 'golem': {
       ctx.events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#a8a29e' });
       if (hit.length === 0) ctx.cb.addLog(`${enemy.name} slams the empty floor. It's off balance!`, 'positive');
@@ -683,11 +715,14 @@ export function tryFoeMove(ctx: MoveCtx): MoveResult | null {
     }
     case 'monk_enemy': {
       if (!canSeeHero || dist !== 1 || !rng.chance(0.5)) return null;
-      enemy.moveCooldown = info.cooldown ?? 4;
-      const t = { hero, hurt: ctx.cb.damageHero };
-      const dmg = strike(ctx, t, 1.0, 'palm strike');
-      if (dmg > 0) knockBack(ctx, t, enemy.x, enemy.y, dmg);
-      return { timeSpent: enemy.attackDelay };
+      return startWindup(ctx, info, lineTiles(floor, enemy.x, enemy.y, hero.x, hero.y, 2), `${enemy.name} sinks into a stance, one palm drawn back! Get off the marked line!`);
+    }
+    case 'scorpio': {
+      // only at a hero with ground to step to, and never while its last venom still holds them
+      if (!canSeeHero || dist < 2 || dist > 6 || hasStatus(hero.statuses, 'rooted') || hasStatus(hero.statuses, 'crippled') || !rng.chance(0.6)) return null;
+      const tiles = shotTiles(floor, enemy.x, enemy.y, hero.x, hero.y, 7);
+      if (!onTiles(tiles, hero.x, hero.y)) return null;
+      return startWindup(ctx, info, tiles, `${enemy.name}'s tail rises, dripping! Step off the marked line!`);
     }
     default:
       return null;

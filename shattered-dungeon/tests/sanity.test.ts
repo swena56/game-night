@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { GameEngine, migrateSaveState } from '../src/core/engine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { environmentLitTiles, illuminationAt, LIGHT_PROFILES, torchStrength } from '../src/core/illumination';
-import { darknessMult, REGION_DARK, SANITY, sanityOf, sanityOutlook, sanityState, sanityTier, tickSanity } from '../src/core/sanity';
+import { runEnemyTurn } from '../src/core/ai';
+import { MIND_FLOOR } from '../src/core/encounter';
+import { EventBus } from '../src/core/events';
+import { SeededRNG } from '../src/core/rng';
+import { darknessMult, REGION_DARK, SANITY, TORCH_STEADIES, sanityOf, sanityOutlook, sanityState, sanityTier, tickSanity } from '../src/core/sanity';
 import { CUE_EVERY, psycheCue } from '../src/core/psyche';
 import { floorBudget, HOLLOW, hollowSpot, inRealLight, maxStage } from '../src/core/hollow';
 import { gloamSight, visibleMarks } from '../src/core/spectral';
@@ -403,4 +407,57 @@ describe('co-op', () => {
 
 it('names every state for the HUD', () => {
   expect(sanityState({ sanity: 10 }).label).toBe('Fractured');
+});
+
+describe('a torch steadies you only so far', () => {
+  const settle = (h: ReturnType<typeof hall>, turns = 80) => { for (let i = 0; i < turns; i++) tickSanity(h.floor, h.hero); return sanityOf(h.hero); };
+
+  it('mends fully in the first region and up to a line in each later one, lower the deeper', () => {
+    const lines = (['sewers', 'prison', 'caves', 'metropolis', 'halls'] as RegionId[]).map((region, i) => {
+      const h = hall(3 + i * 5, region);
+      h.hero.sanity = 50;
+      h.hero.torchFuel = TORCH_MAX;
+      return settle(h);
+    });
+    expect(lines[0]).toBe(100);
+    for (let i = 1; i < 5; i++) {
+      expect(lines[i]).toBeLessThan(lines[i - 1]);
+      expect(lines[i]).toBeGreaterThanOrEqual(Object.values(TORCH_STEADIES)[i]);
+      expect(lines[i]).toBeLessThan(Object.values(TORCH_STEADIES)[i] + 3);
+    }
+  });
+
+  it('never takes anything away, says why it stops, and a fire does the rest out of the floor\'s comfort', () => {
+    const h = hall(22, 'halls');
+    h.hero.torchFuel = TORCH_MAX;
+    h.hero.sanity = 90;
+    expect(settle(h, 10)).toBe(90);
+    expect(sanityOutlook(h.floor, h.hero).reason).toMatch(/a fire would do more/);
+    h.floor.sconces = [{ id: 's', x: h.hero.x + 1, y: h.hero.y, fx: h.hero.x + 1, fy: h.hero.y, lit: true, roomId: 0 }];
+    expect(settle(h)).toBe(100);
+    expect(h.floor.solace![h.hero.id]).toBeCloseTo(10, 0);
+  });
+
+  it('a Veil Siren that hurts frays the mind, never past the floor, and not in a match', () => {
+    const run = (competitive: boolean) => {
+      const h = hall(17, 'metropolis');
+      const foe = createEnemyFromTemplate('succubus', 'siren', h.hero.x + 1, h.hero.y);
+      Object.assign(foe, { aiState: 'hunting', alerted: true, accuracy: 999 });
+      h.floor.enemies = [foe];
+      let hits = 0;
+      for (let t = 0; t < 60; t++) {
+        Object.assign(foe, { x: h.hero.x + 1, y: h.hero.y, statuses: [] });
+        h.hero.hp = h.hero.maxHp = 9999;
+        const before = h.hero.hp;
+        runEnemyTurn(foe, h.floor, h.hero, new SeededRNG(t), new EventBus(), { damageHero: (n) => { h.hero.hp -= n; }, damageEnemy: () => {}, alertFloor: () => {}, addLog: () => {} }, { competitive });
+        if (h.hero.hp < before) hits++;
+      }
+      return { hits, mind: sanityOf(h.hero) };
+    };
+    const real = run(false);
+    expect(real.hits).toBeGreaterThan(0);
+    expect(real.mind).toBeLessThan(100);
+    expect(real.mind).toBeGreaterThanOrEqual(MIND_FLOOR);
+    expect(run(true).mind).toBe(100);
+  });
 });

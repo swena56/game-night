@@ -225,6 +225,7 @@
 .tw-gauge-fill { background: linear-gradient(180deg, var(--g-lit), var(--g) 55%); transition: width 150ms var(--ease); }
 /* what was just lost stays a moment, pale, then follows */
 .tw-gauge-ghost { background: rgba(236, 227, 210, 0.75); transition: width 420ms 180ms var(--ease); }
+.tw-gauge-tick { position: absolute; inset: 0 auto 0 0; width: 2px; margin-left: -1px; background: var(--bone); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75); }
 .tw-gauge-over { top: auto; height: 3px; background: var(--frost-hi); }
 .tw-gauge-cells { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--cells, 10) - 1px), rgba(0, 0, 0, 0.72) calc(100% / var(--cells, 10) - 1px) calc(100% / var(--cells, 10))); }
 .tw-gauge-num { flex: 0 0 auto; font-size: var(--spd-fs-md); font-weight: 700; color: var(--bone); }

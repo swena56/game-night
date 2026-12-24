@@ -7,7 +7,7 @@ import type { ConsumeCtx } from './actions/consumables';
 import { empowerItem } from './actions/consumables';
 import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
 import { ALL_RINGS, ALL_WANDS } from './dungeon';
-import { canTemper, ECONOMY, edgePrice, enchantPrice, MERCHANT_DEFS, restockPrice, reworkPrice, temperPrice, tidyPrice, transmutePrice, type ServiceId } from './economy';
+import { canTemper, chargePrice, ECONOMY, edgePrice, enchantPrice, mendPrice, MERCHANT_DEFS, restockPrice, reworkPrice, temperPrice, tidyPrice, transmutePrice, type ServiceId } from './economy';
 import { openSeams } from './hiddenSigns';
 import { HUNGER_PECKISH, hungerOf } from './hunger';
 import { addToPack } from './inventoryRules';
@@ -32,6 +32,7 @@ export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text:
   uncurse: { name: 'Lift curse', icon: '🕊️', text: 'Break the curse on one item.' },
   refuel: { name: 'Fill the lamp', icon: '🛢️', text: 'Your torch filled to the brim, here and now. Cheaper than flasks, but none of it goes in the pack.' },
   mend: { name: 'Tend wounds', icon: '🩹', text: 'Full health, and poison, bleeding and burns seen to. Once at each merchant.' },
+  charge: { name: 'Refill a wand', icon: '⚡', text: 'One wand filled to the last charge, whether you are attuned to it or not. Priced by the charge.' },
   steady: { name: 'A quiet hour', icon: '🪑', text: `A chair by the lamp and nobody screaming: +${ECONOMY.services.steady.sanity} sanity, and for ${ECONOMY.services.steady.ward} turns the dark weighs a quarter as much. Once at each merchant.` },
   alms: { name: 'A hand up', icon: '🤲', text: 'You have no light or no food, and not the coin for either. This one is on the house.' },
   edge: { name: 'Set an edge', icon: '🗡️', text: 'An edge of your choosing, no level needed. One bought edge to a piece, three edges in all.' },
@@ -133,7 +134,7 @@ export function plainQuote(id: ServiceId, hero: Hero, floor: DungeonFloor): { pr
       return { price: tidyPrice(room * s.refuel.perOil * mult), refusal: hero.singleLight ? 'Nothing feeds this torch.' : room < s.refuel.least ? 'Your torch is full enough.' : null };
     }
     case 'mend':
-      return { price: tidyPrice(s.mend.price * mult), refusal: mine ?? (hero.hp >= hero.maxHp && !hero.statuses.some((x) => HURTS.has(x.kind)) ? 'You are not hurt.' : null) };
+      return { price: tidyPrice(mendPrice(floor.depth) * mult), refusal: mine ?? (hero.hp >= hero.maxHp && !hero.statuses.some((x) => HURTS.has(x.kind)) ? 'You are not hurt.' : null) };
     case 'steady':
       return { price: tidyPrice(s.steady.price * mult), refusal: mine ?? (sanityOf(hero) >= SANITY.max && (hero.sanityWard ?? 0) >= s.steady.ward ? 'Your mind is already as steady as it gets.' : null) };
     case 'survey':
@@ -227,6 +228,9 @@ export function serviceTargets(service: ServiceId, hero: Hero, floor: DungeonFlo
       const kept = item.locked ? 'Locked: unlock it first.' : item.favorite ? 'Favourite.' : null;
       const spent = raise ? (m.done?.includes('barter') ? 'Once was enough.' : sanityRefusal(hero, s.barter.sanity)) : item.transmuted ? 'It has been exchanged once already.' : null;
       out.push({ item, worn, price: raise ? 0 : tidyPrice(transmutePrice(rank) * mult), ...(raise ? { sanity: s.barter.sanity } : {}), refusal: gate ?? kept ?? spent });
+    } else if (service === 'charge') {
+      if (item.category !== 'wand' || !item.maxCharges || (known(item) && (item.charges ?? 0) >= item.maxCharges)) continue;
+      out.push({ item, worn, price: gate ? 0 : tidyPrice(chargePrice(item) * mult), refusal: gate });
     } else if (service === 'unname') {
       if (!visiblyCursed) continue;
       out.push({ item, worn, price: 0, sanity: s.unname.sanity, refusal: sanityRefusal(hero, s.unname.sanity) });
@@ -466,6 +470,13 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
       ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: name, level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
       ctx.log(`🗡️ The smith sets a ${def.name} edge on ${name}. ${def.text}`, 'positive');
       return { ok: true, value: { paid: t.price, upgraded: true } };
+    }
+    case 'charge': {
+      const got = (item.maxCharges ?? 0) - (item.charges ?? 0);
+      if (got <= 0) return no('It is full.');
+      item.charges = item.maxCharges;
+      ctx.log(`⚡ ${name} hums again (+${got} charge${got === 1 ? '' : 's'}).`, 'positive');
+      return { ok: true, value: { paid: t.price } };
     }
     case 'attune': {
       if (!runesOf(floor).includes(choice as RuneId)) return no('That rune is not on offer here.');

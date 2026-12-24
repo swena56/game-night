@@ -10,16 +10,17 @@
  * Every boss fights in three stages (bossStages.ts), each opening with something in the arena to deal with. Shared by both
  * engines through runEnemyTurn. Competitive matches keep the old boss behaviour.
  */
-import { TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect } from './types';
-import { chebyshev, getTile } from './fov';
+import { TileType, type DungeonFloor, type Enemy, type EnemyKind, type Item, type RoomRect } from './types';
+import { chebyshev, getTile, hasLineOfSight } from './fov';
+import { relicUnmovable } from './relics';
 import { createItemFromTemplate } from './content';
 import { hasStatus } from './status';
 import { breakStageWard, gateBossDamage, isStagedBoss, raiseStageWard, STAGE_NUMERAL, stageLines, stageName } from './bossStages';
 import { releaseGas } from './environment';
-import { anyHeroAt, occupiedByFoe, targets, type MoveCtx } from './enemyMoves';
-import { arenaSconces, arenaTiles, bossRoom, placeLit, type Tiles } from './encounterShapes';
+import { anyHeroAt, occupiedByFoe, standable, targets, type MoveCtx, type Target } from './enemyMoves';
+import { arenaSconces, arenaTiles, bossRoom, placeLit, shapeTiles, type Tiles } from './encounterShapes';
 import {
-  activeConditions, announce, breakLeft, conditionMult, consider, considerAll, continueWindup, fell, fellPillars, openSpots, snuff, summon, tally, tickEncounter,
+  activeConditions, announce, breakLeft, conditionMult, consider, considerAll, continueWindup, FAR, FAR_PATIENCE, fell, fellPillars, openSpots, snuff, summon, tally, tickEncounter,
   type BossAttack, type Choice, type Condition, type Encounter, type Summon,
 } from './encounter';
 
@@ -152,6 +153,23 @@ export function pullArenaValve(floor: DungeonFloor, x: number, y: number, log: (
 // The attacks
 // -------------------------------------------------------------------------------------------------------------------
 
+/** Draw a hero up to `max` tiles toward the boss over ground they could stand on, stopping beside it. False when they didn't move. */
+function dragTo(c: MoveCtx, t: Target, max: number): boolean {
+  const h = t.hero;
+  if (relicUnmovable(h)) return false;
+  const [x, y] = [h.x, h.y];
+  for (let i = 0; i < max && chebyshev(h.x, h.y, c.enemy.x, c.enemy.y) > 1; i++) {
+    const nx = h.x + Math.sign(c.enemy.x - h.x);
+    const ny = h.y + Math.sign(c.enemy.y - h.y);
+    if (!standable(c.floor, nx, ny) || occupiedByFoe(c.floor, nx, ny) || anyHeroAt(c, nx, ny)) break;
+    h.x = nx;
+    h.y = ny;
+  }
+  if (h.x === x && h.y === y) return false;
+  c.events.emit({ type: 'actor_moved', actorId: h.id, fromX: x, fromY: y, toX: h.x, toY: h.y });
+  return true;
+}
+
 const LIST: BossAttack[] = [
   // --- Mire Sovereign
   {
@@ -180,7 +198,33 @@ const LIST: BossAttack[] = [
     missed: 'The whole pool leaps at once and falls back. You are standing on dry stone.',
   },
 
+  {
+    id: 'drowning_pull', name: 'Drowning Pull', icon: '🌀', pose: 'aim', counter: 'It is reaching for you: leave the marked square, or be dragged to its feet.',
+    shape: { k: 'square', r: 1 }, warn: 1, range: [FAR, 14], rest: 2,
+    effects: [{ k: 'burst', color: '#22d3ee', at: 'tiles' }, { k: 'strike', mult: 0.5, label: 'pull' }, { k: 'do', run: (c, _t, hit) => { for (const t of hit) dragTo(c, t, 9); } }],
+    missed: 'The water closes on nothing.',
+  },
+
   // --- Vex, the Razor Phantom
+  {
+    id: 'from_the_dark', name: 'Out of the Dark', icon: '🗡️', pose: 'cast', counter: 'He can only come through shadow. Stand in firelight and he can’t; or step away, and he is in reach.',
+    pick: (c) => (placeLit(c.floor, c.hero.x, c.hero.y) ? null : shapeTiles(c, { k: 'square', r: 1 })?.filter((p) => !placeLit(c.floor, p.x, p.y)) ?? null),
+    warn: 1, range: [FAR, 14], rest: 2, open: { miss: 1 }, when: (c) => !c.enemy.stageWard,
+    effects: [
+      // he arrives first, so the blow comes from beside the marks whether or not anyone is still there
+      { k: 'do', run: (c, tiles) => {
+        const spot = [...tiles].sort((a, b) => chebyshev(a.x, a.y, c.hero.x, c.hero.y) - chebyshev(b.x, b.y, c.hero.x, c.hero.y) || a.y - b.y || a.x - b.x)
+          .find((p) => standable(c.floor, p.x, p.y) && !anyHeroAt(c, p.x, p.y) && !occupiedByFoe(c.floor, p.x, p.y, c.enemy.id));
+        if (!spot) return;
+        const { x, y } = c.enemy;
+        c.enemy.x = spot.x;
+        c.enemy.y = spot.y;
+        c.events.emit({ type: 'actor_moved', actorId: c.enemy.id, fromX: x, fromY: y, toX: spot.x, toY: spot.y });
+      } },
+      { k: 'burst', color: '#7f1d1d', at: 'tiles' }, { k: 'strike', mult: 0.95, label: 'cut from behind' }, { k: 'status', kind: 'bleeding', turns: 3, power: 2 },
+    ],
+    missed: 'Vex steps out of the shadow you just left. He is within reach.',
+  },
   {
     id: 'shuriken_fan', name: 'Shuriken Fan', icon: '✴️', pose: 'throw', counter: 'Step out of the fan, or put a pillar between you.',
     shape: { k: 'fan', r: 3 }, warn: 1, range: [1, 3],
@@ -277,6 +321,12 @@ const LIST: BossAttack[] = [
     effects: [{ k: 'burst', color: '#fde68a', r: 3 }, { k: 'strike', mult: 0.6, label: 'decree' }, { k: 'mind', loss: 14 }, { k: 'status', kind: 'weakness', turns: 5, power: 1 }],
     missed: '"KNEEL." Nobody is in sight to do it.',
   },
+  {
+    id: 'royal_summons', name: 'Royal Summons', icon: '⚜️', pose: 'command', counter: '“Approach.” Leave the marked square, or stand before the throne.',
+    shape: { k: 'square', r: 1 }, warn: 1, range: [FAR, 14], rest: 2,
+    effects: [{ k: 'burst', color: '#fde68a', at: 'tiles' }, { k: 'strike', mult: 0.45, label: 'summons' }, { k: 'do', run: (c, _t, hit) => { for (const t of hit) dragTo(c, t, 14); } }],
+    missed: '“Approach.” Nobody does.',
+  },
   { id: 'tithe', name: 'Golden Tithe', icon: '🪙', pose: 'command', counter: 'Pick the gold up. Every pile feeds him.', warn: 0, rest: 6, now: (c) => scatterTithe(c, 3) },
 
   // --- Vaelor
@@ -298,6 +348,20 @@ const LIST: BossAttack[] = [
     id: 'open_gaze', name: 'The Open Eye', icon: '👁️', pose: 'gaze', counter: 'Break its line of sight with a pillar, or strike the eye while it stares.',
     shape: { k: 'gaze', r: 10 }, warn: 2, rest: 7, breakAt: 0.07, open: { always: 1, miss: 2 },
     effects: [{ k: 'strike', mult: 0.5, label: 'gaze' }, { k: 'mind', loss: 16 }], missed: 'The eye sweeps the hall and finds only stone.',
+  },
+  {
+    id: 'the_pull', name: 'The Pull', icon: '🫴', pose: 'gaze', counter: 'It draws in whoever keeps away. Put a pillar between you.', warn: 0, rest: 2,
+    // it moves people and hurts nobody: whatever comes next is marked from where they end up
+    now: (c) => {
+      let n = 0;
+      for (const t of targets(c)) {
+        if (t.hero.hp <= 0 || chebyshev(t.hero.x, t.hero.y, c.enemy.x, c.enemy.y) < FAR || !hasLineOfSight(c.floor, c.enemy.x, c.enemy.y, t.hero.x, t.hero.y, 14)) continue;
+        if (dragTo(c, t, 2)) n++;
+      }
+      if (!n) return false;
+      c.cb.addLog('🫴 The hall leans toward the eye, and the floor slides away under your feet.', 'danger');
+      return true;
+    },
   },
   {
     id: 'pale_echoes', name: 'Pale Echoes', icon: '🫥', pose: 'command', counter: 'They burn away in firelight. Lead them to a sconce.', warn: 0, blind: true, rest: 7,
@@ -335,9 +399,12 @@ const open = (_f: DungeonFloor, b: Enemy) => (b.recoveryTurns ?? 0) > 0;
 
 export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
   mire_sovereign: {
-    attacks: ['tidal_slam', 'undertow', 'ooze_rain', 'flood_surge'],
+    attacks: ['tidal_slam', 'undertow', 'ooze_rain', 'flood_surge', 'drowning_pull'],
+    reach: 'drowning_pull',
     rotation: [['tidal_slam', 'undertow'], ['ooze_rain', 'tidal_slam', 'undertow'], ['flood_surge', 'tidal_slam', 'undertow', 'ooze_rain']],
     cooldown: [3, 3, 2],
+    presses: 4,
+    patience: 5,
     basic: [1.1, 1.2, 1.3],
     weight: 1.7,
     conditions: [
@@ -365,9 +432,11 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     },
   },
   razor_phantom: {
-    attacks: ['shuriken_fan', 'fire_line', 'shadow_step', 'snuff_flame', 'lights_out'],
+    attacks: ['shuriken_fan', 'fire_line', 'shadow_step', 'snuff_flame', 'lights_out', 'from_the_dark'],
+    reach: 'from_the_dark',
     rotation: [['shuriken_fan', 'snuff_flame', 'shadow_step'], ['fire_line', 'shuriken_fan', 'snuff_flame', 'shadow_step'], ['lights_out', 'shadow_step', 'shuriken_fan', 'snuff_flame', 'fire_line']],
-    cooldown: [3, 2, 2],
+    cooldown: [2, 1, 1],
+    presses: 3,
     basic: [0.95, 1.05, 1.15],
     weight: 1.8,
     conditions: [
@@ -393,8 +462,10 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
   },
   ironclad_colossus: {
     attacks: ['overdrive_slam', 'piston_line', 'steam_vent', 'cool_down'],
+    reach: 'piston_line',
     rotation: [['cool_down', 'overdrive_slam', 'piston_line'], ['cool_down', 'piston_line', 'overdrive_slam', 'steam_vent'], ['cool_down', 'overdrive_slam', 'steam_vent', 'piston_line']],
-    cooldown: [3, 2, 2],
+    cooldown: [2, 1, 1],
+    presses: 3,
     basic: [1.1, 1.2, 1.3],
     weight: 1.6,
     conditions: [
@@ -415,9 +486,11 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     },
   },
   sovereign_auric: {
-    attacks: ['bone_lance', 'necrotic_nova', 'raise_court', 'royal_decree', 'tithe'],
+    attacks: ['bone_lance', 'necrotic_nova', 'raise_court', 'royal_decree', 'tithe', 'royal_summons'],
+    reach: 'royal_summons',
     rotation: [['bone_lance', 'necrotic_nova', 'raise_court'], ['royal_decree', 'necrotic_nova', 'raise_court', 'bone_lance'], ['tithe', 'royal_decree', 'necrotic_nova', 'bone_lance', 'raise_court']],
-    cooldown: [3, 2, 2],
+    cooldown: [2, 2, 1],
+    presses: 4,
     basic: [1.05, 1.15, 1.25],
     weight: 2,
     conditions: [
@@ -438,13 +511,15 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     },
   },
   vaelor: {
-    attacks: ['cosmic_beam', 'rift_cross', 'rift_rain', 'open_gaze', 'pale_echoes', 'devour_light', 'dark_tide'],
+    attacks: ['cosmic_beam', 'rift_cross', 'rift_rain', 'open_gaze', 'pale_echoes', 'devour_light', 'dark_tide', 'the_pull'],
+    reach: 'the_pull',
     rotation: [
       ['cosmic_beam', 'open_gaze', 'rift_cross'],
       ['rift_cross', 'pale_echoes', 'cosmic_beam', 'rift_rain', 'open_gaze'],
       ['dark_tide', 'cosmic_beam', 'devour_light', 'open_gaze', 'rift_cross', 'pale_echoes'],
     ],
-    cooldown: [2, 2, 2],
+    cooldown: [2, 1, 1],
+    presses: 3,
     basic: [0.7, 0.85, 1],
     weight: 1.6,
     conditions: [
@@ -479,7 +554,40 @@ export function bossMoveName(id: string): { name: string; icon: string } | undef
 
 /** What makes this boss weaker or stronger right now (boss bar, inspect card). Empty for anything that isn't one. */
 export function bossConditions(floor: DungeonFloor, boss: Enemy): Condition[] {
-  return isScriptedBoss(boss.kind) && !boss.isAlly ? activeConditions(floor, boss, BOSS_SCRIPTS[boss.kind]) : [];
+  if (!isScriptedBoss(boss.kind) || boss.isAlly) return [];
+  const out = activeConditions(floor, boss, BOSS_SCRIPTS[boss.kind]);
+  const w = boss.wise;
+  if (w && w.n >= wiseAfter(floor)) out.push({ id: 'wise', icon: '🎯', label: `Reads your ${w.how}`, text: 'It has seen that too often: half harm until you use something else, strike it up close, or break an attack.', mult: WISE_MULT, when: () => true });
+  return out;
+}
+
+/** The same kind of shot from afar this many times running, and a guardian has its measure. */
+export const WISE_AFTER = 3;
+/** ...and on Hard. */
+export const WISE_AFTER_HARD = 2;
+const wiseAfter = (floor: Pick<DungeonFloor, 'hard'>) => (floor.hard ? WISE_AFTER_HARD : WISE_AFTER);
+export const WISE_MULT = 0.5;
+
+/**
+ * A shot, bolt or throw at a guardian from out of its reach: what is left of the damage once it has seen the same thing
+ * over and over. It counts for the whole party, so two heroes with different weapons keep each other's shots honest. A blow
+ * up close, anything different, or a broken attack makes it start again. Both engines call this for ranged attacks.
+ */
+export function measured(floor: Pick<DungeonFloor, 'hard'>, boss: Enemy, from: { x: number; y: number }, item: Pick<Item, 'category' | 'templateId'>, amount: number, log: (t: string, tone: 'info') => void): number {
+  if (!boss.isBoss || boss.isAlly || amount <= 0 || !isScriptedBoss(boss.kind) || chebyshev(from.x, from.y, boss.x, boss.y) < 2) return amount;
+  // by the kind of shot, not the item: a bagful of wands is one habit
+  const how = item.category === 'wand' || item.templateId === 'mages_staff' ? 'spells' : item.category === 'thrown' ? 'throws' : 'shots';
+  if (boss.wise?.how !== how) {
+    boss.wise = { how, n: 1 };
+    return amount;
+  }
+  const n = ++boss.wise.n;
+  const after = wiseAfter(floor);
+  if (n <= after) {
+    if (n === after) log(`🎯 ${boss.name} has the measure of your ${how}. Try something else, strike up close, or break an attack.`, 'info');
+    return amount;
+  }
+  return Math.max(1, Math.round(amount * WISE_MULT));
 }
 
 /** Health to take off to break what it is winding up, or null when damage won't. */
@@ -491,8 +599,9 @@ export function bossBreakLeft(boss: Enemy): number | null {
  * What a blow really does to a guardian: its conditions first, then the ward and the stage line (bossStages.ts). Any
  * other foe takes the blow as it is. Both engines call this for every point of damage a boss takes.
  */
-export function bossDamage(floor: DungeonFloor, boss: Enemy, amount: number, threshold = 0.5): number {
+export function bossDamage(floor: DungeonFloor, boss: Enemy, amount: number, threshold = 0.5, melee = false): number {
   if (!boss.isBoss || boss.isAlly || amount <= 0 || !isScriptedBoss(boss.kind)) return amount;
+  if (melee) boss.wise = undefined;
   return gateBossDamage(boss, Math.max(1, Math.round(amount * conditionMult(floor, boss, BOSS_SCRIPTS[boss.kind]))), threshold);
 }
 
@@ -540,6 +649,32 @@ export function advanceBossPhase(c: MoveCtx, threshold?: number): boolean {
 }
 
 /**
+ * From the stage it `presses` a guardian marks its next attack and still fights that turn, as every ordinary foe does. A wind-up that
+ * costs the boss its turn makes a hero who reads the marks safer than one with no marks to read: over 95 marked attacks
+ * against real runs' gear, none landed and each bought a free turn. Behind a ward it only casts.
+ */
+function freeHand(e: Enemy, floor: Pick<DungeonFloor, 'hard'>): boolean {
+  return (floor.hard || (isScriptedBoss(e.kind) && (e.bossPhase ?? 1) >= BOSS_SCRIPTS[e.kind].presses)) && !e.stageWard;
+}
+
+/** Mark the next attack of the rotation at once, if one can be used from here. */
+function chainAttack(c: MoveCtx, script: Encounter): void {
+  const e = c.enemy;
+  const rot = script.rotation[(e.bossPhase ?? 1) - 1];
+  for (let k = 0; k < rot.length; k++) {
+    const i = ((e.bossMoveIdx ?? 0) + k) % rot.length;
+    const a = BOSS_ATTACKS[rot[i]];
+    if (a.now) continue;
+    const choice = consider(c, a);
+    if (choice.why !== null) continue;
+    announce(c, a, choice);
+    e.bossMoveIdx = (i + 1) % rot.length;
+    e.moveCooldown = script.cooldown[(e.bossPhase ?? 1) - 1];
+    return;
+  }
+}
+
+/**
  * The scripted part of a boss turn: carry on with a stored wind-up, or start the next attack in the rotation when its
  * cooldown is up. Returns null to let the boss fight normally this turn.
  */
@@ -551,15 +686,29 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
   script.everyTurn?.(c);
 
   if (e.windup) {
-    continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight);
+    continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight, script.presses);
+    // the last stage of those that press: one attack runs into the next, marked as it lands. The marks are drawn from where everyone stands now
+    if (!e.windup && (e.bossPhase ?? 1) >= 3 && (c.floor.hard || script.presses < 4) && !e.stageWard && !(e.recoveryTurns ?? 0) && tally(e, 'pair', 1) % 2 === 1) chainAttack(c, script);
     return { timeSpent: 1 };
   }
+  // somebody keeping out of its way: it puts up with that for a few turns, then comes for them
+  if (e.aiState === 'hunting') tally(e, 'far', c.dist >= FAR ? 1 : -tally(e, 'far'));
   if ((e.moveCooldown ?? 0) > 0) {
     e.moveCooldown = (e.moveCooldown ?? 1) - 1;
     return null;
   }
   if (e.aiState !== 'hunting') return null;
   const stage = e.bossPhase ?? 1;
+  const reach = BOSS_ATTACKS[script.reach];
+  if (tally(e, 'far') >= (script.patience ?? FAR_PATIENCE)) {
+    const choice = consider(c, reach);
+    if (choice.why === null && (!reach.now || reach.now(c))) {
+      if (reach.now) { if (reach.rest) tally(e, `rest_${reach.id}`, reach.rest); } else announce(c, reach, choice);
+      e.tally!.far = 0;
+      e.moveCooldown = 1;
+      return freeHand(e, c.floor) ? null : { timeSpent: 1 };
+    }
+  }
   const rot = script.rotation[stage - 1];
   // try the attacks in rotation order from where it left off; the first one usable from here is the one it does
   for (let k = 0; k < rot.length; k++) {
@@ -573,7 +722,7 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
     } else announce(c, a, choice);
     e.bossMoveIdx = (i + 1) % rot.length;
     e.moveCooldown = script.cooldown[stage - 1];
-    return { timeSpent: 1 };
+    return e.windup && freeHand(e, c.floor) ? null : { timeSpent: 1 };
   }
   return null;
 }

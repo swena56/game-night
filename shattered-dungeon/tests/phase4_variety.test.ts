@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateFloor, isBossDepth, validateFloor } from '../src/core/dungeon';
+import { generateFloor, isBossDepth, validateFloor, floorLight } from '../src/core/dungeon';
 import { hashSeed } from '../src/core/rng';
 import { TileType, type DungeonFloor, type Hero } from '../src/core/types';
 import { floodMask, REGION_PROFILE } from '../src/core/variety';
@@ -102,8 +102,8 @@ describe('Phase 4: procedural variety', () => {
           expect(e.aiState, `${tag}: ${e.name} awake by the entrance`).toBe('sleeping');
         }
       }
-      // lamp oil on every floor (gameplay depth phase 2: the torch replaced hunger, so oil is the guaranteed find)
-      const food = f.groundItems.filter((g) => ['oil_flask', 'oil_flask_large'].includes(g.item.templateId)).length;
+      // light on every floor: lamp oil, or on a few middle floors a vigil candle (dungeon.ts floorLight)
+      const food = f.groundItems.filter((g) => ['oil_flask', 'oil_flask_large', floorLight(f.depth)].includes(g.item.templateId)).length;
       expect(food, `${tag}: lamp oil`).toBeGreaterThan(0);
       // patrol routes are walkable
       for (const e of f.enemies) {

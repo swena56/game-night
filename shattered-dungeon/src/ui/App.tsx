@@ -1,3 +1,4 @@
+import { mendHere, restLine } from '../core/wounds';
 import { BossHud } from './BossHud';
 import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
 import { armRanked } from './RankedPanel';
@@ -1013,7 +1014,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const me = cs && coopClientRef.current ? cs.heroes[controlledHeroId(cs, coopClientRef.current.playerId)] : undefined;
         const mirror = engineRef.current;
         if (!cs || !me || cs.status !== 'playing' || cs.turnMode !== 'exploration') break;
-        if (me.hp >= me.maxHp || isGuttering(me) || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
+        const mend = cs.match || cs.settings.bossRush ? me.maxHp : mendHere(cs.floors[cs.currentDepth], me, cs.settings.difficulty).upTo;
+        if (me.hp >= mend || isGuttering(me) || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
         const hpBefore = me.hp;
         const res = await dispatchCoopOrLocal({ type: 'wait' }, () => {});
         if (!res.ok) break;
@@ -3465,6 +3467,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const recap = state && hero ? turnRecap(state.runStats?.recentHarm, state.turn, hero.maxHp) : undefined;
   const restTurns = hero ? torchTurnsLeft(hero) : null;
   const restOil = hero && restTurns ? Math.round((Math.min(80, restTurns) * (heroFuel / restTurns) * 100) / TORCH_MAX) : 0;
+  const restTo = !hero || !eng ? 0 : coopState ? (coopState.match || coopState.settings.bossRush ? hero.maxHp : restLine(eng.getFloor(), hero, coopState.settings.difficulty)) : eng.restsTo();
   // what one press of Explore would do now: the full walk, a few careful steps with no light, or the way down
   const exploreFace = !eng || !hero || !floor ? { label: 'Explore', title: '' }
     : !canSeeToExplore(floor, hero, coopState ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead) : [])
@@ -3493,7 +3496,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       run: () => setTargetMode((m) => (m?.kind === 'flare' ? null : { kind: 'flare' })),
     }] : []),
     {
-      id: 'rest', label: 'Rest', icon: 'heart', key: 'R', title: `Rest until healed or disturbed, up to 80 turns${restOil ? `. About ${restOil}% of a full torch at most` : ''} (R)`,
+      id: 'rest', label: 'Rest', icon: 'heart', key: 'R', title: `Rest until ${restTo < hero.maxHp ? `${restTo} health (more beside a lit sconce or hearth)` : 'healed'} or disturbed, up to 80 turns${restOil ? `. About ${restOil}% of a full torch at most` : ''} (R)`,
       run: () => {
         if (coopState) void coopRest();
         else {
@@ -4166,6 +4169,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               mindText={mindText}
               belly={bellyStage}
               lowHp={isLowHp}
+              restTo={restTo}
               statusColor={(kind, fallback) => statusColor(prefs.colorVision ?? 'off', kind, fallback)}
               onSheet={() => setModal('hero')}
               onTorch={cycleTorch}
@@ -4726,7 +4730,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
                   {dockActions.filter((d) => hudLayout.dockHidden.includes(d.id) || d.id === 'rest').map((d) => (
                     <button key={d.id} className="spd-btn" aria-pressed={d.on} aria-disabled={d.why ? true : undefined} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
-                      <UiIcon name={d.icon} /> {d.id === 'rest' ? 'Rest until healed' : d.name ?? d.label}
+                      <UiIcon name={d.icon} /> {d.id === 'rest' ? 'Rest' : d.name ?? d.label}
                     </button>
                   ))}
                   {!coopState && ((hero.maxWeaponCharges > 0 && hero.weaponCharges < hero.maxWeaponCharges) || (hero.maxShield > 0 && hero.shield < hero.maxShield) || (hero.tempoReadyAt ?? 0) > state.turn) && (

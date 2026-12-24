@@ -1,3 +1,4 @@
+import { draughtShare, type Difficulty } from '../difficulty';
 import { LOUDNESS, makeNoise } from '../noise';
 import { applyStatus, removeStatus } from '../status';
 import { breachWeakWall } from '../section4Features';
@@ -37,6 +38,9 @@ export interface ConsumeCtx {
   frostTargets?: readonly Hero[];
   /** Challenge modifier: scales healing potion output (e.g. 0.6 for scarce_healing). */
   healMult?: number;
+  /** Hard: a second draught before the first has settled does half (difficulty.ts). */
+  difficulty?: Difficulty;
+  turn?: number;
   /** Competitive matches: no upgrade edges. */
   competitive?: boolean;
 }
@@ -59,7 +63,8 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
     case 'potion_healing': {
       // round 2 & synergy relics: Cinder Heart, Blood Canticle, Thorned Vow
       const share = relicPotionHealMult(hero) * relicHealMult(hero) * artifactHealMult(hero) * (ctx.healMult ?? 1);
-      const rawHeal = Math.round(hero.maxHp * share);
+      const settled = draughtShare(hero, ctx.difficulty, ctx.turn);
+      const rawHeal = Math.round(hero.maxHp * share * settled);
       const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, rawHeal));
       const overflow = Math.max(0, rawHeal - heal);
       hero.hp += heal;
@@ -70,7 +75,7 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
       }
       for (const k of ['poison', 'bleeding', 'crippled', 'weakness'] as const) removeStatus(hero.statuses, k);
       ctx.events.emit({ type: 'heal', targetId: hero.id, amount: heal, x: hero.x, y: hero.y });
-      ctx.log(share >= 1 ? 'A Potion of Healing closes every wound.' : `A Potion of Healing mends ${heal} HP.`, 'positive');
+      ctx.log(settled < 1 ? `Too soon after the last: the Potion of Healing mends only ${heal} HP.` : share >= 1 ? 'A Potion of Healing closes every wound.' : `A Potion of Healing mends ${heal} HP.`, 'positive');
       break;
     }
     case 'potion_strength':

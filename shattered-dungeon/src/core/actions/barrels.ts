@@ -108,11 +108,18 @@ export function kickBarrel(ctx: BarrelCtx, barrel: BarrelData, dx: number, dy: n
   return hitTarget;
 }
 
-/** Barrels sitting on fire or lava go off (called after the environment ticks). */
+/** A shot, a bolt or a throw aimed at a barrel and reaching it sets it off, from as far away as the hero can hit. */
+export function strikeBarrel(floor: DungeonFloor, landX: number, landY: number, aimX: number, aimY: number): void {
+  if (floor.plainSenses || landX !== aimX || landY !== aimY) return;
+  const b = floor.barrels?.find((o) => o.intact && o.x === landX && o.y === landY);
+  if (b) b.struck = true;
+}
+
+/** Barrels sitting on fire or lava, or just struck, go off (called after the environment ticks). */
 export function igniteBurningBarrels(ctx: BarrelCtx): void {
   for (const b of ctx.floor.barrels ?? []) {
     if (!b.intact) continue;
     const c = getTile(ctx.floor, b.x, b.y);
-    if (c && (c.fire > 0 || c.type === TileType.Lava)) detonateBarrel(ctx, b);
+    if (b.struck || (c && (c.fire > 0 || c.type === TileType.Lava))) detonateBarrel(ctx, b);
   }
 }

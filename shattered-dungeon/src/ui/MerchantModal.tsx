@@ -2,6 +2,7 @@
  * The merchant's screen: wares, services, selling and buyback. Every price shown comes from the same shared rules the
  * engines charge by (core/economy.ts, merchantStock.ts, merchantServices.ts); nothing is priced here.
  */
+import { gathersCharge } from '../core/attunement';
 import { upgradePreview } from './upgradePreview';
 import React, { useEffect, useRef, useState } from 'react';
 import type { PlayerCommand } from '../core/coopTypes';
@@ -32,7 +33,7 @@ const KEEPER_ICON: Record<MerchantKind, UiIconName> = {
 };
 const SERVICE_ICON: Record<ServiceId, UiIconName> = {
   temper: 'salvage', enchant: 'spark', rework: 'settings', identify: 'search', uncurse: 'skull', refuel: 'oil', mend: 'heart', steady: 'mind',
-  alms: 'gold', edge: 'sword', attune: 'bolt', transmute: 'trade', survey: 'map', whisper: 'eye', barter: 'trade', unname: 'skull', hold: 'save',
+  alms: 'gold', edge: 'sword', attune: 'bolt', transmute: 'trade', charge: 'bolt', survey: 'map', whisper: 'eye', barter: 'trade', unname: 'skull', hold: 'save',
   scout: 'explore', bargain: 'journal', restock: 'bag',
 };
 
@@ -325,6 +326,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
       return now ? `replaces ${now}` : 'plain';
     }
     if (id === 'edge') return it.edges?.length ? `${it.edges.length} of ${ECONOMY.services.edge.most} edges` : 'no edge yet';
+    if (id === 'charge') return `${it.charges ?? 0} of ${it.maxCharges} charges${gathersCharge(engine.state.hero, it) ? ', and gathering' : ''}`;
     if (id === 'attune') return it.socketedRune ? `replaces the ${it.socketedRune} rune` : 'no rune yet';
     if (id === 'transmute' || id === 'barter') {
       const now = itemRarity(it);

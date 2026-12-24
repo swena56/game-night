@@ -32,6 +32,8 @@ interface Props {
   mindText: string;
   belly: ReturnType<typeof hungerStage>;
   lowHp: boolean;
+  /** Health rest reaches by torchlight alone (wounds.ts); at or above full health where rest mends everything. */
+  restTo: number;
   statusColor: (kind: StatusKind, fallback: string) => string;
   onSheet: () => void;
   onTorch: () => void;
@@ -52,7 +54,7 @@ const BELLY: Record<string, string> = {
 /** The Pit Fighter's chain (engine.ts, combat.ts): it was kept, and used, without ever being shown. */
 const COMBO_TEXT = (n: number) => `Combo ${n}: melee blows deal up to ${Math.min(8, n)} more${n >= 3 ? ', and you are harder to hit' : ''}. A miss ends it.`;
 
-export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, mind, mindText, belly, lowHp, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
+export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, mind, mindText, belly, lowHp, restTo, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
   const [bountyOpen, setBountyOpen] = useState(false);
   const def = HERO_CLASS_DEFS[hero.heroClass];
   const subReady = hero.level >= 3 && hero.subclass === 'none';
@@ -109,9 +111,9 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
             <b>{name}</b>
             <span>XP {Math.floor(hero.exp)}/{hero.expToNext}</span>
           </div>
-          <span role="img" aria-label={`Health ${hero.hp} of ${hero.maxHp}${hero.shield > 0 ? `, ${hero.shield} shield` : ''}`} title={`Health ${hero.hp}/${hero.maxHp}${hero.shield > 0 ? `, shield ${hero.shield}` : ''}`}>
+          <span role="img" aria-label={`Health ${hero.hp} of ${hero.maxHp}${hero.shield > 0 ? `, ${hero.shield} shield` : ''}`} title={`Health ${hero.hp}/${hero.maxHp}${hero.shield > 0 ? `, shield ${hero.shield}` : ''}${restTo < hero.maxHp ? `. Rest by torchlight mends to ${restTo}; a lit sconce or a hearth mends more` : ''}`}>
             <Gauge
-              kind="hp" value={hero.hp} max={hero.maxHp} over={hero.shield} tone={lowHp ? 'crit' : ''} className="tw-gauge-lg"
+              kind="hp" tick={restTo} value={hero.hp} max={hero.maxHp} over={hero.shield} tone={lowHp ? 'crit' : ''} className="tw-gauge-lg"
               icon={<UiIcon name="heart" size={15} />}
               text={<>{hero.hp}<small>/{hero.maxHp}</small>{hero.shield > 0 && <span className="tw-shield"><UiIcon name="shield" size={11} />{hero.shield}</span>}</>}
             />
@@ -138,7 +140,7 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
                 onClick={() => onExplain(fullMind, mind.tier >= 2 ? 'danger' : 'warn')}
               >
                 <Gauge
-                  kind="mind" value={mind.value} max={100} cells={5}
+                  kind="mind" tick={mind.look.most} value={mind.value} max={100} cells={5}
                   tone={mind.tier >= 3 ? 'crit' : mind.tier >= 1 ? 'warn' : ''}
                   icon={<UiIcon name="mind" size={15} />}
                   text={<>{mind.value}<span className="tw-trend" aria-hidden="true">{mind.look.trend === 'falling' ? '▾' : mind.look.trend === 'rising' ? '▴' : ''}</span></>}

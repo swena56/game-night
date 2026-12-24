@@ -1,3 +1,4 @@
+import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, previewFall, rescueCall, tickSetPieces } from './actions/setpieces';
@@ -28,7 +29,7 @@ import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
-import { detonateBarrel, igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
+import { detonateBarrel, igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
 import { tickColouredOils } from './oils';
 import { tickWind } from './wind';
@@ -102,7 +103,8 @@ import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateBranchFlo
 import { activateCraftStation, applyCampfireRestBonus, breachWeakWall, campOffer, stationOffer, type StationOffer } from './section4Features';
 import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
-import { bossDamage, explainBoss, forceAttack, recordFloorCounterplay } from './bossScripts';
+import { mendHere, mendTick, type Mend, restLine } from './wounds';
+import { bossDamage, measured, explainBoss, forceAttack, recordFloorCounterplay } from './bossScripts';
 import { relitInBattle, type Choice } from './encounter';
 import { arenaTiles, bossRoom } from './encounterShapes';
 import type { MoveCtx } from './enemyMoves';
@@ -1901,7 +1903,7 @@ export class GameEngine {
     while (
       rested < maxTurns &&
       this.state.status === 'playing' &&
-      hero.hp < hero.maxHp &&
+      hero.hp < this.mendHere().upTo &&
       !isGuttering(hero) &&
       !this.getVisibleEnemies().some((e) => !e.isAlly)
     ) {
@@ -1914,7 +1916,9 @@ export class GameEngine {
       if (sanityTier(sanityOf(hero)) > mindBefore) break; // resting in the dark never slides past a warning
     }
     if (rested === 0) {
+      const m = this.mendHere();
       if (hero.hp >= hero.maxHp) this.addLog('You are already at full health.', 'info');
+      else if (hero.hp >= m.upTo) this.addLog(this.restHeldText(m.held), 'info');
       else if (isGuttering(hero)) this.addLog('Your torch is guttering — refuel oil before resting.', 'info');
       else if (this.getVisibleEnemies().some((e) => !e.isAlly)) this.addLog('Cannot rest with an enemy in sight.', 'info');
     } else if (rested > 0) {
@@ -1926,8 +1930,34 @@ export class GameEngine {
           : `${rested >= maxTurns ? 'You rested for' : 'Rest interrupted after'} ${rested} turn${rested === 1 ? '' : 's'}.${price}`,
         'info'
       );
+      const m = this.mendHere();
+      if (hero.hp < hero.maxHp && hero.hp >= m.upTo) this.addLog(this.restHeldText(m.held), 'info');
     }
     return rested;
+  }
+
+  /** The difficulty the resting line is read from, or null where rest mends everything (wounds.ts). */
+  private restRule(): 'normal' | 'hard' | null {
+    const c = this.state.config;
+    return c.bossRush || isSideRun(c) ? null : c.difficulty;
+  }
+
+  /** Health rest reaches by torchlight alone (the tick on the health gauge). */
+  public restsTo(): number {
+    const rule = this.restRule();
+    return rule === null ? this.state.hero.maxHp : restLine(this.getFloor(), this.state.hero, rule);
+  }
+
+  /** How far rest would mend the hero on this spot, and what holds it there (HUD, rest button, bots). */
+  public mendHere(): Mend {
+    const rule = this.restRule();
+    return rule === null ? { upTo: this.state.hero.maxHp, held: null } : mendHere(this.getFloor(), this.state.hero, rule);
+  }
+
+  private restHeldText(held: Mend['held']): string {
+    return held === 'spent'
+      ? '🩹 The fires of this floor have given all the warmth they had. Only a draught, a meal or a healer will close the rest.'
+      : '🩹 Some wounds won’t close by torchlight alone. Rest beside a lit sconce or a hearth, or drink something.';
   }
 
   /**
@@ -2192,8 +2222,8 @@ export class GameEngine {
           title: barrel.kind === 'explosive' ? '🧨 Explosive Powder Keg' : '🛢️ Oil Barrel',
           detail:
             barrel.kind === 'explosive'
-              ? 'Walk into it to kick it into enemies, or ignite with fire for a 3×3 chain explosion!'
-              : 'Walk into it to kick & spill slippery oil (slows foes), then ignite with fire!',
+              ? 'Walk into it to kick it into enemies. A shot, a throw or fire sets it off from afar, in a 3×3 blast that chains to other kegs.'
+              : 'Kick it, or hit it from afar, and it spills oil that slows foes. Then light the oil.',
         };
       }
 
@@ -2869,6 +2899,7 @@ export class GameEngine {
 
     const single = this.takeOneFromInventory(itemId);
     if (!single) return false;
+    if (single.category === 'thrown') strikeBarrel(floor, landX, landY, tx, ty);
     this.actedAs = 'cast';
     hero.itemsUsed++;
 
@@ -3013,7 +3044,7 @@ export class GameEngine {
         y: hitEnemy.y,
       });
       if (outcome.hit) {
-        this.applyDamageToEnemy(hitEnemy, this.shieldBlock(hitEnemy, outcome.damage), single.name, false);
+        this.applyDamageToEnemy(hitEnemy, measured(this.getFloor(), hitEnemy, hero, single, this.shieldBlock(hitEnemy, outcome.damage), (t, tone) => this.addLog(t, tone)), single.name, false);
         if (single.templateId === 'throwing_bola' && hitEnemy.hp > 0) {
           applyStatus(hitEnemy.statuses, 'rooted', 3, 1, 'bola');
           this.addLog(`🕸️ Your Weighted Bola tangles ${hitEnemy.name}, rooting them in place!`, 'combat');
@@ -4169,6 +4200,7 @@ export class GameEngine {
       }
     }
 
+    if (!hitEnemy) strikeBarrel(floor, landX, landY, tx, ty);
     // relics that touch bolts: read before the zap ends invisibility
     const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
     const boltRelic = {
@@ -4453,7 +4485,7 @@ export class GameEngine {
         });
         hero.damageDealt += dmg;
         const wasAlive = targetEnemy.hp > 0;
-        this.applyDamageToEnemy(targetEnemy, this.shieldBlock(targetEnemy, dmg), item.name, false);
+        this.applyDamageToEnemy(targetEnemy, measured(this.getFloor(), targetEnemy, hero, item, this.shieldBlock(targetEnemy, dmg), (t, tone) => this.addLog(t, tone)), item.name, false);
         // Auric's Prism (legendary): a wand bolt splits once to the nearest other foe
         if (!isBow && !isTome && dmg > 1 && hasArtifact(hero, 'artifact_prism')) {
           const echo = prismSplitTarget(floor, targetEnemy);
@@ -5087,6 +5119,8 @@ export class GameEngine {
       alertFloor: (x, y) => this.alertFloor(x, y),
       occupied: (x, y) => Boolean(this.getEnemyAt(x, y)),
       healMult: this.hasChallenge('scarce_healing') ? 0.6 : 1,
+      difficulty: this.state.config.difficulty,
+      turn: this.state.turn,
     };
   }
 
@@ -5325,7 +5359,7 @@ export class GameEngine {
     // already slain and cleared away: a chain or a blast working from an older list must not kill (and pay) twice
     if (enemy.hp <= 0 && !floor.enemies.includes(enemy)) return;
     // Multi-stage bosses: nothing passes a ward, and one blow can't skip the rest of a stage
-    let remaining = bossDamage(floor, enemy, amount, (this.state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5);
+    let remaining = bossDamage(floor, enemy, amount, (this.state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5, isMelee);
     if (remaining <= 0 && amount > 0) {
       this.events.emit({ type: 'boss_warded', enemyId: enemy.id, x: enemy.x, y: enemy.y });
       return;
@@ -5435,10 +5469,14 @@ export class GameEngine {
       }
     }
 
-    if (enemy.hp <= 0) {
-      this.handleEnemyDeath(enemy);
+    if (enemy.hp <= 0 && !this.settling.has(enemy)) {
+      this.settling.add(enemy);
+      try { this.handleEnemyDeath(enemy); } finally { this.settling.delete(enemy); }
     }
   }
+
+  /** Foes whose death is being worked out: an on-kill effect that strikes one again must not kill (and pay) twice. */
+  private readonly settling = new Set<Enemy>();
 
   private handleEnemyDeath(enemy: Enemy): void {
     const floor = this.getFloor();
@@ -6104,14 +6142,15 @@ export class GameEngine {
     const regenEvery = regenEveryFor(hero, (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen);
     const guttering = isGuttering(hero);
     // phase 3 Beacon: a bright torch mends you every 8 turns
-    if (beaconTick(hero, this.state.turn) && hero.hp < hero.maxHp) hero.hp = Math.min(hero.maxHp, hero.hp + 1);
+    if (beaconTick(hero, this.state.turn)) mendTick(floor, hero, this.restRule());
     // Starving bites 1 HP every STARVING_BITE_EVERY (20) turns, never below 1 HP. A guttered torch costs no health, but nothing mends in the dark.
     if (starvationBites(hero, this.state.turn)) {
       this.damageHero(1, 'starvation');
       if (this.state.status !== 'playing') return;
     } else if (!guttering && hero.hp < hero.maxHp && !hungerBlocksRegen(hero) && this.state.turn % regenEvery === 0) {
       // Natural regeneration when the torch is lit and you are not hungry (faster with Chalice or Ring of Regeneration!)
-      hero.hp = Math.min(hero.maxHp, hero.hp + 1);
+      // ... as far as rest goes here (wounds.ts)
+      mendTick(floor, hero, this.restRule());
     }
 
     // Auto-identify worn rings after 15 turns (#2579 item 5)
@@ -6190,8 +6229,10 @@ export class GameEngine {
     ];
     const energyRing = hero.equipment.ring?.templateId === 'ring_energy' ? hero.equipment.ring : null;
     const arcaneSurge = hero.talents['arcane_surge'] ?? 0;
+    const attuned = attunedWands(hero);
     for (const rItem of rechargeable) {
       settleArcaneSurge(hero, rItem);
+      if (rItem.category === 'wand' && !attuned.includes(rItem)) continue; // attunement.ts
       const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
         (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25) * artifactWandRechargeMult(hero, rItem) *
         (benefitsFromArcaneSurge(rItem) ? relicWandRechargeMult(hero) : 1);

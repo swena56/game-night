@@ -329,21 +329,21 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 2: the descent bites (1.3)
 
 #### TW-201 Fair warnings for deep foes
-**P1 · M · risk medium · status: partial (shooters are winded after two steps, 1.0.3) · needs: 003**
+**P1 · M · risk medium · status: built in 1.3 (heavy spine, palm strike; the harm rule is not automated) · needs: 003**
 - **Evidence:** the Ember Stinger dealt 48% of damage on floors 21–24, with no warning, and led the causes of death in the 1.0.1 baseline (17 of about 90). Foes that mark their attacks do little damage; those that don't do most.
 - **Problem:** the deadliest attacks can't be answered. **Solution:** the stinger raises its tail and marks a tile a turn ahead; the acolyte shows a stance; no crippling again until it wears off.
 - **Player benefit:** hard, and fair. **Approach:** reuse the marked-move system. **Files:** `core/enemyMoves.ts`, `core/ai.ts`, `render/combatAnim.ts`, `core/content.ts`.
 - **Accept when:** every foe behind over 10% of a region's damage has a warning, or a counter that works in the test room. **Test:** that rule, automated; 40 paired seeds. **Performance:** none. **Done:** the codex advice is true.
 
 #### TW-202 A role for every floor
-**P1 · M · risk: moves the win rate · status: missing · needs: 201**
+**P1 · M · risk: moves the win rate · status: built in 1.3 by spreading arrivals, floor 11 still jumps · needs: 201**
 - **Evidence:** median damage is 143 to 193 a floor on floors 16–19, then 494 on floor 21 (1.0.1 baseline). A roster swap showed that new creatures arriving together cause the jump, more than the multiplier.
 - **Problem:** calm, then a cliff. **Solution:** one table: arrival, build-up, spike, breath, guardian. New creatures arrive one at a time. First real spike on floor 3, and it can be walked round.
 - **Player benefit:** danger rises, breaks and rises higher. **Approach:** weights in `dungeon.ts`; leave multipliers for last. **Files:** `core/dungeon.ts`, `core/ecology.ts`, `core/lateFoes.ts`, `core/encounters.ts`.
 - **Accept when:** no ordinary floor costs over 1.5 times the one before; 30–40% of deaths come before floor 16. **Test:** 120 fresh runs; Hard; co-op spot check. **Performance:** none. **Done:** two people name a tense moment before floor 10.
 
 #### TW-203 Rest that costs something
-**P1 · M · risk: feels like punishment · status: needs decision 1 · needs: 202**
+**P1 · M · risk: feels like punishment · status: built in 1.3 at 75% (60% on Hard); decision 1 is still the owner's · needs: 202**
 - **Evidence:** 41% of bot turns are rest, 57% in region 5. Health at the end of nearly every floor is 94–100%.
 - **Problem:** only a fight that kills can matter. Rest also burns 64% of the oil in region 5, and nothing says so.
 - **Solution:** rest restores up to 75%; food, draughts, springs and camps go above. State the price before resting.
@@ -351,7 +351,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** about one healing used a floor on floors 3–10, and the win band holds. **Test:** 120 runs a setting. **Performance:** none. **Done:** testers don't call it a punishment. If they do, drop it.
 
 #### TW-204 Guardians worth fearing
-**P1 · L · risk: shuts out ranged heroes · status: framework excellent, threat missing · needs: 202, and 003 to confirm people also keep away**
+**P1 · L · risk: shuts out ranged heroes · status: built in 1.3; the 8–15% target is not met on purpose, see descent-1.3.md · needs: 202, and 003 to confirm people also keep away**
 - **Evidence:** 426 fights in the 1.0.1 baseline, none lost; 1–6% of marks hit. Earlier, 3 losses in about 1,040.
 - **Problem:** the high points are the safest floors, because distance is safe.
 - **Solution:** arena pressure on a hero who hangs back; a marked answer to the third identical attack; a beat before, a change at each stage, a finish that lands.
@@ -368,7 +368,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** every class is within 12 points of the average. **Test:** the class table in the nightly. **Performance:** none. **Done:** one person plays three classes and describes them differently.
 
 #### TW-302 Fewer things, better choices
-**P1 · L · risk: players love their hoards · status: partial (two economy rounds) · needs: 204, decision 7**
+**P1 · L · risk: players love their hoards · status: partial (two economy rounds; wand refills and dearer mending in 1.3) · needs: 204, decision 7**
 - **Evidence:** 149 item templates. The pack is full on 27–38% of steps in the middle floors in economy runs. Spending nothing won 2 of 12, the same as spending well. Median purse at the end: 2,647.
 - **Problem:** tidying instead of deciding. **Solution:** merge near-duplicates; one pouch for common supplies; three real offers per merchant; more purchases that change the *next* floors.
 - **Player benefit:** a find is worth a pause. **Approach:** count what fills packs and what is never used, then cut. Turn removed items into gold on load. **Files:** `core/content.ts`, `core/inventoryRules.ts`, `core/economy.ts`, `core/merchantStock.ts`, `ui/MerchantModal.tsx`.
@@ -398,21 +398,21 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 4: the dark and the room (1.5)
 
 #### TW-401 The dark is a place to go
-**P1 · L · risk: stealth becomes the one right answer · status: systems built, seldom met · needs: 1.3 settled, decision 5**
+**P1 · L · risk: stealth becomes the one right answer · status: partial (1.3: a torch steadies only so far, four foes fray the mind) · needs: 1.3 settled, decision 5**
 - **Evidence:** The Hollow followed a hero once in 15 runs. It takes 33 to 48 unbroken dark turns. Surprise blows are 8% of hits.
 - **Problem:** the best way to use the signature idea is to avoid it. **Solution:** show how far you see and are seen; one thing on most floors where creeping is clearly better; noise and putting out sconces as tools; one harmless early meeting; marked places where it comes sooner; a limit per run.
 - **Player benefit:** choosing the dark is a plan. **Approach:** existing set pieces and numbers. No new meter, no damage from darkness. **Files:** `core/hollow.ts`, `core/sanity.ts`, `core/noise.ts`, `core/actions/darkness.ts`, `core/encounters.ts`.
 - **Accept when:** surprise blows are 12–15% of hits; stealth wins within 8 points of other styles; turns a floor rise less than 10%. **Test:** the bot that refills late, added to the simulator; The Hollow never appears without a way to light. **Performance:** none. **Done:** two of three testers douse the torch unprompted.
 
 #### TW-402 Oil that is always a question
-**P2 · S · risk low · status: uneven · needs: 203**
+**P2 · S · risk low · status: started in 1.3 (candles for oil on floors 4, 6 and 8) · needs: 203**
 - **Evidence:** 1% of floors in region 1 are left with under one flask, 33% in region 4 and 43% in region 5.
 - **Problem:** no decision, then no choice. **Solution:** move flasks from floors 3–10 to 11–20; never a floor without an early source of light; show "about two floors left".
 - **Player benefit:** light is on the player's mind from the start. **Approach:** after the rest change, since rest burns most of it. **Files:** `core/loot.ts`, `core/lightPockets.ts`, `ui/hud/`.
 - **Accept when:** the middle reserve is one to three flasks at every depth. **Test:** `scripts/economy.ts`. **Performance:** none. **Done:** no run in 120 ends in darkness it couldn't have avoided.
 
 #### TW-403 The room is a weapon
-**P1 · M · risk: clutters the screen · status: rules built, chances unseen · needs: 104, decision 8**
+**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg) · needs: 104, decision 8**
 - **Evidence:** a set-up is near in 26% of fights and ready in 3%. A keg is in view in 18% but beside a foe in 7%. Only a kick or fire sets one off.
 - **Problem:** the best stories are there and nobody sees them. **Solution:** mark where to stand for a kick that drops a foe; set kegs off with a throw or a shot; one signature play per region.
 - **Player benefit:** clever wins. **Approach:** one line, for the chosen target only. Move props; don't build rooms. **Files:** `core/actions/barrels.ts`, `core/elements.ts`, `ui/turnPreview.ts`, `sim/agents.ts`.

@@ -4,7 +4,7 @@ import { createEnemyFromTemplate, createItemFromTemplate, ITEM_TEMPLATES } from 
 import { CoopEngine } from '../src/core/coopEngine';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
 import { generateFloor } from '../src/core/dungeon';
-import { bossGold, ECONOMY, foeGold, MERCHANT_DEFS, salePrice, tidyPrice, transmutePrice, type MerchantKind, type ServiceId } from '../src/core/economy';
+import { bossGold, ECONOMY, foeGold, MERCHANT_DEFS, mendPrice, salePrice, tidyPrice, transmutePrice, type MerchantKind, type ServiceId } from '../src/core/economy';
 import { GameEngine } from '../src/core/engine';
 import { GAMBLE_TIERS, gambleRefusal, type GambleTier } from '../src/core/gambling';
 import { slotsUsed } from '../src/core/inventoryRules';
@@ -19,6 +19,8 @@ import { isValidCommand } from '../server/roomManager';
 
 const KINDS = Object.keys(MERCHANT_DEFS) as MerchantKind[];
 const S = ECONOMY.services;
+/** Every shop here stands on floor 1. */
+const MEND = tidyPrice(mendPrice(1));
 
 function stand(f: DungeonFloor, hero: { x: number; y: number }, kind: MerchantKind) {
   const room = f.rooms[f.tiles[hero.y * f.width + hero.x].roomId];
@@ -58,6 +60,24 @@ describe('survival services', () => {
     expect(hero.gold).toBe(5000 - price);
   });
 
+  it('refills one wand, charge by charge, whether the hero is attuned to it or not', () => {
+    const { e, hero } = solo('arcanist');
+    const [best, spare] = [3, 0].map((level, i) => Object.assign(createItemFromTemplate('wand_frost', `w${i}`, { identified: true, level }), { charges: 1 }));
+    hero.inventory.push(best, spare);
+    const price = quote(e, 'charge')!.targets.find((t) => t.item.id === spare.id)!.price;
+    expect(price).toBe(tidyPrice((spare.maxCharges! - 1) * S.charge.perCharge));
+    expect(quote(e, 'charge')!.targets.find((t) => t.item.id === best.id)!.price).toBeGreaterThan(price);
+    expect(pay(e, 'charge', spare.id)).toBe(true);
+    expect(spare.charges).toBe(spare.maxCharges);
+    expect(hero.gold).toBe(5000 - price);
+    expect(pay(e, 'charge', spare.id)).toBe(false);
+    expect(hero.gold).toBe(5000 - price);
+  });
+
+  it('asks more for mending the deeper it is', () => {
+    expect(mendPrice(20)).toBeGreaterThan(mendPrice(3));
+  });
+
   it('mends and steadies once at each merchant, reload or not', () => {
     const { e, hero } = solo('alchemist');
     hero.hp = 1;
@@ -66,7 +86,7 @@ describe('survival services', () => {
     hero.hp = 1;
     const again = GameEngine.fromState(structuredClone(e.state));
     expect(quote(again, 'mend')!.refusal).toMatch(/once/i);
-    expect(again.useShopService({ service: 'mend', price: S.mend.price })).toBe(false);
+    expect(again.useShopService({ service: 'mend', price: MEND })).toBe(false);
     expect(again.state.hero.hp).toBe(1);
 
     const b = solo('archivist');
@@ -402,10 +422,10 @@ describe('co-op and the wire', () => {
     p2.y = p1.y;
     p1.hp = p2.hp = 1;
     const send = (id: string, service: ServiceId, price: number) => e.handlePlayerCommand(id, { type: 'shop_service', service, price }).ok;
-    expect(send('p1', 'mend', S.mend.price)).toBe(true);
-    expect(send('p1', 'mend', S.mend.price)).toBe(false);
-    expect(send('p2', 'mend', S.mend.price)).toBe(true);
-    expect(e.state.sharedGold).toBe(1000 - 2 * S.mend.price);
+    expect(send('p1', 'mend', MEND)).toBe(true);
+    expect(send('p1', 'mend', MEND)).toBe(false);
+    expect(send('p2', 'mend', MEND)).toBe(true);
+    expect(e.state.sharedGold).toBe(1000 - 2 * MEND);
     p1.torchFuel = 0;
     p1.inventory = [];
     expect(send('p1', 'alms', 0)).toBe(false);

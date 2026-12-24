@@ -89,4 +89,29 @@ describe('Phase 2: contextual tips', () => {
     enemy.aiState = 'sleeping';
     expect(nextContextTip(eng.state, seen)).toBeNull();
   });
+
+  it('explains the lines on rest, light and wands when a hero reaches them, and not before', () => {
+    const only = (id: string) => CONTEXT_TIPS.map((t) => t.id).filter((x) => x !== id);
+    const eng = run();
+    const f = eng.getFloor();
+    const h = eng.state.hero;
+    f.enemies = [];
+    h.hp = Math.ceil(h.maxHp * 0.75);
+    expect(nextContextTip(eng.state, only('rest_line')), 'rest mends everything on floor 1').toBe(null);
+    f.depth = 4;
+    expect(nextContextTip(eng.state, only('rest_line'))?.id).toBe('rest_line');
+    h.hp -= 1;
+    expect(nextContextTip(eng.state, only('rest_line'))).toBe(null);
+
+    h.sanity = 90;
+    expect(nextContextTip(eng.state, only('torch_line'))).toBe(null);
+    f.region = 'caves';
+    expect(nextContextTip(eng.state, only('torch_line'))?.id).toBe('torch_line');
+
+    const wands = ['wand_frost', 'wand_fireblast'].map((t, i) => createItemFromTemplate(t, `w${i}`));
+    h.inventory.push(...wands);
+    expect(nextContextTip(eng.state, only('spare_wand'))).toBe(null);
+    for (const w of wands) w.charges = 0;
+    expect(nextContextTip(eng.state, only('spare_wand'))?.id).toBe('spare_wand');
+  });
 });

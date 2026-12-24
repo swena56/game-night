@@ -14,6 +14,7 @@
  * Never junk: anything Rare or better, anything with an enchantment, glyph or edge, anything unidentified, locked or
  * favourited, anything that takes part in an active build synergy. Lower base damage alone never makes junk.
  */
+import { attunedLimit } from './attunement';
 import { getActiveSynergiesForItem, getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { getEffectiveStrength } from './combat';
 import { weaponFamily, WEAPON_TRAITS } from './loot';
@@ -242,7 +243,9 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
       reasons.push('You already carry two copies of this wand at least as strong.');
       return done('junk', 0, deltas);
     }
-    reasons.push(sameCarried.length ? 'Another copy means more charges between recharges.' : 'A power you have no other way to use.');
+    reasons.push(sameCarried.length ? 'Another copy means more charges in the pack.' : 'A power you have no other way to use.');
+    const gathers = attunedLimit(hero);
+    reasons.push(`Only your best ${gathers === 1 ? 'wand gathers' : `${gathers} wands gather`} charge. The rest keep what they hold.`);
     return done('sidegrade', 0, deltas);
   }
 

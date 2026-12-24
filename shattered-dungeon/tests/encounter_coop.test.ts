@@ -34,14 +34,19 @@ function play(depth: number, turns: number) {
     if (e.type === 'damage' && heroes.some((h) => h.id === e.targetId)) hits.push(e.source);
     if (e.type === 'boss_telegraph' && e.stage === 1) seen++;
   });
+  // two players split up rather than make for the same tile, and a move still waiting for the other's turn keeps its claim
+  let queued: { x: number; y: number }[] = [];
   for (let t = 0; t < turns && boss.hp > 0; t++) {
-    // two players split up rather than make for the same tile
-    const claimed: { x: number; y: number }[] = [];
+    const claimed = queued;
+    queued = [];
     for (const h of heroes) {
       const marks = boss.windup?.tiles ?? [];
       const way = marks.some((p) => p.x === h.x && p.y === h.y) ? wayOut(floor, h, [...marks, ...claimed]) : [];
       claimed.push(way?.at(-1) ?? { x: h.x, y: h.y });
-      if (way?.length) coop.handlePlayerCommand(h.id, { type: 'move', dx: way[0].x - h.x, dy: way[0].y - h.y });
+      if (way?.length) {
+        const r = coop.handlePlayerCommand(h.id, { type: 'move', dx: way[0].x - h.x, dy: way[0].y - h.y });
+        if (r.ok && !(r as { resolved?: boolean }).resolved) queued.push(way[0]);
+      }
       else coop.handlePlayerCommand(h.id, { type: 'wait' });
     }
     track.push(`${boss.x},${boss.y},${boss.windup?.moveId}:${boss.windup?.turns},${heroes.map((h) => h.hp)}`);

@@ -1,3 +1,4 @@
+import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
@@ -30,7 +31,7 @@ import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
-import { igniteBurningBarrels, kickBarrel, type BarrelCtx } from './actions/barrels';
+import { igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { rollRushDraftItems, rushDepth } from './bossRush';
@@ -116,7 +117,8 @@ import { applyTacticalBonus, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TUR
 import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { releaseWardSource, wardStatus } from './bossStages';
-import { bossDamage } from './bossScripts';
+import { bossDamage, measured } from './bossScripts';
+import { mendTick } from './wounds';
 import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
 import { relitInBattle } from './encounter';
 import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
@@ -3419,6 +3421,7 @@ export class CoopEngine {
         }
         this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color, actorId: hero.id });
         this.consumeItem(hero, item.id, 1);
+        if (item.category === 'thrown') strikeBarrel(floor, lx, ly, cmd.tx, cmd.ty);
         if (item.templateId === 'smoke_bomb') {
           const lost = burstSmoke(floor, hero, lx, ly, this.events);
           this.addLog(`${hero.playerName} vanishes in a burst of smoke${lost > 0 ? `; ${lost} pursuer${lost === 1 ? ' loses' : 's lose'} the trail` : ''}!`, 'positive');
@@ -3448,7 +3451,7 @@ export class CoopEngine {
         }
         if (hitEnemy) {
           const out = resolveHeroAttack(hero, hitEnemy, this.rng, { surprise: !hitEnemy.alerted, thrownItem: item, noGraze: Boolean(this.state.match), floor });
-          if (out.hit) this.strikeTarget(hero, hitEnemy, out.damage, false);
+          if (out.hit) this.strikeTarget(hero, hitEnemy, this.state.match ? out.damage : measured(floor, hitEnemy, hero, item, out.damage, (t, tone) => this.addLog(t, tone)), false);
           else if (this.proxies.has(hitEnemy)) this.addLog(`${hero.playerName}'s ${item.name} misses ${hitEnemy.name}.`, 'info');
         }
         return 1;
@@ -3570,6 +3573,7 @@ export class CoopEngine {
             hero.shield = Math.max(hero.shield, ownTalent(hero, 'mage', 'iron_will') * 4);
           }
         }
+        if (!hitEnemy) strikeBarrel(floor, lx, ly, cmd.tx, cmd.ty);
         // relics that touch bolts: read before the zap ends invisibility
         const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
         const boltRelic = {
@@ -3808,7 +3812,7 @@ export class CoopEngine {
             y: tEnemy.y,
           });
           const wasAlive = tEnemy.hp > 0;
-          this.strikeTarget(hero, tEnemy, dmg, false);
+          this.strikeTarget(hero, tEnemy, this.state.match ? dmg : measured(floor, tEnemy, hero, item, dmg, (t, tone) => this.addLog(t, tone)), false);
           // Auric's Prism (legendary): a wand bolt splits once to the nearest other foe (PvE only)
           if (!rivalHit && !this.state.match && !isBow && !isTome && dmg > 1 && hasArtifact(hero, 'artifact_prism')) {
             const echo = prismSplitTarget(floor, tEnemy);
@@ -4662,7 +4666,7 @@ export class CoopEngine {
     if (enemy.hp <= 0 && !floor.enemies.includes(enemy)) return;
     // Multi-stage bosses (dungeon runs only): nothing passes a ward, and one blow can't skip the rest of a stage
     if (!this.state.match && amount > 0) {
-      amount = bossDamage(floor, enemy, amount);
+      amount = bossDamage(floor, enemy, amount, 0.5, isMelee);
       if (amount <= 0) {
         this.events.emit({ type: 'boss_warded', enemyId: enemy.id, x: enemy.x, y: enemy.y });
         return;
@@ -5961,12 +5965,12 @@ export class CoopEngine {
       if (!this.state.match && starvationBites(h, worldTurn)) {
         this.damageHero(h, 1, 'starvation');
       } else if (!isGuttering(h) && !hungerBlocksRegen(h) && h.hp < h.maxHp && worldTurn % regenEveryFor(h, baseRegen) === 0) {
-        h.hp = Math.min(h.maxHp, h.hp + 1);
+        mendTick(floor, h, this.state.match || this.state.settings.bossRush ? null : this.state.settings.difficulty);
       }
       // phase 3 Beacon: a bright torch mends its bearer and allies within 3 tiles every 8 turns
       if (!this.state.match && beaconTick(h, worldTurn)) {
         for (const o of this.getAliveHeroes()) {
-          if (o.hp < o.maxHp && !o.downed && chebyshev(o.x, o.y, h.x, h.y) <= 3) o.hp = Math.min(o.maxHp, o.hp + 1);
+          if (o.hp < o.maxHp && !o.downed && chebyshev(o.x, o.y, h.x, h.y) <= 3) mendTick(floor, o, this.state.settings.bossRush ? null : this.state.settings.difficulty);
         }
       }
 
@@ -5988,8 +5992,10 @@ export class CoopEngine {
       ];
       const energyRing = h.equipment.ring?.templateId === 'ring_energy' ? h.equipment.ring : null;
       // Arcane Surge: +25% recharge per rank, as in solo (co-op left it out)
+      const attuned = this.state.match ? null : attunedWands(h);
       for (const rItem of rechargeable) {
         settleArcaneSurge(h, rItem);
+        if (attuned && rItem.category === 'wand' && !attuned.includes(rItem)) continue; // attunement.ts
         const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
           (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25) * artifactWandRechargeMult(h, rItem) *
           (benefitsFromArcaneSurge(rItem) ? relicWandRechargeMult(h) : 1);
@@ -6547,6 +6553,8 @@ export class CoopEngine {
       occupied: (x, y) => Boolean(this.getEnemyAt(x, y) || this.getHeroAt(x, y)),
       frostTargets: this.frostTargets(hero),
       competitive: Boolean(this.state.match),
+      difficulty: this.state.match ? 'normal' : this.state.settings.difficulty,
+      turn: Math.floor(this.state.time),
     };
   }
 

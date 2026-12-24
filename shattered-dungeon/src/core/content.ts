@@ -1,3 +1,4 @@
+import { FOE_HEALTH } from './difficulty';
 import type { AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
@@ -3262,7 +3263,7 @@ export function createEnemyFromTemplate(
   difficulty: 'normal' | 'hard' = 'normal'
 ): Enemy {
   const tpl = ENEMY_TEMPLATES[kind];
-  const hpMult = difficulty === 'hard' ? 1.25 : 1.0;
+  const hpMult = FOE_HEALTH[difficulty];
   const maxHp = Math.round(tpl.maxHp * hpMult);
   return {
     id,
@@ -3567,7 +3568,7 @@ export function createScaledMimic(
 ): Enemy {
   const mimic = createEnemyFromTemplate('mimic', id, x, y, difficulty);
   const scaleHp = 12 + depth * 6;
-  mimic.maxHp = Math.round(scaleHp * (difficulty === 'hard' ? 1.25 : 1));
+  mimic.maxHp = Math.round(scaleHp * FOE_HEALTH[difficulty]);
   mimic.hp = mimic.maxHp;
   mimic.attackSkill = 8 + depth * 2;
   mimic.defenseSkill = 4 + depth;

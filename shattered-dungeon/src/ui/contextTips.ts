@@ -1,5 +1,8 @@
+import { gathersCharge } from '../core/attunement';
 import { hungerBlocksRegen } from '../core/hunger';
 import { TORCH_LOW, torchFuel } from '../core/light';
+import { sanityOf, TORCH_STEADIES } from '../core/sanity';
+import { restLine } from '../core/wounds';
 import { TileType, type GameState } from '../core/types';
 
 /**
@@ -46,6 +49,9 @@ function floorOf(s: GameState) {
 }
 const seenAt = (s: GameState, x: number, y: number) => Boolean(floorOf(s)?.tiles[y * floorOf(s)!.width + x]?.visible);
 
+/** Nobody awake in sight: a tip about resting belongs after the fight. */
+const calm = (s: GameState) => !(floorOf(s)?.enemies ?? []).some((e) => e.hp > 0 && !e.isAlly && e.aiState !== 'sleeping' && seenAt(s, e.x, e.y));
+
 /** In priority order: the first unseen one whose condition holds is shown. */
 export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
@@ -59,6 +65,31 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     title: 'Equipment',
     body: 'Open your bag to inspect equipment and compare it with what you wear. Damage, protection and requirements can matter more than the item name.',
     when: (s) => (floorOf(s)?.groundItems ?? []).some((g) => (g.item.category === 'weapon' || g.item.category === 'armor') && seenAt(s, g.x, g.y)),
+  },
+  {
+    id: 'rest_line',
+    title: 'As far as rest goes',
+    body: 'From here down, rest mends you to the mark on your health gauge. A lit sconce, food, a draught or a spring goes further, so finds that heal are worth keeping.',
+    when: (s) => {
+      const f = floorOf(s);
+      return !!f && calm(s) && !s.config.bossRush && s.hero.hp < s.hero.maxHp && s.hero.hp === restLine(f, s.hero, s.config.difficulty);
+    },
+  },
+  {
+    id: 'torch_line',
+    title: 'A small light',
+    body: 'This deep, a torch steadies your mind only up to the mark on its gauge. Stand by a fire or a candle for the rest.',
+    when: (s) => {
+      const f = floorOf(s);
+      const most = f ? TORCH_STEADIES[f.region] : 100;
+      return !!f && calm(s) && most < 100 && sanityOf(s.hero) >= most && sanityOf(s.hero) < 95;
+    },
+  },
+  {
+    id: 'spare_wand',
+    title: 'A spent wand',
+    body: 'Only your best wands gather charge by themselves. The others can be refilled by merchants who know wands, or sold.',
+    when: (s) => s.hero.inventory.some((i) => i.category === 'wand' && i.charges === 0 && !gathersCharge(s.hero, i)),
   },
   {
     id: 'cold_sconce',

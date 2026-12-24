@@ -51,6 +51,9 @@ export interface SimConfig {
   maxMs?: number;
 }
 
+/** Called before every decision of a run on this thread, for tools that look on (guardian captures). Never changes a run. */
+export type Onlooker = (eng: GameEngine) => void;
+
 export interface SimSetup {
   weapon?: string;
   armor?: string;
@@ -150,7 +153,7 @@ const busyMs = (): number => {
   return (u.user + u.system) / 1000;
 };
 
-const QUERIES = /^(get|is|evaluate|export|groundItemsHere|freeSlots|packCapacity|planPathTo|findAutoExploreTarget|preview|inspect|descentHere|crownOffer|debug)/;
+const QUERIES = /^(get|is|evaluate|export|groundItemsHere|freeSlots|packCapacity|planPathTo|findAutoExploreTarget|preview|inspect|descentHere|crownOffer|mendHere|restsTo|debug)/;
 
 /**
  * Record every top-level public call on this engine instance (nested calls the engine makes to itself are not
@@ -203,8 +206,8 @@ export function stateHash(eng: GameEngine): string {
 }
 
 /** Play one bot run under the harness. */
-export function simulate(config: SimConfig): SimResult {
-  const steps = simulateSteps(config);
+export function simulate(config: SimConfig, look?: Onlooker): SimResult {
+  const steps = simulateSteps(config, look);
   for (;;) {
     const r = steps.next();
     if (r.done) return r.value;
@@ -247,12 +250,12 @@ export function configError(c: SimConfig): string | null {
 }
 
 /** The same run, yielding before every decision, so a caller can pause between them (a long run blocks its thread). */
-export function* simulateSteps(config: SimConfig): Generator<void, SimResult, void> {
+export function* simulateSteps(config: SimConfig, look?: Onlooker): Generator<void, SimResult, void> {
   const bad = configError(config);
   if (bad) throw new Error(`Bad simulation: ${bad}`);
   // turned only while the run itself is computing, so two runs taking turns on one thread don't share them
   const tuned = config.tuning && Object.keys(config.tuning).length > 0;
-  const run = playSteps(config);
+  const run = playSteps(config, look);
   for (;;) {
     const restore = tuned ? withTuning(config.tuning) : null;
     let r;
@@ -262,7 +265,7 @@ export function* simulateSteps(config: SimConfig): Generator<void, SimResult, vo
   }
 }
 
-function* playSteps(config: SimConfig): Generator<void, SimResult, void> {
+function* playSteps(config: SimConfig, look?: Onlooker): Generator<void, SimResult, void> {
   const t0 = performance.now();
   const busy0 = busyMs();
   const agent = AGENTS[config.agent ?? AGENT_OF_POLICY[config.policy ?? 'careful']];
@@ -339,6 +342,7 @@ function* playSteps(config: SimConfig): Generator<void, SimResult, void> {
     loopDepth = s.currentDepth;
     loopHp = h.hp;
     if (arrived) long.length = 0;
+    look?.(eng);
     recent.push(h.y * 1000 + h.x);
     long.push(h.y * 1000 + h.x);
     if (long.length > loopSteps * 9) long.shift();

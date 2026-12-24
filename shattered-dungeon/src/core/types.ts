@@ -510,6 +510,8 @@ export interface Enemy {
     turns?: number; total?: number; pose?: import('./encounter').BossPose; counter?: string };
   /** Guardians: numbers an encounter keeps on its boss (summons so far, heat, attacks resting). */
   tally?: Record<string, number>;
+  /** Guardians: the kind of shot last used on it from afar, and how many running (bossScripts.ts measured). */
+  wise?: { how: string; n: number };
   /** Made of shadow: it burns away in any light the place itself gives. */
   lightBane?: boolean;
   /** Round 2: turns until the foe's signature move is ready again. */
@@ -622,6 +624,8 @@ export interface BarrelData {
   y: number;
   kind: BarrelKind;
   intact: boolean;
+  /** A shot or a throw has just hit it: it goes off as the world moves on (actions/barrels.ts). */
+  struck?: boolean;
 }
 
 /**
@@ -763,6 +767,8 @@ export interface DungeonFloor {
   power?: import('./actions/setpieces').PowerRoom;
   /** #2628: a boss's exit room with two ways out of the region (the perilous stairs are the short one). */
   regionExit?: boolean;
+  /** Made on Hard: rules that only see the floor read it here (difficulty.ts). */
+  hard?: boolean;
   /** #2634: co-op's paired levers and where their cache rises. */
   twin?: import('./actions/party').TwinLevers;
   /** A regional relief or plaque, read by facing the wall from its clear approach. */
@@ -789,6 +795,8 @@ export interface DungeonFloor {
   branch?: BranchFloorData;
   /** Comfort already taken from this floor's free lights, by hero id (sanity.ts). */
   solace?: Record<string, number>;
+  /** Health this floor's fires have given past the resting line, by hero id (wounds.ts). */
+  warmth?: Record<string, number>;
   /** The Hollow on this floor: how many have come, and the first turn another may (hollow.ts). */
   hollow?: { count: number; readyAt: number };
   /** The region's line about its dark has been said on this floor. */
@@ -973,6 +981,8 @@ export interface Hero {
   maxWeaponCharges: number;
   weaponChargeAccum: number;
   comboCount: number;
+  /** Hard: the turn of the last healing draught (difficulty.ts). */
+  draughtAt?: number;
   rage: number;
   level: number;
   exp: number;

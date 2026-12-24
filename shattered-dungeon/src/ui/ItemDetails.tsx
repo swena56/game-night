@@ -3,6 +3,7 @@
  * Decision first (is it better, by how much, can I use it), then what it does, then what it is. Actions belong to the
  * screen that shows it.
  */
+import { attunedLimit, gathersCharge } from '../core/attunement';
 import React from 'react';
 import { ARMOR_TRAIT_INFO, getActiveSynergiesForItem, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, HERO_CLASS_DEFS } from '../core/content';
 import { classReading } from '../core/regionalItems';
@@ -104,9 +105,14 @@ export const ItemDetails: React.FC<ItemDetailsProps> = ({ engine, item, worn = f
           {speed && <div><dt>Attack time</dt><dd>{speed.candidate.toFixed(2)}</dd></div>}
         </dl>
       ) : null}
-      {(item.maxCharges ?? 0) > 0 && item.templateId !== 'spirit_bow' && (
+      {(item.maxCharges ?? 0) > 0 && item.templateId !== 'spirit_bow' && (<>
         <p className="tw-item-charges">Charges <Pips n={item.charges ?? 0} max={item.maxCharges!} /> <b>{item.charges ?? 0}/{item.maxCharges}</b></p>
-      )}
+        {item.category === 'wand' && !engine.getFloor().plainSenses && (
+          <p className="spd-hint-line">{gathersCharge(hero, item)
+            ? 'Attuned: gathers charge as you go.'
+            : `Not attuned: keeps what it holds. Only your best ${attunedLimit(hero) === 1 ? 'wand gathers' : `${attunedLimit(hero)} wands gather`} charge.`}</p>
+        )}
+      </>)}
 
       {(trait || armorTrait || item.edges?.length || (known && (item.enchant || item.glyph)) || item.hasSeal) && (
         <ul className="tw-item-props">

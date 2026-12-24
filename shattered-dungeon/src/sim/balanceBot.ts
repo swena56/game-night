@@ -6,6 +6,7 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { gathersCharge } from '../core/attunement';
 import { botPrepPick } from '../core/actions/prep';
 import { sharePool } from '../core/elements';
 import { withoutWardedBoss } from '../core/bossStages';
@@ -29,6 +30,7 @@ import { runesOf } from '../core/merchantStock';
 import { isImportantPickup, junkIds, leastUseful } from '../core/inventoryRules';
 import { isLit } from '../core/actions/delve';
 import { sanityOf } from '../core/sanity';
+import { warmthLeft } from '../core/wounds';
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -256,6 +258,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   const isLava = (x: number, y: number) =>
     getTile(eng.getFloor(), x, y)?.type === TileType.Lava && eng.state.hero.equipment.armor?.glyph !== 'brimstone';
   const throughLava = (p: { x: number; y: number }[]) => p.some((q) => isLava(q.x, q.y));
+  let fireSkip = 0; // no fire near when it last looked: don't search again every step
   let lampGoal: string | undefined; // the cold sconce it is walking to
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
@@ -630,7 +633,14 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
     // starving, wounds don't close: resting would only pass the time (P3-10 floor 24)
     if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70 && !isStarving(hero)) {
-      if (eng.restUntilHealed(120) > 0) continue;
+      const m = eng.mendHere();
+      if (hero.hp < m.upTo && eng.restUntilHealed(120) > 0) continue;
+      // as far as its own torch will mend it: a fire of the place does the rest, if one is near and has warmth to give
+      if (hero.hp < hero.maxHp * 0.85 && m.held === 'line' && warmthLeft(floor, hero) > 0 && !overdue() && eng.state.turn > fireSkip) {
+        const fire = nearFire(eng, 24);
+        if (fire && walkToFire(eng, fire)) continue;
+        if (!fire) fireSkip = eng.state.turn + 60;
+      }
     }
     // 5. explore, unless the floor has run long; then head for the stairs
     // (phase 6 §6: a long floor whose stairs were never seen left the bot searching one spot forever — keep exploring)
@@ -720,6 +730,37 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     used,
     floors,
   };
+}
+
+/** The nearest sconce or hearth it has seen, within `most` steps, to rest beside. */
+function nearFire(eng: GameEngine, most: number): { x: number; y: number; cold?: { x: number; y: number } } | null {
+  const floor = eng.getFloor();
+  const { x, y } = eng.state.hero;
+  const spots = [
+    ...(floor.sconces ?? []).map((s) => ({ x: s.fx, y: s.fy, ...(s.lit ? {} : { cold: { x: s.x, y: s.y } }) })),
+    ...(floor.campfires ?? []).map((c) => ({ x: c.x, y: c.y })),
+  ].filter((p) => getTile(floor, p.x, p.y)?.explored && chebyshev(x, y, p.x, p.y) <= most).sort((a, b) => chebyshev(x, y, a.x, a.y) - chebyshev(x, y, b.x, b.y));
+  for (const p of spots.slice(0, 3)) {
+    if (x === p.x && y === p.y) return p;
+    const path = eng.planPathTo(p.x, p.y);
+    if (path.length > 0 && path.length <= most) return p;
+  }
+  return null;
+}
+
+/** One step towards that fire, or lighting it. False when nothing could be done. */
+function walkToFire(eng: GameEngine, p: { x: number; y: number; cold?: { x: number; y: number } }): boolean {
+  const before = eng.state.turn;
+  const h = eng.state.hero;
+  if (h.x === p.x && h.y === p.y) {
+    if (!p.cold) return false;
+    eng.moveOrAct(p.cold.x - h.x, p.cold.y - h.y);
+  } else {
+    const path = eng.planPathTo(p.x, p.y);
+    if (path.length === 0) return false;
+    eng.moveOrAct(path[0].x - h.x, path[0].y - h.y);
+  }
+  return eng.state.turn !== before;
 }
 
 /** Below this a careful player reaches for something to settle their nerves (the Hollow comes at 40). */
@@ -835,6 +876,12 @@ function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'b
       continue;
     }
     if (buy((t) => t === 'potion_shielding' || t === 'artifact_chalice' || t === 'artifact_hourglass', RESERVE * 2)) continue;
+    // a spent wand it can't fill itself, best first
+    const spent = offers.find((o) => o.id === 'charge')?.targets.filter((t) => !t.refusal && !gathersCharge(hero, t.item) && (t.item.charges ?? 0) === 0 && t.price <= hero.gold - RESERVE).sort((a, b) => b.item.level - a.item.level)[0];
+    if (spent && eng.useShopService({ service: 'charge', itemId: spent.item.id, price: spent.price })) {
+      bump(used, 'service:charge');
+      continue;
+    }
     // rich, and nothing here worth having: pay for a look at the rest of the cart
     const fresh = offers.find((o) => o.id === 'restock');
     if (fresh?.from && fresh.from * 8 <= hero.gold && eng.getFloor().merchant!.restocks < 2 && eng.useShopService({ service: 'restock', price: fresh.from })) {

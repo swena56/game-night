@@ -43,6 +43,9 @@ export const MAX_WARNING = 3;
 /** Share of its health a boss must lose during a wind-up for the attack to break, unless the attack says otherwise. */
 export const BREAK_SHARE = 0.1;
 export const BREAK_REEL = 2;
+/** A hero this many tiles off is keeping away, and a guardian stands for that many turns of it before it comes for them. */
+export const FAR = 4;
+export const FAR_PATIENCE = 3;
 /** No boss attack takes a mind below this. */
 export const MIND_FLOOR = 15;
 /** Sanity for relighting an arena's sconce that a guardian put out. */
@@ -141,6 +144,16 @@ export interface Encounter {
   rotation: readonly [readonly string[], readonly string[], readonly string[]];
   /** Boss turns between attacks, per stage. */
   cooldown: readonly [number, number, number];
+  /**
+   * The stage from which it marks an attack and still fights that turn, and leaves itself open for less after a miss.
+   * 4 is never (on Normal; on Hard they all press from the start): the first guardian is where marks are learned, and
+   * Auric has a court to fight for him. With pressing, a hero in shop gear lost to either 23 times in 24.
+   */
+  presses: 2 | 3 | 4;
+  /** Turns it puts up with a hero keeping away, if not FAR_PATIENCE. The first guardian leaves time to step back and drink. */
+  patience?: number;
+  /** What it does about a hero who keeps away (FAR): an attack id, tried ahead of the rotation after FAR_PATIENCE turns of it. */
+  reach: string;
   /** Its ordinary blows and shots, as a share of what they were. */
   basic?: ByStage;
   /** Its marked attacks, on top of their own numbers: warned blows are where a guardian's weight belongs. */
@@ -243,13 +256,14 @@ export function breakLeft(e: Enemy, a: BossAttack | undefined): number | null {
 }
 
 /** The boss's part of a turn while an attack is stored: hold, break or land it. */
-export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1): void {
+export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1, presses = 2): void {
   const e = c.enemy;
   const w = e.windup!;
   if (breakLeft(e, a) === 0) {
     e.windup = undefined;
     e.recoveryTurns = Math.max(e.recoveryTurns ?? 0, BREAK_REEL);
     tally(e, 'broken', 1);
+    e.wise = undefined;
     c.events.emit({ type: 'boss_attack', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, move: w.moveId, pose: w.pose, result: 'broken', tiles: [] });
     c.cb.addLog(`💥 You broke ${e.name}'s ${a?.name ?? 'attack'}! It reels for ${BREAK_REEL} turns.`, 'positive');
     return;
@@ -266,7 +280,10 @@ export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1
   const hit = targets(c).filter((t) => !isOut(t.hero) && t.hero.hp > 0 && onTiles(w.tiles, t.hero.x, t.hero.y));
   c.events.emit({ type: 'boss_attack', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, move: a.id, pose: a.pose, result: hit.length ? 'hit' : 'missed', tiles: w.tiles });
   land(c, a, w.tiles, hit, weight);
-  const open = Math.max(a.open?.always ?? 0, hit.length || a.arena ? 0 : a.open?.miss ?? 1);
+  // a miss leaves it open for less as the fight goes on (all of it, one turn, none): attacks come quicker by then, and a
+  // hero who only walked off marks would get more free blows than one who was never attacked. Breaking an attack always pays.
+  const slip = Math.min(a.open?.miss ?? 1, (e.bossPhase ?? 1) >= presses ? 3 - (e.bossPhase ?? 1) : 9);
+  const open = Math.max(a.open?.always ?? 0, hit.length || a.arena ? 0 : slip);
   if (open) e.recoveryTurns = Math.max(e.recoveryTurns ?? 0, open);
   if (!hit.length && a.missed) c.cb.addLog(a.missed, 'positive');
 }

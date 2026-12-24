@@ -270,7 +270,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     }
     const unknown = p.tries && hp > 0.6 && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
     if (unknown && use(unknown)) continue;
-    if (hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && act('restUntilHealed', 120).ok) continue;
+    if (hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && hero.hp < eng.mendHere().upTo && act('restUntilHealed', 120).ok) continue;
 
     // onward
     const key = hero.inventory.some((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === s.currentDepth));

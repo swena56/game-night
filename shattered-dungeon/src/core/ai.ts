@@ -1,3 +1,5 @@
+import { shakeMind } from './encounter';
+import { MIND_BITE } from './sanity';
 import { foeDepth, lateFoeStep } from './lateFoes';
 import { knob } from './tuning';
 import { advanceMimicAction } from './combatTactics';
@@ -9,7 +11,7 @@ import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov'
 import { findPath } from './pathfinding';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
-import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatus } from './status';
+import { applyStatus, getAttackDelayMultiplier, getMoveSpeedMultiplier, hasStatus, removeStatus } from './status';
 import { resolveEnemyAttack } from './combat';
 import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './environment';
 import { inSteam } from './elements';
@@ -24,6 +26,10 @@ import { AWARENESS_INFO, awarenessState, beginSearch, BLIND_LIMIT, disengage, ho
 import { balksAtFire, carrionTurn, duckStep, isFeeding, mayFeud, waterFor } from './ecosystem';
 import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
+/** Welds in a Clockwork Repairer's toolbox. */
+const REPAIRER_PARTS = 5;
+/** An Ember Stinger's ordinary spine, as a share of a full blow: the heavy one is marked first. */
+const LIGHT_SPINE = 0.6;
 import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
 import { at as byStage } from './encounterShapes';
 import { holdsWard, tickStageWard, WARDED_CAST_DMG, wardStatus } from './bossStages';
@@ -301,6 +307,25 @@ export function runEnemyTurn(
   cb: EnvDamageCallback,
   opts: EnemyTurnOptions = {}
 ): EnemyTurnResult {
+  const hp = hero.hp;
+  const out = enemyTurn(enemy, floor, hero, rng, events, cb, opts);
+  const bite = opts.competitive || enemy.isAlly ? 0 : MIND_BITE[enemy.kind] ?? 0;
+  if (bite && hero.hp > 0 && hero.hp < hp) {
+    const lost = Math.round(shakeMind(hero, bite));
+    if (lost >= 1) cb.addLog(`🌑 ${enemy.name} frays ${hero.name ? `${hero.name}'s` : 'the'} mind (−${lost} sanity).`, 'danger');
+  }
+  return out;
+}
+
+function enemyTurn(
+  enemy: Enemy,
+  floor: DungeonFloor,
+  hero: Hero,
+  rng: SeededRNG,
+  events: EventBus,
+  cb: EnvDamageCallback,
+  opts: EnemyTurnOptions
+): EnemyTurnResult {
   if (enemy.hp <= 0) return { timeSpent: 1 };
   // the living dungeon's senses, searching and ecology (awareness.ts, ecosystem.ts); matches keep the old ones
   const living = !opts.competitive && !enemy.isBoss && !enemy.isAlly && enemy.kind !== 'hollow';
@@ -415,6 +440,14 @@ export function runEnemyTurn(
     canSeeHero = notice(enemy, canSeeHero, dist, range, vigilance(floor.region).sure, events);
     if (glimpsed && !canSeeHero && enemy.aiState !== 'sleeping' && !hasStatus(enemy.statuses, 'terror')) return { timeSpent: 1 };
     if (canSeeHero) trackHeading(enemy, hero);
+  }
+
+  // A guardian doesn't run: fear only makes its blows falter for a moment. It fled for up to a quarter of a fight
+  if (scripted && hasStatus(enemy.statuses, 'terror')) {
+    removeStatus(enemy.statuses, 'terror');
+    applyStatus(enemy.statuses, 'weakness', 3, 1, 'fear');
+    if (enemy.aiState === 'fleeing') enemy.aiState = 'hunting';
+    cb.addLog(`${enemy.name} falters, but does not run.`, 'info');
   }
 
   // State transitions
@@ -555,6 +588,8 @@ export function runEnemyTurn(
     if (res && !res.free) return res;
     // behind its ward a boss only casts its marked moves; the fight is with whatever holds the ward up
     if (holdsWard(enemy)) return { timeSpent: 1 };
+    // an attack marked just now leaves it free to strike or shoot, but it doesn't walk away from its own mark
+    if (enemy.windup && dist > 1 && enemy.kind !== 'razor_phantom' && enemy.kind !== 'vaelor') return { timeSpent: 1 };
     // its ordinary blows carry no warning, so a guardian's weight is in the ones that do
     dmgMult *= byStage(BOSS_SCRIPTS[enemy.kind as keyof typeof BOSS_SCRIPTS].basic ?? 1, enemy.bossPhase ?? 1);
   }
@@ -649,14 +684,14 @@ export function runEnemyTurn(
   }
 
   // Round 2 signature moves: a stored wind-up lands now on the tiles it marked; otherwise maybe start one
-  if (!opts.competitive) {
+  if (!opts.competitive && !scripted) { // a guardian's wind-up belongs to its script, above
     const moveCtx = { enemy, floor, hero, rng, events, cb, dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId };
     if (enemy.windup) return resolveWindup(moveCtx);
     const moved = tryFoeMove(moveCtx);
     if (moved && !moved.free) return moved;
     // a free move took no time: the foe fights on this turn from where things stand now (a beckon moved the hero)
     if (moved?.free) dist = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
-  } else if (enemy.windup) {
+  } else if (enemy.windup && !scripted) {
     enemy.windup = undefined;
   }
 
@@ -873,7 +908,8 @@ export function runEnemyTurn(
             continue;
           }
           const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor,
-            dmgMult: shots > 1 ? dmgMult * 0.72 : dmgMult,
+            // the stinger's weight is in the spine it warns of (enemyMoves.ts)
+            dmgMult: shots > 1 ? dmgMult * 0.72 : enemy.kind === 'scorpio' && !opts.competitive ? dmgMult * LIGHT_SPINE : dmgMult,
           });
           cb.onStruck?.(enemy, outcome);
           if (outcome.hit && outcome.damage > 0) {
@@ -882,7 +918,7 @@ export function runEnemyTurn(
               // grazed by the shot: no rider effect
             } else if (enemy.kind === 'shaman' || enemy.kind === 'dwarf_warlock') {
               applyStatus(hero.statuses, 'weakness', 5, 1, enemy.name);
-            } else if (enemy.kind === 'scorpio') {
+            } else if (enemy.kind === 'scorpio' && opts.competitive) {
               applyStatus(hero.statuses, 'crippled', 4, 1, enemy.name);
             } else if (enemy.kind === 'chain_binder' && enemy.oozeCooldown <= 0 && !hasStatus(hero.statuses, 'rooted') && !relicUnmovable(hero)) {
               // phase 7 audit: it re-rooted on every hit, a lock the tooltip's "close in fast" couldn't beat
@@ -1513,7 +1549,8 @@ function runPositionalRole(
     case 'clockwork_repairer': {
       // #22: Backline mechanical repairer & shield-charger
       if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
-      if (enemy.oozeCooldown <= 0) {
+      // it carries parts for so many welds: without an end to them, a hero who couldn't reach it could never win either
+      if (enemy.oozeCooldown <= 0 && (floor.plainSenses || (enemy.tally?.welds ?? 0) < REPAIRER_PARTS)) {
         const mechKinds = new Set(['spark_automaton', 'golem', 'prison_guard', 'gaol_bulwark', 'ironclad_colossus']);
         const allies = floor.enemies
           .filter(
@@ -1536,8 +1573,10 @@ function runPositionalRole(
           target.shield = Math.max(target.shield ?? 0, shield);
           target.maxShield = Math.max(target.maxShield ?? 0, target.shield);
           enemy.oozeCooldown = 3;
+          const welds = ((enemy.tally ??= {}).welds = (enemy.tally.welds ?? 0) + 1);
           events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: target.x, toY: target.y, color: '#38bdf8', style: 'lightning' });
           cb.addLog(`🔧 ${enemy.name} welds ${target.name}${repair > 0 ? ` (+${repair} HP)` : ''} and charges a ${target.shield}-pt shield!`, 'danger');
+          if (welds === REPAIRER_PARTS && !floor.plainSenses) cb.addLog(`🔧 ${enemy.name} rattles an empty toolbox. It has no parts left.`, 'positive');
           return { timeSpent: 1 };
         }
       }

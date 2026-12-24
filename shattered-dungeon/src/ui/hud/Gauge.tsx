@@ -15,9 +15,11 @@ export const Gauge: React.FC<{
   text?: React.ReactNode;
   /** Drawn over the fill along the top edge (a shield). */
   over?: number;
+  /** A tick across the track (how far rest mends). */
+  tick?: number;
   tone?: 'warn' | 'crit' | '';
   className?: string;
-}> = ({ kind, value, max, cells = 10, icon, text, over = 0, tone = '', className = '' }) => {
+}> = ({ kind, value, max, cells = 10, icon, text, over = 0, tick, tone = '', className = '' }) => {
   const pct = (v: number) => `${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%`;
   return (
     <span className={`tw-gauge tw-${kind} ${tone} ${className}`}>
@@ -27,6 +29,7 @@ export const Gauge: React.FC<{
         <span className="tw-gauge-fill" style={{ width: pct(value) }} />
         {over > 0 && <span className="tw-gauge-over" style={{ width: pct(over) }} />}
         {cells > 1 && <span className="tw-gauge-cells" style={{ ['--cells' as string]: cells }} />}
+        {tick !== undefined && tick < max && <span className="tw-gauge-tick" style={{ left: pct(tick) }} />}
       </span>
       {text !== undefined && <span className="tw-gauge-num">{text}</span>}
     </span>

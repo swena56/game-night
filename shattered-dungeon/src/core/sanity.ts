@@ -8,13 +8,13 @@
  *
  * Pure rules, shared by solo and co-op. Competitive matches skip all of it. Every number is in SANITY.
  */
-import { illuminationAt, isRefuge, LIGHT_PROFILES, torchStrength, BAND_LINES, type Illumination, type LightBand } from './illumination';
+import { illuminationAt, isRefuge, LIGHT_PROFILES, torchStrength, BAND_LINES, type Illumination, type LightBand, type LightKind } from './illumination';
 import { gearStat } from './gearMods';
 import { effectiveStance } from './light';
 import { hasRelic } from './relics';
 import { has } from './talentPaths';
 import { knob } from './tuning';
-import type { DungeonFloor, Hero, RegionId } from './types';
+import type { DungeonFloor, EnemyKind, Hero, RegionId } from './types';
 
 export const SANITY = {
   max: 100,
@@ -80,6 +80,19 @@ export function darkProfile(floor: Pick<DungeonFloor, 'depth' | 'region'>): Dark
   return floor.depth <= 2 ? { ...p, drain: p.drain * 0.7, hollow: p.hollow * 0.7 } : p;
 }
 
+/**
+ * How far a torch in the hand settles a mind, by region. The flame that keeps the dark off was also a full cure, so with
+ * oil in the pack sanity never moved (the middle run in 120 never dropped below 100). Deeper down, only a place with a
+ * fire of its own, a candle or a draught mends the rest. A torch never takes anything away.
+ */
+export const TORCH_STEADIES: Record<RegionId, number> = { sewers: 100, prison: 90, caves: 85, metropolis: 80, halls: 75 };
+
+/** Lights that are a place, not something you carry. */
+const PLACES = new Set<LightKind>(['wall_torch', 'sconce', 'hearth', 'brazier', 'candle']);
+
+/** Creatures that get into a hero's head: what each blow or spell that hurts costs in sanity. */
+export const MIND_BITE: Partial<Record<EnemyKind, number>> = { necromancer: 5, dwarf_warlock: 5, succubus: 8, evil_eye: 12 };
+
 /** Share of the dark's cost this hero feels: class and talents, relics and rings, then any draught at work. */
 export function darknessMult(h: Hero): number {
   let m = 1;
@@ -107,6 +120,8 @@ export interface SanityOutlook {
   trend: 'rising' | 'steady' | 'falling';
   /** Turns of grace left before a loss starts (0 when it has, or when the light is good). */
   grace: number;
+  /** How far a carried torch settles the mind in this region (TORCH_STEADIES). */
+  most: number;
   /** The main reason, in a few words. */
   reason: string;
 }
@@ -133,6 +148,20 @@ export function sanityOutlook(floor: DungeonFloor, h: Hero, allies: readonly Her
       else rate = 0;
       reason = rate > 0 ? main : 'this place has no more comfort to give';
     }
+    const most = TORCH_STEADIES[floor.region] ?? SANITY.max;
+    if (rate > 0 && cur >= most && cur < SANITY.max && !refuge) {
+      if (!light.sources.some((s) => PLACES.has(s.kind))) {
+        rate = 0;
+        reason = 'a torch steadies you only so far down here; a fire would do more';
+      } else if (!light.sources.some((s) => s.kind === 'candle')) {
+        // above what the torch can do, it is the place that mends, out of what the floor has to give
+        free = solaceLeft(floor, h) > 0;
+        if (!free) {
+          rate = 0;
+          reason = 'this place has no more comfort to give';
+        }
+      }
+    }
     rate = cur >= SANITY.max ? 0 : rate * region.mend * gearStat(h, 'sanityGain');
   } else if (rate < 0) {
     rate *= region.drain * darknessMult(h);
@@ -146,7 +175,7 @@ export function sanityOutlook(floor: DungeonFloor, h: Hero, allies: readonly Her
     reason = `${main || 'the light'} holds the dark off`;
   }
   const grace = SANITY.rate[band] < 0 ? Math.max(0, SANITY.grace - (h.darkTurns ?? 0)) : 0;
-  return { light, band, rate, free, trend: rate > 0 ? 'rising' : rate < 0 ? 'falling' : 'steady', grace, reason };
+  return { light, band, rate, free, trend: rate > 0 ? 'rising' : rate < 0 ? 'falling' : 'steady', grace, most: TORCH_STEADIES[floor.region] ?? SANITY.max, reason };
 }
 
 export function solaceLeft(floor: Pick<DungeonFloor, 'solace'>, h: Pick<Hero, 'id'>): number {

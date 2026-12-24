@@ -7,10 +7,12 @@ import type { DungeonFloor } from './types';
  * to match. It takes both: health or damage alone barely moves the win rate, because a hero rests back to full between fights.
  * Floors 4-15 were the soft part: of 192 capable simulated runs only 18 died in the first fifteen floors, and the whole
  * difficulty waited on floor 16. The first three stay as they are, for learning on.
+ * 1.3 first eased these steps, and full runs went from 22% won to 39%: fair warnings, creatures arriving a few at a time and
+ * marked heavy blows had already taken the unfair part out. So they stand as they were, the last a touch higher (docs/descent-1.3.md).
  * Bosses, allies and competitive matches keep their own numbers.
  */
 export const LATE_FOES: { fromDepth: number; hp: number; dmg: number }[] = [
-  { fromDepth: 21, hp: 1.4, dmg: 1.4 },
+  { fromDepth: 21, hp: 1.45, dmg: 1.45 },
   { fromDepth: 16, hp: 1.4, dmg: 1.4 },
   { fromDepth: 11, hp: 1.65, dmg: 1.6 },
   { fromDepth: 6, hp: 1.45, dmg: 1.5 },
