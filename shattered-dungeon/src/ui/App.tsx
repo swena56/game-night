@@ -1,127 +1,123 @@
 import { BossHud } from './BossHud';
-import { sanityOf, sanityOutlook, sanityState, sanityTier } from '../core/sanity';
-import { RankedPanel, armRanked } from './RankedPanel';
-import { rankedBoardForSeed, weeklySeed } from '../core/rankedRun';
+import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
+import { RankedPanel,armRanked } from './RankedPanel';
+import { rankedBoardForSeed,weeklySeed } from '../core/rankedRun';
 import { expeditionSummary } from '../core/expeditionSummary';
 import { runDiscoveries } from '../core/codexDiscoveries';
-import { collapsedRows, foldRepeats, offerRows } from './logView';
-import { HUNGER_LABEL, hungerStage } from '../core/hunger';
+import { collapsedRows,foldRepeats,offerRows,plainLine } from './logView';
+import { hungerStage } from '../core/hunger';
 import { revealedByLight } from '../core/senses';
-import { effectiveStance, isGuttering, nextStance, noticeRange, STANCE_LABEL, TORCH_LOW, TORCH_MAX, torchFuel } from '../core/light';
+import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel } from '../core/light';
 import { gateHint } from '../core/actions/vaults';
-import { facingInscription, inscriptionDef } from '../core/inscriptions';
-import { bossesFelledBy, nextUnlock, runEmbers, TROPHY_DEFS } from '../core/hearth';
-import { hearthConfig, hearthPools } from './hearthUi';
+import { facingInscription,inscriptionDef } from '../core/inscriptions';
+import { nextUnlock } from '../core/hearth';
+import { hearthConfig,hearthPools } from './hearthUi';
 import { EDGE_BY_ID } from '../core/loot';
 import { relicSlots } from '../core/relics';
 import { RelicDraft } from './RelicDraft';
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
-import { controlledHeroId, coopViewId, mayControlCoop, watchableHeroes } from './coopSpectate';
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { controlledHeroId,coopViewId,mayControlCoop,watchableHeroes } from './coopSpectate';
+import React,{ useCallback,useEffect,useRef,useState,useSyncExternalStore } from 'react';
 import { iconize } from './IconText';
-import { GameEngine, SAVE_VERSION } from '../core/engine';
-import { floorNumber, damageBreakdown, floorTimeline } from '../core/runStats';
-import { GoldCount } from './GoldCount';
-import { flyCoins, flyToBag } from './pickupFly';
+import { GameEngine,SAVE_VERSION } from '../core/engine';
+import { floorNumber,damageBreakdown,floorTimeline } from '../core/runStats';
+import { flyCoins,flyToBag } from './pickupFly';
 import { copySeed } from './copySeed';
-import { colorVisionFilterId, feColorMatrixValues, statusColor } from './colorVision';
+import { colorVisionFilterId,feColorMatrixValues,statusColor } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
-import { captionFor, LookAround, ProblemReport, showCaption, SoundCaptions } from './AccessPanels';
+import { captionFor,LookAround,ProblemReport,showCaption,SoundCaptions } from './AccessPanels';
 import { getActionUnavailableReason } from './accessibility';
 import { RulesReference } from './RulesReference';
 import { isDebugHost } from './debugHost';
-import { spawnEnemies, TestMapPanel, type TestPlacement, type TestSpawnSpec } from './TestMapPanel';
-import { actionForKey, moveForKey } from './keymap';
+import { spawnEnemies,TestMapPanel,type TestPlacement,type TestSpawnSpec } from './TestMapPanel';
+import { actionForKey,moveForKey } from './keymap';
 import { rejoinText } from './rejoinText';
-import { enterDialog, handleModalKeyNav, moveFocus, moveFocusGrid, stepReticle, topDialog, windowInWay } from './focusNav';
-import { computeTurnPreview, type TurnPreview } from './turnPreview';
+import { enterDialog,handleModalKeyNav,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
+import { computeTurnPreview,type TurnPreview } from './turnPreview';
 import { SettingsModal } from './SettingsModal';
-import { loadHudLayout, resolveCompactHud, resolveMobileDpad, saveHudLayout, toggleLogCollapsed, type HudLayoutPrefs } from './hudLayout';
-import { appendReplayFrame, captureReplayFrame, createReplayBundle, type ReplayFrame } from './replayViewer';
-import { saveRunBuildSnapshot, type FloorPacingSample } from './runHistoryBrowser';
-import { HearthSandboxModal, ReplayViewerModal, SeedSharePanel } from './Section10Panels';
-import { loadSeenContextTips, nextContextTip, markContextTipSeen, type ContextTip } from './contextTips';
-import { localEventName, recordLocalEvent } from './playerAnalytics';
-import { TileType, type ChallengeId, type GameConfig, type GameState, type HeroClass, type Item, type RegionId } from '../core/types';
-import { createItemFromTemplate, ELITE_AFFIX_META, FLOOR_MODIFIER_META, getRegionForDepth, HERO_CLASS_DEFS, ITEM_TEMPLATES, REGION_META, SHRINE_META } from '../core/content';
+import { loadHudLayout,resolveCompactHud,resolveMobileDpad,saveHudLayout,type DockAction,type HudLayoutPrefs } from './hudLayout';
+import { appendReplayFrame,captureReplayFrame,createReplayBundle,type ReplayFrame } from './replayViewer';
+import { saveRunBuildSnapshot,type FloorPacingSample } from './runHistoryBrowser';
+import { HearthSandboxModal,ReplayViewerModal,SeedSharePanel } from './Section10Panels';
+import { loadSeenContextTips,nextContextTip,markContextTipSeen,type ContextTip } from './contextTips';
+import { localEventName,recordLocalEvent } from './playerAnalytics';
+import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
+import { createItemFromTemplate,ELITE_AFFIX_META,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,ITEM_TEMPLATES,REGION_META,SHRINE_META } from '../core/content';
 import type {
-  BotMode,
-  ChatMessage,
-  CoopGameState,
-  LobbyState,
-  MapPing,
-  PartyAlert,
-  PartyOrderKind,
-  PingKind,
-  PlayerCommand,
+BotMode,
+ChatMessage,
+CoopGameState,
+LobbyState,
+MapPing,PartyOrderKind,
+PingKind,
+PlayerCommand
 } from '../core/coopTypes';
-import { PING_INTENTS, VALID_PING_KINDS } from '../core/coopTypes';
-import { CoopClient, defaultCoopServerUrl } from '../net/coopClient';
-import { formatClientLine, formatServerLine, gameNightProbe, type ServerStatsLite } from './perfProbe';
+import { PING_INTENTS,VALID_PING_KINDS } from '../core/coopTypes';
+import { CoopClient,defaultCoopServerUrl } from '../net/coopClient';
+import { formatClientLine,formatServerLine,gameNightProbe,type ServerStatsLite } from './perfProbe';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
-import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
-import { diagonalBlocked, findPath } from '../core/pathfinding';
-import { findWaitAttackStep, kickOutcome } from '../core/combatTactics';
+import { weaponArtBlock,weaponArtTargets } from '../core/actions/heroActions';
+import { diagonalBlocked,findPath } from '../core/pathfinding';
+import { findWaitAttackStep,kickOutcome } from '../core/combatTactics';
 import { PrepModal } from './PrepModal';
-import { floorRoutes, isSideRun, ONE_EMBER, runDepth } from '../core/runModes';
+import { isSideRun,ONE_EMBER,runDepth } from '../core/runModes';
 import type { RunTrial } from './Modals';
-import { hasStatus, STATUS_META } from '../core/status';
-import { DungeonRenderer, type ProjectedFloater } from '../render/scene';
-import type { GraphicsOverrides, GraphicsQuality } from '../render/graphicsQuality';
+import { hasStatus,STATUS_META } from '../core/status';
+import { DungeonRenderer,type ProjectedFloater } from '../render/scene';
+import type { GraphicsOverrides,GraphicsQuality } from '../render/graphicsQuality';
 import type { TerrainMemorySnapshot as SoakTerrainMemory } from '../render/terrainMemory';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { formatMiB } from '../render/resourceMemory';
 import { formatBenchmark } from '../render/benchmark';
-import { setSoakVariant, SOAK_VARIANTS, soakOverrides, type SoakVariant } from '../render/soakFlags';
+import { setSoakVariant,SOAK_VARIANTS,soakOverrides,type SoakVariant } from '../render/soakFlags';
 import { botGameSteps } from '../sim/balanceBot';
 import type { TorchwornDiagWindow } from '../devDiagnostics';
-import { DungeonAudio, type FootSurface } from '../audio/sound';
-import { playEventSound, type EventSoundContext } from '../audio/eventSounds';
+import { DungeonAudio,type FootSurface } from '../audio/sound';
+import { playEventSound,type EventSoundContext } from '../audio/eventSounds';
 import {
-  deleteGameSlot,
-  getDailySeed,
-  loadGameSlot,
-  loadPrefs,
-  loadUnlockedAchievements,
-  quarantineSave,
-  saveGameSlot,
-  savePrefs,
-  unlockAchievementIds,
-  ACHIEVEMENTS,
-  mergeCodex,
-  loadEndlessScores,
-  loadHearth,
-  recordExpeditionProgress,
-  shouldShowConventionalDepth,
-  recordJournalEntry,
-  loadLifetimeStats,
-  cloakTint,
-  type UserPreferences,
+deleteGameSlot,
+getDailySeed,
+loadGameSlot,
+loadPrefs,
+loadUnlockedAchievements,
+quarantineSave,
+saveGameSlot,
+savePrefs,
+unlockAchievementIds,
+ACHIEVEMENTS,
+mergeCodex,
+loadEndlessScores,
+loadHearth,
+recordExpeditionProgress,
+shouldShowConventionalDepth,
+recordJournalEntry,
+loadLifetimeStats,
+cloakTint,
+type UserPreferences,
 } from '../save/storage';
 import type { RunRecord } from '../core/runRecord';
-import { paysProgress } from '../core/runRecord';
-import { importOldRuns, loadArchive } from '../save/archive';
-import { loadProfile, profileIsNewer, updateProfile } from '../save/profile';
-import { alreadyOver, hasFinishedRun, settleAbandoned, settleCoopRun, settleRun, type Settlement } from '../save/settle';
+import { importOldRuns,loadArchive } from '../save/archive';
+import { loadProfile,profileIsNewer,updateProfile } from '../save/profile';
+import { alreadyOver,hasFinishedRun,settleAbandoned,settleCoopRun,settleRun,type Settlement } from '../save/settle';
 import { pickTraces } from '../core/legacy';
 import { endingScene } from '../core/endings';
-import { conclusionTitle, CrownChoice, DeathScene, EndingScene, RunConclusion } from './RunEnd';
+import { conclusionTitle,CrownChoice,DeathScene,EndingScene,RunConclusion } from './RunEnd';
 import { Title } from './Title';
-import { Minimap, mapExploredKey } from './Minimap';
-import { PartyOffers, TeamworkActions } from './CoopTeamwork';
+import { Minimap,mapExploredKey } from './Minimap';
+import { PartyOffers,TeamworkActions } from './CoopTeamwork';
 import { ItemIcon } from './ItemIcon';
-import { Sanctuary, Descent } from './Sanctuary';
-import { ChapterCard, InscriptionReader, JournalToast } from './WorldUi';
+import { Sanctuary,Descent } from './Sanctuary';
+import { ChapterCard,InscriptionReader,JournalToast } from './WorldUi';
 import { BOSS_INTRO_LINE } from '../core/worldLore';
-import { isStagedBoss, STAGE_NUMERAL, stageLines, stageName, wardStatus } from '../core/bossStages';
-import { CLASS_ICON, OMEN_ICON, REGION_ICON, UiIcon } from './UiIcon';
-import { CoopLobbyModal, TradeModal } from './CoopModal';
-import { getCombatTimerState, allyBearing, botIdentity, botOrderTag, CoopExpeditionSummary, objectiveLine, PartyAlerts, PartyOrdersPanel } from './PartyCommand';
-import { EliminatedBanner, MatchBar, MatchResults, SpectatorControls } from './MatchHud';
+import { isStagedBoss,STAGE_NUMERAL,stageName,wardStatus } from '../core/bossStages';
+import { CLASS_ICON,OMEN_ICON,REGION_ICON,UiIcon,type UiIconName } from './UiIcon';
+import { CoopLobbyModal,TradeModal } from './CoopModal';
+import { getCombatTimerState,allyBearing,botIdentity,botOrderTag,CoopExpeditionSummary,objectiveLine,PartyAlerts,PartyOrdersPanel } from './PartyCommand';
+import { EliminatedBanner,MatchBar,MatchResults,SpectatorControls } from './MatchHud';
 import { nearbyAudioCues } from '../audio/nearbyCues';
-import { itemRarity, rarityRank } from '../core/itemRarity';
+import { itemRarity,rarityRank } from '../core/itemRarity';
 
 /** Phase 6 Relic Rush: what the scene marks — relics this team knows lie on the ground here, and the gates. */
 function matchMarkers(cs: CoopGameState): { kind: 'relic' | 'gate' | 'hearth'; x: number; y: number; value?: number; open?: boolean }[] {
@@ -150,26 +146,34 @@ function isMate(cs: CoopGameState, myId: string, id: string): boolean {
 
 import { ORDER_META } from '../core/coopParty';
 import {
-  AlchemyModal,
-  DebugModal,
-  HeroSelectModal,
-  HeroStatsModal,
-  InventoryModal,
-  JournalModal,
-  LevelUpChoiceModal,
-  QuestNpcModal,
-  ShopModal,
-  ShortcutsModal,
-  ShrineModal,
-  ChallengeModal,
-  type CoopNetDiagnostics,
+AlchemyModal,
+DebugModal,
+HeroSelectModal,
+HeroStatsModal,
+InventoryModal,
+JournalModal,
+LevelUpChoiceModal,
+QuestNpcModal,
+ShopModal,
+ShortcutsModal,
+ShrineModal,
+ChallengeModal,
+type CoopNetDiagnostics,
 } from './Modals';
-import { packCapacity, slotsUsed } from '../core/inventoryRules';
-import { SwapModal, unfittedHere } from './SwapModal';
+import { packCapacity,slotsUsed } from '../core/inventoryRules';
+import { SwapModal,unfittedHere } from './SwapModal';
 import { guardGhostClicks } from './ghostClick';
-import { COOP_HYDRATE_TIMEOUT_MS, HYDRATE_TIMEOUT_MS, sessionReady } from './resumeGate';
-import { BUILD_ID, fingerprint } from '../buildInfo';
+import { COOP_HYDRATE_TIMEOUT_MS,HYDRATE_TIMEOUT_MS,sessionReady } from './resumeGate';
+import { BUILD_ID,fingerprint } from '../buildInfo';
 import './styles.css';
+import './theme.css';
+import './hud.css';
+import './items.css';
+import './sheets.css';
+import { FLARE_OIL_COST } from '../core/actions/delve';
+import { AimBanner } from './hud/AimBanner';
+import { HeroStatus } from './hud/HeroStatus';
+import { ActButton } from './hud/ActButton';
 
 export interface ShatteredAppProps {
   seed: string;
@@ -497,7 +501,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [afterMatchBusy, setAfterMatchBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileLogOpen, setMobileLogOpen] = useState(false);
-  const [bountyOpen, setBountyOpen] = useState(false);
   // Screen-size layout (#2586, #2587): the root's size picks an automatic HUD zoom, the bottom bar's height keeps
   // the tip card above it, and on small screens the minimap folds into a button.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -953,6 +956,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   );
 
   /** Gameplay depth phase 2: cycle the torch bright → low → doused (free action, solo or co-op). */
+  /** Say something for a moment; a newer message is never cleared by an older timer. */
+  const flashToast = useCallback((text: string, tone: 'warn' | 'danger' = 'warn', ms = 2800) => {
+    setToastMsg({ text, tone });
+    window.setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), ms);
+  }, []);
+
   const cycleTorch = useCallback(() => {
     const eng = engineRef.current;
     if (!eng) return;
@@ -1757,10 +1766,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!getTile(eng.getFloor(), tx, ty)?.explored) return;
     setToastMsg({ text: "Can't find a way there.", tone: 'warn' });
     window.setTimeout(() => setToastMsg((cur) => (cur?.text === "Can't find a way there." ? null : cur)), 2500);
-  };
-  const flashToast = (text: string) => {
-    setToastMsg({ text, tone: 'warn' });
-    window.setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), 2500);
   };
   /**
    * A tap while aiming a Weapon Art or kick that can't land keeps aim mode on and says why, instead of spending the
@@ -2976,7 +2981,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     audioRef.current?.setTorchFuel(audioFuel === null ? null : audioFuel / TORCH_MAX, audioStance !== 'doused');
   }, [audioFuel, audioStance]);
   const torchTactics = hero && floor ? `${revealedByLight(floor, hero) ? 'Firelight reveals you as if your torch were bright. ' : ''}Most foes notice you within ${noticeRange(hero, revealedByLight(floor, hero), false)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : '';
-  const hungerLabel = !hero ? '' : heroFuel <= 0 ? 'Guttered' : `${STANCE_LABEL[heroStance]} ${Math.round((heroFuel / TORCH_MAX) * 100)}%`;
   // Hunger sits beside the torch; the chip only shows once you are Peckish, so a fed hero's HUD stays as it was
   const bellyStage = hero ? hungerStage(hero) : 'fed';
   // Sanity, as the rules see it right now (core/sanity.ts); matches don't use it
@@ -3018,7 +3022,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const isDevDebug = isDebugHost();
 
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
-    { title: '🧭 Move & Explore', body: 'Click any floor tile, use WASD/Arrows, or press X to auto-explore.' },
+    typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+      ? { title: 'Finding your way', body: 'Tap a floor tile to walk to it. Explore walks on its own until something turns up.' }
+      : { title: 'Finding your way', body: 'Click a floor tile, or use WASD or the arrow keys. X explores on its own until something turns up.' },
   ];
 
   // A tap on the dungeon that opens a window must not also press what appears under the finger (#2789).
@@ -3070,6 +3076,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Small screens (portrait under 600px wide, or landscape under 500px tall) fold the minimap into a button.
   const compactHud = resolveCompactHud(hudLayout, rootSize.w, rootSize.h);
+  const mapShown = compactHud ? mapOpen : !hudLayout.mapHidden;
+  const changeHudLayout = (next: HudLayoutPrefs) => { saveHudLayout(next); setHudLayout(next); };
   const showDpad = resolveMobileDpad(hudLayout, prefs.showDpad, false);
   // Bigger screens get a gently scaled HUD (1 up to ~1400x820, capped at 1.22x) while modals expand to show more content.
   const autoHudZoom = compactHud ? 1 : Math.max(1, Math.min(1.22, Math.min(rootSize.w / 1400, rootSize.h / 820)));
@@ -3093,10 +3101,55 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
   };
 
+  // The dock's optional buttons; the same list fills the Menu with whatever the player has put away (hudLayout.ts)
+  const dockActions: { id: DockAction; label: string; name?: string; icon: UiIconName; key: string; title: string; on?: boolean; why?: string; run: () => void }[] = eng && hero && state ? [
+    {
+      id: 'wait', label: 'Wait', icon: 'wait', key: '␣', title: 'Attack a foe beside you, or wait a turn (Space)',
+      run: () => {
+        const atk = findWaitAttackStep(eng.state.hero, eng.getFloor());
+        if (atk) dispatchCoopOrLocal({ type: 'move', dx: atk.dx, dy: atk.dy }, () => eng.moveOrAct(atk.dx, atk.dy));
+        else dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
+      },
+    },
+    { id: 'search', label: 'Search', icon: 'search', key: 'F', title: 'Look for secret doors, traps and mimics (F)', run: () => { dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea()); } },
+    { id: 'sneak', label: 'Sneak', name: hero.sneaking ? 'Sneaking' : undefined, icon: 'sneak', key: 'Z', title: 'Walk without a sound (Z)', on: hero.sneaking ?? false, run: () => { void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak()); } },
+    {
+      id: 'explore', label: 'Explore', icon: 'explore', key: 'X', title: 'Explore until something turns up (X)',
+      run: () => {
+        if (autoWalkTimerRef.current !== null) {
+          stopAutoWalk();
+          return;
+        }
+        const target = eng.findAutoExploreTarget();
+        if (!target) {
+          flashToast(eng.getVisibleEnemies().some((foe) => !foe.isAlly) ? 'Cannot explore with an enemy in sight.' : 'Floor explored. Head for the stairs.');
+          return;
+        }
+        const path = planSmartPath(eng, target.x, target.y);
+        if (path.length > 0) startAutoWalk(path);
+      },
+    },
+    ...(!coopState ? [{
+      id: 'flare' as const, label: 'Flare', icon: 'torch' as const, key: '', title: 'Toss a burning flare: lights a spot for 8 turns, draws some foes and scatters others (30 oil)',
+      on: targetMode?.kind === 'flare', why: heroFuel < FLARE_OIL_COST ? `A flare takes ${FLARE_OIL_COST} oil; the torch holds ${Math.round(heroFuel)}.` : undefined,
+      run: () => setTargetMode((m) => (m?.kind === 'flare' ? null : { kind: 'flare' })),
+    }] : []),
+    {
+      id: 'rest', label: 'Rest', icon: 'heart', key: 'R', title: 'Rest until healed or disturbed (R)',
+      run: () => {
+        if (coopState) void coopRest();
+        else {
+          eng.restUntilHealed();
+          syncAndSave();
+        }
+      },
+    },
+  ] : [];
+
   return (
     <div
       ref={rootRef}
-      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${activeBoss?.windup ? 'spd-boss-winding' : ''} ${spectating ? 'spd-spectating' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${activeBoss?.windup ? 'spd-boss-winding' : ''} ${spectating ? 'spd-spectating' : ''} ${hudLayout.dockSide === 'left' ? 'tw-dock-left' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
@@ -3260,8 +3313,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {viewDown && <ViewDownOverlay down={viewDown} onRetry={() => retryViewRef.current?.()} />}
       {toastMsg && state?.status === 'playing' && (
-        <div className={`spd-toast spd-toast-${toastMsg.tone}`} style={toastMsg.kind === 'torch' && hoverInfo?.enemyHp !== undefined ? { top: 'auto', bottom: 120 } : undefined}>
-          {toastMsg.text}
+        <div role="status" className={`spd-toast spd-toast-${toastMsg.tone}`} style={toastMsg.kind === 'torch' && hoverInfo?.enemyHp !== undefined ? { top: 'auto', bottom: 120 } : undefined}>
+          {plainLine(toastMsg.text)}
         </div>
       )}
 
@@ -3270,7 +3323,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
-            <span className="spd-hint-line">{tipIndex + 1}/{FIRST_FLOOR_TIPS.length}</span>
           </div>
           <div className="spd-tip-body">{FIRST_FLOOR_TIPS[tipIndex].body}</div>
           <div className="spd-tip-actions">
@@ -3281,7 +3333,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 else setTipIndex(tipIndex + 1);
               }}
             >
-              {tipIndex + 1 >= FIRST_FLOOR_TIPS.length ? 'Got it!' : 'Next Tip →'}
+              {tipIndex + 1 >= FIRST_FLOOR_TIPS.length ? 'Got it' : 'Next'}
             </button>
             <button className="spd-btn" onClick={dismissTips}>Skip</button>
           </div>
@@ -3292,7 +3344,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-pad-hints" aria-hidden="true">
           <span><span className="spd-pad-glyph spd-pad-a">A</span>{aiming && !windowOpen ? 'Fire' : 'Select'}</span>
           <span><span className="spd-pad-glyph spd-pad-b">B</span>{aiming && !windowOpen ? 'Cancel' : 'Back'}</span>
-          <span>✥ {aiming && !windowOpen ? 'Aim' : 'Move'}</span>
+          <span>{aiming && !windowOpen ? 'Aim' : 'Move'}</span>
         </div>
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
@@ -3352,7 +3404,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 onClick={isCompact ? () => setEnemyDetailsOpen((v) => !v) : undefined}
                 style={isCompact ? { cursor: 'pointer' } : undefined}
               >
-                <strong className="spd-enemy-name" style={{ color: hoverInfo.allyTurns !== undefined ? '#7dd3fc' : hoverInfo.isBoss ? '#facc15' : hoverInfo.isElite ? '#e879f9' : '#f6e4bc' }}>
+                <strong className="spd-enemy-name" style={{ color: hoverInfo.allyTurns !== undefined ? '#7dd3fc' : hoverInfo.isBoss ? 'var(--gold-hi)' : hoverInfo.isElite ? '#e879f9' : 'var(--gold-hi)' }}>
                   {hoverInfo.isElite && !hoverInfo.isBoss ? '★ ' : ''}{hoverInfo.title}
                 </strong>
                 {isCompact ? (
@@ -3429,7 +3481,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <span className="spd-stat-chip"><UiIcon name="shield" size={13} /> {hoverInfo.enemyArmor ?? 0}</span>
                     <span className="spd-stat-chip"><UiIcon name="spark" size={13} /> +{hoverInfo.enemyXp ?? 0} XP</span>
                     {hoverInfo.enemyShield && hoverInfo.enemyShield > 0 && (
-                      <span className="spd-stat-chip" style={{ borderColor: '#60a5fa', color: '#93c5fd' }}>
+                      <span className="spd-stat-chip" style={{ borderColor: '#60a5fa', color: 'var(--frost-hi)' }}>
                         <UiIcon name="shield" size={13} /> {hoverInfo.enemyShield}/{hoverInfo.enemyMaxShield}
                       </span>
                     )}
@@ -3437,8 +3489,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       <span
                         className="spd-stat-chip"
                         style={{
-                          borderColor: hoverInfo.hitChance >= 80 ? '#4ade80' : hoverInfo.hitChance >= 55 ? '#facc15' : '#f87171',
-                          color: hoverInfo.hitChance >= 80 ? '#86efac' : hoverInfo.hitChance >= 55 ? '#fde047' : '#fca5a5',
+                          borderColor: hoverInfo.hitChance >= 80 ? 'var(--venom-hi)' : hoverInfo.hitChance >= 55 ? 'var(--gold-hi)' : 'var(--blood-hi)',
+                          color: hoverInfo.hitChance >= 80 ? 'var(--venom-hi)' : hoverInfo.hitChance >= 55 ? 'var(--gold-hi)' : 'var(--blood-hi)',
                         }}
                       >
                         <UiIcon name="target" size={13} /> {hoverInfo.hitChance}%
@@ -3487,10 +3539,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   )}
                   {hoverInfo.enemySenses && <div className="spd-hint-line spd-enemy-senses">Senses: {hoverInfo.enemySenses}.</div>}
                   {hoverInfo.enemyMove && <div className="spd-hint-line spd-enemy-move">{hoverInfo.enemyMove}</div>}
-                  {hoverInfo.enemyTrigger && <div className="spd-hint-line spd-enemy-trigger">⚑ {hoverInfo.enemyTrigger}</div>}
+                  {hoverInfo.enemyTrigger && <div className="spd-hint-line spd-enemy-trigger">{hoverInfo.enemyTrigger}</div>}
                   {hoverInfo.willSurprise && (
                     <div className="spd-enemy-surprise">
-                      <UiIcon name="bolt" size={13} /> Surprise Attack Guaranteed
+                      <UiIcon name="bolt" size={13} /> Unaware of you: this hit is certain
                     </div>
                   )}
                   <div className="spd-hint-line" style={{ marginTop: 3 }}>{hoverInfo.detail}</div>
@@ -3509,14 +3561,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             }
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 'var(--spd-fs-md)' }}>
-              <strong style={{ color: '#f6e4bc' }}>{hoverInfo.title}</strong>
+              <strong style={{ color: 'var(--gold-hi)' }}>{hoverInfo.title}</strong>
               {hoverInfo.groundCompare && hoverInfo.groundCompare.verdictLabel && (
                 <span
-                  className="spd-stat-chip"
-                  style={{
-                    borderColor: hoverInfo.groundCompare.verdictTone === 'good' ? '#4ade80' : hoverInfo.groundCompare.verdictTone === 'bad' ? '#f87171' : '#94a3b8',
-                    color: hoverInfo.groundCompare.verdictTone === 'good' ? '#86efac' : hoverInfo.groundCompare.verdictTone === 'bad' ? '#fca5a5' : '#cbd5e1',
-                  }}
+                  className={`spd-stat-chip tw-tone-${hoverInfo.groundCompare.verdictTone}`}
                 >
                   {hoverInfo.groundCompare.verdictGlyph} {hoverInfo.groundCompare.verdictLabel}
                 </span>
@@ -3527,12 +3575,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 {hoverInfo.groundCompare.badges.map((b, idx) => (
                   <span
                     key={idx}
-                    className="spd-stat-chip"
-                    style={{
-                      fontSize: 11,
-                      borderColor: b.tone === 'good' ? '#4ade80' : b.tone === 'bad' ? '#f87171' : '#94a3b8',
-                      color: b.tone === 'good' ? '#86efac' : b.tone === 'bad' ? '#fca5a5' : '#cbd5e1',
-                    }}
+                    className={`spd-stat-chip tw-tone-${b.tone}`}
                   >
                     {b.diffText}
                   </span>
@@ -3543,8 +3586,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {turnPreview && turnPreview.mode !== 'blocked' && (
               <div className="spd-hint-line spd-turn-preview" data-testid="turn-preview-tip" style={{ marginTop: 3 }}>
                 {turnPreview.steps} {turnPreview.steps === 1 ? 'turn' : 'turns'} · {turnPreview.oilCost} oil
-                {turnPreview.hazardTicks.length > 0 ? ` · ⚠ ${turnPreview.hazardTicks.map((h) => h.label).join(', ')}` : ''}
-                {turnPreview.newLosEnemies.length > 0 ? ` · 👁 Danger arc: ${turnPreview.newLosEnemies.map((e) => e.name).join(', ')}` : ''}
+                {turnPreview.hazardTicks.length > 0 ? ` · ${turnPreview.hazardTicks.map((h) => h.label).join(', ')}` : ''}
+                {turnPreview.newLosEnemies.length > 0 ? ` · In sight of: ${turnPreview.newLosEnemies.map((e) => e.name).join(', ')}` : ''}
               </div>
             )}
           </div>
@@ -3589,7 +3632,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               })}
               <span className="spd-ready-count">{readyCount}/{eligiblePlayers.length}</span>
             </span>
-            <span className="spd-hint-line" style={{ color: myReady ? '#86efac' : !myEligible ? '#93c5fd' : '#f6e4bc', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span className="spd-hint-line" style={{ color: myReady ? 'var(--venom-hi)' : !myEligible ? 'var(--frost-hi)' : 'var(--gold-hi)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               {me?.downed ? (
                 'Downed — awaiting revival'
               ) : me?.dead ? (
@@ -3704,7 +3747,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {coopState?.match && coopState.match.winnerTeam !== null && matchResultsClosed && modal === 'none' && (
         <button className="spd-btn spd-btn-accent spd-match-reopen" data-testid="match-reopen" onClick={() => setMatchResultsClosed(false)}>
-          🏁 Results &amp; next match
+          Results &amp; next match
         </button>
       )}
 
@@ -3731,190 +3774,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
 
-      {targetMode && (
-        <div className="spd-target-banner">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {targetMode.kind === 'throw'
-              ? <><UiIcon name="target" size={14} /> Tap any tile to throw, or use the quickslot again for the nearest target</>
-              : targetMode.kind === 'duelist'
-                ? <><UiIcon name="sword" size={14} /> Tap a ringed foe for {engineRef.current?.getWeaponArtInfo().name ?? 'your Weapon Art'}</>
-                : targetMode.kind === 'kick'
-                  ? <><UiIcon name="kick" size={14} /> Tap an adjacent enemy to kick it away</>
-                  : <><UiIcon name="bolt" size={14} /> Tap a target tile to cast, or use the quickslot again for the nearest target</>}
-          </span>
-          <button className="spd-btn" onClick={() => setTargetMode(null)}>Cancel</button>
-        </div>
+      {targetMode && eng && (
+        <AimBanner engine={eng} kind={targetMode.kind} itemId={'itemId' in targetMode ? targetMode.itemId : undefined} under={hoverInfo} onCancel={() => setTargetMode(null)} />
       )}
 
       {/* TOP HUD */}
       {eng && state && hero && floor && (
         <div ref={setHudTopEl} className="spd-hud-top">
-          <div className={`spd-card spd-hero-panel ${isLowHp ? 'spd-low-hp-pulse' : ''}`}>
-            <button
-              type="button"
-              className="spd-portrait"
-              title="Character Stats, Talents & Subclass"
-              onClick={() => setModal('hero')}
-              aria-label={`Character sheet${hero.talentPoints > 0 ? `, ${hero.talentPoints} talent point${hero.talentPoints === 1 ? '' : 's'} to spend` : ''}${hero.level >= 3 && hero.subclass === 'none' ? ', subclass ready' : ''}`}
-            >
-              {CLASS_ICON[classDef.id] ? <UiIcon name={CLASS_ICON[classDef.id]} size={30} /> : classDef.icon}
-              {(hero.talentPoints > 0 || (hero.level >= 3 && hero.subclass === 'none')) && <span className="spd-portrait-badge" aria-hidden="true" />}
-            </button>
-            <div className="spd-bars">
-              <div className="spd-hero-title">
-                <span className="spd-hero-name" title={`${classDef.name}${hero.subclass !== 'none' ? ` (${hero.subclass})` : ''} · Lv ${hero.level}`}>
-                  {/* a chosen subclass names the hero on its own: "Vanguard (berserker) · Lv 3" ran off a phone's HUD */}
-                  <span className="spd-hero-name-text">
-                    {hero.subclass !== 'none' ? hero.subclass.charAt(0).toUpperCase() + hero.subclass.slice(1) : classDef.name}
-                  </span>
-                  <span className="spd-hero-lv">· Lv {hero.level}</span>
-                  {/* subclass and talent prompts ride in the title line instead of a row of their own */}
-                  {hero.level >= 3 && hero.subclass === 'none' && (
-                    <button className="spd-title-chip" onClick={() => setModal('hero')} title="Choose a subclass">
-                      <UiIcon name="spark" size={11} /><span className="spd-chip-long"> Subclass</span>
-                    </button>
-                  )}
-                  {hero.talentPoints > 0 && (
-                    <button className="spd-title-chip" onClick={() => setModal('hero')} title={`${hero.talentPoints} talent point(s) to spend`}>
-                      +{hero.talentPoints}<span className="spd-chip-long"> Talent</span>
-                    </button>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  className={`spd-hunger-label spd-torch-chip spd-torch-${heroStance}${heroFuel <= TORCH_LOW ? ' spd-hunger-pulse' : ''}`}
-                  style={{ color: heroFuel <= 0 ? '#f87171' : heroFuel <= TORCH_LOW ? '#facc15' : heroStance === 'doused' ? '#a5b4fc' : '#fdba74' }}
-                  onClick={cycleTorch}
-                  title={`Torch: ${STANCE_LABEL[heroStance]} — ${Math.round(heroFuel)}/${TORCH_MAX} oil. ${torchTactics} Tap (or T) to cycle bright → low → doused.`}
-                  aria-label={`Torch ${heroFuel <= 0 ? 'guttered out' : STANCE_LABEL[heroStance]}, ${Math.round((heroFuel / TORCH_MAX) * 100)} percent oil. ${torchTactics} Tap to change.`}
-                >
-                  <UiIcon name="torch" size={14} /> {hungerLabel}
-                  <span className="spd-torch-meter" aria-hidden="true">
-                    <span style={{ width: `${Math.max(0, Math.min(100, (heroFuel / TORCH_MAX) * 100))}%` }} />
-                  </span>
-                </button>
-                {mind && (
-                  <button
-                    type="button"
-                    className={`spd-hunger-label spd-mind-chip spd-mind-${mind.tier}`}
-                    data-testid="sanity-chip"
-                    data-trend={mind.look.trend}
-                    title={mindText}
-                    aria-label={mindText}
-                    onClick={() => {
-                      setToastMsg({ text: mindText, tone: mind.tier >= 2 ? 'danger' : 'warn' });
-                      window.setTimeout(() => setToastMsg((cur) => (cur?.text === mindText ? null : cur)), 4000);
-                    }}
-                  >
-                    <UiIcon name="mind" size={14} /> {mind.value}
-                    <span aria-hidden="true" className="spd-mind-trend">{mind.look.trend === 'falling' ? (mind.look.grace > 0 ? '…' : '▾') : mind.look.trend === 'rising' ? '▴' : ''}</span>
-                    {mind.tier > 0 && <span className="spd-chip-long">{mind.label}</span>}
-                  </button>
-                )}
-                {!coopState && heroFuel >= 30 && (
-                  <button
-                    type="button"
-                    className="spd-title-chip"
-                    onClick={() => setTargetMode((m) => (m?.kind === 'flare' ? null : { kind: 'flare' }))}
-                    title="Toss a burning flare (30 oil) onto a visible tile to illuminate it for 8 turns and lure/scatter foes"
-                  >
-                    🔥<span className="spd-chip-long"> Flare</span>
-                  </button>
-                )}
-                {bellyStage !== 'fed' && (
-                  <span
-                    className={`spd-hunger-label spd-belly-chip spd-belly-${bellyStage}${bellyStage === 'starving' ? ' spd-hunger-pulse' : ''}`}
-                    role="status"
-                    title={
-                      bellyStage === 'peckish'
-                        ? 'Peckish: no effect yet. Eat when it is safe.'
-                        : bellyStage === 'hungry'
-                          ? 'Hungry: wounds no longer mend on their own. Eat something.'
-                          : 'Starving: blows land softer and charges come back slowly. Eat!'
-                    }
-                    aria-label={`${HUNGER_LABEL[bellyStage]}. Eat food to fill up.`}
-                  >
-                    <UiIcon name="food" size={13} /> {HUNGER_LABEL[bellyStage]}
-                  </span>
-                )}
-              </div>
-              <div className="spd-bar">
-                <div className="spd-bar-fill spd-bar-hp" style={{ width: `${Math.max(0, (hero.hp / hero.maxHp) * 100)}%` }} />
-                {hero.shield > 0 && (
-                  <div className="spd-bar-shield" style={{ width: `${Math.min(100, (hero.shield / hero.maxHp) * 100)}%` }} />
-                )}
-                <div className="spd-bar-text">
-                  {hero.hp}/{hero.maxHp} {hero.shield > 0 ? <>(+{hero.shield} <UiIcon name="shield" size={11} />)</> : ''}
-                </div>
-              </div>
-              <div className="spd-bar" style={{ height: 6 }}>
-                <div className="spd-bar-fill spd-bar-xp" style={{ width: `${Math.min(100, (hero.exp / hero.expToNext) * 100)}%` }} />
-              </div>
-              <div className="spd-stats-row">
-                <span><UiIcon name="strength" size={15} /> {hero.strength}</span>
-                <span data-spd-gold><UiIcon name="gold" size={15} /> <GoldCount value={hero.gold} /></span>
-                <span><UiIcon name="skull" size={15} /> {hero.kills}</span>
-              </div>
-              {/* statuses and the floor bounty share one line on phones (styles.css .spd-hero-sub) */}
-              <div className="spd-hero-sub">
-              {/* phones hide the stat row above: the purse moves down here */}
-              <span data-spd-gold className="spd-purse-phone" title="Gold"><UiIcon name="gold" size={13} /> <GoldCount value={hero.gold} /></span>
-              {hero.statuses.length > 0 && (() => {
-                // damage-over-time forecast: 'Bleeding: 6 over 3 turns', red when it would kill (#2589 item 2)
-                const fc = eng.getDotForecast();
-                return (
-                <div className="spd-statuses">
-                  {hero.statuses.map((st) => {
-                    const meta = STATUS_META[st.kind];
-                    const part = fc.parts.find((p) => p.kind === st.kind);
-                    const explain = `${meta.label}: ${meta.description}${part ? ` ${part.damage} damage over ${part.turns} turn${part.turns === 1 ? '' : 's'}.` : ''}`;
-                    // hover tooltips never reach phones or screen readers: a tap (or Enter) shows the same words
-                    const show = () => {
-                      setToastMsg({ text: explain, tone: meta.positive ? 'warn' : 'danger' });
-                      window.setTimeout(() => setToastMsg((cur) => (cur?.text === explain ? null : cur)), 3500);
-                    };
-                    return (
-                      <span
-                        key={st.kind}
-                        className={`spd-status-pill spd-status-${st.kind}${part && fc.lethal ? ' spd-status-lethal' : ''}`}
-                        style={{ color: statusColor(prefs.colorVision ?? 'off', st.kind, meta.color) }}
-                        title={explain}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`${explain} ${st.kind === 'shielding' ? `${hero.shield} shield` : `${Math.ceil(st.duration)} turns left`}.`}
-                        onClick={show}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } }}
-                      >
-                        {meta.shape} {meta.code} ({st.kind === 'shielding' ? `+${hero.shield}` : Math.ceil(st.duration)}){part ? ` −${part.damage}` : ''}
-                      </span>
-                    );
-                  })}
-                  {fc.total + fc.gas > 0 && (
-                    <span className={`spd-dot-forecast${fc.lethal ? ' lethal' : ''}`} data-lethal={fc.lethal ? '1' : '0'}>
-                      {fc.lethal ? <><UiIcon name="skull" size={11} /> Lethal: </> : ''}−{fc.total}
-                      {fc.gas ? ` +${fc.gas}/turn gas` : ''} over {Math.max(1, fc.turns)}t
-                    </span>
-                  )}
-                </div>
-                );
-              })()}
-              {(() => {
-                const bl = eng.getBountyLabel();
-                const b = state.bounty;
-                const details = b ? `Optional floor bounty: ${b.goal} Reward: ${b.rewardGold} gold + an item.` : '';
-                // the one-line chip truncates on phones: a tap opens it in place to the whole goal and reward
-                const showDetails = () => setBountyOpen((v) => !v);
-                return bl && b ? (
-                  <div className={`spd-bounty spd-bounty-${b.status}${bountyOpen ? ' spd-bounty-open' : ''}`} title={details} role="button" tabIndex={0}
-                    aria-expanded={bountyOpen} data-testid="bounty-chip"
-                    aria-label={`${details} ${bountyOpen ? 'Hide' : 'Show'} bounty details.`} onClick={showDetails}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showDetails(); } }}>
-                    {bl}
-                    {bountyOpen && <div className="spd-bounty-more">{b.goal} Reward: {b.rewardGold} gold + an item.</div>}
-                  </div>
-                ) : null;
-              })()}
-              </div>
+          <div className="tw-hud-left">
+            <HeroStatus
+              engine={eng}
+              hero={hero}
+              stance={heroStance}
+              fuel={heroFuel}
+              torchTactics={torchTactics}
+              mind={mind}
+              mindText={mindText}
+              belly={bellyStage}
+              lowHp={isLowHp}
+              statusColor={(kind, fallback) => statusColor(prefs.colorVision ?? 'off', kind, fallback)}
+              onSheet={() => setModal('hero')}
+              onTorch={cycleTorch}
+              onExplain={(text, tone) => flashToast(text, tone, 4000)}
+            />
               {/* Co-op Party Teammates + Loot Mode & Stairs Gathering Banner (#2561, #2577) */}
               {coopState && (() => {
                 const living = coopState.heroOrder
@@ -3935,7 +3817,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   ? lootEligible[coopState.lootRoundRobinIdx % lootEligible.length]
                   : null;
                 return (
-                <div className="spd-party-list">
+                <div className="spd-card spd-party-list">
                   {myCoopId !== mySeatId && (
                     <div className="spd-pilot" data-testid="pilot-banner" role="status">
                       <span>Leading <b>{myCoopHero?.playerName}</b></span>
@@ -3958,7 +3840,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                       </span>
                     )}
                     {living.some((a) => a.readyForStairs) && (
-                      <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+                      <span style={{ color: 'var(--frost-hi)', fontWeight: 700 }}>
                         Descent pending
                       </span>
                     )}
@@ -3998,7 +3880,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                               ) : !ally.connected ? (
                                 <span className="spd-party-tag">{ally.pilotedBy ? `Led by ${coopState.heroes[ally.pilotedBy]?.playerName ?? 'a friend'}` : 'Offline (AI)'}</span>
                               ) : ally.readyForStairs ? (
-                                <span className="spd-party-tag" style={{ color: '#38bdf8' }}>At Stairs</span>
+                                <span className="spd-party-tag" style={{ color: 'var(--frost-hi)' }}>At Stairs</span>
                               ) : coopState.turnMode === 'combat' && !intent ? (
                                 <span className="spd-party-tag">{coopState.eligibleHeroIds?.includes(id) ? 'Choosing' : 'Recovering'}</span>
                               ) : null}
@@ -4045,7 +3927,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </div>
                 );
               })()}
-            </div>
           </div>
 
           <div className="spd-right-col">
@@ -4069,10 +3950,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {(state.config.ascensionLevel ?? 0) > 0 && (
                 <span style={{ color: '#f97316', fontWeight: 700 }}>A{state.config.ascensionLevel}</span>
               )}
-              {state.ascending && <span style={{ color: '#facc15' }}><UiIcon name="spark" size={14} /> ASCENDING</span>}
+              {state.ascending && <span style={{ color: 'var(--gold-hi)' }}><UiIcon name="spark" size={14} /> ASCENDING</span>}
               <span className="spd-hint-line">T{state.turn}</span>
             </div>
-            <div className="spd-card spd-minimap-wrap" onClick={compactHud ? () => setMapOpen(false) : undefined}>
+            {mapShown && <div className="spd-card spd-minimap-wrap" onClick={compactHud ? () => setMapOpen(false) : undefined}>
               <Minimap
                 size={compactHud ? Math.min(260, Math.round(Math.min(rootSize.w, rootSize.h) * 0.62)) : 150}
                 floor={floor}
@@ -4090,7 +3971,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     ? { dark: coopState.match.flameView?.dark ?? [], warn: coopState.match.flameView?.warn ?? [], hearth: { x: coopState.match.flame.hx, y: coopState.match.flame.hy } }
                     : undefined
                 }
-                version={`${coopState?.match?.flame ? `${coopState.match.flame.step}/${coopState.match.flame.next}/${coopState.match.flameView?.dark.length}:` : ''}${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}:${JSON.stringify(floor.mapNotes ?? [])}`}
+                version={`${coopState?.match?.flame ? `${coopState.match.flame.step}/${coopState.match.flame.next}/${coopState.match.flameView?.dark.length}:` : ''}${state?.turn}:${state?.currentDepth}:${hero.x},${hero.y}:${floor.tiles.length}:${floor.enemies.map((e) => `${e.x},${e.y}`).join(';')}:${coopState ? coopState.heroOrder.map((id) => `${coopState.heroes[id]?.x},${coopState.heroes[id]?.y}`).join(';') : ''}:${mapExploredKey(floor)}:${JSON.stringify(floor.mapNotes ?? [])}:${floor.questNpc ? `${floor.questNpc.accepted}${floor.questNpc.completed}${floor.questNpc.rewardClaimed}` : ''}`}
                 onNavigate={(tx, ty) => handleTileClickRef.current(tx, ty)}
                 onMapNote={coopState?.match ? undefined : (x, y, label) => { void dispatchCoopOrLocal({ type: 'map_note', x, y, label }, () => { if (setFloorMapNote(eng.getFloor(), x, y, label)) forceRefresh(); }); }}
                 onFollowRoute={(path) => {
@@ -4100,14 +3981,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   startAutoWalkRef.current(path);
                 }}
               />
-            </div>
+            </div>}
             <div className="spd-cam-bar">
               <button
-                className={`spd-btn spd-map-toggle ${mapOpen ? 'spd-btn-accent' : ''}`}
-                title="Map"
+                className="spd-btn spd-map-toggle"
+                title={mapShown ? 'Fold the map away' : 'Show the map'}
                 aria-label="Map"
-                aria-expanded={mapOpen}
-                onClick={() => setMapOpen((v) => !v)}
+                aria-pressed={mapShown}
+                aria-expanded={mapShown}
+                onClick={() => {
+                  if (compactHud) setMapOpen((v) => !v);
+                  else changeHudLayout({ ...hudLayout, mapHidden: !hudLayout.mapHidden });
+                }}
               >
                 <UiIcon name="map" />
               </button>
@@ -4115,7 +4000,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
               <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
               <button
-                className="spd-btn"
+                className="spd-btn spd-cam-rot"
                 aria-label={muted ? 'Sound off' : 'Sound on'}
                 title="Toggle Sound"
                 onClick={() => {
@@ -4152,7 +4037,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {mobileLogOpen && <div className="spd-log-head">Event history · tap to close</div>}
             {(mobileLogOpen ? foldRepeats(state.log) : offerRows(state.log) ?? collapsedRows(state.log)).map((row) => (
               <div key={row.id} className={`spd-log-line spd-log-${row.tone}`}>
-                {row.text}
+                {plainLine(row.text)}
                 {row.count > 1 && <span className="spd-log-count"> ×{row.count}</span>}
               </div>
             ))}
@@ -4252,7 +4137,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     const m = d.modifier ? FLOOR_MODIFIER_META[d.modifier] : null;
                     return (
                       <span className="spd-stairs-next" title={m ? `${m.name}: ${m.desc} ${m.rewardHint}` : d.boss ? 'A boss guards the floor below.' : 'No twist on the floor below.'}>
-                        {' '}→ {d.boss ? '👑 Boss' : m ? `${m.icon} ${m.name}` : 'Plain'}
+                        {' '}→ {d.boss ? 'Guardian' : m ? m.name : 'Plain'}
                       </span>
                     );
                   })()}
@@ -4279,26 +4164,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {staff && (
-                <button
-                  className="spd-btn spd-btn-accent spd-act spd-act-spell"
-                  disabled={(staff.charges ?? 0) <= 0}
-                  title={getActionUnavailableReason({ charges: staff.charges ?? 0, maxCharges: staff.maxCharges ?? 1 }) ?? undefined}
-                  onClick={() => setTargetMode({ kind: 'zap', itemId: staff.id })}
-                >
-                  <UiIcon name="bolt" size={14} /> Staff ({staff.charges ?? 0}/{staff.maxCharges ?? 4}){(staff.charges ?? 0) <= 0 && <small className="spd-why">Recharging: no charges left</small>}
-                </button>
+                <ActButton kind="spell" icon="bolt" label="Staff" title="Cast from your staff" charges={{ n: staff.charges ?? 0, max: staff.maxCharges ?? 4 }}
+                  why={getActionUnavailableReason({ charges: staff.charges ?? 0, maxCharges: staff.maxCharges ?? 4 })} onWhy={flashToast}
+                  onClick={() => setTargetMode({ kind: 'zap', itemId: staff.id })} />
               )}
               {cloak && (
-                <button
-                  className="spd-btn spd-btn-accent spd-act spd-act-spell"
-                  disabled={(cloak.charges ?? 0) <= 0}
-                  title={getActionUnavailableReason({ charges: cloak.charges ?? 0, maxCharges: cloak.maxCharges ?? 1 }) ?? undefined}
-                  onClick={() => {
-                    dispatchCoopOrLocal({ type: 'activate_cloak' }, () => eng.activateCloak());
-                  }}
-                >
-                  <UiIcon name="sneak" size={14} /> Cloak ({cloak.charges ?? 0}/{cloak.maxCharges ?? 5}){(cloak.charges ?? 0) <= 0 && <small className="spd-why">Recharging: no charges left</small>}
-                </button>
+                <ActButton kind="spell" icon="sneak" label="Cloak" title="Vanish for a few turns" charges={{ n: cloak.charges ?? 0, max: cloak.maxCharges ?? 5 }}
+                  why={getActionUnavailableReason({ charges: cloak.charges ?? 0, maxCharges: cloak.maxCharges ?? 5 })} onWhy={flashToast}
+                  onClick={() => { dispatchCoopOrLocal({ type: 'activate_cloak' }, () => eng.activateCloak()); }} />
               )}
               {bow && (
                 <button className="spd-btn spd-btn-accent spd-act spd-act-art" onClick={() => setTargetMode({ kind: 'zap', itemId: bow.id })}>
@@ -4308,14 +4181,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {hero.maxWeaponCharges > 0 && (() => {
                 const art = eng.getWeaponArtInfo();
                 return (
-                  <button
-                    className="spd-btn spd-btn-accent spd-act spd-act-art"
-                    disabled={hero.weaponCharges <= 0}
-                    title={`${art.name} (G): ${art.summary}`}
-                    onClick={() => startWeaponArtRef.current(eng)}
-                  >
-                    <UiIcon name="sword" size={16} /> {art.name} ({hero.weaponCharges}/{hero.maxWeaponCharges}){hero.weaponCharges <= 0 && <small className="spd-why">Recharging: no charges left</small>}
-                  </button>
+                  <ActButton kind="art" icon="sword" label={art.name} title={`${art.name} (G): ${art.summary}`} keycap="G"
+                    charges={{ n: hero.weaponCharges, max: hero.maxWeaponCharges }}
+                    why={getActionUnavailableReason({ charges: hero.weaponCharges, maxCharges: hero.maxWeaponCharges })} onWhy={flashToast}
+                    onClick={() => startWeaponArtRef.current(eng)} />
                 );
               })()}
               {eng.getKickTargets().length > 0 && (
@@ -4399,18 +4268,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 );
               })()}
               {tome && (
-                <button
-                  className="spd-btn spd-btn-accent spd-act spd-act-spell"
-                  disabled={(tome.charges ?? 0) <= 0}
-                  title={getActionUnavailableReason({ charges: tome.charges ?? 0, maxCharges: tome.maxCharges ?? 1 }) ?? undefined}
-                  onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })}
-                >
-                  <UiIcon name="spark" size={14} /> Ember Psalter ({tome.charges ?? 0}/{tome.maxCharges ?? 5}){(tome.charges ?? 0) <= 0 && <small className="spd-why">Recharging: no charges left</small>}
-                </button>
+                <ActButton kind="spell" icon="spark" label="Ember Psalter" title="Read a verse from the psalter" charges={{ n: tome.charges ?? 0, max: tome.maxCharges ?? 5 }}
+                  why={getActionUnavailableReason({ charges: tome.charges ?? 0, maxCharges: tome.maxCharges ?? 5 })} onWhy={flashToast}
+                  onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })} />
               )}
               {eng.isNearAlchemyPot() && (
                 <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('alchemy')}>
-                  ⚗️ Alchemy Pot
+                  <UiIcon name="potion" size={14} /> Alchemy pot
                 </button>
               )}
               {eng.isInShop() && (
@@ -4450,160 +4314,56 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
             {/* Unified Action & Quickslot Dock (#2583) */}
             <div className="spd-dock">
-              <div className="spd-action-row" style={{ position: 'relative' }}>
-              <button
-                className="spd-btn"
-                title="Attack adjacent foe if in range, otherwise wait 1 turn (Space)"
-                aria-label="Wait"
-                onClick={() => {
-                  const atk = findWaitAttackStep(eng.state.hero, eng.getFloor());
-                  if (atk) dispatchCoopOrLocal({ type: 'move', dx: atk.dx, dy: atk.dy }, () => eng.moveOrAct(atk.dx, atk.dy));
-                  else dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
-                }}
-              >
-                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="wait" /></span><span className="spd-btn-label">Wait</span> <kbd className="spd-keycap">␣</kbd>
-              </button>
-              <button
-                className="spd-btn"
-                title="Search for secret doors, traps & mimics (F)"
-                aria-label="Search"
-                onClick={() => {
-                  dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
-                }}
-              >
-                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="search" /></span><span className="spd-btn-label">Search</span> <kbd className="spd-keycap">F</kbd>
-              </button>
-              {(
-                <button
-                  className={`spd-btn spd-wide-only ${hero.sneaking ? 'spd-btn-accent' : ''}`}
-                  aria-label="Sneak"
-                  title="Toggle Stealth / Sneak mode — silent footsteps (Z)"
-                  onClick={() => void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak())}
-                >
-                  <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="sneak" /></span><span className="spd-btn-label">{hero.sneaking ? 'Sneaking' : 'Sneak'}</span> <kbd className="spd-keycap">Z</kbd>
+              <div className="spd-action-row tw-dock-main">
+              {dockActions.filter((d) => !hudLayout.dockHidden.includes(d.id)).map((d) => (
+                <button key={d.id} className="spd-btn tw-tile" aria-label={d.label} aria-pressed={d.on} aria-disabled={d.why ? true : undefined} title={d.why ?? d.title} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
+                  <UiIcon name={d.icon} size={22} /><span className="spd-btn-label">{d.name ?? d.label}</span><kbd className="spd-keycap">{d.key}</kbd>
                 </button>
-              )}
-              <button
-                className="spd-btn"
-                title="Auto-explore until danger or loot (X)"
-                aria-label="Explore"
-                onClick={() => {
-                  if (autoWalkTimerRef.current !== null) {
-                    stopAutoWalk();
-                    return;
-                  }
-                  const target = eng.findAutoExploreTarget();
-                  if (!target) {
-                    const msg = eng.getVisibleEnemies().some((foe) => !foe.isAlly)
-                      ? 'Cannot auto-explore with an enemy in sight.'
-                      : 'Floor explored — head to the stairs.';
-                    setToastMsg({ text: msg, tone: 'warn' });
-                    window.setTimeout(() => setToastMsg((cur) => (cur?.text === msg ? null : cur)), 2400);
-                    return;
-                  }
-                  const path = planSmartPath(eng, target.x, target.y);
-                  if (path.length > 0) startAutoWalk(path);
-                }}
-              >
-                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="explore" /></span><span className="spd-btn-label">Explore</span> <kbd className="spd-keycap">X</kbd>
-              </button>
+              ))}
               {(() => {
                 const used = slotsUsed(hero.inventory);
                 const cap = packCapacity(hero);
                 return (
-                  <button data-spd-bag className={`spd-btn spd-btn-accent ${used >= cap ? 'spd-bag-full' : ''}`} title={`Inventory (I) · ${used}/${cap} slots`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
-                    <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="bag" /></span><span className="spd-btn-label">Bag <span className="spd-bag-count">{used}/{cap}</span></span> <kbd className="spd-keycap">I</kbd>
+                  <button data-spd-bag className={`spd-btn tw-tile tw-tile-bag ${used >= cap ? 'spd-bag-full' : ''}`} title={`Inventory (I) · ${used}/${cap} slots`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
+                    <UiIcon name="bag" size={22} /><span className="spd-btn-label">Bag</span><span className="spd-bag-count">{used}/{cap}</span><kbd className="spd-keycap">I</kbd>
                   </button>
                 );
               })()}
-              <button
-                className={`spd-btn ${menuOpen ? 'spd-btn-accent' : ''}`}
-                title="More actions (Rest, Co-op, Class, Journal, Shortcuts, Settings)"
-                aria-label="Menu"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                <span className="spd-btn-icon" aria-hidden="true"><UiIcon name="menu" /></span><span className="spd-btn-label">Menu</span>
+              <button className="spd-btn tw-tile" title="More actions" aria-label="Menu" aria-pressed={menuOpen} aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
+                <UiIcon name="menu" size={22} /><span className="spd-btn-label">Menu</span>
               </button>
 
               {menuOpen && (
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
-                  <button className="spd-btn" onClick={() => setPhotoModeOn(true)}>
-                    <UiIcon name="photo" /> Photo Mode
-                  </button>
-                  {(
-                    <button
-                      className="spd-btn"
-                      onClick={() => {
-                        if (coopState) void coopRest();
-                        else {
-                          eng.restUntilHealed();
-                          syncAndSave();
-                        }
-                      }}
-                    >
-                      🛏️ Rest Until Healed (R)
+                  {dockActions.filter((d) => hudLayout.dockHidden.includes(d.id) || d.id === 'rest').map((d) => (
+                    <button key={d.id} className="spd-btn" aria-pressed={d.on} aria-disabled={d.why ? true : undefined} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
+                      <UiIcon name={d.icon} /> {d.id === 'rest' ? 'Rest until healed' : d.name ?? d.label}
                     </button>
+                  ))}
+                  {!coopState && ((hero.maxWeaponCharges > 0 && hero.weaponCharges < hero.maxWeaponCharges) || (hero.maxShield > 0 && hero.shield < hero.maxShield) || (hero.tempoReadyAt ?? 0) > state.turn) && (
+                    <button className="spd-btn" onClick={() => { eng.restUntilReady('any'); syncAndSave(); }}><UiIcon name="wait" /> Wait until ready</button>
                   )}
-                  {!coopState && ((state.hero.maxWeaponCharges > 0 && state.hero.weaponCharges < state.hero.maxWeaponCharges) || (state.hero.maxShield > 0 && state.hero.shield < state.hero.maxShield) || (state.hero.tempoReadyAt ?? 0) > state.turn) && (
-                    <button
-                      className="spd-btn"
-                      onClick={() => {
-                        eng.restUntilReady('any');
-                        syncAndSave();
-                      }}
-                    >
-                      ⏳ Wait Until Ready
-                    </button>
-                  )}
-                  <button
-                    className="spd-btn"
-                    onClick={() => {
-                      if (!coopConnected) connectCoop();
-                      setModal('coop');
-                    }}
-                  >
-                    👥 {coopState ? `Co-op (${coopState.heroOrder.length})` : 'Co-op Multiplayer'}
-                  </button>
                   {compactHud && (
-                    <>
-                      <button className="spd-btn" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}>↺ Rotate View Left</button>
-                      <button className="spd-btn" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}>↻ Rotate View Right</button>
-                      <button className="spd-btn" onClick={() => rendererRef.current?.recenter()}>◎ Recenter Camera</button>
-                    </>
+                    <div className="tw-menu-cam" role="group" aria-label="Camera">
+                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
+                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
+                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
+                      <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
+                    </div>
                   )}
-                  {/* the dock's Sneak button is hidden at ≤860px (styles.css .spd-wide-only), so offer it here then */}
-                  {(compactHud || rootSize.w <= 860) && (
-                    <button
-                      className={`spd-btn ${hero.sneaking ? 'spd-btn-accent' : ''}`}
-                      onClick={() => void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak())}
-                    >
-                      <UiIcon name="sneak" /> {hero.sneaking ? 'Stop Sneaking' : 'Sneak'} (Z)
-                    </button>
-                  )}
-                  <button className="spd-btn" onClick={() => setModal('classSelect')}>
-                    {classDef.icon} Switch Class
-                  </button>
-                  <button className="spd-btn" onClick={() => setModal('journal')}>
-                    <UiIcon name="journal" /> Journal &amp; Bestiary (J)
-                  </button>
-                  <button className="spd-btn" onClick={() => setModal('shortcuts')}>
-                    ⌨️ Shortcuts (?)
-                  </button>
-                  <button className="spd-btn" onClick={() => setModal('settings')}>
-                    <UiIcon name="settings" /> Settings
-                  </button>
-                  {isDevDebug && (
-                    <button className="spd-btn" onClick={() => setModal('debug')}>
-                      <UiIcon name="debug" /> Debug Tools
-                    </button>
-                  )}
+                  <button className="spd-btn" onClick={() => setModal('hero')}><UiIcon name={CLASS_ICON[classDef.id] ?? 'shield'} /> Character</button>
+                  <button className="spd-btn" onClick={() => setModal('journal')}><UiIcon name="journal" /> Journal and bestiary</button>
+                  <button className="spd-btn" onClick={() => { if (!coopConnected) connectCoop(); setModal('coop'); }}><UiIcon name="gather" /> {coopState ? `Party of ${coopState.heroOrder.length}` : 'Play together'}</button>
+                  <button className="spd-btn" onClick={() => setPhotoModeOn(true)}><UiIcon name="photo" /> Photo mode</button>
+                  <button className="spd-btn" onClick={() => setModal('settings')}><UiIcon name="settings" /> Settings</button>
+                  {isDevDebug && <button className="spd-btn" onClick={() => setModal('debug')}><UiIcon name="debug" /> Debug tools</button>}
+                  <button className="spd-btn" onClick={() => setModal('pause')}><UiIcon name="menu" /> More…</button>
                 </div>
               )}
             </div>
 
             {/* Quickslots */}
-            <div className="spd-action-row">
+            <div className="spd-action-row tw-dock-slots">
               {Array.from({ length: 4 }, (_, idx) => {
                 const qid = hero.quickslots[idx];
                 const it = qid
@@ -4613,7 +4373,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 if (!it) return (
                   <button
                     key={idx}
-                    className="spd-btn spd-quickslot spd-quickslot-empty"
+                    className="spd-btn tw-tile spd-quickslot spd-quickslot-empty"
                     title={`Quickslot ${idx + 1} is empty — open the bag to pin an item`}
                     aria-label={`Quickslot ${idx + 1}: empty, open bag to pin an item`}
                     onClick={() => setModal('inventory')}
@@ -4628,7 +4388,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 return (
                   <button
                     key={idx}
-                    className="spd-btn spd-quickslot"
+                    className="spd-btn tw-tile spd-quickslot"
                     title={`[${idx + 1}] ${dispName}`}
                     aria-label={`Quickslot ${idx + 1}: ${dispName}`}
                     onClick={() => {
@@ -4651,11 +4411,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     }}
                   >
                     <span className="spd-qs-key">{idx + 1}</span>
-                    <ItemIcon item={it} displayColor={dispColor} size={20} />
-                    <span className="spd-qs-name">{dispName}</span>
+                    <ItemIcon item={it} displayColor={dispColor} size={26} />
+                    <span className="spd-qs-name">{dispName.replace(/^(?:Potion|Scroll|Wand|Flask|Ration|Ring) of (?:the )?/, '')}</span>
                     {it.quantity > 1 && <span className="spd-qs-count">×{it.quantity}</span>}
                     {it.maxCharges && it.templateId !== 'spirit_bow' && (
-                      <span className="spd-qs-count" style={{ color: '#7dd3fc' }}>
+                      <span className="spd-qs-count spd-qs-charges">
                         {it.charges ?? 0}/{it.maxCharges}
                       </span>
                     )}
@@ -4765,17 +4525,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* Optional Mobile D-Pad */}
       {eng && state && state.status === 'playing' && showDpad && (
-        <div
-          style={{
-            position: 'absolute',
-            left: 12,
-            bottom: 138,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 38px)',
-            gap: 4,
-            zIndex: 12,
-          }}
-        >
+        <div className="tw-dpad" role="group" aria-label="Direction pad">
           {[
             [-1, -1, '↖'], [0, -1, '↑'], [1, -1, '↗'],
             [-1, 0, '←'], [0, 0, '·'], [1, 0, '→'],
@@ -4784,7 +4534,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             <button
               key={`${dx},${dy}`}
               className="spd-btn"
-              style={{ justifyContent: 'center', height: 36, padding: 0 }}
               onClick={() => {
                 stopAutoWalk();
                 dispatchCoopOrLocal(
@@ -4854,7 +4603,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {eng && modal === 'none' && ready && state?.status === 'playing' && !spectating && swapFinds.length > 0 && (
         <button className="spd-swap-chip" data-testid="swap-chip" onClick={() => setModal('swap')} aria-label={`Backpack full: swap for ${eng.getDisplayName(swapFinds[0])}`}>
-          🎒 Swap for <b>{eng.getDisplayName(swapFinds[0])}</b>{swapFinds.length > 1 ? ` +${swapFinds.length - 1}` : ''}
+          <UiIcon name="bag" size={16} /> Swap for <b>{eng.getDisplayName(swapFinds[0])}</b>{swapFinds.length > 1 ? ` +${swapFinds.length - 1}` : ''}
         </button>
       )}
       {eng && modal === 'inventory' && (
@@ -5163,7 +4912,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onChange={setPrefs}
           onClose={() => setModal('none')}
           hudLayout={hudLayout}
-          onHudLayoutChange={(next) => { saveHudLayout(next); setHudLayout(next); }}
+          onHudLayoutChange={changeHudLayout}
         />
       )}
       {modal === 'shortcuts' && (
@@ -5207,13 +4956,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 <UiIcon name="journal" /> Journal &amp; bestiary
               </button>
               <button className="spd-btn" onClick={() => { setModal('none'); setSandboxOpen(true); }}>
-                ⚔️ Training courtyard
+                Training courtyard
               </button>
               <button className="spd-btn" onClick={() => { setModal('none'); setReplayOpen(true); }}>
-                🎬 Watch / export replay
-              </button>
-              <button className="spd-btn" onClick={() => setHudLayout((cur) => toggleLogCollapsed(cur))}>
-                {hudLayout.logCollapsed ? 'Expand log panel' : 'Collapse log panel'}
+                Watch or export replay
               </button>
               <button className="spd-btn" onClick={() => setModal('classSelect')}>
                 {coopState ? 'Switch class' : 'New run…'}
@@ -5325,17 +5071,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             left: 10,
             top: 10,
             zIndex: 45,
+            pointerEvents: 'none', // a readout: taps reach the party cards under it
             maxWidth: 360,
             padding: '8px 10px',
             fontSize: 'var(--spd-fs-sm)',
             fontFamily: 'monospace',
             background: 'rgba(10, 12, 16, 0.9)',
-            pointerEvents: 'auto',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
             <strong>DEV CO-OP DIAG · {coopState.roomCode}</strong>
-            <button className="spd-btn" style={{ padding: '1px 5px', fontSize: 'var(--spd-fs-xs)' }} onClick={() => setShowCoopDiagOverlay(false)}>✕</button>
+            <button className="spd-btn" aria-label="Close diagnostics" style={{ padding: '1px 5px', pointerEvents: 'auto' }} onClick={() => setShowCoopDiagOverlay(false)}><UiIcon name="close" size={12} /></button>
           </div>
           <div>
             mode={coopState.turnMode} T{coopState.turnId} rev={coopState.stateRevision ?? 0} F{coopState.currentDepth} t={coopState.time.toFixed(1)}
@@ -5347,7 +5093,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             const h = coopState.heroes[hid];
             if (!h) return null;
             return (
-              <div key={hid} style={{ color: h.isBot ? '#93c5fd' : '#f8fafc', marginTop: 2 }}>
+              <div key={hid} style={{ color: h.isBot ? 'var(--frost-hi)' : '#f8fafc', marginTop: 2 }}>
                 {h.playerName.slice(0, 12)} @({h.x},{h.y}) {h.hp}/{h.maxHp}
                 {h.botState ? ` [${h.botState.mode}:${h.botState.objective?.kind ?? 'none'} s=${h.botState.stuckCount} rej=${h.botState.rejects ?? 0} pf=${h.botState.pathFails ?? 0}${h.personality ? ` ${h.personality}` : ''}${h.botState.orderId ? ' ord' : ''}]` : ''}
                 {h.botState?.lastDecisionReason ? <div style={{ opacity: 0.7, paddingLeft: 8 }}>{h.botState.lastDecisionReason.slice(0, 70)}</div> : null}
@@ -5362,11 +5108,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {eng && chasmPrompt && (
         <div className="spd-modal-backdrop" onClick={() => setChasmPrompt(false)}>
           <div className="spd-modal spd-overlay-end" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: 0, color: '#f87171' }}><UiIcon name="warning" size={20} /> Jump into the Chasm?</h3>
-            <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>
+            <h3 style={{ margin: 0, color: 'var(--blood-hi)' }}><UiIcon name="warning" size={20} /> Jump into the Chasm?</h3>
+            <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: 'var(--bone)' }}>
               You are not levitating! Jumping drops you to Floor {floorNumber(eng.state) + 1} for ~35% max HP fall damage and bleeding.
             </p>
-            <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: '#d6d3d1' }}>{eng.previewFall()}</p>
+            <p style={{ margin: 0, fontSize: 'var(--spd-fs-lg)', color: 'var(--bone)' }}>{eng.previewFall()}</p>
             <div className="spd-action-row">
               <button
                 className="spd-btn spd-btn-danger"
@@ -5411,7 +5157,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-run-summary">
             <div className="spd-summary-head">
-              <h2 style={{ margin: 0, color: state.status === 'victory' ? '#facc15' : '#ef4444' }}>
+              <h2 className={state.status === 'victory' ? 'tw-won' : 'tw-fell'}>
                 <UiIcon name={state.status === 'victory' ? 'crown' : 'skull'} size={22} />{' '}
                 {state.status === 'victory'
                   ? state.ending
@@ -5424,17 +5170,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   : conclusionTitle(state)}
               </h2>
               <div className="spd-summary-sub">
-                {classDef.icon} {classDef.name} (Lv {state.hero.level}) · {regionMeta.icon} {regionMeta.name}, Floor {floorNumber(state)}
-              </div>
-              <div className="spd-summary-sub" style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
-                <span>Seed {state.config.seed}</span>
-                <button
-                  className="spd-btn"
-                  style={{ minHeight: 32, padding: '2px 10px' }}
-                  onClick={() => void copySeed(state.config.seed).then((ok) => setToastMsg({ text: ok ? `Seed ${state.config.seed} copied` : 'Could not copy the seed', tone: 'warn' }))}
-                >
-                  📋 Copy seed
-                </button>
+                {classDef.name}, level {state.hero.level} · {regionMeta.name}, Floor {floorNumber(state)}
               </div>
               <p className="spd-summary-cause">
                 {state.status === 'victory'
@@ -5453,71 +5189,37 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
             {coopState && <CoopExpeditionSummary state={coopState} />}
 
-            <div className="spd-summary-grid">
-              <div className="spd-summary-stat">
-                <span>Final Score</span>
-                <strong style={{ color: '#facc15' }}>{state.score.toLocaleString()}</strong>
-              </div>
-              <div className="spd-summary-stat">
-                <span>Deepest Floor</span>
-                <strong>Floor {state.hero.deepestFloor}{state.config.endless ? ' · Endless' : shouldShowConventionalDepth(prefs) ? ` / ${state.config.maxDepth}` : ''}</strong>
-              </div>
+            <dl className="tw-tally">
+              <div className="main"><dt>Final score</dt><dd>{state.score.toLocaleString()}</dd></div>
+              <div><dt>Deepest floor</dt><dd>{state.hero.deepestFloor}{state.config.endless ? ', endless' : shouldShowConventionalDepth(prefs) ? ` of ${state.config.maxDepth}` : ''}</dd></div>
+              <div><dt>Turns</dt><dd>{state.turn}</dd></div>
+              <div><dt>Foes slain</dt><dd>{state.hero.kills}</dd></div>
+              <div><dt>Damage dealt</dt><dd>{state.hero.damageDealt}</dd></div>
+              <div><dt>Damage taken</dt><dd>{state.hero.damageTaken}</dd></div>
+              <div><dt>Gold found</dt><dd>{state.goldFound ?? state.hero.gold}</dd></div>
+              <div><dt>Gold spent</dt><dd>{state.chronicle?.goldSpent ?? 0}</dd></div>
+              <div><dt>Health drunk</dt><dd>{state.runStats?.healingConsumed ?? 0}</dd></div>
+              <div><dt>Oil burned</dt><dd>{Math.round(state.runStats?.torchOilUsed ?? 0)}</dd></div>
+              {state.chronicle && <div><dt>Lowest sanity</dt><dd>{state.chronicle.sanityLow}</dd></div>}
+              {state.chronicle && <div><dt>Turns in the dark</dt><dd>{state.chronicle.dark}</dd></div>}
+              {state.hero.subclass !== 'none' && <div><dt>Subclass</dt><dd>{classDef.subclasses.find((s) => s.id === state.hero.subclass)?.name}</dd></div>}
+            </dl>
+            <div className="tw-keepsakes">
+              {bestItem && (
+                <span><ItemIcon item={bestItem} displayColor={eng.getItemDisplayColor(bestItem)} size={26} /> <span>Best find<b>{eng.getDisplayName(bestItem)}</b></span></span>
+              )}
               {settlement?.embers != null && (
-                <div className="spd-summary-stat" data-testid="recap-embers">
-                  <span>🔥 Embers earned</span>
-                  <strong style={{ color: '#fb923c' }}>+{settlement.embers}</strong>
+                <span data-testid="recap-embers"><UiIcon name="torch" size={24} /> <span>Embers earned<b>+{settlement.embers}</b>
                   {(() => {
                     const hs = loadHearth();
                     const nu = nextUnlock(hs);
-                    return nu ? (
-                      <small className="spd-hint-line">
-                        {hs.embers >= nu.cost ? `Ready at the Hearth: ${nu.icon} ${nu.name}` : `${nu.cost - hs.embers} more for ${nu.icon} ${nu.name}`}
-                      </small>
-                    ) : null;
+                    return nu ? <small>{hs.embers >= nu.cost ? `Ready at the Hearth: ${nu.name}` : `${nu.cost - hs.embers} more for ${nu.name}`}</small> : null;
                   })()}
-                </div>
+                </span></span>
               )}
-              <div className="spd-summary-stat">
-                <span>Turns Survived</span>
-                <strong>{state.turn}</strong>
-              </div>
-              <div className="spd-summary-stat">
-                <span>Monsters Slain</span>
-                <strong>{state.hero.kills}</strong>
-              </div>
-              <div className="spd-summary-stat">
-                <span>Gold found / spent</span>
-                <strong style={{ color: '#fde047' }}>{state.goldFound ?? state.hero.gold} / {state.chronicle?.goldSpent ?? 0}</strong>
-              </div>
-              <div className="spd-summary-stat">
-                <span>Subclass</span>
-                <strong>{classDef.subclasses.find((s) => s.id === state.hero.subclass)?.name ?? 'None'}</strong>
-              </div>
-              <div className="spd-summary-stat">
-                <span>Damage Dealt / Taken</span>
-                <strong>{state.hero.damageDealt} / {state.hero.damageTaken}</strong>
-              </div>
-              <div className="spd-summary-stat">
-                <span>Healing / Torch Oil</span>
-                <strong>{state.runStats?.healingConsumed ?? 0} HP / {Math.round(state.runStats?.torchOilUsed ?? 0)} oil</strong>
-              </div>
-              {state.chronicle && (
-                <div className="spd-summary-stat">
-                  <span>Lowest sanity / dark turns</span>
-                  <strong>{state.chronicle.sanityLow} / {state.chronicle.dark}</strong>
-                </div>
-              )}
-              <div className="spd-summary-stat">
-                <span>Best Item</span>
-                {bestItem ? (
-                  <strong style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 5, whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 'var(--spd-fs-md)' }}>
-                    <ItemIcon item={bestItem} displayColor={eng.getItemDisplayColor(bestItem)} size={18} />
-                    {eng.getDisplayName(bestItem)}
-                  </strong>
-                ) : (
-                  <strong>—</strong>
-                )}
-              </div>
+              <span><span>Seed<b>{state.config.seed}</b></span>
+                <button className="spd-btn spd-btn-sm" onClick={() => void copySeed(state.config.seed).then((ok) => setToastMsg({ text: ok ? `Seed ${state.config.seed} copied` : 'Could not copy the seed', tone: 'warn' }))}>Copy</button>
+              </span>
             </div>
 
             {(() => {
@@ -5529,7 +5231,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   {exp.awards.length > 0 && (
                     <div className="spd-run-awards" data-testid="run-awards" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0' }}>
                       {exp.awards.map((a) => (
-                        <span key={a.name} className="spd-run-award" title={a.detail} style={{ border: '1px solid currentColor', borderRadius: 999, padding: '2px 8px', fontSize: 'var(--spd-fs-sm)' }}>
+                        <span key={a.name} className="spd-run-award" title={a.detail} >
                           <span aria-hidden="true">{a.icon}</span> <strong>{a.name}</strong> · {a.detail}
                         </span>
                       ))}
@@ -5629,7 +5331,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
             {state.config.endless && (
               <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🌀 Endless Depths: best on seed {state.config.seed}</strong>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Endless Depths: best on seed {state.config.seed}</strong>
                 <ol className="spd-endless-board">
                   {loadEndlessScores(state.config.seed).map((e, i) => (
                     <li key={i}>
@@ -5654,7 +5356,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     syncAndSave();
                   }}
                 >
-                  🌀 Continue into the Endless Depths
+                  Continue into the Endless Depths
                 </button>
               )}
               <button className="spd-btn spd-btn-accent" ref={focusInPlace} data-testid="play-again" onClick={() => handleRestart(state.hero.heroClass)}>
@@ -5665,7 +5367,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 title="The same dungeon and omens again. A chosen seed earns no embers or Ascension."
                 onClick={() => handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed)}
               >
-                🔁 Replay Seed
+                Replay this seed
               </button>
               <button className="spd-btn" onClick={() => setModal('classSelect')}>
                 New run…
@@ -5681,7 +5383,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     onOpenRoomResults();
                   }}
                 >
-                  🏁 Room Results
+                  Room results
                 </button>
               )}
             </div>
@@ -5958,7 +5660,7 @@ function ViewDownOverlay({ down, onRetry }: { down: { retryAt: number; gaveUp: b
   return (
     <div className="spd-viewdown" role="alertdialog" aria-label="3D view paused">
       <div className="spd-viewdown-card">
-        <strong>🕯️ 3D view paused</strong>
+        <strong>3D view paused</strong>
         <p>
           {down.gaveUp
             ? 'The browser still won\'t start 3D graphics. Reload the page to carry on: your run is saved.'

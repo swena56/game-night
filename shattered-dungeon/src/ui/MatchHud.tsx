@@ -145,7 +145,7 @@ export function MatchBar(props: {
           }
           onClick={() => props.onTorch(me.torch === 'doused')}
         >
-          {me.torch === 'doused' ? '🌑 Doused' : '🔥 Lit'}
+          <UiIcon name="torch" size={15} /> {me.torch === 'doused' ? 'Doused' : 'Lit'}
         </button>
       )}
     </div>
@@ -289,7 +289,7 @@ export function MatchResults(props: { state: CoopGameState; myId: string; onClos
     <div className="spd-modal-backdrop" data-testid="match-results">
       <div className="spd-modal spd-run-summary spd-match-results" role="dialog" aria-label="Match results">
         <div className="spd-summary-head">
-          <h2 style={{ margin: 0, color: draw ? '#e2e8f0' : won ? '#facc15' : '#ef4444' }}>
+          <h2 style={{ margin: 0, color: draw ? '#e2e8f0' : won ? 'var(--gold-hi)' : 'var(--blood-hi)' }}>
             {iconize(draw ? '🤝 A draw' : won ? '🏆 Victory!' : '☠️ Defeat', 20)}
           </h2>
           <div className="spd-summary-sub">

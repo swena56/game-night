@@ -31,7 +31,7 @@ export const HearthHonours: React.FC<{ save: HearthSave }> = ({ save }) => {
           const n = Math.min(d.target, save.weaponMastery?.[d.family] ?? 0);
           return (
             <li key={d.id} style={{ marginTop: 4 }}>
-              <span style={{ fontWeight: 700, color: n >= d.target ? '#86efac' : undefined }}>{n >= d.target ? '✓ ' : ''}{d.name}</span> {n}/{d.target}
+              <span style={{ fontWeight: 700, color: n >= d.target ? 'var(--venom-hi)' : undefined }}>{n >= d.target ? '✓ ' : ''}{d.name}</span> {n}/{d.target}
               <span className="spd-hint-line" style={{ display: 'block' }}>{n >= d.target ? d.lore : d.goalText}</span>
             </li>
           );

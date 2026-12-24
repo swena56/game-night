@@ -5,7 +5,7 @@
 import { upgradePreview } from './upgradePreview';
 import React, { useEffect, useRef, useState } from 'react';
 import type { PlayerCommand } from '../core/coopTypes';
-import { ECONOMY, MERCHANT_DEFS, type ServiceId } from '../core/economy';
+import { ECONOMY, MERCHANT_DEFS, type MerchantKind, type ServiceId } from '../core/economy';
 import type { GameEngine } from '../core/engine';
 import { bulkProtection, leastUseful, sellRefusal, slotsUsed, unitSalePrice } from '../core/inventoryRules';
 import type { StatDelta } from '../core/itemEval';
@@ -20,10 +20,21 @@ import type { Item, ShopItem } from '../core/types';
 import { moveFocus } from './focusNav';
 import { GoldCount } from './GoldCount';
 import { ItemIcon } from './ItemIcon';
-import { AffixList, ComparisonTable, rarityOf, rarityStyle, RarityTag, VerdictTag } from './inventoryUi';
-import { UiIcon } from './UiIcon';
+import { ItemDetails } from './ItemDetails';
+import { rarityOf, rarityStyle, RarityTag, VerdictTag } from './inventoryUi';
+import { UiIcon, type UiIconName } from './UiIcon';
 
 type Tab = 'wares' | 'services' | 'sell' | 'buyback';
+
+/** One drawn icon for every trade and every service: the same set the rest of the game uses. */
+const KEEPER_ICON: Record<MerchantKind, UiIconName> = {
+  quartermaster: 'bag', armorer: 'shield', alchemist: 'potion', arcanist: 'spark', curio: 'crown', peddler: 'trade', archivist: 'journal', lampless: 'eye',
+};
+const SERVICE_ICON: Record<ServiceId, UiIconName> = {
+  temper: 'salvage', enchant: 'spark', rework: 'settings', identify: 'search', uncurse: 'skull', refuel: 'oil', mend: 'heart', steady: 'mind',
+  alms: 'gold', edge: 'sword', attune: 'bolt', transmute: 'trade', survey: 'map', whisper: 'eye', barter: 'trade', unname: 'skull', hold: 'save',
+  scout: 'explore', bargain: 'journal', restock: 'bag',
+};
 
 /** What a list can be narrowed to. A chip is only shown when it would show something. */
 const KINDS = {
@@ -89,6 +100,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
   const [service, setService] = useState<ServiceId | null>(null);
   const [enchant, setEnchant] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; tone: 'good' | 'bad'; undo?: string[] } | null>(null);
+  const [openSale, setOpenSale] = useState<string | null>(null);
   const [wareKind, setWareKind] = useState<Kind>('all');
   const [sellKind, setSellKind] = useState<Kind>('all');
   const [find, setFind] = useState('');
@@ -186,12 +198,11 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             {si.showpiece && <span className="spd-mk-ribbon">Showpiece · one of a kind</span>}
             <span className="spd-shop-name">
               <strong className="spd-rar-name">{name(it)}</strong> <RarityTag item={it} compact={!si.showpiece} />
-              {si.isDeal && <span className="spd-deal-tag">DEAL</span>}
-              {it.cursed && <span className="spd-mk-cursed">☠ Cursed</span>}
+              {si.isDeal && <span className="spd-deal-tag">Marked down</span>}
+              {it.cursed && <span className="spd-mk-cursed"><UiIcon name="skull" size={12} /> Cursed</span>}
               {hasRarity(it) && <VerdictTag verdict={ev.verdict} />}
             </span>
-            {expanded ? <span className="spd-hint-line">{it.description}</span> : <Glance deltas={ev.deltas} />}
-            {!expanded && !ev.deltas.some((d) => d.dir !== 0 && d.vs !== undefined) && <span className="spd-hint-line spd-mk-one">{it.description}</span>}
+            {!expanded && (ev.deltas.some((d) => d.dir !== 0 && d.vs !== undefined) ? <Glance deltas={ev.deltas} /> : <span className="spd-hint-line spd-mk-one">{it.description}</span>)}
           </span>
         </button>
         <div className="spd-mk-buy">
@@ -202,7 +213,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             onClick={() => buy(si, trade ?? undefined)}
           >
             {si.originalPrice && si.originalPrice > si.price ? <s>{si.originalPrice}g</s> : null}{' '}
-            {trade ? `⇄ ${si.price - credit}g` : `${short > 0 ? '' : 'Buy · '}${si.price}g`}
+            {trade ? `Trade · ${si.price - credit}g` : `${short > 0 ? '' : 'Buy · '}${si.price}g`}
           </button>
           {short > 0 && <span className="spd-hint-line">Need {short}g more</span>}
           {si.held && <span className="spd-hint-line">Held for you</span>}
@@ -212,12 +223,11 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             </button>
           )}
           {trade && <span className="spd-hint-line">Pack full: trades in {name(trade)}</span>}
-          {noRoom && !trade && <span className="spd-hint-line">{it.templateId === 'pack_strap' ? 'Backpack is at its largest.' : 'Backpack full.'}</span>}
+          {noRoom && !trade && <span className="spd-hint-line">{it.templateId === 'pack_strap' ? 'Backpack is at its largest' : 'Backpack full'}</span>}
         </div>
-        {expanded && (ev.deltas.length > 0 || (it.affixes?.length ?? 0) > 0) && (
+        {expanded && (
           <div className="spd-mk-detail">
-            <AffixList item={it} known hero={hero} floor={floor} />
-            <ComparisonTable ev={ev} wornName={wornName(engine, it)} />
+            <ItemDetails engine={engine} item={it} evaluation={ev} headless coop={Boolean(onCoopCommand)} />
           </div>
         )}
       </li>
@@ -266,7 +276,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
         ...(fine.length ? [`${fine.slice(0, 4).map((r) => `${RARITY_DEFS[itemRarity(r.it)].name}: ${name(r.it)}`).join(', ')}${fine.length > 4 ? ` and ${fine.length - 4} more` : ''}.`] : []),
         ...(better.length ? [`${better.slice(0, 4).map((r) => name(r.it)).join(', ')}${better.length > 4 ? ` and ${better.length - 4} more` : ''} may be better than what you wear.`] : []),
         ...(loved.length ? ['It is one of your favourites.'] : []),
-        `You get ${total(rs)}g. It stays under Buyback at that price for as long as you are on this floor.`,
+        `You get ${total(rs)}g. It stays under Buy back at that price for as long as you are on this floor.`,
       ],
       yes: `Sell · +${total(rs)}g`,
       go: () => sellNow(rs, ids, bulk),
@@ -328,11 +338,11 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     return id === 'uncurse' || id === 'bargain' || id === 'unname' ? 'cursed' : 'unidentified';
   };
 
-  const tabs: [Tab, string][] = [
-    ['wares', `Wares (${floor.shopItems.length})`],
-    ['services', 'Services'],
-    ['sell', `Sell${junk.length ? ` · 🗑 ${junk.length}` : ''}`],
-    ['buyback', `Buyback (${buyback.length})`],
+  const tabs: [Tab, string, string | null][] = [
+    ['wares', 'Buy', String(floor.shopItems.length)],
+    ['services', 'Services', null],
+    ['sell', 'Sell', junk.length ? `${junk.length} junk` : null],
+    ['buyback', 'Buy back', String(buyback.length)],
   ];
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -363,23 +373,25 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div ref={win} tabIndex={-1} className="spd-modal spd-shop-modal spd-mk" style={{ '--mk': def.tint } as React.CSSProperties} onClick={(e) => e.stopPropagation()} onKeyDown={onKey}>
         <div className="spd-modal-head">
-          <h3><span aria-hidden="true">{def.icon}</span> {def.name}</h3>
+          <h3><UiIcon name={KEEPER_ICON[m.kind]} size={20} /> {def.name}</h3>
           <span className="spd-mk-purse" title={onCoopCommand ? "The party's purse" : 'Your purse'}><UiIcon name="gold" size={16} /> <GoldCount value={gold} /></span>
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <p className="spd-mk-greeting">{def.greeting}</p>
 
-        <div className="spd-mk-tabs" role="tablist" aria-label="Merchant">
-          {tabs.map(([t, label]) => (
-            <button key={t} role="tab" data-tab={t} aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} className={`spd-mk-tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>{label}</button>
+        <div className="tw-tabs" role="tablist" aria-label="Merchant">
+          {tabs.map(([t, label, n]) => (
+            <button key={t} role="tab" data-tab={t} aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} className={`tw-tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
+              {label}{n !== null && <span className="tw-tab-n">{n}</span>}
+            </button>
           ))}
         </div>
         <div className={`spd-mk-note ${note ? `spd-mk-note-${note.tone}` : ''}`} role="status">
           {note ? (
             <>
-              <span>{note.tone === 'good' ? '✓' : '✕'} {note.text}</span>
+              <span><UiIcon name={note.tone === 'good' ? 'check' : 'warning'} size={14} /> {note.text}</span>
               {note.undo && note.undo.every((id) => floor.buyback?.some((b) => b.item.id === id)) && (
-                <button className="spd-chip-btn" onClick={() => buyBack(note.undo!, 'Sale undone.')}>↶ Undo</button>
+                <button className="spd-chip-btn" onClick={() => buyBack(note.undo!, 'Sale undone.')}>Undo</button>
               )}
             </>
           ) : (
@@ -387,7 +399,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}{free <= 0 ? ' · full' : ''}
             {def.tradeText ? ` · pays extra for ${def.tradeText}` : ''}
             {!onCoopCommand && engine.getMerchantReputation().discountPct > 0
-              ? ` · 🤝 Loyalty -${engine.getMerchantReputation().discountPct}%`
+              ? ` · Loyalty −${engine.getMerchantReputation().discountPct}%`
               : ''}
           </span>
           )}
@@ -426,18 +438,18 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                     onRefresh();
                   }}
                 >
-                  {haggled === 'none' ? '🎲 Haggle' : haggled === 'success' ? '✓ Prices down 20%' : '✕ Prices up 10%'}
+                  {haggled === 'none' ? 'Haggle' : haggled === 'success' ? 'Prices down 20%' : 'Prices up 10%'}
                 </button>
                 {haggled === 'none' && <span className="spd-hint-line">One try. {Math.round(ECONOMY.buy.haggleChance * 100)}%: everything here 20% cheaper. Otherwise 10% dearer.</span>}
               </div>
             )}
             {!onCoopCommand && BOX_SELLERS.has(m.kind) && (
-              <section className="spd-mk-service" style={{ marginTop: 12 }}>
+              <section className="spd-mk-service spd-mk-boxes">
                 <header className="spd-mk-service-head">
-                  <span>🎲 <b>Sealed boxes</b></span>
+                  <UiIcon name="help" size={22} /> <b>Sealed boxes</b>
                 </header>
                 <p className="spd-hint-line">Gear you can’t see until it is yours, or a Mythic Awakening Spark. One of each to a customer.</p>
-                <div className="spd-mk-targets" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div className="spd-mk-row">
                   {(Object.keys(GAMBLE_TIERS) as GambleTier[]).map((tKey) => {
                     const gDef = GAMBLE_TIERS[tKey];
                     return (
@@ -470,7 +482,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
         {tab === 'services' && (
           <div className="spd-mk-services">
             {hero.edgeOffer && (
-              <p className="spd-mk-edge">⚔️ Your gear is ready for a new edge. <button className="spd-btn spd-btn-accent" onClick={onClose}>Choose it</button></p>
+              <p className="spd-mk-edge">Your gear is ready for a new edge. <button className="spd-btn spd-btn-accent" onClick={onClose}>Choose it</button></p>
             )}
             {offers.map((o) => {
               const meta = SERVICE_META[o.id];
@@ -480,14 +492,14 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 return (
                   <section key={o.id} className="spd-mk-service">
                     <div className="spd-mk-service-head">
-                      <span aria-hidden="true">{meta.icon}</span>
+                      <UiIcon name={SERVICE_ICON[o.id]} size={22} />
                       <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{why ?? meta.text}</span></span>
                       <button
                         className={`spd-btn ${why ? '' : 'spd-btn-accent'} ${o.sanity ? 'spd-mk-mind' : ''}`}
                         disabled={why !== null}
                         aria-label={`${meta.name}${o.sanity ? ` for ${o.sanity} sanity` : price ? ` for ${price} gold` : ''}`}
                         onClick={() => useService(o.id, price, `${meta.name}: done.`, undefined, o.sanity)}
-                      >{o.refusal ? '—' : o.sanity ? `−${o.sanity} 🧠` : price ? `${price}g` : 'Take it'}</button>
+                      >{o.refusal ? '—' : o.sanity ? `−${o.sanity} sanity` : price ? `${price}g` : 'Take it'}</button>
                     </div>
                   </section>
                 );
@@ -497,7 +509,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 return (
                   <section key={o.id} className="spd-mk-service">
                     <div className="spd-mk-service-head">
-                      <span aria-hidden="true">{meta.icon}</span>
+                      <UiIcon name={SERVICE_ICON[o.id]} size={22} />
                       <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{meta.text}</span></span>
                       <button className={`spd-btn ${gold >= price ? 'spd-btn-accent' : ''}`} disabled={gold < price} onClick={() => { useService('restock', price, `New wares on the tables for ${price}g.`); setTab('wares'); }}>{price}g</button>
                     </div>
@@ -510,7 +522,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                 return (
                   <section key={o.id} className="spd-mk-service">
                     <div className="spd-mk-service-head">
-                      <span aria-hidden="true">{meta.icon}</span>
+                      <UiIcon name={SERVICE_ICON[o.id]} size={22} />
                       <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{meta.text}</span></span>
                     </div>
                     <div className="spd-mk-scout">
@@ -533,7 +545,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
               return (
                 <section key={o.id} className={`spd-mk-service ${on ? 'active' : ''}`}>
                   <button className="spd-mk-service-head" aria-expanded={on} disabled={!o.targets.length} onClick={() => setService(on ? null : o.id)}>
-                    <span aria-hidden="true">{meta.icon}</span>
+                    <UiIcon name={SERVICE_ICON[o.id]} size={22} />
                     <span className="spd-mk-ware-text"><strong>{meta.name}</strong><span className="spd-hint-line">{meta.text}</span></span>
                     <span className={`spd-mk-from ${o.from !== null && o.from > gold ? 'spd-mk-poor' : ''}`}>{o.from === null ? (o.targets[0]?.refusal ? 'not now' : 'nothing to do') : o.sanity ? `−${o.sanity} sanity` : o.from === 0 ? 'no gold' : `from ${o.from}g`}</span>
                   </button>
@@ -563,7 +575,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                               disabled={Boolean(why)}
                               aria-label={`${meta.name} ${name(t.item)} for ${t.sanity ? `${t.sanity} sanity` : `${t.price} gold`}`}
                               onClick={() => useService(o.id, t.price, `${meta.name}: ${name(t.item)}, ${t.price}g.`, t)}
-                            >{t.sanity ? `−${t.sanity} 🧠` : t.price ? `${t.price}g` : 'Agree'}</button>
+                            >{t.sanity ? `−${t.sanity} sanity` : t.price ? `${t.price}g` : 'Agree'}</button>
                           </li>
                         );
                       })}
@@ -575,7 +587,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             {!onCoopCommand && (
               <section className="spd-mk-service">
                 <header className="spd-mk-service-head">
-                  <span>🛠️ <b>Salvage Anvil</b></span>
+                  <UiIcon name="salvage" size={22} /> <b>Salvage anvil</b>
                   <span className="spd-hint-line">
                     Scrap: {hero.salvageMaterials?.scrap ?? 0} · Arcane Dust: {hero.salvageMaterials?.arcaneDust ?? 0}
                   </span>
@@ -599,14 +611,14 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                             disabled={!canScrap}
                             onClick={() => { engine.craftReinforceWithScrap(it.id); onRefresh(); }}
                           >
-                            +{SCRAP_REINFORCE_COST} Scrap
+                            Reinforce · {SCRAP_REINFORCE_COST} Scrap
                           </button>
                           <button
                             className="spd-btn"
                             disabled={!canDust}
                             onClick={() => { engine.craftRerollAffixes(it.id); onRefresh(); }}
                           >
-                            🎲 {DUST_REROLL_COST} Dust
+                            Retune · {DUST_REROLL_COST} Dust
                           </button>
                         </li>
                       );
@@ -636,7 +648,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
           <>
             <div className="spd-sell-tools">
               <button className="spd-btn spd-btn-accent" disabled={!junk.length} onClick={() => sell(junk, true)}>
-                🗑 {junk.length ? `Sell all junk (${junk.length}) · +${total(junk)}g` : 'No junk to sell'}
+                {junk.length ? `Sell all junk (${junk.length}) · +${total(junk)}g` : 'No junk to sell'}
               </button>
               {weaker.length > 0 && (
                 <button className="spd-btn" title="Weaker than what you wear, and with no property of its own. Nothing is sold until you say so." onClick={() => setPicked(new Set([...picked, ...weaker.map((r) => r.it.id)]))}>
@@ -667,45 +679,23 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                     />
                   </label>
                   <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>
-                  <span className="spd-row-main">
+                  <button className="spd-row-main" aria-expanded={openSale === it.id} aria-label={`About ${name(it)}`} onClick={() => setOpenSale(openSale === it.id ? null : it.id)}>
                     <span className="spd-row-name spd-rar-name">{name(it)}</span>
                     <span className="spd-row-sub">
-                      <RarityTag item={it} compact /> <VerdictTag verdict={isJunk && ev.verdict !== 'junk' ? 'junk' : ev.verdict} compact />
-                      {extra ? <span className="spd-mk-up" title={`${def.name}s pay extra for this`}> ▲ pays extra</span> : null}
-                      {guard ? <span className="spd-guard"> 🛡 {guard}</span> : null}
+                      <RarityTag item={it} compact /> <VerdictTag verdict={isJunk && ev.verdict !== 'junk' ? 'junk' : ev.verdict} />
+                      {extra ? <span className="spd-mk-up" title={`${def.name}s pay extra for this`}>▲ pays extra</span> : null}
+                      {guard ? <span className="spd-guard"><UiIcon name="lock" size={11} /> {guard}</span> : null}
                     </span>
-                  </span>
+                  </button>
                   <span className="spd-row-side">
-                    <button
-                      className={`spd-chip-btn ${it.locked ? 'active' : ''}`}
-                      aria-pressed={Boolean(it.locked)}
-                      aria-label={it.locked ? 'Unlock' : 'Lock'}
-                      title={it.locked ? 'Unlock' : 'Lock: never sold, dropped or salvaged'}
-                      onClick={() => mark(it, 'locked', !it.locked)}
-                    >🔒</button>
-                    <button
-                      className={`spd-chip-btn ${it.favorite ? 'active' : ''}`}
-                      aria-pressed={Boolean(it.favorite)}
-                      aria-label={`Favourite ${name(it)}`}
-                      title="Favourite: kept out of every bulk sale"
-                      onClick={() => mark(it, 'favorite', !it.favorite)}
-                    >{it.favorite ? '★' : '☆'}</button>
                     <button
                       className={`spd-chip-btn ${it.junk ? 'active' : ''}`}
                       aria-pressed={Boolean(it.junk)}
                       aria-label={`Mark ${name(it)} for sale later`}
-                      title={it.locked ? 'Unlock it first' : 'Junk: goes with the next "Sell all junk"'}
+                      title={it.locked ? 'Take the protection off first' : 'Junk: goes with the next "Sell all junk"'}
                       disabled={Boolean(it.locked) || Boolean(refusal)}
                       onClick={() => mark(it, 'junk', !it.junk)}
-                    >🗑</button>
-                    {it.quantity > 1 && (
-                      <button
-                        className="spd-chip-btn"
-                        disabled={Boolean(refusal)}
-                        aria-label={`Sell one ${engine.getDisplayName(it)} for ${unit} gold`}
-                        onClick={() => act({ type: 'sell_item', itemId: it.id }, () => engine.sellItem(it.id), `Sold one ${engine.getDisplayName(it)} for ${unit}g.`)}
-                      >1 · {unit}g</button>
-                    )}
+                    ><UiIcon name="trash" size={15} /></button>
                     <button
                       className="spd-btn spd-sell-one"
                       disabled={Boolean(refusal)}
@@ -714,11 +704,30 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                       onClick={() => sell([rows.find((r) => r.it.id === it.id)!], false)}
                     >+{price}g</button>
                   </span>
+                  {openSale === it.id && (
+                    <div className="spd-mk-detail">
+                      <ItemDetails engine={engine} item={it} evaluation={ev} headless brief coop={Boolean(onCoopCommand)} />
+                      <div className="tw-more-row">
+                        <button className={`spd-chip-btn ${it.locked ? 'active' : ''}`} aria-pressed={Boolean(it.locked)} title="Protected items are never sold, dropped or salvaged." onClick={() => mark(it, 'locked', !it.locked)}>
+                          <UiIcon name="lock" size={13} /> {it.locked ? 'Protected' : 'Protect'}
+                        </button>
+                        <button className={`spd-chip-btn ${it.favorite ? 'active' : ''}`} aria-pressed={Boolean(it.favorite)} title="Kept out of every bulk sale" onClick={() => mark(it, 'favorite', !it.favorite)}>★ Favourite</button>
+                        {it.quantity > 1 && (
+                          <button
+                            className="spd-chip-btn"
+                            disabled={Boolean(refusal)}
+                            aria-label={`Sell one ${engine.getDisplayName(it)} for ${unit} gold`}
+                            onClick={() => act({ type: 'sell_item', itemId: it.id }, () => engine.sellItem(it.id), `Sold one ${engine.getDisplayName(it)} for ${unit}g.`)}
+                          >Sell one · +{unit}g</button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
             <div className="spd-sell-footer">
-              <span>{chosen.length ? `${chosen.length} ticked` : 'Tick items to sell several at once.'}</span>
+              <span>{chosen.length ? `${chosen.length} ticked. Purse: ${gold}g → ${gold + total(chosen)}g` : 'Tick items to sell several at once.'}</span>
               <button className="spd-btn spd-btn-accent" disabled={!chosen.length} onClick={() => sell(chosen, true)}>Sell ticked{chosen.length ? ` · +${total(chosen)}g` : ''}</button>
             </div>
           </>
@@ -727,9 +736,3 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     </div>
   );
 };
-
-function wornName(engine: GameEngine, it: Item): string | undefined {
-  const eq = engine.state.hero.equipment;
-  const worn = it.category === 'weapon' ? eq.weapon : it.category === 'armor' ? eq.armor : it.category === 'ring' ? eq.ring : null;
-  return worn ? engine.getDisplayName(worn) : undefined;
-}

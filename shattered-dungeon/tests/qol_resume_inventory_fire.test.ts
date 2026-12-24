@@ -222,8 +222,8 @@ describe('seeds and keys: no capacity, stacking, migration', () => {
     const modals = src('src/ui/Modals.tsx');
     expect(modals).toMatch(/const PouchSections: React\.FC/);
     expect(modals).toMatch(/if \(pouchSection\(it\)\) return false;/);
-    expect(modals).toMatch(/🌱 Seeds/);
-    expect(modals).toMatch(/🗝️ Keys/);
+    expect(modals).toMatch(/name="seed" size=\{14\} \/> Seeds/);
+    expect(modals).toMatch(/name="key" size=\{14\} \/> Keys/);
   });
 });
 

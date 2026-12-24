@@ -30,6 +30,22 @@ const MAPS = path.resolve(__dirname, 'sourcemaps');
 const NAMES = path.join(MAPS, 'three-names.json');
 const THREE_ENTRY = path.join(MAPS, 'three-entry.js');
 
+/** The site serves static/fonts at /fonts (theme.css asks for them there); the dev server does the same. */
+function devFonts(): Plugin {
+  return {
+    name: 'torchworn-dev-fonts',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/fonts', (req, res, next) => {
+        const file = path.resolve(__dirname, '../static/fonts', path.basename((req.url ?? '').split('?')[0]));
+        if (!file.endsWith('.woff2') || !fs.existsSync(file)) { next(); return; }
+        res.setHeader('Content-Type', 'font/woff2');
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 /** Dev-only browser diagnostics, kept on the server even if the tab crashes. */
 function devDiagnostics(): Plugin {
   return {
@@ -120,7 +136,7 @@ export default defineConfig(({ command }) => {
   const isBuild = command === 'build';
   const threeOnly = process.env.SPD_CHUNK === 'three';
   return {
-    plugins: threeOnly ? [threeBuildHelpers()] : [react(), gameBuildHelpers(), devDiagnostics()],
+    plugins: threeOnly ? [threeBuildHelpers()] : [react(), gameBuildHelpers(), devFonts(), devDiagnostics()],
     define: {
       'process.env.NODE_ENV': JSON.stringify(isBuild ? 'production' : 'development'),
       __TORCHWORN_BUILD__: JSON.stringify(buildId()),

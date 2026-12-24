@@ -1,0 +1,40 @@
+/** What is being aimed, what it costs, and what is under the pointer, while the dungeon waits for a target. */
+import React from 'react';
+import type { GameEngine } from '../../core/engine';
+import type { Item } from '../../core/types';
+import { ItemIcon } from '../ItemIcon';
+import { UiIcon } from '../UiIcon';
+
+export type AimKind = 'throw' | 'zap' | 'duelist' | 'kick' | 'flare';
+
+export interface AimUnder { title: string; enemyHp?: number; enemyMaxHp?: number }
+
+export function aimText(kind: AimKind, o: { item?: string; charges?: string; art?: string }): { what: string; how: string } {
+  switch (kind) {
+    case 'throw': return { what: `Throw ${o.item ?? 'it'}`, how: 'Pick any tile you can see' };
+    case 'zap': return { what: `${o.item ?? 'Cast'}${o.charges ? `, ${o.charges}` : ''}`, how: 'Pick a target' };
+    case 'duelist': return { what: o.art ?? 'Weapon art', how: 'Pick a ringed foe' };
+    case 'kick': return { what: 'Kick', how: 'Pick a foe beside you' };
+    case 'flare': return { what: 'Flare, 30 oil', how: 'Pick a tile you can see' };
+  }
+}
+
+export const AimBanner: React.FC<{ engine: GameEngine; kind: AimKind; itemId?: string; under: AimUnder | null; onCancel: () => void }> = ({ engine, kind, itemId, under, onCancel }) => {
+  const h = engine.state.hero;
+  const item: Item | undefined = itemId ? h.inventory.find((i) => i.id === itemId) ?? (Object.values(h.equipment) as (Item | null)[]).find((i) => i?.id === itemId) ?? undefined : undefined;
+  const text = aimText(kind, {
+    item: item ? engine.getDisplayName(item) : undefined,
+    charges: item?.maxCharges && item.identified ? `${item.charges ?? 0} of ${item.maxCharges} charges` : undefined,
+    art: kind === 'duelist' ? engine.getWeaponArtInfo().name : undefined,
+  });
+  return (
+    <div className="spd-target-banner" role="status">
+      {item ? <ItemIcon item={item} displayColor={engine.getItemDisplayColor(item)} size={26} /> : <UiIcon name={kind === 'kick' ? 'kick' : kind === 'flare' ? 'torch' : 'target'} size={20} />}
+      <span className="tw-aim">
+        <b>{text.what}</b>
+        <small>{under ? <>On {under.title}{under.enemyHp !== undefined ? `, ${under.enemyHp}/${under.enemyMaxHp} health` : ''}</> : text.how}</small>
+      </span>
+      <button className="spd-btn" onClick={onCancel}>Cancel</button>
+    </div>
+  );
+};

@@ -1,0 +1,348 @@
+/* ============================================================================
+ * The HUD: what is on screen while the dungeon is being played. Tokens and primitives are in theme.css.
+ *
+ *   top left      health, torch, sanity (.spd-hero-panel) and the strip of what is true right now (.tw-strip)
+ *   top right     where you are, the map, the camera
+ *   bottom left   the event log
+ *   bottom        what you can do here (.spd-ctx-row) over what you can always do (.spd-dock)
+ *
+ * Everything sits on --hud-back, so it reads the same over an unlit hall and a lake of lava.
+ * ========================================================================== */
+
+/* ---------- frame ---------- */
+.spd-hud-top {
+  position: absolute; z-index: 10;
+  top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none;
+}
+.spd-hud-bottom {
+  position: absolute; z-index: 10;
+  bottom: max(10px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'log ctrl'; align-items: end; gap: 10px; pointer-events: none;
+}
+.tw-hud-left { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 310px; }
+
+/* ---------- vitals ---------- */
+.spd-hero-panel { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 9px; align-items: center; padding: 7px 9px 9px 7px; }
+.spd-hero-panel.spd-low-hp-pulse { border-color: var(--blood); animation: tw-low 1.1s ease-in-out infinite alternate; }
+@keyframes tw-low { to { box-shadow: var(--bevel), 0 0 14px color-mix(in srgb, var(--blood) 75%, transparent); } }
+.spd-portrait {
+  position: relative; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  color: var(--bone); background: radial-gradient(circle at 50% 30%, var(--ob-3), var(--ob-0) 85%);
+  border: 1px solid var(--gold); border-radius: var(--r-1); box-shadow: inset 0 0 0 2px var(--ob-0); touch-action: manipulation;
+}
+.spd-portrait .spd-ui-icon { width: 34px; height: 34px; }
+.tw-level {
+  position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); min-width: 16px; padding: 1px 4px;
+  font-size: var(--spd-fs-sm); line-height: 1.1; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+  color: var(--gold-hi); background: var(--ob-0); border: 1px solid var(--gold); border-radius: var(--r-1);
+}
+.spd-portrait-badge { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; transform: rotate(45deg); background: var(--gold-hi); border: 1px solid var(--ob-0); }
+.tw-vitals { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tw-nameline { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: var(--spd-fs-md); color: var(--bone-3); font-variant-numeric: tabular-nums; }
+.tw-nameline b { font-family: var(--font-display); font-size: 16px; line-height: 1; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw-gauge-lg .tw-gauge-track { height: 14px; }
+.tw-gauge-lg .tw-gauge-num { font-size: 16px; line-height: 1; }
+.tw-gauge-num small { font-size: 0.8em; font-weight: 600; color: var(--bone-2); }
+.tw-shield { display: inline-flex; align-items: center; gap: 1px; margin-left: 5px; font-size: 0.86em; color: var(--frost-hi); }
+.tw-lights { display: flex; gap: 10px; }
+.tw-vital-btn {
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 0; padding: 1px 0; border: 0; background: none;
+  color: var(--bone-2); text-align: left; cursor: pointer; touch-action: manipulation; transition: flex-grow var(--t-panel) var(--ease);
+}
+/* a finger-sized target around a slim gauge */
+.tw-vital-btn::after { content: ''; position: absolute; inset: -5px -4px -8px; }
+.tw-vital-btn .tw-gauge { width: 100%; }
+.tw-stance { font-size: var(--spd-fs-sm); line-height: 1.1; padding-left: 20px; color: var(--bone-3); white-space: nowrap; }
+/* sanity takes more of the row as it matters more */
+.tw-mind-t1 { flex-grow: 1.15; } .tw-mind-t2 { flex-grow: 1.35; } .tw-mind-t3, .tw-mind-t4 { flex-grow: 1.6; }
+.tw-mind-btn[data-trend='falling'] .tw-gauge-track { outline-color: var(--mind); }
+.tw-mind-t2 .tw-stance { color: var(--ember-hi); } .tw-mind-t3 .tw-stance, .tw-mind-t4 .tw-stance { color: var(--blood-hi); }
+.tw-trend { display: inline-block; width: 0.8em; text-align: center; }
+.tw-unlit { filter: grayscale(1) brightness(0.65); }
+.tw-xpline { position: absolute; left: 0; right: 0; bottom: 0; }
+.tw-xpline .tw-gauge-track { height: 3px; border: 0; outline: 0; }
+
+/* ---------- the strip: only what is true right now ---------- */
+.tw-strip { display: flex; flex-wrap: wrap; gap: 3px; }
+.tw-tag, .spd-status-pill {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 7px; box-sizing: border-box;
+  font-size: var(--spd-fs-md); line-height: 1.15; font-weight: 700; color: var(--bone); text-align: left; font-variant-numeric: tabular-nums;
+  background: var(--hud-back); border: 1px solid var(--iron); border-radius: var(--r-1); pointer-events: auto;
+}
+button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
+.tw-tag-calm { color: var(--mind-hi); }
+.tw-tag-warn { color: var(--ember-hi); border-color: var(--ember); }
+.tw-tag-crit { color: #ffd9d0; border-color: var(--blood); background: color-mix(in srgb, var(--blood-bg) 92%, transparent); }
+.tw-tag-gold { color: var(--gold-hi); border-color: var(--gold); }
+.tw-gold { color: var(--gold-hi); }
+.tw-bounty { color: var(--bone-2); max-width: 100%; }
+.tw-bounty.is-done { color: var(--venom-hi); border-color: var(--venom); }
+.tw-bounty.is-failed { color: var(--bone-3); }
+/* statuses: boons have a plain edge, banes a notched one, so good and bad differ without colour */
+.spd-status-pill { padding: 1px 6px 1px 4px; border-color: color-mix(in srgb, currentColor 60%, transparent); }
+.spd-status-pill.is-bane { border-left-width: 3px; }
+.tw-st-power { font-size: 0.85em; color: var(--bone-2); }
+.tw-st-dmg { color: var(--blood-hi); }
+.spd-status-lethal { background: var(--blood-bg); border-color: var(--blood); }
+@media (pointer: coarse) { button.tw-tag, .spd-status-pill { position: relative; min-height: 30px; } button.tw-tag::after, .spd-status-pill::after { content: ''; position: absolute; inset: -6px -2px; } }
+
+/* ---------- place, map, camera ---------- */
+.spd-right-col { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
+.spd-floor-badge { display: flex; align-items: center; gap: 7px; padding: 4px 9px; font-size: var(--spd-fs-lg); font-weight: 700; white-space: nowrap; }
+.spd-floor-region { font-family: var(--font-display); font-size: 16px; color: var(--gold-hi); }
+.spd-floor-sep { display: none; }
+.spd-floor-badge .spd-hint-line { font-weight: 500; color: var(--bone-3); font-variant-numeric: tabular-nums; }
+.spd-minimap-wrap { padding: 4px; }
+.spd-cam-bar { display: flex; gap: 3px; pointer-events: auto; }
+.spd-cam-bar .spd-btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; background: var(--hud-back); border-color: var(--iron); }
+
+/* ---------- event log: whole lines, newest last ---------- */
+.spd-log { grid-area: log; justify-self: start; width: min(400px, 100%); box-sizing: border-box; padding: 5px 9px; font-size: var(--spd-fs-lg); line-height: 1.35; cursor: pointer; background: color-mix(in srgb, var(--ob-1) 74%, transparent); box-shadow: none; }
+.spd-log-line { margin: 1px 0; color: var(--bone-2); }
+.spd-log:not(.spd-log-expanded) .spd-log-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spd-log:not(.spd-log-expanded) .spd-log-line:not(:last-child) { opacity: 0.66; }
+.spd-log.spd-log-expanded { max-height: min(46vh, 340px); overflow-y: auto; background: var(--hud-back); }
+.spd-log-head { position: sticky; top: -5px; z-index: 1; margin: -5px -9px 4px; padding: 5px 9px; font-weight: 700; color: var(--gold-hi); background: var(--ob-1); border-bottom: 1px solid var(--iron); }
+.spd-log-combat { color: var(--bone); }
+.spd-log-danger { color: var(--blood-hi); font-weight: 700; }
+.spd-log-positive { color: var(--venom-hi); }
+.spd-log-loot { color: var(--gold-hi); }
+.spd-log-boss { color: var(--gold-hi); font-weight: 700; }
+.spd-log-system { color: var(--mind-hi); }
+.spd-log-count { font-weight: 700; color: var(--bone); }
+/* a bargain waiting for its second bump is read in full: nobody should have to open the log to learn the price */
+.spd-log.spd-log-offer:not(.spd-log-expanded) { max-height: 40vh; overflow-y: auto; border-color: var(--gold); background: var(--hud-back); }
+.spd-log.spd-log-offer:not(.spd-log-expanded) .spd-log-line { white-space: normal; opacity: 1; }
+.spd-log-collapsed .spd-log:not(.spd-log-expanded):not(.spd-log-offer) .spd-log-line:not(:last-child) { display: none; }
+.spd-hp-damage-flash .spd-log { border-color: var(--blood); }
+
+/* ---------- actions ---------- */
+.spd-controls { grid-area: ctrl; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; }
+.spd-controls > * { pointer-events: auto; }
+.spd-ctx-row { max-width: min(660px, 70cqw); }
+/* what this place and this moment allow, in a fixed order: way out of danger, weapon arts, spells, items, surroundings */
+.spd-act { position: relative; min-height: 40px; padding: 4px 11px 4px 13px; gap: 7px; background: var(--hud-back); border-color: var(--iron-2); color: var(--bone); }
+.spd-act::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--act, var(--gold)); }
+.spd-act-danger { order: 0; --act: #e0604f; }
+.spd-act-art { order: 1; --act: #c9823f; }
+.spd-act-spell { order: 2; --act: var(--arcane); }
+.spd-act-item { order: 3; --act: var(--venom); }
+.spd-act-env { order: 4; --act: var(--bone-2); }
+.spd-act-stairs { order: 5; --act: var(--gold-hi); }
+.spd-act[aria-disabled='true'] { background: var(--hud-back); }
+.spd-act[aria-disabled='true']::before { opacity: 0.35; }
+.tw-act-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; white-space: nowrap; }
+.spd-act .tw-pips { color: var(--act); }
+.spd-act-note { font-size: var(--spd-fs-sm); font-weight: 500; color: var(--bone-2); }
+.spd-why { display: block; font-size: var(--spd-fs-sm); font-weight: 500; color: var(--ember-hi); }
+
+.spd-dock { position: relative; display: flex; gap: 10px; padding: 5px; background: var(--hud-back); border: 1px solid var(--iron); border-radius: var(--r-1); box-shadow: var(--bevel), var(--lift); }
+.spd-dock .spd-action-row { flex-wrap: nowrap; gap: 4px; justify-content: flex-start; }
+.tw-dock-main { position: relative; }
+.tw-dock-slots { padding-left: 10px; border-left: 1px solid var(--iron); }
+.tw-tile { position: relative; flex-direction: column; justify-content: center; gap: 1px; width: 60px; height: 56px; min-width: 0; min-height: 0; padding: 3px 2px; flex-shrink: 0; }
+.tw-tile .spd-btn-label, .tw-tile .spd-qs-name { font-size: var(--spd-fs-sm); line-height: 1.1; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-tile .spd-keycap, .tw-tile .spd-qs-key { position: absolute; left: 2px; top: 2px; opacity: 0.85; }
+.tw-tile .spd-keycap:empty { display: none; }
+.tw-tile-bag { border-color: var(--gold); }
+.spd-bag-count { position: absolute; right: 3px; top: 3px; font-size: 11px; line-height: 1; font-weight: 700; color: var(--bone-2); font-variant-numeric: tabular-nums; }
+.spd-bag-full .spd-bag-count { padding: 1px 3px; color: #ffe3dc; background: var(--blood); }
+.spd-quickslot { width: 66px; background: radial-gradient(circle at 50% 40%, var(--ob-2), var(--ob-0)); border-color: var(--iron-2); }
+.spd-quickslot .spd-qs-name { color: var(--bone-2); padding: 0 2px; box-sizing: border-box; }
+.spd-quickslot-empty { color: var(--bone-3); border-style: dashed; }
+.spd-qs-count { position: absolute; right: 3px; top: 3px; font-size: var(--spd-fs-md); line-height: 1; font-weight: 700; color: var(--bone); text-shadow: 0 0 3px #000, 0 0 3px #000; font-variant-numeric: tabular-nums; }
+.spd-qs-charges { color: var(--arcane-hi); }
+.spd-qs-count + .spd-qs-count { top: 18px; }
+.spd-hud-compact .tw-tile { height: 44px; width: 48px; }
+.spd-hud-compact .tw-tile .spd-btn-label, .spd-hud-compact .tw-tile .spd-qs-name { display: none; }
+
+.spd-menu-popover { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 30; display: flex; flex-direction: column; gap: 3px; min-width: 220px; padding: 6px; background: var(--ob-1); border-color: var(--iron-2); max-height: calc(100cqh - 150px); overflow-y: auto; }
+.spd-menu-popover .spd-btn { justify-content: flex-start; width: 100%; background: none; border-color: transparent; box-shadow: none; flex-shrink: 0; }
+.spd-menu-popover .spd-btn[aria-pressed='true'] { border-color: var(--gold); }
+.tw-menu-cam { display: flex; gap: 3px; border-block: 1px solid var(--iron); padding: 3px 0; }
+.tw-menu-cam .spd-btn { justify-content: center; }
+
+.tw-dpad { position: absolute; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) + 24px); z-index: 12; display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; }
+.tw-dpad .spd-btn { justify-content: center; height: 44px; padding: 0; background: var(--hud-back); }
+
+/* ---------- party ---------- */
+.spd-party-list { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; }
+
+/* ---------- wide screens: actions in the middle, log to their left ---------- */
+@container spd (min-width: 1120px) and (min-height: 500px) {
+  .spd-hud-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: 'log ctrl .'; }
+  .spd-controls { align-items: center; }
+  .spd-ctx-row { justify-content: center; }
+}
+@container spd (max-width: 860px) {
+  .spd-dock { flex-wrap: wrap; justify-content: flex-end; }
+  .tw-dock-slots { padding-left: 0; border-left: 0; }
+}
+
+/* ---------- small screens, either way up ---------- */
+@container spd (max-width: 599px) or (max-height: 499px) {
+  .spd-hud-top { top: max(5px, env(safe-area-inset-top)); left: max(5px, env(safe-area-inset-left)); right: max(5px, env(safe-area-inset-right)); gap: 5px; }
+  .spd-hud-bottom { bottom: max(5px, env(safe-area-inset-bottom)); left: max(5px, env(safe-area-inset-left)); right: max(5px, env(safe-area-inset-right)); gap: 4px; }
+  .tw-nameline, .tw-stance, .tw-tile .spd-btn-label, .tw-tile .spd-qs-name, .tw-tile .spd-qs-key, .tw-tile .spd-keycap { display: none; }
+  .tw-hud-left { width: auto; flex: 0 1 300px; }
+  .spd-hero-panel { gap: 0 7px; padding: 5px 8px 8px 5px; }
+  .spd-portrait { width: 44px; height: 44px; }
+  .spd-portrait .spd-ui-icon { width: 28px; height: 28px; }
+  .tw-vitals { gap: 7px; }
+  .tw-gauge-lg .tw-gauge-track { height: 12px; }
+  .spd-floor-badge { padding: 3px 8px; gap: 5px; font-size: var(--spd-fs-md); }
+  .spd-floor-badge .spd-hint-line, .spd-cam-rot, .spd-floor-region, .spd-floor-mod-name { display: none; }
+  .spd-cam-bar .spd-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .spd-minimap-wrap { position: absolute; z-index: 25; top: calc(100% + 5px); right: 0; background: var(--ob-1); }
+  .spd-log { padding: 3px 8px; font-size: var(--spd-fs-md); line-height: 1.25; }
+  .spd-log:not(.spd-log-expanded):not(.spd-log-offer) .spd-log-line:nth-last-child(n + 3) { display: none; }
+  .spd-act { min-height: 44px; }
+  .spd-act .spd-keycap { display: none; }
+}
+/* ---------- upright phone ---------- */
+@container spd (max-width: 599px) {
+  .spd-hud-top { align-items: flex-start; }
+  .tw-hud-left { flex: 1 1 auto; }
+  .spd-right-col { flex: 0 0 auto; flex-direction: column-reverse; justify-content: flex-end; }
+  .spd-floor-badge { width: 100%; box-sizing: border-box; justify-content: center; }
+  .spd-hud-bottom { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'log' 'ctx' 'dock'; }
+  .spd-log { width: 100%; }
+  .spd-controls { display: contents; }
+  .spd-dock { grid-area: dock; flex-direction: column; flex-wrap: nowrap; gap: 4px; padding: 4px; }
+  .spd-dock .spd-action-row { justify-content: stretch; }
+  .tw-dock-slots { padding: 0; border: 0; }
+  .tw-tile, .spd-hud-compact .tw-tile { flex: 1 1 0; width: auto; height: 46px; }
+  /* one row, always the same height, so the dock below never moves when an action comes or goes; more than fit scroll
+     sideways, and the fade says there is more */
+  .spd-ctx-row { grid-area: ctx; flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; height: 44px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+  .spd-ctx-row::after { content: ''; flex: 0 0 18px; order: 9; }
+  .spd-ctx-row::-webkit-scrollbar { display: none; }
+  .spd-ctx-row > .spd-btn { flex: 0 0 auto; }
+}
+/* ---------- phone on its side: vitals along the top, controls under one thumb ---------- */
+@container spd (max-height: 499px) and (min-width: 600px) {
+  .spd-floor-region { display: inline; }
+  .spd-right-col { flex-direction: row-reverse; align-items: flex-start; }
+  .tw-hud-left { flex: 0 1 330px; }
+  .spd-hud-bottom { grid-template-columns: minmax(0, 1fr) auto; }
+  .spd-log { width: min(300px, 100%); }
+  .spd-controls { flex-direction: row; align-items: flex-end; }
+  .spd-ctx-row { flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 3px; max-height: calc(100cqh - 110px); max-width: 42cqw; overflow-y: auto; scrollbar-width: none; }
+  .spd-ctx-row > .spd-btn { min-height: 40px; flex-shrink: 0; }
+  .spd-dock { display: grid; grid-template-columns: repeat(2, 46px); gap: 3px; padding: 3px; }
+  .spd-dock .spd-action-row { display: contents; }
+  .tw-tile, .spd-hud-compact .tw-tile { width: 46px; height: 42px; }
+  .spd-menu-popover { bottom: 0; right: calc(100% + 6px); max-height: calc(100cqh - 20px); }
+  .tw-dock-left .spd-hud-bottom { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'ctrl log'; }
+  .tw-dock-left .spd-log { justify-self: end; }
+  .tw-dock-left .spd-controls { flex-direction: row-reverse; }
+  .tw-dock-left .spd-ctx-row { align-items: flex-start; }
+  .tw-dock-left .spd-menu-popover { right: auto; left: calc(100% + 6px); }
+}
+.spd-spectating .spd-ctx-row, .spd-spectating .spd-dock { display: none !important; }
+
+/* ---------- notices: one place, one look. The edge and its icon carry the tone; the words stay bone on dark ---------- */
+.spd-toast, .spd-target-banner {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 22; box-sizing: border-box;
+  width: max-content; max-width: min(520px, calc(100% - 24px)); padding: 7px 13px;
+  font-size: var(--spd-fs-lg); font-weight: 700; line-height: 1.3; text-align: center; text-wrap: balance;
+  color: var(--bone); background: rgba(12, 11, 13, 0.93); border: 1px solid var(--iron-2); border-left: 4px solid var(--gold); border-radius: var(--r-1);
+  box-shadow: var(--lift); pointer-events: none;
+}
+.spd-toast { top: 72px; animation: tw-rise-c var(--t-panel) var(--ease); }
+@keyframes tw-rise-c { from { opacity: 0; transform: translate(-50%, 6px); } }
+.spd-toast-danger { border-color: var(--blood); border-left-color: #e0604f; background: color-mix(in srgb, var(--blood-bg) 94%, transparent); }
+.spd-target-banner { top: 76px; display: flex; align-items: center; gap: 10px; pointer-events: auto; border-left-color: var(--ember); }
+.spd-has-boss .spd-toast { top: 88px; }
+.spd-boss-winding .spd-toast { top: 142px; }
+.spd-boss-winding.spd-boss-warded .spd-toast { top: 160px; }
+.spd-tip-card {
+  position: absolute; z-index: 16; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-hud-zoom, 1) + 22px); box-sizing: border-box;
+  width: min(300px, calc(100% - 24px)); padding: 10px 12px; color: var(--bone); background: rgba(12, 11, 13, 0.94);
+  border: 1px solid var(--iron-2); border-left: 4px solid var(--gold); border-radius: var(--r-1); box-shadow: var(--lift); animation: tw-fade var(--t-panel) var(--ease);
+}
+.spd-tip-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.spd-tip-head strong { font-family: var(--font-display); font-size: 17px; color: var(--gold-hi); }
+.spd-tip-body { margin: 4px 0 8px; font-size: var(--spd-fs-lg); line-height: 1.35; }
+.spd-tip-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* ---------- the foe under your pointer (or your last tap) ---------- */
+.spd-enemy-card { position: absolute; left: 50%; transform: translateX(-50%); width: min(330px, calc(100% - 24px)); z-index: 14; padding: 8px 11px; pointer-events: none; }
+.spd-enemy-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; font-size: var(--spd-fs-xl); }
+.spd-enemy-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.spd-enemy-hp-row, .spd-enemy-hp-inline { display: flex; align-items: center; gap: 7px; }
+.spd-enemy-hp-row { margin-bottom: 6px; }
+.spd-enemy-hp-inline { flex: 0 0 auto; width: 112px; }
+.spd-enemy-hp-track { position: relative; flex: 1; height: 10px; background: #050405; border: 1px solid #000; outline: 1px solid var(--iron); overflow: hidden; }
+.spd-enemy-hp-track::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), rgba(0, 0, 0, 0.7) calc(20% - 1px) 20%); }
+.spd-enemy-hp-fill { height: 100%; background: linear-gradient(180deg, #d4574a, #a52f27 55%); transition: width 150ms var(--ease); }
+.spd-enemy-hp-ally { background: linear-gradient(180deg, var(--frost-hi), var(--frost) 55%); }
+.spd-enemy-hp-text { min-width: 44px; text-align: right; font-size: var(--spd-fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.spd-ai-pill { flex: 0 0 auto; padding: 1px 7px; font-size: var(--spd-fs-md); font-weight: 700; white-space: nowrap; color: var(--bone-2); border: 1px solid currentColor; border-radius: var(--r-1); }
+.spd-ai-sleeping { color: var(--frost-hi); }
+.spd-ai-hunting { color: var(--blood-hi); }
+.spd-ai-fleeing { color: var(--gold-hi); }
+.spd-ai-charging { color: #ffe3dc; background: var(--blood); }
+.spd-ai-pill.spd-ai-ally { color: var(--frost-hi); }
+.spd-enemy-stats-row, .spd-enemy-status-row { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-bottom: 4px; }
+.spd-stat-chip { font-size: var(--spd-fs-md); font-weight: 600; color: var(--bone-2); }
+.spd-enemy-status-pill { font-size: var(--spd-fs-md); font-weight: 700; color: var(--arcane-hi); text-transform: capitalize; }
+.spd-enemy-intent, .spd-enemy-surprise, .spd-enemy-trigger { margin-top: 2px; font-size: var(--spd-fs-lg); font-weight: 600; color: var(--gold-hi); }
+.spd-enemy-intent.critical { font-weight: 700; color: var(--blood-hi); }
+.spd-turn-preview { padding-top: 3px; border-top: 1px solid var(--iron); color: var(--gold-hi); }
+.spd-enemy-details { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--iron); }
+.spd-enemy-mini-btn { width: 40px; height: 40px; margin: -6px -4px -6px 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; font-size: var(--spd-fs-xl); color: var(--bone-2); background: none; border: 0; cursor: pointer; }
+.spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 5px); width: min(360px, calc(100% - 12px)); padding: 5px 9px; pointer-events: auto; }
+.spd-enemy-compact .spd-enemy-card-head { margin-bottom: 0; font-size: var(--spd-fs-lg); }
+
+@container spd (max-width: 599px) or (max-height: 499px) {
+  .spd-target-banner { top: auto; bottom: calc(var(--spd-bottom-h, 110px) + 8px); }
+  .spd-tip-card { left: max(6px, env(safe-area-inset-left)); bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-hud-zoom, 1) + 10px); padding: 8px 11px; }
+}
+@container spd (max-width: 599px) {
+  .spd-toast { top: calc(var(--spd-top-h, 92px) + 34px); }
+  .spd-has-boss .spd-toast { top: calc(var(--spd-top-h, 92px) + 70px); }
+  .spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 68px); }
+  .spd-boss-winding .spd-toast { top: calc(var(--spd-top-h, 92px) + 106px); }
+  .spd-boss-winding.spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 124px); }
+  .spd-has-boss .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
+  .spd-boss-warded .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 70px); }
+  .spd-boss-winding .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 106px); }
+  /* the portrait's gilt stud already says there are points to spend */
+  .tw-strip .tw-tag-gold { display: none; }
+}
+@container spd (max-height: 499px) and (min-width: 600px) {
+  .spd-toast { top: 56px; left: 58%; max-width: 38%; }
+  .spd-tip-card { width: min(300px, 44%); }
+}
+
+/* ---------- the map ---------- */
+.tw-map, .tw-map-window { position: relative; }
+.tw-map canvas, .tw-map-full canvas { display: block; image-rendering: pixelated; touch-action: manipulation; }
+.spd-map-controls { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 4px; }
+.spd-mm-legend-btn { position: relative; }
+.spd-mm-legend-btn { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; font: 700 16px/1 var(--font); color: var(--bone); background: var(--ob-2); border: 1px solid var(--iron-2); border-radius: var(--r-1); cursor: pointer; }
+.spd-mm-legend-btn[aria-pressed='true'] { border-color: var(--gold); color: var(--gold-hi); }
+/* a wider reach for the finger, anchored to the button itself so it never lies over the map (#2773) */
+.spd-mm-legend-btn::after { content: ''; position: absolute; inset: -4px -2px; }
+.tw-map-legend { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 1px 8px; margin: 6px 0 0; padding: 0; font-size: var(--spd-fs-md, 13px); line-height: 1.3; color: var(--bone); }
+.tw-map-legend b { display: inline-block; width: 1em; text-align: center; }
+.tw-map-full { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 10px; background: rgba(5, 4, 6, 0.8); font-family: var(--font); color: var(--bone); color-scheme: dark; }
+.tw-map-full .tw-map-window { box-sizing: border-box; max-width: 100%; max-height: 100%; overflow-y: auto; padding: 10px; background: #141216; border: 1px solid var(--iron-2); border-radius: var(--r-2); box-shadow: 0 0 0 1px #000, var(--lift); }
+.tw-map-full .tw-map-legend { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); width: 0; min-width: 100%; font-size: 14px; }
+.tw-map-full .spd-mm-legend-btn { width: 44px; height: 44px; font-size: 20px; }
+.tw-map-full .spd-map-controls { margin-bottom: 8px; }
+.tw-map-full :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.tw-map-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 0; min-width: 100%; margin-top: 8px; font-size: 14px; color: var(--bone-2); }
+.tw-map-form { display: flex; flex: 1 1 100%; gap: 5px; }
+.tw-map-form input { flex: 1; min-width: 0; min-height: 40px; padding: 4px 8px; font: 500 16px var(--font); color: var(--bone); background: var(--ob-0); border: 1px solid var(--iron-2); border-radius: var(--r-1); }
+@media (pointer: coarse) { .spd-mm-legend-btn { width: 40px; height: 40px; } }
+@container spd (min-height: 500px) and (max-height: 640px) { .tw-map-legend { max-height: 120px; overflow-y: auto; } }
+
+/* ---------- aiming, and better or worse ---------- */
+.tw-aim { min-width: 0; }
+.tw-aim b, .tw-aim small { display: block; }
+.tw-aim small { font-size: var(--spd-fs-md); color: var(--bone-2); }
+.tw-tone-good { border-color: var(--venom); color: var(--venom-hi); }
+.tw-tone-bad { border-color: var(--blood); color: var(--blood-hi); }

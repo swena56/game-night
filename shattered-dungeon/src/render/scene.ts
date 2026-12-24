@@ -2564,17 +2564,17 @@ export class DungeonRenderer {
         break;
       }
       case 'boss_phase': {
-        this.addFloater(`STAGE ${ev.phase === 3 ? 'III' : 'II'}!`, '#f59e0b', ev.x, 1.55, ev.y);
+        this.addFloater(`Stage ${ev.phase === 3 ? 'III' : 'II'}!`, '#f59e0b', ev.x, 1.55, ev.y);
         this.spawnShockwaveRing(ev.x, ev.y, 0xf59e0b, 0.65);
         this.spawnBurst(ev.x, 0.6, ev.y, 0xf59e0b, 24);
         this.triggerImpact(0.85, 0.08);
         break;
       }
       case 'boss_warded':
-        this.addFloater('WARDED', '#93c5fd', ev.x, 1.4, ev.y);
+        this.addFloater('Warded', '#93c5fd', ev.x, 1.4, ev.y);
         break;
       case 'boss_ward_broken':
-        this.addFloater('WARD BROKEN!', '#facc15', ev.x, 1.55, ev.y);
+        this.addFloater('Ward broken!', '#facc15', ev.x, 1.55, ev.y);
         this.spawnShockwaveRing(ev.x, ev.y, 0xfde68a, 0.6);
         this.spawnBurst(ev.x, 0.7, ev.y, 0xfde68a, 26);
         this.triggerImpact(0.8, 0.08);
@@ -2637,7 +2637,7 @@ export class DungeonRenderer {
         this.spawnShockwaveRing(ev.x, ev.y, col, 0.55);
         this.spawnBurst(ev.x, 0.65, ev.y, col, 22);
         this.addFloater(
-          ev.kind === 'upgrade' ? `✨ +${ev.level} UPGRADE!` : '🔮 ENCHANTED!',
+          ev.kind === 'upgrade' ? `Upgraded to +${ev.level}` : 'Enchanted',
           ev.kind === 'upgrade' ? '#facc15' : '#e879f9',
           ev.x,
           1.35,
@@ -2651,7 +2651,7 @@ export class DungeonRenderer {
         this.triggerImpact(0.7, 0.07);
         break;
       case 'level_up': {
-        this.addFloater(`LEVEL ${ev.level}!`, '#facc15', ev.x, 1.35, ev.y, 1.25, 'level');
+        this.addFloater(`Level ${ev.level}`, '#facc15', ev.x, 1.35, ev.y, 1.25, 'level');
         if (ev.statsText) {
           this.addFloater(ev.statsText, '#fef08a', ev.x, 1.05, ev.y);
         }
@@ -2670,7 +2670,7 @@ export class DungeonRenderer {
       }
       case 'search_pulse':
         // an empty search says nothing on the map (the log has it); a find is worth a word
-        if (ev.found > 0) this.addFloater(`FOUND ${ev.found}!`, '#38bdf8', ev.x, 1.0, ev.y, 1, 'info');
+        if (ev.found > 0) this.addFloater(`Found ${ev.found}`, '#38bdf8', ev.x, 1.0, ev.y, 1, 'info');
         break;
       case 'discovery': {
         // a landmark seen for the first time: the camera turns to it for a moment and a soft light rises there
@@ -2771,7 +2771,7 @@ export class DungeonRenderer {
         const bv = this.enemyVisuals.get(ev.enemyId);
         if (bv && ev.pose) bv.release = { pose: ev.pose, result: ev.result, u: 0 };
         if (ev.result === 'broken') {
-          this.addFloater('BROKEN!', '#facc15', ev.x, 1.5, ev.y);
+          this.addFloater('Broken!', '#facc15', ev.x, 1.5, ev.y);
           this.spawnShockwaveRing(ev.x, ev.y, 0xfde68a, 0.5);
           this.triggerImpact(0.6, 0.06);
         } else if (ev.pose === 'slam' || ev.pose === 'swell' || ev.pose === 'charge') {
@@ -2792,7 +2792,7 @@ export class DungeonRenderer {
           this.addFloater(`${ev.turns ?? 1}…`, '#fb923c', ev.x, 1.4, ev.y);
           break;
         }
-        this.addFloater(ev.label ? `${ev.label.toUpperCase()}!` : ev.stage === 2 ? 'SMASH!' : 'PUMPING UP!', ev.label ? '#fb923c' : '#39ff14', ev.x, 1.4, ev.y);
+        this.addFloater(ev.label ? `${ev.label}!` : ev.stage === 2 ? 'Smash!' : 'Pumping up!', ev.label ? '#fb923c' : '#39ff14', ev.x, 1.4, ev.y);
         break;
       case 'state_updated':
         this.syncEntities(false);
@@ -3101,9 +3101,9 @@ export class DungeonRenderer {
       if (this.combatParticles) this.dustPuff(ev.x - uz * side * 0.2, ev.y + ux * side * 0.2, 5 * this.combatParticleIntensity);
     }
     // numbers
-    if (outcome === 'dodge') this.addFloater('DODGE', '#9cc9e0', ev.x, 0.95, ev.y, 0.95, 'miss');
-    else if (outcome === 'miss') this.addFloater('MISS', '#8f949c', ev.x, 0.9, ev.y, 0.85, 'miss');
-    else if (outcome === 'block' && ev.damage <= 0) this.addFloater(heroSideDef ? 'BLOCKED' : 'ARMOR', heroSideDef ? '#9cc9e0' : '#a8a29e', ev.x, 0.95, ev.y, 0.9, 'block');
+    if (outcome === 'dodge') this.addFloater('Dodged', '#9cc9e0', ev.x, 0.95, ev.y, 0.95, 'miss');
+    else if (outcome === 'miss') this.addFloater('Miss', '#8f949c', ev.x, 0.9, ev.y, 0.85, 'miss');
+    else if (outcome === 'block' && ev.damage <= 0) this.addFloater(heroSideDef ? 'Blocked' : 'No harm', heroSideDef ? '#9cc9e0' : '#a8a29e', ev.x, 0.95, ev.y, 0.9, 'block');
     else {
       // numbers grow with how much of the target's health the blow took, so big hits feel big
       const defMax = localDef ? this.engine.state.hero.maxHp : this.engine.getFloor()?.enemies.find((e) => e.id === ev.defenderId)?.maxHp ?? 0;
@@ -3111,10 +3111,10 @@ export class DungeonRenderer {
       const scale = (ev.crit ? 1.45 : ev.surprise ? 1.3 : 1) * (1 + share * 0.6);
       if (ev.graze) {
         // a near miss that still clips: smaller, muted, and named, so it never reads as a full hit
-        this.addFloater(`GRAZE ${ev.damage}`, heroSideDef ? '#d39a8f' : '#c9c2b4', ev.x, 0.92, ev.y, 0.82);
+        this.addFloater(`Graze ${ev.damage}`, heroSideDef ? '#d39a8f' : '#c9c2b4', ev.x, 0.92, ev.y, 0.82);
         return;
       }
-      const label = ev.crit ? `CRIT ${ev.damage}!` : ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
+      const label = ev.crit ? `Crit ${ev.damage}!` : ev.surprise ? `${ev.damage}!` : `${ev.damage}`;
       const magic = move === 'cast' || (ranged && move === 'flick');
       const color = heroSideDef ? '#f87171' : ev.crit ? '#fde047' : magic ? '#c4b5fd' : ev.surprise ? '#facc15' : '#f5efe6';
       const kind: FloaterKind = ev.crit ? 'crit' : heroSideDef ? 'hurt' : magic ? 'magic' : 'hit';

@@ -119,6 +119,19 @@ export type BurnWarning = 'low' | 'dim' | 'dying' | 'gutter' | 'ember' | null;
 /** Oil left when the flame gives its last warning: about 25 turns at Bright, twice that at Low. */
 export const TORCH_DYING = 25;
 
+/** Oil one turn costs at a stance, with everything the hero carries counted. */
+export function burnPerTurn(h: Hero, st: TorchStance = h.torchStance ?? 'bright', mult = 1): number {
+  return STANCE_BURN[st] * mult * knob('torchBurn') * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1);
+}
+
+/** Turns of light left at this stance, or null when nothing is burning (doused, out, sealed, or a flame that can't die). */
+export function torchTurnsLeft(h: Hero, mult = 1): number | null {
+  const fuel = torchFuel(h);
+  if (fuel <= 0 || h.lanternSealed || effectiveStance(h) === 'doused' || relicFuelFloor(h) > 0) return null;
+  const rate = burnPerTurn(h, h.torchStance ?? 'bright', mult);
+  return rate > 0 ? Math.ceil(fuel / rate) : null;
+}
+
 /**
  * Burn one turn of fuel at the hero's stance (times `mult`, e.g. Thin Oil). Returns the warning line crossed, if any.
  * Fractional burns accumulate exactly (fuel is a float internally; the meter rounds).
@@ -132,7 +145,7 @@ export function burnTorch(h: Hero, mult = 1): BurnWarning {
   if (h.lanternSealed) return null; // Drain Lantern: shut tight while its bearer wades
   const st = h.torchStance ?? 'bright';
   // round 2 relics: Quicksilver / Ember Tongue burn more; a Cinder Heart never lets the flame go out
-  const after = Math.max(relicFuelFloor(h), before - STANCE_BURN[st] * mult * knob('torchBurn') * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1));
+  const after = Math.max(relicFuelFloor(h), before - burnPerTurn(h, st, mult));
   h.torchFuel = after;
   if (before > 0 && after <= 0) {
     // Pilgrim's Ember Box (legendary): the ember relights a guttering torch, once, then must rekindle

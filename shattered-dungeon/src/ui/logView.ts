@@ -64,3 +64,8 @@ export function offerRows(log: readonly LogEntry[]): LogRow[] | undefined {
   }
   return undefined;
 }
+
+/** A notice or log line without the emoji it opens with: its colour and place already say what kind it is. */
+export function plainLine(text: string): string {
+  return text.replace(/^(?:[\p{Extended_Pictographic}\p{Regional_Indicator}][\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]*)+\s*/u, '');
+}

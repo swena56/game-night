@@ -2,6 +2,36 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.1.0 (unreleased)
+
+The interface has been rebuilt. Rules, prices, capacity and saves are as they were. How it is put together:
+docs/ui-design-system.md.
+
+### Added
+- One panel describes an item wherever you meet it: backpack, merchant, or a find you have no room for. It gives the verdict
+  first, then each figure against what you wear, in words and arrows as well as colour.
+- The torch says how many turns it has left once it burns low, and tells a dark room from one lit by something else. Sanity says
+  how fast it falls and what would stop it.
+- The aiming banner names what you are aiming, its charges, and who is under the pointer.
+- Settings, Display: choose which buttons the action bar shows, hide the corner map, and pick the side the controls sit on when a
+  phone is held sideways.
+- The map marks errands on ground you have seen, and shows foes by shape as well as colour.
+- New finds are marked in the backpack until you have looked at them.
+
+### Changed
+- One look throughout: obsidian, iron, bone and old gold, two typefaces, and drawn icons in place of emoji. Bright colour is kept
+  for things that matter in play.
+- Health, torch and sanity share one block with exact figures and gauges that differ by shape. Below it is only what is true now.
+- The backpack is a grid of slots with the worn pieces always above it. Keys, seeds, errands and salvage sit apart and take no room.
+- Merchants have Buy, Services, Sell and Buy back tabs.
+- The title, new run, character sheet, level up, journal, Hearth and run summary are easier to read. The journal no longer lists
+  rows of question marks for what you haven't met.
+- Combat words are plain: "No harm" where it said "ARMOR", "Graze 3", "Crit 12!".
+
+### Fixed
+- Character stats were missing from the sheet on phones.
+- Co-op gifts showed no names in the pack list.
+
 ## 1.0.3 (unreleased)
 
 ### Changed

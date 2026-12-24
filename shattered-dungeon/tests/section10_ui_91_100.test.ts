@@ -225,7 +225,7 @@ describe('Section 10 UI & Accessibility (#91, #93–#100)', () => {
       React.createElement(SeedSharePanel, { card, onApplyCard: () => {} }),
     );
     expect(html).toContain('Re-roll Seed');
-    expect(html).toContain('Copy Share Card');
+    expect(html).toContain('Copy share card');
   });
 
   it('#98: simulates Hearth Training Courtyard sandbox with weapons and elemental combos', () => {
@@ -331,6 +331,6 @@ describe('Section 10 UI & Accessibility (#91, #93–#100)', () => {
       React.createElement(ReplayViewerModal, { bundle, onClose: () => {} }),
     );
     expect(html).toContain('Turn-by-Turn Replay Viewer');
-    expect(html).toContain('Export Replay JSON');
+    expect(html).toContain('Export replay');
   });
 });

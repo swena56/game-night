@@ -9,9 +9,8 @@ import './sanctuary.css';
 export function Sanctuary({ offer, onChoose, onSound, onOpenSandbox }: { offer: string[]; onChoose: (id: string) => void; onSound: () => void; onOpenSandbox?: () => void }) {
   const [atAltar, setAtAltar] = useState(false);
   return <div className="sanctuary" role="dialog" aria-modal="true" aria-labelledby="sanctuary-title" data-testid="boon-draft">
-    <div className="sanctuary-architecture" aria-hidden="true"><div className="sanctuary-arch"/><div className="sanctuary-gate"/><div className="sanctuary-altar"/><div className="sanctuary-relics"/><i className="sanctuary-candle left"/><i className="sanctuary-candle right"/><div className="sanctuary-dust"/></div>
+    <div className="sanctuary-architecture" aria-hidden="true"><div className="sanctuary-arch"/><div className="sanctuary-gate"/><div className="sanctuary-altar"/><i className="sanctuary-candle left"/><i className="sanctuary-candle right"/><div className="sanctuary-dust"/></div>
     <div className="sanctuary-content">
-      <p className="sanctuary-kicker">THE LAST LIGHT ABOVE</p>
       <h2 id="sanctuary-title">{atAltar ? 'The Offering Altar' : 'The Threshold'}</h2>
       {!atAltar ? <>
         <p className="sanctuary-narration">Below, something stirs in the dark. The ones who came before left their tools, their prayers, and little else. Keep your flame close.</p>
@@ -34,7 +33,7 @@ export function Sanctuary({ offer, onChoose, onSound, onOpenSandbox }: { offer: 
         <button className="sanctuary-link" onClick={() => onChoose('')}>Descend without an offering</button>
         {onOpenSandbox && (
           <button className="sanctuary-link" onClick={onOpenSandbox} data-testid="sanctuary-training-btn">
-            ⚔️ Enter Training Courtyard (test weapons &amp; spells)
+            Enter Training Courtyard (test weapons &amp; spells)
           </button>
         )}
       </>}
@@ -46,7 +45,7 @@ export function Descent({ region, depth, onDone }: { region: string; depth: numb
   useEffect(() => { const timer = window.setTimeout(onDone, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 350 : 2600); return () => window.clearTimeout(timer); }, [onDone]);
   return <div className="descent" role="status" aria-label={`Descending to ${region}, floor ${depth}`} onClick={onDone}>
     <div className="descent-gate descent-gate-left"/><div className="descent-gate descent-gate-right"/>
-    <div className="descent-title"><span>THE DESCENT · FLOOR {depth}</span><strong>{region}</strong><em>The flame goes with you.</em></div>
+    <div className="descent-title"><span>Floor {depth}</span><strong>{region}</strong><em>The flame goes with you.</em></div>
     <button className="descent-skip" onClick={e => { e.stopPropagation(); onDone(); }}>Skip</button>
   </div>;
 }

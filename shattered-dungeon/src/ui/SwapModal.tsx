@@ -23,7 +23,8 @@ import {
   type SwapSort,
 } from '../core/swapCompare';
 import { ItemIcon, getCategoryDisplayLabel } from './ItemIcon';
-import { AffixList, RarityTag, VerdictTag, rarityStyle } from './inventoryUi';
+import { ItemDetails } from './ItemDetails';
+import { RarityTag, VerdictTag, rarityStyle } from './inventoryUi';
 import { UiIcon } from './UiIcon';
 
 /** Finds under the hero that don't fit in the pack (what the sheet offers to swap for). */
@@ -163,7 +164,6 @@ export const SwapModal: React.FC<SwapModalProps> = ({
 
   if (!found) return null;
   const foundEval = hasRarity(found) ? evaluateItem(hero, found, ctx) : null;
-  const known = engine.isItemIdentified(found);
   const name = (it: Item) => engine.getDisplayName(it);
 
   const confirm = (mode: 'drop' | 'salvage' = 'drop') => {
@@ -208,7 +208,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
             <span className="spd-swap-row-sub">
               <RarityTag item={it} compact /> {statLine(engine, it)}
               {suggested?.item.id === it.id && <span className="spd-swap-suggest">Suggested</span>}
-              {c.blocked && <span className="spd-swap-blocked">🔒 {c.blocked}</span>}
+              {c.blocked && <span className="spd-swap-blocked"><UiIcon name="lock" size={11} /> {c.blocked}</span>}
             </span>
           </span>
           <span className="spd-swap-row-side">
@@ -246,9 +246,9 @@ export const SwapModal: React.FC<SwapModalProps> = ({
         </div>
 
         {finds.length > 1 && (
-          <div className="spd-swap-finds" role="tablist" aria-label="Items on the floor here">
+          <div className="tw-tabs spd-swap-finds" role="tablist" aria-label="Items on the floor here">
             {finds.map((f) => (
-              <button key={f.id} role="tab" aria-selected={f.id === found.id} className={`spd-swap-find-tab ${f.id === found.id ? 'active' : ''}`} style={rarityStyle(f)} onClick={() => { setFoundId(f.id); setPickId(null); }}>
+              <button key={f.id} role="tab" aria-selected={f.id === found.id} className={`tw-tab ${f.id === found.id ? 'active' : ''}`} style={rarityStyle(f)} onClick={() => { setFoundId(f.id); setPickId(null); }}>
                 <ItemIcon item={f} displayColor={engine.getItemDisplayColor(f)} size={18} /> <span className="spd-rar-name">{name(f)}</span>
               </button>
             ))}
@@ -256,19 +256,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
         )}
 
         <div className="spd-swap-found" style={rarityStyle(found)}>
-          <div className="spd-swap-found-icon"><ItemIcon item={found} displayColor={engine.getItemDisplayColor(found)} size={44} /></div>
-          <div className="spd-swap-found-body">
-            <div className="spd-swap-found-name spd-rar-name">{name(found)}{found.quantity > 1 ? ` ×${found.quantity}` : ''}</div>
-            <div className="spd-swap-found-meta">
-              <RarityTag item={found} /> <span className="spd-cat-chip">{getCategoryDisplayLabel(found)}</span>
-              <span className="spd-swap-stat">{statLine(engine, found)}</span>
-              {!known && hasRarity(found) && <span className="spd-prop-chip spd-prop-unid">? Unidentified</span>}
-              {foundEval && foundEval.verdict !== 'none' && <VerdictTag verdict={foundEval.verdict} compact />}
-            </div>
-            {foundEval && foundEval.reasons.length > 0 && <div className="spd-swap-reasons">{foundEval.reasons.join(' ')}</div>}
-            <AffixList item={found} known={known} hero={engine.state.hero} floor={engine.getFloor()} />
-            <p className="spd-swap-desc">{known ? found.description : 'Unidentified: use it or read a Scroll of Identify to learn what it is.'}</p>
-          </div>
+          <ItemDetails engine={engine} item={found} evaluation={foundEval ?? undefined} />
           {groundUseLabel && onUseGround && (
             <button
               type="button"

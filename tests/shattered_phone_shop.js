@@ -14,6 +14,7 @@ const { passTitle } = require('./shattered_title');
       return res.end('<div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script src="/shattered-three.js"></script><script src="/shattered.js"></script>');
     }
     const name = path.basename(req.url || '');
+    if (name.endsWith('.woff2')) { res.writeHead(200, { 'Content-Type': 'font/woff2' }); return fs.createReadStream(path.join(root, '..', 'fonts', name)).pipe(res); }
     if (!['shattered.js', 'shattered-three.js', 'shattered.css'].includes(name)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8' });
     fs.createReadStream(path.join(root, name)).pipe(res);

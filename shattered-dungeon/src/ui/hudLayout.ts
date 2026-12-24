@@ -13,13 +13,27 @@ export interface HudLayoutPrefs {
   mobileInputMode: MobileInputMode;
   logCollapsed: boolean;
   hudDensity: HudDensityMode;
+  /** Optional dock buttons the player has put away (Bag and Menu always stay). */
+  dockHidden: DockAction[];
+  /** The corner map folded away on a big screen (small screens always open it on demand). */
+  mapHidden: boolean;
+  /** Which side the controls sit on when a phone is held sideways. */
+  dockSide: 'right' | 'left';
 }
+
+/** Dock buttons a player can show or hide; each one also stays in the Menu. */
+export const DOCK_ACTIONS = ['wait', 'search', 'sneak', 'explore', 'flare', 'rest'] as const;
+export type DockAction = (typeof DOCK_ACTIONS)[number];
+export const DOCK_LABEL: Record<DockAction, string> = { wait: 'Wait', search: 'Search', sneak: 'Sneak', explore: 'Explore', flare: 'Flare', rest: 'Rest' };
 
 export const DEFAULT_HUD_LAYOUT: HudLayoutPrefs = {
   actionBarMode: 'standard',
   mobileInputMode: 'auto',
   logCollapsed: false,
   hudDensity: 'auto',
+  dockHidden: ['rest'],
+  mapHidden: false,
+  dockSide: 'right',
 };
 
 const STORAGE_KEY = 'torchworn.hudLayout.v1';
@@ -36,6 +50,9 @@ export function loadHudLayout(): HudLayoutPrefs {
       logCollapsed: Boolean(parsed.logCollapsed),
       hudDensity:
         parsed.hudDensity === 'compact' || parsed.hudDensity === 'full' ? parsed.hudDensity : 'auto',
+      dockHidden: Array.isArray(parsed.dockHidden) ? DOCK_ACTIONS.filter((a) => parsed.dockHidden!.includes(a)) : [...DEFAULT_HUD_LAYOUT.dockHidden],
+      mapHidden: Boolean(parsed.mapHidden),
+      dockSide: parsed.dockSide === 'left' ? 'left' : 'right',
     };
   } catch {
     return { ...DEFAULT_HUD_LAYOUT };

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { GameEngine } from '../src/core/engine';
 import { Minimap } from '../src/ui/Minimap';
 
-const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../src/ui/hud.css', import.meta.url), 'utf8');
 
 describe('#2773 map taps reach the map', () => {
   it('the map buttons anchor their enlarged hit area to themselves, not the whole minimap', () => {

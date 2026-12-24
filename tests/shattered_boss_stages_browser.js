@@ -62,7 +62,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
         assert.deepEqual(s, { atLine: true, phase: stage, ward: true, unhurt: true }, `${name}, stage ${stage}`);
         await page.locator('.spd-boss-bar-goal').waitFor();
         const bar = (await page.locator('.spd-boss-bar-wrap').innerText()).replace(/\s+/g, ' ');
-        assert.match(bar, new RegExp(`STAGE ${stage === 2 ? 'II' : 'III'}\\b.*WARDED.*Destroy \\d`));
+        assert.match(bar, new RegExp(`Stage ${stage === 2 ? 'II' : 'III'}\\b.*Warded.*Destroy \\d`));
         for (const label of ['Later', 'No more tips']) {
           const b = page.getByRole('button', { name: label, exact: true });
           if (await b.count()) await b.first().click();

@@ -130,13 +130,22 @@ function startStaticServer() {
         await page.waitForTimeout(150);
         const layout = await page.evaluate(() => {
           const rect = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
-          return { root: rect('.spd-root'), canvas: rect('.spd-viewport canvas'), top: rect('.spd-hud-top'), bottom: rect('.spd-hud-bottom'), hero: rect('.spd-hero-panel'), turn: window.__spdDebug.engine().state.turn };
+          // what is drawn, not the boxes around it: held sideways, the action bar is a column beside an empty middle
+          const clashes = () => {
+            const drawn = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length);
+            const top = drawn('.spd-hud-top .spd-card, .spd-hud-top button'), bottom = drawn('.spd-hud-bottom .spd-card, .spd-hud-bottom button');
+            return top.flatMap((t) => bottom.filter((b) => {
+              const p = t.getBoundingClientRect(), q = b.getBoundingClientRect();
+              return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+            }).map((b) => `${t.className} / ${b.className}`));
+          };
+          return { root: rect('.spd-root'), canvas: rect('.spd-viewport canvas'), top: rect('.spd-hud-top'), bottom: rect('.spd-hud-bottom'), hero: rect('.spd-hero-panel'), clashes: clashes(), turn: window.__spdDebug.engine().state.turn };
         });
         assert.ok(Math.abs(layout.canvas.width - layout.root.width) <= 4 && Math.abs(layout.canvas.height - layout.root.height) <= 4, `Canvas does not fill root: ${JSON.stringify(layout)}`);
         assert.ok(Math.abs(layout.root.bottom - height) < 3, `Stage does not fill viewport: ${JSON.stringify(layout)}`);
         assert.ok(layout.hero.top - layout.root.top < 25, `Top HUD is displaced: ${JSON.stringify(layout)}`);
         assert.ok(layout.root.bottom - layout.bottom.bottom < 25, `Bottom HUD is displaced: ${JSON.stringify(layout)}`);
-        assert.ok(layout.top.bottom <= layout.bottom.top, `HUDs overlap: ${JSON.stringify(layout)}`);
+        assert.deepEqual(layout.clashes, [], `HUDs overlap: ${JSON.stringify(layout)}`);
         assert.equal(layout.turn, 1, 'Fullscreen must preserve the run');
         await page.evaluate(() => document.exitFullscreen());
         await page.waitForTimeout(150);

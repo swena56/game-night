@@ -1,0 +1,268 @@
+/* ============================================================================
+ * Torchworn design system: one set of tokens and primitives for every screen.
+ *
+ *   Obsidian   the surfaces, darkest to lightest (--ob-0 … --ob-3)
+ *   Iron       every edge and rule (--iron, --iron-2)
+ *   Bone       every word (--bone, --bone-2, --bone-3)
+ *   Gold       what you can choose, and what is chosen (--gold, --gold-hi, --gold-bg)
+ *   Ember      the torch, and only the torch
+ *   Saturated  gameplay facts: blood, venom, frost, arcane, mind. Never decoration.
+ *
+ * Rules: corners are cut square (2px); one iron edge per object; nothing glows unless it is lit or it is a warning.
+ * docs/ui-design-system.md explains when to use which.
+ * ========================================================================== */
+@font-face { font-family: 'Torchworn Display'; font-weight: 700; font-display: swap; src: url(/fonts/alegreya-sc-700-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Torchworn Text'; font-weight: 400 600; font-display: swap; src: url(/fonts/barlow-sc-500-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Torchworn Text'; font-weight: 700 900; font-display: swap; src: url(/fonts/barlow-sc-700-latin.woff2) format('woff2'); }
+
+/* On the game, not on :root: Game Night's own page has a --font-display too, and keeps this sheet after the game closes */
+.spd-root, .spd-crash, .spd-tokens, .spd-pickup-fly {
+  --ob-0: #0a090b;
+  --ob-1: #121114;
+  --ob-2: #1b191d;
+  --ob-3: #272429;
+  --iron: #3a363b;
+  --iron-2: #5e565a;
+  --bone: #ece3d2;
+  --bone-2: #bdb29f;
+  --bone-3: #958b7c;
+  --gold: #b8955a;
+  --gold-hi: #e6c98a;
+  --gold-bg: #33291a;
+
+  --ember: #de7431;
+  --ember-hi: #f5a65c;
+  --ember-bg: #3a2013;
+  --blood: #b63a30;
+  --blood-hi: #f09c8c;
+  --blood-bg: #3b1614;
+  --venom: #6f9c4e;
+  --venom-hi: #a9cf8a;
+  --venom-bg: #1f2b17;
+  --frost: #5c8fae;
+  --frost-hi: #a5cbe0;
+  --frost-bg: #172630;
+  --arcane: #8a70b8;
+  --arcane-hi: #cbb6ec;
+  --arcane-bg: #261d36;
+  --mind: #6f8f94;
+  --mind-hi: #b4d0d2;
+
+  --font: 'Torchworn Text', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Torchworn Display', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+
+  --r-1: 2px;
+  --r-2: 3px;
+  --edge: 1px solid var(--iron);
+  --bevel: inset 0 1px 0 rgba(255, 246, 226, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+  --lift: 0 6px 18px rgba(0, 0, 0, 0.55);
+  /* the backing behind anything drawn straight over the dungeon: dark enough for bone text on lit lava */
+  --hud-back: rgba(12, 11, 13, 0.84);
+
+  /* motion: quick, and never in the way (reduced motion turns all of it off) */
+  --t-press: 70ms;
+  --t-state: 120ms;
+  --t-panel: 160ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.spd-root {
+  /* one type scale and one spacing scale (phase 7 §3) */
+  --spd-fs-xs: 11px;
+  --spd-fs-sm: 12px;
+  --spd-fs-md: 13px;
+  --spd-fs-lg: 14px;
+  --spd-fs-xl: 15px;
+  --spd-fs-2xl: 18px;
+  --spd-fs-3xl: 24px;
+  --spd-sp-1: 2px;
+  --spd-sp-2: 4px;
+  --spd-sp-3: 6px;
+  --spd-sp-4: 8px;
+  --spd-sp-5: 10px;
+  --spd-sp-6: 12px;
+  font-family: var(--font);
+  color-scheme: dark;
+  color: var(--bone);
+  background: var(--ob-0);
+}
+.spd-root button, .spd-root input, .spd-root select, .spd-root textarea { font-family: inherit; }
+.spd-large-text {
+  --spd-fs-xs: 13px;
+  --spd-fs-sm: 14px;
+  --spd-fs-md: 15px;
+  --spd-fs-lg: 16px;
+  --spd-fs-xl: 17px;
+  --spd-fs-2xl: 20px;
+}
+
+/* ---------- surfaces ---------- */
+/* anything laid over the dungeon */
+.spd-card {
+  background: var(--hud-back);
+  border: var(--edge);
+  border-radius: var(--r-1);
+  box-shadow: var(--bevel), 0 2px 10px rgba(0, 0, 0, 0.45);
+  padding: 7px 9px;
+  pointer-events: auto;
+}
+/* a window: hammered iron, a double edge and four gilt corner studs */
+.spd-modal {
+  color: var(--bone);
+  background:
+    linear-gradient(var(--gold), var(--gold)) 3px 3px / 12px 1px, linear-gradient(var(--gold), var(--gold)) 3px 3px / 1px 12px,
+    linear-gradient(var(--gold), var(--gold)) calc(100% - 3px) 3px / 12px 1px, linear-gradient(var(--gold), var(--gold)) calc(100% - 3px) 3px / 1px 12px,
+    linear-gradient(var(--gold), var(--gold)) 3px calc(100% - 3px) / 12px 1px, linear-gradient(var(--gold), var(--gold)) 3px calc(100% - 3px) / 1px 12px,
+    linear-gradient(var(--gold), var(--gold)) calc(100% - 3px) calc(100% - 3px) / 12px 1px, linear-gradient(var(--gold), var(--gold)) calc(100% - 3px) calc(100% - 3px) / 1px 12px,
+    linear-gradient(180deg, #1a181b, #100f12 45%);
+  background-repeat: no-repeat;
+  border: 1px solid var(--iron-2);
+  border-radius: var(--r-2);
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px rgba(0, 0, 0, 0.7), 0 20px 50px rgba(0, 0, 0, 0.8);
+}
+.spd-modal-backdrop { background: rgba(5, 4, 6, 0.74); animation: tw-fade var(--t-panel) var(--ease); }
+.spd-modal-backdrop > .spd-modal { animation: tw-rise var(--t-panel) var(--ease); }
+@keyframes tw-fade { from { opacity: 0; } }
+@keyframes tw-rise { from { transform: translateY(8px); opacity: 0.4; } }
+
+/* Game Night's page styles bare headings and buttons; inside the game they start from nothing. No specificity on purpose. */
+:where(.spd-root, .spd-tokens) :is(h1, h2, h3, h4) { text-transform: none; letter-spacing: normal; color: inherit; }
+:where(.spd-root, .spd-tokens) button { border-radius: 0; }
+:where(.spd-root) label { margin: 0; color: inherit; font-size: inherit; }
+
+/* ---------- words ---------- */
+.spd-modal-head h3, .spd-modal h2, .spd-region-banner-title, .spd-boss-intro-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--gold-hi);
+}
+.spd-modal-head h3 { font-size: 21px; line-height: 1.15; }
+.spd-hint-line { font-size: var(--spd-fs-md); color: var(--bone-2); }
+
+/* ---------- buttons ----------
+ * rest: iron. hover: gold edge. pressed: sinks. chosen (aria-pressed / -accent): gilt ground. disabled: flat, dashed
+ * and worded. dangerous: blood edge, filled only under the pointer. Focus is always the same gold ring. */
+.spd-btn, .spd-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-3);
+  font-weight: 700;
+  color: var(--bone);
+  background: linear-gradient(180deg, var(--ob-3), var(--ob-2));
+  border: 1px solid var(--iron-2);
+  border-radius: var(--r-1);
+  box-shadow: var(--bevel);
+  cursor: pointer;
+  transition: border-color var(--t-state), background var(--t-state), transform var(--t-press);
+  touch-action: manipulation;
+}
+.spd-btn { padding: 6px 11px; min-height: 34px; font-size: var(--spd-fs-lg); line-height: 1.15; }
+.spd-chip-btn { padding: 3px 9px; min-height: 30px; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-btn-sm { min-height: 30px; padding: 3px 9px; font-size: var(--spd-fs-md); }
+.spd-btn-icon { justify-content: center; }
+@media (hover: hover) {
+  .spd-btn:hover:not(:disabled), .spd-chip-btn:hover:not(:disabled) { border-color: var(--gold); background: linear-gradient(180deg, #332f34, var(--ob-3)); color: var(--bone); }
+}
+.spd-btn:active:not(:disabled), .spd-chip-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6); }
+.spd-btn-accent, .spd-btn[aria-pressed='true'], .spd-btn.active, .spd-chip-btn.active, .spd-chip-btn[aria-pressed='true'] {
+  color: var(--gold-hi);
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #43351f, var(--gold-bg));
+}
+@media (hover: hover) { .spd-btn-accent:hover:not(:disabled) { border-color: var(--gold-hi); background: linear-gradient(180deg, #554328, #3d311e); color: #f7e6bd; } }
+.spd-btn-danger, .spd-btn-ghost-danger { color: var(--blood-hi); border-color: var(--blood); background: linear-gradient(180deg, #2c1a1a, #1f1314); }
+@media (hover: hover) { .spd-btn-danger:hover:not(:disabled), .spd-btn-ghost-danger:hover:not(:disabled) { color: #ffe3dc; border-color: #d9574a; background: linear-gradient(180deg, #6a221d, #451613); } }
+.spd-btn:disabled, .spd-chip-btn:disabled, .spd-btn[aria-disabled='true'] { color: var(--bone-3); background: var(--ob-1); border: 1px dashed var(--iron-2); box-shadow: none; cursor: not-allowed; opacity: 1; }
+.spd-btn:disabled .spd-ui-icon, .spd-btn[aria-disabled='true'] .spd-ui-icon { filter: grayscale(1) opacity(0.6); }
+
+.spd-root :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .spd-btn { min-height: 44px; }
+  .spd-chip-btn, .spd-btn-sm { min-height: 40px; }
+}
+
+/* ---------- keycaps ---------- */
+.spd-keycap, .spd-qs-key {
+  font: 700 11px/1 var(--font);
+  padding: 2px 4px;
+  min-width: 8px;
+  text-align: center;
+  color: var(--bone-2);
+  background: var(--ob-0);
+  border: 1px solid var(--iron);
+  border-radius: var(--r-1);
+}
+@media (pointer: coarse) { .spd-keycap, .spd-qs-key { display: none; } }
+
+/* ---------- tabs ---------- */
+.tw-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--iron-2); overflow-x: auto; scrollbar-width: none; }
+.tw-tabs::-webkit-scrollbar { display: none; }
+.tw-tab {
+  flex: 1 0 auto;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 38px; padding: 5px 10px;
+  font-size: var(--spd-fs-lg); font-weight: 700; color: var(--bone-3);
+  background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  cursor: pointer; white-space: nowrap; touch-action: manipulation;
+  transition: color var(--t-state), border-color var(--t-state);
+}
+.tw-tab:focus-visible { outline-offset: -3px; }
+@media (hover: hover) { .tw-tab:hover:not(:disabled) { color: var(--bone); } }
+.tw-tab.active { color: var(--gold-hi); border-bottom-color: var(--gold); background: linear-gradient(0deg, rgba(184, 149, 90, 0.14), transparent 70%); }
+.tw-tab-n { font-size: var(--spd-fs-sm); color: var(--bone-3); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .tw-tab { min-height: 44px; } }
+
+/* ---------- gauges: a row of cells, so a value reads at a glance and still prints exactly ---------- */
+.tw-gauge { --g: var(--bone-3); --g-lit: var(--bone-2); display: flex; align-items: center; gap: 5px; min-width: 0; font-variant-numeric: tabular-nums; }
+.tw-gauge-track {
+  position: relative; flex: 1 1 auto; min-width: 24px; height: 8px;
+  background: #050405; border: 1px solid #000; outline: 1px solid var(--iron);
+  overflow: hidden;
+}
+.tw-gauge-fill, .tw-gauge-ghost, .tw-gauge-over { position: absolute; inset: 0 auto 0 0; }
+.tw-gauge-fill { background: linear-gradient(180deg, var(--g-lit), var(--g) 55%); transition: width 150ms var(--ease); }
+/* what was just lost stays a moment, pale, then follows */
+.tw-gauge-ghost { background: rgba(236, 227, 210, 0.75); transition: width 420ms 180ms var(--ease); }
+.tw-gauge-over { top: auto; height: 3px; background: var(--frost-hi); }
+.tw-gauge-cells { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--cells, 10) - 1px), rgba(0, 0, 0, 0.72) calc(100% / var(--cells, 10) - 1px) calc(100% / var(--cells, 10))); }
+.tw-gauge-num { flex: 0 0 auto; font-size: var(--spd-fs-md); font-weight: 700; color: var(--bone); }
+.tw-hp { --g: #a52f27; --g-lit: #d4574a; }
+.tw-torch { --g: #c25e22; --g-lit: #f2994c; }
+.tw-torch.doused { --g: #57504f; --g-lit: #7d7472; }
+.tw-mind { --g: #55777d; --g-lit: #93b7bb; }
+.tw-xp { --g: #8b6d3d; --g-lit: #cda968; }
+.tw-gauge.warn .tw-gauge-num { color: var(--ember-hi); }
+.tw-gauge.crit .tw-gauge-num { color: var(--blood-hi); }
+.tw-gauge.crit .tw-gauge-track { outline-color: var(--blood); }
+
+/* a plain progress bar inside a window */
+.spd-bar { position: relative; height: 8px; background: #050405; border: 1px solid var(--iron); overflow: hidden; }
+.spd-bar-fill { height: 100%; transition: width 160ms var(--ease); }
+
+/* ---------- pips: charges you can count ---------- */
+.tw-pips { display: inline-flex; gap: 2px; }
+.tw-pip { width: 5px; height: 9px; border: 1px solid currentColor; opacity: 0.55; }
+.tw-pip.on { background: currentColor; opacity: 1; }
+
+/* ---------- forms ---------- */
+.spd-root input[type='text'], .spd-root input[type='search'], .spd-root input:not([type]), .spd-root select, .spd-root textarea {
+  color: var(--bone); background: var(--ob-0); border: 1px solid var(--iron-2); border-radius: var(--r-1);
+  min-height: 34px; padding: 4px 8px; font-size: var(--spd-fs-lg); box-sizing: border-box;
+}
+.spd-root ::placeholder { color: var(--bone-3); opacity: 1; }
+.spd-root input[type='checkbox'], .spd-root input[type='radio'] { accent-color: var(--gold); width: 18px; height: 18px; flex-shrink: 0; }
+.spd-root input[type='range'] { accent-color: var(--gold); }
+/* 16px stops iOS zooming the page into a field */
+@media (pointer: coarse) { .spd-root input[type='text'], .spd-root input[type='search'], .spd-root input:not([type]), .spd-root select, .spd-root textarea { min-height: 42px; font-size: 16px; } }
+
+/* ---------- scrolling panes ---------- */
+.spd-root * { scrollbar-width: thin; scrollbar-color: var(--iron-2) transparent; }
+
+/* ---------- motion ---------- */
+@keyframes tw-stamp { 0% { box-shadow: 0 0 0 0 rgba(230, 201, 138, 0.9); } 100% { box-shadow: 0 0 0 10px rgba(230, 201, 138, 0); } }
+.tw-stamp { animation: tw-stamp 380ms var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .spd-root *, .spd-root *::before, .spd-root *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; transition-delay: 0s !important; }
+}
+.spd-reduce-motion * { transition-delay: 0s !important; }

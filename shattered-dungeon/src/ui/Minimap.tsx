@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TileType, type DungeonFloor, type Hero } from '../core/types';
 import { knownRouteEstimate } from '../core/exploration';
+import { questKind } from '../core/quests';
+import { UiIcon } from './UiIcon';
 
 interface MinimapProps {
   floor: DungeonFloor;
@@ -48,6 +50,46 @@ function exploredView(floor: DungeonFloor) {
   return { x: ax, y: ay, w: bx - ax, h: by - ay };
 }
 
+/** Where the errand in hand (or its giver) is, only on ground already seen. Gold on the map, with a mark, not a hint. */
+export function questMarks(floor: DungeonFloor): { x: number; y: number; giver: boolean }[] {
+  const npc = floor.questNpc;
+  if (!npc || npc.rewardClaimed) return [];
+  const out = [{ x: npc.x, y: npc.y, giver: true }];
+  if (npc.accepted && !npc.completed) {
+    const kind = questKind(npc);
+    if (kind === 'rescue' && !npc.prisonerFreed && npc.prisonerX !== undefined && npc.prisonerY !== undefined) out.push({ x: npc.prisonerX, y: npc.prisonerY, giver: false });
+    if (kind === 'kindle') for (const s of floor.sconces ?? []) if (!s.lit && npc.kindleIds?.includes(s.id)) out.push({ x: s.fx, y: s.fy, giver: false });
+  }
+  return out.filter((m) => floor.tiles[m.y * floor.width + m.x]?.explored);
+}
+
+/** What is on the map right now, so the legend explains that and nothing else. */
+function legendRows(floor: DungeonFloor): [mark: string, color: string, label: string][] {
+  const seen = (x: number, y: number) => Boolean(floor.tiles[y * floor.width + x]?.explored);
+  const kinds = new Set(floor.tiles.filter((t) => t.explored).map((t) => t.type));
+  const foes = floor.enemies.filter((e) => e.hp > 0 && floor.tiles[e.y * floor.width + e.x]?.visible);
+  const shop = floor.merchant?.closed ? undefined : floor.merchant?.slots[0] ?? floor.shopItems[0];
+  const quests = questMarks(floor);
+  const rows: [boolean, string, string, string][] = [
+    [true, '●', '#ffffff', 'You'],
+    [kinds.has(TileType.StairsDown), '▼', '#7cc4e8', floor.perilousStairs && seen(floor.perilousStairs.x, floor.perilousStairs.y) ? 'Way down (red: perilous)' : 'Way down'],
+    [kinds.has(TileType.StairsUp), '▲', '#d8b56e', 'Way up'],
+    [quests.length > 0, '!', '#ffd873', 'Errand'],
+    [Boolean(shop && seen(shop.x, shop.y)), '$', '#8fc46b', 'Merchant'],
+    [floor.chests.some((c) => !c.opened && seen(c.x, c.y)), '■', '#d98a2b', 'Chest'],
+    [floor.groundItems.some((g) => g.item.category === 'key' && seen(g.x, g.y)), '◆', '#ffe27a', 'Key'],
+    [floor.groundItems.some((g) => g.item.category !== 'key' && seen(g.x, g.y)), '▪', '#ffe27a', 'Something dropped'],
+    [kinds.has(TileType.DoorClosed) || kinds.has(TileType.DoorLocked) || kinds.has(TileType.BossExitLocked), '□', '#f0a05a', 'Door not yet opened'],
+    [kinds.has(TileType.AlchemyPot), '●', '#5cc7d6', 'Alchemy pot'],
+    [Boolean(floor.landmark?.found), '◇', '#e7d9b8', 'Landmark'],
+    [foes.some((e) => !e.isBoss && !e.isElite), '●', '#e8584a', 'Foe'],
+    [foes.some((e) => e.isElite && !e.isBoss), '◆', '#e18cf0', 'Elite foe'],
+    [foes.some((e) => e.isBoss), '■', '#ff6a52', 'Guardian'],
+    [Boolean(floor.mapNotes?.length), '▪', '#fbbf24', 'Your reminder'],
+  ];
+  return rows.filter((r) => r[0]).map(([, a, b, c]) => [a, b, c]);
+}
+
 /** Hold a tile this long on the big map to open its route estimate and reminder instead of walking there. */
 export const LONG_PRESS_MS = 450;
 
@@ -69,7 +111,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
   // the expanded map fits the screen both ways (#2754: sized from the width only, a landscape phone pushed it, and
   // its close button, off the bottom)
   const renderSize = expanded
-    ? Math.max(160, Math.min(340, Math.round(window.innerWidth * 0.78), Math.round(window.innerHeight - 190)))
+    ? Math.max(160, Math.min(620, Math.round(window.innerWidth - 56), Math.round(window.innerHeight * (window.innerHeight < 500 ? 0.6 : 0.62))))
     : size;
 
   // Esc closes the expanded map before the game's own Esc (pause) sees it
@@ -105,7 +147,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     viewRef.current = { k, ox, oy };
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#090b0f';
+    ctx.fillStyle = '#0a090b';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(k, 0, 0, k, ox, oy);
 
@@ -122,6 +164,10 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       return false;
     };
 
+    // rooms are drawn a shade lighter than the passages between them
+    const room = new Uint8Array(floor.width * floor.height);
+    for (const r of floor.rooms) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) room[y * floor.width + x] = 1;
+
     const stairsDownPos: { x: number; y: number }[] = [];
     const stairsUpPos: { x: number; y: number }[] = [];
     const unexploredDoors: { x: number; y: number }[] = [];
@@ -135,10 +181,10 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
         switch (cell.type) {
           case TileType.Wall:
           case TileType.DoorSecret:
-            color = '#242930';
+            color = '#2b272c';
             break;
           case TileType.Water:
-            color = '#1e786c';
+            color = '#2d6670';
             break;
           case TileType.Lava:
             color = '#ea580c';
@@ -171,7 +217,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
             color = '#050608';
             break;
           case TileType.Barricade:
-            color = '#92400e';
+            color = '#7c5230';
             break;
           case TileType.Crystal:
           case TileType.PylonActive:
@@ -179,14 +225,14 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
             break;
           case TileType.HighGrass:
           case TileType.Grass:
-            color = '#3b7a44';
+            color = '#4d6640';
             break;
           case TileType.DoorClosed:
-            color = '#b45309';
+            color = '#a4682f';
             if (hasUnexploredNeighbor(x, y)) unexploredDoors.push({ x, y });
             break;
           case TileType.DoorOpen:
-            color = '#92400e';
+            color = '#7c5230';
             break;
           case TileType.SealedDoor:
             color = '#f59e0b';
@@ -197,22 +243,22 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
             unexploredDoors.push({ x, y });
             break;
           case TileType.StairsDown:
-            color = floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y ? '#dc2626' : '#0284c7';
+            color = floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y ? '#dc2626' : '#1f4a60';
             stairsDownPos.push({ x, y });
             break;
           case TileType.StairsUp:
-            color = '#a16207';
+            color = '#5c4a26';
             stairsUpPos.push({ x, y });
             break;
           case TileType.AlchemyPot:
-            color = '#0e7490';
+            color = '#235059';
             alchemyPos.push({ x, y });
             break;
           case TileType.TrapRevealed:
             color = '#f97316';
             break;
           default:
-            color = cell.visible ? '#78848c' : '#3d454d';
+            color = room[y * floor.width + x] ? (cell.visible ? '#9a9087' : '#575150') : cell.visible ? '#746b66' : '#403b3d';
         }
         ctx.fillStyle = color;
         ctx.fillRect(x * scale, y * scale, scale, scale);
@@ -371,13 +417,44 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       for (const dy of [-1.5, 0.5]) ctx.fillRect(cx - 2, cy + dy, 4, 1);
     }
 
-    // Visible enemies (Boss = neon green, Elite = magenta/gold, Normal = red)
+    // The errand: its giver, and what they asked for once it has been seen
+    for (const m of questMarks(floor)) {
+      const cx = (m.x + 0.5) * scale, cy = (m.y + 0.5) * scale;
+      ctx.fillStyle = '#ffd873';
+      ctx.strokeStyle = '#1b1408';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1b1408';
+      ctx.fillRect(cx - 0.8, cy - 2.6, 1.6, 3.2);
+      ctx.fillRect(cx - 0.8, cy + 1.3, 1.6, 1.4);
+    }
+
+    // Visible foes, told apart by shape as well as colour: dot, diamond (elite), framed square (guardian)
     for (const e of floor.enemies) {
-      if (e.hp <= 0) continue;
-      if (floor.tiles[e.y * floor.width + e.x]?.visible) {
-        ctx.fillStyle = e.isBoss ? '#39ff14' : e.isElite ? '#e879f9' : '#ef4444';
-        ctx.fillRect(e.x * scale, e.y * scale, scale, scale);
+      if (e.hp <= 0 || !floor.tiles[e.y * floor.width + e.x]?.visible) continue;
+      const cx = (e.x + 0.5) * scale, cy = (e.y + 0.5) * scale;
+      ctx.strokeStyle = '#14090a';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      if (e.isBoss) {
+        ctx.fillStyle = '#ff6a52';
+        ctx.rect(cx - 4, cy - 4, 8, 8);
+      } else if (e.isElite) {
+        ctx.fillStyle = '#e18cf0';
+        ctx.moveTo(cx, cy - 3.6);
+        ctx.lineTo(cx + 3.6, cy);
+        ctx.lineTo(cx, cy + 3.6);
+        ctx.lineTo(cx - 3.6, cy);
+        ctx.closePath();
+      } else {
+        ctx.fillStyle = '#e8584a';
+        ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
       }
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Teammates (in Co-op)
@@ -387,17 +464,19 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       ctx.fillRect(a.x * scale, a.y * scale, scale, scale);
     }
 
-    // Hero (bright white with dark outline)
+    // Reminders, then the hero on top of everything
     for (const note of floor.mapNotes ?? []) {
       if (!floor.tiles[note.y * floor.width + note.x]?.explored) continue;
       ctx.fillStyle = '#fbbf24';
       ctx.fillRect(note.x * scale + 1, note.y * scale + 1, scale - 2, scale - 2);
     }
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(hero.x * scale, hero.y * scale, scale, scale);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(hero.x * scale, hero.y * scale, scale, scale);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc((hero.x + 0.5) * scale, (hero.y + 0.5) * scale, 3.1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fill();
   }, [floor, hero.x, hero.y, allies, version, renderSize, expanded, mapZoom, flame]);
 
   /** Tap = walk there (on the big map too, #2773); long press on the big map = route estimate + reminder form. */
@@ -444,22 +523,12 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     mapTap(e.clientX, e.clientY, true);
   };
 
+  const tool = (label: string, icon: React.ReactNode, onClick: () => void, pressed?: boolean) => (
+    <button type="button" className="spd-mm-legend-btn" title={label} aria-label={label} aria-pressed={pressed} onClick={(ev) => { ev.stopPropagation(); onClick(); }}>{icon}</button>
+  );
   const tree = (
     <div
-      style={
-        expanded
-          ? {
-              position: 'fixed',
-              inset: 0,
-              zIndex: 60,
-              background: 'rgba(10, 10, 14, 0.78)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 16,
-            }
-          : { position: 'relative' }
-      }
+      className={expanded ? 'tw-map-full spd-tokens' : 'tw-map'}
       onClick={
         expanded
           ? (ev) => {
@@ -470,104 +539,12 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           : undefined
       }
     >
-      <div
-        style={
-          expanded
-            ? {
-                position: 'relative',
-                padding: 10,
-                borderRadius: 10,
-                background: 'rgba(20, 19, 22, 0.96)',
-                border: '1px solid rgba(114, 93, 68, 0.65)',
-                boxShadow: '0 16px 40px rgba(0, 0, 0, 0.7)',
-                maxWidth: '100%',
-                maxHeight: '100%',
-                overflowY: 'auto',
-              }
-            : { position: 'relative' }
-        }
-        onClick={expanded ? (ev) => ev.stopPropagation() : undefined}
-      >
-      <div className="spd-map-controls" style={{ display: 'flex', justifyContent: 'flex-end', gap: 3, marginBottom: 4 }}>
-        {expanded && (
-          <>
-            <button
-              type="button"
-              onClick={() => setMapZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
-              title="Zoom out map"
-              aria-label="Zoom out map"
-              className="spd-mm-legend-btn"
-              style={{
-                width: 24, height: 24, borderRadius: 4, border: '1px solid #725d44',
-                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 'var(--spd-fs-lg)', fontWeight: 800, cursor: 'pointer', padding: 0,
-              }}
-            >−</button>
-            <button
-              type="button"
-              onClick={() => setMapZoom((z) => Math.min(2.25, +(z + 0.25).toFixed(2)))}
-              title="Zoom in map"
-              aria-label="Zoom in map"
-              className="spd-mm-legend-btn"
-              style={{
-                width: 24, height: 24, borderRadius: 4, border: '1px solid #725d44',
-                background: 'rgba(20, 19, 22, 0.9)', color: '#e8dfd1', fontSize: 'var(--spd-fs-lg)', fontWeight: 800, cursor: 'pointer', padding: 0,
-              }}
-            >+</button>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={(ev) => {
-            ev.stopPropagation();
-            setExpanded((v) => !v);
-            setMapZoom(1);
-          }}
-          title={expanded ? 'Collapse map' : 'Expand full map'}
-          aria-label={expanded ? 'Collapse map' : 'Expand full map'}
-          className="spd-mm-legend-btn"
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 4,
-            border: '1px solid #725d44',
-            background: 'rgba(20, 19, 22, 0.88)',
-            color: '#e8dfd1',
-            fontSize: 'var(--spd-fs-md)',
-            fontWeight: 800,
-            cursor: 'pointer',
-            padding: 0,
-            lineHeight: '22px',
-          }}
-        >
-          {expanded ? '×' : '⤢'}
-        </button>
-        {!expanded && (
-          <button
-            type="button"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              setShowLegend((v) => !v);
-            }}
-            title="Toggle minimap legend"
-            aria-label="Minimap legend"
-            className="spd-mm-legend-btn"
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: 4,
-              border: '1px solid #725d44',
-              background: 'rgba(20, 19, 22, 0.88)',
-              color: '#e8dfd1',
-              fontSize: 'var(--spd-fs-md)',
-              fontWeight: 800,
-              cursor: 'pointer',
-              padding: 0,
-              lineHeight: '22px',
-            }}
-          >
-            ?
-          </button>
-        )}
+      <div className="tw-map-window" role={expanded ? 'dialog' : undefined} aria-label={expanded ? 'Map' : undefined} onClick={expanded ? (ev) => ev.stopPropagation() : undefined}>
+      <div className="spd-map-controls">
+        {expanded && tool('Zoom out map', '−', () => setMapZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2))))}
+        {expanded && tool('Zoom in map', '+', () => setMapZoom((z) => Math.min(2.25, +(z + 0.25).toFixed(2))))}
+        {!expanded && tool('Minimap legend', <UiIcon name="help" size={14} />, () => setShowLegend((v) => !v), showLegend)}
+        {tool(expanded ? 'Collapse map' : 'Expand full map', expanded ? <UiIcon name="close" size={16} /> : <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9 2h5v5M7 14H2V9M14 2 9.500 6.500M2 14l4.500-4.500" fill="none" stroke="currentColor" strokeWidth="2" /></svg>, () => { setExpanded((v) => !v); setMapZoom(1); })}
       </div>
       <canvas
         ref={canvasRef}
@@ -576,59 +553,30 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
         onPointerUp={handlePointerUp}
         onContextMenu={expanded ? (ev) => ev.preventDefault() : undefined}
         title={expanded ? 'Tap an explored tile to walk there; hold it to preview the route or add a reminder' : 'Click any explored tile on the minimap to auto-walk there'}
-        style={{
-          width: renderSize,
-          height: renderSize,
-          imageRendering: 'pixelated',
-          display: 'block',
-          borderRadius: 4,
-          cursor: onNavigate ? 'pointer' : 'default',
-        }}
+        style={{ width: renderSize, height: renderSize, cursor: onNavigate ? 'pointer' : 'default' }}
       />
       {expanded && destination?.depth === floor.depth && (() => {
         const estimate = knownRouteEstimate(floor, hero, destination.x, destination.y);
         return (
-          <div aria-live="polite" style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>
+          <div aria-live="polite" className="tw-map-note">
             {estimate ? `${estimate.hazardous ? 'Known hazards on route · ' : ''}Known route: about ${estimate.turns} turn${estimate.turns === 1 ? '' : 's'}` : 'No known route to that tile.'}
-            <button type="button" className="spd-btn spd-btn-accent" style={{ marginLeft: 8 }} onClick={() => { if (estimate && estimate.turns > 0 && onFollowRoute) onFollowRoute(estimate.path); else onNavigate?.(destination.x, destination.y); setExpanded(false); setDestination(null); }}>Walk</button>
-            {onMapNote && <form onSubmit={(event) => { event.preventDefault(); onMapNote(destination.x, destination.y, noteText); }} style={{ display: 'flex', gap: 4, marginTop: 5 }}>
-              <input aria-label="Map reminder" placeholder="Add a reminder" maxLength={60} value={noteText} onChange={(event) => setNoteText(event.target.value)} style={{ minWidth: 0, flex: 1 }} />
+            <button type="button" className="spd-btn spd-btn-accent" onClick={() => { if (estimate && estimate.turns > 0 && onFollowRoute) onFollowRoute(estimate.path); else onNavigate?.(destination.x, destination.y); setExpanded(false); setDestination(null); }}>Walk</button>
+            {onMapNote && <form onSubmit={(event) => { event.preventDefault(); onMapNote(destination.x, destination.y, noteText); }} className="tw-map-form">
+              <input aria-label="Map reminder" placeholder="Add a reminder" maxLength={60} value={noteText} onChange={(event) => setNoteText(event.target.value)} />
               <button type="submit" className="spd-btn">Save note</button>
               {floor.mapNotes?.some((n) => n.x === destination.x && n.y === destination.y) && <button type="button" className="spd-btn" onClick={() => { setNoteText(''); onMapNote(destination.x, destination.y, ''); }}>Remove</button>}
             </form>}
           </div>
         );
       })()}
-      {expanded && destination?.depth !== floor.depth && <div style={{ marginTop: 5, color: '#e8dfd1', fontSize: 'var(--spd-fs-md)' }}>Tap a tile to walk there. Hold it to preview the route{onMapNote ? ' or add a reminder' : ''}.</div>}
+      {expanded && destination?.depth !== floor.depth && <div className="tw-map-note">Tap a tile to walk there. Hold it to preview the route{onMapNote ? ' or add a reminder' : ''}.</div>}
       {(showLegend || expanded) && (
-        <div
-          style={{
-            marginTop: 5,
-            padding: '5px 6px',
-            background: 'rgba(16, 15, 18, 0.94)',
-            border: '1px solid #725d44',
-            borderRadius: 4,
-            fontSize: 'var(--spd-fs-md)',
-            color: '#e8dfd1',
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '2px 6px',
-            lineHeight: 1.35,
-          }}
-        >
-          <span><b style={{ color: '#38bdf8' }}>▼</b> Stairs Dn</span>
-          <span><b style={{ color: '#facc15' }}>▲</b> Stairs Up</span>
-          <span><b style={{ color: '#10b981' }}>$</b> Shop</span>
-          <span><b style={{ color: '#d97706' }}>■</b> Chest</span>
-          <span><b style={{ color: '#fde047' }}>◆</b> Key</span>
-          <span><b style={{ color: '#fb923c' }}>□</b> New Door</span>
-          <span><b style={{ color: '#ef4444' }}>■</b> Foe</span>
-          <span><b style={{ color: '#e879f9' }}>■</b> Elite</span>
-          <span><b style={{ color: '#fbbf24' }}>■</b> Reminder</span>
-          {mark && <span><b style={{ color: '#ffdf89' }}>▤</b> Inscription</span>}
-          {showValve && <span><b style={{ color: '#66fff0' }}>⊕</b> Valve</span>}
-          {showGate && <span><b style={{ color: '#66fff0' }}>{sluice.solved ? '□' : '◫'}</b> {sluice.solved ? 'Open vault' : 'Flooded vault'}</span>}
-        </div>
+        <ul className="tw-map-legend" aria-label="Map marks">
+          {legendRows(floor).map(([glyph, color, label]) => <li key={label}><b style={{ color }} aria-hidden="true">{glyph}</b> {label}</li>)}
+          {mark && <li><b style={{ color: '#ffdf89' }} aria-hidden="true">▤</b> Inscription</li>}
+          {showValve && <li><b style={{ color: '#66fff0' }} aria-hidden="true">⊕</b> Valve</li>}
+          {showGate && <li><b style={{ color: '#66fff0' }} aria-hidden="true">{sluice.solved ? '□' : '◫'}</b> {sluice.solved ? 'Open vault' : 'Flooded vault'}</li>}
+        </ul>
       )}
       </div>
     </div>

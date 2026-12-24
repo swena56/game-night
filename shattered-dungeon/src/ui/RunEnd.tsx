@@ -164,7 +164,7 @@ export const RunConclusion: React.FC<{ state: GameState; settlement: Settlement 
             {settlement!.newEnding && <li><span aria-hidden="true">{ending?.icon}</span> An ending you had not seen: <strong>{ending?.title}</strong></li>}
             {settlement!.opened.map((o) => <li key={`${o.kind}${o.name}`}><span aria-hidden="true">{o.icon}</span> {o.kind}: <strong>{o.name}</strong></li>)}
             {badges.map((b) => <li key={b.id}><span aria-hidden="true">{b.icon}</span> <strong>{b.name}</strong>. {b.desc}</li>)}
-            {settlement!.bests.length > 0 && <li><span aria-hidden="true">📈</span> Your best yet: {settlement!.bests.join(', ').toLowerCase()}</li>}
+            {settlement!.bests.length > 0 && <li>Your best yet: {settlement!.bests.join(', ').toLowerCase()}</li>}
           </ul>
         </div>
       )}

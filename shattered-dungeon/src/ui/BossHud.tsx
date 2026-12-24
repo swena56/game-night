@@ -28,13 +28,13 @@ export const BossHud: React.FC<{ boss: Enemy; floor: DungeonFloor; ascension: nu
     <div className="spd-boss-bar-wrap" data-testid="boss-hud">
       <div className="spd-boss-bar-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <UiIcon name="crown" size={14} /> {boss.name}{staged ? ` · STAGE ${STAGE_NUMERAL[stage]}` : stage >= 2 ? ' · PHASE II' : ''}
+          <UiIcon name="crown" size={14} /> {boss.name}{staged ? ` · Stage ${STAGE_NUMERAL[stage]}` : stage >= 2 ? ' · Phase II' : ''}
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          {ward ? <><UiIcon name="shield" size={13} /> WARDED</>
-            : pylon ? <><UiIcon name="shield" size={13} /> PYLON SHIELDED</>
-            : open > 0 ? <><UiIcon name="spark" size={13} /> OPEN (+25% DMG)</>
-            : boss.pumpedUp > 0 ? <><UiIcon name="warning" size={13} /> CHARGING SLAM</>
+          {ward ? <><UiIcon name="shield" size={13} /> Warded</>
+            : pylon ? <><UiIcon name="shield" size={13} /> Shielded by a pylon</>
+            : open > 0 ? <><UiIcon name="spark" size={13} /> Open, +25% damage</>
+            : boss.pumpedUp > 0 ? <><UiIcon name="warning" size={13} /> Charging a slam</>
             : `${boss.hp} / ${boss.maxHp}`}
         </span>
       </div>
@@ -47,7 +47,7 @@ export const BossHud: React.FC<{ boss: Enemy; floor: DungeonFloor; ascension: nu
         <div className={`spd-boss-move ${turns <= 1 ? 'now' : ''}`} data-testid="boss-move">
           <div className="spd-boss-move-head">
             <span>{wind.icon} {wind.name}</span>
-            <span>{turns <= 1 ? 'NEXT TURN' : `in ${turns} turns`}</span>
+            <span>{turns <= 1 ? 'Next turn' : `in ${turns} turns`}</span>
           </div>
           <div className="spd-boss-move-text">{wind.counter}</div>
           {left !== null && !ward && (

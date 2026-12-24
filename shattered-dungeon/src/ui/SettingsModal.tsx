@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { sanitizeGraphicsOverrides, type GraphicsOverrides } from '../render/graphicsQuality';
 import { defaultPrefs, hasCompletedFullExpedition, type UserPreferences } from '../save/storage';
 import { COLOR_VISION_MODES } from './colorVision';
-import { DEFAULT_HUD_LAYOUT, resolveMobileDpad, type HudLayoutPrefs } from './hudLayout';
+import { DEFAULT_HUD_LAYOUT, resolveMobileDpad, type HudLayoutPrefs, DOCK_ACTIONS, DOCK_LABEL } from './hudLayout';
 import { isReservedKey, KEY_ACTIONS, keyLabel, keysFor, normKey, type KeyAction, type KeyBindings } from './keymap';
 import { clearLocalAnalytics, readLocalAnalytics } from './playerAnalytics';
 import { ColorVisionPalettePreview } from './Section10Panels';
@@ -131,9 +131,9 @@ export const SettingsModal: React.FC<{
           <h3><UiIcon name="settings" size={20} /> Settings</h3>
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
-        <div className="spd-set-tabs" role="group" aria-label="Settings section">
+        <div className="tw-tabs spd-set-tabs" role="group" aria-label="Settings section">
           {TABS.map(([id, label]) => (
-            <button key={id} type="button" className={`spd-btn ${tab === id ? 'spd-btn-accent' : ''}`} aria-pressed={tab === id} data-testid={`settings-tab-${id}`} onClick={() => pickTab(id)}>
+            <button key={id} type="button" className={`tw-tab ${tab === id ? 'active' : ''}`} aria-pressed={tab === id} data-testid={`settings-tab-${id}`} onClick={() => pickTab(id)}>
               {label}
             </button>
           ))}
@@ -239,6 +239,24 @@ const DisplayTab: React.FC<PanelProps> = ({ prefs, onChange, set, hudLayout, onH
         <Choice label="Interface size" value={prefs.uiScale} options={[[90, '90%'], [100, '100%'], [115, '115%'], [130, '130%']] as const} onChange={(v) => set('uiScale', v)} />
         <Toggle label="Larger text" hint="Game log and item names" checked={prefs.largeText} onChange={(v) => set('largeText', v)} />
         <Toggle label="Compact action bar" checked={hudLayout.actionBarMode === 'compact'} onChange={(v) => onHudLayoutChange({ ...hudLayout, actionBarMode: v ? 'compact' : 'standard' })} />
+        <Toggle label="Corner map" hint="On small screens the map button opens it" checked={!hudLayout.mapHidden} onChange={(v) => onHudLayoutChange({ ...hudLayout, mapHidden: !v })} />
+        <div className="spd-set-row is-choice">
+          <span className="spd-set-label">
+            Action bar buttons
+            <small>Anything left out stays in the Menu</small>
+          </span>
+          <div className="spd-set-options" role="group" aria-label="Action bar buttons">
+            {DOCK_ACTIONS.map((id) => {
+              const on = !hudLayout.dockHidden.includes(id);
+              return (
+                <button key={id} type="button" className={`spd-btn ${on ? 'spd-btn-accent' : ''}`} aria-pressed={on} data-testid={`dock-${id}`} onClick={() => onHudLayoutChange({ ...hudLayout, dockHidden: on ? [...hudLayout.dockHidden, id] : hudLayout.dockHidden.filter((x) => x !== id) })}>
+                  {DOCK_LABEL[id]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <Choice label="Controls held sideways" hint="Which thumb gets the action bar on a phone turned on its side" value={hudLayout.dockSide} options={[['left', 'Left'], ['right', 'Right']]} onChange={(v) => onHudLayoutChange({ ...hudLayout, dockSide: v })} />
         <Toggle label="Collapse the game log" checked={hudLayout.logCollapsed} onChange={(v) => onHudLayoutChange({ ...hudLayout, logCollapsed: v })} />
         {hasCompletedFullExpedition() && (
           <Toggle label="Show total floors" hint="Floor 3/25 instead of Floor 3" checked={Boolean(prefs.showConventionalDepth)} onChange={(v) => set('showConventionalDepth', v)} />

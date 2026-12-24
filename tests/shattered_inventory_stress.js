@@ -28,10 +28,13 @@ const { passTitle } = require('./shattered_title');
     page.on('console', (m) => {
       if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) errors.push(m.text());
     });
-    await page.goto('http://localhost:5173/?seed=INVENTORY-STRESS');
+    await page.goto(`${process.env.SPD_URL || 'http://localhost:5173/'}?seed=INVENTORY-STRESS`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 60000 });
     await passTitle(page);
-    await page.getByText('No boon', { exact: true }).click();
+    await page.getByText('Skip introduction', { exact: true }).click();
+    await page.getByText('Descend without an offering', { exact: true }).click();
+    await page.evaluate(() => document.querySelector('.descent-skip')?.click());
+    await page.waitForSelector('.descent', { state: 'detached', timeout: 15000 });
     const spawned = await page.evaluate(async () => {
       const { ITEM_TEMPLATES } = await import('/src/core/content.ts');
       const engine = window.__spdDebug.engine();

@@ -102,6 +102,7 @@ if (!SIZES.length) { console.error(`unknown size: ${process.argv[3]}`); process.
       }
     });
     await page.waitForTimeout(300);
+    await page.addStyleTag({ content: '[data-testid="test-map-panel"] { display: none; }' }); // the dev panel floats over windows
     await page.locator('[data-spd-shop]').click();
     await fits('wares');
     await shot('wares');

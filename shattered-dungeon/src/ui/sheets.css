@@ -1,0 +1,112 @@
+/* The hero's papers: new run, character sheet, level up, journal, pause. Tokens and primitives come from theme.css. */
+
+/* ---------- a choice in a group: one tile, one look ---------- */
+.spd-item-tile {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; text-align: left; color: var(--bone); cursor: pointer; touch-action: manipulation;
+  background: linear-gradient(180deg, var(--ob-2), var(--ob-1)); border: 1px solid var(--iron); border-radius: var(--r-1); box-shadow: var(--bevel); transition: border-color var(--t-state), background var(--t-state);
+}
+@media (hover: hover) { .spd-item-tile:hover:not(:disabled) { border-color: var(--gold); } }
+.spd-item-tile.selected { border-color: var(--gold); background: linear-gradient(180deg, #3d311e, #211b14); }
+.spd-item-tile.selected strong { color: var(--gold-hi); }
+.spd-inspect-box { margin-top: 10px; padding: 10px 12px; background: var(--ob-1); border: 1px solid var(--iron); border-radius: var(--r-1); }
+
+/* ---------- character sheet ---------- */
+.tw-sheet { width: min(860px, 96%); }
+.tw-sheet h4, .tw-h { margin: 16px 0 6px; font-size: var(--spd-fs-xl); font-weight: 700; color: var(--gold-hi); }
+.tw-sheet h4 small { margin-left: 6px; font-size: var(--spd-fs-md); font-weight: 500; color: var(--bone-2); }
+.tw-statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 1px; margin: 0; background: var(--iron); border: 1px solid var(--iron); }
+.tw-statgrid > div { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 0 7px; padding: 7px 10px; background: var(--ob-1); }
+.tw-statgrid .spd-ui-icon { grid-row: 1 / 3; }
+.tw-statgrid dt { font-size: var(--spd-fs-sm); color: var(--bone-2); }
+.tw-statgrid dd { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tw-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.tw-two .spd-inspect-box { margin: 0; }
+.tw-two .spd-hint-line { margin: 3px 0 8px; }
+.tw-chosen { border-color: var(--gold); background: var(--gold-bg); }
+.tw-paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 8px; align-items: start; }
+.spd-path-card { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; background: var(--ob-1); border: 1px solid var(--iron); border-radius: var(--r-1); }
+.spd-path-keystones { border-top: 2px solid var(--gold); }
+.spd-path-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.spd-path-head strong { font-family: var(--font-display); font-size: 17px; color: var(--gold-hi); }
+.spd-path-node { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0 7px 10px; border-left: 2px solid var(--iron-2); }
+.spd-path-node.is-owned { border-left-color: var(--gold); }
+.spd-path-node.is-locked strong { color: var(--bone-3); }
+.spd-path-node .spd-btn { flex: 0 0 auto; }
+.spd-path-tier { display: inline-block; min-width: 14px; margin-right: 4px; color: var(--gold); font-weight: 700; }
+.spd-path-lock { display: flex; align-items: center; gap: 4px; color: var(--bone); }
+
+/* ---------- level up ---------- */
+.spd-levelup-modal { width: min(720px, 96%); border-color: var(--gold); }
+.spd-levelup-modal .spd-modal-head { margin-bottom: 8px; }
+.tw-gains { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 12px; font-size: var(--spd-fs-xl); font-weight: 700; color: var(--venom-hi); }
+.tw-gains span { display: inline-flex; align-items: center; gap: 5px; animation: tw-rise 220ms var(--ease) both; }
+.tw-gains span:nth-child(2) { animation-delay: 60ms; }
+.tw-gains span:nth-child(3) { animation-delay: 120ms; }
+.spd-levelup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.spd-levelup-card { display: flex; flex-direction: column; gap: 5px; padding: 12px; min-height: 92px; text-align: left; color: var(--bone); background: linear-gradient(180deg, var(--ob-3), var(--ob-1)); border: 1px solid var(--iron-2); border-top: 2px solid var(--gold); border-radius: var(--r-1); box-shadow: var(--bevel); cursor: pointer; touch-action: manipulation; }
+@media (hover: hover) { .spd-levelup-card:hover { border-color: var(--gold-hi); background: linear-gradient(180deg, #3d311e, #1a1614); } }
+.spd-levelup-card-head { display: flex; align-items: center; gap: 7px; }
+.spd-levelup-card-head strong { font-family: var(--font-display); font-size: 18px; line-height: 1.1; color: var(--gold-hi); }
+.spd-levelup-rank { margin-left: auto; font-size: var(--spd-fs-md); color: var(--bone-2); white-space: nowrap; }
+.spd-levelup-stat { font-size: var(--spd-fs-xl); font-weight: 700; }
+
+/* ---------- new run ---------- */
+.spd-hero-select { width: min(900px, 96%); }
+.spd-hs-step { margin: 14px 0 6px; font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--gold-hi); }
+.spd-hs-classes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.spd-hs-classes .spd-item-tile { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 10px; align-content: center; min-height: 68px; }
+.spd-hs-classes .spd-item-tile > .spd-ui-icon { grid-row: 1 / 3; align-self: center; }
+.spd-hs-classes strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; font-size: var(--spd-fs-2xl); line-height: 1.15; }
+.spd-hs-classes strong small { font-size: var(--spd-fs-sm); color: var(--gold-hi); }
+.spd-hs-run { display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; }
+.spd-hs-run .spd-inspect-box { margin-top: 0; display: flex; flex-direction: column; gap: 7px; }
+.spd-hs-seg { display: flex; flex-wrap: wrap; gap: 5px; }
+.spd-hs-seg .spd-btn { flex: 0 1 auto; justify-content: center; }
+.spd-hs-more { margin-top: 12px; }
+.spd-hs-more > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 8px 0; min-height: 28px; cursor: pointer; font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--gold-hi); }
+.spd-hs-more > summary .spd-hint-line { font-family: var(--font); font-weight: 500; }
+.spd-hs-challenges { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px; margin-top: 6px; }
+.tw-option { display: flex; align-items: flex-start; gap: 9px; padding: 6px 0; font-size: var(--spd-fs-lg); line-height: 1.3; cursor: pointer; }
+.tw-option.is-off { color: var(--bone-3); cursor: not-allowed; }
+.tw-option .spd-hint-line { display: block; }
+.tw-option > .spd-ui-icon { flex: 0 0 auto; margin-top: 1px; }
+.spd-hs-trials { margin-top: 4px; }
+.spd-hs-trials summary, .spd-run-route summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--bone-2); font-weight: 700; }
+.spd-hs-footer { position: sticky; bottom: calc(-1 * var(--spd-mp, 14px)); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 14px calc(-1 * var(--spd-mpx, var(--spd-mp, 14px))) calc(-1 * var(--spd-mp, 14px)); padding: 10px 16px; background: #1a171b; border-top: 1px solid var(--iron-2); }
+.spd-hs-summary { flex: 1 1 200px; min-width: 0; font-size: var(--spd-fs-xl); }
+.spd-hs-actions { display: flex; gap: 6px; }
+.spd-hs-actions .spd-btn { min-height: 44px; padding-inline: 14px; justify-content: center; }
+
+/* ---------- journal ---------- */
+.spd-journal-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 4px; margin-bottom: 10px; }
+.spd-journal-tabs .tw-tab { flex-direction: column; justify-content: center; gap: 0; padding: 4px 0; min-height: 44px; font-size: var(--spd-fs-md); }
+.spd-journal-tabs [aria-hidden] { display: none; }
+
+@container spd (max-width: 599px) {
+  .spd-hs-classes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spd-hs-classes .spd-item-tile { grid-template-columns: 26px minmax(0, 1fr); gap: 0 8px; min-height: 52px; padding: 6px 8px; }
+  .spd-hs-classes strong { font-size: var(--spd-fs-xl); }
+  /* the chosen hero says what they are; the rest keep to a name */
+  .spd-hs-classes .spd-item-tile:not(.selected) .spd-hint-line { display: none; }
+  .spd-hs-classes .spd-item-tile.selected { grid-column: 1 / -1; order: -1; }
+  .spd-hs-run { grid-template-columns: 1fr; }
+  .spd-hs-actions { flex: 1 1 100%; }
+  .spd-hs-actions .spd-btn-accent { flex: 1; }
+  .tw-statgrid { grid-template-columns: repeat(3, 1fr); }
+  .tw-statgrid > div { padding: 6px 7px; gap: 0 6px; }
+}
+
+/* ---------- the Hearth ---------- */
+.tw-hearth { margin-top: 12px; padding: 10px 12px; background: var(--ob-1); border: 1px solid var(--iron); border-radius: var(--r-1); }
+.tw-hearth-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.tw-hearth-head h4 { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.tw-hearth-head b { color: var(--ember-hi); font-variant-numeric: tabular-nums; }
+.tw-hearth-head .spd-btn { margin-left: auto; }
+.tw-hearth-kit { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.tw-unlocks { list-style: none; margin: 6px 0 0; padding: 0; }
+.tw-unlocks li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--iron); }
+.tw-unlocks strong, .tw-unlocks small { display: block; }
+.tw-unlocks small { font-size: var(--spd-fs-md); color: var(--bone-2); }
+.tw-unlocks .spd-btn { flex: none; min-width: 112px; justify-content: center; }
+.tw-unlocks em { flex: none; display: inline-flex; align-items: center; gap: 4px; font-style: normal; color: var(--venom-hi); }
+.tw-met { font-size: var(--spd-fs-md); font-weight: 400; color: var(--gold-hi); }

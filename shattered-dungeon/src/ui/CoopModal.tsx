@@ -1,14 +1,14 @@
 import { runLengthLabel } from '../save/storage';
 import { UiIcon } from './UiIcon';
 import { hearthPools } from './hearthUi';
-import React, { useEffect, useState } from 'react';
-import type { HeroClass, Item } from '../core/types';
+import React,{ useEffect,useState } from 'react';
+import type { HeroClass,Item } from '../core/types';
 import { HERO_CLASS_DEFS } from '../core/content';
 import { ItemIcon } from './ItemIcon';
-import type { CoopHero, CoopRoomSettings, LobbyState, LootMode, PublicRoomSummary } from '../core/coopTypes';
+import type { CoopHero,LobbyState,LootMode,PublicRoomSummary } from '../core/coopTypes';
 import type { CoopClient } from '../net/coopClient';
-import { MODE_META, modeOf, normalizeComp, TEAM_COLORS, TEAM_NAMES } from '../core/competitive';
-import type { CompSettings, GameMode } from '../core/coopTypes';
+import { MODE_META,modeOf,normalizeComp,TEAM_COLORS,TEAM_NAMES } from '../core/competitive';
+import type { CompSettings,GameMode } from '../core/coopTypes';
 
 const COMP_LABELS: Record<keyof CompSettings, string> = {
   layout: 'Sides',
@@ -138,12 +138,12 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="gather" size={20} /> Online Co-op Multiplayer (1–4 Players)</h3>
-          <button className="spd-btn" onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
 
         <div className="spd-inspect-box" style={{ marginTop: 0, marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 'var(--spd-fs-md)', color: connected ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+            <span style={{ fontSize: 'var(--spd-fs-md)', color: connected ? 'var(--venom-hi)' : 'var(--blood-hi)', fontWeight: 700 }}>
               {connected ? '● Connected' : '○ Disconnected'}
             </span>
             <input
@@ -158,7 +158,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
         </div>
 
         {error && (
-          <div style={{ color: '#f87171', fontSize: 'var(--spd-fs-md)', marginBottom: 8, fontWeight: 700 }}>{error}</div>
+          <div style={{ color: 'var(--blood-hi)', fontSize: 'var(--spd-fs-md)', marginBottom: 8, fontWeight: 700 }}>{error}</div>
         )}
 
         {!lobby ? (
@@ -176,13 +176,13 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
 
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
               <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(5, true)}>
-                🌿 Create Cisterns Co-op (5F)
+                Create Cisterns Co-op (5F)
               </button>
               <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(25, true)}>
-                ⚔️ Create Full Campaign (25F)
+                Create Full Campaign (25F)
               </button>
               <button className="spd-btn" disabled={!connected} onClick={() => handleCreate(25, false)}>
-                🔒 Private Room
+                Private Room
               </button>
             </div>
 
@@ -199,13 +199,13 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                 Join Party
               </button>
               <button className="spd-btn" disabled={!connected || !joinCode} onClick={() => handleJoin(joinCode, true)}>
-                👁️ Spectate
+                Spectate
               </button>
             </div>
 
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>🌐 Public Rooms</strong>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Public Rooms</strong>
                 <button className="spd-btn" onClick={() => client.listRooms().then(setPublicRooms)}>↻ Refresh</button>
               </div>
               {publicRooms.length === 0 ? (
@@ -218,7 +218,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                         <strong>{r.roomName}</strong> <span className="spd-hint-line">[{r.roomCode}] · {r.playerCount}/{r.maxPlayers} · {runLengthLabel(r.maxDepth)} · {r.phase}</span>
                       </div>
                       <button className="spd-btn spd-btn-accent" onClick={() => handleJoin(r.roomCode, r.phase !== 'lobby')}>
-                        {r.phase === 'lobby' ? 'Join' : '👁️ Spectate'}
+                        {r.phase === 'lobby' ? 'Join' : 'Spectate'}
                       </button>
                     </div>
                   ))}
@@ -245,7 +245,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                     }
                   }}
                 >
-                  🔗 Copy Room Code
+                  Copy Room Code
                 </button>
                 <span className="spd-hint-line">Phase: {lobby.phase}</span>
               </div>
@@ -340,7 +340,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                     checked={Boolean(lobby.settings.bossRush)}
                     onChange={(e) => client.updateSettings({ bossRush: e.target.checked, maxDepth: 25 })}
                   />
-                  ⚔️ Boss Rush (5 bosses, draft between)
+                  Boss Rush (5 bosses, draft between)
                 </label>
               </div>
             )}
@@ -351,7 +351,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                 <div key={p.playerId} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>
                     <span className="spd-dot" style={{ background: p.color, display: 'inline-block', width: 9, height: 9, borderRadius: '50%', marginRight: 6 }} />
-                    <b>{p.name}</b> {p.isHost ? '👑' : ''} {p.spectator ? '(Spectator)' : `· ${HERO_CLASS_DEFS[p.heroClass].icon} ${HERO_CLASS_DEFS[p.heroClass].name}`}
+                    <b>{p.name}</b> {p.isHost ? <UiIcon name="crown" size={13} /> : null} {p.spectator ? '(Spectator)' : `· ${HERO_CLASS_DEFS[p.heroClass].icon} ${HERO_CLASS_DEFS[p.heroClass].name}`}
                     {!p.spectator && modeOf(lobby.settings) !== 'coop' && normalizeComp(modeOf(lobby.settings), lobby.settings.comp).layout === 'teams' && (
                       <select
                         className="spd-btn"
@@ -370,15 +370,15 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                       </select>
                     )}
                   </span>
-                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: p.ready ? '#4ade80' : '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {p.isBot ? '🤖 AI Ready' : !p.connected ? 'Offline' : p.spectator ? '👁️ Watching' : p.ready ? '✅ Ready' : 'Waiting…'}
+                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: p.ready ? 'var(--venom-hi)' : '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {p.isBot ? 'AI Ready' : !p.connected ? 'Offline' : p.spectator ? 'Watching' : p.ready ? 'Ready' : 'Waiting…'}
                     {isHost && lobby.phase === 'lobby' && p.isBot && (
                       <button
                         className="spd-btn"
                         style={{ padding: '1px 6px', fontSize: 'var(--spd-fs-xs)' }}
                         onClick={() => client.removeBot(p.playerId)}
                       >
-                        ✕
+                        <UiIcon name="close" size={14} />
                       </button>
                     )}
                   </span>
@@ -390,14 +390,14 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
               {me && !me.spectator && lobby.phase === 'lobby' && (
                 <button className="spd-btn" onClick={() => client.setReady(!me.ready)}>
-                  {me.ready ? 'Cancel Ready' : '✅ Ready Up'}
+                  {me.ready ? 'Cancel Ready' : 'Ready Up'}
                 </button>
               )}
               {isHost && lobby.phase === 'lobby' && (
                 <>
                   {lobby.players.filter((p) => !p.spectator).length < lobby.settings.maxPlayers && (
                     <button className="spd-btn" onClick={() => client.addBot()}>
-                      🤖 Add Bot
+                      Add Bot
                     </button>
                   )}
                   <button
@@ -408,7 +408,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                       else onClose();
                     }}
                   >
-                    {modeOf(lobby.settings) === 'coop' ? '⚔️ Start Co-op Dungeon' : `${MODE_META[modeOf(lobby.settings)].icon} Start ${MODE_META[modeOf(lobby.settings)].name}`}
+                    {modeOf(lobby.settings) === 'coop' ? 'Start Co-op Dungeon' : `${MODE_META[modeOf(lobby.settings)].icon} Start ${MODE_META[modeOf(lobby.settings)].name}`}
                   </button>
                   {lobby.hasSavedCampaign && (
                     <button
@@ -419,7 +419,7 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
                         else onClose();
                       }}
                     >
-                      💾 Resume Saved Campaign
+                      Resume Saved Campaign
                     </button>
                   )}
                 </>
@@ -459,7 +459,7 @@ export const TradeModal: React.FC<{
       <div className="spd-modal" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
           <h3><UiIcon name="trade" size={20} /> Trade with Nearby Teammates</h3>
-          <button className="spd-btn" disabled={busy} onClick={onClose}>✕ Close</button>
+          <button className="spd-btn" disabled={busy} onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         {allies.length === 0 ? (
           <p className="spd-hint-line">Move within 2 tiles of a teammate to trade items.</p>
@@ -533,11 +533,11 @@ export const TradeModal: React.FC<{
                       setError('');
                     }}
                   >
-                    <div className="spd-card-visual" style={{ '--item-col': getDisplayColor(it) } as React.CSSProperties}>
+                    <span className="tw-slot">
                       <ItemIcon item={it} displayColor={getDisplayColor(it)} size={32} />
                       {it.quantity > 1 && <span className="spd-badge-tr spd-badge-qty">×{it.quantity}</span>}
-                    </div>
-                    <div className="spd-card-name">{getDisplayName(it)}</div>
+                    </span>
+                    <strong>{getDisplayName(it)}</strong>
                     <span className="spd-hint-line" style={{ fontSize: 'var(--spd-fs-xs)' }}>Give → {allies.find((a) => a.id === targetId)?.playerName}</span>
                   </button>
                 ))}

@@ -1,18 +1,98 @@
-.sanctuary { position:absolute; inset:0; z-index:35; overflow:auto; display:grid; place-items:center; color:#e9ddc4; background:#090d0e; font-family:Georgia,serif; }
-.sanctuary-architecture { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:radial-gradient(ellipse at 50% 72%,#77502b88,transparent 36%), radial-gradient(ellipse at 50% 30%,#303932,#101716 55%,#070909); }
-.sanctuary-architecture:before { content:""; position:absolute; inset:0; background:repeating-linear-gradient(0deg,transparent 0 67px,#080d0b80 68px 71px),repeating-linear-gradient(90deg,transparent 0 150px,#090d0b66 151px 154px); opacity:.48; }
-.sanctuary-arch { position:absolute; left:50%; bottom:10%; width:min(52vw,450px); height:85%; transform:translateX(-50%); border:18px solid #141b18; border-bottom:0; border-radius:48% 48% 0 0; box-shadow:0 0 0 3px #53513b,0 0 70px #000 inset; background:linear-gradient(#080d0c,#17201c 72%,#100e0b); }
-.sanctuary-gate { position:absolute; left:50%; bottom:10%; width:min(37vw,300px); height:57%; transform:translateX(-50%); border-radius:48% 48% 0 0; background:repeating-linear-gradient(90deg,#080b0a 0 5px,transparent 5px 38px),linear-gradient(#090d0c,#1d241c); opacity:.8; }
-.sanctuary-altar { position:absolute; left:50%; bottom:4%; width:min(62vw,510px); height:13%; transform:translateX(-50%); background:linear-gradient(#514637,#25251e 14%,#171a15); clip-path:polygon(10% 0,90% 0,100% 100%,0 100%); border-top:3px solid #85704c; }
-.sanctuary-candle { position:absolute; bottom:17%; width:8px; height:29px; background:#b8a47a; box-shadow:0 0 35px 12px #e8963d55; }.sanctuary-candle.left { left:25%; }.sanctuary-candle.right { right:25%; }.sanctuary-candle:before { content:""; position:absolute; bottom:100%; left:0; width:8px; height:16px; border-radius:80% 10% 70% 30%; background:#ffce72; box-shadow:0 0 18px 5px #ff9c3d; animation:flame 2s ease-in-out infinite alternate; }
-.sanctuary-dust { position:absolute; inset:0; background-image:radial-gradient(#f2cf8a99 1px,transparent 2px),radial-gradient(#f2cf8a66 1px,transparent 2px); background-size:113px 97px,173px 139px; animation:dust 18s linear infinite; opacity:.35; }
-.sanctuary-content { position:relative; text-align:center; width:min(900px,94%); padding:32px 0; text-shadow:0 2px 8px #000; }.sanctuary-kicker,.descent-title span { color:#c9a66f; font:600 11px sans-serif; letter-spacing:.3em; }.sanctuary h2 { margin:12px 0; font-size:clamp(30px,5vw,54px); font-weight:normal; letter-spacing:.04em; }.sanctuary-narration { max-width:510px; margin:0 auto 20px; color:#d4c8b3; line-height:1.6; font-size:15px; }.sanctuary-inscription { color:#b69b70; font-style:italic; font-size:14px; margin:28px 0; }.sanctuary-primary,.sanctuary-link { cursor:pointer; font:inherit; }.sanctuary-primary { display:block; margin:20px auto 12px; color:#f6e8c9; background:#53402a; border:1px solid #b69a68; padding:12px 25px; }.sanctuary-link { border:0; background:none; color:#c9b994; padding:10px; text-decoration:underline; text-underline-offset:4px; }.sanctuary button:focus-visible,.descent button:focus-visible { outline:2px solid #f9d48b; outline-offset:3px; }
-.sanctuary-offerings { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:20px auto 12px; max-width:780px; }.sanctuary-offering { cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:10px; padding:17px 14px; min-height:210px; color:#e6dcc8; font:14px Georgia,serif; line-height:1.4; border:1px solid #786345; background:linear-gradient(145deg,#302c23ef,#151a17f5); box-shadow:0 8px 24px #0009,inset 0 0 25px #0007; }.sanctuary-offering:hover,.sanctuary-offering:focus-visible { border-color:#e4be79; background:linear-gradient(145deg,#4a3b28,#1e241d); }.sanctuary-offering strong { font-size:17px; color:#f5e3bd; }.sanctuary-offering > span:not(.sanctuary-item-art) { color:#c8bca6; }.sanctuary-offering small { margin-top:auto; color:#c8a36c; text-transform:uppercase; letter-spacing:.13em; }.sanctuary-item-art { display:grid; place-items:center; width:68px; height:68px; border:1px solid #786345; border-radius:50%; background:radial-gradient(#7a573866,#151815); }
-.descent { position:absolute; inset:0; z-index:36; overflow:hidden; display:grid; place-items:center; color:#f4e3c0; background:radial-gradient(ellipse at center,#54432d,#111714 55%,#050706); animation:descent-fade 2.6s forwards; }.descent-gate { position:absolute; top:0; bottom:0; width:51%; background:repeating-linear-gradient(90deg,#101310 0 15%,#34372c 16%,#111510 19%); box-shadow:inset 0 0 60px #000; }.descent-gate-left { left:0; animation:gate-left 2.4s forwards; }.descent-gate-right { right:0; animation:gate-right 2.4s forwards; }.descent-title { position:relative; display:grid; text-align:center; gap:12px; animation:title-reveal 2.6s both; text-shadow:0 3px 12px #000; }.descent-title strong { font:normal clamp(30px,5vw,54px) Georgia,serif; }.descent-title em { color:#c7b391; }.descent-skip { position:absolute; bottom:20px; right:20px; color:#ead7b1; border:1px solid #8c7857; padding:8px 15px; background:#111b; cursor:pointer; }
-@keyframes flame { to { transform:scale(.8,1.15) rotate(8deg); opacity:.75; } } @keyframes dust { to { background-position:35px -97px,-25px -139px; } } @keyframes gate-left { to { transform:translateX(-100%); } } @keyframes gate-right { to { transform:translateX(100%); } } @keyframes title-reveal { 0% { opacity:0; transform:scale(.9); } 35%,75% { opacity:1; } 100% { opacity:0; transform:scale(1.06); } } @keyframes descent-fade { 0%,80% { opacity:1; } 100% { opacity:0; } }
-@media(max-width:600px) { .sanctuary-content { padding:16px 0; }.sanctuary-offerings { gap:6px; }.sanctuary-offering { padding:10px 5px; min-height:180px; font-size:12px; }.sanctuary-offering strong { font-size:14px; }.sanctuary-item-art { width:55px; height:55px; }.sanctuary-narration { font-size:14px; }.sanctuary h2 { margin:6px 0; } }
-@media(prefers-reduced-motion:reduce) { .sanctuary-dust,.sanctuary-candle:before { animation:none; }.descent-gate { display:none; }.descent,.descent-title { animation:none; } }
+/* The way in: the arch at the head of the stair, the altar, the gate that opens on each descent (Title.tsx, Sanctuary.tsx).
+ * One light source: the pair of candles. Everything else is stone. */
+.sanctuary {
+  position: absolute; inset: 0; z-index: 35; overflow: auto; display: grid; place-items: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box;
+  color: var(--bone); background: #070608;
+}
+.sanctuary-architecture { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: radial-gradient(ellipse at 50% 88%, #6b3a1c88, transparent 42%), radial-gradient(ellipse at 50% 26%, #2b272c, #131115 55%, #060507); }
+/* coursed masonry */
+.sanctuary-architecture::before {
+  content: ''; position: absolute; inset: 0; opacity: 0.5;
+  background: repeating-linear-gradient(0deg, transparent 0 62px, #050406 63px 66px), repeating-linear-gradient(90deg, transparent 0 142px, #050406 143px 146px);
+}
+.sanctuary-arch {
+  position: absolute; left: 50%; bottom: 9%; width: min(56vw, 480px); height: 86%; transform: translateX(-50%); box-sizing: border-box;
+  border: 20px solid #1c191d; border-bottom: 0; border-radius: 50% 50% 0 0 / 34% 34% 0 0;
+  background: linear-gradient(#050406, #120e0d 70%, #2a1a10); box-shadow: 0 0 0 2px #4a4038, inset 0 0 80px #000, inset 0 0 0 2px #000;
+}
+.sanctuary-gate {
+  position: absolute; left: 50%; bottom: 9%; width: min(40vw, 330px); height: 60%; transform: translateX(-50%); border-radius: 50% 50% 0 0 / 30% 30% 0 0; opacity: 0.75;
+  background: repeating-linear-gradient(90deg, #0a090b 0 6px, transparent 6px 40px), repeating-linear-gradient(0deg, transparent 0 86px, #0a090b 86px 92px);
+}
+.sanctuary-altar { position: absolute; left: 50%; bottom: 3%; width: min(66vw, 540px); height: 12%; transform: translateX(-50%); background: linear-gradient(#4a3a2b, #231d1c 14%, #121013); clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%); }
+.sanctuary-candle { position: absolute; bottom: 15%; width: 9px; height: 34px; background: linear-gradient(#e0cfa8, #8d7a57); box-shadow: 0 0 60px 26px #de743126; }
+.sanctuary-candle.left { left: max(8%, calc(50% - 300px)); }
+.sanctuary-candle.right { right: max(8%, calc(50% - 300px)); }
+.sanctuary-candle::before { content: ''; position: absolute; left: 0; bottom: 100%; width: 9px; height: 19px; border-radius: 80% 10% 70% 30%; background: #ffd58a; box-shadow: 0 0 20px 6px #ee8a3a; animation: flame 2s ease-in-out infinite alternate; }
+.sanctuary-dust { position: absolute; inset: 0; opacity: 0.3; background-image: radial-gradient(#f2cf8a99 1px, transparent 2px), radial-gradient(#f2cf8a66 1px, transparent 2px); background-size: 113px 97px, 173px 139px; animation: dust 18s linear infinite; }
 
-.sanctuary-relics { position:absolute; bottom:10%; left:12%; width:50px; height:75px; border:3px solid #6a6652; border-radius:45% 45% 30% 30%; transform:rotate(-17deg); opacity:.48; box-shadow:inset 0 0 0 5px #171c17; }.sanctuary-relics:after { content:""; position:absolute; width:5px; height:115px; left:70px; bottom:-4px; background:#6a6652; transform:rotate(32deg); box-shadow:0 -8px 0 3px #393e31; }
+.sanctuary-content { position: relative; width: min(900px, 94%); padding: 24px 0; text-align: center; text-shadow: 0 2px 8px #000; }
+.sanctuary h1, .sanctuary h2, .descent-title strong { margin: 0; font-family: var(--font-display); font-weight: 700; color: var(--gold-hi); line-height: 1.05; }
+.sanctuary h2 { font-size: clamp(30px, 6vw, 52px); }
+.sanctuary-narration { max-width: 46ch; margin: 10px auto 20px; font-size: 17px; line-height: 1.5; color: var(--bone); }
+.sanctuary-inscription { margin: 24px 0; font-family: var(--font-display); font-size: 17px; color: var(--gold); }
+.sanctuary-primary, .sanctuary-link, .descent-skip { cursor: pointer; font-family: inherit; touch-action: manipulation; }
+.sanctuary-primary { display: block; margin: 0 auto 6px; min-height: 50px; padding: 10px 30px; font-size: 18px; font-weight: 700; color: #f7e6bd; background: linear-gradient(180deg, #554328, #33291a); border: 1px solid var(--gold); border-radius: var(--r-1); box-shadow: var(--bevel), 0 4px 18px #000; }
+.sanctuary-link { min-height: 44px; padding: 8px 12px; font-size: 15px; color: var(--bone-2); background: none; border: 0; text-decoration: underline; text-underline-offset: 4px; }
+@media (hover: hover) { .sanctuary-primary:hover { border-color: var(--gold-hi); } .sanctuary-link:hover { color: var(--bone); } }
+
+.sanctuary-offerings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; max-width: 780px; margin: 18px auto 10px; }
+.sanctuary-offering {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 200px; padding: 16px 14px; cursor: pointer; font-family: inherit; font-size: 15px; line-height: 1.35; color: var(--bone);
+  background: linear-gradient(180deg, #211d20f2, #111013f7); border: 1px solid var(--iron-2); border-radius: var(--r-1); box-shadow: var(--bevel), 0 8px 24px #000a; touch-action: manipulation; transition: border-color var(--t-state), background var(--t-state);
+}
+@media (hover: hover) { .sanctuary-offering:hover { border-color: var(--gold); background: linear-gradient(180deg, #352a1cf2, #171316f7); } }
+.sanctuary-offering strong { font-family: var(--font-display); font-size: 19px; line-height: 1.1; color: var(--gold-hi); }
+.sanctuary-offering > span:not(.sanctuary-item-art) { color: var(--bone-2); }
+.sanctuary-offering small { margin-top: auto; font-size: 14px; font-weight: 700; color: var(--gold-hi); }
+.sanctuary-item-art { display: grid; place-items: center; width: 68px; height: 68px; background: radial-gradient(#5a3d2466, #0d0c0e); border: 1px solid var(--iron-2); border-radius: var(--r-1); }
+
+.descent { position: absolute; inset: 0; z-index: 36; overflow: hidden; display: grid; place-items: center; color: var(--bone); background: radial-gradient(ellipse at center, #3d2718, #110e10 55%, #050406); animation: descent-fade 2.6s forwards; }
+.descent-gate { position: absolute; top: 0; bottom: 0; width: 51%; background: repeating-linear-gradient(90deg, #0e0c0f 0 15%, #2b272c 16%, #100e11 19%); box-shadow: inset 0 0 60px #000; }
+.descent-gate-left { left: 0; animation: gate-left 2.4s forwards; }
+.descent-gate-right { right: 0; animation: gate-right 2.4s forwards; }
+.descent-title { position: relative; display: grid; gap: 8px; text-align: center; text-shadow: 0 3px 12px #000; animation: title-reveal 2.6s both; }
+.descent-title span { font-size: 16px; font-weight: 700; color: var(--bone-2); }
+.descent-title strong { font-size: clamp(32px, 6vw, 58px); }
+.descent-title em { font-style: normal; font-size: 16px; color: var(--bone-2); }
+.descent-skip { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); min-height: 44px; padding: 8px 18px; font-size: 15px; font-weight: 700; color: var(--bone); background: #0c0b0dd6; border: 1px solid var(--iron-2); border-radius: var(--r-1); }
+
+@keyframes flame { to { transform: scale(0.8, 1.15) rotate(8deg); opacity: 0.8; } }
+@keyframes dust { to { background-position: 35px -97px, -25px -139px; } }
+@keyframes gate-left { to { transform: translateX(-100%); } }
+@keyframes gate-right { to { transform: translateX(100%); } }
+@keyframes title-reveal { 0% { opacity: 0; transform: scale(0.96); } 35%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes descent-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* phones upright: an offering is a row, so its words get the width */
+@media (max-width: 600px) {
+  .sanctuary-content { padding: 14px 0; }
+  .sanctuary-arch { width: 86vw; }
+  .sanctuary-gate { width: 64vw; }
+  .sanctuary-narration { font-size: 16px; margin-bottom: 14px; }
+  .sanctuary-offerings { grid-template-columns: 1fr; gap: 8px; margin: 12px auto 6px; }
+  .sanctuary-offering { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 1px 12px; min-height: 84px; padding: 10px 12px; text-align: left; align-content: center; }
+  .sanctuary-item-art { grid-row: 1 / 4; width: 58px; height: 58px; }
+  .sanctuary-offering small { margin: 2px 0 0; }
+}
+@media (max-height: 520px) {
+  .sanctuary-content { padding: 8px 0; }
+  .sanctuary h2 { font-size: 28px; }
+  .sanctuary-narration { margin: 4px auto 8px; font-size: 15px; }
+  .sanctuary-inscription { margin: 8px 0 12px; }
+  .sanctuary-offerings { margin: 6px auto 2px; }
+  .sanctuary-offering { min-height: 150px; padding: 8px 10px; gap: 4px; font-size: 14px; }
+  .sanctuary-item-art { width: 46px; height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .descent-gate { display: none; }
+  .descent, .descent-title { animation: none; }
+}
+.spd-reduce-motion .sanctuary-dust, .spd-reduce-motion .sanctuary-candle::before { animation: none; }
+
 /* why a co-op seat was refused, or the server is missing, must show over the Sanctuary the player lands on */
-.sanctuary ~ .spd-toast, :has(> .sanctuary) > .spd-toast { z-index:36; top:16px; }
+.sanctuary ~ .spd-toast, :has(> .sanctuary) > .spd-toast { z-index: 36; top: 16px; }
+/* a refusal said while the saved run is still loading must not wait behind the veil */
+.spd-resume-veil ~ .spd-toast { z-index: 44; }
+.sanctuary-narration { text-wrap: balance; }

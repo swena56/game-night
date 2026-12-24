@@ -41,7 +41,7 @@ async function enterDungeon(pg) {
   if (await pg.locator('.spd-tip-card').count()) await pg.keyboard.press('Escape');
 }
 
-function waitForHealth(port, timeoutMs = 15000) {
+function waitForHealth(port, timeoutMs = 45000) {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const poll = () => {
@@ -250,7 +250,8 @@ function startStaticWithCoopProxy(coopPort) {
       const t = document.querySelector('.spd-toast');
       const r = t.getBoundingClientRect();
       t.style.pointerEvents = 'auto';
-      return !t.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      const over = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return t.contains(over) ? false : `${over?.tagName}.${over?.className} over ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
     });
     assert.equal(covered, false, 'the refusal must be on top, not behind the Sanctuary');
     await spdShot(pageTaken, 'seat_refused');

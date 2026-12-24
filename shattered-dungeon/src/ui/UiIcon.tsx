@@ -54,6 +54,12 @@ export type UiIconName =
   | 'chevronDown'
   | 'chevronUp'
   | 'trash'
+  | 'lock'
+  | 'salvage'
+  | 'key'
+  | 'seed'
+  | 'grid'
+  | 'list'
   // hero classes
   | 'clsWarrior'
   | 'clsMage'
@@ -200,6 +206,40 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
     <>
       <path d="M28 8 H22 V14 H16 V20 H10 V26 H4 V28 H28 Z" fill="#64748b" stroke={OUT} strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M10 14 V5 M6.5 8.5 L10 5 L13.5 8.5" fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  lock: (
+    <>
+      <path d="M10 14 V10 A6 6 0 0 1 22 10 V14" fill="none" stroke="#a8a29e" strokeWidth="3" />
+      <rect x="6.500" y="13.500" width="19" height="14" rx="1.500" fill="#b8955a" stroke={OUT} strokeWidth="1.400" />
+      <path d="M16 18.500 V23" stroke={OUT} strokeWidth="2.600" strokeLinecap="round" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="10" cy="11" r="5.500" fill="none" stroke="#c9a25f" strokeWidth="3.200" />
+      <path d="M14 15 L26 27 M21 22 L24.500 18.500 M24.500 25.500 L27.500 22.500" stroke="#c9a25f" strokeWidth="3.200" strokeLinecap="round" />
+    </>
+  ),
+  seed: (
+    <>
+      <path d="M16 28 C16 20 16 18 16 14" stroke="#6f9c4e" strokeWidth="2.600" strokeLinecap="round" fill="none" />
+      <path d="M16 16 C8 16 5 11 5 6 C12 5 16 9 16 16 Z" fill="#8cc063" stroke={OUT} strokeWidth="1.200" />
+      <path d="M16 20 C24 20 27 15 27 10 C20 9 16 13 16 20 Z" fill="#6f9c4e" stroke={OUT} strokeWidth="1.200" />
+    </>
+  ),
+  grid: (
+    <path d="M5 5 H14 V14 H5 Z M18 5 H27 V14 H18 Z M5 18 H14 V27 H5 Z M18 18 H27 V27 H18 Z" fill="currentColor" />
+  ),
+  list: (
+    <path d="M5 7 H27 V11 H5 Z M5 14 H27 V18 H5 Z M5 21 H27 V25 H5 Z" fill="currentColor" />
+  ),
+  salvage: (
+    <>
+      <path d="M5 21 H27 V24 L23 25.500 V28 H9 V25.500 L5 24 Z" fill="#78716c" stroke={OUT} strokeWidth="1.300" strokeLinejoin="round" />
+      <path d="M18 17 L8.500 7.500" stroke="#92400e" strokeWidth="3" strokeLinecap="round" />
+      <path d="M15 4 L25 14 L21.500 17.500 L11.500 7.500 Z" transform="translate(-3 -1)" fill="#d6cdbd" stroke={OUT} strokeWidth="1.300" strokeLinejoin="round" />
+      <path d="M24 15 L28 13 M23 18.500 L27.500 19" stroke="#f0a05a" strokeWidth="1.600" strokeLinecap="round" />
     </>
   ),
   torch: (

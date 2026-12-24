@@ -48,7 +48,7 @@ export const ColorVisionPalettePreview: React.FC<{ mode: ColorVision }> = ({ mod
   );
 };
 
-/** #97: Instant "Re-roll Seed" & Seed-Sharing Card with copy/paste. */
+/** #97: Instant "Re-roll Seed" & Share this seed with copy/paste. */
 export const SeedSharePanel: React.FC<{
   card: SeedShareCard;
   onApplyCard?: (card: SeedShareCard) => void;
@@ -59,14 +59,14 @@ export const SeedSharePanel: React.FC<{
 
   return (
     <div className="spd-inspect-box" data-testid="seed-share-panel">
-      <strong>Seed-Sharing Card</strong>
+      <strong>Share this seed</strong>
       <div className="spd-hint-line">{formatSeedCardText(card)}</div>
       <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
         <button
           className="spd-btn spd-btn-accent"
           onClick={() => void copySeed(encoded).then((ok) => setStatus(ok ? 'Copied share card!' : 'Copy failed'))}
         >
-          📋 Copy Share Card
+          Copy share card
         </button>
         {onApplyCard && (
           <button
@@ -77,7 +77,7 @@ export const SeedSharePanel: React.FC<{
               setStatus(`Re-rolled seed: ${nextSeed}`);
             }}
           >
-            🎲 Re-roll Seed
+            Re-roll Seed
           </button>
         )}
       </div>
@@ -182,11 +182,11 @@ export const HearthSandboxModal: React.FC<{
 
         <div className="spd-hint-line" style={{ marginTop: 8 }}>Strike / Cast</div>
         <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
-          <button className="spd-btn spd-btn-accent" onClick={() => fireAttack('melee')}>⚔️ Melee</button>
-          <button className="spd-btn" onClick={() => fireAttack('fire')}>🔥 Firebolt</button>
-          <button className="spd-btn" onClick={() => fireAttack('frost')}>❄️ Frost</button>
-          <button className="spd-btn" onClick={() => fireAttack('lightning')}>⚡ Lightning</button>
-          <button className="spd-btn" onClick={() => fireAttack('poison')}>☠️ Venom</button>
+          <button className="spd-btn spd-btn-accent" onClick={() => fireAttack('melee')}>Melee</button>
+          <button className="spd-btn" onClick={() => fireAttack('fire')}>Firebolt</button>
+          <button className="spd-btn" onClick={() => fireAttack('frost')}>Frost</button>
+          <button className="spd-btn" onClick={() => fireAttack('lightning')}>Lightning</button>
+          <button className="spd-btn" onClick={() => fireAttack('poison')}>Venom</button>
           <button className="spd-btn" onClick={() => setSim((s) => resetSandbox(s))}>↺ Reset</button>
         </div>
 
@@ -292,7 +292,7 @@ export const ReplayViewerModal: React.FC<{
             className="spd-btn"
             onClick={() => void copySeed(serializeReplay(bundle)).then((ok) => setMsg(ok ? 'Replay JSON copied!' : 'Copy failed'))}
           >
-            📋 Export Replay JSON
+            Export replay
           </button>
         </div>
         <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>

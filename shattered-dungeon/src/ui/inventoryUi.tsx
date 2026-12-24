@@ -13,7 +13,7 @@ import { THEME_META, type AffixDef } from '../core/affixData';
 import { affixState, itemThemes, wornThemes, type AffixState } from '../core/gearMods';
 import type { DungeonFloor, Hero, Item } from '../core/types';
 
-export type InvCategory = 'all' | 'gear' | 'potions' | 'scrolls' | 'relics' | 'supplies';
+export type InvCategory = 'all' | 'weapons' | 'armor' | 'trinkets' | 'potions' | 'scrolls' | 'supplies';
 export type InvQuick = 'none' | 'upgrades' | 'junk' | 'enchanted' | 'usable';
 export type InvSort = 'category' | 'rarity' | 'value' | 'useful' | 'strength' | 'newest' | 'name';
 export type InvView = 'grid' | 'list';
@@ -28,6 +28,8 @@ export interface InvMemory {
   equipOpen: boolean;
   scrollTop: number;
   selectedId: string | null;
+  /** Hero.acquireSeq when the bag was last closed: anything newer is marked New. */
+  seenSeq: number | null;
 }
 
 const PREF_KEY = 'spd_inv_view_v1';
@@ -58,6 +60,7 @@ export const invMemory: InvMemory = {
   equipOpen: false,
   scrollTop: 0,
   selectedId: null,
+  seenSeq: null,
   ...loadPrefs(),
 };
 

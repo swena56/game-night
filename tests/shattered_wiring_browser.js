@@ -120,6 +120,8 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
       e.events.emit({ type: 'state_updated' });
     });
     await page.locator('[data-spd-bag]').click();
+    if (await tools.isVisible()) await tools.click(); // a phone folds the sorting and sets away
+    await page.getByRole('button', { name: /^Sets/ }).click();
     await page.getByLabel('Save what you wear as set 1').click();
     await shot('sets');
     const wornId = () => page.evaluate(() => window.__spdDebug.engine().state.hero.equipment.weapon.id);
@@ -130,7 +132,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await page.getByLabel('Wear set 1').click();
     assert.equal(await wornId(), first, 'set 1 is worn again');
     assert.match(await page.locator('.spd-inv-modal').innerText(), /Scrap: 3/);
-    await page.locator('.spd-inv-modal').getByText(/Rune/).first().click();
+    await page.locator('.spd-inv-modal .spd-item-card').filter({ hasText: /Rune/ }).first().click();
     await page.getByRole('button', { name: /^(set into gear)/i }).first().click();
     await page.getByText('Select a Weapon or Armor to set the rune into').waitFor();
     await shot('rune-target');
@@ -167,7 +169,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await page.keyboard.press('Escape');
     if (!(await page.locator('.spd-modal').count())) await page.keyboard.press('Escape'); // the first one closed a tip
     await page.getByRole('button', { name: /new run|switch class/i }).first().click();
-    const open = page.getByText('Unlocks & trophies');
+    const open = page.getByText('Unlocks and trophies');
     await open.first().click();
     await page.getByTestId('hearth-honours').scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
@@ -175,10 +177,10 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     assert.match(await page.getByTestId('hearth-honours').innerText(), /15\//);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways overflow');
     // --- the unlabelled option hides potion names in the run it starts
-    await page.getByText('3 · Extras').click();
+    await page.getByText(/^Extras/).click();
     await page.getByLabel(/Unlabelled potions/).check();
     await shot('mystery-option');
-    await page.getByRole('button', { name: /Start Run/ }).click();
+    await page.getByRole('button', { name: /Start run/ }).click();
     await page.waitForTimeout(400);
     if (await page.locator('.spd-confirm').count()) { await page.locator('.spd-confirm').getByRole('button', { name: /start|abandon|yes/i }).first().click(); }
     await page.waitForTimeout(1000);
