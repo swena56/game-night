@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
+import { runEnemyTurn } from '../src/core/ai';
+import { EventBus } from '../src/core/events';
+import { SeededRNG } from '../src/core/rng';
 import { TileType } from '../src/core/types';
 
 /** An open 13x5 room, the hero in the middle, the Gaolbreaker Chains in the pack, no other foes. */
@@ -70,5 +73,41 @@ describe('grappling and pulls (TODO #9)', () => {
     expect(eng.zapItem(eng.state.hero.inventory.find((i) => i.templateId === 'artifact_chains')!.id, ally.x, ally.y)).toBe(true);
     expect([ally.x, ally.y]).toEqual([cx + 1, cy]);
     expect(eng.state.log.some((l) => l.text.includes('clear of the danger'))).toBe(true);
+  });
+
+  // CASTB-4: a Chain Warden dragged the hero through a vault gate, which can be seen past, and there was no way out without its key.
+  const wall = (a: ReturnType<typeof arena>, x: number, gate: TileType) => {
+    for (let y = a.cy - 2; y <= a.cy + 2; y++) a.at(x, y).type = y === a.cy ? gate : TileType.Wall;
+  };
+
+  it('a Chain Warden never hooks a hero through a vault gate, but does in the open', () => {
+    const hooked = (gate: boolean) => {
+      let n = 0;
+      for (let i = 0; i < 20; i++) {
+        const a = arena(`WARDEN-${i}`);
+        if (gate) wall(a, a.cx + 2, TileType.VaultGate);
+        const w = a.put('prison_guard', a.cx + 4, a.cy);
+        w.aiState = 'hunting';
+        w.alarmSounded = true; // or it spends its turn on the horn
+        const cb = { addLog: () => {}, damageHero: () => {}, onHeroStealGold: () => {} } as unknown as Parameters<typeof runEnemyTurn>[5];
+        runEnemyTurn(w, a.floor, a.eng.state.hero, new SeededRNG(i), new EventBus(), cb);
+        if (a.eng.state.hero.x !== a.cx) n++;
+      }
+      return n;
+    };
+    expect(hooked(false)).toBeGreaterThan(3);
+    expect(hooked(true)).toBe(0);
+  });
+
+  it('the hero’s own chains do not reach through a vault gate, for a tile or a foe', () => {
+    const a = arena('GRAP-GATE');
+    wall(a, a.cx + 2, TileType.VaultGate);
+    const before = a.chains.charges;
+    expect(a.eng.zapItem(a.chains.id, a.cx + 4, a.cy)).toBe(false);
+    a.put('rat', a.cx + 4, a.cy);
+    expect(a.eng.zapItem(a.chains.id, a.cx + 4, a.cy)).toBe(false);
+    expect([a.eng.state.hero.x, a.chains.charges]).toEqual([a.cx, before]);
+    a.at(a.cx + 2, a.cy).type = TileType.DoorOpen;
+    expect(a.eng.zapItem(a.chains.id, a.cx + 4, a.cy)).toBe(true);
   });
 });

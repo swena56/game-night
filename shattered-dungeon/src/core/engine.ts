@@ -59,7 +59,7 @@ import {
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
-import { bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, shotReaches, stopsProjectile } from './fov';
+import { dragReaches, bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, shotReaches, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath, pathCost } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { describeVault, gateHint, noticeSluice, pullLever } from './actions/vaults';
@@ -4080,6 +4080,10 @@ export class GameEngine {
     if (item.templateId === 'artifact_chains') {
       const targetEnemy = this.getEnemyAt(tx, ty);
       const targetCell = getTile(floor, tx, ty);
+      if (!dragReaches(floor, hero.x, hero.y, tx, ty)) {
+        this.addLog('Something solid is in the way of the chains.', 'info');
+        return false;
+      }
       if (targetEnemy) {
         const pullX = hero.x + Math.sign(tx - hero.x);
         const pullY = hero.y + Math.sign(ty - hero.y);

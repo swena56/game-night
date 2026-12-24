@@ -84,7 +84,7 @@ import {
 import { hashSeed, SeededRNG } from './rng';
 import { EventBus } from './events';
 import { TurnScheduler } from './scheduler';
-import { bresenhamLine, chebyshev, computeFOV, getTile, potNear, inBounds, isPassable, isSolid, stopsProjectile } from './fov';
+import { dragReaches, bresenhamLine, chebyshev, computeFOV, getTile, potNear, inBounds, isPassable, isSolid, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { COVER_HINT, isCover, smashCover } from './cover';
@@ -3467,6 +3467,10 @@ export class CoopEngine {
         if (!isBow && (item.charges ?? 0) <= 0) return 0;
 
         if (item.templateId === 'artifact_chains') {
+          if (!dragReaches(floor, hero.x, hero.y, cmd.tx, cmd.ty)) {
+            this.lastRejectReason = 'Something solid is in the way of the chains.';
+            return 0;
+          }
           const target = this.targetAt(cmd.tx, cmd.ty, hero);
           if (target) {
             const x = hero.x + Math.sign(cmd.tx - hero.x), y = hero.y + Math.sign(cmd.ty - hero.y);

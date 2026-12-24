@@ -7,7 +7,7 @@ import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } fr
 import { relicThorns, relicUnmovable } from './relics';
 import { gearStat } from './gearMods';
 import { mirrorclothReflects } from './legendaries';
-import { chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
+import { dragReaches, chebyshev, getTile, hasLineOfSight, inBounds, isPassable } from './fov';
 import { findPath } from './pathfinding';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
@@ -795,7 +795,7 @@ function enemyTurn(
     }
 
     // Chain Warden (prison_guard) chain-pull!
-    if (enemy.kind === 'prison_guard' && dist <= 4 && enemy.oozeCooldown <= 0 && !relicUnmovable(hero) && rng.chance(0.5)) {
+    if (enemy.kind === 'prison_guard' && dist <= 4 && enemy.oozeCooldown <= 0 && !relicUnmovable(hero) && dragReaches(floor, enemy.x, enemy.y, hero.x, hero.y) && rng.chance(0.5)) {
       enemy.oozeCooldown = 6;
       const pullX = enemy.x + Math.sign(hero.x - enemy.x);
       const pullY = enemy.y + Math.sign(hero.y - enemy.y);
@@ -2048,7 +2048,7 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
   if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };
   if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
-  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
+  if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0 && dragReaches(floor, enemy.x, enemy.y, hero.x, hero.y)) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
   const mind = awarenessState(enemy);
   const label = isFeeding(enemy, floor) ? '🍖 Feeding: it pays little attention' : `${AWARENESS_INFO[mind].icon} ${AWARENESS_INFO[mind].label}`;
   return { kind: mind === 'engaged' ? 'hunt' : mind === 'investigating' || mind === 'searching' || mind === 'suspicious' ? 'search' : 'wander', label };

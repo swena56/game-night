@@ -14,6 +14,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 ### Fixed
 - The backup kept beside a saved run could be a copy of the save itself: leaving the page saves twice, and the second pushed
   the first into the backup's place. It now stays a turn behind.
+- A Chain Warden could hook you through the gate of a locked vault, and without its key you could not get out. Your own
+  Gaolbreaker Chains could do the same. Chains now stop at anything solid.
 
 ## 1.3.0 (unreleased)
 
