@@ -2059,6 +2059,8 @@ export class GameEngine {
     enemyArmor?: number;
     enemyXp?: number;
     enemyState?: string;
+    /** Set for a creature on your side: turns until it turns on you or fades. */
+    allyTurns?: number;
     enemyIntent?: string;
     /** What it is good and bad at noticing (senses.ts). */
     enemySenses?: string;
@@ -2091,7 +2093,7 @@ export class GameEngine {
         return {
           title: `${enemy.name}${enemy.isBoss ? ' (BOSS)' : ''}`,
           detail: enemy.description,
-          willSurprise: hitInfo.surprise,
+          willSurprise: hitInfo.surprise && !enemy.isAlly,
           hitChance: hitInfo.percent,
           threat: enemy.isAlly ? undefined : estimateThreat(floor, this.state.hero, enemy),
           enemyId: enemy.id,
@@ -2102,6 +2104,7 @@ export class GameEngine {
           enemyArmor: enemy.dr,
           enemyXp: enemy.exp,
           enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
+          allyTurns: enemy.isAlly ? enemy.allyTurnsLeft ?? 0 : undefined,
           enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
           enemySenses: enemy.isAlly || enemy.isBoss ? undefined : sensesLine(enemy.kind) || undefined,
           enemyTactical: (() => { const kind = getEnemyIntent(enemy, floor, this.state.hero).kind; return kind === 'windup' || kind === 'recover' ? kind : undefined; })(),

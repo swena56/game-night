@@ -1224,6 +1224,17 @@ export function createHeroModel(
  */
 const ENEMY_PALETTES = new Map<string, { main: THREE.MeshStandardMaterial; accent: THREE.MeshStandardMaterial }>();
 
+/** One blue for a creature on your side: its ring, its health bar and its card. Foes keep red (#2790). */
+export const ALLY_COLOR = 0x38bdf8;
+const FOE_BAR = 0xef4444;
+const BOSS_BAR = 0x39ff14;
+
+/** An ally's bar is blue and always there; a foe's is red and shows once it is hurt. A creature can change sides mid-fight. */
+export function enemyBarLook(e: { isAlly?: boolean; isBoss?: boolean; hp: number; maxHp: number }): { color: number; visible: boolean } {
+  if (e.isAlly) return { color: ALLY_COLOR, visible: true };
+  return { color: e.isBoss ? BOSS_BAR : FOE_BAR, visible: e.hp < e.maxHp || Boolean(e.isBoss) };
+}
+
 export function createEnemyModel(enemy: Enemy): ActorVisual {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -1509,7 +1520,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   hpBarBg.position.set(0, barY, 0);
   const hpBarFill = new THREE.Mesh(
     new THREE.PlaneGeometry(0.58, 0.055),
-    new THREE.MeshBasicMaterial({ color: enemy.isBoss ? 0x39ff14 : 0xef4444, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: enemyBarLook(enemy).color, side: THREE.DoubleSide })
   );
   hpBarFill.position.set(0, 0, 0.004);
   hpBarBg.add(hpBarFill);
@@ -1623,7 +1634,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   windupOrb.visible = false;
   body.add(windupOrb);
 
-  const allyRing = sigilDecal('ally', 0xc084fc, 0.48, 0.85);
+  const allyRing = sigilDecal('ally', ALLY_COLOR, 0.52, 0.95);
   allyRing.rotation.x = -Math.PI / 2;
   allyRing.position.y = 0.052;
   allyRing.visible = Boolean(enemy.isAlly);

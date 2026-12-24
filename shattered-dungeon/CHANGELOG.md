@@ -2,6 +2,14 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.0.2 (unreleased)
+
+### Fixed
+- Co-op: exploring while others fought, then running to help, kept you from acting for a round per step you had taken. You now
+  act within a round of joining.
+- A creature on your side has a blue ring and a blue health bar that always shows, and its card says it is an ally and for how
+  long. It used to carry the same red bar as a foe (#2790).
+
 ## 1.0.1 (unreleased)
 
 ### Changed
