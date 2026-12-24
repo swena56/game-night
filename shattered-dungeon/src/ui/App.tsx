@@ -3347,18 +3347,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 onClick={isCompact ? () => setEnemyDetailsOpen((v) => !v) : undefined}
                 style={isCompact ? { cursor: 'pointer' } : undefined}
               >
-                <strong className="spd-enemy-name" style={{ color: hoverInfo.isBoss ? '#facc15' : hoverInfo.isElite ? '#e879f9' : '#f6e4bc' }}>
+                <strong className="spd-enemy-name" style={{ color: hoverInfo.allyTurns !== undefined ? '#7dd3fc' : hoverInfo.isBoss ? '#facc15' : hoverInfo.isElite ? '#e879f9' : '#f6e4bc' }}>
                   {hoverInfo.isElite && !hoverInfo.isBoss ? '★ ' : ''}{hoverInfo.title}
                 </strong>
                 {isCompact ? (
                   <>
                     <div className="spd-enemy-hp-inline">
                       <div className="spd-enemy-hp-track">
-                        <div className="spd-enemy-hp-fill" style={{ width: `${hpPct}%` }} />
+                        <div className={`spd-enemy-hp-fill${hoverInfo.allyTurns !== undefined ? ' spd-enemy-hp-ally' : ''}`} style={{ width: `${hpPct}%` }} />
                       </div>
                       <span className="spd-enemy-hp-text">{hoverInfo.enemyHp}/{hoverInfo.enemyMaxHp}</span>
                     </div>
-                    {hoverInfo.enemyTactical ? (
+                    {hoverInfo.allyTurns !== undefined ? (
+                      <span className="spd-ai-pill spd-ai-ally" title={hoverInfo.enemyIntent} aria-label={hoverInfo.enemyIntent}>Ally</span>
+                    ) : hoverInfo.enemyTactical ? (
                       <span className="spd-ai-pill spd-ai-charging" title={hoverInfo.enemyIntent} aria-label={hoverInfo.enemyIntent}>{hoverInfo.enemyTactical === 'windup' ? 'Wind-up' : 'Recovering'}</span>
                     ) : hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0 ? (
                       <span className="spd-ai-pill spd-ai-charging"><UiIcon name="warning" size={12} /></span>
@@ -3390,8 +3392,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     </button>
                   </>
                 ) : (
-                  <span className={`spd-ai-pill spd-ai-${(hoverInfo.enemyState || 'wandering').toLowerCase().replace(/[^a-z]/g, '')}`}>
-                    {hoverInfo.enemyTactical === 'windup' ? 'Wind-up' : hoverInfo.enemyTactical === 'recover' ? 'Recovering' : hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0
+                  <span className={`spd-ai-pill spd-ai-${(hoverInfo.allyTurns !== undefined ? 'ally' : hoverInfo.enemyState || 'wandering').toLowerCase().replace(/[^a-z]/g, '')}`}>
+                    {hoverInfo.allyTurns !== undefined ? `Ally · ${hoverInfo.allyTurns} turns left` : hoverInfo.enemyTactical === 'windup' ? 'Wind-up' : hoverInfo.enemyTactical === 'recover' ? 'Recovering' : hoverInfo.enemyPumpedUp && hoverInfo.enemyPumpedUp > 0
                       ? <><UiIcon name="warning" size={12} /> CHARGING</>
                       : hoverInfo.enemyState === 'sleeping'
                         ? 'Sleeping'
@@ -3407,7 +3409,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {!isCompact && (
                 <div className="spd-enemy-hp-row">
                   <div className="spd-enemy-hp-track">
-                    <div className="spd-enemy-hp-fill" style={{ width: `${hpPct}%` }} />
+                    <div className={`spd-enemy-hp-fill${hoverInfo.allyTurns !== undefined ? ' spd-enemy-hp-ally' : ''}`} style={{ width: `${hpPct}%` }} />
                   </div>
                   <span className="spd-enemy-hp-text">
                     {hoverInfo.enemyHp}/{hoverInfo.enemyMaxHp}

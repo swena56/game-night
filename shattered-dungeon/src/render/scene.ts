@@ -154,6 +154,7 @@ import {
   getAlertSpriteTexture,
   getIntentPipTexture,
   type IntentPipKind,
+  enemyBarLook,
   type ActorVisual,
   type AttackStyle,
 } from './models';
@@ -6246,7 +6247,9 @@ export class DungeonRenderer {
       // Update HP bar
       if (vis.hpBarBg && vis.hpBarFill) {
         const ratio = Math.max(0.01, e.hp / e.maxHp);
-        vis.hpBarBg.visible = e.hp < e.maxHp || e.isBoss;
+        const look = enemyBarLook(e);
+        vis.hpBarBg.visible = look.visible;
+        (vis.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(look.color);
         vis.hpBarFill.scale.x = ratio;
         vis.hpBarFill.position.x = -(1 - ratio) * 0.29;
       }

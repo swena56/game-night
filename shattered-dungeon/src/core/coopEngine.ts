@@ -1064,6 +1064,28 @@ export class CoopEngine {
   /** World time combat last ended, while its "Threat cleared" line waits (phase 7 debounce); null when none is due. */
   private pendingClearAt: number | null = null;
 
+  /**
+   * A hero away from the fight acts freely, and each act moves their clock on while the fight's waits for its rounds. Left
+   * alone, that kept whoever ran to help out of the fight for a round per step. On joining they are a round behind it at
+   * most. Time spent on a slow action inside the fight is not touched, and nothing heals or recharges on a hero's own clock.
+   */
+  private welcomeRoamers(): void {
+    const roaming = this.state.roamingIds;
+    if (!roaming?.length) return;
+    if (this.state.turnMode !== 'combat' || this.state.match) {
+      this.state.roamingIds = undefined;
+      return;
+    }
+    const fighting = this.getAliveHeroes().filter((h) => this.isHeroInLocalEncounter(h));
+    const joining = fighting.filter((h) => roaming.includes(h.id));
+    if (!joining.length) return;
+    const there = fighting.filter((h) => !roaming.includes(h.id)).map((h) => this.scheduler.getNextTime(h.id));
+    const latest = (there.length ? Math.min(...there) : this.state.time) + 1;
+    for (const h of joining) if (this.scheduler.getNextTime(h.id) > latest) this.scheduler.add(h.id, latest);
+    const left = roaming.filter((id) => !joining.some((h) => h.id === id));
+    this.state.roamingIds = left.length ? left : undefined;
+  }
+
   public updateTurnMode(): void {
     const floor = this.getFloor();
     // Only visible HOSTILE enemies trigger Tactical Combat (exclude corrupted allies & arcane wards!)
@@ -1134,6 +1156,7 @@ export class CoopEngine {
       this.state.combatDeadline = null;
     }
 
+    this.welcomeRoamers();
     this.state.eligibleHeroIds =
       this.state.turnMode === 'combat'
         ? this.getEligibleHeroIds()
@@ -1733,6 +1756,7 @@ export class CoopEngine {
       }
       rememberAction();
       this.scheduler.spend(hero.id, cost);
+      if (!this.state.roamingIds?.includes(heroId)) this.state.roamingIds = [...(this.state.roamingIds ?? []), heroId];
       this.recomputeAllFOV();
       if (this.state.currentDepth === depthBefore && this.state.status === 'playing') {
         this.updateTurnMode();

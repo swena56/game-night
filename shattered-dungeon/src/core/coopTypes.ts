@@ -450,6 +450,8 @@ export interface CoopGameState {
   nextAlertId?: number;
   /** Phase 5 stalemate breaker: visible foes that ignored the party for many still rounds (no longer hold combat). */
   standoffIds?: string[];
+  /** Heroes who took turns of their own while others fought: their clock may be ahead of the fight's when they join it. */
+  roamingIds?: string[];
   /** Working together (actions/party.ts): open offers, a door being readied, who gave a turn away this fight, and the
    *  round whose clash was already pointed out. */
   offers?: import('./actions/party').PartyOffer[];
