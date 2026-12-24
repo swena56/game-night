@@ -445,6 +445,8 @@ export interface Enemy {
   headY?: number;
   /** A shooter ducked out of sight after its last shot, so it shoots before it ducks again. */
   ducked?: boolean;
+  /** Steps a shooter has backed off from the hero on its heels: after BACK_STEPS it is winded and stands its ground. */
+  backSteps?: number;
   isBoss: boolean;
   isElite: boolean;
   eliteAffix?: EliteAffix;
