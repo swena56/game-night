@@ -1293,6 +1293,8 @@ export type SimEvent = (
   | { type: 'level_up'; level: number; x: number; y: number; actorId?: string; statsText?: string }
   | { type: 'search_pulse'; x: number; y: number; found: number }
   | { type: 'challenge_prompt'; challengeId: string }
+  /** The hero walked into an unused forge station: ask before it is worked. */
+  | { type: 'station_prompt'; stationId: string }
   | { type: 'log'; entry: LogEntry }
   | { type: 'state_updated' }
   /** Phase 4: a wall sconce was relit (wx, wy = the wall tile; x, y = the floor tile in front). */

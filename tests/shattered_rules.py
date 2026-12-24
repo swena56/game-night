@@ -39,6 +39,8 @@ class FakeRoom:
 def test_registered_and_flow():
     assert "shattered" in GAMES
     assert "shattered" in FEATURED
+    from games.shattered import daily_seed
+    assert daily_seed().startswith("DAILY-")
 
     p1 = FakePlayer("p1", "Alice")
     room = FakeRoom({"mode": "standard", "difficulty": "normal"})

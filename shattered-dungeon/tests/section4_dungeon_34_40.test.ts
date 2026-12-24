@@ -112,7 +112,10 @@ describe('Section 4 Dungeon & World Features (#34–#40)', () => {
     Object.assign(e1.state.hero, { x: s1.x - 1, y: s1.y });
     e1.recomputeFOV();
     expect(e1.inspectTile(s1.x, s1.y)?.title).toContain('Anvil');
-    expect(e1.moveOrAct(1, 0)).toBe(true);
+    // a step only asks (forge_station_ask.test.ts); the answer works it
+    expect(e1.moveOrAct(1, 0)).toBe(false);
+    expect(s1.used).toBe(false);
+    expect(e1.activateStation(s1.id)).toBe(true);
     expect(s1.used).toBe(true);
     expect(e1.state.hero.equipment.weapon!.level).toBe(lvlBefore + 1);
     // Single-use: cannot activate again

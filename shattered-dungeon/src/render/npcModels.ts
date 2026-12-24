@@ -734,6 +734,22 @@ function priceTagTexture(price: number, was?: number): THREE.Texture | null {
   return tex;
 }
 
+/** A wandering delver at a campfire: a patched travelling cloak, a hood down, a bundle on the back, hands to the warmth. */
+export function createCamperFigure(name: string): THREE.Group {
+  const look = ({ 'Old Brigid': [0x4f5b46, 0xc9c4bb], Tallow: [0x6b4a34, 0x3a2a1e], 'Brother Corin': [0x5a5148, 0x7a5a38], Mirella: [0x4a4663, 0x20181a] } as Record<string, [number, number]>)[name] ?? [0x5a5148, 0x3a2a1e];
+  const cloak = m(`camper_cloak_${look[0]}`, look[0], 0.92);
+  const skin = m('camper_skin', 0xbd9474, 0.78);
+  const fig = figure({ coat: cloak, skin, h: 0.55, w: 0.14, hem: 0.21, folds: 9, hunch: 0.05 });
+  const b = fig.body;
+  const y = fig.headY;
+  b.add(part(new SmoothSphere(0.096, 14, 10), m(`camper_hair_${look[1]}`, look[1], 0.95), [0, y + 0.025, 0.025], undefined, [1.02, 0.92, 0.95]));
+  b.add(part(new SmoothTorus(0.1, 0.035, 8, 20), cloak, [0, y - 0.1, 0.01], [Math.PI / 2.3, 0, 0], [1.15, 1, 1]));
+  b.add(part(new SmoothCylinder(0.075, 0.075, 0.32, 12), m('camper_roll', 0x7d6a4c, 0.95), [0, 0.44, -0.16], [0, 0, Math.PI / 2]));
+  for (const x of [-0.09, 0.09]) b.add(part(new SmoothTorus(0.077, 0.01, 6, 16), m('camper_strap', 0x33251a, 0.8), [x, 0.44, -0.16], [0, Math.PI / 2, 0]));
+  eyes(b, y + 0.012, 0.135, m('camper_eye', 0x1a1512, 0.4));
+  return finish(`camper ${name}`, fig);
+}
+
 /**
  * One market stall under a shop ware: a trestle table with a coloured cloth and a price card propped at the front.
  * `price` undefined = sold (an empty table with the cloth left rumpled). Wares sit on top at STALL_TOP.

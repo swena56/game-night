@@ -632,6 +632,81 @@ export function breachWeakWall(
   return true;
 }
 
+/** The potions a distillation bench takes: the first two in the pack, one line per kind with how many go. */
+export function benchTakes(hero: Hero): { item: Item; count: number }[] {
+  const out: { item: Item; count: number }[] = [];
+  let left = 2;
+  for (const item of hero.inventory) {
+    if (item.category !== 'potion' || left <= 0) continue;
+    const count = Math.min(left, item.quantity);
+    if (count <= 0) continue;
+    out.push({ item, count });
+    left -= count;
+  }
+  return out;
+}
+
+export interface StationOffer {
+  title: string;
+  /** What is lost or changed, naming the hero's own things. */
+  takes: string;
+  gives: string;
+  action: string;
+  /** Why it can't be taken up right now. */
+  short?: string;
+}
+
+/** A campfire trader's one offer, or null when there is none left. */
+export function campOffer(camp: CampfireData, gold: number, displayName: (item: Item) => string): StationOffer | null {
+  const npc = camp.npc;
+  if (!npc || npc.traded) return null;
+  return {
+    title: `${npc.name}, ${npc.title}`,
+    takes: `${npc.price} gold. You have ${gold}.`,
+    gives: `${displayName(npc.offerItem)}.`,
+    action: 'Trade',
+    ...(gold < npc.price ? { short: 'Not enough gold' } : {}),
+  };
+}
+
+/** The station or trader waiting on this tile, for the question asked before stepping into it. */
+export function askableAt(floor: DungeonFloor, x: number, y: number): { id: string } | null {
+  if (floor.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)) return null;
+  return (
+    floor.stations?.find((s) => !s.used && s.x === x && s.y === y) ??
+    floor.campfires?.find((c) => c.npc && !c.npc.traded && c.x === x && c.y === y) ??
+    null
+  );
+}
+
+/** What using a station would do to this hero, for the question asked first. Null when it can't be used yet. */
+export function stationOffer(station: CraftStationData, hero: Hero, displayName: (item: Item) => string): StationOffer | null {
+  if (station.used) return null;
+  if (station.kind === 'anvil') {
+    const target = hero.equipment.weapon ?? hero.equipment.armor;
+    if (!target) return null;
+    return { title: 'Ancient Anvil', takes: 'Nothing. The anvil works once.', gives: `${displayName(target)} gains a level, and any curse on it is lifted.`, action: 'Hammer it' };
+  }
+  if (station.kind === 'brazier') {
+    const w = hero.equipment.weapon;
+    if (!w) return null;
+    return {
+      title: 'Enchanting Brazier',
+      takes: w.enchant ? `The ${w.enchant} enchantment on ${displayName(w)}. It is replaced for good.` : 'Nothing. The brazier works once.',
+      gives: `A random ${w.enchant ? 'different ' : ''}enchantment on ${displayName(w)}, and any curse on it is lifted.`,
+      action: w.enchant ? 'Replace it' : 'Enchant it',
+    };
+  }
+  const takes = benchTakes(hero);
+  const count = takes.reduce((n, t) => n + t.count, 0);
+  return {
+    title: 'Distillation Bench',
+    takes: count ? `${takes.map((t) => `${t.count} × ${displayName(t.item)}`).join(' and ')}.` : 'Nothing. The bench works once.',
+    gives: count >= 2 ? 'One Potion of Shielding, Haste or Healing, at random.' : 'One Potion of Healing.',
+    action: 'Distill',
+  };
+}
+
 /** #36: Activate a craft station (anvil, enchanting brazier, or distillation bench). */
 export function activateCraftStation(
   station: CraftStationData,
@@ -699,14 +774,10 @@ export function activateCraftStation(
 
   // Distillation bench: combine 2 potions into a potent mixed elixir, or distill 1 from residual reagents
   station.used = true;
-  const potions = hero.inventory.filter((it) => it.category === 'potion');
   let consumed = 0;
-  for (const pot of potions) {
-    while (pot.quantity > 0 && consumed < 2) {
-      pot.quantity -= 1;
-      consumed += 1;
-    }
-    if (consumed >= 2) break;
+  for (const { item, count } of benchTakes(hero)) {
+    item.quantity -= count;
+    consumed += count;
   }
   hero.inventory = hero.inventory.filter((it) => it.quantity > 0);
 

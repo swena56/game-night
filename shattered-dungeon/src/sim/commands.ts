@@ -27,7 +27,7 @@ export const PLAYER_COMMANDS = {
   useWeaponArt: ['int', 'int'], useDuelistAbility: ['int', 'int'],
   buyShopItem: ['int', 'id?', 'id?'], useShopService: ['any'], sellInventoryItem: ['id'], sellItem: ['id'], sellItems: ['any', 'flag?'],
   buyBackItem: ['id'], salvageItems: ['any'], haggleShop: [], gambleCurioChest: ['any'],
-  brewRecipe: ['id'], craftReinforceWithScrap: ['id'], craftRerollAffixes: ['id'], activateStation: ['id?'], tradeAtCampfire: ['id?'],
+  brewRecipe: ['id'], craftReinforceWithScrap: ['id'], craftRerollAffixes: ['id'], activateStation: ['id?'], stepPastStation: ['id'], tradeAtCampfire: ['id?'],
   acceptChallenge: ['id'], activateShrine: ['id', 'flag?'], interactQuestNpc: ['id?'], claimBranchRelic: [],
   spendTalentPoint: ['id'], chooseLevelUpTalent: ['id'], chooseSubclass: ['id'], chooseStartBoon: ['id'], skipStartBoon: [],
   chooseRelic: ['any', 'id?'], choosePrep: ['any'], chooseEdge: ['id', 'id'], declineEdge: [], pickRushDraft: ['id'],

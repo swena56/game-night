@@ -5,6 +5,7 @@ A plan for making Torchworn better to play, rather than bigger. Written 2026-12-
 
 - What is left for 1.0 is in `remaining-work.md`. This plan starts where that one ends.
 - Phase numbers carry on from phase 8 (`player-experience-phase8.md`).
+- **Order of work and releases:** see `roadmap.md`, which replaces section 7 here where they differ.
 - Contains spoilers.
 
 ## Contents
@@ -363,11 +364,11 @@ Walking into one uses it at once, with no question. Tried on real floors:
 
 So a player can lose healing or a good enchantment without knowing why. The combat log is the only clue.
 
-- [ ] Ask before a bench or brazier is used, and say what it will take (S). **Do this first: it stops the loss even while the stations can't be seen**
-- [ ] Draw all three. The Ogre Smith's model already contains an anvil to start from (M)
-- [ ] Make auto-walk go around them (S)
-- [ ] In co-op, either make them work or stop placing them (S)
-- [ ] Add a check that every floor feature a hero can bump into has something drawn for it. This one was missed because each part worked by itself (S)
+- [x] (1.1.1) Ask before a bench or brazier is used, and say what it will take (S). **Do this first: it stops the loss even while the stations can't be seen**
+- [x] (1.1.1, with campfires, traders and weak walls) Draw all three. The Ogre Smith's model already contains an anvil to start from (M)
+- [x] (1.1.1) Make auto-walk go around them (S)
+- [x] (1.1.1: they work) In co-op, either make them work or stop placing them (S)
+- [x] (1.1.1, `bumpables_are_drawn.test.ts`) Add a check that every floor feature a hero can bump into has something drawn for it. This one was missed because each part worked by itself (S)
 
 ---
 
@@ -812,14 +813,14 @@ Corrected 2026-12-23 after reading the code: **most of this already exists. What
   Tried in a real co-op fight: a Bladedancer stunned a foe, a Vanguard hit it, and no combo fired. The `combo_assist` event also has no picture or sound.
 - **A downed hero can do nothing at all.** Every command is refused with "Wait for a teammate to revive you". They can still ping the map.
 
-- [ ] Record who applied each ailment, so combos fire, and test it through real commands. It adds 15% on top of the +30% for a stunned foe, so check the balance first (S)
-- [ ] Give the combo a short callout and sound, naming both heroes (S)
+- [x] (1.1.1, once for each ailment laid) Record who applied each ailment, so combos fire, and test it through real commands. It adds 15% on top of the +30% for a stunned foe, so check the balance first (S)
+- [x] (1.1.1) Give the combo a short callout and sound, naming both heroes (S)
 - [ ] Let wands set off oil and water combos too. That is where most fire and shock comes from (S)
 - [ ] Say on the Vanguard's card what standing beside a friend does (S)
 - [ ] Add assists to the party table, and carried light: who burned oil is counted already but not shown (S)
 - [ ] One small action each round while downed: crawl one tile, or point out a foe so the next hit on it is an opening (M)
 - [ ] Bring over what solo has and co-op doesn't: side branches, the salvage anvil, curio boxes, breakable weak walls. Decide on each; leaving one out is fine if the game says so
-- [ ] Forge stations are placed on co-op floors (4 of 12 first floors) but co-op has no code to use them. See the station bug in 10C
+- [x] (1.1.1) Forge stations are placed on co-op floors (4 of 12 first floors) but co-op has no code to use them. See the station bug in 10C
 - [ ] Teach co-op bots to shop
 
 #### 16D. Trust

@@ -99,7 +99,7 @@ import { canReturnHeart, DEED_WEIGHT, endingFor, leanOf, leanWhisper, NO_RETURN,
 import { cleanTraces, placeLegacy, tickLegacy, type LegacyTrace } from './legacy';
 import { applyOrigin, ORIGIN_BY_ID } from './origins';
 import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateBranchFloor, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
-import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
+import { activateCraftStation, applyCampfireRestBonus, breachWeakWall, campOffer, stationOffer, type StationOffer } from './section4Features';
 import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { bossDamage, explainBoss, forceAttack, recordFloorCounterplay } from './bossScripts';
@@ -218,6 +218,8 @@ export class GameEngine {
   public confirmDangers = true;
   /** The action waiting for its confirming repeat, e.g. 'move:3:10,12' or 'potion:<itemId>'. */
   private pendingConfirm: string | null = null;
+  /** The forge station being walked over without working it (stepPastStation), for the length of that one step. */
+  private steppingPast: string | null = null;
 
   constructor(config: GameConfig, existingState?: GameState, opts: { preserveFov?: boolean } = {}) {
     this.events = new EventBus();
@@ -930,34 +932,68 @@ export class GameEngine {
         occupied.add(e.y * floor.width + e.x);
       }
     }
-    return findPath(floor, hero.x, hero.y, tx, ty, {
-      levitating: hasStatus(hero.statuses, 'levitation'),
-      avoidHazards: true,
-      occupied,
-      allowGoalOccupied: true,
-    });
+    const route = (blocked: Set<number>) =>
+      findPath(floor, hero.x, hero.y, tx, ty, {
+        levitating: hasStatus(hero.statuses, 'levitation'),
+        avoidHazards: true,
+        occupied: blocked,
+        allowGoalOccupied: true,
+      });
+    // walk round whatever a step would set off (a forge station, a trader, a keg); through it only when there is no other way
+    const bumps = this.bumpTiles();
+    if (bumps.size) {
+      const around = route(new Set([...occupied, ...bumps]));
+      if (around.length) return around;
+    }
+    return route(occupied);
+  }
+
+  /** Known tiles where a step does something other than walk: unused stations, a campfire trader, intact barrels. */
+  public bumpTiles(): Set<number> {
+    const floor = this.getFloor();
+    const at = (o: { x: number; y: number }) => o.y * floor.width + o.x;
+    return new Set([
+      ...(floor.stations ?? []).filter((s) => !s.used).map(at),
+      ...(floor.campfires ?? []).filter((c) => c.npc && !c.npc.traded).map(at),
+      ...(floor.barrels ?? []).filter((b) => b.intact && floor.tiles[at(b)]?.explored).map(at),
+    ]);
+  }
+
+  /** The intact barrel on a tile the hero knows, if any: walking on would kick it. */
+  public knownBarrelAt(x: number, y: number): import('./types').BarrelData | null {
+    const floor = this.getFloor();
+    return getTile(floor, x, y)?.explored ? floor.barrels?.find((b) => b.intact && b.x === x && b.y === y) ?? null : null;
   }
 
   /**
-   * Computes a path to the nearest unexplored walkable tile or visible ground item.
+   * Computes a path to the nearest unexplored walkable tile or visible ground item. Ground behind a barrel that fills
+   * the only passage comes last: whoever walks there has to kick it.
    */
   public findAutoExploreTarget(): { x: number; y: number } | null {
+    const open = this.exploreTarget(true);
+    return open || !this.getFloor().barrels?.some((b) => this.knownBarrelAt(b.x, b.y)) ? open : this.exploreTarget(false);
+  }
+
+  private exploreTarget(roundBarrels: boolean): { x: number; y: number } | null {
     const floor = this.getFloor();
     const hero = this.state.hero;
     // a visible foe stops auto-explore; a visible ally (a ward, a charmed creature) no longer does (phase 6 §4)
     if (this.getVisibleEnemies().some((e) => !e.isAlly)) return null;
     // only targets you can walk to without wading through lava or dropping into a chasm: a pocket behind a lava pool
     // pulled the hero in again and again until it burned to death
-    const reach = this.safeReach();
+    const reach = this.safeReach(roundBarrels);
     // Phase 6 §6: rank targets by walking distance over known ground, not straight-line distance. Two frontiers on
     // either side of a wall swapped places as "nearest" with every step and the hero shuffled between two tiles.
-    const walk = this.exploreDistances();
+    const walk = this.exploreDistances(roundBarrels);
     const w = floor.width;
+    // a station, a trader or a keg is the player's call: never a place to explore to
+    const bumps = this.bumpTiles();
+    const station = (x: number, y: number) => bumps.has(y * w + x);
 
     // 1. Check nearby visible ground items first
     const items: { x: number; y: number; d: number }[] = [];
     for (const gi of floor.groundItems) {
-      if (gi.cached) continue; // left there on purpose (#2616)
+      if (gi.cached || station(gi.x, gi.y)) continue; // left there on purpose (#2616)
       const c = getTile(floor, gi.x, gi.y);
       // phase 6 §6: with a full pack, an item that can't be picked up kept pulling auto-explore back onto it (step on,
       // "Backpack full", step off, repeat — 15 of 18 bot runs looped this way). Leave it for the bag's swap sheet.
@@ -984,7 +1020,7 @@ export class GameEngine {
         const cell = floor.tiles[y * floor.width + x];
         if (!cell.explored || !isPassable(cell.type, false) || !reach[y * w + x]) continue;
         if (sealedRooms.has(cell.roomId) && !(this.getFloor().tiles[hero.y * floor.width + hero.x].roomId === cell.roomId)) continue;
-        if (x === hero.x && y === hero.y) continue;
+        if ((x === hero.x && y === hero.y) || station(x, y)) continue;
         let touchesUnexplored = false;
         for (const d of DIRS_8) {
           const nb = getTile(floor, x + d.dx, y + d.dy);
@@ -1030,7 +1066,7 @@ export class GameEngine {
   }
 
   /** Steps from the hero to each tile over explored, safe ground (-1 = not reachable that way). */
-  private exploreDistances(): Int32Array {
+  private exploreDistances(roundBarrels: boolean): Int32Array {
     const floor = this.getFloor();
     const hero = this.state.hero;
     const lev = hasStatus(hero.statuses, 'levitation');
@@ -1050,6 +1086,7 @@ export class GameEngine {
         if (dist[j] >= 0) continue;
         const cell = floor.tiles[j];
         if (!cell.explored || !isPassable(cell.type, lev) || (!lev && (cell.type === TileType.Lava || cell.type === TileType.Chasm))) continue;
+        if (roundBarrels && this.knownBarrelAt(nx, ny)) continue;
         dist[j] = dist[q[qi]] + 1;
         q.push(j);
       }
@@ -1058,7 +1095,7 @@ export class GameEngine {
   }
 
   /** Tiles the hero can walk to from here without stepping on lava (unless levitating) or into a chasm. */
-  private safeReach(): Uint8Array {
+  private safeReach(roundBarrels: boolean): Uint8Array {
     const floor = this.getFloor();
     const hero = this.state.hero;
     const lev = hasStatus(hero.statuses, 'levitation');
@@ -1080,6 +1117,7 @@ export class GameEngine {
         if (seen[j]) continue;
         const t = floor.tiles[j].type;
         if (!isPassable(t, lev) || (!lev && (t === TileType.Lava || t === TileType.Chasm))) continue;
+        if (roundBarrels && this.knownBarrelAt(nx, ny)) continue;
         if (spores !== undefined && floor.tiles[j].roomId === spores) continue;
         seen[j] = 1;
         q.push(j);
@@ -1326,14 +1364,24 @@ export class GameEngine {
 
     // #36 Interactive alchemy & forge stations (bump to use)
     const station = floor.stations?.find((s) => !s.used && s.x === nx && s.y === ny);
-    if (station) {
-      if (this.activateStation(station.id)) return true;
-      return false;
+    if (station && station.id !== this.steppingPast) {
+      // ask first: a step used to take two potions or replace an enchantment unannounced
+      if (this.confirmDangers && this.getStationOffer(station.id)) {
+        this.events.emit({ type: 'station_prompt', stationId: station.id });
+        return false;
+      }
+      return this.activateStation(station.id);
     }
 
     // #38 Campfire wandering NPC (bump to greet/trade)
     const cfBump = floor.campfires?.find((c) => c.npc && !c.npc.traded && c.x === nx && c.y === ny);
-    if (cfBump?.npc) {
+    if (cfBump?.npc && cfBump.id !== this.steppingPast) {
+      // the same question as a station: walking into the trader used to spend the gold at once
+      if (this.confirmDangers) {
+        cfBump.npc.greeted = true;
+        this.events.emit({ type: 'station_prompt', stationId: cfBump.id });
+        return false;
+      }
       if (!cfBump.npc.greeted) {
         cfBump.npc.greeted = true;
         this.addLog(`🔥 ${cfBump.npc.name}: "Care to trade? ${cfBump.npc.price}g for my ${cfBump.npc.offerItem.name}."`, 'info');
@@ -3591,6 +3639,28 @@ export class GameEngine {
     const floor = this.getFloor();
     const h = this.state.hero;
     return floor.stations?.find((s) => !s.used && chebyshev(s.x, s.y, h.x, h.y) <= 1) ?? null;
+  }
+
+  /** What an unused station, or a campfire's trader, would take and give. Null when there is nothing to be had. */
+  public getStationOffer(stationId: string): StationOffer | null {
+    const camp = this.getFloor().campfires?.find((c) => c.id === stationId);
+    if (camp) return campOffer(camp, this.state.hero.gold, (it) => this.getDisplayName(it));
+    const station = this.getFloor().stations?.find((s) => s.id === stationId);
+    return station ? stationOffer(station, this.state.hero, (it) => this.getDisplayName(it)) : null;
+  }
+
+  /** Step onto a station's tile and leave it unworked. About one in 25 stands in a doorway with no way round. */
+  public stepPastStation(stationId: string): boolean {
+    const hero = this.state.hero;
+    const floor = this.getFloor();
+    const station = floor.stations?.find((s) => s.id === stationId && !s.used) ?? floor.campfires?.find((c) => c.id === stationId);
+    if (!station || chebyshev(station.x, station.y, hero.x, hero.y) !== 1) return false;
+    this.steppingPast = stationId;
+    try {
+      return this.moveOrAct(station.x - hero.x, station.y - hero.y);
+    } finally {
+      this.steppingPast = null;
+    }
   }
 
   /** #36: Activate an adjacent single-use anvil, enchanting brazier, or distillation bench. */

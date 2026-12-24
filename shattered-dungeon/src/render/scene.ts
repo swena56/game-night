@@ -72,6 +72,8 @@ import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
 import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { hashSeed } from '../core/rng';
+import { createCampFlame, createCampfireMesh, createStationMesh, createWeakWallMesh } from './stationModels';
+import { createCamperFigure } from './npcModels';
 import { createEchoFigure, createRemains, createSignMesh, createStrangeFocal, createVeiledMesh } from './discoveryModels';
 import type { EchoFigure } from '../core/echoes';
 import { isFrayed, signDef } from '../core/hiddenSigns';
@@ -2614,6 +2616,10 @@ export class DungeonRenderer {
       case 'veil_parted':
         this.transientFx.push({ mesh: this.floorGlow(ev.x, ev.y, 0xaeb6d6, 1.3, 0), age: 0, life: 2, kind: 'glow', peak: 0.35, grow: [0.5, 1.1] });
         break;
+      case 'combo_assist':
+        this.addFloater(ev.comboName, '#facc15', ev.x, 1.6, ev.y, 1.1, 'info');
+        this.glowPulse(ev.x, 0.7, ev.y, 0xfacc15, 1);
+        break;
       case 'strange_used':
         this.glowPulse(ev.x, 0.8, ev.y, 0xf0d9a8, 1.2);
         break;
@@ -5097,7 +5103,7 @@ export class DungeonRenderer {
    */
   static readonly SHADOW_CASTING_PROPS = new Set([
     'door', 'stairs', 'pot', 'bar', 'shelf', 'bars', 'crys', 'statue', 'pylon', 'lever', 'push', 'gate', 'plank',
-    'chest', 'shrine', 'barrel', 'shop', 'crate', 'pillar', 'brazier', 'mirror', 'ledge',
+    'chest', 'shrine', 'barrel', 'station', 'campfire', 'camper', 'shop', 'crate', 'pillar', 'brazier', 'mirror', 'ledge',
   ]);
   static applyPropShadows(obj: THREE.Object3D, kind: string): void {
     const cast = DungeonRenderer.SHADOW_CASTING_PROPS.has(kind);
@@ -5674,6 +5680,41 @@ export class DungeonRenderer {
         mesh.position.set(s.x, 0, s.y);
         return mesh;
       });
+    }
+
+    // Forge stations, campfires with their traders, and walls that can be broken
+    for (const st of floor.stations ?? []) {
+      const at = st.y * floor.width + st.x;
+      if (!floor.tiles[at]?.explored) continue;
+      this.propOriginIdx = at;
+      this.placeProp(`station:${st.id}`, `${st.kind}:${st.used}`, () => atTile(createStationMesh(st.kind, st.used), st.x, st.y));
+    }
+    for (const c of floor.campfires ?? []) {
+      const at = c.y * floor.width + c.x;
+      // a strange room's hearth draws itself
+      if (!floor.tiles[at]?.explored || (floor.strange?.x === c.x && floor.strange.y === c.y)) continue;
+      this.propOriginIdx = at;
+      this.placeProp(`campfire:${c.id}`, '', () => atTile(createCampfireMesh(), c.x, c.y));
+      if (!floor.tiles[at].visible) continue;
+      this.placeProp(`campflame:${c.id}`, '', () => atTile(createCampFlame(c.x * 1.7 + c.y), c.x, c.y));
+      if (c.npc && !c.npc.traded) {
+        this.placeProp(`camper:${c.id}`, c.npc.name, () => {
+          const fig = createCamperFigure(c.npc!.name);
+          fig.position.set(c.x + 0.34, 0, c.y - 0.3);
+          fig.userData.phase = c.x + c.y;
+          return fig;
+        });
+      }
+    }
+    for (const w of floor.weakWalls ?? []) {
+      if (w.breached || !w.seen) continue;
+      const faces = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).filter(([dx, dz]) => {
+        const c = floor.tiles[(w.y + dz) * floor.width + w.x + dx];
+        return c?.explored && isPassable(c.type);
+      });
+      if (!faces.length) continue;
+      this.propOriginIdx = (w.y + faces[0][1]) * floor.width + w.x + faces[0][0];
+      this.placeProp(`weakwall:${w.x},${w.y}`, faces.join(';'), () => atTile(createWeakWallMesh(faces.map(([dx, dz]) => ({ dx, dz }))), w.x, w.y));
     }
 
     // Explosive & Oil Barrels (#2563)

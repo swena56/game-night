@@ -2,6 +2,7 @@ import { LOUDNESS, makeNoise } from '../noise';
 import { chebyshev, getTile, isPassable } from '../fov';
 import { igniteArea } from '../environment';
 import { smashCoversAround } from '../cover';
+import { breachWeakWall } from '../section4Features';
 import { igniteOil, OIL_TURNS, spawnOilSlick } from '../elements';
 import type { EventBus } from '../events';
 import { applyStatus } from '../status';
@@ -11,7 +12,7 @@ import { TileType, type BarrelData, type DungeonFloor, type Enemy } from '../typ
 export interface BarrelCtx {
   floor: DungeonFloor;
   events: EventBus;
-  log: (text: string, tone: 'info' | 'combat' | 'positive') => void;
+  log: (text: string, tone: 'info' | 'positive' | 'loot' | 'danger' | 'combat') => void;
   damageEnemy: (e: Enemy, amount: number, source: string) => void;
   /** Heroes standing at these tiles take the blast (solo: one, co-op: the party). */
   heroesNear: (x: number, y: number, r: number) => { damage: (n: number, source: string) => void }[];
@@ -29,6 +30,7 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
     igniteArea(floor, barrel.x, barrel.y, 1);
     // TODO #4: the blast also breaks cover around it
     for (const line of smashCoversAround(floor, barrel.x, barrel.y, 1)) ctx.log(line, 'combat');
+    for (const w of floor.weakWalls ?? []) if (chebyshev(w.x, w.y, barrel.x, barrel.y) <= 1) breachWeakWall(floor, w.x, w.y, ctx.events, ctx.log);
     const dmg = 12 + floor.depth * 3;
     for (const e of [...floor.enemies]) {
       if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {

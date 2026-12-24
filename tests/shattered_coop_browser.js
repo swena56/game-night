@@ -349,7 +349,11 @@ function startStaticWithCoopProxy(coopPort) {
       // phase 7 §3: the backpack opened over a full party panel stays on screen and above the cards
       await pg.keyboard.press('i');
       await pg.waitForSelector('.spd-inv-modal', { timeout: 20000 });
-      await pg.waitForTimeout(250);
+      // measured where it comes to rest: it opens with an 8px rise, and a busy machine can still be on its first frame here
+      await pg.evaluate(() => {
+        const box = document.querySelector('.spd-inv-modal');
+        return Promise.all([box, box.parentElement].flatMap((el) => el.getAnimations()).map((a) => a.finished.catch(() => {})));
+      });
       const inv = await pg.evaluate(() => document.querySelector('.spd-inv-modal').getBoundingClientRect().toJSON());
       assert.ok(inv.left >= -1 && inv.top >= -1 && inv.right <= width + 1 && inv.bottom <= height + 1,
         `Backpack escapes ${width}x${height} with the party panel up: ${JSON.stringify(inv)}`);

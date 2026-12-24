@@ -117,6 +117,7 @@ import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { releaseWardSource, wardStatus } from './bossStages';
 import { bossDamage } from './bossScripts';
+import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
 import { relitInBattle } from './encounter';
 import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
@@ -176,7 +177,7 @@ import {
 import { DARK_SIGHT, darkBite, FLAME_HOLD, FLAME_MIN_RADIUS, inLight, newFlame, planLastFlame, warnTurns } from './lastFlame';
 import type { FlamePlan } from './lastFlame';
 import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView, visibleRivals } from './compBotAI';
-import type { Hero } from './types';
+import type { Hero, StatusEffect } from './types';
 
 export const COOP_SAVE_VERSION = 2;
 
@@ -2507,7 +2508,7 @@ export class CoopEngine {
 
   private executeTurnCommandScoped(hero: CoopHero, cmd: PlayerCommand): number {
     const from = `${hero.x},${hero.y}`;
-    const cost = this.executeTurnCommandInner(hero, cmd);
+    const cost = this.state.match ? this.executeTurnCommandInner(hero, cmd) : this.signAilments(hero, () => this.executeTurnCommandInner(hero, cmd));
     if (cost > 0) {
       // Echo elites repeat what a hero did (#2607)
       hero.lastHeroAction =
@@ -2534,6 +2535,25 @@ export class CoopEngine {
     return cost;
   }
 
+  /**
+   * #82: every ailment a hero's own action lays on a foe, or renews, carries that hero's name, whatever laid it (a wand, a
+   * blow, a flask, a path's power). A teammate's next hit then sets it off (checkAndTriggerComboAssist).
+   */
+  private signAilments<T>(hero: CoopHero, act: () => T): T {
+    const before = new Map<StatusEffect, string>();
+    const mark = (s: StatusEffect) => `${s.duration}:${s.power}`;
+    for (const e of this.getFloor().enemies) for (const s of e.statuses) before.set(s, mark(s));
+    const out = act();
+    for (const e of this.getFloor().enemies) {
+      if (e.hp <= 0 || e.isAlly) continue;
+      for (const s of e.statuses) {
+        const was = before.get(s);
+        if (was === undefined || (was !== mark(s) && s.duration >= Number(was.split(':')[0]))) s.appliedByHeroId = hero.id;
+      }
+    }
+    return out;
+  }
+
   private executeTurnCommandInner(hero: CoopHero, cmd: PlayerCommand): number {
     if (hasStatus(hero.statuses, 'paralysis')) {
       this.addLog(`${hero.playerName} is paralyzed!`, 'danger');
@@ -2544,6 +2564,7 @@ export class CoopEngine {
 
     switch (cmd.type) {
       case 'wait':
+        if (!this.state.match) applyCampfireRestBonus(floor, hero, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
         return 1;
 
       case 'search': {
@@ -2657,6 +2678,9 @@ export class CoopEngine {
         }
 
         if (!this.state.match && cell.type === TileType.Wall && floor.inscription && readInscription(this.delveCtx(), hero, nx, ny)) return 1;
+
+        // #37: a pickaxe opens a weakened wall, as in solo
+        if (cell.type === TileType.Wall && hero.inventory.some((i) => i.templateId === 'pickaxe') && breachWeakWall(floor, nx, ny, this.events, (t, tone) => this.addLog(t, tone))) return 1;
 
         // #4 & #25: cover gives way to a heavy blow (poise 3+); disguised crate mimics spring on bump!
         if (isCover(cell.type) && !diagonalBlocked(floor, hero.x, hero.y, dx, dy)) {
@@ -3126,6 +3150,40 @@ export class CoopEngine {
         }
         relicArtUsed(hero);
         return 1;
+      }
+
+      case 'use_station': {
+        const camp = floor.campfires?.find((c) => c.id === cmd.stationId);
+        const station = floor.stations?.find((s) => s.id === cmd.stationId && !s.used);
+        const at = camp ?? station;
+        if (!at || chebyshev(at.x, at.y, hero.x, hero.y) > 1) {
+          this.lastRejectReason = station || camp ? 'Stand next to it first.' : 'It has already been used.';
+          return 0;
+        }
+        const name = (i: Item) => (i.level > 0 ? `${i.name} +${i.level}` : i.name);
+        if (camp) {
+          const npc = camp.npc;
+          if (!npc || npc.traded) {
+            this.lastRejectReason = 'There is nothing left to trade.';
+            return 0;
+          }
+          if (this.state.sharedGold < npc.price) {
+            this.lastRejectReason = `${npc.name} asks for ${npc.price} gold.`;
+            return 0;
+          }
+          this.state.sharedGold -= npc.price;
+          npc.traded = true;
+          this.addItemToHero(hero, npc.offerItem);
+          this.events.emit({ type: 'transaction', kind: 'buy', gold: npc.price, x: camp.x, y: camp.y, actorId: hero.id });
+          this.addLog(`${hero.playerName} trades ${npc.price} gold with ${npc.name} for ${name(npc.offerItem)}.`, 'loot');
+          return 1;
+        }
+        const ok = activateCraftStation(
+          station!, hero, this.rng, this.events, () => this.recalcHeroDerived(hero), name,
+          (i) => this.addItemToHero(hero, i), () => this.allocId(), (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone)
+        );
+        if (!ok) this.lastRejectReason = station!.kind === 'anvil' ? 'Equip a weapon or armor piece first.' : 'Equip a weapon first.';
+        return ok ? 1 : 0;
       }
 
       case 'use_shrine': {
@@ -4562,6 +4620,7 @@ export class CoopEngine {
       const setup = enemy.statuses.find((s) => primeable.has(s.kind) && s.appliedByHeroId && s.appliedByHeroId !== attacker.id);
       if (setup) {
         setterId = setup.appliedByHeroId;
+        setup.appliedByHeroId = undefined; // each ailment laid is set off once
         comboName = setup.kind === 'burning' ? 'Flare Detonation' : 'Combo Assist';
         bonusDmg = Math.max(2, Math.round(baseDmg * 0.15));
       }

@@ -74,4 +74,33 @@ describe('tap pathing', () => {
     for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx + 2; x <= cx + 4; x++) if (x !== cx + 3 || y !== cy) wall(floor, x, y);
     expect(findPath(floor, cx, cy, cx + 3, cy)).toEqual([]);
   });
+
+  it('paths walk around intact explored barrels unless the barrel itself is the goal', () => {
+    const { eng, floor, cx, cy } = arena();
+    floor.barrels = [{ id: 'keg-1', kind: 'explosive', x: cx + 1, y: cy, intact: true }];
+    const around = eng.planPathTo(cx + 2, cy);
+    expect(around.length).toBeGreaterThan(0);
+    expect(around.some((p) => p.x === cx + 1 && p.y === cy)).toBe(false);
+    // tapping the barrel directly still reaches it
+    const direct = eng.planPathTo(cx + 1, cy);
+    expect(direct).toEqual([{ x: cx + 1, y: cy }]);
+  });
+
+  it('a keg that plugs the only corridor is planned through last, so nobody is trapped, and Explore puts it off', () => {
+    const { eng, floor, cx, cy } = arena();
+    for (let x = cx - 4; x <= cx + 4; x++) {
+      wall(floor, x, cy - 1);
+      wall(floor, x, cy + 1);
+    }
+    for (let y = 0; y < floor.height; y++) if (y !== cy) wall(floor, cx + 1, y);
+    floor.barrels = [{ id: 'keg-block', kind: 'explosive', x: cx + 1, y: cy, intact: true }];
+    expect(eng.planPathTo(cx + 3, cy)[0]).toEqual({ x: cx + 1, y: cy });
+    expect(eng.knownBarrelAt(cx + 1, cy)?.id).toBe('keg-block');
+  });
+
+  it('foes still path past a keg as they did', () => {
+    const { floor, cx, cy } = arena();
+    floor.barrels = [{ id: 'keg', kind: 'explosive', x: cx + 1, y: cy, intact: true }];
+    expect(findPath(floor, cx, cy, cx + 2, cy)).toEqual([{ x: cx + 1, y: cy }, { x: cx + 2, y: cy }]);
+  });
 });

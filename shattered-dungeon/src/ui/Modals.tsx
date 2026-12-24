@@ -1,3 +1,4 @@
+import type { StationOffer } from '../core/section4Features';
 import { DUST_REROLL_COST,salvageMaterialYield,SCRAP_REINFORCE_COST } from '../core/crafting';
 import { unitSalePrice } from '../core/inventoryRules';
 import type { MerchantKind } from '../core/economy';
@@ -1268,6 +1269,34 @@ export const ShrineModal: React.FC<{
             </button>
           )}
           <button className="spd-btn" onClick={onClose}>Leave Shrine</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Asked before a forge station is worked or a campfire trader paid: what goes, what comes. */
+export const StationModal: React.FC<{
+  offer: StationOffer | null;
+  onUse: () => void;
+  onPast: () => void;
+  onClose: () => void;
+}> = ({ offer, onUse, onPast, onClose }) => {
+  if (!offer) return null;
+  return (
+    <div className="spd-modal-backdrop" onClick={onClose} data-testid="station-prompt">
+      <div className="spd-modal spd-overlay-end" role="alertdialog" aria-modal="true" aria-labelledby="spd-station-title" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+        <h3 id="spd-station-title" style={{ margin: 0 }}>{offer.title}</h3>
+        <div className="spd-inspect-box" style={{ width: '100%', textAlign: 'left', fontSize: 'var(--spd-fs-lg)', color: 'var(--bone)' }}>
+          <div><strong style={{ color: 'var(--blood-hi)' }}>Takes:</strong> {offer.takes}</div>
+          <div style={{ marginTop: 4 }}><strong style={{ color: 'var(--venom-hi)' }}>Gives:</strong> {offer.gives}</div>
+        </div>
+        <div className="spd-action-row" style={{ marginTop: 6 }}>
+          <button className="spd-btn" autoFocus onClick={onClose}>Leave it</button>
+          <button className="spd-btn" onClick={() => { onPast(); onClose(); }}>Step past</button>
+          <button className="spd-btn spd-btn-accent" disabled={!!offer.short} title={offer.short} onClick={() => { onUse(); onClose(); }}>
+            {offer.short ?? offer.action}
+          </button>
         </div>
       </div>
     </div>

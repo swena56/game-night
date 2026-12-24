@@ -131,6 +131,9 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
       // the hero's own gear only, and quiet: it plays under the blow that set it off
       if (ev.heroId === c.heroId) aud.playGearTrigger(ev.theme);
       return;
+    case 'combo_assist':
+      if (ev.attackerId === c.heroId || ev.setterId === c.heroId) aud.playGearTrigger('spark');
+      return;
     case 'item_upgraded':
       aud.playUpgradeChime();
       return;

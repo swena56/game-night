@@ -158,6 +158,7 @@ ShopModal,
 ShortcutsModal,
 ShrineModal,
 ChallengeModal,
+  StationModal,
 type CoopNetDiagnostics,
 } from './Modals';
 import { packCapacity,slotsUsed } from '../core/inventoryRules';
@@ -174,6 +175,7 @@ import { FLARE_OIL_COST } from '../core/actions/delve';
 import { pickArtTarget } from './aimPick';
 import { healPotionFor } from './healPotion';
 import { reachFor, windowAt } from './nearby';
+import { askableAt } from '../core/section4Features';
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
 import { ActButton } from './hud/ActButton';
@@ -239,7 +241,7 @@ export interface ShatteredAppProps {
 /** As a ref: takes the keyboard without scrolling the window down to it. */
 const focusInPlace = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
 
-type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'hero' | 'journal' | 'inscription' | 'inscriptionCodex' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'look' | 'report' | 'coop' | 'trade';
+type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'station' | 'hero' | 'journal' | 'inscription' | 'inscriptionCodex' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'look' | 'report' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -348,6 +350,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [tick, setTick] = useState(0);
   const [modal, setModal] = useState<ActiveModal>('none');
   const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [stationId, setStationId] = useState<string | null>(null);
+  /** Set for the one co-op step that walks past a station instead of asking about it. */
+  const pastStationRef = useRef(false);
   const [targetMode, setTargetMode] = useState<TargetMode>(null);
   const [floaters, setFloaters] = useState<ProjectedFloater[]>([]);
   const [muted, setMuted] = useState(false);
@@ -912,6 +917,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (currentCoop && !mayControlCoop(currentCoop, coopClientRef.current?.playerId ?? '')) {
         return Promise.resolve({ ok: false, error: 'Spectators cannot perform gameplay actions.' });
       }
+      // Co-op: ask before working a forge station or trading at a campfire. (Solo: the engine asks, station_prompt.)
+      if (cmd.type === 'move' && currentCoop && !currentCoop.match && engineRef.current && !pastStationRef.current) {
+        const eng = engineRef.current;
+        const at = askableAt(eng.getFloor(), eng.state.hero.x + cmd.dx, eng.state.hero.y + cmd.dy);
+        if (at && prefsRef.current.skipConfirms) cmd = { type: 'use_station', stationId: at.id };
+        else if (at && eng.getStationOffer(at.id)) {
+          setStationId(at.id);
+          setModal('station');
+          return Promise.resolve({ ok: true });
+        }
+      }
       // A second press toward a known carving just reopens its text, like tapping it on the map.
       if (cmd.type === 'move' && engineRef.current) {
         const eng = engineRef.current;
@@ -1141,13 +1157,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         softOccupied.add(ally.y * floor.width + ally.x);
       }
     }
-    return findPath(floor, hero.x, hero.y, tx, ty, {
+    const route = (blocked: Set<number>) => findPath(floor, hero.x, hero.y, tx, ty, {
       levitating: hasStatus(hero.statuses, 'levitation'),
       avoidHazards: true,
-      occupied,
+      occupied: blocked,
       softOccupied,
       allowGoalOccupied: true,
     });
+    // round stations, traders and kegs, as in solo, unless there is no other way
+    const around = route(new Set([...occupied, ...eng.bumpTiles()]));
+    return around.length ? around : route(occupied);
   }, []);
 
   const stopAutoWalk = useCallback((): boolean => {
@@ -1420,6 +1439,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           handleWorldEvent(ev);
         } else if (ev.type === 'state_updated') {
           forceRefresh();
+        } else if (ev.type === 'station_prompt') {
+          setStationId(ev.stationId);
+          setModal('station');
         } else if (ev.type === 'challenge_prompt') {
           setChallengeId(ev.challengeId);
           setModal('challenge');
@@ -1640,6 +1662,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         window.setTimeout(() => setToastMsg((cur) => (cur?.text === text ? null : cur)), 2500);
       };
 
+      // A keg filling the only way on: walking further would kick it, so that is left to the player. Tapping the keg itself is not.
+      const kegAhead = (eng: GameEngine, next: { x: number; y: number }, left: number): boolean => {
+        const keg = left > 0 ? eng.knownBarrelAt(next.x, next.y) : null;
+        if (keg) interrupted(`${keg.kind === 'explosive' ? 'a powder keg' : 'an oil barrel'} fills the way. Step into it to kick it.`);
+        return !!keg;
+      };
+
       // Co-op auto-walk: step sequentially awaiting each authoritative server ack so latency never causes stale skips
       if (coopStateRef.current) {
         const startDepth = coopStateRef.current.currentDepth;
@@ -1672,9 +1701,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               interrupted('the route is blocked.');
               break;
             }
+            if (kegAhead(eng, next, queue.length)) {
+              failed = true;
+              break;
+            }
             const hpBefore = eng.state.hero.hp;
+            const asked = askableAt(eng.getFloor(), next.x, next.y);
             const res = await dispatchCoopOrLocal({ type: 'move', dx, dy }, () => {});
             if (autoWalkGenRef.current !== gen) break;
+            if (asked) {
+              failed = true;
+              break;
+            }
             if (!res.ok) {
               if (replans < 2 && engineRef.current) {
                 replans++;
@@ -1719,11 +1757,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const next = queue.shift()!;
         const dx = next.x - eng.state.hero.x;
         const dy = next.y - eng.state.hero.y;
+        if (kegAhead(eng, next, queue.length)) {
+          stopAutoWalk();
+          return;
+        }
         const hpBefore = eng.state.hero.hp;
         const moved = eng.moveOrAct(dx, dy);
         syncAndSave();
         if (!moved) {
-          interrupted('the route is blocked.');
+          // walked up to a forge station or a trader: the question is open, nothing is blocked
+          if (!askableAt(eng.getFloor(), next.x, next.y)) interrupted('the route is blocked.');
           stopAutoWalk();
           return;
         }
@@ -3093,8 +3136,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
     typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
-      ? { title: 'Finding your way', body: 'Tap a floor tile to walk to it. Explore walks on its own until something turns up.' }
-      : { title: 'Finding your way', body: 'Click a floor tile, or use WASD or the arrow keys. X explores on its own until something turns up.' },
+      ? { title: 'Finding your way', body: 'Tap a floor tile to walk to it. Explore walks to the nearest unexplored spot or item.' }
+      : { title: 'Finding your way', body: 'Click a floor tile, or use WASD or the arrow keys. X walks to the nearest unexplored spot or item.' },
   ];
 
   // A tap on the dungeon that opens a window must not also press what appears under the finger (#2789).
@@ -3184,7 +3227,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     { id: 'search', label: 'Search', icon: 'search', key: 'F', title: 'Look for secret doors, traps and mimics (F)', run: () => { dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea()); } },
     { id: 'sneak', label: 'Sneak', name: hero.sneaking ? 'Sneaking' : undefined, icon: 'sneak', key: 'Z', title: 'Walk without a sound (Z)', on: hero.sneaking ?? false, run: () => { void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak()); } },
     {
-      id: 'explore', label: 'Explore', icon: 'explore', key: 'X', title: 'Explore until something turns up (X)',
+      id: 'explore', label: 'Explore', icon: 'explore', key: 'X', title: 'Move toward the nearest unexplored area or item (X)',
       run: () => {
         if (autoWalkTimerRef.current !== null) {
           stopAutoWalk();
@@ -4928,6 +4971,21 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onCoopCommand={coopState ? (cmd) => dispatchCoopOrLocal(cmd, () => {}) : undefined}
           onClose={() => setModal('none')}
           onRefresh={() => { syncAndSave(); forceRefresh(); }}
+        />
+      )}
+      {eng && modal === 'station' && stationId && (
+        <StationModal
+          offer={eng.getStationOffer(stationId)}
+          onUse={() => void dispatchCoopOrLocal({ type: 'use_station', stationId }, () => eng.getFloor().campfires?.some((c) => c.id === stationId) ? eng.tradeAtCampfire(stationId) : eng.activateStation(stationId))}
+          onPast={() => {
+            const f = eng.getFloor();
+            const at = f.stations?.find((s) => s.id === stationId) ?? f.campfires?.find((c) => c.id === stationId);
+            if (!at) return;
+            pastStationRef.current = true;
+            void dispatchCoopOrLocal({ type: 'move', dx: at.x - eng.state.hero.x, dy: at.y - eng.state.hero.y }, () => eng.stepPastStation(stationId));
+            pastStationRef.current = false;
+          }}
+          onClose={() => setModal('none')}
         />
       )}
       {eng && modal === 'challenge' && challengeId && (

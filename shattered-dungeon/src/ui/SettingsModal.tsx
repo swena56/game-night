@@ -286,7 +286,7 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set }) => {
         <Choice label="Animation speed" value={prefs.animMode} options={[['normal', 'Normal'], ['fast', 'Fast'], ['instant', 'Instant']]} onChange={(v) => set('animMode', v)} />
         <Toggle label="Enemy intent markers" hint="Show what each foe will do next" checked={prefs.intentPips !== false} onChange={(v) => set('intentPips', v)} />
         <Toggle label="First-time tips" hint="Explain new things as they appear" checked={prefs.contextTips !== false} onChange={(v) => set('contextTips', v)} />
-        <Toggle label="Skip danger warnings" hint="Step on traps and lava, or drink unknown potions near foes, without being asked" checked={Boolean(prefs.skipConfirms)} onChange={(v) => set('skipConfirms', v)} />
+        <Toggle label="Skip danger warnings" hint="Step on traps and lava, drink unknown potions near foes, or use forge stations, without being asked" checked={Boolean(prefs.skipConfirms)} onChange={(v) => set('skipConfirms', v)} />
       </Section>
       <Section title="Playtest counts">
         <Toggle

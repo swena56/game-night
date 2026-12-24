@@ -1,5 +1,7 @@
 // Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies (&only=rat,potion filters by name)
 import * as THREE from 'three';
+import { createCampFlame, createCampfireMesh, createStationMesh, createWeakWallMesh } from '../src/render/stationModels';
+import { createCamperFigure } from '../src/render/npcModels';
 import { EFFECTS, emitEffect, seededRandom, type EffectId } from '../src/render/effects';
 import { PARTICLE_CAP, ParticlePool } from '../src/render/particles';
 import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION, type ProjectileStyle } from '../src/render/projectileFx';
@@ -82,6 +84,9 @@ if (set === 'heroes') {
       [`shrine ${kind}`, () => M.createShrineMesh(kind, false)] as [string, () => THREE.Object3D],
       [`shrine ${kind} used`, () => M.createShrineMesh(kind, true)] as [string, () => THREE.Object3D],
     ]),
+    ...(['anvil', 'brazier', 'distillation'] as const).flatMap((k) => [false, true].map((u): [string, () => THREE.Object3D] => [`station ${k}${u ? ' used' : ''}`, () => createStationMesh(k, u)])),
+    ['campfire', () => { const o = createCampfireMesh(); o.add(createCampFlame(0)); return o; }], ['weak wall', () => createWeakWallMesh([{ dx: 0, dz: 1 }])],
+    ...['Old Brigid', 'Tallow', 'Brother Corin', 'Mirella'].map((n): [string, () => THREE.Object3D] => [`camper ${n}`, () => createCamperFigure(n)]),
     ['barrel boom', () => M.createBarrelMesh('explosive')], ['barrel oil', () => M.createBarrelMesh('oil')], ['lever on', () => M.createLeverMesh(true)], ['lever off', () => M.createLeverMesh(false)],
     ['plate', M.createPressurePlateMesh], ['push block', M.createPushBlockMesh], ['bridge', M.createBridgeMesh], ['vault gate', M.createVaultGateMesh], ['rune seal', M.createRuneSealMesh],
     ...(['poison_dart', 'fire', 'alarm', 'chilling', 'toxic_vent', 'gripping'] as TrapKind[]).map((kind) => [`trap ${kind}`, () => F.createTrapMesh(kind)] as [string, () => THREE.Object3D]),

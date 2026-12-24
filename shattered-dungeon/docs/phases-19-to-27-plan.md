@@ -1,11 +1,12 @@
 # Torchworn: phases 19 to 27
 
 Further phases for making Torchworn better to play. Written 2026-12-23 against `torchworn-content` at `7890829` (1.0.3), and
-revised the same day against `d3b1fc4` (1.1.0, the rebuilt interface) and `e744e23` (quick keys, refill and eat buttons).
+revised the same day against `d3b1fc4` (1.1.0, the rebuilt interface) and `e744e23` (quick keys, refill and eat buttons). Last revised 2026-12-24 at `763d1f1`.
 **Status: proposal.** Nothing here is approved or started.
 
 - This continues `next-phases-plan.md`, which covers phases 9 to 18. It repeats none of that work and points to it where the two meet.
 - Its working rules, standing design decisions and balance checks (section 4 there) apply here unchanged.
+- **Order of work and releases:** see `roadmap.md`, which replaces section 6 here where they differ.
 - Contains spoilers.
 
 ## Contents
@@ -208,6 +209,37 @@ The rules explain it. This is how many turns in a row a calm hero must spend in 
 - **Most bots don't try.** Only the balance bots know how to kick. The one in this sample took 14 of its 22 ready drops. The three personality bots took none of 55, because they have no code for it. So the 3% of
   kills in 2.2 comes partly from bots that can't play this way, and says less about people than it seemed to.
 
+### 2.6 Whether oil is ever short
+
+Measured 2026-12-24 over 39 mortal runs. "Reserve" is what is in the torch plus what is in the pack when the hero goes down a floor, in turns of bright light.
+
+| Region | Times a floor was left | Middle reserve | Left with less than one flask in all | Middle purse when short |
+|---|---|---|---|---|
+| 1 | 190 | 1,141 | 1% | 1,011 gold (2 cases) |
+| 2 | 174 | 1,806 | 5% | 1,684 |
+| 3 | 157 | 1,482 | 21% | 2,051 |
+| 4 | 113 | 1,030 | **33%** | 2,678 |
+| 5 | 40 | 405 | **43%** | 3,093 |
+
+In 17 of the 39 runs the torch went out completely at least once.
+
+What each floor costs, from the 16 runs where resting was counted separately:
+
+| Region | Burnt while doing things, per floor | Burnt while resting, per floor | Resting's share |
+|---|---|---|---|
+| 1 | 246 | 38 | 13% |
+| 2 | 301 | 106 | 26% |
+| 3 | 304 | 189 | 38% |
+| 4 | 378 | 234 | 38% |
+| 5 | 404 | 710 | **64%** |
+
+- **Oil is plentiful, then suddenly it isn't.** For ten floors the pack fills with flasks and the torch is no decision at all. After that a growing share of floors are left with less than one flask.
+- **Resting is where it goes.** Every floor has one flask lying on it, worth 300 turns. That nearly covers what a hero burns by *doing* things, at any depth. The rest of the bill is healing by waiting. So rest already
+  has a price. Nobody is told it, and it arrives ten floors late.
+- **The bot that barely rests never ran short** (0 of 74 floors, four runs). Its low resting is a likely reason, though it also plays differently in other ways.
+- **They had the money.** Heroes who left a floor short of oil usually carried a good deal of gold (last column above). Either they met no merchant in time, or the bots don't shop for oil well. That was not separated.
+- **Runs differ widely.** One batch of 23 runs was short on 36% of region 3 floors, and the other batch of 16 on 4%. The direction is safe to use. The exact share is not.
+
 ---
 
 ## 3. How these phases fit with 9 to 18
@@ -255,6 +287,8 @@ The goal isn't a shorter game. It is more decisions in the same evening.
 **What this already settles:** do 19B first. It removes most presses and costs little. The walking itself lasts about 20 seconds a floor, so 19C is worth doing only if watched players mind it.
 
 #### 19B. Movement that carries on
+
+**Approved 2026-12-24 and moved to release 1.2.** The full specification is in `roadmap.md`, section 6.5. It replaces the lists below where they differ: ordinary items no longer stop Explore, and it is weaker with the torch out.
 
 | Now | Proposal |
 |---|---|
@@ -304,7 +338,7 @@ If 19A shows that backtracking is built into the floors, change their shape. Opt
 
 12B decides how much rest can heal. Whatever it decides, the act itself should be short and honest.
 
-- [ ] Before resting, show the price in one line: "To full: about 90 turns, 45 oil, a little hunger" (S)
+- [ ] Before resting, show the price in one line: "To full: about 90 turns, 90 oil at Bright or 45 at Low, a little hunger" (S). In region 5 this is where two thirds of all oil goes (2.6), and today nothing says so
 - [ ] Offer two amounts where they differ enough to matter, such as "until steady" and "until full" (S)
 - [ ] Test a denser rest: double the healing and double the oil and hunger per turn while resting, so the price in supplies is unchanged and the turns are halved (M). Watch what else
       counts turns: patrols, status effects, sanity, wand charges
@@ -386,8 +420,13 @@ place, and no run has more than about four meetings (now up to 35).
 
 #### 20D. Oil as a decision
 
-- [ ] Measure oil left at the end of each floor by difficulty and class. If it is never short, stance is not a choice (S)
-- [ ] Show the oil a floor is likely to need beside what is held, once, on arrival (S)
+Measured in 2.6: for ten floors there is so much oil that stance doesn't matter, and then resting eats it. A choice needs a steadier supply, not simply less of it.
+
+- [ ] **Settle 12B first.** If resting stops at 75% of health, much of the late shortage goes with it. Changing oil and rest together would hide which one worked
+- [ ] Then move oil, don't add it: fewer spare flasks on floors 3 to 10, more certain ones from 11 to 20 (S). Aim for a reserve of one to three flasks at every depth
+- [ ] Never let bad luck decide it. A hero who comes down with less than one flask should find a source of light early on that floor: a flask, a cold sconce, or a merchant (M)
+- [ ] Find out why heroes with full purses run dry: no merchant near, or bots that don't buy (S)
+- [ ] Say "about two floors of oil left" beside the count, worked out from the player's own last few floors (S). It is easier to act on than a number out of 450
 - [ ] Offer trades against light more often than against gold: the oil-for-sanity shrine and the Black Hearth are the pattern (S)
 
 **Measures:** people put out the torch by choice at least once in most runs that pass floor 5; surprise blows reach 12 to 15% of hits for ordinary play, and at least 25% for a stealth build; stealth builds win
@@ -532,13 +571,22 @@ is coming back *well*, and knowing that your progress is safe.
 
 #### 23A. Coming back
 
-- [ ] Resuming after more than about an hour shows a small card over the paused view (M):
+**What happens today, read from the code.** A saved run opens straight into the dungeon, behind a short "Returning to the dungeon…". The title screen is skipped, so its Continue button, which names the hero,
+level and floor, isn't seen on return. The camera and the remembered map come back as they were. Nothing says where you are, what you were doing or how long you have been away.
+
+That is right after five minutes, and hard after five days. Most of what a reminder needs is already in the saved run: floor, health, oil, hunger, bounty, map notes and the message log. **The time of the
+last save is not**, and without it the game can't tell five minutes from five days. So that comes first.
+
+- [ ] Store the time with each save (S). An old save without one counts as a short break. Keep it beside the run, not in its state, because replays and seeds must not depend on the clock
+- [ ] Resuming after more than about an hour shows a small card over the waiting game (M):
   - where you are and what you were doing: "Floor 9, Iron Gaol. Two rooms unexplored; the stairs are found"
   - what matters now: health, oil, hunger, any status running out
-  - the last three things that happened
+  - the last three things that happened, from the log
   - your open quest or bounty, and your own map notes
 - [ ] One tap dismisses it. It never spends a turn, and doesn't appear after a short break (S)
-- [ ] The title screen's Continue button already names the hero, level and floor. Add when you last played (S)
+- [ ] If a foe is in view, name it on the card's first line (S). Tapping by reflex in the middle of a forgotten fight is the worst way to come back
+- [ ] The first tap after the card only closes it, and never also walks (S)
+- [ ] Show when you last played on the title screen's Continue button too (S)
 
 #### 23B. Good places to stop
 
@@ -561,6 +609,8 @@ that on their own: Safari may remove a site's stored data after about a week wit
 
 - [ ] Test a phone call, a locked screen, a dead battery, a full disk and two open tabs, in the middle of a fight. Write down what each one does (M)
 - [ ] Two tabs on one run: the second says so, instead of the last writer winning silently (S). No guard against this was found in the code
+- [ ] A slow start must not cost a run (S). If storage takes more than about 7.5 seconds to answer, the page gives up and shows a *new* run. Once a turn is taken there, the old run is no longer loaded, and
+      the new run's saves go into the same slot: the first moves the old run to the backup, and the second replaces that as well. Read from the code, not reproduced. Offer "still looking for your run" with a choice instead
 - [ ] When a save fails, say what to do about it, not only that it failed (S)
 
 **Measures:** ten testers who return after a day act sensibly within 15 seconds, without opening three windows to find out where they were; no progress lost in any interruption test; export and import
@@ -766,6 +816,8 @@ Much of this is done: the renderer drops to 30 frames a second when idle, and a 
 
 These can go into the next small release. None is meant to change balance. The first may slightly: routes get longer, and bots stop setting off kegs by accident, so rerun the band.
 
+**Status, 2026-12-24:** fixes 1 to 6 are in 1.1.1. A keg in the only way on is planned through last: auto-walk stops beside it and says why, and the bots kick it. Fix 7 is open.
+
 | # | Fix | Size | Why now |
 |---|---|---|---|
 | 1 | **Explore must go round barrels.** Treat intact barrels as blocked when planning a route, unless the player taps the barrel itself. Check tap-to-walk, the bots, and co-op's own planner too. Add a test: a keg in a corridor is walked around, or Explore stops and says why | S | It sets off explosions beside players who only pressed Explore. Reproduced |
@@ -828,7 +880,8 @@ These can go into the next small release. None is meant to change balance. The f
 | 7 | Should there be aids that make the game gentler? Do they count for Ascension? | Yes to aids. No to Ascension, yes to everything else | 24C |
 | 8 | Is translation wanted at all? | Not now. If ever, decide before phase 22 rewords text | 22 |
 | 9 | Which two competitive modes should be featured? | Decide after counting; probably the Crucible and the race | 25E |
-| 10 | Is a 2D fallback worth its size? | Only if 27A finds phones that can't manage | 27D |
+| 10 | Should oil matter from the start, or stay generous for the first ten floors? | Generous to floor 2, then a steady reserve of one to three flasks | 20D |
+| 11 | Is a 2D fallback worth its size? | Only if 27A finds phones that can't manage | 27D |
 
 ---
 
@@ -865,6 +918,10 @@ walked in circles; one of them never reached floor 6 and isn't counted. The tabl
 **The room measurement (2.5).** Seeds `P21-*`, full length, with the strategist, aggressive, explorer and balanced bots. A fight is a run of actions with an aware foe in view, ending after more than five turns without one. It
 counts what was on the board, not whether the hero held the right wand, so the figures for water, gas and oil are upper limits. Keg strength compares the blast with a foe's full health, turn by turn, before armour.
 
+**The oil measurement (2.6).** Seeds `P20D-*`: 23 runs by the balanced (Normal and Hard), strategist and explorer bots, then 16 by the balanced, practised, strategist and aggressive bots with rest counted separately.
+Special side floors are left out. Only heroes still alive are counted at each depth, so the deep rows describe the better runs. Region 5 rests on few floors. Hard had six runs, too few to compare with Normal, and three or four runs a class
+in the first batch are too few to compare classes. Bots rest until nearly healed, which people may not do, so people may burn less.
+
 **What limits the turn measurement:**
 
 - **Fifteen runs is few.** They give 93,693 turns, but the runs differ a lot from one another. Trust the order of magnitude and the pattern by region, not the decimals.
@@ -889,5 +946,6 @@ already; earlier plans listed work that had been done.
 | 2026-12-23 | First version |
 | 2026-12-23 | 19A partly answered (2.4): 38 presses a floor, and the present exploring order is the best of four. So 19B comes first and 19C is optional. Found that Explore kicks powder kegs. Claims rechecked against 1.1.0 |
 | 2026-12-23 | The Hollow and the room measured (2.5). 20C now aims for a middle rather than more meetings, with a limit per run. 21 puts lining up kicks and setting off kegs from range first, and drops the claim that blasts fade with depth. Corrected: the personality bots never kick |
+| 2026-12-24 | Oil measured (2.6): plentiful for ten floors, then short, because resting burns it. 20D now waits for the rest rule and moves oil instead of only showing it. 23A rewritten: a return skips the title screen, and saves carry no time. Added the slow-storage risk to 23D |
 
-**Worth deepening next:** whether oil is ever short, by class and difficulty (20D), and what resuming a run after a break actually shows (23A).
+**Worth deepening next:** reproduce the slow-storage case in a browser (23D), and find out why heroes with gold run out of oil (20D).

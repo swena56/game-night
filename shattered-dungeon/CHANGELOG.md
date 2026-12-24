@@ -2,7 +2,34 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## 1.1.0 (unreleased)
+## 1.1.1 (unreleased)
+
+Things that were in the dungeon but could not be seen, asked about or, in co-op, used.
+
+### Added
+- Anvils, enchanting braziers and distillation benches are drawn, and look spent once used. So are campfires, with their
+  traders, and walls weak enough to break: cracks and fallen grit once you have noticed the dust.
+- In co-op, forge stations work, campfires warm whoever waits beside them, their traders take the party's gold, and a pickaxe
+  opens weak walls.
+- A powder keg going off beside a weak wall breaks it.
+
+### Changed
+- Stepping into a forge station or a campfire trader asks first, naming what goes and what comes. Two potions or a good
+  enchantment used to go without a word, and a trader took the gold at once. "Skip danger warnings" turns the question off.
+- Explore and tap-to-walk go round stations, traders and barrels. When a barrel fills the only way, the walk stops beside it
+  and says so.
+- Combos in co-op work: hit a foe carrying a friend's ailment and it goes off for 15% more, once for each ailment laid, with a
+  callout and a sound. It had never happened in play.
+- Game Night's "Daily Seed" is the game's own daily dungeon.
+
+### Fixed
+- Online co-op refused to pick up or use what lies under you with a full pack, and refused auto-pickup rules.
+- A burning foe could run into the water the hero stood in and share the tile.
+- Thorns no longer answer the blow that killed you, which could level up and heal the dead.
+- "Larger text" grows by its full step. An older rule undercut it, and headings shrank.
+- The browser is asked to keep saved runs.
+
+## 1.1.0
 
 The interface has been rebuilt. Rules, prices, capacity and saves are as they were. How it is put together:
 docs/ui-design-system.md.

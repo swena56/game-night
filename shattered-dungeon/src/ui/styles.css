@@ -1306,16 +1306,6 @@ body.spd-pad-active .spd-modal :focus {
 /* toasts open under the top HUD (and the co-op turn banner) instead of over the hero's name and HP */
 /* drawn icons inline with text (IconText): sit on the text's centre line with a little air */
 .spd-inline-icon { margin: 0 1px; vertical-align: -0.15em !important; }
-/* Large text steps the whole type scale up, so labels without their own override grow too */
-.spd-root.spd-large-text {
-  --spd-fs-xs: 12px;
-  --spd-fs-sm: 13px;
-  --spd-fs-md: 14px;
-  --spd-fs-lg: 15px;
-  --spd-fs-xl: 16px;
-  --spd-fs-2xl: 18px;
-  --spd-fs-3xl: 22px;
-}
 /* status pills explain themselves on tap (App.tsx), so they read as buttons */
 
 /* Gameplay depth phase 2: the torch chip replaces the hunger label (tap to cycle bright → low → doused) */

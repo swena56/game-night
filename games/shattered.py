@@ -35,7 +35,7 @@ def coop_match_result(code, timeout=1.5):
 
 def daily_seed():
     today = datetime.date.today().isoformat()
-    return f"SPD-{today}"
+    return f"DAILY-{today}"
 
 
 class ShatteredDungeon(Game):

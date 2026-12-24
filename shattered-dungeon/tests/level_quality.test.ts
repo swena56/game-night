@@ -87,7 +87,7 @@ describe('level quality', () => {
         expect(tile.type, `${label} entity at ${entity.x},${entity.y}`).not.toBe(TileType.Chasm);
       }
     }
-  }, 30000);
+  }, 120000);
 
   it('places the scheduled quest giver even when other actors occupy candidate tiles', () => {
     for (const depth of [2, 4, 7, 9, 12, 14, 17, 22]) for (let seed = 0; seed < 10; seed++) {

@@ -692,7 +692,8 @@ export function runEnemyTurn(
   if (living && enemy.aiState !== 'fleeing' && !(canSeeHero && dist === 1)) {
     const water = waterFor(enemy, floor);
     const path = water ? findPath(floor, enemy.x, enemy.y, water.x, water.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true }) : [];
-    if (path.length > 0 && path.length <= 5) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+    // a path may end on whoever stands in that water
+    if (path.length > 0 && path.length <= 5 && !(path[0].x === hero.x && path[0].y === hero.y)) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
   }
 
   // Territorial faction infighting (#23): rival dungeon ecologies aggro each other in the same chamber
@@ -950,11 +951,13 @@ export function runEnemyTurn(
       if (outcome.damage > 0) {
         cb.damageHero(outcome.damage, enemy.name);
         // round 2: Thorned Vow bites back
-        const vow = opts.competitive ? 0 : relicThorns(hero, floor.depth);
+        // (none of this once the blow has killed: a kill from beyond the grave could level the hero up and heal the corpse)
+        const alive = hero.hp > 0;
+        const vow = opts.competitive || !alive ? 0 : relicThorns(hero, floor.depth);
         if (vow > 0 && enemy.hp > 0) cb.damageEnemy(enemy, vow, 'Thorned Vow');
         // Briar-Forged armour, and the Aegis Reflector pairing on top of it
         const briar = gearStat(hero, 'thorns', { floor, classic: opts.competitive }) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
-        if (briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
+        if (alive && briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
         if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
           applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');

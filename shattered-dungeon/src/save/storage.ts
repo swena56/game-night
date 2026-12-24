@@ -30,9 +30,17 @@ const STORE_META = 'meta';
  * one connection run in the order they are created. A closed or replaced connection is reopened on next use.
  */
 let dbPromise: Promise<IDBDatabase | null> | null = null;
+let persistRequested = false;
+
+function requestPersistentStorage(): void {
+  if (persistRequested || typeof navigator === 'undefined') return;
+  persistRequested = true;
+  void navigator.storage?.persist?.().catch(() => {});
+}
 
 function openDB(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  requestPersistentStorage();
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve) => {
     try {

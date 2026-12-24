@@ -146,6 +146,8 @@ export type PlayerCommand =
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }
   | { type: 'use_shrine'; shrineId: string; grand?: boolean }
+  /** Work a forge station beside you, or take a campfire trader's offer (the client asks first). */
+  | { type: 'use_station'; stationId: string }
   | { type: 'close_door' }
   /** #2599: ease a shut door ajar, or push an ajar one to. */
   | { type: 'crack_door'; x: number; y: number }
