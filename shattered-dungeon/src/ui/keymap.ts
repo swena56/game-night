@@ -26,6 +26,8 @@ export type KeyAction =
   | 'rotateLeft'
   | 'rotateRight'
   | 'recenter'
+  | 'zoomIn'
+  | 'zoomOut'
   | 'help';
 
 export interface KeyActionDef {
@@ -56,10 +58,12 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'heroStats', label: 'Hero', help: 'Hero stats, talents and subclass', keys: ['h'], rebindable: true },
   { id: 'journal', label: 'Journal', help: 'Journal, bestiary and lore', keys: ['j'], rebindable: true },
   { id: 'look', label: 'Look around', help: 'List everything in sight and where it is; takes no time', keys: ['l'], rebindable: true },
-  { id: 'stairs', label: 'Use', help: 'Use the stairs or altar you stand on, or the shop, pot, altar or person beside you', keys: ['Enter', '>', '<'], rebindable: true },
+  { id: 'stairs', label: 'Use', help: 'Use the stairs or altar you stand on, or what is beside you: chest, altar, pot, person, shop, sconce, loot…', keys: ['Enter', '>', '<'], rebindable: true },
   { id: 'rotateLeft', label: 'Rotate left', help: 'Rotate the camera left', keys: ['q'], rebindable: true },
   { id: 'rotateRight', label: 'Rotate right', help: 'Rotate the camera right', keys: ['e'], rebindable: true },
   { id: 'recenter', label: 'Recenter', help: 'Recenter the camera on your hero', keys: ['c'], rebindable: true },
+  { id: 'zoomIn', label: 'Zoom in', help: 'Bring the camera closer', keys: ['+', '='], rebindable: true },
+  { id: 'zoomOut', label: 'Zoom out', help: 'Pull the camera back', keys: ['-', '_'], rebindable: true },
   { id: 'help', label: 'Shortcuts', help: 'Show this list', keys: ['?'], rebindable: false },
 ];
 
@@ -85,7 +89,7 @@ export const MOVE_KEYS: Record<string, [number, number]> = {
 
 /** Rows the help shows that aren't single actions. */
 export const EXTRA_HELP: readonly [string, string][] = [
-  ['WASD / Arrows / Numpad 1–9', 'Move and melee attack (8 directions)'],
+  ['WASD / Arrows / Numpad 1–9', 'Move, attack, and use whatever you walk into (8 directions)'],
   ['Click / Tap floor or minimap', 'Walk there'],
   ['1 – 4 (top row)', 'Use quickslots 1–4'],
   ['Right-drag', 'Rotate the camera'],

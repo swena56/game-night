@@ -12,7 +12,10 @@ docs/ui-design-system.md.
 - New keys, both rebindable: U drinks a Potion of Healing (never when it would do nothing), O throws at once at the nearest foe.
   Pressing B twice also throws at the nearest.
 - Buttons beside your health refill the torch and eat, with how many you carry. They hold back when it would be wasted.
-- Enter uses the altar you stand on as well as the stairs, and otherwise the shop, pot or person beside you.
+- Enter uses the altar you stand on as well as the stairs, and otherwise whatever is beside you: shop, pot, person, chest,
+  sconce, shelf, locked door, loot. Walking into a pot, altar, quest giver or merchant opens their window; the same step
+  again walks on.
+- + and − zoom the camera.
 - On a large screen the backpack, merchant and full-pack windows use the room there is, and no window shrinks as the screen grows.
 - One panel describes an item wherever you meet it: backpack, merchant, or a find you have no room for. It gives the verdict
   first, then each figure against what you wear, in words and arrows as well as colour.

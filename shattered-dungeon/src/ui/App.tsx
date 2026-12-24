@@ -173,6 +173,7 @@ import './sheets.css';
 import { FLARE_OIL_COST } from '../core/actions/delve';
 import { pickArtTarget } from './aimPick';
 import { healPotionFor } from './healPotion';
+import { reachFor, windowAt } from './nearby';
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
 import { ActButton } from './hud/ActButton';
@@ -1756,6 +1757,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const handleTileClickRef = useRef<(tx: number, ty: number) => void>(() => {});
   const aimQuickslotRef = useRef<(eng: GameEngine, kind: 'throw' | 'zap', itemId: string) => void>(() => {});
+  const stepRef = useRef<(eng: GameEngine, dx: number, dy: number) => void>(() => {});
+  const steppedIntoRef = useRef('');
+  const useHereRef = useRef<(eng: GameEngine) => boolean>(() => false);
   const startWeaponArtRef = useRef<(eng: GameEngine) => void>(() => {});
   // A tap on the diagonal neighbour past a wall corner can't be one step (the corner rule refuses it, and the tap
   // used to do nothing): walk around instead. A foe there is still attacked directly, as before.
@@ -1817,6 +1821,32 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setTargetMode({ kind: 'duelist' });
   };
   startWeaponArtRef.current = startWeaponArt;
+  // One step by key, pad or arrow button. Walking into a pot, altar, quest giver or merchant opens their window; the same
+  // step again, once it is closed, walks on, so nobody is ever walled in by an altar.
+  stepRef.current = (eng, dx, dy) => {
+    const h = eng.state.hero;
+    const key = `${eng.state.currentDepth}:${h.x},${h.y}>${dx},${dy}`;
+    const win = steppedIntoRef.current === key ? null : windowAt(eng.getFloor(), h.x + dx, h.y + dy, eng.isInShop());
+    steppedIntoRef.current = win ? key : '';
+    if (win) setModal(win);
+    else dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
+  };
+  // Enter, or A on a pad: what is underfoot, then what the HUD offers a button for, then anything beside the hero.
+  useHereRef.current = (eng) => {
+    const h = eng.state.hero;
+    const here = getTile(eng.getFloor(), h.x, h.y)?.type;
+    const shrine = eng.getAdjacentShrine();
+    const row = rootRef.current?.querySelector('.spd-ctx-row');
+    const btn = row?.querySelector<HTMLButtonElement>('.spd-act-stairs');
+    if (btn) { btn.click(); return true; }
+    if (shrine && shrine.x === h.x && shrine.y === h.y) { setModal('shrine'); return true; }
+    const near = row?.querySelector<HTMLButtonElement>('[data-interact]');
+    if (near) { near.click(); return true; }
+    const to = reachFor(eng.getFloor(), h);
+    if (to) { dispatchCoopOrLocal({ type: 'move', dx: to.dx, dy: to.dy }, () => eng.moveOrAct(to.dx, to.dy)); return true; }
+    if (here === TileType.StairsDown || here === TileType.StairsUp) { dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs()); return true; } // says why not
+    return false;
+  };
   aimQuickslotRef.current = (eng, kind, itemId) => {
     const current = targetModeRef.current;
     if (current?.kind !== kind || current.itemId !== itemId) {
@@ -2179,6 +2209,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         rendererRef.current?.rotateBy(Math.PI / 2);
         return;
       }
+      if (action === 'zoomIn' || action === 'zoomOut') {
+        if (e.ctrlKey || e.metaKey) return; // the browser's own zoom
+        e.preventDefault();
+        rendererRef.current?.zoomStep(action === 'zoomIn');
+        return;
+      }
       if (action === 'inventory') {
         setModal('inventory');
         return;
@@ -2257,8 +2293,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         if (stopAutoWalk()) return;
         if (aimStepRef.current(step[0], step[1])) return;
-        const [dx, dy] = step;
-        dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
+        stepRef.current(eng, step[0], step[1]);
       } else if (action === 'wait') {
         e.preventDefault();
         stopAutoWalk();
@@ -2362,23 +2397,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         cycleTorch();
       } else if (action === 'stairs') {
-        // what is underfoot first, then whatever beside the hero the HUD offers a button for
         e.preventDefault();
         if (e.repeat) return;
         stopAutoWalk();
-        const h = eng.state.hero;
-        const here = getTile(eng.getFloor(), h.x, h.y)?.type;
-        const shrine = eng.getAdjacentShrine();
-        const row = rootRef.current?.querySelector('.spd-ctx-row');
-        const stairs = row?.querySelector<HTMLButtonElement>('.spd-act-stairs');
-        if (stairs) stairs.click();
-        else if (shrine && shrine.x === h.x && shrine.y === h.y) setModal('shrine');
-        else {
-          const btn = row?.querySelector<HTMLButtonElement>('[data-interact]');
-          if (btn) btn.click();
-          else if (here === TileType.StairsDown || here === TileType.StairsUp) dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs()); // says why not
-          else flashToast('Nothing to use here.');
-        }
+        if (!useHereRef.current(eng)) flashToast('Nothing to use here.');
       }
     };
 
@@ -2643,16 +2665,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         lastMove = now;
         if (stopAutoWalk()) return;
         if (aimStepRef.current(dx, dy)) return;
-        dispatchCoopOrLocal({ type: 'move', dx, dy }, () => eng.moveOrAct(dx, dy));
+        stepRef.current(eng, dx, dy);
       } else if (tapped(0)) {
         if (aimConfirmRef.current()) return;
         stopAutoWalk();
-        const onStairs = (() => {
-          const c = getTile(eng.getFloor(), eng.state.hero.x, eng.state.hero.y);
-          return c?.type === TileType.StairsDown || c?.type === TileType.StairsUp;
-        })();
-        if (onStairs) dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
-        else dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
+        if (!useHereRef.current(eng)) dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
       } else if (tapped(1)) {
         if (targetModeRef.current) {
           setTargetMode(null);
@@ -4597,10 +4614,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               className="spd-btn"
               onClick={() => {
                 stopAutoWalk();
-                dispatchCoopOrLocal(
-                  { type: 'move', dx: dx as number, dy: dy as number },
-                  () => eng.moveOrAct(dx as number, dy as number)
-                );
+                stepRef.current(eng, dx as number, dy as number);
               }}
             >
               {lbl}

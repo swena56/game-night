@@ -82,6 +82,7 @@ import { GESTURE_TIME, backpedals, computeCombatContactCue, gesturePose, impactR
 import { buildGestureProp, createWardPane, poseGestureProp, wardEdges } from './gestureProps';
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved } from './compactInstances';
+import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers, retireMaterial } from './programKeeper';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
@@ -1485,6 +1486,11 @@ export class DungeonRenderer {
   public zoomBy(delta: number): void {
     this.frustumSize = clampZoom(this.frustumSize + delta);
     this.handleResize();
+  }
+
+  /** One key press of zoom, the same proportion at any distance. */
+  public zoomStep(inward: boolean): void {
+    this.setZoom(this.frustumSize * (inward ? 0.88 : 1 / 0.88));
   }
 
   public setZoom(frustum: number): void {
@@ -5736,16 +5742,8 @@ export class DungeonRenderer {
         });
       });
       // the merchant keeps the far corner, away from the wares, facing whoever walks in
-      let keeper = -1;
-      for (let y = r.y + r.h - 2; y > r.y && keeper < 0; y--) {
-        for (let x = r.x + r.w - 2; x > r.x; x--) {
-          const i = y * floor.width + x;
-          if (floor.tiles[i]?.type === TileType.Floor && !slots.includes(i)) {
-            keeper = i;
-            break;
-          }
-        }
-      }
+      const spot = merchantSpot(floor, r);
+      const keeper = spot ? spot.y * floor.width + spot.x : -1;
       if (keeper >= 0 && floor.tiles[keeper]?.visible) {
         this.propOriginIdx = keeper;
         const kx = keeper % floor.width;
