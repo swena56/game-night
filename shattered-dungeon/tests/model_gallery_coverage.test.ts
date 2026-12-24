@@ -15,9 +15,10 @@ function assertFiniteGeometry(root: THREE.Object3D, label: string): void {
     meshCount++;
     const pos = mesh.geometry?.attributes?.position;
     expect(pos, `${label} mesh has position attribute`).toBeDefined();
-    for (let i = 0; i < pos.array.length; i++) {
-      expect(Number.isFinite(pos.array[i]), `${label} finite vertex`).toBe(true);
-    }
+    // one check a mesh: a check per number is millions of them, and held the thread until the runner gave up on it
+    let bad = 0;
+    for (let i = 0; i < pos.array.length; i++) if (!Number.isFinite(pos.array[i])) bad++;
+    expect(bad, `${label} vertices that are not finite`).toBe(0);
   });
   expect(meshCount, `${label} mesh count`).toBeGreaterThan(0);
   const box = new THREE.Box3().setFromObject(root);

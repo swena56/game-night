@@ -1923,7 +1923,7 @@ function generateStandardFloor(
     7: {
       npcName: 'Exiled Rodwright',
       targetKind: 'prison_guard',
-      prompt: 'A brutal Chain Grovekeeper stole my arcane reagents! Defeat one and choose a fine wand.',
+      prompt: 'A brutal Chain Warden stole my arcane reagents! Defeat one and choose a fine wand.',
       r1: ['wand_fireblast', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave'],
       r2: ['wand_frost', 'wand_corruption', 'wand_regrowth', 'wand_warding'],
       lvl: 2,

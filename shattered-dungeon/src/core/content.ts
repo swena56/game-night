@@ -184,7 +184,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Melee weapons (Tiers 1–3 for Sunken Cisterns & early progression)
   worn_shortsword: {
     templateId: 'worn_shortsword',
-    name: 'Worn Shortsword',
+    name: 'Notched Shortsword',
     category: 'weapon',
     stackable: false,
     tier: 1,
@@ -311,7 +311,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   wand_fireblast: {
     templateId: 'wand_fireblast',
-    name: 'Wand of Fireblast',
+    name: 'Wand of Cinders',
     category: 'wand',
     stackable: false,
     maxCharges: 3,
@@ -896,7 +896,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   ring_furor: {
     templateId: 'ring_furor',
-    name: 'Ring of Furor',
+    name: 'Ring of Frenzy',
     category: 'ring',
     stackable: false,
     value: 110,
@@ -1694,7 +1694,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   slime: {
     kind: 'slime',
-    name: 'Caustic Slime',
+    name: 'Cistern Jelly',
     maxHp: 20,
     attackSkill: 12,
     defenseSkill: 5,
@@ -1796,7 +1796,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
   },
   prison_guard: {
     kind: 'prison_guard',
-    name: 'Chain Grovekeeper',
+    name: 'Chain Warden',
     maxHp: 40,
     attackSkill: 12,
     defenseSkill: 10,
@@ -2827,7 +2827,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'inferno_resonance',
     name: 'Inferno Resonance',
     icon: '🔥',
-    desc: 'Fireblast + Blazing weapon: +35% fire zap damage & +2 burn turns.',
+    desc: 'Wand of Cinders + Blazing weapon: +35% fire zap damage & +2 burn turns.',
     matches: (h) => heroOwnsTemplate(h, 'wand_fireblast') && heroHasWeaponEnchant(h, 'blazing'),
     involvesItem: (i) => i.templateId === 'wand_fireblast' || i.enchant === 'blazing',
   },
@@ -2931,7 +2931,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'ember_monk',
     name: 'Whirlwind Tempo',
     icon: '🌪️',
-    desc: 'Ring of Furor/Haste + Light Weapon (Dagger/Dirk/Spear/Sai): +12% dodge & +2 melee damage.',
+    desc: 'Ring of Frenzy/Haste + Light Weapon (Dagger/Dirk/Spear/Sai): +12% dodge & +2 melee damage.',
     matches: (h) =>
       (heroOwnsTemplate(h, 'ring_furor') || heroOwnsTemplate(h, 'ring_haste')) &&
       Boolean(h.equipment.weapon && /dagger|dirk|spear|sai/i.test(h.equipment.weapon.templateId)),
@@ -2956,7 +2956,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'torch_warden',
     name: 'Pyrelight Conduit',
     icon: '🔦',
-    desc: 'Fireblast/Blazing + Bright Torch: +2 damage on melee and wand hits while burning Bright.',
+    desc: 'Wand of Cinders/Blazing + Bright Torch: +2 damage on melee and wand hits while burning Bright.',
     matches: (h) =>
       (heroOwnsTemplate(h, 'wand_fireblast') || heroHasWeaponEnchant(h, 'blazing')) &&
       h.torchStance === 'bright' &&
@@ -3067,9 +3067,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'gladiator', name: 'Pit Fighter', desc: 'Consecutive melee hits build Combo for devastating bonus strikes.' },
     ],
     talents: [
-      { id: 'warrior_hearty_meal', name: 'Hearty Meal', desc: 'Eating food below 50% HP restores +3 HP per rank.' },
+      { id: 'warrior_hearty_meal', name: "Soldier's Supper", desc: 'Eating food below 50% HP restores +3 HP per rank.' },
       { id: 'warrior_arms_mastery', name: 'Arms Mastery', desc: 'Surprise attacks deal +1 and wand zaps +2 bonus damage per rank.' },
-      { id: 'warrior_iron_will', name: 'Iron Will', desc: 'Aegis Sigil grants +2 max shielding per rank.' },
+      { id: 'warrior_iron_will', name: 'Deep Sigil', desc: 'Aegis Sigil grants +2 max shielding per rank.' },
     ],
   },
   mage: {
@@ -3091,9 +3091,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'warlock', name: 'Hexbinder', desc: 'Wand zaps weaken enemies; melee hits on weakened foes siphon HP and feed your torch.' },
     ],
     talents: [
-      { id: 'mage_hearty_meal', name: 'Empowering Meal', desc: 'Eating food restores +1 Staff charge and +2 HP per rank.' },
+      { id: 'mage_hearty_meal', name: 'Bread and Runes', desc: 'Eating food restores +1 Staff charge and +2 HP per rank.' },
       { id: 'mage_arms_mastery', name: 'Arcane Surge', desc: 'Wand zaps deal +2 bonus damage per rank.' },
-      { id: 'mage_iron_will', name: 'Backup Barrier', desc: 'Expending your last Staff charge grants +4 shielding per rank.' },
+      { id: 'mage_iron_will', name: 'Last Charge Ward', desc: 'Expending your last Staff charge grants +4 shielding per rank.' },
     ],
   },
   rogue: {
@@ -3118,9 +3118,9 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'freerunner', name: 'Skirmisher', desc: 'Permanently move 35% faster and gain +3 evasion.' },
     ],
     talents: [
-      { id: 'rogue_hearty_meal', name: 'Cached Rations', desc: 'Eating food grants +3 HP when wounded per rank.' },
+      { id: 'rogue_hearty_meal', name: 'Stolen Supper', desc: 'Eating food grants +3 HP when wounded per rank.' },
       { id: 'rogue_arms_mastery', name: 'Silent Blade', desc: 'Surprise attacks deal +2 bonus damage per rank.' },
-      { id: 'rogue_iron_will', name: 'Protective Shadows', desc: 'Activating Smokeweave Mantle grants +3 shielding per rank.' },
+      { id: 'rogue_iron_will', name: 'Lined Mantle', desc: 'Activating Smokeweave Mantle grants +3 shielding per rank.' },
     ],
   },
   huntress: {
@@ -3143,7 +3143,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'warden', name: 'Grovekeeper', desc: 'Stepping on tall grass grants Barkskin armor and bonus aether drops.' },
     ],
     talents: [
-      { id: 'huntress_hearty_meal', name: "Nature's Bounty", desc: 'Eating food restores +3 HP per rank.' },
+      { id: 'huntress_hearty_meal', name: 'Field Fare', desc: 'Eating food restores +3 HP per rank.' },
       { id: 'huntress_arms_mastery', name: 'Keen Shot', desc: 'Thornwood Bow shots deal +2 bonus damage per rank.' },
       { id: 'huntress_iron_will', name: 'Barkskin Stride', desc: 'Trampling grass grants +2 shielding per rank.' },
     ],
@@ -3169,7 +3169,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'monk', name: 'Ascetic', desc: 'Using Weapon Abilities heals you for 4 HP and grants +4 shielding.' },
     ],
     talents: [
-      { id: 'duelist_hearty_meal', name: 'Focused Meal', desc: 'Eating food restores +1 Weapon Charge per rank.' },
+      { id: 'duelist_hearty_meal', name: "Fencer's Repast", desc: 'Eating food restores +1 Weapon Charge per rank.' },
       { id: 'duelist_arms_mastery', name: 'Weapon Mastery', desc: 'Weapon abilities deal +3 bonus damage per rank.' },
       { id: 'duelist_iron_will', name: 'Parry Stance', desc: 'Weapon abilities grant +3 shielding per rank.' },
     ],
@@ -3196,7 +3196,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
       { id: 'paladin', name: 'Oathkeeper', desc: 'Holy Smite empowers melee attacks with +4 radiant damage and +2 shielding.' },
     ],
     talents: [
-      { id: 'cleric_hearty_meal', name: 'Satiated Spells', desc: 'Eating food restores +1 Ember Psalter charge per rank.' },
+      { id: 'cleric_hearty_meal', name: 'Breaking Fast', desc: 'Eating food restores +1 Ember Psalter charge per rank.' },
       { id: 'cleric_arms_mastery', name: 'Radiant Bolt', desc: 'Ember Psalter bolts deal +2 bonus damage per rank.' },
       { id: 'cleric_iron_will', name: 'Shield of Faith', desc: 'Shield of Light grants +3 extra barrier per rank.' },
     ],

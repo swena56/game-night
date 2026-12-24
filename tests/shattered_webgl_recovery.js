@@ -86,7 +86,7 @@ const URL = process.env.SPD_URL || 'http://localhost:5173/';
     await inventoryPage.evaluate(() => window.testWebglContexts[1].getExtension('WEBGL_lose_context').loseContext());
     await lossLogged;
     await inventoryPage.waitForFunction(() => window.testWebglContexts[1].isContextLost());
-    await inventoryPage.locator('.spd-inv-modal button').filter({ hasText: 'Worn Shortsword' }).click();
+    await inventoryPage.locator('.spd-inv-modal button').filter({ hasText: 'Notched Shortsword' }).click();
     assert.ok(await inventoryPage.locator('.spd-inv-modal').isVisible());
     assert.deepEqual(inventoryErrors, []);
     assert.ok(consoleMessages.some((m) => m.includes('inventory thumbnail WebGL context lost')));

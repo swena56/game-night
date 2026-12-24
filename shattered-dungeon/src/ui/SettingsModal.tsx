@@ -4,7 +4,9 @@ import { defaultPrefs, hasCompletedFullExpedition, type UserPreferences } from '
 import { COLOR_VISION_MODES } from './colorVision';
 import { DEFAULT_HUD_LAYOUT, resolveMobileDpad, type HudLayoutPrefs, DOCK_ACTIONS, DOCK_LABEL } from './hudLayout';
 import { isReservedKey, KEY_ACTIONS, keyLabel, keysFor, normKey, type KeyAction, type KeyBindings } from './keymap';
-import { clearLocalAnalytics, readLocalAnalytics } from './playerAnalytics';
+import { BUILD_ID } from '../buildInfo';
+import { notesText, playNotes } from './playNotes';
+import { ProgressFile, type ProgressPort } from './ProgressFile';
 import { ColorVisionPalettePreview } from './Section10Panels';
 import { UiIcon } from './UiIcon';
 
@@ -103,8 +105,9 @@ export const SettingsModal: React.FC<{
   onClose: () => void;
   hudLayout: HudLayoutPrefs;
   onHudLayoutChange: (next: HudLayoutPrefs) => void;
+  progress?: ProgressPort;
   initialTab?: SettingsTab;
-}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange, initialTab }) => {
+}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange, initialTab, progress }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? lastTab);
   const [confirmReset, setConfirmReset] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -118,12 +121,12 @@ export const SettingsModal: React.FC<{
   const reset = () => {
     if (!confirmReset) return setConfirmReset(true);
     setConfirmReset(false);
-    clearLocalAnalytics();
+    playNotes.clear();
     // the cloak is picked on the hero sheet, not here
     onChange({ ...defaultPrefs(), heroTint: prefs.heroTint });
     onHudLayoutChange({ ...DEFAULT_HUD_LAYOUT });
   };
-  const panel = { prefs, onChange, set, hudLayout, onHudLayoutChange };
+  const panel = { prefs, onChange, set, hudLayout, onHudLayoutChange, progress };
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal spd-settings" data-testid="settings" onClick={(e) => e.stopPropagation()}>
@@ -161,6 +164,7 @@ interface PanelProps {
   set: <K extends keyof UserPreferences>(k: K, v: UserPreferences[K]) => void;
   hudLayout: HudLayoutPrefs;
   onHudLayoutChange: (next: HudLayoutPrefs) => void;
+  progress?: ProgressPort;
 }
 
 const DisplayTab: React.FC<PanelProps> = ({ prefs, onChange, set, hudLayout, onHudLayoutChange }) => {
@@ -277,9 +281,17 @@ const SoundTab: React.FC<PanelProps> = ({ prefs, set }) => (
   </Section>
 );
 
-const GameplayTab: React.FC<PanelProps> = ({ prefs, set }) => {
-  const [, refresh] = useState(0);
-  const counts = Object.entries(readLocalAnalytics());
+const GameplayTab: React.FC<PanelProps> = ({ prefs, set, progress }) => {
+  const [shown, setShown] = useState(false);
+  const [said, setSaid] = useState('');
+  const some = Boolean(prefs.playNotes) && playNotes.any();
+  const text = some ? notesText(playNotes.read(), BUILD_ID) : '';
+  const copy = () => {
+    const failed = () => { setShown(true); setSaid('This browser blocks copying. Select the text instead.'); };
+    const p = navigator.clipboard?.writeText(text);
+    if (!p) failed();
+    else void p.then(() => setSaid('Copied. Paste it wherever you like.'), failed);
+  };
   return (
     <>
       <Section title="Play">
@@ -288,19 +300,26 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set }) => {
         <Toggle label="First-time tips" hint="Explain new things as they appear" checked={prefs.contextTips !== false} onChange={(v) => set('contextTips', v)} />
         <Toggle label="Skip danger warnings" hint="Step on traps and lava, drink unknown potions near foes, or use forge stations, without being asked" checked={Boolean(prefs.skipConfirms)} onChange={(v) => set('skipConfirms', v)} />
       </Section>
-      <Section title="Playtest counts">
+      {progress && <Section title="Your progress"><ProgressFile port={progress} /></Section>}
+      <Section title="Play notes">
         <Toggle
-          label="Count events on this device"
-          hint="Floors, deaths, pickups and level-ups. Never uploaded, and dropped after 30 days. Turning this off deletes them."
-          checked={Boolean(prefs.localAnalytics)}
-          onChange={(v) => { if (!v) clearLocalAnalytics(); set('localAnalytics', v); }}
+          label="Keep play notes on this device"
+          hint="Your hero, path and what killed you, and totals of time per floor, healing, guardian fights, taps, offers turned down and deaths, in solo runs. Never sent anywhere. Dropped after 30 days; turning this off deletes them."
+          checked={Boolean(prefs.playNotes)}
+          onChange={(v) => { playNotes.clear(); setShown(false); setSaid(''); set('playNotes', v); }}
+          testId="pref-play-notes"
         />
-        {counts.length > 0 && (
-          <div className="spd-set-counts">
-            <span>{counts.map(([name, n]) => `${name.replace(/_/g, ' ')}: ${n}`).join(' · ')}</span>
-            <button type="button" className="spd-btn" onClick={() => { clearLocalAnalytics(); refresh((n) => n + 1); }}>Delete counts</button>
-          </div>
+        {some && (
+          <>
+            <div className="spd-set-options">
+              <button type="button" className="spd-btn" onClick={copy} data-testid="copy-play-notes">Copy my play notes</button>
+              <button type="button" className="spd-btn" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Read them'}</button>
+              <button type="button" className="spd-btn" onClick={() => { playNotes.clear(); setShown(false); setSaid('Deleted.'); }}>Delete</button>
+            </div>
+            {shown && <pre className="spd-report-preview" data-testid="play-notes-text">{text}</pre>}
+          </>
         )}
+        <p className="spd-hint-line" role="status">{said}</p>
       </Section>
     </>
   );

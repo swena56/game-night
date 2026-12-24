@@ -19,11 +19,13 @@ export const Title: React.FC<{
   runs: number;
   endings: number;
   onBegin: () => void;
+  /** A run waiting beside this one, and the way back to it. */
+  aside?: { what: string; onBack: () => void };
   onNewRun: () => void;
   onJournal: () => void;
   onRuns: () => void;
   onSettings: () => void;
-}> = ({ state, underWay, firstTime, runs, endings, onBegin, onNewRun, onJournal, onRuns, onSettings }) => {
+}> = ({ state, underWay, firstTime, runs, endings, onBegin, aside, onNewRun, onJournal, onRuns, onSettings }) => {
   const cls = HERO_CLASS_DEFS[state.hero.heroClass];
   const who = state.chronicle?.name ?? heroNameFor(state.config.seed);
   return (
@@ -40,6 +42,12 @@ export const Title: React.FC<{
             {underWay ? 'Continue' : firstTime ? 'Begin' : 'Descend'}
             <small>{who}, {cls.name}{underWay ? ` · Level ${state.hero.level} · Floor ${floorNumber(state)}` : firstTime ? '' : ` · ${state.config.bossRush ? 'Boss Rush' : runLengthLabel(state.config.maxDepth)}`}</small>
           </button>
+          {aside && (
+            <button type="button" onClick={aside.onBack} data-testid="title-aside">
+              Back to the run set aside
+              <small>{aside.what}</small>
+            </button>
+          )}
           <button type="button" onClick={onNewRun} data-testid="title-new">
             {firstTime ? 'Choose a different hero' : 'New run'}
             {!firstTime && <small>Hero, origin, omens, length</small>}

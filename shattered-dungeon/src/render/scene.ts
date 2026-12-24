@@ -328,6 +328,8 @@ function disposeObject(root: THREE.Object3D): void {
 
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
+  /** A tap that fell outside the map, so on no tile at all. */
+  onTapNowhere?: () => void;
   onTileHover: (x: number, y: number) => void;
   onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
   /** Auto graphics changed the preset (only while setAutoQuality(true)); direction says which way. */
@@ -2000,17 +2002,27 @@ export class DungeonRenderer {
       this.aimGroup.add(pip);
     }
     const r = t.aoe ?? 0;
+    const covered: { x: number; y: number }[] = [];
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
         const x = land.x + dx;
         const y = land.y + dy;
         const cell = floor.tiles[y * floor.width + x];
         if (!cell || isOpaque(cell.type) || x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
-        const m = tileMark(r > 0 ? 'aoe' : 'hover', r > 0 ? 0xd08a4a : 0xf1dfb4, 0.96, r > 0 ? 0.7 : 0.8);
+        const onYou = r > 0 && t.hurtsYou && x === h.x && y === h.y; // your own fire: said in red before you let go
+        const m = tileMark(r > 0 ? 'aoe' : 'hover', onYou ? 0xef4444 : r > 0 ? 0xa9dcff : 0xf1dfb4, 0.96, r > 0 ? 0.95 : 0.8);
+        if (r > 0 && !onYou) covered.push({ x, y });
         m.rotation.x = -Math.PI / 2;
         m.position.set(x, 0.046, y);
         this.aimGroup.add(m);
       }
+    }
+    if (covered.length) {
+      // a cool wash under the outlines: torchlit stone swallows warm ones, and warm marks belong to the foes. One draw call.
+      const wash = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7cc4f5, transparent: true, opacity: 0.2, depthWrite: false }), covered.length);
+      covered.forEach((p, i) => wash.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, 0.044, p.y)));
+      wash.frustumCulled = false;
+      this.aimGroup.add(wash);
     }
     if (r > 0) {
       const c = tileMark('hover', 0xf1dfb4, 0.96, 0.8);
@@ -2186,6 +2198,7 @@ export class DungeonRenderer {
       this.dragging = 'none';
       if (wasDragging || (e.pointerType === 'mouse' && e.button !== 0) || e.shiftKey) return;
       const tile = this.pickTile(e.clientX, e.clientY);
+      if (!tile) this.callbacks.onTapNowhere?.();
       if (tile) {
         this.callbacks.onTileClick(tile.x, tile.y);
       }
@@ -8542,7 +8555,7 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 }
 
 /** What App is aiming: line (throw/zap, optional splash), adjacent (kick) or enemy (Weapon Art, with its reach). */
-export type AimSpec = { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number; range?: number };
+export type AimSpec = { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number; hurtsYou?: boolean; range?: number };
 
 /** Tiles an art or kick can strike from where the hero stands (the range ring); none for line aims. */
 export function aimReachTiles(floor: DungeonFloor, hero: { x: number; y: number }, spec: AimSpec): { x: number; y: number }[] {

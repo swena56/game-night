@@ -3,6 +3,7 @@ import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
 import { ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
 import { WEAPON_MASTERY_DEFS } from '../core/loot';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
+import { floorNumber } from '../core/runStats';
 import type { GameState, RegionId } from '../core/types';
 import type { KeyBindings } from '../ui/keymap';
 import type { GraphicsOverrides, GraphicsQuality } from '../render/graphicsQuality';
@@ -81,6 +82,28 @@ export function _resetSaveDbForTests(): void {
 
 const previousSlot = (slotKey: string) => `previous:${slotKey}`;
 
+/** What a slot holds, kept beside it in localStorage: read at once, even while the slow store is still answering. */
+export interface SlotMark { at: number; floor: number; turn: number; heroClass: string }
+const markKey = (slotKey: string) => `spd_mark_${slotKey}`;
+
+export function readSlotMark(slotKey: string): SlotMark | null {
+  try {
+    const m = JSON.parse(kv.getItem(markKey(slotKey)) ?? 'null') as SlotMark | null;
+    return m && [m.at, m.floor, m.turn].every((n) => Number.isFinite(n)) && typeof m.heroClass === 'string' ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSlotMark(slotKey: string, state: GameState | null): void {
+  try {
+    if (!state?.hero) kv.removeItem(markKey(slotKey));
+    else kv.setItem(markKey(slotKey), JSON.stringify({ at: Date.now(), floor: floorNumber(state), turn: state.turn, heroClass: state.hero.heroClass } satisfies SlotMark));
+  } catch {
+    /* only a note about the save: the save itself went in */
+  }
+}
+
 /** Store a run. Resolves false when neither IndexedDB nor localStorage took it (full disk, private mode…). */
 export async function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
   const db = await openDB();
@@ -101,13 +124,17 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
         resolve(false);
       }
     });
-    if (ok) return true;
+    if (ok) {
+      writeSlotMark(slotKey, state);
+      return true;
+    }
   }
   try {
     const key = `spd_save_${slotKey}`;
     const previous = kv.getItem(key);
     if (previous !== null) kv.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
     kv.setItem(key, JSON.stringify(state));
+    writeSlotMark(slotKey, state);
     return true;
   } catch {
     return false;
@@ -119,6 +146,7 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
  * so the next launch starts clean instead of tripping over it again.
  */
 export async function quarantineSave(slotKey: string, raw: unknown): Promise<void> {
+  writeSlotMark(slotKey, null);
   const key = `corrupt-${Date.now()}-${slotKey}`;
   const db = await openDB();
   if (db) {
@@ -182,6 +210,7 @@ export async function loadGameSlot(slotKey: string, previous = false): Promise<G
 }
 
 export async function deleteGameSlot(slotKey: string): Promise<void> {
+  writeSlotMark(slotKey, null);
   const db = await openDB();
   if (db) {
     await new Promise<void>((resolve) => {
@@ -299,8 +328,8 @@ export interface UserPreferences {
   keyBindings: KeyBindings;
   /** One-shot tips the first time a system shows up (identify, hunger, shrines…). */
   contextTips: boolean;
-  /** Optional local-only aggregate playtest counters. */
-  localAnalytics?: boolean;
+  /** Optional totals of the player's own play, kept on this device (ui/playNotes.ts). */
+  playNotes?: boolean;
   /** Daltonize filter on the 3D view for colour-vision deficiencies (polish plan phase 3). */
   colorVision?: 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia';
   /** Draw shapes on colour-coded cues: threat tiles get ✕ (melee) / ○ (ranged) / ◇ (area), boss bars get end caps. */

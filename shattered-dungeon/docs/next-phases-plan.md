@@ -5,7 +5,7 @@ A plan for making Torchworn better to play, rather than bigger. Written 2026-12-
 
 - What is left for 1.0 is in `remaining-work.md`. This plan starts where that one ends.
 - Phase numbers carry on from phase 8 (`player-experience-phase8.md`).
-- **Order of work and releases:** see `roadmap.md`, which replaces section 7 here where they differ.
+- **Order of work and releases:** see `ROADMAP.md`, which replaces section 7 here where they differ.
 - Contains spoilers.
 
 ## Contents

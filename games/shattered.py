@@ -9,7 +9,6 @@ solo play or multi-player seeded races.
 import datetime
 import json
 import os
-import random
 import time
 import urllib.request
 
@@ -43,14 +42,14 @@ class ShatteredDungeon(Game):
     category = "strategy"
     name = "Torchworn"
     icon = "⚔️"
-    blurb = ("Descend through procedural 3D dungeon floors across 5 distinct regions. "
-             "Choose from 6 hero classes, defeat regional bosses, and claim the Crown of the Shattered Heart.")
+    blurb = ("Carry the only light down through a dungeon that is never the same twice. "
+             "Choose from 6 hero classes, face the guardians, and claim the Crown of the Shattered Heart.")
     howto = [
         "Click or tap any floor tile to move or attack along the A* path; WASD / Arrow keys / Numpad also move in 8 directions.",
         "The dungeon only advances when you take a turn — inspecting menus, rotating the camera, or checking stats is free.",
         "Use Q/E (or right-drag) to rotate the 3D diorama camera, scroll to zoom, and Space to wait or F to search.",
         "Choose from 6 hero classes (Vanguard, Runecaster, Nightblade, Thornstalker, Bladedancer, Lampbearer), unlock subclasses at Level 3, and brew alchemy.",
-        "Conquer Sunken Cisterns, Iron Gaol, Crystal Warren, Gilded Underhold, and Ashen Sanctum — or pick a 10-floor Short Run!",
+        "Your torch is your sight and your nerve: carry oil, light the cold sconces, and put it out when you would rather not be seen. New here? Pick the Short Run.",
     ]
     min_players = 1
     max_players = 4
@@ -106,10 +105,10 @@ class ShatteredDungeon(Game):
             ("cleric", "✨ Lampbearer (Ember Psalter)"),
         ], "warrior"),
         "run_length": ("Run length", [
-            ("short", "⚡ Short Run (10 floors · 3 bosses · ~20–30 min)"),
-            ("medium", "🌗 Medium Run (15 floors · 3 regions · ~35–45 min)"),
-            ("full", "🏔️ Full Descent (The complete expedition · ~55–75 min)"),
-            ("rush", "⚔️ Boss Rush (5 bosses back to back · draft between · ~10–15 min)"),
+            ("short", "⚡ Short Run (10 floors, the place to start)"),
+            ("medium", "🌗 Medium Run (15 floors)"),
+            ("full", "🏔️ Full Descent (the complete expedition, over several sittings)"),
+            ("rush", "⚔️ Boss Rush (guardians back to back, a reward between each)"),
         ], "full"),
         "mode": ("Run mode", [
             ("standard", "⚔️ Standard (random seed)"),
@@ -199,9 +198,7 @@ class ShatteredDungeon(Game):
         self.hero_class = self.s.get("hero_class", "warrior")
         self.max_depth = {"short": 10, "medium": 15}.get(self.s.get("run_length"), 25)
         self.boss_rush = self.s.get("run_length") == "rush"
-        self._bot_rng = random.Random(f"{self.seed}-bots")
         self.comp = self._comp_settings()
-        self._coop_bot_sync_at = 0.0
         self.progress = {
             pid: {
                 "depth": 1,
@@ -232,7 +229,6 @@ class ShatteredDungeon(Game):
     def _sync_party_bots(self, party):
         if not isinstance(party, dict):
             return
-        updated = False
         for pid, data in party.items():
             if pid not in self.progress or not isinstance(data, dict):
                 continue
@@ -244,9 +240,6 @@ class ShatteredDungeon(Game):
                     st[k] = int(data[k])
             if data.get("status") in ("playing", "victory", "dead"):
                 st["status"] = data["status"]
-            updated = True
-        if updated:
-            self._coop_bot_sync_at = time.time()
 
     def _maybe_finish_room(self):
         if all(v["status"] != "playing" for v in self.progress.values()):
@@ -281,15 +274,8 @@ class ShatteredDungeon(Game):
         ]
         if not active_bots:
             return False
-        humans_playing = any(
-            self.progress.get(pid, {}).get("status") == "playing"
-            and not self._is_bot(pid)
-            for pid in self.players
-        )
-        # If co-op client is actively syncing bot heroes, don't override them while humans are still playing
-        if humans_playing and (time.time() - getattr(self, "_coop_bot_sync_at", 0.0)) < 12.0:
-            return False
-        return True
+        people = [pid for pid in self.players if not self._is_bot(pid)]
+        return bool(people) and all(self.progress[pid]["status"] != "playing" for pid in people)
 
     def bot_tick(self):
         if getattr(self, "comp", None):
@@ -302,54 +288,19 @@ class ShatteredDungeon(Game):
             if getattr(self, "_finish_pending", False):
                 self.room.bot_at = self._finish_retry_at
             return
-        rng = getattr(self, "_bot_rng", random.Random())
-        max_depth = getattr(self, "max_depth", 25)
-        players_map = getattr(self.room, "players", {})
-        humans_playing = any(
-            self.progress.get(pid, {}).get("status") == "playing"
-            and not self._is_bot(pid)
-            for pid in self.players
-        )
-        for pid in self.players:
-            st = self.progress.get(pid)
-            if not (self._is_bot(pid) and st and st["status"] == "playing"):
-                continue
-            pl = players_map.get(pid)
-            bot_name = getattr(pl, "name", pid)
-            # Simulate a dungeon step for the bot
-            st["turns"] += rng.randint(4, 10)
-            if rng.random() < 0.65:
-                st["kills"] += 1
-                st["gold"] += rng.randint(6, 22)
-                st["score"] += rng.randint(45, 95)
-            dmg = rng.randint(0, 4 + st["depth"] // 3)
-            st["hp"] = max(1, st["hp"] - dmg)
-            if st["hp"] <= st["maxHp"] * 0.35 and rng.random() < 0.6:
-                st["hp"] = min(st["maxHp"], st["hp"] + max(6, st["maxHp"] // 2))
-            if st["kills"] >= st["level"] * 3:
-                st["level"] += 1
-                st["maxHp"] += 5
-                st["hp"] = min(st["maxHp"], st["hp"] + 5)
-                st["score"] += 120
-            if st["turns"] >= st["depth"] * 28 and st["depth"] < max_depth:
-                st["depth"] += 1
-                st["score"] += 200
-                if st["depth"] >= 4 and pl:
-                    self.award(pl, "delver")
-            # Determine finish condition
-            if st["depth"] >= max_depth and st["turns"] >= max_depth * 28:
-                st["status"] = "victory"
-                st["score"] += 1500
-                if pl:
-                    self.award(pl, "goo_slayer")
-                self.moment(f"🏆 {bot_name} conquered the dungeon! (Score {st['score']})", "gold")
-            elif (not humans_playing and rng.random() < 0.35) or (dmg > 0 and st["hp"] <= 2 and rng.random() < 0.25):
-                st["hp"] = 0
-                st["status"] = "dead"
-                st["cause"] = f"Slain on Floor {st['depth']}"
-                self.room.add_log(f"💀 {bot_name} fell on Floor {st['depth']}. Score: {st['score']}", "big")
-        if not self._maybe_finish_room():
-            self.room.bot_at = time.time() + (0.6 if not humans_playing else 3.0)
+        # Bots in a co-op room are played for real by the co-op server, and only what it reported is shown. Nothing here
+        # is made up: once the last person's run is over, a bot still marked as playing shares what became of the party.
+        people = [v for pid, v in self.progress.items() if not self._is_bot(pid)]
+        if not people or any(v["status"] == "playing" for v in people):
+            return
+        won = any(v["status"] == "victory" for v in people)
+        for pid, st in self.progress.items():
+            if st["status"] == "playing":
+                st["status"] = "victory" if won else "dead"
+                st["cause"] = "" if won else "The party fell"
+                if not won:
+                    st["hp"] = 0
+        self._maybe_finish_room()
 
     def act(self, p, a):
         if p.id not in self.progress:

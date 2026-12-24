@@ -103,7 +103,7 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   else log(`You eat the ${item.name}. That tastes good!`, 'positive');
   if (filled > 0) log(`🍞 That fills you up (−${Math.round(filled)} hunger).`, 'positive');
 
-  // Hearty Meal, per class tooltip (phase 7 audit: warrior's 50% was 60%, rogue/huntress shared it, mage lost its HP)
+  // The food talents, per class tooltip (phase 7 audit: warrior's 50% was 60%, rogue/huntress shared it, mage lost its HP)
   const hearty = talentRank(hero, 'hearty_meal');
   if (hearty > 0) {
     const heal = (amount: number) => {

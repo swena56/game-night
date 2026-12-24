@@ -1,6 +1,6 @@
-# Torchworn long suites — production readiness §15: full vitest (balance bands included), 10,800-floor generation
-# sweep, 168 full runs by every agent with replayable failure bundles, the win band, guardians, co-op/PvP mode sweep,
-# determinism. Open sim-sweep.json in the dashboard (npm run dashboard). Failure bundles replay with: npx tsx scripts/simulate.ts --replay <bundle.json>
+# Torchworn long suites. One job for each kind of check, side by side: a failure turns its own job red and hides nothing else
+# (until 2026-12-24 they were steps of one job, and a slow unit test kept floors, bots and determinism from running at all).
+# Open sim-sweep.json in the dashboard (npm run dashboard). Failure bundles replay with: npx tsx scripts/simulate.ts --replay <bundle.json>
 name: Torchworn nightly
 
 on:
@@ -9,9 +9,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  long:
+  units:
+    name: Unit tests, balance files included
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: shattered-dungeon
@@ -24,34 +25,153 @@ jobs:
           cache-dependency-path: shattered-dungeon/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - name: Full test suite
-        run: npx vitest run
-      - name: Floor validation (400 seeds)
-        run: npx tsx scripts/validateFloors.ts 400 --workers 3 --out floor-validation.json
-      - name: Fresh floors (100 seeds nobody has seen)
+      - run: npx vitest run
+
+  floors:
+    name: Floors, 10,800 fixed and 2,700 fresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npx tsx scripts/validateFloors.ts 400 --workers 3 --out floor-validation.json
+      - name: Seeds nobody has seen
+        if: always()
         run: npx tsx scripts/validateFloors.ts 100 --workers 3 --prefix "N$(date +%j)" --out floor-validation-fresh.json
-      - name: Every agent (168 full runs, seeds of the day)
-        run: npx tsx scripts/simulate.ts --runs 168 --agent all --workers 3 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
-      - name: Guardians against every build, in light and without
-        run: |
-          npx tsx scripts/bossLab.ts sweep 10 --json boss-lit.json
-          npx tsx scripts/bossLab.ts sweep 10 --light torch_out --json boss-torch-out.json
-          npx tsx scripts/bossLab.ts sweep 10 --sanity 20 --json boss-frayed.json
-      - name: Balance band (120 careful runs must win 15-35%)
-        run: npx tsx scripts/balanceBand.ts --json balance-band.json
-      - name: Co-op / PvP mode sweep and determinism
-        run: |
-          npx tsx scripts/qaSweep.ts modes 4
-          npx tsx scripts/qaSweep.ts determinism 6
-      - name: Keep reports and failure bundles
+      - name: Explore finishes 200 floors
+        if: always()
+        run: npx vitest run tests/explore_run.test.ts
+        env:
+          EXPLORE_FLOORS: '200'
+      - name: Keep the report and failure bundles
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: torchworn-nightly
+          name: nightly-floors
           path: |
             shattered-dungeon/floor-validation*.json
+          if-no-files-found: ignore
+
+  agents:
+    name: Every agent, 168 full runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npx tsx scripts/simulate.ts --runs 168 --agent all --workers 3 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
+      - name: Keep the report and failure bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-agents
+          path: |
             shattered-dungeon/sim-sweep.*
+            shattered-dungeon/sim-failures/
+          if-no-files-found: ignore
+
+  guardians:
+    name: Guardians against every build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npx tsx scripts/bossLab.ts sweep 10 --json boss-lit.json
+      - if: always()
+        run: npx tsx scripts/bossLab.ts sweep 10 --light torch_out --json boss-torch-out.json
+      - if: always()
+        run: npx tsx scripts/bossLab.ts sweep 10 --sanity 20 --json boss-frayed.json
+      - name: Keep the report and failure bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-guardians
+          path: |
             shattered-dungeon/boss-*.json
+          if-no-files-found: ignore
+
+  band:
+    name: Win band, 120 careful runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npx tsx scripts/balanceBand.ts --json balance-band.json
+      - name: Keep the report and failure bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-band
+          path: |
             shattered-dungeon/balance-band.json
             shattered-dungeon/sim-failures/
           if-no-files-found: ignore
+
+  modes:
+    name: Co-op, match modes and determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npx tsx scripts/qaSweep.ts modes 4
+      - if: always()
+        run: npx tsx scripts/qaSweep.ts determinism 6
+
+  engines:
+    name: One floor in Firefox and WebKit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cd tests && npm ci --ignore-scripts && npx playwright-core install --with-deps firefox webkit
+      - name: Firefox
+        run: LIBGL_ALWAYS_SOFTWARE=1 ENGINE=firefox xvfb-run -a node tests/shattered_engines_browser.js
+      - name: WebKit, close to Safari but not an iPhone
+        if: always()
+        run: LIBGL_ALWAYS_SOFTWARE=1 ENGINE=webkit xvfb-run -a node tests/shattered_engines_browser.js

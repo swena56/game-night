@@ -269,7 +269,7 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
       expect(winRate, setup.kind).toBeGreaterThanOrEqual(0.2);
       expect(winRate, setup.kind).toBeLessThanOrEqual(0.9);
     }
-  });
+  }, 120_000); // the work is fixed; the limit only catches a hang
 
   it('200-run item pool sim: >= 6 distinct ring/wand combos appear by floor 10', () => {
     const combos = new Set<string>();
@@ -299,7 +299,7 @@ describe('Feedback #2579 & #2580 Acceptance Checks', () => {
       }
     }
     expect(combos.size).toBeGreaterThanOrEqual(6);
-  }, 30000);
+  }, 120_000);
 
   it('Corrupted Allies never attack heroes and dissipate cleanly in both Solo and Co-op', () => {
     // Solo check

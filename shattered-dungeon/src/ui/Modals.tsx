@@ -31,7 +31,8 @@ import type { RunRecord } from '../core/runRecord';
 import { foeKnowledge,loadProfile } from '../save/profile';
 import { hasFinishedRun,omenOpen,OMEN_OPENS,openedBy } from '../save/settle';
 import { cloakTint } from '../save/storage';
-import React,{ useEffect,useMemo,useState } from 'react';
+import React,{ useEffect,useMemo,useRef,useState } from 'react';
+import { SETTLE_MS } from './LastingChoice';
 import { UiIcon } from './UiIcon';
 import type { GameEngine } from '../core/engine';
 import type { ChallengeId,EnemyKind,HeroClass,Item } from '../core/types';
@@ -973,7 +974,17 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     )}
 
                     {/* Secondary actions */}
-                    <div className="tw-more-row">
+                    <div className="tw-more-row has-ask">
+                      {/* floats over what is above it, so asking moves nothing (#2792) */}
+                      {!isEquipped && confirmSalvage === selected.id && !salvageRefusal(selected) && (
+                        <div className="tw-ask-pop" role="group" aria-label="Salvage this?" data-testid="salvage-ask">
+                          <SalvageCompare item={selected} hero={hero} merchant={engine.getFloor().merchant?.kind} coop={Boolean(onCoopCommand)} />
+                          <div className="tw-ask-acts">
+                            <button className="spd-btn" onClick={() => setConfirmSalvage(null)}>Keep it</button>
+                            <button className="spd-btn spd-btn-ghost-danger" onClick={() => salvage([selected.id])}>Salvage (+{salvageValue(selected)}g{salvageMats(selected)})</button>
+                          </div>
+                        </div>
+                      )}
                       {isEquipped && selected.templateId === 'mages_staff' && (
                         <button className="spd-btn" onClick={() => handleUnequip(selected)}>
                           <UiIcon name="rotateLeft" size={14} /> Unequip
@@ -1052,19 +1063,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         </button>
                       )}
                       {!isEquipped && !salvageRefusal(selected) && (
-                        confirmSalvage === selected.id ? (
-                          <button className="spd-btn spd-btn-ghost-danger" onClick={() => salvage(selectedGroup && selectedGroup.count > 1 ? [selected.id] : [selected.id])}>
-                            Confirm salvage (+{salvageValue(selected)}g{salvageMats(selected)})
-                          </button>
-                        ) : (
-                          <button className="spd-btn" onClick={() => setConfirmSalvage(selected.id)} title="Break it down for 40% of its sale price. Works anywhere.">
-                            <UiIcon name="salvage" size={14} /> Salvage
-                          </button>
-                        )
+                        <button className={`spd-btn ${confirmSalvage === selected.id ? 'active' : ''}`} aria-expanded={confirmSalvage === selected.id} onClick={() => setConfirmSalvage(confirmSalvage === selected.id ? null : selected.id)} title="Break it down for 40% of its sale price. Works anywhere.">
+                          <UiIcon name="salvage" size={14} /> Salvage
+                        </button>
                       )}
                     </div>
 
-                    {!isEquipped && confirmSalvage === selected.id && !salvageRefusal(selected) && <SalvageCompare item={selected} hero={hero} merchant={engine.getFloor().merchant?.kind} coop={Boolean(onCoopCommand)} />}
                     {/* Marks: lock, favourite, junk */}
                     {hasRarity(selected) || !selected.stackable ? (
                       <div className="tw-more-row" role="group" aria-label="Marks">
@@ -1387,6 +1391,8 @@ export const HeroStatsModal: React.FC<{
   onRefresh: () => void;
 }> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
   const h = engine.state.hero;
+  const [askPath, setAskPath] = useState<string | null>(null);
+  const askedAt = useRef(0);
   const def = HERO_CLASS_DEFS[h.heroClass];
   const activeSub = def.subclasses.find((s) => s.id === h.subclass);
 
@@ -1419,8 +1425,15 @@ export const HeroStatsModal: React.FC<{
               <div className="spd-hint-line">{sub.desc}</div>
               {h.subclass === 'none' && h.level >= 3 && (
                 <button
-                  className="spd-btn spd-btn-accent"
+                  className={`spd-btn ${askPath === sub.id ? 'spd-btn-accent' : ''}`}
+                  data-path={sub.id}
                   onClick={() => {
+                    if (askPath !== sub.id) {
+                      setAskPath(sub.id);
+                      askedAt.current = performance.now();
+                      return;
+                    }
+                    if (performance.now() - askedAt.current < SETTLE_MS) return;
                     if (onCoopCommand) onCoopCommand({ type: 'choose_subclass', subclassId: sub.id });
                     else {
                       engine.chooseSubclass(sub.id);
@@ -1428,7 +1441,7 @@ export const HeroStatsModal: React.FC<{
                     }
                   }}
                 >
-                  Choose {sub.name}
+                  {askPath === sub.id ? `Yes, ${sub.name} for this run` : `Choose ${sub.name}`}
                 </button>
               )}
             </div>

@@ -90,7 +90,7 @@ export function runAwards(state: GameState, bossesFelled: number): RunAward[] {
     awards.push({ icon: '🧲', name: 'Trap Magnet', detail: `${trapDamage} damage from traps` });
   }
   if ((rs?.torchOilUsed ?? 0) >= 60) awards.push({ icon: '🕯️', name: 'Torchbearer', detail: `${rs!.torchOilUsed} oil burned` });
-  if ((rs?.healingConsumed ?? 0) >= 80) awards.push({ icon: '🍖', name: 'Iron Stomach', detail: `${rs!.healingConsumed} HP restored` });
+  if ((rs?.healingConsumed ?? 0) >= 80) awards.push({ icon: '🍖', name: 'Well Mended', detail: `${rs!.healingConsumed} HP restored` });
   const assists = (rs as { assists?: number } | undefined)?.assists ?? 0;
   if (assists >= 1) awards.push({ icon: '⚡', name: 'Most Assists', detail: `${assists} combo assist${assists === 1 ? '' : 's'}` });
   return awards;

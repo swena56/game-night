@@ -76,11 +76,11 @@ def test_registered_and_flow():
     assert state_view["phase"] == "playing"
     assert state_view["shattered"]["seed"]
     assert state_view["shattered"]["maxDepth"] == 10
-    assert r.game.bot_ready() is True
-
-    # Autonomous bot tick progresses bot stats
+    # A bot shows what the co-op server reported, and never anything made up
+    before = dict(r.game.progress[b.id])
+    assert r.game.bot_ready() is False
     r.game.bot_tick()
-    assert r.game.progress[b.id]["turns"] > 0
+    assert r.game.progress[b.id] == before
 
     # Co-op party sync updates bot progress and finishes cleanly
     r.game.act(p, {
@@ -222,6 +222,25 @@ def test_competitive_flow():
     print("shattered_rules.py competitive: ALL PASSED")
 
 
+def test_bots_share_the_partys_end():
+    """No person left standing and no last word about the bot: it fell with them, and nobody is given a win."""
+    import server
+    for outcome in ("dead", "victory"):
+        r = server.Room("TEST")
+        p = r.add_player("Alice")
+        r.add_bot("normal")
+        b = [pl for pl in r.players.values() if pl.bot][0]
+        r.change_settings(p, {"game": "shattered"})
+        r.start(check_unlock=False)
+        r.game.act(p, {"type": "finish", "outcome": outcome, "depth": 6, "score": 900})
+        assert r.phase == "playing" and r.game.bot_ready() is True
+        r.game.bot_tick()
+        st = r.game.progress[b.id]
+        assert r.phase == "over" and st["status"] == outcome
+        assert (st["depth"], st["kills"], st["score"]) == (1, 0, 0), st
+
+
 if __name__ == "__main__":
     test_registered_and_flow()
     test_competitive_flow()
+    test_bots_share_the_partys_end()

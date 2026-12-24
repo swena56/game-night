@@ -83,14 +83,14 @@ describe('co-op class talent effects', () => {
     // A level-0 ring heals every 8 turns; Regrowth reduces that to 5.
     expect(hero.hp).toBe(initial + 1);
   });
-  it('Nightblade cloak applies Protective Shadows', () => {
+  it('Nightblade cloak applies Lined Mantle', () => {
     const { eng, hero } = game('rogue');
     hero.talents.rogue_iron_will = 2;
     expect(eng.handlePlayerCommand('a', { type: 'activate_cloak' }).ok).toBe(true);
     expect(hero.shield).toBe(6);
   });
 
-  it('Runecaster gains Backup Barrier on the last staff charge', () => {
+  it('Runecaster gains Last Charge Ward on the last staff charge', () => {
     const { eng, hero } = game('mage');
     hero.talents.mage_iron_will = 2;
     const staff = hero.equipment.weapon!;
@@ -118,7 +118,7 @@ describe('co-op class talent effects', () => {
     expect(hero.statuses.some((status) => status.kind === 'barkskin')).toBe(true);
   });
 
-  it('Bladedancer Focused Meal restores a spent Art charge', () => {
+  it("Bladedancer Fencer's Repast restores a spent Art charge", () => {
     const { eng, hero } = game('duelist');
     hero.talents.duelist_hearty_meal = 1;
     hero.weaponCharges = 0;

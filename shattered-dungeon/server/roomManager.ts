@@ -163,6 +163,9 @@ export function wireState(s: CoopGameState): CoopGameState {
   return packStateTiles(one);
 }
 
+/** Rooms held at once (COOP_MAX_ROOMS). Idle ones are dropped by the sweep, so this is a brake on floods, not on play. */
+export const MAX_ROOMS = Math.max(1, Number(process.env.COOP_MAX_ROOMS) || 200);
+
 export class CoopRoomManager {
   private rooms = new Map<string, ManagedRoom>();
   private saveDir: string;
@@ -431,6 +434,8 @@ export class CoopRoomManager {
     if (existing) {
       return this.joinRoom(code, socketId, playerId, name, false, seatToken);
     }
+    // joining always works; only one more room than the machine is meant to carry is refused
+    if (this.rooms.size >= MAX_ROOMS) throw new Error('The server is full. Try again in a few minutes.');
 
     const settings: CoopRoomSettings = {
       seed: partialSettings.seed || `COOP-${code}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,

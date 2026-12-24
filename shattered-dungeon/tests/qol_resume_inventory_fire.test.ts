@@ -78,13 +78,13 @@ describe('browser resumption and session hydration', () => {
     expect(app).toMatch(/if \(!eng \|\| !readyRef\.current\) return;/); // keyboard
     expect(app).toMatch(/!readyRef\.current \|\| eng\.state\.status !== 'playing'/); // taps
     expect(app).toMatch(/spd-resume-veil/);
-    expect(app).toMatch(/\.finally\(\(\) => \{[\s\S]{0,120}setSoloHydrated\(true\)/);
+    expect(app).toMatch(/\.finally\(\(\) => \{[\s\S]{0,200}setSoloHydrated\(true\)/);
   });
 
   it('leaving the tab is not a pause: no pause modal, the walk stops, the checkpoint is written', () => {
     const app = src('src/ui/App.tsx');
     const onHide = app.slice(app.indexOf('const onHide = () => {'), app.indexOf('const onHide = () => {') + 260);
-    expect(onHide).toMatch(/stopAutoWalk\(\);\s*flushSave\(\);/);
+    expect(onHide).toMatch(/stopAutoWalk\(\);\s*(?:void )?flushSave\(\);/);
     expect(onHide).not.toMatch(/setModal\('pause'\)/);
     // no visibility or blur listener anywhere opens the pause menu
     expect(app).not.toMatch(/visibilitychange[^\n]*setModal\('pause'\)/);

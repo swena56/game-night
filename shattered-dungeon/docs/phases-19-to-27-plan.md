@@ -6,7 +6,7 @@ revised the same day against `d3b1fc4` (1.1.0, the rebuilt interface) and `e744e
 
 - This continues `next-phases-plan.md`, which covers phases 9 to 18. It repeats none of that work and points to it where the two meet.
 - Its working rules, standing design decisions and balance checks (section 4 there) apply here unchanged.
-- **Order of work and releases:** see `roadmap.md`, which replaces section 6 here where they differ.
+- **Order of work and releases:** see `ROADMAP.md`, which replaces section 6 here where they differ.
 - Contains spoilers.
 
 ## Contents
@@ -288,7 +288,7 @@ The goal isn't a shorter game. It is more decisions in the same evening.
 
 #### 19B. Movement that carries on
 
-**Approved 2026-12-24 and moved to release 1.2.** The full specification is in `roadmap.md`, section 6.5. It replaces the lists below where they differ: ordinary items no longer stop Explore, and it is weaker with the torch out.
+**Approved 2026-12-24 and moved to release 1.2.** The full specification is in `release-1.2-spec.md`, section 6.5. It replaces the lists below where they differ: ordinary items no longer stop Explore, and it is weaker with the torch out.
 
 | Now | Proposal |
 |---|---|

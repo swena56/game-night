@@ -24,12 +24,13 @@ describe('saves from earlier versions', () => {
   for (const f of files.filter((n) => !n.includes('coop'))) {
     it(`${f} keeps its hero and plays on`, () => {
       const raw = load<GameState>(f);
+      const raw0 = raw.hero.sanity;
       const before = [raw.hero.gold, raw.hero.hp, raw.hero.maxHp, raw.hero.inventory.map((i) => i.templateId).join()];
       const eng = GameEngine.fromState(raw);
       const h = eng.state.hero;
       expect(eng.state.version).toBe(SAVE_VERSION);
       expect([h.gold, h.hp, h.maxHp, h.inventory.map((i) => i.templateId).join()]).toEqual(before);
-      expect(h.sanity).toBe(100);
+      expect(h.sanity).toBe(raw0 ?? 100);
       expect(soloInvariants(eng)).toEqual([]);
       const turn = eng.state.turn;
       runBotGame('old', h.heroClass, 'normal', { engine: eng, policy: 'strong', maxTurns: turn + 100 });

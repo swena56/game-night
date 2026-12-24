@@ -1,0 +1,78 @@
+# Torchworn: release criteria
+
+Written 2026-12-24. This says **when** a version may go out. [RELEASE.md](RELEASE.md) says **how**. Stage and item numbers are in [ROADMAP.md](ROADMAP.md).
+
+Tick a box only with evidence: a run, a commit, a session note. "The code exists" isn't evidence.
+
+## Every release
+
+- [ ] All gates in [QUALITY_STRATEGY.md](QUALITY_STRATEGY.md), section 3, are green on the exact commit
+- [ ] The last nightly on that commit, or the same commands by hand, is green
+- [ ] Saves from every released version load. If the format changed, `SAVE_VERSION` went up and the older build refuses the save politely
+- [ ] No open fault that loses progress, blocks a floor, or crashes
+- [ ] The full-run win band holds on **fresh** seeds, and the curve by floor has been looked at, not only the rate
+- [ ] A person has played three floors where something changed, on a phone
+- [ ] Changelog written in plain words; version, tag and served build id agree
+- [ ] The owner has approved the merge, push, tag, restart and deploy, each one separately
+- [ ] The step back has been thought through: revert, or fix forward?
+
+## By stage
+
+| Release | May ship when |
+|---|---|
+| **1.1.1** | It is on `main` and tagged; stations and combos have been seen working in a real co-op room; the reconnect soak passed |
+| **1.2** | Explore takes under 10 presses on an empty lit floor; 20 fast taps through a guardian's death choose nothing; every interruption case keeps the run; five newcomers did better than the first five |
+| **1.3** | No ordinary floor costs over 1.5 times the one before; the careful bot loses 8–15% of guardian fights from floor 10; two people name a tense moment before floor 10 |
+| **1.4** | Fewer items than before; every class within 12 points of the average; five floors finished by keyboard, by screen reader and with one thumb |
+| **1.5** | Two of three testers douse the torch unprompted; the room causes 10–15% of kills; three or more new kinds in run 10 |
+| **1.6** | An hour on a mid-range phone with no lost context; the owner approves the pictures and the sound; half of testers can say what light has to do with memory |
+| **2.0** | Everything below |
+
+## 2.0: ready for strangers
+
+**State today** is what was found on 2026-12-24.
+
+| | Blocker? | State today |
+|---|---|---|
+| **Play** | | |
+| - [ ] Stages 0 to 4 are done | Yes | Not started |
+| - [ ] 15 people have been watched, at least five of them on 1.5 | Yes | 0 |
+| - [ ] More than half start a second run unprompted | Yes | Unknown |
+| - [ ] No known softlock; 21,600 floors with no failure | Yes | 0 of 1,080 fail in this check; 0 of 21,600 on 20 December |
+| - [ ] At least three people besides the owner have finished a full run | Yes | None on record |
+| **Trust** | | |
+| - [ ] Export and import work between two real devices | Yes | Missing |
+| - [ ] Slow or full storage never costs a run | Yes | **Fails** in 1.1.0: reproduced (D-07). Passes in 1.2, uncommitted |
+| - [ ] A crash leads to a page that says the run is safe | Yes | Partial |
+| - [ ] A short privacy page: what is kept, where, for how long | Yes | Terms exist in the settings text only |
+| **Reach** | | |
+| - [ ] Budgets met on three real devices | Yes | No device measured |
+| - [ ] One run each in Chrome, Firefox, and Safari on an iPhone | Yes | Chromium only |
+| - [ ] First step in under 10 s on a mobile connection | Yes | Not measured |
+| - [ ] Text at least 12 px on phones, contrast checked, main controls 44 px | Yes | Base text starts at 11 px |
+| - [ ] A complete keyboard run and a complete screen-reader run | Yes | Neither on record |
+| **Right to publish** | | |
+| - [ ] Origins audit signed off by the owner | **Yes** | Not started |
+| - [ ] A licence for the project, chosen by the owner | **Yes** | None |
+| - [ ] Credits: three.js, React, Socket.IO, fonts, inspiration | **Yes** | Font licences are in the repository; notices for three.js and React are inside the bundle |
+| **Running it** | | |
+| - [ ] A deploy and a rollback, each done once from the page alone | Yes | Written, not practised |
+| - [ ] Limits on rooms and connections; twice the expected load for 30 minutes | Yes | Rate limits per socket; no cap on rooms |
+| - [ ] Someone hears when the site or the co-op server is down | Yes | Health checks exist; no alert found |
+| - [ ] A way to send feedback from inside the game | Yes | Through Game Night only |
+| **Front door** | | |
+| - [ ] A page of its own, six screenshots from real play, five-floor demo | Yes | Missing |
+| - [ ] Trailer | No | Missing |
+
+**Co-op** ships as **beta** at 2.0, with its known limits listed. **Competitive modes** ship frozen, under "More". Neither can hold up the release unless it damages a solo run or someone's
+progress. Reason: co-op is stable, but its difficulty and waiting have never been measured.
+
+## Not needed for 2.0
+
+New regions, heroes or guardians. Recorded music. Translation. App stores. Accounts. The run card. The co-op rework.
+
+## Stop the release if
+
+- Any fault loses a run or progress, however rare
+- The origins audit finds copied text or code that is still in the game
+- More than one watched newcomer in five can't get past the first floor unaided

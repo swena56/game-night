@@ -1,4 +1,5 @@
 import React from 'react';
+import { BUILD_ID } from '../buildInfo';
 import { UiIcon } from './UiIcon';
 
 /**
@@ -10,13 +11,30 @@ interface Props {
   children: React.ReactNode;
 }
 interface State {
+  copied: boolean;
+  /** Something threw outside drawing: in the rules, a tap, or the save. The game still stands, so it gets a bar. */
+  fault: unknown;
   error: unknown;
   generation: number;
   retryScheduled: boolean;
 }
 
+/** Our bundle, its three.js chunk, or the source files under the dev server. */
+const OURS = /shattered|\/src\/(?:ui|core|save|render|audio)\//;
+
+/** What is known to be safe, from the notes beside the saves (storage.ts). Says nothing it can't back up. */
+export function lastSaved(): string {
+  try {
+    const marks = Object.keys(localStorage).filter((k) => k.startsWith('spd_mark_')).map((k) => JSON.parse(localStorage.getItem(k) ?? '{}') as { at?: number; floor?: number; turn?: number });
+    const m = marks.filter((x) => Number.isFinite(x.at)).sort((a, b) => b.at! - a.at!)[0];
+    return m ? `Your run is saved: floor ${m.floor}, turn ${m.turn}.` : 'No saved run was found on this device.';
+  } catch {
+    return 'Your last save could not be checked.';
+  }
+}
+
 export class CrashGuard extends React.Component<Props, State> {
-  state: State = { error: null, generation: 0, retryScheduled: false };
+  state: State = { copied: false, fault: null, error: null, generation: 0, retryScheduled: false };
   private tries: number[] = [];
   private timer = 0;
 
@@ -44,9 +62,30 @@ export class CrashGuard extends React.Component<Props, State> {
     this.timer = window.setTimeout(() => this.retry(), 900);
   }
 
+  componentDidMount(): void {
+    window.addEventListener('error', this.onFault);
+    window.addEventListener('unhandledrejection', this.onFault);
+  }
+
+  private onFault = (ev: ErrorEvent | PromiseRejectionEvent): void => {
+    const e: unknown = 'reason' in ev ? ev.reason : ev.error;
+    // Other games and the shell share this page; only what our own code threw is ours to report
+    if (!(e instanceof Error) || !OURS.test(e.stack ?? '')) return;
+    this.setState((s) => (s.fault || s.error ? null : { fault: e, copied: false }));
+  };
+
   componentWillUnmount(): void {
+    window.removeEventListener('error', this.onFault);
+    window.removeEventListener('unhandledrejection', this.onFault);
     window.clearTimeout(this.timer);
   }
+
+  /** What broke and in which build. No seed, name or room: the player decides who sees it. */
+  private copy = (): void => {
+    const e = this.state.error ?? this.state.fault;
+    const text = [`Torchworn ${BUILD_ID}`, e instanceof Error ? `${e.name}: ${e.message}` : String(e), ...(e instanceof Error ? (e.stack ?? '').split('\n').slice(1, 7).map((l) => l.trim().replace(/https?:\/\/[^/\s)]+/g, '')) : []), navigator.userAgent].join('\n');
+    void navigator.clipboard?.writeText(text).then(() => this.setState({ copied: true }), () => {});
+  };
 
   private retry = (): void => {
     this.setState((s) => ({ error: null, generation: s.generation + 1, retryScheduled: false }));
@@ -73,17 +112,34 @@ export class CrashGuard extends React.Component<Props, State> {
           <div>
             <div style={{ fontSize: 28 }}><UiIcon name="settings" size={32} /></div>
             <div style={{ margin: '8px 0 12px' }}>
-              {auto ? 'Something broke. Rebuilding the dungeon view…' : 'The game hit an error. Your run is saved.'}
+              {auto ? 'Something broke. Rebuilding the dungeon view…' : 'The game hit an error.'}
+              {!auto && <div style={{ marginTop: 6, color: '#a8a29e' }}>{lastSaved()}</div>}
             </div>
             {!auto && (
               <button type="button" onClick={this.retry} style={{ minHeight: 44, padding: '0 18px', fontSize: 16 }}>
                 Try again
               </button>
             )}
+            {!auto && (
+              <button type="button" onClick={this.copy} style={{ minHeight: 44, padding: '0 18px', fontSize: 16, marginLeft: 8 }}>
+                {this.state.copied ? 'Copied' : 'Copy report'}
+              </button>
+            )}
           </div>
         </div>
       );
     }
-    return <React.Fragment key={this.state.generation}>{this.props.children}</React.Fragment>;
+    return (
+      <>
+        <React.Fragment key={this.state.generation}>{this.props.children}</React.Fragment>
+        {this.state.fault != null && (
+          <div className="tw-fault" role="alert" data-testid="fault-bar">
+            <span>Something went wrong. {lastSaved()}</span>
+            <button type="button" className="spd-btn spd-btn-sm" onClick={this.copy}>{this.state.copied ? 'Copied' : 'Copy report'}</button>
+            <button type="button" className="spd-btn spd-btn-sm" onClick={() => this.setState({ fault: null })}>Carry on</button>
+          </div>
+        )}
+      </>
+    );
   }
 }

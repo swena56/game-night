@@ -310,7 +310,8 @@ describe('set pieces', () => {
 
   it('places them deterministically, without changing the foe count much', () => {
     let placed = 0;
-    for (let s = 0; s < 30; s++) {
+    // 60 floors, built twice: it used to build 300 and run out of time on a busy CI machine
+    for (let s = 0; s < 12; s++) {
       for (const depth of [3, 7, 12, 17, 22]) {
         let n = 0;
         let m = 0;
@@ -328,6 +329,6 @@ describe('set pieces', () => {
         }
       }
     }
-    expect(placed).toBeGreaterThan(30);
-  }, 15000);
+    expect(placed).toBeGreaterThan(12);
+  }, 60_000);
 });

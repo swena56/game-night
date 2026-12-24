@@ -49,11 +49,14 @@ const BELLY: Record<string, string> = {
   starving: 'Starving: blows land softer and charges come back slowly. Eat!',
 };
 
+/** The Pit Fighter's chain (engine.ts, combat.ts): it was kept, and used, without ever being shown. */
+const COMBO_TEXT = (n: number) => `Combo ${n}: melee blows deal up to ${Math.min(8, n)} more${n >= 3 ? ', and you are harder to hit' : ''}. A miss ends it.`;
+
 export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, mind, mindText, belly, lowHp, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
   const [bountyOpen, setBountyOpen] = useState(false);
   const def = HERO_CLASS_DEFS[hero.heroClass];
   const subReady = hero.level >= 3 && hero.subclass === 'none';
-  const name = hero.subclass !== 'none' ? hero.subclass.charAt(0).toUpperCase() + hero.subclass.slice(1) : def.name;
+  const name = def.subclasses.find((s) => s.id === hero.subclass)?.name ?? def.name;
   const oil = Math.max(fuel > 0 ? 1 : 0, Math.round((fuel / TORCH_MAX) * 100));
   const turns = torchTurnsLeft(hero);
   const light = lightRead({ fuel, stance, turnsLeft: turns, look: mind?.look ?? null });
@@ -185,6 +188,9 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
             </button>
           );
         })}
+        {hero.subclass === 'gladiator' && hero.comboCount > 0 && (
+          <span className="tw-tag tw-tag-gold" data-testid="combo-read" role="img" title={COMBO_TEXT(hero.comboCount)} aria-label={COMBO_TEXT(hero.comboCount)}><UiIcon name="sword" size={12} /> Combo {hero.comboCount}</span>
+        )}
         {light && <span className={`tw-tag tw-tag-${light.tone}`} data-testid="light-read" role="status"><UiIcon name="torch" size={13} className={stance === 'doused' ? 'tw-unlit' : ''} /> {light.text}</span>}
         {nerve && <span className={`tw-tag tw-tag-${nerve.tone}`} data-testid="mind-read"><UiIcon name="mind" size={13} /> {nerve.text}</span>}
         {belly !== 'fed' && (

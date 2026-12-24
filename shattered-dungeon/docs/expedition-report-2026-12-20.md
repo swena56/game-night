@@ -1,5 +1,7 @@
 # Expedition report: dungeon identity round (2026-12-20)
 
+> Out of date: made before the economy, builds, encounter and ecology work. See [baseline-1.0.1.md](baseline-1.0.1.md).
+
 Made with `npx tsx scripts/expedition.ts --runs 20 --compare <baseline.json> --md <this file>`. "Before" is main at
 4595d67, measured in a worktree with the same bot instrumentation (the bot's play is unchanged apart from never zapping
 Lightning into its own pool). Numbers in brackets are changes from before. Other columns are averages for the runs that

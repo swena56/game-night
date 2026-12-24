@@ -189,7 +189,7 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   prison_guard({ body: b, main, accent }) {
-    // Chain Grovekeeper: armoured warden with a tower shield, great helm and a chained flail
+    // Chain Warden: armoured warden with a tower shield, great helm and a chained flail
     const st = steel();
     legs(b, darkIron(), st, darkIron(), { x: 0.1, r: 0.06, hip: 0.36, spread: 0.02 });
     b.add(part(lathe([[0.15, 0.3], [0.18, 0.36], [0.2, 0.5], [0.22, 0.6], [0.2, 0.66], [0.11, 0.7]], 24), st));
@@ -1072,7 +1072,7 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   slime({ body: b, main, accent }) {
-    // Caustic Slime: a glossy jelly dome with suspended bone/skull prey, sunken eye bulbs, a pseudopod and drips
+    // Cistern Jelly: a glossy jelly dome with suspended bone/skull prey, sunken eye bulbs, a pseudopod and drips
     b.add(part(lathe([[0.3, 0], [0.34, 0.08], [0.33, 0.18], [0.26, 0.3], [0.17, 0.4], [0.08, 0.46], [0.001, 0.48]], 28), main, [0, 0, 0], undefined, [1.1, 1, 1.1]));
     b.add(part(new SmoothSphere(0.11, 14, 12), accent, [0, 0.2, 0.02]));
     // Half-dissolved skull & femur suspended inside the ooze

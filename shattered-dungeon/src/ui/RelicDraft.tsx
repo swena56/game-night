@@ -1,69 +1,50 @@
 import { useState } from 'react';
 import { RELIC_BY_ID } from '../core/relics';
-import { UiIcon } from './UiIcon';
+import { LastingChoice } from './LastingChoice';
 
 /**
- * Round 2 relic pick: one of three after a boss. When every relic slot is full, the player also picks which held
- * relic to give up (the first is selected to start with).
+ * Round 2 relic pick: one of three after a boss. When every relic slot is full, the player also says which held relic to
+ * give up; none is chosen for them.
  */
 export function RelicDraft(props: {
   offer: string[];
   held: string[];
   slots: number;
   onPick: (relicId: string, replace?: string) => void;
+  onLater: () => void;
 }) {
-  const { offer, held, slots, onPick } = props;
+  const { offer, held, slots, onPick, onLater } = props;
   const full = held.length >= slots;
-  const [giveUp, setGiveUp] = useState<string | undefined>(full ? held[0] : undefined);
+  const [giveUp, setGiveUp] = useState<string | undefined>();
+  const name = (rid: string) => RELIC_BY_ID.get(rid)?.name ?? rid;
   return (
-    <div className="spd-modal-backdrop">
-      <div className="spd-modal spd-boon-draft" data-testid="relic-draft">
-        <div className="spd-modal-head">
-          <h3><UiIcon name="spark" size={18} /> Choose a relic</h3>
-        </div>
-        <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
-          You carry a relic for the rest of the run. Each one has an upside and a downside.
-          {full ? ' Your relic slots are full: pick the one to leave behind below.' : ''}
-        </p>
-        <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
-          {offer.map((rid) => {
-            const r = RELIC_BY_ID.get(rid);
-            if (!r) return null;
-            return (
-              <button key={rid} className="spd-item-tile spd-boon-tile" data-relic={rid} onClick={() => onPick(rid, full ? giveUp : undefined)}>
-                <span style={{ fontSize: 28 }}>{r.icon}</span>
-                <strong>{r.name}</strong>
-                <span className="spd-hint-line">➕ {r.up}</span>
-                <span className="spd-hint-line">➖ {r.down}</span>
-              </button>
-            );
-          })}
-        </div>
-        {full && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }} role="radiogroup" aria-label="Relic to give up">
+    <LastingChoice
+      title="Choose a relic"
+      icon="spark"
+      testId="relic-draft"
+      intro={<>You carry a relic for the rest of the run. Each one helps and costs.{full ? ' Your relic slots are full, so a new one means giving one up.' : ''}</>}
+      options={offer.flatMap((rid) => {
+        const r = RELIC_BY_ID.get(rid);
+        return r ? [{ id: rid, name: r.name, icon: r.icon, lines: [<><b className="spd-cmp-up">▲</b> {r.up}</>, <><b className="spd-cmp-down">▼</b> {r.down}</>] }] : [];
+      })}
+      none="Take none"
+      verb={(n) => (full && giveUp ? `Take ${n}, give up ${name(giveUp)}` : `Take ${n}`)}
+      also={full ? {
+        answered: Boolean(giveUp),
+        needs: 'Choose what to give up',
+        ask: (
+          <div className="tw-lasting-give" role="radiogroup" aria-label="Relic to give up">
             <span className="spd-hint-line">Give up:</span>
-            {held.map((rid) => {
-              const r = RELIC_BY_ID.get(rid);
-              return (
-                <button
-                  key={rid}
-                  role="radio"
-                  aria-checked={giveUp === rid}
-                  className={`spd-btn ${giveUp === rid ? 'spd-btn-accent' : ''}`}
-                  onClick={() => setGiveUp(rid)}
-                >
-                  {r?.icon} {r?.name ?? rid}
-                </button>
-              );
-            })}
+            {held.map((rid) => (
+              <button key={rid} type="button" role="radio" aria-checked={giveUp === rid} className={`spd-btn ${giveUp === rid ? 'spd-btn-accent' : ''}`} onClick={() => setGiveUp(rid)}>
+                {RELIC_BY_ID.get(rid)?.icon} {name(rid)}
+              </button>
+            ))}
           </div>
-        )}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-          <button className="spd-btn" onClick={() => onPick('')}>
-            Take none
-          </button>
-        </div>
-      </div>
-    </div>
+        ),
+      } : undefined}
+      onChoose={(id) => onPick(id, id && full ? giveUp : undefined)}
+      onLater={onLater}
+    />
   );
 }

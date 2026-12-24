@@ -1,29 +1,35 @@
 import { BossHud } from './BossHud';
 import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
-import { RankedPanel,armRanked } from './RankedPanel';
-import { rankedBoardForSeed,weeklySeed } from '../core/rankedRun';
-import { expeditionSummary } from '../core/expeditionSummary';
+import { armRanked } from './RankedPanel';
+import { weeklySeed } from '../core/rankedRun';
 import { runDiscoveries } from '../core/codexDiscoveries';
-import { collapsedRows,foldRepeats,offerRows,plainLine } from './logView';
+import { collapsedRows,foldRepeats,offerRows,plainLine,turnRecap } from './logView';
 import { hungerStage } from '../core/hunger';
+import { throwArea } from '../core/throwArea';
+import { PerfPanel,SoakChip,type SoakRun,type SoakView } from './PerfPanel';
+import { RunSummary } from './RunSummary';
+import { ViewDownOverlay } from './ViewDownOverlay';
+import { ARRIVAL_LINES,footSurface } from './floorFeel';
+import { asideSlot,bringBack,setAside } from '../save/aside';
 import { revealedByLight } from '../core/senses';
-import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel } from '../core/light';
+import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel,torchTurnsLeft } from '../core/light';
 import { gateHint } from '../core/actions/vaults';
 import { facingInscription,inscriptionDef } from '../core/inscriptions';
-import { nextUnlock } from '../core/hearth';
 import { hearthConfig,hearthPools } from './hearthUi';
 import { EDGE_BY_ID } from '../core/loot';
 import { relicSlots } from '../core/relics';
 import { RelicDraft } from './RelicDraft';
+import { LastingChoice } from './LastingChoice';
+import { awayLong,Hold,ReturnCard,type HoldState } from './SessionCards';
+import { claimSlot,type TabClaim } from '../save/oneTab';
 import { MODE_META } from '../core/competitive';
 import { visibleAimRivals } from './aimRivals';
 import { controlledHeroId,coopViewId,mayControlCoop,watchableHeroes } from './coopSpectate';
 import React,{ useCallback,useEffect,useRef,useState,useSyncExternalStore } from 'react';
 import { iconize } from './IconText';
 import { GameEngine,SAVE_VERSION } from '../core/engine';
-import { floorNumber,damageBreakdown,floorTimeline } from '../core/runStats';
+import { floorNumber } from '../core/runStats';
 import { flyCoins,flyToBag } from './pickupFly';
-import { copySeed } from './copySeed';
 import { colorVisionFilterId,feColorMatrixValues,statusColor } from './colorVision';
 import { LogAnnouncer } from './LogAnnouncer';
 import { captionFor,LookAround,ProblemReport,showCaption,SoundCaptions } from './AccessPanels';
@@ -41,7 +47,7 @@ import { appendReplayFrame,captureReplayFrame,createReplayBundle,type ReplayFram
 import { saveRunBuildSnapshot,type FloorPacingSample } from './runHistoryBrowser';
 import { HearthSandboxModal,ReplayViewerModal,SeedSharePanel } from './Section10Panels';
 import { loadSeenContextTips,nextContextTip,markContextTipSeen,type ContextTip } from './contextTips';
-import { localEventName,recordLocalEvent } from './playerAnalytics';
+import { IDLE_MS,playNotes } from './playNotes';
 import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
 import { createItemFromTemplate,ELITE_AFFIX_META,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,ITEM_TEMPLATES,REGION_META,SHRINE_META } from '../core/content';
 import type {
@@ -55,55 +61,31 @@ PlayerCommand
 } from '../core/coopTypes';
 import { PING_INTENTS,VALID_PING_KINDS } from '../core/coopTypes';
 import { CoopClient,defaultCoopServerUrl } from '../net/coopClient';
-import { formatClientLine,formatServerLine,gameNightProbe,type ServerStatsLite } from './perfProbe';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { weaponArtBlock,weaponArtTargets } from '../core/actions/heroActions';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
 import { findWaitAttackStep,kickOutcome } from '../core/combatTactics';
 import { PrepModal } from './PrepModal';
-import { isSideRun,ONE_EMBER,runDepth } from '../core/runModes';
+import { isSideRun,runDepth } from '../core/runModes';
 import type { RunTrial } from './Modals';
 import { hasStatus,STATUS_META } from '../core/status';
 import { DungeonRenderer,type ProjectedFloater } from '../render/scene';
 import type { GraphicsOverrides,GraphicsQuality } from '../render/graphicsQuality';
-import type { TerrainMemorySnapshot as SoakTerrainMemory } from '../render/terrainMemory';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
-import { formatMiB } from '../render/resourceMemory';
-import { formatBenchmark } from '../render/benchmark';
 import { setSoakVariant,SOAK_VARIANTS,soakOverrides,type SoakVariant } from '../render/soakFlags';
 import { botGameSteps } from '../sim/balanceBot';
 import type { TorchwornDiagWindow } from '../devDiagnostics';
-import { DungeonAudio,type FootSurface } from '../audio/sound';
+import { DungeonAudio } from '../audio/sound';
 import { playEventSound,type EventSoundContext } from '../audio/eventSounds';
-import {
-deleteGameSlot,
-getDailySeed,
-loadGameSlot,
-loadPrefs,
-loadUnlockedAchievements,
-quarantineSave,
-saveGameSlot,
-savePrefs,
-unlockAchievementIds,
-ACHIEVEMENTS,
-mergeCodex,
-loadEndlessScores,
-loadHearth,
-recordExpeditionProgress,
-shouldShowConventionalDepth,
-recordJournalEntry,
-loadLifetimeStats,
-cloakTint,
-type UserPreferences,
-} from '../save/storage';
+import { deleteGameSlot,getDailySeed,loadGameSlot,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,loadLifetimeStats,cloakTint,type UserPreferences } from '../save/storage';
 import type { RunRecord } from '../core/runRecord';
 import { importOldRuns,loadArchive } from '../save/archive';
 import { loadProfile,profileIsNewer,updateProfile } from '../save/profile';
 import { alreadyOver,hasFinishedRun,settleAbandoned,settleCoopRun,settleRun,type Settlement } from '../save/settle';
 import { pickTraces } from '../core/legacy';
 import { endingScene } from '../core/endings';
-import { conclusionTitle,CrownChoice,DeathScene,EndingScene,RunConclusion } from './RunEnd';
+import { CrownChoice,DeathScene,EndingScene } from './RunEnd';
 import { Title } from './Title';
 import { Minimap,mapExploredKey } from './Minimap';
 import { PartyOffers,TeamworkActions } from './CoopTeamwork';
@@ -114,7 +96,7 @@ import { BOSS_INTRO_LINE } from '../core/worldLore';
 import { isStagedBoss,STAGE_NUMERAL,stageName,wardStatus } from '../core/bossStages';
 import { CLASS_ICON,OMEN_ICON,REGION_ICON,UiIcon,type UiIconName } from './UiIcon';
 import { CoopLobbyModal,TradeModal } from './CoopModal';
-import { getCombatTimerState,allyBearing,botIdentity,botOrderTag,CoopExpeditionSummary,objectiveLine,PartyAlerts,PartyOrdersPanel } from './PartyCommand';
+import { getCombatTimerState,allyBearing,botIdentity,botOrderTag,objectiveLine,PartyAlerts,PartyOrdersPanel } from './PartyCommand';
 import { EliminatedBanner,MatchBar,MatchResults,SpectatorControls } from './MatchHud';
 import { nearbyAudioCues } from '../audio/nearbyCues';
 import { itemRarity,rarityRank } from '../core/itemRarity';
@@ -176,6 +158,7 @@ import { pickArtTarget } from './aimPick';
 import { healPotionFor } from './healPotion';
 import { reachFor, windowAt } from './nearby';
 import { askableAt } from '../core/section4Features';
+import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pathToStairs,type ExploreStop } from '../core/exploreRun';
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
 import { ActButton } from './hud/ActButton';
@@ -238,8 +221,6 @@ export interface ShatteredAppProps {
   onOpenRoomResults?: () => void;
 }
 
-/** As a ref: takes the keyboard without scrolling the window down to it. */
-const focusInPlace = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
 
 type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'station' | 'hero' | 'journal' | 'inscription' | 'inscriptionCodex' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'look' | 'report' | 'coop' | 'trade';
 
@@ -383,6 +364,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   coopPingsRef.current = coopPings;
   const lastCoopRevRef = useRef<{ roomCode: string; seed: string; rev: number }>({ roomCode: '', seed: '', rev: -1 });
   const autoWalkGenRef = useRef(0);
+  /** Explore is under way, between its legs too. A tap or key then only stops it. */
+  const exploringRef = useRef(false);
+  const swallowTapRef = useRef(false);
+  const exploreMemoryRef = useRef(newExploreMemory());
+  /** The floor Explore has nothing left to do on: its button offers the stairs. */
+  /** A relic or edge put off for now. It asks again on the next floor, so it can't be forgotten. */
+  const [putOff, setPutOff] = useState('');
+  const [putOffEdge, setPutOffEdge] = useState('');
+  const [exploredDepth, setExploredDepth] = useState<number | null>(null);
   const [showCoopDiagOverlay, setShowCoopDiagOverlay] = useState(false);
   const coopNetDiagRef = useRef<CoopNetDiagnostics>({
     connected: false,
@@ -437,6 +427,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Session hydration (resumeGate.ts): nothing state-dependent is drawn and no input is taken until the saved run
   // (or the co-op server's first state) is in, so the fresh placeholder run never flashes its Sanctuary or tips.
   const [soloHydrated, setSoloHydrated] = useState(() => testMap && isDebugHost());
+  /** Why the page is waiting instead of playing: slow storage, a run it can't read, or a run open in another tab. */
+  const [hold, setHold] = useState<HoldState | null>(null);
+  /** Counts up to open the saved run afresh (a retry, or taking it back from another tab). */
+  const [openCount, setOpenCount] = useState(0);
+  /** The next run starts beside this one, not over it: the old run has just been set aside. */
+  const keptAsideRef = useRef(false);
+  const swappingRef = useRef(false);
+  /** False while a stored run may not have been read yet, or belongs to another tab: nothing may be written over it. */
+  const savesOpenRef = useRef(true);
+  const takeTabRef = useRef<(() => void) | null>(null);
+  const takeAtOnceRef = useRef(false);
+  /** A run that storage handed over after a new one had been started. */
+  const [lateRun, setLateRun] = useState<{ floor: number; turn: number; use: () => void; drop: () => void } | null>(null);
+  const [backAfter, setBackAfter] = useState<SlotMark | null>(null);
   const [coopFailed, setCoopFailed] = useState(false);
   const [coopWaitOver, setCoopWaitOver] = useState(false);
   const ready = sessionReady({
@@ -556,9 +560,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     else {
       const inv = engineRef.current?.state.hero.inventory ?? [];
       const item = inv.find((i) => i.id === targetMode.itemId);
-      const tid = item?.templateId ?? '';
-      const aoe = targetMode.kind === 'throw' ? (tid === 'stone_blast' || tid === 'potion_liquid_flame' || tid === 'potion_toxic_gas' ? 1 : 0) : 0;
-      r.setTargeting({ kind: 'line', aoe });
+      const area = item && engineRef.current && (targetMode.kind === 'throw' || item.category === 'wand') ? throwArea(item, engineRef.current.isItemIdentified(item)) : null;
+      r.setTargeting({ kind: 'line', aoe: area?.radius ?? 0, hurtsYou: area?.hurtsYou });
     }
   }, [targetMode]);
   // The host took the room back to the lobby after a match: everyone sees the lobby (classes, teams, Start)
@@ -1169,8 +1172,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return around.length ? around : route(occupied);
   }, []);
 
-  const stopAutoWalk = useCallback((): boolean => {
+  const stopAutoWalk = useCallback((exploring = false): boolean => {
     const wasActive = autoWalkTimerRef.current !== null;
+    exploringRef.current = exploring;
     autoWalkGenRef.current += 1;
     if (autoWalkTimerRef.current !== null) {
       window.clearInterval(autoWalkTimerRef.current);
@@ -1184,13 +1188,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const saveTimerRef = useRef<number | null>(null);
   const lastSavedRef = useRef<{ floor: number; turn: number } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
-  const flushSave = useCallback(() => {
+  const flushSave = useCallback(async (): Promise<void> => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
     const engine = engineRef.current;
-    if (!engine || engine.state.status !== 'playing' || soakRef.current) return; // a soak run is never saved
+    if (!engine || engine.state.status !== 'playing' || soakRef.current || !savesOpenRef.current) return; // a soak run is never saved
     const checkpoint = engine.exportState() as GameState & { visualTerrainMemory?: TerrainMemorySnapshot };
     // Local-only presentation state travels atomically with this checkpoint and its rollback copy.
     if (!coopStateRef.current) {
@@ -1204,11 +1208,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (ok) lastSavedRef.current = { floor: checkpoint.currentDepth, turn: checkpoint.turn };
       setSaveFailed(!ok);
     };
-    saveGameSlot(roomSlotKey, checkpoint).then(onResult, () => onResult(false));
+    await saveGameSlot(roomSlotKey, checkpoint).then(onResult, () => onResult(false));
   }, [roomSlotKey]);
+  const flushSaveRef = useRef(flushSave);
+  flushSaveRef.current = flushSave;
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current !== null) return;
-    saveTimerRef.current = window.setTimeout(flushSave, 400);
+    saveTimerRef.current = window.setTimeout(() => void flushSave(), 400);
   }, [flushSave]);
   useEffect(() => {
     // Leaving the tab (or a phone suspending it) is not a pause: Torchworn is turn-based and waits as it is. The
@@ -1216,14 +1222,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const onHide = () => {
       if (document.visibilityState !== 'hidden') return;
       stopAutoWalk();
-      flushSave();
+      void flushSave();
     };
+    const onLeave = () => void flushSave();
     document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('pagehide', onLeave);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flushSave);
-      flushSave();
+      window.removeEventListener('pagehide', onLeave);
+      void flushSave();
     };
   }, [flushSave, stopAutoWalk]);
 
@@ -1331,20 +1338,63 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     let active = true;
     const isTestMap = testMap && isDebugHost();
     setSoloHydrated(isTestMap);
-    // A stuck IndexedDB must not trap the page behind the veil: after a while the fresh run shows anyway. The timer
-    // re-arms once, because while the 3D scene builds the main thread can be busy for seconds: the read's answer and
-    // this timer then wait in the same queue, and the first expiry must not win over an answer already waiting.
+    // Slow storage must not trap the page behind the veil, and must not cost a run either: a fresh run used to appear after
+    // 7.5 seconds, and its first autosave went over the one still being read. Now the page says what it waits for and the
+    // player may go on without it; nothing is saved until the read has answered.
+    const mark = isTestMap ? null : readSlotMark(roomSlotKey);
+    savesOpenRef.current = isTestMap;
+    setHold(null);
+    setLateRun(null);
+    setBackAfter(null);
     let hydrateTimer = 0;
-    if (!isTestMap) {
+    const waitForStorage = () => {
       hydrateTimer = window.setTimeout(() => {
-        hydrateTimer = window.setTimeout(() => active && setSoloHydrated(true), 1500);
+        // re-arms once: while the 3D scene builds, the answer and this timer can wait in the same queue
+        hydrateTimer = window.setTimeout(() => active && setHold({ kind: 'slow', mark }), 1500);
       }, HYDRATE_TIMEOUT_MS);
+    };
+    let claim: TabClaim | null = null;
+    if (!isTestMap && !autoCoop) {
+      claim = claimSlot(roomSlotKey, async () => {
+        stopAutoWalk();
+        await flushSaveRef.current();
+        savesOpenRef.current = false;
+        setSoloHydrated(false);
+        setHold({ kind: 'lost', mark: readSlotMark(roomSlotKey) });
+      });
     }
     if (isTestMap) engine.debugLoadTestMap(1);
     else void (async () => {
+      if (claim && !(await claim.first)) {
+        if (!active) return;
+        if (!takeAtOnceRef.current) {
+          setHold({ kind: 'other', mark });
+          await new Promise<void>((go) => { takeTabRef.current = go; });
+        }
+        await claim.take();
+        if (!active) return;
+        setHold(null);
+      }
+      takeAtOnceRef.current = false;
+      waitForStorage();
       const saved = await loadGameSlot(roomSlotKey);
+      window.clearTimeout(hydrateTimer);
+      if (!saved && mark && active) {
+        // there was a run a moment ago: an answer of "nothing" is a fault, not an empty slot
+        setHold({ kind: 'unread', mark });
+        await new Promise<void>((go) => { takeTabRef.current = go; });
+        await deleteGameSlot(roomSlotKey);
+        return;
+      }
       // Game Night slots are scoped to a room and game number. Local restarts can change the seed.
-      if (!saved || !active || engineRef.current !== engine || engine.state.turn > 0) return;
+      if (!saved || !active || engineRef.current !== engine) return;
+      if (engine.state.turn > 0) {
+        if (saved.status !== 'playing' || alreadyOver(saved)) return;
+        // it answered after the player had started another run: they say which one goes on, and until then neither is written
+        const back = await new Promise<boolean>((answer) => setLateRun({ floor: floorNumber(saved), turn: saved.turn, use: () => answer(true), drop: () => answer(false) }));
+        setLateRun(null);
+        if (!back || !active) return;
+      }
       if (saved.config?.seed !== undefined && saved.status !== 'playing') return;
       // the page closed between the end of this run and the save being cleared: it has been paid out, and is over
       if (alreadyOver(saved)) {
@@ -1356,6 +1406,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const restoredEngine = GameEngine.fromState(gameState);
         armRanked(restoredEngine);
         restore(restoredEngine, visualTerrainMemory, visualCamera);
+        if (mark && awayLong(mark)) setBackAfter(mark);
         return;
       } catch (err) {
         console.warn('[shattered] saved run could not be restored', err);
@@ -1386,15 +1437,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       .catch(() => {})
       .finally(() => {
         window.clearTimeout(hydrateTimer);
-        if (active) setSoloHydrated(true);
+        if (!active) return;
+        savesOpenRef.current = true;
+        setHold(null);
+        setSoloHydrated(true);
       });
 
     const bindEngineAudio = (eng: GameEngine, aud: DungeonAudio) => {
       return eng.events.subscribe((ev) => {
-        if (prefsRef.current.localAnalytics) {
-          const event = localEventName(ev);
-          if (event) recordLocalEvent(event);
-        }
+        if (prefsRef.current.playNotes && !soakRef.current && !testMap) playNotes.event(ev, eng.state);
         if (prefsRef.current.soundCaptions) {
           const c = captionFor(ev, eng.state);
           if (c) showCaption(c);
@@ -1565,7 +1616,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           rendererRef.current?.setPreviewPath(path.slice(0, 18));
         },
         onTileClick: (tx, ty) => {
+          const s = engineRef.current?.state;
+          const note = notingRef.current() && s?.status === 'playing' && !targetModeRef.current && !windowInWay(rootRef.current) ? playNotes.tap(s, tx, ty) : null;
           handleTileClickRef.current(tx, ty);
+          if (note) window.setTimeout(() => {
+            const now = engineRef.current?.state;
+            if (now === s && now) playNotes.tapped(note, now, autoWalkTimerRef.current !== null || Boolean(windowInWay(rootRef.current)));
+          }, 350);
+        },
+        onTapNowhere: () => {
+          if (notingRef.current() && !windowInWay(rootRef.current)) { playNotes.count('taps'); playNotes.count('deadTaps'); }
         },
         onAmbientCue: (kind, pan, vol) => {
           const audio = audioRef.current;
@@ -1638,6 +1698,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => {
       stopAutoWalk();
       active = false;
+      claim?.release();
       window.clearTimeout(rebuildTimer);
       retryViewRef.current = null;
       bindSoloEngineRef.current = null;
@@ -1647,11 +1708,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       audio.dispose();
       audioRef.current = null;
     };
-  }, [seed, difficulty, roomSlotKey, forceRefresh, stopAutoWalk]);
+  }, [seed, difficulty, roomSlotKey, forceRefresh, stopAutoWalk, openCount]);
 
   const startAutoWalk = useCallback(
-    (path: { x: number; y: number }[], onArrive?: () => void) => {
-      stopAutoWalk();
+    (path: { x: number; y: number }[], onArrive?: () => void, explore?: { run: ExploreRun; prompted: () => boolean; stopped: (why: ExploreStop) => void }) => {
+      // Explore walks leg after leg: its next leg is not an end to it
+      if (explore) stopAutoWalk(true);
+      else stopAutoWalk();
       if (path.length === 0) return;
       const queue = [...path];
       rendererRef.current?.setPreviewPath(queue);
@@ -1664,6 +1727,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       // A keg filling the only way on: walking further would kick it, so that is left to the player. Tapping the keg itself is not.
       const kegAhead = (eng: GameEngine, next: { x: number; y: number }, left: number): boolean => {
+        if (explore) {
+          const no = forbiddenStep(eng, next.x, next.y);
+          if (no) explore.stopped({ why: 'blocked', text: `Stopped: ${no}` });
+          return !!no;
+        }
         const keg = left > 0 ? eng.knownBarrelAt(next.x, next.y) : null;
         if (keg) interrupted(`${keg.kind === 'explosive' ? 'a powder keg' : 'an oil barrel'} fills the way. Step into it to kick it.`);
         return !!keg;
@@ -1729,6 +1797,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               break;
             }
             rendererRef.current?.setPreviewPath(queue);
+            if (explore) {
+              // the reasons to stop are read from the state the server sent back, so give it time to arrive
+              await new Promise((r) => window.setTimeout(r, fastAnim ? 40 : 70));
+              if (autoWalkGenRef.current !== gen) break;
+              const why = engineRef.current ? explore.run.after(engineRef.current) ?? (explore.prompted() ? { why: 'find' as const, text: '' } : null) : null;
+              if (why) {
+                failed = true;
+                explore.stopped(why);
+                break;
+              }
+              continue;
+            }
             if (queue.length === 0) break;
             // Phase 3 pacing: the server reply already spaced the steps; a short gap keeps the walk flowing
             await new Promise((r) => window.setTimeout(r, fastAnim ? 40 : 70));
@@ -1770,6 +1850,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           stopAutoWalk();
           return;
         }
+        const why = explore ? explore.run.after(eng) ?? (explore.prompted() ? { why: 'find' as const, text: '' } : null) : null;
+        if (why) {
+          explore!.stopped(why);
+          return;
+        }
         // Interrupt auto-walk if hostile enemy becomes visible, hero takes damage, or a DoT turns lethal (#2589 item 2, #2596)
         const hostile = eng.getVisibleEnemies().find((e) => !e.isAlly);
         if (queue.length > 0 && (hostile || eng.state.hero.hp < hpBefore || eng.getDotForecast().lethal)) {
@@ -1802,6 +1887,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const aimQuickslotRef = useRef<(eng: GameEngine, kind: 'throw' | 'zap', itemId: string) => void>(() => {});
   const stepRef = useRef<(eng: GameEngine, dx: number, dy: number) => void>(() => {});
   const steppedIntoRef = useRef('');
+  const exploreRef = useRef<(eng: GameEngine) => void>(() => {});
   const useHereRef = useRef<(eng: GameEngine) => boolean>(() => false);
   const startWeaponArtRef = useRef<(eng: GameEngine) => void>(() => {});
   // A tap on the diagonal neighbour past a wall corner can't be one step (the corner rule refuses it, and the tap
@@ -1926,7 +2012,79 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     else flashToast('Move the marker onto a tile first.');
     return true;
   };
+  // One Explore for the button, the key and the pad: leg after leg until there is a reason to stop (exploreRun.ts).
+  exploreRef.current = (eng) => {
+    if (exploringRef.current || autoWalkTimerRef.current !== null) {
+      stopAutoWalk();
+      return;
+    }
+    if (eng.state.status !== 'playing') return;
+    const mates = () => {
+      const cs = coopStateRef.current;
+      return cs ? Object.values(cs.heroes).filter((h) => h.id !== engineRef.current?.state.hero.id && !h.dead) : [];
+    };
+    const depth = eng.state.currentDepth;
+    const run = new ExploreRun(exploreMemoryRef.current, eng, mates);
+    const cs = coopStateRef.current;
+    const down = cs && Object.values(cs.heroes).find((h) => h.downed && !h.dead && h.id !== eng.state.hero.id && (h.team ?? 0) === (cs.heroes[eng.state.hero.id]?.team ?? 0));
+    if (down && !exploreMemoryRef.current.noticed.has(`${depth}:down:${down.id}`)) {
+      exploreMemoryRef.current.noticed.add(`${depth}:down:${down.id}`);
+      flashToast(`${down.name} is down. Press again to explore anyway.`);
+      return;
+    }
+    // a window or a tip that opens on the way ends the walk, and says enough by itself
+    const open = topDialog(rootRef.current);
+    const prompted = () => {
+      const now = topDialog(rootRef.current);
+      return !!now && now !== open;
+    };
+    const stopped = (why: ExploreStop) => {
+      stopAutoWalk();
+      if (why.at && why.why === 'foe') rendererRef.current?.highlightInterruptedTarget(why.at.x, why.at.y, '!');
+      if (why.text) flashToast(why.text, why.why === 'harm' ? 'danger' : 'warn');
+    };
+    const go = () => {
+      const now = engineRef.current;
+      if (!now || (exploringRef.current === false && legs > 0) || now.state.currentDepth !== depth) return;
+      const to = run.leg(now);
+      if ('why' in to) {
+        if (to.why !== 'done') {
+          stopped(to);
+          return;
+        }
+        const left = leftBehind(now.getFloor());
+        const rest = left ? ` Still here: ${left}.` : '';
+        if (exploredDepth === depth && legs === 0) {
+          const path = pathToStairs(now, (x, y) => planSmartPath(now, x, y));
+          if (path?.length) startAutoWalk(path);
+          else flashToast(path ? 'You are at the stairs.' : `No way down in sight. Try searching.${rest}`);
+          return;
+        }
+        stopAutoWalk();
+        setExploredDepth(depth);
+        flashToast(`Floor explored.${rest} Press again to walk to the stairs.`, 'warn', 4500);
+        return;
+      }
+      const path = planSmartPath(now, to.x, to.y);
+      if (!path.length) {
+        stopped({ why: 'blocked', text: 'The route is blocked' });
+        return;
+      }
+      legs++;
+      startAutoWalk(path, () => {
+        // the walk has just ended itself; hold the timer so a tap in the gap still counts as stopping Explore
+        exploringRef.current = true;
+        autoWalkTimerRef.current = window.setTimeout(() => {
+          autoWalkTimerRef.current = null;
+          go();
+        }, fastAnim ? 45 : 95);
+      }, { run, stopped, prompted });
+    };
+    let legs = 0;
+    go();
+  };
   handleTileClickRef.current = (tx: number, ty: number) => {
+    if (swallowTapRef.current) return;
     const eng = engineRef.current;
     if (!eng || !readyRef.current || eng.state.status !== 'playing' || modal !== 'none') return;
 
@@ -2197,6 +2355,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (!eng || !readyRef.current) return;
 
       if (photoModeRef.current && e.key !== 'Escape') return;
+      // while Explore walks, a key only stops it: nobody meant the step it would also have taken
+      if (exploringRef.current && !['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) {
+        e.preventDefault();
+        stopAutoWalk();
+        return;
+      }
       if (e.key === 'Escape') {
         // Close the top window before any HUD hints or controls that it hides.
         stopAutoWalk();
@@ -2389,21 +2553,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         } else void coopRest();
       } else if (action === 'autoExplore') {
         e.preventDefault();
-        if (autoWalkTimerRef.current !== null) {
-          stopAutoWalk();
-          return;
-        }
-        const target = eng.findAutoExploreTarget();
-        if (target) {
-          const path = planSmartPath(eng, target.x, target.y);
-          if (path.length > 0) startAutoWalk(path);
-        } else {
-          const msg = eng.getVisibleEnemies().some((foe) => !foe.isAlly)
-            ? 'Cannot auto-explore with an enemy in sight.'
-            : 'Floor explored — head to the stairs.';
-          setToastMsg({ text: msg, tone: 'warn' });
-          window.setTimeout(() => setToastMsg((cur) => (cur?.text === msg ? null : cur)), 2400);
-        }
+        exploreRef.current(eng);
       } else if (action === 'kick') {
         e.preventDefault();
         stopAutoWalk();
@@ -2590,6 +2740,40 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     reticleRef.current = null;
   }, [targetMode, pingMode, orderMode]);
 
+  // Play notes (playNotes.ts): time on each floor while someone is there, and offers opened and turned down. Solo only.
+  const notingRef = useRef<() => boolean>(() => false);
+  notingRef.current = () => Boolean(prefs.playNotes) && !coopStateRef.current && !soakRef.current && !testMap && !titleOpen;
+  useEffect(() => {
+    if (!prefs.playNotes) return;
+    const step = 5000;
+    let touched = Date.now();
+    const touch = () => { touched = Date.now(); };
+    const timer = window.setInterval(() => {
+      const s = engineRef.current?.state;
+      if (document.hidden || Date.now() - touched > IDLE_MS || s?.status !== 'playing' || !notingRef.current()) return;
+      playNotes.time(s, step / 1000);
+      playNotes.flush();
+    }, step);
+    const leave = () => playNotes.flush();
+    for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(ev, touch, { passive: true, capture: true });
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.clearInterval(timer);
+      for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(ev, touch, { capture: true });
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [prefs.playNotes]);
+  const offer = chasmPrompt ? 'chasm' : modal === 'shrine' || modal === 'challenge' || modal === 'quest' ? modal : null;
+  useEffect(() => {
+    if (!offer || !notingRef.current()) return;
+    // taking an offer always says so in the log
+    const last = () => { const s = engineRef.current?.state; return s ? `${s.turn}|${s.hero.gold}|${s.log[s.log.length - 1]?.text}` : ''; };
+    const before = last();
+    playNotes.count('promptsOpened');
+    return () => { if (last() === before) playNotes.count('promptsClosed'); };
+  }, [offer]);
+
   // Windows: focus the top one when it opens, keep Tab inside it, hand focus back when it closes
   // windows drawn from the run's state (relic, edge, preparation, Boss Rush, chasm) count too: read them off the page
   const [stateWindow, setStateWindow] = useState<string | null>(null);
@@ -2723,12 +2907,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       } else if (tapped(2)) {
         setModal('inventory');
       } else if (tapped(3)) {
-        stopAutoWalk();
-        const target = eng.findAutoExploreTarget();
-        if (target) {
-          const path = eng.planPathTo(target.x, target.y);
-          if (path.length > 0) startAutoWalkRef.current(path);
-        }
+        exploreRef.current(eng);
       } else if (tapped(4)) {
         rendererRef.current?.rotateBy(-Math.PI / 2);
       } else if (tapped(5)) {
@@ -2838,6 +3017,49 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setAbandonAsk({ className: HERO_CLASS_DEFS[st.hero.heroClass]?.name ?? 'hero', depth: floorNumber(st), level: st.hero.level, onOk });
   };
 
+  const asideMark = coopState || testMap ? null : readSlotMark(asideSlot(roomSlotKey));
+  const markText = (m: { heroClass: string; floor: number; turn: number }) => `${HERO_CLASS_DEFS[m.heroClass as HeroClass]?.name ?? 'Hero'}, floor ${m.floor}, turn ${m.turn}`;
+  /** Put this run away and go on with `go`, which starts another. */
+  const putAside = async (go: () => void) => {
+    const e = engineRef.current;
+    if (!e || swappingRef.current) return;
+    swappingRef.current = true;
+    stopAutoWalk();
+    const ok = await setAside(roomSlotKey, e.exportState() as GameState);
+    swappingRef.current = false;
+    if (!ok) {
+      setToastMsg({ text: 'There is no room to set this run aside. Nothing was changed.', tone: 'warn' });
+      return;
+    }
+    keptAsideRef.current = true;
+    go();
+    setToastMsg({ text: 'Your other run is set aside. The main menu takes you back to it.', tone: 'warn' });
+  };
+  const backToAside = async () => {
+    const e = engineRef.current;
+    if (swappingRef.current) return;
+    swappingRef.current = true;
+    stopAutoWalk();
+    await flushSave();
+    savesOpenRef.current = false; // nothing may write between here and the page reading the slot again
+    const st = e?.state;
+    const ok = await bringBack(roomSlotKey, st && st.status === 'playing' && st.turn > 0 ? (e!.exportState() as GameState) : null);
+    swappingRef.current = false;
+    if (!ok) {
+      savesOpenRef.current = true;
+      setToastMsg({ text: 'That run could not be brought back. Nothing was changed.', tone: 'warn' });
+      forceRefresh();
+      return;
+    }
+    setShowEndModal(false);
+    setSettlement(null);
+    setModal('none');
+    setTitleOpen(false);
+    reportedFinishRef.current = false;
+    rendererRef.current?.concludeMood(null);
+    setOpenCount((n) => n + 1);
+  };
+
   const handleRestart = (
     newClass?: HeroClass,
     challenges?: ChallengeId[],
@@ -2854,7 +3076,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario, mysteryConsumables: old?.mysteryConsumables, origin: old?.origin };
     const side = isSideRun(trial);
     stopAutoWalk();
-    if (engineRef.current && !coopStateRef.current && !testMap) settleAbandoned(engineRef.current.state); // what it learnt is kept
+    if (engineRef.current && !coopStateRef.current && !testMap && !keptAsideRef.current) settleAbandoned(engineRef.current.state); // what it learnt is kept
+    keptAsideRef.current = false;
     deleteGameSlot(roomSlotKey).catch(() => {});
     const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
     const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
@@ -3136,12 +3359,33 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const FIRST_FLOOR_TIPS: readonly { title: string; body: string }[] = [
     typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
-      ? { title: 'Finding your way', body: 'Tap a floor tile to walk to it. Explore walks to the nearest unexplored spot or item.' }
-      : { title: 'Finding your way', body: 'Click a floor tile, or use WASD or the arrow keys. X walks to the nearest unexplored spot or item.' },
+      ? { title: 'Finding your way', body: 'Tap a floor tile to walk to it. Explore walks on by itself until there is something to see, decide or fight. Tap to stop it.' }
+      : { title: 'Finding your way', body: 'Click a floor tile, or use WASD or the arrow keys. X explores by itself until there is something to see, decide or fight. Any key stops it.' },
   ];
 
   // A tap on the dungeon that opens a window must not also press what appears under the finger (#2789).
   useEffect(() => (rootRef.current ? guardGhostClicks(rootRef.current) : undefined), []);
+
+  // While Explore walks, a tap anywhere only stops it: neither the tile nor the button under the finger is used.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onDown = () => {
+      swallowTapRef.current = exploringRef.current;
+      if (exploringRef.current) stopAutoWalk();
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!swallowTapRef.current || e.detail === 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    root.addEventListener('pointerdown', onDown, true);
+    root.addEventListener('click', onClick, true);
+    return () => {
+      root.removeEventListener('pointerdown', onDown, true);
+      root.removeEventListener('click', onClick, true);
+    };
+  }, [stopAutoWalk]);
 
   // Track the root's size (auto HUD zoom) and the bottom bar's height (tip card sits above it).
   useEffect(() => {
@@ -3215,6 +3459,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   };
 
   // The dock's optional buttons; the same list fills the Menu with whatever the player has put away (hudLayout.ts)
+  const relicKey = state?.hero.relicOffer?.length ? `${state.currentDepth}:${state.hero.relicOffer.join()}` : '';
+  const edgeKey = state?.hero.edgeOffer ? `${state.currentDepth}:${state.hero.edgeOffer.itemId}:${state.hero.edgeOffer.options.join()}` : '';
+  // the most oil one rest can take, so the price is known before it is paid
+  const recap = state && hero ? turnRecap(state.runStats?.recentHarm, state.turn, hero.maxHp) : undefined;
+  const restTurns = hero ? torchTurnsLeft(hero) : null;
+  const restOil = hero && restTurns ? Math.round((Math.min(80, restTurns) * (heroFuel / restTurns) * 100) / TORCH_MAX) : 0;
+  // what one press of Explore would do now: the full walk, a few careful steps with no light, or the way down
+  const exploreFace = !eng || !hero || !floor ? { label: 'Explore', title: '' }
+    : !canSeeToExplore(floor, hero, coopState ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead) : [])
+      ? { label: 'Feel ahead', title: 'No light: feel the way a few steps at a time. A flame brings the full Explore back (X)' }
+      : exploredDepth === state?.currentDepth
+        ? { label: 'To the stairs', title: 'Walk to the stairs down, without taking them (X)' }
+        : { label: 'Explore', title: 'Walk on until there is something to see, decide or fight (X)' };
   const dockActions: { id: DockAction; label: string; name?: string; icon: UiIconName; key: string; title: string; on?: boolean; why?: string; run: () => void }[] = eng && hero && state ? [
     {
       id: 'wait', label: 'Wait', icon: 'wait', key: '␣', title: 'Attack a foe beside you, or wait a turn (Space)',
@@ -3227,20 +3484,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     { id: 'search', label: 'Search', icon: 'search', key: 'F', title: 'Look for secret doors, traps and mimics (F)', run: () => { dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea()); } },
     { id: 'sneak', label: 'Sneak', name: hero.sneaking ? 'Sneaking' : undefined, icon: 'sneak', key: 'Z', title: 'Walk without a sound (Z)', on: hero.sneaking ?? false, run: () => { void dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak()); } },
     {
-      id: 'explore', label: 'Explore', icon: 'explore', key: 'X', title: 'Move toward the nearest unexplored area or item (X)',
-      run: () => {
-        if (autoWalkTimerRef.current !== null) {
-          stopAutoWalk();
-          return;
-        }
-        const target = eng.findAutoExploreTarget();
-        if (!target) {
-          flashToast(eng.getVisibleEnemies().some((foe) => !foe.isAlly) ? 'Cannot explore with an enemy in sight.' : 'Floor explored. Head for the stairs.');
-          return;
-        }
-        const path = planSmartPath(eng, target.x, target.y);
-        if (path.length > 0) startAutoWalk(path);
-      },
+      id: 'explore', label: exploreFace.label, icon: 'explore', key: 'X', title: exploreFace.title,
+      run: () => exploreRef.current(eng),
     },
     ...(!coopState ? [{
       id: 'flare' as const, label: 'Flare', icon: 'torch' as const, key: '', title: 'Toss a burning flare: lights a spot for 8 turns, draws some foes and scatters others (30 oil)',
@@ -3248,7 +3493,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       run: () => setTargetMode((m) => (m?.kind === 'flare' ? null : { kind: 'flare' })),
     }] : []),
     {
-      id: 'rest', label: 'Rest', icon: 'heart', key: 'R', title: 'Rest until healed or disturbed (R)',
+      id: 'rest', label: 'Rest', icon: 'heart', key: 'R', title: `Rest until healed or disturbed, up to 80 turns${restOil ? `. About ${restOil}% of a full torch at most` : ''} (R)`,
       run: () => {
         if (coopState) void coopRest();
         else {
@@ -3278,7 +3523,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {!ready && (
         // the saved run is still loading: cover the placeholder run so none of its menus or its floor flash up
         <div className="spd-resume-veil" data-testid="resume-veil" aria-busy="true" aria-live="polite">
-          <span className="spd-resume-veil-text">Returning to the dungeon…</span>
+          {hold ? (
+            <Hold
+              state={hold}
+              onUseHere={() => {
+                if (hold.kind === 'lost') {
+                  takeAtOnceRef.current = true;
+                  setOpenCount((n) => n + 1);
+                } else takeTabRef.current?.();
+              }}
+              onRetry={() => setOpenCount((n) => n + 1)}
+              onWithout={() => {
+                setHold(null);
+                if (hold.kind === 'slow') setSoloHydrated(true);
+                else takeTabRef.current?.();
+              }}
+            />
+          ) : <span className="spd-resume-veil-text">Returning to the dungeon…</span>}
         </div>
       )}
       <div
@@ -4153,7 +4414,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             aria-expanded={mobileLogOpen}
           >
             {mobileLogOpen && <div className="spd-log-head">Event history · tap to close</div>}
-            {(mobileLogOpen ? foldRepeats(state.log) : offerRows(state.log) ?? collapsedRows(state.log)).map((row) => (
+            {recap && !mobileLogOpen && !offerRows(state.log) && <div className="spd-log-line spd-log-danger" data-testid="turn-recap">{recap}</div>}
+            {(mobileLogOpen ? foldRepeats(state.log) : offerRows(state.log) ?? collapsedRows(state.log, recap ? 2 : 3)).map((row) => (
               <div key={row.id} className={`spd-log-line spd-log-${row.tone}`}>
                 {plainLine(row.text)}
                 {row.count > 1 && <span className="spd-log-count"> ×{row.count}</span>}
@@ -4182,6 +4444,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <div className="spd-controls">
             {/* Context-sensitive buttons */}
             <div className="spd-action-row spd-ctx-row" data-testid="ctx-row">
+              {!spectating && !targetMode && relicKey && putOff === relicKey && (
+                <button className="spd-btn spd-act spd-act-env" data-testid="relic-later" onClick={() => setPutOff('')}><UiIcon name="spark" size={14} /> Choose a relic</button>
+              )}
+              {!spectating && !targetMode && edgeKey && putOffEdge === edgeKey && (
+                <button className="spd-btn spd-act spd-act-env" data-testid="edge-later" onClick={() => setPutOffEdge('')}><UiIcon name="spark" size={14} /> Choose an edge</button>
+              )}
               {inscription?.seen && !spectating && hero.x === inscription.fx && hero.y === inscription.fy && !targetMode && (
                 <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact data-testid="read-inscription"
                   onClick={() => handleTileClickRef.current(inscription.x, inscription.y)}>
@@ -4776,12 +5044,27 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <h3 id="spd-abandon-title">Abandon this run?</h3>
             </div>
             <p className="spd-hint-line">
-              Your {abandonAsk.className} on floor {abandonAsk.depth} (level {abandonAsk.level}) will be lost. This can't be undone.
+              Your {abandonAsk.className} on floor {abandonAsk.depth} (level {abandonAsk.level}) will be lost if you abandon it. {asideMark
+                ? <>Another run is already set aside ({markText(asideMark)}), and there is room for one.</>
+                : 'Or set it aside, and come back to it from the main menu.'}
             </p>
             <div className="spd-confirm-actions">
               <button className="spd-btn" autoFocus onClick={() => setAbandonAsk(null)}>
                 Keep playing
               </button>
+              {!asideMark && !coopState && !testMap && (
+                <button
+                  className="spd-btn spd-btn-accent"
+                  data-testid="set-aside"
+                  onClick={() => {
+                    const go = abandonAsk.onOk;
+                    setAbandonAsk(null);
+                    void putAside(go);
+                  }}
+                >
+                  Set it aside
+                </button>
+              )}
               <button
                 className="spd-btn spd-btn-danger"
                 onClick={() => {
@@ -4841,6 +5124,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           runs={loadLifetimeStats().runs}
           endings={Object.keys(loadProfile().endings).length}
           onBegin={() => { audioRef.current?.playUI(); setTitleOpen(false); }}
+          aside={asideMark ? { what: markText(asideMark), onBack: () => void backToAside() } : undefined}
           onNewRun={() => setModal('classSelect')}
           onJournal={() => { setJournalTab(undefined); setModal('journal'); }}
           onRuns={() => { setJournalTab('history'); setModal('journal'); }}
@@ -4865,8 +5149,23 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           <span className="spd-arrival-goal">Find the stairs down. Keep the flame fed: oil flasks, and the cold sconces on the walls.</span>
         </div>
       )}
+      {ready && lateRun && (
+        <div className="spd-modal-backdrop">
+          <div className="spd-modal spd-confirm" role="alertdialog" aria-modal="true" aria-label="Your earlier run has loaded" data-testid="late-run">
+            <div className="spd-modal-head"><h3>Your earlier run has loaded</h3></div>
+            <p className="spd-hint-line">It is on floor {lateRun.floor}, turn {lateRun.turn}. Only one of the two can go on. Nothing has been written over it.</p>
+            <div className="spd-confirm-actions">
+              <button className="spd-btn" onClick={lateRun.drop}>Keep the new run</button>
+              <button className="spd-btn spd-btn-accent" autoFocus onClick={lateRun.use}>Go back to it</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {ready && backAfter && eng && state?.status === 'playing' && !titleOpen && modal === 'none' && (
+        <ReturnCard engine={eng} mark={backAfter} onClose={() => setBackAfter(null)} />
+      )}
       {/* Round 2 relics: after a boss, pick 1 of 3 (each helps and costs); a full slot asks which to give up */}
-      {eng && state?.status === 'playing' && modal === 'none' && (state.hero.relicOffer?.length ?? 0) > 0 && (
+      {eng && state?.status === 'playing' && modal === 'none' && relicKey && putOff !== relicKey && (
         <RelicDraft
           offer={state.hero.relicOffer!}
           held={state.hero.runRelics ?? []}
@@ -4874,46 +5173,32 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onPick={(rid, replace) =>
             void dispatchCoopOrLocal({ type: 'choose_relic', relicId: rid, replaceId: replace }, () => eng.chooseRelic(rid, replace))
           }
+          onLater={() => setPutOff(relicKey)}
         />
       )}
-      {eng && state?.status === 'playing' && modal === 'none' && !state.hero.relicOffer?.length && !state.boonOffer?.length && !descent && state.hero.prepOffer && (
+      {eng && state?.status === 'playing' && modal === 'none' && (!relicKey || putOff === relicKey) && !state.boonOffer?.length && !descent && state.hero.prepOffer && (
         <PrepModal offer={state.hero.prepOffer} onPick={(choice) => void dispatchCoopOrLocal({ type: 'choose_prep', choice }, () => eng.choosePrep(choice))} />
       )}
       {/* Round 2 upgrade edges: at +2 and +4 a weapon or armor takes one of two edges */}
-      {eng && state?.status === 'playing' && modal === 'none' && !state.hero.relicOffer?.length && state.hero.edgeOffer && (
-        <div className="spd-modal-backdrop">
-          <div className="spd-modal spd-boon-draft" data-testid="edge-draft">
-            <div className="spd-modal-head">
-              <h3><UiIcon name="spark" size={18} /> Choose an edge</h3>
-            </div>
-            <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
-              {(() => {
-                const it = [state.hero.equipment.weapon, state.hero.equipment.armor, ...state.hero.inventory].find((i) => i?.id === state.hero.edgeOffer!.itemId);
-                return it ? `${eng.getDisplayName(it)} can take an edge. It keeps the one you choose for good.` : 'Your gear keeps the edge you choose.';
-              })()}
-            </p>
-            <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
-              {state.hero.edgeOffer.options.map((eid) => {
-                const ed = EDGE_BY_ID.get(eid);
-                if (!ed) return null;
-                const itemId = state.hero.edgeOffer!.itemId;
-                return (
-                  <button
-                    key={eid}
-                    className="spd-item-tile spd-boon-tile"
-                    data-edge={eid}
-                    onClick={() => void dispatchCoopOrLocal({ type: 'choose_edge', itemId, edge: eid }, () => eng.chooseEdge(itemId, eid))}
-                  >
-                    <span style={{ fontSize: 28 }}>{ed.icon}</span>
-                    <strong>{ed.name}</strong>
-                    <span className="spd-hint-line">{ed.text}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {eng && state?.status === 'playing' && modal === 'none' && (!relicKey || putOff === relicKey) && edgeKey && putOffEdge !== edgeKey && (() => {
+        const { itemId, options } = state.hero.edgeOffer!;
+        const it = [state.hero.equipment.weapon, state.hero.equipment.armor, ...state.hero.inventory].find((i) => i?.id === itemId);
+        return (
+          <LastingChoice
+            title="Choose an edge"
+            icon="spark"
+            testId="edge-draft"
+            intro={it ? `${eng.getDisplayName(it)} can take an edge. It keeps the one you choose for good.` : 'Your gear keeps the edge you choose.'}
+            options={options.flatMap((eid) => {
+              const ed = EDGE_BY_ID.get(eid);
+              return ed ? [{ id: eid, name: ed.name, icon: ed.icon, lines: [ed.text] }] : [];
+            })}
+            verb={(n) => `Take ${n}`}
+            onChoose={(eid) => void dispatchCoopOrLocal({ type: 'choose_edge', itemId, edge: eid }, () => eng.chooseEdge(itemId, eid))}
+            onLater={() => setPutOffEdge(edgeKey)}
+          />
+        );
+      })()}
       {/* Boss Rush draft (#2585 item 8): pick 1 of 3 before each boss */}
       {eng && !coopState && state?.status === 'playing' && (state.rush?.draft.length ?? 0) > 0 && (
         <div className="spd-modal-backdrop">
@@ -5046,6 +5331,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onClose={() => setModal('none')}
           hudLayout={hudLayout}
           onHudLayoutChange={changeHudLayout}
+          progress={coopState || testMap ? undefined : {
+            slotKey: roomSlotKey,
+            beforeExport: flushSave,
+            // from here on this page may not write: it holds the progress being replaced
+            beforeImport: () => { savesOpenRef.current = false; },
+            onImported: () => window.location.reload(),
+            onRefused: () => { savesOpenRef.current = true; },
+          }}
         />
       )}
       {modal === 'shortcuts' && (
@@ -5287,530 +5580,31 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {/* VICTORY / DEFEAT RUN SUMMARY OVERLAY */}
       {/* Hidden while another window (Switch Class, Journal…) is open, or it would cover it (#2581) */}
       {state && eng && state.status !== 'playing' && showEndModal && modal === 'none' && !coopState?.match && (
-        <div className="spd-modal-backdrop">
-          <div className="spd-modal spd-run-summary">
-            <div className="spd-summary-head">
-              <h2 className={state.status === 'victory' ? 'tw-won' : 'tw-fell'}>
-                <UiIcon name={state.status === 'victory' ? 'crown' : 'skull'} size={22} />{' '}
-                {state.status === 'victory'
-                  ? state.ending
-                    ? conclusionTitle(state)
-                    : state.config.practice !== undefined
-                      ? 'Guardian Beaten'
-                      : state.config.scenario
-                        ? `${ONE_EMBER.title}: Complete`
-                        : 'Dungeon Conquered!'
-                  : conclusionTitle(state)}
-              </h2>
-              <div className="spd-summary-sub">
-                {classDef.name}, level {state.hero.level} · {regionMeta.name}, Floor {floorNumber(state)}
-              </div>
-              <p className="spd-summary-cause">
-                {state.status === 'victory'
-                  ? state.ending
-                    ? endingScene(state.ending, state.config.maxDepth).epigraph
-                    : state.config.practice !== undefined
-                      ? 'Practice only: nothing was added to your record.'
-                      : state.config.scenario
-                        ? `You climbed out with ${Math.ceil(state.hero.torchFuel ?? 0)} oil left in the torch.`
-                        : state.config.bossRush ? 'Five guardians, one after another.' : 'As far down as anyone has been.'
-                  : state.causeOfDeath}
-              </p>
-            </div>
-
-            <RunConclusion state={state} settlement={settlement} />
-
-            {coopState && <CoopExpeditionSummary state={coopState} />}
-
-            <dl className="tw-tally">
-              <div className="main"><dt>Final score</dt><dd>{state.score.toLocaleString()}</dd></div>
-              <div><dt>Deepest floor</dt><dd>{state.hero.deepestFloor}{state.config.endless ? ', endless' : shouldShowConventionalDepth(prefs) ? ` of ${state.config.maxDepth}` : ''}</dd></div>
-              <div><dt>Turns</dt><dd>{state.turn}</dd></div>
-              <div><dt>Foes slain</dt><dd>{state.hero.kills}</dd></div>
-              <div><dt>Damage dealt</dt><dd>{state.hero.damageDealt}</dd></div>
-              <div><dt>Damage taken</dt><dd>{state.hero.damageTaken}</dd></div>
-              <div><dt>Gold found</dt><dd>{state.goldFound ?? state.hero.gold}</dd></div>
-              <div><dt>Gold spent</dt><dd>{state.chronicle?.goldSpent ?? 0}</dd></div>
-              <div><dt>Health drunk</dt><dd>{state.runStats?.healingConsumed ?? 0}</dd></div>
-              <div><dt>Oil burned</dt><dd>{Math.round(state.runStats?.torchOilUsed ?? 0)}</dd></div>
-              {state.chronicle && <div><dt>Lowest sanity</dt><dd>{state.chronicle.sanityLow}</dd></div>}
-              {state.chronicle && <div><dt>Turns in the dark</dt><dd>{state.chronicle.dark}</dd></div>}
-              {state.hero.subclass !== 'none' && <div><dt>Subclass</dt><dd>{classDef.subclasses.find((s) => s.id === state.hero.subclass)?.name}</dd></div>}
-            </dl>
-            <div className="tw-keepsakes">
-              {bestItem && (
-                <span><ItemIcon item={bestItem} displayColor={eng.getItemDisplayColor(bestItem)} size={26} /> <span>Best find<b>{eng.getDisplayName(bestItem)}</b></span></span>
-              )}
-              {settlement?.embers != null && (
-                <span data-testid="recap-embers"><UiIcon name="torch" size={24} /> <span>Embers earned<b>+{settlement.embers}</b>
-                  {(() => {
-                    const hs = loadHearth();
-                    const nu = nextUnlock(hs);
-                    return nu ? <small>{hs.embers >= nu.cost ? `Ready at the Hearth: ${nu.name}` : `${nu.cost - hs.embers} more for ${nu.name}`}</small> : null;
-                  })()}
-                </span></span>
-              )}
-              <span><span>Seed<b>{state.config.seed}</b></span>
-                <button className="spd-btn spd-btn-sm" onClick={() => void copySeed(state.config.seed).then((ok) => setToastMsg({ text: ok ? `Seed ${state.config.seed} copied` : 'Could not copy the seed', tone: 'warn' }))}>Copy</button>
-              </span>
-            </div>
-
-            {(() => {
-              const exp = expeditionSummary(state);
-              if (!exp.highlights.length && !exp.epilogue && !exp.awards.length) return null;
-              return (
-                <div className="spd-summary-section" data-testid="expedition-highlights" style={{ marginTop: 10 }}>
-                  {exp.epilogue && <p className="spd-summary-cause" style={{ fontStyle: 'italic' }}>{exp.epilogue}</p>}
-                  {exp.awards.length > 0 && (
-                    <div className="spd-run-awards" data-testid="run-awards" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0' }}>
-                      {exp.awards.map((a) => (
-                        <span key={a.name} className="spd-run-award" title={a.detail} >
-                          <span aria-hidden="true">{a.icon}</span> <strong>{a.name}</strong> · {a.detail}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {exp.highlights.length > 0 && (
-                    <>
-                      <h3>Expedition highlights</h3>
-                      <ul className="spd-highlight-list" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {exp.highlights.map((h, i) => (
-                          <li key={i}><span aria-hidden="true">{h.icon}</span> {h.text}</li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const hits = damageBreakdown(state);
-              const floors = floorTimeline(state);
-              const tactics = state.runStats?.tacticalHits;
-              const evaded = state.runStats?.telegraphsEvaded ?? 0;
-              const recentHarm = state.runStats?.recentHarm ?? [];
-              if (!hits.length && floors.length < 2 && !tactics && !evaded && !(state.status === 'dead' && recentHarm.length)) return null;
-              return (
-                <div className="spd-summary-extra">
-                  {state.status === 'dead' && recentHarm.length > 0 && (
-                    <div className="spd-summary-section" data-testid="death-recap-timeline">
-                      <h3>Final moments</h3>
-                      <div className="spd-hint-line" style={{ lineHeight: 1.5 }}>
-                        {recentHarm.map((e, i) => (
-                          <span key={`${e.turn}-${i}`}>
-                            {i > 0 ? ' → ' : ''}
-                            Turn {e.turn}: <strong>{e.source}</strong> (-{e.amount}, {e.hpAfter} HP)
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {evaded > 0 && <div className="spd-summary-section"><h3>Attacks avoided</h3><p>{evaded} marked {evaded === 1 ? 'attack' : 'attacks'} escaped</p></div>}
-                  {tactics && <div className="spd-summary-section"><h3>Tactical hits</h3><p>{tactics.flanks} flanks · {tactics.openings} openings · {tactics.counters} recovery counters</p></div>}
-                  {hits.length > 0 && (
-                    <div className="spd-summary-section">
-                      <h3>Damage taken · {state.hero.damageTaken}</h3>
-                      <ul className="spd-dmg-list">
-                        {hits.map((h) => (
-                          <li key={h.source}>
-                            <span className="spd-dmg-name">{h.source}</span>
-                            <span className="spd-dmg-bar" aria-hidden="true">
-                              <span style={{ width: `${Math.max(3, Math.round(h.share * 100))}%` }} />
-                            </span>
-                            <span className="spd-dmg-val">
-                              {h.amount} · {Math.round(h.share * 100)}%
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {floors.length > 0 && (
-                    <details className="spd-summary-section" open={floors.length <= 6}>
-                      <summary>Floor by floor · {floors.length} {floors.length === 1 ? 'visit' : 'visits'}</summary>
-                      <table className="spd-floor-table">
-                        <thead>
-                          <tr>
-                            <th scope="col">Floor</th>
-                            <th scope="col">Turns</th>
-                            <th scope="col">Kills</th>
-                            <th scope="col">Hurt</th>
-                            <th scope="col">Gold</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {floors.map((f, i) => (
-                            <tr key={i} className={f.last ? 'spd-floor-last' : undefined}>
-                              <td>
-                                {f.depth}
-                                {f.levels > 0 ? <span className="spd-floor-lv" title="Levels gained">▲{f.levels}</span> : null}
-                              </td>
-                              <td>{f.turns}</td>
-                              <td>{f.kills}</td>
-                              <td>{f.damageTaken}</td>
-                              <td>{f.gold > 0 ? `+${f.gold}` : '—'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </details>
-                  )}
-                </div>
-              );
-            })()}
-
-            {!coopState && rankedBoardForSeed(state.config.seed) && <RankedPanel engine={eng} serverUrl={coopServerUrl} />}
-
-            {state.config.endless && (
-              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Endless Depths: best on seed {state.config.seed}</strong>
-                <ol className="spd-endless-board">
-                  {loadEndlessScores(state.config.seed).map((e, i) => (
-                    <li key={i}>
-                      Floor {e.depth} · {e.score.toLocaleString()} pts · {HERO_CLASS_DEFS[e.heroClass as HeroClass]?.name ?? e.heroClass} · {e.date}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-
-            <div className="spd-action-row" style={{ justifyContent: 'center', marginTop: 12 }}>
-              {!coopState && eng.canContinueEndless() && (
-                <button
-                  className="spd-btn spd-btn-accent"
-                  title="Keep going below the final boss: scaling floors with no end, ranked per seed"
-                  onClick={() => {
-                    eng.continueEndless();
-                    reportedFinishRef.current = false;
-                    setShowEndModal(false);
-                    setSettlement(null);
-                    rendererRef.current?.concludeMood(null);
-                    syncAndSave();
-                  }}
-                >
-                  Continue into the Endless Depths
-                </button>
-              )}
-              <button className="spd-btn spd-btn-accent" ref={focusInPlace} data-testid="play-again" onClick={() => handleRestart(state.hero.heroClass)}>
-                <UiIcon name="sword" size={16} /> Play Again ({classDef.name})
-              </button>
-              <button
-                className="spd-btn"
-                title="The same dungeon and omens again. A chosen seed earns no embers or Ascension."
-                onClick={() => handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed)}
-              >
-                Replay this seed
-              </button>
-              <button className="spd-btn" onClick={() => setModal('classSelect')}>
-                New run…
-              </button>
-              <button className="spd-btn" onClick={() => setModal('journal')}>
-                <UiIcon name="journal" size={16} /> Journal
-              </button>
-              {onOpenRoomResults && (
-                <button
-                  className="spd-btn"
-                  onClick={() => {
-                    setShowEndModal(false);
-                    onOpenRoomResults();
-                  }}
-                >
-                  Room results
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <RunSummary
+          state={state}
+          eng={eng}
+          settlement={settlement}
+          bestItem={bestItem}
+          prefs={prefs}
+          coopState={coopState}
+          coopServerUrl={coopServerUrl}
+          aside={asideMark ? { what: markText(asideMark), onBack: () => void backToAside() } : undefined}
+          onEndless={() => {
+            eng.continueEndless();
+            reportedFinishRef.current = false;
+            setShowEndModal(false);
+            setSettlement(null);
+            rendererRef.current?.concludeMood(null);
+            syncAndSave();
+          }}
+          onAgain={() => handleRestart(state.hero.heroClass)}
+          onReplay={() => handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed)}
+          onNewRun={() => setModal('classSelect')}
+          onJournal={() => setModal('journal')}
+          onOpenRoomResults={onOpenRoomResults ? () => { setShowEndModal(false); onOpenRoomResults(); } : undefined}
+          onToast={setToastMsg}
+        />
       )}
     </div>
   );
 };
-
-/** Performance panel (#2588 item 10): refreshed twice a second from the renderer. */
-interface RunDiag {
-  seed: string;
-  heroClass: string;
-  depth: number;
-  turn: number;
-  status: string;
-  auto: ReturnType<DungeonRenderer['autoQualityStatus']>;
-}
-
-function PerfPanel({
-  show,
-  getStats,
-  getRenderer,
-  online,
-  getServer,
-  getRun,
-  getRepro,
-  soak,
-}: {
-  getRun: () => RunDiag | null;
-  getRepro: () => string | null;
-  soak: SoakControls;
-  getRenderer: () => DungeonRenderer | null;
-  show: boolean;
-  getStats: () => ReturnType<DungeonRenderer['getPerfStats']> | null;
-  online: boolean;
-  getServer: () => Promise<ServerStatsLite | null>;
-}) {
-  const [st, setSt] = useState<ReturnType<DungeonRenderer['getPerfStats']> | null>(null);
-  const [srv, setSrv] = useState<ServerStatsLite | null>(null);
-  const getStatsRef = useRef(getStats);
-  const getServerRef = useRef(getServer);
-  getStatsRef.current = getStats;
-  getServerRef.current = getServer;
-  useEffect(() => {
-    // Phase 7: runs while the panel or Game Night's 🔬 probe is on, so the probe shows Torchworn's own numbers
-    // (the shell's "server frame" line only covers real-time games and reads idle during a Torchworn match).
-    let n = 0;
-    let srvNow: ServerStatsLite | null = null;
-    const id = window.setInterval(() => {
-      const probe = gameNightProbe();
-      if (!show && !probe) return;
-      const s = getStatsRef.current();
-      if (show) setSt(s);
-      if (online && n++ % 4 === 0) {
-        void getServerRef.current().then((v) => {
-          srvNow = v;
-          if (show) setSrv(v);
-        });
-      }
-      if (probe) {
-        probe.line('torchworn', s ? formatClientLine(s) : null);
-        probe.line('torchworn-server', formatServerLine(srvNow, online ? 'online' : 'solo'));
-      }
-    }, 500);
-    return () => {
-      window.clearInterval(id);
-      const probe = gameNightProbe();
-      probe?.line('torchworn', null);
-      probe?.line('torchworn-server', null);
-    };
-  }, [show, online]);
-  const [bench, setBench] = useState<{ running: boolean; label: string; pct: number; report: string } | null>(null);
-  const runBench = async () => {
-    const r = getRenderer();
-    if (!r || bench?.running) return;
-    setBench({ running: true, label: 'low', pct: 0, report: '' });
-    try {
-      const results = await r.runBenchmark(['low', 'high'], 25, (label, f) => setBench((b) => b && { ...b, label, pct: Math.round(f * 100) }));
-      const canvas = document.querySelector('.spd-viewport canvas');
-      const report = formatBenchmark({
-        userAgent: navigator.userAgent, gpu: r.gpuName(), dpr: window.devicePixelRatio || 1,
-        viewport: canvas ? `${canvas.clientWidth}×${canvas.clientHeight}` : `${window.innerWidth}×${window.innerHeight}`,
-      }, results);
-      setBench({ running: false, label: '', pct: 100, report });
-    } catch (e) {
-      setBench({ running: false, label: '', pct: 0, report: `Benchmark failed: ${String(e)}` });
-    }
-  };
-  if (!show || !st) return null;
-  return (
-    <div className="spd-perf-panel" data-testid="perf-panel">
-      <div className="spd-perf-bench">
-        {bench?.running ? (
-          <span>Benchmarking {bench.label}… {bench.pct}% (keep this tab in front)</span>
-        ) : (
-          <button type="button" onClick={() => void runBench()} data-testid="perf-bench">Run benchmark (~1 min)</button>
-        )}
-        {bench?.report && !bench.running && (
-          <>
-            <textarea readOnly value={bench.report} rows={7} data-testid="perf-bench-report" onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(bench.report)}>Copy report</button>
-          </>
-        )}
-      </div>
-      <div>
-        <b>{st.fps}</b> rendered fps{st.idle ? ' (idle)' : ''} · {st.browserFps} browser fps · {st.quality}
-      </div>
-      <div>
-        {st.avgMs}/{st.p95Ms} ms avg/p95 frame · {st.cpuMs} ms CPU update + render · {st.resolution}
-      </div>
-      <div>
-        {st.calls} calls · {(st.triangles / 1000).toFixed(1)}k tris · {st.programs} programs
-      </div>
-      <div>
-        {st.geometries} geos · {st.textures} tex · {st.lights} lights ({st.shadowLights} shadow) · {st.particles} particles
-      </div>
-      <div>
-        props +{st.props.built} ={st.props.kept} −{st.props.removed} · LOD −{st.lodCulled} parts · GPU {st.gpuMs !== null ? `${st.gpuMs.toFixed(1)} ms` : st.gpuTimingSupported ? 'sampling…' : 'unavailable'}
-      </div>
-      <div>
-        ≈{formatMiB(st.memory.textureBytes)} tex · {formatMiB(st.memory.geometryBytes)} geo · {formatMiB(st.memory.targetBytes)} targets (estimate)
-      </div>
-      <div>{formatServerLine(srv, online ? 'online' : 'solo')}</div>
-      <RunDiagLine getRun={getRun} getRepro={getRepro} />
-      <SoakSection soak={soak} />
-    </div>
-  );
-}
-
-/** Dev diagnostics (phase 6 §14): which build and run this is, what Auto graphics is doing, and a repro snapshot. */
-function RunDiagLine({ getRun, getRepro }: { getRun: () => RunDiag | null; getRepro: () => string | null }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const run = getRun();
-  if (!run) return null;
-  const auto = run.auto.enabled
-    ? `Auto → ${run.auto.quality} (${run.auto.windows ? `${run.auto.lastFps} fps over ${run.auto.windows} windows` : 'measuring'})`
-    : 'Auto off';
-  return (
-    <div className="spd-perf-run" data-testid="perf-run">
-      build {BUILD_ID} · seed {run.seed} · {run.heroClass} · floor {run.depth} · turn {run.turn} · {run.status} · {auto}{' '}
-      <button
-        type="button"
-        data-testid="perf-copy-repro"
-        onClick={() => {
-          const text = getRepro();
-          if (!text) return;
-          void navigator.clipboard?.writeText(text).then(
-            () => setCopied(`copied ${Math.round(text.length / 1024)} kB`),
-            () => setCopied('clipboard blocked'),
-          );
-        }}
-      >
-        Copy repro
-      </button>
-      {copied && <span> {copied}</span>}
-    </div>
-  );
-}
-
-interface SoakRun {
-  variant: SoakVariant;
-  minutes: number;
-  startedAt: number;
-  runs: number;
-  lost: number;
-  firstLostMin: number;
-  lastReport: number;
-  timer: number;
-  saved: { engine: GameEngine; memory: SoakTerrainMemory | null; camera: unknown };
-  engine: GameEngine;
-  steps: Generator<void, unknown, void> | null;
-  onLost: () => void;
-}
-interface SoakView {
-  variant: SoakVariant;
-  startedAt: number;
-  minutes: number;
-  floor: number;
-  runs: number;
-  lost: number;
-}
-interface SoakControls {
-  view: SoakView | null;
-  result: string;
-  canStart: boolean;
-  start: (variant: SoakVariant, minutes: number) => void;
-  stop: () => void;
-}
-
-/** Perf panel: start a GPU soak test (one suspect off, bot plays, results go to the dev diagnostics log). */
-function SoakSection({ soak }: { soak: SoakControls }) {
-  const [variant, setVariant] = useState<SoakVariant>('baseline');
-  const [minutes, setMinutes] = useState(30);
-  if (soak.view) {
-    return (
-      <div className="spd-perf-bench">
-        <button type="button" onClick={soak.stop} data-testid="soak-stop">Stop soak test</button>
-      </div>
-    );
-  }
-  return (
-    <div className="spd-perf-bench" data-testid="soak-section">
-      <div>
-        <b>GPU soak test</b>: a bot plays a throwaway run (your run is kept aside) with one suspect switched off. Leave
-        the screen on; results are logged.
-      </div>
-      <select value={variant} onChange={(e) => setVariant(e.target.value as SoakVariant)} aria-label="Soak variant">
-        {SOAK_VARIANTS.map((v) => (
-          <option key={v.id} value={v.id} title={v.hint}>{v.label}</option>
-        ))}
-      </select>
-      <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} aria-label="Soak minutes">
-        {[1, 10, 20, 30, 45].map((m) => <option key={m} value={m}>{m} min</option>)}
-      </select>
-      <button type="button" disabled={!soak.canStart} onClick={() => soak.start(variant, minutes)} data-testid="soak-start">
-        Start soak test
-      </button>
-      {soak.result && <div data-testid="soak-result">Last soak: {soak.result}</div>}
-    </div>
-  );
-}
-
-/** While a soak runs: which variant, time left, and a way out. */
-function SoakChip({ view, onStop }: { view: SoakView; onStop: () => void }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  const left = Math.max(0, view.startedAt + view.minutes * 60000 - now);
-  const mm = Math.floor(left / 60000);
-  const ss = Math.floor((left % 60000) / 1000).toString().padStart(2, '0');
-  return (
-    <div className="spd-soak-chip" role="status" data-testid="soak-chip">
-      🔥 Soak: {SOAK_VARIANTS.find((v) => v.id === view.variant)?.label} · {mm}:{ss} left · floor {view.floor}
-      {view.lost ? ` · ${view.lost} lost` : ''}
-      <button type="button" className="spd-btn" onClick={onStop}>Stop</button>
-    </div>
-  );
-}
-
-/** The first line under the arrival caption, per region (only floor 1 shows it today; the rest are ready). */
-const ARRIVAL_LINES: Record<string, string> = {
-  sewers: 'Water moves somewhere below. Your torch is the only warm thing down here.',
-  prison: 'Old chains, old locks. Something still keeps the keys.',
-  caves: 'The stone sweats and glitters. The walls are closer than they look.',
-  metropolis: 'Gilded halls, long abandoned, still guarded.',
-  halls: 'The heat rises from below. Even the dark smoulders here.',
-};
-
-/** Which footstep a tile makes (#2588 item 9): water, grass, metal in the Gilded Underhold, else stone. */
-function footSurface(eng: GameEngine, t: TileType | undefined): FootSurface {
-  if (t === TileType.Water) return 'water';
-  if (t === TileType.Grass || t === TileType.HighGrass) return 'grass';
-  // planks: bridges and door sills; grit: embers and the caverns' loose floor
-  if (t === TileType.CollapsingBridge || t === TileType.DoorOpen) return 'wood';
-  if (t === TileType.Embers) return 'gravel';
-  const region = eng.getFloor().region;
-  if (region === 'metropolis') return 'metal';
-  if (region === 'caves') return 'gravel';
-  return 'stone';
-}
-
-/** Shown while the browser refuses WebGL after a GPU reset: the run carries on underneath; the view comes back by itself. */
-function ViewDownOverlay({ down, onRetry }: { down: { retryAt: number; gaveUp: boolean }; onRetry: () => void }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(t);
-  }, []);
-  const secs = Math.max(0, Math.ceil((down.retryAt - now) / 1000));
-  return (
-    <div className="spd-viewdown" role="alertdialog" aria-label="3D view paused">
-      <div className="spd-viewdown-card">
-        <strong>3D view paused</strong>
-        <p>
-          {down.gaveUp
-            ? 'The browser still won\'t start 3D graphics. Reload the page to carry on: your run is saved.'
-            : 'Your device\'s graphics chip reset and the browser paused 3D for a moment. Your run is safe.'}
-        </p>
-        {!down.gaveUp && <p className="spd-hint-line">{secs > 0 ? `Trying again in ${secs}s…` : 'Trying again…'}</p>}
-        <div className="spd-viewdown-actions">
-          {!down.gaveUp && (
-            <button className="spd-btn" onClick={onRetry}>
-              Try now
-            </button>
-          )}
-          <button className="spd-btn spd-btn-accent" onClick={() => window.location.reload()}>
-            Reload page
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}

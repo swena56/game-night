@@ -73,7 +73,7 @@ export const ALT_LOADOUTS: Record<HeroClass, AltLoadoutDef> = {
     heroClass: 'mage',
     unlockId: 'kit_mage',
     name: 'Runecaster: Pyromancer Loadout',
-    desc: 'Start with a Wand of Fireblast and two oil flasks in place of the Liquid Flame.',
+    desc: 'Start with a Wand of Cinders and two oil flasks in place of the Liquid Flame.',
     milestoneDesc: 'Defeat 1 boss or spend 40 Embers.',
     weapon: null,
     drop: ['potion_liquid_flame'],

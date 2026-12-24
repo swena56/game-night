@@ -21,9 +21,9 @@ describe('post-run awards (TODO #89)', () => {
     expect(runAwards(light, 0).map((a) => a.name)).not.toContain('Trap Magnet');
   });
 
-  it('awards Torchbearer and Iron Stomach at their thresholds', () => {
+  it('awards Torchbearer and Well Mended at their thresholds', () => {
     const names = runAwards(stateWith({ damageBySource: {}, torchOilUsed: 60, healingConsumed: 80 }), 0).map((a) => a.name);
-    expect(names).toEqual(['Torchbearer', 'Iron Stomach']);
+    expect(names).toEqual(['Torchbearer', 'Well Mended']);
   });
 
   it('awards Most Assists when combo assists are recorded', () => {

@@ -18,7 +18,7 @@ describe('settings window', () => {
       'Quality', 'Advanced graphics', 'Performance panel', 'Camera', 'Brightness', 'Region colours', 'Combat particles',
       'Interface size', 'Larger text', 'Compact action bar', 'Collapse the game log', 'Master', 'Effects', 'Music', 'Ambience',
       'Unsettling sounds', 'Animation speed', 'Enemy intent markers', 'First-time tips', 'Skip danger warnings',
-      'Count events on this device', 'On-screen D-pad', 'Reset keys to defaults', 'Reduce motion', 'Camera shake',
+      'Keep play notes on this device', 'On-screen D-pad', 'Reset keys to defaults', 'Reduce motion', 'Camera shake',
       'Pause on heavy hits', 'Combat flashes', 'Steady flame', 'Visions', 'Blurred screen edges', 'Colour vision', 'Shape cues',
       'Sound captions', 'Audio guide', 'Announce the game log',
     ]) expect(all, label).toContain(label);

@@ -18,6 +18,7 @@ Run from `shattered-dungeon/`.
 | See results | `npm run dashboard`, then choose a report |
 | Watch a failure drawn by the game | the dashboard links to `dev/replay.html`; choose the bundle |
 | Replay a failure in text | `npm run simulate -- --replay sim-failures/x.json --trace` |
+| One page about a build, beside an older one | `npm run one-page -- report.json --before older.json --md docs/x.md` |
 | Compare two versions on the same seeds | `npm run simulate -- --compare before.json after.json` |
 | Try a change without making it | `npm run simulate -- --runs 120 --tune foeDamage=0.9` (`--knobs` lists them) |
 | Check floors | `npm run validate:floors -- 400 --workers 3` |

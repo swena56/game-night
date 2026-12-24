@@ -212,7 +212,7 @@ function startStaticWithCoopProxy(coopPort) {
     await page1.waitForSelector('.spd-inv-modal', { timeout: 20000 });
     // Change actual server-owned equipment while the bot is advancing the match.
     const weaponId = await page1.evaluate(() => window.__spdCoop.state.heroes.h1.equipment.weapon.id);
-    await page1.locator('.spd-inv-modal button').filter({ hasText: 'Worn Shortsword' }).click();
+    await page1.locator('.spd-inv-modal button').filter({ hasText: 'Notched Shortsword' }).click();
     await page1.locator('.spd-inspector-actions button').filter({ hasText: 'Unequip' }).click();
     await page1.waitForFunction(() => !window.__spdCoop.state.heroes.h1.equipment.weapon, undefined, { timeout: 20000 });
     await page1.locator('.spd-inspector-actions button').filter({ hasText: 'Equip Weapon' }).click();

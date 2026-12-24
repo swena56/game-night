@@ -73,7 +73,7 @@ const { passTitle } = require('./shattered_title');
     assert.equal(await page.evaluate(() => window.__spdDebug.engine().state.hero.quickslots[3]), choices.wand.id);
     await selectItem(choices.scroll);
     await page.getByRole('button', { name: 'Read Scroll', exact: true }).click();
-    await page.locator('.spd-equip-card').filter({ hasText: 'Worn Shortsword' }).click();
+    await page.locator('.spd-equip-card').filter({ hasText: 'Notched Shortsword' }).click();
     await page.waitForSelector('.spd-inv-modal', { state: 'detached' });
     assert.equal(await page.evaluate(() => window.__spdDebug.engine().state.hero.equipment.weapon.level), 1);
     // Reopen a full bag and repeat the scroll flow on equipped armor.

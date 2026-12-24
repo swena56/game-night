@@ -969,12 +969,13 @@ export class GameEngine {
    * Computes a path to the nearest unexplored walkable tile or visible ground item. Ground behind a barrel that fills
    * the only passage comes last: whoever walks there has to kick it.
    */
-  public findAutoExploreTarget(): { x: number; y: number } | null {
-    const open = this.exploreTarget(true);
-    return open || !this.getFloor().barrels?.some((b) => this.knownBarrelAt(b.x, b.y)) ? open : this.exploreTarget(false);
+  public findAutoExploreTarget(inReach?: (x: number, y: number) => boolean): { x: number; y: number } | null {
+    const open = this.exploreTarget(true, inReach);
+    return open || !this.getFloor().barrels?.some((b) => this.knownBarrelAt(b.x, b.y)) ? open : this.exploreTarget(false, inReach);
   }
 
-  private exploreTarget(roundBarrels: boolean): { x: number; y: number } | null {
+  /** `inReach` narrows it to some tiles: with no light, only what is in sight (exploreRun.ts). */
+  private exploreTarget(roundBarrels: boolean, inReach?: (x: number, y: number) => boolean): { x: number; y: number } | null {
     const floor = this.getFloor();
     const hero = this.state.hero;
     // a visible foe stops auto-explore; a visible ally (a ward, a charmed creature) no longer does (phase 6 §4)
@@ -993,7 +994,7 @@ export class GameEngine {
     // 1. Check nearby visible ground items first
     const items: { x: number; y: number; d: number }[] = [];
     for (const gi of floor.groundItems) {
-      if (gi.cached || station(gi.x, gi.y)) continue; // left there on purpose (#2616)
+      if (gi.cached || station(gi.x, gi.y) || (inReach && !inReach(gi.x, gi.y))) continue; // left there on purpose (#2616)
       const c = getTile(floor, gi.x, gi.y);
       // phase 6 §6: with a full pack, an item that can't be picked up kept pulling auto-explore back onto it (step on,
       // "Backpack full", step off, repeat — 15 of 18 bot runs looped this way). Leave it for the bag's swap sheet.
@@ -1020,7 +1021,7 @@ export class GameEngine {
         const cell = floor.tiles[y * floor.width + x];
         if (!cell.explored || !isPassable(cell.type, false) || !reach[y * w + x]) continue;
         if (sealedRooms.has(cell.roomId) && !(this.getFloor().tiles[hero.y * floor.width + hero.x].roomId === cell.roomId)) continue;
-        if ((x === hero.x && y === hero.y) || station(x, y)) continue;
+        if ((x === hero.x && y === hero.y) || station(x, y) || (inReach && !inReach(x, y))) continue;
         let touchesUnexplored = false;
         for (const d of DIRS_8) {
           const nb = getTile(floor, x + d.dx, y + d.dy);
@@ -1895,6 +1896,7 @@ export class GameEngine {
   public restUntilHealed(maxTurns = 80): number {
     if (this.state.status !== 'playing') return 0;
     const hero = this.state.hero;
+    const oilBefore = torchFuel(hero);
     let rested = 0;
     while (
       rested < maxTurns &&
@@ -1916,10 +1918,12 @@ export class GameEngine {
       else if (isGuttering(hero)) this.addLog('Your torch is guttering — refuel oil before resting.', 'info');
       else if (this.getVisibleEnemies().some((e) => !e.isAlly)) this.addLog('Cannot rest with an enemy in sight.', 'info');
     } else if (rested > 0) {
+      const oil = Math.round(((oilBefore - torchFuel(hero)) / TORCH_MAX) * 100);
+      const price = oil > 0 ? ` It burned ${oil}% of a full torch.` : '';
       this.addLog(
         hero.hp >= hero.maxHp
-          ? `You rested for ${rested} turn${rested === 1 ? '' : 's'} and feel fully restored.`
-          : `Rest interrupted after ${rested} turn${rested === 1 ? '' : 's'}.`,
+          ? `You rested for ${rested} turn${rested === 1 ? '' : 's'} and feel fully restored.${price}`
+          : `${rested >= maxTurns ? 'You rested for' : 'Rest interrupted after'} ${rested} turn${rested === 1 ? '' : 's'}.${price}`,
         'info'
       );
     }
@@ -2253,7 +2257,7 @@ export class GameEngine {
         ? ['Door Ajar', 'Shots pass through the gap both ways, but you only see straight through it.']
         : ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack! Stand beside it to ease it ajar and shoot through the gap.'],
       [TileType.DoorLocked]: ['Locked Iron Door', 'Requires an Iron Key found elsewhere on this floor.'],
-      [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or Fireblast!'],
+      [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or a Wand of Cinders!'],
       [TileType.SealedDoor]: (() => {
         const ch = this.getChallengeAtSeal(x, y);
         const meta = ch ? CHALLENGE_ROOM_META[ch.kind] : null;
@@ -4159,7 +4163,7 @@ export class GameEngine {
 
     if (!isBow) {
       item.charges = (item.charges ?? 1) - 1;
-      // Runecaster Backup Barrier talent on last charge
+      // Runecaster Last Charge Ward talent on last charge
       if (isStaff && item.charges === 0 && ownTalent(hero, 'mage', 'iron_will') > 0) {
         hero.shield = Math.max(hero.shield, ownTalent(hero, 'mage', 'iron_will') * 4);
       }

@@ -1,3 +1,4 @@
+import type { HarmEvent } from '../core/runStats';
 import type { LogEntry } from '../core/types';
 
 /** One row of the event feed: a log line, with repeats of the same text folded into a count. */
@@ -51,6 +52,21 @@ export function collapsedRows(log: readonly LogEntry[], slots = 3, window = 8): 
   rest.sort((a, b) => b.score - a.score);
   const keep = rest.slice(0, slots - 1).sort((a, b) => a.i - b.i).map((x) => x.r);
   return [...keep, newest];
+}
+
+/**
+ * What the last turn cost, when it cost enough to ask "what was that?": more than one source, or a quarter of full health.
+ * Undefined once a turn has gone by without harm. `turn` is the turn now; blows land just before it is counted.
+ */
+export function turnRecap(harm: readonly HarmEvent[] | undefined, turn: number, maxHp: number): string | undefined {
+  const last = harm?.[harm.length - 1];
+  if (!last || turn - last.turn > 1) return undefined;
+  const by = new Map<string, number>();
+  for (const h of harm!) if (h.turn === last.turn) by.set(h.source, (by.get(h.source) ?? 0) + h.amount);
+  const total = [...by.values()].reduce((a, b) => a + b, 0);
+  if (by.size < 2 && total < maxHp / 4) return undefined;
+  const parts = [...by].sort((a, b) => b[1] - a[1]).map(([who, n]) => `${who} ${n}`);
+  return `Last turn: ${total} health lost (${parts.join(', ')})`;
 }
 
 /**

@@ -52,7 +52,7 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'healPotion', label: 'Healing potion', help: 'Drink a Potion of Healing (never when it would do nothing)', keys: ['u'], rebindable: true },
   { id: 'sneak', label: 'Sneak', help: 'Toggle sneaking: quieter steps, sleeping foes stay asleep', keys: ['z'], rebindable: true },
   { id: 'torch', label: 'Torch', help: 'Cycle your torch: bright (see far, seen far) → low (half the oil) → doused (hidden, sight 2)', keys: ['t'], rebindable: true },
-  { id: 'autoExplore', label: 'Auto-explore', help: 'Walk to the nearest unexplored area', keys: ['x'], rebindable: true },
+  { id: 'autoExplore', label: 'Explore', help: 'Walk on until there is something to see, decide or fight', keys: ['x'], rebindable: true },
   { id: 'rest', label: 'Rest', help: 'Rest until healed (stops when a foe appears)', keys: ['r'], rebindable: true },
   { id: 'inventory', label: 'Bag', help: 'Open your bag', keys: ['i'], rebindable: true },
   { id: 'heroStats', label: 'Hero', help: 'Hero stats, talents and subclass', keys: ['h'], rebindable: true },

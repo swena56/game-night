@@ -2,6 +2,50 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.2.0 (unreleased)
+
+Clearer, kinder, and safe to put down.
+
+### Added
+- Explore keeps going until there is a reason to stop, and says what it is: a foe and where, damage, a torch or health
+  running low, the first sight of a chest, shrine, merchant, station, sealed door or the stairs, something your pack has no
+  room for. It points at each thing once. Any tap or key stops it, and that tap does nothing else.
+- With the torch out it only feels its way, six steps at a time and no further than you can see. Firelight counts as light.
+- When a floor is explored, Explore says what is left and offers to walk you to the stairs. It never takes them.
+- Your progress in a file (Settings, Gameplay): save it, and bring it back on another device. Scores stay behind.
+- After an hour or more away, a card says where you are, how you are doing and who is near. It takes no turn.
+- Play notes (Settings, Gameplay; off unless you switch them on): totals of your own play, kept on your device, that you can
+  read and copy into a report. They replace the playtest counts, which are deleted.
+- A run can be set aside while you play another, and the main menu or the end of the other run takes you back to it. There is
+  room for one. It goes along in a progress file.
+- When a turn hurts from more than one side, or takes a quarter of your health, the log sums up what did it.
+- The Pit Fighter's combo is shown.
+- Resting says what oil it burned, and its button what it can cost at most.
+- An error page that says what is saved and lets you copy a report. Faults that don't stop the game show a bar with the same.
+- Aiming shows the ground every throw covers: frost, oil, seeds, smoke, purifying vapours and the Stone of Aggression as
+  well as blasts, and the fire and frost wands. Your own tile turns red if you stand in your own fire, gas or frost.
+
+### Changed
+- Relics, edges and paths take two steps: tap to select, then a button that names what you get. Taps in a burst, as when a
+  guardian falls, are ignored. Relics and edges can wait: "Decide later" keeps them until the next floor. With full relic
+  slots, nothing is picked to give up until you say so.
+- The smallest text is 12 px, up from 11.
+- Asking to salvage no longer moves the buttons around it.
+- Fourteen names that belonged to the game that inspired this one are now its own: nine talents, an award, the Notched
+  Shortsword, the Ring of Frenzy, the Wand of Cinders and the Cistern Jelly. What they do is unchanged.
+
+### Fixed
+- A run could be lost when the browser's storage was slow to answer: a new run opened in its place and was saved over it and
+  its backup. The page now says what it is waiting for, and never writes over a run it has not read.
+- The same run open in two tabs wrote over itself. One tab has it now, and it can be moved to the other.
+- The hero's path was shown under its internal name.
+- The Chain Grovekeeper is the Chain Warden again.
+- Aiming an unknown potion gave it away: only fire and gas showed an area. Now all unknown potions look alike.
+- The room card no longer names every region before you have seen the first, or promises run times nobody measured.
+- In a Game Night room, a bot's floors, kills and even wins could be made up when news of it was late. Only what the co-op
+  server reported is shown now, and when the last person's run ends the bots share it.
+- The co-op server refuses new rooms past a limit (200, COOP_MAX_ROOMS).
+
 ## 1.1.1 (unreleased)
 
 Things that were in the dungeon but could not be seen, asked about or, in co-op, used.
