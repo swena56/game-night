@@ -170,3 +170,16 @@ describe('design system', () => {
     }
   });
 });
+
+describe('large view windows', () => {
+  it('never divides a percentage by the HUD zoom, which would shrink windows as the screen grows', () => {
+    for (const f of ['theme', 'hud', 'items', 'sheets', 'sanctuary', 'runEnd', 'styles']) {
+      const css = readFileSync(new URL(`../src/ui/${f}.css`, import.meta.url), 'utf8');
+      expect(css, f).not.toMatch(/\d%\s*\/\s*var\(--spd-hud-zoom/);
+    }
+  });
+  it('gives the swap window a height, so its list grows with the screen', () => {
+    const css = readFileSync(new URL('../src/ui/items.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.spd-inv-modal, \.spd-mk, \.spd-swap \{ width: min\(1100px, 94%\); height:/);
+  });
+});

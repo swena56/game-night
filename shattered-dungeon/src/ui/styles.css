@@ -545,7 +545,8 @@
   zoom: var(--spd-hud-zoom, 1);
 }
 /* a zoomed modal keeps inside the backdrop: its % sizes are divided by the zoom */
-.spd-modal { max-height: calc(86% / var(--spd-hud-zoom, 1)); }
+/* Percentages are not scaled by zoom, so never divide one by --spd-hud-zoom: that shrinks windows as the screen grows. */
+.spd-modal { max-height: 86%; }
 
 /* Bigger buttons and text from laptop size up */
 @container spd (min-width: 1000px) and (min-height: 600px) {
@@ -1718,7 +1719,7 @@ body.spd-pad-active .spd-modal :focus {
   .spd-modal-backdrop { padding: 20px; }
   .spd-modal {
     width: min(880px, 94%);
-    max-height: calc(92% / var(--spd-hud-zoom, 1));
+    max-height: 92%;
   }
 }
 
@@ -1767,7 +1768,7 @@ body.spd-pad-active .spd-modal :focus {
 /* Phones: only the main button stays pinned over the details sheet. Pinning every action hid what the item does. */
 
 /* Settings: fixed head and tabs, one scrolling page of rows. The height stays put so changing tab never moves the window. */
-.spd-modal.spd-settings { width: min(640px, 96%); height: min(700px, calc(88% / var(--spd-hud-zoom, 1))); display: flex; flex-direction: column; overflow: hidden; }
+.spd-modal.spd-settings { width: min(640px, 96%); height: min(700px, 88%); display: flex; flex-direction: column; overflow: hidden; }
 .spd-settings > .spd-modal-head { flex: none; }
 .spd-set-tabs { flex: none; margin-bottom: 4px; }
 .spd-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 6px; }

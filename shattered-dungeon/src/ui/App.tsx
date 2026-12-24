@@ -31,7 +31,7 @@ import { getActionUnavailableReason } from './accessibility';
 import { RulesReference } from './RulesReference';
 import { isDebugHost } from './debugHost';
 import { spawnEnemies,TestMapPanel,type TestPlacement,type TestSpawnSpec } from './TestMapPanel';
-import { actionForKey,moveForKey } from './keymap';
+import { actionForKey,keyLabel,keysFor,moveForKey } from './keymap';
 import { rejoinText } from './rejoinText';
 import { enterDialog,handleModalKeyNav,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
 import { computeTurnPreview,type TurnPreview } from './turnPreview';
@@ -171,6 +171,8 @@ import './hud.css';
 import './items.css';
 import './sheets.css';
 import { FLARE_OIL_COST } from '../core/actions/delve';
+import { pickArtTarget } from './aimPick';
+import { healPotionFor } from './healPotion';
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
 import { ActButton } from './hud/ActButton';
@@ -1806,6 +1808,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       flashToast(art.range === 1 ? `${art.name}: no foe next to you (a wall corner blocks diagonal blows).` : `${art.name}: no foe within ${art.range} tiles.`);
       return;
     }
+    // pressed again while aiming: strike without picking, as a second press on a quick slot does
+    if (targetModeRef.current?.kind === 'duelist') {
+      const t = pickArtTarget(hero, targets, reticleRef.current);
+      if (t) handleTileClickRef.current(t.x, t.y);
+      return;
+    }
     setTargetMode({ kind: 'duelist' });
   };
   startWeaponArtRef.current = startWeaponArt;
@@ -2260,16 +2268,36 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       } else if (action === 'weaponArt') {
         // #2776: the HUD button's own path (one target fires, several open aiming)
         e.preventDefault();
+        if (e.repeat) return;
         stopAutoWalk();
         const h = eng.state.hero;
         if (h.maxWeaponCharges > 0 && h.weaponCharges > 0) startWeaponArtRef.current(eng);
       } else if (action === 'throw') {
         e.preventDefault();
+        if (e.repeat) return;
         stopAutoWalk();
         const h = eng.state.hero;
         const thrown = h.inventory.filter((i) => i.category === 'thrown');
         const pick = thrown.find((i) => h.quickslots.includes(i.id)) ?? thrown[0];
-        if (pick) setTargetMode({ kind: 'throw', itemId: pick.id });
+        if (pick) aimQuickslotRef.current(eng, 'throw', pick.id);
+      } else if (action === 'quickThrow') {
+        e.preventDefault();
+        if (e.repeat) return;
+        stopAutoWalk();
+        const qt = eng.getQuickThrowOption();
+        if (qt) {
+          setTargetMode(null);
+          dispatchCoopOrLocal({ type: 'throw_item', itemId: qt.item.id, tx: qt.enemy.x, ty: qt.enemy.y }, () => eng.throwItem(qt.item.id, qt.enemy.x, qt.enemy.y));
+        } else {
+          flashToast(eng.state.hero.inventory.some((i) => i.category === 'thrown') ? 'No foe in throwing range.' : 'You carry nothing to throw.');
+        }
+      } else if (action === 'healPotion') {
+        e.preventDefault();
+        if (e.repeat) return;
+        stopAutoWalk();
+        const heal = healPotionFor(eng.state.hero, (it) => eng.isItemIdentified(it));
+        if ('item' in heal) dispatchCoopOrLocal({ type: 'use_item', itemId: heal.item.id }, () => eng.useItem(heal.item.id));
+        else flashToast(heal.why);
       } else if (action === 'search') {
         e.preventDefault();
         stopAutoWalk();
@@ -2334,15 +2362,40 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         e.preventDefault();
         cycleTorch();
       } else if (action === 'stairs') {
+        // what is underfoot first, then whatever beside the hero the HUD offers a button for
         e.preventDefault();
+        if (e.repeat) return;
         stopAutoWalk();
-        dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
+        const h = eng.state.hero;
+        const here = getTile(eng.getFloor(), h.x, h.y)?.type;
+        const shrine = eng.getAdjacentShrine();
+        const row = rootRef.current?.querySelector('.spd-ctx-row');
+        const stairs = row?.querySelector<HTMLButtonElement>('.spd-act-stairs');
+        if (stairs) stairs.click();
+        else if (shrine && shrine.x === h.x && shrine.y === h.y) setModal('shrine');
+        else {
+          const btn = row?.querySelector<HTMLButtonElement>('[data-interact]');
+          if (btn) btn.click();
+          else if (here === TileType.StairsDown || here === TileType.StairsUp) dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs()); // says why not
+          else flashToast('Nothing to use here.');
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [titleOpen, modal, stopAutoWalk, syncAndSave]);
+
+  // A HUD button clicked with a mouse or finger lets go of the keyboard, so Enter and Space go back to the hero instead of
+  // pressing it again. Buttons reached with Tab (detail 0) keep their focus, and windows manage their own.
+  useEffect(() => {
+    const letGo = (e: MouseEvent) => {
+      const btn = e.detail > 0 && e.target instanceof Element ? e.target.closest<HTMLElement>('button') : null;
+      if (btn && rootRef.current?.contains(btn) && !btn.closest('.spd-modal-backdrop, [role="dialog"]')) btn.blur();
+    };
+    window.addEventListener('click', letGo);
+    return () => window.removeEventListener('click', letGo);
+  }, []);
 
   // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
   useEffect(() => {
@@ -3795,6 +3848,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               statusColor={(kind, fallback) => statusColor(prefs.colorVision ?? 'off', kind, fallback)}
               onSheet={() => setModal('hero')}
               onTorch={cycleTorch}
+              onUse={spectating ? undefined : (it) => {
+                stopAutoWalk();
+                dispatchCoopOrLocal({ type: 'use_item', itemId: it.id }, () => eng.useItem(it.id));
+              }}
+              hungers={!coopState?.match}
               onExplain={(text, tone) => flashToast(text, tone, 4000)}
             />
               {/* Co-op Party Teammates + Loot Mode & Stairs Gathering Banner (#2561, #2577) */}
@@ -4065,7 +4123,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {/* Context-sensitive buttons */}
             <div className="spd-action-row spd-ctx-row" data-testid="ctx-row">
               {inscription?.seen && !spectating && hero.x === inscription.fx && hero.y === inscription.fy && !targetMode && (
-                <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-testid="read-inscription"
+                <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact data-testid="read-inscription"
                   onClick={() => handleTileClickRef.current(inscription.x, inscription.y)}>
                   <UiIcon name="journal" size={14} /> {inscription.read ? 'Reread' : 'Read'} {inscriptionDef(inscription).form}
                 </button>
@@ -4159,7 +4217,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
               {eng.isNearQuestNpc() && (
-                <button className="spd-btn spd-btn-accent spd-quest-talk spd-act spd-act-env" title={`Talk to ${floor?.questNpc?.npcName ?? 'NPC'}`} onClick={() => setModal('quest')}>
+                <button className="spd-btn spd-btn-accent spd-quest-talk spd-act spd-act-env" data-interact title={`Talk to ${floor?.questNpc?.npcName ?? 'NPC'}`} onClick={() => setModal('quest')}>
                   <UiIcon name="chat" size={14} /> <span>Talk to {floor?.questNpc?.npcName ?? 'NPC'}</span>
                 </button>
               )}
@@ -4248,6 +4306,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 return (
                   <button
                     className="spd-btn spd-btn-accent spd-act spd-act-env"
+                    data-interact
                     onClick={() => {
                       setChallengeId(seal.id);
                       setModal('challenge');
@@ -4262,8 +4321,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 if (!sh) return null;
                 const sm = SHRINE_META[sh.kind];
                 return (
-                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('shrine')}>
+                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact onClick={() => setModal('shrine')}>
                     {sm.icon} {sm.name}
+                    {!compactHud && <kbd className="spd-keycap">{keyLabel(keysFor('stairs', prefs.keyBindings)[0])}</kbd>}
                   </button>
                 );
               })()}
@@ -4273,12 +4333,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })} />
               )}
               {eng.isNearAlchemyPot() && (
-                <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('alchemy')}>
+                <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact onClick={() => setModal('alchemy')}>
                   <UiIcon name="potion" size={14} /> Alchemy pot
                 </button>
               )}
               {eng.isInShop() && (
-                <button data-spd-shop className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => setModal('shop')}>
+                <button data-spd-shop className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact onClick={() => setModal('shop')}>
                   <UiIcon name="gold" size={14} /> Shop
                 </button>
               )}
@@ -4307,6 +4367,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     }}
                   >
                     <UiIcon name="target" size={16} /> Throw {qt.item.name.split(' ').slice(-1)[0]} ({qt.hitChance}%)
+                    {!compactHud && <kbd className="spd-keycap">{keyLabel(keysFor('quickThrow', prefs.keyBindings)[0])}</kbd>}
                   </button>
                 );
               })()}

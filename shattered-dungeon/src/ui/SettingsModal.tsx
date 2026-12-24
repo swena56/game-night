@@ -383,7 +383,7 @@ const KeyRebinder: React.FC<{ bindings: KeyBindings; onChange: (next: KeyBinding
         return;
       }
       if (isReservedKey(e.key) || /^Digit[1-4]$/.test(e.code)) {
-        setWarn(`${keyLabel(e.key)} is for movement or quickslots; pick another key.`);
+        setWarn(`${keyLabel(e.key)} is already taken (movement, quickslots or pausing); pick another key.`);
         return;
       }
       const k = normKey(e.key);

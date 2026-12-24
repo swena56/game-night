@@ -8,6 +8,12 @@ The interface has been rebuilt. Rules, prices, capacity and saves are as they we
 docs/ui-design-system.md.
 
 ### Added
+- Pressing the weapon art key (G) or its button a second time strikes the nearest foe without picking one.
+- New keys, both rebindable: U drinks a Potion of Healing (never when it would do nothing), O throws at once at the nearest foe.
+  Pressing B twice also throws at the nearest.
+- Buttons beside your health refill the torch and eat, with how many you carry. They hold back when it would be wasted.
+- Enter uses the altar you stand on as well as the stairs, and otherwise the shop, pot or person beside you.
+- On a large screen the backpack, merchant and full-pack windows use the room there is, and no window shrinks as the screen grows.
 - One panel describes an item wherever you meet it: backpack, merchant, or a find you have no room for. It gives the verdict
   first, then each figure against what you wear, in words and arrows as well as colour.
 - The torch says how many turns it has left once it burns low, and tells a dark room from one lit by something else. Sanity says

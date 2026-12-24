@@ -13,7 +13,7 @@ export function aimText(kind: AimKind, o: { item?: string; charges?: string; art
   switch (kind) {
     case 'throw': return { what: `Throw ${o.item ?? 'it'}`, how: 'Pick any tile you can see' };
     case 'zap': return { what: `${o.item ?? 'Cast'}${o.charges ? `, ${o.charges}` : ''}`, how: 'Pick a target' };
-    case 'duelist': return { what: o.art ?? 'Weapon art', how: 'Pick a ringed foe' };
+    case 'duelist': return { what: o.art ?? 'Weapon art', how: 'Pick a ringed foe, or press again for the nearest' };
     case 'kick': return { what: 'Kick', how: 'Pick a foe beside you' };
     case 'flare': return { what: 'Flare, 30 oil', how: 'Pick a tile you can see' };
   }

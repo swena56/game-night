@@ -12,6 +12,8 @@ export type KeyAction =
   | 'kick'
   | 'weaponArt'
   | 'throw'
+  | 'quickThrow'
+  | 'healPotion'
   | 'sneak'
   | 'torch'
   | 'autoExplore'
@@ -42,8 +44,10 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'crackDoor', label: 'Door ajar', help: 'Ease the shut door beside you ajar, or push it to: shots pass the gap, sight only straight through', keys: ['n'], rebindable: true },
   { id: 'brace', label: 'Brace', help: 'Set your feet toward the nearest foe: its next blow from the front deals 45% less', keys: ['y'], rebindable: true },
   { id: 'kick', label: 'Kick', help: 'Kick an adjacent foe one tile (into walls, traps, lava, chasms)', keys: ['k'], rebindable: true },
-  { id: 'weaponArt', label: 'Weapon art', help: 'Use your weapon art (Sweep, Lunge…): one ringed foe fires it, more lets you pick', keys: ['g'], rebindable: true },
-  { id: 'throw', label: 'Throw', help: 'Aim your throwing item (quickslot first, else the first in your bag): directions move the marker, Enter throws', keys: ['b'], rebindable: true },
+  { id: 'weaponArt', label: 'Weapon art', help: 'Use your weapon art (Sweep, Lunge…): one ringed foe fires it, more lets you pick; press again to strike the nearest', keys: ['g'], rebindable: true },
+  { id: 'throw', label: 'Throw', help: 'Aim your throwing item (quickslot first, else the first in your bag): directions move the marker, Enter throws; press again to throw at the nearest foe', keys: ['b'], rebindable: true },
+  { id: 'quickThrow', label: 'Quick throw', help: 'Throw at once, at the foe your Throw button shows', keys: ['o'], rebindable: true },
+  { id: 'healPotion', label: 'Healing potion', help: 'Drink a Potion of Healing (never when it would do nothing)', keys: ['u'], rebindable: true },
   { id: 'sneak', label: 'Sneak', help: 'Toggle sneaking: quieter steps, sleeping foes stay asleep', keys: ['z'], rebindable: true },
   { id: 'torch', label: 'Torch', help: 'Cycle your torch: bright (see far, seen far) → low (half the oil) → doused (hidden, sight 2)', keys: ['t'], rebindable: true },
   { id: 'autoExplore', label: 'Auto-explore', help: 'Walk to the nearest unexplored area', keys: ['x'], rebindable: true },
@@ -52,7 +56,7 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'heroStats', label: 'Hero', help: 'Hero stats, talents and subclass', keys: ['h'], rebindable: true },
   { id: 'journal', label: 'Journal', help: 'Journal, bestiary and lore', keys: ['j'], rebindable: true },
   { id: 'look', label: 'Look around', help: 'List everything in sight and where it is; takes no time', keys: ['l'], rebindable: true },
-  { id: 'stairs', label: 'Stairs', help: 'Use the stairs you stand on', keys: ['Enter', '>', '<'], rebindable: true },
+  { id: 'stairs', label: 'Use', help: 'Use the stairs or altar you stand on, or the shop, pot, altar or person beside you', keys: ['Enter', '>', '<'], rebindable: true },
   { id: 'rotateLeft', label: 'Rotate left', help: 'Rotate the camera left', keys: ['q'], rebindable: true },
   { id: 'rotateRight', label: 'Rotate right', help: 'Rotate the camera right', keys: ['e'], rebindable: true },
   { id: 'recenter', label: 'Recenter', help: 'Recenter the camera on your hero', keys: ['c'], rebindable: true },
@@ -106,6 +110,10 @@ export function keysFor(action: KeyAction, overrides?: KeyBindings): string[] {
 /** Which action (if any) a key press means under the player's bindings. */
 export function actionForKey(key: string, overrides?: KeyBindings): KeyAction | null {
   const k = normKey(key);
+  // the player's own choices first, so a new default never takes a key they already gave to something else
+  for (const def of KEY_ACTIONS) {
+    if (def.rebindable && overrides?.[def.id]?.length && keysFor(def.id, overrides).includes(k)) return def.id;
+  }
   for (const def of KEY_ACTIONS) {
     if (keysFor(def.id, overrides).includes(k)) return def.id;
   }
@@ -119,10 +127,10 @@ export function moveForKey(key: string, overrides?: KeyBindings): [number, numbe
   return MOVE_KEYS[k] ?? null;
 }
 
-/** Keys a rebind may not take: movement, quickslot digits, Esc. */
+/** Keys a rebind may not take: movement, quickslot digits, Esc, and P, which Game Night keeps for its own pause. */
 export function isReservedKey(key: string): boolean {
   const k = normKey(key);
-  return k in MOVE_KEYS || k === 'Escape' || k === 'Tab';
+  return k in MOVE_KEYS || k === 'Escape' || k === 'Tab' || k === 'p';
 }
 
 export function keyLabel(key: string): string {

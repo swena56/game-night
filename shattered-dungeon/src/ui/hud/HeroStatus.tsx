@@ -11,8 +11,9 @@ import { HUNGER_LABEL, type hungerStage } from '../../core/hunger';
 import { STANCE_LABEL, TORCH_DYING, TORCH_LOW, TORCH_MAX, torchTurnsLeft, type TorchStance } from '../../core/light';
 import type { SanityOutlook } from '../../core/sanity';
 import { STATUS_META } from '../../core/status';
-import type { Hero, StatusKind } from '../../core/types';
+import type { Hero, Item, StatusKind } from '../../core/types';
 import { GoldCount } from '../GoldCount';
+import { foodSupply, oilSupply, type Supply } from '../supplies';
 import { CLASS_ICON, UiIcon } from '../UiIcon';
 import { Gauge } from './Gauge';
 import { lightRead, mindAdvice, mindRead } from './lightRead';
@@ -34,6 +35,10 @@ interface Props {
   statusColor: (kind: StatusKind, fallback: string) => string;
   onSheet: () => void;
   onTorch: () => void;
+  /** Use a supply from the pack; absent while only watching. */
+  onUse?: (item: Item) => void;
+  /** False in matches, where nobody goes hungry. */
+  hungers: boolean;
   /** Say something in full (a tap on a phone has no hover). */
   onExplain: (text: string, tone: 'warn' | 'danger') => void;
 }
@@ -44,7 +49,7 @@ const BELLY: Record<string, string> = {
   starving: 'Starving: blows land softer and charges come back slowly. Eat!',
 };
 
-export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, mind, mindText, belly, lowHp, statusColor, onSheet, onTorch, onExplain }) => {
+export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, mind, mindText, belly, lowHp, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
   const [bountyOpen, setBountyOpen] = useState(false);
   const def = HERO_CLASS_DEFS[hero.heroClass];
   const subReady = hero.level >= 3 && hero.subclass === 'none';
@@ -64,6 +69,23 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
   const torchState = fuel <= 0 ? 'burnt out' : STANCE_LABEL[stance].toLowerCase();
   const torchText = `Torch ${torchState}, ${oil} percent oil${turns !== null ? `, about ${turns} turns left` : ''}. ${torchTactics} Tap or press T to change it.`;
   const fullMind = mind ? [mindText, mindAdvice(mind.look, mind.tier, fuel)].filter(Boolean).join(' ') : '';
+
+  const supply = (s: Supply, icon: 'oil' | 'food', verb: string, urgent: boolean) => {
+    const text = s.why ?? `${verb} with ${s.item ? engine.getDisplayName(s.item) : ''}, ${s.count} left`;
+    return (
+      <button
+        type="button"
+        className={`tw-supply ${urgent && !s.why ? 'is-urgent' : ''}`}
+        data-testid={`supply-${icon}`}
+        aria-disabled={s.why ? true : undefined}
+        title={text}
+        aria-label={s.why ? `${verb}. ${s.why}` : text}
+        onClick={() => (s.why || !s.item ? onExplain(s.why ?? '', 'warn') : onUse?.(s.item))}
+      >
+        <UiIcon name={icon} size={18} /><span>{s.count}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="tw-status">
@@ -123,6 +145,12 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
             )}
           </div>
         </div>
+        {onUse && (
+          <div className="tw-supplies" role="group" aria-label="Supplies">
+            {supply(oilSupply(hero), 'oil', 'Refill the torch', fuel <= TORCH_LOW)}
+            {hungers && supply(foodSupply(hero), 'food', 'Eat', belly !== 'fed')}
+          </div>
+        )}
         <span className="tw-xpline" role="img" aria-label={`Experience ${Math.floor(hero.exp)} of ${hero.expToNext}`} title={`Experience ${Math.floor(hero.exp)}/${hero.expToNext}`}>
           <Gauge kind="xp" value={hero.exp} max={hero.expToNext} cells={1} />
         </span>
