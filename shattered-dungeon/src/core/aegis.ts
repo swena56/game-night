@@ -8,7 +8,7 @@
  * with the hero, and mends by a share of itself, so a full Sigil is always about as many turns away.
  *
  * Both classes were promised strength in melee ("melee mastery", "radiant strikes") and had none outside one path each: with
- * the same spear a Duelist did 25 a swing, a Vanguard 14 and a Lampbearer 15. A pack of wands used to hide it.
+ * the same spear the nimblest hero did 25 a swing, a Vanguard 14 and a Lampbearer 15. A pack of wands used to hide it.
  * Duels and other matches keep the old numbers.
  */
 import { ownTalent } from './content';

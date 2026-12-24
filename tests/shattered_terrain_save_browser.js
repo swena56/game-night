@@ -31,6 +31,26 @@ const path = require('node:path');
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'networkidle' });
     await page.evaluate(mount);
     await page.waitForFunction(() => window.__spdDebug?.renderer() && window.__spdDebug?.engine());
+    const key = 'room_TERRAIN_1_TERRAIN-SAVE_warrior_25';
+    const readSave = (key) => new Promise((resolve, reject) => {
+      const open = indexedDB.open('shattered_dungeon_3d', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, req = db.transaction('saves', 'readonly').objectStore('saves').get(key);
+        req.onsuccess = () => { db.close(); resolve(req.result || null); };
+        req.onerror = () => { db.close(); reject(req.error); };
+      };
+    });
+    // Checked from here: an async predicate inside waitForFunction is a promise, which counts as true at once.
+    const savedWhen = async (what, ok) => {
+      for (const end = Date.now() + 30000; Date.now() < end; await page.waitForTimeout(100)) {
+        const state = await page.evaluate(readSave, key);
+        if (state && ok(state)) return state;
+      }
+      throw new Error(`No save with ${what}`);
+    };
+    // Nothing is written until the slot has been read, so leave the page until a save goes in.
+    await page.waitForFunction((mark) => { window.dispatchEvent(new Event('pagehide')); return localStorage.getItem(mark) !== null; }, `spd_mark_${key}`, { timeout: 30000, polling: 250 });
     const target = await page.evaluate(() => {
       const engine = window.__spdDebug.engine(), r = window.__spdDebug.renderer(), floor = engine.getFloor(), hero = engine.state.hero;
       const idx = floor.tiles.findIndex((tile, i) => tile.type === 2 && !tile.visible && Math.max(Math.abs(i % floor.width - hero.x), Math.abs(Math.floor(i / floor.width) - hero.y)) > 12);
@@ -50,33 +70,13 @@ const path = require('node:path');
       window.dispatchEvent(new Event('pagehide'));
       return { idx, depth: floor.depth, waterIndex, bankIndex: waterIndex + 1 };
     });
-    const key = 'room_TERRAIN_1_TERRAIN-SAVE_warrior_25';
-    const readSave = (key) => new Promise((resolve, reject) => {
-      const open = indexedDB.open('shattered_dungeon_3d', 1);
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const db = open.result, req = db.transaction('saves', 'readonly').objectStore('saves').get(key);
-        req.onsuccess = () => { db.close(); resolve(req.result || null); };
-        req.onerror = () => { db.close(); reject(req.error); };
-      };
-    });
-    await page.waitForFunction(async ({ key, target }) => {
-      const state = await new Promise((resolve) => {
-        const open = indexedDB.open('shattered_dungeon_3d', 1);
-        open.onerror = () => resolve(null);
-        open.onsuccess = () => { const db = open.result, req = db.transaction('saves', 'readonly').objectStore('saves').get(key); req.onsuccess = () => { db.close(); resolve(req.result); }; req.onerror = () => { db.close(); resolve(null); }; };
-      });
-      return state?.turn === 1 && state.visualTerrainMemory?.floors.some((f) => f.depth === target.depth && f.types[target.idx] === 5 &&
-        f.depths?.some(([idx, depth]) => idx === target.waterIndex && depth === 1) &&
-        f.shores?.some(([idx, neighbour]) => idx === target.waterIndex && neighbour === target.bankIndex));
-    }, { key, target }, { timeout: 30000 });
-    const checkpoint = await page.evaluate(readSave, key);
-    // A second save must carry the preceding snapshot into the normal rollback copy.
-    await page.evaluate(() => { const e = window.__spdDebug.engine(); e.state.turn = 2; window.dispatchEvent(new Event('pagehide')); });
-    await page.waitForFunction(async (key) => {
-      const state = await new Promise((resolve) => { const o = indexedDB.open('shattered_dungeon_3d', 1); o.onsuccess = () => { const db = o.result, q = db.transaction('saves', 'readonly').objectStore('saves').get(key); q.onsuccess = () => { db.close(); resolve(q.result); }; }; });
-      return state?.turn === 2;
-    }, key, { timeout: 30000 });
+    const checkpoint = await savedWhen('the remembered terrain', (state) => state.turn === 1 && state.visualTerrainMemory?.floors.some((f) =>
+      f.depth === target.depth && f.types[target.idx] === 5 && f.depths?.some(([idx, depth]) => idx === target.waterIndex && depth === 1) &&
+      f.shores?.some(([idx, neighbour]) => idx === target.waterIndex && neighbour === target.bankIndex)));
+    // The next turn must carry the preceding snapshot into the rollback copy, though leaving the page saves it twice.
+    await page.evaluate(() => { const e = window.__spdDebug.engine(); e.state.turn = 2; window.dispatchEvent(new Event('pagehide')); window.dispatchEvent(new Event('pagehide')); });
+    await savedWhen('turn 2', (state) => state.turn === 2);
+    await page.waitForTimeout(500);
     const previous = await page.evaluate(readSave, `previous:${key}`);
     if (previous?.turn !== 1 || previous.visualTerrainMemory?.floors.find((f) => f.depth === target.depth)?.types[target.idx] !== 5) throw new Error('Checkpoint backup lost its terrain memory');
     await page.reload({ waitUntil: 'networkidle' });

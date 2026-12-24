@@ -104,6 +104,15 @@ function writeSlotMark(slotKey: string, state: GameState | null): void {
   }
 }
 
+/**
+ * Whether two saves are the same moment of the same run. Leaving the page can save twice at once (hidden, then gone), and the
+ * second would push the first into the rollback slot: a backup equal to the save it is there to stand in for.
+ */
+function sameMoment(a: GameState | null | undefined, b: GameState): boolean {
+  return Boolean(a?.config && b.config) && a!.turn === b.turn && a!.currentDepth === b.currentDepth &&
+    a!.config.seed === b.config.seed && a!.config.heroClass === b.config.heroClass;
+}
+
 /** Store a run. Resolves false when neither IndexedDB nor localStorage took it (full disk, private mode…). */
 export async function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
   const db = await openDB();
@@ -114,7 +123,7 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
         const store = tx.objectStore(STORE_SAVES);
         const current = store.get(slotKey);
         current.onsuccess = () => {
-          if (current.result != null) store.put(current.result, previousSlot(slotKey));
+          if (current.result != null && !sameMoment(current.result as GameState, state)) store.put(current.result, previousSlot(slotKey));
           store.put(state, slotKey);
         };
         tx.oncomplete = () => resolve(true);
@@ -132,7 +141,13 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
   try {
     const key = `spd_save_${slotKey}`;
     const previous = kv.getItem(key);
-    if (previous !== null) kv.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
+    let same = false;
+    try {
+      same = previous !== null && sameMoment(JSON.parse(previous) as GameState, state);
+    } catch {
+      /* unreadable: keep it as the backup, as ever */
+    }
+    if (previous !== null && !same) kv.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
     kv.setItem(key, JSON.stringify(state));
     writeSlotMark(slotKey, state);
     return true;

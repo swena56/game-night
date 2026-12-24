@@ -40,6 +40,21 @@ describe('the mark beside a saved run', () => {
   });
 });
 
+describe('the backup of a saved run', () => {
+  it('stays a turn behind when one moment is saved twice, and still follows the run', async () => {
+    const at = (turn: number, seed = 'SAFE') => ({ ...run(seed).exportState(), turn });
+    await saveGameSlot('s', at(5));
+    await saveGameSlot('s', at(6));
+    await saveGameSlot('s', at(6)); // the page is hidden, then gone
+    expect((await loadGameSlot('s', true))?.turn).toBe(5);
+    await saveGameSlot('s', at(7));
+    expect((await loadGameSlot('s', true))?.turn).toBe(6);
+    await saveGameSlot('s', at(7, 'OTHER')); // another run at the same turn is not the same moment
+    expect((await loadGameSlot('s', true))?.config.seed).toBe('SAFE');
+    expect((await loadGameSlot('s', true))?.turn).toBe(7);
+  });
+});
+
 describe('one tab at a time', () => {
   it('the second tab is told, and taking over waits for the first to save', async () => {
     const order: string[] = [];

@@ -11,6 +11,10 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Choosing a relic, an edge or a path: full-width cards you can read, side by side where there is room, with a tick on the one
   you picked. They were squeezed into narrow columns.
 
+### Fixed
+- The backup kept beside a saved run could be a copy of the save itself: leaving the page saves twice, and the second pushed
+  the first into the backup's place. It now stays a turn behind.
+
 ## 1.3.0 (unreleased)
 
 The descent bites. Measurements, and what they can't show, are in docs/descent-1.3.md.
