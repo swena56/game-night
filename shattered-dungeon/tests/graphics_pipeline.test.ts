@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GRAPHICS_PRESETS, lowerGraphicsQuality, resolveGraphicsSettings, sanitizeGraphicsOverrides } from '../src/render/graphicsQuality';
-import { createWaterMaterial, lappingFoam } from '../src/render/waterMaterial';
+import { lappingFoam } from '../src/render/waterMaterial';
 import { wetStoneAlpha } from '../src/render/tileBlend';
 
 describe('graphics quality budgets', () => {
@@ -31,73 +31,6 @@ describe('advanced graphics settings', () => {
   it('ignores invalid values in stored preferences', () => {
     expect(sanitizeGraphicsOverrides({ resolutionScale: -5, shadowSize: 9000, particleQuality: 'invalid', torchBudget: 99, postProcessing: 'false', atmosphere: false }))
       .toEqual({ atmosphere: false });
-  });
-});
-
-describe('connected water material', () => {
-  it('composes world-space water coordinates with the existing visibility lightmap', () => {
-    const color = new THREE.Texture(), normal = new THREE.Texture();
-    const light = { uTileLight: { value: new THREE.Texture() as THREE.Texture | null }, uTileSize: { value: new THREE.Vector2(20, 20) } };
-    const time = { value: 3 };
-    const material = createWaterMaterial(color, normal, light, time);
-    const shader = {
-      uniforms: {} as Record<string, unknown>,
-      vertexShader: '#include <common>\n#include <uv_vertex>\n#include <project_vertex>',
-      fragmentShader: '#include <common>\n#include <color_fragment>',
-    };
-    material.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
-    expect(shader.uniforms.uWaterTime).toBe(time);
-    expect(shader.uniforms.uTileLight).toBe(light.uTileLight);
-    expect(shader.vertexShader).toContain('instanceMatrix * waterWorld');
-    expect(shader.vertexShader).toContain('waterWorld.xz * 0.24');
-    expect(shader.fragmentShader).toContain('texture2D(uTileLight, vTileUv)');
-    expect(material.normalMap).toBe(normal);
-    expect(material.transparent).toBe(false);
-    expect(material.customProgramCacheKey()).toBe('tileLight-water-v4');
-    material.dispose(); color.dispose(); normal.dispose(); light.uTileLight.value?.dispose();
-  });
-});
-
-describe('water contact shading', () => {
-  it('keeps water animation, visibility lighting and ambient occlusion in the same material', () => {
-    const color = new THREE.Texture(), normal = new THREE.Texture();
-    const light = { uTileLight: { value: null }, uTileSize: { value: new THREE.Vector2(10, 10) } };
-    const ao = { uWallOcclusion: { value: null }, uWallOcclusionStrength: { value: 0.42 } };
-    const material = createWaterMaterial(color, normal, light, { value: 0 }, ao);
-    const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>\n#include <uv_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <aomap_fragment>\n#include <lights_fragment_end>' };
-    material.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
-    expect(shader.uniforms.uWallOcclusionStrength).toBe(ao.uWallOcclusionStrength);
-    expect(shader.vertexShader).toContain('waterWorld.xz * 0.24');
-    expect(shader.fragmentShader).toContain('reflectedLight.indirectDiffuse *= 1.0 - wallAo * uWallOcclusionStrength');
-    expect(shader.fragmentShader).toContain('texture2D(uTileLight, vTileUv).a');
-    expect(shader.fragmentShader).toContain('waterFresnel * waterKnownLight');
-    expect(material.customProgramCacheKey()).toBe('tileLight-water-wallAO-v4');
-    material.dispose(); color.dispose(); normal.dispose();
-  });
-
-  it('looks into the pool: a parallax bed, depth absorption, caustics and a two-layer ripple, Low drops the extras', () => {
-    const color = new THREE.Texture(), normal = new THREE.Texture(), bed = new THREE.Texture();
-    const light = { uTileLight: { value: null }, uTileSize: { value: new THREE.Vector2(10, 10) } };
-    const detail = { value: 0 };
-    const material = createWaterMaterial(color, normal, light, { value: 0 }, undefined, { value: 1 }, bed, detail);
-    const shader = {
-      uniforms: {} as Record<string, unknown>, defines: {} as Record<string, string>,
-      vertexShader: '#include <common>\n#include <uv_vertex>\n#include <project_vertex>',
-      fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_maps>\n#include <lights_fragment_end>',
-    };
-    material.onBeforeCompile(shader as never, {} as THREE.WebGLRenderer);
-    expect(shader.defines.WATER_BED).toBe('');
-    expect((shader.uniforms.uWaterBed as { value: THREE.Texture }).value).toBe(bed);
-    expect(shader.uniforms.uWaterDetail).toBe(detail);
-    expect(shader.fragmentShader).toContain('wv.xz / max(wv.y, 0.35) * bedDepth'); // parallax
-    expect(shader.fragmentShader).toContain('exp(-bedDepth'); // Beer-Lambert absorption
-    expect(shader.fragmentShader).toContain('waterCaustic(');
-    expect(shader.fragmentShader).toContain('uWaterDetail > 0.5'); // Low skips caustics + second ripple layer
-    expect(shader.fragmentShader).toContain('texture2D(normalMap, vWaterUv2)');
-    expect(shader.fragmentShader).toContain('directSpecular *=');
-    expect(shader.fragmentShader).not.toContain('#include <normal_fragment_maps>');
-    expect(material.customProgramCacheKey()).toBe('tileLight-water-v4-bed');
-    material.dispose(); color.dispose(); normal.dispose(); bed.dispose();
   });
 });
 

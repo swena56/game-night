@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { envColorAt, ENV_BOTTOM, ENV_TOP, METAL_ENV_INTENSITY, MetalReflections } from '../src/render/environmentReflections';
 import { estimateResourceMemory, formatMiB, geometryBytes, textureBytes } from '../src/render/resourceMemory';
 import { resolveGraphicsSettings, sanitizeGraphicsOverrides } from '../src/render/graphicsQuality';
-import { createWaterMaterial } from '../src/render/waterMaterial';
+import { createWaterMaterial, createWaterUniforms } from '../src/render/waterMaterial';
+import { WaterDisturbances } from '../src/render/waterDisturbance';
 
 const desktop = { pixelRatio: 2, mobile: false, software: false, maxSamples: 4 };
 
@@ -50,11 +51,13 @@ describe('selective metal reflections', () => {
 
   it('water sheen follows the shared reflection uniform', () => {
     const reflection = { value: 0 };
-    const mat = createWaterMaterial(new THREE.Texture(), new THREE.Texture(), { uTileLight: { value: null }, uTileSize: { value: new THREE.Vector2(1, 1) } }, { value: 0 }, undefined, reflection);
+    const u = createWaterUniforms(new WaterDisturbances().uniforms);
+    u.uWaterReflection = reflection;
+    const mat = createWaterMaterial(u, { uTileLight: { value: null }, uTileSize: { value: new THREE.Vector2(1, 1) } });
     const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
     mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
     expect(shader.uniforms.uWaterReflection).toBe(reflection);
-    expect(shader.fragmentShader).toContain('* uWaterReflection');
+    expect(shader.fragmentShader).toContain('uWaterReflection > 0.5');
   });
 });
 

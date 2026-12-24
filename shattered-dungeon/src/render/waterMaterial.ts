@@ -1,140 +1,366 @@
 import * as THREE from 'three';
 import { applyTileLightmap } from './tileBlend';
+import { FIELD_BIAS, FIELD_SPAN } from './waterField';
+import { MAX_DISTURBANCES, type DisturbanceUniforms } from './waterDisturbance';
+import { presetUniforms, WATER_PRESET_IDS } from './waterPresets';
 
 /**
- * Shared water shading for all tiles. World coordinates keep the waves continuous across instances;
- * visibility remains controlled by the renderer's per-tile instance matrices and lightmap.
+ * Dungeon water. One opaque material over every water tile, shaded in world space, so a pool is one body of water and
+ * costs one draw call. It reads as something you look INTO without real transparency:
+ *   - the shore field (waterField.ts) gives the distance to the known bank: depth, foam, silt and the damp line all
+ *     follow it, and no tile edge exists for the shader to show;
+ *   - a pool bed is sampled below the surface, shifted by the view angle and bent by the waves (parallax + refraction),
+ *     then absorbed with depth toward the pool's own colour (Beer-Lambert);
+ *   - three wave layers travel in different directions at different speeds, plus the rings of waterDisturbance.ts;
+ *   - torches, spells and the hero's flame are the scene's own point lights: they glint off the wavy normal in broken
+ *     amber streaks, follow the flame's strength, and go out with it;
+ *   - a Fresnel sheen mirrors the walls behind the pool (a few steps through the shore field, no reflection pass),
+ *     lit by the light already known on those tiles.
+ * All of it is multiplied by the tile lightmap and finished by the vision field, so water is as dark, remembered or
+ * unknown as the stone beside it. Nothing here is emissive except the faint threads in corrupted water.
  *
- * The water reads as a body you look INTO, without transparency or extra draws:
- *   - a pool bed (the region's floor stone) is sampled below the surface, shifted by the view angle (parallax) and
- *     wobbled by the ripples (refraction), so it slides and bends like a real floor seen through water;
- *   - light is absorbed with depth (Beer-Lambert): the shallow rim shows stone, deep middles sink into the region's
- *     water colour (explicit or inferred depth from the lightmap alpha);
- *   - moving caustics dance on the bed, strongest in the shallows;
- *   - two ripple layers at different scales and directions, and a smooth surface, so torches leave sharp glints;
- *   - a Fresnel sheen of the cool cavern and warm known light, gated by the Reflections setting.
- * `detail` (0/1) drops the caustics and the second ripple layer on Low.
+ * Detail: 0 Low (two wave layers, flat bed, no reflections), 1 Medium, 2 High (caustics, silt noise, mirrored walls).
  */
-export function createWaterMaterial(
-  color: THREE.Texture,
-  normal: THREE.Texture,
-  tileLight: { uTileLight: { value: THREE.Texture | null }; uTileSize: { value: THREE.Vector2 } },
-  time: { value: number },
-  wallOcclusion?: { uWallOcclusion: { value: THREE.Texture | null }; uWallOcclusionStrength: { value: number } },
-  reflection: { value: number } = { value: 1 },
-  bed: THREE.Texture | null = null,
-  detail: { value: number } = { value: 1 },
-): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({
-    map: color,
-    normalMap: normal,
-    normalScale: new THREE.Vector2(0.5, 0.5),
-    roughness: 0.2,
-    metalness: 0,
-    transparent: false,
-  });
+
+/** Height of the still surface: below the flagstones, so every pool has a bank. */
+export const WATER_LEVEL = -0.085;
+/** How far a wading body sinks, on top of the step down to WATER_LEVEL. */
+export const WADE_DEPTH = 0.09;
+
+export interface WaterUniforms extends DisturbanceUniforms {
+  uWaterTime: { value: number };
+  uWaterDetail: { value: number };
+  uWaterReflection: { value: number };
+  uWaterField: { value: THREE.Texture | null };
+  uWaterSize: { value: THREE.Vector2 };
+  uWaterNormal: { value: THREE.Texture | null };
+  uWaterBed: { value: THREE.Texture | null };
+  uWaterSwell: { value: number };
+}
+
+export function createWaterUniforms(rings: DisturbanceUniforms): WaterUniforms {
+  return {
+    ...rings,
+    uWaterTime: { value: 0 },
+    uWaterDetail: { value: 2 },
+    uWaterReflection: { value: 1 },
+    uWaterField: { value: null },
+    uWaterSize: { value: new THREE.Vector2(1, 1) },
+    uWaterNormal: { value: null },
+    uWaterBed: { value: null },
+    uWaterSwell: { value: 1 },
+  };
+}
+
+type TileLight = { uTileLight: { value: THREE.Texture | null }; uTileSize: { value: THREE.Vector2 } };
+type WallOcclusion = { uWallOcclusion: { value: THREE.Texture | null }; uWallOcclusionStrength: { value: number } };
+
+const NOISE = /* glsl */ `
+  float wtHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float wtNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wtHash(i), wtHash(i + vec2(1.0, 0.0)), u.x), mix(wtHash(i + vec2(0.0, 1.0)), wtHash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }`;
+
+const DECODE = `* ${FIELD_SPAN.toFixed(1)} - ${FIELD_BIAS.toFixed(2)}`;
+
+export function createWaterMaterial(u: WaterUniforms, tileLight: TileLight, wallOcclusion?: WallOcclusion): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0 });
   applyTileLightmap(material, tileLight, wallOcclusion);
   const applyLight = material.onBeforeCompile;
-  const bedUniform = { value: bed };
+  const presets = presetUniforms();
+  const N = WATER_PRESET_IDS.length;
   material.onBeforeCompile = (shader, renderer) => {
     applyLight.call(material, shader, renderer);
-    shader.uniforms.uWaterTime = time;
-    shader.uniforms.uWaterReflection = reflection;
-    shader.uniforms.uWaterBed = bedUniform;
-    shader.uniforms.uWaterDetail = detail;
-    shader.defines = { ...(shader.defines ?? {}), ...(bed ? { WATER_BED: '' } : {}) };
+    Object.assign(shader.uniforms, u, presets);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying vec3 vWaterWorld;\nvarying vec2 vWaterUv2;')
-      .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vec4 waterWorld = vec4(position, 1.0);
-        #ifdef USE_INSTANCING
-          waterWorld = instanceMatrix * waterWorld;
-        #endif
-        waterWorld = modelMatrix * waterWorld;
-        vWaterWorld = waterWorld.xyz;
-        #ifdef USE_MAP
-          vMapUv = waterWorld.xz * 0.24 + vec2(uWaterTime * 0.008, uWaterTime * 0.004);
-        #endif
-        #ifdef USE_NORMALMAP
-          vNormalMapUv = waterWorld.xz * 0.24 + vec2(-uWaterTime * 0.012, uWaterTime * 0.007);
-        #endif
-        // a finer second ripple set drifting across the first
-        vWaterUv2 = mat2(0.8, -0.6, 0.6, 0.8) * waterWorld.xz * 1.37 + vec2(uWaterTime * 0.031, -uWaterTime * 0.022);`);
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nuniform float uWaterSwell;\nvarying vec3 vWaterWorld;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          vec4 waterWorld = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            waterWorld = instanceMatrix * waterWorld;
+          #endif
+          waterWorld = modelMatrix * waterWorld;
+          // a slow swell shared by every tile, so the waterline breathes against stone and legs alike
+          transformed.y += uWaterSwell * (sin(waterWorld.x * 1.7 + uWaterTime * 0.9) + sin(waterWorld.z * 2.1 - uWaterTime * 0.7)) * 0.005;
+          waterWorld.y += transformed.y - position.y;
+          vWaterWorld = waterWorld.xyz;
+        }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uWaterReflection;
         uniform float uWaterTime;
         uniform float uWaterDetail;
+        uniform float uWaterReflection;
+        uniform sampler2D uWaterField;
+        uniform vec2 uWaterSize;
+        uniform sampler2D uWaterNormal;
         uniform sampler2D uWaterBed;
+        uniform vec4 uWaterRings[${MAX_DISTURBANCES}];
+        uniform vec4 uWaterRingDirs[${MAX_DISTURBANCES}];
+        uniform int uWaterRingCount;
+        uniform vec4 uWpDeep[${N}];
+        uniform vec4 uWpFilm[${N}];
+        uniform vec4 uWpMotion[${N}];
+        uniform vec4 uWpLook[${N}];
+        uniform vec3 uWpGlow[${N}];
         varying vec3 vWaterWorld;
-        varying vec2 vWaterUv2;
-        // Tileable caustic web (period 2/3 of a tile), after the classic iterated-turbulence water caustic.
-        float waterCaustic(vec2 xz, float t) {
-          vec2 p = mod(xz * 9.42477796, 6.2831853) - 250.0;
-          vec2 i = p;
-          float c = 1.0;
-          for (int n = 0; n < 4; n++) {
-            float tt = t * (1.0 - 3.5 / float(n + 1));
-            i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-            float sx = sin(i.x + tt);
-            float cy = cos(i.y + tt);
-            sx = (sx >= 0.0 ? 1.0 : -1.0) * max(abs(sx), 1e-4);
-            cy = (cy >= 0.0 ? 1.0 : -1.0) * max(abs(cy), 1e-4);
-            float len = max(length(vec2(p.x / (sx / 0.005), p.y / (cy / 0.005))), 1e-4);
-            c += 1.0 / len;
+        ${NOISE}
+        vec2 wtSlope(vec2 uv) { return texture2D(uWaterNormal, uv).xy * 2.0 - 1.0; }
+        // expanding rings: xy = surface slope, z = crest height
+        vec3 waterRings(vec2 p) {
+          vec3 sum = vec3(0.0);
+          for (int i = 0; i < ${MAX_DISTURBANCES}; i++) {
+            if (i >= uWaterRingCount) break;
+            vec4 ring = uWaterRings[i], lean = uWaterRingDirs[i];
+            vec2 d = p - ring.xy;
+            float r = length(d);
+            if (r > lean.z + 0.2) continue;
+            float k = clamp(ring.z, 0.0, 1.0);
+            float front = lean.z * (1.0 - (1.0 - k) * (1.0 - k));
+            float width = 0.05 + 0.05 * ring.w + 0.05 * k;
+            float x = (r - front) / width;
+            vec2 dir = d / max(r, 0.02);
+            // two crests trail the front; the whole packet sinks away as it spreads
+            float amp = ring.w * pow(1.0 - k, 1.5) * (1.0 - 0.5 * exp(-r * 9.0)) * exp(-x * x * 0.35) * max(0.15, 1.0 + dot(dir, lean.xy));
+            sum.xy -= dir * cos(x * 2.4) * amp;
+            sum.z += max(0.0, sin(x * 2.4 + 1.2)) * amp;
           }
-          c /= 4.0;
-          c = 1.17 - pow(max(c, 0.0001), 1.4);
-          return clamp(pow(max(abs(c), 0.0001), 8.0), 0.0, 2.0);
-        }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float waterDepth = texture2D(uTileLight, vTileUv).a;
-        vec3 waterTint = diffuseColor.rgb;
-        #ifdef WATER_BED
-        {
-          vec3 wv = normalize(cameraPosition - vWaterWorld);
-          vec2 ripple = texture2D(normalMap, vNormalMapUv).xy * 2.0 - 1.0;
-          // how far below the surface the bed lies: shallow rims show stone, deep pools barely
-          float bedDepth = mix(0.14, 0.62, waterDepth);
-          vec2 bedXZ = vWaterWorld.xz - wv.xz / max(wv.y, 0.35) * bedDepth + ripple * 0.03;
-          vec3 bedStone = texture2D(uWaterBed, bedXZ + 0.5).rgb;
-          float caustic = uWaterDetail > 0.5 ? waterCaustic(bedXZ + ripple * 0.04, uWaterTime * 0.55) : 0.25;
-          // caustics ADD light on the bed, brightest in the shallows
-          vec3 under = bedStone * vec3(0.66, 0.82, 0.80) * 0.85
-            + caustic * 0.42 * vec3(0.78, 0.96, 0.92) * (1.0 - 0.75 * waterDepth);
-          // Beer-Lambert: the deeper, the more the region's water colour takes over; never perfectly clear
-          float absorb = max(1.0 - exp(-bedDepth * 4.6), 0.42);
-          diffuseColor.rgb = mix(under, waterTint * 0.62, absorb);
+          return sum;
         }
-        #else
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70, 0.83, 0.86), waterDepth);
-        #endif`)
-      .replace('#include <normal_fragment_maps>', `
+        vec3 wtView, wtUp, wtLight, wtGlowOut;
+        vec4 wtLook;
+        float wtRough, wtFilm, wtFoam, wtRing, wtRelief;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
         {
-          vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
-          if (uWaterDetail > 0.5) {
-            vec3 mapN2 = texture2D(normalMap, vWaterUv2).xyz * 2.0 - 1.0;
-            mapN = normalize(vec3(mapN.xy * 0.55 + mapN2.xy * 1.1, mapN.z * mapN2.z));
+          vec2 wp = vWaterWorld.xz;
+          vec4 field = texture2D(uWaterField, (wp + 0.5) / uWaterSize);
+          float edge = field.r ${DECODE};
+          float bank = field.g ${DECODE};
+          int kind = int(clamp(floor(field.a * 8.0), 0.0, ${(N - 1).toFixed(1)}));
+          vec4 deep = uWpDeep[kind], film = uWpFilm[kind], motion = uWpMotion[kind];
+          wtLook = uWpLook[kind];
+          vec4 lightTexel = texture2D(uTileLight, vTileUv);
+          wtLight = lightTexel.rgb * 2.0;
+          wtView = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - vWaterWorld);
+          float t = uWaterTime * motion.y;
+
+          // waves: a broad slow swell, a crossing chop, and fine ripples; none of the scales or headings divide the grid
+          // each layer is drawn out along its crests: round blobs read as fog, long crossing crests as water
+          vec2 slope = wtSlope(mat2(0.88, 0.47, -0.47, 0.88) * wp * 0.23 + vec2(t * 0.011, t * 0.007)) * 0.4;
+          vec2 chop = wtSlope(mat2(0.92, -0.39, 0.39, 0.92) * wp * vec2(0.3, 0.8) + vec2(-t * 0.012, t * 0.03)) * 0.5;
+          if (uWaterDetail > 0.5) chop += wtSlope(mat2(0.87, 0.5, -0.5, 0.87) * wp * vec2(0.47, 1.35) + vec2(t * 0.02, t * 0.036)) * 0.42;
+          slope = (slope + chop) * motion.x;
+          // draughts cross the vault: ripples stand up in slow-moving patches and lie nearly flat between them
+          float gust = smoothstep(0.25, 0.8, wtNoise(wp * 0.62 + vec2(t * 0.06, -t * 0.045)));
+          wtRelief = dot(chop, vec2(0.62, -0.78)) * (0.35 + 0.65 * motion.x) * (0.35 + 0.75 * gust);
+          vec3 rings = waterRings(wp);
+          float rough01 = uWaterDetail > 1.5 ? wtNoise(wp * 2.7) * 0.65 + wtNoise(wp * 6.1 + 9.0) * 0.35 : wtNoise(wp * 2.7);
+
+          // drifting film: algae, silt or scum, thickest where nothing stirs it and torn open by rings
+          float drift = wtNoise(wp * 1.3 + vec2(t * 0.02, -t * 0.014)) * 0.45 + wtNoise(wp * 3.7 - vec2(t * 0.016, t * 0.022) + slope * 0.3) * 0.35 + rough01 * 0.2;
+          float gather = 0.16 * (1.0 - smoothstep(0.0, 0.5, edge));
+          wtFilm = film.w > 0.0 ? smoothstep(0.86 - film.w * 0.6, 1.0 - film.w * 0.6, drift + gather) : 0.0;
+          wtFilm *= clamp(1.0 - rings.z * 2.5, 0.0, 1.0);
+          slope *= 1.0 - wtFilm * 0.55;
+          slope += rings.xy * 1.1;
+          wtUp = normalize(vec3(-slope.x, 1.9, -slope.y));
+
+          // depth: shelving out from the banks along an uneven line, deeper where the tiles say so
+          float shelf = smoothstep(-0.05, 1.5, bank + (rough01 - 0.5) * 0.34);
+          float depth = clamp(shelf * 0.72 + lightTexel.a * 0.34 * smoothstep(0.05, 0.7, bank), 0.0, 1.0);
+          float column = 0.05 + depth * 0.62;
+
+          // the bed, seen through the surface: turned and scaled off the grid so no flagstone joints line up with tiles
+          vec2 bedAt = wp - wtView.xz / max(wtView.y, 0.35) * column + slope * (0.03 + 0.05 * depth);
+          vec3 stone = texture2D(uWaterBed, mat2(0.82, 0.57, -0.57, 0.82) * bedAt * 0.47).rgb;
+          float silt = 0.55 + 0.6 * wtNoise(bedAt * 1.9 + 4.0);
+          vec3 bed = mix(stone, vec3(dot(stone, vec3(0.33))), 0.45) * silt * 0.95;
+          if (uWaterDetail > 1.5 && motion.w > 0.0) {
+            // two drifting slopes agree along thin wandering lines: a cheap caustic net, light on the bed and nothing more
+            float a = wtSlope(bedAt * 0.52 + vec2(t * 0.02, t * 0.013)).x, b = wtSlope(bedAt.yx * 0.47 - vec2(t * 0.017, t * 0.02)).y;
+            float net = pow(clamp(1.0 - abs(a - b) * 1.6, 0.0, 1.0), 7.0);
+            bed *= 1.0 + net * motion.w * 1.6 * (1.0 - depth);
           }
-          mapN.xy *= normalScale;
-          normal = normalize(tbn * mapN);
+          float absorb = max(1.0 - exp(-column * deep.w), wtLook.x);
+          vec3 body = mix(bed * mix(vec3(1.0), deep.rgb * 6.0 + 0.35, 0.55), deep.rgb, absorb);
+          body = mix(body, film.rgb * (0.75 + 0.5 * rough01), wtFilm * 0.6);
+
+          // the waterline: a contact shadow under the bank, and a thin broken line of foam that laps in and out
+          body *= 1.0 - 0.4 * exp(-max(edge, 0.0) * 16.0);
+          body *= 1.0 - min(0.45, max(0.0, -dot(rings.xy, vec2(0.62, -0.78))));
+          float lap = 0.075 + 0.03 * sin(uWaterTime * 1.1 + wp.x * 2.3 - wp.y * 1.9) + (rough01 - 0.5) * 0.12;
+          wtFoam = (1.0 - smoothstep(0.0, 0.055, abs(edge - lap))) * smoothstep(0.42, 0.72, wtNoise(wp * 5.3 + vec2(t * 0.12, -t * 0.09))) * wtLook.z;
+          wtFoam = clamp(wtFoam + rings.z * 0.16, 0.0, 0.5);
+          body = mix(body, vec3(0.34, 0.37, 0.35), wtFoam * 0.5);
+          wtRough = mix(motion.z, 0.72, clamp(wtFilm * 0.8 + wtFoam, 0.0, 1.0));
+          wtRing = rings.z;
+          wtRelief = wtRelief * (1.0 - 0.6 * wtFilm) + dot(rings.xy, vec2(0.62, -0.78)) * 1.5;
+
+          // light on the water is the light on the floor: nothing glows in the dark
+          diffuseColor.rgb = body * wtLight;
+          wtGlowOut = vec3(0.0);
+          if (wtLook.w > 0.0) {
+            float vein = wtNoise(wp * 0.9 + slope * 0.9 + vec2(t * 0.05, -t * 0.04)) - wtNoise(wp * 1.05 - vec2(t * 0.04, t * 0.03) + 7.0);
+            wtGlowOut = uWpGlow[kind] * wtLook.w * pow(1.0 - min(abs(vein) * 2.0, 1.0), 4.0) * (0.35 + 0.65 * depth);
+          }
         }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = wtRough;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n        normal = normalize((viewMatrix * vec4(wtUp, 0.0)).xyz);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n        totalEmissiveRadiance += wtGlowOut;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        // torch glints: the smooth rippled surface catches every light; keep them a shimmer, not a flare
-        reflectedLight.directSpecular *= 0.18;
-        // Fresnel sheen: cool cavern ambient plus the warm light already known on this tile, gated by visibility.
-        float waterFacing = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-        float waterFresnel = 0.02 + 0.98 * pow(max(0.0001, 1.0 - waterFacing), 5.0);
-        vec3 waterKnownLight = texture2D(uTileLight, vTileUv).rgb * 2.0;
-        reflectedLight.indirectSpecular += (vec3(0.05, 0.065, 0.075) + waterKnownLight * vec3(0.10, 0.08, 0.06)) * waterFresnel * waterKnownLight * uWaterReflection;`);
+        {
+          // glints of nearby flames and spells: broken streaks, rolled off so none of them flares
+          vec3 glint = reflectedLight.directSpecular * 0.42 * wtLook.y;
+          reflectedLight.directSpecular = glint / (1.0 + dot(glint, vec3(0.45)));
+          // the light really falling here (torch, spells, vault), read back from what it did to the body colour, so
+          // everything mirrored below brightens with a flame and dies with it
+          vec3 falling = min((reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(1e-3)), vec3(3.0));
+          float open = 1.0 - 0.7 * wtFilm;
+          // the dim vault above, broken up by the waves: this is what makes the surface read as a surface
+          float facing = clamp(dot(wtUp, wtView), 0.0, 1.0);
+          float fresnel = pow(1.0 - facing, 5.0);
+          float crest = max(0.0, wtRelief);
+          float shimmer = 0.3 + min(crest * 1.3 + crest * crest * 1.6, 2.2) + wtRing * 4.5;
+          vec3 mirrored = falling * wtLight * vec3(0.045, 0.058, 0.062) * shimmer * (1.0 + 8.0 * fresnel * uWaterReflection);
+          if (uWaterReflection > 0.5 && uWaterDetail > 1.5) {
+            // a wall behind the pool, found by stepping along the reflected view through the shore field: only walls
+            // this viewer knows are in it, and they are lit by what this viewer knows of their light
+            vec3 away = reflect(-wtView, normalize(mix(vec3(0.0, 1.0, 0.0), wtUp, 0.55)));
+            float run = max(length(away.xz), 0.05);
+            vec2 heading = away.xz / run;
+            float climb = max(away.y, 0.05) / run, seen = 0.0, height = 0.0;
+            vec2 at = vec2(0.0);
+            for (int i = 1; i <= 7; i++) {
+              float along = float(i) * 0.2;
+              if (along * climb > 1.15) break;
+              vec2 probe = (vWaterWorld.xz + heading * along + 0.5) / uWaterSize;
+              float wall = texture2D(uWaterField, probe).b;
+              if (wall > seen) { seen = wall; at = probe; height = along * climb; }
+              if (wall > 0.95) break;
+            }
+            seen = smoothstep(0.2, 0.9, seen) * (1.0 - smoothstep(0.35, 1.15, height));
+            float course = 0.85 + 0.15 * smoothstep(0.03, 0.12, abs(fract(height * 3.6) - 0.5));
+            vec3 masonry = vec3(0.2, 0.19, 0.172) * course * falling * texture2D(uTileLight, at).rgb * 2.0;
+            mirrored = mix(mirrored, masonry * (0.6 + 0.6 * clamp(shimmer, 0.0, 1.0)), seen * 0.75);
+          }
+          reflectedLight.indirectSpecular += mirrored * wtLook.y * open;
+        }`);
   };
-  material.customProgramCacheKey = () => `${wallOcclusion ? 'tileLight-water-wallAO' : 'tileLight-water'}-v4${bed ? '-bed' : ''}`;
+  material.customProgramCacheKey = () => `${wallOcclusion ? 'tileLight-water-wallAO' : 'tileLight-water'}-v5`;
   return material;
 }
 
 /**
- * Breaks the shoreline strip into lapping foam: two crossing wave trains in world space thin it into patches that
- * come and go, so the bank never reads as one solid outline. (Lava banks share the strip; on them it just flickers.)
+ * Stone that stands beside water is wet: darker and smooth enough to catch a torch, along an uneven line that dries
+ * out within a third of a tile. Wraps the floor slab material after applyTileLightmap.
+ */
+export function applyWetStone(material: THREE.MeshStandardMaterial, u: WaterUniforms): void {
+  const prior = material.onBeforeCompile;
+  const priorKey = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    prior.call(material, shader, renderer);
+    shader.uniforms.uWaterField = u.uWaterField;
+    shader.uniforms.uWaterReflection = u.uWaterReflection;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uWaterField;
+        uniform float uWaterReflection;
+        float wtWet;
+        ${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float dry = -(texture2D(uWaterField, vTileUv).r ${DECODE});
+          wtWet = 0.0;
+          if (dry < 0.5) {
+            // vTileUv counts in tiles once scaled by the lightmap's size; the noise only needs to be steady
+            vec2 at = vTileUv * vec2(textureSize(uTileLight, 0));
+            wtWet = 1.0 - smoothstep(0.02, 0.36, dry + (wtNoise(at * 5.7) - 0.5) * 0.22);
+            diffuseColor.rgb *= 1.0 - 0.5 * wtWet;
+          }
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.3, wtWet * (0.45 + 0.4 * uWaterReflection));');
+  };
+  material.customProgramCacheKey = () => `${priorKey}-wet-v1`;
+}
+
+const BANK_SEGMENTS = 7;
+
+/**
+ * One bank: a rough kerb of stone along the edge of a water tile, from the flagstones down past the waterline. The
+ * local +z axis points into the pool. How far each point juts out comes from noise in world space (see the vertex
+ * shader), so neighbouring kerbs meet and no two tiles share an outline.
+ */
+export function createBankGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [], out: number[] = [], index: number[] = [];
+  // three rails: back on the slab, the lip, the foot under water
+  const rails = [[-0.03, -0.006, 0], [0, -0.016, 1], [0.025, -0.24, 1]];
+  for (const [z, y, reach] of rails) for (let i = 0; i <= BANK_SEGMENTS; i++) {
+    pos.push((i / BANK_SEGMENTS - 0.5) * 1.1, y, z);
+    out.push(reach);
+  }
+  const n = BANK_SEGMENTS + 1;
+  for (let r = 0; r < 2; r++) for (let i = 0; i < BANK_SEGMENTS; i++) {
+    const a = r * n + i, b = a + 1, c = a + n, d = c + 1;
+    index.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('bankReach', new THREE.Float32BufferAttribute(out, 1));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -0.1, 0.05), 0.65);
+  return geo;
+}
+
+export function createBankMaterial(stone: THREE.Texture | null, tileLight: TileLight): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, flatShading: true });
+  applyTileLightmap(material, tileLight);
+  const applyLight = material.onBeforeCompile;
+  const stoneUniform = { value: stone };
+  material.onBeforeCompile = (shader, renderer) => {
+    applyLight.call(material, shader, renderer);
+    shader.uniforms.uBankStone = stoneUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float bankReach;
+        varying vec3 vBankAt;
+        ${NOISE}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          vec4 bankWorld = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            bankWorld = instanceMatrix * bankWorld;
+          #endif
+          vec2 at = bankWorld.xz;
+          float jut = wtNoise(at * 3.3) * 0.62 + wtNoise(at * 7.9 + 5.0) * 0.38;
+          transformed.z += bankReach * (0.015 + 0.17 * jut * jut);
+          transformed.y -= bankReach * 0.03 * wtNoise(at * 5.1 + 2.0) * step(-0.1, position.y);
+          #ifdef USE_INSTANCING
+            vBankAt = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+          #else
+            vBankAt = transformed;
+          #endif
+        }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uBankStone;
+        varying vec3 vBankAt;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 stone = texture2D(uBankStone, mat2(0.8, 0.6, -0.6, 0.8) * (vBankAt.xz + vBankAt.y * vec2(0.7, 0.4)) * 0.7).rgb;
+          // soaked at the waterline, only damp on top
+          diffuseColor.rgb *= stone * mix(0.3, 0.62, smoothstep(${(WATER_LEVEL - 0.01).toFixed(3)}, -0.01, vBankAt.y));
+        }`);
+  };
+  material.customProgramCacheKey = () => 'water-bank-v1';
+  return material;
+}
+
+/**
+ * Breaks lava's charred bank strip into patches with two crossing wave trains in world space, so it never reads as one
+ * solid outline. (Water draws its own foam from the shore field.)
  */
 export function lappingFoam(material: THREE.MeshBasicMaterial, time: { value: number }): void {
   material.onBeforeCompile = (shader) => {

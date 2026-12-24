@@ -37,7 +37,10 @@ import { kickOutcome } from '../core/combatTactics';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
-import { createWaterMaterial, lappingFoam } from './waterMaterial';
+import { applyWetStone, createBankGeometry, createBankMaterial, createWaterMaterial, createWaterUniforms, lappingFoam, WADE_DEPTH, WATER_LEVEL } from './waterMaterial';
+import { createWaterField, Shore, updateWaterField, type WaterField } from './waterField';
+import { WaterDisturbances } from './waterDisturbance';
+import { assignWaterPresets, standsInWater, WATER_PRESET_IDS, WATER_PRESETS, type WaterPreset } from './waterPresets';
 import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedWaterDepth } from './waterVisibility';
 import { GpuTimer } from './gpuTimer';
 import { PointLightOcclusion } from './pointLightOcclusion';
@@ -81,7 +84,7 @@ import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved } from './compactInstances';
 import { ProgramKeeper, programKeepers, retireMaterial } from './programKeeper';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
-import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, wetStoneAlpha, writeTileLight, type TileLightmap } from './tileBlend';
+import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
   attackPose,
   bodyMaterial,
@@ -335,7 +338,7 @@ export interface RendererCallbacks {
    * context back): it has stopped drawing and the host should dispose it and build a fresh one. */
   onRenderCrash?: (err: unknown) => void;
   /** A one-shot environmental sound from a place in view (a drip landing): stereo pan and 0..1 loudness by distance. */
-  onAmbientCue?: (kind: 'drip', pan: number, vol: number) => void;
+  onAmbientCue?: (kind: 'drip' | 'splash' | 'bubble', pan: number, vol: number) => void;
   /** What the hero can hear around them, a few times a second: torch crackle, water, the room's purpose. */
   onAmbientField?: (field: AmbientField) => void;
 }
@@ -474,11 +477,18 @@ export class DungeonRenderer {
   private floorInsts: THREE.InstancedMesh[] = [];
   private floorBuckets: Array<Array<{ x: number; y: number; idx: number; rot: number; tint: number }>> = [];
   private waterInst: THREE.InstancedMesh | null = null;
-  private readonly waterTime = { value: 0 };
-  /** 1 = restrained Fresnel sheen on water, 0 = off; paired with metal reflections by the Reflections setting. */
-  private readonly waterReflection = { value: 1 };
-  /** Water caustics and the second ripple layer (off on Low). */
-  private readonly waterDetail = { value: 1 };
+  /** Rings on the water, and everything the water, its banks and the wet stone beside it share (waterMaterial.ts). */
+  private readonly waterRings = new WaterDisturbances();
+  private readonly waterUniforms = createWaterUniforms(this.waterRings.uniforms);
+  /** Distance to the banks this viewer knows of, and the preset of each pool. */
+  private waterField: WaterField | null = null;
+  private waterPresets: Uint8Array = new Uint8Array(0);
+  /** Props that may turn out to stand in a pool: they get a water tile (after waterCoords in the mesh) instead of a slab. */
+  private wadingPropCoords: { x: number; y: number; idx: number }[] = [];
+  private inPool = new Uint8Array(0);
+  /** Rough stone kerbs along every known edge of a pool. */
+  private bankInst: THREE.InstancedMesh | null = null;
+  private bankCoords: { idx: number; neighbour: number; m: THREE.Matrix4 }[] = [];
   private readonly metalReflections = new MetalReflections();
   /** Projected-size model LOD: threshold in device pixels (0 = full detail), refreshed four times a second. */
   private lodPixels = 0;
@@ -512,10 +522,7 @@ export class DungeonRenderer {
   private lavaEmberTimer = 0;
   /** Shore strips (#2584 item 9): foam on water, a charred rim on lava, along every edge that meets dry ground. */
   private shoreInst: THREE.InstancedMesh | null = null;
-  /** Darkened wet stone on the dry side of each known waterline. */
-  private wetInst: THREE.InstancedMesh | null = null;
-  private wetTex: THREE.Texture | null = null;
-  private shoreCoords: { idx: number; neighbour: number; lava: boolean; m: THREE.Matrix4; wm: THREE.Matrix4; remembered: boolean }[] = [];
+  private shoreCoords: { idx: number; neighbour: number; lava: boolean; m: THREE.Matrix4; remembered: boolean }[] = [];
   private waterDepthSeen = new Float32Array(0);
   private waterTileMemory = new Uint8Array(0);
   private visualTopology = new Uint8Array(0);
@@ -1159,8 +1166,8 @@ export class DungeonRenderer {
     this.metalReflections.enabled = settings.reflections;
     this.lodPixels = settings.modelDetail === 'full' ? 0 : LOD_PIXELS[quality];
     this.lodTimer = 0;
-    this.waterReflection.value = settings.reflections ? 1 : 0;
-    this.waterDetail.value = quality === 'low' ? 0 : 1;
+    this.waterUniforms.uWaterReflection.value = settings.reflections ? 1 : 0;
+    this.waterUniforms.uWaterDetail.value = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
     this.lavaUniforms.uLavaDetail.value = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
     this.memoryEstimate = null;
     this.postEnabled = settings.postProcessing;
@@ -1337,14 +1344,29 @@ export class DungeonRenderer {
     }
   }
 
-  /** The only point lights are hero, bounce, then the ordered torch pool; keep the mask in that same order. */
+  /**
+   * The mask has one slot per point light, in the order the renderer meets them: hero, bounce, then wall torches and
+   * the brief lights of spells and impacts. The torch pool grows and shrinks with the graphics setting, so spell
+   * lights (in fxGroup) can fall before or after torches: read the order off the scene rather than assume it. (They
+   * used to be left out, landed in an empty torch slot and lit nothing.)
+   */
   private syncPointLightOcclusion(): void {
     const floor = this.engine.getFloor();
     const hero = this.engine.state.hero;
-    const slots = this.torchPool.map((slot) => {
-      const torch = slot.torch >= 0 ? this.torchLights[slot.torch] : undefined;
-      return torch?.flame.visible ? { x: torch.x, y: torch.y } : null;
-    });
+    const slots: ({ x: number; y: number } | null)[] = [];
+    for (const child of this.scene.children) {
+      if (child === this.fxGroup) {
+        for (const fx of child.children) {
+          if (!(fx as THREE.PointLight).isPointLight) continue;
+          const lit = (fx as THREE.PointLight).intensity > 0;
+          slots.push(lit ? { x: Math.round(fx.position.x), y: Math.round(fx.position.z) } : null);
+        }
+      } else if ((child as THREE.PointLight).isPointLight && child !== this.heroLight && child !== this.bounceLight) {
+        const slot = this.torchPool.find((t) => t.light === child);
+        const torch = slot && slot.torch >= 0 ? this.torchLights[slot.torch] : undefined;
+        slots.push(torch?.flame.visible ? { x: torch.x, y: torch.y } : null);
+      }
+    }
     this.lightOcclusion.update(floor, { x: hero.x, y: hero.y }, slots, this.lightKey, this.visualTopology);
   }
 
@@ -2525,6 +2547,7 @@ export class DungeonRenderer {
           this.fxGroup.add(fork);
           this.transientFx.push({ mesh: fork, age: 0, life: 0.24, kind: 'beam' });
           emitEffect(this.pool, 'lightning', { x: pts[i + 1].x, z: pts[i + 1].y, intensity: 0.85 });
+          this.waterImpact(pts[i + 1].x, pts[i + 1].y, 0.6);
           if (this.combatFlashes) this.lightPool.spawn(pts[i + 1].x, 0.75, pts[i + 1].y, colHex, 1.7, 3.8, 0.22);
         }
         break;
@@ -3006,6 +3029,7 @@ export class DungeonRenderer {
       attacker = undefined;
       ux = 0; uz = 0;
     }
+    if (outcome !== 'miss' && outcome !== 'dodge') this.waterImpact(ev.x, ev.y, outcome === 'crit' ? 0.8 : outcome === 'block' ? 0.35 : 0.5, ux, uz);
     const heroSideDef = this.isHeroId(ev.defenderId);
     const localAtk = ev.attackerId === 'hero' || ev.attackerId === this.engine.state.hero.id;
     const atkEnchant = localAtk ? this.engine.state.hero.equipment.weapon?.enchant : this.allyWeapons.get(ev.attackerId)?.enchant;
@@ -3150,6 +3174,7 @@ export class DungeonRenderer {
   /** A death that matches the body: fall away from the killing blow, slump, crumble or fade. */
   private showDeath(ev: Extract<SimEvent, { type: 'death' }>): void {
     if (!visibleEffectTile(this.engine.getFloor(), ev.x, ev.y)) return;
+    this.waterImpact(ev.x, ev.y, ev.isBoss ? 1.4 : 0.95);
     if (ev.isHero) {
       if (this.combatParticles) emitEffect(this.pool, 'heroDeath', { x: ev.x, z: ev.y, intensity: this.combatParticleIntensity });
       this.triggerImpact(0.75, 0.075);
@@ -3272,7 +3297,10 @@ export class DungeonRenderer {
   /** One end of a teleport, kept inside its own tile. */
   private jumpFx(x: number, y: number, arrive: boolean): void {
     if (!visibleEffectTile(this.engine.getFloor(), x, y)) return;
-    if (arrive) this.ripple(x, y, 0.42, 0.05);
+    if (arrive) {
+      if (this.onWater(x, y)) this.waterImpact(x, y, 0.8);
+      else this.ripple(x, y, 0.42, 0.05);
+    }
     emitEffect(this.pool, 'arcane', { x, z: y, intensity: arrive ? 0.9 : 0.45, scale: arrive ? 0.7 : 0.45 });
   }
 
@@ -3301,6 +3329,8 @@ export class DungeonRenderer {
   }
 
   private spawnFloorSplat(x: number, z: number, colorHex: number): void {
+    // blood on water does not lie there as a disc: it is carried off by the splash
+    if (this.onWater(x, z)) return;
     if (this.floorSplats.length >= 24) {
       const oldest = this.floorSplats.shift();
       if (oldest) {
@@ -3492,6 +3522,8 @@ export class DungeonRenderer {
     this.wallCoords = [];
     this.floorCoords = [];
     this.waterCoords = [];
+    this.wadingPropCoords = [];
+    this.inPool = new Uint8Array(floor.tiles.length);
     this.waterDepthSeen = new Float32Array(0);
     this.waterTileMemory = new Uint8Array(floor.tiles.length);
     this.visualTopology = new Uint8Array(floor.tiles.length);
@@ -3523,6 +3555,7 @@ export class DungeonRenderer {
           this.wallCoords.push({ x, y, idx, h: 1.12 * (0.965 + ((wh >>> 3) % 9) * 0.009), tint: 0.9 + ((wh >>> 7) % 8) * 0.018, crumb: false, cw: 1.05, cd: 1.05, cox: 0, coz: 0 });
         }
         if (mask & 2) this.waterCoords.push({ x, y, idx });
+        else if (standsInWater((tx, ty) => floor.tiles[ty * floor.width + tx]?.type ?? -1, x, y)) this.wadingPropCoords.push({ x, y, idx });
         if (mask & 4) this.lavaCoords.push({ x, y, idx });
         if (mask & 8) this.floorCoords.push({ x, y, idx });
       }
@@ -3758,6 +3791,7 @@ export class DungeonRenderer {
       });
       if (surf.floorVeins && this.textures.veins && v % 3 === 0) this.veinMats.push(floorMat);
       applyTileLightmap(floorMat, this.tileLightUniforms, this.wallOcclusionUniforms);
+      if (this.waterCoords.length > 0) applyWetStone(floorMat, this.waterUniforms);
       const inst = new CompactInstancedMesh(beveledFloorGeo, floorMat, bucket.length);
       inst.receiveShadow = true;
       inst.userData.variantIdx = v;
@@ -3769,14 +3803,42 @@ export class DungeonRenderer {
     this.waterDepthSeen = new Float32Array(this.waterCoords.length);
     const rememberedDepths = new Map(remembered?.depths ?? []);
     for (let i = 0; i < this.waterCoords.length; i++) this.waterDepthSeen[i] = rememberedDepths.get(this.waterCoords[i].idx) ?? 0;
+    this.waterField?.texture.dispose();
+    this.waterField = null;
+    this.waterUniforms.uWaterField.value = null;
+    this.waterRings.clear();
+    this.bankCoords = [];
+    this.bankInst = null;
+    this.waterInst = null;
     if (this.waterCoords.length > 0) {
-      const waterGeo = new THREE.BoxGeometry(1, 0.08, 1);
-      const waterMat = createWaterMaterial(this.textures.water, this.textures.waterNormal, this.tileLightUniforms, this.waterTime, this.wallOcclusionUniforms, this.waterReflection, this.textures.floorVariants[1] ?? null, this.waterDetail);
-      this.waterInst = new CompactInstancedMesh(waterGeo, waterMat, this.waterCoords.length);
+      this.waterField = createWaterField(floor.width, floor.height);
+      this.waterUniforms.uWaterField.value = this.waterField.texture;
+      this.waterUniforms.uWaterSize.value.set(floor.width, floor.height);
+      this.waterUniforms.uWaterNormal.value = this.textures.waterNormal;
+      this.waterUniforms.uWaterBed.value = this.textures.floorVariants[1] ?? null;
+      const waterGeo = new THREE.PlaneGeometry(1, 1, 3, 3);
+      waterGeo.rotateX(-Math.PI / 2);
+      this.waterInst = new CompactInstancedMesh(waterGeo, createWaterMaterial(this.waterUniforms, this.tileLightUniforms, this.wallOcclusionUniforms), this.waterCoords.length + this.wadingPropCoords.length);
       this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);
-    } else {
-      this.waterInst = null;
+      for (const { x, y, idx } of [...this.waterCoords, ...this.wadingPropCoords]) {
+        for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= floor.width || ny >= floor.height) continue;
+          this.tmpObj.position.set(x + dx * 0.5, 0, y + dy * 0.5);
+          this.tmpObj.rotation.set(0, Math.atan2(-dx, -dy), 0);
+          this.tmpObj.scale.set(1, 1, 1);
+          this.tmpObj.updateMatrix();
+          this.bankCoords.push({ idx, neighbour: ny * floor.width + nx, m: this.tmpObj.matrix.clone() });
+        }
+      }
+      this.tmpObj.rotation.set(0, 0, 0);
+      this.bankInst = new THREE.InstancedMesh(createBankGeometry(), createBankMaterial(this.waterUniforms.uWaterBed.value, this.tileLightUniforms), this.bankCoords.length);
+      this.bankInst.name = 'water:banks';
+      this.bankInst.count = 0;
+      this.bankInst.frustumCulled = false; // the shown set moves as the player explores
+      this.bankInst.receiveShadow = true;
+      this.worldGroup.add(this.bankInst);
     }
 
     // Molten lava: one world-space magma shader over every lava tile (render/volcanic.ts); the bank mask holds only
@@ -3804,7 +3866,6 @@ export class DungeonRenderer {
     // Shorelines: a 4-neighbour mask picks the edges of each liquid tile that meet dry ground (#2584 item 9)
     this.shoreCoords = [];
     this.shoreInst = null;
-    this.wetInst = null;
     const shoreMats: THREE.Matrix4[] = [];
     const rememberedShores = new Map((remembered?.shores ?? []).map(([idx, neighbour, lava]) => [`${idx}:${neighbour}`, lava]));
     const shoreSources = new Set<number>();
@@ -3826,13 +3887,8 @@ export class DungeonRenderer {
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         shoreMats.push(this.tmpObj.matrix.clone());
-        // the wet band lies on the dry tile, opaque at the waterline and drying outward (rotated to face away)
-        this.tmpObj.position.set(x + d[0] * 0.64, 0.003, y + d[1] * 0.64);
-        this.tmpObj.rotation.set(0, Math.atan2(d[0], d[1]) + Math.PI, 0);
-        this.tmpObj.updateMatrix();
-        const wm = this.tmpObj.matrix.clone();
         const neighbour = ny * floor.width + nx, key = `${idx}:${neighbour}`;
-        this.shoreCoords.push({ idx, neighbour, lava: rememberedShores.get(key) ?? isLava, m: shoreMats[shoreMats.length - 1], wm, remembered: rememberedShores.has(key) });
+        this.shoreCoords.push({ idx, neighbour, lava: rememberedShores.get(key) ?? isLava, m: shoreMats[shoreMats.length - 1], remembered: rememberedShores.has(key) });
       }
     }
     this.tmpObj.rotation.set(0, 0, 0);
@@ -3845,7 +3901,7 @@ export class DungeonRenderer {
       const geo = new THREE.PlaneGeometry(1.2, 0.26);
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: this.shoreTex, transparent: true, depthWrite: false });
-      lappingFoam(mat, this.waterTime);
+      lappingFoam(mat, this.waterUniforms.uWaterTime);
       this.shoreInst = new THREE.InstancedMesh(geo, mat, shoreMats.length);
       // colours exist before the first draw, so the shader is built with per-instance colour
       const black = new THREE.Color(0, 0, 0);
@@ -3855,17 +3911,6 @@ export class DungeonRenderer {
       this.shoreInst.frustumCulled = false;
       this.shoreInst.renderOrder = 2;
       this.worldGroup.add(this.shoreInst);
-
-      // wet stone: a soft dark band on the dry side, so the water seems to have splashed and soaked the edge
-      if (!this.wetTex) this.wetTex = alphaFieldTexture(wetStoneAlpha(16, 32), 16, 32, true);
-      const wetGeo = new THREE.PlaneGeometry(1.08, 0.28);
-      wetGeo.rotateX(-Math.PI / 2);
-      const wetMat = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: this.wetTex, transparent: true, opacity: 0.42, depthWrite: false });
-      this.wetInst = new THREE.InstancedMesh(wetGeo, wetMat, shoreMats.length);
-      this.wetInst.count = 0;
-      this.wetInst.frustumCulled = false;
-      this.wetInst.renderOrder = 1;
-      this.worldGroup.add(this.wetInst);
     }
 
     // Wall torches with sculpted forged-iron sconce & two-layer warm amber flame (hidden until explored!)
@@ -4073,6 +4118,11 @@ export class DungeonRenderer {
     this.themeGlows = themed.glows;
     this.themeEmitters = themed.emitters.map((e, i) => ({ ...e, next: (i * 0.37) % 2 }));
     for (const rp of this.ripples) rp.mesh.visible = false;
+    if (this.waterField) {
+      const wading = new Set(this.wadingPropCoords.map((c) => c.idx));
+      const wet = new Set(this.waterCoords.map((c) => c.idx));
+      this.waterPresets = assignWaterPresets(floor, (i) => wet.has(i) || wading.has(i), this.roomThemes);
+    }
 
     // Localized floor-hugging atmospheric mist over damp water, cistern alcoves & dim room corners
     this.mistPatches = [];
@@ -4140,7 +4190,8 @@ export class DungeonRenderer {
         map: this.mistTex ?? undefined,
         color: mistColorByRegion[floor.region] ?? 0x99c4dc,
         transparent: true,
-        opacity: floor.region === 'sewers' ? 0.18 : 0.14,
+        // thin over open water: thicker, it hid the surface it is meant to rise from
+        opacity: this.waterCoords.length ? 0.08 : 0.14,
         depthWrite: false,
         fog: true,
       });
@@ -4167,6 +4218,7 @@ export class DungeonRenderer {
       else if (o.layers.isEnabled(SOAK_HIDDEN_LAYER)) o.layers.set(0);
     };
     hide(this.waterInst, soakHide.water);
+    hide(this.bankInst, soakHide.water);
     hide(this.mistInst, soakHide.water);
     for (const r of this.ripples) hide(r.mesh, soakHide.water);
     hide(this.lavaInst, soakHide.lava);
@@ -4258,6 +4310,8 @@ export class DungeonRenderer {
     const type = floor.tiles[tz * floor.width + tx].type;
     // up onto a ledge over the outer edge of its tile, so a step reads as a climb and not a jump
     if (type === TileType.Ledge) return LEDGE_TOP * Math.min(1, (0.5 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 0.15);
+    // down into a pool and up its bank, over the outer edge of the tile
+    if (type === TileType.Water) return (WATER_LEVEL + 0.02) * Math.min(1, (0.5 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 0.18);
     if (type !== TileType.StairsDown) return 0;
     return stairsDownTreadY(z - tz);
   }
@@ -4405,6 +4459,7 @@ export class DungeonRenderer {
       for (const dying of this.dyingActors) { this.actorsGroup.remove(dying.root); disposeObject(dying.root); }
       this.dyingActors.length = 0;
       for (const ripple of this.ripples) ripple.mesh.visible = false;
+      this.waterRings.clear();
     }
     if (this.visualViewerId !== hero.id) {
       this.visualViewerId = hero.id;
@@ -4651,6 +4706,10 @@ export class DungeonRenderer {
       if (this.wallNicheInst.instanceColor) this.wallNicheInst.instanceColor.needsUpdate = true;
     }
 
+    if (this.wadingPropCoords.length) {
+      const knownType = (tx: number, ty: number) => (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height ? -1 : (this.visualTileTypes[ty * floor.width + tx] || 0) - 1);
+      for (const c of this.wadingPropCoords) this.inPool[c.idx] = standsInWater(knownType, c.x, c.y) ? 1 : 0;
+    }
     if (this.tileLight) clearTileLightmap(this.tileLight);
     if (this.waterCoords.length) observeWaterTiles(floor, this.waterTileMemory);
     for (const inst of this.floorInsts) {
@@ -4661,7 +4720,7 @@ export class DungeonRenderer {
         const seenType = (this.visualTileTypes[idx] || 0) - 1;
         // down stairs are cut into the floor (#2770): their own landing replaces the slab
         // and a bridge hangs over the drop, not on a slab of its own
-        if (!cell.explored || terrainSurface(seenType) !== 8 || seenType === TileType.CollapsingBridge || seenType === TileType.StairsDown || cell.type === TileType.StairsDown) {
+        if (!cell.explored || this.inPool[idx] || terrainSurface(seenType) !== 8 || seenType === TileType.CollapsingBridge || seenType === TileType.StairsDown || cell.type === TileType.StairsDown) {
           this.tmpObj.position.set(x, -10, y);
           this.tmpObj.rotation.set(0, 0, 0);
           this.tmpObj.scale.set(0.001, 0.001, 0.001);
@@ -4715,7 +4774,7 @@ export class DungeonRenderer {
           this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
           continue;
         }
-        this.tmpObj.position.set(x, -0.06, y);
+        this.tmpObj.position.set(x, WATER_LEVEL, y);
         this.tmpObj.scale.set(1, 1, 1);
         this.tmpObj.updateMatrix();
         this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
@@ -4723,10 +4782,47 @@ export class DungeonRenderer {
         this.albedo.setHex(0xb4c5c4);
         this.writeLight(idx, i, this.waterInst, this.waterDepthSeen[i]);
       }
+      // water closing round the foot of a statue or pillar seen to stand in the pool
+      for (let k = 0; k < this.wadingPropCoords.length; k++) {
+        const { x, y, idx } = this.wadingPropCoords[k];
+        const i = this.waterCoords.length + k;
+        if (!this.inPool[idx]) {
+          this.waterInst.setMatrixAt(i, this.hiddenMatrix);
+          continue;
+        }
+        this.tmpObj.position.set(x, WATER_LEVEL, y);
+        this.tmpObj.scale.set(1, 1, 1);
+        this.tmpObj.updateMatrix();
+        this.waterInst.setMatrixAt(i, this.tmpObj.matrix);
+        this.tmpColor.setHex(this.seenLook(floor.tiles[idx].visible) ? 0xb4c5c4 : 0x4a595b);
+        this.albedo.setHex(0xb4c5c4);
+        this.writeLight(idx, i, this.waterInst, 0.5);
+      }
       this.waterInst.instanceMatrix.needsUpdate = true;
       if (this.waterInst.instanceColor) this.waterInst.instanceColor.needsUpdate = true;
     }
     if (this.tileLight) finishTileLightmap(this.tileLight);
+    if (this.waterField) {
+      // only what this viewer has seen shapes a bank; an unknown neighbour is left open
+      const kindOf = (i: number): Shore => {
+        const type = (this.visualTileTypes[i] || 0) - 1;
+        if (type < 0) return Shore.Unknown;
+        if (type === TileType.Water || this.inPool[i]) return Shore.Water;
+        if (type === TileType.Wall || type === TileType.DoorSecret) return Shore.Wall;
+        return isOpaqueProp(type) || type === TileType.Statue || type === TileType.Crystal ? Shore.Solid : Shore.Ground;
+      };
+      if (updateWaterField(this.waterField, kindOf, this.waterPresets) && this.bankInst) {
+        const kinds = this.waterField.kinds;
+        let n = 0;
+        for (const b of this.bankCoords) {
+          if (kinds[b.idx] !== Shore.Water || kinds[b.neighbour] === Shore.Water || kinds[b.neighbour] === Shore.Unknown) continue;
+          this.bankInst.setMatrixAt(n++, b.m);
+        }
+        this.bankInst.count = n;
+        this.bankInst.instanceMatrix.needsUpdate = true;
+      }
+      this.waterRings.keep((x, z) => visibleEffectTile(floor, Math.round(x), Math.round(z)));
+    }
 
     if (this.lavaInst) {
       for (let i = 0; i < this.lavaCoords.length; i++) {
@@ -4752,39 +4848,22 @@ export class DungeonRenderer {
     }
 
     if (this.shoreInst) {
-      // a damp, soft bank line rather than a bright unlit rim: at 0.42 of near-white the foam read as a glowing
-      // blue outline round every pool (botwatch review 2026-12-09). 0.3 is safe now that lappingFoam breaks it up.
-      const foam = new THREE.Color(0x8fa8a2);
+      // every known bank is remembered here (it is saved with the run); only lava draws its charred strip from it
       const char = new THREE.Color(0x1c1210);
       let active = 0;
       for (const sc of this.shoreCoords) {
         const cell = floor.tiles[sc.idx], neighbour = floor.tiles[sc.neighbour];
         sc.remembered = rememberedShoreline(cell, neighbour, sc.remembered);
         if (cell?.visible && neighbour?.visible) sc.lava = cell.type === TileType.Lava;
-        if (!sc.remembered) continue;
+        if (!sc.remembered || !sc.lava) continue;
         this.shoreInst.setMatrixAt(active, sc.m);
-        this.tmpColor.copy(sc.lava ? char : foam).multiplyScalar(cell.visible ? (sc.lava ? 1 : 0.3) : sc.lava ? 0.8 : 0.04);
+        this.tmpColor.copy(char).multiplyScalar(cell.visible ? 1 : 0.8);
         this.shoreInst.setColorAt(active, this.tmpColor);
         active++;
       }
       this.shoreInst.count = active;
       if (this.shoreInst.instanceColor) this.shoreInst.instanceColor.needsUpdate = true;
       this.shoreInst.instanceMatrix.needsUpdate = true;
-      if (this.wetInst) {
-        // wet stone only beside known water, on a dry tile we have actually seen (walls hide it anyway)
-        let wet = 0;
-        for (const sc of this.shoreCoords) {
-          if (!sc.remembered || sc.lava || !floor.tiles[sc.neighbour]?.explored) continue;
-          this.wetInst.setMatrixAt(wet++, sc.wm);
-        }
-        this.wetInst.count = wet;
-        this.wetInst.instanceMatrix.needsUpdate = true;
-        // #64: Increase wet-surface specular sheen on stone adjacent to water & during damp Cisterns drips
-        const wetMat = this.wetInst.material as THREE.MeshBasicMaterial;
-        const dripActive = this.recentDripTiles.size > 0;
-        const sheenBoost = (this.builtRegion === 'sewers' ? 0.08 : 0) + (dripActive ? 0.06 : 0);
-        wetMat.opacity = this.waterReflection.value > 0 ? 0.42 + sheenBoost : 0.36;
-      }
     }
 
     for (const d of this.decorInsts) {
@@ -5086,6 +5165,8 @@ export class DungeonRenderer {
         }
         this.propOriginIdx = idx;
         const at = `${x},${y}`;
+        const inPool = this.inPool[idx] === 1;
+        const sunk = (obj: THREE.Object3D) => { if (inPool) obj.position.y = WATER_LEVEL - 0.05; return obj; };
 
         // TODO #20: a cinder footprint fades over its turns
         if (cell.trail && cell.type === TileType.Floor) {
@@ -5189,7 +5270,7 @@ export class DungeonRenderer {
           this.placeProp(`crate:${at}`, `c:${crateMimic}`, () => atTile(createCrateMesh(idx, crateMimic), x, y));
         } else if (cell.type === TileType.Pillar) {
           // TODO #4: a stone column
-          this.placeProp(`pillar:${at}`, 'pl', () => atTile(createPillarMesh(idx, stoneMats()), x, y));
+          this.placeProp(`pillar:${at}`, inPool ? 'pl~' : 'pl', () => sunk(atTile(createPillarMesh(idx, stoneMats()), x, y)));
         } else if (cell.type === TileType.Brazier) {
           // TODO #4: an iron brazier with a glowing bowl of coals; the tongues lick like any other fire
           this.placeProp(`brazier:${at}`, 'br', () => {
@@ -5216,7 +5297,7 @@ export class DungeonRenderer {
           this.placeProp(`shroom:${at}`, 'sh', () => atTile(createPuffShroomMesh(idx), x, y));
         } else if (cell.type === TileType.Mirror) {
           // TODO #19: a polished metal mirror pillar
-          this.placeProp(`mirror:${at}`, 'mr', () => atTile(createMirrorMesh(stoneMats()), x, y));
+          this.placeProp(`mirror:${at}`, inPool ? 'mr~' : 'mr', () => sunk(atTile(createMirrorMesh(stoneMats()), x, y)));
         } else if (cell.type === TileType.Basin) {
           // TODO #3: a sunken basin
           this.placeProp(`basin:${at}`, 'p', () => atTile(createBasinMesh(idx, stoneMats()), x, y));
@@ -5239,16 +5320,16 @@ export class DungeonRenderer {
             return bars;
           });
         } else if (cell.type === TileType.Crystal) {
-          this.placeProp(`crys:${at}`, 'c', () => {
+          this.placeProp(`crys:${at}`, inPool ? 'c~' : 'c', () => {
             const crys = createCrystalMesh();
             crys.position.set(x, 0, y);
-            return crys;
+            return sunk(crys);
           });
         } else if (cell.type === TileType.Statue && !this.landmarkBody.has(y * floor.width + x)) {
-          this.placeProp(`statue:${at}`, 's', () => {
+          this.placeProp(`statue:${at}`, inPool ? 's~' : 's', () => {
             const st = createStatueMesh();
             st.position.set(x, 0, y);
-            return st;
+            return sunk(st);
           });
         } else if (cell.type === TileType.PylonInactive || cell.type === TileType.PylonActive) {
           this.placeProp(`pylon:${at}`, `${cell.type}`, () => {
@@ -5868,6 +5949,7 @@ export class DungeonRenderer {
   }
 
   private spawnShockwaveRing(x: number, y: number, colorHex: number, life = 0.45): void {
+    this.waterImpact(x, y, 0.9);
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.18, 0.34, 24),
       new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
@@ -5882,6 +5964,53 @@ export class DungeonRenderer {
   private panOf(x: number, z: number): number {
     this.tmpV3.set(x, 0.3, z).project(this.viewCam);
     return Math.max(-1, Math.min(1, this.tmpV3.x));
+  }
+
+  /** The preset of the pool under a point this viewer can see, or null off the water. */
+  private onWater(x: number, z: number): WaterPreset | null {
+    const floor = this.engine.getFloor();
+    const tx = Math.round(x), tz = Math.round(z);
+    if (tx < 0 || tz < 0 || tx >= floor.width || tz >= floor.height) return null;
+    const idx = tz * floor.width + tx, cell = floor.tiles[idx];
+    if (!cell?.visible || cell.type !== TileType.Water) return null;
+    return WATER_PRESETS[WATER_PRESET_IDS[this.waterPresets[idx]] ?? 'sewer'];
+  }
+
+  /** One footfall in water: a ring that leans the way the body moves, and droplets kicked ahead of it. */
+  private wadeFx(vis: ActorVisual, x: number, z: number, mvx: number, mvz: number, entering: boolean): void {
+    const water = this.onWater(x, z);
+    if (!water) return;
+    const hover = vis.root.userData.gait === 'hover';
+    const mat = bodyMaterial(vis.kind ?? '');
+    const mass = Math.max(0.6, Math.min(2, vis.baseScale)) * (mat === 'stone' || mat === 'metal' ? 1.4 : 1);
+    const heavy = mass >= 1.3;
+    const l = Math.hypot(mvx, mvz) || 1;
+    const side = (vis.root.userData.waterFoot = ((vis.root.userData.waterFoot as number | undefined) ?? 1) * -1);
+    // left foot, right foot
+    this.waterRings.add(x - (mvz / l) * 0.09 * side, z + (mvx / l) * 0.09 * side, (hover ? 0.12 : 0.34 * mass) * (entering ? 1.5 : 1), mvx, mvz);
+    if (hover || this.particleQuality === 'low') return;
+    emitEffect(this.pool, 'water', { x, y: WATER_LEVEL, z, dx: (mvx / l) * 0.7, dz: (mvz / l) * 0.7, color: water.splash, intensity: (entering ? 0.8 : 0.4) * mass, scale: 0.5 + 0.12 * mass });
+    if (heavy && vis !== this.heroVisual) this.splashCue(x, z, entering ? 0.7 : 0.45);
+  }
+
+  private lastSplash = { x: 0, z: 0, at: -1 };
+  /** Something struck or fell into water: a ring and a splash by its weight. Several cues for one blow count once. */
+  private waterImpact(x: number, z: number, strength: number, dirX = 0, dirZ = 0): void {
+    const water = this.onWater(x, z);
+    if (!water || this.reduceMotion) return;
+    const last = this.lastSplash;
+    if (this.elapsed - last.at < 0.12 && Math.hypot(last.x - x, last.z - z) < 0.6) return;
+    this.lastSplash = { x, z, at: this.elapsed };
+    this.waterRings.add(x, z, strength, dirX, dirZ);
+    const l = Math.hypot(dirX, dirZ) || 1;
+    if (this.combatParticles) emitEffect(this.pool, 'water', { x, y: WATER_LEVEL, z, dx: (dirX / l) * 0.5, dz: (dirZ / l) * 0.5, color: water.splash, intensity: (0.5 + strength) * this.combatParticleIntensity * (this.particleQuality === 'low' ? 0.5 : 1), scale: 0.6 + strength * 0.5 });
+    this.splashCue(x, z, Math.min(1, strength));
+  }
+
+  private splashCue(x: number, z: number, weight: number): void {
+    const h = this.heroVisual.root.position;
+    const near = 1 - Math.hypot(x - h.x, z - h.z) / 10;
+    if (near > 0) this.callbacks.onAmbientCue?.('splash', this.panOf(x, z), weight * near);
   }
 
   private ripple(x: number, z: number, max: number, y = 0.012): void {
@@ -6004,17 +6133,13 @@ export class DungeonRenderer {
       const dx = Math.round(d.x), dz = Math.round(d.z);
       const dripCell = dx >= 0 && dz >= 0 && dx < floor.width && dz < floor.height ? floor.tiles[dz * floor.width + dx] : undefined;
       if (dripCell?.visible) {
-        this.ripple(d.x, d.z, 0.22, dripCell.type === TileType.Water ? -0.012 : 0.012);
-        emitEffect(this.pool, 'water', { x: d.x, z: d.z, intensity: 0.25, scale: 0.45 });
-        if (this.builtRegion === 'sewers') {
-          this.recentDripTiles.set(dz * floor.width + dx, this.elapsed + 3.0);
-        }
+        const pool = this.onWater(d.x, d.z);
+        if (pool) this.waterRings.add(d.x, d.z, 0.2);
+        else this.ripple(d.x, d.z, 0.22);
+        emitEffect(this.pool, 'water', { x: d.x, y: pool ? WATER_LEVEL : 0, z: d.z, color: pool?.splash, intensity: 0.25, scale: 0.45 });
       }
       const dist = Math.hypot(d.x - hero.x, d.z - hero.z);
       if (dist < 9) this.callbacks.onAmbientCue?.('drip', this.panOf(d.x, d.z), 1 - dist / 9);
-    }
-    for (const [k, exp] of this.recentDripTiles) {
-      if (this.elapsed >= exp) this.recentDripTiles.delete(k);
     }
 
     if (!this.atmosphereEnabled || this.particleQuality === 'low' || this.reduceMotion) return;
@@ -6090,15 +6215,25 @@ export class DungeonRenderer {
       }
     }
 
-    // open water stirs: now and then a ring spreads on a visible pool near the hero
+    // open water stirs by its nature: drops fall from the vault into it, gas comes up through the silt
     this.rippleTimer -= dt;
     if (this.rippleTimer <= 0 && this.waterCoords.length > 0) {
-      this.rippleTimer = 0.5 + Math.random() * 0.9;
+      this.rippleTimer = 0.4 + Math.random() * 0.5;
       for (let tries = 0; tries < 6; tries++) {
         const w = this.waterCoords[Math.floor(Math.random() * this.waterCoords.length)];
         if (Math.abs(w.x - hero.x) > 7 || Math.abs(w.y - hero.z) > 7) continue;
-        if (!floor.tiles[w.idx].visible) continue;
-        this.ripple(w.x + (Math.random() - 0.5) * 0.6, w.y + (Math.random() - 0.5) * 0.6, 0.3 + Math.random() * 0.25, -0.012);
+        const x = w.x + (Math.random() - 0.5) * 0.7, z = w.y + (Math.random() - 0.5) * 0.7;
+        const water = this.onWater(x, z);
+        if (!water) continue;
+        const roll = Math.random();
+        if (roll < water.drips * 0.65) {
+          const y = 1.7 + Math.random() * 0.4, fall = Math.sqrt((2 * (y - WATER_LEVEL)) / 9);
+          this.pool.emit(x, y, z, 0, 0, 0, water.splash, 0.03, fall + 0.02, 9);
+          this.pendingDrips.push({ x, z, at: this.elapsed + fall });
+        } else if (roll > 1 - water.bubbles * 0.65) {
+          for (let b = 0; b < 2; b++) this.waterRings.add(x + (Math.random() - 0.5) * 0.12, z + (Math.random() - 0.5) * 0.12, 0.07 + Math.random() * 0.06);
+          if (Math.random() < 0.25) this.callbacks.onAmbientCue?.('bubble', this.panOf(x, z), 0.6 * Math.max(0, 1 - Math.hypot(x - hero.x, z - hero.z) / 9));
+        }
         break;
       }
     }
@@ -6570,7 +6705,6 @@ export class DungeonRenderer {
   public contextLost = false;
   private contextLostTimer = 0;
   private recoveryBanner = new ContextRecoveryBanner();
-  private recentDripTiles = new Map<number, number>();
   private moteSpawnAccum = 0;
   private onContextLost = (e: Event): void => {
     e.preventDefault();
@@ -6625,6 +6759,8 @@ export class DungeonRenderer {
     if (this.lavaMask) this.lavaMask.texture.needsUpdate = true;
     if (this.wallOcclusion) this.wallOcclusion.texture.needsUpdate = true;
     if (this.shoreTex) this.shoreTex.needsUpdate = true;
+    if (this.waterField) this.waterField.texture.needsUpdate = true;
+    this.textures.waterNormal.needsUpdate = true;
     if (this.mistTex) this.mistTex.needsUpdate = true;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -7008,15 +7144,17 @@ export class DungeonRenderer {
       const wx = Math.round(pos.curX), wz = Math.round(pos.curZ);
       const waterCell = wx >= 0 && wz >= 0 && wx < waterFloor.width && wz < waterFloor.height
         ? waterFloor.tiles[wz * waterFloor.width + wx] : undefined;
-      if (!this.reduceMotion && vis.root.visible && waterCell?.visible && waterCell.type === TileType.Water && moved > 0) {
-        const stride = ((vis.root.userData.waterStride as number | undefined) ?? 0) + moved;
-        if (stride >= 0.65) {
-          vis.root.userData.waterStride = stride % 0.65;
-          this.ripple(pos.curX, pos.curZ, 0.24, -0.012);
-          if (this.particleQuality !== 'low') emitEffect(this.pool, 'water', { x: pos.curX, z: pos.curZ, intensity: 0.35, scale: 0.55 });
+      const wading = waterCell?.type === TileType.Water;
+      if (!this.reduceMotion && vis.root.visible && waterCell?.visible && wading && moved > 0) {
+        const before = vis.root.userData.waterStride as number | undefined;
+        const stride = (before ?? 0) + moved;
+        // the first step in breaks the surface; after that one ring to a footfall
+        if (before === undefined || stride >= 0.5) {
+          vis.root.userData.waterStride = before === undefined ? 0 : stride % 0.5;
+          this.wadeFx(vis, pos.curX, pos.curZ, mvx, mvz, before === undefined);
         } else vis.root.userData.waterStride = stride;
-      } else if (!waterCell?.visible || waterCell.type !== TileType.Water || !vis.root.visible) {
-        vis.root.userData.waterStride = 0;
+      } else if (!waterCell?.visible || !wading || !vis.root.visible) {
+        vis.root.userData.waterStride = undefined;
       }
       const gait = this.reduceMotion ? Math.min(1, gaitAmount(pos.vel, this.animSpeed)) * 0.5 : gaitAmount(pos.vel, this.animSpeed);
       if (vis.breath === undefined) {
@@ -7125,7 +7263,11 @@ export class DungeonRenderer {
       const ax = pos.curX + lx, az = pos.curZ + lz;
       vis.root.position.set(ax, this.groundYAt(ax, az), az);
       if (vis.wardenAura) positionWardenAura(vis.root, vis.wardenAura, pos.targetX, pos.targetZ);
-      vis.body.position.y = bob + atkLift;
+      // legs go under the surface; rings and markers on the root stay above it, and hovering things never touch it
+      const sinkTo = wading && !hover ? -WADE_DEPTH : 0;
+      const sink = (vis.root.userData.wade as number | undefined) ?? sinkTo;
+      vis.root.userData.wade = sink + (sinkTo - sink) * Math.min(1, dt * 12);
+      vis.body.position.y = bob + atkLift + (vis.root.userData.wade as number);
 
       // Monsters without jointed legs waddle in time with their stride; hovering ones just bob
       if (!vis.leftLeg && vis.root.userData.gait === 'waddle') {
@@ -7134,7 +7276,7 @@ export class DungeonRenderer {
 
       // Articulated legs: one swing per tile walked, settling to stand as the actor brakes
       if (vis.leftLeg && vis.rightLeg) {
-        const legs = walkingLegPose(stride, gait, waterCell?.type === TileType.Water, this.reduceMotion);
+        const legs = walkingLegPose(stride, gait, wading, this.reduceMotion);
         vis.leftLeg.rotation.x = pose ? pose.stance : legs.left;
         vis.rightLeg.rotation.x = pose ? -pose.stance : legs.right;
       }
@@ -7525,7 +7667,9 @@ export class DungeonRenderer {
     if (this.seamPulse) this.seamPulse.value = this.reduceMotion ? 1 : 1 + Math.sin(this.elapsed * 1.6) * 0.22;
 
     // Smoothly scroll water & lava UVs
-    this.waterTime.value = this.reduceMotion ? 0 : this.elapsed;
+    this.waterUniforms.uWaterTime.value = this.reduceMotion ? 0 : this.elapsed;
+    this.waterUniforms.uWaterSwell.value = this.reduceMotion ? 0 : 1;
+    this.waterRings.step(dt);
     this.textures.lava.offset.set(this.elapsed * 0.05, -this.elapsed * 0.04);
     // magma currents creep (frozen under reduced motion); fissure cores breathe slowly, never flash
     this.lavaUniforms.uLavaTime.value = this.reduceMotion ? 0 : this.elapsed;
@@ -7858,6 +8002,8 @@ export class DungeonRenderer {
         // must not produce an impact burst on a miss.
         dropGlow();
         this.projectiles.splice(i, 1);
+        // whatever it was meant for, it went into the water there
+        this.waterImpact(p.to.x, p.to.z, p.style === 'arrow' || p.style === 'bolt' ? 0.45 : 0.8, p.to.x - p.from.x, p.to.z - p.from.z);
       } else {
         positionProjectile(p.mesh, p.from, p.to, p.t, p.style);
         animateProjectile(p.mesh, p.style, this.elapsed, this.reduceMotion || !this.combatFlashes);
@@ -8220,6 +8366,7 @@ export class DungeonRenderer {
     this.lavaMask?.texture.dispose();
     this.wallOcclusion?.texture.dispose();
     this.shoreTex?.dispose();
+    this.waterField?.texture.dispose();
     this.bloomPass.dispose();
     this.outputPass.dispose();
     this.composer.dispose();

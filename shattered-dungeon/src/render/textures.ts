@@ -38,7 +38,6 @@ export interface SewerTextureSet {
   floorRoughness: THREE.CanvasTexture;
   floorNormalVariants: THREE.CanvasTexture[];
   floorRoughnessVariants: THREE.CanvasTexture[];
-  water: THREE.CanvasTexture;
   waterNormal: THREE.CanvasTexture;
   lava: THREE.CanvasTexture;
   doorWood: THREE.CanvasTexture;
@@ -174,20 +173,37 @@ function deriveNormalAndRoughness(
   return { normal, roughness };
 }
 
-/** Seamless tangent-space ripples, kept separate from the low-contrast water albedo. */
+/**
+ * Seamless tangent-space ripples: many small wave trains with whole-number frequencies (so the tile repeats without a
+ * seam), headings all round the compass and falling amplitudes. A single dominant train read as rows of worms.
+ */
 function createWaterNormalTexture(): THREE.CanvasTexture {
-  const size = 64;
+  const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const image = ctx.createImageData(size, size);
-  const height = (x: number, y: number) => {
-    const u = x * Math.PI * 2 / size, v = y * Math.PI * 2 / size;
-    return Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2);
-  };
+  let seed = 90173;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const trains = Array.from({ length: 18 }, (_, i) => {
+    const heading = i * 2.399963 + rnd() * 0.5, freq = 2 + i * 0.55 + rnd();
+    const fx = Math.round(Math.cos(heading) * freq), fy = Math.round(Math.sin(heading) * freq);
+    return { fx: fx || (fy ? 0 : 1), fy, phase: rnd() * Math.PI * 2, amp: 1.5 / (2 + i * 0.55) };
+  });
+  const field = new Float32Array(size * size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const nx = (height(x - 1, y) - height(x + 1, y)) * 0.38;
-    const ny = (height(x, y - 1) - height(x, y + 1)) * 0.38;
+    let h = 0;
+    for (const w of trains) {
+      // sharpened crests, long troughs
+      const s = Math.sin(((x * w.fx + y * w.fy) / size) * Math.PI * 2 + w.phase);
+      h += w.amp * (s + 0.25 * s * s);
+    }
+    field[y * size + x] = h;
+  }
+  const height = (x: number, y: number) => field[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const nx = (height(x - 1, y) - height(x + 1, y)) * 1.5;
+    const ny = (height(x, y - 1) - height(x, y + 1)) * 1.5;
     const len = Math.hypot(nx, ny, 1);
     const i = (y * size + x) * 4;
     image.data[i] = Math.round((nx / len * 0.5 + 0.5) * 255);
@@ -657,25 +673,6 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     { srgb: false }
   );
 
-  // Low-contrast periodic wave field: smooth enough to read as water rather than painted neon marks.
-  const water = makePixelTexture(
-    64,
-    (ctx) => {
-      ctx.fillStyle = meta.isLava ? '#315856' : meta.liquidBase;
-      ctx.fillRect(0, 0, 64, 64);
-      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-        const u = x * Math.PI / 32, v = y * Math.PI / 32;
-        const wave = (Math.sin(v * 4 + Math.sin(u * 2 + v) * 0.8) + 0.35 * Math.sin(u * 3 - v * 2)) / 1.35;
-        const alpha = Math.abs(wave) * 0.085;
-        ctx.fillStyle = wave >= 0 ? `rgba(205,220,216,${alpha})` : `rgba(6,18,22,${alpha})`;
-        ctx.fillRect(x, y, 1, 1);
-      }
-    },
-    { repeat: true }
-  );
-  water.magFilter = THREE.LinearFilter;
-  water.minFilter = THREE.LinearMipmapLinearFilter;
-
   const waterNormal = createWaterNormalTexture();
 
   // Seamless scrolling 32x32 Molten Lava
@@ -767,7 +764,6 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     floorRoughness: floorMaps[0].roughness,
     floorNormalVariants: floorMaps.map((maps) => maps.normal),
     floorRoughnessVariants: floorMaps.map((maps) => maps.roughness),
-    water,
     waterNormal,
     lava,
     doorWood,
@@ -789,7 +785,6 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
         maps.normal.dispose();
         maps.roughness.dispose();
       }
-      water.dispose();
       waterNormal.dispose();
       lava.dispose();
       doorWood.dispose();

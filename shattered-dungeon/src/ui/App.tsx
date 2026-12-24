@@ -1533,7 +1533,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onTileClick: (tx, ty) => {
           handleTileClickRef.current(tx, ty);
         },
-        onAmbientCue: (_kind, pan, vol) => audioRef.current?.playDripAt(pan, vol),
+        onAmbientCue: (kind, pan, vol) => {
+          const audio = audioRef.current;
+          if (kind === 'splash') audio?.playSplashAt(pan, vol);
+          else if (kind === 'bubble') audio?.playBubbleAt(pan, vol);
+          else audio?.playDripAt(pan, vol);
+        },
         onAmbientField: (f) => audioRef.current?.setSurroundings(f),
         onFloatersUpdate: setFloaters,
         onContextLost: () => {

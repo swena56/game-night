@@ -717,9 +717,8 @@ export class DungeonAudio {
         : this.panOut(ctx, pan);
 
     if (surface === 'water') {
-      // Splashy water: broad lowpass sweep + secondary droplet splash
-      this.noiseBurst(ctx, { type: 'lowpass', freq: 1450, sweepTo: 480, gain: 0.095 * sv, dur: 0.22, attack: 0.01, out });
-      this.noiseBurst(ctx, { type: 'bandpass', freq: 2100, sweepTo: 900, q: 1.8, gain: 0.04 * sv, dur: 0.11, attack: 0.01, at: now + 0.04, out });
+      this.waterStep(ctx, now, sv, armorWeight === 'heavy' ? 1 : armorWeight === 'light' ? 0 : 0.5, out);
+      return;
     } else if (surface === 'grass') {
       this.noiseBurst(ctx, { type: 'highpass', freq: 3200, gain: 0.05 * sv, dur: 0.14, attack: 0.02, out });
     } else if (surface === 'metal') {
@@ -753,11 +752,7 @@ export class DungeonAudio {
     const bodySurface = surface === 'metal' || surface === 'marble' ? 'stone' : surface;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    if (bodySurface === 'water') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(280, now);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.07);
-    } else if (bodySurface === 'grass') {
+    if (bodySurface === 'grass') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(190, now);
       osc.frequency.exponentialRampToValueAtTime(90, now + 0.06);
@@ -780,6 +775,84 @@ export class DungeonAudio {
     osc.connect(gain).connect(out);
     osc.start(now);
     osc.stop(now + 0.095);
+  }
+
+  private lastWaterStep = -1;
+  private lastSplashAt = -1;
+
+  /**
+   * One wading step, drawn from four gaits (a plunge, a slosh, a drag, a light patter) and never the same one twice
+   * running, each with its own pitch and length. At most three short voices.
+   */
+  private waterStep(ctx: AudioContext, now: number, sv: number, weight: number, out: AudioNode): void {
+    let kind = Math.floor(Math.random() * 4);
+    if (kind === this.lastWaterStep) kind = (kind + 1) % 4;
+    this.lastWaterStep = kind;
+    const pitch = (1.12 - weight * 0.24) * (0.9 + Math.random() * 0.2);
+    const n = (type: BiquadFilterType, freq: number, sweepTo: number, gain: number, dur: number, attack: number, at = 0, q = 1) =>
+      this.noiseBurst(ctx, { type, freq: freq * pitch, sweepTo: sweepTo * pitch, q, gain: gain * sv, dur: dur * (0.9 + Math.random() * 0.25), attack, at: now + at, out });
+    switch (kind) {
+      case 0:
+        n('lowpass', 1300, 380, 0.1, 0.2, 0.008);
+        n('bandpass', 2300, 1000, 0.032, 0.1, 0.01, 0.06, 1.8);
+        break;
+      case 1:
+        n('lowpass', 780, 1250, 0.075, 0.26, 0.07);
+        n('bandpass', 1700, 800, 0.03, 0.13, 0.02, 0.13, 1.6);
+        break;
+      case 2:
+        n('bandpass', 620, 980, 0.085, 0.3, 0.1, 0, 0.9);
+        break;
+      default:
+        n('lowpass', 1700, 620, 0.07, 0.13, 0.006);
+        n('bandpass', 2700, 1500, 0.022, 0.07, 0.006, 0.05 + Math.random() * 0.05, 2.4);
+    }
+    // the hollow note under the splash: sometimes full, sometimes barely there
+    this.bloop(ctx, now + 0.01, (210 + Math.random() * 130) * pitch, 1.7, (0.012 + Math.random() * 0.04) * sv, 0.08, out);
+  }
+
+  /** An air pocket closing under water: a short sine gliding up. */
+  private bloop(ctx: AudioContext, at: number, hz: number, rise: number, gain: number, dur: number, out: AudioNode): void {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(hz, at);
+    osc.frequency.exponentialRampToValueAtTime(hz * rise, at + dur);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(gain, at + dur * 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(g).connect(out);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
+  }
+
+  /** Something hits the water: `weight` 0..1 from an arrow to a falling body. Bursts of cues collapse into one splash. */
+  public playSplashAt(pan: number, weight: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.settings.muted || this.settings.sfxVolume <= 0) return;
+    const now = ctx.currentTime;
+    if (now - this.lastSplashAt < 0.11) return;
+    this.lastSplashAt = now;
+    const w = Math.max(0, Math.min(1, weight));
+    if (w < 0.04) return;
+    const sv = this.settings.sfxVolume;
+    const pitch = (1.25 - w * 0.5) * (0.88 + Math.random() * 0.24);
+    const out = this.echoSend(ctx, pan);
+    this.noiseBurst(ctx, { type: 'lowpass', freq: 1900 * pitch, sweepTo: 340 * pitch, gain: (0.04 + 0.1 * w) * sv, dur: 0.16 + w * 0.26, attack: 0.006, out });
+    // the spray coming back down
+    if (w > 0.35) this.noiseBurst(ctx, { type: 'bandpass', freq: 2600 * pitch, sweepTo: 1500 * pitch, q: 1.3, gain: 0.028 * w * sv, dur: 0.22, attack: 0.05, at: now + 0.12 + Math.random() * 0.06, out });
+    this.bloop(ctx, now + 0.02, (260 - 130 * w) * pitch, 1.6, 0.06 * w * sv, 0.12, out);
+  }
+
+  /** Marsh gas breaking the surface: two or three soft bubbles. */
+  public playBubbleAt(pan: number, level: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.settings.muted) return;
+    const v = this.settings.ambienceVolume * level;
+    if (v <= 0.005) return;
+    const out = this.panOut(ctx, pan);
+    const n = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < n; i++) this.bloop(ctx, ctx.currentTime + i * (0.07 + Math.random() * 0.06), 150 + Math.random() * 160, 1.9, 0.035 * v, 0.07 + Math.random() * 0.04, out);
   }
 
   /** Legacy single-oscillator hit for A/B comparison in the developer audio laboratory. */
@@ -2196,9 +2269,10 @@ export class DungeonAudio {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    const base = 900 + Math.random() * 700;
+    // from a fat drop in deep water to a tick on wet stone
+    const base = 520 + Math.pow(Math.random(), 1.4) * 1150;
     osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * (1.5 + Math.random() * 0.4), now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(base * (1.35 + Math.random() * 0.6), now + 0.045 + Math.random() * 0.035);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(0.07 * v, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
@@ -2365,7 +2439,9 @@ export class DungeonAudio {
         break;
       case 'water':
         // water lapping in a channel, or a slow trickle
-        for (let i = 0; i < 3; i++) this.noiseBurst(ctx, { type: 'lowpass', freq: 700 + Math.random() * 300, gain: 0.025 * v, dur: 0.5, attack: 0.18, pan, at: now + i * 0.42 });
+        for (let i = 0, at = now; i < 2 + Math.floor(Math.random() * 3); i++, at += 0.32 + Math.random() * 0.3) {
+          this.noiseBurst(ctx, { type: 'lowpass', freq: 520 + Math.random() * 480, sweepTo: 420 + Math.random() * 300, gain: (0.016 + Math.random() * 0.012) * v, dur: 0.4 + Math.random() * 0.3, attack: 0.18, pan: pan + (Math.random() - 0.5) * 0.2, at });
+        }
         break;
       case 'whisper': {
         // breathy, formant-swept noise: almost a voice, never a word
