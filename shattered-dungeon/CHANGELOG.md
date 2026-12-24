@@ -2,6 +2,12 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.0.3 (unreleased)
+
+### Changed
+- Swings and misses can be heard, a hit has a sharper edge that a phone speaker can play, and everything is a little louder
+  (#2791).
+
 ## 1.0.2 (unreleased)
 
 ### Fixed
