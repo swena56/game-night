@@ -270,16 +270,42 @@
 .spd-reduce-motion * { transition-delay: 0s !important; }
 
 /* A choice that lasts the run (LastingChoice.tsx): select, then a labelled button */
-.tw-lasting-intro { margin: 0 0 8px; }
-.tw-lasting-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); }
-.tw-lasting-icon { font-size: 28px; }
-.tw-lasting .spd-boon-tile.is-picked { outline: 2px solid var(--gold, #d8b05a); outline-offset: -2px; }
-.tw-lasting-none { min-height: 44px; }
-.tw-lasting-also { margin-top: 8px; }
-.tw-lasting-give { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.tw-lasting-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; background: inherit; }
+.tw-lasting.spd-modal { width: min(100%, 460px); max-width: 460px; }
+.tw-lasting-intro { margin: 0 0 12px; line-height: 1.45; }
+.tw-lasting-list { display: grid; gap: 8px; }
+.tw-lasting-card {
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) 24px; align-items: center; gap: 12px; width: 100%; padding: 12px;
+  text-align: left; font: inherit; color: var(--bone); cursor: pointer;
+  background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(216, 176, 90, 0.22); border-radius: 4px;
+}
+.tw-lasting-card:hover { background: rgba(216, 176, 90, 0.07); border-color: rgba(216, 176, 90, 0.5); }
+.tw-lasting-card.is-picked { background: rgba(216, 176, 90, 0.13); border-color: var(--gold, #d8b05a); box-shadow: inset 0 0 0 1px var(--gold, #d8b05a); }
+.tw-lasting-icon { display: grid; place-items: center; width: 48px; height: 48px; font-size: 28px; line-height: 1; background: rgba(0, 0, 0, 0.35); border-radius: 4px; }
+.tw-lasting-text { display: grid; gap: 4px; min-width: 0; }
+.tw-lasting-text strong { font-size: 1.08em; line-height: 1.2; }
+.tw-lasting-line { color: var(--bone-2); line-height: 1.35; overflow-wrap: anywhere; }
+.tw-lasting-line:has(> .spd-cmp-up, > .spd-cmp-down) { padding-left: 1.05em; text-indent: -1.05em; }
+.tw-lasting-mark { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid rgba(216, 176, 90, 0.4); border-radius: 50%; font-size: 14px; line-height: 1; color: #14110f; }
+.is-picked .tw-lasting-mark { background: var(--gold, #d8b05a); border-color: var(--gold, #d8b05a); }
+.tw-lasting-none { display: block; min-height: 44px; padding: 8px 12px; text-align: center; border-style: dashed; }
+.tw-lasting-none strong { font-weight: 500; color: var(--bone-2); }
+.tw-lasting-also { margin-top: 12px; }
+.tw-lasting-give { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tw-lasting-foot { position: sticky; bottom: -14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 12px 0 -14px; padding: 10px 0 14px; background: #14110f; border-top: 1px solid rgba(216, 176, 90, 0.18); }
 .tw-lasting-foot .spd-btn { min-height: 44px; }
 .tw-lasting-foot [aria-disabled='true'] { opacity: 0.6; }
+/* Room for the cards side by side: a wide window, or a phone on its side, where three rows would not fit */
+@media (min-width: 760px) {
+  .tw-lasting.spd-modal { width: min(100%, 860px); max-width: 860px; }
+  .tw-lasting-list { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .tw-lasting-card:not(.tw-lasting-none) { align-items: start; }
+  .tw-lasting-none { grid-column: 1 / -1; }
+}
+@media (max-height: 480px) {
+  .tw-lasting-card { grid-template-columns: 32px minmax(0, 1fr) 22px; gap: 8px; padding: 8px; }
+  .tw-lasting-icon { width: 32px; height: 32px; font-size: 20px; }
+  .tw-lasting-intro { margin-bottom: 6px; }
+}
 
 /* A question that floats over the row it belongs to, so nothing under it moves */
 .tw-more-row.has-ask { position: relative; }

@@ -64,7 +64,7 @@ export function LastingChoice(props: {
           <h3><UiIcon name={icon} size={18} /> {title}</h3>
         </div>
         <p className="spd-hint-line tw-lasting-intro">{intro}</p>
-        <div className="spd-inv-grid tw-lasting-grid" role="radiogroup" aria-label={title}>
+        <div className="tw-lasting-list" data-count={options.length} role="radiogroup" aria-label={title}>
           {all.map((o) => (
             <button
               key={o.id || 'none'}
@@ -72,12 +72,15 @@ export function LastingChoice(props: {
               role="radio"
               aria-checked={picked === o.id}
               data-choice={o.id || 'none'}
-              className={`spd-item-tile spd-boon-tile ${o.id ? '' : 'tw-lasting-none'} ${picked === o.id ? 'is-picked' : ''}`}
+              className={`spd-boon-tile tw-lasting-card ${o.id ? '' : 'tw-lasting-none'} ${picked === o.id ? 'is-picked' : ''}`}
               onClick={settled(() => setPicked(o.id))}
             >
               {o.icon && <span className="tw-lasting-icon" aria-hidden="true">{o.icon}</span>}
-              <strong>{o.name}</strong>
-              {o.lines.map((l, i) => <span key={i} className="spd-hint-line">{l}</span>)}
+              <span className="tw-lasting-text">
+                <strong>{o.name}</strong>
+                {o.lines.map((l, i) => <span key={i} className="tw-lasting-line">{l}</span>)}
+              </span>
+              {o.id && <span className="tw-lasting-mark" aria-hidden="true">{picked === o.id ? '✓' : ''}</span>}
             </button>
           ))}
         </div>
