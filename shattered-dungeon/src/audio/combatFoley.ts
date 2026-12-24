@@ -251,6 +251,9 @@ function vary(base: number, pct: number, override?: number): number {
   return base * (1 + (Math.random() * 2 - 1) * pct);
 }
 
+/** Moving air was as quiet as the room tone, so a miss made next to no sound (#2791): about 10 dB up. */
+const AIR_LEVEL = 3.2;
+
 /**
  * Synthesizes a multi-layered swing (Anticipation + Swing air displacement).
  * Never emits impact sounds; synchronized with animation windup/strike.
@@ -277,7 +280,7 @@ export function synthesizeSwing(mixer: AudioMixer, opts: CombatSoundOptions): vo
   // 1. Anticipation layer: weapon draw, leather shift, bowstring tension, or magical gather
   if (layers.anticipation) {
     const antAt = Math.max(ctx.currentTime, baseAt - 0.035);
-    const antGain = 0.045 * gainScale;
+    const antGain = 0.045 * gainScale * AIR_LEVEL;
     if (profile.anticipation === 'bow') {
       playFilteredNoise(mixer, ctx, bufs.pinkNoise, {
         bus: isPlayer ? 'playerCombat' : 'enemyCombat',
@@ -336,7 +339,7 @@ export function synthesizeSwing(mixer: AudioMixer, opts: CombatSoundOptions): vo
   if (layers.swing) {
     const f0 = profile.swingFreqs[variant % profile.swingFreqs.length] * pitch;
     const sweepMult = profile.weight === 'heavy' ? 0.55 : profile.weight === 'light' ? 1.55 : 1.75;
-    const swingGain = (profile.weight === 'heavy' ? 0.14 : profile.weight === 'light' ? 0.08 : 0.11) * gainScale;
+    const swingGain = (profile.weight === 'heavy' ? 0.14 : profile.weight === 'light' ? 0.08 : 0.11) * gainScale * AIR_LEVEL;
     playFilteredNoise(mixer, ctx, bufs.pinkNoise, {
       bus: isPlayer ? 'playerCombat' : 'enemyCombat',
       type: 'bandpass',
@@ -421,7 +424,7 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
         freq: profile.swingFreqs[0] * 0.9 * pitch,
         sweepTo: profile.swingFreqs[0] * 0.55 * pitch,
         q: 1.4,
-        gain: 0.075 * gainScale,
+        gain: 0.075 * gainScale * AIR_LEVEL,
         dur: profile.swingDur * 1.15,
         attack: 0.02,
         at,
@@ -440,7 +443,7 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
         freq: 1400 * pitch,
         sweepTo: 600 * pitch,
         q: 1.1,
-        gain: 0.065 * gainScale,
+        gain: 0.065 * gainScale * AIR_LEVEL,
         dur: 0.09,
         attack: 0.008,
         at,
@@ -451,7 +454,7 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
         type: 'bandpass',
         freq: 950 * pitch,
         q: 2.2,
-        gain: 0.045 * gainScale,
+        gain: 0.045 * gainScale * AIR_LEVEL,
         dur: 0.055,
         attack: 0.005,
         at: at + 0.03,
@@ -529,6 +532,23 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
         out,
       });
     }
+  }
+
+  // A small speaker can't play the body above, so a hit also has a short slap in the range it can (#2791). Metal and
+  // shields already ring there.
+  if (layers.impactBody && !isParry && !isBlock) {
+    playFilteredNoise(mixer, ctx, bufs.whiteNoise, {
+      bus,
+      type: 'bandpass',
+      freq: (dmgType === 'crushing' ? 1250 : 1900) * pitch,
+      sweepTo: (dmgType === 'crushing' ? 700 : 1100) * pitch,
+      q: 0.9,
+      gain: Math.min(0.5, 0.3 * outcomeGain),
+      dur: isCrit ? 0.11 : 0.08,
+      attack: 0.002,
+      at,
+      out,
+    });
   }
 
   // 5. Material response layer

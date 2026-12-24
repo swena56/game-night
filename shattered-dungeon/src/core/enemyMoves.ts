@@ -70,14 +70,14 @@ export const FOE_MOVES: Record<Exclude<EnemyKind, 'mire_sovereign' | 'razor_phan
   shard_caller: { name: 'Crystal Song', icon: '💎', text: 'Calls crystal mites out of the walls; they shatter when it dies.', counter: 'Kill the caller, not the mites.', scripted: false },
   // --- Gilded Metropolis
   dwarf_ghoul: { name: 'Pounce', icon: '🧟', text: 'Crouches, then leaps 2 tiles onto you.', counter: 'Step off the marked line.', scripted: true, windup: true, shape: 'line', cooldown: 6 },
-  dwarf_warlock: { name: 'Withering Bolt', icon: '🟣', text: 'Its bolts leave you weakened.', counter: 'Close in: it is frail up close.', scripted: false },
+  dwarf_warlock: { name: 'Withering Bolt', icon: '🟣', text: 'Its bolts leave you weakened.', counter: 'Close in: it gives two steps, then has to stand, and it is frail up close.', scripted: false },
   monk_enemy: { name: 'Palm Strike', icon: '🖐️', text: 'A strike that throws you back a tile; against a wall it crushes.', counter: 'Keep open floor behind you.', scripted: true, shape: 'adjacent', cooldown: 4 },
   golem: { name: 'Ground Slam', icon: '🗿', text: 'Winds up, then slams every tile around it and throws you back.', counter: 'Step out of the ring; never take it with your back to a wall.', scripted: true, windup: true, shape: 'ring', cooldown: 6 },
   gilded_chaplain: { name: 'Mending', icon: '✨', text: 'Heals the most hurt foe near it.', counter: 'Focus the chaplain first.', scripted: false },
   // --- Ember Halls
   succubus: { name: 'Beckon', icon: '💋', text: 'Draws you a step towards it from 3 tiles away.', counter: 'Break line of sight.', scripted: true, shape: 'ranged', cooldown: 6 },
   evil_eye: { name: 'Deathgaze', icon: '👁️', text: 'Charges a beam along a line to you.', counter: 'Break line of sight before it fires.', scripted: false },
-  scorpio: { name: 'Crippling Sting', icon: '🦂', text: 'Keeps its distance and stings you lame.', counter: 'Corner it.', scripted: false },
+  scorpio: { name: 'Crippling Sting', icon: '🦂', text: 'Keeps its distance and stings you lame.', counter: 'Keep after it: it gives two steps, then has to stand.', scripted: false },
   burning_fist: { name: 'Flame Line', icon: '🔥', text: 'Winds up, then sends fire down a 4-tile line and relights sconces.', counter: 'Step off the line; water puts the fire out.', scripted: true, windup: true, shape: 'line', cooldown: 7 },
   cinder_herald: { name: 'Sigil', icon: '🔶', text: 'Brands a 3×3 square around you that erupts next turn.', counter: 'Step out of the square.', scripted: false },
   shade_duelist: { name: 'Slip Away', icon: '🗡️', text: 'Lunges, then slips back out of reach.', counter: 'Corner it against a wall.', scripted: false },
