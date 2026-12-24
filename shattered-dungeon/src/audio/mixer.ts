@@ -21,6 +21,9 @@ interface ActiveVoice {
   stop: () => void;
 }
 
+/** The whole mix sat about 30 dB under full scale, lost on a phone at an ordinary volume (#2791). The compressor and soft clip catch the peaks. */
+const MASTER_LIFT = 1.8;
+
 function makeSoftClipCurve(): Float32Array<ArrayBuffer> {
   const n = 1024;
   const curve = new Float32Array(new ArrayBuffer(n * 4));
@@ -208,7 +211,7 @@ export class AudioMixer {
 
     const duck = this.ctx.currentTime < this.duckUntil ? this.duckFactor : 1;
 
-    this.masterGain.gain.setTargetAtTime(master, t, 0.015);
+    this.masterGain.gain.setTargetAtTime(master * MASTER_LIFT, t, 0.015);
     this.buses.playerCombat.gain.setTargetAtTime(sfx, t, 0.015);
     this.buses.enemyCombat.gain.setTargetAtTime(sfx * 0.85, t, 0.015);
     this.buses.magic.gain.setTargetAtTime(sfx * 0.95, t, 0.015);

@@ -735,8 +735,18 @@ export function runEnemyTurn(
     !hasStatus(enemy.statuses, 'charm') &&
     (dist === 1 || (enemy.kind === 'scorpio' && dist <= 2))
   ) {
-    const kiteRes = tryRangedKiteStep(enemy, hero, floor, events, rng, cb);
-    if (kiteRes) return kiteRes;
+    // a shooter gave ground at the hero's own speed for ever, so only a wall ever caught it. Now two steps wind it, and
+    // it holds where it is until it has struck back up close or the hero has fallen behind. Guardians keep their own footwork.
+    if (enemy.isBoss || (enemy.backSteps ?? 0) < BACK_STEPS) {
+      const kiteRes = tryRangedKiteStep(enemy, hero, floor, events, rng, cb);
+      if (kiteRes) {
+        if (!enemy.isBoss) {
+          enemy.backSteps = (enemy.backSteps ?? 0) + 1;
+          if (enemy.backSteps >= BACK_STEPS) enemy.recoveryTurns = 1;
+        }
+        return kiteRes;
+      }
+    }
   }
 
   if (canSeeHero && dist > 1 && dist <= 6 && !hasStatus(enemy.statuses, 'charm')) {
@@ -774,6 +784,7 @@ export function runEnemyTurn(
         return stepEnemy(enemy, duck.x, duck.y, floor, hero, rng, events, cb);
       }
       enemy.ducked = false; // about to shoot
+      if (dist > 3) enemy.backSteps = 0; // the chase fell behind: it has its breath back
     }
 
     if (isRanged) {
@@ -914,6 +925,7 @@ export function runEnemyTurn(
       return { timeSpent: 1 };
     }
 
+    enemy.backSteps = 0;
     const meleeMult = opts.competitive ? 1 : swarmMult(enemy, floor, hero);
     const outcome = resolveEnemyAttack(enemy, hero, rng, { noGraze: opts.noGraze, floor, dmgMult: dmgMult * meleeMult });
     events.emit({
@@ -1159,6 +1171,9 @@ function pickPackFlankTile(
   }
   return best;
 }
+
+/** How many steps a shooter gives before it has to stand. */
+export const BACK_STEPS = 2;
 
 /**
  * Ranged kiting: step to a tile at dist 2–3 from hero that keeps LOS if possible.

@@ -2,6 +2,14 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.0.3 (unreleased)
+
+### Changed
+- Swings and misses can be heard, a hit has a sharper edge that a phone speaker can play, and everything is a little louder
+  (#2791).
+- A foe that shoots and backs away gives two steps, then is winded for a turn and has to stand. It used to give ground at your
+  own speed until it met a wall. Guardians still move as they did.
+
 ## 1.0.2 (unreleased)
 
 ### Fixed

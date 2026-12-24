@@ -72,6 +72,21 @@ function makeMockAudioContext() {
 }
 
 describe('Combat audio overhaul', () => {
+  it('a swing is loud enough to hear, and a hit has an edge a phone speaker can play (#2791)', () => {
+    const { ctx } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    const gains = ctx.createGain as unknown as ReturnType<typeof vi.fn>;
+    const filters = ctx.createBiquadFilter as unknown as ReturnType<typeof vi.fn>;
+    const peaks = () => gains.mock.results.flatMap((r) => r.value.gain.linearRampToValueAtTime.mock.calls.map((c: number[]) => c[0]));
+    gains.mockClear();
+    synthesizeSwing(mixer, { weaponCategory: 'sword', gainScale: 1, isPlayer: true });
+    expect(Math.max(...peaks())).toBeGreaterThan(0.25);
+    filters.mockClear();
+    synthesizeCombatImpact(mixer, { weaponCategory: 'sword', material: 'flesh', outcome: 'hit', isPlayer: true });
+    const slap = filters.mock.results.some((r) => r.value.type === 'bandpass' && r.value.frequency.setValueAtTime.mock.calls.some((c: number[]) => c[0] > 1500 && c[0] < 2300));
+    expect(slap).toBe(true);
+  });
+
   it('ShuffleBag avoids immediate repetition across bag boundaries', () => {
     const bag = new ShuffleBag(['a', 'b', 'c', 'd']);
     let prev: string | undefined;
