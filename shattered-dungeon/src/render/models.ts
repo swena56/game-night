@@ -49,6 +49,8 @@ export interface ActorVisual {
   poseRoll?: number;
   /** Guardians: the blow that is landing (or breaking) right now, 0..1 through it. */
   release?: { pose: import('../core/encounter').BossPose; result: 'hit' | 'missed' | 'broken'; u: number };
+  /** A guardian seeing the heroes for the first time, 0..1 through its rise. */
+  rising?: number;
   sleepSprite?: THREE.Sprite;
   alertSprite?: THREE.Sprite;
   /** Board intent pip (phase 1): what this foe does next. */

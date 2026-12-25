@@ -732,6 +732,8 @@ export interface DungeonFloor {
   gustTurns?: number;
   /** TODO #20: the tiles that carry a cinder footprint, so fading touches only those. */
   trailIdx?: number[];
+  /** What the run so far means to this floor's guardian, settled as it wakes (encounterTies.ts). */
+  ties?: import('./encounterTies').FloorTies;
   /** TODO #29: boss environmental counterplay feats triggered on this floor (e.g. 'counter_mire'). */
   bossCounterplays?: string[];
   /** TODO #25: rare mimics disguised as supply crates or merchant packs. */
@@ -1170,7 +1172,11 @@ export type ChallengeId =
   | 'keen_hunters'
   | 'lean_markets'
   | 'restless_dark'
-  | 'thin_mind';
+  | 'thin_mind'
+  // replay round: each changes how a run is played, none adds health or damage
+  | 'cold_lamps'
+  | 'bound_gear'
+  | 'forewarned';
 
 export interface AbyssalContract {
   depth: number;
@@ -1219,6 +1225,9 @@ export interface GameConfig {
   scenario?: 'one_ember';
   /** #57: Classic roguelike unidentified potions/scrolls mode. */
   mysteryConsumables?: boolean;
+  /** The version of the floors and of the rules this run began on (versions.ts). Set by the page; the engine ignores them. */
+  gen?: number;
+  rules?: number;
 }
 
 export interface SchedulerEntry {
@@ -1340,6 +1349,8 @@ export type SimEvent = (
   | { type: 'boss_telegraph'; enemyId: string; x: number; y: number; stage: number; /** round 2: the move's name, shown in place of PUMPING UP! */ label?: string; pose?: import('./encounter').BossPose; /** boss turns until it lands */ turns?: number; kind?: EnemyKind }
   /** A guardian's attack was broken, or landed on `tiles`. */
   | { type: 'boss_attack'; enemyId: string; x: number; y: number; move: string; pose?: import('./encounter').BossPose; result: 'hit' | 'missed' | 'broken'; tiles: { x: number; y: number }[]; kind?: EnemyKind }
+  /** A guardian has seen the heroes and rises to meet them. Its ties are on the floor by now. */
+  | { type: 'boss_awake'; kind: EnemyKind; enemyId: string; x: number; y: number; name: string }
   /** A guardian is dead and its arena is settling. */
   | { type: 'boss_fallen'; kind: EnemyKind; x: number; y: number }
   | { type: 'sconce_snuffed'; x: number; y: number }

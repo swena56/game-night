@@ -1,4 +1,5 @@
 import { pactOf } from './affixData';
+import { arenaPlan } from './arenaPlans';
 import { hangMissingSconces } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
 import { knob } from './tuning';
@@ -295,7 +296,7 @@ export function generateFloor(
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
-      ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
+      ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed)
       : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false);
 
     const check = validateFloor(floor, maxDepth);
@@ -352,7 +353,7 @@ export function generateFloor(
   lastFloorGen.fallback = true;
   const rng = new SeededRNG(floorSeed ^ 0x55aa55aa);
   return finalizeFloorLoot(
-    isBossFloor ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth) : generateLinearFallbackFloor(depth, rng, difficulty, allocId),
+    isBossFloor ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed) : generateLinearFallbackFloor(depth, rng, difficulty, allocId),
     depth,
     floorSeed,
     maxDepth,
@@ -679,7 +680,9 @@ function generateBossFloor(
   rng: SeededRNG,
   difficulty: 'normal' | 'hard',
   allocId: () => string,
-  maxDepth = 25
+  maxDepth = 25,
+  /** Picks the arena's plan of cover (arenaPlans.ts). */
+  floorSeed = 0
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const meta = REGION_META[region];
@@ -727,15 +730,7 @@ function generateBossFloor(
   setTile(tiles, width, 13, 7, TileType.DoorClosed, -1);
 
   // Region-styled cover pillars & Boss Arena mechanics
-  const pillars =
-    depth === 10
-      ? [[8, 11], [18, 11], [8, 17], [18, 17]]
-      : depth === 15
-        ? [[10, 12], [16, 12], [10, 16], [16, 16]]
-        : depth === 20
-          ? [[9, 10], [17, 10], [9, 14], [17, 14], [9, 18], [17, 18]]
-          : [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]];
-  for (const [px, py] of pillars) {
+  for (const [px, py] of arenaPlan(depth, floorSeed)) {
     setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Pillar, arena.id);
   }
 

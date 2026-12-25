@@ -31,6 +31,7 @@ import { relicUnmovable } from './relics';
 import { restoreSanity, sanityOf } from './sanity';
 import { darknessMult } from './sanity';
 import { stepsToSafety } from './bossMarks';
+import { hasTie } from './encounterTies';
 import { TileType, type DungeonFloor, type Enemy, type EnemyKind, type StatusKind } from './types';
 import {
   anyHeroAt, isOut, knockBack, occupiedByFoe, onTiles, recordEvadedTelegraph, standable, strike, targets, threatenedHeroes,
@@ -325,7 +326,7 @@ function land(c: MoveCtx, a: BossAttack, tiles: Tiles, hit: Target[], weight: nu
       }
       case 'mind':
         for (const t of hit) {
-          const lost = shakeMind(t.hero, f.loss);
+          const lost = shakeMind(t.hero, f.loss * (hasTie(floor, 'lean_dark') || hasTie(floor, 'lean_balance') ? 0.5 : 1));
           if (lost >= 1) c.cb.addLog(`🌑 It gets into your head (−${Math.round(lost)} sanity).`, 'danger');
         }
         break;

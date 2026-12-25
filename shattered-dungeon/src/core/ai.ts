@@ -1,4 +1,5 @@
 import { coverStep, decide, holdStep, noteChoice, QUAIL_TURNS, RAGE_TURNS, tickMind, type Decision } from './foeMind';
+import type { DeedSource } from './chronicle';
 import { shakeMind } from './encounter';
 import { MIND_BITE } from './sanity';
 import { foeDepth, lateFoeStep } from './lateFoes';
@@ -58,6 +59,8 @@ export interface EnemyTurnOptions {
   bystanders?: MoveBystander[];
   /** Time until a hero can act again, from now. */
   readyIn?: (heroId: string) => number;
+  /** The run so far (encounterTies.ts). */
+  run?: () => DeedSource;
 }
 
 /** A noise at (x, y) that carries `radius` tiles (noise.ts). Returns how many sleepers it woke. */
@@ -590,7 +593,8 @@ function enemyTurn(
 
   // Round 2 boss scripts: land a stored wind-up, or start the next move of the rotation
   if (scripted && enemy.aiState !== 'fleeing') {
-    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId, readyIn: opts.readyIn });
+    const res = runBossScript({ enemy, floor, hero, rng, events, cb, dmgMult: holdsWard(enemy) ? dmgMult * WARDED_CAST_DMG : dmgMult, noGraze: opts.noGraze, canSeeHero, dist, bystanders: opts.bystanders, allocId: opts.allocId, readyIn: opts.readyIn, run: opts.run });
+    if (enemy.hp <= 0) return { timeSpent: 1 };
     if (res && !res.free) return res;
     // behind its ward a boss only casts its marked moves; the fight is with whatever holds the ward up
     if (holdsWard(enemy)) return { timeSpent: 1 };

@@ -5908,6 +5908,7 @@ export class CoopEngine {
         allocId: () => this.allocId(),
         // ties go to whoever's id sorts first, so a hero due at the same moment may move after the boss
         readyIn: (id) => this.scheduler.getNextTime(id) - this.state.time + 0.01,
+        run: () => this.state,
       });
       // Foes the AI summoned or revived this turn join the turn order
       if (floor.enemies.length !== countBefore) {

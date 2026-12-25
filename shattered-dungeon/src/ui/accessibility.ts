@@ -198,6 +198,8 @@ export function describeSoundCaption(
         text: ev.label ? `The guardian winds up: ${ev.label.toLowerCase()}` : 'The guardian winds up',
         priority: 'high',
       };
+    case 'boss_awake':
+      return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: `${ev.name} rises`, priority: 'high' };
     case 'boss_phase':
       return {
         id: captionSeq++,

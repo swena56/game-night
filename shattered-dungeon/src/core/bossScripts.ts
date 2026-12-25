@@ -23,6 +23,7 @@ import {
   activeConditions, announce, breakLeft, conditionMult, consider, considerAll, continueWindup, FAR, FAR_PATIENCE, fell, fellPillars, openSpots, snuff, summon, tally, tickEncounter,
   type BossAttack, type Choice, type Condition, type Encounter, type Summon,
 } from './encounter';
+import { chooseTies, floorTies, hasTie, tieFacts, type TieId } from './encounterTies';
 
 export type BossKind = 'mire_sovereign' | 'razor_phantom' | 'ironclad_colossus' | 'sovereign_auric' | 'vaelor';
 
@@ -369,7 +370,7 @@ const LIST: BossAttack[] = [
     now: (c) => {
       const prey = targets(c).filter((t) => t.hero.hp > 0).sort((a, b) => (a.hero.sanity ?? 100) - (b.hero.sanity ?? 100))[0]?.hero;
       if (!prey) return false;
-      const want = (prey.sanity ?? 100) < 40 ? 2 : 1;
+      const want = (prey.sanity ?? 100) < 40 || hasTie(c.floor, 'lean_dark') ? 2 : 1;
       const spots = c.rng.shuffle(openSpots(c, (p) => { const d = chebyshev(p.x, p.y, prey.x, prey.y); return d >= 3 && d <= 5 && !placeLit(c.floor, p.x, p.y); }));
       const n = summon(c, PALE_ECHO, spots.slice(0, want));
       if (!n) return false;
@@ -379,7 +380,7 @@ const LIST: BossAttack[] = [
   },
   {
     id: 'devour_light', name: 'Devour the Light', icon: '🕯️', pose: 'snuff', counter: 'Hurt it and it lets the flame go. A dead sconce can be lit again.',
-    pick: (c) => dimTargets(c, 1), warn: 2, arena: true, blind: true, rest: 4, breakAt: 0.06,
+    pick: (c) => dimTargets(c, hasTie(c.floor, 'lean_flame') || hasTie(c.floor, 'lean_balance') ? 2 : 1), warn: 2, arena: true, blind: true, rest: 4, breakAt: 0.06,
     effects: [{ k: 'strike', mult: 0.4 }, { k: 'snuff' }],
   },
   {
@@ -445,10 +446,14 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     ],
     onPhase: (c, stage) => {
       if (stage === 3) {
-        const lit = arenaSconces(c.floor).filter((s) => s.lit);
+        const burning = arenaSconces(c.floor).filter((s) => s.lit);
+        // one flame holds for a hero who kept the watch's lamps: the one nearest them
+        const kept = hasTie(c.floor, 'relief') ? nearestSconce(burning, c.hero) : undefined;
+        const lit = burning.filter((s) => s !== kept);
         for (const s of lit) snuff(c, s);
         fellPillars(c, 2);
-        c.cb.addLog(`🌑 Vex puts out ${lit.length ? 'every sconce in the yard' : 'the last of the light'}. Only the wall torches burn. Relight the sconces to deny him the shadows!`, 'boss');
+        if (kept) c.cb.addLog('🌑 Vex reaches for every sconce in the yard, and one of them will not go out. Light the others too, and his watch is over.', 'boss');
+        else c.cb.addLog(`🌑 Vex puts out ${lit.length ? 'every sconce in the yard' : 'the last of the light'}. Only the wall torches burn. Relight the sconces to deny him the shadows!`, 'boss');
       } else {
         const fallen = fellPillars(c, 1);
         const ground = openSpots(c, () => true);
@@ -459,6 +464,7 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
         c.cb.addLog(`🔥 Vex spills oil across the yard${fallen ? ' and topples a pillar' : ''}. Watch the fire lines!`, 'boss');
       }
     },
+    everyTurn: standDown,
   },
   ironclad_colossus: {
     attacks: ['overdrive_slam', 'piston_line', 'steam_vent', 'cool_down'],
@@ -500,6 +506,7 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     onPhase: (c, stage) => {
       // stage II's court is the ward itself (bossStages.ts)
       if (stage === 3) scatterTithe(c, 3);
+      else if (hasTie(c.floor, 'full_purse')) scatterTithe(c, 2);
       c.cb.addLog(`👑 The Sovereign ${stage === 2 ? 'calls his court' : 'pays himself in gold'}!`, 'boss');
     },
     everyTurn: (c) => {
@@ -543,6 +550,74 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
   },
 };
 
+/** The fight as this floor's ties have it: the script, with what the run so far changes about it. */
+export function scriptFor(floor: Pick<DungeonFloor, 'ties'>, kind: BossKind): Encounter {
+  const base = BOSS_SCRIPTS[kind];
+  if (!floor.ties?.ids.length) return base;
+  const tie = (...ids: TieId[]) => ids.some((id) => hasTie(floor, id));
+  const out = { ...base };
+  if (tie('oil_on_you')) out.patience = FAR_PATIENCE;
+  if (tie('borrowed_fire', 'lean_rest', 'lean_balance', 'expected')) out.patience = FAR_PATIENCE - 1;
+  if (tie('lean_flame', 'lean_balance')) out.rotation = [base.rotation[0], [...base.rotation[1], 'devour_light'], base.rotation[2]];
+  if (tie('lean_dark')) out.conditions = base.conditions.map((k) => (k.id === 'veiled' ? { ...k, mult: 0.9, text: 'It hides in the dark it made, but not well from you: hurt 10% less.' } : k));
+  return out;
+}
+
+/** What each tie does at the moment the guardian wakes. The rest are read where they matter (scriptFor, bossStages.ts). */
+const ON_WAKE: Partial<Record<TieId, (c: MoveCtx) => void>> = {
+  sluice_open: (c) => {
+    const near = arenaTiles(c.floor, [TileType.LeverOff]).sort((a, b) => chebyshev(a.x, a.y, c.hero.x, c.hero.y) - chebyshev(b.x, b.y, c.hero.x, c.hero.y) || a.x - b.x)[0];
+    if (near) pullArenaValve(c.floor, near.x, near.y, () => {});
+  },
+  dark_told_him: (c) => {
+    const s = nearestSconce(arenaSconces(c.floor).filter((x) => x.lit), c.enemy);
+    if (s) snuff(c, s);
+  },
+  ringed_flame: (c) => { tally(c.enemy, 'heat', 1); },
+  // counted as already called, or as not yet: the caps themselves stay where they are
+  laid_to_rest: (c) => { tally(c.enemy, `summoned_${RETAINER.name}`, 3); },
+  lean_dark: (c) => { tally(c.enemy, `summoned_${PALE_ECHO.name}`, -2); },
+};
+
+function nearestSconce<T extends { id: string; fx: number; fy: number }>(list: T[], to: { x: number; y: number }): T | undefined {
+  return [...list].sort((a, b) => chebyshev(a.fx, a.fy, to.x, to.y) - chebyshev(b.fx, b.fy, to.x, to.y) || (a.id < b.id ? -1 : 1))[0];
+}
+
+/** Once, as a guardian first turns on the heroes: what it knows of them is settled, said and done. Costs no turn. */
+function wake(c: MoveCtx): void {
+  const { floor, enemy: e } = c;
+  if (floor.ties?.woke || !isScriptedBoss(e.kind)) return;
+  // a fight already under way in an older save goes on as it was
+  // (one that has made a move has its place in the round; one only wounded, by a shot from the door, has not)
+  const late = !floor.ties && ((e.bossPhase ?? 1) > 1 || e.bossMoveIdx !== undefined);
+  const run = c.run?.();
+  const ids = floor.ties?.ids ?? (run && !late ? chooseTies(e.kind, tieFacts(run, Math.max(0, ...targets(c).map((t) => t.hero.gold ?? 0))), run.config?.challenges?.includes('forewarned')) : []);
+  floor.ties = { ids, woke: true };
+  if (!late) c.events.emit({ type: 'boss_awake', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, name: e.name });
+  for (const t of floorTies(floor)) {
+    ON_WAKE[t.id]?.(c);
+    c.cb.addLog(`${t.icon} ${t.said}`, t.side === 'help' ? 'positive' : 'boss');
+  }
+}
+
+/**
+ * Vex's other way out (tie 'relief'): he has only ever been waiting for somebody to take over the watch. Every sconce of
+ * the yard burning at once, in his last stage and with his afterimages gone, and he goes off duty.
+ */
+export function reliefProgress(floor: DungeonFloor, boss: Enemy): { lit: number; of: number } | null {
+  if (boss.kind !== 'razor_phantom' || (boss.bossPhase ?? 1) < 3 || !hasTie(floor, 'relief')) return null;
+  const all = arenaSconces(floor);
+  return all.length >= 3 ? { lit: all.filter((s) => s.lit).length, of: all.length } : null;
+}
+
+function standDown(c: MoveCtx): void {
+  const p = reliefProgress(c.floor, c.enemy);
+  if (!p || p.lit < p.of || c.enemy.stageWard || c.enemy.hp <= 0) return;
+  recordFloorCounterplay(c.floor, 'counter_vex');
+  c.cb.addLog('🎖️ Every lamp in the yard is burning. Vex looks round at them, one after another, and lowers his blades. "Then I am off duty."', 'positive');
+  c.cb.damageEnemy(c.enemy, c.enemy.maxHp * 3, 'relief');
+}
+
 export function isScriptedBoss(kind: EnemyKind): kind is BossKind {
   return kind in BOSS_SCRIPTS;
 }
@@ -555,7 +630,7 @@ export function bossMoveName(id: string): { name: string; icon: string } | undef
 /** What makes this boss weaker or stronger right now (boss bar, inspect card). Empty for anything that isn't one. */
 export function bossConditions(floor: DungeonFloor, boss: Enemy): Condition[] {
   if (!isScriptedBoss(boss.kind) || boss.isAlly) return [];
-  const out = activeConditions(floor, boss, BOSS_SCRIPTS[boss.kind]);
+  const out = activeConditions(floor, boss, scriptFor(floor, boss.kind));
   const w = boss.wise;
   if (w && w.n >= wiseAfter(floor)) out.push({ id: 'wise', icon: '🎯', label: `Reads your ${w.how}`, text: 'It has seen that too often: half harm until you use something else, strike it up close, or break an attack.', mult: WISE_MULT, when: () => true });
   return out;
@@ -602,7 +677,7 @@ export function bossBreakLeft(boss: Enemy): number | null {
 export function bossDamage(floor: DungeonFloor, boss: Enemy, amount: number, threshold = 0.5, melee = false): number {
   if (!boss.isBoss || boss.isAlly || amount <= 0 || !isScriptedBoss(boss.kind)) return amount;
   if (melee) boss.wise = undefined;
-  return gateBossDamage(boss, Math.max(1, Math.round(amount * conditionMult(floor, boss, BOSS_SCRIPTS[boss.kind]))), threshold);
+  return gateBossDamage(boss, Math.max(1, Math.round(amount * conditionMult(floor, boss, scriptFor(floor, boss.kind)))), threshold);
 }
 
 /**
@@ -681,9 +756,11 @@ function chainAttack(c: MoveCtx, script: Encounter): void {
 export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean } | null {
   const e = c.enemy;
   if (!isScriptedBoss(e.kind)) return null;
-  const script = BOSS_SCRIPTS[e.kind];
+  if (e.aiState === 'hunting') wake(c);
+  const script = scriptFor(c.floor, e.kind);
   tickEncounter(c);
   script.everyTurn?.(c);
+  if (e.hp <= 0) return { timeSpent: 1 };
 
   if (e.windup) {
     continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight, script.presses);
@@ -729,7 +806,7 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
 
 /** Why each attack of the current stage can or can't be used right now (developer overlay and tests). */
 export function explainBoss(c: MoveCtx): Choice[] {
-  return isScriptedBoss(c.enemy.kind) ? considerAll(c, BOSS_SCRIPTS[c.enemy.kind], BOSS_ATTACKS) : [];
+  return isScriptedBoss(c.enemy.kind) ? considerAll(c, scriptFor(c.floor, c.enemy.kind), BOSS_ATTACKS) : [];
 }
 
 /** Developer laboratory: start a chosen attack now, whatever the rotation says. Returns why it can't be, or null. */

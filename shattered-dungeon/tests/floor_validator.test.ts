@@ -24,7 +24,7 @@ describe('production readiness §5: final-floor validation', () => {
     expect(r.attempts).toBeGreaterThanOrEqual(1);
     expect(r.attempts).toBe(lastFloorGen.attempts);
     expect(r.fallback).toBe(false);
-    expect(r.generator).toMatch(/^\d{4}-\d\d-\d\d/);
+    expect(r.generator).toMatch(/^g\d+$/);
   });
 
   it('every depth of both run lengths, party sizes 1–4 and perilous floors pass all rules (6 seeds)', () => {

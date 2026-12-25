@@ -18,6 +18,8 @@ export interface SeedBookmark {
   difficulty: 'normal' | 'hard';
   maxDepth: number;
   challenges: string[];
+  /** The whole setup and its version, as a run code (core/runCode.ts); older bookmarks have none. */
+  code?: string;
 }
 
 const DB_NAME = 'shattered_dungeon_3d';
@@ -383,6 +385,8 @@ export interface UserPreferences {
   keyBindings: KeyBindings;
   /** One-shot tips the first time a system shows up (identify, hunger, shrines…). */
   contextTips: boolean;
+  /** Come across traces of your own earlier heroes (core/legacy.ts). On unless turned off. */
+  legacyTraces?: boolean;
   /** Optional totals of the player's own play, kept on this device (ui/playNotes.ts). */
   playNotes?: boolean;
   /** Daltonize filter on the 3D view for colour-vision deficiencies (polish plan phase 3). */

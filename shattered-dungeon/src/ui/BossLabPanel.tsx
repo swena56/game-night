@@ -2,6 +2,7 @@ import React from 'react';
 import { wayOut } from '../core/bossMarks';
 import { BOSS_ATTACKS, BOSS_SCRIPTS, bossConditions, isScriptedBoss, type BossKind } from '../core/bossScripts';
 import { bossRoom, arenaSconces, placeLit } from '../core/encounterShapes';
+import { hasTie, TIES } from '../core/encounterTies';
 import { findPath } from '../core/pathfinding';
 import { isPassable, isSolid } from '../core/fov';
 import { TileType } from '../core/types';
@@ -84,6 +85,11 @@ export const BossLabPanel: React.FC<{ engine: GameEngine; onRefresh: () => void 
             <button className="spd-btn" style={btn} onClick={act(() => { engine.waitTurn(); })}>Wait</button>
           </div>
           <div>{BOSS_SCRIPTS[kind].attacks.map((id) => <button key={id} className="spd-btn" style={btn} title={BOSS_ATTACKS[id].counter} data-testid={`boss-lab-do-${id}`} onClick={act(() => engine.debugBossAttack(id))}>{BOSS_ATTACKS[id].icon} {BOSS_ATTACKS[id].name}</button>)}</div>
+          <div>{TIES.filter((x) => x.boss === kind).map((x) => {
+            const on = hasTie(engine.getFloor(), x.id);
+            const ids = (engine.getFloor().ties?.ids ?? []).filter((i) => i !== x.id);
+            return <button key={x.id} className="spd-btn" style={btn} aria-pressed={on} title={x.text} data-testid={`boss-lab-tie-${x.id}`} onClick={act(() => engine.debugBossTies(on ? ids : [...ids, x.id]))}>{on ? '✓ ' : ''}{x.icon} {x.label}</button>;
+          })}</div>
           {note && <div role="status">Can't: {note}</div>}
           <ArenaMap engine={engine} />
           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--spd-fs-xs)' }} data-testid="boss-lab-read">

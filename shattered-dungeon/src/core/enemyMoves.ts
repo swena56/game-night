@@ -9,6 +9,7 @@
  * Both engines call this through `runEnemyTurn` (ai.ts), so solo and co-op play the same. Competitive matches turn
  * the moves off (their foes keep the tuning PvP was balanced with).
  */
+import type { DeedSource } from './chronicle';
 import { relicUnmovable } from './relics';
 import { insulatorTakes, shockImmune } from './legendaries';
 import { DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type Hero } from './types';
@@ -118,6 +119,8 @@ export interface MoveCtx {
   allocId?: () => string;
   /** Time until this hero can act again, from now (the scheduler knows): warnings are measured in the hero's own turns. */
   readyIn?: (heroId: string) => number;
+  /** The run so far, for what a guardian makes of it (encounterTies.ts). Absent: no history. */
+  run?: () => DeedSource;
 }
 
 const BOSS_KINDS = new Set<EnemyKind>(['mire_sovereign', 'razor_phantom', 'ironclad_colossus', 'sovereign_auric', 'vaelor']);

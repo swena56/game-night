@@ -191,6 +191,7 @@ export const WALKED_DARK_TURNS = 60;
 export interface DeedSource {
   chronicle?: Chronicle;
   floors: Record<number, DungeonFloor>;
+  config?: { challenges?: readonly string[] };
   runStats?: { rescues?: number; bossCounterplays?: string[] };
 }
 

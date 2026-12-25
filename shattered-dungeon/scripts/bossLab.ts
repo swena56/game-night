@@ -1,23 +1,25 @@
 /**
  * Boss laboratory from the command line (src/sim/bossLab.ts).
- *   npx tsx scripts/bossLab.ts sweep [seeds=10] [--boss 0-4] [--build heavy,dark] [--light lit|torch_out|dark_arena] [--sanity 20] [--policy strong] [--jobs 3] [--json out.json]
+ *   npx tsx scripts/bossLab.ts sweep [seeds=10] [--boss 0-4] [--build heavy,dark] [--light lit|torch_out|dark_arena] [--sanity 20] [--policy strong] [--ties relief,dark_told_him] [--jobs 3] [--json out.json]
  *   npx tsx scripts/bossLab.ts fight 1 dark seed7        one fight, turn by turn
  */
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { bossBout, LAB_BOSSES, LAB_BUILDS, type LabLight, type LabPolicy, type LabResult } from '../src/sim/bossLab';
+import type { TieId } from '../src/core/encounterTies';
 
 const args = process.argv.slice(2);
 const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const light = (flag('--light') ?? 'lit') as LabLight;
 const sanity = flag('--sanity') === undefined ? undefined : Number(flag('--sanity'));
+const ties = flag('--ties')?.split(',') as TieId[] | undefined;
 const policy = (flag('--policy') ?? 'careful') as LabPolicy;
 
 if (args[0] === 'fight') {
   const stage = Number(args[1]);
   const build = LAB_BUILDS.find((b) => b.id === args[2]) ?? LAB_BUILDS[0];
   const phase = flag('--phase') ? (Number(flag('--phase')) as 1 | 2 | 3) : undefined;
-  const r = bossBout({ stage, build, seed: args[3] ?? '0', light, sanity, phase }, { log: true, policy });
+  const r = bossBout({ stage, build, seed: args[3] ?? '0', light, sanity, phase, ties }, { log: true, policy });
   for (const l of r.log) console.log(String(l.turn).padStart(4), l.text);
   const { log: _log, ...rest } = r;
   console.log(rest);
@@ -31,7 +33,7 @@ if (args[0] === 'fight') {
   const cells = bosses.flatMap((stage) => builds.flatMap((b) => Array.from({ length: seeds }, (_, seed) => ({ stage, b, seed }))));
   if (part) {
     const [i, n] = part.split('/').map(Number);
-    const rows: Row[] = cells.filter((_, k) => k % n === i).map(({ stage, b, seed }) => ({ stage, build: b.id, seed, r: bossBout({ stage, build: b, seed: `${flag('--prefix') ?? 'S'}${seed}`, light, sanity }, { policy }) }));
+    const rows: Row[] = cells.filter((_, k) => k % n === i).map(({ stage, b, seed }) => ({ stage, build: b.id, seed, r: bossBout({ stage, build: b, seed: `${flag('--prefix') ?? 'S'}${seed}`, light, sanity, ties }, { policy }) }));
     process.stdout.write(`\n@@${JSON.stringify(rows)}\n`);
   } else {
     const rows: Row[] = [];

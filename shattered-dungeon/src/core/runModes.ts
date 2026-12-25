@@ -57,6 +57,13 @@ export function practiceBossName(p: BossPracticePreset): string {
   return ENEMY_TEMPLATES[REGION_META[getRegionForDepth(p.depth)].bossKind].name;
 }
 
+/** The practice fight against the guardian this run ended in front of, if it did. */
+export function practiceAfter(state: GameState): BossPracticePreset | null {
+  if (state.status !== 'dead' || isSideRun(state.config)) return null;
+  const boss = state.floors[state.currentDepth]?.enemies.find((e) => e.isBoss && e.hp > 0 && e.alerted);
+  return (boss && BOSS_PRACTICE.find((p) => REGION_META[getRegionForDepth(p.depth)].bossKind === boss.kind)) ?? null;
+}
+
 export const ONE_EMBER = {
   id: 'one_ember',
   icon: '🕯️',

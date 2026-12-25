@@ -2,6 +2,25 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Next (unreleased, branch torchworn-guardians)
+
+### Added
+- Guardians remember. What you did on the way down can help or cost you in their halls, and each says so as it wakes. One of
+  them can be relieved without being beaten. The last answers to what you have become.
+- Each guardian's hall has three layouts, and a guardian now rises as you come in. It takes no turn.
+- Run codes: copy one line, and anybody can paste it into New run and play the same dungeon with the same start. Codes, records
+  and bookmarks note the version they were made on, and say so when it has changed.
+- Three omens: Cold Lamps, Every Blade a Bargain, Word Went Down.
+- Weekly expeditions have a theme, from the first week of 2027.
+- After falling to a guardian, the summary offers a practice fight against it.
+- A setting to stop meeting traces of your own earlier heroes.
+
+### Changed
+- A new run avoids the hall layouts and boons of your last three.
+
+### Fixed
+- Replaying a run from the archive or summary dropped its omens, origin or length.
+- Seed cards could be copied but not pasted anywhere.
 ## Unreleased: secrets and meetings
 
 How it all works is in docs/secrets-and-meetings.md.

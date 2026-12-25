@@ -25,7 +25,9 @@ function fight(kind: string) {
   hero.hp = hero.maxHp = 999;
   if (kind === 'razor_phantom') for (const s of floor.sconces ?? []) s.lit = false;
   // Vex can only come through shadow: stand him an unlit tile
-  const spot = arenaTiles(floor).find((p) => (kind !== 'razor_phantom' || !placeLit(floor, p.x, p.y)) && chebyshev(p.x, p.y, boss.x, boss.y) === FAR + 1 && hasLineOfSight(floor, boss.x, boss.y, p.x, p.y, 14))!;
+  const spot = arenaTiles(floor).find((p) => (kind !== 'razor_phantom' || !placeLit(floor, p.x, p.y)) && chebyshev(p.x, p.y, boss.x, boss.y) === FAR + 1 && hasLineOfSight(floor, boss.x, boss.y, p.x, p.y, 14) &&
+    // and nothing solid in the way of a pull: cover is meant to stop one
+    arenaTiles(floor).some((q) => q.x === p.x + Math.sign(boss.x - p.x) && q.y === p.y + Math.sign(boss.y - p.y)))!;
   Object.assign(hero, { x: spot.x, y: spot.y });
   return { floor, boss, hero };
 }

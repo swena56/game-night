@@ -5,7 +5,9 @@ import { DUST_REROLL_COST,salvageMaterialYield,SCRAP_REINFORCE_COST } from '../c
 import { unitSalePrice } from '../core/inventoryRules';
 import type { MerchantKind } from '../core/economy';
 import { BOSS_PRACTICE,bossPractice,ONE_EMBER,practiceBossName,practiceUnlocked,runDepth } from '../core/runModes';
-import type { SeedBookmark } from '../save/storage';
+import { readRunCode,setupLine,type RunSetup } from '../core/runCode';
+import { isoWeekKey } from '../core/rankedRun';
+import { weeklyTheme } from '../core/weeklyThemes';
 import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
 import { worksWithWorn } from '../core/gearLinks';
 import { CHAMBER_DEFS,type ChamberKind } from '../core/secretChambers';
@@ -1771,6 +1773,8 @@ export const HeroSelectModal: React.FC<{
   onStartDaily?: (cls: HeroClass) => void;
   /** Content expansion §11: this week's shared, verified expedition. */
   onStartWeekly?: (cls: HeroClass) => void;
+  /** A run somebody else set up, from its code. */
+  onStartCode?: (setup: RunSetup, cls: HeroClass) => void;
   /** Co-op: only switch class (the run's settings belong to the room). */
   classOnly?: boolean;
   onClose: () => void;
@@ -1786,6 +1790,7 @@ export const HeroSelectModal: React.FC<{
   onSelect,
   onStartDaily,
   onStartWeekly,
+  onStartCode,
   classOnly = false,
   onClose,
 }) => {
@@ -1804,6 +1809,10 @@ export const HeroSelectModal: React.FC<{
   const deepestReached = loadExpeditionJournal().deepestReached;
   const practiceNow = bossPractice(trial.practice);
   const [seedText, setSeedText] = useState('');
+  const [codeText, setCodeText] = useState('');
+  const code = codeText.trim() ? readRunCode(codeText) : null;
+  const coded = code?.ok ? code.setup : null;
+  const week = weeklyTheme(isoWeekKey(new Date()));
   const maxUnlockedAsc = loadUnlockedAscension();
   const expeditionDone = hasCompletedFullExpedition();
   const dailyDate = getDailyDateKey();
@@ -1829,11 +1838,16 @@ export const HeroSelectModal: React.FC<{
   const pickedWon = classWins.includes(picked);
   const heroicNow = heroicOn && pickedWon;
   const start = () => {
+    if (coded && onStartCode) {
+      onStartCode(coded, picked);
+      onClose();
+      return;
+    }
     if (trialOn) onSelect(trial.scenario ? ONE_EMBER.heroClass : picked, [], selectedDiff, 0, 25, false, false, normalizeSeed(seedText) || undefined, trial);
     else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, { ...(mysteryOn ? { mysteryConsumables: true } : {}), origin: originNow });
     onClose();
   };
-  const summary = trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
+  const summary = coded ? `${setupLine({ ...coded, heroClass: undefined })} · seed ${coded.seed}` : trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
     rushOn ? 'Boss Rush' : selectedDepth === 5 ? 'Quick run' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
@@ -2068,10 +2082,35 @@ export const HeroSelectModal: React.FC<{
           </>
         )}
 
+        {!classOnly && onStartCode && (
+          <details className="spd-hs-more" data-testid="run-code">
+            <summary>Run code <span className="spd-hint-line">Play a run somebody shared</span></summary>
+            <input
+              type="text"
+              value={codeText}
+              onChange={(e) => setCodeText(e.target.value)}
+              placeholder="TW2|…"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Run code"
+              style={{ width: '100%', marginTop: 6 }}
+            />
+            {code && !code.ok && <p className="spd-hint-line spd-warn" role="alert">{code.why}</p>}
+            {coded && (
+              <div className="spd-inspect-box" role="status" style={{ marginTop: 6 }}>
+                <strong>Seed {coded.seed}</strong>
+                <div className="spd-hint-line">{setupLine(coded)}</div>
+                {code?.ok && code.notes.map((n) => <div key={n} className="spd-hint-line">{n}</div>)}
+                <div className="spd-hint-line">Start run plays exactly this, whatever is chosen above. It fills the journal and the archive but earns no embers or Ascension.</div>
+              </div>
+            )}
+          </details>
+        )}
+
         {/* Start bar: always in view at the bottom, says exactly what will start */}
         <div className="spd-hs-footer">
           <div className="spd-hs-summary">
-            <b><UiIcon name={classIcon(trial.scenario ? ONE_EMBER.heroClass : picked)} size={16} /> {trial.scenario ? HERO_CLASS_DEFS[ONE_EMBER.heroClass].name : heroicNow && !trialOn ? `Heroic ${pickedDef.name}` : pickedDef.name}</b>
+            <b><UiIcon name={classIcon(coded?.heroClass ?? (trial.scenario ? ONE_EMBER.heroClass : picked))} size={16} /> {coded?.heroClass ? HERO_CLASS_DEFS[coded.heroClass].name : trial.scenario ? HERO_CLASS_DEFS[ONE_EMBER.heroClass].name : heroicNow && !trialOn ? `Heroic ${pickedDef.name}` : pickedDef.name}</b>
             {!classOnly && <span className="spd-hint-line"> {summary}</span>}
           </div>
           <div className="spd-hs-actions">
@@ -2090,13 +2129,13 @@ export const HeroSelectModal: React.FC<{
             {!classOnly && onStartWeekly && (
               <button
                 className="spd-btn"
-                title="Weekly Expedition: one shared seed all week, normal difficulty, no Hearth unlocks; verified board"
+                title={`Weekly Expedition: one shared seed all week, normal difficulty, no Hearth unlocks; verified board. This week: ${week.name}. ${week.line}`}
                 onClick={() => {
                   onStartWeekly(picked);
                   onClose();
                 }}
               >
-                Weekly
+                {week.omens.length ? `Weekly ${week.icon}` : 'Weekly'}
               </button>
             )}
             <button className="spd-btn spd-btn-accent" data-testid="start-run" onClick={start} autoFocus>
@@ -2115,7 +2154,7 @@ export const JournalModal: React.FC<{
   openTab?: 'history';
   history: RunRecord[];
   /** Start a new run on a past run's seed (#2589 item 10). */
-  onReplaySeed?: (seed: string, heroClass?: string, setup?: SeedBookmark) => void;
+  onReplaySeed?: (setup: RunSetup) => void;
   achievements: string[];
   onClose: () => void;
 }> = ({ engine, history, achievements, onClose, onReplaySeed, openInscriptions = false, openTab }) => {

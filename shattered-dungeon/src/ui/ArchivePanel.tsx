@@ -6,7 +6,8 @@ import { endingScene } from '../core/endings';
 import type { GameEngine } from '../core/engine';
 import { ORIGIN_BY_ID } from '../core/origins';
 import { bossName, buildLine, omenName, personalRecords, RUN_KIND_LABEL, runKind, type RunRecord } from '../core/runRecord';
-import type { SeedBookmark } from '../save/storage';
+import { setupOfRecord, writeRunCode, type RunSetup } from '../core/runCode';
+import { versionNote } from '../core/versions';
 import { copySeed } from './copySeed';
 import { compareRuns, filterAndSortRuns, loadRunBuildSnapshots, type RunFilterOptions } from './runHistoryBrowser';
 import { SeedBookmarks } from './SeedBookmarks';
@@ -29,6 +30,7 @@ function runFacts(r: RunRecord): [string, string][] {
     ['Mind', r.sanityLow !== undefined ? `lowest ${r.sanityLow}${r.darkTurns ? `, ${r.darkTurns} turns in the dark` : ''}` : undefined],
     ['At the end', r.conditions?.join('. ')],
     ['Seed', r.seed],
+    ['Version', r.party ? undefined : versionNote(r) ?? undefined],
   ];
   return rows.filter((x): x is [string, string] => Boolean(x[1]));
 }
@@ -36,7 +38,7 @@ function runFacts(r: RunRecord): [string, string][] {
 export const ArchivePanel: React.FC<{
   engine: GameEngine;
   history: RunRecord[];
-  onReplaySeed?: (seed: string, heroClass?: string, setup?: SeedBookmark) => void;
+  onReplaySeed?: (setup: RunSetup) => void;
 }> = ({ engine, history, onReplaySeed }) => {
   const [filter, setFilter] = useState<RunFilterOptions>({ outcome: 'all', sortBy: 'date', kind: 'all', query: '' });
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -57,7 +59,7 @@ export const ArchivePanel: React.FC<{
         </div>
       )}
       {bests.length > 0 && <div className="spd-hint-line">Records count ordinary, daily and weekly runs. Challenge, seeded and party runs are listed below on their own.</div>}
-      <SeedBookmarks engine={engine} onPlay={onReplaySeed ? (b) => onReplaySeed(b.seed, b.heroClass, b) : undefined} />
+      <SeedBookmarks engine={engine} onPlay={onReplaySeed} />
       {history.length > 0 && (
         <div className="spd-archive-bar">
           <select aria-label="Show runs by outcome" value={filter.outcome} onChange={(e) => setFilter({ ...filter, outcome: e.target.value as RunFilterOptions['outcome'] })}>
@@ -114,8 +116,8 @@ export const ArchivePanel: React.FC<{
             </details>
           )}
           <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
-            <button className="spd-btn" onClick={() => void copySeed(r.seed).then((ok) => setCopied(ok ? r.id : null))}>{copied === r.id ? '✓ Copied' : 'Copy seed'}</button>
-            {onReplaySeed && !r.party && <button className="spd-btn" title="The same dungeon again. A chosen seed earns no embers or Ascension." onClick={() => onReplaySeed(r.seed, r.heroClass)}>Replay seed</button>}
+            <button className="spd-btn" onClick={() => void copySeed(r.party || /^(DAILY|WEEKLY)-/.test(r.seed) ? r.seed : writeRunCode(setupOfRecord(r))).then((ok) => setCopied(ok ? r.id : null))}>{copied === r.id ? '✓ Copied' : r.party || /^(DAILY|WEEKLY)-/.test(r.seed) ? 'Copy seed' : 'Copy run code'}</button>
+            {onReplaySeed && !r.party && <button className="spd-btn" title="The same seed, omens, origin and length again. A chosen seed earns no embers or Ascension." onClick={() => onReplaySeed(setupOfRecord(r))}>Replay seed</button>}
             <button className={`spd-btn ${compareIds.includes(r.id) ? 'spd-btn-accent' : ''}`} aria-pressed={compareIds.includes(r.id)} onClick={() => setCompareIds((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p.slice(-1), r.id]))}>
               {compareIds.includes(r.id) ? '✓ Comparing' : 'Compare'}
             </button>

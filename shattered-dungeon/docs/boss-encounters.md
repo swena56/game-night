@@ -14,6 +14,31 @@ Competitive matches keep the older two-phase bosses.
 | Auric (20) | Can you hold the court shut? | a retainer beside him | no tithe on the floor in stage III | graves you can stand on, statues that block his eye |
 | Vaelor (25) | Everything at once | veiled in its own dark | while the eye is open | sconces, breakable pillars, magma |
 
+## What a guardian already knows
+
+`src/core/encounterTies.ts`. As a guardian wakes it is settled, once, which *ties* hold between it and the run so far; each
+says in a line what the hero did, and shows as a chip on the boss bar with what it means. At most one that helps and one that
+costs (Vaelor: what the hero has become, and one more), never health or damage, and never needed.
+
+| Guardian | Helps | Costs |
+|---|---|---|
+| Mire Sovereign | helped two people in the sewers: one drain already runs | drank at the oil seep: reaches for you sooner |
+| Vex | kept the watch's lamps or finished its work: one flame won't go out in stage III, and with every sconce lit **he stands down** (same reward, once) | walked in the dark: one sconce starts out |
+| Colossus | served the Wick or learned how it was drawn: starts a blow closer to overheating | carries a borrowed flame: charges sooner |
+| Auric | laid the dead to rest: three fewer retainers in all | 2,400 gold or more: his tithe comes a stage early |
+| Vaelor | three guardians undone by their own halls: one shard fewer in its first ward | (omen only) it was told |
+
+Vaelor also answers to `leanOf` (endings.ts): flame, dark, rest or balance each change what it does, for and against. Side
+runs, the laboratory and matches have no ties unless put there: `npm run` has no shortcut, use
+`npx tsx scripts/bossLab.ts --ties relief,dark_told_him` or the toggles in the dev laboratory. The omen *Word Went Down*
+brings the cost whatever the run did.
+
+## Three layouts a hall
+
+`src/core/arenaPlans.ts`: each hall has three mirrored arrangements of cover, chosen by the floor's seed. Every one has at
+least four pieces with some in each half, so a ray can always be broken. Adding one: put it in `ARENA_PLANS`, then compare
+it with the others in the laboratory before keeping it (one was moved for costing the Colossus fight 17 points).
+
 ## Rules every attack gets for free
 
 - The marks are the strike: the tiles shown are the tiles hit, and nothing else is.

@@ -19,6 +19,7 @@ import { TileType } from './types';
 import { chebyshev, getTile } from './fov';
 import { createEnemyFromTemplate } from './content';
 import { anyHeroAt, occupiedByFoe, targets, type MoveCtx } from './enemyMoves';
+import { hasTie } from './encounterTies';
 
 export type StagedBoss = 'mire_sovereign' | 'razor_phantom' | 'ironclad_colossus' | 'sovereign_auric' | 'vaelor';
 export type BossStage = 1 | 2 | 3;
@@ -229,7 +230,9 @@ export function raiseStageWard(c: MoveCtx, stage: 2 | 3): void {
   const def = BOSS_STAGES[boss.kind];
   if (def.foes) {
     const f = def.foes;
-    const want = f.count[stage - 2] + (targets(c).length >= 3 ? 1 : 0);
+    // what the run did before may have left the ward short of a hand (encounterTies.ts), never of its last
+    const short = hasTie(c.floor, stage === 2 ? 'stood_down' : 'lean_rest') ? 1 : 0;
+    const want = Math.max(1, f.count[stage - 2] + (targets(c).length >= 3 ? 1 : 0) - short);
     const alloc = c.allocId ?? (() => `ward_${Math.floor(c.rng.next() * 1e9)}`);
     for (const p of wardSpots(c, want, Boolean(f.anchored))) {
       const e = createEnemyFromTemplate(f.kind, alloc(), p.x, p.y, 'normal');

@@ -3026,6 +3026,10 @@ export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
   { id: 'lean_markets', icon: '🪙', name: 'Lean Markets', desc: 'Merchants carry half the stock and ask a third more for it (+15% score).', scoreBonus: 0.15 },
   { id: 'restless_dark', icon: '🫥', name: 'Restless Dark', desc: 'What lives in the dark notices you twice as fast (+20% score).', scoreBonus: 0.2 },
   { id: 'thin_mind', icon: '🧠', name: 'Thin Mind', desc: 'Darkness wears your sanity down half again as fast (+20% score).', scoreBonus: 0.2 },
+  // replay round
+  { id: 'cold_lamps', icon: '🕯️', name: 'Cold Lamps', desc: 'No sconce is burning when you arrive, except where a guardian waits. You can still light them (+15% score).', scoreBonus: 0.15 },
+  { id: 'bound_gear', icon: '🩸', name: 'Every Blade a Bargain', desc: 'Plain and uncommon weapons and armor you find on the floor, in chests or on a foe are cursed, and each has a pact: a gift with a price (+15% score).', scoreBonus: 0.15 },
+  { id: 'forewarned', icon: '📜', name: 'Word Went Down', desc: 'Guardians have been told about you. What would count against a hero in their halls counts against you, whatever you did (+15% score).', scoreBonus: 0.15 },
 ];
 
 /**
@@ -3036,6 +3040,7 @@ export const CHALLENGE_CONFLICTS: readonly { pair: [ChallengeId, ChallengeId]; w
   { pair: ['silent_depths', 'restricted_gear'], why: 'No merchants and fewer gear drops leave too little kit to find.' },
   { pair: ['scarce_healing', 'iron_expedition'], why: 'Weaker healing with no starting potions makes the first floors a coin toss.' },
   { pair: ['silent_depths', 'lean_markets'], why: 'There are no merchants left to be lean.' },
+  { pair: ['on_diet', 'cold_lamps'], why: 'Half the oil and nothing burning leaves too little light to play by.' },
 ];
 
 /** The omen in `ids` that `id` would conflict with, if any. */

@@ -2,7 +2,10 @@ import { mendHere, restLine } from '../core/wounds';
 import { BossHud } from './BossHud';
 import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
 import { armRanked } from './RankedPanel';
-import { weeklySeed } from '../core/rankedRun';
+import { boardOmens,rankedBoardForSeed,weeklySeed } from '../core/rankedRun';
+import { madeNow } from '../core/versions';
+import { freshSeed } from '../core/freshSeed';
+import { canShare,setupOf,type RunSetup } from '../core/runCode';
 import { runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows,foldRepeats,offerRows,plainLine,turnRecap } from './logView';
 import { hungerStage } from '../core/hunger';
@@ -290,7 +293,7 @@ const newRunId = (): string => `run-${Date.now().toString(36)}-${Math.random().t
 
 /** Earlier heroes this dungeon may hold a trace of: ordinary runs only. */
 const tracesFor = (cfg: GameConfig): Partial<GameConfig> =>
-  cfg.entry === 'seeded' || cfg.bossRush || isSideRun(cfg) || /^(DAILY|WEEKLY)-/.test(cfg.seed) ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) };
+  loadPrefs().legacyTraces === false || cfg.entry === 'seeded' || cfg.bossRush || isSideRun(cfg) || /^(DAILY|WEEKLY)-/.test(cfg.seed) ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) };
 
 export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   seed,
@@ -1326,6 +1329,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     let cfg: GameConfig = bossRush
       ? { ...own, difficulty, heroClass, maxDepth: 25, bossRush: true }
       : { ...own, difficulty, heroClass, maxDepth: runDepth(maxDepth), ...hearthConfig(heroClass, seed.startsWith('DAILY-') || own.entry === 'seeded') };
+    cfg = { ...cfg, ...madeNow() };
+    if (seed.startsWith('WEEKLY-')) cfg.challenges = boardOmens(seed);
     if (!testMap && !autoCoop) cfg = { ...cfg, ...tracesFor(cfg) };
     const engine = new GameEngine(cfg);
     armRanked(engine);
@@ -3106,13 +3111,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     keptAsideRef.current = false;
     deleteGameSlot(roomSlotKey).catch(() => {});
     const chosenClass = newClass ?? engineRef.current?.state.hero.heroClass ?? heroClass;
-    const chosenChallenges = challenges ?? engineRef.current?.state.config.challenges ?? [];
+    // a week's omens belong to its week: playing on afterwards is an ordinary run
+    const chosenChallenges = challenges ?? (old && !rankedBoardForSeed(old.seed) ? old.challenges : undefined) ?? [];
     const chosenDiff = newDifficulty ?? engineRef.current?.state.config.difficulty ?? difficulty;
     const chosenAsc = newAscension ?? engineRef.current?.state.config.ascensionLevel ?? 0;
     const chosenDepth = newMaxDepth ?? engineRef.current?.state.config.maxDepth ?? maxDepth;
-    const freshSeed = forcedSeed ?? `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const randomSeed = () => `${seed.split('-')[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const setup: GameConfig = {
-      seed: freshSeed,
+      seed: forcedSeed ?? freshSeed(randomSeed, loadArchive().filter((r) => !r.party).map((r) => r.seed), runDepth(chosenDepth)),
+      ...madeNow(),
       runId: newRunId(),
       entry: forcedSeed && !/^(DAILY|WEEKLY)-/.test(forcedSeed) ? 'seeded' : 'random',
       difficulty: chosenDiff,
@@ -3126,8 +3133,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       // round 2 Hearth: a typed-in or daily seed is shared, so it gets the base pools
       ...hearthConfig(chosenClass, Boolean(forcedSeed) || side),
     };
-    // a shared seed is the same dungeon with the same start for everyone
-    if (forcedSeed || side) setup.origin = undefined;
+    if (side) setup.origin = undefined;
     const fresh = new GameEngine({ ...setup, ...tracesFor(setup) });
     setSettlement(null);
     setTitleOpen(false);
@@ -3154,6 +3160,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setTargetMode(null);
     forceRefresh();
   };
+
+  /** Exactly the run a code, a bookmark or a record describes. The seed was chosen, so it pays no embers or Ascension. */
+  const startSetup = (s: RunSetup, cls?: HeroClass) =>
+    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined });
 
   // ── GPU soak test ──────────────────────────────────────────────────────────────────────────────────────────────
   // Crash hunting on phones: the balance bot plays a throwaway god-mode run on the live view for N minutes with one
@@ -5054,7 +5064,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       {hero && modal === 'classSelect' && (
         <HeroSelectModal
           current={hero.heroClass}
-          challenges={state?.config.challenges}
+          challenges={state && rankedBoardForSeed(state.config.seed) ? [] : state?.config.challenges}
           difficulty={state?.config.difficulty}
           ascensionLevel={state?.config.ascensionLevel ?? 0}
           maxDepth={state?.config.maxDepth ?? maxDepth}
@@ -5062,7 +5072,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           cloak={{ id: prefs.heroTint, onPick: (id) => setPrefs((p) => { const next = { ...p, heroTint: id }; savePrefs(next); return next; }) }}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed(), 'normal', 0, 25, false, false, {})) : undefined}
-          onStartWeekly={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], weeklySeed(), 'normal', 0, 25, false, false, {})) : undefined}
+          onStartCode={!coopState ? (s, cls) => confirmAbandon(() => startSetup(s, cls)) : undefined}
+          onStartWeekly={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, boardOmens(weeklySeed()), weeklySeed(), 'normal', 0, 25, false, false, {})) : undefined}
           classOnly={Boolean(coopState)}
           onSelect={(cls, challenges, diff, ascLvl, nextDepth, heroic, bossRush, customSeed, trial) => {
             if (coopState) {
@@ -5369,10 +5380,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onReplaySeed={
             coopState
               ? undefined
-              : (seed, cls, setup) =>
+              : (s) =>
                   confirmAbandon(() => {
                     setModal('none');
-                    handleRestart((cls as HeroClass) ?? hero?.heroClass ?? 'warrior', (setup?.challenges ?? []) as ChallengeId[], seed, setup?.difficulty, setup ? 0 : undefined, setup?.maxDepth, setup ? false : undefined, setup ? false : undefined, {});
+                    startSetup(s, hero?.heroClass);
                   })
           }
         />
@@ -5462,17 +5473,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 </button>
               )}
             </div>
-            {state && (
-              <SeedSharePanel
-                card={{
-                  seed: state.config.seed,
-                  heroClass: state.hero.heroClass,
-                  difficulty: state.config.difficulty,
-                  mutators: state.config.challenges,
-                  maxDepth: state.config.maxDepth,
-                }}
-              />
-            )}
+            {state && !coopState && canShare(state.config) && <SeedSharePanel setup={setupOf(state.config)} />}
             <p className="spd-hint-line">Your run is saved as you play. Esc resumes.</p>
           </div>
         </div>
@@ -5651,7 +5652,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             syncAndSave();
           }}
           onAgain={() => handleRestart(state.hero.heroClass)}
-          onReplay={() => handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed)}
+          onReplay={() => (canShare(state.config) ? startSetup(setupOf(state.config)) : handleRestart(state.hero.heroClass, state.config.challenges, state.config.seed))}
+          onPractice={(stage) => handleRestart(state.hero.heroClass, [], undefined, state.config.difficulty, 0, 25, false, false, { practice: stage })}
           onNewRun={() => setModal('classSelect')}
           onJournal={() => setModal('journal')}
           onOpenRoomResults={onOpenRoomResults ? () => { setShowEndModal(false); onOpenRoomResults(); } : undefined}
