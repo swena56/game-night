@@ -1381,6 +1381,23 @@ export function isShieldFacing(enemy: Enemy, fromX: number, fromY: number): bool
   return dot >= 0.7;
 }
 
+/**
+ * The step that brings (x, y) round a raised tower shield, still beside its bearer: for the bots, who used to stand in
+ * front of one and hit the shield for dozens of turns. Null when the way in is already open, or there is no room.
+ */
+export function stepRoundShield(floor: DungeonFloor, x: number, y: number, foe: Enemy, bad?: (x: number, y: number) => boolean): { x: number; y: number } | null {
+  if (chebyshev(x, y, foe.x, foe.y) !== 1 || !isShieldFacing(foe, x, y)) return null;
+  for (const d of DIRS_8) {
+    const nx = x + d.dx;
+    const ny = y + d.dy;
+    if (chebyshev(nx, ny, foe.x, foe.y) !== 1 || isShieldFacing(foe, nx, ny)) continue;
+    const cell = getTile(floor, nx, ny);
+    if (!cell || !isPassable(cell.type, false) || cell.type === TileType.Lava || floor.enemies.some((e) => e.hp > 0 && e.x === nx && e.y === ny)) continue;
+    if (!bad?.(nx, ny)) return { x: nx, y: ny };
+  }
+  return null;
+}
+
 /** Brimstone Warden aura (phase 4): is this foe within 2 tiles of a living warden other than itself? */
 export function isWarded(floor: DungeonFloor, enemy: Enemy): boolean {
   return floor.enemies.some(

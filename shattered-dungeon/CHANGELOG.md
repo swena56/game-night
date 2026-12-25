@@ -14,6 +14,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 In arena matches a throw stays spent, as before. Races are played by the co-op rules, so they get all of this.
 Companions leave a lamp dark where the wind would only put it out again, unless they need its oil.
+Companions step round a Gaol Bulwark's tower shield instead of standing in front of it and striking the shield.
 
 ## 1.4.0 (unreleased): one dungeon
 

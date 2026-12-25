@@ -17,6 +17,7 @@ import { willSurpriseAttack } from '../core/combat';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
 import { hasBridgeEscape } from '../core/bridgeSafety';
 import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
+import { stepRoundShield } from '../core/ai';
 import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../core/fov';
 import { diagonalBlocked, findPath } from '../core/pathfinding';
@@ -628,6 +629,12 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (Math.max(Math.abs(near.x - hero.x), Math.abs(near.y - hero.y)) <= 1) {
         // gameplay depth phase 1: slam a foe into a wall/foe to stagger it, or into a hazard, then hit the opening
         if (kickPays(eng.getFloor(), hero.x, hero.y, near, eng.state.turn) && hero.hp > hero.maxHp * 0.3 && eng.kickAt(near.x, near.y)) continue;
+        // the game says to step round a tower shield, so the bot does
+        const round = stepRoundShield(floor, hero.x, hero.y, near, (x, y) => foes.some((e) => e.windup?.tiles.some((t) => t.x === x && t.y === y)));
+        if (round) {
+          eng.moveOrAct(round.x - hero.x, round.y - hero.y);
+          if (eng.state.turn !== before) continue;
+        }
         eng.moveOrAct(dx, dy);
       } else {
         const path = eng.planPathTo(near.x, near.y);

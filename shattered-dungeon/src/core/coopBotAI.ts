@@ -21,6 +21,7 @@ import type {
 } from './coopTypes';
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
+import { stepRoundShield } from './ai';
 import { WIND_REGIONS } from './wind';
 import { weaponArtBlock } from './actions/heroActions';
 import { getWeaponFamilyArt } from './content';
@@ -1816,6 +1817,20 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
             reason: `Skirmisher: ${adjEnemies.length} foes on me; slipping out to re-flank`,
           });
         }
+      }
+      // a raised tower shield stops most of a blow from the front: go round it
+      const round = holding ? null : stepRoundShield(floor, hero.x, hero.y, target, (x, y) => hardOccupied.has(y * floor.width + x) || isTileHazard(floor, x, y, false) > 0);
+      if (round) {
+        return finalize(bs, {
+          command: { type: 'move', dx: round.x - hero.x, dy: round.y - hero.y },
+          label: 'Bot: Step Round Shield',
+          mode: 'combat',
+          objective: { kind: 'enemy', targetId: target.id, x: target.x, y: target.y, label: `Flanking ${target.name}` },
+          destination: round,
+          targetX: round.x,
+          targetY: round.y,
+          reason: `${target.name}'s shield faces me; stepping round it`,
+        });
       }
       return finalize(bs, {
         command: { type: 'move', dx: Math.sign(target.x - hero.x), dy: Math.sign(target.y - hero.y) },
