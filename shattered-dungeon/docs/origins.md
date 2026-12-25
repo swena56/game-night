@@ -47,6 +47,7 @@ fails if a bundled package isn't named.
 1. **The weapon table.** Keep it, or give Torchworn its own. Stage 2 changes the balance anyway, so that is the cheap moment.
 2. **The item list.** Rename the group marked "Owner decides", or accept it.
 3. **Whether to have the code compared**, by someone who knows both, before a public release.
-4. **A licence.** The project has none, so by default nobody else may reuse it. Some answers to 1 and 3 narrow the choice.
+4. ~~A licence.~~ Decided on 25 December 2026: GPL-3 for Torchworn, the same licence as the original, with credit in the game. If
+   the comparison in 3 finds code from the original, its copyright notices have to be added.
 
 `tests/borrowed_names.test.ts` fails if a replaced name comes back.

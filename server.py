@@ -49,7 +49,8 @@ STATIC_DIR = os.path.join(APP_DIR, "static")
 DATA_DIR = os.path.join(APP_DIR, "data")
 CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css",
                  ".webmanifest": "application/manifest+json", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
-                 ".woff2": "font/woff2", ".gz": "application/octet-stream"}  # .gz: the OCR model (static/vendor/tesseract)
+                 ".woff2": "font/woff2", ".txt": "text/plain",  # licences
+                 ".gz": "application/octet-stream"}  # .gz: the OCR model (static/vendor/tesseract)
 MAX_PLAYERS = 6
 # Overall points for the evening: a win, playing a game to the end, and walking out of a live game.
 POINTS_WIN, POINTS_PLAYED, POINTS_QUIT = 3, 1, -2

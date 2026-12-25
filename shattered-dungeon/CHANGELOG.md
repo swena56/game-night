@@ -4,6 +4,10 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## Unreleased
 
+### Licence
+- Torchworn is free software under the GNU General Public License, version 3. Settings has the licence, the source code and fuller
+  credit to Shattered Pixel Dungeon.
+
 ### Changed
 - A Gilded Chaplain can mend five times, and the log says when its light is spent. Two of them could keep an armoured foe standing
   for ever.

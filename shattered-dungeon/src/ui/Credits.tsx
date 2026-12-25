@@ -15,6 +15,10 @@ export const MIT_PARTS: [name: string, copyright: string][] = [
   ['component-emitter', 'Copyright (c) 2014 Component contributors <dev@component.io>'],
 ];
 
+/** The GPL asks that whoever gets the game can also get its licence and its source. */
+export const LICENCE_URL = '/games/shattered-LICENSE.txt';
+export const SOURCE_URL = 'https://github.com/swena56/game-night/tree/main/shattered-dungeon';
+
 export const Credits: React.FC = () => (
   <>
     <details className="spd-about" data-testid="about-privacy">
@@ -29,7 +33,8 @@ export const Credits: React.FC = () => (
     </details>
     <details className="spd-about" data-testid="about-credits">
       <summary>Credits and licences</summary>
-      <p>Torchworn is its own program, inspired by Shattered Pixel Dungeon by Evan Debenham, which grew from Pixel Dungeon by Oleg Dolya. It isn't connected with either.</p>
+      <p>Torchworn is its own program, inspired by Shattered Pixel Dungeon by Evan Debenham, which grew from Pixel Dungeon by Oleg Dolya. Its weapon damage and strength rules and some item names follow Shattered Pixel Dungeon's. It isn't connected with either.</p>
+      <p>Copyright © 2026 the Torchworn authors. Torchworn is free software under the GNU General Public License, version 3: you may share and change it under the same terms. It comes with no warranty. <a href={LICENCE_URL} target="_blank" rel="noopener noreferrer">Read the licence</a> or <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">get the source code</a>.</p>
       <p>Lettering: Alegreya SC (Copyright 2011 The Alegreya Project Authors) and Barlow Semi Condensed (Copyright 2017 The Barlow Project Authors), under the SIL Open Font License 1.1. The licence comes with the fonts and is at openfontlicense.org.</p>
       <p>Built with these, under the MIT License:</p>
       <ul>{MIT_PARTS.map(([name, copyright]) => <li key={name}><strong>{name}</strong><br />{copyright}</li>)}</ul>

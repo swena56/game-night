@@ -1,7 +1,8 @@
 /** The licence notices we owe are in the game, and none is missing for a package the game is built from (TW-601). */
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { MIT_PARTS } from '../src/ui/Credits';
+import { LICENCE_URL, MIT_PARTS } from '../src/ui/Credits';
 
 const shown = MIT_PARTS.map(([, c]) => c).join('\n').toLowerCase();
 const PACKAGES = ['three', 'react', 'react-dom', 'scheduler', 'socket.io-client', 'socket.io-parser', 'engine.io-client', 'engine.io-parser', '@socket.io/component-emitter'];
@@ -17,4 +18,11 @@ it.each(PACKAGES)('%s: its own copyright holder is named', (name) => {
 it('a new dependency makes this fail until it is credited or listed here as server-only', () => {
   const deps = Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies);
   expect(deps.filter((d) => !PACKAGES.includes(d)).sort()).toEqual(['socket.io', 'tsx']);
+});
+
+it('the licence is the GPL as published, and travels with the built game', () => {
+  const text = readFileSync('LICENSE');
+  expect(createHash('sha256').update(text).digest('hex')).toBe('3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986');
+  expect(readFileSync(`../static${LICENCE_URL}`).equals(text)).toBe(true);
+  expect(JSON.parse(readFileSync('package.json', 'utf8')).license).toBe('GPL-3.0-only');
 });

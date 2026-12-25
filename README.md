@@ -535,6 +535,9 @@ boost doesn't leave gaps, and a full resync goes out every 3 s.
 - The browser predicts its own mallet with the same speed cap and extrapolates the puck between
   updates, so it stays smooth.
 
+Torchworn (`shattered-dungeon/`) is under the GNU General Public License, version 3: see
+[its README](shattered-dungeon/README.md). The other games have no licence yet.
+
 `static/vendor/three.min.js` is three.js r128 (MIT licence), kept in the repo so the game also
 works on a LAN without internet. It is only downloaded when someone opens a 3D game (Spire Siege, Lucky Letters, Chess).
 

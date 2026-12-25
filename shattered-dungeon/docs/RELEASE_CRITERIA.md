@@ -53,7 +53,7 @@ Tick a box only with evidence: a run, a commit, a session note. "The code exists
 | - [ ] A complete keyboard run and a complete screen-reader run | Yes | Neither on record |
 | **Right to publish** | | |
 | - [ ] Origins audit signed off by the owner | **Yes** | Not started |
-| - [ ] A licence for the project, chosen by the owner | **Yes** | None |
+| - [x] A licence for the project, chosen by the owner | **Yes** | GPL-3 for Torchworn, 25 December 2026 |
 | - [ ] Credits: three.js, React, Socket.IO, fonts, inspiration | **Yes** | Font licences are in the repository; notices for three.js and React are inside the bundle |
 | **Running it** | | |
 | - [ ] A deploy and a rollback, each done once from the page alone | Yes | Written, not practised |

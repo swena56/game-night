@@ -1,6 +1,6 @@
 [
- {"id": "REL-1", "severity": "high", "state": "open", "what": "Some names, weapon numbers and strength rules follow Shattered Pixel Dungeon, which is GPL-3 (docs/origins.md)", "plan": "Only the owner can decide: rename and renumber, or publish under GPL-3. Play at home is not affected"},
- {"id": "REL-2", "severity": "high", "state": "open", "what": "The project has no licence of its own", "plan": "Only the owner can choose one. It depends on REL-1"},
+ {"id": "REL-1", "severity": "medium", "state": "open", "what": "Some names, weapon numbers and strength rules follow Shattered Pixel Dungeon, which is GPL-3 (docs/origins.md)", "plan": "Published under GPL-3 with credit, 2026-12-25. Own numbers and names with the next balance pass; the program code has not been compared"},
+ {"id": "REL-2", "severity": "high", "state": "fixed", "what": "The project has no licence of its own", "plan": "GPL-3, chosen by the owner on 2026-12-25, for Torchworn only"},
  {"id": "REL-3", "severity": "medium", "state": "accepted", "what": "No measurements from a real phone, tablet or slow computer: every figure is from a software renderer", "plan": "Settings, Performance panel, Run benchmark, on two phones and a desktop"},
  {"id": "REL-4", "severity": "medium", "state": "accepted", "what": "Some phones with a Mali graphics chip lose the 3D view after about 15 minutes. It comes back by itself, on Low", "plan": "The cause can only be looked for on such a phone"},
  {"id": "REL-5", "severity": "medium", "state": "accepted", "what": "Nobody new to the game has been watched playing it", "plan": "docs/play-session-sheet.md, five people"},
