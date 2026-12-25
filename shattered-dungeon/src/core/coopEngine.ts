@@ -3225,11 +3225,13 @@ export class CoopEngine {
       }
 
       case 'meeting': {
-        const ctx = { ...this.delveCtx(), threads: (this.state.threads ??= newThreads()), recalc: (h: Hero) => this.recalcHeroDerived(h as CoopHero) };
+        const threads = this.state.threads ?? newThreads();
+        const ctx = { ...this.delveCtx(), threads, recalc: (h: Hero) => this.recalcHeroDerived(h as CoopHero) };
         if (this.state.match || !answerMeeting(ctx, cmd.choice, hero, hero.playerName)) {
           this.lastRejectReason = 'That answer can’t be given here.';
           return 0;
         }
+        this.state.threads = threads;
         return 1;
       }
 

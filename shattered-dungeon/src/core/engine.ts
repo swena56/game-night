@@ -662,8 +662,10 @@ export class GameEngine {
   /** Answer it. Costs a turn; false, and nothing changed, when that answer can't be given. */
   public answerMeeting(option: string): boolean {
     if (this.state.status !== 'playing') return false;
-    const ctx = { ...this.delveCtx(), threads: (this.state.threads ??= newThreads()), recalc: () => this.recalcHeroDerived() };
+    const threads = this.state.threads ?? newThreads(); // kept only if the answer was taken: a refusal changes nothing
+    const ctx = { ...this.delveCtx(), threads, recalc: () => this.recalcHeroDerived() };
     if (!answerMeetingShared(ctx, option, this.state.hero, 'You')) return false;
+    this.state.threads = threads;
     this.finishHeroAction(1);
     return true;
   }
