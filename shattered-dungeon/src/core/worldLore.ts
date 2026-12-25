@@ -352,6 +352,11 @@ export const MYSTERIES: readonly MysteryDef[] = [
     answer: 'The Hollow is what stays when a person has been wholly forgotten: no name and no face, only the wish to stand near somebody who still has both. Fire reminds it of what it was. That is why it goes.',
   },
   {
+    id: 'shut_from_within', question: 'Who shut the hidden doors?', sigil: 'deep', need: 4, open: true,
+    clues: ['way_wax_seam', 'way_fevered_door', 'way_dead_contact', 'way_blind_glass', 'way_night_door', 'way_hollow_wall', 'meet_table', 'veiled_door'],
+    answer: 'They were all shut from the inside. Each one asks for something: warmth, breath, a voice, the nerve to stand in the dark. Those are things the forgotten have not got. It was a good plan. The rooms are empty, and nobody has written down how they left.',
+  },
+  {
     id: 'the_tenth', question: 'Why does this place know you?', sigil: 'nine', need: 3, open: true,
     clues: ['sign_tenth', 'room_tenth_camp', 'room_singing_stone', 'plaque_halls', 'veiled_door', 'sign_ash_names', 'person_cartographer'],
     answer: 'Some say each descent is the same one, forgotten at the bottom and begun again at the top. Some say the deep only shows you what you bring. The camp was laid for you by someone. Nobody has written down who.',

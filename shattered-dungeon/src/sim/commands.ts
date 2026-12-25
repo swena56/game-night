@@ -6,6 +6,7 @@
  * this file knows about time, animation or the screen.
  */
 import type { GameEngine } from '../core/engine';
+import { meetingDef } from '../core/meetings';
 import { chebyshev, getTile, isPassable } from '../core/fov';
 import { TileType, type Item } from '../core/types';
 
@@ -28,7 +29,7 @@ export const PLAYER_COMMANDS = {
   buyShopItem: ['int', 'id?', 'id?'], useShopService: ['any'], sellInventoryItem: ['id'], sellItem: ['id'], sellItems: ['any', 'flag?'],
   buyBackItem: ['id'], salvageItems: ['any'], haggleShop: [], gambleCurioChest: ['any'],
   brewRecipe: ['id'], craftReinforceWithScrap: ['id'], craftRerollAffixes: ['id'], activateStation: ['id?'], stepPastStation: ['id'], tradeAtCampfire: ['id?'],
-  acceptChallenge: ['id'], activateShrine: ['id', 'flag?'], interactQuestNpc: ['id?'], claimBranchRelic: [],
+  acceptChallenge: ['id'], activateShrine: ['id', 'flag?'], answerMeeting: ['id'], interactQuestNpc: ['id?'], claimBranchRelic: [],
   spendTalentPoint: ['id'], chooseLevelUpTalent: ['id'], chooseSubclass: ['id'], chooseStartBoon: ['id'], skipStartBoon: [],
   chooseRelic: ['any', 'id?'], choosePrep: ['any'], chooseEdge: ['id', 'id'], declineEdge: [], pickRushDraft: ['id'],
   claimAmuletVictory: ['id?'], beginAmuletAscent: [], continueEndless: [],
@@ -154,6 +155,8 @@ export function plausibleCommands(eng: GameEngine): Command[] {
     out.push(cmd('haggleShop'));
   }
   if (eng.isNearQuestNpc()) out.push(cmd('interactQuestNpc', 'armor'));
+  const met = eng.getAdjacentMeeting();
+  if (met) for (const o of meetingDef(met.id)?.options ?? []) out.push(cmd('answerMeeting', o.id));
   const shrine = eng.getAdjacentShrine();
   if (shrine) out.push(cmd('activateShrine', shrine.id));
   const station = eng.getNearbyStation();

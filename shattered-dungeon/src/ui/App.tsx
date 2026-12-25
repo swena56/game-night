@@ -158,6 +158,8 @@ import { FLARE_OIL_COST } from '../core/actions/delve';
 import { pickArtTarget } from './aimPick';
 import { healPotionFor } from './healPotion';
 import { reachFor, windowAt } from './nearby';
+import { MeetingModal } from './MeetingModal';
+import { meetingDef } from '../core/meetings';
 import { askableAt } from '../core/section4Features';
 import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pathToStairs,type ExploreStop } from '../core/exploreRun';
 import { AimBanner } from './hud/AimBanner';
@@ -223,7 +225,7 @@ export interface ShatteredAppProps {
 }
 
 
-type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'challenge' | 'station' | 'hero' | 'journal' | 'inscription' | 'inscriptionCodex' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'look' | 'report' | 'coop' | 'trade';
+type ActiveModal = 'pause' | 'none' | 'swap' | 'inventory' | 'alchemy' | 'shop' | 'shrine' | 'meeting' | 'challenge' | 'station' | 'hero' | 'journal' | 'inscription' | 'inscriptionCodex' | 'debug' | 'quest' | 'classSelect' | 'settings' | 'shortcuts' | 'rules' | 'look' | 'report' | 'coop' | 'trade';
 
 type TargetMode =
   | null
@@ -2126,6 +2128,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         flashToast(gateHint(floorNow, tx, ty));
         return;
       }
+      const met = floorNow.meeting;
+      if (met && !met.done && met.x === tx && met.y === ty && eng.getAdjacentMeeting()) {
+        setModal('meeting');
+        return;
+      }
       const m = floorNow.inscription;
       const mark = m?.seen && m.x === tx && m.y === ty ? m : undefined;
       if (mark?.read) {
@@ -2137,7 +2144,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const shelf = tile?.type === TileType.Bookshelf;
       const odd = floorNow.strange?.found && floorNow.strange.x === tx && floorNow.strange.y === ty;
       const veil = floorNow.veiled?.seen && !floorNow.veiled.used && floorNow.veiled.x === tx && floorNow.veiled.y === ty ? floorNow.veiled : undefined;
-      if (mark || sconce || ex || shelf || odd || veil) {
+      const way = floorNow.ways?.some((w) => w.seen && !w.open && w.x === tx && w.y === ty);
+      if (mark || sconce || ex || shelf || odd || veil || way) {
         const bump = () => {
           const h = engineRef.current?.state.hero;
           if (!h || Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) !== 1) return;
@@ -2766,7 +2774,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       leave();
     };
   }, [prefs.playNotes]);
-  const offer = chasmPrompt ? 'chasm' : modal === 'shrine' || modal === 'challenge' || modal === 'quest' ? modal : null;
+  const offer = chasmPrompt ? 'chasm' : modal === 'shrine' || modal === 'meeting' || modal === 'challenge' || modal === 'quest' ? modal : null;
   useEffect(() => {
     if (!offer || !notingRef.current()) return;
     // taking an offer always says so in the log
@@ -4649,6 +4657,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 );
               })()}
               {(() => {
+                const met = eng.getAdjacentMeeting();
+                const def = met && meetingDef(met.id);
+                return def && (
+                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact data-testid="meeting-open" onClick={() => setModal('meeting')}>
+                    {def.icon} {def.name}
+                  </button>
+                );
+              })()}
+              {(() => {
                 const sh = eng.getAdjacentShrine();
                 if (!sh) return null;
                 const sm = SHRINE_META[sh.kind];
@@ -5285,6 +5302,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           onRefresh={() => { syncAndSave(); forceRefresh(); }}
         />
       )}
+      {eng && modal === 'meeting' && (() => {
+        const met = eng.getAdjacentMeeting();
+        if (!met) return null;
+        return (
+          <MeetingModal
+            engine={eng}
+            meeting={met}
+            onClose={() => setModal('none')}
+            onAnswer={(choice) => {
+              void dispatchCoopOrLocal({ type: 'meeting', choice }, () => eng.answerMeeting(choice));
+              setModal('none');
+              if (!coopState) { syncAndSave(); forceRefresh(); }
+            }}
+          />
+        );
+      })()}
       {eng && modal === 'shrine' && (() => {
         const sh = eng.getAdjacentShrine();
         if (!sh) return null;

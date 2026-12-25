@@ -387,6 +387,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <p className="spd-mk-greeting">{def.greeting}</p>
+        {floor.merchant?.word && <p className="spd-hint-line" data-testid="merchant-word">{floor.merchant.word === 'bad' ? '📒 They have heard you take what is not yours: prices are a tenth higher.' : '🤝 They have heard well of you: prices are a little lower.'}</p>}
 
         <div className="tw-tabs" role="tablist" aria-label="Merchant">
           {tabs.map(([t, label, n]) => (

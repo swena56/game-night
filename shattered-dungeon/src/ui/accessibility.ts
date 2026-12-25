@@ -1,3 +1,4 @@
+import { sealDef } from '../core/sealedWays';
 import { awarenessState } from '../core/awareness';
 import { SANITY } from '../core/sanity';
 import { TileType, type GameState, type Item, type SimEvent } from '../core/types';
@@ -179,6 +180,10 @@ export function describeSoundCaption(
         text: ev.type === 'echo' ? 'An old sound, a long way off' : 'A held note, from the wall',
         priority: 'normal',
       };
+    case 'way_sensed':
+      return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: sealDef(ev.seal)?.caption ?? 'A hollow sound', priority: 'high' };
+    case 'way_opened':
+      return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: ev.forced ? 'Stone breaks' : 'Stone slides open', priority: 'normal' };
     case 'hollow_stir':
       return {
         id: captionSeq++,
@@ -335,7 +340,7 @@ export const RULES_REFERENCE: RuleEntry[] = [
     id: 'discoveries',
     category: 'Exploration',
     title: 'Reading the Dungeon',
-    body: 'Some writing shows only by one kind of light: a bright torch held close, a fire that is not yours, a colder light such as crystal or a spell, or none at all. The stain it leaves tells you which. Now and then a room is unlike the others, with one thing standing in the middle of it: bump that once to hear what it asks, again to accept, or walk away. When nothing is hunting you, the stone may replay a moment it kept; it is only a memory and cannot touch you. Between 20 and 59 sanity a hero may also notice things set in a wall that a settled mind misses. Those stay put, have a name when inspected and answer a bump. Shapes that vanish are only nerves. Below 20 nothing answers.',
+    body: 'Some writing shows only by one kind of light: a bright torch held close, a fire that is not yours, a colder light such as crystal or a spell, or none at all. The stain it leaves tells you which. Now and then a room is unlike the others, with one thing standing in the middle of it: bump that once to hear what it asks, again to accept, or walk away. When nothing is hunting you, the stone may replay a moment it kept; it is only a memory and cannot touch you. Between 20 and 59 sanity a hero may also notice things set in a wall that a settled mind misses. Those stay put, have a name when inspected and answer a bump. Shapes that vanish are only nerves. Below 20 nothing answers. A wall the log calls odd is hiding a way through. Searching it does nothing: inspect it, and think what would answer it, since fire, frost, lightning, steam, darkness and noise all can. Most can also be forced by hand, and lose something for it. Somebody standing in the middle of a room may be answered in several ways, and some of them remember.',
     keywords: ['discovery', 'writing', 'sign', 'echo', 'memory', 'shrine', 'journal', 'mystery', 'veiled', 'peddler', 'secret', 'light', 'sanity', 'hallucination'],
   },
   {

@@ -145,6 +145,7 @@ export type PlayerCommand =
   | { type: 'switch_class'; heroClass: HeroClass }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }
+  | { type: 'meeting'; choice: string }
   | { type: 'use_shrine'; shrineId: string; grand?: boolean }
   /** Work a forge station beside you, or take a campfire trader's offer (the client asks first). */
   | { type: 'use_station'; stationId: string }
@@ -427,6 +428,8 @@ export interface CoopGameState {
   causeOfDeath: string;
   /** What this run will be remembered by, and how it ended (co-op only; chronicle.ts, endings.ts). */
   chronicle?: import('./chronicle').Chronicle;
+  /** Who the party has met, what was done, and who is due back (co-op only; meetings.ts). */
+  threads?: import('./meetings').Threads;
   ending?: import('./endings').EndingId;
   score: number;
   discoveredEnemies: EnemyKind[];

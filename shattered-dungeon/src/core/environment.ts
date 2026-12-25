@@ -1,5 +1,6 @@
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero, type TrapKind } from './types';
 import { getTile, inBounds, isSolid } from './fov';
+import { answerWays } from './wayAnswers';
 import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
@@ -292,6 +293,7 @@ export function triggerTrap(
 }
 
 export function igniteArea(floor: DungeonFloor, cx: number, cy: number, radius: number): void {
+  answerWays(floor, cx, cy, radius, 'heat');
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
       const nx = cx + dx;
@@ -329,6 +331,7 @@ export function frostBurst(
   events: EventBus,
   otherHeroes: readonly Hero[] = []
 ): void {
+  answerWays(floor, cx, cy, radius, 'cold');
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
       const nx = cx + dx;

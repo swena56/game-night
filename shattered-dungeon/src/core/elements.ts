@@ -22,6 +22,7 @@ import { insulatorTakes, shockImmune } from './legendaries';
 import { recordFloorCounterplay } from './bossScripts';
 import { DIRS_4, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
 import { getTile, inBounds, isSolid } from './fov';
+import { answerWays } from './wayAnswers';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
 
@@ -65,8 +66,16 @@ export interface ShockCtx {
  * Lightning that struck (x, y) for `dmg` runs through the pool there. Everyone else standing in that water takes
  * POOL_SHARE of it (at least 1). `skipIds` are actors the strike itself already hit. Returns how many it reached.
  */
+/** Lightning came down at (x, y): a dead contact within a step of it, or of the pool it ran through, wakes. */
+export function sparkWays(floor: DungeonFloor, x: number, y: number): void {
+  if (!floor.ways?.some((w) => !w.open && w.answers === 'spark')) return;
+  answerWays(floor, x, y, 1, 'spark');
+  for (const p of waterPool(floor, x, y)) answerWays(floor, p.x, p.y, 1, 'spark');
+}
+
 export function conductShock(ctx: ShockCtx, x: number, y: number, dmg: number, skipIds: readonly string[] = []): number {
   wakeCrystals(ctx.floor, x, y, WAKE_REACH, ctx.events); // the Warren's crystal answers a spark
+  sparkWays(ctx.floor, x, y);
   const pool = waterPool(ctx.floor, x, y);
   if (pool.length < 2) return 0;
   const wet = new Set(pool.map((p) => p.y * ctx.floor.width + p.x));

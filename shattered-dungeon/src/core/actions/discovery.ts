@@ -16,6 +16,8 @@ import type { HollowCtx } from '../hollow';
 import { addFuel, effectiveStance, torchFuel, TORCH_MAX } from '../light';
 import { makeNoise, sendToLook } from '../noise';
 import { restoreSanity, sanityOf, SANITY } from '../sanity';
+import { describeMeeting, noticeMeeting } from './meetings';
+import { bumpWay, describeWay, tickWays } from '../sealedWays';
 import { applyStatus } from '../status';
 import { CIRCLE_SANITY, HEARTH_OIL, RISEN, SHRINE_OIL, strangeDef, type PlacedStrange } from '../strangeRooms';
 import type { Hero, Item } from '../types';
@@ -35,6 +37,8 @@ export function tickDiscoveries(ctx: HollowCtx, hero: Hero, allies: readonly Her
   const { floor } = ctx;
   if (floor.signs) tickSigns(ctx, hero, allies);
   if (floor.echoes) tickEchoes(ctx, hero);
+  if (floor.ways) tickWays(ctx, hero, allies);
+  if (floor.meeting) noticeMeeting(ctx, hero);
 
   const s = floor.strange;
   const def = s && !s.found ? strangeDef(s.id) : undefined;
@@ -76,7 +80,7 @@ export function bumpDiscovery(ctx: DelveCtx, x: number, y: number, hero: Hero, h
   if (s && s.x === x && s.y === y) return bumpStrange(ctx, s, hero, heroName);
   const v = ctx.floor.veiled;
   if (v && v.x === x && v.y === y && v.seen) return bumpVeiled(ctx, v, hero, heroName);
-  return false;
+  return bumpWay(ctx, x, y, hero, heroName);
 }
 
 /** First bump by this hero: say the offer. */
@@ -334,6 +338,10 @@ export function describeDiscovery(floor: DelveCtx['floor'], x: number, y: number
     const def = VEILED_DEFS[v.kind];
     return { title: `🫥 ${def.name}`, detail: v.used ? def.spent : `${def.see} It only answers a mind the dark has been at, and not one it has finished with.` };
   }
+  const met = describeMeeting(floor, x, y);
+  if (met) return met;
+  const way = describeWay(floor, x, y);
+  if (way) return way;
   const sign = floor.signs?.find((q) => q.x === x && q.y === y && (q.hinted || q.read));
   if (sign) return { title: '✒️ Faint writing', detail: sign.read ? 'You have read it. The words are in your journal.' : 'There is something here, but not by this light.' };
   return null;

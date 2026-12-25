@@ -376,7 +376,7 @@ export function buildStoryParts(k: PropKit, floor: DungeonFloor): void {
     });
   }
   // a strange room's dressing; the thing in the middle is drawn by discoveryModels.ts, as it changes when used
-  (floor.strange?.props ?? []).forEach((p, i) => {
+  [...(floor.strange?.props ?? []), ...(floor.meeting?.props ?? [])].forEach((p, i) => {
     const tx = Math.round(p.x), ty = Math.round(p.y);
     k.atPoint(p.x, p.y, p.r, ty * W + tx);
     PROP[p.k]?.(k, tx * 31 + ty * 17 + i, p.v ?? 0);
@@ -613,6 +613,7 @@ export function buildLandmarkParts(k: PropKit, floor: DungeonFloor, glows: World
 export function landmarkBodyTiles(floor: DungeonFloor): Set<number> {
   const out = new Set<number>();
   if (floor.strange) out.add(floor.strange.y * floor.width + floor.strange.x);
+  if (floor.meeting) out.add(floor.meeting.y * floor.width + floor.meeting.x);
   const lm = floor.landmark;
   if (!lm) return out;
   for (const c of cells(lm, 'X')) out.add(c.y * floor.width + c.x);

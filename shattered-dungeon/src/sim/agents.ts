@@ -478,7 +478,7 @@ function* exploiter(ctx: AgentContext): Generator<void, void, void> {
       { m: 'sellItems', a: [['no-such-item', 'no-such-item'], false] }, { m: 'buyBackItem', a: ['no-such-item'] }, { m: 'salvageItems', a: [['no-such-item']] },
       { m: 'chooseRelic', a: ['no-such-relic'] }, { m: 'chooseStartBoon', a: ['no-such-boon'] }, { m: 'chooseEdge', a: ['no-such-item', 'keen'] },
       { m: 'spendTalentPoint', a: ['no-such-talent'] }, { m: 'chooseLevelUpTalent', a: ['no-such-talent'] }, { m: 'chooseSubclass', a: ['no-such-path'] },
-      { m: 'acceptChallenge', a: ['no-such-room'] }, { m: 'activateShrine', a: ['no-such-shrine'] }, { m: 'activateShrine', a: ['no-such-shrine', true] }, { m: 'pickupGroundItem', a: ['no-such-item'] },
+      { m: 'acceptChallenge', a: ['no-such-room'] }, { m: 'activateShrine', a: ['no-such-shrine'] }, { m: 'answerMeeting', a: ['no-such-answer'] }, { m: 'activateShrine', a: ['no-such-shrine', true] }, { m: 'pickupGroundItem', a: ['no-such-item'] },
       { m: 'useShopService', a: [{ service: 'temper', itemId: worn?.id, price: 0 }] }, { m: 'useShopService', a: [{ service: 'mend', price: -50 }] },
       { m: 'kickAt', a: [h.x + 5, h.y] }, { m: 'kickAt', a: [-1, -1] }, { m: 'useWeaponArt', a: [-5, 999] }, { m: 'toggleDoorAjar', a: [-1, 0] }, { m: 'tossFlare', a: [-3, 4000] },
       { m: 'brewRecipe', a: ['no-such-recipe'] }, { m: 'imbueStaff', a: ['no-such-wand'] }, { m: 'claimBranchRelic', a: [] }, { m: 'continueEndless', a: [] }, { m: 'pickRushDraft', a: ['no-such-item'] },

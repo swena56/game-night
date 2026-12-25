@@ -98,6 +98,24 @@ const TWO_ROOMS = [
   '###################',
 ];
 
+const MOUTH = [
+  '##################',
+  '########.........#',
+  '########..a......#',
+  '#....@....b......#',
+  '########..c......#',
+  '########.........#',
+  '##################',
+];
+const HALL = [
+  '############',
+  '#..........#',
+  '#......a...#',
+  '#.@.....b..#',
+  '#..........#',
+  '############',
+];
+
 export const SCENARIOS: Scenario[] = [
   {
     id: 'next-room', what: 'A fight behind a shut door brings a guard to look, without telling it who is there',
@@ -122,4 +140,22 @@ export const SCENARIOS: Scenario[] = [
       return { stage: s, lines: play(s, 3) };
     },
   },
+  {
+    id: 'corridor-mouth', what: 'A pack will not file into a passage after you while it is unhurt, and runs out of patience',
+    run: () => {
+      const s = stage(MOUTH, [{ mark: 'a', kind: 'rat' }, { mark: 'b', kind: 'rat' }, { mark: 'c', kind: 'rat' }], { depth: 6 });
+      for (const e of Object.values(s.foes)) Object.assign(e, { aiState: 'hunting', awareness: 100, targetX: s.at('@').x, targetY: s.at('@').y });
+      return { stage: s, lines: play(s, 10) };
+    },
+  },
+  {
+    id: 'cover-the-caster', what: 'A guard stands between you and the one doing the mending',
+    run: () => {
+      const s = stage(HALL, [{ mark: 'a', kind: 'prison_guard' }, { mark: 'b', kind: 'gilded_chaplain' }], { depth: 7 });
+      s.foes.a.oozeCooldown = 9;
+      for (const e of Object.values(s.foes)) Object.assign(e, { aiState: 'hunting', awareness: 100, targetX: s.at('@').x, targetY: s.at('@').y });
+      return { stage: s, lines: play(s, 5) };
+    },
+  },
 ];
+

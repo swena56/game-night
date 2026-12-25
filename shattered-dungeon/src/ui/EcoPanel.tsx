@@ -7,7 +7,8 @@ import { noiseLog, STIR_LIMIT } from '../core/noise';
 import { revealedByLight, sensesLine } from '../core/senses';
 import { SCENARIOS } from '../sim/ecoScenarios';
 import { isSolid } from '../core/fov';
-import { TileType } from '../core/types';
+import { TileType, type Enemy } from '../core/types';
+import { choiceOf, temperOf } from '../core/foeMind';
 
 /**
  * Dev-only map of what the floor's creatures know (debug hosts only): the rules' light on every tile, how far the last
@@ -15,6 +16,11 @@ import { TileType } from '../core/types';
  */
 const STATE_COLOR: Record<AwarenessState, string> = {
   unaware: '#64748b', suspicious: '#fde047', investigating: '#fb923c', engaged: '#ef4444', searching: '#c084fc', disengaged: '#38bdf8',
+};
+const mindLine = (e: Enemy) => {
+  const d = choiceOf(e);
+  const wait = [e.oozeCooldown > 0 ? `special in ${e.oozeCooldown}` : '', (e.moveCooldown ?? 0) > 0 ? `move in ${e.moveCooldown}` : '', e.windup ? 'winding up' : ''].filter(Boolean).join(', ');
+  return `\n    ${temperOf(e.kind)}${d ? `: ${d.act} (${d.why}) ${Object.entries(d.scores).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}${wait ? `; ${wait}` : ''}`;
 };
 type Layer = 'light' | 'noise' | 'ground';
 const S = 7;
@@ -96,7 +102,7 @@ export const EcoPanel: React.FC<{ engine: GameEngine }> = ({ engine }) => {
         {noise ? `last noise (${noise.x},${noise.y}) carried ${noise.radius}, brought ${noise.heard.length}\n` : 'no noise yet\n'}
         {near.map((e) => {
           const st = awarenessState(e);
-          return `${e.name} (${e.x},${e.y}) ${e.aiState === 'sleeping' ? 'asleep' : st} ${e.awareness ?? 0}%${e.targetX !== null ? ` -> (${e.targetX},${e.targetY})` : ''}${e.search ? ` ${e.search.left}t left` : ''} [${sensesLine(e.kind) || 'plain senses'}]`;
+          return `${e.name} (${e.x},${e.y}) ${e.aiState === 'sleeping' ? 'asleep' : st} ${e.awareness ?? 0}%${e.targetX !== null ? ` -> (${e.targetX},${e.targetY})` : ''}${e.search ? ` ${e.search.left}t left` : ''} [${sensesLine(e.kind) || 'plain senses'}]${mindLine(e)}`;
         }).join('\n')}
       </pre>
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>

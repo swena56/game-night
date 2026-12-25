@@ -18,6 +18,7 @@ import { INSCRIPTIONS,JOURNAL_ENTRIES } from '../core/worldLore';
 import { upgradePreview } from './upgradePreview';
 import { RelicExhibit } from './RelicExhibit';
 import { InscriptionText,Sigil,WorldJournal } from './WorldUi';
+import { BARGAINS } from '../core/bargains';
 import { RELIC_BY_ID,relicSlots } from '../core/relics';
 import { greedPrice } from '../core/economy';
 import { shopSalePrice } from '../core/actions/shop';
@@ -1470,6 +1471,17 @@ export const HeroStatsModal: React.FC<{
           </div>
         )}
 
+        {h.bargain && (
+          <>
+            <h4>Bargain <small>{h.bargain.deep ? 'for good' : 'until the Lender comes back'}</small></h4>
+            <div className="spd-path-card" style={{ marginBottom: 8 }} data-testid="hero-bargain">
+              <strong>{BARGAINS[h.bargain.id].icon} {BARGAINS[h.bargain.id].name}</strong>
+              <div className="spd-hint-line"><b className="spd-cmp-up">▲</b> {h.bargain.deep ? BARGAINS[h.bargain.id].deepUp : BARGAINS[h.bargain.id].up}</div>
+              <div className="spd-hint-line"><b className="spd-cmp-down">▼</b> {h.bargain.deep ? BARGAINS[h.bargain.id].deepDown : BARGAINS[h.bargain.id].down}</div>
+            </div>
+          </>
+        )}
+
         <h4>Talent paths <small>{h.talentPoints > 0 ? `${h.talentPoints} point${h.talentPoints === 1 ? '' : 's'} to spend` : 'A point comes with each level'}</small></h4>
         <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
           Each path opens tier by tier: one rank in a tier unlocks the next. Keystones come at levels 6 and 12: pick one of two.
@@ -2189,6 +2201,9 @@ export const JournalModal: React.FC<{
                   <div className="spd-hint-line">
                     <strong>Weak:</strong> {entry.weaknesses.join(', ')} · <strong>Resists:</strong> {entry.resistances.join(', ')}
                   </div>
+                )}
+                {entry.known >= 2 && entry.temper && (
+                  <div className="spd-hint-line"><strong>{entry.temper.icon} {entry.temper.label}:</strong> {entry.temper.reads} <em>{entry.temper.beat}</em></div>
                 )}
                 {entry.known >= 3 && entry.move?.counter ? (
                   <div className="spd-hint-line">

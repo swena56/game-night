@@ -1,3 +1,4 @@
+import { coverStep, decide, holdStep, noteChoice, QUAIL_TURNS, RAGE_TURNS, tickMind, type Decision } from './foeMind';
 import { shakeMind } from './encounter';
 import { MIND_BITE } from './sanity';
 import { foeDepth, lateFoeStep } from './lateFoes';
@@ -672,15 +673,15 @@ function enemyTurn(
   if (!opts.competitive) {
     if (!canSeeHero) resetStalk(enemy);
     if (isStalking(enemy, floor, hero, canSeeHero, dist)) {
-      if (!stalkingNow.has(enemy)) {
-        stalkingNow.add(enemy);
+      if (!enemy.stalking) {
+        enemy.stalking = true;
         cb.addLog(`${enemy.name} circles at the edge of your light, waiting for an opening.`, 'danger');
       }
       const step = stalkStep(enemy, floor, hero);
       return step ? stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb) : { timeSpent: 1 };
     }
-    if (stalkingNow.has(enemy)) {
-      stalkingNow.delete(enemy);
+    if (enemy.stalking) {
+      enemy.stalking = undefined;
       const why = stalkerOpening(enemy, floor, hero);
       if (canSeeHero && why) cb.addLog(`${enemy.name} sees its chance (${why}) and closes in!`, 'danger');
     }
@@ -747,6 +748,15 @@ function enemyTurn(
   if (!hasStatus(enemy.statuses, 'charm')) {
     const roleRes = runPositionalRole(enemy, floor, hero, rng, events, cb, opts, canSeeHero, dist);
     if (roleRes) return roleRes;
+  }
+
+  // What kind of creature it is: roar, lose heart, cover a friend, wait for you to come out, or come on (foeMind.ts)
+  if (living) tickMind(enemy, floor);
+  if (living && canSeeHero && enemy.aiState === 'hunting' && !hasStatus(enemy.statuses, 'charm')) {
+    const d = decide(enemy, floor, hero, dist);
+    noteChoice(enemy, d);
+    const res = actOn(d, enemy, floor, hero, rng, events, cb);
+    if (res) return res;
   }
 
   // Alight, with water close by: it breaks off to put itself out
@@ -1114,6 +1124,16 @@ function enemyTurn(
     }
   }
 
+  // shut out by its own side in a narrow place, a hunter waits its turn. It used to wander off at random
+  if (living && enemy.aiState === 'hunting' && enemy.targetX !== null && enemy.targetY !== null) {
+    // being shot at from somewhere there is no way to reach: it gets out of sight instead of standing there
+    if (canSeeHero && dist > 1 && enemy.hp < enemy.maxHp && !findPath(floor, enemy.x, enemy.y, enemy.targetX, enemy.targetY, { ignoreEnemies: true, allowGoalOccupied: true, immune: immunities(enemy.kind) }).length) {
+      const away = coverStep(enemy, floor, hero);
+      if (away) return stepEnemy(enemy, away.x, away.y, floor, hero, rng, events, cb);
+    }
+    return { timeSpent: 1 };
+  }
+
   // Living dungeon: a calm scavenger goes to a body; a light-drawn creature goes to look at a flame
   if (living && enemy.aiState === 'wandering') {
     const food = carrionTurn(enemy, floor);
@@ -1186,6 +1206,54 @@ function enemyTurn(
   }
 
   return { timeSpent: 1 };
+}
+
+/** Carry out a choice. Null when it is to press on: the ordinary turn does that. */
+function actOn(d: Decision, enemy: Enemy, floor: DungeonFloor, hero: Hero, rng: SeededRNG, events: EventBus, cb: EnvDamageCallback): EnemyTurnResult | null {
+  const was = enemy.mind?.last;
+  if (d.act !== 'press' || was) enemy.mind = { ...enemy.mind, last: d.act };
+  const m = enemy.mind;
+  const seen = getTile(floor, enemy.x, enemy.y)?.visible;
+  if (!m || d.act === 'press') {
+    if (was === 'hold' && seen) cb.addLog(`${enemy.name} has waited long enough, and comes in after you.`, 'danger');
+    return null;
+  }
+  switch (d.act) {
+    case 'rage':
+      m.raged = true;
+      applyStatus(enemy.statuses, 'rallied', RAGE_TURNS, 1, 'rage');
+      applyStatus(enemy.statuses, 'vulnerable', RAGE_TURNS, 1, 'rage');
+      events.emit({ type: 'status_applied', targetId: enemy.id, kind: 'rallied', x: enemy.x, y: enemy.y });
+      cb.addLog(`💢 ${enemy.name} throws back its head and roars. It has forgotten how to defend itself!`, 'danger');
+      return { timeSpent: 1 };
+    case 'quail':
+      m.quailed = true;
+      enemy.aiState = 'fleeing';
+      enemy.fleeTurns = QUAIL_TURNS;
+      cb.addLog(`${enemy.name} looks round, finds it is alone, and breaks off.`, 'positive');
+      return moveAwayFrom(enemy, hero.x, hero.y, floor, hero, events, rng, cb);
+    case 'screen': {
+      m.screened = (m.screened ?? 0) + 1;
+      if (was !== 'screen' && seen) cb.addLog(`${enemy.name} moves to stand in your way (${d.why}).`, 'info');
+      const to = d.to!;
+      if (enemy.x === to.x && enemy.y === to.y) {
+        enemy.facingX = Math.sign(hero.x - enemy.x);
+        enemy.facingY = Math.sign(hero.y - enemy.y);
+        return { timeSpent: 1 };
+      }
+      const occupied = buildOccupiedSet(floor, hero, enemy.id);
+      const path = findPath(floor, enemy.x, enemy.y, to.x, to.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
+      return path.length > 0 && path.length <= 6 && !barred(enemy, floor, path[0].x, path[0].y) ? stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb) : null;
+    }
+    case 'trail':
+      return { timeSpent: 1 };
+    case 'hold': {
+      m.held = (m.held ?? 0) + 1;
+      if (was !== 'hold' && seen) cb.addLog(`${enemy.name} won't follow you in there. It waits where there is room.`, 'info');
+      const step = holdStep(enemy, floor, hero);
+      return step ? stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb) : { timeSpent: 1 };
+    }
+  }
 }
 
 function getEnemyProjectileStyle(kind: Enemy['kind']): {
@@ -1744,8 +1812,6 @@ function runPositionalRole(
 }
 
 /** Planned patrol walks, kept between turns (not saved: a reload simply plans again). */
-/** Stalkers currently holding back (so the log says once when they start and once when they commit). */
-const stalkingNow = new WeakSet<Enemy>();
 
 /**
  * Where a wandering phase 4 patroller or guardian is heading: the next waypoint of its loop (advanced on arrival),
@@ -2090,6 +2156,14 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   const canSeeHero = !hasStatus(hero.statuses, 'invisibility') && dist <= 8 && hasLineOfSight(floor, enemy.x, enemy.y, hero.x, hero.y, 8);
   if (canSeeHero && dist === 1) return { kind: 'melee', label: '⚔️ Will strike you in melee' };
   if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };
+  if (canSeeHero && dist > 1 && enemy.aiState === 'hunting' && !enemy.isBoss && enemy.kind !== 'hollow' && !floor.plainSenses) {
+    const d = decide(enemy, floor, hero, dist);
+    if (d.act === 'rage') return { kind: 'recover', label: '💢 About to roar: it loses a turn, and its guard' };
+    if (d.act === 'hold') return { kind: 'stalk', label: '🐾 Waiting for you to come out of the passage' };
+    if (d.act === 'screen') return { kind: 'hunt', label: `🛡️ Standing in your way: ${d.why}` };
+    if (d.act === 'trail') return { kind: 'hunt', label: '✨ Keeping behind the others' };
+    if (d.act === 'quail') return { kind: 'flee', label: '💨 Alone, and losing heart' };
+  }
   if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
   if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0 && dragReaches(floor, enemy.x, enemy.y, hero.x, hero.y)) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
   if (sconceToSnuff(enemy, floor, hero)) return { kind: 'hunt', label: '🌑 Making for the sconce, to put it out' };

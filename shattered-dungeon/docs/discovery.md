@@ -2,7 +2,7 @@
 
 The dungeon remembers, and it can be read. Built 2026-12-23 on branch `torchworn-discovery` (from `torchworn-ecosystem`).
 The landmarks, scenes, inscriptions, regional rooms, secret chambers and gloam marks that came before are in
-`world-building.md` and `darkness.md`; this adds what depends on *how* you look.
+`world-building.md` and `darkness.md`, and sealed ways and meetings in `secrets-and-meetings.md`; this adds what depends on *how* you look.
 
 | Part | Files | What it is |
 | --- | --- | --- |

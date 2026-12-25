@@ -8,7 +8,7 @@ import { diagonalBlocked } from '../core/pathfinding';
 import { merchantSpot } from '../core/merchantSpot';
 import { TileType, type DungeonFloor } from '../core/types';
 
-export type NearWindow = 'alchemy' | 'quest' | 'shrine' | 'shop';
+export type NearWindow = 'alchemy' | 'quest' | 'shrine' | 'shop' | 'meeting';
 
 type At = { x: number; y: number };
 
@@ -18,6 +18,7 @@ export function windowAt(floor: DungeonFloor, x: number, y: number, trading: boo
   const here = (o: At | null | undefined) => !!o && o.x === x && o.y === y;
   if (getTile(floor, x, y)?.type === TileType.AlchemyPot) return 'alchemy';
   if (here(floor.questNpc) && !floor.questNpc?.rewardClaimed) return 'quest';
+  if (floor.meeting && !floor.meeting.done && here(floor.meeting)) return 'meeting';
   if (floor.shrines?.some((s) => !s.used && here(s))) return 'shrine';
   if (trading && !floor.merchant?.closed && (floor.shopItems.some(here) || floor.rooms.some((r) => r.kind === 'shop' && here(merchantSpot(floor, r))))) return 'shop';
   return null;
@@ -45,6 +46,7 @@ export function reachFor(floor: DungeonFloor, hero: At): { dx: number; dy: numbe
     floor.stations?.find((s) => !s.used && open(s)),
     m?.seen && !m.read && faced(m) && m,
     v?.seen && !v.used && faced(v) && v,
+    floor.ways?.find((q) => q.seen && !q.open && faced(q)),
     w && !w.used && faced(w) && w,
     st?.found && !st.done && open(st) && st,
     floor.sconces?.find((s) => !s.lit && faced(s)),

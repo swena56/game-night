@@ -11,6 +11,7 @@ import { hungerStage, type HungerStage } from './hunger';
 import { canFit } from './inventoryRules';
 import { evaluateItem } from './itemEval';
 import { hasRarity, itemRarity, rarityRank } from './itemRarity';
+import { meetingDef } from './meetings';
 import { effectiveStance, TORCH_DYING, TORCH_LOW, torchFuel, torchTurnsLeft } from './light';
 import { sanityOf, sanityOutlook, sanityTier } from './sanity';
 import { hasStatus } from './status';
@@ -62,6 +63,9 @@ export function notables(floor: DungeonFloor): Notable[] {
   if (ex?.state === 'waiting') add(`lost:${ex.id}`, 'A wounded explorer', ex.x, ex.y);
   const sign = floor.inscription;
   if (sign?.seen && !sign.read) add('inscription', 'Writing on the wall', sign.x, sign.y);
+  const met = floor.meeting;
+  if (met?.found && !met.done) add(`met:${met.id}`, meetingDef(met.id)?.name ?? 'Somebody', met.x, met.y);
+  for (const way of floor.ways ?? []) if (way.seen && !way.open) add(`way:${way.id}`, 'Something about a wall', way.fx, way.fy);
   if (floor.strange?.found) add('strange', 'Something strange', floor.strange.x, floor.strange.y);
   const w = floor.width;
   for (let i = 0; i < floor.tiles.length; i++) {
