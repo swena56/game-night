@@ -168,6 +168,7 @@ import { askableAt } from '../core/section4Features';
 import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pathToStairs,type ExploreStop } from '../core/exploreRun';
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
+import { seenRead } from './hud/lightRead';
 import { ActButton } from './hud/ActButton';
 
 /** Said when the co-op server speaks another version of the protocol (core/coopProtocol.ts). */
@@ -3964,6 +3965,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     </div>
                   )}
                   {hoverInfo.enemySenses && <div className="spd-hint-line spd-enemy-senses">Senses: {hoverInfo.enemySenses}.</div>}
+                  {hoverInfo.enemyKick && <div className="spd-hint-line spd-enemy-kick"><UiIcon name="kick" size={13} /> {hoverInfo.enemyKick}</div>}
                   {hoverInfo.enemyMove && <div className="spd-hint-line spd-enemy-move">{hoverInfo.enemyMove}</div>}
                   {hoverInfo.enemyTrigger && <div className="spd-hint-line spd-enemy-trigger">{hoverInfo.enemyTrigger}</div>}
                   {hoverInfo.willSurprise && (
@@ -4214,6 +4216,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               stance={heroStance}
               fuel={heroFuel}
               torchTactics={torchTactics}
+              seen={hero && floor ? seenRead(hero, revealedByLight(floor, hero)) : null}
               mind={mind}
               mindText={mindText}
               belly={bellyStage}

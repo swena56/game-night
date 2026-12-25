@@ -149,6 +149,35 @@ export function kickOutcome(floor: DungeonFloor, fromX: number, fromY: number, e
   return at('open', x, y);
 }
 
+/** What the ground does to a foe that lands on it: worth walking round for. */
+const NASTY: ReadonlySet<KickOutcome['kind']> = new Set<KickOutcome['kind']>(['chasm', 'lava', 'trap', 'fall']);
+
+/**
+ * Where a kick would drop this foe somewhere bad: `now` when the hero already stands right for it. Null when the ground
+ * offers nothing, or nobody could stand on the far side. The kick button says what a kick does from here; this says that
+ * another side is better (roadmap TW-403).
+ */
+export function kickSetup(floor: DungeonFloor, hero: { x: number; y: number }, e: Enemy): { x: number; y: number; now: boolean; label: string } | null {
+  let best: { x: number; y: number; now: boolean; label: string; d: number } | null = null;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const x = e.x + dx, y = e.y + dy;
+      const t = floor.tiles[y * floor.width + x];
+      const now = x === hero.x && y === hero.y;
+      if (!t || x < 0 || x >= floor.width) continue;
+      if (!now && (!t.visible || isSolid(t.type) || t.type === TileType.Chasm || t.type === TileType.Lava || t.type === TileType.TrapRevealed || t.fire > 0 || floor.enemies.some((o) => o.hp > 0 && o.x === x && o.y === y))) continue;
+      const out = kickOutcome(floor, x, y, e);
+      if (!NASTY.has(out.kind)) continue;
+      const onto = floor.tiles[out.y * floor.width + out.x];
+      if (!onto?.visible) continue; // nothing the hero can't see
+      const d = Math.max(Math.abs(x - hero.x), Math.abs(y - hero.y));
+      if (!best || d < best.d) best = { x, y, now, label: out.label, d };
+    }
+  }
+  return best && { x: best.x, y: best.y, now: best.now, label: best.label };
+}
+
 /** #2593: a braced hero takes this share of the next blow from the front; the brace is then spent. */
 export const BRACE_KEEP = 0.55;
 /** The brace holds through the foes' next turn and one more. */

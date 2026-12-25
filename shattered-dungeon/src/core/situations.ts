@@ -80,12 +80,12 @@ export const situationDef = (id: string): SituationDef | undefined => SITUATIONS
 export interface PlacedSituation { id: SituationId; roomId: number; lore: string; clued: boolean; x: number; y: number }
 
 /** Ordinary rooms: the ones whose dressing nothing else depends on. Not trap rooms: floor traps would answer for everything that happens there. */
-const ROOMS: ReadonlySet<RoomRect['kind']> = new Set<RoomRect['kind']>(['standard', 'garden', 'statue']);
+export const ORDINARY_ROOMS: ReadonlySet<RoomRect['kind']> = new Set<RoomRect['kind']>(['standard', 'garden', 'statue']);
 
 const SOFT: ReadonlySet<TileType> = new Set([TileType.Floor, TileType.Grass, TileType.HighGrass, TileType.Embers, TileType.Water]);
 
 /** A foe that is only here because the spawn table put it here: nothing else on the floor counts on where it is. */
-function unattached(e: Enemy): boolean {
+export function unattached(e: Enemy): boolean {
   return !e.isBoss && !e.isElite && !e.isAlly && !e.patrol?.length && !e.wardId && !e.encounterId && e.ambushRoom === undefined && e.guardX === undefined
     && !e.anchored && !e.summonerId && !(e.carriedItems?.length) && e.kind !== 'mimic' && e.kind !== 'hollow';
 }
@@ -187,7 +187,7 @@ export function placeSituation(floor: DungeonFloor, floorSeed: number, allocId: 
   for (const o of [floor.landmark, floor.guttering, floor.wayside, floor.strange]) if (o) used.add(o.roomId);
   for (const s of [...(floor.vignettes ?? []), ...(floor.encounters ?? []), ...(floor.ambushes ?? []), ...(floor.rituals ?? [])]) used.add(s.roomId);
   for (const p of [floor.entrance, floor.exit]) used.add(floor.tiles[p.y * floor.width + p.x].roomId ?? -1);
-  const rooms = rng.shuffle(floor.rooms.filter((r) => ROOMS.has(r.kind) && !r.template && !r.landmark && r.feature !== 'ritual' && !used.has(r.id) && Math.min(r.w, r.h) >= 4 && r.w * r.h >= 24));
+  const rooms = rng.shuffle(floor.rooms.filter((r) => ORDINARY_ROOMS.has(r.kind) && !r.template && !r.landmark && r.feature !== 'ritual' && !used.has(r.id) && Math.min(r.w, r.h) >= 4 && r.w * r.h >= 24));
   if (!rooms.length) return;
   const W = floor.width;
   for (const def of defs) {
@@ -225,8 +225,8 @@ function gather(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[
   if (want <= 0) return;
   const cx = r.x + r.w / 2;
   const cy = r.y + r.h / 2;
-  // a nest's brood stays with its hoard
-  const nests = new Set(floor.rooms.filter((r) => r.feature === 'nest').map((r) => r.id));
+  // a nest's brood stays with its hoard, and the sleepers with theirs
+  const nests = new Set(floor.rooms.filter((r) => r.feature === 'nest' || r.id === floor.sleepers?.roomId).map((r) => r.id));
   const pool = floor.enemies.filter((e) => unattached(e) && !inside(e) && !nests.has(floor.tiles[e.y * floor.width + e.x].roomId)).sort((a, b) =>
     Number(def.prefers?.(b.kind) ?? false) - Number(def.prefers?.(a.kind) ?? false) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy) || a.id.localeCompare(b.id));
   const full = new Set(floor.enemies.map((e) => e.y * floor.width + e.x));

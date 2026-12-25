@@ -213,7 +213,7 @@ function sealedOffTiles(floor: DungeonFloor): number[] {
 /** Rooms that already have a purpose of their own (section 4, set pieces, the room a valve floods). */
 export function claimedRooms(floor: DungeonFloor): Set<number> {
   const s = new Set<number>();
-  const own = [...(floor.treasuries ?? []), ...(floor.echoRooms ?? []), ...(floor.campfires ?? []), ...(floor.transitionRoom ? [floor.transitionRoom] : []), ...(floor.breathing ? [floor.breathing] : []), ...(floor.power ? [floor.power] : [])];
+  const own = [...(floor.treasuries ?? []), ...(floor.echoRooms ?? []), ...(floor.campfires ?? []), ...(floor.transitionRoom ? [floor.transitionRoom] : []), ...(floor.breathing ? [floor.breathing] : []), ...(floor.power ? [floor.power] : []), ...(floor.sleepers ? [floor.sleepers] : [])];
   for (const o of own) s.add(o.roomId);
   if (floor.branchStairs) s.add(floor.tiles[floor.branchStairs.y * floor.width + floor.branchStairs.x].roomId);
   for (const p of floor.puzzles ?? []) if ('floodRoomId' in p && p.floodRoomId !== undefined) s.add(p.floodRoomId);

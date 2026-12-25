@@ -7,6 +7,7 @@
  *
  * Pure and deterministic: no engine, no renderer. Used by scripts/validateFloors.ts and tests/floor_validator.test.ts.
  */
+import { quietReach } from '../core/sleepers';
 import { GENERATION } from '../core/versions';
 import { darkWalk, MAX_DARK_WALK } from '../core/lightPockets';
 import { generateFloor, isBossDepth, lastFloorGen, validateFloor } from '../core/dungeon';
@@ -217,6 +218,9 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
   // reactive dungeon: the prize of a situation can be walked to, and a gas seep sits in open floor
   const sit = floor.situation;
   if (sit && (!open[idx(sit.x, sit.y)] || at(sit.x, sit.y)?.roomId !== sit.roomId)) add('situation_reach', `${sit.id} at ${sit.x},${sit.y} cannot be reached`);
+  // the sleepers: their find can be walked to without waking them
+  const nap = floor.sleepers;
+  if (nap && !quietReach(floor, floor.enemies.filter((e) => e.hp > 0 && e.aiState === 'sleeping' && at(e.x, e.y)?.roomId === nap.roomId)).has(idx(nap.x, nap.y))) add('sleepers_reach', `the find at ${nap.x},${nap.y} cannot be reached quietly`);
   for (const q of floor.seeps ?? []) if (at(q.x, q.y)?.type !== TileType.Floor) add('seep_ground', `the gas seep at ${q.x},${q.y} is not in open floor`);
 
   // the region's own mechanic: made of the tiles it says it is, workable, and never the price of getting through

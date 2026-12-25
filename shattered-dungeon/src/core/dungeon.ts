@@ -10,7 +10,8 @@ import { placeDiscoveries } from './discoveries';
 import { BIOMES, type ShapeId } from './biomes';
 import { isPlanHall, routesOpen, pickPlan, planFloor, planRng, shapeContains, type FloorPlan } from './floorPlans';
 import { placeWorks } from './regionMechanics';
-import { placeSituation } from './situations';
+import { bypassable, placeSituation } from './situations';
+import { placeSleepers } from './sleepers';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
 import { placeInscription } from './inscriptions';
@@ -339,8 +340,10 @@ export function generateFloor(
         placeDarkness(floor, floorSeed, allocId);
         hangMissingSconces(floor);
         placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
+        // the room that asks for the dark chooses first: the other late rooms make do with what is left
+        orUndo(floor, maxDepth, () => placeSleepers(floor, floorSeed, allocId));
         orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId));
-        if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed));
+        if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed), cellarOpen);
         if (floor.plan) {
           hangMissingSconces(floor);
           if (!routesOpen(floor)) continue;
@@ -2651,13 +2654,19 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   if (way) floor.wayside = way;
 }
 
+/** Nobody is made to breathe the gas of a choked cellar: a gate hung later must not close the way round it. */
+function cellarOpen(floor: DungeonFloor): boolean {
+  const room = floor.situation?.id === 'choked_cellar' && floor.rooms.find((r) => r.id === floor.situation!.roomId);
+  return !room || bypassable(floor, room);
+}
+
 /** Run a late placement, and take all of it back if the floor no longer passes its own rules. */
-function orUndo(floor: DungeonFloor, maxDepth: number, place: () => void): void {
+function orUndo(floor: DungeonFloor, maxDepth: number, place: () => void, also?: (f: DungeonFloor) => boolean): void {
   // two levels deep is as far as any of them reaches: a tile's type, a foe's place, a room's story, a new list entry
   const copy = (v: unknown): unknown => (Array.isArray(v) ? v.map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o)) : v && typeof v === 'object' ? { ...v } : v);
   const before = Object.fromEntries(Object.entries(floor).map(([k, v]) => [k, copy(v)]));
   place();
-  if (validateFloor(floor, maxDepth).valid) return;
+  if (validateFloor(floor, maxDepth).valid && (!also || also(floor))) return;
   for (const k of Object.keys(floor)) delete (floor as unknown as Record<string, unknown>)[k];
   Object.assign(floor, before);
 }

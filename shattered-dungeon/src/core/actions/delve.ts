@@ -413,7 +413,7 @@ export function afterHeroStep(ctx: DelveCtx): void {
     if (def && floor.enemies.some((e) => e.encounterId === enc.id && e.hp > 0)) ctx.log(`${def.icon} ${def.clue}`, 'danger');
   }
   // Handcrafted rooms: read the room's line the first time it comes into view
-  for (const v of [...(floor.vignettes ?? []), ...(floor.situation ? [floor.situation] : [])]) {
+  for (const v of [...(floor.vignettes ?? []), ...(floor.situation ? [floor.situation] : []), ...(floor.sleepers ? [floor.sleepers] : [])]) {
     if (v.clued) continue;
     const room = floor.rooms[v.roomId];
     if (!room) continue;

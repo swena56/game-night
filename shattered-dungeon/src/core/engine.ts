@@ -138,7 +138,7 @@ import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
 import { migrateSanity, SANITY, sanityOf, sanityTier } from './sanity';
 import { readMark } from './spectral';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
-import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, kickSetup, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
@@ -2208,6 +2208,8 @@ export class GameEngine {
     enemyIntent?: string;
     /** What it is good and bad at noticing (senses.ts). */
     enemySenses?: string;
+    /** The ground beside it would finish the job: where a kick sends it (combatTactics.ts). */
+    enemyKick?: string;
     enemyTactical?: 'windup' | 'recover';
     /** Round 2: the foe's signature move and how to beat it. */
     enemyMove?: string;
@@ -2251,6 +2253,10 @@ export class GameEngine {
           allyTurns: enemy.isAlly ? enemy.allyTurnsLeft ?? 0 : undefined,
           enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
           enemySenses: enemy.isAlly || enemy.isBoss ? undefined : [sensesLine(enemy.kind), hazardLine(enemy.kind), doorLine(enemy.kind)].filter(Boolean).join(', ') || undefined,
+          enemyKick: (() => {
+            const k = enemy.isAlly ? null : kickSetup(floor, this.state.hero, enemy);
+            return k ? (k.now ? `Kick it now: ${k.label}.` : `Get round to its other side and kick it ${k.label}.`) : undefined;
+          })(),
           enemyTactical: (() => { const kind = getEnemyIntent(enemy, floor, this.state.hero).kind; return kind === 'windup' || kind === 'recover' ? kind : undefined; })(),
           enemyMove: (() => {
             const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);

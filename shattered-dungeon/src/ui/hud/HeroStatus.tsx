@@ -16,7 +16,7 @@ import { GoldCount } from '../GoldCount';
 import { foodSupply, oilSupply, type Supply } from '../supplies';
 import { CLASS_ICON, UiIcon } from '../UiIcon';
 import { Gauge } from './Gauge';
-import { lightRead, mindAdvice, mindRead } from './lightRead';
+import { lightRead, mindAdvice, mindRead, type SeenRead } from './lightRead';
 import { StatusIcon } from './StatusIcon';
 
 export interface MindView { value: number; tier: number; label: string; look: SanityOutlook }
@@ -28,6 +28,8 @@ interface Props {
   fuel: number;
   /** What the light means for being seen, in words. */
   torchTactics: string;
+  /** How far off foes pick the hero out, as things stand. */
+  seen?: SeenRead | null;
   mind: MindView | null;
   mindText: string;
   belly: ReturnType<typeof hungerStage>;
@@ -54,7 +56,7 @@ const BELLY: Record<string, string> = {
 /** The Pit Fighter's chain (engine.ts, combat.ts): it was kept, and used, without ever being shown. */
 const COMBO_TEXT = (n: number) => `Combo ${n}: melee blows deal up to ${Math.min(8, n)} more${n >= 3 ? ', and you are harder to hit' : ''}. A miss ends it.`;
 
-export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, mind, mindText, belly, lowHp, restTo, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
+export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, seen, mind, mindText, belly, lowHp, restTo, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
   const [bountyOpen, setBountyOpen] = useState(false);
   const def = HERO_CLASS_DEFS[hero.heroClass];
   const subReady = hero.level >= 3 && hero.subclass === 'none';
@@ -192,6 +194,11 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
         })}
         {hero.subclass === 'gladiator' && hero.comboCount > 0 && (
           <span className="tw-tag tw-tag-gold" data-testid="combo-read" role="img" title={COMBO_TEXT(hero.comboCount)} aria-label={COMBO_TEXT(hero.comboCount)}><UiIcon name="sword" size={12} /> Combo {hero.comboCount}</span>
+        )}
+        {seen && (
+          <button type="button" className={`tw-tag tw-tag-${seen.tone}`} data-testid="seen-read" title={seen.explain} aria-label={seen.explain} onClick={() => onExplain(seen.explain, 'warn')}>
+            <UiIcon name="eye" size={13} /> Seen from {seen.range}
+          </button>
         )}
         {light && <span className={`tw-tag tw-tag-${light.tone}`} data-testid="light-read" role="status"><UiIcon name="torch" size={13} className={stance === 'doused' ? 'tw-unlit' : ''} /> {light.text}</span>}
         {nerve && <span className={`tw-tag tw-tag-${nerve.tone}`} data-testid="mind-read"><UiIcon name="mind" size={13} /> {nerve.text}</span>}

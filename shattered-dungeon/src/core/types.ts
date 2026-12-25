@@ -856,6 +856,8 @@ export interface DungeonFloor {
   stir?: number;
   /** Reactive dungeon: the room on this floor where its systems meet (situations.ts). */
   situation?: import('./situations').PlacedSituation;
+  /** The unlit room where some of the floor's foes lie asleep round some of its loot (sleepers.ts). */
+  sleepers?: import('./sleepers').Sleepers;
   /** Reactive dungeon: cracks that keep breathing gas until burned off, frozen or cleansed (seeps.ts). */
   seeps?: import('./seeps').GasSeep[];
   /** The plan this floor was laid out on, and the running water and gates it came with (floorPlans.ts). None: classic. */

@@ -190,7 +190,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     late: true,
     rows: ["B...B", "..P..", "#...#"],
     lore: "The chaplain's cell, unlocked from the inside. Names fill the margins of every book: all the prisoners, and then all the guards.",
-    rewards: ["scroll_remove_curse", "scroll_enchantment", "potion_healing", "stone_enchantment"],
+    rewards: ["scroll_remove_curse", "scroll_enchantment", "potion_healing"],
   },
   {
     id: "surveyors_camp",
@@ -217,7 +217,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     late: true,
     rows: ["C.C.C", ".....", "C.R.C"],
     lore: "Market stalls, shuttered for the night by people who meant to be back. The prices are still up. One buys \"an hour\".",
-    rewards: ["potion_shielding", "scroll_upgrade", "potion_healing", "stone_enchantment"],
+    rewards: ["potion_shielding", "scroll_upgrade", "potion_healing", "scroll_enchantment"],
   },
   {
     id: "toll_barrier",
@@ -244,7 +244,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     late: true,
     rows: ["#C#C#", ".....", "L.P.L"],
     lore: "The faithful walled themselves in to face what was coming up the stairs. The wall is whole. They are not behind it.",
-    rewards: ["potion_shielding", "scroll_enchantment", "potion_purification", "stone_enchantment"],
+    rewards: ["potion_shielding", "scroll_enchantment", "potion_purification"],
   },
 ];
 

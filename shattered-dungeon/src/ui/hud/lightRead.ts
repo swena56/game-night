@@ -2,7 +2,8 @@
  * What the HUD says about light and nerve, in one short line. The rules decide (core/light.ts, core/sanity.ts); this
  * only picks the words, so it can be tested without a screen.
  */
-import { TORCH_DYING, TORCH_LOW, type TorchStance } from '../../core/light';
+import { effectiveStance, noticeRange, TORCH_DYING, TORCH_LOW, type TorchStance } from '../../core/light';
+import type { Hero } from '../../core/types';
 import { LIGHT_PROFILES } from '../../core/illumination';
 import type { SanityOutlook } from '../../core/sanity';
 
@@ -32,6 +33,19 @@ export function lightRead(o: { fuel: number; stance: TorchStance; turnsLeft: num
   if (band === 'dim') return { text: `${torch}, faint light`, tone: 'warn', pitchDark: false };
   if (band === 'weak') return { text: `${torch}, cold light`, tone: 'warn', pitchDark: false };
   return { text: torch, tone: fuel <= 0 ? 'crit' : 'warn', pitchDark: false };
+}
+
+export interface SeenRead { range: number; tone: 'calm' | 'warn'; explain: string }
+
+/** How far off most foes pick the hero out right now, and what each flame would make of it: the price of light, in tiles. */
+export function seenRead(hero: Hero, revealed: boolean): SeenRead {
+  const at = (torchStance: TorchStance) => noticeRange({ ...hero, torchStance }, revealed, false);
+  const range = noticeRange(hero, revealed, false);
+  const dark = effectiveStance(hero) === 'doused';
+  const explain = revealed && dark
+    ? `Foes can see you from ${range} tiles: the light around you gives you away. Step out of it to hide.`
+    : `Foes can see you from ${range} tiles. Bright ${at('bright')}, Low ${at('low')}, Doused ${at('doused')}. Sleepers don't wake to a doused or sneaking hero who keeps two tiles off.`;
+  return { range, tone: revealed && dark ? 'warn' : 'calm', explain };
 }
 
 /** Where the mind is heading, only while that matters: null when it is whole and steady. */
