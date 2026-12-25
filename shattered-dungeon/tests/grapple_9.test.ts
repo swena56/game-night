@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { runEnemyTurn } from '../src/core/ai';
+import { dragReaches } from '../src/core/fov';
 import { EventBus } from '../src/core/events';
 import { SeededRNG } from '../src/core/rng';
 import { TileType } from '../src/core/types';
@@ -109,5 +110,17 @@ describe('grappling and pulls (TODO #9)', () => {
     expect([a.eng.state.hero.x, a.chains.charges]).toEqual([a.cx, before]);
     a.at(a.cx + 2, a.cy).type = TileType.DoorOpen;
     expect(a.eng.zapItem(a.chains.id, a.cx + 4, a.cy)).toBe(true);
+  });
+
+  it('a chain does not slip slantwise between a wall and a hidden door, but passes a single corner', () => {
+    const { floor, cx, cy, at } = arena('GRAP-CORNER');
+    expect(dragReaches(floor, cx, cy, cx + 2, cy + 2)).toBe(true);
+    at(cx + 1, cy).type = TileType.Wall;
+    expect(dragReaches(floor, cx, cy, cx + 2, cy + 2)).toBe(true);
+    for (const shut of [TileType.DoorSecret, TileType.VaultGate, TileType.Wall]) {
+      at(cx, cy + 1).type = shut;
+      expect(dragReaches(floor, cx, cy, cx + 2, cy + 2)).toBe(false);
+      expect(dragReaches(floor, cx + 2, cy + 2, cx, cy)).toBe(false);
+    }
   });
 });

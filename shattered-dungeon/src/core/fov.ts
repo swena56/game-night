@@ -318,12 +318,19 @@ export function shotReaches(floor: DungeonFloor, x0: number, y0: number, x1: num
 
 /**
  * True if nothing solid stands between two tiles, so a chain can drag a body from one to the other. A vault gate can be seen
- * through: a hero hooked past one was sealed in, for good without its key.
+ * through: a hero hooked past one was sealed in, for good without its key. Nor does a chain slip slantwise between two solid
+ * corners: that led through a wall beside a gate or a hidden door.
  */
 export function dragReaches(floor: DungeonFloor, x0: number, y0: number, x1: number, y1: number): boolean {
-  return bresenhamLine(x0, y0, x1, y1).slice(1, -1).every((p) => {
-    const cell = getTile(floor, p.x, p.y);
-    return !!cell && !isSolid(cell.type);
+  const solid = (x: number, y: number) => {
+    const cell = getTile(floor, x, y);
+    return !cell || isSolid(cell.type);
+  };
+  const line = bresenhamLine(x0, y0, x1, y1);
+  return line.every((p, i) => {
+    if (i > 0 && i < line.length - 1 && solid(p.x, p.y)) return false;
+    const q = line[i - 1];
+    return !q || q.x === p.x || q.y === p.y || !(solid(q.x, p.y) && solid(p.x, q.y));
   });
 }
 
