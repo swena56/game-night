@@ -26,10 +26,7 @@ import {
 import { searchBestiary, searchCodexAndRules } from '../src/ui/bestiaryCodex';
 import { RulesReference } from '../src/ui/RulesReference';
 import {
-  encodeSeedShareCard,
-  formatSeedCardText,
   generateRandomSeed,
-  parseSeedShareCard,
 } from '../src/ui/copySeed';
 import {
   attackSandboxDummy,
@@ -208,24 +205,11 @@ describe('Section 10 UI & Accessibility (#91, #93–#100)', () => {
     expect(s1).toMatch(/^TW-[A-Z0-9]{6}$/);
     expect(s1).not.toBe(s2);
 
-    const card = {
-      seed: 'RACE-2026',
-      heroClass: 'mage',
-      difficulty: 'hard',
-      mutators: ['darkness', 'ironman'],
-      maxDepth: 25,
-    };
-    const encoded = encodeSeedShareCard(card);
-    const parsed = parseSeedShareCard(encoded);
-    expect(parsed).toEqual(card);
-    expect(formatSeedCardText(card)).toContain('Class: Runecaster');
-    expect(formatSeedCardText(card)).toContain('Mutators: darkness, ironman');
-
-    const html = renderToStaticMarkup(
-      React.createElement(SeedSharePanel, { card, onApplyCard: () => {} }),
-    );
-    expect(html).toContain('Re-roll Seed');
-    expect(html).toContain('Copy share card');
+    // the code itself is covered in run_code.test.ts
+    const setup = { seed: 'RACE-2026', heroClass: 'mage' as const, difficulty: 'hard' as const, maxDepth: 25, challenges: [], ascension: 0, heroic: false, bossRush: false, mystery: false };
+    const html = renderToStaticMarkup(React.createElement(SeedSharePanel, { setup }));
+    expect(html).toContain('Runecaster');
+    expect(html).toContain('Copy run code');
   });
 
   it('#98: simulates Hearth Training Courtyard sandbox with weapons and elemental combos', () => {

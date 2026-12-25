@@ -1,5 +1,6 @@
 import React from 'react';
-import { BOSS_ATTACKS, bossBreakLeft, bossConditions } from '../core/bossScripts';
+import { BOSS_ATTACKS, bossBreakLeft, bossConditions, reliefProgress } from '../core/bossScripts';
+import { floorTies } from '../core/encounterTies';
 import { BREAK_SHARE } from '../core/encounter';
 import { isStagedBoss, STAGE_NUMERAL, stageLines, wardStatus } from '../core/bossStages';
 import { TileType, type DungeonFloor, type Enemy } from '../core/types';
@@ -24,6 +25,8 @@ export const BossHud: React.FC<{ boss: Enemy; floor: DungeonFloor; ascension: nu
   const turns = wind?.turns ?? 1;
   const open = boss.recoveryTurns ?? 0;
   const conditions = staged && !ward ? bossConditions(floor, boss) : [];
+  const ties = staged ? floorTies(floor) : [];
+  const relief = staged && !ward ? reliefProgress(floor, boss) : null;
   return (
     <div className="spd-boss-bar-wrap" data-testid="boss-hud">
       <div className="spd-boss-bar-head">
@@ -43,6 +46,7 @@ export const BossHud: React.FC<{ boss: Enemy; floor: DungeonFloor; ascension: nu
         {staged && lines.map((f) => <span key={f} className="spd-boss-bar-mark" style={{ left: `${f * 100}%` }} />)}
       </div>
       {ward && <div className="spd-boss-bar-goal">Destroy {ward.label} · {ward.turns} turn{ward.turns === 1 ? '' : 's'} left</div>}
+      {relief && <div className="spd-boss-bar-goal" data-testid="boss-relief">Light every sconce and he stands down · {relief.lit} of {relief.of} lit</div>}
       {wind && (
         <div className={`spd-boss-move ${turns <= 1 ? 'now' : ''}`} data-testid="boss-move">
           <div className="spd-boss-move-head">
@@ -58,8 +62,9 @@ export const BossHud: React.FC<{ boss: Enemy; floor: DungeonFloor; ascension: nu
           )}
         </div>
       )}
-      {!wind && conditions.length > 0 && (
+      {!wind && conditions.length + ties.length > 0 && (
         <div className="spd-boss-chips">
+          {ties.map((t) => <span key={t.id} className={`spd-boss-chip tie ${t.side}`} title={t.text} data-testid={`boss-tie-${t.id}`}>{t.icon} {t.label}</span>)}
           {conditions.map((k) => (
             <span key={k.id} className={`spd-boss-chip ${k.mult > 1 ? 'weak' : 'strong'}`} title={k.text}>
               {k.icon} {k.label} {k.mult > 1 ? '▲' : '▼'}{Math.round(Math.abs(k.mult - 1) * 100)}%

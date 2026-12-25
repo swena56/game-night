@@ -1,4 +1,4 @@
-import { applyPose, type PoseOut, bossReleasePose, bossWindupPose, RELEASE_SECONDS, updateBossAspect } from './bossPoses';
+import { applyPose, type PoseOut, bossReleasePose, bossRisePose, bossWindupPose, RELEASE_SECONDS, RISE_SECONDS, updateBossAspect } from './bossPoses';
 import { bossConditions } from '../core/bossScripts';
 import { visibleMarks } from '../core/spectral';
 import { bowDraw, poseBowString } from './bowString';
@@ -2582,6 +2582,14 @@ export class DungeonRenderer {
           vis.alertKind = ev.state;
           vis.alertTimer = 1.6;
         }
+        break;
+      }
+      case 'boss_awake': {
+        // it rises while play goes on: nothing waits for this, and an attack cuts it short
+        const bv = this.enemyVisuals.get(ev.enemyId);
+        if (bv) bv.rising = 0;
+        this.spawnShockwaveRing(ev.x, ev.y, 0xfb923c, 0.9);
+        this.triggerImpact(0.5, 0.05);
         break;
       }
       case 'boss_phase': {
@@ -7450,7 +7458,11 @@ export class DungeonRenderer {
           vis.poseRoll = p.roll;
           vis.attackTwist = (vis.attackTwist ?? 0) + p.yaw;
         };
-        if (vis.release) {
+        if (vis.rising !== undefined && !vis.release && !w) {
+          vis.rising += dt / RISE_SECONDS;
+          if (vis.rising >= 1) vis.rising = undefined;
+          else if (!this.reduceMotion) strikePose(bossRisePose(vis.rising));
+        } else if (vis.release) {
           vis.release.u += dt / RELEASE_SECONDS;
           if (vis.release.u >= 1) vis.release = undefined;
           else strikePose(bossReleasePose(vis.release.pose, vis.release.result, this.reduceMotion ? vis.release.u * 0.5 + 0.5 : vis.release.u));

@@ -660,7 +660,7 @@ Targets and baselines are in QUALITY_STRATEGY.md.
 
 - **First two weeks:** fixes only. Read every report.
 - **Then small releases**, each with one theme from stage 7, balance notes and one thing removed.
-- **Seasons without pressure:** the weekly expedition gets a theme. Missing one costs nothing.
+- **Seasons without pressure:** the weekly expedition gets a theme. Missing one costs nothing. *(Built on branch torchworn-guardians: docs/replay-and-versions.md.)*
 - **Community:** shared seeds and run cards first; a public list of what is being worked on; credit for ideas used.
 - **Balance** from the nightly table and players' notes together. Never from win rate alone.
 - **Expansion** only when three conditions hold: people finish runs, people return, and the nightly has been green for a month. The first candidate is co-op, not a sixth region.

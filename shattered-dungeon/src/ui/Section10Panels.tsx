@@ -7,11 +7,6 @@ import {
 } from './colorVision';
 import {
   copySeed,
-  encodeSeedShareCard,
-  formatSeedCardText,
-  generateRandomSeed,
-  parseSeedShareCard,
-  type SeedShareCard,
 } from './copySeed';
 import {
   attackSandboxDummy,
@@ -29,6 +24,8 @@ import {
   stepReplayIndex,
   type ReplayBundle,
 } from './replayViewer';
+import { setupLine, writeRunCode, type RunSetup } from '../core/runCode';
+import { versionNote } from '../core/versions';
 
 /** #95: Live preview of the elemental status colours and shapes. */
 export const ColorVisionPalettePreview: React.FC<{ mode: ColorVision }> = ({ mode }) => {
@@ -48,66 +45,20 @@ export const ColorVisionPalettePreview: React.FC<{ mode: ColorVision }> = ({ mod
   );
 };
 
-/** #97: Instant "Re-roll Seed" & Share this seed with copy/paste. */
-export const SeedSharePanel: React.FC<{
-  card: SeedShareCard;
-  onApplyCard?: (card: SeedShareCard) => void;
-}> = ({ card, onApplyCard }) => {
-  const [pasteText, setPasteText] = useState('');
+/** #97: this run as one line anybody can play (core/runCode.ts). Pasted into New run, it sets everything. */
+export const SeedSharePanel: React.FC<{ setup: RunSetup }> = ({ setup }) => {
   const [status, setStatus] = useState<string | null>(null);
-  const encoded = encodeSeedShareCard(card);
-
+  const note = versionNote(setup);
   return (
     <div className="spd-inspect-box" data-testid="seed-share-panel">
-      <strong>Share this seed</strong>
-      <div className="spd-hint-line">{formatSeedCardText(card)}</div>
+      <strong>Share this run</strong>
+      <div className="spd-hint-line">Seed {setup.seed} · {setupLine(setup)}</div>
       <div className="spd-action-row" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
-        <button
-          className="spd-btn spd-btn-accent"
-          onClick={() => void copySeed(encoded).then((ok) => setStatus(ok ? 'Copied share card!' : 'Copy failed'))}
-        >
-          Copy share card
+        <button className="spd-btn spd-btn-accent" data-testid="copy-run-code" onClick={() => void copySeed(writeRunCode(setup)).then((ok) => setStatus(ok ? 'Copied. It can be pasted into New run.' : 'Could not copy.'))}>
+          Copy run code
         </button>
-        {onApplyCard && (
-          <button
-            className="spd-btn"
-            onClick={() => {
-              const nextSeed = generateRandomSeed();
-              onApplyCard({ ...card, seed: nextSeed });
-              setStatus(`Re-rolled seed: ${nextSeed}`);
-            }}
-          >
-            Re-roll Seed
-          </button>
-        )}
       </div>
-      {onApplyCard && (
-        <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-          <input
-            type="text"
-            aria-label="Paste seed or share card"
-            placeholder="Paste seed or TW1|seed=... card"
-            value={pasteText}
-            onChange={(e) => setPasteText(e.target.value)}
-            style={{ flex: 1 }}
-          />
-          <button
-            className="spd-btn"
-            onClick={() => {
-              const parsed = parseSeedShareCard(pasteText);
-              if (!parsed) {
-                setStatus('Invalid seed or share card');
-                return;
-              }
-              onApplyCard(parsed);
-              setPasteText('');
-              setStatus(`Loaded seed ${parsed.seed}`);
-            }}
-          >
-            Load
-          </button>
-        </div>
-      )}
+      {note && <div className="spd-hint-line">{note}</div>}
       {status && <div className="spd-hint-line" role="status" style={{ marginTop: 4 }}>{status}</div>}
     </div>
   );

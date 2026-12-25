@@ -2,7 +2,7 @@
  * Daily and weekly expeditions with a verified leaderboard (content expansion §11).
  *
  * A ranked run is an ordinary solo run on the period's shared seed with the canonical setup (no Hearth unlocks, no
- * omens, normal difficulty, full length) so every entry on a board played the same dungeon. While it is played, every
+ * omens but the week's own (weeklyThemes.ts), normal difficulty, full length) so every entry on a board played the same dungeon. While it is played, every
  * top-level call the UI makes on the engine is recorded into the run's own state (so it survives saves and resumes).
  * The leaderboard never takes a score from the client: the server replays the recorded calls on a fresh engine and
  * ranks what the replay produced. A run that cannot be reproduced is refused, never "adjusted".
@@ -10,7 +10,9 @@
  * No streaks: missing a day or a week costs nothing, and a board only ever shows the period's best runs.
  */
 import { GameEngine } from './engine';
-import type { GameConfig, HeroClass } from './types';
+import type { ChallengeId, GameConfig, HeroClass } from './types';
+import { versionGap } from './versions';
+import { weeklyTheme } from './weeklyThemes';
 
 export type BoardKind = 'daily' | 'weekly';
 
@@ -104,6 +106,12 @@ export function boardOpen(board: RankedBoard, now = new Date()): boolean {
 
 // ---------------------------------------------------------------- canonical setup
 
+/** The omens a board's own seed carries: a week's theme, or none. */
+export function boardOmens(seed: string): ChallengeId[] {
+  const b = rankedBoardForSeed(seed);
+  return b?.kind === 'weekly' ? [...weeklyTheme(b.period).omens] : [];
+}
+
 const CLASSES: readonly HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'] as HeroClass[];
 
 /** Why this config can't go on a board, or null. */
@@ -114,7 +122,10 @@ export function rankedConfigProblem(cfg: GameConfig): string | null {
   if ((cfg.maxDepth ?? 25) !== 25) return 'ranked runs are full length';
   if (cfg.bossRush || cfg.endless || cfg.heroic) return 'ranked runs are plain expeditions';
   if ((cfg.ascensionLevel ?? 0) !== 0) return 'no ascension on a board';
-  if (cfg.challenges?.length) return 'no omens on a board';
+  const own = boardOmens(cfg.seed);
+  const has = cfg.challenges ?? [];
+  if (has.length !== own.length || own.some((o) => !has.includes(o))) return own.length ? "a board takes only its own week's omens" : 'no omens on a board';
+  if (cfg.gen !== undefined && versionGap(cfg)) return 'begun on another version of the game';
   for (const k of ['unlockedBoons', 'unlockedRelics', 'unlockedEncounters', 'unlockedKits'] as const) {
     const v = (cfg as unknown as Record<string, unknown>)[k];
     if (Array.isArray(v) && v.length) return 'Hearth unlocks are off on a board';
@@ -126,7 +137,7 @@ export function rankedConfigProblem(cfg: GameConfig): string | null {
 
 /** The only config a board replays with: built from the seed, and class alone. */
 export function canonicalRankedConfig(seed: string, heroClass: HeroClass): GameConfig {
-  return { seed, heroClass, difficulty: 'normal', maxDepth: 25, unlockedBoons: [], unlockedRelics: [], unlockedEncounters: [], unlockedKits: [], altKit: false } as GameConfig;
+  return { seed, heroClass, difficulty: 'normal', maxDepth: 25, unlockedBoons: [], unlockedRelics: [], unlockedEncounters: [], unlockedKits: [], altKit: false, challenges: boardOmens(seed) } as GameConfig;
 }
 
 // ---------------------------------------------------------------- recording

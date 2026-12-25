@@ -178,6 +178,7 @@
 .spd-boss-break-track > span { display: block; height: 100%; background: var(--gold); }
 .spd-boss-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 3px; }
 .spd-boss-chip { padding: 1px 7px; font-size: var(--spd-fs-xs); background: color-mix(in srgb, var(--ob-0) 78%, transparent); border: 1px solid var(--iron-2); color: var(--bone); }
+.spd-boss-chip.tie { border-style: dashed; }
 .spd-boss-chip.weak { border-color: var(--gold); color: var(--gold-hi); }
 .spd-boss-bar-fill {
   height: 100%;

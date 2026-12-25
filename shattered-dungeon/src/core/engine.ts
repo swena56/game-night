@@ -1,3 +1,4 @@
+import type { TieId } from './encounterTies';
 import { sigilHolds, sigilKnits } from './aegis';
 import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
@@ -23,7 +24,7 @@ import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from
 import { openBox, type GambleTier } from './gambling';
 import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
-import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityName, rarityRank, rollLoot } from './itemRarity';
+import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityName, rarityRank, rollLoot, sealPact } from './itemRarity';
 import { eatFood, pourOil } from './actions/food';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -728,6 +729,17 @@ export class GameEngine {
           cell.trap = { kind: this.rng.pick(trapKinds), triggered: false };
           placed++;
         }
+      }
+    }
+    // the watch lamps of a guardian's hall belong to its fight; a vigil lamp is unlit already
+    if (ch.includes('cold_lamps') && !floor.enemies.some((e) => e.isBoss)) for (const s of floor.sconces ?? []) s.lit = false;
+    if (ch.includes('bound_gear')) {
+      const found = [...floor.groundItems.map((g) => g.item), ...floor.chests.flatMap((c) => c.items), ...floor.enemies.flatMap((e) => e.carriedItems ?? [])];
+      for (const item of found) {
+        if ((item.category !== 'weapon' && item.category !== 'armor') || rarityRank(itemRarity(item)) > 1) continue;
+        item.cursed = true;
+        item.cursedKnown = item.identified;
+        sealPact(item, String(floor.seed));
       }
     }
     if (ch.includes('silent_depths')) {
@@ -5075,6 +5087,12 @@ export class GameEngine {
     return c ? explainBoss(c) : [];
   }
 
+  /** Encounter laboratory: this guardian's floor as if the run had earned these ties. It wakes to them on its next turn. */
+  public debugBossTies(ids: TieId[]): void {
+    this.getFloor().ties = { ids };
+    this.events.emit({ type: 'state_updated' });
+  }
+
   /** Make the guardian start an attack now. Returns why it can't, or null. */
   public debugBossAttack(id: string): string | null {
     const c = this.bossCtx();
@@ -5871,6 +5889,7 @@ export class GameEngine {
         phaseThreshold: asc >= 4 ? 0.6 : 0.5,
         allocId: () => this.allocId(),
         readyIn: (id) => this.scheduler.getNextTime(id) - this.state.time,
+        run: () => this.state,
       });
       this.scheduler.spend(enemy.id, res.timeSpent);
       // Foes the AI summoned this turn (crystal mites, boss retainers) join the turn order

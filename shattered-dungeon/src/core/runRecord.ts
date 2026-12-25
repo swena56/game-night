@@ -75,6 +75,11 @@ export interface RunRecord {
   dousedTurns?: number;
   deeds?: Partial<Record<DeedId, number>>;
   firsts?: ChronicleNote[];
+  /** Replay round: the version of the floors and rules it began on (versions.ts), and the rest of how it was set up. */
+  gen?: number;
+  rules?: number;
+  bossRush?: boolean;
+  mystery?: boolean;
   /** A co-op expedition, and who was in it. */
   party?: string[];
 }
@@ -96,6 +101,8 @@ export function paysProgress(config: GameConfig): boolean {
 /** The label a run is filed under. A challenge run stands apart from an ordinary one whatever its seed. */
 export function runKind(r: Pick<RunRecord, 'entry' | 'challenges' | 'party' | 'heroic' | 'ascension'>): 'party' | 'challenge' | RunEntry {
   if (r.party?.length) return 'party';
+  // a week's own omens are part of the week, not the player's choice
+  if (r.entry === 'daily' || r.entry === 'weekly') return r.entry;
   if (r.challenges?.length || r.heroic || (r.ascension ?? 0) > 0) return 'challenge';
   return r.entry ?? 'random';
 }
@@ -132,6 +139,10 @@ export function buildRunRecord(state: GameState, at: { id: string; date: string 
     heroic: cfg.heroic || undefined,
     endless: cfg.endless || undefined,
     origin: cfg.origin,
+    gen: cfg.gen,
+    rules: cfg.rules,
+    bossRush: cfg.bossRush || undefined,
+    mystery: cfg.mysteryConsumables || undefined,
     challenges: cfg.challenges?.length ? [...cfg.challenges] : undefined,
     depth: dead ? floorNumber(state) : Math.max(floorNumber(state), h.deepestFloor),
     level: h.level,
@@ -210,7 +221,7 @@ export interface PersonalRecord {
 
 /** Personal bests, from ordinary runs only: challenge, seeded and party runs are kept out of these. */
 export function personalRecords(all: readonly RunRecord[]): PersonalRecord[] {
-  const runs = all.filter((r) => ['random', 'daily', 'weekly'].includes(runKind(r)) && !r.endless);
+  const runs = all.filter((r) => ['random', 'daily', 'weekly'].includes(runKind(r)) && !r.endless && !r.challenges?.length);
   const out: PersonalRecord[] = [];
   const best = (label: string, of: (r: RunRecord) => number | undefined, show: (n: number) => string, low = false, from = runs) => {
     let top: RunRecord | null = null;

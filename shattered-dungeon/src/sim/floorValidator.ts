@@ -7,6 +7,7 @@
  *
  * Pure and deterministic: no engine, no renderer. Used by scripts/validateFloors.ts and tests/floor_validator.test.ts.
  */
+import { GENERATION } from '../core/versions';
 import { darkWalk, MAX_DARK_WALK } from '../core/lightPockets';
 import { generateFloor, isBossDepth, lastFloorGen, validateFloor } from '../core/dungeon';
 import { isPassable } from '../core/fov';
@@ -15,7 +16,7 @@ import { hashSeed } from '../core/rng';
 import { TileType, type DungeonFloor, type Item, type RegionId } from '../core/types';
 
 /** Bump when generation changes in a way that makes old failing-seed records meaningless. */
-export const GENERATOR_VERSION = '2026-12-23.3';
+export const GENERATOR_VERSION = `g${GENERATION}`;
 
 export interface FloorIssue {
   /** `warn:` prefixed rules are reported but do not fail a floor. */

@@ -10,6 +10,7 @@ import { bossPractice } from '../core/runModes';
 import type { EnemyKind, HeroClass, SimEvent } from '../core/types';
 import { runBotGame } from './balanceBot';
 import { stepsToSafety } from '../core/bossMarks';
+import type { TieId } from '../core/encounterTies';
 
 export const LAB_BOSSES: readonly EnemyKind[] = ['mire_sovereign', 'razor_phantom', 'ironclad_colossus', 'sovereign_auric', 'vaelor'];
 
@@ -60,6 +61,8 @@ export interface LabSetup {
   sanity?: number;
   ascension?: number;
   difficulty?: 'normal' | 'hard';
+  /** What the run so far is to have meant (encounterTies.ts): a lab hero has no history of its own. */
+  ties?: TieId[];
   /** Begin at this stage of the fight. */
   phase?: 1 | 2 | 3;
 }
@@ -92,6 +95,7 @@ export function labEngine(s: LabSetup): GameEngine {
   for (const i of hero.inventory) if (!eng.state.identifiedTemplates.includes(i.templateId)) eng.state.identifiedTemplates.push(i.templateId);
   hero.sanity = s.sanity ?? b.sanity ?? 100;
   setLabLight(eng, s.light ?? 'lit', b.dark);
+  if (s.ties) eng.getFloor().ties = { ids: [...s.ties] };
   if (s.phase === 2 || s.phase === 3) setLabPhase(eng, s.phase);
   eng.debugResync();
   return eng;
@@ -169,9 +173,14 @@ export function bossBoutOn(eng: GameEngine, s: LabSetup, opts: { maxTurns?: numb
     } else if (ev.type === 'boss_telegraph' && ev.stage === 1 && ev.enemyId === boss.id) {
       const name = ev.label ?? 'charge';
       out.moves[name] = (out.moves[name] ?? 0) + 1;
+      // measured as the marks appear: a turn later the count is one short, and calls a fair warning unfair
+      const steps = boss.windup ? stepsToSafety(eng.getFloor(), hero, boss.windup.tiles) : 0;
+      if (steps > 0) {
+        out.warned++;
+        if (steps > (boss.windup!.turns ?? 1)) out.trapped++;
+      }
     } else if (ev.type === 'log' && opts.log) out.log.push({ turn: eng.state.turn, text: ev.entry.text });
   });
-  let known: object | undefined;
   let last = -1;
   runBotGame(s.seed, s.build.heroClass, s.difficulty ?? 'normal', {
     engine: eng,
@@ -195,14 +204,6 @@ export function bossBoutOn(eng: GameEngine, s: LabSetup, opts: { maxTurns?: numb
         }
       }
       out.crowd = Math.max(out.crowd, crowd);
-      if (boss.windup && boss.windup !== known) {
-        known = boss.windup;
-        const steps = stepsToSafety(floor, hero, boss.windup.tiles);
-        if (steps > 0) {
-          out.warned++;
-          if (steps > ((boss.windup as { turns?: number }).turns ?? 1)) out.trapped++;
-        }
-      }
     },
   });
   off();

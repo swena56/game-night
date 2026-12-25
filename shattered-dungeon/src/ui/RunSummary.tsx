@@ -9,7 +9,9 @@ import { copySeed } from './copySeed';
 import { type GameState, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
 import { type CoopGameState } from '../core/coopTypes';
-import { ONE_EMBER } from '../core/runModes';
+import { ONE_EMBER, practiceAfter, practiceBossName } from '../core/runModes';
+import { canShare, setupOf, writeRunCode } from '../core/runCode';
+import { versionGap, versionNote } from '../core/versions';
 import { type UserPreferences, loadEndlessScores, loadHearth, shouldShowConventionalDepth } from '../save/storage';
 import { type Settlement } from '../save/settle';
 import { endingScene } from '../core/endings';
@@ -32,6 +34,7 @@ interface Props {
   onEndless: () => void;
   onAgain: () => void;
   onReplay: () => void;
+  onPractice?: (stage: number) => void;
   onNewRun: () => void;
   onJournal: () => void;
   onOpenRoomResults?: () => void;
@@ -39,9 +42,12 @@ interface Props {
 }
 
 /** The end of a run, won or lost: what happened, what it was worth, and what to do next. Moved out of App.tsx whole (TW-107). */
-export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, prefs, coopState, coopServerUrl, aside, onEndless, onAgain, onReplay, onNewRun, onJournal, onOpenRoomResults, onToast }) => {
+export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, prefs, coopState, coopServerUrl, aside, onEndless, onAgain, onReplay, onPractice, onNewRun, onJournal, onOpenRoomResults, onToast }) => {
   const classDef = HERO_CLASS_DEFS[state.hero.heroClass];
   const regionMeta = REGION_META[eng.getFloor().region];
+  const share = !coopState && canShare(state.config) ? setupOf(state.config) : null;
+  const moved = share && versionGap(share) ? versionNote(share) : null;
+  const practice = coopState ? null : practiceAfter(state);
   return (
     <div className="spd-modal-backdrop">
       <div className="spd-modal spd-run-summary">
@@ -107,7 +113,7 @@ export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, 
             </span></span>
           )}
           <span><span>Seed<b>{state.config.seed}</b></span>
-            <button className="spd-btn spd-btn-sm" onClick={() => void copySeed(state.config.seed).then((ok) => onToast({ text: ok ? `Seed ${state.config.seed} copied` : 'Could not copy the seed', tone: 'warn' }))}>Copy</button>
+            <button className="spd-btn spd-btn-sm" onClick={() => void copySeed(share ? writeRunCode(share) : state.config.seed).then((ok) => onToast({ text: ok ? (share ? 'Run code copied: it can be pasted into New run' : `Seed ${state.config.seed} copied`) : 'Could not copy the seed', tone: 'warn' }))}>Copy</button>
           </span>
         </div>
 
@@ -251,11 +257,16 @@ export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, 
           )}
           <button
             className="spd-btn"
-            title="The same dungeon and omens again. A chosen seed earns no embers or Ascension."
+            title={moved ?? 'The same dungeon, omens and origin again. A chosen seed earns no embers or Ascension.'}
             onClick={onReplay}
           >
             Replay this seed
           </button>
+          {practice && onPractice && (
+            <button className="spd-btn" data-testid="practise-guardian" title="A fixed kit, and nothing counts toward your record." onClick={() => onPractice(practice.stage)}>
+              Practise against {practiceBossName(practice)}
+            </button>
+          )}
           <button className="spd-btn" onClick={() => onNewRun()}>
             New run…
           </button>

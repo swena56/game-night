@@ -17,7 +17,7 @@ The client bundle is committed to git, so every commit on `main` is a deployable
 ("build …"), in every dev-diagnostics event and in "Copy repro" snapshots.
 
 The save format has its own number, `SAVE_VERSION` in `src/core/engine.ts`. Bump it and add a `migrateSaveState` step
-whenever `GameState` changes shape. Bump `GENERATOR_VERSION` in `src/sim/floorValidator.ts` when generation changes
+whenever `GameState` changes shape. Bump `GENERATION` in `src/core/versions.ts` when generation changes
 enough that old failing-seed records stop meaning anything.
 
 ## Release checklist

@@ -52,6 +52,16 @@ export function bossWindupPose(pose: BossPose, k: number, t: number, still = fal
   }
 }
 
+export const RISE_SECONDS = 1.1;
+
+/** Seeing you for the first time, `u` 0..1 over RISE_SECONDS: up out of a crouch, past its full height, and settled. */
+export function bossRisePose(u: number): PoseOut {
+  const k = Math.max(0, Math.min(1, u));
+  const up = k < 0.55 ? ease(k / 0.55) : 1;
+  const over = k < 0.55 ? 0 : Math.sin(((k - 0.55) / 0.45) * Math.PI);
+  return { ...rest(), pitch: 0.42 * (1 - up) - 0.1 * over, lift: -0.1 * (1 - up), tall: 0.72 + 0.28 * up + 0.12 * over, wide: 1.12 - 0.12 * up + 0.05 * over };
+}
+
 export const RELEASE_SECONDS = 0.5;
 
 /** The blow itself, `u` 0..1 over RELEASE_SECONDS. A broken attack is knocked back out of its pose instead. */

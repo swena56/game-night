@@ -32,7 +32,7 @@ export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
     case 'lightning_arc':
       return ev.points.every((p, i) => visibleEffectTile(floor, p.x, p.y) && (i === 0 || visibleEffectPath(floor, ev.points[i - 1].x, ev.points[i - 1].y, p.x, p.y)));
     case 'attack': case 'damage': case 'heal': case 'death': case 'status_applied':
-    case 'boss_telegraph': case 'boss_phase': case 'boss_warded': case 'boss_ward_broken': case 'enemy_alert': case 'explosion':
+    case 'boss_telegraph': case 'boss_awake': case 'boss_phase': case 'boss_warded': case 'boss_ward_broken': case 'enemy_alert': case 'explosion':
     case 'door_toggled': case 'chest_opened': case 'gesture': case 'brewed': case 'trap_triggered': case 'item_pickup':
     case 'item_upgraded': case 'gear_trigger': case 'combo_assist': case 'level_up': case 'search_pulse': case 'sconce_lit':
     case 'hollow_stir': case 'spectral_read': case 'sign_read': case 'strange_used': case 'echo': case 'echo_replay':
