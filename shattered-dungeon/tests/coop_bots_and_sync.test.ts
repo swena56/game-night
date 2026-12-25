@@ -1,3 +1,5 @@
+import { getWeaponFamilyArt } from '../src/core/content';
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -237,11 +239,13 @@ describe('Bot Movement, Pathfinding & Stuck Recovery', () => {
       expect(hDec.command.type).toBe('zap_item');
     }
 
-    // Duelist uses Weapon Art when within range 2
-    if (chebyshev(duelist.x, duelist.y, enemy.x, enemy.y) <= 2) {
-      const dDec = evaluateBotDecision({ state: eng.state, floor, hero: duelist });
-      expect(dDec.command.type).toBe('duelist_ability');
-    }
+    // Duelist uses the Weapon Art as far as this weapon's art reaches, and never asks for one the engine would refuse
+    const reach = getWeaponFamilyArt(duelist.equipment.weapon).range;
+    const stood = duelist.x;
+    if (enemy.x - stood > reach) expect(evaluateBotDecision({ state: eng.state, floor, hero: duelist }).command.type).not.toBe('duelist_ability');
+    duelist.x = enemy.x - reach;
+    expect(evaluateBotDecision({ state: eng.state, floor, hero: duelist }).command.type).toBe('duelist_ability');
+    duelist.x = stood;
 
     // Cleric shields injured ally with Ember Psalter
     mage.hp = Math.floor(mage.maxHp * 0.45);
@@ -595,8 +599,8 @@ describe('Extended Multi-Floor Autonomous Simulation & Socket.IO Sync', () => {
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
     const url = `http://127.0.0.1:${srv.port}`;
 
-    const c1 = ioClient(url, { transports: ['websocket'] });
-    const c2 = ioClient(url, { transports: ['websocket'] });
+    const c1 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
+    const c2 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
 
     try {
       await Promise.all([

@@ -2,6 +2,7 @@
  * Phase 6, stage 6: Race to the Depths — every party delves its own copy of the same seeded dungeon, sees only its
  * own copy plus public progress, and the race is settled once (first to clear, or fewest turns).
  */
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -219,8 +220,8 @@ describe('Phase 6: race over the socket server', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-p6r-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
     const url = `http://127.0.0.1:${srv.port}`;
-    const c1 = ioClient(url, { transports: ['websocket'] });
-    const c2 = ioClient(url, { transports: ['websocket'] });
+    const c1 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
+    const c2 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
     try {
       await Promise.all([new Promise<void>((r) => c1.on('connect', () => r())), new Promise<void>((r) => c2.on('connect', () => r()))]);
       const created: any = await new Promise((r) => c1.emit('create_room', { playerId: 'p1', name: 'Ann', settings: { mode: 'race', comp: { layout: 'ffa' } } }, r));

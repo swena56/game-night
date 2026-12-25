@@ -1,3 +1,4 @@
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,7 +35,7 @@ describe('phase 7 diagnostics: the server reports the game that is being played'
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-diag-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
     const url = `http://127.0.0.1:${srv.port}`;
-    const c1 = ioClient(url, { transports: ['websocket'] });
+    const c1 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
     try {
       await new Promise<void>((res) => c1.on('connect', () => res()));
       // a private room (Game Night matches are never public): /health used to say 0 rooms here

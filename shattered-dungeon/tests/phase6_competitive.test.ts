@@ -3,6 +3,7 @@
  * information (per-team state and events), fair pacing, elimination and victory, competitive bots, and the
  * server's per-socket filtering. Co-op stays the default: the last block checks nothing changed there.
  */
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -587,8 +588,8 @@ describe('Phase 6: the server sends each socket only its team view', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-p6-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
     const url = `http://127.0.0.1:${srv.port}`;
-    const c1 = ioClient(url, { transports: ['websocket'] });
-    const c2 = ioClient(url, { transports: ['websocket'] });
+    const c1 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
+    const c2 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
     try {
       await Promise.all([new Promise<void>((r) => c1.on('connect', () => r())), new Promise<void>((r) => c2.on('connect', () => r()))]);
       const created: any = await new Promise((r) => c1.emit('create_room', { playerId: 'p1', name: 'Ann', settings: { mode: 'crucible', comp: { layout: 'ffa' } } }, r));

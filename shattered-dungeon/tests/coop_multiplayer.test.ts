@@ -1,3 +1,4 @@
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +60,7 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
   it('reconnects a fourth player during combat without blocking the party', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-four-reconnect-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
-    const clients = Array.from({ length: 4 }, () => ioClient(`http://127.0.0.1:${srv.port}`, { transports: ['websocket'] }));
+    const clients = Array.from({ length: 4 }, () => ioClient(`http://127.0.0.1:${srv.port}`, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } }));
     const connect = (client: typeof clients[number]) => new Promise<void>((resolve, reject) => {
       if (client.connected) return resolve();
       client.once('connect', resolve);
@@ -220,9 +221,9 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
     const url = `http://127.0.0.1:${srv.port}`;
 
-    const c1 = ioClient(url, { transports: ['websocket'] });
-    const c2 = ioClient(url, { transports: ['websocket'] });
-    const spec = ioClient(url, { transports: ['websocket'] });
+    const c1 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
+    const c2 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
+    const spec = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
 
     try {
       await Promise.all([
@@ -280,7 +281,7 @@ describe('Cooperative Multiplayer Simulation (1-4 Players)', () => {
       // 7. Disconnect & Reconnect Bob to his exact hero (with the seat token he was given)
       c2.disconnect();
       await new Promise((r) => setTimeout(r, 80));
-      const c2Re = ioClient(url, { transports: ['websocket'] });
+      const c2Re = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
       await new Promise<void>((res) => c2Re.on('connect', () => res()));
 
       // 7a. Someone else claiming Bob's playerId without his token is turned away

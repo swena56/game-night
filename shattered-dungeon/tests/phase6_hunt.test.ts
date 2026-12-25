@@ -3,6 +3,7 @@
  * (handed to that floor's engine, the same floor for everyone), meet rivals only on their own floor, and on the last
  * floor a guardian drops the Hollow Crown; its bearer glows, the gates open, and getting it out wins.
  */
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -203,8 +204,8 @@ describe('The Hollow Hunt over the socket server', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spd-p6h-'));
     const srv = await createCoopServer({ port: 0, saveDir: tmpDir });
     const url = `http://127.0.0.1:${srv.port}`;
-    const c1 = ioClient(url, { transports: ['websocket'] });
-    const c2 = ioClient(url, { transports: ['websocket'] });
+    const c1 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
+    const c2 = ioClient(url, { transports: ['websocket'], auth: { protocol: COOP_PROTOCOL } });
     try {
       await Promise.all([new Promise<void>((r) => c1.on('connect', () => r())), new Promise<void>((r) => c2.on('connect', () => r()))]);
       const created: any = await new Promise((r) => c1.emit('create_room', { playerId: 'p1', name: 'Ann', settings: { mode: 'hollow_hunt', comp: { layout: 'ffa' } } }, r));
