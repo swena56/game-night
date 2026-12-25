@@ -1,0 +1,2 @@
+{ "what": "Poor starts: no oil, a frayed mind, no gold. Does the dungeon still give enough back?",
+  "options": { "runs": 36, "agent": "strategist,darkness,beginner", "torch": 0, "sanity": 40, "gold": 0, "turns": 5000, "prefix": "POOR", "verify": 6 } }

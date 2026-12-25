@@ -79,6 +79,8 @@ interface Persona {
   hoards: boolean;
   /** Compares gear property by property and works on it, rather than taking bigger numbers. */
   tunesGear: boolean;
+  /** Takes what the dungeon dares it to: sealed rooms, altars, cursed gear, the perilous stairs, unknown potions at any time. */
+  gambles?: boolean;
   /** Keeps the torch at: */
   torch: 'bright' | 'low' | 'stalk';
   shop: ShopPlan;
@@ -98,6 +100,7 @@ const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona
   speedrunner: { label: 'Speedrunner', what: 'takes the stairs as soon as it finds them', p: { floorTurns: 0, restTo: 0.6, picksFights: false, shop: 'supplies', takesCrown: true } },
   hoarder: { label: 'Hoarder', what: 'keeps gold and consumables to the end', p: { hoards: true, tries: false, takesCrown: true, ranged: false, healAt: 0.2, shop: 'hoard' } },
   darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk, keeps it low otherwise', p: { torch: 'stalk', arts: true, healAt: 0.45, restTo: 0.95 } },
+  gambler: { label: 'Risk-taker', what: 'opens every seal, uses every altar, wears cursed gear and takes the perilous stairs', p: { gambles: true, healAt: 0.3, fleeAt: 0, restTo: 0.8, arts: true, shop: 'forge' } },
   optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
 };
 
@@ -127,6 +130,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   let boldUntil = -1;
   /** Ground stood on this floor: what could not be seen from there will not be seen by going back. */
   const stood = new Set<number>();
+  /** Altars it has already asked, whatever they said. */
+  const declined = new Set<string>();
   if (eng.state.boonOffer?.length) act('chooseStartBoon', eng.state.boonOffer[0]);
 
   while (eng.state.status === 'playing') {
@@ -270,7 +275,13 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       const target = weapon && armor && armor.level < weapon.level ? armor : weapon;
       if (up && target && use(up, target.id)) continue;
     }
-    const unknown = p.tries && hp > 0.6 && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
+    if (p.gambles) {
+      const seal = eng.getAdjacentChallengeSeal();
+      if (seal && hp > 0.7 && act('acceptChallenge', seal.id).ok) continue;
+      const altar = eng.getAdjacentShrine();
+      if (altar && !declined.has(altar.id)) { declined.add(altar.id); if (act('activateShrine', altar.id).ok) continue; }
+    }
+    const unknown = p.tries && (hp > 0.6 || p.gambles) && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
     if (unknown && use(unknown)) continue;
     if (hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && hero.hp < eng.mendHere().upTo && act('restUntilHealed', 120).ok) continue;
 
@@ -278,13 +289,21 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     const key = hero.inventory.some((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === s.currentDepth));
     const spots = floor.tiles.flatMap((t, i) => (t.explored && (t.type === TileType.StairsDown || (key && t.type === TileType.DoorLocked)) ? [{ x: i % w, y: (i / w) | 0, t: t.type }] : []));
     const door = spots.find((t) => t.t === TileType.DoorLocked);
-    const stairs = spots.filter((t) => t.t === TileType.StairsDown).sort((a, b) => Number(isPerilous(eng, a)) - Number(isPerilous(eng, b)))[0];
+    const stairs = spots.filter((t) => t.t === TileType.StairsDown).sort((a, b) => (Number(isPerilous(eng, a)) - Number(isPerilous(eng, b))) * (p.gambles ? -1 : 1))[0];
     const goTo = (g: { x: number; y: number }) => {
       let path = eng.planPathTo(g.x, g.y);
       if (!path.length) path = findPath(floor, hero.x, hero.y, g.x, g.y, { avoidHazards: false, allowGoalOccupied: true });
       return path.length > 0 && step(path[0].x, path[0].y);
     };
     if (door && s.turn - arrived < 3000 && goTo(door)) continue;
+    if (p.gambles && hp > 0.7 && s.turn - arrived < 3000) {
+      const seen = (x: number, y: number) => getTile(floor, x, y)?.explored;
+      const dares = [
+        ...(floor.challengeRooms ?? []).filter((c) => !c.accepted && !c.completed).flatMap((c) => c.doorCoords ?? []),
+        ...(floor.shrines ?? []).filter((a) => !a.used && !declined.has(a.id)),
+      ].filter((t) => seen(t.x, t.y) && dist(t) > 1);
+      if (dares.length && goTo(dares.sort((a, b) => dist(a) - dist(b))[0])) continue;
+    }
     const leave = stairs && s.turn - arrived >= p.floorTurns;
     // auto-explore stops while any foe is in sight, asleep or fleeing ones too; a player walks on by hand.
     // after coming back to one spot too often it keeps to its own search, as the two can point opposite ways at a sleeper's edge of sight
@@ -323,11 +342,11 @@ function dress(eng: GameEngine, p: Persona, act: (m: CommandName, ...a: unknown[
   const hero = eng.state.hero;
   for (const it of hero.inventory) {
     if (it.category !== 'weapon' && it.category !== 'armor' && it.category !== 'ring') continue;
-    if (FOCI.has(it.templateId) || (it.cursed && it.cursedKnown)) continue;
+    if (FOCI.has(it.templateId) || (it.cursed && it.cursedKnown && !p.gambles)) continue;
     const worn = hero.equipment[it.category];
     if (worn && it.category === 'ring' && !p.tunesGear) continue;
     let better: boolean;
-    if (!worn) better = true;
+    if (!worn || (p.gambles && it.cursed && !worn.cursed)) better = true;
     else if (p.tunesGear) {
       const ev = eng.evaluateItem(it);
       better = ev.verdict === 'upgrade' && ev.ratio > 1.05;

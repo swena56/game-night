@@ -2949,7 +2949,7 @@ export function unsealChallengeRooms(floor: DungeonFloor): void {
       const room = floor.rooms.find((r) => r.id === ch.roomId);
       if (room) {
         const c = roomCenter(room);
-        floor.groundItems.push({ x: c.x, y: c.y, item: ch.rewardItem });
+        floor.groundItems.push({ x: c.x, y: c.y, item: structuredClone(ch.rewardItem) });
         ch.rewardClaimed = true;
       }
     }

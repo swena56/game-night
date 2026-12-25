@@ -20,6 +20,17 @@ The save format has its own number, `SAVE_VERSION` in `src/core/engine.ts`. Bump
 whenever `GameState` changes shape. Bump `GENERATOR_VERSION` in `src/sim/floorValidator.ts` when generation changes
 enough that old failing-seed records stop meaning anything.
 
+## Release candidate
+
+1. Freeze: from the first candidate on, only fixes. Anything else waits for the next version.
+2. Bring [known-issues.json](known-issues.json) up to date. **Critical:** loses progress, crashes, blocks a floor, or opens a hole.
+   **High:** many players will meet it, or it may not be published as it is. **Medium:** has a way round. **Low:** the rest. An open
+   critical or high issue stops the release; a medium or low one may be `accepted`, and then belongs in the release notes.
+3. Commit the source, build the bundle, commit it, then `npm run check:release` (or push a tag `torchworn-vX.Y.Z-rc.N`, which runs it on
+   GitHub). It writes `release-gate.json`: commit, bundle, every gate, and why the answer is no.
+4. A fix means a new candidate and the whole gate again.
+5. What a machine can't tick is in [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md).
+
 ## Release checklist
 
 1. **Fast gate** (the CI `Torchworn` workflow runs the same): `cd shattered-dungeon && npm run check:fast`.
@@ -41,6 +52,10 @@ enough that old failing-seed records stop meaning anything.
    there matches the tag. Then start a two-player co-op room.
 
 ## Rollback
+
+**A page from before the update** keeps working alone. If the co-op protocol changed (`COOP_PROTOCOL` in `src/core/coopProtocol.ts`),
+the server refuses it and the player is asked to reload. Raise that number whenever a command or a state packet changes shape.
+
 
 * **Prefer fixing forward once people have played a release.** A run saved by the newer build can't go back.
 * **Client**: `git revert <release commit>` (or check out the previous tag's `static/games/shattered*` files), commit,

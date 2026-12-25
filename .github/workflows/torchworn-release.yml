@@ -1,0 +1,50 @@
+# Torchworn release candidate: every machine gate on one exact commit, and a record of it. It deploys nothing.
+# Start it by hand on the commit, or push a tag such as torchworn-v1.4.0-rc.1. docs/RELEASE.md says what comes after.
+name: Torchworn release candidate
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['torchworn-v*-rc.*']
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: cd ../tests && npm ci --ignore-scripts
+      - name: The committed bundle is what the source builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/committed" && cp ../static/games/shattered* "$RUNNER_TEMP/committed/"
+          npm run build:bundle
+          # the build id names the commit, so it differs between the two and is left out of the comparison
+          for f in shattered.js shattered-three.js shattered.css; do
+            cmp <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$RUNNER_TEMP/committed/$f") <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "../static/games/$f")
+          done
+          git checkout -- ../static/games
+      - name: Every machine gate
+        if: always()
+        run: |
+          export CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          OUT="$RUNNER_TEMP/pictures" npm run check:release -- --out release-gate.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate
+          path: |
+            shattered-dungeon/release-gate.json
+            shattered-dungeon/sim-failures/
+            ${{ runner.temp }}/pictures
+          if-no-files-found: ignore

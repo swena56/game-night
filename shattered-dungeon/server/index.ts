@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { Server } from 'socket.io';
 import type { HeroClass } from '../src/core/types';
+import { OUTDATED, protocolFits } from '../src/core/coopProtocol';
 import { VALID_PING_KINDS, type CoopRoomSettings, type PingKind, type PlayerCommand } from '../src/core/coopTypes';
 import { CoopRoomManager, isValidCommand, type ManagedRoom } from './roomManager';
 import type { ServerStatePacket } from '../src/core/coopTypes';
@@ -15,6 +16,12 @@ export interface CoopServerHandle {
   httpServer: http.Server;
   manager: CoopRoomManager;
   close: () => Promise<void>;
+}
+
+/** COOP_ORIGINS, comma-separated: which pages may talk to this server directly. Unset means any, for play on a home network. */
+export function allowedOrigins(value = process.env.COOP_ORIGINS): '*' | string[] {
+  const list = (value ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return list.length ? list : '*';
 }
 
 export async function createCoopServer(opts: { port?: number; saveDir?: string } = {}): Promise<CoopServerHandle> {
@@ -72,7 +79,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   });
 
   const io = new Server(httpServer, {
-    cors: { origin: '*', methods: ['GET', 'POST'] },
+    cors: { origin: allowedOrigins(), methods: ['GET', 'POST'] },
     // phase 7: state packets are large, repetitive JSON (tile grids); deflate cuts them ~10x on the wire
     perMessageDeflate: { threshold: 2048 },
   });
@@ -128,6 +135,8 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
     s.tokens -= 1;
     return true;
   };
+
+  io.use((socket, next) => (protocolFits(socket.handshake.auth?.protocol) ? next() : next(new Error(OUTDATED))));
 
   io.on('connection', (socket) => {
     const checkIdentity = (playerId: string) => {

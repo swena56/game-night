@@ -2257,7 +2257,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     color: '#a16207',
     accentColor: '#fde68a',
     scale: 1.0,
-    description: 'Mends wounded foes around it with gilded light. Kill it first, or the fight never ends.',
+    description: 'Mends wounded foes around it with gilded light, until that light runs out. Kill it first.',
   },
   // ---- Halls of Ash natives (polish plan phase 4): each asks for a different kind of footwork ----
   cinder_herald: {

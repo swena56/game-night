@@ -23,7 +23,16 @@ Run from `shattered-dungeon/`.
 | Try a change without making it | `npm run simulate -- --runs 120 --tune foeDamage=0.9` (`--knobs` lists them) |
 | Check floors | `npm run validate:floors -- 400 --workers 3` |
 | Fight guardians in a grid of builds | `npx tsx scripts/bossLab.ts sweep 10 --light torch_out --sanity 20` |
-| Check speed | `npm run perf` |
+| Check speed | `npm run perf` (`-- --baseline` writes a new one, only on a quiet machine) |
+| Compare two revisions of the code | `npm run compare:revisions -- v1 HEAD --runs 60 --agent all` |
+| Cut a failure down to the commands that cause it | `npm run simulate -- --minimize sim-failures/x.json --out small.json` |
+| Save, close and reopen runs on the way | `npm run simulate -- --runs 20 --resume 1` |
+| Play every omen | `npm run simulate -- --runs 32 --agent gambler --challenges each` |
+| Play a saved setup | `npm run simulate -- --config sim-configs/survival-start.json` |
+| Fuzz | `npm run simulate:fuzz -- --prefix ANYTHING-NEW` |
+| See whether a long session keeps growing | `npm run memory -- --rounds 24` |
+| Check that it still looks the same | `npm run visual`, or `npm run visual -- boss shop` for some scenes |
+| Ask whether a version may go out | `npm run check:release` (`-- --quick` without the long parts) |
 
 `npm run simulate -- --help` lists every option and agent. A batch exits 1 when a run breaks a rule, hangs or does not
 replay. A win rate never fails one; only `npm run balance:band` judges that, on 120 runs.
@@ -66,6 +75,7 @@ share their rules through `core/actions`, `combat`, `ai` and others; the agents 
 | `aggressive`, `survivalist` | picks every fight; avoids what it can |
 | `strategist`, `optimizer`, `hoarder` | plans purchases; chases gear; never uses anything up |
 | `darkness` | torch low or out |
+| `gambler` | opens seals, uses altars, wears cursed gear, takes the dangerous stairs |
 | `random` | any legal command |
 | `exploit` | plays well, and slips in malformed and impossible commands |
 
@@ -87,9 +97,43 @@ reached, room to fight a guardian, and light near enough to walk back to.
 | Every push and pull request | type check with scripts, fast tests, 40 seeds of floors, regression runs, every agent once, speed, browser scripts | a broken rule, a failed test, a rule several times slower |
 | `main` | 160 seeds of floors, 42 full runs, guardian grid | a broken rule |
 | Nightly | everything, 400 seeds and 100 fresh ones, 168 full runs on that day's seeds, guardian grids, win band, co-op modes | the above, and a win rate outside 15-35% of 120 runs |
+| Nightly, not blocking | memory over a long session; the fixed pictures | growth; pictures never block |
+| Weekly (`torchworn-fuzz.yml`) | 360 hostile runs on new seeds, each saved and reopened; every omen | a broken rule |
+| Release candidate (`torchworn-release.yml`) | `check:release` on the tagged commit, and whether the committed bundle is what the source builds | any gate, or an open critical or high issue |
 
 Reports and failure bundles are kept as artifacts. Bundles hold the config, commands, state and log of one run, and no
 name, address or file path. At most 40 are written per batch; the dashboard folder keeps the newest 20 reports and 60 bundles.
+
+## Pictures
+
+`tests/shattered_visual.js` draws 28 fixed scenes with the shipped bundle: regions, light, water, lava, fire, foes, a marked blow,
+a swing, the five halls, and the main screens on a desktop and a phone. The page's clock, frames and randomness belong to the
+script, so a scene is drawn at the same moment every time. Two full runs on one machine differ in 0% of blocks.
+
+- **Tolerance:** pictures are cut into blocks of 16 by 16 pixels. A block counts when its mean colour has moved by more than 12 of
+  255, and a scene fails when more than 2% of its blocks count. Edges and grain pass; a light, a model or a panel doesn't.
+- **A scene fails:** open `report.html` (the path is printed): before, now, and the changed blocks in red. A scene that shows
+  nothing, or not what it is meant to, fails whatever the baseline says.
+- **The change was meant:** look at it, then `node tests/shattered_visual.js --update <scene>` and commit the picture with the change.
+- Another machine's graphics driver may need pictures of its own. In CI the comparison is uploaded and never blocks.
+
+Build the bundle first. Run nothing heavy beside it: a scene that waits too long for the page is called broken.
+
+## Adding a check
+
+- **A rule that must always hold:** `src/sim/invariants.ts`. Return a sentence that names the thing and the tile. Every agent, the
+  replay page and the minimiser use it at once.
+- **A rule for floors:** `src/sim/floorValidator.ts`.
+- **Something to measure:** `src/sim/metrics.ts`, then a line in `buildReport`. Raise the version when an old field changes its
+  meaning, and give every rate its sample.
+- **State a foe or floor needs from one turn to the next** belongs in the saved state. `--resume` finds what doesn't: it plays a
+  recording beside a copy that is saved and reopened, and stops where they part.
+
+## When it is slow
+
+`npm run perf` gives each part of a turn in milliseconds, and as a share of its budget. The budget is in units of a yardstick (sums
+and object work timed just before), so a slower computer doesn't fail it. If it says the machine was busy, only medians are
+judged. For the picture: Settings, Performance panel, or `node tests/shattered_profile.js`.
 
 ## Tuning
 

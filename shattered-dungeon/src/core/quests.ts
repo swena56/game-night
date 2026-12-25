@@ -142,6 +142,7 @@ export function claimQuest(npc: NpcQuest, choice: 'weapon' | 'armor', bag: Item[
       if (quickslots) for (let slot = 0; slot < quickslots.length; slot++) if (quickslots[slot] === item.id) quickslots[slot] = null;
     }
   }
-  if (questKind(npc) === 'flawless' && !npc.flawlessBroken) return [npc.rewardWeapon, npc.rewardArmor];
-  return [choice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor];
+  // copies: what the hero does to the item must not reach the quest's own record, which a save would part from it
+  if (questKind(npc) === 'flawless' && !npc.flawlessBroken) return [structuredClone(npc.rewardWeapon), structuredClone(npc.rewardArmor)];
+  return [structuredClone(choice === 'weapon' ? npc.rewardWeapon : npc.rewardArmor)];
 }

@@ -6,11 +6,13 @@
 import type { SimProblemKind, SimResult } from './simHarness';
 import type { RunMetrics } from './metrics';
 
-export const REPORT_VERSION = 1;
+export const REPORT_VERSION = 2;
 
 /** One run, small enough to keep thousands of. */
 export interface RunRow {
   seed: string; agent: string; heroClass: string; difficulty: string; ascension: number;
+  /** Omens the run was under, how long it was, and what the Hearth had unlocked: absent on reports from before 2026-12-25. */
+  challenges?: string[]; maxDepth?: number; unlocks?: string;
   tuning?: Record<string, number>; setup?: Record<string, unknown>;
   won: boolean; diedOn: number | null; deepest: number; cause: string | null; turns: number; capped: boolean;
   problem?: { kind: SimProblemKind; detail: string; turn: number; depth: number; bundle?: string; reproduces?: boolean };
@@ -21,12 +23,15 @@ export interface RunRow {
   ms: number;
   hash: string;
   game?: string;
+  /** Size of the finished run as a save, in kB: what grows when a run keeps things it should drop. */
+  saveKb?: number;
 }
 
 export function rowOf(r: SimResult, extra: Partial<RunRow> = {}): RunRow {
   const c = r.config;
   return {
     seed: c.seed, agent: c.agent ?? c.policy ?? 'balanced', heroClass: c.heroClass, difficulty: c.difficulty ?? 'normal', ascension: c.ascension ?? 0,
+    maxDepth: c.maxDepth ?? 25, unlocks: c.unlocks ?? 'none', ...(c.challenges?.length ? { challenges: [...c.challenges].sort() } : {}), saveKb: r.saveKb,
     ...(c.tuning ? { tuning: c.tuning as Record<string, number> } : {}), ...(c.setup ? { setup: c.setup as Record<string, unknown> } : {}),
     won: r.run?.won ?? false, diedOn: r.run?.diedOn ?? null, deepest: r.run?.deepest ?? Math.max(1, ...r.metrics.floors.map((f) => f.depth)), cause: r.run?.cause ?? null,
     turns: r.turnMs.turns, capped: r.capped,
@@ -65,6 +70,8 @@ function tally(maps: Record<string, number>[]): Record<string, number> {
   for (const m of maps) for (const [k, v] of Object.entries(m)) out[k] = (out[k] ?? 0) + v;
   return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]));
 }
+
+const of2 = (k: number, n: number) => ({ taken: k, offered: n, share: r3(k / Math.max(1, n)), ci: interval(k, n) });
 
 export interface GroupRow { runs: number; won: number; winRate: number; ci: [number, number]; medianDeepest: number; medianTurns: number; capped: number; problems: number }
 export function groupRow(rows: readonly RunRow[]): GroupRow {
@@ -152,6 +159,29 @@ export function buildReport(rows: readonly RunRow[]) {
       leftP90: quantile(rows.map((r) => r.metrics.economy.left), 0.9), merchantsPerRun: r1(ec((m) => m.merchants.length) / n), merchants: tally(rows.map((r) => tally(r.metrics.economy.merchants.map((k) => ({ [k]: 1 }))))),
       buysPerRun: r1(ec((m) => m.buys) / n), servicesPerRun: r1(ec((m) => m.services) / n), packFullShare: r3(ec((m) => m.packFullTurns) / darkTurns),
     },
+    choices: (() => {
+      const rs = rows.flatMap((r) => (r.metrics.choices ? [r.metrics.choices] : []));
+      if (!rs.length) return null; // older reports did not measure this
+      const t = tally(rs as unknown as Record<string, number>[]);
+      const of = (a: string, b: string) => ({ taken: t[a] ?? 0, offered: t[b] ?? 0, share: r3((t[a] ?? 0) / Math.max(1, t[b] ?? 0)), ci: interval(t[a] ?? 0, t[b] ?? 0) });
+      return {
+        runs: rs.length, sealsOpened: of('sealsOpened', 'seals'), sealsWon: of('sealsWon', 'sealsOpened'), altarsUsed: of('altarsUsed', 'altars'), questsPaid: of('questsPaid', 'quests'),
+        hiddenDoorsFound: of('hiddenFound', 'hiddenDoors'), lockedDoorsOpened: of('lockedOpened', 'lockedDoors'), runsWithCursedGear: of2(rs.filter((c) => c.cursedWorn > 0).length, rs.length),
+      };
+    })(),
+    atDeath: (() => {
+      const dead = rows.flatMap((r) => (r.diedOn !== null && r.metrics.end ? [r.metrics.end] : []));
+      if (!dead.length) return null;
+      const share = (f: (e: (typeof dead)[number]) => boolean) => of2(dead.filter(f).length, dead.length);
+      return {
+        runs: dead.length, torchOut: share((e) => e.torch <= 0), sanityUnder40: share((e) => e.sanity < 40), healingLeft: share((e) => e.healing > 0), noFood: share((e) => e.food === 0),
+        noOil: share((e) => e.oil === 0), outnumbered: share((e) => e.foesHunting >= 3), medianGold: quantile(dead.map((e) => e.gold), 0.5),
+      };
+    })(),
+    worn: Object.fromEntries(Object.entries(tally(rows.map((r) => r.metrics.worn ?? {}))).slice(0, 40)),
+    /** Runs by what they carried at the end. An association: heroes who live longer find better gear. */
+    finalGear: Object.fromEntries(Object.entries(groupBy(rows, (r) => r.metrics.gear.weapon ?? 'none')).map(([k, v]) => [k, groupRow(v)]).sort((a, b) => (b[1] as GroupRow).runs - (a[1] as GroupRow).runs)),
+    size: { medianSaveKb: quantile(rows.flatMap((r) => (r.saveKb ? [r.saveKb] : [])), 0.5), maxSaveKb: Math.max(0, ...rows.map((r) => r.saveKb ?? 0)) },
     endings: tally(rows.filter((r) => r.won).map((r) => ({ [r.metrics.ending ?? 'none']: 1 }))),
     finds: { discoveriesPerRun: r1(sum(rows, (r) => r.metrics.finds.discoveries) / n), chestsPerRun: r1(sum(rows, (r) => r.metrics.finds.chests) / n), trapsPerRun: r1(sum(rows, (r) => r.metrics.finds.traps) / n) },
     speed: {
@@ -171,7 +201,8 @@ export interface ReportHead {
 }
 export interface ReportFile { head: ReportHead; report: Report; rows: RunRow[] }
 
-const pairKey = (r: RunRow) => `${r.seed}|${r.agent}|${r.heroClass}|${r.difficulty}|${r.ascension}`;
+/** What has to match for two runs to be the same trial. Tuning is left out on purpose: it is what an experiment changes. */
+const pairKey = (r: RunRow) => [r.seed, r.agent, r.heroClass, r.difficulty, r.ascension, r.maxDepth ?? 25, r.unlocks ?? 'none', (r.challenges ?? []).join('+'), r.setup ? JSON.stringify(r.setup) : ''].join('|');
 
 export interface Comparison {
   pairs: number; unpaired: number;
@@ -208,6 +239,61 @@ export function compareRuns(before: readonly RunRow[], after: readonly RunRow[])
   };
 }
 
+/** Fewer than this many of anything on either side, and a difference is not spoken of. */
+export const ENOUGH = 20;
+export interface Shift { what: string; before: number; after: number; n: [number, number]; verdict: 'changed' | 'no difference shown' | 'too few' }
+export interface RevisionShifts { survival: Shift[]; foes: Shift[]; guardians: Shift[]; weapons: Shift[]; supplies: Shift[]; speed: Shift[]; reliability: Shift[] }
+
+/** Rates k of n on both sides: called changed only when a two-sided z test puts it under `alpha`. */
+export function rateShift(what: string, a: [number, number], b: [number, number], alpha = 0.01): Shift {
+  const before = a[0] / Math.max(1, a[1]), after = b[0] / Math.max(1, b[1]);
+  const pool = (a[0] + b[0]) / Math.max(1, a[1] + b[1]);
+  const se = Math.sqrt(pool * (1 - pool) * (1 / Math.max(1, a[1]) + 1 / Math.max(1, b[1])));
+  const z = se ? Math.abs(after - before) / se : 0;
+  const few = Math.min(a[1], b[1]) < ENOUGH;
+  return { what, before: r3(before), after: r3(after), n: [a[1], b[1]], verdict: few ? 'too few' : z > (alpha <= 0.001 ? 3.29 : alpha <= 0.01 ? 2.58 : 1.96) ? 'changed' : 'no difference shown' };
+}
+/** Means on both sides, by Welch's test at the same strictness. */
+export function meanShift(what: string, a: readonly number[], b: readonly number[]): Shift {
+  const v = (xs: readonly number[]) => { const m = mean(xs); return xs.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, xs.length - 1) / Math.max(1, xs.length); };
+  const se = Math.sqrt(v(a) + v(b));
+  const d = Math.abs(mean(b) - mean(a));
+  return { what, before: +mean(a).toFixed(2), after: +mean(b).toFixed(2), n: [a.length, b.length], verdict: Math.min(a.length, b.length) < ENOUGH ? 'too few' : se ? (d / se > 2.58 ? 'changed' : 'no difference shown') : d ? 'changed' : 'no difference shown' };
+}
+
+/**
+ * Everything two batches can be held against each other by. Many measures are looked at together, so each is held to 1 in
+ * 100, and a few will still differ by chance: a lead to follow, not a finding.
+ */
+export function compareReports(before: readonly RunRow[], after: readonly RunRow[]): RevisionShifts {
+  const a = buildReport(before), b = buildReport(after);
+  const n: [number, number] = [before.length, after.length];
+  const floors = (rows: readonly RunRow[], f: (x: RunMetrics['floors'][number]) => number) => rows.map((r) => mean(r.metrics.floors.map(f)));
+  const both = <T>(x: Record<string, T>, y: Record<string, T>) => Object.keys({ ...x, ...y });
+  type Foe = { met: number; kills: number }; type Arm = { turns: number; swings: number; hits: number; runs: number };
+  const A = a.foes as unknown as Record<string, Foe>, B = b.foes as unknown as Record<string, Foe>;
+  const WA = a.weapons as unknown as Record<string, Arm>, WB = b.weapons as unknown as Record<string, Arm>;
+  return {
+    survival: [5, 10, 15, 20, 25].flatMap((d) => {
+      const got = (rows: readonly RunRow[]) => rows.filter((r) => r.deepest >= d).length;
+      return got(before) + got(after) ? [rateShift(`reach floor ${d}`, [got(before), n[0]], [got(after), n[1]])] : [];
+    }),
+    foes: both(A, B).map((k) => rateShift(`${k}: heroes killed per meeting`, [A[k]?.kills ?? 0, A[k]?.met ?? 0], [B[k]?.kills ?? 0, B[k]?.met ?? 0])),
+    guardians: both(a.bosses, b.bosses).map((k) => rateShift(`${k}: fights lost`, [a.bosses[k]?.lost ?? 0, (a.bosses[k]?.won ?? 0) + (a.bosses[k]?.lost ?? 0)], [b.bosses[k]?.lost ?? 0, (b.bosses[k]?.won ?? 0) + (b.bosses[k]?.lost ?? 0)])),
+    weapons: both(WA, WB).map((k) => meanShift(`${k}: damage a combat turn, by run`, ...([before, after].map((rows) => rows.flatMap((r) => { const w = r.metrics.weapons[k]; return w && w.turns >= 20 ? [w.damage / w.turns] : []; })) as [number[], number[]]))),
+    supplies: [
+      meanShift('damage taken a floor', floors(before, (f) => f.damage), floors(after, (f) => f.damage)), meanShift('healing a floor', floors(before, (f) => f.healing), floors(after, (f) => f.healing)),
+      meanShift('gold a floor', floors(before, (f) => f.gold), floors(after, (f) => f.gold)), meanShift('torch oil on leaving a floor', floors(before, (f) => f.torch), floors(after, (f) => f.torch)),
+      meanShift('sanity on leaving a floor', floors(before, (f) => f.sanity), floors(after, (f) => f.sanity)), meanShift('turns a floor', floors(before, (f) => f.turns), floors(after, (f) => f.turns)),
+    ],
+    speed: [
+      meanShift('median turn, ms', before.map((r) => r.turnMs.p50), after.map((r) => r.turnMs.p50)), meanShift('99th percentile turn, ms', before.map((r) => r.turnMs.p99), after.map((r) => r.turnMs.p99)),
+      ...(before.some((r) => r.saveKb) && after.some((r) => r.saveKb) ? [meanShift('size of a save at the end, kB', before.map((r) => r.saveKb ?? 0), after.map((r) => r.saveKb ?? 0))] : []),
+    ],
+    reliability: [rateShift('runs that broke a rule', [a.total.problems, n[0]], [b.total.problems, n[1]]), rateShift('runs at the turn limit', [a.total.capped, n[0]], [b.total.capped, n[1]])],
+  };
+}
+
 /** Two-sided exact sign test. */
 export function signTest(a: number, b: number): number {
   const n = a + b;
@@ -226,10 +312,10 @@ export function toCsv(rows: readonly Record<string, unknown>[]): string {
 /** One line a run, for a spreadsheet. */
 export function runsCsv(rows: readonly RunRow[]): string {
   return toCsv(rows.map((r) => ({
-    seed: r.seed, agent: r.agent, class: r.heroClass, difficulty: r.difficulty, ascension: r.ascension, tuning: r.tuning ? JSON.stringify(r.tuning) : '', won: r.won, deepest: r.deepest, died_on: r.diedOn,
+    seed: r.seed, agent: r.agent, class: r.heroClass, difficulty: r.difficulty, ascension: r.ascension, omens: (r.challenges ?? []).join(' '), floors: r.maxDepth ?? '', tuning: r.tuning ? JSON.stringify(r.tuning) : '', won: r.won, deepest: r.deepest, died_on: r.diedOn,
     cause: r.cause, turns: r.turns, capped: r.capped, problem: r.problem?.kind ?? '', weapon: r.metrics.gear.weapon, armor: r.metrics.gear.armor, damage_dealt: r.metrics.combat.damage, fights: r.metrics.combat.fights,
     combat_turns: r.metrics.combat.turns, biggest_hit_pct: r.metrics.combat.biggestHitPct, gold_found: r.metrics.economy.found, gold_spent: r.metrics.economy.spent, gold_left: r.metrics.economy.left,
     merchants: r.metrics.economy.merchants.length, lowest_sanity: r.metrics.dark.lowest, torch_out_turns: r.metrics.dark.torchOutTurns, hollow_hunts: r.metrics.dark.hollow.hunt,
-    bosses_won: r.metrics.bosses.filter((b) => b.outcome === 'won').length, ending: r.metrics.ending ?? '', ms: r.ms, turn_p99_ms: r.turnMs.p99, hash: r.hash,
+    bosses_won: r.metrics.bosses.filter((b) => b.outcome === 'won').length, ending: r.metrics.ending ?? '', healing_left: r.metrics.end?.healing ?? '', oil_left: r.metrics.end?.oil ?? '', torch_left: r.metrics.end?.torch ?? '', seals_opened: r.metrics.choices?.sealsOpened ?? '', cursed_turns: r.metrics.choices?.cursedTurns ?? '', save_kb: r.saveKb ?? '', ms: r.ms, turn_p99_ms: r.turnMs.p99, hash: r.hash,
   })));
 }

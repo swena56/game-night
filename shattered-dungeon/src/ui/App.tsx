@@ -79,7 +79,7 @@ import { botGameSteps } from '../sim/balanceBot';
 import type { TorchwornDiagWindow } from '../devDiagnostics';
 import { DungeonAudio } from '../audio/sound';
 import { playEventSound,type EventSoundContext } from '../audio/eventSounds';
-import { deleteGameSlot,getDailySeed,loadGameSlot,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,loadLifetimeStats,cloakTint,type UserPreferences } from '../save/storage';
+import { saveDelay,deleteGameSlot,getDailySeed,loadGameSlot,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,loadLifetimeStats,cloakTint,type UserPreferences } from '../save/storage';
 import type { RunRecord } from '../core/runRecord';
 import { importOldRuns,loadArchive } from '../save/archive';
 import { loadProfile,profileIsNewer,updateProfile } from '../save/profile';
@@ -163,6 +163,9 @@ import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pa
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
 import { ActButton } from './hud/ActButton';
+
+/** Said when the co-op server speaks another version of the protocol (core/coopProtocol.ts). */
+const OUTDATED_TEXT = 'Torchworn has been updated since this page was opened. Reload the page to play with the party; your own run is saved.';
 
 export interface ShatteredAppProps {
   seed: string;
@@ -882,6 +885,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         audioRef.current?.playUI();
         setCoopChat((prev) => [...prev.slice(-30), msg]);
       },
+      onOutdated: () => {
+        setManualRestore(false);
+        setToastMsg({ text: OUTDATED_TEXT, tone: 'warn' });
+      },
       onError: () => {
         if (!manualRestoreRef.current) return;
         setManualRestore(false);
@@ -1091,6 +1098,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         applyCoopPacket(pkt);
         setModal((cur) => (cur === 'coop' ? 'none' : cur));
       },
+      onOutdated: () => {
+        setCoopFailed(true);
+        coopWarnedRef.current = true;
+        setToastMsg({ text: OUTDATED_TEXT, tone: 'warn' });
+      },
       onError: () => {
         // The co-op server is down or not deployed: say so once, and the player keeps a solo run.
         setCoopFailed(true);
@@ -1189,6 +1201,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Autosave is debounced: a burst of steps (auto-walk, auto-explore) writes once, not every tile.
   const saveTimerRef = useRef<number | null>(null);
   const lastSavedRef = useRef<{ floor: number; turn: number } | null>(null);
+  /** What copying the run took last time: a long run is saved less often while playing, and at once on leaving. */
+  const saveCostRef = useRef(0);
   const [saveFailed, setSaveFailed] = useState(false);
   const flushSave = useCallback(async (): Promise<void> => {
     if (saveTimerRef.current !== null) {
@@ -1197,6 +1211,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
     const engine = engineRef.current;
     if (!engine || engine.state.status !== 'playing' || soakRef.current || !savesOpenRef.current) return; // a soak run is never saved
+    const started = performance.now();
     const checkpoint = engine.exportState() as GameState & { visualTerrainMemory?: TerrainMemorySnapshot };
     // Local-only presentation state travels atomically with this checkpoint and its rollback copy.
     if (!coopStateRef.current) {
@@ -1205,6 +1220,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const camera = rendererRef.current?.exportCamera();
       if (camera) (checkpoint as { visualCamera?: unknown }).visualCamera = camera;
     }
+    saveCostRef.current = performance.now() - started;
     const onResult = (ok: boolean) => {
       if (engineRef.current !== engine) return;
       if (ok) lastSavedRef.current = { floor: checkpoint.currentDepth, turn: checkpoint.turn };
@@ -1216,7 +1232,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   flushSaveRef.current = flushSave;
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current !== null) return;
-    saveTimerRef.current = window.setTimeout(() => void flushSave(), 400);
+    saveTimerRef.current = window.setTimeout(() => void flushSave(), saveDelay(saveCostRef.current));
   }, [flushSave]);
   useEffect(() => {
     // Leaving the tab (or a phone suspending it) is not a pause: Torchworn is turn-based and waits as it is. The

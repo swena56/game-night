@@ -244,6 +244,7 @@ export class GameEngine {
       this.rng.setState(this.state.rngState);
       this.scheduler = new TurnScheduler(this.state.scheduler);
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
+      this.state.actedFrom ??= this.heroSpot();
       GameEngine.refreshSavedNames(this.state);
       if (!opts.preserveFov) {
         this.recomputeFOV();
@@ -405,6 +406,7 @@ export class GameEngine {
       chronicle: newChronicle(nameKey(config)),
     };
 
+    this.state.actedFrom = this.heroSpot();
     this.initSchedulerForFloor(floor1);
     this.applyChallengesToFloor(floor1);
     this.recomputeFOV();
@@ -3664,7 +3666,7 @@ export class GameEngine {
     const y = room ? Math.floor(room.y + room.h / 2) : enemy.y;
     if (ch.rewardItem && !ch.rewardClaimed) {
       ch.rewardClaimed = true;
-      floor.groundItems.push({ x, y, item: ch.rewardItem });
+      floor.groundItems.push({ x, y, item: structuredClone(ch.rewardItem) });
       this.addLog(`🏆 The champion falls and the seal breaks! ${this.getDisplayName(ch.rewardItem)} appears on the pedestal.`, 'loot');
     }
     this.events.emit({ type: 'explosion', x, y, radius: 1, color: CHALLENGE_ROOM_META.elite_sanctum.color });
@@ -5812,14 +5814,18 @@ export class GameEngine {
 
   /** What the action being resolved was, when it wasn't a plain step or wait (Echo elites repeat it, #2607). */
   private actedAs: Hero['lastHeroAction'];
-  private actedFrom = '';
+
+  private heroSpot(): string {
+    const { currentDepth, hero } = this.state;
+    return `${currentDepth}:${hero.x},${hero.y}`;
+  }
 
   private finishHeroAction(cost: number): void {
     const hero = this.state.hero;
-    const at = `${this.state.currentDepth}:${hero.x},${hero.y}`;
-    hero.lastHeroAction = this.actedAs ?? (at !== this.actedFrom ? 'move' : 'wait');
+    const at = this.heroSpot();
+    hero.lastHeroAction = this.actedAs ?? (at !== this.state.actedFrom ? 'move' : 'wait');
     this.actedAs = undefined;
-    this.actedFrom = at;
+    this.state.actedFrom = at;
     const questLine = questOnStep(this.getFloor(), hero.x, hero.y, hero.inventory);
     if (questLine) this.addLog(`📜 ${questLine}`, 'positive');
     this.scheduler.spend(hero.id, cost);

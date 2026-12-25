@@ -55,3 +55,31 @@ describe('light on the way down', () => {
     expect(Array.from({ length: 25 }, (_, i) => i + 1).filter((d) => floorLight(d) === 'vigil_candle')).toEqual([4, 6, 8]);
   });
 });
+
+describe('a Gilded Chaplain', () => {
+  it('runs out of light, so what it mends can always be worn down', () => {
+    const eng = new GameEngine({ seed: 'MEND', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const floor = eng.getFloor();
+    const hero = eng.state.hero;
+    const at = (n: number) => ({ x: hero.x + n, y: hero.y });
+    for (let i = -1; i < 8; i++) floor.tiles[hero.y * floor.width + hero.x + i].type = floor.tiles[hero.y * floor.width + hero.x].type;
+    const fixer = createEnemyFromTemplate('gilded_chaplain', 'fix', at(5).x, at(5).y);
+    const friend = createEnemyFromTemplate('skeleton', 'bones', at(4).x, at(4).y);
+    floor.enemies = [fixer, friend];
+    for (const e of floor.enemies) Object.assign(e, { aiState: 'hunting', alerted: true });
+    const said: string[] = [];
+    for (let t = 0; t < 60; t++) {
+      Object.assign(friend, { hp: 5, shield: 0 });
+      Object.assign(fixer, at(5));
+      runEnemyTurn(fixer, floor, hero, new SeededRNG(t), new EventBus(), { damageHero: () => 0, damageEnemy: () => undefined, alertFloor: () => undefined, addLog: (m: string) => said.push(m) });
+    }
+    expect(said.filter((m) => m.includes(' mends '))).toHaveLength(5);
+    expect(said.some((m) => m.includes('can mend no more'))).toBe(true);
+  });
+});
+
+describe('light on the way down', () => {
+  it('every floor gives some; a few middle ones a candle, and every deep one a flask', () => {
+    expect(Array.from({ length: 25 }, (_, i) => i + 1).filter((d) => floorLight(d) === 'vigil_candle')).toEqual([4, 6, 8]);
+  });
+});

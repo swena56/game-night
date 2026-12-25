@@ -1,0 +1,43 @@
+# Torchworn, once a week: random and hostile play on seeds nobody has seen, every run saved, closed and reopened on the way.
+# A failure keeps a bundle; `npm run simulate -- --minimize <bundle> --out small.json` makes it small enough to read.
+name: Torchworn weekly fuzz
+
+on:
+  schedule:
+    - cron: '41 4 * * 0'
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b, c]
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npm run simulate:fuzz -- --workers 3 --prefix "F$(date +%G%V)${{ matrix.part }}" --json sim-sweep.json
+      - name: Every omen
+        if: always()
+        run: npx tsx scripts/simulate.ts --runs 32 --agent gambler --challenges each --turns 4000 --workers 3 --resume 2 --prefix "O$(date +%G%V)${{ matrix.part }}" --bundles sim-failures --log quiet
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.part }}
+          path: |
+            shattered-dungeon/sim-sweep.json
+            shattered-dungeon/sim-failures/
+          if-no-files-found: ignore

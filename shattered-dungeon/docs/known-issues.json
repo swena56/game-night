@@ -1,0 +1,16 @@
+[
+ {"id": "REL-1", "severity": "high", "state": "open", "what": "Some names, weapon numbers and strength rules follow Shattered Pixel Dungeon, which is GPL-3 (docs/origins.md)", "plan": "Only the owner can decide: rename and renumber, or publish under GPL-3. Play at home is not affected"},
+ {"id": "REL-2", "severity": "high", "state": "open", "what": "The project has no licence of its own", "plan": "Only the owner can choose one. It depends on REL-1"},
+ {"id": "REL-3", "severity": "medium", "state": "accepted", "what": "No measurements from a real phone, tablet or slow computer: every figure is from a software renderer", "plan": "Settings, Performance panel, Run benchmark, on two phones and a desktop"},
+ {"id": "REL-4", "severity": "medium", "state": "accepted", "what": "Some phones with a Mali graphics chip lose the 3D view after about 15 minutes. It comes back by itself, on Low", "plan": "The cause can only be looked for on such a phone"},
+ {"id": "REL-5", "severity": "medium", "state": "accepted", "what": "Nobody new to the game has been watched playing it", "plan": "docs/play-session-sheet.md, five people"},
+ {"id": "REL-6", "severity": "medium", "state": "accepted", "what": "In a run with every floor seen, one autosave still holds the page for tens of milliseconds", "plan": "Keep each floor as its own record. It changes the save layout, so it waits for a minor version"},
+ {"id": "REL-7", "severity": "low", "state": "accepted", "what": "The co-op server lets any page connect unless COOP_ORIGINS is set", "plan": "Set it in the Droplet's compose file if the port is ever published. Today only Game Night reaches it"},
+ {"id": "REL-8", "severity": "low", "state": "accepted", "what": "A recorded daily or weekly run cannot be checked by a version with other rules", "plan": "Close the board when the rules change"},
+ {"id": "REL-9", "severity": "medium", "state": "fixed", "what": "Chaplains that mend an armoured Gaol Bulwark faster than the hero can break it, while it cannot hurt the hero either, make a fight without an end. Seen in 1 of 60 full runs (RC-1, optimizer, mage, floor 19)", "plan": "Each chaplain has five mends, and the log says when they are spent. Match modes keep the old rule"},
+ {"id": "REL-10", "severity": "medium", "state": "fixed", "what": "A late run's autosave held the page for about a quarter of the time while playing", "plan": "Saves are paced by what they cost, and once the backup is dear it is renewed by floor or every 40 turns"},
+ {"id": "REL-11", "severity": "medium", "state": "fixed", "what": "A page left open across an update could talk to a newer co-op server", "plan": "Protocol number, and a message that says to reload"},
+ {"id": "REL-12", "severity": "medium", "state": "fixed", "what": "Foes lost their patrol, patience and cry for help when a run was saved and opened", "plan": "Kept in the save"},
+ {"id": "REL-13", "severity": "medium", "state": "fixed", "what": "After loading, an upgrade to a quest or challenge reward no longer matched the same run played through", "plan": "Rewards are handed out as copies"},
+ {"id": "REL-14", "severity": "low", "state": "fixed", "what": "After loading, the first action could count as a move", "plan": "Kept in the save"}
+]

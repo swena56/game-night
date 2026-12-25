@@ -160,6 +160,52 @@ jobs:
       - if: always()
         run: npx tsx scripts/qaSweep.ts determinism 6
 
+  memory:
+    name: Memory over a long session
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: shattered-dungeon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: shattered-dungeon/package-lock.json
+      - run: npm ci
+      - run: npm run memory -- --rounds 24 --json memory.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-memory
+          path: shattered-dungeon/memory.json
+          if-no-files-found: ignore
+
+  # The kept pictures were drawn on another machine, so a difference here is something to look at and never a red night.
+  # Once this runner's own pictures have been looked at, commit them as the baseline and drop continue-on-error.
+  pictures:
+    name: Fixed pictures (to be looked at)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cd tests && npm ci --ignore-scripts
+      - run: |
+          export CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          OUT="$RUNNER_TEMP/pictures" node tests/shattered_visual.js
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+
   engines:
     name: One floor in Firefox and WebKit
     runs-on: ubuntu-latest

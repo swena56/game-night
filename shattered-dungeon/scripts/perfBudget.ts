@@ -12,6 +12,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generateFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
+import { computeTorchFOV } from '../src/core/actions/delve';
+import { runEnemyTurn } from '../src/core/ai';
+import { tickEnvironment } from '../src/core/environment';
+import { EventBus } from '../src/core/events';
+import { isPassable } from '../src/core/fov';
 import { findPath } from '../src/core/pathfinding';
 import { hashSeed, SeededRNG } from '../src/core/rng';
 import { execute, plausibleCommands } from '../src/sim/commands';
@@ -23,24 +28,27 @@ const args = process.argv.slice(2);
 const now = () => performance.now();
 
 /** Milliseconds for a fixed amount of work: the yardstick. */
-function yardstick(): number {
+function yardstick(): { ms: number; wobble: number } {
   const times: number[] = [];
-  for (let k = 0; k < 9; k++) {
+  for (let k = -6; k < 24; k++) { // the first rounds only warm the engine up
     const t = now();
     let x = 1;
     const a = new Uint32Array(4096);
     for (let i = 0; i < 3_000_000; i++) { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; a[x & 4095] ^= x; }
     if (a[0] === 1) console.log('');
-    times.push(now() - t);
+    // and some of what a turn is made of: small objects and text. Arithmetic alone does not notice a machine short of memory
+    const things = Array.from({ length: 4000 }, (_, i) => ({ id: `t${i}`, x: i % 42, y: (i / 42) | 0, on: i % 3 === 0 }));
+    if ((JSON.parse(JSON.stringify(things)) as typeof things).filter((o) => o.on).length === 1) console.log('');
+    if (k >= 0) times.push(now() - t);
   }
-  return quantile(times, 0.5);
+  return { ms: quantile(times, 0.5), wobble: quantile(times, 0.75) / quantile(times, 0.1) };
 }
 
 type Sample = { p50: number; p95: number; p99: number; n: number };
 const sample = (xs: number[]): Sample => ({ p50: quantile(xs, 0.5), p95: quantile(xs, 0.95), p99: quantile(xs, 0.99), n: xs.length });
 
 function measure(): Record<string, Sample> {
-  const out: Record<string, number[]> = { 'turn, floors 1-10': [], 'turn, floors 11-25': [], 'refused command': [], 'make a floor': [], 'find a path': [], 'save': [], 'load': [], 'check the rules': [] };
+  const out: Record<string, number[]> = { 'turn, floors 1-10': [], 'turn, floors 11-25': [], 'refused command': [], 'make a floor': [], 'find a path': [], 'hero\'s sight': [], 'one foe\'s turn': [], 'environment, quiet': [], 'environment, fire and gas': [], 'save, floor 25 of a long run': [], 'save': [], 'load': [], 'check the rules': [] };
   // warm the code up first: the first calls time the compiler
   for (let d = 1; d <= 25; d += 3) generateFloor(d, hashSeed(`warm|${d}`), 'normal', (() => { let n = 0; return () => `w${n++}`; })(), 25, false, 1);
   for (const depth of [1, 3, 6, 8, 11, 13, 16, 18, 21, 23]) for (const cls of ['warrior', 'mage', 'huntress'] as const) {
@@ -66,6 +74,31 @@ function measure(): Record<string, Sample> {
       findPath(floor, e.state.hero.x, e.state.hero.y, to.x, to.y, { avoidHazards: true });
       if (i > 5) out['find a path'].push(now() - p);
     }
+    // the parts of a turn, on a copy of the floor so that the run above is not disturbed
+    const { floor: f2, hero: h2 } = structuredClone({ floor, hero: e.state.hero });
+    const bus = new EventBus();
+    const cb = { damageHero: () => {}, damageEnemy: () => {}, alertFloor: () => {}, addLog: () => {} };
+    const side = new SeededRNG(hashSeed(`parts|${depth}|${cls}`));
+    for (let i = 0; i < 12; i++) {
+      let t = now();
+      tickEnvironment(f2, h2, side, bus, cb);
+      out['environment, quiet'].push(now() - t);
+      t = now();
+      computeTorchFOV(f2, h2.x, h2.y, 5, 8);
+      out["hero's sight"].push(now() - t);
+    }
+    for (const f of f2.enemies.filter((x) => !x.isBoss && x.hp > 0)) for (let i = 0; i < 2; i++) {
+      f.aiState = 'hunting';
+      const t = now();
+      runEnemyTurn(f, f2, h2, side, bus, cb);
+      out["one foe's turn"].push(now() - t);
+    }
+    f2.tiles.forEach((c, i) => { if (isPassable(c.type, false) && i % 3 === 0) { c.fire = 4; c.toxicGas = 0.8; } });
+    for (let i = 0; i < 4; i++) {
+      const t = now();
+      tickEnvironment(f2, h2, side, bus, cb);
+      out['environment, fire and gas'].push(now() - t);
+    }
     for (let i = 0; i < 6; i++) {
       let t = now();
       const text = JSON.stringify(e.exportState());
@@ -82,31 +115,47 @@ function measure(): Record<string, Sample> {
       out['make a floor'].push(now() - t);
     }
   }
+  // a run keeps every floor it has seen, and the whole of it is written each time it is saved
+  const long = new GameEngine({ seed: 'PERF-LONG', heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
+  long.skipStartBoon();
+  for (let d = 2; d <= 25; d++) long.debugJumpFloor(d);
+  for (let i = 0; i < 40; i++) {
+    const t = now();
+    JSON.stringify(long.exportState());
+    out['save, floor 25 of a long run'].push(now() - t);
+  }
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, sample(v)]));
 }
 
-const unit = yardstick();
+const quietBefore = yardstick();
 const got = measure();
+const quietAfter = yardstick();
+const unit = quietBefore.ms;
+/** Something else was using the machine: the slowest turns are then its doing, and only the medians are judged. */
+if (args.includes('--why')) console.log(JSON.stringify({ quietBefore, quietAfter }));
+const busy = Math.max(quietBefore.wobble, quietAfter.wobble) > 1.5 || quietAfter.ms > quietBefore.ms * 1.3 || quietBefore.ms > quietAfter.ms * 1.3;
+if (busy && args.includes('--baseline')) { console.error('the machine is busy: no baseline is written from this'); process.exit(2); }
 const rows = Object.fromEntries(Object.entries(got).map(([k, s]) => [k, { ms: { p50: +s.p50.toFixed(3), p95: +s.p95.toFixed(3), p99: +s.p99.toFixed(3) }, units: { p50: +(s.p50 / unit).toFixed(4), p95: +(s.p95 / unit).toFixed(4), p99: +(s.p99 / unit).toFixed(4) }, n: s.n }]));
 global.gc?.();
 const heapMb = Math.round(process.memoryUsage().heapUsed / 1e6);
-const report = { made: new Date().toISOString().slice(0, 10), yardstickMs: +unit.toFixed(2), heapMb, rows };
+const report = { made: new Date().toISOString().slice(0, 10), yardstickMs: +unit.toFixed(2), heapMb, busy, rows };
 if (args.includes('--json')) writeFileSync(args[args.indexOf('--json') + 1], JSON.stringify(report, null, 1));
 if (args.includes('--baseline')) {
   writeFileSync(FILE, JSON.stringify(report, null, 1) + '\n');
   console.log(`wrote ${FILE}`);
 }
-const base = JSON.parse(readFileSync(FILE, 'utf8')) as typeof report;
+const base = JSON.parse(readFileSync(FILE, 'utf8')) as Omit<typeof report, 'busy'>;
 let over = 0;
-console.log(`yardstick ${unit.toFixed(1)} ms (baseline machine ${base.yardstickMs} ms), heap ${heapMb} MB\n${''.padEnd(22)}${['median', '95th', '99th'].map((h) => h.padStart(10)).join('')}   ms, and the share of its budget used`);
+console.log(`yardstick ${unit.toFixed(1)} ms (baseline machine ${base.yardstickMs} ms), heap ${heapMb} MB\n${''.padEnd(30)}${['median', '95th', '99th'].map((h) => h.padStart(10)).join('')}   ms, and the share of its budget used`);
 for (const [k, r] of Object.entries(rows)) {
   const b = base.rows[k];
   const cells = (['p50', 'p95', 'p99'] as const).map((q) => {
     const share = b ? r.units[q] / Math.max(0.002, b.units[q] * (q === 'p50' ? 2 : 3)) : 0;
-    if (share > 1) over++;
+    if (share > 1 && (q === 'p50' || !busy)) over++;
     return `${r.ms[q].toFixed(2)} ${share > 1 ? '✗' : ''}${Math.round(share * 100)}%`.padStart(14);
   });
-  console.log(`${k.padEnd(22)}${cells.join('')}   n ${r.n}`);
+  console.log(`${k.padEnd(30)}${cells.join('')}   n ${r.n}`);
 }
+if (busy) console.log('the machine was busy while this ran: medians are judged, the slow tails are only shown');
 console.log(over ? `${over} over budget` : 'within budget');
 process.exitCode = over ? 1 : 0;

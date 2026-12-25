@@ -14,3 +14,5 @@ boss-*.json
 perf.json
 floor-validation*.json
 balance-band.json
+release-gate.json
+memory.json

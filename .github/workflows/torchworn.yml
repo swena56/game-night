@@ -1,6 +1,7 @@
 # Torchworn (shattered-dungeon/) quality gates — production readiness §15.
 # Tier 1, every push and PR that touches the game: must be quick and must never fail by chance. Tier 2 (main) adds wider
-# generation and every agent; tier 3 is torchworn-nightly.yml. A win rate never fails tier 1 or 2.
+# generation and every agent; tier 3 is torchworn-nightly.yml, tier 4
+# torchworn-fuzz.yml (weekly), and torchworn-release.yml checks a release candidate. A win rate never fails tier 1 or 2.
 name: Torchworn
 
 on:

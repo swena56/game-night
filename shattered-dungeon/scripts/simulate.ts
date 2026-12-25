@@ -5,14 +5,17 @@
  *   npm run simulate -- --runs 200 --agent all --workers 3      every agent, 200 runs in all
  *   npm run simulate -- --seed 827194 --agent explorer --trace  one run, turn by turn
  *   npm run simulate -- --replay data/sim-failures/x.json       reproduce a failure [--trace] [--until step]
+ *   npm run simulate -- --minimize sim-failures/x.json          cut a failure down to the commands that cause it [--out file]
+ *   npm run simulate -- --config sim-configs/omens.json         a batch whose options are kept in the repository; more options win over it
  *   npm run simulate -- --compare before.json after.json        the same seeds under two versions
  *   npm run simulate:balance | simulate:regression                every agent for the dashboard | runs that once broke a rule
  *
  * What to play: --suite file.json (a list of runs), or --runs N, --seed S (one run), --prefix P, --agent a,b|all|personalities, --classes a,b, --difficulty normal|hard,
- *   --ascension N, --challenges a,b, --unlocks none|all, --depth N (floors in the run), --turns N (limit)
+ *   --ascension N, --challenges a,b|each, --unlocks none|all, --depth N (floors in the run), --turns N (limit)
  * Starting kit: --weapon T --armor T --ring T --level N --items T,T --start-depth N --gold N --sanity N --torch N
  * Experiments: --tune foeDamage=1.1,torchBurn=0.9 (core/tuning.ts; --knobs lists them)
- * How: --workers N, --timeout seconds a run, --verify N (replay every Nth run and compare; 0 = failures only)
+ * How: --workers N, --timeout seconds a run, --verify N (replay every Nth run and compare; 0 = failures only),
+ *   --resume N (save, close and reopen every Nth run at about 40 moments; it must play on the same)
  * Output: --json file, --csv file, --dashboard (keep the report and its bundles for dev/sim-dashboard.html), --bundles dir, --max-bundles N, --log quiet|normal|verbose
  *
  * Exits 1 when a run broke a rule, hung or would not replay. Win rates never fail a batch: see balanceBand.ts.
@@ -24,17 +27,26 @@ import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
+import { CHALLENGE_DEFS } from '../src/core/content';
 import { KNOBS, TUNING_VERSION, tuningErrors, type Tuning } from '../src/core/tuning';
 import type { GameConfig, HeroClass } from '../src/core/types';
 import { AGENTS, PERSONALITIES } from '../src/sim/agents';
 import { ALL_CLASSES } from '../src/sim/balanceBot';
 import { buildReport, compareRuns, runsCsv, type ReportFile, type RunRow } from '../src/sim/report';
+import { minimize } from '../src/sim/minimize';
 import { configError, replayBundle, SEVERITY, SIM_HARNESS_VERSION, simulate, type SimBundle, type SimConfig, type SimSetup } from '../src/sim/simHarness';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
+/** Options kept in a file come first, so that the ones typed win (`flag` reads the last). */
+const configAt = args.indexOf('--config');
+if (configAt >= 0) {
+  const { options } = JSON.parse(readFileSync(args[configAt + 1] ?? '', 'utf8')) as { options: Record<string, string | number | boolean> };
+  args.splice(configAt, 2);
+  args.unshift(...Object.entries(options).flatMap(([k, v]) => (v === true ? [`--${k}`] : v === false ? [] : [`--${k}`, String(v)])));
+}
 const has = (n: string) => args.includes(n);
-const flag = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+const flag = (n: string) => { const i = args.lastIndexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const list = (n: string) => flag(n)?.split(',').map((x) => x.trim()).filter(Boolean);
 const die = (msg: string): never => { console.error(msg); process.exit(2); };
 const num = (n: string, d: number, min = 0) => {
@@ -44,7 +56,7 @@ const num = (n: string, d: number, min = 0) => {
   return Number.isFinite(x) && x >= min ? x : die(`${n} ${v}: expected a number from ${min}`);
 };
 const KNOWN = new Set(['--runs', '--seed', '--prefix', '--agent', '--classes', '--policy', '--difficulty', '--ascension', '--challenges', '--unlocks', '--depth', '--turns', '--weapon', '--armor', '--ring', '--level',
-  '--items', '--start-depth', '--gold', '--sanity', '--torch', '--tune', '--knobs', '--workers', '--timeout', '--verify', '--json', '--csv', '--bundles', '--max-bundles', '--log', '--trace', '--replay', '--until', '--compare', '--dashboard', '--suite', '--help']);
+  '--items', '--start-depth', '--gold', '--sanity', '--torch', '--tune', '--knobs', '--workers', '--timeout', '--verify', '--json', '--csv', '--bundles', '--max-bundles', '--log', '--trace', '--replay', '--until', '--compare', '--dashboard', '--suite', '--minimize', '--out', '--resume', '--config', '--help']);
 for (const a of args) if (a.startsWith('--') && !KNOWN.has(a)) die(`Unknown option ${a}. Known: ${[...KNOWN].join(' ')}`);
 
 if (has('--help')) {
@@ -95,6 +107,21 @@ if (replayPath) {
   process.exit(r.ok || until !== undefined ? 0 : 1);
 }
 
+const big = flag('--minimize');
+if (big) {
+  const b = JSON.parse(readFileSync(big, 'utf8')) as SimBundle;
+  const m = minimize(b, num('--timeout', 60, 1) * 1000);
+  if (typeof m === 'string') die(`Not cut down: ${m}`);
+  else {
+    const file = flag('--out') ?? big.replace(/\.json$/, '.min.json');
+    writeFileSync(file, JSON.stringify({ ...m.bundle, game }));
+    console.log(`${m.from} commands → ${m.to} in ${m.tries} tries${m.note ? ` (${m.note})` : ''}\n${m.bundle.reason.detail}`);
+    for (const a of m.bundle.actions.slice(0, 30)) console.log(`  ${a.m}(${a.a.map((x) => JSON.stringify(x)).join(', ')})`);
+    console.log(`wrote ${file}: npm run simulate -- --replay ${file} --trace`);
+  }
+  process.exit(0);
+}
+
 if (has('--compare')) {
   const i = args.indexOf('--compare');
   const [a, b] = [args[i + 1], args[i + 2]].map((f) => JSON.parse(readFileSync(f ?? die('--compare needs two report files'), 'utf8')) as ReportFile);
@@ -132,7 +159,8 @@ const configs: SimConfig[] = suite ? suite.map(({ why: _why, ...c }) => ({ ...c,
   heroClass: classes[Math.floor(i / agents.length) % classes.length], agent: agents[i % agents.length],
   difficulty: (flag('--difficulty') as 'normal' | 'hard' | undefined) ?? 'normal', maxDepth: num('--depth', 25, 1), maxTurns: num('--turns', 20000, 1), ascension: num('--ascension', 0),
   unlocks: flag('--unlocks') as 'none' | 'all' | undefined, maxMs: timeout * 1000,
-  ...(list('--challenges') ? { challenges: list('--challenges') as GameConfig['challenges'] } : {}),
+  // `each`: one omen a run, in turn, the same for every agent on that seed
+  ...(flag('--challenges') === 'each' ? { challenges: [CHALLENGE_DEFS[Math.floor(i / agents.length) % CHALLENGE_DEFS.length].id] } : list('--challenges') ? { challenges: list('--challenges') as GameConfig['challenges'] } : {}),
   ...(Object.keys(tuning).length ? { tuning } : {}), ...(Object.keys(setup).length ? { setup } : {}),
 }));
 for (const c of suite ? configs : configs.slice(0, agents.length)) { const e = configError(c); if (e) die(e); }
@@ -141,6 +169,7 @@ const boardDir = join(here, '../dev/reports');
 const bundleDir = flag('--bundles') ?? (has('--dashboard') ? join(boardDir, 'bundles') : 'data/sim-failures');
 const maxBundles = num('--max-bundles', 40);
 const verify = num('--verify', 25);
+const resume = num('--resume', 0);
 const log = flag('--log') ?? (runs > 60 ? 'quiet' : 'normal');
 let bundles = 0;
 function keep(bundle: SimBundle, name: string): string | undefined {
@@ -207,9 +236,9 @@ function lane(): Promise<void> {
       }
       played++;
       job = next++;
-      child.send({ id: job, config: configs[job], verify: verify > 0 && job % verify === 0 });
+      child.send({ id: job, config: configs[job], verify: verify > 0 && job % verify === 0, resume: resume > 0 && job % resume === 0 });
       // the run watches its own clock between decisions; this is for one that never comes back
-      timer = setTimeout(() => child.kill('SIGKILL'), (timeout + 30) * 1000);
+      timer = setTimeout(() => child.kill('SIGKILL'), (timeout * (resume ? 5 : 1) + 30) * 1000);
     };
     const start = () => {
       played = 0;

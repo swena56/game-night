@@ -1,0 +1,2 @@
+{ "what": "The weekly fuzz: random and hostile play, every run replayed and every run saved, closed and reopened. Give it a fresh --prefix.",
+  "options": { "runs": 120, "agent": "random,exploit,gambler,explorer", "turns": 4000, "verify": 1, "resume": 1, "bundles": "sim-failures", "log": "quiet" } }

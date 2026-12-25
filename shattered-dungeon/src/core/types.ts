@@ -497,6 +497,13 @@ export interface Enemy {
   /** Phase 4 encounters: a patrol route (room centres walked in a loop) and the waypoint it is heading for. */
   patrol?: { x: number; y: number }[];
   patrolIdx?: number;
+  /** The walk planned for a patrol or the way home, as tile indexes, and the tile it leads to. Saved: a new plan can be another way round. */
+  route?: { to: number; steps: number[] };
+  /** Stalkers (foeTactics.ts): turns spent circling, and whether the log has said so. */
+  stalkTurns?: number;
+  stalking?: boolean;
+  /** It has called a packmate to its side; a foe does that once. */
+  criedForHelp?: boolean;
   /** TODO #27: garrisoned sentinel has already blown its alarm horn. */
   alarmSounded?: boolean;
   /** Phase 4: a guardian keeps within 3 tiles of its post when not hunting. */
@@ -1170,6 +1177,8 @@ export interface GameState {
   rankedLog?: import('./rankedRun').RankedLog;
   turn: number;
   time: number;
+  /** Floor and tile the last action ended on, so that the next is known for a step or a wait, also after a load. */
+  actedFrom?: string;
   currentDepth: number;
   floors: Record<number, DungeonFloor>;
   hero: Hero;

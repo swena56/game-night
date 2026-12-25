@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { unpackWire } from '../core/wire';
 import type { HeroClass } from '../core/types';
+import { COOP_PROTOCOL, OUTDATED } from '../core/coopProtocol';
 import type {
   ChatMessage,
   CoopGameState,
@@ -121,6 +122,8 @@ export class CoopClient {
       onPing?: (ping: MapPing) => void;
       onChat?: (msg: ChatMessage) => void;
       onError?: () => void;
+      /** The server runs another version of the co-op rules: only a reload helps. */
+      onOutdated?: () => void;
       onRejoinError?: (message: string) => void;
       /** #2693: back in the room. `last` is the action still unanswered when the line dropped, if any. */
       onRejoined?: (last: { label: string; counted: boolean } | null) => void;
@@ -140,6 +143,7 @@ export class CoopClient {
       transports: useProxy ? ['polling'] : ['websocket', 'polling'],
       upgrade: !useProxy,
       reconnection: true,
+      auth: { protocol: COOP_PROTOCOL },
     });
     this.socket = s;
 
@@ -169,7 +173,7 @@ export class CoopClient {
     s.on('state_update', (packet: ServerStatePacket) => handlers.onState?.(unpackWire(packet)));
     s.on('map_ping', (ping: MapPing) => handlers.onPing?.(ping));
     s.on('chat_message', (msg: ChatMessage) => handlers.onChat?.(msg));
-    s.on('connect_error', () => handlers.onError?.());
+    s.on('connect_error', (err) => (err.message === OUTDATED && handlers.onOutdated ? handlers.onOutdated() : handlers.onError?.()));
   }
 
   public disconnect(): void {

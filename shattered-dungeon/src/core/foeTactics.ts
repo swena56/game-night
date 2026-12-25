@@ -28,15 +28,12 @@ export const STALK_PATIENCE = 6;
 export const STALK_MIN = 3;
 export const STALK_MAX = 5;
 
-const patience = new WeakMap<Enemy, number>();
-const cried = new WeakSet<Enemy>();
-
 /** Why a stalker would commit now, or null when it would keep stalking. Exported for tests and the intent card. */
 export function stalkerOpening(enemy: Enemy, floor: DungeonFloor, hero: Hero): string | null {
   if (effectiveStance(hero) !== 'bright' || isGuttering(hero)) return 'your light is low';
   if (hero.hp <= hero.maxHp * 0.5) return 'you are hurt';
   if (enemy.hp < enemy.maxHp) return 'it is wounded and angry';
-  if ((patience.get(enemy) ?? 0) >= STALK_PATIENCE) return 'its patience ran out';
+  if ((enemy.stalkTurns ?? 0) >= STALK_PATIENCE) return 'its patience ran out';
   const engaged = floor.enemies.some((o) => o.id !== enemy.id && o.hp > 0 && !o.isAlly && o.aiState !== 'sleeping' && chebyshev(o.x, o.y, hero.x, hero.y) <= 1);
   if (engaged) return 'you are busy with another';
   return null;
@@ -62,7 +59,7 @@ function freeTile(floor: DungeonFloor, hero: Hero, x: number, y: number, selfId:
  * hold still. Counts a turn of patience.
  */
 export function stalkStep(enemy: Enemy, floor: DungeonFloor, hero: Hero): { x: number; y: number } | null {
-  patience.set(enemy, (patience.get(enemy) ?? 0) + 1);
+  enemy.stalkTurns = (enemy.stalkTurns ?? 0) + 1;
   const d0 = chebyshev(enemy.x, enemy.y, hero.x, hero.y);
   const score = (x: number, y: number) => {
     const d = chebyshev(x, y, hero.x, hero.y);
@@ -80,7 +77,7 @@ export function stalkStep(enemy: Enemy, floor: DungeonFloor, hero: Hero): { x: n
   }
   if (best) return best;
   // already in the ring: circle sideways now and then so it reads as prowling (by the turn count, no roll)
-  if (d0 >= STALK_MIN && d0 <= STALK_MAX && (patience.get(enemy) ?? 0) % 2 === 0) {
+  if (d0 >= STALK_MIN && d0 <= STALK_MAX && enemy.stalkTurns % 2 === 0) {
     for (const d of DIRS_8) {
       const nx = enemy.x + d.dx;
       const ny = enemy.y + d.dy;
@@ -93,7 +90,7 @@ export function stalkStep(enemy: Enemy, floor: DungeonFloor, hero: Hero): { x: n
 
 /** Forget a stalker's patience when it loses the hero. */
 export function resetStalk(enemy: Enemy): void {
-  patience.delete(enemy);
+  enemy.stalkTurns = undefined;
 }
 
 const REFUGE_RANGE = 10;
@@ -156,7 +153,7 @@ export function refugeStep(enemy: Enemy, floor: DungeonFloor, hero: Hero, goal: 
  * A fleeing foe that reached a packmate rouses it toward the hero, once. Returns the packmates it woke.
  */
 export function cryForHelp(enemy: Enemy, floor: DungeonFloor, hero: Hero): Enemy[] {
-  if (cried.has(enemy)) return [];
+  if (enemy.criedForHelp) return [];
   const woke: Enemy[] = [];
   for (const o of floor.enemies) {
     if (o.id === enemy.id || o.hp <= 0 || o.isAlly || o.isBoss || chebyshev(o.x, o.y, enemy.x, enemy.y) > 2) continue;
@@ -167,7 +164,7 @@ export function cryForHelp(enemy: Enemy, floor: DungeonFloor, hero: Hero): Enemy
     o.alerted = true;
     woke.push(o);
   }
-  if (woke.length) cried.add(enemy);
+  if (woke.length) enemy.criedForHelp = true;
   return woke;
 }
 

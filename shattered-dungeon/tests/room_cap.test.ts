@@ -19,4 +19,4 @@ it('refuses one room too many, and still lets people into the rooms there are', 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 60_000);

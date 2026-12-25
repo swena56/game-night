@@ -46,7 +46,8 @@ export interface Bout {
   peak: number;
 }
 
-export function bout(ids: readonly string[], setting: Setting, seed: string): Bout {
+/** `look` is called after every turn, for checks. */
+export function bout(ids: readonly string[], setting: Setting, seed: string, look?: (eng: GameEngine) => void): Bout {
   const eng = new GameEngine({ seed: `LAB-${seed}`, heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
   eng.skipStartBoon();
   eng.debugLoadTestMap(8);
@@ -113,6 +114,7 @@ export function bout(ids: readonly string[], setting: Setting, seed: string): Bo
     if (hero.hp > hp - (out.taken - taken) + (out.healed - healed) + 2) out.falls++;
     out.oil += Math.max(0, fuel - (hero.torchFuel ?? 0));
     out.peak = Math.max(out.peak, thisTurn);
+    look?.(eng);
     if (hero.torchFuel! < 200) hero.torchFuel = TORCH_MAX;
     if (eng.state.status !== 'playing') break;
   }

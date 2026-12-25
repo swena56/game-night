@@ -28,6 +28,8 @@ import { isLit, litTiles } from './actions/delve';
 import { wardOf } from './encounters';
 /** Welds in a Clockwork Repairer's toolbox. */
 const REPAIRER_PARTS = 5;
+/** Mends a Gilded Chaplain has in it. Two of them could keep an armoured gaoler standing for ever (REL-9). */
+const CHAPLAIN_MENDS = 5;
 /** An Ember Stinger's ordinary spine, as a share of a full blow: the heavy one is marked first. */
 const LIGHT_SPINE = 0.6;
 import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
@@ -669,15 +671,15 @@ function enemyTurn(
   if (!opts.competitive) {
     if (!canSeeHero) resetStalk(enemy);
     if (isStalking(enemy, floor, hero, canSeeHero, dist)) {
-      if (!stalkingNow.has(enemy)) {
-        stalkingNow.add(enemy);
+      if (!enemy.stalking) {
+        enemy.stalking = true;
         cb.addLog(`${enemy.name} circles at the edge of your light, waiting for an opening.`, 'danger');
       }
       const step = stalkStep(enemy, floor, hero);
       return step ? stepEnemy(enemy, step.x, step.y, floor, hero, rng, events, cb) : { timeSpent: 1 };
     }
-    if (stalkingNow.has(enemy)) {
-      stalkingNow.delete(enemy);
+    if (enemy.stalking) {
+      enemy.stalking = undefined;
       const why = stalkerOpening(enemy, floor, hero);
       if (canSeeHero && why) cb.addLog(`${enemy.name} sees its chance (${why}) and closes in!`, 'danger');
     }
@@ -1110,8 +1112,8 @@ function enemyTurn(
     if (goal) {
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
       // reuse the walk planned last turn while its next tile is still open (a full search every turn was costly)
-      const cached = patrolPaths.get(enemy);
-      let path = cached && cached.gx === goal.x && cached.gy === goal.y ? cached.path : [];
+      const to = goal.y * floor.width + goal.x;
+      let path = enemy.route?.to === to ? enemy.route.steps.map((i) => ({ x: i % floor.width, y: Math.floor(i / floor.width) })) : [];
       if (path.length && Math.max(Math.abs(path[0].x - enemy.x), Math.abs(path[0].y - enemy.y)) !== 1) path = [];
       const nextOpen = (p: { x: number; y: number }) => {
         const c = getTile(floor, p.x, p.y);
@@ -1119,10 +1121,10 @@ function enemyTurn(
       };
       if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied, avoidHazards: true });
       if (path.length > 0 && nextOpen(path[0])) {
-        patrolPaths.set(enemy, { gx: goal.x, gy: goal.y, path: path.slice(1) });
+        enemy.route = { to, steps: path.slice(1).map((p) => p.y * floor.width + p.x) };
         return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
       }
-      patrolPaths.delete(enemy);
+      enemy.route = undefined;
       if (home && !path.length) {
         // cut off from home: this will do instead
         enemy.homeX = enemy.x;
@@ -1480,7 +1482,7 @@ function runPositionalRole(
     }
     case 'gilded_chaplain': {
       if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
-      if (enemy.oozeCooldown <= 0) {
+      if (enemy.oozeCooldown <= 0 && (floor.plainSenses || (enemy.tally?.mends ?? 0) < CHAPLAIN_MENDS)) {
         const wounded = floor.enemies
           .filter(
             (e) =>
@@ -1499,6 +1501,8 @@ function runPositionalRole(
           events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: wounded.x, toY: wounded.y, color: '#fde68a', style: 'magic' });
           events.emit({ type: 'heal', targetId: wounded.id, amount, x: wounded.x, y: wounded.y });
           cb.addLog(`${enemy.name} mends ${wounded.name} for ${amount} HP. Focus the chaplain!`, 'danger');
+          const mends = ((enemy.tally ??= {}).mends = (enemy.tally.mends ?? 0) + 1);
+          if (mends === CHAPLAIN_MENDS && !floor.plainSenses) cb.addLog(`${enemy.name}'s light gutters out. It can mend no more.`, 'positive');
           return { timeSpent: 1 };
         }
       }
@@ -1710,11 +1714,6 @@ function runPositionalRole(
       return null;
   }
 }
-
-/** Planned patrol walks, kept between turns (not saved: a reload simply plans again). */
-/** Stalkers currently holding back (so the log says once when they start and once when they commit). */
-const stalkingNow = new WeakSet<Enemy>();
-const patrolPaths = new WeakMap<Enemy, { gx: number; gy: number; path: { x: number; y: number }[] }>();
 
 /**
  * Where a wandering phase 4 patroller or guardian is heading: the next waypoint of its loop (advanced on arrival),

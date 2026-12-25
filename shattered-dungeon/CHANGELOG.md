@@ -2,6 +2,25 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased
+
+### Changed
+- A Gilded Chaplain can mend five times, and the log says when its light is spent. Two of them could keep an armoured foe standing
+  for ever.
+
+### Fixed
+- Late in a long run, saving held the game for about a quarter of the time while you walked. It now takes a fraction of that:
+  saves are spaced by what they cost, and once copying takes longer than a frame the spare copy is renewed on
+  every new floor and otherwise every 40 turns.
+- Foes no longer forget their patrol, their patience or their cry for help when a run is closed and opened again.
+- Closing and opening a run could change how a later upgrade counted on a quest or challenge reward.
+- A page left open across an update is told to reload before it joins a party, instead of misreading it.
+
+### For developers
+- Runs can be saved and reopened while a recording is replayed, failures cut down to a few commands, revisions compared, memory
+  watched, and 28 fixed scenes compared by picture. `npm run check:release` asks whether a version may go out.
+- COOP_ORIGINS limits which pages may talk to the co-op server.
+
 ## 1.3.1 (unreleased)
 
 ### Changed

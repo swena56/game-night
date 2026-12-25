@@ -78,6 +78,7 @@ function openDB(): Promise<IDBDatabase | null> {
 /** Forget the shared connection (tests). */
 export function _resetSaveDbForTests(): void {
   dbPromise = null;
+  written.clear();
 }
 
 const previousSlot = (slotKey: string) => `previous:${slotKey}`;
@@ -113,19 +114,56 @@ function sameMoment(a: GameState | null | undefined, b: GameState): boolean {
     a!.config.seed === b.config.seed && a!.config.heroClass === b.config.heroClass;
 }
 
+/**
+ * What this page last wrote to a slot, and how old the copy beside it is. A run at its deepest is over 4 MB, and moving the
+ * old save aside means reading and writing all of it while the page stands still. While that is quick the copy follows every
+ * turn. Once it takes longer than CHEAP_MS, the copy is renewed when the floor or the run changes and otherwise every
+ * BACKUP_TURNS turns. The first save of a page always looks at what is there.
+ */
+export const BACKUP_TURNS = 40;
+export const CHEAP_MS = 16;
+interface Moment { config: { seed: string; heroClass: string }; turn: number; currentDepth: number }
+interface Written { last: Moment; backup: Moment | null; /** how long moving the old save aside held the page last time */ cost: number }
+const written = new Map<string, Written>();
+const momentOf = (s: GameState): Moment => ({ config: { seed: s.config.seed, heroClass: s.config.heroClass }, turn: s.turn, currentDepth: s.currentDepth });
+
+/** Whether this save has to move the one before it aside. */
+export function backupDue(known: Written | undefined, state: GameState): boolean {
+  if (!known?.backup || known.cost < CHEAP_MS) return true;
+  const { last, backup } = known;
+  if (last.config.seed !== state.config.seed || last.config.heroClass !== state.config.heroClass || last.currentDepth !== state.currentDepth) return true;
+  // a run opened again from an earlier moment is behind its own copy
+  return state.turn < last.turn || state.turn - backup.turn >= BACKUP_TURNS;
+}
+
+/** How long to wait before the next autosave, from what the last one cost: never more than about a thirtieth of the time. */
+export const saveDelay = (lastCostMs: number): number => Math.round(Math.min(4000, Math.max(400, lastCostMs * 30)));
+
 /** Store a run. Resolves false when neither IndexedDB nor localStorage took it (full disk, private mode…). */
 export async function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
   const db = await openDB();
   if (db) {
+    const known = written.get(slotKey);
+    const due = !state.config || backupDue(known, state);
+    let backup = known?.backup ?? null;
+    let cost = known?.cost ?? 0;
     const ok = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(STORE_SAVES, 'readwrite');
         const store = tx.objectStore(STORE_SAVES);
-        const current = store.get(slotKey);
-        current.onsuccess = () => {
-          if (current.result != null && !sameMoment(current.result as GameState, state)) store.put(current.result, previousSlot(slotKey));
-          store.put(state, slotKey);
-        };
+        if (due) {
+          const current = store.get(slotKey);
+          current.onsuccess = () => {
+            const t = performance.now();
+            const old = current.result as GameState | undefined;
+            if (old != null && !sameMoment(old, state)) {
+              store.put(old, previousSlot(slotKey));
+              backup = old.config ? momentOf(old) : null;
+              cost = performance.now() - t;
+            }
+            store.put(state, slotKey);
+          };
+        } else store.put(state, slotKey);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
@@ -134,6 +172,7 @@ export async function saveGameSlot(slotKey: string, state: GameState): Promise<b
       }
     });
     if (ok) {
+      if (state.config) written.set(slotKey, { last: momentOf(state), backup, cost });
       writeSlotMark(slotKey, state);
       return true;
     }
@@ -225,6 +264,7 @@ export async function loadGameSlot(slotKey: string, previous = false): Promise<G
 }
 
 export async function deleteGameSlot(slotKey: string): Promise<void> {
+  written.delete(slotKey);
   writeSlotMark(slotKey, null);
   const db = await openDB();
   if (db) {

@@ -7,12 +7,12 @@
  * three.js, no DOM.
  */
 import { GameEngine } from '../core/engine';
-import { createItemFromTemplate } from '../core/content';
+import { CHALLENGE_DEFS, createItemFromTemplate } from '../core/content';
 import { allUnlocks } from '../core/hearth';
 import { SeededRNG } from '../core/rng';
 import { floorNumber } from '../core/runStats';
 import { TUNING_VERSION, withTuning, type Tuning } from '../core/tuning';
-import type { GameConfig, HeroClass, SimEvent } from '../core/types';
+import type { GameConfig, GameState, HeroClass, SimEvent } from '../core/types';
 import { AGENTS } from './agents';
 import type { BotOptions, RunResult } from './balanceBot';
 import { commandError, isPlayerCommand } from './commands';
@@ -76,11 +76,11 @@ export interface RecordedAction {
   a: unknown[];
 }
 
-export type SimProblemKind = 'stall' | 'loop' | 'exception' | 'invariant' | 'bot_stuck' | 'illegal_command' | 'exploit' | 'timeout';
+export type SimProblemKind = 'stall' | 'loop' | 'exception' | 'invariant' | 'bot_stuck' | 'illegal_command' | 'exploit' | 'timeout' | 'resume';
 
 /** How bad it is until someone has looked. Agents get stuck too, so a stall is a lead, not yet a softlock. */
 export const SEVERITY: Record<SimProblemKind, 'critical' | 'high' | 'medium'> = {
-  exception: 'critical', invariant: 'critical', timeout: 'critical', exploit: 'high', illegal_command: 'high', stall: 'medium', loop: 'medium', bot_stuck: 'medium',
+  exception: 'critical', invariant: 'critical', timeout: 'critical', exploit: 'high', resume: 'high', illegal_command: 'high', stall: 'medium', loop: 'medium', bot_stuck: 'medium',
 };
 
 /** A cheap fingerprint of a moment, taken every PULSE_EVERY steps: the first that differs says where a replay went astray. */
@@ -106,6 +106,9 @@ export interface SimBundle {
   logTail: string[];
   hash: string;
   state: unknown;
+  /** A bundle cut down by sim/minimize.ts begins from this state and not from the run's first turn. */
+  start?: unknown;
+  minimized?: { from: number; to: number; tries: number };
 }
 
 export interface SimResult {
@@ -123,6 +126,7 @@ export interface SimResult {
   capped: boolean;
   /** Final state, for telling whether two runs were the same. */
   hash: string;
+  saveKb: number;
   /** What a tester noticed (agents `exploit`). */
   findings: string[];
   history?: { engineConfig: GameConfig; actions: RecordedAction[]; hash: string; pulses: Pulse[]; sim: SimConfig };
@@ -244,6 +248,8 @@ const AGENT_OF_POLICY = { careful: 'balanced', strong: 'practised', rogue: 'nigh
 export function configError(c: SimConfig): string | null {
   const id = c.agent ?? AGENT_OF_POLICY[c.policy ?? 'careful'];
   if (!Object.prototype.hasOwnProperty.call(AGENTS, id)) return `no agent "${id}" (known: ${Object.keys(AGENTS).join(', ')})`;
+  const odd = (c.challenges ?? []).filter((x) => !CHALLENGE_DEFS.some((d) => d.id === x));
+  if (odd.length) return `no omen "${odd.join(', ')}" (known: ${CHALLENGE_DEFS.map((d) => d.id).join(', ')})`;
   if (c.maxTurns !== undefined && !(c.maxTurns > 0)) return `maxTurns ${c.maxTurns}`;
   if (c.setup?.depth !== undefined && !(c.setup.depth >= 1 && c.setup.depth <= (c.maxDepth ?? 25))) return `setup.depth ${c.setup.depth}`;
   return null;
@@ -381,12 +387,13 @@ function* playSteps(config: SimConfig, look?: Onlooker): Generator<void, SimResu
   if (!problem && findings.length) fail('exploit', findings.slice(0, 5).join(' | '));
   offEvents();
   const metrics = book.finish();
-  const hash = stateHash(eng);
+  const finalSave = JSON.stringify(eng.exportState());
+  const hash = hashString(finalSave);
   const history = config.keepHistory ? { engineConfig, actions, hash, pulses, sim: config } : undefined;
   samples.sort((a, b) => a - b);
   const at = (q: number) => +(samples[Math.min(samples.length - 1, Math.floor(samples.length * q))] ?? 0).toFixed(3);
   return {
-    config, run: botRow ?? (problem ? null : resultOf(eng)), steps: stepRef.step, actions: actions.length, invalid, refusedButSpent, problem, metrics, capped, hash, findings, history,
+    config, run: botRow ?? (problem ? null : resultOf(eng)), steps: stepRef.step, actions: actions.length, invalid, refusedButSpent, problem, metrics, capped, hash, saveKb: Math.round(finalSave.length / 1024), findings, history,
     ms: Math.round(performance.now() - t0), turnMs: { p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1), turns: eng.state.turn },
   };
 }
@@ -406,7 +413,7 @@ function resultOf(eng: GameEngine): RunResult {
 
 class StopRun extends Error {}
 
-export type Replayable = Pick<SimBundle, 'engineConfig' | 'actions' | 'hash'> & { pulses?: Pulse[]; sim?: Pick<SimConfig, 'setup' | 'tuning'> };
+export type Replayable = Pick<SimBundle, 'engineConfig' | 'actions' | 'hash'> & { start?: unknown; pulses?: Pulse[]; sim?: Pick<SimConfig, 'setup' | 'tuning'> };
 export interface ReplayResult { engine: GameEngine; hash: string; ok: boolean; applied: number; /** first fingerprint that differs */ strayed?: { step: number; turn: number } }
 
 /**
@@ -415,7 +422,8 @@ export interface ReplayResult { engine: GameEngine; hash: string; ok: boolean; a
  */
 export function openReplay(b: Replayable) {
   const close = withTuning(b.sim?.tuning);
-  const engine = openEngine(b.engineConfig, b.sim?.setup);
+  const engine = b.start ? GameEngine.fromState(JSON.parse(JSON.stringify(b.start)) as GameState) : openEngine(b.engineConfig, b.sim?.setup);
+  engine.confirmDangers = false;
   const api = engine as unknown as Record<string, (...a: unknown[]) => unknown>;
   const pulses = [...(b.pulses ?? [])];
   const actions = b.actions.filter((a) => a.m !== 'confirmDangers');

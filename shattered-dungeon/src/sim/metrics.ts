@@ -7,9 +7,9 @@ import { hungerStage } from '../core/hunger';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import { torchFuel } from '../core/light';
 import { sanityOf, sanityOutlook, sanityState } from '../core/sanity';
-import type { SimEvent } from '../core/types';
+import { TileType, type SimEvent } from '../core/types';
 
-export const METRICS_VERSION = 1;
+export const METRICS_VERSION = 2;
 
 export interface FoeRow { met: number; killed: number; swings: number; hits: number; damage: number; kills: number }
 export interface GearRow { turns: number; swings: number; hits: number; crits: number; surprises: number; damage: number }
@@ -52,6 +52,16 @@ export interface RunMetrics {
   /** What the hero wore at the end. */
   gear: { weapon?: string; armor?: string; ring?: string; level: number };
   ending?: string;
+  /** Turns each armor and ring was worn, by template (weapons are above, with what they did). Version 2 on. */
+  worn?: Record<string, number>;
+  /** What was offered and what was taken up. Version 2 on. */
+  choices?: {
+    seals: number; sealsOpened: number; sealsWon: number; altars: number; altarsUsed: number; quests: number; questsPaid: number;
+    /** Hidden doors on the floors seen, and how many were found. */
+    hiddenDoors: number; hiddenFound: number; lockedDoors: number; lockedOpened: number; cursedTurns: number; cursedWorn: number;
+  };
+  /** What the hero still had when the run ended. Version 2 on. */
+  end?: { torch: number; sanity: number; hunger: number; healing: number; food: number; oil: number; gold: number; keys: number; slotsFree: number; foesHunting: number; lit: string };
 }
 
 const inc = (m: Record<string, number>, k: string, by = 1) => { m[k] = (m[k] ?? 0) + by; };
@@ -65,6 +75,19 @@ export function watchRun(eng: GameEngine) {
     economy: { found: 0, spent: 0, sold: 0, left: 0, merchants: [], buys: 0, sales: 0, services: 0, refusedTooDear: 0, packFullTurns: 0, maxPurse: 0 },
     bosses: [], floors: [], finds: { discoveries: 0, chests: 0, secrets: 0, traps: 0, items: 0 }, gear: { level: 1 },
   };
+  const worn = (m.worn = {} as Record<string, number>);
+  const choices = (m.choices = { seals: 0, sealsOpened: 0, sealsWon: 0, altars: 0, altarsUsed: 0, quests: 0, questsPaid: 0, hiddenDoors: 0, hiddenFound: 0, lockedDoors: 0, lockedOpened: 0, cursedTurns: 0, cursedWorn: 0 });
+  /** Hidden and locked doors as each floor was first met: found ones turn into ordinary doors. */
+  const doors = new Map<number, { hidden: number[]; locked: number[] }>();
+  const cursed = new Set<string>();
+  const noteDoors = () => {
+    const s = eng.state;
+    if (doors.has(s.currentDepth)) return;
+    const row = { hidden: [] as number[], locked: [] as number[] };
+    eng.getFloor().tiles.forEach((t, i) => { if (t.type === TileType.DoorSecret) row.hidden.push(i); else if (t.type === TileType.DoorLocked) row.locked.push(i); });
+    doors.set(s.currentDepth, row);
+  };
+  noteDoors();
   const heroId = eng.state.hero.id;
   const met = new Set<string>();
   const kinds = new Map<string, string>();
@@ -171,6 +194,7 @@ export function watchRun(eng: GameEngine) {
         closeBoss('left');
         closeFloor(false);
         depth = s.currentDepth;
+        noteDoors();
         met.clear();
         kinds.clear();
         fight = 0;
@@ -179,6 +203,14 @@ export function watchRun(eng: GameEngine) {
       const n = s.turn - turn;
       if (n <= 0) return;
       turn = s.turn;
+      let bad = false;
+      for (const slot of ['weapon', 'armor', 'ring'] as const) {
+        const it = h.equipment[slot];
+        if (!it) continue;
+        if (slot !== 'weapon') inc(worn, it.templateId, n);
+        if (it.cursed) { bad = true; cursed.add(it.id); }
+      }
+      if (bad) choices.cursedTurns += n;
       let hunting = false;
       for (const e of floor.enemies) {
         if (!kinds.has(e.id)) kinds.set(e.id, e.kind);
@@ -232,6 +264,25 @@ export function watchRun(eng: GameEngine) {
       m.dark.gained = Math.round(m.dark.gained);
       m.combat.marksEvaded = Math.max(m.combat.marksEvaded, s.runStats?.telegraphsEvaded ?? 0);
       const e = s.hero.equipment;
+      choices.cursedWorn = cursed.size;
+      for (const [at, row] of doors) {
+        const f = s.floors[at];
+        if (!f) continue;
+        choices.hiddenDoors += row.hidden.length;
+        choices.hiddenFound += row.hidden.filter((i) => f.tiles[i].type !== TileType.DoorSecret).length;
+        choices.lockedDoors += row.locked.length;
+        choices.lockedOpened += row.locked.filter((i) => f.tiles[i].type !== TileType.DoorLocked).length;
+        for (const c of f.challengeRooms ?? []) { choices.seals++; if (c.accepted || c.completed) choices.sealsOpened++; /* some champions' rooms have no seal, and are entered by walking in */ if (c.completed) choices.sealsWon++; }
+        for (const a of f.shrines ?? []) { choices.altars++; if (a.used) choices.altarsUsed++; }
+        if (f.questNpc) { choices.quests++; if (f.questNpc.rewardClaimed) choices.questsPaid++; }
+      }
+      const h = s.hero;
+      const held = (f: (i: (typeof h.inventory)[number]) => boolean) => h.inventory.filter(f).reduce((a, i) => a + (i.quantity ?? 1), 0);
+      m.end = {
+        torch: Math.round(torchFuel(h)), sanity: Math.round(sanityOf(h)), hunger: Math.round(h.hunger ?? 0), healing: held((i) => i.templateId === 'potion_healing'), food: held((i) => i.category === 'food'),
+        oil: held((i) => i.category === 'fuel'), gold: h.gold, keys: held((i) => i.category === 'key'), slotsFree: packCapacity(h) - slotsUsed(h.inventory),
+        foesHunting: eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0 && e.aiState === 'hunting').length, lit: sanityOutlook(eng.getFloor(), h).band,
+      };
       m.gear = { weapon: e.weapon?.templateId, armor: e.armor?.templateId, ring: e.ring?.templateId, level: s.hero.level };
       off();
       return m;
