@@ -16,7 +16,7 @@ export type ServiceId =
   // survival: the lamp, the body, the mind, and a hand for whoever has nothing left
   | 'refuel' | 'mend' | 'steady' | 'alms'
   // specialization
-  | 'edge' | 'attune' | 'transmute' | 'survey' | 'charge'
+  | 'edge' | 'attune' | 'transmute' | 'survey' | 'charge' | 'extract' | 'recast'
   // paid for in peace of mind, never coin
   | 'whisper' | 'barter' | 'unname';
 
@@ -66,6 +66,7 @@ export const ECONOMY = {
       pack_strap: 130,
       artifact_chains: 620, artifact_hourglass: 780, artifact_chalice: 780, artifact_horn: 560,
       artifact_bell: 620, artifact_lantern: 620, artifact_censer: 620,
+      artifact_tidestone: 620, artifact_dusk_mirror: 660, artifact_votive: 640,
     } as Record<string, number>,
   },
 
@@ -76,6 +77,10 @@ export const ECONOMY = {
     edge: { base: 200, perTier: 30, most: 3 },
     /** an elemental rune cut into a weapon or armor */
     attune: { price: 150, replace: 1.4 },
+    /** a cut rune taken back out whole, to carry or set elsewhere */
+    extract: { price: 95 },
+    /** a plain weapon or armor recast in a regional pattern of its tier; once a piece */
+    recast: { base: 120, perTier: 55, perRank: 35 },
     /** one piece for another of its kind and tier; once a piece */
     transmute: { base: 90, perRank: 45 },
     /** lamp filled on the spot: cheaper by the drop than flasks, but none of it can be carried off */
@@ -189,7 +194,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
     blurb: 'Weapons, armor and a forge that is still hot.',
     greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
-    services: ['temper', 'edge', 'rework', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
+    services: ['temper', 'edge', 'rework', 'recast', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
   },
   alchemist: {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
@@ -201,7 +206,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'arcanist', name: 'Arcanist', icon: '🔮', tint: '#8f7fd6',
     blurb: 'Wands, rings, scrolls and enchantments cut to order.',
     greeting: '"Every blade wants to be something more. I only ask what it wants."',
-    services: ['charge', 'enchant', 'attune', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
+    services: ['charge', 'enchant', 'attune', 'extract', 'temper', 'identify', 'uncurse', 'restock'], trade: ['wand', 'ring', 'scroll'], tradeText: 'wands, rings and scrolls',
   },
   curio: {
     kind: 'curio', name: 'Curio Dealer', icon: '🏺', tint: '#d4b06a',

@@ -2447,7 +2447,7 @@ export class DungeonRenderer {
               ? 'frost'
               : ev.wandKind === 'wand_lightning'
                 ? 'lightning'
-                : ev.wandKind === 'wand_corruption'
+                : ev.wandKind === 'wand_corruption' || ev.wandKind === 'wand_hush'
                   ? 'shadow'
                   : 'arcane';
         const arrivalDelay = projectilePresentationDuration(projectileDurationForDistance(dist, zapStyle), this.animSpeed, this.reduceMotion);
@@ -2496,6 +2496,14 @@ export class DungeonRenderer {
             this.spawnShockwaveRing(ev.toX, ev.toY, 0xe2e8f0, 0.42);
             this.spawnBurst(ev.toX, 0.35, ev.toY, 0xcbd5e1, 14);
             if (this.combatFlashes) this.lightPool.spawn(ev.toX, 0.6, ev.toY, 0xe2e8f0, 1.6, 3.5, 0.28);
+          });
+        } else if (ev.wandKind === 'wand_tides' || ev.wandKind === 'wand_briars' || ev.wandKind === 'wand_dawn' || ev.wandKind === 'wand_hush') {
+          const kind = ev.wandKind;
+          this.queueImpact(arrivalDelay, undefined, () => {
+            if (!visibleEffectTile(this.engine.getFloor(), ev.toX, ev.toY)) return;
+            emitEffect(this.pool, kind === 'wand_dawn' ? 'holy' : kind === 'wand_tides' ? 'frost' : kind === 'wand_briars' ? 'poison' : 'arcane', { x: ev.toX, z: ev.toY, color: colHex, intensity: kind === 'wand_hush' ? 0.7 : 1.3 });
+            if (kind === 'wand_tides' || kind === 'wand_dawn') this.spawnShockwaveRing(ev.toX, ev.toY, colHex, kind === 'wand_dawn' ? 1.1 : 0.7);
+            if (kind === 'wand_dawn' && this.combatFlashes) this.lightPool.spawn(ev.toX, 0.8, ev.toY, colHex, 2, 4.5, 0.5);
           });
         } else if (ev.wandKind === 'wand_regrowth') {
           this.queueImpact(arrivalDelay, undefined, () => {

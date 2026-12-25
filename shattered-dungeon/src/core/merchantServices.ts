@@ -11,7 +11,7 @@ import { canTemper, chargePrice, ECONOMY, edgePrice, enchantPrice, mendPrice, ME
 import { openSeams } from './hiddenSigns';
 import { HUNGER_PECKISH, hungerOf } from './hunger';
 import { addToPack } from './inventoryRules';
-import { applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, retuneTarget, type Rarity } from './itemRarity';
+import { AFFIX_BY_ID, applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, retuneTarget, type Rarity } from './itemRarity';
 import { addFuel, TORCH_MAX, torchFuel } from './light';
 import { applyEdge, EDGE_BY_ID, EDGE_DEFS } from './loot';
 import { hashSeed, SeededRNG } from './rng';
@@ -22,6 +22,8 @@ import { floorPriceMult, gearPool, merchantOf, restockShop, runesOf } from './me
 import { FLOOR_MODIFIER_META } from './content';
 import { findPath } from './pathfinding';
 import { TileType, type RoomRect } from './types';
+import { EXPANSION_BY_ID, EXPANSION_ITEMS, type ExpansionItem } from './expansionItems';
+import { regionalPool } from './expansionLoot';
 import type { ArmorGlyph, DungeonFloor, Hero, Item, RuneId, WeaponEnchant } from './types';
 
 export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text: string }> = {
@@ -37,6 +39,8 @@ export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text:
   alms: { name: 'A hand up', icon: '🤲', text: 'You have no light or no food, and not the coin for either. This one is on the house.' },
   edge: { name: 'Set an edge', icon: '🗡️', text: 'An edge of your choosing, no level needed. One bought edge to a piece, three edges in all.' },
   attune: { name: 'Cut a rune', icon: '🔥', text: 'An element cut into a weapon or armor. A new rune takes the place of the old one.' },
+  extract: { name: 'Draw out a rune', icon: '🫳', text: 'The rune cut into a weapon or armor comes out whole and goes in your pack, to set into something else.' },
+  recast: { name: 'Recast a pattern', icon: '🔥', text: 'A plain weapon or armor melted and poured again as one of the patterns of these floors. Level, tier, properties, enchantments and runes stay. Once a piece.' },
   transmute: { name: 'Exchange a piece', icon: '♻️', text: 'Hand over a piece from your pack for another of the same kind, tier and level. You don’t choose which. Its enchantments and edges are not carried over, and what you get can’t be exchanged again.' },
   survey: { name: 'Survey of this floor', icon: '🗺️', text: 'Every hidden door and hidden trap on this floor, marked. It may be that there are none.' },
   whisper: { name: 'What it has seen', icon: '👁️', text: 'All it knows of the next floor, and every hidden door and trap on this one.' },
@@ -172,7 +176,7 @@ export function exchanged(item: Item, floor: DungeonFloor, raise: boolean): Item
   const gear = item.category === 'weapon' || item.category === 'armor';
   const pool = (item.category === 'ring' ? [...ALL_RINGS] : item.category === 'wand' ? [...ALL_WANDS]
     : raise ? gearPool(item.category as 'weapon' | 'armor', floor.depth)
-      : Object.values(ITEM_TEMPLATES).filter((t) => t.category === item.category && t.tier === item.tier && !t.alwaysIdentified && !CLASS_TOOLS.has(t.templateId)).map((t) => t.templateId)
+      : Object.values(ITEM_TEMPLATES).filter((t) => t.category === item.category && t.tier === item.tier && !t.alwaysIdentified && !t.exotic && !CLASS_TOOLS.has(t.templateId)).map((t) => t.templateId)
   ).filter((t) => t !== item.templateId);
   if (!pool.length) return null;
   const out = createItemFromTemplate(rng.pick(pool), `${item.id}_${raise ? 'b' : 'x'}`, { identified: true, level: 0, cursed: false });
@@ -182,6 +186,29 @@ export function exchanged(item: Item, floor: DungeonFloor, raise: boolean): Item
   if (gear || !raise) out.level = Math.max(raise ? out.level : 0, item.level);
   out.transmuted = true;
   return out;
+}
+
+/**
+ * The pattern this smith would pour a piece into, or undefined. Fixed by the item and the floor, so what is quoted is
+ * what comes out. This region's patterns first; past the tier they come in, any region's.
+ */
+export function recastPattern(item: Item, floor: DungeonFloor): ExpansionItem | undefined {
+  const cat = item.category;
+  if ((cat !== 'weapon' && cat !== 'armor') || floor.classicGear || item.questId || isArtifact(item) || CLASS_TOOLS.has(item.templateId)) return undefined;
+  if (EXPANSION_BY_ID.has(item.templateId) || ITEM_TEMPLATES[item.templateId]?.alwaysIdentified) return undefined;
+  const own = regionalPool(floor.region, cat, item.tier);
+  const pool = own.length ? own : EXPANSION_ITEMS.filter((d) => d.category === cat && d.tier === item.tier && d.regions.length);
+  return pool.length ? new SeededRNG(hashSeed(`${floor.seed}|recast|${item.id}`)).pick(pool) : undefined;
+}
+
+/** Pour it: the new pattern's numbers, with everything the piece had earned laid over them again. */
+function recastInto(item: Item, d: ExpansionItem): void {
+  const plain = createItemFromTemplate(d.id, item.id, { identified: true });
+  const worth = plain.value / Math.max(1, ITEM_TEMPLATES[item.templateId]?.value ?? plain.value);
+  const { templateId, name, color, description, tier, strReq, minDmg, maxDmg, accuracyMod, delayMod, minDr, maxDr } = plain;
+  Object.assign(item, { templateId, name, color, description, tier, strReq, minDmg, maxDmg, accuracyMod, delayMod, minDr, maxDr, value: Math.round(item.value * worth), recast: true });
+  for (const a of item.affixes ?? []) AFFIX_BY_ID.get(a)?.apply?.(item);
+  if (item.edges?.includes('vicious')) item.maxDmg = (item.maxDmg ?? 4) + 1;
 }
 
 export type ServiceCtx = Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'identifyTemplate' | 'isIdentified' | 'displayName' | 'recalc' | 'competitive'> & {
@@ -220,6 +247,15 @@ export function serviceTargets(service: ServiceId, hero: Hero, floor: DungeonFlo
     } else if (service === 'attune') {
       if (item.category !== 'weapon' && item.category !== 'armor') continue;
       out.push({ item, worn, price: tidyPrice(s.attune.price * (item.socketedRune ? s.attune.replace : 1) * mult), refusal: gate });
+    } else if (service === 'extract') {
+      if (!item.socketedRune) continue;
+      out.push({ item, worn, price: tidyPrice(s.extract.price * mult), refusal: gate });
+    } else if (service === 'recast') {
+      const to = recastPattern(item, floor);
+      if (!to) continue;
+      const rank = rarityRank(itemRarity(item));
+      const kept = item.recast ? 'It has been recast once already.' : rank >= 4 ? 'No smith would melt that down.' : null;
+      out.push({ item, worn, price: tidyPrice((s.recast.base + s.recast.perTier * (item.tier ?? 1) + s.recast.perRank * (known(item) ? rank : 0)) * mult), refusal: gate ?? kept });
     } else if (service === 'transmute' || service === 'barter') {
       if (worn || !isGear(item)) continue;
       const rank = rarityRank(itemRarity(item));
@@ -436,6 +472,7 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
   if (purse < t.price) return no(`Not enough gold (need ${t.price}g).`);
   const { item } = t;
   const choice = String(req.enchant ?? '');
+  const once = (key: string) => (m.done ??= []).push(key);
   const name = ctx.displayName(item);
   switch (req.service) {
     case 'temper':
@@ -485,6 +522,24 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
       ctx.recalc();
       ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: name, level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
       ctx.log(`🔥 ${RUNE_DEFS[choice as RuneId].name} is cut into ${name}.`, 'positive');
+      return { ok: true, value: { paid: t.price } };
+    }
+    case 'extract': {
+      const rune = item.socketedRune!;
+      item.socketedRune = undefined;
+      addToPack(ctx.hero, createItemFromTemplate(RUNE_DEFS[rune].templateId, `${item.id}_rune_${floor.depth}_${m.done?.length ?? 0}`, { identified: true }), true);
+      once(`extract:${item.id}`);
+      ctx.recalc();
+      ctx.log(`🫳 The ${RUNE_DEFS[rune].name} comes out of ${name} whole, and into your pack.`, 'positive');
+      return { ok: true, value: { paid: t.price } };
+    }
+    case 'recast': {
+      const to = recastPattern(item, floor);
+      if (!to) return no('There is no pattern here for that.');
+      recastInto(item, to);
+      ctx.recalc();
+      ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: ctx.displayName(item), level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
+      ctx.log(`🔥 ${name} goes into the fire and comes out ${ctx.displayName(item)}. ${to.innate!.text}`, 'positive');
       return { ok: true, value: { paid: t.price } };
     }
     case 'transmute':

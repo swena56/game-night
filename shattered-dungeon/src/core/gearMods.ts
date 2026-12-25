@@ -12,7 +12,8 @@
  * Competitive matches pass `classic` and only see the properties (and numbers) they have always had.
  */
 import { AFFIX_BY_ID, type AddStat, type AffixDef, type GearCond, type GearStat, type GearTheme, type StatMod } from './affixData';
-import { getTile } from './fov';
+import { INNATES } from './expansionItems';
+import { chebyshev, getTile, isSolid } from './fov';
 import { illuminationAt, LIGHT_BANDS } from './illumination';
 import { sanityOf } from './sanity';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
@@ -53,7 +54,7 @@ export const ARMORED_DR = 3;
 /** What the caller knows about the moment. Anything left out makes the conditions that need it false. */
 export interface GearMoment {
   floor?: DungeonFloor;
-  foe?: Pick<Enemy, 'hp' | 'maxHp' | 'statuses'> & Partial<Pick<Enemy, 'isElite' | 'isBoss' | 'dr' | 'shield' | 'x' | 'y'>>;
+  foe?: Pick<Enemy, 'hp' | 'maxHp' | 'statuses'> & Partial<Pick<Enemy, 'id' | 'isElite' | 'isBoss' | 'dr' | 'shield' | 'x' | 'y' | 'windup' | 'pumpedUp'>>;
   surprise?: boolean;
   /** A charged smash, or a blow from an elite or boss. */
   heavyBlow?: boolean;
@@ -71,6 +72,9 @@ export function lightAt(floor: DungeonFloor, hero: Hero): 'lit' | 'dark' | 'betw
 export function wornAffixes(hero: Wearer, classic = false): AffixDef[] {
   const out: AffixDef[] = [];
   for (const it of [hero.equipment?.weapon, hero.equipment?.armor, hero.equipment?.ring]) {
+    // what the pattern itself does (expansionItems.ts); matches have never seen those
+    const own = it && !classic ? INNATES.get(it.templateId) : undefined;
+    if (own) out.push(own);
     for (const id of it?.affixes ?? []) {
       const d = AFFIX_BY_ID.get(id);
       if (d && (!classic || d.classic) && !out.includes(d)) out.push(d);
@@ -85,6 +89,7 @@ export function condHolds(c: GearCond | undefined, hero: Hero, m: GearMoment): b
   if (c.sanityFrom !== undefined && sanityOf(hero) < c.sanityFrom) return false;
   if (c.hpBelow !== undefined && hero.hp >= hero.maxHp * c.hpBelow) return false;
   if (c.charged && !(hero.gear?.charged ?? 0)) return false;
+  if (c.shielded && !(hero.shield > 0)) return false;
   if (c.surprise && !m.surprise) return false;
   if (c.heavyBlow && !m.heavyBlow) return false;
   if (c.fromAfar && !m.fromAfar) return false;
@@ -93,8 +98,13 @@ export function condHolds(c: GearCond | undefined, hero: Hero, m: GearMoment): b
   if (c.foeBig && !(foe && (foe.isElite || foe.isBoss))) return false;
   if (c.foeArmored && !(foe && ((foe.dr ?? 0) >= ARMORED_DR || (foe.shield ?? 0) > 0 || foe.statuses.some((s) => s.kind === 'barkskin')))) return false;
   if (c.foeStatus && !foe?.statuses.some((s) => c.foeStatus!.includes(s.kind))) return false;
+  if (c.foeWindup && !(foe && (foe.windup || (foe.pumpedUp ?? 0) > 0))) return false;
+  if (c.foeAlone && !foeAlone(m)) return false;
   if (c.foeInWater && !inWater(m)) return false;
   if (c.foeWetOrChilled && !(inWater(m) || foe?.statuses.some((s) => s.kind === 'slow'))) return false;
+  if (c.heroInWater && !(m.floor && getTile(m.floor, hero.x, hero.y)?.type === TileType.Water)) return false;
+  if (c.byWall && !(m.floor && besideWall(m.floor, hero))) return false;
+  if (c.crowded && !(m.floor && foesBeside(m.floor, hero) >= 2)) return false;
   // last, as it is the only one that takes any working out
   if (c.light && !(m.floor && lightAt(m.floor, hero) === c.light)) return false;
   return true;
@@ -102,6 +112,31 @@ export function condHolds(c: GearCond | undefined, hero: Hero, m: GearMoment): b
 
 function inWater(m: GearMoment): boolean {
   return Boolean(m.floor && m.foe?.x !== undefined && m.foe.y !== undefined && getTile(m.floor, m.foe.x, m.foe.y)?.type === TileType.Water);
+}
+
+function besideWall(floor: DungeonFloor, hero: Hero): boolean {
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+    const c = getTile(floor, hero.x + dx, hero.y + dy);
+    return !c || isSolid(c.type);
+  });
+}
+
+function foesBeside(floor: DungeonFloor, hero: Hero): number {
+  let n = 0;
+  for (const e of floor.enemies) if (e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 1) n++;
+  return n;
+}
+
+function foeAlone(m: GearMoment): boolean {
+  const f = m.foe;
+  if (!m.floor || f?.x === undefined || f.y === undefined) return false;
+  return !m.floor.enemies.some((e) => e !== f && e.id !== f.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, f.x!, f.y!) <= 2);
+}
+
+/** Level of the worn item a pattern's own property belongs to; curses and wear never push it below 0. */
+function innateLevel(hero: Wearer, d: AffixDef): number {
+  const worn = [hero.equipment?.weapon, hero.equipment?.armor, hero.equipment?.ring].find((i) => i && INNATES.get(i.templateId) === d);
+  return Math.max(0, worn?.level ?? 0);
 }
 
 function statsOf(d: AffixDef, classic?: boolean): readonly StatMod[] {
@@ -116,7 +151,8 @@ export function gearStat(hero: Hero, stat: GearStat, m: GearMoment = {}): number
   for (const d of wornAffixes(hero, m.classic)) {
     for (const s of statsOf(d, m.classic)) {
       if (s.stat !== stat || !condHolds(s.when, hero, m)) continue;
-      v = add ? v + s.n : v * s.n;
+      const n = s.perLevel ? s.n + s.perLevel * innateLevel(hero, d) : s.n;
+      v = add ? v + n : v * n;
       any = true;
     }
   }
@@ -131,7 +167,7 @@ export function gearStat(hero: Hero, stat: GearStat, m: GearMoment = {}): number
 /** always: no condition. on/off: depends on the hero, judged now. moment: depends on the foe or the blow. */
 export type AffixState = 'always' | 'on' | 'off' | 'moment';
 
-const FOE_KEYS: readonly (keyof GearCond)[] = ['foeHpBelow', 'foeBig', 'foeStatus', 'foeArmored', 'foeInWater', 'foeWetOrChilled', 'surprise', 'heavyBlow', 'fromAfar'];
+const FOE_KEYS: readonly (keyof GearCond)[] = ['foeHpBelow', 'foeBig', 'foeStatus', 'foeArmored', 'foeInWater', 'foeWetOrChilled', 'foeWindup', 'foeAlone', 'surprise', 'heavyBlow', 'fromAfar'];
 
 /** Is this property at work where the hero stands? */
 export function affixState(d: AffixDef, hero: Hero, floor?: DungeonFloor): AffixState {
@@ -144,14 +180,18 @@ export function affixState(d: AffixDef, hero: Hero, floor?: DungeonFloor): Affix
     if (Object.keys(own).length < Object.keys(s.when).length) needsMoment = true;
     if (Object.keys(own).length) mine.push(own);
   }
-  for (const t of d.triggers ?? []) if (t.when?.light || t.when?.sanityBelow !== undefined) mine.push(t.when.light ? { light: t.when.light } : { sanityBelow: t.when.sanityBelow });
+  for (const t of d.triggers ?? []) {
+    if (t.when?.light || t.when?.sanityBelow !== undefined) mine.push(t.when.light ? { light: t.when.light } : { sanityBelow: t.when.sanityBelow });
+    else if (t.when?.crowded) mine.push({ crowded: true });
+  }
   if (!mine.length) return needsMoment ? 'moment' : 'always';
   return condHolds(mine[0], hero, { floor }) ? 'on' : 'off';
 }
 
 /** Themes of the properties on one item (minor ones don't make a build). */
-export function itemThemes(item: Pick<Item, 'affixes'>): GearTheme[] {
-  const out: GearTheme[] = [];
+export function itemThemes(item: Pick<Item, 'affixes'> & Partial<Pick<Item, 'templateId'>>): GearTheme[] {
+  const own = INNATES.get(item.templateId ?? '');
+  const out: GearTheme[] = own ? [own.theme] : [];
   for (const id of item.affixes ?? []) {
     const d = AFFIX_BY_ID.get(id);
     if (d && d.tier !== 'minor' && d.tier !== 'mythic' && !out.includes(d.theme)) out.push(d.theme);

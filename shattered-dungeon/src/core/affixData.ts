@@ -11,12 +11,13 @@
  *   mythic     Awakening
  *   pact       found only on cursed gear: real power at a real price. The curse is what binds the item to you; lifting
  *              it sets you free to take the item off, and leaves the pact, power and price both
+ *   innate     what a pattern does whatever its rarity (expansionItems.ts): never rolled, reworked or saved on the item
  *
  * `classic` marks the properties competitive matches use, with the numbers they have always had there.
  */
 import type { Item, StatusKind } from './types';
 
-export type AffixTier = 'minor' | 'notable' | 'charm' | 'signature' | 'mythic' | 'pact';
+export type AffixTier = 'minor' | 'notable' | 'charm' | 'signature' | 'mythic' | 'pact' | 'innate';
 
 /** A way of playing. Shown on items, and what loot leans on (a little) when a hero is already heading somewhere. */
 export type GearTheme = 'light' | 'dark' | 'heavy' | 'precision' | 'defence' | 'elemental' | 'consumable' | 'mind' | 'resource';
@@ -41,6 +42,13 @@ export interface GearCond {
   hpBelow?: number;
   /** Charged by a `charge` effect, until spent or it fades. */
   charged?: true;
+  heroInWater?: true;
+  /** The hero has any shielding up. */
+  shielded?: true;
+  /** A solid tile right beside the hero (not corner to corner). */
+  byWall?: true;
+  /** Two or more foes beside the hero. */
+  crowded?: true;
   // about the foe or the blow: these can't be judged by standing still
   foeHpBelow?: number;
   foeBig?: true;
@@ -51,6 +59,10 @@ export interface GearCond {
   surprise?: true;
   heavyBlow?: true;
   fromAfar?: true;
+  /** The foe is winding up a marked move or a charge. */
+  foeWindup?: true;
+  /** No other foe within 2 tiles of it. */
+  foeAlone?: true;
 }
 
 /** Multiplied together. */
@@ -62,6 +74,8 @@ export type GearStat = MultStat | AddStat;
 export interface StatMod {
   stat: GearStat;
   n: number;
+  /** Added to `n` for each level of the item (innate properties only). */
+  perLevel?: number;
   when?: GearCond;
 }
 

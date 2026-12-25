@@ -373,6 +373,6 @@ export function bossGearTemplate(depth: number, hero: Pick<Hero, 'equipment'>, s
   const wTier = hero.equipment.weapon?.tier ?? 0;
   const aTier = hero.equipment.armor?.tier ?? 0;
   const cat = wTier < aTier ? 'weapon' : aTier < wTier ? 'armor' : rng.chance(0.5) ? 'weapon' : 'armor';
-  const pool = Object.values(ITEM_TEMPLATES).filter((t) => t.category === cat && t.tier === tier && !t.alwaysIdentified);
+  const pool = Object.values(ITEM_TEMPLATES).filter((t) => t.category === cat && t.tier === tier && !t.alwaysIdentified && !t.exotic);
   return pool.length ? rng.pick(pool).templateId : cat === 'weapon' ? 'longsword' : 'scale_armor';
 }

@@ -19,6 +19,7 @@ import { getActiveSynergiesForItem, getArmorDrRange, getItemStrengthReq, getWeap
 import { getEffectiveStrength } from './combat';
 import { weaponFamily, WEAPON_TRAITS } from './loot';
 import { pactOf } from './affixData';
+import { INNATES } from './expansionItems';
 import { AFFIX_BY_ID, CLASS_TOOLS, hasRarity, isArtifact, itemRarity, rarityRank } from './itemRarity';
 import type { Hero, Item } from './types';
 
@@ -63,11 +64,12 @@ const SIDEGRADE_AT = 0.92;
 
 /** True when the item carries something beyond plain numbers. */
 export function hasProperties(item: Item): boolean {
-  return Boolean(item.enchant || item.glyph || item.edges?.length || item.affixes?.some((a) => AFFIX_BY_ID.get(a)?.tier !== 'minor') || item.hasSeal);
+  return Boolean(INNATES.has(item.templateId) || item.enchant || item.glyph || item.edges?.length || item.affixes?.some((a) => AFFIX_BY_ID.get(a)?.tier !== 'minor') || item.hasSeal);
 }
 
 function propertyBonus(item: Item): number {
-  let b = 0;
+  // what the pattern itself does, conditional as it is
+  let b = INNATES.has(item.templateId) ? 0.1 : 0;
   for (const a of item.affixes ?? []) {
     const t = AFFIX_BY_ID.get(a)?.tier;
     b += t === 'notable' || t === 'pact' ? 0.12 : t === 'signature' ? 0.25 : t === 'mythic' ? 0.1 : 0;
@@ -144,7 +146,8 @@ function armorDeltas(c: Item, w: Item | null, strength: number, known: boolean):
 }
 
 function propertyNames(item: Item): string[] {
-  const out: string[] = [];
+  const own = INNATES.get(item.templateId);
+  const out: string[] = own ? [own.name] : [];
   if (item.enchant) out.push(item.enchant[0].toUpperCase() + item.enchant.slice(1));
   if (item.glyph) out.push(item.glyph[0].toUpperCase() + item.glyph.slice(1));
   for (const a of item.affixes ?? []) {

@@ -260,6 +260,8 @@ export interface Item {
   rarity?: import('./itemRarity').Rarity;
   /** Affix ids rolled with the tier (affixData.ts). */
   affixes?: string[];
+  /** A smith has recast it in another pattern (once a piece). */
+  recast?: boolean;
   /** Times a property was changed (itemRarity.ts retune). */
   retunes?: number;
   /** A Legendary / Mythic item's own name. */
@@ -733,6 +735,8 @@ export interface DungeonFloor {
   sconces?: SconceData[];
   /** Active tossed flares / spare torches illuminating tiles for a few turns. */
   flares?: FlareData[];
+  /** Pools made by items: the tile, what it was, and turns until it drains (actions/expansion.ts). */
+  puddles?: { i: number; was: TileType; turns: number }[];
   /** Phase 4: a wounded explorer who trades a map of the floor's secrets (and their pack) for food or a draught. */
   explorer?: ExplorerData;
   /** Phase 4: ambush rooms, and whether each has sprung / shown its clue. */
@@ -969,7 +973,9 @@ export interface Hero {
   /** TODO #12: a wind gust is blowing across the hero this turn (torch radius -1). */
   gusting?: boolean;
   /** TODO #11: turns left on each coloured torch oil (Brimstone reveals traps and doors, Frost-Wick chills undead, Lumen widens sight). */
-  oilTurns?: { brimstone?: number; frost?: number; lumen?: number };
+  oilTurns?: { brimstone?: number; frost?: number; lumen?: number; gravewax?: number; hunters?: number; spitfire?: number };
+  /** Echoes of the Depths: turns until a charged artifact of that set can be woken again. */
+  artifactBreath?: number;
   /** TODO #7: straight steps taken in one direction (momentum for a spear lunge); reset by any non-move action. */
   momentum?: number;
   momentumDir?: { dx: number; dy: number };

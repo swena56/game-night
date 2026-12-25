@@ -4,6 +4,16 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## 1.3.1 (unreleased)
 
+### Added
+- **Echoes of the Depths**: 52 new items, 201 in all. Axes, spears and daggers for every region, and armor, rings, wands,
+  draughts, scrolls, throwables, torch oils, seeds and three charged artifacts. Each asks something of where you stand: in water,
+  against a wall, in the dark, behind a shield, beside a crowd, or facing a foe that is winding up. They take the place of other
+  finds, so there is no more loot than before.
+- Merchants keep pieces of their own that nobody else has. The arcanist can draw a rune back out of a weapon or armor, and the
+  armorer can recast a plain piece in a regional pattern.
+- Seven recipes for the alchemy pot.
+- The journal has an Items page: every item, where to look for it and, once you have held one, what it does.
+
 ### Changed
 - The Vanguard's Aegis Sigil grows with every level and knits back by a share of itself. While it holds, your blows land 25%
   harder.
@@ -12,6 +22,9 @@ Newest first. See docs/RELEASE.md for how versions are cut.
   you picked. They were squeezed into narrow columns.
 
 ### Fixed
+- In co-op, coloured torch oils never ran out (Lumen) or did nothing at all, and Vigil Candles burned for ever. They now work and
+  end as they do alone.
+- Quick throw no longer picks something that would set you alight.
 - The backup kept beside a saved run could be a copy of the save itself: leaving the page saves twice, and the second pushed
   the first into the backup's place. It now stays a turn behind.
 - A Chain Warden could hook you through the gate of a locked vault, and without its key you could not get out. Your own

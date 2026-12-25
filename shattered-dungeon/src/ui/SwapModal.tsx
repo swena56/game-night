@@ -4,6 +4,7 @@
  * and one tap picks the item to leave, a second confirms. The left item goes on the floor (never destroyed), the
  * exchange is one atomic command (swap_ground), and Cancel changes nothing and takes no turn.
  */
+import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { GameEngine } from '../core/engine';
 import type { Item } from '../core/types';
@@ -66,7 +67,7 @@ function carriedAction(it: Item): CarriedAction | null {
   if (it.templateId === 'cloak_of_shadows') {
     return (it.charges ?? 0) > 0 ? { label: 'Cloak', kind: 'cloak' } : null;
   }
-  if (it.templateId === 'artifact_hourglass' || it.templateId === 'artifact_horn' || it.templateId === 'artifact_bell') {
+  if (ACTIVATED_ARTIFACTS.has(it.templateId)) {
     return (it.charges ?? 0) > 0 ? { label: 'Use', kind: 'use' } : null;
   }
   if (it.category === 'potion') return { label: 'Drink', kind: 'use' };

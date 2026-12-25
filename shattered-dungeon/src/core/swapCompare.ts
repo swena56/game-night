@@ -5,6 +5,7 @@
  */
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { evaluateItem, usefulnessScore, VERDICT_META, type EvalContext, type Verdict } from './itemEval';
+import { INNATES } from './expansionItems';
 import { AFFIX_BY_ID, hasRarity, itemRarity, rarityRank } from './itemRarity';
 import { packCapacity, salvageRefusal, salvageValue, slotsUsed, unitSalePrice, spareScore, stackTarget, takesSlot } from './inventoryRules';
 import type { DungeonFloor, Hero, Item } from './types';
@@ -65,6 +66,8 @@ export function swapDeltas(found: Item, carried: Item, known: (it: Item) => bool
     const d = rarityRank(itemRarity(found)) - rarityRank(itemRarity(carried));
     if (d) out.push({ label: 'tier', diff: d, better: d > 0 });
   }
+  const own = INNATES.get(found.templateId);
+  if (own && found.templateId !== carried.templateId) out.push({ label: own.name, diff: 1, better: true });
   if (kf && found.affixes?.length) {
     for (const aid of found.affixes) {
       const def = AFFIX_BY_ID.get(aid);

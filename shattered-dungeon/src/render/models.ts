@@ -11,6 +11,7 @@ import { buildGroundArmorMesh, buildWeaponMesh, classifyWeaponFamily } from './w
 import { buildLegendaryGroundModel } from './legendaryModels';
 import { buildSpecialItemModel } from './specialItemModels';
 import { buildFoundItemModel } from './foundItemModels';
+import { buildExpansionItemModel } from './expansionItemModels';
 
 /** A bevelled pointed blade centred on the origin (drop-in for the old box blades). */
 function centredBlade(len: number, width: number, thick: number): THREE.BufferGeometry {
@@ -1698,7 +1699,7 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     group.add(gem, ring);
     return group;
   }
-  const legendaryModel = buildFoundItemModel(item.templateId, mat) ?? buildSpecialItemModel(item.templateId, mat) ?? (isArtifact ? buildLegendaryGroundModel(item.templateId, mat) : null);
+  const legendaryModel = buildExpansionItemModel(item.templateId, mat) ?? buildFoundItemModel(item.templateId, mat) ?? buildSpecialItemModel(item.templateId, mat) ?? (isArtifact ? buildLegendaryGroundModel(item.templateId, mat) : null);
   if (legendaryModel) {
     group.add(legendaryModel);
   } else if (item.category === 'potion') {

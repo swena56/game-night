@@ -115,7 +115,8 @@ export function fireGear(ctx: GearCtx, hero: Hero, on: GearEvent, h: GearHappeni
 }
 
 function ready(ctx: GearCtx, hero: Hero, d: AffixDef, t: TriggerMod, g: GearState, h: GearHappening): boolean {
-  if ((g.rest[d.id] ?? 0) > 0) return false;
+  // the rest a charge set must not keep that charge from being spent
+  if (!t.spends && (g.rest[d.id] ?? 0) > 0) return false;
   if (t.perFloor && (g.used[d.id] ?? 0) >= t.perFloor) return false;
   if (!condHolds(t.when, hero, { ...h, floor: ctx.floor })) return false;
   if (t.oil && torchFuel(hero) < t.oil) return false;

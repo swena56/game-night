@@ -1,3 +1,4 @@
+import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import { DIFFICULTY_TEXT } from '../core/difficulty';
 import type { StationOffer } from '../core/section4Features';
 import { DUST_REROLL_COST,salvageMaterialYield,SCRAP_REINFORCE_COST } from '../core/crafting';
@@ -7,7 +8,7 @@ import { BOSS_PRACTICE,bossPractice,ONE_EMBER,practiceBossName,practiceUnlocked,
 import type { SeedBookmark } from '../save/storage';
 import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
 import { CHAMBER_DEFS,type ChamberKind } from '../core/secretChambers';
-import { CODEX_BOSSES } from '../core/codexDiscoveries';
+import { CODEX_BOSSES, runDiscoveries } from '../core/codexDiscoveries';
 import { RENDER_DELAY,renderOilFor } from '../core/hunger';
 import { normalizeSeed } from './copySeed';
 import { buyUnlock,canBuy,HEARTH_UNLOCKS,OMEN_EMBER_SHARE,UNLOCK_BY_ID,type HearthSave } from '../core/hearth';
@@ -26,7 +27,7 @@ import { HearthHonours } from './HearthHonours';
 import { canSocketRune,RUNE_TEMPLATES } from '../core/runes';
 import { ArchivePanel } from './ArchivePanel';
 import { ConclusionLab } from './ConclusionLab';
-import { EndingsPanel,FieldcraftPanel } from './journalPanels';
+import { CompendiumPanel, EndingsPanel, FieldcraftPanel } from './journalPanels';
 import { ORIGIN_BY_ID,ORIGINS,originsOpen,type OriginId } from '../core/origins';
 import type { RunRecord } from '../core/runRecord';
 import { foeKnowledge,loadProfile } from '../save/profile';
@@ -455,7 +456,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const handlePrimaryAction = (item: Item, equipped: boolean) => {
     const meta = getPrimaryActionMeta(item, equipped);
     if (item.maxCharges && item.templateId !== 'spirit_bow' &&
-        (meta.kind === 'zap' || meta.kind === 'cloak' || ['artifact_hourglass', 'artifact_horn', 'artifact_bell'].includes(item.templateId)) &&
+        (meta.kind === 'zap' || meta.kind === 'cloak' || ACTIVATED_ARTIFACTS.has(item.templateId)) &&
         (item.charges ?? 0) <= 0) return;
     if (meta.kind === 'none') return;
     if (meta.kind === 'unequip') {
@@ -562,7 +563,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
     selected &&
       selected.maxCharges &&
       selected.templateId !== 'spirit_bow' &&
-      (primaryMeta?.kind === 'zap' || primaryMeta?.kind === 'cloak' || selected.templateId === 'artifact_hourglass' || selected.templateId === 'artifact_horn' || selected.templateId === 'artifact_bell') &&
+      (primaryMeta?.kind === 'zap' || primaryMeta?.kind === 'cloak' || ACTIVATED_ARTIFACTS.has(selected.templateId)) &&
       (selected.charges ?? 0) <= 0
   );
   const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
@@ -2103,7 +2104,7 @@ export const JournalModal: React.FC<{
   achievements: string[];
   onClose: () => void;
 }> = ({ engine, history, achievements, onClose, onReplaySeed, openInscriptions = false, openTab }) => {
-  const [tab, setTab] = useState<'bestiary' | 'endings' | 'fieldcraft' | 'relics' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>(openTab ?? 'bestiary');
+  const [tab, setTab] = useState<'bestiary' | 'items' | 'endings' | 'fieldcraft' | 'relics' | 'identified' | 'lore' | 'daily' | 'achievements' | 'history' | 'stats'>(openTab ?? 'bestiary');
   const [profile] = useState(loadProfile);
   const [showInscriptions, setShowInscriptions] = useState(openInscriptions);
   const [bestiaryQuery, setBestiaryQuery] = useState('');
@@ -2123,8 +2124,10 @@ export const JournalModal: React.FC<{
   const expeditionDone = hasCompletedFullExpedition();
   const expeditionJournal = loadExpeditionJournal();
   const found = journal.filter((id) => JOURNAL_ENTRIES.some((e) => e.id === id)).length + collectedLore.length;
+  const heldItems = [...new Set([...codex.items, ...codex.legendaries, ...engine.state.identifiedTemplates, ...runDiscoveries(engine.state).items])];
   const sections: { id: typeof tab; label: string; count?: string | number; icon?: React.ReactNode }[] = [
     { id: 'bestiary', label: 'Codex', count: `${seenFoes + inscriptions.length}/${foeCount + INSCRIPTIONS.length}` },
+    { id: 'items', label: 'Items', count: `${heldItems.filter((id) => ITEM_TEMPLATES[id]).length}/${Object.keys(ITEM_TEMPLATES).length}` },
     { id: 'relics', label: 'Relics', count: `${codex.legendaries.length}/${LEGENDARIES.length}` },
     { id: 'lore', label: 'World', count: `${found}`, icon: <UiIcon name="journal" size={14} /> },
     { id: 'fieldcraft', label: 'Fieldcraft' },
@@ -2197,6 +2200,7 @@ export const JournalModal: React.FC<{
           </div>
         )}
 
+        {tab === 'items' && <CompendiumPanel found={heldItems} />}
         {tab === 'relics' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="codex-relics">
             <div className="spd-hint-line">Every legendary you have carried, every hidden chamber you have read in a wall, and how the guardians have fared against you.</div>

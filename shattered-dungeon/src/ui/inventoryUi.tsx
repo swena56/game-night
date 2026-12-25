@@ -5,6 +5,7 @@ import type { GameEngine } from '../core/engine';
  * that keeps filters, sort, selection and scroll position while the bag is closed and reopened.
  */
 import React from 'react';
+import { INNATES } from '../core/expansionItems';
 import { AFFIX_BY_ID, hasRarity, itemRarity, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import { VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
 import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, HOLD_KINDS, type AutoPickupConfig, type AutoSalvageRules } from '../core/inventoryRules';
@@ -152,18 +153,34 @@ const STATE_META: Record<AffixState, { label: string; cls: string; title: string
 export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floor?: DungeonFloor }> = ({ item, known, hero, floor }) => {
   const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter((a): a is AffixDef => Boolean(a));
   const runeDef = item.socketedRune ? RUNE_DEFS[item.socketedRune] : null;
-  if (!affixes.length && !runeDef) return null;
+  // the pattern's own property: plain to see, identified or not
+  const own = INNATES.get(item.templateId);
+  if (!affixes.length && !runeDef && !own) return null;
+  const ownState = own && hero ? STATE_META[affixState(own, hero, floor)] : null;
+  const ownLine = own && (
+    <li className="spd-affix spd-affix-notable" style={{ color: THEME_META[own.theme].color }}>
+      <span aria-hidden="true">{own.icon}</span> <b>{own.name}</b>
+      {ownState && <span className={`spd-affix-state spd-affix-${ownState.cls}`} title={ownState.title}>{ownState.label}</span>}
+      <span className="spd-affix-text">{own.text}</span>
+      {own.drawback && <span className="spd-affix-cost">Price: {own.drawback}</span>}
+    </li>
+  );
   if (!known) {
+    if (!affixes.length) return own ? <ul className="spd-affix-list">{ownLine}</ul> : null;
     return (
+      <>
+      {own && <ul className="spd-affix-list">{ownLine}</ul>}
       <div className="spd-affix-list spd-affix-hidden">
         <span aria-hidden="true">?</span> {affixes.length} hidden propert{affixes.length === 1 ? 'y' : 'ies'}: identify it to read {affixes.length === 1 ? 'it' : 'them'}.
       </div>
+      </>
     );
   }
   const worn = hero ? [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].filter((i): i is Item => Boolean(i) && i!.id !== item.id && i!.category !== item.category) : [];
   const shared = itemThemes(item).filter((t) => worn.some((i) => itemThemes(i).includes(t)));
   return (
     <ul className="spd-affix-list">
+      {ownLine}
       {runeDef && (
         <li className="spd-affix spd-affix-notable" style={{ color: runeDef.color }}>
           <span aria-hidden="true">🔮</span> <b>{runeDef.name}</b>:{' '}
@@ -195,6 +212,7 @@ export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floo
 export function propertyWords(item: Item): string {
   return (item.affixes ?? [])
     .map((a) => AFFIX_BY_ID.get(a))
+    .concat(INNATES.get(item.templateId))
     .map((d) => (d ? `${d.name} ${THEME_META[d.theme].name} ${d.text}` : ''))
     .concat(item.enchant ?? '', item.glyph ?? '')
     .join(' ');
