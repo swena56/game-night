@@ -4,9 +4,10 @@ import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { getArmorTrait } from './content';
-import { FIREPROOF } from './senses';
+import { FIREPROOF, GASPROOF } from './senses';
+import { cleanseSeeps, freezeSeeps } from './seeps';
 import { LOUDNESS, makeNoise } from './noise';
-import { combustGas, flashDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS } from './elements';
+import { combustGas, flashDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS, tickIce } from './elements';
 
 export interface EnvDamageCallback {
   damageHero: (amount: number, source: string) => void;
@@ -29,6 +30,7 @@ export function tickEnvironment(
   cb: EnvDamageCallback
 ): { x: number; y: number }[] {
   const { width, height, tiles } = floor;
+  tickIce(floor, events);
   const newFires: number[] = [];
   const newSteam: number[] = [];
   const nextToxic = new Float32Array(tiles.length);
@@ -219,10 +221,7 @@ export function tickEnvironment(
     }
     if (
       cell.toxicGas > 0.8 &&
-      enemy.kind !== 'ironclad_colossus' &&
-      enemy.kind !== 'spark_automaton' &&
-      enemy.kind !== 'golem' &&
-      enemy.kind !== 'arcane_ward'
+      !GASPROOF.has(enemy.kind)
     ) {
       const dmg = Math.max(1, Math.round(1 + floor.depth * 0.5));
       cb.damageEnemy(enemy, dmg, 'toxic gas');
@@ -350,10 +349,12 @@ export function frostBurst(
     }
   }
   freezeWater(floor, cx, cy, radius, [hero, ...otherHeroes], events);
+  freezeSeeps(floor, cx, cy, radius, events);
   events.emit({ type: 'explosion', x: cx, y: cy, radius, color: '#38bdf8' });
 }
 
 export function purifyArea(floor: DungeonFloor, cx: number, cy: number, radius: number): void {
+  cleanseSeeps(floor, cx, cy, radius);
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
       const cell = getTile(floor, cx + dx, cy + dy);

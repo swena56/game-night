@@ -19,9 +19,12 @@ export interface TerrainMemorySnapshot {
 }
 
 /** Bit flags for the renderable surface at a terrain type. */
+/** What the ground pass draws for a tile: under its ice a pool is still a pool, with the slab laid over it as a prop. */
+export const drawnType = (type: TileType): TileType => (type === TileType.Ice ? TileType.Water : type);
+
 export function terrainSurface(type: number): number {
   if (type === TileType.Wall || type === TileType.DoorSecret) return 1;
-  if (type === TileType.Water) return 2;
+  if (type === TileType.Water || type === TileType.Ice) return 2; // ice is a slab over the same pool
   if (type === TileType.Lava) return 4;
   if (type === TileType.Void || type === TileType.Chasm || type < 0) return 0;
   return 8;

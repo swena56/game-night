@@ -122,7 +122,7 @@ import { bossDamage, measured } from './bossScripts';
 import { mendTick } from './wounds';
 import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
 import { relitInBattle } from './encounter';
-import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
+import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, sweepHollows, type HollowCtx } from './hollow';
@@ -4941,7 +4941,7 @@ export class CoopEngine {
   }
 
   /** Kick (#2589 item 6): the solo shove, for the party. Heavy foes and bosses don't budge. */
-  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number): void {
+  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number, slid = 0): void {
     const floor = this.getFloor();
     enemy.aiState = 'hunting';
     enemy.targetX = hero.x;
@@ -4996,7 +4996,10 @@ export class CoopEngine {
     } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
       this.addLog(`${hero.playerName} shoves ${enemy.name} onto a trap!`, 'positive');
       triggerTrap(floor, tx, ty, { isHero: false, enemy }, hero, this.rng, this.events, this.makeEnvCb(hero));
-    } else {
+    } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
+      if (slid === 0) this.addLog(`❄️ ${hero.playerName} sends ${enemy.name} skidding across the ice.`, 'combat');
+      this.kickEnemy(hero, enemy, dx, dy, slid + 1);
+    } else if (slid === 0) {
       this.addLog(`${hero.playerName} knocks ${enemy.name} back.`, 'combat');
     }
   }

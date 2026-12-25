@@ -3,7 +3,7 @@ import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 import { hasEdge, weaponFamily } from './loot';
 import { CRIT_MULT, gearStat, type GearMoment } from './gearMods';
-import { shatterImpact } from './elements';
+import { footing, shatterImpact } from './elements';
 import { adjacentHostiles, artifactArmor, artifactDamageMult, artifactSpeedMult, governorWard, stormglassJolts } from './legendaries';
 import { hasRelic, relicAccuracyMult, relicArmor, relicDamageMult, relicDodgeMult, relicSpeedMult, relicTakenMult } from './relics';
 import { isSolid } from './fov';
@@ -217,7 +217,7 @@ export function computeHitChance(
   }
   if (isGuttering(hero)) acc *= GUTTER_ACC;
   acc *= accuracyMultFor(hero, effectiveStance(hero) === 'bright') * gearStat(hero, 'accuracy', { floor });
-  const def = Math.max(0.01, enemy.defenseSkill);
+  const def = Math.max(0.01, enemy.defenseSkill * footing(floor, enemy.x, enemy.y));
   const prob = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
   return { percent: Math.max(5, Math.min(99, Math.round(prob * 100))), surprise: false };
 }
@@ -276,7 +276,7 @@ export function resolveHeroAttack(
   const moment: GearMoment = { floor: opts.floor, foe: enemy, surprise: opts.surprise, classic };
   acc *= gearStat(hero, 'accuracy', moment);
   const ailments = enemy.statuses.length;
-  let def = enemy.defenseSkill;
+  let def = enemy.defenseSkill * footing(opts.floor, enemy.x, enemy.y);
   if (opts.floor && inSteam(opts.floor, enemy.x, enemy.y)) def *= 1.25;
   let roll = opts.surprise ? 'hit' : rollHit(rng, acc, def);
   if (roll === 'graze' && opts.noGraze) roll = 'miss'; // PvP duels keep their own tuning
@@ -564,7 +564,7 @@ export function resolveEnemyAttack(
   if (hero.equipment.ring?.templateId === 'ring_evasion') {
     def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
   }
-  def *= relicDodgeMult(hero, effectiveStance(hero)); // round 2: Moth Wing
+  def *= relicDodgeMult(hero, effectiveStance(hero)) * footing(opts.floor, hero.x, hero.y); // round 2: Moth Wing
   const moment: GearMoment = {
     floor: opts.floor,
     foe: enemy,
@@ -795,7 +795,7 @@ export function estimateThreat(floor: DungeonFloor, hero: Hero, enemy: Enemy): T
   const heroDmg = Math.max(0.5, heroHit * Math.max(0.5, (minD + maxD) / 2 - enemyDr / 2));
 
   const acc = Math.max(0.01, enemy.attackSkill);
-  const def = Math.max(0.01, hero.defenseSkill);
+  const def = Math.max(0.01, hero.defenseSkill * footing(floor, hero.x, hero.y));
   const enemyHit = acc >= def ? 1 - def / (2 * acc) : acc / (2 * def);
   let armorAvg = 0;
   if (hero.equipment.armor) {

@@ -4,6 +4,7 @@
  * serialise, so co-op clients see it through the normal state sync; the light itself (which tiles are lit) is
  * derived from `sconce.lit`, never from the renderer's lights.
  */
+import { describeSeep } from '../seeps';
 import { describeDiscovery } from './discovery';
 import { createScaledMimic } from '../content';
 import { ENCOUNTER_DEFS } from '../encounters';
@@ -394,7 +395,7 @@ export function afterHeroStep(ctx: DelveCtx): void {
     if (def && floor.enemies.some((e) => e.encounterId === enc.id && e.hp > 0)) ctx.log(`${def.icon} ${def.clue}`, 'danger');
   }
   // Handcrafted rooms: read the room's line the first time it comes into view
-  for (const v of floor.vignettes ?? []) {
+  for (const v of [...(floor.vignettes ?? []), ...(floor.situation ? [floor.situation] : [])]) {
     if (v.clued) continue;
     const room = floor.rooms[v.roomId];
     if (!room) continue;
@@ -545,6 +546,8 @@ export function afterChestOpened(ctx: DelveCtx, chest: Chest, opener: Hero, open
 
 /** Inspect text for phase 4 things on a tile (null when there is nothing). */
 export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { title: string; detail: string } | null {
+  const seep = describeSeep(floor, x, y);
+  if (seep) return seep;
   const known = describeDiscovery(floor, x, y);
   if (known) return known;
   const s = sconceAt(floor, x, y);
