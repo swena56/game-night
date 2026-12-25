@@ -33,6 +33,8 @@ import { activateShrine as activateShrineShared } from './actions/shrines';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
 import { tickColouredOils } from './oils';
+import { burstPouch, EXOTIC_BOLTS, exoticBolt, exoticGathers, exoticLanding, hatchetHit, isUnliving, shatterExotic, tickArtifactBreath, tickPuddles } from './actions/expansion';
+import { EXOTIC_RECHARGE } from './expansionItems';
 import { tickWind } from './wind';
 import { bounceBeam, burstPuffShroom, lightFlora } from './flora';
 import { igniteSconcesAlong } from './sconceFire';
@@ -2993,7 +2995,7 @@ export class GameEngine {
       } else if (single.templateId === 'potion_purification') {
         purifyArea(floor, landX, landY, 2);
         this.addLog('Purifying vapors cleanse the surrounding air.', 'positive');
-      } else {
+      } else if (!shatterExotic(floor, single.templateId, landX, landY, this.events, (t, tone) => this.addLog(t, tone))) {
         this.addLog(`The ${single.name} shatters harmlessly on the stone floor.`, 'info');
       }
       this.finishHeroAction(1);
@@ -3048,6 +3050,22 @@ export class GameEngine {
       return true;
     }
 
+    // Echoes of the Depths: pouches and pots that burst
+    const caught = burstPouch(floor, single, landX, landY, this.events, (t, tone) => this.addLog(t, tone), (e, n) => {
+      hero.damageDealt += n;
+      this.applyDamageToEnemy(e, n, single.name, false);
+    });
+    if (caught) {
+      for (const e of caught) {
+        e.aiState = 'hunting';
+        e.alerted = true;
+        e.targetX = hero.x;
+        e.targetY = hero.y;
+      }
+      this.finishHeroAction(1);
+      return true;
+    }
+
     // Thrown weapon hits enemy!
     if (hitEnemy) {
       const surprise = hitEnemy.aiState === 'sleeping' || !hitEnemy.alerted || hasStatus(hero.statuses, 'invisibility');
@@ -3077,6 +3095,8 @@ export class GameEngine {
           applyStatus(hitEnemy.statuses, 'bleeding', 4, 2, 'caltrops');
           applyStatus(hitEnemy.statuses, 'crippled', 3, 1, 'caltrops');
           this.addLog(`🩸 Your Iron Caltrops slice ${hitEnemy.name} (Bleeding & Crippled)!`, 'combat');
+        } else if (hatchetHit(single, hitEnemy)) {
+          this.addLog(`🪓 Your ${single.name} bites into ${hitEnemy.name} for ${outcome.damage} and splits its armor!`, 'combat');
         } else {
           this.addLog(
             `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
@@ -4260,6 +4280,8 @@ export class GameEngine {
                     ? '#2dd4bf'
                     : effectKind === 'wand_disintegration'
                       ? '#e879f9'
+                      : EXOTIC_BOLTS[effectKind]
+                      ? EXOTIC_BOLTS[effectKind].color
                       : isTome
                         ? '#fde047'
                         : isBow
@@ -4281,6 +4303,8 @@ export class GameEngine {
                   ? ('poison' as const)
                   : effectKind === 'wand_disintegration'
                     ? ('disintegration' as const)
+                    : EXOTIC_BOLTS[effectKind]
+                      ? EXOTIC_BOLTS[effectKind].style
                     : effectKind === 'wand_magic_missile' || effectKind === 'wand_warding'
                       ? ('arcane' as const)
                       : isTome
@@ -4295,6 +4319,7 @@ export class GameEngine {
 
     const activeSynergies = getActiveSynergiesForHero(hero);
 
+    exoticLanding(floor, effectKind, landX, landY, this.events, (t, tone) => this.addLog(t, tone));
     if (effectKind === 'wand_fireblast') {
       igniteArea(floor, landX, landY, 1);
     } else if (effectKind === 'wand_frost') {
@@ -4490,6 +4515,7 @@ export class GameEngine {
             dmg = Math.max(1, Math.round(dmg * 0.45));
             applyStatus(targetEnemy.statuses, 'crippled', 3, 1, 'regrowth');
           }
+          dmg = exoticBolt(effectKind, targetEnemy, dmg, (t, tone) => this.addLog(t, tone));
           if (hero.subclass === 'warlock') {
             applyStatus(targetEnemy.statuses, 'weakness', 8, 1, 'soul mark');
           }
@@ -4614,7 +4640,7 @@ export class GameEngine {
   public getQuickThrowOption(): { item: Item; enemy: Enemy; hitChance: number } | null {
     const floor = this.getFloor();
     const hero = this.state.hero;
-    const priority = ['caltrops', 'throwing_bola', 'fishing_spear', 'throwing_knife', 'throwing_stone', 'smoke_bomb'];
+    const priority = ['caltrops', 'throwing_bola', 'chain_net', 'throwing_hatchet', 'fishing_spear', 'throwing_knife', 'throwing_stone', 'grave_salt_pouch', 'flash_powder', 'firepot', 'smoke_bomb'];
     const thrownItems = hero.inventory.filter((i) => i.category === 'thrown');
     if (thrownItems.length === 0) return null;
     thrownItems.sort((a, b) => {
@@ -4622,7 +4648,6 @@ export class GameEngine {
       const ib = priority.indexOf(b.templateId);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
-    const item = thrownItems[0];
     const visibleEnemies = floor.enemies
       .filter((e) => {
         if (e.hp <= 0 || e.isAlly) return false;
@@ -4634,6 +4659,10 @@ export class GameEngine {
       .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
     if (visibleEnemies.length === 0) return null;
     const enemy = visibleEnemies[0];
+    // one tap never sets the thrower alight, and salt is kept for what it works on
+    const near = chebyshev(hero.x, hero.y, enemy.x, enemy.y) <= 1;
+    const item = thrownItems.find((i) => !(i.templateId === 'firepot' && near) && !(i.templateId === 'grave_salt_pouch' && !isUnliving(enemy) && !(enemy.shield ?? 0)));
+    if (!item) return null;
     const hitInfo = computeHitChance(floor, hero, enemy, item);
     return { item, enemy, hitChance: hitInfo.percent };
   }
@@ -6164,6 +6193,7 @@ export class GameEngine {
     if (this.state.chronicle) tickChronicle(this.state.chronicle, hero, floor);
     tickLegacy({ floor, events: this.events, log: (t, tone) => this.addLog(t, tone) }, hero);
     tickGear(this.gearCtx(), hero);
+    tickArtifactBreath(hero);
     // Hunger (core/hunger.ts): the only need that costs health, and it never kills
     const hungerWarn = tickHunger(hero);
     if (hungerWarn) {
@@ -6269,12 +6299,13 @@ export class GameEngine {
     for (const rItem of rechargeable) {
       settleArcaneSurge(hero, rItem);
       if (rItem.category === 'wand' && !attuned.includes(rItem)) continue; // attunement.ts
+      if (!exoticGathers(hero, rItem)) continue;
       const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
         (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25) * artifactWandRechargeMult(hero, rItem) *
         (benefitsFromArcaneSurge(rItem) ? relicWandRechargeMult(hero) : 1);
       if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
         rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
-        const rate = artifactRechargeTurns(rItem.templateId) ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
+        const rate = artifactRechargeTurns(rItem.templateId) ?? EXOTIC_RECHARGE[rItem.templateId] ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
         if (rItem.chargeAccum >= rate) {
           rItem.chargeAccum = 0;
           rItem.charges = (rItem.charges ?? 0) + 1;
@@ -6296,6 +6327,7 @@ export class GameEngine {
     // Environment tick (fire spread, gas diffusion, tile hazards)
     tickEnvironment(floor, hero, this.rng, this.events, this.makeEnvCallbacks());
     tickFlares(floor);
+    tickPuddles(floor);
 
     // Chain-detonate any intact barrels sitting on burning tiles (#2563)
     igniteBurningBarrels(this.barrelCtx());

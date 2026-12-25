@@ -62,6 +62,7 @@ export const ALL_WANDS = [
   'wand_warding',
   'wand_disintegration',
 ] as const;
+import { placeRegionalFinds } from './expansionLoot';
 import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
@@ -453,6 +454,8 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     return thin.next() < keep;
   });
   if (roads) thinChests(floor, new SeededRNG(hashSeed(`${floorSeed}|thin-chests`)));
+  // Echoes of the Depths: some finds are the region's own, in place of the usual ones
+  if (roads) placeRegionalFinds(floor, floorSeed);
   // two finds on one floor are seldom the same thing twice
   const seen = new Set<string>();
   if (!roads) floor.classicGear = true;

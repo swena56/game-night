@@ -21,6 +21,9 @@ import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround 
 import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot } from './itemRarity';
 import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
+import { burstPouch, EXOTIC_BOLTS, exoticBolt, exoticGathers, exoticLanding, hatchetHit, shatterExotic, tickArtifactBreath, tickPuddles } from './actions/expansion';
+import { EXOTIC_RECHARGE } from './expansionItems';
+import { tickColouredOils } from './oils';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
@@ -31,7 +34,7 @@ import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, tickFlares, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -3453,12 +3456,28 @@ export class CoopEngine {
           if (item.templateId === 'potion_liquid_flame') igniteArea(floor, lx, ly, 1);
           else if (item.templateId === 'potion_toxic_gas') releaseGas(floor, lx, ly, 1, 8);
           else if (item.templateId === 'potion_frost') frostBurst(floor, lx, ly, 1, hero, this.events, this.frostTargets(hero));
+          else shatterExotic(floor, item.templateId, lx, ly, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+          return 1;
+        }
+        const caught = burstPouch(floor, item, lx, ly, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone), (e, n) => {
+          hero.damageDealt += n;
+          this.damageEnemy(e, n, hero, false);
+        });
+        if (caught) {
+          for (const e of caught) {
+            e.aiState = 'hunting';
+            e.alerted = true;
+            e.targetX = hero.x;
+            e.targetY = hero.y;
+          }
           return 1;
         }
         if (hitEnemy) {
           const out = resolveHeroAttack(hero, hitEnemy, this.rng, { surprise: !hitEnemy.alerted, thrownItem: item, noGraze: Boolean(this.state.match), floor });
-          if (out.hit) this.strikeTarget(hero, hitEnemy, this.state.match ? out.damage : measured(floor, hitEnemy, hero, item, out.damage, (t, tone) => this.addLog(t, tone)), false);
-          else if (this.proxies.has(hitEnemy)) this.addLog(`${hero.playerName}'s ${item.name} misses ${hitEnemy.name}.`, 'info');
+          if (out.hit) {
+            this.strikeTarget(hero, hitEnemy, this.state.match ? out.damage : measured(floor, hitEnemy, hero, item, out.damage, (t, tone) => this.addLog(t, tone)), false);
+            if (hatchetHit(item, hitEnemy)) this.addLog(`🪓 ${hero.playerName}'s ${item.name} splits ${hitEnemy.name}'s armor!`, 'combat');
+          } else if (this.proxies.has(hitEnemy)) this.addLog(`${hero.playerName}'s ${item.name} misses ${hitEnemy.name}.`, 'info');
         }
         return 1;
       }
@@ -3608,6 +3627,8 @@ export class CoopEngine {
                     ? 'blast'
                     : effectKind === 'wand_regrowth'
                       ? 'poison'
+                      : EXOTIC_BOLTS[effectKind]
+                      ? EXOTIC_BOLTS[effectKind].style
                       : effectKind === 'wand_disintegration'
                         ? 'disintegration'
                         : effectKind === 'wand_magic_missile' || effectKind === 'wand_warding'
@@ -3621,6 +3642,7 @@ export class CoopEngine {
         if (!this.state.match) makeNoise(floor, hero.x, hero.y, zapLoudness(effectKind) + gearStat(hero, 'noise'), this.events);
         this.events.emit({ type: 'zap_fx', wandKind: effectKind, fromX: hero.x, fromY: hero.y, toX: lx, toY: ly, color: item.color });
 
+        exoticLanding(floor, effectKind, lx, ly, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
         if (effectKind === 'wand_fireblast') {
           igniteArea(floor, lx, ly, 1);
         } else if (effectKind === 'wand_frost') {
@@ -3753,6 +3775,7 @@ export class CoopEngine {
               dmg = Math.max(1, Math.round(dmg * 0.45));
               applyStatus(tEnemy.statuses, 'crippled', 3, 1, 'regrowth');
             }
+            dmg = exoticBolt(effectKind, tEnemy, dmg, (t, tone) => this.addLog(t, tone));
             if (hero.subclass === 'warlock') applyStatus(tEnemy.statuses, 'weakness', 8, 1, 'soul mark');
           }
           if (effectKind === 'wand_lightning') {
@@ -5966,6 +5989,9 @@ export class CoopEngine {
           if (this.state.chronicle && h === this.getAliveHeroes().find((o) => !o.isBot)) tickChronicle(this.state.chronicle, h, floor);
         }
         tickGear(this.gearCtx(h), h);
+        tickArtifactBreath(h);
+        // the coloured oils ran in solo only: here Lumen never burned down, and the others did nothing
+        tickColouredOils(h, floor, (text, tone) => this.addLog(`${h.playerName}: ${text}`, tone ?? 'info'));
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills
         const hungerWarn = tickHunger(h);
         if (hungerWarn) {
@@ -6011,12 +6037,13 @@ export class CoopEngine {
       for (const rItem of rechargeable) {
         settleArcaneSurge(h, rItem);
         if (attuned && rItem.category === 'wand' && !attuned.includes(rItem)) continue; // attunement.ts
+        if (!exoticGathers(h, rItem)) continue;
         const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
           (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25) * artifactWandRechargeMult(h, rItem) *
           (benefitsFromArcaneSurge(rItem) ? relicWandRechargeMult(h) : 1);
         if ((rItem.charges ?? 0) < (rItem.maxCharges ?? 0)) {
           rItem.chargeAccum = (rItem.chargeAccum ?? 0) + rechargeSpeed;
-          const rate = artifactRechargeTurns(rItem.templateId) ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
+          const rate = artifactRechargeTurns(rItem.templateId) ?? EXOTIC_RECHARGE[rItem.templateId] ?? (rItem.templateId === 'mages_staff' ? 8 : rItem.templateId === 'cloak_of_shadows' ? 9 : 12);
           if (rItem.chargeAccum >= rate) {
             rItem.chargeAccum = 0;
             rItem.charges = (rItem.charges ?? 0) + 1;
@@ -6043,6 +6070,9 @@ export class CoopEngine {
       tickDisturbances(works);
       tickWorks(works, (x, y) => isLit(floor, x, y));
     }
+    // flares and candles burned for ever here
+    tickFlares(floor);
+    tickPuddles(floor);
     const lead = alive[0];
     if (lead) {
       const flashed = tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));

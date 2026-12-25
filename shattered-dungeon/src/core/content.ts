@@ -133,6 +133,7 @@ export function getRegionForDepth(depth: number): RegionId {
 import type { SeededRNG } from './rng';
 import { LEGENDARY_ITEM_TEMPLATES } from './legendaryData';
 import { FOUND_ITEM_TEMPLATES } from './regionalItems';
+import { EXPANSION_ITEM_TEMPLATES } from './expansionItems';
 
 export interface ItemTemplate {
   templateId: string;
@@ -152,6 +153,8 @@ export interface ItemTemplate {
   color: string;
   description: string;
   alwaysIdentified?: boolean;
+  /** Found only where expansionLoot.ts puts it: never drawn from pools that filter the whole catalog. */
+  exotic?: true;
 }
 
 export const POTION_COLORS: readonly { color: string; label: string }[] = [
@@ -164,6 +167,18 @@ export const POTION_COLORS: readonly { color: string; label: string }[] = [
   { color: '#8ecae6', label: 'Azure' },
   { color: '#d9d9d9', label: 'Silver' },
   { color: '#b56576', label: 'Magenta' },
+];
+/** For the later potions and scrolls (exotic), so in a run of unknowns none shares a look with an older one. */
+const EXOTIC_COLORS: typeof POTION_COLORS = [
+  { color: '#6b705c', label: 'Smoky' },
+  { color: '#f7ede2', label: 'Pearl' },
+  { color: '#8d5b4c', label: 'Russet' },
+  { color: '#3d405b', label: 'Slate' },
+];
+const EXOTIC_RUNES: readonly { rune: string; label: string }[] = [
+  { rune: 'ALGIZ', label: 'Algiz' },
+  { rune: 'EIWAZ', label: 'Eiwaz' },
+  { rune: 'BERKANAN', label: 'Berkanan' },
 ];
 
 export const SCROLL_RUNES: readonly { rune: string; label: string }[] = [
@@ -1529,6 +1544,8 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Gleaming dungeon coinage accepted by subterranean merchants.',
     alwaysIdentified: true,
   },
+  // Echoes of the Depths (expansionItems.ts). Last, so the aliases of older potions and scrolls stay as they were
+  ...EXPANSION_ITEM_TEMPLATES,
 };
 
 export interface EnemyTemplate {
@@ -2524,6 +2541,14 @@ export interface AlchemyRecipe {
 }
 
 export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
+  // Echoes of the Depths
+  { id: 'make_firepot', name: "Make a Lamplighter's Firepot", ingredients: ['oil_flask', 'seed_firebloom'], resultTemplateId: 'firepot', resultQty: 1, description: 'An Emberbud for a wick, pushed into a flask of oil.' },
+  { id: 'make_chain_net', name: 'Knot a Chain Net', ingredients: ['throwing_bola', 'throwing_bola'], resultTemplateId: 'chain_net', resultQty: 1, description: 'Two bolas, unpicked and knotted wide.' },
+  { id: 'grind_grave_salt', name: 'Grind Grave Salt', ingredients: ['lampblack_salt', 'throwing_stone'], resultTemplateId: 'grave_salt_pouch', resultQty: 2, description: 'Lampblack Salt under a stone, until it stings the eyes.' },
+  { id: 'brew_undertow', name: 'Bottle an Undertow', ingredients: ['potion_purification', 'seed_icecap'], resultTemplateId: 'potion_undertow', resultQty: 1, description: 'Clean air and a Frostcap, let down into a flask.' },
+  { id: 'brew_stoneblood', name: 'Brew a Draught of Stoneblood', ingredients: ['seed_earthroot', 'seed_gritwort'], resultTemplateId: 'potion_stoneblood', resultQty: 1, description: 'Stonetuber and Gritwort, boiled to a paste.' },
+  { id: 'brew_lanternwine', name: 'Steep Lanternwine', ingredients: ['wick_cordial', 'seed_lanternmoss'], resultTemplateId: 'potion_lanternwine', resultQty: 1, description: "Lanternmoss, steeped in a Wick-Keeper's Cordial." },
+  { id: 'render_gravewax', name: 'Render Gravewax Oil', ingredients: ['oil_flask', 'vigil_candle', 'vigil_candle'], resultTemplateId: 'oil_gravewax', resultQty: 1, description: 'Two Vigil Candles melted down into a flask of oil.' },
   // the campfire recipes (#2687) and the Glassroot Lamp (#2654)
   { id: 'cook_cistern_broth', name: "Cook Watchman Corin's Cistern Broth", ingredients: ['mystery_meat', 'seed_sungrass'], resultTemplateId: 'food_cistern_broth', resultQty: 2, description: 'Boil a Grey Haunch with Sunmoss until it stops moving.' },
   { id: 'cook_hardtack', name: "Bake the Cellblock Baker's Hardtack", ingredients: ['ration', 'throwing_stone'], resultTemplateId: 'food_hearth_hardtack', resultQty: 3, description: 'Pound a ration flat with a throwing stone and bake it hard.' },
@@ -3522,10 +3547,10 @@ export const ELITE_AFFIX_TELL: Record<EliteAffix, string> = {
 export function rollChampionReward(depth: number, pick: <T>(arr: readonly T[]) => T, id: string): Item {
   const tier = Math.max(2, Math.min(5, Math.ceil(depth / 5) + 1));
   const pool = Object.values(ITEM_TEMPLATES).filter(
-    (t) => (t.category === 'weapon' || t.category === 'armor') && !t.alwaysIdentified && t.tier === tier
+    (t) => (t.category === 'weapon' || t.category === 'armor') && !t.alwaysIdentified && !t.exotic && t.tier === tier
   );
   const fallback = Object.values(ITEM_TEMPLATES).filter(
-    (t) => (t.category === 'weapon' || t.category === 'armor') && !t.alwaysIdentified
+    (t) => (t.category === 'weapon' || t.category === 'armor') && !t.alwaysIdentified && !t.exotic
   );
   const tpl = pick(pool.length > 0 ? pool : fallback);
   return createItemFromTemplate(tpl.templateId, id, {
@@ -3586,10 +3611,10 @@ export function generateAliases(rng: SeededRNG): {
   scrollAliases: Record<string, { rune: string; label: string }>;
 } {
   const potionIds = Object.values(ITEM_TEMPLATES)
-    .filter((t) => t.category === 'potion')
+    .filter((t) => t.category === 'potion' && !t.exotic)
     .map((t) => t.templateId);
   const scrollIds = Object.values(ITEM_TEMPLATES)
-    .filter((t) => t.category === 'scroll')
+    .filter((t) => t.category === 'scroll' && !t.exotic)
     .map((t) => t.templateId);
 
   const colors = rng.shuffle([...POTION_COLORS]);
@@ -3603,6 +3628,15 @@ export function generateAliases(rng: SeededRNG): {
   const scrollAliases: Record<string, { rune: string; label: string }> = {};
   scrollIds.forEach((id, idx) => {
     scrollAliases[id] = runes[idx % runes.length];
+  });
+
+  // which exotic look goes with which: turned by the shuffle above, so no extra draw moves the rest of the run
+  const later = (cat: ItemCategory) => Object.values(ITEM_TEMPLATES).filter((t) => t.exotic && t.category === cat);
+  later('potion').forEach((t, i) => {
+    potionAliases[t.templateId] = EXOTIC_COLORS[(i + colors[0].label.length) % EXOTIC_COLORS.length];
+  });
+  later('scroll').forEach((t, i) => {
+    scrollAliases[t.templateId] = EXOTIC_RUNES[(i + POTION_COLORS.indexOf(colors[1])) % EXOTIC_RUNES.length];
   });
 
   return { potionAliases, scrollAliases };

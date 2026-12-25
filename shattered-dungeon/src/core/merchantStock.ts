@@ -8,6 +8,7 @@ import { ALL_RINGS, ALL_WANDS } from './dungeon';
 import { effectiveStance } from './light';
 import { askingPrice, ECONOMY, MERCHANT_DEFS, tidyPrice, type MerchantKind } from './economy';
 import { applyRarity, ARMOR_GLYPHS, RARITY_DEFS, rarityName, rollLoot, sealPact, WEAPON_ENCHANTS, type Rarity } from './itemRarity';
+import { ownArtifact, ownWares } from './expansionLoot';
 import { hashSeed, SeededRNG } from './rng';
 import { RUNE_DEFS } from './runes';
 import { TileType, type DungeonFloor, type Hero, type Item, type MerchantState, type RoomRect, type RuneId, type ShopItem } from './types';
@@ -58,7 +59,7 @@ export function tradesWith(floor: DungeonFloor, hero: Pick<Hero, 'torchFuel' | '
 export function gearPool(category: 'weapon' | 'armor', depth: number): string[] {
   const top = Math.max(2, Math.min(5, Math.ceil(depth / 5) + 1));
   return Object.values(ITEM_TEMPLATES)
-    .filter((t) => t.category === category && !t.alwaysIdentified && (t.tier === top || t.tier === top - 1) && (t.tier ?? 0) >= 2 && t.templateId !== 'mages_staff')
+    .filter((t) => t.category === category && !t.alwaysIdentified && !t.exotic && (t.tier === top || t.tier === top - 1) && (t.tier ?? 0) >= 2 && t.templateId !== 'mages_staff')
     .map((t) => t.templateId);
 }
 
@@ -128,6 +129,22 @@ function tradeGoods(kind: MerchantKind, depth: number, rng: SeededRNG): Ware[] {
   return out;
 }
 
+let listed: Partial<Record<MerchantKind, ReadonlySet<string>>> | null = null;
+/** What each merchant can have out (showpieces aside), read off the stock rules themselves by laying many tables. */
+export function wareLists(): Partial<Record<MerchantKind, ReadonlySet<string>>> {
+  if (listed) return listed;
+  listed = {};
+  for (const kind of Object.keys(MERCHANT_DEFS) as MerchantKind[]) {
+    const seen = new Set<string>();
+    for (let depth = 2; depth <= 24; depth += 2) {
+      for (const w of staples(kind, depth)) seen.add(w.tpl);
+      for (let i = 0; i < 40; i++) for (const w of tradeGoods(kind, depth, new SeededRNG(depth * 1000 + i))) seen.add(w.tpl);
+    }
+    listed[kind] = seen;
+  }
+  return listed;
+}
+
 /** The one thing worth saving for. */
 function showpiece(kind: MerchantKind, depth: number, rng: SeededRNG): Ware | null {
   if (!rng.chance(ECONOMY.showpiece.chance[kind])) return null;
@@ -169,8 +186,12 @@ function makeWare(w: Ware, id: string, floor: DungeonFloor, floorSeed: number, r
 function layTables(floor: DungeonFloor, floorSeed: number, staplesToo: boolean): void {
   const m = floor.merchant!;
   const rng = stream(floorSeed, `stock|${m.restocks}`);
-  const goods = tradeGoods(m.kind, floor.depth, rng);
+  // their own stream, so everything else on the tables is what it was; matches keep the old stock
+  const own = floor.classicGear ? null : stream(floorSeed, `echoes|${m.restocks}`);
+  const plain = tradeGoods(m.kind, floor.depth, rng);
+  const goods = own ? ownWares(plain, m.kind, floor.depth, own) : plain;
   const show = showpiece(m.kind, floor.depth, rng);
+  if (own && show?.tpl.startsWith('artifact_')) show.tpl = ownArtifact(m.kind, own) ?? show.tpl;
   // the showpiece goes down before the ordinary goods, so a small room never leaves it out
   const wares: (Ware & { staple?: boolean })[] = [
     ...(staplesToo ? staples(m.kind, floor.depth).map((w) => ({ ...w, staple: true })) : []),

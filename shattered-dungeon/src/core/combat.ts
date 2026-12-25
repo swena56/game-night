@@ -56,10 +56,14 @@ export function blowLoudness(weapon: Pick<Item, 'templateId'> | null | undefined
   return Math.max(2, base + worn);
 }
 
+/** A foe weakened to this grade hits a quarter less hard. Weaker grades (a bright torch, fear) only show it is shaken. */
+export const SAPPED = 2;
+
 /** How far a zap is heard: thunder, fire and force carry; frost, thorns and whispers don't. */
 export function zapLoudness(effect: string): number {
   if (/fireblast|lightning|blast_wave|disintegration/.test(effect)) return LOUDNESS.loudSpell;
-  if (/frost|regrowth|corruption|warding|bow/.test(effect)) return LOUDNESS.quietSpell;
+  if (effect === 'wand_hush') return 1;
+  if (/frost|regrowth|corruption|warding|bow|tides|briars/.test(effect)) return LOUDNESS.quietSpell;
   return LOUDNESS.spell;
 }
 
@@ -301,9 +305,7 @@ export function resolveHeroAttack(
   // Dagger/Dirk/Throwing Knife surprise attack bonus
   const isAssassinBlade =
     weapon &&
-    (weapon.templateId === 'dagger' ||
-      weapon.templateId === 'dirk' ||
-      weapon.templateId === 'throwing_knife');
+    (/^(dagger|dirk)(_|$)/.test(weapon.templateId) || weapon.templateId === 'throwing_knife');
   let raw = opts.surprise && isAssassinBlade
     ? rng.normalInt(Math.round((minD + maxD) * 0.65), maxD + 2)
     : rng.normalInt(minD, maxD);
@@ -661,6 +663,7 @@ export function resolveEnemyAttack(
   let drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   // armour turns only part of a guardian's blow, or late-game plate would make its plain attacks nothing
   if (enemy.isBoss && !opts.noGraze) drRoll = Math.min(drRoll, Math.floor(raw * GUARDIAN_ARMOR_LIMIT));
+  if (!opts.noGraze && (getStatus(enemy.statuses, 'weakness')?.power ?? 0) >= SAPPED) raw = Math.round(raw * 0.75);
   let dmg = Math.max(0, raw - drRoll);
 
   if (hasStatus(hero.statuses, 'vulnerable')) {

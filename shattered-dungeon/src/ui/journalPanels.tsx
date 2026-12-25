@@ -1,8 +1,11 @@
 /** Two pages of the journal: how it has ended, and what has been learnt by doing (fieldcraft). Only what was found. */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AFFIX_BY_ID } from '../core/affixData';
 import type { Chronicle, DeedId } from '../core/chronicle';
+import { compendium } from '../core/compendium';
 import { HERO_CLASS_DEFS } from '../core/content';
+import { INNATE_BY_AFFIX, INNATES } from '../core/expansionItems';
+import type { ItemCategory } from '../core/types';
 import { ENDING_IDS, ENDINGS } from '../core/endings';
 import type { Profile } from '../save/profile';
 
@@ -68,7 +71,7 @@ export const FieldcraftPanel: React.FC<{ profile: Profile; now?: Chronicle }> = 
   const hit = (...t: string[]) => !q || t.join(' ').toLowerCase().includes(q);
   const known = new Set<string>([...profile.craft, ...Object.keys(now?.deeds ?? {})]);
   const notes = (Object.entries(FIELD_NOTES) as [DeedId, { name: string; text: string }][]).filter(([id, n]) => known.has(id) && hit(n.name, n.text));
-  const gear = [...new Set([...profile.gear, ...(now?.gear ?? [])])].map((id) => AFFIX_BY_ID.get(id)).filter((a): a is NonNullable<typeof a> => Boolean(a)).filter((a) => hit(a.name, a.text));
+  const gear = [...new Set([...profile.gear, ...(now?.gear ?? [])])].map((id) => AFFIX_BY_ID.get(id) ?? INNATE_BY_AFFIX.get(id)).filter((a): a is NonNullable<typeof a> => Boolean(a)).filter((a) => hit(a.name, a.text));
   const open = MYSTERIES.filter((m) => known.has(m.asks) && !known.has(m.until) && hit(m.text));
   const any = known.size > 0 || profile.gear.length > 0 || Boolean(now?.gear.length);
   return (
@@ -82,6 +85,48 @@ export const FieldcraftPanel: React.FC<{ profile: Profile; now?: Chronicle }> = 
       {gear.length > 0 && <strong>Gear, at work</strong>}
       {gear.map((a) => <div key={a.id} className="spd-inspect-box" style={{ marginTop: 0 }}><strong>{a.name}</strong><div className="spd-hint-line">{a.text}{a.drawback ? ` ${a.drawback}` : ''}</div></div>)}
       {!notes.length && !gear.length && !open.length && <p className="spd-hint-line">{any && q ? 'Nothing matches.' : 'Nothing yet.'}</p>}
+    </div>
+  );
+};
+
+const KIND_NAMES: Record<ItemCategory, string> = {
+  weapon: 'Weapons', armor: 'Armor', ring: 'Rings', wand: 'Wands', potion: 'Potions', scroll: 'Scrolls & stones', thrown: 'Thrown',
+  fuel: 'Torch oils', seed: 'Seeds', food: 'Food', key: 'Keys', gold: 'Gold', misc: 'Artifacts & oddments',
+};
+
+/** Every item there is: what it does once you have held one, and where to look for it either way. */
+export const CompendiumPanel: React.FC<{ found: readonly string[] }> = ({ found }) => {
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<ItemCategory | 'all'>('all');
+  const all = useMemo(compendium, []);
+  const have = new Set(found);
+  const q = query.trim().toLowerCase();
+  const rows = all.filter((e) => (kind === 'all' || e.category === kind)
+    && (!q || `${e.name} ${e.where.join(' ')} ${have.has(e.id) ? `${e.text} ${INNATES.get(e.id)?.name ?? ''}` : ''}`.toLowerCase().includes(q)));
+  const kinds = (Object.keys(KIND_NAMES) as ItemCategory[]).filter((k) => all.some((e) => e.category === k));
+  return (
+    <div className="spd-archive" data-testid="journal-compendium">
+      <div className="spd-hint-line">{all.filter((e) => have.has(e.id)).length} of {all.length} held. What an item does is written in once you have had one; where to look is not a secret.</div>
+      <div className="spd-archive-bar">
+        <input type="search" aria-label="Search items" placeholder="Name, place, merchant…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select aria-label="Kind of item" value={kind} onChange={(e) => setKind(e.target.value as ItemCategory | 'all')}>
+          <option value="all">Everything</option>
+          {kinds.map((k) => <option key={k} value={k}>{KIND_NAMES[k]}</option>)}
+        </select>
+      </div>
+      {rows.map((e) => {
+        const known = have.has(e.id);
+        const own = INNATES.get(e.id);
+        return (
+          <div key={e.id} className="spd-inspect-box" style={{ marginTop: 0, borderColor: known ? e.color : undefined }}>
+            <strong>{e.name}</strong> <span className="spd-hint-line">{KIND_NAMES[e.category]}{e.tier ? `, tier ${e.tier}` : ''}{known ? '' : ', not yet held'}</span>
+            {known && <div className="spd-hint-line">{e.text}</div>}
+            {known && own && <div className="spd-hint-line"><b>{own.name}</b>: {own.text}{own.drawback ? ` ${own.drawback}` : ''}</div>}
+            {e.where.map((w) => <div key={w} className="spd-hint-line"><i>{w}</i></div>)}
+          </div>
+        );
+      })}
+      {!rows.length && <p className="spd-hint-line">Nothing matches.</p>}
     </div>
   );
 };

@@ -12,6 +12,7 @@ import { diagonalBlocked } from '../pathfinding';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
+import { drinkExotic, readExotic } from './expansion';
 
 /**
  * Potion and scroll effects shared by the solo and co-op engines (polish plan phase 5). Both engines used to keep
@@ -49,17 +50,20 @@ export interface ConsumeCtx {
 export const SHARED_POTIONS = [
   'potion_healing', 'potion_strength', 'potion_invisibility', 'potion_levitation', 'potion_haste', 'potion_purification',
   'potion_liquid_flame', 'potion_toxic_gas', 'potion_frost', 'potion_shielding',
+  'potion_stoneblood', 'potion_lanternwine', 'potion_undertow', 'potion_dusk',
 ] as const;
 
 export const SHARED_SCROLLS = [
   'scroll_upgrade', 'scroll_identify', 'scroll_remove_curse', 'scroll_magic_mapping', 'scroll_teleport', 'scroll_terror',
   'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'scroll_earth_shatter', 'stone_enchantment',
+  'scroll_stillness', 'scroll_rekindling', 'scroll_way_back',
 ] as const;
 
 /** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
 export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   const { hero, floor } = ctx;
   ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'drink', x: hero.x, y: hero.y, color: item.color });
+  if (drinkExotic(ctx, item)) return;
   switch (item.templateId) {
     case 'potion_healing': {
       // round 2 & synergy relics: Cinder Heart, Blood Canticle, Thorned Vow
@@ -179,6 +183,7 @@ export function empowerItem(ctx: Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'd
 export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string): void {
   const { hero, floor } = ctx;
   ctx.events.emit({ type: 'gesture', actorId: hero.id, kind: 'read', x: hero.x, y: hero.y });
+  if (readExotic(ctx, item)) return;
   switch (item.templateId) {
     case 'scroll_upgrade': {
       // gear and wands only (a potion or scroll target would soak up the upgrade for nothing)
