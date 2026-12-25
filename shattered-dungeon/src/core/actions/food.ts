@@ -55,12 +55,11 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
     hero.hp += got;
     events.emit({ type: 'heal', targetId: hero.id, amount: got, x: hero.x, y: hero.y });
   };
-  if ((item.templateId === 'pasty' || item.templateId === 'meat_pie') && salted) {
+  if (item.templateId === 'meat_pie' && salted) {
     delay = 3;
-  } else if (item.templateId === 'pasty' || item.templateId === 'meat_pie') {
+  } else if (item.templateId === 'meat_pie') {
     delay = 3;
-    const turns = item.templateId === 'pasty' ? 4 : 12;
-    applyStatus(hero.statuses, 'healing', Math.max(1, Math.round(turns * dietMultiplier)), 1, item.templateId === 'pasty' ? 'pasty' : 'meat pie');
+    applyStatus(hero.statuses, 'healing', Math.max(1, Math.round(12 * dietMultiplier)), 1, 'meat pie');
   } else if (item.templateId === 'honeyed_stew') {
     removeStatus(hero.statuses, 'poison');
     removeStatus(hero.statuses, 'bleeding');

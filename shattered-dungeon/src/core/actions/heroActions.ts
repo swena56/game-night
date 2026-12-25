@@ -360,7 +360,7 @@ export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
         return p ? `${p.name} I · ${stat}` : stat;
       },
     })),
-    ...paths.flatMap((p) => [p.tiers[1], p.tiers[2]].map((n, i) => ({ id: n.id, name: n.name, desc: n.desc, preview: () => `${p.name} ${i === 0 ? 'II' : 'III'}` }))),
+    ...paths.flatMap((p) => [p.tiers[1], p.tiers[2]].map((n, i) => ({ id: n.id, name: n.name, desc: n.desc, preview: () => (i === 0 ? `${p.name} II` : `${p.name} III · closes the last tier of your other paths`) }))),
   ].filter((p) => canTake(hero, p.id));
   const universal: Pick[] = UNIVERSAL_TALENTS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, preview: t.statFormula })).filter((p) => canTake(hero, p.id));
   const fromClass = rng.shuffle(classPool);

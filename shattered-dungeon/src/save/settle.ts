@@ -154,7 +154,7 @@ export function settleRun(state: GameState, display: (i: Item) => string, announ
     }
     if (won && pays && !leg && cfg.maxDepth >= 10) {
       // a five-floor win is a win, but not one that opens the next Ascension or a Heroic class
-      unlockNextAscension(cfg.ascensionLevel ?? 0);
+      if (!cfg.aids?.length) unlockNextAscension(cfg.ascensionLevel ?? 0);
       recordClassWin(h.heroClass, Boolean(cfg.heroic));
     }
     if (pays && !leg) {

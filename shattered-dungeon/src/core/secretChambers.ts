@@ -271,7 +271,7 @@ export function placeSecretChamber(
       at(floor, centre(back).x, centre(back).y)!.type = TileType.Grass;
       drop(centre(back), item(rng.pick(['seed_sungrass', 'seed_earthroot', 'seed_icecap', 'seed_firebloom'])));
       drop(back[1], item(rng.pick(['seed_dreamleaf', 'seed_swiftthistle', 'seed_sorrowmoss'])));
-      drop(back[3], item(rng.pick(['honeyed_stew', 'pasty', 'trail_jerky'])));
+      drop(back[3], item(rng.pick(['honeyed_stew', 'ration', 'trail_jerky'])));
       break;
     }
     case 'nest': {

@@ -1,4 +1,5 @@
 import { sigilHolds, sigilKnits } from './aegis';
+import { replaceRetired } from './retired';
 import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
@@ -17,7 +18,7 @@ import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leas
 import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
 import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
-import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot } from './itemRarity';
 import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
@@ -296,6 +297,7 @@ export class CoopEngine {
       }
       this.state.diagnostics = Array.isArray(this.state.diagnostics) ? this.state.diagnostics.slice(-MAX_DIAGNOSTICS) : [];
       this.diagSeq = (this.state.diagnostics[this.state.diagnostics.length - 1]?.seq ?? 0) + 1;
+      replaceRetired([this.state.heroes, this.state.floors]);
       for (const hid of this.state.heroOrder) {
         const h = this.state.heroes[hid];
         if (h) normalizeWeaponCharges(h);
@@ -309,6 +311,7 @@ export class CoopEngine {
     }
 
     this.rng = new SeededRNG(settings.seed);
+    this.castSeed = settings.seed;
     this.scheduler = new TurnScheduler();
     const aliases = generateAliases(this.rng);
 
@@ -690,6 +693,8 @@ export class CoopEngine {
 
   /** Competitive modes: no secret chambers (content expansion), so a hunt stays fair. */
   private noChambers = false;
+  /** The seed that draws the run's cast, while the first floor is made and there is no state yet. */
+  private castSeed?: string;
 
   /** The next floor as the stairs would make it, for a scouting report (#2618). Nothing is kept. */
   private peekNextFloor(): DungeonFloor | null {
@@ -710,7 +715,7 @@ export class CoopEngine {
     perilous = false
   ): DungeonFloor {
     if (this.scaleParty) partySize = this.scaleParty;
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match, sideStairs: false });
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match, sideStairs: false, cast: this.noChambers || this.state?.match ? undefined : this.castSeed ?? this.state?.settings.seed });
     // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
     unsealChallengeRooms(floor);
     const extraPlayers = Math.max(0, partySize - 1);
@@ -1663,6 +1668,7 @@ export class CoopEngine {
       command.type === 'auto_salvage' ||
       command.type === 'auto_pickup' ||
       command.type === 'swap_ground' ||
+      command.type === 'salvage_ground' ||
       command.type === 'pickup_ground' ||
       command.type === 'quest_npc' ||
       command.type === 'switch_class' ||
@@ -2426,6 +2432,16 @@ export class CoopEngine {
       }
       this.state.sharedGold += res.value.gold;
       this.addLog(`${hero.playerName} took ${res.value.taken.name}${cmd.mode === 'salvage' ? `, salvaging ${res.value.given.name} (+${res.value.gold}g)` : `, leaving ${res.value.given.name}`}.`, 'loot');
+      return true;
+    }
+    if (cmd.type === 'salvage_ground') {
+      const res = salvageGround(hero, this.getFloor(), String(cmd.groundItemId));
+      if (!res.ok) {
+        this.lastRejectReason = res.reason;
+        return false;
+      }
+      this.state.sharedGold += res.value.gold;
+      this.addLog(`♻️ ${hero.playerName} salvaged ${res.value.item.name} from the floor (+${res.value.gold}g shared).`, 'loot');
       return true;
     }
     if (cmd.type === 'pickup_ground') {

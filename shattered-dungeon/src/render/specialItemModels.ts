@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BevelBox, SmoothCylinder, SmoothSphere, SmoothTorus, lathe, part, sharedMat } from './modelKit';
 
-const SPECIAL_IDS = new Set(['artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn', 'artifact_bell', 'artifact_lantern', 'artifact_censer', 'spirit_bow', 'holy_tome', 'cloak_of_shadows', 'lore_page', 'throwing_knife', 'fishing_spear', 'pickaxe', 'throwing_bola', 'smoke_bomb', 'caltrops', 'stone_enchantment', 'pack_strap', 'awakening_spark', 'quest_keepsake']);
+const SPECIAL_IDS = new Set(['artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn', 'artifact_bell', 'artifact_lantern', 'artifact_censer', 'spirit_bow', 'holy_tome', 'cloak_of_shadows', 'lore_page', 'throwing_knife', 'fishing_spear', 'pickaxe', 'throwing_bola', 'smoke_bomb', 'caltrops', 'pack_strap', 'awakening_spark', 'quest_keepsake']);
 
 /** Readable silhouettes for identified tools and artifacts which do not match their broad item category. */
 export function buildSpecialItemModel(id: string, color: THREE.Material): THREE.Group | null {
@@ -18,7 +18,7 @@ export function buildSpecialItemModel(id: string, color: THREE.Material): THREE.
     g.add(part(new SmoothSphere(0.045, 8, 6), dark, [0.045, 0.2, 0], [0, 0, -0.6], [0.55, 1, 0.35]));
     return g;
   }
-  if (id.startsWith('rune_') || id === 'stone_enchantment') {
+  if (id.startsWith('rune_')) {
     g.add(part(new THREE.DodecahedronGeometry(0.13, 0), color, [0, 0.1, 0], undefined, [1, 0.65, 0.9]));
     box(0.022, 0.012, 0.12, brass, 0, 0.19);
     box(0.08, 0.012, 0.02, brass, 0, 0.19, 0.02);

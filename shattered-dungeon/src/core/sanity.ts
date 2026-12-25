@@ -94,8 +94,7 @@ export function darknessMult(h: Hero, floor?: DungeonFloor): number {
   if (hasRelic(h, 'moth_wing') || hasRelic(h, 'shadow_warden')) m *= 0.75;
   if (h.equipment.ring?.templateId === 'ring_gloam') m *= 0.5;
   m *= gearStat(h, 'sanityLoss', { floor });
-  if ((h.oilTurns?.gravewax ?? 0) > 0) m *= GRAVEWAX_CALM;
-  m *= h.trial?.drain ?? 1;
+  m *= (h.trial?.drain ?? 1) * (h.aid?.drain ?? 1);
   if ((h.sanityWard ?? 0) > 0) m *= SANITY.wardMult;
   return Math.max(SANITY.minResist, m) * knob('sanityLoss');
 }

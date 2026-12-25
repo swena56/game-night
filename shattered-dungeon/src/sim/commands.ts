@@ -22,7 +22,7 @@ export const PLAYER_COMMANDS = {
   setTorchStance: ['id'], tossFlare: ['int', 'int'], toggleSneak: [], activateCloak: [], drinkDewVial: [],
   useItem: ['id', 'id?'], zapItem: ['id', 'int', 'int'], throwItem: ['id', 'int', 'int'], equipItem: ['id'],
   unequipSlot: ['id'], dropItem: ['id', 'flag?'], renderFood: ['id'], imbueStaff: ['id'], socketRuneOnItem: ['id', 'id'],
-  pickupGroundItem: ['id?'], useGroundItem: ['id'], swapGroundItem: ['id', 'id', 'id?'],
+  pickupGroundItem: ['id?'], useGroundItem: ['id'], salvageGroundItem: ['id'], swapGroundItem: ['id', 'id', 'id?'],
   setItemMark: ['id', 'id', 'flag'], setItemNote: ['id', 'any'], recordPartialClue: ['id', 'any'], setAutoSalvage: ['any'], setAutoPickup: ['any'], setQuickslot: ['int', 'any'],
   saveLoadout: ['any', 'any?'], quickSwapLoadout: ['any?'],
   useWeaponArt: ['int', 'int'], useDuelistAbility: ['int', 'int'],

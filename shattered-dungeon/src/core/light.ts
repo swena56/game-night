@@ -125,7 +125,7 @@ export const TORCH_DYING = 25;
 
 /** Oil one turn costs at a stance, with everything the hero carries counted. */
 export function burnPerTurn(h: Hero, st: TorchStance = h.torchStance ?? 'bright', mult = 1): number {
-  return STANCE_BURN[st] * mult * knob('torchBurn') * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1);
+  return STANCE_BURN[st] * mult * knob('torchBurn') * burnMultFor(h, st) * relicBurnMult(h) * artifactBurnMult(h) * gearStat(h, 'burn') * (h.torchCraft?.pick === 'long' ? TORCH_LONG_BURN : 1) * (h.aid?.burn ?? 1);
 }
 
 /** Turns of light left at this stance, or null when nothing is burning (doused, out, sealed, or a flame that can't die). */

@@ -1011,6 +1011,8 @@ export interface LoadoutPreset {
 export interface Hero {
   /** What the run's omens do to this hero (engine.ts): seen from further off, sought sooner by the Hollow, a thinner mind. */
   trial?: { notice?: number; hollow?: number; drain?: number };
+  /** What the aids chosen for this run multiply (aids.ts). */
+  aid?: { hurt?: number; burn?: number; drain?: number };
   id: string;
   heroClass: HeroClass;
   subclass: SubclassId;
@@ -1066,6 +1068,11 @@ export interface Hero {
   /** How far The Hollow has noticed this hero, 0..100, and the last warning stage announced (hollow.ts). */
   hollowNotice?: number;
   hollowStage?: number;
+  /** The Hollow has been seen this run, harmlessly or not (hollow.ts firstGlimpse). */
+  hollowSeen?: boolean;
+  /** The floor the wait for a first glimpse is counted on, and the turn it ends. */
+  glimpseFloor?: number;
+  glimpseAt?: number;
   /** Legendary artifacts (legendaries.ts): per-floor use of the Governor and the Emberwake oil cap. */
   artifactState?: { depth: number; oil: number; ward: boolean };
   /** Drain Lantern: shut while its bearer stands in water. */
@@ -1223,6 +1230,8 @@ export interface GameConfig {
   legacy?: import('./legacy').LegacyTrace[];
   /** A one-idea scenario with a fixed kit and goal (#2638). */
   scenario?: 'one_ember';
+  /** Aids for a gentler run, fixed at its start (aids.ts). No Ascension, no board. */
+  aids?: import('./aids').AidId[];
   /** #57: Classic roguelike unidentified potions/scrolls mode. */
   mysteryConsumables?: boolean;
   /** The version of the floors and of the rules this run began on (versions.ts). Set by the page; the engine ignores them. */

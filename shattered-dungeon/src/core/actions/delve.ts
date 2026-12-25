@@ -471,7 +471,7 @@ export interface ExplorerHelpCtx extends DelveCtx {
   giveItem: (item: Item) => void;
 }
 
-const EXPLORER_WANTS = ['oil_flask', 'ration', 'trail_jerky', 'pasty', 'mystery_meat', 'potion_healing'];
+const EXPLORER_WANTS = ['oil_flask', 'ration', 'trail_jerky', 'mystery_meat', 'potion_healing'];
 
 /**
  * Bump the explorer: the first bump hears them out, the second hands over food or a healing draught. In return they

@@ -156,8 +156,12 @@ export const ENCOUNTER_DEFS: readonly EncounterDef[] = [
 export const ENCOUNTER_CHANCE = 0.55;
 
 /** The set pieces a run may meet; unlocks (phase 4) can widen this list. */
-export function encounterPool(region: RegionId, extraIds: readonly string[] = []): EncounterDef[] {
-  return ENCOUNTER_DEFS.filter((d) => d.region === region && (!d.id.startsWith('x_') || extraIds.includes(d.id)));
+export function encounterPool(region: RegionId, extraIds: readonly string[] = [], away?: ReadonlySet<EnemyKind>): EncounterDef[] {
+  const pool = ENCOUNTER_DEFS.filter((d) => d.region === region && (!d.id.startsWith('x_') || extraIds.includes(d.id)));
+  if (!away?.size) return pool;
+  // a region always keeps a set piece: one whose creatures are away is still better than an empty room
+  const cast = pool.filter((d) => !d.members.some((m) => away.has(m.kind)));
+  return cast.length ? cast : pool;
 }
 
 /** A generator of its own for encounters, forked from the variety generator's state without advancing it. */

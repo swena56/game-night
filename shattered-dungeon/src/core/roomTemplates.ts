@@ -65,7 +65,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     region: 'metropolis',
     rows: ['BB.BB', '..R..', 'BB.BB'],
     lore: 'A fallen archive: shelves stand in narrow aisles, books swollen with damp. One shelf was pulled aside, as if to hide something.',
-    rewards: ['scroll_upgrade', 'scroll_enchantment', 'scroll_remove_curse', 'stone_enchantment'],
+    rewards: ['scroll_upgrade', 'scroll_enchantment', 'scroll_remove_curse'],
   },
   {
     id: 'ember_altar',
@@ -121,7 +121,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     region: 'caves',
     rows: ['*...*', '""R""', '#...#'],
     lore: 'An echo sinkhole: crystalline spires and waist-high moss muffle every footstep around the hollow.',
-    rewards: ['scroll_magic_mapping', 'potion_invisibility', 'stone_enchantment', 'potion_haste'],
+    rewards: ['scroll_magic_mapping', 'potion_invisibility', 'scroll_enchantment', 'potion_haste'],
   },
   {
     id: 'clockwork_foundry',
@@ -129,7 +129,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     region: 'metropolis',
     rows: ['#L.L#', '..P..', '#...#'],
     lore: 'A clockwork foundry: twin quench-channels flank a blackened anvil where brass automatons were once tempered.',
-    rewards: ['scroll_upgrade', 'potion_strength', 'stone_enchantment', 'potion_shielding'],
+    rewards: ['scroll_upgrade', 'potion_strength', 'scroll_enchantment', 'potion_shielding'],
   },
   {
     id: 'guild_scriptorium',
@@ -145,7 +145,7 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     region: 'halls',
     rows: ['#L#L#', '..P..', '.".".'],
     lore: 'An ashen reliquary: obsidian pillars and molten troughs guard a scorched offering plinth.',
-    rewards: ['scroll_upgrade', 'potion_healing', 'potion_invisibility', 'stone_enchantment'],
+    rewards: ['scroll_upgrade', 'potion_healing', 'potion_invisibility', 'scroll_enchantment'],
   },
   {
     id: 'slag_basin',

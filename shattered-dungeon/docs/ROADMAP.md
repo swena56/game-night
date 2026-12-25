@@ -368,21 +368,21 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** every class is within 12 points of the average. **Test:** the class table in the nightly. **Performance:** none. **Done:** one person plays three classes and describes them differently.
 
 #### TW-302 Fewer things, better choices
-**P1 · L · risk: players love their hoards · status: partial (two economy rounds; wand refills and dearer mending in 1.3) · needs: 204, decision 7**
+**P1 · L · risk: players love their hoards · status: partial (two economy rounds; wand refills and dearer mending in 1.3; 1.4: two true duplicates merged and a find can be salvaged where it lies; pouch and merchant offers are open) · needs: 204, decision 7**
 - **Evidence:** 149 item templates. The pack is full on 27–38% of steps in the middle floors in economy runs. Spending nothing won 2 of 12, the same as spending well. Median purse at the end: 2,647.
 - **Problem:** tidying instead of deciding. **Solution:** merge near-duplicates; one pouch for common supplies; three real offers per merchant; more purchases that change the *next* floors.
 - **Player benefit:** a find is worth a pause. **Approach:** count what fills packs and what is never used, then cut. Turn removed items into gold on load. **Files:** `core/content.ts`, `core/inventoryRules.ts`, `core/economy.ts`, `core/merchantStock.ts`, `ui/MerchantModal.tsx`.
 - **Accept when:** a full pack on under 15% of steps; spending well beats hoarding by 12 points; fewer items than before. **Test:** six spending styles, 120 runs each; no resale profit. **Performance:** saves get smaller. **Done:** old saves load.
 
 #### TW-303 A path is a commitment
-**P2 · L · risk: test load · status: missing · needs: 301, decision 3**
+**P2 · L · risk: test load · status: built on `torchworn-1.4` (a finished path closes the last tier of the others); class keystones are open · needs: 301, decision 3**
 - **Evidence:** a class has 17 ranks to take and a level-27 hero has about 26 points, so a long run takes everything. Keystones are the same four for all heroes.
 - **Problem:** a choice made both ways isn't one. **Solution:** finishing one path closes the top of the others. Then two class keystones at about level 18, two classes at a time.
 - **Player benefit:** builds differ. **Approach:** old saves keep what they have. **Files:** `core/talentPaths.ts`, `ui/Modals.tsx`.
 - **Accept when:** two heroes of a class at floor 20 share at most two thirds of their talents. **Test:** 120 runs a class. **Performance:** none. **Done:** two builds a class win.
 
 #### TW-304 Playable by more people
-**P1 · M · risk: takes room from the dungeon · status: many settings, weak defaults; 12 px smallest text (1.2); contrast and button size are measured on ten phone screens (uncommitted); first-launch choice, aids and full runs by keyboard and screen reader are open · needs: 102**
+**P1 · M · risk: takes room from the dungeon · status: partial (12 px smallest text in 1.2; 1.4: three aids for solo runs); aids in co-op, first-launch choice and full runs by keyboard and screen reader are open · needs: 102**
 - **Evidence:** colour-vision modes, captions, reduced motion and larger text exist. Base text starts at 11 px, and contrast has not been checked as a whole. No full run by keyboard or screen reader is on record.
 - **Problem:** help hidden in settings doesn't reach those who need it. **Solution:** 12 px smallest text on phones, 44 px main controls and checked contrast as defaults; a skippable first-launch choice; three aids fixed at the start of a run.
 - **Player benefit:** more people can play. **Approach:** show less, rather than shrink. **Files:** `ui/theme.css`, `ui/hud.css`, `ui/accessibility.ts`, `core/types.ts` (aids in the config).
@@ -398,7 +398,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 4: the dark and the room (1.5)
 
 #### TW-401 The dark is a place to go
-**P1 · L · risk: stealth becomes the one right answer · status: partial (1.3: a torch steadies only so far, four foes fray the mind) · needs: 1.3 settled, decision 5**
+**P1 · L · risk: stealth becomes the one right answer · status: partial (1.3: a torch steadies only so far, four foes fray the mind; 1.4: one harmless meeting on floors 4–7) · needs: 1.3 settled, decision 5**
 - **Evidence:** The Hollow followed a hero once in 15 runs. It takes 33 to 48 unbroken dark turns. Surprise blows are 8% of hits.
 - **Problem:** the best way to use the signature idea is to avoid it. **Solution:** show how far you see and are seen; one thing on most floors where creeping is clearly better; noise and putting out sconces as tools; one harmless early meeting; marked places where it comes sooner; a limit per run.
 - **Player benefit:** choosing the dark is a plan. **Approach:** existing set pieces and numbers. No new meter, no damage from darkness. **Files:** `core/hollow.ts`, `core/sanity.ts`, `core/noise.ts`, `core/actions/darkness.ts`, `core/encounters.ts`.
@@ -412,17 +412,18 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** the middle reserve is one to three flasks at every depth. **Test:** `scripts/economy.ts`. **Performance:** none. **Done:** no run in 120 ends in darkness it couldn't have avoided.
 
 #### TW-403 The room is a weapon
-**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg) · needs: 104, decision 8**
+**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg; 1.4: co-op warns whom fire, gas or a keg would catch, which it always hurt) · needs: 104, decision 8**
 - **Evidence:** a set-up is near in 26% of fights and ready in 3%. A keg is in view in 18% but beside a foe in 7%. Only a kick or fire sets one off.
 - **Problem:** the best stories are there and nobody sees them. **Solution:** mark where to stand for a kick that drops a foe; set kegs off with a throw or a shot; one signature play per region.
 - **Player benefit:** clever wins. **Approach:** one line, for the chosen target only. Move props; don't build rooms. **Files:** `core/actions/barrels.ts`, `core/elements.ts`, `ui/turnPreview.ts`, `sim/agents.ts`.
 - **Accept when:** the room causes 10–15% of kills, and under 1 death in 20 is by one's own fire. **Test:** teach the bots to kick first. **Performance:** spreading fire within the turn budget. **Done:** four in five testers tell a story about a room.
 
 #### TW-404 Each run draws a cast
-**P1 · M · risk: thins a region · status: missing · needs: 202**
+**P1 · M · risk: thins a region · status: built on `torchworn-1.4` (creatures and their set pieces; affixes, rooms seen lately and earlier encounters are not) · needs: 202**
 - **Evidence:** nearly all 42 creature kinds counted appear in one full run; under two new kinds by run 10. A player who keeps dying by floor 10 can meet 4 of 13 encounters.
 - **Problem:** everything is shown at once. **Solution:** the seed leaves out about a quarter of each region's creatures, affixes and events; recently seen rooms come up less; a few encounters move up to floors 6–10.
 - **Player benefit:** the tenth run still surprises. **Approach:** weights only; seeded, ranked and weekly runs unaffected by history. **Files:** `core/ecology.ts`, `core/encounters.ts`, `core/roomTemplates.ts`, `core/dungeon.ts`.
+- **Measured 24 December** (`scripts/castCount.ts`, 20 made runs): two full runs differ by 6.0 kinds of creature, were 1.3; a run shows 32.5 of 37, was 36.3. **The target below can't be met this way:** nearly every kind has still turned up by the second run, so nothing is new in the tenth. Only new content, or locking kinds away, would do that. Better target: two runs differ by five kinds or more. Balance, 120 paired runs (`CASTB-0` to `119`, balanced bot, Normal): 32 won without it, 26 with it (p 0.4), so no change that 120 pairs can show; the median run ended a floor or so earlier, also within noise.
 - **Accept when:** three or more new kinds in run 10. **Test:** a count over 10 imagined players, 25 runs each. **Performance:** none. **Done:** two returning players say something surprised them.
 
 #### TW-405 Honest co-op
@@ -695,6 +696,8 @@ Targets and baselines are in QUALITY_STRATEGY.md.
 ---
 
 ## 17. Decisions for the owner
+
+The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 
 | # | Question | Recommended | Needed for |
 |---|---|---|---|

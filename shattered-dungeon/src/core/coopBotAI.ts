@@ -475,7 +475,7 @@ function findNearestAdjacentTile(
   return best ? { x: best.x, y: best.y } : null;
 }
 
-const BOT_FOOD = ['oil_flask', 'ration', 'trail_jerky', 'pasty', 'mystery_meat'];
+const BOT_FOOD = ['oil_flask', 'ration', 'trail_jerky', 'mystery_meat'];
 
 /**
  * Phase 4: the nearest thing worth bumping that the bot has actually seen: a cold sconce whose front tile is explored,

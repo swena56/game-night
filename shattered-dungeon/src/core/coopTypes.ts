@@ -136,6 +136,7 @@ export type PlayerCommand =
   | { type: 'item_mark'; itemId: string; mark: 'junk' | 'locked' | 'favorite'; on: boolean }
   | { type: 'auto_salvage'; rules: import('./inventoryRules').AutoSalvageRules }
   | { type: 'auto_pickup'; rules: import('./inventoryRules').AutoPickupConfig }
+  | { type: 'salvage_ground'; groundItemId: string }
   | { type: 'swap_ground'; groundItemId: string; dropItemId: string; mode?: 'drop' | 'salvage' }
   | { type: 'pickup_ground'; groundItemId?: string }
   | { type: 'use_ground_item'; groundItemId: string }

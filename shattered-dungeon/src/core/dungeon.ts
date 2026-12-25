@@ -1,3 +1,4 @@
+import { castOut } from './cast';
 import { pactOf } from './affixData';
 import { arenaPlan } from './arenaPlans';
 import { hangMissingSconces } from './lightPockets';
@@ -289,15 +290,16 @@ export function generateFloor(
    * Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). Co-op passes
    * sideStairs: false: only solo runs can enter a side branch, and there they would lead to the ordinary next floor.
    * plans: false lays the floor out the classic way, without the region's great halls (tests that pin a layout, A/B runs).
+   * cast is the run's seed: some creatures and set pieces sit that run out (cast.ts). Left out, everything may appear.
    */
-  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean } = {}
+  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -913,7 +915,9 @@ function generateStandardFloor(
   forcedModifier?: FloorModifier | null,
   extraEncounters: readonly string[] = [],
   /** Lay the floor out on one of its region's plans (floorPlans.ts). Matches keep the classic scatter. */
-  planned = false
+  planned = false,
+  /** The run's seed, for the creatures and set pieces that sit it out (cast.ts). */
+  cast?: string
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -1556,7 +1560,7 @@ function generateStandardFloor(
         x: Math.min(r.x + r.w - 1, c.x + 1),
         y: c.y,
         item: createItemFromTemplate(
-          rng.pick(['scroll_teleport', 'scroll_terror', 'scroll_lullaby', 'stone_blink', 'stone_blast', 'stone_enchantment']),
+          rng.pick(['scroll_teleport', 'scroll_terror', 'scroll_lullaby', 'stone_blink', 'stone_blast', 'scroll_enchantment']),
           allocId()
         ),
       });
@@ -1575,7 +1579,7 @@ function generateStandardFloor(
       groundItems.push({
         x: c.x,
         y: c.y,
-        item: createItemFromTemplate(rng.pick(['scroll_upgrade', 'potion_strength', 'pasty', ...ALL_RINGS, ...ALL_WANDS]), allocId()),
+        item: createItemFromTemplate(rng.pick(['scroll_upgrade', 'potion_strength', 'ration', ...ALL_RINGS, ...ALL_WANDS]), allocId()),
       });
       groundItems.push({
         x: Math.min(r.x + r.w - 1, c.x + 1),
@@ -1857,7 +1861,8 @@ function generateStandardFloor(
     });
   }
 
-  const table = regionSpawnTable(region, localDepth);
+  const away = cast === undefined ? undefined : castOut(cast, region, [1, 2, 3, 4, 5].map((l) => regionSpawnTable(region, l)));
+  const table = regionSpawnTable(region, localDepth).filter((e) => !away?.has(e.item));
   // Gentle global pacing ramp across depths 1..25 + quiet breather rooms & packs (#2576)
   // Softer start and a safe landing on the first floor of each region: floors 1-2 had 57% of all bot deaths and
   // the first floor of region 2 was a cliff after an easy boss (#2589 items 1, 3)
@@ -2263,6 +2268,7 @@ function generateStandardFloor(
     allocId,
     table,
     extraEncounters,
+    away,
   });
 
   // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)

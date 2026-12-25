@@ -158,6 +158,17 @@ export function salvageItems(hero: Hero, itemIds: readonly string[]): TxResult<{
   return { ok: true, value: { items, gold } };
 }
 
+/** Break down an item lying under the hero without taking it (#2793): a full pack is no reason to leave it. */
+export function salvageGround(hero: Hero, floor: DungeonFloor, groundItemId: string): TxResult<{ item: Item; gold: number }> {
+  const at = floor.groundItems.findIndex((g) => g.item.id === groundItemId && g.x === hero.x && g.y === hero.y);
+  if (at < 0) return { ok: false, reason: 'That item is not under you.' };
+  const { item } = floor.groundItems[at];
+  const why = salvageRefusal(item);
+  if (why) return { ok: false, reason: why };
+  floor.groundItems.splice(at, 1);
+  return { ok: true, value: { item, gold: salvageValue(item) } };
+}
+
 /**
  * Full backpack: swap a carried item for one on the floor under the hero. The carried item is dropped where the
  * floor item lay (or salvaged), so nothing is lost by accident.

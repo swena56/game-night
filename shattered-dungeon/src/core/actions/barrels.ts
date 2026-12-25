@@ -73,29 +73,32 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
   }
 }
 
+/** Where a kicked barrel ends up, and whether it smashes there. It changes nothing: the aim warning asks too. */
+export function kegRest(
+  floor: DungeonFloor,
+  barrel: BarrelData,
+  dx: number,
+  dy: number,
+  enemyAt: (x: number, y: number) => unknown,
+  heroAt: (x: number, y: number) => boolean
+): { x: number; y: number; smashed: boolean } {
+  let { x, y } = barrel;
+  for (let step = 0; step < 3; step++) {
+    const tx = x + dx;
+    const ty = y + dy;
+    const tc = getTile(floor, tx, ty);
+    if (enemyAt(tx, ty)) return { x: tx, y: ty, smashed: true };
+    const hitBarrel = floor.barrels?.some((ob) => ob.intact && ob.id !== barrel.id && ob.x === tx && ob.y === ty);
+    if (hitBarrel || heroAt(tx, ty) || !tc || !isPassable(tc.type, false)) return { x, y, smashed: true };
+    x = tx;
+    y = ty;
+  }
+  return { x, y, smashed: false };
+}
+
 /** Kick a barrel 1–3 tiles along (dx, dy); it smashes on whatever stops it. Returns true when it smashed. */
 export function kickBarrel(ctx: BarrelCtx, barrel: BarrelData, dx: number, dy: number): boolean {
-  const { floor } = ctx;
-  let bx = barrel.x;
-  let by = barrel.y;
-  let hitTarget = false;
-  for (let step = 0; step < 3; step++) {
-    const tx = bx + dx;
-    const ty = by + dy;
-    const tc = getTile(floor, tx, ty);
-    const hitEnemy = ctx.enemyAt(tx, ty);
-    const hitBarrel = floor.barrels?.find((ob) => ob.intact && ob.id !== barrel.id && ob.x === tx && ob.y === ty);
-    if (hitEnemy || hitBarrel || ctx.heroAt(tx, ty) || !tc || !isPassable(tc.type, false)) {
-      if (hitEnemy) {
-        bx = tx;
-        by = ty;
-      }
-      hitTarget = true;
-      break;
-    }
-    bx = tx;
-    by = ty;
-  }
+  const { x: bx, y: by, smashed: hitTarget } = kegRest(ctx.floor, barrel, dx, dy, ctx.enemyAt, ctx.heroAt);
   barrel.x = bx;
   barrel.y = by;
   const name = barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel';

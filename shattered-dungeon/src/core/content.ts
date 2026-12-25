@@ -551,16 +551,6 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'Makes enemies near impact Vulnerable and draws their fury.',
     alwaysIdentified: true,
   },
-  stone_enchantment: {
-    templateId: 'stone_enchantment',
-    name: 'Stone of Enchantment',
-    category: 'scroll',
-    stackable: true,
-    value: 55,
-    color: '#c084fc',
-    description: 'Use to imbue your equipped weapon with a random elemental enchantment.',
-    alwaysIdentified: true,
-  },
   dagger: {
     templateId: 'dagger',
     name: 'Dagger',
@@ -1287,16 +1277,6 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 20,
     color: '#d4a373',
     description: 'Standard adventurer rations. A square meal that mends wounds over the next few turns.',
-    alwaysIdentified: true,
-  },
-  pasty: {
-    templateId: 'pasty',
-    name: "Delver's Pie",
-    category: 'food',
-    stackable: true,
-    value: 35,
-    color: '#e09f3e',
-    description: 'A hearty baked pasty. Restores a little health over a few turns.',
     alwaysIdentified: true,
   },
   mystery_meat: {
