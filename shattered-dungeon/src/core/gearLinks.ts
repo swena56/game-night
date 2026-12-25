@@ -9,7 +9,7 @@ import { AFFIX_BY_ID, pactOf, type AffixDef, type GearCond, type StatMod } from 
 import { weaponFamily } from './loot';
 import type { Hero, Item, StatusKind } from './types';
 
-export type Token = 'burning' | 'chill' | 'poison' | 'wound' | 'shield' | 'charge' | 'light' | 'dark' | 'frayed' | 'composed' | 'unaware' | 'crit' | 'curse' | 'cast' | 'draught';
+export type Token = 'burning' | 'chill' | 'poison' | 'wound' | 'shield' | 'charge' | 'light' | 'dark' | 'frayed' | 'composed' | 'unaware' | 'crit' | 'curse' | 'cast' | 'draught' | 'roused';
 
 /** "Blazing (weapon) sets foes alight", and what to say when nothing does. */
 const WORDS: Record<Token, { makes: string; lacks: string }> = {
@@ -28,6 +28,7 @@ const WORDS: Record<Token, { makes: string; lacks: string }> = {
   curse: { makes: 'is cursed or bound by a pact', lacks: 'a cursed piece, or one with a pact' },
   cast: { makes: 'is there to cast with', lacks: 'a wand, staff or psalter' },
   draught: { makes: 'are there to use', lacks: '' },
+  roused: { makes: 'rouses you', lacks: 'something that rouses you' },
 };
 
 const OF_STATUS: Partial<Record<StatusKind, Token>> = {
@@ -47,6 +48,7 @@ function needsOf(c: GearCond | undefined): Token[] {
   if (c.sanityBelow !== undefined) out.push('frayed');
   if (c.sanityFrom !== undefined) out.push('composed');
   if (c.charged) out.push('charge');
+  if (c.fervor) out.push('roused');
   if (c.nearFire) out.push('burning');
   if (c.cursesWorn) out.push('curse');
   if (c.surprise) out.push('unaware');
@@ -87,6 +89,7 @@ export function readProperty(d: AffixDef): Reading {
       if ('status' in e && e.status && OF_STATUS[e.status] && e.kind !== 'deepen') makes.add(OF_STATUS[e.status]!);
       if (e.kind === 'shield') makes.add('shield');
       if (e.kind === 'charge') makes.add('charge');
+      if (e.kind === 'fervor') makes.add('roused');
       if (e.kind === 'glow') makes.add('light');
       if (e.kind === 'freeze') makes.add('chill');
       if (e.kind === 'heal') heals = true;

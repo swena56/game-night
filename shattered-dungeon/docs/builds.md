@@ -65,6 +65,9 @@ the two lowest tiers, and cursed rings with nothing to offer.
 storm weapon. The first property that spends it uses it up (weapon, then armor, then ring), so two spenders raise one blow and
 do not get a turn each.
 
+**Roused.** The other shared state: a kill (Famished Pact), an accursed kill (Reliquary) or a draught (Distilled) rouses you, and
+anything that waits for it answers.
+
 **Curses at every tier.** A curse no longer disappears when gear rolls Rare or better: it stays, in the open, with a pact and
 one more level. Rings take pacts too. Four ways to deal with one: a scroll, a merchant, Penitent armor, or wearing it on
 purpose.
@@ -121,5 +124,7 @@ nothing about noise, stealth, oil or exploration. A 1.00 there means "not a figh
 
 - No single property passes 1.8 and no pair passes 3; the strongest pair measured is about 2.1.
 - The ten ways of playing against plain gear: early 0.98 (fire) to 1.63 (darkness), late 1.30 (precision) to 2.82 (curses).
-  Early fire and early alchemy add nothing in the lab, where few foes die beside others and a seed is eaten every 12 turns.
+  That first pass left early fire and alchemy no better than plain gear: fire waited for a blazing enchantment, and Distilled
+  spent itself on one blow. Pyrebound now lights every third foe it hits, and a draught rouses Distilled for eight turns. With
+  12 seeds: early 1.08 (alchemy) to 1.66 (darkness), late 1.35 (venom) to 2.89 (curses).
 - Full runs (careful bot, 120 runs, seeds `SYN`): 34 wins (28%), against 35 (29%) before. The target is 15-35%.

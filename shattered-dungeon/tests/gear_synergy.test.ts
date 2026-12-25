@@ -256,6 +256,40 @@ describe('one charge, many sources', () => {
   });
 });
 
+describe('fire and alchemy stand on their own', () => {
+  it('Pyrebound lights its own foes, without a fire enchantment', () => {
+    const eng = solo();
+    const h = wear(eng.state.hero, ['pyrebound']);
+    const at = beside(h, 1);
+    eng.getFloor().enemies = [at];
+    const ctx = ctxOf(eng);
+    for (let i = 0; i < 3; i++) { expect(at.statuses).toEqual([]); gearOnBlow(ctx, h, at, blow()); }
+    expect(at.statuses.map((s) => s.kind)).toEqual(['burning']);
+    expect(gearStat(h, 'damage', { foe: at })).toBeCloseTo(1.2);
+  });
+
+  it('Distilled holds for eight turns after a draught, and splashes once', () => {
+    const eng = solo();
+    const h = wear(eng.state.hero, ['distilled']);
+    const [at, near] = [beside(h, 1), beside(h, 2)];
+    eng.getFloor().enemies = [at, near];
+    const hurt: [string, number][] = [];
+    const ctx = ctxOf(eng, hurt);
+    fireGear(ctx, h, 'consume');
+    tickGear(ctx, h); // the turn the draught itself took
+    let turns = 0;
+    while (gearStat(h, 'damage', { foe: at }) > 1) { turns++; gearOnBlow(ctx, h, at, blow()); tickGear(ctx, h); }
+    expect(turns).toBe(8);
+    expect(hurt).toEqual([[near.id, 4]]);
+  });
+
+  it('what rouses you is linked to what waits for it', () => {
+    const h = wear(solo().state.hero, ['distilled']);
+    h.inventory = [];
+    expect(gearLinks(h, piece('ring_might', 'charm_reliquary')).links.some((l) => l.token === 'roused')).toBe(true);
+  });
+});
+
 describe('darkness and the mind', () => {
   it('a critical on a foe caught unaware steadies you, five times a floor and no more', () => {
     const eng = solo();
