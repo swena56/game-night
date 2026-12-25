@@ -11,7 +11,7 @@ import { createItemFromTemplate } from '../core/content';
 import { GameEngine } from '../core/engine';
 import { chebyshev } from '../core/fov';
 import { TORCH_MAX } from '../core/light';
-import type { EnemyKind } from '../core/types';
+import { TileType, type EnemyKind, type WeaponEnchant } from '../core/types';
 
 export const TURNS = 60;
 export interface Setting {
@@ -33,6 +33,35 @@ const WAVES: readonly (readonly { kind: EnemyKind; elite?: boolean }[])[] = [
   [{ kind: 'shaman' }, { kind: 'skeleton' }],
 ];
 
+/** What a build brings besides its properties. */
+export interface Kit {
+  /** Blazing unless said otherwise. */
+  enchant?: WeaponEnchant;
+  /** All three pieces are cursed. */
+  cursed?: boolean;
+  /** The fight is in a flooded room. */
+  water?: boolean;
+  /** Eats a seed now and then where others use a wand. */
+  brew?: boolean;
+}
+
+/**
+ * The ten ways of playing, each as a hero who found the pieces: `early` with one fitting property a piece, `late` with
+ * the finest. Fought in the light and state of mind it is meant for.
+ */
+export const BUILDS: readonly { id: string; setting: 0 | 1 | 2 | 3; kit: Kit; early: string[]; late: string[] }[] = [
+  { id: 'fire', setting: 0, kit: {}, early: ['pyrebound', 'hearthbound'], late: ['pyrebound', 'candlewake', 'hearthbound', 'wyrmheart', 'charm_wick'] },
+  { id: 'frost', setting: 0, kit: { enchant: 'chilling' }, early: ['rimebound', 'coldhearted'], late: ['rimebound', 'winterbite', 'coldhearted', 'wraithweave', 'charm_rime'] },
+  { id: 'storm', setting: 0, kit: { enchant: 'shocking', water: true }, early: ['stormtouched', 'lightning_rod'], late: ['stormtouched', 'stormcaller', 'lightning_rod', 'bulwark', 'charm_coil'] },
+  { id: 'venom', setting: 0, kit: { enchant: 'venomous' }, early: ['festering', 'toadskin'], late: ['festering', 'plaguewright', 'toadskin', 'wraithweave', 'charm_adder'] },
+  { id: 'darkness', setting: 2, kit: {}, early: ['gloamforged', 'umbral'], late: ['gloamforged', 'duskfang', 'umbral', 'nightmantle', 'charm_quiet'] },
+  { id: 'light', setting: 0, kit: {}, early: ['emberlit', 'lanternbearer'], late: ['emberlit', 'dawnbrand', 'lanternbearer', 'daybreak', 'charm_lucid'] },
+  { id: 'curses', setting: 1, kit: { cursed: true }, early: ['malison', 'pact_lead'], late: ['malison', 'pact_hunger', 'pact_lead', 'penitent', 'charm_reliquary'] },
+  { id: 'defence', setting: 0, kit: {}, early: ['reckless', 'retort'], late: ['reckless', 'bloodsong', 'retort', 'bulwark', 'charm_lucid'] },
+  { id: 'alchemy', setting: 0, kit: { brew: true }, early: ['distilled', 'alchemists'], late: ['distilled', 'bloodsong', 'alchemists', 'bulwark', 'charm_gardener'] },
+  { id: 'precision', setting: 0, kit: {}, early: ['keen_eyed', 'sidestep'], late: ['keen_eyed', 'starfall', 'sidestep', 'wraithweave', 'charm_lucid'] },
+];
+
 export interface Bout {
   /** Health taken off foes, and off the hero (after shielding), per turn. */
   dealt: number;
@@ -47,7 +76,7 @@ export interface Bout {
 }
 
 /** `look` is called after every turn, for checks. */
-export function bout(ids: readonly string[], setting: Setting, seed: string, look?: (eng: GameEngine) => void): Bout {
+export function bout(ids: readonly string[], setting: Setting, seed: string, kit: Kit = {}, look?: (eng: GameEngine) => void): Bout {
   const eng = new GameEngine({ seed: `LAB-${seed}`, heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
   eng.skipStartBoon();
   eng.debugLoadTestMap(8);
@@ -56,9 +85,11 @@ export function bout(ids: readonly string[], setting: Setting, seed: string, loo
   Object.assign(hero, { level: 9, strength: 15, maxHp: 58, hp: 58, attackSkill: 18, defenseSkill: 12, talents: {} });
   const of = (slot: AffixDef['slot']) => ids.filter((id) => AFFIX_DEFS.find((d) => d.id === id)?.slot === slot);
   const weapon = eng.debugWearProperties('weapon', of('weapon'), 'sword');
-  weapon.enchant = 'blazing';
-  eng.debugWearProperties('armor', of('armor'), 'mail_armor');
-  eng.debugWearProperties('ring', of('ring'), 'ring_wealth');
+  weapon.enchant = kit.enchant ?? 'blazing';
+  const armor = eng.debugWearProperties('armor', of('armor'), 'mail_armor');
+  const ring = eng.debugWearProperties('ring', of('ring'), 'ring_wealth');
+  if (kit.cursed) for (const it of [weapon, armor, ring]) it.cursed = it.cursedKnown = true;
+  if (kit.water) for (const c of eng.getFloor().tiles) if (c.type === TileType.Floor) c.type = TileType.Water;
   const wand = createItemFromTemplate('wand_magic_missile', 'lab_wand', { identified: true });
   const frost = createItemFromTemplate('wand_frost', 'lab_frost', { identified: true });
   hero.inventory = [wand, frost];
@@ -102,7 +133,14 @@ export function bout(ids: readonly string[], setting: Setting, seed: string, loo
     const fuel = hero.torchFuel ?? 0;
     thisTurn = 0;
     let acted = false;
-    if (t % 6 === 0 && foe) acted = eng.zapItem((t % 12 ? frost : wand).id, foe.x, foe.y);
+    if (kit.brew) {
+      // seeds are scarcer than wand charges
+      if (t % 12 === 0 && foe) {
+        const seed = createItemFromTemplate('seed_earthroot', `lab_seed_${t}`, { identified: true });
+        hero.inventory.push(seed);
+        acted = eng.useItem(seed.id);
+      }
+    } else if (t % 6 === 0 && foe) acted = eng.zapItem((t % 12 ? frost : wand).id, foe.x, foe.y);
     if (!acted && foe && chebyshev(foe.x, foe.y, hero.x, hero.y) <= 1) acted = eng.moveOrAct(foe.x - hero.x, foe.y - hero.y);
     // walk up to a foe that keeps its distance, or it would shoot a standing target for the rest of the bout
     if (!acted && foe && chebyshev(foe.x, foe.y, hero.x, hero.y) > 1) {

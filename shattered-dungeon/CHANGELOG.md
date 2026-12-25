@@ -2,6 +2,40 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased: the regions
+
+How it all works is in docs/biomes.md.
+
+### Added
+- Each region has two layouts of its own: canals and basins, cell blocks and rotundas, caverns and mine galleries, avenues
+  and courts, roads over lava and over nothing. Floor 1 stays as it was.
+- Each region has one mechanic of its own: running water, drop gates, waking crystal, watching statues, breathing stone.
+- Ten hand-made rooms where people lived, held out or stopped.
+- Deeper floors now and then do something by themselves. It is always real and never harmful.
+- Stone near the stairs between two regions takes on the colour of the other one.
+
+### Fixed
+- A resumed run could send a patrolling foe a different way round than the run it was saved from.
+- A treasury gate could be hung in front of a wall inscription.
+
+## Unreleased: the reactive dungeon
+
+How it all works is in docs/reactive-dungeon.md.
+
+### Added
+- Frost turns water to ice for a while: no charge runs through it, footing on it is poor, and a kicked foe slides until
+  something stops it. Fire melts it into steam.
+- A door you shut is latched. Beasts have to batter it down, hands lift it, brutes and golems walk through it.
+- Foes with any sense step out of fire and gas, wait for a way to clear, and don't run into lava. The mindless still do not care.
+- Foes who carry fire will light the oil, grass or gas you stand in, a turn after they mark it.
+- A few light-shy foes put out the lamps near you unless your torch burns Bright. Some, running, slam doors behind them.
+- Gas seeps, and five rooms where these things meet: a flooded hall, a powder store, an overgrown den, a dead sanctuary and
+  a choked cellar. At most one on a floor, with foes the floor already had.
+- The tile tooltip says what is burning, leaking or frozen there and for how many turns; a foe's card says what doors and
+  fire are to it.
+
+### Changed
+- Explosions take doors off their hinges, and a mace or greataxe breaks a barricade.
 ## Unreleased
 
 ### Licence
@@ -28,6 +62,16 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## 1.3.1 (unreleased)
 
+### Added
+- Gear for more ways of playing: fire, frost, storm, venom and curses are now kinds of their own, with 30 new properties. A foe
+  that dies burning can pass the fire on or leave a light, a blocked blow can charge your next one, frost freezes the water it
+  lands in, and seeds and potions can arm a weapon.
+- Lightning from gear runs twice as far through a flooded room.
+- Rare and better gear can be cursed. It says so, and carries a pact and an extra level. Cursed rings carry pacts too.
+- The armorer can work a property of your choosing into Common or Uncommon gear, once a piece.
+- Item details say what a piece works with, what it clashes with and what it still needs. Comparing says what you gain and give up.
+  The backpack has a "Fits my gear" filter.
+
 ### Changed
 - The Vanguard's Aegis Sigil grows with every level and knits back by a share of itself. While it holds, your blows land 25%
   harder.
@@ -39,7 +83,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - The backup kept beside a saved run could be a copy of the save itself: leaving the page saves twice, and the second pushed
   the first into the backup's place. It now stays a turn behind.
 - A Chain Warden could hook you through the gate of a locked vault, and without its key you could not get out. Your own
-  Gaolbreaker Chains could do the same. Chains now stop at anything solid.
+  Gaolbreaker Chains could do the same. Chains now stop at anything solid, and
+  no longer slip between a wall and a hidden door or gate that meet at a corner.
 
 ## 1.3.0 (unreleased)
 

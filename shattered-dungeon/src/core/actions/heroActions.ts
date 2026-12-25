@@ -188,6 +188,7 @@ export function shutDoors(floor: DungeonFloor, doors: { x: number; y: number }[]
     const cell = getTile(floor, d.x, d.y)!;
     cell.type = TileType.DoorClosed;
     cell.ajar = undefined;
+    if (!floor.plainSenses) cell.latched = true; // doors.ts
     events.emit({ type: 'door_toggled', x: d.x, y: d.y, open: false });
   }
 }

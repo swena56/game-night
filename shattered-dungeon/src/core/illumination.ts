@@ -16,13 +16,14 @@
  * as sight: walls, shut doors and steam block it, and tall grass does past two tiles.
  */
 import { getTile, hasLineOfSight, isPassable } from './fov';
+import { glowing } from './regionMechanics';
 import { effectiveStance, TORCH_DIM, torchFuel } from './light';
 import { hasStatus } from './status';
 import { TileType, type DungeonFloor, type Hero } from './types';
 
 export type LightKind =
   | 'torch' | 'ally_torch' | 'wall_torch' | 'sconce' | 'hearth' | 'candle' | 'flare'
-  | 'brazier' | 'fire' | 'lava' | 'crystal' | 'fungus' | 'mirror' | 'pylon' | 'burning' | 'enchantment';
+  | 'brazier' | 'fire' | 'lava' | 'crystal' | 'woken' | 'fungus' | 'mirror' | 'pylon' | 'burning' | 'enchantment';
 
 export interface LightProfile {
   /** Reach in tiles; nothing past it. */
@@ -51,6 +52,7 @@ export const LIGHT_PROFILES: Record<LightKind, LightProfile> = {
   fire: { radius: 3, intensity: 0.8, comfort: 0.4, falloff: 0.7, color: 0xff7a2a, label: 'open flame' },
   lava: { radius: 3, intensity: 0.8, comfort: 0.45, falloff: 0.6, color: 0xff5a1e, label: 'the glow of the lava' },
   crystal: { radius: 3, intensity: 0.6, comfort: 0.15, falloff: 0.7, color: 0x7dd3fc, label: 'cold crystal light' },
+  woken: { radius: 5, intensity: 0.85, comfort: 0.42, falloff: 0.55, color: 0xa5e8ff, label: 'waking crystal' },
   fungus: { radius: 2, intensity: 0.45, comfort: 0.12, falloff: 0.8, color: 0x7ee0b0, label: 'fungus glow' },
   mirror: { radius: 2, intensity: 0.35, comfort: 0.1, falloff: 0.8, color: 0xcfe3ff, label: 'mirror glow' },
   pylon: { radius: 3, intensity: 0.65, comfort: 0.15, falloff: 0.7, color: 0xa78bfa, label: 'the pylon' },
@@ -158,6 +160,7 @@ export function illuminationAt(floor: DungeonFloor, x: number, y: number, opts: 
       if (cell.fire > 0) add('fire', tx, ty);
     }
   }
+  for (const i of glowing(floor)) add('woken', i % floor.width, Math.floor(i / floor.width));
   for (const s of floor.sconces ?? []) if (s.lit) add('sconce', s.fx, s.fy);
   if (wallTorchesBurn(floor)) for (const t of floor.torches) add('wall_torch', t.x, t.y);
   for (const f of floor.flares ?? []) if (f.turns > 0) add(f.candle ? 'candle' : 'flare', f.x, f.y);
@@ -188,7 +191,7 @@ function wallTorchesBurn(floor: DungeonFloor): boolean {
 }
 
 /** How far each steady source shows the ground round it to a hero whose own light doesn't reach (engine FOV). */
-const SHOW_RADIUS: Partial<Record<LightKind, number>> = { wall_torch: 2, lava: 1, fire: 2, brazier: 3, hearth: 3, pylon: 2, burning: 1 };
+const SHOW_RADIUS: Partial<Record<LightKind, number>> = { woken: 3, wall_torch: 2, lava: 1, fire: 2, brazier: 3, hearth: 3, pylon: 2, burning: 1 };
 
 /**
  * Tiles near (hx, hy) that the dungeon's own fires light, for a hero with little or no light of their own: lava, wall
@@ -216,6 +219,7 @@ export function environmentLitTiles(floor: DungeonFloor, hx: number, hy: number,
       if (cell.fire > 0) show('fire', x, y);
     }
   }
+  for (const i of glowing(floor)) show('woken', i % w, Math.floor(i / w));
   if (wallTorchesBurn(floor)) for (const t of floor.torches) show('wall_torch', t.x, t.y);
   for (const c of floor.campfires ?? []) show('hearth', c.x, c.y);
   for (const s of floor.stations ?? []) if (s.kind === 'brazier' && !s.used) show('brazier', s.x, s.y);

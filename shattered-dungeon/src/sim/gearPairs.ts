@@ -61,7 +61,7 @@ export function fightPairs(part = 0, of = 1): PairBout[] {
     const watch = new InvariantWatch();
     const faults: string[] = [];
     let n = 0;
-    const b = bout(ids, setting, `P${i}`, (eng) => { if (++n % 10 === 0 && faults.length < 5) faults.push(...watch.check(eng, n === 60)); });
+    const b = bout(ids, setting, `P${i}`, {}, (eng) => { if (++n % 10 === 0 && faults.length < 5) faults.push(...watch.check(eng, n === 60)); });
     return [{ ids, setting, bout: b, faults }];
   });
 }

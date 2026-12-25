@@ -19,6 +19,7 @@ import { getActiveSynergiesForItem, getArmorDrRange, getItemStrengthReq, getWeap
 import { getEffectiveStrength } from './combat';
 import { weaponFamily, WEAPON_TRAITS } from './loot';
 import { pactOf } from './affixData';
+import { worksWithWorn } from './gearLinks';
 import { AFFIX_BY_ID, CLASS_TOOLS, hasRarity, isArtifact, itemRarity, rarityRank } from './itemRarity';
 import type { Hero, Item } from './types';
 
@@ -197,8 +198,10 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
   const protectedMark = item.locked || item.favorite;
   const synergy = getActiveSynergiesForItem(hero, item);
   if (synergy.length) reasons.push(`Part of your ${synergy.map((s) => s.name).join(', ')} synergy.`);
+  const mates = worksWithWorn(hero, item, ctx.known);
+  if (mates.length) reasons.push(`Works with your ${mates.map((m) => m.category).join(' and ')}.`);
   const strength = getEffectiveStrength(hero);
-  const valuable = rank >= 2 || hasProperties(item) || synergy.length > 0;
+  const valuable = rank >= 2 || hasProperties(item) || synergy.length > 0 || mates.length > 0;
 
   if (item.category === 'ring' || item.category === 'wand') {
     const worn = item.category === 'ring' ? hero.equipment.ring : null;
@@ -209,6 +212,11 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
     if (!known) {
       reasons.push('Unidentified: its level and any curse are hidden.');
       return done('potential', 0, deltas);
+    }
+    const ringPact = pactOf(item);
+    if (item.cursed && item.cursedKnown && ringPact) {
+      reasons.push(`Cursed: it binds to you once worn. ${ringPact.name}: ${ringPact.text} ${ringPact.drawback}`);
+      return done('sidegrade', 0, deltas);
     }
     if (item.cursed && item.cursedKnown && !protectedMark) {
       reasons.push('Known to be cursed.');

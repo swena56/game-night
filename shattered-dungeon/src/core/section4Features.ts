@@ -8,6 +8,7 @@
  *  #39 Haunted echo-rooms (ghostly silhouettes hinting at trap locations, plus optional past-run echoes)
  *  #40 Branching mid-run sub-depths (2-floor side branch with higher risk & guaranteed relic reward)
  */
+import { BIOMES } from './biomes';
 import { walkableFromEntrance } from './actions/consumables';
 import {
   ALL_ELITE_AFFIXES,
@@ -47,28 +48,6 @@ const REGION_ENEMY_BY_DEPTH: Record<RegionId, EnemyKind[]> = {
   halls: ['succubus', 'evil_eye', 'scorpio'],
 };
 
-const TRANSITION_FLAVOR: Partial<Record<RegionId, { to: RegionId; title: string; flavor: string }>> = {
-  sewers: {
-    to: 'prison',
-    title: 'Cistern–Gaol Border',
-    flavor: 'Rusted iron grates and damp gaol stonework bleed into the cistern walls — the Iron Gaol lies just beyond.',
-  },
-  prison: {
-    to: 'caves',
-    title: 'Gaol–Cavern Border',
-    flavor: 'Rough-hewn cavern stone and faint crystal seams fracture the prison masonry ahead.',
-  },
-  caves: {
-    to: 'metropolis',
-    title: 'Cavern–Metropolis Border',
-    flavor: 'Dwarven-forged brass trim and carved flagstones emerge from the raw cavern rock.',
-  },
-  metropolis: {
-    to: 'halls',
-    title: 'Metropolis–Halls Border',
-    flavor: 'Obsidian fissures and pale ash drift up through the cracked marble — the Demon Halls await below.',
-  },
-};
 
 const BRANCH_DEFS: { minDepth: number; maxDepth: number; branchId: BranchId; name: string }[] = [
   { minDepth: 3, maxDepth: 4, branchId: 'flooded_undercroft', name: 'The Flooded Undercroft' },
@@ -251,7 +230,10 @@ export function placeLockedTreasury(
       !floor.perilousStairs || afterReach[floor.perilousStairs.y * floor.width + floor.perilousStairs.x] === 1;
     const branchOk =
       !floor.branchStairs || afterReach[floor.branchStairs.y * floor.width + floor.branchStairs.x] === 1;
-    if (!exitOk || !perilousOk || !branchOk || (isValid && !isValid(floor))) {
+    // nor hang the gate in front of a wall inscription, or shut the walk it describes away behind it
+    const sign = floor.inscription;
+    const signOk = !sign || (afterReach[sign.fy * floor.width + sign.fx] === 1 && afterReach[sign.searchY * floor.width + sign.searchX] === 1);
+    if (!exitOk || !perilousOk || !branchOk || !signOk || (isValid && !isValid(floor))) {
       gateTile.type = prevType;
       vault.kind = prevKind;
       continue;
@@ -316,19 +298,12 @@ export function placeTransitionRoom(
   isValid?: (floor: DungeonFloor) => boolean
 ): void {
   if (floor.depth >= maxDepth || floor.depth % 5 !== 4) return;
-  const meta = TRANSITION_FLAVOR[floor.region];
+  const meta = BIOMES[floor.region].border;
   if (!meta) return;
   const exitRoom = floor.rooms.find((r) => inRoom(r, floor.exit.x, floor.exit.y)) ?? floor.rooms.find((r) => r.kind === 'exit');
   if (!exitRoom) return;
 
-  const propType =
-    floor.region === 'sewers'
-      ? TileType.IronBars
-      : floor.region === 'prison'
-        ? TileType.Crystal
-        : floor.region === 'caves'
-          ? TileType.Pillar
-          : TileType.Embers;
+  const propType = meta.prop;
 
   // Place up to 2 non-blocking border props in room corners
   const corners = [

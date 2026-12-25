@@ -11,10 +11,11 @@
  * No random draws and no state: the triggered half, with its rests, costs and limits, is actions/gear.ts.
  * Competitive matches pass `classic` and only see the properties (and numbers) they have always had.
  */
-import { AFFIX_BY_ID, type AddStat, type AffixDef, type GearCond, type GearStat, type GearTheme, type StatMod } from './affixData';
-import { getTile } from './fov';
+import { AFFIX_BY_ID, pactOf, type AddStat, type AffixDef, type GearCond, type GearStat, type GearTheme, type StatMod } from './affixData';
+import { chebyshev, getTile } from './fov';
 import { illuminationAt, LIGHT_BANDS } from './illumination';
 import { sanityOf } from './sanity';
+import { LIGHT_SHY } from './variety';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
 
 type Wearer = Pick<Hero, 'equipment'>;
@@ -33,6 +34,7 @@ export const LIMITS: Record<GearStat, readonly [number, number]> = {
   sanityLoss: [0.4, 2],
   sanityGain: [0.3, 1.5],
   hollow: [0.5, 2.5],
+  mend: [0.5, 1.5],
   crit: [0, 0.45],
   critBonus: [0, 0.5],
   life: [0, 0.2],
@@ -42,18 +44,21 @@ export const LIMITS: Record<GearStat, readonly [number, number]> = {
   noise: [-3, 5],
   notice: [-2, 3],
   deathward: [0, 1],
+  unbound: [0, 1],
 };
-const ADDED: ReadonlySet<GearStat> = new Set<AddStat>(['crit', 'critBonus', 'life', 'phase', 'thorns', 'flatTaken', 'noise', 'notice', 'deathward']);
+const ADDED: ReadonlySet<GearStat> = new Set<AddStat>(['crit', 'critBonus', 'life', 'phase', 'thorns', 'flatTaken', 'noise', 'notice', 'deathward', 'unbound']);
 
 /** A critical hit's damage before anything raises it. */
 export const CRIT_MULT = 1.5;
 /** Armor at which a foe counts as armored. */
 export const ARMORED_DR = 3;
+/** How close open flame must be to count as near. */
+export const FLAME_REACH = 2;
 
 /** What the caller knows about the moment. Anything left out makes the conditions that need it false. */
 export interface GearMoment {
   floor?: DungeonFloor;
-  foe?: Pick<Enemy, 'hp' | 'maxHp' | 'statuses'> & Partial<Pick<Enemy, 'isElite' | 'isBoss' | 'dr' | 'shield' | 'x' | 'y'>>;
+  foe?: Pick<Enemy, 'hp' | 'maxHp' | 'statuses'> & Partial<Pick<Enemy, 'isElite' | 'isBoss' | 'dr' | 'shield' | 'x' | 'y' | 'kind'>>;
   surprise?: boolean;
   /** A charged smash, or a blow from an elite or boss. */
   heavyBlow?: boolean;
@@ -65,6 +70,28 @@ export interface GearMoment {
 export function lightAt(floor: DungeonFloor, hero: Hero): 'lit' | 'dark' | 'between' {
   const i = LIGHT_BANDS.indexOf(illuminationAt(floor, hero.x, hero.y, { hero }).band);
   return i >= LIGHT_BANDS.indexOf('steady') ? 'lit' : i <= LIGHT_BANDS.indexOf('dim') ? 'dark' : 'between';
+}
+
+/** Open flame close by: burning ground, lava, a brazier, a hearth, or a foe on fire. */
+export function flameNear(floor: DungeonFloor, at: { x: number; y: number }): boolean {
+  for (let y = at.y - FLAME_REACH; y <= at.y + FLAME_REACH; y++) {
+    for (let x = at.x - FLAME_REACH; x <= at.x + FLAME_REACH; x++) {
+      const c = getTile(floor, x, y);
+      if (c && (c.fire > 0 || c.type === TileType.Lava || c.type === TileType.Brazier)) return true;
+    }
+  }
+  return (floor.campfires ?? []).some((f) => chebyshev(f.x, f.y, at.x, at.y) <= FLAME_REACH)
+    || floor.enemies.some((e) => e.hp > 0 && chebyshev(e.x, e.y, at.x, at.y) <= FLAME_REACH && e.statuses.some((s) => s.kind === 'burning'));
+}
+
+/** How many worn pieces are cursed or carry a pact. */
+export function cursesWorn(hero: Wearer): number {
+  return [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].filter((i) => i && (i.cursed || pactOf(i))).length;
+}
+
+/** Can this worn piece come off? A curse holds it, unless other gear says otherwise. */
+export function heldByCurse(hero: Hero, item: Item | null | undefined): boolean {
+  return Boolean(item?.cursed) && gearStat(hero, 'unbound') <= 0;
 }
 
 /** The properties at work: worn, each counted once. */
@@ -85,17 +112,22 @@ export function condHolds(c: GearCond | undefined, hero: Hero, m: GearMoment): b
   if (c.sanityFrom !== undefined && sanityOf(hero) < c.sanityFrom) return false;
   if (c.hpBelow !== undefined && hero.hp >= hero.maxHp * c.hpBelow) return false;
   if (c.charged && !(hero.gear?.charged ?? 0)) return false;
+  if (c.fervor && !(hero.gear?.fervor ?? 0)) return false;
+  if (c.cursesWorn !== undefined && cursesWorn(hero) < c.cursesWorn) return false;
   if (c.surprise && !m.surprise) return false;
   if (c.heavyBlow && !m.heavyBlow) return false;
   if (c.fromAfar && !m.fromAfar) return false;
   const foe = m.foe;
+  if (c.upClose && !(foe && !m.fromAfar)) return false;
+  if (c.foeAccursed && !(foe && (foe.isElite || (foe.kind && LIGHT_SHY.has(foe.kind))))) return false;
   if (c.foeHpBelow !== undefined && !(foe && foe.hp < foe.maxHp * c.foeHpBelow)) return false;
   if (c.foeBig && !(foe && (foe.isElite || foe.isBoss))) return false;
   if (c.foeArmored && !(foe && ((foe.dr ?? 0) >= ARMORED_DR || (foe.shield ?? 0) > 0 || foe.statuses.some((s) => s.kind === 'barkskin')))) return false;
   if (c.foeStatus && !foe?.statuses.some((s) => c.foeStatus!.includes(s.kind))) return false;
   if (c.foeInWater && !inWater(m)) return false;
   if (c.foeWetOrChilled && !(inWater(m) || foe?.statuses.some((s) => s.kind === 'slow'))) return false;
-  // last, as it is the only one that takes any working out
+  // last, as these are the ones that take any working out
+  if (c.nearFire && !(m.floor && flameNear(m.floor, hero))) return false;
   if (c.light && !(m.floor && lightAt(m.floor, hero) === c.light)) return false;
   return true;
 }
@@ -131,7 +163,7 @@ export function gearStat(hero: Hero, stat: GearStat, m: GearMoment = {}): number
 /** always: no condition. on/off: depends on the hero, judged now. moment: depends on the foe or the blow. */
 export type AffixState = 'always' | 'on' | 'off' | 'moment';
 
-const FOE_KEYS: readonly (keyof GearCond)[] = ['foeHpBelow', 'foeBig', 'foeStatus', 'foeArmored', 'foeInWater', 'foeWetOrChilled', 'surprise', 'heavyBlow', 'fromAfar'];
+const FOE_KEYS: readonly (keyof GearCond)[] = ['foeHpBelow', 'foeBig', 'foeStatus', 'foeArmored', 'foeInWater', 'foeWetOrChilled', 'surprise', 'heavyBlow', 'fromAfar', 'upClose', 'foeAccursed'];
 
 /** Is this property at work where the hero stands? */
 export function affixState(d: AffixDef, hero: Hero, floor?: DungeonFloor): AffixState {
@@ -144,17 +176,30 @@ export function affixState(d: AffixDef, hero: Hero, floor?: DungeonFloor): Affix
     if (Object.keys(own).length < Object.keys(s.when).length) needsMoment = true;
     if (Object.keys(own).length) mine.push(own);
   }
-  for (const t of d.triggers ?? []) if (t.when?.light || t.when?.sanityBelow !== undefined) mine.push(t.when.light ? { light: t.when.light } : { sanityBelow: t.when.sanityBelow });
+  for (const t of d.triggers ?? []) {
+    const own = Object.fromEntries(Object.entries(t.when ?? {}).filter(([k]) => k !== 'charged' && !FOE_KEYS.includes(k as keyof GearCond))) as GearCond;
+    if (Object.keys(own).length) mine.push(own);
+  }
   if (!mine.length) return needsMoment ? 'moment' : 'always';
   return condHolds(mine[0], hero, { floor }) ? 'on' : 'off';
 }
 
-/** Themes of the properties on one item (minor ones don't make a build). */
-export function itemThemes(item: Pick<Item, 'affixes'>): GearTheme[] {
+/** What an enchantment, glyph or rune pulls towards. */
+const MAGIC_THEME: Record<string, GearTheme> = {
+  blazing: 'fire', chilling: 'frost', shocking: 'storm', venomous: 'venom', brimstone: 'fire', thorns: 'defence', viscosity: 'defence', camouflage: 'dark',
+  ember: 'fire', frost: 'frost', storm: 'storm', venom: 'venom',
+};
+
+/** Themes of the properties on one item (minor ones don't make a build), its enchantment and its rune. */
+export function itemThemes(item: Pick<Item, 'affixes'> & Partial<Pick<Item, 'enchant' | 'glyph' | 'socketedRune'>>): GearTheme[] {
   const out: GearTheme[] = [];
   for (const id of item.affixes ?? []) {
     const d = AFFIX_BY_ID.get(id);
     if (d && d.tier !== 'minor' && d.tier !== 'mythic' && !out.includes(d.theme)) out.push(d.theme);
+  }
+  for (const m of [item.enchant, item.glyph, item.socketedRune]) {
+    const t = m ? MAGIC_THEME[m] : undefined;
+    if (t && !out.includes(t)) out.push(t);
   }
   return out;
 }

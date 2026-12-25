@@ -5,7 +5,7 @@ import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
 import { noticeInscription, readInscription } from './inscriptions';
 import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
-import { gearStat } from './gearMods';
+import { gearStat, heldByCurse } from './gearMods';
 import { runeDamageMultiplier } from './runes';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
@@ -31,7 +31,7 @@ import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -122,7 +122,9 @@ import { bossDamage, measured } from './bossScripts';
 import { mendTick } from './wounds';
 import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
 import { relitInBattle } from './encounter';
-import { conductShock, flashDamage, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
+import { tickDisturbances } from './disturbances';
+import { bumpWorks, sweepFoe, tickWorks, type WorksCtx } from './regionMechanics';
+import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, sweepHollows, type HollowCtx } from './hollow';
@@ -2717,6 +2719,8 @@ export class CoopEngine {
           this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
           return 1;
         }
+        const worked = !this.state.match && floor.works && bumpWorks({ floor, heroes: this.getAliveHeroes(), events: this.events, log: (t, tone) => this.addLog(t, tone) }, hero, nx, ny);
+        if (worked) return worked === 'turn' ? 1 : 0;
         if (!this.state.match && floor.power && bumpSocket(this.delveCtx(), hero, nx, ny)) return 1;
         // Content expansion §6: a wayside event (offer, then bargain), shared with solo; never in a match
         if (!this.state.match && floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, hero, hero.playerName)) return 1;
@@ -3299,7 +3303,7 @@ export class CoopEngine {
         const item = hero.inventory[idx];
         if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return 0;
         const cur = hero.equipment[item.category];
-        if (cur?.cursed) return 0;
+        if (heldByCurse(hero, cur)) return 0;
         if (item.category === 'armor' && cur?.hasSeal) {
           cur.hasSeal = false;
           item.hasSeal = true;
@@ -3314,7 +3318,7 @@ export class CoopEngine {
 
       case 'unequip_slot': {
         const cur = hero.equipment[cmd.slot];
-        if (!cur || cur.cursed) return 0;
+        if (!cur || heldByCurse(hero, cur)) return 0;
         hero.equipment[cmd.slot] = null;
         hero.inventory.push(cur);
         this.recalcHeroDerived(hero);
@@ -3434,6 +3438,7 @@ export class CoopEngine {
             const dropped = { ...item, quantity: 1, id: this.allocId() };
             floor.groundItems.push({ x: lx, y: ly, item: dropped });
           } else {
+            this.gearEvent(hero, 'sow');
             for (const e of woke) {
               e.aiState = 'hunting';
               e.alerted = true;
@@ -4940,7 +4945,7 @@ export class CoopEngine {
   }
 
   /** Kick (#2589 item 6): the solo shove, for the party. Heavy foes and bosses don't budge. */
-  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number): void {
+  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number, slid = 0): void {
     const floor = this.getFloor();
     enemy.aiState = 'hunting';
     enemy.targetX = hero.x;
@@ -4995,7 +5000,12 @@ export class CoopEngine {
     } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
       this.addLog(`${hero.playerName} shoves ${enemy.name} onto a trap!`, 'positive');
       triggerTrap(floor, tx, ty, { isHero: false, enemy }, hero, this.rng, this.events, this.makeEnvCb(hero));
-    } else {
+    } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
+      if (slid === 0) this.addLog(`❄️ ${hero.playerName} sends ${enemy.name} skidding across the ice.`, 'combat');
+      this.kickEnemy(hero, enemy, dx, dy, slid + 1);
+    } else if (sweepFoe(floor, enemy, this.getAliveHeroes(), this.events)) {
+      this.addLog(`🌊 ${hero.playerName} puts ${enemy.name} in the current, and it is carried off.`, 'combat');
+    } else if (slid === 0) {
       this.addLog(`${hero.playerName} knocks ${enemy.name} back.`, 'combat');
     }
   }
@@ -6027,7 +6037,12 @@ export class CoopEngine {
     const alive = this.getAliveHeroes();
     if (this.state.match) floor.plainSenses = true; // a match saved by an older build
     tickEcosystem(floor, alive, this.state.turnId);
-    if (!this.state.match) tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
+    if (!this.state.match) {
+      tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
+      const works: WorksCtx = { floor, heroes: alive, acted: actingHeroIds, events: this.events, log: (t, tone) => this.addLog(t, tone) };
+      tickDisturbances(works);
+      tickWorks(works, (x, y) => isLit(floor, x, y));
+    }
     const lead = alive[0];
     if (lead) {
       const flashed = tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));
@@ -6503,6 +6518,7 @@ export class CoopEngine {
     if (item.category === 'seed') {
       consume();
       eatSeed(floor, hero, item.templateId, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone), this.frostTargets(hero));
+      this.gearEvent(hero, 'sow');
       return 1;
     }
     if (item.category === 'fuel') {

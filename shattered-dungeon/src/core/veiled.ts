@@ -19,6 +19,7 @@ import { createItemFromTemplate } from './content';
 import { findSite } from './secretChambers';
 import { hashSeed, SeededRNG } from './rng';
 import { DIRS_4, TileType, type DungeonFloor, type Item } from './types';
+import { floodMask } from './variety';
 import { claimedTiles } from './worldPlaces';
 
 export type VeiledKind = 'door' | 'shrine' | 'peddler';
@@ -74,6 +75,9 @@ export function placeVeiled(floor: DungeonFloor, floorSeed: number, allocId: () 
   const taken = claimedTiles(floor);
   for (const s of [...(floor.sconces ?? []), ...floor.torches]) taken.add(s.y * floor.width + s.x);
   for (const w of floor.weakWalls ?? []) taken.add(w.y * floor.width + w.x);
+  // not inside a vault still barred or bricked up: whoever gets in there has other things on their mind
+  const reach = floodMask(floor, floor.entrance.x, floor.entrance.y);
+  if (floor.plan) floor.tiles.forEach((t, i) => { if (!reach[i] && t.type === TileType.Floor) taken.add(i); });
   const make = (tpl: string, quantity = 1) => createItemFromTemplate(tpl, allocId(), { identified: true, quantity });
   const kind = rng.weightedPick<VeiledKind>([{ item: 'door', weight: 4 }, { item: 'shrine', weight: 3 }, { item: 'peddler', weight: 3 }]);
   if (kind === 'door') {

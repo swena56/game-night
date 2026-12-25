@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CoopEngine } from '../src/core/coopEngine';
 import { GameEngine } from '../src/core/engine';
+import { generateFloor } from '../src/core/dungeon';
+import { hashSeed } from '../src/core/rng';
 import { getTile } from '../src/core/fov';
 import { TileType, type DungeonFloor, type SimEvent } from '../src/core/types';
 import { packStateTiles, unpackStateTiles } from '../src/core/wire';
@@ -16,9 +18,18 @@ function sluice(f: DungeonFloor) {
   return { p, chest, flooded, gate, valve };
 }
 
+/** These read one known floor, laid out the classic way, tile by tile. */
+function pin(state: { floors: Record<number, DungeonFloor> }, seed: string): void {
+  let id = 0;
+  state.floors[2] = generateFloor(2, (hashSeed(seed) ^ hashSeed('floor-2')) >>> 0, 'normal', () => `pin_${id++}`, 25, false, 1, [], { plans: false });
+}
+
 function solo() {
   const engine = new GameEngine({ seed: 'SLUICE-5', heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
   engine.debugJumpFloor(2);
+  pin(engine.state, 'SLUICE-5');
+  Object.assign(engine.state.hero, engine.getFloor().entrance);
+  engine.debugResync();
   engine.debugClearEnemies();
   return engine;
 }
@@ -116,6 +127,7 @@ describe('linked sluice rooms (#32)', () => {
     Object.assign(b, { x: a.x + 1, y: a.y });
     engine.updateTurnMode();
     expect(engine.handlePlayerCommand('a', { type: 'stairs' }).ok).toBe(true);
+    pin(engine.state, 'SLUICE-5');
     const f = engine.getFloor();
     f.enemies = [];
     const { p, gate, flooded } = sluice(f);

@@ -1,4 +1,5 @@
 import { DIRS_8, TileType, type DungeonFloor } from './types';
+import { knownGaze } from './regionMechanics';
 import { getTile, inBounds, isPassable, isSolid } from './fov';
 
 export interface PathOptions {
@@ -12,6 +13,8 @@ export interface PathOptions {
   /** When true, intermediate path tiles must already be explored (strict fog-of-war compliance). */
   exploredOnly?: boolean;
   maxSteps?: number;
+  /** Hazards this walker can ignore (hazards.ts immunities). */
+  immune?: { fire: boolean; gas: boolean };
   /** Extra step cost per tile (phase 5: areas a teammate asked bots to avoid). Never applied to the goal. */
   extraCost?: Map<number, number>;
 }
@@ -27,10 +30,11 @@ export function diagonalBlocked(floor: DungeonFloor, x: number, y: number, dx: n
 const DIAGONAL_COST = 1.05;
 
 /** Extra cost of stepping onto a tile that hurts. */
-function hazardCost(cell: DungeonFloor['tiles'][number], levitating: boolean): number {
+function hazardCost(cell: DungeonFloor['tiles'][number], levitating: boolean, immune?: PathOptions['immune']): number {
   let cost = 0;
-  if (cell.fire > 0) cost += 12;
-  if (cell.toxicGas > 0) cost += 10;
+  if (cell.fire > 0 && !immune?.fire) cost += 12;
+  if ((cell.heat ?? 0) > 0 && !immune?.fire) cost += 8;
+  if (cell.toxicGas > 0 && !immune?.gas) cost += 10;
   if (cell.paralyticGas > 0) cost += 10;
   if (cell.type === TileType.TrapRevealed) cost += 15;
   if (cell.type === TileType.Lava && !levitating) cost += 25;
@@ -78,6 +82,9 @@ export function findPath(
   if (ex && ex.state === 'waiting' && !(ex.x === goalX && ex.y === goalY)) occupied.add(ex.y * floor.width + ex.x);
   const softOccupied = opts.softOccupied;
   const exploredOnly = opts.exploredOnly ?? false;
+
+  // a hero (foes always say what they are immune to) goes round ground a watcher is known to stare along
+  const watched = avoidHazards && !opts.immune ? knownGaze(floor) : null;
 
   const goalCell = floor.tiles[goalIdx];
   if (!isPassable(goalCell.type, levitating) && !allowGoalOccupied) {
@@ -162,7 +169,7 @@ export function findPath(
         stepCost += 6;
       }
       if (!isGoal && opts.extraCost) stepCost += opts.extraCost.get(nIdx) ?? 0;
-      if (avoidHazards && !isGoal) stepCost += hazardCost(cell, levitating);
+      if (avoidHazards && !isGoal) stepCost += hazardCost(cell, levitating, opts.immune) + (watched?.has(nIdx) ? 4 : 0);
 
       const tentativeG = curG + stepCost;
       if (tentativeG < (gScore.get(nIdx) ?? Infinity)) {

@@ -1,9 +1,10 @@
+import { BIOMES, REGION_IDS } from './biomes';
 import { hasRelic } from './relics';
 import { hashSeed } from './rng';
 import type { DungeonFloor, Hero, RegionId } from './types';
 
 /** TODO #12: subterranean regions whose passages draw wind. */
-export const WIND_REGIONS: ReadonlySet<RegionId> = new Set<RegionId>(['caves', 'sewers']);
+export const WIND_REGIONS: ReadonlySet<RegionId> = new Set<RegionId>(REGION_IDS.filter((r) => BIOMES[r].windy));
 /** A gust lasts this many turns. */
 export const GUST_TURNS = 4;
 /** About one turn in this many starts a gust (seeded from the floor and turn, so the combat rng is untouched). */

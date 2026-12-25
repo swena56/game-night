@@ -111,7 +111,7 @@ function tradeGoods(kind: MerchantKind, depth: number, rng: SeededRNG): Ware[] {
     case 'lampless':
       out.push(
         { tpl: rng.pick(gearPool('weapon', depth)), pact: true }, { tpl: rng.pick(gearPool('armor', depth)), pact: true },
-        { tpl: 'oil_lumen' }, { tpl: rng.chance(0.4) ? 'ring_gloam' : 'keepers_charm' }
+        { tpl: 'oil_lumen' }, { tpl: rng.chance(0.4) ? 'ring_gloam' : 'keepers_charm' }, { tpl: rng.pick([...ALL_RINGS]), pact: true }
       );
       return out;
     case 'peddler':

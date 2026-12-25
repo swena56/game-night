@@ -14,7 +14,7 @@ import { ENCHANT_TEXT } from '../core/merchantServices';
 import { VERDICT_META, type ItemEvaluation } from '../core/itemEval';
 import type { Item } from '../core/types';
 import { Pips } from './hud/Gauge';
-import { AffixList, ComparisonTable, rarityStyle, RarityTag, VerdictTag } from './inventoryUi';
+import { AffixList, ComparisonTable, GearLinks, PlayChanges, rarityStyle, RarityTag, VerdictTag } from './inventoryUi';
 import { getCategoryDisplayLabel, ItemIcon } from './ItemIcon';
 import { gearTrial, upgradePreview } from './upgradePreview';
 import { weaponSpeedPreview } from './weaponSpeed';
@@ -105,6 +105,7 @@ export const ItemDetails: React.FC<ItemDetailsProps> = ({ engine, item, worn = f
           {speed && <div><dt>Attack time</dt><dd>{speed.candidate.toFixed(2)}</dd></div>}
         </dl>
       ) : null}
+      {!worn && gear && <PlayChanges item={item} rival={rival} known={known} rivalKnown={Boolean(rival && engine.isItemIdentified(rival))} />}
       {(item.maxCharges ?? 0) > 0 && item.templateId !== 'spirit_bow' && (<>
         <p className="tw-item-charges">Charges <Pips n={item.charges ?? 0} max={item.maxCharges!} /> <b>{item.charges ?? 0}/{item.maxCharges}</b></p>
         {item.category === 'wand' && !engine.getFloor().plainSenses && (
@@ -124,7 +125,8 @@ export const ItemDetails: React.FC<ItemDetailsProps> = ({ engine, item, worn = f
           {item.hasSeal && <li><b>Aegis Sigil</b> Set into this armor.</li>}
         </ul>
       )}
-      <AffixList item={item} known={known} hero={hero} floor={engine.getFloor()} />
+      <AffixList item={item} known={known} hero={hero} floor={engine.getFloor()} worn={worn} />
+      {!brief && <GearLinks item={item} known={known} hero={hero} isKnown={(i) => engine.isItemIdentified(i)} />}
 
       {!worn && !coop && speed?.hasAdjacentEnemy && !brief && (
         <p className="spd-hint-line">{speed.mayActTwice ? 'At this speed a nearby foe may act twice between your attacks.' : 'No nearby foe is fast enough to act twice between these attacks.'}</p>

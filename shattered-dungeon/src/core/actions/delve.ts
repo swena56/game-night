@@ -4,6 +4,8 @@
  * serialise, so co-op clients see it through the normal state sync; the light itself (which tiles are lit) is
  * derived from `sconce.lit`, never from the renderer's lights.
  */
+import { describeSeep } from '../seeps';
+import { describeWorks, GLOW_RADIUS, glowing } from '../regionMechanics';
 import { describeDiscovery } from './discovery';
 import { createScaledMimic } from '../content';
 import { ENCOUNTER_DEFS } from '../encounters';
@@ -67,11 +69,12 @@ function sightHash(floor: DungeonFloor, near: readonly number[]): number {
   return h;
 }
 
-/** Tiles lit by the floor's burning sconces and active tossed flares. */
+/** Tiles lit by the floor's burning sconces, active tossed flares and waking crystals. */
 export function litTiles(floor: DungeonFloor): Set<number> {
   const lit = (floor.sconces ?? []).filter((s) => s.lit);
   const flares = (floor.flares ?? []).filter((f) => f.turns > 0);
-  const sig = `${lit.map((s) => s.id).join(',')}|${flares.map((f) => `${f.x},${f.y}`).join(';')}`;
+  const awake = glowing(floor);
+  const sig = `${lit.map((s) => s.id).join(',')}|${flares.map((f) => `${f.x},${f.y}`).join(';')}|${awake.join(',')}`;
   const hit = litCache.get(floor);
   if (hit && hit.sig === sig && hit.walls === sightHash(floor, hit.near)) return hit.set;
   const set = new Set<number>();
@@ -102,13 +105,29 @@ export function litTiles(floor: DungeonFloor): Set<number> {
       }
     }
   }
+  for (const i of awake) {
+    const cx = i % floor.width;
+    const cy = Math.floor(i / floor.width);
+    for (let y = Math.max(0, cy - GLOW_RADIUS); y <= Math.min(floor.height - 1, cy + GLOW_RADIUS); y++) {
+      for (let x = Math.max(0, cx - GLOW_RADIUS); x <= Math.min(floor.width - 1, cx + GLOW_RADIUS); x++) {
+        const t = floor.tiles[y * floor.width + x];
+        if (t.type === TileType.Wall || t.type === TileType.Void) continue;
+        near.add(y * floor.width + x);
+        if (hasLineOfSight(floor, cx, cy, x, y, GLOW_RADIUS + 1)) set.add(y * floor.width + x);
+      }
+    }
+  }
   const list = [...near];
   litCache.set(floor, { sig, near: list, walls: sightHash(floor, list), set });
   return set;
 }
 
+/** Any sconce, flare or waking crystal burning on this floor? */
+const hasOwnLight = (floor: DungeonFloor): boolean =>
+  Boolean(floor.sconces?.some((s) => s.lit) || floor.flares?.some((f) => f.turns > 0) || floor.works?.glow);
+
 export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
-  const hasLight = Boolean(floor.sconces?.some((s) => s.lit) || floor.flares?.some((f) => f.turns > 0));
+  const hasLight = hasOwnLight(floor);
   if (!hasLight) return false;
   return litTiles(floor).has(y * floor.width + x);
 }
@@ -120,7 +139,7 @@ export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
  * showing the ground beside them when the torch is out (illumination.ts). Matches keep their fair, tuned sight.
  */
 export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number, environment = true): Set<number> {
-  const hasLight = Boolean(floor.sconces?.some((s) => s.lit) || floor.flares?.some((f) => f.turns > 0));
+  const hasLight = hasOwnLight(floor);
   if (radius >= fullView || (!hasLight && !environment)) return computeFOV(floor, x, y, radius, true);
   const near = shadowcastTiles(floor, x, y, radius);
   const far = shadowcastTiles(floor, x, y, fullView);
@@ -394,7 +413,7 @@ export function afterHeroStep(ctx: DelveCtx): void {
     if (def && floor.enemies.some((e) => e.encounterId === enc.id && e.hp > 0)) ctx.log(`${def.icon} ${def.clue}`, 'danger');
   }
   // Handcrafted rooms: read the room's line the first time it comes into view
-  for (const v of floor.vignettes ?? []) {
+  for (const v of [...(floor.vignettes ?? []), ...(floor.situation ? [floor.situation] : [])]) {
     if (v.clued) continue;
     const room = floor.rooms[v.roomId];
     if (!room) continue;
@@ -545,6 +564,10 @@ export function afterChestOpened(ctx: DelveCtx, chest: Chest, opener: Hero, open
 
 /** Inspect text for phase 4 things on a tile (null when there is nothing). */
 export function describeDelveTile(floor: DungeonFloor, x: number, y: number): { title: string; detail: string } | null {
+  const works = describeWorks(floor, x, y);
+  if (works) return works;
+  const seep = describeSeep(floor, x, y);
+  if (seep) return seep;
   const known = describeDiscovery(floor, x, y);
   if (known) return known;
   const s = sconceAt(floor, x, y);

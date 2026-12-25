@@ -18,6 +18,7 @@ import { getTile, inBounds, isPassable } from '../fov';
 import { findPath } from '../pathfinding';
 import { SeededRNG } from '../rng';
 import { claimedRooms } from '../worldPlaces';
+import { tickSeeps } from '../seeps';
 import type { DelveCtx } from './delve';
 import { DIRS_4, TileType, type DungeonFloor, type Hero, type LogEntry, type RoomRect } from '../types';
 
@@ -213,6 +214,7 @@ export function liftShortcut(floor: DungeonFloor, x: number, y: number, log: Log
 
 /** Once a turn, before gas and fire move. */
 export function tickSetPieces(floor: DungeonFloor, heroes: Hero[], log: Log, drop: (floor: DungeonFloor) => void = () => {}): void {
+  tickSeeps(floor, heroes, log);
   const s = floor.shortcut;
   if (s && !s.seen && getTile(floor, s.x, s.y)?.visible) {
     s.seen = true;

@@ -1,10 +1,11 @@
 import { TileType, type DungeonFloor, type TileCell } from '../core/types';
+import { drawnType } from './terrainMemory';
 
 /** Remember a bank only after both adjoining cells have been visible together. */
 export function rememberedShoreline(source: TileCell | undefined, neighbour: TileCell | undefined, previous: boolean): boolean {
   if (!source?.explored || !neighbour?.explored) return false;
-  const liquid = source.type === TileType.Water || source.type === TileType.Lava;
-  const bank = neighbour.type !== TileType.Water && neighbour.type !== TileType.Lava &&
+  const liquid = drawnType(source.type) === TileType.Water || source.type === TileType.Lava;
+  const bank = drawnType(neighbour.type) !== TileType.Water && neighbour.type !== TileType.Lava &&
     neighbour.type !== TileType.Wall && neighbour.type !== TileType.DoorSecret && neighbour.type !== TileType.Void;
   // Either visible tile can invalidate an old edge; creating a new edge still requires seeing both together.
   if ((source.visible && !liquid) || (neighbour.visible && !bank)) return false;
@@ -18,7 +19,7 @@ export function observeWaterTiles(floor: DungeonFloor, memory: Uint8Array): void
   for (let i = 0; i < memory.length; i++) {
     const cell = floor.tiles[i];
     if (!cell?.explored) memory[i] = 0;
-    else if (cell.visible) memory[i] = cell.type === TileType.Water ? 2 : 1;
+    else if (cell.visible) memory[i] = drawnType(cell.type) === TileType.Water ? 2 : 1;
   }
 }
 

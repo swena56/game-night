@@ -10,7 +10,7 @@ import type { EnemyKind, RegionId } from './types';
 import { ENEMY_TEMPLATES } from './content';
 import { BOSS_SCRIPTS } from './bossScripts';
 import { regionSpawnTable } from './dungeon';
-import { registerContentCheck, REGIONS } from './contentIndex';
+import { registerContentCheck, REGIONS } from './contentChecks';
 
 export type Niche =
   /** Holds ground, hard to move, punishes a straight fight. */

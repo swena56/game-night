@@ -12,10 +12,11 @@ import { generateFloor, isBossDepth, lastFloorGen, validateFloor } from '../core
 import { isPassable } from '../core/fov';
 import { getRegionForDepth } from '../core/content';
 import { hashSeed } from '../core/rng';
+import { gazeOf } from '../core/regionMechanics';
 import { TileType, type DungeonFloor, type Item, type RegionId } from '../core/types';
 
 /** Bump when generation changes in a way that makes old failing-seed records meaningless. */
-export const GENERATOR_VERSION = '2026-12-23.3';
+export const GENERATOR_VERSION = '2026-12-24.2';
 
 export interface FloorIssue {
   /** `warn:` prefixed rules are reported but do not fail a floor. */
@@ -212,6 +213,39 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
     if (ex && !around[idx(floor.exit.x, floor.exit.y)]) add('npc_choke', `explorer at ${floor.explorer.x},${floor.explorer.y} stands in the only way to the exit`);
   }
   // world stamps must not strand their own centre or block the route (core covers the route)
+  // reactive dungeon: the prize of a situation can be walked to, and a gas seep sits in open floor
+  const sit = floor.situation;
+  if (sit && (!open[idx(sit.x, sit.y)] || at(sit.x, sit.y)?.roomId !== sit.roomId)) add('situation_reach', `${sit.id} at ${sit.x},${sit.y} cannot be reached`);
+  for (const q of floor.seeps ?? []) if (at(q.x, q.y)?.type !== TileType.Floor) add('seep_ground', `the gas seep at ${q.x},${q.y} is not in open floor`);
+
+  // the region's own mechanic: made of the tiles it says it is, workable, and never the price of getting through
+  const works = floor.works;
+  if (works) {
+    for (const [a, b] of works.flow ?? []) {
+      const to = tiles[b];
+      if (tiles[a]?.type !== TileType.Water) add('works_current', `the current at ${a % w},${(a / w) | 0} runs over ${TileType[tiles[a]?.type ?? 0]}`);
+      else if (!to || !isPassable(to.type, false) || to.type === TileType.Lava || to.type === TileType.TrapHidden || to.type === TileType.TrapRevealed || Math.max(Math.abs((a % w) - (b % w)), Math.abs(((a / w) | 0) - ((b / w) | 0))) !== 1) add('works_current', `the current carries from ${a % w},${(a / w) | 0} onto ${TileType[to?.type ?? 0]}`);
+    }
+    for (const g of works.gates ?? []) {
+      if (at(g.x, g.y)?.type !== TileType.Floor || !open[idx(g.x, g.y)]) add('works_gate', `the gateway at ${g.x},${g.y} is ${TileType[at(g.x, g.y)?.type ?? 0]}, or out of reach`);
+      if (at(g.wx, g.wy)?.type !== TileType.IronBars || ![-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => open[idx(g.wx + dx, g.wy + dy)]))) add('works_gate', `the winch at ${g.wx},${g.wy} can't be worked`);
+    }
+    for (const o of works.watchers ?? []) {
+      const line = gazeOf(floor, o);
+      if (!line.length) add('works_watcher', `the watcher at ${o.x},${o.y} sees nothing`);
+      if (line.includes(idx(floor.entrance.x, floor.entrance.y)) || line.includes(idx(floor.exit.x, floor.exit.y))) add('works_watcher', `the watcher at ${o.x},${o.y} stares at the stairs`);
+    }
+    if (works.vents?.length) {
+      const cracks = new Map(works.vents.map((v) => [idx(v.x, v.y), tiles[idx(v.x, v.y)].type]));
+      for (const [i, t] of cracks) if (t !== TileType.Floor) add('works_vent', `the crack at ${i % w},${(i / w) | 0} is in ${TileType[t]}`);
+      for (const i of cracks.keys()) tiles[i].type = TileType.Wall;
+      const cold = reach(floor, floor.entrance.x, floor.entrance.y, true);
+      for (const [i, t] of cracks) tiles[i].type = t;
+      const cut = tiles.findIndex((_, i) => open[i] && !cold[i] && !cracks.has(i));
+      if (cut >= 0) add('works_vent', `${cut % w},${(cut / w) | 0} can only be reached over a breathing crack`);
+    }
+  }
+
   for (const s of floor.stories ?? []) {
     let near = false;
     for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) if (open[idx(s.x + dx, s.y + dy)] ?? 0) near = true;

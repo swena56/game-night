@@ -40,7 +40,7 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
   const filled = feed(hero, foodFill(item.templateId, dietMultiplier));
   mealComfort(hero, log);
   const ft = foodTalents(hero); // phase 3: Ember Mend heals more, Tallow Render feeds the torch
-  dietMultiplier *= ft.healMult * relicHealMult(hero) * artifactHealMult(hero);
+  dietMultiplier *= ft.healMult * relicHealMult(hero) * artifactHealMult(hero) * gearStat(hero, 'mend');
   // round 2: Grave Salt — food fills you but heals nothing
   const salted = hasRelic(hero, 'grave_salt');
   if (salted) dietMultiplier = 0;

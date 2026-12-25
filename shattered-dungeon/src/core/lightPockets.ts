@@ -42,6 +42,14 @@ export function darkWalk(floor: DungeonFloor): { x: number; y: number; steps: nu
   return { x: worst % w, y: (worst / w) | 0, steps: cost(worst) };
 }
 
+/** The tiles of the walk a wall inscription describes, from its foot to the place to search. Nothing goes down on them. */
+export function signWalk(floor: DungeonFloor): number[] {
+  const m = floor.inscription;
+  if (!m) return [];
+  const n = Math.max(Math.abs(m.searchX - m.fx), Math.abs(m.searchY - m.fy));
+  return Array.from({ length: n + 1 }, (_, k) => (m.fy + Math.sign(m.searchY - m.fy) * k) * floor.width + m.fx + Math.sign(m.searchX - m.fx) * k);
+}
+
 /** Hang cold sconces until no reachable tile is too far from one. No random draws; most floors need none. */
 export function hangMissingSconces(floor: DungeonFloor): void {
   for (let n = 0; n < 6; n++) {
@@ -50,7 +58,25 @@ export function hangMissingSconces(floor: DungeonFloor): void {
     const { width: w, height: h, tiles } = floor;
     const taken = new Set([...(floor.sconces ?? []), ...floor.torches].map((s) => s.y * w + s.x));
     let best: { x: number; y: number; fx: number; fy: number; d: number } | null = null;
-    for (let y = Math.max(1, far.y - 4); y <= Math.min(h - 2, far.y + 4); y++) {
+    if (floor.plan) {
+      // on a road over lava the nearest wall as the crow flies may be a long walk off: take the nearest on foot
+      const clear = new Set(signWalk(floor));
+      const seen = new Set([far.y * w + far.x]);
+      const q = [...seen];
+      for (let head = 0; head < q.length && !best; head++) {
+        const x = q[head] % w, y = (q[head] / w) | 0;
+        if (tiles[q[head]].type === TileType.Floor && !clear.has(q[head])) {
+          const wall = DIRS_4.find(({ dx, dy }) => tiles[(y + dy) * w + x + dx]?.type === TileType.Wall && !taken.has((y + dy) * w + x + dx));
+          if (wall) best = { x: x + wall.dx, y: y + wall.dy, fx: x, fy: y, d: 0 };
+        }
+        for (const { dx, dy } of DIRS_4) {
+          const n = (y + dy) * w + x + dx;
+          if (seen.has(n) || !tiles[n] || !isPassable(tiles[n].type, false)) continue;
+          seen.add(n);
+          q.push(n);
+        }
+      }
+    } else for (let y = Math.max(1, far.y - 4); y <= Math.min(h - 2, far.y + 4); y++) {
       for (let x = Math.max(1, far.x - 4); x <= Math.min(w - 2, far.x + 4); x++) {
         if (tiles[y * w + x].type !== TileType.Floor) continue;
         const d = Math.abs(x - far.x) + Math.abs(y - far.y);

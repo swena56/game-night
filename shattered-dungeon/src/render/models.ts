@@ -1944,6 +1944,61 @@ export function createSteamCloudMesh(seed = 0, turns = 3): THREE.Group {
 }
 
 
+const iceMats = new Map<string, THREE.Material>();
+let iceGeo: { slab: THREE.BufferGeometry; cracks: THREE.BufferGeometry } | null = null;
+
+/**
+ * A sheet of ice over a pool tile, flush with the floor so whoever crosses it walks level. All tiles share one slab, one
+ * crack pattern and a handful of materials (marked shared, so a rebuild never disposes of them): a frozen hall costs a
+ * draw call or two a tile. The last turns show white cracks.
+ */
+export function createIceSheetMesh(seed = 0, cracked = false): THREE.Group {
+  if (!iceGeo) {
+    const slab = new THREE.BoxGeometry(1, 0.05, 1);
+    const pts: number[] = [];
+    // three jagged runs out of the middle; a thin ribbon each, so they read at phone size without line widths
+    for (let k = 0; k < 4; k++) {
+      let px = 0, pz = 0;
+      const a = k * 1.57 + 0.4;
+      for (let i = 1; i <= 3; i++) {
+        const b = a + (i % 2 ? 0.35 : -0.35);
+        const nx = px + Math.cos(b) * 0.16, nz = pz + Math.sin(b) * 0.16;
+        const ox = -Math.sin(b) * 0.012, oz = Math.cos(b) * 0.012;
+        pts.push(px - ox, 0, pz - oz, nx + ox, 0, nz + oz, px + ox, 0, pz + oz, px - ox, 0, pz - oz, nx - ox, 0, nz - oz, nx + ox, 0, nz + oz);
+        px = nx; pz = nz;
+      }
+    }
+    const cracks = new THREE.BufferGeometry();
+    cracks.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    cracks.computeVertexNormals();
+    slab.userData.shared = cracks.userData.shared = true;
+    iceGeo = { slab, cracks };
+  }
+  const mat = (key: string, make: () => THREE.Material) => {
+    let m = iceMats.get(key);
+    if (!m) {
+      m = make();
+      m.userData.shared = true;
+      iceMats.set(key, m);
+    }
+    return m;
+  };
+  const g = new THREE.Group();
+  const slab = new THREE.Mesh(iceGeo.slab, mat('slab', () => new THREE.MeshStandardMaterial({
+    color: 0x8fc3e8, emissive: 0x1b4560, emissiveIntensity: 0.4, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.78,
+  })));
+  slab.position.y = -0.02;
+  slab.receiveShadow = true;
+  g.add(slab);
+  if (cracked) {
+    const c = new THREE.Mesh(iceGeo.cracks, mat('cracks', () => new THREE.MeshBasicMaterial({ color: 0xf8fdff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })));
+    c.position.y = 0.012;
+    c.rotation.y = (seed % 7) * 0.9;
+    g.add(c);
+  }
+  return g;
+}
+
 /** Dark glossy oil slick puddle for oiled floor tiles. */
 export function createOilSlickMesh(seed = 0, turns = 10): THREE.Group {
   const g = new THREE.Group();
@@ -2403,13 +2458,14 @@ export function createIronBarsMesh(): THREE.Group {
   return finishModel(g);
 }
 
-export function createCrystalMesh(): THREE.Group {
+/** `awake`: it has taken someone's light and is giving it back (core/regionMechanics.ts). */
+export function createCrystalMesh(awake = false): THREE.Group {
   const g = new THREE.Group();
   const rockMat = sharedMat('prop_stone_dark', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.88,
+    color: awake ? 0xb8ecff : 0x38bdf8,
+    emissive: awake ? 0x55c8ff : 0x0284c7,
+    emissiveIntensity: awake ? 2.1 : 0.88,
     roughness: 0.16,
     metalness: 0.22,
   });

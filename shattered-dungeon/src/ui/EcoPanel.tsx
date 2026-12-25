@@ -45,7 +45,7 @@ export const EcoPanel: React.FC<{ engine: GameEngine }> = ({ engine }) => {
           const d = noise ? noise.field[y * floor.width + x] : 9999;
           c.fillStyle = noise && d <= noise.radius ? `rgba(56,189,248,${1 - (d / (noise.radius + 1)) * 0.85})` : '#0f172a';
         } else {
-          c.fillStyle = t.fire > 0 ? '#f97316' : t.toxicGas > 0.35 ? '#65a30d' : (t.oil ?? 0) > 0 ? '#a16207' : t.type === TileType.Water ? '#0369a1' : t.type === TileType.Lava ? '#b91c1c' : '#334155';
+          c.fillStyle = t.fire > 0 ? '#f97316' : t.toxicGas > 0.35 ? '#65a30d' : (t.oil ?? 0) > 0 ? '#a16207' : t.type === TileType.Ice ? '#a5c9dc' : t.type === TileType.Water ? '#0369a1' : t.type === TileType.Lava ? '#b91c1c' : '#334155';
         }
         c.fillRect(x * S, y * S, S, S);
       }

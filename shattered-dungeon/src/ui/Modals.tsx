@@ -6,6 +6,7 @@ import type { MerchantKind } from '../core/economy';
 import { BOSS_PRACTICE,bossPractice,ONE_EMBER,practiceBossName,practiceUnlocked,runDepth } from '../core/runModes';
 import type { SeedBookmark } from '../save/storage';
 import { LEGENDARY_DEFS as LEGENDARIES } from '../core/legendaryData';
+import { worksWithWorn } from '../core/gearLinks';
 import { CHAMBER_DEFS,type ChamberKind } from '../core/secretChambers';
 import { CODEX_BOSSES } from '../core/codexDiscoveries';
 import { RENDER_DELAY,renderOilFor } from '../core/hunger';
@@ -309,15 +310,16 @@ export const InventoryModal: React.FC<ModalProps> = ({
     (q === 'upgrades' && (verdictOf(it) === 'upgrade' || verdictOf(it) === 'potential')) ||
     (q === 'junk' && isJunk(it)) ||
     (q === 'enchanted' && isEnchanted(it)) ||
+    (q === 'works' && worksWithWorn(hero, it, known).length > 0) ||
     (q === 'usable' && isUsable(it));
 
   const filterCounts: Record<InvCategory, number> = { all: 0, weapons: 0, armor: 0, trinkets: 0, potions: 0, scrolls: 0, supplies: 0 };
-  const quickCounts: Record<InvQuick, number> = { none: 0, upgrades: 0, junk: 0, enchanted: 0, usable: 0 };
+  const quickCounts: Record<InvQuick, number> = { none: 0, upgrades: 0, works: 0, junk: 0, enchanted: 0, usable: 0 };
   for (const it of hero.inventory) {
     if (pouchSection(it) || isQuestItem(it)) continue;
     filterCounts.all++;
     for (const key of ['weapons', 'armor', 'trinkets', 'potions', 'scrolls', 'supplies'] as const) if (matchesFilter(it, key)) filterCounts[key]++;
-    for (const key of ['upgrades', 'junk', 'enchanted', 'usable'] as const) if (matchesQuick(it, key)) quickCounts[key]++;
+    for (const key of ['upgrades', 'works', 'junk', 'enchanted', 'usable'] as const) if (matchesQuick(it, key)) quickCounts[key]++;
   }
 
   const query = search.trim().toLocaleLowerCase();
@@ -769,6 +771,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
               {(
                 [
                   ['upgrades', 'Upgrades'],
+                  ['works', 'Fits my gear'],
                   ['junk', 'Junk'],
                   ['enchanted', 'Special'],
                   ['usable', 'Usable now'],

@@ -24,12 +24,14 @@ export interface RoomTemplate {
   name: string;
   region: RegionId;
   /** Rows of the layout. '.' floor (kept), '#' pillar, '~' water, '"' tall grass, ',' grass, 'B' bookshelf,
-   *  '*' crystal, 'L' lava, 'P' pedestal with the reward, 'R' the reward on the floor. */
+   *  '*' crystal, 'C' crate (cover), 'e' cold ashes, 'L' lava, 'P' pedestal with the reward, 'R' the reward on the floor. */
   rows: string[];
   /** Shown once, the first time the room comes into view. */
   lore: string;
   /** Reward template ids, one picked. */
   rewards: string[];
+  /** Added after competitive maps were fixed: never on those. */
+  late?: boolean;
 }
 
 export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
@@ -153,6 +155,97 @@ export const ROOM_TEMPLATES: readonly RoomTemplate[] = [
     lore: 'A slag basin: boiling channels hiss against a quench pool, shrouding the center in scalding mist.',
     rewards: ['potion_purification', 'potion_shielding', 'scroll_teleport', 'oil_flask_large'],
   },
+  // people lived here, or held out here, or stopped here: 2026-12-24
+  {
+    id: "raft_village",
+    name: "Raft Village",
+    region: "sewers",
+    late: true,
+    rows: ["C~e~C", "..R..", "C~.~C"],
+    lore: "Raft houses, roped to the pillars and settled on the mud. The cook fire has been out for years, and nobody took the pots.",
+    rewards: ["potion_healing", "oil_flask_large", "scroll_magic_mapping", "potion_frost"],
+  },
+  {
+    id: "last_weir",
+    name: "The Last Weir",
+    region: "sewers",
+    late: true,
+    rows: ["C.C.C", "..e..", ".#R#."],
+    lore: "Somebody held this end of the room against that one: crates stacked waist-high, a gap to strike through, a pack behind it. The crates still stop arrows.",
+    rewards: ["potion_shielding", "potion_healing", "stone_blink", "oil_flask_large"],
+  },
+  {
+    id: "mutineers_line",
+    name: "Mutineers' Line",
+    region: "prison",
+    late: true,
+    rows: ["CC.CC", "..e..", ".R..."],
+    lore: "Bunks and crates dragged into a wall, facing the door. The prisoners held it for some days, going by the ash. One gap was left, and it is still the only good place to stand.",
+    rewards: ["potion_healing", "scroll_teleport", "potion_shielding", "oil_flask_large"],
+  },
+  {
+    id: "chaplains_cell",
+    name: "Chaplain's Cell",
+    region: "prison",
+    late: true,
+    rows: ["B...B", "..P..", "#...#"],
+    lore: "The chaplain's cell, unlocked from the inside. Names fill the margins of every book: all the prisoners, and then all the guards.",
+    rewards: ["scroll_remove_curse", "scroll_enchantment", "potion_healing", "stone_enchantment"],
+  },
+  {
+    id: "surveyors_camp",
+    name: "Surveyors' Camp",
+    region: "caves",
+    late: true,
+    rows: ["*.e.*", ".C.C.", "*.R.*"],
+    lore: "A surveying party camped among the crystals. Their last map is chalked on the floor, and it shows this cave longer than it is.",
+    rewards: ["scroll_magic_mapping", "potion_haste", "oil_flask_large", "potion_healing"],
+  },
+  {
+    id: "prop_yard",
+    name: "Prop Yard",
+    region: "caves",
+    late: true,
+    rows: ["#.C.#", "..R..", "#.C.#"],
+    lore: "Timbers for a gallery that was never dug. The miners left their tools in a tidy row, handles toward the way out.",
+    rewards: ["stone_blink", "potion_healing", "scroll_teleport", "seed_sungrass"],
+  },
+  {
+    id: "shuttered_market",
+    name: "Shuttered Market",
+    region: "metropolis",
+    late: true,
+    rows: ["C.C.C", ".....", "C.R.C"],
+    lore: "Market stalls, shuttered for the night by people who meant to be back. The prices are still up. One buys \"an hour\".",
+    rewards: ["potion_shielding", "scroll_upgrade", "potion_healing", "stone_enchantment"],
+  },
+  {
+    id: "toll_barrier",
+    name: "Toll Barrier",
+    region: "metropolis",
+    late: true,
+    rows: ["#C.C#", "..R..", "#C.C#"],
+    lore: "A toll barrier with cover on both sides, so it could be held against the street or against the gate. The scratches are all on the inside.",
+    rewards: ["scroll_teleport", "potion_invisibility", "oil_flask_large", "potion_shielding"],
+  },
+  {
+    id: "expeditions_end",
+    name: "Expedition's End",
+    region: "halls",
+    late: true,
+    rows: ["C.e.C", "..R..", "#...#"],
+    lore: "An expedition stopped here with food, oil and a good fire, and sat down in a ring. Five packs. There is room in the ring for one more.",
+    rewards: ["potion_healing", "oil_flask_large", "scroll_upgrade", "potion_strength"],
+  },
+  {
+    id: "penitents_wall",
+    name: "Penitents' Wall",
+    region: "halls",
+    late: true,
+    rows: ["#C#C#", ".....", "L.P.L"],
+    lore: "The faithful walled themselves in to face what was coming up the stairs. The wall is whole. They are not behind it.",
+    rewards: ["potion_shielding", "scroll_enchantment", "potion_purification", "stone_enchantment"],
+  },
 ];
 
 /** Chance a floor gets one templated room. */
@@ -163,6 +256,8 @@ export function templateRng(floorSeed: number): SeededRNG {
 }
 
 export interface TemplateCtx extends Grid {
+  /** Rooms added since competitive maps were fixed may be used. */
+  late?: boolean;
   floorSeed: number;
   region: RegionId;
   rooms: RoomRect[];
@@ -188,14 +283,14 @@ export interface PlacedTemplate {
 
 /** Ground a template may lay over: plain floor and the soft dressing the generator scatters (puddles, grass). */
 const SOFT = new Set<TileType>([TileType.Floor, TileType.Water, TileType.Grass, TileType.HighGrass, TileType.Embers]);
-const BLOCK: Record<string, TileType> = { '#': TileType.Statue, B: TileType.Bookshelf, '*': TileType.Crystal };
-const OPEN: Record<string, TileType> = { '~': TileType.Water, '"': TileType.HighGrass, ',': TileType.Grass, P: TileType.Pedestal };
+const BLOCK: Record<string, TileType> = { '#': TileType.Statue, B: TileType.Bookshelf, '*': TileType.Crystal, C: TileType.Crate };
+const OPEN: Record<string, TileType> = { '~': TileType.Water, '"': TileType.HighGrass, ',': TileType.Grass, P: TileType.Pedestal, e: TileType.Embers };
 
 /** Place at most one template on a standard floor. Returns what was placed, or null. */
 export function placeRoomTemplate(ctx: TemplateCtx): PlacedTemplate | null {
   const rng = templateRng(ctx.floorSeed);
   if (!rng.chance(TEMPLATE_CHANCE)) return null;
-  const pool = ROOM_TEMPLATES.filter((t) => t.region === ctx.region);
+  const pool = ROOM_TEMPLATES.filter((t) => t.region === ctx.region && (ctx.late || !t.late));
   if (pool.length === 0) return null;
   const tpl = rng.pick(pool);
   // the layout turns on its side to fit a tall room

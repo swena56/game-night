@@ -9,11 +9,15 @@
  *                   standing in it (heroes too: don't zap the pool you are wading in)
  *   fire  + gas     a flame touching a toxic cloud burns the whole cloud off in one flash: everyone inside takes a
  *                   burst and catches fire, and the gas is gone
- *   frost + water   frost over water freezes it around the legs of whoever stands there (Rooted)
+ *   frost + water   frost over water freezes it around the legs of whoever stands there (Rooted), and the pool itself
+ *                   turns to ice for ICE_TURNS: no charge runs through it, it puts out no fire and hides no scent,
+ *                   whoever stands on it dodges worse, and anything kicked across it keeps sliding
+ *   fire  + ice     flame on or beside ice melts it in a hiss of steam
  *
  * Every reaction is deterministic (no random draws), so seeded floors, co-op lockstep and replays are unchanged
  * unless a reaction actually fires. Competitive matches pass `off` and keep their tuning.
  */
+import { WAKE_REACH, wakeCrystals } from './regionMechanics';
 import { insulatorTakes, shockImmune } from './legendaries';
 import { recordFloorCounterplay } from './bossScripts';
 import { DIRS_4, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
@@ -62,6 +66,7 @@ export interface ShockCtx {
  * POOL_SHARE of it (at least 1). `skipIds` are actors the strike itself already hit. Returns how many it reached.
  */
 export function conductShock(ctx: ShockCtx, x: number, y: number, dmg: number, skipIds: readonly string[] = []): number {
+  wakeCrystals(ctx.floor, x, y, WAKE_REACH, ctx.events); // the Warren's crystal answers a spark
   const pool = waterPool(ctx.floor, x, y);
   if (pool.length < 2) return 0;
   const wet = new Set(pool.map((p) => p.y * ctx.floor.width + p.x));
@@ -198,6 +203,7 @@ export function freezeWater(
     events?.emit({ type: 'status_applied', targetId: h.id, kind: 'rooted', x: h.x, y: h.y });
     n++;
   }
+  freezePool(floor, cx, cy, radius, events);
   return n;
 }
 
@@ -399,4 +405,70 @@ export function igniteOil(floor: DungeonFloor, events?: EventBus): { x: number; 
     }
   }
   return ignited;
+}
+
+// ---- ice --------------------------------------------------------------------------------------------------------
+
+/** Turns a frozen pool holds before it thaws. */
+export const ICE_TURNS = 12;
+/** From here down the ice is drawn cracked, so nobody is surprised when the water comes back. */
+export const ICE_CRACKING = 3;
+/** Share of its defence anyone standing on ice keeps. */
+export const ICE_FOOTING = 0.8;
+/** Tiles a shoved body slides across ice, past the shove itself. */
+export const ICE_SLIDE = 3;
+
+/** Turn the water within `radius` to ice. Competitive matches keep their tuning: frost only roots there. */
+export function freezePool(floor: DungeonFloor, cx: number, cy: number, radius: number, events?: EventBus): number {
+  if (floor.plainSenses) return 0;
+  let n = 0;
+  for (let y = cy - radius; y <= cy + radius; y++) {
+    for (let x = cx - radius; x <= cx + radius; x++) {
+      const c = getTile(floor, x, y);
+      if (!c || (c.type !== TileType.Water && c.type !== TileType.Ice)) continue;
+      if (c.type === TileType.Water) {
+        c.type = TileType.Ice;
+        events?.emit({ type: 'ice_changed', x, y, frozen: true });
+        n++;
+      }
+      c.ice = ICE_TURNS;
+    }
+  }
+  return n;
+}
+
+function thaw(cell: DungeonFloor['tiles'][number]): void {
+  cell.type = TileType.Water;
+  delete cell.ice;
+}
+
+/** One turn on the ice: it melts at once where a flame or lava touches it, and thaws by itself when its time is up. */
+export function tickIce(floor: DungeonFloor, events?: EventBus): void {
+  const { width, tiles } = floor;
+  const melted: number[] = [];
+  for (let i = 0; i < tiles.length; i++) {
+    const c = tiles[i];
+    if (c.type !== TileType.Ice) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    const hot = (t: DungeonFloor['tiles'][number] | null | undefined) => Boolean(t && (t.fire > 0 || t.type === TileType.Lava));
+    if (hot(c) || DIRS_4.some((d) => hot(getTile(floor, x + d.dx, y + d.dy)))) melted.push(i);
+    else if ((c.ice = (c.ice ?? 1) - 1) <= 0) {
+      thaw(c);
+      events?.emit({ type: 'ice_changed', x, y, frozen: false });
+    }
+  }
+  for (const i of melted) {
+    const x = i % width;
+    const y = (i - x) / width;
+    thaw(tiles[i]);
+    tiles[i].fire = 0;
+    spawnSteam(floor, x, y);
+    events?.emit({ type: 'ice_changed', x, y, frozen: false });
+  }
+}
+
+/** What standing on (x, y) does to a body's defence: ice is bad footing for heroes and foes alike. */
+export function footing(floor: DungeonFloor | undefined, x: number, y: number): number {
+  return floor && getTile(floor, x, y)?.type === TileType.Ice ? ICE_FOOTING : 1;
 }

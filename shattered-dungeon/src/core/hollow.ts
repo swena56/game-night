@@ -174,7 +174,7 @@ export function tickHollow(ctx: HollowCtx, hero: Hero, outlook: SanityOutlook, w
   const { floor } = ctx;
   const you = who === 'You';
   const sanity = sanityOf(hero);
-  const gain = (HOLLOW.gain[outlook.band] ?? 0) * darkProfile(floor).hollow * darknessMult(hero) * gearStat(hero, 'hollow') * (hero.trial?.hollow ?? 1) * (2 - sanity / 100);
+  const gain = (HOLLOW.gain[outlook.band] ?? 0) * darkProfile(floor).hollow * darknessMult(hero, floor) * gearStat(hero, 'hollow', { floor }) * (hero.trial?.hollow ?? 1) * (2 - sanity / 100);
   const inGrace = outlook.grace > 0;
   const before = hero.hollowNotice ?? 0;
   const notice = Math.max(0, Math.min(100, before + (inGrace ? 0 : gain) - (HOLLOW.loss[outlook.band] ?? 0)));

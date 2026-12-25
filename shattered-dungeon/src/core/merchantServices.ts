@@ -7,11 +7,12 @@ import type { ConsumeCtx } from './actions/consumables';
 import { empowerItem } from './actions/consumables';
 import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
 import { ALL_RINGS, ALL_WANDS } from './dungeon';
-import { canTemper, chargePrice, ECONOMY, edgePrice, enchantPrice, mendPrice, MERCHANT_DEFS, restockPrice, reworkPrice, temperPrice, tidyPrice, transmutePrice, type ServiceId } from './economy';
+import { AFFIX_DEFS, THEME_META, type AffixDef, type GearTheme } from './affixData';
+import { canTemper, chargePrice, ECONOMY, edgePrice, enchantPrice, imbuePrice, mendPrice, MERCHANT_DEFS, restockPrice, reworkPrice, temperPrice, tidyPrice, transmutePrice, type ServiceId } from './economy';
 import { openSeams } from './hiddenSigns';
 import { HUNGER_PECKISH, hungerOf } from './hunger';
 import { addToPack } from './inventoryRules';
-import { applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, retuneTarget, type Rarity } from './itemRarity';
+import { applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, imbue, imbueRefusal, imbueResult, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, retuneTarget, type Rarity } from './itemRarity';
 import { addFuel, TORCH_MAX, torchFuel } from './light';
 import { applyEdge, EDGE_BY_ID, EDGE_DEFS } from './loot';
 import { hashSeed, SeededRNG } from './rng';
@@ -36,6 +37,7 @@ export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text:
   steady: { name: 'A quiet hour', icon: '🪑', text: `A chair by the lamp and nobody screaming: +${ECONOMY.services.steady.sanity} sanity, and for ${ECONOMY.services.steady.ward} turns the dark weighs a quarter as much. Once at each merchant.` },
   alms: { name: 'A hand up', icon: '🤲', text: 'You have no light or no food, and not the coin for either. This one is on the house.' },
   edge: { name: 'Set an edge', icon: '🗡️', text: 'An edge of your choosing, no level needed. One bought edge to a piece, three edges in all.' },
+  imbue: { name: 'Work in a property', icon: '⚒️', text: 'Plain gear takes what finer gear will not: a property of a kind you choose, for a Common or Uncommon piece. Once a piece.' },
   attune: { name: 'Cut a rune', icon: '🔥', text: 'An element cut into a weapon or armor. A new rune takes the place of the old one.' },
   transmute: { name: 'Exchange a piece', icon: '♻️', text: 'Hand over a piece from your pack for another of the same kind, tier and level. You don’t choose which. Its enchantments and edges are not carried over, and what you get can’t be exchanged again.' },
   survey: { name: 'Survey of this floor', icon: '🗺️', text: 'Every hidden door and hidden trap on this floor, marked. It may be that there are none.' },
@@ -102,8 +104,16 @@ export const PLAIN_SERVICES: ReadonlySet<ServiceId> = new Set(['refuel', 'mend',
 export function serviceChoices(id: ServiceId, floor: DungeonFloor): { id: string; name: string; slot: 'weapon' | 'armor' | 'any'; text: string }[] {
   if (id === 'enchant') return merchantOf(floor).enchants.map((e) => ({ id: e, name: e[0].toUpperCase() + e.slice(1), slot: isGlyph(e) ? 'armor' : 'weapon', text: ENCHANT_TEXT[e] }));
   if (id === 'edge') return EDGE_DEFS.map((e) => ({ id: e.id, name: `${e.icon} ${e.name}`, slot: e.slot, text: e.text }));
+  if (id === 'imbue') return imbueThemes(floor).map((t) => ({ id: t, name: THEME_META[t].name, slot: 'any', text: 'Pick it to see what each piece would gain.' }));
   if (id === 'attune') return runesOf(floor).map((r) => ({ id: r, name: RUNE_DEFS[r].name, slot: 'any', text: `On a weapon: ${RUNE_DEFS[r].weaponDesc}. On armor: ${RUNE_DEFS[r].armorDesc}.` }));
   return [];
+}
+
+/** The kinds of property this smith can work today: fixed by the floor, so waiting or reloading changes nothing. */
+export function imbueThemes(floor: DungeonFloor): GearTheme[] {
+  const has = (t: GearTheme, slot: AffixDef['slot']) => AFFIX_DEFS.some((d) => d.theme === t && d.slot === slot && d.tier === 'notable');
+  const all = (Object.keys(THEME_META) as GearTheme[]).filter((t) => has(t, 'weapon') && has(t, 'armor'));
+  return new SeededRNG(hashSeed(`${floor.seed}|imbue`)).shuffle(all).slice(0, ECONOMY.services.imbue.themes);
 }
 
 /** Does this item already carry that choice? */
@@ -217,6 +227,13 @@ export function serviceTargets(service: ServiceId, hero: Hero, floor: DungeonFlo
       if (item.category !== 'weapon' && item.category !== 'armor') continue;
       const full = (item.edges?.length ?? 0) >= s.edge.most ? 'It can hold no more edges.' : null;
       out.push({ item, worn, price: tidyPrice(edgePrice(item.tier) * mult), refusal: gate ?? (item.honed ? 'A smith has already set an edge on it.' : full) });
+    } else if (service === 'imbue') {
+      const why = imbueRefusal(item);
+      const takes = item.category === 'weapon' || item.category === 'armor' || item.category === 'ring';
+      // an unread piece stays on the list: leaving it off would tell the player how fine it is
+      if (floor.classicGear || !takes || (why && known(item) && !item.imbued)) continue;
+      // worked cold: a curse is no hindrance, for those who mean to keep it
+      out.push({ item, worn, price: tidyPrice(imbuePrice(item.tier, known(item) ? rarityRank(itemRarity(item)) : 0) * mult), refusal: !known(item) ? 'Identify it first.' : why });
     } else if (service === 'attune') {
       if (item.category !== 'weapon' && item.category !== 'armor') continue;
       out.push({ item, worn, price: tidyPrice(s.attune.price * (item.socketedRune ? s.attune.replace : 1) * mult), refusal: gate });
@@ -460,6 +477,15 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
       ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: ctx.displayName(item), level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
       ctx.log(`🔧 ${name}: ${done.from.name} is worked into ${done.to.name}. ${done.to.text}`, 'positive');
       return { ok: true, value: { paid: t.price } };
+    }
+    case 'imbue': {
+      if (!(imbueThemes(floor) as string[]).includes(choice)) return no('That is not something this smith can do.');
+      if (!imbueResult(item, choice as GearTheme)) return no('Nothing of that kind fits it.');
+      const def = imbue(item, choice as GearTheme)!;
+      ctx.recalc();
+      ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: ctx.displayName(item), level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });
+      ctx.log(`⚒️ ${name} takes the work: ${def.name}. ${def.text}`, 'positive');
+      return { ok: true, value: { paid: t.price, upgraded: true } };
     }
     case 'edge': {
       const def = EDGE_BY_ID.get(choice);

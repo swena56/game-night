@@ -37,6 +37,8 @@ import { kickOutcome } from '../core/combatTactics';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
+import { borderStain, REGION_LOOK } from './regionLook';
+import { createDropGateMesh, createVentMesh, createWatcherMesh, createWinchMesh, gateFacesNorth, RegionWorksLayer } from './regionWorks';
 import { applyWetStone, createBankGeometry, createBankMaterial, createWaterMaterial, createWaterUniforms, lappingFoam, WADE_DEPTH, WATER_LEVEL } from './waterMaterial';
 import { createWaterField, Shore, updateWaterField, type WaterField } from './waterField';
 import { WaterDisturbances } from './waterDisturbance';
@@ -53,7 +55,8 @@ import { SOAK_HIDDEN_LAYER, soakHide } from './soakFlags';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
 import { isOpaqueProp, isVisualWall, observeVisualTopology } from './visualTopology';
-import { terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
+import { ICE_CRACKING } from '../core/elements';
+import { drawnType, terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
 import { PARTICLE_CAP, ParticlePool, ambientMoteBudget } from './particles';
 import { emitEffect } from './effects';
 import { updateStatusMarks } from './statusVisuals';
@@ -136,6 +139,7 @@ import {
   createSluiceValveMesh,
   createPoisonCloudMesh,
   createSteamCloudMesh,
+  createIceSheetMesh,
   createOilSlickMesh,
   createFlareMesh,
   createVigilCandleMesh,
@@ -457,6 +461,11 @@ export class DungeonRenderer {
 
   // Groups
   private worldGroup = new THREE.Group();
+  private works = new RegionWorksLayer();
+  /** The next region's stone showing through near the stairs to it. */
+  private stain: ReturnType<typeof borderStain> = null;
+  /** Gates on their way down: tile key, seconds since. */
+  private gateFalls = new Map<string, number>();
   private propsGroup = new THREE.Group();
   private actorsGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
@@ -925,7 +934,7 @@ export class DungeonRenderer {
     this.scene.add(this.glowPoints);
     this.resizeTorchPool(GRAPHICS_PRESETS[this.gfxQuality].torches);
 
-    this.scene.add(this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup, this.matchGroup, this.flameGroup);
+    this.scene.add(this.works.group, this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup, this.matchGroup, this.flameGroup);
     this.overlayGroup.add(this.telegraphGroup);
     this.overlayGroup.add(this.aimGroup);
 
@@ -1257,19 +1266,6 @@ export class DungeonRenderer {
   }
   private camMode: 'classic' | 'topdown' | 'close' = 'classic';
 
-  /** Per-region wall/floor surface response (#2588 item 8). */
-  private static readonly REGION_SURFACE: Record<
-    RegionId,
-    { floorRough: number; floorMetal: number; wallRough: number; wallMetal: number; capColor: number; capMetal: number; wallVeins: boolean; floorVeins: boolean; memoryLift?: number; hemi?: number }
-  > = {
-    sewers: { floorRough: 0.72, floorMetal: 0.04, wallRough: 0.84, wallMetal: 0.02, capColor: 0x62707d, capMetal: 0, wallVeins: false, floorVeins: false },
-    prison: { floorRough: 0.84, floorMetal: 0.02, wallRough: 0.85, wallMetal: 0.06, capColor: 0x596575, capMetal: 0, wallVeins: false, floorVeins: false },
-    caves: { floorRough: 0.82, floorMetal: 0.02, wallRough: 0.78, wallMetal: 0.04, capColor: 0x6b6478, capMetal: 0, wallVeins: true, floorVeins: false },
-    metropolis: { floorRough: 0.70, floorMetal: 0.08, wallRough: 0.76, wallMetal: 0.12, capColor: 0xc9a24a, capMetal: 0.55, wallVeins: false, floorVeins: false },
-    // basalt is darker than other regions' stone: remembered tiles and the cool fill are lifted so explored halls
-    // still read with a guttering torch, without touching how bright lit stone looks
-    halls: { floorRough: 0.86, floorMetal: 0.02, wallRough: 0.9, wallMetal: 0.02, capColor: 0x4a4442, capMetal: 0, wallVeins: false, floorVeins: false, memoryLift: 1.6, hemi: 1.1 },
-  };
   /** Materials whose emissive veins pulse (#2588 item 8). */
   private veinMats: THREE.MeshStandardMaterial[] = [];
   /** Brightness multiplier for remembered (not visible) stone in regions with dark stone. */
@@ -2719,6 +2715,31 @@ export class DungeonRenderer {
         this.dustPuff(ev.x, ev.y, 5);
         emitEffect(this.pool, 'doorDust', { x: ev.x, z: ev.y });
         break;
+      case 'door_battered':
+        // the planks jump on every blow; when it gives, splinters
+        this.dustPuff(ev.x, ev.y, ev.broken ? 9 : 5);
+        this.spawnBurst(ev.x, 0.6, ev.y, 0x8b5a2b, ev.broken ? 20 : 6);
+        break;
+      case 'region_fx':
+        if (ev.kind === 'gate_down') {
+          if (!this.reduceMotion) this.gateFalls.set(`${ev.x},${ev.y}`, 0);
+          this.dustPuff(ev.x, ev.y, 9);
+          this.spawnBurst(ev.x, 0.1, ev.y, 0xfbbf24, 8);
+        } else if (ev.kind === 'gate_up') this.dustPuff(ev.x, ev.y, 5);
+        else if (ev.kind === 'gate_broken') {
+          this.dustPuff(ev.x, ev.y, 12);
+          this.spawnBurst(ev.x, 0.6, ev.y, 0x94a3b8, 22);
+        } else if (ev.kind === 'crystal') {
+          this.spawnBurst(ev.x, 0.5, ev.y, 0xa5e8ff, this.reduceMotion ? 3 : 8);
+        } else if (ev.kind === 'watcher') {
+          this.spawnShockwaveRing(ev.x, ev.y, 0xf5c451, 0.7);
+          this.spawnBurst(ev.x, 1.1, ev.y, 0xf5c451, 10);
+        } else if (ev.kind === 'vent') this.spawnBurst(ev.x, 0.3, ev.y, 0xff8a3d, this.reduceMotion ? 3 : 9);
+        else if (ev.kind === 'sweep' && !this.reduceMotion) emitEffect(this.pool, 'water', { x: ev.x, y: WATER_LEVEL, z: ev.y, dx: 0, dz: 0, color: 0xc4dedb, intensity: 0.5, scale: 0.55 });
+        break;
+      case 'ice_changed':
+        if (!this.reduceMotion) this.spawnBurst(ev.x, 0.12, ev.y, ev.frozen ? 0xdbeafe : 0x93c5fd, 4);
+        break;
       case 'brewed': {
         this.startGesture(ev.actorId, 'pour', { x: ev.x, y: ev.y, toX: ev.x, toY: ev.y, color: ev.color });
         this.brews.push({ x: ev.x, y: ev.y, parts: ev.parts, color: new THREE.Color(ev.color).getHex(), age: 0 });
@@ -3443,6 +3464,14 @@ export class DungeonRenderer {
     this.pool.burst(x, y, z, colorHex, count);
   }
 
+  /** Stone near a region's border has begun to take the other region's colour. Reads and writes tmpColor. */
+  private stainStone(x: number, y: number): void {
+    const k = this.stain?.at(x, y) ?? 0;
+    if (k <= 0) return;
+    const [r, g, b] = this.stain!.stain;
+    this.tmpColor.setRGB(this.tmpColor.r * (1 + (r - 1) * k), this.tmpColor.g * (1 + (g - 1) * k), this.tmpColor.b * (1 + (b - 1) * k));
+  }
+
   private clearGroup(g: THREE.Group): void {
     while (g.children.length > 0) {
       const child = g.children[0];
@@ -3532,14 +3561,8 @@ export class DungeonRenderer {
     this.hemiLight.groundColor.setHex(regionMeta.ambientGround);
     if (approachGlow > 0) this.hemiLight.groundColor.lerp(new THREE.Color(0x522214), approachGlow * 0.35);
     this.dirLight.color.setHex(regionMeta.dirHex);
-    const rimHexByRegion: Record<RegionId, number> = {
-      sewers: 0x8e9cab,
-      prison: 0x8f9aa8,
-      caves: 0x8aa4b4,
-      metropolis: 0xa3acbc,
-      halls: 0x8e9ab0,
-    };
-    this.rimLight.color.setHex(rimHexByRegion[floor.region] ?? 0x8e9cab);
+    this.rimLight.color.setHex(REGION_LOOK[floor.region].rim);
+    this.stain = borderStain(floor);
 
     this.clearGroup(this.worldGroup);
     this.torchLights = [];
@@ -3593,7 +3616,7 @@ export class DungeonRenderer {
     }
 
     // Instanced continuous stone walls: 1.005 seamless masonry so adjacent walls connect without pillar gaps
-    const surf = DungeonRenderer.REGION_SURFACE[floor.region] ?? DungeonRenderer.REGION_SURFACE.sewers;
+    const surf = REGION_LOOK[floor.region];
     this.memoryLift = surf.memoryLift ?? 1;
     this.hemiLight.intensity = surf.hemi ?? 0.92;
     this.hemiBase.sky.copy(this.hemiLight.color);
@@ -3680,7 +3703,7 @@ export class DungeonRenderer {
         const nearWater = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx, dy]) => {
           const tx = x + dx;
           const ty = y + dy;
-          return tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height && floor.tiles[ty * floor.width + tx].type === TileType.Water;
+          return tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height && drawnType(floor.tiles[ty * floor.width + tx].type) === TileType.Water;
         });
         if (nearWater) wc.tint *= 0.84;
       }
@@ -4258,7 +4281,7 @@ export class DungeonRenderer {
     const floor = this.engine.getFloor();
     for (const t of floor.tiles) {
       if (!t.visible) continue;
-      if (t.type === TileType.Water) water++;
+      if (drawnType(t.type) === TileType.Water) water++;
       else if (t.type === TileType.Lava) lava++;
       if (t.fire > 0) fire++;
     }
@@ -4501,7 +4524,7 @@ export class DungeonRenderer {
       const cell = floor.tiles[i];
       if (!cell?.explored) this.visualTileTypes[i] = 0;
       else if (cell.visible) {
-        this.visualTileTypes[i] = cell.type + 1;
+        this.visualTileTypes[i] = drawnType(cell.type) + 1;
         const required = terrainSurface(cell.type);
         if (required && !(this.builtTerrainMask[i] & required)) missingSurface = true;
       }
@@ -4640,6 +4663,7 @@ export class DungeonRenderer {
           this.tmpColor.setHex(0x5d636c).multiplyScalar(this.memoryLift);
         }
         this.tmpColor.multiplyScalar(this.wallCoords[i].tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.stainStone(x, y);
         this.applyTorchBake(idx, this.seenLook(cell.visible));
         this.wallInst.setColorAt(i, this.tmpColor);
         this.wallCapInst?.setColorAt(i, this.tmpColor);
@@ -4776,6 +4800,7 @@ export class DungeonRenderer {
           this.albedo.setHex(0xeff0ee);
         }
         this.tmpColor.multiplyScalar(tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.stainStone(x, y);
         this.applyTorchBake(idx, floorSeen);
         this.albedo.multiplyScalar(tint);
         this.writeLight(idx, i, inst);
@@ -5005,6 +5030,7 @@ export class DungeonRenderer {
 
     // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
     this.rebuildProps(floor);
+    this.works.sync(floor);
   }
 
   private hasExploredOpenNeighbor(floor: DungeonFloor, x: number, y: number): boolean {
@@ -5338,6 +5364,12 @@ export class DungeonRenderer {
             shelf.position.set(x, 0, y);
             return shelf;
           });
+        } else if (cell.type === TileType.IronBars && floor.works?.gates?.some((g) => (g.wx === x && g.wy === y) || (g.x === x && g.y === y))) {
+          const own = floor.works.gates.find((g) => g.wx === x && g.wy === y);
+          if (own) {
+            const state = own.down ? 'down' : own.winding ? 'winding' : 'ready';
+            this.placeProp(`winch:${at}`, state, () => atTile(createWinchMesh(state), x, y));
+          }
         } else if (cell.type === TileType.IronBars) {
           this.placeProp(`bars:${at}`, 'i', () => {
             const bars = createIronBarsMesh();
@@ -5345,14 +5377,16 @@ export class DungeonRenderer {
             return bars;
           });
         } else if (cell.type === TileType.Crystal) {
-          this.placeProp(`crys:${at}`, inPool ? 'c~' : 'c', () => {
-            const crys = createCrystalMesh();
+          const woken = Boolean(floor.works?.glow?.[idx]);
+          this.placeProp(`crys:${at}`, `${inPool ? 'c~' : 'c'}${woken}`, () => {
+            const crys = createCrystalMesh(woken);
             crys.position.set(x, 0, y);
             return sunk(crys);
           });
         } else if (cell.type === TileType.Statue && !this.landmarkBody.has(y * floor.width + x)) {
-          this.placeProp(`statue:${at}`, inPool ? 's~' : 's', () => {
-            const st = createStatueMesh();
+          const watcher = floor.works?.watchers?.find((o) => o.x === x && o.y === y);
+          this.placeProp(`statue:${at}`, `${inPool ? 's~' : 's'}${watcher ? `w${Boolean(watcher.rest)}` : ''}`, () => {
+            const st = watcher ? createWatcherMesh(watcher.dx, watcher.dy, Boolean(watcher.rest)) : createStatueMesh();
             st.position.set(x, 0, y);
             return sunk(st);
           });
@@ -5551,6 +5585,28 @@ export class DungeonRenderer {
             const pane = createWardPane(left, edges);
             pane.position.set(x, 0, y);
             return pane;
+          });
+        }
+        if (cell.visible && cell.type === TileType.Ice) {
+          const cracked = (cell.ice ?? 0) <= ICE_CRACKING;
+          this.placeProp(`ice:${at}`, `${cracked}`, () => atTile(createIceSheetMesh(idx, cracked), x, y));
+        }
+        const dropGate = floor.works?.gates?.find((g) => g.x === x && g.y === y);
+        if (dropGate) {
+          this.placeProp(`dropgate:${at}`, `${Boolean(dropGate.down)}`, () => {
+            const m = atTile(createDropGateMesh(Boolean(dropGate.down)), x, y);
+            m.rotation.y = gateFacesNorth(floor, x, y) ? 0 : Math.PI / 2;
+            return m;
+          });
+        }
+        const vent = floor.works?.vents?.find((v) => v.x === x && v.y === y);
+        if (vent) this.placeProp(`vent:${at}`, `${cell.heat ?? 0}:${Boolean(vent.iced)}`, () => atTile(createVentMesh(cell.heat ?? 0, Boolean(vent.iced), idx), x, y));
+        const seep = cell.visible ? floor.seeps?.find((s) => s.x === x && s.y === y) : undefined;
+        if (seep) {
+          this.placeProp(`seep:${at}`, seep.state ?? 'open', () => {
+            const g = createTrapMesh('toxic_vent');
+            if (seep.state === 'iced') g.add(createIceSheetMesh(idx, false));
+            return atTile(g, x, y);
           });
         }
         if (cell.visible && (cell.oil ?? 0) > 0) {
@@ -7888,6 +7944,15 @@ export class DungeonRenderer {
       }
     }
 
+    this.works.tick(this.elapsed, this.reduceMotion);
+    for (const [key, age] of this.gateFalls) {
+      const gate = this.propMap.get(`dropgate:${key}`)?.obj;
+      const t = Math.min(1, (age + dt) / 0.22);
+      if (gate) gate.position.y = 1.02 * (1 - t * t);
+      if (t >= 1 || !gate) this.gateFalls.delete(key);
+      else this.gateFalls.set(key, age + dt);
+    }
+
     // Animate props (bobbing items, swaying grass, flickering fire, swirling poison mist)
     this.fireSmokeAllowance = Math.min(2, this.fireSmokeAllowance + dt * 4);
     this.fireEmberAllowance = Math.min(4, this.fireEmberAllowance + dt * 8);
@@ -8405,6 +8470,7 @@ export class DungeonRenderer {
     cancelAnimationFrame(this.rafId);
     programKeepers.delete(this.programKeeper);
     this.programKeeper.dispose();
+    this.works.clear();
     window.clearTimeout(this.contextLostTimer);
     this.crashed = true;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
