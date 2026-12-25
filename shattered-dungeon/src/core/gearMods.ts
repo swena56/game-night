@@ -14,6 +14,7 @@
 import { AFFIX_BY_ID, pactOf, type AddStat, type AffixDef, type GearCond, type GearStat, type GearTheme, type StatMod } from './affixData';
 import { INNATES } from './expansionItems';
 import { chebyshev, getTile, isSolid } from './fov';
+import { bargainStats } from './bargains';
 import { illuminationAt, LIGHT_BANDS } from './illumination';
 import { sanityOf } from './sanity';
 import { LIGHT_SHY } from './variety';
@@ -175,7 +176,7 @@ function statsOf(d: AffixDef, classic?: boolean): readonly StatMod[] {
   return (classic && typeof d.classic === 'object' ? d.classic.stats : d.stats) ?? [];
 }
 
-/** What worn gear does to one number: a multiplier (1 = nothing) or an amount to add (0 = nothing), within LIMITS. */
+/** What worn gear, and a bargain if there is one, does to one number: a multiplier (1 = nothing) or an amount to add (0 = nothing), within LIMITS. */
 export function gearStat(hero: Hero, stat: GearStat, m: GearMoment = {}): number {
   const add = ADDED.has(stat);
   let v = add ? 0 : 1;
@@ -188,6 +189,7 @@ export function gearStat(hero: Hero, stat: GearStat, m: GearMoment = {}): number
       any = true;
     }
   }
+  if (!m.classic) for (const s of bargainStats(hero)) if (s.stat === stat) { v = add ? v + s.n : v * s.n; any = true; }
   if (!any) return v;
   return Math.max(LIMITS[stat][0], Math.min(LIMITS[stat][1], v));
 }

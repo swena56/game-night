@@ -35,7 +35,7 @@ export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
     case 'boss_telegraph': case 'boss_phase': case 'boss_warded': case 'boss_ward_broken': case 'enemy_alert': case 'explosion':
     case 'door_toggled': case 'ice_changed': case 'chest_opened': case 'gesture': case 'brewed': case 'trap_triggered': case 'item_pickup':
     case 'item_upgraded': case 'gear_trigger': case 'combo_assist': case 'level_up': case 'search_pulse': case 'sconce_lit':
-    case 'hollow_stir': case 'spectral_read': case 'sign_read': case 'strange_used': case 'echo': case 'echo_replay':
+    case 'hollow_stir': case 'spectral_read': case 'sign_read': case 'strange_used': case 'way_sensed': case 'way_opened': case 'meeting_answered': case 'echo': case 'echo_replay':
       return visibleEffectTile(floor, ev.x, ev.y);
     case 'region_fx': // a falling gate and a bell are heard wherever they are
       return ev.kind === 'gate_down' || ev.kind === 'gate_broken' || ev.kind === 'watcher' || visibleEffectTile(floor, ev.x, ev.y);

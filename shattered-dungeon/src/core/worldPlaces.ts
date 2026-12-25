@@ -178,6 +178,7 @@ export function claimedTiles(floor: DungeonFloor): Set<number> {
     const p = v as Record<string, unknown>;
     add(p.x, p.y);
     add(p.fx, p.fy);
+    add(p.ex, p.ey);
     add(p.gateX, p.gateY);
     add(p.leverX, p.leverY);
     add(p.searchX, p.searchY);

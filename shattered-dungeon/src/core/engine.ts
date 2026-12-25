@@ -30,6 +30,8 @@ import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
+import { answerMeeting as answerMeetingShared, meetingBeside } from './actions/meetings';
+import { newThreads, placeMeeting, spreadWord, type PlacedMeeting } from './meetings';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
 import { tickColouredOils } from './oils';
@@ -126,7 +128,7 @@ import { describeLatch, doorLine } from './doors';
 import { tickDisturbances } from './disturbances';
 import { bumpWorks, sweepFoe, tickWorks, type WorksCtx } from './regionMechanics';
 import { hazardLine } from './hazards';
-import { conductShock, ICE_SLIDE, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
+import { conductShock, ICE_SLIDE, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, sparkWays, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
@@ -638,6 +640,26 @@ export class GameEngine {
    */
   private applyPityToFloor(floor: DungeonFloor): void {
     this.state.pityDry = applyPity(floor, this.state.pityDry ?? 0, this.state.config.maxDepth, this.rng, () => this.allocId());
+  }
+
+  /** Who might be waiting on a floor just made (meetings.ts): it depends on the run so far, so the generator can't say. */
+  private settleMeeting(floor: DungeonFloor): void {
+    placeMeeting(floor, (this.state.threads ??= newThreads()), this.state.config.seed, this.state.config.maxDepth);
+    spreadWord(floor, this.state.threads);
+  }
+
+  /** The meeting beside the hero, while it still wants an answer. */
+  public getAdjacentMeeting(): PlacedMeeting | null {
+    return meetingBeside(this.getFloor(), this.state.hero);
+  }
+
+  /** Answer it. Costs a turn; false, and nothing changed, when that answer can't be given. */
+  public answerMeeting(option: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const ctx = { ...this.delveCtx(), threads: (this.state.threads ??= newThreads()), recalc: () => this.recalcHeroDerived() };
+    if (!answerMeetingShared(ctx, option, this.state.hero, 'You')) return false;
+    this.finishHeroAction(1);
+    return true;
   }
 
   private announcePity(): void {
@@ -2105,6 +2127,7 @@ export class GameEngine {
       const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
+      this.settleMeeting(generated);
       this.state.floors[nextDepth] = generated;
     }
     const hero = this.state.hero;
@@ -2560,6 +2583,7 @@ export class GameEngine {
         const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, perilous, 1, this.state.config.unlockedEncounters ?? []);
         this.applyChallengesToFloor(generated);
         this.applyPityToFloor(generated);
+        this.settleMeeting(generated);
         if (perilous) this.makePerilous(generated, !floor.regionExit);
         if (floor.regionExit) routeLine = applyRegionRoute(generated, perilous, nextSeed, () => this.allocId());
         placeLegacy(generated, this.state.config, () => this.allocId());
@@ -4324,6 +4348,8 @@ export class GameEngine {
       igniteArea(floor, landX, landY, 1);
     } else if (effectKind === 'wand_frost') {
       frostBurst(floor, landX, landY, 1, hero, this.events);
+    } else if (effectKind === 'wand_lightning' && !hitEnemy) {
+      sparkWays(floor, landX, landY);
     } else if (effectKind === 'wand_regrowth') {
       for (const pt of line.slice(1)) {
         const c = getTile(floor, pt.x, pt.y);
@@ -4714,6 +4740,7 @@ export class GameEngine {
       const generated = generateFloor(clamped, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
+      this.settleMeeting(generated);
       this.state.floors[clamped] = generated;
     }
     this.state.currentDepth = clamped;

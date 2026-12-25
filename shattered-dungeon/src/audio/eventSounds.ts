@@ -225,6 +225,15 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'veil_parted':
       aud.playEcho(c.pan(ev.x, ev.y), 0);
       return;
+    case 'way_sensed':
+      aud.playEcho(c.pan(ev.x, ev.y), 0);
+      return;
+    case 'way_opened':
+      aud.playSearch(1);
+      return;
+    case 'meeting_answered':
+      aud.playEcho(c.pan(ev.x, ev.y), 1);
+      return;
     case 'sign_read':
     case 'spectral_read':
       aud.playSearch(1);

@@ -58,6 +58,7 @@ export function liveOffers(offers: PartyOffer[] | undefined, heroes: Record<stri
 /** What a command would use up, when two people doing it at once wastes one of them. */
 export function claimOf(hero: CoopHero, cmd: PlayerCommand, floor: DungeonFloor): { key: string; label: string } | null {
   if (cmd.type === 'use_shrine') return { key: `shrine:${cmd.shrineId}`, label: 'the shrine' };
+  if (cmd.type === 'meeting') return { key: 'meeting', label: 'the same meeting' };
   if (cmd.type === 'revive') return { key: `revive:${cmd.targetHeroId}`, label: 'the same rescue' };
   if (cmd.type === 'use_ground_item') return { key: `item:${cmd.groundItemId}`, label: 'the same item' };
   if (cmd.type === 'move') {

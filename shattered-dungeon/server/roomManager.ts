@@ -77,7 +77,7 @@ const COMMANDS: Record<PlayerCommand['type'], true> = {
   move: true, wait: true, search: true, stairs: true, use_item: true, equip_item: true, unequip_slot: true,
   drop_item: true, throw_item: true, zap_item: true, activate_cloak: true, duelist_ability: true, drink_dew: true, revive: true,
   give_item: true, brew_recipe: true, buy_shop: true, shop_service: true, sell_item: true, quest_npc: true, choose_subclass: true,
-  spend_talent: true, switch_class: true, kick: true, rush_pick: true, use_shrine: true, close_door: true, sneak: true,
+  spend_talent: true, switch_class: true, kick: true, rush_pick: true, use_shrine: true, meeting: true, close_door: true, sneak: true,
   haggle: true, imbue_staff: true, render_food: true, choose_boon: true, weapon_art: true, party_order: true, cancel_orders: true,
   bot_personality: true, torch: true, torch_stance: true, extract: true, choose_relic: true, choose_edge: true, map_note: true,
   crack_door: true, brace: true, choose_prep: true, sell_items: true, buyback: true, salvage_items: true, item_mark: true,

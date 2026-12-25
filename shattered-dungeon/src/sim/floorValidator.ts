@@ -264,6 +264,13 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
     if (v.cells?.some((c) => at(c.x, c.y)?.type !== TileType.Wall)) add('veiled_rock', `the room behind ${v.x},${v.y} is not solid rock`);
   }
 
+  if (floor.meeting && !floor.meeting.done && !beside(floor.meeting.x, floor.meeting.y)) add('meeting_reach', `${floor.meeting.id} at ${floor.meeting.x},${floor.meeting.y} cannot be approached`);
+  for (const w of floor.ways ?? []) {
+    if (!open[idx(w.fx, w.fy)]) add('way_reach', `sealed way ${w.id} at ${w.x},${w.y} cannot be stood before`);
+    if (!w.open && at(w.x, w.y)?.type !== TileType.Wall) add('way_wall', `sealed way ${w.id} at ${w.x},${w.y} is not in a wall`);
+    if (w.cells?.some((c) => at(c.x, c.y)?.type !== TileType.Wall)) add('way_rock', `what lies behind ${w.x},${w.y} is not solid rock`);
+  }
+
   // a wall lamp is lit and put out from the tile before it: cover standing there makes it, and a quest for it, impossible
   for (const l of floor.sconces ?? []) {
     const front = at(l.fx, l.fy)?.type;

@@ -1,4 +1,5 @@
 import { ENEMY_TEMPLATES } from '../core/content';
+import { TEMPER_INFO, TEMPERS } from '../core/foeMind';
 import { foeMoveInfo, type FoeMoveInfo } from '../core/enemyMoves';
 import type { EnemyKind } from '../core/types';
 import type { FoeKnowledge } from '../save/profile';
@@ -16,6 +17,7 @@ export interface BestiaryEntry {
   isElite: boolean;
   description: string;
   move?: FoeMoveInfo;
+  temper?: (typeof TEMPER_INFO)[keyof typeof TEMPER_INFO];
   resistances: string[];
   weaknesses: string[];
   discovered: boolean;
@@ -84,6 +86,7 @@ export function buildBestiaryEntries(discovered: readonly EnemyKind[], thisRun: 
       isElite: t.isElite,
       description: t.description,
       move: foeMoveInfo(kind),
+      temper: TEMPERS[kind] && TEMPER_INFO[TEMPERS[kind]],
       resistances: traits.resistances,
       weaknesses: traits.weaknesses,
       discovered: seenSet.has(kind),

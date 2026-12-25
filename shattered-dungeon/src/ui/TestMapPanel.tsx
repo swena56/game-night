@@ -205,7 +205,7 @@ export const TestMapPanel: React.FC<{
             {[10, 50, 150].map((n) => (
               <button key={n} className={btn()} data-testid={`dev-pass-${n}`} onClick={act(() => engine.debugPassTurns(n))}>Pass {n}</button>
             ))}
-            {([['strange', engine.getFloor().strange], ['echo', engine.getFloor().echoes?.[0]], ['veiled', engine.getFloor().veiled], ['sign', engine.getFloor().signs?.[0]]] as const).map(([k, d]) => d && (
+            {([['strange', engine.getFloor().strange], ['echo', engine.getFloor().echoes?.[0]], ['veiled', engine.getFloor().veiled], ['way', engine.getFloor().ways?.[0]], ['sign', engine.getFloor().signs?.[0]]] as const).map(([k, d]) => d && (
               <button key={k} className={btn()} data-testid={`dev-go-${k}`} onClick={act(() => engine.debugGoToRoom(engine.getFloor().tiles[('fy' in d ? d.fy * engine.getFloor().width + d.fx : d.y * engine.getFloor().width + d.x)].roomId))}>Go: {k}</button>
             ))}
             <button className={btn()} data-testid="dev-hollow-stalk" onClick={act(() => engine.debugSummonHollow('stalk'))}>Hollow follows</button>

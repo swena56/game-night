@@ -457,6 +457,8 @@ export interface Enemy {
   /** The way its prey was last seen moving (unit steps): what a cunning foe searches along. */
   headX?: number;
   headY?: number;
+  /** What it has made of the fight so far (foeMind.ts). */
+  mind?: import('./foeMind').FoeMind;
   /** A shooter ducked out of sight after its last shot, so it shoots before it ducks again. */
   ducked?: boolean;
   /** Steps a shooter has backed off from the hero on its heels: after BACK_STEPS it is winded and stands its ground. */
@@ -624,8 +626,10 @@ export interface MerchantState {
   shied?: boolean;
   /** enchantments and glyphs on offer */
   enchants: string[];
-  /** ascension price multiplier */
+  /** ascension price multiplier, and what they have heard of the hero */
   markup?: number;
+  /** what they have heard, when it moved the prices */
+  word?: 'bad' | 'good';
   /** #53: synced merchant reputation points for discount calculation. */
   reputation?: number;
 }
@@ -795,6 +799,10 @@ export interface DungeonFloor {
   echoes?: import('./echoes').PlacedEcho[];
   strange?: import('./strangeRooms').PlacedStrange;
   veiled?: import('./veiled').VeiledThing;
+  /** Somebody to be answered (meetings.ts). */
+  meeting?: import('./meetings').PlacedMeeting;
+  /** Hidden places that answer to fire, frost, sparks, steam, darkness or noise (sealedWays.ts). */
+  ways?: import('./wayAnswers').SealedWay[];
   /** What an earlier hero left on this floor (legacy.ts). */
   legacy?: import('./legacy').PlacedLegacy;
   /** The Hollow's journal page has been offered on this floor. */
@@ -1064,6 +1072,8 @@ export interface Hero {
   commission?: RegionId[];
   /** Round 2: relics held for the run (ids from relics.ts), and the three on offer after a boss, if any. */
   runRelics?: string[];
+  /** Power on loan (bargains.ts): one at a time. */
+  bargain?: import('./bargains').Bargain;
   relicOffer?: string[];
   /** Round 2 sword trait: a foe missed or grazed you, so your next hit deals +30%. */
   riposte?: boolean;
@@ -1271,6 +1281,8 @@ export interface GameState {
   abyssalDepthsCleared?: number;
   /** What this run will be remembered by (chronicle.ts). */
   chronicle?: import('./chronicle').Chronicle;
+  /** Who has been met on this run, what was done, and who is due back (meetings.ts). */
+  threads?: import('./meetings').Threads;
   /** How it ended, once it has ended well (endings.ts). */
   ending?: import('./endings').EndingId;
   /** #53: Merchant reputation points earned from bounties and rescues. */
@@ -1347,6 +1359,10 @@ export type SimEvent = (
   | { type: 'spectral_read'; x: number; y: number }
   | { type: 'sign_read'; x: number; y: number; by: import('./hiddenSigns').SeeBy }
   | { type: 'echo'; echo: string; x: number; y: number; figures: import('./echoes').EchoFigure[] }
+  /** A sealed way was noticed, or has opened (sealedWays.ts). */
+  | { type: 'meeting_answered'; x: number; y: number; meeting: import('./meetings').MeetingId; option: string }
+  | { type: 'way_sensed'; x: number; y: number; seal: import('./wayAnswers').SealId }
+  | { type: 'way_opened'; x: number; y: number; seal: import('./wayAnswers').SealId; forced: boolean }
   | { type: 'veil_parted'; x: number; y: number; kind: import('./veiled').VeiledKind }
   | { type: 'strange_used'; x: number; y: number; room: string }
   | { type: 'legacy_met'; id: string; name: string; kind: import('./legacy').LegacyKind; x: number; y: number }

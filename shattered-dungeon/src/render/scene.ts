@@ -77,6 +77,8 @@ import { buildEnvironmentDetails, type DetailItem } from './environmentDetails';
 import { hashSeed } from '../core/rng';
 import { createCampFlame, createCampfireMesh, createStationMesh, createWeakWallMesh } from './stationModels';
 import { createCamperFigure } from './npcModels';
+import { createMeetingFigure, createSealMesh } from './secretModels';
+import { meetingDef } from '../core/meetings';
 import { createEchoFigure, createRemains, createSignMesh, createStrangeFocal, createVeiledMesh } from './discoveryModels';
 import type { EchoFigure } from '../core/echoes';
 import { isFrayed, signDef } from '../core/hiddenSigns';
@@ -2637,6 +2639,13 @@ export class DungeonRenderer {
         this.addFloater(ev.comboName, '#facc15', ev.x, 1.6, ev.y, 1.1, 'info');
         this.glowPulse(ev.x, 0.7, ev.y, 0xfacc15, 1);
         break;
+      case 'way_sensed':
+        this.transientFx.push({ mesh: this.floorGlow(ev.x, ev.y, 0xd8cba8, 1.1, 0), age: 0, life: 1.8, kind: 'glow', peak: 0.3, grow: [0.5, 1.1] });
+        break;
+      case 'way_opened':
+        this.spawnBurst(ev.x, 0.4, ev.y, 0x9a8f7e, ev.forced ? 26 : 12);
+        break;
+      case 'meeting_answered':
       case 'strange_used':
         this.glowPulse(ev.x, 0.8, ev.y, 0xf0d9a8, 1.2);
         break;
@@ -5952,6 +5961,24 @@ export class DungeonRenderer {
       this.placeProp(`legacy:${bones.who.id}`, '', () => {
         const mesh = createRemains(hashSeed(bones.who.id));
         mesh.position.set(bones.x, 0, bones.y);
+        return mesh;
+      });
+    }
+    for (const w of floor.ways ?? []) {
+      if (!w.seen || w.open || !floor.tiles[w.fy * floor.width + w.fx]?.explored) continue;
+      this.propOriginIdx = w.fy * floor.width + w.fx;
+      this.placeProp(`way:${w.id}`, `${w.worked ?? 0}`, () => {
+        const mesh = createSealMesh(w.id, (w.worked ?? 0) > 0, w.fx - w.x, w.fy - w.y);
+        mesh.position.set(w.x, 0, w.y);
+        return mesh;
+      });
+    }
+    const met = floor.meeting;
+    if (met && !(met.done && meetingDef(met.id)?.leaves) && floor.tiles[met.y * floor.width + met.x]?.explored) {
+      this.propOriginIdx = met.y * floor.width + met.x;
+      this.placeProp(`meeting:${met.id}`, `${Boolean(met.done)}`, () => {
+        const mesh = createMeetingFigure(met.id, Boolean(met.done));
+        mesh.position.set(met.x, 0, met.y);
         return mesh;
       });
     }

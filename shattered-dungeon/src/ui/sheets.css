@@ -110,3 +110,9 @@
 .tw-unlocks .spd-btn { flex: none; min-width: 112px; justify-content: center; }
 .tw-unlocks em { flex: none; display: inline-flex; align-items: center; gap: 4px; font-style: normal; color: var(--venom-hi); }
 .tw-met { font-size: var(--spd-fs-md); font-weight: 400; color: var(--gold-hi); }
+
+/* a choice with several answers (MeetingModal.tsx) */
+.spd-meeting-options { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.spd-meeting-option { margin: 0; text-align: left; display: flex; flex-direction: column; gap: 4px; }
+.spd-meeting-option > .spd-btn { width: 100%; min-height: 44px; justify-content: center; white-space: normal; }
+.spd-meeting-option[data-open] { border-color: var(--ember, #d08a3c); }

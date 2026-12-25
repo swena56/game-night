@@ -31,6 +31,8 @@ import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine } from './actions/shrines';
+import { answerMeeting } from './actions/meetings';
+import { newThreads, placeMeeting, spreadWord } from './meetings';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
@@ -127,7 +129,7 @@ import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './
 import { relitInBattle } from './encounter';
 import { tickDisturbances } from './disturbances';
 import { bumpWorks, sweepFoe, tickWorks, type WorksCtx } from './regionMechanics';
-import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
+import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterImpact, sparkWays, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, sweepHollows, type HollowCtx } from './hollow';
@@ -3196,6 +3198,15 @@ export class CoopEngine {
         return ok ? 1 : 0;
       }
 
+      case 'meeting': {
+        const ctx = { ...this.delveCtx(), threads: (this.state.threads ??= newThreads()), recalc: (h: Hero) => this.recalcHeroDerived(h as CoopHero) };
+        if (this.state.match || !answerMeeting(ctx, cmd.choice, hero, hero.playerName)) {
+          this.lastRejectReason = 'That answer can’t be given here.';
+          return 0;
+        }
+        return 1;
+      }
+
       case 'use_shrine': {
         const shrine = floor.shrines?.find((sh) => sh.id === cmd.shrineId && !sh.used);
         if (!shrine || chebyshev(shrine.x, shrine.y, hero.x, hero.y) > 1) {
@@ -3647,6 +3658,8 @@ export class CoopEngine {
           igniteArea(floor, lx, ly, 1);
         } else if (effectKind === 'wand_frost') {
           frostBurst(floor, lx, ly, 1, hero, this.events, this.frostTargets(hero));
+        } else if (effectKind === 'wand_lightning' && !hitEnemy) {
+          sparkWays(floor, lx, ly);
         } else if (effectKind === 'wand_regrowth') {
           for (const pt of line.slice(1)) {
             const c = getTile(floor, pt.x, pt.y);
@@ -4426,6 +4439,8 @@ export class CoopEngine {
         const built = this.state.floors[nextDepth];
         if (floor.regionExit) routeLine = applyRegionRoute(built, perilous, seed, () => this.allocId());
         if (!this.state.match) {
+          placeMeeting(built, (this.state.threads ??= newThreads()), this.state.settings.seed, this.state.settings.maxDepth);
+          spreadWord(built, this.state.threads!);
           built.descents = descentPreviews(built, (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${nextDepth + 1}`)) >>> 0, this.state.settings.maxDepth);
         }
       }

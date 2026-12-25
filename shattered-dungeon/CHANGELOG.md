@@ -2,6 +2,32 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased: secrets and meetings
+
+How it all works is in docs/secrets-and-meetings.md.
+
+### Added
+- Some walls are odd. They hide a small room or a short way through, and each kind answers to something the dungeon
+  already does: fire, frost, lightning, steam, darkness or noise. Most can be forced by hand, for less.
+- Seven meetings with more than one answer. The window says what each costs, what it gives and what can't be known.
+- Some of what you do is remembered, and somebody comes back about it a few floors later.
+- Twenty-one journal entries and one more question: who shut the hidden doors?
+
+## Unreleased: minds and bargains
+
+How it all works is in docs/enemy-minds.md and docs/risk-and-reward.md.
+
+### Added
+- Foes have temperaments. Packs wait outside a passage, guards stand in front of casters, menders hang back, berserkers
+  roar at half health, and the last of a company may lose heart. The bestiary says how to beat each.
+- The Lender offers power that stays until it comes back for it. The Thirsty Lamp trades blood, oil or steel. The Cage
+  holds a champion and what it was guarding.
+- Merchants hear about what you took, and what you gave.
+
+### Fixed
+- Reloading no longer resets a stalking foe's patience or lets a coward cry for help twice.
+- Foes queueing in a corridor no longer shuffle about at random.
+
 ## Unreleased: the regions
 
 How it all works is in docs/biomes.md.

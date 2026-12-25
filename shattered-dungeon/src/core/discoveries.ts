@@ -7,6 +7,7 @@ import { placeEcho } from './echoes';
 import { placeSigns } from './hiddenSigns';
 import { placeStrangeRoom } from './strangeRooms';
 import { TileType, type DungeonFloor } from './types';
+import { placeSealedWay } from './sealedWays';
 import { placeVeiled } from './veiled';
 import { placeLateScene } from './worldPlaces';
 
@@ -24,4 +25,5 @@ export function placeDiscoveries(floor: DungeonFloor, floorSeed: number, allocId
   if (late.length) floor.stories = [...(floor.stories ?? []), ...late];
   placeEcho(floor, floorSeed);
   placeSigns(floor, floorSeed, allocId);
+  placeSealedWay(floor, floorSeed);
 }

@@ -18,6 +18,8 @@ import { BOSS_ENTRY, BOSS_INTRO_LINE, INSCRIPTIONS, JOURNAL_ENTRIES, MYSTERIES, 
 import { SIGNS } from '../src/core/hiddenSigns';
 import { ECHOES } from '../src/core/echoes';
 import { STRANGE_ROOMS } from '../src/core/strangeRooms';
+import { SEALS } from '../src/core/sealedWays';
+import { MEETINGS } from '../src/core/meetings';
 import { VEILED_DEFS } from '../src/core/veiled';
 import { REGIONAL_ROOMS, SMALL_SCENES } from '../src/core/regionalRooms';
 import { FOUND_ITEMS } from '../src/core/regionalItems';
@@ -76,6 +78,8 @@ describe('world lore: the canon holds together', () => {
       ...ECHOES.flatMap((d) => [d.id, ...(d.deep ? [d.deep.entry] : [])]),
       ...STRANGE_ROOMS.map((d) => d.entry),
       ...Object.values(VEILED_DEFS).map((d) => d.entry),
+      ...SEALS.map((d) => d.entry),
+      ...MEETINGS.map((d) => d.entry),
       'who_kept_it',
       'the_hollow_name',
     ]);

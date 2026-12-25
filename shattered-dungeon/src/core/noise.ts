@@ -12,6 +12,7 @@
  */
 import { DIRS_4, TileType, type DungeonFloor, type Enemy } from './types';
 import { getTile, inBounds, isPassable } from './fov';
+import { answerWays, RING_LOUDNESS, RING_REACH } from './wayAnswers';
 import type { EventBus } from './events';
 import { sensesOf } from './senses';
 
@@ -110,6 +111,7 @@ export function sendToLook(e: Enemy, x: number, y: number): void {
  */
 export function makeNoise(floor: DungeonFloor, x: number, y: number, radius: number, events?: EventBus, opts: NoiseOpts = {}): number {
   if (radius <= 0 || !inBounds(floor, x, y)) return 0;
+  if (radius >= RING_LOUDNESS) answerWays(floor, x, y, RING_REACH, 'sound');
   const { width } = floor;
   const plain = floor.plainSenses;
   const reach = plain ? radius : Math.ceil(radius * 1.5);
