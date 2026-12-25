@@ -25,7 +25,9 @@ import { botTalentScore, openTalents } from '../core/talentPaths';
 import { botRelicPick } from '../core/relics';
 import { botEdgePick, EDGE_DEFS } from '../core/loot';
 import type { ServiceId } from '../core/economy';
-import { isGlyph } from '../core/merchantServices';
+import { wornThemes } from '../core/gearMods';
+import { imbueResult } from '../core/itemRarity';
+import { imbueThemes, isGlyph } from '../core/merchantServices';
 import { runesOf } from '../core/merchantStock';
 import { isImportantPickup, junkIds, leastUseful } from '../core/inventoryRules';
 import { isLit } from '../core/actions/delve';
@@ -874,6 +876,12 @@ function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'b
       bump(used, `service:${id}`);
       return true;
     };
+    // plain gear takes a property: one that works with the rest of the kit if the smith has it
+    const kind = (i: Item) => {
+      const fits = imbueThemes(eng.getFloor()).filter((t) => imbueResult(i, t));
+      return fits.find((t) => wornThemes(hero).some((w) => w.theme === t)) ?? fits[0];
+    };
+    if (add('imbue', (i) => Boolean(i.imbued), kind)) continue;
     const edge = () => add('edge', (i) => Boolean(i.honed), (i) => botEdgePick(EDGE_DEFS.filter((e) => e.slot === i.category && !i.edges?.includes(e.id)).map((e) => e.id)));
     if (add('attune', (i) => Boolean(i.socketedRune), () => runesOf(eng.getFloor())[0])) continue;
     if ((!forges || (temper && temper.price > 260) || !temper) && edge()) continue;

@@ -11,10 +11,13 @@ import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, HOLD_KINDS, type AutoPickupC
 import { RUNE_DEFS } from '../core/runes';
 import { THEME_META, type AffixDef } from '../core/affixData';
 import { affixState, itemThemes, wornThemes, type AffixState } from '../core/gearMods';
+import { gearLinks, limitsOf, playChange } from '../core/gearLinks';
+import { ENCHANT_TEXT } from '../core/merchantServices';
+import { UiIcon } from './UiIcon';
 import type { DungeonFloor, Hero, Item } from '../core/types';
 
 export type InvCategory = 'all' | 'weapons' | 'armor' | 'trinkets' | 'potions' | 'scrolls' | 'supplies';
-export type InvQuick = 'none' | 'upgrades' | 'junk' | 'enchanted' | 'usable';
+export type InvQuick = 'none' | 'upgrades' | 'works' | 'junk' | 'enchanted' | 'usable';
 export type InvSort = 'category' | 'rarity' | 'value' | 'useful' | 'strength' | 'newest' | 'name';
 export type InvView = 'grid' | 'list';
 
@@ -110,8 +113,10 @@ export const VerdictTag: React.FC<{ verdict: Verdict; compact?: boolean }> = ({ 
 
 /** Side-by-side numbers against what is worn, with ▲ / ▼ so the direction reads without colour. */
 export const ComparisonTable: React.FC<{ ev: ItemEvaluation; wornName?: string }> = ({ ev, wornName }) => {
-  if (!ev.deltas.length) return null;
-  const hasVs = ev.deltas.some((d) => d.vs !== undefined);
+  // properties are told apart in words under the table (PlayChanges), not lined up as if they were numbers
+  const rows = ev.deltas.filter((d) => d.key !== 'props');
+  if (!rows.length) return null;
+  const hasVs = rows.some((d) => d.vs !== undefined);
   return (
     <table className="spd-compare">
       <thead>
@@ -122,7 +127,7 @@ export const ComparisonTable: React.FC<{ ev: ItemEvaluation; wornName?: string }
         </tr>
       </thead>
       <tbody>
-        {ev.deltas.map((d) => (
+        {rows.map((d) => (
           <tr key={d.key}>
             <th scope="row">{d.label}</th>
             <td className={d.dir > 0 ? 'spd-cmp-up' : d.dir < 0 ? 'spd-cmp-down' : ''}>
@@ -147,9 +152,9 @@ const STATE_META: Record<AffixState, { label: string; cls: string; title: string
 
 /**
  * The item's rolled properties, or a hint of how many are hidden: what each does, whether it is working where the hero
- * stands (for gear not worn: whether it would be), what it costs, and what it goes with.
+ * stands (for gear not worn: whether it would be), what it costs and, once worn, what is left of its limits.
  */
-export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floor?: DungeonFloor }> = ({ item, known, hero, floor }) => {
+export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floor?: DungeonFloor; worn?: boolean }> = ({ item, known, hero, floor, worn }) => {
   const affixes = (item.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter((a): a is AffixDef => Boolean(a));
   const runeDef = item.socketedRune ? RUNE_DEFS[item.socketedRune] : null;
   if (!affixes.length && !runeDef) return null;
@@ -160,8 +165,6 @@ export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floo
       </div>
     );
   }
-  const worn = hero ? [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].filter((i): i is Item => Boolean(i) && i!.id !== item.id && i!.category !== item.category) : [];
-  const shared = itemThemes(item).filter((t) => worn.some((i) => itemThemes(i).includes(t)));
   return (
     <ul className="spd-affix-list">
       {runeDef && (
@@ -179,17 +182,51 @@ export const AffixList: React.FC<{ item: Item; known: boolean; hero?: Hero; floo
             {st && <span className={`spd-affix-state spd-affix-${st.cls}`} title={st.title}>{st.label}</span>}
             <span className="spd-affix-text">{a.text}</span>
             {a.drawback && <span className="spd-affix-cost">Price: {a.drawback}</span>}
+            {worn && limitsOf(a, hero) && <span className="spd-affix-text spd-affix-off">{cap(limitsOf(a, hero))}.</span>}
           </li>
         );
       })}
-      {shared.map((t) => (
-        <li key={t} className="spd-affix-goes" style={{ color: THEME_META[t].color }}>
-          <span aria-hidden="true">{THEME_META[t].icon}</span> {THEME_META[t].name}: goes with your {worn.find((i) => itemThemes(i).includes(t))!.category}.
-        </li>
-      ))}
     </ul>
   );
 };
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** What the swap does to how you fight: what you would gain, and what you would give up. */
+export const PlayChanges: React.FC<{ item: Item; rival: Item | null; known: boolean; rivalKnown: boolean }> = ({ item, rival, known, rivalKnown }) => {
+  if (!known || !rival) return null;
+  const { gains, loses } = playChange(item, rivalKnown ? rival : null, (id) => ENCHANT_TEXT[id] ?? '');
+  if (!loses.length) return null; // what it gains is listed right below, in full
+  return (
+    <div className="spd-play" data-testid="play-change">
+      {gains.length > 0 && <p><b className="spd-cmp-up">You gain</b> {gains.map((g) => g.name).join(', ')}</p>}
+      <p><b className="spd-cmp-down">You give up</b> {loses.map((l) => `${l.name}: ${l.text.replace(/\.$/, '')}`).join('; ')}.</p>
+    </div>
+  );
+};
+
+/** How a piece fits with the rest: a few lines, the rest folded away. */
+export const GearLinks: React.FC<{ item: Item; known: boolean; hero: Hero; isKnown: (i: Item) => boolean }> = ({ item, known, hero, isKnown }) => {
+  if (!known) return null;
+  const { links, lacks } = gearLinks(hero, item, isKnown);
+  if (!links.length && !lacks.length) return null;
+  const lines = [
+    ...links.filter((l) => l.kind === 'clash').map((l) => ({ cls: 'is-clash', icon: 'warning' as const, word: 'Watch out', text: l.text })),
+    ...links.filter((l) => l.kind === 'works').map((l) => ({ cls: 'is-works', icon: 'spark' as const, word: 'Works together', text: l.text })),
+    ...lacks.map((text) => ({ cls: 'is-lack', icon: 'search' as const, word: 'Missing', text })),
+  ];
+  const row = (l: (typeof lines)[number]) => <li key={l.text} className={l.cls}><UiIcon name={l.icon} size={14} /> <span><b>{l.word}</b> {l.text}</span></li>;
+  return (
+    <div className="spd-links" data-testid="gear-links">
+      <ul>{lines.slice(0, 3).map(row)}</ul>
+      {lines.length > 3 && <details><summary>{lines.length - 3} more</summary><ul>{lines.slice(3).map(row)}</ul></details>}
+    </div>
+  );
+};
+
+/** The short mark in lists: which worn pieces this would work with. */
+export const WorksWith: React.FC<{ mates: Item[] }> = ({ mates }) =>
+  mates.length ? <span className="spd-works"><UiIcon name="spark" size={12} /> Works with your {mates.map((m) => m.category).join(' and ')}</span> : null;
 
 /** Words the backpack search finds an item by: its properties, their themes and what they say. */
 export function propertyWords(item: Item): string {

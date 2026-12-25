@@ -515,7 +515,7 @@ export function resolveHeroAttack(
   // Bloodsong, Leech Pact: every hit heals a share of the damage
   const life = opts.thrownItem ? 0 : gearStat(hero, 'life', moment);
   if (life > 0 && finalDmg > 0) {
-    const heal = Math.max(1, Math.round(finalDmg * life));
+    const heal = Math.max(1, Math.round(finalDmg * life * gearStat(hero, 'mend', { classic })));
     vampiricHeal += heal;
     if (!note) note = `drained +${heal}`;
   }

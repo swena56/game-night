@@ -3,6 +3,7 @@ import { LOUDNESS, makeNoise } from '../noise';
 import { applyStatus, removeStatus } from '../status';
 import { breachWeakWall } from '../section4Features';
 import { edgeOptions, EDGE_LEVELS } from '../loot';
+import { gearStat } from '../gearMods';
 import { relicHealMult, relicOverflowShield, relicPotionHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
@@ -62,7 +63,7 @@ export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   switch (item.templateId) {
     case 'potion_healing': {
       // round 2 & synergy relics: Cinder Heart, Blood Canticle, Thorned Vow
-      const share = relicPotionHealMult(hero) * relicHealMult(hero) * artifactHealMult(hero) * (ctx.healMult ?? 1);
+      const share = relicPotionHealMult(hero) * relicHealMult(hero) * artifactHealMult(hero) * gearStat(hero, 'mend') * (ctx.healMult ?? 1);
       const settled = draughtShare(hero, ctx.difficulty, ctx.turn);
       const rawHeal = Math.round(hero.maxHp * share * settled);
       const heal = Math.max(0, Math.min(hero.maxHp - hero.hp, rawHeal));

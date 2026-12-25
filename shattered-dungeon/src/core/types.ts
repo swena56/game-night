@@ -262,6 +262,8 @@ export interface Item {
   affixes?: string[];
   /** Times a property was changed (itemRarity.ts retune). */
   retunes?: number;
+  /** A smith has worked a property into it (merchantServices.ts imbue). Once a piece. */
+  imbued?: boolean;
   /** A Legendary / Mythic item's own name. */
   title?: string;
   /** Mythic Awakening: how many times it has grown. */

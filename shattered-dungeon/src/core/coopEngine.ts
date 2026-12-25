@@ -5,7 +5,7 @@ import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
 import { noticeInscription, readInscription } from './inscriptions';
 import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
-import { gearStat } from './gearMods';
+import { gearStat, heldByCurse } from './gearMods';
 import { runeDamageMultiplier } from './runes';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
@@ -3299,7 +3299,7 @@ export class CoopEngine {
         const item = hero.inventory[idx];
         if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return 0;
         const cur = hero.equipment[item.category];
-        if (cur?.cursed) return 0;
+        if (heldByCurse(hero, cur)) return 0;
         if (item.category === 'armor' && cur?.hasSeal) {
           cur.hasSeal = false;
           item.hasSeal = true;
@@ -3314,7 +3314,7 @@ export class CoopEngine {
 
       case 'unequip_slot': {
         const cur = hero.equipment[cmd.slot];
-        if (!cur || cur.cursed) return 0;
+        if (!cur || heldByCurse(hero, cur)) return 0;
         hero.equipment[cmd.slot] = null;
         hero.inventory.push(cur);
         this.recalcHeroDerived(hero);
@@ -3434,6 +3434,7 @@ export class CoopEngine {
             const dropped = { ...item, quantity: 1, id: this.allocId() };
             floor.groundItems.push({ x: lx, y: ly, item: dropped });
           } else {
+            this.gearEvent(hero, 'sow');
             for (const e of woke) {
               e.aiState = 'hunting';
               e.alerted = true;
@@ -6503,6 +6504,7 @@ export class CoopEngine {
     if (item.category === 'seed') {
       consume();
       eatSeed(floor, hero, item.templateId, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone), this.frostTargets(hero));
+      this.gearEvent(hero, 'sow');
       return 1;
     }
     if (item.category === 'fuel') {

@@ -423,6 +423,9 @@ export function generateBranchFloor(
  */
 export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
 
+/** Share of loose rings that carry a curse and a pact. */
+const CURSED_RINGS = 0.25;
+
 export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed: number, maxDepth = 25, roads = true): DungeonFloor {
   if (roads) toughenLateFoes(floor, depth, maxDepth); // `roads` is off in competitive matches
   const scattered = new Set(floor.groundItems.filter((g) => g.scatter));
@@ -440,6 +443,11 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
   // two finds on one floor are seldom the same thing twice
   const seen = new Set<string>();
   if (!roads) floor.classicGear = true;
+  // a loose ring is sometimes cursed, and says so. Its own stream: nothing else on the floor moves
+  if (roads) {
+    const hex = new SeededRNG(hashSeed(`${floorSeed}|cursed-rings`));
+    for (const g of floor.groundItems) if (g.item.category === 'ring' && !g.item.questId && !g.item.rarity && hex.chance(CURSED_RINGS)) g.item.cursed = true;
+  }
   const roll = (item: Item | undefined, source: LootSource) => {
     if (item) rollLoot(item, depth, source, floorSeed, { seen, classic: !roads });
   };

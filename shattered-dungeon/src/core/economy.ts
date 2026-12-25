@@ -16,7 +16,7 @@ export type ServiceId =
   // survival: the lamp, the body, the mind, and a hand for whoever has nothing left
   | 'refuel' | 'mend' | 'steady' | 'alms'
   // specialization
-  | 'edge' | 'attune' | 'transmute' | 'survey' | 'charge'
+  | 'edge' | 'attune' | 'transmute' | 'survey' | 'charge' | 'imbue'
   // paid for in peace of mind, never coin
   | 'whisper' | 'barter' | 'unname';
 
@@ -74,6 +74,8 @@ export const ECONOMY = {
     temper: { base: 180, growth: 1.8, perVisit: 0.5, perMerchant: 2 },
     /** an edge of the player's own choosing; one bought edge to a piece, three edges in all */
     edge: { base: 200, perTier: 30, most: 3 },
+    /** a property of a chosen kind worked into plain gear, once a piece: Common and Uncommon only. `themes` on offer at each smith */
+    imbue: { base: 170, perTier: 35, fine: 1.25, themes: 3 },
     /** an elemental rune cut into a weapon or armor */
     attune: { price: 150, replace: 1.4 },
     /** one piece for another of its kind and tier; once a piece */
@@ -189,7 +191,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
     blurb: 'Weapons, armor and a forge that is still hot.',
     greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
-    services: ['temper', 'edge', 'rework', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
+    services: ['temper', 'edge', 'imbue', 'rework', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
   },
   alchemist: {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
@@ -290,6 +292,12 @@ export function enchantPrice(tier: number | undefined, replaces: boolean): numbe
 export function reworkPrice(rank: number, done = 0): number {
   const r = ECONOMY.services.rework;
   return (r.base + r.perRank * rank) * Math.pow(r.again, done);
+}
+
+/** Working a property into plain gear; `rank` 0 is Common, 1 Uncommon. */
+export function imbuePrice(tier: number | undefined, rank: number): number {
+  const i = ECONOMY.services.imbue;
+  return (i.base + i.perTier * ((tier ?? 1) - 1)) * (rank > 0 ? i.fine : 1);
 }
 
 export function mendPrice(depth: number): number {

@@ -4,6 +4,16 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## 1.3.1 (unreleased)
 
+### Added
+- Gear for more ways of playing: fire, frost, storm, venom and curses are now kinds of their own, with 30 new properties. A foe
+  that dies burning can pass the fire on or leave a light, a blocked blow can charge your next one, frost freezes the water it
+  lands in, and seeds and potions can arm a weapon.
+- Lightning from gear runs twice as far through a flooded room.
+- Rare and better gear can be cursed. It says so, and carries a pact and an extra level. Cursed rings carry pacts too.
+- The armorer can work a property of your choosing into Common or Uncommon gear, once a piece.
+- Item details say what a piece works with, what it clashes with and what it still needs. Comparing says what you gain and give up.
+  The backpack has a "Fits my gear" filter.
+
 ### Changed
 - The Vanguard's Aegis Sigil grows with every level and knits back by a share of itself. While it holds, your blows land 25%
   harder.

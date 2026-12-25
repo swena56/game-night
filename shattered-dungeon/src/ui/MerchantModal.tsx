@@ -10,19 +10,21 @@ import { ECONOMY, MERCHANT_DEFS, type MerchantKind, type ServiceId } from '../co
 import type { GameEngine } from '../core/engine';
 import { bulkProtection, leastUseful, sellRefusal, slotsUsed, unitSalePrice } from '../core/inventoryRules';
 import type { StatDelta } from '../core/itemEval';
-import { hasRarity, itemRarity, RARITY_DEFS, rarityRank, retuneRefusal, retuneTarget } from '../core/itemRarity';
+import { hasRarity, imbueResult, itemRarity, RARITY_DEFS, rarityRank, retuneRefusal, retuneTarget } from '../core/itemRarity';
 import { buyRefusal } from '../core/merchant';
 import { DUST_REROLL_COST, SCRAP_REINFORCE_CAP, SCRAP_REINFORCE_COST } from '../core/crafting';
 import { BOX_SELLERS, GAMBLE_TIERS, gambleRefusal, type GambleTier } from '../core/gambling';
 import { carriesChoice, holdDeposit, PLAIN_SERVICES, SCOUT_KINDS, SERVICE_META, serviceChoices, type ServiceTarget } from '../core/merchantServices';
 import { merchantOf } from '../core/merchantStock';
+import type { GearTheme } from '../core/affixData';
+import { worksWithWorn } from '../core/gearLinks';
 import { sanityOf } from '../core/sanity';
 import type { Item, ShopItem } from '../core/types';
 import { moveFocus } from './focusNav';
 import { GoldCount } from './GoldCount';
 import { ItemIcon } from './ItemIcon';
 import { ItemDetails } from './ItemDetails';
-import { rarityOf, rarityStyle, RarityTag, VerdictTag } from './inventoryUi';
+import { rarityOf, rarityStyle, RarityTag, VerdictTag, WorksWith } from './inventoryUi';
 import { UiIcon, type UiIconName } from './UiIcon';
 
 type Tab = 'wares' | 'services' | 'sell' | 'buyback';
@@ -32,7 +34,7 @@ const KEEPER_ICON: Record<MerchantKind, UiIconName> = {
   quartermaster: 'bag', armorer: 'shield', alchemist: 'potion', arcanist: 'spark', curio: 'crown', peddler: 'trade', archivist: 'journal', lampless: 'eye',
 };
 const SERVICE_ICON: Record<ServiceId, UiIconName> = {
-  temper: 'salvage', enchant: 'spark', rework: 'settings', identify: 'search', uncurse: 'skull', refuel: 'oil', mend: 'heart', steady: 'mind',
+  imbue: 'salvage', temper: 'salvage', enchant: 'spark', rework: 'settings', identify: 'search', uncurse: 'skull', refuel: 'oil', mend: 'heart', steady: 'mind',
   alms: 'gold', edge: 'sword', attune: 'bolt', transmute: 'trade', charge: 'bolt', survey: 'map', whisper: 'eye', barter: 'trade', unname: 'skull', hold: 'save',
   scout: 'explore', bargain: 'journal', restock: 'bag',
 };
@@ -202,6 +204,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
               {si.isDeal && <span className="spd-deal-tag">Marked down</span>}
               {it.cursed && <span className="spd-mk-cursed"><UiIcon name="skull" size={12} /> Cursed</span>}
               {hasRarity(it) && <VerdictTag verdict={ev.verdict} />}
+              {hasRarity(it) && <WorksWith mates={worksWithWorn(hero, it)} />}
             </span>
             {!expanded && (ev.deltas.some((d) => d.dir !== 0 && d.vs !== undefined) ? <Glance deltas={ev.deltas} /> : <span className="spd-hint-line spd-mk-one">{it.description}</span>)}
           </span>
@@ -327,6 +330,10 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     }
     if (id === 'edge') return it.edges?.length ? `${it.edges.length} of ${ECONOMY.services.edge.most} edges` : 'no edge yet';
     if (id === 'charge') return `${it.charges ?? 0} of ${it.maxCharges} charges${gathersCharge(engine.state.hero, it) ? ', and gathering' : ''}`;
+    if (id === 'imbue') {
+      const d = enchant ? imbueResult(it, enchant as GearTheme) : undefined;
+      return d ? `gains ${d.name}: ${d.text}${d.drawback ? ` Price: ${d.drawback}` : ''}` : '';
+    }
     if (id === 'attune') return it.socketedRune ? `replaces the ${it.socketedRune} rune` : 'no rune yet';
     if (id === 'transmute' || id === 'barter') {
       const now = itemRarity(it);
@@ -564,7 +571,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                     <ul className="spd-mk-targets">
                       {pool.map((t) => {
                         const has = choice !== undefined && carriesChoice(o.id, t.item, choice.id);
-                        const why = t.refusal ?? (has ? 'It already carries that.' : gold < t.price ? `Need ${t.price - gold}g more` : null);
+                        const why = t.refusal ?? (has ? 'It already carries that.' : o.id === 'imbue' && choice && !imbueResult(t.item, choice.id as GearTheme) ? 'Nothing of that kind fits it.' : gold < t.price ? `Need ${t.price - gold}g more` : null);
                         return (
                           <li key={t.item.id} className="spd-mk-target" style={rarityStyle(t.item)}>
                             <span className="spd-row-icon"><ItemIcon item={t.item} displayColor={engine.getItemDisplayColor(t.item)} size={24} /></span>

@@ -81,7 +81,7 @@ describe('rarity tiers', () => {
     expect(boss.mythic).toBeGreaterThan(0);
   });
 
-  it('each tier adds what it promises; Rare and up are never cursed', () => {
+  it('each tier adds what it promises; from Rare up a curse is open and carries a pact', () => {
     const expectAffixes: Record<Rarity, [number, number, number]> = {
       // minor, notable, signature
       common: [0, 0, 0],
@@ -96,7 +96,8 @@ describe('rarity tiers', () => {
       applyRarity(it, r, new SeededRNG(r));
       const tiers = (it.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)!.tier);
       expect([tiers.filter((t) => t === 'minor').length, tiers.filter((t) => t === 'notable').length, tiers.filter((t) => t === 'signature').length]).toEqual(expectAffixes[r]);
-      if (rarityRank(r) >= 2) expect(it.cursed).toBe(false);
+      expect(it.cursed && tiers.filter((t) => t === 'pact').length === 1).toBe(true);
+      if (rarityRank(r) >= 2) expect(it.cursedKnown && it.identified).toBe(true);
       if (r === 'epic' || r === 'mythic') expect(it.enchant).toBeDefined();
       if (rarityRank(r) >= 4) expect(it.title).toBeTruthy();
       if (r === 'mythic') expect(it.affixes).toContain('awakening');

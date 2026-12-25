@@ -194,6 +194,18 @@ button.spd-row-main { cursor: pointer; align-self: stretch; justify-content: cen
 .spd-affix-on { color: var(--venom-hi); }
 .spd-affix-off { color: var(--bone-3); }
 .spd-affix-hidden { padding: 5px 8px; border: 1px dashed var(--iron-2); }
+.spd-play { font-size: var(--spd-fs-md); line-height: 1.35; color: var(--bone-2); }
+.spd-play p { margin: 0; }
+.spd-links { padding: 7px 9px; background: var(--ob-2); border-left: 2px solid var(--gold); font-size: var(--spd-fs-md); line-height: 1.35; }
+.spd-links ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.spd-links li { display: flex; gap: 6px; align-items: flex-start; color: var(--bone-2); }
+.spd-links li .spd-ui-icon { flex: 0 0 auto; margin-top: 2px; }
+.spd-links .is-works b, .spd-links .is-works .spd-ui-icon { color: var(--gold-hi); }
+.spd-links .is-clash b, .spd-links .is-clash .spd-ui-icon { color: var(--blood-hi); }
+.spd-links .is-lack b, .spd-links .is-lack .spd-ui-icon { color: var(--frost-hi); }
+.spd-links summary { cursor: pointer; padding: 6px 0 2px; color: var(--bone-2); font-weight: 700; }
+@media (pointer: coarse) { .spd-links summary { min-height: 44px; display: flex; align-items: center; } }
+.spd-works { display: inline-flex; align-items: center; gap: 3px; font-size: var(--spd-fs-sm); font-weight: 700; color: var(--gold-hi); }
 .tw-item-desc { font-size: var(--spd-fs-lg); line-height: 1.4; color: var(--bone); }
 .tw-item-synergy { font-size: var(--spd-fs-md); color: var(--bone-2); }
 .tw-item-synergy b { color: var(--gold-hi); }

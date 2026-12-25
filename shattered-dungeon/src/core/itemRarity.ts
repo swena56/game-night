@@ -4,7 +4,9 @@
  * - Common → Mythic. A tier is told apart by colour AND by a shape glyph and a name, so it reads without colour.
  * - Higher tiers change play, not just numbers: Rare and Epic gear carries a conditional property (rings, a charm),
  *   Legendary gear a named signature power, and Mythic gear a signature plus Awakening (it grows +1 for each region
- *   boss you beat while you carry it). Cursed gear below Rare carries a pact: power at a price.
+ *   boss you beat while you carry it).
+ * - A curse is not a tier. Cursed gear of any tier, rings too, carries a pact on top of what its tier gives: power at a
+ *   price. From Rare up, and on rings, the curse is open: you can read the price before you put it on.
  * - Rolls are deterministic per item (seeded by the item id and the floor seed) and never touch the floor's own RNG,
  *   so layouts and enemy placement stay the same for a seed.
  * - Old saves: an item with no `rarity` keeps its stats; `itemRarity` derives a tier from what it already has.
@@ -13,7 +15,7 @@
  */
 import { knob } from './tuning';
 import { hashSeed, SeededRNG } from './rng';
-import { AFFIX_BY_ID, AFFIX_DEFS, pactOf, type AffixDef, type AffixTier } from './affixData';
+import { AFFIX_BY_ID, AFFIX_DEFS, pactOf, type AffixDef, type AffixTier, type GearTheme } from './affixData';
 import { ITEM_TEMPLATES } from './content';
 import { itemThemes, wornAffixes } from './gearMods';
 import type { Hero, Item } from './types';
@@ -37,9 +39,9 @@ export interface RarityDef {
 }
 
 export const RARITY_DEFS: Record<Rarity, RarityDef> = {
-  common: { id: 'common', name: 'Common', rank: 0, color: '#b8b2a7', glyph: '●', valueMult: 1, blurb: 'Plain make, and reliable. If cursed, it carries a pact.' },
+  common: { id: 'common', name: 'Common', rank: 0, color: '#b8b2a7', glyph: '●', valueMult: 1, blurb: 'Plain make. A smith can work a property of your choosing into it.' },
   uncommon: { id: 'uncommon', name: 'Uncommon', rank: 1, color: '#5fd38a', glyph: '▲', valueMult: 1.4, blurb: 'A small, always-on specialty.' },
-  rare: { id: 'rare', name: 'Rare', rank: 2, color: '#6aa9ff', glyph: '◆', valueMult: 2, blurb: 'A property that rewards one way of playing. Never cursed.' },
+  rare: { id: 'rare', name: 'Rare', rank: 2, color: '#6aa9ff', glyph: '◆', valueMult: 2, blurb: 'A property that rewards one way of playing.' },
   epic: { id: 'epic', name: 'Epic', rank: 3, color: '#c58cff', glyph: '✦', valueMult: 3, blurb: 'Such a property, an enchantment to play off it, and +1.' },
   legendary: { id: 'legendary', name: 'Legendary', rank: 4, color: '#f5c04a', glyph: '★', valueMult: 4.5, blurb: 'A named power to build around.' },
   mythic: { id: 'mythic', name: 'Mythic', rank: 5, color: '#ff7a59', glyph: '✺', valueMult: 6, blurb: 'A signature power that awakens with each region boss you defeat.' },
@@ -204,8 +206,37 @@ function addAffix(item: Item, def: AffixDef): void {
 
 /** Give cursed gear its pact (cursed wares, whose tier is set by hand). */
 export function sealPact(item: Item, seed: string): void {
-  if (!item.cursed || pactOf(item) || rollKind(item) !== 'gear') return;
+  if (!item.cursed || pactOf(item) || !(rollKind(item) === 'gear' || item.category === 'ring')) return;
   addAffix(item, drawAffix(affixPool(item, 'pact'), new SeededRNG(hashSeed(`${seed}|pact|${item.id}`)), {}));
+}
+
+/** A curse nobody hides: what it is and what it costs can be read before it is worn. */
+function openCurse(item: Item): void {
+  item.identified = true;
+  item.cursedKnown = true;
+  item.level += 1;
+}
+
+/** Why a property can't be worked into this, or null. Plain gear only: finer pieces already have a mind of their own. */
+export function imbueRefusal(item: Item): string | null {
+  if (rollKind(item) !== 'gear' && item.category !== 'ring') return 'Only weapons, armor and rings take a property.';
+  if (rarityRank(itemRarity(item)) > 1) return 'It is too fine a piece to be worked like that.';
+  if (item.imbued) return 'A property has been worked into it already.';
+  return null;
+}
+
+/** The property a smith would work into this for a theme, or undefined. Fixed by the item, so what is quoted is what you get. */
+export function imbueResult(item: Item, theme: GearTheme): AffixDef | undefined {
+  const pool = affixPool(item, item.category === 'ring' ? 'charm' : 'notable').filter((d) => d.theme === theme);
+  return pool.length ? new SeededRNG(hashSeed(`${item.id}|imbue|${theme}`)).pick(pool) : undefined;
+}
+
+export function imbue(item: Item, theme: GearTheme): AffixDef | undefined {
+  const def = imbueRefusal(item) ? undefined : imbueResult(item, theme);
+  if (!def) return undefined;
+  addAffix(item, def);
+  item.imbued = true;
+  return def;
 }
 
 /** Times one item can have a property changed, by a merchant or at the anvil. */
@@ -271,14 +302,17 @@ export function applyRarity(item: Item, rarity: Rarity, rng: SeededRNG, o: RollO
   const rank = rarityRank(rarity);
   item.value = Math.round(item.value * RARITY_DEFS[rarity].valueMult);
   if (rank >= 2) {
-    // Rare and up are never cursed, and never sit below +0
-    item.cursed = false;
-    item.cursedKnown = item.identified;
+    // Rare and up never sit below +0. A curse on one is open, and pays for itself with a level
     if (item.level < 0) item.level = 0;
+    if (item.cursed && !o.classic && item.category !== 'wand') openCurse(item);
+    else {
+      item.cursed = false;
+      item.cursedKnown = item.identified;
+    }
   }
   if (kind === 'trinket') {
     const bonus = [0, 1, 1, 2, 3, 3][rank];
-    if (!item.cursed) item.level += bonus;
+    if (!item.cursed || rank >= 2) item.level += bonus;
     if (item.category === 'wand' && item.maxCharges && rank >= 2) {
       item.maxCharges += 1;
       item.charges = item.maxCharges;
@@ -286,6 +320,10 @@ export function applyRarity(item: Item, rarity: Rarity, rng: SeededRNG, o: RollO
     if (rarity === 'legendary') item.title = `${item.name} of ${rng.pick(LEGENDARY_TRINKET_TITLES)}`;
     // a Rare ring was only an Uncommon one in blue
     if (item.category === 'ring' && rank >= 2 && !o.classic) pickAffix('charm');
+    if (item.category === 'ring' && item.cursed && !o.classic) {
+      if (rank < 2) openCurse(item);
+      pickAffix('pact');
+    }
     return rarity;
   }
 

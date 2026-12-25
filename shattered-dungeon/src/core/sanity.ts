@@ -94,7 +94,7 @@ const PLACES = new Set<LightKind>(['wall_torch', 'sconce', 'hearth', 'brazier', 
 export const MIND_BITE: Partial<Record<EnemyKind, number>> = { necromancer: 5, dwarf_warlock: 5, succubus: 8, evil_eye: 12 };
 
 /** Share of the dark's cost this hero feels: class and talents, relics and rings, then any draught at work. */
-export function darknessMult(h: Hero): number {
+export function darknessMult(h: Hero, floor?: DungeonFloor): number {
   let m = 1;
   if (h.heroClass === 'rogue') m *= 0.75;
   if (h.heroClass === 'cleric') m *= 0.85;
@@ -103,7 +103,7 @@ export function darknessMult(h: Hero): number {
   if (has(h, 'ks_gloomborn')) m *= 0.5;
   if (hasRelic(h, 'moth_wing') || hasRelic(h, 'shadow_warden')) m *= 0.75;
   if (h.equipment.ring?.templateId === 'ring_gloam') m *= 0.5;
-  m *= gearStat(h, 'sanityLoss');
+  m *= gearStat(h, 'sanityLoss', { floor });
   m *= h.trial?.drain ?? 1;
   if ((h.sanityWard ?? 0) > 0) m *= SANITY.wardMult;
   return Math.max(SANITY.minResist, m) * knob('sanityLoss');
@@ -164,7 +164,7 @@ export function sanityOutlook(floor: DungeonFloor, h: Hero, allies: readonly Her
     }
     rate = cur >= SANITY.max ? 0 : rate * region.mend * gearStat(h, 'sanityGain');
   } else if (rate < 0) {
-    rate *= region.drain * darknessMult(h);
+    rate *= region.drain * darknessMult(h, floor);
     const out = effectiveStance(h) === 'doused';
     reason = band === 'dark' ? (out ? 'no light reaches you' : 'your flame is failing')
       : band === 'dim' ? (main ? `only ${main}, and faint` : 'the light is too dim')

@@ -2,6 +2,7 @@
  * #56: Loadout presets (2-slot quick-swap).
  * Save two weapon + offhand/ring sets and swap between them with a single hotkey.
  */
+import { heldByCurse } from './gearMods';
 import type { Hero, Item, LoadoutPreset } from './types';
 
 export type LoadoutSlot = 0 | 1;
@@ -37,7 +38,7 @@ function swapEquipmentSlot(
   if (targetId === undefined) return { ok: true, item: current };
   if (current?.id === targetId) return { ok: true, item: current };
 
-  if (current?.cursed) {
+  if (current && heldByCurse(hero, current)) {
     current.cursedKnown = true;
     return { ok: false, reason: `Cannot unequip cursed ${current.name}.` };
   }

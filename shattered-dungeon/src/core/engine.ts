@@ -6,7 +6,7 @@ import { applyRegionRoute, bumpSocket, liftShortcut, previewFall, rescueCall, ti
 import { describeInscription, noticeInscription, readInscription } from './inscriptions';
 import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
 import { AFFIX_BY_ID } from './affixData';
-import { gearStat } from './gearMods';
+import { gearStat, heldByCurse } from './gearMods';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
@@ -2670,7 +2670,7 @@ export class GameEngine {
 
     const slot: 'weapon' | 'armor' | 'ring' = item.category;
     const current = hero.equipment[slot];
-    if (current?.cursed) {
+    if (current && heldByCurse(hero, current)) {
       current.cursedKnown = true;
       this.addLog(`You cannot remove your cursed ${this.getDisplayName(current)}!`, 'danger');
       this.events.emit({ type: 'state_updated' });
@@ -2716,7 +2716,7 @@ export class GameEngine {
     const hero = this.state.hero;
     const item = hero.equipment[slot];
     if (!item) return false;
-    if (item.cursed) {
+    if (heldByCurse(hero, item)) {
       item.cursedKnown = true;
       this.addLog(`You cannot unequip a cursed item! Use a Scroll of Remove Curse.`, 'danger');
       this.events.emit({ type: 'state_updated' });
@@ -2852,6 +2852,7 @@ export class GameEngine {
       this.consumeInventoryItem(itemId, 1);
       hero.itemsUsed++;
       eatSeed(this.getFloor(), hero, item.templateId, this.events, (t, tone) => this.addLog(t, tone));
+      fireGear(this.gearCtx(), hero, 'sow');
       this.finishHeroAction(1);
       return true;
     }
@@ -3000,6 +3001,7 @@ export class GameEngine {
     if (single.category === 'seed') {
       const burst = burstSeed(floor, hero, single.templateId, landX, landY, this.events, (t, tone) => this.addLog(t, tone));
       if (burst === null && this.dropThrown(landX, landY, single)) this.addLog(`The ${single.name} lands on the floor.`, 'info');
+      if (burst !== null) fireGear(this.gearCtx(), hero, 'sow');
       const near = burst ?? [];
       for (const e of near) {
         e.aiState = 'hunting';
