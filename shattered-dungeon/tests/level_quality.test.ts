@@ -57,7 +57,7 @@ describe('level quality', () => {
     const orientations = new Set<number>();
     for (let seed = 0; seed < 1000 && orientations.size < 4; seed++) {
       let id = 0;
-      const floor = generateFloor(2, hashSeed(`shape-${seed}`), 'normal', () => `q${id++}`);
+      const floor = generateFloor(2, hashSeed(`shape-${seed}`), 'normal', () => `q${id++}`, 25, false, 1, [], { plans: false });
       for (const room of floor.rooms) {
         if (room.kind !== 'standard' || room.w < 6 || room.h < 6) continue;
         for (let direction = 0; direction < 4; direction++) {
@@ -99,7 +99,7 @@ describe('level quality', () => {
 
   it('keeps a normal lever when smashing a brazier would leave no room between the valve and gate', () => {
     let id = 0;
-    const floor = generateFloor(17, hashSeed('VF-10|17'), 'normal', () => `q${id++}`, 25, false, 3);
+    const floor = generateFloor(17, hashSeed('VF-10|17'), 'normal', () => `q${id++}`, 25, false, 3, [], { plans: false });
     const puzzle = floor.puzzles![0];
     expect(floor.tiles[51 * floor.width + 46].type).toBe(TileType.Brazier);
     expect(puzzle.kind).toBe('lever');

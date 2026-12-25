@@ -346,12 +346,15 @@ describe('Objectives, scaling, pacing, credit', () => {
       { playerId: 'b3', name: 'D (Bot)', heroClass: 'huntress', isBot: true },
     ]);
     let n = 0;
-    const build = (e: CoopEngine, size: number) => (e as any).buildScaledFloor(3, 12345, 'normal', size, () => `t${n++}`) as { enemies: Enemy[] };
-    const f1 = build(solo, 1);
-    const f4 = build(four, 4);
+    const build = (e: CoopEngine, size: number, seed: number) => (e as any).buildScaledFloor(3, seed, 'normal', size, () => `t${n++}`) as { enemies: Enemy[] };
     const elites = (f: { enemies: Enemy[] }) => f.enemies.filter((x) => x.isElite).length;
-    expect(f4.enemies.length).toBeGreaterThan(f1.enemies.length);
-    expect(elites(f4)).toBeGreaterThan(elites(f1));
+    // over a dozen floors: any one of them can fall the other way
+    const seeds = Array.from({ length: 12 }, (_, i) => 12345 + i * 977);
+    const ones = seeds.map((s) => build(solo, 1, s)), fours = seeds.map((s) => build(four, 4, s));
+    const sum = (fs: { enemies: Enemy[] }[], of: (f: { enemies: Enemy[] }) => number) => fs.reduce((t, f) => t + of(f), 0);
+    expect(sum(fours, (f) => f.enemies.length)).toBeGreaterThan(sum(ones, (f) => f.enemies.length) * 1.2);
+    expect(sum(fours, elites)).toBeGreaterThan(sum(ones, elites) * 1.5);
+    const f1 = ones[0], f4 = fours[0];
     // the same foes keep their stats: no blanket HP multiplier on ordinary monsters
     const byName = (f: { enemies: Enemy[] }, n: string) => f.enemies.find((x) => x.name === n && !x.isElite && !x.isBoss);
     const common = f1.enemies.find((x) => byName(f4, x.name));

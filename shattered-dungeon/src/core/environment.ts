@@ -5,6 +5,7 @@ import type { EventBus } from './events';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { getArmorTrait } from './content';
 import { FIREPROOF, GASPROOF } from './senses';
+import { freezeVents } from './regionMechanics';
 import { cleanseSeeps, freezeSeeps } from './seeps';
 import { LOUDNESS, makeNoise } from './noise';
 import { combustGas, flashDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS, tickIce } from './elements';
@@ -350,6 +351,7 @@ export function frostBurst(
   }
   freezeWater(floor, cx, cy, radius, [hero, ...otherHeroes], events);
   freezeSeeps(floor, cx, cy, radius, events);
+  freezeVents(floor, cx, cy, radius, events);
   events.emit({ type: 'explosion', x: cx, y: cy, radius, color: '#38bdf8' });
 }
 

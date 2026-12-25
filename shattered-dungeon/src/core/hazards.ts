@@ -30,10 +30,10 @@ export function immunities(kind: EnemyKind): { fire: boolean; gas: boolean } {
   return { fire: FIREPROOF.has(kind), gas: GASPROOF.has(kind) };
 }
 
-/** Would standing here hurt this kind of creature for a reason that will pass (flame, gas)? */
+/** Would standing here hurt this kind of creature for a reason that will pass (flame, gas, a crack about to breathe)? */
 export function hurtsHere(kind: EnemyKind, cell: TileCell | null | undefined): boolean {
   if (!cell) return false;
-  return (cell.fire > 0 && !FIREPROOF.has(kind)) || (cell.toxicGas > GAS_HURTS && !GASPROOF.has(kind));
+  return ((cell.fire > 0 || cell.heat === 1) && !FIREPROOF.has(kind)) || (cell.toxicGas > GAS_HURTS && !GASPROOF.has(kind));
 }
 
 /** Ground no creature with its wits steps onto by choice, passing or not. */

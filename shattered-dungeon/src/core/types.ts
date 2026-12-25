@@ -107,6 +107,8 @@ export interface TileCell {
   bookshelfSearched?: boolean;
   /** Turns until this ice thaws back to water (TileType.Ice only). */
   ice?: number;
+  /** A crack in the floor is about to breathe fire here, in this many turns (regionMechanics.ts). */
+  heat?: number;
   /** A hero shut this door and dropped the latch: beasts can't lift it, they have to batter it down (doors.ts). */
   latched?: boolean;
   /** Blows this door has taken from beasts. It keeps them when it is shut again. */
@@ -507,6 +509,8 @@ export interface Enemy {
   /** Phase 4 encounters: a patrol route (room centres walked in a loop) and the waypoint it is heading for. */
   patrol?: { x: number; y: number }[];
   patrolIdx?: number;
+  /** The rest of the walk to its next post, as planned: kept with the foe so a resumed run takes the same way. */
+  walk?: { gx: number; gy: number; path: { x: number; y: number }[] };
   /** TODO #27: garrisoned sentinel has already blown its alarm horn. */
   alarmSounded?: boolean;
   /** Phase 4: a guardian keeps within 3 tiles of its post when not hunting. */
@@ -659,7 +663,17 @@ export type RoomFeature =
   | 'crypt'
   | 'cells'
   | 'flooded'
-  | 'alcove';
+  | 'alcove'
+  // the great piece of a planned floor (floorPlans.ts)
+  | 'canal'
+  | 'basin'
+  | 'cellblock'
+  | 'rotunda'
+  | 'great_cavern'
+  | 'gallery'
+  | 'avenue'
+  | 'court'
+  | 'gulf';
 
 export interface RoomRect {
   id: number;
@@ -825,6 +839,12 @@ export interface DungeonFloor {
   situation?: import('./situations').PlacedSituation;
   /** Reactive dungeon: cracks that keep breathing gas until burned off, frozen or cleansed (seeps.ts). */
   seeps?: import('./seeps').GasSeep[];
+  /** The plan this floor was laid out on, and the running water and gates it came with (floorPlans.ts). None: classic. */
+  plan?: { id: import('./biomes').PlanId; flow: [number, number][]; gates: { gate: number; winch: number }[] };
+  /** The region's signature mechanic at work on this floor (regionMechanics.ts). */
+  works?: import('./regionMechanics').RegionWorks;
+  /** What has gone quietly wrong here, and how long the heroes have been on it (disturbances.ts). */
+  odd?: import('./disturbances').DisturbanceLog;
   /** Bodies scavengers will come to feed on (ecosystem.ts). */
   carrion?: { x: number; y: number; turns: number }[];
   /** Foes killed by rival foes here. Past FEUD_CAP they stop killing each other. */
@@ -1045,6 +1065,8 @@ export interface Hero {
   packDebt?: { slots: number; floors: number };
   /** Floors left behind with the torch never out, and what that practice was turned into (#2614). */
   torchCraft?: { floors: number; pick?: 'wide' | 'long' };
+  /** Regional mechanics this hero has had explained (regionMechanics.ts). */
+  lessons?: string[];
   /** Optional rules that salvage matching pickups automatically. Off unless the player turns them on. */
   autoSalvage?: import('./inventoryRules').AutoSalvageRules;
   /** #55: Smart auto-pickup filters. */
@@ -1275,6 +1297,8 @@ export type SimEvent = (
   | { type: 'door_battered'; x: number; y: number; broken: boolean }
   /** Water froze over, or ice went back to water. */
   | { type: 'ice_changed'; x: number; y: number; frozen: boolean }
+  /** A region's own mechanic at work (regionMechanics.ts); a watcher's call runs to (toX, toY). */
+  | { type: 'region_fx'; kind: 'sweep' | 'gate_down' | 'gate_up' | 'gate_broken' | 'crystal' | 'watcher' | 'vent' | 'odd'; x: number; y: number; toX?: number; toY?: number }
   | { type: 'chest_opened'; x: number; y: number }
   /** Something done with the hands (#2708, #2721-#2729): shown, never waited for. (toX, toY) is who or what it is done to. */
   | { type: 'gesture'; actorId: string; kind: 'drink' | 'read' | 'eat' | 'pour' | 'open' | 'unlock' | 'help' | 'give'; x: number; y: number; toX?: number; toY?: number; color?: string }

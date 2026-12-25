@@ -17,6 +17,7 @@
  * Every reaction is deterministic (no random draws), so seeded floors, co-op lockstep and replays are unchanged
  * unless a reaction actually fires. Competitive matches pass `off` and keep their tuning.
  */
+import { WAKE_REACH, wakeCrystals } from './regionMechanics';
 import { insulatorTakes, shockImmune } from './legendaries';
 import { recordFloorCounterplay } from './bossScripts';
 import { DIRS_4, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
@@ -65,6 +66,7 @@ export interface ShockCtx {
  * POOL_SHARE of it (at least 1). `skipIds` are actors the strike itself already hit. Returns how many it reached.
  */
 export function conductShock(ctx: ShockCtx, x: number, y: number, dmg: number, skipIds: readonly string[] = []): number {
+  wakeCrystals(ctx.floor, x, y, WAKE_REACH, ctx.events); // the Warren's crystal answers a spark
   const pool = waterPool(ctx.floor, x, y);
   if (pool.length < 2) return 0;
   const wet = new Set(pool.map((p) => p.y * ctx.floor.width + p.x));

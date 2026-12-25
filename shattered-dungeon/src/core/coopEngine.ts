@@ -31,7 +31,7 @@ import { activateShrine } from './actions/shrines';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
@@ -122,6 +122,8 @@ import { bossDamage, measured } from './bossScripts';
 import { mendTick } from './wounds';
 import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './section4Features';
 import { relitInBattle } from './encounter';
+import { tickDisturbances } from './disturbances';
+import { bumpWorks, sweepFoe, tickWorks, type WorksCtx } from './regionMechanics';
 import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterImpact, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
@@ -2717,6 +2719,8 @@ export class CoopEngine {
           this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
           return 1;
         }
+        const worked = !this.state.match && floor.works && bumpWorks({ floor, heroes: this.getAliveHeroes(), events: this.events, log: (t, tone) => this.addLog(t, tone) }, hero, nx, ny);
+        if (worked) return worked === 'turn' ? 1 : 0;
         if (!this.state.match && floor.power && bumpSocket(this.delveCtx(), hero, nx, ny)) return 1;
         // Content expansion §6: a wayside event (offer, then bargain), shared with solo; never in a match
         if (!this.state.match && floor.wayside && floor.wayside.x === nx && floor.wayside.y === ny && bumpWayside(this.delveCtx(), floor.wayside, hero, hero.playerName)) return 1;
@@ -4999,6 +5003,8 @@ export class CoopEngine {
     } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
       if (slid === 0) this.addLog(`❄️ ${hero.playerName} sends ${enemy.name} skidding across the ice.`, 'combat');
       this.kickEnemy(hero, enemy, dx, dy, slid + 1);
+    } else if (sweepFoe(floor, enemy, this.getAliveHeroes(), this.events)) {
+      this.addLog(`🌊 ${hero.playerName} puts ${enemy.name} in the current, and it is carried off.`, 'combat');
     } else if (slid === 0) {
       this.addLog(`${hero.playerName} knocks ${enemy.name} back.`, 'combat');
     }
@@ -6031,7 +6037,12 @@ export class CoopEngine {
     const alive = this.getAliveHeroes();
     if (this.state.match) floor.plainSenses = true; // a match saved by an older build
     tickEcosystem(floor, alive, this.state.turnId);
-    if (!this.state.match) tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
+    if (!this.state.match) {
+      tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
+      const works: WorksCtx = { floor, heroes: alive, acted: actingHeroIds, events: this.events, log: (t, tone) => this.addLog(t, tone) };
+      tickDisturbances(works);
+      tickWorks(works, (x, y) => isLit(floor, x, y));
+    }
     const lead = alive[0];
     if (lead) {
       const flashed = tickEnvironment(floor, lead, this.rng, this.events, this.makeEnvCb(lead));

@@ -1142,7 +1142,7 @@ function enemyTurn(
     if (goal) {
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
       // reuse the walk planned last turn while its next tile is still open (a full search every turn was costly)
-      const cached = patrolPaths.get(enemy);
+      const cached = enemy.walk;
       let path = cached && cached.gx === goal.x && cached.gy === goal.y ? cached.path : [];
       if (path.length && Math.max(Math.abs(path[0].x - enemy.x), Math.abs(path[0].y - enemy.y)) !== 1) path = [];
       const nextOpen = (p: { x: number; y: number }) => {
@@ -1151,10 +1151,10 @@ function enemyTurn(
       };
       if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
       if (path.length > 0 && nextOpen(path[0])) {
-        patrolPaths.set(enemy, { gx: goal.x, gy: goal.y, path: path.slice(1) });
+        enemy.walk = { gx: goal.x, gy: goal.y, path: path.slice(1).map((p) => ({ x: p.x, y: p.y })) };
         return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
       }
-      patrolPaths.delete(enemy);
+      delete enemy.walk;
       if (home && !path.length) {
         // cut off from home: this will do instead
         enemy.homeX = enemy.x;
@@ -1746,7 +1746,6 @@ function runPositionalRole(
 /** Planned patrol walks, kept between turns (not saved: a reload simply plans again). */
 /** Stalkers currently holding back (so the log says once when they start and once when they commit). */
 const stalkingNow = new WeakSet<Enemy>();
-const patrolPaths = new WeakMap<Enemy, { gx: number; gy: number; path: { x: number; y: number }[] }>();
 
 /**
  * Where a wandering phase 4 patroller or guardian is heading: the next waypoint of its loop (advanced on arrival),

@@ -2,6 +2,22 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased: the regions
+
+How it all works is in docs/biomes.md.
+
+### Added
+- Each region has two layouts of its own: canals and basins, cell blocks and rotundas, caverns and mine galleries, avenues
+  and courts, roads over lava and over nothing. Floor 1 stays as it was.
+- Each region has one mechanic of its own: running water, drop gates, waking crystal, watching statues, breathing stone.
+- Ten hand-made rooms where people lived, held out or stopped.
+- Deeper floors now and then do something by themselves. It is always real and never harmful.
+- Stone near the stairs between two regions takes on the colour of the other one.
+
+### Fixed
+- A resumed run could send a patrolling foe a different way round than the run it was saved from.
+- A treasury gate could be hung in front of a wall inscription.
+
 ## Unreleased: the reactive dungeon
 
 How it all works is in docs/reactive-dungeon.md.

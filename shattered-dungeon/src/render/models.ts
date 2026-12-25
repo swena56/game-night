@@ -2458,13 +2458,14 @@ export function createIronBarsMesh(): THREE.Group {
   return finishModel(g);
 }
 
-export function createCrystalMesh(): THREE.Group {
+/** `awake`: it has taken someone's light and is giving it back (core/regionMechanics.ts). */
+export function createCrystalMesh(awake = false): THREE.Group {
   const g = new THREE.Group();
   const rockMat = sharedMat('prop_stone_dark', () => new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.88,
+    color: awake ? 0xb8ecff : 0x38bdf8,
+    emissive: awake ? 0x55c8ff : 0x0284c7,
+    emissiveIntensity: awake ? 2.1 : 0.88,
     roughness: 0.16,
     metalness: 0.22,
   });

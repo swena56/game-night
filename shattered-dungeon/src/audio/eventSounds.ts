@@ -110,6 +110,9 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'door_toggled':
       aud.playDoor(c.pan(ev.x, ev.y));
       return;
+    case 'region_fx':
+      aud.playWorks(ev.kind, c.pan(ev.x, ev.y));
+      return;
     case 'door_battered':
       if (ev.broken) aud.playImpact('wood', true, c.pan(ev.x, ev.y), 0, true);
       else aud.playDoor(c.pan(ev.x, ev.y));

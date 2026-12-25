@@ -5,6 +5,9 @@ import { knob } from './tuning';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
 import { placeDiscoveries } from './discoveries';
+import { BIOMES, type ShapeId } from './biomes';
+import { isPlanHall, routesOpen, pickPlan, planFloor, planRng, shapeContains, type FloorPlan } from './floorPlans';
+import { placeWorks } from './regionMechanics';
 import { placeSituation } from './situations';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
@@ -283,15 +286,16 @@ export function generateFloor(
   /**
    * Competitive matches pass chambers: false (no hidden reliquaries or lairs in a fair hunt). Co-op passes
    * sideStairs: false: only solo runs can enter a side branch, and there they would lead to the ordinary next floor.
+   * plans: false lays the floor out the classic way, without the region's great halls (tests that pin a layout, A/B runs).
    */
-  opts: { chambers?: boolean; sideStairs?: boolean } = {}
+  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -332,6 +336,13 @@ export function generateFloor(
         hangMissingSconces(floor);
         placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
         orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId));
+        if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed));
+        if (floor.plan) {
+          hangMissingSconces(floor);
+          if (!routesOpen(floor)) continue;
+          // the rooms by the stairs can be anyone's on these layouts: whoever is that close is asleep
+          for (const e of floor.enemies) if (!e.isBoss && !e.isAlly && e.aiState === 'wandering' && Math.max(Math.abs(e.x - floor.entrance.x), Math.abs(e.y - floor.entrance.y)) <= 5) e.aiState = 'sleeping';
+        }
       }
       return floor;
     }
@@ -902,7 +913,9 @@ function generateStandardFloor(
   partySize = 1,
   floorSeed = 0,
   forcedModifier?: FloorModifier | null,
-  extraEncounters: readonly string[] = []
+  extraEncounters: readonly string[] = [],
+  /** Lay the floor out on one of its region's plans (floorPlans.ts). Matches keep the classic scatter. */
+  planned = false
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -910,31 +923,25 @@ function generateStandardFloor(
   const vrng = varietyRng(floorSeed);
   // Configurable generation profile by party size, region, and depth
   const clampedParty = Math.max(1, Math.min(4, partySize));
-  const baseSizeByRegion: Record<typeof region, number> = {
-    sewers: localDepth <= 2 ? 38 : 40,
-    prison: 40,
-    caves: 42,
-    metropolis: 42,
-    halls: 44,
-  };
+  const biome = BIOMES[region];
   const partySizeBonus = clampedParty >= 3 ? 18 : clampedParty === 2 ? 10 : 0;
-  const width = Math.min(62, baseSizeByRegion[region] + partySizeBonus);
-  const height = Math.min(62, baseSizeByRegion[region] + partySizeBonus);
+  // The piece the rest of the floor hangs from (own stream; null on a classic floor, which is laid out as it always was)
+  const prng = planRng(floorSeed);
+  const planId = planned ? pickPlan(prng, region, depth) : 'classic';
+  // a great hall takes ground of its own, or the shops, workshops and vaults lose theirs
+  const planBonus = planId === 'classic' ? 0 : 4;
+  const width = Math.min(62, biome.size(localDepth) + partySizeBonus + planBonus);
+  const height = Math.min(62, biome.size(localDepth) + partySizeBonus + planBonus);
   const tiles = makeEmptyTiles(width, height, rng);
   const rooms: RoomRect[] = [];
 
-  const baseTargetRooms =
-    region === 'sewers'
-      ? 9 + Math.min(3, localDepth)
-      : region === 'prison'
-        ? 10 + Math.min(3, localDepth)
-        : region === 'caves'
-          ? 11 + Math.min(3, localDepth)
-          : 11 + Math.min(3, localDepth);
-  const targetRooms = baseTargetRooms + (clampedParty >= 3 ? 7 : clampedParty === 2 ? 4 : 0);
+  const baseTargetRooms = biome.rooms + Math.min(3, localDepth);
+  const plan: FloorPlan | null = planned ? planFloor(prng, planId, width, height, clampedParty) : null;
+  // a plan's rooms come on top of the usual number, up to a point: the usual rooms have work to do
+  const targetRooms = baseTargetRooms + (clampedParty >= 3 ? 7 : clampedParty === 2 ? 4 : 0) + (plan ? Math.min(4, plan.rooms.filter((r) => !r.closed).length + (plan.rooms.filter((r) => r.closed).length >> 1)) : 0);
 
-  const minRoomDim = region === 'metropolis' || clampedParty >= 2 ? 5 : 4;
-  const maxRoomDim = clampedParty >= 3 ? 10 : region === 'metropolis' ? 9 : region === 'caves' ? 9 : 8;
+  const minRoomDim = clampedParty >= 2 ? 5 : biome.roomDim[0];
+  const maxRoomDim = clampedParty >= 3 ? 10 : biome.roomDim[1];
   // Phase 4: a large central chamber, offered right after the entrance room is placed
   const hallPlan = planGrandHall(vrng, region, width, height, clampedParty);
 
@@ -956,14 +963,22 @@ function generateStandardFloor(
       h: rh,
       kind: 'standard',
     };
-    if (rooms.every((r) => !roomsOverlap(r, cand, 2))) {
+    if (rooms.every((r) => !roomsOverlap(r, cand, 2)) && (rooms.length > 0 || !plan || plan.rooms.every((r) => !roomsOverlap(r.rect, cand, 2)))) {
       rooms.push(cand);
-      if (rooms.length === 1 && hallPlan) {
+      if (rooms.length === 1 && plan) {
+        for (const r of plan.rooms) {
+          r.rect.id = rooms.length;
+          rooms.push(r.rect);
+        }
+      } else if (rooms.length === 1 && hallPlan) {
         const hall: RoomRect = { id: 1, ...hallPlan, kind: 'standard', feature: 'grand_hall' };
         if (!roomsOverlap(rooms[0], hall, 2)) rooms.push(hall);
       }
     }
   }
+
+  // Rooms of the plan, by their id on the floor (they were pushed straight after the entrance)
+  const planRoom = (id: number) => plan?.rooms[id - 1];
 
   // Assign entrance room; temporary furthest room as placeholder until BFS runs after corridors
   rooms[0].kind = 'entrance';
@@ -971,6 +986,7 @@ function generateStandardFloor(
   let exitIdx = rooms.length - 1;
   let bestDist = -1;
   for (let i = 1; i < rooms.length; i++) {
+    if (planRoom(i)) continue; // the way down is never in the middle of the plan's own rooms
     const c = roomCenter(rooms[i]);
     const d = Math.hypot(c.x - entCenter.x, c.y - entCenter.y);
     if (d > bestDist) {
@@ -983,7 +999,7 @@ function generateStandardFloor(
   // Pick special rooms among remaining rooms
   const freeIndices = rooms
     .map((_, i) => i)
-    .filter((i) => i !== 0 && i !== exitIdx && rooms[i].feature !== 'grand_hall');
+    .filter((i) => i !== 0 && i !== exitIdx && rooms[i].feature !== 'grand_hall' && !isPlanHall(rooms[i]));
   rng.shuffle(freeIndices);
 
   let lockedRoomId: number | null = null;
@@ -1042,9 +1058,23 @@ function generateStandardFloor(
   const grid = { tiles, width, height };
 
   // Carve rooms with varied architectural shapes (octagonal, cross, T-shaped, L-shaped, cavern)
+  const shapes = plan ? Object.entries(biome.shapes).map(([item, weight]) => ({ item: item as ShapeId, weight: weight! })) : [];
   for (const r of rooms) {
+    const own = planRoom(r.id);
+    if (own) {
+      for (const [i, t] of own.tiles) setTile(tiles, width, i % width, (i / width) | 0, t, r.id);
+      continue;
+    }
     if (r.feature === 'cavern') {
       carveCavern(grid, vrng, r);
+      continue;
+    }
+    if (plan && r.kind === 'standard') {
+      // on a planned floor plain rooms take the region's own outlines
+      const shape = prng.weightedPick(shapes);
+      const turn = prng.int(0, 3);
+      if (shape === 'blob' && Math.min(r.w, r.h) >= 5) carveCavern(grid, prng, r);
+      else for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (shapeContains(shape, x, y, r.w, r.h, turn)) setTile(tiles, width, r.x + x, r.y + y, TileType.Floor, r.id);
       continue;
     }
     if (r.feature === 'grand_hall') {
@@ -1090,7 +1120,7 @@ function generateStandardFloor(
   // Crystal Warren: subtle organic cellular-automata cavern wall erosion on standard rooms (#2576)
   if (region === 'caves') {
     for (const r of rooms) {
-      if (r.kind !== 'standard' || r.feature) continue;
+      if (r.kind !== 'standard' || r.feature || planRoom(r.id)) continue;
       for (let y = Math.max(2, r.y - 1); y <= Math.min(height - 3, r.y + r.h); y++) {
         for (let x = Math.max(2, r.x - 1); x <= Math.min(width - 3, r.x + r.w); x++) {
           if (tiles[y * width + x].type !== TileType.Wall) continue;
@@ -1119,15 +1149,29 @@ function generateStandardFloor(
     k === 'puzzle_vault';
   const connected = new Set<number>([0]);
   const edges: [number, number][] = [];
+  // the plan's own openings come first, and joining one of its rooms joins all it opens onto
+  if (plan) for (const l of plan.links) {
+    edges.push([l.a + 1, l.b + 1]);
+    for (const i of l.cells) setTile(tiles, width, i % width, (i / width) | 0, TileType.Floor, -1);
+  }
+  const planEdges = edges.length;
+  const join = (id: number) => {
+    connected.add(id);
+    for (const [a, b] of edges.slice(0, planEdges)) {
+      if (a === id && !connected.has(b)) join(b);
+      if (b === id && !connected.has(a)) join(a);
+    }
+  };
+  const closed = (id: number) => planRoom(id)?.closed ?? false;
   while (connected.size < rooms.length) {
     let bestA = -1;
     let bestB = -1;
     let bestD = Infinity;
     for (const a of connected) {
-      if (isLeafRoom(rooms[a].kind)) continue;
+      if (isLeafRoom(rooms[a].kind) || closed(a)) continue;
       const ca = roomCenter(rooms[a]);
       for (let b = 0; b < rooms.length; b++) {
-        if (connected.has(b)) continue;
+        if (connected.has(b) || closed(b)) continue;
         const cb = roomCenter(rooms[b]);
         const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
         if (d < bestD) {
@@ -1138,13 +1182,13 @@ function generateStandardFloor(
       }
     }
     if (bestA === -1 || bestB === -1) break;
-    connected.add(bestB);
+    join(bestB);
     edges.push([bestA, bestB]);
   }
 
   // Join nearby rooms that are far apart along the existing network. A short edge between rooms already
   // connected by a short route adds little choice; a larger detour makes a useful shortcut and kiting loop.
-  const loopCandidates = rooms.filter((r) => !isLeafRoom(r.kind));
+  const loopCandidates = rooms.filter((r) => !isLeafRoom(r.kind) && !closed(r.id));
   const pairScores: { a: number; b: number; d: number }[] = [];
   for (let i = 0; i < loopCandidates.length; i++) {
     for (let j = i + 1; j < loopCandidates.length; j++) {
@@ -1204,6 +1248,10 @@ function generateStandardFloor(
   }
 
   // Carve winding room-avoiding corridors via weighted Dijkstra (#2576)
+  // a planned cave's tunnels follow the rock: a smooth field of soft and hard ground, fixed for the floor
+  const winding = plan && biome.tunnels === 'winding';
+  const phase = winding ? [prng.next() * 6.3, prng.next() * 6.3, prng.next() * 6.3] : [];
+  const rock = (x: number, y: number) => winding ? 1.5 + Math.sin(x * 0.71 + phase[0] + Math.sin(y * 0.43 + phase[2]) * 1.6) + 0.5 * Math.sin(y * 0.83 + phase[1]) : 0;
   const carveCorridor = (aId: number, bId: number, loop: boolean) => {
     const ca = roomCenter(rooms[aId]);
     const cb = roomCenter(rooms[bId]);
@@ -1237,6 +1285,10 @@ function generateStandardFloor(
           stepCost = isLeafRoom(rooms[cell.roomId].kind) ? 90 : 22;
         } else if (cell.type === TileType.Floor && cell.roomId === -1) {
           stepCost = loop ? 4 : 0.7; // loops should create an alternative, not retrace the existing hallway
+        }
+        if (plan) {
+          if (cell.type === TileType.Wall) stepCost += rock(nx, ny) + (plan.keep.has(ni) ? 60 : 0);
+          else if (cell.type === TileType.Lava || cell.type === TileType.Chasm) stepCost += 400; // meet the road, not the drop
         }
         const nd = distArr[cur] + stepCost;
         if (nd < distArr[ni]) {
@@ -1289,7 +1341,7 @@ function generateStandardFloor(
     }
   };
 
-  for (let i = 0; i < edges.length; i++) {
+  for (let i = planEdges; i < edges.length; i++) {
     const [a, b] = edges[i];
     carveCorridor(a, b, i >= treeEdgeCount);
   }
@@ -1313,7 +1365,8 @@ function generateStandardFloor(
         const adjRooms = [n.roomId, s.roomId, w.roomId, e.roomId].filter((id) => id >= 0);
         if (adjRooms.length === 0) continue;
 
-        const targetRoom = rooms[adjRooms[0]];
+        // a cell or house shares its doorway with the hall: the room with a lock on it decides what hangs there
+        const targetRoom = rooms[adjRooms.find((id) => rooms[id].kind === 'treasure' || rooms[id].kind === 'barricade_vault' || rooms[id].kind === 'secret') ?? adjRooms[0]];
         if (targetRoom.kind === 'treasure') {
           setTile(tiles, width, x, y, TileType.DoorLocked, -1);
         } else if (targetRoom.kind === 'barricade_vault') {
@@ -1357,7 +1410,7 @@ function generateStandardFloor(
     let bestBfsIdx = exitIdx;
     let maxWalk = -1;
     for (let i = 1; i < rooms.length; i++) {
-      if (rooms[i].kind !== 'standard' && rooms[i].kind !== 'exit') continue;
+      if ((rooms[i].kind !== 'standard' && rooms[i].kind !== 'exit') || planRoom(i)) continue;
       const c = roomCenter(rooms[i]);
       const wd = bfsDist[c.y * width + c.x];
       if (wd > maxWalk) {
@@ -1370,6 +1423,16 @@ function generateStandardFloor(
       rooms[bestBfsIdx].kind = 'exit';
       exitIdx = bestBfsIdx;
     }
+  }
+
+  // The plan's pillars, statues and crystals, each only where it shuts nothing off
+  if (plan) for (const p of plan.props) {
+    const x = p.i % width;
+    const y = (p.i / width) | 0;
+    const c = tiles[p.i];
+    if (c.type !== TileType.Floor || c.roomId < 0) continue;
+    if (DIRS_4.some((d) => tiles[(y + d.dy) * width + x + d.dx].roomId === -1 && tiles[(y + d.dy) * width + x + d.dx].type !== TileType.Wall)) continue;
+    tryBlock(grid, entCenter.x, entCenter.y, [{ x, y }], p.type);
   }
 
   // Phase 4: hidden passages that close loops, and optional dead ends with a stash
@@ -1778,14 +1841,7 @@ function generateStandardFloor(
   // Occasional ground weapon/armor scaled by region
   if (rng.chance(0.75)) {
     const eqPos = pickGroundTile();
-    const eqPool =
-      region === 'sewers'
-        ? ['dagger', 'hand_axe', 'leather_armor', 'hide_wraps', 'spear']
-        : region === 'prison'
-          ? ['hand_axe', 'spear', 'dirk', 'leather_armor', 'studded_jack', 'mail_armor', 'brigandine', 'sword', 'mace']
-          : region === 'caves'
-            ? ['sword', 'mace', 'sai', 'longsword', 'runic_blade', 'mail_armor', 'brigandine', 'scale_armor', 'lamellar_coat']
-            : ['longsword', 'runic_blade', 'greatsword', 'war_hammer', 'scale_armor', 'lamellar_coat', 'plate_armor', 'thornplate'];
+    const eqPool = BIOMES[region].groundGear;
     const tpl = rng.pick(eqPool);
     const cursed = rng.chance(0.2);
     const level = cursed ? 0 : rng.chance(0.3) ? rng.int(1, Math.min(2, Math.ceil(depth / 8))) : 0;
@@ -2471,7 +2527,9 @@ function generateStandardFloor(
     reserved.push({ x: questNpc.x, y: questNpc.y });
     if (questNpc.prisonerX !== undefined && questNpc.prisonerY !== undefined) reserved.push({ x: questNpc.prisonerX, y: questNpc.prisonerY });
   }
-  const vignette = placeRoomTemplate({ tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
+  // nobody stacks crates in front of a lamp
+  if (planned) for (const s of variety.sconces ?? []) reserved.push({ x: s.fx, y: s.fy });
+  const vignette = placeRoomTemplate({ late: planned, tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
   // #25: Rare crate/pack mimic disguises on depth >= 3
   const mimicDisguises: { x: number; y: number; kind: 'crate' | 'pack'; revealed?: boolean }[] = [];
@@ -2516,6 +2574,7 @@ function generateStandardFloor(
     encounters: variety.encounters,
     rituals: variety.rituals,
     vignettes: vignette ? [vignette] : [],
+    ...(plan ? { plan: { id: plan.id, flow: plan.flow, gates: plan.gates } } : {}),
     mimicDisguises,
     seed: 0,
   };
@@ -3129,70 +3188,7 @@ export function makeStrayFist(enemy: Enemy): void {
   enemy.exp = Math.round(enemy.exp * 0.8);
 }
 
-/** Regional enemy spawn tables across all 5 regions (Floors 1–25). Exported so the content validator can read them. */
+/** Who lives on this floor of the region (biomes.ts). Exported so the content validator can read them. */
 export function regionSpawnTable(region: RegionId, localDepth: number): { item: EnemyKind; weight: number }[] {
-  const tables: Record<RegionId, { item: EnemyKind; weight: number }[]> = {
-    sewers:
-      localDepth === 1
-        ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
-        : localDepth === 2
-          ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }, { item: 'scavenger', weight: 1 }]
-          : localDepth === 3
-            ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }]
-            : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }],
-    prison: [
-      { item: 'skeleton', weight: 5 },
-      { item: 'thief', weight: 4 },
-      { item: 'spark_automaton', weight: 3 },
-      { item: 'prison_guard', weight: localDepth >= 2 ? 4 : 1 },
-      { item: 'gaol_bulwark', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'chain_binder', weight: localDepth >= 3 ? 3 : 0 },
-      { item: 'bell_ringer', weight: localDepth >= 2 ? 2 : 0 },
-      { item: 'clockwork_repairer', weight: localDepth >= 2 ? 2 : 0 },
-      { item: 'necromancer', weight: localDepth >= 3 ? 2 : 0 },
-      { item: 'scavenger', weight: 1 },
-    ],
-    caves: [
-      { item: 'bat', weight: 5 },
-      { item: 'brute', weight: 4 },
-      { item: 'shaman', weight: 4 },
-      { item: 'spinner', weight: localDepth >= 2 ? 4 : 1 },
-      { item: 'shard_caller', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'chain_binder', weight: 1 },
-      { item: 'clockwork_repairer', weight: localDepth >= 2 ? 1 : 0 },
-      { item: 'scavenger', weight: 1 },
-    ],
-    metropolis: [
-      { item: 'dwarf_ghoul', weight: 5 },
-      { item: 'dwarf_warlock', weight: 4 },
-      { item: 'monk_enemy', weight: 4 },
-      { item: 'golem', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'gilded_chaplain', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'gaol_bulwark', weight: 1 },
-      { item: 'necromancer', weight: localDepth >= 2 ? 2 : 0 },
-      { item: 'clockwork_repairer', weight: 1 },
-      // two of the Halls' own come up to meet the hero a floor early, so floor 21 isn't six strangers at once
-      { item: 'cinder_herald', weight: localDepth >= 4 ? 2 : 0 },
-      { item: 'succubus', weight: localDepth >= 4 ? 2 : 0 },
-    ],
-    halls: [
-      // ...and the first floor of the Halls still has some of the City in it, while the two that kill from afar are rare
-      { item: 'monk_enemy', weight: localDepth === 1 ? 3 : 0 },
-      { item: 'dwarf_ghoul', weight: localDepth === 1 ? 3 : 0 },
-      { item: 'succubus', weight: 4 },
-      { item: 'evil_eye', weight: localDepth === 1 ? 1 : 3 },
-      { item: 'scorpio', weight: localDepth === 1 ? 1 : 3 },
-      // Halls natives (polish plan phase 4); burning fists now roam the halls too, not just the boss arena
-      { item: 'cinder_herald', weight: 3 },
-      { item: 'shade_duelist', weight: localDepth >= 2 ? 3 : 1 },
-      { item: 'brimstone_warden', weight: localDepth >= 2 ? 2 : 1 },
-      { item: 'burning_fist', weight: localDepth >= 3 ? 2 : 0 },
-      { item: 'cultist_acolyte', weight: 1 },
-      // rare deeper variants of earlier roles (scaled up below)
-      { item: 'gaol_bulwark', weight: 1 },
-      { item: 'gilded_chaplain', weight: 1 },
-      { item: 'shard_caller', weight: 1 },
-    ],
-  };
-  return tables[region];
+  return BIOMES[region].foes(localDepth);
 }

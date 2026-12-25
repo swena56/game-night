@@ -1,4 +1,5 @@
 import { ICE_SLIDE } from './elements';
+import { currentAt, drifts, SHOVE_SWEEP, sweptTo } from './regionMechanics';
 import { isSolid } from './fov';
 import { diagonalBlocked } from './pathfinding';
 import { applyStatus, hasStatus, removeStatus } from './status';
@@ -103,7 +104,7 @@ export interface KickOutcome {
   /** The tile it ends on: its own when it can't be moved. */
   x: number;
   y: number;
-  kind: 'heavy' | 'wall' | 'door' | 'foe' | 'chasm' | 'lava' | 'trap' | 'basin' | 'fall' | 'ice' | 'open';
+  kind: 'heavy' | 'wall' | 'door' | 'foe' | 'chasm' | 'lava' | 'trap' | 'basin' | 'fall' | 'ice' | 'current' | 'open';
   label: string;
 }
 
@@ -118,6 +119,7 @@ const KICK_LABEL: Record<KickOutcome['kind'], string> = {
   basin: 'into the basin',
   fall: 'off the ledge',
   ice: 'skidding across the ice',
+  current: 'into the current, and away',
   open: 'back one tile',
 };
 
@@ -139,6 +141,10 @@ export function kickOutcome(floor: DungeonFloor, fromX: number, fromY: number, e
   if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
     const on = kickOutcome(floor, e.x, e.y, { ...e, x, y }, slid + 1);
     return on.kind === 'open' ? { ...on, kind: 'ice', label: KICK_LABEL.ice } : on;
+  }
+  if (currentAt(floor, x, y) && drifts(e)) {
+    const to = sweptTo(floor, [{ x: fromX, y: fromY }], x, y, SHOVE_SWEEP);
+    if (to.x !== x || to.y !== y) return at('current', to.x, to.y);
   }
   return at('open', x, y);
 }

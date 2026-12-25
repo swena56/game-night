@@ -16,6 +16,7 @@
  * Every change that can block movement goes through `tryBlock`, which undoes it if any tile that could be reached
  * before can no longer be reached.
  */
+import { byRegion, type RegionProfile } from './biomes';
 import { applyEliteAffix, createEnemyFromTemplate, createItemFromTemplate } from './content';
 import { SeededRNG } from './rng';
 import { ENCOUNTER_CHANCE, encounterPool, encounterRng } from './encounters';
@@ -36,154 +37,10 @@ import {
   type TileCell,
 } from './types';
 
-export interface RegionProfile {
-  /** Display name used in flavour text. */
-  name: string;
-  grandHall: number;
-  cavern: number;
-  collapsed: number;
-  dark: number;
-  flooded: number;
-  cells: number;
-  crypt: number;
-  armory: number;
-  nest: number;
-  ritual: number;
-  sanctuary: number;
-  shortcuts: [number, number];
-  alcoves: [number, number];
-  ambush: number;
-  rivals: number;
-  explorer: number;
-  cursedChest: number;
-  /** The clue a hero sees when an ambush room first comes into view. */
-  ambushClue: string;
-  nestKinds: EnemyKind[];
-  ambushKinds: EnemyKind[];
-}
+export type { RegionProfile };
 
-/**
- * Each region leans on different archetypes and encounters, so the five stretches of the descent play differently:
- * flooded cisterns and drainage, cell blocks with restless prisoners, open caverns and nests, crypts and rituals,
- * and lightless halls where fire is the main tool.
- */
-export const REGION_PROFILE: Record<RegionId, RegionProfile> = {
-  sewers: {
-    name: 'Sunken Cisterns',
-    grandHall: 0.45,
-    cavern: 0.08,
-    collapsed: 0.12,
-    dark: 0.08,
-    flooded: 0.45,
-    cells: 0,
-    crypt: 0,
-    armory: 0.15,
-    nest: 0.4,
-    ritual: 0.05,
-    sanctuary: 0.3,
-    shortcuts: [1, 2],
-    alcoves: [1, 2],
-    ambush: 0.3,
-    rivals: 0.15,
-    explorer: 0.4,
-    cursedChest: 0.1,
-    ambushClue: 'Fresh gnaw-marks and a sour musk: something nests in that chamber.',
-    nestKinds: ['rat', 'rat', 'albino_rat'],
-    ambushKinds: ['rat', 'gnoll', 'crab'],
-  },
-  prison: {
-    name: 'Iron Gaol',
-    grandHall: 0.55,
-    cavern: 0.04,
-    collapsed: 0.18,
-    dark: 0.15,
-    flooded: 0.1,
-    cells: 0.55,
-    crypt: 0.1,
-    armory: 0.4,
-    nest: 0.1,
-    ritual: 0.12,
-    sanctuary: 0.3,
-    shortcuts: [1, 2],
-    alcoves: [1, 2],
-    ambush: 0.45,
-    rivals: 0.3,
-    explorer: 0.4,
-    cursedChest: 0.2,
-    ambushClue: 'Chains rattle somewhere in the cells ahead, though nothing moves.',
-    nestKinds: ['skeleton', 'thief'],
-    ambushKinds: ['skeleton', 'skeleton', 'prison_guard'],
-  },
-  caves: {
-    name: 'Crystal Warren',
-    grandHall: 0.35,
-    cavern: 0.7,
-    collapsed: 0.25,
-    dark: 0.2,
-    flooded: 0.2,
-    cells: 0,
-    crypt: 0.05,
-    armory: 0.1,
-    nest: 0.55,
-    ritual: 0.15,
-    sanctuary: 0.35,
-    shortcuts: [1, 3],
-    alcoves: [1, 3],
-    ambush: 0.45,
-    rivals: 0.25,
-    explorer: 0.45,
-    cursedChest: 0.2,
-    ambushClue: 'Webbing and cracked bones line the cavern mouth. It is too quiet.',
-    nestKinds: ['bat', 'bat', 'spinner'],
-    ambushKinds: ['bat', 'brute', 'spinner'],
-  },
-  metropolis: {
-    name: 'Gilded Underhold',
-    grandHall: 0.7,
-    cavern: 0.05,
-    collapsed: 0.2,
-    dark: 0.3,
-    flooded: 0.05,
-    cells: 0.05,
-    crypt: 0.5,
-    armory: 0.35,
-    nest: 0.15,
-    ritual: 0.35,
-    sanctuary: 0.35,
-    shortcuts: [1, 3],
-    alcoves: [1, 2],
-    ambush: 0.4,
-    rivals: 0.3,
-    explorer: 0.35,
-    cursedChest: 0.35,
-    ambushClue: 'Burial niches gape open ahead, and the dust on the floor is disturbed.',
-    nestKinds: ['dwarf_ghoul', 'dwarf_ghoul'],
-    ambushKinds: ['dwarf_ghoul', 'dwarf_ghoul', 'monk_enemy'],
-  },
-  halls: {
-    name: 'Ashen Sanctum',
-    grandHall: 0.6,
-    cavern: 0.15,
-    collapsed: 0.3,
-    dark: 0.45,
-    flooded: 0,
-    cells: 0,
-    crypt: 0.3,
-    armory: 0.2,
-    nest: 0.2,
-    ritual: 0.5,
-    sanctuary: 0.4,
-    shortcuts: [2, 3],
-    alcoves: [1, 3],
-    ambush: 0.5,
-    rivals: 0.3,
-    explorer: 0.3,
-    cursedChest: 0.4,
-    ambushClue: 'The ash on the floor ahead stirs without a draught. Something is waiting.',
-    nestKinds: ['succubus', 'scorpio'],
-    ambushKinds: ['succubus', 'scorpio', 'shade_duelist'],
-  },
-};
+/** Each region leans on different archetypes and encounters (biomes.ts). */
+export const REGION_PROFILE: Record<RegionId, RegionProfile> = byRegion((b) => b.archetypes);
 
 /** Foes that shun firelight: lighting a sconce scatters them, and they fight badly standing in it. */
 export const LIGHT_SHY: ReadonlySet<EnemyKind> = new Set<EnemyKind>([
@@ -752,13 +609,7 @@ export interface VarietyResult {
   encounters: { id: string; roomId: number; clued: boolean }[];
 }
 
-const GEAR_POOLS: Record<RegionId, string[]> = {
-  sewers: ['dagger', 'hand_axe', 'spear', 'leather_armor', 'hide_wraps'],
-  prison: ['hand_axe', 'spear', 'sword', 'mace', 'studded_jack', 'mail_armor'],
-  caves: ['sword', 'mace', 'longsword', 'sai', 'mail_armor', 'scale_armor'],
-  metropolis: ['longsword', 'runic_blade', 'war_hammer', 'scale_armor', 'lamellar_coat'],
-  halls: ['greatsword', 'war_hammer', 'runic_blade', 'plate_armor', 'thornplate'],
-};
+const GEAR_POOLS: Record<RegionId, string[]> = byRegion((b) => b.stashGear);
 
 const RARE_POOL = [
   'ring_might',

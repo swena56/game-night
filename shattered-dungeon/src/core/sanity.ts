@@ -8,6 +8,7 @@
  *
  * Pure rules, shared by solo and co-op. Competitive matches skip all of it. Every number is in SANITY.
  */
+import { byRegion, type DarkProfile } from './biomes';
 import { illuminationAt, isRefuge, LIGHT_PROFILES, torchStrength, BAND_LINES, type Illumination, type LightBand, type LightKind } from './illumination';
 import { gearStat } from './gearMods';
 import { effectiveStance } from './light';
@@ -61,20 +62,8 @@ export function sanityState(h: Pick<Hero, 'sanity'>) {
  * How each region wears on a mind, apart from how bright it is. `drain` scales losses, `mend` scales recovery and
  * `hollow` how quickly the dark there takes notice (hollow.ts). The first floors go easy.
  */
-export interface DarkProfile {
-  drain: number;
-  mend: number;
-  hollow: number;
-  /** Said once, the first time the dark starts to bite in this region. */
-  line: string;
-}
-export const REGION_DARK: Record<RegionId, DarkProfile> = {
-  sewers: { drain: 0.7, mend: 1, hollow: 0.6, line: 'The water goes on dripping where you cannot see it.' },
-  prison: { drain: 0.9, mend: 1, hollow: 0.9, line: 'Without a light, every cell might have someone in it.' },
-  caves: { drain: 0.85, mend: 1, hollow: 0.8, line: 'The crystal shows you the walls. It does not keep you company.' },
-  metropolis: { drain: 1, mend: 0.95, hollow: 1.1, line: 'A city this size should not be this quiet.' },
-  halls: { drain: 1.15, mend: 0.85, hollow: 1.3, line: 'The dark here is older than the halls. It leans in.' },
-};
+export type { DarkProfile };
+export const REGION_DARK: Record<RegionId, DarkProfile> = byRegion((b) => b.dark);
 export function darkProfile(floor: Pick<DungeonFloor, 'depth' | 'region'>): DarkProfile {
   const p = REGION_DARK[floor.region] ?? REGION_DARK.sewers;
   return floor.depth <= 2 ? { ...p, drain: p.drain * 0.7, hollow: p.hollow * 0.7 } : p;
@@ -85,7 +74,7 @@ export function darkProfile(floor: Pick<DungeonFloor, 'depth' | 'region'>): Dark
  * oil in the pack sanity never moved (the middle run in 120 never dropped below 100). Deeper down, only a place with a
  * fire of its own, a candle or a draught mends the rest. A torch never takes anything away.
  */
-export const TORCH_STEADIES: Record<RegionId, number> = { sewers: 100, prison: 90, caves: 85, metropolis: 80, halls: 75 };
+export const TORCH_STEADIES: Record<RegionId, number> = byRegion((b) => b.torchSteadies);
 
 /** Lights that are a place, not something you carry. */
 const PLACES = new Set<LightKind>(['wall_torch', 'sconce', 'hearth', 'brazier', 'candle']);

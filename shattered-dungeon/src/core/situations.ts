@@ -225,7 +225,9 @@ function gather(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[
   if (want <= 0) return;
   const cx = r.x + r.w / 2;
   const cy = r.y + r.h / 2;
-  const pool = floor.enemies.filter((e) => unattached(e) && !inside(e)).sort((a, b) =>
+  // a nest's brood stays with its hoard
+  const nests = new Set(floor.rooms.filter((r) => r.feature === 'nest').map((r) => r.id));
+  const pool = floor.enemies.filter((e) => unattached(e) && !inside(e) && !nests.has(floor.tiles[e.y * floor.width + e.x].roomId)).sort((a, b) =>
     Number(def.prefers?.(b.kind) ?? false) - Number(def.prefers?.(a.kind) ?? false) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy) || a.id.localeCompare(b.id));
   const full = new Set(floor.enemies.map((e) => e.y * floor.width + e.x));
   const spots = rng.shuffle(open.filter((p) => (p.x !== prize.x || p.y !== prize.y) && !floor.barrels?.some((b) => b.x === p.x && b.y === p.y) && !floor.groundItems.some((g) => g.x === p.x && g.y === p.y)

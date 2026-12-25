@@ -111,7 +111,7 @@ import { arenaTiles, bossRoom } from './encounterShapes';
 import type { MoveCtx } from './enemyMoves';
 import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
-import { afterChestOpened, afterHeroStep, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
+import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { abyssalScaling, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
@@ -121,6 +121,8 @@ import { bossPractice, isSideRun, lengthXpMult, ONE_EMBER, practiceBossName } fr
 import { buildTestMapFloor } from './testMap';
 import { describeGround } from './groundState';
 import { describeLatch, doorLine } from './doors';
+import { tickDisturbances } from './disturbances';
+import { bumpWorks, sweepFoe, tickWorks, type WorksCtx } from './regionMechanics';
 import { hazardLine } from './hazards';
 import { conductShock, ICE_SLIDE, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
@@ -1402,6 +1404,13 @@ export class GameEngine {
       this.finishHeroAction(1);
       return true;
     }
+    const worked = floor.works && bumpWorks({ floor, heroes: [this.state.hero], events: this.events, log: (t, tone) => this.addLog(t, tone) }, this.state.hero, nx, ny);
+    if (worked === 'free') return false;
+    if (worked) {
+      this.recomputeFOV();
+      this.finishHeroAction(1);
+      return true;
+    }
     if (floor.power && bumpSocket(this.delveCtx(), this.state.hero, nx, ny)) {
       this.finishHeroAction(1);
       return true;
@@ -1817,6 +1826,8 @@ export class GameEngine {
     } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
       if (slid === 0) this.addLog(`❄️ ${by} sends ${enemy.name} skidding across the ice.`, 'combat');
       this.pushEnemy(enemy, dx, dy, by, isKick, slid + 1);
+    } else if (sweepFoe(floor, enemy, [this.state.hero], this.events)) {
+      this.addLog(`🌊 ${by} puts ${enemy.name} in the current, and it is carried off.`, 'combat');
     } else if (slid === 0) {
       this.addLog(`${by} knocks ${enemy.name} back.`, 'combat');
     }
@@ -6113,6 +6124,9 @@ export class GameEngine {
     fadeTrails(floor); // TODO #20
     tickEcosystem(floor, [hero], this.state.turn);
     tickSetPieces(floor, [hero], (text, tone) => this.addLog(text, tone));
+    const works: WorksCtx = { floor, heroes: [hero], events: this.events, log: (t, tone) => this.addLog(t, tone) };
+    const shifted = tickDisturbances(works);
+    if (tickWorks(works, (x, y) => isLit(floor, x, y)) || shifted) this.recomputeFOV();
     const fuelAfter = hero.torchFuel ?? 0;
     if (fuelBefore > fuelAfter) recordTorchOil(this.state, fuelBefore - fuelAfter);
     if (warn === 'low') {

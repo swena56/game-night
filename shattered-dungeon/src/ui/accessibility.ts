@@ -134,6 +134,11 @@ export function describeSoundCaption(
         text: 'Explosion',
         priority: 'high',
       };
+    case 'region_fx': {
+      const text = { gate_down: 'A gate crashes down', gate_up: 'A gate grinds up', gate_broken: 'A gate is torn out', watcher: 'A bell rings', vent: 'Stone breathes fire', odd: 'Something shifts far off', crystal: '', sweep: '' }[ev.kind];
+      if (!text) return null;
+      return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text, priority: 'high' };
+    }
     case 'door_battered':
       return {
         id: captionSeq++,

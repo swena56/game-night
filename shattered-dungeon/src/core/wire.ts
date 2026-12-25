@@ -26,7 +26,7 @@ export function packTiles(tiles: TileCell[]): PackedTiles {
     t[i] = c.type;
     f[i] = (c.visible ? 1 : 0) | (c.explored ? 2 : 0) | ((c.variant ?? 0) << 2);
     r[i] = c.roomId;
-    if (c.fire || c.toxicGas || c.paralyticGas || c.steam || c.ward || c.oil || c.ice || c.latched || c.ajar || c.trap || c.waterDepth !== undefined) {
+    if (c.fire || c.toxicGas || c.paralyticGas || c.steam || c.ward || c.oil || c.ice || c.heat || c.latched || c.ajar || c.trap || c.waterDepth !== undefined) {
       const e: Partial<TileCell> = {};
       if (c.fire) e.fire = c.fire;
       if (c.toxicGas) e.toxicGas = c.toxicGas;
@@ -35,6 +35,7 @@ export function packTiles(tiles: TileCell[]): PackedTiles {
       if (c.ward) e.ward = c.ward;
       if (c.oil) e.oil = c.oil;
       if (c.ice) e.ice = c.ice;
+      if (c.heat) e.heat = c.heat;
       if (c.latched) e.latched = true;
       if (c.ajar) e.ajar = true;
       if (c.trap) e.trap = c.trap;

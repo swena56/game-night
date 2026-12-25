@@ -14,6 +14,7 @@ import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
 import { hasStatus } from './status';
 import { ENEMY_FACTIONS } from './ecology';
 import { settleNoise } from './noise';
+import { settleWorks } from './regionMechanics';
 import { FIREPROOF } from './senses';
 
 // ---- carrion --------------------------------------------------------------------------------------------------
@@ -206,6 +207,7 @@ export function settleFloor(floor: DungeonFloor, away: number, heroes: readonly 
   for (const f of floor.flares ?? []) f.turns -= away;
   if (floor.flares) floor.flares = floor.flares.filter((f) => f.turns > 0);
   if (floor.carrion) floor.carrion = floor.carrion.map((c) => ({ ...c, turns: c.turns - away })).filter((c) => c.turns > 0);
+  settleWorks(floor, away);
   floor.scent = undefined;
   floor.stir = undefined;
   if (away < SETTLE_AFTER) return;

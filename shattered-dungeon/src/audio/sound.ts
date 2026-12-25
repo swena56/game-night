@@ -1678,6 +1678,26 @@ export class DungeonAudio {
     else this.notes([300], { type: 'sawtooth', dur: 0.12, glideTo: 120, gain: 0.1, pan });
   }
 
+  /** The regions' own mechanics (core/regionMechanics.ts): water taking hold, a gate, a crystal, a bell, a breath of fire. */
+  public playWorks(kind: 'sweep' | 'gate_down' | 'gate_up' | 'gate_broken' | 'crystal' | 'watcher' | 'vent' | 'odd', pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this.settings.sfxVolume <= 0) return;
+    const v = this.settings.sfxVolume;
+    if (kind === 'sweep') this.noiseBurst(ctx, { type: 'bandpass', freq: 520, sweepTo: 260, q: 0.7, gain: 0.16 * v, dur: 0.55, attack: 0.12, pan });
+    else if (kind === 'gate_down') {
+      this.noiseBurst(ctx, { type: 'highpass', freq: 1900, gain: 0.14 * v, dur: 0.22, pan });
+      this.noiseBurst(ctx, { type: 'lowpass', freq: 700, sweepTo: 90, gain: 0.45 * v, dur: 0.5, pan, at: ctx.currentTime + 0.2 });
+      this.notes([196, 131], { type: 'triangle', dur: 0.5, step: 0.2, gain: 0.12, pan });
+    } else if (kind === 'gate_up') this.noiseBurst(ctx, { type: 'bandpass', freq: 900, sweepTo: 1300, q: 5, gain: 0.12 * v, dur: 0.7, attack: 0.1, pan });
+    else if (kind === 'gate_broken') this.playImpact('metal', true, pan, 0, true);
+    else if (kind === 'crystal') this.notes([1318.5, 1975.5], { type: 'sine', dur: 0.9, step: 0.08, gain: 0.035, pan });
+    else if (kind === 'odd') {
+      this.noiseBurst(ctx, { type: 'lowpass', freq: 220, sweepTo: 70, gain: 0.2 * v, dur: 1.6, attack: 0.5, pan });
+      this.notes([98, 92.5], { type: 'sine', dur: 1.8, step: 0.3, gain: 0.07, pan });
+    } else if (kind === 'watcher') this.notes([392, 392, 370], { type: 'triangle', dur: 1.3, step: 0.42, gain: 0.12, pan });
+    else this.noiseBurst(ctx, { type: 'lowpass', freq: 500, sweepTo: 2200, gain: 0.2 * v, dur: 0.45, attack: 0.05, pan });
+  }
+
   public playExplosion(pan = 0, big = false): void {
     const ctx = this.ensureContext();
     if (!ctx || this.settings.sfxVolume <= 0) return;
