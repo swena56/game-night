@@ -12,7 +12,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - Wind, blackout floors, puff-shrooms, glowing plants and crystals, mirrors that turn a beam, lamps lit by a passing fire bolt,
   embers behind a bright torch, and the panic when a pack loses its leader: a party now meets them all.
 
-In competitive matches a throw stays spent, as before.
+In arena matches a throw stays spent, as before. Races are played by the co-op rules, so they get all of this.
+Companions leave a lamp dark where the wind would only put it out again, unless they need its oil.
 
 ## 1.4.0 (unreleased): one dungeon
 

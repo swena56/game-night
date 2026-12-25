@@ -21,6 +21,7 @@ import type {
 } from './coopTypes';
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
+import { WIND_REGIONS } from './wind';
 import { weaponArtBlock } from './actions/heroActions';
 import { getWeaponFamilyArt } from './content';
 
@@ -497,7 +498,10 @@ function findDelveInteraction(
 ): { x: number; y: number; standX: number; standY: number; key: string; label: string } | null {
   const reach = (x: number, y: number) => (current && current.x === x && current.y === y ? maxDist + 14 : maxDist);
   let best: { x: number; y: number; standX: number; standY: number; key: string; label: string; d: number } | null = null;
+  // wind and blackouts put lamps out again and again: there they are worth the walk only for the oil (bots relit them for ever)
+  const lampsLast = !WIND_REGIONS.has(floor.region) && floor.modifier !== 'blackout';
   for (const s of floor.sconces ?? []) {
+    if (!lampsLast && torchFuel(hero) > TORCH_DIM) continue;
     if (s.lit) continue;
     const key = `sconce:${s.x},${s.y}`;
     if (blacklist.has(key) || claimed.has(key)) continue;
