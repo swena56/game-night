@@ -126,6 +126,16 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     when: (s) => visibleTile(s, (t) => t === TileType.TrapRevealed),
   },
   {
+    id: 'sleepers',
+    title: 'Let them sleep',
+    body: 'They lie in the dark, and a bright torch would wake them. Put it out (T) or sneak (Z), keep two tiles from each of them, and the find in the middle is yours.',
+    when: (s) => {
+      const f = s.floors[s.currentDepth];
+      const nap = f?.sleepers;
+      return Boolean(nap?.clued && f!.enemies.some((e) => e.hp > 0 && e.aiState === 'sleeping' && f!.tiles[e.y * f!.width + e.x]?.roomId === nap.roomId));
+    },
+  },
+  {
     id: 'sleeping_foe',
     title: 'Sneaking',
     body: 'That foe is asleep. Sneak (Z, or the ⋯ menu on phones) to move quietly and land a surprise hit for extra damage.',

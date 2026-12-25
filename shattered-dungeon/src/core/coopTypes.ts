@@ -314,6 +314,10 @@ export interface BotRuntimeState {
   /** Tiles (y*width+x) this bot already searched for hidden doors on `searchedDepth`. */
   searched?: number[];
   searchedDepth?: number;
+  /** Turns spent standing guard, foes given up as out of reach, and the health it had then. */
+  held?: number;
+  beyond?: string[];
+  hpWas?: number;
 }
 
 export interface DiagnosticLogEntry {

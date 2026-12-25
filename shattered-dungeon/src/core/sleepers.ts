@@ -66,6 +66,14 @@ export function quietReach(floor: DungeonFloor, sleepers: readonly Spot[]): Set<
   return seen;
 }
 
+/** The find can still be crept to. Whatever is placed after the sleepers must leave this true: a door locked elsewhere can shut the quiet way. */
+export function quietWay(floor: DungeonFloor): boolean {
+  const nap = floor.sleepers;
+  if (!nap) return true;
+  const beds = floor.enemies.filter((e) => e.hp > 0 && e.aiState === 'sleeping' && floor.tiles[e.y * floor.width + e.x]?.roomId === nap.roomId);
+  return quietReach(floor, beds).has(nap.y * floor.width + nap.x);
+}
+
 /** Loot that is lying about and that nothing else on the floor counts on. */
 function looseLoot(floor: DungeonFloor, plain: ReadonlySet<number>, taken: ReadonlySet<number>): GroundItem[] {
   return floor.groundItems.filter((g) => {

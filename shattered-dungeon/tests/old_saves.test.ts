@@ -7,6 +7,7 @@ import { CoopRoomManager } from '../server/roomManager';
 import { CoopEngine, COOP_SAVE_VERSION } from '../src/core/coopEngine';
 import type { CoopGameState } from '../src/core/coopTypes';
 import { GameEngine, SAVE_VERSION } from '../src/core/engine';
+import { RETIRED } from '../src/core/retired';
 import type { GameState } from '../src/core/types';
 import { runBotGame } from '../src/sim/balanceBot';
 import { runCoopExpedition } from '../src/sim/coopSim';
@@ -25,7 +26,7 @@ describe('saves from earlier versions', () => {
     it(`${f} keeps its hero and plays on`, () => {
       const raw = load<GameState>(f);
       const raw0 = raw.hero.sanity;
-      const before = [raw.hero.gold, raw.hero.hp, raw.hero.maxHp, raw.hero.inventory.map((i) => i.templateId).join()];
+      const before = [raw.hero.gold, raw.hero.hp, raw.hero.maxHp, raw.hero.inventory.map((i) => RETIRED[i.templateId] ?? i.templateId).join()];
       const eng = GameEngine.fromState(raw);
       const h = eng.state.hero;
       expect(eng.state.version).toBe(SAVE_VERSION);

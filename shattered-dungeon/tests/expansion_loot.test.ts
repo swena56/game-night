@@ -20,8 +20,8 @@ const loot = (f: DungeonFloor): Item[] => [...f.groundItems.map((g) => g.item), 
 const FLOORS = Array.from({ length: 24 }, (_, i) => i + 1).flatMap((d) => [11, 22, 33, 44].map((s) => floorAt(d, s * 1000 + d)));
 
 describe('the catalog', () => {
-  it('holds 201 items, the first 149 untouched by the new ones', () => {
-    expect(Object.keys(ITEM_TEMPLATES)).toHaveLength(201);
+  it('holds 199 items (two of the old ones retired), the rest untouched by the new ones', () => {
+    expect(Object.keys(ITEM_TEMPLATES)).toHaveLength(199);
     expect(EXPANSION_ITEMS).toHaveLength(52);
     expect(Object.values(ITEM_TEMPLATES).filter((t) => t.exotic)).toHaveLength(52);
   });
@@ -189,7 +189,7 @@ describe('gold well spent', () => {
 describe('the compendium', () => {
   const all = compendium();
   it('has a page for every item, each with somewhere to look', () => {
-    expect(all).toHaveLength(201);
+    expect(all).toHaveLength(199);
     for (const e of all) {
       expect(e.text.length, e.id).toBeGreaterThan(5);
       expect(e.where.length, e.id).toBeGreaterThan(0);

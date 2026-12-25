@@ -398,7 +398,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 4: the dark and the room (1.5)
 
 #### TW-401 The dark is a place to go
-**P1 · L · risk: stealth becomes the one right answer · status: partial (1.3: a torch steadies only so far, four foes fray the mind; 1.4: one harmless meeting on floors 4–7) · needs: 1.3 settled, decision 5**
+**P1 · L · risk: stealth becomes the one right answer · status: partial (1.3: a torch steadies only so far, four foes fray the mind; 1.4: one harmless meeting on floors 4–7, the Sleepers on 42% of floors, "Seen from N" on the status strip; stealth not yet measured against other styles) · needs: 1.3 settled, decision 5**
 - **Evidence:** The Hollow followed a hero once in 15 runs. It takes 33 to 48 unbroken dark turns. Surprise blows are 8% of hits.
 - **Problem:** the best way to use the signature idea is to avoid it. **Solution:** show how far you see and are seen; one thing on most floors where creeping is clearly better; noise and putting out sconces as tools; one harmless early meeting; marked places where it comes sooner; a limit per run.
 - **Player benefit:** choosing the dark is a plan. **Approach:** existing set pieces and numbers. No new meter, no damage from darkness. **Files:** `core/hollow.ts`, `core/sanity.ts`, `core/noise.ts`, `core/actions/darkness.ts`, `core/encounters.ts`.
@@ -412,7 +412,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** the middle reserve is one to three flasks at every depth. **Test:** `scripts/economy.ts`. **Performance:** none. **Done:** no run in 120 ends in darkness it couldn't have avoided.
 
 #### TW-403 The room is a weapon
-**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg; 1.4: co-op warns whom fire, gas or a keg would catch, which it always hurt) · needs: 104, decision 8**
+**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg; 1.4: co-op warns whom fire, gas or a keg would catch, which it always hurt; a foe's card says where to stand for a kick) · needs: 104, decision 8**
 - **Evidence:** a set-up is near in 26% of fights and ready in 3%. A keg is in view in 18% but beside a foe in 7%. Only a kick or fire sets one off.
 - **Problem:** the best stories are there and nobody sees them. **Solution:** mark where to stand for a kick that drops a foe; set kegs off with a throw or a shot; one signature play per region.
 - **Player benefit:** clever wins. **Approach:** one line, for the chosen target only. Move props; don't build rooms. **Files:** `core/actions/barrels.ts`, `core/elements.ts`, `ui/turnPreview.ts`, `sim/agents.ts`.

@@ -1102,6 +1102,16 @@ export class CoopEngine {
     this.state.roamingIds = left.length ? left : undefined;
   }
 
+  /** The health each foe was set aside with: a wound it had already does not start the fight again. */
+  private standoffHp = new Map<string, number>();
+
+  /** Behind a vault gate or across a chasm: it hunts, and no walk leads from it to anybody. */
+  private shutAway(e: Enemy): boolean {
+    const floor = this.getFloor();
+    const living = this.getAliveHeroes();
+    return !e.isBoss && living.length > 0 && living.every((h) => !findPath(floor, e.x, e.y, h.x, h.y, { ignoreEnemies: true, avoidHazards: false }).length);
+  }
+
   public updateTurnMode(): void {
     const floor = this.getFloor();
     // Only visible HOSTILE enemies trigger Tactical Combat (exclude corrupted allies & arcane wards!)
@@ -1112,7 +1122,7 @@ export class CoopEngine {
       const living = this.getAliveHeroes();
       for (const id of [...standoff]) {
         const e = floor.enemies.find((en) => en.id === id);
-        if (!e || e.hp <= 0 || e.hp < e.maxHp || e.aiState === 'hunting' || living.some((h) => chebyshev(h.x, h.y, e.x, e.y) <= 2)) {
+        if (!e || e.hp <= 0 || (!this.shutAway(e) && (e.hp < (this.standoffHp.get(id) ?? e.maxHp) || e.aiState === 'hunting' || living.some((h) => chebyshev(h.x, h.y, e.x, e.y) <= 2)))) {
           standoff.delete(id);
         }
       }
@@ -3938,6 +3948,7 @@ export class CoopEngine {
    * foes that never stirred are set aside so the party can get on with the floor instead of waiting forever.
    */
   private noteCombatProgress(): void {
+    // (a foe that hits somebody changes their health, so one that shoots through bars is never taken for idle)
     if (this.state.turnMode !== 'combat') {
       this.staleRounds = 0;
       return;
@@ -3950,14 +3961,15 @@ export class CoopEngine {
       }).join(';') +
       '|' +
       // only foes in sight: a patrol wandering elsewhere kept resetting the count, and a sleeper in view held the party for ever
-      floor.enemies.filter((e) => e.hp > 0 && getTile(floor, e.x, e.y)?.visible).map((e) => `${e.id}:${e.x},${e.y},${e.hp}`).join(';');
+      floor.enemies.filter((e) => e.hp > 0 && getTile(floor, e.x, e.y)?.visible).map((e) => (!e.isAlly && this.shutAway(e) ? `${e.id}:shut,${e.hp}` : `${e.id}:${e.x},${e.y},${e.hp}`)).join(';'); // pacing a cell is no progress
     this.staleRounds = sig === this.combatSig ? this.staleRounds + 1 : 0;
     this.combatSig = sig;
     if (this.staleRounds < 20) return;
     const idle = floor.enemies.filter(
-      (e) => e.hp > 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible && e.aiState !== 'hunting'
+      (e) => e.hp > 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible && (e.aiState !== 'hunting' || this.shutAway(e))
     );
     if (idle.length === 0) return;
+    for (const e of idle) this.standoffHp.set(e.id, e.hp);
     this.state.standoffIds = [...new Set([...(this.state.standoffIds ?? []), ...idle.map((e) => e.id)])];
     this.staleRounds = 0;
     this.recordDiagnostic('combat', `Stalemate: ${idle.map((e) => e.name).join(', ')} set aside after 20 still rounds`, {
@@ -5041,6 +5053,7 @@ export class CoopEngine {
     }
     const fromX = enemy.x;
     const fromY = enemy.y;
+    const offLedge = getTile(floor, fromX, fromY)?.type === TileType.Ledge;
     enemy.x = tx;
     enemy.y = ty;
     this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
@@ -5054,6 +5067,14 @@ export class CoopEngine {
     } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
       this.addLog(`${hero.playerName} shoves ${enemy.name} onto a trap!`, 'positive');
       triggerTrap(floor, tx, ty, { isHero: false, enemy }, hero, this.rng, this.events, this.makeEnvCb(hero));
+    } else if (dest.type === TileType.Basin) {
+      // the basin and the ledge as in a solo run: the kick button promised both here and neither happened
+      applyStatus(enemy.statuses, 'rooted', 2, 1, 'the basin');
+      this.addLog(`${hero.playerName} sinks ${enemy.name} into the basin: stuck for a while!`, 'positive');
+      this.damageEnemy(enemy, Math.max(1, slam - 1), hero, false);
+    } else if (offLedge && dest.type !== TileType.Ledge) {
+      this.addLog(`${hero.playerName} knocks ${enemy.name} off the ledge! It hits the ground hard.`, 'positive');
+      this.damageEnemy(enemy, slam, hero, false);
     } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
       if (slid === 0) this.addLog(`❄️ ${hero.playerName} sends ${enemy.name} skidding across the ice.`, 'combat');
       this.kickEnemy(hero, enemy, dx, dy, slid + 1);

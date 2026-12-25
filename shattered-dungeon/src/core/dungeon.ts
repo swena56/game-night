@@ -11,7 +11,7 @@ import { BIOMES, type ShapeId } from './biomes';
 import { isPlanHall, routesOpen, pickPlan, planFloor, planRng, shapeContains, type FloorPlan } from './floorPlans';
 import { placeWorks } from './regionMechanics';
 import { bypassable, placeSituation } from './situations';
-import { placeSleepers } from './sleepers';
+import { placeSleepers, quietWay } from './sleepers';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
 import { placeInscription } from './inscriptions';
@@ -342,8 +342,8 @@ export function generateFloor(
         placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
         // the room that asks for the dark chooses first: the other late rooms make do with what is left
         orUndo(floor, maxDepth, () => placeSleepers(floor, floorSeed, allocId));
-        orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId));
-        if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed), cellarOpen);
+        orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId), quietWay);
+        if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed), (f) => cellarOpen(f) && quietWay(f));
         if (floor.plan) {
           hangMissingSconces(floor);
           if (!routesOpen(floor)) continue;

@@ -41,7 +41,7 @@ export const TEMPER_INFO: Record<Temper, { label: string; icon: string; reads: s
   ambusher: { label: 'Ambusher', icon: '🕸️', reads: 'Lets you come to it.', beat: 'Look before you step, and strike first.' },
   pack: { label: 'Pack hunter', icon: '🐾', reads: 'Wants you in the open, and will not follow you into a passage while it is unhurt.', beat: 'Hurt one from where you stand and they lose patience. Alone, they lose heart.' },
   coward: { label: 'Scavenger', icon: '🦴', reads: 'Bold in company, and first to run.', beat: 'Cut down its company.' },
-  berserker: { label: 'Berserker', icon: '💢', reads: 'At half health it roars, then hits more often.', beat: 'The roar costs it a turn and leaves it open: that is when to finish it.' },
+  berserker: { label: 'Frenzied', icon: '💢', reads: 'At half health it roars, then hits more often.', beat: 'The roar costs it a turn and leaves it open: that is when to finish it.' },
   shooter: { label: 'Shooter', icon: '🏹', reads: 'Keeps its distance, but only for two steps.', beat: 'Break its line, or run it down.' },
   support: { label: 'Helper', icon: '✨', reads: 'Makes the others worse to fight.', beat: 'Kill it first. Without company it breaks off.' },
   caster: { label: 'Caster', icon: '🔮', reads: 'Marks the ground before it strikes.', beat: 'Step off the marks and close in.' },

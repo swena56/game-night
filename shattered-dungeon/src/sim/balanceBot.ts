@@ -627,6 +627,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     }
     const page = hero.inventory.find((i) => i.templateId === 'scroll_rekindling');
     if (page && hero.inventory.some((i) => i.category === 'wand' && i.charges === 0) && use(page)) continue;
+    const moss = hero.inventory.find((i) => i.templateId === 'seed_lanternmoss');
+    if (moss && !floor.enemies.some((e) => e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x].visible) && use(moss)) continue;
     const sun = hero.inventory.find((i) => i.templateId === 'seed_sungrass');
     if (sun && hero.hp < hero.maxHp * 0.6 && use(sun)) continue;
     // a key for this floor and a locked door we've seen: go and open it

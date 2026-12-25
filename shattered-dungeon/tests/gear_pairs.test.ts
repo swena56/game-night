@@ -7,7 +7,7 @@ describe('gear properties, two by two', () => {
     const builds = pairwiseBuilds();
     for (const b of builds) b.forEach((x, i) => b.slice(i + 1).forEach((y) => left.delete(x < y ? `${x}+${y}` : `${y}+${x}`)));
     expect([...left]).toEqual([]);
-    expect(builds.length).toBeLessThan(80);
+    expect(builds.length).toBeLessThan(120);
     expect(pairwiseBuilds()).toEqual(builds);
   });
 

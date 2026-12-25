@@ -16,7 +16,8 @@ export function replaceRetired(node: unknown): void {
     return;
   }
   const it = node as Partial<Item>;
-  const now = typeof it.templateId === 'string' && Object.hasOwn(RETIRED, it.templateId) ? RETIRED[it.templateId] : undefined;
+  const was = it.templateId;
+  const now = typeof was === 'string' && Object.hasOwn(RETIRED, was) ? RETIRED[was] : undefined;
   if (now && typeof it.id === 'string') {
     Object.assign(it, { ...createItemFromTemplate(now, it.id, { quantity: Math.max(1, it.quantity ?? 1) }), acquired: it.acquired });
     return;

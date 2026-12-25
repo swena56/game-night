@@ -27,6 +27,19 @@ Rules that must keep holding:
 
 Numbers are in `SANITY`, `LIGHT_PROFILES`, `BAND_LINES`, `REGION_DARK` and `HOLLOW`.
 
+## A reason to go dark: the Sleepers (1.4)
+
+`core/sleepers.ts` puts an unlit room on just under half of all floors from the second down (42% of 120 made floors): two or three
+of the floor's own foes asleep, two or three tiles from some of the floor's own loot. No new rule is behind it. A sleeper two tiles off
+never wakes to a doused or sneaking hero, and does to a bright one in the doorway. `quietReach` proves that a way in exists that never
+comes beside a sleeper, by the game's own walking rules (no cutting past wall corners), and the floor validator checks it on every floor.
+
+It is placed before the other late rooms because plain rooms are scarce: about 2 of 13 on a finished floor. It may take the
+room of a purely decorative scene, never of one with something to do in it. `tests/sleepers.test.ts` walks a real hero in both ways.
+
+The status strip's "Seen from N" (`ui/hud/lightRead.ts`, `seenRead`) is `noticeRange` as the foes use it. Some creatures notice
+from further or nearer; their card says so.
+
 ## Measured (`npx tsx scripts/darkness.ts 6`, 2026-12-22)
 
 | Region (floor) | Turns in full dark to 80 / 40 / 0 | Dark share of the floor, no torch | Steps to steady light, median / 90% / worst | Entrance to stairs, no torch: lowest sanity, median / worst |

@@ -2,74 +2,19 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## 1.4.0 (unreleased)
+## 1.4.0 (unreleased): one dungeon
 
-### Added
-- Each run draws a cast: about a quarter of every region's creatures stay away, and so do the set pieces built round them.
-  The seed decides, so a shared or daily seed is the same for everyone. Side branches and matches keep the full list.
-- Aids for a gentler solo run, chosen before it starts and fixed for all of it: Thick Skin (everything hurts a quarter less),
-  Long Wick (the torch burns a third slower) and Calm Mind (the dark costs half the sanity). A run with an aid counts like any
-  other, but opens no Ascension level and goes on no board.
-- When your pack is full, the window can salvage the find where it lies, without swapping anything. It asks once more first.
+Seven rounds of work that had only ever been played apart, brought together, and one idea put back in the middle of it: the light.
+
+### The light is a choice
+- **The Sleepers.** On just under half of all floors, from the second down, there is an unlit room where some of the floor's own foes
+  lie asleep round some of its own loot. A bright torch in the doorway wakes them. Put it out, or creep, keep two tiles off, and you
+  can take what they lie round and go: there is always a way in that keeps that distance. Below the tenth floor there is oil in it too.
+- The status strip says how far off foes can see you, and it changes as you turn the flame down. Tap it for what each flame would do.
+- A foe's card says when the ground beside it would finish the job: where to stand, and what a kick would send it into.
 - Once a run, somewhere on floors 4 to 7, The Hollow is seen past the edge of your light. It does nothing.
-- In co-op, aiming fire, gas or a powder keg where a teammate stands says who would be caught. Tap again to do it anyway.
-  They have always been hurt by it; nothing said so.
 
-### Changed
-- A Sanctuary Spring fills everything: health, shield, food, oil and sanity. It gave back 40% of your health. Matches keep that.
-- Talent paths: finishing one closes the last tier of the other two. A hero saved with two finished keeps both.
-- Two items that repeated others are gone. A Stone of Enchantment is now the scroll, and a Delver's Pie is a ration, which costs
-  less and fills more. Saved runs keep theirs as the new item.
-## Next (unreleased, branch torchworn-guardians)
-
-### Added
-- Guardians remember. What you did on the way down can help or cost you in their halls, and each says so as it wakes. One of
-  them can be relieved without being beaten. The last answers to what you have become.
-- Each guardian's hall has three layouts, and a guardian now rises as you come in. It takes no turn.
-- Run codes: copy one line, and anybody can paste it into New run and play the same dungeon with the same start. Codes, records
-  and bookmarks note the version they were made on, and say so when it has changed.
-- Three omens: Cold Lamps, Every Blade a Bargain, Word Went Down.
-- Weekly expeditions have a theme, from the first week of 2027.
-- After falling to a guardian, the summary offers a practice fight against it.
-- A setting to stop meeting traces of your own earlier heroes.
-
-### Changed
-- A new run avoids the hall layouts and boons of your last three.
-
-### Fixed
-- Replaying a run from the archive or summary dropped its omens, origin or length.
-- Seed cards could be copied but not pasted anywhere.
-## Unreleased: secrets and meetings
-
-How it all works is in docs/secrets-and-meetings.md.
-
-### Added
-- Some walls are odd. They hide a small room or a short way through, and each kind answers to something the dungeon
-  already does: fire, frost, lightning, steam, darkness or noise. Most can be forced by hand, for less.
-- Seven meetings with more than one answer. The window says what each costs, what it gives and what can't be known.
-- Some of what you do is remembered, and somebody comes back about it a few floors later.
-- Twenty-one journal entries and one more question: who shut the hidden doors?
-
-## Unreleased: minds and bargains
-
-How it all works is in docs/enemy-minds.md and docs/risk-and-reward.md.
-
-### Added
-- Foes have temperaments. Packs wait outside a passage, guards stand in front of casters, menders hang back, berserkers
-  roar at half health, and the last of a company may lose heart. The bestiary says how to beat each.
-- The Lender offers power that stays until it comes back for it. The Thirsty Lamp trades blood, oil or steel. The Cage
-  holds a champion and what it was guarding.
-- Merchants hear about what you took, and what you gave.
-
-### Fixed
-- Reloading no longer resets a stalking foe's patience or lets a coward cry for help twice.
-- Foes queueing in a corridor no longer shuffle about at random.
-
-## Unreleased: the regions
-
-How it all works is in docs/biomes.md.
-
-### Added
+### Five regions (docs/biomes.md)
 - Each region has two layouts of its own: canals and basins, cell blocks and rotundas, caverns and mine galleries, avenues
   and courts, roads over lava and over nothing. Floor 1 stays as it was.
 - Each region has one mechanic of its own: running water, drop gates, waking crystal, watching statues, breathing stone.
@@ -77,15 +22,7 @@ How it all works is in docs/biomes.md.
 - Deeper floors now and then do something by themselves. It is always real and never harmful.
 - Stone near the stairs between two regions takes on the colour of the other one.
 
-### Fixed
-- A resumed run could send a patrolling foe a different way round than the run it was saved from.
-- A treasury gate could be hung in front of a wall inscription.
-
-## Unreleased: the reactive dungeon
-
-How it all works is in docs/reactive-dungeon.md.
-
-### Added
+### A dungeon that reacts (docs/reactive-dungeon.md)
 - Frost turns water to ice for a while: no charge runs through it, footing on it is poor, and a kicked foe slides until
   something stops it. Fire melts it into steam.
 - A door you shut is latched. Beasts have to batter it down, hands lift it, brutes and golems walk through it.
@@ -96,36 +33,38 @@ How it all works is in docs/reactive-dungeon.md.
   a choked cellar. At most one on a floor, with foes the floor already had.
 - The tile tooltip says what is burning, leaking or frozen there and for how many turns; a foe's card says what doors and
   fire are to it.
-
-### Changed
 - Explosions take doors off their hinges, and a mace or greataxe breaks a barricade.
-## Unreleased
 
-### Licence
-- Torchworn is free software under the GNU General Public License, version 3. Settings has the licence, the source code and fuller
-  credit to Shattered Pixel Dungeon.
+### Foes, guardians and bargains (docs/enemy-minds.md, risk-and-reward.md, boss-encounters.md)
+- Foes have temperaments. Packs wait outside a passage, guards stand in front of casters, menders hang back, berserkers
+  roar at half health, and the last of a company may lose heart. The bestiary says how to beat each.
+- The Lender offers power that stays until it comes back for it. The Thirsty Lamp trades blood, oil or steel. The Cage
+  holds a champion and what it was guarding.
+- Merchants hear about what you took, and what you gave.
+- Guardians remember. What you did on the way down can help or cost you in their halls, and each says so as it wakes. One of
+  them can be relieved without being beaten. The last answers to what you have become.
+- Each guardian's hall has three layouts, and a guardian now rises as you come in. It takes no turn.
+- Run codes: copy one line, and anybody can paste it into New run and play the same dungeon with the same start. Codes, records
+  and bookmarks note the version they were made on, and say so when it has changed.
+- Three omens: Cold Lamps, Every Blade a Bargain, Word Went Down.
+- Weekly expeditions have a theme, from the first week of 2027.
+- After falling to a guardian, the summary offers a practice fight against it.
+- A setting to stop meeting traces of your own earlier heroes.
 
-### Changed
-- A Gilded Chaplain can mend five times, and the log says when its light is spent. Two of them could keep an armoured foe standing
-  for ever.
+### Playing together
+- In a party, a kick off a ledge is a fall and a kick into a basin sticks, as in a solo run. The kick button already said so.
+- A foe shut behind a vault gate no longer holds the whole party in turn-by-turn combat for ever.
+- Companions close up round the stairs instead of blocking the way to them, step off stairs nobody is taking, go round a
+  corner they can't reach past, and stop standing guard over a foe nobody can get to.
 
-### Fixed
-- Late in a long run, saving held the game for about a quarter of the time while you walked. It now takes a fraction of that:
-  saves are spaced by what they cost, and once copying takes longer than a frame the spare copy is renewed on
-  every new floor and otherwise every 40 turns.
-- Foes no longer forget their patrol, their patience or their cry for help when a run is closed and opened again.
-- Closing and opening a run could change how a later upgrade counted on a quest or challenge reward.
-- A wounded explorer could stand in the only way to the stairs, when a crate or pillar closed the other way round.
-- A page left open across an update is told to reload before it joins a party, instead of misreading it.
+### Secrets and meetings (docs/secrets-and-meetings.md)
+- Some walls are odd. They hide a small room or a short way through, and each kind answers to something the dungeon
+  already does: fire, frost, lightning, steam, darkness or noise. Most can be forced by hand, for less.
+- Seven meetings with more than one answer. The window says what each costs, what it gives and what can't be known.
+- Some of what you do is remembered, and somebody comes back about it a few floors later.
+- Twenty-one journal entries and one more question: who shut the hidden doors?
 
-### For developers
-- Runs can be saved and reopened while a recording is replayed, failures cut down to a few commands, revisions compared, memory
-  watched, and 28 fixed scenes compared by picture. `npm run check:release` asks whether a version may go out.
-- COOP_ORIGINS limits which pages may talk to the co-op server.
-
-## 1.3.1 (unreleased)
-
-### Added
+### Gear and builds (docs/builds.md, echoes-of-the-depths.md)
 - Gear for more ways of playing: fire, frost, storm, venom and curses are now kinds of their own, with 30 new properties. A foe
   that dies burning can pass the fire on or leave a light, a blocked blow can charge your next one, frost freezes the water it
   lands in, and seeds and potions can arm a weapon.
@@ -143,6 +82,53 @@ How it all works is in docs/reactive-dungeon.md.
 - Seven recipes for the alchemy pot.
 - The journal has an Items page: every item, where to look for it and, once you have held one, what it does.
 
+### Runs
+- Each run draws a cast: about a quarter of every region's creatures stay away, and so do the set pieces built round them.
+  The seed decides, so a shared or daily seed is the same for everyone. Side branches and matches keep the full list.
+- Aids for a gentler solo run, chosen before it starts and fixed for all of it: Thick Skin (everything hurts a quarter less),
+  Long Wick (the torch burns a third slower) and Calm Mind (the dark costs half the sanity). A run with an aid counts like any
+  other, but opens no Ascension level and goes on no board.
+- When your pack is full, the window can salvage the find where it lies, without swapping anything. It asks once more first.
+- In co-op, aiming fire, gas or a powder keg where a teammate stands says who would be caught. Tap again to do it anyway.
+  They have always been hurt by it; nothing said so.
+- A new run avoids the hall layouts and boons of your last three.
+
+### Changed
+- A Sanctuary Spring fills everything: health, shield, food, oil and sanity. It gave back 40% of your health. Matches keep that.
+- Talent paths: finishing one closes the last tier of the other two. A hero saved with two finished keeps both.
+- Two items that repeated others are gone. A Stone of Enchantment is now the scroll, and a Delver's Pie is a ration, which costs
+  less and fills more. Saved runs keep theirs as the new item.
+- A Gilded Chaplain can mend five times, and the log says when its light is spent. Two of them could keep an armoured foe standing
+  for ever.
+
+### Fixed
+- A resumed run could send a patrolling foe a different way round than the run it was saved from.
+- A treasury gate could be hung in front of a wall inscription.
+- Foes queueing in a corridor no longer shuffle about at random.
+- Replaying a run from the archive or summary dropped its omens, origin or length.
+- Seed cards could be copied but not pasted anywhere.
+- In co-op, coloured torch oils never ran out (Lumen) or did nothing at all, and Vigil Candles burned for ever. They now work and
+  end as they do alone.
+- Quick throw no longer picks something that would set you alight.
+- Late in a long run, saving held the game for about a quarter of the time while you walked. It now takes a fraction of that:
+  saves are spaced by what they cost, and once copying takes longer than a frame the spare copy is renewed on
+  every new floor and otherwise every 40 turns.
+- Foes no longer forget their patrol, their patience or their cry for help when a run is closed and opened again.
+- Closing and opening a run could change how a later upgrade counted on a quest or challenge reward.
+- A wounded explorer could stand in the only way to the stairs, when a crate or pillar closed the other way round.
+- A page left open across an update is told to reload before it joins a party, instead of misreading it.
+
+### Licence
+- Torchworn is free software under the GNU General Public License, version 3. Settings has the licence, the source code and fuller
+  credit to Shattered Pixel Dungeon.
+
+### For developers
+- Runs can be saved and reopened while a recording is replayed, failures cut down to a few commands, revisions compared, memory
+  watched, and 28 fixed scenes compared by picture. `npm run check:release` asks whether a version may go out.
+- COOP_ORIGINS limits which pages may talk to the co-op server.
+
+## 1.3.1 (unreleased)
+
 ### Changed
 - The Vanguard's Aegis Sigil grows with every level and knits back by a share of itself. While it holds, your blows land 25%
   harder.
@@ -151,9 +137,6 @@ How it all works is in docs/reactive-dungeon.md.
   you picked. They were squeezed into narrow columns.
 
 ### Fixed
-- In co-op, coloured torch oils never ran out (Lumen) or did nothing at all, and Vigil Candles burned for ever. They now work and
-  end as they do alone.
-- Quick throw no longer picks something that would set you alight.
 - The backup kept beside a saved run could be a copy of the save itself: leaving the page saves twice, and the second pushed
   the first into the backup's place. It now stays a turn behind.
 - A Chain Warden could hook you through the gate of a locked vault, and without its key you could not get out. Your own

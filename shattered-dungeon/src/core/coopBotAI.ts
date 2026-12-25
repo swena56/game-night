@@ -20,7 +20,10 @@ import type {
   PlayerCommand,
 } from './coopTypes';
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
-import { findPath } from './pathfinding';
+import { diagonalBlocked, findPath } from './pathfinding';
+import { weaponArtBlock } from './actions/heroActions';
+import { getWeaponFamilyArt } from './content';
+
 import { hasStatus } from './status';
 import { getWeaponDamageRange } from './content';
 import { isPinned, kickPays } from './combatTactics';
@@ -1121,9 +1124,44 @@ function orderPoint(state: CoopGameState, order: PartyOrder): { x: number; y: nu
 /**
  * Main structured decision engine for autonomous bots (and disconnected human AI takeover).
  */
+/** Nothing can be done slantwise past a wall corner, not even opening a chest: take the square step round it first. */
+function roundTheCorner(d: BotDecision, { state, floor, hero }: BotEvaluationContext): BotDecision {
+  const c = d.command;
+  if (c.type !== 'move' || !diagonalBlocked(floor, hero.x, hero.y, c.dx, c.dy)) return d;
+  const free = (dx: number, dy: number) => {
+    const x = hero.x + dx, y = hero.y + dy;
+    const t = getTile(floor, x, y);
+    return Boolean(t && isPassable(t.type, false) && !isTileHazard(floor, x, y, false)
+      && !floor.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)
+      && !state.heroOrder.some((id) => { const h = state.heroes[id]; return !h.dead && h.x === x && h.y === y; }));
+  };
+  const step = free(c.dx, 0) ? { dx: c.dx, dy: 0 } : free(0, c.dy) ? { dx: 0, dy: c.dy } : null;
+  return step ? { ...d, command: { type: 'move', ...step }, targetX: hero.x + step.dx, targetY: hero.y + step.dy } : d;
+}
+
+/** Turns a bot stands guard over foes it can't get at before it gives them up. */
+const GUARD_LIMIT = 4;
+
+/**
+ * A foe shut in a vault hunts for ever and can be seen through the bars, and a party stood guard over it for ever. After a
+ * few idle turns the ones no walk leads to are written off, until the bot is hurt or they are at its elbow.
+ */
+function writeOff(bs: BotRuntimeState, d: BotDecision, state: CoopGameState, floor: DungeonFloor, hero: CoopHero): void {
+  if (bs.beyond && hero.hp < (bs.hpWas ?? 0)) bs.beyond = undefined;
+  bs.hpWas = hero.hp;
+  if (d.command.type !== 'wait' || state.turnMode !== 'combat') { bs.held = 0; return; }
+  bs.held = (bs.held ?? 0) + 1;
+  if (bs.held < GUARD_LIMIT) return;
+  bs.held = 0;
+  bs.beyond = floor.enemies
+    .filter((e) => e.hp > 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible && !findPath(floor, hero.x, hero.y, e.x, e.y, { ignoreEnemies: true, avoidHazards: false, exploredOnly: true }).length)
+    .map((e) => e.id);
+}
+
 export function evaluateBotDecision(ctx: BotEvaluationContext): BotDecision {
-  const d = evaluateBotDecisionInner(ctx);
-  const { state, hero } = ctx;
+  const { state, hero, floor } = ctx;
+  const d = roundTheCorner(evaluateBotDecisionInner(ctx), ctx);
+  if (hero.botState) writeOff(hero.botState, d, state, floor, hero);
   if (!hero.isBot || d.say) return d;
   // Requests (phase 5): a bot asks for what it lacks. Voice only: nobody's pack is touched without them.
   const bs = hero.botState;
@@ -1184,7 +1222,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
 
   // Visible hostile enemies ONLY (strictly respects fog of war and ignores allied wards/corrupted allies)
   // (a boss behind its stage ward can't be hurt, so while a ward source is in view the bots leave the boss alone)
-  const visibleHostiles = withoutWardedBoss(floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && Boolean(getTile(floor, e.x, e.y)?.visible)))
+  const visibleHostiles = withoutWardedBoss(floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && Boolean(getTile(floor, e.x, e.y)?.visible)
+    && !(bs.beyond?.includes(e.id) && chebyshev(hero.x, hero.y, e.x, e.y) > 1)))
     .sort((a, b) => {
       // Prioritize enemies threatening adjacent allies or lowest HP, then distance
       const da = chebyshev(hero.x, hero.y, a.x, a.y);
@@ -1636,7 +1675,9 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       // only when the ward is actually threatened or hurt: otherwise the guardian fights like anyone (it used to
       // step toward a foe, then back to its ward, forever)
       const wardThreat = ward
-        ? visibleHostiles.some((e) => chebyshev(e.x, e.y, ward.x, ward.y) <= 3) || ward.hp < ward.maxHp * 0.5
+        ? visibleHostiles.some((e) => chebyshev(e.x, e.y, ward.x, ward.y) <= 3) ||
+          // (hurt, and somebody is awake to hurt them more: with only a sleeper in view the guard walked out and back for ever)
+          (ward.hp < ward.maxHp * 0.5 && visibleHostiles.some((e) => e.aiState !== 'sleeping'))
         : false;
       if (ward && wardThreat && chebyshev(hero.x, hero.y, ward.x, ward.y) > pers.escort + 1 && adjEnemies.length === 0) {
         const goal = findNearestAdjacentTile(floor, hero, ward.x, ward.y, hardOccupied) ?? { x: ward.x, y: ward.y };
@@ -1660,9 +1701,11 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       }
     }
 
-    // 7a. Bladedancer Weapon Ability (range <= 2)
+    // 7a. Bladedancer Weapon Ability
     if (hero.heroClass === 'duelist' && hero.weaponCharges > 0) {
-      const inReach = visibleHostiles.filter((e) => chebyshev(hero.x, hero.y, e.x, e.y) <= 2 && !doomed(e));
+      // by the art's own reach: a sweep only lands on the next tile, and asking for more cost the bot its turn, every turn
+      const reach = getWeaponFamilyArt(hero.equipment.weapon).range;
+      const inReach = visibleHostiles.filter((e) => weaponArtBlock(floor, hero, reach, e.x, e.y) === null && !doomed(e));
       const artTarget =
         (focus && inReach.includes(focus) ? focus : undefined) ??
         inReach.find((e) => isPinned(e) || allies.some((a) => chebyshev(a.x, a.y, e.x, e.y) <= 1)) ??
@@ -2141,6 +2184,21 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
     // If another hero is standing directly on stairs, stand adjacent so we gather cleanly without colliding
     const stairsOccupiedByOther = hardOccupied.has(stairTarget.y * floor.width + stairTarget.x);
     if (stairsOccupiedByOther && distToStairs <= 2 && Boolean(humanWaitingAtStairs)) {
+      // Close right up when there is room: two tiles off can be the mouth of the only way in, with a teammate still behind.
+      const beside = distToStairs === 2 ? findNearestAdjacentTile(floor, hero, stairTarget.x, stairTarget.y, hardOccupied) : null;
+      const closer = beside && computeBotPathStep(state, floor, hero, beside.x, beside.y, { allowGoalOccupied: false, reservedTiles: ctx.reservedTiles });
+      if (closer && closer.pathLength <= 2) {
+        return finalize(bs, {
+          command: { type: 'move', dx: closer.dx, dy: closer.dy },
+          label: 'Bot: Close up at Stairs',
+          mode: 'stairs',
+          objective: { kind: 'stairs', x: stairTarget.x, y: stairTarget.y, label: 'Closing up at the stairs' },
+          destination: beside,
+          targetX: hero.x + closer.dx,
+          targetY: hero.y + closer.dy,
+          reason: `Making room for the others to reach ${humanWaitingAtStairs!.playerName}`,
+        });
+      }
       return finalize(bs, {
         command: { type: 'wait' },
         label: 'Bot: Ready at Stairs',
@@ -2715,6 +2773,20 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
   if (hero.isBot && state.turnMode === 'exploration') {
     const parkYield = tryYieldDoorway(state, floor, hero, hardOccupied, { evenWithoutHuman: true });
     if (parkYield) return finalize(bs, parkYield);
+  }
+
+  // 10j2. Nor on the short way down: whoever stands on stairs is taken to be waiting there, and the leader would wait too
+  if (state.turnMode === 'exploration' && getTile(floor, hero.x, hero.y)?.type === TileType.StairsDown && !(hero.x === floor.exit.x && hero.y === floor.exit.y)) {
+    const off = DIRS_8.find((d) => {
+      const x = hero.x + d.dx, y = hero.y + d.dy, t = getTile(floor, x, y)?.type;
+      return t !== undefined && t !== TileType.StairsDown && isPassable(t, false) && !isTileHazard(floor, x, y, false) && !hardOccupied.has(y * floor.width + x) && !diagonalBlocked(floor, hero.x, hero.y, d.dx, d.dy);
+    });
+    if (off) {
+      return finalize(bs, {
+        command: { type: 'move', dx: off.dx, dy: off.dy }, label: 'Bot: Step off the stairs', mode: 'wait',
+        objective: { kind: 'wait', label: 'Stepping off the stairs' }, destination: null, reason: 'Not going down here: standing on stairs reads as waiting to',
+      });
+    }
   }
 
   // 10k. Intentional tactical wait / guard
