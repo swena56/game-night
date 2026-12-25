@@ -2,6 +2,18 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.4.1 (unreleased): the same dungeon for a party
+
+### Fixed in co-op
+- Thrown knives, spears, stones and the rest lie where they land and can be picked up again. They were gone after one throw.
+- Oil flasks, the Stones of Blink, Blast and Aggression and the Potion of Purification do what they say when thrown. They were
+  used up for nothing.
+- A bola holds, caltrops cut and cripple, and a heavy stone or fishing spear knocks its target back.
+- Wind, blackout floors, puff-shrooms, glowing plants and crystals, mirrors that turn a beam, lamps lit by a passing fire bolt,
+  embers behind a bright torch, and the panic when a pack loses its leader: a party now meets them all.
+
+In competitive matches a throw stays spent, as before.
+
 ## 1.4.0 (unreleased): one dungeon
 
 Seven rounds of work that had only ever been played apart, brought together, and one idea put back in the middle of it: the light.

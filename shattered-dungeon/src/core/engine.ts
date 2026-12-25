@@ -34,6 +34,8 @@ import { burstSmoke, SMOKE_HIDE_TURNS } from './actions/smoke';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { answerMeeting as answerMeetingShared, meetingBeside } from './actions/meetings';
+import { shoveFoe } from './actions/shove';
+import { dropThrown, HEAVY_THROWS, landSpecial, throwRider, type ThrowCtx } from './actions/throws';
 import { newThreads, placeMeeting, spreadWord, type PlacedMeeting } from './meetings';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
@@ -1850,79 +1852,21 @@ export class GameEngine {
    * Shove an enemy one tile along (dx, dy) (#2585 item 10): into a wall or another foe for a small slam, into a chasm
    * (it falls), onto a trap (it springs), or into lava (it burns). Bosses and other heavyweights don't budge.
    */
-  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string, isKick = false, slid = 0): void {
+  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string, isKick = false): void {
     if (!dx && !dy) return;
     const floor = this.getFloor();
     if (isKick) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
-    if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
-      this.addLog(`${enemy.name} is too heavy to budge.`, 'info');
-      return;
-    }
-    const tx = enemy.x + dx;
-    const ty = enemy.y + dy;
-    const dest = getTile(floor, tx, ty);
-    const kicker = this.state.hero;
-    // phase 3 paths: Wallbreaker doubles kick slams, Kickstep shortens the steady guard, Shield Bash/Glimmer shield you
-    const slam = (2 + Math.floor(floor.depth / 3)) * (isKick ? slamMultFor(kicker) : 1);
-    const guard = isKick ? staggerGuardFor(kicker, STAGGER_GUARD_TURNS) : STAGGER_GUARD_TURNS;
-    const onStagger = (staggered: boolean) => {
-      const gain = isKick && staggered ? staggerShieldFor(kicker) : 0;
-      if (gain > 0) {
-        kicker.shield += gain;
-        this.addLog(`🛡️ The stagger braces you: +${gain} shielding.`, 'positive');
-      }
-    };
-    const other = this.getEnemyAt(tx, ty);
-    const heroThere = this.state.hero.x === tx && this.state.hero.y === ty;
-    if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
-      this.addLog(`${by} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}! It reels.`, 'combat');
-      this.applyDamageToEnemy(enemy, slam, 'slam', false);
-      onStagger(staggerSlammed(enemy, this.state.turn, guard));
-      return;
-    }
-    if (other) {
-      const k = Math.max(1, slam - 1);
-      this.addLog(`${by} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
-      this.applyDamageToEnemy(enemy, k, 'slam', false);
-      if (other.hp > 0) this.applyDamageToEnemy(other, k, 'slam', false);
-      const a = staggerSlammed(enemy, this.state.turn, guard);
-      const b = staggerSlammed(other, this.state.turn, guard);
-      onStagger(a || b);
-      return;
-    }
-    const fromX = enemy.x;
-    const fromY = enemy.y;
-    // TODO #3: a foe shoved off a raised ledge takes a fall's impact when it lands on lower ground
-    const offLedge = floor.tiles[fromY * floor.width + fromX]?.type === TileType.Ledge;
-    enemy.x = tx;
-    enemy.y = ty;
-    this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
-    if (dest.type === TileType.Chasm) {
-      this.addLog(`${by} sends ${enemy.name} tumbling into the chasm!`, 'positive');
-      this.applyDamageToEnemy(enemy, enemy.hp + 999, 'the chasm', false);
-    } else if (dest.type === TileType.Lava) {
-      applyStatus(enemy.statuses, 'burning', 5, 2 + Math.floor(floor.depth / 4), 'lava');
-      this.applyDamageToEnemy(enemy, slam * 2, 'lava', false);
-      if (enemy.hp > 0) this.addLog(`${by} shoves ${enemy.name} into the lava!`, 'positive');
-    } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
-      this.addLog(`${by} shoves ${enemy.name} onto a trap!`, 'positive');
-      triggerTrap(floor, tx, ty, { isHero: false, enemy }, this.state.hero, this.rng, this.events, this.makeEnvCallbacks());
-      if (enemy.hp <= 0 && floor.enemies.includes(enemy)) this.applyDamageToEnemy(enemy, 0, 'trap', false);
-    } else if (dest.type === TileType.Basin) {
-      applyStatus(enemy.statuses, 'rooted', 2, 1, 'the basin');
-      this.addLog(`${by} sinks ${enemy.name} into the basin: stuck for a while!`, 'positive');
-      this.applyDamageToEnemy(enemy, Math.max(1, slam - 1), 'basin', false);
-    } else if (offLedge && dest.type !== TileType.Ledge) {
-      this.addLog(`${by} knocks ${enemy.name} off the ledge! It hits the ground hard.`, 'positive');
-      this.applyDamageToEnemy(enemy, slam, 'fall', false);
-    } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
-      if (slid === 0) this.addLog(`❄️ ${by} sends ${enemy.name} skidding across the ice.`, 'combat');
-      this.pushEnemy(enemy, dx, dy, by, isKick, slid + 1);
-    } else if (sweepFoe(floor, enemy, [this.state.hero], this.events)) {
-      this.addLog(`🌊 ${by} puts ${enemy.name} in the current, and it is carried off.`, 'combat');
-    } else if (slid === 0) {
-      this.addLog(`${by} knocks ${enemy.name} back.`, 'combat');
-    }
+    shoveFoe({
+      floor, hero: this.state.hero, heroes: [this.state.hero], events: this.events, turn: this.state.turn, by, talents: isKick,
+      log: (t, tone) => this.addLog(t, tone),
+      foeAt: (x, y) => this.getEnemyAt(x, y),
+      heroAt: (x, y) => this.state.hero.x === x && this.state.hero.y === y,
+      hurt: (e, n, source) => this.applyDamageToEnemy(e, n, source, false),
+      springTrap: (e, x, y) => {
+        triggerTrap(floor, x, y, { isHero: false, enemy: e }, this.state.hero, this.rng, this.events, this.makeEnvCallbacks());
+        if (e.hp <= 0 && floor.enemies.includes(e)) this.applyDamageToEnemy(e, 0, 'trap', false);
+      },
+    }, enemy, dx, dy);
   }
 
   /** Foes the hero could kick right now (adjacent, not allies). */
@@ -3032,58 +2976,24 @@ export class GameEngine {
     this.actedAs = 'cast';
     hero.itemsUsed++;
 
-    // Iconic Runestones on impact!
-    if (single.templateId === 'stone_blink') {
-      const destCell = getTile(floor, landX, landY);
-      if (destCell && isPassable(destCell.type, true) && !this.getEnemyAt(landX, landY)) {
-        const ox = hero.x;
-        const oy = hero.y;
-        hero.x = landX;
-        hero.y = landY;
-        this.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: landX, toY: landY });
-        this.addLog('✨ You blink instantly to the Stone of Blink!', 'positive');
-      }
-      this.finishHeroAction(1);
-      return true;
-    }
-
-    if (single.templateId === 'stone_blast') {
-      this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
-      makeNoise(floor, landX, landY, LOUDNESS.explosion, this.events);
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const c = getTile(floor, landX + dx, landY + dy);
-          if (c?.type === TileType.Barricade || c?.type === TileType.DoorClosed) {
-            c.type = TileType.Embers;
-          }
-          breachWeakWall(floor, landX + dx, landY + dy, this.events, (m, t) => this.addLog(m, t));
-          const e = this.getEnemyAt(landX + dx, landY + dy);
-          if (e) {
-            const boom = this.rng.int(10 + floor.depth * 2, 18 + floor.depth * 3);
-            this.applyDamageToEnemy(e, boom, 'Stone of Blast', false);
-          }
-        }
-      }
-      this.addLog('💥 Stone of Blast detonates in a thunderous shockwave!', 'combat');
-      this.finishHeroAction(1);
-      return true;
-    }
-
-    if (single.templateId === 'stone_aggression') {
-      this.alertFloor(landX, landY);
-      for (const e of floor.enemies) {
-        if (chebyshev(e.x, e.y, landX, landY) <= 3) {
-          applyStatus(e.statuses, 'vulnerable', 10, 1, 'aggression');
-        }
-      }
-      this.addLog('😡 Stone of Aggression enrages nearby foes, leaving them Vulnerable!', 'combat');
+    // rune stones, the purifying draught and oil (shared with co-op: actions/throws.ts)
+    const landing: ThrowCtx = {
+      floor, hero, rng: this.rng, events: this.events, who: 'You', whose: 'Your',
+      log: (t, tone) => this.addLog(t, tone),
+      foeAt: (x, y) => this.getEnemyAt(x, y),
+      taken: (x, y) => Boolean(this.getEnemyAt(x, y)),
+      hurt: (e, n, source) => this.applyDamageToEnemy(e, n, source, false),
+      alertFloor: (x, y) => this.alertFloor(x, y),
+    };
+    if (single.category === 'potion') this.identifyTemplate(single.templateId);
+    if (landSpecial(landing, single, landX, landY)) {
+      if (single.templateId.startsWith('oil_flask')) hero.itemsUsed++;
       this.finishHeroAction(1);
       return true;
     }
 
     // Shattering potions on impact!
     if (single.category === 'potion') {
-      this.identifyTemplate(single.templateId);
       if (single.templateId === 'potion_liquid_flame') {
         igniteArea(floor, landX, landY, 1);
         this.events.emit({ type: 'explosion', x: landX, y: landY, radius: 1, color: '#f97316' });
@@ -3095,30 +3005,9 @@ export class GameEngine {
       } else if (single.templateId === 'potion_frost') {
         frostBurst(floor, landX, landY, 1, hero, this.events);
         this.addLog('Freezing mist erupts from the shattered Potion of Frost!', 'combat');
-      } else if (single.templateId === 'potion_purification') {
-        purifyArea(floor, landX, landY, 2);
-        this.addLog('Purifying vapors cleanse the surrounding air.', 'positive');
       } else if (!shatterExotic(floor, single.templateId, landX, landY, this.events, (t, tone) => this.addLog(t, tone))) {
         this.addLog(`The ${single.name} shatters harmlessly on the stone floor.`, 'info');
       }
-      this.finishHeroAction(1);
-      return true;
-    }
-
-    // Thrown Oil Flask shatters into a flammable oil slick (or ignites if it hits fire/lava)
-    if (single.templateId === 'oil_flask' || single.templateId === 'oil_flask_large') {
-      const radius = single.templateId === 'oil_flask_large' ? 2 : 1;
-      const oiled = spawnOilSlick(floor, landX, landY, radius, OIL_TURNS);
-      const flashed = igniteOil(floor, this.events);
-      if (flashed.length) {
-        this.addLog(`🔥 The ${single.name} shatters in flame, igniting a blazing slick!`, 'combat');
-      } else if (oiled > 0) {
-        this.events.emit({ type: 'explosion', x: landX, y: landY, radius, color: '#a16207' });
-        this.addLog(`🛢️ The ${single.name} shatters, coating the floor in a slippery oil slick!`, 'positive');
-      } else {
-        this.addLog(`The ${single.name} shatters harmlessly.`, 'info');
-      }
-      hero.itemsUsed++;
       this.finishHeroAction(1);
       return true;
     }
@@ -3191,23 +3080,13 @@ export class GameEngine {
       });
       if (outcome.hit) {
         this.applyDamageToEnemy(hitEnemy, measured(this.getFloor(), hitEnemy, hero, single, this.shieldBlock(hitEnemy, outcome.damage), (t, tone) => this.addLog(t, tone)), single.name, false);
-        if (single.templateId === 'throwing_bola' && hitEnemy.hp > 0) {
-          applyStatus(hitEnemy.statuses, 'rooted', 3, 1, 'bola');
-          this.addLog(`🕸️ Your Weighted Bola tangles ${hitEnemy.name}, rooting them in place!`, 'combat');
-        } else if (single.templateId === 'caltrops' && hitEnemy.hp > 0) {
-          applyStatus(hitEnemy.statuses, 'bleeding', 4, 2, 'caltrops');
-          applyStatus(hitEnemy.statuses, 'crippled', 3, 1, 'caltrops');
-          this.addLog(`🩸 Your Iron Caltrops slice ${hitEnemy.name} (Bleeding & Crippled)!`, 'combat');
-        } else if (hatchetHit(single, hitEnemy)) {
-          this.addLog(`🪓 Your ${single.name} bites into ${hitEnemy.name} for ${outcome.damage} and splits its armor!`, 'combat');
-        } else {
+        if (!throwRider(landing, single, hitEnemy, outcome.damage)) {
           this.addLog(
             `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
             'combat'
           );
         }
-        // heavy throwables knock the target back a tile (#2585 item 10)
-        if ((single.templateId === 'throwing_stone' || single.templateId === 'fishing_spear') && hitEnemy.hp > 0) {
+        if (HEAVY_THROWS.has(single.templateId) && hitEnemy.hp > 0) {
           this.pushEnemy(hitEnemy, Math.sign(hitEnemy.x - hero.x), Math.sign(hitEnemy.y - hero.y), `Your ${single.name}`);
         }
       } else {
@@ -4876,13 +4755,7 @@ export class GameEngine {
 
   /** Drop a thrown item where it lands. Over a chasm or in lava it is gone for good; returns false then. */
   private dropThrown(x: number, y: number, item: Item): boolean {
-    const t = getTile(this.getFloor(), x, y);
-    if (t && (t.type === TileType.Chasm || t.type === TileType.Lava)) {
-      this.addLog(`The ${item.name} ${t.type === TileType.Lava ? 'is swallowed by the lava' : 'tumbles into the chasm'}.`, 'info');
-      return false;
-    }
-    this.getFloor().groundItems.push({ x, y, item });
-    return true;
+    return dropThrown(this.getFloor(), x, y, item, (t, tone) => this.addLog(t, tone));
   }
 
   /** The depth of a Boss Rush stage's boss floor. */

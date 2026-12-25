@@ -390,7 +390,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** five floors can be finished by keyboard, by screen reader and with one thumb. **Test:** automated contrast and target-size checks. **Performance:** none. **Done:** someone who relies on these tools has tried it.
 
 #### TW-305 One set of rules for two engines
-**P1 · L, in small pieces across stages 1–4 · risk medium · status: 18 shared files, 3,970 lines · needs: 002**
+**P1 · L, in small pieces across stages 1–4 · risk medium · status: 20 shared files; throws and shoves joined them in 1.4.1, and `tests/one_dungeon_two_engines.test.ts` plays one scene in both engines: add a line there for every rule moved · needs: 002**
 - **Evidence:** 6,356 and 6,597 lines side by side. Forge stations, runes and combos all worked in one engine and not the other.
 - **Problem:** every fix has to be made twice, and sometimes isn't. **Solution:** move attack, death, stepping, rest and use of items into `core/actions/`.
 - **Player benefit:** co-op stops missing things. **Approach:** one rule per change, each with a test that both engines agree. No rewrite. **Files:** `core/engine.ts`, `core/coopEngine.ts`, `core/actions/`.

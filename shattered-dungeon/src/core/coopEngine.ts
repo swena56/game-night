@@ -26,6 +26,14 @@ import { eatFood, pourOil } from './actions/food';
 import { burstPouch, EXOTIC_BOLTS, exoticBolt, exoticGathers, exoticLanding, hatchetHit, shatterExotic, tickArtifactBreath, tickPuddles } from './actions/expansion';
 import { EXOTIC_RECHARGE } from './expansionItems';
 import { tickColouredOils } from './oils';
+import { tickWind } from './wind';
+import { tickBlackout } from './blackout';
+import { bounceBeam, burstPuffShroom, floraGlow } from './flora';
+import { fadeTrails, leaveTrail } from './trail';
+import { igniteSconcesAlong } from './sconceFire';
+import { breakSwarmMorale } from './foeTactics';
+import { shoveFoe } from './actions/shove';
+import { dropThrown, HEAVY_THROWS, landSpecial, throwRider, type ThrowCtx } from './actions/throws';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
@@ -998,6 +1006,7 @@ export class CoopEngine {
         radius = Math.min(radius, DARK_SIGHT);
       }
       const vis = this.state.match ? computeFOV(floor, h.x, h.y, radius, true) : computeTorchFOV(floor, h.x, h.y, radius, base);
+      if (!this.state.match && !h.dead && !h.downed) for (const i of floraGlow(floor, h.x, h.y)) vis.add(i);
       visibleByHero[hid] = [...vis];
       vis.forEach((idx) => unionVisible.add(idx));
     }
@@ -3005,9 +3014,11 @@ export class CoopEngine {
 
         const ox = hero.x;
         const oy = hero.y;
+        if (!this.state.match) leaveTrail(floor, ox, oy, effectiveStance(hero) === 'bright');
         hero.x = nx;
         hero.y = ny;
         hero.readyForStairs = false;
+        if (!this.state.match && burstPuffShroom(hero, floor, nx, ny)) this.addLog(`🍄 A puff-shroom bursts under ${hero.playerName}: its spores cloud their flame for a while.`, 'info');
 
         // A party can use up both crossings while members are still on the island. Let the bridge give way only
         // when every living hero retains a route out, and never collapse it underneath another hero.
@@ -3575,8 +3586,18 @@ export class CoopEngine {
           }
           return 1;
         }
+        const single = { ...item, quantity: 1, id: this.allocId() };
+        const landing: ThrowCtx = {
+          floor, hero, rng: this.rng, events: this.events, who: hero.playerName, whose: `${hero.playerName}'s`,
+          log: (text, tone) => this.addLog(text, tone),
+          foeAt: (x, y) => this.getEnemyAt(x, y),
+          taken: (x, y) => Boolean(this.getEnemyAt(x, y) || this.getHeroAt(x, y, hero.id)),
+          hurt: (e, n) => this.damageEnemy(e, n, hero, false),
+          alertFloor: (x, y) => this.makeEnvCb(hero).alertFloor(x, y),
+        };
+        if (item.category === 'potion') this.identifyTemplate(item.templateId);
+        if (landSpecial(landing, single, lx, ly)) return 1;
         if (item.category === 'potion') {
-          this.identifyTemplate(item.templateId);
           if (item.templateId === 'potion_liquid_flame') igniteArea(floor, lx, ly, 1);
           else if (item.templateId === 'potion_toxic_gas') releaseGas(floor, lx, ly, 1, 8);
           else if (item.templateId === 'potion_frost') frostBurst(floor, lx, ly, 1, hero, this.events, this.frostTargets(hero));
@@ -3600,8 +3621,18 @@ export class CoopEngine {
           const out = resolveHeroAttack(hero, hitEnemy, this.rng, { surprise: !hitEnemy.alerted, thrownItem: item, noGraze: Boolean(this.state.match), floor });
           if (out.hit) {
             this.strikeTarget(hero, hitEnemy, this.state.match ? out.damage : measured(floor, hitEnemy, hero, item, out.damage, (t, tone) => this.addLog(t, tone)), false);
-            if (hatchetHit(item, hitEnemy)) this.addLog(`🪓 ${hero.playerName}'s ${item.name} splits ${hitEnemy.name}'s armor!`, 'combat');
+            const rival = this.proxies.has(hitEnemy);
+            if (!rival) {
+              throwRider(landing, single, hitEnemy, out.damage);
+              if (HEAVY_THROWS.has(item.templateId) && hitEnemy.hp > 0) this.shove(hero, hitEnemy, Math.sign(hitEnemy.x - hero.x), Math.sign(hitEnemy.y - hero.y), `${hero.playerName}'s ${item.name}`, false);
+            }
           } else if (this.proxies.has(hitEnemy)) this.addLog(`${hero.playerName}'s ${item.name} misses ${hitEnemy.name}.`, 'info');
+        }
+        // it lies there to be picked up again. In a match a throw stays spent: the kits are weighed that way
+        if (!this.state.match) {
+          dropThrown(floor, lx, ly, single, (text, tone) => this.addLog(text, tone));
+          const under = getTile(floor, lx, ly)?.type;
+          if (under === TileType.TrapHidden || under === TileType.TrapRevealed) triggerTrap(floor, lx, ly, { isHero: false }, hero, this.rng, this.events, this.makeEnvCb(hero));
         }
         return 1;
       }
@@ -3687,7 +3718,8 @@ export class CoopEngine {
           return 0;
         }
         const effectKind = item.templateId === 'mages_staff' ? item.imbuedWand ?? 'wand_magic_missile' : item.templateId;
-        const line = bresenhamLine(hero.x, hero.y, cmd.tx, cmd.ty);
+        let line = bresenhamLine(hero.x, hero.y, cmd.tx, cmd.ty);
+        if (effectKind === 'wand_fireblast' && !this.state.match) igniteSconcesAlong(floor, line, (t, tone) => this.addLog(t, tone));
         let lx = hero.x;
         let ly = hero.y;
         let hitEnemy: Enemy | undefined;
@@ -3696,6 +3728,13 @@ export class CoopEngine {
           const pt = line[i];
           const c = getTile(floor, pt.x, pt.y);
           if (!c) break;
+          // a mirror pillar turns the beam, as in solo
+          if (c.type === TileType.Mirror && !this.state.match) {
+            const bent = bounceBeam(floor, line[i - 1], pt, line.length - i);
+            if (!bent) break;
+            line = [...line.slice(0, i + 1), ...bent.slice(1)];
+            continue;
+          }
           if (effectKind === 'wand_disintegration') {
             if (c.type === TileType.Barricade || c.type === TileType.HighGrass) c.type = TileType.Floor;
             else if (stopsProjectile(c)) break;
@@ -4965,6 +5004,8 @@ export class CoopEngine {
       }
       this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false, isBoss: enemy.isBoss });
       leaveCarrion(floor, enemy);
+      const panicked = this.state.match ? 0 : breakSwarmMorale(floor, enemy, this.events);
+      if (panicked > 0) this.addLog(`🏳️ With ${enemy.name} slain, ${panicked === 1 ? 'a nearby minion panics' : `${panicked} nearby minions scatter in panic`}!`, 'positive');
       // what it carried (phase 4 rival delvers, hexbound guardians) falls where it died
       for (const ci of enemy.carriedItems ?? []) floor.groundItems.push({ x: enemy.x, y: enemy.y, item: ci });
       enemy.carriedItems = [];
@@ -5106,78 +5147,29 @@ export class CoopEngine {
   }
 
   /** Kick (#2589 item 6): the solo shove, for the party. Heavy foes and bosses don't budge. */
-  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number, slid = 0): void {
-    const floor = this.getFloor();
+  private kickEnemy(hero: CoopHero, enemy: Enemy, dx: number, dy: number): void {
     enemy.aiState = 'hunting';
     enemy.targetX = hero.x;
     enemy.targetY = hero.y;
     enemy.alerted = true;
     if (!this.state.match) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
-    if (enemy.isBoss || enemy.kind === 'golem' || enemy.kind === 'gaol_bulwark' || enemy.scale >= 1.2) {
-      this.addLog(`${enemy.name} is too heavy to budge.`, 'info');
-      return;
-    }
-    const tx = enemy.x + dx;
-    const ty = enemy.y + dy;
-    const dest = getTile(floor, tx, ty);
-    // phase 3 paths (not in competitive matches): Wallbreaker, Kickstep, Shield Bash / Glimmer Ward
-    const paths = !this.state.match;
-    const slam = (2 + Math.floor(floor.depth / 3)) * (paths ? slamMultFor(hero) : 1);
-    const guard = paths ? staggerGuardFor(hero, STAGGER_GUARD_TURNS) : STAGGER_GUARD_TURNS;
-    const onStagger = (staggered: boolean) => {
-      const gain = paths && staggered ? staggerShieldFor(hero) : 0;
-      if (gain > 0) hero.shield += gain;
-    };
-    const other = this.getEnemyAt(tx, ty);
-    const heroThere = this.getHeroAt(tx, ty);
-    if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || heroThere) {
-      this.addLog(`${hero.playerName} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}! It reels.`, 'combat');
-      this.damageEnemy(enemy, slam, hero, false);
-      onStagger(staggerSlammed(enemy, this.state.turnId, guard));
-      return;
-    }
-    if (other) {
-      const k = Math.max(1, slam - 1);
-      this.addLog(`${hero.playerName} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
-      this.damageEnemy(enemy, k, hero, false);
-      if (other.hp > 0) this.damageEnemy(other, k, hero, false);
-      const a = staggerSlammed(enemy, this.state.turnId, guard);
-      const b = staggerSlammed(other, this.state.turnId, guard);
-      onStagger(a || b);
-      return;
-    }
-    const fromX = enemy.x;
-    const fromY = enemy.y;
-    const offLedge = getTile(floor, fromX, fromY)?.type === TileType.Ledge;
-    enemy.x = tx;
-    enemy.y = ty;
-    this.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
-    if (dest.type === TileType.Chasm) {
-      this.addLog(`${hero.playerName} sends ${enemy.name} tumbling into the chasm!`, 'positive');
-      this.damageEnemy(enemy, enemy.hp + 999, hero, false);
-    } else if (dest.type === TileType.Lava) {
-      applyStatus(enemy.statuses, 'burning', 5, 2 + Math.floor(floor.depth / 4), 'lava');
-      this.damageEnemy(enemy, slam * 2, hero, false);
-      if (enemy.hp > 0) this.addLog(`${hero.playerName} shoves ${enemy.name} into the lava!`, 'positive');
-    } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
-      this.addLog(`${hero.playerName} shoves ${enemy.name} onto a trap!`, 'positive');
-      triggerTrap(floor, tx, ty, { isHero: false, enemy }, hero, this.rng, this.events, this.makeEnvCb(hero));
-    } else if (dest.type === TileType.Basin) {
-      // the basin and the ledge as in a solo run: the kick button promised both here and neither happened
-      applyStatus(enemy.statuses, 'rooted', 2, 1, 'the basin');
-      this.addLog(`${hero.playerName} sinks ${enemy.name} into the basin: stuck for a while!`, 'positive');
-      this.damageEnemy(enemy, Math.max(1, slam - 1), hero, false);
-    } else if (offLedge && dest.type !== TileType.Ledge) {
-      this.addLog(`${hero.playerName} knocks ${enemy.name} off the ledge! It hits the ground hard.`, 'positive');
-      this.damageEnemy(enemy, slam, hero, false);
-    } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
-      if (slid === 0) this.addLog(`❄️ ${hero.playerName} sends ${enemy.name} skidding across the ice.`, 'combat');
-      this.kickEnemy(hero, enemy, dx, dy, slid + 1);
-    } else if (sweepFoe(floor, enemy, this.getAliveHeroes(), this.events)) {
-      this.addLog(`🌊 ${hero.playerName} puts ${enemy.name} in the current, and it is carried off.`, 'combat');
-    } else if (slid === 0) {
-      this.addLog(`${hero.playerName} knocks ${enemy.name} back.`, 'combat');
-    }
+    this.shove(hero, enemy, dx, dy, hero.playerName, !this.state.match);
+  }
+
+  /** The solo shove (actions/shove.ts), for a kick or a heavy throw. */
+  private shove(hero: CoopHero, enemy: Enemy, dx: number, dy: number, by: string, talents: boolean): void {
+    const floor = this.getFloor();
+    shoveFoe({
+      floor, hero, heroes: this.getAliveHeroes(), events: this.events, turn: this.state.turnId, by, talents,
+      log: (t, tone) => this.addLog(t, tone),
+      foeAt: (x, y) => this.getEnemyAt(x, y),
+      heroAt: (x, y) => Boolean(this.getHeroAt(x, y)),
+      hurt: (e, n) => this.damageEnemy(e, n, hero, false),
+      springTrap: (e, x, y) => {
+        triggerTrap(floor, x, y, { isHero: false, enemy: e }, hero, this.rng, this.events, this.makeEnvCb(hero));
+        if (e.hp <= 0 && floor.enemies.includes(e)) this.damageEnemy(e, 0, hero, false);
+      },
+    }, enemy, dx, dy);
   }
 
   /** The perilous floor for the party: one elite and a guaranteed upgrade scroll at the far end (#2589 item 6). */
@@ -6138,6 +6130,7 @@ export class CoopEngine {
         }
         tickGear(this.gearCtx(h), h);
         tickArtifactBreath(h);
+        if ((h.sporeTurns ?? 0) > 0) h.sporeTurns = (h.sporeTurns ?? 0) - 1;
         // the coloured oils ran in solo only: here Lumen never burned down, and the others did nothing
         tickColouredOils(h, floor, (text, tone) => this.addLog(`${h.playerName}: ${text}`, tone ?? 'info'));
         // Hunger (core/hunger.ts): the only need that costs health, and it never kills
@@ -6223,6 +6216,10 @@ export class CoopEngine {
     tickEcosystem(floor, alive, this.state.turnId);
     if (!this.state.match) {
       tickSetPieces(floor, alive, (t, tone) => this.addLog(t, tone));
+      // wind, blackout floors and footprints: solo had them, and a party walked the same floors without
+      tickWind(alive, floor, worldTurn, (t, tone) => this.addLog(t, tone ?? 'info'));
+      tickBlackout(floor, worldTurn, (t, tone) => this.addLog(t, tone ?? 'info'));
+      fadeTrails(floor);
       const works: WorksCtx = { floor, heroes: alive, acted: actingHeroIds, events: this.events, log: (t, tone) => this.addLog(t, tone) };
       tickDisturbances(works);
       tickWorks(works, (x, y) => isLit(floor, x, y));

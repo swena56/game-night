@@ -15,6 +15,15 @@ export const SPORE_TURNS = 6;
 
 /** Light the neighbourhoods of visible glowing tiles near the hero, so the glow shows through the dark. */
 export function lightFlora(floor: DungeonFloor, hx: number, hy: number): void {
+  for (const i of floraGlow(floor, hx, hy)) {
+    floor.tiles[i].visible = true;
+    floor.tiles[i].explored = true;
+  }
+}
+
+/** The tiles those glowing ones show to somebody at (hx, hy). Co-op keeps sight per hero, so it needs the list. */
+export function floraGlow(floor: DungeonFloor, hx: number, hy: number): number[] {
+  const out: number[] = [];
   for (let y = hy - FLORA_SIGHT; y <= hy + FLORA_SIGHT; y++) {
     for (let x = hx - FLORA_SIGHT; x <= hx + FLORA_SIGHT; x++) {
       const src = getTile(floor, x, y);
@@ -22,15 +31,12 @@ export function lightFlora(floor: DungeonFloor, hx: number, hy: number): void {
       if (!r || chebyshev(x, y, hx, hy) > FLORA_SIGHT || !hasLineOfSight(floor, hx, hy, x, y, FLORA_SIGHT)) continue;
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
-          const t = getTile(floor, x + dx, y + dy);
-          if (t) {
-            t.visible = true;
-            t.explored = true;
-          }
+          if (getTile(floor, x + dx, y + dy)) out.push((y + dy) * floor.width + x + dx);
         }
       }
     }
   }
+  return out;
 }
 
 /** Stepping on a puff-shroom: it bursts into spores (the shroom is spent). Returns true when it burst. */
