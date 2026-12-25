@@ -85,8 +85,9 @@ export function pullLever({ floor, events, log }: Pick<DelveCtx, 'floor' | 'even
   p.solved = true;
   if (p.kind === 'sluice') {
     for (const t of floor.tiles) {
-      if (t.roomId !== p.roomId || t.type !== TileType.Water) continue;
+      if (t.roomId !== p.roomId || (t.type !== TileType.Water && t.type !== TileType.Ice)) continue;
       t.type = TileType.Floor;
+      delete t.ice;
       delete t.waterDepth;
     }
   }

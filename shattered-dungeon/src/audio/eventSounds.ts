@@ -110,6 +110,10 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'door_toggled':
       aud.playDoor(c.pan(ev.x, ev.y));
       return;
+    case 'door_battered':
+      if (ev.broken) aud.playImpact('wood', true, c.pan(ev.x, ev.y), 0, true);
+      else aud.playDoor(c.pan(ev.x, ev.y));
+      return;
     case 'item_pickup':
       if (/\bgold\b/i.test(ev.itemName)) aud.playCoins(ev.gold, ev.hoard);
       else if ((ev.rarity ?? 0) >= 2) aud.playRareFind(ev.rarity ?? 2);

@@ -57,7 +57,7 @@ export interface LookSource {
 }
 
 /** Ground cover: described when tapped, but a list of every tuft of grass would bury what matters. */
-const GROUND = new Set<TileType>([TileType.Void, TileType.Wall, TileType.Floor, TileType.Water, TileType.Grass, TileType.HighGrass, TileType.Embers, TileType.Ledge, TileType.Basin, TileType.Bookshelf, TileType.Crystal, TileType.Statue, TileType.Fungus, TileType.IronBars]);
+const GROUND = new Set<TileType>([TileType.Void, TileType.Wall, TileType.Floor, TileType.Water, TileType.Ice, TileType.Grass, TileType.HighGrass, TileType.Embers, TileType.Ledge, TileType.Basin, TileType.Bookshelf, TileType.Crystal, TileType.Statue, TileType.Fungus, TileType.IronBars]);
 const PLAIN_TITLES = new Set(['Water', 'Tall Grass', 'Dungeon Bookshelf', 'Glowing Crystal', 'Iron Bars', 'Raised Ledge', 'Sunken Basin']);
 const HAZARDS = new Set<TileType>([TileType.TrapRevealed, TileType.Chasm, TileType.Lava, TileType.CollapsingBridge]);
 
@@ -132,6 +132,13 @@ export function describeSoundCaption(
         id: captionSeq++,
         direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
         text: 'Explosion',
+        priority: 'high',
+      };
+    case 'door_battered':
+      return {
+        id: captionSeq++,
+        direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y),
+        text: ev.broken ? 'A door breaks' : 'Something batters a door',
         priority: 'high',
       };
     case 'door_toggled':

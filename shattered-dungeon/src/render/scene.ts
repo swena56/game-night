@@ -53,7 +53,8 @@ import { SOAK_HIDDEN_LAYER, soakHide } from './soakFlags';
 import { estimateResourceMemory, renderTargetBytes, type ResourceMemoryEstimate } from './resourceMemory';
 import { createWallOcclusion, updateWallOcclusion, type WallOcclusion } from './ambientOcclusion';
 import { isOpaqueProp, isVisualWall, observeVisualTopology } from './visualTopology';
-import { terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
+import { ICE_CRACKING } from '../core/elements';
+import { drawnType, terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
 import { PARTICLE_CAP, ParticlePool, ambientMoteBudget } from './particles';
 import { emitEffect } from './effects';
 import { updateStatusMarks } from './statusVisuals';
@@ -136,6 +137,7 @@ import {
   createSluiceValveMesh,
   createPoisonCloudMesh,
   createSteamCloudMesh,
+  createIceSheetMesh,
   createOilSlickMesh,
   createFlareMesh,
   createVigilCandleMesh,
@@ -2719,6 +2721,14 @@ export class DungeonRenderer {
         this.dustPuff(ev.x, ev.y, 5);
         emitEffect(this.pool, 'doorDust', { x: ev.x, z: ev.y });
         break;
+      case 'door_battered':
+        // the planks jump on every blow; when it gives, splinters
+        this.dustPuff(ev.x, ev.y, ev.broken ? 9 : 5);
+        this.spawnBurst(ev.x, 0.6, ev.y, 0x8b5a2b, ev.broken ? 20 : 6);
+        break;
+      case 'ice_changed':
+        if (!this.reduceMotion) this.spawnBurst(ev.x, 0.12, ev.y, ev.frozen ? 0xdbeafe : 0x93c5fd, 4);
+        break;
       case 'brewed': {
         this.startGesture(ev.actorId, 'pour', { x: ev.x, y: ev.y, toX: ev.x, toY: ev.y, color: ev.color });
         this.brews.push({ x: ev.x, y: ev.y, parts: ev.parts, color: new THREE.Color(ev.color).getHex(), age: 0 });
@@ -3680,7 +3690,7 @@ export class DungeonRenderer {
         const nearWater = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx, dy]) => {
           const tx = x + dx;
           const ty = y + dy;
-          return tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height && floor.tiles[ty * floor.width + tx].type === TileType.Water;
+          return tx >= 0 && ty >= 0 && tx < floor.width && ty < floor.height && drawnType(floor.tiles[ty * floor.width + tx].type) === TileType.Water;
         });
         if (nearWater) wc.tint *= 0.84;
       }
@@ -4258,7 +4268,7 @@ export class DungeonRenderer {
     const floor = this.engine.getFloor();
     for (const t of floor.tiles) {
       if (!t.visible) continue;
-      if (t.type === TileType.Water) water++;
+      if (drawnType(t.type) === TileType.Water) water++;
       else if (t.type === TileType.Lava) lava++;
       if (t.fire > 0) fire++;
     }
@@ -4501,7 +4511,7 @@ export class DungeonRenderer {
       const cell = floor.tiles[i];
       if (!cell?.explored) this.visualTileTypes[i] = 0;
       else if (cell.visible) {
-        this.visualTileTypes[i] = cell.type + 1;
+        this.visualTileTypes[i] = drawnType(cell.type) + 1;
         const required = terrainSurface(cell.type);
         if (required && !(this.builtTerrainMask[i] & required)) missingSurface = true;
       }
@@ -5551,6 +5561,18 @@ export class DungeonRenderer {
             const pane = createWardPane(left, edges);
             pane.position.set(x, 0, y);
             return pane;
+          });
+        }
+        if (cell.visible && cell.type === TileType.Ice) {
+          const cracked = (cell.ice ?? 0) <= ICE_CRACKING;
+          this.placeProp(`ice:${at}`, `${cracked}`, () => atTile(createIceSheetMesh(idx, cracked), x, y));
+        }
+        const seep = cell.visible ? floor.seeps?.find((s) => s.x === x && s.y === y) : undefined;
+        if (seep) {
+          this.placeProp(`seep:${at}`, seep.state ?? 'open', () => {
+            const g = createTrapMesh('toxic_vent');
+            if (seep.state === 'iced') g.add(createIceSheetMesh(idx, false));
+            return atTile(g, x, y);
           });
         }
         if (cell.visible && (cell.oil ?? 0) > 0) {

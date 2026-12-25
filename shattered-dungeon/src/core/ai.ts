@@ -33,6 +33,9 @@ const LIGHT_SPINE = 0.6;
 import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
 import { at as byStage } from './encounterShapes';
 import { holdsWard, tickStageWard, WARDED_CAST_DMG, wardStatus } from './bossStages';
+import { barred, holdBack, immunities, shuns, stepOut } from './hazards';
+import { doorCraft, isLatched, meetDoor, shutBehind } from './doors';
+import { SNUFF_REACH, sconceToSnuff } from './snuffers';
 import { cryForHelp, isStalking, refugeFor, refugeStep, resetStalk, stalkerOpening, stalkStep } from './foeTactics';
 import { foeMoveInfo, resolveWindup, swarmMult, thiefSteal, tryFoeMove, type MoveBystander } from './enemyMoves';
 
@@ -711,8 +714,31 @@ function enemyTurn(
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
       const gCell = getTile(floor, gx, gy);
       if (gCell && isPassable(gCell.type, false) && !occupied.has(gy * floor.width + gx)) {
-        const path = findPath(floor, enemy.x, enemy.y, gx, gy, { occupied, avoidHazards: true });
+        const path = findPath(floor, enemy.x, enemy.y, gx, gy, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
         if (path.length > 0 && path.length <= 6) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
+      }
+    }
+  }
+
+  // Reactive dungeon: nobody with their wits stands in fire or gas, and some would rather have your light out
+  if (living && enemy.aiState !== 'fleeing' && !hasStatus(enemy.statuses, 'charm')) {
+    const out = stepOut(enemy, floor, hero);
+    if (out) return stepEnemy(enemy, out.x, out.y, floor, hero, rng, events, cb);
+    const flame = sconceToSnuff(enemy, floor, hero);
+    if (flame) {
+      if (chebyshev(enemy.x, enemy.y, flame.fx, flame.fy) <= 1) {
+        flame.lit = false;
+        flame.snuffed = true;
+        enemy.snuffedOne = true;
+        events.emit({ type: 'sconce_snuffed', x: flame.fx, y: flame.fy });
+        cb.addLog(`🌑 ${enemy.name} pinches out the sconce. The dark closes in.`, 'danger');
+        return { timeSpent: 1 };
+      }
+      const occupied = buildOccupiedSet(floor, hero, enemy.id);
+      const way = findPath(floor, enemy.x, enemy.y, flame.fx, flame.fy, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
+      const next = way[0];
+      if (next && way.length <= SNUFF_REACH + 2 && !occupied.has(next.y * floor.width + next.x) && !barred(enemy, floor, next.x, next.y)) {
+        return stepEnemy(enemy, next.x, next.y, floor, hero, rng, events, cb);
       }
     }
   }
@@ -726,7 +752,7 @@ function enemyTurn(
   // Alight, with water close by: it breaks off to put itself out
   if (living && enemy.aiState !== 'fleeing' && !(canSeeHero && dist === 1)) {
     const water = waterFor(enemy, floor);
-    const path = water ? findPath(floor, enemy.x, enemy.y, water.x, water.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true }) : [];
+    const path = water ? findPath(floor, enemy.x, enemy.y, water.x, water.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true, immune: immunities(enemy.kind) }) : [];
     // a path may end on whoever stands in that water
     if (path.length > 0 && path.length <= 5 && !(path[0].x === hero.x && path[0].y === hero.y)) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
   }
@@ -1067,12 +1093,18 @@ function enemyTurn(
       const path = findPath(floor, enemy.x, enemy.y, goalX, goalY, {
         occupied,
         avoidHazards: true,
+        immune: immunities(enemy.kind),
         allowGoalOccupied: goalX === hero.x && goalY === hero.y,
       });
 
       if (path.length > 0) {
         const next = path[0];
         if (living && balksAtFire(enemy, floor, next.x, next.y)) return { timeSpent: 1 }; // beasts wait out a flame
+        // the rest with any sense wait a little for flame or gas to clear, out of your sight if they can
+        if (living && barred(enemy, floor, next.x, next.y)) {
+          const hold = holdBack(enemy, floor, hero);
+          if (hold !== 'go') return hold ? stepEnemy(enemy, hold.x, hold.y, floor, hero, rng, events, cb) : { timeSpent: 1 };
+        } else if (enemy.held) enemy.held = undefined;
         // light-shy foes look for you as far as the edge of the light, and no further unless they have seen you
         if (living && enemy.aiState === 'investigating' && LIGHT_SHY.has(enemy.kind) && isLit(floor, next.x, next.y) && !isLit(floor, enemy.x, enemy.y)) return { timeSpent: 1 };
         if (!(next.x === hero.x && next.y === hero.y) && !occupied.has(next.y * floor.width + next.x)) {
@@ -1088,14 +1120,14 @@ function enemyTurn(
     if (food === 'eat') return { timeSpent: 1 };
     if (food) {
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
-      const path = findPath(floor, enemy.x, enemy.y, food.x, food.y, { occupied, avoidHazards: true });
+      const path = findPath(floor, enemy.x, enemy.y, food.x, food.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
       if (path.length > 0 && path.length <= 10 && !occupied.has(path[0].y * floor.width + path[0].x)) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
     }
     if (LIGHT_DRAWN.has(enemy.kind) && !enemy.goingHome) {
       const flame = flameInSight(floor, enemy.x, enemy.y, 7);
       if (flame && chebyshev(enemy.x, enemy.y, flame.x, flame.y) > 2) {
         const occupied = buildOccupiedSet(floor, hero, enemy.id);
-        const path = findPath(floor, enemy.x, enemy.y, flame.x, flame.y, { occupied, avoidHazards: true });
+        const path = findPath(floor, enemy.x, enemy.y, flame.x, flame.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
         const next = path[0];
         if (next && (getTile(floor, next.x, next.y)?.fire ?? 0) <= 0 && !occupied.has(next.y * floor.width + next.x)) return stepEnemy(enemy, next.x, next.y, floor, hero, rng, events, cb);
       }
@@ -1117,7 +1149,7 @@ function enemyTurn(
         const c = getTile(floor, p.x, p.y);
         return Boolean(c && isPassable(c.type, false) && c.fire <= 0 && !occupied.has(p.y * floor.width + p.x));
       };
-      if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied, avoidHazards: true });
+      if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
       if (path.length > 0 && nextOpen(path[0])) {
         patrolPaths.set(enemy, { gx: goal.x, gy: goal.y, path: path.slice(1) });
         return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
@@ -1333,7 +1365,7 @@ function tryFactionInfighting(
     return { timeSpent: enemy.attackDelay };
   }
   const occupied = buildOccupiedSet(floor, hero, enemy.id);
-  const path = findPath(floor, enemy.x, enemy.y, rival.x, rival.y, { occupied, avoidHazards: true });
+  const path = findPath(floor, enemy.x, enemy.y, rival.x, rival.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
   if (path.length > 0) return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
   return null;
 }
@@ -1601,7 +1633,7 @@ function runPositionalRole(
             cb.addLog(`🎒 ${enemy.name} is gone down the stairs with ${carried.map((c) => c.name).join(' and ')}.`, 'danger');
             return { timeSpent: 1 };
           }
-          const way = findPath(floor, enemy.x, enemy.y, out.x, out.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true, allowGoalOccupied: true });
+          const way = findPath(floor, enemy.x, enemy.y, out.x, out.y, { occupied: buildOccupiedSet(floor, hero, enemy.id), avoidHazards: true, immune: immunities(enemy.kind), allowGoalOccupied: true });
           if (way.length && way.length <= 30 && way.length < chebyshev(hero.x, hero.y, out.x, out.y) + 4 && chebyshev(way[0].x, way[0].y, hero.x, hero.y) > 1) {
             if (!enemy.bolting) {
               enemy.bolting = true;
@@ -1646,7 +1678,7 @@ function runPositionalRole(
           return { timeSpent: 1 };
         }
         const occupied = buildOccupiedSet(floor, hero, enemy.id);
-        const path = findPath(floor, enemy.x, enemy.y, g.x, g.y, { occupied, avoidHazards: true });
+        const path = findPath(floor, enemy.x, enemy.y, g.x, g.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
         // a path may end on an occupied goal: never step onto whoever is standing on the loot
         if (path.length > 0 && !occupied.has(path[0].y * floor.width + path[0].x)) {
           const res = stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
@@ -1761,6 +1793,15 @@ function stepEnemy(
   if (hasStatus(enemy.statuses, 'rooted')) {
     return { timeSpent: 1 };
   }
+  // a latched door stops a beast (doors.ts); one with nothing to chase turns back and makes do with where it is
+  const met = meetDoor(enemy, floor, nx, ny, events, (t, tone) => cb.addLog(t, tone));
+  if (met === 'shut') {
+    enemy.goingHome = undefined;
+    enemy.homeX = enemy.x;
+    enemy.homeY = enemy.y;
+    if (enemy.patrol?.length) enemy.patrolIdx = ((enemy.patrolIdx ?? 0) + 1) % enemy.patrol.length;
+  }
+  if (met !== 'open') return { timeSpent: 1 };
   const fromX = enemy.x;
   const fromY = enemy.y;
   enemy.x = nx;
@@ -1773,6 +1814,7 @@ function stepEnemy(
   }
 
   events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: nx, toY: ny });
+  if (shutBehind(enemy, floor, fromX, fromY, hero, events)) cb.addLog(`🚪 ${enemy.name} slams the door behind it.`, 'info');
 
   if (cell && (cell.type === TileType.TrapHidden || cell.type === TileType.TrapRevealed)) {
     triggerTrap(floor, nx, ny, { isHero: false, enemy }, hero, rng, events, cb);
@@ -1827,6 +1869,8 @@ function moveAwayFrom(
     const cell = getTile(floor, nx, ny);
     if (!cell || !isPassable(cell.type, false)) continue;
     if (occupied.has(ny * floor.width + nx)) continue;
+    // blind terror runs through anything; a foe that merely wants to live looks where it is going
+    if (!floor.plainSenses && !hasStatus(enemy.statuses, 'terror') && shuns(enemy.kind, cell)) continue;
     const dist = chebyshev(nx, ny, tx, ty);
     if (dist > bestDist) {
       bestDist = dist;
@@ -2049,6 +2093,9 @@ export function getEnemyIntent(enemy: Enemy, floor: DungeonFloor, hero: Hero): E
   if (isStalking(enemy, floor, hero, canSeeHero, dist)) return { kind: 'stalk', label: '🐾 Stalking — waits for your light to dim or for you to tire' };
   if (canSeeHero && dist > 1 && dist <= 6 && RANGED_KINDS.has(enemy.kind)) return { kind: 'ranged', label: '🏹 Will fire ranged attack' };
   if (canSeeHero && enemy.kind === 'prison_guard' && dist > 1 && dist <= 4 && enemy.oozeCooldown <= 0 && dragReaches(floor, enemy.x, enemy.y, hero.x, hero.y)) return { kind: 'pull', label: '⛓️ Ready to chain-pull you' };
+  if (sconceToSnuff(enemy, floor, hero)) return { kind: 'hunt', label: '🌑 Making for the sconce, to put it out' };
+  if ((enemy.held ?? 0) > 0) return { kind: 'hunt', label: '✋ Waiting for the way to clear' };
+  if (enemy.aiState === 'hunting' && doorCraft(enemy.kind) !== 'hands' && DIRS_8.some((d) => isLatched(getTile(floor, enemy.x + d.dx, enemy.y + d.dy)))) return { kind: 'hunt', label: '🚪 Trying to break down the door' };
   const mind = awarenessState(enemy);
   const label = isFeeding(enemy, floor) ? '🍖 Feeding: it pays little attention' : `${AWARENESS_INFO[mind].icon} ${AWARENESS_INFO[mind].label}`;
   return { kind: mind === 'engaged' ? 'hunt' : mind === 'investigating' || mind === 'searching' || mind === 'suspicious' ? 'search' : 'wander', label };

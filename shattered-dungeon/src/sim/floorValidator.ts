@@ -15,7 +15,7 @@ import { hashSeed } from '../core/rng';
 import { TileType, type DungeonFloor, type Item, type RegionId } from '../core/types';
 
 /** Bump when generation changes in a way that makes old failing-seed records meaningless. */
-export const GENERATOR_VERSION = '2026-12-23.3';
+export const GENERATOR_VERSION = '2026-12-24.1';
 
 export interface FloorIssue {
   /** `warn:` prefixed rules are reported but do not fail a floor. */
@@ -212,6 +212,11 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
     if (ex && !around[idx(floor.exit.x, floor.exit.y)]) add('npc_choke', `explorer at ${floor.explorer.x},${floor.explorer.y} stands in the only way to the exit`);
   }
   // world stamps must not strand their own centre or block the route (core covers the route)
+  // reactive dungeon: the prize of a situation can be walked to, and a gas seep sits in open floor
+  const sit = floor.situation;
+  if (sit && (!open[idx(sit.x, sit.y)] || at(sit.x, sit.y)?.roomId !== sit.roomId)) add('situation_reach', `${sit.id} at ${sit.x},${sit.y} cannot be reached`);
+  for (const q of floor.seeps ?? []) if (at(q.x, q.y)?.type !== TileType.Floor) add('seep_ground', `the gas seep at ${q.x},${q.y} is not in open floor`);
+
   for (const s of floor.stories ?? []) {
     let near = false;
     for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) if (open[idx(s.x + dx, s.y + dy)] ?? 0) near = true;

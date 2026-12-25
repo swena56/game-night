@@ -19,7 +19,8 @@ import { applyStatus, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
 import { applyChargeStoneCrash, heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
 import { igniteArea, type EnvDamageCallback } from './environment';
-import { waterPool } from './elements';
+import { GAS_FLASH, waterPool } from './elements';
+import { FIREPROOF } from './senses';
 import { createItemFromTemplate } from './content';
 import { effectiveStance, setFuel, torchFuel } from './light';
 
@@ -367,6 +368,44 @@ function shieldWindup(ctx: MoveCtx, t: Target): Target {
   };
 }
 
+// ---- firebrand (reactive dungeon) ---------------------------------------------------------------------------------
+
+/** Foes that carry flame, and have the wits to use the ground you stand on. */
+export const FIRE_HANDS: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['prison_guard', 'cultist_acolyte', 'cinder_herald', 'brimstone_warden', 'burning_fist']);
+export const BRAND_COOLDOWN = 9;
+
+/** Would a flame dropped here take hold: oil, gas, or grass? Bare stone gives a brand nothing to burn. */
+export function catchesFire(floor: DungeonFloor, x: number, y: number): boolean {
+  const c = getTile(floor, x, y);
+  if (!c || c.fire > 0) return false;
+  return (c.oil ?? 0) > 0 || c.toxicGas > GAS_FLASH || c.type === TileType.HighGrass || c.type === TileType.Grass;
+}
+
+/**
+ * The hero is standing in something that burns, and this foe has fire: it marks the ground and throws a brand next turn.
+ * Everything it lights is what was already lying there, so the answer is to be off it (or not to fight in it at all).
+ */
+function tryFirebrand(ctx: MoveCtx): MoveResult | null {
+  const { enemy, floor, hero, canSeeHero, dist } = ctx;
+  if (!FIRE_HANDS.has(enemy.kind) || floor.plainSenses) return null;
+  if ((enemy.brandCooldown ?? 0) > 0) {
+    enemy.brandCooldown = enemy.brandCooldown! - 1;
+    return null;
+  }
+  if (!canSeeHero || dist < 2 || dist > 6 || isOut(hero) || enemy.aiState !== 'hunting' || hasStatus(enemy.statuses, 'charm')) return null;
+  if (!catchesFire(floor, hero.x, hero.y)) return null;
+  // not if it would burn itself: it must stand clear of what it means to light
+  if (!FIREPROOF.has(enemy.kind) && catchesFire(floor, enemy.x, enemy.y)) return null;
+  const tiles = [{ x: hero.x, y: hero.y }, ...DIRS_8.map((d) => ({ x: hero.x + d.dx, y: hero.y + d.dy }))].filter((p) => catchesFire(floor, p.x, p.y));
+  enemy.brandCooldown = BRAND_COOLDOWN;
+  enemy.windup = { moveId: 'firebrand', tiles, fromX: enemy.x, fromY: enemy.y, name: 'Firebrand', icon: '🔥', counter: 'get off what burns!', threatenedHeroIds: threatenedHeroes(ctx, tiles) };
+  ctx.events.emit({ type: 'boss_telegraph', enemyId: enemy.id, x: enemy.x, y: enemy.y, stage: 1, label: 'Firebrand' });
+  const c = getTile(floor, hero.x, hero.y)!;
+  const under = (c.oil ?? 0) > 0 ? 'the oil' : c.toxicGas > GAS_FLASH ? 'the gas' : 'the grass';
+  ctx.cb.addLog(`🔥 ${enemy.name} looks at ${under} around you and raises a brand. Get off it!`, 'danger');
+  return { timeSpent: 1 };
+}
+
 /** Called at the start of the foe's turn when it has a wind-up stored. Always uses the turn. */
 export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
   const { enemy, floor } = ctx;
@@ -403,6 +442,14 @@ export function resolveWindup(ctx: MoveCtx): { timeSpent: number } {
         : `📯 ${enemy.name} blows the alarm horn through the garrison!`,
       'danger'
     );
+    return { timeSpent: 1 };
+  }
+
+  if (w.moveId === 'firebrand') {
+    const at = tiles[0] ?? { x: ctx.hero.x, y: ctx.hero.y };
+    ctx.events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: at.x, toY: at.y, color: '#f97316', style: 'fire' });
+    for (const p of tiles) if (catchesFire(floor, p.x, p.y)) igniteArea(floor, p.x, p.y, 0);
+    ctx.cb.addLog(hit.length ? `🔥 ${enemy.name}'s brand lands, and the ground goes up.` : `🔥 ${enemy.name}'s brand lights the ground you left.`, hit.length ? 'danger' : 'positive');
     return { timeSpent: 1 };
   }
 
@@ -590,6 +637,9 @@ export function tryFoeMove(ctx: MoveCtx): MoveResult | null {
       return { timeSpent: 1 };
     }
   }
+
+  const brand = tryFirebrand(ctx);
+  if (brand) return brand;
 
   if (!info?.scripted) return null;
   if (!ready || hasStatus(enemy.statuses, 'charm') || enemy.aiState === 'fleeing' || enemy.aiState === 'sleeping') return null;

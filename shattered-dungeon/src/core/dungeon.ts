@@ -5,6 +5,7 @@ import { knob } from './tuning';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
 import { placeDiscoveries } from './discoveries';
+import { placeSituation } from './situations';
 import { placeSetPieces } from './actions/setpieces';
 import { placeTwinLevers } from './actions/party';
 import { placeInscription } from './inscriptions';
@@ -330,6 +331,7 @@ export function generateFloor(
         placeDarkness(floor, floorSeed, allocId);
         hangMissingSconces(floor);
         placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
+        orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId));
       }
       return floor;
     }
@@ -2578,6 +2580,17 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
   if (way) floor.wayside = way;
 }
 
+/** Run a late placement, and take all of it back if the floor no longer passes its own rules. */
+function orUndo(floor: DungeonFloor, maxDepth: number, place: () => void): void {
+  // two levels deep is as far as any of them reaches: a tile's type, a foe's place, a room's story, a new list entry
+  const copy = (v: unknown): unknown => (Array.isArray(v) ? v.map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o)) : v && typeof v === 'object' ? { ...v } : v);
+  const before = Object.fromEntries(Object.entries(floor).map(([k, v]) => [k, copy(v)]));
+  place();
+  if (validateFloor(floor, maxDepth).valid) return;
+  for (const k of Object.keys(floor)) delete (floor as unknown as Record<string, unknown>)[k];
+  Object.assign(floor, before);
+}
+
 /**
  * Everything that takes whatever room is left: the set pieces, then the regional rooms, document sets, camps and the
  * artisan (regionalRooms.ts), then the twin levers. They come after the shop, the treasury, the side stairs
@@ -2585,15 +2598,7 @@ function placeWorld(floor: DungeonFloor, floorSeed: number, allocId: () => strin
  * instead of costing the whole layout.
  */
 function placeLateScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string, maxDepth: number, partySize: number): void {
-  const attempt = (place: () => void) => {
-    // two levels deep is as far as any of them reaches: a tile's type, a foe's place, a room's story, a new list entry
-    const copy = (v: unknown): unknown => (Array.isArray(v) ? v.map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o)) : v && typeof v === 'object' ? { ...v } : v);
-    const before = Object.fromEntries(Object.entries(floor).map(([k, v]) => [k, copy(v)]));
-    place();
-    if (validateFloor(floor, maxDepth).valid) return;
-    for (const k of Object.keys(floor)) delete (floor as unknown as Record<string, unknown>)[k];
-    Object.assign(floor, before);
-  };
+  const attempt = (place: () => void) => orUndo(floor, maxDepth, place);
   // the set pieces need the biggest rooms, so they choose first
   attempt(() => placeSetPieces(floor, floorSeed, allocId, claimedTiles(floor)));
   attempt(() => {

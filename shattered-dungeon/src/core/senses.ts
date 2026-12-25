@@ -155,3 +155,5 @@ export function flameInSight(floor: DungeonFloor, x: number, y: number, r: numbe
 
 /** Creatures that live in flame: tile fire neither hurts nor stops them. */
 export const FIREPROOF: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['burning_fist', 'cinder_herald', 'brimstone_warden', 'vaelor']);
+/** Made things that don't breathe: toxic gas does nothing to them. */
+export const GASPROOF: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['ironclad_colossus', 'spark_automaton', 'golem', 'arcane_ward']);

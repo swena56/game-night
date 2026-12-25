@@ -71,6 +71,8 @@ export enum TileType {
   PuffShroom = 41,
   /** TODO #19: a polished mirror pillar: solid; it bounces beams around a corner and relays light into the corners beside it. */
   Mirror = 42,
+  /** Reactive dungeon: a pool frozen over (elements.ts). Walkable, slippery, carries no charge; thaws back to Water. */
+  Ice = 43,
 }
 
 export type TrapKind = 'poison_dart' | 'fire' | 'alarm' | 'chilling' | 'toxic_vent' | 'gripping';
@@ -103,6 +105,12 @@ export interface TileCell {
   roomId: number;
   /** Whether the contents of this bookshelf have already been searched. */
   bookshelfSearched?: boolean;
+  /** Turns until this ice thaws back to water (TileType.Ice only). */
+  ice?: number;
+  /** A hero shut this door and dropped the latch: beasts can't lift it, they have to batter it down (doors.ts). */
+  latched?: boolean;
+  /** Blows this door has taken from beasts. It keeps them when it is shut again. */
+  doorWear?: number;
   /** #2599: Partially open door — lets projectiles fire through a narrow lane while keeping the room mostly hidden. */
   ajar?: boolean;
 }
@@ -514,6 +522,12 @@ export interface Enemy {
   wise?: { how: string; n: number };
   /** Made of shadow: it burns away in any light the place itself gives. */
   lightBane?: boolean;
+  /** Reactive dungeon: turns running it has waited for flame or gas in its way to clear (hazards.ts). */
+  held?: number;
+  /** It has put out one sconce already (snuffers.ts). */
+  snuffedOne?: boolean;
+  /** Turns until it may light the ground under a hero again (enemyMoves.ts firebrand). */
+  brandCooldown?: number;
   /** Round 2: turns until the foe's signature move is ready again. */
   moveCooldown?: number;
   /** Round 2: a hero has landed a blow on this foe (Opening Gambit's first hit). */
@@ -805,6 +819,10 @@ export interface DungeonFloor {
   spectral?: import('./spectral').SpectralMark[];
   /** Living dungeon (noise.ts): how many foes noise has roused lately. It fades; while high, only close noise wakes more. */
   stir?: number;
+  /** Reactive dungeon: the room on this floor where its systems meet (situations.ts). */
+  situation?: import('./situations').PlacedSituation;
+  /** Reactive dungeon: cracks that keep breathing gas until burned off, frozen or cleansed (seeps.ts). */
+  seeps?: import('./seeps').GasSeep[];
   /** Bodies scavengers will come to feed on (ecosystem.ts). */
   carrion?: { x: number; y: number; turns: number }[];
   /** Foes killed by rival foes here. Past FEUD_CAP they stop killing each other. */
@@ -1251,6 +1269,10 @@ export type SimEvent = (
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }
   | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string; style?: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' | 'poison' | 'shadow' | 'holy' | 'arcane' | 'blast' | 'disintegration'; actorId?: string }
   | { type: 'door_toggled'; x: number; y: number; open: boolean }
+  /** A creature throws itself at a latched door; `broken` when the door gives way. */
+  | { type: 'door_battered'; x: number; y: number; broken: boolean }
+  /** Water froze over, or ice went back to water. */
+  | { type: 'ice_changed'; x: number; y: number; frozen: boolean }
   | { type: 'chest_opened'; x: number; y: number }
   /** Something done with the hands (#2708, #2721-#2729): shown, never waited for. (toX, toY) is who or what it is done to. */
   | { type: 'gesture'; actorId: string; kind: 'drink' | 'read' | 'eat' | 'pour' | 'open' | 'unlock' | 'help' | 'give'; x: number; y: number; toX?: number; toY?: number; color?: string }

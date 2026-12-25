@@ -2,6 +2,25 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased: the reactive dungeon
+
+How it all works is in docs/reactive-dungeon.md.
+
+### Added
+- Frost turns water to ice for a while: no charge runs through it, footing on it is poor, and a kicked foe slides until
+  something stops it. Fire melts it into steam.
+- A door you shut is latched. Beasts have to batter it down, hands lift it, brutes and golems walk through it.
+- Foes with any sense step out of fire and gas, wait for a way to clear, and don't run into lava. The mindless still do not care.
+- Foes who carry fire will light the oil, grass or gas you stand in, a turn after they mark it.
+- A few light-shy foes put out the lamps near you unless your torch burns Bright. Some, running, slam doors behind them.
+- Gas seeps, and five rooms where these things meet: a flooded hall, a powder store, an overgrown den, a dead sanctuary and
+  a choked cellar. At most one on a floor, with foes the floor already had.
+- The tile tooltip says what is burning, leaking or frozen there and for how many turns; a foe's card says what doors and
+  fire are to it.
+
+### Changed
+- Explosions take doors off their hinges, and a mace or greataxe breaks a barricade.
+
 ## 1.3.1 (unreleased)
 
 ### Changed

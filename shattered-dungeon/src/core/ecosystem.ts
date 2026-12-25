@@ -197,6 +197,10 @@ export function settleFloor(floor: DungeonFloor, away: number, heroes: readonly 
     }
     if (c.toxicGas > 0 && away >= 8) c.toxicGas = 0;
     if ((c.steam ?? 0) > 0) c.steam! > away ? (c.steam! -= away) : delete c.steam;
+    if (c.type === TileType.Ice && (c.ice = (c.ice ?? 0) - away) <= 0) {
+      c.type = TileType.Water;
+      delete c.ice;
+    }
     if ((c.oil ?? 0) > 0) c.oil! > away ? (c.oil! -= away) : delete c.oil;
   }
   for (const f of floor.flares ?? []) f.turns -= away;

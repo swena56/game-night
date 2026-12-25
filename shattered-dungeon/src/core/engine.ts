@@ -119,7 +119,10 @@ import { rollRushDraftItems } from './bossRush';
 import { stageLines, releaseWardSource, wardStatus } from './bossStages';
 import { bossPractice, isSideRun, lengthXpMult, ONE_EMBER, practiceBossName } from './runModes';
 import { buildTestMapFloor } from './testMap';
-import { conductShock, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
+import { describeGround } from './groundState';
+import { describeLatch, doorLine } from './doors';
+import { hazardLine } from './hazards';
+import { conductShock, ICE_SLIDE, igniteOil, interactTrapsWithMagic, OIL_TURNS, shatterImpact, spawnOilSlick, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
@@ -1746,7 +1749,7 @@ export class GameEngine {
    * Shove an enemy one tile along (dx, dy) (#2585 item 10): into a wall or another foe for a small slam, into a chasm
    * (it falls), onto a trap (it springs), or into lava (it burns). Bosses and other heavyweights don't budge.
    */
-  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string, isKick = false): void {
+  private pushEnemy(enemy: Enemy, dx: number, dy: number, by: string, isKick = false, slid = 0): void {
     if (!dx && !dy) return;
     const floor = this.getFloor();
     if (isKick) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
@@ -1811,7 +1814,10 @@ export class GameEngine {
     } else if (offLedge && dest.type !== TileType.Ledge) {
       this.addLog(`${by} knocks ${enemy.name} off the ledge! It hits the ground hard.`, 'positive');
       this.applyDamageToEnemy(enemy, slam, 'fall', false);
-    } else {
+    } else if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
+      if (slid === 0) this.addLog(`❄️ ${by} sends ${enemy.name} skidding across the ice.`, 'combat');
+      this.pushEnemy(enemy, dx, dy, by, isKick, slid + 1);
+    } else if (slid === 0) {
       this.addLog(`${by} knocks ${enemy.name} back.`, 'combat');
     }
   }
@@ -2189,7 +2195,7 @@ export class GameEngine {
           enemyState: enemy.pumpedUp > 0 ? 'CHARGING!' : enemy.aiState,
           allyTurns: enemy.isAlly ? enemy.allyTurnsLeft ?? 0 : undefined,
           enemyIntent: getEnemyIntentLabel(enemy, floor, this.state.hero),
-          enemySenses: enemy.isAlly || enemy.isBoss ? undefined : sensesLine(enemy.kind) || undefined,
+          enemySenses: enemy.isAlly || enemy.isBoss ? undefined : [sensesLine(enemy.kind), hazardLine(enemy.kind), doorLine(enemy.kind)].filter(Boolean).join(', ') || undefined,
           enemyTactical: (() => { const kind = getEnemyIntent(enemy, floor, this.state.hero).kind; return kind === 'windup' || kind === 'recover' ? kind : undefined; })(),
           enemyMove: (() => {
             const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);
@@ -2281,14 +2287,15 @@ export class GameEngine {
     }
 
     const tileInfo: Partial<Record<TileType, [string, string]>> = {
-      [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning.'],
+      [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning: a charge runs through the whole pool, and frost turns it to ice.'],
       [TileType.Lava]: ['Molten Lava', 'Ignites and sears anything without Levitation or Brimstone armor!'],
       [TileType.HighGrass]: ['Tall Grass', 'Hides whatever stands more than two tiles deep in it, grants surprise attacks, and yields Mist Beads or Seeds when trampled.'],
-      [TileType.DoorClosed]: cell.ajar
+      [TileType.Ice]: ['Ice', `Holds for ${cell.ice ?? 0} more turn${cell.ice === 1 ? '' : 's'}. Carries no charge and puts out no fire. Anyone on it dodges worse, and a kicked foe slides until something stops it. Fire melts it.`],
+      [TileType.DoorClosed]: describeLatch(cell) ? ['Latched Door', describeLatch(cell)!] : cell.ajar
         ? ['Door Ajar', 'Shots pass through the gap both ways, but you only see straight through it.']
         : ['Wooden Door', 'Stepping through lures chasing foes into a guaranteed Surprise Attack! Stand beside it to ease it ajar and shoot through the gap.'],
       [TileType.DoorLocked]: ['Locked Iron Door', 'Requires an Iron Key found elsewhere on this floor.'],
-      [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it down with a Potion of Liquid Flame or a Wand of Cinders!'],
+      [TileType.Barricade]: ['Wooden Barricade', 'Blocks a hidden vault. Burn it with a Potion of Liquid Flame or a Wand of Cinders, blast it, or break it with a mace or greataxe.'],
       [TileType.SealedDoor]: (() => {
         const ch = this.getChallengeAtSeal(x, y);
         const meta = ch ? CHALLENGE_ROOM_META[ch.kind] : null;
@@ -2327,6 +2334,8 @@ export class GameEngine {
       [TileType.Basin]: ['Sunken Basin', 'A foe shoved into it is stuck for a couple of turns.'],
     };
 
+    const now = cell.visible ? describeGround(cell) : null;
+    if (now) return now;
     const info = tileInfo[cell.type];
     if (!info) return null;
     return { title: info[0], detail: info[1] };
