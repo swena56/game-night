@@ -19,7 +19,8 @@ describe('Procedural Sewer Dungeon Generation', () => {
     );
   });
 
-  it('validates 1,000 generated floors across all 25 depths & 5 regions with zero unreachable exits or keys', async () => {
+  // 1,000 floors, 200 a region: one test for them all ran into its time limit on a busy machine
+  it.each([0, 1, 2, 3, 4])('validates 1,000 generated floors with zero unreachable exits or keys (region %i of 0-4)', async (region) => {
     const bossByDepth: Record<number, string> = {
       5: 'mire_sovereign',
       10: 'razor_phantom',
@@ -27,10 +28,13 @@ describe('Procedural Sewer Dungeon Generation', () => {
       20: 'sovereign_auric',
       25: 'vaelor',
     };
+    let checked = 0;
     for (let i = 0; i < 1000; i++) {
       // let the worker report in: vitest gives up on one that is silent for a minute
       if (i % 50 === 0) await new Promise((r) => setImmediate(r));
       const depth = (i % 25) + 1;
+      if (Math.floor((depth - 1) / 5) !== region) continue;
+      checked++;
       let seq = 1;
       const floor = generateSewerFloor(depth, hashSeed(`SEED-25-${i}`), 'normal', () => `e_${seq++}`);
       const res = validateFloor(floor);
@@ -46,7 +50,8 @@ describe('Procedural Sewer Dungeon Generation', () => {
         }
       }
     }
-  }, 120000); // 45 was too short for a busy machine: 51 s measured beside other work
+    expect(checked).toBe(200);
+  }, 120000);
 
   it('generates puzzle rooms (barricade, chasm, library, statue) with guaranteed reachable solutions', () => {
     let sawBarricade = false;
