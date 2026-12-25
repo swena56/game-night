@@ -76,7 +76,7 @@ export interface GambleOutcome {
 }
 
 const GEAR_POOL = Object.values(ITEM_TEMPLATES)
-  .filter((t) => (t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand') && !t.alwaysIdentified && t.templateId !== 'mages_staff')
+  .filter((t) => (t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand') && !t.alwaysIdentified && !t.exotic && t.templateId !== 'mages_staff')
   .map((t) => t.templateId);
 
 /**

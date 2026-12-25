@@ -7,3 +7,4 @@ import './ecology';
 import './legendaryChecks';
 import './chamberChecks';
 import './discoveryChecks';
+import './expansionChecks';

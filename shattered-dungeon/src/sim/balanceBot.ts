@@ -113,14 +113,14 @@ export interface BotOptions {
 
 const ATTACK_WANDS = new Set([
   'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave',
-  'wand_corruption', 'wand_regrowth', 'mages_staff',
+  'wand_corruption', 'wand_regrowth', 'wand_tides', 'wand_briars', 'wand_dawn', 'wand_hush', 'mages_staff',
   // the Thornstalker's bow (endless arrows) and the Lampbearer's psalter bolt are their classes' ranged attacks: a
   // harness that never fires them measures those classes without their main weapon
   'spirit_bow', 'holy_tome',
 ]);
-const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf']);
+const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf', 'seed_gritwort', 'seed_hushbell']);
 
-const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding'];
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood'];
 const THROW_POTIONS = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -553,6 +553,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (dist <= 1 && hero.hp < hero.maxHp * 0.7) {
         const root = hero.inventory.find((i) => i.templateId === 'seed_earthroot');
         if (root && use(root)) continue;
+        // the charged pieces of Echoes of the Depths: a shield for oil, or footing taken from whoever is beside it
+        const charged = !hero.artifactBreath && hero.inventory.find((i) => (i.templateId === 'artifact_votive' && torchFuel(hero) > TORCH_LOW * 2 || i.templateId === 'artifact_tidestone') && (i.charges ?? 0) > 0);
+        if (charged && use(charged)) continue;
+      }
+      if (hero.statuses.some((st) => st.kind === 'poison' || st.kind === 'burning' || st.kind === 'corrosion')) {
+        const rinse = hero.inventory.find((i) => i.templateId === 'potion_undertow');
+        if (rinse && use(rinse)) continue;
       }
     }
     // 3. fight
@@ -613,6 +620,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const ring = hero.inventory.find((i) => i.category === 'ring' && !(i.cursed && i.cursedKnown));
       if (ring && use(ring)) continue;
     }
+    // light and calm when the mind frays, and a page for a wand that has run dry
+    if (sanityOf(hero) < 60) {
+      const calm = hero.inventory.find((i) => i.templateId === 'potion_lanternwine' || i.templateId === 'seed_hushbell');
+      if (calm && use(calm)) continue;
+    }
+    const page = hero.inventory.find((i) => i.templateId === 'scroll_rekindling');
+    if (page && hero.inventory.some((i) => i.category === 'wand' && i.charges === 0) && use(page)) continue;
     const sun = hero.inventory.find((i) => i.templateId === 'seed_sungrass');
     if (sun && hero.hp < hero.maxHp * 0.6 && use(sun)) continue;
     // a key for this floor and a locked door we've seen: go and open it
@@ -889,6 +903,12 @@ function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'b
       bump(used, 'service:temper');
       const offer = hero.edgeOffer;
       if (offer) eng.chooseEdge(offer.itemId, botEdgePick(offer.options) ?? offer.options[0]);
+      continue;
+    }
+    // coin to spare: a plain worn piece poured into a regional pattern
+    const recast = hero.gold > RESERVE * 3 && offers.find((o) => o.id === 'recast')?.targets.filter((t) => t.worn && !t.refusal && t.price <= hero.gold - RESERVE * 2).sort((a, b) => a.price - b.price)[0];
+    if (recast && eng.useShopService({ service: 'recast', itemId: recast.item.id, price: recast.price })) {
+      bump(used, 'service:recast');
       continue;
     }
     if (buy((t) => t === 'potion_shielding' || t === 'artifact_chalice' || t === 'artifact_hourglass', RESERVE * 2)) continue;

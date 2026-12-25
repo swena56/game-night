@@ -6,6 +6,7 @@
  * Pure, and only for telling the player: no rule asks it anything. What is hidden (an unidentified piece) stays hidden.
  */
 import { AFFIX_BY_ID, pactOf, type AffixDef, type GearCond, type StatMod } from './affixData';
+import { INNATES } from './expansionItems';
 import { weaponFamily } from './loot';
 import type { Hero, Item, StatusKind } from './types';
 
@@ -50,6 +51,7 @@ function needsOf(c: GearCond | undefined): Token[] {
   if (c.charged) out.push('charge');
   if (c.fervor) out.push('roused');
   if (c.nearFire) out.push('burning');
+  if (c.shielded) out.push('shield');
   if (c.cursesWorn) out.push('curse');
   if (c.surprise) out.push('unaware');
   if (c.foeWetOrChilled) out.push('chill');
@@ -115,6 +117,8 @@ interface Part { name: string; makes: ReadonlySet<Token>; def?: AffixDef }
 /** Everything on one item that makes or needs something: properties, enchantment, rune, the make itself. */
 function partsOf(item: Item): Part[] {
   const out: Part[] = [];
+  const own = INNATES.get(item.templateId);
+  if (own) out.push({ name: own.name, makes: readProperty(own).makes, def: own });
   for (const id of item.affixes ?? []) {
     const d = AFFIX_BY_ID.get(id);
     if (d) out.push({ name: d.name, makes: readProperty(d).makes, def: d });
@@ -203,7 +207,7 @@ const SAME = { light: 'good light', dark: 'darkness', frayed: 'a frayed mind', c
 
 /** Worn gear that this item would work with (never what is only carried): the short mark in lists. */
 export function worksWithWorn(hero: Pick<Hero, 'equipment' | 'inventory'>, item: Item, known: (i: Item) => boolean = () => true): Item[] {
-  if (!item.affixes?.length && !item.enchant && !item.glyph && !item.socketedRune) return [];
+  if (!INNATES.has(item.templateId) && !item.affixes?.length && !item.enchant && !item.glyph && !item.socketedRune) return [];
   const worn = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
   if (worn.includes(item)) return [];
   const l = gearLinks({ equipment: hero.equipment, inventory: [] }, item, known).links;
@@ -218,7 +222,7 @@ export interface PlayChange {
 /** What putting this on changes about how the hero fights: properties and magic gained and given up, not numbers. */
 export function playChange(item: Item, worn: Item | null, magicText: (id: string) => string): PlayChange {
   const list = (i: Item | null) => [
-    ...(i?.affixes ?? []).map((a) => AFFIX_BY_ID.get(a)).filter((d): d is AffixDef => Boolean(d) && d!.tier !== 'minor').map((d) => ({ name: d.name, text: d.text, price: d.drawback })),
+    ...[i ? INNATES.get(i.templateId) : undefined, ...(i?.affixes ?? []).map((a) => AFFIX_BY_ID.get(a))].filter((d): d is AffixDef => Boolean(d) && d!.tier !== 'minor').map((d) => ({ name: d.name, text: d.text, price: d.drawback })),
     ...[i?.enchant, i?.glyph].filter((m): m is NonNullable<typeof m> => Boolean(m)).map((m) => ({ name: cap(m), text: magicText(m) })),
   ];
   const a = list(item);

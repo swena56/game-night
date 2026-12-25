@@ -1,3 +1,4 @@
+import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import React, { useMemo } from 'react';
 import type { Item } from '../core/types';
 import { getItemThumbnailUrl } from '../render/itemThumbnails';
@@ -526,7 +527,7 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
   if (item.templateId === 'vigil_candle') return { label: 'Set it down, lit', icon: '', iconName: 'spark', kind: 'use' };
   if (item.templateId === 'wick_cordial') return { label: 'Drink the cordial', icon: '', iconName: 'potion', kind: 'use' };
   if (item.templateId === 'glassroot_lamp') return { label: 'Set down the lamp', icon: '', iconName: 'spark', kind: 'use' };
-  if (item.templateId === 'artifact_hourglass' || item.templateId === 'artifact_horn' || item.templateId === 'artifact_bell') {
+  if (ACTIVATED_ARTIFACTS.has(item.templateId)) {
     return { label: `Activate (${item.charges ?? 0}/${item.maxCharges ?? 0})`, icon: '', iconName: 'spark', kind: 'use' };
   }
   if (item.category === 'potion') return { label: 'Drink Potion', icon: '', iconName: 'potion', kind: 'use' };

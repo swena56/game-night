@@ -13,6 +13,7 @@ import { relicBurnMult, relicFuelFloor, relicNoticeBonus } from './relics';
 import { artifactBurnMult, artifactNoticeBonus, emberBoxRelight } from './legendaries';
 import { gearStat } from './gearMods';
 import { burnMultFor, has } from './talentPaths';
+import { HUNTERS_NOTICE } from './oils';
 import { knob } from './tuning';
 import type { Hero } from './types';
 
@@ -97,8 +98,11 @@ export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'
   const st = inFirelight ? 'bright' : own;
   // round 2: a Glass Lantern's bright flame shows from further off
   const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own) + ((h as Hero).equipment ? gearStat(h as Hero, 'notice') : 0) + ((h as Hero).trial?.notice ?? 0);
-  if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern;
-  return STANCE_NOTICE[st] + lantern;
+  // Hunter's Tallow shades the flame in your hand; firelight on the wall shows you all the same
+  const shaded = !inFirelight && own !== 'doused' && ((h as Hero).oilTurns?.hunters ?? 0) > 0 ? HUNTERS_NOTICE : 0;
+  if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern + shaded;
+  const n = STANCE_NOTICE[st] + lantern;
+  return shaded ? Math.max(1, n + shaded) : n;
 }
 
 /** Write fuel back, clamped. */

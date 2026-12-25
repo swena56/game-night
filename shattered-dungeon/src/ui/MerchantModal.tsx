@@ -14,7 +14,7 @@ import { hasRarity, imbueResult, itemRarity, RARITY_DEFS, rarityRank, retuneRefu
 import { buyRefusal } from '../core/merchant';
 import { DUST_REROLL_COST, SCRAP_REINFORCE_CAP, SCRAP_REINFORCE_COST } from '../core/crafting';
 import { BOX_SELLERS, GAMBLE_TIERS, gambleRefusal, type GambleTier } from '../core/gambling';
-import { carriesChoice, holdDeposit, PLAIN_SERVICES, SCOUT_KINDS, SERVICE_META, serviceChoices, type ServiceTarget } from '../core/merchantServices';
+import { carriesChoice, holdDeposit, PLAIN_SERVICES, recastPattern, SCOUT_KINDS, SERVICE_META, serviceChoices, type ServiceTarget } from '../core/merchantServices';
 import { merchantOf } from '../core/merchantStock';
 import type { GearTheme } from '../core/affixData';
 import { worksWithWorn } from '../core/gearLinks';
@@ -35,7 +35,7 @@ const KEEPER_ICON: Record<MerchantKind, UiIconName> = {
 };
 const SERVICE_ICON: Record<ServiceId, UiIconName> = {
   imbue: 'salvage', temper: 'salvage', enchant: 'spark', rework: 'settings', identify: 'search', uncurse: 'skull', refuel: 'oil', mend: 'heart', steady: 'mind',
-  alms: 'gold', edge: 'sword', attune: 'bolt', transmute: 'trade', charge: 'bolt', survey: 'map', whisper: 'eye', barter: 'trade', unname: 'skull', hold: 'save',
+  alms: 'gold', edge: 'sword', attune: 'bolt', transmute: 'trade', extract: 'spark', recast: 'salvage', charge: 'bolt', survey: 'map', whisper: 'eye', barter: 'trade', unname: 'skull', hold: 'save',
   scout: 'explore', bargain: 'journal', restock: 'bag',
 };
 
@@ -333,6 +333,11 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
     if (id === 'imbue') {
       const d = enchant ? imbueResult(it, enchant as GearTheme) : undefined;
       return d ? `gains ${d.name}: ${d.text}${d.drawback ? ` Price: ${d.drawback}` : ''}` : '';
+    }
+    if (id === 'extract') return `${it.socketedRune} rune`;
+    if (id === 'recast') {
+      const to = recastPattern(it, floor);
+      return to?.innate ? `becomes ${to.name}. ${to.innate.name}: ${to.innate.text}` : '';
     }
     if (id === 'attune') return it.socketedRune ? `replaces the ${it.socketedRune} rune` : 'no rune yet';
     if (id === 'transmute' || id === 'barter') {

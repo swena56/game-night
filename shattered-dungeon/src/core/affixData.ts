@@ -11,12 +11,13 @@
  *   mythic     Awakening
  *   pact       found only on cursed gear: real power at a real price. The curse is what binds the item to you; lifting
  *              it sets you free to take the item off, and leaves the pact, power and price both
+ *   innate     what a pattern does whatever its rarity (expansionItems.ts): never rolled, reworked or saved on the item
  *
  * `classic` marks the properties competitive matches use, with the numbers they have always had there.
  */
 import type { Item, StatusKind } from './types';
 
-export type AffixTier = 'minor' | 'notable' | 'charm' | 'signature' | 'mythic' | 'pact';
+export type AffixTier = 'minor' | 'notable' | 'charm' | 'signature' | 'mythic' | 'pact' | 'innate';
 
 /** A way of playing. Shown on items, and what loot leans on (a little) when a hero is already heading somewhere. */
 export type GearTheme =
@@ -54,6 +55,13 @@ export interface GearCond {
   nearFire?: true;
   /** At least this many worn pieces are cursed or carry a pact. */
   cursesWorn?: number;
+  heroInWater?: true;
+  /** The hero has any shielding up. */
+  shielded?: true;
+  /** A solid tile right beside the hero (not corner to corner). */
+  byWall?: true;
+  /** Two or more foes beside the hero. */
+  crowded?: true;
   // about the foe or the blow: these can't be judged by standing still
   foeHpBelow?: number;
   foeBig?: true;
@@ -68,6 +76,10 @@ export interface GearCond {
   upClose?: true;
   /** An elite, or a creature that shuns light. */
   foeAccursed?: true;
+  /** The foe is winding up a marked move or a charge. */
+  foeWindup?: true;
+  /** No other foe within 2 tiles of it. */
+  foeAlone?: true;
 }
 
 /** Multiplied together. */
@@ -79,6 +91,8 @@ export type GearStat = MultStat | AddStat;
 export interface StatMod {
   stat: GearStat;
   n: number;
+  /** Added to `n` for each level of the item (innate properties only). */
+  perLevel?: number;
   when?: GearCond;
 }
 
@@ -295,7 +309,7 @@ export const AFFIX_DEFS: readonly AffixDef[] = [
   { id: 'charm_quiet', name: 'Cold Comfort', slot: 'ring', tier: 'charm', theme: 'dark', icon: '🌙', text: '15% of hits on foes you catch unaware are critical, and a critical on one gives back 4 sanity (5 times a floor).',
     stats: [{ stat: 'crit', n: 0.15, when: { surprise: true } }],
     triggers: [{ on: 'crit', when: { surprise: true }, perFloor: 5, do: [{ kind: 'sanity', n: 4 }] }] },
-  { id: 'charm_rime', name: 'Hoarfrost', slot: 'ring', tier: 'charm', theme: 'frost', icon: '❄️', text: '12% of hits on chilled or pinned foes are critical.',
+  { id: 'charm_rime', name: 'Frostbite', slot: 'ring', tier: 'charm', theme: 'frost', icon: '❄️', text: '12% of hits on chilled or pinned foes are critical.',
     stats: [{ stat: 'crit', n: 0.12, when: { foeStatus: ['slow', 'rooted'] } }] },
   { id: 'charm_adder', name: 'Adder', slot: 'ring', tier: 'charm', theme: 'venom', icon: '🐍', text: '12% of hits on poisoned or corroded foes are critical.',
     stats: [{ stat: 'crit', n: 0.12, when: { foeStatus: ['poison', 'corrosion'] } }] },

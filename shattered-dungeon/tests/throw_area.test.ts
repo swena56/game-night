@@ -27,7 +27,7 @@ describe('the area an aim shows', () => {
       for (let y = 7; y <= 17; y++) for (let x = 7; x <= 17; x++) {
         // the flight path stays clear up to the landing tile
         if (y === 12 && x < 11) continue;
-        const e = createEnemyFromTemplate('rat', `e${x}_${y}`, x, y, 'normal');
+        const e = createEnemyFromTemplate(tid === 'grave_salt_pouch' ? 'skeleton' : 'rat', `e${x}_${y}`, x, y, 'normal');
         e.hp = e.maxHp = 9999;
         floor.enemies.push(e);
       }

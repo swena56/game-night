@@ -5,6 +5,7 @@ import type { EventBus } from '../events';
 import { bresenhamLine, chebyshev, getTile, isPassable } from '../fov';
 import { CHALK_TURNS, LAMP_TURNS, SALT_CHARGES, SALT_OIL, WARD_TURNS } from '../regionalItems';
 import { placeFlare } from './delve';
+import { burstExoticSeed, eatExoticSeed, useExoticArtifact } from './expansion';
 import { restoreSanity, SANITY, sanityOf } from '../sanity';
 import { applyStatus, hasStatus, removeStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
@@ -90,7 +91,7 @@ export function useChargedArtifact(floor: DungeonFloor, hero: Hero, item: Item, 
     log(`🔥 The salt eats ${burnt} wand charge${burnt === 1 ? '' : 's'} and spits light: +${burnt * SALT_OIL} oil.`, 'positive');
     return 'used';
   }
-  if (tpl !== 'artifact_hourglass' && tpl !== 'artifact_bell' && tpl !== 'artifact_horn') return 'none';
+  if (tpl !== 'artifact_hourglass' && tpl !== 'artifact_bell' && tpl !== 'artifact_horn') return useExoticArtifact(floor, hero, item, events, log);
   if ((item.charges ?? 0) <= 0) {
     log(
       tpl === 'artifact_hourglass'
@@ -123,6 +124,7 @@ export function useChargedArtifact(floor: DungeonFloor, hero: Hero, item: Item, 
 
 /** Eat a seed: its effect on the eater. */
 export function eatSeed(floor: DungeonFloor, hero: Hero, templateId: string, events: EventBus, log: Log, frostTargets?: readonly Hero[]): void {
+  if (eatExoticSeed(hero, templateId, log)) return;
   switch (templateId) {
     case 'seed_sungrass':
       applyStatus(hero.statuses, 'healing', 10, 2, 'sungrass');
@@ -196,7 +198,7 @@ export function burstSeed(floor: DungeonFloor, hero: Hero, templateId: string, x
       log(`Windthistle burrs tangle${near.length ? ` ${names(near)}` : ' the floor'}!`, 'combat');
       return near;
   }
-  return null;
+  return burstExoticSeed(floor, templateId, x, y, events, log);
 }
 
 /** Second Wind talent: once per floor, a heal on dropping below a quarter. */

@@ -47,7 +47,7 @@ themes add up to.
 | Way | Made of | Weak where |
 |---|---|---|
 | Fire | Pyrebound, Candlewake, Hearthbound, Wyrmheart, blazing | water, foes that don't burn, open ground without flame |
-| Frost | Rimebound, Winterbite, Coldhearted, Hoarfrost, chilling | low damage; guardians can't be pinned |
+| Frost | Rimebound, Winterbite, Coldhearted, Frostbite, chilling | low damage; guardians can't be pinned |
 | Storm | Stormtouched, Stormcaller, Lightning Rod, Coil, a wand | dry rooms, an empty wand |
 | Venom | Festering, Plaguewright, Toadskin, Adder, venomous | slow; short fights |
 | Darkness | Gloamforged, Duskfang, Umbral, Nightmantle, Cold Comfort | sanity, The Hollow, light sources |

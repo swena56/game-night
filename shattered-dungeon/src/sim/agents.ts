@@ -101,9 +101,9 @@ const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona
   optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
 };
 
-const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding'];
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood'];
 const GRENADES = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
-const ATTACK_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot']);
+const ATTACK_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_gritwort', 'seed_hushbell']);
 const NOT_AIMED = new Set(['wand_warding', 'wand_regrowth']);
 const FOCI = new Set(['mages_staff', 'spirit_bow', 'holy_tome']);
 
