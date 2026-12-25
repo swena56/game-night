@@ -10,6 +10,7 @@ import { applyRarity } from '../src/core/itemRarity';
 import { runDiscoveries } from '../src/core/codexDiscoveries';
 import { merchantPlan, openShop } from '../src/core/merchantStock';
 import { SeededRNG } from '../src/core/rng';
+import { layTradeoff } from '../src/core/variety';
 import type { DungeonFloor, Item } from '../src/core/types';
 
 const floorAt = (depth: number, seed: number, opts = {}): DungeonFloor => {
@@ -161,6 +162,25 @@ describe('gold well spent', () => {
     expect(JSON.stringify([now.level, now.tier, now.rarity, now.affixes, now.socketedRune, now.enchant])).toBe(kept);
     expect(pay('recast', 'w')).toBe(false);
     expect(e.state.hero.inventory).toContain(now);
+  });
+  it('a recast piece keeps its trade, in its numbers and its name, and a reload changes neither', () => {
+    for (const [tpl, kind, word] of [['mail_armor', 'heavy', 'Reinforced'], ['sword', 'quick', 'Quick']] as const) {
+      const make = (id: string, trade: boolean) => {
+        const { e, h, pay } = shop('armorer', 8);
+        const w = createItemFromTemplate(tpl, id, { identified: true });
+        if (trade) layTradeoff(w, kind);
+        h.inventory.push(w);
+        expect(pay('recast', id), tpl).toBe(true);
+        return { e, now: h.inventory.find((i) => i.id === id)! };
+      };
+      const plain = make('w', false).now, { e, now } = make('w', true);
+      expect(now.name).toBe(`${word} ${plain.name}`);
+      if (kind === 'heavy') expect([now.maxDr, now.strReq]).toEqual([plain.maxDr! + 3, plain.strReq! + 2]);
+      else expect(now.delayMod).toBeLessThan(plain.delayMod!);
+      const before = JSON.stringify(now);
+      GameEngine.refreshSavedNames(e.state);
+      expect(JSON.stringify(now)).toBe(before);
+    }
   });
   it('recasting costs more than it adds to the sale', () => {
     for (const tpl of ['sword', 'mail_armor', 'battle_axe', 'spear'].filter((t) => ITEM_TEMPLATES[t])) for (const depth of [3, 8, 13, 18, 23]) {

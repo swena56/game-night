@@ -535,9 +535,15 @@ export const TRADEOFF_PREFIX: Record<NonNullable<Item['tradeoff']>, string> = {
  * item, renamed so the trade shows in its name, with the trade spelled out in the description.
  */
 export function applyTradeoff(item: Item, vrng: SeededRNG): Item {
+  if (item.category === 'weapon') return layTradeoff(item, vrng.pick(['brutal', 'balanced', 'quick'] as const));
+  if (item.category === 'armor') return layTradeoff(item, vrng.pick(['heavy', 'light'] as const));
+  return item;
+}
+
+/** Lay one given trade over a plain piece: its numbers, name and description. */
+export function layTradeoff(item: Item, kind: NonNullable<Item['tradeoff']>): Item {
+  item.tradeoff = kind;
   if (item.category === 'weapon') {
-    const kind = vrng.pick(['brutal', 'balanced', 'quick'] as const);
-    item.tradeoff = kind;
     if (kind === 'brutal') {
       item.maxDmg = (item.maxDmg ?? 4) + 3;
       item.minDmg = (item.minDmg ?? 1) + 1;
@@ -556,8 +562,6 @@ export function applyTradeoff(item: Item, vrng: SeededRNG): Item {
       item.description = `${item.description} Quick: strikes fast, but each blow is weaker.`;
     }
   } else if (item.category === 'armor') {
-    const kind = vrng.pick(['heavy', 'light'] as const);
-    item.tradeoff = kind;
     if (kind === 'heavy') {
       item.maxDr = (item.maxDr ?? 2) + 3;
       item.strReq = (item.strReq ?? 10) + 2;

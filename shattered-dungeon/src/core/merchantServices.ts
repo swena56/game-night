@@ -3,6 +3,7 @@
  * wares. Shared by the solo and co-op engines. Every service quotes a price first and is refused if the quote no longer
  * holds, so a double tap can never pay twice for something the player did not see the price of.
  */
+import { layTradeoff } from './variety';
 import type { ConsumeCtx } from './actions/consumables';
 import { empowerItem } from './actions/consumables';
 import { createItemFromTemplate, ITEM_TEMPLATES } from './content';
@@ -217,6 +218,7 @@ function recastInto(item: Item, d: ExpansionItem): void {
   const worth = plain.value / Math.max(1, ITEM_TEMPLATES[item.templateId]?.value ?? plain.value);
   const { templateId, name, color, description, tier, strReq, minDmg, maxDmg, accuracyMod, delayMod, minDr, maxDr } = plain;
   Object.assign(item, { templateId, name, color, description, tier, strReq, minDmg, maxDmg, accuracyMod, delayMod, minDr, maxDr, value: Math.round(item.value * worth), recast: true });
+  if (item.tradeoff) layTradeoff(item, item.tradeoff); // a Reinforced coat stays one: its numbers and its name
   for (const a of item.affixes ?? []) AFFIX_BY_ID.get(a)?.apply?.(item);
   if (item.edges?.includes('vicious')) item.maxDmg = (item.maxDmg ?? 4) + 1;
 }
