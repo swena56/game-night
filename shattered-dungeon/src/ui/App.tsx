@@ -7,6 +7,7 @@ import { runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows,foldRepeats,offerRows,plainLine,turnRecap } from './logView';
 import { hungerStage } from '../core/hunger';
 import { throwArea } from '../core/throwArea';
+import { matesCaught } from './mates';
 import { PerfPanel,SoakChip,type SoakRun,type SoakView } from './PerfPanel';
 import { RunSummary } from './RunSummary';
 import { ViewDownOverlay } from './ViewDownOverlay';
@@ -545,6 +546,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const ctxTipRef = useRef(ctxTip);
   ctxTipRef.current = ctxTip;
   const targetModeRef = useRef(targetMode);
+  /** The shot whose warning about teammates was just shown; the same tap again goes ahead. */
+  const mateWarnRef = useRef<string | null>(null);
   /** Where keyboard/gamepad aiming points; null until the first direction press. */
   const reticleRef = useRef<{ x: number; y: number } | null>(null);
   const aimStepRef = useRef<(dx: number, dy: number) => boolean>(() => false);
@@ -554,6 +557,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
+    mateWarnRef.current = null; // a new aim warns afresh
     if (!targetMode) r.setTargeting(null);
     else if (targetMode.kind === 'kick') r.setTargeting({ kind: 'adjacent' });
     else if (targetMode.kind === 'duelist') r.setTargeting({ kind: 'enemy', range: engineRef.current?.getWeaponArtInfo().range ?? 1 });
@@ -2225,6 +2229,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           flashToast(why);
           return;
         }
+        // fire, gas and kegs burn the party too: the first tap says whom, the second does it
+        const aimed = 'itemId' in targetMode ? [...hero.inventory, hero.equipment.weapon].find((i) => i?.id === targetMode.itemId) ?? undefined : undefined;
+        const mates = cs.match ? [] : cs.heroOrder.filter((id) => id !== coopClientRef.current!.playerId).map((id) => cs.heroes[id]).filter((h) => h && !h.dead && !h.downed);
+        const caught = matesCaught(eng.getFloor(), mates, hero, { x: tx, y: ty }, { kind: targetMode.kind, item: aimed, known: aimed ? eng.isItemIdentified(aimed) : false });
+        const aimKey = `${targetMode.kind}:${aimed?.id ?? ''}:${tx},${ty}:${caught.join()}`;
+        if (caught.length && mateWarnRef.current !== aimKey) {
+          mateWarnRef.current = aimKey;
+          flashToast(`${caught.join(' and ')} would be caught in that. Tap again to do it anyway.`);
+          return;
+        }
+        mateWarnRef.current = null;
         if (targetMode.kind === 'throw') dispatchCoopOrLocal({ type: 'throw_item', itemId: targetMode.itemId, tx, ty }, () => {});
         else if (targetMode.kind === 'zap') dispatchCoopOrLocal({ type: 'zap_item', itemId: targetMode.itemId, tx, ty }, () => {});
         else if (targetMode.kind === 'duelist') dispatchCoopOrLocal({ type: 'weapon_art', tx, ty }, () => {});
@@ -3075,7 +3090,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   ) => {
     const old = engineRef.current?.state.config;
     // left out: the same kind of run again, so losing to a practice boss puts you back in front of it
-    const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario, mysteryConsumables: old?.mysteryConsumables, origin: old?.origin };
+    const trial = newTrial ?? { practice: old?.practice, scenario: old?.scenario, mysteryConsumables: old?.mysteryConsumables, origin: old?.origin, aids: old?.aids };
     const side = isSideRun(trial);
     stopAutoWalk();
     if (engineRef.current && !coopStateRef.current && !testMap && !keptAsideRef.current) settleAbandoned(engineRef.current.state); // what it learnt is kept
@@ -4982,6 +4997,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             syncAndSave();
             forceRefresh();
           }}
+          onSalvageGround={(groundItemId) => {
+            void dispatchCoopOrLocal({ type: 'salvage_ground', groundItemId }, () => {
+              eng.salvageGroundItem(groundItemId);
+            });
+            syncAndSave();
+            forceRefresh();
+          }}
           onTakeGround={(groundItemId) => {
             void dispatchCoopOrLocal({ type: 'pickup_ground', groundItemId }, () => {
               eng.pickupGroundItem(groundItemId);
@@ -5026,6 +5048,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           ascensionLevel={state?.config.ascensionLevel ?? 0}
           maxDepth={state?.config.maxDepth ?? maxDepth}
           origin={state?.config.origin}
+          aids={state?.config.aids}
           cloak={{ id: prefs.heroTint, onPick: (id) => setPrefs((p) => { const next = { ...p, heroTint: id }; savePrefs(next); return next; }) }}
           achievements={achievements}
           onStartDaily={!coopState ? (cls) => confirmAbandon(() => handleRestart(cls, [], getDailySeed(), 'normal', 0, 25, false, false, {})) : undefined}

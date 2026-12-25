@@ -182,7 +182,7 @@ export const REGIONAL_ROOMS: readonly RegionalRoomDef[] = [
       { p: 1, name: 'Jointed fossil', text: 'Plates that overlap like armour, a jaw like a purse. Someone has pencilled beside it: "The Court would pay for one that walks."' },
       { p: 2, name: 'Winged fossil', text: 'Thin arms, no eyes, and a throat made for one long note. It died facing downward.' },
     ],
-    prize: { pool: ['scroll_enchantment', 'stone_enchantment'], line: 'Three shapes, and you will know them when they move. A collector left a case behind.' } },
+    prize: { pool: ['scroll_enchantment'], line: 'Three shapes, and you will know them when they move. A collector left a case behind.' } },
   { id: 'the_last_lift', entry: 'room_last_lift', regions: ['caves'],
     props: [{ k: 'lift', at: 'center' }, { k: 'pack', at: near(0, 2) }, { k: 'page', at: near(0, 2) }, { k: 'pack', at: near(0, 2) }],
     line: 'An ore lift hangs crooked on one cable. Packs stand in a row, waiting for people who left without them.',

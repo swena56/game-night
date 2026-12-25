@@ -1,4 +1,5 @@
 import { DIFFICULTY_TEXT } from '../core/difficulty';
+import { AIDS, type AidId } from '../core/aids';
 import type { StationOffer } from '../core/section4Features';
 import { DUST_REROLL_COST,salvageMaterialYield,SCRAP_REINFORCE_COST } from '../core/crafting';
 import { unitSalePrice } from '../core/inventoryRules';
@@ -65,7 +66,7 @@ import {
 helpRows,
 type KeyBindings,
 } from './keymap';
-import { canTake,CLASS_PATHS,KEYSTONES,maxRankOf } from '../core/talentPaths';
+import { canTake, finishedPath,CLASS_PATHS,KEYSTONES,maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel,getPrimaryActionMeta,ItemIcon } from './ItemIcon';
 import { freeSlots,keyFloorLabel,leastUseful,pouchSection,salvageRefusal,salvageValue,sellRefusal,slotsUsed,type ItemMark } from '../core/inventoryRules';
 import { groupKey,usefulnessScore,VERDICT_META,type ItemEvaluation,type Verdict } from '../core/itemEval';
@@ -1469,7 +1470,7 @@ export const HeroStatsModal: React.FC<{
 
         <h4>Talent paths <small>{h.talentPoints > 0 ? `${h.talentPoints} point${h.talentPoints === 1 ? '' : 's'} to spend` : 'A point comes with each level'}</small></h4>
         <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
-          Each path opens tier by tier: one rank in a tier unlocks the next. Keystones come at levels 6 and 12: pick one of two.
+          Each path opens tier by tier: one rank in a tier unlocks the next. You can finish only one path: its last tier closes the last tier of the others. Keystones come at levels 6 and 12: pick one of two.
         </p>
         {(() => {
           const learn = (tid: string) => {
@@ -1505,6 +1506,7 @@ export const HeroStatsModal: React.FC<{
             );
           };
           const paths = CLASS_PATHS[h.heroClass] ?? [];
+          const done = finishedPath(h);
           return (
             <div className="tw-paths">
               {paths.map((p) => {
@@ -1516,7 +1518,7 @@ export const HeroStatsModal: React.FC<{
                     </div>
                     {row(p.tiers[0], t1?.name ?? p.tiers[0], t1?.desc ?? '', 'I', '')}
                     {row(p.tiers[1].id, p.tiers[1].name, p.tiers[1].desc, 'II', `Needs a rank of ${t1?.name ?? 'tier I'}`)}
-                    {row(p.tiers[2].id, p.tiers[2].name, p.tiers[2].desc, 'III', `Needs ${p.tiers[1].name}`)}
+                    {row(p.tiers[2].id, p.tiers[2].name, p.tiers[2].desc, 'III', done && done.id !== p.id ? `Closed: you finished ${done.name}` : `Needs ${p.tiers[1].name}`)}
                   </div>
                 );
               })}
@@ -1729,6 +1731,8 @@ export interface RunTrial {
   scenario?: 'one_ember';
   /** Another way to set out (core/origins.ts). */
   origin?: OriginId;
+  /** Aids for a gentler run (core/aids.ts). */
+  aids?: AidId[];
 }
 
 export const HeroSelectModal: React.FC<{
@@ -1739,6 +1743,7 @@ export const HeroSelectModal: React.FC<{
   maxDepth?: number;
   achievements?: string[];
   origin?: OriginId;
+  aids?: AidId[];
   /** The hero's cloak: looks only, changed at once. */
   cloak?: { id: string; onPick: (id: string) => void };
   onSelect: (
@@ -1766,6 +1771,7 @@ export const HeroSelectModal: React.FC<{
   maxDepth = 25,
   achievements = [],
   origin,
+  aids = [],
   cloak,
   onSelect,
   onStartDaily,
@@ -1783,6 +1789,7 @@ export const HeroSelectModal: React.FC<{
   const [heroicOn, setHeroicOn] = useState(false);
   const [rushOn, setRushOn] = useState(false);
   const [mysteryOn, setMysteryOn] = useState(false);
+  const [aidsOn, setAidsOn] = useState<AidId[]>(aids);
   const [trial, setTrial] = useState<RunTrial>({});
   const trialOn = trial.practice !== undefined || Boolean(trial.scenario);
   const deepestReached = loadExpeditionJournal().deepestReached;
@@ -1814,7 +1821,7 @@ export const HeroSelectModal: React.FC<{
   const heroicNow = heroicOn && pickedWon;
   const start = () => {
     if (trialOn) onSelect(trial.scenario ? ONE_EMBER.heroClass : picked, [], selectedDiff, 0, 25, false, false, normalizeSeed(seedText) || undefined, trial);
-    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, { ...(mysteryOn ? { mysteryConsumables: true } : {}), origin: originNow });
+    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, { ...(mysteryOn ? { mysteryConsumables: true } : {}), origin: originNow, ...(aidsOn.length ? { aids: aidsOn } : {}) });
     onClose();
   };
   const summary = trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
@@ -1823,6 +1830,7 @@ export const HeroSelectModal: React.FC<{
     heroicNow ? 'Heroic' : '',
     originNow ? ORIGIN_BY_ID.get(originNow)!.name : '',
     mysteryOn ? 'Unlabelled' : '',
+    ...AIDS.filter((a) => aidsOn.includes(a.id)).map((a) => a.name),
     bonusPct > 0 ? `+${bonusPct}% score` : '',
     normalizeSeed(seedText) ? `seed ${normalizeSeed(seedText)}` : '',
   ].filter(Boolean).join(' · ');
@@ -1979,6 +1987,18 @@ export const HeroSelectModal: React.FC<{
                 {(seeded || selectedChallenges.includes('iron_expedition')) && <div className="spd-hint-line">{seeded ? 'A chosen seed starts everyone the same way.' : 'The Iron Expedition leaves origins behind.'}</div>}
               </div>
             )}
+
+            {/* Aids: open to everyone, from the first run on */}
+            <details className="spd-hs-more" data-testid="run-aids" open={aidsOn.length > 0 || undefined}>
+              <summary>Aids <span className="spd-hint-line">{aidsOn.length ? AIDS.filter((a) => aidsOn.includes(a.id)).map((a) => a.name).join(', ') : 'Make the dungeon gentler'}</span></summary>
+              {AIDS.map((a) => (
+                <label key={a.id} className="tw-option">
+                  <input type="checkbox" checked={aidsOn.includes(a.id)} onChange={(e) => setAidsOn((now) => (e.target.checked ? [...now, a.id] : now.filter((x) => x !== a.id)))} />
+                  <span><b>{a.name}</b><div className="spd-hint-line">{a.desc}</div></span>
+                </label>
+              ))}
+              <div className="spd-hint-line">Fixed for the whole run. It counts like any other, but opens no Ascension level.</div>
+            </details>
 
             {/* 3. Extras, folded away: heroic, seed, omens, cloak */}
             {seasoned && <details className="spd-hs-more">

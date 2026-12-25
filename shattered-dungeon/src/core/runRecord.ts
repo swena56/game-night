@@ -55,6 +55,8 @@ export interface RunRecord {
   maxDepth?: number;
   ascension?: number;
   heroic?: boolean;
+  /** Aids the run was played with (aids.ts). */
+  aids?: string[];
   endless?: boolean;
   origin?: string;
   ending?: EndingId;
@@ -121,6 +123,7 @@ export function buildRunRecord(state: GameState, at: { id: string; date: string 
     date: at.date,
     seed: cfg.seed,
     entry: runEntryOf(cfg),
+    aids: cfg.aids?.length ? [...cfg.aids] : undefined,
     outcome: dead ? 'dead' : 'victory',
     ending: isEndingId(state.ending) ? state.ending : undefined,
     name: ch?.name,
@@ -177,7 +180,7 @@ export function migrateRecord(raw: unknown): RunRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Partial<RunRecord>;
   if ((typeof r.id !== 'string' && typeof r.id !== 'number') || typeof r.seed !== 'string') return null;
-  const lists = ['notable', 'finalGear', 'challenges', 'milestones', 'conditions', 'bosses', 'relics', 'talents', 'gearRules', 'rareFinds', 'party', 'routes', 'firsts', 'sanityByFloor'] as const;
+  const lists = ['notable', 'finalGear', 'challenges', 'aids', 'milestones', 'conditions', 'bosses', 'relics', 'talents', 'gearRules', 'rareFinds', 'party', 'routes', 'firsts', 'sanityByFloor'] as const;
   const out = { ...r } as RunRecord & Record<string, unknown>;
   for (const k of lists) if (out[k] !== undefined && !Array.isArray(out[k])) delete out[k];
   if (out.ending !== undefined && !isEndingId(out.ending)) delete out.ending;

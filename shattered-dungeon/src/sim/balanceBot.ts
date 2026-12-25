@@ -633,7 +633,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     // permanent boosts a new player takes at once: strength, and an enchantment on a plain weapon
     const might = hero.inventory.find((i) => i.templateId === 'potion_strength' && known(eng, i));
     if (might && use(might)) continue;
-    const ench = hero.inventory.find((i) => (i.templateId === 'stone_enchantment' || i.templateId === 'scroll_enchantment') && known(eng, i));
+    const ench = hero.inventory.find((i) => i.templateId === 'scroll_enchantment' && known(eng, i));
     if (ench && hero.equipment.weapon && !hero.equipment.weapon.enchant && use(ench)) continue;
     const upgrade = hero.inventory.find((i) => i.templateId === 'scroll_upgrade' && known(eng, i));
     if (upgrade && hero.equipment.weapon && use(upgrade, (hero.equipment.armor && hero.equipment.armor.level < hero.equipment.weapon.level ? hero.equipment.armor : hero.equipment.weapon).id)) continue;
@@ -788,7 +788,7 @@ export function steadyMind(eng: GameEngine, use: (it: Item) => boolean): boolean
 const SUPPLIES: [string[], number][] = [
   [['potion_healing'], 4],
   [['oil_flask', 'oil_flask_large'], 3],
-  [['ration', 'pasty', 'meat_pie', 'honeyed_stew'], 3],
+  [['ration', 'meat_pie', 'honeyed_stew'], 3],
 ];
 /** what each plan adds to those counts */
 const EXTRA_SUPPLIES: Record<ShopPlan, number> = { balanced: 0, supplies: 2, forge: -1, wares: 0, hoard: 0 };

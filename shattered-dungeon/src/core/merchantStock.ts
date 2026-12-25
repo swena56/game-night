@@ -71,7 +71,7 @@ const THROWN: [string, number][] = [['throwing_knife', 4], ['fishing_spear', 2],
 
 /** Always on the table and never dear: what it takes to stay fed, lit and alive. Not refilled by a restock. */
 function staples(kind: MerchantKind, depth: number): Ware[] {
-  const food = depth >= 16 ? 'honeyed_stew' : depth >= 8 ? 'pasty' : 'ration';
+  const food = depth >= 16 ? 'honeyed_stew' : 'ration';
   const oil = depth >= 11 ? 'oil_flask_large' : 'oil_flask';
   if (kind === 'lampless') return [];
   if (kind === 'peddler') return [{ tpl: oil }, { tpl: food }];

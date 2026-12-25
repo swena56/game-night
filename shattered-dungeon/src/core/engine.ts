@@ -1,4 +1,6 @@
 import { sigilHolds, sigilKnits } from './aegis';
+import { aidMults, sanitizeAids } from './aids';
+import { replaceRetired } from './retired';
 import { attunedWands } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
@@ -13,7 +15,7 @@ import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
 import { dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
-import { buyBack, buyWare, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
+import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
 import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount, shyMerchant, tradesWith } from './merchantStock';
 import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
@@ -195,6 +197,7 @@ export function migrateSaveState(raw: unknown): GameState {
   }
   hero.torchStance = hero.torchStance ?? 'bright';
   migrateSanity(hero);
+  replaceRetired([hero, floors]);
   // Inventory overhaul: a pack size earned so far, and every item kept (even past the limit)
   migratePack(hero, depth, cfg.maxDepth);
   // Originality pass (phase 4): old enemy and badge ids
@@ -244,6 +247,7 @@ export class GameEngine {
       this.rng.setState(this.state.rngState);
       this.scheduler = new TurnScheduler(this.state.scheduler);
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
+      replaceRetired([this.state.hero, this.state.floors]);
       GameEngine.refreshSavedNames(this.state);
       if (!opts.preserveFov) {
         this.recomputeFOV();
@@ -357,10 +361,11 @@ export class GameEngine {
         drain: omens.includes('thin_mind') ? 1.5 : undefined,
       };
     }
+    hero.aid = aidMults(sanitizeAids(config.aids));
     const learned = applyOrigin(hero, config, (tpl, qty = 1) => createItemFromTemplate(tpl, allocId(), { quantity: qty, identified: true }));
 
     const floor1Seed = (hashSeed(config.seed) ^ hashSeed('floor-1')) >>> 0;
-    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? []);
+    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? [], { cast: config.seed });
     hero.x = floor1.entrance.x;
     hero.y = floor1.entrance.y;
 
@@ -2081,7 +2086,7 @@ export class GameEngine {
     const firstVisit = !this.state.floors[nextDepth];
     if (firstVisit) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-      const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
+      const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed });
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
       this.state.floors[nextDepth] = generated;
@@ -2533,7 +2538,7 @@ export class GameEngine {
       let routeLine = '';
       if (firstVisit) {
         const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-        const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, perilous, 1, this.state.config.unlockedEncounters ?? []);
+        const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, perilous, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed });
         this.applyChallengesToFloor(generated);
         this.applyPityToFloor(generated);
         if (perilous) this.makePerilous(generated, !floor.regionExit);
@@ -2615,7 +2620,7 @@ export class GameEngine {
       const prevDepth = floor.depth - 1;
       if (!this.state.floors[prevDepth]) {
         const prevSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${prevDepth}`)) >>> 0;
-        this.state.floors[prevDepth] = generateFloor(prevDepth, prevSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
+        this.state.floors[prevDepth] = generateFloor(prevDepth, prevSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed });
       }
       this.state.currentDepth = prevDepth;
       const prevFloor = this.state.floors[prevDepth];
@@ -3172,7 +3177,7 @@ export class GameEngine {
     if (this.state.floors[depth]) return this.state.floors[depth];
     let n = 0;
     const seed = (hashSeed(cfg.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
-    return generateFloor(depth, seed, cfg.difficulty, () => `peek_${n++}`, cfg.maxDepth, false, 1, cfg.unlockedEncounters ?? []);
+    return generateFloor(depth, seed, cfg.difficulty, () => `peek_${n++}`, cfg.maxDepth, false, 1, cfg.unlockedEncounters ?? [], { cast: cfg.seed });
   }
 
   /** What the merchant here will do for gold, with prices (empty away from a shop). */
@@ -3489,6 +3494,24 @@ export class GameEngine {
       floor.groundItems.push(gi);
     }
     return ok;
+  }
+
+  /** Full backpack: break down the find under the hero where it lies (#2793). Free, like salvaging from the pack. */
+  public salvageGroundItem(groundItemId: string): boolean {
+    if (this.state.status !== 'playing') return false;
+    const hero = this.state.hero;
+    const res = salvageGround(hero, this.getFloor(), groundItemId);
+    if (!res.ok) {
+      this.addLog(res.reason, 'info');
+      return false;
+    }
+    hero.gold += res.value.gold;
+    const { scrap, arcaneDust: dust } = grantSalvageMaterials(hero, res.value.item);
+    const mats = [scrap ? `+${scrap} Scrap` : '', dust ? `+${dust} Dust` : ''].filter(Boolean).join(', ');
+    this.addLog(`♻️ Salvaged ${this.getDisplayName(res.value.item)} from the floor for ${res.value.gold}g${mats ? ` (${mats})` : ''}.`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
   }
 
   /** Full backpack: take a floor item under the hero, dropping (or salvaging) a carried one in its place. */
@@ -4658,7 +4681,7 @@ export class GameEngine {
     const clamped = Math.max(1, Math.min(this.state.config.maxDepth, depth));
     if (!this.state.floors[clamped]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${clamped}`)) >>> 0;
-      const generated = generateFloor(clamped, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
+      const generated = generateFloor(clamped, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed });
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
       this.state.floors[clamped] = generated;
@@ -4746,7 +4769,7 @@ export class GameEngine {
     const hero = this.state.hero;
     const depth = GameEngine.rushDepth(stage);
     const seedN = (hashSeed(this.state.config.seed) ^ hashSeed(`rush-${depth}`)) >>> 0;
-    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
+    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed });
     this.applyChallengesToFloor(f);
     this.state.floors[depth] = f;
     this.state.currentDepth = depth;
@@ -4772,7 +4795,7 @@ export class GameEngine {
     const depth = 26;
     if (!this.state.floors[depth]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
-      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? []);
+      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed });
       this.applyChallengesToFloor(generated);
       this.state.floors[depth] = generated;
     }
@@ -5762,6 +5785,7 @@ export class GameEngine {
       amount = Math.max(1, Math.round(amount * runeMult));
     }
     amount = hazardDamage(hero, amount, source, Boolean(attackerId));
+    if (hero.aid?.hurt) amount = Math.max(1, Math.round(amount * hero.aid.hurt));
     // Early floors: once per floor, a damage-over-time tick leaves you at 1 HP instead of killing you (#2589 item 2)
     if (
       hero.hp - amount <= 0 &&

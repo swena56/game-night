@@ -126,7 +126,7 @@ function useBoth(templateId: string) {
 }
 
 describe('phase 5: co-op matches solo', () => {
-  for (const tpl of [...SHARED_POTIONS, ...SHARED_SCROLLS.filter((t) => t !== 'stone_enchantment')]) {
+  for (const tpl of [...SHARED_POTIONS, ...SHARED_SCROLLS]) {
     it(`${tpl} does the same in both modes`, () => {
       const { solo, coop } = useBoth(tpl);
       expect(coop).toEqual(solo);

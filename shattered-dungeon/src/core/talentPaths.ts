@@ -1,7 +1,7 @@
 /**
  * Gameplay depth phase 3: talent paths. Each class has three paths; a path's first tier is the class talent it already
- * had (3 ranks, its old effects unchanged), and tiers 2 and 3 are one-rank nodes that change how you play. Keystones
- * at levels 6 and 12 are a choice of two, the same for every class, and both lean on the torch.
+ * had (3 ranks, its old effects unchanged), and tiers 2 and 3 are one-rank nodes that change how you play
+ * (finishing one path closes the last tier of the others). Keystones at levels 6 and 12 are a choice of two, the same for every class, and both lean on the torch.
  *
  * The draft still offers three picks per level, but only nodes whose path is open: tier N needs a rank in tier N-1.
  * Every effect is a pure rule here or a small hook in shared code (combat, light, tactics, food), so solo and co-op
@@ -147,8 +147,17 @@ export function canTake(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>, id:
   const n = NODE_BY_ID.get(id);
   if (!n) return true; // tier-1 class talents and universal talents keep their old rules
   if (n.cls !== hero.heroClass) return false;
+  if (n.tier === 3 && finishedPath(hero)) return false;
   const prev = n.tier === 2 ? n.path.tiers[0] : n.path.tiers[1].id;
   return (hero.talents[prev] ?? 0) > 0;
+}
+
+/**
+ * The path this hero has finished, if any. A path is a commitment (roadmap TW-303): its last tier closes the last tier of
+ * the other two. A long run used to take all nine. Heroes saved with two finished paths keep both.
+ */
+export function finishedPath(hero: Pick<Hero, 'talents' | 'heroClass'>): TalentPathDef | undefined {
+  return (CLASS_PATHS[hero.heroClass] ?? []).find((p) => (hero.talents[p.tiers[2].id] ?? 0) > 0);
 }
 
 /** A keystone waiting to be chosen (its level reached, neither option taken). */

@@ -19,7 +19,7 @@
  */
 import { createEnemyFromTemplate } from './content';
 import type { EventBus } from './events';
-import { chebyshev, getTile, isPassable } from './fov';
+import { chebyshev, getTile, hasLineOfSight, isPassable } from './fov';
 import { illuminationAt, isSafeGround, LIGHT_BANDS, type LightBand } from './illumination';
 import { gearStat } from './gearMods';
 import { hashSeed } from './rng';
@@ -169,6 +169,31 @@ export function summonHollow(ctx: HollowCtx, hero: Hero, phase: 'stalk' | 'hunt'
   return e;
 }
 
+/** The floors a run's one harmless meeting may fall on, and how long the hero has been there first. */
+export const GLIMPSE = { from: 4, to: 7, after: 40 } as const;
+
+/**
+ * Once a run, The Hollow is seen and does nothing (roadmap TW-401). A hero who keeps a torch lit never met it at all, so
+ * the thing the dark is about stayed a rumour. It stands in the dark beyond the light, and is not there: no creature, no
+ * sanity lost, no turn taken. Not while anything hunts, and not near a guardian.
+ */
+function firstGlimpse(ctx: HollowCtx, hero: Hero, who: string): boolean {
+  const { floor } = ctx;
+  if (hero.hollowSeen || (hero as { isBot?: boolean }).isBot || floor.branch || floor.depth < GLIMPSE.from || floor.depth > GLIMPSE.to) return false;
+  if (hero.glimpseFloor !== floor.depth) {
+    hero.glimpseFloor = floor.depth;
+    hero.glimpseAt = ctx.turn + GLIMPSE.after;
+  }
+  if (ctx.turn < (hero.glimpseAt ?? 0) || (hero.hollowStage ?? 0) >= 2) return false;
+  if (floor.enemies.some((e) => e.hp > 0 && !e.isAlly && (e.isBoss || e.aiState === 'hunting'))) return false;
+  const spot = hollowSpot(ctx, hero);
+  if (!spot || !hasLineOfSight(floor, hero.x, hero.y, spot.x, spot.y, HOLLOW.maxDist)) return false;
+  hero.hollowSeen = true;
+  ctx.log(`🌑 Past the edge of ${who === 'You' ? 'your' : `${who}'s`} light, something stands where nothing should. It comes no closer while the flame burns.`, 'info');
+  ctx.events.emit({ type: 'psyche', heroId: hero.id, cue: 'silhouette', tier: 2, x: spot.x, y: spot.y });
+  return true;
+}
+
 /** One world turn for this hero, straight after tickSanity. `who` is 'You' or a co-op player's name. */
 export function tickHollow(ctx: HollowCtx, hero: Hero, outlook: SanityOutlook, who = 'You'): void {
   const { floor } = ctx;
@@ -187,6 +212,8 @@ export function tickHollow(ctx: HollowCtx, hero: Hero, outlook: SanityOutlook, w
     return;
   }
 
+  if (firstGlimpse(ctx, hero, who)) return;
+
   // the stage falls back quietly once the meter does, so a later trip into the dark warns again from there
   const reached = HOLLOW.stages.filter((s) => notice >= s).length;
   let stage = hero.hollowStage ?? 0;
@@ -201,6 +228,7 @@ export function tickHollow(ctx: HollowCtx, hero: Hero, outlook: SanityOutlook, w
     ctx.events.emit({ type: 'psyche', heroId: hero.id, cue: 'breath', tier: 2, x: hero.x, y: hero.y });
   } else if (next === 2) {
     hero.hollowStage = 2;
+    hero.hollowSeen = true;
     ctx.log(`🌑 Something stands watching ${you ? 'you' : who} from where the light used to be. It has no weight, not yet.`, 'danger');
     const spot = hollowSpot(ctx, hero);
     ctx.events.emit({ type: 'psyche', heroId: hero.id, cue: 'silhouette', tier: 3, x: spot?.x ?? hero.x, y: spot?.y ?? hero.y });

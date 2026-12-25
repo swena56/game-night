@@ -2,6 +2,8 @@ import { createItemFromTemplate, createScaledMimic } from '../content';
 import { greedPrice } from '../economy';
 import { adjacentOpenTile } from '../environment';
 import type { EventBus } from '../events';
+import { addFuel, TORCH_MAX } from '../light';
+import { restoreSanity } from '../sanity';
 import { bossGearTemplate, rollLoot } from '../itemRarity';
 import type { SeededRNG } from '../rng';
 import { applyStatus } from '../status';
@@ -49,15 +51,23 @@ export function activateShrine(ctx: ShrineCtx, shrine: ShrineData, grand = false
     shrine.used = true;
     const drinkers = ctx.partyNear?.(shrine.x, shrine.y, 3) ?? [hero];
     for (const h of drinkers) {
-      const amount = Math.max(1, Math.min(h.maxHp - h.hp, Math.round(h.maxHp * 0.4)));
-      h.hp = Math.min(h.maxHp, h.hp + amount);
+      // #2794: the basin fills every gauge, once a floor at most
+      const match = ctx.floor.plainSenses; // competitive matches keep the old drink: 40% of health
+      const amount = Math.max(0, Math.min(h.maxHp - h.hp, match ? Math.round(h.maxHp * 0.4) : h.maxHp));
+      h.hp += amount;
+      if (!match) {
+        h.shield = Math.max(h.shield, h.maxShield);
+        h.hunger = 0;
+        addFuel(h, TORCH_MAX);
+        restoreSanity(h, 100);
+      }
       h.statuses = h.statuses.filter((st) => st.kind !== 'poison' && st.kind !== 'corrosion');
       ctx.events.emit({ type: 'heal', targetId: h.id, amount, x: h.x, y: h.y });
     }
     ctx.log(
       drinkers.length > 1
-        ? `⛲ ${drinkers.length} of you drink from the Sanctuary Spring and feel whole again. The basin runs dry.`
-        : '⛲ You drink from the Sanctuary Spring and feel whole again. The basin runs dry.',
+        ? `⛲ ${drinkers.length} of you drink from the Sanctuary Spring and feel whole again: health, food, flame and mind. The basin runs dry.`
+        : '⛲ You drink from the Sanctuary Spring and feel whole again: health, food, flame and mind. The basin runs dry.',
       'positive'
     );
     return true;

@@ -4,6 +4,7 @@
  *
  * Both scenes can be skipped with any key or a tap, wait for nobody's animation, and hold still under reduced motion.
  */
+import { AIDS } from '../core/aids';
 import React, { useEffect, useRef, useState } from 'react';
 import { HERO_CLASS_DEFS } from '../core/content';
 import { deathReport } from '../core/deathReport';
@@ -182,6 +183,7 @@ export const RunConclusion: React.FC<{ state: GameState; settlement: Settlement 
 export const BuildSection: React.FC<{ record: RunRecord }> = ({ record }) => {
   const rows: [string, string | undefined][] = [
     ['Wore', record.finalGear?.join(', ')],
+    ['Aids', AIDS.filter((a) => record.aids?.includes(a.id)).map((a) => a.name).join(', ') || undefined],
     ['Origin', record.origin ? ORIGIN_BY_ID.get(record.origin)?.name : undefined],
     ['Omens', record.challenges?.map(omenName).join(', ')],
     ['Finds', record.rareFinds?.slice(0, 4).join(', ')],

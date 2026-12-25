@@ -120,6 +120,7 @@ export function rankedConfigProblem(cfg: GameConfig): string | null {
     if (Array.isArray(v) && v.length) return 'Hearth unlocks are off on a board';
   }
   if (cfg.origin || cfg.legacy?.length) return 'origins and old heroes are off on a board';
+  if (cfg.aids?.length) return 'no aids on a board';
   if (cfg.altKit) return 'Hearth kits are off on a board';
   return null;
 }

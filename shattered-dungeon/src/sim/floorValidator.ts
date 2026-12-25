@@ -316,7 +316,7 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
 export function checkFloorCase(c: FloorCase): FloorReport {
   const t0 = performance.now();
   let seq = 1;
-  const floor = generateFloor(c.depth, hashSeed(`${c.seed}|${c.depth}`), 'normal', () => `v_${seq++}`, c.maxDepth, c.perilous, c.partySize);
+  const floor = generateFloor(c.depth, hashSeed(`${c.seed}|${c.depth}`), 'normal', () => `v_${seq++}`, c.maxDepth, c.perilous, c.partySize, [], { cast: c.seed });
   const gen = { ...lastFloorGen };
   const all = inspectFloor(floor, c.maxDepth, c.partySize);
   const issues = all.filter((i) => !i.rule.startsWith('warn:'));

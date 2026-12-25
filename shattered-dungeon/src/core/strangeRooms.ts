@@ -191,7 +191,7 @@ function stock(id: StrangeId, floor: DungeonFloor, seed: number, rng: SeededRNG,
     case 'peddlers_rest': return { item: make(rng.pick(STALL)), price: 30 + floor.depth * 5 };
     case 'sealed_grave': return { item: rollLoot(createItemFromTemplate(rng.pick(GRAVE_GEAR[floor.region]), allocId(), {}), floor.depth, 'vault', seed) };
     case 'unlit_library': return { item: make(rng.pick(['scroll_enchantment', 'scroll_magic_mapping', 'scroll_teleport', 'scroll_terror'])) };
-    case 'choir_circle': return { item: make(rng.pick(['scroll_enchantment', 'stone_enchantment', 'potion_shielding'])) };
+    case 'choir_circle': return { item: make(rng.pick(['scroll_enchantment', 'potion_shielding'])) };
     case 'singing_stone': return { item: make('potion_purification') };
     case 'tenth_camp': return { item: make('scroll_upgrade') };
     default: return {};

@@ -52,7 +52,7 @@ export const SHARED_POTIONS = [
 
 export const SHARED_SCROLLS = [
   'scroll_upgrade', 'scroll_identify', 'scroll_remove_curse', 'scroll_magic_mapping', 'scroll_teleport', 'scroll_terror',
-  'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'scroll_earth_shatter', 'stone_enchantment',
+  'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'scroll_earth_shatter',
 ] as const;
 
 /** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
@@ -265,8 +265,7 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
       for (const e of ctx.visibleEnemies()) applyStatus(e.statuses, 'vulnerable', 10, 1, 'rage');
       ctx.log('A furious war cry echoes through the dungeon!', 'combat');
       break;
-    case 'scroll_enchantment':
-    case 'stone_enchantment': {
+    case 'scroll_enchantment': {
       const w = hero.equipment.weapon;
       if (!w) {
         ctx.log('Equip a weapon first to enchant it.', 'info');

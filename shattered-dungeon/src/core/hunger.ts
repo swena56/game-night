@@ -38,7 +38,6 @@ export const STARVING_BITE_EVERY = 20;
 /** How much each food takes off hunger. Anything unlisted fills FOOD_FILL_DEFAULT. */
 export const FOOD_FILL: Record<string, number> = {
   ration: 300,
-  pasty: 200,
   meat_pie: 450,
   honeyed_stew: 300,
   chargrilled_meat: 200,

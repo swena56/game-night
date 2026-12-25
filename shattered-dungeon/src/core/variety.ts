@@ -742,6 +742,8 @@ export interface VarietyCtx extends Grid {
   table: { item: EnemyKind; weight: number }[];
   /** Round 2: unlocked extra set pieces (phase 4 Hearth); empty for daily/shared runs. */
   extraEncounters?: readonly string[];
+  /** Kinds sitting this run out (cast.ts): set pieces built round one of them stay away too. */
+  away?: ReadonlySet<EnemyKind>;
 }
 
 export interface VarietyResult {
@@ -1158,7 +1160,7 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
   {
     const erng = encounterRng(vrng);
     const roll = erng.chance(ENCOUNTER_CHANCE);
-    const pool = encounterPool(region, ctx.extraEncounters ?? []);
+    const pool = encounterPool(region, ctx.extraEncounters ?? [], ctx.away);
     if (ctx.depth >= 2 && roll && pool.length && !rooms.some((r) => r.kind === 'boss')) {
       const def = erng.pick(pool);
       const taken = new Set(res.ambushes.map((a) => a.roomId));

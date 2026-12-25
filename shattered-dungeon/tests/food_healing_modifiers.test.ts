@@ -22,14 +22,14 @@ describe('food healing modifiers', () => {
     expect(hero.hp).toBe(1 + Math.round(35 * 1.5 * 0.75));
   });
 
-  it.each([['pasty', 4], ['meat_pie', 12], ['ration', 6]] as const)('%s scales its healing duration with Thin Oil and Ember Mend', (food, turns) => {
+  it.each([['meat_pie', 12], ['ration', 6]] as const)('%s scales its healing duration with Thin Oil and Ember Mend', (food, turns) => {
     const hero = new GameEngine({ seed: 'FOOD', difficulty: 'normal', heroClass: 'cleric', maxDepth: 5 }).state.hero;
     hero.talents.cler_ember_mend = 1;
     eatFood(hero, createItemFromTemplate(food, 'meal'), new SeededRNG('food'), new EventBus(), () => {}, 0.5);
     expect(hero.statuses.find((s) => s.kind === 'healing')?.duration).toBe(Math.round(turns * 0.75));
   });
 
-  it.each(['pasty', 'meat_pie', 'honeyed_stew', 'ration'] as const)('Grave Salt prevents healing from %s', (food) => {
+  it.each(['meat_pie', 'honeyed_stew', 'ration'] as const)('Grave Salt prevents healing from %s', (food) => {
     const hero = new GameEngine({ seed: 'FOOD', difficulty: 'normal', heroClass: 'warrior', maxDepth: 5 }).state.hero;
     hero.hp = 1;
     hero.runRelics = ['grave_salt'];

@@ -2,6 +2,25 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.4.0 (unreleased)
+
+### Added
+- Each run draws a cast: about a quarter of every region's creatures stay away, and so do the set pieces built round them.
+  The seed decides, so a shared or daily seed is the same for everyone. Side branches and matches keep the full list.
+- Aids for a gentler solo run, chosen before it starts and fixed for all of it: Thick Skin (everything hurts a quarter less),
+  Long Wick (the torch burns a third slower) and Calm Mind (the dark costs half the sanity). A run with an aid counts like any
+  other, but opens no Ascension level and goes on no board.
+- When your pack is full, the window can salvage the find where it lies, without swapping anything. It asks once more first.
+- Once a run, somewhere on floors 4 to 7, The Hollow is seen past the edge of your light. It does nothing.
+- In co-op, aiming fire, gas or a powder keg where a teammate stands says who would be caught. Tap again to do it anyway.
+  They have always been hurt by it; nothing said so.
+
+### Changed
+- A Sanctuary Spring fills everything: health, shield, food, oil and sanity. It gave back 40% of your health. Matches keep that.
+- Talent paths: finishing one closes the last tier of the other two. A hero saved with two finished keeps both.
+- Two items that repeated others are gone. A Stone of Enchantment is now the scroll, and a Delver's Pie is a ration, which costs
+  less and fills more. Saved runs keep theirs as the new item.
+
 ## 1.3.1 (unreleased)
 
 ### Changed

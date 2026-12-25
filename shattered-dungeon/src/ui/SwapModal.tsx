@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { GameEngine } from '../core/engine';
 import type { Item } from '../core/types';
-import { canFit, packCapacity, slotsUsed } from '../core/inventoryRules';
+import { canFit, packCapacity, salvageRefusal, salvageValue, slotsUsed } from '../core/inventoryRules';
 import { evaluateItem, groupKey } from '../core/itemEval';
 import { hasRarity } from '../core/itemRarity';
 import { getArmorDrRange, getWeaponDamageRange } from '../core/content';
@@ -50,6 +50,8 @@ export interface SwapModalProps {
   onActivateCloak?: () => void;
   /** Use a consumable ground item directly off the floor without picking it up. */
   onUseGround?: (groundItemId: string) => void;
+  /** Salvage the find where it lies, taking nothing. */
+  onSalvageGround?: (groundItemId: string) => void;
   /** Pick up the ground item once a backpack slot has been freed. */
   onTakeGround?: (groundItemId: string) => void;
   onClose: () => void;
@@ -123,6 +125,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
   onEquipCarried,
   onActivateCloak,
   onUseGround,
+  onSalvageGround,
   onTakeGround,
   onClose,
   onOpenBag,
@@ -133,6 +136,8 @@ export const SwapModal: React.FC<SwapModalProps> = ({
   const [sort, setSortRaw] = useState<SwapSort>(lastSort);
   const [filter, setFilterRaw] = useState<SwapFilter>(lastFilter);
   const [pickId, setPickId] = useState<string | null>(null);
+  /** The find whose Salvage was tapped once: the second tap breaks it down. */
+  const [sureId, setSureId] = useState<string | null>(null);
   const setSort = (v: SwapSort) => { lastSort = v; setSortRaw(v); };
   const setFilter = (v: SwapFilter) => { lastFilter = v; setFilterRaw(v); };
 
@@ -266,6 +271,17 @@ export const SwapModal: React.FC<SwapModalProps> = ({
               onClick={() => onUseGround(found.id)}
             >
               {groundUseLabel}
+            </button>
+          )}
+          {onSalvageGround && !salvageRefusal(found) && (
+            <button
+              type="button"
+              className="spd-btn spd-swap-ground-use"
+              data-testid="swap-salvage-ground"
+              aria-label={`Salvage ${name(found)} from the floor for ${salvageValue(found)} gold`}
+              onClick={() => (sureId === found.id ? onSalvageGround(found.id) : setSureId(found.id))}
+            >
+              {sureId === found.id ? 'Sure? ' : ''}Salvage +{salvageValue(found)}g
             </button>
           )}
         </div>
