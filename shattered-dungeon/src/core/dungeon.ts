@@ -3041,7 +3041,10 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
     // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
     // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
     if (floor.explorer) {
-      const around = collectReachable(tiles, width, height, entrance.x, entrance.y, false, new Set([floor.explorer.y * width + floor.explorer.x]));
+      // crates, pillars and other solid scenery count as closed here: a crate across the other way left no way on (MAIN-110, floor 13)
+      const shut = new Set([floor.explorer.y * width + floor.explorer.x]);
+      tiles.forEach((t, i) => { if (!isPassable(t.type, false)) shut.add(i); });
+      const around = collectReachable(tiles, width, height, entrance.x, entrance.y, false, shut);
       if (!around.some((p) => p.x === exit.x && p.y === exit.y)) return { valid: false, reason: 'Explorer blocks the only way to the exit' };
     }
     for (const r of floor.rituals ?? []) {

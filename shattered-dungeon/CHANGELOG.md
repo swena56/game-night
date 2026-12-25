@@ -14,6 +14,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
   every new floor and otherwise every 40 turns.
 - Foes no longer forget their patrol, their patience or their cry for help when a run is closed and opened again.
 - Closing and opening a run could change how a later upgrade counted on a quest or challenge reward.
+- A wounded explorer could stand in the only way to the stairs, when a crate or pillar closed the other way round.
 - A page left open across an update is told to reload before it joins a party, instead of misreading it.
 
 ### For developers

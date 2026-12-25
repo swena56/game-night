@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
+import { generateFloor } from '../src/core/dungeon';
 import { getTile, isPassable } from '../src/core/fov';
+import { findPath } from '../src/core/pathfinding';
+import { hashSeed } from '../src/core/rng';
 import { simulate } from '../src/sim/simHarness';
 import { runBotGame } from '../src/sim/balanceBot';
 
@@ -61,6 +64,12 @@ describe('production readiness §6: auto-explore no longer traps the hero', () =
       if (r.run!.diedOn === null) expect(r.run!.deepest, seed).toBeGreaterThanOrEqual(depth - 1);
     }
   }, 180000);
+
+  it('an explorer never stands in the only way on, also where cover closes the other way (MAIN-110 floor 13)', () => {
+    let n = 0;
+    const floor = generateFloor(13, hashSeed('MAIN-110|13'), 'normal', () => `x${n++}`, 25, false, 3);
+    expect(findPath(floor, floor.entrance.x, floor.entrance.y, floor.exit.x, floor.exit.y, { avoidHazards: false }).length).toBeGreaterThan(0);
+  });
 
   it('every auto-explore target has a real path (the hero never gets a target it cannot walk to)', () => {
     let checked = 0;
