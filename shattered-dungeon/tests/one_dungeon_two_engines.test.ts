@@ -21,7 +21,7 @@ function lay(f: DungeonFloor, h: Hero): Enemy {
     Object.assign(t, { type: inside ? TileType.Floor : TileType.Wall, visible: inside, explored: inside, fire: 0, toxicGas: 0, oil: 0, roomId: 0 });
   });
   const foe = f.enemies.find((e) => !e.isBoss)!;
-  Object.assign(f, { barrels: [], chests: [], groundItems: [], sconces: [], explorer: undefined, region: 'sewers', modifier: undefined, enemies: [foe], situation: undefined, sleepers: undefined, works: undefined, seeps: [], puzzles: [] });
+  Object.assign(f, { barrels: [], chests: [], groundItems: [], sconces: [], explorer: undefined, region: 'sewers', modifier: undefined, enemies: [foe], situation: undefined, sleepers: undefined, works: undefined, seeps: [], puzzles: [], signs: undefined });
   Object.assign(foe, { x: W0 + 9, y: Y0 + 3, kind: 'rat', name: 'Rat', scale: 0.7, hp: 60, maxHp: 60, dr: 0, defenseSkill: 0, aiState: 'sleeping', alerted: false, statuses: [], isElite: false, eliteAffix: undefined, carriedItems: [] });
   Object.assign(h, { x: W0 + 3, y: Y0 + 3, accuracy: 999, attackSkill: 999 });
   h.inventory.length = 0;
