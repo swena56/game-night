@@ -1,7 +1,7 @@
 import { j as a } from "./shattered-chunk-react-XGxoARbO.js";
-import { dA as R, dB as D, dC as j, M as k, U as y } from "./shattered-chunk-gameNightEntry-l-Ntkts-.js";
-import { i as u } from "./shattered-chunk-IconText-Bbpv_QNM.js";
-import { c as I } from "./shattered-chunk-expeditionSummary-5MQgFE4l.js";
+import { dG as R, dH as D, dI as j, M as k, U as y } from "./shattered-chunk-gameNightEntry-CzwaHViG.js";
+import { i as u } from "./shattered-chunk-IconText-DYdO-0tY.js";
+import { c as I } from "./shattered-chunk-expeditionSummary-DWXwcQ5j.js";
 const S = (e, s) => s > 0 ? Math.round(e / s * 100) : 0;
 function $(e, s, l) {
   const t = e.teams.find((r) => r.id === l);
@@ -25,7 +25,7 @@ function _(e) {
 function O(e) {
   return e.raceStatus === "cleared" ? `cleared in ${e.turns} turns` : e.raceStatus === "fallen" ? `fell on floor ${e.depth ?? 1}` : e.raceStatus === "timeout" ? `out of time on floor ${e.depth ?? 1}` : `on floor ${e.depth ?? 1}`;
 }
-function z(e) {
+function W(e) {
   const { state: s, myId: l } = e, t = s.match;
   if (!t) return null;
   const o = k[t.mode], r = s.heroes[l], d = r?.team ?? -1, c = s.settings.comp?.layout === "ffa", h = t.teams.filter((i) => i.id !== d).reduce((i, x) => i + (x.standing ?? 0), 0), f = t.turnLimit > 0 ? Math.max(0, t.turnLimit - s.turnId) : null;
@@ -76,7 +76,7 @@ function z(e) {
     )
   ] });
 }
-function B(e) {
+function z(e) {
   const s = e.state.match, l = e.state.heroes[e.myId];
   if (s?.mode === "race" && l && s.winnerTeam === null) {
     const o = s.teams.find((r) => r.id === (l.team ?? 0));
@@ -113,10 +113,10 @@ const T = {
   { key: "damageTaken", label: "Damage taken" },
   { key: "survivedTurns", label: "Survived (turns)" }
 ];
-function A(e) {
+function F(e) {
   return I(e).map((s) => ({ heroId: s.heroId, title: `${s.icon} ${s.title}` }));
 }
-function H(e) {
+function V(e) {
   const { state: s, viewerId: l, selectedId: t } = e, o = R(s, l, t), r = o ? s.heroes[o] : void 0, d = s.match ? [] : D(s);
   return /* @__PURE__ */ a.jsxs("div", { className: "spd-spectator-controls", "data-testid": "spectator-controls", children: [
     /* @__PURE__ */ a.jsxs("div", { className: "spd-spectator-follow", children: [
@@ -157,14 +157,14 @@ function H(e) {
     ] }, c.heroId)) })
   ] });
 }
-function V(e) {
+function B(e) {
   const { state: s, myId: l } = e, t = s.match;
   if (!t || t.winnerTeam === null) return null;
   const o = k[t.mode], d = s.heroes[l]?.team ?? -1, c = t.winnerTeam === d, h = t.winnerTeam === -1, f = [
     ...t.teams.filter((n) => n.id === t.winnerTeam),
     ...t.teams.filter((n) => n.id !== t.winnerTeam && n.outTurn === null).sort((n, m) => m.score - n.score),
     ...[...t.outOrder].reverse().map((n) => t.teams.find((m) => m.id === n)).filter((n) => n && n.id !== t.winnerTeam)
-  ].filter((n, m, p) => p.findIndex((g) => g.id === n.id) === m), i = A(s), x = T[t.mode] ? w.filter((n) => T[t.mode].includes(n.key)) : w;
+  ].filter((n, m, p) => p.findIndex((g) => g.id === n.id) === m), i = F(s), x = T[t.mode] ? w.filter((n) => T[t.mode].includes(n.key)) : w;
   return /* @__PURE__ */ a.jsx("div", { className: "spd-modal-backdrop", "data-testid": "match-results", children: /* @__PURE__ */ a.jsxs("div", { className: "spd-modal spd-run-summary spd-match-results", role: "dialog", "aria-label": "Match results", children: [
     /* @__PURE__ */ a.jsxs("div", { className: "spd-summary-head", children: [
       /* @__PURE__ */ a.jsx("h2", { style: { margin: 0, color: h ? "#e2e8f0" : c ? "var(--gold-hi)" : "var(--blood-hi)" }, children: u(h ? "🤝 A draw" : c ? "🏆 Victory!" : "☠️ Defeat", 20) }),
@@ -249,8 +249,8 @@ function V(e) {
   ] }) });
 }
 export {
-  B as EliminatedBanner,
-  z as MatchBar,
-  V as MatchResults,
-  H as SpectatorControls
+  z as EliminatedBanner,
+  W as MatchBar,
+  B as MatchResults,
+  V as SpectatorControls
 };

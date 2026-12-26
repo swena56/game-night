@@ -1,5 +1,5 @@
-import { dD as p, dE as b, dF as y, bK as $, dG as w, dH as S, dI as v, c1 as x, i as j, H as C } from "./shattered-chunk-gameNightEntry-l-Ntkts-.js";
-import { c as E } from "./shattered-chunk-IconText-Bbpv_QNM.js";
+import { dJ as p, dK as b, dL as y, bO as $, dM as w, dN as S, dO as v, c7 as x, i as j, H as C } from "./shattered-chunk-gameNightEntry-CzwaHViG.js";
+import { c as E } from "./shattered-chunk-IconText-DYdO-0tY.js";
 function B(s) {
   const t = [
     s.relicsCollected.length > 0 ? `The ${s.heroClass} comes up into daylight carrying ${s.relicsCollected.join(", ")}. People stand back to let the light through.` : `The ${s.heroClass} comes up into daylight with empty hands and a great many scars, and nobody asks to see anything else.`
@@ -14,7 +14,7 @@ function B(s) {
   ].filter(([m]) => n.has(m)).pop();
   return h ? t.push(h[1]) : s.explorerSaved && t.push("The explorer you found is there before you, and has already told everyone a better version of it."), (s.commission ?? 0) >= 3 && t.push("On the last step, where the light changes, a small brass tree is ringing in the draught."), t.join(" ");
 }
-function A(s) {
+function D(s) {
   const t = [], n = Object.values(s.floors ?? {}).filter(Boolean).sort((e, d) => e.depth - d.depth), r = n.filter((e) => e.bossDefeated).map((e) => e.enemies.find((d) => d.isBoss)?.name ?? `the guardian of floor ${e.depth}`);
   r.length && t.push({ icon: "👑", text: `Felled ${r.join(", ")}` });
   const h = n.filter((e) => e.bossDefeated).flatMap((e) => p(e));
@@ -34,7 +34,7 @@ function A(s) {
   c?.quests && t.push({ icon: "🤝", text: `Helped ${c.quests} ${c.quests === 1 ? "soul" : "souls"} in the dark${c.rescues ? `, freed ${c.rescues} from chains` : ""}${c.flawless ? ", won a flawless duel" : ""}` }), (c?.telegraphsEvaded ?? 0) >= 10 && t.push({ icon: "💨", text: `Stepped out of ${c.telegraphsEvaded} marked attacks` });
   const u = (s.runAchievements ?? []).map((e) => x.find((d) => d.id === e)).filter(Boolean);
   u.length && t.push({ icon: "🏅", text: `Earned ${u.map((e) => `${e.icon} ${e.name}`).join(", ")}` }), s.config.challenges?.length && t.push({ icon: "🔥", text: `Under ${s.config.challenges.length} ${s.config.challenges.length === 1 ? "omen" : "omens"}` });
-  const f = D(s, r.length);
+  const f = T(s, r.length);
   let g;
   return s.status === "victory" && !s.config.bossRush && !j(s.config) ? g = B({
     heroClass: C[s.hero.heroClass]?.name ?? s.hero.heroClass,
@@ -45,7 +45,7 @@ function A(s) {
     explorerSaved: n.some((e) => e.explorer?.state === "helped")
   }) : s.status === "dead" && r.length && t.push({ icon: "🕯️", text: "The torch went out, but the guardians you felled stay in the codex for the next descent." }), { highlights: t, awards: f, epilogue: g };
 }
-function D(s, t) {
+function T(s, t) {
   const n = s.runStats, r = [];
   t > 0 && r.push({ icon: "👑", name: "Boss Slayer", detail: `${t} guardian${t === 1 ? "" : "s"} felled` });
   const h = Object.values(n?.damageBySource ?? {}).reduce((o, a) => o + a, 0), m = Object.entries(n?.damageBySource ?? {}).filter(([o]) => /trap/i.test(o)).reduce((o, [, a]) => o + a, 0);
@@ -89,5 +89,5 @@ function k(s) {
 }
 export {
   k as c,
-  A as e
+  D as e
 };

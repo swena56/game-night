@@ -1,7 +1,7 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as N, ds as F, dt as d, du as f, dv as v, dw as B, H as _ } from "./shattered-chunk-gameNightEntry-l-Ntkts-.js";
-import { i as g } from "./shattered-chunk-IconText-Bbpv_QNM.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-Din1gZYR.js";
+import { U as N, dy as B, dz as d, dA as f, dB as v, dC as F, H as _ } from "./shattered-chunk-gameNightEntry-CzwaHViG.js";
+import { i as g } from "./shattered-chunk-IconText-DYdO-0tY.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-XIH6Fktu.js";
 function H(a) {
   switch (a) {
     case "combat":
@@ -46,7 +46,7 @@ const G = ({
   onLeadHero: y,
   isMate: L
 }) => {
-  const o = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead), u = p ? o.filter((n) => Math.max(Math.abs(n.x - p.x), Math.abs(n.y - p.y)) <= 2).length : 0, O = a.settings.lootMode === "round_robin" ? "Round-Robin" : a.settings.lootMode === "shared_pool" ? "Free-for-All · shared resources" : "Free-for-All", x = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead && !n.downed), j = a.settings.lootMode === "round_robin" && x.length ? x[a.lootRoundRobinIdx % x.length] : null;
+  const o = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead), u = p ? o.filter((n) => Math.max(Math.abs(n.x - p.x), Math.abs(n.y - p.y)) <= 2).length : 0, A = a.settings.lootMode === "round_robin" ? "Round-Robin" : a.settings.lootMode === "shared_pool" ? "Free-for-All · shared resources" : "Free-for-All", x = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead && !n.downed), j = a.settings.lootMode === "round_robin" && x.length ? x[a.lootRoundRobinIdx % x.length] : null;
   return /* @__PURE__ */ s.jsxs("div", { className: "spd-card spd-party-list", children: [
     i !== t && /* @__PURE__ */ s.jsxs("div", { className: "spd-pilot", "data-testid": "pilot-banner", role: "status", children: [
       /* @__PURE__ */ s.jsxs("span", { children: [
@@ -59,7 +59,7 @@ const G = ({
     /* @__PURE__ */ s.jsxs("div", { className: "spd-party-meta", children: [
       /* @__PURE__ */ s.jsxs("span", { children: [
         "Loot: ",
-        /* @__PURE__ */ s.jsx("b", { style: { color: "#e8d5a8" }, children: O })
+        /* @__PURE__ */ s.jsx("b", { style: { color: "#e8d5a8" }, children: A })
       ] }),
       j && /* @__PURE__ */ s.jsxs("span", { title: "The next eligible member with room receives the item.", children: [
         "Next: ",
@@ -80,7 +80,7 @@ const G = ({
     a.heroOrder.filter((n) => n !== i && L(a, i, n)).map((n) => {
       const e = a.heroes[n], l = a.intents[n];
       if (!e) return null;
-      const A = Math.max(0, Math.min(100, e.hp / Math.max(1, e.maxHp) * 100)), m = F(e), h = e.statuses.filter((r) => r.duration > 0 && !d[r.kind]?.positive);
+      const O = Math.max(0, Math.min(100, e.hp / Math.max(1, e.maxHp) * 100)), m = B(e), h = e.statuses.filter((r) => r.duration > 0 && !d[r.kind]?.positive);
       return /* @__PURE__ */ s.jsxs("div", { className: "spd-party-card", "data-ally-id": n, children: [
         /* @__PURE__ */ s.jsx("span", { className: "spd-party-dot", style: { background: e.color } }),
         /* @__PURE__ */ s.jsxs("div", { className: "spd-party-info", children: [
@@ -112,12 +112,12 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               g(E(a, e) ?? H(e.botState?.mode), 12)
             ] }) : e.connected ? e.readyForStairs ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", style: { color: "var(--frost-hi)" }, children: "At Stairs" }) : a.turnMode === "combat" && !l ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: a.eligibleHeroIds?.includes(n) ? "Choosing" : "Recovering" }) : null : /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: e.pilotedBy ? `Led by ${a.heroes[e.pilotedBy]?.playerName ?? "a friend"}` : "Offline (AI)" })
           ] }),
-          /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-track", children: /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-fill", style: { width: `${A}%` } }) }),
+          /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-track", children: /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-fill", style: { width: `${O}%` } }) }),
           !e.dead && /* @__PURE__ */ s.jsxs("div", { className: "spd-party-conditions", children: [
             /* @__PURE__ */ s.jsxs(
               "span",
               {
-                className: m <= B ? "spd-party-torch-low" : "",
+                className: m <= F ? "spd-party-torch-low" : "",
                 title: `Torch ${f(e)} · ${Math.round(m / v * 100)}% fuel`,
                 children: [
                   "Torch ",
