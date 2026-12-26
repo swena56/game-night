@@ -19,7 +19,7 @@ describe('Procedural Sewer Dungeon Generation', () => {
     );
   });
 
-  it('validates 1,000 generated floors across all 25 depths & 5 regions with zero unreachable exits or keys', () => {
+  it('validates 1,000 generated floors across all 25 depths & 5 regions with zero unreachable exits or keys', async () => {
     const bossByDepth: Record<number, string> = {
       5: 'mire_sovereign',
       10: 'razor_phantom',
@@ -28,6 +28,8 @@ describe('Procedural Sewer Dungeon Generation', () => {
       25: 'vaelor',
     };
     for (let i = 0; i < 1000; i++) {
+      // let the worker report in: vitest gives up on one that is silent for a minute
+      if (i % 50 === 0) await new Promise((r) => setImmediate(r));
       const depth = (i % 25) + 1;
       let seq = 1;
       const floor = generateSewerFloor(depth, hashSeed(`SEED-25-${i}`), 'normal', () => `e_${seq++}`);
