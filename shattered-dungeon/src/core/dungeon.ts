@@ -1,7 +1,7 @@
 import { castOut } from './cast';
 import { pactOf } from './affixData';
 import { arenaPlan } from './arenaPlans';
-import { hangMissingSconces } from './lightPockets';
+import { darkWalk, hangMissingSconces, MAX_DARK_WALK } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
 import { knob } from './tuning';
 import { placeDarkness } from './spectral';
@@ -344,8 +344,10 @@ export function generateFloor(
         orUndo(floor, maxDepth, () => placeSleepers(floor, floorSeed, allocId));
         orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId), quietWay);
         if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed), (f) => cellarOpen(f) && quietWay(f));
+        // the rooms placed since put lamps out and close short ways
+        hangMissingSconces(floor);
+        if (darkWalk(floor).steps > MAX_DARK_WALK) continue;
         if (floor.plan) {
-          hangMissingSconces(floor);
           if (!routesOpen(floor)) continue;
           // the rooms by the stairs can be anyone's on these layouts: whoever is that close is asleep
           for (const e of floor.enemies) if (!e.isBoss && !e.isAlly && e.aiState === 'wandering' && Math.max(Math.abs(e.x - floor.entrance.x), Math.abs(e.y - floor.entrance.y)) <= 5) e.aiState = 'sleeping';
@@ -2817,7 +2819,15 @@ function addPerilousStairs(floor: DungeonFloor, floorSeed: number, maxDepth: num
     }
   }
   if (spots.length === 0) return;
-  const at = prng.pick(spots);
+  let at = prng.pick(spots);
+  // the reach above walks through crates and pillars: a corner shut in by them is no place for stairs (MAIN-16, floor 17)
+  const solid = new Set(floor.tiles.flatMap((t, i) => (t.type !== TileType.DoorLocked && t.type !== TileType.DoorSecret && !isPassable(t.type, false) ? [i] : [])));
+  const onFoot = new Set(collectReachable(floor.tiles, floor.width, floor.height, floor.entrance.x, floor.entrance.y, false, solid).map((p) => p.y * floor.width + p.x));
+  if (!onFoot.has(at.y * floor.width + at.x)) {
+    const open = spots.filter((p) => onFoot.has(p.y * floor.width + p.x));
+    if (!open.length) return;
+    at = prng.pick(open);
+  }
   floor.tiles[at.y * floor.width + at.x].type = TileType.StairsDown;
   floor.perilousStairs = at;
 }
@@ -3072,7 +3082,8 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
   // Check the finished floor: decorations and puzzles can change the route after corridors are carved.
   const unsafe = new Set<number>();
   for (let i = 0; i < tiles.length; i++) {
-    if (tiles[i].type === TileType.Lava || tiles[i].type === TileType.SealedDoor || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.PushBlock) unsafe.add(i);
+    // solid scenery too: a crate across the dry way left only the one through the lava (MAIN-133, floor 21)
+    if (tiles[i].type === TileType.Lava || !isPassable(tiles[i].type, false)) unsafe.add(i);
   }
   if (unsafe.size) {
     const safe = collectReachable(tiles, width, height, entrance.x, entrance.y, false, unsafe);

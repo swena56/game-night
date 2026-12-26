@@ -217,6 +217,8 @@ export function placeSealedWay(floor: DungeonFloor, floorSeed: number): void {
   // the rock kept for a forgotten door is spoken for
   const kept = (floor.veiled?.cells ?? []).map((c) => floor.tiles[c.y * floor.width + c.x]);
   for (const t of kept) t.type = TileType.Floor;
+  // and nobody can stand in it (MAIN-53, floor 14)
+  for (const c of floor.veiled?.cells ?? []) taken.add(c.y * floor.width + c.x);
   let n = 0;
   const make = (tpl: string, quantity = 1) => createItemFromTemplate(tpl, `way${floorSeed.toString(36)}_${n++}`, { identified: true, quantity });
   const way = (() => {

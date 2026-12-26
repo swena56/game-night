@@ -105,6 +105,9 @@ Seven rounds of work that had only ever been played apart, brought together, and
   for ever.
 
 ### Fixed
+- Every floor's light can be walked back to again: the Sleepers' room no longer leaves a stretch without a lamp.
+- A crate or a pillar no longer blocks the only dry way to the stairs, or shuts the perilous stairs in a corner.
+- A sealed way is never entered from inside solid rock.
 - A resumed run could send a patrolling foe a different way round than the run it was saved from.
 - A treasury gate could be hung in front of a wall inscription.
 - Foes queueing in a corridor no longer shuffle about at random.

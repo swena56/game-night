@@ -56,7 +56,7 @@ export function hangMissingSconces(floor: DungeonFloor): void {
     const far = darkWalk(floor);
     if (far.steps <= MAX_DARK_WALK) return;
     const { width: w, height: h, tiles } = floor;
-    const taken = new Set([...(floor.sconces ?? []), ...floor.torches].map((s) => s.y * w + s.x));
+    const taken = new Set([...(floor.sconces ?? []), ...floor.torches, ...(floor.ways ?? []), ...(floor.veiled ? [floor.veiled] : [])].map((s) => s.y * w + s.x));
     let best: { x: number; y: number; fx: number; fy: number; d: number } | null = null;
     if (floor.plan) {
       // on a road over lava the nearest wall as the crow flies may be a long walk off: take the nearest on foot

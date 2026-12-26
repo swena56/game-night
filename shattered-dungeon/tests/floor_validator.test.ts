@@ -122,3 +122,17 @@ describe('nothing walls ground off', () => {
     expect(tryBlock(g, 1, 1, [{ x: 2, y: 3 }], TileType.Statue)).toBe(true);
   });
 });
+
+describe('the first sweep of 1.4.0 on GitHub (160 MAIN seeds)', () => {
+  it.each([
+    ['MAIN-7', 14, true, 4, 'the sleepers put out the lamp nearby'],
+    ['MAIN-26', 3, false, 3, 'the same'],
+    ['MAIN-63', 13, true, 4, 'the same'],
+    ['MAIN-158', 12, false, 3, 'the same'],
+    ['MAIN-16', 17, false, 1, 'perilous stairs behind crates'],
+    ['MAIN-133', 21, false, 2, 'a crate across the only way round the lava'],
+    ['MAIN-53', 14, false, 2, 'a sealed way entered from solid rock'],
+  ] as const)('%s floor %i is whole', (seed, depth, perilous, partySize, _why) => {
+    expect(checkFloorCase({ seed, depth, maxDepth: 25, perilous, partySize }).issues).toEqual([]);
+  });
+});
