@@ -47,6 +47,7 @@ export function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if ((obj as THREE.InstancedMesh).isInstancedMesh) (obj as THREE.InstancedMesh).dispose();
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) (obj as THREE.SkinnedMesh).skeleton.dispose(); // its bone texture
     // sprites share one built-in quad; props share geometry/materials marked userData.shared (#2588 item 1)
     if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;

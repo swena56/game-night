@@ -69,6 +69,9 @@ export interface AttackPose {
   /** Off-hand / shield counter-balance rotation (x = raise, y = guard sweep). */
   offhandX: number;
   offhandY: number;
+  /** 0..1: how far wound up, and how far into the blow (1 at impact). Joints are posed from these (foeJoints.ts). */
+  wind: number;
+  strike: number;
   /** Four-phase state: anticipation/windup -> execution/strike -> contact/impact -> recovery. */
   phase: 'windup' | 'strike' | 'contact' | 'recover';
 }
@@ -212,7 +215,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       pitch = -0.14 * wind + 0.22 * s;
       stance = -0.15 * wind + 0.3 * s;
   }
-  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, phase };
+  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, wind, strike: s, phase };
 }
 
 /** Hero move from weapon family (melee) or the ranged kind it is using. */

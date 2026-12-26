@@ -92,6 +92,7 @@ import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved 
 import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { FramePacer } from './framePacer';
+import { foeAttackPose, poseJoints } from './foeJoints';
 import { addCrystalSeams, disposeMaterial, disposeObject, ownedTexture, wallBlockGeometry } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
@@ -7260,6 +7261,15 @@ export class DungeonRenderer {
         lz = vis.lunge.dz * pose.reach;
         atkPitch = pose.pitch;
         atkLift = pose.lift;
+      }
+      // Jaws, claws and paws: this foe's own way of attacking (foeJoints.ts)
+      if (vis.joints) {
+        const own = pose ? foeAttackPose(vis.kind, pose.wind, pose.strike) : null;
+        poseJoints(vis.joints, own);
+        if (own) {
+          atkPitch += own.pitch;
+          atkLift += own.lift;
+        }
       }
       // #2713: the string follows the hand and snaps forward as the arrow leaves
       const string = (vis.root.userData.bowString ??= vis.body.getObjectByName('bowString') ?? null) as THREE.Object3D | null;

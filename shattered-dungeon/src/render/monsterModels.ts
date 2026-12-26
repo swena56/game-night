@@ -21,6 +21,7 @@ import {
   type V3,
 } from './modelKit';
 import { buildChest, MIMIC_JAW_OPEN } from './chestModel';
+import type { FoeRig } from './foeJoints';
 
 /**
  * Sculpted monster models (the art pass that replaced the box-stack placeholders). Each builder adds its parts straight
@@ -33,6 +34,8 @@ export interface MonsterCtx {
   main: THREE.MeshStandardMaterial;
   accent: THREE.MeshStandardMaterial;
   enemy: Enemy;
+  /** Parts that move on their own hang on this (foeJoints.ts). */
+  rig?: FoeRig;
 }
 
 const std = (key: string, color: number, roughness = 0.7, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -908,7 +911,7 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new THREE.IcosahedronGeometry(0.065, 0), spark, [0.24, 0.99, 0.08]));
     b.add(part(new SmoothTorus(0.08, 0.006, 4, 20), spark, [0.24, 0.99, 0.08], [0.6, 0.3, 0]));
   },
-  crab({ body: b, main, accent }) {
+  crab({ body: b, main, accent, rig }) {
     // Chitin Crawler: domed carapace with banded plates and a spine ridge, stalked eyes, claw arms, three pairs of jointed legs
     const eyeGlow = glow(0xfde68a, 1.2);
     b.add(part(lathe([[0.001, 0.02], [0.2, 0.02], [0.27, 0.12], [0.3, 0.22], [0.27, 0.3], [0.16, 0.36], [0.001, 0.38]], 26), main, [0, 0, -0.02], undefined, [1.3, 1, 1.05]));
@@ -922,10 +925,15 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
       b.add(part(new SmoothSphere(0.036, 12, 10), eyeGlow, [s * 0.12, 0.45, 0.27]));
       b.add(part(new SmoothSphere(0.016, 8, 6), voidMat(), [s * 0.12, 0.45, 0.295], undefined, [1, 1, 0.5]));
       // claw arm: shoulder, elbow, wrist, then a hinged pincer
+      const from = b.children.length;
       arm(b, main, main, accent, [s * 0.24, 0.2, 0.12], [s * 0.36, 0.24, 0.26], [s * 0.34, 0.22, 0.4], 0.034);
       b.add(part(new SmoothCone(0.055, 0.2, 8), accent, [s * 0.36, 0.22, 0.5], [Math.PI / 2, 0, -s * 0.25]));
-      b.add(part(new SmoothCone(0.04, 0.15, 7), main, [s * 0.31, 0.19, 0.48], [Math.PI / 2, 0, s * 0.2]));
       b.add(part(new SmoothSphere(0.02, 8, 6), voidMat(), [s * 0.36, 0.22, 0.6]));
+      const finger = part(new SmoothCone(0.04, 0.15, 7), main, [s * 0.31, 0.19, 0.48], [Math.PI / 2, 0, s * 0.2]);
+      const [claw, pincer] = s < 0 ? (['clawL', 'pincerL'] as const) : (['clawR', 'pincerR'] as const);
+      rig?.attach(claw, [s * 0.24, 0.2, 0.12], b.children.slice(from));
+      rig?.attach(pincer, [s * 0.33, 0.2, 0.41], [finger], claw);
+      b.add(finger);
       // three jointed legs per side
       for (const z of [0.1, -0.03, -0.16]) {
         b.add(...capsuleLimb(main, [s * 0.2, 0.18, z], [s * 0.36, 0.27, z + 0.02], 0.024, 0.02));
