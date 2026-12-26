@@ -9,7 +9,8 @@ import { attackPose, enemyMove, MOVE_TIMING } from './combatAnim';
  */
 export type JointName =
   | 'head' | 'jaw' | 'tail' | 'forelegs' | 'clawL' | 'clawR' | 'pincerL' | 'pincerR'
-  | 'armL' | 'armR' | 'foreL' | 'foreR' | 'wingL' | 'wingR'; // L is the -x side
+  | 'armL' | 'armR' | 'foreL' | 'foreR' | 'wingL' | 'wingR' // L is the -x side
+  | 'legL' | 'legR' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'tripodA' | 'tripodB'; // walking (foeWalk)
 
 export class FoeRig {
   /** Bone 0 holds everything that never moves on its own. */
@@ -30,6 +31,7 @@ export class FoeRig {
     const at = new THREE.Vector3(...pivot);
     const up = parent ? this.bones.indexOf(this.joints[parent]!) : 0;
     bone.position.copy(at).sub(this.pivots[up]);
+    bone.userData.rest = bone.position.clone();
     this.bones[up].add(bone);
     const index = this.bones.push(bone) - 1;
     this.pivots.push(at);
@@ -175,11 +177,81 @@ function windPitch(kind: string): number {
   return attackPose(move, MOVE_TIMING[move].impactAt * 0.72).pitch;
 }
 
-/** Put the joints in a pose; with none given they return to rest. */
-export function poseJoints(joints: Partial<Record<JointName, THREE.Bone>>, pose: FoePose | null): void {
-  for (const name in joints) {
-    const r = pose?.joints[name as JointName];
-    joints[name as JointName]!.rotation.set(r?.[0] ?? 0, r?.[1] ?? 0, r?.[2] ?? 0);
+/** True for a foe that attacks with its own parts; the rest keep the shared lean while they wait to strike. */
+export function hasOwnAttack(kind: string): boolean {
+  return foeAttackPose(kind, 0, 0) !== null;
+}
+
+export interface FoeWalk {
+  joints: Partial<Record<JointName, V3>>;
+  /** Moved rather than turned: a crab's feet lift and reach. */
+  slide: Partial<Record<JointName, V3>>;
+  lift: number;
+  roll: number;
+  /** Jelly: + squashed flat and wide, - drawn up tall. */
+  squash: number;
+}
+
+/**
+ * How a foe goes along, from the parts it has. `stride` advances by PI a tile and wraps at 2 PI, so a cadence has to be
+ * a whole number to run on without a jump. Everything scales with `gait` (0 standing, 1 at full pace), except a
+ * flier's wings, which beat in place too; `busy` (0..1) stills those while they are needed for a blow. Null for a foe
+ * with nothing of its own to walk with.
+ */
+export function foeWalk(kind: string, joints: Partial<Record<JointName, unknown>> | undefined, stride: number, gait: number, time = 0, busy = 0): FoeWalk | null {
+  const out: FoeWalk = { joints: {}, slide: {}, lift: 0, roll: 0, squash: 0 };
+  if (kind === 'slime') {
+    // gathers itself, then spreads as it lands: one heave a tile
+    out.squash = 0.16 * Math.sin(stride * 2) * gait;
+    out.lift = 0.05 * Math.max(0, -Math.sin(stride * 2)) * gait;
+    return out;
+  }
+  if (!joints) return null;
+  if (joints.tripodA) {
+    // a scuttle: three feet down while the other three lift and reach
+    const p = stride * 3;
+    const feet = (a: number): V3 => [0, 0.06 * Math.max(0, Math.sin(a)) * gait, 0.07 * Math.cos(a) * gait];
+    out.slide = { tripodA: feet(p), tripodB: feet(p + Math.PI) };
+    out.roll = 0.035 * Math.sin(p) * gait;
+    return out;
+  }
+  if (joints.legFL) {
+    // a trot: opposite corners together. Short legs have to go round faster
+    const p = stride * (kind === 'gnoll' ? 2 : 3);
+    const swing = 0.75 * Math.sin(p) * gait;
+    out.joints = { legFL: [swing, 0, 0], legBR: [swing, 0, 0], legFR: [-swing, 0, 0], legBL: [-swing, 0, 0] };
+    out.lift = 0.03 * Math.abs(Math.cos(p)) * gait;
+    return out;
+  }
+  if (joints.legL) {
+    // two steps a tile, which is about what legs this long cover without sliding
+    const p = stride * 2;
+    const swing = 0.65 * Math.sin(p) * gait;
+    out.joints = { legL: [swing, 0, 0], legR: [-swing, 0, 0] };
+    out.lift = 0.035 * Math.abs(Math.cos(p)) * gait;
+    out.roll = 0.04 * Math.sin(p) * gait;
+    return out;
+  }
+  if (joints.wingL) {
+    const beat = Math.sin(time * 15) * (0.35 + 0.15 * gait) * (1 - busy);
+    out.joints = { wingL: [0, 0, -beat], wingR: [0, 0, beat] };
+    out.lift = -0.05 * beat;
+    return out;
+  }
+  return null;
+}
+
+/** Put the joints in a pose, with the walk added to it; with neither they return to rest. */
+export function poseJoints(joints: Partial<Record<JointName, THREE.Bone>>, pose: FoePose | null, walk: FoeWalk | null = null): void {
+  for (const key in joints) {
+    const name = key as JointName;
+    const bone = joints[name]!;
+    const r = pose?.joints[name];
+    const w = walk?.joints[name];
+    const s = walk?.slide[name];
+    bone.rotation.set((r?.[0] ?? 0) + (w?.[0] ?? 0), (r?.[1] ?? 0) + (w?.[1] ?? 0), (r?.[2] ?? 0) + (w?.[2] ?? 0));
+    bone.position.copy(bone.userData.rest as THREE.Vector3);
+    if (s) bone.position.set(bone.position.x + s[0], bone.position.y + s[1], bone.position.z + s[2]);
   }
 }
 

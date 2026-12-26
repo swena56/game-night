@@ -1404,6 +1404,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       const bPaw = new THREE.Mesh(pawGeo, accentMat);
       bPaw.position.set(sx * 0.13, 0.018, -0.11);
       body.add(fLeg, fPaw, bLeg, bPaw);
+      rig.attach(sx < 0 ? 'legFL' : 'legFR', [sx * 0.11, 0.135, 0.14], [fLeg, fPaw]);
+      rig.attach(sx < 0 ? 'legBL' : 'legBR', [sx * 0.13, 0.145, -0.16], [bLeg, bPaw]);
     }
 
     // Three-segment tail curling off to one side (whiskers dropped: too thin to read at play size).
@@ -1491,7 +1493,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     body.add(collar);
     const headParts: THREE.Object3D[] = [neck, collar];
     const jawParts: THREE.Object3D[] = [];
-    const foreParts: THREE.Object3D[] = [];
+    rig.attach('forelegs', [0, 0.38, 0.19], []); // both together in a pounce, one at a time in a trot
     for (let s = 0; s < 5; s++) {
       const ang = (s / 5) * Math.PI * 2;
       const stud = new THREE.Mesh(new SmoothCone(0.014, 0.032, 4), studMat);
@@ -1549,6 +1551,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
 
     // Four legs: rounded at every joint, so no cut cylinder ends show from above
     for (const sx of [-1, 1]) {
+      const foreParts: THREE.Object3D[] = [];
+      const from = body.children.length;
       foreParts.push(...capsuleLimb(mainMat, [sx * 0.1, 0.38, 0.19], [sx * 0.125, 0.21, 0.18], 0.062, 0.037));
       foreParts.push(limb(coatDark, [sx * 0.125, 0.21, 0.18], [sx * 0.125, 0.04, 0.235], 0.034, 0.025));
       body.add(...capsuleLimb(mainMat, [sx * 0.095, 0.38, -0.2], [sx * 0.135, 0.22, -0.16], 0.078, 0.042));
@@ -1560,17 +1564,20 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
         if (z > 0) foreParts.push(...paw);
         else body.add(...paw);
       }
+      rig.attach(sx < 0 ? 'legBL' : 'legBR', [sx * 0.095, 0.38, -0.2], body.children.slice(from));
+      rig.attach(sx < 0 ? 'legFL' : 'legFR', [sx * 0.1, 0.38, 0.19], foreParts, 'forelegs');
+      body.add(...foreParts);
     }
 
     // A tail that curves up from the haunches in one line
     const tail: V3[] = [[0, 0.41, -0.33], [0, 0.42, -0.45], [0, 0.49, -0.55], [0, 0.6, -0.59]];
     body.add(...capsuleLimb(mainMat, tail[0], tail[1], 0.036, 0.031), ...capsuleLimb(coatDark, tail[1], tail[2], 0.031, 0.026), limb(coatDark, tail[2], tail[3], 0.026, 0.004));
 
-    body.add(ribcage, waist, haunches, neck, skull, upperMuzzle, lowerJaw, nose, eyeL, eyeR, ...foreParts);
+    body.add(ribcage, waist, haunches, neck, skull, upperMuzzle, lowerJaw, nose, eyeL, eyeR);
     headParts.push(skull, upperMuzzle, nose, eyeL, eyeR);
     rig.attach('head', [0, 0.42, 0.22], headParts);
     rig.attach('jaw', [0, 0.48, 0.44], [lowerJaw, ...jawParts], 'head');
-    rig.attach('forelegs', [0, 0.38, 0.19], foreParts);
+
   } else {
     // Any kind without its own builder yet (new content): a plain blob, so it still shows up
     const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 1), mainMat);

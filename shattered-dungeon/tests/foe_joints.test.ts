@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createEnemyFromTemplate } from '../src/core/content';
 import { attackPose, enemyMove, MOVE_TIMING } from '../src/render/combatAnim';
-import { foeAttackPose, foePose, poseJoints, readiness, stepHold } from '../src/render/foeJoints';
+import { foeAttackPose, foePose, foeWalk, hasOwnAttack, poseJoints, readiness, stepHold } from '../src/render/foeJoints';
 import { createEnemyModel, type ActorVisual } from '../src/render/models';
 import { disposeObject } from '../src/render/sceneResources';
 import type { EnemyKind } from '../src/core/types';
@@ -24,6 +24,7 @@ const JOINTED: [EnemyKind, string[]][] = [
   ['succubus', ['armL', 'armR', 'wingL', 'wingR']],
 ];
 const BITERS = JOINTED.filter(([k]) => ['rat', 'albino_rat', 'fetid_rat', 'gnoll', 'crab'].includes(k));
+const WALKING = /^(leg|tripod)/;
 const make = (kind: EnemyKind) => createEnemyModel(createEnemyFromTemplate(kind, kind, 1, 1, 'normal'));
 const meshes = (vis: ActorVisual) => vis.body.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
 const skinned = (vis: ActorVisual) => meshes(vis).filter((o): o is THREE.SkinnedMesh => (o as THREE.SkinnedMesh).isSkinnedMesh);
@@ -54,7 +55,7 @@ afterAll(() => vi.unstubAllGlobals());
 describe('foe joints', () => {
   it.each(JOINTED)('%s has its moving parts and still draws one mesh per material', (kind, names) => {
     const vis = make(kind);
-    expect(Object.keys(vis.joints!).sort()).toEqual(names);
+    expect(Object.keys(vis.joints!).filter((n) => !WALKING.test(n)).sort()).toEqual(names);
     const all = meshes(vis);
     expect(new Set(all.map((m) => m.material)).size).toBe(all.length);
     expect(new Set(skinned(vis).map((m) => m.skeleton)).size).toBe(1);
@@ -78,11 +79,14 @@ describe('foe joints', () => {
     const rest = drawn(vis);
     poseJoints(vis.joints!, foeAttackPose(kind, 1, 0));
     const wound = drawn(vis);
-    expect(rest.size).toBe(names.length + 1);
+    const order = skinned(vis)[0].skeleton.bones;
+    // the hound's forelegs joint only carries its two front legs, so those are what must move
+    const parts = names.flatMap((n) => (n === 'forelegs' ? ['legFL', 'legFR'] : [n]));
+    for (const n of parts) expect(rest.has(order.indexOf(vis.joints![n as 'jaw']!)), n).toBe(true);
     for (const [bone, before] of rest) {
       const far = Math.max(...before.map((v, i) => v.distanceTo(wound.get(bone)![i])));
       if (bone === 0) expect(far).toBeLessThan(1e-5);
-      else expect(far, `bone ${bone}`).toBeGreaterThan(0.03);
+      else if (parts.includes(order[bone].name)) expect(far, `bone ${order[bone].name}`).toBeGreaterThan(0.03);
     }
     poseJoints(vis.joints!, null);
     const back = drawn(vis);
@@ -166,5 +170,53 @@ describe('the stance before the blow', () => {
     expect(stepHold(0, 0.65, null, 0.01, true)).toBe(0.65);
     expect(foePose('crab', null, 0)).toBeNull();
     expect(foePose('crab', null, 0.65)!.joints.clawR![1]).toBeGreaterThan(0.3);
+  });
+});
+
+describe('walking', () => {
+  const WALKERS: [EnemyKind, RegExp][] = [
+    ['rat', /^leg[FB][LR]$/], ['gnoll', /^leg[FB][LR]$/], ['crab', /^tripod[AB]$/], ['bat', /^wing[LR]$/],
+    ...(['skeleton', 'thief', 'prison_guard', 'brute', 'dwarf_ghoul', 'monk_enemy', 'succubus', 'gaol_bulwark', 'chain_binder', 'bell_ringer'] as EnemyKind[]).map((k): [EnemyKind, RegExp] => [k, /^leg[LR]$/]),
+  ];
+
+  it.each(WALKERS)('%s moves the parts it goes on, and only those', (kind, parts) => {
+    const vis = make(kind);
+    const rest = drawn(vis);
+    const order = skinned(vis)[0].skeleton.bones;
+    const moved = new Map<string, number>();
+    for (let i = 0; i < 12; i++) {
+      poseJoints(vis.joints!, null, foeWalk(kind, vis.joints, (i / 12) * Math.PI * 2, 1, i * 0.05));
+      for (const [bone, now] of drawn(vis)) {
+        const before = rest.get(bone)!;
+        const far = Math.max(...now.map((v, n) => v.distanceTo(before[n])));
+        moved.set(order[bone].name, Math.max(moved.get(order[bone].name) ?? 0, far));
+        // nothing is driven through the floor
+        expect(Math.min(...now.map((v) => v.y)), `${kind} ${order[bone].name}`).toBeGreaterThan(-0.09);
+      }
+    }
+    for (const [name, far] of moved) {
+      if (parts.test(name)) expect(far, name).toBeGreaterThan(0.03);
+      else expect(far, name).toBeLessThan(1e-5);
+    }
+    expect([...moved.keys()].filter((n) => parts.test(n)).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([...WALKERS, ['slime', /^$/] as [EnemyKind, RegExp]])('%s runs on without a jump when the stride wraps, and stands still at rest', (kind) => {
+    const joints = make(kind).joints;
+    const flat = (stride: number, gait: number, time = 0, busy = 0) => {
+      const w = foeWalk(kind, joints, stride, gait, time, busy)!;
+      return [w.lift, w.roll, w.squash, ...Object.values(w.joints).flat(), ...Object.values(w.slide).flat()];
+    };
+    const end = flat(Math.PI * 2 - 1e-6, 1);
+    flat(0, 1).forEach((v, i) => expect(v).toBeCloseTo(end[i], 4));
+    // standing, or a flier needing its wings for a blow
+    for (const v of flat(1.3, 0, 0.7, 1)) expect(Math.abs(v)).toBeLessThan(1e-9);
+  });
+
+  it('keeps the shared stance for a foe that can walk but has no attack of its own', () => {
+    expect(make('bell_ringer').joints).toBeDefined();
+    expect(hasOwnAttack('bell_ringer')).toBe(false);
+    expect(hasOwnAttack('skeleton')).toBe(true);
+    expect(foeWalk('golem', undefined, 1, 1)).toBeNull();
   });
 });
