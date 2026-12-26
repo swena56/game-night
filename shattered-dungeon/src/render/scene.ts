@@ -92,7 +92,7 @@ import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved 
 import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { FramePacer } from './framePacer';
-import { foeAttackPose, poseJoints } from './foeJoints';
+import { foePose, poseJoints, readiness, stepHold } from './foeJoints';
 import { addCrystalSeams, disposeMaterial, disposeObject, ownedTexture, wallBlockGeometry } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
@@ -6477,8 +6477,10 @@ export class DungeonRenderer {
       }
 
       // Intent pip: what this foe does next (melee, shot, charge, pull, open to a counter, staggered, fleeing)
+      const intent = cell?.visible && this.engine.state.status === 'playing' ? getEnemyIntent(e, floor, this.engine.state.hero).kind : null;
+      vis.ready = intent ? readiness(intent) : 0;
       if (vis.intentSprite) {
-        const kind = this.intentPips && cell?.visible ? pipKindFor(getEnemyIntent(e, floor, this.engine.state.hero).kind) : null;
+        const kind = this.intentPips && intent ? pipKindFor(intent) : null;
         vis.intentSprite.visible = kind !== null;
         if (kind) {
           const mat = vis.intentSprite.material as THREE.SpriteMaterial;
@@ -6598,7 +6600,8 @@ export class DungeonRenderer {
     }
     this.telegraphMeshes = [];
     for (const vis of this.enemyVisuals.values()) {
-      vis.windupKind = 'none';
+      // threat tiles keep one foe each, so every foe about to strike in melee is set from its own intent
+      vis.windupKind = vis.ready ? 'melee' : 'none';
     }
 
     const playing = this.engine.state.status === 'playing';
@@ -7264,7 +7267,8 @@ export class DungeonRenderer {
       }
       // Jaws, claws and paws: this foe's own way of attacking (foeJoints.ts)
       if (vis.joints) {
-        const own = pose ? foeAttackPose(vis.kind, pose.wind, pose.strike) : null;
+        vis.hold = stepHold(vis.hold ?? 0, vis.ready ?? 0, pose?.phase ?? null, dt, this.reduceMotion);
+        const own = foePose(vis.kind, pose, vis.hold, this.reduceMotion ? 0 : Math.sin(this.elapsed * 4.5 + (vis.breath ?? 0)));
         poseJoints(vis.joints, own);
         if (own) {
           atkPitch += own.pitch;
@@ -7413,10 +7417,10 @@ export class DungeonRenderer {
       if (wk !== 'none') {
         // a coiled, readable threat pose: slower and smaller than before so it doesn't jitter
         const pulse = this.reduceMotion ? 0 : Math.sin(this.elapsed * (wk === 'critical' ? 9 : 4.5));
-        const want = vis.aspect && wk === 'critical' ? 0 : wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
+        const want = vis.joints || (vis.aspect && wk === 'critical') ? 0 : wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
         vis.basePitch = (vis.basePitch ?? 0) + (want - (vis.basePitch ?? 0)) * Math.min(1, dt * 8);
         vis.body.rotation.x = vis.basePitch + atkPitch;
-        if (wk === 'aoe' || wk === 'critical') vis.body.position.y += Math.abs(pulse) * 0.05;
+        if (!vis.joints && (wk === 'aoe' || wk === 'critical')) vis.body.position.y += Math.abs(pulse) * 0.05;
         if (vis.windupOrb) {
           vis.windupOrb.visible = !vis.aspect && (wk === 'ranged' || wk === 'aoe' || wk === 'critical'); // a guardian's pose says it
           if (vis.windupOrb.visible) {

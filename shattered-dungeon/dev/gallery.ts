@@ -5,7 +5,7 @@ import { createCamperFigure } from '../src/render/npcModels';
 import { EFFECTS, emitEffect, seededRandom, type EffectId } from '../src/render/effects';
 import { PARTICLE_CAP, ParticlePool } from '../src/render/particles';
 import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION, type ProjectileStyle } from '../src/render/projectileFx';
-import { foeAttackPose, poseJoints } from '../src/render/foeJoints';
+import { foePose, poseJoints } from '../src/render/foeJoints';
 import { attackPose, bodyMaterial, deathDuration, deathPose, deathStyle, enemyMove, heroMove, impactLook, MOVE_TIMING } from '../src/render/combatAnim';
 import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
@@ -70,13 +70,14 @@ if (set === 'heroes') {
   for (const c of heroes) for (const a of as) entries.push({ name: `${c} armor ${a}`, make: () => M.createHeroModel(c, gear(null, a)).root });
   ws.forEach((w, i) => entries.push({ name: `${heroes[i % heroes.length]} weapon ${w} +${i % 4}`, make: () => M.createHeroModel(heroes[i % heroes.length], gear(w, null, i % 4)).root }));
 } else if (set === 'enemies') {
-  // &attack=0..1 freezes every foe that far through its melee attack (&joints=0: without its own moving parts, for comparison)
+  // &attack=0..1 freezes every foe that far through its melee attack (&joints=0: without its own moving parts, for comparison); &ready=0..1 holds the stance before it
   const at = q.get('attack');
   for (const k of Object.keys(ENEMY_TEMPLATES) as EnemyKind[]) entries.push({ name: k, make: () => {
     const vis = M.createEnemyModel(createEnemyFromTemplate(k, k, 1, 1, 'normal'));
-    if (at !== null) {
-      const pose = attackPose(enemyMove(k, false), Number(at));
-      const own = vis.joints && q.get('joints') !== '0' ? foeAttackPose(k, pose.wind, pose.strike) : null;
+    const ready = Number(q.get('ready') ?? 0);
+    if (at !== null || ready) {
+      const pose = attackPose(enemyMove(k, false), Number(at ?? 0));
+      const own = vis.joints && q.get('joints') !== '0' ? foePose(k, pose, ready) : null;
       if (vis.joints) poseJoints(vis.joints, own);
       vis.body.rotation.x = pose.pitch + (own?.pitch ?? 0);
       vis.body.position.y = pose.lift + (own?.lift ?? 0);

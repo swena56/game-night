@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createEnemyFromTemplate } from '../src/core/content';
 import { attackPose, MOVE_TIMING } from '../src/render/combatAnim';
-import { foeAttackPose, poseJoints } from '../src/render/foeJoints';
+import { foeAttackPose, foePose, poseJoints, readiness, stepHold } from '../src/render/foeJoints';
 import { createEnemyModel, type ActorVisual } from '../src/render/models';
 import { disposeObject } from '../src/render/sceneResources';
 import type { EnemyKind } from '../src/core/types';
@@ -108,5 +108,42 @@ describe('foe joints', () => {
     skeleton.computeBoneTexture();
     disposeObject(vis.root);
     expect(skeleton.boneTexture).toBeNull();
+  });
+});
+
+describe('the stance before the blow', () => {
+  it('coils fully for a marked blow, partly for a plain one, and not at all otherwise', () => {
+    expect(readiness('windup')).toBe(1);
+    expect(readiness('melee')).toBeGreaterThan(0.4);
+    expect(readiness('melee')).toBeLessThan(1);
+    for (const calm of ['hunt', 'sleep', 'recover', 'stunned', 'ally', 'flee', 'ranged']) expect(readiness(calm)).toBe(0);
+  });
+
+  it.each(JOINTED)('%s goes from stance into attack and back without a jump', (kind) => {
+    const dt = 1 / 120;
+    const time = MOVE_TIMING.bite.duration;
+    let hold = 0;
+    let prev: number[] | null = null;
+    let deepest = 0;
+    for (let t = 0; t < 2.5; t += dt) {
+      const p = (t - 1) / time;
+      const attack = p >= 0 && p < 1 ? attackPose('bite', p) : null;
+      hold = stepHold(hold, 0.65, attack?.phase ?? null, dt, false);
+      const own = foePose(kind, attack, hold);
+      if (!attack) deepest = Math.max(deepest, hold);
+      const j = own?.joints ?? {};
+      const now = [(own?.pitch ?? 0) + (attack?.pitch ?? 0), own?.lift ?? 0, ...(['head', 'jaw', 'tail', 'forelegs', 'clawL', 'clawR', 'pincerL', 'pincerR'] as const).flatMap((n) => j[n] ?? [0, 0, 0])];
+      // the strike itself is quick (0.03 s); anything past this is a snap
+      if (prev) now.forEach((v, i) => expect(Math.abs(v - prev![i]), `${kind} value ${i} at ${t.toFixed(3)}`).toBeLessThan(0.62));
+      if (prev && Math.abs(p) * time < dt) now.forEach((v, i) => expect(Math.abs(v - prev![i]), `${kind} ${i} as the attack starts`).toBeLessThan(0.1));
+      prev = now;
+    }
+    expect(deepest).toBeGreaterThan(0.6);
+  });
+
+  it('takes the stance at once, and without a pulse, under reduced motion', () => {
+    expect(stepHold(0, 0.65, null, 0.01, true)).toBe(0.65);
+    expect(foePose('crab', null, 0)).toBeNull();
+    expect(foePose('crab', null, 0.65)!.joints.clawR![1]).toBeGreaterThan(0.3);
   });
 });

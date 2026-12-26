@@ -34,6 +34,9 @@ export interface ActorVisual {
   weaponPivot?: THREE.Object3D;
   /** Foes: the parts that move on their own (foeJoints.ts). */
   joints?: FoeRig['joints'];
+  /** Foes: how wound up it means to stand (readiness), and how far it has got. */
+  ready?: number;
+  hold?: number;
   shieldPivot?: THREE.Object3D;
   shieldBarrier?: THREE.Mesh;
   hpBarBg?: THREE.Mesh;

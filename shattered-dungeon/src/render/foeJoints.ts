@@ -115,3 +115,29 @@ export function poseJoints(joints: Partial<Record<JointName, THREE.Bone>>, pose:
     joints[name as JointName]!.rotation.set(r?.[0] ?? 0, r?.[1] ?? 0, r?.[2] ?? 0);
   }
 }
+
+/** How far wound up a foe stands while it waits to strike, by what it means to do next: a marked blow coils fully. */
+export function readiness(intent: string): number {
+  return intent === 'windup' || intent === 'charge' ? 1 : intent === 'melee' ? 0.65 : 0;
+}
+
+/** Ease the held stance toward `ready`; the blow spends it, so it builds again from rest afterwards. */
+export function stepHold(hold: number, ready: number, phase: string | null, dt: number, still: boolean): number {
+  if (phase !== null && phase !== 'windup') return 0;
+  if (phase === 'windup') return hold; // the attack takes over from the stance; it must not sag first
+  return still ? ready : hold + (ready - hold) * Math.min(1, dt * 8);
+}
+
+/**
+ * The foe's parts right now: the attack if there is one, and the held stance under it. The stance is the start of the
+ * same wind-up, so an attack goes on from where the foe already stood. `pulse` (-1..1) keeps a held stance alive.
+ */
+export function foePose(kind: string, attack: { wind: number; strike: number } | null, hold: number, pulse = 0): FoePose | null {
+  const from = attack?.wind ?? 0;
+  const wind = Math.max(from, Math.min(1, hold * (1 + 0.08 * pulse)));
+  if (wind === 0 && !attack) return null;
+  const pose = foeAttackPose(kind, wind, attack?.strike ?? 0);
+  // the attack's own body pitch covers `from` (0.22 back at a full wind-up); the stance supplies the rest
+  if (pose) pose.pitch -= 0.22 * (wind - from);
+  return pose;
+}
