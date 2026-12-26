@@ -95,7 +95,11 @@ function gameBuildHelpers(): Plugin {
     async generateBundle(_opts, bundle) {
       const names = new Set<string>();
       for (const c of Object.values(bundle)) {
-        if (c.type === 'chunk') for (const n of c.importedBindings.three ?? []) if (n !== '*') names.add(n);
+        if (c.type !== 'chunk') continue;
+        // With `output.paths: { three: './shattered-three.js' }`, Rollup keys importedBindings under the mapped path.
+        for (const key of ['three', './shattered-three.js']) {
+          for (const n of c.importedBindings[key] ?? []) if (n !== '*') names.add(n);
+        }
       }
       // the game imports three as a namespace (`import * as THREE`), so also take every THREE.X it mentions
       for (const f of walk(path.resolve(__dirname, 'src'))) {
