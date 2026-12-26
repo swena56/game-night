@@ -438,10 +438,15 @@ export class TemporaryLightPool {
     }
   }
 
+  /**
+   * Put every light out. Also puts back any light the caller swept out of the parent group with the old floor's
+   * effects: a missing light changes NUM_POINT_LIGHTS, which recompiles every lit material on the next frame.
+   */
   clear(): void {
     for (const entry of this.lights) {
       entry.age = entry.life;
       entry.light.intensity = 0;
+      if (entry.light.parent !== this.parent) this.parent.add(entry.light);
     }
   }
 

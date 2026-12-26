@@ -161,3 +161,22 @@ This maps the 2026-12-18 graphics overhaul brief to what is in the code. "Done" 
 The performance panel (Settings → show performance) has **Run benchmark (~1 min)**. For Low and then High, it warms up for 1.5 s, then renders continuously for 25 s while the camera orbits the hero and particle bursts every half second stand in for combat. It reports rendered FPS, average/p95/p99 frame time, counts over 33 and 50 ms, CPU and GPU time, draws, triangles, estimated memory and peak particles. Each preset gets a verdict against the brief: **60 FPS** (average ≤ 17.5 ms and p95 ≤ 20 ms), **30 FPS fallback** (average ≤ 34 ms and p95 ≤ 40 ms) or below. The report includes the unmasked GPU name, user agent, viewport and DPR, and has a Copy button. Quality, overrides and camera are restored afterwards, and automatic quality step-down is held off while it runs. Keep the tab in front, since background tabs are throttled.
 
 On this host (headless SwiftShader, no GPU) the button works end to end and reports about 4 FPS with ~190 ms GPU and ~5 ms CPU per frame, correctly identifying the software rasteriser as the bottleneck. These are not device results. Run it on a capable desktop and a mid-range phone and record the reports here.
+
+## Floor-change stall and per-frame waste (2026-12-26)
+
+Measured on a real GPU (Intel HD 620, Chrome 159, ANGLE on GL, 1280x800, Medium, seed `PROFILE-1`), old and new builds taking turns on a machine that was also in use. Treat the times as rough and the counts as exact.
+
+| | Before | After |
+|---|---|---|
+| First floor change of a session (1 to 2) | 5.1 to 5.8 s | 1.1 to 2.3 s |
+| The same at High | 6.6 to 7.5 s | 1.8 to 1.9 s |
+| Shader programs compiled by it | 29 | 6 |
+| Shader program lookups per frame, floor 6 after a walk | 26 | 2 |
+| CPU per frame, floor 6 | 9.1 to 9.2 ms | 7.7 to 8.1 ms |
+| Visibility pass, floor 16, repeated | 3.0 ms | 2.0 ms |
+| Scenery meshes uploaded again by a step that reveals nothing | about 40 | 0 |
+
+- **The stall.** `floor_changed` empties `fxGroup`, which also held the lights of `TemporaryLightPool`. `NUM_POINT_LIGHTS` fell and every lit material was compiled again. The pool now puts its lights back in `clear()`. Anything that adds or removes a light has this cost.
+- **Lookups.** three.js draws a transparent `DoubleSide` material in two passes and works out its program for both, every frame. `singlePass.ts` marks the ones where order can't show. It must run before the first draw, or a third shader variant is compiled. Instanced shadow casters have depth materials of their own (`instancedShadows.ts`) for the same reason.
+- **Tried and dropped.** Compiling a new floor's shaders together with `renderer.compile` made no measurable difference, and `willReadFrequently` on the texture canvases didn't help.
+- **Left.** Entering a region still takes about 0.7 to 1.6 s: floor generation, region textures, monster models, and the few shaders only that region uses. A step takes about 14 ms, not clearly better than before.

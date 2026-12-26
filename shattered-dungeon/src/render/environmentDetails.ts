@@ -449,6 +449,8 @@ export function buildEnvironmentDetails(floor: DungeonFloor, walls: readonly Wal
         transparent: true,
         opacity: tex ? 0.55 : 0.12,
         side: THREE.DoubleSide,
+        // a flat sheet has no back half to sort behind its front: two passes would only rebuild the program twice a frame
+        forceSinglePass: true,
         depthWrite: false,
         roughness: 1,
       }),

@@ -173,11 +173,14 @@ function deriveNormalAndRoughness(
   return { normal, roughness };
 }
 
+/** The ripples are the same for every region, and working them out is slow: draw them once per page. */
+let waterNormalCanvas: HTMLCanvasElement | null = null;
+
 /**
  * Seamless tangent-space ripples: many small wave trains with whole-number frequencies (so the tile repeats without a
  * seam), headings all round the compass and falling amplitudes. A single dominant train read as rows of worms.
  */
-function createWaterNormalTexture(): THREE.CanvasTexture {
+function drawWaterNormal(): HTMLCanvasElement {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -212,7 +215,11 @@ function createWaterNormalTexture(): THREE.CanvasTexture {
     image.data[i + 3] = 255;
   }
   ctx.putImageData(image, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
+  return canvas;
+}
+
+function createWaterNormalTexture(): THREE.CanvasTexture {
+  const texture = new THREE.CanvasTexture((waterNormalCanvas ??= drawWaterNormal()));
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
