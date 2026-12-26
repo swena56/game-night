@@ -1,5 +1,5 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cr as G, eo as _, dE as f, ep as W, eq as M, er as H, dY as R, es as D, et as Y, eu as X, ev as q, ew as U, ex as K, ey as J, ez as Q, eA as V, eB as Z, eC as I, eD as P, eE as tt, eF as et, eG as B, eH as E, eI as st, eJ as at, ef as ot, eK as lt, eL as nt, eM as it, e9 as rt, eN as dt, eO as ct, a2 as ht, l as T, U as N, eP as pt, af as ut, eQ as mt } from "./shattered-chunk-gameNightEntry-CzwaHViG.js";
+import { cr as G, er as _, dE as f, es as W, et as M, eu as H, dY as L, ev as D, ew as Y, ex as X, ey as q, ez as U, eA as K, eB as J, eC as Q, eD as V, eE as Z, eF as I, eG as P, eH as tt, eI as et, eJ as B, eK as E, eL as st, eM as at, ei as ot, eN as lt, eO as nt, eP as it, ec as rt, eQ as dt, eR as ct, a2 as ht, l as T, U as N, eS as pt, af as ut, eT as mt } from "./shattered-chunk-gameNightEntry-CtCiIW9O.js";
 const A = {
   "#": f.Wall,
   ".": f.Floor,
@@ -33,13 +33,13 @@ function v(t, n, l = {}) {
   }
   return p.debugResync(), { eng: p, floor: r, foes: u, at: m };
 }
-function z(t) {
+function R(t) {
   return Object.entries(t.foes).map(([n, l]) => l.hp <= 0 ? `${n} ${l.kind}: dead` : `${n} ${l.kind} (${l.x},${l.y}) ${M(l)}${l.aiState === "sleeping" ? ", asleep" : ""}${l.targetX !== null ? ` -> (${l.targetX},${l.targetY})` : ""} hp ${l.hp}`).join("; ");
 }
 function S(t, n, l = () => t.eng.waitTurn()) {
-  const p = [`start: ${z(t)}`];
+  const p = [`start: ${R(t)}`];
   for (let r = 0; r < n; r++)
-    l(r), p.push(`turn ${r + 1}: ${z(t)}`);
+    l(r), p.push(`turn ${r + 1}: ${R(t)}`);
   return p;
 }
 const xt = [
@@ -130,7 +130,7 @@ const xt = [
       for (let $ = 0; $ < i.width; $++) {
         const x = i.tiles[d * i.width + $];
         if (x.type !== f.Void) {
-          if (R(x.type)) a.fillStyle = "#1e293b";
+          if (L(x.type)) a.fillStyle = "#1e293b";
           else if (l === "light") {
             const o = D(i, $, d, { hero: m }).brightness;
             a.fillStyle = `rgb(${Math.round(24 + o * 231)},${Math.round(24 + o * 190)},${Math.round(32 + o * 90)})`;
@@ -227,13 +227,13 @@ const kt = ({ engine: t, onRefresh: n }) => {
       wt(t)
     ] })
   ] });
-}, vt = Object.keys(B), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, L = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
+}, vt = Object.keys(B), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, z = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
   const n = t.getFloor(), l = lt(n), p = n.enemies.find((s) => s.isBoss && s.hp > 0), r = t.state.hero;
   if (!l) return null;
   const c = 11, i = p?.windup?.tiles ?? [], m = i.length ? nt(n, r, i) ?? [] : [], j = p ? it(n, p.x, p.y, r.x, r.y, { avoidHazards: !1, allowGoalOccupied: !0 }) : [], u = (s) => `${(s.x - l.x + 0.5) * c},${(s.y - l.y + 0.5) * c}`, g = [];
   for (let s = l.y; s < l.y + l.h; s++)
     for (let a = l.x; a < l.x + l.w; a++) {
-      const h = n.tiles[s * n.width + a], d = h.type === f.Lava ? "#b45309" : h.type === f.Water ? "#155e75" : R(h.type) ? "#78716c" : rt(h.type, !1) ? dt(n, a, s) ? "#57461f" : "#1c1a26" : "#111";
+      const h = n.tiles[s * n.width + a], d = h.type === f.Lava ? "#b45309" : h.type === f.Water ? "#155e75" : L(h.type) ? "#78716c" : rt(h.type, !1) ? dt(n, a, s) ? "#57461f" : "#1c1a26" : "#111";
       g.push(/* @__PURE__ */ e.jsx("rect", { x: (a - l.x) * c, y: (s - l.y) * c, width: c - 1, height: c - 1, fill: h.fire > 0 ? "#ea580c" : d }, `${a},${s}`));
     }
   return /* @__PURE__ */ e.jsxs("svg", { width: l.w * c, height: l.h * c, role: "img", "aria-label": "Arena: lit ground, marked tiles, paths", "data-testid": "boss-lab-map", style: { display: "block", margin: "4px 0" }, children: [
@@ -245,7 +245,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
     /* @__PURE__ */ e.jsx("circle", { cx: (r.x - l.x + 0.5) * c, cy: (r.y - l.y + 0.5) * c, r: 4, fill: "#60a5fa" })
   ] });
 }, Ct = ({ engine: t, onRefresh: n }) => {
-  const [l, p] = F.useState(""), r = F.useRef(L(t.state.turn));
+  const [l, p] = F.useState(""), r = F.useRef(z(t.state.turn));
   F.useEffect(() => t.events.subscribe((s) => {
     const a = r.current, h = (d) => {
       a.log = [...a.log.slice(-39), `${t.state.turn} ${d}`];
@@ -258,7 +258,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-boss-lab", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Encounter laboratory" }) }),
     /* @__PURE__ */ e.jsx("div", { children: vt.map((s, a) => /* @__PURE__ */ e.jsx("button", { className: "spd-btn", style: C, "data-testid": `boss-lab-${s}`, onClick: m(() => {
-      t.debugVisitBoss((a + 1) * 5), r.current = L(t.state.turn);
+      t.debugVisitBoss((a + 1) * 5), r.current = z(t.state.turn);
     }), children: s.replace(/_/g, " ") }, s)) }),
     c && i && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
       /* @__PURE__ */ e.jsxs("div", { children: [
