@@ -2,6 +2,25 @@
 
 Torchworn should feel immediate when you move, steady during a crowded fight, and responsive when you descend or open a full backpack. Aim for **60 FPS during active play** on representative desktops and midrange phones at a suitable preset, with an evenly paced **30 FPS fallback** on lower-end hardware. Deliver the highest visual quality each device can sustain through a full session. Keep the existing lower idle cadence for a quiet dungeon.
 
+## First pass for higher FPS on port 8000
+
+1. **Get a baseline on the machine where movement feels slow.** Refresh [Game Night on port 8000](http://localhost:8000/), open Torchworn, and enable **Show performance** in Settings. Run the built-in Low/High benchmark and copy its report. Then record the rendered FPS and p95 frame interval during a repeatable two-minute route with held arrow keys, direction changes, and a fight. Keep the tab in front and record the preset, browser, GPU and viewport. Use active play for the comparison because the dungeon intentionally draws fewer frames at idle.
+2. **Find the cheapest setting that helps.** Start from Medium with Auto Graphics off for the comparison. Rerun the same route at 75% resolution scale, then test bloom, post-processing MSAA and shadow resolution individually. Use Low as a reference. If reducing resolution or effects materially improves frame pacing, prioritize the expensive GPU pass. If both Low and Medium hitch on the same key presses, capture a browser trace and check what happens between input, the accepted turn and the first rendered movement. Check visibility updates, React commits and autosaves in the slow frames. Use the scaled resolution test even when GPU timing is unavailable.
+3. **Fix the measured bottleneck and retest.** For sustained GPU load, start with the settings with the biggest measured savings and tune Auto Graphics to scale them. For movement hitches, prioritize the largest measured main-thread cost per step. Rebuild the client served on port 8000, then replay the same route and a crowded fight at the same preset. Aim for p95 frame intervals of at most 18 ms on the 60 FPS tier or 36 ms on the 30 FPS fallback. Also compare frames over 50 ms and check that attacks, hazards and fog remain readable.
+
+### Measured resolution comparison
+
+The port 8000 build (`gameNightEntry-DTg2JelC`) ran in headless Chrome 159 on the Intel HD Graphics 620 with hardware acceleration (ANGLE OpenGL), a 1280×800 viewport and device pixel ratio 1. Medium, full model detail and Auto Graphics off were fixed. Each 12-second run used the same test-arena starting position and 24 successful alternating arrow-key taps. Each run had a 2.5-second warm-up after applying the settings. The order was 100%, 75%, 75%, 100%. Draws and triangles in the final frame were identical in all four runs (178 and 182,749).
+
+| Run | Resolution scale | Drawing buffer | Rendered FPS | Frame p95 | Frames over 50 ms | GPU draw time |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | 100% | 1276×796 | 16.44 | 133.3 ms | 83 | 26.85 ms |
+| 2 | 75% | 957×597 | 23.68 | 83.3 ms | 47 | 17.16 ms |
+| 3 | 75% | 957×597 | 22.56 | 83.3 ms | 63 | 17.85 ms |
+| 4 | 100% | 1276×796 | 18.24 | 116.7 ms | 85 | 26.00 ms |
+
+The two runs at 75% averaged 23.12 FPS, up 33% from 17.34 FPS at 100%. GPU draw time is the median of sampled rolling GPU timings per run. The comparison covers short test-arena movement on one machine. Both settings fell below the 30 FPS fallback target in this fixture. The longer exploration and combat runs are still needed for a release verdict.
+
 ## What the measurements say
 
 | Area | Evidence | First thing to verify |
