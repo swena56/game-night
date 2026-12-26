@@ -108,7 +108,10 @@ function startStaticServer() {
       await page.evaluate(() => document.querySelector('.descent-skip')?.click());
       await page.waitForSelector('.descent', { state: 'detached', timeout: 8000 });
     }
-    await page.keyboard.press('Escape'); // Dismiss the first-run tip.
+    // Dismiss the first-run tip. It comes up a moment after the descent; Escape before that would open the pause menu.
+    await page.waitForSelector('.spd-tip-card', { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.spd-tip-card', { state: 'detached', timeout: 8000 });
 
     const floorText = await page.textContent('.spd-floor-badge');
     assert.ok(floorText && /Sunken Cisterns · Floor 1/.test(floorText), `Expected Floor 1 badge, got: ${floorText}`);
