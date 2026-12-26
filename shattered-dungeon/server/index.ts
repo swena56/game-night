@@ -24,14 +24,45 @@ export function allowedOrigins(value = process.env.COOP_ORIGINS): '*' | string[]
   return list.length ? list : '*';
 }
 
-export async function createCoopServer(opts: { port?: number; saveDir?: string } = {}): Promise<CoopServerHandle> {
+/**
+ * Apply HTTP CORS headers matching `allowedOrigins()`.
+ * Returns false when a disallowed preflight request has already been rejected (403).
+ */
+export function applyHttpCors(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  origins: '*' | string[] = allowedOrigins()
+): boolean {
+  if (origins === '*') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return true;
+  }
+  res.setHeader('Vary', 'Origin');
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (!origin) return true;
+  if (origins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    return true;
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Origin not allowed.' }));
+    return false;
+  }
+  return true;
+}
+
+export async function createCoopServer(
+  opts: { port?: number; saveDir?: string; origins?: '*' | string[]; strictProtocol?: boolean } = {}
+): Promise<CoopServerHandle> {
   const saveDir = opts.saveDir ?? (process.env.COOP_SAVE_DIR || path.resolve(process.cwd(), 'data/coop-saves'));
-  const manager = new CoopRoomManager(saveDir);
+  const origins = opts.origins ?? allowedOrigins();
+  const manager = new CoopRoomManager(saveDir, { strictProtocol: opts.strictProtocol });
   const metrics = new ServerMetrics();
   const boards = new LeaderboardStore(process.env.LEADERBOARD_DIR || path.resolve(saveDir, '..', 'leaderboards'));
 
   const httpServer = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (!applyHttpCors(req, res, origins)) return;
     if (handleLeaderboard(boards, req, res)) return;
     if (req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -79,7 +110,7 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
   });
 
   const io = new Server(httpServer, {
-    cors: { origin: allowedOrigins(), methods: ['GET', 'POST'] },
+    cors: { origin: origins, methods: ['GET', 'POST'] },
     // phase 7: state packets are large, repetitive JSON (tile grids); deflate cuts them ~10x on the wire
     perMessageDeflate: { threshold: 2048 },
   });
@@ -368,14 +399,33 @@ export async function createCoopServer(opts: { port?: number; saveDir?: string }
         const room = manager.getRoom(meta.code);
         if (!room) return reply({ ok: false, error: 'Room not found.' });
         if (!payload || !isValidCommand(payload.command)) return reply({ ok: false, error: 'Unknown action.' });
+        if (payload.expectedTurnId !== undefined && (!Number.isInteger(payload.expectedTurnId) || payload.expectedTurnId < 0)) {
+          return reply({ ok: false, error: 'Invalid expectedTurnId.' });
+        }
+        if (payload.expectedDepth !== undefined && (!Number.isInteger(payload.expectedDepth) || payload.expectedDepth < 1)) {
+          return reply({ ok: false, error: 'Invalid expectedDepth.' });
+        }
+        if (
+          payload.expectedTurnMode !== undefined &&
+          payload.expectedTurnMode !== 'combat' &&
+          payload.expectedTurnMode !== 'exploration'
+        ) {
+          return reply({ ok: false, error: 'Invalid expectedTurnMode.' });
+        }
+        if (
+          payload.actionId !== undefined &&
+          (typeof payload.actionId !== 'string' || payload.actionId.trim().length === 0 || payload.actionId.length > 64)
+        ) {
+          return reply({ ok: false, error: 'Invalid actionId.' });
+        }
         const t0 = performance.now();
         try {
           const res = manager.handleCommand(room, meta.playerId, payload.command, {
             confirm: payload.confirm === undefined ? undefined : Boolean(payload.confirm),
-            expectedTurnId: Number.isInteger(payload.expectedTurnId) ? payload.expectedTurnId : undefined,
-            expectedDepth: Number.isInteger(payload.expectedDepth) ? payload.expectedDepth : undefined,
-            expectedTurnMode: payload.expectedTurnMode === 'combat' || payload.expectedTurnMode === 'exploration' ? payload.expectedTurnMode : undefined,
-            actionId: typeof payload.actionId === 'string' && payload.actionId.length <= 64 ? payload.actionId : undefined,
+            expectedTurnId: payload.expectedTurnId,
+            expectedDepth: payload.expectedDepth,
+            expectedTurnMode: payload.expectedTurnMode,
+            actionId: payload.actionId?.trim(),
             asHeroId: typeof payload.asHeroId === 'string' && payload.asHeroId.length <= 64 ? payload.asHeroId : undefined,
           });
           if (res.ok && res.packet) {

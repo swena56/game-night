@@ -13,7 +13,7 @@ const STATIC = join(__dirname, '../static');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 const PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css">
   <style>html,body{margin:0;width:100%;height:100%;background:#111}</style><main><div id="arena" style="width:100%"></div></main>
-  <script src="/kit.js"></script><script>window.UI={}</script><script src="/games/shattered-three.js"></script><script src="/games/shattered.js"></script>`;
+  <script src="/kit.js"></script><script>window.UI={}</script><script type="module" src="/games/shattered.js"></script>`;
 
 const serve = () => new Promise((resolve) => {
   const srv = http.createServer((req, res) => {

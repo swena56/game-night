@@ -17,13 +17,13 @@ function buildId(): string {
 }
 
 /**
- * Two builds (polish plan phase 7), run in this order by `npm run build:bundle`:
- * 1. `vite build`: the game, as static/games/shattered.js + shattered.css, with three.js left out (read from the
- *    global SpdThree). It records every three.js name it needs in sourcemaps/three-names.json.
- * 2. `SPD_CHUNK=three vite build`: only those three.js names (sourcemaps/three-entry.js), as static/games/shattered-three.js.
- * app.js loads shattered-three.js before shattered.js (UI_EXTRA). three changes far less often than the game, so after
- * an update a returning player gets a 304 for it. Source maps are written outside the shipped folder, to
- * shattered-dungeon/sourcemaps/ (git-ignored), for reading stack traces from player reports.
+ * Two native ESM builds (TW-603), run in this order by `npm run build:bundle`:
+ * 1. `vite build`: the game, as static/games/shattered.js + lazy static/games/shattered-chunk-*.js + shattered.css,
+ *    with `three` mapped to `./shattered-three.js` (imported only by the lazy 3D renderer chunk). Records every
+ *    three.js export needed in sourcemaps/three-names.json.
+ * 2. `SPD_CHUNK=three vite build`: tree-shaken ESM static/games/shattered-three.js (also populates globalThis.SpdThree
+ *    for debug harnesses). Because three changes far less often than the game, returning players get a 304 for it.
+ * Source maps are written outside static/ to shattered-dungeon/sourcemaps/ (git-ignored).
  */
 const OUT = path.resolve(__dirname, '../static/games');
 const MAPS = path.resolve(__dirname, 'sourcemaps');
@@ -105,12 +105,30 @@ function gameBuildHelpers(): Plugin {
       const used = [...names].filter((n) => real.has(n)).sort(); // type-only names (THREE.ColorRepresentation) drop out
       fs.mkdirSync(MAPS, { recursive: true });
       fs.writeFileSync(NAMES, JSON.stringify(used, null, 1));
-      // the three build's entry: exactly these names, so three tree-shakes as it did when it was bundled in
-      fs.writeFileSync(THREE_ENTRY, `export { ${used.join(', ')} } from 'three';\n`);
+      // Tree-shaken ESM entry for shattered-three.js; also populates globalThis.SpdThree for browser debug probes.
+      const list = used.join(', ');
+      fs.writeFileSync(
+        THREE_ENTRY,
+        `import { ${list} } from 'three';\nexport { ${list} };\nif (typeof globalThis !== 'undefined') globalThis.SpdThree = { ${list} };\n`
+      );
     },
-    writeBundle(_opts, bundle) {
+    writeBundle(opts, bundle) {
+      const outDir = path.resolve(opts.dir ?? OUT);
+      if (outDir !== OUT) return;
+      fs.mkdirSync(MAPS, { recursive: true });
+      const freshChunks = new Set(Object.keys(bundle));
+      for (const existing of fs.readdirSync(outDir)) {
+        if (/^shattered-chunk-.*\.js$/.test(existing) && !freshChunks.has(existing)) {
+          fs.unlinkSync(path.join(outDir, existing));
+        }
+      }
+      for (const existing of fs.readdirSync(MAPS)) {
+        if (/^shattered-chunk-.*\.js\.map$/.test(existing) && !freshChunks.has(existing)) {
+          fs.unlinkSync(path.join(MAPS, existing));
+        }
+      }
       for (const name of Object.keys(bundle)) {
-        if (name.endsWith('.map')) fs.renameSync(path.join(OUT, name), path.join(MAPS, name));
+        if (name.endsWith('.map')) fs.renameSync(path.join(outDir, name), path.join(MAPS, name));
       }
     },
   };
@@ -124,9 +142,12 @@ function threeBuildHelpers(): Plugin {
     buildStart() {
       if (!fs.existsSync(THREE_ENTRY)) throw new Error('Run the game build first: it writes sourcemaps/three-entry.js');
     },
-    writeBundle(_opts, bundle) {
+    writeBundle(opts, bundle) {
+      const outDir = path.resolve(opts.dir ?? OUT);
+      if (outDir !== OUT) return;
+      fs.mkdirSync(MAPS, { recursive: true });
       for (const name of Object.keys(bundle)) {
-        if (name.endsWith('.map')) fs.renameSync(path.join(OUT, name), path.join(MAPS, name));
+        if (name.endsWith('.map')) fs.renameSync(path.join(outDir, name), path.join(MAPS, name));
       }
     },
   };
@@ -135,6 +156,8 @@ function threeBuildHelpers(): Plugin {
 export default defineConfig(({ command }) => {
   const isBuild = command === 'build';
   const threeOnly = process.env.SPD_CHUNK === 'three';
+  // Native ESM code-splitting is the default (TW-603); set SPD_FORMAT=iife only for legacy single-file probes.
+  const esmSplit = process.env.SPD_FORMAT !== 'iife';
   return {
     plugins: threeOnly ? [threeBuildHelpers()] : [react(), gameBuildHelpers(), devFonts(), devDiagnostics()],
     define: {
@@ -149,19 +172,40 @@ export default defineConfig(({ command }) => {
       sourcemap: 'hidden',
       cssCodeSplit: false,
       lib: threeOnly
-        ? { entry: THREE_ENTRY, name: 'SpdThree', formats: ['iife'], fileName: () => 'shattered-three.js' }
-        : {
-            entry: path.resolve(__dirname, 'src/gameNightEntry.tsx'),
-            name: 'ShatteredDungeonUI',
-            formats: ['iife'],
-            fileName: () => 'shattered.js',
-          },
+        ? esmSplit
+          ? { entry: THREE_ENTRY, formats: ['es'], fileName: () => 'shattered-three.js' }
+          : { entry: THREE_ENTRY, name: 'SpdThree', formats: ['iife'], fileName: () => 'shattered-three.js' }
+        : esmSplit
+          ? {
+              entry: path.resolve(__dirname, 'src/gameNightEntry.tsx'),
+              formats: ['es'],
+              fileName: () => 'shattered.js',
+            }
+          : {
+              entry: path.resolve(__dirname, 'src/gameNightEntry.tsx'),
+              name: 'ShatteredDungeonUI',
+              formats: ['iife'],
+              fileName: () => 'shattered.js',
+            },
       rollupOptions: threeOnly
         ? {}
         : {
             external: ['three'],
             output: {
-              globals: { three: 'SpdThree' },
+              ...(esmSplit
+                ? {
+                    paths: { three: './shattered-three.js' },
+                    chunkFileNames: 'shattered-chunk-[name]-[hash].js',
+                    manualChunks(id: string) {
+                      if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) return 'react';
+                      if (id.includes('socket.io') || id.includes('engine.io')) return 'socket';
+                      return undefined;
+                    },
+                  }
+                : {
+                    globals: { three: 'SpdThree' },
+                    inlineDynamicImports: true,
+                  }),
               assetFileNames: (assetInfo) => {
                 if (assetInfo.name && assetInfo.name.endsWith('.css')) return 'shattered.css';
                 return 'shattered-[name][extname]';

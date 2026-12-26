@@ -61,7 +61,7 @@ function run(g: Gate): Promise<void> {
 }
 
 const commit = git('rev-parse', '--short', 'HEAD');
-const dirty = git('status', '--porcelain', '--', '.', '../static/games/shattered.js', '../static/games/shattered.css', '../static/games/shattered-three.js') !== '';
+const dirty = git('status', '--porcelain', '--', '.', '../static/games/shattered*') !== '';
 const version = (JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')) as { version: string }).version;
 const stamp = /\d+\.\d+\.\d+\+[0-9a-f]{7,}(\.dirty)?/.exec(readFileSync(join(here, '../static/games/shattered.js'), 'utf8'))?.[0] ?? 'none';
 console.log(`Torchworn ${version}, commit ${commit}${dirty ? ' with uncommitted changes' : ''}, bundle ${stamp}`);

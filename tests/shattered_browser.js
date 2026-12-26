@@ -35,8 +35,7 @@ function startStaticServer() {
     <main><div id="arena" style="width:100%"></div></main>
     <script src="/kit.js"></script>
     <script>window.UI = {};</script>
-    <script src="/games/shattered-three.js"></script>
-    <script src="/games/shattered.js"></script>`;
+    <script type="module" src="/games/shattered.js"></script>`;
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
       const p = new URL(req.url, 'http://127.0.0.1').pathname;

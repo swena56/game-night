@@ -154,9 +154,11 @@ function bakeDressing(region: RegionId, variant: number): THREE.BufferGeometry {
 const DRESSINGS = new Map<string, THREE.BufferGeometry>();
 const dressingMat = (region: RegionId): THREE.Material =>
   sharedMat(`door_dressing_${region}`, () => {
-    if (region === 'sewers') return new THREE.MeshStandardMaterial({ color: 0x4d6b35, roughness: 1, flatShading: true });
+    // Baked dressing geometries are non-indexed polyhedra/boxes with flat normals already; omit flatShading
+    // so they share the standard PBR shader program instead of compiling dedicated flatShading variants.
+    if (region === 'sewers') return new THREE.MeshStandardMaterial({ color: 0x4d6b35, roughness: 1 });
     if (region === 'prison') return new THREE.MeshStandardMaterial({ color: 0x8a4a2a, roughness: 0.85, metalness: 0.3 });
-    if (region === 'caves') return new THREE.MeshStandardMaterial({ color: 0x8b7bf0, emissive: 0x5b45d8, emissiveIntensity: 0.55, roughness: 0.25, flatShading: true });
+    if (region === 'caves') return new THREE.MeshStandardMaterial({ color: 0x8b7bf0, emissive: 0x5b45d8, emissiveIntensity: 0.55, roughness: 0.25 });
     if (region === 'metropolis') return new THREE.MeshStandardMaterial({ color: 0xd8a93f, roughness: 0.35, metalness: 0.6, emissive: 0x6b4a10, emissiveIntensity: 0.25 });
     return new THREE.MeshStandardMaterial({ color: 0xff7a2a, emissive: 0xff4a10, emissiveIntensity: 1.2, roughness: 0.6 });
   });
@@ -174,15 +176,17 @@ export function createDoorMesh(kind: DoorKind, seed = 0, stone?: THREE.Material,
   let geos = BAKED.get(key);
   if (!geos) BAKED.set(key, (geos = bakeDoor(kind, variant)));
   const boss = kind === 'boss';
+  // Lift timber/iron albedo and add subtle dark-side ambient response so shut doors on camera-facing walls
+  // read clearly as wood & iron instead of crushing to #000 (visionField still darkens memory/unexplored tiles).
   const timber = boss
-    ? sharedPbrMat('door_wood_boss', 'wood', 0x4a3c38, { roughness: 0.85 })
+    ? sharedPbrMat('door_wood_boss', 'wood', 0x6b554c, { roughness: 0.78, emissive: 0x241614, emissiveIntensity: 0.26 })
     : kind === 'locked'
-      ? sharedPbrMat('door_wood_locked', 'wood', 0x7a5a3a, { roughness: 0.86 })
-      : sharedPbrMat('door_wood', 'wood', 0x8f6d47, { roughness: 0.88 });
-  const iron = sharedPbrMat('door_iron', 'metal', 0x565b63, { metalness: 0.62, roughness: 0.5 });
+      ? sharedPbrMat('door_wood_locked', 'wood', 0x936e48, { roughness: 0.80, emissive: 0x22170e, emissiveIntensity: 0.22 })
+      : sharedPbrMat('door_wood', 'wood', 0xa88258, { roughness: 0.80, emissive: 0x261a10, emissiveIntensity: 0.24 });
+  const iron = sharedPbrMat('door_iron', 'metal', 0x757d8a, { metalness: 0.52, roughness: 0.44, emissive: 0x1b2028, emissiveIntensity: 0.22 });
 
   const root = new THREE.Group();
-  root.add(new THREE.Mesh(geos.frame, stone ?? sharedPbrMat('door_stone', 'stone', 0x8a8a86, { roughness: 0.92 })));
+  root.add(new THREE.Mesh(geos.frame, stone ?? sharedPbrMat('door_stone', 'stone', 0x9fa3a8, { roughness: 0.85, emissive: 0x181c22, emissiveIntensity: 0.2 })));
   if (region) {
     const dk = `${region}${variant}`;
     let g = DRESSINGS.get(dk);
@@ -194,7 +198,7 @@ export function createDoorMesh(kind: DoorKind, seed = 0, stone?: THREE.Material,
   hinge.add(new THREE.Mesh(geos.wood, timber), new THREE.Mesh(geos.iron, iron));
   if (geos.lock) {
     const mat = boss
-      ? sharedMat('door_seal', () => new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xdc2626, emissiveIntensity: 1.1, roughness: 0.3, flatShading: true }))
+      ? sharedMat('door_seal', () => new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xdc2626, emissiveIntensity: 1.1, roughness: 0.3 }))
       : sharedMat('door_brass', () => new THREE.MeshStandardMaterial({ color: 0xe0ad48, emissive: 0xb45309, emissiveIntensity: 0.4, metalness: 0.55, roughness: 0.36 }));
     hinge.add(new THREE.Mesh(geos.lock, mat));
   }

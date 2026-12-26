@@ -410,7 +410,7 @@ export function createRegionTextures(region: RegionId = 'sewers'): SewerTextureS
     ctx.fillRect(4, 4, 7, 5);
     ctx.fillRect(51, 53, 8, 6);
     ctx.globalAlpha = 1;
-  });
+  }, { repeat: true });
 
   // 8 visually distinct 64x64 weathered medieval stone floor tile variations
   const makeFloorVariant = (variantIdx: number): THREE.CanvasTexture =>

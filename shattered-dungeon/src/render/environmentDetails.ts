@@ -385,7 +385,9 @@ export function buildEnvironmentDetails(floor: DungeonFloor, walls: readonly Wal
     out.push({ inst, items });
   };
 
-  add(new THREE.DodecahedronGeometry(0.095, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02, flatShading: true }), rubble, true);
+  // DodecahedronGeometry(detail=0) is already non-indexed with flat face normals; omit flatShading so rubble
+  // shares the instanced MeshStandardMaterial shader program with bones and moss.
+  add(new THREE.DodecahedronGeometry(0.095, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02 }), rubble, true);
   add(new THREE.CapsuleGeometry(0.012, 0.11, 2, 5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), bones);
   add(new THREE.SphereGeometry(0.5, 10, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.97, metalness: 0 }), moss);
   {

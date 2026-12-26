@@ -72,7 +72,7 @@ export function chestLidAngle(t: number): number {
 
 // ---------- materials ----------
 
-let grainTex: { map: THREE.DataTexture; bump: THREE.DataTexture } | null = null;
+let grainTex: { map: THREE.DataTexture; normal: THREE.DataTexture } | null = null;
 
 /** Periodic value noise in [0,1) built from integer-frequency sines, so the texture tiles. */
 function wave(u: number, v: number, seed: number): number {
@@ -89,11 +89,11 @@ function wave(u: number, v: number, seed: number): number {
  * lays along each board's length; boards sample different v bands, so each comes out a slightly different tone. A
  * scatter of scratches and dents goes into both the colour and the bump.
  */
-function woodGrain(): { map: THREE.DataTexture; bump: THREE.DataTexture } {
+function woodGrain(): { map: THREE.DataTexture; normal: THREE.DataTexture } {
   if (grainTex) return grainTex;
   const W = 256, H = 256;
   const col = new Uint8Array(W * H * 4);
-  const bump = new Uint8Array(W * H * 4);
+  const normal = new Uint8Array(W * H * 4);
   const height = new Float32Array(W * H);
   const tone = new Float32Array(W * H);
   let seed = 7;
@@ -141,16 +141,31 @@ function woodGrain(): { map: THREE.DataTexture; bump: THREE.DataTexture } {
       height[k] -= 0.18;
     }
   }
-  for (let i = 0; i < W * H; i++) {
-    const t = Math.max(0, Math.min(1, tone[i]));
-    // warm, slightly desaturated oak: the material colour tints it further
-    col[i * 4] = Math.round(255 * t);
-    col[i * 4 + 1] = Math.round(255 * t * 0.93);
-    col[i * 4 + 2] = Math.round(255 * t * 0.84);
-    col[i * 4 + 3] = 255;
-    const h = Math.round(255 * Math.max(0, Math.min(1, height[i])));
-    bump[i * 4] = bump[i * 4 + 1] = bump[i * 4 + 2] = h;
-    bump[i * 4 + 3] = 255;
+  for (let y = 0; y < H; y++) {
+    const yPrev = ((y + H - 1) & (H - 1)) * W;
+    const yCurr = y * W;
+    const yNext = ((y + 1) & (H - 1)) * W;
+    for (let x = 0; x < W; x++) {
+      const i = yCurr + x;
+      const o = i * 4;
+      const t = tone[i] < 0 ? 0 : tone[i] > 1 ? 1 : tone[i];
+      // warm, slightly desaturated oak: the material colour tints it further
+      col[o] = (255 * t + 0.5) | 0;
+      col[o + 1] = (255 * t * 0.93 + 0.5) | 0;
+      col[o + 2] = (255 * t * 0.84 + 0.5) | 0;
+      col[o + 3] = 255;
+      // Tangent-space normal map derived from the grain height field so chests share the
+      // standard (map + normalMap) PBR shader program instead of compiling a unique bumpMap program.
+      const xPrev = (x + W - 1) & (W - 1);
+      const xNext = (x + 1) & (W - 1);
+      const dx = (height[yCurr + xPrev] - height[yCurr + xNext]) * 2.2;
+      const dy = (height[yPrev + x] - height[yNext + x]) * 2.2;
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1.0);
+      normal[o] = ((dx * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      normal[o + 1] = ((dy * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      normal[o + 2] = ((invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      normal[o + 3] = 255;
+    }
   }
   const make = (data: Uint8Array, srgb: boolean) => {
     const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
@@ -163,15 +178,15 @@ function woodGrain(): { map: THREE.DataTexture; bump: THREE.DataTexture } {
     tex.needsUpdate = true;
     return tex;
   };
-  grainTex = { map: make(col, true), bump: make(bump, false) };
+  grainTex = { map: make(col, true), normal: make(normal, false) };
   return grainTex;
 }
 
 function chestMats() {
   const tex = woodGrain();
   return {
-    oak: sharedMat('chest_oak', () => new THREE.MeshStandardMaterial({ color: 0x86684a, map: tex.map, bumpMap: tex.bump, bumpScale: 1.2, roughness: 0.82 })),
-    darkOak: sharedMat('chest_oak_dark', () => new THREE.MeshStandardMaterial({ color: 0x4e3a28, map: tex.map, bumpMap: tex.bump, bumpScale: 1, roughness: 0.9 })),
+    oak: sharedMat('chest_oak', () => new THREE.MeshStandardMaterial({ color: 0x86684a, map: tex.map, normalMap: tex.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.82 })),
+    darkOak: sharedMat('chest_oak_dark', () => new THREE.MeshStandardMaterial({ color: 0x4e3a28, map: tex.map, normalMap: tex.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.9 })),
     // forged iron, blackened and dull: enough metalness to catch a torch, rough enough not to shine
     iron: sharedMat('chest_iron', () => new THREE.MeshStandardMaterial({ color: 0x55565a, metalness: 0.6, roughness: 0.5 })),
     // weathered bronze, not polished gold

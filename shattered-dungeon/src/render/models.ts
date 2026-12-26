@@ -263,9 +263,29 @@ interface ShadeOpts {
   ao?: boolean;
 }
 
+const UNIFIED_SHADE_KEY = 'torchworn_shade_v3';
+
+interface ShadeUniforms {
+  uAoStrength: { value: number };
+  uRimColor: { value: THREE.Color };
+  uRimStrength: { value: number };
+}
+
+const shadeUniformsMap = new WeakMap<THREE.Material, ShadeUniforms>();
+
+let sharedWindupCrownGeo: THREE.RingGeometry | null = null;
+function getWindupCrownGeo(): THREE.RingGeometry {
+  if (!sharedWindupCrownGeo) {
+    sharedWindupCrownGeo = new THREE.RingGeometry(0.17, 0.24, 24);
+    sharedWindupCrownGeo.userData.shared = true;
+  }
+  return sharedWindupCrownGeo;
+}
+
 /**
- * One shader patch for every model material, so a material that has rim light and contact shade compiles to one shared
- * program per combination (the cache key) instead of one per material:
+ * One unified shader patch for every model material (rim light + floor contact shade) using uniform toggles,
+ * so AO-only, rim-only, and rim+AO materials all share a single compiled WebGL program (`torchworn_shade_v3`)
+ * instead of compiling 3× separate variants per material feature bucket.
  * - rim: a subtle sculptural Fresnel rim, so silhouettes separate from shadowed dungeon stone on desktop and phones
  * - ao: contact shade, darkening a model toward the floor (world height 0 to ~0.3) so it sits on the ground instead of
  *   floating; a hovering monster rises out of it on its own. Applied by finishModel to standing models only, never to
@@ -275,37 +295,60 @@ function installShade(mat: THREE.MeshStandardMaterial, opts: ShadeOpts): void {
   const cur = (mat.userData.shade ?? {}) as ShadeOpts;
   const next: ShadeOpts = { rim: opts.rim ?? cur.rim, ao: opts.ao ?? cur.ao };
   mat.userData.shade = next;
-  const key = `torchworn_shade_v2_${next.rim ? 1 : 0}${next.ao ? 1 : 0}`;
+
+  let uniforms = shadeUniformsMap.get(mat);
+  if (uniforms) {
+    uniforms.uAoStrength.value = next.ao ? 1.0 : 0.0;
+    if (next.rim) {
+      uniforms.uRimColor.value.setHex(next.rim.color);
+      uniforms.uRimStrength.value = next.rim.strength;
+    } else {
+      uniforms.uRimStrength.value = 0.0;
+    }
+    return;
+  }
+
+  uniforms = {
+    uAoStrength: { value: next.ao ? 1.0 : 0.0 },
+    uRimColor: { value: new THREE.Color(next.rim?.color ?? 0x000000) },
+    uRimStrength: { value: next.rim?.strength ?? 0.0 },
+  };
+  shadeUniformsMap.set(mat, uniforms);
+
   mat.onBeforeCompile = (shader) => {
-    const sh = mat.userData.shade as ShadeOpts;
-    if (sh.ao) {
-      shader.vertexShader = 'varying float vTwWorldY;\n' + shader.vertexShader.replace(
+    const u = shadeUniformsMap.get(mat)!;
+    shader.uniforms.uAoStrength = u.uAoStrength;
+    shader.uniforms.uRimColor = u.uRimColor;
+    shader.uniforms.uRimStrength = u.uRimStrength;
+    shader.vertexShader =
+      'varying float vTwWorldY;\n' +
+      shader.vertexShader.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\n  vTwWorldY = (modelMatrix * vec4(transformed, 1.0)).y;'
       );
-      shader.fragmentShader = 'varying float vTwWorldY;\n' + shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float twAo = smoothstep(-0.02, 0.34, vTwWorldY);
-        diffuseColor.rgb *= mix(0.52, 1.0, twAo * twAo * (3.0 - 2.0 * twAo));`
-      );
-    }
-    if (sh.rim) {
-      shader.uniforms.uRimColor = { value: new THREE.Color(sh.rim.color) };
-      shader.uniforms.uRimStrength = { value: sh.rim.strength };
-      shader.fragmentShader =
-        `uniform vec3 uRimColor;\nuniform float uRimStrength;\n` +
-        shader.fragmentShader.replace(
+    shader.fragmentShader =
+      'varying float vTwWorldY;\nuniform float uAoStrength;\nuniform vec3 uRimColor;\nuniform float uRimStrength;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+        if (uAoStrength > 0.0) {
+          float twAo = smoothstep(-0.02, 0.34, vTwWorldY);
+          diffuseColor.rgb *= mix(1.0, mix(0.52, 1.0, twAo * twAo * (3.0 - 2.0 * twAo)), uAoStrength);
+        }`
+        )
+        .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-        float rimNdotV = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
-        float rimUp = smoothstep(-0.35, 0.72, normal.y);
-        float rimEdge = pow(max(0.0001, 1.0 - rimNdotV), 2.5) * (0.35 + 0.65 * rimUp);
-        totalEmissiveRadiance += uRimColor * rimEdge * uRimStrength;`
+        if (uRimStrength > 0.0) {
+          float rimNdotV = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+          float rimUp = smoothstep(-0.35, 0.72, normal.y);
+          float rimEdge = pow(max(0.0001, 1.0 - rimNdotV), 2.5) * (0.35 + 0.65 * rimUp);
+          totalEmissiveRadiance += uRimColor * rimEdge * uRimStrength;
+        }`
         );
-    }
   };
-  mat.customProgramCacheKey = () => key;
+  mat.customProgramCacheKey = () => UNIFIED_SHADE_KEY;
   mat.needsUpdate = true;
 }
 
@@ -329,7 +372,7 @@ export function finishModel<T extends THREE.Object3D>(obj: T): T {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       const std = m as THREE.MeshStandardMaterial;
-      if (!std.isMeshStandardMaterial || std.userData.noAo || std.userData.shade?.ao) continue;
+      if (!std.isMeshStandardMaterial || std.userData.noAo || (std.userData.shade?.ao && shadeUniformsMap.has(std))) continue;
       installShade(std, { ao: true });
     }
   });
@@ -1605,7 +1648,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   root.add(statusRing);
 
   const sleepSprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: getSleepSpriteTexture(), transparent: true, opacity: 0.88, depthTest: false })
+    new THREE.SpriteMaterial({ map: getSleepSpriteTexture(), transparent: true, opacity: 0.88, depthTest: false, toneMapped: false })
   );
   sleepSprite.position.set(0.22, enemy.isBoss ? 1.5 : barY, 0);
   sleepSprite.scale.set(0.38, 0.38, 1);
@@ -1613,7 +1656,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   root.add(sleepSprite);
 
   const alertSprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: getAlertSpriteTexture('alert'), transparent: true, opacity: 0.95, depthTest: false })
+    new THREE.SpriteMaterial({ map: getAlertSpriteTexture('alert'), transparent: true, opacity: 0.95, depthTest: false, toneMapped: false })
   );
   alertSprite.position.set(0, enemy.isBoss ? 1.8 : barY + 0.27, 0);
   alertSprite.scale.set(0.42, 0.42, 1);
@@ -1629,13 +1672,25 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   intentSprite.renderOrder = 12;
   root.add(intentSprite);
 
+  // Translucent pulsing crown halo elevated cleanly above the enemy's head so marked-blow wind-ups
+  // read clearly without an opaque disc covering the creature's torso/shield silhouette.
+  const windupCrownY = Math.max(Number.isFinite(bodyTop) ? bodyTop + 0.09 : barY - 0.04, barY - 0.06);
   const windupOrb = new THREE.Mesh(
-    new SmoothSphere(0.13, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 })
+    getWindupCrownGeo(),
+    new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.56,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
   );
-  windupOrb.position.set(0, 0.56, 0.34);
+  windupOrb.rotation.x = -Math.PI / 2;
+  windupOrb.position.set(0, windupCrownY, 0);
+  windupOrb.renderOrder = 11;
   windupOrb.visible = false;
-  body.add(windupOrb);
+  root.add(windupOrb);
 
   const allyRing = sigilDecal('ally', ALLY_COLOR, 0.52, 0.95);
   allyRing.rotation.x = -Math.PI / 2;

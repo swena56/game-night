@@ -1,4 +1,15 @@
 import { kv } from './kv';
+import {
+  canSplitFloors,
+  clearFloorCache,
+  deleteSlotFromIDB,
+  isCorruptSaveMarker,
+  loadSlotFromIDB,
+  quarantineSlotInIDB,
+  saveSplitToIDB,
+  STORE_FLOORS,
+  withSlotLock,
+} from './floorStore';
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
 import { ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
 import { WEAPON_MASTERY_DEFS } from '../core/loot';
@@ -23,7 +34,7 @@ export interface SeedBookmark {
 }
 
 const DB_NAME = 'shattered_dungeon_3d';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_SAVES = 'saves';
 const STORE_META = 'meta';
 
@@ -52,11 +63,13 @@ function openDB(): Promise<IDBDatabase | null> {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_SAVES)) db.createObjectStore(STORE_SAVES);
         if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META);
+        if (!db.objectStoreNames.contains(STORE_FLOORS)) db.createObjectStore(STORE_FLOORS);
       };
       req.onsuccess = () => {
         const db = req.result;
         const forget = () => {
           dbPromise = null;
+          clearFloorCache();
         };
         db.onclose = forget;
         db.onversionchange = () => {
@@ -81,6 +94,7 @@ function openDB(): Promise<IDBDatabase | null> {
 export function _resetSaveDbForTests(): void {
   dbPromise = null;
   written.clear();
+  clearFloorCache();
 }
 
 const previousSlot = (slotKey: string) => `previous:${slotKey}`;
@@ -113,7 +127,8 @@ function writeSlotMark(slotKey: string, state: GameState | null): void {
  */
 function sameMoment(a: GameState | null | undefined, b: GameState): boolean {
   return Boolean(a?.config && b.config) && a!.turn === b.turn && a!.currentDepth === b.currentDepth &&
-    a!.config.seed === b.config.seed && a!.config.heroClass === b.config.heroClass;
+    a!.config.seed === b.config.seed && a!.config.heroClass === b.config.heroClass &&
+    (a!.config.runId ?? '') === (b.config.runId ?? '');
 }
 
 /**
@@ -124,16 +139,28 @@ function sameMoment(a: GameState | null | undefined, b: GameState): boolean {
  */
 export const BACKUP_TURNS = 40;
 export const CHEAP_MS = 16;
-interface Moment { config: { seed: string; heroClass: string }; turn: number; currentDepth: number }
+interface Moment { config: { seed: string; heroClass: string; runId?: string }; turn: number; currentDepth: number }
 interface Written { last: Moment; backup: Moment | null; /** how long moving the old save aside held the page last time */ cost: number }
 const written = new Map<string, Written>();
-const momentOf = (s: GameState): Moment => ({ config: { seed: s.config.seed, heroClass: s.config.heroClass }, turn: s.turn, currentDepth: s.currentDepth });
+const momentOf = (s: GameState): Moment => ({
+  config: { seed: s.config.seed, heroClass: s.config.heroClass, ...(s.config.runId !== undefined ? { runId: s.config.runId } : {}) },
+  turn: s.turn,
+  currentDepth: s.currentDepth,
+});
 
 /** Whether this save has to move the one before it aside. */
 export function backupDue(known: Written | undefined, state: GameState): boolean {
   if (!known?.backup || known.cost < CHEAP_MS) return true;
   const { last, backup } = known;
-  if (last.config.seed !== state.config.seed || last.config.heroClass !== state.config.heroClass || last.currentDepth !== state.currentDepth) return true;
+  if (
+    last.config.seed !== state.config.seed ||
+    last.config.heroClass !== state.config.heroClass ||
+    (last.config.runId ?? '') !== (state.config.runId ?? '') ||
+    backup.config.seed !== state.config.seed ||
+    backup.config.heroClass !== state.config.heroClass ||
+    (backup.config.runId ?? '') !== (state.config.runId ?? '') ||
+    last.currentDepth !== state.currentDepth
+  ) return true;
   // a run opened again from an earlier moment is behind its own copy
   return state.turn < last.turn || state.turn - backup.turn >= BACKUP_TURNS;
 }
@@ -142,116 +169,109 @@ export function backupDue(known: Written | undefined, state: GameState): boolean
 export const saveDelay = (lastCostMs: number): number => Math.round(Math.min(4000, Math.max(400, lastCostMs * 30)));
 
 /** Store a run. Resolves false when neither IndexedDB nor localStorage took it (full disk, private mode…). */
-export async function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
-  const db = await openDB();
-  if (db) {
-    const known = written.get(slotKey);
-    const due = !state.config || backupDue(known, state);
-    let backup = known?.backup ?? null;
-    let cost = known?.cost ?? 0;
-    const ok = await new Promise<boolean>((resolve) => {
-      try {
-        const tx = db.transaction(STORE_SAVES, 'readwrite');
-        const store = tx.objectStore(STORE_SAVES);
-        if (due) {
-          const current = store.get(slotKey);
-          current.onsuccess = () => {
-            const t = performance.now();
-            const old = current.result as GameState | undefined;
-            if (old != null && !sameMoment(old, state)) {
-              store.put(old, previousSlot(slotKey));
-              backup = old.config ? momentOf(old) : null;
-              cost = performance.now() - t;
-            }
-            store.put(state, slotKey);
-          };
-        } else store.put(state, slotKey);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch {
-        resolve(false);
+export function saveGameSlot(slotKey: string, state: GameState): Promise<boolean> {
+  return withSlotLock(slotKey, async () => {
+    const db = await openDB();
+    if (db) {
+      const known = written.get(slotKey);
+      const due = !state.config || backupDue(known, state);
+      let backup = known?.backup ?? null;
+      let cost = known?.cost ?? 0;
+
+      if (db.objectStoreNames.contains(STORE_FLOORS) && canSplitFloors(state)) {
+        const res = await saveSplitToIDB(db, STORE_SAVES, slotKey, previousSlot(slotKey), state, due, sameMoment, momentOf);
+        if (res.ok) {
+          if (res.backupUpdated) {
+            backup = res.backup ?? null;
+            cost = res.cost ?? cost;
+          }
+          if (state.config) written.set(slotKey, { last: momentOf(state), backup, cost });
+          writeSlotMark(slotKey, state);
+          return true;
+        }
+      } else {
+        const ok = await new Promise<boolean>((resolve) => {
+          try {
+            const tx = db.transaction(STORE_SAVES, 'readwrite');
+            const store = tx.objectStore(STORE_SAVES);
+            if (due) {
+              const current = store.get(slotKey);
+              current.onsuccess = () => {
+                const t = performance.now();
+                const old = current.result as GameState | undefined;
+                if (old != null && !sameMoment(old, state)) {
+                  store.put(old, previousSlot(slotKey));
+                  backup = old.config ? momentOf(old) : null;
+                  cost = performance.now() - t;
+                }
+                store.put(state, slotKey);
+              };
+            } else store.put(state, slotKey);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+          } catch {
+            resolve(false);
+          }
+        });
+        if (ok) {
+          if (state.config) written.set(slotKey, { last: momentOf(state), backup, cost });
+          writeSlotMark(slotKey, state);
+          return true;
+        }
       }
-    });
-    if (ok) {
-      if (state.config) written.set(slotKey, { last: momentOf(state), backup, cost });
+    }
+    try {
+      const key = `spd_save_${slotKey}`;
+      const previous = kv.getItem(key);
+      let same = false;
+      try {
+        same = previous !== null && sameMoment(JSON.parse(previous) as GameState, state);
+      } catch {
+        /* unreadable: keep it as the backup, as ever */
+      }
+      if (previous !== null && !same) kv.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
+      kv.setItem(key, JSON.stringify(state));
       writeSlotMark(slotKey, state);
       return true;
-    }
-  }
-  try {
-    const key = `spd_save_${slotKey}`;
-    const previous = kv.getItem(key);
-    let same = false;
-    try {
-      same = previous !== null && sameMoment(JSON.parse(previous) as GameState, state);
     } catch {
-      /* unreadable: keep it as the backup, as ever */
+      return false;
     }
-    if (previous !== null && !same) kv.setItem(`spd_save_${previousSlot(slotKey)}`, previous);
-    kv.setItem(key, JSON.stringify(state));
-    writeSlotMark(slotKey, state);
-    return true;
-  } catch {
-    return false;
-  }
+  });
 }
 
 /**
  * Move a save that failed to load out of the way (kept under `corrupt-<time>-<slot>` for a bug report)
  * so the next launch starts clean instead of tripping over it again.
  */
-export async function quarantineSave(slotKey: string, raw: unknown): Promise<void> {
-  writeSlotMark(slotKey, null);
-  const key = `corrupt-${Date.now()}-${slotKey}`;
-  const db = await openDB();
-  if (db) {
-    await new Promise<void>((resolve) => {
-      try {
-        const tx = db.transaction(STORE_SAVES, 'readwrite');
-        const store = tx.objectStore(STORE_SAVES);
-        store.put(raw, key);
-        store.delete(slotKey);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-    return;
-  }
-  try {
-    kv.setItem(`spd_save_${key}`, JSON.stringify(raw));
-  } catch {
-    /* no room for the copy: still drop the bad save */
-  }
-  try {
-    kv.removeItem(`spd_save_${slotKey}`);
-  } catch {
-    /* ignore */
-  }
+export function quarantineSave(slotKey: string, raw: unknown): Promise<void> {
+  return withSlotLock(slotKey, async () => {
+    written.delete(slotKey);
+    clearFloorCache(slotKey);
+    writeSlotMark(slotKey, null);
+    const key = `corrupt-${Date.now()}-${slotKey}`;
+    const db = await openDB();
+    if (db) {
+      await quarantineSlotInIDB(db, STORE_SAVES, slotKey, key, raw);
+      return;
+    }
+    try {
+      kv.setItem(`spd_save_${key}`, JSON.stringify(raw));
+    } catch {
+      /* no room for the copy: still drop the bad save */
+    }
+    try {
+      kv.removeItem(`spd_save_${slotKey}`);
+    } catch {
+      /* ignore */
+    }
+  });
 }
 
-export async function loadGameSlot(slotKey: string, previous = false): Promise<GameState | null> {
-  if (previous) slotKey = previousSlot(slotKey);
-  const db = await openDB();
-  if (db) {
-    const found = await new Promise<GameState | null>((resolve) => {
-      try {
-        const tx = db.transaction(STORE_SAVES, 'readonly');
-        const req = tx.objectStore(STORE_SAVES).get(slotKey);
-        req.onsuccess = () => resolve((req.result as GameState) ?? null);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
-    if (found) return found;
-  }
-  // localStorage also holds runs saved while IndexedDB was unavailable or full
+function loadLocalStorageSlot(targetKey: string): GameState | null {
   const raw = (() => {
     try {
-      return kv.getItem(`spd_save_${slotKey}`);
+      return kv.getItem(`spd_save_${targetKey}`);
     } catch {
       return null;
     }
@@ -265,27 +285,55 @@ export async function loadGameSlot(slotKey: string, previous = false): Promise<G
   }
 }
 
-export async function deleteGameSlot(slotKey: string): Promise<void> {
-  written.delete(slotKey);
-  writeSlotMark(slotKey, null);
+function isUsableFallback(candidate: GameState | null): candidate is GameState {
+  if (!candidate || typeof candidate !== 'object' || isCorruptSaveMarker(candidate)) return false;
+  const floors = (candidate as { floors?: Record<number, unknown> }).floors;
+  if (floors !== undefined) {
+    if (!floors || typeof floors !== 'object' || Array.isArray(floors) || Object.keys(floors).length === 0) return false;
+    if (Number.isInteger(candidate.currentDepth) && !(candidate.currentDepth in floors)) return false;
+  }
+  return true;
+}
+
+export async function loadGameSlot(slotKey: string, previous = false): Promise<GameState | null> {
+  const targetKey = previous ? previousSlot(slotKey) : slotKey;
   const db = await openDB();
   if (db) {
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_SAVES, 'readwrite');
-      const store = tx.objectStore(STORE_SAVES);
-      store.delete(slotKey);
-      store.delete(previousSlot(slotKey));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
+    const res = await loadSlotFromIDB(db, STORE_SAVES, targetKey);
+    if (res.status === 'ok') return res.state;
+    if (res.status === 'corrupt') {
+      if (!previous) {
+        const backupKey = previousSlot(slotKey);
+        const backupRes = await loadSlotFromIDB(db, STORE_SAVES, backupKey);
+        if (backupRes.status === 'ok' && isUsableFallback(backupRes.state)) return backupRes.state;
+        const lsBackup = loadLocalStorageSlot(backupKey);
+        if (isUsableFallback(lsBackup)) return lsBackup;
+      }
+      return res.corrupt as unknown as GameState;
+    }
   }
-  // also clear a localStorage copy (written when IndexedDB was unavailable or full)
-  try {
-    kv.removeItem(`spd_save_${slotKey}`);
-    kv.removeItem(`spd_save_${previousSlot(slotKey)}`);
-  } catch {
-    // ignore
-  }
+  // localStorage also holds runs saved while IndexedDB was unavailable or full
+  return loadLocalStorageSlot(targetKey);
+}
+
+export function deleteGameSlot(slotKey: string): Promise<void> {
+  return withSlotLock(slotKey, async () => {
+    written.delete(slotKey);
+    clearFloorCache(slotKey);
+    clearFloorCache(previousSlot(slotKey));
+    writeSlotMark(slotKey, null);
+    const db = await openDB();
+    if (db) {
+      await deleteSlotFromIDB(db, STORE_SAVES, slotKey, previousSlot(slotKey));
+    }
+    // also clear a localStorage copy (written when IndexedDB was unavailable or full)
+    try {
+      kv.removeItem(`spd_save_${slotKey}`);
+      kv.removeItem(`spd_save_${previousSlot(slotKey)}`);
+    } catch {
+      // ignore
+    }
+  });
 }
 
 const BOOKMARK_KEY = 'spd_seed_bookmarks';

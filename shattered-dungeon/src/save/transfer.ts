@@ -10,6 +10,7 @@ import { floorNumber } from '../core/runStats';
 import type { GameState } from '../core/types';
 import { commit, kv } from './kv';
 import { asideSlot } from './aside';
+import { isCorruptSaveMarker, isSplitSaveEnvelope } from './floorStore';
 import { loadGameSlot, saveGameSlot } from './storage';
 
 export const TRANSFER_VERSION = 1;
@@ -33,6 +34,13 @@ export interface TransferFile {
   aside?: GameState;
 }
 
+function isCompletePlayableRun(run: GameState | null): run is GameState {
+  if (!run || isSplitSaveEnvelope(run) || isCorruptSaveMarker(run)) return false;
+  if (run.status !== 'playing') return false;
+  const floors = run.floors;
+  return Boolean(floors && typeof floors === 'object' && Object.keys(floors).length > 0 && floors[run.currentDepth]);
+}
+
 export async function exportProgress(slotKey: string, build: string): Promise<string> {
   const keys: Record<string, string> = {};
   for (const k of TRANSFER_KEYS) {
@@ -41,7 +49,15 @@ export async function exportProgress(slotKey: string, build: string): Promise<st
   }
   const run = await loadGameSlot(slotKey);
   const aside = await loadGameSlot(asideSlot(slotKey));
-  const file: TransferFile = { app: 'torchworn', v: TRANSFER_VERSION, build, made: new Date().toISOString(), keys, ...(run?.status === 'playing' ? { run } : {}), ...(aside?.status === 'playing' ? { aside } : {}) };
+  const file: TransferFile = {
+    app: 'torchworn',
+    v: TRANSFER_VERSION,
+    build,
+    made: new Date().toISOString(),
+    keys,
+    ...(isCompletePlayableRun(run) ? { run } : {}),
+    ...(isCompletePlayableRun(aside) ? { aside } : {}),
+  };
   return JSON.stringify(file);
 }
 

@@ -11,11 +11,11 @@ const { passTitle } = require('./shattered_title');
   const server = http.createServer((req, res) => {
     if (req.url === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end('<div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script src="/shattered-three.js"></script><script src="/shattered.js"></script>');
+      return res.end('<div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script type="module" src="/shattered.js"></script>');
     }
     const name = path.basename(req.url || '');
     if (name.endsWith('.woff2')) { res.writeHead(200, { 'Content-Type': 'font/woff2' }); return fs.createReadStream(path.join(root, '..', 'fonts', name)).pipe(res); }
-    if (!['shattered.js', 'shattered-three.js', 'shattered.css'].includes(name)) { res.writeHead(404); return res.end(); }
+    if (!/^shattered(-three|-chunk-[\w.-]+)?\.js$|^shattered\.css$/.test(name) || !fs.existsSync(path.join(root, name))) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8' });
     fs.createReadStream(path.join(root, name)).pipe(res);
   });

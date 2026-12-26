@@ -3,7 +3,7 @@
 // Set GRAPHICS_CLIENT_JS to an older built client to capture a comparable baseline.
 const { chromium } = require('playwright-core');
 const { passTitle } = require('./shattered_title');
-const { readFileSync, writeFileSync, mkdirSync } = require('node:fs');
+const { existsSync, readFileSync, writeFileSync, mkdirSync } = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
@@ -13,12 +13,15 @@ const path = require('node:path');
     '/games/shattered-three.js': ['text/javascript', 'static/games/shattered-three.js'],
     '/games/shattered.css': ['text/css', 'static/games/shattered.css'],
   };
-  const html = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css"><style>html,body{margin:0;width:100%;height:100%}</style><div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script src="/games/shattered-three.js"></script><script src="/games/shattered.js"></script>';
+  const html = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css"><style>html,body{margin:0;width:100%;height:100%}</style><div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script type="module" src="/games/shattered.js"></script>';
   const server = http.createServer((req, res) => {
-    const asset = files[req.url];
-    if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); }
-    else if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); }
+    const u = (req.url || '').split('?')[0];
+    const asset = files[u];
+    const chunk = /^\/games\/(shattered-chunk-[\w.-]+\.js)$/.exec(u);
+    if (u === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); }
+    else if (u === '/favicon.ico') { res.writeHead(204); res.end(); }
     else if (asset) { res.writeHead(200, { 'Content-Type': asset[0] }); res.end(readFileSync(path.resolve(asset[1]))); }
+    else if (chunk && existsSync(path.resolve('static/games', chunk[1]))) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(readFileSync(path.resolve('static/games', chunk[1]))); }
     else { res.writeHead(404); res.end(); }
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });

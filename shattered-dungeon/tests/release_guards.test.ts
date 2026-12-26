@@ -31,6 +31,36 @@ describe('a page and a co-op server of different versions', () => {
     expect(allowedOrigins('')).toBe('*');
     expect(allowedOrigins('https://a.example, https://b.example')).toEqual(['https://a.example', 'https://b.example']);
   });
+
+  it('HTTP endpoints enforce COOP_ORIGINS instead of returning wildcard *', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tw-cors-'));
+    server = await createCoopServer({
+      port: 0,
+      saveDir: dir,
+      origins: ['https://allowed.example'],
+    });
+    const base = `http://127.0.0.1:${server.port}`;
+
+    const allowedRes = await fetch(`${base}/health`, {
+      headers: { Origin: 'https://allowed.example' },
+    });
+    expect(allowedRes.status).toBe(200);
+    expect(allowedRes.headers.get('access-control-allow-origin')).toBe('https://allowed.example');
+    expect(allowedRes.headers.get('vary')).toContain('Origin');
+
+    const deniedRes = await fetch(`${base}/rooms`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(deniedRes.headers.get('access-control-allow-origin')).toBeNull();
+    expect(deniedRes.headers.get('vary')).toContain('Origin');
+
+    const deniedPreflight = await fetch(`${base}/leaderboard`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(deniedPreflight.status).toBe(403);
+    expect(deniedPreflight.headers.get('access-control-allow-origin')).toBeNull();
+  }, 20000);
 });
 
 describe('saving a long run', () => {

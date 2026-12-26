@@ -157,11 +157,13 @@ export function createMirrorMesh(stone: StoneMats = defaultStone()): THREE.Group
   const g = new THREE.Group();
   const bronze = sharedPbrMat('mirror_bronze', 'metal', 0x94703a, { metalness: 0.76, roughness: 0.36 });
   const glass = sharedMat('mirror_glass', () => new THREE.MeshStandardMaterial({
-    color: 0xcfdde8, metalness: 0.9, roughness: 0.1, emissive: 0x7dd3fc, emissiveIntensity: 0.14, flatShading: true,
+    color: 0xcfdde8, metalness: 0.9, roughness: 0.1, emissive: 0x7dd3fc, emissiveIntensity: 0.14,
   }));
   g.add(part(new BevelBox(0.68, 0.1, 0.68), stone.dark, [0, 0.05, 0]));
   g.add(part(new THREE.CylinderGeometry(0.29, 0.33, 0.08, 8), stone.light, [0, 0.14, 0], [0, Math.PI / 8, 0]));
-  g.add(part(new THREE.CylinderGeometry(0.235, 0.235, 0.84, 8, 1), glass, [0, 0.6, 0], [0, Math.PI / 8, 0]));
+  const paneGeo = new THREE.CylinderGeometry(0.235, 0.235, 0.84, 8, 1).toNonIndexed();
+  paneGeo.computeVertexNormals();
+  g.add(part(paneGeo, glass, [0, 0.6, 0], [0, Math.PI / 8, 0]));
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
     g.add(part(new BevelBox(0.034, 0.86, 0.034), bronze, [Math.cos(a) * 0.237, 0.6, Math.sin(a) * 0.237], [0, -a, 0]));

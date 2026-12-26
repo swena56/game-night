@@ -24,6 +24,7 @@ import { raceEventsFor, raceViewFor } from '../src/core/race';
 import { huntEventsFor, huntViewFor } from '../src/core/hunt';
 import { filterEventsFor, filterStateFor, isCompetitiveSettings, modeOf, MODE_META, normalizeComp, type ViewerInfo } from '../src/core/competitive';
 import type { CompSettings, GameMode } from '../src/core/coopTypes';
+import { sanitizeCompetitiveState } from './visibility';
 
 const PLAYER_COLORS = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'];
 
@@ -169,12 +170,14 @@ export const MAX_ROOMS = Math.max(1, Number(process.env.COOP_MAX_ROOMS) || 200);
 export class CoopRoomManager {
   private rooms = new Map<string, ManagedRoom>();
   private saveDir: string;
+  private strictProtocol: boolean;
   /** Rooms whose save was set aside because a newer build wrote it. */
   private newerSaves = new Set<string>();
   private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
 
-  constructor(saveDir: string) {
+  constructor(saveDir: string, opts: { strictProtocol?: boolean } = {}) {
     this.saveDir = saveDir;
+    this.strictProtocol = opts.strictProtocol ?? process.env.COOP_STRICT_PROTOCOL === '1';
     fs.mkdirSync(saveDir, { recursive: true });
   }
 
@@ -598,7 +601,8 @@ export class CoopRoomManager {
   /** Phase 6: the packet one viewer may see (competitive rooms hide what their team does not know). */
   public packetFor(room: ManagedRoom, packet: ServerStatePacket, playerId: string | undefined): ServerStatePacket {
     const p = this.viewPacket(room, packet, playerId);
-    return { ...p, state: wireState(p.state) };
+    const safe = sanitizeCompetitiveState(p.state, playerId);
+    return { ...p, state: wireState(safe) };
   }
 
   private viewPacket(room: ManagedRoom, packet: ServerStatePacket, playerId: string | undefined): ServerStatePacket {
@@ -948,14 +952,43 @@ export class CoopRoomManager {
     room: ManagedRoom,
     playerId: string,
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string; asHeroId?: string } = {}
+    opts: {
+      confirm?: boolean;
+      expectedTurnId?: number;
+      expectedDepth?: number;
+      expectedTurnMode?: 'combat' | 'exploration';
+      actionId?: string;
+      asHeroId?: string;
+      strictProtocol?: boolean;
+    } = {}
   ): { ok: boolean; error?: string; packet?: ServerStatePacket; duplicate?: boolean } {
-    if (!room.engine || room.phase !== 'playing') {
+    if (!room.engine) {
       return { ok: false, error: 'Game is not running.' };
     }
     const p = room.players.get(playerId);
     if (!p || p.spectator || p.isBot) {
       return { ok: false, error: 'Spectators cannot issue gameplay commands.' };
+    }
+
+    const actionId = typeof opts.actionId === 'string' ? opts.actionId.trim() : undefined;
+    if (opts.actionId !== undefined && (!actionId || actionId.length > 64)) {
+      return { ok: false, error: 'Invalid actionId.' };
+    }
+    if (opts.expectedTurnId !== undefined && (!Number.isInteger(opts.expectedTurnId) || opts.expectedTurnId < 0)) {
+      return { ok: false, error: 'Invalid expectedTurnId.' };
+    }
+    if (opts.expectedDepth !== undefined && (!Number.isInteger(opts.expectedDepth) || opts.expectedDepth < 1)) {
+      return { ok: false, error: 'Invalid expectedDepth.' };
+    }
+    if (opts.expectedTurnMode !== undefined && opts.expectedTurnMode !== 'combat' && opts.expectedTurnMode !== 'exploration') {
+      return { ok: false, error: 'Invalid expectedTurnMode.' };
+    }
+    // Idempotently acknowledge retries even if the previous execution ended the match.
+    if (actionId && room.engine.tookAction(actionId)) {
+      return { ok: true, duplicate: true };
+    }
+    if (room.phase !== 'playing') {
+      return { ok: false, error: 'Game is not running.' };
     }
 
     let actorId = playerId;
@@ -970,7 +1003,12 @@ export class CoopRoomManager {
       actorId = opts.asHeroId;
     }
 
-    const res = room.engine.handlePlayerCommand(actorId, command, opts);
+    const strictProtocol = opts.strictProtocol ?? this.strictProtocol;
+    const res = room.engine.handlePlayerCommand(actorId, command, {
+      ...opts,
+      actionId,
+      strictProtocol,
+    });
     if (!res.ok) return { ok: false, error: res.error };
     if (res.duplicate) return { ok: true, duplicate: true };
 

@@ -149,7 +149,7 @@ function helpers(e, r) {
 }
 
 const FILES = { '/games/shattered.js': 'text/javascript', '/games/shattered-three.js': 'text/javascript', '/games/shattered.css': 'text/css' };
-const HTML = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css"><style>html,body{margin:0;width:100%;height:100%;background:#000}.still *,.still *::before,.still *::after{animation:none!important;transition:none!important;caret-color:transparent!important}</style><div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script src="/games/shattered-three.js"></script><script src="/games/shattered.js"></script>';
+const HTML = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css"><style>html,body{margin:0;width:100%;height:100%;background:#000}.still *,.still *::before,.still *::after{animation:none!important;transition:none!important;caret-color:transparent!important}</style><div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script type="module" src="/games/shattered.js"></script>';
 /** TileType is a const enum in the bundle, so its numbers are read from the source, where they are written. */
 function tileNumbers() {
   const src = fs.readFileSync(path.join(ROOT, 'shattered-dungeon/src/core/types.ts'), 'utf8').match(/enum TileType \{([\s\S]*?)\n\}/)[1];
@@ -282,6 +282,8 @@ async function compare(page, before, now, tol) {
     const url = req.url.split('?')[0];
     if (url === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(HTML); return; }
     if (FILES[url]) { res.writeHead(200, { 'Content-Type': `${FILES[url]}; charset=utf-8` }); res.end(fs.readFileSync(path.join(ROOT, 'static', url))); return; }
+    const chunk = /^\/games\/(shattered-chunk-[\w.-]+\.js)$/.exec(url);
+    if (chunk && fs.existsSync(path.join(ROOT, 'static/games', chunk[1]))) { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }); res.end(fs.readFileSync(path.join(ROOT, 'static/games', chunk[1]))); return; }
     const font = url.endsWith('.woff2') && path.join(ROOT, 'static/fonts', path.basename(url));
     if (font && fs.existsSync(font)) { res.writeHead(200, { 'Content-Type': 'font/woff2' }); res.end(fs.readFileSync(font)); return; }
     res.writeHead(404); res.end();

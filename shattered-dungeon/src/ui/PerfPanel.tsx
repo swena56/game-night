@@ -1,17 +1,21 @@
 /** The performance panel, its dev diagnostics, and the GPU soak controls. Moved out of App.tsx whole (TW-107). */
 import { useEffect, useRef, useState } from 'react';
-import { DungeonRenderer } from '../render/scene';
+import type { DungeonRenderer } from '../render/scene';
 import { GameEngine } from '../core/engine';
 import type { SoakVariant } from '../render/soakFlags';
 import { SOAK_VARIANTS } from '../render/soakFlags';
 import type { TerrainMemorySnapshot as SoakTerrainMemory } from '../render/terrainMemory';
-import { formatMiB } from '../render/resourceMemory';
 import type { ServerStatsLite } from './perfProbe';
 import { gameNightProbe } from './perfProbe';
 import { formatServerLine } from './perfProbe';
 import { formatClientLine } from './perfProbe';
 import { formatBenchmark } from '../render/benchmark';
 import { BUILD_ID } from '../buildInfo';
+
+/** Format bytes in MiB without pulling Three.js resource walkers into the entry chunk (TW-603). */
+function formatMiB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MiB`;
+}
 
 /** Performance panel (#2588 item 10): refreshed twice a second from the renderer. */
 interface RunDiag {

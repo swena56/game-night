@@ -207,6 +207,11 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
               {hasRarity(it) && <WorksWith mates={worksWithWorn(hero, it)} />}
             </span>
             {!expanded && (ev.deltas.some((d) => d.dir !== 0 && d.vs !== undefined) ? <Glance deltas={ev.deltas} /> : <span className="spd-hint-line spd-mk-one">{it.description}</span>)}
+            {!si.showpiece && (
+              <span className="spd-mk-cue" aria-hidden="true">
+                {expanded ? 'Hide details ▴' : 'Details ▾'}
+              </span>
+            )}
           </span>
         </button>
         <div className="spd-mk-buy">

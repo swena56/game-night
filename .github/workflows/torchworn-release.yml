@@ -30,8 +30,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/committed" && cp ../static/games/shattered* "$RUNNER_TEMP/committed/"
           npm run build:bundle
           # the build id names the commit, so it differs between the two and is left out of the comparison
-          for f in shattered.js shattered-three.js shattered.css; do
-            cmp <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$RUNNER_TEMP/committed/$f") <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "../static/games/$f")
+          for f in ../static/games/shattered.js ../static/games/shattered-three.js ../static/games/shattered.css ../static/games/shattered-chunk-*.js; do
+            [ -e "$f" ] || continue
+            b="$(basename "$f")"
+            cmp <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$RUNNER_TEMP/committed/$b") <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$f")
           done
           git checkout -- ../static/games
       - name: Every machine gate

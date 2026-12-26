@@ -19,7 +19,8 @@ import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
 import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
-import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot } from './itemRarity';
+import { grantSalvageMaterials } from './crafting';
+import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot, sealPact } from './itemRarity';
 import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
 import { burstPouch, EXOTIC_BOLTS, exoticBolt, exoticGathers, exoticLanding, hatchetHit, shatterExotic, tickArtifactBreath, tickPuddles } from './actions/expansion';
@@ -1602,7 +1603,7 @@ export class CoopEngine {
   public handlePlayerCommand(
     heroId: string,
     command: PlayerCommand,
-    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string } = {}
+    opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string; strictProtocol?: boolean } = {}
   ): { ok: boolean; error?: string; resolved: boolean; duplicate?: boolean } {
     this.lastRejectReason = null;
 
@@ -1616,6 +1617,12 @@ export class CoopEngine {
         });
         return { ok: true, resolved: false, duplicate: true };
       }
+    }
+
+    if (opts.strictProtocol && !opts.actionId) {
+      const error = 'Action ID is required in strict protocol mode.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
     }
 
     if (this.state.status !== 'playing') {
@@ -1634,6 +1641,11 @@ export class CoopEngine {
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
       return { ok: false, error, resolved: false };
     }
+    if (opts.strictProtocol && this.state.turnMode === 'combat' && (opts.expectedTurnId === undefined || opts.expectedDepth === undefined)) {
+      const error = 'Combat actions require expectedTurnId and expectedDepth in strict protocol mode.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
+    }
     if (opts.expectedDepth !== undefined && opts.expectedDepth !== this.state.currentDepth) {
       const error = 'Floor changed — action cancelled.';
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
@@ -1644,9 +1656,14 @@ export class CoopEngine {
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
       return { ok: false, error, resolved: false };
     }
-    // Enforce strict expectedTurnId only in Tactical Combat so concurrent exploration moves/bot ticks never fail spuriously
+    if (opts.expectedTurnId !== undefined && (!Number.isInteger(opts.expectedTurnId) || opts.expectedTurnId < 0 || opts.expectedTurnId > this.state.turnId)) {
+      const error = 'Stale or invalid turn ID — select your next action.';
+      this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
+      return { ok: false, error, resolved: false };
+    }
+    // Enforce strict expectedTurnId in Tactical Combat (and always in strictProtocol mode) so concurrent exploration moves/bot ticks never fail spuriously by default
     if (
-      this.state.turnMode === 'combat' &&
+      (this.state.turnMode === 'combat' || opts.strictProtocol) &&
       opts.expectedTurnId !== undefined &&
       opts.expectedTurnId !== this.state.turnId
     ) {
@@ -2418,8 +2435,18 @@ export class CoopEngine {
         return false;
       }
       this.state.sharedGold += res.value.gold;
+      let totalScrap = 0;
+      let totalDust = 0;
+      if (!this.state.match) {
+        for (const it of res.value.items) {
+          const y = grantSalvageMaterials(hero, it);
+          totalScrap += y.scrap;
+          totalDust += y.arcaneDust;
+        }
+      }
+      const mats = [totalScrap ? `+${totalScrap} Scrap` : '', totalDust ? `+${totalDust} Dust` : ''].filter(Boolean).join(', ');
       const n = res.value.items.length;
-      this.addLog(`♻️ ${hero.playerName} salvaged ${n === 1 ? res.value.items[0].name : `${n} items`} (+${res.value.gold}g shared).`, 'loot');
+      this.addLog(`♻️ ${hero.playerName} salvaged ${n === 1 ? this.getDisplayName(res.value.items[0]) : `${n} items`} (+${res.value.gold}g shared${mats ? `, ${mats}` : ''}).`, 'loot');
       return true;
     }
     if (cmd.type === 'item_mark') {
@@ -2454,17 +2481,23 @@ export class CoopEngine {
         return false;
       }
       this.state.sharedGold += res.value.gold;
-      this.addLog(`${hero.playerName} took ${res.value.taken.name}${cmd.mode === 'salvage' ? `, salvaging ${res.value.given.name} (+${res.value.gold}g)` : `, leaving ${res.value.given.name}`}.`, 'loot');
+      if (cmd.mode === 'salvage' && !this.state.match) grantSalvageMaterials(hero, res.value.given);
+      this.addLog(`${hero.playerName} took ${this.getDisplayName(res.value.taken)}${cmd.mode === 'salvage' ? `, salvaging ${this.getDisplayName(res.value.given)} (+${res.value.gold}g)` : `, leaving ${this.getDisplayName(res.value.given)}`}.`, 'loot');
       return true;
     }
     if (cmd.type === 'salvage_ground') {
-      const res = salvageGround(hero, this.getFloor(), String(cmd.groundItemId));
+      const floor = this.getFloor();
+      const existing = floor.groundItems.find((g) => g.item.id === String(cmd.groundItemId) && g.x === hero.x && g.y === hero.y);
+      const res = salvageGround(hero, floor, String(cmd.groundItemId));
       if (!res.ok) {
         this.lastRejectReason = res.reason;
         return false;
       }
+      if (existing) clearCacheNote(floor, existing);
       this.state.sharedGold += res.value.gold;
-      this.addLog(`♻️ ${hero.playerName} salvaged ${res.value.item.name} from the floor (+${res.value.gold}g shared).`, 'loot');
+      const mats = !this.state.match ? grantSalvageMaterials(hero, res.value.item) : { scrap: 0, arcaneDust: 0 };
+      const matText = [mats.scrap ? `+${mats.scrap} Scrap` : '', mats.arcaneDust ? `+${mats.arcaneDust} Dust` : ''].filter(Boolean).join(', ');
+      this.addLog(`♻️ ${hero.playerName} salvaged ${this.getDisplayName(res.value.item)} from the floor (+${res.value.gold}g shared${matText ? `, ${matText}` : ''}).`, 'loot');
       return true;
     }
     if (cmd.type === 'pickup_ground') {
@@ -2624,13 +2657,26 @@ export class CoopEngine {
             if (!c) continue;
             if (c.type === TileType.DoorSecret) {
               c.type = TileType.DoorClosed;
+              c.explored = true;
               found++;
               credit(this.state, hero.id, 'secretsFound');
               this.gearEvent(hero, 'discover');
             } else if (c.type === TileType.TrapHidden) {
               c.type = TileType.TrapRevealed;
+              c.explored = true;
               found++;
               credit(this.state, hero.id, 'trapsFound');
+            }
+            const mimicChest = floor.chests.find((ch) => !ch.opened && ch.isMimic && ch.x === hero.x + dx && ch.y === hero.y + dy);
+            if (mimicChest) {
+              mimicChest.opened = true;
+              const mimic = createScaledMimic(this.allocId(), mimicChest.x, mimicChest.y, floor.depth, this.state.settings.difficulty);
+              mimic.carriedItems = [...mimicChest.items];
+              mimicChest.items = [];
+              floor.enemies.push(mimic);
+              this.scheduler.add(mimic.id, this.state.time + 1);
+              found++;
+              this.addLog(`⚠️ ${hero.playerName} spots teeth along the chest rim — it's a Mimic!`, 'danger');
             }
             const dIdx = floor.mimicDisguises?.findIndex((m) => m.x === hero.x + dx && m.y === hero.y + dy) ?? -1;
             if (dIdx !== -1 && floor.mimicDisguises) {
@@ -3014,6 +3060,7 @@ export class CoopEngine {
           removeStatus(hero.statuses, 'corrosion');
           removeStatus(hero.statuses, 'burning');
         }
+        if (!this.state.match) this.passiveSpot(hero);
         afterHeroStep(this.delveCtx());
         // If another teammate was already waiting at the stairs and our arrival completes party gathering, descend cleanly!
         this.checkPendingStairsTransition();
@@ -3358,25 +3405,50 @@ export class CoopEngine {
         const item = hero.inventory[idx];
         if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return 0;
         const cur = hero.equipment[item.category];
-        if (heldByCurse(hero, cur)) return 0;
+        if (cur && heldByCurse(hero, cur)) {
+          cur.cursedKnown = true;
+          const msg = `You cannot remove your cursed ${this.getDisplayName(cur)}!`;
+          this.lastRejectReason = msg;
+          this.addLog(`${hero.playerName}: ${msg}`, 'danger');
+          return 0;
+        }
         if (item.category === 'armor' && cur?.hasSeal) {
           cur.hasSeal = false;
           item.hasSeal = true;
+          if (item.level === 0 && cur.level > 0) {
+            item.level = Math.max(item.level, 1);
+          }
+          this.addLog(`${hero.playerName} transfers their Aegis Sigil onto the new armor.`, 'positive');
         }
         hero.inventory.splice(idx, 1);
         if (cur) hero.inventory.push(cur);
         hero.equipment[item.category] = item;
+        item.cursedKnown = true;
+        if (item.cursed && !this.state.match) sealPact(item, String(floor.seed));
+        if (item.category === 'ring') hero.ringEquipTurns = 0;
         this.recalcHeroDerived(hero);
-        this.addLog(`${hero.playerName} equipped ${item.name}.`, 'info');
+        if (item.cursed) {
+          this.addLog(`A chill grips ${hero.playerName} — ${this.getDisplayName(item)} is cursed!`, 'danger');
+        } else {
+          this.addLog(`${hero.playerName} equipped ${this.getDisplayName(item)}.`, 'info');
+        }
         return 1;
       }
 
       case 'unequip_slot': {
         const cur = hero.equipment[cmd.slot];
-        if (!cur || heldByCurse(hero, cur)) return 0;
+        if (!cur) return 0;
+        if (heldByCurse(hero, cur)) {
+          cur.cursedKnown = true;
+          const msg = `You cannot unequip a cursed item! Use a Scroll of Remove Curse.`;
+          this.lastRejectReason = msg;
+          this.addLog(`${hero.playerName}: ${msg}`, 'danger');
+          return 0;
+        }
         hero.equipment[cmd.slot] = null;
         hero.inventory.push(cur);
         this.recalcHeroDerived(hero);
+        this.addLog(`${hero.playerName} unequipped ${this.getDisplayName(cur)}.`, 'info');
         return 1;
       }
 
@@ -6083,6 +6155,15 @@ export class CoopEngine {
         }
       }
 
+      // Auto-identify worn rings after 15 turns (#2579 item 5)
+      if (h.equipment.ring && !h.equipment.ring.identified) {
+        h.ringEquipTurns = (h.ringEquipTurns ?? 0) + 1;
+        if (h.ringEquipTurns >= 15) {
+          h.equipment.ring.identified = true;
+          this.addLog(`${h.playerName} realizes they are wearing ${this.getDisplayName(h.equipment.ring)}!`, 'positive');
+        }
+      }
+
       tickRelics(h);
       // Vanguard Aegis Sigil shield recharge
       if (h.equipment.armor?.hasSeal && h.shield < h.maxShield) {
@@ -6222,8 +6303,10 @@ export class CoopEngine {
           if (gi.item.templateId !== PACK_STRAP && autoSalvageMatches(recipient, gi.item, this.evalCtx)) {
             const gold = salvageValue(gi.item);
             this.state.sharedGold += gold;
+            const mats = !this.state.match ? grantSalvageMaterials(recipient, gi.item) : { scrap: 0, arcaneDust: 0 };
+            const matText = [mats.scrap ? `+${mats.scrap} Scrap` : '', mats.arcaneDust ? `+${mats.arcaneDust} Dust` : ''].filter(Boolean).join(', ');
             if (nextLootIndex !== null) this.state.lootRoundRobinIdx = nextLootIndex;
-            this.addLog(`♻️ ${recipient.playerName} auto-salvaged ${gi.item.name} (+${gold}g shared).`, 'loot');
+            this.addLog(`♻️ ${recipient.playerName} auto-salvaged ${this.getDisplayName(gi.item)} (+${gold}g shared${matText ? `, ${matText}` : ''}).`, 'loot');
             continue;
           }
           // bots clear their own suggested junk when the pack fills, then give up the least useful thing for an important find
@@ -6652,6 +6735,45 @@ export class CoopEngine {
     return 0;
   }
 
+  private getDisplayName(item: Item): string {
+    const known = item.identified || this.state.identifiedTemplates.includes(item.templateId);
+    const lvlStr = item.level > 0 && known ? ` +${item.level}` : item.level < 0 && known ? ` ${item.level}` : '';
+    const curseStr = item.cursed && item.cursedKnown ? ' [Cursed]' : '';
+    return `${item.name}${lvlStr}${curseStr}`;
+  }
+
+  /**
+   * Passive spotting (#2585 item 2): every step in co-op, adjacent hidden doors or traps have a deterministic
+   * chance to be noticed (scouting classes and sneaking notice more) without perturbing the main combat RNG.
+   */
+  private passiveSpot(hero: CoopHero): void {
+    const floor = this.getFloor();
+    const scout = hero.heroClass === 'rogue' || hero.heroClass === 'huntress';
+    const chance = (scout ? 0.3 : 0.15) + (hero.sneaking ? 0.1 : 0);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = hero.x + dx;
+        const ty = hero.y + dy;
+        const cell = getTile(floor, tx, ty);
+        if (!cell || (cell.type !== TileType.DoorSecret && cell.type !== TileType.TrapHidden)) continue;
+        const roll = (hashSeed(`${floor.seed}|spot|${hero.id}|${this.state.turnId}|${tx},${ty}`) >>> 0) / 0x100000000;
+        if (roll >= chance) continue;
+        cell.explored = true;
+        if (cell.type === TileType.DoorSecret) {
+          cell.type = TileType.DoorClosed;
+          credit(this.state, hero.id, 'secretsFound');
+          this.addLog(`👁️ ${hero.playerName} notices a draught: a secret door!`, 'positive');
+          this.gearEvent(hero, 'discover');
+        } else {
+          cell.type = TileType.TrapRevealed;
+          credit(this.state, hero.id, 'trapsFound');
+          this.addLog(`👁️ ${hero.playerName} notices a hidden ${cell.trap?.kind.replace(/_/g, ' ') ?? ''} trap underfoot.`, 'positive');
+        }
+        this.events.emit({ type: 'search_pulse', x: tx, y: ty, found: 1 });
+      }
+    }
+  }
+
   private consumeCtx(hero: CoopHero): ConsumeCtx {
     const floor = this.getFloor();
     const env = this.makeEnvCb(hero);
@@ -6664,7 +6786,7 @@ export class CoopEngine {
       log: (text, tone) => this.addLog(`${hero.playerName}: ${text}`, tone),
       identifyTemplate: (t) => this.identifyTemplate(t),
       isIdentified: known,
-      displayName: (i) => (i.level > 0 && known(i) ? `${i.name} +${i.level}` : i.name),
+      displayName: (i) => this.getDisplayName(i),
       recalc: () => this.recalcHeroDerived(hero),
       findItem: (id) => this.findHeroItem(hero, id),
       visibleEnemies: () => floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible)),

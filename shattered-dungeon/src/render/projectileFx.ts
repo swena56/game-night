@@ -380,13 +380,17 @@ export function createFlightRibbonMesh(color: number, length = 0.72, width = 0.0
 
 /**
  * Pooled temporary PointLights for spell flight and impact illumination.
- * Capped at `maxLights` (0 on Low quality) to preserve mobile performance and gloomy atmosphere.
+ * Pre-allocates the fixed pool of `maxLights` (0 on Low quality) at intensity 0 so Three.js's
+ * NUM_POINT_LIGHTS shader define stays constant during combat instead of triggering mid-fight
+ * shader recompilations when the first spell fires.
  */
 export class TemporaryLightPool {
   private lights: { light: THREE.PointLight; age: number; life: number; peak: number }[] = [];
   private active = 0;
 
-  constructor(private parent: THREE.Object3D, private maxLights = 3) {}
+  constructor(private parent: THREE.Object3D, private maxLights = 3) {
+    this.setMaxLights(maxLights);
+  }
 
   setMaxLights(max: number): void {
     this.maxLights = Math.max(0, max);
@@ -395,21 +399,21 @@ export class TemporaryLightPool {
       this.parent.remove(entry.light);
       entry.light.dispose();
     }
+    while (this.lights.length < this.maxLights) {
+      const light = new THREE.PointLight(0xffffff, 0, 3, 2);
+      light.position.set(0, -20, 0);
+      this.parent.add(light);
+      this.lights.push({ light, age: 1, life: 1, peak: 0 });
+    }
   }
 
   spawn(x: number, y: number, z: number, color: number, intensity: number, distance: number, life: number): THREE.PointLight | null {
     if (this.maxLights <= 0 || life <= 0) return null;
+    if (this.lights.length < this.maxLights) this.setMaxLights(this.maxLights);
     let entry = this.lights.find((l) => l.age >= l.life);
     if (!entry) {
-      if (this.lights.length < this.maxLights) {
-        const light = new THREE.PointLight(color, 0, distance, 2);
-        this.parent.add(light);
-        entry = { light, age: 0, life, peak: intensity };
-        this.lights.push(entry);
-      } else {
-        // Recycle the oldest light
-        entry = this.lights.reduce((a, b) => (a.age / a.life > b.age / b.life ? a : b));
-      }
+      // Recycle the oldest active light
+      entry = this.lights.reduce((a, b) => (a.age / a.life > b.age / b.life ? a : b));
     }
     entry.light.color.setHex(color);
     entry.light.distance = distance;

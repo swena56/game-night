@@ -1,6 +1,6 @@
 // Real solo checkpoint round-trip; run after the production bundle is built.
 const { chromium } = require('playwright-core');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
@@ -10,10 +10,13 @@ const path = require('node:path');
     '/games/shattered-three.js': ['text/javascript', 'static/games/shattered-three.js'],
     '/games/shattered.css': ['text/css', 'static/games/shattered.css'],
   };
-  const html = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css"><div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script src="/games/shattered-three.js"></script><script src="/games/shattered.js"></script>';
+  const html = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css"><div id="arena" style="width:100vw;height:100vh"></div><script>window.UI={}</script><script type="module" src="/games/shattered.js"></script>';
   const server = http.createServer((req, res) => {
-    if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(html); return; }
-    const asset = assets[req.url];
+    const u = (req.url || '').split('?')[0];
+    if (u === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(html); return; }
+    const asset = assets[u];
+    const chunk = /^\/games\/(shattered-chunk-[\w.-]+\.js)$/.exec(u);
+    if (chunk && existsSync(path.resolve('static/games', chunk[1]))) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(readFileSync(path.resolve('static/games', chunk[1]))); return; }
     if (!asset) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': asset[0] }); res.end(readFileSync(path.resolve(asset[1])));
   });

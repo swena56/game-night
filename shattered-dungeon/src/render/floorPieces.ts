@@ -28,7 +28,9 @@ const painted = (key: string, surface: 'stone' | 'metal', roughness: number, met
 };
 export const paintedIron = (): THREE.Material => painted('floor_iron', 'metal', 0.72, 0.4);
 export const paintedStone = (): THREE.Material => painted('floor_stone', 'stone', 0.94, 0.02);
-const plain = (): THREE.Material => sharedMat('floor_plain', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }));
+// Baked floor pieces use non-indexed faceted geometry; omitting flatShading lets floor_plain share
+// the vertex-colored MeshStandardMaterial program with floor_fungus and wall niches.
+const plain = (): THREE.Material => sharedMat('floor_plain', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
 export const paintedPlain = plain;
 export const fungusGlow = (): THREE.Material =>
   sharedMat('floor_fungus', () => new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x1a8f80, emissiveIntensity: 0.4, roughness: 0.65 }));

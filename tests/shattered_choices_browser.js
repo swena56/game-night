@@ -25,7 +25,7 @@ async function shot(page, name) {
 function serve(coopPort) {
   const page = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css">
     <style>html,body{margin:0;height:100%;background:#111;overflow:hidden}</style><div id="arena" style="width:100vw;height:100vh"></div>
-    <script>window.UI={};window.__SPD_COOP_URL__=location.origin</script><script src="/games/shattered-three.js"></script><script src="/games/shattered.js"></script>`;
+    <script>window.UI={};window.__SPD_COOP_URL__=location.origin</script><script type="module" src="/games/shattered.js"></script>`;
   const srv = http.createServer((req, res) => {
     if (req.url.startsWith('/coop-io')) {
       const up = http.request({ hostname: '127.0.0.1', port: coopPort, path: '/socket.io' + (req.url.slice(8) || '/'), method: req.method, headers: { ...req.headers, host: `127.0.0.1:${coopPort}` } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });

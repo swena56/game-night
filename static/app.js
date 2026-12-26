@@ -454,7 +454,8 @@ addEventListener('beforeunload', (e) => {
 // the first time that game is picked or shown (it used to be 50+ scripts, ~1 MB, before the first screen).
 // the 40 games drawn by the shared card table (games/cardtable.js + .css), loaded before the game's own one-line script
 const CARDTABLE_GAMES = 'whist piquet skat truc bridge bezique pinochle belote mao eleusis canasta fivehundred ecarte pitch sixtysix ninetynine war spite cassino oldmaid gofish bigtwo ranter blitz briscola nertz ratscrew palace fantan germanwhist gin scopa gops euchre ohhell spades kowhist spoons president cheat'.split(' ');
-const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'], croquet: ['croquet3d'], shattered: ['shattered-three'] };  // helpers a game's screen needs first
+const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'], croquet: ['croquet3d'] };  // helpers a game's screen needs first
+const UI_ESM = new Set(['shattered']);  // games shipped as native ES modules with lazy chunks
 const uiLoads = {};
 // each game's own CSS (static/games/<file>.css, split out of style.css) arrives with its script. A missing file
 // (a game with no rules of its own) or a slow one never holds the game up: the board just draws unstyled for a moment.
@@ -475,7 +476,7 @@ function needUI(id) {
   const files = [...(UI_EXTRA[id] || []), id];
   const css = Promise.all(files.map(needCSS));
   if (UI[id]) return css;
-  return (uiLoads[id] ??= Promise.all([css, ...files.map((f) => new Promise((ok, fail) => {
+  return (uiLoads[id] ??= Promise.all([css, ...files.map((f) => UI_ESM.has(f) ? import(`/games/${f}.js`) : new Promise((ok, fail) => {
     const sc = document.createElement('script');
     sc.src = `/games/${f}.js`;
     sc.async = false;  // run in order: a 3D helper before the game that uses it

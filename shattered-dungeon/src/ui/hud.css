@@ -194,42 +194,50 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 
 /* ---------- small screens, either way up ---------- */
 @container spd (max-width: 599px) or (max-height: 499px) {
-  .spd-hud-top { top: max(5px, env(safe-area-inset-top)); left: max(5px, env(safe-area-inset-left)); right: max(5px, env(safe-area-inset-right)); gap: 5px; }
-  .spd-hud-bottom { bottom: max(5px, env(safe-area-inset-bottom)); left: max(5px, env(safe-area-inset-left)); right: max(5px, env(safe-area-inset-right)); gap: 4px; }
+  .spd-hud-top { top: max(4px, env(safe-area-inset-top)); left: max(5px, env(safe-area-inset-left)); right: max(5px, env(safe-area-inset-right)); gap: 4px; }
+  .spd-hud-bottom { bottom: max(4px, env(safe-area-inset-bottom)); left: max(5px, env(safe-area-inset-left)); right: max(5px, env(safe-area-inset-right)); gap: 3px; }
   .tw-nameline, .tw-stance, .tw-tile .spd-btn-label, .tw-tile .spd-qs-name, .tw-tile .spd-qs-key, .tw-tile .spd-keycap { display: none; }
-  .tw-hud-left { width: auto; flex: 0 1 300px; }
-  .spd-hero-panel { gap: 0 7px; padding: 5px 8px 8px 5px; }
-  .spd-portrait { width: 44px; height: 44px; }
-  .spd-portrait .spd-ui-icon { width: 28px; height: 28px; }
-  .tw-vitals { gap: 7px; }
-  .tw-supplies { flex-direction: row; }
-  .tw-supply { flex-direction: column; gap: 0; min-width: 38px; min-height: 44px; padding: 1px 3px; }
-  .tw-gauge-lg .tw-gauge-track { height: 12px; }
-  .spd-floor-badge { padding: 3px 8px; gap: 5px; font-size: var(--spd-fs-md); }
+  .tw-hud-left { width: auto; flex: 0 1 300px; gap: 3px; }
+  .spd-hero-panel { gap: 0 6px; padding: 4px 6px 6px 4px; }
+  .spd-portrait { width: 40px; height: 40px; }
+  .spd-portrait .spd-ui-icon { width: 24px; height: 24px; }
+  .tw-vitals { gap: 4px; }
+  .tw-supplies { flex-direction: row; gap: 3px; }
+  .tw-supply { flex-direction: column; gap: 0; min-width: 36px; min-height: 38px; padding: 1px 3px; }
+  .tw-gauge-lg .tw-gauge-track { height: 10px; }
+  .tw-gauge-lg .tw-gauge-num { font-size: 14px; }
+  .tw-strip { gap: 2px; }
+  .spd-floor-badge { padding: 2px 6px; gap: 4px; font-size: var(--spd-fs-md); }
   .spd-floor-badge .spd-hint-line, .spd-cam-rot, .spd-floor-region, .spd-floor-mod-name { display: none; }
-  .spd-cam-bar .spd-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .spd-cam-bar .spd-btn { width: 38px; min-width: 38px; height: 38px; min-height: 38px; }
   .spd-minimap-wrap { position: absolute; z-index: 25; top: calc(100% + 5px); right: 0; background: var(--ob-1); }
-  .spd-log { padding: 3px 8px; font-size: var(--spd-fs-md); line-height: 1.25; }
+  .spd-log { padding: 2px 7px; font-size: var(--spd-fs-md); line-height: 1.2; }
   .spd-log:not(.spd-log-expanded):not(.spd-log-offer) .spd-log-line:nth-last-child(n + 3) { display: none; }
-  .spd-act { min-height: 44px; }
+  .spd-act { min-height: 38px; padding: 3px 9px 3px 11px; }
   .spd-act .spd-keycap { display: none; }
 }
 /* ---------- upright phone ---------- */
 @container spd (max-width: 599px) {
   .spd-hud-top { align-items: flex-start; }
   .tw-hud-left { flex: 1 1 auto; }
-  .spd-right-col { flex: 0 0 auto; flex-direction: column-reverse; justify-content: flex-end; }
+  .spd-right-col { flex: 0 0 auto; flex-direction: column-reverse; justify-content: flex-end; gap: 3px; }
   .spd-floor-badge { width: 100%; box-sizing: border-box; justify-content: center; }
   .spd-hud-bottom { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'log' 'ctx' 'dock'; }
   .spd-log { width: 100%; }
+  .spd-log:not(.spd-log-expanded):not(.spd-log-offer) .spd-log-line:nth-last-child(n + 2) { display: none; }
   .spd-controls { display: contents; }
-  .spd-dock { grid-area: dock; flex-direction: column; flex-wrap: nowrap; gap: 4px; padding: 4px; }
-  .spd-dock .spd-action-row { justify-content: stretch; }
+  .spd-dock { grid-area: dock; flex-direction: column; flex-wrap: nowrap; gap: 3px; padding: 3px; }
+  .spd-dock .spd-action-row { justify-content: stretch; gap: 3px; }
   .tw-dock-slots { padding: 0; border: 0; }
-  .tw-tile, .spd-hud-compact .tw-tile { flex: 1 1 0; width: auto; height: 46px; }
-  /* one row, always the same height, so the dock below never moves when an action comes or goes; more than fit scroll
-     sideways, and the fade says there is more */
-  .spd-ctx-row { grid-area: ctx; flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; height: 44px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+  .tw-tile, .spd-hud-compact .tw-tile { flex: 1 1 0; width: auto; height: 42px; padding: 2px 1px; gap: 1px; }
+  /* compact readable labels on the phone portrait main action bar so icon-only buttons are self-explanatory */
+  .tw-dock-main .tw-tile .spd-ui-icon { width: 18px; height: 18px; }
+  .tw-dock-main .tw-tile .spd-btn-label { display: block; font-size: 10px; line-height: 1.05; font-weight: 700; letter-spacing: 0.01em; color: var(--bone); }
+  .tw-dock-main .spd-bag-count { top: 1px; right: 2px; font-size: 9px; }
+  .tw-dock-slots .tw-tile, .spd-hud-compact .tw-dock-slots .tw-tile { height: 38px; }
+  /* collapse the context row when empty so it never eats dungeon height; when present, scroll sideways with fade */
+  .spd-ctx-row { grid-area: ctx; flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; height: 38px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+  .spd-ctx-row:empty { display: none; }
   .spd-ctx-row::after { content: ''; flex: 0 0 18px; order: 9; }
   .spd-ctx-row::-webkit-scrollbar { display: none; }
   .spd-ctx-row > .spd-btn { flex: 0 0 auto; }
@@ -323,6 +331,17 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .spd-has-boss .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
   .spd-boss-warded .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 70px); }
   .spd-boss-winding .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 106px); }
+  /* keep context tips shallow and wide above the bottom chrome so they don't swallow the middle of the dungeon */
+  .spd-tip-card {
+    left: max(5px, env(safe-area-inset-left));
+    right: max(5px, env(safe-area-inset-right));
+    width: auto;
+    bottom: calc(var(--spd-bottom-h, 108px) / var(--spd-hud-zoom, 1) + 6px);
+    padding: 6px 9px;
+  }
+  .spd-tip-head strong { font-size: 14px; line-height: 1.15; }
+  .spd-tip-body { margin: 2px 0 5px; font-size: var(--spd-fs-md); line-height: 1.25; }
+  .spd-tip-actions .spd-btn { min-height: 32px; padding: 3px 10px; font-size: var(--spd-fs-md); }
   /* the portrait's gilt stud already says there are points to spend */
   .tw-strip .tw-tag-gold { display: none; }
 }
@@ -360,8 +379,8 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 .tw-aim small { font-size: var(--spd-fs-md); color: var(--bone-2); }
 .tw-tone-good { border-color: var(--venom); color: var(--venom-hi); }
 .tw-tone-bad { border-color: var(--blood); color: var(--blood-hi); }
-/* upright phones: the gauges need the width, so supplies take a row of their own */
+/* upright phones: the gauges need the width, so supplies take a compact row of their own */
 @container spd (max-width: 479px) {
-  .tw-supplies { grid-column: 1 / -1; margin-top: 7px; }
-  .tw-supply { flex: 1; flex-direction: row; gap: 5px; min-height: 42px; }
+  .tw-supplies { grid-column: 1 / -1; margin-top: 4px; }
+  .tw-supply { flex: 1; flex-direction: row; gap: 4px; min-height: 32px; padding: 1px 6px; font-size: var(--spd-fs-sm); }
 }

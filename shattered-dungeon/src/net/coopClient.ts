@@ -2,6 +2,7 @@ import { io, type Socket } from 'socket.io-client';
 import { unpackWire } from '../core/wire';
 import type { HeroClass } from '../core/types';
 import { COOP_PROTOCOL, OUTDATED } from '../core/coopProtocol';
+import { defaultCoopServerUrl, getOrCreatePlayerId, normCoopCode as normCode } from './coopUrl';
 import type {
   ChatMessage,
   CoopGameState,
@@ -14,35 +15,7 @@ import type {
   ServerStatePacket,
 } from '../core/coopTypes';
 
-export function getOrCreatePlayerId(): string {
-  try {
-    let id = localStorage.getItem('spd_player_id');
-    if (!id) {
-      id = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      localStorage.setItem('spd_player_id', id);
-    }
-    return id;
-  } catch {
-    return `p_${Math.random().toString(36).slice(2, 10)}`;
-  }
-}
-
-export function defaultCoopServerUrl(): string {
-  if (typeof window === 'undefined') return 'http://localhost:8001';
-  const override = (window as unknown as { __SPD_COOP_URL__?: string }).__SPD_COOP_URL__;
-  if (typeof override === 'string' && override) return override;
-  // When running inside Game Night (https://:8000 or http://:8000), use same-origin /coop-io proxy!
-  if (window.location.protocol === 'https:' || window.location.port === '8000') {
-    return window.location.origin;
-  }
-  const host = window.location.hostname || 'localhost';
-  return `http://${host}:8001`;
-}
-
-/** Room codes as the server stores them. */
-function normCode(code: string, max = 8): string {
-  return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, max);
-}
+export { defaultCoopServerUrl, getOrCreatePlayerId };
 
 export class CoopClient {
   private socket: Socket | null = null;

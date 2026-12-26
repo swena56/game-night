@@ -117,7 +117,7 @@ class ShatteredDungeon(Game):
         ], "standard"),
         "difficulty": ("Difficulty", [
             ("normal", "🛡️ Normal"),
-            ("hard", "💀 Veteran (+25% enemy HP)"),
+            ("hard", "💀 Veteran (+10% enemy HP, sharper guardians, weaker quick heals)"),
         ], "normal"),
     }
     settings_when = {
@@ -148,7 +148,7 @@ class ShatteredDungeon(Game):
         },
         "difficulty": {
             "normal": "Standard Torchworn balance.",
-            "hard": "Tougher enemies and sharper resource pressure.",
+            "hard": "+10% enemy HP, rest mends less, repeat healing draughts halve within 12 turns, and guardians adapt faster.",
         },
     }
 

@@ -1,8 +1,21 @@
 import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { Item } from '../core/types';
-import { getItemThumbnailUrl } from '../render/itemThumbnails';
 import type { UiIconName } from './UiIcon';
+
+type ThumbFn = (item: Item, displayColor: string) => string | null;
+let loadedThumbFn: ThumbFn | null = null;
+let thumbPromise: Promise<ThumbFn | null> | null = null;
+
+function ensureThumbFn(): Promise<ThumbFn | null> {
+  if (loadedThumbFn) return Promise.resolve(loadedThumbFn);
+  return (thumbPromise ??= import('../render/itemThumbnails')
+    .then((m) => {
+      loadedThumbFn = m.getItemThumbnailUrl;
+      return loadedThumbFn;
+    })
+    .catch(() => null));
+}
 
 export interface ItemIconProps {
   item: Item;
@@ -19,11 +32,23 @@ export interface ItemIconProps {
 export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 32, prefer3D = true }) => {
   const tpl = item.templateId;
   const col = displayColor || item.color || '#cbd5e1';
+  const [thumbReady, setThumbReady] = useState(() => Boolean(loadedThumbFn));
+
+  useEffect(() => {
+    if (!prefer3D || loadedThumbFn) return;
+    let alive = true;
+    void ensureThumbFn().then((fn) => {
+      if (alive && fn) setThumbReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [prefer3D]);
 
   const thumbUrl = useMemo(() => {
-    if (!prefer3D) return null;
-    return getItemThumbnailUrl(item, col);
-  }, [prefer3D, item.templateId, item.category, item.identified, col]);
+    if (!prefer3D || !loadedThumbFn) return null;
+    return loadedThumbFn(item, col);
+  }, [prefer3D, thumbReady, item.templateId, item.category, item.identified, col]);
 
   if (thumbUrl) {
     return (

@@ -90,7 +90,10 @@ import { buildGestureProp, createWardPane, poseGestureProp, wardEdges } from './
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved } from './compactInstances';
 import { merchantSpot } from '../core/merchantSpot';
-import { ProgramKeeper, programKeepers, retireMaterial } from './programKeeper';
+import { ProgramKeeper, programKeepers } from './programKeeper';
+import { FramePacer } from './framePacer';
+import { addCrystalSeams, disposeMaterial, disposeObject, ownedTexture, wallBlockGeometry } from './sceneResources';
+export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import {
@@ -264,73 +267,8 @@ interface AmbientMote {
   phase: number;
 }
 
-/**
- * Frees the GPU buffers of a removed object tree (#2582): props, world tiles and co-op markers are rebuilt
- * from fresh geometry/materials on every update, so dropping them without dispose() leaked memory each turn.
- * Textures are left alone: they are shared region/sprite textures owned elsewhere.
- */
-const MATERIAL_TEXTURE_SLOTS = ['map', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap'] as const;
-
-/**
- * Material.dispose() never frees its textures. Textures made for one object (name tags, per-floor alpha maps) are
- * tagged `userData.ownedByMaterial` and freed here with the material; shared and region textures are left alone.
- */
-export function disposeMaterial(material: THREE.Material): void {
-  const record = material as unknown as Record<string, THREE.Texture | null | undefined>;
-  for (const slot of MATERIAL_TEXTURE_SLOTS) {
-    const t = record[slot];
-    if (t?.isTexture && t.userData?.ownedByMaterial) t.dispose();
-  }
-  // the last user of a compiled shader is kept (undisposed) so the next floor reuses the program (programKeeper.ts)
-  if (retireMaterial(material)) return;
-  material.dispose();
-}
-
-/** Mark a texture to be freed together with the material that uses it. */
-export function ownedTexture<T extends THREE.Texture | null>(texture: T): T {
-  if (texture) texture.userData.ownedByMaterial = true;
-  return texture;
-}
-
-/**
- * A wall block as two draw groups instead of a box's six: the four sides (material 0) and the top (material 1). The
- * bottom face sits on the floor and is never seen, so it is left out. Same vertices, UVs and normals as BoxGeometry.
- */
-function wallBlockGeometry(w: number, h: number, d: number): THREE.BufferGeometry {
-  const box = new THREE.BoxGeometry(w, h, d);
-  const index = box.getIndex()!;
-  const faces = box.groups; // +x, -x, +y, -y, +z, -z
-  const sides: number[] = [], top: number[] = [];
-  for (const g of faces) {
-    const into = g.materialIndex === 2 ? top : g.materialIndex === 3 ? null : sides;
-    if (!into) continue;
-    for (let i = g.start; i < g.start + g.count; i++) into.push(index.getX(i));
-  }
-  box.setIndex([...sides, ...top]);
-  box.clearGroups();
-  box.addGroup(0, sides.length, 0);
-  box.addGroup(sides.length, top.length, 1);
-  return box;
-}
-
 export { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
 import { clampZoom, sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
-
-function disposeObject(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if ((obj as THREE.InstancedMesh).isInstancedMesh) (obj as THREE.InstancedMesh).dispose();
-    // sprites share one built-in quad; props share geometry/materials marked userData.shared (#2588 item 1)
-    if (mesh.geometry && !(obj as THREE.Sprite).isSprite && !mesh.geometry.userData?.shared) mesh.geometry.dispose();
-    const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    // a fire tile's own copies of the shared fire materials (fireLifecycle): freed, but not the shared glow texture
-    if (mat && !Array.isArray(mat) && mat.userData?.fireClone) mat.dispose();
-    else if (Array.isArray(mat)) mat.forEach((m) => !m.userData?.shared && disposeMaterial(m));
-    else if (mat && !mat.userData?.shared) disposeMaterial(mat);
-    const light = obj as THREE.Light;
-    if (light.isLight) light.dispose();
-  });
-}
 
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
@@ -380,59 +318,6 @@ function pipKindFor(kind: EnemyIntentKind): IntentPipKind | null {
     default:
       return null;
   }
-}
-
-/**
- * Crystal seams in the Crystal Warren walls. The seam mask shows on about a third of the wall
- * blocks (picked by a hash of the block's cell) and glows only by the direct light falling on that
- * wall (hero torch, wall torches), so walls out in the dark stay dark instead of floating streaks.
- */
-function addCrystalSeams(mat: THREE.MeshStandardMaterial, seams: THREE.Texture): { value: number } {
-  const pulse = { value: 1 };
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSeamMap = { value: seams };
-    shader.uniforms.uSeamPulse = pulse;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSeamCell;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-#ifdef USE_INSTANCING
-  vSeamCell = floor(instanceMatrix[3].xz + 0.5);
-#else
-  vSeamCell = vec2(0.0);
-#endif`
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nvarying vec2 vSeamCell;\nuniform sampler2D uSeamMap;\nuniform float uSeamPulse;'
-      )
-      .replace(
-        '#include <aomap_fragment>',
-        `#include <aomap_fragment>
-#ifdef USE_MAP
-{
-  float sh = fract(sin(dot(vSeamCell, vec2(12.9898, 78.233))) * 43758.5453);
-  if (sh < 0.34) {
-    vec2 suv = vMapUv;
-    suv.x = (sh < 0.17 ? suv.x : 1.0 - suv.x) + floor(sh * 97.0) * 0.23;
-    vec3 seam = texture2D(uSeamMap, suv).rgb;
-    float lit = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
-    // the seam is set into the stone: take the warm-lit stone out under it so the crystal keeps its colour
-    float cut = clamp(seam.b * 1.8, 0.0, 0.9);
-    reflectedLight.directDiffuse *= 1.0 - cut;
-    reflectedLight.indirectDiffuse *= 1.0 - cut;
-    reflectedLight.directSpecular *= 1.0 - cut * 0.6;
-    totalEmissiveRadiance += seam * clamp(lit * 6.0, 0.0, 1.0) * uSeamPulse;
-  }
-}
-#endif`
-      );
-  };
-  mat.customProgramCacheKey = () => 'crystal-seams';
-  mat.needsUpdate = true;
-  return pulse;
 }
 
 export class DungeonRenderer {
@@ -969,7 +854,10 @@ export class DungeonRenderer {
     this.resizeObserver.observe(container);
 
     this.lastTime = performance.now();
-    this.loop(this.lastTime);
+    this.pacer.syncDrawTime(this.lastTime);
+    // Defer the first rendered frame to rAF so callers (App) apply saved graphics quality (e.g. Low/Medium)
+    // before compiling WebGL shaders, avoiding a throwaway High+bloom+shadows compile pass on Frame 0.
+    this.rafId = requestAnimationFrame(this.loop);
   }
 
   /** Board intent pips over awake foes (gameplay depth phase 1); a setting can hide them. */
@@ -1193,6 +1081,8 @@ export class DungeonRenderer {
       this.pool.resize(PARTICLE_CAP[settings.particleQuality], STATIC_MOTES);
       this.regionParticles = [];
     }
+    const prevShadows = this.renderer.shadowMap.enabled;
+    const prevTorches = this.torchPool.length;
     this.renderer.setPixelRatio(settings.pixelRatio);
     this.renderer.shadowMap.enabled = settings.shadowSize > 0;
     this.dirLight.castShadow = settings.shadowSize > 0;
@@ -1212,6 +1102,11 @@ export class DungeonRenderer {
     }
     this.handleResize();
     this.resizeTorchPool(settings.torchBudget);
+    // Flush retained programs from the prior preset when shadow mode or point-light count changes:
+    // those shader variants can never match the new preset and would otherwise bloat programs count.
+    if (this.renderer.shadowMap.enabled !== prevShadows || this.torchPool.length !== prevTorches) {
+      this.programKeeper.clear();
+    }
     if (this.mistInst) this.mistInst.visible = settings.atmosphere;
     this.glowMat.uniforms.uStrength.value = settings.postProcessing ? 0.50 : 0.72;
     this.poke();
@@ -3661,13 +3556,15 @@ export class DungeonRenderer {
     if (surf.wallVeins && this.textures.veins) this.seamPulse = addCrystalSeams(wallSideMat, this.textures.veins);
     const wallMats = [
       wallSideMat,
-      // Recessed cut-stone cap darker than walkable floors so room boundaries and wall height pop cleanly
+      // Recessed cut-stone cap darker than walkable floors so room boundaries and wall height pop cleanly.
+      // Share wallRoughness so wall sides, caps, coping, and pilasters compile to one instanced PBR program.
       new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
         normalMap: this.textures.wallNormal,
         normalScale: new THREE.Vector2(0.5, 0.5),
+        roughnessMap: this.textures.wallRoughness,
         color: surf.capColor,
-        roughness: surf.capMetal > 0 ? 0.42 : 0.88,
+        roughness: surf.capMetal > 0 ? 0.48 : 0.96,
         metalness: surf.capMetal,
       }),
     ];
@@ -3757,8 +3654,9 @@ export class DungeonRenderer {
       map: this.textures.wallTop,
       normalMap: this.textures.wallNormal,
       normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: this.textures.wallRoughness,
       color: surf.capMetal > 0 ? surf.capColor : 0x9aa4a0,
-      roughness: surf.capMetal > 0 ? 0.45 : 0.86,
+      roughness: surf.capMetal > 0 ? 0.5 : 0.95,
       metalness: surf.capMetal,
     });
     // Coping: one beveled capstone per wall, a touch wider than the wall so it throws a thin shadow line; a crumbled
@@ -3769,8 +3667,9 @@ export class DungeonRenderer {
         map: this.textures.wallTop,
         normalMap: this.textures.wallNormal,
         normalScale: new THREE.Vector2(0.7, 0.7),
+        roughnessMap: this.textures.wallRoughness,
         color: surf.capMetal > 0 ? surf.capColor : 0x8f9692,
-        roughness: surf.capMetal > 0 ? 0.45 : 0.9,
+        roughness: surf.capMetal > 0 ? 0.5 : 0.98,
         metalness: surf.capMetal,
       });
       this.wallCapInst = new CompactInstancedMesh(capGeo, capMat, Math.max(1, this.wallCoords.length));
@@ -5099,9 +4998,11 @@ export class DungeonRenderer {
     const r: Record<string, THREE.BufferGeometry | THREE.Material> = {
       doorFrameMat: new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
-        color: 0x8e99a6,
-        roughness: 0.86,
+        color: 0xb4bec9,
+        roughness: 0.82,
         metalness: 0.04,
+        emissive: 0x1a1e24,
+        emissiveIntensity: 0.22,
       }),
       coverStoneMat: new THREE.MeshStandardMaterial({ map: this.textures.floorVariants[0], color: 0xf0ece2, roughness: 0.92 }),
       coverStoneDarkMat: new THREE.MeshStandardMaterial({ map: this.textures.floorVariants[0], color: 0xa3a3a6, roughness: 0.95 }),
@@ -6846,12 +6747,27 @@ export class DungeonRenderer {
     return 0xb9a77a;
   }
 
-  /** Last time something happened (an engine event, input, a camera move) (#2588 item 3). */
-  private lastActivityAt = 0;
-  private lastCamSig = '';
-  /** Frames actually drawn and frames skipped while idle, for the perf panel. */
-  public frameStats = { drawn: 0, skipped: 0, idle: false };
-  private static readonly IDLE_FPS = 30;
+  /** Frame pacing, modal pause, idle throttling, and rolling perf-window stats (framePacer.ts). */
+  private pacer = new FramePacer();
+  /** Frames actually drawn and frames skipped while idle or modal-paused, for the perf panel. */
+  public frameStats = this.pacer.frameStats;
+
+  /**
+   * Pause or resume GPU rendering behind full-screen modals (Backpack, Shop, Settings, Journal).
+   * Resets perf-window telemetry and auto-quality cadence cleanly; resuming wakes immediately.
+   */
+  public setModalPaused(paused: boolean): void {
+    const now = performance.now();
+    const resumed = this.pacer.setModalPaused(paused, now);
+    this.lastFrameBusy = false;
+    if (resumed) {
+      this.lastTime = now;
+    }
+  }
+
+  public isModalPaused(): boolean {
+    return this.pacer.isModalPaused();
+  }
 
   public contextLost = false;
   private contextLostTimer = 0;
@@ -6930,8 +6846,6 @@ export class DungeonRenderer {
     this.callbacks.onContextRestored?.();
   };
 
-  private perfWindow = { start: 0, frames: 0, fps: 0, browserFrames: 0, browserFps: 0, cpuMs: 0, cpuAcc: 0, frameTimes: [] as number[], lastDraw: 0, avgMs: 0, p95Ms: 0 };
-
   /**
    * On-device benchmark (§16): for each preset, render continuously for `seconds` while the camera orbits the hero
    * and particle bursts stand in for combat, then report rendered-frame timing and load. Restores quality and
@@ -6939,6 +6853,8 @@ export class DungeonRenderer {
    */
   public async runBenchmark(presets: GraphicsQuality[], seconds: number, onProgress?: (label: string, fraction: number) => void): Promise<BenchmarkResult[]> {
     const savedQuality = this.gfxQuality, savedOverrides = { ...this.graphicsOverrides }, savedYaw = this.targetYaw, savedAuto = this.fpsAutoChecked;
+    const savedModalPaused = this.isModalPaused();
+    if (savedModalPaused) this.setModalPaused(false);
     this.fpsAutoChecked = true;
     this.autoHold = true;
     const results: BenchmarkResult[] = [];
@@ -6964,7 +6880,7 @@ export class DungeonRenderer {
               const ang = t * 3;
               emitEffect(this.pool, t % 2 < 1 ? 'impactSparks' : 'fire', { x: h.x + Math.cos(ang), z: h.y + Math.sin(ang), intensity: 2 });
             }
-            const st = this.perfWindow;
+            const st = this.pacer.getPerfSnapshot();
             if (st.cpuMs) { cpu += st.cpuMs; cpuN++; }
             peak = Math.max(peak, this.pool.live);
             onProgress?.(quality, (p + Math.min(1, t / seconds)) / presets.length);
@@ -6986,7 +6902,8 @@ export class DungeonRenderer {
       this.setGraphicsQuality(savedQuality, savedOverrides);
       this.autoHold = false;
       this.autoGov?.sync(savedQuality, performance.now() / 1000);
-      this.poke();
+      if (savedModalPaused) this.setModalPaused(true);
+      else this.poke();
     }
     return results;
   }
@@ -7064,14 +6981,15 @@ export class DungeonRenderer {
       lights++;
       if (this.renderer.shadowMap.enabled && light.castShadow) shadowLights++;
     });
+    const pw = this.pacer.getPerfSnapshot();
     return {
-      fps: this.perfWindow.fps,
-      cpuMs: this.perfWindow.cpuMs,
+      fps: pw.fps,
+      cpuMs: pw.cpuMs,
       gpuMs: this.gpuTimer?.averageMs ?? null,
       gpuTimingSupported: this.gpuTimer?.supported ?? false,
-      browserFps: this.perfWindow.browserFps,
-      p95Ms: this.perfWindow.p95Ms,
-      avgMs: this.perfWindow.avgMs,
+      browserFps: pw.browserFps,
+      p95Ms: pw.p95Ms,
+      avgMs: pw.avgMs,
       resolution: `${this.renderer.domElement.width}×${this.renderer.domElement.height}`,
       lights, shadowLights, particles: this.pool.live,
       calls: info.render.calls,
@@ -7103,27 +7021,23 @@ export class DungeonRenderer {
 
   /** Mark the scene as active: full frame rate for the next ~1.2 s. */
   public poke(): void {
-    this.lastActivityAt = performance.now();
+    this.pacer.poke();
   }
 
   /**
    * Is anything moving that needs the full frame rate (#2588 item 3)? A turn-based game spends most of its time
-   * waiting for input; retain a 30 fps target so ambient animation remains smooth.
+   * waiting for input; warm idle targets 30 fps and calm deep idle steps down to 15 fps (framePacer.ts).
    */
   private isBusy(now: number): boolean {
     if (!this.fpsAutoChecked || this.photoMode) return true;
-    if (now - this.lastActivityAt < 1200) return true;
+    if (this.pacer.isRecentActivity(now)) return true;
     if (this.projectiles.length || this.brews.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
     if (this.fireTransitions > 0) return true;
     if (this.composeNow.distanceToSquared(this.composeGoal) > 1e-5) return true;
     if (this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
     const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
-    if (camSig !== this.lastCamSig) {
-      this.lastCamSig = camSig;
-      this.lastActivityAt = now;
-      return true;
-    }
+    if (this.pacer.checkCameraSignature(camSig, now)) return true;
     return false;
   }
 
@@ -7185,20 +7099,8 @@ export class DungeonRenderer {
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
     if (this.crashed) return;
-    const pw = this.perfWindow;
-    if (document.hidden || this.contextLost) {
-      // The next visible frame starts a new window; even very slow visible frames still count.
-      pw.start = 0;
-      pw.lastDraw = 0;
-    } else {
-      if (!pw.start) {
-        pw.start = now;
-        pw.frames = pw.browserFrames = 0;
-        pw.cpuAcc = 0;
-        pw.frameTimes = [];
-      }
-      pw.browserFrames++;
-    }
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    this.pacer.beginBrowserFrame(now, hidden || this.contextLost);
     try {
       this.frame(now);
     } catch (err) {
@@ -7210,19 +7112,22 @@ export class DungeonRenderer {
   };
 
   private frame(now: number): void {
-    // Render on demand (#2588 item 3): nothing drawn while the tab is hidden; target 30 fps when idle
-    if ((typeof document !== 'undefined' && document.hidden) || this.contextLost) return;
-    const busy = this.isBusy(now);
-    this.frameStats.idle = !busy;
-    if (!busy && now - this.lastTime < 1000 / DungeonRenderer.IDLE_FPS - 2) {
-      this.frameStats.skipped++;
+    // Render on demand (#2588 item 3): skip while hidden, context-lost, or modal-paused; step down idle FPS when calm
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    const busy = !hidden && !this.contextLost && !this.pacer.isModalPaused() && this.isBusy(now);
+    const decision = this.pacer.shouldDraw(now, {
+      busy,
+      hidden,
+      contextLost: this.contextLost,
+      reduceMotion: this.reduceMotion,
+    });
+    if (!decision.draw) {
+      if (decision.reason === 'modal') this.lastFrameBusy = false;
       return;
     }
-    this.frameStats.drawn++;
     const cpuStart = performance.now();
     this.flushStaggered(cpuStart);
-    const frameSec = (now - this.lastTime) / 1000;
-    const rawDt = Math.min(0.05, frameSec);
+    const { frameSec, rawDt } = this.pacer.consumeFrameDelta(now);
     this.lastFrameSec = frameSec;
     this.lastTime = now;
 
@@ -7505,11 +7410,12 @@ export class DungeonRenderer {
         if (vis.windupOrb) {
           vis.windupOrb.visible = !vis.aspect && (wk === 'ranged' || wk === 'aoe' || wk === 'critical'); // a guardian's pose says it
           if (vis.windupOrb.visible) {
-            const sc = 0.85 + Math.abs(pulse) * 0.55;
+            const sc = 0.94 + Math.abs(pulse) * 0.22;
             vis.windupOrb.scale.setScalar(sc);
-            (vis.windupOrb.material as THREE.MeshBasicMaterial).color.setHex(
-              wk === 'critical' ? 0xef4444 : wk === 'aoe' ? 0x39ff14 : 0xe879f9
-            );
+            if (!this.reduceMotion) vis.windupOrb.rotation.z += dt * 1.4;
+            const mat = vis.windupOrb.material as THREE.MeshBasicMaterial;
+            mat.color.setHex(wk === 'critical' ? 0xef4444 : wk === 'aoe' ? 0x39ff14 : 0xe879f9);
+            mat.opacity = 0.42 + Math.abs(pulse) * 0.3;
           }
         }
       } else {
@@ -8444,24 +8350,7 @@ export class DungeonRenderer {
       this.gpuTimer?.end();
     }
     // frame rate and CPU time per drawn frame, averaged each second (#2588 item 10)
-    const pw = this.perfWindow;
-    pw.frames++;
-    if (pw.lastDraw > 0 && now > pw.lastDraw) pw.frameTimes.push(now - pw.lastDraw);
-    pw.lastDraw = now;
-    pw.cpuAcc += performance.now() - cpuStart;
-    if (now - pw.start >= 1000) {
-      pw.fps = Math.round((pw.frames * 1000) / Math.max(1, now - pw.start));
-      pw.cpuMs = +(pw.cpuAcc / Math.max(1, pw.frames)).toFixed(1);
-      pw.browserFps = Math.round((pw.browserFrames * 1000) / Math.max(1, now - pw.start));
-      const sorted = pw.frameTimes.sort((a, b) => a - b);
-      pw.avgMs = sorted.length ? +(sorted.reduce((sum, value) => sum + value, 0) / sorted.length).toFixed(1) : 0;
-      pw.p95Ms = sorted.length ? +sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1) : 0;
-      pw.frameTimes = [];
-      pw.browserFrames = 0;
-      pw.start = now;
-      pw.frames = 0;
-      pw.cpuAcc = 0;
-    }
+    this.pacer.recordDrawnFrame(now, performance.now() - cpuStart);
     // layout telemetry for the screen-size checks (#2587): share of the canvas width the visible floor spans
     if (this.litSpanTick++ % 30 === 1) {
       const fl = this.engine.getFloor();

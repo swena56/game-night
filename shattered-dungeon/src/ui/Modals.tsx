@@ -240,11 +240,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
 }) => {
   const hero = engine.state.hero;
   // view state survives closing the bag and selling (inventoryUi.invMemory)
-  const [selectedId, setSelectedIdRaw] = useState<string | null>(
+  const initialSelectedId =
     (invMemory.selectedId && [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].some((i) => i?.id === invMemory.selectedId)
       ? invMemory.selectedId
-      : null) ?? hero.inventory[0]?.id ?? hero.equipment.weapon?.id ?? null
-  );
+      : null) ?? hero.inventory[0]?.id ?? hero.equipment.weapon?.id ?? null;
+  const [selectedId, setSelectedIdRaw] = useState<string | null>(initialSelectedId);
   const [filter, setFilterRaw] = useState<InvCategory>(invMemory.category);
   const [quick, setQuickRaw] = useState<InvQuick>(invMemory.quick);
   const [rarityFilter, setRarityRaw] = useState<Rarity | 'any'>(invMemory.rarity);
@@ -252,7 +252,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [view, setViewRaw] = useState<InvView>(invMemory.view);
   const [search, setSearchRaw] = useState(invMemory.search);
   const [equipOpen, setEquipOpenRaw] = useState(invMemory.equipOpen);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(Boolean(initialSelectedId));
   const [showRules, setShowRules] = useState(false);
   const [showFilters, setShowFilters] = useState(invMemory.quick !== 'none' || invMemory.rarity !== 'any');
   const [showMobileTools, setShowMobileTools] = useState(false);
@@ -898,7 +898,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         aria-label={`${displayName}${count > 1 ? `, ${count} identical` : ''}${r ? `, ${RARITY_DEFS[r].name}` : ''}${v !== 'none' ? `, ${VERDICT_META[v].label}` : ''}`}
                         title={`${displayName} — ${coarse ? 'Double-tap' : 'Double-click'} to ${getPrimaryActionMeta(it, false).label}`}
                         style={rarityStyle(it)}
-                        className={`spd-item-card ${r ? `spd-has-rar spd-rar-card-${r}` : ''} ${selected?.id === it.id ? 'selected' : ''} ${
+                        className={`spd-item-card ${!known(it) ? 'spd-card-unid' : ''} ${r ? `spd-has-rar spd-rar-card-${r}` : ''} ${selected?.id === it.id ? 'selected' : ''} ${
                           upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
                         } ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''} ${v === 'junk' ? 'spd-card-junk' : ''}`}
                         onClick={() => {
@@ -930,6 +930,29 @@ export const InventoryModal: React.FC<ModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Compact mobile quick-action bar when the full details sheet is collapsed */}
+          {!upgradeMode && selected && !sheetOpen && (
+            <div className="spd-mobile-sel-bar" role="region" aria-label={`Selected item: ${engine.getDisplayName(selected)}`}>
+              <button type="button" className="spd-mobile-sel-info" onClick={() => setSheetOpen(true)} aria-label={`Show details for ${engine.getDisplayName(selected)}`}>
+                <span className="spd-row-icon"><ItemIcon item={selected} displayColor={engine.getItemDisplayColor(selected)} size={24} /></span>
+                <span className="spd-mobile-sel-text">
+                  <strong className="spd-rar-name" style={rarityStyle(selected)}>{engine.getDisplayName(selected)}</strong>
+                  <span className="spd-hint-line">{keyStat(selected)} · Details ▴</span>
+                </span>
+              </button>
+              {primaryMeta && primaryMeta.kind !== 'none' && (
+                <button
+                  type="button"
+                  className="spd-btn spd-btn-accent"
+                  disabled={primaryDisabled}
+                  onClick={() => handlePrimaryAction(selected, isEquipped)}
+                >
+                  <UiIcon name={primaryMeta.iconName} size={14} /> {primaryMeta.label}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* RIGHT: details (side panel on wide screens, dismissible bottom sheet on phones) */}
           <div className={`spd-inv-right ${sheetOpen ? 'spd-sheet-open' : 'spd-sheet-closed'}`}>

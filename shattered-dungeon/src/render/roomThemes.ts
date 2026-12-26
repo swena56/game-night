@@ -209,7 +209,9 @@ const GEOS: Record<GeoKey, () => THREE.BufferGeometry> = {
 };
 
 const MATS: Record<MatKey, () => THREE.Material> = {
-  timber: () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84, metalness: 0.05, flatShading: true }),
+  // Casks and crates are baked from cutBox (already flat-faceted), so omit flatShading to share the
+  // instanced vertexColors PBR program with niches and floor pieces.
+  timber: () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84, metalness: 0.05 }),
   wood: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0 }),
   stone: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0.02, flatShading: false }),
   iron: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.7 }),

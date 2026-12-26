@@ -52,10 +52,18 @@ export class ProgramKeeper {
     return this.kept.size;
   }
 
-  dispose(): void {
+  /**
+   * Release all retained materials immediately (for example, when shadow maps or point-light count
+   * change with a graphics preset so retained programs from the previous preset cannot be reused).
+   */
+  clear(): void {
     for (const m of this.keptMaterials) m.dispose();
     this.kept.clear();
     this.keptMaterials.clear();
+  }
+
+  dispose(): void {
+    this.clear();
   }
 }
 

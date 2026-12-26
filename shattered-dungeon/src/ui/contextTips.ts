@@ -175,7 +175,7 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'merchant',
     title: 'Merchants',
-    body: 'Each merchant has their own trade: one tempers steel, another cuts enchantments, a third lifts curses. Prices do not rise with depth, so gold you save now still buys the same later.',
+    body: 'Each merchant has their own trade: one tempers steel, another cuts enchantments, a third lifts curses. Wares keep steady prices across floors, while services like mending and scouting cost more deeper down.',
     when: (s) => Boolean(s.floors[s.currentDepth]?.merchant?.met),
   },
   {
@@ -187,7 +187,7 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'bounty',
     title: 'Floor bounties',
-    body: 'Each floor has a bounty goal (top of the screen). Meet it before you take the stairs for bonus gold and score.',
+    body: 'Non-boss floors offer an optional bounty: check the event log or tap the target chip under your health bar to read the goal. Meet it before you take the stairs for bonus gold and an item.',
     when: (s) => s.currentDepth >= 2 && s.bounty?.status === 'active',
   },
 ];
