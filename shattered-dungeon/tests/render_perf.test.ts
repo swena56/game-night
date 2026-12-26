@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, SLOT_HIDDEN } from '../src/render/compactInstances';
+import { isIntegratedOrSoftwareGpu } from '../src/render/mobileGpu';
 import { ProgramKeeper } from '../src/render/programKeeper';
 
 const hidden = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
@@ -147,5 +148,14 @@ describe('ProgramKeeper keeps compiled programs across floor rebuilds', () => {
     expect(disposed).toEqual([0]);
     keeper.dispose();
     expect(disposed.sort()).toEqual([0, 1, 2]);
+  });
+});
+
+describe('GPU tier detection for default MSAA and shadow filter', () => {
+  it('identifies Intel integrated and software renderers without flagging discrete GPUs', () => {
+    expect(isIntegratedOrSoftwareGpu('ANGLE (Intel, Mesa Intel(R) HD Graphics 620 (KBL GT2), OpenGL ES 3.2)')).toBe(true);
+    expect(isIntegratedOrSoftwareGpu('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))')).toBe(true);
+    expect(isIntegratedOrSoftwareGpu('ANGLE (NVIDIA, NVIDIA GeForce RTX 4070, OpenGL 4.6)')).toBe(false);
+    expect(isIntegratedOrSoftwareGpu('AMD Radeon RX 7800 XT')).toBe(false);
   });
 });

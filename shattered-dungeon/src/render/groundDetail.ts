@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TileType, type DungeonFloor, type RegionId } from '../core/types';
+import { CompactInstancedMesh } from './compactInstances';
 
 /**
  * Ground detail for the regions above the Ashen Sanctum, at the same density and finish as its volcanic fissures
@@ -572,7 +573,7 @@ export function buildGroundDetail(floor: DungeonFloor, seed: number, pulse: { va
         #endif`);
   };
   material.customProgramCacheKey = () => 'ground-detail-v2';
-  const inst = new THREE.InstancedMesh(geo, material, spots.length);
+  const inst = new CompactInstancedMesh(geo, material, spots.length);
   inst.name = `ground-detail:${floor.region}`;
   inst.receiveShadow = true;
   inst.renderOrder = 1;

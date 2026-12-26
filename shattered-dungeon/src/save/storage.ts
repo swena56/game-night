@@ -540,40 +540,91 @@ export interface Codex {
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
-export function loadCodex(): Codex {
+let codexCache: {
+  raw: string | null;
+  codex: Codex;
+  enemies: Set<string>;
+  items: Set<string>;
+  legendaries: Set<string>;
+  chambers: Set<string>;
+} | null = null;
+
+function readCodexCached() {
+  const raw = (() => {
+    try {
+      return kv.getItem('spd_codex');
+    } catch {
+      return null;
+    }
+  })();
+  if (codexCache && codexCache.raw === raw) return codexCache;
+  let codex: Codex;
   try {
-    const raw = kv.getItem('spd_codex');
     const c = raw ? (JSON.parse(raw) as Partial<Codex>) : {};
     const enemies = Array.isArray(c.enemies) ? [...new Set(c.enemies.map((k) => migrateEnemyKind(k)))] : [];
     const bosses: Record<string, BossRecord> = {};
     if (c.bosses && typeof c.bosses === 'object') {
       for (const [k, r] of Object.entries(c.bosses)) bosses[k] = { slain: Math.max(0, Number(r?.slain) || 0), fell: Math.max(0, Number(r?.fell) || 0) };
     }
-    return { enemies, items: strings(c.items), legendaries: strings(c.legendaries), chambers: strings(c.chambers), bosses };
+    codex = { enemies, items: strings(c.items), legendaries: strings(c.legendaries), chambers: strings(c.chambers), bosses };
   } catch {
-    return { enemies: [], items: [], legendaries: [], chambers: [], bosses: {} };
+    codex = { enemies: [], items: [], legendaries: [], chambers: [], bosses: {} };
   }
+  codexCache = {
+    raw,
+    codex,
+    enemies: new Set(codex.enemies),
+    items: new Set(codex.items),
+    legendaries: new Set(codex.legendaries),
+    chambers: new Set(codex.chambers),
+  };
+  return codexCache;
+}
+
+export function loadCodex(): Codex {
+  const c = readCodexCached().codex;
+  return {
+    enemies: [...c.enemies],
+    items: [...c.items],
+    legendaries: [...c.legendaries],
+    chambers: [...c.chambers],
+    bosses: Object.fromEntries(Object.entries(c.bosses).map(([k, v]) => [k, { ...v }])),
+  };
 }
 
 function writeCodex(c: Codex): void {
   try {
-    kv.setItem('spd_codex', JSON.stringify(c));
+    const raw = JSON.stringify(c);
+    kv.setItem('spd_codex', raw);
+    codexCache = {
+      raw,
+      codex: c,
+      enemies: new Set(c.enemies),
+      items: new Set(c.items),
+      legendaries: new Set(c.legendaries),
+      chambers: new Set(c.chambers),
+    };
   } catch {
-    // ignore
+    codexCache = null;
   }
 }
 
 /** Add this run's discoveries; writes only when something is new. Returns the merged codex. */
 export function mergeCodex(enemies: readonly string[], items: readonly string[], found: { legendaries?: readonly string[]; chambers?: readonly string[] } = {}): Codex {
-  const c = loadCodex();
-  const sets = [new Set(c.enemies), new Set(c.items), new Set(c.legendaries), new Set(c.chambers)];
-  const before = sets.reduce((n, s) => n + s.size, 0);
+  const cached = readCodexCached();
+  let dirty = false;
+  for (const x of enemies) if (!cached.enemies.has(x)) { dirty = true; break; }
+  if (!dirty) for (const x of items) if (!cached.items.has(x)) { dirty = true; break; }
+  if (!dirty && found.legendaries) for (const x of found.legendaries) if (!cached.legendaries.has(x)) { dirty = true; break; }
+  if (!dirty && found.chambers) for (const x of found.chambers) if (!cached.chambers.has(x)) { dirty = true; break; }
+  if (!dirty) return cached.codex;
+  const sets = [new Set(cached.enemies), new Set(cached.items), new Set(cached.legendaries), new Set(cached.chambers)];
   enemies.forEach((x) => sets[0].add(x));
   items.forEach((x) => sets[1].add(x));
   found.legendaries?.forEach((x) => sets[2].add(x));
   found.chambers?.forEach((x) => sets[3].add(x));
-  const next: Codex = { ...c, enemies: [...sets[0]], items: [...sets[1]], legendaries: [...sets[2]], chambers: [...sets[3]] };
-  if (sets.reduce((n, s) => n + s.size, 0) !== before) writeCodex(next);
+  const next: Codex = { ...cached.codex, enemies: [...sets[0]], items: [...sets[1]], legendaries: [...sets[2]], chambers: [...sets[3]] };
+  writeCodex(next);
   return next;
 }
 
@@ -942,10 +993,16 @@ function defaultExpeditionJournal(): ExpeditionJournal {
   };
 }
 
+let journalCache: { raw: string | null; journal: ExpeditionJournal; regions: Set<RegionId> } | null = null;
+
 export function loadExpeditionJournal(): ExpeditionJournal {
-  const fallback = defaultExpeditionJournal();
   try {
     const raw = kv.getItem(EXPEDITION_JOURNAL_KEY);
+    if (raw && journalCache && journalCache.raw === raw) {
+      const j = journalCache.journal;
+      return { ...j, discoveredRegions: [...j.discoveredRegions] };
+    }
+    const fallback = defaultExpeditionJournal();
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ExpeditionJournal>;
     const regions = Array.isArray(parsed.discoveredRegions)
@@ -963,30 +1020,52 @@ export function loadExpeditionJournal(): ExpeditionJournal {
       fallback.deepestReached,
       typeof parsed.deepestReached === 'number' && parsed.deepestReached > 0 ? Math.floor(parsed.deepestReached) : 1
     );
-    return {
+    const journal: ExpeditionJournal = {
       completedExpedition: completed,
       discoveredMaxDepth,
       discoveredRegions: [...new Set(regions)],
       deepestReached,
     };
+    journalCache = { raw, journal, regions: new Set(journal.discoveredRegions) };
+    return { ...journal, discoveredRegions: [...journal.discoveredRegions] };
   } catch {
-    return fallback;
+    return defaultExpeditionJournal();
   }
 }
 
 function saveExpeditionJournal(j: ExpeditionJournal): void {
   try {
-    kv.setItem(EXPEDITION_JOURNAL_KEY, JSON.stringify(j));
+    const raw = JSON.stringify(j);
+    kv.setItem(EXPEDITION_JOURNAL_KEY, raw);
+    journalCache = { raw, journal: j, regions: new Set(j.discoveredRegions) };
   } catch {
-    /* storage full or blocked */
+    journalCache = null;
   }
 }
 
 /** Record reached depth and visited regions in the persistent expedition journal. */
 export function recordExpeditionProgress(deepest: number, regions: readonly RegionId[] = []): ExpeditionJournal {
+  const raw = (() => {
+    try {
+      return kv.getItem(EXPEDITION_JOURNAL_KEY);
+    } catch {
+      return null;
+    }
+  })();
+  const wantDepth = Math.floor(deepest || 1);
+  if (raw && journalCache && journalCache.raw === raw && wantDepth <= journalCache.journal.deepestReached) {
+    let allSeen = true;
+    for (const r of regions) {
+      if (VALID_REGIONS.includes(r) && !journalCache.regions.has(r)) {
+        allSeen = false;
+        break;
+      }
+    }
+    if (allSeen) return journalCache.journal;
+  }
   const cur = loadExpeditionJournal();
   const nextRegions = [...new Set([...cur.discoveredRegions, ...regions.filter((r) => VALID_REGIONS.includes(r))])];
-  const nextDeepest = Math.max(cur.deepestReached, Math.floor(deepest || 1));
+  const nextDeepest = Math.max(cur.deepestReached, wantDepth);
   if (nextDeepest === cur.deepestReached && nextRegions.length === cur.discoveredRegions.length) return cur;
   const next: ExpeditionJournal = { ...cur, deepestReached: nextDeepest, discoveredRegions: nextRegions };
   saveExpeditionJournal(next);

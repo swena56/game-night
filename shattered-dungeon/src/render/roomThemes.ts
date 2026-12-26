@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TileType, type DungeonFloor, type RegionId, type RoomRect } from '../core/types';
+import { CompactInstancedMesh } from './compactInstances';
 import type { DetailInst, DetailItem } from './environmentDetails';
 import { caskGeometry, crateGeometry } from './floorPieces';
 import { BevelBox } from './modelKit';
@@ -1042,8 +1043,9 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
   const hidden = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
   for (const [key, parts] of groups) {
     const [geo, mat] = key.split('|') as [GeoKey, MatKey];
-    const inst = new THREE.InstancedMesh(GEOS[geo](), MATS[mat](), parts.length);
-    inst.castShadow = geo !== 'slab' && mat !== 'wax' && mat !== 'glass' && mat !== 'glow';
+    const inst = new CompactInstancedMesh(GEOS[geo](), MATS[mat](), parts.length);
+    // Only larger solid furniture casts directional shadows; tiny bones/balls/candles/rings skip the shadow pass.
+    inst.castShadow = (geo === 'box' || geo === 'crate' || geo === 'cask') && mat !== 'wax' && mat !== 'glass' && mat !== 'glow';
     inst.receiveShadow = true;
     inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     inst.name = `theme:${key}`;
@@ -1067,7 +1069,7 @@ export function buildRoomThemes(floor: DungeonFloor, walls: readonly WallRef[], 
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    const inst = new THREE.InstancedMesh(g, mat, cracks.length);
+    const inst = new CompactInstancedMesh(g, mat, cracks.length);
     inst.name = 'theme:cracks';
     inst.receiveShadow = true;
     inst.renderOrder = 1;

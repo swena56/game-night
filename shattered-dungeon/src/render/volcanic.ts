@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TileType, type DungeonFloor } from '../core/types';
+import { CompactInstancedMesh } from './compactInstances';
 
 /**
  * Volcanic floors (Ashen Sanctum): molten lava, the warm light it throws on the stone around it, and the glowing
@@ -429,7 +430,7 @@ export function buildFissures(floor: DungeonFloor, seed: number, pulse: { value:
         #endif`);
   };
   material.customProgramCacheKey = () => 'volcanic-fissure-v3';
-  const inst = new THREE.InstancedMesh(geo, material, spots.length);
+  const inst = new CompactInstancedMesh(geo, material, spots.length);
   inst.name = 'volcanic:fissures';
   inst.receiveShadow = true;
   inst.renderOrder = 1;

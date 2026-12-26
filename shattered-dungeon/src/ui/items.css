@@ -94,10 +94,10 @@
 .spd-shelf:first-child { margin-top: 0; }
 
 /* picking several at once */
-.spd-pick-mark { flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; background: var(--ob-0); border: 1px solid var(--bone-2); border-radius: var(--r-1); color: var(--ob-0); font-size: 14px; font-weight: 700; line-height: 1; }
+.spd-pick-mark { flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; background: var(--ob-0); border: 1px solid var(--bone-2); border-radius: var(--r-1); font-size: 14px; font-weight: 700; line-height: 1; }
 .spd-card-visual .spd-pick-mark { position: absolute; inset: auto 3px 3px auto; }
 .spd-picking .spd-badge-br { display: none; }
-.spd-picked .spd-pick-mark { background: var(--gold-hi); border-color: var(--gold-hi); }
+.spd-picked .spd-pick-mark { background: var(--gold-hi); border-color: var(--gold-hi); color: var(--ob-0); }
 .spd-picking .spd-item-card.selected:not(.spd-picked) .spd-card-visual { outline: none; border-color: var(--iron-2); }
 .spd-item-card.spd-picked .spd-card-visual { outline: 2px solid var(--gold); border-color: var(--gold-hi); }
 .spd-picking .spd-inv-row.selected:not(.spd-picked) { background: var(--ob-1); border-color: var(--iron); border-left-color: var(--rar, var(--iron-2)); }

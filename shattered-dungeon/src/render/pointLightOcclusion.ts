@@ -114,24 +114,44 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
           pointMaskWorld = instanceMatrix * pointMaskWorld;
         #endif
         vPointMaskWorld = (modelMatrix * pointMaskWorld).xz;`);
-    const pointLights = THREE.ShaderChunk.lights_fragment_begin.replace(
-      'getPointLightInfo( pointLight, geometryPosition, directLight );',
-      `getPointLightInfo( pointLight, geometryPosition, directLight );
+    const pointLights = THREE.ShaderChunk.lights_fragment_begin
+      .replace(
+        '#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )',
+        `#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )
+      vec2 pointMaskBytes = vec2( 0.0 );
+      if ( uPointMaskEnabled > 0.5 ) {
+        vec2 pmTile = floor( vPointMaskWorld + 0.5 );
+        if ( pmTile.x >= 0.0 && pmTile.y >= 0.0 && pmTile.x < uPointMaskSize.x && pmTile.y < uPointMaskSize.y ) {
+          pointMaskBytes = texture2D( uPointMask, ( pmTile + 0.5 ) / uPointMaskSize ).rg * 255.0;
+        }
+      }`
+      )
+      .replace(
+        'getPointLightInfo( pointLight, geometryPosition, directLight );',
+        `getPointLightInfo( pointLight, geometryPosition, directLight );
       #if UNROLLED_LOOP_INDEX < ${MAX_MASKED_POINT_LIGHTS}
-        if (uPointMaskEnabled > 0.5 && directLight.visible) directLight.color *= pointMaskVisibility(float(UNROLLED_LOOP_INDEX));
-      #endif`,
-    );
+        if ( uPointMaskEnabled > 0.5 && directLight.visible ) {
+          _pointMaskBytes = pointMaskBytes;
+          if ( pointMaskVisibility(float(UNROLLED_LOOP_INDEX)) < 0.5 ) {
+            directLight.color = vec3( 0.0 );
+            directLight.visible = false;
+          }
+        }
+      #endif`
+      )
+      .replace(
+        'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
+        'if ( directLight.visible ) { RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); }'
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uPointMask;
         uniform vec2 uPointMaskSize;
         uniform float uPointMaskEnabled;
         varying vec2 vPointMaskWorld;
+        vec2 _pointMaskBytes;
         float pointMaskVisibility(float slot) {
-          vec2 tile = floor(vPointMaskWorld + 0.5);
-          if (tile.x < 0.0 || tile.y < 0.0 || tile.x >= uPointMaskSize.x || tile.y >= uPointMaskSize.y) return 0.0;
-          vec4 maskBits = texture2D(uPointMask, (tile + 0.5) / uPointMaskSize);
-          float packed = (slot < 8.0 ? maskBits.r : maskBits.g) * 255.0;
+          float packed = slot < 8.0 ? _pointMaskBytes.x : _pointMaskBytes.y;
           return mod(floor((packed + 0.5) / exp2(mod(slot, 8.0))), 2.0);
         }
         uniform sampler2D uVision;

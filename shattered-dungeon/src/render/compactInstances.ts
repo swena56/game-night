@@ -106,12 +106,16 @@ export class CompactInstancedMesh extends THREE.InstancedMesh {
     let n = 0;
     for (let i = 0; i < this.capacity; i++) {
       const o = i * 16;
+      const y = src[o + 13];
+      // Fast-reject parked hidden instances (y = -10) before computing column scale magnitudes.
+      if (y < -5) continue;
       const sx = src[o] * src[o] + src[o + 1] * src[o + 1] + src[o + 2] * src[o + 2];
+      if (sx < 1e-4) continue;
       const sy = src[o + 4] * src[o + 4] + src[o + 5] * src[o + 5] + src[o + 6] * src[o + 6];
+      if (sy < 1e-4) continue;
       const sz = src[o + 8] * src[o + 8] + src[o + 9] * src[o + 9] + src[o + 10] * src[o + 10];
-      const x = src[o + 12], y = src[o + 13], z = src[o + 14];
-      // hidden: collapsed to (almost) nothing, or parked under the floor
-      if (sx < 1e-4 || sy < 1e-4 || sz < 1e-4 || y < -5) continue;
+      if (sz < 1e-4) continue;
+      const x = src[o + 12], z = src[o + 14];
       const r = this.radius * Math.sqrt(Math.max(sx, sy, sz));
       const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
       const cy = m[1] * x + m[5] * y + m[9] * z + m[13];

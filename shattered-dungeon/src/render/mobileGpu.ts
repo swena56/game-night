@@ -4,6 +4,29 @@ export function isMobileGpu(nav: Pick<Navigator, 'userAgent' | 'maxTouchPoints'>
   return /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent) || (/Macintosh/i.test(nav.userAgent) && nav.maxTouchPoints > 1);
 }
 
+/** Integrated Intel/mobile/software GPUs where 4x default-framebuffer MSAA and 9-tap soft shadows heavily bottleneck fillrate. */
+export function isIntegratedOrSoftwareGpu(rendererStr: string): boolean {
+  return /Intel.*(?:HD|UHD|Iris|Graphics|Haswell|Broadwell|Skylake|Kaby Lake|Coffee Lake|Comet Lake|Bay Trail|Gemini Lake|Apollo Lake)|SwiftShader|llvmpipe|Software|Mali|Adreno|PowerVR/i.test(rendererStr);
+}
+
+/** Lightweight one-shot probe for the unmasked GL renderer string before constructing the main WebGL context. */
+export function probeGpuRenderer(): string {
+  if (typeof document === 'undefined') return '';
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const gl = (c.getContext('webgl2', { antialias: false, depth: false, stencil: false }) ??
+      c.getContext('webgl', { antialias: false, depth: false, stencil: false })) as WebGLRenderingContext | null;
+    if (!gl) return '';
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Self-contained DOM overlay shown while WebGL resources are rebuilt after context loss.
  * Safe in Node/SSR environments where `document` is unavailable.

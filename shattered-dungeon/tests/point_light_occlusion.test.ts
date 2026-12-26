@@ -90,6 +90,9 @@ describe('point light masks', () => {
     expect(oldCompile).toHaveBeenCalledOnce();
     expect(shader.vertexShader).toContain('instanceMatrix * pointMaskWorld');
     expect(shader.fragmentShader).toContain('pointMaskVisibility(float(UNROLLED_LOOP_INDEX))');
+    // Mask texture is sampled once per fragment outside the unrolled point-light loop, and occluded/zero lights skip RE_Direct.
+    expect(shader.fragmentShader.split('texture2D( uPointMask').length - 1).toBe(1);
+    expect(shader.fragmentShader).toContain('if ( directLight.visible ) { RE_Direct(');
     expect(shader.uniforms.uPointMaskEnabled.value).toBe(1);
     expect(material.customProgramCacheKey()).toBe('original|point-mask-v2');
     material.onBeforeRender(renderer, other, new THREE.Camera(), new THREE.BufferGeometry(), new THREE.Mesh(), new THREE.Group());

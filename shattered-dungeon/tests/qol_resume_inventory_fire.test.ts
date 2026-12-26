@@ -88,7 +88,11 @@ describe('browser resumption and session hydration', () => {
     expect(onHide).not.toMatch(/setModal\('pause'\)/);
     // no visibility or blur listener anywhere opens the pause menu
     expect(app).not.toMatch(/visibilitychange[^\n]*setModal\('pause'\)/);
-    expect(app).not.toMatch(/addEventListener\('blur'/);
+    // the one blur listener lets go of a held arrow key, whose keyup never arrives once the window loses focus
+    expect([...app.matchAll(/addEventListener\('blur',\s*([^)]*)\)/g)].map((m) => m[1])).toEqual(['releaseArrow']);
+    const release = app.slice(app.indexOf('const releaseArrow = () => {'), app.indexOf('};', app.indexOf('const releaseArrow = () => {')));
+    expect(release).toContain('heldArrows.length = 0');
+    expect(release).not.toMatch(/setModal/);
   });
 
   it('the camera framing is saved with the checkpoint and restored', () => {

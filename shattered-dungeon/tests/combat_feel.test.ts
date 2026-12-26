@@ -184,6 +184,23 @@ describe('locomotion: no sliding, snapping or skating', () => {
     expect(maxLag).toBeLessThan(1.6); // never far behind the game
   });
 
+  it('flows continuously at the held-arrow cadence (110 ms) without stopping on tile boundaries', () => {
+    const m: Motion = { curX: 0, curZ: 0, targetX: 0, targetZ: 0 };
+    let minVel = Infinity;
+    const dt = 1 / 60;
+    let nextStep = 0;
+    for (let t = 0; t < 1.2; t += dt) {
+      if (t >= nextStep - 1e-6) {
+        m.targetX += 1;
+        nextStep += 0.11;
+      }
+      stepMotion(m, dt, 1);
+      if (t > 0.25) minVel = Math.min(minVel, m.vel ?? 0);
+    }
+    expect(minVel).toBeGreaterThan(5);
+    expect(m.targetX - m.curX).toBeLessThan(1.2);
+  });
+
   it('stride advances with distance walked, so legs plant instead of skating', () => {
     const a: Motion = { curX: 0, curZ: 0, targetX: 2, targetZ: 0 };
     const b: Motion = { curX: 0, curZ: 0, targetX: 2, targetZ: 0 };

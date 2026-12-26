@@ -1176,8 +1176,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return wasActive;
   }, []);
 
-  // Autosave is debounced: a burst of steps (auto-walk, auto-explore) writes once, not every tile.
+  // Autosave is debounced: a burst of steps (auto-walk, held arrow key, auto-explore) writes once after pausing,
+  // with a 5-second ceiling so long walks still checkpoint safely without stalling mid-stride.
   const saveTimerRef = useRef<number | null>(null);
+  const savePendingSinceRef = useRef(0);
+  const arrowHeldRef = useRef(false);
   const lastSavedRef = useRef<{ floor: number; turn: number } | null>(null);
   /** What copying the run took last time: a long run is saved less often while playing, and at once on leaving. */
   const saveCostRef = useRef(0);
@@ -1187,6 +1190,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    savePendingSinceRef.current = 0;
     const engine = engineRef.current;
     if (!engine || engine.state.status !== 'playing' || soakRef.current || !savesOpenRef.current) return; // a soak run is never saved
     const started = performance.now();
@@ -1212,8 +1216,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const flushSaveRef = useRef(flushSave);
   flushSaveRef.current = flushSave;
   const scheduleSave = useCallback(() => {
-    if (saveTimerRef.current !== null) return;
-    saveTimerRef.current = window.setTimeout(() => void flushSave(), saveDelay(saveCostRef.current));
+    const now = Date.now();
+    if (!savePendingSinceRef.current) savePendingSinceRef.current = now;
+    const elapsed = now - savePendingSinceRef.current;
+    if (saveTimerRef.current !== null) {
+      if (elapsed >= 5000) return;
+      window.clearTimeout(saveTimerRef.current);
+    }
+    const delay = Math.max(550, saveDelay(saveCostRef.current));
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      if (arrowHeldRef.current && Date.now() - savePendingSinceRef.current < 5000) {
+        saveTimerRef.current = window.setTimeout(() => void flushSave(), 350);
+        return;
+      }
+      void flushSave();
+    }, delay);
   }, [flushSave]);
   useEffect(() => {
     // Leaving the tab (or a phone suspending it) is not a pause: Torchworn is turn-based and waits as it is. The
@@ -2340,11 +2358,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Keyboard controls (WASD / Arrows / Numpad / Q&E rotate / Space wait / S search / I inventory / Escape)
   useEffect(() => {
-    let heldArrow: string | null = null;
+    const heldArrows: string[] = [];
     let arrowTimer: number | undefined;
-    const releaseArrow = () => {
-      heldArrow = null;
+    const clearArrowTimer = () => {
       window.clearTimeout(arrowTimer);
+      arrowTimer = undefined;
+    };
+    const releaseArrow = () => {
+      heldArrows.length = 0;
+      arrowHeldRef.current = false;
+      rendererRef.current?.setHeroContinuousWalk(false);
+      clearArrowTimer();
     };
     const gameplayBlocked = (eng: GameEngine) => isGameplayKeyBlocked({
       modal,
@@ -2357,35 +2381,72 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       hasCrownOffer: Boolean(eng.state.hasAmulet && !eng.state.ascending),
       hasBoonOffer: (eng.state.boonOffer?.length ?? 0) > 0,
     });
-    const walkWithArrow = (key: string, eng: GameEngine, [dx, dy]: [number, number]) => {
+    const arrowCadenceMs = () => (prefsRef.current.animMode === 'instant' ? 55 : prefsRef.current.animMode === 'fast' ? 65 : 110);
+    const startHeldWalk = (key: string, eng: GameEngine, [dx, dy]: [number, number], immediate = true) => {
+      clearArrowTimer();
       const depth = eng.state.currentDepth;
-      heldArrow = key;
-      const tick = () => {
-        const turn = eng.state.turn;
-        const { x, y } = eng.state.hero;
-        stepRef.current(eng, dx, dy);
-        if (eng.state.turn === turn && eng.state.hero.x === x && eng.state.hero.y === y) {
-          releaseArrow();
-          return;
-        }
+      const idx = heldArrows.indexOf(key);
+      if (idx >= 0) heldArrows.splice(idx, 1);
+      heldArrows.push(key);
+      arrowHeldRef.current = true;
+      let stepsTaken = 0;
+      const scheduleNext = () => {
         arrowTimer = window.setTimeout(() => {
-          if (heldArrow !== key || document.hidden || engineRef.current !== eng || coopStateRef.current ||
+          arrowTimer = undefined;
+          const activeKey = heldArrows[heldArrows.length - 1];
+          if (activeKey !== key || document.hidden || engineRef.current !== eng || coopStateRef.current ||
               eng.state.status !== 'playing' || eng.state.currentDepth !== depth || gameplayBlocked(eng) ||
               photoModeRef.current || targetModeRef.current || autoWalkTimerRef.current !== null || exploringRef.current ||
               document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) {
             releaseArrow();
             return;
           }
+          rendererRef.current?.setHeroContinuousWalk(true);
           tick();
-        }, 150);
+        }, arrowCadenceMs());
       };
-      tick();
+      const tick = () => {
+        rendererRef.current?.poke();
+        const turn = eng.state.turn;
+        const { x, y } = eng.state.hero;
+        stepRef.current(eng, dx, dy);
+        stepsTaken++;
+        if (eng.state.turn === turn && eng.state.hero.x === x && eng.state.hero.y === y) {
+          releaseArrow();
+          return;
+        }
+        if (stepsTaken >= 2) rendererRef.current?.setHeroContinuousWalk(true);
+        scheduleNext();
+      };
+      if (immediate) tick();
+      else {
+        rendererRef.current?.setHeroContinuousWalk(true);
+        scheduleNext();
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === heldArrow) releaseArrow();
+      const idx = heldArrows.indexOf(e.key);
+      if (idx < 0) return;
+      const wasActive = idx === heldArrows.length - 1;
+      heldArrows.splice(idx, 1);
+      if (heldArrows.length === 0) {
+        releaseArrow();
+        return;
+      }
+      if (wasActive) {
+        clearArrowTimer();
+        const eng = engineRef.current;
+        const nextKey = heldArrows[heldArrows.length - 1];
+        const nextStep = eng ? moveForKey(nextKey, prefsRef.current.keyBindings) : null;
+        if (eng && nextStep && !coopStateRef.current && eng.state.status === 'playing' && !gameplayBlocked(eng)) {
+          startHeldWalk(nextKey, eng, nextStep, false);
+        } else {
+          releaseArrow();
+        }
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.repeat) releaseArrow();
+      if (!e.repeat && !e.key.startsWith('Arrow')) releaseArrow();
       if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.tw-map-full'))) return;
       // typing goes to the field, but Escape still closes the window around it
       if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
@@ -2555,7 +2616,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (repeatInGame && e.repeat) return;
         if (stopAutoWalk()) return;
         if (aimStepRef.current(step[0], step[1])) return;
-        if (repeatInGame) walkWithArrow(e.key, eng, step);
+        rendererRef.current?.poke();
+        if (repeatInGame) startHeldWalk(e.key, eng, step, true);
         else stepRef.current(eng, step[0], step[1]);
       } else if (action === 'wait') {
         e.preventDefault();
