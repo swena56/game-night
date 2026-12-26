@@ -122,7 +122,7 @@ const ATTACK_WANDS = new Set([
 ]);
 const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf', 'seed_gritwort', 'seed_hushbell']);
 
-const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood'];
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood', 'scroll_way_back'];
 const THROW_POTIONS = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;

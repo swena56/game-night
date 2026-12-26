@@ -2,6 +2,7 @@
 import { REGION_META } from '../core/content';
 import type { Report, ReportFile } from './report';
 
+type FightRow = NonNullable<Report['fights']>['ordinary'];
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const row = (...cells: (string | number)[]) => `| ${cells.join(' | ')} |`;
 const table = (heads: string[], rows: (string | number)[][]) => [row(...heads), `|${heads.map((_, i) => (i ? '---:' : '---')).join('|')}|`, ...rows.map((r) => row(...r))];
@@ -21,6 +22,7 @@ export function jumps(floors: Report['floors']): { depth: number; from: number; 
 export function onePage({ head, report: r }: ReportFile, before?: ReportFile): string {
   const was = before?.report;
   const old = (now: number | string, then: number | string | undefined) => (was ? `${now} (${then ?? '-'})` : `${now}`);
+  const shares = (now: Record<string, number>, then?: Record<string, number>) => Object.entries(now).filter(([, s]) => s > 0).map(([k, s]) => `${k} ${old(pct(s), then && pct(then[k] ?? 0))}`).join(', ') || 'none';
   const deaths = Object.entries(r.causes).slice(0, 8).map(([k, v]) => `${k.replace(/^Slain by /, '')} ${v}`).join(', ');
   const steps = jumps(r.floors);
   const problems = Object.entries(r.problems).map(([k, v]) => `${v} ${k}`).join(', ');
@@ -47,21 +49,27 @@ export function onePage({ head, report: r }: ReportFile, before?: ReportFile): s
     ...(r.fights ? [
       '## Fights',
       '',
+      'A fight is the turns with a hunter in sight, and is over after ten turns without one.',
+      '',
       ...table(
         ['Band', 'Fights', 'No damage', 'Cost >= 40% HP', 'Single foe', 'One action', 'Turns/fight'],
-        [
-          ['All', r.fights.all.fights, pct(r.fights.all.noDamageRate), pct(r.fights.all.heavyCostRate), pct(r.fights.all.singleFoeRate), pct(r.fights.all.oneActionRate), r.fights.all.turnsPerFight],
-          ...(['1-5', '6-10', '11-15', '16-20', '21-25', '26+', 'boss'] as const)
-            .filter((b) => r.fights!.byBand[b])
-            .map((b) => {
-              const fb = r.fights!.byBand[b];
-              return [b === 'boss' ? 'Guardians' : `Floors ${b}`, fb.fights, pct(fb.noDamageRate), pct(fb.heavyCostRate), pct(fb.singleFoeRate), pct(fb.oneActionRate), fb.turnsPerFight];
-            }),
-        ]
+        [['Ordinary', r.fights.ordinary, was?.fights?.ordinary], ...Object.entries(r.fights.byBand).map(([b, v]) => [b === 'boss' ? 'Guardians' : `Floors ${b}`, v, was?.fights?.byBand[b]])]
+          .map(([name, v, w]) => {
+            const f = v as FightRow, o = w as FightRow | undefined;
+            const cell = (k: 'noDamageRate' | 'heavyCostRate' | 'singleFoeRate' | 'oneActionRate') => old(pct(f[k]), o && pct(o[k]));
+            return [name as string, old(f.fights, o?.fights), cell('noDamageRate'), cell('heavyCostRate'), cell('singleFoeRate'), cell('oneActionRate'), old(f.turnsPerFight, o?.turnsPerFight)];
+          })
       ),
       '',
-      `Fighting turns: ${Object.entries(r.fights.actionShare).filter(([, s]) => s > 0).map(([k, s]) => `${k} ${pct(s)}`).join(', ') || 'none'}.`,
-      `Kills by source: ${Object.entries(r.fights.killShare).filter(([, s]) => s > 0).map(([k, s]) => `${k} ${pct(s)}`).join(', ') || 'none'}.`,
+      `Ordinary fights a floor: ${old(r.fights.perFloor, was?.fights?.perFloor)}.`,
+      `Fighting turns: ${shares(r.fights.actionShare, was?.fights?.actionShare)}.`,
+      `Kills by source: ${shares(r.fights.killShare, was?.fights?.killShare)}.`,
+      `Mates still near when a company was first fought: ${(['sleeping', 'wandering'] as const).map((k) => `${k} ${old(pct(r.fights!.companies[k].nearRate), was?.fights ? pct(was.fights.companies[k].nearRate) : undefined)} of ${r.fights!.companies[k].met}`).join(', ')}.`,
+      '',
+      ...table(['Weapon art', 'Turns it could be used', 'Moment open', 'Used', 'Used on its Moment'], Object.entries(r.fights.arts).map(([k, a]) => {
+        const w = was?.fights?.arts[k];
+        return [k, a.chances, old(pct(a.openRate), w ? pct(w.openRate) : undefined), a.used, old(pct(a.onMomentRate), w ? pct(w.onMomentRate) : undefined)];
+      })),
       '',
     ] : []),
     '## Guardians',

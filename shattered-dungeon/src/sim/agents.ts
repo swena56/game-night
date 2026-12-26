@@ -112,7 +112,7 @@ const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona
   kiter: { label: 'Kiter', what: 'stays away: opens with wands, bow and throws and steps back when safe', p: { ranged: true, arts: false, kites: true, healAt: 0.45, fleeAt: 0.3, restTo: 0.95, shop: 'wares' } },
 };
 
-const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood'];
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood', 'scroll_way_back'];
 const GRENADES = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
 const ATTACK_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_gritwort', 'seed_hushbell']);
 const NOT_AIMED = new Set(['wand_warding', 'wand_regrowth']);

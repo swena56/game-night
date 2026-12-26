@@ -2,17 +2,22 @@
  * What a run was like, in numbers. It listens to the engine's own events and reads state between turns; it changes
  * nothing, so a run measures the same with or without it (tests/sim_quality.test.ts).
  */
+import { weaponArtTargets } from '../core/actions/heroActions';
+import { willSurpriseAttack } from '../core/combat';
+import { weaponArtMoment } from '../core/combatTactics';
 import type { GameEngine } from '../core/engine';
 import { hungerStage } from '../core/hunger';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import { torchFuel } from '../core/light';
+import { weaponFamily } from '../core/loot';
 import { sanityOf, sanityOutlook, sanityState } from '../core/sanity';
 import { TileType, type SimEvent } from '../core/types';
 
-export const METRICS_VERSION = 3;
+export const METRICS_VERSION = 4;
 
 export type FightActionKind = 'blow' | 'art' | 'wand' | 'focus' | 'throw' | 'kick' | 'brace' | 'item' | 'step' | 'wait';
-export type KillSource = 'blow' | 'art' | 'wand' | 'throw' | 'room';
+/** 'room': the ground, gas, water, a keg or a drop did it. 'other': an ally, a rival creature or the hero's thorns. */
+export type KillSource = 'blow' | 'art' | 'wand' | 'throw' | 'room' | 'other';
 
 export interface FightBandRow {
   fights: number;
@@ -23,11 +28,28 @@ export interface FightBandRow {
   turns: number;
 }
 
+/** Companies when the hero first fought one of theirs: how many mates they were given, and how many were alive within six tiles. */
+export interface CompanyRow { met: number; mates: number; near: number }
+/** One weapon family's art: turns it could have been used, turns its Moment was open for somebody in reach, and what was done. */
+export interface ArtRow { chances: number; open: number; used: number; onMoment: number }
+
+/**
+ * Version 4: a fight is the turns with a hunter in sight, and ends after FIGHT_GAP turns without one. Version 3 counted
+ * commands, so one long rest kept a fight open and three short steps cut it in two; the two can't be compared.
+ */
 export interface FightMetrics {
   byBand: Record<string, FightBandRow>;
   actions: Record<FightActionKind, number>;
   kills: Record<KillSource, number>;
+  /** By how the company was waiting when the floor was made. */
+  companies: Record<'sleeping' | 'wandering', CompanyRow>;
+  arts: Record<string, ArtRow>;
 }
+
+/** Turns without a hunter in sight before a fight is over. */
+export const FIGHT_GAP = 10;
+/** A mate within this many tiles can join in at once (foeMind's COMPANY). */
+const MATE_NEAR = 6;
 
 export interface FoeRow { met: number; killed: number; swings: number; hits: number; damage: number; kills: number }
 export interface GearRow { turns: number; swings: number; hits: number; crits: number; surprises: number; damage: number }
@@ -88,13 +110,15 @@ const inc = (m: Record<string, number>, k: string, by = 1) => { m[k] = (m[k] ?? 
 const FOCI_IDS = new Set(['mages_staff', 'spirit_bow', 'holy_tome']);
 const bandOf = (d: number): string => (d <= 5 ? '1-5' : d <= 10 ? '6-10' : d <= 15 ? '11-15' : d <= 20 ? '16-20' : d <= 25 ? '21-25' : '26+');
 
-function classifyDamageKill(source: string): KillSource {
-  const s = source.toLowerCase();
-  if (/wand|bolt|zap|missile|beam|ray|psalter|bow|arrow/.test(s)) return 'wand';
-  if (/throw|potion|flask|bomb|seed|pouch|pot|bola|caltrops|dart|knife|shuriken|spear|stone|hatchet/.test(s)) return 'throw';
-  if (/fire|burn|flame|gas|toxic|lava|chasm|trap|barrel|keg|fall|slam|kick|shove|shock|ice|corrosion|poison|bleed|explosion|pylon|vent|crumb/.test(s)) return 'room';
-  return 'blow';
-}
+/** Every name the engine gives to harm done by the place itself. Whoever set it off, the room did it. */
+const ROOM_SOURCES = new Set(['gas flash', 'oil blaze', 'molten lava', 'toxic gas', 'gripping trap', 'poison dart trap', 'trap', 'Powder Keg explosion', 'pylon overload', 'slam', 'the chasm', 'lava', 'basin', 'fall', 'charged water', 'light']);
+/** Harm that works on after the blow: it belongs to whatever hit the foe last, or to the room if nothing had. */
+const LINGERING = new Set(['poison', 'burning', 'bleeding', 'caustic ooze']);
+const THORNS = new Set(['mirrorcloth', 'Thorned Vow', 'Thorns', 'relief']);
+/** Fire and gas the hero threw is a throw for as long as it hangs about. */
+const CLOUD_TURNS = 15;
+const CLOUDS = new Set(['potion_liquid_flame', 'potion_toxic_gas', 'seed_firebloom', 'seed_sorrowmoss', 'firepot']);
+const CLOUD_SOURCES = new Set(['toxic gas', 'burning', 'poison']);
 
 export function watchRun(eng: GameEngine) {
   const m: RunMetrics = {
@@ -107,7 +131,9 @@ export function watchRun(eng: GameEngine) {
     fightStats: {
       byBand: {},
       actions: { blow: 0, art: 0, wand: 0, focus: 0, throw: 0, kick: 0, brace: 0, item: 0, step: 0, wait: 0 },
-      kills: { blow: 0, art: 0, wand: 0, throw: 0, room: 0 },
+      kills: { blow: 0, art: 0, wand: 0, throw: 0, room: 0, other: 0 },
+      companies: { sleeping: { met: 0, mates: 0, near: 0 }, wandering: { met: 0, mates: 0, near: 0 } },
+      arts: {},
     },
   };
   const fightStats = m.fightStats!;
@@ -136,53 +162,79 @@ export function watchRun(eng: GameEngine) {
   let boss: (BossRow & { id: string; t0: number; heal0: number }) | null = null;
   const healed = () => eng.state.runStats?.healingConsumed ?? 0;
 
-  // TW-801: per-fight episode tracking and command-level action/kill attribution
+  // TW-801: fights, what was done in them, and what killed
   const lastKillSrc = new Map<string, KillSource>();
   let cmdMethod: string | null = null;
-  let cmdArgs: unknown[] = [];
+  let cmdItem: { id: string; templateId: string } | null = null;
   let cmdAttacked = false;
   let cmdMoved = false;
-  let cmdZapped: 'wand' | 'focus' | null = null;
-  let cmdHostileIds = new Set<string>();
+  let cmdLive = false;
   let cmdDmgBefore = 0;
-  let activeFight: {
-    depth: number;
-    isBoss: boolean;
-    dmgStart: number;
-    hpCap: number;
-    turns: number;
-    foes: Set<string>;
-    kinds: Set<FightActionKind>;
-  } | null = null;
+  let cloudUntil = -1;
+  let activeFight: { depth: number; isBoss: boolean; dmgStart: number; hpCap: number; turns: number; lastLive: number; foes: Set<string>; kinds: Set<FightActionKind> } | null = null;
 
-  const ensureFight = (depthNow: number, dmgBase = eng.state.hero.damageTaken) => {
-    if (!activeFight) {
-      activeFight = {
-        depth: depthNow,
-        isBoss: Boolean(boss),
-        dmgStart: dmgBase,
-        hpCap: Math.max(1, eng.state.hero.maxHp),
-        turns: 0,
-        foes: new Set<string>(),
-        kinds: new Set<FightActionKind>(),
-      };
-    }
-    return activeFight;
+  const huntersInSight = () => {
+    const f = eng.getFloor();
+    return f.enemies.filter((e) => !e.isAlly && e.hp > 0 && (e.aiState === 'hunting' || (e.isBoss && e.alerted)) && f.tiles[e.y * f.width + e.x]?.visible);
   };
+  const ensureFight = () => (activeFight ??= {
+    depth: eng.state.currentDepth, isBoss: false, dmgStart: cmdDmgBefore, hpCap: Math.max(1, eng.state.hero.maxHp), turns: 0, lastLive: eng.state.turn,
+    foes: new Set<string>(), kinds: new Set<FightActionKind>(),
+  });
   const closeActiveFight = () => {
     if (!activeFight) return;
-    if (activeFight.turns > 0 || activeFight.foes.size > 0 || activeFight.kinds.size > 0) {
-      const band = activeFight.isBoss ? 'boss' : bandOf(activeFight.depth);
-      const row = (fightStats.byBand[band] ??= { fights: 0, noDamage: 0, heavyCost: 0, singleFoe: 0, oneAction: 0, turns: 0 });
-      const dmg = Math.max(0, eng.state.hero.damageTaken - activeFight.dmgStart);
-      row.fights++;
-      if (dmg <= 0) row.noDamage++;
-      if (dmg >= activeFight.hpCap * 0.4) row.heavyCost++;
-      if (activeFight.foes.size <= 1) row.singleFoe++;
-      if (activeFight.kinds.size === 1) row.oneAction++;
-      row.turns += activeFight.turns;
-    }
+    const band = activeFight.isBoss ? 'boss' : bandOf(activeFight.depth);
+    const row = (fightStats.byBand[band] ??= { fights: 0, noDamage: 0, heavyCost: 0, singleFoe: 0, oneAction: 0, turns: 0 });
+    const dmg = Math.max(0, eng.state.hero.damageTaken - activeFight.dmgStart);
+    row.fights++;
+    if (dmg <= 0) row.noDamage++;
+    if (dmg >= activeFight.hpCap * 0.4) row.heavyCost++;
+    if (activeFight.foes.size <= 1) row.singleFoe++;
+    if (activeFight.kinds.size === 1) row.oneAction++;
+    row.turns += activeFight.turns;
     activeFight = null;
+  };
+
+  /** What did this harm: the place first, then somebody else, then whatever the hero just did. */
+  const sourceOf = (targetId: string, source: string): KillSource => {
+    if (CLOUD_SOURCES.has(source) && eng.state.turn <= cloudUntil) return 'throw';
+    if (ROOM_SOURCES.has(source)) return 'room';
+    if (LINGERING.has(source)) return lastKillSrc.get(targetId) ?? 'room';
+    if (THORNS.has(source) || source.endsWith('(ally)') || source.endsWith("'s sigil") || eng.getFloor().enemies.some((e) => e.name === source)) return 'other';
+    return cmdMethod === 'useWeaponArt' ? 'art' : cmdMethod === 'zapItem' ? 'wand' : cmdMethod === 'throwItem' ? 'throw' : 'blow';
+  };
+
+  /** Companies of the floor not yet fought, as they were made. */
+  let unmet = new Map<string, { ids: string[]; as: 'sleeping' | 'wandering' }>();
+  const companiesSeen = new Set<number>();
+  const noteCompanies = () => {
+    unmet = new Map();
+    if (companiesSeen.has(eng.state.currentDepth)) return;
+    companiesSeen.add(eng.state.currentDepth);
+    for (const e of eng.getFloor().enemies) {
+      if (!e.companyId) continue;
+      const c = unmet.get(e.companyId);
+      if (c) c.ids.push(e.id); else unmet.set(e.companyId, { ids: [e.id], as: e.aiState === 'sleeping' ? 'sleeping' : 'wandering' });
+    }
+  };
+  noteCompanies();
+
+  /** Before a command with a hunter about: could the art be used, and is this its Moment? */
+  const readArt = (method: string, args: unknown[]) => {
+    const hero = eng.state.hero;
+    if (hero.weaponCharges <= 0) return;
+    const f = eng.getFloor();
+    const inReach = weaponArtTargets(f, hero, eng.getWeaponArtInfo().range, eng.getVisibleEnemies());
+    if (!inReach.length) return;
+    const row = (fightStats.arts[weaponFamily(hero.equipment.weapon) ?? 'sword'] ??= { chances: 0, open: 0, used: 0, onMoment: 0 });
+    const open = (e: (typeof inReach)[number]) => weaponArtMoment(f, hero, e, { surprise: willSurpriseAttack(f, hero, e) }).active;
+    row.chances++;
+    if (inReach.some(open)) row.open++;
+    if (method !== 'useWeaponArt') return;
+    const at = inReach.find((e) => e.x === args[0] && e.y === args[1]);
+    if (!at) return;
+    row.used++;
+    if (open(at)) row.onMoment++;
   };
 
   const on = (ev: SimEvent) => {
@@ -191,16 +243,15 @@ export function watchRun(eng: GameEngine) {
         const c = m.combat;
         if (ev.attackerId === heroId) {
           cmdAttacked = true;
-          cmdHostileIds.add(ev.defenderId);
-          const src: KillSource = cmdMethod === 'useWeaponArt' ? 'art' : cmdMethod === 'throwItem' ? 'throw' : 'blow';
-          lastKillSrc.set(ev.defenderId, src);
+          activeFight?.foes.add(ev.defenderId);
           const g = gear();
           c.swings++; g.swings++;
           if (ev.hit) { c.hits++; g.hits++; c.damage += ev.damage; g.damage += ev.damage; }
           if (ev.crit) { c.crits++; g.crits++; }
           if (ev.surprise) { c.surprises++; g.surprises++; }
         } else if (ev.defenderId === heroId) {
-          cmdHostileIds.add(ev.attackerId);
+          ensureFight().foes.add(ev.attackerId);
+          cmdLive = true;
           const row = foe(kindOf(ev.attackerId));
           c.foeSwings++; row.swings++;
           if (ev.graze) c.grazes++;
@@ -213,23 +264,8 @@ export function watchRun(eng: GameEngine) {
         }
         break;
       }
-      case 'zap_fx': {
-        const itemId = typeof cmdArgs[0] === 'string' ? cmdArgs[0] : '';
-        const item = itemId ? (eng.state.hero.inventory.find((i) => i.id === itemId) ?? (eng.state.hero.equipment.weapon?.id === itemId ? eng.state.hero.equipment.weapon : undefined)) : undefined;
-        cmdZapped = item && FOCI_IDS.has(item.templateId) ? 'focus' : 'wand';
-        break;
-      }
       case 'damage': {
-        if (ev.targetId !== heroId) {
-          cmdHostileIds.add(ev.targetId);
-          const src: KillSource =
-            cmdMethod === 'useWeaponArt' ? 'art'
-              : cmdMethod === 'zapItem' ? 'wand'
-              : cmdMethod === 'throwItem' ? 'throw'
-              : cmdMethod === 'kickAt' ? 'room'
-              : classifyDamageKill(ev.source);
-          lastKillSrc.set(ev.targetId, src);
-        }
+        if (ev.targetId !== heroId) lastKillSrc.set(ev.targetId, sourceOf(ev.targetId, ev.source));
         break;
       }
       case 'actor_moved': {
@@ -241,8 +277,7 @@ export function watchRun(eng: GameEngine) {
           const f = foe(kindOf(ev.actorId));
           f.killed++;
           if (!met.has(ev.actorId)) { met.add(ev.actorId); f.met++; } // killed before a turn had passed with it in sight
-          const kSrc = lastKillSrc.get(ev.actorId) ?? (cmdMethod === 'useWeaponArt' ? 'art' : cmdMethod === 'zapItem' ? 'wand' : cmdMethod === 'throwItem' ? 'throw' : cmdMethod === 'kickAt' ? 'room' : 'blow');
-          fightStats.kills[kSrc]++;
+          fightStats.kills[lastKillSrc.get(ev.actorId) ?? 'other']++;
           lastKillSrc.delete(ev.actorId);
         }
         if (boss && ev.actorId === boss.id) closeBoss('won');
@@ -302,36 +337,33 @@ export function watchRun(eng: GameEngine) {
   return {
     metrics: m,
     beginCommand(method: string, args: unknown[]) {
+      const { hero } = eng.state;
       cmdMethod = method;
-      cmdArgs = args;
       cmdAttacked = false;
       cmdMoved = false;
-      cmdZapped = null;
-      cmdHostileIds = new Set<string>();
-      cmdDmgBefore = eng.state.hero.damageTaken;
+      cmdDmgBefore = hero.damageTaken;
+      const id = typeof args[0] === 'string' ? args[0] : '';
+      cmdItem = (id && (hero.inventory.find((i) => i.id === id) ?? (hero.equipment.weapon?.id === id ? hero.equipment.weapon : null))) || null;
+      if (method === 'throwItem' && cmdItem && CLOUDS.has(cmdItem.templateId)) cloudUntil = eng.state.turn + CLOUD_TURNS;
+      cmdLive = huntersInSight().length > 0;
+      if (cmdLive) readArt(method, args);
     },
     endCommand(method: string, _args: unknown[], turns: number) {
-      if (turns > 0) {
-        const floor = eng.getFloor();
-        const huntingNow = floor.enemies.some((e) => !e.isAlly && e.hp > 0 && floor.tiles[e.y * floor.width + e.x]?.visible && (e.aiState === 'hunting' || e.isBoss));
-        if (activeFight || huntingNow || cmdAttacked || cmdHostileIds.size > 0) {
-          const f = ensureFight(eng.state.currentDepth, cmdDmgBefore);
-          for (const id of cmdHostileIds) f.foes.add(id);
-          let kind: FightActionKind = 'wait';
-          if (method === 'useWeaponArt' || method === 'useDuelistAbility') kind = 'art';
-          else if (method === 'zapItem') kind = cmdZapped ?? 'wand';
-          else if (method === 'throwItem') kind = 'throw';
-          else if (method === 'kickAt') kind = 'kick';
-          else if (method === 'brace') kind = 'brace';
-          else if (method === 'useItem' || method === 'drinkDewVial') kind = 'item';
-          else if (method === 'moveOrAct') kind = cmdAttacked ? 'blow' : cmdMoved ? 'step' : 'wait';
-          else if (method === 'escapeHazard') kind = 'step';
-          fightStats.actions[kind] += turns;
-          if (kind !== 'wait') f.kinds.add(kind);
-        }
-      }
+      const templateId = cmdItem?.templateId ?? '';
       cmdMethod = null;
-      cmdArgs = [];
+      cmdItem = null;
+      if (turns <= 0 || !cmdLive) return; // walking up to somebody asleep, or resting afterwards, is no part of a fight
+      let kind: FightActionKind = 'wait';
+      if (method === 'useWeaponArt' || method === 'useDuelistAbility') kind = 'art';
+      else if (method === 'zapItem') kind = FOCI_IDS.has(templateId) ? 'focus' : 'wand';
+      else if (method === 'throwItem') kind = 'throw';
+      else if (method === 'kickAt') kind = 'kick';
+      else if (method === 'brace') kind = 'brace';
+      else if (method === 'useItem' || method === 'drinkDewVial') kind = 'item';
+      else if (method === 'escapeHazard') kind = 'step';
+      else if (method === 'moveOrAct') kind = cmdAttacked ? 'blow' : cmdMoved ? 'step' : 'wait';
+      fightStats.actions[kind] += turns;
+      if (kind !== 'wait') ensureFight().kinds.add(kind);
     },
     /** After every command: books the turns it took to where the hero now stands. */
     tick() {
@@ -344,6 +376,7 @@ export function watchRun(eng: GameEngine) {
         closeFloor(false);
         depth = s.currentDepth;
         noteDoors();
+        noteCompanies();
         met.clear();
         kinds.clear();
         fight = 0;
@@ -362,16 +395,23 @@ export function watchRun(eng: GameEngine) {
       }
       if (bad) choices.cursedTurns += n;
       let hunting = false;
-      const visibleHunting: string[] = [];
-      let bossVisible = false;
       for (const e of floor.enemies) {
         if (!kinds.has(e.id)) kinds.set(e.id, e.kind);
         if (e.isAlly || e.hp <= 0 || !floor.tiles[e.y * floor.width + e.x]?.visible) continue;
         if (!met.has(e.id)) { met.add(e.id); foe(e.kind).met++; }
         if (e.aiState === 'hunting' || (e.isBoss && e.alerted)) {
           hunting = true;
-          visibleHunting.push(e.id);
-          if (e.isBoss) bossVisible = true;
+          const f = ensureFight();
+          f.foes.add(e.id);
+          if (e.isBoss) f.isBoss = true;
+          const company = e.companyId && unmet.get(e.companyId);
+          if (company) {
+            unmet.delete(e.companyId!);
+            const row = fightStats.companies[company.as];
+            row.met++;
+            row.mates += company.ids.length - 1;
+            row.near += floor.enemies.filter((o) => o.id !== e.id && o.hp > 0 && company.ids.includes(o.id) && Math.max(Math.abs(o.x - e.x), Math.abs(o.y - e.y)) <= MATE_NEAR).length;
+          }
         }
         if (e.isBoss && !boss) {
           boss = {
@@ -388,15 +428,12 @@ export function watchRun(eng: GameEngine) {
         m.combat.turns += n;
         m.combat.longest = Math.max(m.combat.longest, fight);
         gear().turns += n;
-        const f = ensureFight(s.currentDepth);
-        f.turns += n;
-        if (bossVisible) f.isBoss = true;
-        for (const id of visibleHunting) f.foes.add(id);
-      } else if (++quiet > 3) {
-        fight = 0;
-        closeActiveFight();
-      } else if (activeFight) {
-        activeFight.turns += n;
+        activeFight!.turns += n;
+        activeFight!.lastLive = s.turn;
+      } else {
+        if (++quiet > 3) fight = 0;
+        // one guardian is one fight, however often the hero breaks off
+        if (activeFight && s.turn - activeFight.lastLive > FIGHT_GAP && !(activeFight.isBoss && boss)) closeActiveFight();
       }
 
       const d = m.dark;
