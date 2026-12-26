@@ -1,6 +1,6 @@
 import * as r from "./shattered-three.js";
 import { BufferGeometry as Et, BufferAttribute as xt, Vector3 as z0, BoxGeometry as Wt } from "./shattered-three.js";
-import { dF as ct, f7 as dt } from "./shattered-chunk-gameNightEntry-hoDwnuXF.js";
+import { dF as ct, f7 as dt } from "./shattered-chunk-gameNightEntry-Wsyo9Hp-.js";
 const st = () => ({ pitch: 0, roll: 0, yaw: 0, lift: 0, forward: 0, wide: 1, tall: 1 }), _t = (e) => 1 - (1 - e) * (1 - e);
 function Uo(e, t, s, o = !1) {
   const n = st(), a = _t(Math.max(0.35, Math.min(1, t))), i = o ? 0 : Math.sin(s * (10 + 14 * t)) * 0.012 * (0.4 + t);
