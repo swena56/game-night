@@ -1,18 +1,24 @@
 import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Item } from '../core/types';
 import type { UiIconName } from './UiIcon';
 
-type ThumbFn = (item: Item, displayColor: string) => string | null;
-let loadedThumbFn: ThumbFn | null = null;
-let thumbPromise: Promise<ThumbFn | null> | null = null;
+type ThumbModule = {
+  getCachedItemThumbnail: (item: Item, displayColor: string) => string | null;
+  requestItemThumbnail: (item: Item, displayColor: string, onDone: (url: string | null) => void) => () => void;
+};
+let loadedThumbMod: ThumbModule | null = null;
+let thumbPromise: Promise<ThumbModule | null> | null = null;
 
-function ensureThumbFn(): Promise<ThumbFn | null> {
-  if (loadedThumbFn) return Promise.resolve(loadedThumbFn);
+function ensureThumbMod(): Promise<ThumbModule | null> {
+  if (loadedThumbMod) return Promise.resolve(loadedThumbMod);
   return (thumbPromise ??= import('../render/itemThumbnails')
     .then((m) => {
-      loadedThumbFn = m.getItemThumbnailUrl;
-      return loadedThumbFn;
+      loadedThumbMod = {
+        getCachedItemThumbnail: m.getCachedItemThumbnail,
+        requestItemThumbnail: m.requestItemThumbnail,
+      };
+      return loadedThumbMod;
     })
     .catch(() => null));
 }
@@ -32,23 +38,36 @@ export interface ItemIconProps {
 export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 32, prefer3D = true }) => {
   const tpl = item.templateId;
   const col = displayColor || item.color || '#cbd5e1';
-  const [thumbReady, setThumbReady] = useState(() => Boolean(loadedThumbFn));
+  const sig = `${tpl}:${item.category}:${item.identified ? 1 : 0}:${col}`;
+  const [thumbModReady, setThumbModReady] = useState(() => Boolean(loadedThumbMod));
+  const [asyncThumb, setAsyncThumb] = useState<{ sig: string; url: string } | null>(null);
+
+  const cachedUrl = prefer3D && loadedThumbMod ? loadedThumbMod.getCachedItemThumbnail(item, col) : null;
 
   useEffect(() => {
-    if (!prefer3D || loadedThumbFn) return;
+    if (!prefer3D) return;
+    if (cachedUrl) return;
     let alive = true;
-    void ensureThumbFn().then((fn) => {
-      if (alive && fn) setThumbReady(true);
+    let cancel: (() => void) | undefined;
+    void ensureThumbMod().then((mod) => {
+      if (!alive || !mod) return;
+      if (!thumbModReady) setThumbModReady(true);
+      const hit = mod.getCachedItemThumbnail(item, col);
+      if (hit) {
+        setAsyncThumb({ sig, url: hit });
+        return;
+      }
+      cancel = mod.requestItemThumbnail(item, col, (url) => {
+        if (alive && url) setAsyncThumb({ sig, url });
+      });
     });
     return () => {
       alive = false;
+      cancel?.();
     };
-  }, [prefer3D]);
+  }, [prefer3D, thumbModReady, cachedUrl, sig, item.templateId, item.category, item.identified, col]);
 
-  const thumbUrl = useMemo(() => {
-    if (!prefer3D || !loadedThumbFn) return null;
-    return loadedThumbFn(item, col);
-  }, [prefer3D, thumbReady, item.templateId, item.category, item.identified, col]);
+  const thumbUrl = prefer3D ? (cachedUrl ?? (asyncThumb?.sig === sig ? asyncThumb.url : null)) : null;
 
   if (thumbUrl) {
     return (

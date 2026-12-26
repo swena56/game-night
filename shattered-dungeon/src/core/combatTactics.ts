@@ -1,6 +1,7 @@
 import { ICE_SLIDE } from './elements';
 import { currentAt, drifts, SHOVE_SWEEP, sweptTo } from './regionMechanics';
-import { isSolid } from './fov';
+import { chebyshev, isSolid } from './fov';
+import { weaponFamily } from './loot';
 import { diagonalBlocked } from './pathfinding';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
@@ -64,19 +65,35 @@ export const SHIELD_ARC_DOT = 0.7;
 /** A wind-up that lands inside a raised shield's arc keeps this share of its damage. */
 export const SHIELD_BLOCK_KEEP = 0.5;
 
-/** Is this foe's tile inside a raised shield's arc? Only shield-bearers (Vanguard) with the shield up have one. */
-export function heroShieldCovers(
-  hero: Pick<Hero, 'x' | 'y' | 'maxShield' | 'shieldUp' | 'facingX' | 'facingY'>,
+function inFrontArc(
+  hero: Pick<Hero, 'x' | 'y' | 'facingX' | 'facingY'>,
   fromX: number,
-  fromY: number
+  fromY: number,
 ): boolean {
-  if (!(hero.maxShield > 0) || !hero.shieldUp) return false;
   const fx = hero.facingX ?? 0;
   const fy = hero.facingY ?? 0;
   const dx = fromX - hero.x;
   const dy = fromY - hero.y;
   if ((!fx && !fy) || (!dx && !dy)) return false;
   return (fx * dx + fy * dy) / (Math.hypot(fx, fy) * Math.hypot(dx, dy)) >= SHIELD_ARC_DOT;
+}
+
+/** Is this foe's tile inside a raised shield's arc? Only shield-bearers (Vanguard) with the shield up have one. */
+export function heroShieldCovers(
+  hero: Pick<Hero, 'x' | 'y' | 'maxShield' | 'shieldUp' | 'facingX' | 'facingY'>,
+  fromX: number,
+  fromY: number
+): boolean {
+  return hero.maxShield > 0 && Boolean(hero.shieldUp) && inFrontArc(hero, fromX, fromY);
+}
+
+/** Is this foe's tile inside a braced hero's front arc? Universal counterpart to heroShieldCovers for Brace. */
+export function heroBracedCovers(
+  hero: Pick<Hero, 'x' | 'y' | 'statuses' | 'facingX' | 'facingY'>,
+  fromX: number,
+  fromY: number
+): boolean {
+  return hasStatus(hero.statuses, 'braced') && inFrontArc(hero, fromX, fromY);
 }
 
 /** Flank (+20%) and opening (+30%) multiply onto a landed blow; each adds at least 1. */
@@ -196,15 +213,129 @@ export function braceHero(hero: Hero, tx: number, ty: number): void {
 
 /** Take the brace off a landed blow: the reduced damage when it came from the front, else the damage unchanged. */
 export function spendBrace(hero: Hero, fromX: number, fromY: number, damage: number): { damage: number; spent: boolean } {
-  if (damage <= 0 || !hasStatus(hero.statuses, 'braced')) return { damage, spent: false };
-  const fx = hero.facingX ?? 0;
-  const fy = hero.facingY ?? 0;
-  const dx = fromX - hero.x;
-  const dy = fromY - hero.y;
-  if ((!fx && !fy) || (!dx && !dy)) return { damage, spent: false };
-  if ((fx * dx + fy * dy) / (Math.hypot(fx, fy) * Math.hypot(dx, dy)) < SHIELD_ARC_DOT) return { damage, spent: false };
+  if (damage <= 0 || !heroBracedCovers(hero, fromX, fromY)) return { damage, spent: false };
   removeStatus(hero.statuses, 'braced');
   return { damage: Math.max(1, Math.round(damage * BRACE_KEEP)), spent: true };
+}
+
+/** TW-804: plain Weapon Art multiplier vs situational Moment multiplier. */
+export const WEAPON_ART_BASE_MULT = 1.15;
+export const WEAPON_ART_MOMENT_MULT = 1.8;
+
+export interface WeaponArtMomentResult {
+  active: boolean;
+  reason: string;
+}
+
+/**
+ * TW-804: True when the weapon family's signature tactical condition ("Moment") holds on `target`,
+ * elevating the Weapon Art from 115% + utility to a 180% peak strike.
+ */
+export function weaponArtMoment(
+  floor: DungeonFloor,
+  hero: Hero,
+  target: Enemy,
+  opts?: {
+    surprise?: boolean;
+    allies?: readonly Hero[];
+    extraTargets?: readonly Enemy[];
+  },
+): WeaponArtMomentResult {
+  const fam = weaponFamily(hero.equipment.weapon) ?? 'sword';
+  if (fam === 'sword') {
+    const extras = (opts?.extraTargets ?? floor.enemies).filter(
+      (e) =>
+        e.id !== target.id &&
+        e.hp > 0 &&
+        !e.isAlly &&
+        chebyshev(hero.x, hero.y, e.x, e.y) <= 1 &&
+        !diagonalBlocked(floor, hero.x, hero.y, e.x - hero.x, e.y - hero.y),
+    ).length;
+    return extras > 0
+      ? { active: true, reason: 'Moment: cleaving 2+ adjacent foes (180%)' }
+      : { active: false, reason: 'Moment: cleave 2+ adjacent foes for 180%' };
+  }
+  if (fam === 'spear') {
+    if (Boolean(target.windup) || (target.pumpedUp ?? 0) > 0) {
+      return { active: true, reason: 'Moment: catching a wind-up (180%)' };
+    }
+    const dist = chebyshev(hero.x, hero.y, target.x, target.y);
+    const dx = Math.sign(target.x - hero.x);
+    const dy = Math.sign(target.y - hero.y);
+    const mid = dist === 2
+      ? floor.enemies.find((e) => e.hp > 0 && !e.isAlly && e.x === hero.x + dx && e.y === hero.y + dy && e.id !== target.id)
+      : undefined;
+    return mid
+      ? { active: true, reason: 'Moment: 2 foes lined up (180%)' }
+      : { active: false, reason: 'Moment: pierce a wind-up or 2 lined-up foes for 180%' };
+  }
+  if (fam === 'axe') {
+    const hardened =
+      hasStatus(target.statuses, 'barkskin') ||
+      (target.shield ?? 0) > 0 ||
+      Boolean(target.stageWard) ||
+      (target.dr ?? 0) >= 3 ||
+      Boolean(target.adaptiveGuard);
+    return hardened
+      ? { active: true, reason: 'Moment: splitting armor or shell (180%)' }
+      : { active: false, reason: 'Moment: strike a shielded, shelled, warded or armored foe for 180%' };
+  }
+  if (fam === 'dagger') {
+    const surprise =
+      opts?.surprise ??
+      (target.aiState === 'sleeping' || !target.alerted || hasStatus(hero.statuses, 'invisibility'));
+    const flanked =
+      soloFlank(floor, target) ||
+      Boolean(opts?.allies?.some((h) => h.id !== hero.id && h.hp > 0 && chebyshev(h.x, h.y, target.x, target.y) <= 1));
+    return surprise || flanked
+      ? { active: true, reason: surprise ? 'Moment: unseen ambush (180%)' : 'Moment: flanked opening (180%)' }
+      : { active: false, reason: 'Moment: ambush or flank your target for 180%' };
+  }
+  const offBalance = isPinned(target) || (target.recoveryTurns ?? 0) > 0 || Boolean(target.riposteReady);
+  return offBalance
+    ? { active: true, reason: 'Moment: crushing an off-balance foe (180%)' }
+    : { active: false, reason: 'Moment: smash a staggered, recovering or pinned foe for 180%' };
+}
+
+/** Find the first legal candidate enemy in range where the active weapon family's Moment triggers. */
+export function pickWeaponArtMomentTarget<E extends Enemy>(
+  floor: DungeonFloor,
+  hero: Hero,
+  range: number,
+  candidates: readonly E[],
+  opts?: {
+    isSurprise?: (e: E) => boolean;
+    allies?: readonly Hero[];
+  },
+): E | null {
+  for (const e of candidates) {
+    if (e.hp <= 0 || e.isAlly) continue;
+    if (chebyshev(hero.x, hero.y, e.x, e.y) > range) continue;
+    if (weaponArtMoment(floor, hero, e, { surprise: opts?.isSurprise?.(e), allies: opts?.allies }).active) {
+      return e;
+    }
+  }
+  return null;
+}
+
+/**
+ * TW-804: An opening blow (flank, stagger, recovery, riposte) refunds half a Weapon Art charge,
+ * turning two openings into +1 charge cleanly across both solo and co-op.
+ */
+export function awardOpeningCharge(
+  hero: Hero,
+  log?: (text: string, tone: 'positive' | 'info') => void,
+): boolean {
+  if (hero.maxWeaponCharges <= 0 || hero.weaponCharges >= hero.maxWeaponCharges) return false;
+  if (!hero.artHalfCharge) {
+    hero.artHalfCharge = true;
+    log?.('⚡ Opening pressed (½ art charge gathered).', 'info');
+    return false;
+  }
+  hero.artHalfCharge = false;
+  hero.weaponCharges += 1;
+  log?.('⚡ Openings paid back +1 Weapon Art charge!', 'positive');
+  return true;
 }
 
 /** #2605: what sets this foe off, in plain words, for the inspect card. Null when nothing does. */

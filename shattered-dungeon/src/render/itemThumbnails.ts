@@ -3,6 +3,7 @@ import type { Hero, Item } from '../core/types';
 import { createGroundItemMesh, createHeroModel } from './models';
 import { isMobileGpu } from './mobileGpu';
 
+const MAX_THUMB_CACHE = 256;
 const thumbCache = new Map<string, string>();
 const heroPreviewCache = new Map<string, string>();
 
@@ -72,11 +73,15 @@ function setupStudioScene(): { scene: THREE.Scene; camera: THREE.PerspectiveCame
   return { scene, camera };
 }
 
-/**
- * Renders the existing 3D ground item model into a transparent 128x128 PNG thumbnail.
- * Preserves unidentified appearances by only using category + displayColor for mystery items.
- */
-export function getItemThumbnailUrl(item: Item, displayColor: string): string | null {
+function setBoundedCache(map: Map<string, string>, key: string, value: string): void {
+  if (!map.has(key) && map.size >= MAX_THUMB_CACHE) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
+function itemThumbnailMeta(item: Item, displayColor: string): { col: string; isMystery: boolean; key: string } {
   const col = displayColor || item.color || '#cbd5e1';
   const isMystery =
     !item.identified &&
@@ -87,6 +92,20 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
   const key = isMystery
     ? `mystery:${item.category}:${col}`
     : `known:${item.templateId}:${item.category}:${col}`;
+  return { col, isMystery, key };
+}
+
+/** O(1) cache lookup without blocking on WebGL thumbnail generation. */
+export function getCachedItemThumbnail(item: Item, displayColor: string): string | null {
+  return thumbCache.get(itemThumbnailMeta(item, displayColor).key) ?? null;
+}
+
+/**
+ * Renders the existing 3D ground item model into a transparent 128x128 PNG thumbnail.
+ * Preserves unidentified appearances by only using category + displayColor for mystery items.
+ */
+export function getItemThumbnailUrl(item: Item, displayColor: string): string | null {
+  const { col, isMystery, key } = itemThumbnailMeta(item, displayColor);
 
   const cached = thumbCache.get(key);
   if (cached) return cached;
@@ -129,7 +148,7 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
     renderer.setSize(128, 128, false);
     renderer.render(scene, camera);
     const dataUrl = renderer.domElement.toDataURL('image/png');
-    thumbCache.set(key, dataUrl);
+    setBoundedCache(thumbCache, key, dataUrl);
     return dataUrl;
   } catch (err) {
     console.error('[torchworn] item thumbnail render failed', err);
@@ -137,6 +156,92 @@ export function getItemThumbnailUrl(item: Item, displayColor: string): string | 
   } finally {
     if (mesh) disposeGroup(mesh);
   }
+}
+
+interface PendingThumbJob {
+  item: Item;
+  col: string;
+  listeners: Set<(url: string | null) => void>;
+}
+
+const pendingThumbJobs = new Map<string, PendingThumbJob>();
+const pendingThumbQueue: string[] = [];
+let thumbFlushScheduled = false;
+
+function scheduleThumbPump(): void {
+  if (thumbFlushScheduled || pendingThumbQueue.length === 0) return;
+  thumbFlushScheduled = true;
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => pumpThumbQueue());
+  } else {
+    setTimeout(() => pumpThumbQueue(), 0);
+  }
+}
+
+function pumpThumbQueue(): void {
+  thumbFlushScheduled = false;
+  const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  let rendered = 0;
+  while (pendingThumbQueue.length > 0 && (rendered === 0 || (rendered < 2 && ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - start) < 3))) {
+    const key = pendingThumbQueue.shift()!;
+    const job = pendingThumbJobs.get(key);
+    if (!job) continue;
+    pendingThumbJobs.delete(key);
+    if (job.listeners.size === 0) continue;
+    rendered++;
+    const url = getItemThumbnailUrl(job.item, job.col);
+    for (const cb of [...job.listeners]) {
+      try {
+        cb(url);
+      } catch {
+        // ignore unmounted subscriber errors
+      }
+    }
+  }
+  if (pendingThumbQueue.length > 0) scheduleThumbPump();
+}
+
+/**
+ * Deduplicated, frame-budgeted async 3D thumbnail request (`performance-plan.md §4`).
+ * First paint stays SVG without stalling React render; at most 1-2 uncached icons rasterize per RAF.
+ */
+export function requestItemThumbnail(
+  item: Item,
+  displayColor: string,
+  onDone: (url: string | null) => void,
+): () => void {
+  const { col, key } = itemThumbnailMeta(item, displayColor);
+  const cached = thumbCache.get(key);
+  if (cached !== undefined) {
+    let active = true;
+    Promise.resolve(cached).then((url) => {
+      if (active) onDone(url);
+    });
+    return () => {
+      active = false;
+    };
+  }
+  let job = pendingThumbJobs.get(key);
+  if (!job) {
+    job = { item, col, listeners: new Set() };
+    pendingThumbJobs.set(key, job);
+    pendingThumbQueue.push(key);
+  }
+  job.listeners.add(onDone);
+  scheduleThumbPump();
+  return () => {
+    const current = pendingThumbJobs.get(key);
+    if (!current) return;
+    current.listeners.delete(onDone);
+    if (current.listeners.size === 0) {
+      pendingThumbJobs.delete(key);
+    }
+  };
+}
+
+/** Test/diagnostic inspection of pending async thumbnail queue length. */
+export function pendingItemThumbnailCount(): number {
+  return pendingThumbQueue.length;
 }
 
 /**

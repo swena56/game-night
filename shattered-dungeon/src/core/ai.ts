@@ -88,6 +88,16 @@ function alertNearbySleepers(
       }
     }
   }
+  if (source.companyId && !floor.plainSenses) {
+    for (const mate of floor.enemies) {
+      if (mate.id !== source.id && mate.hp > 0 && !mate.isAlly && mate.companyId === source.companyId && (mate.aiState === 'sleeping' || mate.aiState === 'wandering')) {
+        mate.aiState = 'investigating';
+        mate.targetX = heroX;
+        mate.targetY = heroY;
+        mate.alerted = true;
+      }
+    }
+  }
 }
 
 /**

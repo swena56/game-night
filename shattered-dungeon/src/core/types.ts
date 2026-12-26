@@ -549,6 +549,8 @@ export interface Enemy {
   touched?: boolean;
   /** Round 2 set pieces: which designed group this foe belongs to. */
   encounterId?: string;
+  /** Roadmap §20 (TW-802): tactical company id so squadmates wake and fight together. */
+  companyId?: string;
   /** Round 2 set pieces: a guard steps between the hero and this foe. */
   wardId?: string;
   /** #2594: Guard adapts to repeated strikes from the same angle and breaks when flanked. */
@@ -1045,6 +1047,8 @@ export interface Hero {
   weaponCharges: number;
   maxWeaponCharges: number;
   weaponChargeAccum: number;
+  /** TW-804: half a weapon art charge banked from an opening/flank blow; a second converts into +1 charge. */
+  artHalfCharge?: boolean;
   comboCount: number;
   /** Hard: the turn of the last healing draught (difficulty.ts). */
   draughtAt?: number;

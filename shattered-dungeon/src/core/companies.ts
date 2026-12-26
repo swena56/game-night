@@ -1,0 +1,458 @@
+/**
+ * Tactical enemy companies and nearby room-prop placement (Roadmap §20: TW-802 & TW-805).
+ *
+ * Ordinary foes used to spawn one at a time on random tiles, making half of all fights 1v1 duels where
+ * temperaments (screening defenders, trailing menders, pack coordination) never got to act.
+ * Now most foes on a floor spawn in companies of 2–4 inside rooms (pairs max on floors 1–2), built
+ * dynamically from `TEMPERS`, `ENEMY_FACTIONS`, and the floor's cast-filtered spawn table.
+ *
+ * Companies also prefer rooms that already contain usable terrain/props, or relocate at most one existing
+ * unattached barrel within 3 tiles without adding extra props or blocking any path.
+ */
+import { createEnemyFromTemplate, applyEliteAffix, ALL_ELITE_AFFIXES } from './content';
+import { areRivalFactions } from './ecology';
+import { temperOf } from './foeMind';
+import { chebyshev, isPassable } from './fov';
+import { hashSeed, SeededRNG } from './rng';
+import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect, type SconceData, type TileCell } from './types';
+import { tryBlock } from './variety';
+
+export type CompanyArchetype = 'shield_and_bow' | 'pack' | 'mended' | 'trap' | 'mixed_blood';
+
+export interface CompanySpawnContext {
+  tiles: TileCell[];
+  width: number;
+  height: number;
+  rooms: RoomRect[];
+  entrance: { x: number; y: number };
+  exit: { x: number; y: number };
+  enemies: Enemy[];
+  groundItems: DungeonFloor['groundItems'];
+  chests: DungeonFloor['chests'];
+  shrines: DungeonFloor['shrines'];
+  barrels: NonNullable<DungeonFloor['barrels']>;
+  sconces: SconceData[];
+  quietRoomIds: Set<number>;
+  usedCoords: Set<string>;
+  ambushRoomIds: Set<number>;
+  encounterRoomIds: Set<number>;
+  table: { item: EnemyKind; weight: number }[];
+  depth: number;
+  floorSeed: number;
+  difficulty: 'normal' | 'hard';
+  budget: number;
+  allocId: () => string;
+  scaleRoleVariant: (e: Enemy, depth: number) => void;
+  makeStrayFist: (e: Enemy) => void;
+}
+
+const NON_COMBAT_ROOMS = new Set<RoomRect['kind']>([
+  'entrance',
+  'shop',
+  'treasure',
+  'puzzle_vault',
+  'barricade_vault',
+  'chasm_vault',
+  'cursed_vault',
+  'timed_arena',
+  'elite_sanctum',
+  'boss',
+]);
+
+const USABLE_TERRAIN = new Set<TileType>([
+  TileType.Water,
+  TileType.HighGrass,
+  TileType.Ledge,
+  TileType.Chasm,
+  TileType.DoorClosed,
+  TileType.DoorOpen,
+]);
+
+/** Build a company roster from the floor's eligible spawn table using temperaments and rival factions. */
+export function buildCompanyRoster(
+  table: readonly { item: EnemyKind; weight: number }[],
+  depth: number,
+  maxSize: number,
+  rng: SeededRNG
+): { archetype: CompanyArchetype; members: EnemyKind[] } {
+  const kinds = [...new Set(table.filter((e) => e.weight > 0 && e.item !== 'mimic' && e.item !== 'hollow' && e.item !== 'arcane_ward').map((e) => e.item))];
+  if (kinds.length === 0) return { archetype: 'pack', members: ['rat', 'rat'] };
+
+  const pickBy = (pred: (k: EnemyKind) => boolean): EnemyKind[] => kinds.filter(pred);
+  const weightPick = (pool: EnemyKind[]): EnemyKind => {
+    const sub = table.filter((e) => pool.includes(e.item) && e.weight > 0);
+    return sub.length ? rng.weightedPick(sub) : rng.pick(pool);
+  };
+
+  const defenders = pickBy((k) => temperOf(k) === 'defender');
+  const shooters = pickBy((k) => temperOf(k) === 'shooter' || temperOf(k) === 'caster');
+  const packs = pickBy((k) => temperOf(k) === 'pack');
+  const fighters = pickBy((k) => temperOf(k) === 'berserker' || temperOf(k) === 'defender');
+  const menders = pickBy((k) => temperOf(k) === 'support');
+  const ambushers = pickBy((k) => temperOf(k) === 'ambusher');
+  const chasers = pickBy((k) => temperOf(k) === 'pack' || temperOf(k) === 'opportunist' || temperOf(k) === 'berserker');
+
+  const rivalPairs: [EnemyKind, EnemyKind][] = [];
+  for (let i = 0; i < kinds.length; i++) {
+    for (let j = i + 1; j < kinds.length; j++) {
+      if (areRivalFactions(kinds[i], kinds[j])) rivalPairs.push([kinds[i], kinds[j]]);
+    }
+  }
+
+  const options: { archetype: CompanyArchetype; build: () => EnemyKind[] }[] = [];
+  if (defenders.length && shooters.length) {
+    options.push({
+      archetype: 'shield_and_bow',
+      build: () => {
+        const list: EnemyKind[] = [weightPick(defenders), weightPick(shooters)];
+        if (maxSize >= 3 && rng.chance(0.65)) {
+          const extra = packs.length ? packs : defenders;
+          list.push(weightPick(extra));
+        }
+        if (maxSize >= 4 && rng.chance(0.35)) list.push(weightPick(shooters));
+        return list;
+      },
+    });
+  }
+  if (packs.length) {
+    options.push({
+      archetype: 'pack',
+      build: () => {
+        const primary = weightPick(packs);
+        const count = maxSize <= 2 ? 2 : rng.int(2, Math.min(maxSize, 4));
+        return Array.from({ length: count }, () => (packs.length > 1 && rng.chance(0.3) ? weightPick(packs) : primary));
+      },
+    });
+  }
+  if (fighters.length && menders.length) {
+    options.push({
+      archetype: 'mended',
+      build: () => {
+        const list: EnemyKind[] = [weightPick(fighters), weightPick(menders)];
+        if (maxSize >= 3 && rng.chance(0.65)) list.push(weightPick(fighters));
+        if (maxSize >= 4 && rng.chance(0.3)) list.push(weightPick(packs.length ? packs : fighters));
+        return list;
+      },
+    });
+  }
+  if (ambushers.length && chasers.length) {
+    options.push({
+      archetype: 'trap',
+      build: () => {
+        const list: EnemyKind[] = [weightPick(ambushers), weightPick(chasers)];
+        if (maxSize >= 3 && rng.chance(0.55)) list.push(weightPick(chasers));
+        return list;
+      },
+    });
+  }
+  if (rivalPairs.length && depth >= 3) {
+    options.push({
+      archetype: 'mixed_blood',
+      build: () => {
+        const [a, b] = rng.pick(rivalPairs);
+        const list: EnemyKind[] = [a, b];
+        if (maxSize >= 3 && rng.chance(0.5)) list.push(rng.chance(0.5) ? a : b);
+        return list;
+      },
+    });
+  }
+
+  if (options.length === 0) {
+    const count = Math.min(maxSize, depth <= 2 ? 2 : 3);
+    return {
+      archetype: 'pack',
+      members: Array.from({ length: count }, () => rng.weightedPick([...table])),
+    };
+  }
+  const picked = rng.pick(options);
+  return { archetype: picked.archetype, members: picked.build().slice(0, maxSize) };
+}
+
+/** Score how much usable tactical terrain/props a room already offers for TW-805. */
+function roomTacticalScore(
+  r: RoomRect,
+  tiles: TileCell[],
+  width: number,
+  height: number,
+  barrels: readonly { x: number; y: number; intact: boolean }[],
+  sconces: readonly SconceData[]
+): number {
+  let score = 0;
+  for (let y = Math.max(0, r.y - 1); y <= Math.min(height - 1, r.y + r.h); y++) {
+    for (let x = Math.max(0, r.x - 1); x <= Math.min(width - 1, r.x + r.w); x++) {
+      const cell = tiles[y * width + x];
+      if (!cell) continue;
+      if (USABLE_TERRAIN.has(cell.type)) score += 1;
+    }
+  }
+  if (barrels.some((b) => b.intact && b.x >= r.x && b.x < r.x + r.w && b.y >= r.y && b.y < r.y + r.h)) score += 4;
+  if (sconces.some((s) => s.roomId === r.id)) score += 2;
+  return score;
+}
+
+/**
+ * Place tactical enemy companies of 2–4 foes in unclaimed rooms (and remaining budget as lone scouts).
+ */
+export function placeCompanies(ctx: CompanySpawnContext): void {
+  if (ctx.budget <= 0) return;
+  const rng = new SeededRNG(hashSeed(`${ctx.floorSeed}|companies`));
+  const maxCompanySize = ctx.depth <= 2 ? 2 : ctx.depth <= 5 ? 3 : 4;
+  const sleepChance = ctx.depth <= 2 ? 0.65 : ctx.depth % 5 === 1 && ctx.depth > 1 ? 0.6 : 0.45;
+  const key = (x: number, y: number) => `${x},${y}`;
+
+  const roomEnemies = new Set<number>();
+  for (const e of ctx.enemies) {
+    const rid = ctx.tiles[e.y * ctx.width + e.x]?.roomId;
+    if (rid !== undefined && rid >= 0) roomEnemies.add(rid);
+  }
+
+  const candidateRooms = ctx.rooms.filter((r) => {
+    if (NON_COMBAT_ROOMS.has(r.kind)) return false;
+    if (ctx.quietRoomIds.has(r.id)) return false;
+    if (r.feature === 'nest' || r.feature === 'sanctuary' || r.feature === 'ritual' || r.feature === 'crypt') return false;
+    if (ctx.ambushRoomIds.has(r.id) || ctx.encounterRoomIds.has(r.id)) return false;
+    const cx = r.x + (r.w >> 1);
+    const cy = r.y + (r.h >> 1);
+    if (chebyshev(cx, cy, ctx.entrance.x, ctx.entrance.y) <= 5) return false;
+    return r.w * r.h >= 12;
+  });
+
+  // Prefer rooms that already have tactical terrain/props (TW-805), breaking ties randomly.
+  rng.shuffle(candidateRooms);
+  candidateRooms.sort((a, b) => {
+    const aEmpty = roomEnemies.has(a.id) ? 0 : 1;
+    const bEmpty = roomEnemies.has(b.id) ? 0 : 1;
+    if (aEmpty !== bEmpty) return bEmpty - aEmpty;
+    const aScore = roomTacticalScore(a, ctx.tiles, ctx.width, ctx.height, ctx.barrels, ctx.sconces);
+    const bScore = roomTacticalScore(b, ctx.tiles, ctx.width, ctx.height, ctx.barrels, ctx.sconces);
+    return bScore - aScore;
+  });
+
+  const openSpotsIn = (r: RoomRect): { x: number; y: number }[] => {
+    const out: { x: number; y: number }[] = [];
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        const cell = ctx.tiles[y * ctx.width + x];
+        if (!cell || cell.roomId !== r.id) continue;
+        if (!isPassable(cell.type, false) || cell.type === TileType.Lava || cell.type === TileType.TrapRevealed || cell.type === TileType.TrapHidden) continue;
+        if (ctx.usedCoords.has(key(x, y))) continue;
+        if (x === ctx.entrance.x && y === ctx.entrance.y) continue;
+        if (x === ctx.exit.x && y === ctx.exit.y) continue;
+        if (chebyshev(x, y, ctx.entrance.x, ctx.entrance.y) <= 5) continue;
+        if (ctx.barrels.some((b) => b.x === x && b.y === y)) continue;
+        if (ctx.chests.some((c) => c.x === x && c.y === y)) continue;
+        if ((ctx.shrines ?? []).some((s) => s.x === x && s.y === y)) continue;
+        out.push({ x, y });
+      }
+    }
+    return out;
+  };
+
+  let remaining = ctx.budget;
+  let companySeq = 0;
+  // Preserve one spacious (>= 5x5) plain room uncrowded on depth >= 2 when other rooms can host companies, so sleepers/situations keep room.
+  const roomy = candidateRooms.filter((r) => !r.feature && Math.min(r.w, r.h) >= 5 && r.w * r.h >= 25);
+  const keepOpenId = ctx.depth >= 2 && roomy.length >= 1 && candidateRooms.length >= 2 ? roomy[roomy.length - 1].id : -1;
+
+  for (const r of candidateRooms) {
+    if (r.id === keepOpenId) continue;
+    if (remaining < 2) break;
+    const spots = openSpotsIn(r);
+    if (spots.length < 2) continue;
+
+    const cap = Math.min(maxCompanySize, remaining, spots.length);
+    const { archetype, members } = buildCompanyRoster(ctx.table, ctx.depth, cap, rng);
+    if (members.length < 2) continue;
+
+    const cx = r.x + (r.w - 1) / 2;
+    const cy = r.y + (r.h - 1) / 2;
+    // Cluster near room center (within 2–3 tiles of each other), except mixed_blood which stays slightly apart.
+    const orderedSpots = [...spots].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+    const chosen: { x: number; y: number }[] = [orderedSpots[0]];
+    for (let i = 1; i < members.length; i++) {
+      const anchor = chosen[0];
+      const next =
+        archetype === 'mixed_blood'
+          ? orderedSpots.find((p) => !chosen.some((c) => c.x === p.x && c.y === p.y) && chebyshev(p.x, p.y, anchor.x, anchor.y) >= 2)
+          : orderedSpots.find((p) => !chosen.some((c) => c.x === p.x && c.y === p.y) && chebyshev(p.x, p.y, anchor.x, anchor.y) <= 3);
+      if (!next) break;
+      chosen.push(next);
+    }
+    if (chosen.length < 2) continue;
+
+    const companyId = `co_${ctx.depth}_${companySeq++}`;
+    const state: Enemy['aiState'] = archetype === 'trap' || rng.chance(sleepChance) ? 'sleeping' : 'wandering';
+
+    chosen.forEach((pos, idx) => {
+      const kind = members[idx];
+      ctx.usedCoords.add(key(pos.x, pos.y));
+      const enemy = createEnemyFromTemplate(kind, ctx.allocId(), pos.x, pos.y, ctx.difficulty);
+      enemy.aiState = state;
+      enemy.companyId = companyId;
+      ctx.scaleRoleVariant(enemy, ctx.depth);
+      if (enemy.kind === 'burning_fist') ctx.makeStrayFist(enemy);
+      if (ctx.depth >= 2 && !enemy.isBoss && idx === 0 && rng.chance(0.085)) {
+        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
+      }
+      ctx.enemies.push(enemy);
+    });
+
+    remaining -= chosen.length;
+  }
+
+  // Place any remaining budget as lone scouts across non-quiet rooms.
+  if (remaining > 0) {
+    const scoutPool: { x: number; y: number }[] = [];
+    for (const r of ctx.rooms) {
+      if (r.id === keepOpenId || NON_COMBAT_ROOMS.has(r.kind) || ctx.quietRoomIds.has(r.id) || r.feature === 'nest' || r.feature === 'sanctuary') continue;
+      scoutPool.push(...openSpotsIn(r));
+    }
+    if (scoutPool.length === 0 && keepOpenId >= 0) {
+      const reserved = ctx.rooms.find((r) => r.id === keepOpenId);
+      if (reserved) scoutPool.push(...openSpotsIn(reserved));
+    }
+    rng.shuffle(scoutPool);
+    for (const pos of scoutPool) {
+      if (remaining <= 0) break;
+      if (ctx.usedCoords.has(key(pos.x, pos.y))) continue;
+      ctx.usedCoords.add(key(pos.x, pos.y));
+      const kind = rng.weightedPick([...ctx.table]);
+      const enemy = createEnemyFromTemplate(kind, ctx.allocId(), pos.x, pos.y, ctx.difficulty);
+      enemy.aiState = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
+      ctx.scaleRoleVariant(enemy, ctx.depth);
+      if (enemy.kind === 'burning_fist') ctx.makeStrayFist(enemy);
+      if (ctx.depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
+        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
+      }
+      ctx.enemies.push(enemy);
+      remaining--;
+    }
+  }
+}
+
+/**
+ * TW-805: Ensure companies fight near something usable by moving at most one existing unattached barrel
+ * into a company room that currently has no nearby tactical terrain/prop within 3 tiles.
+ * Adds nothing and verifies routes stay clear.
+ */
+export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void {
+  const barrels = floor.barrels;
+  if (!barrels?.length) return;
+  const { width: w, height: h, tiles } = floor;
+  const rng = new SeededRNG(hashSeed(`${floorSeed}|company_props`));
+
+  const byCompany = new Map<string, Enemy[]>();
+  const companyRooms = new Set<number>();
+  for (const e of floor.enemies) {
+    if (!e.companyId || e.hp <= 0) continue;
+    const list = byCompany.get(e.companyId) ?? [];
+    list.push(e);
+    byCompany.set(e.companyId, list);
+    const rid = tiles[e.y * w + e.x]?.roomId;
+    if (rid !== undefined && rid >= 0) companyRooms.add(rid);
+  }
+  if (byCompany.size === 0) return;
+
+  const hasNearbyProp = (members: Enemy[]): boolean => {
+    for (const m of members) {
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const tx = m.x + dx;
+          const ty = m.y + dy;
+          if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
+          const cell = tiles[ty * w + tx];
+          if (USABLE_TERRAIN.has(cell.type) || (cell.oil ?? 0) > 0) return true;
+        }
+      }
+      if (barrels.some((b) => b.intact && chebyshev(b.x, b.y, m.x, m.y) <= 3)) return true;
+      if ((floor.sconces ?? []).some((s) => chebyshev(s.fx, s.fy, m.x, m.y) <= 3)) return true;
+    }
+    return false;
+  };
+
+  // Unattached barrels sitting in rooms without a company or encounter are free to move once.
+  const encounterRooms = new Set((floor.encounters ?? []).map((e) => e.roomId));
+  const spareBarrels = rng.shuffle(
+    barrels.filter((b) => {
+      if (!b.intact) return false;
+      const rid = tiles[b.y * w + b.x]?.roomId;
+      return rid === undefined || rid < 0 || (!companyRooms.has(rid) && !encounterRooms.has(rid));
+    })
+  );
+  if (spareBarrels.length === 0) return;
+
+  const occupied = new Set<number>([
+    ...floor.enemies.map((e) => e.y * w + e.x),
+    ...floor.groundItems.map((g) => g.y * w + g.x),
+    ...floor.chests.map((c) => c.y * w + c.x),
+    ...(floor.shrines ?? []).map((s) => s.y * w + s.x),
+    ...(floor.sconces ?? []).map((s) => s.fy * w + s.fx),
+    floor.entrance.y * w + floor.entrance.x,
+    floor.exit.y * w + floor.exit.x,
+  ]);
+  if (floor.questNpc) occupied.add(floor.questNpc.y * w + floor.questNpc.x);
+  if (floor.explorer) occupied.add(floor.explorer.y * w + floor.explorer.x);
+  if (floor.inscription) {
+    const m = floor.inscription;
+    const dx = Math.sign(m.searchX - m.fx);
+    const dy = Math.sign(m.searchY - m.fy);
+    const steps = Math.abs(m.searchX - m.fx) + Math.abs(m.searchY - m.fy);
+    for (let s = 0; s <= steps; s++) occupied.add((m.fy + s * dy) * w + m.fx + s * dx);
+  }
+
+  const byDoorOrPinch = (x: number, y: number, roomId: number) =>
+    DIRS_8.some((d) => {
+      const cell = tiles[(y + d.dy) * w + x + d.dx];
+      if (!cell) return true;
+      const t = cell.type;
+      return (
+        t === TileType.DoorClosed ||
+        t === TileType.DoorOpen ||
+        t === TileType.DoorLocked ||
+        t === TileType.DoorSecret ||
+        t === TileType.VaultGate ||
+        t === TileType.SealedDoor ||
+        t === TileType.Barricade ||
+        t === TileType.StairsUp ||
+        t === TileType.StairsDown ||
+        (cell.roomId !== roomId && t !== TileType.Wall && t !== TileType.Void)
+      );
+    });
+
+  for (const [, members] of byCompany) {
+    if (spareBarrels.length === 0) break;
+    if (hasNearbyProp(members)) continue;
+    const anchor = members[0];
+    const rid = tiles[anchor.y * w + anchor.x]?.roomId;
+    const room = rid !== undefined && rid >= 0 ? floor.rooms[rid] : undefined;
+    if (!room) continue;
+
+    const spots: { x: number; y: number }[] = [];
+    for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+      for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
+        const idx = y * w + x;
+        const cell = tiles[idx];
+        if (!cell || cell.roomId !== room.id || cell.type !== TileType.Floor) continue;
+        if (occupied.has(idx) || barrels.some((b) => b.x === x && b.y === y) || byDoorOrPinch(x, y, room.id)) continue;
+        if (chebyshev(x, y, anchor.x, anchor.y) < 1 || chebyshev(x, y, anchor.x, anchor.y) > 3) continue;
+        spots.push({ x, y });
+      }
+    }
+    if (!spots.length) continue;
+    rng.shuffle(spots);
+
+    for (const spot of spots) {
+      // Ensure placing a solid barrel here does not block movement between room tiles/exit.
+      const prev = tiles[spot.y * w + spot.x].type;
+      const canPass = tryBlock({ tiles, width: w, height: h }, floor.entrance.x, floor.entrance.y, [spot], TileType.Crate);
+      tiles[spot.y * w + spot.x].type = prev;
+      if (!canPass) continue;
+
+      const barrel = spareBarrels.pop()!;
+      barrel.x = spot.x;
+      barrel.y = spot.y;
+      occupied.add(spot.y * w + spot.x);
+      break;
+    }
+  }
+}

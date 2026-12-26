@@ -18,7 +18,7 @@ import type { SeededRNG } from './rng';
 import type { EventBus } from './events';
 import { applyStatus, hasStatus } from './status';
 import { resolveEnemyAttack } from './combat';
-import { applyChargeStoneCrash, heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
+import { applyChargeStoneCrash, heroBracedCovers, heroShieldCovers, SHIELD_BLOCK_KEEP } from './combatTactics';
 import { igniteArea, type EnvDamageCallback } from './environment';
 import { GAS_FLASH, waterPool } from './elements';
 import { FIREPROOF } from './senses';
@@ -358,17 +358,23 @@ function startWindup(ctx: MoveCtx, info: FoeMoveInfo, tiles: { x: number; y: num
  */
 function shieldWindup(ctx: MoveCtx, t: Target): Target {
   const { enemy } = ctx;
-  if (!heroShieldCovers(t.hero, enemy.x, enemy.y)) return t;
-  enemy.riposteReady = true;
-  ctx.cb.addLog(`🛡️ Your shield catches ${enemy.name}'s wind-up. It's open: strike back!`, 'positive');
-  return {
-    hero: t.hero,
-    hurt: (amount, source) => {
-      const kept = Math.floor(amount * SHIELD_BLOCK_KEEP);
-      if (amount > kept) ctx.cb.addLog(`Your shield takes ${amount - kept} of the blow.`, 'info');
-      t.hurt(kept, source);
-    },
-  };
+  if (heroShieldCovers(t.hero, enemy.x, enemy.y)) {
+    enemy.riposteReady = true;
+    ctx.cb.addLog(`🛡️ Your shield catches ${enemy.name}'s wind-up. It's open: strike back!`, 'positive');
+    return {
+      hero: t.hero,
+      hurt: (amount, source) => {
+        const kept = Math.floor(amount * SHIELD_BLOCK_KEEP);
+        if (amount > kept) ctx.cb.addLog(`Your shield takes ${amount - kept} of the blow.`, 'info');
+        t.hurt(kept, source);
+      },
+    };
+  }
+  if (heroBracedCovers(t.hero, enemy.x, enemy.y)) {
+    enemy.riposteReady = true;
+    ctx.cb.addLog(`▣ Your brace catches ${enemy.name}'s wind-up. It's open: strike back!`, 'positive');
+  }
+  return t;
 }
 
 // ---- firebrand (reactive dungeon) ---------------------------------------------------------------------------------

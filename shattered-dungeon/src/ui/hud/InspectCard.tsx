@@ -275,6 +275,11 @@ export const InspectCard: React.FC<InspectCardProps> = ({
               </div>
             )}
             {hoverInfo.enemyMove && <div className="spd-hint-line spd-enemy-move">{hoverInfo.enemyMove}</div>}
+            {hoverInfo.enemyMomentActive && hoverInfo.enemyMoment && (
+              <div className="spd-hint-line" style={{ color: 'var(--gold-hi)' }}>
+                <UiIcon name="bolt" size={13} /> {hoverInfo.enemyMoment}
+              </div>
+            )}
             {hoverInfo.enemyTrigger && <div className="spd-hint-line spd-enemy-trigger">{hoverInfo.enemyTrigger}</div>}
             {hoverInfo.willSurprise && (
               <div className="spd-enemy-surprise">

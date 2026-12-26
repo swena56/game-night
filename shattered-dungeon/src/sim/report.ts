@@ -184,6 +184,53 @@ export function buildReport(rows: readonly RunRow[]) {
     size: { medianSaveKb: quantile(rows.flatMap((r) => (r.saveKb ? [r.saveKb] : [])), 0.5), maxSaveKb: Math.max(0, ...rows.map((r) => r.saveKb ?? 0)) },
     endings: tally(rows.filter((r) => r.won).map((r) => ({ [r.metrics.ending ?? 'none']: 1 }))),
     finds: { discoveriesPerRun: r1(sum(rows, (r) => r.metrics.finds.discoveries) / n), chestsPerRun: r1(sum(rows, (r) => r.metrics.finds.chests) / n), trapsPerRun: r1(sum(rows, (r) => r.metrics.finds.traps) / n) },
+    fights: (() => {
+      const rs = rows.flatMap((r) => (r.metrics.fightStats ? [r.metrics.fightStats] : []));
+      if (!rs.length) return null;
+      const bands = ['1-5', '6-10', '11-15', '16-20', '21-25', '26+', 'boss'] as const;
+      const sumBand = (b: string) => {
+        const fs = rs.flatMap((x) => (x.byBand[b] ? [x.byBand[b]] : []));
+        const fights = fs.reduce((a, x) => a + x.fights, 0);
+        const noDamage = fs.reduce((a, x) => a + x.noDamage, 0);
+        const heavyCost = fs.reduce((a, x) => a + x.heavyCost, 0);
+        const singleFoe = fs.reduce((a, x) => a + x.singleFoe, 0);
+        const oneAction = fs.reduce((a, x) => a + x.oneAction, 0);
+        const turns = fs.reduce((a, x) => a + x.turns, 0);
+        return {
+          fights,
+          noDamageRate: r3(noDamage / Math.max(1, fights)),
+          heavyCostRate: r3(heavyCost / Math.max(1, fights)),
+          singleFoeRate: r3(singleFoe / Math.max(1, fights)),
+          oneActionRate: r3(oneAction / Math.max(1, fights)),
+          turnsPerFight: r1(turns / Math.max(1, fights)),
+        };
+      };
+      const bandRows = bands.map((b) => [b, sumBand(b)] as const).filter(([, v]) => v.fights > 0);
+      const byBand = Object.fromEntries(bandRows);
+      const totFights = bandRows.reduce((a, [, v]) => a + v.fights, 0);
+      const totTurns = rs.reduce((a, x) => a + Object.values(x.byBand).reduce((s, b) => s + b.turns, 0), 0);
+      const actions = tally(rs.map((x) => x.actions as unknown as Record<string, number>));
+      const totalAct = Math.max(1, Object.values(actions).reduce((a, b) => a + b, 0));
+      const actionShare = Object.fromEntries(Object.entries(actions).map(([k, v]) => [k, r3(v / totalAct)]));
+      const kills = tally(rs.map((x) => x.kills as unknown as Record<string, number>));
+      const totalKills = Math.max(1, Object.values(kills).reduce((a, b) => a + b, 0));
+      const killShare = Object.fromEntries(Object.entries(kills).map(([k, v]) => [k, r3(v / totalKills)]));
+      return {
+        all: {
+          fights: totFights,
+          noDamageRate: r3(rs.reduce((a, x) => a + Object.values(x.byBand).reduce((s, b) => s + b.noDamage, 0), 0) / Math.max(1, totFights)),
+          heavyCostRate: r3(rs.reduce((a, x) => a + Object.values(x.byBand).reduce((s, b) => s + b.heavyCost, 0), 0) / Math.max(1, totFights)),
+          singleFoeRate: r3(rs.reduce((a, x) => a + Object.values(x.byBand).reduce((s, b) => s + b.singleFoe, 0), 0) / Math.max(1, totFights)),
+          oneActionRate: r3(rs.reduce((a, x) => a + Object.values(x.byBand).reduce((s, b) => s + b.oneAction, 0), 0) / Math.max(1, totFights)),
+          turnsPerFight: r1(totTurns / Math.max(1, totFights)),
+        },
+        byBand,
+        actions,
+        actionShare,
+        kills,
+        killShare,
+      };
+    })(),
     speed: {
       turnsPerSecond: Math.round(sum(rows, (r) => r.turns) / Math.max(0.001, sum(rows, (r) => r.ms) / 1000)), medianRunMs: quantile(rows.map((r) => r.ms), 0.5),
       turnP50: quantile(rows.map((r) => r.turnMs.p50), 0.5), turnP95: quantile(rows.map((r) => r.turnMs.p95), 0.5), turnP99: quantile(rows.map((r) => r.turnMs.p99), 0.5), worstTurn: Math.max(0, ...rows.map((r) => r.turnMs.max)),

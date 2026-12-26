@@ -121,7 +121,7 @@ import {
 import { describeForks, descentPreviews, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { blowLoudness, zapLoudness, galeFletching, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
-import { applyTacticalBonus, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { applyTacticalBonus, awardOpeningCharge, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { releaseWardSource, wardStatus } from './bossStages';
@@ -4643,15 +4643,20 @@ export class CoopEngine {
       getTile(floor, enemy.x, enemy.y)?.type === TileType.DoorOpen;
     const surprise = this.state.match ? matchSurprise : willSurpriseAttack(floor, hero, enemy);
 
+    const riposte = !!enemy.riposteReady;
+    enemy.riposteReady = false;
     const outcome = resolveHeroAttack(hero, enemy, this.rng, { surprise, noGraze: Boolean(this.state.match), floor });
+    if (riposte) this.addLog(`${hero.playerName}: Riposte! Your blow lands in the open.`, 'positive');
     // Co-op Synergy: Flanking Bonus (+20% damage when 2+ teammates are adjacent to the same enemy!)
     const adjacentAllies = this.getAliveHeroes().filter(
       (h) => h.id !== hero.id && !hostile(this.state, hero, h) && chebyshev(h.x, h.y, enemy.x, enemy.y) <= 1
     ).length;
     // Phase 5 synergy: a foe pinned by a teammate (paralysed by a slam or weapon art, rooted, crippled) is an opening
-    const opening = isPinned(enemy);
+    const flank = adjacentAllies > 0;
+    const opening = isPinned(enemy) || riposte;
+    const recovery = (enemy.recoveryTurns ?? 0) > 0;
     const pathBonus = this.state.match ? undefined : { flank: flankBonusFor(hero), opening: openingBonusFor(hero) };
-    let finalDmg = outcome.hit ? applyTacticalBonus(outcome.damage, adjacentAllies > 0, opening, pathBonus) : outcome.damage;
+    let finalDmg = outcome.hit ? applyTacticalBonus(outcome.damage, flank, opening, pathBonus) : outcome.damage;
     if (outcome.hit && !this.state.match) {
       // #2594: heavy guards turn toward a repeated angle, whoever strikes from it
       const guard = evaluateAdaptiveGuard(enemy, enemy.x - hero.x, enemy.y - hero.y);
@@ -4660,8 +4665,11 @@ export class CoopEngine {
         this.addLog(guard.state === 'broken' ? `⚔️ ${hero.playerName} finds a new angle and breaks ${enemy.name}'s guard!` : `🛡️ ${enemy.name} has turned its guard to that side.`, guard.state === 'broken' ? 'positive' : 'info');
       }
     }
-    if (outcome.hit && !this.state.match && (adjacentAllies > 0 || opening)) {
+    if (outcome.hit && !this.state.match && (flank || opening)) {
       tryTempo(hero, this.state.turnId, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+    }
+    if (outcome.hit && !this.state.match && (flank || opening || recovery)) {
+      awardOpeningCharge(hero, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
     }
 
     this.events.emit({
@@ -6442,6 +6450,7 @@ export class CoopEngine {
         this.lastRejectReason = why;
       },
       pvp: !!this.state.match,
+      allies: this.state.match ? undefined : this.getAliveHeroes().filter((h) => h.id !== hero.id && !hostile(this.state, hero, h)),
     };
   }
 

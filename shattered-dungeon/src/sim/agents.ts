@@ -15,6 +15,8 @@
 import { botEdgePick } from '../core/loot';
 import { botPrepPick } from '../core/actions/prep';
 import { botRelicPick } from '../core/relics';
+import { kickPays, kickSetup, pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { willSurpriseAttack } from '../core/combat';
 import { hasBridgeEscape } from '../core/bridgeSafety';
 import { wayOut } from '../core/bossMarks';
 import { withoutWardedBoss } from '../core/bossStages';
@@ -84,6 +86,10 @@ interface Persona {
   /** Keeps the torch at: */
   torch: 'bright' | 'low' | 'stalk';
   shop: ShopPlan;
+  /** Looks for kicks & braces up close. */
+  kicks?: boolean;
+  /** Prefers staying back to shoot/zap rather than stepping into melee. */
+  kites?: boolean;
 }
 
 const PLAIN: Persona = {
@@ -94,14 +100,16 @@ const PLAIN: Persona = {
 const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona> }> = {
   beginner: { label: 'Beginner', what: 'heals late, misses half the marks, never uses arts, rests too little', p: { healAt: 0.2, fleeAt: 0, restTo: 0.5, readsMarks: 0.5, ranged: false, shop: 'supplies' } },
   explorer: { label: 'Explorer', what: 'sees every corner before going down', p: { floorTurns: 2500, restTo: 0.95, shop: 'wares' } },
-  aggressive: { label: 'Aggressive', what: 'fights everything, rests little, uses arts', p: { healAt: 0.25, fleeAt: 0, restTo: 0.55, arts: true, shop: 'forge', takesCrown: true } },
+  aggressive: { label: 'Aggressive', what: 'fights everything, rests little, uses arts', p: { healAt: 0.25, fleeAt: 0, restTo: 0.55, arts: true, kicks: true, shop: 'forge', takesCrown: true } },
   survivalist: { label: 'Survivalist', what: 'heals early, avoids fights it need not have, buys supplies', p: { healAt: 0.55, fleeAt: 0.4, restTo: 1, picksFights: false, shop: 'supplies' } },
-  strategist: { label: 'Strategist', what: 'arts, range and full rests', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true } },
+  strategist: { label: 'Strategist', what: 'arts, range and full rests', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true, kicks: true } },
   speedrunner: { label: 'Speedrunner', what: 'takes the stairs as soon as it finds them', p: { floorTurns: 0, restTo: 0.6, picksFights: false, shop: 'supplies', takesCrown: true } },
   hoarder: { label: 'Hoarder', what: 'keeps gold and consumables to the end', p: { hoards: true, tries: false, takesCrown: true, ranged: false, healAt: 0.2, shop: 'hoard' } },
-  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk, keeps it low otherwise', p: { torch: 'stalk', arts: true, healAt: 0.45, restTo: 0.95 } },
+  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
   gambler: { label: 'Risk-taker', what: 'opens every seal, uses every altar, wears cursed gear and takes the perilous stairs', p: { gambles: true, healAt: 0.3, fleeAt: 0, restTo: 0.8, arts: true, shop: 'forge' } },
   optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
+  brawler: { label: 'Brawler', what: 'stays at arm’s length: fights up close with arts, kicks and braces', p: { ranged: false, arts: true, kicks: true, healAt: 0.4, fleeAt: 0.15, restTo: 0.95, shop: 'forge' } },
+  kiter: { label: 'Kiter', what: 'stays away: opens with wands, bow and throws and steps back when safe', p: { ranged: true, arts: false, kites: true, healAt: 0.45, fleeAt: 0.3, restTo: 0.95, shop: 'wares' } },
 };
 
 const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood'];
@@ -132,6 +140,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   const stood = new Set<number>();
   /** Altars it has already asked, whatever they said. */
   const declined = new Set<string>();
+  const kitedLast = new Set<string>();
   if (eng.state.boonOffer?.length) act('chooseStartBoon', eng.state.boonOffer[0]);
 
   while (eng.state.status === 'playing') {
@@ -232,7 +241,14 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
         const way = dist(at) <= 1 ? [at] : eng.planPathTo(at.x, at.y);
         if (way.length && step(way[0].x, way[0].y)) continue;
       }
-      if (p.arts && hero.weaponCharges > 0 && d <= eng.getWeaponArtInfo().range && near.aiState === 'hunting' && spent('useWeaponArt', near.x, near.y)) continue;
+      if (p.arts && hero.weaponCharges > 0 && near.aiState === 'hunting') {
+        const range = eng.getWeaponArtInfo().range;
+        const mTarget = pickWeaponArtMomentTarget(floor, hero, range, foes, {
+          isSurprise: (e) => willSurpriseAttack(floor, hero, e),
+        });
+        if (mTarget && spent('useWeaponArt', mTarget.x, mTarget.y)) continue;
+        if (d <= range && (hp < 0.65 || near.isBoss || Boolean(near.eliteAffix) || hero.weaponCharges >= hero.maxWeaponCharges) && spent('useWeaponArt', near.x, near.y)) continue;
+      }
       const psalter = d <= 2 && near.aiState === 'hunting' && lowBarrier(hero) && hero.inventory.find((i) => i.templateId === 'holy_tome' && (i.charges ?? 0) > 0);
       if (psalter && spent('zapItem', psalter.id, hero.x, hero.y)) continue;
       const cloak = d <= 2 && !hero.statuses.some((st) => st.kind === 'invisibility') && hero.inventory.find((i) => i.templateId === 'cloak_of_shadows' && (i.charges ?? 0) > 0);
@@ -249,6 +265,21 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
           const quick = eng.getQuickThrowOption();
           if (quick && quick.enemy.id === near.id && quick.item.templateId !== 'smoke_bomb' && spent('throwItem', quick.item.id, near.x, near.y)) continue;
         }
+      }
+      if (p.kites && d <= 1 && !near.isBoss && !kitedLast.has(near.id)) {
+        const hasShot = [...hero.inventory, ...(hero.equipment.weapon ? [hero.equipment.weapon] : [])].some((i) =>
+          (FOCI.has(i.templateId) || i.category === 'wand') && (i.charges ?? 0) > 0 && !NOT_AIMED.has(i.templateId)) || Boolean(eng.getQuickThrowOption());
+        const away = hasShot ? stepAway(eng, hunting.length ? hunting : [near]) : null;
+        if (away && !marks.some((t) => t.x === away.x && t.y === away.y)) {
+          kitedLast.add(near.id);
+          if (step(away.x, away.y)) continue;
+        }
+      }
+      if (p.kicks) {
+        if (d <= 1 && kickPays(floor, hero.x, hero.y, near, s.turn) && spent('kickAt', near.x, near.y)) continue;
+        const setup = d <= 2 && near.aiState === 'hunting' ? kickSetup(floor, hero, near) : null;
+        if (setup && !setup.now && Math.max(Math.abs(setup.x - hero.x), Math.abs(setup.y - hero.y)) === 1 && !marks.some((t) => t.x === setup.x && t.y === setup.y) && step(setup.x, setup.y)) continue;
+        if (d <= 1 && near.windup && !hero.statuses.some((st) => st.kind === 'braced') && spent('brace')) continue;
       }
       if (d <= 1) {
         if (step(near.x, near.y)) continue;

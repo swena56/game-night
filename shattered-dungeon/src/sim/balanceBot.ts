@@ -12,7 +12,8 @@ import { sharePool } from '../core/elements';
 import { withoutWardedBoss } from '../core/bossStages';
 import { wayOut } from '../core/bossMarks';
 import { allUnlocks } from '../core/hearth';
-import { kickPays } from '../core/combatTactics';
+import { kickPays, pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { willSurpriseAttack } from '../core/combat';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
 import { hasBridgeEscape } from '../core/bridgeSafety';
 import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
@@ -519,10 +520,21 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       // careful bot from ~25% to ~53% wins (docs/balance-report.md).
       if (
         (strong || hero.heroClass === 'duelist' || (opts.policy === 'rogue' && hero.heroClass === 'rogue')) &&
-        hero.weaponCharges > 0 && near.aiState === 'hunting' && dist <= eng.getWeaponArtInfo().range && eng.useWeaponArt(near.x, near.y)
+        hero.weaponCharges > 0 && near.aiState === 'hunting'
       ) {
-        bump(used, 'weapon_art');
-        continue;
+        const range = eng.getWeaponArtInfo().range;
+        const mTarget = pickWeaponArtMomentTarget(floor, hero, range, foes, {
+          isSurprise: (e) => willSurpriseAttack(floor, hero, e),
+        });
+        if (mTarget && eng.useWeaponArt(mTarget.x, mTarget.y)) {
+          bump(used, 'weapon_art');
+          continue;
+        }
+        const hpRatio = hero.hp / Math.max(1, hero.maxHp);
+        if (dist <= range && (hpRatio < 0.65 || near.isBoss || Boolean(near.eliteAffix) || hero.weaponCharges >= hero.maxWeaponCharges) && eng.useWeaponArt(near.x, near.y)) {
+          bump(used, 'weapon_art');
+          continue;
+        }
       }
       // The Nightblade's mantle is its defining defensive and surprise-attack tool. Use a charge when a fight is
       // close, but never refresh invisibility that is already active. Otherwise the harness measures this class

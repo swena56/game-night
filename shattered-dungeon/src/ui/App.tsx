@@ -35,6 +35,7 @@ import { getActionUnavailableReason } from './accessibility';
 import { isDebugHost } from './debugHost';
 import type { TestPlacement,TestSpawnSpec } from './TestMapPanel';
 import { actionForKey,keyLabel,keysFor,moveForKey } from './keymap';
+import { nextHeldWalkDeadline } from './heldWalk';
 import { rejoinText } from './rejoinText';
 import { enterDialog,handleModalKeyNav,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
 import { computeTurnPreview,type TurnPreview } from './turnPreview';
@@ -59,7 +60,9 @@ import { defaultCoopServerUrl,hasStoredCoopRoom } from '../net/coopUrl';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
-import { findWaitAttackStep,kickOutcome } from '../core/combatTactics';
+import { findWaitAttackStep,kickOutcome,pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { willSurpriseAttack } from '../core/combat';
+import { weaponArtTargets } from '../core/actions/heroActions';
 import { isSideRun,runDepth } from '../core/runModes';
 import type { CoopNetDiagnostics,RunTrial } from './Modals';
 import { hasStatus } from '../core/status';
@@ -1172,6 +1175,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.clearInterval(autoWalkTimerRef.current);
       autoWalkTimerRef.current = null;
     }
+    rendererRef.current?.setHeroAutoWalking(false);
     rendererRef.current?.setPreviewPath([]);
     return wasActive;
   }, []);
@@ -1874,7 +1878,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         return;
       }
 
-      const stepOnce = () => {
+      const stepOnce = (first = false) => {
         const eng = engineRef.current;
         if (!eng || eng.state.status !== 'playing' || queue.length === 0) {
           stopAutoWalk();
@@ -1914,6 +1918,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           stopAutoWalk();
           return;
         }
+        // Keep the quick single-step response at both ends of the path.
+        rendererRef.current?.setHeroAutoWalking(!first && queue.length > 0);
         rendererRef.current?.setPreviewPath(queue);
         if (queue.length === 0) {
           stopAutoWalk();
@@ -1921,7 +1927,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }
       };
 
-      stepOnce();
+      stepOnce(true);
       if (queue.length > 0 && autoWalkGenRef.current === gen) {
         autoWalkTimerRef.current = window.setInterval(stepOnce, fastAnim ? 45 : 95);
       }
@@ -2390,7 +2396,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       heldArrows.push(key);
       arrowHeldRef.current = true;
       let stepsTaken = 0;
+      let nextStepDeadline = performance.now() + arrowCadenceMs();
       const scheduleNext = () => {
+        const scheduled = nextHeldWalkDeadline(nextStepDeadline, performance.now(), arrowCadenceMs());
+        nextStepDeadline = scheduled.nextDeadlineMs;
         arrowTimer = window.setTimeout(() => {
           arrowTimer = undefined;
           const activeKey = heldArrows[heldArrows.length - 1];
@@ -2403,10 +2412,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }
           rendererRef.current?.setHeroContinuousWalk(true);
           tick();
-        }, arrowCadenceMs());
+        }, scheduled.delayMs);
       };
       const tick = () => {
         rendererRef.current?.poke();
+        const cadence = arrowCadenceMs();
+        nextStepDeadline = performance.now() + cadence;
         const turn = eng.state.turn;
         const { x, y } = eng.state.hero;
         stepRef.current(eng, dx, dy);
@@ -2420,6 +2431,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       };
       if (immediate) tick();
       else {
+        nextStepDeadline = performance.now() + arrowCadenceMs();
         rendererRef.current?.setHeroContinuousWalk(true);
         scheduleNext();
       }
@@ -4328,8 +4340,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               {hero.maxWeaponCharges > 0 && (() => {
                 const art = eng.getWeaponArtInfo();
+                const floorNow = eng.getFloor();
+                const legalFoes = weaponArtTargets(floorNow, hero, art.range, eng.getVisibleEnemies());
+                const coopAllies = coopState && !coopState.match
+                  ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead && h.hp > 0)
+                  : undefined;
+                const momentFoe = pickWeaponArtMomentTarget(floorNow, hero, art.range, legalFoes, {
+                  isSurprise: (e) => willSurpriseAttack(floorNow, hero, e),
+                  allies: coopAllies,
+                });
+                const momentReady = hero.weaponCharges > 0 && Boolean(momentFoe);
                 return (
-                  <ActButton kind="art" icon="sword" label={art.name} title={`${art.name} (G): ${art.summary}`} keycap="G"
+                  <ActButton kind="art" icon="sword" label={art.name}
+                    note={momentReady ? '×1.8' : undefined}
+                    title={`${art.name} (G): ${art.summary}${momentFoe ? ` — Moment ready on ${momentFoe.name}!` : ''}`} keycap="G"
                     charges={{ n: hero.weaponCharges, max: hero.maxWeaponCharges }}
                     why={getActionUnavailableReason({ charges: hero.weaponCharges, maxCharges: hero.maxWeaponCharges })} onWhy={flashToast}
                     onClick={() => startWeaponArtRef.current(eng)} />

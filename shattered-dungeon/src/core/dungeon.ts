@@ -1,3 +1,4 @@
+import { nudgeCompanyProps, placeCompanies } from './companies';
 import { castOut } from './cast';
 import { pactOf } from './affixData';
 import { arenaPlan } from './arenaPlans';
@@ -324,6 +325,7 @@ export function generateFloor(
           placeFlora(floor, floorSeed);
           const undoCovers = placeCovers(floor, floorSeed);
           if (!validateFloor(floor, maxDepth).valid) undoCovers();
+          orUndo(floor, maxDepth, () => nudgeCompanyProps(floor, floorSeed));
         }
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
@@ -1878,16 +1880,25 @@ function generateStandardFloor(
   // Nests are deliberate encounters; assigning them as quiet rooms silently removed their brood and hoard.
   const quietCandidates = rooms.filter((r) => r.id !== 0 && r.kind === 'standard' && r.feature !== 'nest').map((r) => r.id);
   rng.shuffle(quietCandidates);
-  for (let q = 0; q < Math.min(landing ? 3 : 2, quietCandidates.length); q++) {
+  // TW-802: one more quiet breather room per floor so fights are distinct chapters with room to recover.
+  const quietCount = planned ? (landing ? 4 : 3) : (landing ? 3 : 2);
+  for (let q = 0; q < Math.min(quietCount, quietCandidates.length); q++) {
     quietRoomIds.add(quietCandidates[q]);
   }
   for (const r of rooms) if (r.feature === 'sanctuary') quietRoomIds.add(r.id);
   const enemies: Enemy[] = [];
   const usedCoords = new Set<string>([`${entrance.x},${entrance.y}`]);
 
-  for (let i = 0; i < enemyCount; i++) {
+  // TW-802: cut base foe count by ~20% on standard runs and deal most of the floor as companies after populateVariety.
+  // Keep scout spawning on its own stream so enemy budget tuning never shifts downstream loot, barrel or puzzle rolls.
+  const targetTotalFoes = planned ? Math.max(3, Math.round(enemyCount * 0.8)) : enemyCount;
+  const scoutCount = planned ? Math.max(1, Math.min(3, Math.round(targetTotalFoes * 0.22))) : enemyCount;
+  const scoutRng = planned ? new SeededRNG(hashSeed(`${floorSeed}|scouts|${depth}`)) : rng;
+  const pickScoutTile = () => (openTiles.length === 0 ? { x: entrance.x, y: entrance.y } : scoutRng.pick(openTiles));
+
+  for (let i = 0; i < scoutCount; i++) {
     for (let tries = 0; tries < 24; tries++) {
-      const pos = pickOpenTile();
+      const pos = pickScoutTile();
       const key = `${pos.x},${pos.y}`;
       if (usedCoords.has(key)) continue;
       // Don't spawn in entrance room or quiet breather rooms
@@ -1895,14 +1906,14 @@ function generateStandardFloor(
       // Leave room for the themed brood instead of filling the nest with unrelated wandering monsters.
       if (rooms[tiles[pos.y * width + pos.x].roomId]?.feature === 'nest') continue;
       usedCoords.add(key);
-      const kind = rng.weightedPick(table);
+      const kind = scoutRng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
-      enemy.aiState = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
+      enemy.aiState = scoutRng.chance(sleepChance) ? 'sleeping' : 'wandering';
       scaleRoleVariant(enemy, depth);
       if (enemy.kind === 'burning_fist') makeStrayFist(enemy);
       // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
-      if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
-        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
+      if (depth >= 2 && !enemy.isBoss && scoutRng.chance(0.085)) {
+        applyEliteAffix(enemy, scoutRng.pick(ALL_ELITE_AFFIXES));
       }
       enemies.push(enemy);
       break;
@@ -2276,6 +2287,42 @@ function generateStandardFloor(
     away,
   });
 
+  if (planned) {
+    // TW-802: an encounter set piece counts as one company on the floor.
+    const encounterCredit = variety.encounters.length > 0 ? 2 : 0;
+    const companyBudget = Math.max(0, targetTotalFoes - scoutCount - encounterCredit);
+    placeCompanies({
+      tiles,
+      width,
+      height,
+      rooms,
+      entrance,
+      exit,
+      enemies,
+      groundItems,
+      chests,
+      shrines,
+      barrels,
+      sconces: variety.sconces,
+      quietRoomIds,
+      usedCoords,
+      ambushRoomIds: new Set(variety.ambushes.map((a) => a.roomId)),
+      encounterRoomIds: new Set(variety.encounters.map((e) => e.roomId)),
+      table,
+      depth,
+      floorSeed,
+      difficulty,
+      budget: companyBudget,
+      allocId,
+      scaleRoleVariant,
+      makeStrayFist,
+    });
+    // Raise XP per foe (~25%) to match the ~20% cut in foe count so hero leveling pace stays unchanged.
+    for (const e of enemies) {
+      if (!e.isBoss && !e.isAlly) e.exp = Math.max(1, Math.round(e.exp * 1.25));
+    }
+  }
+
   // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)
   const challengeRooms: ChallengeRoomData[] = [];
   const puzzles: PuzzleData[] = [];
@@ -2538,6 +2585,7 @@ function generateStandardFloor(
   }
   // nobody stacks crates in front of a lamp
   if (planned) for (const s of variety.sconces ?? []) reserved.push({ x: s.fx, y: s.fy });
+  if (variety.explorer) reserved.push({ x: variety.explorer.x, y: variety.explorer.y });
   const vignette = placeRoomTemplate({ late: planned, tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
   // #25: Rare crate/pack mimic disguises on depth >= 3
@@ -3261,12 +3309,14 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
     for (const s of floor.sconces ?? []) {
       if (!allMask[s.fy * width + s.fx]) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
     }
-    if (floor.explorer && !allMask[floor.explorer.y * width + floor.explorer.x]) return { valid: false, reason: 'Explorer unreachable' };
-    // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
-    // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
     if (floor.explorer) {
-      // crates, pillars and other solid scenery count as closed here: a crate across the other way left no way on (MAIN-110, floor 13)
       const exIdx = floor.explorer.y * width + floor.explorer.x;
+      if (!isPassable(tiles[exIdx].type, false) || !allMask[exIdx]) {
+        return { valid: false, reason: 'Explorer unreachable' };
+      }
+      // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
+      // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
+      // crates, pillars and other solid scenery count as closed here: a crate across the other way left no way on (MAIN-110, floor 13)
       const aroundMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_PASSABLE_MASK, undefined, exIdx);
       if (!aroundMask[exitIdx]) return { valid: false, reason: 'Explorer blocks the only way to the exit' };
     }

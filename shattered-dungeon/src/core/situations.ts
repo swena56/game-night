@@ -100,8 +100,29 @@ function lay(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[], 
   const my = r.y + (r.h - 1) / 2;
   const inward = [...open].sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my) || a.y - b.y || a.x - b.x);
   const edge = (p: Spot) => p.x === r.x || p.y === r.y || p.x === r.x + r.w - 1 || p.y === r.y + r.h - 1;
-  const byDoor = (p: Spot) => DIRS_4.some((d) => { const t = floor.tiles[(p.y + d.dy) * W + p.x + d.dx]?.type; return t === TileType.DoorClosed || t === TileType.DoorOpen || t === TileType.DoorLocked || t === TileType.DoorSecret; });
-  const heart = inward[0];
+  const byDoor = (p: Spot) =>
+    DIRS_4.some((d) => {
+      const t = floor.tiles[(p.y + d.dy) * W + p.x + d.dx]?.type;
+      return (
+        t === TileType.DoorClosed ||
+        t === TileType.DoorOpen ||
+        t === TileType.DoorLocked ||
+        t === TileType.DoorSecret ||
+        t === TileType.VaultGate ||
+        t === TileType.SealedDoor ||
+        t === TileType.Barricade ||
+        t === TileType.PushBlock
+      );
+    });
+  const inscWalk = new Set<number>();
+  if (floor.inscription) {
+    const m = floor.inscription;
+    const dx = Math.sign(m.searchX - m.fx);
+    const dy = Math.sign(m.searchY - m.fy);
+    const steps = Math.abs(m.searchX - m.fx) + Math.abs(m.searchY - m.fy);
+    for (let s = 0; s <= steps; s++) inscWalk.add((m.fy + s * dy) * W + m.fx + s * dx);
+  }
+  const heart = inward.find((p) => !inscWalk.has(p.y * W + p.x)) ?? inward[0];
   switch (def.id) {
     case 'flooded_hall': {
       const pool = open.filter((p) => !edge(p));
@@ -122,9 +143,10 @@ function lay(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[], 
         for (const d of [{ dx: 1, dy: 0 }, { dx: 0, dy: 1 }]) {
           const row = [0, 1, 2].map((i) => ({ x: a.x + d.dx * i, y: a.y + d.dy * i }));
           if (!row.every((p) => walls.some((q) => q.x === p.x && q.y === p.y))) continue;
+          if (row.some((p) => inscWalk.has(p.y * W + p.x))) continue;
           if (floor.barrels?.some((b) => row.some((p) => Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)) <= 1))) continue;
           (floor.barrels ??= []).push(...row.map((p) => ({ id: allocId(), x: p.x, y: p.y, kind: 'explosive' as const, intact: true })));
-          const spare = walls.filter((p) => !row.some((q) => Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) <= 1));
+          const spare = walls.filter((p) => !inscWalk.has(p.y * W + p.x) && !row.some((q) => Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) <= 1));
           if (spare.length) floor.barrels.push({ ...rng.pick(spare), id: allocId(), kind: 'oil', intact: true });
           return heart;
         }
@@ -138,7 +160,7 @@ function lay(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[], 
       if (own.some((q) => q.vigil || floor.questNpc?.kindleIds?.includes(q.id))) return null;
       const lamps: { x: number; y: number; fx: number; fy: number }[] = [];
       const near = (p: Spot) => [...lamps, ...own].some((l) => Math.max(Math.abs(l.fx - p.x), Math.abs(l.fy - p.y)) < 3);
-      const sites = rng.shuffle(open.filter((q) => edge(q) && !byDoor(q))).flatMap((p) => {
+      const sites = rng.shuffle(open.filter((q) => edge(q) && !byDoor(q) && !inscWalk.has(q.y * W + q.x))).flatMap((p) => {
         const d = DIRS_4.find(({ dx, dy }) => floor.tiles[(p.y + dy) * W + p.x + dx]?.type === TileType.Wall);
         return d ? [{ x: p.x + d.dx, y: p.y + d.dy, fx: p.x, fy: p.y }] : [];
       });
@@ -153,10 +175,10 @@ function lay(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[], 
     }
     case 'choked_cellar': {
       if (!bypassable(floor, r)) return null; // nobody is made to breathe it
-      const far = open.filter((p) => !byDoor(p) && at(p).type === TileType.Floor).sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my))[1];
+      const far = open.filter((p) => !byDoor(p) && !inscWalk.has(p.y * W + p.x) && at(p).type === TileType.Floor).sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my))[1];
       if (!far) return null;
       (floor.seeps ??= []).push({ x: far.x, y: far.y, roomId: r.id });
-      return heart.x === far.x && heart.y === far.y ? inward[1] : heart;
+      return heart.x === far.x && heart.y === far.y ? (inward.find((p) => !inscWalk.has(p.y * W + p.x) && (p.x !== far.x || p.y !== far.y)) ?? inward[1]) : heart;
     }
   }
 }
@@ -228,7 +250,7 @@ function gather(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[
   // a nest's brood stays with its hoard, and the sleepers with theirs
   const nests = new Set(floor.rooms.filter((r) => r.feature === 'nest' || r.id === floor.sleepers?.roomId).map((r) => r.id));
   const pool = floor.enemies.filter((e) => unattached(e) && !inside(e) && !nests.has(floor.tiles[e.y * floor.width + e.x].roomId)).sort((a, b) =>
-    Number(def.prefers?.(b.kind) ?? false) - Number(def.prefers?.(a.kind) ?? false) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy) || a.id.localeCompare(b.id));
+    Number(def.prefers?.(b.kind) ?? false) - Number(def.prefers?.(a.kind) ?? false) || Number(Boolean(a.companyId)) - Number(Boolean(b.companyId)) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy) || a.id.localeCompare(b.id));
   const full = new Set(floor.enemies.map((e) => e.y * floor.width + e.x));
   const spots = rng.shuffle(open.filter((p) => (p.x !== prize.x || p.y !== prize.y) && !floor.barrels?.some((b) => b.x === p.x && b.y === p.y) && !floor.groundItems.some((g) => g.x === p.x && g.y === p.y)
     && [TileType.Floor, TileType.Water, TileType.Grass, TileType.HighGrass, TileType.Embers].includes(floor.tiles[p.y * floor.width + p.x].type)
@@ -239,6 +261,7 @@ function gather(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[
     full.add(p.y * floor.width + p.x);
     e.x = p.x;
     e.y = p.y;
+    e.companyId = undefined;
     if (def.id === 'overgrown_den') e.aiState = 'sleeping';
   }
 }

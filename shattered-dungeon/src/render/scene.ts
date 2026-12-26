@@ -33,7 +33,9 @@ import { computeEnemyTelegraphs, getEnemyIntent, type EnemyIntentKind } from '..
 import { effectiveStance, isGuttering, TORCH_DIM, torchFuel } from '../core/light';
 import { torchFrame, type TorchFrameState } from './torchLighting';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
-import { kickOutcome } from '../core/combatTactics';
+import { willSurpriseAttack } from '../core/combat';
+import { kickOutcome, weaponArtMoment } from '../core/combatTactics';
+import { weaponFamily } from '../core/loot';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
@@ -62,14 +64,13 @@ import { emitEffect } from './effects';
 import { updateStatusMarks } from './statusVisuals';
 import { visibleEffectEvent, visibleEffectFootprint, visibleEffectPath, visibleEffectTile } from './effectVisibility';
 import { twoFingerDelta } from './touchGesture';
-import { BevelBox } from './modelKit';
 import { footprintDecal, glowTexture, sigilDecal, tileMark } from './decals';
 import { createSocketMesh } from './setpieceModels';
 import {
   BRAZIER_FIRE_Y, createBasinMesh, createBrazierMesh, createCrateMesh, createFungusMesh, createLedgeMesh, createMirrorMesh,
   createPillarMesh, createPuffShroomMesh, LEDGE_TOP,
 } from './coverModels';
-import { createDoorMesh, createNicheGeometry, DOOR_SWING } from './doorModel';
+import { createDoorMesh, DOOR_SWING } from './doorModel';
 import { bonesGeometry, chasmEdges, crackGeometry, createChasmEdges, createTrapMesh, fungusGlow, grateGeometry, mossGeometry, mushroomGeometry, paintedIron, paintedPlain, pipeGeometry, spikeRingGeometry } from './floorPieces';
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
@@ -95,7 +96,7 @@ import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { FramePacer } from './framePacer';
 import { blendPose, foePose, foeReaction, foeWalk, goLimp, hasOwnAttack, poseJoints, REACTION_TIME, rebound, readiness, stepHold } from './foeJoints';
-import { addCrystalSeams, disposeMaterial, disposeObject, ownedTexture, wallBlockGeometry } from './sceneResources';
+import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject, ownedTexture, type FloorStaticGeos } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
@@ -111,8 +112,8 @@ import {
   enemyMove,
   gaitAmount,
   guardReaction,
-  HERO_WALK_SPEED_MULTIPLIER,
   heroMove,
+  heroWalkSpeed,
   impactLook,
   MOVE_TIMING,
   statusLabel,
@@ -349,6 +350,7 @@ export class DungeonRenderer {
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private textures: SewerTextureSet;
+  private staticFloorGeos: FloorStaticGeos | null = null;
 
   // Groups
   private worldGroup = new THREE.Group();
@@ -1040,6 +1042,7 @@ export class DungeonRenderer {
   }
 
   private heroContinuousWalk = false;
+  private heroAutoWalking = false;
 
   public setAnimationSpeed(speed: number): void {
     this.animSpeed = Math.max(0.5, Math.min(20, speed));
@@ -1048,6 +1051,10 @@ export class DungeonRenderer {
   /** Match hero cruise speed to held-arrow cadence so continuous walking glides across tiles without stopping on each. */
   public setHeroContinuousWalk(active: boolean): void {
     this.heroContinuousWalk = active;
+  }
+
+  public setHeroAutoWalking(active: boolean): void {
+    this.heroAutoWalking = active;
   }
 
   /** Turn Auto graphics on (from the current preset) or off. An outside preset change re-syncs it. */
@@ -1819,16 +1826,21 @@ export class DungeonRenderer {
         this.targetingGroup.add(m);
       }
     }
+    const floor = this.engine.getFloor();
+    const hero = this.engine.state.hero;
     for (const e of this.aimTargets()) {
-      const ring = sigilDecal('target', 0xc9a46a, e.isBoss ? 0.7 : 0.44, 0.6);
+      const isMoment =
+        this.targeting.kind === 'enemy' &&
+        'hp' in e &&
+        weaponArtMoment(floor, hero, e as Enemy, { surprise: willSurpriseAttack(floor, hero, e as Enemy) }).active;
+      const ring = sigilDecal('target', isMoment ? 0xfbbf24 : 0xc9a46a, e.isBoss ? 0.7 : 0.44, isMoment ? 0.9 : 0.6);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(e.x, 0.05, e.y);
       this.targetingGroup.add(ring);
       if (this.targeting.kind === 'line') continue;
       if (this.targeting.kind === 'adjacent' && 'hp' in e) {
         // #2592: where the shove would leave it, warm when that hurts
-        const h = this.engine.state.hero;
-        const out = kickOutcome(this.engine.getFloor(), h.x, h.y, e as Enemy);
+        const out = kickOutcome(floor, hero.x, hero.y, e as Enemy);
         if (out.kind !== 'heavy' && (out.x !== e.x || out.y !== e.y)) {
           const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', out.kind === 'open' ? 0xf1dfb4 : 0xd08a4a, 0.9, 0.75);
           mark.rotation.x = -Math.PI / 2;
@@ -1837,7 +1849,7 @@ export class DungeonRenderer {
         }
       }
       // a second ring drawn over everything, so a foe tucked behind a wall still shows it can be hit
-      const xray = sigilDecal('target', 0xe8c98a, e.isBoss ? 0.7 : 0.44, 0.35);
+      const xray = sigilDecal('target', isMoment ? 0xfde68a : 0xe8c98a, e.isBoss ? 0.7 : 0.44, isMoment ? 0.58 : 0.35);
       const m = xray.material as THREE.Material;
       m.depthTest = false;
       xray.renderOrder = 20;
@@ -1922,16 +1934,44 @@ export class DungeonRenderer {
     this.updateAim(tile);
   }
 
-  /** The aim line for throws and wands: pips along the flight, a bracket where it lands, the area it covers. */
+  /** The aim preview: flight pips + blast targets for throws/wands, or secondary splash targets for weapon arts. */
   private updateAim(tile: { x: number; y: number }): void {
     const t = this.targeting;
     const h = this.engine.state.hero;
-    const key = t && t.kind === 'line' ? `${h.x},${h.y}>${tile.x},${tile.y}|${t.aoe ?? 0}` : '';
+    const fam = weaponFamily(h.equipment.weapon) ?? 'sword';
+    const key = t && (t.kind === 'line' || t.kind === 'enemy') ? `${t.kind}:${fam}|${h.x},${h.y}>${tile.x},${tile.y}|${t.aoe ?? 0}` : '';
     if (key === this.aimKey) return;
     this.aimKey = key;
     this.clearGroup(this.aimGroup);
-    if (!t || t.kind !== 'line' || (tile.x === h.x && tile.y === h.y)) return;
+    if (!t || (tile.x === h.x && tile.y === h.y)) return;
     const floor = this.engine.getFloor();
+    if (t.kind === 'enemy') {
+      const target = floor.enemies.find((e) => e.x === tile.x && e.y === tile.y && e.hp > 0 && !e.isAlly);
+      if (!target || weaponArtBlock(floor, h, t.range ?? 1, tile.x, tile.y) !== null) return;
+      const extras: { x: number; y: number; isBoss?: boolean }[] = [];
+      if (fam === 'sword') {
+        for (const e of floor.enemies) {
+          if (e.id === target.id || e.hp <= 0 || e.isAlly) continue;
+          if (Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) <= 1 && weaponArtBlock(floor, h, 1, e.x, e.y) === null) {
+            extras.push(e);
+            if (extras.length >= 2) break;
+          }
+        }
+      } else if (fam === 'spear' && Math.max(Math.abs(tile.x - h.x), Math.abs(tile.y - h.y)) === 2) {
+        const mx = h.x + Math.sign(tile.x - h.x);
+        const my = h.y + Math.sign(tile.y - h.y);
+        const mid = floor.enemies.find((e) => e.x === mx && e.y === my && e.hp > 0 && !e.isAlly && e.id !== target.id);
+        if (mid) extras.push(mid);
+      }
+      for (const ex of extras) {
+        const ring = sigilDecal('target', 0xfbbf24, ex.isBoss ? 0.68 : 0.44, 0.85);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(ex.x, 0.056, ex.y);
+        this.aimGroup.add(ring);
+      }
+      return;
+    }
+    if (t.kind !== 'line') return;
     const line = bresenhamLine(h.x, h.y, tile.x, tile.y);
     let land = { x: h.x, y: h.y };
     for (let i = 1; i < line.length; i++) {
@@ -1978,6 +2018,16 @@ export class DungeonRenderer {
       c.rotation.x = -Math.PI / 2;
       c.position.set(land.x, 0.048, land.y);
       this.aimGroup.add(c);
+      for (const e of [...floor.enemies.filter((x) => x.hp > 0 && !x.isAlly), ...this.aimRivals]) {
+        const cell = floor.tiles[e.y * floor.width + e.x];
+        if (!cell?.visible || isOpaque(cell.type)) continue;
+        if (Math.max(Math.abs(e.x - land.x), Math.abs(e.y - land.y)) <= r) {
+          const hitRing = sigilDecal('target', 0xef4444, 'isBoss' in e && e.isBoss ? 0.72 : 0.48, 0.92);
+          hitRing.rotation.x = -Math.PI / 2;
+          hitRing.position.set(e.x, 0.056, e.y);
+          this.aimGroup.add(hitRing);
+        }
+      }
     }
   }
 
@@ -3527,6 +3577,8 @@ export class DungeonRenderer {
     const regionMeta = REGION_META[floor.region];
     if (this.builtRegion !== floor.region) {
       this.textures.dispose();
+    this.staticFloorGeos?.dispose();
+    this.staticFloorGeos = null;
       this.textures = createRegionTextures(floor.region);
       this.builtRegion = floor.region;
     }
@@ -3611,7 +3663,8 @@ export class DungeonRenderer {
     this.hemiBase.sky.copy(this.hemiLight.color);
     this.hemiBase.ground.copy(this.hemiLight.groundColor);
     this.hemiBase.intensity = this.hemiLight.intensity;
-    const wallGeo = wallBlockGeometry(1.005, 1.12, 1.005);
+    const geos = (this.staticFloorGeos ??= createFloorStaticGeos());
+    const wallGeo = geos.wall;
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
       normalMap: this.textures.wallNormal,
@@ -3731,7 +3784,7 @@ export class DungeonRenderer {
     // Coping: one beveled capstone per wall, a touch wider than the wall so it throws a thin shadow line; a crumbled
     // wall keeps a smaller stone knocked askew on its broken top instead
     {
-      const capGeo = new BevelBox(1.05, 0.075, 1.05);
+      const capGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).wallCap;
       const capMat = new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
         normalMap: this.textures.wallNormal,
@@ -3750,13 +3803,13 @@ export class DungeonRenderer {
     }
 
     if (this.wallPillarCoords.length > 0) {
-      const pillarGeo = new BevelBox(0.3, 1.3, 0.3);
-      this.wallPillarInst = new CompactInstancedMesh(pillarGeo, trimMat, this.wallPillarCoords.length);
+      const floorGeos = (this.staticFloorGeos ??= createFloorStaticGeos());
+      this.wallPillarInst = new CompactInstancedMesh(floorGeos.pillar, trimMat, this.wallPillarCoords.length);
       this.wallPillarInst.castShadow = true;
       this.wallPillarInst.receiveShadow = true;
       this.wallPillarInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.worldGroup.add(this.wallPillarInst);
-      this.wallPillarCapInst = new CompactInstancedMesh(new BevelBox(0.38, 0.07, 0.38), trimMat, this.wallPillarCoords.length);
+      this.wallPillarCapInst = new CompactInstancedMesh(floorGeos.pillarCap, trimMat, this.wallPillarCoords.length);
       this.wallPillarCapInst.castShadow = false;
       this.wallPillarCapInst.receiveShadow = true;
       this.wallPillarCapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3767,7 +3820,7 @@ export class DungeonRenderer {
     }
 
     if (this.wallNicheCoords.length > 0) {
-      const nicheGeo = createNicheGeometry();
+      const nicheGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).niche;
       const nicheMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.03 });
       this.wallNicheInst = new CompactInstancedMesh(nicheGeo, nicheMat, this.wallNicheCoords.length);
       this.wallNicheInst.receiveShadow = true;
@@ -3778,23 +3831,7 @@ export class DungeonRenderer {
     }
 
     // Instanced floors across 8 weathered medieval stone variants with randomized rotation & subtle tint
-    const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
-    const beveledFloorGeo = new THREE.ExtrudeGeometry(
-      (() => {
-        const s = new THREE.Shape();
-        const h = 0.485;
-        s.moveTo(-h, -h);
-        s.lineTo(h, -h);
-        s.lineTo(h, h);
-        s.lineTo(-h, h);
-        s.closePath();
-        return s;
-      })(),
-      { depth: 0.11, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 }
-    );
-    beveledFloorGeo.rotateX(Math.PI / 2);
-    beveledFloorGeo.translate(0, 0.055, 0);
-    floorGeo.dispose();
+    const beveledFloorGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).beveledFloor;
     const variantCount = this.textures.floorVariants.length;
     this.floorBuckets = Array.from({ length: variantCount }, () => []);
     for (const fc of this.floorCoords) {
@@ -3858,8 +3895,7 @@ export class DungeonRenderer {
       this.waterUniforms.uWaterSize.value.set(floor.width, floor.height);
       this.waterUniforms.uWaterNormal.value = this.textures.waterNormal;
       this.waterUniforms.uWaterBed.value = this.textures.floorVariants[1] ?? null;
-      const waterGeo = new THREE.PlaneGeometry(1, 1, 3, 3);
-      waterGeo.rotateX(-Math.PI / 2);
+      const waterGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).water;
       this.waterInst = new CompactInstancedMesh(waterGeo, createWaterMaterial(this.waterUniforms, this.tileLightUniforms, this.wallOcclusionUniforms), this.waterCoords.length + this.wadingPropCoords.length);
       this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);
@@ -7366,7 +7402,7 @@ export class DungeonRenderer {
       const preX = pos.curX;
       const preZ = pos.curZ;
       const walkSpeed = vis === this.heroVisual
-        ? (this.heroContinuousWalk ? this.animSpeed : this.animSpeed * HERO_WALK_SPEED_MULTIPLIER)
+        ? heroWalkSpeed(this.animSpeed, this.heroContinuousWalk, this.heroAutoWalking)
         : this.animSpeed;
       const moved = stepMotion(pos, dt, walkSpeed);
       const mvx = pos.curX - preX;
@@ -8669,6 +8705,8 @@ export class DungeonRenderer {
     this.unsub?.();
     this.resizeObserver.disconnect();
     this.textures.dispose();
+    this.staticFloorGeos?.dispose();
+    this.staticFloorGeos = null;
     this.mistTex?.dispose();
     this.tileLight?.texture.dispose();
     this.lavaMask?.texture.dispose();

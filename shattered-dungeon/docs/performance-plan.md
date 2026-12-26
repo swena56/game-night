@@ -1,5 +1,7 @@
 # Torchworn performance plan
 
+For stutter while walking, start with [Smoother character movement in Torchworn](smooth-movement.md). It covers graphics settings, input latency and the timing differences between held arrows and click-to-walk.
+
 Torchworn should feel immediate when you move, steady during a crowded fight, and responsive when you descend or open a full backpack. Aim for **60 FPS during active play** on representative desktops and midrange phones at a suitable preset, with an evenly paced **30 FPS fallback** on lower-end hardware. Deliver the highest visual quality each device can sustain through a full session. Keep the existing lower idle cadence for a quiet dungeon.
 
 ## First pass for higher FPS on port 8000

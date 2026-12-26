@@ -138,7 +138,7 @@ import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
 import { migrateSanity, SANITY, sanityOf, sanityTier } from './sanity';
 import { readMark } from './spectral';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
-import { applyTacticalBonus, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, kickSetup, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { applyTacticalBonus, awardOpeningCharge, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, kickSetup, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed, weaponArtMoment } from './combatTactics';
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
@@ -2262,6 +2262,8 @@ export class GameEngine {
     enemyTactical?: 'windup' | 'recover';
     /** Round 2: the foe's signature move and how to beat it. */
     enemyMove?: string;
+    enemyMoment?: string;
+    enemyMomentActive?: boolean;
     enemyStatuses?: { kind: string; turns: number }[];
     enemyPumpedUp?: number;
     isBoss?: boolean;
@@ -2310,6 +2312,11 @@ export class GameEngine {
           enemyMove: (() => {
             const mv = enemy.isAlly ? undefined : foeMoveInfo(enemy.kind);
             return mv && mv.counter ? `${mv.icon} ${mv.name}: ${mv.text} ${mv.counter}` : undefined;
+          })(),
+          ...(() => {
+            if (enemy.isAlly || this.state.hero.maxWeaponCharges <= 0) return {};
+            const m = weaponArtMoment(floor, this.state.hero, enemy, { surprise: hitInfo.surprise });
+            return { enemyMoment: m.reason, enemyMomentActive: m.active };
           })(),
           enemyTrigger: enemy.isAlly ? undefined : describeEnemyTrigger(enemy) ?? undefined,
           enemyStatuses: enemy.statuses.map((s) => ({ kind: s.kind, turns: s.duration })),
@@ -5395,7 +5402,11 @@ export class GameEngine {
     // TODO #7: a spear strike along a run of 2+ straight steps lunges: harder, and the foe is shoved back a tile
     const lungeOn = lunge && outcome.hit && weaponFamily(hero.equipment.weapon) === 'spear';
     if (lungeOn) outcome.damage = Math.max(outcome.damage + 1, Math.round(outcome.damage * 1.25));
+    const recovery = (enemy.recoveryTurns ?? 0) > 0;
     if (outcome.hit && (flank || opening)) tryTempo(hero, this.state.turn, (t, tone) => this.addLog(t, tone));
+    if (outcome.hit && !floor.plainSenses && (flank || opening || recovery)) {
+      awardOpeningCharge(hero, (t, tone) => this.addLog(t, tone));
+    }
     this.events.emit({
       type: 'attack',
       attackerId: hero.id,

@@ -2775,8 +2775,14 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
     if (parkYield) return finalize(bs, parkYield);
   }
 
-  // 10j2. Nor on the short way down: whoever stands on stairs is taken to be waiting there, and the leader would wait too
-  if (state.turnMode === 'exploration' && getTile(floor, hero.x, hero.y)?.type === TileType.StairsDown && !(hero.x === floor.exit.x && hero.y === floor.exit.y)) {
+  // 10j2. Nor on the short way down (or the exit stairs while waiting for a human teammate): step onto a free neighbour
+  const botBlockingExit =
+    hero.isBot &&
+    hero.x === floor.exit.x &&
+    hero.y === floor.exit.y &&
+    connectedLivingHumans.length > 0 &&
+    !humanWaitingAtStairs;
+  if (state.turnMode === 'exploration' && getTile(floor, hero.x, hero.y)?.type === TileType.StairsDown && (hero.x !== floor.exit.x || hero.y !== floor.exit.y || botBlockingExit)) {
     const off = DIRS_8.find((d) => {
       const x = hero.x + d.dx, y = hero.y + d.dy, t = getTile(floor, x, y)?.type;
       return t !== undefined && t !== TileType.StairsDown && isPassable(t, false) && !isTileHazard(floor, x, y, false) && !hardOccupied.has(y * floor.width + x) && !diagonalBlocked(floor, hero.x, hero.y, d.dx, d.dy);
@@ -2784,7 +2790,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
     if (off) {
       return finalize(bs, {
         command: { type: 'move', dx: off.dx, dy: off.dy }, label: 'Bot: Step off the stairs', mode: 'wait',
-        objective: { kind: 'wait', label: 'Stepping off the stairs' }, destination: null, reason: 'Not going down here: standing on stairs reads as waiting to',
+        objective: { kind: 'wait', label: 'Stepping off the stairs' }, destination: null,
+        reason: botBlockingExit ? 'Clearing exit stairs so teammates can step down' : 'Not going down here: standing on stairs reads as waiting to',
       });
     }
   }

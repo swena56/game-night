@@ -1,6 +1,7 @@
 import { setFloorMapNote } from '../exploration';
 import { boonRing, getBoon } from '../boons';
-import { resolveHeroAttack } from '../combat';
+import { resolveHeroAttack, willSurpriseAttack } from '../combat';
+import { WEAPON_ART_BASE_MULT, WEAPON_ART_MOMENT_MULT, weaponArtMoment } from '../combatTactics';
 import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, ownTalent, talentRank, UNIVERSAL_TALENTS } from '../content';
 import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
@@ -32,6 +33,8 @@ export interface ArtCtx {
   reject?: (why: string) => void;
   /** In a competitive match: the PvP trims apply (the Weaponmaster's art bonus stays a dungeon power). */
   pvp?: boolean;
+  /** Alive non-hostile allies (co-op) for Dagger Moment flank checks. */
+  allies?: readonly Hero[];
 }
 
 /**
@@ -82,6 +85,12 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const blocked = weaponArtBlock(floor, hero, art.range, tx, ty);
   if (blocked) return refuse(`${art.name}: ${blocked}`);
   const dist = chebyshev(hero.x, hero.y, tx, ty);
+  const moment = weaponArtMoment(floor, hero, enemy, {
+    surprise: willSurpriseAttack(floor, hero, enemy),
+    allies: ctx.allies,
+  });
+  const primaryMult = moment.active ? WEAPON_ART_MOMENT_MULT : WEAPON_ART_BASE_MULT;
+  const momentTag = moment.active ? ' (Moment!)' : '';
   hero.weaponCharges -= 1;
   const weapon = hero.equipment.weapon;
   const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + ownTalent(hero, 'duelist', 'arms_mastery') * 3;
@@ -95,29 +104,29 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
     return dmg;
   };
   if (art.family === 'sword') {
-    const mainDmg = strike(enemy, 1.25);
+    const mainDmg = strike(enemy, primaryMult, moment.active);
     const extras = floor.enemies.filter((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(hero.x, hero.y, e.x, e.y) <= 1 && !diagonalBlocked(floor, hero.x, hero.y, e.x - hero.x, e.y - hero.y)).slice(0, 2);
     for (const ex of extras) strike(ex, 1.1, false);
-    ctx.log(`⚔️ ${art.name} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`, 'positive');
+    ctx.log(`⚔️ ${art.name}${momentTag} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`, 'positive');
   } else if (art.family === 'spear') {
     const dx = Math.sign(tx - hero.x);
     const dy = Math.sign(ty - hero.y);
     const mid = dist === 2 ? ctx.enemyAt(hero.x + dx, hero.y + dy) : undefined;
-    const dmg = strike(enemy, 1.45);
+    const dmg = strike(enemy, primaryMult, moment.active);
     if (mid && mid.id !== enemy.id && !mid.isAlly) strike(mid, 1.25, false);
-    ctx.log(`🔱 ${art.name} skewers ${enemy.name} for ${dmg} damage!`, 'positive');
+    ctx.log(`🔱 ${art.name}${momentTag} skewers ${enemy.name} for ${dmg} damage!`, 'positive');
   } else if (art.family === 'axe') {
-    const dmg = strike(enemy, 1.65);
+    const dmg = strike(enemy, primaryMult, moment.active);
     if (enemy.hp > 0) applyStatus(enemy.statuses, 'vulnerable', 4, 1, art.name);
-    ctx.log(`🪓 ${art.name} shatters ${enemy.name}'s guard for ${dmg} damage (Vulnerable)!`, 'positive');
+    ctx.log(`🪓 ${art.name}${momentTag} shatters ${enemy.name}'s guard for ${dmg} damage (Vulnerable)!`, 'positive');
   } else if (art.family === 'dagger') {
-    const dmg = strike(enemy, 1.85);
+    const dmg = strike(enemy, primaryMult, moment.active);
     applyStatus(hero.statuses, 'invisibility', 2, 1, art.name);
-    ctx.log(`🗡️ ${art.name} strikes ${enemy.name} for ${dmg} and shrouds you in shadow!`, 'positive');
+    ctx.log(`🗡️ ${art.name}${momentTag} strikes ${enemy.name} for ${dmg} and shrouds you in shadow!`, 'positive');
   } else {
-    const dmg = strike(enemy, 1.35);
+    const dmg = strike(enemy, primaryMult, moment.active);
     if (enemy.hp > 0) applyStatus(enemy.statuses, 'paralysis', 2, 1, art.name);
-    ctx.log(`🔨 ${art.name} stuns ${enemy.name} for ${dmg} damage!`, 'positive');
+    ctx.log(`🔨 ${art.name}${momentTag} stuns ${enemy.name} for ${dmg} damage!`, 'positive');
   }
   const parry = ownTalent(hero, 'duelist', 'iron_will');
   if (parry > 0) hero.shield = Math.max(hero.shield, parry * 3);

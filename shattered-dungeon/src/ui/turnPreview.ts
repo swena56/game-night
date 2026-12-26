@@ -7,7 +7,7 @@ import { TileType, type DungeonFloor, type GameState } from '../core/types';
 export interface HazardTickPreview {
   x: number;
   y: number;
-  kind: 'fire' | 'toxic' | 'paralytic' | 'lava' | 'trap' | 'chasm';
+  kind: 'fire' | 'toxic' | 'paralytic' | 'lava' | 'trap' | 'chasm' | 'windup';
   label: string;
 }
 
@@ -95,6 +95,12 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
   const hazardTicks: HazardTickPreview[] = [];
   for (const step of path) {
     hazardTicks.push(...collectTileHazards(floor, step.x, step.y));
+    for (const e of floor.enemies) {
+      if (e.hp <= 0 || e.isAlly || !e.windup) continue;
+      if (e.windup.tiles.some((wt) => wt.x === step.x && wt.y === step.y)) {
+        hazardTicks.push({ x: step.x, y: step.y, kind: 'windup', label: `${e.name}: ${e.windup.name}` });
+      }
+    }
   }
 
   // Danger-arc: enemies that do not currently have LOS (or are beyond notice range) at hero's position,
