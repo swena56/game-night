@@ -18,7 +18,7 @@ import { UiIcon } from './UiIcon';
 import type { DungeonFloor, Hero, Item } from '../core/types';
 
 export type InvCategory = 'all' | 'weapons' | 'armor' | 'trinkets' | 'potions' | 'scrolls' | 'supplies';
-export type InvQuick = 'none' | 'upgrades' | 'works' | 'junk' | 'enchanted' | 'usable';
+export type InvQuick = 'none' | 'new' | 'upgrades' | 'works' | 'junk' | 'enchanted' | 'usable';
 export type InvSort = 'category' | 'rarity' | 'value' | 'useful' | 'strength' | 'newest' | 'name';
 export type InvView = 'grid' | 'list';
 

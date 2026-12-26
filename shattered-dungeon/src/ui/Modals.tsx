@@ -74,7 +74,7 @@ type KeyBindings,
 } from './keymap';
 import { canTake, finishedPath,CLASS_PATHS,KEYSTONES,maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel,getPrimaryActionMeta,ItemIcon } from './ItemIcon';
-import { freeSlots,keyFloorLabel,leastUseful,pouchSection,salvageRefusal,salvageValue,sellRefusal,slotsUsed,type ItemMark } from '../core/inventoryRules';
+import { findsThatFit,freeSlots,isRelicItem,keyFloorLabel,leastUseful,PACK_SHELVES,packShelf,planParting,pouchSection,salvageRefusal,salvageValue,sellRefusal,slotsUsed,tidyIds,type ItemMark } from '../core/inventoryRules';
 import { groupKey,usefulnessScore,VERDICT_META,type ItemEvaluation,type Verdict } from '../core/itemEval';
 import { AFFIX_BY_ID,hasRarity,RARITIES,RARITY_DEFS,type Rarity } from '../core/itemRarity';
 import {
@@ -92,6 +92,7 @@ type InvSort,
 type InvView
 } from './inventoryUi';
 import { ItemDetails } from './ItemDetails';
+import { moveInBag,PicksBar } from './bagPicks';
 
 
 export { ShopModal } from './MerchantModal';
@@ -124,16 +125,6 @@ const CATEGORY_ORDER: Record<string, number> = {
   misc: 11,
   gold: 12,
 };
-
-function isRelicItem(it: Item): boolean {
-  return (
-    it.category === 'wand' ||
-    it.templateId.startsWith('artifact_') ||
-    it.templateId === 'cloak_of_shadows' ||
-    it.templateId === 'holy_tome' ||
-    it.templateId === 'spirit_bow'
-  );
-}
 
 function matchesFilter(it: Item, filter: InvCategory): boolean {
   switch (filter) {
@@ -170,7 +161,7 @@ export function keyStatusText(item: Item, depth: number): string {
 /** Something a person asked for: carried free, and never in the way of the backpack. */
 const isQuestItem = (it: Item) => Boolean(it.questId) && !pouchSection(it);
 
-const PouchSections: React.FC<{ items: Item[]; engine: GameEngine; selectedId?: string; onPick: (id: string) => void }> = ({ items, engine, selectedId, onPick }) => {
+const PouchSections: React.FC<{ items: Item[]; engine: GameEngine; selectedId?: string; disabled?: boolean; onPick: (id: string) => void }> = ({ items, engine, selectedId, disabled, onPick }) => {
   const depth = engine.state.currentDepth;
   const seeds = items.filter((it) => pouchSection(it) === 'seeds').sort((a, b) => engine.getDisplayName(a).localeCompare(engine.getDisplayName(b)));
   const keys = items
@@ -187,6 +178,7 @@ const PouchSections: React.FC<{ items: Item[]; engine: GameEngine; selectedId?: 
       <button
         key={it.id}
         className={`spd-pouch-chip ${selectedId === it.id ? 'selected' : ''} ${here ? 'spd-pouch-here' : ''} ${stale ? 'spd-pouch-stale' : ''}`}
+        disabled={disabled}
         aria-pressed={selectedId === it.id}
         aria-label={`${name}${it.quantity > 1 ? `, ${it.quantity}` : ''}${floor ? `, ${floor}${here ? ', this floor' : ''}` : ''}`}
         title={it.category === 'key' ? `${name}: ${keyStatusText(it, depth)}` : name}
@@ -259,6 +251,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [confirmSalvage, setConfirmSalvage] = useState<string | null>(null);
   /** The floor item whose Salvage was tapped once (#2796). */
   const [sureGroundId, setSureGroundId] = useState<string | null>(null);
+  /** Picking several at once; null when a tap opens an item as usual. */
+  const [picks, setPicks] = useState<ReadonlySet<string> | null>(null);
   const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' | 'rune' } | null>(null);
   const setSelectedId = (id: string | null) => {
     setSelectedIdRaw(id);
@@ -315,6 +309,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   };
   const matchesQuick = (it: Item, q: InvQuick) =>
     q === 'none' ||
+    (q === 'new' && isNew(it)) ||
     (q === 'upgrades' && (verdictOf(it) === 'upgrade' || verdictOf(it) === 'potential')) ||
     (q === 'junk' && isJunk(it)) ||
     (q === 'enchanted' && isEnchanted(it)) ||
@@ -322,12 +317,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
     (q === 'usable' && isUsable(it));
 
   const filterCounts: Record<InvCategory, number> = { all: 0, weapons: 0, armor: 0, trinkets: 0, potions: 0, scrolls: 0, supplies: 0 };
-  const quickCounts: Record<InvQuick, number> = { none: 0, upgrades: 0, works: 0, junk: 0, enchanted: 0, usable: 0 };
+  const quickCounts: Record<InvQuick, number> = { none: 0, new: 0, upgrades: 0, works: 0, junk: 0, enchanted: 0, usable: 0 };
   for (const it of hero.inventory) {
     if (pouchSection(it) || isQuestItem(it)) continue;
     filterCounts.all++;
     for (const key of ['weapons', 'armor', 'trinkets', 'potions', 'scrolls', 'supplies'] as const) if (matchesFilter(it, key)) filterCounts[key]++;
-    for (const key of ['upgrades', 'works', 'junk', 'enchanted', 'usable'] as const) if (matchesQuick(it, key)) quickCounts[key]++;
+    for (const key of ['new', 'upgrades', 'works', 'junk', 'enchanted', 'usable'] as const) if (matchesQuick(it, key)) quickCounts[key]++;
   }
 
   const query = search.trim().toLocaleLowerCase();
@@ -342,6 +337,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
     return !query || `${engine.getDisplayName(it)} ${getCategoryDisplayLabel(it)} ${rarityOf(it) ?? ''} ${known(it) ? propertyWords(it) : ''}`.toLocaleLowerCase().includes(query);
   });
   const sorted = [...filtered].sort((a, b) => {
+    const shelf = sortBy === 'category' ? packShelf(a) - packShelf(b) : 0;
+    if (shelf) return shelf;
     const fav = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite));
     if (fav) return fav;
     const nameOrder = engine.getDisplayName(a).localeCompare(engine.getDisplayName(b));
@@ -377,6 +374,39 @@ export const InventoryModal: React.FC<ModalProps> = ({
     }
   }
   const visibleItems = groups.map((g) => g.item);
+  // laid out by type, each shelf has its name over it
+  const shelved = !upgradeMode && sortBy === 'category' && filter === 'all';
+  const shelfOver = (i: number): string | null => {
+    const shelf = packShelf(groups[i].item);
+    return shelved && (i === 0 || packShelf(groups[i - 1].item) !== shelf) ? PACK_SHELVES[shelf].label : null;
+  };
+
+  // picking several: whatever left the pack in the meantime is no longer picked
+  const picking = picks !== null && !upgradeMode;
+  const picked = picks ? hero.inventory.filter((it) => picks.has(it.id)) : [];
+  const shownIds = groups.flatMap((g) => g.ids);
+  const allShown = shownIds.length > 0 && shownIds.every((id) => picks?.has(id));
+  const isPicked = (ids: string[]) => ids.every((id) => picks?.has(id));
+  const togglePicks = (ids: string[]) => {
+    const next = new Set(picks ?? []);
+    const off = ids.every((id) => next.has(id));
+    for (const id of ids) if (off) next.delete(id); else next.add(id);
+    setPicks(next);
+  };
+  const clearFilters = () => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); };
+  const donePicking = () => {
+    setPicks(null);
+    if (quick === 'junk') setQuick('none');
+  };
+  const filtersOn = Boolean(search) || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any';
+  const junkToTidy = tidyIds(hero, engine.evalCtx);
+  /** Show the junk and nothing else, already picked: one more tap clears it. */
+  const tidyUp = () => {
+    clearFilters();
+    setQuickRaw('junk'); // not remembered: a bag closed half way opens on the whole pack
+    setPicks(new Set(junkToTidy));
+    setSheetOpen(false);
+  };
 
   const equippedItems = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
   const selected: Item | undefined =
@@ -391,6 +421,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const groundHere = engine.groundItemsHere();
   const [swapGroundId, setSwapGroundId] = useState<string | null>(null);
   const swapTarget = groundHere.find((g) => g.id === swapGroundId) ?? groundHere[0];
+  const fitting = findsThatFit(hero, groundHere);
+  const targetFits = Boolean(swapTarget && fitting.some((g) => g.id === swapTarget.id));
   const worstJunk = hero.inventory
     .filter((it) => isJunk(it) && !it.locked && !it.favorite && !salvageRefusal(it))
     .sort((a, b) => stackValue(a) - stackValue(b))[0];
@@ -428,6 +460,27 @@ export const InventoryModal: React.FC<ModalProps> = ({
   }, [detailPageOpen]);
   const backToPack = () => {
     setSheetOpen(false);
+  };
+  /** After something leaves the pack: back to the list, on what stood beside it, ready for the next one. */
+  const moveOnFrom = (id: string) => {
+    const at = groups.findIndex((g) => g.ids.includes(id));
+    const twin = groups[at]?.ids.find((other) => other !== id);
+    setSelectedId(twin ?? (groups[at + 1] ?? groups[at - 1])?.item.id ?? null);
+    setSheetOpen(false);
+  };
+  /** A tap on something in the pack. */
+  const tapItem = (e: React.MouseEvent, id: string, ids: string[]) => {
+    if (picking || e.ctrlKey || e.metaKey) {
+      setSelectedId(id);
+      togglePicks(ids);
+    } else pick(id);
+  };
+  /** Long press or right click: start picking with this one. */
+  const holdItem = (e: React.MouseEvent, id: string, ids: string[]) => {
+    e.preventDefault();
+    if (upgradeMode) return;
+    setSelectedId(id);
+    togglePicks(ids);
   };
 
   const isEligibleForScroll = (item: Item): boolean => {
@@ -551,9 +604,31 @@ export const InventoryModal: React.FC<ModalProps> = ({
   };
 
   const salvage = (ids: string[]) => {
+    moveOnFrom(ids[0]);
     run({ type: 'salvage_items', itemIds: ids }, () => engine.salvageItems(ids));
-    setConfirmSalvage(null);
+  };
+
+  const drop = (item: Item, cache = false) => {
+    moveOnFrom(item.id);
+    run({ type: 'drop_item', itemId: item.id, ...(cache ? { cache } : {}) }, () => engine.dropItem(item.id, cache));
+  };
+
+  const partWithPicks = (ids: string[], how: 'salvage' | 'sell') => {
+    donePicking();
     setSelectedId(null);
+    if (how === 'sell') run({ type: 'sell_items', itemIds: ids, bulk: false }, () => engine.sellItems(ids, false));
+    else run({ type: 'salvage_items', itemIds: ids }, () => engine.salvageItems(ids));
+  };
+
+  const markPicks = (mark: 'locked' | 'junk', on: boolean) => {
+    for (const it of picked) {
+      if (mark === 'junk' && it.locked) continue;
+      if (Boolean(it[mark]) !== on) run({ type: 'item_mark', itemId: it.id, mark, on }, () => engine.setItemMark(it.id, mark, on));
+    }
+  };
+
+  const takeFinds = (finds: Item[]) => {
+    for (const g of finds) run({ type: 'pickup_ground', groundItemId: g.id }, () => engine.pickupGroundItem(g.id));
   };
 
   const swapWith = (dropId: string, mode: 'drop' | 'salvage') => {
@@ -564,19 +639,64 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   const attuneWhy = selected?.category === 'wand' ? attuneRefusal(hero, selected.id, engine.getVisibleEnemies()) : null;
 
-  // Enter executes primary action on selected item
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && selected && !upgradeMode && !e.defaultPrevented &&
-          !(e.target instanceof Element && e.target.closest('input, textarea, select, button, a, [contenteditable="true"]'))) {
+  const canPin = Boolean(selected && ((!isEquipped && selected.category !== 'armor' && selected.category !== 'ring' && selected.category !== 'key') || selected.templateId === 'mages_staff'));
+
+  // The whole bag from the keyboard. D is left alone: a hand still walking with WASD must not drop anything.
+  const modalRef = React.useRef<HTMLDivElement>(null);
+  const detailsRef = React.useRef<HTMLDivElement>(null);
+  const onBagKey = (e: KeyboardEvent) => {
+    const root = modalRef.current;
+    if (!root || upgradeMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target instanceof Element ? e.target : null;
+    if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const onCard = el?.closest('[data-bag-id]');
+    const sideBySide = Boolean(detailsRef.current?.getClientRects().length);
+    if (e.key === 'Enter') {
+      // on a phone-wide window Enter opens the item, as a tap does
+      if (!selected || picking || (el?.closest('button, a') && !(onCard && sideBySide))) return;
+      e.preventDefault();
+      if (!e.repeat) handlePrimaryAction(selected, isEquipped);
+      return;
+    }
+    if (e.key.startsWith('Arrow')) {
+      if (detailPageOpen && !root.querySelector('.spd-inv-left [data-bag-id]')?.checkVisibility({ visibilityProperty: true })) return;
+      const id = moveInBag(root, e.key, selected?.id);
+      if (id) {
         e.preventDefault();
-        handlePrimaryAction(selected, isEquipped);
+        setSelectedId(id);
       }
-    };
+      return;
+    }
+    if (e.key === ' ') {
+      if (picking || !onCard || !selected || isEquipped) return; // while picking, the button's own press does it
+      e.preventDefault();
+      togglePicks(selectedGroup?.ids ?? [selected.id]);
+      return;
+    }
+    if (e.repeat) return;
+    const key = e.key.toLowerCase();
+    const single = selected && !picking ? selected : undefined;
+    const marks = single && !single.questId && single.category !== 'key';
+    if (key === 't' && junkToTidy.length > 0 && !picking) tidyUp();
+    else if (key === 'l' && picking && picked.length) markPicks('locked', !picked.every((it) => it.locked));
+    else if (key === 'l' && marks) toggleMark(single, 'locked');
+    else if (key === 'f' && marks) toggleMark(single, 'favorite');
+    else if (key === 'j' && marks && !isEquipped && !single.locked) toggleMark(single, 'junk');
+    else if (key === 'x' && single && !isEquipped && !salvageRefusal(single)) {
+      if (confirmSalvage === single.id) salvage([single.id]);
+      else { openDetails(); setConfirmSalvage(single.id); }
+    } else if (key === 'delete' && single && !isEquipped && !single.locked && !single.questId) drop(single);
+    else if (/^[1-4]$/.test(key) && single && canPin) handlePinQuickslot(Number(key) - 1, single.id);
+    else return;
+    e.preventDefault();
+  };
+  const onBagKeyRef = React.useRef(onBagKey);
+  onBagKeyRef.current = onBagKey;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onBagKeyRef.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, isEquipped, upgradeMode]);
+  }, []);
 
   const getQuickslotNumber = (itemId: string): number | null => {
     const idx = hero.quickslots.indexOf(itemId);
@@ -651,7 +771,13 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal spd-inv-modal" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+      <div className={`spd-modal spd-inv-modal ${picking ? 'spd-picking' : ''}`} ref={modalRef} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+        if (e.key === 'Escape' && picking) {
+          e.stopPropagation();
+          e.preventDefault();
+          donePicking();
+          return;
+        }
         if (e.key === 'Escape' && detailPageOpen && detailsBackRef.current?.getClientRects().length) {
           e.stopPropagation();
           e.preventDefault();
@@ -702,7 +828,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
         {!upgradeMode && swapTarget && (
           <div className="spd-ground-banner" role="status">
             <span className="spd-ground-what">
-              <UiIcon name="warning" size={14} /> {freeSlots(hero) <= 0 ? 'Pack full.' : 'On the floor here:'}{' '}
+              <UiIcon name={targetFits ? 'bag' : 'warning'} size={14} /> {targetFits ? 'On the floor here:' : 'Pack full. On the floor:'}{' '}
               {groundHere.length > 1 ? (
                 <select aria-label="Item on the floor" value={swapTarget.id} onChange={(e) => setSwapGroundId(e.target.value)}>
                   {groundHere.map((g) => <option key={g.id} value={g.id}>{engine.getDisplayName(g)}</option>)}
@@ -712,7 +838,12 @@ export const InventoryModal: React.FC<ModalProps> = ({
               )}{' '}
               <RarityTag item={swapTarget} compact />
             </span>
-            {worstJunk ? (
+            {targetFits ? (
+              <>
+                <button className="spd-btn spd-btn-accent" data-testid="bag-take" onClick={() => takeFinds([swapTarget])}>Take it</button>
+                {fitting.length > 1 && <button className="spd-btn" data-testid="bag-take-all" onClick={() => takeFinds(fitting)}>Take {fitting.length === groundHere.length ? 'all' : ''} {fitting.length}</button>}
+              </>
+            ) : worstJunk ? (
               <button className="spd-btn spd-btn-accent" onClick={() => swapWith(worstJunk.id, 'salvage')}>
                 Take it, salvage {engine.getDisplayName(worstJunk)} (+{salvageValue(worstJunk)}g)
               </button>
@@ -756,7 +887,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     key={slot}
                     aria-pressed={Boolean(it && selected?.id === it.id)}
                     aria-label={it ? `Worn ${slot}: ${engine.getDisplayName(it)}` : `No ${slot} worn`}
-                    disabled={!it || Boolean(upgradeMode && !eligible)}
+                    disabled={!it || picking || Boolean(upgradeMode && !eligible)}
+                    data-bag-id={it?.id}
                     style={it ? rarityStyle(it) : undefined}
                     className={`spd-equip-card ${it && selected?.id === it.id ? 'selected' : ''} ${upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''} ${it?.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
                     onClick={() => { if (it) { if (upgradeMode) handleApplyScroll(it); else pick(it.id); } }}
@@ -824,13 +956,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
             </div>
             {showFilters && !upgradeMode && (
               <div className="spd-inv-more-filters" id="spd-inv-more-filters">
-            {/* Quick filters: upgrades, junk, enchanted, usable */}
+            {/* the rarer questions; new, upgrades and junk stand over the pack itself */}
             <div className="spd-quick-filters" role="group" aria-label="Quick filters">
               {(
                 [
-                  ['upgrades', 'Upgrades'],
                   ['works', 'Fits my gear'],
-                  ['junk', 'Junk'],
                   ['enchanted', 'Special'],
                   ['usable', 'Usable now'],
                 ] as const
@@ -873,29 +1003,52 @@ export const InventoryModal: React.FC<ModalProps> = ({
             )}
 
             {!upgradeMode && (filter === 'all' || filter === 'supplies') && (pouchItems.length > 0 || Boolean(hero.salvageMaterials?.scrap || hero.salvageMaterials?.arcaneDust)) && (
-              <PouchSections items={pouchItems} engine={engine} selectedId={selected?.id} onPick={pick} />
+              <PouchSections items={pouchItems} engine={engine} selectedId={selected?.id} disabled={picking} onPick={pick} />
             )}
-            <div className="spd-inv-results" aria-live="polite">
-              <span>{upgradeMode ? 'Choose an item' : `${filtered.length} ${filtered.length === 1 ? 'item' : 'items'}`}</span>
-              {!upgradeMode && (search || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any') && (
-                <button className="spd-inv-clear" onClick={() => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); }}>Clear filters</button>
+            <div className="spd-inv-results">
+              {upgradeMode ? <span>Choose an item</span> : (
+                <>
+                  {([['new', 'New'], ['upgrades', 'Upgrades'], ['junk', 'Junk']] as const).filter(([key]) => quickCounts[key] > 0 || quick === key).map(([key, label]) => (
+                    <button key={key} aria-pressed={quick === key} className={`spd-chip-btn spd-quick ${quick === key ? 'active' : ''}`} onClick={() => setQuick(quick === key ? 'none' : key)}>
+                      {label} <span className="spd-tab-count">{quickCounts[key]}</span>
+                    </button>
+                  ))}
+                  <span className={filtersOn ? '' : 'spd-sr-only'} role="status">{filtered.length} {filtered.length === 1 ? 'item' : 'items'}</span>
+                  {filtersOn && <button className="spd-inv-clear" onClick={clearFilters}>Clear filters</button>}
+                  {!picking && visibleItems.length > 0 && (
+                    <span className="spd-inv-many">
+                      <button className="spd-btn" data-testid="bag-select" title="Pick several items at once. Holding one down does the same." onClick={() => { setPicks(new Set()); setSheetOpen(false); }}>Select</button>
+                      {junkToTidy.length > 0 && (
+                        <button className="spd-btn" data-testid="bag-tidy" title="Pick out the junk, ready to salvage" onClick={tidyUp}>
+                          <UiIcon name="salvage" size={14} /> Tidy up {junkToTidy.length}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </>
               )}
             </div>
             {/* Backpack: grid or list */}
             <div className="spd-inv-grid-scroll" ref={gridRef} onScroll={onListScroll}>
               {visibleItems.length === 0 ? (
-                <div className="spd-inv-empty">{hero.inventory.length - pouchItems.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {(search || filter !== 'all' || quick !== 'none' || rarityFilter !== 'any') && <button className="spd-btn" onClick={() => { setSearch(''); setFilter('all'); setQuick('none'); setRarityFilter('any'); }}>Clear filters</button>}</div>
+                <div className="spd-inv-empty">{hero.inventory.length - pouchItems.length === 0 ? "Your backpack is empty." : "No items match your search and filter."} {filtersOn && <button className="spd-btn" onClick={clearFilters}>Clear filters</button>}</div>
               ) : view === 'list' && !upgradeMode ? (
-                <ul className="spd-inv-list" role="listbox" aria-label="Backpack items">
-                  {groups.map(({ item: it, count }) => {
+                <ul className="spd-inv-list" aria-label="Backpack items">
+                  {groups.map(({ item: it, count, ids }, i) => {
                     const v = verdictOf(it);
+                    const shelf = shelfOver(i);
                     return (
-                      <li key={it.id} role="option" aria-selected={selected?.id === it.id}>
+                      <React.Fragment key={it.id}>
+                      {shelf && <li className="spd-shelf">{shelf}</li>}
+                      <li>
                         <button
-                          className={`spd-inv-row ${selected?.id === it.id ? 'selected' : ''} ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
+                          data-bag-id={it.id}
+                          aria-pressed={picking ? isPicked(ids) : selected?.id === it.id}
+                          onContextMenu={(e) => holdItem(e, it.id, ids)}
+                          className={`spd-inv-row ${selected?.id === it.id ? 'selected' : ''} ${picking && isPicked(ids) ? 'spd-picked' : ''} ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''}`}
                           style={rarityStyle(it)}
-                          onClick={() => pick(it.id)}
-                          onDoubleClick={() => handlePrimaryAction(it, false)}
+                          onClick={(e) => tapItem(e, it.id, ids)}
+                          onDoubleClick={() => { if (!picking) handlePrimaryAction(it, false); }}
                         >
                           <span className="spd-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={22} /></span>
                           <span className="spd-row-main">
@@ -911,42 +1064,49 @@ export const InventoryModal: React.FC<ModalProps> = ({
                             <VerdictTag verdict={it.junk && v !== 'junk' ? 'junk' : v} compact />
                             <span className="spd-row-val">{stackValue(it)}g</span>
                           </span>
+                          {picking && <span className="spd-pick-mark" aria-hidden="true">{isPicked(ids) && '✓'}</span>}
                         </button>
                       </li>
+                      </React.Fragment>
                     );
                   })}
                 </ul>
               ) : (
                 <div className="spd-inv-grid">
-                  {groups.map(({ item: it, count }) => {
+                  {groups.map(({ item: it, count, ids }, i) => {
+                    const shelf = shelfOver(i);
                     const dispColor = engine.getItemDisplayColor(it);
                     const eligible = isEligibleForScroll(it);
                     const displayName = engine.getDisplayName(it);
                     const v = it.junk ? 'junk' : verdictOf(it);
                     const r = rarityOf(it);
                     return (
+                      <React.Fragment key={it.id}>
+                      {shelf && <h4 className="spd-shelf">{shelf}</h4>}
                       <button
-                        key={it.id}
-                        aria-pressed={selected?.id === it.id}
+                        data-bag-id={it.id}
+                        aria-pressed={picking ? isPicked(ids) : selected?.id === it.id}
+                        onContextMenu={(e) => holdItem(e, it.id, ids)}
                         disabled={Boolean(upgradeMode && !eligible)}
                         aria-label={`${displayName}${count > 1 ? `, ${count} identical` : ''}${r ? `, ${RARITY_DEFS[r].name}` : ''}${v !== 'none' ? `, ${VERDICT_META[v].label}` : ''}`}
                         title={`${displayName} — ${coarse ? 'Double-tap' : 'Double-click'} to ${getPrimaryActionMeta(it, false).label}`}
                         style={rarityStyle(it)}
-                        className={`spd-item-card ${!known(it) ? 'spd-card-unid' : ''} ${r ? `spd-has-rar spd-rar-card-${r}` : ''} ${selected?.id === it.id ? 'selected' : ''} ${
+                        className={`spd-item-card ${!known(it) ? 'spd-card-unid' : ''} ${r ? `spd-has-rar spd-rar-card-${r}` : ''} ${selected?.id === it.id ? 'selected' : ''} ${picking && isPicked(ids) ? 'spd-picked' : ''} ${
                           upgradeMode ? (eligible ? 'spd-target-eligible' : 'spd-target-dim') : ''
                         } ${it.cursed && it.cursedKnown ? 'spd-cursed' : ''} ${v === 'junk' ? 'spd-card-junk' : ''}`}
-                        onClick={() => {
+                        onClick={(e) => {
                           if (upgradeMode) handleApplyScroll(it);
-                          else pick(it.id);
+                          else tapItem(e, it.id, ids);
                         }}
                         onDoubleClick={() => {
-                          if (upgradeMode) return;
+                          if (upgradeMode || picking) return;
                           handlePrimaryAction(it, false);
                         }}
                       >
                         <div className="spd-card-visual" style={{ '--item-col': dispColor } as React.CSSProperties}>
                           <ItemIcon item={it} displayColor={dispColor} size={34} />
                           {renderBadges(it, count)}
+                          {picking && <span className="spd-pick-mark" aria-hidden="true">{isPicked(ids) && '✓'}</span>}
                         </div>
                         <span className="spd-card-name">{displayName}</span>
                         {v !== 'none' && (
@@ -955,6 +1115,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           </span>
                         )}
                       </button>
+                      </React.Fragment>
                     );
                   })}
                   {/* the room that is left, as empty wells: only when the whole backpack is on show */}
@@ -963,10 +1124,31 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 </div>
               )}
             </div>
+            {picking ? (
+              <PicksBar
+                items={picked}
+                hidden={picked.filter((it) => !shownIds.includes(it.id)).length}
+                salvage={planParting(hero, picked, engine.evalCtx, 'salvage')}
+                mats={onCoopCommand ? '' : salvageMats(...picked.filter((it) => !salvageRefusal(it)))}
+                sell={inShop ? planParting(hero, picked, engine.evalCtx, 'sell', engine.getFloor().merchant?.kind) : null}
+                resale={planParting(hero, picked.filter((it) => !salvageRefusal(it)), engine.evalCtx, 'sell').gold}
+                allShown={allShown}
+                nameOf={(it) => engine.getDisplayName(it)}
+                onToggleShown={() => togglePicks(shownIds)}
+                onSalvage={(ids) => partWithPicks(ids, 'salvage')}
+                onSell={(ids) => partWithPicks(ids, 'sell')}
+                onMark={markPicks}
+                onDone={donePicking}
+              />
+            ) : !upgradeMode && (
+              <p className="spd-bag-keys" aria-hidden="true">
+                {[['Arrows', 'move'], ['Enter', 'use'], ['Space', 'pick'], ['T', 'tidy up'], ['X', 'salvage'], ['Del', 'drop'], ['L', 'protect'], ['F', 'favourite'], ['J', 'junk'], ['1–4', 'quick slot']].map(([k, does]) => <span key={k}><kbd>{k}</kbd> {does}</span>)}
+              </p>
+            )}
           </div>
 
           {/* Keep this row mounted so the backpack viewport stays the same height. */}
-          {!upgradeMode && selected && (
+          {!upgradeMode && !picking && selected && (
             <div className="spd-mobile-sel-bar" role="region" aria-label={`Selected item: ${engine.getDisplayName(selected)}`}>
               <button type="button" className="spd-mobile-sel-info" onClick={openDetails} aria-label={`Show details for ${engine.getDisplayName(selected)}`}>
                 <span className="spd-row-icon"><ItemIcon item={selected} displayColor={engine.getItemDisplayColor(selected)} size={24} /></span>
@@ -989,7 +1171,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
           )}
 
           {/* Wide screens show the inspector beside the pack. */}
-          <div className={`spd-inv-right ${detailPageOpen ? 'spd-sheet-open' : 'spd-sheet-closed'}`}>
+          <div ref={detailsRef} className={`spd-inv-right ${detailPageOpen ? 'spd-sheet-open' : 'spd-sheet-closed'}`}>
             {selected ? (
               <div className="spd-inspector" style={rarityStyle(selected)}>
                 <button type="button" className="spd-btn spd-sheet-close" ref={detailsBackRef} onClick={backToPack}><span aria-hidden="true">←</span> Back to backpack</button>
@@ -1045,7 +1227,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   <div className="tw-more">
 
                     {/* Full pack: swap this for what is on the floor */}
-                    {!isEquipped && swapTarget && (
+                    {!isEquipped && swapTarget && !targetFits && (
                       <div className="tw-more-row">
                         <button className="spd-btn" disabled={Boolean(selected.locked)} onClick={() => swapWith(selected.id, 'drop')}>
                           Swap for {engine.getDisplayName(swapTarget)}
@@ -1153,10 +1335,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         <button
                           className="spd-btn"
                           title="Leave it here and mark the spot on your map, to come back for"
-                          onClick={() => {
-                            run({ type: 'drop_item', itemId: selected.id, cache: true }, () => engine.dropItem(selected.id, true));
-                            setSelectedId(null);
-                          }}
+                          onClick={() => drop(selected, true)}
                         >
                           Stash here
                         </button>
@@ -1169,7 +1348,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     </div>
 
                     {/* Marks: lock, favourite, junk */}
-                    {hasRarity(selected) || !selected.stackable ? (
+                    {hasRarity(selected) || !selected.stackable || selected.locked || selected.favorite || selected.junk ? (
                       <div className="tw-more-row" role="group" aria-label="Marks">
                         <button className={`spd-chip-btn ${selected.locked ? 'active' : ''}`} aria-pressed={Boolean(selected.locked)} onClick={() => toggleMark(selected, 'locked')} title="Protected items are never sold, dropped or salvaged.">
                           <UiIcon name="lock" size={13} /> {selected.locked ? 'Protected' : 'Protect'}
@@ -1186,8 +1365,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                     ) : null}
 
                     {/* Quickslot Pin Bar (Slots 1-4) for usable items, weapons & Rune Rod */}
-                    {((!isEquipped && selected.category !== 'armor' && selected.category !== 'ring' && selected.category !== 'key') ||
-                      selected.templateId === 'mages_staff') && (
+                    {canPin && (
                       <div className="spd-qs-pin-bar">
                         <span className="spd-hint-line">Quick slot</span>
                         <div className="spd-qs-pin-btns">
@@ -1233,14 +1411,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           className="spd-btn"
                           disabled={Boolean(selected.locked)}
                           title={selected.locked ? 'Protected: take the protection off to drop it.' : undefined}
-                          onClick={() => {
-                            if (onCoopCommand) onCoopCommand({ type: 'drop_item', itemId: selected.id });
-                            else {
-                              engine.dropItem(selected.id);
-                              onRefresh();
-                            }
-                            setSelectedId(null);
-                          }}
+                          onClick={() => drop(selected)}
                         >
                           <UiIcon name="trash" size={14} /> Drop
                         </button>
@@ -1812,8 +1983,14 @@ const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
 };
 
 /** " · 2 scrap, 1 dust" for a salvage button; empty when the item gives neither. */
-function salvageMats(item: Item): string {
-  const { scrap, arcaneDust } = salvageMaterialYield(item);
+function salvageMats(...items: Item[]): string {
+  let scrap = 0;
+  let arcaneDust = 0;
+  for (const item of items) {
+    const y = salvageMaterialYield(item);
+    scrap += y.scrap;
+    arcaneDust += y.arcaneDust;
+  }
   return `${scrap ? `, ${scrap} scrap` : ''}${arcaneDust ? `, ${arcaneDust} dust` : ''}`;
 }
 

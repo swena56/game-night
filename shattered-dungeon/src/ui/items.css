@@ -83,7 +83,37 @@
 .spd-inv-more-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; margin-bottom: 6px; border: var(--edge); background: var(--ob-1); }
 .spd-quick-filters, .spd-inv-filter-options { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .spd-tab-count { color: var(--bone-3); }
-.spd-inv-results { display: flex; align-items: center; justify-content: space-between; min-height: 22px; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-inv-results { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-height: 34px; margin-bottom: 4px; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-inv-many { display: inline-flex; gap: 5px; margin-left: auto; }
+.spd-inv-many .spd-btn, .spd-picks .spd-btn { min-height: 34px; padding-inline: 10px; font-size: var(--spd-fs-md); white-space: nowrap; }
+@media (pointer: coarse) { .spd-inv-many .spd-btn, .spd-inv-results .spd-chip-btn { min-height: 40px; } .spd-picks .spd-btn { min-height: 44px; } }
+
+/* the pack by shelf: a name, then a rule to the edge */
+.spd-shelf { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 5px 0 0; font: 700 var(--spd-fs-md) / 1.2 var(--font); color: var(--bone-2); }
+.spd-shelf::after { content: ''; flex: 1; border-top: var(--edge); }
+.spd-shelf:first-child { margin-top: 0; }
+
+/* picking several at once */
+.spd-pick-mark { flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; background: var(--ob-0); border: 1px solid var(--bone-2); border-radius: var(--r-1); color: var(--ob-0); font-size: 14px; font-weight: 700; line-height: 1; }
+.spd-card-visual .spd-pick-mark { position: absolute; inset: auto 3px 3px auto; }
+.spd-picking .spd-badge-br { display: none; }
+.spd-picked .spd-pick-mark { background: var(--gold-hi); border-color: var(--gold-hi); }
+.spd-picking .spd-item-card.selected:not(.spd-picked) .spd-card-visual { outline: none; border-color: var(--iron-2); }
+.spd-item-card.spd-picked .spd-card-visual { outline: 2px solid var(--gold); border-color: var(--gold-hi); }
+.spd-picking .spd-inv-row.selected:not(.spd-picked) { background: var(--ob-1); border-color: var(--iron); border-left-color: var(--rar, var(--iron-2)); }
+.spd-inv-row.spd-picked { background: var(--gold-bg); border-color: var(--gold); border-left-color: var(--rar, var(--gold)); }
+.spd-picks { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px 10px; background: var(--ob-2); border: 1px solid var(--gold); }
+.spd-picks-line, .spd-picks-acts { display: flex; align-items: center; gap: 6px; }
+.spd-picks-line > span { flex: 1 1 auto; min-width: 0; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-picks-line b { color: var(--bone); }
+.spd-picks-acts { flex-wrap: wrap; }
+.spd-picks-acts .spd-btn { flex: 1 1 auto; justify-content: center; }
+.spd-picks-doubts { margin: 6px 0 0; padding-left: 18px; font-size: var(--spd-fs-md); line-height: 1.4; color: var(--bone-2); }
+.spd-picks-doubts b { color: var(--bone); }
+
+/* the keys, where there is a keyboard and room to say so */
+.spd-bag-keys { display: none; flex-wrap: wrap; gap: 3px 12px; margin: 6px 0 0; font-size: var(--spd-fs-sm); color: var(--bone-2); }
+.spd-bag-keys kbd { padding: 0 4px; border: 1px solid var(--iron-2); border-radius: var(--r-1); background: var(--ob-2); font: inherit; font-weight: 700; color: var(--bone); }
 .spd-inv-clear { background: none; border: 0; padding: 3px; color: var(--gold-hi); cursor: pointer; font-weight: 700; font-size: var(--spd-fs-md); text-decoration: underline; }
 .spd-inv-empty { padding: 28px 12px; text-align: center; color: var(--bone-2); }
 .spd-autosalvage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 6px; padding: 6px 10px 8px; border: var(--edge); border-radius: var(--r-1); }
@@ -417,9 +447,18 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
   /* height is dear here: what takes no room in the pack waits below it */
   .spd-pouch { order: 9; margin: 8px 0 0; padding: 6px 0 0; border: 0; border-top: var(--edge); }
   .spd-inv-tools input { min-height: 40px; }
+  .spd-picks { position: sticky; bottom: 0; z-index: 2; }
   .spd-mk-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .spd-mk > .spd-sell-list { flex: 0 0 auto; overflow: visible; }
   .spd-sell-footer { position: sticky; bottom: -8px; background: #141216; padding-bottom: 8px; }
+}
+/* on a short screen the list being picked from gets the room */
+@container spd (max-width: 999px) and (max-height: 700px) {
+  .spd-picking :is(.spd-equip-row, .spd-build-line, .spd-inv-tools, .spd-pouch) { display: none; }
+}
+@container spd (max-width: 359px) {
+  .spd-picks-acts .spd-btn { padding-inline: 6px; }
+  .spd-picks-acts .spd-ui-icon { display: none; }
 }
 @container spd (min-width: 1000px) and (min-height: 620px) {
   /* one size for the three item windows, set by the screen and not by what is in them, so buttons stay put as a list is filtered */
@@ -432,7 +471,9 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
   .spd-swap > .spd-swap-list { align-content: start; gap: 4px 8px; }
   .spd-swap-empty { grid-column: 1 / -1; }
   .spd-inv-sort select { max-width: 12rem; }
+  .spd-bag-keys { display: flex; }
 }
+@media (pointer: coarse) { .spd-bag-keys { display: none; } }
 @container spd (min-width: 1200px) and (min-height: 620px) {
   .spd-pouch-chips { flex-wrap: wrap; overflow: visible; }
 }

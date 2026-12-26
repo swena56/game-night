@@ -42,6 +42,10 @@ The buttons at the edge do the rest.
 | `K` | Kick | `Y` | Brace |
 | `Q` `E` `C` | Turn and recentre the view | `+` `-` | Zoom |
 
+**In the bag:** Tidy up picks out the junk, ready to salvage. Hold an item down (or right-click it) to pick several at once.
+On a keyboard: arrows move, Enter uses or wears, Space picks, `T` tidies up, `X` twice salvages, Delete drops, `L` protects, `F`
+marks a favourite, `J` marks junk, `1` to `4` set the quick slot.
+
 ## Settings worth knowing
 
 **Graphics:** Auto measures and adjusts. Low, Medium, High and Ultra fix it, and Advanced graphics changes one thing at a time.

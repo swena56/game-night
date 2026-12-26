@@ -12,6 +12,15 @@ Seven rounds of work that had only ever been played apart, brought together, and
 - Less work per frame and per step: rings and markers are drawn once instead of twice, and scenery is only sent to the graphics
   card when it changes.
 
+### The backpack
+- **Tidy up** picks out the junk and shows it; one more tap salvages the lot. Protected, favourite and promising things are never picked.
+- **Select**, or hold an item down, to pick several and salvage, sell, protect or mark them together. The bar says what they bring,
+  what a merchant would pay and how many slots they free, and asks first when something in it might be missed.
+- New finds, upgrades and junk have their own buttons over the pack, and the pack is laid out on shelves by type.
+- Once there is room, what lies under you can be taken from the bag, one thing or all of it. That also takes back a drop.
+- After a drop or a salvage the bag returns to the list, on the next item along, instead of opening one you didn't ask for.
+- The whole bag works from the keyboard. The keys are listed under it, and the key that opens it closes it.
+
 ### The light is a choice
 - **The Sleepers.** On just under half of all floors, from the second down, there is an unlit room where some of the floor's own foes
   lie asleep round some of its own loot. A bright torch in the doorway wakes them. Put it out, or creep, keep two tiles off, and you

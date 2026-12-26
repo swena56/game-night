@@ -265,6 +265,93 @@ export function salvageRefusal(item: Item): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Handling many things at once
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Wands, artifacts and class tools: used by their charges, not worn. The mage's staff is a weapon first. */
+export function isRelicItem(it: Pick<Item, 'category' | 'templateId'>): boolean {
+  return it.category === 'wand' || it.templateId.startsWith('artifact_') || (it.category !== 'weapon' && CLASS_TOOLS.has(it.templateId));
+}
+
+/** The shelves the backpack is laid out on, in order. */
+export const PACK_SHELVES = [
+  { id: 'gear', label: 'Gear' },
+  { id: 'relics', label: 'Wands and relics' },
+  { id: 'brews', label: 'Potions and scrolls' },
+  { id: 'supplies', label: 'Supplies' },
+] as const;
+
+/** Which shelf an item stands on, as an index into PACK_SHELVES. */
+export function packShelf(item: Pick<Item, 'category' | 'templateId'>): number {
+  if (isRelicItem(item)) return 1;
+  if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') return 0;
+  return item.category === 'potion' || item.category === 'scroll' ? 2 : 3;
+}
+
+/**
+ * What "Tidy up" picks: junk the player marked and junk the evaluation is sure of. Unlike a bulk sale it takes a piece
+ * with a known curse, which no merchant will. The player sees the picks and can change them before anything goes.
+ */
+export function tidyIds(hero: Hero, ctx: EvalContext): string[] {
+  return hero.inventory
+    .filter((it) => {
+      if (salvageRefusal(it) || it.favorite) return false;
+      if (hasRarity(it) && rarityRank(itemRarity(it)) >= 4) return false;
+      return Boolean(it.junk) || isSuggestedJunk(hero, it, ctx);
+    })
+    .map((it) => it.id);
+}
+
+/** Why a player might regret losing this, or null. Asked before several things go at once. */
+export function partingDoubt(hero: Hero, item: Item, ctx: EvalContext): string | null {
+  if (item.favorite) return 'a favourite';
+  if (hasRarity(item) && rarityRank(itemRarity(item)) >= 2) return itemRarity(item);
+  if (item.junk) return null;
+  if (ESSENTIAL.has(item.templateId) || item.category === 'food' || item.category === 'fuel') return 'a supply you may need';
+  const v = evaluateItem(hero, item, ctx).verdict;
+  if (v === 'upgrade' || v === 'potential') return 'may be better than what you wear';
+  if (v !== 'junk' && !ctx.known(item)) return 'unidentified';
+  return null;
+}
+
+export interface PartingPlan {
+  /** what can go */
+  ids: string[];
+  /** what it brings, whole stacks */
+  gold: number;
+  /** how many of the picks have to stay */
+  kept: number;
+  /** backpack slots this frees */
+  slots: number;
+  doubts: { item: Item; why: string }[];
+}
+
+/** What salvaging (or selling, here and now) these picks would do: what cannot go is left out, not a reason to refuse. */
+export function planParting(hero: Hero, items: readonly Item[], ctx: EvalContext, how: 'salvage' | 'sell', merchant?: MerchantKind): PartingPlan {
+  const go = items.filter((it) => (how === 'salvage' ? salvageRefusal(it) : sellRefusal(it)) === null);
+  return {
+    ids: go.map((it) => it.id),
+    gold: go.reduce((sum, it) => sum + (how === 'salvage' ? salvageValue(it) : unitSalePrice(it, merchant) * Math.max(1, it.quantity)), 0),
+    kept: items.length - go.length,
+    slots: slotsUsed(go),
+    doubts: go.flatMap((item) => {
+      const why = partingDoubt(hero, item, ctx);
+      return why ? [{ item, why }] : [];
+    }),
+  };
+}
+
+/** Which of these floor finds fit, taken one after another. */
+export function findsThatFit(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'autoSalvage'>, finds: readonly Item[]): Item[] {
+  let room = freeSlots(hero);
+  return finds.filter((it) => {
+    if (!canFit(hero, it)) return false;
+    if (!takesSlot(it) || stackTarget(hero.inventory, it)) return true;
+    return room-- > 0;
+  });
+}
+
 export interface AutoSalvageRules {
   enabled: boolean;
   /** salvage only at or below this tier */

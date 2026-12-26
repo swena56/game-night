@@ -2404,6 +2404,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         else setModal('pause');
         return;
       }
+      // the key that opened the bag closes it
+      if (modal === 'inventory' && !e.repeat && !e.ctrlKey && !e.metaKey && actionForKey(e.key, prefsRef.current.keyBindings) === 'inventory') {
+        e.preventDefault();
+        setModal('none');
+        return;
+      }
       if (isGameplayKeyBlocked({
         modal,
         titleOpen,
