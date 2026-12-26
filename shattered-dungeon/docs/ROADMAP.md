@@ -1,7 +1,7 @@
 # Torchworn: roadmap
 
-Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Status: proposal, begun.** What each item's status line calls built is on branch `torchworn-1.2`, uncommitted; the rest is not started. Each
-stage needs the owner's go-ahead.
+Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 26 December: 1.2 to 1.4.0 are merged and pushed to `main`.** Where a status line below says "uncommitted" or names a 1.2 to 1.4 branch,
+read "on `main`". **Next: the gameplay plan, [section 20](#20-the-gameplay-plan)**, a proposal. Each stage needs the owner's go-ahead.
 
 | Read this | For |
 |---|---|
@@ -34,6 +34,7 @@ Contains spoilers.
 17. [Decisions for the owner](#17-decisions-for-the-owner)
 18. [What to do next, and why](#18-what-to-do-next-and-why)
 19. [How this fits the older plans](#19-how-this-fits-the-older-plans)
+20. [The gameplay plan](#20-the-gameplay-plan)
 
 ---
 
@@ -54,7 +55,7 @@ fourteen kinds of test player.
 
 The plan has seven stages. **Public release comes after the fifth.** Co-op stays in as it is, labelled beta, and its large rework waits until people are known to play it.
 
-**Next:** land 1.1.1 and watch five people play. Section 18 gives the reasons.
+**Next:** watch five people play (section 18 gives the reasons), and beside it the gameplay plan in section 20.
 
 ---
 
@@ -721,8 +722,10 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | 10 | **New:** the dark before co-op? | Yes | Stage 4 |
 | 11 | **New:** is a public release wanted at all, or is this for friends? | If friends only, stage 6 shrinks to 601's credits and 604's room cap | Stage 6 |
 | 12 | **New:** two competitive modes instead of five? | Freeze now, choose after a month of counts | 704 |
+| 13 | **Decided 26 December: no.** May wands and weapon arts stop gathering charge at rest? | It was yes. They keep recharging at rest, as today | 803, dropped |
+| 14 | **New:** may older run codes and boards go out of date once more, for grouped foes? | Yes, once, with 802 | 802 |
 
-**Needed first:** 9, then 11.
+**Needed first:** 9, then 11. For the gameplay plan: 14, before 802.
 
 ---
 
@@ -765,3 +768,211 @@ This file sets the **order**. The others stay for detail and history; none was c
 
 **Design rules carried over unchanged:** hunger is the only thing that drains health over time; The Hollow and the ecology pay nothing; graphics settings never hide or reveal anything; every marked
 tile is hit and every marked attack can be escaped; no permanent power; merges, pushes, tags, restarts and deploys each need the owner's OK; a phase is done when a person has played it.
+
+---
+
+## 20. The gameplay plan
+
+Written 26 December 2026 against `main` at `d10bfda0` (1.4.0). **Status: proposal, nothing built.** It comes next in the order of work, before stage 5. Items TW-801 to TW-809.
+
+### In short
+
+**The rules are rich, and most fights don't need them.** Foes stand alone, everything the hero has is full again before the next fight, and the best answer is to hit from a distance. So the plan adds no content. It does three things, in this order:
+
+1. **Fewer fights, against groups that work together** (802)
+2. **Reasons to be up close, and to use the room** (804, 805)
+3. **Then** guardians, heroes and floors, tuned on top of that (806 to 808)
+
+Charges earned by playing instead of waiting (803) was the fourth. The owner said no on 26 December 2026: wands and arts keep recharging at rest.
+
+### What was measured
+
+Six full-length runs, one a hero, by the capable test player (`policy: strong`), 559 fights. It *prefers* to open from range, so its choice of attack shows what works, not what people do.
+
+| | Fights | No damage taken | Cost 40% of health or more | Against a single foe | Took only one kind of action |
+|---|---|---|---|---|---|
+| All | 559 | 64% | 10% | 51% | 36% |
+| Floors 1–5 | 134 | 86% | 3% | 57% | 61% |
+| Floors 6–10 | 120 | 66% | 7% | 54% | 38% |
+| Floors 11–15 | 134 | 57% | 13% | 43% | 23% |
+| Floors 16–20 | 85 | 54% | 18% | 48% | 14% |
+| Floors 21–25 | 64 | 55% | 11% | 56% | 47% |
+| Guardians | 22 | 36% | 23% | 32% | 5% |
+
+- **A tenth of the fights do 79% of the damage.** A floor has about five fights, and a third are over within three turns.
+- **What a turn of fighting is spent on:** wands, bow and psalter 32% (three quarters of it real wands), throws 20%, steps 14%, weapon arts 12%, plain blows 10%, items 8%, kicks 2%.
+- **Resting is 32% of all turns, fighting 13%.**
+- No guardian fight took this player below 35% health. The careful one, on six runs of its own, fell that low in a fifth of them; its other figures are much the same (63% of fights without damage, 50% against one foe).
+
+**Full runs, 1.4.0 as it stands:** 48 by the careful player on Normal, fresh seeds (`PLAN1226`), no broken rule.
+
+| | |
+|---|---|
+| Won | **20 of 48, 42%** (95% range 29–56%). The target is 15–35%; the last 120-run band, on 25 December, gave 21% |
+| By hero, of 8 | Vanguard 5, Nightblade 4, Thornstalker 4, Bladedancer 4, Lampbearer 2, Runecaster 1. Too few to rank |
+| Middle damage a floor | 4–10 on floors 1–5, 31–52 on 6–9, 69–92 on 11–14, 175–246 on 16–19, 211–337 on 21–24 |
+| Health on leaving a floor | 89–100%, on every floor |
+| Guardian fights lost | 3 of 179 |
+| Deaths with three or more foes hunting | 17 of 28 |
+| Pack full | 29% of turns |
+| Torch out | 0.6% of turns |
+
+- **The game may have become easier again.** Two samples a day apart disagree by more than chance usually allows, so the first job is a fresh 120-run band. If it stays over 35%, 802 has room to make fights harder without anything being eased.
+- **Company is what kills.** Six deaths in ten were against three or more foes, while half of all fights are against one.
+
+### Why, in the code
+
+| Cause | Where |
+|---|---|
+| Ordinary foes are placed **one at a time on random tiles**. Designed groups exist, but at most one a floor | `core/dungeon.ts`, the `enemyCount` loop; `core/encounters.ts` |
+| Wands and weapon arts gather charge **every turn, resting included**, and a button waits until they are full | `core/engine.ts`, the end-of-turn tick and `restUntilReady` |
+| A weapon art is a sure critical hit for 125–185%, **whatever the situation**, so there is no wrong moment for it | `useWeaponArt` in `core/actions/heroActions.ts` |
+| Openings, flanks, braces and kicks exist and pay 20–30%, less than a zap that risks nothing | `core/combatTactics.ts` |
+
+### The order
+
+```
+merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up close ─┬─> 806 guardians ─> 807 heroes
+                                                           └─> 805 the room ─┴─> 808 floors, 809 first floors
+```
+
+- **`torchworn-next` goes first.** It holds seven commits that are not on `main`, and moves throws and shoves into `core/actions/`, the code 804 and 805 change.
+- **One balance change at a time.** Each gets its own 120 runs. 802 should make the game harder. Ease foe health (`lateFoes.ts`) after it only if the band falls below 15%.
+- **Play after every item.** Three floors by hand. If it isn't better to play, it goes back, whatever the bots say.
+- TW-003 (watching people) still matters more than any item here. It can run beside 801 and 802.
+
+### The items
+
+#### TW-801 Measure fights, not only runs
+**P0 for the rest · size S · risk low · status: tried in a scratch script, not in the project**
+- **Problem:** the report knows who won. It doesn't know which fights mattered or what the hero did in them.
+- **Solution:** for each fight record its cost in health, number of foes, turns, kinds of action, and kills by blow, art, wand, throw and room. Add two test players on the same seeds: one that stays at arm's length and one that stays away. The gap between them is the number this plan has to close.
+- **Files:** `src/sim/metrics.ts`, `report.ts`, `agents.ts`, `onePage.ts`.
+- **Accept when:** `npm run one-page` shows the table above for any build. **Test:** `sim_quality`: measuring changes no run.
+- **Done:** a 1.4.1 baseline of 120 runs is saved, and says whether the win rate really is over 35%.
+
+#### TW-802 Foes come in company
+**P1 · L · risk: moves the win rate, floors change · needs: 801**
+- **Evidence:** 51% of fights are against one foe. The temperaments built in 1.4 (guards that screen casters, packs that wait outside a passage, menders that hang back) all need company, so half the time none of them can show.
+- **Solution:** deal most of a floor's foes as companies of two to four in one room, and the rest as lone scouts.
+
+  | Company | Made of | What it asks |
+  |---|---|---|
+  | Shield and bow | a defender, a shooter or caster | Go round, or break the line of sight? |
+  | Pack | three of a pack | Where do I stand? |
+  | Mended | a berserker or brute, a helper | Whom first? |
+  | Trap | an ambusher, something that chases | Do I run where it wants me to? |
+  | Mixed blood | two kinds that feud (`ecosystem.ts`) | Can I let them do the work? |
+
+- **Approach:** build companies from `TEMPERS` and the run's cast, so no list has to be kept by hand. They sleep, wander and wake together. Cut foes a floor by about a fifth and raise the experience each gives by as much. Floors 1 and 2 get pairs at most. A set piece from `encounters.ts` counts as one of the companies. One more quiet room a floor, so there is a breath between fights.
+- **Files:** `core/dungeon.ts`, new `core/companies.ts`, `core/ecology.ts`, `sim/floorValidator.ts`. Raises `GENERATION` to 3: older run codes say they are from another version.
+- **Accept when:** a single foe in under 25% of fights; no damage in under 45% of ordinary fights; three to four fights a floor; hero level at floors 10 and 20 within one of today's; win band holds. **Test:** 10,800 floors; 120 paired runs; co-op sweep. **Performance:** turn time within budget with four foes thinking.
+- **Done:** two people can each describe a fight they had to think about before floor 6.
+
+#### TW-803 Charge comes from playing
+**Status: dropped, the owner said no on 26 December 2026 (decision 13).** Wands and arts keep today's recharge, at rest too. The proposal stays below for the record; don't build it.
+- **Evidence:** a wand charge comes back every 12 turns and an art every 10, also at rest. A hero who waits 40 turns starts each fight full, at no cost but oil and food.
+- **Solution:** resting and waiting mend the body, not the weapons. Wands and arts gather on turns that go somewhere or risk something: first steps on new ground, blows struck, marks stepped off, kills.
+- **Approach:** one shared rule, `gathers(turn)`, asked by both engines in place of today's tick. "Wait until ready" keeps the shield and the tempo, and drops arts. Class foci (staff, mantle, psalter) still gather at rest up to half, so no hero is left with nothing. **The Thornwood bow is a case of its own:** its arrows never end, so no charge rule touches it, and it was three quarters of the Thornstalker's fighting turns. Leave it alone here. If companies don't push that hero to move, let a second arrow in a row from the same tile do less. The charge bar says why it stands still. If throws are still over 15% of fighting turns afterwards, a thrown weapon that hits stays in the foe until it falls.
+- **Files:** `core/attunement.ts`, `core/weaponCharges.ts`, the end-of-turn ticks in `core/engine.ts` and `coopEngine.ts`, `ui/hud/`. Raises `RULESET`.
+- **Accept when:** wands, foci and throws together under 35% of fighting turns (52% now, bow included), under 55% for the Runecaster, the Lampbearer and the Thornstalker; rest under 25% of turns (32% now); the arm's-length player wins within 8 points of the one who stays away. **Test:** 120 runs; the Runecaster on her own seeds, since that hero has often won least.
+- **Done:** testers say what they were saving a charge for. If they say it is a chore, go back to today's tick and try half speed at rest.
+
+#### TW-804 A reason to be close
+**P1 · M · risk: more to read on screen · needs: 802**
+- **Evidence:** plain blows are 10% of fighting turns, arts 12%.
+- **Solution,** all with rules and states that exist:
+  1. **An art has its moment.** About 110% at any time and 180% in its own situation, shown on the button before it is spent:
+
+     | Weapon | Its moment |
+     |---|---|
+     | Sword | two or more foes beside you |
+     | Spear | a foe winding up, or coming at you in a line |
+     | Axe | a shell, shield or ward |
+     | Dagger | a foe that hasn't seen you, or is held by somebody else |
+     | Mace | a foe that is staggered or recovering |
+
+  2. **Openings pay in charge.** A blow on a recovering, staggered or flanked foe gives half an art back. Reading a foe well is how you afford the next art.
+  3. **Brace is for everybody.** Today only a raised shield turns a marked blow into an opening. A braced hero does the same, and takes more of the blow than a shield would.
+- **Files:** `core/actions/heroActions.ts`, `core/combatTactics.ts`, `core/loot.ts` (traits and moments in one table), `core/enemyMoves.ts`, `ui/hud/`.
+- **Accept when:** a third of blows land on an opening; blows, arts and kicks are 45% of fighting turns for the Vanguard and the Bladedancer; no weapon wins over 1.3 times as often as the average. **Test:** build lab for each weapon; `one_dungeon_two_engines` (it comes with `torchworn-next`) plays each moment in both engines.
+- **Done:** somebody changes weapon because of what it *does*, not its numbers.
+
+#### TW-805 Fights happen beside something
+**P1 · M · risk: clutter · needs: 802 · finishes TW-403**
+- **Evidence:** kicks are 2% of fighting turns. TW-403 found a set-up near in 26% of fights and ready in 3%. The rules work; things stand in the wrong places.
+- **Solution:** when a company is placed, prefer a room with something to use, or move a prop the floor already has to within three tiles of where they stand: a keg, oil, water, a ledge, a door to shut, a lamp to put out. At most one prop a company, and nothing added.
+- **Approach:** one signature play a region: water and lightning; doors and gates; ledges; statues and cover; lava and ice. Teach the test players to walk one step round for a kick (`kickSetup` already finds it).
+- **Files:** `core/companies.ts`, `core/situations.ts`, `core/dungeon.ts`, `sim/balanceBot.ts`.
+- **Accept when:** something usable within three tiles in 60% of company fights; the room makes 10–15% of kills; under 1 death in 20 by one's own fire. **Test:** floor validator, since a moved prop must never close a way.
+- **Done:** four in five testers tell a story about a room.
+
+#### TW-806 Guardians, again
+**P1 · M · risk: shuts out poor gear · needs: 802, 804**
+- **Evidence:** 36% of guardian fights cost the capable player nothing, and the careful one lost 3 of 179. 1.3 stopped short because a harder version was unfair to a hero in shop gear.
+- **Solution:** measure first, against a hero who arrives with everything full, since charges still come back at rest (803 was dropped). Then, only if needed, one change: from the second stage a guardian's marks and its arena act in the same turn, so the safe tile has to be *chosen*. No more health, and no bigger blows.
+- **Files:** `core/bossScripts.ts`, `core/encounter.ts`. One guardian at a time, Vex first, because light is the game's idea.
+- **Accept when:** a median cost of 40–60% of health, draughts included; fights without damage under 10%; shop gear wins at least 10 of 24 in the guardian lab, for every guardian. **Test:** `bossLab` with shop gear **and** real gear; the first alone misled us once.
+- **Done:** three people can say what each guardian wanted.
+
+#### TW-807 A hero is a way of fighting
+**P2 · L · risk: test load · needs: 804 · finishes TW-303**
+- **Problem:** the four keystones are the same for all six heroes, and much of what a path gives is a percentage.
+- **Solution:** one class keystone at level 18, a choice of two that change what a turn can be. Two heroes at a time. First ideas:
+
+  | Hero | One of the two |
+  |---|---|
+  | Vanguard | A marked blow you block throws its owner back a tile |
+  | Runecaster | A bolt at a foe standing in water, oil, gas or ice costs no charge, once a fight |
+  | Nightblade | A kill from the dark leaves you unseen for three turns |
+  | Thornstalker | Arrows go through a rooted or crippled foe into the next |
+  | Bladedancer | After an art, one free step |
+  | Lampbearer | Foes beside a lamp you kindled can't mend or be shielded |
+
+- **Files:** `core/talentPaths.ts`, `core/combat.ts`, `core/actions/heroActions.ts`, `ui/Modals.tsx`.
+- **Accept when:** every hero is within 12 points of the average over 120 runs each; the share of each kind of action differs by 15 points or more between any two heroes. **Done:** one person plays three heroes and describes them differently.
+
+#### TW-808 A floor has a question
+**P2 · M · risk: a checklist · needs: 802**
+- **Problem:** a floor offers seals, altars, meetings, sleepers, odd walls and quests with equal voice, so none is *the* thing about it.
+- **Solution:** each ordinary floor picks one of the things it already holds as its heart. You learn of it near the stairs, by a sound, a sign or a glow, and it costs something you have to weigh: health, light, or a fight you could walk past. The others get quieter.
+- **Approach:** choose and announce; build nothing. Never the same kind two floors running. No marker and no list of tasks.
+- **Files:** `core/dungeon.ts`, `core/hiddenSigns.ts`, `core/situations.ts`, `core/variety.ts`.
+- **Accept when:** 40–70% of testers go for it, since near 0 or 100% means it isn't a choice; test players who always take it and never take it win within 8 points of each other. **Done:** asked about a floor, people name its heart.
+
+#### TW-809 The first three floors ask something
+**P1 · S–M · risk: scares newcomers · needs: 802, 805; part of TW-105**
+- **Evidence:** on floors 1 to 5, 86% of fights cost nothing and 61% take one kind of action. A newcomer learns that hitting is enough, and nobody tells them otherwise until floor 11.
+- **Solution:** one small lesson a floor, always from a company beside a prop. Floor 1: a pair and a doorway. Floor 2: a marked blow with room to step off. Floor 3: the first real fight, a guard before a caster with a keg between them, which can be seen from outside and walked round.
+- **Files:** `core/dungeon.ts`, `core/encounters.ts`, `ui/contextTips.ts`.
+- **Accept when:** the test player `beginner` dies on floors 1 to 3 in under 10% of runs; four in five new people reach floor 4 and can name one thing they would do differently. **Done:** "I know the genre" switches it off.
+
+### Targets in one place
+
+| | Now | Goal | Item |
+|---|---|---|---|
+| Ordinary fights that cost nothing | 66% | under 45% | 802 |
+| Fights against one foe | 51% | under 25% | 802 |
+| Wands, foci, bow and throws, share of fighting turns | 52% | no goal since 803 was dropped; watch it after 804 | – |
+| Turns spent resting | 32% | no goal since 803 was dropped | – |
+| Fights that took one kind of action | 36% | under 20% | 804 |
+| Kills made by the room | 3% at most (before 1.3) | 10–15% | 805 |
+| Guardian fights that cost nothing | 36% | under 10% | 806 |
+| Careful test player wins, Normal | 42% of 48; to be repeated | 15–35%, unchanged | all |
+
+"Now" is the capable test player, six runs, except the last two rows' own sources. TW-801 replaces it with 120 runs before anything is changed.
+
+### What this plan leaves out
+
+- **New foes, items, regions, meters, classes.** What exists is underused; that is the finding.
+- **More health or damage** as a way to make fights matter. It was tried on 23 December: fights got longer, not better.
+- **Taking back 1.4.** Temperaments, reactive ground and the Sleepers are what companies are made to show off.
+
+### What could go wrong
+
+| Risk | Answer |
+|---|---|
+| Fewer, bigger fights make early deaths feel unfair | Companies are seen before they see you; pairs only on floors 1 and 2; ease `lateFoes.ts` if the band falls |
+| Tuned to bots, again | The hand-played floors decide. The bots only guard the edges |
+| Co-op falls behind | Every rule goes into `core/actions/`, with a line in `one_dungeon_two_engines` |
+| The Runecaster, who leans on wands, is left behind when 804 pays for being close | Charges still come back at rest, and she is measured on her own seeds |
