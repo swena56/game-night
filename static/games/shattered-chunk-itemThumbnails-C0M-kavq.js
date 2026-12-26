@@ -1,6 +1,6 @@
 import * as a from "./shattered-three.js";
-import { a7 as E } from "./shattered-chunk-models-MLstO1T0.js";
-import { dV as M } from "./shattered-chunk-gameNightEntry-Wsyo9Hp-.js";
+import { a7 as E } from "./shattered-chunk-models-DfpZQGuN.js";
+import { d$ as M } from "./shattered-chunk-gameNightEntry-DTg2JelC.js";
 const b = /* @__PURE__ */ new Map();
 let o = null, f = !1;
 function S(e = 128) {
@@ -37,7 +37,7 @@ function L() {
   const s = new a.PerspectiveCamera(32, 1, 0.1, 20);
   return s.position.set(0.95, 0.92, 1.15), s.lookAt(0, 0.18, 0), { scene: e, camera: s };
 }
-function $(e, n) {
+function I(e, n) {
   const t = n || e.color || "#cbd5e1", r = !e.identified && (e.category === "potion" || e.category === "scroll" || e.category === "ring" || e.category === "wand"), s = r ? `mystery:${e.category}:${t}` : `known:${e.templateId}:${e.category}:${t}`, g = b.get(s);
   if (g) return g;
   const l = S(128);
@@ -69,5 +69,5 @@ function $(e, n) {
   }
 }
 export {
-  $ as getItemThumbnailUrl
+  I as getItemThumbnailUrl
 };

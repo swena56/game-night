@@ -1,5 +1,5 @@
 import { r as l, j as t } from "./shattered-chunk-react-XGxoARbO.js";
-import { cP as S, cr as A } from "./shattered-chunk-gameNightEntry-Wsyo9Hp-.js";
+import { cV as S, cx as A } from "./shattered-chunk-gameNightEntry-DTg2JelC.js";
 import { f as F } from "./shattered-chunk-benchmark-B6dxeczD.js";
 function y(e, a) {
   if (a === "solo") return "torchworn server — solo run (the dungeon runs in this browser)";
@@ -7,7 +7,7 @@ function y(e, a) {
   const o = e.commandMs, i = o && o.n ? `cmd ${o.p50}/${o.p95}/${o.max} ms` : "cmd — (no actions yet)", n = e.packetBytesAvg ? ` · ${(e.packetBytesAvg / 1024).toFixed(1)} kB/state` : "";
   return `torchworn server ${e.playing ?? 0} playing/${e.rooms ?? 0} rooms · ${i} · tick ${e.tickMs?.p95 ?? "—"} ms${n}`;
 }
-function P(e) {
+function R(e) {
   return `torchworn ${e.fps} fps · ${e.cpuMs} ms cpu · ${e.calls} calls · ${(e.triangles / 1e3).toFixed(1)}k tris · ${e.geometries} geo/${e.textures} tex · ${e.quality}`;
 }
 function $() {
@@ -36,7 +36,7 @@ function q({
       const g = w.current();
       e && B(g), i && p++ % 4 === 0 && j.current().then((b) => {
         h = b, e && M(b);
-      }), c && (c.line("torchworn", g ? P(g) : null), c.line("torchworn-server", y(h, i ? "online" : "solo")));
+      }), c && (c.line("torchworn", g ? R(g) : null), c.line("torchworn-server", y(h, i ? "online" : "solo")));
     }, 500);
     return () => {
       window.clearInterval(m);
@@ -135,11 +135,11 @@ function q({
       " targets (estimate)"
     ] }),
     /* @__PURE__ */ t.jsx("div", { children: y(C, i ? "online" : "solo") }),
-    /* @__PURE__ */ t.jsx(R, { getRun: s, getRepro: d }),
-    /* @__PURE__ */ t.jsx(L, { soak: f })
+    /* @__PURE__ */ t.jsx(L, { getRun: s, getRepro: d }),
+    /* @__PURE__ */ t.jsx(P, { soak: f })
   ] });
 }
-function R({ getRun: e, getRepro: a }) {
+function L({ getRun: e, getRepro: a }) {
   const [o, i] = l.useState(null), n = e();
   if (!n) return null;
   const s = n.auto.enabled ? `Auto → ${n.auto.quality} (${n.auto.windows ? `${n.auto.lastFps} fps over ${n.auto.windows} windows` : "measuring"})` : "Auto off";
@@ -180,7 +180,7 @@ function R({ getRun: e, getRepro: a }) {
     ] })
   ] });
 }
-function L({ soak: e }) {
+function P({ soak: e }) {
   const [a, o] = l.useState("baseline"), [i, n] = l.useState(30);
   return e.view ? /* @__PURE__ */ t.jsx("div", { className: "spd-perf-bench", children: /* @__PURE__ */ t.jsx("button", { type: "button", onClick: e.stop, "data-testid": "soak-stop", children: "Stop soak test" }) }) : /* @__PURE__ */ t.jsxs("div", { className: "spd-perf-bench", "data-testid": "soak-section", children: [
     /* @__PURE__ */ t.jsxs("div", { children: [
