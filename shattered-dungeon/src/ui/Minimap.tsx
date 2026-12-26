@@ -1,3 +1,4 @@
+import { trapTab } from './focusNav';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TileType, type DungeonFloor, type Hero } from '../core/types';
@@ -93,10 +94,27 @@ function legendRows(floor: DungeonFloor): [mark: string, color: string, label: s
 /** Hold a tile this long on the big map to open its route estimate and reminder instead of walking there. */
 export const LONG_PRESS_MS = 450;
 
+function mapSize(host: HTMLElement): number {
+  return Math.max(1, Math.min(620, host.clientWidth - 46, Math.floor(host.clientHeight * 0.62)));
+}
+
 const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], version, onNavigate, onFollowRoute, onMapNote, size = 132, flame }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showLegend, setShowLegend] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [mapHost, setMapHost] = useState<HTMLElement | null>(null);
+  const [expandedSize, setExpandedSize] = useState(size);
+  const mapToolRef = useRef<HTMLButtonElement>(null);
+  const mapDialogRef = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
+  const expanded = mapHost !== null;
+  const setExpanded = (open: boolean) => {
+    const host = open ? canvasRef.current?.closest<HTMLElement>('.spd-root') : null;
+    if (host) {
+      restoreFocus.current = true;
+      setExpandedSize(mapSize(host));
+    }
+    setMapHost(host ?? null);
+  };
   const [mapZoom, setMapZoom] = useState(1);
   const [destination, setDestination] = useState<{ x: number; y: number; depth: number } | null>(null);
   const sluice = floor.puzzles?.find((p) => p.kind === 'sluice');
@@ -108,24 +126,33 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
   /** When the current press on the map began (0 = none), to tell a tap (walk) from a long press (notes). */
   const pressRef = useRef(0);
   const skipClickRef = useRef(false);
-  // the expanded map fits the screen both ways (#2754: sized from the width only, a landscape phone pushed it, and
-  // its close button, off the bottom)
-  const renderSize = expanded
-    ? Math.max(160, Math.min(620, Math.round(window.innerWidth - 56), Math.round(window.innerHeight * (window.innerHeight < 500 ? 0.6 : 0.62))))
-    : size;
+  const renderSize = expanded ? expandedSize : size;
 
-  // Esc closes the expanded map before the game's own Esc (pause) sees it
   useEffect(() => {
-    if (!expanded) return;
+    if (!mapHost) {
+      if (restoreFocus.current) mapToolRef.current?.focus({ preventScroll: true });
+      restoreFocus.current = false;
+      return;
+    }
+    mapToolRef.current?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(() => setExpandedSize(mapSize(mapHost)));
+    observer.observe(mapHost);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopImmediatePropagation();
-      e.preventDefault();
-      setExpanded(false);
+      if (e.key === 'Tab' && mapDialogRef.current && trapTab(mapDialogRef.current, e)) {
+        e.stopImmediatePropagation();
+      }
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setMapHost(null);
+      }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [expanded]);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [mapHost]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -526,12 +553,12 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
     mapTap(e.clientX, e.clientY, true);
   };
 
-  const tool = (label: string, icon: React.ReactNode, onClick: () => void, pressed?: boolean) => (
-    <button type="button" className="spd-mm-legend-btn" title={label} aria-label={label} aria-pressed={pressed} onClick={(ev) => { ev.stopPropagation(); onClick(); }}>{icon}</button>
+  const tool = (label: string, icon: React.ReactNode, onClick: () => void, pressed?: boolean, ref?: React.Ref<HTMLButtonElement>) => (
+    <button ref={ref} type="button" className="spd-mm-legend-btn" title={label} aria-label={label} aria-pressed={pressed} onClick={(ev) => { ev.stopPropagation(); onClick(); }}>{icon}</button>
   );
   const tree = (
     <div
-      className={expanded ? 'tw-map-full spd-tokens' : 'tw-map'}
+      className={expanded ? 'tw-map-full' : 'tw-map'}
       onClick={
         expanded
           ? (ev) => {
@@ -542,12 +569,13 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
           : undefined
       }
     >
-      <div className="tw-map-window" role={expanded ? 'dialog' : undefined} aria-label={expanded ? 'Map' : undefined} onClick={expanded ? (ev) => ev.stopPropagation() : undefined}>
+      <div ref={mapDialogRef} className="tw-map-window" aria-modal={expanded || undefined} role={expanded ? 'dialog' : undefined} aria-label={expanded ? 'Map' : undefined} onClick={expanded ? (ev) => ev.stopPropagation() : undefined}>
       <div className="spd-map-controls">
+        {expanded && <h3>Map</h3>}
         {expanded && tool('Zoom out map', '−', () => setMapZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2))))}
         {expanded && tool('Zoom in map', '+', () => setMapZoom((z) => Math.min(2.25, +(z + 0.25).toFixed(2))))}
         {!expanded && tool('Minimap legend', <UiIcon name="help" size={14} />, () => setShowLegend((v) => !v), showLegend)}
-        {tool(expanded ? 'Collapse map' : 'Expand full map', expanded ? <UiIcon name="close" size={16} /> : <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9 2h5v5M7 14H2V9M14 2 9.500 6.500M2 14l4.500-4.500" fill="none" stroke="currentColor" strokeWidth="2" /></svg>, () => { setExpanded((v) => !v); setMapZoom(1); })}
+        {tool(expanded ? 'Collapse map' : 'Expand full map', expanded ? <UiIcon name="close" size={16} /> : <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9 2h5v5M7 14H2V9M14 2 9.500 6.500M2 14l4.500-4.500" fill="none" stroke="currentColor" strokeWidth="2" /></svg>, () => { setExpanded(!expanded); setMapZoom(1); }, undefined, mapToolRef)}
       </div>
       <canvas
         ref={canvasRef}
@@ -584,10 +612,7 @@ const MinimapInner: React.FC<MinimapProps> = ({ floor, hero, allies = [], versio
       </div>
     </div>
   );
-  // Expanded, the map renders at the top of the page (or the fullscreen element): a transformed or clipped HUD
-  // ancestor turned position: fixed into 'fixed to that box', and the map spilled out of view (#2754)
-  if (expanded && typeof document !== 'undefined') return createPortal(tree, document.fullscreenElement ?? document.body);
-  return tree;
+  return mapHost ? createPortal(tree, mapHost) : tree;
 };
 
 /**

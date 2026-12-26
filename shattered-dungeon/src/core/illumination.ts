@@ -71,6 +71,16 @@ const TILE_LIGHT: Partial<Record<TileType, LightKind>> = {
 
 /** Reach of the widest source: how far around a tile the scan looks. */
 const MAX_RADIUS = Math.max(...Object.values(LIGHT_PROFILES).map((p) => p.radius));
+/** Reach of the widest tile-based light (brazier=4, lava/crystal/pylon/fire=3, fungus/mirror=2). */
+const MAX_TILE_LIGHT_RADIUS = 4;
+
+const TILE_LIGHT_BY_TYPE: (LightKind | undefined)[] = new Array(64);
+TILE_LIGHT_BY_TYPE[TileType.Lava] = 'lava';
+TILE_LIGHT_BY_TYPE[TileType.Crystal] = 'crystal';
+TILE_LIGHT_BY_TYPE[TileType.Fungus] = 'fungus';
+TILE_LIGHT_BY_TYPE[TileType.Mirror] = 'mirror';
+TILE_LIGHT_BY_TYPE[TileType.Brazier] = 'brazier';
+TILE_LIGHT_BY_TYPE[TileType.PylonActive] = 'pylon';
 
 export interface LightSample {
   kind: LightKind;
@@ -144,23 +154,35 @@ export function illuminationAt(floor: DungeonFloor, x: number, y: number, opts: 
   const best = new Map<LightKind, LightSample>();
   const add = (kind: LightKind, sx: number, sy: number, strength = 1) => {
     const p = LIGHT_PROFILES[kind];
-    const k = attenuation(p, Math.hypot(sx - x, sy - y)) * strength;
+    const dx = sx - x;
+    const dy = sy - y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > p.radius * p.radius) return;
+    const k = attenuation(p, Math.sqrt(d2)) * strength;
     if (k <= 0) return;
+    const bright = p.intensity * k;
     const had = best.get(kind);
-    if (had && had.brightness >= p.intensity * k) return;
-    if ((sx !== x || sy !== y) && !hasLineOfSight(floor, sx, sy, x, y, MAX_RADIUS + 1)) return;
-    best.set(kind, { kind, brightness: p.intensity * k, comfort: p.comfort * k, x: sx, y: sy });
+    if (had && had.brightness >= bright) return;
+    if ((dx !== 0 || dy !== 0) && !hasLineOfSight(floor, sx, sy, x, y, MAX_RADIUS + 1)) return;
+    best.set(kind, { kind, brightness: bright, comfort: p.comfort * k, x: sx, y: sy });
   };
 
-  for (let ty = Math.max(0, y - MAX_RADIUS); ty <= Math.min(floor.height - 1, y + MAX_RADIUS); ty++) {
-    for (let tx = Math.max(0, x - MAX_RADIUS); tx <= Math.min(floor.width - 1, x + MAX_RADIUS); tx++) {
-      const cell = floor.tiles[ty * floor.width + tx];
-      const kind = TILE_LIGHT[cell.type];
-      if (kind) add(kind, tx, ty);
+  const w = floor.width;
+  const tiles = floor.tiles;
+  const y0 = Math.max(0, y - MAX_TILE_LIGHT_RADIUS);
+  const y1 = Math.min(floor.height - 1, y + MAX_TILE_LIGHT_RADIUS);
+  const x0 = Math.max(0, x - MAX_TILE_LIGHT_RADIUS);
+  const x1 = Math.min(w - 1, x + MAX_TILE_LIGHT_RADIUS);
+  for (let ty = y0; ty <= y1; ty++) {
+    const rowOff = ty * w;
+    for (let tx = x0; tx <= x1; tx++) {
+      const cell = tiles[rowOff + tx];
+      const kind = TILE_LIGHT_BY_TYPE[cell.type];
+      if (kind !== undefined) add(kind, tx, ty);
       if (cell.fire > 0) add('fire', tx, ty);
     }
   }
-  for (const i of glowing(floor)) add('woken', i % floor.width, Math.floor(i / floor.width));
+  for (const i of glowing(floor)) add('woken', i % w, Math.floor(i / w));
   for (const s of floor.sconces ?? []) if (s.lit) add('sconce', s.fx, s.fy);
   if (wallTorchesBurn(floor)) for (const t of floor.torches) add('wall_torch', t.x, t.y);
   for (const f of floor.flares ?? []) if (f.turns > 0) add(f.candle ? 'candle' : 'flare', f.x, f.y);

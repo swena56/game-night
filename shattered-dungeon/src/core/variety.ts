@@ -82,49 +82,74 @@ export interface Grid {
 const idx = (g: Grid, x: number, y: number) => y * g.width + x;
 const inside = (g: Grid, x: number, y: number) => x >= 1 && y >= 1 && x < g.width - 1 && y < g.height - 1;
 
+const CONNECTS_MASK = new Uint8Array(64);
+{
+  const nonConnect = new Set<TileType>([
+    TileType.Void,
+    TileType.Wall,
+    TileType.Bookshelf,
+    TileType.IronBars,
+    TileType.Crystal,
+    TileType.PylonInactive,
+    TileType.PylonActive,
+    TileType.Statue,
+    // cover (TODO #4, #19): left out of this list, a statue could be set beside a brazier and shut a passage between them
+    TileType.Crate,
+    TileType.Pillar,
+    TileType.Brazier,
+    TileType.Mirror,
+    TileType.Chasm,
+    TileType.PushBlock,
+    TileType.Barricade,
+    TileType.VaultGate,
+    TileType.SealedDoor,
+  ]);
+  for (let t = 0; t < 64; t++) {
+    if (!nonConnect.has(t as TileType)) CONNECTS_MASK[t] = 1;
+  }
+}
+
+let varietyQueueBuf = new Int32Array(4096);
+
 /** Tiles a hero can stand on or walk through for connectivity (doors and secrets count: they open). */
 function connects(t: TileType): boolean {
-  return (
-    t !== TileType.Void &&
-    t !== TileType.Wall &&
-    t !== TileType.Bookshelf &&
-    t !== TileType.IronBars &&
-    t !== TileType.Crystal &&
-    t !== TileType.PylonInactive &&
-    t !== TileType.PylonActive &&
-    t !== TileType.Statue &&
-    // cover (TODO #4, #19): left out of this list, a statue could be set beside a brazier and shut a passage between them
-    t !== TileType.Crate &&
-    t !== TileType.Pillar &&
-    t !== TileType.Brazier &&
-    t !== TileType.Mirror &&
-    t !== TileType.Chasm &&
-    t !== TileType.PushBlock &&
-    t !== TileType.Barricade &&
-    t !== TileType.VaultGate &&
-    t !== TileType.SealedDoor
-  );
+  return CONNECTS_MASK[t] === 1;
 }
 
 /** Flood fill over `connects` tiles. Returns a mask (1 = reached). */
 export function floodMask(g: Grid, sx: number, sy: number): Uint8Array {
-  const seen = new Uint8Array(g.width * g.height);
-  const start = idx(g, sx, sy);
-  if (!connects(g.tiles[start].type)) return seen;
+  const w = g.width;
+  const h = g.height;
+  const len = w * h;
+  const seen = new Uint8Array(len);
+  const tiles = g.tiles;
+  const start = sy * w + sx;
+  if (CONNECTS_MASK[tiles[start].type] !== 1) return seen;
+  if (varietyQueueBuf.length < len) varietyQueueBuf = new Int32Array(len);
+  const q = varietyQueueBuf;
   seen[start] = 1;
-  const q = [start];
-  for (let h = 0; h < q.length; h++) {
-    const cur = q[h];
-    const cx = cur % g.width;
-    const cy = (cur / g.width) | 0;
-    for (const d of DIRS_4) {
-      const nx = cx + d.dx;
-      const ny = cy + d.dy;
-      if (nx < 0 || ny < 0 || nx >= g.width || ny >= g.height) continue;
-      const ni = ny * g.width + nx;
-      if (seen[ni] || !connects(g.tiles[ni].type)) continue;
-      seen[ni] = 1;
-      q.push(ni);
+  q[0] = start;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const cur = q[head++];
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    if (cy > 0) {
+      const ni = cur - w;
+      if (!seen[ni] && CONNECTS_MASK[tiles[ni].type] === 1) { seen[ni] = 1; q[tail++] = ni; }
+    }
+    if (cx + 1 < w) {
+      const ni = cur + 1;
+      if (!seen[ni] && CONNECTS_MASK[tiles[ni].type] === 1) { seen[ni] = 1; q[tail++] = ni; }
+    }
+    if (cy + 1 < h) {
+      const ni = cur + w;
+      if (!seen[ni] && CONNECTS_MASK[tiles[ni].type] === 1) { seen[ni] = 1; q[tail++] = ni; }
+    }
+    if (cx > 0) {
+      const ni = cur - 1;
+      if (!seen[ni] && CONNECTS_MASK[tiles[ni].type] === 1) { seen[ni] = 1; q[tail++] = ni; }
     }
   }
   return seen;
@@ -361,23 +386,50 @@ const LEAF_KINDS = new Set<RoomRect['kind']>([
 
 /** BFS walking distance over tiles that are open without searching (secret doors stay shut). */
 function walkDist(g: Grid, sx: number, sy: number): Int32Array {
-  const dist = new Int32Array(g.width * g.height).fill(-1);
-  const s = idx(g, sx, sy);
+  const w = g.width;
+  const h = g.height;
+  const len = w * h;
+  const dist = new Int32Array(len).fill(-1);
+  const tiles = g.tiles;
+  if (varietyQueueBuf.length < len) varietyQueueBuf = new Int32Array(len);
+  const q = varietyQueueBuf;
+  const s = sy * w + sx;
   dist[s] = 0;
-  const q = [s];
-  for (let h = 0; h < q.length; h++) {
-    const cur = q[h];
-    const cx = cur % g.width;
-    const cy = (cur / g.width) | 0;
-    for (const d of DIRS_4) {
-      const nx = cx + d.dx;
-      const ny = cy + d.dy;
-      if (nx < 0 || ny < 0 || nx >= g.width || ny >= g.height) continue;
-      const ni = ny * g.width + nx;
-      const t = g.tiles[ni].type;
-      if (dist[ni] !== -1 || !connects(t) || t === TileType.DoorSecret || t === TileType.DoorLocked) continue;
-      dist[ni] = dist[cur] + 1;
-      q.push(ni);
+  q[0] = s;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const cur = q[head++];
+    const nextD = dist[cur] + 1;
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    if (cy > 0) {
+      const ni = cur - w;
+      if (dist[ni] === -1) {
+        const t = tiles[ni].type;
+        if (CONNECTS_MASK[t] === 1 && t !== TileType.DoorSecret && t !== TileType.DoorLocked) { dist[ni] = nextD; q[tail++] = ni; }
+      }
+    }
+    if (cx + 1 < w) {
+      const ni = cur + 1;
+      if (dist[ni] === -1) {
+        const t = tiles[ni].type;
+        if (CONNECTS_MASK[t] === 1 && t !== TileType.DoorSecret && t !== TileType.DoorLocked) { dist[ni] = nextD; q[tail++] = ni; }
+      }
+    }
+    if (cy + 1 < h) {
+      const ni = cur + w;
+      if (dist[ni] === -1) {
+        const t = tiles[ni].type;
+        if (CONNECTS_MASK[t] === 1 && t !== TileType.DoorSecret && t !== TileType.DoorLocked) { dist[ni] = nextD; q[tail++] = ni; }
+      }
+    }
+    if (cx > 0) {
+      const ni = cur - 1;
+      if (dist[ni] === -1) {
+        const t = tiles[ni].type;
+        if (CONNECTS_MASK[t] === 1 && t !== TileType.DoorSecret && t !== TileType.DoorLocked) { dist[ni] = nextD; q[tail++] = ni; }
+      }
     }
   }
   return dist;

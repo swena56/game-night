@@ -141,15 +141,28 @@ export function isLit(floor: DungeonFloor, x: number, y: number): boolean {
 export function computeTorchFOV(floor: DungeonFloor, x: number, y: number, radius: number, fullView: number, environment = true): Set<number> {
   const hasLight = hasOwnLight(floor);
   if (radius >= fullView || (!hasLight && !environment)) return computeFOV(floor, x, y, radius, true);
-  const near = shadowcastTiles(floor, x, y, radius);
+  // Single shadowcast at fullView covers everything within radius (same octant/grass rules), avoiding a redundant cast.
   const far = shadowcastTiles(floor, x, y, fullView);
-  const lit = litTiles(floor);
-  for (const i of far) if (lit.has(i)) near.add(i);
+  const w = floor.width;
+  const r2 = radius * radius;
+  const near = new Set<number>();
+  const lit = hasLight ? litTiles(floor) : null;
+  for (const i of far) {
+    const tx = i % w;
+    const ty = (i - tx) / w;
+    const dx = tx - x;
+    const dy = ty - y;
+    if (dx * dx + dy * dy <= r2 || (lit !== null && lit.has(i))) near.add(i);
+  }
   if (environment) for (const i of environmentLitTiles(floor, x, y, fullView, far)) near.add(i);
-  for (let i = 0; i < floor.tiles.length; i++) {
-    const v = near.has(i);
-    floor.tiles[i].visible = v;
-    if (v) floor.tiles[i].explored = true;
+  const tiles = floor.tiles;
+  for (let i = 0; i < tiles.length; i++) {
+    tiles[i].visible = false;
+  }
+  for (const i of near) {
+    const t = tiles[i];
+    t.visible = true;
+    t.explored = true;
   }
   return near;
 }

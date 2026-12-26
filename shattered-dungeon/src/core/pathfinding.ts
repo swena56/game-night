@@ -28,6 +28,34 @@ export function diagonalBlocked(floor: DungeonFloor, x: number, y: number, dx: n
 }
 
 const DIAGONAL_COST = 1.05;
+const SQRT2_MINUS_1 = Math.SQRT2 - 1;
+
+// Reusable scratch buffers for findPath (zero Map/Set/Array.splice allocations per call).
+// Uses generation stamps so clearing is O(1) and a binary min-heap keyed by (fScore, insertOrder)
+// so equal-f ties break in exact FIFO insertion order, matching the original linear scan identically.
+let bufCap = 0;
+let gScoreBuf = new Float64Array(0);
+let fScoreBuf = new Float64Array(0);
+let cameFromBuf = new Int32Array(0);
+let orderBuf = new Uint32Array(0);
+let stampBuf = new Uint32Array(0);
+let heapBuf = new Int32Array(0);
+let heapPosBuf = new Int32Array(0);
+let stampGen = 1;
+
+function ensurePathBuffers(size: number): void {
+  if (size <= bufCap) return;
+  const cap = Math.max(size, 4096);
+  gScoreBuf = new Float64Array(cap);
+  fScoreBuf = new Float64Array(cap);
+  cameFromBuf = new Int32Array(cap);
+  orderBuf = new Uint32Array(cap);
+  stampBuf = new Uint32Array(cap);
+  heapBuf = new Int32Array(cap);
+  heapPosBuf = new Int32Array(cap);
+  bufCap = cap;
+  stampGen = 1;
+}
 
 /** Extra cost of stepping onto a tile that hurts. */
 function hazardCost(cell: DungeonFloor['tiles'][number], levitating: boolean, immune?: PathOptions['immune']): number {
@@ -68,118 +96,202 @@ export function findPath(
   opts: PathOptions = {}
 ): { x: number; y: number }[] {
   if (startX === goalX && startY === goalY) return [];
-  if (!inBounds(floor, goalX, goalY)) return [];
-
   const w = floor.width;
+  const h = floor.height;
+  if (goalX < 0 || goalY < 0 || goalX >= w || goalY >= h) return [];
+
   const startIdx = startY * w + startX;
   const goalIdx = goalY * w + goalX;
   const levitating = opts.levitating ?? false;
   const avoidHazards = opts.avoidHazards ?? true;
   const allowGoalOccupied = opts.allowGoalOccupied ?? true;
-  const occupied = new Set<number>(opts.occupied ?? []);
+  const ignoreEnemies = opts.ignoreEnemies ?? false;
+  const occupied = opts.occupied;
   // the phase 4 wounded explorer sits on their tile: walk round them (bumping them is how you talk to them)
   const ex = floor.explorer;
-  if (ex && ex.state === 'waiting' && !(ex.x === goalX && ex.y === goalY)) occupied.add(ex.y * floor.width + ex.x);
+  const exIdx = ex && ex.state === 'waiting' && !(ex.x === goalX && ex.y === goalY) ? ex.y * w + ex.x : -1;
   const softOccupied = opts.softOccupied;
+  const extraCost = opts.extraCost;
+  const immune = opts.immune;
   const exploredOnly = opts.exploredOnly ?? false;
 
-  // a hero (foes always say what they are immune to) goes round ground a watcher is known to stare along
-  const watched = avoidHazards && !opts.immune ? knownGaze(floor) : null;
-
-  const goalCell = floor.tiles[goalIdx];
+  const tiles = floor.tiles;
+  const goalCell = tiles[goalIdx];
   if (!isPassable(goalCell.type, levitating) && !allowGoalOccupied) {
     return [];
   }
 
-  const gScore = new Map<number, number>();
-  const fScore = new Map<number, number>();
-  const cameFrom = new Map<number, number>();
-  const open: number[] = [startIdx];
-  const inOpen = new Set<number>([startIdx]);
-  const closed = new Set<number>();
+  // a hero (foes always say what they are immune to) goes round ground a watcher is known to stare along
+  const watched = avoidHazards && !immune ? knownGaze(floor) : null;
 
-  const heuristic = (ax: number, ay: number, bx: number, by: number) => {
-    const dx = Math.abs(ax - bx);
-    const dy = Math.abs(ay - by);
-    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
-  };
+  const totalTiles = w * h;
+  ensurePathBuffers(totalTiles);
+  if (stampGen >= 0xfffffff0) {
+    stampBuf.fill(0);
+    stampGen = 1;
+  }
+  const closedGen = stampGen;
+  const openGen = stampGen + 1;
+  stampGen += 2;
 
-  gScore.set(startIdx, 0);
-  fScore.set(startIdx, heuristic(startX, startY, goalX, goalY));
+  const gScore = gScoreBuf;
+  const fScore = fScoreBuf;
+  const cameFrom = cameFromBuf;
+  const order = orderBuf;
+  const stamp = stampBuf;
+  const heap = heapBuf;
+  const heapPos = heapPosBuf;
+
+  let heapSize = 1;
+  let nextOrder = 1;
+
+  const hDx0 = startX >= goalX ? startX - goalX : goalX - startX;
+  const hDy0 = startY >= goalY ? startY - goalY : goalY - startY;
+  gScore[startIdx] = 0;
+  fScore[startIdx] = (hDx0 > hDy0 ? hDx0 + SQRT2_MINUS_1 * hDy0 : hDy0 + SQRT2_MINUS_1 * hDx0);
+  cameFrom[startIdx] = -1;
+  order[startIdx] = nextOrder++;
+  stamp[startIdx] = openGen;
+  heap[0] = startIdx;
+  heapPos[startIdx] = 0;
 
   let expansions = 0;
-  const maxExpansions = opts.maxSteps ?? floor.width * floor.height * 2;
+  const maxExpansions = opts.maxSteps ?? totalTiles * 2;
 
-  while (open.length > 0 && expansions < maxExpansions) {
+  while (heapSize > 0 && expansions < maxExpansions) {
     expansions++;
-    let bestPos = 0;
-    let bestF = fScore.get(open[0]) ?? Infinity;
-    for (let i = 1; i < open.length; i++) {
-      const f = fScore.get(open[i]) ?? Infinity;
-      if (f < bestF) {
-        bestF = f;
-        bestPos = i;
+    const current = heap[0];
+    heapSize--;
+    if (heapSize > 0) {
+      const moved = heap[heapSize];
+      const movedF = fScore[moved];
+      const movedO = order[moved];
+      let pos = 0;
+      const half = heapSize >> 1;
+      while (pos < half) {
+        let child = (pos << 1) + 1;
+        const right = child + 1;
+        let childIdx = heap[child];
+        let childF = fScore[childIdx];
+        let childO = order[childIdx];
+        if (right < heapSize) {
+          const rightIdx = heap[right];
+          const rightF = fScore[rightIdx];
+          const rightO = order[rightIdx];
+          if (rightF < childF || (rightF === childF && rightO < childO)) {
+            child = right;
+            childIdx = rightIdx;
+            childF = rightF;
+            childO = rightO;
+          }
+        }
+        if (movedF < childF || (movedF === childF && movedO < childO)) break;
+        heap[pos] = childIdx;
+        heapPos[childIdx] = pos;
+        pos = child;
       }
+      heap[pos] = moved;
+      heapPos[moved] = pos;
     }
-
-    const current = open[bestPos];
-    open.splice(bestPos, 1);
-    inOpen.delete(current);
 
     if (current === goalIdx) {
       const path: { x: number; y: number }[] = [];
       let cur = current;
       while (cur !== startIdx) {
-        path.push({ x: cur % w, y: Math.floor(cur / w) });
-        const prev = cameFrom.get(cur);
-        if (prev === undefined) break;
+        const cx = cur % w;
+        path.push({ x: cx, y: (cur - cx) / w });
+        const prev = cameFrom[cur];
+        if (prev < 0) break;
         cur = prev;
       }
       path.reverse();
       return path;
     }
 
-    closed.add(current);
+    stamp[current] = closedGen;
     const cx = current % w;
-    const cy = Math.floor(current / w);
-    const curG = gScore.get(current) ?? Infinity;
+    const cy = (current - cx) / w;
+    const curG = gScore[current];
 
-    for (const dir of DIRS_8) {
-      const nx = cx + dir.dx;
-      const ny = cy + dir.dy;
-      if (!inBounds(floor, nx, ny)) continue;
+    for (let d = 0; d < 8; d++) {
+      const dir = DIRS_8[d];
+      const dx = dir.dx;
+      const dy = dir.dy;
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const nIdx = ny * w + nx;
-      if (closed.has(nIdx)) continue;
+      const st = stamp[nIdx];
+      if (st === closedGen) continue;
 
-      const cell = floor.tiles[nIdx];
+      const cell = tiles[nIdx];
       const isGoal = nIdx === goalIdx;
 
-      if (!isGoal && exploredOnly && !cell.explored) continue;
-      if (!isGoal && !isPassable(cell.type, levitating)) continue;
-      if (isGoal && !isPassable(cell.type, levitating) && !(allowGoalOccupied && !isSolid(cell.type))) {
+      if (!isGoal) {
+        if (exploredOnly && !cell.explored) continue;
+        if (!isPassable(cell.type, levitating)) continue;
+        if (!ignoreEnemies && (nIdx === exIdx || (occupied !== undefined && occupied.has(nIdx)))) continue;
+      } else if (!isPassable(cell.type, levitating) && !(allowGoalOccupied && !isSolid(cell.type))) {
         continue;
       }
-      if (!isGoal && !opts.ignoreEnemies && occupied.has(nIdx)) continue;
 
       // Prevent diagonal corner cutting through solid walls
-      if (diagonalBlocked(floor, cx, cy, dir.dx, dir.dy)) continue;
-
-      let stepCost = dir.dx !== 0 && dir.dy !== 0 ? DIAGONAL_COST : 1.0;
-      if (!isGoal && softOccupied?.has(nIdx)) {
-        stepCost += 6;
+      if (dx !== 0 && dy !== 0) {
+        if (isSolid(tiles[cy * w + nx].type) || isSolid(tiles[ny * w + cx].type)) continue;
       }
-      if (!isGoal && opts.extraCost) stepCost += opts.extraCost.get(nIdx) ?? 0;
-      if (avoidHazards && !isGoal) stepCost += hazardCost(cell, levitating, opts.immune) + (watched?.has(nIdx) ? 4 : 0);
+
+      let stepCost = dx !== 0 && dy !== 0 ? DIAGONAL_COST : 1.0;
+      if (!isGoal) {
+        if (softOccupied !== undefined && softOccupied.has(nIdx)) stepCost += 6;
+        if (extraCost !== undefined) stepCost += extraCost.get(nIdx) ?? 0;
+        if (avoidHazards) stepCost += hazardCost(cell, levitating, immune) + (watched !== null && watched.has(nIdx) ? 4 : 0);
+      }
 
       const tentativeG = curG + stepCost;
-      if (tentativeG < (gScore.get(nIdx) ?? Infinity)) {
-        cameFrom.set(nIdx, current);
-        gScore.set(nIdx, tentativeG);
-        fScore.set(nIdx, tentativeG + heuristic(nx, ny, goalX, goalY));
-        if (!inOpen.has(nIdx)) {
-          open.push(nIdx);
-          inOpen.add(nIdx);
+      if (st !== openGen) {
+        cameFrom[nIdx] = current;
+        gScore[nIdx] = tentativeG;
+        const hDx = nx >= goalX ? nx - goalX : goalX - nx;
+        const hDy = ny >= goalY ? ny - goalY : goalY - ny;
+        const f = tentativeG + (hDx > hDy ? hDx + SQRT2_MINUS_1 * hDy : hDy + SQRT2_MINUS_1 * hDx);
+        fScore[nIdx] = f;
+        const o = nextOrder++;
+        order[nIdx] = o;
+        stamp[nIdx] = openGen;
+        // Sift up new entry
+        let pos = heapSize++;
+        while (pos > 0) {
+          const parent = (pos - 1) >> 1;
+          const parentIdx = heap[parent];
+          const pF = fScore[parentIdx];
+          if (pF < f || (pF === f && order[parentIdx] < o)) break;
+          heap[pos] = parentIdx;
+          heapPos[parentIdx] = pos;
+          pos = parent;
         }
+        heap[pos] = nIdx;
+        heapPos[nIdx] = pos;
+      } else if (tentativeG < gScore[nIdx]) {
+        cameFrom[nIdx] = current;
+        gScore[nIdx] = tentativeG;
+        const hDx = nx >= goalX ? nx - goalX : goalX - nx;
+        const hDy = ny >= goalY ? ny - goalY : goalY - ny;
+        const f = tentativeG + (hDx > hDy ? hDx + SQRT2_MINUS_1 * hDy : hDy + SQRT2_MINUS_1 * hDx);
+        fScore[nIdx] = f;
+        const o = order[nIdx];
+        // Decrease-key: sift up from current position
+        let pos = heapPos[nIdx];
+        while (pos > 0) {
+          const parent = (pos - 1) >> 1;
+          const parentIdx = heap[parent];
+          const pF = fScore[parentIdx];
+          if (pF < f || (pF === f && order[parentIdx] < o)) break;
+          heap[pos] = parentIdx;
+          heapPos[parentIdx] = pos;
+          pos = parent;
+        }
+        heap[pos] = nIdx;
+        heapPos[nIdx] = pos;
       }
     }
   }

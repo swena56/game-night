@@ -2665,11 +2665,33 @@ function cellarOpen(floor: DungeonFloor): boolean {
 /** Run a late placement, and take all of it back if the floor no longer passes its own rules. */
 function orUndo(floor: DungeonFloor, maxDepth: number, place: () => void, also?: (f: DungeonFloor) => boolean): void {
   // two levels deep is as far as any of them reaches: a tile's type, a foe's place, a room's story, a new list entry
-  const copy = (v: unknown): unknown => (Array.isArray(v) ? v.map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o)) : v && typeof v === 'object' ? { ...v } : v);
-  const before = Object.fromEntries(Object.entries(floor).map(([k, v]) => [k, copy(v)]));
+  const fRec = floor as unknown as Record<string, unknown>;
+  const keys = Object.keys(fRec);
+  const before: Record<string, unknown> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = fRec[k];
+    if (k === 'tiles') {
+      const src = floor.tiles;
+      const copy = new Array<TileCell>(src.length);
+      for (let j = 0; j < src.length; j++) copy[j] = { ...src[j] };
+      before[k] = copy;
+    } else if (Array.isArray(v)) {
+      const copy = new Array(v.length);
+      for (let j = 0; j < v.length; j++) {
+        const o = v[j];
+        copy[j] = o && typeof o === 'object' && !Array.isArray(o) ? { ...o } : o;
+      }
+      before[k] = copy;
+    } else if (v && typeof v === 'object') {
+      before[k] = { ...v };
+    } else {
+      before[k] = v;
+    }
+  }
   place();
   if (validateFloor(floor, maxDepth).valid && (!also || also(floor))) return;
-  for (const k of Object.keys(floor)) delete (floor as unknown as Record<string, unknown>)[k];
+  for (const k of Object.keys(fRec)) delete fRec[k];
   Object.assign(floor, before);
 }
 
@@ -2930,6 +2952,112 @@ function placeSluice(floor: DungeonFloor, p: Extract<PuzzleData, { kind: 'lever'
   }
 }
 
+const REACHABLE_LOCKED_MASK = new Uint8Array(64);
+const REACHABLE_OPEN_MASK = new Uint8Array(64);
+const REACHABLE_SAFE_MASK = new Uint8Array(64);
+const REACHABLE_ALL_NO_OBSTACLE_MASK = new Uint8Array(64);
+const REACHABLE_PASSABLE_MASK = new Uint8Array(64);
+{
+  const blocked = new Set<TileType>([
+    TileType.Void,
+    TileType.Wall,
+    TileType.Barricade,
+    TileType.Bookshelf,
+    TileType.IronBars,
+    TileType.Crystal,
+    TileType.PylonInactive,
+    TileType.PylonActive,
+    TileType.Statue,
+    TileType.Chasm,
+  ]);
+  const locked = new Set<TileType>([TileType.DoorLocked, TileType.DoorSecret, TileType.BossExitLocked]);
+  const obstacles = new Set<TileType>([TileType.PushBlock, TileType.VaultGate, TileType.SealedDoor]);
+  for (let t = 0; t < 64; t++) {
+    const tt = t as TileType;
+    if (!blocked.has(tt)) {
+      REACHABLE_OPEN_MASK[t] = 1;
+      if (!obstacles.has(tt)) REACHABLE_ALL_NO_OBSTACLE_MASK[t] = 1;
+      if (!locked.has(tt)) {
+        REACHABLE_LOCKED_MASK[t] = 1;
+        if (isPassable(tt, false)) {
+          REACHABLE_PASSABLE_MASK[t] = 1;
+          if (tt !== TileType.Lava) REACHABLE_SAFE_MASK[t] = 1;
+        }
+      }
+    }
+  }
+}
+
+let bfsQueueBuf = new Int32Array(4096);
+
+function collectReachableMask(
+  tiles: TileCell[],
+  w: number,
+  h: number,
+  startX: number,
+  startY: number,
+  walkMask: Uint8Array,
+  blocked?: Set<number>,
+  skipIdx = -1
+): Uint8Array {
+  const len = w * h;
+  const visited = new Uint8Array(len);
+  if (bfsQueueBuf.length < len) bfsQueueBuf = new Int32Array(len);
+  const queue = bfsQueueBuf;
+  const startIdx = startY * w + startX;
+  visited[startIdx] = 1;
+  queue[0] = startIdx;
+  let head = 0;
+  let tail = 1;
+
+  if (blocked === undefined && skipIdx < 0) {
+    while (head < tail) {
+      const idx = queue[head++];
+      const cx = idx % w;
+      const cy = (idx - cx) / w;
+      if (cy > 0) {
+        const nIdx = idx - w;
+        if (!visited[nIdx] && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+      if (cx + 1 < w) {
+        const nIdx = idx + 1;
+        if (!visited[nIdx] && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+      if (cy + 1 < h) {
+        const nIdx = idx + w;
+        if (!visited[nIdx] && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+      if (cx > 0) {
+        const nIdx = idx - 1;
+        if (!visited[nIdx] && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+    }
+  } else {
+    while (head < tail) {
+      const idx = queue[head++];
+      const cx = idx % w;
+      const cy = (idx - cx) / w;
+      if (cy > 0) {
+        const nIdx = idx - w;
+        if (!visited[nIdx] && nIdx !== skipIdx && (!blocked || !blocked.has(nIdx)) && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+      if (cx + 1 < w) {
+        const nIdx = idx + 1;
+        if (!visited[nIdx] && nIdx !== skipIdx && (!blocked || !blocked.has(nIdx)) && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+      if (cy + 1 < h) {
+        const nIdx = idx + w;
+        if (!visited[nIdx] && nIdx !== skipIdx && (!blocked || !blocked.has(nIdx)) && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+      if (cx > 0) {
+        const nIdx = idx - 1;
+        if (!visited[nIdx] && nIdx !== skipIdx && (!blocked || !blocked.has(nIdx)) && walkMask[tiles[nIdx].type] === 1) { visited[nIdx] = 1; queue[tail++] = nIdx; }
+      }
+    }
+  }
+  return visited;
+}
+
 function collectReachable(
   tiles: TileCell[],
   w: number,
@@ -2939,41 +3067,35 @@ function collectReachable(
   canOpenLocked: boolean,
   blocked?: Set<number>
 ): { x: number; y: number }[] {
-  const visited = new Uint8Array(w * h);
-  const queue: number[] = [startY * w + startX];
-  visited[startY * w + startX] = 1;
+  const len = w * h;
+  const visited = new Uint8Array(len);
+  if (bfsQueueBuf.length < len) bfsQueueBuf = new Int32Array(len);
+  const queue = bfsQueueBuf;
+  const walkMask = canOpenLocked ? REACHABLE_OPEN_MASK : REACHABLE_LOCKED_MASK;
+  const startIdx = startY * w + startX;
+  visited[startIdx] = 1;
+  queue[0] = startIdx;
   const result: { x: number; y: number }[] = [];
 
   let head = 0;
-  while (head < queue.length) {
+  let tail = 1;
+  while (head < tail) {
     const idx = queue[head++];
     const cx = idx % w;
-    const cy = Math.floor(idx / w);
+    const cy = (idx - cx) / w;
     result.push({ x: cx, y: cy });
 
-    for (const d of DIRS_4) {
-      const nx = cx + d.dx;
-      const ny = cy + d.dy;
+    for (let d = 0; d < 4; d++) {
+      const dir = DIRS_4[d];
+      const nx = cx + dir.dx;
+      const ny = cy + dir.dy;
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const nIdx = ny * w + nx;
       if (visited[nIdx]) continue;
-      if (blocked?.has(nIdx)) continue;
-      const t = tiles[nIdx].type;
-      const walkable =
-        t !== TileType.Void &&
-        t !== TileType.Wall &&
-        t !== TileType.Barricade &&
-        t !== TileType.Bookshelf &&
-        t !== TileType.IronBars &&
-        t !== TileType.Crystal &&
-        t !== TileType.PylonInactive &&
-        t !== TileType.PylonActive &&
-        t !== TileType.Statue &&
-        t !== TileType.Chasm &&
-        (canOpenLocked || (t !== TileType.DoorLocked && t !== TileType.DoorSecret && t !== TileType.BossExitLocked));
-      if (!walkable) continue;
+      if (blocked !== undefined && blocked.has(nIdx)) continue;
+      if (walkMask[tiles[nIdx].type] !== 1) continue;
       visited[nIdx] = 1;
-      queue.push(nIdx);
+      queue[tail++] = nIdx;
     }
   }
   return result;
@@ -3007,16 +3129,14 @@ export function sealChallengeRoom(
   // routes through an unfound secret door don't count: a seal across the only open corridor left the bargain (or a
   // search) as the only way on, and the balance bot starved on floor 2 searching for it
   // (and with secrets found, nothing behind one may be cut off either)
-  const set = (open: boolean, block?: Set<number>) =>
-    new Set(collectReachable(tiles, width, height, f.entrance.x, f.entrance.y, open, block).map((p) => p.y * width + p.x));
-  const before = set(false);
-  const reach = set(false, blocked);
-  const beforeAll = set(true);
-  const reachAll = set(true, blocked);
+  const before = collectReachableMask(tiles, width, height, f.entrance.x, f.entrance.y, REACHABLE_LOCKED_MASK);
+  const reach = collectReachableMask(tiles, width, height, f.entrance.x, f.entrance.y, REACHABLE_LOCKED_MASK, blocked);
+  const beforeAll = collectReachableMask(tiles, width, height, f.entrance.x, f.entrance.y, REACHABLE_OPEN_MASK);
+  const reachAll = collectReachableMask(tiles, width, height, f.entrance.x, f.entrance.y, REACHABLE_OPEN_MASK, blocked);
   const lost = (x: number, y: number) => {
-    if (inRoom(x, y) || blocked.has(y * width + x)) return false;
     const i = y * width + x;
-    return (before.has(i) && !reach.has(i)) || (beforeAll.has(i) && !reachAll.has(i));
+    if (inRoom(x, y) || blocked.has(i)) return false;
+    return (before[i] === 1 && !reach[i]) || (beforeAll[i] === 1 && !reachAll[i]);
   };
   if (lost(f.exit.x, f.exit.y)) return false;
   for (const r of f.rooms) {
@@ -3051,60 +3171,73 @@ export function unsealChallengeRooms(floor: DungeonFloor): void {
   }
 }
 
+const OPTIONAL_ROOM_KINDS = new Set<RoomRect['kind']>([
+  'barricade_vault',
+  'chasm_vault',
+  'cursed_vault',
+  'timed_arena',
+  'elite_sanctum',
+  'puzzle_vault',
+  'treasure',
+]);
+
 /**
  * Validates that entrance -> exit is reachable (or boss arena is reachable on depth 5),
  * and that if a locked door exists, an Iron Key is reachable without passing through any locked door.
  */
 export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidationResult {
   const { width, height, tiles, entrance, exit, depth } = floor;
-  const unlocked = collectReachable(tiles, width, height, entrance.x, entrance.y, false);
-  const unlockedSet = new Set(unlocked.map((p) => p.y * width + p.x));
+  const unlockedMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_LOCKED_MASK);
 
   if (isBossDepth(depth, maxDepth)) {
     const boss = floor.enemies.find((e) => e.isBoss);
     if (!boss) return { valid: false, reason: `Missing boss on Floor ${depth}` };
-    if (!unlockedSet.has(boss.y * width + boss.x)) {
+    if (!unlockedMask[boss.y * width + boss.x]) {
       return { valid: false, reason: `Boss is not reachable from entrance on Floor ${depth}` };
     }
-    const allReach = collectReachable(tiles, width, height, entrance.x, entrance.y, true);
-    const allSet = new Set(allReach.map((p) => p.y * width + p.x));
-    if (!allSet.has(exit.y * width + exit.x)) {
+    const allMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_OPEN_MASK);
+    if (!allMask[exit.y * width + exit.x]) {
       return { valid: false, reason: `Boss exit not reachable on Floor ${depth}` };
     }
     return { valid: true };
   }
 
-  if (!unlockedSet.has(exit.y * width + exit.x)) {
+  const exitIdx = exit.y * width + exit.x;
+  if (!unlockedMask[exitIdx]) {
     return { valid: false, reason: 'Exit stairs unreachable from entrance without keys' };
   }
 
   // A regular descent must not require walking through lava or accepting an optional challenge.
   // Check the finished floor: decorations and puzzles can change the route after corridors are carved.
-  const unsafe = new Set<number>();
+  let hasUnsafe = false;
+  let hasLockedDoor = false;
+  let hasBarricade = false;
   for (let i = 0; i < tiles.length; i++) {
-    // solid scenery too: a crate across the dry way left only the one through the lava (MAIN-133, floor 21)
-    if (tiles[i].type === TileType.Lava || !isPassable(tiles[i].type, false)) unsafe.add(i);
+    const t = tiles[i].type;
+    if (t === TileType.Lava || !isPassable(t, false)) hasUnsafe = true;
+    if (t === TileType.DoorLocked) hasLockedDoor = true;
+    else if (t === TileType.Barricade) hasBarricade = true;
   }
-  if (unsafe.size) {
-    const safe = collectReachable(tiles, width, height, entrance.x, entrance.y, false, unsafe);
-    if (!safe.some((p) => p.x === exit.x && p.y === exit.y)) {
+  if (hasUnsafe) {
+    // solid scenery too: a crate across the dry way left only the one through the lava (MAIN-133, floor 21)
+    const safeMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_SAFE_MASK);
+    if (!safeMask[exitIdx]) {
       return { valid: false, reason: 'Exit requires lava or an optional puzzle' };
     }
   }
 
-  const hasLockedDoor = tiles.some((t) => t.type === TileType.DoorLocked);
   if (hasLockedDoor) {
     const keyReachable = floor.groundItems.some(
-      (gi) => gi.item.templateId === 'iron_key' && unlockedSet.has(gi.y * width + gi.x)
+      (gi) => gi.item.templateId === 'iron_key' && unlockedMask[gi.y * width + gi.x] === 1
     );
     if (!keyReachable) {
       return { valid: false, reason: 'Locked door present but Iron Key is not reachable' };
     }
   }
 
-  if (tiles.some((t) => t.type === TileType.Barricade)) {
+  if (hasBarricade) {
     const flameReachable = floor.groundItems.some(
-      (gi) => gi.item.templateId === 'potion_liquid_flame' && unlockedSet.has(gi.y * width + gi.x)
+      (gi) => gi.item.templateId === 'potion_liquid_flame' && unlockedMask[gi.y * width + gi.x] === 1
     );
     if (!flameReachable) {
       return { valid: false, reason: 'Barricade vault present but Potion of Liquid Flame is not reachable' };
@@ -3113,61 +3246,55 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
 
   // Phase 4: everything a hero can interact with must be reachable (secret doors count as found)
   {
-    const obstacles = new Set<number>();
-    for (let i = 0; i < tiles.length; i++) {
-      if (tiles[i].type === TileType.PushBlock || tiles[i].type === TileType.VaultGate || tiles[i].type === TileType.SealedDoor) obstacles.add(i);
-    }
-    const all = new Set(collectReachable(tiles, width, height, entrance.x, entrance.y, true, obstacles).map((p) => p.y * width + p.x));
-    const optional = new Set<RoomRect['kind']>(['barricade_vault', 'chasm_vault', 'cursed_vault', 'timed_arena', 'elite_sanctum', 'puzzle_vault', 'treasure']);
+    const allMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_ALL_NO_OBSTACLE_MASK);
     for (const room of floor.rooms) {
-      if (optional.has(room.kind)) continue;
+      if (OPTIONAL_ROOM_KINDS.has(room.kind)) continue;
       let total = 0, reached = 0;
       for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) {
         const i = y * width + x, tile = tiles[i];
         if (tile.roomId !== room.id || !isPassable(tile.type) || tile.type === TileType.Water || tile.type === TileType.Lava) continue;
         total++;
-        if (all.has(i)) reached++;
+        if (allMask[i]) reached++;
       }
       if (!total || reached / total <= 0.85) return { valid: false, reason: `Room ${room.id} is mostly inaccessible` };
     }
     for (const s of floor.sconces ?? []) {
-      if (!all.has(s.fy * width + s.fx)) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
+      if (!allMask[s.fy * width + s.fx]) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
     }
-    if (floor.explorer && !all.has(floor.explorer.y * width + floor.explorer.x)) return { valid: false, reason: 'Explorer unreachable' };
+    if (floor.explorer && !allMask[floor.explorer.y * width + floor.explorer.x]) return { valid: false, reason: 'Explorer unreachable' };
     // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
     // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
     if (floor.explorer) {
       // crates, pillars and other solid scenery count as closed here: a crate across the other way left no way on (MAIN-110, floor 13)
-      const shut = new Set([floor.explorer.y * width + floor.explorer.x]);
-      tiles.forEach((t, i) => { if (!isPassable(t.type, false)) shut.add(i); });
-      const around = collectReachable(tiles, width, height, entrance.x, entrance.y, false, shut);
-      if (!around.some((p) => p.x === exit.x && p.y === exit.y)) return { valid: false, reason: 'Explorer blocks the only way to the exit' };
+      const exIdx = floor.explorer.y * width + floor.explorer.x;
+      const aroundMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_PASSABLE_MASK, undefined, exIdx);
+      if (!aroundMask[exitIdx]) return { valid: false, reason: 'Explorer blocks the only way to the exit' };
     }
     for (const r of floor.rituals ?? []) {
-      if (!all.has(r.y * width + r.x)) return { valid: false, reason: 'Ritual altar unreachable' };
+      if (!allMask[r.y * width + r.x]) return { valid: false, reason: 'Ritual altar unreachable' };
     }
     // Furnishings and puzzles are added after actors and loot; do not leave ordinary content stranded by them.
     for (const item of floor.groundItems) {
       const i = item.y * width + item.x;
       const room = floor.rooms[tiles[i].roomId];
-      if ((!room || !optional.has(room.kind)) && !all.has(i)) return { valid: false, reason: `Item at ${item.x},${item.y} unreachable` };
+      if ((!room || !OPTIONAL_ROOM_KINDS.has(room.kind)) && !allMask[i]) return { valid: false, reason: `Item at ${item.x},${item.y} unreachable` };
     }
     for (const enemy of floor.enemies) {
       const i = enemy.y * width + enemy.x;
       const room = floor.rooms[tiles[i].roomId];
-      if ((!room || !optional.has(room.kind)) && !all.has(i)) return { valid: false, reason: `Enemy at ${enemy.x},${enemy.y} unreachable` };
+      if ((!room || !OPTIONAL_ROOM_KINDS.has(room.kind)) && !allMask[i]) return { valid: false, reason: `Enemy at ${enemy.x},${enemy.y} unreachable` };
     }
     for (const c of floor.chests) {
       const rid = tiles[c.y * width + c.x].roomId;
       const kind = rid >= 0 ? floor.rooms[rid]?.kind : 'standard';
       if (kind !== 'standard' && kind !== 'exit') continue; // vault chests have their own puzzle checks
-      if (!all.has(c.y * width + c.x)) return { valid: false, reason: `Chest at ${c.x},${c.y} unreachable` };
+      if (!allMask[c.y * width + c.x]) return { valid: false, reason: `Chest at ${c.x},${c.y} unreachable` };
     }
   }
 
   if (floor.rooms.some((r) => r.kind === 'chasm_vault')) {
     const levReachable = floor.groundItems.some(
-      (gi) => gi.item.templateId === 'potion_levitation' && unlockedSet.has(gi.y * width + gi.x)
+      (gi) => gi.item.templateId === 'potion_levitation' && unlockedMask[gi.y * width + gi.x] === 1
     );
     if (!levReachable) {
       return { valid: false, reason: 'Chasm vault present but Potion of Levitation is not reachable' };

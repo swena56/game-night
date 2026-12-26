@@ -442,6 +442,14 @@ export class DungeonRenderer {
   /** Capstone coping along every wall top (a beveled ledge with a shadow line), displaced on crumbled walls. */
   private wallCapInst: THREE.InstancedMesh | null = null;
   private wallScales: Float32Array = new Float32Array(0);
+  private wallCutawayKey = '';
+  private wallCutawaySettled = false;
+  private readonly desiredTargetTmp = new THREE.Vector3();
+  private readonly perspTargetTmp = new THREE.Vector3();
+  private readonly perspDirTmp = new THREE.Vector3();
+  private readonly litSpanTmp = new THREE.Vector3();
+  private readonly composeSolidSet = new Set([TileType.Wall, TileType.DoorSecret, TileType.Chasm]);
+  private readonly composeDoorSet = new Set([TileType.DoorOpen]);
   private floorCoords: { x: number; y: number; idx: number }[] = [];
   private waterCoords: { x: number; y: number; idx: number }[] = [];
   private lavaCoords: { x: number; y: number; idx: number }[] = [];
@@ -3529,6 +3537,8 @@ export class DungeonRenderer {
       }
     }
     this.wallScales = new Float32Array(this.wallCoords.length).fill(1);
+    this.wallCutawayKey = '';
+    this.wallCutawaySettled = false;
 
     // Match torch ember tint subtly to region torch color
     if (this.ambientMotes.length > 0) {
@@ -4405,6 +4415,7 @@ export class DungeonRenderer {
    * Updates fog-of-war colors, foreground wall cutaways, and dynamic tile props (doors, grass, traps, stairs, chests, items).
    */
   private updateTileVisibility(): void {
+    this.wallCutawaySettled = false;
     const floor = this.engine.getFloor();
     const hero = this.engine.state.hero;
 
@@ -7736,46 +7747,61 @@ export class DungeonRenderer {
     this.lavaUniforms.uLavaTime.value = this.reduceMotion ? 0 : this.elapsed;
     this.fissurePulse.value = this.reduceMotion ? 1 : 0.9 + Math.sin(this.elapsed * 0.9) * 0.1;
 
-    // Smooth foreground wall cutaway interpolation
+    // Smooth foreground wall cutaway interpolation (skip full scan when settled and hero/camera/allies/visibility unchanged)
     if (this.wallInst && this.wallScales.length === this.wallCoords.length) {
       const floor = this.engine.getFloor();
-      const mark = floor.inscription;
-      const carving = mark?.seen && this.propMap.get('inscription')?.obj;
-      const camDirX = -Math.sin(this.camYaw);
-      const camDirZ = -Math.cos(this.camYaw);
-      let dirty = false;
-      const wLerp = Math.min(1, dt * 10);
-      for (let i = 0; i < this.wallCoords.length; i++) {
-        const { x, y, idx } = this.wallCoords[i];
-        const cell = floor.tiles[idx];
-        const knownWall = cell.explored && (this.visualTileTypes[idx] === TileType.Wall + 1 || this.visualTileTypes[idx] === TileType.DoorSecret + 1);
-        if (!knownWall || !this.hasExploredOpenNeighbor(floor, x, y)) continue;
-        const relX = x - hPos.x;
-        const relZ = y - hPos.z;
-        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
-        if (!inFront && this.allyVisuals.size > 0) {
-          for (const ally of this.allyVisuals.values()) {
-            const ax = x - ally.root.position.x;
-            const az = y - ally.root.position.z;
-            if (ax * camDirX + az * camDirZ < -0.2 && Math.hypot(ax, az) < 3.6) {
-              inFront = true;
-              break;
+      let allyKey = '';
+      if (this.allyVisuals.size > 0) {
+        for (const ally of this.allyVisuals.values()) {
+          allyKey += `|${(ally.root.position.x * 20) | 0},${(ally.root.position.z * 20) | 0}`;
+        }
+      }
+      const cutKey = `${this.builtDepth}|${this.engine.state.turn}|${(hPos.x * 20) | 0},${(hPos.z * 20) | 0}|${(this.camYaw * 100) | 0}${allyKey}`;
+      if (cutKey !== this.wallCutawayKey) {
+        this.wallCutawayKey = cutKey;
+        this.wallCutawaySettled = false;
+      }
+      if (!this.wallCutawaySettled) {
+        const mark = floor.inscription;
+        const carving = mark?.seen && this.propMap.get('inscription')?.obj;
+        const camDirX = -Math.sin(this.camYaw);
+        const camDirZ = -Math.cos(this.camYaw);
+        let dirty = false;
+        const wLerp = Math.min(1, dt * 10);
+        for (let i = 0; i < this.wallCoords.length; i++) {
+          const { x, y, idx } = this.wallCoords[i];
+          const cell = floor.tiles[idx];
+          const knownWall = cell.explored && (this.visualTileTypes[idx] === TileType.Wall + 1 || this.visualTileTypes[idx] === TileType.DoorSecret + 1);
+          if (!knownWall || !this.hasExploredOpenNeighbor(floor, x, y)) continue;
+          const relX = x - hPos.x;
+          const relZ = y - hPos.z;
+          let inFront = relX * camDirX + relZ * camDirZ < -0.2 && relX * relX + relZ * relZ < 27.04;
+          if (!inFront && this.allyVisuals.size > 0) {
+            for (const ally of this.allyVisuals.values()) {
+              const ax = x - ally.root.position.x;
+              const az = y - ally.root.position.z;
+              if (ax * camDirX + az * camDirZ < -0.2 && ax * ax + az * az < 12.96) {
+                inFront = true;
+                break;
+              }
             }
           }
+          const targetS = inFront ? 0.22 : 1.0;
+          const curS = this.wallScales[i];
+          if (Math.abs(targetS - curS) > 0.005) {
+            const nextS = curS + (targetS - curS) * wLerp;
+            this.wallScales[i] = nextS;
+            this.placeWall(i, nextS);
+            dirty = true;
+          }
+          if (carving && mark.x === x && mark.y === y) carving.scale.y = this.wallScales[i];
         }
-        const targetS = inFront ? 0.22 : 1.0;
-        const curS = this.wallScales[i];
-        if (Math.abs(targetS - curS) > 0.005) {
-          const nextS = curS + (targetS - curS) * wLerp;
-          this.wallScales[i] = nextS;
-          this.placeWall(i, nextS);
-          dirty = true;
+        if (dirty) {
+          this.wallInst.instanceMatrix.needsUpdate = true;
+          if (this.wallCapInst) this.wallCapInst.instanceMatrix.needsUpdate = true;
+        } else {
+          this.wallCutawaySettled = true;
         }
-        if (carving && mark.x === x && mark.y === y) carving.scale.y = this.wallScales[i];
-      }
-      if (dirty) {
-        this.wallInst.instanceMatrix.needsUpdate = true;
-        if (this.wallCapInst) this.wallCapInst.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -7912,7 +7938,7 @@ export class DungeonRenderer {
     this.fireTransitions = 0;
     this.fireHalos.length = 0;
     const fireDone: THREE.Object3D[] = [];
-    const grassSubjects = this.thingsInView();
+    let grassSubjects: { x: number; y: number }[] | null = null;
     for (const child of this.propsGroup.children) {
       if (child.userData.bob !== undefined) {
         child.position.y = ((child.userData.bobBase as number) ?? 0.05) + Math.sin(this.elapsed * 3.5 + child.userData.bob) * ((child.userData.bobAmp as number) ?? 0.06);
@@ -7936,7 +7962,10 @@ export class DungeonRenderer {
         }
       } else if (child.userData.swayGroup) {
         const tile = child.userData.grassTile as { x: number; y: number } | undefined;
-        if (tile) partGrass(child, grassCovers(tile.x, tile.y, grassSubjects, this.camYaw), dt, this.reduceMotion);
+        if (tile) {
+          grassSubjects ??= this.thingsInView();
+          partGrass(child, grassCovers(tile.x, tile.y, grassSubjects, this.camYaw), dt, this.reduceMotion);
+        }
         if (!swayInstancedGrass(child, this.elapsed, this.reduceMotion)) swayGrass(child, this.elapsed, this.reduceMotion);
       } else if (child.userData.fireLayers) {
         // fireLifecycle: catch → burn → die down with the turns left → embers → smoke → scorch. Each tongue still
@@ -8234,8 +8263,8 @@ export class DungeonRenderer {
           foes: fl.enemies,
           points: [fl.exit, ...fl.chests.filter((c) => !c.opened)],
           maxLean: viewH * 0.16,
-          solid: new Set([TileType.Wall, TileType.DoorSecret, TileType.Chasm]),
-          doorTypes: new Set([TileType.DoorOpen]),
+          solid: this.composeSolidSet,
+          doorTypes: this.composeDoorSet,
           rangedTarget: fl.enemies.find((e) => e.hp > 0 && !e.isAlly && fl.tiles[e.y * fl.width + e.x]?.visible && Math.max(Math.abs(e.x - st.hero.x), Math.abs(e.y - st.hero.y)) > 1.6) ?? null,
         });
         this.composeGoal.set(lean.x, 0, lean.z);
@@ -8265,8 +8294,8 @@ export class DungeonRenderer {
     this.composeNow.lerp(this.composeGoal, 1 - Math.exp(-2.6 * Math.min(0.5, rawDt)));
     if (this.composeNow.distanceToSquared(this.composeGoal) < 1e-5) this.composeNow.copy(this.composeGoal);
     const desiredTarget = this.followHero
-      ? new THREE.Vector3(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
-      : new THREE.Vector3(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
+      ? this.desiredTargetTmp.set(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
+      : this.desiredTargetTmp.set(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
     // Real frame time (not the 0.05 s-capped dt), so a slow device or a headless watcher at a few fps still keeps
     // the hero framed; at 60 fps this matches the old dt * 8. Hit-stop keeps its slowed camera.
     const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-8 * Math.min(0.5, this.lastFrameSec));
@@ -8307,9 +8336,10 @@ export class DungeonRenderer {
       // same direction and framing as the orthographic view: the visible height at the hero matches the frustum
       const fs = (this.camera.top - this.camera.bottom) / this.camera.zoom;
       const d = fs / 2 / Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
-      const dir = this.camera.position.clone().sub(new THREE.Vector3(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ)).normalize();
-      this.persp.position.set(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ).addScaledVector(dir, d);
-      this.persp.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
+      this.perspTargetTmp.set(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
+      this.perspDirTmp.copy(this.camera.position).sub(this.perspTargetTmp).normalize();
+      this.persp.position.copy(this.perspTargetTmp).addScaledVector(this.perspDirTmp, d);
+      this.persp.lookAt(this.perspTargetTmp);
       const w = Math.max(1, this.container.clientWidth);
       const h = Math.max(1, this.container.clientHeight);
       if (this.persp.aspect !== w / h) this.persp.aspect = w / h;
@@ -8356,7 +8386,7 @@ export class DungeonRenderer {
       const fl = this.engine.getFloor();
       let lo = Infinity;
       let hi = -Infinity;
-      const v = new THREE.Vector3();
+      const v = this.litSpanTmp;
       for (let i = 0; i < fl.tiles.length; i++) {
         const t = fl.tiles[i];
         if (!t.visible || isOpaque(t.type)) continue;

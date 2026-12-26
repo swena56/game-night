@@ -34,7 +34,7 @@
   width: min(900px, 96%); height: min(640px, 92%); max-height: 92%;
   display: flex; flex-direction: column; overflow: hidden; padding: 12px 16px 14px; box-sizing: border-box;
 }
-.spd-inv-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.spd-inv-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: var(--edge); }
 .spd-inv-head-main { display: flex; align-items: center; gap: 4px 14px; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; font-variant-numeric: tabular-nums; }
 .spd-inv-head-main h3 { margin: 0 4px 0 0; }
 .spd-pack-meter, .spd-pill-badge { display: inline-flex; align-items: center; gap: 5px; font-size: var(--spd-fs-lg); font-weight: 700; color: var(--bone); }
@@ -57,7 +57,7 @@
 .spd-equip-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
 .spd-equip-card {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 7px 5px 5px; text-align: left; color: var(--bone); cursor: pointer;
-  background: linear-gradient(180deg, #24201c, #171416); border: 1px solid #6b5836; border-radius: var(--r-1); box-shadow: var(--bevel);
+  background: linear-gradient(180deg, var(--gold-bg), var(--ob-1)); border: 1px solid var(--iron-2); border-radius: var(--r-1); box-shadow: var(--bevel);
   touch-action: manipulation;
 }
 .spd-equip-card:disabled { cursor: default; border: 1px dashed var(--iron); background: none; box-shadow: none; color: var(--bone-3); }
@@ -244,7 +244,7 @@ button.spd-row-main { cursor: pointer; align-self: stretch; justify-content: cen
 .spd-mk .spd-modal-head h3 { flex: 1; min-width: 0; }
 .spd-mk-purse { display: inline-flex; align-items: center; gap: 5px; font-size: 18px; font-weight: 700; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
 .spd-mk-greeting { margin: 0 0 6px; font-size: var(--spd-fs-lg); color: var(--bone-2); }
-.spd-mk-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-mk-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; font-size: var(--spd-fs-md); color: var(--bone-2); }
 .spd-mk-note span { display: inline-flex; align-items: center; gap: 5px; }
 .spd-mk-note-good { color: var(--venom-hi); font-weight: 700; }
 .spd-mk-note-bad { color: var(--blood-hi); font-weight: 700; }
@@ -388,17 +388,17 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
   .spd-mobile-sel-text { display: flex; flex-direction: column; min-width: 0; }
   .spd-mobile-sel-text strong { font-size: var(--spd-fs-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spd-mobile-sel-bar > .spd-btn { flex: 0 0 auto; min-height: 40px; }
-  /* the item panel slides over the lower part of the pack; its actions never leave the screen */
-  .spd-inv-right { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; max-height: 68%; box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.75); animation: tw-rise var(--t-panel) var(--ease); }
+  .spd-inv-right { position: absolute; inset: 0; z-index: 3; animation: tw-rise var(--t-panel) var(--ease); }
   .spd-inv-right.spd-sheet-closed { display: none; }
-  /* any row can be scrolled clear of the open sheet, so the next piece is one tap away */
-  .spd-inv-left:has(~ .spd-sheet-open) .spd-inv-grid-scroll { padding-bottom: 60cqh; scroll-padding-bottom: 60cqh; }
-  .spd-inspector { position: relative; flex: 0 1 auto; border-inline: 0; border-bottom: 0; background: #17151a; }
+  .spd-inv-layout:has(.spd-sheet-open) > :is(.spd-inv-left, .spd-mobile-sel-bar) { visibility: hidden; }
+  .spd-inspector { background: var(--ob-1); }
   .tw-inspect-scroll { padding: 8px 10px; }
   .tw-more { margin-top: 8px; padding-top: 8px; }
   .tw-cta { padding: 6px 10px; }
-  .spd-inspector .tw-item-head { padding-right: 46px; }
-  .spd-btn.spd-sheet-close { display: inline-flex; position: absolute; top: 6px; right: 8px; z-index: 1; width: 44px; padding: 0; justify-content: center; }
+  .spd-btn.spd-sheet-close {
+    display: inline-flex; align-self: flex-start; min-height: 44px; margin: 6px 10px 0;
+  }
+  .spd-inv-head > .spd-btn, .spd-mobile-sel-info { min-height: 44px; }
   .spd-inspector-empty { display: none; }
   .tw-item-icon { width: 48px; height: 48px; }
   .spd-mk-buy { max-width: 118px; }

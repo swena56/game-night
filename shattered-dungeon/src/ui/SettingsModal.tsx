@@ -130,9 +130,9 @@ export const SettingsModal: React.FC<{
   const panel = { prefs, onChange, set, hudLayout, onHudLayoutChange, progress };
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal spd-settings" data-testid="settings" onClick={(e) => e.stopPropagation()}>
+      <div className="spd-modal spd-settings" aria-labelledby="spd-settings-heading" data-testid="settings" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head">
-          <h3><UiIcon name="settings" size={20} /> Settings</h3>
+          <h3 id="spd-settings-heading"><UiIcon name="settings" size={20} /> Settings</h3>
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
         <div className="tw-tabs spd-set-tabs" role="group" aria-label="Settings section">

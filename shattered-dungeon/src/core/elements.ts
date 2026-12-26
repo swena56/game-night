@@ -453,27 +453,36 @@ function thaw(cell: DungeonFloor['tiles'][number]): void {
 
 /** One turn on the ice: it melts at once where a flame or lava touches it, and thaws by itself when its time is up. */
 export function tickIce(floor: DungeonFloor, events?: EventBus): void {
-  const { width, tiles } = floor;
-  const melted: number[] = [];
+  const { width, height, tiles } = floor;
+  let melted: number[] | null = null;
   for (let i = 0; i < tiles.length; i++) {
     const c = tiles[i];
     if (c.type !== TileType.Ice) continue;
     const x = i % width;
     const y = (i - x) / width;
-    const hot = (t: DungeonFloor['tiles'][number] | null | undefined) => Boolean(t && (t.fire > 0 || t.type === TileType.Lava));
-    if (hot(c) || DIRS_4.some((d) => hot(getTile(floor, x + d.dx, y + d.dy)))) melted.push(i);
+    let isHot = c.fire > 0;
+    if (!isHot) {
+      if (y > 0) { const n = tiles[i - width]; if (n.fire > 0 || n.type === TileType.Lava) isHot = true; }
+      if (!isHot && y + 1 < height) { const n = tiles[i + width]; if (n.fire > 0 || n.type === TileType.Lava) isHot = true; }
+      if (!isHot && x > 0) { const n = tiles[i - 1]; if (n.fire > 0 || n.type === TileType.Lava) isHot = true; }
+      if (!isHot && x + 1 < width) { const n = tiles[i + 1]; if (n.fire > 0 || n.type === TileType.Lava) isHot = true; }
+    }
+    if (isHot) (melted ??= []).push(i);
     else if ((c.ice = (c.ice ?? 1) - 1) <= 0) {
       thaw(c);
       events?.emit({ type: 'ice_changed', x, y, frozen: false });
     }
   }
-  for (const i of melted) {
-    const x = i % width;
-    const y = (i - x) / width;
-    thaw(tiles[i]);
-    tiles[i].fire = 0;
-    spawnSteam(floor, x, y);
-    events?.emit({ type: 'ice_changed', x, y, frozen: false });
+  if (melted !== null) {
+    for (let k = 0; k < melted.length; k++) {
+      const i = melted[k];
+      const x = i % width;
+      const y = (i - x) / width;
+      thaw(tiles[i]);
+      tiles[i].fire = 0;
+      spawnSteam(floor, x, y);
+      events?.emit({ type: 'ice_changed', x, y, frozen: false });
+    }
   }
 }
 

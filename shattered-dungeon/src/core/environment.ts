@@ -20,6 +20,8 @@ export interface EnvDamageCallback {
   addLog: (text: string, tone?: 'info' | 'combat' | 'danger' | 'positive' | 'loot' | 'boss' | 'system') => void;
 }
 
+let toxicScratch = new Float32Array(0);
+
 /**
  * Spreads fire across flammable tiles, diffuses toxic/paralytic gases,
  * and applies tile hazards to hero and enemies.
@@ -32,28 +34,36 @@ export function tickEnvironment(
   cb: EnvDamageCallback
 ): { x: number; y: number }[] {
   const { width, height, tiles } = floor;
+  const len = tiles.length;
   tickIce(floor, events);
-  const newFires: number[] = [];
-  const newSteam: number[] = [];
-  const nextToxic = new Float32Array(tiles.length);
+  let newFires: number[] | null = null;
+  let newSteam: number[] | null = null;
+  let nextToxic: Float32Array | null = null;
+  let hadAnyToxic = false;
+  let hasFire = false;
+  let hasLava = false;
+  let hasOil = false;
+  const stayFactor = floor.depth <= 5 ? 0.45 : 0.55;
 
   for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
     for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
+      const idx = rowOff + x;
       const cell = tiles[idx];
 
       // Steam / mist cloud decay
-      if ((cell.steam ?? 0) > 0) {
-        cell.steam = cell.steam! - 1;
+      if (cell.steam !== undefined && cell.steam > 0) {
+        cell.steam -= 1;
         if (cell.steam <= 0) delete cell.steam;
       }
 
-      if ((cell.ward ?? 0) > 0 && --cell.ward! <= 0) delete cell.ward;
+      if (cell.ward !== undefined && cell.ward > 0 && --cell.ward <= 0) delete cell.ward;
 
       // Oil slick decay
-      if ((cell.oil ?? 0) > 0) {
-        cell.oil = cell.oil! - 1;
+      if (cell.oil !== undefined && cell.oil > 0) {
+        cell.oil -= 1;
         if (cell.oil <= 0) delete cell.oil;
+        else hasOil = true;
       }
 
       // Fire simulation
@@ -61,45 +71,52 @@ export function tickEnvironment(
         if (cell.bonePile) cell.bonePile = undefined;
         if (cell.type === TileType.Water) {
           cell.fire = 0;
-          newSteam.push(idx);
+          (newSteam ??= []).push(idx);
         } else {
           // Spread to adjacent flammable tiles, or raise steam if fire borders water
-          for (const d of DIRS_4) {
-            const nx = x + d.dx;
-            const ny = y + d.dy;
-            if (!inBounds(floor, nx, ny)) continue;
+          for (let d = 0; d < 4; d++) {
+            const dir = DIRS_4[d];
+            const nx = x + dir.dx;
+            const ny = y + dir.dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
             const nIdx = ny * width + nx;
             const nCell = tiles[nIdx];
-            if (nCell.type === TileType.Water) {
-              newSteam.push(nIdx);
+            const nt = nCell.type;
+            if (nt === TileType.Water) {
+              (newSteam ??= []).push(nIdx);
               continue;
             }
-            const flammable =
-              nCell.type === TileType.HighGrass ||
-              nCell.type === TileType.Grass ||
-              nCell.type === TileType.DoorClosed ||
-              nCell.type === TileType.DoorOpen ||
-              nCell.type === TileType.Barricade ||
-              nCell.type === TileType.Crate;
-            if (flammable && nCell.fire === 0 && rng.chance(0.55)) {
-              newFires.push(nIdx);
+            if (
+              nCell.fire === 0 &&
+              (nt === TileType.HighGrass ||
+                nt === TileType.Grass ||
+                nt === TileType.DoorClosed ||
+                nt === TileType.DoorOpen ||
+                nt === TileType.Barricade ||
+                nt === TileType.Crate) &&
+              rng.chance(0.55)
+            ) {
+              (newFires ??= []).push(nIdx);
             }
           }
 
           cell.fire -= 1;
-          if (cell.fire <= 0) {
+          if (cell.fire > 0) {
+            hasFire = true;
+          } else {
+            const ct = cell.type;
             if (
-              cell.type === TileType.HighGrass ||
-              cell.type === TileType.Grass ||
-              cell.type === TileType.Barricade ||
-              cell.type === TileType.Crate
+              ct === TileType.HighGrass ||
+              ct === TileType.Grass ||
+              ct === TileType.Barricade ||
+              ct === TileType.Crate
             ) {
-              if (cell.type === TileType.Crate && floor.mimicDisguises?.length) {
+              if (ct === TileType.Crate && floor.mimicDisguises?.length) {
                 const mIdx = floor.mimicDisguises.findIndex((m) => m.x === x && m.y === y);
                 if (mIdx !== -1) floor.mimicDisguises.splice(mIdx, 1);
               }
               cell.type = TileType.Embers;
-            } else if (cell.type === TileType.DoorClosed || cell.type === TileType.DoorOpen) {
+            } else if (ct === TileType.DoorClosed || ct === TileType.DoorOpen) {
               cell.type = TileType.Embers;
             }
           }
@@ -108,50 +125,82 @@ export function tickEnvironment(
 
       // Lava meeting adjacent water raises steam
       if (cell.type === TileType.Lava) {
-        for (const d of DIRS_4) {
-          const nx = x + d.dx;
-          const ny = y + d.dy;
-          if (!inBounds(floor, nx, ny)) continue;
+        hasLava = true;
+        for (let d = 0; d < 4; d++) {
+          const dir = DIRS_4[d];
+          const nx = x + dir.dx;
+          const ny = y + dir.dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
           const nIdx = ny * width + nx;
           if (tiles[nIdx].type === TileType.Water) {
-            newSteam.push(nIdx);
+            (newSteam ??= []).push(nIdx);
           }
         }
       }
 
       // Toxic gas diffusion
-      if (cell.toxicGas > 0.25) {
-        // gas thins out faster in the first region, where it killed a third of new runs (#2589 item 2)
-        const stay = cell.toxicGas * (floor.depth <= 5 ? 0.45 : 0.55);
-        nextToxic[idx] += stay;
-        const spread = (cell.toxicGas * 0.35) / 4;
-        for (const d of DIRS_4) {
-          const nx = x + d.dx;
-          const ny = y + d.dy;
-          if (!inBounds(floor, nx, ny)) continue;
-          const nIdx = ny * width + nx;
-          if (!isSolid(tiles[nIdx].type) && tiles[nIdx].type !== TileType.DoorClosed) {
-            nextToxic[nIdx] += spread;
+      const tg = cell.toxicGas;
+      if (tg > 0) {
+        hadAnyToxic = true;
+        if (tg > 0.25) {
+          if (nextToxic === null) {
+            if (toxicScratch.length < len) toxicScratch = new Float32Array(len);
+            else toxicScratch.fill(0, 0, len);
+            nextToxic = toxicScratch;
+          }
+          // gas thins out faster in the first region, where it killed a third of new runs (#2589 item 2)
+          nextToxic[idx] += tg * stayFactor;
+          const spread = (tg * 0.35) * 0.25;
+          for (let d = 0; d < 4; d++) {
+            const dir = DIRS_4[d];
+            const nx = x + dir.dx;
+            const ny = y + dir.dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            const nIdx = ny * width + nx;
+            const nt = tiles[nIdx].type;
+            if (!isSolid(nt) && nt !== TileType.DoorClosed) {
+              nextToxic[nIdx] += spread;
+            }
           }
         }
       }
     }
   }
 
-  for (const idx of newFires) {
-    tiles[idx].fire = Math.max(tiles[idx].fire, 3);
+  if (newFires !== null) {
+    hasFire = true;
+    for (let i = 0; i < newFires.length; i++) {
+      const idx = newFires[i];
+      if (tiles[idx].fire < 3) tiles[idx].fire = 3;
+    }
   }
-  for (const idx of newSteam) {
-    const sx = idx % width;
-    const sy = (idx - sx) / width;
-    spawnSteam(floor, sx, sy, STEAM_TURNS);
+  if (newSteam !== null) {
+    for (let i = 0; i < newSteam.length; i++) {
+      const idx = newSteam[i];
+      const sx = idx % width;
+      const sy = (idx - sx) / width;
+      spawnSteam(floor, sx, sy, STEAM_TURNS);
+    }
   }
-  for (let i = 0; i < tiles.length; i++) {
-    tiles[i].toxicGas = nextToxic[i] > 0.35 ? Math.min(10, nextToxic[i]) : 0;
+  let hasGas = false;
+  if (nextToxic !== null) {
+    for (let i = 0; i < len; i++) {
+      const v = nextToxic[i];
+      if (v > 0.35) {
+        tiles[i].toxicGas = v > 10 ? 10 : v;
+        if (v > 0.5) hasGas = true;
+      } else {
+        tiles[i].toxicGas = 0;
+      }
+    }
+  } else if (hadAnyToxic) {
+    for (let i = 0; i < len; i++) {
+      if (tiles[i].toxicGas !== 0) tiles[i].toxicGas = 0;
+    }
   }
 
   // Element reactions: a flame touching a toxic cloud burns it off in one flash (elements.ts)
-  const flashed = combustGas(floor, events);
+  const flashed = hasFire && hasGas ? combustGas(floor, events) : [];
   if (flashed.length) {
     const burst = flashDamage(floor.depth);
     const onFlash = (x: number, y: number) => flashed.some((p) => p.x === x && p.y === y);
@@ -164,7 +213,7 @@ export function tickEnvironment(
   }
 
   // Element reactions: fire or lava touching an oil slick ignites the whole slick into a blaze
-  const oilIgnited = igniteOil(floor, events);
+  const oilIgnited = hasOil && (hasFire || hasLava || flashed.length > 0) ? igniteOil(floor, events) : [];
   if (oilIgnited.length) {
     const burst = Math.max(2, Math.round(2 + floor.depth * 0.25));
     const onOilFire = (x: number, y: number) => oilIgnited.some((p) => p.x === x && p.y === y);

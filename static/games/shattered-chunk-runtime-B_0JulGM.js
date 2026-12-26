@@ -1,8 +1,8 @@
 var O = Object.defineProperty;
 var I = (u, e, t) => e in u ? O(u, e, { enumerable: !0, configurable: !0, writable: !0, value: t }) : u[e] = t;
 var f = (u, e, t) => I(u, typeof e != "symbol" ? e + "" : e, t);
-import { g as F, p as b, a as V, s as B, b as G } from "./shattered-chunk-combatFoley-D7SxKGl1.js";
-import { db as w } from "./shattered-chunk-gameNightEntry-DMGoBFdu.js";
+import { g as F, p as x, a as V, s as B, b as G } from "./shattered-chunk-combatFoley-D7SxKGl1.js";
+import { dy as w } from "./shattered-chunk-gameNightEntry-Bn9YP1vx.js";
 const _ = {
   /** Wet and slow. */
   mire_sovereign: { wave: "sine", root: 92, climb: 370, noise: { type: "lowpass", freq: 420, to: 1100, gain: 0.16 } },
@@ -269,7 +269,7 @@ function X(u) {
   const e = u.toLowerCase();
   return e.includes("fire") || e.includes("blaz") || e.includes("ember") || e.includes("cinder") ? "fire" : e.includes("frost") || e.includes("ice") || e.includes("chill") ? "ice" : e.includes("light") || e.includes("shock") || e.includes("spark") || e.includes("storm") ? "lightning" : e.includes("poison") || e.includes("venom") || e.includes("corros") || e.includes("regrowth") ? "poison" : e.includes("corrupt") || e.includes("dark") || e.includes("shadow") || e.includes("disinteg") ? "dark" : e.includes("holy") || e.includes("ward") || e.includes("radiant") || e.includes("sun") ? "holy" : e.includes("blast") || e.includes("earth") ? "earth" : e.includes("tides") ? "ice" : e.includes("briars") ? "poison" : e.includes("dawn") ? "holy" : e.includes("hush") ? "dark" : "arcane";
 }
-function x(u, e, t = {}) {
+function b(u, e, t = {}) {
   const s = u.getContext(), n = u.getBuffers(), a = s.currentTime + Math.max(0, t.delay ?? 0), i = Math.max(0.5, Math.min(2, t.intensity ?? 1)), r = 1 + (Math.random() * 2 - 1) * 0.05, o = u.route({
     bus: "magic",
     pan: t.pan,
@@ -279,7 +279,7 @@ function x(u, e, t = {}) {
   });
   switch (e) {
     case "fire": {
-      b(u, s, n.pinkNoise, {
+      x(u, s, n.pinkNoise, {
         bus: "magic",
         type: "lowpass",
         freq: 420 * r,
@@ -290,7 +290,7 @@ function x(u, e, t = {}) {
         attack: 0.025,
         at: a,
         out: o
-      }), b(u, s, n.brownNoise, {
+      }), x(u, s, n.brownNoise, {
         bus: "magic",
         type: "lowpass",
         freq: 620 * r,
@@ -301,7 +301,7 @@ function x(u, e, t = {}) {
         attack: 0.04,
         at: a + 0.04,
         out: o
-      }), b(u, s, n.crackle, {
+      }), x(u, s, n.crackle, {
         bus: "magic",
         type: "bandpass",
         freq: 3200 * r,
@@ -315,7 +315,7 @@ function x(u, e, t = {}) {
       break;
     }
     case "ice": {
-      b(u, s, n.whiteNoise, {
+      x(u, s, n.whiteNoise, {
         bus: "magic",
         type: "highpass",
         freq: 3800 * r,
@@ -339,7 +339,7 @@ function x(u, e, t = {}) {
           at: a + l,
           out: o
         });
-      b(u, s, n.crackle, {
+      x(u, s, n.crackle, {
         bus: "magic",
         type: "highpass",
         freq: 4200 * r,
@@ -363,7 +363,7 @@ function x(u, e, t = {}) {
         attack: 4e-3,
         at: a,
         out: o
-      }), b(u, s, n.whiteNoise, {
+      }), x(u, s, n.whiteNoise, {
         bus: "magic",
         type: "highpass",
         freq: 1900 * r,
@@ -384,7 +384,7 @@ function x(u, e, t = {}) {
         attack: 2e-3,
         at: a + 0.035,
         out: o
-      }), b(u, s, n.crackle, {
+      }), x(u, s, n.crackle, {
         bus: "magic",
         type: "bandpass",
         freq: 3600 * r,
@@ -398,7 +398,7 @@ function x(u, e, t = {}) {
       break;
     }
     case "poison": {
-      b(u, s, n.pinkNoise, {
+      x(u, s, n.pinkNoise, {
         bus: "magic",
         type: "bandpass",
         freq: 1450 * r,
@@ -445,7 +445,7 @@ function x(u, e, t = {}) {
         attack: 0.05,
         at: a,
         out: o
-      }), b(u, s, n.pinkNoise, {
+      }), x(u, s, n.pinkNoise, {
         bus: "magic",
         type: "bandpass",
         freq: 920 * r,
@@ -471,7 +471,7 @@ function x(u, e, t = {}) {
           at: a,
           out: o
         });
-      b(u, s, n.whiteNoise, {
+      x(u, s, n.whiteNoise, {
         bus: "magic",
         type: "highpass",
         freq: 4600 * r,
@@ -485,7 +485,7 @@ function x(u, e, t = {}) {
       break;
     }
     case "earth": {
-      b(u, s, n.brownNoise, {
+      x(u, s, n.brownNoise, {
         bus: "magic",
         type: "lowpass",
         freq: 550 * r,
@@ -510,7 +510,7 @@ function x(u, e, t = {}) {
       break;
     }
     default: {
-      b(u, s, n.pinkNoise, {
+      x(u, s, n.pinkNoise, {
         bus: "magic",
         type: "bandpass",
         freq: 1400 * r,
@@ -1047,7 +1047,7 @@ class se {
     !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || B(this.mixer, e);
   }
   playMagic(e, t) {
-    !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || x(this.mixer, e, t);
+    !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || b(this.mixer, e, t);
   }
   cancelPendingCues(e) {
     this.mixer?.cancelCues(e);
@@ -1324,7 +1324,7 @@ class se {
   playWandZap(e, t = 0) {
     if (!this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0) return;
     const n = X(e);
-    x(this.mixer, n, { pan: t, isPlayer: !0, intensity: 1.05 });
+    b(this.mixer, n, { pan: t, isPlayer: !0, intensity: 1.05 });
   }
   playRegionEnter() {
     const e = this.ensureContext();
@@ -1455,7 +1455,7 @@ class se {
     e === "arrow" ? this.noiseBurst(s, { type: "highpass", freq: 3e3, sweepTo: 1200, gain: 0.12 * n, dur: 0.18, pan: t }) : e === "fire" ? this.noiseBurst(s, { type: "lowpass", freq: 1200, sweepTo: 400, gain: 0.2 * n, dur: 0.3, pan: t }) : this.noiseBurst(s, { type: "bandpass", freq: 1400, sweepTo: 600, q: 1.2, gain: 0.14 * n, dur: 0.2, pan: t });
   }
   playLightning(e = 0) {
-    !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || x(this.mixer, "lightning", { pan: e, intensity: 1.15 });
+    !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || b(this.mixer, "lightning", { pan: e, intensity: 1.15 });
   }
   playSearch(e) {
     this.notes(e > 0 ? [440, 660, 880] : [440], { type: "sine", dur: e > 0 ? 0.3 : 0.18, step: 0.07, gain: 0.05 });
@@ -1469,7 +1469,7 @@ class se {
     this.notes([s, s * 1.5], { type: "triangle", dur: 0.16, step: 0.05, gain: 0.028 });
   }
   playStatus(e, t = 0) {
-    !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || (e === "poison" || e === "corrosion" ? x(this.mixer, "poison", { pan: t, intensity: 0.7 }) : e === "burning" ? x(this.mixer, "fire", { pan: t, intensity: 0.65 }) : e === "slow" || e === "crippled" || e === "rooted" ? x(this.mixer, "ice", { pan: t, intensity: 0.6 }) : e === "paralysis" ? x(this.mixer, "lightning", { pan: t, intensity: 0.6 }) : e === "weakness" || e === "vulnerable" || e === "terror" ? x(this.mixer, "dark", { pan: t, intensity: 0.6 }) : e === "haste" || e === "barkskin" || e === "shielding" || e === "invisibility" ? x(this.mixer, "holy", { pan: t, intensity: 0.55 }) : x(this.mixer, "arcane", { pan: t, intensity: 0.5 }));
+    !this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0 || (e === "poison" || e === "corrosion" ? b(this.mixer, "poison", { pan: t, intensity: 0.7 }) : e === "burning" ? b(this.mixer, "fire", { pan: t, intensity: 0.65 }) : e === "slow" || e === "crippled" || e === "rooted" ? b(this.mixer, "ice", { pan: t, intensity: 0.6 }) : e === "paralysis" ? b(this.mixer, "lightning", { pan: t, intensity: 0.6 }) : e === "weakness" || e === "vulnerable" || e === "terror" ? b(this.mixer, "dark", { pan: t, intensity: 0.6 }) : e === "haste" || e === "barkskin" || e === "shielding" || e === "invisibility" ? b(this.mixer, "holy", { pan: t, intensity: 0.55 }) : b(this.mixer, "arcane", { pan: t, intensity: 0.5 }));
   }
   /** Coins picked up: a small pile clinks twice, a hoard spills. */
   playCoins(e = 30, t = !1) {
