@@ -31327,7 +31327,7 @@ function o8(e, t) {
   return n.join(`
 `);
 }
-const Ph = "1.4.0+77b046c0";
+const Ph = "1.4.0+aee3353b";
 function i8(e) {
   let t = 2166136261;
   for (let n = 0; n < e.length; n++)
@@ -34426,7 +34426,7 @@ function vP({ state: e, myId: t, send: n }) {
 }
 let no = null, _P = null;
 function SP() {
-  return no ? Promise.resolve(no) : _P ?? (_P = import("./shattered-chunk-itemThumbnails-qn7SmoT5.js").then((e) => (no = e.getItemThumbnailUrl, no)).catch(() => null));
+  return no ? Promise.resolve(no) : _P ?? (_P = import("./shattered-chunk-itemThumbnails-76BTH3HP.js").then((e) => (no = e.getItemThumbnailUrl, no)).catch(() => null));
 }
 const pr = ({ item: e, displayColor: t, size: n = 32, prefer3D: s = !0 }) => {
   const a = e.templateId, o = t || e.color || "#cbd5e1", [i, r] = D.useState(() => !!no);
@@ -37942,7 +37942,7 @@ const wq = {
       i && /* @__PURE__ */ f.jsx("kbd", { className: "spd-keycap", children: i })
     ]
   }
-), xq = ao.lazy(() => import("./shattered-chunk-PromptHost-SCryfCyn.js").then((e) => ({ default: e.PromptHost })));
+), xq = ao.lazy(() => import("./shattered-chunk-PromptHost-Bnh3zz1F.js").then((e) => ({ default: e.PromptHost })));
 function vq(e) {
   const t = e.match;
   return t?.flame ? [{ kind: "hearth", x: t.flame.hx, y: t.flame.hy }] : !t || t.mode !== "relic_rush" && t.mode !== "hollow_hunt" ? [] : [
@@ -38003,7 +38003,7 @@ const Zc = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const b = window.setTimeout(() => z(null), 5200);
     return () => window.clearTimeout(b);
   }, [q]);
-  const [P, R] = D.useState(0), [W, J] = D.useState("none"), [je, ue] = D.useState(null), [ie, Ne] = D.useState(null), Ge = D.useRef(!1), [Xe, st] = D.useState(null), [At, Rt] = D.useState([]), [ot, Ft] = D.useState(!1), [_e, Ht] = D.useState(() => Og()), [Tn, pe] = D.useState(() => ua()), [Ee, Ue] = D.useState([]), it = _e.animMode !== "normal", lt = D.useCallback(() => R((b) => b + 1), []), ke = D.useRef(null), ci = D.useRef(null), [, di] = D.useState(0), wt = D.useCallback(() => ke.current ? Promise.resolve(ke.current) : ci.current ?? (ci.current = import("./shattered-chunk-coopClient-m1fr8ZR4.js").then(({ CoopClient: b }) => (ke.current || (ke.current = new b(c?.playerId), di(($) => $ + 1)), ke.current))), [c?.playerId]), Ns = D.useRef(!1), [hi, ds] = D.useState(() => fP()), [ts, Nt] = D.useState(!1), [qa, Ga] = D.useState(() => !c && !i && pP(hi)), go = D.useRef(qa);
+  const [P, R] = D.useState(0), [W, J] = D.useState("none"), [je, ue] = D.useState(null), [ie, Ne] = D.useState(null), Ge = D.useRef(!1), [Xe, st] = D.useState(null), [At, Rt] = D.useState([]), [ot, Ft] = D.useState(!1), [_e, Ht] = D.useState(() => Og()), [Tn, pe] = D.useState(() => ua()), [Ee, Ue] = D.useState([]), it = _e.animMode !== "normal", lt = D.useCallback(() => R((b) => b + 1), []), ke = D.useRef(null), ci = D.useRef(null), [, di] = D.useState(0), wt = D.useCallback(() => ke.current ? Promise.resolve(ke.current) : ci.current ?? (ci.current = import("./shattered-chunk-coopClient-BtZWaaOK.js").then(({ CoopClient: b }) => (ke.current || (ke.current = new b(c?.playerId), di(($) => $ + 1)), ke.current))), [c?.playerId]), Ns = D.useRef(!1), [hi, ds] = D.useState(() => fP()), [ts, Nt] = D.useState(!1), [qa, Ga] = D.useState(() => !c && !i && pP(hi)), go = D.useRef(qa);
   go.current = qa;
   const Sr = D.useRef(!1), sa = D.useRef(!1), [yo, wo] = D.useState(null), [ce, ko] = D.useState(null), ze = D.useRef(null), zt = D.useRef(null), Xt = D.useRef(null), [$n, zh] = D.useState([]), nn = D.useRef([]);
   nn.current = $n;
@@ -38542,7 +38542,7 @@ const Zc = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const L = new Zn($);
     Pc(L), I.current = L, A.current = !1;
     let B = null;
-    import("./shattered-chunk-runtime-BbjiQveJ.js").then((qe) => {
+    import("./shattered-chunk-runtime-BsRKICiK.js").then((qe) => {
       if (C.current = qe, !U) return;
       const $e = new qe.DungeonAudio();
       $e.startAmbience(), $e.startMusic(), B = $e, x.current = $e, T((et) => et + 1);
@@ -38750,7 +38750,7 @@ const Zc = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           It(M.current, qe, $e);
           return;
         }
-        import("./shattered-chunk-scene-Dbbm7J-l.js").then(({ DungeonRenderer: et }) => {
+        import("./shattered-chunk-scene-BycdE_Fb.js").then(({ DungeonRenderer: et }) => {
           if (M.current = et, !(!U || !g.current || w.current))
             try {
               It(et, I.current ?? qe, $e);
@@ -39665,7 +39665,7 @@ const Zc = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     }
   }, VS = (b, $) => {
     const L = w.current, B = I.current;
-    !L || !B || Rn.current || ze.current || B.state.status !== "playing" || import("./shattered-chunk-balanceBot-VBE1Axw7.js").then(({ botGameSteps: G }) => {
+    !L || !B || Rn.current || ze.current || B.state.status !== "playing" || import("./shattered-chunk-balanceBot-pYHnDZ1B.js").then(({ botGameSteps: G }) => {
       if (Rn.current || ze.current || I.current !== B || B.state.status !== "playing") return;
       Ke(), vs();
       const U = {
