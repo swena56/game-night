@@ -44,7 +44,7 @@ describe('Procedural Sewer Dungeon Generation', () => {
         }
       }
     }
-  }, 45000);
+  }, 120000); // 45 was too short for a busy machine: 51 s measured beside other work
 
   it('generates puzzle rooms (barricade, chasm, library, statue) with guaranteed reachable solutions', () => {
     let sawBarricade = false;

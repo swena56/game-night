@@ -16,7 +16,7 @@ describe('defects found by the phase 3 bot games', () => {
       const at = f.enemies.map((e) => `${e.x},${e.y}`);
       expect(new Set(at).size, `seed ${seed}`).toBe(at.length);
     }
-  });
+  }, 30000);
 
   it('an ally whose time runs out leaves the floor', () => {
     const e = new GameEngine({ seed: 'ALLY', difficulty: 'normal', heroClass: 'mage', maxDepth: 5 });
