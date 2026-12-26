@@ -163,12 +163,16 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
         </span>
       </div>
 
-      <div className="tw-strip">
+      <div className="tw-strip tw-alert-strip">
         {forecast && (forecast.lethal || forecast.gas > 0) && (
           <span className={`tw-tag ${forecast.lethal ? 'tw-tag-crit spd-dot-forecast lethal' : 'tw-tag-warn spd-dot-forecast'}`} data-lethal={forecast.lethal ? '1' : '0'} role="status">
             {forecast.lethal && <UiIcon name="skull" size={12} />} {forecast.lethal ? 'Lethal: ' : ''}−{forecast.total}{forecast.gas ? ` and ${forecast.gas} a turn from gas` : ''}
           </span>
         )}
+        {light && <span className={`tw-tag tw-tag-${light.tone}`} data-testid="light-read" role="status"><UiIcon name="torch" size={13} className={stance === 'doused' ? 'tw-unlit' : ''} /> {light.text}</span>}
+        {nerve && <span className={`tw-tag tw-tag-${nerve.tone}`} data-testid="mind-read"><UiIcon name="mind" size={13} /> {nerve.text}</span>}
+      </div>
+      <div className="tw-strip">
         {/* the shield is already printed beside the health */}
         {hero.statuses.filter((st) => st.kind !== 'shielding').map((st) => {
           const meta = STATUS_META[st.kind];
@@ -200,8 +204,6 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
             <UiIcon name="eye" size={13} /> Seen from {seen.range}
           </button>
         )}
-        {light && <span className={`tw-tag tw-tag-${light.tone}`} data-testid="light-read" role="status"><UiIcon name="torch" size={13} className={stance === 'doused' ? 'tw-unlit' : ''} /> {light.text}</span>}
-        {nerve && <span className={`tw-tag tw-tag-${nerve.tone}`} data-testid="mind-read"><UiIcon name="mind" size={13} /> {nerve.text}</span>}
         {belly !== 'fed' && (
           <button type="button" className={`tw-tag ${belly === 'starving' ? 'tw-tag-crit' : belly === 'hungry' ? 'tw-tag-warn' : ''}`} title={BELLY[belly]} aria-label={BELLY[belly]} onClick={() => onExplain(BELLY[belly], belly === 'peckish' ? 'warn' : 'danger')}>
             <UiIcon name="food" size={13} /> {HUNGER_LABEL[belly]}

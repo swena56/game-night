@@ -58,7 +58,7 @@ describe('merchant ware description readability', () => {
 });
 
 describe('mobile backpack usability and contrast', () => {
-  it('opens with the selected item sheet open and marks unidentified gear cards for contrast', () => {
+  it('opens on the backpack list and keeps item actions available in the inspector', () => {
     const e = new GameEngine({ seed: 'PACK-MOB', heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
     const unidSword = createItemFromTemplate('longsword', 'u-sword', { identified: false });
     const ration = createItemFromTemplate('ration', 'r-1', { identified: true });
@@ -66,7 +66,8 @@ describe('mobile backpack usability and contrast', () => {
     const html = renderToStaticMarkup(
       React.createElement(InventoryModal, { engine: e, onClose() {}, onStartThrow() {}, onStartZap() {}, onRefresh() {} }),
     );
-    expect(html).toContain('spd-inv-right spd-sheet-open');
+    expect(html).toContain('spd-inv-right spd-sheet-closed');
+    expect(html).toContain('Back to backpack');
     expect(html).toContain('spd-card-unid');
     expect(html).toContain('Render into oil');
     expect(html).toContain('Eat');

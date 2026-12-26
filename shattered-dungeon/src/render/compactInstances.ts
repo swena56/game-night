@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+/** place() key of an instance that is not shown. */
+export const SLOT_HIDDEN = -1;
+
 /**
  * Whole-floor instanced meshes (walls, capstones, pillars, floor slabs, water, lava) hold one instance per tile of
  * that kind on the floor. Tiles the viewer has not explored are hidden by a degenerate matrix (scaled to nothing, or
@@ -27,10 +30,14 @@ export class CompactInstancedMesh extends THREE.InstancedMesh {
   private lastVp = new Float64Array(16);
   private swapped = false;
   private hiddenForDraw = false;
+  /** What each slot was last placed as; NaN = never placed. See place(). */
+  private readonly placed: Float32Array;
+  private moved = false;
 
   constructor(geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], count: number) {
     super(geometry, material, count);
     this.capacity = count;
+    this.placed = new Float32Array(count).fill(NaN);
     this.logicalMatrix = this.instanceMatrix;
     this.packedMatrix = new THREE.InstancedBufferAttribute(new Float32Array(count * 16), 16);
     this.packedMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -39,6 +46,32 @@ export class CompactInstancedMesh extends THREE.InstancedMesh {
     this.radius = bs ? bs.center.length() + bs.radius : 1;
     // the whole-floor bounding sphere always meets the view; per-instance culling happens in pack()
     this.frustumCulled = false;
+  }
+
+  /**
+   * Ask before composing slot `i`'s matrix. `key` stands for the placement (SLOT_HIDDEN, or any other number that fully
+   * decides the matrix, such as a wall's height scale). False means the slot already holds it, so there is nothing to
+   * write: a step reveals a few tiles, and rewriting every tile of the floor cost more than the rest of the turn.
+   * A mesh that uses this must place every slot through it; finish with placedAll().
+   */
+  place(i: number, key: number): boolean {
+    const k = Math.fround(key);
+    if (this.placed[i] === k) return false;
+    this.placed[i] = k;
+    this.moved = true;
+    return true;
+  }
+
+  /** place() let something through since the last placedAll(). */
+  get placementsPending(): boolean {
+    return this.moved;
+  }
+
+  /** Mark the matrices changed, if place() let any through since the last call. */
+  placedAll(): void {
+    if (!this.moved) return;
+    this.moved = false;
+    this.instanceMatrix.needsUpdate = true;
   }
 
   /**

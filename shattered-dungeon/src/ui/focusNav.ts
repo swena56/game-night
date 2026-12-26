@@ -34,7 +34,7 @@ export function focusables(el: HTMLElement): HTMLElement[] {
   return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => {
     if (n.closest('details:not([open])') && n.tagName !== 'SUMMARY') return false;
     const r = n.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
+    return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === 'visible';
   });
 }
 

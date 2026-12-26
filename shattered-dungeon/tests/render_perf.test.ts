@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { beginCompactDraw, CompactInstancedMesh, endCompactDraw } from '../src/render/compactInstances';
+import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, SLOT_HIDDEN } from '../src/render/compactInstances';
 import { ProgramKeeper } from '../src/render/programKeeper';
 
 const hidden = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
@@ -27,6 +27,23 @@ describe('CompactInstancedMesh draws only shown, on-screen instances', () => {
     for (let i = 0; i < 5; i++) mesh.setColorAt(i, new THREE.Color(i / 10, 0, 0));
     return { group, mesh };
   };
+
+  it('place() asks for a matrix only when the placement changed, and uploads only then', () => {
+    const mesh = new CompactInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 2);
+    const version = () => mesh.instanceMatrix.version;
+    expect(mesh.place(0, SLOT_HIDDEN)).toBe(true); // never placed: hidden must be written too
+    expect(mesh.place(1, 0.22)).toBe(true);
+    const v0 = version();
+    mesh.placedAll();
+    expect(version()).toBe(v0 + 1);
+    expect(mesh.place(0, SLOT_HIDDEN)).toBe(false);
+    expect(mesh.place(1, 0.22)).toBe(false); // survives the 32-bit rounding of the stored key
+    mesh.placedAll();
+    expect(version()).toBe(v0 + 1);
+    expect(mesh.place(1, 1)).toBe(true);
+    mesh.placedAll();
+    expect(version()).toBe(v0 + 2);
+  });
 
   it('packs the visible instances in order, with their colours, and restores the logical view afterwards', () => {
     const { group, mesh } = build();

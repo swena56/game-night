@@ -318,7 +318,7 @@ describe('App.tsx architecture wiring (TW-107)', () => {
     expect(app).toMatch(/import\('\.\.\/audio\/runtime'\)/);
     expect(app).toMatch(/import\('\.\.\/net\/coopClient'\)/);
     expect(app).toMatch(/import \{ InspectCard \} from '\.\/hud\/InspectCard'/);
-    expect(app).toMatch(/import \{ CoopBanners \} from '\.\/hud\/CoopBanners'/);
+    expect(app).toMatch(/import\('\.\/hud\/CoopBanners'\)/);
     expect(app).toMatch(/const blockingModal = hasBlockingModal\(/);
     expect(app).toMatch(/rendererRef\.current\?\.setModalPaused\(blockingModal\)/);
     expect(app).toMatch(/data-blocking-modal=\{blockingModal \? 'true' : 'false'\}/);

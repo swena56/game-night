@@ -6,6 +6,12 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 Seven rounds of work that had only ever been played apart, brought together, and one idea put back in the middle of it: the light.
 
+### Smoother
+- The first stairs of a session no longer freeze the game for seconds. A floor change threw away the light kept for spells, and one
+  light fewer made the graphics card rebuild nearly every shader. Spells also light up the room again after the first floor.
+- Less work per frame and per step: rings and markers are drawn once instead of twice, and scenery is only sent to the graphics
+  card when it changes.
+
 ### The light is a choice
 - **The Sleepers.** On just under half of all floors, from the second down, there is an unlit room where some of the floor's own foes
   lie asleep round some of its own loot. A bright torch in the doorway wakes them. Put it out, or creep, keep two tiles off, and you

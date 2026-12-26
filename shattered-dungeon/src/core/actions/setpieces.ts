@@ -48,21 +48,85 @@ const SHORTCUT_MIN_SAVING = 22;
 
 const at = (f: DungeonFloor, x: number, y: number) => y * f.width + x;
 
+let spQueue = new Int32Array(4096);
+let spDist = new Int32Array(4096);
+let spStamp = new Uint32Array(4096);
+let spGen = 1;
+
 /** Steps from one tile to every other over walkable ground (secret and locked ways don't count), -1 where none. */
 function walkFrom(f: DungeonFloor, x: number, y: number): Int32Array {
-  const dist = new Int32Array(f.tiles.length).fill(-1);
-  const queue = [at(f, x, y)];
-  dist[queue[0]] = 0;
-  for (const i of queue) {
-    for (const d of DIRS_4) {
-      const n = i + d.dy * f.width + d.dx;
-      const t = f.tiles[n];
-      if (!t || dist[n] >= 0 || !isPassable(t.type) || t.type === TileType.Lava) continue;
-      dist[n] = dist[i] + 1;
-      queue.push(n);
+  const w = f.width;
+  const tiles = f.tiles;
+  const len = tiles.length;
+  const dist = new Int32Array(len).fill(-1);
+  if (spQueue.length < len) {
+    spQueue = new Int32Array(len);
+    spDist = new Int32Array(len);
+    spStamp = new Uint32Array(len);
+    spGen = 1;
+  }
+  const q = spQueue;
+  const start = y * w + x;
+  dist[start] = 0;
+  q[0] = start;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const i = q[head++];
+    const nextD = dist[i] + 1;
+    for (let k = 0; k < 4; k++) {
+      const n = k === 0 ? i - w : k === 1 ? i + 1 : k === 2 ? i + w : i - 1;
+      if (n < 0 || n >= len || dist[n] >= 0) continue;
+      const t = tiles[n].type;
+      if (!isPassable(t) || t === TileType.Lava) continue;
+      dist[n] = nextD;
+      q[tail++] = n;
     }
   }
   return dist;
+}
+
+/** Steps from `fromIdx` to `toIdx` over walkable ground (secret and locked ways don't count), -1 if unreachable. */
+function walkDistBetween(f: DungeonFloor, fromIdx: number, toIdx: number): number {
+  if (fromIdx === toIdx) return 0;
+  const w = f.width;
+  const tiles = f.tiles;
+  const len = tiles.length;
+  if (spQueue.length < len) {
+    spQueue = new Int32Array(len);
+    spDist = new Int32Array(len);
+    spStamp = new Uint32Array(len);
+    spGen = 1;
+  }
+  if (spGen >= 0xfffffff0) {
+    spStamp.fill(0);
+    spGen = 1;
+  }
+  const gen = spGen++;
+  const q = spQueue;
+  const dist = spDist;
+  const stamp = spStamp;
+  stamp[fromIdx] = gen;
+  dist[fromIdx] = 0;
+  q[0] = fromIdx;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const i = q[head++];
+    const nextD = dist[i] + 1;
+    // 4-way neighbors matching walkFrom
+    for (let k = 0; k < 4; k++) {
+      const n = k === 0 ? i - w : k === 1 ? i + 1 : k === 2 ? i + w : i - 1;
+      if (n < 0 || n >= len || stamp[n] === gen) continue;
+      const t = tiles[n].type;
+      if (!isPassable(t) || t === TileType.Lava) continue;
+      if (n === toIdx) return nextD;
+      stamp[n] = gen;
+      dist[n] = nextD;
+      q[tail++] = n;
+    }
+  }
+  return -1;
 }
 
 export function placeSetPieces(floor: DungeonFloor, floorSeed: number, allocId: () => string, taken: Set<number>): void {
@@ -109,7 +173,7 @@ function placeShortcut(floor: DungeonFloor, rng: SeededRNG, taken: Set<number>):
   }
   let best: (Shortcut & { cut: { x: number; y: number }[] }) | null = null;
   for (const s of rng.shuffle(spots).slice(0, 40)) {
-    const walk = walkFrom(floor, s.from % floor.width, Math.floor(s.from / floor.width))[s.to];
+    const walk = walkDistBetween(floor, s.from, s.to);
     const saves = walk - s.cut.length - 1;
     const bars = s.cut[Math.floor(s.cut.length / 2)];
     if (walk > 0 && saves >= SHORTCUT_MIN_SAVING && (!best || saves > best.saves)) best = { ...bars, saves, cut: s.cut };

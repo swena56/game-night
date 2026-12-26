@@ -252,7 +252,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [view, setViewRaw] = useState<InvView>(invMemory.view);
   const [search, setSearchRaw] = useState(invMemory.search);
   const [equipOpen, setEquipOpenRaw] = useState(invMemory.equipOpen);
-  const [sheetOpen, setSheetOpen] = useState(Boolean(initialSelectedId));
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showFilters, setShowFilters] = useState(invMemory.quick !== 'none' || invMemory.rarity !== 'any');
   const [showMobileTools, setShowMobileTools] = useState(false);
@@ -275,10 +275,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   // keep the scroll position across reopening and selling
   const gridRef = React.useRef<HTMLDivElement>(null);
-  const layoutRef = React.useRef<HTMLDivElement>(null);
+  const packListRef = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     if (gridRef.current) gridRef.current.scrollTop = invMemory.scrollTop;
-    if (layoutRef.current) layoutRef.current.scrollTop = invMemory.scrollTop;
+    if (packListRef.current) packListRef.current.scrollTop = invMemory.scrollTop;
   }, []);
   // what came in since the bag was last open wears a mark until it closes again
   const [seenSeq] = useState(() => {
@@ -397,9 +397,37 @@ export const InventoryModal: React.FC<ModalProps> = ({
   // no junk: offer to leave the least useful thing on the floor in its place (dropped, not destroyed)
   const spare = !worstJunk && swapTargetPeek(engine) ? leastUseful(hero, engine.evalCtx) : null;
 
+  const detailsBackRef = React.useRef<HTMLButtonElement>(null);
+  const detailsTriggerRef = React.useRef<HTMLElement | null>(null);
+  const packCloseRef = React.useRef<HTMLButtonElement>(null);
+  const wasDetailPage = React.useRef(false);
+  const detailPageOpen = Boolean(sheetOpen && selected && !upgradeMode);
+  const openDetails = () => {
+    detailsTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSheetOpen(true);
+  };
   const pick = (id: string) => {
     setSelectedId(id);
-    setSheetOpen(true);
+    openDetails();
+  };
+  React.useLayoutEffect(() => {
+    if (detailPageOpen) {
+      const back = detailsBackRef.current;
+      if (back?.getClientRects().length) {
+        wasDetailPage.current = true;
+        back.focus({ preventScroll: true });
+      }
+    } else if (detailsTriggerRef.current) {
+      const trigger = detailsTriggerRef.current;
+      detailsTriggerRef.current = null;
+      if (wasDetailPage.current) {
+        wasDetailPage.current = false;
+        (trigger.getClientRects().length ? trigger : packCloseRef.current)?.focus({ preventScroll: true });
+      }
+    }
+  }, [detailPageOpen]);
+  const backToPack = () => {
+    setSheetOpen(false);
   };
 
   const isEligibleForScroll = (item: Item): boolean => {
@@ -623,7 +651,13 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
-      <div className="spd-modal spd-inv-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="spd-modal spd-inv-modal" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+        if (e.key === 'Escape' && detailPageOpen && detailsBackRef.current?.getClientRects().length) {
+          e.stopPropagation();
+          e.preventDefault();
+          backToPack();
+        }
+      }}>
         <div className="spd-modal-head spd-inv-head">
           <div className="spd-inv-head-main">
             <h3><UiIcon name="bag" size={18} /> Backpack</h3>
@@ -646,7 +680,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
             <span className="spd-pill-badge spd-inv-str" title="Strength"><UiIcon name="strength" size={14} /> {hero.strength}</span>
             <span className="spd-pill-badge spd-pill-gold"><UiIcon name="gold" size={14} /> {hero.gold}g</span>
           </div>
-          <button className="spd-btn" onClick={onClose} aria-label="Close backpack"><UiIcon name="close" size={14} /> <span className="spd-hide-narrow">Close</span></button>
+          <button className="spd-btn" ref={packCloseRef} onClick={onClose} aria-label="Close backpack"><UiIcon name="close" size={14} /> <span className="spd-hide-narrow">Close</span></button>
         </div>
 
         {upgradeMode && (
@@ -709,9 +743,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
           </div>
         )}
 
-        <div className="spd-inv-layout" ref={layoutRef} onScroll={onListScroll}>
-          {/* LEFT: equipped (collapsible), filters, backpack */}
-          <div className="spd-inv-left">
+        <div className="spd-inv-layout">
+          {/* Keep the grid mounted while inspecting an item so its scroll position survives. */}
+          <div className="spd-inv-left" ref={packListRef} onScroll={onListScroll}>
             <div className="spd-equip-row" role="group" aria-label="Equipped">
               {(['weapon', 'armor', 'ring'] as const).map((slot) => {
                 const it = hero.equipment[slot];
@@ -931,10 +965,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
             </div>
           </div>
 
-          {/* Compact mobile quick-action bar when the full details sheet is collapsed */}
-          {!upgradeMode && selected && !sheetOpen && (
+          {/* Keep this row mounted so the backpack viewport stays the same height. */}
+          {!upgradeMode && selected && (
             <div className="spd-mobile-sel-bar" role="region" aria-label={`Selected item: ${engine.getDisplayName(selected)}`}>
-              <button type="button" className="spd-mobile-sel-info" onClick={() => setSheetOpen(true)} aria-label={`Show details for ${engine.getDisplayName(selected)}`}>
+              <button type="button" className="spd-mobile-sel-info" onClick={openDetails} aria-label={`Show details for ${engine.getDisplayName(selected)}`}>
                 <span className="spd-row-icon"><ItemIcon item={selected} displayColor={engine.getItemDisplayColor(selected)} size={24} /></span>
                 <span className="spd-mobile-sel-text">
                   <strong className="spd-rar-name" style={rarityStyle(selected)}>{engine.getDisplayName(selected)}</strong>
@@ -954,11 +988,11 @@ export const InventoryModal: React.FC<ModalProps> = ({
             </div>
           )}
 
-          {/* RIGHT: details (side panel on wide screens, dismissible bottom sheet on phones) */}
-          <div className={`spd-inv-right ${sheetOpen ? 'spd-sheet-open' : 'spd-sheet-closed'}`}>
+          {/* Wide screens show the inspector beside the pack. */}
+          <div className={`spd-inv-right ${detailPageOpen ? 'spd-sheet-open' : 'spd-sheet-closed'}`}>
             {selected ? (
               <div className="spd-inspector" style={rarityStyle(selected)}>
-                <button className="spd-btn spd-btn-icon spd-sheet-close" onClick={() => setSheetOpen(false)} aria-label="Close item details"><UiIcon name="close" size={14} /></button>
+                <button type="button" className="spd-btn spd-sheet-close" ref={detailsBackRef} onClick={backToPack}><span aria-hidden="true">←</span> Back to backpack</button>
                 <div className="tw-inspect-scroll">
                 <ItemDetails
                   engine={engine}
@@ -1929,259 +1963,264 @@ export const HeroSelectModal: React.FC<{
           <button className="spd-btn" onClick={onClose}><UiIcon name="close" size={14} /> Close</button>
         </div>
 
-        {/* 1. Class: a tap selects (it used to start the run at once, before the options below could be set) */}
-        <div className="spd-hs-step">Hero</div>
-        <div className="spd-hs-classes" role="radiogroup" aria-label="Hero class">
-          {(Object.keys(HERO_CLASS_DEFS) as HeroClass[]).map((id) => {
-            const c = HERO_CLASS_DEFS[id];
-            const won = classWins.includes(id);
-            const heroicWon = classWins.includes(`${id}:heroic`);
-            return (
-              <button
-                key={id}
-                role="radio"
-                aria-checked={id === picked}
-                data-testid={`class-${id}`}
-                className={`spd-item-tile ${id === picked ? 'selected' : ''}`}
-                onClick={() => setPicked(id)}
-                onDoubleClick={() => (classOnly ? null : start())}
-              >
-                <UiIcon name={classIcon(id)} size={28} />
-                <strong>
-                  {heroicOn && won ? `Heroic ${c.name}` : c.name}
-                  {won && <small>{heroicWon ? 'Won, and as Heroic' : 'Won'}</small>}
-                </strong>
-                <span className="spd-hint-line">{heroicOn && !won ? 'Win a run with this hero to open Heroic' : c.tagline}</span>
-              </button>
-            );
-          })}
-        </div>
+        <div className="spd-hs-body">
+          {/* 1. Class: a tap selects (it used to start the run at once, before the options below could be set) */}
+          <div className="spd-hs-step">Hero</div>
+          <div className="spd-hs-classes" role="radiogroup" aria-label="Hero class">
+            {(Object.keys(HERO_CLASS_DEFS) as HeroClass[]).map((id) => {
+              const c = HERO_CLASS_DEFS[id];
+              const won = classWins.includes(id);
+              const heroicWon = classWins.includes(`${id}:heroic`);
+              return (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={id === picked}
+                  data-testid={`class-${id}`}
+                  className={`spd-item-tile ${id === picked ? 'selected' : ''}`}
+                  onClick={() => setPicked(id)}
+                  onDoubleClick={() => (classOnly ? null : start())}
+                >
+                  <UiIcon name={classIcon(id)} size={28} />
+                  <strong>
+                    {heroicOn && won ? `Heroic ${c.name}` : c.name}
+                    {won && <small>{heroicWon ? 'Won, and as Heroic' : 'Won'}</small>}
+                  </strong>
+                  <span className="spd-hint-line">{heroicOn && !won ? 'Win a run with this hero to open Heroic' : c.tagline}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        {!classOnly && <HearthPanel picked={picked} />}
+          {!classOnly && seasoned && (
+            <details className="spd-hs-origin" data-testid="origins">
+              <summary>Origin{originNow ? ` · ${ORIGIN_BY_ID.get(originNow)!.name}` : ' · As you are'}</summary>
+              <div className="spd-hs-challenges" role="radiogroup" aria-label="Origin">
+                <label className="tw-option">
+                  <input type="radio" name="origin" checked={!originNow} onChange={() => setOriginId(undefined)} />
+                  <span><b>As you are</b><div className="spd-hint-line">Your class's own kit, and nothing owed.</div></span>
+                </label>
+                {ORIGINS.map((o) => {
+                  const open = openOrigins.includes(o.id);
+                  return (
+                    <label key={o.id} className={`tw-option ${open ? '' : 'is-off'}`}>
+                      <input type="radio" name="origin" checked={originNow === o.id} disabled={!open || seeded || trialOn || rushOn || selectedChallenges.includes('iron_expedition')} onChange={() => setOriginId(o.id)} />
+                      <span><b>{open ? `${o.icon} ${o.name}` : 'Not yet known'}</b><div className="spd-hint-line">{open ? `${o.gives} ${o.takes}` : o.hint}</div></span>
+                    </label>
+                  );
+                })}
+              </div>
+              {(seeded || selectedChallenges.includes('iron_expedition')) && <div className="spd-hint-line">{seeded ? 'A chosen seed starts everyone the same way.' : 'The Iron Expedition leaves origins behind.'}</div>}
+            </details>
+          )}
 
-        {!classOnly && (
-          <>
-            {/* 2. Run: length (or Boss Rush) and difficulty side by side */}
-            <div className="spd-hs-step">The descent</div>
-            <div className="spd-hs-run">
-              <div className="spd-inspect-box">
-                <strong>Length</strong>
-                <div className="spd-hs-seg">
-                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 5 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 5} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(5); }}>
-                    Quick · 5 floors
-                  </button>
-                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 10} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(10); }}>
-                    Short · 10 floors
-                  </button>
-                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 15} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(15); }}>
-                    Medium · 15 floors
-                  </button>
-                  <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 25} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(25); }}>
-                    {expeditionDone ? 'Full · 25 floors' : 'Full descent'}
-                  </button>
-                  <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => { setTrial({}); setRushOn(true); }}>
-                    <UiIcon name="sword" size={14} /> Boss Rush
-                  </button>
-                </div>
-                <div className="spd-hint-line">
-                  {rushOn
-                    ? (expeditionDone
-                      ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
-                      : 'Consecutive guardians, picking 1 of 3 items before each (~10–15 min).')
-                    : selectedDepth === 5
-                      ? 'One region and one boss, ~10–15 min, +50% XP; the Crown waits on Floor 5.'
-                    : selectedDepth === 10
-                      ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
-                      : selectedDepth === 15
-                        ? '3 regions, a boss every 5th floor, ~35–45 min, +15% XP; the Crown waits on Floor 15.'
-                      : expeditionDone
-                        ? '5 regions, a boss every 5th floor, ~55–75 min.'
-                        : 'Descend into the unknown depths until the expedition reaches its end (~55–75 min).'}
-                </div>
-                {seasoned && <details className="spd-hs-trials" open={trialOn || undefined}>
-                  <summary>Practice and scenarios</summary>
-                  <div className="spd-hs-seg" role="group" aria-label="Boss practice">
-                    {BOSS_PRACTICE.map((p) => {
-                      const open = practiceUnlocked(deepestReached, p.stage);
-                      const on = trial.practice === p.stage;
-                      return (
-                        <button key={p.stage} className={`spd-btn spd-btn-sm ${on ? 'spd-btn-accent' : ''}`} aria-pressed={on} disabled={!open} title={open ? undefined : 'Reach this guardian in a run to practise it'} onClick={() => { setRushOn(false); setTrial(on ? {} : { practice: p.stage }); }}>
-                          {open ? practiceBossName(p) : 'Not yet met'}
-                        </button>
-                      );
-                    })}
-                    <button className={`spd-btn spd-btn-sm ${trial.scenario ? 'spd-btn-accent' : ''}`} aria-pressed={Boolean(trial.scenario)} onClick={() => { setRushOn(false); setTrial(trial.scenario ? {} : { scenario: 'one_ember' }); }}>
-                      {ONE_EMBER.icon} {ONE_EMBER.title}
+          {!classOnly && <HearthPanel picked={picked} />}
+
+          {!classOnly && (
+            <>
+              {/* 2. Run: length (or Boss Rush) and difficulty side by side */}
+              <div className="spd-hs-step">The descent</div>
+              <div className="spd-hs-run">
+                <div className="spd-inspect-box">
+                  <strong>Length</strong>
+                  <div className="spd-hs-seg">
+                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 5 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 5} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(5); }}>
+                      Quick · 5 floors
+                    </button>
+                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 10} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(10); }}>
+                      Short · 10 floors
+                    </button>
+                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 15} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(15); }}>
+                      Medium · 15 floors
+                    </button>
+                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 25} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(25); }}>
+                      {expeditionDone ? 'Full · 25 floors' : 'Full descent'}
+                    </button>
+                    <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => { setTrial({}); setRushOn(true); }}>
+                      <UiIcon name="sword" size={14} /> Boss Rush
                     </button>
                   </div>
                   <div className="spd-hint-line">
-                    {trial.scenario ? `${ONE_EMBER.goal} Sword and leather armor.` : practiceNow ? 'A fixed kit and level for this fight.' : 'Fight a guardian you have met, or play a one-idea challenge.'} Nothing here counts toward your record.
+                    {rushOn
+                      ? (expeditionDone
+                        ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
+                        : 'Consecutive guardians, picking 1 of 3 items before each (~10–15 min).')
+                      : selectedDepth === 5
+                        ? 'One region and one boss, ~10–15 min, +50% XP; the Crown waits on Floor 5.'
+                      : selectedDepth === 10
+                        ? '3 bosses, ~20–30 min, +35% XP; the Crown waits on Floor 10.'
+                        : selectedDepth === 15
+                          ? '3 regions, a boss every 5th floor, ~35–45 min, +15% XP; the Crown waits on Floor 15.'
+                        : expeditionDone
+                          ? '5 regions, a boss every 5th floor, ~55–75 min.'
+                          : 'Descend into the unknown depths until the expedition reaches its end (~55–75 min).'}
                   </div>
-                </details>}
-              </div>
-              <div className="spd-inspect-box">
-                <strong>Difficulty</strong>
-                <div className="spd-hs-seg">
-                  <button className={`spd-btn ${selectedDiff === 'normal' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'normal'} onClick={() => setSelectedDiff('normal')}>
-                    Normal
-                  </button>
-                  <button className={`spd-btn ${selectedDiff === 'hard' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'hard'} onClick={() => setSelectedDiff('hard')}>
-                    Hard
-                  </button>
-                </div>
-                <div className="spd-hint-line">{DIFFICULTY_TEXT[selectedDiff]}</div>
-                <div className="spd-hs-seg">
-                  {ASCENSION_DEFS.map((a) => {
-                    const locked = a.level > maxUnlockedAsc;
-                    return (
-                      <button
-                        key={a.level}
-                        disabled={locked}
-                        className={`spd-btn spd-btn-sm ${selectedAsc === a.level ? 'spd-btn-accent' : ''}`}
-                        onClick={() => setSelectedAsc(a.level)}
-                        title={locked ? `Win Ascension ${a.level - 1} to unlock` : a.rule}
-                      >
-                        {locked && <UiIcon name="lock" size={12} />}{a.level === 0 ? 'Plain' : `A${a.level}`}
+                  {seasoned && <details className="spd-hs-trials" open={trialOn || undefined}>
+                    <summary>Practice and scenarios</summary>
+                    <div className="spd-hs-seg" role="group" aria-label="Boss practice">
+                      {BOSS_PRACTICE.map((p) => {
+                        const open = practiceUnlocked(deepestReached, p.stage);
+                        const on = trial.practice === p.stage;
+                        return (
+                          <button key={p.stage} className={`spd-btn spd-btn-sm ${on ? 'spd-btn-accent' : ''}`} aria-pressed={on} disabled={!open} title={open ? undefined : 'Reach this guardian in a run to practise it'} onClick={() => { setRushOn(false); setTrial(on ? {} : { practice: p.stage }); }}>
+                            {open ? practiceBossName(p) : 'Not yet met'}
+                          </button>
+                        );
+                      })}
+                      <button className={`spd-btn spd-btn-sm ${trial.scenario ? 'spd-btn-accent' : ''}`} aria-pressed={Boolean(trial.scenario)} onClick={() => { setRushOn(false); setTrial(trial.scenario ? {} : { scenario: 'one_ember' }); }}>
+                        {ONE_EMBER.icon} {ONE_EMBER.title}
                       </button>
-                    );
-                  })}
+                    </div>
+                    <div className="spd-hint-line">
+                      {trial.scenario ? `${ONE_EMBER.goal} Sword and leather armor.` : practiceNow ? 'A fixed kit and level for this fight.' : 'Fight a guardian you have met, or play a one-idea challenge.'} Nothing here counts toward your record.
+                    </div>
+                  </details>}
                 </div>
-                <div className="spd-hint-line">
-                  <strong>{ascDef.name}</strong>: {ascDef.rule} (score ×{ascDef.scoreMult.toFixed(2)})
-                </div>
-              </div>
-            </div>
-
-            {seasoned && (
-              <div className="spd-inspect-box" style={{ marginTop: 10 }} data-testid="origins">
-                <strong>Origin</strong>
-                <div className="spd-hs-challenges" role="radiogroup" aria-label="Origin">
-                  <label className="tw-option">
-                    <input type="radio" name="origin" checked={!originNow} onChange={() => setOriginId(undefined)} />
-                    <span><b>As you are</b><div className="spd-hint-line">Your class's own kit, and nothing owed.</div></span>
-                  </label>
-                  {ORIGINS.map((o) => {
-                    const open = openOrigins.includes(o.id);
-                    return (
-                      <label key={o.id} className={`tw-option ${open ? '' : 'is-off'}`}>
-                        <input type="radio" name="origin" checked={originNow === o.id} disabled={!open || seeded || trialOn || rushOn || selectedChallenges.includes('iron_expedition')} onChange={() => setOriginId(o.id)} />
-                        <span><b>{open ? `${o.icon} ${o.name}` : 'Not yet known'}</b><div className="spd-hint-line">{open ? `${o.gives} ${o.takes}` : o.hint}</div></span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {(seeded || selectedChallenges.includes('iron_expedition')) && <div className="spd-hint-line">{seeded ? 'A chosen seed starts everyone the same way.' : 'The Iron Expedition leaves origins behind.'}</div>}
-              </div>
-            )}
-
-            {/* Aids: open to everyone, from the first run on */}
-            <details className="spd-hs-more" data-testid="run-aids" open={aidsOn.length > 0 || undefined}>
-              <summary>Aids <span className="spd-hint-line">{aidsOn.length ? AIDS.filter((a) => aidsOn.includes(a.id)).map((a) => a.name).join(', ') : 'Make the dungeon gentler'}</span></summary>
-              {AIDS.map((a) => (
-                <label key={a.id} className="tw-option">
-                  <input type="checkbox" checked={aidsOn.includes(a.id)} onChange={(e) => setAidsOn((now) => (e.target.checked ? [...now, a.id] : now.filter((x) => x !== a.id)))} />
-                  <span><b>{a.name}</b><div className="spd-hint-line">{a.desc}</div></span>
-                </label>
-              ))}
-              <div className="spd-hint-line">Fixed for the whole run. It counts like any other, but opens no Ascension level.</div>
-            </details>
-
-            {/* 3. Extras, folded away: heroic, seed, omens, cloak */}
-            {seasoned && <details className="spd-hs-more">
-              <summary>
-                Extras <span className="spd-hint-line">Heroic, seed, challenges{bonusPct > 0 ? ` · +${bonusPct}% score` : ''}</span>
-              </summary>
-              <label className="tw-option">
-                <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
-                <span><b>Heroic</b> 3/4 max HP and no starting potions, for ×1.5 score.{' '}
-                {classWins.length === 0 ? 'Win a run to open it, hero by hero.' : 'Only heroes you have won with can go Heroic.'}</span>
-              </label>
-              <label className="tw-option">
-                <input type="checkbox" checked={mysteryOn} onChange={(e) => setMysteryOn(e.target.checked)} />
-                <span><b>Unlabelled potions and scrolls</b> Learn what each one does by using it.</span>
-              </label>
-              <label className="tw-option" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                <b>Seed</b>
-                <input
-                  type="text"
-                  value={seedText}
-                  onChange={(e) => setSeedText(e.target.value)}
-                  placeholder="Random"
-                  maxLength={24}
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  aria-label="Custom seed; leave blank for a random dungeon"
-                />
-                <span>Same seed, same dungeon. A chosen seed fills the journal and the archive but earns no embers or Ascension.</span>
-              </label>
-              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong>Omens</strong>
-                  <span style={{ fontSize: 'var(--spd-fs-sm)', color: 'var(--gold-hi)', fontWeight: 700 }}>
-                    {bonusPct > 0 ? `+${bonusPct}% score · +${Math.round(selectedChallenges.length * OMEN_EMBER_SHARE * 100)}% embers` : 'Standard Run'}
-                  </span>
-                </div>
-                <div className="spd-hs-challenges">
-                  {CHALLENGE_DEFS.map((ch) => {
-                    if (!omenOpen(ch.id, known)) {
+                <div className="spd-inspect-box">
+                  <strong>Difficulty</strong>
+                  <div className="spd-hs-seg">
+                    <button className={`spd-btn ${selectedDiff === 'normal' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'normal'} onClick={() => setSelectedDiff('normal')}>
+                      Normal
+                    </button>
+                    <button className={`spd-btn ${selectedDiff === 'hard' ? 'spd-btn-accent' : ''}`} aria-pressed={selectedDiff === 'hard'} onClick={() => setSelectedDiff('hard')}>
+                      Hard
+                    </button>
+                  </div>
+                  <div className="spd-hint-line">{DIFFICULTY_TEXT[selectedDiff]}</div>
+                  <div className="spd-hs-seg">
+                    {ASCENSION_DEFS.map((a) => {
+                      const locked = a.level > maxUnlockedAsc;
                       return (
-                        <div key={ch.id} className="tw-option is-off"><UiIcon name="lock" size={16} /><span><b>An omen not yet read</b><span className="spd-hint-line">{OMEN_OPENS[ch.id]!.hint}</span></span></div>
+                        <button
+                          key={a.level}
+                          disabled={locked}
+                          className={`spd-btn spd-btn-sm ${selectedAsc === a.level ? 'spd-btn-accent' : ''}`}
+                          onClick={() => setSelectedAsc(a.level)}
+                          title={locked ? `Win Ascension ${a.level - 1} to unlock` : a.rule}
+                        >
+                          {locked && <UiIcon name="lock" size={12} />}{a.level === 0 ? 'Plain' : `A${a.level}`}
+                        </button>
                       );
-                    }
-                    const clash = selectedChallenges.includes(ch.id) ? null : challengeConflict(selectedChallenges, ch.id);
-                    return (
-                      <label key={ch.id} title={clash?.why} className={`tw-option ${clash ? 'is-off' : ''}`}>
-                        <input type="checkbox" checked={selectedChallenges.includes(ch.id)} disabled={Boolean(clash)} onChange={() => toggleChallenge(ch.id)} />
-                        <span>
-                          <b>{ch.icon} {ch.name}</b>
-                          <div className="spd-hint-line">{clash ? `Can't combine with ${CHALLENGE_DEFS.find((c) => c.id === clash.other)?.name}: ${clash.why}` : ch.desc}</div>
-                        </span>
-                      </label>
-                    );
-                  })}
+                    })}
+                  </div>
+                  <div className="spd-hint-line">
+                    <strong>{ascDef.name}</strong>: {ascDef.rule} (score ×{ascDef.scoreMult.toFixed(2)})
+                  </div>
                 </div>
               </div>
-              {cloak && (
+
+
+
+              {/* Aids: open to everyone, from the first run on */}
+              <details className="spd-hs-more" data-testid="run-aids" open={aidsOn.length > 0 || undefined}>
+                <summary>Aids <span className="spd-hint-line">{aidsOn.length ? AIDS.filter((a) => aidsOn.includes(a.id)).map((a) => a.name).join(', ') : 'Make the dungeon gentler'}</span></summary>
+                {AIDS.map((a) => (
+                  <label key={a.id} className="tw-option">
+                    <input type="checkbox" checked={aidsOn.includes(a.id)} onChange={(e) => setAidsOn((now) => (e.target.checked ? [...now, a.id] : now.filter((x) => x !== a.id)))} />
+                    <span><b>{a.name}</b><div className="spd-hint-line">{a.desc}</div></span>
+                  </label>
+                ))}
+                <div className="spd-hint-line">Fixed for the whole run. It counts like any other, but opens no Ascension level.</div>
+              </details>
+
+              {/* 3. Extras, folded away: heroic, seed, omens, cloak */}
+              {seasoned && <details className="spd-hs-more">
+                <summary>
+                  Extras <span className="spd-hint-line">Heroic, seed, challenges{bonusPct > 0 ? ` · +${bonusPct}% score` : ''}</span>
+                </summary>
+                <label className="tw-option">
+                  <input type="checkbox" checked={heroicOn} disabled={classWins.length === 0} onChange={(e) => setHeroicOn(e.target.checked)} />
+                  <span><b>Heroic</b> 3/4 max HP and no starting potions, for ×1.5 score.{' '}
+                  {classWins.length === 0 ? 'Win a run to open it, hero by hero.' : 'Only heroes you have won with can go Heroic.'}</span>
+                </label>
+                <label className="tw-option">
+                  <input type="checkbox" checked={mysteryOn} onChange={(e) => setMysteryOn(e.target.checked)} />
+                  <span><b>Unlabelled potions and scrolls</b> Learn what each one does by using it.</span>
+                </label>
+                <label className="tw-option" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+                  <b>Seed</b>
+                  <input
+                    type="text"
+                    value={seedText}
+                    onChange={(e) => setSeedText(e.target.value)}
+                    placeholder="Random"
+                    maxLength={24}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    aria-label="Custom seed; leave blank for a random dungeon"
+                  />
+                  <span>Same seed, same dungeon. A chosen seed fills the journal and the archive but earns no embers or Ascension.</span>
+                </label>
                 <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-                  <strong>Cloak</strong> <span className="spd-hint-line">Looks only.</span>
-                  <div className="spd-cloaks" role="group" aria-label="Cloak colour" style={{ marginTop: 6 }}>
-                    <button className={`spd-btn spd-btn-sm ${cloakTint(cloak.id, achievements) ? '' : 'spd-btn-accent'}`} aria-pressed={!cloakTint(cloak.id, achievements)} onClick={() => cloak.onPick('default')}>Plain</button>
-                    {CLOAKS.filter((c) => achievements.includes(c.requiresAchievement)).map((c) => (
-                      <button key={c.id} className={`spd-btn spd-btn-sm ${cloak.id === c.id ? 'spd-btn-accent' : ''}`} aria-pressed={cloak.id === c.id} onClick={() => cloak.onPick(c.id)}>
-                        <span className="spd-cloak-dot" style={{ background: c.tintHex }} />{c.name}
-                      </button>
-                    ))}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong>Omens</strong>
+                    <span style={{ fontSize: 'var(--spd-fs-sm)', color: 'var(--gold-hi)', fontWeight: 700 }}>
+                      {bonusPct > 0 ? `+${bonusPct}% score · +${Math.round(selectedChallenges.length * OMEN_EMBER_SHARE * 100)}% embers` : 'Standard Run'}
+                    </span>
                   </div>
+                  <div className="spd-hs-challenges">
+                    {CHALLENGE_DEFS.map((ch) => {
+                      if (!omenOpen(ch.id, known)) {
+                        return (
+                          <div key={ch.id} className="tw-option is-off"><UiIcon name="lock" size={16} /><span><b>An omen not yet read</b><span className="spd-hint-line">{OMEN_OPENS[ch.id]!.hint}</span></span></div>
+                        );
+                      }
+                      const clash = selectedChallenges.includes(ch.id) ? null : challengeConflict(selectedChallenges, ch.id);
+                      return (
+                        <label key={ch.id} title={clash?.why} className={`tw-option ${clash ? 'is-off' : ''}`}>
+                          <input type="checkbox" checked={selectedChallenges.includes(ch.id)} disabled={Boolean(clash)} onChange={() => toggleChallenge(ch.id)} />
+                          <span>
+                            <b>{ch.icon} {ch.name}</b>
+                            <div className="spd-hint-line">{clash ? `Can't combine with ${CHALLENGE_DEFS.find((c) => c.id === clash.other)?.name}: ${clash.why}` : ch.desc}</div>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                {cloak && (
+                  <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+                    <strong>Cloak</strong> <span className="spd-hint-line">Looks only.</span>
+                    <div className="spd-cloaks" role="group" aria-label="Cloak colour" style={{ marginTop: 6 }}>
+                      <button className={`spd-btn spd-btn-sm ${cloakTint(cloak.id, achievements) ? '' : 'spd-btn-accent'}`} aria-pressed={!cloakTint(cloak.id, achievements)} onClick={() => cloak.onPick('default')}>Plain</button>
+                      {CLOAKS.filter((c) => achievements.includes(c.requiresAchievement)).map((c) => (
+                        <button key={c.id} className={`spd-btn spd-btn-sm ${cloak.id === c.id ? 'spd-btn-accent' : ''}`} aria-pressed={cloak.id === c.id} onClick={() => cloak.onPick(c.id)}>
+                          <span className="spd-cloak-dot" style={{ background: c.tintHex }} />{c.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </details>}
+            </>
+          )}
+
+          {!classOnly && onStartCode && (
+            <details className="spd-hs-more" data-testid="run-code">
+              <summary>Run code <span className="spd-hint-line">Play a run somebody shared</span></summary>
+              <input
+                type="text"
+                value={codeText}
+                onChange={(e) => setCodeText(e.target.value)}
+                placeholder="TW2|…"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Run code"
+                style={{ width: '100%', marginTop: 6 }}
+              />
+              {code && !code.ok && <p className="spd-hint-line spd-warn" role="alert">{code.why}</p>}
+              {coded && (
+                <div className="spd-inspect-box" role="status" style={{ marginTop: 6 }}>
+                  <strong>Seed {coded.seed}</strong>
+                  <div className="spd-hint-line">{setupLine(coded)}</div>
+                  {code?.ok && code.notes.map((n) => <div key={n} className="spd-hint-line">{n}</div>)}
+                  <div className="spd-hint-line">Start run plays exactly this, whatever is chosen above. It fills the journal and the archive but earns no embers or Ascension.</div>
                 </div>
               )}
-            </details>}
-          </>
-        )}
+            </details>
+          )}
 
-        {!classOnly && onStartCode && (
-          <details className="spd-hs-more" data-testid="run-code">
-            <summary>Run code <span className="spd-hint-line">Play a run somebody shared</span></summary>
-            <input
-              type="text"
-              value={codeText}
-              onChange={(e) => setCodeText(e.target.value)}
-              placeholder="TW2|…"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Run code"
-              style={{ width: '100%', marginTop: 6 }}
-            />
-            {code && !code.ok && <p className="spd-hint-line spd-warn" role="alert">{code.why}</p>}
-            {coded && (
-              <div className="spd-inspect-box" role="status" style={{ marginTop: 6 }}>
-                <strong>Seed {coded.seed}</strong>
-                <div className="spd-hint-line">{setupLine(coded)}</div>
-                {code?.ok && code.notes.map((n) => <div key={n} className="spd-hint-line">{n}</div>)}
-                <div className="spd-hint-line">Start run plays exactly this, whatever is chosen above. It fills the journal and the archive but earns no embers or Ascension.</div>
-              </div>
-            )}
-          </details>
-        )}
+        </div>
 
         {/* Start bar: always in view at the bottom, says exactly what will start */}
         <div className="spd-hs-footer">
@@ -2214,7 +2253,7 @@ export const HeroSelectModal: React.FC<{
                 {week.omens.length ? `Weekly ${week.icon}` : 'Weekly'}
               </button>
             )}
-            <button className="spd-btn spd-btn-accent" data-testid="start-run" onClick={start} autoFocus>
+            <button className="spd-btn spd-btn-accent" data-testid="start-run" onClick={start}>
               {classOnly ? `Switch to ${pickedDef.name}` : 'Start run'}
             </button>
           </div>

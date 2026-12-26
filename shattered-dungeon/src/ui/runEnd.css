@@ -52,24 +52,43 @@
 
 /* title: the Sanctuary's own arch and candles, one step back */
 .spd-title { z-index: 29; }
-.spd-title .sanctuary-content { width: min(440px, 90%); }
-.spd-title h1 { white-space: nowrap; margin-inline: -40px; }
-.spd-title h1 { margin-block: 6px 8px; font: 700 clamp(48px, 13.5vw, 88px)/1 var(--font-display); letter-spacing: 0.01em; text-shadow: 0 0 34px rgba(222, 116, 49, 0.55), 0 3px 0 #000; color: var(--gold-hi); }
-.spd-title-menu { display: grid; gap: 8px; margin: 22px 0 14px; }
-.spd-title-menu button {
-  cursor: pointer; font: 700 18px var(--font); color: var(--gold-hi); background: color-mix(in srgb, var(--ob-1) 86%, transparent); border: 1px solid var(--iron-2); border-radius: var(--r-1); box-shadow: var(--bevel); padding: 9px 16px; min-height: 48px; justify-content: center; color: var(--bone); touch-action: manipulation;
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
+.spd-title .sanctuary-content { width: min(460px, calc(100% - 32px)); }
+.spd-title h1 {
+  font: 700 clamp(42px, 13cqw, 100px)/0.98 var(--font-display);
+  letter-spacing: -0.025em; color: var(--gold-hi); text-shadow: 0 4px 20px var(--ob-0);
 }
-.spd-title-menu button:hover, .spd-title-menu button:focus-visible { border-color: var(--gold); background: color-mix(in srgb, var(--ob-3) 94%, transparent); }
-.spd-title-menu button.main { background: linear-gradient(180deg, #554328, #33291a); border-color: var(--gold); color: #f7e6bd; font-size: 21px; min-height: 60px; }
-.spd-title-menu small { font: 500 14px/1.3 var(--font); color: var(--bone-2); }
-.spd-title-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.spd-title-foot { font-size: 14px; color: var(--bone-2); line-height: 1.5; }
-@media (max-height: 520px) {
-  .spd-title h1 { font-size: 34px; margin: 0; }
-  .spd-title .sanctuary-content { width: min(640px, 94%); padding: 10px 0; }
-  .spd-title-menu { margin: 10px 0 8px; grid-template-columns: 1fr 1fr; }
-  .spd-title-menu .main:first-child, .spd-title-row { grid-column: 1 / -1; }
+.spd-title-heading .sanctuary-narration { margin: 12px auto 0; color: var(--bone-2); }
+.spd-title-menu {
+  display: grid; gap: 8px; margin-top: 28px; padding: 12px;
+  background: var(--hud-back); border: var(--edge); border-top-color: var(--gold); box-shadow: var(--lift);
+}
+.spd-title-menu button {
+  display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px;
+  padding: 8px; font: 700 var(--spd-fs-xl) var(--font); color: var(--bone);
+  background: var(--ob-2); border: var(--edge); border-radius: var(--r-1); cursor: pointer; touch-action: manipulation;
+}
+.spd-title-menu button:hover, .spd-title-menu button:focus-visible { border-color: var(--gold-hi); background: var(--ob-3); }
+.spd-title-menu button.main {
+  justify-content: flex-start; text-align: left; min-height: 72px; padding: 10px 16px;
+  background: linear-gradient(125deg, var(--gold-bg), var(--ob-2)); border-color: var(--gold); color: var(--gold-hi);
+}
+.spd-title-menu .main strong { font: 700 clamp(22px, 5cqw, 30px)/1 var(--font-display); }
+.spd-title-menu small { display: block; margin-top: 4px; font-size: var(--spd-fs-lg); color: var(--bone-2); overflow-wrap: anywhere; }
+.spd-title-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.spd-title-foot { margin: 4px 0 0; font-size: var(--spd-fs-lg); color: var(--bone-2); }
+@container spd (min-width: 720px) {
+  .spd-title .sanctuary-content {
+    width: min(1080px, 88%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 0.66fr);
+    align-items: center; column-gap: clamp(24px, 6cqw, 96px); text-align: left;
+  }
+  .spd-title h1 { font-size: clamp(52px, 9cqw, 100px); }
+  .spd-title-heading .sanctuary-narration { margin-inline: 0; }
+  .spd-title-menu { margin-top: 0; }
+}
+@container spd (max-height: 499px) {
+  .spd-title .sanctuary-content { padding-block: 12px; }
+  .spd-title h1 { font-size: clamp(32px, 10cqw, 66px); }
+  .spd-title-menu { padding: 8px; margin-top: 12px; gap: 6px; }
 }
 
 .spd-archive { display: flex; flex-direction: column; gap: 8px; }
@@ -91,7 +110,32 @@
 .spd-reduce-motion .spd-ending::before { animation: none; }
 
 /* ---------- the run summary ---------- */
-.spd-run-summary { width: min(760px, 96%); text-align: left; display: flex; flex-direction: column; gap: 12px; }
+.spd-modal.spd-run-summary {
+  width: min(780px, 96%); text-align: left; display: flex; flex-direction: column; overflow: hidden;
+}
+.spd-summary-body {
+  min-height: 0; overflow: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 12px; padding: 2px 4px 12px;
+}
+.spd-summary-body > * { flex-shrink: 0; min-width: 0; }
+.spd-summary-links.spd-action-row { justify-content: flex-start; }
+.spd-summary-actions.spd-action-row {
+  flex: none; justify-content: center; gap: 6px; margin: 0; padding-top: 8px; border-top: 1px solid var(--gold);
+}
+.spd-summary-actions .spd-btn { min-height: 44px; justify-content: center; white-space: normal; }
+.spd-summary-key.tw-tally { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.spd-summary-key.tw-tally > div {
+  grid-column: auto; display: grid; gap: 3px; text-align: center; align-content: center;
+  background: var(--ob-2); border: var(--edge); padding: 9px 5px;
+}
+.spd-summary-key.tw-tally > .main { border-color: var(--gold); background: var(--gold-bg); }
+.spd-summary-key.tw-tally dd { font-size: var(--spd-fs-2xl); }
+@container spd (max-width: 440px) {
+  .spd-summary-key.tw-tally { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (pointer: coarse) {
+  .spd-summary-section summary, .spd-summary-links .spd-btn { min-height: 40px; }
+}
 .spd-summary-head { text-align: center; }
 .spd-summary-head h2 { margin: 0; justify-content: center; font-size: clamp(26px, 6vw, 38px); line-height: 1.05; }
 .spd-summary-head h2.tw-fell { color: var(--blood-hi); }

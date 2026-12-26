@@ -22,8 +22,14 @@ describe('HUD health bars (#2764, phone boss bar overlap)', () => {
   });
   it('the backpack shows a health pill', () => {
     expect(modals).toMatch(/spd-inv-hp-fill/);
-    // the item sheet covers part of the pack; the header with the health in it stays above both
-    expect(sheet('items')).toMatch(/\.spd-inv-right \{ position: absolute;[^}]*max-height: 68%/);
+    // on a phone the item sheet covers the whole pack, but only the pack: it fills .spd-inv-layout, and the header with
+    // the health in it comes before that box
+    const items = sheet('items');
+    expect(items).toMatch(/^\.spd-inv-layout \{ position: relative;/m);
+    expect(items).toMatch(/\.spd-inv-right \{ position: absolute; inset: 0;/);
+    const at = ['className="spd-modal-head spd-inv-head"', 'spd-inv-hp-fill', 'className="spd-inv-layout"', 'spd-inv-right'].map((s) => modals.indexOf(s));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
   it('combat text: crit callout, dodge vs miss, blocked, scaled numbers', () => {
     expect(scene).toMatch(/`Crit \$\{ev\.damage\}!`/);

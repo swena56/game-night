@@ -8,38 +8,77 @@ import { isPassable } from './fov';
 /** The most steps any reachable tile may be from a flame or an unlit sconce. */
 export const MAX_DARK_WALK = 30;
 
+let darkQueueBuf = new Int32Array(4096);
+
 /** The reachable tile farthest from a flame, and how many steps that is (Infinity when there is none to reach). */
 export function darkWalk(floor: DungeonFloor): { x: number; y: number; steps: number } {
   const { width: w, height: h, tiles } = floor;
-  const spread = (starts: number[], open: (i: number) => boolean): Int32Array => {
-    const d = new Int32Array(w * h).fill(-1);
-    for (const s of starts) d[s] = 0;
-    const q = [...starts];
-    for (let head = 0; head < q.length; head++) {
-      const i = q[head], x = i % w, y = (i / w) | 0;
-      for (const { dx, dy } of DIRS_4) {
-        const nx = x + dx, ny = y + dy, n = ny * w + nx;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || d[n] >= 0 || !open(n)) continue;
-        d[n] = d[i] + 1;
-        q.push(n);
+  const len = w * h;
+  if (darkQueueBuf.length < len) darkQueueBuf = new Int32Array(len);
+  const q = darkQueueBuf;
+
+  const reached = new Int32Array(len).fill(-1);
+  const start = floor.entrance.y * w + floor.entrance.x;
+  reached[start] = 0;
+  q[0] = start;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const i = q[head++];
+    const nextD = reached[i] + 1;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (y > 0) { const n = i - w; if (reached[n] < 0 && tiles[n].type !== TileType.Chasm && isPassable(tiles[n].type, false)) { reached[n] = nextD; q[tail++] = n; } }
+    if (x + 1 < w) { const n = i + 1; if (reached[n] < 0 && tiles[n].type !== TileType.Chasm && isPassable(tiles[n].type, false)) { reached[n] = nextD; q[tail++] = n; } }
+    if (y + 1 < h) { const n = i + w; if (reached[n] < 0 && tiles[n].type !== TileType.Chasm && isPassable(tiles[n].type, false)) { reached[n] = nextD; q[tail++] = n; } }
+    if (x > 0) { const n = i - 1; if (reached[n] < 0 && tiles[n].type !== TileType.Chasm && isPassable(tiles[n].type, false)) { reached[n] = nextD; q[tail++] = n; } }
+  }
+
+  // torches hang on walls: start from the open tiles round them
+  const steps = new Int32Array(len).fill(-1);
+  tail = 0;
+  const seedAround = (fx: number, fy: number) => {
+    const y0 = Math.max(0, fy - 1), y1 = Math.min(h - 1, fy + 1);
+    const x0 = Math.max(0, fx - 1), x1 = Math.min(w - 1, fx + 1);
+    for (let y = y0; y <= y1; y++) {
+      const row = y * w;
+      for (let x = x0; x <= x1; x++) {
+        const idx = row + x;
+        if (reached[idx] >= 0 && steps[idx] < 0) {
+          steps[idx] = 0;
+          q[tail++] = idx;
+        }
       }
     }
-    return d;
   };
-  const start = floor.entrance.y * w + floor.entrance.x;
-  const reached = spread([start], (i) => tiles[i].type !== TileType.Chasm && isPassable(tiles[i].type, false));
-  // torches hang on walls: start from the open tiles round them
-  const near = new Set<number>();
-  for (const f of [...floor.torches, ...(floor.sconces ?? []).map((s) => ({ x: s.fx, y: s.fy })), ...(floor.campfires ?? [])]) {
-    for (let y = Math.max(0, f.y - 1); y <= Math.min(h - 1, f.y + 1); y++) {
-      for (let x = Math.max(0, f.x - 1); x <= Math.min(w - 1, f.x + 1); x++) if (reached[y * w + x] >= 0) near.add(y * w + x);
+  for (const t of floor.torches) seedAround(t.x, t.y);
+  for (const s of floor.sconces ?? []) seedAround(s.fx, s.fy);
+  for (const c of floor.campfires ?? []) seedAround(c.x, c.y);
+
+  head = 0;
+  while (head < tail) {
+    const i = q[head++];
+    const nextD = steps[i] + 1;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (y > 0) { const n = i - w; if (steps[n] < 0 && reached[n] >= 0) { steps[n] = nextD; q[tail++] = n; } }
+    if (x + 1 < w) { const n = i + 1; if (steps[n] < 0 && reached[n] >= 0) { steps[n] = nextD; q[tail++] = n; } }
+    if (y + 1 < h) { const n = i + w; if (steps[n] < 0 && reached[n] >= 0) { steps[n] = nextD; q[tail++] = n; } }
+    if (x > 0) { const n = i - 1; if (steps[n] < 0 && reached[n] >= 0) { steps[n] = nextD; q[tail++] = n; } }
+  }
+
+  let worst = start;
+  let worstCost = steps[start] < 0 ? Infinity : steps[start];
+  for (let i = 0; i < len; i++) {
+    if (reached[i] >= 0) {
+      const c = steps[i] < 0 ? Infinity : steps[i];
+      if (c > worstCost) {
+        worst = i;
+        worstCost = c;
+      }
     }
   }
-  const steps = spread([...near], (i) => reached[i] >= 0);
-  let worst = start;
-  const cost = (i: number) => (steps[i] < 0 ? Infinity : steps[i]);
-  for (let i = 0; i < steps.length; i++) if (reached[i] >= 0 && cost(i) > cost(worst)) worst = i;
-  return { x: worst % w, y: (worst / w) | 0, steps: cost(worst) };
+  return { x: worst % w, y: (worst / w) | 0, steps: worstCost };
 }
 
 /** The tiles of the walk a wall inscription describes, from its foot to the place to search. Nothing goes down on them. */

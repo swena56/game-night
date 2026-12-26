@@ -11,6 +11,7 @@ import {
   floorRecordKey,
   isCorruptSaveMarker,
   isSplitSaveEnvelope,
+  markImmutableFloorSnapshot,
   SPLIT_FLOORS_VERSION,
   STORE_FLOORS,
   type FloorRecord,
@@ -320,6 +321,39 @@ describe('REL-6: per-floor IndexedDB records', { timeout: 30000 }, () => {
     expect(mutatedPrimaryPuts.map((p) => p.key)).toEqual([floorRecordKey('solo', 3)]);
     const reloaded = await loadGameSlot('solo');
     expect(reloaded?.floors[3].mapNotes).toEqual([{ x: 4, y: 4, label: 'shrine' }]);
+  });
+
+  it('saves changes to a revisited floor when the hero leaves before the next autosave', async () => {
+    const eng = makeMultiFloorRun('PERF-REVISIT', 3);
+    eng.skipStartBoon();
+    const save = async () => {
+      const checkpoint = eng.exportSaveState();
+      for (const [depth, floor] of Object.entries(checkpoint.floors)) {
+        if (Number(depth) !== checkpoint.currentDepth) markImmutableFloorSnapshot(floor);
+      }
+      expect(await saveGameSlot('solo', checkpoint)).toBe(true);
+      return checkpoint;
+    };
+    const before = await save();
+
+    const useStairs = (direction: 'entrance' | 'exit') => {
+      const { x, y } = eng.getFloor()[direction];
+      Object.assign(eng.state.hero, { x, y });
+      expect(eng.useStairs()).toBe(true);
+    };
+    useStairs('entrance');
+    expect(eng.state.currentDepth).toBe(2);
+    const item = eng.state.hero.inventory[0];
+    expect(eng.dropItem(item.id)).toBe(true);
+    useStairs('exit');
+    expect(eng.state.currentDepth).toBe(3);
+
+    const after = await save();
+    expect(after.floors[1]).toBe(before.floors[1]);
+    const hasDrop = (checkpoint: GameState | null) =>
+      checkpoint?.floors[2].groundItems.some((ground) => ground.item.id === item.id);
+    expect(hasDrop(before)).toBe(false);
+    expect(hasDrop(await loadGameSlot('solo'))).toBe(true);
   });
 
   it('keeps backup completely isolated and falls back cleanly when any primary floor record is missing or corrupt', async () => {

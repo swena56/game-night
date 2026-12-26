@@ -121,12 +121,25 @@ export function isCorruptSaveMarker(raw: unknown): boolean {
 
 // ---------------- Fast 64-bit content fingerprint ----------------
 
+/** Floors explicitly registered as immutable snapshots (never mutated in place), eligible for fingerprint caching. */
+const immutableFloorSnapshots = new WeakSet<DungeonFloor>();
+const immutableFloorHashes = new WeakMap<DungeonFloor, string>();
+
+/** Mark an already-cloned, never-mutated non-current floor snapshot so repeated autosaves skip re-stringifying it. */
+export function markImmutableFloorSnapshot(floor: DungeonFloor): void {
+  immutableFloorSnapshots.add(floor);
+}
+
 /**
  * Compute a deterministic 64-bit content fingerprint for a `DungeonFloor`.
  * Uses V8's native C++ `JSON.stringify` serializer followed by an unrolled two-lane 32-bit FNV/Murmur
  * scan (~1–3 ms per floor, covering every current and future floor/tile property with JSON semantics).
  */
 export function floorFingerprint(floor: DungeonFloor): string {
+  if (immutableFloorSnapshots.has(floor)) {
+    const cached = immutableFloorHashes.get(floor);
+    if (cached !== undefined) return cached;
+  }
   const s = JSON.stringify(floor);
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -150,7 +163,9 @@ export function floorFingerprint(floor: DungeonFloor): string {
   h2 ^= h2 >>> 16;
   h2 = Math.imul(h2 ^ h1, 0xc2b2ae35) >>> 0;
   h2 ^= h2 >>> 13;
-  return `${h1.toString(36)}-${h2.toString(36)}`;
+  const hash = `${h1.toString(36)}-${h2.toString(36)}`;
+  if (immutableFloorSnapshots.has(floor)) immutableFloorHashes.set(floor, hash);
+  return hash;
 }
 
 // ---------------- Envelope & record construction / validation ----------------

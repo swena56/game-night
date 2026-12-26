@@ -675,7 +675,8 @@ body.shattered-active #tipCard { display: none !important; }
 .spd-stairs-bounty.spd-bounty-failed { color: var(--bone-2); }
 
 /* Performance panel (#2588 item 10) */
-.spd-perf-panel { position: absolute; top: 56px; left: 8px; z-index: 40; pointer-events: none; font: 12px/1.35 ui-monospace, Menlo, monospace; color: var(--venom-hi); background: color-mix(in srgb, var(--ob-0) 72%, transparent); border: 1px solid var(--iron); border-radius: var(--r-1); padding: 4px 7px; }
+/* over the HUD, under the title screen (29): its soak controls take clicks and would cover the title's button */
+.spd-perf-panel { position: absolute; top: 56px; left: 8px; z-index: 28; pointer-events: none; font: 12px/1.35 ui-monospace, Menlo, monospace; color: var(--venom-hi); background: color-mix(in srgb, var(--ob-0) 72%, transparent); border: 1px solid var(--iron); border-radius: var(--r-1); padding: 4px 7px; }
 .spd-perf-panel b { color: var(--venom-hi); }
 .spd-perf-bench { pointer-events: auto; margin-bottom: 3px; display: flex; flex-direction: column; gap: 3px; }
 .spd-perf-bench button { font: inherit; color: var(--ob-0); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 6px 8px; min-height: 32px; cursor: pointer; align-self: flex-start; }
@@ -1761,8 +1762,28 @@ body.spd-pad-active .spd-modal :focus {
 /* Settings: fixed head and tabs, one scrolling page of rows. The height stays put so changing tab never moves the window. */
 .spd-modal.spd-settings { width: min(640px, 96%); height: min(700px, 88%); display: flex; flex-direction: column; overflow: hidden; }
 .spd-settings > .spd-modal-head { flex: none; }
-.spd-set-tabs { flex: none; margin-bottom: 4px; }
-.spd-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 6px; }
+.spd-set-tabs {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: none; gap: 2px;
+  margin-bottom: 6px; border: var(--edge); background: var(--ob-1); overflow: visible;
+}
+.spd-set-tabs .tw-tab { min-height: 44px; padding-inline: 4px; white-space: normal; }
+.spd-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+@container spd (min-width: 700px) and (min-height: 500px) {
+  .spd-modal.spd-settings {
+    width: min(780px, 94%); display: grid; grid-template: auto minmax(0, 1fr) / 145px minmax(0, 1fr); gap: 10px 16px;
+  }
+  .spd-settings > .spd-modal-head { grid-column: 1 / -1; }
+  .spd-set-tabs { grid-template-columns: 1fr; align-self: start; }
+  .spd-set-tabs .tw-tab { justify-content: flex-start; border-bottom: 0; border-left: 2px solid transparent; margin: 0; padding-inline: 10px; }
+  .spd-set-tabs .tw-tab.active { border-left-color: var(--gold); }
+}
+@container spd (max-width: 420px) {
+  .spd-set-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (pointer: coarse) {
+  .spd-settings .spd-modal-head .spd-btn, .spd-set-options .spd-btn { min-height: 44px; }
+  .spd-set-row { min-height: 44px; }
+}
 .spd-set-section { padding: 10px 0 6px; }
 .spd-set-section + .spd-set-section { border-top: 1px solid var(--iron); }
 .spd-set-section h4 { margin: 0 0 2px; font-family: var(--font-display); font-size: 18px; color: var(--gold-hi); }

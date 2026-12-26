@@ -415,7 +415,9 @@ describe('full-backpack item swap', () => {
 
   it('the sheet is wired into the app (auto-open when safe, HUD chip, bag button) and sends one swap_ground', () => {
     const app = src('src/ui/App.tsx');
-    expect(app).toMatch(/modal === 'swap' && \(\s*<SwapModal/);
+    // loaded on first use, so it sits in a Suspense
+    expect(app).toMatch(/LazySwapModal = React\.lazy\(\(\) => import\('\.\/SwapModal'\)/);
+    expect(app).toMatch(/modal === 'swap' && \(\s*<React\.Suspense[^>]*>\s*<LazySwapModal/);
     expect(app).toMatch(/type: 'swap_ground', groundItemId, dropItemId, mode/);
     expect(app).toMatch(/data-testid="swap-chip"/);
     expect(src('src/ui/Modals.tsx')).toMatch(/data-testid="open-swap"/);

@@ -28,8 +28,6 @@ function buildId(): string {
 const OUT = path.resolve(__dirname, '../static/games');
 const MAPS = path.resolve(__dirname, 'sourcemaps');
 const NAMES = path.join(MAPS, 'three-names.json');
-/** What the game's chunks import three.js as. */
-const THREE_FILE = './shattered-three.js';
 const THREE_ENTRY = path.join(MAPS, 'three-entry.js');
 
 /** The site serves static/fonts at /fonts (theme.css asks for them there); the dev server does the same. */
@@ -98,9 +96,10 @@ function gameBuildHelpers(): Plugin {
       const names = new Set<string>();
       for (const c of Object.values(bundle)) {
         if (c.type !== 'chunk') continue;
-        // by the time a bundle is generated, `paths` below has renamed the import, so look under both names; missing
-        // these leaves out whatever only three's own add-ons use, and the 3D view then fails to load
-        for (const from of ['three', THREE_FILE]) for (const n of c.importedBindings[from] ?? []) if (n !== '*') names.add(n);
+        // With `output.paths: { three: './shattered-three.js' }`, Rollup keys importedBindings under the mapped path.
+        for (const key of ['three', './shattered-three.js']) {
+          for (const n of c.importedBindings[key] ?? []) if (n !== '*') names.add(n);
+        }
       }
       // the game imports three as a namespace (`import * as THREE`), so also take every THREE.X it mentions
       for (const f of walk(path.resolve(__dirname, 'src'))) {
@@ -199,7 +198,7 @@ export default defineConfig(({ command }) => {
             output: {
               ...(esmSplit
                 ? {
-                    paths: { three: THREE_FILE },
+                    paths: { three: './shattered-three.js' },
                     chunkFileNames: 'shattered-chunk-[name]-[hash].js',
                     manualChunks(id: string) {
                       if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) return 'react';

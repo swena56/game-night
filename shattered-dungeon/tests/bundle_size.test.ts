@@ -1,5 +1,5 @@
 /** The first visit downloads all static entry files at once (TW-603). It may shrink; growing past the ceiling is a decision, not an accident. */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
@@ -51,4 +51,43 @@ it('the built game stays under its download ceiling on first load and splits hea
     1000;
   expect(kb).toBeGreaterThan(200); // real built entry + core + react + css, not an empty shell
   expect(kb).toBeLessThan(CEILING_KB);
+}, 20000);
+
+it('every named import from ./shattered-three.js across all emitted chunks is actually exported', () => {
+  const threeCode = readFileSync(path.join(GAMES_DIR, 'shattered-three.js'), 'utf8');
+  const exported = new Set<string>();
+  for (const m of threeCode.matchAll(/export\s*\{([^}]+)\}/g)) {
+    for (const part of m[1].split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const asMatch = /\bas\s+([A-Za-z_$][\w$]*)$/.exec(trimmed);
+      exported.add(asMatch ? asMatch[1] : trimmed);
+    }
+  }
+  expect(threeCode).toContain('SpdThree');
+
+  const needed = new Set<string>();
+  const chunks = readdirSync(GAMES_DIR).filter(
+    (f) => f.startsWith('shattered') && f.endsWith('.js') && f !== 'shattered-three.js'
+  );
+  expect(chunks.length).toBeGreaterThan(1);
+
+  for (const file of chunks) {
+    const code = readFileSync(path.join(GAMES_DIR, file), 'utf8');
+    for (const m of code.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']\.\/shattered-three\.js["']/g)) {
+      for (const part of m[1].split(',')) {
+        const name = part.trim().split(/\s+as\s+/)[0].trim();
+        if (name) needed.add(name);
+      }
+    }
+    // Also verify every chunk's relative imports point to an existing file on disk.
+    for (const dep of [...staticImportsOf(code), ...dynamicImportsOf(code)]) {
+      expect(existsSync(path.join(GAMES_DIR, dep)), `${file} imports missing ${dep}`).toBe(true);
+    }
+  }
+
+  const missing = [...needed].filter((n) => !exported.has(n)).sort();
+  expect(missing).toEqual([]);
+  expect(needed.size).toBeGreaterThan(10);
+  expect(exported.has('ColorManagement')).toBe(true);
 }, 20000);

@@ -1,24 +1,54 @@
 import { TileType, type DungeonFloor, type TileCell } from './types';
 
+const OPAQUE_MASK = new Uint8Array(64);
+for (const t of [
+  TileType.Void,
+  TileType.Wall,
+  TileType.DoorClosed,
+  TileType.DoorLocked,
+  TileType.DoorSecret,
+  TileType.HighGrass,
+  TileType.Barricade,
+  TileType.Bookshelf,
+  TileType.BossExitLocked,
+  TileType.SealedDoor,
+]) {
+  OPAQUE_MASK[t] = 1;
+}
+
+const SOLID_MASK = new Uint8Array(64);
+for (const t of [
+  TileType.Void,
+  TileType.Wall,
+  TileType.DoorLocked,
+  TileType.DoorSecret,
+  TileType.Barricade,
+  TileType.Bookshelf,
+  TileType.Crate,
+  TileType.Mirror,
+  TileType.Pillar,
+  TileType.Brazier,
+  TileType.IronBars,
+  TileType.Crystal,
+  TileType.PylonInactive,
+  TileType.PylonActive,
+  TileType.Statue,
+  TileType.BossExitLocked,
+  TileType.PushBlock,
+  TileType.VaultGate,
+  TileType.SealedDoor,
+]) {
+  SOLID_MASK[t] = 1;
+}
+
 export function isOpaque(tile: TileType): boolean {
-  return (
-    tile === TileType.Void ||
-    tile === TileType.Wall ||
-    tile === TileType.DoorClosed ||
-    tile === TileType.DoorLocked ||
-    tile === TileType.DoorSecret ||
-    tile === TileType.HighGrass ||
-    tile === TileType.Barricade ||
-    tile === TileType.Bookshelf ||
-    tile === TileType.BossExitLocked ||
-    tile === TileType.SealedDoor
-  );
+  return OPAQUE_MASK[tile] === 1;
 }
 
 /** #2599: a shut door stops a projectile; one left ajar lets it through the gap. */
 export function stopsProjectile(cell: TileCell): boolean {
   if ((cell.ward ?? 0) > 0) return true;
-  return (isSolid(cell.type) && cell.type !== TileType.IronBars) || (cell.type === TileType.DoorClosed && !cell.ajar);
+  return (SOLID_MASK[cell.type] === 1 && cell.type !== TileType.IronBars) || (cell.type === TileType.DoorClosed && !cell.ajar);
 }
 
 /** #2599: a door ajar shows only what lies straight through the gap, so it blocks every slanted line. */
@@ -28,7 +58,7 @@ function gapOpen(cell: TileCell, straight: boolean): boolean {
 
 /** True when a tile cell blocks sight (opaque terrain or an active steam/mist cloud). */
 export function isTileOpaque(cell: TileCell): boolean {
-  return isOpaque(cell.type) || (cell.steam ?? 0) > 0;
+  return OPAQUE_MASK[cell.type] === 1 || (cell.steam ?? 0) > 0;
 }
 
 /**
@@ -44,57 +74,13 @@ function isThinGrass(cell: TileCell): boolean {
 }
 
 export function isPassable(tile: TileType, levitating = false): boolean {
-  if (
-    tile === TileType.Void ||
-    tile === TileType.Wall ||
-    tile === TileType.DoorLocked ||
-    tile === TileType.DoorSecret ||
-    tile === TileType.Barricade ||
-    tile === TileType.Bookshelf ||
-    tile === TileType.Crate ||
-    tile === TileType.Mirror ||
-    tile === TileType.Pillar ||
-    tile === TileType.Brazier ||
-    tile === TileType.IronBars ||
-    tile === TileType.Crystal ||
-    tile === TileType.PylonInactive ||
-    tile === TileType.PylonActive ||
-    tile === TileType.Statue ||
-    tile === TileType.BossExitLocked ||
-    tile === TileType.PushBlock ||
-    tile === TileType.VaultGate ||
-    tile === TileType.SealedDoor
-  ) {
-    return false;
-  }
-  if (tile === TileType.Chasm && !levitating) {
-    return false;
-  }
+  if (SOLID_MASK[tile] === 1) return false;
+  if (tile === TileType.Chasm && !levitating) return false;
   return true;
 }
 
 export function isSolid(tile: TileType): boolean {
-  return (
-    tile === TileType.Void ||
-    tile === TileType.Wall ||
-    tile === TileType.DoorLocked ||
-    tile === TileType.DoorSecret ||
-    tile === TileType.Barricade ||
-    tile === TileType.Bookshelf ||
-    tile === TileType.Crate ||
-    tile === TileType.Mirror ||
-    tile === TileType.Pillar ||
-    tile === TileType.Brazier ||
-    tile === TileType.IronBars ||
-    tile === TileType.Crystal ||
-    tile === TileType.PylonInactive ||
-    tile === TileType.PylonActive ||
-    tile === TileType.Statue ||
-    tile === TileType.BossExitLocked ||
-    tile === TileType.PushBlock ||
-    tile === TileType.VaultGate ||
-    tile === TileType.SealedDoor
-  );
+  return SOLID_MASK[tile] === 1;
 }
 
 export function inBounds(floor: DungeonFloor, x: number, y: number): boolean {
@@ -145,11 +131,19 @@ export function computeFOV(
       else if (isTileOpaque(cell)) break;
     }
   }
-  for (let i = 0; i < floor.tiles.length; i++) {
-    const isVis = visible.has(i);
-    floor.tiles[i].visible = isVis;
-    if (isVis && markExplored) {
-      floor.tiles[i].explored = true;
+  const tiles = floor.tiles;
+  for (let i = 0; i < tiles.length; i++) {
+    tiles[i].visible = false;
+  }
+  if (markExplored) {
+    for (const i of visible) {
+      const t = tiles[i];
+      t.visible = true;
+      t.explored = true;
+    }
+  } else {
+    for (const i of visible) {
+      tiles[i].visible = true;
     }
   }
   return visible;
@@ -162,17 +156,16 @@ export function computeFOV(
 export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks?: (cell: TileCell, x: number, y: number) => boolean): Set<number> {
   if (blocks) return castShadows(floor, originX, originY, radius, blocks);
   const visible = castShadows(floor, originX, originY, radius, isTileOpaque);
+  const tiles = floor.tiles;
   let grass = false;
-  for (const i of visible) if (isThinGrass(floor.tiles[i])) { grass = true; break; }
+  for (const i of visible) if (isThinGrass(tiles[i])) { grass = true; break; }
   if (!grass) return visible;
   // what could be seen if the grass weren't there, kept only where few enough blades stand in the way
   const w = floor.width;
   for (const i of castShadows(floor, originX, originY, radius, (cell) => isTileOpaque(cell) && !isThinGrass(cell))) {
     if (visible.has(i)) continue;
-    const line = bresenhamLine(originX, originY, i % w, Math.floor(i / w));
-    let blades = 0;
-    for (let k = 1; k < line.length - 1; k++) if (isThinGrass(floor.tiles[line[k].y * w + line[k].x])) blades++;
-    if (blades <= GRASS_SIGHT) visible.add(i);
+    const tx = i % w;
+    if (!grassBladesExceed(tiles, w, originX, originY, tx, (i - tx) / w, GRASS_SIGHT)) visible.add(i);
   }
   return visible;
 }
@@ -180,14 +173,13 @@ export function shadowcastTiles(floor: DungeonFloor, originX: number, originY: n
 function castShadows(floor: DungeonFloor, originX: number, originY: number, radius: number, blocks: (cell: TileCell, x: number, y: number) => boolean): Set<number> {
   const visible = new Set<number>();
   const r2 = radius * radius;
+  const w = floor.width;
+  const h = floor.height;
+  const tiles = floor.tiles;
 
-  const mark = (x: number, y: number) => {
-    if (!inBounds(floor, x, y)) return;
-    const idx = y * floor.width + x;
-    visible.add(idx);
-  };
-
-  mark(originX, originY);
+  if (originX >= 0 && originY >= 0 && originX < w && originY < h) {
+    visible.add(originY * w + originX);
+  }
 
   const castLight = (
     row: number,
@@ -203,7 +195,9 @@ function castShadows(floor: DungeonFloor, originX: number, originY: number, radi
 
     for (let j = row; j <= radius; j++) {
       let blocked = false;
-      for (let dx = -j, dy = -j; dx <= 0; dx++) {
+      const dy = -j;
+      const dy2 = j * j;
+      for (let dx = -j; dx <= 0; dx++) {
         const lSlope = (dx - 0.5) / (dy + 0.5);
         const rSlope = (dx + 0.5) / (dy - 0.5);
         if (rSlope > nextStart) continue;
@@ -211,14 +205,14 @@ function castShadows(floor: DungeonFloor, originX: number, originY: number, radi
 
         const mapX = originX + dx * xx + dy * xy;
         const mapY = originY + dx * yx + dy * yy;
-        if (!inBounds(floor, mapX, mapY)) continue;
+        if (mapX < 0 || mapY < 0 || mapX >= w || mapY >= h) continue;
 
-        if (dx * dx + dy * dy <= r2) {
-          mark(mapX, mapY);
+        const idx = mapY * w + mapX;
+        if (dx * dx + dy2 <= r2) {
+          visible.add(idx);
         }
 
-        const cell = floor.tiles[mapY * floor.width + mapX];
-        const opaque = blocks(cell, mapX, mapY);
+        const opaque = blocks(tiles[idx], mapX, mapY);
 
         if (blocked) {
           if (opaque) {
@@ -237,11 +231,41 @@ function castShadows(floor: DungeonFloor, originX: number, originY: number, radi
     }
   };
 
-  for (const [xx, xy, yx, yy] of OCTANT_TRANSFORMS) {
-    castLight(1, 1.0, 0.0, xx, xy, yx, yy);
+  for (let o = 0; o < 8; o++) {
+    const tr = OCTANT_TRANSFORMS[o];
+    castLight(1, 1.0, 0.0, tr[0], tr[1], tr[2], tr[3]);
   }
 
   return visible;
+}
+
+/** Count thin-grass interior tiles on the Bresenham line from (x0, y0) to (x1, y1), stopping early once > limit. */
+function grassBladesExceed(tiles: TileCell[], w: number, x0: number, y0: number, x1: number, y1: number, limit: number): boolean {
+  let cx = x0;
+  let cy = y0;
+  const dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+  const dy = y1 >= y0 ? y1 - y0 : y0 - y1;
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  let blades = 0;
+
+  while (true) {
+    if (cx === x1 && cy === y1) return false;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+    if (cx === x1 && cy === y1) return false;
+    if (isThinGrass(tiles[cy * w + cx])) {
+      if (++blades > limit) return true;
+    }
+  }
 }
 
 /** Bresenham line between (x0, y0) and (x1, y1), inclusive. */
@@ -285,24 +309,48 @@ export function hasLineOfSight(
   y1: number,
   maxRange = 12
 ): boolean {
-  if (Math.hypot(x1 - x0, y1 - y0) > maxRange) return false;
-  const pts = bresenhamLine(x0, y0, x1, y1);
+  const dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+  const dy = y1 >= y0 ? y1 - y0 : y0 - y1;
+  if (maxRange < 0 || dx * dx + dy * dy > maxRange * maxRange) return false;
+  if (dx === 0 && dy === 0) return true;
+
+  const w = floor.width;
+  const h = floor.height;
+  const tiles = floor.tiles;
+
   // Steam clouds on either endpoint block ranged targeting (distance >= 2) while leaving adjacent melee open.
-  if (pts.length > 2) {
-    const start = getTile(floor, pts[0].x, pts[0].y);
-    const end = getTile(floor, pts[pts.length - 1].x, pts[pts.length - 1].y);
-    if ((start?.steam ?? 0) > 0 || (end?.steam ?? 0) > 0) return false;
+  if (dx > 1 || dy > 1) {
+    if (x0 >= 0 && y0 >= 0 && x0 < w && y0 < h && (tiles[y0 * w + x0].steam ?? 0) > 0) return false;
+    if (x1 >= 0 && y1 >= 0 && x1 < w && y1 < h && (tiles[y1 * w + x1].steam ?? 0) > 0) return false;
   }
+
+  let cx = x0;
+  let cy = y0;
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  const straight = x0 === x1 || y0 === y1;
   let blades = 0;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const cell = getTile(floor, pts[i].x, pts[i].y);
-    if (cell && isThinGrass(cell) && (cell.ward ?? 0) <= 0) {
+
+  while (true) {
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+    if (cx === x1 && cy === y1) return true;
+    if (cx < 0 || cy < 0 || cx >= w || cy >= h) return false;
+    const cell = tiles[cy * w + cx];
+    if (cell.type === TileType.HighGrass && (cell.steam ?? 0) <= 0 && (cell.ward ?? 0) <= 0) {
       if (++blades > GRASS_SIGHT) return false;
       continue;
     }
-    if (!cell || (cell.ward ?? 0) > 0 || (isTileOpaque(cell) && !gapOpen(cell, x0 === x1 || y0 === y1))) return false;
+    if ((cell.ward ?? 0) > 0 || (isTileOpaque(cell) && !gapOpen(cell, straight))) return false;
   }
-  return true;
 }
 
 /**

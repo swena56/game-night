@@ -10,6 +10,8 @@ import { createDoorMesh, type DoorKind } from '../src/render/doorModel';
 import { buildChest } from '../src/render/chestModel';
 import { TemporaryLightPool } from '../src/render/projectileFx';
 import { ProgramKeeper } from '../src/render/programKeeper';
+import { drawInOnePass } from '../src/render/singlePass';
+import { ownShadowMaterial, splitInstancedShadowMaterials } from '../src/render/instancedShadows';
 import { paintedPlain } from '../src/render/floorPieces';
 import { createMirrorMesh } from '../src/render/coverModels';
 import { buildEnvironmentDetails } from '../src/render/environmentDetails';
@@ -171,6 +173,67 @@ describe('Shader program deduplication & material sharing', () => {
 
     pool.setMaxLights(0);
     expect(parent.children.length).toBe(0);
+  });
+
+  it('puts spell lights back when a floor change sweeps the effects group, so the light count never changes', () => {
+    const parent = new THREE.Group();
+    const pool = new TemporaryLightPool(parent, 3);
+    pool.spawn(1, 0.6, 1, 0xff8833, 2, 4, 0.3);
+    // what the renderer does on floor_changed: empty the whole effects group, then clear the pool
+    while (parent.children.length) parent.remove(parent.children[0]);
+    pool.clear();
+    expect(parent.children.filter((c) => (c as THREE.PointLight).isPointLight)).toHaveLength(3);
+    const light = pool.spawn(2, 0.6, 2, 0x38bdf8, 1.5, 4, 0.3);
+    expect(light?.parent).toBe(parent); // spells on the new floor still light something
+    pool.clear();
+    expect(parent.children).toHaveLength(3); // and clearing twice adds nothing
+  });
+
+  it('gives instanced shadow casters a depth material per kind, and leaves cut-outs and plain meshes to three.js', () => {
+    const geo = new THREE.BoxGeometry();
+    const caster = (mat: THREE.Material, coloured: boolean) => {
+      const m = new THREE.InstancedMesh(geo, mat, 1);
+      m.castShadow = true;
+      if (coloured) m.setColorAt(0, new THREE.Color(1, 0, 0));
+      return m;
+    };
+    const plain = caster(new THREE.MeshStandardMaterial(), false);
+    const coloured = caster(new THREE.MeshStandardMaterial(), true);
+    const cutout = caster(new THREE.MeshStandardMaterial({ alphaTest: 0.5 }), true);
+    const single = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    single.castShadow = true;
+    const group = new THREE.Group();
+    group.add(plain, coloured, cutout, single);
+    splitInstancedShadowMaterials(group);
+    expect(plain.customDepthMaterial).toBeDefined();
+    expect(coloured.customDepthMaterial).toBeDefined();
+    expect(plain.customDepthMaterial).not.toBe(coloured.customDepthMaterial);
+    expect(cutout.customDepthMaterial).toBeUndefined();
+    expect(single.customDepthMaterial).toBeUndefined();
+    // coloured only once it is revealed
+    plain.setColorAt(0, new THREE.Color(0, 1, 0));
+    ownShadowMaterial(plain);
+    expect(plain.customDepthMaterial).toBe(coloured.customDepthMaterial);
+  });
+
+  it('draws flat-colour and additive two-sided effects in one pass, and leaves the rest sorted', () => {
+    const flat = { transparent: true, side: THREE.DoubleSide, depthWrite: false };
+    const map = new THREE.Texture();
+    const quad = new THREE.PlaneGeometry(1, 1), curved = new THREE.CylinderGeometry();
+    const once = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+      const scene = new THREE.Scene();
+      scene.add(new THREE.Mesh(geo, mat));
+      drawInOnePass(scene);
+      return mat.forceSinglePass;
+    };
+    const basic = (over: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ ...flat, ...over });
+    expect(once(curved, basic())).toBe(true);
+    expect(once(curved, basic({ map, blending: THREE.AdditiveBlending }))).toBe(true);
+    expect(once(quad, basic({ map }))).toBe(true); // one quad: nothing behind itself
+    expect(once(new THREE.PlaneGeometry(1, 1, 4, 4), basic({ map }))).toBe(false); // can be bent
+    expect(once(curved, basic({ map }))).toBe(false); // a picture on a curved sheet still needs its back drawn first
+    expect(once(curved, basic({ depthWrite: true }))).toBe(false);
+    expect(once(curved, new THREE.MeshStandardMaterial(flat))).toBe(false);
   });
 
   it('ProgramKeeper.clear() releases retained programs on quality/shadow transitions', () => {

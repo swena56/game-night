@@ -9,7 +9,7 @@ import type { RunSetup } from '../core/runCode';
 import { runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows,foldRepeats,offerRows,plainLine,turnRecap } from './logView';
 import { hungerStage } from '../core/hunger';
-import { PerfPanel,SoakChip,type SoakRun,type SoakView } from './PerfPanel';
+import type { SoakRun,SoakView } from './PerfPanel';
 import { ViewDownOverlay } from './ViewDownOverlay';
 import { footSurface } from './floorFeel';
 import { asideSlot,bringBack,setAside } from '../save/aside';
@@ -33,7 +33,7 @@ import { LogAnnouncer } from './LogAnnouncer';
 import { captionFor,showCaption,SoundCaptions } from './AccessPanels';
 import { getActionUnavailableReason } from './accessibility';
 import { isDebugHost } from './debugHost';
-import { spawnEnemies,type TestPlacement,type TestSpawnSpec } from './TestMapPanel';
+import type { TestPlacement,TestSpawnSpec } from './TestMapPanel';
 import { actionForKey,keyLabel,keysFor,moveForKey } from './keymap';
 import { rejoinText } from './rejoinText';
 import { enterDialog,handleModalKeyNav,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
@@ -71,6 +71,7 @@ import type { TorchwornDiagWindow } from '../devDiagnostics';
 import type { DungeonAudio } from '../audio/sound';
 import type { EventSoundContext } from '../audio/eventSounds';
 import { saveDelay,deleteGameSlot,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
+import { markImmutableFloorSnapshot } from '../save/floorStore';
 import type { RunRecord } from '../core/runRecord';
 import { importOldRuns,loadArchive } from '../save/archive';
 import { loadProfile,profileIsNewer,updateProfile } from '../save/profile';
@@ -78,24 +79,29 @@ import { alreadyOver,hasFinishedRun,settleAbandoned,settleCoopRun,settleRun,type
 import { pickTraces } from '../core/legacy';
 import { endingScene } from '../core/endings';
 import { Minimap,mapExploredKey } from './Minimap';
-import { TeamworkActions } from './CoopTeamwork';
 import { ItemIcon } from './ItemIcon';
 import { Sanctuary } from './Sanctuary';
-import { ChapterCard,JournalToast } from './WorldUi';
 import { BOSS_INTRO_LINE } from '../core/worldLore';
 import { isStagedBoss,STAGE_NUMERAL,stageName,wardStatus } from '../core/bossStages';
 import { CLASS_ICON,OMEN_ICON,REGION_ICON,UiIcon,type UiIconName } from './UiIcon';
-import { getCombatTimerState,PartyAlerts,PartyOrdersPanel } from './PartyCommand';
-import { SpectatorControls } from './MatchHud';
 import { itemRarity,rarityRank } from '../core/itemRarity';
 import { hasBlockingModal,isGameplayKeyBlocked,resolveEscapeAction,type ActiveModal } from './blockingModal';
 import { buildCoopTargetCommand,checkCoopFriendlyFire,executeSoloTargetMode,getAimRefusal,isAnyAimModeActive,resolveQuickslotAim,resolveRendererTargeting,resolveWeaponArtActivation,type TargetMode } from './targeting';
 import { InspectCard } from './hud/InspectCard';
-import { CoopBanners } from './hud/CoopBanners';
-import { CoopPartyPanel } from './hud/CoopPartyPanel';
 import { Title } from './Title';
 
 const LazyPromptHost = React.lazy(() => import('./PromptHost').then((m) => ({ default: m.PromptHost })));
+const LazyPerfPanel = React.lazy(() => import('./PerfPanel').then((m) => ({ default: m.PerfPanel })));
+const LazySoakChip = React.lazy(() => import('./PerfPanel').then((m) => ({ default: m.SoakChip })));
+const LazySwapModal = React.lazy(() => import('./SwapModal').then((m) => ({ default: m.SwapModal })));
+const LazyChapterCard = React.lazy(() => import('./WorldUi').then((m) => ({ default: m.ChapterCard })));
+const LazyJournalToast = React.lazy(() => import('./WorldUi').then((m) => ({ default: m.JournalToast })));
+const LazyCoopBanners = React.lazy(() => import('./hud/CoopBanners').then((m) => ({ default: m.CoopBanners })));
+const LazyCoopPartyPanel = React.lazy(() => import('./hud/CoopPartyPanel').then((m) => ({ default: m.CoopPartyPanel })));
+const LazyTeamworkActions = React.lazy(() => import('./CoopTeamwork').then((m) => ({ default: m.TeamworkActions })));
+const LazyPartyAlerts = React.lazy(() => import('./PartyCommand').then((m) => ({ default: m.PartyAlerts })));
+const LazyPartyOrdersPanel = React.lazy(() => import('./PartyCommand').then((m) => ({ default: m.PartyOrdersPanel })));
+const LazySpectatorControls = React.lazy(() => import('./MatchHud').then((m) => ({ default: m.SpectatorControls })));
 
 /** Phase 6 Relic Rush: what the scene marks — relics this team knows lie on the ground here, and the gates. */
 function matchMarkers(cs: CoopGameState): { kind: 'relic' | 'gate' | 'hearth'; x: number; y: number; value?: number; open?: boolean }[] {
@@ -122,8 +128,7 @@ function isMate(cs: CoopGameState, myId: string, id: string): boolean {
   return (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
 }
 
-import { packCapacity,slotsUsed } from '../core/inventoryRules';
-import { SwapModal,unfittedHere } from './SwapModal';
+import { canFit,packCapacity,slotsUsed } from '../core/inventoryRules';
 import { guardGhostClicks } from './ghostClick';
 import { COOP_HYDRATE_TIMEOUT_MS,HYDRATE_TIMEOUT_MS,sessionReady } from './resumeGate';
 import { BUILD_ID,fingerprint } from '../buildInfo';
@@ -1013,7 +1018,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       return;
     }
     const id = window.setInterval(() => {
-      setCountdownSec(getCombatTimerState(coopState).remainingSec);
+      setCountdownSec(coopState.turnMode === 'combat' && coopState.combatDeadline !== null ? Math.max(0, Math.ceil((coopState.combatDeadline - Date.now()) / 1000)) : 0);
     }, 250);
     return () => window.clearInterval(id);
   }, [coopState]);
@@ -1185,7 +1190,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const engine = engineRef.current;
     if (!engine || engine.state.status !== 'playing' || soakRef.current || !savesOpenRef.current) return; // a soak run is never saved
     const started = performance.now();
-    const checkpoint = engine.exportState() as GameState & { visualTerrainMemory?: TerrainMemorySnapshot };
+    const checkpoint = engine.exportSaveState() as GameState & { visualTerrainMemory?: TerrainMemorySnapshot };
+    for (const [depthKey, fl] of Object.entries(checkpoint.floors)) {
+      if (Number(depthKey) !== checkpoint.currentDepth && fl) markImmutableFloorSnapshot(fl);
+    }
     // Local-only presentation state travels atomically with this checkpoint and its rollback copy.
     if (!coopStateRef.current) {
       const memory = rendererRef.current?.exportTerrainMemory(engine);
@@ -2071,8 +2079,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     stopAutoWalk();
 
     if (testPlacement && testPanel && !coopStateRef.current) {
-      if (testPlacement.what === 'enemy') spawnEnemies(eng, testSpec, tx, ty);
-      else eng.debugDropItemAt(testSpec.item, tx, ty, testSpec.level, testSpec.qty);
+      if (testPlacement.what === 'enemy') {
+        void import('./TestMapPanel').then(({ spawnEnemies }) => {
+          spawnEnemies(eng, testSpec, tx, ty);
+          syncAndSave();
+          forceRefresh();
+        });
+        return;
+      }
+      eng.debugDropItemAt(testSpec.item, tx, ty, testSpec.level, testSpec.qty);
       syncAndSave();
       forceRefresh();
       return;
@@ -2326,6 +2341,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Keyboard controls (WASD / Arrows / Numpad / Q&E rotate / Space wait / S search / I inventory / Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.tw-map-full'))) return;
       // typing goes to the field, but Escape still closes the window around it
       if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
         return;
@@ -3263,7 +3279,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // nothing awake is in view and the player isn't walking a path; otherwise (and after a Cancel) a HUD chip offers it.
   // what the player left on the floor in a swap is theirs to pick up again from the bag, not a new find to offer
   const leftBehindRef = useRef<Set<string>>(new Set());
-  const swapFinds = eng && ready && state?.status === 'playing' && !targetMode ? unfittedHere(eng).filter((f) => !leftBehindRef.current.has(f.id)) : [];
+  const swapFinds = eng && ready && state?.status === 'playing' && !targetMode
+    ? eng.groundItemsHere().filter((it) => !canFit(eng.state.hero, it) && !leftBehindRef.current.has(it.id))
+    : [];
   const swapKey = swapFinds.map((f) => f.id).join(',');
   const swapDismissedRef = useRef<Set<string>>(new Set());
   const closeSwap = useCallback(() => {
@@ -3650,9 +3668,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* World building: the region's title sequence, and the newest journal entry */}
-      {chapter && !bossBanner && !descent && !(state?.boonOffer?.length) && <ChapterCard region={chapter.region} depth={chapter.depth} subtitle={chapter.subtitle} />}
+      {chapter && !bossBanner && !descent && !(state?.boonOffer?.length) && (
+        <React.Suspense fallback={null}>
+          <LazyChapterCard region={chapter.region} depth={chapter.depth} subtitle={chapter.subtitle} />
+        </React.Suspense>
+      )}
       {journalToast && state?.status === 'playing' && (
-        <JournalToast entry={journalToast} onOpen={() => { setJournalToast(null); setModal(inscription?.entry === journalToast ? 'inscriptionCodex' : 'journal'); }} />
+        <React.Suspense fallback={null}>
+          <LazyJournalToast entry={journalToast} onOpen={() => { setJournalToast(null); setModal(inscription?.entry === journalToast ? 'inscriptionCodex' : 'journal'); }} />
+        </React.Suspense>
       )}
 
       {/* Region Arrival Title Card (#2580 item 9) */}
@@ -3692,35 +3716,41 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* One-time Hunger / Status Warning Toast */}
-      <PerfPanel
-        show={Boolean(prefs.showPerf)}
-        getStats={() => rendererRef.current?.getPerfStats() ?? null}
-        getRenderer={() => rendererRef.current}
-        online={Boolean(coopState && coopConnected)}
-        getServer={() => coopClientRef.current?.serverStats() ?? Promise.resolve(null)}
-        getRun={() => {
-          const eng = engineRef.current;
-          if (!eng) return null;
-          const s = eng.state;
-          return { seed: s.config.seed, heroClass: s.config.heroClass, depth: s.currentDepth, turn: s.turn, status: s.status, auto: rendererRef.current?.autoQualityStatus() ?? { enabled: false } };
-        }}
-        getRepro={() => {
-          // phase 6 §14: everything needed to rebuild this moment offline (GameEngine.fromState(snapshot.state))
-          const eng = engineRef.current;
-          if (!eng) return null;
-          const state = eng.exportState();
-          const text = JSON.stringify(state);
-          return JSON.stringify({
-            kind: 'torchworn-repro', build: BUILD_ID, mode: coopState ? 'coop-view' : 'solo', at: new Date().toISOString(),
-            config: state.config, depth: state.currentDepth, turn: state.turn, hash: fingerprint(text),
-            log: state.log.slice(-20).map((l) => l.text), state,
-          });
-        }}
-        soak={{ view: soakView, result: soakResult, canStart: !coopState && state?.status === 'playing', start: startSoak, stop: () => stopSoak('stopped') }}
-      />
-      {soakView && <SoakChip view={soakView} onStop={() => stopSoak('stopped')} />}
+      {Boolean(prefs.showPerf) && (
+        <React.Suspense fallback={null}>
+          <LazyPerfPanel
+            show={Boolean(prefs.showPerf)}
+            getStats={() => rendererRef.current?.getPerfStats() ?? null}
+            getRenderer={() => rendererRef.current}
+            online={Boolean(coopState && coopConnected)}
+            getServer={() => coopClientRef.current?.serverStats() ?? Promise.resolve(null)}
+            getRun={() => {
+              const eng = engineRef.current;
+              if (!eng) return null;
+              const s = eng.state;
+              return { seed: s.config.seed, heroClass: s.config.heroClass, depth: s.currentDepth, turn: s.turn, status: s.status, auto: rendererRef.current?.autoQualityStatus() ?? { enabled: false } };
+            }}
+            getRepro={() => {
+              // phase 6 §14: everything needed to rebuild this moment offline (GameEngine.fromState(snapshot.state))
+              const eng = engineRef.current;
+              if (!eng) return null;
+              const state = eng.exportState();
+              const text = JSON.stringify(state);
+              return JSON.stringify({
+                kind: 'torchworn-repro', build: BUILD_ID, mode: coopState ? 'coop-view' : 'solo', at: new Date().toISOString(),
+                config: state.config, depth: state.currentDepth, turn: state.turn, hash: fingerprint(text),
+                log: state.log.slice(-20).map((l) => l.text), state,
+              });
+            }}
+            soak={{ view: soakView, result: soakResult, canStart: !coopState && state?.status === 'playing', start: startSoak, stop: () => stopSoak('stopped') }}
+          />
+        </React.Suspense>
+      )}
+      {soakView && <React.Suspense fallback={null}><LazySoakChip view={soakView} onStop={() => stopSoak('stopped')} /></React.Suspense>}
       {coopState && state?.status === 'playing' && coopClientRef.current && (
-        <PartyAlerts alerts={coopState.alerts} myId={coopClientRef.current.playerId} />
+        <React.Suspense fallback={null}>
+          <LazyPartyAlerts alerts={coopState.alerts} myId={coopClientRef.current.playerId} />
+        </React.Suspense>
       )}
       {viewDown && <ViewDownOverlay down={viewDown} onRetry={() => retryViewRef.current?.()} />}
       {toastMsg && state?.status === 'playing' && (
@@ -3812,7 +3842,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         />
       )}
 
-      <CoopBanners
+      {(coopState || coopLobby) && (
+      <React.Suspense fallback={null}>
+      <LazyCoopBanners
         coopState={coopState}
         coopLobby={coopLobby}
         coopClient={coopClientRef.current}
@@ -3863,6 +3895,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onDispatchCoop={(cmd) => void dispatchCoopOrLocal(cmd, () => {})}
         onToast={setToastMsg}
       />
+      </React.Suspense>
+      )}
 
       {targetMode && eng && (
         <AimBanner engine={eng} kind={targetMode.kind} itemId={'itemId' in targetMode ? targetMode.itemId : undefined} under={hoverInfo} onCancel={() => setTargetMode(null)} />
@@ -3896,7 +3930,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             />
               {/* Co-op Party Teammates + Loot Mode & Stairs Gathering Banner (#2561, #2577) */}
               {coopState && (
-                <CoopPartyPanel
+                <React.Suspense fallback={null}>
+                <LazyCoopPartyPanel
                   coopState={coopState}
                   exitPos={floor?.exit}
                   mySeatId={mySeatId}
@@ -3910,6 +3945,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   onLeadHero={leadHero}
                   isMate={isMate}
                 />
+                </React.Suspense>
               )}
           </div>
 
@@ -4034,7 +4070,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               <span>Spectating <b>{watchedName}</b></span>
               <span className="spd-spectate-sub">{myCoopHero ? (myCoopHero.dead ? 'You have fallen. Following the party.' : 'You are out of this match.') : 'Watching only. You cannot act.'}</span>
               {coopState && watchable.length > 0 && (
-                <SpectatorControls
+                <React.Suspense fallback={null}>
+                <LazySpectatorControls
                   state={coopState}
                   viewerId={myCoopId}
                   selectedId={watchedId}
@@ -4043,6 +4080,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     if (coopStateRef.current) applyCoopPacket({ state: coopStateRef.current, events: [] });
                   }}
                 />
+                </React.Suspense>
               )}
             </div>
           )}
@@ -4077,7 +4115,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     </button>
                   ))}
               {coopState && !spectating && coopClientRef.current && (
-                <TeamworkActions state={coopState} myId={myCoopId} send={(cmd) => void dispatchCoopOrLocal(cmd, () => {})} />
+                <React.Suspense fallback={null}>
+                  <LazyTeamworkActions state={coopState} myId={myCoopId} send={(cmd) => void dispatchCoopOrLocal(cmd, () => {})} />
+                </React.Suspense>
               )}
               {coopState &&
                 hero &&
@@ -4318,24 +4358,27 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             {/* Unified Action & Quickslot Dock (#2583) */}
             <div className="spd-dock">
               <div className="spd-action-row tw-dock-main">
-              {dockActions.filter((d) => !hudLayout.dockHidden.includes(d.id)).map((d) => (
-                <button key={d.id} className="spd-btn tw-tile" aria-label={d.label} aria-pressed={d.on} aria-disabled={d.why ? true : undefined} title={d.why ?? d.title} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
-                  <UiIcon name={d.icon} size={22} /><span className="spd-btn-label">{d.name ?? d.label}</span><kbd className="spd-keycap">{d.key}</kbd>
+              <div className="tw-dock-utility">
+                {(() => {
+                  const used = slotsUsed(hero.inventory);
+                  const cap = packCapacity(hero);
+                  return (
+                    <button data-spd-bag className={`spd-btn tw-tile tw-tile-bag ${used >= cap ? 'spd-bag-full' : ''}`} title={`Backpack · ${used}/${cap} slots`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
+                      <UiIcon name="bag" size={22} /><span className="spd-btn-label">Bag</span><span className="spd-bag-count">{used}/{cap}</span><kbd className="spd-keycap">{keyLabel(keysFor('inventory', prefs.keyBindings)[0])}</kbd>
+                    </button>
+                  );
+                })()}
+                <button className="spd-btn tw-tile" title="More actions" aria-label="Menu" aria-pressed={menuOpen} aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
+                  <UiIcon name="menu" size={22} /><span className="spd-btn-label">Menu</span>
                 </button>
-              ))}
-              {(() => {
-                const used = slotsUsed(hero.inventory);
-                const cap = packCapacity(hero);
-                return (
-                  <button data-spd-bag className={`spd-btn tw-tile tw-tile-bag ${used >= cap ? 'spd-bag-full' : ''}`} title={`Inventory (I) · ${used}/${cap} slots`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
-                    <UiIcon name="bag" size={22} /><span className="spd-btn-label">Bag</span><span className="spd-bag-count">{used}/{cap}</span><kbd className="spd-keycap">I</kbd>
+              </div>
+              <div className="tw-dock-actions" role="group" aria-label="Dungeon actions">
+                {dockActions.filter((d) => !hudLayout.dockHidden.includes(d.id)).map((d) => (
+                  <button key={d.id} className="spd-btn tw-tile" aria-label={d.label} aria-pressed={d.on} aria-disabled={d.why ? true : undefined} title={d.why ?? d.title} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
+                    <UiIcon name={d.icon} size={22} /><span className="spd-btn-label">{d.name ?? d.label}</span><kbd className="spd-keycap">{d.key}</kbd>
                   </button>
-                );
-              })()}
-              <button className="spd-btn tw-tile" title="More actions" aria-label="Menu" aria-pressed={menuOpen} aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-                <UiIcon name="menu" size={22} /><span className="spd-btn-label">Menu</span>
-              </button>
-
+                ))}
+              </div>
               {menuOpen && (
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
                   {dockActions.filter((d) => hudLayout.dockHidden.includes(d.id) || d.id === 'rest').map((d) => (
@@ -4449,7 +4492,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     )}
                     {commsOpen && (
                       <div className="spd-card spd-comms-pop" role="group" aria-label="Party chat and pings">
-                        <PartyOrdersPanel
+                        <React.Suspense fallback={null}>
+                        <LazyPartyOrdersPanel
                           state={coopState}
                           myId={coopClientRef.current!.playerId}
                           onPickTarget={(kind, botId) => {
@@ -4468,6 +4512,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                             void coopClientRef.current?.sendCommand({ type: 'bot_personality', botId, personality })
                           }
                         />
+                        </React.Suspense>
                         <div className="spd-ping-row">
                           {VALID_PING_KINDS.map((pk) => (
                             <button
@@ -4550,7 +4595,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* MODALS */}
       {eng && modal === 'swap' && (
-        <SwapModal
+        <React.Suspense fallback={null}>
+        <LazySwapModal
           engine={eng}
           finds={eng.groundItemsHere().filter((f) => !leftBehindRef.current.has(f.id))}
           onClose={closeSwap}
@@ -4607,6 +4653,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             forceRefresh();
           }}
         />
+        </React.Suspense>
       )}
       {eng && modal === 'none' && ready && state?.status === 'playing' && !spectating && swapFinds.length > 0 && (
         <button className="spd-swap-chip" data-testid="swap-chip" onClick={() => setModal('swap')} aria-label={`Backpack full: swap for ${eng.getDisplayName(swapFinds[0])}`}>
