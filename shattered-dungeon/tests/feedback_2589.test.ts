@@ -114,6 +114,17 @@ describe('#2589 item 2: damage over time', () => {
     for (let i = 0; i < 4 && eng.isHeroInHazard(); i++) expect(eng.escapeHazard()).toBe(true);
     expect(eng.isHeroInHazard()).toBe(false);
   });
+
+  it('Escape gas goes round a wall corner, not through it (a refused step left the hero in the gas)', () => {
+    const { eng, cx, cy, at } = openRoom('ESCAPE');
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) at(cx + dx, cy + dy).toxicGas = 5;
+    at(cx + 1, cy - 1).toxicGas = 0; // the nearest clean tile, past the corner
+    at(cx + 1, cy).type = TileType.Wall;
+    const step = eng.getEscapeStep()!;
+    expect(step).not.toEqual({ x: cx + 1, y: cy - 1 });
+    for (let i = 0; i < 4 && eng.isHeroInHazard(); i++) expect(eng.escapeHazard()).toBe(true);
+    expect(eng.isHeroInHazard()).toBe(false);
+  });
 });
 
 describe('#2589 item 3 and 4: boss and classes', () => {

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ALL_CLASSES, runBalance, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
+import { ALL_CLASSES, runBalance, runBotGame, type BalanceReport, type RunResult } from '../src/sim/balanceBot';
 
 /**
  * Balance harness (#2585 item 9). A seeded bot plays real runs; the bands below are the report's: no class far
@@ -92,6 +92,11 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     if (total >= 5) expect(dot / total).toBeLessThan(0.2);
     else expect(dot).toBeLessThanOrEqual(1);
   });
+
+  // a seep or a spore room across the only way: the bot stepped in, turned back and planned the same route until it died
+  it.each([0, 7, 25])('crosses gas that never clears instead of stepping in and out of it (duelist %i)', (i) => {
+    expect(runBotGame(`BAL-normal-duelist-${i}`, 'duelist', 'normal', { maxDepth: 8 }).cause ?? '').not.toMatch(/toxic gas/);
+  }, 60_000);
 
   // #2589 item 5: the bot used to pick up wands, throwables and seeds and never use them.
   it('the bot uses the wands, throwables and seeds it finds', () => {

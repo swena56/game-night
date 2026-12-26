@@ -18,7 +18,7 @@ import { hasBridgeEscape } from '../core/bridgeSafety';
 import { HUNGER_PECKISH, hungerBlocksRegen, hungerOf, isStarving } from '../core/hunger';
 import { GameEngine } from '../core/engine';
 import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../core/fov';
-import { findPath } from '../core/pathfinding';
+import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
 import { botTalentScore, openTalents } from '../core/talentPaths';
@@ -263,6 +263,20 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   const isLava = (x: number, y: number) =>
     getTile(eng.getFloor(), x, y)?.type === TileType.Lava && eng.state.hero.equipment.armor?.glyph !== 'brimstone';
   const throughLava = (p: { x: number; y: number }[]) => p.some((q) => isLava(q.x, q.y));
+  // gas that never clears (a seep, a spore room) across the only way: the same. Turning back at the first foul tile and
+  // planning the same route again gassed it to death (BAL-normal-duelist-0, -7, -25)
+  let crossing: { x: number; y: number } | null = null;
+  const isFoul = (x: number, y: number) => (getTile(eng.getFloor(), x, y)?.toxicGas ?? 0) > 0.35;
+  /** A calm walk just took a step: if that was into gas, it means to come out on the far side. */
+  const crossTo = (to: { x: number; y: number }) => {
+    if (isFoul(eng.state.hero.x, eng.state.hero.y)) crossing = { x: to.x, y: to.y };
+  };
+  /** The gas along a route would take half the health it has left (damage as in environment.ts). */
+  const tooFoul = (p: { x: number; y: number }[]) => {
+    const f = eng.getFloor();
+    const breaths = p.filter((q) => (getTile(f, q.x, q.y)?.toxicGas ?? 0) > 0.8).length;
+    return breaths * Math.max(1, Math.round(1 + f.depth * 0.4)) >= eng.state.hero.hp / 2;
+  };
   let fireSkip = 0; // no fire near when it last looked: don't search again every step
   let lampGoal: string | undefined; // the cold sconce it is walking to
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
@@ -291,6 +305,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       closeFloor(false);
       depthNow = floor.depth;
       chase = null;
+      crossing = null;
       floorStart = eng.state.turn;
       searched = new Set<number>();
     }
@@ -335,6 +350,15 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (on.length > 0) eng.moveOrAct(on[0].x - hero.x, on[0].y - hero.y);
       if (eng.state.turn !== before) continue;
     }
+    if (!isFoul(hero.x, hero.y) || getTile(floor, hero.x, hero.y)!.fire > 0) crossing = null;
+    if (crossing) {
+      const drink = hero.hp < hero.maxHp * 0.35 && hero.inventory.find((i) => i.templateId === 'potion_healing' && known(eng, i));
+      if (drink && use(drink)) continue;
+      const on = eng.planPathTo(crossing.x, crossing.y);
+      if (on.length > 0) eng.moveOrAct(on[0].x - hero.x, on[0].y - hero.y);
+      if (eng.state.turn !== before) continue;
+      crossing = null;
+    }
     if (eng.isHeroInHazard() && eng.escapeHazard() && eng.state.turn !== before) continue;
     const hereT = getTile(floor, hero.x, hero.y);
     if (hereT && (hereT.toxicGas > 0.2 || hereT.fire > 0)) {
@@ -344,6 +368,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
           if (!dx && !dy) continue;
           const t = getTile(floor, hero.x + dx, hero.y + dy);
           if (!t || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm) continue;
+          if (diagonalBlocked(floor, hero.x, hero.y, dx, dy)) continue;
           if (floor.enemies.some((e) => e.hp > 0 && e.x === hero.x + dx && e.y === hero.y + dy)) continue;
           const v = t.toxicGas + (t.fire > 0 ? 5 : 0);
           if (!best || v < best.v) best = { dx, dy, v };
@@ -387,7 +412,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
           .find((sc) => {
             if (hero.x === sc.fx && hero.y === sc.fy) return true;
             const p = eng.planPathTo(sc.fx, sc.fy);
-            return p.length > 0 && !throughLava(p);
+            return p.length > 0 && !throughLava(p) && !tooFoul(p);
           });
         lampGoal = cold?.id;
         if (cold) {
@@ -398,6 +423,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
             const path = eng.planPathTo(cold.fx, cold.fy);
             if (path.length > 0) {
               eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+              crossTo({ x: cold.fx, y: cold.fy });
               if (eng.state.turn !== before) continue;
             }
           }
@@ -642,7 +668,10 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
           eng.moveOrAct(door.x - hero.x, door.y - hero.y);
         } else {
           const p = findPath(floor, hero.x, hero.y, door.x, door.y, { avoidHazards: true, allowGoalOccupied: true });
-          if (p.length > 1) eng.moveOrAct(p[0].x - hero.x, p[0].y - hero.y);
+          if (p.length > 1) {
+            eng.moveOrAct(p[0].x - hero.x, p[0].y - hero.y);
+            crossTo(door);
+          }
         }
         if (keyCount() < keysBefore) bump(used, 'iron_key');
         if (eng.state.turn !== before) continue;
@@ -658,13 +687,18 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     const unknown = hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(eng, i));
     if (unknown && hero.hp > hero.maxHp * 0.6 && use(unknown)) continue;
     // starving, wounds don't close: resting would only pass the time (P3-10 floor 24)
-    if (hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70 && !isStarving(hero)) {
+    // in a spore room the clear patch moves on: resting there is gassed every few turns (BAND-huntress-10 floor 21)
+    const amongSpores = floor.breathing !== undefined && getTile(floor, hero.x, hero.y)?.roomId === floor.breathing.roomId;
+    if (!amongSpores && hero.hp < hero.maxHp * (strong ? 1 : 0.9) && torchFuel(hero) > 70 && !isStarving(hero)) {
       const m = eng.mendHere();
       if (hero.hp < m.upTo && eng.restUntilHealed(120) > 0) continue;
       // as far as its own torch will mend it: a fire of the place does the rest, if one is near and has warmth to give
       if (hero.hp < hero.maxHp * 0.85 && m.held === 'line' && warmthLeft(floor, hero) > 0 && !overdue() && eng.state.turn > fireSkip) {
         const fire = nearFire(eng, 24);
-        if (fire && walkToFire(eng, fire)) continue;
+        if (fire && walkToFire(eng, fire)) {
+          crossTo(fire);
+          continue;
+        }
         if (!fire) fireSkip = eng.state.turn + 60;
       }
     }
@@ -680,11 +714,11 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     let path = eng.planPathTo(goal.x, goal.y);
     // planPathTo avoids hazards; when a trap or gas blocks the only way, accept the risk like a player would
     if (path.length === 0) path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: false, allowGoalOccupied: true });
-    // a corner behind lava isn't worth the burns when the stairs can be reached without them
-    if (target && throughLava(path)) {
+    // a corner behind lava, or deep gas, isn't worth the burns when the stairs can be reached without them
+    if (target && (throughLava(path) || tooFoul(path))) {
       const down = findPath(floor, hero.x, hero.y, floor.exit.x, floor.exit.y, { avoidHazards: true, allowGoalOccupied: true });
       if (here?.type === TileType.StairsDown && !eng.isOnPerilousStairs() && eng.useStairs()) continue;
-      if (down.length > 0 && !throughLava(down)) {
+      if (down.length > 0 && !throughLava(down) && !tooFoul(down)) {
         goal = floor.exit;
         path = down;
       }
@@ -700,6 +734,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (path.length > 0) {
       if (isLava(path[0].x, path[0].y)) wade = goal;
       eng.moveOrAct(path[0].x - hero.x, path[0].y - hero.y);
+      crossTo(goal);
     } else if (!target && here?.type === TileType.StairsDown) {
       eng.useStairs();
     } else {
@@ -711,8 +746,10 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (spot && (spot.x !== hero.x || spot.y !== hero.y)) {
         const p2 = findPath(floor, hero.x, hero.y, spot.x, spot.y, { avoidHazards: false });
         if (p2.length > 0 && isLava(p2[0].x, p2[0].y)) wade = spot;
-        if (p2.length > 0) eng.moveOrAct(p2[0].x - hero.x, p2[0].y - hero.y);
-        else searched.add(spot.y * floor.width + spot.x);
+        if (p2.length > 0) {
+          eng.moveOrAct(p2[0].x - hero.x, p2[0].y - hero.y);
+          crossTo(spot);
+        } else searched.add(spot.y * floor.width + spot.x);
       } else {
         for (let dy = -4; dy <= 4; dy++) {
           for (let dx = -4; dx <= 4; dx++) searched.add((hero.y + dy) * floor.width + hero.x + dx);

@@ -6190,6 +6190,7 @@ export class GameEngine {
           const nt = floor.tiles[j];
           if (!isPassable(nt.type, false) || nt.type === TileType.Lava || nt.type === TileType.Chasm) continue;
           if (nt.type === TileType.TrapRevealed) continue;
+          if (diagonalBlocked(floor, x, y, dx, dy)) continue; // a step round a wall corner is refused, and the hero stayed in the gas
           if (floor.enemies.some((e) => e.hp > 0 && e.x === nx && e.y === ny)) continue;
           prev[j] = i;
           q.push(j);
