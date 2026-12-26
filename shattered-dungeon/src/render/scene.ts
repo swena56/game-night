@@ -94,6 +94,7 @@ import { drawInOnePass } from './singlePass';
 import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { FramePacer } from './framePacer';
+import { blendPose, foePose, foeReaction, foeWalk, goLimp, hasOwnAttack, poseJoints, REACTION_TIME, rebound, readiness, stepHold } from './foeJoints';
 import { addCrystalSeams, disposeMaterial, disposeObject, ownedTexture, wallBlockGeometry } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
@@ -649,6 +650,7 @@ export class DungeonRenderer {
   private dyingActors: {
     root: THREE.Group;
     body: THREE.Group;
+    joints?: ActorVisual['joints'];
     baseScale: number;
     age: number;
     duration: number;
@@ -3007,6 +3009,7 @@ export class DungeonRenderer {
         const swing = () => {
           attacker.lunge = { dx: ux * timing.reach, dz: uz * timing.reach, t: 1 - when.from, style: move, speed: 1 / dur };
           attacker.missed = !ev.hit;
+          attacker.jarred = false;
         };
         if (when.start > 0) this.queueImpact(when.start, ev.attackerId, swing);
         else swing();
@@ -3064,6 +3067,11 @@ export class DungeonRenderer {
     const defKind = heroSideDef ? '' : defender?.kind ?? this.engine.getFloor().enemies.find((e) => e.id === ev.defenderId)?.kind ?? '';
     const mat: BodyMaterial = heroSideDef ? 'flesh' : bodyMaterial(defKind);
     const defMaxHp = localDef ? this.engine.state.hero.maxHp : this.engine.getFloor().enemies.find((e) => e.id === ev.defenderId)?.maxHp ?? 0;
+    if (defender && !heroSideDef && !this.reduceMotion) {
+      const what = outcome === 'dodge' ? 'miss' : outcome === 'parry' ? 'block' : outcome;
+      defender.react = { kind: what, t: 1, side: (Math.round(ev.x * 3 + ev.y) + ev.defenderId.length) % 2 ? 1 : -1 };
+    }
+    if (attacker && !ranged && outcome === 'block') attacker.jarred = true;
     if (outcome === 'hit' || outcome === 'crit') {
       if (defender) {
         defender.hitFlash = 1;
@@ -3259,6 +3267,7 @@ export class DungeonRenderer {
       this.dyingActors.push({
         root: dyingVis.root,
         body: dyingVis.body,
+        joints: dyingVis.joints,
         baseScale: dyingVis.baseScale,
         age: 0,
         duration: deathDuration(style, Boolean(ev.isBoss)) / Math.min(2.5, this.animSpeed),
@@ -6635,8 +6644,11 @@ export class DungeonRenderer {
       }
 
       // Intent pip: what this foe does next (melee, shot, charge, pull, open to a counter, staggered, fleeing)
+      const intent = cell?.visible && this.engine.state.status === 'playing' ? getEnemyIntent(e, floor, this.engine.state.hero).kind : null;
+      vis.ready = intent ? readiness(intent) : 0;
+      vis.aims = intent === 'ranged' || intent === 'pull';
       if (vis.intentSprite) {
-        const kind = this.intentPips && cell?.visible ? pipKindFor(getEnemyIntent(e, floor, this.engine.state.hero).kind) : null;
+        const kind = this.intentPips && intent ? pipKindFor(intent) : null;
         vis.intentSprite.visible = kind !== null;
         if (kind) {
           const mat = vis.intentSprite.material as THREE.SpriteMaterial;
@@ -6756,7 +6768,8 @@ export class DungeonRenderer {
     }
     this.telegraphMeshes = [];
     for (const vis of this.enemyVisuals.values()) {
-      vis.windupKind = 'none';
+      // threat tiles keep one foe each, so every foe about to strike or shoot is set from its own intent
+      vis.windupKind = vis.aims ? 'ranged' : vis.ready ? 'melee' : 'none';
     }
 
     const playing = this.engine.state.status === 'playing';
@@ -7425,6 +7438,32 @@ export class DungeonRenderer {
         atkPitch = pose.pitch;
         atkLift = pose.lift;
       }
+      // Jaws, claws and paws: this foe's own way of attacking and of walking (foeJoints.ts)
+      let struck: ReturnType<typeof foeReaction> = null;
+      if (vis.react) {
+        vis.react.t -= (dt / REACTION_TIME[vis.react.kind]) * this.animSpeed;
+        // a foe in the middle of its own blow carries on with it
+        if (vis.react.t <= 0 || this.reduceMotion) vis.react = undefined;
+        else struck = foeReaction(vis.kind, vis.joints, vis.react.kind, Ease.pulse(1 - vis.react.t, 0.25) * (1 - Math.max(pose?.wind ?? 0, pose?.strike ?? 0)), vis.react.side);
+      }
+      let walk = vis.kind === 'slime' && !this.reduceMotion ? foeWalk(vis.kind, undefined, pos.stride ?? 0, gait) : null;
+      if (vis.joints) {
+        vis.hold = stepHold(vis.hold ?? 0, vis.ready ?? 0, pose?.phase ?? null, dt, this.reduceMotion);
+        const stance = foePose(vis.kind, pose && vis.jarred && pose.phase !== 'windup' && pose.phase !== 'strike' ? rebound(pose) : pose, vis.hold, this.reduceMotion ? 0 : Math.sin(this.elapsed * 4.5 + (vis.breath ?? 0)));
+        const own = blendPose(stance, struck, struck ? 1 - 0.7 * Ease.pulse(1 - (vis.react?.t ?? 0), 0.25) : 1);
+        const busy = Math.max(pose?.wind ?? 0, pose?.strike ?? 0, vis.hold * 0.7);
+        walk = foeWalk(vis.kind, vis.joints, pos.stride ?? 0, this.reduceMotion ? 0 : gait, this.elapsed + (vis.breath ?? 0), this.reduceMotion ? 1 : busy);
+        if (walk && pose) {
+          // planted for the blow: the legs take the attack's stance instead
+          if (vis.joints.legL) walk.joints = { legL: [pose.stance, 0, 0], legR: [-pose.stance, 0, 0] };
+          else if (vis.joints.legFL) walk.joints = {};
+        }
+        poseJoints(vis.joints, own, walk);
+        if (own) {
+          atkPitch += own.pitch;
+          atkLift += own.lift;
+        }
+      }
       // #2713: the string follows the hand and snaps forward as the arrow leaves
       const string = (vis.root.userData.bowString ??= vis.body.getObjectByName('bowString') ?? null) as THREE.Object3D | null;
       if (string) poseBowString(string, pose && vis.lunge.style === 'draw' ? bowDraw(1 - vis.lunge.t) : 0);
@@ -7478,7 +7517,7 @@ export class DungeonRenderer {
       const idle = 1 - gait;
       const breathe = this.reduceMotion ? 0 : Math.sin(this.elapsed * 2.1 * mood.breathRate + vis.breath);
       const hover = vis.root.userData.gait === 'hover';
-      const bob = gait * Math.abs(Math.sin(stride)) * 0.075 + (hover ? Math.sin(this.elapsed * 3.2 + vis.breath) * 0.04 : idle * breathe * 0.008);
+      const bob = (walk ? walk.lift : gait * Math.abs(Math.sin(stride)) * 0.075) + (hover ? Math.sin(this.elapsed * 3.2 + vis.breath) * 0.04 : idle * breathe * 0.008);
 
       const ax = pos.curX + lx, az = pos.curZ + lz;
       vis.root.position.set(ax, this.groundYAt(ax, az), az);
@@ -7489,9 +7528,9 @@ export class DungeonRenderer {
       vis.root.userData.wade = sink + (sinkTo - sink) * Math.min(1, dt * 12);
       vis.body.position.y = bob + atkLift + (vis.root.userData.wade as number);
 
-      // Monsters without jointed legs waddle in time with their stride; hovering ones just bob
+      // Foes with legs of their own only sway a little; the rest waddle in time with their stride; hovering ones just bob
       if (!vis.leftLeg && vis.root.userData.gait === 'waddle') {
-        vis.body.rotation.z = this.reduceMotion ? 0 : Math.sin(stride) * 0.12 * gait;
+        vis.body.rotation.z = this.reduceMotion ? 0 : walk ? walk.roll : Math.sin(stride) * 0.12 * gait;
       }
 
       // Articulated legs: one swing per tile walked, settling to stand as the actor brakes
@@ -7567,10 +7606,11 @@ export class DungeonRenderer {
       if (wk !== 'none') {
         // a coiled, readable threat pose: slower and smaller than before so it doesn't jitter
         const pulse = this.reduceMotion ? 0 : Math.sin(this.elapsed * (wk === 'critical' ? 9 : 4.5));
-        const want = vis.aspect && wk === 'critical' ? 0 : wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
+        const own = vis.joints !== undefined && hasOwnAttack(vis.kind);
+        const want = own || (vis.aspect && wk === 'critical') ? 0 : wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
         vis.basePitch = (vis.basePitch ?? 0) + (want - (vis.basePitch ?? 0)) * Math.min(1, dt * 8);
         vis.body.rotation.x = vis.basePitch + atkPitch;
-        if (wk === 'aoe' || wk === 'critical') vis.body.position.y += Math.abs(pulse) * 0.05;
+        if (!own && (wk === 'aoe' || wk === 'critical')) vis.body.position.y += Math.abs(pulse) * 0.05;
         if (vis.windupOrb) {
           vis.windupOrb.visible = !vis.aspect && (wk === 'ranged' || wk === 'aoe' || wk === 'critical'); // a guardian's pose says it
           if (vis.windupOrb.visible) {
@@ -7606,6 +7646,12 @@ export class DungeonRenderer {
         const br = pose ? 0 : breathe * 0.014 * mood.breathAmp * idle;
         const sink = pose ? 0 : mood.crouch * (this.reduceMotion ? 0.5 : 1);
         vis.body.scale.set(vis.baseScale * (1 - br * 0.4 + sink * 0.3), vis.baseScale * (1 + br - sink), vis.baseScale * (1 - br * 0.4 + sink * 0.3));
+      }
+      const squash = (walk?.squash ?? 0) + (struck?.squash ?? 0);
+      if (squash) {
+        vis.body.scale.y *= 1 - squash;
+        vis.body.scale.x *= 1 + squash * 0.5;
+        vis.body.scale.z *= 1 + squash * 0.5;
       }
 
       // A guardian's own body language: the pose of the attack it is winding up, then the blow (bossPoses.ts)
@@ -7760,6 +7806,7 @@ export class DungeonRenderer {
       da.age += dt;
       const p = Math.min(1, da.age / da.duration);
       const pose = deathPose(da.style ?? 'topple', p, da.fallDir);
+      if (da.joints) goLimp(da.joints, dt);
       const yaw = da.yaw ?? 0;
       da.root.rotation.set(-pose.pitch, yaw, pose.roll);
       da.body.rotation.set(0, (da.bodyYaw ?? 0) - yaw + pose.spin, 0);

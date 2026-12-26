@@ -18,6 +18,7 @@ function centredBlade(len: number, width: number, thick: number): THREE.BufferGe
   return bladeGeo(len, width, thick).translate(0, -len / 2, 0);
 }
 import { buildMonster } from './monsterModels';
+import { FoeRig, tagBone } from './foeJoints';
 import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
 import type { Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
 import { createBowString } from './bowString';
@@ -31,6 +32,17 @@ export interface ActorVisual {
   leftLeg?: THREE.Object3D;
   rightLeg?: THREE.Object3D;
   weaponPivot?: THREE.Object3D;
+  /** Foes: the parts that move on their own (foeJoints.ts). */
+  joints?: FoeRig['joints'];
+  /** Foes: how wound up it means to stand (readiness), and how far it has got. */
+  ready?: number;
+  /** Foes: how its parts answer the blow it was just offered, 1 to 0 (foeReaction). */
+  react?: { kind: import('./foeJoints').FoeReactionKind; t: number; side: number };
+  /** Foes: the blow being struck was stopped, so it jars back. */
+  jarred?: boolean;
+  /** Foes: it means to attack from range. */
+  aims?: boolean;
+  hold?: number;
   shieldPivot?: THREE.Object3D;
   shieldBarrier?: THREE.Mesh;
   hpBarBg?: THREE.Mesh;
@@ -417,9 +429,9 @@ export function createWardenAura(): THREE.Mesh {
  * Merge the static parts of a model's body into one mesh per material (#2588 item 2). Models are built from many small
  * primitives (a monster was 10-25 draw calls); parts that never move on their own are baked into one geometry per
  * material, so a monster costs a few draw calls. Animated parts (legs, weapon pivot) and anything with children or
- * userData stay as they are.
+ * userData stay as they are. With a `rig`, a material that has parts on a joint bakes into a skinned mesh instead.
  */
-export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | undefined)[] = []): void {
+export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | undefined)[] = [], rig?: FoeRig): void {
   const keepSet = new Set(keep.filter(Boolean) as THREE.Object3D[]);
   const byMat = new Map<THREE.Material, THREE.Mesh[]>();
   for (const child of body.children) {
@@ -431,7 +443,8 @@ export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | unde
     byMat.set(mesh.material, list);
   }
   for (const [mat, meshes] of byMat) {
-    if (meshes.length < 2) continue;
+    const jointed = rig !== undefined && meshes.some((m) => rig.boneOf(m) > 0);
+    if (meshes.length < 2 && !jointed) continue;
     const geos: THREE.BufferGeometry[] = [];
     for (const m of meshes) {
       m.updateMatrix();
@@ -444,6 +457,7 @@ export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | unde
         g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((g.attributes.position.count) * 2), 2));
       }
       g.applyMatrix4(m.matrix);
+      if (jointed) tagBone(g, rig.boneOf(m));
       geos.push(g);
     }
     const merged = mergeGeometries(geos, false);
@@ -458,7 +472,7 @@ export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | unde
       if (g) inUse.add(g);
     });
     for (const m of meshes) if (!inUse.has(m.geometry)) m.geometry.dispose();
-    const out = new THREE.Mesh(merged, mat);
+    const out = jointed ? rig.skin(merged, mat) : new THREE.Mesh(merged, mat);
     out.castShadow = castShadow;
     out.receiveShadow = meshes.some((m) => m.receiveShadow);
     out.userData.mergedParts = meshes.length;
@@ -1324,7 +1338,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const mainMat = pal.main;
   const accentMat = pal.accent;
 
-  if (buildMonster({ body, main: mainMat, accent: accentMat, enemy })) {
+  const rig = new FoeRig();
+  if (buildMonster({ body, main: mainMat, accent: accentMat, enemy, rig })) {
     // sculpted model (monsterModels.ts)
   } else if (enemy.kind === 'rat' || enemy.kind === 'albino_rat' || enemy.kind === 'fetid_rat') {
     // Detailed hunched dungeon rat: sculpted haunches, curved spine, articulated paws, snout with incisors, cupped ears, sinuous tail
@@ -1393,6 +1408,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       const bPaw = new THREE.Mesh(pawGeo, accentMat);
       bPaw.position.set(sx * 0.13, 0.018, -0.11);
       body.add(fLeg, fPaw, bLeg, bPaw);
+      rig.attach(sx < 0 ? 'legFL' : 'legFR', [sx * 0.11, 0.135, 0.14], [fLeg, fPaw]);
+      rig.attach(sx < 0 ? 'legBL' : 'legBR', [sx * 0.13, 0.145, -0.16], [bLeg, bPaw]);
     }
 
     // Three-segment tail curling off to one side (whiskers dropped: too thin to read at play size).
@@ -1408,7 +1425,15 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
         body.add(pustule);
       }
     }
-    body.add(haunch, chest, spineRidge, head, snout, nose, fangL, fangR, earL, earR, eyeL, eyeR, tail1, tail2, tail3);
+    // Lower jaw, tucked under the snout until it bites
+    const jaw = new THREE.Mesh(new SmoothCone(0.05, 0.15, 6), furDark);
+    jaw.rotation.x = Math.PI / 2 + 0.04;
+    jaw.scale.set(1, 1, 0.55);
+    jaw.position.set(0, 0.135, 0.36);
+    body.add(haunch, chest, spineRidge, head, snout, nose, fangL, fangR, earL, earR, eyeL, eyeR, jaw, tail1, tail2, tail3);
+    rig.attach('head', [0, 0.19, 0.17], [head, snout, nose, fangL, fangR, earL, earR, eyeL, eyeR]);
+    rig.attach('jaw', [0, 0.15, 0.28], [jaw], 'head');
+    rig.attach('tail', [0, 0.16, -0.255], [tail1, tail2, tail3]);
   } else if (enemy.kind === 'gnoll') {
     // Scavenger Hound: lean, dangerous quadruped dungeon beast with four articulated legs,
     // curved spine, bristling scruff, recognizable canine head, swept ears, bared fangs, and curved tail.
@@ -1470,12 +1495,16 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     collar.rotation.x = Math.PI / 2 - 0.58;
     collar.position.set(0, 0.47, 0.29);
     body.add(collar);
+    const headParts: THREE.Object3D[] = [neck, collar];
+    const jawParts: THREE.Object3D[] = [];
+    rig.attach('forelegs', [0, 0.38, 0.19], []); // both together in a pounce, one at a time in a trot
     for (let s = 0; s < 5; s++) {
       const ang = (s / 5) * Math.PI * 2;
       const stud = new THREE.Mesh(new SmoothCone(0.014, 0.032, 4), studMat);
       stud.position.set(Math.cos(ang) * 0.125, 0.47 + Math.sin(ang) * 0.06, 0.29 + Math.sin(ang) * 0.09);
       stud.rotation.z = -ang + Math.PI / 2;
       body.add(stud);
+      headParts.push(stud);
     }
 
     // Recognizable canine head: skull, brow ridge, elongated upper muzzle, open lower jaw, bared fangs, nose, ears, glowing eyes
@@ -1502,6 +1531,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       const lowerFang = new THREE.Mesh(new SmoothCone(0.011, 0.038, 4), toothMat);
       lowerFang.position.set(sx * 0.028, 0.472, 0.56);
       body.add(upperFang, lowerFang);
+      headParts.push(upperFang);
+      jawParts.push(lowerFang);
     }
 
     // Swept-back pointed ears
@@ -1513,6 +1544,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
       earInner.position.set(sx * 0.082, 0.65, 0.37);
       earInner.rotation.set(-0.3, 0, -sx * 0.28);
       body.add(ear, earInner);
+      headParts.push(ear, earInner);
     }
 
     // Fierce predator eyes
@@ -1523,15 +1555,22 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
 
     // Four legs: rounded at every joint, so no cut cylinder ends show from above
     for (const sx of [-1, 1]) {
-      body.add(...capsuleLimb(mainMat, [sx * 0.1, 0.38, 0.19], [sx * 0.125, 0.21, 0.18], 0.062, 0.037));
-      body.add(limb(coatDark, [sx * 0.125, 0.21, 0.18], [sx * 0.125, 0.04, 0.235], 0.034, 0.025));
+      const foreParts: THREE.Object3D[] = [];
+      const from = body.children.length;
+      foreParts.push(...capsuleLimb(mainMat, [sx * 0.1, 0.38, 0.19], [sx * 0.125, 0.21, 0.18], 0.062, 0.037));
+      foreParts.push(limb(coatDark, [sx * 0.125, 0.21, 0.18], [sx * 0.125, 0.04, 0.235], 0.034, 0.025));
       body.add(...capsuleLimb(mainMat, [sx * 0.095, 0.38, -0.2], [sx * 0.135, 0.22, -0.16], 0.078, 0.042));
       body.add(...capsuleLimb(coatDark, [sx * 0.135, 0.22, -0.16], [sx * 0.135, 0.13, -0.28], 0.036, 0.027));
       body.add(limb(coatDark, [sx * 0.135, 0.13, -0.28], [sx * 0.135, 0.03, -0.23], 0.027, 0.025));
       for (const z of [0.255, -0.205]) {
-        body.add(part(new SmoothSphere(0.036, 10, 8), coatDark, [sx * 0.13, 0.024, z], undefined, [0.95, 0.65, 1.45]));
-        for (let i = -1; i < 2; i++) body.add(part(new SmoothCone(0.008, 0.028, 4), noseMat, [sx * 0.13 + i * 0.018, 0.016, z + 0.055], [Math.PI / 2, 0, 0]));
+        const paw = [part(new SmoothSphere(0.036, 10, 8), coatDark, [sx * 0.13, 0.024, z], undefined, [0.95, 0.65, 1.45])];
+        for (let i = -1; i < 2; i++) paw.push(part(new SmoothCone(0.008, 0.028, 4), noseMat, [sx * 0.13 + i * 0.018, 0.016, z + 0.055], [Math.PI / 2, 0, 0]));
+        if (z > 0) foreParts.push(...paw);
+        else body.add(...paw);
       }
+      rig.attach(sx < 0 ? 'legBL' : 'legBR', [sx * 0.095, 0.38, -0.2], body.children.slice(from));
+      rig.attach(sx < 0 ? 'legFL' : 'legFR', [sx * 0.1, 0.38, 0.19], foreParts, 'forelegs');
+      body.add(...foreParts);
     }
 
     // A tail that curves up from the haunches in one line
@@ -1539,6 +1578,10 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     body.add(...capsuleLimb(mainMat, tail[0], tail[1], 0.036, 0.031), ...capsuleLimb(coatDark, tail[1], tail[2], 0.031, 0.026), limb(coatDark, tail[2], tail[3], 0.026, 0.004));
 
     body.add(ribcage, waist, haunches, neck, skull, upperMuzzle, lowerJaw, nose, eyeL, eyeR);
+    headParts.push(skull, upperMuzzle, nose, eyeL, eyeR);
+    rig.attach('head', [0, 0.42, 0.22], headParts);
+    rig.attach('jaw', [0, 0.48, 0.44], [lowerJaw, ...jawParts], 'head');
+
   } else {
     // Any kind without its own builder yet (new content): a plain blob, so it still shows up
     const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 1), mainMat);
@@ -1698,7 +1741,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   allyRing.visible = Boolean(enemy.isAlly);
   root.add(allyRing);
 
-  mergeStaticParts(body);
+  if (rig.used) body.add(rig.bones[0]);
+  mergeStaticParts(body, [], rig);
 
   finishModel(root);
   return {
@@ -1722,6 +1766,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     alertKind: null,
     windupKind: 'none',
     windupOrb,
+    joints: rig.used ? rig.joints : undefined,
     hitFlash: 0,
     lunge: { dx: 0, dz: 0, t: 0 },
     baseScale: enemy.scale,

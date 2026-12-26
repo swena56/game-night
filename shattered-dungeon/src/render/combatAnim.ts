@@ -69,6 +69,11 @@ export interface AttackPose {
   /** Off-hand / shield counter-balance rotation (x = raise, y = guard sweep). */
   offhandX: number;
   offhandY: number;
+  /** 0..1: how far wound up, and how far into the blow (1 at impact). Joints are posed from these (foeJoints.ts). */
+  wind: number;
+  strike: number;
+  /** The second of two quick blows (jab2), 0..1..0 after the first has landed; 0 for every other move. */
+  second: number;
   /** Four-phase state: anticipation/windup -> execution/strike -> contact/impact -> recovery. */
   phase: 'windup' | 'strike' | 'contact' | 'recover';
 }
@@ -116,6 +121,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
   let offhandY = 0;
   let twist = 0;
   let stance = 0;
+  let second = 0;
   const wind = phase === 'windup' ? outCubic(p / windEnd) : phase === 'strike' ? 1 - s : 0;
   const postContact = phase === 'contact' || phase === 'recover';
   switch (move) {
@@ -152,7 +158,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       break;
     case 'jab2': {
       // two quick pokes: the first lands at impactAt, the second during recovery
-      const second = postContact ? Math.sin(clamp01((p - impactAt) / (1 - impactAt) / 0.6) * Math.PI) : 0;
+      second = postContact ? Math.sin(clamp01((p - impactAt) / (1 - impactAt) / 0.6) * Math.PI) : 0;
       weaponX = 1.15 * Math.max(s, second) - 0.32 * wind;
       weaponZ = -0.35 * s + 0.35 * second;
       pitch = 0.11 * Math.max(s, second);
@@ -212,7 +218,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       pitch = -0.14 * wind + 0.22 * s;
       stance = -0.15 * wind + 0.3 * s;
   }
-  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, phase };
+  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, wind, strike: s, second, phase };
 }
 
 /** Hero move from weapon family (melee) or the ranged kind it is using. */

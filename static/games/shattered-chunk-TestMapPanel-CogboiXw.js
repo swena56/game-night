@@ -1,5 +1,5 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cr as G, em as _, dE as f, en as W, eo as M, ep as H, dY as R, eq as D, er as Y, es as X, et as q, eu as U, ev as K, ew as J, ex as V, ey as Q, ez as Z, eA as I, eB as P, eC as tt, eD as et, eE as B, eF as E, eG as st, eH as at, ee as ot, eI as lt, eJ as nt, eK as it, e8 as rt, eL as dt, eM as ct, a2 as ht, l as T, U as N, eN as pt, af as ut, eO as mt } from "./shattered-chunk-gameNightEntry-DTg2JelC.js";
+import { cl as G, eg as _, dy as f, eh as W, ei as M, ej as H, dS as L, ek as D, el as X, em as Y, en as q, eo as U, ep as K, eq as V, er as J, es as Q, et as Z, eu as I, ev as P, ew as tt, ex as et, ey as B, ez as E, eA as st, eB as at, e8 as ot, eC as lt, eD as nt, eE as it, e2 as rt, eF as dt, eG as ct, a2 as ht, l as T, U as N, eH as pt, af as ut, eI as mt } from "./shattered-chunk-gameNightEntry-l-Ntkts-.js";
 const A = {
   "#": f.Wall,
   ".": f.Floor,
@@ -117,9 +117,9 @@ const xt = [
   searching: "#c084fc",
   disengaged: "#38bdf8"
 }, ft = (t) => {
-  const n = J(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
+  const n = V(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
   return `
-    ${V(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
+    ${J(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
 }, b = 7, jt = ({ engine: t }) => {
   const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = H(i).at(-1);
   k.useEffect(() => {
@@ -130,7 +130,7 @@ const xt = [
       for (let $ = 0; $ < i.width; $++) {
         const x = i.tiles[d * i.width + $];
         if (x.type !== f.Void) {
-          if (R(x.type)) a.fillStyle = "#1e293b";
+          if (L(x.type)) a.fillStyle = "#1e293b";
           else if (l === "light") {
             const o = D(i, $, d, { hero: m }).brightness;
             a.fillStyle = `rgb(${Math.round(24 + o * 231)},${Math.round(24 + o * 190)},${Math.round(32 + o * 90)})`;
@@ -161,7 +161,7 @@ const xt = [
     ] }),
     /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * b, height: i.height * b, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
     /* @__PURE__ */ e.jsxs("pre", { "data-testid": "eco-readout", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: [
-      `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${Y}, feuds ${i.feuds ?? 0}/${X}, bodies ${i.carrion?.length ?? 0}
+      `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${X}, feuds ${i.feuds ?? 0}/${Y}, bodies ${i.carrion?.length ?? 0}
 `,
       `you are ${q(i, m) ? "given away by the light here" : "only as visible as your torch"}
 `,
@@ -227,13 +227,13 @@ const kt = ({ engine: t, onRefresh: n }) => {
       wt(t)
     ] })
   ] });
-}, vt = Object.keys(B), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, L = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
+}, vt = Object.keys(B), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, R = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
   const n = t.getFloor(), l = lt(n), p = n.enemies.find((s) => s.isBoss && s.hp > 0), r = t.state.hero;
   if (!l) return null;
   const c = 11, i = p?.windup?.tiles ?? [], m = i.length ? nt(n, r, i) ?? [] : [], j = p ? it(n, p.x, p.y, r.x, r.y, { avoidHazards: !1, allowGoalOccupied: !0 }) : [], u = (s) => `${(s.x - l.x + 0.5) * c},${(s.y - l.y + 0.5) * c}`, g = [];
   for (let s = l.y; s < l.y + l.h; s++)
     for (let a = l.x; a < l.x + l.w; a++) {
-      const h = n.tiles[s * n.width + a], d = h.type === f.Lava ? "#b45309" : h.type === f.Water ? "#155e75" : R(h.type) ? "#78716c" : rt(h.type, !1) ? dt(n, a, s) ? "#57461f" : "#1c1a26" : "#111";
+      const h = n.tiles[s * n.width + a], d = h.type === f.Lava ? "#b45309" : h.type === f.Water ? "#155e75" : L(h.type) ? "#78716c" : rt(h.type, !1) ? dt(n, a, s) ? "#57461f" : "#1c1a26" : "#111";
       g.push(/* @__PURE__ */ e.jsx("rect", { x: (a - l.x) * c, y: (s - l.y) * c, width: c - 1, height: c - 1, fill: h.fire > 0 ? "#ea580c" : d }, `${a},${s}`));
     }
   return /* @__PURE__ */ e.jsxs("svg", { width: l.w * c, height: l.h * c, role: "img", "aria-label": "Arena: lit ground, marked tiles, paths", "data-testid": "boss-lab-map", style: { display: "block", margin: "4px 0" }, children: [
@@ -245,7 +245,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
     /* @__PURE__ */ e.jsx("circle", { cx: (r.x - l.x + 0.5) * c, cy: (r.y - l.y + 0.5) * c, r: 4, fill: "#60a5fa" })
   ] });
 }, Ct = ({ engine: t, onRefresh: n }) => {
-  const [l, p] = F.useState(""), r = F.useRef(L(t.state.turn));
+  const [l, p] = F.useState(""), r = F.useRef(R(t.state.turn));
   F.useEffect(() => t.events.subscribe((s) => {
     const a = r.current, h = (d) => {
       a.log = [...a.log.slice(-39), `${t.state.turn} ${d}`];
@@ -258,7 +258,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-boss-lab", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Encounter laboratory" }) }),
     /* @__PURE__ */ e.jsx("div", { children: vt.map((s, a) => /* @__PURE__ */ e.jsx("button", { className: "spd-btn", style: C, "data-testid": `boss-lab-${s}`, onClick: m(() => {
-      t.debugVisitBoss((a + 1) * 5), r.current = L(t.state.turn);
+      t.debugVisitBoss((a + 1) * 5), r.current = R(t.state.turn);
     }), children: s.replace(/_/g, " ") }, s)) }),
     c && i && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
       /* @__PURE__ */ e.jsxs("div", { children: [
