@@ -402,6 +402,8 @@ export interface Motion {
 
 /** Cruise speed (tiles/s), acceleration and braking at animation speed 1. */
 export const LOCO = { cruise: 10, accel: 62, brake: 78, snapDist: 4.2 };
+/** The controlled hero should reach the next tile within the cadence of a held movement key. */
+export const HERO_WALK_SPEED_MULTIPLIER = 1.5;
 
 /**
  * Move toward the authoritative tile with acceleration and braking. Chained steps (auto-walk, a bot's path) flow

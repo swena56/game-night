@@ -2340,7 +2340,52 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   // Keyboard controls (WASD / Arrows / Numpad / Q&E rotate / Space wait / S search / I inventory / Escape)
   useEffect(() => {
+    let heldArrow: string | null = null;
+    let arrowTimer: number | undefined;
+    const releaseArrow = () => {
+      heldArrow = null;
+      window.clearTimeout(arrowTimer);
+    };
+    const gameplayBlocked = (eng: GameEngine) => isGameplayKeyBlocked({
+      modal,
+      titleOpen,
+      windowInWay: Boolean(windowInWay(rootRef.current)),
+      abandonAsk: Boolean(abandonAskRef.current),
+      sandboxOpen: sandboxOpenRef.current,
+      replayOpen: replayOpenRef.current,
+      ready: readyRef.current,
+      hasCrownOffer: Boolean(eng.state.hasAmulet && !eng.state.ascending),
+      hasBoonOffer: (eng.state.boonOffer?.length ?? 0) > 0,
+    });
+    const walkWithArrow = (key: string, eng: GameEngine, [dx, dy]: [number, number]) => {
+      const depth = eng.state.currentDepth;
+      heldArrow = key;
+      const tick = () => {
+        const turn = eng.state.turn;
+        const { x, y } = eng.state.hero;
+        stepRef.current(eng, dx, dy);
+        if (eng.state.turn === turn && eng.state.hero.x === x && eng.state.hero.y === y) {
+          releaseArrow();
+          return;
+        }
+        arrowTimer = window.setTimeout(() => {
+          if (heldArrow !== key || document.hidden || engineRef.current !== eng || coopStateRef.current ||
+              eng.state.status !== 'playing' || eng.state.currentDepth !== depth || gameplayBlocked(eng) ||
+              photoModeRef.current || targetModeRef.current || autoWalkTimerRef.current !== null || exploringRef.current ||
+              document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) {
+            releaseArrow();
+            return;
+          }
+          tick();
+        }, 150);
+      };
+      tick();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === heldArrow) releaseArrow();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.repeat) releaseArrow();
       if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.tw-map-full'))) return;
       // typing goes to the field, but Escape still closes the window around it
       if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
@@ -2410,17 +2455,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setModal('none');
         return;
       }
-      if (isGameplayKeyBlocked({
-        modal,
-        titleOpen,
-        windowInWay: Boolean(windowInWay(rootRef.current)),
-        abandonAsk: Boolean(abandonAskRef.current),
-        sandboxOpen: sandboxOpenRef.current,
-        replayOpen: replayOpenRef.current,
-        ready: readyRef.current,
-        hasCrownOffer: Boolean(eng.state.hasAmulet && !eng.state.ascending),
-        hasBoonOffer: (eng.state.boonOffer?.length ?? 0) > 0,
-      })) return;
+      if (gameplayBlocked(eng)) return;
 
       const binds = prefsRef.current.keyBindings;
       const action = actionForKey(e.key, binds);
@@ -2514,9 +2549,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
       if (step) {
         e.preventDefault();
+        const repeatInGame = e.key.startsWith('Arrow') && !coopStateRef.current && !targetModeRef.current &&
+          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+        // Browser auto-repeat has an OS-dependent pause followed by bursts faster than the walk animation.
+        if (repeatInGame && e.repeat) return;
         if (stopAutoWalk()) return;
         if (aimStepRef.current(step[0], step[1])) return;
-        stepRef.current(eng, step[0], step[1]);
+        if (repeatInGame) walkWithArrow(e.key, eng, step);
+        else stepRef.current(eng, step[0], step[1]);
       } else if (action === 'wait') {
         e.preventDefault();
         stopAutoWalk();
@@ -2614,8 +2654,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
 
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [titleOpen, modal, stopAutoWalk, syncAndSave]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseArrow);
+    document.addEventListener('visibilitychange', releaseArrow);
+    return () => {
+      releaseArrow();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseArrow);
+      document.removeEventListener('visibilitychange', releaseArrow);
+    };
+  }, [titleOpen, modal, pingMode, orderMode, stopAutoWalk, syncAndSave]);
 
   // A HUD button clicked with a mouse or finger lets go of the keyboard, so Enter and Space go back to the hero instead of
   // pressing it again. Buttons reached with Tab (detail 0) keep their focus, and windows manage their own.

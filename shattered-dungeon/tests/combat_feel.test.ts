@@ -7,6 +7,7 @@ import {
   deathStyle,
   enemyMove,
   gaitAmount,
+  HERO_WALK_SPEED_MULTIPLIER,
   heroMove,
   MOVE_TIMING,
   statusLabel,
@@ -157,6 +158,14 @@ describe('locomotion: no sliding, snapping or skating', () => {
     }
     expect(t).toBeGreaterThan(0.12);
     expect(t).toBeLessThan(0.32);
+  });
+
+  it('the controlled hero shows motion on the first frame and reaches one tile before the next held key step', () => {
+    const m: Motion = { curX: 0, curZ: 0, targetX: 1, targetZ: 0 };
+    const dt = 1 / 60;
+    expect(stepMotion(m, dt, HERO_WALK_SPEED_MULTIPLIER)).toBeGreaterThan(0.03);
+    for (let frame = 1; frame < 9; frame++) stepMotion(m, dt, HERO_WALK_SPEED_MULTIPLIER);
+    expect(m.curX).toBe(1);
   });
 
   it('keeps up with auto-walk (a step every 95 ms) without stopping on each tile', () => {

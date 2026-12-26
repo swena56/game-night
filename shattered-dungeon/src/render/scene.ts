@@ -110,6 +110,7 @@ import {
   enemyMove,
   gaitAmount,
   guardReaction,
+  HERO_WALK_SPEED_MULTIPLIER,
   heroMove,
   impactLook,
   MOVE_TIMING,
@@ -7241,7 +7242,8 @@ export class DungeonRenderer {
       if (!pos) return;
       const preX = pos.curX;
       const preZ = pos.curZ;
-      const moved = stepMotion(pos, dt, this.animSpeed);
+      const walkSpeed = vis === this.heroVisual ? this.animSpeed * HERO_WALK_SPEED_MULTIPLIER : this.animSpeed;
+      const moved = stepMotion(pos, dt, walkSpeed);
       const mvx = pos.curX - preX;
       const mvz = pos.curZ - preZ;
       // Footfalls follow the presentation path, never authoritative state or callbacks. Only visible actors on
@@ -7262,7 +7264,7 @@ export class DungeonRenderer {
       } else if (!waterCell?.visible || !wading || !vis.root.visible) {
         vis.root.userData.waterStride = undefined;
       }
-      const gait = this.reduceMotion ? Math.min(1, gaitAmount(pos.vel, this.animSpeed)) * 0.5 : gaitAmount(pos.vel, this.animSpeed);
+      const gait = gaitAmount(pos.vel, walkSpeed) * (this.reduceMotion ? 0.5 : 1);
       if (vis.breath === undefined) {
         let h = 0;
         for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
@@ -8332,9 +8334,9 @@ export class DungeonRenderer {
     const desiredTarget = this.followHero
       ? this.desiredTargetTmp.set(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
       : this.desiredTargetTmp.set(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
-    // Real frame time (not the 0.05 s-capped dt), so a slow device or a headless watcher at a few fps still keeps
-    // the hero framed; at 60 fps this matches the old dt * 8. Hit-stop keeps its slowed camera.
-    const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-8 * Math.min(0.5, this.lastFrameSec));
+    // Follow the already interpolated hero closely. Manual pan and hit-stop retain their slower easing.
+    const followRate = this.followHero ? 14 : 8;
+    const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-followRate * Math.min(0.5, this.lastFrameSec));
     this.camTarget.lerp(desiredTarget, camK);
 
     let shakeX = 0;
