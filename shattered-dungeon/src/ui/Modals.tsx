@@ -2,6 +2,7 @@ import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import { DIFFICULTY_TEXT } from '../core/difficulty';
 import { AIDS, type AidId } from '../core/aids';
 import type { StationOffer } from '../core/section4Features';
+import { attuneRefusal, gathersCharge } from '../core/attunement';
 import { DUST_REROLL_COST,salvageMaterialYield,SCRAP_REINFORCE_COST } from '../core/crafting';
 import { unitSalePrice } from '../core/inventoryRules';
 import type { MerchantKind } from '../core/economy';
@@ -256,6 +257,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const [showFilters, setShowFilters] = useState(invMemory.quick !== 'none' || invMemory.rarity !== 'any');
   const [showMobileTools, setShowMobileTools] = useState(false);
   const [confirmSalvage, setConfirmSalvage] = useState<string | null>(null);
+  /** The floor item whose Salvage was tapped once (#2796). */
+  const [sureGroundId, setSureGroundId] = useState<string | null>(null);
   const [upgradeMode, setUpgradeMode] = useState<{ scrollId: string; kind: 'upgrade' | 'identify' | 'rune' } | null>(null);
   const setSelectedId = (id: string | null) => {
     setSelectedIdRaw(id);
@@ -531,6 +534,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
     setSelectedId(swapTarget.id);
   };
 
+  const attuneWhy = selected?.category === 'wand' ? attuneRefusal(hero, selected.id, engine.getVisibleEnemies()) : null;
+
   // Enter executes primary action on selected item
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -683,6 +688,20 @@ export const InventoryModal: React.FC<ModalProps> = ({
               </button>
             ) : (
               <span className="spd-hint-line">Pick an item below, then “Swap” in its details.</span>
+            )}
+            {!salvageRefusal(swapTarget) && (
+              <button
+                className="spd-btn"
+                data-testid="bag-salvage-ground"
+                aria-label={`Salvage ${engine.getDisplayName(swapTarget)} from the floor for ${salvageValue(swapTarget)} gold`}
+                onClick={() => {
+                  if (sureGroundId !== swapTarget.id) return setSureGroundId(swapTarget.id);
+                  setSureGroundId(null);
+                  run({ type: 'salvage_ground', groundItemId: swapTarget.id }, () => engine.salvageGroundItem(swapTarget.id));
+                }}
+              >
+                <UiIcon name="salvage" size={14} /> {sureGroundId === swapTarget.id ? 'Sure? ' : ''}Salvage it (+{salvageValue(swapTarget)}g)
+              </button>
             )}
             {onOpenSwap && freeSlots(hero) <= 0 && (
               <button className="spd-btn" data-testid="open-swap" onClick={onOpenSwap}>Compare &amp; swap…</button>
@@ -1023,6 +1042,20 @@ export const InventoryModal: React.FC<ModalProps> = ({
                         >
                           <UiIcon name="torch" size={14} /> Render into oil (+{renderOilFor(selected.templateId)})
                         </button>
+                      )}
+                      {!isEquipped && selected.category === 'wand' && Boolean(selected.maxCharges) && !engine.getFloor().plainSenses && !gathersCharge(hero, selected) && (
+                        <>
+                          <button
+                            className="spd-btn"
+                            data-testid="attune-wand"
+                            disabled={Boolean(attuneWhy)}
+                            title="Let this wand gather charge in place of another"
+                            onClick={() => run({ type: 'attune_wand', itemId: selected.id }, () => engine.attuneWand(selected.id))}
+                          >
+                            <UiIcon name="bolt" size={14} /> Attune
+                          </button>
+                          {attuneWhy && <span className="spd-hint-line">{attuneWhy}</span>}
+                        </>
                       )}
                       {!isEquipped &&
                         selected.category === 'wand' &&

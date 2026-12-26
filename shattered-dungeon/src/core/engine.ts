@@ -2,7 +2,7 @@ import type { TieId } from './encounterTies';
 import { sigilHolds, sigilKnits } from './aegis';
 import { aidMults, sanitizeAids } from './aids';
 import { replaceRetired } from './retired';
-import { attunedWands } from './attunement';
+import { attuneRefusal, attunedWands, attuneWand } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, previewFall, rescueCall, tickSetPieces } from './actions/setpieces';
@@ -3369,6 +3369,21 @@ export class GameEngine {
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return { ok: true, gold: res.value.gold };
+  }
+
+  /** Choose which wand gathers charge (#2795). Free, but not with a foe awake in sight. */
+  public attuneWand(itemId: string): boolean {
+    if (this.state.status !== 'playing' || this.getFloor().plainSenses) return false;
+    const hero = this.state.hero;
+    const why = attuneRefusal(hero, itemId, this.getVisibleEnemies());
+    if (why) {
+      this.addLog(why, 'info');
+      return false;
+    }
+    attuneWand(hero, itemId);
+    this.addLog(`You attune to ${this.getDisplayName(hero.inventory.find((i) => i.id === itemId)!)}. It gathers charge as you go.`, 'info');
+    this.events.emit({ type: 'state_updated' });
+    return true;
   }
 
   public setItemMark(itemId: string, mark: ItemMark, on: boolean): boolean {

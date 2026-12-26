@@ -1101,6 +1101,8 @@ export interface Hero {
   lessons?: string[];
   /** Optional rules that salvage matching pickups automatically. Off unless the player turns them on. */
   autoSalvage?: import('./inventoryRules').AutoSalvageRules;
+  /** Wands the player chose to attune to, newest first (attunement.ts, #2795). */
+  attuned?: string[];
   /** #55: Smart auto-pickup filters. */
   autoPickup?: import('./inventoryRules').AutoPickupConfig;
   /** #56: 2-slot quick-swap loadout presets. */

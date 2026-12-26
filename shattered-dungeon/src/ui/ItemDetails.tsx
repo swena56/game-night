@@ -111,7 +111,7 @@ export const ItemDetails: React.FC<ItemDetailsProps> = ({ engine, item, worn = f
         {item.category === 'wand' && !engine.getFloor().plainSenses && (
           <p className="spd-hint-line">{gathersCharge(hero, item)
             ? 'Attuned: gathers charge as you go.'
-            : `Not attuned: keeps what it holds. Only your best ${attunedLimit(hero) === 1 ? 'wand gathers' : `${attunedLimit(hero)} wands gather`} charge.`}</p>
+            : `Not attuned: keeps what it holds. Only ${attunedLimit(hero) === 1 ? 'one wand gathers' : `${attunedLimit(hero)} wands gather`} charge: your best, unless you attune another.`}</p>
         )}
       </>)}
 

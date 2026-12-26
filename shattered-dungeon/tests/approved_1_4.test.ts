@@ -1,6 +1,7 @@
 // 1.4: the choices the owner approved on 24 December, and reports #2793 and #2794.
 import { describe, expect, it } from 'vitest';
 import { talentDraft } from '../src/core/actions/heroActions';
+import { attunedWands } from '../src/core/attunement';
 import { sanitizeAids } from '../src/core/aids';
 import { createItemFromTemplate, ITEM_TEMPLATES } from '../src/core/content';
 import { CoopEngine } from '../src/core/coopEngine';
@@ -14,6 +15,7 @@ import { RETIRED } from '../src/core/retired';
 import { darknessMult } from '../src/core/sanity';
 import { canTake, CLASS_PATHS, finishedPath, openTalents } from '../src/core/talentPaths';
 import type { HeroClass } from '../src/core/types';
+import { isValidCommand } from '../server/roomManager';
 import { matesCaught } from '../src/ui/mates';
 
 const solo = (seed = 'APP', heroClass: HeroClass = 'warrior') => new GameEngine({ seed, difficulty: 'normal', heroClass, maxDepth: 25 });
@@ -215,6 +217,17 @@ describe('co-op has them too', () => {
     expect(h.inventory.length).toBe(pack);
     expect(f.groundItems.some((g) => g.item.id === 'coop-axe')).toBe(false);
     expect(f.groundItems.some((g) => g.item.id === 'coop-far')).toBe(true);
+  });
+  it('attunes the wand its carrier picks, on the wire too (#2795)', () => {
+    const eng = party();
+    const h = eng.state.heroes.p1;
+    eng.state.floors[1].enemies = [];
+    h.inventory = ['one', 'two'].map((id, i) => Object.assign(createItemFromTemplate('wand_magic_missile', id), { level: 1 - i }));
+    const cmd = { type: 'attune_wand', itemId: 'two' } as const;
+    expect(isValidCommand(cmd)).toBe(true);
+    expect(eng.handlePlayerCommand('p2', cmd).ok).toBe(false);
+    expect(eng.handlePlayerCommand('p1', cmd).ok).toBe(true);
+    expect(attunedWands(h).map((i) => i.id)).toEqual(['two']);
   });
   it('a restored room turns retired items into the ones that took their place', () => {
     const eng = party();

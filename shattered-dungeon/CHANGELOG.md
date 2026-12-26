@@ -73,6 +73,9 @@ Seven rounds of work that had only ever been played apart, brought together, and
 - The armorer can work a property of your choosing into Common or Uncommon gear, once a piece.
 - Item details say what a piece works with, what it clashes with and what it still needs. Comparing says what you gain and give up.
   The backpack has a "Fits my gear" filter.
+- You choose which wand gathers charge: tap Attune on it in the backpack, whenever no waking foe is in sight. It takes no turn,
+  and until you choose it is still your best one (#2795).
+- The backpack can salvage what lies under you without picking it up, as the "Backpack full" window already could (#2796).
 - **Echoes of the Depths**: 52 new items, 199 in all. Axes, spears and daggers for every region, and armor, rings, wands,
   draughts, scrolls, throwables, torch oils, seeds and three charged artifacts. Each asks something of where you stand: in water,
   against a wall, in the dark, behind a shield, beside a crowd, or facing a foe that is winding up. They take the place of other

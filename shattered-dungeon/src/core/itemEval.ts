@@ -256,7 +256,7 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
     }
     reasons.push(sameCarried.length ? 'Another copy means more charges in the pack.' : 'A power you have no other way to use.');
     const gathers = attunedLimit(hero);
-    reasons.push(`Only your best ${gathers === 1 ? 'wand gathers' : `${gathers} wands gather`} charge. The rest keep what they hold.`);
+    reasons.push(`Only ${gathers === 1 ? 'one wand gathers' : `${gathers} wands gather`} charge: your best, or those you attune to. The rest keep what they hold.`);
     return done('sidegrade', 0, deltas);
   }
 

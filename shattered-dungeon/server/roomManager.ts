@@ -81,7 +81,7 @@ const COMMANDS: Record<PlayerCommand['type'], true> = {
   haggle: true, imbue_staff: true, render_food: true, choose_boon: true, weapon_art: true, party_order: true, cancel_orders: true,
   bot_personality: true, torch: true, torch_stance: true, extract: true, choose_relic: true, choose_edge: true, map_note: true,
   crack_door: true, brace: true, choose_prep: true, sell_items: true, buyback: true, salvage_items: true, item_mark: true,
-  auto_salvage: true, swap_ground: true, salvage_ground: true, set_quickslot: true, party_ask: true, party_answer: true, hand_turn: true, breach: true,
+  auto_salvage: true, attune_wand: true, swap_ground: true, salvage_ground: true, set_quickslot: true, party_ask: true, party_answer: true, hand_turn: true, breach: true,
   pickup_ground: true, use_ground_item: true, auto_pickup: true, use_station: true,
 };
 const COMMAND_TYPES = new Set(Object.keys(COMMANDS) as PlayerCommand['type'][]);

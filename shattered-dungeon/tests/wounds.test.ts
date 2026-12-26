@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ATTUNED, attunedWands } from '../src/core/attunement';
+import { ATTUNED, attunedWands, attuneWand } from '../src/core/attunement';
 import { applyPotion } from '../src/core/actions/consumables';
-import { createItemFromTemplate } from '../src/core/content';
+import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { CoopEngine } from '../src/core/coopEngine';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
 import { DRAUGHT_AGAIN, DRAUGHT_SETTLES, draughtShare } from '../src/core/difficulty';
@@ -161,6 +161,37 @@ describe('attunement', () => {
     const inventory = [wand('a', 1), wand('b', 3), wand('c', 3), wand('d', 0)];
     expect(attunedWands({ heroClass: 'warrior', inventory }).map((i) => i.id)).toEqual(['b'].slice(0, ATTUNED.other));
     expect(attunedWands({ heroClass: 'mage', inventory }).map((i) => i.id)).toEqual(['b', 'c', 'a', 'd'].slice(0, ATTUNED.mage));
+  });
+
+  it('a chosen wand goes before the best, and only its wearer can choose it, out of sight of foes (#2795)', () => {
+    const { eng, hero } = at(1);
+    const floor = eng.getFloor();
+    floor.enemies = [];
+    hero.inventory = [wand('low', 0), wand('mid', 1), wand('high', 2)];
+    expect(eng.attuneWand('nope')).toBe(false);
+    expect(eng.attuneWand('high'), 'already the best').toBe(false);
+    const foe = { ...createEnemyFromTemplate('rat', 'r', hero.x, hero.y, 'normal'), aiState: 'hunting' as const };
+    floor.enemies = [foe];
+    floor.tiles[hero.y * floor.width + hero.x].visible = true;
+    expect(eng.attuneWand('low'), 'a foe in sight').toBe(false);
+    floor.enemies = [{ ...foe, aiState: 'sleeping' as const }];
+    const turn = eng.state.turn;
+    expect(eng.attuneWand('low')).toBe(true);
+    expect(eng.state.turn).toBe(turn);
+    expect(attunedWands(hero).map((i) => i.id)).toEqual(['low']);
+    floor.enemies = [];
+    for (let i = 0; i < 40; i++) eng.waitTurn();
+    expect(hero.inventory.find((i) => i.id === 'low')!.charges).toBeGreaterThan(0);
+    expect(hero.inventory.find((i) => i.id === 'high')!.charges).toBe(0);
+    hero.inventory = hero.inventory.filter((i) => i.id !== 'low');
+    expect(attunedWands(hero).map((i) => i.id), 'gone: back to the best').toEqual(['high']);
+  });
+
+  it('with every place chosen, the oldest choice gives way', () => {
+    const h = { heroClass: 'cleric' as const, inventory: ['a', 'b', 'c', 'd', 'e'].map((id, i) => wand(id, i)), attuned: undefined as string[] | undefined };
+    for (const id of ['a', 'b', 'c', 'd']) attuneWand(h, id);
+    expect(h.attuned).toEqual(['d', 'c', 'b']);
+    expect(attunedWands(h).map((i) => i.id)).toEqual(['d', 'c', 'b']);
   });
 
   it('only those gather charge as turns pass; the rest keep what they hold', () => {

@@ -134,6 +134,7 @@ export type PlayerCommand =
   | { type: 'buyback'; itemId: string }
   | { type: 'salvage_items'; itemIds: string[] }
   | { type: 'item_mark'; itemId: string; mark: 'junk' | 'locked' | 'favorite'; on: boolean }
+  | { type: 'attune_wand'; itemId: string }
   | { type: 'auto_salvage'; rules: import('./inventoryRules').AutoSalvageRules }
   | { type: 'auto_pickup'; rules: import('./inventoryRules').AutoPickupConfig }
   | { type: 'salvage_ground'; groundItemId: string }

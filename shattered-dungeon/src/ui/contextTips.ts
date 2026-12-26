@@ -88,7 +88,7 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'spare_wand',
     title: 'A spent wand',
-    body: 'Only your best wands gather charge by themselves. The others can be refilled by merchants who know wands, or sold.',
+    body: 'Only the wands you are attuned to gather charge: your best, unless you attune another in the backpack. The rest can be refilled by merchants who know wands, or sold.',
     when: (s) => s.hero.inventory.some((i) => i.category === 'wand' && i.charges === 0 && !gathersCharge(s.hero, i)),
   },
   {

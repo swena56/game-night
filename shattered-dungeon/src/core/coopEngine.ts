@@ -1,6 +1,6 @@
 import { sigilHolds, sigilKnits } from './aegis';
 import { replaceRetired } from './retired';
-import { attunedWands } from './attunement';
+import { attuneRefusal, attunedWands, attuneWand } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
@@ -1675,6 +1675,7 @@ export class CoopEngine {
       command.type === 'buyback' ||
       command.type === 'salvage_items' ||
       command.type === 'item_mark' ||
+      command.type === 'attune_wand' ||
       command.type === 'auto_salvage' ||
       command.type === 'auto_pickup' ||
       command.type === 'swap_ground' ||
@@ -2425,6 +2426,18 @@ export class CoopEngine {
       const item = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].find((i) => i?.id === cmd.itemId);
       if (!item || (cmd.mark !== 'junk' && cmd.mark !== 'locked' && cmd.mark !== 'favorite')) return false;
       return setMark(item, cmd.mark, Boolean(cmd.on));
+    }
+    if (cmd.type === 'attune_wand') {
+      if (this.state.match) return false; // every wand gathers in a match
+      const floor = this.getFloor();
+      const id = String(cmd.itemId);
+      const why = attuneRefusal(hero, id, floor.enemies.filter((e) => e.hp > 0 && Boolean(getTile(floor, e.x, e.y)?.visible)));
+      if (why) {
+        this.lastRejectReason = why;
+        return false;
+      }
+      attuneWand(hero, id);
+      return true;
     }
     if (cmd.type === 'auto_salvage') {
       hero.autoSalvage = sanitizeAutoSalvage(cmd.rules);
