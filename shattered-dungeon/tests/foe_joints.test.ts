@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createEnemyFromTemplate } from '../src/core/content';
 import { attackPose, enemyMove, MOVE_TIMING } from '../src/render/combatAnim';
-import { foeAttackPose, foePose, foeWalk, hasOwnAttack, poseJoints, readiness, stepHold } from '../src/render/foeJoints';
+import { blendPose, foeAttackPose, foePose, foeReaction, foeWalk, goLimp, hasOwnAttack, poseJoints, readiness, rebound, stepHold, type FoeReactionKind } from '../src/render/foeJoints';
 import { createEnemyModel, type ActorVisual } from '../src/render/models';
 import { disposeObject } from '../src/render/sceneResources';
 import type { EnemyKind } from '../src/core/types';
@@ -218,5 +218,52 @@ describe('walking', () => {
     expect(hasOwnAttack('bell_ringer')).toBe(false);
     expect(hasOwnAttack('skeleton')).toBe(true);
     expect(foeWalk('golem', undefined, 1, 1)).toBeNull();
+  });
+});
+
+describe('answering a blow', () => {
+  const KINDS: FoeReactionKind[] = ['hit', 'crit', 'block', 'miss'];
+  const ALL: EnemyKind[] = [...JOINTED.map(([k]) => k), 'slime'];
+
+  it.each(ALL)('%s answers a hit, a block and a miss differently, a critical hit hardest, and starts from rest', (kind) => {
+    const joints = make(kind).joints;
+    const flat = (what: FoeReactionKind, f: number) => {
+      const p = foeReaction(kind, joints, what, f)!;
+      return [p.pitch, p.lift, p.squash, ...Object.keys(joints ?? {}).flatMap((n) => p.joints[n as 'jaw'] ?? [0, 0, 0])];
+    };
+    const size = (v: number[]) => Math.hypot(...v);
+    for (const what of KINDS) {
+      expect(size(flat(what, 0))).toBeLessThan(1e-9);
+      expect(size(flat(what, 1)), what).toBeGreaterThan(0.1);
+    }
+    const apart = (a: FoeReactionKind, b: FoeReactionKind) => { const x = flat(a, 1), y = flat(b, 1); return size(x.map((v, i) => v - y[i])); };
+    for (const [a, b] of [['hit', 'block'], ['hit', 'miss'], ['block', 'miss']] as const) expect(apart(a, b), `${a} and ${b}`).toBeGreaterThan(0.15);
+    expect(size(flat('crit', 1))).toBeGreaterThan(size(flat('hit', 1)));
+  });
+
+  it('jars back from a shield, starting where the blow landed', () => {
+    expect(rebound({ wind: 0, strike: 1 })).toMatchObject({ wind: 0, strike: 1 });
+    expect(rebound({ wind: 0, strike: 0 })).toMatchObject({ wind: 0, strike: 0 });
+    expect(rebound({ wind: 0, strike: 0.5 }).wind).toBeGreaterThan(0.4);
+  });
+
+  it('lays a reaction over a stance', () => {
+    const a = { pitch: 0.2, lift: 0, joints: { armR: [1, 0, 0] as [number, number, number] } };
+    const b = { pitch: 0.1, lift: 0, joints: { armR: [0.5, 0, 0] as [number, number, number], head: [1, 0, 0] as [number, number, number] } };
+    expect(blendPose(a, b, 0.5)!.joints).toEqual({ armR: [1, 0, 0], head: [1, 0, 0] });
+    expect(blendPose(null, null)).toBeNull();
+  });
+
+  it.each(JOINTED)('%s dying lets go of whatever it was doing', (kind) => {
+    const loose = make(kind).joints!;
+    goLimp(loose, 1);
+    const raised = make(kind).joints!;
+    poseJoints(raised, foeAttackPose(kind, 1, 0), foeWalk(kind, raised, 1, 1));
+    for (let i = 0; i < 60; i++) goLimp(raised, 1 / 60);
+    for (const n in raised) {
+      const [a, b] = [raised[n as 'jaw']!, loose[n as 'jaw']!];
+      expect(Math.abs(a.rotation.x - b.rotation.x) + Math.abs(a.rotation.y - b.rotation.y) + Math.abs(a.rotation.z - b.rotation.z), n).toBeLessThan(0.01);
+      expect(a.position.distanceTo(b.position)).toBeLessThan(0.001);
+    }
   });
 });

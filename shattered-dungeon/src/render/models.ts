@@ -36,6 +36,10 @@ export interface ActorVisual {
   joints?: FoeRig['joints'];
   /** Foes: how wound up it means to stand (readiness), and how far it has got. */
   ready?: number;
+  /** Foes: how its parts answer the blow it was just offered, 1 to 0 (foeReaction). */
+  react?: { kind: import('./foeJoints').FoeReactionKind; t: number; side: number };
+  /** Foes: the blow being struck was stopped, so it jars back. */
+  jarred?: boolean;
   /** Foes: it means to attack from range. */
   aims?: boolean;
   hold?: number;

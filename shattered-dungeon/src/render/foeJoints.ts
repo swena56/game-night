@@ -280,3 +280,111 @@ export function foePose(kind: string, attack: { wind: number; strike: number; se
   if (pose && wind > from) pose.pitch += windPitch(kind) * (wind - from);
   return pose;
 }
+
+export type FoeReactionKind = 'hit' | 'crit' | 'block' | 'miss';
+
+/** Seconds each reaction takes. Presentation only: nothing waits for one. */
+export const REACTION_TIME: Record<FoeReactionKind, number> = { hit: 0.24, crit: 0.45, block: 0.32, miss: 0.32 };
+
+/** Foes that carry something to take a blow on; the rest have only their arms. */
+const SHIELDED = new Set(['skeleton', 'prison_guard']);
+
+/**
+ * What a foe's parts do when a blow comes at it, `f` 0..1..0 through the reaction. A hit throws the parts back and open
+ * (a critical one further), a block closes them up in front, and a miss has the foe draw itself out of the way. Built
+ * from the parts it has, so it holds for any foe with joints. `side` is 1 or -1: which way it slips. Null for a foe
+ * with nothing to react with.
+ */
+export function foeReaction(kind: string, joints: Partial<Record<JointName, unknown>> | undefined, what: FoeReactionKind, f: number, side = 1): FoePose & { squash: number } | null {
+  const out: FoePose & { squash: number } = { pitch: 0, lift: 0, joints: {}, squash: 0 };
+  if (kind === 'slime') {
+    // struck, it dents and spreads; a blow it shrugs off only draws it up firm; a miss passes over it
+    out.squash = f * (what === 'crit' ? 0.34 : what === 'hit' ? 0.22 : what === 'block' ? -0.12 : 0.42);
+    return out;
+  }
+  if (!joints) return null;
+  const force = what === 'crit' ? 1.6 : 1;
+  const set = (name: JointName, x: number, y = 0, z = 0) => { if (joints[name]) out.joints[name] = [x * f, y * f, z * f]; };
+  if (what === 'hit' || what === 'crit') {
+    set('head', -0.38 * force, 0.18 * side * force);
+    set('jaw', 0.4 * force);
+    set('tail', -0.4 * force, 0.3 * side);
+    for (const [n, s] of [['L', -1], ['R', 1]] as const) {
+      set(`arm${n}`, -0.35 * force, s * 0.45 * force); // flung out
+      set(`wing${n}`, 0, s * 0.3 * force, -s * 0.55 * force); // a beat missed
+      set(`claw${n}`, -0.2 * force, s * 0.4 * force);
+      set(`pincer${n}`, 0, -s * 0.5);
+      set(`leg${n}`, (s === side ? 0.3 : -0.12) * force); // one foot back to stay up
+      set(`legF${n}`, -0.25 * force);
+      set(`legB${n}`, -0.2 * force);
+    }
+    out.lift = -0.02 * f * force;
+  } else if (what === 'block') {
+    set('head', 0.4); // tucked down
+    set('forelegs', 0.12);
+    for (const [n, s] of [['L', -1], ['R', 1]] as const) {
+      if (SHIELDED.has(kind)) {
+        if (n === 'L') set('armL', -0.7, 0.55); // the shield across
+      } else set(`arm${n}`, -1.0, -s * 0.5); // both arms up in front
+      set(`wing${n}`, 0, -s * 0.8, -s * 0.2); // wrapped round itself
+      set(`claw${n}`, -0.35, -s * 0.5); // folded over the face
+      set(`leg${n}`, s * 0.16);
+    }
+    out.pitch = 0.1 * f;
+  } else {
+    set('head', -0.12, 0.45 * side);
+    set('tail', 0, -0.5 * side);
+    set('tripodA', 0, 0.12 * side);
+    for (const [n, s] of [['L', -1], ['R', 1]] as const) {
+      set(`arm${n}`, 0.35, s * 0.15); // drawn back out of reach
+      set(`wing${n}`, 0, 0, s * 0.5);
+      set(`claw${n}`, -0.15, s * 0.15);
+      set(`leg${n}`, s === side ? 0.4 : -0.3);
+      set(`legF${n}`, 0.3);
+      set(`legB${n}`, -0.3);
+    }
+    out.pitch = -0.16 * f;
+    out.lift = (joints.wingL && !joints.legL ? 0.16 : 0.05) * f;
+  }
+  return out;
+}
+
+/** Two poses together; `keep` is how much of the first is left. */
+export function blendPose(a: FoePose | null, b: FoePose | null, keep = 1): FoePose | null {
+  if (!a || !b) return b ?? a;
+  const joints: FoePose['joints'] = { ...b.joints };
+  for (const key in a.joints) {
+    const name = key as JointName;
+    const p = a.joints[name]!;
+    const q = b.joints[name] ?? [0, 0, 0];
+    joints[name] = [p[0] * keep + q[0], p[1] * keep + q[1], p[2] * keep + q[2]];
+  }
+  return { pitch: a.pitch * keep + b.pitch, lift: a.lift * keep + b.lift, joints };
+}
+
+/**
+ * After a blow stopped on a shield, the foe's parts jar back rather than follow through. Starts exactly where the strike
+ * landed (wind 0, strike 1), so nothing jumps.
+ */
+export function rebound(attack: { wind: number; strike: number; second?: number }): { wind: number; strike: number; second?: number } {
+  const s = Math.max(0, Math.min(1, attack.strike));
+  return { wind: 0.45 * Math.sqrt(Math.max(0, 1 - (2 * s - 1) ** 2)), strike: s * s, second: attack.second };
+}
+
+const LIMP: Partial<Record<JointName, V3>> = {
+  head: [-0.3, 0.25, 0], jaw: [0.35, 0, 0], tail: [0.1, 0.3, 0],
+  armL: [-0.25, -0.55, 0], armR: [-0.35, 0.45, 0], wingL: [0, 0, 0.45], wingR: [0, 0, -0.45],
+  clawL: [0.2, -0.45, 0], clawR: [0.25, 0.35, 0], legL: [0.12, 0, 0], legR: [-0.2, 0, 0], legFL: [-0.4, 0, 0], legFR: [-0.25, 0, 0], legBL: [0.3, 0, 0], legBR: [0.45, 0, 0],
+};
+
+/** A dying foe lets go: whatever its parts were doing, they ease to hanging loose as it falls. */
+export function goLimp(joints: Partial<Record<JointName, THREE.Bone>>, dt: number): void {
+  const k = Math.min(1, dt * 9);
+  for (const key in joints) {
+    const bone = joints[key as JointName]!;
+    const to = LIMP[key as JointName] ?? [0, 0, 0];
+    const r = bone.rotation;
+    r.set(r.x + (to[0] - r.x) * k, r.y + (to[1] - r.y) * k, r.z + (to[2] - r.z) * k);
+    bone.position.lerp(bone.userData.rest as THREE.Vector3, k);
+  }
+}

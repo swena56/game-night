@@ -5,7 +5,7 @@ import { createCamperFigure } from '../src/render/npcModels';
 import { EFFECTS, emitEffect, seededRandom, type EffectId } from '../src/render/effects';
 import { PARTICLE_CAP, ParticlePool } from '../src/render/particles';
 import { createProjectileMesh, positionProjectile, PROJECTILE_DURATION, type ProjectileStyle } from '../src/render/projectileFx';
-import { foePose, foeWalk, poseJoints } from '../src/render/foeJoints';
+import { foePose, foeReaction, foeWalk, goLimp, poseJoints, type FoeReactionKind } from '../src/render/foeJoints';
 import { attackPose, bodyMaterial, deathDuration, deathPose, deathStyle, enemyMove, heroMove, impactLook, MOVE_TIMING } from '../src/render/combatAnim';
 import { getWeaponFamilyArt } from '../src/core/content';
 import * as M from '../src/render/models';
@@ -70,7 +70,8 @@ if (set === 'heroes') {
   for (const c of heroes) for (const a of as) entries.push({ name: `${c} armor ${a}`, make: () => M.createHeroModel(c, gear(null, a)).root });
   ws.forEach((w, i) => entries.push({ name: `${heroes[i % heroes.length]} weapon ${w} +${i % 4}`, make: () => M.createHeroModel(heroes[i % heroes.length], gear(w, null, i % 4)).root }));
 } else if (set === 'enemies') {
-  // &attack=0..1 freezes every foe that far through its melee attack (&joints=0: without its own moving parts, for comparison); &ready=0..1 holds the stance before it; &walk=0..2 is so many tiles into a walk
+  // &attack=0..1 freezes every foe that far through its melee attack (&joints=0: without its own moving parts, for comparison); &ready=0..1 holds the stance before it; &walk=0..2 is so many tiles into a walk;
+  // &react=hit|crit|block|miss is the height of that reaction; &limp=1 is a body let go
   const at = q.get('attack');
   for (const k of Object.keys(ENEMY_TEMPLATES) as EnemyKind[]) entries.push({ name: k, make: () => {
     const vis = M.createEnemyModel(createEnemyFromTemplate(k, k, 1, 1, 'normal'));
@@ -83,6 +84,15 @@ if (set === 'heroes') {
       vis.body.position.y = pose.lift + (own?.lift ?? 0);
       vis.body.rotation.y += pose.twist;
     }
+    const what = q.get('react') as FoeReactionKind | null;
+    const struck = what && foeReaction(k, vis.joints, what, 1);
+    if (struck) {
+      if (vis.joints) poseJoints(vis.joints, struck);
+      vis.body.rotation.x = struck.pitch;
+      vis.body.position.y = struck.lift;
+      vis.body.scale.set(vis.baseScale * (1 + struck.squash * 0.5), vis.baseScale * (1 - struck.squash), vis.baseScale * (1 + struck.squash * 0.5));
+    }
+    if (q.get('limp') === '1' && vis.joints) goLimp(vis.joints, 1);
     if (q.get('walk') !== null) {
       const walk = foeWalk(k, vis.joints, Number(q.get('walk')) * Math.PI, 1, Number(q.get('walk')));
       if (vis.joints) poseJoints(vis.joints, null, walk);
