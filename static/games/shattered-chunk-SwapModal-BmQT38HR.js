@@ -1,6 +1,6 @@
 import { r as m, j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { cQ as ns, cR as is, cS as rs, cT as ds, az as W, aO as os, cU as J, cV as cs, cW as ps, U as v, ag as K, cX as O, I as B, aP as us, aU as Q, aS as ms, bO as hs, bP as bs, aL as gs } from "./shattered-chunk-gameNightEntry-Wsyo9Hp-.js";
-import { r as g, I as xs, R as ws, V as js } from "./shattered-chunk-ItemDetails-BNphWmOy.js";
+import { cQ as ns, cR as is, cS as rs, cT as ds, az as W, aO as os, cU as J, cV as cs, cW as ps, U as v, ag as K, cX as O, I as B, aP as us, aU as Q, aS as ms, bO as hs, bP as bs, aL as gs } from "./shattered-chunk-gameNightEntry-l-Ntkts-.js";
+import { r as g, I as xs, R as ws, V as js } from "./shattered-chunk-ItemDetails-BZuXRF67.js";
 let X = "suggested", H = "all";
 function fs(e) {
   return e.category === "weapon" || e.category === "armor" || e.category === "ring" ? { label: "Equip", kind: "equip" } : e.templateId === "cloak_of_shadows" ? (e.charges ?? 0) > 0 ? { label: "Cloak", kind: "cloak" } : null : ms.has(e.templateId) ? (e.charges ?? 0) > 0 ? { label: "Use", kind: "use" } : null : e.category === "potion" ? { label: "Drink", kind: "use" } : e.category === "food" ? { label: "Eat", kind: "use" } : e.category === "fuel" ? { label: "Refuel", kind: "use" } : e.category === "scroll" && e.templateId !== "scroll_upgrade" && e.templateId !== "scroll_identify" ? { label: e.templateId.startsWith("stone_") ? "Use" : "Read", kind: "use" } : null;
