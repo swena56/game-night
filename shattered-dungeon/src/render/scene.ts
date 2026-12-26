@@ -6479,6 +6479,7 @@ export class DungeonRenderer {
       // Intent pip: what this foe does next (melee, shot, charge, pull, open to a counter, staggered, fleeing)
       const intent = cell?.visible && this.engine.state.status === 'playing' ? getEnemyIntent(e, floor, this.engine.state.hero).kind : null;
       vis.ready = intent ? readiness(intent) : 0;
+      vis.aims = intent === 'ranged' || intent === 'pull';
       if (vis.intentSprite) {
         const kind = this.intentPips && intent ? pipKindFor(intent) : null;
         vis.intentSprite.visible = kind !== null;
@@ -6600,8 +6601,8 @@ export class DungeonRenderer {
     }
     this.telegraphMeshes = [];
     for (const vis of this.enemyVisuals.values()) {
-      // threat tiles keep one foe each, so every foe about to strike in melee is set from its own intent
-      vis.windupKind = vis.ready ? 'melee' : 'none';
+      // threat tiles keep one foe each, so every foe about to strike or shoot is set from its own intent
+      vis.windupKind = vis.aims ? 'ranged' : vis.ready ? 'melee' : 'none';
     }
 
     const playing = this.engine.state.status === 'playing';

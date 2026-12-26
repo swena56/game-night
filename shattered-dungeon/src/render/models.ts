@@ -36,6 +36,8 @@ export interface ActorVisual {
   joints?: FoeRig['joints'];
   /** Foes: how wound up it means to stand (readiness), and how far it has got. */
   ready?: number;
+  /** Foes: it means to attack from range. */
+  aims?: boolean;
   hold?: number;
   shieldPivot?: THREE.Object3D;
   shieldBarrier?: THREE.Mesh;

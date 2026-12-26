@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { V3 } from './modelKit';
+import { attackPose, enemyMove, MOVE_TIMING } from './combatAnim';
 
 /**
  * Moving parts for foes (TW-502). A foe's body is baked into one mesh per material; splitting a jaw or a claw into its
  * own group would repeat every material it uses and add draw calls. Instead each vertex belongs wholly to one bone, so
  * the parts move and the draw count stays the same. Presentation only: nothing here feeds back into the game.
  */
-export type JointName = 'head' | 'jaw' | 'tail' | 'forelegs' | 'clawL' | 'clawR' | 'pincerL' | 'pincerR';
+export type JointName =
+  | 'head' | 'jaw' | 'tail' | 'forelegs' | 'clawL' | 'clawR' | 'pincerL' | 'pincerR'
+  | 'armL' | 'armR' | 'foreL' | 'foreR' | 'wingL' | 'wingR'; // L is the -x side
 
 export class FoeRig {
   /** Bone 0 holds everything that never moves on its own. */
@@ -76,9 +79,10 @@ export interface FoePose {
 /**
  * What a foe's own parts do during its attack. `wind` rises 0..1 through the wind-up and falls through the strike;
  * `strike` is 1 at the blow and eases back to 0 (both from attackPose). Jaws and pincers are widest at the end of the
- * wind-up and shut exactly as the blow lands. Null for a foe without joints.
+ * wind-up and shut exactly as the blow lands. `second` is the other hand of a two-blow move. Null for a foe without
+ * joints. An arm turned by -x swings forward and up; +x draws it back.
  */
-export function foeAttackPose(kind: string, wind: number, strike: number): FoePose | null {
+export function foeAttackPose(kind: string, wind: number, strike: number, second = 0): FoePose | null {
   switch (kind) {
     case 'rat':
     case 'albino_rat':
@@ -103,9 +107,72 @@ export function foeAttackPose(kind: string, wind: number, strike: number): FoePo
         joints: { clawL: claw(-1), clawR: claw(1), pincerL: pincer(-1), pincerR: pincer(1) },
       };
     }
+    case 'skeleton': // a slash: sword up behind the shoulder, then down across the body; the buckler swings clear
+      return {
+        pitch: 0,
+        lift: 0,
+        joints: { armR: [-1.5 * wind + 0.25 * strike, 0.5 * wind - 0.9 * strike, 0], armL: [-0.3 * wind + 0.2 * strike, 0.35 * wind - 0.4 * strike, 0], jaw: [0.35 * wind, 0, 0] },
+      };
+    case 'thief': { // two quick stabs from a crouch: the knife drawn back low, the off hand up as a guard
+      const stab = Math.max(strike, second);
+      return {
+        pitch: 0.24 * wind + 0.05 * stab,
+        lift: 0,
+        joints: { armR: [0.95 * wind - 0.4 * stab, -0.3 * stab, 0], armL: [-0.75 * wind + 0.35 * stab, 0, 0] },
+      };
+    }
+    case 'prison_guard': // the flail goes right over the helm and comes down; the shield opens to let it past
+      return {
+        pitch: -0.08 * wind + 0.1 * strike,
+        lift: 0,
+        joints: { armR: [-2.3 * wind + 0.3 * strike, -0.15 * strike, 0], armL: [-0.25 * wind, 0.3 * wind - 0.45 * strike, 0] },
+      };
+    case 'bat': { // a swoop: wings high, then clapped down and forward round the target
+      const wing = (s: number): V3 => [0, s * (0.25 * wind - 0.6 * strike), s * (0.85 * wind - 0.6 * strike)];
+      return { pitch: -0.2 * wind, lift: 0.14 * wind - 0.1 * strike, joints: { wingL: wing(-1), wingR: wing(1) } };
+    }
+    case 'brute': { // both fists over its head, then the floor
+      const arm = (s: number): V3 => [-2.4 * wind - 0.45 * strike, s * -0.35 * (wind + strike), 0];
+      return { pitch: -0.05 * wind + 0.12 * strike, lift: 0, joints: { armL: arm(-1), armR: arm(1) } };
+    }
+    case 'shaman': // staff tipped back and the free hand called up, then both thrown at the target
+      return {
+        pitch: 0,
+        lift: 0,
+        joints: { armR: [-0.4 * wind + 0.6 * strike, 0, 0], armL: [-1.7 * wind - 1.1 * strike, 0.2 * strike, 0] },
+      };
+    case 'dwarf_ghoul': { // a clawing leap: low, with both arms high and wide, then raked down and in
+      const arm = (s: number): V3 => [-1.6 * wind - 0.35 * strike, s * (0.55 * wind - 0.35 * strike), 0];
+      return { pitch: 0.42 * wind - 0.1 * strike, lift: 0.12 * strike, joints: { armL: arm(-1), armR: arm(1) } };
+    }
+    case 'monk_enemy': // one palm and then the other: elbow drawn back, arm straightened from shoulder and elbow together
+      return {
+        pitch: -0.1 * wind + 0.12 * Math.max(strike, second),
+        lift: 0,
+        joints: {
+          armR: [1.1 * wind - 1.1 * strike, 0, 0],
+          foreR: [-0.5 * wind + 1.7 * strike, 0, 0],
+          armL: [-0.7 * wind + 0.9 * strike * (1 - second) - 1.1 * second, 0, 0], // held out, then back as the other lands
+          foreL: [1.2 * wind - 0.4 * strike * (1 - second) + 1.7 * second, 0, 0],
+        },
+      };
+    case 'succubus': { // wings thrown open and one hand raised, then the wings close as the nails come across
+      const wing = (s: number): V3 => [0, s * (0.35 * wind - 0.75 * strike), s * (0.45 * wind - 0.15 * strike)];
+      return {
+        pitch: 0,
+        lift: 0.05 * wind,
+        joints: { wingL: wing(-1), wingR: wing(1), armR: [-1.3 * wind + 0.35 * strike, 0.35 * wind - 0.8 * strike, 0], armL: [0.5 * wind - 0.3 * strike, 0, 0] },
+      };
+    }
     default:
       return null;
   }
+}
+
+/** How far a foe's own kind of attack tips its whole body at the end of the wind-up (attackPose). */
+function windPitch(kind: string): number {
+  const move = enemyMove(kind, false);
+  return attackPose(move, MOVE_TIMING[move].impactAt * 0.72).pitch;
 }
 
 /** Put the joints in a pose; with none given they return to rest. */
@@ -116,9 +183,9 @@ export function poseJoints(joints: Partial<Record<JointName, THREE.Bone>>, pose:
   }
 }
 
-/** How far wound up a foe stands while it waits to strike, by what it means to do next: a marked blow coils fully. */
+/** How far wound up a foe stands while it waits to strike or shoot, by what it means to do next: a marked blow coils fully. */
 export function readiness(intent: string): number {
-  return intent === 'windup' || intent === 'charge' ? 1 : intent === 'melee' ? 0.65 : 0;
+  return intent === 'windup' || intent === 'charge' ? 1 : intent === 'melee' || intent === 'ranged' || intent === 'pull' ? 0.65 : 0;
 }
 
 /** Ease the held stance toward `ready`; the blow spends it, so it builds again from rest afterwards. */
@@ -132,12 +199,12 @@ export function stepHold(hold: number, ready: number, phase: string | null, dt: 
  * The foe's parts right now: the attack if there is one, and the held stance under it. The stance is the start of the
  * same wind-up, so an attack goes on from where the foe already stood. `pulse` (-1..1) keeps a held stance alive.
  */
-export function foePose(kind: string, attack: { wind: number; strike: number } | null, hold: number, pulse = 0): FoePose | null {
+export function foePose(kind: string, attack: { wind: number; strike: number; second?: number } | null, hold: number, pulse = 0): FoePose | null {
   const from = attack?.wind ?? 0;
   const wind = Math.max(from, Math.min(1, hold * (1 + 0.08 * pulse)));
   if (wind === 0 && !attack) return null;
-  const pose = foeAttackPose(kind, wind, attack?.strike ?? 0);
-  // the attack's own body pitch covers `from` (0.22 back at a full wind-up); the stance supplies the rest
-  if (pose) pose.pitch -= 0.22 * (wind - from);
+  const pose = foeAttackPose(kind, wind, attack?.strike ?? 0, attack?.second ?? 0);
+  // the attack's own body pitch covers `from`; the stance supplies the rest
+  if (pose && wind > from) pose.pitch += windPitch(kind) * (wind - from);
   return pose;
 }

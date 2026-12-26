@@ -81,6 +81,7 @@ if (set === 'heroes') {
       if (vis.joints) poseJoints(vis.joints, own);
       vis.body.rotation.x = pose.pitch + (own?.pitch ?? 0);
       vis.body.position.y = pose.lift + (own?.lift ?? 0);
+      vis.body.rotation.y += pose.twist;
     }
     return vis.root;
   } });

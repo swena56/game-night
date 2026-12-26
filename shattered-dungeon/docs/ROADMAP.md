@@ -443,13 +443,13 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** people name 9 of 10 common foes from outline alone. **Test:** gallery pictures before and after, same camera and light. **Performance:** triangles and draw calls no higher per floor. **Done:** stops at twelve; the owner approves the pictures.
 
 #### TW-502 Weight in every blow
-**P2 · L · risk: no natural end · status: steps 1 and 2 of 5 built (branch `torchworn-foe-joints`) · needs: 201**
+**P2 · L · risk: no natural end · status: steps 1 to 3 of 5 built (branch `torchworn-foe-joints`) · needs: 201**
 - **Evidence:** `render/combatAnim.ts`; #2787. Every ordinary foe but the mimic was one rigid baked body, so the shared attack motions could only tilt and slide it: weapon and leg poses had nothing to turn. **Problem:** a bite and a slam can look alike, so the warning is lost. **Solution:** foes get moving parts, then their own wind-up, strike and recovery for the twelve met most; miss, block and dodge look different.
 - **Player benefit:** reads the foe, not the label. **Approach:** one bone per part and one mesh per material (`render/foeJoints.ts`), so joints add no draw calls and every graphics preset can have them.
 - **Steps:**
   1. [x] Joints, tried on the rats (bite), hound (pounce) and crab (pinch)
-  2. [x] Wind-ups: the held "about to strike" stance uses the joints instead of one shared lean and pulse; every foe in reach takes it (only the first one did). Foes without joints keep the lean until step 3
-  3. [ ] The twelve: nine more, three each from the prison, the caves and the later regions, ranked by how often they are met
+  2. [x] Wind-ups: the held "about to strike" stance uses the joints instead of one shared lean and pulse; every foe in reach takes it (only the first one did). Foes without joints keep the lean
+  3. [x] The twelve: nine more, by how often they are met: skeleton, thief, chain warden; bat, brute, shaman; husk, monk, siren
   4. [ ] Walking: a trot, a scuttle, a squash and a wingbeat in place of the shared waddle
   5. [ ] Reactions: hit, block, miss and dodge differ by body; then the owner looks at these and at the deaths (#2783)
 - **Files:** `render/foeJoints.ts`, `render/combatAnim.ts`, `render/monsterModels.ts`, `render/models.ts`, `audio/combatFoley.ts`.
