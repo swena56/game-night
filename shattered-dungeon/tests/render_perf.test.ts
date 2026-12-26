@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, SLOT_HIDDEN } from '../src/render/compactInstances';
-import { isIntegratedOrSoftwareGpu } from '../src/render/mobileGpu';
+import { isIntegratedOrSoftwareGpu, probeGpuRenderer, shouldUseGpuTimer } from '../src/render/mobileGpu';
 import { ProgramKeeper } from '../src/render/programKeeper';
 
 const hidden = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001).setPosition(0, -10, 0);
@@ -156,6 +156,40 @@ describe('GPU tier detection for default MSAA and shadow filter', () => {
     expect(isIntegratedOrSoftwareGpu('ANGLE (Intel, Mesa Intel(R) HD Graphics 620 (KBL GT2), OpenGL ES 3.2)')).toBe(true);
     expect(isIntegratedOrSoftwareGpu('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))')).toBe(true);
     expect(isIntegratedOrSoftwareGpu('ANGLE (NVIDIA, NVIDIA GeForce RTX 4070, OpenGL 4.6)')).toBe(false);
+    expect(isIntegratedOrSoftwareGpu('NVIDIA GeForce RTX 4070')).toBe(false);
     expect(isIntegratedOrSoftwareGpu('AMD Radeon RX 7800 XT')).toBe(false);
+  });
+
+  it('disables GpuTimer on mobile or Mali/Adreno/PowerVR GPUs and probes without loseContext()', () => {
+    expect(shouldUseGpuTimer(true, 'ANGLE (NVIDIA)')).toBe(false);
+    expect(shouldUseGpuTimer(false, 'ANGLE (ARM, Mali-G78, OpenGL ES 3.2)')).toBe(false);
+    expect(shouldUseGpuTimer(false, 'ANGLE (Qualcomm, Adreno (TM) 740)')).toBe(false);
+    expect(shouldUseGpuTimer(false, 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070, OpenGL 4.6)')).toBe(true);
+
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const loseContext = vi.fn();
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          RENDERER: 0x1f01,
+          getExtension: (name: string) =>
+            name === 'WEBGL_debug_renderer_info'
+              ? { UNMASKED_RENDERER_WEBGL: 0x9246 }
+              : name === 'WEBGL_lose_context'
+                ? { loseContext }
+                : null,
+          getParameter: () => 'ANGLE (ARM, Mali-G78, OpenGL ES 3.2)',
+        }),
+      }),
+    };
+    try {
+      expect(probeGpuRenderer()).toBe('ANGLE (ARM, Mali-G78, OpenGL ES 3.2)');
+      expect(loseContext).not.toHaveBeenCalled();
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as { document?: unknown }).document;
+      else (globalThis as { document?: unknown }).document = prevDoc;
+    }
   });
 });

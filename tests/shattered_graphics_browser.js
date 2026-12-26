@@ -18,10 +18,12 @@ const path = require('node:path');
     const u = (req.url || '').split('?')[0];
     const asset = files[u];
     const chunk = /^\/games\/(shattered-chunk-[\w.-]+\.js)$/.exec(u);
+    const font = /^\/fonts\/([\w.-]+\.woff2)$/.exec(u);
     if (u === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); }
     else if (u === '/favicon.ico') { res.writeHead(204); res.end(); }
     else if (asset) { res.writeHead(200, { 'Content-Type': asset[0] }); res.end(readFileSync(path.resolve(asset[1]))); }
     else if (chunk && existsSync(path.resolve('static/games', chunk[1]))) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(readFileSync(path.resolve('static/games', chunk[1]))); }
+    else if (font && existsSync(path.resolve('static/fonts', font[1]))) { res.writeHead(200, { 'Content-Type': 'font/woff2' }); res.end(readFileSync(path.resolve('static/fonts', font[1]))); }
     else { res.writeHead(404); res.end(); }
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -31,7 +33,11 @@ const path = require('node:path');
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      if (process.env.GRAPHICS_CONTEXT_TEST && msg.text().startsWith('[torchworn] WebGL context lost')) return;
+      errors.push(msg.text());
+    });
     await page.addInitScript(() => {
       let seed = 314159;
       Math.random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
@@ -44,6 +50,14 @@ const path = require('node:path');
     });
     await page.waitForFunction(() => window.__spdDebug?.renderer() && document.querySelector('.spd-viewport canvas'), null, { timeout: 30000 });
     await passTitle(page);
+    const draft = await page.waitForSelector('[data-testid="boon-draft"]', { timeout: 6000 }).catch(() => null);
+    if (draft) {
+      await page.click('[data-testid="boon-draft"] .sanctuary-link'); // Skip introduction
+      await page.click('[data-testid="boon-draft"] button.sanctuary-link:has-text("Descend without an offering")');
+      await page.waitForSelector('[data-testid="boon-draft"]', { state: 'detached', timeout: 8000 });
+      await page.evaluate(() => document.querySelector('.descent-skip')?.click());
+      await page.waitForSelector('.descent', { state: 'detached', timeout: 8000 });
+    }
     const boon = page.getByRole('button', { name: 'No boon' });
     if (await boon.isVisible()) await boon.click();
     const skip = page.getByRole('button', { name: 'Skip', exact: true });
@@ -231,6 +245,7 @@ const path = require('node:path');
           for (const [object] of visibility) object.visible = !!object.isPointLight;
           for (const light of pointLights) light.intensity = 0;
           scene.fog = null; scene.background = new T.Color(0x000000);
+          r.lightOcclusion.setVision(null);
           r.renderer.setRenderTarget(target);
           const sample = (door, instanced, lightIndex) => {
             for (const light of pointLights) light.intensity = 0;
@@ -267,6 +282,7 @@ const path = require('node:path');
           pointLights.forEach((light, i) => { light.intensity = lightState[i].intensity; light.position.copy(lightState[i].position); light.distance = lightState[i].distance; });
           scene.fog = oldFog; scene.background = oldBackground;
           target.dispose(); geometry.dispose(); material.dispose(); floorMesh.dispose();
+          r.lightOcclusion.setVision(r.vision?.texture ?? null);
           r.syncPointLightOcclusion();
         }
       });
@@ -520,10 +536,19 @@ const path = require('node:path');
         // Emulate a source leaving the local player's field of view after occupying a light slot.
         const slot = r.torchPool[0];
         slot.torch = 0; slot.level = 1; slot.light.intensity = 6;
-        for (const torch of r.torchLights) floor.tiles[torch.y * floor.width + torch.x].visible = false;
+        const saved = r.torchLights.map((torch) => {
+          const tile = floor.tiles[torch.y * floor.width + torch.x];
+          const prev = { visible: tile.visible, explored: tile.explored };
+          tile.visible = false;
+          tile.explored = false;
+          return [tile, prev];
+        });
         r.updateTileVisibility();
-        return { count, slotIntensity: slot.light.intensity, assignedTorch: slot.torch,
+        const out = { count, slotIntensity: slot.light.intensity, assignedTorch: slot.torch,
           bakedNonzero: r.torchBake.some((value) => value > 0), visibleFlames: r.torchLights.filter((torch) => torch.flame.visible).length };
+        for (const [tile, prev] of saved) Object.assign(tile, prev);
+        r.updateTileVisibility();
+        return out;
       });
       if (!torchVisibility.count || torchVisibility.slotIntensity !== 0 || torchVisibility.assignedTorch !== -1 || torchVisibility.bakedNonzero || torchVisibility.visibleFlames) {
         throw new Error(`Hidden torch light leaked: ${JSON.stringify(torchVisibility)}`);

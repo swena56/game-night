@@ -137,4 +137,19 @@ describe('point light masks', () => {
     expect(shader.uniforms.uPointMaskEnabled.value).toBe(0);
     occlusion.dispose(); material.dispose();
   });
+
+  it('does not duplicate the cache key suffix when patching a cloned patched material', () => {
+    const game = new THREE.Scene();
+    const base = new THREE.MeshStandardMaterial();
+    base.customProgramCacheKey = () => 'base-key';
+    const renderer = { renderBufferDirect: vi.fn() } as unknown as THREE.WebGLRenderer;
+    const occlusion = new PointLightOcclusion(renderer, game);
+    patchPointLightMaterial(base, renderer, game);
+    expect(base.customProgramCacheKey()).toBe('base-key|point-mask-v2');
+    const cloned = base.clone();
+    cloned.customProgramCacheKey = base.customProgramCacheKey;
+    patchPointLightMaterial(cloned, renderer, game);
+    expect(cloned.customProgramCacheKey()).toBe('base-key|point-mask-v2');
+    occlusion.dispose(); base.dispose(); cloned.dispose();
+  });
 });

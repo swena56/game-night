@@ -121,7 +121,7 @@ export function applyTileLightmap(mat: THREE.Material, uniforms: { uTileLight: {
         }`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uTileLight;\nvarying vec2 vTileUv;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uTileLight;\nuniform vec2 uTileSize;\nvarying vec2 vTileUv;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>\n  diffuseColor.rgb *= texture2D(uTileLight, vTileUv).rgb * ${TILE_LIGHT_SCALE.toFixed(1)};`
@@ -130,8 +130,7 @@ export function applyTileLightmap(mat: THREE.Material, uniforms: { uTileLight: {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D uWallOcclusion;
-          uniform float uWallOcclusionStrength;
-          uniform vec2 uTileSize;`)
+          uniform float uWallOcclusionStrength;`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
           if (uWallOcclusionStrength > 0.0) {
             vec2 wallAoWorld = vTileUv * uTileSize - 0.5;

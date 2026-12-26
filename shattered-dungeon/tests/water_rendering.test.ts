@@ -169,7 +169,18 @@ describe('water material', () => {
     expect(s.uniforms.uWaterField).toBe(u.uWaterField);
     expect(s.fragmentShader).toContain('wtWet');
     expect(s.fragmentShader).toContain('texture2D(uTileLight, vTileUv)');
+    expect(s.fragmentShader).toContain('vTileUv * uTileSize');
+    expect(s.fragmentShader).not.toContain('textureSize(uTileLight');
     expect(m.customProgramCacheKey()).not.toBe(key);
+    m.dispose();
+  });
+
+  it('guards pow() bases against zero domain errors in water fragments', () => {
+    const u = createWaterUniforms(new WaterDisturbances().uniforms);
+    const m = createWaterMaterial(u, light());
+    const s = compile(m);
+    expect(s.fragmentShader).not.toMatch(/pow\(\s*1\.0\s*-/);
+    expect(s.fragmentShader).not.toContain('clamp(1.0 - abs(a - b) * 1.6, 0.0, 1.0)');
     m.dispose();
   });
 

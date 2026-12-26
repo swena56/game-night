@@ -19,9 +19,29 @@ const URL = process.env.SPD_URL || 'http://localhost:5173/';
         const original = HTMLCanvasElement.prototype.getContext;
         let attempts = 0;
         window.testWebglFailures = 0;
+        window.testUnexpectedLoseContext = 0;
         HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
           if (kind === 'webgl2' && (alwaysFail || attempts++ === 0)) { window.testWebglFailures++; return null; }
-          return original.call(this, kind, ...args);
+          const ctx = original.call(this, kind, ...args);
+          if (ctx && (kind === 'webgl2' || kind === 'webgl') && typeof ctx.getExtension === 'function') {
+            const origExt = ctx.getExtension.bind(ctx);
+            ctx.getExtension = function (name) {
+              const ext = origExt(name);
+              if (name === 'WEBGL_lose_context' && ext) {
+                return new Proxy(ext, {
+                  get(target, prop) {
+                    if (prop === 'loseContext') {
+                      return (...a) => { window.testUnexpectedLoseContext++; return target.loseContext(...a); };
+                    }
+                    const val = target[prop];
+                    return typeof val === 'function' ? val.bind(target) : val;
+                  },
+                });
+              }
+              return ext;
+            };
+          }
+          return ctx;
         };
       }, permanent);
       await page.goto(`${URL}?seed=WEBGL-RECOVERY`);
@@ -31,6 +51,7 @@ const URL = process.env.SPD_URL || 'http://localhost:5173/';
       } else {
         await page.waitForFunction(() => window.testWebglFailures > 0 && !!window.__spdDebug?.renderer(), null, { timeout: 45000 });
         await page.waitForSelector('.spd-viewport canvas', { timeout: 45000 });
+        assert.equal(await page.evaluate(() => window.testUnexpectedLoseContext), 0, 'renderer init/recovery must not trigger synthetic loseContext()');
         const rebuilt = await page.evaluate(() => {
           const renderer = window.__spdDebug.renderer();
           const resources = [renderer.composer.renderTarget1, renderer.composer.renderTarget2, renderer.outputPass.material];
@@ -81,11 +102,19 @@ const URL = process.env.SPD_URL || 'http://localhost:5173/';
     if (await skipDescent.count()) await skipDescent.click().catch(() => {});
     await inventoryPage.locator('[data-spd-bag]').click();
     await inventoryPage.waitForSelector('.spd-inv-modal');
-    await inventoryPage.waitForFunction(() => window.testWebglContexts.length >= 2);
+    await inventoryPage.waitForFunction(() =>
+      window.testWebglContexts.some((ctx) => ctx.canvas && !ctx.canvas.isConnected && ctx.canvas.width >= 64)
+    );
     const lossLogged = inventoryPage.waitForEvent('console', { predicate: (m) => m.text().includes('inventory thumbnail WebGL context lost') });
-    await inventoryPage.evaluate(() => window.testWebglContexts[1].getExtension('WEBGL_lose_context').loseContext());
+    await inventoryPage.evaluate(() => {
+      const thumbCtx = window.testWebglContexts.find((ctx) => ctx.canvas && !ctx.canvas.isConnected && ctx.canvas.width >= 64);
+      thumbCtx.getExtension('WEBGL_lose_context').loseContext();
+    });
     await lossLogged;
-    await inventoryPage.waitForFunction(() => window.testWebglContexts[1].isContextLost());
+    await inventoryPage.waitForFunction(() => {
+      const thumbCtx = window.testWebglContexts.find((ctx) => ctx.canvas && !ctx.canvas.isConnected && ctx.canvas.width >= 64);
+      return Boolean(thumbCtx && thumbCtx.isContextLost());
+    });
     await inventoryPage.locator('.spd-inv-modal button').filter({ hasText: 'Notched Shortsword' }).click();
     assert.ok(await inventoryPage.locator('.spd-inv-modal').isVisible());
     assert.deepEqual(inventoryErrors, []);

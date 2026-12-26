@@ -19,11 +19,9 @@ export function ViewDownOverlay({ down, onRetry }: { down: { retryAt: number; ga
         </p>
         {!down.gaveUp && <p className="spd-hint-line">{secs > 0 ? `Trying again in ${secs}s…` : 'Trying again…'}</p>}
         <div className="spd-viewdown-actions">
-          {!down.gaveUp && (
-            <button className="spd-btn" onClick={onRetry}>
-              Try now
-            </button>
-          )}
+          <button className="spd-btn" onClick={onRetry}>
+            {down.gaveUp ? 'Try again' : 'Try now'}
+          </button>
           <button className="spd-btn spd-btn-accent" onClick={() => window.location.reload()}>
             Reload page
           </button>

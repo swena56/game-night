@@ -373,6 +373,7 @@ export function createFlightRibbonMesh(color: number, length = 0.72, width = 0.0
     opacity,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     blending: THREE.AdditiveBlending,
   });
   return new THREE.Mesh(geo, mat);

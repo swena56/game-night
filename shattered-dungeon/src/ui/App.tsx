@@ -1550,19 +1550,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const BLOCKED_GIVE_UP_MS = 5 * 60000;
     let blockedSince = 0;
     let blockedAttempts = 0;
-    const webglAvailable = (): boolean => {
+    let viewDownActive = false;
+    let rebuildingView = false;
+    const disposeActiveRenderer = () => {
       try {
-        const c = document.createElement('canvas');
-        const gl = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null;
-        if (!gl || gl.isContextLost()) return false;
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-        return true;
-      } catch {
-        return false;
+        rendererRef.current?.dispose();
+      } catch (err) {
+        console.error('[torchworn] dispose of crashed renderer failed', err);
       }
+      rendererRef.current = null;
+      // a stray canvas from a renderer that died or lost its context would sit over the new one
+      viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
     };
     const waitForWebGL = () => {
       if (!active) return;
+      disposeActiveRenderer();
+      viewDownActive = true;
       const now = Date.now();
       if (!blockedSince) blockedSince = now;
       if (now - blockedSince > BLOCKED_GIVE_UP_MS) {
@@ -1573,28 +1576,45 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       blockedAttempts++;
       setViewDown({ retryAt: now + delay, gaveUp: false });
       window.clearTimeout(rebuildTimer);
+      // Do not burn retry attempts while the tab is hidden; resume tries when the user returns.
+      if (typeof document !== 'undefined' && document.hidden) return;
       rebuildTimer = window.setTimeout(() => tryRebuild(true), delay);
     };
     retryViewRef.current = () => {
       if (!active) return;
       window.clearTimeout(rebuildTimer);
+      rebuildTimes.length = 0;
       blockedSince = Date.now();
+      blockedAttempts = 0;
       tryRebuild(true);
+    };
+    const onViewVisible = () => {
+      if (!active || !viewDownActive || document.visibilityState !== 'visible') return;
+      window.clearTimeout(rebuildTimer);
+      // Returning to the tab after a long background pause gets a fresh retry window immediately.
+      blockedSince = Date.now();
+      blockedAttempts = 0;
+      tryRebuild(true);
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onViewVisible);
+    const clearViewDownState = () => {
+      const wasDown = blockedSince !== 0 || viewDownActive;
+      blockedSince = 0;
+      blockedAttempts = 0;
+      viewDownActive = false;
+      setViewDown(null);
+      if (wasDown || rebuildingView) {
+        rebuildingView = false;
+        setToastMsg({ text: wasDown ? '✅ 3D view is back.' : '✅ View rebuilt.', tone: 'warn' });
+        window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('✅') ? null : cur)), 2500);
+      }
     };
     const tryRebuild = (lowGfx: boolean) => {
       if (!active) return;
-      if (!webglAvailable()) {
-        waitForWebGL();
-        return;
-      }
-      try {
-        rendererRef.current?.dispose();
-      } catch (err) {
-        console.error('[torchworn] dispose of crashed renderer failed', err);
-      }
-      rendererRef.current = null;
-      // a stray canvas from a renderer that died half-built would sit on top of the new one
-      viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
+      rebuildingView = true;
+      // Dispose the dead context and remove its canvas up front so WebGL never retries alongside a stale context,
+      // and avoid synthetic WEBGL_lose_context probes that count against Chrome's origin context-loss blocklist.
+      disposeActiveRenderer();
       try {
         mountRenderer(engineRef.current ?? engine, lowGfx ? 'low' : undefined);
       } catch (err) {
@@ -1602,13 +1622,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         waitForWebGL();
         return;
       }
-      const wasDown = blockedSince !== 0;
-      blockedSince = 0;
-      blockedAttempts = 0;
-      setViewDown(null);
-      setRendererGen((g) => g + 1);
-      setToastMsg({ text: wasDown ? '✅ 3D view is back.' : '✅ View rebuilt.', tone: 'warn' });
-      window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('✅') ? null : cur)), 2500);
     };
     const onRenderCrash = () => {
       if (!active) return;
@@ -1616,7 +1629,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const now = Date.now();
       while (rebuildTimes.length && now - rebuildTimes[0] > 60000) rebuildTimes.shift();
       if (rebuildTimes.length >= 3) {
-        setToastMsg({ text: '⚠️ The 3D view keeps failing. Reload the page to carry on: your run is saved.', tone: 'warn' });
+        disposeActiveRenderer();
+        viewDownActive = true;
+        setViewDown({ retryAt: 0, gaveUp: true });
+        setToastMsg({ text: '⚠️ The 3D view keeps failing. Tap Try again or reload: your run is saved.', tone: 'warn' });
         return;
       }
       rebuildTimes.push(now);
@@ -1629,7 +1645,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     const buildRenderer = (Ctor: typeof import('../render/scene').DungeonRenderer, eng: GameEngine, quality?: 'low' | 'medium' | 'high') => {
       if (!viewportRef.current) return;
+      const p = prefsRef.current;
+      const soak = soakRef.current;
+      const initQuality = soak ? 'low' : (quality ?? p.gfxQuality);
+      const initOverrides = soak ? soakOverrides(soak.variant) : (quality ? {} : p.graphicsOverrides ?? {});
       const renderer = new Ctor(viewportRef.current, eng, {
+        initialQuality: initQuality,
+        initialOverrides: initOverrides,
         onTileHover: (tx, ty) => {
           const eng = engineRef.current;
           if (!eng || eng.state.status !== 'playing') return;
@@ -1700,7 +1722,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         renderer.importCamera(pendingTerrainRef.current.camera);
         pendingTerrainRef.current = null;
       }
-      const p = prefsRef.current;
       applyGfx(renderer, quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
@@ -1709,6 +1730,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       renderer.setShapeCues(Boolean(p.shapeCues));
       renderer.setIntentPips(p.intentPips !== false);
       renderer.setCameraMode(p.cameraMode ?? 'classic');
+      clearViewDownState();
       setRendererGen((g) => g + 1);
     };
     const mountRenderer = (eng: GameEngine, quality?: 'low' | 'medium' | 'high') => {
@@ -1750,6 +1772,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       active = false;
       claim?.release();
       window.clearTimeout(rebuildTimer);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onViewVisible);
       retryViewRef.current = null;
       bindSoloEngineRef.current = null;
       unsubscribeEngine?.();

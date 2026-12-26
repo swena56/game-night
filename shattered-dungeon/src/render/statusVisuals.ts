@@ -47,7 +47,7 @@ export function updateStatusMarks(root: THREE.Object3D, statuses: readonly Statu
   const signature = marks.map((m) => m.kind).join('|');
   if (!mesh && !marks.length) return;
   if (!mesh) {
-    mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+    mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     mesh.renderOrder = 3;
     mesh.frustumCulled = false;
     root.add(mesh);

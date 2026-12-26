@@ -1,4 +1,4 @@
-import { playFilteredNoise, playOsc } from './combatFoley';
+import { clampAudioTime, playFilteredNoise, playOsc } from './combatFoley';
 import type { AudioMixer } from './mixer';
 import type { MagicElement } from './types';
 
@@ -34,7 +34,7 @@ export function synthesizeMagicAttack(
 ): void {
   const ctx = mixer.getContext();
   const bufs = mixer.getBuffers();
-  const at = ctx.currentTime + Math.max(0, opts.delay ?? 0);
+  const at = clampAudioTime(ctx, ctx.currentTime + Math.max(0, opts.delay ?? 0));
   const intensity = Math.max(0.5, Math.min(2, opts.intensity ?? 1));
   const pitch = 1 + (Math.random() * 2 - 1) * 0.05;
   const out = mixer.route({

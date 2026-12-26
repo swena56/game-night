@@ -9,8 +9,16 @@ export function isIntegratedOrSoftwareGpu(rendererStr: string): boolean {
   return /Intel.*(?:HD|UHD|Iris|Graphics|Haswell|Broadwell|Skylake|Kaby Lake|Coffee Lake|Comet Lake|Bay Trail|Gemini Lake|Apollo Lake)|SwiftShader|llvmpipe|Software|Mali|Adreno|PowerVR/i.test(rendererStr);
 }
 
+/** Mobile tile-based GPUs (especially ARM Mali) can stall or drop contexts under EXT_disjoint_timer_query_webgl2. */
+export function shouldUseGpuTimer(mobile: boolean, rendererStr: string): boolean {
+  return !mobile && !/Mali|Adreno|PowerVR/i.test(rendererStr);
+}
+
+let cachedProbedRenderer: string | null = null;
+
 /** Lightweight one-shot probe for the unmasked GL renderer string before constructing the main WebGL context. */
 export function probeGpuRenderer(): string {
+  if (cachedProbedRenderer !== null) return cachedProbedRenderer;
   if (typeof document === 'undefined') return '';
   try {
     const c = document.createElement('canvas');
@@ -19,9 +27,9 @@ export function probeGpuRenderer(): string {
       c.getContext('webgl', { antialias: false, depth: false, stencil: false })) as WebGLRenderingContext | null;
     if (!gl) return '';
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return name;
+    // Do not call WEBGL_lose_context.loseContext(): synthetic context losses count toward Chrome's origin blocklist.
+    cachedProbedRenderer = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
+    return cachedProbedRenderer;
   } catch {
     return '';
   }

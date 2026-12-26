@@ -212,7 +212,7 @@ function echoTexture(): THREE.DataTexture {
 }
 
 export function createEchoFigure(tall: boolean): THREE.Mesh {
-  const mat = new THREE.MeshBasicMaterial({ map: echoTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ map: echoTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
   const geo = new THREE.PlaneGeometry(tall ? 0.95 : 0.78, tall ? 1.9 : 1.3);
   geo.translate(0, tall ? 0.95 : 0.65, 0); // stands on its feet, so bowing and swaying pivot there
   return new THREE.Mesh(geo, mat);
