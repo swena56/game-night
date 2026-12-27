@@ -449,6 +449,8 @@ export function generateBranchFloor(
  * RNG, so the layout and enemies of a seed are unchanged.
  */
 export const SCATTER_KEEP = { gear: 0.6, ring: 0.6, wand: 1 };
+/** The same for plain gear turned to coin: matches keep the rule they were tuned with. */
+const MATCH_CLUTTER = { fromDepth: 6, toGold: 0.35 };
 
 /** Share of loose rings that carry a curse and a pact. */
 const CURSED_RINGS = 0.25;
@@ -482,11 +484,13 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
     if (item) rollLoot(item, depth, source, floorSeed, { seen, classic: !roads });
   };
   for (const g of floor.groundItems) roll(g.item, 'floor');
-  // economy overhaul: deep floors stop littering plain gear nobody wears; most of it turns up as the coin it was worth
-  if (depth >= ECONOMY.clutter.fromDepth) {
+  // economy overhaul: floors stop littering plain gear nobody wears; most of it turns up as the coin it was worth. An armory's
+  // racks are a choice, and stay
+  const clutter = roads ? ECONOMY.clutter : MATCH_CLUTTER;
+  if (depth >= clutter.fromDepth) {
     for (const g of floor.groundItems) {
       const c = g.item.category;
-      if (!scattered.has(g) || (c !== 'weapon' && c !== 'armor') || g.item.rarity !== 'common' || !thin.chance(ECONOMY.clutter.toGold) || pactOf(g.item)) continue;
+      if ((c !== 'weapon' && c !== 'armor') || g.item.questId || (!roads && !scattered.has(g)) || g.item.rarity !== 'common' || roomAt(floor, g)?.feature === 'armory' || !thin.chance(clutter.toGold) || pactOf(g.item)) continue;
       g.item = createItemFromTemplate('gold', g.item.id, { quantity: Math.max(15, salePrice({ ...g.item, identified: true })) });
     }
   }
@@ -522,20 +526,30 @@ function thinChests(floor: DungeonFloor, rng: SeededRNG): void {
   // a statue's enchanted blade stood on one floor in three, the commonest loose Rare of all: some now guard supplies
   for (const g of floor.groundItems) {
     if (g.item.category !== 'weapon' || !g.item.enchant || g.item.questId || isArtifact(g.item)) continue;
-    const room = floor.rooms.find((r) => g.x >= r.x && g.x < r.x + r.w && g.y >= r.y && g.y < r.y + r.h);
-    if (room?.kind === 'statue' && !rng.chance(t.statue)) g.item = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), g.item.id);
+    if (roomAt(floor, g)?.kind === 'statue' && !rng.chance(t.statue)) g.item = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), g.item.id);
+  }
+  if (floor.depth >= ECONOMY.darkCache.fromDepth) {
+    for (const g of floor.groundItems) {
+      const c = g.item.category;
+      if (g.item.questId || !roomAt(floor, g)?.dark || (c !== 'ring' && c !== 'wand' && !isArtifact(g.item)) || !rng.chance(ECONOMY.darkCache.supplies)) continue;
+      g.item = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), g.item.id);
+    }
   }
   for (const c of floor.chests) {
     if (c.locked || c.cursed) continue;
     for (const it of [...c.items]) {
       const keep = it.category === 'ring' ? t.keep.ring : it.category === 'wand' ? t.keep.wand : it.category === 'weapon' || it.category === 'armor' ? t.keep.gear : 1;
-      if (isArtifact(it) || it.questId || rng.chance(keep)) continue;
+      if (it.questId || rng.chance(isArtifact(it) ? t.keep.relic : keep)) continue;
       const at = c.items.indexOf(it);
       if (c.items.length > 1 && !rng.chance(t.supplies)) c.items.splice(at, 1);
       else c.items[at] = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), it.id);
     }
   }
 }
+/** The room a thing lies in. */
+const roomAt = (floor: DungeonFloor, g: { x: number; y: number }): RoomRect | undefined =>
+  floor.rooms.find((r) => g.x >= r.x && g.x < r.x + r.w && g.y >= r.y && g.y < r.y + r.h);
+
 /** What a chest holds in place of a spare trinket: things that are used up. */
 const CHEST_SUPPLIES = ['oil_flask', 'ration', 'potion_healing', 'vigil_candle', 'scroll_identify', 'smoke_bomb', 'seed_sungrass'];
 

@@ -105,7 +105,12 @@ const { passTitle } = require('./shattered_title');
       floor.rooms[0].kind = 'shop';
       engine.events.emit({ type: 'state_updated' });
     });
-    await page.getByRole('button', { name: 'Shop', exact: true }).click();
+    await page.waitForSelector('[data-spd-shop]');
+    await page.evaluate(() => document.querySelector('[data-spd-shop]').scrollIntoView({ inline: 'center', block: 'nearest' })); // the row scrolls sideways
+    if (process.argv[2]) await page.screenshot({ path: require('node:path').join(process.argv[2], 'stress-shop.png') });
+    const reach = await page.evaluate(() => { const b = document.querySelector('[data-spd-shop]'); const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(at) ? '' : `${at?.className} over ${JSON.stringify(r)}`; });
+    assert.equal(reach, '', 'something lies over the Shop button');
+    await page.evaluate(() => document.querySelector('[data-spd-shop]').click()); // a slow machine never holds still for a real click
     await page.waitForSelector('.spd-shop-modal');
     await page.locator('.spd-shop-modal').locator('[data-tab=sell]').click();
     const beforeSale = await page.evaluate(() => window.__spdDebug.engine().state.hero.inventory.length);

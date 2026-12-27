@@ -169,8 +169,11 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await page.waitForTimeout(400);
     if (await skip.count()) await skip.click().catch(() => {});
     await page.waitForTimeout(400);
-    await page.keyboard.press('Escape');
-    if (!(await page.locator('.spd-modal').count())) await page.keyboard.press('Escape'); // the first one closed a tip
+    const menu = page.locator('[data-testid="pause-menu"]');
+    for (let i = 0; i < 4 && !(await menu.count()); i++) { // the first one may only close a tip
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ timeout: 5000 }).catch(() => {});
+    }
     await page.getByRole('button', { name: /new run|switch class/i }).first().click();
     const open = page.getByText('Unlocks and trophies');
     await open.first().click();

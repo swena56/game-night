@@ -154,12 +154,17 @@ export const ECONOMY = {
   strapChance: { quartermaster: 1, curio: 1, armorer: 0.5, alchemist: 0.5, arcanist: 0.5, peddler: 0.3, archivist: 0.3, lampless: 0 } as Record<MerchantKind, number>,
 
   /** Share of loose gear that stays on the floor (competitive matches keep SCATTER_KEEP in dungeon.ts). */
-  scatter: { gear: 0.4, ring: 0.3, wand: 0.5 },
-  /** Ordinary chests from floor 3: the share of each kind kept, and how often a supply takes its place. */
-  chests: { fromDepth: 3, keep: { ring: 0.35, wand: 0.4, gear: 0.7 }, supplies: 0.45, statue: 0.45, goldFrom: 6, gold: 0.65 },
+  scatter: { gear: 0.25, ring: 0.15, wand: 0.35 },
+  /**
+   * Ordinary chests from floor 3: the share of each kind kept, and how often a supply takes its place. `relic` is for the
+   * artifacts: a dungeon held three or four each of the same three, and only one of a kind ever works.
+   */
+  chests: { fromDepth: 3, keep: { ring: 0.2, wand: 0.3, gear: 0.45, relic: 0.3 }, supplies: 0.45, statue: 0.45, goldFrom: 6, gold: 0.65 },
 
-  /** Loose Common gear past this floor is a bag-filler: this share of it turns up as coin instead. */
-  clutter: { fromDepth: 6, toGold: 0.35 },
+  /** The unlit rooms each hid a ring, a wand or a relic, ten a dungeon: this share of them hides supplies instead. */
+  darkCache: { fromDepth: 3, supplies: 0.7 },
+  /** Loose Common weapons and armor from this floor are bag-fillers: this share of them turns up as the coin they sell for. */
+  clutter: { fromDepth: 3, toGold: 0.7 },
   /** Merchants sell upgrades now, so fewer lie about: past this floor, this share of loose Upgrade scrolls is a purse instead. */
   looseUpgrades: { fromDepth: 6, toGold: 0.6, purse: 90 },
 

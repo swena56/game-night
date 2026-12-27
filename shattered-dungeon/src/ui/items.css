@@ -439,7 +439,7 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
   .spd-inv-head > .spd-btn, .spd-mobile-sel-info { min-height: 44px; }
   .spd-inspector-empty { display: none; }
   .tw-item-icon { width: 48px; height: 48px; }
-  .spd-find-card { left: 10px; right: 10px; width: auto; max-width: none; max-height: 38%; }
+  .spd-find-card { left: 10px; right: 10px; width: auto; max-width: none; bottom: calc(158px * var(--spd-hud-zoom, 1)); max-height: 38%; } /* above the row of what can be done here */
   .spd-mk-buy { max-width: 118px; }
   .spd-mk-buy .spd-btn { min-width: 80px; padding-inline: 8px; }
   .spd-sell-row .spd-row-icon { display: none; }
@@ -513,3 +513,13 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
   .spd-pouch-here .spd-card-visual { border-color: var(--gold); }
 }
 @media (pointer: coarse) { .spd-bag-keys { display: none; } }
+
+/* a phone on its side: what can be done here is a column at one edge, so the card takes the other */
+@container spd (max-height: 499px) and (min-width: 600px) {
+  .spd-find-card { left: 12px; right: auto; bottom: 34px; max-height: calc(100% - 144px); width: min(330px, 44cqw); }
+  .tw-dock-left .spd-find-card { left: auto; right: 12px; }
+}
+/* a tablet: the controls take the whole width and the map the right, so the card stands above them on the left */
+@container spd (min-width: 600px) and (max-width: 1099px) and (min-height: 500px) {
+  .spd-find-card { left: 12px; right: auto; bottom: calc(196px * var(--spd-hud-zoom, 1)); }
+}
