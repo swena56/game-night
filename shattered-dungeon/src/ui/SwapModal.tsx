@@ -4,6 +4,7 @@
  * and one tap picks the item to leave, a second confirms. The left item goes on the floor (never destroyed), the
  * exchange is one atomic command (swap_ground), and Cancel changes nothing and takes no turn.
  */
+import { isWearable } from '../core/equipment';
 import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { GameEngine } from '../core/engine';
@@ -63,7 +64,7 @@ export interface SwapModalProps {
 type CarriedAction = { label: string; kind: 'use' | 'equip' | 'cloak' };
 
 function carriedAction(it: Item): CarriedAction | null {
-  if (it.category === 'weapon' || it.category === 'armor' || it.category === 'ring') {
+  if (isWearable(it)) {
     return { label: 'Equip', kind: 'equip' };
   }
   if (it.templateId === 'cloak_of_shadows') {

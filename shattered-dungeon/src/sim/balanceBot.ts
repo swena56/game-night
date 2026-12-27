@@ -6,6 +6,8 @@
  * foe is in sight (that is how it identifies them), heal under 35% HP, eat when hungry, wear better gear it can lift,
  * explore each floor, then take the stairs. It never cheats by peeking at unidentified items.
  */
+import { bestToWear, trinketSlot, wantsToWear } from '../core/actions/wear';
+import { isWearable, workingArtifacts } from '../core/equipment';
 import { gathersCharge } from '../core/attunement';
 import { botPrepPick } from '../core/actions/prep';
 import { sharePool } from '../core/elements';
@@ -627,7 +629,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
         const root = hero.inventory.find((i) => i.templateId === 'seed_earthroot');
         if (root && use(root)) continue;
         // the charged pieces of Echoes of the Depths: a shield for oil, or footing taken from whoever is beside it
-        const charged = !hero.artifactBreath && hero.inventory.find((i) => (i.templateId === 'artifact_votive' && torchFuel(hero) > TORCH_LOW * 2 || i.templateId === 'artifact_tidestone') && (i.charges ?? 0) > 0);
+        const charged = !hero.artifactBreath && workingArtifacts(hero).find((i) => (i.templateId === 'artifact_votive' && torchFuel(hero) > TORCH_LOW * 2 || i.templateId === 'artifact_tidestone') && (i.charges ?? 0) > 0);
         if (charged && use(charged)) continue;
       }
       if (hero.statuses.some((st) => st.kind === 'poison' || st.kind === 'burning' || st.kind === 'corrosion')) {
@@ -695,16 +697,10 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (!fedUp && develop(eng, used, opts.shopPlan)) continue;
     if (steadyMind(eng, use)) continue;
     const str = hero.strength;
-    const better = hero.inventory.find(
-      (i) =>
-        (i.category === 'weapon' || i.category === 'armor') &&
-        gearScore(i, str) > (hero.equipment[i.category] ? gearScore(hero.equipment[i.category]!, str) : -1) + 0.5
-    );
-    if (better && use(better)) continue;
-    // wear a ring when the finger is bare (known-cursed ones excepted)
-    if (!hero.equipment.ring) {
-      const ring = hero.inventory.find((i) => i.category === 'ring' && !(i.cursed && i.cursedKnown));
-      if (ring && use(ring)) continue;
+    const better = bestToWear(hero, { score: (i) => gearScore(i, str) });
+    if (better) {
+      bump(used, better.templateId);
+      if (eng.equipItem(better.id, trinketSlot(hero, better))) continue;
     }
     // light and calm when the mind frays, and a page for a wand that has run dry
     if (sanityOf(hero) < 60) {
@@ -945,8 +941,12 @@ const RESERVE = 110;
 function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'balanced'): void {
   const hero = eng.state.hero;
   const forges = plan === 'balanced' || plan === 'forge' || plan === 'supplies';
-  const wears = hero.inventory.filter((i) => (i.category === 'weapon' || i.category === 'armor' || i.category === 'ring') && gearScore(i, hero.strength) <= (hero.equipment[i.category as 'weapon' | 'armor'] ? gearScore(hero.equipment[i.category as 'weapon' | 'armor']!, hero.strength) : -1));
-  const surplus = new Set([...junkIds(hero, eng.evalCtx), ...wears.filter((i) => !i.locked && !i.favorite && i.id !== hero.equipment.ring?.id).map((i) => i.id)]);
+  const wears = hero.inventory.filter((i) => {
+    if (i.category !== 'weapon' && i.category !== 'armor') return isWearable(i) && !wantsToWear(hero, i);
+    const now = hero.equipment[i.category];
+    return gearScore(i, hero.strength) <= (now ? gearScore(now, hero.strength) : -1);
+  });
+  const surplus = new Set([...junkIds(hero, eng.evalCtx), ...wears.filter((i) => !i.locked && !i.favorite).map((i) => i.id)]);
   for (const id of surplus) if (eng.sellItems([id], false).ok) bump(used, 'sold');
   const wares = () => eng.getFloor().shopItems;
   const buy = (pick: (tpl: string) => boolean, keep: number) => {

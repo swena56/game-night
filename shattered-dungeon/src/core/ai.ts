@@ -1,3 +1,4 @@
+import { workingArtifact } from './equipment';
 import { coverStep, decide, holdStep, noteChoice, QUAIL_TURNS, RAGE_TURNS, tickMind, type Decision } from './foeMind';
 import type { DeedSource } from './chronicle';
 import { shakeMind } from './encounter';
@@ -1053,7 +1054,7 @@ function enemyTurn(
         const briar = gearStat(hero, 'thorns', { floor, classic: opts.competitive }) + (getActiveSynergiesForHero(hero).some((s) => s.id === 'aegis_reflector') ? 2 : 0);
         if (alive && briar > 0 && enemy.hp > 0) cb.damageEnemy(enemy, briar, 'Thorns');
         // Ember Censer (phase 4): melee attackers may catch fire
-        if (enemy.hp > 0 && hero.inventory.some((i) => i.templateId === 'artifact_censer') && rng.chance(0.25)) {
+        if (enemy.hp > 0 && workingArtifact(hero, 'artifact_censer') && rng.chance(0.25)) {
           applyStatus(enemy.statuses, 'burning', 3, 1, 'Ember Censer');
           cb.addLog(`🔥 Your Ember Censer sets ${enemy.name} alight!`, 'combat');
         }

@@ -1,3 +1,4 @@
+import { TRINKETS } from '../core/equipment';
 import { createBossAspect } from './bossPoses';
 import { legendaryDef } from '../core/legendaries';
 import * as THREE from 'three';
@@ -508,7 +509,7 @@ export function deriveHeroGearFlags(hero: {
   const hasHelm = hero.heroClass === 'warrior' || aTier >= 3;
   const hasCloak = hero.heroClass === 'warrior' || hero.heroClass === 'rogue' || hero.heroClass === 'huntress' || aTier >= 2 || Boolean(aGlyph);
   const hasLanternRelic = Boolean(hero.runRelics?.some((r) => /lantern/i.test(r)));
-  const hasLanternItem = Boolean(hero.inventory?.some((it) => /lantern/i.test(it.templateId ?? '')));
+  const hasLanternItem = [...(hero.inventory ?? []).filter((it) => !TRINKETS.has(it.templateId ?? '')), hero.equipment?.trinket, hero.equipment?.trinket2].some((it) => /lantern/i.test(it?.templateId ?? ''));
   const hasLantern = hasLanternRelic || hasLanternItem || hero.heroClass === 'cleric' || hero.torchState === 'bright';
   const lanternLit = hero.torchState !== 'doused';
   return {

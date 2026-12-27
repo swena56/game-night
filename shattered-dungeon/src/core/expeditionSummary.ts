@@ -3,6 +3,7 @@
  * own state (both the solo run summary and tests use it): guardians felled, relics carried, secrets found, terrors
  * slain in their lairs, quests, badges, and on victory a closing epilogue.
  */
+import { wornItems } from './equipment';
 import { floorTies } from './encounterTies';
 import { isSideRun } from './runModes';
 import { HERO_CLASS_DEFS } from './content';
@@ -42,7 +43,7 @@ export function expeditionSummary(state: GameState): ExpeditionSummary {
   if (bosses.length) out.push({ icon: '👑', text: `Felled ${bosses.join(', ')}` });
   const told = floors.filter((f) => f.bossDefeated).flatMap((f) => floorTies(f));
   if (told.length) out.push({ icon: '🪢', text: `The guardians knew you: ${told.map((t) => t.label.toLowerCase()).join(', ')}` });
-  const relics = [...new Set(state.hero.inventory.filter((i) => isLegendaryArtifact(i.templateId)).map((i) => i.templateId))];
+  const relics = [...new Set([...wornItems(state.hero), ...state.hero.inventory].filter((i) => isLegendaryArtifact(i.templateId)).map((i) => i.templateId))];
   const relicNames = relics.map((id) => legendaryDef(id)?.name ?? id);
   if (relicNames.length) out.push({ icon: '★', text: `Carried ${relicNames.join(', ')}` });
   const chambers = floors.filter((f) => f.chamber?.entered);

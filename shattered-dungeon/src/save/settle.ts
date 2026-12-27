@@ -7,6 +7,7 @@
  * endings, badges and a place in the archive, but no embers, Ascension or class badge, since it can be learnt by heart.
  * Boss Rush and practice keep what they always kept.
  */
+import { wornItems } from '../core/equipment';
 import { runDeeds } from '../core/chronicle';
 import { HERO_CLASS_DEFS, getRegionForDepth } from '../core/content';
 import type { CoopGameState } from '../core/coopTypes';
@@ -258,7 +259,7 @@ export function settleCoopRun(cs: CoopGameState, playerId: string, now = new Dat
     goldFound: cs.goldFound ?? cs.sharedGold, goldSpent: cs.chronicle?.goldSpent ?? 0, bounties: cs.bountiesDone ?? 0,
     damageDealt: me.damageDealt, damageTaken: me.damageTaken,
     bosses: TROPHY_DEFS.slice(0, felled).map((t) => t.bossKind),
-    finalGear: [me.equipment.weapon, me.equipment.armor, me.equipment.ring].filter((x): x is Item => Boolean(x)).map((i) => i.name),
+    finalGear: wornItems(me).map((i) => i.name),
     relics: me.runRelics?.length ? [...me.runRelics] : undefined, sanityLow: cs.chronicle?.sanityLow,
     party: cs.heroOrder.map((id) => cs.heroes[id]?.playerName).filter((n): n is string => Boolean(n)),
   };

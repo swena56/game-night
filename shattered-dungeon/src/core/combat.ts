@@ -1,3 +1,4 @@
+import { wornRing } from './equipment';
 import { radiantBlow, sigilMight } from './aegis';
 import { isStarving, STARVING_DAMAGE } from './hunger';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
@@ -121,8 +122,9 @@ export function willSurpriseAttack(floor: DungeonFloor, hero: Hero, enemy: Enemy
 
 export function getEffectiveStrength(hero: Hero): number {
   let str = hero.strength;
-  if (hero.equipment.ring?.templateId === 'ring_might') {
-    str += 1 + hero.equipment.ring.level;
+  const mightRing = wornRing(hero, 'ring_might');
+  if (mightRing) {
+    str += 1 + mightRing.level;
   }
   if (hasStatus(hero.statuses, 'weakness')) {
     str = Math.max(6, str - 2);
@@ -141,8 +143,9 @@ export function getHeroAttackDelay(hero: Hero): number {
       delay *= Math.pow(1.2, req - effStr);
     }
   }
-  if (hero.equipment.ring?.templateId === 'ring_furor') {
-    delay /= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  const furorRing = wornRing(hero, 'ring_furor');
+  if (furorRing) {
+    delay /= 1 + 0.15 * (furorRing.level + 1);
   }
   if (hasStatus(hero.statuses, 'slow')) delay *= 1.35;
   return Math.max(0.25, delay);
@@ -150,8 +153,9 @@ export function getHeroAttackDelay(hero: Hero): number {
 
 export function getHeroMoveDelay(hero: Hero): number {
   let speed = 1.0;
-  if (hero.equipment.ring?.templateId === 'ring_haste') {
-    speed *= 1 + 0.2 * (hero.equipment.ring.level + 1);
+  const hasteRing = wornRing(hero, 'ring_haste');
+  if (hasteRing) {
+    speed *= 1 + 0.2 * (hasteRing.level + 1);
   }
   if (hero.equipment.armor) {
     const req = getItemStrengthReq(hero.equipment.armor);
@@ -208,11 +212,13 @@ export function computeHitChance(
   const effStr = getEffectiveStrength(hero);
   const keenEye = hero.talents['keen_eye'] ?? 0;
   let acc = (hero.attackSkill + keenEye * 2) * (weapon?.accuracyMod ?? 1.0);
-  if (hero.equipment.ring?.templateId === 'ring_accuracy') {
-    acc *= 1 + 0.18 * (hero.equipment.ring.level + 1);
+  const accuracyRing = wornRing(hero, 'ring_accuracy');
+  if (accuracyRing) {
+    acc *= 1 + 0.18 * (accuracyRing.level + 1);
   }
-  if (thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
-    acc *= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  const sharpshootingRing = wornRing(hero, 'ring_sharpshooting');
+  if (thrownItem && sharpshootingRing) {
+    acc *= 1 + 0.15 * (sharpshootingRing.level + 1);
   }
   if (weapon) {
     const req = getItemStrengthReq(weapon);
@@ -256,11 +262,13 @@ export function resolveHeroAttack(
   const effStr = getEffectiveStrength(hero);
   const keenEye = hero.talents['keen_eye'] ?? 0;
   let acc = (hero.attackSkill + keenEye * 2) * (weapon?.accuracyMod ?? 1.0);
-  if (hero.equipment.ring?.templateId === 'ring_accuracy') {
-    acc *= 1 + 0.18 * (hero.equipment.ring.level + 1);
+  const accuracyRing = wornRing(hero, 'ring_accuracy');
+  if (accuracyRing) {
+    acc *= 1 + 0.18 * (accuracyRing.level + 1);
   }
-  if (opts.thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
-    acc *= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  const sharpshootingRing = wornRing(hero, 'ring_sharpshooting');
+  if (opts.thrownItem && sharpshootingRing) {
+    acc *= 1 + 0.15 * (sharpshootingRing.level + 1);
   }
   if (weapon) {
     const req = getItemStrengthReq(weapon);
@@ -343,8 +351,8 @@ export function resolveHeroAttack(
   if (opts.thrownItem && hero.subclass === 'freerunner') {
     raw = Math.round(raw * 1.25);
   }
-  if (opts.thrownItem && hero.equipment.ring?.templateId === 'ring_sharpshooting') {
-    raw += 2 + hero.equipment.ring.level * 2;
+  if (opts.thrownItem && sharpshootingRing) {
+    raw += 2 + sharpshootingRing.level * 2;
   }
   const activeSynergies = getActiveSynergiesForHero(hero);
   let rangedCrit = false;
@@ -370,8 +378,8 @@ export function resolveHeroAttack(
   // Phase 2: a blow out of the dark (doused torch) lands harder
   if (opts.surprise && effectiveStance(hero) === 'doused') raw = Math.round(raw * (has(hero, 'rogue_from_dark') ? 1.5 : DARK_SURPRISE_MULT));
   // Gloam Ring: with your own flame out, every blow is heavier (PvE only)
-  const gloam = hero.equipment.ring;
-  if (gloam?.templateId === 'ring_gloam' && !opts.pvp && !opts.noGraze && effectiveStance(hero) === 'doused') raw = Math.round(raw * (1.15 + 0.05 * gloam.level));
+  const gloam = wornRing(hero, 'ring_gloam');
+  if (gloam && !opts.pvp && !opts.noGraze && effectiveStance(hero) === 'doused') raw = Math.round(raw * (1.15 + 0.05 * gloam.level));
   // Phase 3 path talents
   if (opts.thrownItem && has(hero, 'rogue_flick')) raw += 3;
   const enemyBurning = hasStatus(enemy.statuses, 'burning');
@@ -575,8 +583,9 @@ export function resolveEnemyAttack(
   }
   const shadowStep = hero.talents['shadow_step'] ?? 0;
   let def = hero.defenseSkill + shadowStep * 2 + (hero.subclass === 'freerunner' ? 3 : 0) + (hero.subclass === 'gladiator' && hero.comboCount >= 3 ? 2 : 0);
-  if (hero.equipment.ring?.templateId === 'ring_evasion') {
-    def *= 1 + 0.15 * (hero.equipment.ring.level + 1);
+  const evasionRing = wornRing(hero, 'ring_evasion');
+  if (evasionRing) {
+    def *= 1 + 0.15 * (evasionRing.level + 1);
   }
   def *= relicDodgeMult(hero, effectiveStance(hero)) * footing(opts.floor, hero.x, hero.y); // round 2: Moth Wing
   const moment: GearMoment = {

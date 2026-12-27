@@ -5,6 +5,7 @@
  *
  * Pure, and only for telling the player: no rule asks it anything. What is hidden (an unidentified piece) stays hidden.
  */
+import { slotsFor, wornItems } from './equipment';
 import { AFFIX_BY_ID, pactOf, type AffixDef, type GearCond, type StatMod } from './affixData';
 import { INNATES } from './expansionItems';
 import { weaponFamily } from './loot';
@@ -161,8 +162,10 @@ function clash(a: AffixDef, b: AffixDef): string | null {
 
 /** The other worn pieces and what is carried that could take part; the slot this item would take is left out. */
 function company(hero: Pick<Hero, 'equipment' | 'inventory'>, item: Item, known: (i: Item) => boolean): Item[] {
-  const worn = (['weapon', 'armor', 'ring'] as const).filter((s) => s !== item.category).map((s) => hero.equipment[s]);
-  return [...worn, ...hero.inventory.filter((i) => i.category === 'wand' || CARRIED[i.templateId])].filter((i): i is Item => Boolean(i) && i!.id !== item.id && known(i!));
+  // with two places for it, what is in them may well stay
+  const slots = slotsFor(item);
+  const gives = slots.length === 1 ? hero.equipment[slots[0]] : null;
+  return [...wornItems(hero).filter((i) => i !== gives), ...hero.inventory.filter((i) => i.category === 'wand' || CARRIED[i.templateId])].filter((i): i is Item => Boolean(i) && i!.id !== item.id && known(i!));
 }
 
 /**
@@ -176,7 +179,8 @@ export function gearLinks(hero: Pick<Hero, 'equipment' | 'inventory'>, item: Ite
   const links: GearLink[] = [];
   const told = new Set<string>();
   const say = (key: string, l: GearLink) => { if (!told.has(key)) { told.add(key); links.push(l); } };
-  const isWorn = (it: Item) => it === hero.equipment.weapon || it === hero.equipment.armor || it === hero.equipment.ring;
+  const worn = wornItems(hero);
+  const isWorn = (it: Item) => worn.includes(it) && it.category !== 'misc' && it.category !== 'wand';
   const where = (p: Part, it: Item) => (p.name === it.name ? `Your ${it.name}` : `${p.name} on your ${isWorn(it) ? it.category : it.name}`);
   for (const { it, parts } of others) {
     for (const p of parts) for (const m of mine) {
@@ -208,10 +212,10 @@ const SAME = { light: 'good light', dark: 'darkness', frayed: 'a frayed mind', c
 /** Worn gear that this item would work with (never what is only carried): the short mark in lists. */
 export function worksWithWorn(hero: Pick<Hero, 'equipment' | 'inventory'>, item: Item, known: (i: Item) => boolean = () => true): Item[] {
   if (!INNATES.has(item.templateId) && !item.affixes?.length && !item.enchant && !item.glyph && !item.socketedRune) return [];
-  const worn = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
+  const worn = wornItems(hero);
   if (worn.includes(item)) return [];
   const l = gearLinks({ equipment: hero.equipment, inventory: [] }, item, known).links;
-  return worn.filter((w): w is Item => Boolean(w) && l.some((x) => x.kind === 'works' && x.with === w));
+  return worn.filter((w) => l.some((x) => x.kind === 'works' && x.with === w));
 }
 
 export interface PlayChange {

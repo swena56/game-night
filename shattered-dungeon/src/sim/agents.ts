@@ -12,6 +12,7 @@
  * No agent writes state: everything goes through `act`, which goes through the engine. Agents draw from their own random
  * stream, never the run's.
  */
+import { slotFor, trinketSlot, wantsToWear } from '../core/actions/wear';
 import { botEdgePick } from '../core/loot';
 import { botPrepPick } from '../core/actions/prep';
 import { botRelicPick } from '../core/relics';
@@ -378,9 +379,13 @@ function isPerilous(eng: GameEngine, at: { x: number; y: number }): boolean {
 function dress(eng: GameEngine, p: Persona, act: (m: CommandName, ...a: unknown[]) => { ok: boolean }): boolean {
   const hero = eng.state.hero;
   for (const it of hero.inventory) {
-    if (it.category !== 'weapon' && it.category !== 'armor' && it.category !== 'ring') continue;
+    if (it.category !== 'weapon' && it.category !== 'armor' && it.category !== 'ring') {
+      if (wantsToWear(hero, it) && act('equipItem', it.id, trinketSlot(hero, it)).ok) return true;
+      continue;
+    }
     if (FOCI.has(it.templateId) || (it.cursed && it.cursedKnown && !p.gambles)) continue;
-    const worn = hero.equipment[it.category];
+    const slot = slotFor(hero, it);
+    const worn = slot && hero.equipment[slot];
     if (worn && it.category === 'ring' && !p.tunesGear) continue;
     let better: boolean;
     if (!worn || (p.gambles && it.cursed && !worn.cursed)) better = true;

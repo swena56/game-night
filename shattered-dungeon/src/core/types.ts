@@ -213,6 +213,9 @@ export type ItemCategory =
   | 'weapon'
   | 'armor'
   | 'ring'
+  | 'head'
+  | 'hands'
+  | 'feet'
   | 'wand'
   | 'potion'
   | 'scroll'
@@ -290,6 +293,8 @@ export interface Item {
   junk?: boolean;
   locked?: boolean;
   favorite?: boolean;
+  /** Turns an unidentified ring has been worn (it is known after 15). */
+  wornTurns?: number;
   /** Order it entered the backpack (sort by newest). */
   acquired?: number;
 }
@@ -1019,12 +1024,21 @@ export interface HeroEquipment {
   weapon: Item | null;
   armor: Item | null;
   ring: Item | null;
+  // 1.5: absent on older saves, which is the same as empty (equipment.ts)
+  head?: Item | null;
+  hands?: Item | null;
+  feet?: Item | null;
+  ring2?: Item | null;
+  trinket?: Item | null;
+  trinket2?: Item | null;
 }
 
 export interface LoadoutPreset {
   name?: string;
   weaponId: string | null;
   offhandId?: string | null;
+  /** 1.5: item ids for every slot (equipment.ts). Older sets have only the two above. */
+  worn?: Record<string, string | null>;
 }
 
 export interface Hero {
@@ -1179,7 +1193,10 @@ export interface Hero {
   abyssalCacheOffer?: AbyssalCacheOptionId[];
   /** Runecaster Rift Surge cast counter. */
   riftCount?: number;
+  /** before 1.5; now counted on each ring (Item.wornTurns) */
   ringEquipTurns?: number;
+  /** Competitive matches: weapon, armor and one ring, and artifacts that work from the pack (equipment.ts). */
+  threeSlots?: boolean;
   kills: number;
   damageDealt: number;
   damageTaken: number;

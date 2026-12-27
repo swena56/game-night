@@ -14,6 +14,7 @@
  * It never takes health away, and never touches the first two floors. Shared by solo and co-op. Competitive matches, boss
  * practice, scenarios and Boss Rush keep the old rule: they are one fight at a time.
  */
+import { workingArtifact, wornRing } from './equipment';
 import { illuminationAt, isRefuge, type LightKind } from './illumination';
 import type { DungeonFloor, Hero } from './types';
 
@@ -28,7 +29,7 @@ export const FIRE_REACH = 2;
 
 const FIRES: ReadonlySet<LightKind> = new Set<LightKind>(['sconce', 'hearth', 'candle', 'brazier']);
 
-type Mending = Pick<Hero, 'id' | 'x' | 'y' | 'hp' | 'maxHp' | 'inventory' | 'equipment'>;
+type Mending = Pick<Hero, 'id' | 'x' | 'y' | 'hp' | 'maxHp' | 'inventory' | 'equipment' | 'threeSlots'>;
 
 /** A fire that isn't the hero's own torch, within arm's reach, or a safe lit place. */
 export function byAFire(floor: DungeonFloor, x: number, y: number): boolean {
@@ -43,9 +44,9 @@ export function warmthLeft(floor: Pick<DungeonFloor, 'warmth'>, h: Pick<Hero, 'i
 }
 
 /** Health rest reaches here by the hero's own light alone. */
-export function restLine(floor: Pick<DungeonFloor, 'depth'>, h: Pick<Mending, 'maxHp' | 'inventory' | 'equipment'>, difficulty: 'normal' | 'hard'): number {
+export function restLine(floor: Pick<DungeonFloor, 'depth'>, h: Pick<Mending, 'maxHp' | 'inventory' | 'equipment' | 'threeSlots'>, difficulty: 'normal' | 'hard'): number {
   if (floor.depth <= REST_FREE_DEPTH) return h.maxHp;
-  if (h.equipment.ring?.templateId === 'ring_regeneration' || h.inventory.some((i) => i.templateId === 'artifact_chalice')) return h.maxHp;
+  if (wornRing(h, 'ring_regeneration') || workingArtifact(h, 'artifact_chalice')) return h.maxHp;
   return Math.ceil(h.maxHp * REST_LINE[difficulty]);
 }
 

@@ -1,3 +1,4 @@
+import { isTrinket } from '../src/core/equipment';
 import { describe, expect, it } from 'vitest';
 import { breakWindup, exoticGathers, tickArtifactBreath, tickPuddles } from '../src/core/actions/expansion';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
@@ -43,7 +44,10 @@ const RIGS: (() => Rig)[] = [
 let n = 0;
 const give = (r: Rig, id: string, over: Partial<Item> = {}): Item => {
   const it2 = createItemFromTemplate(id, `u${n++}`, { identified: true, ...over });
-  r.h.inventory.push(it2);
+  // artifacts work while worn (equipment.ts)
+  if (!isTrinket(it2)) r.h.inventory.push(it2);
+  else if (r.h.equipment.trinket) r.h.equipment.trinket2 = it2;
+  else r.h.equipment.trinket = it2;
   return it2;
 };
 /** A foe that stays put: asleep to its own business unless a test wakes it. */
@@ -350,7 +354,7 @@ describe('carrying them', () => {
     e.skipStartBoon();
     const h = e.state.hero;
     const it2 = createItemFromTemplate('artifact_tidestone', 'ts', { identified: true });
-    h.inventory.push(it2);
+    h.equipment.trinket = it2;
     e.useItem('ts');
     expect(e.getFloor().puddles?.length).toBeGreaterThan(0);
     const back = GameEngine.fromState(JSON.parse(JSON.stringify(e.exportState())));

@@ -1,3 +1,4 @@
+import { isTrinket } from '../src/core/equipment';
 import { describe, expect, it } from 'vitest';
 import { afterHeroStep } from '../src/core/actions/delve';
 import { burnTorch } from '../src/core/light';
@@ -220,7 +221,11 @@ describe('found objects do what they say', () => {
   const start = (...ids: string[]) => {
     const g = solo('fossil_gallery');
     g.f.stories = [];
-    ids.forEach((id, i) => g.eng.state.hero.inventory.push(createItemFromTemplate(id, `f${i}`)));
+    ids.forEach((id, i) => {
+      const it = createItemFromTemplate(id, `f${i}`);
+      if (isTrinket(it)) g.eng.state.hero.equipment.trinket = it;
+      else g.eng.state.hero.inventory.push(it);
+    });
     return g;
   };
 

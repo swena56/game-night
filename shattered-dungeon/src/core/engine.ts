@@ -1,3 +1,5 @@
+import { dressOldSave, putOn, takeOff, wearRings } from './actions/wear';
+import { chargeable, isTrinket, ownItem, slotsFor, workingArtifact, wornItems, wornRing, type WornSlot } from './equipment';
 import { askFloor } from './floorHeart';
 import type { TieId } from './encounterTies';
 import { sigilHolds, sigilKnits } from './aegis';
@@ -10,7 +12,7 @@ import { applyRegionRoute, bumpSocket, liftShortcut, previewFall, rescueCall, ti
 import { describeInscription, noticeInscription, readInscription } from './inscriptions';
 import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
 import { AFFIX_BY_ID } from './affixData';
-import { gearStat, heldByCurse } from './gearMods';
+import { gearStat } from './gearMods';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
@@ -166,8 +168,8 @@ import { getEnemyIntent, getEnemyIntentLabel, isShieldFacing, isWarded, propagat
 import { crackShell, foeMoveInfo } from './enemyMoves';
 import { breakSwarmMorale } from './foeTactics';
 
-/** 2 = Torchworn 1.0: bosses in stages, sanity, new foes and bounties. An older build refuses such a run instead of crashing on it. */
-export const SAVE_VERSION = 2;
+/** 3 = Torchworn 1.5: nine worn slots, artifacts that work while worn, pouches. 2 = Torchworn 1.0: bosses in stages, sanity, new foes and bounties. An older build refuses such a run instead of crashing on it. */
+export const SAVE_VERSION = 3;
 const MAX_LOG_ENTRIES = 120;
 
 /** A saved run that can't be restored (damaged, or written by a newer build). */
@@ -216,6 +218,7 @@ export function migrateSaveState(raw: unknown): GameState {
   replaceRetired([hero, floors]);
   // Inventory overhaul: a pack size earned so far, and every item kept (even past the limit)
   migratePack(hero, depth, cfg.maxDepth);
+  if (v < 3) dressOldSave(hero);
   // Originality pass (phase 4): old enemy and badge ids
   migrateFloorEnemyIds(floors);
   s.discoveredEnemies = (s.discoveredEnemies as string[]).map((k) => migrateEnemyKind(k)) as GameState['discoveredEnemies'];
@@ -363,7 +366,6 @@ export class GameEngine {
       pendingLevelUpChoices: [],
       sneaking: false,
       lastTargetEnemyId: null,
-      ringEquipTurns: 0,
       kills: 0,
       damageDealt: 0,
       damageTaken: 0,
@@ -2781,48 +2783,24 @@ export class GameEngine {
     return true;
   }
 
-  public equipItem(itemId: string): boolean {
+  /** Put a carried item on, in `slot` when one is named (two rings and two trinkets have a choice). */
+  public equipItem(itemId: string, slot?: WornSlot): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
-    const idx = hero.inventory.findIndex((i) => i.id === itemId);
-    if (idx < 0) return false;
-    const item = hero.inventory[idx];
+    const item = hero.inventory.find((i) => i.id === itemId);
+    if (!item) return false;
 
-    if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') {
+    const res = putOn(hero, itemId, slot, (old) => this.addItemToInventory(old));
+    if (!res.ok) {
+      if (res.why === 'cursed') {
+        this.addLog(`You cannot remove your cursed ${this.getDisplayName(res.held)}!`, 'danger');
+        this.events.emit({ type: 'state_updated' });
+      }
       return false;
     }
-
-    const slot: 'weapon' | 'armor' | 'ring' = item.category;
-    const current = hero.equipment[slot];
-    if (current && heldByCurse(hero, current)) {
-      current.cursedKnown = true;
-      this.addLog(`You cannot remove your cursed ${this.getDisplayName(current)}!`, 'danger');
-      this.events.emit({ type: 'state_updated' });
-      return false;
-    }
-
-    // Transfer Vanguard's Aegis Sigil when swapping armor!
-    if (slot === 'armor' && current?.hasSeal) {
-      current.hasSeal = false;
-      item.hasSeal = true;
-      if (item.level === 0 && current.level > 0) {
-        // The Aegis Sigil carries up to +1 upgrade on Vanguard
-        item.level = Math.max(item.level, 1);
-      }
-      this.addLog('You transfer your Aegis Sigil onto the new armor.', 'positive');
-    }
-
-    hero.inventory.splice(idx, 1);
-    if (current) {
-      this.addItemToInventory(current);
-    }
-    hero.equipment[slot] = item;
-    item.cursedKnown = true;
-    if (slot === 'ring') {
-      hero.ringEquipTurns = 0;
-      if (!item.cursed && !item.identified) {
-        this.recordPartialClue(item.templateId, 'Uncursed — wearing reveals effect');
-      }
+    if (res.sigil) this.addLog('You transfer your Aegis Sigil onto the new armor.', 'positive');
+    if (item.category === 'ring' && !item.cursed && !item.identified) {
+      this.recordPartialClue(item.templateId, 'Uncursed — wearing reveals effect');
     }
     if (item.cursed) {
       this.addLog(`A chill grips you — ${this.getDisplayName(item)} is cursed!`, 'danger');
@@ -2835,20 +2813,17 @@ export class GameEngine {
     return true;
   }
 
-  public unequipSlot(slot: 'weapon' | 'armor' | 'ring'): boolean {
+  public unequipSlot(slot: WornSlot): boolean {
     if (this.state.status !== 'playing') return false;
-    const hero = this.state.hero;
-    const item = hero.equipment[slot];
-    if (!item) return false;
-    if (heldByCurse(hero, item)) {
-      item.cursedKnown = true;
-      this.addLog(`You cannot unequip a cursed item! Use a Scroll of Remove Curse.`, 'danger');
-      this.events.emit({ type: 'state_updated' });
+    const res = takeOff(this.state.hero, slot);
+    if (!res.ok) {
+      if (res.why === 'cursed') {
+        this.addLog(`You cannot unequip a cursed item! Use a Scroll of Remove Curse.`, 'danger');
+        this.events.emit({ type: 'state_updated' });
+      }
       return false;
     }
-    hero.equipment[slot] = null;
-    hero.inventory.push(item);
-    this.addLog(`Unequipped ${this.getDisplayName(item)}.`, 'info');
+    this.addLog(`Unequipped ${this.getDisplayName(res.item)}.`, 'info');
     this.recalcHeroDerived();
     this.finishHeroAction(1);
     return true;
@@ -2880,10 +2855,12 @@ export class GameEngine {
     const hero = this.state.hero;
     hero.shieldUp = false; // TODO #2: using an item lowers the shield
     hero.momentum = 0; // TODO #7: using an item ends a run
-    const item = hero.inventory.find((i) => i.id === itemId);
+    // a worn trinket is used where it is; one in the pack goes on first
+    const worn = wornItems(hero).find((i) => i.id === itemId && isTrinket(i));
+    const item = worn ?? hero.inventory.find((i) => i.id === itemId);
     if (!item) return false;
 
-    if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') {
+    if (!worn && slotsFor(item, hero.threeSlots).length) {
       return this.equipItem(itemId);
     }
 
@@ -2913,7 +2890,7 @@ export class GameEngine {
 
     if (item.templateId === 'awakening_spark') {
       const target = targetItemId
-        ? [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory].find((i) => i?.id === targetItemId)
+        ? ownItem(hero, targetItemId)
         : hero.equipment.weapon ?? hero.equipment.armor;
       if (!target || (target.category !== 'weapon' && target.category !== 'armor' && target.category !== 'ring')) {
         this.addLog('Select a weapon, armor, or ring to awaken with the Mythic Spark.', 'info');
@@ -3376,7 +3353,7 @@ export class GameEngine {
 
   public setItemMark(itemId: string, mark: ItemMark, on: boolean): boolean {
     const hero = this.state.hero;
-    const item = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].find((i) => i?.id === itemId);
+    const item = ownItem(hero, itemId);
     if (!item || !setMark(item, mark, on)) return false;
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -3432,7 +3409,7 @@ export class GameEngine {
     const runeIdx = hero.inventory.findIndex((i) => i.id === runeItemId);
     if (runeIdx < 0) return false;
     const runeItem = hero.inventory[runeIdx];
-    const target = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === targetItemId);
+    const target = ownItem(hero, targetItemId);
     if (!target) return false;
     const res = socketRune(target, runeItem);
     if (!res.ok) {
@@ -3480,6 +3457,7 @@ export class GameEngine {
       return false;
     }
     this.recalcHeroDerived();
+    if (res.takesTurn) this.finishHeroAction(1);
     const wName = res.weapon ? this.getDisplayName(res.weapon) : 'Unarmed';
     this.addLog(`🔄 Swapped to Loadout ${res.slot + 1}: ${wName}.`, 'info');
     this.events.emit({ type: 'state_updated' });
@@ -3490,7 +3468,7 @@ export class GameEngine {
   public craftReinforceWithScrap(itemId: string): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
-    const item = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === itemId);
+    const item = ownItem(hero, itemId);
     if (!item) return false;
     const res = reinforceWithScrap(hero, item);
     if (!res.ok) {
@@ -3507,7 +3485,7 @@ export class GameEngine {
   public craftRerollAffixes(itemId: string): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
-    const item = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory].find((i) => i?.id === itemId);
+    const item = ownItem(hero, itemId);
     if (!item) return false;
     const res = rerollAffixesWithDust(hero, item);
     if (!res.ok) {
@@ -4191,6 +4169,11 @@ export class GameEngine {
     }
 
     // Gaolbreaker Chains Artifact: pull self to open tile OR yank enemy next to hero!
+    if (isTrinket(item) && workingArtifact(hero, item.templateId) !== item) {
+      this.addLog(`${this.getDisplayName(item)} works while worn: put it on first.`, 'info');
+      return false;
+    }
+
     if (item.templateId === 'artifact_chains') {
       const targetEnemy = this.getEnemyAt(tx, ty);
       const targetCell = getTile(floor, tx, ty);
@@ -4450,8 +4433,9 @@ export class GameEngine {
           // endless and never-missing, so it scales gently (gameplay depth: the harness now fires it, and it was 70% wins)
           const { min, max } = spiritBowRange(hero.level);
           dmg = boltPower(this.rng.normalInt(min, max) + talentBonus);
-          if (hero.equipment.ring?.templateId === 'ring_sharpshooting') {
-            dmg += 2 + hero.equipment.ring.level * 2;
+          const sharp = wornRing(hero, 'ring_sharpshooting');
+          if (sharp) {
+            dmg += 2 + sharp.level * 2;
           }
           if (activeSynergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) {
             dmg = Math.round(dmg * 1.4);
@@ -5234,9 +5218,9 @@ export class GameEngine {
    * Dev only: wear exactly these properties in a slot (gear is made for it if the slot is empty; other properties, the
    * tier and any curse come off). Returns the piece.
    */
-  public debugWearProperties(slot: 'weapon' | 'armor' | 'ring', ids: readonly string[], templateId?: string): Item {
+  public debugWearProperties(slot: 'weapon' | 'armor' | 'ring' | 'ring2', ids: readonly string[], templateId?: string): Item {
     const hero = this.state.hero;
-    const tpl = templateId ?? hero.equipment[slot]?.templateId ?? { weapon: 'sword', armor: 'mail_armor', ring: 'ring_accuracy' }[slot];
+    const tpl = templateId ?? hero.equipment[slot]?.templateId ?? { weapon: 'sword', armor: 'mail_armor', ring: 'ring_accuracy', ring2: 'ring_evasion' }[slot];
     const item = createItemFromTemplate(tpl, this.allocId(), { identified: true, level: hero.equipment[slot]?.level ?? 0 });
     for (const id of ids) {
       const d = AFFIX_BY_ID.get(id);
@@ -5814,7 +5798,7 @@ export class GameEngine {
     }
 
     // coin the foe leaves: trinkets that draw it out, what it carried, and an elite's purse (economy.ts)
-    for (const quantity of foeGold(enemy, { ring: hero.equipment.ring, weapon: hero.equipment.weapon }, this.rng)) {
+    for (const quantity of foeGold(enemy, { ring: wornRing(hero, 'ring_wealth'), weapon: hero.equipment.weapon }, this.rng)) {
       floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('gold', this.allocId(), { quantity }) });
     }
 
@@ -6238,7 +6222,7 @@ export class GameEngine {
     const offer = hero.edgeOffer;
     if (!offer || offer.itemId !== itemId || !offer.options.includes(edge)) return false;
     hero.edgeOffer = undefined;
-    const item = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === itemId);
+    const item = ownItem(hero, itemId);
     if (!item || !applyEdge(item, edge)) return false;
     const def = EDGE_BY_ID.get(edge)!;
     this.addLog(`${def.icon} Your ${this.getDisplayName(item)} is now ${def.name}: ${def.text}`, 'loot');
@@ -6419,8 +6403,8 @@ export class GameEngine {
       this.addLog(w.text, w.tone);
     }
 
-    const hasChalice = hero.inventory.some((i) => i.templateId === 'artifact_chalice');
-    const regenRing = hero.equipment.ring?.templateId === 'ring_regeneration' ? hero.equipment.ring : null;
+    const hasChalice = Boolean(workingArtifact(hero, 'artifact_chalice'));
+    const regenRing = wornRing(hero, 'ring_regeneration');
     const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
     // Ascension II (Thin Oil): a body in the cold knits a third slower
     const regenEvery = regenEveryFor(hero, (this.state.config.ascensionLevel ?? 0) >= 2 ? Math.round(baseRegen * 1.5) : baseRegen);
@@ -6438,13 +6422,7 @@ export class GameEngine {
     }
 
     // Auto-identify worn rings after 15 turns (#2579 item 5)
-    if (hero.equipment.ring && !hero.equipment.ring.identified) {
-      hero.ringEquipTurns = (hero.ringEquipTurns ?? 0) + 1;
-      if (hero.ringEquipTurns >= 15) {
-        hero.equipment.ring.identified = true;
-        this.addLog(`You realize you are wearing a ${this.getDisplayName(hero.equipment.ring)}!`, 'positive');
-      }
-    }
+    for (const ring of wearRings(hero)) this.addLog(`You realize you are wearing a ${this.getDisplayName(ring)}!`, 'positive');
 
     // Collapse cracking bridges into Chasm (#2580 item 5)
     if (floor.crackingBridges && floor.crackingBridges.length > 0) {
@@ -6507,16 +6485,13 @@ export class GameEngine {
     }
 
     // Passive recharge for Wands, Rune Rod, Smokeweave Mantle, Ember Psalter, and Bladedancer Weapon Charges
-    const rechargeable: Item[] = [
-      ...(hero.equipment.weapon?.maxCharges ? [hero.equipment.weapon] : []),
-      ...hero.inventory.filter((i) => i.maxCharges && i.templateId !== 'spirit_bow'),
-    ];
-    const energyRing = hero.equipment.ring?.templateId === 'ring_energy' ? hero.equipment.ring : null;
+    const rechargeable = chargeable(hero);
+    const energyRing = wornRing(hero, 'ring_energy');
     const arcaneSurge = hero.talents['arcane_surge'] ?? 0;
     const attuned = attunedWands(hero);
     for (const rItem of rechargeable) {
       settleArcaneSurge(hero, rItem);
-      if (rItem.category === 'wand' && !attuned.includes(rItem)) continue; // attunement.ts
+      if (rItem.category === 'wand' && !isTrinket(rItem) && !attuned.includes(rItem)) continue; // attunement.ts
       if (!exoticGathers(hero, rItem)) continue;
       const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
         (1 + (benefitsFromArcaneSurge(rItem) ? arcaneSurge : 0) * 0.25) * artifactWandRechargeMult(hero, rItem) *
@@ -6726,10 +6701,7 @@ export class GameEngine {
   private findHeroItemById(id?: string): Item | undefined {
     if (!id) return undefined;
     const h = this.state.hero;
-    if (h.equipment.weapon?.id === id) return h.equipment.weapon;
-    if (h.equipment.armor?.id === id) return h.equipment.armor;
-    if (h.equipment.ring?.id === id) return h.equipment.ring;
-    return h.inventory.find((i) => i.id === id);
+    return ownItem(h, id);
   }
 
   private identifyTemplate(templateId: string): void {

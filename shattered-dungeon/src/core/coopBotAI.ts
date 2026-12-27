@@ -1,3 +1,5 @@
+import { bestToWear, trinketSlot } from './actions/wear';
+import { isWearable } from './equipment';
 import { withoutWardedBoss } from './bossStages';
 import { wayOut } from './bossMarks';
 import { sharePool } from './elements';
@@ -678,7 +680,7 @@ function findExplorationCandidates(
     else if (gi.item.templateId === 'iron_key') priority = 35;
     else if (gi.item.category === 'fuel' && !state.match && torchFuel(hero) <= 250) priority = 30;
     else if (gi.item.category === 'potion' || gi.item.category === 'scroll') priority = 20;
-    else if (gi.item.category === 'weapon' || gi.item.category === 'armor' || gi.item.category === 'ring' || gi.item.category === 'wand') priority = 22;
+    else if (isWearable(gi.item) || gi.item.category === 'wand') priority = 22;
     else if (gi.item.category === 'gold') priority = 14;
     items.push({ x: gi.x, y: gi.y, dist: d, priority, name: gi.item.name });
   }
@@ -2049,55 +2051,18 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       });
     }
 
-    // Equip strictly better weapon
-    if (!hero.equipment.weapon?.cursed) {
-      const curWep = hero.equipment.weapon ? gearScore(hero.equipment.weapon, hero.strength) : -1;
-      const betterWep = hero.inventory
-        .filter((i) => i.category === 'weapon' && !(i.cursed && i.cursedKnown) && (i.strReq ?? 10) <= hero.strength)
-        .sort((a, b) => gearScore(b, hero.strength) - gearScore(a, hero.strength))[0];
-      if (betterWep && gearScore(betterWep, hero.strength) > curWep + 0.5) {
-        return finalize(bs, {
-          command: { type: 'equip_item', itemId: betterWep.id },
-          label: `Bot: Equip ${betterWep.name}`,
-          mode: 'loot',
-          objective: null,
-          destination: null,
-          reason: `Equipping better weapon ${betterWep.name}`,
-        });
-      }
-    }
-
-    // Equip strictly better armor
-    if (!hero.equipment.armor?.cursed) {
-      const curArm = hero.equipment.armor ? gearScore(hero.equipment.armor, hero.strength) : -1;
-      const betterArm = hero.inventory
-        .filter((i) => i.category === 'armor' && !(i.cursed && i.cursedKnown) && (i.strReq ?? 10) <= hero.strength)
-        .sort((a, b) => gearScore(b, hero.strength) - gearScore(a, hero.strength))[0];
-      if (betterArm && gearScore(betterArm, hero.strength) > curArm + 0.5) {
-        return finalize(bs, {
-          command: { type: 'equip_item', itemId: betterArm.id },
-          label: `Bot: Equip ${betterArm.name}`,
-          mode: 'loot',
-          objective: null,
-          destination: null,
-          reason: `Equipping better armor ${betterArm.name}`,
-        });
-      }
-    }
-
-    // Equip ring if slot empty
-    if (!hero.equipment.ring) {
-      const ring = hero.inventory.find((i) => i.category === 'ring' && !(i.cursed && i.cursedKnown));
-      if (ring) {
-        return finalize(bs, {
-          command: { type: 'equip_item', itemId: ring.id },
-          label: `Bot: Equip ${ring.name}`,
-          mode: 'loot',
-          objective: null,
-          destination: null,
-          reason: `Equipping ${ring.name} into empty ring slot`,
-        });
-      }
+    // Put on whatever is better, in any slot (actions/wear.ts)
+    const wear = bestToWear(hero, { score: (i) => gearScore(i, hero.strength), needStrength: true });
+    if (wear) {
+      const at = trinketSlot(hero, wear);
+      return finalize(bs, {
+        command: { type: 'equip_item', itemId: wear.id, ...(at ? { slot: at } : {}) },
+        label: `Bot: Equip ${wear.name}`,
+        mode: 'loot',
+        objective: null,
+        destination: null,
+        reason: `Equipping ${wear.name}`,
+      });
     }
 
     // Read identified Scroll of Upgrade on primary gear

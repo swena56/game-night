@@ -1,3 +1,4 @@
+import { wornItems } from '../equipment';
 import { draughtShare, type Difficulty } from '../difficulty';
 import { LOUDNESS, makeNoise } from '../noise';
 import { applyStatus, removeStatus } from '../status';
@@ -211,8 +212,8 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
     }
     case 'scroll_remove_curse': {
       let cleansed = 0;
-      for (const it of [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring, ...hero.inventory]) {
-        if (it?.cursed) {
+      for (const it of [...wornItems(hero), ...hero.inventory]) {
+        if (it.cursed) {
           it.cursed = false;
           it.cursedKnown = true;
           cleansed++;

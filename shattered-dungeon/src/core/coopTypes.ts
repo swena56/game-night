@@ -1,3 +1,4 @@
+import type { WornSlot } from './equipment';
 import type {
   DungeonFloor,
   EnemyKind,
@@ -108,8 +109,8 @@ export type PlayerCommand =
   | { type: 'search' }
   | { type: 'stairs' }
   | { type: 'use_item'; itemId: string; targetItemId?: string }
-  | { type: 'equip_item'; itemId: string }
-  | { type: 'unequip_slot'; slot: 'weapon' | 'armor' | 'ring' }
+  | { type: 'equip_item'; itemId: string; slot?: WornSlot }
+  | { type: 'unequip_slot'; slot: WornSlot }
   | { type: 'drop_item'; itemId: string; cache?: boolean }
   | { type: 'throw_item'; itemId: string; tx: number; ty: number }
   | { type: 'zap_item'; itemId: string; tx: number; ty: number }

@@ -90,7 +90,7 @@ export const FieldcraftPanel: React.FC<{ profile: Profile; now?: Chronicle }> = 
 };
 
 const KIND_NAMES: Record<ItemCategory, string> = {
-  weapon: 'Weapons', armor: 'Armor', ring: 'Rings', wand: 'Wands', potion: 'Potions', scroll: 'Scrolls & stones', thrown: 'Thrown',
+  weapon: 'Weapons', armor: 'Armor', head: 'Helmets', hands: 'Gloves', feet: 'Boots', ring: 'Rings', wand: 'Wands', potion: 'Potions', scroll: 'Scrolls & stones', thrown: 'Thrown',
   fuel: 'Torch oils', seed: 'Seeds', food: 'Food', key: 'Keys', gold: 'Gold', misc: 'Artifacts & oddments',
 };
 

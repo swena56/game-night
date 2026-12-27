@@ -88,7 +88,7 @@ describe('co-op ranged class effects', () => {
     for (let dx = 1; dx <= 3; dx++) floor.tiles[hero.y * floor.width + hero.x + dx].type = TileType.Floor;
     foe.x = hero.x + 3;
     const chains = createItemFromTemplate('artifact_chains', 'chains', { identified: true });
-    hero.inventory.push(chains);
+    hero.equipment.trinket = chains;
     const startX = hero.x;
     const charges = chains.charges!;
     expect(eng.handlePlayerCommand('a', { type: 'zap_item', itemId: chains.id, tx: foe.x, ty: foe.y }).ok).toBe(true);

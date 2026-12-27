@@ -30,7 +30,8 @@ function hero(): Hero {
 let n = 0;
 const give = (h: Hero, id: LegendaryId) => {
   const it = makeLegendary(id, `L${n++}`, (t, i) => createItemFromTemplate(t, i));
-  h.inventory.push(it);
+  if (h.equipment.trinket) h.equipment.trinket2 = it;
+  else h.equipment.trinket = it;
   return it;
 };
 

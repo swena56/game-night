@@ -8,6 +8,7 @@
  *
  * Pure rules, shared by solo and co-op. Competitive matches skip all of it. Every number is in SANITY.
  */
+import { wornRing } from './equipment';
 import { byRegion, type DarkProfile } from './biomes';
 import { illuminationAt, isRefuge, LIGHT_PROFILES, torchStrength, BAND_LINES, type Illumination, type LightBand, type LightKind } from './illumination';
 import { gearStat } from './gearMods';
@@ -94,7 +95,7 @@ export function darknessMult(h: Hero, floor?: DungeonFloor): number {
   const infFlame = infusionRank(h, 'infuse_flame');
   if (infFlame > 0) m *= Math.max(0.5, 1 - 0.1 * infFlame);
   if (hasRelic(h, 'moth_wing') || hasRelic(h, 'shadow_warden')) m *= 0.75;
-  if (h.equipment.ring?.templateId === 'ring_gloam') m *= 0.5;
+  if (wornRing(h, 'ring_gloam')) m *= 0.5;
   m *= gearStat(h, 'sanityLoss', { floor });
   if ((h.oilTurns?.gravewax ?? 0) > 0) m *= GRAVEWAX_CALM;
   m *= (h.trial?.drain ?? 1) * (h.aid?.drain ?? 1);

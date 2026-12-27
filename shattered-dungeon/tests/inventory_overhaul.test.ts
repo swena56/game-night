@@ -295,6 +295,8 @@ describe('item evaluation', () => {
     const { hero } = heroWith('sword');
     hero.equipment.ring = item('ring_might', 'worn-ring', { level: 2 });
     expect(evaluateItem(hero, item('ring_might', 'spare', { level: 1 }), known).verdict).toBe('junk');
+    expect(evaluateItem(hero, item('ring_haste', 'other'), known).verdict).toBe('upgrade'); // a finger is bare
+    hero.equipment.ring2 = item('ring_evasion', 'worn-too', { level: 2 });
     expect(evaluateItem(hero, item('ring_haste', 'other'), known).verdict).toBe('sidegrade');
     expect(evaluateItem(hero, item('ring_might', 'better', { level: 3 }), known).verdict).toBe('upgrade');
   });

@@ -1,3 +1,4 @@
+import { wornItems } from './equipment';
 import { isSideRun } from './runModes';
 import { isLegendaryArtifact } from './legendaries';
 import type { GameState } from './types';
@@ -115,7 +116,7 @@ export function achievementsFor(state: GameState): string[] {
   if (rs?.rescues) out.push('rescuer');
   const floors = Object.values(state.floors ?? {});
   if (floors.some((f) => f?.chamber?.entered)) out.push('wall_reader');
-  const relics = new Set(h.inventory.filter((i) => isLegendaryArtifact(i.templateId)).map((i) => i.templateId)).size;
+  const relics = new Set([...h.inventory, ...wornItems(h)].filter((i) => isLegendaryArtifact(i.templateId)).map((i) => i.templateId)).size;
   if (relics >= 1) out.push('relic_bearer');
   if (relics >= 3) out.push('reliquarian');
   if (floors.some((f) => f?.chamber?.defeated)) out.push('lairbreaker');

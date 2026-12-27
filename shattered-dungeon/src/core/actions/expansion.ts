@@ -9,6 +9,7 @@
  *   - the charged artifacts share one breath, a second copy gathers nothing, and shields are set to a number, never added
  *   - pools drain, so no floor is turned into a lake one charge at a time
  */
+import { workingArtifact } from '../equipment';
 import { ARTIFACT_BREATH, EXOTIC_RECHARGE, PUDDLE_TURNS, VOTIVE_OIL } from '../expansionItems';
 import { SAPPED } from '../combat';
 import { igniteArea, purifyArea } from '../environment';
@@ -382,9 +383,9 @@ export function useExoticArtifact(floor: DungeonFloor, hero: Hero, item: Item, e
   return 'used';
 }
 
-/** Does this one gather charge? A second copy of an artifact in the same pack does not. */
-export function exoticGathers(hero: Pick<Hero, 'inventory'>, item: Item): boolean {
-  return !(item.templateId in EXOTIC_RECHARGE) || hero.inventory.find((i) => i.templateId === item.templateId) === item;
+/** Does this one gather charge? A second copy of an artifact does not. */
+export function exoticGathers(hero: Pick<Hero, 'inventory' | 'equipment' | 'threeSlots'>, item: Item): boolean {
+  return !(item.templateId in EXOTIC_RECHARGE) || workingArtifact(hero, item.templateId) === item;
 }
 
 /** Once per hero per world turn. */

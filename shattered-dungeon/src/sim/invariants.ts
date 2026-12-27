@@ -2,6 +2,7 @@
  * What must be true of a solo run after every turn, whatever anyone does. A broken one is a defect, never "bad luck":
  * things the game allows on purpose (allies in lava, a pack over its size while slots are owed) are allowed here too.
  */
+import { slotsFor, SLOTS } from '../core/equipment';
 import type { GameEngine } from '../core/engine';
 import { GameEngine as Engine } from '../core/engine';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
@@ -106,9 +107,9 @@ export class InvariantWatch {
       if (other) bad(`${it.templateId} (${it.id}) is in ${other} and ${where}`);
       places.set(it.id, where);
     };
-    for (const slot of ['weapon', 'armor', 'ring'] as const) {
+    for (const slot of SLOTS) {
       const it = h.equipment[slot];
-      if (it && it.category !== slot && !(slot === 'weapon' && it.templateId === 'mages_staff')) bad(`${it.templateId} is worn as ${slot}`);
+      if (it && !slotsFor(it).includes(slot) && !(slot === 'weapon' && it.templateId === 'mages_staff')) bad(`${it.templateId} is worn as ${slot}`);
       place(it, `the ${slot} slot`);
     }
     for (const it of h.inventory) place(it, 'the pack');

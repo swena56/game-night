@@ -1,3 +1,4 @@
+import { isWearable, ownItem, slotOf, wornItems } from '../core/equipment';
 import { mendHere, restLine } from '../core/wounds';
 import { BossHud } from './BossHud';
 import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
@@ -2621,8 +2622,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const qid = eng.state.hero.quickslots[slotIdx];
         const qItem =
           qid
-            ? eng.state.hero.inventory.find((i) => i.id === qid) ??
-              (eng.state.hero.equipment.weapon?.id === qid ? eng.state.hero.equipment.weapon : null)
+            ? ownItem(eng.state.hero, qid)
             : null;
         if (qItem) {
           e.preventDefault();
@@ -2637,7 +2637,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             dispatchCoopOrLocal(
               qItem.templateId === 'cloak_of_shadows'
                 ? { type: 'activate_cloak' }
-                : qItem.category === 'weapon' || qItem.category === 'armor' || qItem.category === 'ring'
+                : isWearable(qItem) && !slotOf(eng.state.hero, qItem.id)
                   ? { type: 'equip_item', itemId: qItem.id }
                   : { type: 'use_item', itemId: qItem.id },
               () => eng.useItem(qItem.id)
@@ -3533,9 +3533,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const bestItem = (() => {
     if (!hero) return null;
     const pool = [
-      hero.equipment.weapon,
-      hero.equipment.armor,
-      hero.equipment.ring,
+      ...wornItems(hero),
       ...hero.inventory,
     ].filter((i): i is NonNullable<typeof i> => Boolean(i));
     if (pool.length === 0) return null;
@@ -4610,8 +4608,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               {Array.from({ length: 4 }, (_, idx) => {
                 const qid = hero.quickslots[idx];
                 const it = qid
-                  ? hero.inventory.find((i) => i.id === qid) ??
-                    (hero.equipment.weapon?.id === qid ? hero.equipment.weapon : null)
+                  ? ownItem(hero, qid)
                   : null;
                 if (!it) return (
                   <button
@@ -4645,7 +4642,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                         dispatchCoopOrLocal(
                           it.templateId === 'cloak_of_shadows'
                             ? { type: 'activate_cloak' }
-                            : it.category === 'weapon' || it.category === 'armor' || it.category === 'ring'
+                            : isWearable(it) && !slotOf(hero, it.id)
                               ? { type: 'equip_item', itemId: it.id }
                               : { type: 'use_item', itemId: it.id },
                           () => eng.useItem(it.id)

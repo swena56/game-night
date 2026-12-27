@@ -1,9 +1,11 @@
+import { slotFor } from '../core/actions/wear';
+import { slotOf } from '../core/equipment';
 import { getHeroAttackDelay, getHeroMoveDelay } from '../core/combat';
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from '../core/content';
 import { EDGE_LEVELS, edgeOptions } from '../core/loot';
 import type { Hero, Item } from '../core/types';
 
-const wear = (hero: Hero, item: Item): Hero => ({ ...hero, equipment: { ...hero.equipment, [item.category]: item } });
+const wear = (hero: Hero, item: Item): Hero => ({ ...hero, equipment: { ...hero.equipment, [slotOf(hero, item.id) ?? slotFor(hero, item) ?? item.category]: item } });
 
 /**
  * #2620: what one more level does to this item in this hero's hands, before and after. Every number comes from the

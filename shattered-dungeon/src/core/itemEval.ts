@@ -14,6 +14,7 @@
  * Never junk: anything Rare or better, anything with an enchantment, glyph or edge, anything unidentified, locked or
  * favourited, anything that takes part in an active build synergy. Lower base damage alone never makes junk.
  */
+import { slotFor } from './actions/wear';
 import { attunedLimit } from './attunement';
 import { getActiveSynergiesForItem, getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { getEffectiveStrength } from './combat';
@@ -207,7 +208,9 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
   const valuable = rank >= 2 || hasProperties(item) || synergy.length > 0 || mates.length > 0;
 
   if (item.category === 'ring' || item.category === 'wand') {
-    const worn = item.category === 'ring' ? hero.equipment.ring : null;
+    // the ring it would push out: a copy, or nothing while there is a bare finger
+    const slot = item.category === 'ring' ? slotFor(hero, item) : undefined;
+    const worn = slot ? hero.equipment[slot] ?? null : null;
     const sameCarried = hero.inventory.filter((o) => o.id !== item.id && o.templateId === item.templateId && ctx.known(o));
     const best = Math.max(worn?.templateId === item.templateId ? worn.level : -99, ...sameCarried.map((o) => o.level));
     const deltas: StatDelta[] = [{ key: 'lvl', label: 'Level', value: known ? `+${item.level}` : '?', vs: worn ? `+${worn.level}` : undefined, dir: worn && known && worn.templateId === item.templateId ? Math.sign(item.level - worn.level) : 0 }];
@@ -227,7 +230,7 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
     }
     if (item.category === 'ring') {
       if (!worn) {
-        reasons.push('Your ring slot is empty.');
+        reasons.push('You have a ring slot free.');
         return done('upgrade', 0, deltas);
       }
       if (worn.templateId === item.templateId) {

@@ -2,6 +2,7 @@
  * What a run was like, in numbers. It listens to the engine's own events and reads state between turns; it changes
  * nothing, so a run measures the same with or without it (tests/sim_quality.test.ts).
  */
+import { SLOTS } from '../core/equipment';
 import { weaponArtTargets } from '../core/actions/heroActions';
 import { willSurpriseAttack } from '../core/combat';
 import { weaponArtMoment } from '../core/combatTactics';
@@ -387,7 +388,7 @@ export function watchRun(eng: GameEngine) {
       if (n <= 0) return;
       turn = s.turn;
       let bad = false;
-      for (const slot of ['weapon', 'armor', 'ring'] as const) {
+      for (const slot of SLOTS) {
         const it = h.equipment[slot];
         if (!it) continue;
         if (slot !== 'weapon') inc(worn, it.templateId, n);

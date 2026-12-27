@@ -1,3 +1,5 @@
+import { ownItem } from '../core/equipment';
+import { presetIds, wearsPreset } from '../core/loadouts';
 import type { GameEngine } from '../core/engine';
 /**
  * Inventory overhaul UI pieces shared by the backpack and the merchant: rarity and verdict tags (each readable
@@ -345,19 +347,19 @@ export const SalvageMaterialsBar: React.FC<{ materials?: { scrap: number; arcane
   );
 };
 
-/** #56: two weapon + ring sets, saved from what is worn now and put on with a tap (Shift+X swaps them too). */
+/** #56: two full sets of gear, saved from what is worn now and put on with a tap (Shift+X swaps them too). */
 export const LoadoutBar: React.FC<{ engine: GameEngine; onChange: () => void }> = ({ engine, onChange }) => {
   const h = engine.state.hero;
   const nameOf = (id: string | null | undefined) => {
-    const item = id ? [h.equipment.weapon, h.equipment.ring, ...h.inventory].find((i) => i?.id === id) : undefined;
+    const item = id ? ownItem(h, id) : undefined;
     return item ? engine.getDisplayName(item) : '';
   };
   return (
-    <div className="spd-loadouts" role="group" aria-label="Weapon and ring sets">
+    <div className="spd-loadouts" role="group" aria-label="Saved sets of worn gear">
       {([0, 1] as const).map((slot) => {
         const set = h.loadouts?.[slot];
-        const worn = Boolean(set) && set!.weaponId === (h.equipment.weapon?.id ?? null) && set!.offhandId === (h.equipment.ring?.id ?? null);
-        const names = set ? [nameOf(set.weaponId), nameOf(set.offhandId)].filter(Boolean).join(' + ') || 'Bare hands' : 'Empty';
+        const worn = Boolean(set && wearsPreset(h, set));
+        const names = set ? Object.values(presetIds(set)).map(nameOf).filter(Boolean).join(' + ') || 'Bare hands' : 'Empty';
         return (
           <div key={slot} className="spd-loadout">
             <span className="spd-loadout-name"><b>Set {slot + 1}</b> {names}</span>

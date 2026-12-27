@@ -3,6 +3,7 @@
  * Decision first (is it better, by how much, can I use it), then what it does, then what it is. Actions belong to the
  * screen that shows it.
  */
+import { slotFor } from '../core/actions/wear';
 import { attunedLimit, gathersCharge } from '../core/attunement';
 import React from 'react';
 import { ARMOR_TRAIT_INFO, getActiveSynergiesForItem, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, HERO_CLASS_DEFS } from '../core/content';
@@ -51,7 +52,8 @@ export const ItemDetails: React.FC<ItemDetailsProps> = ({ engine, item, worn = f
   const known = engine.isItemIdentified(item);
   const verdict = evaluation && evaluation.verdict !== 'none' ? (item.junk ? 'junk' : evaluation.verdict) : null;
   const eq = hero.equipment;
-  const rival = item.category === 'weapon' ? eq.weapon : item.category === 'armor' ? eq.armor : item.category === 'ring' ? eq.ring : null;
+  const slot = slotFor(hero, item);
+  const rival = slot ? eq[slot] ?? null : null;
   const gear = item.category === 'weapon' || item.category === 'armor';
   const req = gear ? getItemStrengthReq(item) : null;
   const asKnown = known ? item : { ...item, level: 0 };

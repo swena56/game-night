@@ -1,3 +1,4 @@
+import { wornItems } from './equipment';
 import { FOE_HEALTH } from './difficulty';
 import type { AbyssalEchoTraitId, AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
@@ -2839,9 +2840,7 @@ export interface BuildSynergyDef {
 
 function heroOwnsTemplate(hero: Hero, tpl: string): boolean {
   return (
-    hero.equipment.weapon?.templateId === tpl ||
-    hero.equipment.armor?.templateId === tpl ||
-    hero.equipment.ring?.templateId === tpl ||
+    wornItems(hero).some((i) => i.templateId === tpl) ||
     hero.inventory.some((i) => i.templateId === tpl)
   );
 }
@@ -2978,7 +2977,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     desc: 'Equipped Cursed Gear + Ring of Wealth/Hexbinder: +15% damage while bearing a curse.',
     matches: (h) =>
       Boolean(
-        (h.equipment.weapon?.cursed || h.equipment.armor?.cursed || h.equipment.ring?.cursed) &&
+        wornItems(h).some((i) => i.cursed) &&
           (heroOwnsTemplate(h, 'ring_wealth') || h.subclass === 'warlock' || h.equipment.weapon?.affixes?.includes('bloodsong'))
       ),
     involvesItem: (i) => Boolean(i.cursed) || i.templateId === 'ring_wealth' || Boolean(i.affixes?.includes('bloodsong')),

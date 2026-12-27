@@ -5,6 +5,7 @@
  * the engine's rules are: money that changes hands inside a merchant, salvage or shrine call is booked to it, and
  * anything else that moves the purse is loot (up) or theft (down). No three.js, no DOM.
  */
+import { wornItems } from '../core/equipment';
 import { GameEngine } from '../core/engine';
 import { junkIds, takesSlot } from '../core/inventoryRules';
 import { hasRarity, itemRarity } from '../core/itemRarity';
@@ -172,7 +173,7 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   wrap('useShopService', 'spend', ([req]) => `service:${(req as { service: string }).service}`);
   const census: Record<string, ItemCount> = {};
   const count = (tpl: string) => (census[tpl] ??= { found: 0, sold: 0, gone: 0, left: 0, worn: 0 });
-  const wornNow = () => Object.values(hero().equipment).filter((i): i is Item => Boolean(i));
+  const wornNow = () => wornItems(hero());
   const holding = () => {
     const m = new Map<string, number>();
     for (const it of [...hero().inventory, ...wornNow()]) m.set(it.templateId, (m.get(it.templateId) ?? 0) + Math.max(1, it.quantity));
@@ -238,7 +239,7 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
       if (eng.evaluateItem(it).verdict === 'junk') f.gearJunk++;
     }
   };
-  for (const it of [...hero().inventory, hero().equipment.weapon, hero().equipment.armor, hero().equipment.ring]) if (it) known.add(it.id);
+  for (const it of [...hero().inventory, ...wornNow()]) known.add(it.id);
 
   const onStep = () => {
     watch();

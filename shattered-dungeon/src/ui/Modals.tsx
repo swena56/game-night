@@ -1,3 +1,4 @@
+import { isSmallGear, isWearable, ownItem, slotOf, SLOT_NAMES, SLOTS, wornItems } from '../core/equipment';
 import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import { DIFFICULTY_TEXT } from '../core/difficulty';
 import { AIDS, type AidId } from '../core/aids';
@@ -130,7 +131,7 @@ function matchesFilter(it: Item, filter: InvCategory): boolean {
   switch (filter) {
     case 'all': return true;
     case 'weapons': return it.category === 'weapon';
-    case 'armor': return it.category === 'armor';
+    case 'armor': return it.category === 'armor' || isSmallGear(it);
     case 'trinkets': return it.category === 'ring' || isRelicItem(it);
     case 'potions': return it.category === 'potion';
     case 'scrolls': return it.category === 'scroll';
@@ -141,7 +142,7 @@ function matchesFilter(it: Item, filter: InvCategory): boolean {
 /** Anything under the hero that did not fit (cheap check before the least-useful search). */
 const swapTargetPeek = (engine: GameEngine) => engine.groundItemsHere().length > 0;
 
-const isGearItem = (it: Item) => it.category === 'weapon' || it.category === 'armor' || it.category === 'ring';
+const isGearItem = isWearable;
 
 /** Sold / stack value (merchant price for the whole stack). */
 const stackValue = (it: Item) => shopSalePrice(it) * Math.max(1, it.quantity);
@@ -233,7 +234,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const hero = engine.state.hero;
   // view state survives closing the bag and selling (inventoryUi.invMemory)
   const initialSelectedId =
-    (invMemory.selectedId && [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].some((i) => i?.id === invMemory.selectedId)
+    (invMemory.selectedId && ownItem(hero, invMemory.selectedId)
       ? invMemory.selectedId
       : null) ?? hero.inventory[0]?.id ?? hero.equipment.weapon?.id ?? null;
   const [selectedId, setSelectedIdRaw] = useState<string | null>(initialSelectedId);
@@ -408,7 +409,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
     setSheetOpen(false);
   };
 
-  const equippedItems = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
+  const equippedItems = wornItems(hero);
   const selected: Item | undefined =
     equippedItems.find((item) => item?.id === selectedId) ??
     hero.inventory.find((item) => item.id === selectedId) ??
@@ -494,12 +495,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
   };
 
   const handleUnequip = (item: Item) => {
-    const slot =
-      hero.equipment.weapon?.id === item.id
-        ? 'weapon'
-        : hero.equipment.armor?.id === item.id
-          ? 'armor'
-          : 'ring';
+    const slot = slotOf(hero, item.id);
+    if (!slot) return;
     if (onCoopCommand) {
       onCoopCommand({ type: 'unequip_slot', slot });
       return;
@@ -523,7 +520,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
       setSheetOpen(false);
       return;
     }
-    const isGear = isGearItem(item);
+    const isGear = isGearItem(item) && !slotOf(hero, item.id);
     if (onCoopCommand) {
       if (isGear) {
         onCoopCommand({ type: 'equip_item', itemId: item.id });
@@ -639,7 +636,8 @@ export const InventoryModal: React.FC<ModalProps> = ({
 
   const attuneWhy = selected?.category === 'wand' ? attuneRefusal(hero, selected.id, engine.getVisibleEnemies()) : null;
 
-  const canPin = Boolean(selected && ((!isEquipped && selected.category !== 'armor' && selected.category !== 'ring' && selected.category !== 'key') || selected.templateId === 'mages_staff'));
+  const primaryMeta = selected ? getPrimaryActionMeta(selected, isEquipped) : null;
+  const canPin = Boolean(selected && ((!isEquipped && (selected.category === 'weapon' || !isWearable(selected)) && selected.category !== 'key') || (isEquipped && primaryMeta?.kind !== 'unequip')));
 
   // The whole bag from the keyboard. D is left alone: a hand still walking with WASD must not drop anything.
   const modalRef = React.useRef<HTMLDivElement>(null);
@@ -717,7 +715,6 @@ export const InventoryModal: React.FC<ModalProps> = ({
     return getCategoryDisplayLabel(it);
   };
 
-  const primaryMeta = selected ? getPrimaryActionMeta(selected, isEquipped) : null;
   const primaryDisabled = Boolean(
     selected &&
       selected.maxCharges &&
@@ -878,7 +875,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
           {/* Keep the grid mounted while inspecting an item so its scroll position survives. */}
           <div className="spd-inv-left" ref={packListRef} onScroll={onListScroll}>
             <div className="spd-equip-row" role="group" aria-label="Equipped">
-              {(['weapon', 'armor', 'ring'] as const).map((slot) => {
+              {SLOTS.map((slot) => {
                 const it = hero.equipment[slot];
                 const eligible = it ? isEligibleForScroll(it) : false;
                 const heavy = it && (slot === 'weapon' || slot === 'armor') && hero.strength < getItemStrengthReq(it);
@@ -886,7 +883,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                   <button
                     key={slot}
                     aria-pressed={Boolean(it && selected?.id === it.id)}
-                    aria-label={it ? `Worn ${slot}: ${engine.getDisplayName(it)}` : `No ${slot} worn`}
+                    aria-label={it ? `Worn, ${SLOT_NAMES[slot]}: ${engine.getDisplayName(it)}` : `${SLOT_NAMES[slot]}: nothing worn`}
                     disabled={!it || picking || Boolean(upgradeMode && !eligible)}
                     data-bag-id={it?.id}
                     style={it ? rarityStyle(it) : undefined}
@@ -899,9 +896,9 @@ export const InventoryModal: React.FC<ModalProps> = ({
                       {it && it.level > 0 && <span className="spd-badge-tr spd-badge-lvl">+{it.level}</span>}
                     </span>
                     <span className="spd-equip-info">
-                      <span className="spd-equip-name spd-rar-name">{it ? engine.getDisplayName(it) : `No ${slot}`}</span>
+                      <span className="spd-equip-name spd-rar-name">{it ? engine.getDisplayName(it) : SLOT_NAMES[slot]}</span>
                       <span className="spd-equip-sub">
-                        {it ? (upgradeMode?.kind === 'upgrade' && known(it) ? upgradePreview(hero, it).join(' · ') : slot === 'ring' ? 'Worn' : keyStat(it)) : 'Nothing worn'}
+                        {it ? (upgradeMode?.kind === 'upgrade' && known(it) ? upgradePreview(hero, it).join(' · ') : slot === 'weapon' || slot === 'armor' ? keyStat(it) : 'Worn') : 'Nothing worn'}
                         {heavy && <span className="tw-short"> Too heavy</span>}
                       </span>
                     </span>
@@ -1252,7 +1249,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                           </div>
                         </div>
                       )}
-                      {isEquipped && selected.templateId === 'mages_staff' && (
+                      {isEquipped && primaryMeta?.kind !== 'unequip' && (
                         <button className="spd-btn" onClick={() => handleUnequip(selected)}>
                           <UiIcon name="rotateLeft" size={14} /> Unequip
                         </button>

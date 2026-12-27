@@ -13,6 +13,7 @@
  *
  * Everything here is pure, so the solo engine, co-op engine, bots and UI agree.
  */
+import { wornItems } from './equipment';
 import { knob } from './tuning';
 import { hashSeed, SeededRNG } from './rng';
 import { AFFIX_BY_ID, AFFIX_DEFS, pactOf, type AffixDef, type AffixTier, type GearTheme } from './affixData';
@@ -194,7 +195,7 @@ function affixPool(item: Item, tier: AffixTier, o: RollOptions = {}): AffixDef[]
 /** One property from a pool. One draw, whatever is leaning on it. */
 function drawAffix(pool: readonly AffixDef[], rng: SeededRNG, o: RollOptions): AffixDef {
   const worn = o.lean ? wornAffixes(o.lean as Hero) : [];
-  const themes = o.lean ? [o.lean.equipment.weapon, o.lean.equipment.armor, o.lean.equipment.ring].flatMap((i) => (i ? itemThemes(i) : [])) : [];
+  const themes = o.lean ? wornItems(o.lean).flatMap(itemThemes) : [];
   const w = pool.map((d) => (themes.includes(d.theme) ? LEAN.theme : 1) * (worn.includes(d) ? LEAN.worn : 1) * (o.seen?.has(d.id) ? LEAN.seen : 1));
   let roll = rng.next() * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < pool.length; i++) {
@@ -396,9 +397,9 @@ export function rarityName(item: Item, baseName: string, identified: boolean): s
  */
 export function awakenItems(hero: Pick<Hero, 'inventory' | 'equipment'>, cap = AWAKENING_CAP): Item[] {
   const grown: Item[] = [];
-  const all = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
+  const all = [...hero.inventory, ...wornItems(hero)];
   for (const it of all) {
-    if (!it || !hasAffix(it, 'awakening') || (it.awakened ?? 0) >= cap) continue;
+    if (!hasAffix(it, 'awakening') || (it.awakened ?? 0) >= cap) continue;
     it.awakened = (it.awakened ?? 0) + 1;
     it.level += 1;
     grown.push(it);

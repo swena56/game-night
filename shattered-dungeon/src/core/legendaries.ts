@@ -10,14 +10,16 @@
  *  - Mirrorcloth: a turned-back bolt is never turned back again (the caster has no mantle)
  *  - Competitive matches ignore every legendary (their tuning is fixed): callers pass `pvp`.
  */
+import { workingArtifact } from './equipment';
 import { LEGENDARY_BY_ID, LEGENDARY_DEFS, type LegendaryDef, type LegendaryId } from './legendaryData';
 import { FOUND_ITEM_BY_ID } from './regionalItems';
 import type { DungeonFloor, Enemy, Hero, Item } from './types';
 
-type Carrier = { inventory?: Item[] } | null | undefined;
+type Carrier = Parameters<typeof workingArtifact>[0];
 
+/** Is this artifact at work: worn, or in a match carried (equipment.ts)? */
 export function hasArtifact(hero: Carrier, id: LegendaryId): boolean {
-  return Boolean(hero?.inventory?.some((i) => i.templateId === id));
+  return Boolean(workingArtifact(hero, id));
 }
 
 export function isLegendaryArtifact(templateId: string): boolean {
@@ -68,9 +70,9 @@ export function artifactNoticeBonus(hero: Carrier, stance: string): number {
   return (hasArtifact(hero, 'artifact_mirrorcloth') && stance === 'bright' ? 1 : 0) + (hasFound(hero, 'artifact_turnkey_buckler') ? 1 : 0);
 }
 
-/** Is a found object (regionalItems.ts) in the pack? */
+/** Is a found object (regionalItems.ts) at work? */
 export function hasFound(hero: Carrier, templateId: string): boolean {
-  return Boolean(hero?.inventory?.some((i) => i.templateId === templateId));
+  return Boolean(workingArtifact(hero, templateId));
 }
 
 /** Porcelain Insulator: takes this jolt and cracks (the cracked one stays in the pack). True when it did. */
@@ -89,7 +91,7 @@ export const EMBERBOX_RELIGHT = 150;
  * or 0 when there is no ember.
  */
 export function emberBoxRelight(hero: Carrier): number {
-  const box = hero?.inventory?.find((i) => i.templateId === 'artifact_emberbox');
+  const box = workingArtifact(hero, 'artifact_emberbox');
   if (!box || (box.charges ?? 0) <= 0) return 0;
   box.charges = 0;
   box.chargeAccum = 0;

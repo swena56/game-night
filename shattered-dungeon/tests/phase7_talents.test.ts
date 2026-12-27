@@ -111,7 +111,8 @@ describe('phase 7 talent audit', () => {
       const artifact = createItemFromTemplate('artifact_hourglass', 'surge-artifact');
       wand.charges = 0;
       artifact.charges = 0;
-      h.inventory.push(wand, artifact);
+      h.inventory.push(wand);
+      h.equipment.trinket = artifact;
       wait();
       expect(wand.maxCharges).toBe(6);
       expect(wand.chargeAccum).toBe(1.5);

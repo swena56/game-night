@@ -6,6 +6,7 @@
  * Fields are only ever added. A record from before a field existed simply lacks it, and `migrateRecord` keeps whatever is
  * readable of an old or damaged one.
  */
+import { wornItems } from './equipment';
 import type { Chronicle, ChronicleNote, DeedId } from './chronicle';
 import { runDeeds } from './chronicle';
 import { CHALLENGE_DEFS, ENEMY_TEMPLATES, HERO_CLASS_DEFS } from './content';
@@ -122,7 +123,7 @@ export function buildRunRecord(state: GameState, at: { id: string; date: string 
   const found = runDiscoveries(state);
   const dead = state.status === 'dead';
   const report = dead ? deathReport(state) : null;
-  const worn = [h.equipment.weapon, h.equipment.armor, h.equipment.ring].filter((x): x is Item => Boolean(x));
+  const worn = wornItems(h);
   const deeds = runDeeds(state);
   const finds = Object.values(state.floorFinds ?? {}).flatMap((f) => f.notable);
   const rec: RunRecord = {

@@ -3,6 +3,7 @@
  * legendary artifacts held, secret chambers entered, and boss records (felled, and who felled you). Pure: the save layer
  * (save/storage.ts) merges the result into local storage.
  */
+import { wornItems } from './equipment';
 import { ENEMY_TEMPLATES, ITEM_TEMPLATES } from './content';
 import { isLegendaryArtifact } from './legendaries';
 import type { GameState } from './types';
@@ -39,7 +40,7 @@ export function runDiscoveries(state: GameState): RunDiscoveries {
     slainBy = CODEX_BOSSES.find((k) => cause.includes((ENEMY_TEMPLATES[k]?.name ?? k).toLowerCase()));
   }
   // whatever is carried or worn joins the compendium (and the exhibit); a disguised potion, scroll or ring only once known
-  const items = [...new Set([...state.hero.inventory, state.hero.equipment?.weapon, state.hero.equipment?.armor, state.hero.equipment?.ring]
+  const items = [...new Set([...state.hero.inventory, ...wornItems(state.hero)]
     .filter((i): i is NonNullable<typeof i> => Boolean(i))
     .filter((i) => i.identified || ITEM_TEMPLATES[i.templateId]?.alwaysIdentified || (i.category !== 'potion' && i.category !== 'scroll' && i.category !== 'ring'))
     .map((i) => i.templateId))];

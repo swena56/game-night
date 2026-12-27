@@ -3,6 +3,8 @@
  * of the exchange. Pure functions shared by the swap sheet (ui/SwapModal.tsx) and the tests; the exchange itself is
  * merchant.swapWithGround, which checks everything before it changes anything (atomic: nothing duplicated or lost).
  */
+import { slotFor } from './actions/wear';
+import { isWearable } from './equipment';
 import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { evaluateItem, usefulnessScore, VERDICT_META, type EvalContext, type Verdict } from './itemEval';
 import { INNATES } from './expansionItems';
@@ -201,15 +203,11 @@ export interface GroundCompare {
  * Returns null for non-comparable items (gold, keys, potions, etc.).
  */
 export function quickCompareGroundItem(hero: Hero, item: Item, ctx: EvalContext): GroundCompare | null {
-  if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return null;
+  if (!isWearable(item)) return null;
   const ev = evaluateItem(hero, item, ctx);
   const meta = VERDICT_META[ev.verdict];
-  const worn =
-    item.category === 'weapon'
-      ? hero.equipment.weapon
-      : item.category === 'armor'
-        ? hero.equipment.armor
-        : hero.equipment.ring;
+  const slot = slotFor(hero, item);
+  const worn = slot ? hero.equipment[slot] ?? null : null;
 
   const badges: GroundCompareBadge[] = [];
   if (worn) {

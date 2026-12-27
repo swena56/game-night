@@ -171,7 +171,7 @@ describe('Phase 4: items, talents, ids', () => {
     const rat = spawn(eng, 'rat', cx + 2, cy);
     const bell = createItemFromTemplate('artifact_bell', 'bell1', { identified: true });
     bell.charges = 3;
-    eng.state.hero.inventory.push(bell);
+    eng.state.hero.equipment.trinket = bell;
     expect(eng.useItem('bell1')).toBe(true);
     expect(eng.state.hero.shield).toBeGreaterThan(0);
     expect(rat.statuses.some((s) => s.kind === 'paralysis')).toBe(true);

@@ -1,3 +1,4 @@
+import { isWornSlot } from '../src/core/equipment';
 import { canPartyGoOn } from '../src/core/runModes';
 import fs from 'node:fs';
 import { cleanUnlockList } from '../src/core/hearth';
@@ -120,6 +121,7 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   if (c.type === 'map_note' && (typeof c.x !== 'number' || typeof c.y !== 'number' || typeof c.label !== 'string')) return false;
   if (c.type === 'give_item' && c.quantity !== undefined && (!Number.isSafeInteger(c.quantity) || (c.quantity as number) < 1)) return false;
   if (c.type === 'set_quickslot' && (typeof c.index !== 'number' || typeof c.itemId !== 'string')) return false;
+  if ((c.type === 'unequip_slot' || (c.type === 'equip_item' && c.slot !== undefined)) && !isWornSlot(c.slot)) return false;
   if (c.type === 'party_answer' && typeof c.yes !== 'boolean') return false;
   if (c.quick !== undefined && typeof c.quick !== 'boolean') return false;
   if (c.lit !== undefined && typeof c.lit !== 'boolean') return false;

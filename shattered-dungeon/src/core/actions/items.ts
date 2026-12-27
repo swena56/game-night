@@ -1,3 +1,4 @@
+import { workingArtifact } from '../equipment';
 import { addFuel, TORCH_MAX, torchFuel } from '../light';
 import { isShieldFacing, isWarded } from '../ai';
 import { frostBurst, igniteArea } from '../environment';
@@ -221,7 +222,7 @@ export function foragedGold(hero: Hero, quantity: number): number {
 }
 
 export function hasLantern(hero: Hero): boolean {
-  return hero.inventory.some((i) => i.templateId === 'artifact_lantern');
+  return Boolean(workingArtifact(hero, 'artifact_lantern'));
 }
 
 /** Pilgrim's Lantern: spot hidden traps within 2 tiles. */

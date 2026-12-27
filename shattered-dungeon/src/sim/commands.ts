@@ -5,6 +5,7 @@
  * shape. Whether it is allowed right now is for the engine to say (it returns false, and nothing happens). Nothing in
  * this file knows about time, animation or the screen.
  */
+import { isWearable, SLOTS, workingArtifacts } from '../core/equipment';
 import type { GameEngine } from '../core/engine';
 import { meetingDef } from '../core/meetings';
 import { chebyshev, getTile, isPassable } from '../core/fov';
@@ -20,7 +21,7 @@ export const PLAYER_COMMANDS = {
   kickAt: ['int', 'int'], closeDoor: [], toggleDoorAjar: ['int', 'int'],
   restUntilHealed: ['int?'], restUntilReady: ['any?', 'int?'],
   setTorchStance: ['id'], tossFlare: ['int', 'int'], toggleSneak: [], activateCloak: [], drinkDewVial: [],
-  useItem: ['id', 'id?'], zapItem: ['id', 'int', 'int'], throwItem: ['id', 'int', 'int'], equipItem: ['id'],
+  useItem: ['id', 'id?'], zapItem: ['id', 'int', 'int'], throwItem: ['id', 'int', 'int'], equipItem: ['id', 'id?'],
   unequipSlot: ['id'], dropItem: ['id', 'flag?'], renderFood: ['id'], imbueStaff: ['id'], socketRuneOnItem: ['id', 'id'],
   pickupGroundItem: ['id?'], useGroundItem: ['id'], salvageGroundItem: ['id'], swapGroundItem: ['id', 'id', 'id?'],
   setItemMark: ['id', 'id', 'flag'], setItemNote: ['id', 'any'], recordPartialClue: ['id', 'any'], setAutoSalvage: ['any'], setAutoPickup: ['any'], setQuickslot: ['int', 'any'],
@@ -141,10 +142,11 @@ export function plausibleCommands(eng: GameEngine): Command[] {
     out.push(cmd('useItem', it.id));
     if (aim) out.push(cmd('throwItem', it.id, aim.x, aim.y));
     if (it.category === 'food') out.push(cmd('renderFood', it.id));
-    if (it.category === 'weapon' || it.category === 'armor' || it.category === 'ring') out.push(cmd('equipItem', it.id));
+    if (isWearable(it)) out.push(cmd('equipItem', it.id));
   };
   for (const it of h.inventory) use(it);
-  for (const slot of ['weapon', 'armor', 'ring'] as const) if (h.equipment[slot]) out.push(cmd('unequipSlot', slot));
+  for (const it of workingArtifacts(h)) use(it);
+  for (const slot of SLOTS) if (h.equipment[slot]) out.push(cmd('unequipSlot', slot));
   for (const g of eng.groundItemsHere()) out.push(cmd('pickupGroundItem', g.id));
   if (eng.isInShop()) {
     floor.shopItems.forEach((si, i) => { if (si.price <= h.gold) out.push(cmd('buyShopItem', i, si.item.id)); });

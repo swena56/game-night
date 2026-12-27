@@ -1,3 +1,4 @@
+import { isTrinket } from '../src/core/equipment';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { CoopEngine } from '../src/core/coopEngine';
@@ -84,7 +85,8 @@ function coopRig(): Rig {
 /** Hand the hero an identified item, with a sleeping rat beside them and the hero at half HP. */
 function prep(r: Rig, templateId: string) {
   const item = createItemFromTemplate(templateId, `it-${templateId}`, { identified: true });
-  r.hero.inventory.push(item);
+  if (isTrinket(item)) r.hero.equipment.trinket = item;
+  else r.hero.inventory.push(item);
   r.hero.hp = Math.ceil(r.hero.maxHp / 2);
   r.hero.equipment.weapon = r.hero.equipment.weapon ?? createItemFromTemplate('sword', 'w1', { identified: true });
   const rat = createEnemyFromTemplate('rat', 'rat1', r.hero.x + 2, r.hero.y, 'normal');

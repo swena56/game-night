@@ -42,7 +42,7 @@ describe('phase 7 item audit', () => {
     expect(eng.unequipSlot('ring')).toBe(false);
     const other = createItemFromTemplate('ring_haste', 'other-ring', { identified: true });
     h.inventory.push(other);
-    expect(eng.equipItem(other.id)).toBe(false);
+    expect(eng.equipItem(other.id, 'ring')).toBe(false);
     h.inventory.push(createItemFromTemplate('scroll_remove_curse', 'rc', { identified: true }));
     expect(eng.useItem('rc')).toBe(true);
     expect(h.equipment.ring?.cursed).toBe(false);

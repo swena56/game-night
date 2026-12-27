@@ -1,3 +1,4 @@
+import { isTrinket, wornItems } from '../src/core/equipment';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { CoopEngine, COOP_SAVE_VERSION } from '../src/core/coopEngine';
 import type { CoopGameState } from '../src/core/coopTypes';
 import { GameEngine, SAVE_VERSION } from '../src/core/engine';
 import { RETIRED } from '../src/core/retired';
-import type { GameState } from '../src/core/types';
+import type { GameState, Hero } from '../src/core/types';
 import { runBotGame } from '../src/sim/balanceBot';
 import { runCoopExpedition } from '../src/sim/coopSim';
 import { coopInvariants, soloInvariants } from '../src/sim/qaSweep';
@@ -20,17 +21,21 @@ import { coopInvariants, soloInvariants } from '../src/sim/qaSweep';
 const DIR = path.join(__dirname, 'fixtures/saves');
 const load = <T>(f: string): T => JSON.parse(gunzipSync(fs.readFileSync(path.join(DIR, f))).toString()) as T;
 const files = fs.readdirSync(DIR);
+/** Everything the hero has, worn or carried. */
+const all = (h: Hero) => [...h.inventory, ...wornItems(h)].map((i) => RETIRED[i.templateId] ?? i.templateId).sort().join();
 
 describe('saves from earlier versions', () => {
   for (const f of files.filter((n) => !n.includes('coop'))) {
     it(`${f} keeps its hero and plays on`, () => {
       const raw = load<GameState>(f);
       const raw0 = raw.hero.sanity;
-      const before = [raw.hero.gold, raw.hero.hp, raw.hero.maxHp, raw.hero.inventory.map((i) => RETIRED[i.templateId] ?? i.templateId).join()];
+      const before = [raw.hero.gold, raw.hero.hp, raw.hero.maxHp, all(raw.hero)];
       const eng = GameEngine.fromState(raw);
       const h = eng.state.hero;
       expect(eng.state.version).toBe(SAVE_VERSION);
-      expect([h.gold, h.hp, h.maxHp, h.inventory.map((i) => i.templateId).join()]).toEqual(before);
+      expect([h.gold, h.hp, h.maxHp, all(h)]).toEqual(before);
+      // 1.5: artifacts work while worn, and the two best are put on
+      expect(h.inventory.some(isTrinket) && !(h.equipment.trinket && h.equipment.trinket2)).toBe(false);
       expect(h.sanity).toBe(raw0 ?? 100);
       expect(soloInvariants(eng)).toEqual([]);
       const turn = eng.state.turn;
@@ -44,11 +49,11 @@ describe('saves from earlier versions', () => {
   for (const f of files.filter((n) => n.includes('coop'))) {
     it(`${f} keeps its party and plays 200 rounds, one player dropping out and returning`, () => {
       const raw = load<CoopGameState>(f);
-      const before = [raw.sharedGold, ...raw.heroOrder.map((id) => [raw.heroes[id].hp, raw.heroes[id].inventory.length])];
+      const before = [raw.sharedGold, ...raw.heroOrder.map((id) => [raw.heroes[id].hp, all(raw.heroes[id])])];
       const eng = CoopEngine.fromState(raw);
       const st = eng.state;
       expect(st.version).toBe(COOP_SAVE_VERSION);
-      expect([st.sharedGold, ...st.heroOrder.map((id) => [st.heroes[id].hp, st.heroes[id].inventory.length])]).toEqual(before);
+      expect([st.sharedGold, ...st.heroOrder.map((id) => [st.heroes[id].hp, all(st.heroes[id])])]).toEqual(before);
       const res = runCoopExpedition({ seed: 'old', classes: [], resume: eng, humans: 1, maxTicks: 200, targetDepth: 99, disconnectAt: 60, reconnectAfter: 40 });
       expect(res.ticks).toBeGreaterThan(50);
       expect(coopInvariants(eng, st.heroOrder)).toEqual([]);

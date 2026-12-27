@@ -30,7 +30,7 @@ function arena(seed: string) {
   eng.state.hero.y = cy;
   const chains = createItemFromTemplate('artifact_chains', 'chains-test');
   chains.charges = 5;
-  eng.state.hero.inventory.push(chains);
+  eng.state.hero.equipment.trinket = chains;
   const at = (x: number, y: number) => floor.tiles[y * floor.width + x];
   const put = (kind: string, x: number, y: number, ally = false) => {
     const e = createEnemyFromTemplate(kind as never, `${kind}-${x}-${y}`, x, y);
@@ -71,7 +71,7 @@ describe('grappling and pulls (TODO #9)', () => {
     const { eng, cx, cy, at, put } = arena('GRAP-RESCUE');
     at(cx + 3, cy).type = TileType.Lava;
     const ally = put('rat', cx + 3, cy, true);
-    expect(eng.zapItem(eng.state.hero.inventory.find((i) => i.templateId === 'artifact_chains')!.id, ally.x, ally.y)).toBe(true);
+    expect(eng.zapItem(eng.state.hero.equipment.trinket!.id, ally.x, ally.y)).toBe(true);
     expect([ally.x, ally.y]).toEqual([cx + 1, cy]);
     expect(eng.state.log.some((l) => l.text.includes('clear of the danger'))).toBe(true);
   });

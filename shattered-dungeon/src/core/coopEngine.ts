@@ -1,3 +1,5 @@
+import { putOn, dressOldSave, takeOff, wearRings } from './actions/wear';
+import { chargeable, isTrinket, isWornSlot, ownItem, workingArtifact, wornItems, wornRing } from './equipment';
 import { sigilHolds, sigilKnits } from './aegis';
 import { replaceRetired } from './retired';
 import { attuneRefusal, attunedWands, attuneWand } from './attunement';
@@ -6,7 +8,7 @@ import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
 import { noticeInscription, readInscription } from './inscriptions';
 import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
-import { gearStat, heldByCurse } from './gearMods';
+import { gearStat } from './gearMods';
 import { runeDamageMultiplier } from './runes';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
@@ -203,7 +205,7 @@ import type { FlamePlan } from './lastFlame';
 import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView, visibleRivals } from './compBotAI';
 import type { Hero, StatusEffect } from './types';
 
-export const COOP_SAVE_VERSION = 2;
+export const COOP_SAVE_VERSION = 3;
 
 /** True for a party save written by a newer build than this one: it must be set aside, not loaded. */
 export const isNewerCoopSave = (saved: { version?: unknown }): boolean => typeof saved.version === 'number' && saved.version > COOP_SAVE_VERSION;
@@ -537,6 +539,7 @@ export class CoopEngine {
     this.initSchedulerForFloor(floor1);
     if (competitive) {
       this.state.match = newMatch(mode, teamIds, comp!);
+      for (const id of heroOrder) heroes[id].threeSlots = true;
       for (const id of heroOrder) this.state.match.stats[id] = emptyStats();
       // names and sides are public (the lobby showed them): the scoreboard can name a rival nobody has seen yet
       this.state.match.roster = heroOrder.map((id) => ({ id, name: heroes[id].playerName, team: heroes[id].team ?? 0 }));
@@ -652,7 +655,12 @@ export class CoopEngine {
   static fromState(saved: CoopGameState): CoopEngine {
     if (isNewerCoopSave(saved)) throw new Error(`Save is from a newer version (${saved.version}).`);
     if ((saved.version ?? 1) < 2) for (const h of Object.values(saved.heroes ?? {})) dropGoneRelics(h);
+    const was = saved.version ?? 1;
     saved.version = COOP_SAVE_VERSION;
+    if (was < 3) for (const h of Object.values(saved.heroes ?? {})) {
+      if (saved.match) h.threeSlots = true;
+      dressOldSave(h);
+    }
     // older co-op saves stored bare talent slot ids (polish plan phase 4)
     for (const h of Object.values(saved.heroes ?? {})) {
       migrateTalentIds(h);
@@ -2223,7 +2231,7 @@ export class CoopEngine {
 
   private executeFreeCommand(hero: CoopHero, cmd: PlayerCommand): boolean {
     if (cmd.type === 'set_quickslot') {
-      if (cmd.index < 0 || cmd.index >= 4 || (cmd.itemId && !hero.inventory.some((i) => i.id === cmd.itemId))) {
+      if (cmd.index < 0 || cmd.index >= 4 || (cmd.itemId && !ownItem(hero, cmd.itemId))) {
         this.lastRejectReason = 'That item is no longer in your pack.';
         return false;
       }
@@ -2538,7 +2546,7 @@ export class CoopEngine {
       return true;
     }
     if (cmd.type === 'item_mark') {
-      const item = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].find((i) => i?.id === cmd.itemId);
+      const item = ownItem(hero, cmd.itemId);
       if (!item || (cmd.mark !== 'junk' && cmd.mark !== 'locked' && cmd.mark !== 'favorite')) return false;
       return setMark(item, cmd.mark, Boolean(cmd.on));
     }
@@ -3184,7 +3192,7 @@ export class CoopEngine {
         // Curses bind equipped gear; an item in the backpack can still be handed over.
         if (item.templateId === 'amulet_of_yendor') return 0;
         const near = cmd.quick ? chebyshev(hero.x, hero.y, ally.x, ally.y) <= 1 : true;
-        const freeSlot = [0, 1, 2, 3].find((i) => !ally.quickslots[i] || !ally.inventory.some((it) => it.id === ally.quickslots[i]));
+        const freeSlot = [0, 1, 2, 3].find((i) => !ally.quickslots[i] || !ownItem(ally, ally.quickslots[i]!));
         const offer = cmd.quick ? this.state.offers?.find((o) => o.kind === 'hand' && o.from === hero.id && o.to === ally.id && o.itemId === item.id && o.agreed) : undefined;
         if (cmd.quick && (!near || (freeSlot === undefined && !offer))) {
           this.lastRejectReason = near ? `${ally.playerName}'s quick slots are full. Ask first.` : 'Stand right beside them to put it in their hand.';
@@ -3495,32 +3503,18 @@ export class CoopEngine {
       }
 
       case 'equip_item': {
-        const idx = hero.inventory.findIndex((i) => i.id === cmd.itemId);
-        if (idx < 0) return 0;
-        const item = hero.inventory[idx];
-        if (item.category !== 'weapon' && item.category !== 'armor' && item.category !== 'ring') return 0;
-        const cur = hero.equipment[item.category];
-        if (cur && heldByCurse(hero, cur)) {
-          cur.cursedKnown = true;
-          const msg = `You cannot remove your cursed ${this.getDisplayName(cur)}!`;
-          this.lastRejectReason = msg;
-          this.addLog(`${hero.playerName}: ${msg}`, 'danger');
+        const res = putOn(hero, cmd.itemId, isWornSlot(cmd.slot) ? cmd.slot : undefined, (old) => hero.inventory.push(old));
+        if (!res.ok) {
+          if (res.why === 'cursed') {
+            const msg = `You cannot remove your cursed ${this.getDisplayName(res.held)}!`;
+            this.lastRejectReason = msg;
+            this.addLog(`${hero.playerName}: ${msg}`, 'danger');
+          }
           return 0;
         }
-        if (item.category === 'armor' && cur?.hasSeal) {
-          cur.hasSeal = false;
-          item.hasSeal = true;
-          if (item.level === 0 && cur.level > 0) {
-            item.level = Math.max(item.level, 1);
-          }
-          this.addLog(`${hero.playerName} transfers their Aegis Sigil onto the new armor.`, 'positive');
-        }
-        hero.inventory.splice(idx, 1);
-        if (cur) hero.inventory.push(cur);
-        hero.equipment[item.category] = item;
-        item.cursedKnown = true;
+        const { item } = res;
+        if (res.sigil) this.addLog(`${hero.playerName} transfers their Aegis Sigil onto the new armor.`, 'positive');
         if (item.cursed && !this.state.match) sealPact(item, String(floor.seed));
-        if (item.category === 'ring') hero.ringEquipTurns = 0;
         this.recalcHeroDerived(hero);
         if (item.cursed) {
           this.addLog(`A chill grips ${hero.playerName} — ${this.getDisplayName(item)} is cursed!`, 'danger');
@@ -3531,19 +3525,18 @@ export class CoopEngine {
       }
 
       case 'unequip_slot': {
-        const cur = hero.equipment[cmd.slot];
-        if (!cur) return 0;
-        if (heldByCurse(hero, cur)) {
-          cur.cursedKnown = true;
-          const msg = `You cannot unequip a cursed item! Use a Scroll of Remove Curse.`;
-          this.lastRejectReason = msg;
-          this.addLog(`${hero.playerName}: ${msg}`, 'danger');
+        if (!isWornSlot(cmd.slot)) return 0;
+        const res = takeOff(hero, cmd.slot);
+        if (!res.ok) {
+          if (res.why === 'cursed') {
+            const msg = `You cannot unequip a cursed item! Use a Scroll of Remove Curse.`;
+            this.lastRejectReason = msg;
+            this.addLog(`${hero.playerName}: ${msg}`, 'danger');
+          }
           return 0;
         }
-        hero.equipment[cmd.slot] = null;
-        hero.inventory.push(cur);
         this.recalcHeroDerived(hero);
-        this.addLog(`${hero.playerName} unequipped ${this.getDisplayName(cur)}.`, 'info');
+        this.addLog(`${hero.playerName} unequipped ${this.getDisplayName(res.item)}.`, 'info');
         return 1;
       }
 
@@ -3593,8 +3586,9 @@ export class CoopEngine {
       }
 
       case 'use_item': {
-        const item = hero.inventory.find((i) => i.id === cmd.itemId);
+        const item = wornItems(hero).find((i) => i.id === cmd.itemId && isTrinket(i)) ?? hero.inventory.find((i) => i.id === cmd.itemId);
         if (!item) return 0;
+        if (this.asleep(hero, item)) return 0;
         // Charged artifacts and seeds, same rules as solo (core/actions/items.ts, polish plan phase 5)
         const art = useChargedArtifact(floor, hero, item, this.events, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
         if (art === 'empty') {
@@ -3729,6 +3723,7 @@ export class CoopEngine {
         if (item.category !== 'wand' && item.templateId !== 'mages_staff') return 0;
         if (!isBow && (item.charges ?? 0) <= 0) return 0;
 
+        if (this.asleep(hero, item)) return 0;
         if (item.templateId === 'artifact_chains') {
           if (!dragReaches(floor, hero.x, hero.y, cmd.tx, cmd.ty)) {
             this.lastRejectReason = 'Something solid is in the way of the chains.';
@@ -3961,7 +3956,8 @@ export class CoopEngine {
           if (isBow) {
             const bow = spiritBowRange(hero.level);
             dmg = boltPower(this.rng.normalInt(bow.min, bow.max) + talentBonus);
-            if (hero.equipment.ring?.templateId === 'ring_sharpshooting') dmg += 2 + hero.equipment.ring.level * 2;
+            const sharp = wornRing(hero, 'ring_sharpshooting');
+            if (sharp) dmg += 2 + sharp.level * 2;
             if (synergies.some((s) => s.id === 'deadeye_volley') && this.rng.chance(0.25)) { dmg = Math.round(dmg * 1.4); wasCrit = true; galeFletching(hero); }
             if (hero.subclass === 'sniper' && this.state.match) {
               // PvP keeps the pre-phase-4 sniper (armour-piercing, no deadeye mark)
@@ -5151,7 +5147,7 @@ export class CoopEngine {
         const drop = (templateId: string, options?: { quantity?: number; level?: number }) => {
           floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate(templateId, this.allocId(), options) });
         };
-        for (const quantity of foeGold(enemy, { ring: attacker.equipment.ring, weapon: attacker.equipment.weapon }, this.rng)) drop('gold', { quantity });
+        for (const quantity of foeGold(enemy, { ring: wornRing(attacker, 'ring_wealth'), weapon: attacker.equipment.weapon }, this.rng)) drop('gold', { quantity });
         if (enemy.kind === 'crab' && this.rng.chance(0.4)) drop('mystery_meat');
         else if (enemy.kind === 'swarm' && this.rng.chance(0.25)) drop('potion_healing');
         if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
@@ -5448,7 +5444,8 @@ export class CoopEngine {
    */
   private heroProxy(def: CoopHero, attacker: CoopHero): Enemy {
     let defense = def.defenseSkill + (def.talents['shadow_step'] ?? 0) * 2 + (def.subclass === 'freerunner' ? 3 : 0);
-    if (def.equipment.ring?.templateId === 'ring_evasion') defense *= 1 + 0.15 * (def.equipment.ring.level + 1);
+    const evasion = wornRing(def, 'ring_evasion');
+    if (evasion) defense *= 1 + 0.15 * (evasion.level + 1);
     const dr = def.equipment.armor ? getArmorDrRange(def.equipment.armor).max : 0;
     const sawIt = (this.state.match?.seen?.[attacker.id] ?? []).includes(teamOf(def));
     const proxy = {
@@ -6284,8 +6281,8 @@ export class CoopEngine {
           this.addLog(w.text, w.tone);
         }
       }
-      const hasChalice = h.inventory.some((item) => item.templateId === 'artifact_chalice');
-      const regenRing = h.equipment.ring?.templateId === 'ring_regeneration' ? h.equipment.ring : null;
+      const hasChalice = Boolean(workingArtifact(h, 'artifact_chalice'));
+      const regenRing = wornRing(h, 'ring_regeneration');
       const baseRegen = hasChalice ? 4 : regenRing ? Math.max(3, 10 - 2 * (regenRing.level + 1)) : 10;
       // Starving bites 1 HP every STARVING_BITE_EVERY (20) turns, never below 1 HP; a guttered torch costs no health (no regen, though)
       if (!this.state.match && starvationBites(h, worldTurn)) {
@@ -6301,13 +6298,7 @@ export class CoopEngine {
       }
 
       // Auto-identify worn rings after 15 turns (#2579 item 5)
-      if (h.equipment.ring && !h.equipment.ring.identified) {
-        h.ringEquipTurns = (h.ringEquipTurns ?? 0) + 1;
-        if (h.ringEquipTurns >= 15) {
-          h.equipment.ring.identified = true;
-          this.addLog(`${h.playerName} realizes they are wearing ${this.getDisplayName(h.equipment.ring)}!`, 'positive');
-        }
-      }
+      for (const ring of wearRings(h)) this.addLog(`${h.playerName} realizes they are wearing ${this.getDisplayName(ring)}!`, 'positive');
 
       tickRelics(h);
       // Vanguard Aegis Sigil shield recharge
@@ -6321,16 +6312,13 @@ export class CoopEngine {
       }
 
       // Passive recharge for Wands, Rune Rod, Smokeweave Mantle, Ember Psalter, and Bladedancer Weapon Charges
-      const rechargeable: Item[] = [
-        ...(h.equipment.weapon?.maxCharges ? [h.equipment.weapon] : []),
-        ...h.inventory.filter((i) => i.maxCharges && i.templateId !== 'spirit_bow'),
-      ];
-      const energyRing = h.equipment.ring?.templateId === 'ring_energy' ? h.equipment.ring : null;
+      const rechargeable = chargeable(h);
+      const energyRing = wornRing(h, 'ring_energy');
       // Arcane Surge: +25% recharge per rank, as in solo (co-op left it out)
       const attuned = this.state.match ? null : attunedWands(h);
       for (const rItem of rechargeable) {
         settleArcaneSurge(h, rItem);
-        if (attuned && rItem.category === 'wand' && !attuned.includes(rItem)) continue; // attunement.ts
+        if (attuned && rItem.category === 'wand' && !isTrinket(rItem) && !attuned.includes(rItem)) continue; // attunement.ts
         if (!exoticGathers(h, rItem)) continue;
         const rechargeSpeed = (energyRing ? 1 + 0.3 * (energyRing.level + 1) : 1.0) *
           (1 + (benefitsFromArcaneSurge(rItem) ? (h.talents['arcane_surge'] ?? 0) : 0) * 0.25) * artifactWandRechargeMult(h, rItem) *
@@ -6860,7 +6848,7 @@ export class CoopEngine {
       return false;
     }
     hero.edgeOffer = undefined;
-    const item = [hero.equipment.weapon, hero.equipment.armor, ...hero.inventory].find((i) => i?.id === itemId);
+    const item = ownItem(hero, itemId);
     if (!item || !applyEdge(item, edge)) return false;
     const def = EDGE_BY_ID.get(edge)!;
     this.addLog(`${def.icon} ${hero.playerName}'s ${item.name} is now ${def.name}: ${def.text}`, 'loot');
@@ -6977,12 +6965,16 @@ export class CoopEngine {
     };
   }
 
+  /** An artifact that isn't worn does nothing (equipment.ts). */
+  private asleep(hero: CoopHero, item: Item): boolean {
+    if (!isTrinket(item) || workingArtifact(hero, item.templateId) === item || hero.threeSlots) return false;
+    this.lastRejectReason = `${item.name} works while worn: put it on first.`;
+    return true;
+  }
+
   private findHeroItem(hero: CoopHero, id?: string): Item | undefined {
     if (!id) return undefined;
-    if (hero.equipment.weapon?.id === id) return hero.equipment.weapon;
-    if (hero.equipment.armor?.id === id) return hero.equipment.armor;
-    if (hero.equipment.ring?.id === id) return hero.equipment.ring;
-    return hero.inventory.find((i) => i.id === id);
+    return ownItem(hero, id);
   }
 
   private identifyTemplate(tpl: string): void {

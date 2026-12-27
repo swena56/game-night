@@ -1,3 +1,4 @@
+import { isSmallGear, isTrinket } from '../core/equipment';
 import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import React, { useEffect, useState } from 'react';
 import type { Item } from '../core/types';
@@ -547,8 +548,10 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
         kind: 'zap',
       };
     }
-    return { label: 'Unequip', icon: '', iconName: 'rotateLeft', kind: 'unequip' };
-  }
+    // a worn trinket with a power to call on: that comes first, taking it off is a button of its own
+    if (item.templateId !== 'artifact_chains' && !ACTIVATED_ARTIFACTS.has(item.templateId)) return { label: 'Unequip', icon: '', iconName: 'rotateLeft', kind: 'unequip' };
+  } else if (isTrinket(item)) return { label: 'Wear', icon: '', iconName: 'spark', kind: 'equip' };
+  if (isSmallGear(item)) return { label: 'Wear', icon: '', iconName: 'shield', kind: 'equip' };
   if (item.category === 'weapon') return { label: 'Equip Weapon', icon: '', iconName: 'sword', kind: 'equip' };
   if (item.category === 'armor') return { label: 'Equip Armor', icon: '', iconName: 'shield', kind: 'equip' };
   if (item.category === 'ring') return { label: 'Equip Ring', icon: '', iconName: 'spark', kind: 'equip' };

@@ -3,7 +3,7 @@
  * inventory agree, and no rule tests for a property by name.
  *
  * Stacking, in full:
- *   - weapon, armor and ring count; what is in the pack does not
+ *   - everything worn counts (equipment.ts); what is in the pack does not
  *   - the same property worn twice counts once
  *   - different properties multiply (damage, evasion, ...) or add (critical chance, healing, ...)
  *   - then LIMITS holds the total, whatever was stacked
@@ -11,6 +11,7 @@
  * No random draws and no state: the triggered half, with its rests, costs and limits, is actions/gear.ts.
  * Competitive matches pass `classic` and only see the properties (and numbers) they have always had.
  */
+import { wornItems } from './equipment';
 import { AFFIX_BY_ID, pactOf, type AddStat, type AffixDef, type GearCond, type GearStat, type GearTheme, type StatMod } from './affixData';
 import { INNATES } from './expansionItems';
 import { chebyshev, getTile, isSolid } from './fov';
@@ -88,7 +89,7 @@ export function flameNear(floor: DungeonFloor, at: { x: number; y: number }): bo
 
 /** How many worn pieces are cursed or carry a pact. */
 export function cursesWorn(hero: Wearer): number {
-  return [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].filter((i) => i && (i.cursed || pactOf(i))).length;
+  return wornItems(hero).filter((i) => i.cursed || pactOf(i)).length;
 }
 
 /** Can this worn piece come off? A curse holds it, unless other gear says otherwise. */
@@ -99,11 +100,11 @@ export function heldByCurse(hero: Hero, item: Item | null | undefined): boolean 
 /** The properties at work: worn, each counted once. */
 export function wornAffixes(hero: Wearer, classic = false): AffixDef[] {
   const out: AffixDef[] = [];
-  for (const it of [hero.equipment?.weapon, hero.equipment?.armor, hero.equipment?.ring]) {
+  for (const it of wornItems(hero)) {
     // what the pattern itself does (expansionItems.ts); matches have never seen those
-    const own = it && !classic ? INNATES.get(it.templateId) : undefined;
-    if (own) out.push(own);
-    for (const id of it?.affixes ?? []) {
+    const own = classic ? undefined : INNATES.get(it.templateId);
+    if (own && !out.includes(own)) out.push(own);
+    for (const id of it.affixes ?? []) {
       const d = AFFIX_BY_ID.get(id);
       if (d && (!classic || d.classic) && !out.includes(d)) out.push(d);
     }
@@ -168,8 +169,7 @@ function foeAlone(m: GearMoment): boolean {
 
 /** Level of the worn item a pattern's own property belongs to; curses and wear never push it below 0. */
 function innateLevel(hero: Wearer, d: AffixDef): number {
-  const worn = [hero.equipment?.weapon, hero.equipment?.armor, hero.equipment?.ring].find((i) => i && INNATES.get(i.templateId) === d);
-  return Math.max(0, worn?.level ?? 0);
+  return wornItems(hero).reduce((n, i) => (INNATES.get(i.templateId) === d ? Math.max(n, i.level) : n), 0);
 }
 
 function statsOf(d: AffixDef, classic?: boolean): readonly StatMod[] {
@@ -246,8 +246,8 @@ export function itemThemes(item: Pick<Item, 'affixes'> & Partial<Pick<Item, 'tem
 /** Themes the worn gear shares, strongest first: how many worn pieces carry each. */
 export function wornThemes(hero: Wearer): { theme: GearTheme; pieces: number }[] {
   const n = new Map<GearTheme, number>();
-  for (const it of [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring]) {
-    if (it) for (const t of itemThemes(it)) n.set(t, (n.get(t) ?? 0) + 1);
+  for (const it of wornItems(hero)) {
+    for (const t of itemThemes(it)) n.set(t, (n.get(t) ?? 0) + 1);
   }
   return [...n].map(([theme, pieces]) => ({ theme, pieces })).sort((a, b) => b.pieces - a.pieces || (a.theme < b.theme ? -1 : 1));
 }

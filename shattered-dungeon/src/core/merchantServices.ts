@@ -3,6 +3,7 @@
  * wares. Shared by the solo and co-op engines. Every service quotes a price first and is refused if the quote no longer
  * holds, so a double tap can never pay twice for something the player did not see the price of.
  */
+import { wornItems } from './equipment';
 import { layTradeoff } from './variety';
 import type { ConsumeCtx } from './actions/consumables';
 import { empowerItem } from './actions/consumables';
@@ -229,7 +230,7 @@ export type ServiceCtx = Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'identifyT
 };
 
 function owned(hero: Hero): { item: Item; worn: boolean }[] {
-  const worn = [hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring].filter((i): i is Item => Boolean(i));
+  const worn = wornItems(hero);
   return [...worn.map((item) => ({ item, worn: true })), ...hero.inventory.map((item) => ({ item, worn: false }))];
 }
 
