@@ -48,7 +48,7 @@ describe('tuning', () => {
     const undo = withTuning({ torchBurn: 1.5 });
     expect(knob('torchBurn')).toBe(1.5);
     undo();
-    const base: SimConfig = { seed: 'TUNE-2', heroClass: 'warrior', maxTurns: 400, maxDepth: 5, keepHistory: true };
+    const base: SimConfig = { seed: 'TUNE-3', heroClass: 'warrior', maxTurns: 400, maxDepth: 5, keepHistory: true };
     const a = simulate(base), b = simulate({ ...base, tuning: { foeDamage: 1.5 } });
     expect(b.hash).not.toBe(a.hash);
     expect(replayBundle(b.history!).ok, 'a tuned run replays under its own tuning').toBe(true);

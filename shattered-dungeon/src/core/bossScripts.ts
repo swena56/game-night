@@ -403,7 +403,7 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     attacks: ['tidal_slam', 'undertow', 'ooze_rain', 'flood_surge', 'drowning_pull'],
     reach: 'drowning_pull',
     rotation: [['tidal_slam', 'undertow'], ['ooze_rain', 'tidal_slam', 'undertow'], ['flood_surge', 'tidal_slam', 'undertow', 'ooze_rain']],
-    cooldown: [1, 1, 1],
+    cooldown: [2, 2, 1],
     presses: 2,
     pairs: {
       ooze_rain: [{ with: 'undertow', counter: 'Out of the square, and not along the line to it.' }],
