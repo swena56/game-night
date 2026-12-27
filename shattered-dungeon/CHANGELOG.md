@@ -2,7 +2,14 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## 1.5.0 (unreleased): what you wear, and room to carry it
+## 1.5.1: small faults
+
+- A lamp filled at a merchant's, or oil from a preparation on the stairs, lights the room at once. It used to wait for your next step.
+- What a campfire trader or a rescued explorer gives you is yours alone: using it no longer changed their record of it.
+- The oil and food buttons are taller on a phone.
+- Run codes and boards from 1.5.0 are marked as from another version.
+
+## 1.5.0 (27 December 2026): what you wear, and room to carry it
 
 A full pack got in the way on a third of all steps, finds were too alike, and the backpack was hard to use.
 

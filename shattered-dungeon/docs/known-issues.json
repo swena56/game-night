@@ -12,5 +12,7 @@
  {"id": "REL-11", "severity": "medium", "state": "fixed", "what": "A page left open across an update could talk to a newer co-op server", "plan": "Protocol number, and a message that says to reload"},
  {"id": "REL-12", "severity": "medium", "state": "fixed", "what": "Foes lost their patrol, patience and cry for help when a run was saved and opened", "plan": "Kept in the save"},
  {"id": "REL-13", "severity": "medium", "state": "fixed", "what": "After loading, an upgrade to a quest or challenge reward no longer matched the same run played through", "plan": "Rewards are handed out as copies"},
- {"id": "REL-14", "severity": "low", "state": "fixed", "what": "After loading, the first action could count as a move", "plan": "Kept in the save"}
+ {"id": "REL-14", "severity": "low", "state": "fixed", "what": "After loading, the first action could count as a move", "plan": "Kept in the save"},
+ {"id": "REL-15", "severity": "low", "state": "fixed", "what": "An item from a campfire trader or a helped explorer was one object in two places, so a reopened run could differ from one played through", "plan": "Handed over as a copy, 1.5.1"},
+ {"id": "REL-16", "severity": "low", "state": "fixed", "what": "A torch relit at a merchant's or by a stair preparation showed no more of the room until the next step", "plan": "Sight is worked out again at once, 1.5.1"}
 ]

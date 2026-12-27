@@ -1,7 +1,7 @@
 # Torchworn: roadmap
 
-Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 26 December: 1.2 to 1.4.0 are merged and pushed to `main`.** Where a status line below says "uncommitted" or names a 1.2 to 1.4 branch,
-read "on `main`". **The gameplay plan, [section 20](#20-the-gameplay-plan), is built and merged to `main` (27 December), and waits to be played by hand.** Each stage needs the owner's go-ahead.
+Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 27 December: everything up to 1.5.0 is on `main` and pushed,** and the game is for friends, not the public.
+Sections 1 to 6 keep the picture of 24 December. **What to do now is [section 18](#18-what-to-do-next-and-why).** Each stage needs the owner's go-ahead.
 
 | Read this | For |
 |---|---|
@@ -55,7 +55,7 @@ fourteen kinds of test player.
 
 The plan has seven stages. **Public release comes after the fifth.** Co-op stays in as it is, labelled beta, and its large rework waits until people are known to play it.
 
-**Next:** the owner plays it, then five people do (section 18). The gameplay plan of section 20 is built and on `main`.
+**Next:** the owner plays it by hand while look and sound are built (section 18). The gameplay plan of section 20 is built and on `main`.
 
 ---
 
@@ -121,7 +121,7 @@ Older plans already use the numbers 9 to 27 for phases, so these are called stag
 | **3. Choices and heroes** | 1.4 | Fewer things, bigger choices, six real heroes | 14, 15, 24 | L |
 | **4. The dark and the room** | 1.5 | Putting out the torch is a plan | 17, 20, 21 | L |
 | **5. Look, voice and story** | 1.6 | It looks, sounds and reads like one thing | 18, 22, 27 | L |
-| **6. Open the doors** | 2.0 | Anyone can find it, play it and trust it | (new) | M |
+| **6. Open the doors** | none | For friends only (decision 11): credits and a cap on rooms, both built. The rest is not planned | (new) | done |
 | **7. After release** | 2.x | Better together, and steady care | 16, 25, 26 | L–XL |
 
 **How the brief's twelve phases map here:** 0 → stage 0. 1 → stage 2. 2 → stage 4. 3 → stage 5. 4 → stage 1, with access in 3. 5 → stage 3. 6 and 7 → stage 4, with story in 5.
@@ -194,7 +194,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 0: land and listen (1.1.1)
 
 #### TW-001 Land 1.1.1 and bring `main` up to date
-**P0 · size S · risk low · status: built, not committed · needs: owner's OK for commit, merge, push, tag, restart**
+**P0 · size S · risk low · status: done long since, except the tag: no version of Torchworn is tagged**
 - **Evidence:** worktree `game-night-finish` holds about 39 changed files and no commit. `origin/main` is at `252c872`, 121 commits behind. No git tag exists.
 - **Problem:** finished work can be lost in one mistake, and every automatic check looks at an old game.
 - **Solution:** finish its gates, commit, merge, push `main`, tag `torchworn-v1.1.1`.
@@ -205,7 +205,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Done:** the owner has played one floor of it.
 
 #### TW-002 A nightly that tells the truth
-**P0 · S · risk low · status: built on `torchworn-1.2`, uncommitted; not yet run on GitHub · needs: 001**
+**P0 · S · risk low · status: built; every job was green on 27 December. Seven green nights are still to come · needs: 001**
 - **Evidence:** failed on 21, 22, 23 and 24 December. On the last two, floors, bots, modes and determinism were all skipped after a unit failure.
 - **Problem:** a red light nobody believes. The checks that matter most never ran.
 - **Solution:** one job per kind of check; limits in turns rather than seconds. The second win band is already gone on this commit.
@@ -227,7 +227,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Done:** the top three findings each have a work item.
 
 #### TW-004 Play notes and a baseline page
-**P1 · S · risk low · status: built on `torchworn-1.2`, uncommitted · needs: 001**
+**P1 · S · risk low · status: built (1.2), on `main` · needs: 001**
 - **Evidence:** four commits not in `torchworn-content`. The notes can't yet say which hero was played or what killed them.
 - **Problem:** a person's run can't be compared with a bot's, and run lengths on screen are guesses.
 - **Solution:** merge it; add hero, path, difficulty, killer and minutes to each finished run.
@@ -259,7 +259,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 1: clear and safe (1.2)
 
 #### TW-101 Explore that keeps going
-**P1 · M · risk medium · status: built on `torchworn-1.2`, uncommitted · needs: 001**
+**P1 · M · risk medium · status: built (1.2), on `main` · needs: 001**
 - **Evidence:** one press walks to one target. Measured: 38 presses a floor in the middle case, about 950 for a full run. The logic is written out three times in `App.tsx`.
 - **Problem:** the most repeated action in the game is a chore.
 - **Solution:** walk on until there is a reason to stop, and say the reason. In full darkness it only feels its way, six steps at a time.
@@ -269,7 +269,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Performance:** target search under 5 ms. **Done:** the owner has explored three floors with it.
 
 #### TW-102 Nothing permanent by accident
-**P1 · S–M · risk low · status: built on `torchworn-1.2`, uncommitted · needs: 001, helped by 107**
+**P1 · S–M · risk low · status: built (1.2), on `main` · needs: 001, helped by 107**
 - **Evidence:** `RelicDraft.tsx:33` calls `onPick` straight from the tile. With full slots, one tap also gives up a held relic. `hud/HeroStatus.tsx:56` prints the path's internal id. Salvage grows into a longer button and opens a panel when tapped, so the layout jumps (#2792).
 - **Problem:** the window opens as a guardian dies, when people are tapping fast.
 - **Solution:** ignore the first 400 ms; tap to select, then a labelled button; "Decide later"; focus starts on the safe choice. Fix the wrong names, and keep the Salvage row the same size while it asks.
@@ -278,7 +278,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** 20 fast taps through a guardian's death choose nothing. **Test:** that, scripted in a browser, by touch and by keyboard. **Performance:** none. **Done:** every permanent choice uses the shared window.
 
 #### TW-103 Progress that can't vanish
-**P0 for slow storage, P1 for the rest · L · risk: import handles untrusted files · status: built on `torchworn-1.2`, uncommitted · needs: 001**
+**P0 for slow storage, P1 for the rest · L · risk: import handles untrusted files · status: built (1.2), on `main` · needs: 001**
 - **Evidence:** no export in the code; one earlier copy per slot; if storage takes over 7.5 s to answer, a fresh run opens and overwrites the old one and its backup (reproduced in a browser on 24 December); no guard for two tabs.
 - **Problem:** a full descent is hours of play held in one browser.
 - **Solution:** fix slow storage first; then the second tab; then export and import; then a second slot for short runs.
@@ -288,7 +288,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Performance:** export under a second. **Done:** checked on one iPhone and one Android phone.
 
 #### TW-104 Fights you can read
-**P1 · L · risk: brighter kills the mood · status: every throw and the fire and frost wands show what they cover (1.2, on `torchworn-1.2`); a hard turn is summed up in the log; the whole-room view and the picture test are open · needs: 003 for the test pictures**
+**P1 · L · risk: brighter kills the mood · status: every throw and the fire and frost wands show what they cover (1.2); a hard turn is summed up in the log; the whole-room view and the picture test are open · needs: 003 for the test pictures**
 - **Evidence:** reports #2787, #2788 and #2790 were about reading a fight. No preview exists for where a throw's blast is cut off by walls (#2598).
 - **Problem:** the rules warn fairly, but the picture doesn't always pass it on.
 - **Solution:** an order of importance (marks, foes, hero, items, world); throw previews; a last-turn recap; a whole-room view.
@@ -306,7 +306,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** four in five *new* people reach floor 3 unaided and can say what the torch does; over half start again unprompted. **Test:** first-run seeds pass the floor validator. **Performance:** none. **Done:** switched off by "I know the genre".
 
 #### TW-106 Coming back
-**P2 · M · risk low · status: built on `torchworn-1.2`, uncommitted · needs: 103**
+**P2 · M · risk low · status: built (1.2), on `main` · needs: 103**
 - **Evidence:** a saved run opens straight into the dungeon, and saves hold no time.
 - **Problem:** after a day away, a player lands in a forgotten fight.
 - **Solution:** after an hour, a small card: where you are, what matters, who is near. It never costs a turn.
@@ -314,7 +314,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** a tester acts sensibly within 15 s after a day. **Test:** the first tap only closes the card. **Performance:** no flash on resume (`shattered_qol_browser.js`). **Done:** old saves count as a short break.
 
 #### TW-107 Prompts and targeting out of `App.tsx`
-**P2 · M · risk medium · status: begun (1.2, on `torchworn-1.2`): the end-of-run window, the performance panel and small helpers are out, 5,610 lines left; prompts and targeting are not · needs: 001**
+**P2 · M · risk medium · status: begun (1.2): the end-of-run window, the performance panel and small helpers are out, 5,610 lines left; prompts and targeting are not · needs: 001**
 - **Evidence and problem:** each window has its own rules, which caused #2789 and keys moving the hero behind windows.
 - **Solution:** one prompt host with one set of rules, and one targeting module. **Player benefit:** windows behave the same everywhere.
 - **Approach:** move, don't rewrite; one kind of window at a time. **Files:** `ui/App.tsx`, `ui/Modals.tsx`, `ui/focusNav.ts`.
@@ -376,7 +376,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** a full pack on under 15% of steps; spending well beats hoarding by 12 points; fewer items than before. **Test:** six spending styles, 120 runs each; no resale profit. **Performance:** saves get smaller. **Done:** old saves load.
 
 #### TW-303 A path is a commitment
-**P2 · L · risk: test load · status: built on `torchworn-1.4` (a finished path closes the last tier of the others); class keystones are open · needs: 301, decision 3**
+**P2 · L · risk: test load · status: built (1.4; a finished path closes the last tier of the others); class keystones are open · needs: 301, decision 3**
 - **Evidence:** a class has 17 ranks to take and a level-27 hero has about 26 points, so a long run takes everything. Keystones are the same four for all heroes.
 - **Problem:** a choice made both ways isn't one. **Solution:** finishing one path closes the top of the others. Then two class keystones at about level 18, two classes at a time.
 - **Player benefit:** builds differ. **Approach:** old saves keep what they have. **Files:** `core/talentPaths.ts`, `ui/Modals.tsx`.
@@ -420,7 +420,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** the room causes 10–15% of kills, and under 1 death in 20 is by one's own fire. **Test:** teach the bots to kick first. **Performance:** spreading fire within the turn budget. **Done:** four in five testers tell a story about a room.
 
 #### TW-404 Each run draws a cast
-**P1 · M · risk: thins a region · status: built on `torchworn-1.4` (creatures and their set pieces; affixes, rooms seen lately and earlier encounters are not) · needs: 202**
+**P1 · M · risk: thins a region · status: built (1.4; creatures and their set pieces; affixes, rooms seen lately and earlier encounters are not) · needs: 202**
 - **Evidence:** nearly all 42 creature kinds counted appear in one full run; under two new kinds by run 10. A player who keeps dying by floor 10 can meet 4 of 13 encounters.
 - **Problem:** everything is shown at once. **Solution:** the seed leaves out about a quarter of each region's creatures, affixes and events; recently seen rooms come up less; a few encounters move up to floors 6–10.
 - **Player benefit:** the tenth run still surprises. **Approach:** weights only; seeded, ranked and weekly runs unaffected by history. **Files:** `core/ecology.ts`, `core/encounters.ts`, `core/roomTemplates.ts`, `core/dungeon.ts`.
@@ -428,7 +428,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** three or more new kinds in run 10. **Test:** a count over 10 imagined players, 25 runs each. **Performance:** none. **Done:** two returning players say something surprised them.
 
 #### TW-405 Honest co-op
-**P2 · M · risk low · status: playable, unmeasured; bots' results are no longer made up (1.2); wands set off party combos (uncommitted); waiting is not measured · needs: 305 in part**
+**P2 · M · risk low · status: playable, unmeasured; bots' results are no longer made up (1.2); wands set off party combos; waiting is not measured · needs: 305 in part**
 - **Evidence:** co-op difficulty and waiting time have never been measured. When every person has fallen, `games/shattered.py` advances the bots with random numbers, even to a win. Wands didn't set off party combos.
 - **Problem:** it isn't known to be good, and its results can be invented. **Solution:** measure waiting by cause; end a room on what happened; let wands set off combos; require round checks.
 - **Player benefit:** less waiting, true results. **Approach:** small fixes only; the rework waits for TW-701. **Files:** `core/coopEngine.ts`, `games/shattered.py`, `server/`.
@@ -444,7 +444,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** people name 9 of 10 common foes from outline alone. **Test:** gallery pictures before and after, same camera and light. **Performance:** triangles and draw calls no higher per floor. **Done:** stops at twelve; the owner approves the pictures.
 
 #### TW-502 Weight in every blow
-**P2 · L · risk: no natural end · status: all five steps built; waiting for the owner to look (branch `torchworn-foe-joints`) · needs: 201**
+**P2 · L · risk: no natural end · status: all five steps built; on `main`, waiting for the owner to look · needs: 201**
 - **Evidence:** `render/combatAnim.ts`; #2787. Every ordinary foe but the mimic was one rigid baked body, so the shared attack motions could only tilt and slide it: weapon and leg poses had nothing to turn. **Problem:** a bite and a slam can look alike, so the warning is lost. **Solution:** foes get moving parts, then their own wind-up, strike and recovery for the twelve met most; miss, block and dodge look different.
 - **Player benefit:** reads the foe, not the label. **Approach:** one bone per part and one mesh per material (`render/foeJoints.ts`), so joints add no draw calls and every graphics preset can have them.
 - **Steps:**
@@ -479,8 +479,11 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 
 ### Stage 6: open the doors (2.0)
 
+**Not planned since 27 December 2026:** Torchworn is for friends (decision 11). The credits (601) and the cap on rooms (604) are built, and the nightly plays a floor in Firefox and
+WebKit (602). The items stay here in case that changes.
+
 #### TW-601 Its own name on everything
-**P0 for a public release · M · risk: may force renames or rewrites · status: first reading done, see `origins.md`: 14 names replaced (1.2); credits and licences are in Settings (uncommitted); the weapon numbers match the original's and wait for the owner · start the reading now**
+**P0 for a public release · M · risk: may force renames or rewrites · status: first reading done, see `origins.md`: 14 names replaced (1.2); credits and licences are in Settings; the weapon numbers match the original's and wait for the owner · start the reading now**
 - **Evidence:** `games/shattered.py` says "inspired by Shattered Pixel Dungeon", a GPL-licensed game. An originality pass was made on 7 December (`f718cb1`), and names on screen are mostly its own. The six classes and twelve paths still use that game's ids inside, and parts such as strength requirements, upgrade scrolls and several item names follow it closely. There is no licence file for this project.
 - **Problem:** ideas are free to share, but copied text or code is not. Nobody has checked which is which, and only the owner can take advice on it.
 - **Solution:** list every name, text, number table and formula that resembles the original; replace what isn't clearly its own; choose a licence; add a credits page with three.js, React, Socket.IO and the fonts.
@@ -488,20 +491,20 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** each listed item is marked own, common to the genre, or replaced. **Test:** a script that fails on a list of names not to use. **Performance:** none. **Done:** the owner has signed it off.
 
 #### TW-602 Every browser, and pictures that don't drift
-**P1 · M · risk low · status: Chromium only on record; a one-floor run for Firefox and WebKit is in the nightly (1.2, on `torchworn-1.2`, not yet run on GitHub) · needs: 002**
+**P1 · M · risk low · status: Chromium only on record; a one-floor run for Firefox and WebKit is in the nightly (1.2; green on 27 December) · needs: 002**
 - **Evidence:** no browser script runs Firefox or Safari's engine; `RELEASE.md` promises both. `shattered_graphics_browser.js` is stale.
 - **Problem:** support is claimed, not tested. **Solution:** one short run in Firefox and WebKit each night; 12 fixed pictures compared; repair or remove the stale script.
 - **Player benefit:** works on an iPhone. **Approach:** WebKit on Linux is not Safari on a phone, so also try one iPhone by hand. **Files:** `tests/shattered_browser.js`, workflows, `render/visualRegression.ts`.
 - **Accept when:** both engines finish a floor. **Test:** itself. **Performance:** under 15 minutes. **Done:** the supported list is true.
 
 #### TW-603 In by the first torch
-**P1 · M · risk medium · status: about 1,012 kB compressed in one go; a test stops it growing past 1,030 (uncommitted) · needs: 005**
+**P1 · M · risk medium · status: about 1,012 kB compressed in one go; a test stops it growing past 1,030 · needs: 005**
 - **Evidence:** shattered.js 832 kB, three.js 134 kB, CSS 26 kB, all compressed. **Problem:** a first visit on a phone may be slow; it has not been timed. **Solution:** load the first region, then the rest while the player chooses a hero.
 - **Player benefit:** playing in seconds. **Approach:** the bundle must stay usable offline through the service worker. **Files:** `vite.config.ts`, `gameNightEntry.tsx`, `static/sw.js`.
 - **Accept when:** first step in under 10 s on a typical mobile connection. **Test:** throttled browser, first and second visit. **Performance:** first load at most 600 kB. **Done:** the size is a gate.
 
 #### TW-604 Running it for strangers
-**P1 · M · risk medium · status: deploys by hand; the co-op server has a cap on rooms (1.2); what leaves the device is told in Settings (uncommitted) · needs: 001**
+**P1 · M · risk medium · status: deploys by hand; the co-op server has a cap on rooms (1.2); what leaves the device is told in Settings · needs: 001**
 - **Evidence:** the public site sends no error signal; the co-op server has no limit on rooms; rollback is written down, never practised.
 - **Problem:** fine for friends, thin for strangers. **Solution:** a cap on rooms; origin limits; an alert on health; a practised rollback; a feedback link inside the game; a short privacy page.
 - **Player benefit:** it is up, and someone listens. **Approach:** keep it small: one server, one script. **Files:** `server/index.ts`, `server/roomManager.ts`, `compose*.yaml`, `docs/RELEASE.md`.
@@ -720,50 +723,41 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | 8 | Do fire and gas hurt teammates? | Yes, with a warning first | 403 |
 | 9 | Can five people be found for 30 minutes each? | Worth more than any code here | 003 |
 | 10 | **New:** the dark before co-op? | Yes | Stage 4 |
-| 11 | **New:** is a public release wanted at all, or is this for friends? | If friends only, stage 6 shrinks to 601's credits and 604's room cap | Stage 6 |
+| 11 | **Decided 27 December: for friends only.** Is a public release wanted at all? | Stage 6 shrinks to 601's credits and 604's room cap, and both exist | Stage 6 |
 | 12 | **New:** two competitive modes instead of five? | Freeze now, choose after a month of counts | 704 |
 | 13 | **Decided 26 December: no.** May wands and weapon arts stop gathering charge at rest? | It was yes. They keep recharging at rest, as today | 803, dropped |
 | 14 | **New:** may older run codes and boards go out of date once more, for grouped foes? | Yes, once, with 802 | 802 |
 
-**Needed first:** 9, then 11. For the gameplay plan: 14, before 802.
+**Still open:** 1, 2, 6, 9, 10 and 12. None of them holds up section 18. Decision 9 (five people) is set aside for now, not refused.
 
 ---
 
 ## 18. What to do next, and why
 
-Written 27 December 2026, once the gameplay plan (section 20) was built. **Status: proposal; the owner chose to merge first, 27 December.** It replaces the advice to land 1.1.1, which is long done.
+**Approved by the owner on 27 December 2026,** with 1.5.0 (nine worn slots, pouches, the new backpack) on `main`. Each merge, push, restart, tag and deploy, and marking reports, still needs its own yes.
 
-**Changed by the owner, 27 December:** the inventory and item round (1.5.0, [items-1.5.md](items-1.5.md)) goes ahead of the steps below, and departs from "it adds nothing": it
-brings 30 new pieces and takes 14 old ones out. Step B is then played on 1.5.0, with one question more: is the backpack easy to use?
-
-**The next phase is to land it, play it and make it steady. It adds nothing.** Three rounds of rules (companies, guardians, the depths below 25) have been judged only by test players, and those
-don't get bored, confused or annoyed. Three targets were missed, and only a person can say whether they matter.
-
-| Step | What | Who | Size | Done when |
-|---|---|---|---|---|
-| **A. Close the gameplay plan** | **Done, 27 December.** Two measurements: stronger bolts for the Runecaster (not taken), and always against never taking a floor's question (goal missed) | Claude | S | Both are written into section 20 |
-| **Land it** | **Done, 27 December:** merged to `main`, pushed, on the local server. The public site stays the owner's | Owner's OK for each | S | The served build id is the one on `main` |
-| **B. Play it** | The four sittings below | Owner | about 90 minutes, a guess | Each row of the table has an answer |
-| **C. Answer what was felt** | Only the change the table names, one at a time, 120 runs each | Claude | S–M | The owner plays the changed part again |
-| **E. A nightly that can be believed** (TW-002) | **Causes fixed 27 December; the seven nights start with the first run on `main`.** A shop's goods behind a wall, a speedrunner that circled a pedestal, the Nightblade's duels (a real loss from Moments), a time limit too short for the exploit agent, no WebKit for Ubuntu 26.04, pictures kept from before the floors changed | Claude | S | Seven nights without a false alarm |
-| **F. A steady phone** (TW-005, TW-505) | The built-in benchmark on two phones and a desktop, then an hour of play. Then fix the largest cost it shows | Owner measures, Claude fixes | M | An hour on a mid-range phone without losing the picture |
-| **G. Five people** (TW-003) | Half an hour each, with `play-session-sheet.md` | Owner finds them | S | The top three findings each have a work item |
+| Step | What | Who | Done when |
+|---|---|---|---|
+| **1. Faults (1.5.1)** | What the weekly fuzz found, and two browser checks that failed. Below | Claude | A fuzz run and seven nightlies in a row without a false alarm (TW-002) |
+| **2. Play it** | Four sittings, how foes move, and the benchmark on real devices: [hand-play-1.5.md](hand-play-1.5.md) | Owner | Each question there has an answer |
+| **3. Answer what was felt** | Only the change the table names, one at a time, 120 runs each. Then the largest cost the benchmark shows (TW-505): draw less while nothing moves | Claude | The owner plays the changed part again; an hour on a phone without losing the picture |
+| **4. Look and sound (1.6)** | The twelve weakest creatures (TW-501), a theme for each guardian (TW-503), touch-ups to how foes move (TW-502) | Claude builds, the owner picks and listens | The owner approves the pictures and each theme |
+| **5. Open reports** | 184 are open, and most are built. Try the ones from people, sort the idea lists, bring one list | Claude | The owner has approved the list |
 
 ```
-land ─> B ─> C ─┬─> F ─┐
-                └─> G ─┴─> choose stage 5's order
-A and E run beside them
+1 ─> 2 ─> 3
+└──> 4 (beside 2 and 3) ─> 1.6        5 in the gaps
 ```
 
-**B before the public site,** because people playing the wrong difficulty for a month is not easy to take back. Every balance change is a commit of its own, so any one can be undone. **F and G after C,** so
-that everyone plays and measures the same build.
+**Step 1, as found.** The first weekly fuzz (27 December, on 1.4.1) saved, closed and reopened 456 runs, and five went wrong:
 
-### The four sittings
-
-1. **Floors 1 to 3, as a newcomer would** (15 min). Then once more with "I know the genre" on.
-2. **Floors 4 to 10, with a hero you like** (40 min). The Mire Sovereign and Vex are the two guardians on the way.
-3. **One guardian from boss practice** (15 min): Auric or Vaelor, whose two attacks together start in the third stage.
-4. **A party of two, if somebody is there** (20 min). The keg button, a brace, a revive.
+| Fault | Cause | State |
+|---|---|---|
+| A traded item changed twice, once in the pack and once at the campfire | One object in two places; an explorer's reward had the same fault | Fixed |
+| A reload in a shop showed more of the room (three runs) | A lamp filled at a merchant's, or oil from a stair preparation, lit nothing until the next step | Fixed; `RULESET` 6 |
+| A test player paced between two tiles | Two altars or seals took turns as the nearest | Fixed, in the test player only |
+| Supply buttons on a phone were 32 px high | `hud.css` | 40 px |
+| The slow-storage check never saw the late run | The check broke the store's transaction, which a slow disk doesn't | The check was wrong; the game was right |
 
 ### What each answer leads to
 
@@ -779,15 +773,10 @@ that everyone plays and measures the same build.
 
 ### After it
 
-Stage 5 (look, voice and story), in the order the five people suggest. Without them: TW-502's last step first, since the owner's look at the foes in motion is all it waits for, then the twelve weakest
-creatures (TW-501), then guardian themes (TW-503).
+What gold is worth (TW-302), stealth measured against other styles (TW-401), aids in co-op and whole runs by keyboard and by screen reader (TW-304), and how long partners wait (TW-405), if the
+owner's play shows they matter. The story (TW-504) waits for people to test it on.
 
-**187 of the 256 Torchworn reports are still marked open, and some are already built** (tapping the map to walk, #2773; the larger bag, #2774; foes' attack moves, #2787). Going through them once is a small job for step E's quiet hours,
-and would show what players still miss.
-
-**Not in this phase:** new foes, items, regions or modes; the large co-op rework; chasing the missed targets with bots; moving charge at rest (dropped, decision 13).
-
-**Needed from the owner:** the time for B, a yes for the push and for the restart, two phones for F, and an answer to decision 9 (can five people be found?).
+**Not in this phase:** new foes, items, regions or modes; the large co-op rework; a public page; chasing missed targets with bots; moving charge at rest (dropped, decision 13).
 
 ---
 
