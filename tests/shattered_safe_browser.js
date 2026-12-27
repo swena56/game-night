@@ -230,14 +230,14 @@ const DESK = { viewport: { width: 1280, height: 800 } };
       await save(page);
       await page.close();
       await ctx.addInitScript(() => {
-        // the store answers after ten seconds
-        const get = IDBObjectStore.prototype.get;
-        IDBObjectStore.prototype.get = function (key) {
-          const req = get.call(this, key);
-          if (this.transaction.mode !== 'readonly') return req;
-          const slow = {};
-          req.onsuccess = () => setTimeout(() => { Object.defineProperty(slow, 'result', { value: req.result }); slow.onsuccess?.(); }, 14000);
-          return slow;
+        // the store takes 14 seconds to open. Not a late answer to one read: a real transaction stays open until its answer has
+        // been heard, and a pretended delay inside one lets it lapse, so the floors after the first read could not be fetched
+        const open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (...args) {
+          const req = open.apply(this, args);
+          let heard = null;
+          Object.defineProperty(req, 'onsuccess', { get: () => heard, set: (f) => { heard = f; req.addEventListener('success', (e) => setTimeout(() => f.call(req, e), 14000), { once: true }); } });
+          return req;
         };
       });
       page = await open(ctx, 'SAFE-SLOW');
