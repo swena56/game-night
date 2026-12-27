@@ -208,7 +208,8 @@ jobs:
 
   engines:
     name: One floor in Firefox and WebKit
-    runs-on: ubuntu-latest
+    # not ubuntu-latest: playwright-core 1.48 (tests/package.json) has no WebKit packages for anything newer
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

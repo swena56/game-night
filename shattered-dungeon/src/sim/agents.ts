@@ -346,8 +346,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     // after coming back to one spot too often it keeps to its own search, as the two can point opposite ways at a sleeper's edge of sight
     const more = leave ? null : foes.length || s.turn < boldUntil ? frontier(eng, stood) : eng.findAutoExploreTarget();
     if (more && goTo(more)) continue;
-    // the Crown and other goals stand in plain sight once a floor is explored
-    const crown = floor.tiles.findIndex((t) => t.explored && t.type === TileType.Pedestal);
+    // the Crown and other goals stand in plain sight once a floor is explored; one already stood on has given what it had
+    const crown = floor.tiles.findIndex((t, i) => t.explored && t.type === TileType.Pedestal && !stood.has(i));
     if (!stairs && crown >= 0 && goTo({ x: crown % w, y: (crown / w) | 0 })) continue;
     if (stairs) {
       if (stairs.x === hero.x && stairs.y === hero.y) { if (act('useStairs').ok) continue; }

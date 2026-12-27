@@ -9,8 +9,9 @@ import { bulkProtection } from '../src/core/inventoryRules';
 import { applyRarity, RARITIES } from '../src/core/itemRarity';
 import { SERVICE_META } from '../src/core/merchantServices';
 import { floorPriceMult, markUpShop, merchantOf, merchantPlan, openShop, restockShop } from '../src/core/merchantStock';
-import { SeededRNG } from '../src/core/rng';
+import { hashSeed, SeededRNG } from '../src/core/rng';
 import type { DungeonFloor, Item } from '../src/core/types';
+import { inspectFloor } from '../src/sim/floorValidator';
 import { isValidCommand } from '../server/roomManager';
 
 let nextId = 0;
@@ -136,6 +137,17 @@ describe('merchants', () => {
     }
     expect(shops).toBeGreaterThanOrEqual(24);
     for (const depth of [3, 6, 10]) expect(merchantPlan(depth, 5, 10)).toBeNull();
+  });
+
+  it('a merchant on the road lays every ware on the near side of the walls', () => {
+    // each of these put some of its goods in the next room, behind a wall or a sealed door
+    for (const [seed, depth] of [['SC-97', 19], ['SC-309', 17], ['SC-552', 19]] as const) {
+      let n = 1;
+      const f = generateFloor(depth, hashSeed(`${seed}|${depth}`), 'normal', () => `w_${n++}`, 25, false, 1, [], { cast: seed });
+      expect(f.merchant?.wandering, `${seed} floor ${depth}`).toBe(true);
+      expect(f.shopItems.length).toBeGreaterThan(3);
+      expect(inspectFloor(f, 25, 1).filter((i) => i.rule === 'shop_reach'), `${seed} floor ${depth}`).toEqual([]);
+    }
   });
 
   it('a restock turns over the trade goods but never refills staples, and doubles in price', () => {

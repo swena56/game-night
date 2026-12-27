@@ -9,6 +9,7 @@ import { effectiveStance } from './light';
 import { askingPrice, ECONOMY, MERCHANT_DEFS, tidyPrice, type MerchantKind } from './economy';
 import { applyRarity, ARMOR_GLYPHS, RARITY_DEFS, rarityName, rollLoot, sealPact, WEAPON_ENCHANTS, type Rarity } from './itemRarity';
 import { ownArtifact, ownWares } from './expansionLoot';
+import { isPassable } from './fov';
 import { hashSeed, SeededRNG } from './rng';
 import { RUNE_DEFS } from './runes';
 import { TileType, type DungeonFloor, type Hero, type Item, type MerchantState, type RoomRect, type RuneId, type ShopItem } from './types';
@@ -241,7 +242,8 @@ export function runesOf(floor: DungeonFloor): RuneId[] {
 
 /**
  * Floor tiles where a stall can stand: the inside of a shop room, or, for a merchant who takes what room there is
- * (`wide`), every tile that is not in a doorway.
+ * (`wide`), every tile that is not in a doorway. A plain chamber's box can hold a wall with a stretch of the next room
+ * behind it, sealed perhaps (VF-64, floor 18): then only the largest part one can walk about in counts.
  */
 export function stallSpots(floor: DungeonFloor, r: RoomRect, taken?: ReadonlySet<number>, wide = false): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
@@ -253,13 +255,42 @@ export function stallSpots(floor: DungeonFloor, r: RoomRect, taken?: ReadonlySet
       const t = floor.tiles[(y + dy) * floor.width + x + dx]?.type;
       return t !== undefined && t !== TileType.Wall;
     });
+  const part = wide ? largestPart(floor, r) : null;
   for (let y = r.y + inset; y < r.y + r.h - inset; y++) {
     for (let x = r.x + inset; x < r.x + r.w - inset; x++) {
       const i = y * floor.width + x;
+      if (part && !part.has(i)) continue;
       if (floor.tiles[i].type === TileType.Floor && !taken?.has(i) && !(wide && doorway(x, y))) out.push({ x, y });
     }
   }
   return out;
+}
+
+const DOORS: ReadonlySet<TileType> = new Set([TileType.DoorClosed, TileType.DoorOpen, TileType.DoorLocked, TileType.DoorSecret, TileType.SealedDoor, TileType.VaultGate]);
+
+/** The largest stretch of ground inside a room's box that can be walked without a door or a step outside it. */
+function largestPart(floor: DungeonFloor, r: RoomRect): Set<number> {
+  const w = floor.width;
+  const seen = new Set<number>();
+  let best = new Set<number>();
+  const open = (x: number, y: number) => {
+    const t = floor.tiles[y * w + x]?.type;
+    return t !== undefined && isPassable(t) && !DOORS.has(t);
+  };
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+    if (seen.has(y * w + x) || !open(x, y)) continue;
+    const part = new Set([y * w + x]);
+    for (const i of part) { // a Set hands out what is added while it is walked
+      const px = i % w, py = (i / w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = px + dx, ny = py + dy;
+        if (nx >= r.x && ny >= r.y && nx < r.x + r.w && ny < r.y + r.h && open(nx, ny)) part.add(ny * w + nx);
+      }
+    }
+    for (const i of part) seen.add(i);
+    if (part.size > best.size) best = part;
+  }
+  return best;
 }
 
 /** Most stalls a shop puts out (the rest of the room stays open to walk in). */

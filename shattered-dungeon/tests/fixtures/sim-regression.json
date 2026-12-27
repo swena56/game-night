@@ -56,6 +56,13 @@
    "heroClass": "rogue",
    "maxTurns": 2500,
    "why": "low sanity, torch out and the Hollow"
+  },
+  {
+   "seed": "N360-6",
+   "agent": "speedrunner",
+   "heroClass": "warrior",
+   "maxTurns": 4000,
+   "why": "walked back onto an emptied pedestal between searches, for ever"
   }
  ]
 }
