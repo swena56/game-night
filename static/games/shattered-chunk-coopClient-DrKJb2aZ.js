@@ -2,8 +2,8 @@ var y = Object.defineProperty;
 var p = (i, e, t) => e in i ? y(i, e, { enumerable: !0, configurable: !0, writable: !0, value: t }) : i[e] = t;
 var a = (i, e, t) => p(i, typeof e != "symbol" ? e + "" : e, t);
 import { l as b } from "./shattered-chunk-socket-JQzarwh2.js";
-import { dY as R, dZ as l } from "./shattered-chunk-gameNightEntry-CaDNYHZI.js";
-import { d_ as O } from "./shattered-chunk-gameNightEntry-CaDNYHZI.js";
+import { d$ as R, e0 as l } from "./shattered-chunk-gameNightEntry-D5azfMOb.js";
+import { e1 as O } from "./shattered-chunk-gameNightEntry-D5azfMOb.js";
 function g(i) {
   const e = new Array(i.t.length);
   for (let t = 0; t < i.t.length; t++) {
@@ -30,7 +30,7 @@ function d(i) {
   const e = i;
   return e && typeof e == "object" && (u(e.state), u(e.packet?.state)), i;
 }
-const _ = 2, C = "torchworn-outdated";
+const _ = 3, C = "torchworn-outdated";
 class I {
   constructor(e) {
     a(this, "socket", null);

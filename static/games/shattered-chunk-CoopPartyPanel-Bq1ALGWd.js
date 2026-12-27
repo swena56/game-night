@@ -1,8 +1,8 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as N, dH as F, dI as d, dJ as f, dK as v, dL as B, H as _ } from "./shattered-chunk-gameNightEntry-CaDNYHZI.js";
-import { i as g } from "./shattered-chunk-IconText-D3NYvOWv.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as H } from "./shattered-chunk-PartyCommand-CfuLuf09.js";
-function E(a) {
+import { U as N, dK as F, dL as d, dM as f, dN as v, dO as B, af as _ } from "./shattered-chunk-gameNightEntry-D5azfMOb.js";
+import { i as g } from "./shattered-chunk-IconText-DSTFsKoS.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-DihE8OEY.js";
+function H(a) {
   switch (a) {
     case "combat":
       return "Fighting";
@@ -109,7 +109,7 @@ const G = ({
 ${e.botState?.lastDecisionReason ?? ""}`, children: [
               g(M(e).icon, 12),
               " ",
-              g(H(a, e) ?? E(e.botState?.mode), 12)
+              g(E(a, e) ?? H(e.botState?.mode), 12)
             ] }) : e.connected ? e.readyForStairs ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", style: { color: "var(--frost-hi)" }, children: "At Stairs" }) : a.turnMode === "combat" && !l ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: a.eligibleHeroIds?.includes(n) ? "Choosing" : "Recovering" }) : null : /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: e.pilotedBy ? `Led by ${a.heroes[e.pilotedBy]?.playerName ?? "a friend"}` : "Offline (AI)" })
           ] }),
           /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-track", children: /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-fill", style: { width: `${A}%` } }) }),
@@ -198,5 +198,5 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
 };
 export {
   G as CoopPartyPanel,
-  E as botModeLabel
+  H as botModeLabel
 };

@@ -1,5 +1,5 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cz as B, eB as G, dN as y, eC as W, eD as M, eE as H, e5 as L, eF as D, eG as X, eH as Y, eI as U, eJ as q, eK as K, eL as V, eM as J, eN as Q, eO as Z, eP as I, eQ as P, eR as tt, eS as et, eT as _, eU as O, eV as st, eW as at, es as ot, eX as lt, eY as nt, eZ as it, em as rt, e_ as dt, e$ as ct, a3 as ht, l as T, U as N, f0 as pt, ag as ut, f1 as mt } from "./shattered-chunk-gameNightEntry-CaDNYHZI.js";
+import { cY as G, eF as W, dQ as y, eG as B, eH as M, eI as H, e8 as L, eJ as D, eK as Y, eL as X, eM as q, eN as U, eO as K, eP as Q, eQ as V, eR as J, eS as Z, eT as I, eU as P, eV as tt, eW as et, eX as _, eY as O, eZ as st, e_ as at, ew as ot, e$ as lt, f0 as nt, f1 as it, eq as rt, f2 as dt, f3 as ct, b0 as ht, az as T, U as N, f4 as pt, bb as ut, f5 as mt } from "./shattered-chunk-gameNightEntry-D5azfMOb.js";
 const R = {
   "#": y.Wall,
   ".": y.Floor,
@@ -11,9 +11,9 @@ const R = {
   B: y.Crate
 };
 function S(t, n, l = {}) {
-  const p = new B({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
+  const p = new G({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
   p.skipStartBoon(), p.debugLoadTestMap(l.depth ?? 1);
-  const r = p.getFloor(), c = G(r.depth, r.seed).tiles[r.width + 1];
+  const r = p.getFloor(), c = W(r.depth, r.seed).tiles[r.width + 1];
   r.torches = [], r.sconces = [], r.chests = [], r.shopItems = [], r.merchant = void 0, r.groundItems = [], r.enemies = [], r.barrels = [], r.tiles = r.tiles.map(() => ({ ...c, type: y.Wall, roomId: -1, explored: !1, visible: !1 }));
   const i = /* @__PURE__ */ new Map();
   t.forEach((g, s) => [...g].forEach((a, h) => {
@@ -28,7 +28,7 @@ function S(t, n, l = {}) {
   Object.assign(j, m("@")), j.hp = j.maxHp = 200, j.torchStance = l.torch ?? "bright";
   const u = {};
   for (const g of n) {
-    const s = m(g.mark), a = W(g.kind, `eco-${g.mark}`, s.x, s.y, "normal");
+    const s = m(g.mark), a = B(g.kind, `eco-${g.mark}`, s.x, s.y, "normal");
     a.aiState = g.state ?? "wandering", a.alerted = !1, a.targetX = null, a.targetY = null, r.enemies.push(a), u[g.mark] = a;
   }
   return p.debugResync(), { eng: p, floor: r, foes: u, at: m };
@@ -117,9 +117,9 @@ const xt = [
   searching: "#c084fc",
   disengaged: "#38bdf8"
 }, yt = (t) => {
-  const n = V(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
+  const n = Q(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
   return `
-    ${J(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
+    ${V(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
 }, b = 7, jt = ({ engine: t }) => {
   const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = H(i).at(-1);
   k.useEffect(() => {
@@ -161,16 +161,16 @@ const xt = [
     ] }),
     /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * b, height: i.height * b, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
     /* @__PURE__ */ e.jsxs("pre", { "data-testid": "eco-readout", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: [
-      `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${X}, feuds ${i.feuds ?? 0}/${Y}, bodies ${i.carrion?.length ?? 0}
+      `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${Y}, feuds ${i.feuds ?? 0}/${X}, bodies ${i.carrion?.length ?? 0}
 `,
-      `you are ${U(i, m) ? "given away by the light here" : "only as visible as your torch"}
+      `you are ${q(i, m) ? "given away by the light here" : "only as visible as your torch"}
 `,
       u ? `last noise (${u.x},${u.y}) carried ${u.radius}, brought ${u.heard.length}
 ` : `no noise yet
 `,
       s.map((a) => {
         const h = M(a);
-        return `${a.name} (${a.x},${a.y}) ${a.aiState === "sleeping" ? "asleep" : h} ${a.awareness ?? 0}%${a.targetX !== null ? ` -> (${a.targetX},${a.targetY})` : ""}${a.search ? ` ${a.search.left}t left` : ""} [${q(a.kind) || "plain senses"}]${yt(a)}`;
+        return `${a.name} (${a.x},${a.y}) ${a.aiState === "sleeping" ? "asleep" : h} ${a.awareness ?? 0}%${a.targetX !== null ? ` -> (${a.targetX},${a.targetY})` : ""}${a.search ? ` ${a.search.left}t left` : ""} [${U(a.kind) || "plain senses"}]${yt(a)}`;
       }).join(`
 `)
     ] }),
@@ -193,7 +193,7 @@ ${p.join(", ") || "nothing at work without a foe"}
 resting: ${c.join(", ") || "none"}${r?.charged ? `, charged ${r.charged}` : ""}`;
 }
 const kt = ({ engine: t, onRefresh: n }) => {
-  const l = Q(t.state.hero).map((p) => p.id);
+  const l = J(t.state.hero).map((p) => p.id);
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-gear", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Gear properties" }) }),
     $t.map((p) => {

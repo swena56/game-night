@@ -2,7 +2,7 @@ var O = Object.defineProperty;
 var I = (u, e, t) => e in u ? O(u, e, { enumerable: !0, configurable: !0, writable: !0, value: t }) : u[e] = t;
 var f = (u, e, t) => I(u, typeof e != "symbol" ? e + "" : e, t);
 import { g as F, c as _, p as x, a as V, s as B, b as G } from "./shattered-chunk-combatFoley-DEnuS5d9.js";
-import { dN as w } from "./shattered-chunk-gameNightEntry-CaDNYHZI.js";
+import { dQ as w } from "./shattered-chunk-gameNightEntry-D5azfMOb.js";
 const D = {
   /** Wet and slow. */
   mire_sovereign: { wave: "sine", root: 92, climb: 370, noise: { type: "lowpass", freq: 420, to: 1100, gain: 0.16 } },
@@ -61,7 +61,7 @@ function W(u, e, t, s = !1) {
   const n = (t ?? "").toLowerCase();
   return n.includes("cistern") || u === "sewers" && e >= 0.48 ? "cistern" : n.includes("grand_hall") || n.includes("hall") || u === "metropolis" || e >= 0.58 ? "grand_hall" : n.includes("gaol") || n.includes("corridor") || u === "prison" && e < 0.35 || e < 0.24 ? "gaol_corridor" : "standard_room";
 }
-class X {
+class Q {
   constructor(e) {
     f(this, "ctx");
     f(this, "buffers");
@@ -265,9 +265,9 @@ class X {
     }
   }
 }
-function Z(u) {
+function X(u) {
   const e = u.toLowerCase();
-  return e.includes("fire") || e.includes("blaz") || e.includes("ember") || e.includes("cinder") ? "fire" : e.includes("frost") || e.includes("ice") || e.includes("chill") ? "ice" : e.includes("light") || e.includes("shock") || e.includes("spark") || e.includes("storm") ? "lightning" : e.includes("poison") || e.includes("venom") || e.includes("corros") || e.includes("regrowth") ? "poison" : e.includes("corrupt") || e.includes("dark") || e.includes("shadow") || e.includes("disinteg") ? "dark" : e.includes("holy") || e.includes("ward") || e.includes("radiant") || e.includes("sun") ? "holy" : e.includes("blast") || e.includes("earth") ? "earth" : e.includes("tides") ? "ice" : e.includes("briars") ? "poison" : e.includes("dawn") ? "holy" : e.includes("hush") ? "dark" : "arcane";
+  return e.includes("fire") || e.includes("blaz") || e.includes("ember") || e.includes("cinder") ? "fire" : e.includes("frost") || e.includes("ice") || e.includes("chill") ? "ice" : e.includes("light") || e.includes("shock") || e.includes("spark") || e.includes("storm") ? "lightning" : e.includes("poison") || e.includes("venom") || e.includes("corros") || e.includes("regrowth") ? "poison" : e.includes("corrupt") || e.includes("dark") || e.includes("shadow") || e.includes("disinteg") ? "dark" : e.includes("holy") || e.includes("ward") || e.includes("radiant") || e.includes("sun") ? "holy" : e.includes("blast") || e.includes("earth") ? "earth" : e.includes("tides") ? "ice" : e.includes("dawn") ? "holy" : e.includes("hush") ? "dark" : "arcane";
 }
 function b(u, e, t = {}) {
   const s = u.getContext(), n = u.getBuffers(), a = _(s, s.currentTime + Math.max(0, t.delay ?? 0)), i = Math.max(0.5, Math.min(2, t.intensity ?? 1)), r = 1 + (Math.random() * 2 - 1) * 0.05, o = u.route({
@@ -583,7 +583,7 @@ const R = {
     cutoffHz: 850
   }
 };
-function Q(u, e) {
+function Z(u, e) {
   const t = (e % 4 + 4) % 4;
   if (t < 2) return u;
   if (t === 2) {
@@ -770,7 +770,7 @@ class ie {
       if (typeof window > "u") return null;
       const e = window.AudioContext || window.webkitAudioContext;
       if (!e) return null;
-      this.ctx = new e(), this.mixer = new X(this.ctx), this.syncMixerVolumes(), this.mixer.setAcoustics(this.region, this.surroundings.space, this.region === "halls");
+      this.ctx = new e(), this.mixer = new Q(this.ctx), this.syncMixerVolumes(), this.mixer.setAcoustics(this.region, this.surroundings.space, this.region === "halls");
     }
     return this.ctx.state === "suspended" && this.ctx.resume().catch(() => {
     }), this.ctx;
@@ -889,7 +889,7 @@ class ie {
   }
   playMusicStep(e) {
     if (this.settings.muted || this.settings.musicVolume <= 0.01 || !this.ctx || this.ctx.state !== "running") return;
-    const t = this.ctx, s = R[this.region] ?? R.sewers, n = this.musicStep % s.pattern.length, a = Q(s.pattern, Math.floor(this.musicStep / s.pattern.length));
+    const t = this.ctx, s = R[this.region] ?? R.sewers, n = this.musicStep % s.pattern.length, a = Z(s.pattern, Math.floor(this.musicStep / s.pattern.length));
     this.musicStep++, this.targetCombatIntensity > this.combatIntensity ? this.combatIntensity = Math.min(this.targetCombatIntensity, this.combatIntensity + 0.25) : this.targetCombatIntensity < this.combatIntensity && (this.combatIntensity = Math.max(this.targetCombatIntensity, this.combatIntensity - 0.12));
     const i = Math.max(e, t.currentTime), r = Math.max(0.25, 1 - this.combatIntensity * 0.55);
     if (this.combatIntensity > 0.05) {
@@ -1323,7 +1323,7 @@ class ie {
   }
   playWandZap(e, t = 0) {
     if (!this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0) return;
-    const n = Z(e);
+    const n = X(e);
     b(this.mixer, n, { pan: t, isPlayer: !0, intensity: 1.05 });
   }
   playRegionEnter() {
