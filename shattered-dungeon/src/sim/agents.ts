@@ -15,6 +15,7 @@
 import { botEdgePick } from '../core/loot';
 import { botPrepPick } from '../core/actions/prep';
 import { botRelicPick } from '../core/relics';
+import { kegShot, missileFor } from '../core/actions/barrels';
 import { kickPays, kickSetup, marksOnHero, pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { hasBridgeEscape } from '../core/bridgeSafety';
@@ -262,6 +263,9 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
         const wand = [...hero.inventory, ...(hero.equipment.weapon ? [hero.equipment.weapon] : [])].find((i) =>
           (FOCI.has(i.templateId) || (i.category === 'wand' && p.ranged)) && (i.charges ?? 0) > 0 && !NOT_AIMED.has(i.templateId) && !(i.templateId === 'wand_fireblast' && d <= 2));
         if (wand && spent('zapItem', wand.id, near.x, near.y)) continue;
+        const keg = p.ranged ? kegShot(floor, hero) : null;
+        const missile = keg && missileFor(hero);
+        if (keg && missile && spent('throwItem', missile.id, keg.x, keg.y)) continue;
         if (p.ranged && d >= 3) {
           const thrown = hero.inventory.find((i) => (GRENADES.has(i.templateId) && known(i)) || ATTACK_SEEDS.has(i.templateId));
           if (thrown && !p.hoards && spent('throwItem', thrown.id, near.x, near.y)) continue;

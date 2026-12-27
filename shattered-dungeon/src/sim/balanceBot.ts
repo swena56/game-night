@@ -12,7 +12,8 @@ import { sharePool } from '../core/elements';
 import { withoutWardedBoss } from '../core/bossStages';
 import { wayOut } from '../core/bossMarks';
 import { allUnlocks } from '../core/hearth';
-import { kickPays, pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { kegShot, missileFor } from '../core/actions/barrels';
+import { kickPays, kickSetup, pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { TORCH_DIM, TORCH_LOW, torchFuel } from '../core/light';
 import { hasBridgeEscape } from '../core/bridgeSafety';
@@ -281,6 +282,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   };
   let fireSkip = 0; // no fire near when it last looked: don't search again every step
   let lampGoal: string | undefined; // the cold sconce it is walking to
+  const steppedRound = new Set<string>(); // foes it has walked round once for a kick
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
     yield;
@@ -578,6 +580,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
           const wt = getTile(floor, wx, wy);
           if (wt && isPassable(wt.type, false) && !eng.getEnemyAt(wx, wy) && zap(ward, wx, wy)) continue;
         }
+        // a keg beside them does more than any stone thrown at one of them
+        const keg = kegShot(floor, hero);
+        const missile = keg && missileFor(hero);
+        if (keg && missile && toss(missile, keg.x, keg.y)) {
+          bump(used, 'keg');
+          continue;
+        }
         if (dist >= 2) {
           // known attack potions are grenades: shatter them on the foe, from far enough not to share the cloud
           const grenade = hero.inventory.find((i) => THROW_POTIONS.has(i.templateId) && known(eng, i) && dist >= 3);
@@ -634,6 +643,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       if (Math.max(Math.abs(near.x - hero.x), Math.abs(near.y - hero.y)) <= 1) {
         // gameplay depth phase 1: slam a foe into a wall/foe to stagger it, or into a hazard, then hit the opening
         if (kickPays(eng.getFloor(), hero.x, hero.y, near, eng.state.turn) && hero.hp > hero.maxHp * 0.3 && eng.kickAt(near.x, near.y)) continue;
+        // one step round it, and the kick drops it somewhere bad
+        const side = hero.hp > hero.maxHp * 0.4 && !steppedRound.has(near.id) ? kickSetup(floor, hero, near) : null;
+        if (side && !side.now && chebyshev(side.x, side.y, hero.x, hero.y) === 1 && !foes.some((e) => e.windup?.tiles.some((t) => t.x === side.x && t.y === side.y))) {
+          steppedRound.add(near.id);
+          eng.moveOrAct(side.x - hero.x, side.y - hero.y);
+          if (eng.state.turn !== before) continue;
+        }
         // the game says to step round a tower shield, so the bot does
         const round = stepRoundShield(floor, hero.x, hero.y, near, (x, y) => foes.some((e) => e.windup?.tiles.some((t) => t.x === x && t.y === y)));
         if (round) {

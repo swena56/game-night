@@ -60,6 +60,7 @@ import { defaultCoopServerUrl,hasStoredCoopRoom } from '../net/coopUrl';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
+import { kegDamage,kegShot,missileFor } from '../core/actions/barrels';
 import { findWaitAttackStep,kickOutcome,marksOnHero,pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { weaponArtTargets } from '../core/actions/heroActions';
@@ -4502,6 +4503,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <UiIcon name="potion" size={14} /> Aether ({hero.dewVial}/{hero.maxDewVial})
                 </button>
               )}
+              {(() => {
+                const keg = kegShot(eng.getFloor(), hero);
+                const missile = keg && missileFor(hero);
+                if (!keg || !missile) return null;
+                return (
+                  <button
+                    className="spd-btn spd-btn-accent spd-act spd-act-item"
+                    title={`Throw ${missile.name} at the powder keg: about ${kegDamage(eng.getFloor().depth)} damage and fire to everything beside it`}
+                    onClick={() => void dispatchCoopOrLocal({ type: 'throw_item', itemId: missile.id, tx: keg.x, ty: keg.y }, () => eng.throwItem(missile.id, keg.x, keg.y))}
+                  >
+                    <UiIcon name="target" size={16} /> Hit keg <span className="spd-act-note">{keg.foes === 1 ? '1 foe' : `${keg.foes} foes`}</span>
+                  </button>
+                );
+              })()}
               {(() => {
                 const qt = eng.getQuickThrowOption();
                 if (!qt) return null;

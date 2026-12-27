@@ -15,7 +15,7 @@ import { temperOf } from './foeMind';
 import { chebyshev, isPassable } from './fov';
 import { hashSeed, SeededRNG } from './rng';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect, type SconceData, type TileCell } from './types';
-import { tryBlock } from './variety';
+import { LIGHT_SHY, tryBlock } from './variety';
 
 export type CompanyArchetype = 'shield_and_bow' | 'pack' | 'mended' | 'trap' | 'mixed_blood';
 
@@ -61,14 +61,38 @@ const NON_COMBAT_ROOMS = new Set<RoomRect['kind']>([
   'boss',
 ]);
 
-const USABLE_TERRAIN = new Set<TileType>([
-  TileType.Water,
-  TileType.HighGrass,
-  TileType.Ledge,
-  TileType.Chasm,
-  TileType.DoorClosed,
-  TileType.DoorOpen,
-]);
+/** Foes whose own shot or death runs through water (elements.ts). */
+const SHOCKERS: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['spark_automaton']);
+
+type PropScene = {
+  tiles: readonly TileCell[];
+  width: number;
+  height: number;
+  barrels?: readonly { x: number; y: number; intact: boolean }[];
+  sconces?: readonly SconceData[];
+};
+
+/**
+ * How near (x, y) is something the hero can turn on this company: a keg or oil, lava, a drop, a trap in plain sight, a
+ * door to shut on them, water if one of them carries a charge, a lamp if one of them hates light. Null when there is
+ * nothing within `reach`. `doors` off leaves what does harm. Grass, plain water and any old lamp don't count: they were near every company and decided nothing.
+ */
+export function usableNear(scene: PropScene, x: number, y: number, kinds: readonly EnemyKind[], reach = 3, doors = true): number | null {
+  const { width: w, height: h, tiles } = scene;
+  const wet = kinds.some((k) => SHOCKERS.has(k));
+  let best = Infinity;
+  for (let ty = Math.max(0, y - reach); ty <= Math.min(h - 1, y + reach); ty++) {
+    for (let tx = Math.max(0, x - reach); tx <= Math.min(w - 1, x + reach); tx++) {
+      const c = tiles[ty * w + tx];
+      const t = c.type;
+      const use = t === TileType.Lava || t === TileType.Chasm || t === TileType.Ledge || t === TileType.TrapRevealed || (doors && (t === TileType.DoorClosed || t === TileType.DoorOpen)) || (c.oil ?? 0) > 0 || (wet && t === TileType.Water);
+      if (use) best = Math.min(best, chebyshev(x, y, tx, ty));
+    }
+  }
+  for (const b of scene.barrels ?? []) if (b.intact) best = Math.min(best, chebyshev(x, y, b.x, b.y));
+  if (kinds.some((k) => LIGHT_SHY.has(k))) for (const l of scene.sconces ?? []) best = Math.min(best, chebyshev(x, y, l.fx, l.fy));
+  return best <= reach ? best : null;
+}
 
 /** Build a company roster from the floor's eligible spawn table using temperaments and rival factions. */
 export function buildCompanyRoster(
@@ -170,26 +194,12 @@ export function buildCompanyRoster(
   return { archetype: picked.archetype, members: picked.build().slice(0, maxSize) };
 }
 
-/** Score how much usable tactical terrain/props a room already offers for TW-805. */
-function roomTacticalScore(
-  r: RoomRect,
-  tiles: TileCell[],
-  width: number,
-  height: number,
-  barrels: readonly { x: number; y: number; intact: boolean }[],
-  sconces: readonly SconceData[]
-): number {
-  let score = 0;
-  for (let y = Math.max(0, r.y - 1); y <= Math.min(height - 1, r.y + r.h); y++) {
-    for (let x = Math.max(0, r.x - 1); x <= Math.min(width - 1, r.x + r.w); x++) {
-      const cell = tiles[y * width + x];
-      if (!cell) continue;
-      if (USABLE_TERRAIN.has(cell.type)) score += 1;
-    }
-  }
-  if (barrels.some((b) => b.intact && b.x >= r.x && b.x < r.x + r.w && b.y >= r.y && b.y < r.y + r.h)) score += 4;
-  if (sconces.some((s) => s.roomId === r.id)) score += 2;
-  return score;
+/** What a room offers a fight (TW-805): kegs first, then anything else that can be turned on a foe. */
+function roomTacticalScore(r: RoomRect, scene: PropScene): number {
+  const keg = (scene.barrels ?? []).some((b) => b.intact && b.x >= r.x && b.x < r.x + r.w && b.y >= r.y && b.y < r.y + r.h);
+  let near = 0;
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (usableNear(scene, x, y, [], 2) !== null) near++;
+  return (keg ? 1 : 0) + near / Math.max(1, r.w * r.h);
 }
 
 /**
@@ -221,13 +231,12 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
 
   // Prefer rooms that already have tactical terrain/props (TW-805), breaking ties randomly.
   rng.shuffle(candidateRooms);
+  const scores = new Map(candidateRooms.map((r) => [r.id, roomTacticalScore(r, ctx)]));
   candidateRooms.sort((a, b) => {
     const aEmpty = roomEnemies.has(a.id) ? 0 : 1;
     const bEmpty = roomEnemies.has(b.id) ? 0 : 1;
     if (aEmpty !== bEmpty) return bEmpty - aEmpty;
-    const aScore = roomTacticalScore(a, ctx.tiles, ctx.width, ctx.height, ctx.barrels, ctx.sconces);
-    const bScore = roomTacticalScore(b, ctx.tiles, ctx.width, ctx.height, ctx.barrels, ctx.sconces);
-    return bScore - aScore;
+    return (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
   });
 
   const openSpotsIn = (r: RoomRect): { x: number; y: number }[] => {
@@ -282,8 +291,12 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
 
     const cx = r.x + (r.w - 1) / 2;
     const cy = r.y + (r.h - 1) / 2;
-    // Cluster near room center (within 2–3 tiles of each other), except mixed_blood which stays slightly apart.
-    const orderedSpots = [...spots].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+    // They gather two or three tiles from something that can be used on them, or else in the middle of the room. Rivals stand a little apart.
+    const pull = new Map(spots.map((p) => {
+      const near = usableNear(ctx, p.x, p.y, members);
+      return [p, Math.hypot(p.x - cx, p.y - cy) + (near === null ? 4 : near === 1 ? 1.5 : 0)] as const;
+    }));
+    const orderedSpots = [...spots].sort((a, b) => pull.get(a)! - pull.get(b)!);
     const chosen: { x: number; y: number }[] = [orderedSpots[0]];
     for (let i = 1; i < members.length; i++) {
       const anchor = chosen[0];
@@ -380,32 +393,21 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
   }
   if (byCompany.size === 0) return;
 
-  const hasNearbyProp = (members: Enemy[]): boolean => {
-    for (const m of members) {
-      for (let dy = -3; dy <= 3; dy++) {
-        for (let dx = -3; dx <= 3; dx++) {
-          const tx = m.x + dx;
-          const ty = m.y + dy;
-          if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
-          const cell = tiles[ty * w + tx];
-          if (USABLE_TERRAIN.has(cell.type) || (cell.oil ?? 0) > 0) return true;
-        }
-      }
-      if (barrels.some((b) => b.intact && chebyshev(b.x, b.y, m.x, m.y) <= 3)) return true;
-      if ((floor.sconces ?? []).some((s) => chebyshev(s.fx, s.fy, m.x, m.y) <= 3)) return true;
-    }
-    return false;
-  };
+  const kindsOf = (members: Enemy[]) => members.map((m) => m.kind);
+  // a door is near almost every company: a keg goes to whoever has nothing by them that hurts
+  const hasNearbyProp = (members: Enemy[]): boolean => members.some((m) => usableNear(floor, m.x, m.y, kindsOf(members), 3, false) !== null);
 
-  // Unattached barrels sitting in rooms without a company or encounter are free to move once.
+  // Free to move once: barrels in rooms without a company or an encounter first, then any whose company has something else at hand.
   const encounterRooms = new Set((floor.encounters ?? []).map((e) => e.roomId));
-  const spareBarrels = rng.shuffle(
-    barrels.filter((b) => {
-      if (!b.intact) return false;
-      const rid = tiles[b.y * w + b.x]?.roomId;
-      return rid === undefined || rid < 0 || (!companyRooms.has(rid) && !encounterRooms.has(rid));
-    })
-  );
+  const roomOf = (b: { x: number; y: number }) => tiles[b.y * w + b.x]?.roomId ?? -1;
+  const idle = barrels.filter((b) => b.intact && (roomOf(b) < 0 || (!companyRooms.has(roomOf(b)) && !encounterRooms.has(roomOf(b)))));
+  const doubled = barrels.filter((b) => {
+    if (!b.intact || !companyRooms.has(roomOf(b)) || encounterRooms.has(roomOf(b))) return false;
+    const rest = { ...floor, barrels: barrels.filter((o) => o.id !== b.id) };
+    return [...byCompany.values()].every((ms) => !ms.some((m) => chebyshev(m.x, m.y, b.x, b.y) <= 3) || ms.some((m) => usableNear(rest, m.x, m.y, kindsOf(ms), 3, false) !== null));
+  });
+  // popped from the end
+  const spareBarrels = [...rng.shuffle(doubled), ...rng.shuffle(idle)];
   if (spareBarrels.length === 0) return;
 
   const occupied = new Set<number>([
@@ -461,7 +463,7 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
         const cell = tiles[idx];
         if (!cell || cell.roomId !== room.id || cell.type !== TileType.Floor) continue;
         if (occupied.has(idx) || barrels.some((b) => b.x === x && b.y === y) || byDoorOrPinch(x, y, room.id)) continue;
-        if (chebyshev(x, y, anchor.x, anchor.y) < 1 || chebyshev(x, y, anchor.x, anchor.y) > 3) continue;
+        if (chebyshev(x, y, anchor.x, anchor.y) < 2 || chebyshev(x, y, anchor.x, anchor.y) > 3) continue;
         spots.push({ x, y });
       }
     }
