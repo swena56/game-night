@@ -140,6 +140,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   let boldUntil = -1;
   /** Ground stood on this floor: what could not be seen from there will not be seen by going back. */
   const stood = new Set<number>();
+  /** The sealed door or altar it is walking to. */
+  let dare: { x: number; y: number } | null = null;
   /** Altars it has already asked, whatever they said. */
   const declined = new Set<string>();
   const kitedLast = new Set<string>();
@@ -161,6 +163,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       giveUp.clear();
       trod.clear();
       stood.clear();
+      dare = null;
     }
     const here = hero.y * w + hero.x;
     stood.add(here);
@@ -340,7 +343,11 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
         ...(floor.challengeRooms ?? []).filter((c) => !c.accepted && !c.completed).flatMap((c) => c.doorCoords ?? []),
         ...(floor.shrines ?? []).filter((a) => !a.used && !declined.has(a.id)),
       ].filter((t) => seen(t.x, t.y) && dist(t) > 1);
-      if (dares.length && goTo(dares.sort((a, b) => dist(a) - dist(b))[0])) continue;
+      // it keeps to the dare it set out for: two of them can swap places as "nearest" with every step (F202652b-2)
+      const same = (t: { x: number; y: number }) => Number(dare !== null && t.x === dare.x && t.y === dare.y);
+      const next = dares.sort((a, b) => same(b) - same(a) || dist(a) - dist(b))[0];
+      dare = null;
+      if (next && goTo(next)) { dare = { x: next.x, y: next.y }; continue; }
     }
     const leave = stairs && s.turn - arrived >= p.floorTurns;
     // auto-explore stops while any foe is in sight, asleep or fleeing ones too; a player walks on by hand.
