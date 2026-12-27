@@ -265,6 +265,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   let fightTurns = 0; // turns in a row with a foe in reach
   // a floor that has run far too long: stop turning back for lamps or a last corner and commit to the stairs (P4A-12, P4A-36)
   const overdue = () => eng.state.turn - floorStart > floorTurns * 4;
+  let calm: { at: number; hp: number }[] = []; // tile and health on its last quiet steps
+  let moveOn = 0; // until this turn it does no errands, only walks to the stairs
   // lava it has no way round is crossed in one go: stepping back out and planning the same route again burned it to death
   let wade: { x: number; y: number } | null = null;
   const isLava = (x: number, y: number) =>
@@ -344,6 +346,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     trail.push(hero.y * floor.width + hero.x);
     if (trail.length > 24) trail.shift();
     if (trail.length === 24 && new Set(trail).size <= 3 && foes.length && foes.every((e) => e.aiState === 'sleeping')) letLie = eng.state.turn + 40;
+    // two errands that each undo the other kept it stepping to and fro with nobody about: it drops both and leaves
+    calm = foes.length ? [] : [...calm.slice(-39), { at: hero.y * floor.width + hero.x, hp: hero.hp }];
+    if (calm.length === 40 && new Set(calm.map((c) => c.at)).size <= 3 && hero.hp <= calm[0].hp) {
+      moveOn = eng.state.turn + 60;
+      calm = [];
+    }
+    const fedUp = eng.state.turn < moveOn;
     if (eng.state.turn < letLie) foes = foes.filter((e) => e.aiState !== 'sleeping' || chebyshev(e.x, e.y, hero.x, hero.y) <= 1);
     // a warded boss can't be hurt: fight what holds the ward up (its marked tiles are still read from `foes`)
     // a foe in sight across a chasm, with no way to it: after a few turns of waiting for it to come, get on with the floor
@@ -419,7 +428,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const spare = hero.inventory.find((i) => i.category === 'food');
       if (!oil && spare && foes.length === 0 && torchFuel(hero) <= TORCH_DIM && hungerOf(hero) < HUNGER_PECKISH && eng.renderFood(spare.id)) continue;
       // no oil: walk to a cold sconce it has seen and kindle the torch from it
-      if (!oil && foes.length === 0 && !overdue()) {
+      if (!oil && foes.length === 0 && !overdue() && !fedUp) {
         const cold = (floor.sconces ?? [])
           .filter((sc) => !sc.lit && getTile(floor, sc.fx, sc.fy)?.explored)
           // keep to the sconce it set out for: two of them can swap places as "nearest" with every step (P3-8 floor 24)
@@ -683,7 +692,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       continue;
     }
     // 4. safe: grow the hero (polish plan phase 6) — subclass, talents, shop, quests — then gear up, identify, rest
-    if (develop(eng, used, opts.shopPlan)) continue;
+    if (!fedUp && develop(eng, used, opts.shopPlan)) continue;
     if (steadyMind(eng, use)) continue;
     const str = hero.strength;
     const better = hero.inventory.find(
@@ -709,7 +718,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     const sun = hero.inventory.find((i) => i.templateId === 'seed_sungrass');
     if (sun && hero.hp < hero.maxHp * 0.6 && use(sun)) continue;
     // a key for this floor and a locked door we've seen: go and open it
-    if (keyCount() > 0) {
+    if (keyCount() > 0 && !fedUp) {
       let door: { x: number; y: number } | null = null;
       for (let i = 0; i < floor.tiles.length && !door; i++) {
         if (floor.tiles[i].type === TileType.DoorLocked && floor.tiles[i].explored) door = { x: i % floor.width, y: (i / floor.width) | 0 };
@@ -744,7 +753,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const m = eng.mendHere();
       if (hero.hp < m.upTo && eng.restUntilHealed(120) > 0) continue;
       // as far as its own torch will mend it: a fire of the place does the rest, if one is near and has warmth to give
-      if (hero.hp < hero.maxHp * 0.85 && m.held === 'line' && warmthLeft(floor, hero) > 0 && !overdue() && eng.state.turn > fireSkip) {
+      if (hero.hp < hero.maxHp * 0.85 && m.held === 'line' && warmthLeft(floor, hero) > 0 && !overdue() && !fedUp && eng.state.turn > fireSkip) {
         const fire = nearFire(eng, 24);
         if (fire && walkToFire(eng, fire)) {
           crossTo(fire);
@@ -778,7 +787,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       }
     }
     const keepOut = opts.heart === 'never' && askRoom >= 0 ? (x: number, y: number) => getTile(floor, x, y)?.roomId !== askRoom : undefined;
-    const target = eng.state.turn - floorStart < floorTurns || (!exitSeen && !overdue()) ? eng.findAutoExploreTarget(keepOut) : null;
+    const target = fedUp ? null : eng.state.turn - floorStart < floorTurns || (!exitSeen && !overdue()) ? eng.findAutoExploreTarget(keepOut) : null;
     const here = getTile(floor, hero.x, hero.y);
     if (!target && here?.type === TileType.StairsDown && !eng.isOnPerilousStairs()) {
       if (eng.useStairs()) continue;
@@ -868,12 +877,16 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   };
 }
 
+/** Lamps it has relit to rest by, on each floor: where the wind puts one out every turn, three times is enough. */
+const relit = new WeakMap<DungeonFloor, Map<string, number>>();
+const timesLit = (floor: DungeonFloor, x: number, y: number) => relit.get(floor)?.get(`${x},${y}`) ?? 0;
+
 /** The nearest sconce or hearth it has seen, within `most` steps, to rest beside. */
 function nearFire(eng: GameEngine, most: number): { x: number; y: number; cold?: { x: number; y: number } } | null {
   const floor = eng.getFloor();
   const { x, y } = eng.state.hero;
   const spots = [
-    ...(floor.sconces ?? []).map((s) => ({ x: s.fx, y: s.fy, ...(s.lit ? {} : { cold: { x: s.x, y: s.y } }) })),
+    ...(floor.sconces ?? []).filter((s) => s.lit || timesLit(floor, s.x, s.y) < 3).map((s) => ({ x: s.fx, y: s.fy, ...(s.lit ? {} : { cold: { x: s.x, y: s.y } }) })),
     ...(floor.campfires ?? []).map((c) => ({ x: c.x, y: c.y })),
   ].filter((p) => getTile(floor, p.x, p.y)?.explored && chebyshev(x, y, p.x, p.y) <= most).sort((a, b) => chebyshev(x, y, a.x, a.y) - chebyshev(x, y, b.x, b.y));
   for (const p of spots.slice(0, 3)) {
@@ -890,6 +903,8 @@ function walkToFire(eng: GameEngine, p: { x: number; y: number; cold?: { x: numb
   const h = eng.state.hero;
   if (h.x === p.x && h.y === p.y) {
     if (!p.cold) return false;
+    const f = eng.getFloor();
+    relit.set(f, (relit.get(f) ?? new Map()).set(`${p.cold.x},${p.cold.y}`, timesLit(f, p.cold.x, p.cold.y) + 1));
     eng.moveOrAct(p.cold.x - h.x, p.cold.y - h.y);
   } else {
     const path = eng.planPathTo(p.x, p.y);
