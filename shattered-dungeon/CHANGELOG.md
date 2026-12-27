@@ -19,6 +19,8 @@ the main descent. It changes who stands where, and gives reasons to come close.
   the sweep, a spear on something coming or winding up, an axe on a shell, a shield or a guard at its post, a dagger on the unaware or
   flanked, a mace on the staggered or cornered.
 - A blow on an opening gives back half an art.
+- In a match between players an art has no Moment and keeps one flat strength. With Moments the Nightblade won 18% of its bot duels; now it's
+  about 40% again, as before.
 - Anyone can **brace** against a marked blow, and the button says what it saves.
 
 ### Guardians
@@ -28,6 +30,10 @@ the main descent. It changes who stands where, and gives reasons to come close.
 ### Floors
 - Floors 1 to 3 each teach one thing. **Settings, Gameplay, "I know the genre"** leaves the lessons out.
 - Nearly every floor without a guardian has one thing at its heart, and you hear of it near the stairs.
+
+### Merchants
+- A travelling merchant's goods are always on their own side of the walls. About one such shop in fifty laid some in the next room, now
+  and then behind a sealed door.
 
 ### Level 18
 - A third keystone, a choice of two made for your hero.

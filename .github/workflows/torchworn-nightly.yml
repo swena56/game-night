@@ -75,7 +75,8 @@ jobs:
           cache: npm
           cache-dependency-path: shattered-dungeon/package-lock.json
       - run: npm ci
-      - run: npx tsx scripts/simulate.ts --runs 168 --agent all --workers 3 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
+      # the exploit agent compares whole states round every refused command: a long run of it takes four minutes here
+      - run: npx tsx scripts/simulate.ts --runs 168 --agent all --workers 3 --timeout 420 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
       - name: Keep the report and failure bundles
         if: always()
         uses: actions/upload-artifact@v4
@@ -183,13 +184,12 @@ jobs:
           path: shattered-dungeon/memory.json
           if-no-files-found: ignore
 
-  # The kept pictures were drawn on another machine, so a difference here is something to look at and never a red night.
-  # Once this runner's own pictures have been looked at, commit them as the baseline and drop continue-on-error.
+  # The kept pictures are this runner's own, looked at on 2026-12-27. Red here means the game looks different: open report.html in
+  # the artifact, and keep the new pictures (tests/shattered_visual.js --update NAME) when the change was meant.
   pictures:
-    name: Fixed pictures (to be looked at)
+    name: Fixed pictures
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

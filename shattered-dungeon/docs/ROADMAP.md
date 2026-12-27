@@ -742,7 +742,7 @@ don't get bored, confused or annoyed. Three targets were missed, and only a pers
 | **Land it** | **Done, 27 December:** merged to `main`, pushed, on the local server. The public site stays the owner's | Owner's OK for each | S | The served build id is the one on `main` |
 | **B. Play it** | The four sittings below | Owner | about 90 minutes, a guess | Each row of the table has an answer |
 | **C. Answer what was felt** | Only the change the table names, one at a time, 120 runs each | Claude | S–M | The owner plays the changed part again |
-| **E. A nightly that can be believed** (TW-002) | Four of its jobs were red on 26 December, before the merge: floors, every agent, Firefox and WebKit (WebKit is not installed), fixed pictures | Claude | S | Seven nights without a false alarm |
+| **E. A nightly that can be believed** (TW-002) | **Causes fixed 27 December; the seven nights start with the first run on `main`.** A shop's goods behind a wall, a speedrunner that circled a pedestal, the Nightblade's duels (a real loss from Moments), a time limit too short for the exploit agent, no WebKit for Ubuntu 26.04, pictures kept from before the floors changed | Claude | S | Seven nights without a false alarm |
 | **F. A steady phone** (TW-005, TW-505) | The built-in benchmark on two phones and a desktop, then an hour of play. Then fix the largest cost it shows | Owner measures, Claude fixes | M | An hour on a mid-range phone without losing the picture |
 | **G. Five people** (TW-003) | Half an hour each, with `play-session-sheet.md` | Owner finds them | S | The top three findings each have a work item |
 
