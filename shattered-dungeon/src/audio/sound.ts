@@ -4,6 +4,7 @@ import type { BossPose } from '../core/encounter';
 import type { MerchantKind } from '../core/economy';
 import type { RegionId } from '../core/types';
 import { creatureVoice } from './creatureVoice';
+import { GUARDIAN_THEMES, hintNotes, type GuardianTheme } from './guardianThemes';
 import { AudioMixer } from './mixer';
 import { synthesizeCombatImpact, synthesizeSwing } from './combatFoley';
 import { elementFromWandOrStyle, synthesizeMagicAttack } from './magicAudio';
@@ -139,6 +140,8 @@ export function musicPhrase(pattern: number[], bar: number): number[] {
   return pattern.map((v, i) => (i === pattern.length - 2 ? 0 : i % 4 === 0 ? v : i % 4 === 2 && v >= 0 ? v : -1));
 }
 
+const stepS = (theme: { tempoMs: number }): number => theme.tempoMs / 1000;
+
 /** How far ahead music notes are queued on the AudioContext clock, and how often the queue is topped up. */
 const MUSIC_LOOKAHEAD_S = 0.25;
 const MUSIC_TICK_MS = 60;
@@ -248,6 +251,32 @@ export class DungeonAudio {
         this.targetCombatIntensity = 1.0;
         break;
     }
+  }
+
+  private guardianTheme: GuardianTheme | null = null;
+  private guardianStage = 1;
+  private themeHint: GuardianTheme | null = null;
+
+  /** The guardian whose theme takes the place of the region's music (null: none), and the stage it has reached. */
+  public setGuardianTheme(kind: EnemyKind | null, stage = 1): void {
+    const theme = (kind && GUARDIAN_THEMES[kind]) || null;
+    this.guardianStage = stage;
+    if (theme === this.guardianTheme) return;
+    this.guardianTheme = theme;
+    this.musicStep = 0; // it opens on its first note
+  }
+
+  /** The guardian whose theme is hinted at on this floor. */
+  public setThemeHint(kind: EnemyKind | null): void {
+    this.themeHint = (kind && GUARDIAN_THEMES[kind]) || null;
+  }
+
+  private musicTheme(): Pick<RegionMusicTheme, 'scale' | 'pattern' | 'tempoMs' | 'bassHz' | 'cutoffHz' | 'wave'> {
+    return this.guardianTheme ?? REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
+  }
+
+  private torchIsOut(): boolean {
+    return this.torchFuelFraction !== null && !this.torchBurning;
   }
 
   /** Inspect current adaptive music layer mix gains for UI/diagnostics/tests (#71). */
@@ -539,14 +568,13 @@ export class DungeonAudio {
       this.nextMusicTime = 0;
       return;
     }
-    const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
-    const stepS = theme.tempoMs / 1000;
+    const length = stepS(this.musicTheme());
     // First step, or we fell far behind (tab was asleep): restart just ahead of now instead of bursting notes
-    if (this.nextMusicTime === 0 || this.nextMusicTime < ctx.currentTime - stepS) this.nextMusicTime = ctx.currentTime + 0.05;
+    if (this.nextMusicTime === 0 || this.nextMusicTime < ctx.currentTime - length) this.nextMusicTime = ctx.currentTime + 0.05;
     let guard = 0;
     while (this.nextMusicTime < ctx.currentTime + MUSIC_LOOKAHEAD_S && guard++ < 8) {
       this.playMusicStep(this.nextMusicTime);
-      this.nextMusicTime += stepS;
+      this.nextMusicTime += length;
     }
   }
 
@@ -555,9 +583,11 @@ export class DungeonAudio {
     // Wait until a user gesture has unlocked AudioContext so we never trigger autoplay warnings
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
-    const theme = REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
+    const own = this.guardianTheme;
+    const theme = this.musicTheme();
     const step = this.musicStep % theme.pattern.length;
-    const phrase = musicPhrase(theme.pattern, Math.floor(this.musicStep / theme.pattern.length));
+    const bar = Math.floor(this.musicStep / theme.pattern.length);
+    const phrase = own ? (bar % 4 < 2 ? own.pattern : own.answer) : musicPhrase(theme.pattern, bar);
     this.musicStep++;
 
     // Smoothly ramp adaptive combat percussion & strings layers in/out (#71)
@@ -671,7 +701,17 @@ export class DungeonAudio {
       bass.stop(now + 2.45);
     }
 
-    if (noteIdx < 0) return;
+    if (own) {
+      this.playThemeNote(ctx, own, noteIdx, step, now, filter);
+      return;
+    }
+    // the guardian below: how its theme opens, under the bar where the region's own tune thins out
+    if (this.themeHint && bar % 4 === 3 && step >= theme.pattern.length / 2) {
+      const f = hintNotes(this.themeHint)[step - theme.pattern.length / 2];
+      if (f) this.musicNote(ctx, { freq: f, wave: this.themeHint.wave, gain: 0.05 * droneMix, dur: stepS(theme) * 1.6, at: now, out: filter, slide: this.themeHint.slide });
+      return;
+    }
+    if (noteIdx < 0 || this.torchIsOut()) return; // no light, no tune: only the drone is left
     const freq = theme.scale[noteIdx % theme.scale.length];
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -684,6 +724,33 @@ export class DungeonAudio {
     osc.connect(gain).connect(filter);
     osc.start(now);
     osc.stop(now + dur + 0.04);
+  }
+
+  /** One step of a guardian's theme: the tune, a second voice from stage 2 and a running line from stage 3. */
+  private playThemeNote(ctx: AudioContext, theme: GuardianTheme, idx: number, step: number, at: number, out: AudioNode): void {
+    const s = stepS(theme);
+    if (idx >= 0) {
+      const freq = theme.scale[idx];
+      const dur = s * theme.ring;
+      this.musicNote(ctx, { freq, wave: theme.wave, gain: 0.1, dur, at, out, slide: theme.slide });
+      if (theme.overtone) this.musicNote(ctx, { freq: freq * theme.overtone.ratio, wave: theme.wave, gain: 0.1 * theme.overtone.gain, dur: dur * 0.7, at, out });
+      if (this.guardianStage >= 2) this.musicNote(ctx, { freq: freq * theme.second, wave: 'triangle', gain: 0.06, dur, at, out });
+    }
+    if (this.guardianStage >= 3) this.musicNote(ctx, { freq: theme.scale[theme.run[step % 4]] * 2, wave: 'triangle', gain: 0.035, dur: s * 0.45, at: at + s / 2, out });
+  }
+
+  private musicNote(ctx: AudioContext, n: { freq: number; wave: OscillatorType; gain: number; dur: number; at: number; out: AudioNode; slide?: number }): void {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = n.wave;
+    osc.frequency.setValueAtTime(n.freq * (n.slide ?? 1), n.at);
+    if (n.slide) osc.frequency.exponentialRampToValueAtTime(n.freq, n.at + Math.min(0.18, n.dur * 0.4));
+    g.gain.setValueAtTime(0.0001, n.at);
+    g.gain.linearRampToValueAtTime(n.gain * this.settings.musicVolume, n.at + Math.min(0.04, n.dur / 4));
+    g.gain.exponentialRampToValueAtTime(0.0001, n.at + n.dur);
+    osc.connect(g).connect(n.out);
+    osc.start(n.at);
+    osc.stop(n.at + n.dur + 0.04);
   }
 
   private playDrip(): void {

@@ -75,6 +75,7 @@ import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { setSoakVariant,SOAK_VARIANTS,soakOverrides,type SoakVariant } from '../render/soakFlags';
 import type { TorchwornDiagWindow } from '../devDiagnostics';
 import type { DungeonAudio } from '../audio/sound';
+import { CALM_MUSIC,fightMusic } from '../audio/fightMusic';
 import type { EventSoundContext } from '../audio/eventSounds';
 import { saveDelay,deleteGameSlot,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
 import { markImmutableFloorSnapshot } from '../save/floorStore';
@@ -2899,15 +2900,15 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [runStatus, prefs.reduceMotion, prefs.animMode]);
 
   // Adaptive combat music layer (#2567) + HP damage flash (#2574)
+  const fightMusicRef = useRef(CALM_MUSIC);
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng) return;
     const fl = eng.getFloor();
     const h = eng.state.hero;
-    const hasVisibleEnemy =
-      eng.state.status === 'playing' &&
-      fl.enemies.some((e) => e.hp > 0 && Boolean(getTile(fl, e.x, e.y)?.visible));
-    audioRef.current?.setInCombat(hasVisibleEnemy);
+    const music = eng.state.status === 'playing' ? fightMusic(fl, fightMusicRef.current) : CALM_MUSIC;
+    fightMusicRef.current = music;
+    audioRef.current?.setCombatIntensityTier(music.tier);
 
     if (prevHpRef.current !== null && h.hp < prevHpRef.current && !prefs.reduceMotion) {
       setHpFlash(true);

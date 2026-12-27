@@ -16,6 +16,11 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - The oil and food buttons are taller on a phone.
 - Run codes and boards from 1.5.0 are marked as from another version.
 
+### Music
+- The fight music follows what is in front of you: calm with sleepers and friends, rising for ordinary foes, then elites, and at full strength only
+  for a guardian. It used to play at full strength for anything in view.
+- With the torch out, the region's tune falls silent and only its low drone is left.
+
 ## 1.5.0 (27 December 2026): what you wear, and room to carry it
 
 A full pack got in the way on a third of all steps, finds were too alike, and the backpack was hard to use.

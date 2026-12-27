@@ -9,7 +9,8 @@ import type {
   TargetMaterial,
   WeaponCategory,
 } from '../src/audio/types';
-import type { RegionId } from '../src/core/types';
+import type { EnemyKind, RegionId } from '../src/core/types';
+import { GUARDIAN_THEMES } from '../src/audio/guardianThemes';
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const audio = new DungeonAudio();
@@ -140,6 +141,42 @@ byId('play-magic').addEventListener('click', () => {
   const intensity = parseFloat(byId<HTMLInputElement>('intensity').value);
   audio.playMagic(el, { pan, intensity, isPlayer: true });
 });
+
+// Guardian themes (TW-503): the owner says yes or no to each before it plays in the game
+const HOME: [EnemyKind, string, RegionId][] = [
+  ['mire_sovereign', 'Mire Sovereign, floor 5', 'sewers'], ['razor_phantom', 'Vex, floor 10', 'prison'], ['ironclad_colossus', 'Ironclad Colossus, floor 15', 'caves'],
+  ['sovereign_auric', 'Auric, floor 20', 'metropolis'], ['vaelor', 'Vaelor, floor 25', 'halls'],
+];
+function playTheme(kind: EnemyKind, name: string, region: RegionId, how: 'alone' | 'hint' | 1 | 2 | 3): void {
+  audio.unlock();
+  audio.stopMusic();
+  audio.setSettings({ musicVolume: Number(byId<HTMLInputElement>('music-volume').value) });
+  audio.setRegion(region);
+  audio.setGuardianTheme(null);
+  audio.setThemeHint(how === 'hint' ? kind : null);
+  if (how !== 'hint') audio.setGuardianTheme(kind, how === 'alone' ? 1 : how);
+  audio.setCombatIntensityTier(typeof how === 'number' ? 'boss' : 'ambient');
+  audio.startMusic();
+  byId('music-now').textContent = `${name}: ${typeof how === 'number' ? `fight, stage ${how}` : how}`;
+}
+for (const [kind, name, region] of HOME) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const label = document.createElement('span');
+  label.style.minWidth = '300px';
+  label.textContent = `${name}: “${GUARDIAN_THEMES[kind]!.title}”`;
+  row.append(label);
+  for (const [text, how] of [['Alone', 'alone'], ['Fight I', 1], ['Fight II', 2], ['Fight III', 3], ['Hint', 'hint']] as const) {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => playTheme(kind, name, region, how));
+    row.append(b);
+  }
+  byId('theme-rows').append(row);
+}
+byId('music-stop').addEventListener('click', () => { audio.stopMusic(); byId('music-now').textContent = ''; });
+byId('music-volume').addEventListener('input', () => audio.setSettings({ musicVolume: Number(byId<HTMLInputElement>('music-volume').value) }));
+byId('torch-out').addEventListener('change', () => audio.setTorchFuel(1, !byId<HTMLInputElement>('torch-out').checked));
 
 byId('reset-diag').addEventListener('click', () => {
   audio.resetDiagnostics();

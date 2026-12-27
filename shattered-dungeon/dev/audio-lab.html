@@ -37,6 +37,14 @@
 </header>
 
 <main>
+  <fieldset id="themes" style="grid-column: 1 / -1">
+    <legend>Guardian themes: yes or no to each</legend>
+    <p>Fight plays the drums and strings the game adds. Stage II brings a second voice, stage III a running line. Hint is the region's music two floors earlier, with a few notes of the theme every fourth bar (about 40 seconds in).</p>
+    <label>Music volume <input id="music-volume" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+    <label style="justify-content:flex-start"><input id="torch-out" type="checkbox"> Torch out: the region's tune stops and the low drone stays</label>
+    <div id="theme-rows"></div>
+    <div class="row"><button id="music-stop">Stop the music</button> <span id="music-now" role="status"></span></div>
+  </fieldset>
   <fieldset>
     <legend>Weapon &amp; Attack</legend>
     <label>Weapon Category
