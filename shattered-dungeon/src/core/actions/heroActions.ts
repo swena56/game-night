@@ -1,3 +1,4 @@
+import { addFuel } from '../light';
 import { setFloorMapNote } from '../exploration';
 import { boonRing, getBoon } from '../boons';
 import { resolveHeroAttack, willSurpriseAttack } from '../combat';
@@ -96,7 +97,7 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const momentTag = moment.active ? ' (Moment!)' : '';
   hero.weaponCharges -= 1;
   if (moment.active && !ctx.pvp && hasRelic(hero, 'mirror_shackle')) {
-    hero.torchFuel = Math.min(400, (hero.torchFuel ?? 0) + 10);
+    addFuel(hero, 10);
   }
   const weapon = hero.equipment.weapon;
   const vanguardShield = !ctx.pvp && has(hero, 'ks_iron_vanguard') ? Math.min(6, hero.shield) : 0;

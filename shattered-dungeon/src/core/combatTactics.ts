@@ -305,11 +305,12 @@ export function weaponArtMoment(
       (target.shield ?? 0) > 0 ||
       Boolean(target.stageWard) ||
       Boolean(target.adaptiveGuard) ||
-      temperOf(target.kind) === 'defender' ||
+      // a guard with somebody at its side to guard
+      (temperOf(target.kind) === 'defender' && floor.enemies.some((e) => e.id !== target.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, target.x, target.y) <= 2)) ||
       THICK_HIDED.has(target.kind);
     return hardened
       ? { active: true, reason: 'Moment: splitting a guard or shell (180%)' }
-      : { active: false, reason: 'Moment: strike a defender, a brute or golem, or a foe behind a shield, shell or ward, for 180%' };
+      : { active: false, reason: 'Moment: strike a guard beside the one it guards, a brute or golem, or a foe behind a shield, shell or ward, for 180%' };
   }
   if (fam === 'dagger') {
     const surprise =

@@ -3207,7 +3207,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     talents: [
       { id: 'duelist_hearty_meal', name: "Fencer's Repast", desc: 'Eating food restores +1 Weapon Charge per rank.' },
       { id: 'duelist_arms_mastery', name: 'Weapon Mastery', desc: 'Weapon abilities deal +3 bonus damage per rank.' },
-      { id: 'duelist_iron_will', name: 'Parry Stance', desc: 'Weapon abilities grant +3 shielding per rank.' },
+      { id: 'duelist_iron_will', name: 'Parry Stance', desc: 'Weapon abilities raise your shielding to at least 3 per rank.' },
     ],
   },
   cleric: {
@@ -3396,7 +3396,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Heavy Cleave',
       icon: '🪓',
       range: 1,
-      summary: 'Splitting strike (Vulnerable 4t): 115% damage, or 180% Moment against a defender, a brute or golem, or a foe behind a shield, shell or ward.',
+      summary: 'Splitting strike (Vulnerable 4t): 115% damage, or 180% Moment against a guard beside the one it guards, a brute or golem, or a foe behind a shield, shell or ward.',
     };
   }
   if (id.includes('dagger') || id.includes('dirk') || id.includes('sai') || id.includes('assassin')) {

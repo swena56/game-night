@@ -73,6 +73,25 @@ describe('TW-804 weapon art moments across all families', () => {
     expect(momentDmg / plainDmg).toBeGreaterThanOrEqual(WEAPON_ART_MOMENT_MULT / WEAPON_ART_BASE_MULT - 0.1);
   });
 
+  it('an axe wants a guard at its post: the same guard alone is no Moment', () => {
+    const { eng, floor, hero, cx, cy } = flatSolo('warrior');
+    hero.equipment.weapon = createItemFromTemplate('hand_axe', 'w_axe', { identified: true });
+    const guard = addFoe(floor, 'prison_guard', 'g', cx + 1, cy);
+    expect(weaponArtMoment(floor, hero, guard).active).toBe(false);
+    addFoe(floor, 'rat', 'kept', cx + 2, cy);
+    expect(weaponArtMoment(floor, hero, guard).active).toBe(true);
+    expect(eng.useWeaponArt(guard.x, guard.y)).toBe(true);
+  });
+
+  it('the Mirror Shackle feeds a full torch, and never takes from it', () => {
+    const { eng, floor, hero, cx, cy } = flatSolo('warrior');
+    hero.runRelics = ['mirror_shackle'];
+    const [m1] = [addFoe(floor, 'rat', 'm1', cx + 1, cy), addFoe(floor, 'rat', 'm2', cx, cy + 1)];
+    hero.torchFuel = 440;
+    expect(eng.useWeaponArt(m1.x, m1.y)).toBe(true);
+    expect(hero.torchFuel).toBeGreaterThanOrEqual(440);
+  });
+
   it('Spear Moment triggers on wind-ups or two lined-up foes', () => {
     const { eng, floor, hero, cx, cy } = flatSolo('warrior');
     hero.equipment.weapon = createItemFromTemplate('spear', 'w_spear', { identified: true });
