@@ -69,7 +69,7 @@ async function mount(page, url, room) {
       const b = page.getByText(t, { exact: true });
       if (await b.count()) { await b.first().click(); await wait(800); }
     }
-    await page.keyboard.press('Escape');
+    if (await page.locator('.spd-tip-card').count()) await page.keyboard.press('Escape'); // with no tip to close it opens the menu
     for (let i = 0; i < 6 && (await party()).status !== 'victory'; i++) { await page.locator('button[aria-label=Wait]').click(); await wait(2500); }
     assert.equal((await party()).status, 'victory');
     const on = page.locator('button', { hasText: 'Continue Party into Endless' });

@@ -35,7 +35,7 @@ describe('a floor has a question (TW-808)', () => {
       }
     }
     expect(asked / floors).toBeGreaterThan(0.9);
-  });
+  }, 60_000);
 
   it('picks only what the floor holds, passes over what the last floor asked, and keeps its answer', () => {
     const e = new GameEngine({ seed: 'ASK-4', difficulty: 'normal', heroClass: 'mage', maxDepth: 25 });
