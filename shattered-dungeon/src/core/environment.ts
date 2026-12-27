@@ -10,7 +10,7 @@ import { FIREPROOF, GASPROOF } from './senses';
 import { freezeVents } from './regionMechanics';
 import { cleanseSeeps, freezeSeeps } from './seeps';
 import { LOUDNESS, makeNoise } from './noise';
-import { combustGas, flashDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS, tickIce } from './elements';
+import { combustGas, flashDamage, flashFoeDamage, freezeWater, igniteOil, spawnSteam, STEAM_TURNS, tickIce } from './elements';
 
 export interface EnvDamageCallback {
   damageHero: (amount: number, source: string) => void;
@@ -209,7 +209,7 @@ export function tickEnvironment(
     cb.addLog('🔥 The gas catches! The whole cloud goes up in a flash!', 'danger');
     if (onFlash(hero.x, hero.y) && hero.hp > 0) cb.damageHero(burst, 'gas flash');
     for (const e of [...floor.enemies]) {
-      if (e.hp > 0 && onFlash(e.x, e.y)) cb.damageEnemy(e, burst, 'gas flash');
+      if (e.hp > 0 && onFlash(e.x, e.y)) cb.damageEnemy(e, flashFoeDamage(floor.depth), 'gas flash');
     }
   }
 
@@ -221,7 +221,7 @@ export function tickEnvironment(
     cb.addLog('🔥 The oil slick ignites in a spreading blaze!', 'danger');
     if (onOilFire(hero.x, hero.y) && hero.hp > 0) cb.damageHero(burst, 'oil blaze');
     for (const e of [...floor.enemies]) {
-      if (e.hp > 0 && onOilFire(e.x, e.y)) cb.damageEnemy(e, burst, 'oil blaze');
+      if (e.hp > 0 && onOilFire(e.x, e.y)) cb.damageEnemy(e, flashFoeDamage(floor.depth), 'oil blaze');
     }
   }
 

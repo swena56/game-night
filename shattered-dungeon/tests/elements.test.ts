@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
-import { combustGas, conductShock, freezeWater, sharePool, waterPool, POOL_CAP } from '../src/core/elements';
+import { combustGas, conductShock, flashDamage, flashFoeDamage, freezeWater, sharePool, waterPool, POOL_CAP } from '../src/core/elements';
 import { frostBurst, tickEnvironment, type EnvDamageCallback } from '../src/core/environment';
 import { EventBus } from '../src/core/events';
 import { SeededRNG } from '../src/core/rng';
@@ -154,9 +154,17 @@ describe('fire + gas', () => {
     };
     const a = run();
     expect(a.hurt['hero:gas flash']).toBeGreaterThan(0);
-    expect(a.hurt['g:gas flash']).toBeGreaterThan(0);
+    expect(a.hurt['g:gas flash']).toBe(flashFoeDamage(1));
     expect(a.gas).toBe(0);
     expect(run()).toEqual(a);
+  });
+
+  it('takes about half an ordinary foe at every depth, and stays a lighter burn for a hero', () => {
+    for (const [depth, health] of [[7, 36], [12, 61], [17, 77], [24, 84]]) {
+      expect(flashFoeDamage(depth) / health).toBeGreaterThan(0.35);
+      expect(flashFoeDamage(depth) / health).toBeLessThan(0.6);
+      expect(flashDamage(depth)).toBeLessThan(10);
+    }
   });
 });
 
