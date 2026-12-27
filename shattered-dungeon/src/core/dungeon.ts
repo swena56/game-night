@@ -532,7 +532,7 @@ function thinChests(floor: DungeonFloor, rng: SeededRNG): void {
     for (const g of floor.groundItems) {
       const c = g.item.category;
       if (g.item.questId || !roomAt(floor, g)?.dark || (c !== 'ring' && c !== 'wand' && !isArtifact(g.item)) || !rng.chance(ECONOMY.darkCache.supplies)) continue;
-      g.item = createItemFromTemplate(rng.pick(CHEST_SUPPLIES), g.item.id);
+      g.item = createItemFromTemplate(rng.pick(DARK_SUPPLIES), g.item.id);
     }
   }
   for (const c of floor.chests) {
@@ -546,6 +546,9 @@ function thinChests(floor: DungeonFloor, rng: SeededRNG): void {
     }
   }
 }
+/** What an unlit room hides: light and calm, no healing or food (120 runs: those made the game easier). */
+const DARK_SUPPLIES = ['oil_flask', 'vigil_candle', 'smoke_bomb', 'seed_sungrass', 'scroll_identify'];
+
 /** The room a thing lies in. */
 const roomAt = (floor: DungeonFloor, g: { x: number; y: number }): RoomRect | undefined =>
   floor.rooms.find((r) => g.x >= r.x && g.x < r.x + r.w && g.y >= r.y && g.y < r.y + r.h);

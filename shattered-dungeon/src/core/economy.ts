@@ -159,12 +159,12 @@ export const ECONOMY = {
    * Ordinary chests from floor 3: the share of each kind kept, and how often a supply takes its place. `relic` is for the
    * artifacts: a dungeon held three or four each of the same three, and only one of a kind ever works.
    */
-  chests: { fromDepth: 3, keep: { ring: 0.2, wand: 0.3, gear: 0.45, relic: 0.3 }, supplies: 0.45, statue: 0.45, goldFrom: 6, gold: 0.65 },
+  chests: { fromDepth: 3, keep: { ring: 0.2, wand: 0.3, gear: 0.45, relic: 0.3 }, supplies: 0.3, statue: 0.25, goldFrom: 6, gold: 0.65 },
 
   /** The unlit rooms each hid a ring, a wand or a relic, ten a dungeon: this share of them hides supplies instead. */
   darkCache: { fromDepth: 3, supplies: 0.7 },
   /** Loose Common weapons and armor from this floor are bag-fillers: this share of them turns up as the coin they sell for. */
-  clutter: { fromDepth: 3, toGold: 0.7 },
+  clutter: { fromDepth: 3, toGold: 0.85 },
   /** Merchants sell upgrades now, so fewer lie about: past this floor, this share of loose Upgrade scrolls is a purse instead. */
   looseUpgrades: { fromDepth: 6, toGold: 0.6, purse: 90 },
 
@@ -374,3 +374,12 @@ export function goldScore(purse: number, found: number | undefined): number {
   const s = ECONOMY.score;
   return Math.round((found ?? purse) * s.found + purse * s.purse);
 }
+
+/**
+ * What an elite leaves. One in five is a ring or a wand: at half, a run had six more of the same five kinds. Both engines
+ * draw once from it.
+ */
+export const ELITE_DROPS: readonly string[] = [
+  ...['potion_healing', 'potion_strength', 'scroll_upgrade', 'scroll_identify', 'scroll_magic_mapping', 'oil_flask', 'smoke_bomb', 'vigil_candle'].flatMap((t) => [t, t]),
+  'ring_might', 'ring_haste', 'ring_furor', 'wand_fireblast',
+];

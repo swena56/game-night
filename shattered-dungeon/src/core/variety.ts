@@ -794,7 +794,7 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
         // racks of tradeoff gear: a choice, not a straight upgrade; a guard dozes among them past the first region
         const spots = interior(r);
         vrng.shuffle(spots);
-        const n = 2 + (vrng.chance(0.4) ? 1 : 0);
+        const n = 2 + (vrng.chance(0.15) ? 1 : 0);
         for (let i = 0; i < Math.min(n, spots.length); i++) {
           ctx.groundItems.push({ x: spots[i].x, y: spots[i].y, item: gear(vrng.chance(0.3) ? 1 : 0) });
         }

@@ -20,7 +20,7 @@ import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './
 import { dropGoneRelics, hasRelic, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, fullLine, migratePack, packCapacity, shrinkOldPack, strapLine, takesSlot, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
-import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
+import { bossGold, ECONOMY, ELITE_DROPS, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
 import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount, shyMerchant, tradesWith } from './merchantStock';
 import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
 import { runeDamageMultiplier, RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
@@ -5850,19 +5850,7 @@ export class GameEngine {
 
     // Elite affixed monster guaranteed bonus loot (#2553)
     if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
-      const elitePool = [
-        'potion_healing',
-        'potion_strength',
-        'scroll_upgrade',
-        'scroll_identify',
-        'scroll_magic_mapping',
-        'ring_might',
-        'ring_haste',
-        'ring_furor',
-        'wand_magic_missile',
-        'wand_fireblast',
-      ];
-      const dropTpl = this.rng.pick(elitePool);
+      const dropTpl = this.rng.pick(ELITE_DROPS);
       const bonusLvl = dropTpl.startsWith('ring_') || dropTpl.startsWith('wand_') ? 1 : 0;
       floor.groundItems.push({
         x: enemy.x,

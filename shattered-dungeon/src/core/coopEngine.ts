@@ -17,7 +17,7 @@ import { botRelicPick, dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal,
 import { migrateChronicle, newChronicle, noteFind, noteKill, observe, tickChronicle } from './chronicle';
 import { endingFor, settleEndingFloor } from './endings';
 import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, fitsWhole, fullLine, migratePack, packCapacity, roomFor, shrinkOldPack, strapLine, type AddResult, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
-import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
+import { bossGold, ELITE_DROPS, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
 import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
@@ -5157,8 +5157,7 @@ export class CoopEngine {
         if (enemy.kind === 'crab' && this.rng.chance(0.4)) drop('mystery_meat');
         else if (enemy.kind === 'swarm' && this.rng.chance(0.25)) drop('potion_healing');
         if (enemy.isElite && !enemy.isBoss && enemy.kind !== 'mimic') {
-          const template = this.rng.pick(['potion_healing', 'potion_strength', 'scroll_upgrade', 'scroll_identify',
-            'scroll_magic_mapping', 'ring_might', 'ring_haste', 'ring_furor', 'wand_magic_missile', 'wand_fireblast']);
+          const template = this.rng.pick(ELITE_DROPS);
           floor.groundItems.push({
             x: enemy.x,
             y: enemy.y,
