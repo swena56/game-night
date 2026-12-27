@@ -142,6 +142,7 @@ import { activateCraftStation, applyCampfireRestBonus, breachWeakWall } from './
 import { relitInBattle } from './encounter';
 import { tickDisturbances } from './disturbances';
 import { bumpWorks, sweepFoe, tickWorks, type WorksCtx } from './regionMechanics';
+import { canPartyGoOn } from './runModes';
 import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterImpact, sparkWays, thermalShock, type ShockCtx } from './elements';
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
@@ -7076,14 +7077,7 @@ export class CoopEngine {
   }
 
   public canContinueEndless(): boolean {
-    return (
-      !this.state.match &&
-      this.state.status === 'victory' &&
-      !this.state.ascending &&
-      this.state.settings.maxDepth === 25 &&
-      !this.state.settings.endless &&
-      !this.state.settings.bossRush
-    );
+    return !this.state.settings.bossRush && canPartyGoOn(this.state);
   }
 
   public continueEndless(): boolean {
@@ -7108,7 +7102,7 @@ export class CoopEngine {
   }
 
   public canContinueEndlessRush(): boolean {
-    return !this.state.match && Boolean(this.state.settings.bossRush) && this.state.status === 'victory' && (this.state.rush?.stage ?? 0) >= 4;
+    return Boolean(this.state.settings.bossRush) && canPartyGoOn(this.state);
   }
 
   public continueEndlessRush(): boolean {

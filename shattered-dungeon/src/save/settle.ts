@@ -98,6 +98,10 @@ function lifetimeBadges(p: Profile): string[] {
 
 const localDay = (d: Date): string => d.toLocaleDateString('en-CA'); // the player's own day, YYYY-MM-DD
 
+/** What the leg below floor 25 pays, alone or in a party. */
+const legEmbers = (deepest: number, echoes: number): number => Math.min(200, Math.max(0, deepest - 25) * 6 + echoes * 15);
+const legMilestones = (deepest: number): string[] => [30, 40, 50].filter((d) => deepest >= d).map((d) => `trophy_abyss_${d}`);
+
 /** The ledger id of what is being settled: an Endless leg is its own, after the win it carried on from. */
 export function ledgerId(state: Pick<GameState, 'config'>): string {
   return `${state.config.runId ?? `seed:${state.config.seed}`}${state.config.endless ? '~endless' : ''}`;
@@ -177,16 +181,13 @@ export function settleRun(state: GameState, display: (i: Item) => string, announ
     if (leg) {
       const echoes = Object.values(state.floors ?? {}).filter((f) => f && f.depth > 25 && f.bossDefeated).length;
       const endlessMilestones = [
-        ...(h.deepestFloor >= 30 ? ['trophy_abyss_30'] : []),
-        ...(h.deepestFloor >= 40 ? ['trophy_abyss_40'] : []),
-        ...(h.deepestFloor >= 50 ? ['trophy_abyss_50'] : []),
+        ...legMilestones(h.deepestFloor),
         ...(cfg.bossRush && cfg.endlessRush && (state.rush?.stage ?? 0) >= 10 ? ['trophy_rush_endless'] : []),
       ];
       if (!isSideRun(cfg) && runEntryOf(cfg) !== 'seeded' && (pays || cfg.endlessRush)) {
-        const extraFloors = Math.max(0, h.deepestFloor - 25);
         const endlessEmbers = cfg.bossRush
           ? Math.min(200, Math.max(0, ((state.rush?.stage ?? 0) - 4) * 15))
-          : Math.min(200, extraFloors * 6 + echoes * 15);
+          : legEmbers(h.deepestFloor, echoes);
         out.embers = endlessEmbers;
         if (endlessEmbers > 0) recordRunEmbers(endlessEmbers);
         recordRunHonours({
@@ -243,7 +244,9 @@ export function settleCoopRun(cs: CoopGameState, playerId: string, now = new Dat
   const me = cs.heroes[playerId];
   const none: Settlement = { runId, already: false, saved: true, record: null, embers: null, badges: [], opened: [], bests: [] };
   if (!me || cs.match || cs.settings.bossRush || cs.status === 'playing') return none;
-  if (loadProfile().settled.includes(runId)) return settled(runId, runId);
+  const leg = Boolean(cs.settings.endless); // below floor 25, after the win it carried on from
+  const id = leg ? `${runId}~endless` : runId;
+  if (loadProfile().settled.includes(id)) return settled(id, runId);
   const won = cs.status === 'victory';
   const deepest = me.deepestFloor ?? cs.currentDepth;
   const felled = bossesFelledBy(deepest, cs.settings.maxDepth, won);
@@ -262,7 +265,7 @@ export function settleCoopRun(cs: CoopGameState, playerId: string, now = new Dat
   const out: Settlement = { ...none, record };
   out.saved = commit(() => {
     const p = loadProfile();
-    p.settled.push(runId);
+    p.settled.push(id);
     if (!p.flags.includes('finished')) p.flags.push('finished');
     learnFoes(p, cs.chronicle, Object.keys(runDeeds(cs)));
     if (ending) {
@@ -272,6 +275,18 @@ export function settleCoopRun(cs: CoopGameState, playerId: string, now = new Dat
     }
     saveProfile(p);
     recordExpeditionProgress(deepest, [getRegionForDepth(cs.currentDepth)]);
+    if (leg) {
+      const echoes = Object.values(cs.floors ?? {}).filter((f) => f && f.depth > 25 && f.bossDefeated).length;
+      out.embers = legEmbers(deepest, echoes);
+      if (out.embers > 0) recordRunEmbers(out.embers);
+      recordRunHonours({ bosses: [], endlessMilestones: legMilestones(deepest) });
+      saveEndlessHallOfFame({ seed: cs.settings.seed, depth: deepest, score: cs.score, heroClass: me.heroClass as HeroClass, date: localDay(now), mode: 'carried', echoesSlain: echoes });
+      // the archive keeps one record for the run: the win, and how much further the party went
+      const win = loadArchive().find((r) => r.id === runId);
+      if (win) Object.assign(record, { outcome: win.outcome, ending: win.ending, maxDepth: win.maxDepth, depth: deepest });
+      fileRun(record);
+      return;
+    }
     if (won) recordExpeditionCompletion(cs.settings.maxDepth);
     out.embers = runEmbers({ deepest, bossesFelled: felled, victory: won, omens: 0 });
     recordRunEmbers(out.embers);

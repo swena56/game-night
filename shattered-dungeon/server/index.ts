@@ -419,6 +419,7 @@ export async function createCoopServer(
           return reply({ ok: false, error: 'Invalid actionId.' });
         }
         const t0 = performance.now();
+        const was = room.phase;
         try {
           const res = manager.handleCommand(room, meta.playerId, payload.command, {
             confirm: payload.confirm === undefined ? undefined : Boolean(payload.confirm),
@@ -430,7 +431,7 @@ export async function createCoopServer(
           });
           if (res.ok && res.packet) {
             sendState(room, res.packet);
-            if (room.phase === 'over') {
+            if (room.phase === 'over' || room.phase !== was) {
               io.to(room.code).emit('lobby_update', manager.getLobbyState(room));
             }
           }

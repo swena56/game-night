@@ -373,5 +373,14 @@ describe('a party', () => {
     expect(settleCoopRun(e.state, 'a').already).toBe(true);
     expect(loadArchive()).toHaveLength(1);
     expect(loadProfile().endings.daylight?.times).toBe(1);
+    // the party goes on below: its own pay, once, and still one record for the run
+    expect(e.continueEndless()).toBe(true);
+    e.state.heroes.a.deepestFloor = 31;
+    e.state.status = 'dead';
+    const leg = settleCoopRun(e.state, 'a');
+    expect(leg).toMatchObject({ already: false, embers: 36 });
+    expect(settleCoopRun(e.state, 'a').already).toBe(true);
+    expect(loadArchive()).toHaveLength(1);
+    expect(loadArchive()[0]).toMatchObject({ outcome: 'victory', ending: 'daylight', depth: 31 });
   });
 });

@@ -84,3 +84,30 @@ describe('after a match', () => {
     expect(next.phase).toBe('playing');
   });
 });
+
+describe('after a won expedition', () => {
+  const won = (maxDepth: number) => {
+    const m = manager();
+    const room = m.createRoom('s-host', 'host', 'Hana', { maxDepth } as never);
+    m.joinRoom(room.code, 's-guest', 'guest', 'Gus', false);
+    m.setPlayerReady(room, 'guest', true);
+    m.startGame(room, 'host');
+    Object.assign(room.engine!.state.settings, { maxDepth }); // a room offers fewer lengths than an engine knows
+    room.engine!.state.status = 'victory';
+    room.phase = 'over';
+    return { m, room };
+  };
+  it('either player takes the party on below floor 25, and the room plays again', () => {
+    const { m, room } = won(25);
+    expect(m.handleCommand(room, 'guest', { type: 'wait' }).ok).toBe(false);
+    expect(m.handleCommand(room, 'guest', { type: 'continue_endless' }).ok).toBe(true);
+    expect(room.phase).toBe('playing');
+    expect(room.engine!.state.currentDepth).toBe(26);
+    expect(m.handleCommand(room, 'host', { type: 'continue_endless' }).ok).toBe(false);
+  });
+  it('a short run ends where it ends', () => {
+    const { m, room } = won(10);
+    expect(m.handleCommand(room, 'host', { type: 'continue_endless' }).ok).toBe(false);
+    expect(room.phase).toBe('over');
+  });
+});

@@ -1,3 +1,4 @@
+import { canPartyGoOn } from '../src/core/runModes';
 import fs from 'node:fs';
 import { cleanUnlockList } from '../src/core/hearth';
 import { SERVICE_META } from '../src/core/merchantServices';
@@ -987,7 +988,9 @@ export class CoopRoomManager {
     if (actionId && room.engine.tookAction(actionId)) {
       return { ok: true, duplicate: true };
     }
-    if (room.phase !== 'playing') {
+    // a party that has won may still go on below: the only thing said to a room that is over
+    const goesOn = room.phase === 'over' && command.type === 'continue_endless' && canPartyGoOn(room.engine.state);
+    if (room.phase !== 'playing' && !goesOn) {
       return { ok: false, error: 'Game is not running.' };
     }
 
@@ -1017,6 +1020,7 @@ export class CoopRoomManager {
       room.phase = 'over';
       this.persistCampaign(room);
     } else {
+      room.phase = 'playing';
       this.schedulePersist(room);
     }
 

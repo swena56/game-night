@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canPartyGoOn } from '../src/core/runModes';
 import { rollRushDraftItems, rushDepth } from '../src/core/bossRush';
 import { abyssalScaling, evaluateAbyssalContract, rollAbyssalContract } from '../src/core/bounty';
 import { createEnemyFromTemplate, createItemFromTemplate, getRegionForDepth, UNIVERSAL_TALENTS } from '../src/core/content';
@@ -270,6 +271,9 @@ describe('Endless Abyssal Descent & Extended Play', () => {
     coop.state.status = 'victory';
     coop.state.ascending = false;
     expect(coop.canContinueEndless()).toBe(true);
+    coop.state.settings.maxDepth = 10; // a short win ends there, and the summary offers no button for it
+    expect(canPartyGoOn(coop.state)).toBe(false);
+    coop.state.settings.maxDepth = 25;
     const contRes = coop.handlePlayerCommand('p1', { type: 'continue_endless' });
     expect(contRes.ok).toBe(true);
     expect(coop.state.status).toBe('playing');

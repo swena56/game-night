@@ -780,6 +780,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           party,
         };
         if (pkt.state.status === 'playing') {
+          if (reportedFinishRef.current) {
+            // somebody took the party on below: everyone's summary goes, and what follows is settled by itself
+            reportedFinishRef.current = false;
+            setSettlement(null);
+            rendererRef.current?.concludeMood(null);
+          }
           onSyncProgress?.(summary);
         } else if (!reportedFinishRef.current) {
           reportedFinishRef.current = true;
@@ -5001,7 +5007,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }}
         onCoopEndless={() => {
           void dispatchCoopOrLocal({ type: 'continue_endless' }, () => {}).then((r) => {
-            if (!r.ok) return;
+            if (!r.ok) {
+              setToastMsg({ text: r.error ?? 'The party could not go on.', tone: 'warn' });
+              return;
+            }
             reportedFinishRef.current = false;
             setShowEndModal(false);
             setSettlement(null);

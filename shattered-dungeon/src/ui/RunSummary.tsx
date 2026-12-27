@@ -9,7 +9,7 @@ import { copySeed } from './copySeed';
 import { type GameState, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
 import { type CoopGameState } from '../core/coopTypes';
-import { ONE_EMBER, practiceAfter, practiceBossName } from '../core/runModes';
+import { canPartyGoOn, ONE_EMBER, practiceAfter, practiceBossName } from '../core/runModes';
 import { canShare, setupOf, writeRunCode } from '../core/runCode';
 import { versionGap, versionNote } from '../core/versions';
 import { type UserPreferences, loadEndlessHallOfFame, loadEndlessScores, loadHearth, shouldShowConventionalDepth } from '../save/storage';
@@ -303,7 +303,7 @@ export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, 
               Continue into Endless Boss Rush
             </button>
           )}
-          {coopState && !coopState.match && coopState.status === 'victory' && !coopState.ascending && !coopState.settings.endless && onCoopEndless && (
+          {coopState && canPartyGoOn(coopState) && onCoopEndless && (
             <button
               className="spd-btn spd-btn-accent"
               title="Carry the party below Floor 25 or Stage 5 into Endless trials"
