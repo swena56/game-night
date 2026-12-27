@@ -734,15 +734,15 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 Written 27 December 2026, once the gameplay plan (section 20) was built. **Status: proposal; the owner chose to merge first, 27 December.** It replaces the advice to land 1.1.1, which is long done.
 
 **The next phase is to land it, play it and make it steady. It adds nothing.** Three rounds of rules (companies, guardians, the depths below 25) have been judged only by test players, and those
-don't get bored, confused or annoyed. Two targets were missed, and only a person can say whether they matter.
+don't get bored, confused or annoyed. Three targets were missed, and only a person can say whether they matter.
 
 | Step | What | Who | Size | Done when |
 |---|---|---|---|---|
-| **A. Close the gameplay plan** | Two measurements: stronger bolts for the Runecaster, and always against never taking a floor's question | Claude | S | Both are written into section 20 |
-| **Land it** | Merged to `main`. Still open: push, restart the local server; the public site stays the owner's | Owner's OK for each | S | The served build id is the one on `main` |
+| **A. Close the gameplay plan** | **Done, 27 December.** Two measurements: stronger bolts for the Runecaster (not taken), and always against never taking a floor's question (goal missed) | Claude | S | Both are written into section 20 |
+| **Land it** | **Done, 27 December:** merged to `main`, pushed, on the local server. The public site stays the owner's | Owner's OK for each | S | The served build id is the one on `main` |
 | **B. Play it** | The four sittings below | Owner | about 90 minutes, a guess | Each row of the table has an answer |
 | **C. Answer what was felt** | Only the change the table names, one at a time, 120 runs each | Claude | S–M | The owner plays the changed part again |
-| **E. A nightly that can be believed** (TW-002) | Three of its eight jobs were red on 26 December: floors, Firefox and WebKit (the install fails), fixed pictures | Claude | S | Seven nights without a false alarm |
+| **E. A nightly that can be believed** (TW-002) | Four of its jobs were red on 26 December, before the merge: floors, every agent, Firefox and WebKit (WebKit is not installed), fixed pictures | Claude | S | Seven nights without a false alarm |
 | **F. A steady phone** (TW-005, TW-505) | The built-in benchmark on two phones and a desktop, then an hour of play. Then fix the largest cost it shows | Owner measures, Claude fixes | M | An hour on a mid-range phone without losing the picture |
 | **G. Five people** (TW-003) | Half an hour each, with `play-session-sheet.md` | Owner finds them | S | The top three findings each have a work item |
 
@@ -771,7 +771,7 @@ that everyone plays and measures the same build.
 | Did you use a keg, a drop or a door on purpose? | No | The room's 4% of kills is real for people too: make the chance easier to see before adding more of it |
 | Could you say what each guardian wanted? | No | Clearer marks for the second attack |
 | Were the guardians too kind? | Yes | A quicker rhythm for heroes with good gear only, since harder settings shut out shop gear |
-| Did you do what the floor asked near the stairs? | Always, or never noticed | Always: it costs too little. Never: say it louder, once |
+| Did you do what the floor asked near the stairs? | Always, or never noticed | Always: it costs too little. Never: say it louder, once, and if they saw it and stayed away, make it pay more |
 | Did floor 1 to 3 feel like school? | Yes | Turn the lessons off after a first finished run |
 
 ### After it
@@ -782,7 +782,7 @@ creatures (TW-501), then guardian themes (TW-503).
 **187 of the 256 Torchworn reports are still marked open, and some are already built** (tapping the map to walk, #2773; the larger bag, #2774; foes' attack moves, #2787). Going through them once is a small job for step E's quiet hours,
 and would show what players still miss.
 
-**Not in this phase:** new foes, items, regions or modes; the large co-op rework; chasing the two missed targets with bots; moving charge at rest (dropped, decision 13).
+**Not in this phase:** new foes, items, regions or modes; the large co-op rework; chasing the missed targets with bots; moving charge at rest (dropped, decision 13).
 
 **Needed from the owner:** the time for B, a yes for the push and for the restart, two phones for F, and an answer to decision 9 (can five people be found?).
 
@@ -974,7 +974,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Solution:** each ordinary floor picks one of the things it already holds as its heart. You learn of it near the stairs, by a sound, a sign or a glow, and it costs something you have to weigh: health, light, or a fight you could walk past. The others get quieter.
 - **Approach:** choose and announce; build nothing. Never the same kind two floors running. No marker and no list of tasks.
 - **Files:** `core/dungeon.ts`, `core/hiddenSigns.ts`, `core/situations.ts`, `core/variety.ts`.
-- **Accept when:** 40–70% of testers go for it, since near 0 or 100% means it isn't a choice; test players who always take it and never take it win within 8 points of each other. **Done:** asked about a floor, people name its heart.
+- **Accept when:** 40–70% of testers go for it, since near 0 or 100% means it isn't a choice; test players who always take it and never take it win within 8 points of each other (measured 27 December: 12.5 apart, never ahead). **Done:** asked about a floor, people name its heart.
 
 #### TW-809 The first three floors ask something
 **P1 · S–M · risk: scares newcomers · needs: 802, 805; part of TW-105 · status: built**
@@ -1023,7 +1023,11 @@ The careful test player on Normal, 120 runs on seeds nothing was tuned on (`N27`
   in passing. Whether people do more is a question for hand play.
 - **Foes from floor 4 are a step tougher** (`lateFoes.ts`). The rest of the plan, with the third keystone, had made the game easier: 59% won before that step.
 - **Weapon Moments** are open in 22 to 50% of the turns an art could be used.
-- **The Runecaster wins least:** 28% of 54 runs by the capable test player, against about 40% for all heroes. Stronger bolts are being measured and are not in.
+- **The Runecaster wins least:** 28% of 54 runs by the capable test player, against about 40% for all heroes. Stronger bolts were tried and are not in:
+  Arcane Surge at +3 a rank instead of +2 won 22 of 60 on her own seeds against 18 of 60 (p = 0.50), which is no more than luck. It stays at +2.
+- **A floor's question costs the test player more than it gives.** The careful one, 120 runs each on the `N27` seeds: 37 won (31%) when it never went, 22 (18%) when it always did. That is
+  12.5 points apart (p = 0.02), and the goal was 8, so **missed**. This "always" is blunt: from 60% health it walks straight there, often before it has seen the rest of the floor. So it shows that
+  going early and every time is dear, not that a person who picks the moment pays too much. Nothing was changed for it; what people do with it (the table in section 18) decides.
 - **Heroes** fight differently: any two differ by 20 points or more in some kind of action, except the Vanguard and the Bladedancer (7).
 
 **Still owed, and only a person can do it:** play it by hand. The plan asked for three floors after every item. None of that has happened.
