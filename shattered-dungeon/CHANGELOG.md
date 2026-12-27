@@ -6,6 +6,8 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 - A lamp filled at a merchant's, or oil from a preparation on the stairs, lights the room at once. It used to wait for your next step.
 - What a campfire trader or a rescued explorer gives you is yours alone: using it no longer changed their record of it.
+- **Interface size** in Settings changes the panels, buttons and notices over the dungeon again, not only windows.
+- A kicked keg tips over and rolls to where it stops, and the blast waits until it gets there. It used to jump there at once.
 - The oil and food buttons are taller on a phone.
 - Run codes and boards from 1.5.0 are marked as from another version.
 
