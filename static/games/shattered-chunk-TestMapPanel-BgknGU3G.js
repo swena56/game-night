@@ -1,5 +1,5 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cY as G, eF as W, dQ as y, eG as B, eH as M, eI as H, e8 as L, eJ as D, eK as Y, eL as X, eM as q, eN as U, eO as K, eP as Q, eQ as V, eR as J, eS as Z, eT as I, eU as P, eV as tt, eW as et, eX as _, eY as O, eZ as st, e_ as at, ew as ot, e$ as lt, f0 as nt, f1 as it, eq as rt, f2 as dt, f3 as ct, b0 as ht, az as T, U as N, f4 as pt, bb as ut, f5 as mt } from "./shattered-chunk-gameNightEntry-zUB9wM0Y.js";
+import { cY as W, eH as B, dQ as y, eI as G, eJ as M, eK as H, e8 as L, eL as D, eM as Y, eN as X, eO as U, eP as q, eQ as K, eR as Q, eS as V, eT as J, eU as Z, eV as I, eW as P, eX as tt, eY as et, eZ as _, e_ as O, e$ as st, f0 as at, ey as ot, f1 as lt, f2 as nt, f3 as it, es as rt, f4 as dt, f5 as ct, b0 as ht, az as T, U as N, f6 as pt, bb as ut, f7 as mt } from "./shattered-chunk-gameNightEntry-BdjR7EFX.js";
 const R = {
   "#": y.Wall,
   ".": y.Floor,
@@ -11,9 +11,9 @@ const R = {
   B: y.Crate
 };
 function S(t, n, l = {}) {
-  const p = new G({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
+  const p = new W({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
   p.skipStartBoon(), p.debugLoadTestMap(l.depth ?? 1);
-  const r = p.getFloor(), c = W(r.depth, r.seed).tiles[r.width + 1];
+  const r = p.getFloor(), c = B(r.depth, r.seed).tiles[r.width + 1];
   r.torches = [], r.sconces = [], r.chests = [], r.shopItems = [], r.merchant = void 0, r.groundItems = [], r.enemies = [], r.barrels = [], r.tiles = r.tiles.map(() => ({ ...c, type: y.Wall, roomId: -1, explored: !1, visible: !1 }));
   const i = /* @__PURE__ */ new Map();
   t.forEach((g, s) => [...g].forEach((a, h) => {
@@ -28,7 +28,7 @@ function S(t, n, l = {}) {
   Object.assign(j, m("@")), j.hp = j.maxHp = 200, j.torchStance = l.torch ?? "bright";
   const u = {};
   for (const g of n) {
-    const s = m(g.mark), a = B(g.kind, `eco-${g.mark}`, s.x, s.y, "normal");
+    const s = m(g.mark), a = G(g.kind, `eco-${g.mark}`, s.x, s.y, "normal");
     a.aiState = g.state ?? "wandering", a.alerted = !1, a.targetX = null, a.targetY = null, r.enemies.push(a), u[g.mark] = a;
   }
   return p.debugResync(), { eng: p, floor: r, foes: u, at: m };
@@ -163,14 +163,14 @@ const xt = [
     /* @__PURE__ */ e.jsxs("pre", { "data-testid": "eco-readout", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: [
       `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${Y}, feuds ${i.feuds ?? 0}/${X}, bodies ${i.carrion?.length ?? 0}
 `,
-      `you are ${q(i, m) ? "given away by the light here" : "only as visible as your torch"}
+      `you are ${U(i, m) ? "given away by the light here" : "only as visible as your torch"}
 `,
       u ? `last noise (${u.x},${u.y}) carried ${u.radius}, brought ${u.heard.length}
 ` : `no noise yet
 `,
       s.map((a) => {
         const h = M(a);
-        return `${a.name} (${a.x},${a.y}) ${a.aiState === "sleeping" ? "asleep" : h} ${a.awareness ?? 0}%${a.targetX !== null ? ` -> (${a.targetX},${a.targetY})` : ""}${a.search ? ` ${a.search.left}t left` : ""} [${U(a.kind) || "plain senses"}]${yt(a)}`;
+        return `${a.name} (${a.x},${a.y}) ${a.aiState === "sleeping" ? "asleep" : h} ${a.awareness ?? 0}%${a.targetX !== null ? ` -> (${a.targetX},${a.targetY})` : ""}${a.search ? ` ${a.search.left}t left` : ""} [${q(a.kind) || "plain senses"}]${yt(a)}`;
       }).join(`
 `)
     ] }),

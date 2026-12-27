@@ -1,10 +1,10 @@
 import * as u from "./shattered-three.js";
-import { v as L, q as P, a8 as R } from "./shattered-chunk-models-CSCTjR8r.js";
-import { eb as q } from "./shattered-chunk-gameNightEntry-zUB9wM0Y.js";
-const z = 256, v = /* @__PURE__ */ new Map(), I = /* @__PURE__ */ new Map();
+import { w as L, t as P, a8 as R } from "./shattered-chunk-models-nREbvWLN.js";
+import { eb as z } from "./shattered-chunk-gameNightEntry-BdjR7EFX.js";
+const U = 256, v = /* @__PURE__ */ new Map(), I = /* @__PURE__ */ new Map();
 let l = null, M = !1;
 function D(e = 128) {
-  if (q() || M || typeof document > "u") return null;
+  if (z() || M || typeof document > "u") return null;
   if (!l)
     try {
       const t = document.createElement("canvas");
@@ -37,8 +37,8 @@ function A() {
   const o = new u.PerspectiveCamera(32, 1, 0.1, 20);
   return o.position.set(0.95, 0.92, 1.15), o.lookAt(0, 0.18, 0), { scene: e, camera: o };
 }
-function U(e, t, r) {
-  if (!e.has(t) && e.size >= z) {
+function q(e, t, r) {
+  if (!e.has(t) && e.size >= U) {
     const n = e.keys().next().value;
     n !== void 0 && e.delete(n);
   }
@@ -75,7 +75,7 @@ function F(e, t) {
     const b = 0.62 / Math.max(y.x, y.y, y.z, 0.25);
     s.scale.multiplyScalar(b), s.position.set(-w.x * b, -w.y * b + 0.18, -w.z * b), s.rotation.y = Math.PI * 0.18, i.add(s), a.setSize(128, 128, !1), a.render(i, h);
     const E = a.domElement.toDataURL("image/png");
-    return U(v, o, E), E;
+    return q(v, o, E), E;
   } catch (i) {
     return console.error("[torchworn] item thumbnail render failed", i), null;
   } finally {
