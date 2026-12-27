@@ -3,6 +3,8 @@ import React from 'react';
 import type { GameEngine } from '../../core/engine';
 import type { Item } from '../../core/types';
 import { ItemIcon } from '../ItemIcon';
+import { relativeDirection } from '../accessibility';
+import type { KickChoice } from '../targeting';
 import { UiIcon } from '../UiIcon';
 
 export type AimKind = 'throw' | 'zap' | 'duelist' | 'kick' | 'flare' | 'spirit_spark';
@@ -20,7 +22,15 @@ export function aimText(kind: AimKind, o: { item?: string; charges?: string; art
   }
 }
 
-export const AimBanner: React.FC<{ engine: GameEngine; kind: AimKind; itemId?: string; under: AimUnder | null; onCancel: () => void }> = ({ engine, kind, itemId, under, onCancel }) => {
+export const AimBanner: React.FC<{
+  engine: GameEngine;
+  kind: AimKind;
+  itemId?: string;
+  under: AimUnder | null;
+  kicks: KickChoice[];
+  onKick: (x: number, y: number) => void;
+  onCancel: () => void;
+}> = ({ engine, kind, itemId, under, kicks, onKick, onCancel }) => {
   const h = engine.state.hero;
   const item: Item | undefined = itemId ? h.inventory.find((i) => i.id === itemId) ?? (Object.values(h.equipment) as (Item | null)[]).find((i) => i?.id === itemId) ?? undefined : undefined;
   const text = aimText(kind, {
@@ -33,7 +43,17 @@ export const AimBanner: React.FC<{ engine: GameEngine; kind: AimKind; itemId?: s
       {item ? <ItemIcon item={item} displayColor={engine.getItemDisplayColor(item)} size={26} /> : <UiIcon name={kind === 'kick' ? 'kick' : kind === 'flare' ? 'torch' : 'target'} size={20} />}
       <span className="tw-aim">
         <b>{text.what}</b>
-        <small>{under ? <>On {under.title}{under.enemyHp !== undefined ? `, ${under.enemyHp}/${under.enemyMaxHp} health` : ''}</> : text.how}</small>
+        {kind === 'kick' ? (
+          <span className="tw-kick-choices">
+            {!kicks.length && <small>No foe beside you</small>}
+            {kicks.map(({ x, y, name, outcome }) => (
+              <button key={`${x},${y}`} className="spd-btn" onClick={() => onKick(x, y)}>
+                {relativeDirection(h.x, h.y, x, y)} · {name}
+                <small>{outcome.label}</small>
+              </button>
+            ))}
+          </span>
+        ) : <small>{under ? <>On {under.title}{under.enemyHp !== undefined ? `, ${under.enemyHp}/${under.enemyMaxHp} health` : ''}</> : text.how}</small>}
       </span>
       <button className="spd-btn" onClick={onCancel}>Cancel</button>
     </div>

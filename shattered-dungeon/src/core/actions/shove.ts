@@ -3,7 +3,7 @@
  * chasm, lava, a basin or a trap for what those do, off a ledge for a fall, along ice until something stops it. Bosses and
  * other heavyweights don't budge. There were two copies, and the party's had no ledges and no basins.
  */
-import { STAGGER_GUARD_TURNS, staggerSlammed } from '../combatTactics';
+import { STAGGER_GUARD_TURNS, isTooHeavy, staggerSlammed } from '../combatTactics';
 import { ICE_SLIDE } from '../elements';
 import type { EventBus } from '../events';
 import { getTile, isSolid } from '../fov';
@@ -30,9 +30,7 @@ export interface ShoveCtx {
   springTrap: (e: Enemy, x: number, y: number) => void;
 }
 
-export function isTooHeavy(e: Enemy): boolean {
-  return e.isBoss || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2;
-}
+export { isTooHeavy };
 
 export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, slid = 0): void {
   if (!dx && !dy) return;
@@ -53,20 +51,27 @@ export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, sl
     hero.shield += gain;
     log(`🛡️ The stagger braces ${by === 'Your kick' ? 'you' : by}: +${gain} shielding.`, 'positive');
   };
+  // Resolve first. Protection, lethal damage and the stagger guard can all change the result.
+  const impact = (e: Enemy, hp: number, staggered: boolean) =>
+    `${Math.max(0, hp - Math.max(0, e.hp))} damage${e.hp <= 0 ? ', defeated' : staggered ? ', staggered' : ''}`;
   const other = ctx.foeAt(tx, ty);
+  const hp = enemy.hp;
   if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || ctx.heroAt(tx, ty)) {
-    log(`${by} slams ${enemy.name} into the ${dest && dest.type === TileType.DoorClosed ? 'door' : 'wall'} for ${slam}! It reels.`, 'combat');
+    const obstacle = dest?.type === TileType.DoorClosed ? 'the door' : !dest || isSolid(dest.type) ? 'the wall' : 'a hero';
     ctx.hurt(enemy, slam, 'slam');
-    onStagger(staggerSlammed(enemy, ctx.turn, guard));
+    const staggered = staggerSlammed(enemy, ctx.turn, guard);
+    log(`${by} slams ${enemy.name} into ${obstacle} (${impact(enemy, hp, staggered)}).`, 'combat');
+    onStagger(staggered);
     return;
   }
   if (other) {
     const k = Math.max(1, slam - 1);
-    log(`${by} knocks ${enemy.name} into ${other.name}: ${k} damage each!`, 'combat');
+    const otherHp = other.hp;
     ctx.hurt(enemy, k, 'slam');
     if (other.hp > 0) ctx.hurt(other, k, 'slam');
     const a = staggerSlammed(enemy, ctx.turn, guard);
     const b = staggerSlammed(other, ctx.turn, guard);
+    log(`${by} knocks ${enemy.name} (${impact(enemy, hp, a)}) into ${other.name} (${impact(other, otherHp, b)}).`, 'combat');
     onStagger(a || b);
     return;
   }
@@ -83,7 +88,7 @@ export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, sl
   } else if (dest.type === TileType.Lava) {
     applyStatus(enemy.statuses, 'burning', 5, 2 + Math.floor(floor.depth / 4), 'lava');
     ctx.hurt(enemy, slam * 2, 'lava');
-    if (enemy.hp > 0) log(`${by} shoves ${enemy.name} into the lava!`, 'positive');
+    log(`${by} shoves ${enemy.name} into lava (${impact(enemy, hp, false)}).`, 'positive');
   } else if (dest.type === TileType.TrapHidden || dest.type === TileType.TrapRevealed) {
     log(`${by} shoves ${enemy.name} onto a trap!`, 'positive');
     ctx.springTrap(enemy, tx, ty);

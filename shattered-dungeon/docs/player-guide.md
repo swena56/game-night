@@ -47,6 +47,13 @@ The buttons at the edge do the rest.
 | `K` | Kick | `Y` | Brace |
 | `Q` `E` `C` | Turn and recentre the view | `+` `-` | Zoom |
 
+**Kick** acts immediately against a lone adjacent foe. With several nearby, tap a ringed foe or choose one from the list.
+The arrows show where each kick would send its target. On a keyboard, aim with the arrows and press Enter.
+Cancel or press Escape to back out without spending a turn.
+
+**Hit keg** throws a missile at a powder keg. Nearby kegs can explode too. In co-op, if a teammate would be caught
+in a visible blast, the first tap names them. Tap again to throw anyway.
+
 **In the bag:** Tidy up picks out the junk, ready to salvage. Hold an item down (or right-click it) to pick several at once.
 On a keyboard: arrows move, Enter uses or wears, Space picks, `T` tidies up, `X` twice salvages, Delete drops, `L` protects, `F`
 marks a favourite, `J` marks junk, `1` to `4` set the quick slot.

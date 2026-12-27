@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { computeTurnPreview } from '../src/ui/turnPreview';
+import { getKickChoices, getAimRefusal, resolveRendererTargeting } from '../src/ui/targeting';
 import { GameEngine } from '../src/core/engine';
 import { CoopEngine } from '../src/core/coopEngine';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
@@ -250,5 +252,58 @@ describe('positioning', () => {
     eng.events.subscribe((ev) => { if (ev.type === 'attack' && ev.attackerId === h.id) surprise = ev.surprise; });
     expect(eng.handlePlayerCommand('p1', { type: 'move', dx: 1, dy: 0 }, { confirm: true }).ok).toBe(true);
     expect(surprise).toBe(true);
+  });
+});
+
+describe('kick selection and landing previews', () => {
+  it('offers just visible adjacent foes, including the heavy ones, without acting', () => {
+    const { eng, floor, hero, cx, cy } = soloArena();
+    const ally = foe('ally', cx, cy - 1, hero);
+    ally.isAlly = true;
+    floor.enemies.push(foe('one', cx + 1, cy, hero), ally, foe('far', cx + 3, cy, hero),
+      foe('heavy', cx - 1, cy, hero, 'golem'), foe('hidden', cx, cy + 1, hero));
+    floor.tiles[(cy + 1) * floor.width + cx].visible = false;
+    const turn = eng.state.turn;
+    const choices = getKickChoices(eng, null);
+    expect(choices.map((c) => c.outcome.kind)).toEqual(['open', 'heavy']);
+    expect(resolveRendererTargeting({ kind: 'kick' }, eng)).toEqual({ kind: 'adjacent', kicks: choices });
+    expect(getAimRefusal(eng, { kind: 'kick' }, cx, cy + 1, null)).toBeTruthy();
+    expect(computeTurnPreview(eng.state, cx, cy + 1)?.attackTarget).toBeUndefined();
+    expect(eng.state.turn).toBe(turn);
+  });
+
+  it('follows ice up to the fog boundary without disclosing a hidden trap or foe', () => {
+    const { eng, floor, hero, cx, cy } = soloArena();
+    floor.enemies.push(foe('one', cx + 1, cy, hero));
+    const at = (dx: number) => floor.tiles[cy * floor.width + cx + dx];
+    const preview = () => getKickChoices(eng, null)[0].outcome;
+    at(2).type = TileType.Ice;
+    at(3).type = TileType.TrapHidden;
+    expect(preview()).toMatchObject({ x: cx + 3, kind: 'ice' });
+    at(3).type = TileType.TrapRevealed;
+    expect(preview().kind).toBe('trap');
+    at(3).type = TileType.Lava;
+    expect(preview().kind).toBe('lava');
+    at(3).visible = false;
+    expect(preview().kind).toBe('unknown');
+    floor.enemies.push(foe('hidden', cx + 3, cy, hero));
+    at(3).type = TileType.Chasm;
+    expect(preview().kind).toBe('unknown');
+    at(3).visible = true;
+    expect(preview().kind).toBe('foe');
+    floor.enemies.pop();
+    expect(preview().kind).toBe('chasm');
+  });
+
+  it('only reports a stagger on the first wall collision while the guard is active', () => {
+    const { eng, floor, hero, cx, cy } = soloArena();
+    floor.enemies.push(foe('one', cx + 1, cy, hero));
+    floor.tiles[cy * floor.width + cx + 2].type = TileType.Wall;
+    eng.kickAt(cx + 1, cy);
+    eng.kickAt(cx + 1, cy);
+    const collisions = eng.state.log.filter((l) => l.text.includes('slams'));
+    expect(collisions).toHaveLength(2);
+    expect(collisions[0].text).toMatch(/staggered/);
+    expect(collisions[1].text).not.toMatch(/staggered/);
   });
 });

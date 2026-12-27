@@ -1,6 +1,7 @@
 import type { GameEngine } from '../core/engine';
 import type { CoopGameState, PartyOrderKind, PingKind, PlayerCommand } from '../core/coopTypes';
-import { getTile } from '../core/fov';
+import { kickOutcome, type KickOutcome } from '../core/combatTactics';
+import { chebyshev, getTile } from '../core/fov';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { throwArea } from '../core/throwArea';
 import { pickArtTarget } from './aimPick';
@@ -16,19 +17,43 @@ export type TargetMode =
   | { kind: 'flare' }
   | { kind: 'spirit_spark' };
 
+export interface KickChoice {
+  x: number;
+  y: number;
+  name: string;
+  outcome: KickOutcome;
+}
+
+/** The action button, keyboard, banner and board all use the viewer's current targets. */
+export function getKickChoices(eng: GameEngine, cs: CoopGameState | null): KickChoice[] {
+  const hero = eng.state.hero;
+  const floor = eng.getFloor();
+  const targets = [
+    ...eng.getKickTargets().filter((e) => getTile(floor, e.x, e.y)?.visible),
+    ...visibleAimRivals(cs, hero.id).filter((r) => chebyshev(hero.x, hero.y, r.x, r.y) === 1),
+  ];
+  const heroes = cs ? Object.values(cs.heroes).filter((h) => h && !h.dead) : [hero];
+  return targets.map((target) => ({
+    x: target.x, y: target.y,
+    name: 'playerName' in target ? target.playerName : target.name,
+    outcome: kickOutcome(floor, hero.x, hero.y, target, { heroes }),
+  }));
+}
+
 export type RendererTargetingSpec =
   | null
-  | { kind: 'adjacent' }
+  | { kind: 'adjacent'; kicks: KickChoice[] }
   | { kind: 'enemy'; range: number }
-  | { kind: 'line'; aoe: number; hurtsYou?: boolean };
+  | { kind: 'line'; aoe: number; hurtsYou?: boolean; strikesKegs?: boolean };
 
 /** Compute the tactical overlay specification to push into `DungeonRenderer.setTargeting`. */
 export function resolveRendererTargeting(
   mode: TargetMode,
-  eng: GameEngine | null
+  eng: GameEngine | null,
+  cs: CoopGameState | null = null
 ): RendererTargetingSpec {
   if (!mode) return null;
-  if (mode.kind === 'kick') return { kind: 'adjacent' };
+  if (mode.kind === 'kick') return { kind: 'adjacent', kicks: eng ? getKickChoices(eng, cs) : [] };
   if (mode.kind === 'duelist') {
     return { kind: 'enemy', range: eng?.getWeaponArtInfo().range ?? 1 };
   }
@@ -40,7 +65,10 @@ export function resolveRendererTargeting(
     item && eng && (mode.kind === 'throw' || item.category === 'wand')
       ? throwArea(item, eng.isItemIdentified(item))
       : null;
-  return { kind: 'line', aoe: area?.radius ?? 0, hurtsYou: area?.hurtsYou };
+  return {
+    kind: 'line', aoe: area?.radius ?? 0, hurtsYou: area?.hurtsYou,
+    strikesKegs: mode.kind === 'zap' || item?.category === 'thrown',
+  };
 }
 
 /**
@@ -192,7 +220,7 @@ export function checkCoopFriendlyFire(
     item: aimed,
     known: aimed ? eng.isItemIdentified(aimed) : false,
   });
-  const aimKey = `${mode.kind}:${aimed?.id ?? ''}:${tx},${ty}:${caught.join()}`;
+  const aimKey = `${cs.currentDepth}:${cs.turnId}:${playerId}:${mode.kind}:${aimed?.id ?? ''}:${tx},${ty}:${caught.join()}`;
   if (caught.length && previousWarnKey !== aimKey) {
     return {
       warn: true,

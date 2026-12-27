@@ -2,8 +2,13 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## 1.5.1: small faults
+## 1.5.1: kicks you can aim, and small faults
 
+### Kicks and powder kegs
+- Pick which foe to kick in a party or a match, including visible rivals. Arrows show the landing, and the log tells you when a slam staggers a foe or breaks an attack.
+- Aiming a missile highlights powder kegs and shows the blast across visible chains. **Hit keg** warns you before a shot would catch a teammate.
+
+### Faults
 - A lamp filled at a merchant's, or oil from a preparation on the stairs, lights the room at once. It used to wait for your next step.
 - What a campfire trader or a rescued explorer gives you is yours alone: using it no longer changed their record of it.
 - **Interface size** in Settings changes the panels, buttons and notices over the dungeon again, not only windows.

@@ -122,11 +122,13 @@ export interface KickOutcome {
   /** The tile it ends on: its own when it can't be moved. */
   x: number;
   y: number;
-  kind: 'heavy' | 'wall' | 'door' | 'foe' | 'chasm' | 'lava' | 'trap' | 'basin' | 'fall' | 'ice' | 'current' | 'open';
+  kind: 'unknown' | 'blocked' | 'heavy' | 'wall' | 'door' | 'foe' | 'chasm' | 'lava' | 'trap' | 'basin' | 'fall' | 'ice' | 'current' | 'open';
   label: string;
 }
 
 const KICK_LABEL: Record<KickOutcome['kind'], string> = {
+  unknown: 'landing out of sight',
+  blocked: 'blocked, slam in place',
   heavy: "too heavy, won't move",
   wall: 'into the wall',
   door: 'into the door',
@@ -141,27 +143,44 @@ const KICK_LABEL: Record<KickOutcome['kind'], string> = {
   open: 'back one tile',
 };
 
-export function kickOutcome(floor: DungeonFloor, fromX: number, fromY: number, e: Enemy, slid = 0): KickOutcome {
+export function isTooHeavy(e: Enemy): boolean {
+  return e.isBoss || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2;
+}
+
+type Position = { x: number; y: number };
+type KickView = { heroes: readonly Position[] };
+
+/** For player previews, stop at unseen ground and account for other heroes. Rival heroes
+ * follow kickHero's one-step rules, without monster weight, sliding or drift. */
+export function kickOutcome(
+  floor: DungeonFloor, fromX: number, fromY: number, e: Enemy | Hero,
+  view?: KickView, slid = 0
+): KickOutcome {
   const at = (kind: KickOutcome['kind'], x = e.x, y = e.y): KickOutcome => ({ x, y, kind, label: KICK_LABEL[kind] });
-  if (e.isBoss || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2) return at('heavy');
+  const monster = 'isBoss' in e;
+  if (monster && isTooHeavy(e)) return at('heavy');
   const x = e.x + Math.sign(e.x - fromX);
   const y = e.y + Math.sign(e.y - fromY);
   const dest = x < 0 || y < 0 || x >= floor.width || y >= floor.height ? undefined : floor.tiles[y * floor.width + x];
+  if (view && !dest?.visible) return at('unknown');
   if (!dest || isSolid(dest.type)) return at('wall');
   if (dest.type === TileType.DoorClosed) return at('door');
+  if (view?.heroes.some((h) => h.x === x && h.y === y)) return at('blocked');
   if (dest.visible && floor.enemies.some((o) => o.hp > 0 && o.x === x && o.y === y)) return at('foe');
   if (dest.type === TileType.Chasm) return at('chasm', x, y);
   if (dest.type === TileType.Lava) return at('lava', x, y);
   if (dest.type === TileType.TrapRevealed) return at('trap', x, y); // a hidden trap stays a surprise
+  if (!monster) return at('open', x, y);
   if (dest.type === TileType.Basin) return at('basin', x, y);
   if (floor.tiles[e.y * floor.width + e.x]?.type === TileType.Ledge && dest.type !== TileType.Ledge) return at('fall', x, y);
   // ice carries it on, into whatever is at the far side
   if (dest.type === TileType.Ice && slid < ICE_SLIDE) {
-    const on = kickOutcome(floor, e.x, e.y, { ...e, x, y }, slid + 1);
+    const on = kickOutcome(floor, e.x, e.y, { ...e, x, y }, view, slid + 1);
     return on.kind === 'open' ? { ...on, kind: 'ice', label: KICK_LABEL.ice } : on;
   }
   if (currentAt(floor, x, y) && drifts(e)) {
-    const to = sweptTo(floor, [{ x: fromX, y: fromY }], x, y, SHOVE_SWEEP);
+    const to = sweptTo(floor, view?.heroes ?? [{ x: fromX, y: fromY }], x, y, SHOVE_SWEEP, !!view);
+    if (view && !floor.tiles[to.y * floor.width + to.x]?.visible) return at('unknown');
     if (to.x !== x || to.y !== y) return at('current', to.x, to.y);
   }
   return at('open', x, y);
@@ -175,7 +194,7 @@ const NASTY: ReadonlySet<KickOutcome['kind']> = new Set<KickOutcome['kind']>(['c
  * offers nothing, or nobody could stand on the far side. The kick button says what a kick does from here; this says that
  * another side is better (roadmap TW-403).
  */
-export function kickSetup(floor: DungeonFloor, hero: { x: number; y: number }, e: Enemy): { x: number; y: number; now: boolean; label: string } | null {
+export function kickSetup(floor: DungeonFloor, hero: Position, e: Enemy, view?: KickView): { x: number; y: number; now: boolean; label: string } | null {
   let best: { x: number; y: number; now: boolean; label: string; d: number } | null = null;
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
@@ -185,7 +204,7 @@ export function kickSetup(floor: DungeonFloor, hero: { x: number; y: number }, e
       const now = x === hero.x && y === hero.y;
       if (!t || x < 0 || x >= floor.width) continue;
       if (!now && (!t.visible || isSolid(t.type) || t.type === TileType.Chasm || t.type === TileType.Lava || t.type === TileType.TrapRevealed || t.fire > 0 || floor.enemies.some((o) => o.hp > 0 && o.x === x && o.y === y))) continue;
-      const out = kickOutcome(floor, x, y, e);
+      const out = kickOutcome(floor, x, y, e, view);
       if (!NASTY.has(out.kind)) continue;
       const onto = floor.tiles[out.y * floor.width + out.x];
       if (!onto?.visible) continue; // nothing the hero can't see
@@ -402,7 +421,7 @@ export function describeEnemyTrigger(enemy: Enemy): string | null {
  * into a wall, door or another foe AND would stagger (not steadied, not already pinned). Used by the bots.
  */
 export function kickPays(floor: DungeonFloor, fromX: number, fromY: number, e: Enemy, turn: number): boolean {
-  if (e.isBoss || e.isAlly || e.kind === 'golem' || e.kind === 'gaol_bulwark' || e.scale >= 1.2) return false;
+  if (e.isAlly || isTooHeavy(e)) return false;
   const dx = Math.sign(e.x - fromX);
   const dy = Math.sign(e.y - fromY);
   if (!dx && !dy) return false;

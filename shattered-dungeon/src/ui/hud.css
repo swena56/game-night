@@ -410,6 +410,14 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 
 /* ---------- aiming, and better or worse ---------- */
 .tw-aim { min-width: 0; }
+.tw-kick-choices {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;
+  max-height: min(28vh, 170px); overflow-y: auto; touch-action: pan-y;
+}
+.tw-kick-choices .spd-btn {
+  display: block; flex: 1 1 150px; min-height: 44px; padding: 4px 7px;
+  white-space: normal; overflow-wrap: anywhere; font-size: var(--spd-fs-md);
+}
 .tw-aim b, .tw-aim small { display: block; }
 .tw-aim small { font-size: var(--spd-fs-md); color: var(--bone-2); }
 .tw-tone-good { border-color: var(--venom); color: var(--venom-hi); }

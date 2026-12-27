@@ -1,5 +1,5 @@
 /** Who in the party a throw, a bolt or a kick would burn, blast or choke, so that the first tap can say so (TW-403). */
-import { kegRest } from '../core/actions/barrels';
+import { kegRest, visibleKegChain } from '../core/actions/barrels';
 import { chebyshev } from '../core/fov';
 import { throwArea } from '../core/throwArea';
 import type { DungeonFloor, Item } from '../core/types';
@@ -28,6 +28,7 @@ export function matesCaught(
   if ((aim.kind !== 'throw' && aim.kind !== 'zap') || !aim.item) return [];
   const unknown = aim.item.category === 'potion' && !aim.known;
   const burst = BURNS_MATES.has(aim.item.templateId) || unknown ? throwArea(aim.item, Boolean(aim.known)).radius : -1;
-  const r = Math.max(burst, keg ? 1 : -1);
-  return r < 0 ? [] : within(to.x, to.y, r);
+  const chain = keg ? visibleKegChain(floor, to.x, to.y) : [];
+  return mates.filter((m) => chebyshev(m.x, m.y, to.x, to.y) <= burst ||
+    chain.some((b) => chebyshev(m.x, m.y, b.x, b.y) <= 1)).map((m) => m.playerName);
 }

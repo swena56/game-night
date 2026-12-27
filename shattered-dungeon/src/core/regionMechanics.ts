@@ -114,11 +114,13 @@ function taken(floor: DungeonFloor, heroes: readonly { x: number; y: number }[],
 }
 
 /** Where a body let go at (x, y) ends up after `steps` of current. */
-export function sweptTo(floor: DungeonFloor, heroes: readonly { x: number; y: number }[], x: number, y: number, steps: number): { x: number; y: number } {
+export function sweptTo(floor: DungeonFloor, heroes: readonly { x: number; y: number }[], x: number, y: number, steps: number, preview = false): { x: number; y: number } {
   let at = { x, y };
   for (let i = 0; i < steps; i++) {
     const next = currentAt(floor, at.x, at.y);
     const c = next && getTile(floor, next.x, next.y);
+    // Report the fog boundary to the preview without testing what lies beyond it.
+    if (preview && next && !c?.visible) return next;
     if (!next || !c || !isPassable(c.type) || c.type === TileType.Ice || c.fire > 0 || taken(floor, heroes, next.x, next.y)) break;
     at = next;
   }

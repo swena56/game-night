@@ -63,7 +63,7 @@ import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
 import { kegDamage,kegShot,missileFor } from '../core/actions/barrels';
-import { findWaitAttackStep,kickOutcome,marksOnHero,pickWeaponArtMomentTarget,WEAPON_ART_MATCH_MULT } from '../core/combatTactics';
+import { findWaitAttackStep,marksOnHero,pickWeaponArtMomentTarget,WEAPON_ART_MATCH_MULT } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { weaponArtTargets } from '../core/actions/heroActions';
 import { isSideRun,runDepth } from '../core/runModes';
@@ -92,7 +92,7 @@ import { isStagedBoss,STAGE_NUMERAL,stageName,wardStatus } from '../core/bossSta
 import { CLASS_ICON,OMEN_ICON,REGION_ICON,UiIcon,type UiIconName } from './UiIcon';
 import { itemRarity,rarityRank } from '../core/itemRarity';
 import { hasBlockingModal,isGameplayKeyBlocked,resolveEscapeAction,type ActiveModal } from './blockingModal';
-import { buildCoopTargetCommand,checkCoopFriendlyFire,executeSoloTargetMode,getAimRefusal,isAnyAimModeActive,resolveQuickslotAim,resolveRendererTargeting,resolveWeaponArtActivation,type TargetMode } from './targeting';
+import { buildCoopTargetCommand,checkCoopFriendlyFire,executeSoloTargetMode,getAimRefusal,getKickChoices,isAnyAimModeActive,resolveQuickslotAim,resolveRendererTargeting,resolveWeaponArtActivation,type TargetMode } from './targeting';
 import { InspectCard } from './hud/InspectCard';
 import { Title } from './Title';
 
@@ -529,7 +529,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const abandonAskRef = useRef(abandonAsk);
   abandonAskRef.current = abandonAsk;
   const ctxTipRef = useRef(ctxTip);
-  ctxTipRef.current = ctxTip;
+  ctxTipRef.current = aiming ? null : ctxTip;
   const targetModeRef = useRef(targetMode);
   /** The shot whose warning about teammates was just shown; the same tap again goes ahead. */
   const mateWarnRef = useRef<string | null>(null);
@@ -540,11 +540,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   targetModeRef.current = targetMode;
   // Phase 3 tactical indicators: aiming shows eligible foes and, for throws and wands, where it lands and what it covers
   useEffect(() => {
-    const r = rendererRef.current;
-    if (!r) return;
     mateWarnRef.current = null; // a new aim warns afresh
-    r.setTargeting(resolveRendererTargeting(targetMode, engineRef.current));
   }, [targetMode]);
+  const kickState = targetMode?.kind === 'kick' ? coopState : null;
+  useEffect(() => {
+    rendererRef.current?.setTargeting(resolveRendererTargeting(targetMode, engineRef.current, kickState));
+  }, [targetMode, kickState]);
   // The host took the room back to the lobby after a match: everyone sees the lobby (classes, teams, Start)
   const lobbyPhase = coopLobby?.phase;
   useEffect(() => {
@@ -917,6 +918,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void): Promise<{ ok: boolean; error?: string }> => {
+      mateWarnRef.current = null;
       const currentCoop = coopStateRef.current;
       if (currentCoop && !mayControlCoop(currentCoop, coopClientRef.current?.playerId ?? '')) {
         return Promise.resolve({ ok: false, error: 'Spectators cannot perform gameplay actions.' });
@@ -1977,6 +1979,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const steppedIntoRef = useRef('');
   const exploreRef = useRef<(eng: GameEngine) => void>(() => {});
   const useHereRef = useRef<(eng: GameEngine) => boolean>(() => false);
+  const startKick = (eng: GameEngine) => {
+    stopAutoWalk();
+    const choices = getKickChoices(eng, coopStateRef.current);
+    if (!choices.length) {
+      flashToast('No foe beside you to kick.');
+      return;
+    }
+    if (choices.length > 1) {
+      setTargetMode({ kind: 'kick' });
+      return;
+    }
+    const { x, y } = choices[0];
+    setTargetMode(null);
+    void dispatchCoopOrLocal({ type: 'kick', tx: x, ty: y }, () => eng.kickAt(x, y));
+  };
+  const warnAboutMates = (eng: GameEngine, mode: NonNullable<TargetMode>, x: number, y: number) => {
+    const cs = coopStateRef.current;
+    if (!cs) return false;
+    const ff = checkCoopFriendlyFire(eng, cs, eng.state.hero.id, mode, x, y, mateWarnRef.current);
+    mateWarnRef.current = ff.nextKey;
+    if (ff.warn) flashToast(ff.message);
+    return ff.warn;
+  };
   const startWeaponArtRef = useRef<(eng: GameEngine) => void>(() => {});
   // A tap on the diagonal neighbour past a wall corner can't be one step (the corner rule refuses it, and the tap
   // used to do nothing): walk around instead. A foe there is still attacked directly, as before.
@@ -2285,12 +2310,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           return;
         }
         // fire, gas and kegs burn the party too: the first tap says whom, the second does it
-        const ff = checkCoopFriendlyFire(eng, cs, coopClientRef.current!.playerId, targetMode, tx, ty, mateWarnRef.current);
-        mateWarnRef.current = ff.nextKey;
-        if (ff.warn) {
-          flashToast(ff.message);
-          return;
-        }
+        if (warnAboutMates(eng, targetMode, tx, ty)) return;
         const cmd = buildCoopTargetCommand(targetMode, tx, ty);
         if (cmd) dispatchCoopOrLocal(cmd, () => {});
         setTargetMode(null);
@@ -2721,19 +2741,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         exploreRef.current(eng);
       } else if (action === 'kick') {
         e.preventDefault();
-        stopAutoWalk();
-        if (coopStateRef.current) {
-          const ts = eng.getKickTargets();
-          if (ts[0]) dispatchCoopOrLocal({ type: 'kick', tx: ts[0].x, ty: ts[0].y }, () => {});
-        } else {
-          const ts = eng.getKickTargets();
-          if (ts.length === 1) {
-            eng.kickAt(ts[0].x, ts[0].y);
-            syncAndSave();
-          } else if (ts.length > 1) {
-            setTargetMode({ kind: 'kick' });
-          }
-        }
+        startKick(eng);
       } else if (action === 'brace') {
         e.preventDefault();
         stopAutoWalk();
@@ -2792,7 +2800,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [prefs.contextTips]);
 
   useEffect(() => {
-    if (!ready || titleOpen || !prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
+    if (!ready || titleOpen || aiming || !prefs.contextTips || ctxTip || coopState || modal !== 'none' || tipOpenRef.current) return;
     const eng = engineRef.current;
     const st = eng?.state;
     if (!eng || !st) return;
@@ -2803,7 +2811,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       markContextTipSeen(next.id);
       setCtxTip(next);
     }
-  }, [tick, ready, prefs.contextTips, ctxTip, coopState, modal]);
+  }, [tick, ready, aiming, prefs.contextTips, ctxTip, coopState, modal]);
 
   // Danger confirms follow the setting on whichever engine is current (new runs, restores and co-op mirrors too)
   useEffect(() => {
@@ -2955,7 +2963,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const now = windowInWay(rootRef.current);
     if (now !== stateWindow) setStateWindow(now);
   });
-  const windowOpen = modal !== 'none' || !!abandonAsk || !!ctxTip || !!stateWindow;
+  const windowOpen = modal !== 'none' || !!abandonAsk || (!aiming && !!ctxTip) || !!stateWindow;
   useEffect(() => {
     if (!windowOpen) return;
     const before = document.activeElement as HTMLElement | null;
@@ -3423,6 +3431,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const eng = engineRef.current;
   const state = eng?.state;
   const hero = state?.hero;
+  const kicks = eng ? getKickChoices(eng, coopState) : [];
   const classDef = hero ? HERO_CLASS_DEFS[hero.heroClass] : HERO_CLASS_DEFS.warrior;
   const floor = eng?.getFloor();
   const inscription = floor?.inscription;
@@ -3928,7 +3937,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {(tipOpenRef.current = Boolean(ready && !titleOpen && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
+      {(tipOpenRef.current = Boolean(ready && !aiming && !titleOpen && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
         <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
@@ -3957,7 +3966,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </div>
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
-      {prefs.contextTips && ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && !menuOpen && !mapOpen && state?.status === 'playing' && (
+      {!aiming && prefs.contextTips && ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && !menuOpen && !mapOpen && state?.status === 'playing' && (
         <div className="spd-tip-card spd-ctx-tip" role="dialog" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
           <div className="spd-tip-head">
             <strong>{ctxTip.title}</strong>
@@ -4068,7 +4077,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {targetMode && eng && (
-        <AimBanner engine={eng} kind={targetMode.kind} itemId={'itemId' in targetMode ? targetMode.itemId : undefined} under={hoverInfo} onCancel={() => setTargetMode(null)} />
+        <AimBanner
+          engine={eng} kind={targetMode.kind} under={hoverInfo}
+          itemId={'itemId' in targetMode ? targetMode.itemId : undefined}
+          kicks={kicks} onKick={(x, y) => handleTileClickRef.current(x, y)}
+          onCancel={() => setTargetMode(null)}
+        />
       )}
 
       {/* TOP HUD */}
@@ -4400,25 +4414,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     onClick={() => startWeaponArtRef.current(eng)} />
                 );
               })()}
-              {eng.getKickTargets().length > 0 && (
+              {kicks.length > 0 && (
                 <button
                   className="spd-btn spd-act spd-act-art"
-                  title="Kick (K): shove an adjacent foe one tile, into walls, foes, traps, lava or chasms"
-                  onClick={() => {
-                    const ts = eng.getKickTargets();
-                    if (coopState) {
-                      // co-op kick (#2589 item 6): the server shoves the nearest foe
-                      if (ts[0]) dispatchCoopOrLocal({ type: 'kick', tx: ts[0].x, ty: ts[0].y }, () => {});
-                    } else if (ts.length === 1) {
-                      eng.kickAt(ts[0].x, ts[0].y);
-                      syncAndSave();
-                    } else {
-                      setTargetMode({ kind: 'kick' });
-                    }
-                  }}
+                  title="Kick (K): shove an adjacent foe into walls, foes, traps, lava or chasms"
+                  onClick={() => startKick(eng)}
                 >
                   <UiIcon name="kick" /> Kick
-                  {eng.getKickTargets().length === 1 && <span className="spd-act-note">{kickOutcome(eng.getFloor(), hero.x, hero.y, eng.getKickTargets()[0]).label}</span>}
+                  <span className="spd-act-note">{kicks.length === 1 ? kicks[0].outcome.label : `${kicks.length} targets`}</span>
                   <kbd className="spd-keycap">K</kbd>
                 </button>
               )}
@@ -4528,7 +4531,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <button
                     className="spd-btn spd-btn-accent spd-act spd-act-item"
                     title={`Throw ${missile.name} at the powder keg: about ${kegDamage(eng.getFloor().depth)} damage and fire to everything beside it`}
-                    onClick={() => void dispatchCoopOrLocal({ type: 'throw_item', itemId: missile.id, tx: keg.x, ty: keg.y }, () => eng.throwItem(missile.id, keg.x, keg.y))}
+                    onClick={() => {
+                      stopAutoWalk();
+                      if (warnAboutMates(eng, { kind: 'throw', itemId: missile.id }, keg.x, keg.y)) return;
+                      setTargetMode(null);
+                      void dispatchCoopOrLocal({ type: 'throw_item', itemId: missile.id, tx: keg.x, ty: keg.y }, () => eng.throwItem(missile.id, keg.x, keg.y));
+                    }}
                   >
                     <UiIcon name="target" size={16} /> Hit keg <span className="spd-act-note">{keg.foes === 1 ? '1 foe' : `${keg.foes} foes`}</span>
                   </button>

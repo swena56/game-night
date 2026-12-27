@@ -192,7 +192,7 @@ describe('targeting controller helpers (TW-107)', () => {
   it('resolves renderer targeting overlays for each mode', () => {
     const eng = makeEngine('duelist');
     expect(resolveRendererTargeting(null, eng)).toBeNull();
-    expect(resolveRendererTargeting({ kind: 'kick' }, eng)).toEqual({ kind: 'adjacent' });
+    expect(resolveRendererTargeting({ kind: 'kick' }, eng)).toEqual({ kind: 'adjacent', kicks: [] });
     expect(resolveRendererTargeting({ kind: 'flare' }, eng)).toEqual({ kind: 'line', aoe: 3 });
     expect(resolveRendererTargeting({ kind: 'duelist' }, eng)).toEqual({
       kind: 'enemy',

@@ -140,6 +140,43 @@ async function mount(page, url, room) {
     assert.equal(after.pack, before.pack);
     assert.ok(after.gold > before.gold && !after.lies, JSON.stringify({ before, after }));
     assert.equal(await solo.locator('[data-testid="swap-modal"]').count(), 0, 'nothing is left to swap, so the window closes');
+    // Two adjacent foes. Touch and keyboard should both open the same choices without spending a turn.
+    const turn = await solo.evaluate(() => {
+      const e = window.__spdDebug.engine();
+      const f = e.getFloor(), h = e.state.hero;
+      const foe = f.enemies.find((m) => !m.isBoss && !m.isAlly && m.scale < 1.2);
+      f.enemies = [-1, 1].map((dx) => {
+        Object.assign(f.tiles[h.y * f.width + h.x + dx], { type: 2, visible: true });
+        Object.assign(f.tiles[h.y * f.width + h.x + dx * 2], { type: dx < 0 ? 1 : 22, visible: true });
+        return { ...structuredClone(foe), id: 'kick' + dx, x: h.x + dx, y: h.y, hp: 99, maxHp: 99 };
+      });
+      e.events.emit({ type: 'state_updated' });
+      return e.state.turn;
+    });
+    const kick = solo.locator('button.spd-act').filter({ hasText: 'Kick' });
+    await kick.tap({ timeout: 10000 });
+    const choices = solo.locator('.tw-kick-choices button');
+    await choices.nth(1).waitFor({ timeout: 5000 });
+    assert.equal(await solo.locator('.spd-tip-card').count(), 0, 'tips stay out of the way while aiming');
+    assert.match(await choices.first().textContent(), /into the wall/);
+    assert.match(await choices.nth(1).textContent(), /into lava/);
+    assert.ok(await choices.evaluateAll((buttons) => buttons.every((b) => {
+      const rect = b.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && rect.height >= 44;
+    })));
+    await shot(solo, 'kick-phone');
+    await solo.locator('.spd-target-banner').getByText('Cancel').tap();
+    await solo.setViewportSize({ width: 1280, height: 800 });
+    await solo.keyboard.press('k');
+    await choices.nth(1).waitFor({ timeout: 5000 });
+    assert.equal(await solo.evaluate(() => window.__spdDebug.engine().state.turn), turn);
+    await shot(solo, 'kick-desktop');
+    await choices.nth(1).click();
+    await solo.waitForFunction((before) => window.__spdDebug.engine().state.turn > before, turn, { timeout: 5000 });
+    assert.equal(await solo.evaluate(() => {
+      const e = window.__spdDebug.engine();
+      return e.getFloor().enemies.find((m) => m.id === 'kick1').x - e.state.hero.x;
+    }), 2);
     await solo.context().close();
     console.log('solo: aids, paths and salvage ok');
 

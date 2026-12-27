@@ -60,10 +60,11 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
   const targetTile = getTile(floor, targetX, targetY);
   if (!targetTile || (!targetTile.visible && !targetTile.explored)) return null;
 
-  const enemyAtTarget = floor.enemies.find((e) => e.hp > 0 && e.x === targetX && e.y === targetY);
+  const visible = floor.enemies.filter((e) => e.hp > 0 && getTile(floor, e.x, e.y)?.visible);
+  const enemyAtTarget = visible.find((e) => e.x === targetX && e.y === targetY);
   const occupied = new Set<number>();
-  for (const e of floor.enemies) {
-    if (e.hp > 0 && !(e.x === targetX && e.y === targetY)) {
+  for (const e of visible) {
+    if (e !== enemyAtTarget) {
       occupied.add(e.y * floor.width + e.x);
     }
   }
@@ -72,6 +73,7 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
   const path = findPath(floor, hero.x, hero.y, targetX, targetY, {
     levitating,
     avoidHazards: true,
+    exploredOnly: true,
     allowGoalOccupied: Boolean(enemyAtTarget),
     occupied,
   });
@@ -97,8 +99,8 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
   const hazardTicks: HazardTickPreview[] = [];
   for (const step of path) {
     hazardTicks.push(...collectTileHazards(floor, step.x, step.y));
-    for (const e of floor.enemies) {
-      if (e.hp <= 0 || e.isAlly || !e.windup) continue;
+    for (const e of visible) {
+      if (e.isAlly || !e.windup) continue;
       if (e.windup.tiles.some((wt) => wt.x === step.x && wt.y === step.y)) {
         hazardTicks.push({ x: step.x, y: step.y, kind: 'windup', label: `${e.name}: ${e.windup.name}` });
       }
@@ -109,8 +111,7 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
   // but will gain LOS at the hovered destination tile.
   const nRange = noticeRange(hero, revealedByLight(floor, hero), false, floor);
   const newLosEnemies: DangerArcEnemy[] = [];
-  for (const e of floor.enemies) {
-    if (e.hp <= 0) continue;
+  for (const e of visible) {
     const distNow = chebyshev(e.x, e.y, hero.x, hero.y);
     const hadLosNow = hasLineOfSight(floor, e.x, e.y, hero.x, hero.y) && distNow <= Math.max(nRange, 8);
     const distAtTarget = chebyshev(e.x, e.y, targetX, targetY);
@@ -132,13 +133,13 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
     const wetAt = (x: number, y: number) => getTile(floor, x, y)?.type === TileType.Water;
     const lightning = [hero.equipment.weapon, ...hero.inventory].some((i) => (i?.templateId === 'wand_lightning' || i?.imbuedWand === 'wand_lightning') && (i.charges ?? 0) > 0);
     const wet = lightning && wetAt(enemyAtTarget.x, enemyAtTarget.y)
-      ? floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && wetAt(e.x, e.y) && chebyshev(e.x, e.y, enemyAtTarget.x, enemyAtTarget.y) <= 4).length
+      ? visible.filter((e) => !e.isAlly && wetAt(e.x, e.y) && chebyshev(e.x, e.y, enemyAtTarget.x, enemyAtTarget.y) <= 4).length
       : 0;
-    const kSetup = kickSetup(floor, hero, enemyAtTarget);
+    const kSetup = kickSetup(floor, hero, enemyAtTarget, { heroes: [hero] });
     if (kSetup?.now) tacticalNote = `Kick now: ${kSetup.label}`;
     else if (wet >= 2) tacticalNote = `⚡ Lightning spreads to ${wet} wet foes`;
     else if (chebyshev(hero.x, hero.y, enemyAtTarget.x, enemyAtTarget.y) <= 1) {
-      const kOut = kickOutcome(floor, hero.x, hero.y, enemyAtTarget);
+      const kOut = kickOutcome(floor, hero.x, hero.y, enemyAtTarget, { heroes: [hero] });
       if (kOut.kind === 'wall' || kOut.kind === 'door' || kOut.kind === 'foe' || kOut.kind === 'basin') tacticalNote = `Kick: ${kOut.label}`;
     }
   }

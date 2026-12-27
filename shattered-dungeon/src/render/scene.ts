@@ -35,7 +35,8 @@ import { effectiveStance, isGuttering, TORCH_DIM, torchFuel } from '../core/ligh
 import { torchFrame, type TorchFrameState } from './torchLighting';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { willSurpriseAttack } from '../core/combat';
-import { kickOutcome, weaponArtMoment } from '../core/combatTactics';
+import { canAimAtKeg, visibleKegChain } from '../core/actions/barrels';
+import { weaponArtMoment, type KickOutcome } from '../core/combatTactics';
 import { weaponFamily } from '../core/loot';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
@@ -1836,6 +1837,7 @@ export class DungeonRenderer {
   /** Enter/leave aiming (App's target mode). Presentation only; App still validates and dispatches the tap. */
   public setTargeting(t: AimSpec | null): void {
     this.targeting = t;
+    this.clearGroup(this.aimGroup);
     this.aimKey = '';
     this.refreshTargeting();
     this.showHover(this.hoverTile);
@@ -1863,7 +1865,7 @@ export class DungeonRenderer {
     const h = this.engine.state.hero;
     const seen = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible);
     if (t.kind === 'enemy') return [...weaponArtTargets(floor, h, t.range ?? 1, seen), ...this.aimRivals.filter((r) => !weaponArtBlock(floor, h, t.range ?? 1, r.x, r.y))];
-    if (t.kind === 'adjacent') return [...seen, ...this.aimRivals].filter((e) => Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) === 1);
+    if (t.kind === 'adjacent') return t.kicks ?? [...seen, ...this.aimRivals].filter((e) => Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) === 1);
     return [...seen, ...this.aimRivals];
   }
 
@@ -1885,6 +1887,15 @@ export class DungeonRenderer {
     }
     const floor = this.engine.getFloor();
     const hero = this.engine.state.hero;
+    if (this.targeting.strikesKegs) {
+      for (const b of floor.barrels ?? []) {
+        if (!b.intact || b.kind !== 'explosive' || !canAimAtKeg(floor, hero, b)) continue;
+        const ring = sigilDecal('target', 0xff9745, 0.49, 0.95);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(b.x, 0.06, b.y);
+        this.targetingGroup.add(ring);
+      }
+    }
     for (const e of this.aimTargets()) {
       const isMoment =
         !this.inMatch &&
@@ -1896,14 +1907,28 @@ export class DungeonRenderer {
       ring.position.set(e.x, 0.05, e.y);
       this.targetingGroup.add(ring);
       if (this.targeting.kind === 'line') continue;
-      if (this.targeting.kind === 'adjacent' && 'hp' in e) {
-        // #2592: where the shove would leave it, warm when that hurts
-        const out = kickOutcome(floor, hero.x, hero.y, e as Enemy);
-        if (out.kind !== 'heavy' && (out.x !== e.x || out.y !== e.y)) {
-          const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', out.kind === 'open' ? 0xf1dfb4 : 0xd08a4a, 0.9, 0.75);
-          mark.rotation.x = -Math.PI / 2;
-          mark.position.set(out.x, 0.047, out.y);
-          this.targetingGroup.add(mark);
+      const out = this.targeting.kicks?.find((k) => k.x === e.x && k.y === e.y)?.outcome;
+      if (out && out.kind !== 'unknown' && out.kind !== 'heavy') {
+        const color = out.kind === 'open' ? 0xf1dfb4 : 0xff9745;
+        const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', color, 0.9, 0.85);
+        mark.rotation.x = -Math.PI / 2;
+        mark.position.set(out.x, 0.047, out.y);
+        this.targetingGroup.add(mark);
+        const dx = out.x - e.x, dz = out.y - e.y;
+        const length = Math.hypot(dx, dz);
+        if (length > 0) {
+          // Shorten both ends so the arrow clears the model and leaves the landing mark visible.
+          const arrow = new THREE.Group();
+          arrow.position.set(e.x, 0.19, e.y);
+          arrow.rotation.y = Math.atan2(dx, dz);
+          const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+          const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, length - 0.65), mat);
+          shaft.position.z = length / 2;
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.29, 6), mat);
+          tip.rotation.x = Math.PI / 2;
+          tip.position.z = length - 0.2;
+          arrow.add(shaft, tip);
+          this.targetingGroup.add(arrow);
         }
       }
       // a second ring drawn over everything, so a foe tucked behind a wall still shows it can be hit
@@ -2035,33 +2060,41 @@ export class DungeonRenderer {
     for (let i = 1; i < line.length; i++) {
       const pt = line[i];
       const cell = floor.tiles[pt.y * floor.width + pt.x];
-      if (!cell || stopsProjectile(cell)) break; // the same test the shot itself uses
+      if (!cell?.visible) return; // no flight or blast prediction through fog
+      if (stopsProjectile(cell)) break;
       land = pt;
       if (floor.enemies.some((e) => e.x === pt.x && e.y === pt.y && e.hp > 0) || this.aimRivals.some((r) => r.x === pt.x && r.y === pt.y)) break;
     }
     const lineMat = 0xead9b0;
     for (let i = 1; i < line.length; i++) {
       const pt = line[i];
-      if (pt.x === land.x && pt.y === land.y) break;
+      if ((land.x === h.x && land.y === h.y) || (pt.x === land.x && pt.y === land.y)) break;
       const pip = tileMark('aim', lineMat, 0.42, 0.55);
       pip.rotation.x = -Math.PI / 2;
       pip.position.set(pt.x, 0.045, pt.y);
       this.aimGroup.add(pip);
     }
-    const r = t.aoe ?? 0;
+    const chain = t.strikesKegs && land.x === tile.x && land.y === tile.y
+      ? visibleKegChain(floor, land.x, land.y) : [];
+    const r = Math.max(t.aoe ?? 0, chain.length ? 1 : 0);
     const covered: { x: number; y: number }[] = [];
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        const x = land.x + dx;
-        const y = land.y + dy;
-        const cell = floor.tiles[y * floor.width + x];
-        if (!cell || isOpaque(cell.type) || x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
-        const onYou = r > 0 && t.hurtsYou && x === h.x && y === h.y; // your own fire: said in red before you let go
-        const m = tileMark(r > 0 ? 'aoe' : 'hover', onYou ? 0xef4444 : r > 0 ? 0xa9dcff : 0xf1dfb4, 0.96, r > 0 ? 0.95 : 0.8);
-        if (r > 0 && !onYou) covered.push({ x, y });
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(x, 0.046, y);
-        this.aimGroup.add(m);
+    const area = new Set<number>();
+    for (const center of chain.length ? chain : [land]) {
+      const radius = center.x === land.x && center.y === land.y ? r : 1;
+      for (let y = center.y - radius; y <= center.y + radius; y++) {
+        for (let x = center.x - radius; x <= center.x + radius; x++) {
+          if (x < 0 || y < 0 || x >= floor.width || y >= floor.height) continue;
+          const index = y * floor.width + x;
+          const cell = floor.tiles[index];
+          if (!cell?.visible || isOpaque(cell.type) || area.has(index)) continue;
+          area.add(index);
+          const onYou = r > 0 && (t.hurtsYou || chain.length > 0) && x === h.x && y === h.y;
+          const m = tileMark(r > 0 ? 'aoe' : 'hover', onYou ? 0xef4444 : r > 0 ? 0xa9dcff : 0xf1dfb4, 0.96, r > 0 ? 0.95 : 0.8);
+          if (r > 0 && !onYou) covered.push({ x, y });
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(x, 0.046, y);
+          this.aimGroup.add(m);
+        }
       }
     }
     if (covered.length) {
@@ -2080,7 +2113,7 @@ export class DungeonRenderer {
       for (const e of [...floor.enemies.filter((x) => x.hp > 0 && !x.isAlly), ...this.aimRivals]) {
         const cell = floor.tiles[e.y * floor.width + e.x];
         if (!cell?.visible || isOpaque(cell.type)) continue;
-        if (Math.max(Math.abs(e.x - land.x), Math.abs(e.y - land.y)) <= r) {
+        if (area.has(e.y * floor.width + e.x)) {
           const hitRing = sigilDecal('target', 0xef4444, 'isBoss' in e && e.isBoss ? 0.72 : 0.48, 0.92);
           hitRing.rotation.x = -Math.PI / 2;
           hitRing.position.set(e.x, 0.056, e.y);
@@ -8979,7 +9012,14 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 }
 
 /** What App is aiming: line (throw/zap, optional splash), adjacent (kick) or enemy (Weapon Art, with its reach). */
-export type AimSpec = { kind: 'line' | 'adjacent' | 'enemy'; aoe?: number; hurtsYou?: boolean; range?: number };
+export type AimSpec = {
+  kind: 'line' | 'adjacent' | 'enemy';
+  aoe?: number;
+  hurtsYou?: boolean;
+  range?: number;
+  strikesKegs?: boolean;
+  kicks?: { x: number; y: number; outcome: KickOutcome }[];
+};
 
 /** Tiles an art or kick can strike from where the hero stands (the range ring); none for line aims. */
 export function aimReachTiles(floor: DungeonFloor, hero: { x: number; y: number }, spec: AimSpec): { x: number; y: number }[] {

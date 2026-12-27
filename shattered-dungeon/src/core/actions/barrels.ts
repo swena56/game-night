@@ -1,5 +1,5 @@
 import { LOUDNESS, makeNoise } from '../noise';
-import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../fov';
+import { bresenhamLine, chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../fov';
 import { igniteArea } from '../environment';
 import { smashCoversAround } from '../cover';
 import { breachWeakWall } from '../section4Features';
@@ -32,14 +32,17 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
     for (const line of smashCoversAround(floor, barrel.x, barrel.y, 1)) ctx.log(line, 'combat');
     for (const w of floor.weakWalls ?? []) if (chebyshev(w.x, w.y, barrel.x, barrel.y) <= 1) breachWeakWall(floor, w.x, w.y, ctx.events, ctx.log);
     const dmg = kegDamage(floor.depth);
+    let kills = 0;
     for (const e of [...floor.enemies]) {
       if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
         ctx.damageEnemy(e, dmg, 'Powder Keg explosion');
+        if (e.hp <= 0 && !e.isAlly && getTile(floor, e.x, e.y)?.visible) kills++;
         applyStatus(e.statuses, 'burning', 4, 2, 'Powder Keg');
       }
     }
     for (const h of ctx.heroesNear(barrel.x, barrel.y, 1)) h.damage(Math.max(4, Math.round(dmg * 0.45)), 'Powder Keg blast');
-    ctx.log('💥 BOOM! The Powder Keg explodes in a 3×3 fireball!', 'combat');
+    const result = kills ? ` ${kills} ${kills === 1 ? 'foe falls' : 'foes fall'}.` : '';
+    ctx.log(`💥 The Powder Keg explodes in a 3×3 fireball!${result}`, 'combat');
   } else {
     let hasFireNearby = false;
     for (let dy = -1; dy <= 1; dy++) {
@@ -125,6 +128,27 @@ export function missileFor(hero: Pick<Hero, 'inventory'>): Item | undefined {
   return undefined;
 }
 
+// Only connected, visible powder kegs belong in a player's blast preview.
+export function visibleKegChain(floor: DungeonFloor, x: number, y: number): BarrelData[] {
+  if (floor.plainSenses || !floor.barrels?.length) return [];
+  const kegs = floor.barrels.filter((b) => b.intact && b.kind === 'explosive' && getTile(floor, b.x, b.y)?.visible);
+  const first = kegs.find((b) => b.x === x && b.y === y);
+  if (!first) return [];
+  const chain = new Set([first]);
+  for (const at of chain) {
+    for (const b of kegs) if (chebyshev(b.x, b.y, at.x, at.y) <= 1) chain.add(b);
+  }
+  return [...chain];
+}
+
+/** Like a thrown missile, stop at intervening creatures. Don't disclose unseen obstructions. */
+export function canAimAtKeg(floor: DungeonFloor, from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+  if (floor.plainSenses || !getTile(floor, to.x, to.y)?.visible) return false;
+  return bresenhamLine(from.x, from.y, to.x, to.y).slice(1, -1).every(({ x, y }) =>
+    getTile(floor, x, y)?.visible && !floor.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)
+  ) && shotReaches(floor, from.x, from.y, to.x, to.y);
+}
+
 /** The keg most worth hitting from where the hero stands: in sight and reach, foes beside it, the hero and friends clear of it. */
 export function kegShot(floor: DungeonFloor, hero: { x: number; y: number }, range = 7): { x: number; y: number; foes: number; harm: number } | null {
   let best: { x: number; y: number; foes: number; harm: number } | null = null;
@@ -132,8 +156,11 @@ export function kegShot(floor: DungeonFloor, hero: { x: number; y: number }, ran
   for (const b of floor.barrels ?? []) {
     if (!b.intact || b.kind !== 'explosive' || !getTile(floor, b.x, b.y)?.visible) continue;
     const d = chebyshev(b.x, b.y, hero.x, hero.y);
-    if (d < 3 || d > range || !hasLineOfSight(floor, hero.x, hero.y, b.x, b.y) || !shotReaches(floor, hero.x, hero.y, b.x, b.y)) continue;
-    const by = floor.enemies.filter((e) => e.hp > 0 && chebyshev(e.x, e.y, b.x, b.y) <= 1);
+    if (d < 3 || d > range || !hasLineOfSight(floor, hero.x, hero.y, b.x, b.y) || !canAimAtKeg(floor, hero, b)) continue;
+    const chain = visibleKegChain(floor, b.x, b.y);
+    const inBlast = (p: { x: number; y: number }) => chain.some((k) => chebyshev(k.x, k.y, p.x, p.y) <= 1);
+    if (inBlast(hero)) continue;
+    const by = floor.enemies.filter((e) => e.hp > 0 && getTile(floor, e.x, e.y)?.visible && inBlast(e));
     if (!by.length || by.some((e) => e.isAlly)) continue;
     const harm = by.reduce((n, e) => n + Math.min(e.hp, blow), 0);
     if (!best || harm > best.harm) best = { x: b.x, y: b.y, foes: by.length, harm };

@@ -375,8 +375,9 @@ function enemyTurn(
   // Paralysis skips turn (and a stagger or stun breaks any wind-up)
   if (hasStatus(enemy.statuses, 'paralysis')) {
     if (enemy.windup) {
+      const attack = enemy.windup.name ?? 'wind-up';
       enemy.windup = undefined;
-      cb.addLog(`${enemy.name}'s wind-up is broken!`, 'positive');
+      cb.addLog(`${enemy.name}'s ${attack} is interrupted!`, 'positive');
     }
     return { timeSpent: 1 };
   }
