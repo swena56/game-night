@@ -2171,6 +2171,7 @@ export class GameEngine {
       choice
     );
     if (!ok) return false;
+    this.recomputeFOV(); // oil, or a wider flame: seen by at once, though no turn passes
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
     return true;
@@ -3216,6 +3217,7 @@ export class GameEngine {
 
   private afterTrade(kind: 'buy' | 'sell' | 'service', gold: number): void {
     const hero = this.state.hero;
+    this.recomputeFOV(); // no turn passes, and a filled lamp shows more of the room at once
     this.events.emit({ type: 'transaction', kind, gold, x: hero.x, y: hero.y, actorId: hero.id });
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });

@@ -9,7 +9,7 @@
  * when one has moved without its number: raise the number, then put the new fingerprint in the test.
  */
 export const GENERATION = 5;
-export const RULESET = 5;
+export const RULESET = 6;
 
 export interface MadeWith {
   gen?: number;

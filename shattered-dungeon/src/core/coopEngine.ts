@@ -628,6 +628,7 @@ export class CoopEngine {
   }
 
   private traded(hero: CoopHero, kind: 'buy' | 'sell' | 'service', gold: number): void {
+    this.recomputeAllFOV(); // no turn passes, and a filled lamp shows more of the room at once
     this.events.emit({ type: 'transaction', kind, gold, x: hero.x, y: hero.y, actorId: hero.id });
   }
 
@@ -2364,6 +2365,7 @@ export class CoopEngine {
         cmd.choice
       );
       if (!ok) this.lastRejectReason = 'That preparation is no longer on offer.';
+      else this.recomputeAllFOV(); // oil, or a wider flame: seen by at once, though no turn passes
       return ok;
     }
     if (cmd.type === 'choose_relic') {
