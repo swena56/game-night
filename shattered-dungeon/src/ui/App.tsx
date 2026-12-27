@@ -4917,7 +4917,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }}
         />
       )}
-      {(modal !== 'none' || testPanel || sandboxOpen || replayOpen || Boolean(abandonAsk) || chasmPrompt || Boolean(lateRun) || Boolean(descent) || Boolean(arrival) || Boolean(backAfter) || showEndModal || Boolean(coopState?.match && coopState.match.winnerTeam !== null) || Boolean(state && (state.status !== 'playing' || (hero?.relicOffer?.length ?? 0) > 0 || Boolean(hero?.prepOffer) || Boolean(hero?.edgeOffer) || (hero?.abyssalCacheOffer?.length ?? 0) > 0 || (hero?.pendingLevelUpChoices?.length ?? 0) > 0 || (state.rush?.draft.length ?? 0) > 0 || (state.hasAmulet && !state.ascending))) || Boolean(coopState?.rush)) && (
+      {(modal !== 'none' || testPanel || (showCoopDiagOverlay && Boolean(coopState)) || sandboxOpen || replayOpen || Boolean(abandonAsk) || chasmPrompt || Boolean(lateRun) || Boolean(descent) || Boolean(arrival) || Boolean(backAfter) || showEndModal || Boolean(coopState?.match && coopState.match.winnerTeam !== null) || Boolean(state && (state.status !== 'playing' || (hero?.relicOffer?.length ?? 0) > 0 || Boolean(hero?.prepOffer) || Boolean(hero?.edgeOffer) || (hero?.abyssalCacheOffer?.length ?? 0) > 0 || (hero?.pendingLevelUpChoices?.length ?? 0) > 0 || (state.rush?.draft.length ?? 0) > 0 || (state.hasAmulet && !state.ascending))) || Boolean(coopState?.rush)) && (
       <React.Suspense fallback={null}>
       <LazyPromptHost
         eng={eng}
