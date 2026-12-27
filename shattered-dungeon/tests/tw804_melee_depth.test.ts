@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { CoopEngine } from '../src/core/coopEngine';
 import type { CoopRoomSettings } from '../src/core/coopTypes';
+import { useWeaponArt } from '../src/core/actions/heroActions';
 import { awardOpeningCharge, heroBracedCovers, WEAPON_ART_BASE_MULT, WEAPON_ART_MOMENT_MULT, weaponArtMoment } from '../src/core/combatTactics';
 import { GameEngine } from '../src/core/engine';
 import { resolveWindup, type MoveCtx } from '../src/core/enemyMoves';
@@ -71,6 +72,21 @@ describe('TW-804 weapon art moments across all families', () => {
     const momentDmg = 500 - m1.hp;
 
     expect(momentDmg / plainDmg).toBeGreaterThanOrEqual(WEAPON_ART_MOMENT_MULT / WEAPON_ART_BASE_MULT - 0.1);
+  });
+
+  it('in a match an art is worth the same every time: a duel hardly ever offers a Moment', () => {
+    const dealt = (pvp: boolean, alert: boolean) => {
+      const { eng, floor, hero, cx, cy } = flatSolo('rogue');
+      hero.equipment.weapon = createItemFromTemplate('dagger', 'w_dagger', { identified: true });
+      const foe = addFoe(floor, 'rat', 'a', cx + 1, cy, alert);
+      let dmg = 0;
+      const rng = (eng as unknown as { rng: SeededRNG }).rng;
+      expect(useWeaponArt({ floor, hero, rng, events: new EventBus(), log: () => {}, enemyAt: () => foe, hit: (_t, n) => { dmg = n; }, pvp }, foe.x, foe.y)).toBe(true);
+      return dmg;
+    };
+    expect(dealt(true, true)).toBe(dealt(true, false));
+    expect(dealt(false, true)).toBeLessThan(dealt(false, false));
+    expect(dealt(true, true)).toBeGreaterThan(dealt(false, true) * 1.4);
   });
 
   it('an axe wants a guard at its post: the same guard alone is no Moment', () => {

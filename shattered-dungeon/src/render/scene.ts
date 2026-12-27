@@ -1548,6 +1548,9 @@ export class DungeonRenderer {
     }
   }
 
+  /** A competitive match is on: weapon arts have no Moment there. */
+  private inMatch = false;
+
   public setCoopOverlay(
     allies: CoopHero[],
     intents: Record<string, ActionIntent>,
@@ -1556,6 +1559,7 @@ export class DungeonRenderer {
     /** Phase 6: the viewer's team in a competitive match (rivals get a red sigil and a crossed-swords plate). */
     myTeam?: number
   ): void {
+    this.inMatch = myTeam !== undefined;
     // Sync teammate 3D models
     const activeIds = new Set<string>();
     for (const ally of allies) {
@@ -1875,6 +1879,7 @@ export class DungeonRenderer {
     const hero = this.engine.state.hero;
     for (const e of this.aimTargets()) {
       const isMoment =
+        !this.inMatch &&
         this.targeting.kind === 'enemy' &&
         'hp' in e &&
         weaponArtMoment(floor, hero, e as Enemy, { surprise: willSurpriseAttack(floor, hero, e as Enemy) }).active;

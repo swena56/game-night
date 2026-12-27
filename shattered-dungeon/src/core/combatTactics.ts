@@ -2,7 +2,7 @@ import { ICE_SLIDE } from './elements';
 import { currentAt, drifts, SHOVE_SWEEP, sweptTo } from './regionMechanics';
 import { temperOf } from './foeMind';
 import { chebyshev, isSolid } from './fov';
-import { weaponFamily } from './loot';
+import { weaponFamily, type WeaponFamily } from './loot';
 import { diagonalBlocked } from './pathfinding';
 import { applyStatus, hasStatus, removeStatus } from './status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from './types';
@@ -234,6 +234,11 @@ export function spendBrace(hero: Hero, fromX: number, fromY: number, damage: num
 /** TW-804: plain Weapon Art multiplier vs situational Moment multiplier. */
 export const WEAPON_ART_BASE_MULT = 1.15;
 export const WEAPON_ART_MOMENT_MULT = 1.8;
+/**
+ * In a match an art is worth the same every time, as before Moments: a duel has no second foe, no ally to flank with and
+ * nobody asleep, so the dagger's Moment hardly ever came and the Nightblade fell from 43% to 18% of its bot duels.
+ */
+export const WEAPON_ART_MATCH_MULT: Record<WeaponFamily, number> = { sword: 1.25, spear: 1.45, axe: 1.65, dagger: 1.85, mace: 1.35 };
 
 export interface WeaponArtMomentResult {
   active: boolean;

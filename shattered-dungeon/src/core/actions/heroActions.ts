@@ -2,7 +2,7 @@ import { addFuel } from '../light';
 import { setFloorMapNote } from '../exploration';
 import { boonRing, getBoon } from '../boons';
 import { resolveHeroAttack, willSurpriseAttack } from '../combat';
-import { sweepExtras, WEAPON_ART_BASE_MULT, WEAPON_ART_MOMENT_MULT, weaponArtMoment } from '../combatTactics';
+import { sweepExtras, WEAPON_ART_BASE_MULT, WEAPON_ART_MATCH_MULT, WEAPON_ART_MOMENT_MULT, weaponArtMoment } from '../combatTactics';
 import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, ownTalent, talentRank, UNIVERSAL_TALENTS } from '../content';
 import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
@@ -87,13 +87,13 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   const blocked = weaponArtBlock(floor, hero, art.range, tx, ty);
   if (blocked) return refuse(`${art.name}: ${blocked}`);
   const dist = chebyshev(hero.x, hero.y, tx, ty);
-  const moment = weaponArtMoment(floor, hero, enemy, {
+  const moment = ctx.pvp ? { active: false } : weaponArtMoment(floor, hero, enemy, {
     surprise: willSurpriseAttack(floor, hero, enemy),
     allies: ctx.allies,
   });
   const shackleBonus = moment.active && !ctx.pvp && hasRelic(hero, 'mirror_shackle') ? 0.25 : 0;
   const infusionMoment = (hero.talents['infuse_moment'] ?? 0) * 0.1;
-  const primaryMult = (moment.active ? WEAPON_ART_MOMENT_MULT : WEAPON_ART_BASE_MULT) + shackleBonus + (moment.active ? infusionMoment : 0);
+  const primaryMult = ctx.pvp ? WEAPON_ART_MATCH_MULT[art.family] : (moment.active ? WEAPON_ART_MOMENT_MULT : WEAPON_ART_BASE_MULT) + shackleBonus + (moment.active ? infusionMoment : 0);
   const momentTag = moment.active ? ' (Moment!)' : '';
   hero.weaponCharges -= 1;
   if (moment.active && !ctx.pvp && hasRelic(hero, 'mirror_shackle')) {

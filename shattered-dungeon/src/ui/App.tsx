@@ -61,7 +61,7 @@ import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
 import { kegDamage,kegShot,missileFor } from '../core/actions/barrels';
-import { findWaitAttackStep,kickOutcome,marksOnHero,pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { findWaitAttackStep,kickOutcome,marksOnHero,pickWeaponArtMomentTarget,WEAPON_ART_MATCH_MULT } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { weaponArtTargets } from '../core/actions/heroActions';
 import { isSideRun,runDepth } from '../core/runModes';
@@ -4382,7 +4382,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 const coopAllies = coopState && !coopState.match
                   ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead && h.hp > 0)
                   : undefined;
-                const momentFoe = pickWeaponArtMomentTarget(floorNow, hero, art.range, legalFoes, {
+                // a match has no Moments: there an art is worth the same every time
+                const momentFoe = coopState?.match ? null : pickWeaponArtMomentTarget(floorNow, hero, art.range, legalFoes, {
                   isSurprise: (e) => willSurpriseAttack(floorNow, hero, e),
                   allies: coopAllies,
                 });
@@ -4390,7 +4391,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                 return (
                   <ActButton kind="art" icon="sword" label={art.name}
                     note={momentReady ? '×1.8' : undefined}
-                    title={`${art.name} (G): ${art.summary}${momentFoe ? ` — Moment ready on ${momentFoe.name}!` : ''}`} keycap="G"
+                    title={`${art.name} (G): ${coopState?.match ? `in a match always ${Math.round(WEAPON_ART_MATCH_MULT[art.family] * 100)}% damage.` : art.summary}${momentFoe ? ` — Moment ready on ${momentFoe.name}!` : ''}`} keycap="G"
                     charges={{ n: hero.weaponCharges, max: hero.maxWeaponCharges }}
                     why={getActionUnavailableReason({ charges: hero.weaponCharges, maxCharges: hero.maxWeaponCharges })} onWhy={flashToast}
                     onClick={() => startWeaponArtRef.current(eng)} />
