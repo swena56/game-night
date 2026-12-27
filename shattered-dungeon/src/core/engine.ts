@@ -3079,10 +3079,11 @@ export class GameEngine {
         y: hitEnemy.y,
       });
       if (outcome.hit) {
-        this.applyDamageToEnemy(hitEnemy, measured(this.getFloor(), hitEnemy, hero, single, this.shieldBlock(hitEnemy, outcome.damage), (t, tone) => this.addLog(t, tone)), single.name, false);
+        const dealt = measured(this.getFloor(), hitEnemy, hero, single, this.shieldBlock(hitEnemy, outcome.damage), (t, tone) => this.addLog(t, tone));
+        this.applyDamageToEnemy(hitEnemy, dealt, single.name, false);
         if (!throwRider(landing, single, hitEnemy, outcome.damage)) {
           this.addLog(
-            `Your ${single.name} strikes ${hitEnemy.name} for ${outcome.damage} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
+            `Your ${single.name} strikes ${hitEnemy.name} for ${dealt} damage${outcome.surprise ? ' (surprise!)' : ''}!`,
             'combat'
           );
         }
@@ -4557,7 +4558,8 @@ export class GameEngine {
         });
         hero.damageDealt += dmg;
         const wasAlive = targetEnemy.hp > 0;
-        this.applyDamageToEnemy(targetEnemy, measured(this.getFloor(), targetEnemy, hero, item, this.shieldBlock(targetEnemy, dmg), (t, tone) => this.addLog(t, tone)), item.name, false);
+        const dealt = measured(this.getFloor(), targetEnemy, hero, item, this.shieldBlock(targetEnemy, dmg), (t, tone) => this.addLog(t, tone));
+        this.applyDamageToEnemy(targetEnemy, dealt, item.name, false);
         // Auric's Prism (legendary): a wand bolt splits once to the nearest other foe
         if (!isBow && !isTome && dmg > 1 && hasArtifact(hero, 'artifact_prism')) {
           const echo = prismSplitTarget(floor, targetEnemy);
@@ -4579,7 +4581,7 @@ export class GameEngine {
           targetEnemy.targetY = hero.y;
           targetEnemy.alerted = true;
         }
-        this.addLog(`${item.name} strikes ${targetEnemy.name} for ${dmg} damage!`, 'combat');
+        this.addLog(`${item.name} strikes ${targetEnemy.name} for ${dealt} damage!`, 'combat');
       }
     } else {
       this.addLog(`You fire ${item.name} into the dungeon.`, 'info');
@@ -5353,7 +5355,7 @@ export class GameEngine {
       this.applyDamageToEnemy(enemy, dealt, hero.equipment.weapon?.name ?? 'fists', true);
       const tags = [outcome.surprise ? 'surprise!' : '', flank ? 'flank +20%!' : '', opening ? 'opening +30%!' : '', outcome.note ?? ''].filter(Boolean).join(', ');
       this.addLog(
-        `You hit ${enemy.name} for ${outcome.damage} damage${tags ? ` (${tags})` : ''}.`,
+        `You hit ${enemy.name} for ${dealt} damage${tags ? ` (${tags})` : ''}.`,
         outcome.surprise ? 'positive' : 'combat'
       );
       if (lungeOn && enemy.hp > 0 && !enemy.isBoss && enemy.scale < 1.2) {

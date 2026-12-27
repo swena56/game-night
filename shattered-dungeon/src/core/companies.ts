@@ -41,6 +41,8 @@ export interface CompanySpawnContext {
   floorSeed: number;
   difficulty: 'normal' | 'hard';
   budget: number;
+  /** Lone foes who walk a round of the rooms (variety.ts): a wandering company takes the round over from them. */
+  patrolIds?: readonly string[];
   allocId: () => string;
   scaleRoleVariant: (e: Enemy, depth: number) => void;
   makeStrayFist: (e: Enemy) => void;
@@ -248,6 +250,20 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
     return out;
   };
 
+  const enlist = (kind: EnemyKind, pos: { x: number; y: number }, state: Enemy['aiState'], companyId?: string, mayBeElite = true): void => {
+    ctx.usedCoords.add(key(pos.x, pos.y));
+    const enemy = createEnemyFromTemplate(kind, ctx.allocId(), pos.x, pos.y, ctx.difficulty);
+    enemy.aiState = state;
+    if (companyId) enemy.companyId = companyId;
+    ctx.scaleRoleVariant(enemy, ctx.depth);
+    if (enemy.kind === 'burning_fist') ctx.makeStrayFist(enemy);
+    if (ctx.depth >= 2 && !enemy.isBoss && mayBeElite && rng.chance(0.085)) {
+      applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
+    }
+    ctx.enemies.push(enemy);
+  };
+  const placed: { id: string; room: RoomRect; anchor: { x: number; y: number }; members: EnemyKind[]; state: Enemy['aiState'] }[] = [];
+
   let remaining = ctx.budget;
   let companySeq = 0;
   // Preserve one spacious (>= 5x5) plain room uncrowded on depth >= 2 when other rooms can host companies, so sleepers/situations keep room.
@@ -281,24 +297,28 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
     if (chosen.length < 2) continue;
 
     const companyId = `co_${ctx.depth}_${companySeq++}`;
-    const state: Enemy['aiState'] = archetype === 'trap' || rng.chance(sleepChance) ? 'sleeping' : 'wandering';
+    const state: Enemy['aiState'] = archetype === 'trap' || archetype === 'mixed_blood' || rng.chance(sleepChance) ? 'sleeping' : 'wandering';
 
-    chosen.forEach((pos, idx) => {
-      const kind = members[idx];
-      ctx.usedCoords.add(key(pos.x, pos.y));
-      const enemy = createEnemyFromTemplate(kind, ctx.allocId(), pos.x, pos.y, ctx.difficulty);
-      enemy.aiState = state;
-      enemy.companyId = companyId;
-      ctx.scaleRoleVariant(enemy, ctx.depth);
-      if (enemy.kind === 'burning_fist') ctx.makeStrayFist(enemy);
-      if (ctx.depth >= 2 && !enemy.isBoss && idx === 0 && rng.chance(0.085)) {
-        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
-      }
-      ctx.enemies.push(enemy);
-    });
+    chosen.forEach((pos, idx) => enlist(members[idx], pos, state, companyId, idx === 0));
+    placed.push({ id: companyId, room: r, anchor: chosen[0], members: members.slice(0, chosen.length), state });
 
     remaining -= chosen.length;
   }
+
+  // whoever is left over joins a company that has room for one more, the smallest first, with one of its own kinds
+  const full = new Set<string>();
+  while (remaining > 0) {
+    const co = placed.filter((c) => !full.has(c.id) && c.members.length < maxCompanySize).sort((a, b) => a.members.length - b.members.length)[0];
+    if (!co) break;
+    const pos = openSpotsIn(co.room).filter((p) => chebyshev(p.x, p.y, co.anchor.x, co.anchor.y) <= 3).sort((a, b) => Math.hypot(a.x - co.anchor.x, a.y - co.anchor.y) - Math.hypot(b.x - co.anchor.x, b.y - co.anchor.y))[0];
+    if (!pos) { full.add(co.id); continue; }
+    const kind = rng.pick(co.members.filter((k) => temperOf(k) !== 'support').length ? co.members.filter((k) => temperOf(k) !== 'support') : co.members);
+    enlist(kind, pos, co.state, co.id, false);
+    co.members.push(kind);
+    remaining--;
+  }
+
+  handOverPatrols(ctx);
 
   // Place any remaining budget as lone scouts across non-quiet rooms.
   if (remaining > 0) {
@@ -315,18 +335,25 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
     for (const pos of scoutPool) {
       if (remaining <= 0) break;
       if (ctx.usedCoords.has(key(pos.x, pos.y))) continue;
-      ctx.usedCoords.add(key(pos.x, pos.y));
-      const kind = rng.weightedPick([...ctx.table]);
-      const enemy = createEnemyFromTemplate(kind, ctx.allocId(), pos.x, pos.y, ctx.difficulty);
-      enemy.aiState = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
-      ctx.scaleRoleVariant(enemy, ctx.depth);
-      if (enemy.kind === 'burning_fist') ctx.makeStrayFist(enemy);
-      if (ctx.depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
-        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
-      }
-      ctx.enemies.push(enemy);
+      enlist(rng.weightedPick([...ctx.table]), pos, rng.chance(sleepChance) ? 'sleeping' : 'wandering');
       remaining--;
     }
+  }
+}
+
+/** A round of the rooms is walked by a whole company where one is awake, the nearest to where the round begins. */
+function handOverPatrols(ctx: CompanySpawnContext): void {
+  for (const id of ctx.patrolIds ?? []) {
+    const walker = ctx.enemies.find((e) => e.id === id);
+    if (!walker?.patrol?.length) continue;
+    const from = walker.patrol[0];
+    const leads = ctx.enemies.filter((e, i, all) => e.companyId && e.aiState === 'wandering' && !all.some((o) => o.companyId === e.companyId && o.patrol) && all.findIndex((o) => o.companyId === e.companyId) === i);
+    leads.sort((a, b) => chebyshev(a.x, a.y, from.x, from.y) - chebyshev(b.x, b.y, from.x, from.y));
+    if (!leads[0]) return;
+    leads[0].patrol = walker.patrol;
+    leads[0].patrolIdx = 0;
+    delete walker.patrol;
+    delete walker.patrolIdx;
   }
 }
 

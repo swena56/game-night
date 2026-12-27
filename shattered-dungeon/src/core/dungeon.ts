@@ -1892,7 +1892,7 @@ function generateStandardFloor(
   // TW-802: cut base foe count by ~20% on standard runs and deal most of the floor as companies after populateVariety.
   // Keep scout spawning on its own stream so enemy budget tuning never shifts downstream loot, barrel or puzzle rolls.
   const targetTotalFoes = planned ? Math.max(3, Math.round(enemyCount * 0.8)) : enemyCount;
-  const scoutCount = planned ? Math.max(1, Math.min(3, Math.round(targetTotalFoes * 0.22))) : enemyCount;
+  const scoutCount = planned ? Math.max(1, Math.min(2, Math.round(targetTotalFoes * 0.15))) : enemyCount;
   const scoutRng = planned ? new SeededRNG(hashSeed(`${floorSeed}|scouts|${depth}`)) : rng;
   const pickScoutTile = () => (openTiles.length === 0 ? { x: entrance.x, y: entrance.y } : scoutRng.pick(openTiles));
 
@@ -2178,6 +2178,7 @@ function generateStandardFloor(
 
   // Optional Floor Modifier (~45% of non-boss floors, depth >= 2) (#2580)
   let modifier: FloorModifier | undefined;
+  let swarmExtra = 0;
   // a perilous descent always lands on a twisted floor (#2585 item 6). Gameplay depth phase 4: the twist is decided
   // ahead by rollFloorModifier (so the stairs above can preview it); the old draws still run to keep the stream.
   const rolledOld = perilous || (depth >= 2 && rng.chance(0.45));
@@ -2207,7 +2208,8 @@ function generateStandardFloor(
       });
     } else if (modifier === 'swarm') {
       const extra = Math.max(2, Math.round(enemyCount * 0.35));
-      for (let s = 0; s < extra; s++) {
+      if (planned) swarmExtra = extra; // they come as companies, placed with the others below
+      else for (let s = 0; s < extra; s++) {
         const sp = pickOpenTile();
         if (usedCoords.has(`${sp.x},${sp.y}`)) continue;
         if (quietRoomIds.has(tiles[sp.y * width + sp.x].roomId)) continue;
@@ -2290,7 +2292,7 @@ function generateStandardFloor(
   if (planned) {
     // TW-802: an encounter set piece counts as one company on the floor.
     const encounterCredit = variety.encounters.length > 0 ? 2 : 0;
-    const companyBudget = Math.max(0, targetTotalFoes - scoutCount - encounterCredit);
+    const companyBudget = Math.max(0, targetTotalFoes + swarmExtra - scoutCount - encounterCredit);
     placeCompanies({
       tiles,
       width,
@@ -2313,6 +2315,7 @@ function generateStandardFloor(
       floorSeed,
       difficulty,
       budget: companyBudget,
+      patrolIds: variety.patrolIds,
       allocId,
       scaleRoleVariant,
       makeStrayFist,

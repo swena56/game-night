@@ -551,6 +551,8 @@ export interface Enemy {
   encounterId?: string;
   /** Roadmap §20 (TW-802): tactical company id so squadmates wake and fight together. */
   companyId?: string;
+  /** Turns a company's leader has stood waiting for stragglers (companyWalk.ts). */
+  companyWait?: number;
   /** Round 2 set pieces: a guard steps between the hero and this foe. */
   wardId?: string;
   /** #2594: Guard adapts to repeated strikes from the same angle and breaks when flanked. */

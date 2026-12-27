@@ -19,6 +19,7 @@ import { igniteArea, releaseGas, triggerTrap, type EnvDamageCallback } from './e
 import { inSteam } from './elements';
 import { getActiveSynergiesForHero, createEnemyFromTemplate, getEnemyAIRole } from './content';
 import { areRivalFactions } from './ecology';
+import { calmMates, companyTurn, KEEP_WITHIN } from './companyWalk';
 import { LIGHT_DRAWN, LIGHT_SHY } from './variety';
 import { hollowStep, inRealLight } from './hollow';
 import { effectiveStance, noticeRange } from './light';
@@ -32,6 +33,8 @@ import { wardOf } from './encounters';
 const REPAIRER_PARTS = 5;
 /** Mends a Gilded Chaplain has in it. Two of them could keep an armoured gaoler standing for ever (REL-9). */
 const CHAPLAIN_MENDS = 5;
+/** Mends and wards an acolyte has in it. Without an end, a shield in a corridor with one behind it held for ever (seed PH-45: 2,800 turns). */
+const ACOLYTE_RITES = 5;
 /** An Ember Stinger's ordinary spine, as a share of a full blow: the heavy one is marked first. */
 const LIGHT_SPINE = 0.6;
 import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
@@ -1150,8 +1153,14 @@ function enemyTurn(
     return { timeSpent: 1 };
   }
 
+  // one of a company goes with its leader, and a leader waits for those behind (TW-802)
+  const company = living && enemy.aiState === 'wandering' ? companyTurn(enemy, floor) : null;
+  if (company === 'wait') return { timeSpent: 1 };
+  const lead = company?.lead;
+  if (lead) enemy.goingHome = undefined;
+
   // Living dungeon: a calm scavenger goes to a body; a light-drawn creature goes to look at a flame
-  if (living && enemy.aiState === 'wandering') {
+  if (living && enemy.aiState === 'wandering' && !lead) {
     const food = carrionTurn(enemy, floor);
     if (food === 'eat') return { timeSpent: 1 };
     if (food) {
@@ -1174,19 +1183,36 @@ function enemyTurn(
   if (enemy.aiState === 'wandering') {
     const home = living ? homeward(enemy) : null;
     if ((enemy.aiState as string) === 'sleeping') return { timeSpent: 1 }; // settled down to rest again
-    const goal = home ?? wanderGoal(enemy);
+    const goal = lead ? (chebyshev(enemy.x, enemy.y, lead.x, lead.y) > KEEP_WITHIN ? { x: lead.x, y: lead.y } : null) : (home ?? wanderGoal(enemy));
     if (goal) {
       const occupied = buildOccupiedSet(floor, hero, enemy.id);
       // reuse the walk planned last turn while its next tile is still open (a full search every turn was costly)
       const to = goal.y * floor.width + goal.x;
       let path = enemy.route?.to === to ? enemy.route.steps.map((i) => ({ x: i % floor.width, y: Math.floor(i / floor.width) })) : [];
       if (path.length && Math.max(Math.abs(path[0].x - enemy.x), Math.abs(path[0].y - enemy.y)) !== 1) path = [];
+      // a mate in the way is waited for or changed places with, never walked round: a corridor full of them sent the last one off across the floor
+      const mates = living ? calmMates(enemy, floor) : [];
+      const through = new Set(occupied);
+      for (const m of mates) through.delete(m.y * floor.width + m.x);
       const nextOpen = (p: { x: number; y: number }) => {
         const c = getTile(floor, p.x, p.y);
-        return Boolean(c && isPassable(c.type, false) && c.fire <= 0 && !occupied.has(p.y * floor.width + p.x));
+        return Boolean(c && isPassable(c.type, false) && c.fire <= 0 && !through.has(p.y * floor.width + p.x));
       };
-      if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied, avoidHazards: true, immune: immunities(enemy.kind) });
+      if (!path.length || !nextOpen(path[0])) path = findPath(floor, enemy.x, enemy.y, goal.x, goal.y, { occupied: through, avoidHazards: true, immune: immunities(enemy.kind), allowGoalOccupied: Boolean(lead) });
       if (path.length > 0 && nextOpen(path[0])) {
+        const mate = mates.find((m) => m.x === path[0].x && m.y === path[0].y);
+        if (mate && (lead || hasStatus(mate.statuses, 'rooted') || hasStatus(mate.statuses, 'paralysis'))) return { timeSpent: 1 };
+        if (mate) {
+          const from = { x: enemy.x, y: enemy.y };
+          const step = stepEnemy(enemy, mate.x, mate.y, floor, hero, rng, events, cb);
+          if (enemy.x === mate.x && enemy.y === mate.y && !(enemy.x === from.x && enemy.y === from.y)) {
+            events.emit({ type: 'actor_moved', actorId: mate.id, fromX: mate.x, fromY: mate.y, toX: from.x, toY: from.y });
+            mate.x = from.x;
+            mate.y = from.y;
+            mate.route = undefined;
+          }
+          return step;
+        }
         enemy.route = { to, steps: path.slice(1).map((p) => p.y * floor.width + p.x) };
         return stepEnemy(enemy, path[0].x, path[0].y, floor, hero, rng, events, cb);
       }
@@ -1215,6 +1241,7 @@ function enemyTurn(
       if (occupied.has(ny * floor.width + nx)) continue;
       // light-shy creatures keep to the dark
       if (shy?.has(ny * floor.width + nx)) continue;
+      if (lead && chebyshev(nx, ny, lead.x, lead.y) > Math.max(KEEP_WITHIN, chebyshev(enemy.x, enemy.y, lead.x, lead.y))) continue;
       // guardians never wander more than 3 tiles from their post
       if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(nx, ny, enemy.guardX, enemy.guardY) > 3) continue;
       return stepEnemy(enemy, nx, ny, floor, hero, rng, events, cb);
@@ -1645,8 +1672,13 @@ function runPositionalRole(
     }
     case 'cultist_acolyte': {
       // #22: Backline healer & ward-buffer
+      const spent = (): EnemyTurnResult => {
+        const rites = ((enemy.tally ??= {}).mends = (enemy.tally.mends ?? 0) + 1);
+        if (rites === ACOLYTE_RITES && !floor.plainSenses) cb.addLog(`${enemy.name}'s chant breaks off. It has no more rites to give.`, 'positive');
+        return { timeSpent: 1 };
+      };
       if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
-      if (enemy.oozeCooldown <= 0) {
+      if (enemy.oozeCooldown <= 0 && (floor.plainSenses || (enemy.tally?.mends ?? 0) < ACOLYTE_RITES)) {
         const allies = floor.enemies.filter(
           (e) =>
             e.id !== enemy.id &&
@@ -1663,7 +1695,7 @@ function runPositionalRole(
           events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: wounded.x, toY: wounded.y, color: '#c084fc', style: 'magic' });
           events.emit({ type: 'heal', targetId: wounded.id, amount, x: wounded.x, y: wounded.y });
           cb.addLog(`🕯️ ${enemy.name} chants and mends ${wounded.name} for ${amount} HP!`, 'danger');
-          return { timeSpent: 1 };
+          return spent();
         }
         const unshielded = allies.find((e) => (e.shield ?? 0) === 0);
         if (unshielded) {
@@ -1673,7 +1705,7 @@ function runPositionalRole(
           enemy.oozeCooldown = 3;
           events.emit({ type: 'projectile', fromX: enemy.x, fromY: enemy.y, toX: unshielded.x, toY: unshielded.y, color: '#a855f7', style: 'magic' });
           cb.addLog(`🕯️ ${enemy.name} raises a dark ward (+${ward} shield) around ${unshielded.name}!`, 'danger');
-          return { timeSpent: 1 };
+          return spent();
         }
       }
       if (canSeeHero && dist <= 2 && floor.enemies.some((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(e.x, e.y, hero.x, hero.y) <= 5)) {
