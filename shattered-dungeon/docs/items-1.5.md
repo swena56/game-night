@@ -129,3 +129,23 @@ In 120 full runs the bot never held these. None of them is out of reach of a pla
 | Relic shards, lore pages, Awakening Spark, golden key, pickaxe, Pack Strap, gold | Not kept as items: counted, used on the spot, or only found past floor 25 or in side areas |
 
 The bot takes only two or three pieces of gear a run out of chests. A player who opens them all finds more than the counts above.
+
+## How it measured
+
+Careful bot, normal difficulty, the same seeds for both versions: 120 of the economy set (`GEAR`) and 120 of the win band (`BAND`).
+
+| | 1.4.1 | 1.5.0 |
+|---|---|---|
+| Wins | 62 of 240 (26%) | 75 of 240 (31%) |
+| Gear bag full, by region | 3 / 30 / 29 / 38 / 29% of steps | 0 / 1 / 1 / 1 / 0% |
+| Gear found a run | 49.9 | 46.6 |
+| Epic or better a run | 12.4 | 12.5 |
+| Gold earned a run | 6,271 | 6,538 |
+
+- **Difficulty:** inside the agreed 15 to 35%, no class under 10% (mage 5 of 40, 6 of 40 before). It may be a little easier; the difference is
+  within what chance gives. Without the second ring the bot won 35 of 120, without helmets, gloves and boots 35, with both 40, and
+  33 on 1.4.1: they add up, and no single one is too strong.
+- **Finds missed the plan's goal** (about 35 a run, 6 to 8 Epic or better). The plan had forgotten that guardians leave about eight Epic or
+  better pieces a run. Those stay. Fewer finds than this would have to come out of quests, armories and hidden rooms.
+- **What was tried:** fewer relics, rings and wands in chests; supplies in unlit rooms; plain gear as coin; elites with a wider list; gear
+  sells for 20% of its worth instead of 30%; the new pieces a fifth weaker.
