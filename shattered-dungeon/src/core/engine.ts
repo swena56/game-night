@@ -1,5 +1,5 @@
 import { dressOldSave, putOn, takeOff, wearRings } from './actions/wear';
-import { chargeable, isTrinket, ownItem, slotsFor, workingArtifact, wornItems, wornRing, type WornSlot } from './equipment';
+import { chargeable, isSmallGear, isTrinket, ownItem, slotsFor, workingArtifact, wornItems, wornRing, type WornSlot } from './equipment';
 import { askFloor } from './floorHeart';
 import type { TieId } from './encounterTies';
 import { sigilHolds, sigilKnits } from './aegis';
@@ -747,6 +747,7 @@ export class GameEngine {
     return (
       item.category === 'weapon' ||
       item.category === 'armor' ||
+      isSmallGear(item) ||
       item.category === 'ring' ||
       item.category === 'wand' ||
       item.templateId.startsWith('artifact_') ||
@@ -4720,7 +4721,7 @@ export class GameEngine {
   public getQuickThrowOption(): { item: Item; enemy: Enemy; hitChance: number } | null {
     const floor = this.getFloor();
     const hero = this.state.hero;
-    const priority = ['caltrops', 'throwing_bola', 'chain_net', 'throwing_hatchet', 'fishing_spear', 'throwing_knife', 'throwing_stone', 'grave_salt_pouch', 'flash_powder', 'firepot', 'smoke_bomb'];
+    const priority = ['caltrops', 'throwing_bola', 'throwing_hatchet', 'fishing_spear', 'throwing_knife', 'throwing_stone', 'grave_salt_pouch', 'smoke_bomb'];
     const thrownItems = hero.inventory.filter((i) => i.category === 'thrown');
     if (thrownItems.length === 0) return null;
     thrownItems.sort((a, b) => {
@@ -4739,9 +4740,8 @@ export class GameEngine {
       .sort((a, b) => chebyshev(hero.x, hero.y, a.x, a.y) - chebyshev(hero.x, hero.y, b.x, b.y));
     if (visibleEnemies.length === 0) return null;
     const enemy = visibleEnemies[0];
-    // one tap never sets the thrower alight, and salt is kept for what it works on
-    const near = chebyshev(hero.x, hero.y, enemy.x, enemy.y) <= 1;
-    const item = thrownItems.find((i) => !(i.templateId === 'firepot' && near) && !(i.templateId === 'grave_salt_pouch' && !isUnliving(enemy) && !(enemy.shield ?? 0)));
+    // salt is kept for what it works on
+    const item = thrownItems.find((i) => !(i.templateId === 'grave_salt_pouch' && !isUnliving(enemy) && !(enemy.shield ?? 0)));
     if (!item) return null;
     const hitInfo = computeHitChance(floor, hero, enemy, item);
     return { item, enemy, hitChance: hitInfo.percent };
@@ -5227,9 +5227,9 @@ export class GameEngine {
    * Dev only: wear exactly these properties in a slot (gear is made for it if the slot is empty; other properties, the
    * tier and any curse come off). Returns the piece.
    */
-  public debugWearProperties(slot: 'weapon' | 'armor' | 'ring' | 'ring2', ids: readonly string[], templateId?: string): Item {
+  public debugWearProperties(slot: 'weapon' | 'armor' | 'ring' | 'ring2' | 'head' | 'hands' | 'feet', ids: readonly string[], templateId?: string): Item {
     const hero = this.state.hero;
-    const tpl = templateId ?? hero.equipment[slot]?.templateId ?? { weapon: 'sword', armor: 'mail_armor', ring: 'ring_accuracy', ring2: 'ring_evasion' }[slot];
+    const tpl = templateId ?? hero.equipment[slot]?.templateId ?? { weapon: 'sword', armor: 'mail_armor', ring: 'ring_accuracy', ring2: 'ring_evasion', head: 'hood_gloam', hands: 'gloves_herbalist', feet: 'sandals_pilgrim' }[slot];
     const item = createItemFromTemplate(tpl, this.allocId(), { identified: true, level: hero.equipment[slot]?.level ?? 0 });
     for (const id of ids) {
       const d = AFFIX_BY_ID.get(id);

@@ -120,7 +120,7 @@ export function whyNot(id: PlacedMeeting['id'], option: string, hero: Hero, gold
 }
 
 const SUPPLIES = ['oil_flask', 'vigil_candle', 'smoke_bomb', 'trail_jerky', 'scroll_identify', 'stone_blink'];
-const SCROLLS = ['scroll_magic_mapping', 'scroll_teleport', 'scroll_lullaby', 'scroll_rage', 'scroll_identify'];
+const SCROLLS = ['scroll_magic_mapping', 'scroll_teleport', 'scroll_lullaby', 'scroll_earth_shatter', 'scroll_identify'];
 const POTIONS = ['potion_haste', 'potion_shielding', 'potion_invisibility', 'potion_purification', 'potion_levitation'];
 const ENCHANTS = ['blazing', 'chilling', 'venomous', 'shocking', 'lucky', 'vampiric'] as const;
 const GLYPHS = ['brimstone', 'swiftness', 'thorns', 'viscosity', 'camouflage'] as const;

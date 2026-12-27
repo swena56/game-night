@@ -68,6 +68,7 @@ export const ALL_WANDS = [
   'wand_disintegration',
 ] as const;
 import { placeRegionalFinds } from './expansionLoot';
+import { placeWornFinds } from './wornLoot';
 import { hashSeed, SeededRNG } from './rng';
 import { isPassable } from './fov';
 import { crossRoomContains } from './roomShapes';
@@ -468,6 +469,7 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
   if (roads) thinChests(floor, new SeededRNG(hashSeed(`${floorSeed}|thin-chests`)));
   // Echoes of the Depths: some finds are the region's own, in place of the usual ones
   if (roads) placeRegionalFinds(floor, floorSeed);
+  if (roads) placeWornFinds(floor, floorSeed);
   // two finds on one floor are seldom the same thing twice
   const seen = new Set<string>();
   if (!roads) floor.classicGear = true;
@@ -1811,7 +1813,7 @@ function generateStandardFloor(
   groundItems.push({ x: foodPos.x, y: foodPos.y, item: createItemFromTemplate(floorLight(depth), allocId()) });
   // TODO #11: one floor in six also has a rare coloured oil beside the lamp oil (from the seed, so the layout's rng is untouched)
   if (depth > 1 && hashSeed(`${floorSeed}|coloured-oil|${depth}`) % 6 === 0) {
-    const kind = (['oil_brimstone', 'oil_frostwick', 'oil_lumen'] as const)[hashSeed(`${floorSeed}|oil-kind`) % 3];
+    const kind = (['oil_brimstone', 'oil_lumen'] as const)[hashSeed(`${floorSeed}|oil-kind`) % 2];
     const colourPos = pickGroundTile();
     groundItems.push({ x: colourPos.x, y: colourPos.y, item: createItemFromTemplate(kind, allocId()) });
   }

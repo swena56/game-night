@@ -11,7 +11,7 @@ import { bout, SETTINGS, type Bout, type Setting } from './buildLab';
 import { InvariantWatch } from './invariants';
 
 /** More on one piece than the game ever rolls: harder on the limits, and fewer builds to fight. */
-const PER_PIECE = { weapon: 5, armor: 5, ring: 1 } as const;
+const PER_PIECE = { weapon: 5, armor: 5, ring: 1, worn: 6 } as const;
 const slotOf = new Map(AFFIX_DEFS.map((d) => [d.id, d.slot === 'any' ? 'weapon' : d.slot] as const));
 const pair = (a: string, b: string) => (a < b ? `${a}+${b}` : `${b}+${a}`);
 

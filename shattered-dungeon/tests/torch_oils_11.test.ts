@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
-import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
+import { createItemFromTemplate } from '../src/core/content';
 import { pourOil } from '../src/core/actions/food';
 import { tickColouredOils, COLOURED_OIL_TURNS } from '../src/core/oils';
 import { torchViewRadius } from '../src/core/light';
-import { hasStatus } from '../src/core/status';
 import { TileType } from '../src/core/types';
 
 function fixture(seed: string) {
@@ -36,16 +35,6 @@ describe('coloured torch oils (TODO #11)', () => {
     expect(hero.oilTurns?.brimstone).toBe(2);
   });
 
-  it('Frost-Wick slows an adjacent skeleton, not a living rat beside you', () => {
-    const { hero, floor } = fixture('OIL-FROST');
-    hero.oilTurns = { frost: 3 };
-    const skel = createEnemyFromTemplate('skeleton', 'sk', hero.x + 1, hero.y);
-    const rat = createEnemyFromTemplate('rat', 'rt', hero.x, hero.y + 1);
-    floor.enemies.push(skel, rat);
-    tickColouredOils(hero, floor, () => {});
-    expect(hasStatus(skel.statuses, 'slow')).toBe(true);
-    expect(hasStatus(rat.statuses, 'slow')).toBe(false);
-  });
 
   it('Lumen oil widens the torch view by two while it lasts', () => {
     const { hero } = fixture('OIL-LUMEN');
@@ -56,8 +45,8 @@ describe('coloured torch oils (TODO #11)', () => {
     expect(torchViewRadius(hero, 7)).toBe(base);
   });
 
-  it('the three oils exist as fuel items', () => {
-    for (const id of ['oil_brimstone', 'oil_frostwick', 'oil_lumen']) {
+  it('the two oils exist as fuel items', () => {
+    for (const id of ['oil_brimstone', 'oil_lumen']) {
       expect(createItemFromTemplate(id, `x-${id}`).category).toBe('fuel');
     }
   });

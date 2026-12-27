@@ -87,29 +87,12 @@ export function tickPuddles(floor: DungeonFloor): void {
 export function drinkExotic(ctx: ConsumeCtx, item: Item): boolean {
   const { hero, floor } = ctx;
   switch (item.templateId) {
-    case 'potion_stoneblood':
-      applyStatus(hero.statuses, 'barkskin', 15, 3 + Math.floor(hero.level / 2), 'stoneblood');
-      applyStatus(hero.statuses, 'crippled', 5, 1, 'stoneblood');
-      ctx.log('🗿 Your skin sets like mortar. So do your knees, for a few steps.', 'positive');
-      return true;
-    case 'potion_lanternwine': {
-      const got = Math.round(restoreSanity(hero, 15));
-      lumen(hero, 25);
-      ctx.log(`🏮 The wine is warm all the way down${got > 0 ? ` (+${got} sanity)` : ''}, and your torch reaches farther.`, 'positive');
-      return true;
-    }
     case 'potion_undertow':
       for (const k of ['burning', 'poison', 'corrosion'] as const) removeStatus(hero.statuses, k);
       purifyArea(floor, hero.x, hero.y, 1);
       pourWater(floor, hero.x, hero.y, 1);
       ctx.log('🌊 Cold water goes through you and out over the floor.', 'positive');
       return true;
-    case 'potion_dusk': {
-      const turns = lightAt(floor, hero) === 'dark' ? 12 : 6;
-      applyStatus(hero.statuses, 'invisibility', turns, 1, 'dusk');
-      ctx.log(`🌘 You fade for ${turns} turns${turns > 6 ? ': the dark holds the door for you' : '. In real darkness it would last'}.`, 'positive');
-      return true;
-    }
   }
   return false;
 }
@@ -148,35 +131,8 @@ export function readExotic(ctx: ConsumeCtx, item: Item): boolean {
       ctx.log(what ? `🔥 Warmth runs through what you wear: ${what}.` : '🔥 Warmth runs through what you wear, and finds nothing asleep.', 'positive');
       return true;
     }
-    case 'scroll_way_back': {
-      const at = nearestFree(floor, floor.entrance.x, floor.entrance.y, (x, y) => ctx.occupied(x, y));
-      if (!at || chebyshev(hero.x, hero.y, floor.entrance.x, floor.entrance.y) <= 1) {
-        ctx.log('📜 You are already where you came in.', 'info');
-        return true;
-      }
-      const fromX = hero.x;
-      const fromY = hero.y;
-      hero.x = at.x;
-      hero.y = at.y;
-      ctx.events.emit({ type: 'actor_moved', actorId: hero.id, fromX, fromY, toX: at.x, toY: at.y });
-      ctx.log('📜 You read the way back, and you are there: the stairs you came in on.', 'positive');
-      return true;
-    }
   }
   return false;
-}
-
-function nearestFree(floor: DungeonFloor, x: number, y: number, occupied: (x: number, y: number) => boolean): { x: number; y: number } | null {
-  for (let r = 1; r <= 3; r++) {
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const c = getTile(floor, x + dx, y + dy);
-        if (c && c.type === TileType.Floor && c.fire <= 0 && !occupied(x + dx, y + dy)) return { x: x + dx, y: y + dy };
-      }
-    }
-  }
-  return null;
 }
 
 function lumen(hero: Hero, turns: number): void {
@@ -190,23 +146,6 @@ export function burstPouch(floor: DungeonFloor, item: Pick<Item, 'templateId' | 
   const near = foesWithin(floor, x, y, 1);
   const boom = (radius = 1) => events.emit({ type: 'explosion', x, y, radius, color: item.color });
   switch (item.templateId) {
-    case 'flash_powder': {
-      boom();
-      const blind = near.filter((e) => !e.isBoss);
-      for (const e of blind) {
-        applyStatus(e.statuses, 'blindness', 3, 1, 'flash powder');
-        e.targetX = null;
-        e.targetY = null;
-        if (e.aiState === 'hunting') e.aiState = 'wandering';
-      }
-      log(`✨ White light, all at once${blind.length ? `: ${count(blind.length)} blinded` : ''}.`, 'combat');
-      return near.filter((e) => e.isBoss);
-    }
-    case 'chain_net':
-      boom();
-      for (const e of near) applyStatus(e.statuses, 'crippled', 4, 1, 'chain net');
-      log(`⛓️ The net opens and drops${near.length ? `: ${count(near.length)} tangled` : ' on bare stone'}.`, 'combat');
-      return near;
     case 'grave_salt_pouch': {
       boom();
       const burn = 5 + floor.depth;
@@ -221,11 +160,6 @@ export function burstPouch(floor: DungeonFloor, item: Pick<Item, 'templateId' | 
       log(`🧂 Salt everywhere${dead.length ? `: it burns ${count(dead.length)} for ${burn}` : ''}${stripped ? `${dead.length ? ',' : ':'} ${stripped} stripped of cover` : ''}.`, 'combat');
       return near;
     }
-    case 'firepot':
-      igniteArea(floor, x, y, 1);
-      boom();
-      log('🔥 The firepot breaks and the floor goes up!', 'combat');
-      return near;
   }
   return null;
 }

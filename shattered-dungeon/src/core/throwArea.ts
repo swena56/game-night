@@ -13,7 +13,6 @@ export interface ThrowArea {
 const NONE: ThrowArea = { radius: 0, hurtsYou: false };
 const AREAS: Readonly<Record<string, ThrowArea>> = {
   stone_blast: { radius: 1, hurtsYou: false },
-  stone_aggression: { radius: 3, hurtsYou: false },
   potion_liquid_flame: { radius: 1, hurtsYou: true },
   potion_toxic_gas: { radius: 1, hurtsYou: true },
   potion_frost: { radius: 1, hurtsYou: true },
@@ -28,10 +27,7 @@ const AREAS: Readonly<Record<string, ThrowArea>> = {
   seed_swiftthistle: { radius: 1, hurtsYou: false },
   smoke_bomb: { radius: 2, hurtsYou: false },
   potion_undertow: { radius: 1, hurtsYou: false },
-  flash_powder: { radius: 1, hurtsYou: false },
-  chain_net: { radius: 1, hurtsYou: false },
   grave_salt_pouch: { radius: 1, hurtsYou: false },
-  firepot: { radius: 1, hurtsYou: true },
   seed_gritwort: { radius: 1, hurtsYou: false },
   seed_hushbell: { radius: 1, hurtsYou: false },
   wand_tides: { radius: 1, hurtsYou: false },

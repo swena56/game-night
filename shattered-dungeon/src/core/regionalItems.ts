@@ -81,12 +81,8 @@ export const FOUND_ITEMS: readonly FoundItemDef[] = [
     description: 'Works by itself, once, from your pack. When your torch goes out or your mind sinks below 20, it burns up: 150 oil for the torch, 25 sanity, and 15 turns of the dark weighing a quarter as much.',
     use: 'A wick, a hair and a knot. Every keeper carried one and none would say who for.', place: 'Archivists and arcanists', readings: {} },
   // ---- campfire recipes (#2687): one from each region's kitchen or shelter; all can be cooked at a pot -------------
-  { id: 'food_cistern_broth', name: 'Cistern Broth', category: 'food', region: 'sewers', color: '#4d7c5f', value: 30,
-    description: "Watchman Corin's recipe. Mends some health and stops poison.", use: '"Boil it until it stops moving."', place: "The watchman's pot", readings: {} },
   { id: 'food_hearth_hardtack', name: 'Hearth Hardtack', category: 'food', region: 'prison', color: '#d6b98c', value: 26,
     description: "The cellblock baker's recipe. Fills you, and sits like armor: a small shield.", use: '"Hit a guard with it if you must."', place: 'Contraband Kitchen', readings: {} },
-  { id: 'food_miners_stew', name: "Miner's Stew", category: 'food', region: 'caves', color: '#b45309', value: 45,
-    description: "Foreman Bera's recipe. Very filling, and mends you for 10 turns.", use: '"One tin, two people, no complaints."', place: 'The Last Lift', readings: {} },
   { id: 'food_conservatory_tea', name: 'Conservatory Tea', category: 'food', region: 'metropolis', color: '#a3e635', value: 45,
     description: "Gardener Lin's recipe. Clears weakness and returns a charge to every wand you carry.", use: '"For evenings, when there were evenings."', place: 'Sunless Conservatory', readings: {} },
   { id: 'food_ash_flatbread', name: 'Ash Flatbread', category: 'food', region: 'halls', color: '#9ca3af', value: 40,

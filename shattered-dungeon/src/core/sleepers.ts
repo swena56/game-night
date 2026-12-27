@@ -40,7 +40,7 @@ const DARK_ENOUGH = 0.3;
 const LORE = 'Breathing, slow and heavy, more than one of them, and something worth having in the middle. No lamp burns in there. Yours would wake them.';
 
 const SOFT: ReadonlySet<TileType> = new Set([TileType.Floor, TileType.Grass, TileType.HighGrass, TileType.Embers, TileType.Water]);
-const LOOT: ReadonlySet<ItemCategory> = new Set<ItemCategory>(['weapon', 'armor', 'ring', 'wand', 'potion', 'scroll']);
+const LOOT: ReadonlySet<ItemCategory> = new Set<ItemCategory>(['weapon', 'armor', 'head', 'hands', 'feet', 'ring', 'wand', 'potion', 'scroll']);
 
 interface Spot { x: number; y: number }
 const gap = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));

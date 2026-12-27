@@ -145,7 +145,8 @@ export interface TriggerMod {
 export interface AffixDef {
   id: string;
   name: string;
-  slot: 'weapon' | 'armor' | 'ring' | 'any';
+  /** `worn`: helmets, gloves and boots. */
+  slot: 'weapon' | 'armor' | 'ring' | 'worn' | 'any';
   tier: AffixTier;
   theme: GearTheme;
   icon: string;
@@ -375,6 +376,21 @@ export const AFFIX_DEFS: readonly AffixDef[] = [
   { id: 'penitent', name: 'Penitent', slot: 'armor', tier: 'signature', theme: 'curse', icon: '⛓️', text: 'Curses cannot hold you: cursed pieces come off freely. Take 10% less damage for each piece you wear that is cursed or carries a pact.',
     titles: ['The Willing Chain', "Confessor's Mail", 'Every Debt Paid'],
     stats: [{ stat: 'unbound', n: 1 }, { stat: 'taken', n: 0.9, when: { cursesWorn: 1 } }, { stat: 'taken', n: 0.9, when: { cursesWorn: 2 } }, { stat: 'taken', n: 0.9, when: { cursesWorn: 3 } }] },
+
+  // ---- helmets, gloves and boots: small, as three can be worn, and never more than one of each -------------------------
+  { id: 'worn_padded', name: 'Quilted', slot: 'worn', tier: 'minor', theme: 'defence', icon: '🧶', text: 'Blows hurt 3% less.', suffix: 'of Quilting', stats: [{ stat: 'taken', n: 0.97 }] },
+  { id: 'worn_sure', name: 'Sure', slot: 'worn', tier: 'minor', theme: 'precision', icon: '⚖️', text: '+4% accuracy.', suffix: 'of the Steady Hand', stats: [{ stat: 'accuracy', n: 1.04 }] },
+  { id: 'worn_light', name: 'Limber', slot: 'worn', tier: 'minor', theme: 'dark', icon: '🪶', text: '+4% evasion.', suffix: 'of Ease', stats: [{ stat: 'dodge', n: 1.04 }] },
+  { id: 'worn_thrifty', name: 'Trimmed', slot: 'worn', tier: 'minor', theme: 'resource', icon: '🪔', text: 'Your torch burns 4% less oil.', suffix: 'of the Trimmed Wick', stats: [{ stat: 'burn', n: 0.96 }] },
+  { id: 'worn_calm', name: 'Settled', slot: 'worn', tier: 'minor', theme: 'mind', icon: '🧿', text: 'The dark costs you 8% less sanity.', suffix: 'of Quiet Thoughts', stats: [{ stat: 'sanityLoss', n: 0.92 }] },
+  { id: 'worn_felted', name: 'Felted', slot: 'worn', tier: 'minor', theme: 'dark', icon: '🤫', text: 'Blows are heard 1 tile less far.', suffix: 'of Felt', stats: [{ stat: 'noise', n: -1 }] },
+  { id: 'worn_tarred', name: 'Tarred', slot: 'worn', tier: 'notable', theme: 'elemental', icon: '⚡', text: 'Fire, gas, traps and shocks hurt 15% less.', prefix: 'Tarred', stats: [{ stat: 'hazard', n: 0.85 }] },
+  { id: 'worn_singling', name: 'Singling', slot: 'worn', tier: 'notable', theme: 'precision', icon: '🎯', text: '+6% critical chance against a foe with no other foe within 2 tiles of it.', prefix: 'Singling', stats: [{ stat: 'crit', n: 0.06, when: { foeAlone: true } }] },
+  { id: 'worn_sunlit', name: 'Gilt', slot: 'worn', tier: 'notable', theme: 'light', icon: '🏮', text: 'Standing in light, blows hurt 5% less.', prefix: 'Gilt', stats: [{ stat: 'taken', n: 0.95, when: { light: 'lit' } }] },
+  { id: 'worn_sooty', name: 'Sooted', slot: 'worn', tier: 'notable', theme: 'dark', icon: '🌘', text: 'Standing in darkness, +8% evasion.', prefix: 'Sooted', stats: [{ stat: 'dodge', n: 1.08, when: { light: 'dark' } }] },
+  { id: 'worn_dogged', name: 'Dogged', slot: 'worn', tier: 'notable', theme: 'heavy', icon: '🔨', text: 'Below half health, +8% damage.', prefix: 'Dogged', stats: [{ stat: 'damage', n: 1.08, when: { hpBelow: 0.5 } }] },
+  { id: 'worn_salved', name: 'Salved', slot: 'worn', tier: 'notable', theme: 'consumable', icon: '🌿', text: 'Food, potions and gear heal you 10% more.', prefix: 'Salved', stats: [{ stat: 'mend', n: 1.1 }] },
+  { id: 'worn_braced', name: 'Braced', slot: 'worn', tier: 'notable', theme: 'defence', icon: '🛡️', text: 'While you have any shielding, what gets past it hurts 6% less.', prefix: 'Braced', stats: [{ stat: 'taken', n: 0.94, when: { shielded: true } }] },
 
   { id: 'awakening', name: 'Awakening', slot: 'any', tier: 'mythic', theme: 'heavy', icon: '🔥', text: 'Grows +1 each time you defeat a region boss while carrying it (up to +3).', classic: true },
 

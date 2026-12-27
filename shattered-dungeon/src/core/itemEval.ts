@@ -15,6 +15,7 @@
  * favourited, anything that takes part in an active build synergy. Lower base damage alone never makes junk.
  */
 import { slotFor } from './actions/wear';
+import { isSmallGear, pieceWord } from './equipment';
 import { attunedLimit } from './attunement';
 import { getActiveSynergiesForItem, getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './content';
 import { getEffectiveStrength } from './combat';
@@ -203,7 +204,7 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
   const synergy = getActiveSynergiesForItem(hero, item);
   if (synergy.length) reasons.push(`Part of your ${synergy.map((s) => s.name).join(', ')} synergy.`);
   const mates = worksWithWorn(hero, item, ctx.known);
-  if (mates.length) reasons.push(`Works with your ${mates.map((m) => m.category).join(' and ')}.`);
+  if (mates.length) reasons.push(`Works with your ${mates.map(pieceWord).join(' and ')}.`);
   const strength = getEffectiveStrength(hero);
   const valuable = rank >= 2 || hasProperties(item) || synergy.length > 0 || mates.length > 0;
 
@@ -261,6 +262,28 @@ export function evaluateItem(hero: Hero, item: Item, ctx: EvalContext): ItemEval
     const gathers = attunedLimit(hero);
     reasons.push(`Only ${gathers === 1 ? 'one wand gathers' : `${gathers} wands gather`} charge: your best, or those you attune to. The rest keep what they hold.`);
     return done('sidegrade', 0, deltas);
+  }
+
+  if (isSmallGear(item)) {
+    const worn = hero.equipment[item.category as 'head' | 'hands' | 'feet'] ?? null;
+    if (!worn) {
+      reasons.push(`You wear no ${pieceWord(item)}.`);
+      return done('upgrade');
+    }
+    const better = rank - rarityRank(itemRarity(worn));
+    const props = propertyNames(item);
+    const deltas: StatDelta[] = [{ key: 'props', label: 'Does', value: props.join(', '), vs: propertyNames(worn).join(', '), dir: Math.sign(better) }];
+    const spare = [worn, ...hero.inventory.filter((o) => o.id !== item.id)].some((o) => o.templateId === item.templateId && rarityRank(itemRarity(o)) >= rank);
+    if (worn.templateId === item.templateId && better > 0) {
+      reasons.push('The same piece as you wear, of a finer make.');
+      return done('upgrade', 0, deltas);
+    }
+    if (spare && rank <= 1 && !protectedMark) {
+      reasons.push('You have another just as good, and two of a kind count once.');
+      return done('junk', 0, deltas);
+    }
+    reasons.push(`It does something else than your ${worn.name}: not a straight swap.`);
+    return done(spare ? 'inferior' : 'sidegrade', 0, deltas);
   }
 
   // weapons and armour

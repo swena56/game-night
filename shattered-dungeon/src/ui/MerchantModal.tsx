@@ -2,6 +2,7 @@
  * The merchant's screen: wares, services, selling and buyback. Every price shown comes from the same shared rules the
  * engines charge by (core/economy.ts, merchantStock.ts, merchantServices.ts); nothing is priced here.
  */
+import { isWearable } from '../core/equipment';
 import { gathersCharge } from '../core/attunement';
 import { upgradePreview } from './upgradePreview';
 import React, { useEffect, useRef, useState } from 'react';
@@ -42,9 +43,9 @@ const SERVICE_ICON: Record<ServiceId, UiIconName> = {
 /** What a list can be narrowed to. A chip is only shown when it would show something. */
 const KINDS = {
   all: { label: 'All', has: () => true },
-  gear: { label: 'Gear', has: (i: Item) => i.category === 'weapon' || i.category === 'armor' || i.category === 'ring' },
+  gear: { label: 'Gear', has: (i: Item) => isWearable(i) },
   magic: { label: 'Magic', has: (i: Item) => i.category === 'wand' || i.category === 'scroll' || i.category === 'potion' },
-  other: { label: 'Supplies', has: (i: Item) => !['weapon', 'armor', 'ring', 'wand', 'scroll', 'potion'].includes(i.category) },
+  other: { label: 'Supplies', has: (i: Item) => !isWearable(i) && !['wand', 'scroll', 'potion'].includes(i.category) },
 } as const;
 type Kind = keyof typeof KINDS;
 

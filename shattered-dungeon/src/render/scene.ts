@@ -144,6 +144,7 @@ import {
   createGroundItemMesh,
   createHeroModel,
   deriveHeroGearFlags,
+  smallGearSig,
   createIronBarsMesh,
   createLeverMesh,
   createSluiceValveMesh,
@@ -1567,7 +1568,10 @@ export class DungeonRenderer {
       activeIds.add(ally.id);
       this.allyWeapons.set(ally.id, ally.equipment?.weapon ?? null);
       let vis = this.allyVisuals.get(ally.id);
-      if (vis && vis.kind !== ally.heroClass) {
+      // what a companion wears shows on them; a rival's kit is their own business
+      const seen = myTeam === undefined ? ally.equipment : undefined;
+      const gearSig = smallGearSig(seen);
+      if (vis && (vis.kind !== ally.heroClass || vis.gearSig !== gearSig)) {
         this.actorsGroup.remove(vis.root);
         disposeObject(vis.root);
         this.allyVisuals.delete(ally.id);
@@ -1575,8 +1579,9 @@ export class DungeonRenderer {
       }
       const rival = myTeam !== undefined && (ally.team ?? 0) !== myTeam;
       if (!vis) {
-        vis = createHeroModel(ally.heroClass);
+        vis = createHeroModel(ally.heroClass, seen && gearSig !== '::' ? { weapon: null, armor: null, ring: null, head: seen.head, hands: seen.hands, feet: seen.feet } : undefined);
         vis.kind = ally.heroClass;
+        vis.gearSig = gearSig;
         const ring = sigilDecal('ally', new THREE.Color(rival ? '#ef4444' : ally.color), rival ? 0.56 : 0.48, 0.9);
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.035;
@@ -2550,11 +2555,11 @@ export class DungeonRenderer {
             this.spawnBurst(ev.toX, 0.35, ev.toY, 0xcbd5e1, 14);
             if (this.combatFlashes) this.lightPool.spawn(ev.toX, 0.6, ev.toY, 0xe2e8f0, 1.6, 3.5, 0.28);
           });
-        } else if (ev.wandKind === 'wand_tides' || ev.wandKind === 'wand_briars' || ev.wandKind === 'wand_dawn' || ev.wandKind === 'wand_hush') {
+        } else if (ev.wandKind === 'wand_tides' || ev.wandKind === 'wand_dawn' || ev.wandKind === 'wand_hush') {
           const kind = ev.wandKind;
           this.queueImpact(arrivalDelay, undefined, () => {
             if (!visibleEffectTile(this.engine.getFloor(), ev.toX, ev.toY)) return;
-            emitEffect(this.pool, kind === 'wand_dawn' ? 'holy' : kind === 'wand_tides' ? 'frost' : kind === 'wand_briars' ? 'poison' : 'arcane', { x: ev.toX, z: ev.toY, color: colHex, intensity: kind === 'wand_hush' ? 0.7 : 1.3 });
+            emitEffect(this.pool, kind === 'wand_dawn' ? 'holy' : kind === 'wand_tides' ? 'frost' : 'arcane', { x: ev.toX, z: ev.toY, color: colHex, intensity: kind === 'wand_hush' ? 0.7 : 1.3 });
             if (kind === 'wand_tides' || kind === 'wand_dawn') this.spawnShockwaveRing(ev.toX, ev.toY, colHex, kind === 'wand_dawn' ? 1.1 : 0.7);
             if (kind === 'wand_dawn' && this.combatFlashes) this.lightPool.spawn(ev.toX, 0.8, ev.toY, colHex, 2, 4.5, 0.5);
           });
@@ -6609,7 +6614,7 @@ export class DungeonRenderer {
     const gearFlags = deriveHeroGearFlags(hero);
     if (this.heroCloak) gearFlags.hasCloak = true;
     const visEquip = hero.equipment;
-    const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}|${this.heroCloak ?? ''}`;
+    const equipSig = `${hero.heroClass}|${visEquip.weapon?.templateId ?? ''}:${hero.equipment.weapon?.level ?? 0}:${hero.equipment.weapon?.enchant ?? ''}|${visEquip.armor?.templateId ?? ''}:${hero.equipment.armor?.tier ?? 1}:${hero.equipment.armor?.level ?? 0}|${gearFlags.hasShield ? 1 : 0}:${gearFlags.hasHelm ? 1 : 0}:${gearFlags.hasCloak ? 1 : 0}:${gearFlags.hasLantern ? 1 : 0}:${gearFlags.lanternLit ? 1 : 0}|${this.heroCloak ?? ''}|${smallGearSig(visEquip)}`;
     if (equipSig !== this.heroEquipSig) {
       this.heroEquipSig = equipSig;
       const oldPos = this.heroVisual.root.position.clone();

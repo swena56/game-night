@@ -120,14 +120,14 @@ export interface BotOptions {
 
 const ATTACK_WANDS = new Set([
   'wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_disintegration', 'wand_blast_wave',
-  'wand_corruption', 'wand_regrowth', 'wand_tides', 'wand_briars', 'wand_dawn', 'wand_hush', 'mages_staff',
+  'wand_corruption', 'wand_regrowth', 'wand_tides', 'wand_dawn', 'wand_hush', 'mages_staff',
   // the Thornstalker's bow (endless arrows) and the Lampbearer's psalter bolt are their classes' ranged attacks: a
   // harness that never fires them measures those classes without their main weapon
   'spirit_bow', 'holy_tome',
 ]);
 const THROW_SEEDS = new Set(['seed_firebloom', 'seed_icecap', 'seed_sorrowmoss', 'seed_earthroot', 'seed_swiftthistle', 'seed_dreamleaf', 'seed_gritwort', 'seed_hushbell']);
 
-const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'potion_dusk', 'scroll_stillness', 'potion_stoneblood', 'scroll_way_back'];
+const ESCAPES = ['scroll_teleport', 'potion_invisibility', 'scroll_terror', 'scroll_lullaby', 'potion_shielding', 'scroll_stillness'];
 const THROW_POTIONS = new Set(['potion_liquid_flame', 'potion_frost', 'potion_toxic_gas']);
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -704,7 +704,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     }
     // light and calm when the mind frays, and a page for a wand that has run dry
     if (sanityOf(hero) < 60) {
-      const calm = hero.inventory.find((i) => i.templateId === 'potion_lanternwine' || i.templateId === 'seed_hushbell');
+      const calm = hero.inventory.find((i) => i.templateId === 'seed_hushbell');
       if (calm && use(calm)) continue;
     }
     const page = hero.inventory.find((i) => i.templateId === 'scroll_rekindling');

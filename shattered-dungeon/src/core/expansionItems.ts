@@ -1,5 +1,5 @@
 /**
- * Echoes of the Depths: 52 items on top of the first 149. Pure data (type imports only), merged into ITEM_TEMPLATES by
+ * Echoes of the Depths, and what 1.5 added to it (wornItems.ts). Pure data (type imports only), merged into ITEM_TEMPLATES by
  * content.ts. The rules that use it:
  *   - worn gear: `innate`, a property the pattern itself carries, played by the same engine as every other property
  *     (gearMods.ts, actions/gear.ts), so its limits, rests and floor allowances hold here too
@@ -15,6 +15,7 @@
 import type { AffixDef, GearTheme, StatMod, TriggerMod } from './affixData';
 import type { ItemCategory, RegionId } from './types';
 import type { MerchantKind } from './economy';
+import { WORN_ITEMS } from './wornItems';
 
 export interface ExpansionItem {
   id: string;
@@ -54,7 +55,7 @@ function used(id: string, name: string, category: ItemCategory, regions: readonl
   return { id, name, category, regions, sold, value, color, description, ...more };
 }
 
-export const EXPANSION_ITEMS: readonly ExpansionItem[] = [
+const ECHOES: readonly ExpansionItem[] = [
   // ---- weapons: axes ---------------------------------------------------------------------------------------------
   weapon('axe_sluice', 'Sluice Axe', 2, ['sewers'], [], '#5f9ea0', [2, 11], 1.25, 1, 'A gatekeeper\'s axe with a drain cut through the blade.',
     { name: 'Undertow', icon: '🌊', theme: 'elemental', text: '+30% damage while you stand in water.', stats: [{ stat: 'damage', n: 1.3, when: { heroInWater: true } }] }),
@@ -82,7 +83,8 @@ export const EXPANSION_ITEMS: readonly ExpansionItem[] = [
   weapon('dagger_gloamfang', 'Gloamfang Dagger', 5, ['metropolis'], [], '#7a6fb0', [4, 20], 1.1, 1, 'It is only ever half in the room.',
     { name: 'Swallowed Light', icon: '🌘', theme: 'dark', text: 'A kill made in darkness hides you for 3 turns. Rests 20 turns.', triggers: [{ on: 'kill', when: { light: 'dark' }, rest: 20, do: [{ kind: 'self_status', status: 'invisibility', turns: 3, power: 1 }] }] }),
   weapon('dirk_last_word', 'Last Word', 5, ['halls'], [], '#d98ca0', [4, 22], 1.1, 1, 'A dirk with one sentence worn off the blade.',
-    { name: 'Unfinished Thought', icon: '👁️', theme: 'mind', text: '+18% critical chance while your sanity is below 50.', drawback: 'The dark costs you 15% more sanity.', stats: [{ stat: 'crit', n: 0.18, when: { sanityBelow: 50 } }, { stat: 'sanityLoss', n: 1.15 }] }),
+    { name: 'Unfinished Thought', icon: '👁️', theme: 'mind', text: 'While your sanity is below 50, hits deal 15% more and a kill gives 6 sanity. Rests 3 turns.', drawback: 'The dark costs you 15% more sanity.',
+      stats: [{ stat: 'damage', n: 1.15, when: { sanityBelow: 50 } }, { stat: 'sanityLoss', n: 1.15 }], triggers: [{ on: 'kill', when: { sanityBelow: 50 }, rest: 3, do: [{ kind: 'sanity', n: 6 }] }] }),
   // ---- weapons: sold only ----------------------------------------------------------------------------------------
   weapon('mace_tollman', 'Tollman\'s Mace', 4, [], ['armorer'], '#c2a25a', [3, 18], 1.2, 1, 'You pay, or you pay.',
     { name: 'Paid in Full', icon: '🔨', theme: 'heavy', text: 'When shielding soaks a blow, your next hit within 5 turns deals +40%. Rests 5 turns.',
@@ -123,30 +125,21 @@ export const EXPANSION_ITEMS: readonly ExpansionItem[] = [
 
   // ---- wands -----------------------------------------------------------------------------------------------------
   used('wand_tides', 'Wand of Tides', 'wand', ['sewers', 'caves'], [], 95, '#3aa6c9', 'A weak bolt that leaves a pool where it lands for 20 turns, putting out fire there. Whoever stands in it is wet: lightning and frost do the rest.', { charges: 3 }),
-  used('wand_briars', 'Wand of Briars', 'wand', ['caves', 'metropolis'], [], 95, '#6b8f3a', 'Thorns hold the foe in place for 2 turns, then drag at it for 6. A foe still dragging can not be held again.', { charges: 3 }),
   used('wand_dawn', 'Wand of First Light', 'wand', ['prison', 'halls'], [], 100, '#ffe08a', 'A bolt of clean light. It leaves a glow for 10 turns, and burns the undead and the hollow half as hard again.', { charges: 3 }),
   used('wand_hush', 'Wand of Hush', 'wand', [], ['arcanist'], 115, '#9aa3c7', 'A bolt with no sound in it. It breaks whatever a foe is winding up (guardians excepted) and leaves its blows a quarter weaker for 3 turns. Nothing hears you cast it.', { charges: 2 }),
 
   // ---- potions ---------------------------------------------------------------------------------------------------
-  used('potion_stoneblood', 'Draught of Stoneblood', 'potion', ['caves', 'halls'], ['alchemist'], 45, '#a08a78', 'Your skin hardens for 15 turns, and so do your knees: you walk at half speed for the first 5.'),
-  used('potion_lanternwine', 'Lanternwine', 'potion', ['prison', 'metropolis'], ['alchemist', 'peddler'], 45, '#ffc864', 'Light you can drink: +15 sanity, and for 25 turns your torch reaches two tiles farther.'),
   used('potion_undertow', 'Bottled Undertow', 'potion', ['sewers', 'caves'], ['alchemist'], 40, '#3f8fb0', 'Drink it or throw it: water covers the ground around for 20 turns, putting out fire and washing away gas. Drunk, it also rinses off burning, poison and acid.'),
-  used('potion_dusk', 'Draught of Dusk', 'potion', ['metropolis', 'halls'], ['lampless'], 50, '#6c5f9c', 'You fade for 6 turns, or 12 if you drink it standing in darkness.'),
 
   // ---- scrolls ---------------------------------------------------------------------------------------------------
   used('scroll_stillness', 'Scroll of Stillness', 'scroll', ['prison', 'caves', 'metropolis'], ['archivist'], 50, '#c7d2e8', 'Every foe in sight loses what it was winding up and is slowed for 3 turns. Guardians are slowed, no more.'),
   used('scroll_rekindling', 'Scroll of Rekindling', 'scroll', [], ['archivist', 'arcanist'], 60, '#ffb48a', 'Worn properties that are resting wake at once, and your emptiest wand regains a charge.'),
-  used('scroll_way_back', 'Scroll of the Way Back', 'scroll', ['sewers', 'metropolis', 'halls'], ['archivist'], 45, '#d9c7a0', 'Sets you down by the stairs you came in on, wherever you are on the floor.'),
 
   // ---- thrown (belt pouch: no slot) ------------------------------------------------------------------------------
   used('throwing_hatchet', 'Throwing Hatchet', 'thrown', ['prison', 'caves', 'metropolis', 'halls'], ['quartermaster', 'armorer'], 16, '#a8a29e', 'Heavier than a knife. A hit sunders armor for 2 turns.', { tier: 2, strReq: 12, dmg: [3, 9] }),
-  used('flash_powder', 'Flash Powder', 'thrown', ['prison', 'metropolis'], ['peddler', 'quartermaster'], 24, '#fff2b0', 'Bursts white: foes within 1 tile are blinded for 3 turns and lose track of you. Guardians only blink.'),
-  used('chain_net', 'Chain Net', 'thrown', ['prison', 'halls'], ['armorer', 'quartermaster'], 24, '#8e959f', 'Opens as it flies: foes within 1 tile are crippled for 4 turns.'),
   used('grave_salt_pouch', 'Pouch of Grave Salt', 'thrown', ['prison', 'metropolis', 'halls'], ['alchemist', 'archivist'], 22, '#e7e2d4', 'Bursts over 1 tile: strips shields and hardened hide from foes, and burns the undead and the hollow.'),
-  used('firepot', 'Lamplighter\'s Firepot', 'thrown', ['sewers', 'caves', 'halls'], ['quartermaster', 'peddler'], 26, '#e2703a', 'A pot of oil with a lit wick. It breaks into fire over 1 tile. Stand back.'),
 
   // ---- torch oils: 300 oil, and an effect while they burn ---------------------------------------------------------
-  used('oil_gravewax', 'Jar of Gravewax Oil', 'fuel', ['metropolis', 'halls'], ['archivist', 'quartermaster'], 90, '#cbbf9f', 'Burns low and even (+300 oil). For 40 turns the dark costs you 40% less sanity.'),
   used('oil_hunters', 'Tin of Hunter\'s Tallow', 'fuel', ['caves', 'metropolis'], ['peddler', 'quartermaster'], 90, '#8f7a52', 'A close, smokeless flame (+300 oil). For 40 turns foes notice your torch from 2 tiles less.'),
   used('oil_spitfire', 'Vial of Spitfire Oil', 'fuel', ['prison', 'halls'], ['alchemist'], 90, '#ff6a3d', 'It spits (+300 oil). For 40 turns, every 4th turn, sparks set the foes beside you alight.'),
 
@@ -161,11 +154,14 @@ export const EXPANSION_ITEMS: readonly ExpansionItem[] = [
   used('artifact_votive', 'Keeper\'s Votive', 'misc', ['prison', 'halls'], ['curio', 'lampless'], 190, '#ffcf8f', 'Feed it 60 oil: it gives back a shield (8, and 1 more per level), and foes beside you shy from the flare for 2 turns. A charge every 80 turns.', { charges: 1 }),
 ];
 
+export const EXPANSION_ITEMS: readonly ExpansionItem[] = [...ECHOES, ...WORN_ITEMS];
+
 export const EXPANSION_BY_ID: ReadonlyMap<string, ExpansionItem> = new Map(EXPANSION_ITEMS.map((d) => [d.id, d]));
 
+const INNATE_SLOT = { weapon: 1, armor: 1, ring: 1 };
 /** The property a pattern carries by itself, as the property engine reads it. */
 export const INNATES: ReadonlyMap<string, AffixDef> = new Map(
-  EXPANSION_ITEMS.flatMap((d) => (d.innate ? [[d.id, { id: `innate:${d.id}`, slot: d.category as AffixDef['slot'], tier: 'innate', ...d.innate }]] : [])) as [string, AffixDef][]
+  EXPANSION_ITEMS.flatMap((d) => (d.innate ? [[d.id, { id: `innate:${d.id}`, slot: (d.category in INNATE_SLOT ? d.category : 'worn') as AffixDef['slot'], tier: 'innate', ...d.innate }]] : [])) as [string, AffixDef][]
 );
 /** By property id, for anything that hears about a trigger. */
 export const INNATE_BY_AFFIX: ReadonlyMap<string, AffixDef> = new Map([...INNATES.values()].map((d) => [d.id, d]));

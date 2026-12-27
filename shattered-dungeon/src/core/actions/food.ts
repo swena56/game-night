@@ -70,14 +70,8 @@ export function eatFood(hero: Hero, item: Item, rng: SeededRNG, events: EventBus
     removeStatus(hero.statuses, 'poison');
     removeStatus(hero.statuses, 'bleeding');
     heal(Math.round(Math.max(4, hero.maxHp * 0.35) * dietMultiplier));
-  } else if (item.templateId === 'food_cistern_broth') {
-    removeStatus(hero.statuses, 'poison');
-    heal(Math.round(Math.max(3, hero.maxHp * 0.15) * dietMultiplier));
   } else if (item.templateId === 'food_hearth_hardtack') {
     hero.shield = Math.max(hero.shield, 4 + hero.level);
-  } else if (item.templateId === 'food_miners_stew') {
-    delay = 3;
-    if (!salted) applyStatus(hero.statuses, 'healing', Math.max(2, Math.round(10 * dietMultiplier)), Math.max(1, Math.round(hero.maxHp * 0.03)), "miner's stew");
   } else if (item.templateId === 'food_conservatory_tea') {
     delay = 1;
     removeStatus(hero.statuses, 'weakness');

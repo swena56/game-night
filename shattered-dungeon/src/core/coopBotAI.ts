@@ -80,7 +80,6 @@ const OFFENSIVE_WANDS = new Set([
   'wand_blast_wave',
   'wand_corruption',
   'wand_tides',
-  'wand_briars',
   'wand_dawn',
   'wand_hush',
 ]);
@@ -922,8 +921,7 @@ function findRangedAttackItem(
 
   if (dist >= 2 && dist <= 5) {
     const thrown = hero.inventory.find(
-      // a firepot from two tiles off would catch the thrower's friends as well
-      (i) => i.category === 'thrown' && i.templateId !== 'smoke_bomb' && !(i.templateId === 'firepot' && dist < 4)
+      (i) => i.category === 'thrown' && i.templateId !== 'smoke_bomb'
     );
     if (thrown) return { kind: 'throw', item: thrown };
   }

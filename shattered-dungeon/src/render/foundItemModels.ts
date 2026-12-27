@@ -93,11 +93,6 @@ export function buildFoundItemModel(id: string, color: THREE.Material): THREE.Gr
       box(0.17, 0.035, 0.3, color, [0, 0.045, 0], [0, 0.35, 0]);
       for (let i = 0; i < 5; i++) box(0.045, 0.012, 0.012, brass, [-0.03 + i * 0.012, 0.067, -0.09 + i * 0.04], [0, 0.35, 0]);
       break;
-    case 'food_cistern_broth':
-    case 'food_miners_stew':
-      bowl(color);
-      for (const [x, z] of [[-0.05, 0.03], [0.05, -0.02], [0.01, 0.07]]) g.add(part(new SmoothSphere(0.025, 8, 6), id === 'food_miners_stew' ? clay : dark, [x, 0.13, z]));
-      break;
     case 'food_conservatory_tea':
       cyl(0.09, 0.065, 0.12, clay, [0, 0.08, 0]);
       cyl(0.078, 0.078, 0.01, color, [0, 0.142, 0]);

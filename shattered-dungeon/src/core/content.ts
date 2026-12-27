@@ -259,7 +259,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   studded_gloves: {
     templateId: 'studded_gloves',
-    name: 'Studded Gloves',
+    name: 'Studded Knuckles',
     category: 'weapon',
     stackable: false,
     tier: 1,
@@ -270,7 +270,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     delayMod: 0.5,
     value: 20,
     color: '#9c6644',
-    description: 'Light leather gauntlets that strike twice as fast as ordinary weapons.',
+    description: 'Leather straps set with studs. They strike twice as fast as ordinary weapons.',
     alwaysIdentified: true,
   },
   rapier: {
@@ -565,16 +565,6 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 40,
     color: '#f97316',
     description: 'Detonates in a 3x3 explosive shockwave on impact, shattering barricades and foes.',
-    alwaysIdentified: true,
-  },
-  stone_aggression: {
-    templateId: 'stone_aggression',
-    name: 'Stone of Aggression',
-    category: 'thrown',
-    stackable: true,
-    value: 30,
-    color: '#ef4444',
-    description: 'Makes enemies near impact Vulnerable and draws their fury.',
     alwaysIdentified: true,
   },
   dagger: {
@@ -1206,15 +1196,6 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     color: '#fbbf24',
     description: 'Reveals the entire floor layout, including hidden doors and traps.',
   },
-  scroll_rage: {
-    templateId: 'scroll_rage',
-    name: 'Scroll of Rage',
-    category: 'scroll',
-    stackable: true,
-    value: 35,
-    color: '#f87171',
-    description: 'Emits a deafening roar that alerts enemies and makes them attack each other.',
-  },
   scroll_teleport: {
     templateId: 'scroll_teleport',
     name: 'Scroll of Teleportation',
@@ -1222,7 +1203,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: true,
     value: 35,
     color: '#38bdf8',
-    description: 'Instantly blinks you to a random safe tile on the current floor.',
+    description: 'Sets you down somewhere else on this floor, out of sight of any foe.',
   },
   scroll_terror: {
     templateId: 'scroll_terror',
@@ -1262,16 +1243,6 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 90,
     color: '#dc2626',
     description: 'Sulphurous oil. Burns hot: for a while it sniffs out hidden traps and secret doors nearby (+300 oil).',
-    alwaysIdentified: true,
-  },
-  oil_frostwick: {
-    templateId: 'oil_frostwick',
-    name: 'Flask of Frost-Wick Oil',
-    category: 'fuel',
-    stackable: true,
-    value: 90,
-    color: '#7dd3fc',
-    description: 'Cold, pale oil. For a while the flame chills the dead: skeletons and ghouls beside you move slowly (+300 oil).',
     alwaysIdentified: true,
   },
   oil_lumen: {
@@ -2548,17 +2519,15 @@ export interface AlchemyRecipe {
 
 export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
   // Echoes of the Depths
-  { id: 'make_firepot', name: "Make a Lamplighter's Firepot", ingredients: ['oil_flask', 'seed_firebloom'], resultTemplateId: 'firepot', resultQty: 1, description: 'An Emberbud for a wick, pushed into a flask of oil.' },
-  { id: 'make_chain_net', name: 'Knot a Chain Net', ingredients: ['throwing_bola', 'throwing_bola'], resultTemplateId: 'chain_net', resultQty: 1, description: 'Two bolas, unpicked and knotted wide.' },
+  { id: 'make_firepot', name: 'Pour Liquid Flame', ingredients: ['oil_flask', 'seed_firebloom'], resultTemplateId: 'potion_liquid_flame', resultQty: 1, description: 'An Emberbud for a wick, pushed into a flask of oil.' },
   { id: 'grind_grave_salt', name: 'Grind Grave Salt', ingredients: ['lampblack_salt', 'throwing_stone'], resultTemplateId: 'grave_salt_pouch', resultQty: 2, description: 'Lampblack Salt under a stone, until it stings the eyes.' },
   { id: 'brew_undertow', name: 'Bottle an Undertow', ingredients: ['potion_purification', 'seed_icecap'], resultTemplateId: 'potion_undertow', resultQty: 1, description: 'Clean air and a Frostcap, let down into a flask.' },
-  { id: 'brew_stoneblood', name: 'Brew a Draught of Stoneblood', ingredients: ['seed_earthroot', 'seed_gritwort'], resultTemplateId: 'potion_stoneblood', resultQty: 1, description: 'Stonetuber and Gritwort, boiled to a paste.' },
-  { id: 'brew_lanternwine', name: 'Steep Lanternwine', ingredients: ['wick_cordial', 'seed_lanternmoss'], resultTemplateId: 'potion_lanternwine', resultQty: 1, description: "Lanternmoss, steeped in a Wick-Keeper's Cordial." },
-  { id: 'render_gravewax', name: 'Render Gravewax Oil', ingredients: ['oil_flask', 'vigil_candle', 'vigil_candle'], resultTemplateId: 'oil_gravewax', resultQty: 1, description: 'Two Vigil Candles melted down into a flask of oil.' },
+  { id: 'brew_stoneblood', name: 'Brew Stonetuber Paste', ingredients: ['seed_earthroot', 'seed_gritwort'], resultTemplateId: 'potion_shielding', resultQty: 1, description: 'Stonetuber and Gritwort, boiled until it sets: a Potion of Shielding.' },
+  { id: 'brew_lanternwine', name: 'Steep Lumen Oil', ingredients: ['wick_cordial', 'seed_lanternmoss'], resultTemplateId: 'oil_lumen', resultQty: 1, description: "Lanternmoss, steeped in a Wick-Keeper's Cordial." },
+  { id: 'render_gravewax', name: "Render Hunter's Tallow", ingredients: ['oil_flask', 'vigil_candle', 'vigil_candle'], resultTemplateId: 'oil_hunters', resultQty: 1, description: 'Two Vigil Candles melted down into a flask of oil.' },
   // the campfire recipes (#2687) and the Glassroot Lamp (#2654)
-  { id: 'cook_cistern_broth', name: "Cook Watchman Corin's Cistern Broth", ingredients: ['mystery_meat', 'seed_sungrass'], resultTemplateId: 'food_cistern_broth', resultQty: 2, description: 'Boil a Grey Haunch with Sunmoss until it stops moving.' },
+  { id: 'cook_cistern_broth', name: "Cook Watchman Corin's Stew", ingredients: ['mystery_meat', 'seed_sungrass'], resultTemplateId: 'honeyed_stew', resultQty: 1, description: 'Boil a Grey Haunch with Sunmoss until it stops moving.' },
   { id: 'cook_hardtack', name: "Bake the Cellblock Baker's Hardtack", ingredients: ['ration', 'throwing_stone'], resultTemplateId: 'food_hearth_hardtack', resultQty: 3, description: 'Pound a ration flat with a throwing stone and bake it hard.' },
-  { id: 'cook_miners_stew', name: "Cook Foreman Bera's Miner's Stew", ingredients: ['mystery_meat', 'ration'], resultTemplateId: 'food_miners_stew', resultQty: 1, description: 'One haunch, one ration, one tin.' },
   { id: 'cook_tea', name: "Steep Gardener Lin's Conservatory Tea", ingredients: ['seed_dreamleaf', 'seed_icecap'], resultTemplateId: 'food_conservatory_tea', resultQty: 1, description: 'Dusk Poppy and Frostcap, steeped cold.' },
   { id: 'cook_flatbread', name: "Bake Pilgrim Soren's Ash Flatbread", ingredients: ['ration', 'seed_firebloom'], resultTemplateId: 'food_ash_flatbread', resultQty: 2, description: 'A ration, and an Emberbud to bake it on.' },
   { id: 'make_glassroot_lamp', name: 'Make a Glassroot Lamp', ingredients: ['glassroot_shard', 'oil_flask'], resultTemplateId: 'glassroot_lamp', resultQty: 1, description: 'Feed the shard a flask of oil and it will remember being lit.' },

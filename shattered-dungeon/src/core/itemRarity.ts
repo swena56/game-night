@@ -13,7 +13,7 @@
  *
  * Everything here is pure, so the solo engine, co-op engine, bots and UI agree.
  */
-import { wornItems } from './equipment';
+import { isSmallGear, wornItems } from './equipment';
 import { knob } from './tuning';
 import { hashSeed, SeededRNG } from './rng';
 import { AFFIX_BY_ID, AFFIX_DEFS, pactOf, type AffixDef, type AffixTier, type GearTheme } from './affixData';
@@ -86,15 +86,16 @@ export function isArtifact(item: Pick<Item, 'templateId'>): boolean {
 /** Weapons, armour, rings, wands and artifacts carry a tier; consumables, keys and gold do not. */
 export function hasRarity(item: Pick<Item, 'category' | 'templateId'>): boolean {
   if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') return true;
-  if (item.category === 'wand') return true;
+  if (item.category === 'wand' || isSmallGear(item)) return true;
   return isArtifact(item) || CLASS_TOOLS.has(item.templateId);
 }
 
-/** Items that roll affixes (weapons and armour) or just levels (rings and wands). */
-function rollKind(item: Item): 'gear' | 'trinket' | null {
+/** Items that roll affixes (weapons and armour), mostly levels (rings and wands), or a property or two and no level (small gear). */
+function rollKind(item: Item): 'gear' | 'trinket' | 'worn' | null {
   if (CLASS_TOOLS.has(item.templateId) || isArtifact(item)) return null;
   if (item.category === 'weapon' || item.category === 'armor') return 'gear';
   if (item.category === 'ring' || item.category === 'wand') return 'trinket';
+  if (isSmallGear(item)) return 'worn';
   return null;
 }
 
@@ -186,9 +187,9 @@ export interface RollOptions {
 export const LEAN = { theme: 1.5, worn: 0.25, seen: 0.25 } as const;
 
 function affixPool(item: Item, tier: AffixTier, o: RollOptions = {}): AffixDef[] {
-  const slot = item.category === 'ring' ? 'ring' : slotOf(item);
+  const slot = item.category === 'ring' ? 'ring' : isSmallGear(item) ? 'worn' : slotOf(item);
   return AFFIX_DEFS.filter(
-    (a) => a.tier === tier && (a.slot === slot || a.slot === 'any') && !item.affixes?.includes(a.id) && (a.id !== 'featherweight' || Boolean(item.strReq)) && (!o.classic || a.classic)
+    (a) => a.tier === tier && (a.slot === slot || (a.slot === 'any' && slot !== 'worn')) && !item.affixes?.includes(a.id) && (a.id !== 'featherweight' || Boolean(item.strReq)) && (!o.classic || a.classic)
   );
 }
 
@@ -302,6 +303,16 @@ export function applyRarity(item: Item, rarity: Rarity, rng: SeededRNG, o: RollO
     if (tier !== 'minor') o.seen?.add(def.id);
     return def;
   };
+  if (kind === 'worn') {
+    // helmets, gloves and boots stop at Epic, and never gain a level, a curse or an enchantment
+    if (rarityRank(rarity) > 3) rarity = 'epic';
+    item.rarity = rarity;
+    item.value = Math.round(item.value * RARITY_DEFS[rarity].valueMult);
+    item.cursed = false;
+    if (rarity === 'uncommon' || rarity === 'epic') pickAffix('minor');
+    if (rarityRank(rarity) >= 2) pickAffix('notable');
+    return rarity;
+  }
   // trinkets (rings, wands) top out at Legendary
   if (kind === 'trinket' && rarity === 'mythic') rarity = 'legendary';
   item.rarity = rarity;

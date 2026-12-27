@@ -1063,7 +1063,7 @@ export interface Hero {
   /** TODO #12: a wind gust is blowing across the hero this turn (torch radius -1). */
   gusting?: boolean;
   /** TODO #11: turns left on each coloured torch oil (Brimstone reveals traps and doors, Frost-Wick chills undead, Lumen widens sight). */
-  oilTurns?: { brimstone?: number; frost?: number; lumen?: number; gravewax?: number; hunters?: number; spitfire?: number };
+  oilTurns?: { brimstone?: number; lumen?: number; hunters?: number; spitfire?: number };
   /** Echoes of the Depths: turns until a charged artifact of that set can be woken again. */
   artifactBreath?: number;
   /** TODO #7: straight steps taken in one direction (momentum for a spear lunge); reset by any non-move action. */

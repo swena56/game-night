@@ -196,7 +196,7 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
     blurb: 'Weapons, armor and a forge that is still hot.',
     greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
-    services: ['temper', 'edge', 'imbue', 'rework', 'recast', 'identify', 'restock'], trade: ['weapon', 'armor'], tradeText: 'weapons and armor',
+    services: ['temper', 'edge', 'imbue', 'rework', 'recast', 'identify', 'restock'], trade: ['weapon', 'armor', 'head', 'hands', 'feet'], tradeText: 'weapons and armor',
   },
   alchemist: {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
@@ -251,7 +251,7 @@ export function tidyPrice(n: number): number {
   return Math.max(ECONOMY.buy.min, Math.round(n / 5) * 5);
 }
 
-const GEAR: ReadonlySet<ItemCategory> = new Set(['weapon', 'armor', 'ring', 'wand'] as ItemCategory[]);
+const GEAR: ReadonlySet<ItemCategory> = new Set(['weapon', 'armor', 'ring', 'wand', 'head', 'hands', 'feet'] as ItemCategory[]);
 
 /**
  * What an item is worth before anyone adds a margin. An unidentified piece is priced as if it were plain +0: the

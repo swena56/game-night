@@ -135,12 +135,11 @@ describe('phase 5: co-op matches solo', () => {
     });
   }
 
-  it('the six scrolls and levitation that used to do nothing in co-op now work', () => {
+  it('the scrolls and levitation that used to do nothing in co-op now work', () => {
     expect(useBoth('potion_levitation').coop.statuses).toContain('levitation');
     expect(useBoth('scroll_teleport').coop.moved).toBe(true);
     expect(useBoth('scroll_terror').coop.ratStatuses).toContain('terror');
     expect(useBoth('scroll_lullaby').coop.ratAsleep).toBe(true);
-    expect(useBoth('scroll_rage').coop.ratStatuses).toContain('vulnerable');
     expect(useBoth('scroll_enchantment').coop.enchanted).toBe(true);
   });
 

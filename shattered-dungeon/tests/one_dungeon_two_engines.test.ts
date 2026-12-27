@@ -63,7 +63,6 @@ describe('thrown', () => {
   it2('oil makes a slick', (s) => { s.throwAt(item('oil_flask'), FX - 3, FY); return s.floor.tiles.filter((t) => (t.oil ?? 0) > 0).length; });
   it2('a Stone of Blink carries the thrower', (s) => { s.throwAt(item('stone_blink'), FX - 2, FY); return [s.hero.x, s.hero.y]; }, [FX - 2, FY]);
   it2('a Stone of Blast hurts', (s) => { s.throwAt(item('stone_blast'), FX, FY); return s.foe.hp < 60; }, true);
-  it2('a Stone of Aggression lays foes open', (s) => { s.throwAt(item('stone_aggression'), FX, FY); return has(s.foe, 'vulnerable'); }, true);
   it2('a purifying draught clears gas', (s) => { for (const t of s.floor.tiles) if (t.type === TileType.Floor) t.toxicGas = 5; s.throwAt(item('potion_purification'), FX - 3, FY); return s.floor.tiles[FY * s.floor.width + FX - 3].toxicGas; }, 0);
 });
 

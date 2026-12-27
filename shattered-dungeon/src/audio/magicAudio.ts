@@ -12,7 +12,6 @@ export function elementFromWandOrStyle(kind: string): MagicElement {
   if (k.includes('holy') || k.includes('ward') || k.includes('radiant') || k.includes('sun')) return 'holy';
   if (k.includes('blast') || k.includes('earth')) return 'earth';
   if (k.includes('tides')) return 'ice';
-  if (k.includes('briars')) return 'poison';
   if (k.includes('dawn')) return 'holy';
   if (k.includes('hush')) return 'dark';
   return 'arcane';

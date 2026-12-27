@@ -427,7 +427,7 @@ function enemyTurn(
   // a foe already on the hunt keeps looking a little further
   const heroLit = living ? dist <= 12 && revealedByLight(floor, hero) : isLit(floor, hero.x, hero.y);
   const shadowMelded = effectiveStance(hero) === 'doused' && !heroLit && !hasStatus(hero.statuses, 'burning');
-  let lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind));
+  let lightRange = noticeRange(hero, heroLit, LIGHT_DRAWN.has(enemy.kind), floor);
   // some creatures don't need your light to find you
   if (living) lightRange = Math.max(lightRange, sensesOf(enemy.kind).darkSight);
   const spotRange = shadowMelded ? lightRange : Math.min(8, enemy.aiState === 'hunting' ? lightRange + 2 : lightRange);

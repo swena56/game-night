@@ -8,7 +8,7 @@ import { gearStat } from '../gearMods';
 import { relicHealMult, relicOverflowShield, relicPotionHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { frostBurst, igniteArea, purifyArea, releaseGas } from '../environment';
-import { isPassable } from '../fov';
+import { chebyshev, hasLineOfSight, isPassable } from '../fov';
 import { diagonalBlocked } from '../pathfinding';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
@@ -48,16 +48,19 @@ export interface ConsumeCtx {
   competitive?: boolean;
 }
 
+/** A teleport lands where no foe within this many tiles has a clear line to it. */
+const UNSEEN_WITHIN = 12;
+
 export const SHARED_POTIONS = [
   'potion_healing', 'potion_strength', 'potion_invisibility', 'potion_levitation', 'potion_haste', 'potion_purification',
   'potion_liquid_flame', 'potion_toxic_gas', 'potion_frost', 'potion_shielding',
-  'potion_stoneblood', 'potion_lanternwine', 'potion_undertow', 'potion_dusk',
+  'potion_undertow',
 ] as const;
 
 export const SHARED_SCROLLS = [
   'scroll_upgrade', 'scroll_identify', 'scroll_remove_curse', 'scroll_magic_mapping', 'scroll_teleport', 'scroll_terror',
-  'scroll_lullaby', 'scroll_rage', 'scroll_enchantment', 'scroll_earth_shatter',
-  'scroll_stillness', 'scroll_rekindling', 'scroll_way_back',
+  'scroll_lullaby', 'scroll_enchantment', 'scroll_earth_shatter',
+  'scroll_stillness', 'scroll_rekindling',
 ] as const;
 
 /** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
@@ -241,13 +244,16 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
         }
       }
       if (safe.length > 0) {
-        const dest = ctx.rng.pick(safe);
+        // out of sight of every foe, if there is such a place: it is read to get away
+        const foes = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly);
+        const hidden = safe.filter((p) => !foes.some((e) => chebyshev(e.x, e.y, p.x, p.y) <= UNSEEN_WITHIN && hasLineOfSight(floor, e.x, e.y, p.x, p.y)));
+        const dest = ctx.rng.pick(hidden.length ? hidden : safe);
         const ox = hero.x;
         const oy = hero.y;
         hero.x = dest.x;
         hero.y = dest.y;
         ctx.events.emit({ type: 'actor_moved', actorId: hero.id, fromX: ox, fromY: oy, toX: dest.x, toY: dest.y });
-        ctx.log('In a blink of arcane light, you teleport across the floor!', 'positive');
+        ctx.log('In a blink of arcane light, you are somewhere else on the floor, and nothing has seen you arrive.', 'positive');
       }
       break;
     }
@@ -266,11 +272,6 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
         e.pumpedUp = 0;
       }
       ctx.log('A soothing melody lulls nearby enemies to sleep.', 'positive');
-      break;
-    case 'scroll_rage':
-      ctx.alertFloor(hero.x, hero.y);
-      for (const e of ctx.visibleEnemies()) applyStatus(e.statuses, 'vulnerable', 10, 1, 'rage');
-      ctx.log('A furious war cry echoes through the dungeon!', 'combat');
       break;
     case 'scroll_enchantment': {
       const w = hero.equipment.weapon;

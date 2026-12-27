@@ -13,6 +13,7 @@ import { buildLegendaryGroundModel } from './legendaryModels';
 import { buildSpecialItemModel } from './specialItemModels';
 import { buildFoundItemModel } from './foundItemModels';
 import { buildExpansionItemModel } from './expansionItemModels';
+import { bootPiece, buildWornItemModel, glovePiece, headPiece } from './wornModels';
 
 /** A bevelled pointed blade centred on the origin (drop-in for the old box blades). */
 function centredBlade(len: number, width: number, thick: number): THREE.BufferGeometry {
@@ -30,6 +31,8 @@ export interface ActorVisual {
   root: THREE.Group;
   body: THREE.Group;
   shadow: THREE.Mesh;
+  /** Allies: the helmet, gloves and boots this model was built with. */
+  gearSig?: string;
   leftLeg?: THREE.Object3D;
   rightLeg?: THREE.Object3D;
   weaponPivot?: THREE.Object3D;
@@ -492,6 +495,11 @@ export interface HeroGearFlags {
 }
 
 /** Derive visible equipped gear flags (shield, helm, cloak, off-hand lantern) from hero state. */
+/** Changes when a helmet, gloves or boots do. */
+export function smallGearSig(e?: Partial<HeroEquipment> | null): string {
+  return `${e?.head?.templateId ?? ''}:${e?.hands?.templateId ?? ''}:${e?.feet?.templateId ?? ''}`;
+}
+
 export function deriveHeroGearFlags(hero: {
   heroClass: HeroClass;
   subclass?: SubclassId;
@@ -753,6 +761,45 @@ export function createHeroModel(
     weaponPivot.add(wp);
   }
 
+  // a helmet, gloves or boots being worn go over (or instead of) what the class came in
+  const wornMat = (it: Item) => new THREE.MeshStandardMaterial({ color: it.color ?? 0x9a8f84, roughness: METAL_HEADS.has(it.templateId) ? 0.42 : 0.78, metalness: METAL_HEADS.has(it.templateId) ? 0.6 : 0.08 });
+  const headItem = equipment?.head;
+  const headModel = headItem ? headPiece(headItem.templateId, wornMat(headItem)) : null;
+  /** A mask goes under a hat; everything else takes the hat's place. */
+  const ownHead = Boolean(headModel) && headItem!.templateId !== 'mask_court';
+  const headwear = (...parts: THREE.Object3D[]): THREE.Group => {
+    const g = new THREE.Group();
+    g.name = 'classHeadwear';
+    if (!ownHead) g.add(...parts);
+    return g;
+  };
+  if (headModel) {
+    headModel.name = 'wornHead';
+    headModel.position.set(0, 0.765, 0);
+    body.add(headModel);
+  }
+  if (equipment?.hands) {
+    const mat = wornMat(equipment.hands);
+    const l = glovePiece(equipment.hands.templateId, mat);
+    l.name = 'wornGlove';
+    l.position.copy(gloveL.position);
+    l.rotation.x = -0.15;
+    armL.add(l);
+    const r = glovePiece(equipment.hands.templateId, mat);
+    r.name = 'wornGlove';
+    r.position.copy(gloveR.position);
+    weaponPivot.add(r);
+  }
+  if (equipment?.feet) {
+    const mat = wornMat(equipment.feet);
+    for (const leg of [legL, legR]) {
+      const b = bootPiece(equipment.feet.templateId, mat);
+      b.name = 'wornBoot';
+      b.position.set(0, -0.155, 0);
+      leg.add(b);
+    }
+  }
+
   let shieldPivot: THREE.Group | undefined;
   if (heroClass === 'warrior') {
     const helm = new THREE.Mesh(new SmoothSphere(0.178, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), steelMat);
@@ -839,7 +886,7 @@ export function createHeroModel(
       shieldPivot.add(rivet);
     }
     mergeStaticParts(shieldPivot);
-    body.add(helm, browRim, visor, cheekL, cheekR, crestBase, crestPlume, cape, shieldPivot);
+    body.add(headwear(helm, browRim, visor, cheekL, cheekR, crestBase, crestPlume), cape, shieldPivot);
   } else if (heroClass === 'mage') {
     // Detailed Runecaster: layered fabric robes with cloth folds, embroidered stole, flared sleeves,
     // shaped crooked wizard hat with arcane clasp, hip belt with scroll pouch & vial, ornate crystal staff.
@@ -950,11 +997,7 @@ export function createHeroModel(
       weaponPivot.add(staff, ferrule, prongL, prongR, orb, ring, tip);
     }
     body.add(
-      hatBrim,
-      hatBand,
-      hatClasp,
-      hatCone,
-      hatTip,
+      headwear(hatBrim, hatBand, hatClasp, hatCone, hatTip),
       robeInner,
       robeSkirt,
       robeHem,
@@ -975,7 +1018,7 @@ export function createHeroModel(
     hoodRim.rotation.set(0.3, Math.PI / 2, 0);
     const mask = new THREE.Mesh(new SmoothSphere(0.158, 18, 10, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.52, Math.PI * 0.3), secMat);
     mask.position.set(0, 0.75, 0.005);
-    body.add(mask, hoodRim);
+    body.add(mask, headwear(hoodRim));
     const cowl = new THREE.Mesh(new SmoothCone(0.135, 0.26, 10), primaryMat);
     cowl.rotation.x = -0.85;
     cowl.position.set(0, 0.76, -0.17);
@@ -1000,7 +1043,7 @@ export function createHeroModel(
     }
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), accentMat);
     gem.position.set(0, 0.52, torsoRadius * 0.86);
-    body.add(hood, cowl, cape, gem);
+    body.add(headwear(hood, cowl), cape, gem);
   } else if (heroClass === 'huntress') {
     // Armor changes the torso material; the cloth hood keeps the huntress's recognizable green.
     const hoodMat = applyRimLight(new THREE.MeshStandardMaterial({ color: pal.primary, roughness: 0.85 }), 0xbad6f2, 0.30);
@@ -1013,7 +1056,7 @@ export function createHeroModel(
     // Shoulder cloaklet & leather bracers
     const shoulderCloak = new THREE.Mesh(lathe([[0.21, 0.48], [0.18, 0.57], [0.12, 0.62]], 16), hoodMat.clone());
     shoulderCloak.name = 'heroCape';
-    body.add(hoodTip, shoulderCloak);
+    body.add(headwear(hoodTip), shoulderCloak);
     // recurve bow: limbs bowed forward, leather grip, a string
     const bowWood = sharedPbrMat('hero_bow', 'wood', 0x6b4423, { roughness: 0.65 });
     // The grip belongs at the off-hand glove, including when armor changes the arm's offset.
@@ -1045,7 +1088,7 @@ export function createHeroModel(
       fletch.rotation.z = -0.35;
       body.add(fletch);
     }
-    body.add(hood, quiver, quiverRim);
+    body.add(headwear(hood), quiver, quiverRim);
   } else if (heroClass === 'duelist') {
     // Wide-brimmed cavalier hat with sweeping plume, tailored capelet, and basket-hilt rapier
     const hatCrown = new THREE.Mesh(new SmoothCylinder(0.165, 0.19, 0.12, 14), primaryMat);
@@ -1075,7 +1118,7 @@ export function createHeroModel(
       wp.rotation.x = 0.65;
       weaponPivot.add(wp);
     }
-    body.add(hatCrown, hatBrim, hatBand, feather, cape, sash);
+    body.add(headwear(hatCrown, hatBrim, hatBand, feather), cape, sash);
   } else {
     // Tall sculpted mitre with gold trim, radiant halo, layered stole & chained tome, flanged mace
     const mitre = new THREE.Mesh(new SmoothCone(0.17, 0.34, 10), primaryMat);
@@ -1099,7 +1142,7 @@ export function createHeroModel(
       wp.rotation.x = 0.55;
       weaponPivot.add(wp);
     }
-    body.add(mitre, mitreBand, halo, stole, tome, tomeClasp);
+    body.add(headwear(mitre, mitreBand, halo), stole, tome, tomeClasp);
   }
 
   let upgradeGlow: THREE.Mesh | undefined;
@@ -1194,7 +1237,7 @@ export function createHeroModel(
     shieldPivot.add(sRim, sFace, sBoss);
     body.add(shieldPivot);
   }
-  if (resolvedGear.hasHelm && heroClass !== 'warrior' && heroClass !== 'mage' && heroClass !== 'rogue' && heroClass !== 'huntress') {
+  if (resolvedGear.hasHelm && !ownHead && heroClass !== 'warrior' && heroClass !== 'mage' && heroClass !== 'rogue' && heroClass !== 'huntress') {
     const helm = new THREE.Mesh(new SmoothSphere(0.172, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), steelMat);
     helm.name = 'equippedHelm';
     helm.position.set(0, 0.78, 0);
@@ -1775,6 +1818,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   };
 }
 
+const METAL_HEADS: ReadonlySet<string> = new Set(['helm_diver', 'hat_watchman', 'circlet_rodwright', 'artifact_plumb_bob', 'artifact_still_head', 'artifact_coilspring']);
+
 export function createGroundItemMesh(item: Item, displayColor: string): THREE.Group {
   const group = new THREE.Group();
   const color = new THREE.Color(displayColor);
@@ -1785,7 +1830,7 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     emissive: color,
     emissiveIntensity: isArtifact ? 0.45 : isRare ? 0.16 : 0.06,
     roughness: item.category === 'potion' ? 0.22 : 0.42,
-    metalness: item.category === 'weapon' || item.category === 'gold' || item.category === 'key' || item.category === 'armor' ? 0.65 : 0.12,
+    metalness: item.category === 'weapon' || item.category === 'gold' || item.category === 'key' || item.category === 'armor' || METAL_HEADS.has(item.templateId) ? 0.65 : 0.12,
   });
 
   if (item.templateId === 'amulet_of_yendor') {
@@ -1802,7 +1847,7 @@ export function createGroundItemMesh(item: Item, displayColor: string): THREE.Gr
     group.add(gem, ring);
     return group;
   }
-  const legendaryModel = buildExpansionItemModel(item.templateId, mat) ?? buildFoundItemModel(item.templateId, mat) ?? buildSpecialItemModel(item.templateId, mat) ?? (isArtifact ? buildLegendaryGroundModel(item.templateId, mat) : null);
+  const legendaryModel = buildWornItemModel(item.templateId, item.category, mat) ?? buildExpansionItemModel(item.templateId, mat) ?? buildFoundItemModel(item.templateId, mat) ?? buildSpecialItemModel(item.templateId, mat) ?? (isArtifact ? buildLegendaryGroundModel(item.templateId, mat) : null);
   if (legendaryModel) {
     group.add(legendaryModel);
   } else if (item.category === 'potion') {

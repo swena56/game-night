@@ -88,6 +88,8 @@ export function bout(ids: readonly string[], setting: Setting, seed: string, kit
   weapon.enchant = kit.enchant ?? 'blazing';
   const armor = eng.debugWearProperties('armor', of('armor'), 'mail_armor');
   const ring = eng.debugWearProperties('ring', of('ring'), 'ring_wealth');
+  // small gear holds two properties at most, so a mix is spread over helmet, gloves and boots
+  of('worn').forEach((id, i) => { const slot = (['head', 'hands', 'feet'] as const)[i % 3]; eng.debugWearProperties(slot, [...(hero.equipment[slot]?.affixes ?? []), id]); });
   if (kit.cursed) for (const it of [weapon, armor, ring]) it.cursed = it.cursedKnown = true;
   if (kit.water) for (const c of eng.getFloor().tiles) if (c.type === TileType.Floor) c.type = TileType.Water;
   const wand = createItemFromTemplate('wand_magic_missile', 'lab_wand', { identified: true });

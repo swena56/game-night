@@ -23,11 +23,7 @@ type Swappable = keyof typeof SWAP_SHARE | 'potion' | 'scroll';
  */
 export const STANDS_IN: Readonly<Record<string, string>> = {
   potion_undertow: 'potion_purification',
-  potion_dusk: 'potion_invisibility',
-  potion_stoneblood: 'potion_haste',
-  potion_lanternwine: 'potion_purification',
   scroll_stillness: 'scroll_lullaby',
-  scroll_way_back: 'scroll_terror',
 };
 
 /** What gives way, by kind. Gear goes by tier instead. */
@@ -36,7 +32,7 @@ const GIVES_WAY: Partial<Record<Swappable, ReadonlySet<string>>> = {
   wand: new Set(['wand_magic_missile', 'wand_fireblast', 'wand_frost', 'wand_lightning', 'wand_corruption', 'wand_blast_wave', 'wand_regrowth', 'wand_warding', 'wand_disintegration']),
   thrown: new Set(['throwing_knife', 'fishing_spear', 'throwing_bola', 'smoke_bomb', 'caltrops']),
   seed: new Set(['seed_earthroot', 'seed_firebloom', 'seed_icecap', 'seed_dreamleaf', 'seed_swiftthistle', 'seed_sorrowmoss']),
-  fuel: new Set(['oil_brimstone', 'oil_frostwick', 'oil_lumen']),
+  fuel: new Set(['oil_brimstone', 'oil_lumen']),
   artifact: new Set(['artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn', 'artifact_bell', 'artifact_lantern', 'artifact_censer']),
 };
 
@@ -68,7 +64,7 @@ export function regionalSwap(item: Item, region: RegionId, rng: SeededRNG): Item
   return createItemFromTemplate(d.id, item.id, {
     level: item.level,
     cursed: item.cursed,
-    // two knives are not two firepots
+    // two knives are not two pouches of salt
     quantity: d.dmg && !gear ? item.quantity : 1,
     ...(worn ? { identified: item.identified } : {}),
   });

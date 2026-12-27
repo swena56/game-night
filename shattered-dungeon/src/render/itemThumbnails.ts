@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Hero, Item } from '../core/types';
-import { createGroundItemMesh, createHeroModel } from './models';
+import { createGroundItemMesh, createHeroModel, smallGearSig } from './models';
 import { isMobileGpu } from './mobileGpu';
 
 const MAX_THUMB_CACHE = 256;
@@ -252,7 +252,7 @@ export function getHeroPreviewUrl(hero: Hero): string | null {
   const visEquip = hero.equipment;
   const wTpl = visEquip.weapon?.templateId || 'none';
   const aTpl = visEquip.armor?.templateId || 'none';
-  const key = `hero:${hero.heroClass}:${wTpl}:${aTpl}`;
+  const key = `hero:${hero.heroClass}:${wTpl}:${aTpl}:${smallGearSig(visEquip)}`;
   const cached = heroPreviewCache.get(key);
   if (cached) return cached;
 

@@ -118,7 +118,7 @@ const LINGERING = new Set(['poison', 'burning', 'bleeding', 'caustic ooze']);
 const THORNS = new Set(['mirrorcloth', 'Thorned Vow', 'Thorns', 'relief']);
 /** Fire and gas the hero threw is a throw for as long as it hangs about. */
 const CLOUD_TURNS = 15;
-const CLOUDS = new Set(['potion_liquid_flame', 'potion_toxic_gas', 'seed_firebloom', 'seed_sorrowmoss', 'firepot']);
+const CLOUDS = new Set(['potion_liquid_flame', 'potion_toxic_gas', 'seed_firebloom', 'seed_sorrowmoss']);
 const CLOUD_SOURCES = new Set(['toxic gas', 'burning', 'poison']);
 
 export function watchRun(eng: GameEngine) {

@@ -5,7 +5,6 @@ import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/con
 import { CoopEngine } from '../src/core/coopEngine';
 import { GameEngine } from '../src/core/engine';
 import { ARTIFACT_BREATH, EXPANSION_ITEMS, EXOTIC_RECHARGE, PUDDLE_TURNS, VOTIVE_OIL } from '../src/core/expansionItems';
-import { darknessMult } from '../src/core/sanity';
 import { noticeRange, TORCH_MAX, torchFuel } from '../src/core/light';
 import { sanityOf } from '../src/core/sanity';
 import { slotsUsed } from '../src/core/inventoryRules';
@@ -64,21 +63,6 @@ const pools = (r: Rig) => r.f.tiles.filter((c) => c.type === TileType.Water).len
 for (const make of RIGS) {
   const label = make().name;
   describe(`${label}: potions and scrolls`, () => {
-    it('Stoneblood hardens, and slows the first steps', () => {
-      const r = make();
-      r.use(give(r, 'potion_stoneblood').id);
-      expect(has(r.h, 'barkskin')).toBe(true);
-      expect(has(r.h, 'crippled')).toBe(true);
-      expect(r.h.inventory).toHaveLength(0);
-    });
-    it('Lanternwine steadies and lengthens the light, for its turns and no more', () => {
-      const r = make();
-      r.use(give(r, 'potion_lanternwine').id);
-      expect(sanityOf(r.h)).toBeGreaterThan(60);
-      expect(r.h.oilTurns?.lumen).toBeGreaterThan(20);
-      for (let i = 0; i < 26; i++) r.wait();
-      expect(r.h.oilTurns?.lumen ?? 0).toBe(0);
-    });
     it('Bottled Undertow: drunk or thrown it floods, douses and clears, then drains back to the ground that was there', () => {
       const r = make();
       at(r, 13, 12).type = TileType.Grass;
@@ -94,16 +78,6 @@ for (const make of RIGS) {
       r.toss(give(r, 'potion_undertow').id, 16, 12);
       expect(pools(r)).toBe(9);
       expect(at(r, 16, 12).type).toBe(TileType.Water);
-    });
-    it('Dusk hides you, twice as long in the dark', () => {
-      const left = (lit: boolean) => {
-        const r = make();
-        if (!lit) Object.assign(r.h, { torchFuel: 0, torchStance: 'doused' });
-        r.use(give(r, 'potion_dusk').id);
-        return r.h.statuses.find((s) => s.kind === 'invisibility')?.duration ?? 0;
-      };
-      expect(left(true)).toBeGreaterThanOrEqual(5);
-      expect(left(false)).toBe(left(true) + 6);
     });
     it('Stillness breaks wind-ups and slows; a guardian keeps its own', () => {
       const r = make();
@@ -130,12 +104,6 @@ for (const make of RIGS) {
       expect(w.charges).toBe(1);
       expect(v.charges).toBe(was);
     });
-    it('The Way Back lands by the entrance', () => {
-      const r = make();
-      r.f.entrance = { x: 5, y: 5 };
-      r.use(give(r, 'scroll_way_back').id);
-      expect(Math.max(Math.abs(r.h.x - 5), Math.abs(r.h.y - 5))).toBe(1);
-    });
   });
 
   describe(`${label}: thrown things and seeds`, () => {
@@ -145,22 +113,6 @@ for (const make of RIGS) {
       for (let i = 0; i < 12 && !has(a, 'sundered'); i++) { a.x = 15; a.y = 12; r.toss(give(r, 'throwing_hatchet').id, 15, 12); }
       expect(has(a, 'sundered')).toBe(true);
     });
-    it('Flash Powder blinds and loses them, guardians aside', () => {
-      const r = make();
-      const a = foe(r, 17, 12);
-      const b = foe(r, 17, 13, 'gnoll', { isBoss: true });
-      const far = foe(r, 20, 18);
-      r.toss(give(r, 'flash_powder').id, 17, 12);
-      expect(has(a, 'blindness')).toBe(true);
-      expect(has(b, 'blindness')).toBe(false);
-      expect(has(far, 'blindness')).toBe(false);
-    });
-    it('a Chain Net cripples everything beside where it lands', () => {
-      const r = make();
-      const near = [foe(r, 17, 12), foe(r, 18, 13)];
-      r.toss(give(r, 'chain_net').id, 17, 12);
-      for (const e of near) expect(has(e, 'crippled')).toBe(true);
-    });
     it('Grave Salt strips cover from anything and burns only the dead', () => {
       const r = make();
       const live = foe(r, 17, 12, 'gnoll', { shield: 20 });
@@ -169,11 +121,6 @@ for (const make of RIGS) {
       expect(live.shield ?? 0).toBe(0);
       expect(live.hp).toBe(400);
       expect(dead.hp).toBeLessThan(400);
-    });
-    it('a Firepot sets the floor alight, and water stops it', () => {
-      const r = make();
-      r.toss(give(r, 'firepot').id, 18, 12);
-      expect(at(r, 18, 12).fire).toBeGreaterThan(0);
     });
     it('Lanternmoss, Gritwort and Hushbell: eaten', () => {
       const r = make();
@@ -215,22 +162,6 @@ for (const make of RIGS) {
       r.zap(give(r, 'wand_dawn').id, 17, 12);
       expect(r.f.flares?.length).toBe(1);
     });
-    it('Briars never hold the same foe without a break', () => {
-      const r = make();
-      const a = foe(r, 17, 12);
-      const w = give(r, 'wand_briars');
-      let held = 0;
-      let longest = 0;
-      for (let i = 0; i < 16; i++) {
-        w.charges = 3;
-        [a.x, a.y] = [17, 12];
-        r.zap(w.id, 17, 12);
-        held = has(a, 'rooted') ? held + 1 : 0;
-        longest = Math.max(longest, held);
-      }
-      expect(longest).toBeGreaterThan(0);
-      expect(longest).toBeLessThanOrEqual(3);
-    });
     it('Hush cuts a wind-up short and saps the blow; a guardian finishes what it started', () => {
       const r = make();
       const a = foe(r, 17, 12, 'gnoll', { pumpedUp: 1 });
@@ -241,16 +172,14 @@ for (const make of RIGS) {
   });
 
   describe(`${label}: oils`, () => {
-    for (const [id, key] of [['oil_gravewax', 'gravewax'], ['oil_hunters', 'hunters'], ['oil_spitfire', 'spitfire']] as const) {
+    for (const [id, key] of [['oil_hunters', 'hunters'], ['oil_spitfire', 'spitfire']] as const) {
       it(`${id} pours, works for its turns, and ends`, () => {
         const r = make();
         const was = torchFuel(r.h);
-        const calm = darknessMult(r.h);
         const seen = noticeRange(r.h, false, false);
         r.use(give(r, id).id);
         expect(torchFuel(r.h)).toBeGreaterThan(was + 200);
         expect(r.h.oilTurns?.[key]).toBeGreaterThan(30);
-        if (key === 'gravewax') expect(darknessMult(r.h)).toBeLessThan(calm);
         if (key === 'hunters') expect(noticeRange(r.h, false, false)).toBeLessThan(seen);
         if (key === 'spitfire') {
           const a = foe(r, 13, 12);
@@ -368,7 +297,7 @@ describe('carrying them', () => {
       const r = RIGS[0]();
       const a = foe(r, 16, 12);
       n = 9000;
-      for (const id of ['wand_briars', 'wand_tides', 'wand_dawn', 'wand_hush']) r.zap(Object.assign(give(r, id), { id }).id, a.x, a.y);
+      for (const id of ['wand_tides', 'wand_dawn', 'wand_hush']) r.zap(Object.assign(give(r, id), { id }).id, a.x, a.y);
       return [a.hp, a.x, a.y, r.h.hp, a.statuses.map((s) => [s.kind, s.duration])];
     };
     expect(play()).toEqual(play());
@@ -376,7 +305,7 @@ describe('carrying them', () => {
   it('torch oil never overfills', () => {
     const r = RIGS[0]();
     r.h.torchFuel = TORCH_MAX;
-    r.use(give(r, 'oil_gravewax').id);
+    r.use(give(r, 'oil_hunters').id);
     expect(torchFuel(r.h)).toBeLessThanOrEqual(TORCH_MAX);
   });
 });

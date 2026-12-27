@@ -21,8 +21,15 @@ import { coopInvariants, soloInvariants } from '../src/sim/qaSweep';
 const DIR = path.join(__dirname, 'fixtures/saves');
 const load = <T>(f: string): T => JSON.parse(gunzipSync(fs.readFileSync(path.join(DIR, f))).toString()) as T;
 const files = fs.readdirSync(DIR);
-/** Everything the hero has, worn or carried. */
-const all = (h: Hero) => [...h.inventory, ...wornItems(h)].map((i) => RETIRED[i.templateId] ?? i.templateId).sort().join();
+/** Everything the hero has, worn or carried, and how many: stacks that became the same thing join. */
+const all = (h: Hero) => {
+  const n = new Map<string, number>();
+  for (const i of [...h.inventory, ...wornItems(h)]) {
+    const id = RETIRED[i.templateId] ?? i.templateId;
+    n.set(id, (n.get(id) ?? 0) + Math.max(1, i.quantity ?? 1));
+  }
+  return [...n].map(([id, k]) => `${id} ${k}`).sort().join();
+};
 
 describe('saves from earlier versions', () => {
   for (const f of files.filter((n) => !n.includes('coop'))) {

@@ -15,7 +15,7 @@ import { gearStat } from './gearMods';
 import { burnMultFor, has } from './talentPaths';
 import { HUNTERS_NOTICE } from './oils';
 import { knob } from './tuning';
-import type { Hero } from './types';
+import type { DungeonFloor, Hero } from './types';
 
 type Talented = { talents?: Record<string, number> };
 
@@ -88,7 +88,7 @@ function torchViewRadiusBase(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance
 }
 
 /** How far a foe can pick this hero out (before line of sight). Standing in firelight shows you like a bright torch. */
-export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, inFirelight: boolean, lightDrawn: boolean): number {
+export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'> & Talented, inFirelight: boolean, lightDrawn: boolean, floor?: DungeonFloor): number {
   const own = effectiveStance(h);
   if (!inFirelight) {
     // phase 3: a Gloomwalker in the dark is only noticed up close; a Flamekeeper's bright flame carries like a low one
@@ -97,7 +97,7 @@ export function noticeRange(h: Pick<Hero, 'torchFuel' | 'hunger' | 'torchStance'
   }
   const st = inFirelight ? 'bright' : own;
   // round 2: a Glass Lantern's bright flame shows from further off
-  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own) + ((h as Hero).equipment ? gearStat(h as Hero, 'notice') : 0) + ((h as Hero).trial?.notice ?? 0);
+  const lantern = relicNoticeBonus(h as { runRelics?: string[] }, own) + artifactNoticeBonus(h as { inventory?: Hero['inventory'] }, own) + ((h as Hero).equipment ? gearStat(h as Hero, 'notice', { floor }) : 0) + ((h as Hero).trial?.notice ?? 0);
   // Hunter's Tallow shades the flame in your hand; firelight on the wall shows you all the same
   const shaded = !inFirelight && own !== 'doused' && ((h as Hero).oilTurns?.hunters ?? 0) > 0 ? HUNTERS_NOTICE : 0;
   if (st === 'bright' && lightDrawn) return DRAWN_NOTICE_BRIGHT + lantern + shaded;

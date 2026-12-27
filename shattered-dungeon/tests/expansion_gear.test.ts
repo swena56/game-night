@@ -3,6 +3,7 @@ import { fireGear, tickGear, TRIGGERS_PER_TURN, type GearCtx } from '../src/core
 import { AFFIX_BY_ID, type GearCond, type GearStat } from '../src/core/affixData';
 import { createEnemyFromTemplate, createItemFromTemplate, ITEM_TEMPLATES } from '../src/core/content';
 import { GameEngine } from '../src/core/engine';
+import { slotsFor } from '../src/core/equipment';
 import { EXPANSION_ITEMS, INNATES } from '../src/core/expansionItems';
 import { affixState, gearStat, itemThemes, LIMITS, wornAffixes, type GearMoment } from '../src/core/gearMods';
 import { hasProperties } from '../src/core/itemEval';
@@ -10,6 +11,7 @@ import { TORCH_MAX, torchFuel } from '../src/core/light';
 import { SeededRNG } from '../src/core/rng';
 import { sanityOf } from '../src/core/sanity';
 import { swapDeltas } from '../src/core/swapCompare';
+import { WORN_ITEMS } from '../src/core/wornItems';
 import { TileType, type Enemy, type Hero, type Item } from '../src/core/types';
 
 /** A big empty hall, dark or lit, with the hero in the middle. */
@@ -39,7 +41,7 @@ function hall(light: 'lit' | 'dark' = 'lit') {
   const at = (dx: number, dy: number) => f.tiles[(h.y + dy) * f.width + h.x + dx];
   const wear = (id: string, level = 0) => {
     const it = createItemFromTemplate(id, `w${n++}`, { identified: true, level });
-    h.equipment[it.category as 'weapon' | 'armor' | 'ring'] = it;
+    h.equipment[slotsFor(it)[0]] = it;
     return it;
   };
   return { e, f, h, ctx, hurt, foe, at, wear };
@@ -60,6 +62,9 @@ const SETS: Record<string, (r: Hall, m: GearMoment) => void> = {
   charged: (r) => { r.h.gear = { depth: r.f.depth, rest: {}, used: {}, count: {}, fired: 0, oil: 0, sanity: 0, charged: 3 }; },
   heavyBlow: (r, m) => { m.heavyBlow = true; },
   light: () => {},
+  surprise: (r, m) => { m.surprise = true; },
+  foeStatus: (r, m) => { (m.foe as Enemy).statuses.push({ kind: 'burning', duration: 5, power: 1 } as never); },
+  cursesWorn: (r) => { for (const [i, s] of (['weapon', 'armor', 'ring'] as const).entries()) r.h.equipment[s] = createItemFromTemplate(['sword', 'mail_armor', 'ring_might'][i], `c${i}`, { cursed: true }); },
 };
 /** The one condition that holds until something is put in its way. */
 const spoil = (r: Hall, c: GearCond) => { if (c.foeAlone) r.foe(4, 0); };
@@ -80,7 +85,7 @@ describe('worn gear: every number does what it says, and only when it says', () 
         const [lo, hi] = LIMITS[s.stat];
         const same = d.innate!.stats!.filter((o) => o.stat === s.stat && !o.when);
         expect(run(true)).toBeCloseTo(Math.max(lo, Math.min(hi, s.n)), 5);
-        if (s.when) expect(run(false)).toBeCloseTo(same.length ? same[0].n : ['crit', 'notice', 'noise'].includes(s.stat) ? 0 : 1, 5);
+        if (s.when) expect(run(false)).toBeCloseTo(same.length ? same[0].n : ['crit', 'critBonus', 'notice', 'noise', 'flatTaken'].includes(s.stat) ? 0 : 1, 5);
       });
     }
   }
@@ -228,9 +233,21 @@ describe('worn gear: every trigger', () => {
     expect(got[1]).toBeGreaterThan(0);
     expect(got[2]).toBe(0);
   });
+  it('Last Word: a kill with a frayed mind steadies it, after a rest', () => {
+    const r = hall();
+    r.wear('dirk_last_word');
+    r.h.sanity = 80;
+    expect(fireGear(r.ctx, r.h, 'kill', { foe: r.foe(1, 0) })).toHaveLength(0);
+    r.h.sanity = 30;
+    expect(fireGear(r.ctx, r.h, 'kill', { foe: r.foe(1, 0) })).toHaveLength(1);
+    expect(sanityOf(r.h)).toBe(36);
+    expect(fireGear(r.ctx, r.h, 'kill', { foe: r.foe(1, 0) })).toHaveLength(0);
+    turn(r, 3);
+    expect(fireGear(r.ctx, r.h, 'kill', { foe: r.foe(1, 0) })).toHaveLength(1);
+  });
   it('every trigger in the set is one of those above', () => {
-    expect(EXPANSION_ITEMS.filter((d) => d.innate?.triggers).map((d) => d.id).sort()).toEqual([
-      'armor_tollkeeper', 'axe_great_cinder', 'axe_warrant', 'dagger_gloamfang', 'dagger_gutter', 'glaive_caver', 'mace_tollman', 'ring_broker', 'ring_last_candle', 'spear_rime', 'sword_lamplighter',
+    expect(EXPANSION_ITEMS.filter((d) => d.innate?.triggers && !WORN_ITEMS.includes(d)).map((d) => d.id).sort()).toEqual([
+      'armor_tollkeeper', 'axe_great_cinder', 'axe_warrant', 'dagger_gloamfang', 'dagger_gutter', 'dirk_last_word', 'glaive_caver', 'mace_tollman', 'ring_broker', 'ring_last_candle', 'spear_rime', 'sword_lamplighter',
     ]);
   });
   it('shares the four-a-turn cap with rolled properties', () => {

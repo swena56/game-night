@@ -1,4 +1,4 @@
-import { ownItem } from '../core/equipment';
+import { ownItem, pieceWord } from '../core/equipment';
 import { presetIds, wearsPreset } from '../core/loadouts';
 import type { GameEngine } from '../core/engine';
 /**
@@ -245,7 +245,7 @@ export const GearLinks: React.FC<{ item: Item; known: boolean; hero: Hero; isKno
 
 /** The short mark in lists: which worn pieces this would work with. */
 export const WorksWith: React.FC<{ mates: Item[] }> = ({ mates }) =>
-  mates.length ? <span className="spd-works"><UiIcon name="spark" size={12} /> Works with your {mates.map((m) => m.category).join(' and ')}</span> : null;
+  mates.length ? <span className="spd-works"><UiIcon name="spark" size={12} /> Works with your {mates.map(pieceWord).join(' and ')}</span> : null;
 
 /** Words the backpack search finds an item by: its properties, their themes and what they say. */
 export function propertyWords(item: Item): string {

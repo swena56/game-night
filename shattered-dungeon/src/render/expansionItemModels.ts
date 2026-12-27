@@ -29,29 +29,10 @@ export function buildExpansionItemModel(id: string, color: THREE.Material): THRE
       box(0.13, 0.03, 0.085, color, [0.045, 0.065, -0.1]);
       box(0.02, 0.034, 0.12, color, [0.112, 0.065, -0.1]);
       break;
-    case 'flash_powder':
-      cyl(0.065, 0.075, 0.13, cloth, [0, 0.075, 0]);
-      cyl(0.04, 0.065, 0.03, dark, [0, 0.15, 0]);
-      ball(0.03, color, [0, 0.185, 0]);
-      break;
-    case 'chain_net':
-      for (let i = 0; i < 3; i++) ring(0.06 + i * 0.045, 0.011, color, [0, 0.05 + (2 - i) * 0.022, 0], flat);
-      for (let i = 0; i < 4; i++) ball(0.026, iron, [Math.cos(i * 1.571) * 0.165, 0.04, Math.sin(i * 1.571) * 0.165]);
-      break;
     case 'grave_salt_pouch':
       ball(0.1, cloth, [0, 0.085, 0], [1, 0.85, 1]);
       ring(0.045, 0.012, dark, [0, 0.16, 0], flat);
       ball(0.045, color, [0, 0.17, 0], [1, 0.6, 1]);
-      break;
-    case 'firepot':
-      ball(0.11, clay, [0, 0.1, 0], [1, 0.9, 1]);
-      cyl(0.05, 0.06, 0.04, color, [0, 0.2, 0]);
-      g.add(part(new SmoothCone(0.028, 0.09, 8), ember, [0, 0.265, 0]));
-      break;
-    case 'oil_gravewax':
-      cyl(0.1, 0.085, 0.16, color, [0, 0.09, 0]);
-      cyl(0.075, 0.08, 0.03, dark, [0, 0.185, 0]);
-      ring(0.092, 0.008, brass, [0, 0.12, 0], flat);
       break;
     case 'oil_hunters':
       box(0.17, 0.11, 0.12, iron, [0, 0.065, 0]);
@@ -81,11 +62,6 @@ export function buildExpansionItemModel(id: string, color: THREE.Material): THRE
     case 'wand_tides':
       wand();
       ball(0.05, color, [-0.11, 0.28, 0], [0.85, 1.25, 0.85]);
-      break;
-    case 'wand_briars':
-      wand();
-      ball(0.034, color, [-0.11, 0.27, 0]);
-      for (let i = 0; i < 4; i++) g.add(part(new SmoothCone(0.014, 0.065, 6), color, [-0.11 + Math.cos(i * 1.571) * 0.045, 0.28, Math.sin(i * 1.571) * 0.045], [Math.sin(i * 1.571) * 1.3, 0, -Math.cos(i * 1.571) * 1.3]));
       break;
     case 'wand_dawn':
       wand();

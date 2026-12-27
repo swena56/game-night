@@ -47,7 +47,7 @@ the right, and its recipe now makes that.
 | Cistern Broth | Honeyed Stew | A weaker stew |
 | Miner's Stew | Meat Pie | The same slow mending |
 
-**201 - 14 + 30 = 217 items**, not the 185 of the plan. With pouches a rare kind no longer costs a slot, so there is less reason to cut.
+**199 - 14 + 30 = 215 items**, not the 185 of the plan. With pouches a rare kind no longer costs a slot, so there is less reason to cut.
 
 ## Changed
 

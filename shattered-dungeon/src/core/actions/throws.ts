@@ -59,11 +59,6 @@ export function landSpecial(ctx: ThrowCtx, item: Item, x: number, y: number): bo
       }
       log('💥 Stone of Blast detonates in a thunderous shockwave!', 'combat');
       return true;
-    case 'stone_aggression':
-      ctx.alertFloor(x, y);
-      for (const e of floor.enemies) if (chebyshev(e.x, e.y, x, y) <= 3) applyStatus(e.statuses, 'vulnerable', 10, 1, 'aggression');
-      log('😡 Stone of Aggression enrages nearby foes, leaving them Vulnerable!', 'combat');
-      return true;
     case 'potion_purification':
       purifyArea(floor, x, y, 2);
       log('Purifying vapors cleanse the surrounding air.', 'positive');

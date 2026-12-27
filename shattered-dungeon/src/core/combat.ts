@@ -65,7 +65,7 @@ export const SAPPED = 2;
 export function zapLoudness(effect: string): number {
   if (/fireblast|lightning|blast_wave|disintegration/.test(effect)) return LOUDNESS.loudSpell;
   if (effect === 'wand_hush') return 1;
-  if (/frost|regrowth|corruption|warding|bow|tides|briars/.test(effect)) return LOUDNESS.quietSpell;
+  if (/frost|regrowth|corruption|warding|bow|tides/.test(effect)) return LOUDNESS.quietSpell;
   return LOUDNESS.spell;
 }
 

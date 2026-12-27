@@ -388,6 +388,32 @@ export const ItemIcon: React.FC<ItemIconProps> = ({ item, displayColor, size = 3
           </>
         );
 
+      case 'head':
+        return (
+          <>
+            <path d="M7 18 C7 9 11 6 16 6 C21 6 25 9 25 18 Z" fill={col} stroke="#e2e8f0" strokeWidth="1.5" strokeLinejoin="round" />
+            <rect x="5" y="17.5" width="22" height="4.5" rx="2" fill={col} stroke="#e2e8f0" strokeWidth="1.4" />
+            <path d="M12 22 V26 M20 22 V26" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" />
+          </>
+        );
+
+      case 'hands':
+        return (
+          <>
+            <path d="M10 27 V15 C10 13.5 12 13.5 12 15 V8 C12 6.4 14.4 6.4 14.4 8 V7 C14.4 5.4 16.8 5.4 16.8 7 V8 C16.8 6.6 19.2 6.6 19.2 8.2 V10 C19.2 8.8 21.4 8.8 21.4 10.4 V20 L20 27 Z" fill={col} stroke="#e2e8f0" strokeWidth="1.4" strokeLinejoin="round" />
+            <line x1="10" y1="23" x2="20.8" y2="23" stroke="#1e293b" strokeOpacity="0.6" strokeWidth="1.6" />
+          </>
+        );
+
+      case 'feet':
+        return (
+          <>
+            <path d="M10 5 H18 V17 C21 18 26 19 26 23.5 V25 H9.5 Z" fill={col} stroke="#e2e8f0" strokeWidth="1.5" strokeLinejoin="round" />
+            <rect x="8.5" y="24.5" width="18.5" height="3" rx="1.2" fill="#3f3328" />
+            <line x1="10" y1="9" x2="18" y2="9" stroke="#1e293b" strokeOpacity="0.55" strokeWidth="1.6" />
+          </>
+        );
+
       case 'ring':
         return (
           <>
@@ -591,6 +617,7 @@ export function getPrimaryActionMeta(item: Item, isEquipped: boolean): PrimaryAc
 }
 
 export function getCategoryDisplayLabel(item: Item): string {
+  if (isTrinket(item)) return 'Trinket';
   if (item.templateId.startsWith('artifact_') || item.templateId === 'cloak_of_shadows' || item.templateId === 'holy_tome' || item.templateId === 'spirit_bow') {
     return 'Relic';
   }
@@ -598,6 +625,9 @@ export function getCategoryDisplayLabel(item: Item): string {
   switch (item.category) {
     case 'weapon': return item.tier ? `Tier ${item.tier} Weapon` : 'Weapon';
     case 'armor': return item.tier ? `Tier ${item.tier} Armor` : 'Armor';
+    case 'head': return 'Helmet';
+    case 'hands': return 'Gloves';
+    case 'feet': return 'Boots';
     case 'ring': return 'Ring';
     case 'wand': return 'Wand';
     case 'potion': return 'Potion';

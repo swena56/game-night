@@ -115,15 +115,15 @@ export function keyFloorLabel(item: Pick<Item, 'category' | 'keyDepth'>): string
 }
 
 /**
- * Save migration: seed and key copies that sit apart in an older save (or arrived through an older co-op path) merge
- * into one stack each. Quantities add up, a lock or favourite on either copy carries over, quickslots follow the
+ * Save migration: pouch items and keys that sit apart in an older save (or became the same thing when one kind was merged
+ * into another, retired.ts) merge into one stack each. Quantities add up, a lock or favourite on either copy carries over, quickslots follow the
  * surviving stack. Returns how many entries were merged away; nothing is ever lost.
  */
 export function mergeLooseStacks(hero: Pick<Hero, 'inventory' | 'quickslots'>): number {
   let merged = 0;
   const keep: Item[] = [];
   for (const it of hero.inventory) {
-    const into = pouchSection(it) ? keep.find((k) => pouchSection(k) && sameStack(k, it)) : undefined;
+    const into = pouchSection(it) || pouchOf(it) ? keep.find((k) => sameStack(k, it)) : undefined;
     if (!into) {
       keep.push(it);
       continue;

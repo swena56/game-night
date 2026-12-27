@@ -7,6 +7,7 @@
  *
  * Pure and deterministic: no engine, no renderer. Used by scripts/validateFloors.ts and tests/floor_validator.test.ts.
  */
+import { isWearable } from '../core/equipment';
 import { quietWay } from '../core/sleepers';
 import { GENERATION } from '../core/versions';
 import { darkWalk, MAX_DARK_WALK } from '../core/lightPockets';
@@ -54,7 +55,7 @@ export function suppliesOf(floor: DungeonFloor): Supplies {
   const count = (f: (i: Item) => boolean) => items.filter(f).reduce((a, i) => a + (i.quantity ?? 1), 0);
   return {
     food: count((i) => i.category === 'food' && !i.templateId.startsWith('oil_flask')), oil: count((i) => i.templateId.startsWith('oil_flask')),
-    healing: count((i) => i.templateId === 'potion_healing'), gear: count((i) => i.category === 'weapon' || i.category === 'armor' || i.category === 'ring'), gold: count((i) => i.category === 'gold'),
+    healing: count((i) => i.templateId === 'potion_healing'), gear: count((i) => isWearable(i)), gold: count((i) => i.category === 'gold'),
     chests: floor.chests.length, foes: floor.enemies.length, merchant: floor.shopItems.length ? 1 : 0, flames: floor.torches.length + (floor.sconces?.length ?? 0),
     secrets: floor.tiles.filter((t) => t.type === TileType.DoorSecret).length + (floor.chamber ? 1 : 0),
   };

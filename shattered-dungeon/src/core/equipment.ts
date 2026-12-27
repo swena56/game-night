@@ -10,6 +10,7 @@
  * Putting things on and taking them off is actions/wear.ts.
  */
 import { LEGENDARY_DEFS } from './legendaryData';
+import { WORN_ITEMS } from './wornItems';
 import type { Hero, HeroEquipment, Item, ItemCategory } from './types';
 
 export const SLOTS = ['weapon', 'armor', 'head', 'hands', 'feet', 'ring', 'ring2', 'trinket', 'trinket2'] as const;
@@ -28,6 +29,7 @@ export const TRINKETS: ReadonlySet<string> = new Set<string>([
   ...LEGENDARY_DEFS.map((d) => d.id),
   'artifact_chains', 'artifact_hourglass', 'artifact_chalice', 'artifact_horn', 'artifact_bell', 'artifact_lantern', 'artifact_censer',
   'artifact_tidestone', 'artifact_dusk_mirror', 'artifact_votive', 'artifact_drain_lantern', 'artifact_turnkey_buckler',
+  ...WORN_ITEMS.filter((d) => d.category === 'misc').map((d) => d.id),
 ]);
 
 type Dressed = { equipment?: Partial<HeroEquipment> | null };
@@ -57,6 +59,12 @@ export function isWearable(item: Pick<Item, 'templateId' | 'category'>): boolean
 /** Helmets, gloves and boots: one plain effect, no level, no curse. */
 export function isSmallGear(item: Pick<Item, 'category'>): boolean {
   return item.category === 'head' || item.category === 'hands' || item.category === 'feet';
+}
+
+/** What to call a piece in a sentence: "your helmet", "your gloves". */
+export function pieceWord(item: Pick<Item, 'templateId' | 'category'>): string {
+  const words: Partial<Record<ItemCategory, string>> = { head: 'helmet', hands: 'gloves', feet: 'boots' };
+  return isTrinket(item) ? 'trinket' : words[item.category] ?? item.category;
 }
 
 /** What is worn, in slot order. */

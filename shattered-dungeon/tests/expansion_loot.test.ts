@@ -21,10 +21,10 @@ const loot = (f: DungeonFloor): Item[] => [...f.groundItems.map((g) => g.item), 
 const FLOORS = Array.from({ length: 24 }, (_, i) => i + 1).flatMap((d) => [11, 22, 33, 44].map((s) => floorAt(d, s * 1000 + d)));
 
 describe('the catalog', () => {
-  it('holds 199 items (two of the old ones retired), the rest untouched by the new ones', () => {
-    expect(Object.keys(ITEM_TEMPLATES)).toHaveLength(199);
-    expect(EXPANSION_ITEMS).toHaveLength(52);
-    expect(Object.values(ITEM_TEMPLATES).filter((t) => t.exotic)).toHaveLength(52);
+  it('holds 215 items: 199 before 1.5, less fourteen merged away, and thirty new', () => {
+    expect(Object.keys(ITEM_TEMPLATES)).toHaveLength(215);
+    expect(EXPANSION_ITEMS).toHaveLength(73);
+    expect(Object.values(ITEM_TEMPLATES).filter((t) => t.exotic)).toHaveLength(73);
   });
   it('every new item can be come by', () => {
     for (const d of EXPANSION_ITEMS) expect(d.regions.length + d.sold.length, d.id).toBeGreaterThan(0);
@@ -72,7 +72,8 @@ describe('on the floors', () => {
       const kinds = Object.keys(ITEM_TEMPLATES).filter((t) => /^(potion|scroll)_/.test(t) && !ITEM_TEMPLATES[t].exotic);
       const after = kinds.map((t) => regionalSwap(createItemFromTemplate(t, t), region, new SeededRNG(1)).templateId);
       expect(new Set(after).size, region).toBe(kinds.length);
-      expect(after.some((t) => EXPANSION_BY_ID.has(t)), region).toBe(true);
+      // 1.5 took the last region's only draught away
+      expect(after.some((t) => EXPANSION_BY_ID.has(t)), region).toBe(region !== 'halls');
     }
     expect(EXPANSION_ITEMS.filter((d) => (d.category === 'potion' || d.category === 'scroll') && d.regions.length).every((d) => STANDS_IN[d.id])).toBe(true);
   });
@@ -100,7 +101,7 @@ describe('merchants', () => {
   });
   it('every merchant has something nobody else on the floors does, where the set gives them one', () => {
     const only = EXPANSION_ITEMS.filter((d) => !d.regions.length);
-    expect(only.map((d) => d.id).sort()).toEqual(['armor_tollkeeper', 'armor_unlit', 'mace_tollman', 'ring_broker', 'scroll_rekindling', 'sword_lamplighter', 'wand_hush']);
+    expect(only.map((d) => d.id).sort()).toEqual(['armor_tollkeeper', 'armor_unlit', 'gloves_herbalist', 'hood_gloam', 'mace_tollman', 'ring_broker', 'sandals_pilgrim', 'scroll_rekindling', 'sword_lamplighter', 'wand_hush']);
     for (const d of only) for (const k of d.sold) expect([3, 8, 13, 18, 23].some((x) => merchantPool(k, x).includes(d)), `${d.id} ${k}`).toBe(true);
   });
 });
@@ -209,7 +210,7 @@ describe('gold well spent', () => {
 describe('the compendium', () => {
   const all = compendium();
   it('has a page for every item, each with somewhere to look', () => {
-    expect(all).toHaveLength(199);
+    expect(all).toHaveLength(215);
     for (const e of all) {
       expect(e.text.length, e.id).toBeGreaterThan(5);
       expect(e.where.length, e.id).toBeGreaterThan(0);
@@ -228,9 +229,9 @@ describe('the compendium', () => {
   }, 30_000); // 276 floors generated
   it('a potion in disguise is not written up before it is known', () => {
     const e = new GameEngine({ seed: 'BOOK', heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
-    e.state.hero.inventory = [createItemFromTemplate('potion_haste', 'a'), createItemFromTemplate('chain_net', 'b')];
+    e.state.hero.inventory = [createItemFromTemplate('potion_haste', 'a'), createItemFromTemplate('grave_salt_pouch', 'b')];
     const found = runDiscoveries(e.state).items;
-    expect(found).toContain('chain_net');
+    expect(found).toContain('grave_salt_pouch');
     expect(found).not.toContain('potion_haste');
   });
 });

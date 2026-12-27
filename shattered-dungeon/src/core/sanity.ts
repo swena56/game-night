@@ -13,7 +13,6 @@ import { byRegion, type DarkProfile } from './biomes';
 import { illuminationAt, isRefuge, LIGHT_PROFILES, torchStrength, BAND_LINES, type Illumination, type LightBand, type LightKind } from './illumination';
 import { gearStat } from './gearMods';
 import { effectiveStance } from './light';
-import { GRAVEWAX_CALM } from './oils';
 import { hasRelic } from './relics';
 import { has, infusionRank } from './talentPaths';
 import { knob } from './tuning';
@@ -97,7 +96,6 @@ export function darknessMult(h: Hero, floor?: DungeonFloor): number {
   if (hasRelic(h, 'moth_wing') || hasRelic(h, 'shadow_warden')) m *= 0.75;
   if (wornRing(h, 'ring_gloam')) m *= 0.5;
   m *= gearStat(h, 'sanityLoss', { floor });
-  if ((h.oilTurns?.gravewax ?? 0) > 0) m *= GRAVEWAX_CALM;
   m *= (h.trial?.drain ?? 1) * (h.aid?.drain ?? 1);
   if ((h.sanityWard ?? 0) > 0) m *= SANITY.wardMult;
   return Math.max(SANITY.minResist, m) * knob('sanityLoss');
