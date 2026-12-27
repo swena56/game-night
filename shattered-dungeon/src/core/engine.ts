@@ -1,3 +1,4 @@
+import { askFloor } from './floorHeart';
 import type { TieId } from './encounterTies';
 import { sigilHolds, sigilKnits } from './aegis';
 import { aidMults, sanitizeAids } from './aids';
@@ -2687,9 +2688,6 @@ export class GameEngine {
         const tr = ABYSSAL_ECHO_TRAITS[nextFloor.abyssalEchoTrait];
         this.addLog(`${tr.icon} Guardian Echo Mutation — ${tr.name}: ${tr.desc}`, 'boss');
       }
-      if (firstVisit && nextFloor.heartNote) {
-        this.addLog(`🧭 ${nextFloor.heartNote.title}: ${nextFloor.heartNote.hint}`, 'info');
-      }
       const forkLine = describeForks(this.getDescents());
       if (forkLine) this.addLog(forkLine, 'info');
       const call = firstVisit ? rescueCall(nextFloor, hero) : null;
@@ -2697,8 +2695,10 @@ export class GameEngine {
       if (nextDepth % 5 === 0) {
         this.addLog('An ominous presence guards the chamber ahead...', 'boss');
       } else {
-        const cue = approachCue(nextDepth, this.state.config.maxDepth);
-        if (cue) this.addLog(cue, 'info');
+        // one voice on arrival: what the floor asks, or else the guardian further down
+        const asks = firstVisit && !this.state.config.bossRush ? askFloor(nextFloor, this.state.floors[nextDepth - 1]?.heart?.kind, hero) : null;
+        const cue = asks ?? approachCue(nextDepth, this.state.config.maxDepth);
+        if (cue) this.addLog(cue, asks ? 'loot' : 'info');
       }
       if (firstVisit && !this.state.config.bossRush && !isSideRun(this.state.config)) onNewDepth(hero, nextDepth, this.state.config.maxDepth, (t, tone) => this.addLog(t, tone));
       this.syncMeta();

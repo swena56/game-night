@@ -110,6 +110,8 @@ export interface BotOptions {
   ascension?: number;
   /** Play this engine (the live solo run) instead of building one from seed/class. */
   engine?: GameEngine;
+  /** What it does about a floor's question (core/floorHeart.ts): goes to it and takes the offer, or keeps out of that room. Neither by default. */
+  heart?: 'always' | 'never';
   /** Called before every bot decision (QA invariant sweeps). */
   onStep?: (eng: GameEngine) => void;
 }
@@ -227,6 +229,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       .filter((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === eng.state.currentDepth))
       .reduce((n, i) => n + i.quantity, 0);
 
+  /** Decisions spent on each floor's question. */
+  const heartTries = new Map<number, number>();
   let floorStart = 0;
   let depthNow = 1;
   const floors: FloorStat[] = [];
@@ -283,6 +287,8 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   let fireSkip = 0; // no fire near when it last looked: don't search again every step
   let lampGoal: string | undefined; // the cold sconce it is walking to
   const steppedRound = new Set<string>(); // foes it has walked round once for a kick
+  const trail: number[] = []; // its last tiles
+  let letLie = 0; // sleepers are left alone until this turn
   const noWay = new Map<string, number>(); // turns spent waiting on a visible foe with no path to it
   for (let step = 0; step < maxTurns * 3 && eng.state.status === 'playing' && eng.state.turn < maxTurns; step++) {
     yield;
@@ -333,7 +339,12 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     }
     const before = eng.state.turn;
     const keysBefore = keyCount();
-    const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
+    let foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
+    // a sleeper seen from one tile and hidden from the next sent it to and fro for ever: after a while it lets it lie
+    trail.push(hero.y * floor.width + hero.x);
+    if (trail.length > 24) trail.shift();
+    if (trail.length === 24 && new Set(trail).size <= 3 && foes.length && foes.every((e) => e.aiState === 'sleeping')) letLie = eng.state.turn + 40;
+    if (eng.state.turn < letLie) foes = foes.filter((e) => e.aiState !== 'sleeping' || chebyshev(e.x, e.y, hero.x, hero.y) <= 1);
     // a warded boss can't be hurt: fight what holds the ward up (its marked tiles are still read from `foes`)
     // a foe in sight across a chasm, with no way to it: after a few turns of waiting for it to come, get on with the floor
     const near = withoutWardedBoss(foes).filter((e) => (noWay.get(e.id) ?? 0) < 12 || chebyshev(hero.x, hero.y, e.x, e.y) <= 1).sort((a, b) => Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) - Math.max(Math.abs(b.x - hero.x), Math.abs(b.y - hero.y)))[0];
@@ -745,7 +756,29 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     // 5. explore, unless the floor has run long; then head for the stairs
     // (phase 6 §6: a long floor whose stairs were never seen left the bot searching one spot forever — keep exploring)
     const exitSeen = Boolean(getTile(floor, floor.exit.x, floor.exit.y)?.explored);
-    const target = eng.state.turn - floorStart < floorTurns || (!exitSeen && !overdue()) ? eng.findAutoExploreTarget() : null;
+    const asks = opts.heart && floor.heart;
+    const askRoom = asks ? getTile(floor, asks.x, asks.y)?.roomId ?? -1 : -1;
+    // the bot knows where it is, as a player told "to the north-east" soon would; it goes once it is fit for it
+    if (asks && opts.heart === 'always' && (heartTries.get(floor.depth) ?? 0) < 90 && hero.hp > hero.maxHp * 0.6) {
+      heartTries.set(floor.depth, (heartTries.get(floor.depth) ?? 0) + 1);
+      const d = chebyshev(hero.x, hero.y, asks.x, asks.y);
+      const chest = floor.chests.find((c) => c.x === asks.x && c.y === asks.y);
+      const solid = chest || asks.kind === 'strange' || asks.kind === 'altar' || asks.kind === 'meeting';
+      if (d === 1 && solid) {
+        // the first bump asks, the second accepts
+        heartTries.set(floor.depth, (heartTries.get(floor.depth) ?? 0) + 30);
+        eng.moveOrAct(asks.x - hero.x, asks.y - hero.y);
+        if (eng.state.turn !== before) continue;
+      } else if (d > 0) {
+        const p = findPath(floor, hero.x, hero.y, asks.x, asks.y, { avoidHazards: true, allowGoalOccupied: true });
+        if (p.length > 0) {
+          eng.moveOrAct(p[0].x - hero.x, p[0].y - hero.y);
+          if (eng.state.turn !== before) continue;
+        } else heartTries.set(floor.depth, 99);
+      }
+    }
+    const keepOut = opts.heart === 'never' && askRoom >= 0 ? (x: number, y: number) => getTile(floor, x, y)?.roomId !== askRoom : undefined;
+    const target = eng.state.turn - floorStart < floorTurns || (!exitSeen && !overdue()) ? eng.findAutoExploreTarget(keepOut) : null;
     const here = getTile(floor, hero.x, hero.y);
     if (!target && here?.type === TileType.StairsDown && !eng.isOnPerilousStairs()) {
       if (eng.useStairs()) continue;

@@ -892,8 +892,8 @@ export interface DungeonFloor {
   flameDist?: number[];
   /** Endless Abyssal Descent: secondary convergence modifier active on this floor. */
   secondaryModifier?: FloorModifier;
-  /** Roadmap TW-808: highlighted feature for this floor, announced once near entrance. */
-  heartNote?: { kind: string; title: string; hint: string };
+  /** The one thing this floor asks (floorHeart.ts, TW-808), settled on arrival. */
+  heart?: import('./floorHeart').FloorHeart;
   /** Abyssal Guardian Echo mutation on endless boss floors. */
   abyssalEchoTrait?: AbyssalEchoTraitId;
   /** Crown Ascent: whether this floor's pursuit threat has been quelled. */

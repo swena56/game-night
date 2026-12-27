@@ -357,7 +357,6 @@ export function generateFloor(
         }
       }
       if (depth > 25) applyEndlessFloorLayer(floor, floorSeed, allocId);
-      if (!isBossFloor && opts.chambers !== false) floor.heartNote = pickFloorHeart(floor, floorSeed);
       return floor;
     }
   }
@@ -3456,34 +3455,6 @@ function applyEndlessFloorLayer(floor: DungeonFloor, floorSeed: number, allocId:
       });
     }
   }
-}
-
-/** TW-808: highlight one existing standout hook on each standard floor without adding new markers or clutter. */
-function pickFloorHeart(floor: DungeonFloor, floorSeed: number): DungeonFloor['heartNote'] {
-  const options: NonNullable<DungeonFloor['heartNote']>[] = [];
-  if (floor.situation) {
-    options.push({ kind: 'situation', title: 'Reactive Chamber', hint: floor.situation.lore.split('.')[0] + '.' });
-  }
-  if (floor.sleepers) {
-    options.push({ kind: 'sleepers', title: 'Slumbering Hoard', hint: 'Foes lie asleep around unguarded loot in the dark.' });
-  }
-  if (floor.ways?.length) {
-    options.push({ kind: 'way', title: 'Sealed Wall', hint: 'A wall on this floor opens to element, darkness, or noise rather than a key.' });
-  }
-  if (floor.strange) {
-    options.push({ kind: 'strange', title: 'Strange Place', hint: 'An unusual room sits off the main route with a steep offer.' });
-  }
-  if (floor.meeting) {
-    options.push({ kind: 'meeting', title: 'A Waiting Figure', hint: 'Someone waits on this floor with a choice that follows you down.' });
-  }
-  if (floor.treasuries?.length) {
-    options.push({ kind: 'treasury', title: 'Crystal Vault', hint: 'An elite carries a crystal key to a locked vault here.' });
-  }
-  if (floor.enemies.some((e) => e.isElite && !e.isBoss)) {
-    options.push({ kind: 'elite', title: 'Empowered Threat', hint: 'An elite foe prowls this floor with rare treasure.' });
-  }
-  if (!options.length) return undefined;
-  return options[hashSeed(`heart|${floorSeed}|${floor.depth}`) % options.length];
 }
 
 /**

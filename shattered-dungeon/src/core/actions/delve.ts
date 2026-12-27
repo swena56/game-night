@@ -4,6 +4,7 @@
  * serialise, so co-op clients see it through the normal state sync; the light itself (which tiles are lit) is
  * derived from `sconce.lit`, never from the renderer's lights.
  */
+import { meetHeart, speaksUp } from '../floorHeart';
 import { describeSeep } from '../seeps';
 import { describeWorks, GLOW_RADIUS, glowing } from '../regionMechanics';
 import { describeDiscovery } from './discovery';
@@ -451,8 +452,9 @@ export function afterHeroStep(ctx: DelveCtx): void {
     }
     if (!seen) continue;
     v.clued = true;
-    ctx.log(`📜 ${v.lore}`, 'info');
+    ctx.log(speaksUp(floor, v) ? `📜 ${v.lore}` : v.lore, 'info');
   }
+  meetHeart(floor, ctx.heroes());
   // World building: landmarks, storytelling scenes and the guttering chamber
   noticeWorld(ctx);
   tickRegional(ctx);

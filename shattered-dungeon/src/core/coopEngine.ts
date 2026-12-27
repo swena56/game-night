@@ -47,6 +47,7 @@ import { answerMeeting } from './actions/meetings';
 import { newThreads, placeMeeting, spreadWord } from './meetings';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { QUEST_VOICES } from './npcVoices';
+import { askFloor } from './floorHeart';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, tickFlares, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
@@ -4752,8 +4753,9 @@ export class CoopEngine {
       const rMeta = REGION_META[getRegionForDepth(nextDepth)];
       this.addLog(`⬇️ The party descended to ${nextDepth > 25 ? `Abyssal ${rMeta.name}` : rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
       if (freshFloor) {
-        const cue = approachCue(nextDepth, this.state.settings.maxDepth);
-        if (cue) this.addLog(cue, 'info');
+        const asks = this.state.match ? null : askFloor(nextFloor, floor.heart?.kind);
+        const cue = asks ?? approachCue(nextDepth, this.state.settings.maxDepth);
+        if (cue) this.addLog(cue, asks ? 'loot' : 'info');
       }
       if (routeLine) this.addLog(routeLine, 'info');
       const forkLine = describeForks(nextFloor.descents ?? []);
