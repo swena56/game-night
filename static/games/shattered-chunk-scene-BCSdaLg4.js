@@ -1,8 +1,8 @@
 var c0 = Object.defineProperty;
 var d0 = (i, t, e) => t in i ? c0(i, t, { enumerable: !0, configurable: !0, writable: !0, value: e }) : i[t] = e;
 var x = (i, t, e) => d0(i, typeof t != "symbol" ? t + "" : t, e);
-import { M as ve, a as u0, m as p0, s as ut, b as Ut, B as N, S as Z, f as oe, c as Va, p as b, d as Ht, e as q, g as dt, l as jt, h as at, r as vs, i as $i, j as $a, k as Ua, n as Tt, o as Ha, q as ss, t as fe, u as me, v as f0, w as m0, x as uo, y as g0, z as w0, A as Cs, C as po, D as y0, E as M0, F as x0, G as b0, H as S0, I as v0, J as P0, K as k0, L as I0, N as C0, O as T0, P as _0, Q as z0, R as D0, T as A0, U as G0, V as R0, W as F0, X as L0, Y as B0, Z as E0, _ as fo, $ as O0, a0 as W0, a1 as N0, a2 as V0, a3 as $0, a4 as mo, a5 as U0, a6 as H0, a7 as go, a8 as j0, a9 as X0, aa as Y0, ab as K0, ac as q0, ad as Q0, ae as Z0, af as J0, ag as tn, ah as wo, ai as yo, aj as en, ak as sn, al as on, am as an, an as nn, ao as rn, ap as Mo, aq as ln, ar as hn, as as cn, at as dn, au as un, av as pn, aw as Ts, ax as xo, ay as fn, az as mn, aA as gn, aB as wn, aC as yn, aD as Mn, aE as xn, aF as bn, aG as Sn, aH as vn, aI as ri, aJ as Pn, aK as kn, aL as In, aM as Cn, aN as Tn, aO as _n, aP as zn, aQ as Dn, aR as An } from "./shattered-chunk-models-ByRHaXlR.js";
-import { dN as E, d$ as je, e0 as Ui, f as Us, e1 as Gn, e2 as Rn, e3 as Fn, e4 as Oe, e5 as Ln, e6 as Bn, dI as En, e7 as ja, a8 as On, e8 as is, e9 as Wn, ea as bo, eb as So, ec as Nn, ed as Hs, ee as Vn, ef as $n, eg as Un, eh as Hn, ei as jn, df as Xn, aJ as Yn, aI as Kn, ej as qn, ek as Qn, el as Zn, em as Xa, en as Jn, dz as tr, h as er, c as sr, eo as ir, ep as or, eq as ar, er as nr, es as rr, et as lr, eu as hr, ev as cr, dH as dr, ew as ur, dJ as pr, ex as fr, ey as vo, ez as We, eA as mr } from "./shattered-chunk-gameNightEntry-Dh9JOYot.js";
+import { M as ve, a as u0, m as p0, s as ut, b as Ut, B as N, S as Z, f as oe, c as Va, p as b, d as Ht, e as q, g as dt, l as jt, h as at, r as vs, i as $i, j as $a, k as Ua, n as Tt, o as Ha, q as ss, t as fe, u as me, v as f0, w as m0, x as uo, y as g0, z as w0, A as Cs, C as po, D as y0, E as M0, F as x0, G as b0, H as S0, I as v0, J as P0, K as k0, L as I0, N as C0, O as T0, P as _0, Q as z0, R as D0, T as A0, U as G0, V as R0, W as F0, X as L0, Y as B0, Z as E0, _ as fo, $ as O0, a0 as W0, a1 as N0, a2 as V0, a3 as $0, a4 as mo, a5 as U0, a6 as H0, a7 as go, a8 as j0, a9 as X0, aa as Y0, ab as K0, ac as q0, ad as Q0, ae as Z0, af as J0, ag as tn, ah as wo, ai as yo, aj as en, ak as sn, al as on, am as an, an as nn, ao as rn, ap as Mo, aq as ln, ar as hn, as as cn, at as dn, au as un, av as pn, aw as Ts, ax as xo, ay as fn, az as mn, aA as gn, aB as wn, aC as yn, aD as Mn, aE as xn, aF as bn, aG as Sn, aH as vn, aI as ri, aJ as Pn, aK as kn, aL as In, aM as Cn, aN as Tn, aO as _n, aP as zn, aQ as Dn, aR as An } from "./shattered-chunk-models-ND9sYU40.js";
+import { dN as E, d$ as je, e0 as Ui, f as Us, e1 as Gn, e2 as Rn, e3 as Fn, e4 as Oe, e5 as Ln, e6 as Bn, dI as En, e7 as ja, a8 as On, e8 as is, e9 as Wn, ea as bo, eb as So, ec as Nn, ed as Hs, ee as Vn, ef as $n, eg as Un, eh as Hn, ei as jn, df as Xn, aJ as Yn, aI as Kn, ej as qn, ek as Qn, el as Zn, em as Xa, en as Jn, dz as tr, h as er, c as sr, eo as ir, ep as or, eq as ar, er as nr, es as rr, et as lr, eu as hr, ev as cr, dH as dr, ew as ur, dJ as pr, ex as fr, ey as vo, ez as We, eA as mr } from "./shattered-chunk-gameNightEntry-CaDNYHZI.js";
 import * as h from "./shattered-three.js";
 import { Mesh as gr, OrthographicCamera as wr, BufferGeometry as yr, Float32BufferAttribute as Po, ShaderMaterial as Xe, UniformsUtils as ei, Vector2 as pe, WebGLRenderTarget as js, HalfFloatType as Xs, NoBlending as Mr, Clock as xr, Color as si, Vector3 as os, AdditiveBlending as br, MeshBasicMaterial as Sr, RawShaderMaterial as vr, ColorManagement as Pr, SRGBTransfer as kr, LinearToneMapping as Ir, ReinhardToneMapping as Cr, CineonToneMapping as Tr, ACESFilmicToneMapping as _r, AgXToneMapping as zr, NeutralToneMapping as Dr, CustomToneMapping as Ar } from "./shattered-three.js";
 import { s as ko, r as Io } from "./shattered-chunk-graphicsQuality-D0qfmKq3.js";
@@ -7609,6 +7609,8 @@ const ht = class ht {
     x(this, "seamPulse", null);
     x(this, "glowBufSize", new h.Vector2());
     x(this, "bossGlowCol", new h.Color(16726832).multiplyScalar(0.42));
+    /** A competitive match is on: weapon arts have no Moment there. */
+    x(this, "inMatch", !1);
     /** Enemy attacks of one turn play one after another (#2588 item 7), so you can see who hit you. */
     x(this, "staggerQueue", []);
     x(this, "batchAttacks", 0);
@@ -8084,6 +8086,7 @@ const ht = class ht {
     t && this.camTarget.set(e.x, 0, e.y);
   }
   setCoopOverlay(t, e, s, o, a) {
+    this.inMatch = a !== void 0;
     const n = /* @__PURE__ */ new Set();
     for (const u of t) {
       if (u.dead) continue;
@@ -8267,7 +8270,7 @@ const ht = class ht {
     }
     const t = this.engine.getFloor(), e = this.engine.state.hero;
     for (const s of this.aimTargets()) {
-      const o = this.targeting.kind === "enemy" && "hp" in s && Vn(t, e, s, { surprise: $n(t, e, s) }).active, a = me("target", o ? 16498468 : 13214826, s.isBoss ? 0.7 : 0.44, o ? 0.9 : 0.6);
+      const o = !this.inMatch && this.targeting.kind === "enemy" && "hp" in s && Vn(t, e, s, { surprise: $n(t, e, s) }).active, a = me("target", o ? 16498468 : 13214826, s.isBoss ? 0.7 : 0.44, o ? 0.9 : 0.6);
       if (a.rotation.x = -Math.PI / 2, a.position.set(s.x, 0.05, s.y), this.targetingGroup.add(a), this.targeting.kind === "line") continue;
       if (this.targeting.kind === "adjacent" && "hp" in s) {
         const l = Un(t, e.x, e.y, s);
