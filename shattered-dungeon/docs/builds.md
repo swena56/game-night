@@ -77,13 +77,13 @@ or Uncommon gear: three kinds a smith, one property a piece, the result shown be
 
 ## Stacking
 
-1. Worn weapon, armor and ring count. The pack does not.
+1. Whatever is worn counts: nine slots since 1.5.0. The pack does not. A match keeps weapon, armor and one ring.
 2. The same property worn twice counts once.
 3. Multipliers multiply; critical chance, healing, thorns and noise add.
 4. `LIMITS` then holds the total, whatever was stacked (critical chance 45%, healing 20% of damage, damage taken never
    below 55%, hazards never below 40% and never below 1 damage).
-5. A trigger can not set off another trigger. At most 4 fire per hero per turn. They answer in a fixed order: weapon, armor,
-   ring. Each effect of one property has its own rest.
+5. A trigger can not set off another trigger. At most 4 fire per hero per turn. They answer in slot order: weapon, armor,
+   helmet, gloves, boots, rings, trinkets. Each effect of one property has its own rest.
 6. Rests are kept on the hero, so swapping gear does not reset them.
 7. All gear together returns at most 100 oil and 30 sanity per floor.
 

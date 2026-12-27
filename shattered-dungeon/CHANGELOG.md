@@ -2,6 +2,34 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.5.0 (unreleased): what you wear, and room to carry it
+
+A full pack got in the way on a third of all steps, finds were too alike, and the backpack was hard to use.
+
+### Nine slots
+- Weapon, armor, **helmet, gloves, boots**, two rings and two **trinkets**. Trinkets work when worn, no longer from anywhere in the pack.
+- 30 new things: 8 helmets, 8 gloves, 8 boots, and six trinkets for ways of playing that had none. Each does one thing you can read.
+  You see what you wear on your hero.
+- 14 near-duplicates are gone. One in a saved run becomes the thing it resembled, and its recipe makes that.
+
+### A gear bag and pouches
+- The bag holds gear and wands: 16 slots, up to 28. Potions, scrolls, food, throwing things and curios have pouches of their own, with
+  a limit for each kind. A Pack Strap makes both larger.
+- A pouch takes what fits and leaves the rest where it lay.
+
+### The backpack
+- Your hero with everything worn, the bag, the pouches and the details on one screen. A phone shows gear or supplies.
+- Search, sorting, sets and pickup rules are behind one Options button. Salvage asks only when the thing might be missed.
+- **A good find shows itself:** a card for Rare and better with Wear, Keep and Salvage. It takes no turn, and Settings can turn it off.
+
+### Finds
+- The same few relics, rings and wands no longer come up again and again. Elites leave more kinds of thing, unlit rooms hide supplies, and
+  plain weapons and armor turn up as coin.
+
+### Older runs
+- Saved runs load and lose nothing, even with more than the bag holds. Run codes and boards from before 1.5.0 are marked as from another version.
+- Matches between players keep the three slots they were tuned for.
+
 ## Unreleased: fights that ask something
 
 Fights were too often against one foe, from a distance, with an answer that never changed. This round adds no foes and no regions to

@@ -369,7 +369,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** every class is within 12 points of the average. **Test:** the class table in the nightly. **Performance:** none. **Done:** one person plays three classes and describes them differently.
 
 #### TW-302 Fewer things, better choices
-**P1 · L · risk: players love their hoards · status: partial (two economy rounds; wand refills and dearer mending in 1.3; 1.4: two true duplicates merged and a find can be salvaged where it lies; pouch and merchant offers are open) · needs: 204, decision 7**
+**P1 · L · risk: players love their hoards · status: partial (two economy rounds; wand refills and dearer mending in 1.3; 1.4: two true duplicates merged and a find can be salvaged where it lies; 1.5: pouches, 14 more merged, nine slots, see items-1.5.md; merchant offers and what gold is worth are open) · needs: 204, decision 7**
 - **Evidence:** 149 item templates. The pack is full on 27–38% of steps in the middle floors in economy runs. Spending nothing won 2 of 12, the same as spending well. Median purse at the end: 2,647.
 - **Problem:** tidying instead of deciding. **Solution:** merge near-duplicates; one pouch for common supplies; three real offers per merchant; more purchases that change the *next* floors.
 - **Player benefit:** a find is worth a pause. **Approach:** count what fills packs and what is never used, then cut. Turn removed items into gold on load. **Files:** `core/content.ts`, `core/inventoryRules.ts`, `core/economy.ts`, `core/merchantStock.ts`, `ui/MerchantModal.tsx`.
@@ -732,6 +732,9 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 ## 18. What to do next, and why
 
 Written 27 December 2026, once the gameplay plan (section 20) was built. **Status: proposal; the owner chose to merge first, 27 December.** It replaces the advice to land 1.1.1, which is long done.
+
+**Changed by the owner, 27 December:** the inventory and item round (1.5.0, [items-1.5.md](items-1.5.md)) goes ahead of the steps below, and departs from "it adds nothing": it
+brings 30 new pieces and takes 14 old ones out. Step B is then played on 1.5.0, with one question more: is the backpack easy to use?
 
 **The next phase is to land it, play it and make it steady. It adds nothing.** Three rounds of rules (companies, guardians, the depths below 25) have been judged only by test players, and those
 don't get bored, confused or annoyed. Three targets were missed, and only a person can say whether they matter.

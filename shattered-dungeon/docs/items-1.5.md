@@ -115,3 +115,17 @@ Six styles had no trinket. Like the others, each has a price.
 | Still-Head | alchemy | A potion or scroll gives 8 shielding (every 8 turns) | Food, potions and gear heal you 10% less |
 | Gallows Token | curse | With one cursed or pact piece worn, +8% damage; with three, blows hurt 12% less too | The Hollow notices you half again as fast |
 | Plumb Bob | precision | Your critical hits strike a quarter harder | Foes notice you from 1 tile farther |
+
+## Items no bot run turned up
+
+In 120 full runs the bot never held these. None of them is out of reach of a player:
+
+| Items | Why the bot has none |
+|---|---|
+| Gloamhood, Herbalist's Gloves, Pilgrim's Sandals, Lamplighter's Sword, Tollkeeper's Mail, Unlit Shroud, Broker's Ring, Wand of Hush, Scroll of Rekindling, Stillglass Ward, Lampblack Salt, Keeper's Charm, Gloam Ring | Merchants sell them; the bot doesn't buy them. All were on the tables of 40 counted dungeons |
+| Riveter's Pike, Two-Crowned Misstrike, Hearth Hardtack | Prizes or trades of one room in one region, which the bot doesn't work through |
+| Glassroot Lamp, Chargrilled Meat, Cracked Insulator | Made, not found: brewed, cooked by a fire, or what is left of a Porcelain Insulator |
+| Bell | Lies in treasure rooms and barricaded vaults, which the bot seldom opens |
+| Relic shards, lore pages, Awakening Spark, golden key, pickaxe, Pack Strap, gold | Not kept as items: counted, used on the spot, or only found past floor 25 or in side areas |
+
+The bot takes only two or three pieces of gear a run out of chests. A player who opens them all finds more than the counts above.
