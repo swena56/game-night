@@ -3362,7 +3362,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Piercing Lunge',
       icon: '🔱',
       range: 2,
-      summary: 'Lunges up to 2 tiles in a line: 115% damage (180% Moment against a wind-up or 2 lined-up foes, hitting between for 125%).',
+      summary: 'Lunges up to 2 tiles in a line: 115% damage (180% Moment on a foe two tiles off and coming, winding up, or in line with another, which takes 125%).',
     };
   }
   if (id.includes('axe')) {
@@ -3371,7 +3371,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Heavy Cleave',
       icon: '🪓',
       range: 1,
-      summary: 'Splitting strike (Vulnerable 4t): 115% damage, or 180% Moment against a shielded, shelled, warded or armored foe.',
+      summary: 'Splitting strike (Vulnerable 4t): 115% damage, or 180% Moment against a defender, a brute or golem, or a foe behind a shield, shell or ward.',
     };
   }
   if (id.includes('dagger') || id.includes('dirk') || id.includes('sai') || id.includes('assassin')) {
@@ -3389,7 +3389,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Concussive Smash',
       icon: '🔨',
       range: 1,
-      summary: 'Concussive impact (Paralysis 2t): 115% damage, or 180% Moment against a staggered, recovering or pinned foe.',
+      summary: 'Concussive impact (Paralysis 2t): 115% damage, or 180% Moment on a foe off balance or backed against a wall, door or another foe.',
     };
   }
   return {
@@ -3397,7 +3397,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
     name: 'Arc Sweep',
     icon: '⚔️',
     range: 1,
-    summary: 'Sweeping slash: 115% damage (180% Moment when cleaving 2+ adjacent foes, hitting up to 2 extras for 110%).',
+    summary: 'Sweeping slash: 115% damage (180% Moment when a second foe stands beside you or the target; up to 2 more are hit for 110%).',
   };
 }
 

@@ -15,7 +15,7 @@
 import { botEdgePick } from '../core/loot';
 import { botPrepPick } from '../core/actions/prep';
 import { botRelicPick } from '../core/relics';
-import { kickPays, kickSetup, pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { kickPays, kickSetup, marksOnHero, pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { hasBridgeEscape } from '../core/bridgeSafety';
 import { wayOut } from '../core/bossMarks';
@@ -205,7 +205,10 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       const key = winding.map((e) => `${e.id}:${e.windup?.moveId ?? ''}`).join() + depth;
       if (key !== noticed) { noticed = key; sees = rng.chance(p.readsMarks); }
       const way = sees ? wayOut(floor, hero, marks) : null;
-      if (way?.length && step(way[0].x, way[0].y)) continue;
+      const braced = hero.statuses.some((st) => st.kind === 'braced');
+      // whoever fights up close would sooner take it on a set guard and strike back; the rest only when there is no way off
+      if (sees && !braced && (p.kicks || !way?.length) && marksOnHero(floor, hero).some((e) => !e.isBoss || !way?.length) && spent('brace')) continue;
+      if (way?.length && !(braced && p.kicks) && step(way[0].x, way[0].y)) continue;
     } else noticed = '';
 
     // staying alive
@@ -279,7 +282,6 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
         if (d <= 1 && kickPays(floor, hero.x, hero.y, near, s.turn) && spent('kickAt', near.x, near.y)) continue;
         const setup = d <= 2 && near.aiState === 'hunting' ? kickSetup(floor, hero, near) : null;
         if (setup && !setup.now && Math.max(Math.abs(setup.x - hero.x), Math.abs(setup.y - hero.y)) === 1 && !marks.some((t) => t.x === setup.x && t.y === setup.y) && step(setup.x, setup.y)) continue;
-        if (d <= 1 && near.windup && !hero.statuses.some((st) => st.kind === 'braced') && spent('brace')) continue;
       }
       if (d <= 1) {
         if (step(near.x, near.y)) continue;

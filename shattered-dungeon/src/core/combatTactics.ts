@@ -1,5 +1,6 @@
 import { ICE_SLIDE } from './elements';
 import { currentAt, drifts, SHOVE_SWEEP, sweptTo } from './regionMechanics';
+import { temperOf } from './foeMind';
 import { chebyshev, isSolid } from './fov';
 import { weaponFamily } from './loot';
 import { diagonalBlocked } from './pathfinding';
@@ -211,6 +212,18 @@ export function braceHero(hero: Hero, tx: number, ty: number): void {
   applyStatus(hero.statuses, 'braced', BRACE_TURNS, 1, 'brace');
 }
 
+/** The foes whose marked blows are about to land where the hero stands, the nearest first. */
+export function marksOnHero(floor: DungeonFloor, hero: Pick<Hero, 'x' | 'y'>): Enemy[] {
+  return floor.enemies
+    .filter((e) => e.hp > 0 && !e.isAlly && Boolean(e.windup?.tiles.some((t) => t.x === hero.x && t.y === hero.y)))
+    .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y));
+}
+
+/** Whom a brace is set against: whoever has marked the hero's tile, or else the nearest. One rule for both engines, the button and the bots. */
+export function braceAgainst<F extends { x: number; y: number }>(floor: DungeonFloor, hero: Pick<Hero, 'x' | 'y'>, near: F | undefined): Enemy | F | undefined {
+  return marksOnHero(floor, hero).find((e) => floor.tiles[e.y * floor.width + e.x]?.visible) ?? near;
+}
+
 /** Take the brace off a landed blow: the reduced damage when it came from the front, else the damage unchanged. */
 export function spendBrace(hero: Hero, fromX: number, fromY: number, damage: number): { damage: number; spent: boolean } {
   if (damage <= 0 || !heroBracedCovers(hero, fromX, fromY)) return { damage, spent: false };
@@ -225,6 +238,29 @@ export const WEAPON_ART_MOMENT_MULT = 1.8;
 export interface WeaponArtMomentResult {
   active: boolean;
   reason: string;
+}
+
+/** Whom a sword's sweep also catches: foes in reach that stand beside the hero or beside the one it is aimed at. */
+export function sweepExtras<E extends Enemy>(floor: DungeonFloor, hero: Pick<Hero, 'x' | 'y'>, target: Pick<Enemy, 'id' | 'x' | 'y'>, foes: readonly E[]): E[] {
+  return foes.filter(
+    (e) =>
+      e.id !== target.id &&
+      e.hp > 0 &&
+      !e.isAlly &&
+      ((chebyshev(hero.x, hero.y, e.x, e.y) <= 1 && !diagonalBlocked(floor, hero.x, hero.y, e.x - hero.x, e.y - hero.y)) ||
+        (chebyshev(target.x, target.y, e.x, e.y) <= 1 && !diagonalBlocked(floor, target.x, target.y, e.x - target.x, e.y - target.y))),
+  );
+}
+
+/** Not guards, but an axe was made for them. */
+const THICK_HIDED: ReadonlySet<Enemy['kind']> = new Set<Enemy['kind']>(['brute', 'golem']);
+
+/** Nowhere to give ground: a wall, a shut door or another foe right behind it, seen from the hero. */
+export function backedUp(floor: DungeonFloor, hero: Pick<Hero, 'x' | 'y'>, e: Enemy): boolean {
+  const x = e.x + Math.sign(e.x - hero.x);
+  const y = e.y + Math.sign(e.y - hero.y);
+  const t = x < 0 || y < 0 || x >= floor.width || y >= floor.height ? undefined : floor.tiles[y * floor.width + x];
+  return !t || isSolid(t.type) || t.type === TileType.DoorClosed || floor.enemies.some((o) => o.hp > 0 && o.id !== e.id && !o.isAlly && o.x === x && o.y === y);
 }
 
 /**
@@ -243,17 +279,9 @@ export function weaponArtMoment(
 ): WeaponArtMomentResult {
   const fam = weaponFamily(hero.equipment.weapon) ?? 'sword';
   if (fam === 'sword') {
-    const extras = (opts?.extraTargets ?? floor.enemies).filter(
-      (e) =>
-        e.id !== target.id &&
-        e.hp > 0 &&
-        !e.isAlly &&
-        chebyshev(hero.x, hero.y, e.x, e.y) <= 1 &&
-        !diagonalBlocked(floor, hero.x, hero.y, e.x - hero.x, e.y - hero.y),
-    ).length;
-    return extras > 0
-      ? { active: true, reason: 'Moment: cleaving 2+ adjacent foes (180%)' }
-      : { active: false, reason: 'Moment: cleave 2+ adjacent foes for 180%' };
+    return sweepExtras(floor, hero, target, opts?.extraTargets ?? floor.enemies).length > 0
+      ? { active: true, reason: 'Moment: two foes in one sweep (180%)' }
+      : { active: false, reason: 'Moment: catch a second foe beside you or your target for 180%' };
   }
   if (fam === 'spear') {
     if (Boolean(target.windup) || (target.pumpedUp ?? 0) > 0) {
@@ -265,20 +293,23 @@ export function weaponArtMoment(
     const mid = dist === 2
       ? floor.enemies.find((e) => e.hp > 0 && !e.isAlly && e.x === hero.x + dx && e.y === hero.y + dy && e.id !== target.id)
       : undefined;
-    return mid
-      ? { active: true, reason: 'Moment: 2 foes lined up (180%)' }
-      : { active: false, reason: 'Moment: pierce a wind-up or 2 lined-up foes for 180%' };
+    if (mid) return { active: true, reason: 'Moment: 2 foes lined up (180%)' };
+    const coming = dist === 2 && target.aiState === 'hunting' && !isPinned(target);
+    return coming
+      ? { active: true, reason: 'Moment: meeting it as it comes (180%)' }
+      : { active: false, reason: 'Moment: meet a foe two tiles off, winding up, or in line with another for 180%' };
   }
   if (fam === 'axe') {
     const hardened =
       hasStatus(target.statuses, 'barkskin') ||
       (target.shield ?? 0) > 0 ||
       Boolean(target.stageWard) ||
-      (target.dr ?? 0) >= 3 ||
-      Boolean(target.adaptiveGuard);
+      Boolean(target.adaptiveGuard) ||
+      temperOf(target.kind) === 'defender' ||
+      THICK_HIDED.has(target.kind);
     return hardened
-      ? { active: true, reason: 'Moment: splitting armor or shell (180%)' }
-      : { active: false, reason: 'Moment: strike a shielded, shelled, warded or armored foe for 180%' };
+      ? { active: true, reason: 'Moment: splitting a guard or shell (180%)' }
+      : { active: false, reason: 'Moment: strike a defender, a brute or golem, or a foe behind a shield, shell or ward, for 180%' };
   }
   if (fam === 'dagger') {
     const surprise =
@@ -292,9 +323,10 @@ export function weaponArtMoment(
       : { active: false, reason: 'Moment: ambush or flank your target for 180%' };
   }
   const offBalance = isPinned(target) || (target.recoveryTurns ?? 0) > 0 || Boolean(target.riposteReady);
-  return offBalance
-    ? { active: true, reason: 'Moment: crushing an off-balance foe (180%)' }
-    : { active: false, reason: 'Moment: smash a staggered, recovering or pinned foe for 180%' };
+  if (offBalance) return { active: true, reason: 'Moment: crushing an off-balance foe (180%)' };
+  return backedUp(floor, hero, target)
+    ? { active: true, reason: 'Moment: it has nowhere to give (180%)' }
+    : { active: false, reason: 'Moment: smash a foe that is off balance or backed against something for 180%' };
 }
 
 /** Find the first legal candidate enemy in range where the active weapon family's Moment triggers. */

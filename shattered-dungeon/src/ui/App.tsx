@@ -60,7 +60,7 @@ import { defaultCoopServerUrl,hasStoredCoopRoom } from '../net/coopUrl';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
-import { findWaitAttackStep,kickOutcome,pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { findWaitAttackStep,kickOutcome,marksOnHero,pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { weaponArtTargets } from '../core/actions/heroActions';
 import { isSideRun,runDepth } from '../core/runModes';
@@ -4404,13 +4404,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <kbd className="spd-keycap">K</kbd>
                 </button>
               )}
-              {!coopState?.match && !hasStatus(hero.statuses, 'braced') && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping' && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 3) && (
+              {!coopState?.match && !hasStatus(hero.statuses, 'braced') && (marksOnHero(eng.getFloor(), hero).length > 0 || eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping' && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 3)) && (
                 <button
                   className="spd-btn spd-act spd-act-art"
-                  title="Brace (Y): spend a turn; the next blow from the front within 2 turns deals 45% less"
+                  title={marksOnHero(eng.getFloor(), hero)[0]
+                    ? `Brace (Y): ${marksOnHero(eng.getFloor(), hero)[0].name}'s marked blow is coming. Braced, you take 45% less${marksOnHero(eng.getFloor(), hero)[0].isBoss ? '' : ' and it is left open to your next strike'}`
+                    : 'Brace (Y): spend a turn; the next blow from the front within 2 turns deals 45% less'}
                   onClick={() => void dispatchCoopOrLocal({ type: 'brace' }, () => eng.brace())}
                 >
-                  <UiIcon name="shield" /> Brace <kbd className="spd-keycap">Y</kbd>
+                  <UiIcon name="shield" /> Brace
+                  {marksOnHero(eng.getFloor(), hero)[0] && <span className="spd-act-note">{marksOnHero(eng.getFloor(), hero)[0].isBoss ? '−45%' : '−45%, opens it'}</span>}
+                  <kbd className="spd-keycap">Y</kbd>
                 </button>
               )}
               {eng.getAjarDoors().map((d) => {

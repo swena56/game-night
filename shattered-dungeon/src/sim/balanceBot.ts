@@ -473,6 +473,11 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
           eng.moveOrAct(best.dx, best.dy);
           if (eng.state.turn !== before) continue;
         }
+        // no way off it: meet it braced
+        if (!best && !hero.statuses.some((st) => st.kind === 'braced') && eng.brace()) {
+          bump(used, 'brace');
+          continue;
+        }
       }
     }
     // 2a. a foe shouting 'fully charged, move away NOW' gets obeyed: step to the reachable neighbour farthest from it.

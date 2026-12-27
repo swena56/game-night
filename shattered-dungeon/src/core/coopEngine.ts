@@ -129,7 +129,7 @@ import {
 import { describeForks, descentPreviews, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { blowLoudness, zapLoudness, galeFletching, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
-import { applyTacticalBonus, awardOpeningCharge, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
+import { applyTacticalBonus, awardOpeningCharge, braceAgainst, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { releaseWardSource, wardStatus } from './bossStages';
@@ -3216,12 +3216,12 @@ export class CoopEngine {
       }
 
       case 'brace': {
-        const near = [
+        const near = braceAgainst(floor, hero, [
           ...floor.enemies.filter((e) => e.hp > 0 && !e.isAlly),
           ...this.getAliveHeroes().filter((h) => h.id !== hero.id && !h.downed && hostile(this.state, hero, h)),
         ]
           .filter((e) => getTile(floor, e.x, e.y)?.visible)
-          .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y))[0];
+          .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y))[0]);
         if (!near || isPvp(this.state)) {
           this.lastRejectReason = near ? 'Bracing is not part of matches.' : 'Nothing in sight to brace against.';
           return 0;

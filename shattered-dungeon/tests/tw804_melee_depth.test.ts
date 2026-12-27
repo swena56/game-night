@@ -119,6 +119,68 @@ describe('TW-804 weapon art moments across all families', () => {
     e.riposteReady = true;
     expect(weaponArtMoment(floor, hero, e).active).toBe(true);
   });
+
+  it('An axe wants a guard to split, not just any tough foe', () => {
+    const { floor, hero, cx, cy } = flatSolo('warrior');
+    hero.equipment.weapon = createItemFromTemplate('hand_axe', 'w_axe', { identified: true });
+    const thief = addFoe(floor, 'thief', 't', cx + 1, cy);
+    thief.dr = 12;
+    expect(weaponArtMoment(floor, hero, thief).active).toBe(false);
+    for (const kind of ['prison_guard', 'crab', 'brute', 'golem'] as const) expect(weaponArtMoment(floor, hero, addFoe(floor, kind, kind, cx, cy + 1)).active, kind).toBe(true);
+  });
+
+  it('A mace wants a foe with nowhere to give ground', () => {
+    const { floor, hero, cx, cy } = flatSolo('warrior');
+    hero.equipment.weapon = createItemFromTemplate('mace', 'w_mace', { identified: true });
+    const e = addFoe(floor, 'rat', 'e', cx + 1, cy);
+    expect(weaponArtMoment(floor, hero, e).active).toBe(false);
+    floor.tiles[cy * floor.width + cx + 2].type = TileType.Wall;
+    expect(weaponArtMoment(floor, hero, e).active).toBe(true);
+    floor.tiles[cy * floor.width + cx + 2].type = TileType.Floor;
+    addFoe(floor, 'rat', 'behind', cx + 2, cy);
+    expect(weaponArtMoment(floor, hero, e).active).toBe(true);
+  });
+
+  it('A spear meets a foe two tiles off as it comes, not one that is held', () => {
+    const { floor, hero, cx, cy } = flatSolo('warrior');
+    hero.equipment.weapon = createItemFromTemplate('spear', 'w_spear', { identified: true });
+    const e = addFoe(floor, 'rat', 'e', cx + 2, cy);
+    expect(weaponArtMoment(floor, hero, e).active).toBe(true);
+    applyStatus(e.statuses, 'rooted', 3, 1, 'test');
+    expect(weaponArtMoment(floor, hero, e).active).toBe(false);
+  });
+
+  it('A sword sweeps on into a foe beside its target', () => {
+    const { eng, floor, hero, cx, cy } = flatSolo('warrior');
+    hero.equipment.weapon = createItemFromTemplate('worn_shortsword', 'w_sword', { identified: true });
+    const a = addFoe(floor, 'rat', 'a', cx + 1, cy);
+    const b = addFoe(floor, 'rat', 'b', cx + 2, cy);
+    expect(weaponArtMoment(floor, hero, a).active).toBe(true);
+    expect(eng.useWeaponArt(a.x, a.y)).toBe(true);
+    expect(b.hp).toBeLessThan(500);
+  });
+
+  it('A brace is set against whoever marked the hero, not the nearest foe, alone and in a party', () => {
+    const { eng, floor, hero, cx, cy } = flatSolo('warrior');
+    addFoe(floor, 'rat', 'near', cx - 1, cy);
+    const far = addFoe(floor, 'gnoll', 'far', cx + 3, cy);
+    const wind = { moveId: 'gnoll', tiles: [{ x: cx, y: cy }], fromX: far.x, fromY: far.y, name: 'Charge', icon: '!', counter: 'step aside' };
+    far.windup = wind;
+    expect(eng.brace()).toBe(true);
+    expect([hero.facingX, hero.facingY]).toEqual([1, 0]);
+
+    const settings: CoopRoomSettings = { seed: 'TW804-BR', difficulty: 'normal', maxPlayers: 4, maxDepth: 5, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'T', mode: 'coop' } as CoopRoomSettings;
+    const coop = new CoopEngine('TW804B', settings, [{ playerId: 'a', name: 'A', heroClass: 'warrior' }]);
+    const f = coop.getFloor();
+    const h = coop.state.heroes.a;
+    f.enemies = [];
+    for (let dx = -2; dx <= 3; dx++) { const t = f.tiles[h.y * f.width + h.x + dx]; if (t) { t.type = TileType.Floor; t.visible = true; } }
+    addFoe(f, 'rat', 'near', h.x - 1, h.y);
+    const g = addFoe(f, 'gnoll', 'far', h.x + 3, h.y);
+    g.windup = { ...wind, tiles: [{ x: h.x, y: h.y }], fromX: g.x, fromY: g.y };
+    void coop.handlePlayerCommand('a', { type: 'brace' }, { confirm: true });
+    expect([h.facingX, h.facingY]).toEqual([1, 0]);
+  });
 });
 
 describe('TW-804 opening charge refund & universal Brace riposte (solo + co-op)', () => {

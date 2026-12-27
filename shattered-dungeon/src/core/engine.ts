@@ -140,7 +140,7 @@ import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
 import { migrateSanity, SANITY, sanityOf, sanityTier } from './sanity';
 import { readMark } from './spectral';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
-import { applyTacticalBonus, awardOpeningCharge, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, kickSetup, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed, weaponArtMoment } from './combatTactics';
+import { applyTacticalBonus, awardOpeningCharge, braceAgainst, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, kickSetup, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed, weaponArtMoment } from './combatTactics';
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
 import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
@@ -2086,9 +2086,9 @@ export class GameEngine {
   public brace(): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
-    const near = this.getVisibleEnemies()
+    const near = braceAgainst(this.getFloor(), hero, this.getVisibleEnemies()
       .filter((e) => e.hp > 0 && !e.isAlly)
-      .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y))[0];
+      .sort((a, b) => chebyshev(a.x, a.y, hero.x, hero.y) - chebyshev(b.x, b.y, hero.x, hero.y))[0]);
     if (!near) {
       this.addLog('Nothing in sight to brace against.', 'info');
       return false;

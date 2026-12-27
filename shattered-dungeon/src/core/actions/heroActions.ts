@@ -1,7 +1,7 @@
 import { setFloorMapNote } from '../exploration';
 import { boonRing, getBoon } from '../boons';
 import { resolveHeroAttack, willSurpriseAttack } from '../combat';
-import { WEAPON_ART_BASE_MULT, WEAPON_ART_MOMENT_MULT, weaponArtMoment } from '../combatTactics';
+import { sweepExtras, WEAPON_ART_BASE_MULT, WEAPON_ART_MOMENT_MULT, weaponArtMoment } from '../combatTactics';
 import { createItemFromTemplate, getWeaponFamilyArt, HERO_CLASS_DEFS, ownTalent, talentRank, UNIVERSAL_TALENTS } from '../content';
 import { ALL_RINGS, ALL_WANDS, isBossDepth } from '../dungeon';
 import type { EventBus } from '../events';
@@ -105,9 +105,9 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
   };
   if (art.family === 'sword') {
     const mainDmg = strike(enemy, primaryMult, moment.active);
-    const extras = floor.enemies.filter((e) => e.id !== enemy.id && e.hp > 0 && !e.isAlly && chebyshev(hero.x, hero.y, e.x, e.y) <= 1 && !diagonalBlocked(floor, hero.x, hero.y, e.x - hero.x, e.y - hero.y)).slice(0, 2);
+    const extras = sweepExtras(floor, hero, enemy, floor.enemies).slice(0, 2);
     for (const ex of extras) strike(ex, 1.1, false);
-    ctx.log(`⚔️ ${art.name}${momentTag} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} adjacent foe(s)` : ''}!`, 'positive');
+    ctx.log(`⚔️ ${art.name}${momentTag} cleaves ${enemy.name} for ${mainDmg}${extras.length > 0 ? ` + ${extras.length} more` : ''}!`, 'positive');
   } else if (art.family === 'spear') {
     const dx = Math.sign(tx - hero.x);
     const dy = Math.sign(ty - hero.y);
