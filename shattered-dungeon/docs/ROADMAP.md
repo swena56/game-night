@@ -1,7 +1,7 @@
 # Torchworn: roadmap
 
 Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 26 December: 1.2 to 1.4.0 are merged and pushed to `main`.** Where a status line below says "uncommitted" or names a 1.2 to 1.4 branch,
-read "on `main`". **Next: the gameplay plan, [section 20](#20-the-gameplay-plan)**, a proposal. Each stage needs the owner's go-ahead.
+read "on `main`". **The gameplay plan, [section 20](#20-the-gameplay-plan), is built and merged to `main` (27 December), and waits to be played by hand.** Each stage needs the owner's go-ahead.
 
 | Read this | For |
 |---|---|
@@ -55,7 +55,7 @@ fourteen kinds of test player.
 
 The plan has seven stages. **Public release comes after the fifth.** Co-op stays in as it is, labelled beta, and its large rework waits until people are known to play it.
 
-**Next:** watch five people play (section 18 gives the reasons), and beside it the gameplay plan in section 20.
+**Next:** the owner plays it, then five people do (section 18). The gameplay plan of section 20 is built and on `main`.
 
 ---
 
@@ -572,7 +572,7 @@ Most of these are already built. The work is to let players see and cause them.
 | Salvage, dust, re-rolls, gambling, tempering | **Simplify** | Five sinks, and money still doesn't matter |
 | Free resting | **Change** | It erases the result of every fight |
 | Pit Fighter's combo that never fades | **Change or say so** | A rule nobody can see |
-| Endless descent after winning | **Leave alone, don't extend** | Little cost; few will reach it |
+| Endless descent after winning | **Extended after all**, by the owner's decision of 26 December 2026 (section 20, last part) | It was a stub: the same region for ever, foes that only grew |
 | Shared keystones | **Replace late** | Sameness where heroes should differ |
 | Handmade or generated? | **Handmade for five places** | The first two floors of a first run, guardian floors, strange rooms, landmarks, the last floor. Generation is best at everything between |
 | "Do it again to confirm" | **Replace** | Easy to do by accident |
@@ -731,24 +731,60 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 
 ## 18. What to do next, and why
 
-**The single most valuable initiative is TW-003: watch people play**, on a landed 1.1.1.
+Written 27 December 2026, once the gameplay plan (section 20) was built. **Status: proposal; the owner chose to merge first, 27 December.** It replaces the advice to land 1.1.1, which is long done.
 
-- **It decides the largest work in the plan.** Stages 2 to 4 are most of the effort, and rest on bot runs. If people also keep their distance from guardians, TW-204 is right. If
-  they already struggle, it would make the game worse.
-- **It is the cheapest item with the most influence.** Five half-hours, a protocol already written, no code beyond a merge.
-- **Every other gap can be closed later at the same price.** This one gets dearer with every change tuned without it.
+**The next phase is to land it, play it and make it steady. It adds nothing.** Three rounds of rules (companies, guardians, the depths below 25) have been judged only by test players, and those
+don't get bored, confused or annoyed. Two targets were missed, and only a person can say whether they matter.
 
-What it beats:
+| Step | What | Who | Size | Done when |
+|---|---|---|---|---|
+| **A. Close the gameplay plan** | Two measurements: stronger bolts for the Runecaster, and always against never taking a floor's question | Claude | S | Both are written into section 20 |
+| **Land it** | Merged to `main`. Still open: push, restart the local server; the public site stays the owner's | Owner's OK for each | S | The served build id is the one on `main` |
+| **B. Play it** | The four sittings below | Owner | about 90 minutes, a guess | Each row of the table has an answer |
+| **C. Answer what was felt** | Only the change the table names, one at a time, 120 runs each | Claude | S–M | The owner plays the changed part again |
+| **E. A nightly that can be believed** (TW-002) | Three of its eight jobs were red on 26 December: floors, Firefox and WebKit (the install fails), fixed pictures | Claude | S | Seven nights without a false alarm |
+| **F. A steady phone** (TW-005, TW-505) | The built-in benchmark on two phones and a desktop, then an hour of play. Then fix the largest cost it shows | Owner measures, Claude fixes | M | An hour on a mid-range phone without losing the picture |
+| **G. Five people** (TW-003) | Half an hour each, with `play-session-sheet.md` | Owner finds them | S | The top three findings each have a work item |
 
-| Rival | Why it comes second |
-|---|---|
-| The tension curve | The largest *measured* problem, but measured on players who never misread a screen |
-| Explore that keeps going | Certain value and already approved, so it is built *while* people are found |
-| Safe progress | The storage fault is real, so its fix goes out with, or right after, 1.1.1. It is a small, certain fix and needs no direction from players |
-| The look | The part of the game least often called broken |
-| Co-op | The largest cost, and nobody knows who plays it |
+```
+land ─> B ─> C ─┬─> F ─┐
+                └─> G ─┴─> choose stage 5's order
+A and E run beside them
+```
 
-TW-001 comes before it in time, since people should play the version with the fixes. It is tidying, not a direction.
+**B before the public site,** because people playing the wrong difficulty for a month is not easy to take back. Every balance change is a commit of its own, so any one can be undone. **F and G after C,** so
+that everyone plays and measures the same build.
+
+### The four sittings
+
+1. **Floors 1 to 3, as a newcomer would** (15 min). Then once more with "I know the genre" on.
+2. **Floors 4 to 10, with a hero you like** (40 min). The Mire Sovereign and Vex are the two guardians on the way.
+3. **One guardian from boss practice** (15 min): Auric or Vaelor, whose two attacks together start in the third stage.
+4. **A party of two, if somebody is there** (20 min). The keg button, a brace, a revive.
+
+### What each answer leads to
+
+| Asked after playing | If the answer is | Then |
+|---|---|---|
+| Did you have to think about a fight before floor 6? | No | Companies, not health: more guard-and-caster groups on floors 4 and 5 (`companies.ts`) |
+| Did a fight feel long or unfair? | Yes | Take back one step of `lateFoes.ts`. It is the newest and bluntest change |
+| Did you use a keg, a drop or a door on purpose? | No | The room's 4% of kills is real for people too: make the chance easier to see before adding more of it |
+| Could you say what each guardian wanted? | No | Clearer marks for the second attack |
+| Were the guardians too kind? | Yes | A quicker rhythm for heroes with good gear only, since harder settings shut out shop gear |
+| Did you do what the floor asked near the stairs? | Always, or never noticed | Always: it costs too little. Never: say it louder, once |
+| Did floor 1 to 3 feel like school? | Yes | Turn the lessons off after a first finished run |
+
+### After it
+
+Stage 5 (look, voice and story), in the order the five people suggest. Without them: TW-502's last step first, since the owner's look at the foes in motion is all it waits for, then the twelve weakest
+creatures (TW-501), then guardian themes (TW-503).
+
+**187 of the 256 Torchworn reports are still marked open, and some are already built** (tapping the map to walk, #2773; the larger bag, #2774; foes' attack moves, #2787). Going through them once is a small job for step E's quiet hours,
+and would show what players still miss.
+
+**Not in this phase:** new foes, items, regions or modes; the large co-op rework; chasing the two missed targets with bots; moving charge at rest (dropped, decision 13).
+
+**Needed from the owner:** the time for B, a yes for the push and for the restart, two phones for F, and an answer to decision 9 (can five people be found?).
 
 ---
 
@@ -773,7 +809,7 @@ tile is hit and every marked attack can be escaped; no permanent power; merges, 
 
 ## 20. The gameplay plan
 
-Written 26 December 2026 against `main` at `d10bfda0` (1.4.0). **Status: proposal, nothing built.** It comes next in the order of work, before stage 5. Items TW-801 to TW-809.
+Written 26 December 2026 against `main` at `d10bfda0` (1.4.0). **Status: built, and merged to `main` on 27 December 2026, except TW-803 (dropped). No person has played it yet.** What was built and what it measured is at the end of this section. Items TW-801 to TW-809.
 
 ### In short
 
@@ -844,7 +880,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 ### The items
 
 #### TW-801 Measure fights, not only runs
-**P0 for the rest · size S · risk low · status: tried in a scratch script, not in the project**
+**P0 for the rest · size S · risk low · status: built**
 - **Problem:** the report knows who won. It doesn't know which fights mattered or what the hero did in them.
 - **Solution:** for each fight record its cost in health, number of foes, turns, kinds of action, and kills by blow, art, wand, throw and room. Add two test players on the same seeds: one that stays at arm's length and one that stays away. The gap between them is the number this plan has to close.
 - **Files:** `src/sim/metrics.ts`, `report.ts`, `agents.ts`, `onePage.ts`.
@@ -852,7 +888,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Done:** a 1.4.1 baseline of 120 runs is saved, and says whether the win rate really is over 35%.
 
 #### TW-802 Foes come in company
-**P1 · L · risk: moves the win rate, floors change · needs: 801**
+**P1 · L · risk: moves the win rate, floors change · needs: 801 · status: built**
 - **Evidence:** 51% of fights are against one foe. The temperaments built in 1.4 (guards that screen casters, packs that wait outside a passage, menders that hang back) all need company, so half the time none of them can show.
 - **Solution:** deal most of a floor's foes as companies of two to four in one room, and the rest as lone scouts.
 
@@ -879,7 +915,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Done:** testers say what they were saving a charge for. If they say it is a chore, go back to today's tick and try half speed at rest.
 
 #### TW-804 A reason to be close
-**P1 · M · risk: more to read on screen · needs: 802**
+**P1 · M · risk: more to read on screen · needs: 802 · status: built**
 - **Evidence:** plain blows are 10% of fighting turns, arts 12%.
 - **Solution,** all with rules and states that exist:
   1. **An art has its moment.** About 110% at any time and 180% in its own situation, shown on the button before it is spent:
@@ -899,7 +935,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Done:** somebody changes weapon because of what it *does*, not its numbers.
 
 #### TW-805 Fights happen beside something
-**P1 · M · risk: clutter · needs: 802 · finishes TW-403**
+**P1 · M · risk: clutter · needs: 802 · finishes TW-403 · status: built**
 - **Evidence:** kicks are 2% of fighting turns. TW-403 found a set-up near in 26% of fights and ready in 3%. The rules work; things stand in the wrong places.
 - **Solution:** when a company is placed, prefer a room with something to use, or move a prop the floor already has to within three tiles of where they stand: a keg, oil, water, a ledge, a door to shut, a lamp to put out. At most one prop a company, and nothing added.
 - **Approach:** one signature play a region: water and lightning; doors and gates; ledges; statues and cover; lava and ice. Teach the test players to walk one step round for a kick (`kickSetup` already finds it).
@@ -908,7 +944,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Done:** four in five testers tell a story about a room.
 
 #### TW-806 Guardians, again
-**P1 · M · risk: shuts out poor gear · needs: 802, 804**
+**P1 · M · risk: shuts out poor gear · needs: 802, 804 · status: built**
 - **Evidence:** 36% of guardian fights cost the capable player nothing, and the careful one lost 3 of 179. 1.3 stopped short because a harder version was unfair to a hero in shop gear.
 - **Solution:** measure first, against a hero who arrives with everything full, since charges still come back at rest (803 was dropped). Then, only if needed, one change: from the second stage a guardian's marks and its arena act in the same turn, so the safe tile has to be *chosen*. No more health, and no bigger blows.
 - **Files:** `core/bossScripts.ts`, `core/encounter.ts`. One guardian at a time, Vex first, because light is the game's idea.
@@ -916,7 +952,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Done:** three people can say what each guardian wanted.
 
 #### TW-807 A hero is a way of fighting
-**P2 · L · risk: test load · needs: 804 · finishes TW-303**
+**P2 · L · risk: test load · needs: 804 · finishes TW-303 · status: built**
 - **Problem:** the four keystones are the same for all six heroes, and much of what a path gives is a percentage.
 - **Solution:** one class keystone at level 18, a choice of two that change what a turn can be. Two heroes at a time. First ideas:
 
@@ -933,7 +969,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Accept when:** every hero is within 12 points of the average over 120 runs each; the share of each kind of action differs by 15 points or more between any two heroes. **Done:** one person plays three heroes and describes them differently.
 
 #### TW-808 A floor has a question
-**P2 · M · risk: a checklist · needs: 802**
+**P2 · M · risk: a checklist · needs: 802 · status: built**
 - **Problem:** a floor offers seals, altars, meetings, sleepers, odd walls and quests with equal voice, so none is *the* thing about it.
 - **Solution:** each ordinary floor picks one of the things it already holds as its heart. You learn of it near the stairs, by a sound, a sign or a glow, and it costs something you have to weigh: health, light, or a fight you could walk past. The others get quieter.
 - **Approach:** choose and announce; build nothing. Never the same kind two floors running. No marker and no list of tasks.
@@ -941,7 +977,7 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 - **Accept when:** 40–70% of testers go for it, since near 0 or 100% means it isn't a choice; test players who always take it and never take it win within 8 points of each other. **Done:** asked about a floor, people name its heart.
 
 #### TW-809 The first three floors ask something
-**P1 · S–M · risk: scares newcomers · needs: 802, 805; part of TW-105**
+**P1 · S–M · risk: scares newcomers · needs: 802, 805; part of TW-105 · status: built**
 - **Evidence:** on floors 1 to 5, 86% of fights cost nothing and 61% take one kind of action. A newcomer learns that hitting is enough, and nobody tells them otherwise until floor 11.
 - **Solution:** one small lesson a floor, always from a company beside a prop. Floor 1: a pair and a doorway. Floor 2: a marked blow with room to step off. Floor 3: the first real fight, a guard before a caster with a keg between them, which can be seen from outside and walked round.
 - **Files:** `core/dungeon.ts`, `core/encounters.ts`, `ui/contextTips.ts`.
@@ -961,6 +997,42 @@ merge torchworn-next (1.4.1) ─> 801 measure ─> 802 groups ─┬─> 804 up 
 | Careful test player wins, Normal | 42% of 48; to be repeated | 15–35%, unchanged | all |
 
 "Now" is the capable test player, six runs, except the last two rows' own sources. TW-801 replaces it with 120 runs before anything is changed.
+
+### What was built, and what it measured
+
+The careful test player on Normal, 120 runs on seeds nothing was tuned on (`N27`), played on 26 December 2026:
+
+| | Measured | Goal | |
+|---|---|---|---|
+| Wins | 28% (20–36%) | 15–35% | met |
+| Fights against one foe | 27% | under 25% | nearly |
+| Ordinary fights that cost nothing | 48% | under 45% | nearly |
+| Ordinary fights that took one kind of action | 27% | under 20% | missed |
+| Something usable within three tiles of a company | 87–89% | 60% | met |
+| Kills made by the room | 4% | 10–15% | **missed** |
+| Guardian fights that cost nothing | 14% | under 10% | nearly |
+| Guardian fights lost | about 1 in 100 | about 1 in 10 | **missed** |
+| Shop gear against each guardian, guardian lab, 192 fights each | 51–64% won | at least 42% | met |
+| Beginner test player dead on floors 1 to 3 | 2 of 60 | under 10% | met |
+| Hero level on floors 10 and 20 | 14 and 23, as before | within one | met |
+
+- **Guardians.** From the second stage (the third for Auric and Vaelor) two attacks land together. With the gear a run really brings, a win costs a median 20% of
+  health against the Mire, 64% against Vex, 35% against the Colossus, 43% against Auric and 95% against Vaelor. Every harder setting tried pushed shop gear under its
+  floor, so this is where it stopped.
+- **The room.** Kegs, fire and drops stand where the fights are, and burning gas and oil now take half an ordinary foe. The test players still kill with them only
+  in passing. Whether people do more is a question for hand play.
+- **Foes from floor 4 are a step tougher** (`lateFoes.ts`). The rest of the plan, with the third keystone, had made the game easier: 59% won before that step.
+- **Weapon Moments** are open in 22 to 50% of the turns an art could be used.
+- **The Runecaster wins least:** 28% of 54 runs by the capable test player, against about 40% for all heroes. Stronger bolts are being measured and are not in.
+- **Heroes** fight differently: any two differ by 20 points or more in some kind of action, except the Vanguard and the Bladedancer (7).
+
+**Still owed, and only a person can do it:** play it by hand. The plan asked for three floors after every item. None of that has happened.
+
+### Below floor 25
+
+Built in the same days from a separate plan the owner approved. Any win of a full descent can go on, alone or in a party, and a later run can start on floor 26. The five
+regions come round again with an echo of a guardian every fifth floor, contracts, caches of three, two rooms of its own and foes that grow slowly. The leg pays its own embers.
+Checked by rules tests, by the floor validator (floors 26 to 55) and in a browser, alone and in a party. No band of runs has measured how far a good player gets.
 
 ### What this plan leaves out
 
