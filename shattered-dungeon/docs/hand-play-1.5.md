@@ -6,6 +6,11 @@ which don't get bored, confused or annoyed. Contains spoilers.
 **Before:** the build in Settings, Gameplay, "Copy my play notes" should begin with 1.5. Turn on **Keep play notes on this device** there.
 If something annoys you, write the floor and one line. No need to explain it.
 
+**Notes so far**
+
+- "The setting for ui scaling does not work." Fixed in 1.5.1: Interface size changes the panels and buttons over the dungeon again.
+- "The keg moves strangely." (sitting 1) Fixed in 1.5.1: a kicked keg tips over and rolls to where it stops.
+
 ## The four sittings
 
 ### 1. Floors 1 to 3, as a newcomer would (15 min)
