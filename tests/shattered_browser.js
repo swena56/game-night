@@ -222,7 +222,7 @@ function startStaticServer() {
     // Fill the backpack so each viewport has to expose a scrollable inventory, not just the starting items.
     await page.evaluate(() => {
       const engine = window.__spdDebug.engine();
-      const original = engine.state.hero.inventory[0];
+      const original = { ...engine.state.hero.equipment.weapon, questId: undefined };
       for (let i = 0; i < 32; i++) {
         engine.state.hero.inventory.push({ ...original, id: `layout-item-${i}`, name: `Layout item ${i}`, quantity: 1, identified: true });
       }

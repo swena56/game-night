@@ -95,7 +95,7 @@ export const PicksBar: React.FC<PicksBarProps> = ({ items, hidden, salvage, mats
 export interface Box { left: number; top: number; right: number; bottom: number }
 
 /** The nearest box in a direction, favouring the same row or column. -1 when there is nothing that way. */
-export function nearestBox(boxes: readonly Box[], from: number, dx: number, dy: number): number {
+export function nearestBox(boxes: readonly Box[], from: number, dx: number, dy: number, anyRow = false): number {
   const mid = (b: Box) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
   const o = mid(boxes[from]);
   let best = -1;
@@ -106,7 +106,7 @@ export function nearestBox(boxes: readonly Box[], from: number, dx: number, dy: 
     const along = (m.x - o.x) * dx + (m.y - o.y) * dy;
     const across = Math.abs((m.x - o.x) * dy) + Math.abs((m.y - o.y) * dx);
     // sideways stays in its row
-    if (along <= 1 || (dx !== 0 && across > (boxes[from].bottom - boxes[from].top) / 2)) return;
+    if (along <= 1 || (dx !== 0 && !anyRow && across > (boxes[from].bottom - boxes[from].top) / 2)) return;
     const score = along + across * 2;
     if (score < bestScore) {
       bestScore = score;
@@ -118,6 +118,25 @@ export function nearestBox(boxes: readonly Box[], from: number, dx: number, dy: 
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
+/** Through the area the item is in (worn, bag, pouches), then on to an area that lies wholly that way. */
+function nextCard(cards: readonly HTMLElement[], from: number, dx: number, dy: number): HTMLElement {
+  const here = cards[from];
+  const area = here.closest('section');
+  const go = (among: readonly HTMLElement[], anyRow = false) => {
+    const list = [here, ...among.filter((c) => c !== here)];
+    const to = nearestBox(list.map((c) => c.getBoundingClientRect()), 0, dx, dy, anyRow);
+    return to < 0 ? null : list[to];
+  };
+  const inside = go(cards.filter((c) => c.closest('section') === area));
+  if (inside) return inside;
+  const a = area?.getBoundingClientRect();
+  return go(cards.filter((c) => {
+    const b = c.closest('section')?.getBoundingClientRect();
+    if (!a || !b || c.closest('section') === area) return false;
+    return dx > 0 ? b.left >= a.right - 1 : dx < 0 ? b.right <= a.left + 1 : dy > 0 ? b.top >= a.bottom - 1 : b.bottom <= a.top + 1;
+  }), true) ?? here;
+}
+
 /** Move the focus to the next item in the pressed direction. Returns the id it landed on. */
 export function moveInBag(root: HTMLElement, key: string, selectedId?: string): string | null {
   const dir = ARROWS[key];
@@ -126,8 +145,7 @@ export function moveInBag(root: HTMLElement, key: string, selectedId?: string): 
   if (!cards.length) return null;
   let from = cards.indexOf(document.activeElement as HTMLElement);
   if (from < 0) from = cards.findIndex((c) => c.dataset.bagId === selectedId);
-  const to = from < 0 ? 0 : nearestBox(cards.map((c) => c.getBoundingClientRect()), from, dir[0], dir[1]);
-  const card = cards[to < 0 ? from : to];
+  const card = from < 0 ? cards[0] : nextCard(cards, from, dir[0], dir[1]);
   card.focus();
   card.scrollIntoView({ block: 'nearest' });
   return card.dataset.bagId ?? null;

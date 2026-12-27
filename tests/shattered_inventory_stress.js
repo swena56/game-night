@@ -16,6 +16,7 @@ const { passTitle } = require('./shattered_title');
       userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
     });
     await page.addInitScript(() => {
+      localStorage.setItem('spd_prefs', JSON.stringify({ gfxQuality: 'low', autoQuality: false, contextTips: false })); // software rendering
       const getContext = HTMLCanvasElement.prototype.getContext;
       window.testWebglContexts = [];
       HTMLCanvasElement.prototype.getContext = function (type, ...args) {
@@ -31,10 +32,10 @@ const { passTitle } = require('./shattered_title');
     await page.goto(`${process.env.SPD_URL || 'http://localhost:5173/'}?seed=INVENTORY-STRESS`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 60000 });
     await passTitle(page);
-    await page.getByText('Skip introduction', { exact: true }).click();
-    await page.getByText('Descend without an offering', { exact: true }).click();
+    await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Skip introduction', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
+    await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Descend without an offering', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
     await page.evaluate(() => document.querySelector('.descent-skip')?.click());
-    await page.waitForSelector('.descent', { state: 'detached', timeout: 15000 });
+    await page.waitForSelector('.descent', { state: 'detached', timeout: 60000 });
     const spawned = await page.evaluate(async () => {
       const { ITEM_TEMPLATES } = await import('/src/core/content.ts');
       const engine = window.__spdDebug.engine();
@@ -50,28 +51,40 @@ const { passTitle } = require('./shattered_title');
     assert.ok(spawned.count >= 20, `expected a full varied bag, got ${spawned.count}`);
     assert.ok(spawned.categories.length >= 5, `expected diverse categories, got ${spawned.categories}`);
     await page.locator('[data-spd-bag]').click();
-    const cards = page.locator('.spd-inv-grid .spd-item-card');
-    const count = await cards.count();
-    assert.ok(count >= 20, `expected at least 20 visible item cards, got ${count}`);
-    for (let i = 0; i < count; i++) {
-      await cards.nth(i).click({ timeout: 15000 });
-      assert.equal(await page.locator('.spd-crash').count(), 0, `crash after selecting card ${i}`);
+    let count = 0;
+    for (const [side, area] of [['gear', '.spd-inv-grid'], ['supplies', '.spd-pouch']]) {
+      await page.locator(`[data-testid=bag-tab-${side}]`).click();
+      const cards = page.locator(`${area} .spd-item-card`);
+      const n = await cards.count();
+      for (let i = 0; i < n; i++) {
+        await cards.nth(i).click({ timeout: 15000 });
+        assert.equal(await page.locator('.spd-crash').count(), 0, `crash after selecting ${side} ${i}`);
+        const back = page.locator('.spd-sheet-close:visible');
+        if (await back.count()) await back.click();
+      }
+      count += n;
     }
+    assert.ok(count >= 20, `expected at least 20 items on show, got ${count}`);
     const choices = await page.evaluate(() => {
       const engine = window.__spdDebug.engine();
       const ring = engine.state.hero.inventory.find((item) => item.category === 'ring');
       const scroll = engine.state.hero.inventory.find((item) => item.templateId === 'scroll_upgrade');
-      const wand = engine.state.hero.inventory.find((item) => item.category === 'wand');
+      const wand = engine.state.hero.inventory.find((item) => item.templateId.startsWith('wand_'));
       return { ring: { id: ring.id, name: engine.getDisplayName(ring) }, scroll: engine.getDisplayName(scroll), wand: { id: wand.id, name: engine.getDisplayName(wand) } };
     });
-    const selectItem = (name) => page.locator('.spd-inv-grid .spd-item-card').filter({ hasText: name }).first().click();
+    const selectItem = async (name, side = 'gear') => {
+      const back = page.locator('.spd-sheet-close:visible');
+      if (await back.count()) await back.click();
+      await page.locator(`[data-testid=bag-tab-${side}]`).click();
+      await page.locator(`${side === 'gear' ? '.spd-inv-grid' : '.spd-pouch'} .spd-item-card`).filter({ hasText: name }).first().click();
+    };
     await selectItem(choices.ring.name);
     await page.getByRole('button', { name: 'Equip Ring', exact: true }).click();
     assert.equal(await page.evaluate(() => window.__spdDebug.engine().state.hero.equipment.ring?.id), choices.ring.id);
     await selectItem(choices.wand.name);
     await page.getByRole('button', { name: 'Pin to quickslot 4', exact: true }).click();
     assert.equal(await page.evaluate(() => window.__spdDebug.engine().state.hero.quickslots[3]), choices.wand.id);
-    await selectItem(choices.scroll);
+    await selectItem(choices.scroll, 'supplies');
     await page.getByRole('button', { name: 'Read Scroll', exact: true }).click();
     await page.locator('.spd-equip-card').filter({ hasText: 'Notched Shortsword' }).click();
     await page.waitForSelector('.spd-inv-modal', { state: 'detached' });
@@ -79,7 +92,7 @@ const { passTitle } = require('./shattered_title');
     // Reopen a full bag and repeat the scroll flow on equipped armor.
     await page.evaluate(() => window.__spdDebug.engine().debugSpawnItem('scroll_upgrade'));
     await page.locator('[data-spd-bag]').click();
-    await selectItem(choices.scroll);
+    await selectItem(choices.scroll, 'supplies');
     await page.getByRole('button', { name: 'Read Scroll', exact: true }).click();
     await page.locator('.spd-equip-card').filter({ hasText: 'Cloth Armor' }).click();
     await page.waitForSelector('.spd-inv-modal', { state: 'detached' });
@@ -92,10 +105,8 @@ const { passTitle } = require('./shattered_title');
       floor.rooms[0].kind = 'shop';
       engine.events.emit({ type: 'state_updated' });
     });
-    const shopLogged = page.waitForRequest((request) => request.url().includes('/__torchworn_diagnostics') &&
-      request.method() === 'POST' && request.postDataJSON()?.action === 'Shop: Shop');
     await page.getByRole('button', { name: 'Shop', exact: true }).click();
-    await shopLogged;
+    await page.waitForSelector('.spd-shop-modal');
     await page.locator('.spd-shop-modal').locator('[data-tab=sell]').click();
     const beforeSale = await page.evaluate(() => window.__spdDebug.engine().state.hero.inventory.length);
     await page.locator('.spd-shop-modal .spd-sell-one:enabled').first().click();

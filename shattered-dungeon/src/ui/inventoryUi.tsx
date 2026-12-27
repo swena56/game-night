@@ -19,13 +19,16 @@ import { ENCHANT_TEXT } from '../core/merchantServices';
 import { UiIcon } from './UiIcon';
 import type { DungeonFloor, Hero, Item } from '../core/types';
 
-export type InvCategory = 'all' | 'weapons' | 'armor' | 'trinkets' | 'potions' | 'scrolls' | 'supplies';
+export type InvCategory = 'all' | 'weapons' | 'armor' | 'trinkets';
+export type InvTab = 'gear' | 'supplies';
 export type InvQuick = 'none' | 'new' | 'upgrades' | 'works' | 'junk' | 'enchanted' | 'usable';
 export type InvSort = 'category' | 'rarity' | 'value' | 'useful' | 'strength' | 'newest' | 'name';
 export type InvView = 'grid' | 'list';
 
 export interface InvMemory {
   category: InvCategory;
+  /** which side a phone shows */
+  tab: InvTab;
   quick: InvQuick;
   rarity: Rarity | 'any';
   sort: InvSort;
@@ -58,6 +61,7 @@ function loadPrefs(): Partial<InvMemory> {
 /** Lives for the page session: closing and reopening the bag (or selling) keeps the view where it was. */
 export const invMemory: InvMemory = {
   category: 'all',
+  tab: 'gear',
   quick: 'none',
   rarity: 'any',
   sort: 'category',

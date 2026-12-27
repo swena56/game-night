@@ -300,6 +300,7 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set, progress }) => {
         <Choice label="Animation speed" value={prefs.animMode} options={[['normal', 'Normal'], ['fast', 'Fast'], ['instant', 'Instant']]} onChange={(v) => set('animMode', v)} />
         <Toggle label="Enemy intent markers" hint="Show what each foe will do next" checked={prefs.intentPips !== false} onChange={(v) => set('intentPips', v)} />
         <Toggle label="Traces of earlier heroes" hint="Your own fallen may be met again on later runs" checked={prefs.legacyTraces !== false} onChange={(v) => set('legacyTraces', v)} testId="pref-traces" />
+        <Toggle label="Cards for good finds" hint="A Rare or better piece of gear shows what it does, with Wear, Keep and Salvage" checked={prefs.findCards !== false} onChange={(v) => set('findCards', v)} testId="pref-finds" />
         <Toggle label="First-time tips" hint="Explain new things as they appear" checked={prefs.contextTips !== false} onChange={(v) => set('contextTips', v)} />
         <Toggle label="I know the genre" hint="New runs skip the small lessons on floors 1 to 3. Daily and weekly runs keep them, so they stay the same for everyone" checked={Boolean(prefs.knowsGenre)} onChange={(v) => set('knowsGenre', v)} testId="pref-genre" />
         <Toggle label="Skip danger warnings" hint="Step on traps and lava, drink unknown potions near foes, or use forge stations, without being asked" checked={Boolean(prefs.skipConfirms)} onChange={(v) => set('skipConfirms', v)} />

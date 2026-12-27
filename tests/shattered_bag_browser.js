@@ -56,6 +56,9 @@ const shots = process.argv[3];
       assert.deepEqual(wide, [], `${n}: buttons past the edge`);
     };
     const card = (name) => page.locator('.spd-inv-grid .spd-item-card').filter({ hasText: name }).first();
+    /** The side of the bag a phone shows; a big screen shows both and has no tabs. */
+    const side = async (which) => { const t = page.locator(`[data-testid=bag-tab-${which}]`); if (await t.isVisible()) await t.click(); };
+    const supply = (name) => page.locator('.spd-pouch .spd-item-card').filter({ hasText: name }).first();
     const visibleSheet = () => page.locator('.spd-inv-right.spd-sheet-open').isVisible();
     const narrow = profile === 'phone' || profile === 'small';
 
@@ -84,7 +87,9 @@ const shots = process.argv[3];
     });
     assert.ok(room > 100, `the list keeps ${Math.round(room)}px while picking`);
     await card('Greatsword').click();
-    await card('Healing').click();
+    await side('supplies');
+    await supply('Healing').click();
+    await side('gear');
     await page.locator('[data-testid=picks-salvage]').dblclick(); // a double tap must not answer its own question
     await page.locator('[data-testid=picks-ask]').waitFor();
     await shot('3-ask');

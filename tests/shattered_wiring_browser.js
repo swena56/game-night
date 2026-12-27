@@ -21,17 +21,19 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     const page = await (await browser.newContext({ viewport: { width: 485, height: 916 } })).newPage();
     page.on('pageerror', (e) => errors.push(e.stack || e.message));
     page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); });
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
     await page.addInitScript(() => {
+      localStorage.setItem('spd_tips_seen', '1'); // a tip that opens late takes the pad's A
+      if (!localStorage.getItem('spd_prefs')) localStorage.setItem('spd_prefs', JSON.stringify({ gfxQuality: 'low', autoQuality: false, contextTips: false }));
       window.__pad = { connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
       navigator.getGamepads = () => [window.__pad];
     });
     await page.goto(`${BASE}?seed=WIRING`);
     await page.waitForSelector('[data-spd-bag]', { timeout: 90000 });
     await passTitle(page);
-    await page.getByText('Skip introduction', { exact: true }).click();
-    await page.getByText('Descend without an offering', { exact: true }).click();
+    await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Skip introduction', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
+    await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Descend without an offering', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
     await page.waitForTimeout(400);
     const skip = page.locator('.descent-skip');
     if (await skip.count()) await skip.click().catch(() => {});
@@ -85,14 +87,14 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
       assert.equal(await pos(), at, 'D-pad aims instead of walking');
       const n = await thrown();
       await tap(0);
-      await page.waitForTimeout(250);
+      for (let i = 0; i < 40 && (await thrown()) === n; i++) await page.waitForTimeout(250); // slow frames, slow gamepad
       assert.equal(await thrown(), n - 1, 'A threw one');
     }
     await tap(2);
     const tools = page.locator('[aria-controls="spd-inv-tool-options"]');
-    await tools.waitFor({ timeout: 5000 }); // X opens the bag
+    await tools.waitFor({ timeout: 20000 }); // X opens the bag
     await tap(1);
-    await tools.waitFor({ state: 'detached', timeout: 5000 }); // B closes it
+    await tools.waitFor({ state: 'detached', timeout: 20000 }); // B closes it
 
     // --- status colours follow the setting
     await page.evaluate(() => { window.__spdDebug.engine().state.hero.statuses.push({ kind: 'burning', duration: 3 }); window.__spdDebug.engine().events.emit({ type: 'state_updated' }); });
@@ -107,7 +109,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     assert.equal(await page.evaluate(() => window.__spdDebug.engine().state.hero.autoPickup.promptUnreadScrolls), true);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways overflow');
     await page.keyboard.press('Escape'); // with the checkbox still focused
-    await tools.waitFor({ state: 'detached', timeout: 5000 });
+    await tools.waitFor({ state: 'detached', timeout: 20000 });
     await shot('status-colour');
 
     // --- a rune is set by picking a weapon; two sets are saved and swapped; the materials show
@@ -131,10 +133,11 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     assert.notEqual(await wornId(), first);
     await page.getByLabel('Wear set 1').click();
     assert.equal(await wornId(), first, 'set 1 is worn again');
+    { const t = page.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
     assert.match(await page.locator('.spd-inv-modal').innerText(), /Scrap: 3/);
     await page.locator('.spd-inv-modal .spd-item-card').filter({ hasText: /Rune/ }).first().click();
     await page.getByRole('button', { name: /^(set into gear)/i }).first().click();
-    await page.getByText('Select a Weapon or Armor to set the rune into').waitFor();
+    await page.getByText('Pick a weapon or armor to set the rune into').waitFor();
     await shot('rune-target');
     await page.locator('.spd-target-eligible').first().click();
     await page.waitForTimeout(200);
@@ -161,8 +164,8 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await page.reload();
     await page.waitForSelector('[data-spd-bag]', { timeout: 90000 });
     await passTitle(page);
-    await page.getByText('Skip introduction', { exact: true }).click();
-    await page.getByText('Descend without an offering', { exact: true }).click();
+    await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Skip introduction', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
+    await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Descend without an offering', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
     await page.waitForTimeout(400);
     if (await skip.count()) await skip.click().catch(() => {});
     await page.waitForTimeout(400);

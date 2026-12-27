@@ -452,6 +452,7 @@ const DESK = { viewport: { width: 1280, height: 800 } };
         e.events.emit({ type: 'state_updated' });
       });
       await page.locator('[data-spd-bag]').first().click();
+      { const t = page.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
       await page.locator('.spd-inv-modal [aria-label*="Frost"], .spd-inv-modal [title*="Frost"]').first().click();
       await page.locator('.spd-inv-modal button', { hasText: 'Throw' }).first().click();
       const at = await page.evaluate(() => { const c = document.querySelector('canvas').getBoundingClientRect(); return [c.x + c.width / 2, c.y + c.height / 2]; });

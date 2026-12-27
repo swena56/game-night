@@ -7,7 +7,8 @@ import { FOE_HEALTH } from '../src/core/difficulty';
 import { GameEngine } from '../src/core/engine';
 import { CONTEXT_TIPS } from '../src/ui/contextTips';
 import { ShopModal } from '../src/ui/MerchantModal';
-import { InventoryModal } from '../src/ui/Modals';
+import { InventoryModal } from '../src/ui/Backpack';
+import { rememberInv } from '../src/ui/inventoryUi';
 
 const sheet = (f: string) => readFileSync(new URL(`../src/ui/${f}.css`, import.meta.url), 'utf8');
 const shatteredPy = () => readFileSync(new URL('../../games/shattered.py', import.meta.url), 'utf8');
@@ -63,6 +64,7 @@ describe('mobile backpack usability and contrast', () => {
     const unidSword = createItemFromTemplate('longsword', 'u-sword', { identified: false });
     const ration = createItemFromTemplate('ration', 'r-1', { identified: true });
     e.state.hero.inventory = [ration, unidSword];
+    rememberInv({ selectedId: 'r-1' }); // the bag opens on what was looked at last
     const html = renderToStaticMarkup(
       React.createElement(InventoryModal, { engine: e, onClose() {}, onStartThrow() {}, onStartZap() {}, onRefresh() {} }),
     );
@@ -73,12 +75,12 @@ describe('mobile backpack usability and contrast', () => {
     expect(html).toContain('Eat');
   });
 
-  it('hides empty placeholder wells on narrow phones, fades scrollable category tabs, and boosts unidentified cell contrast', () => {
+  it('fits nine worn slots in two rows on narrow phones and boosts unidentified cell contrast', () => {
     const css = sheet('items');
     expect(css).toMatch(/\.spd-card-unid \.spd-card-visual\s*\{[^}]*radial-gradient/);
     const phoneBlock = css.slice(css.indexOf('@container spd (max-width: 599px) {'));
-    expect(phoneBlock).toContain('.spd-inv-grid .tw-well { display: none; }');
-    expect(phoneBlock).toMatch(/\.spd-filter-tabs\s*\{[^}]*mask-image:/);
+    expect(css).toMatch(/^\.spd-equip-row \{[^}]*repeat\(5,/m);
+    expect(css).toMatch(/\[data-tab='supplies'\] :is\(\.spd-worn, \.spd-bag\)/);
     expect(phoneBlock).toContain('.spd-mobile-sel-bar');
   });
 });

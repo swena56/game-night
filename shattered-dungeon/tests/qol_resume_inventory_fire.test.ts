@@ -3,6 +3,9 @@
  * stacking and save migration, the gradual fire lifecycle, and the full-backpack swap sheet.
  */
 import { readFileSync } from 'node:fs';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { InventoryModal } from '../src/ui/Backpack';
 import { describe, expect, it } from 'vitest';
 import { GameEngine, migrateSaveState } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
@@ -200,7 +203,7 @@ describe('seeds and keys: no capacity, stacking, migration', () => {
       { ...item('seed_sungrass', 's1'), quantity: 2 },
       item('seed_sungrass', 's2'),
       item('potion_healing', 'p1'),
-      item('potion_healing', 'p2'), // not pouch items: left as they were
+      item('potion_healing', 'p2'), // 1.5: every pouch keeps one stack of a kind
     ];
     saved.hero.quickslots = ['s2', null, null, null];
     const migrated = migrateSaveState(JSON.parse(JSON.stringify(saved)));
@@ -212,7 +215,7 @@ describe('seeds and keys: no capacity, stacking, migration', () => {
     expect(inv.find((i) => i.id === 's1')!.quantity).toBe(3);
     expect(inv.some((i) => i.id === 's2' || i.id === 'k2')).toBe(false);
     expect(migrated.hero.quickslots[0]).toBe('s1');
-    expect(inv.filter((i) => i.templateId === 'potion_healing')).toHaveLength(2);
+    expect(inv.filter((i) => i.templateId === 'potion_healing').map((i) => i.quantity)).toEqual([2]);
     const total = (list: Item[], tpl: string) => list.filter((i) => i.templateId === tpl).reduce((n, i) => n + i.quantity, 0);
     expect(total(inv, 'iron_key')).toBe(3);
     expect(total(inv, 'seed_sungrass')).toBe(3);
@@ -222,12 +225,13 @@ describe('seeds and keys: no capacity, stacking, migration', () => {
     expect(() => GameEngine.fromState(JSON.parse(JSON.stringify(migrated)))).not.toThrow();
   });
 
-  it('the backpack UI shows seeds and keys in their own pouch sections, outside the slot grid', () => {
-    const modals = src('src/ui/Modals.tsx');
-    expect(modals).toMatch(/const PouchSections: React\.FC/);
-    expect(modals).toMatch(/if \(pouchSection\(it\)\) return false;/);
-    expect(modals).toMatch(/name="seed" size=\{14\} \/> Seeds/);
-    expect(modals).toMatch(/name="key" size=\{14\} \/> Keys/);
+  it('the backpack UI shows seeds and keys with the pouches, outside the slot grid', () => {
+    const e = new GameEngine({ seed: 'POUCH-UI', heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
+    e.state.hero.inventory = [createItemFromTemplate('seed_sungrass', 's'), createItemFromTemplate('iron_key', 'k')];
+    const html = renderToStaticMarkup(React.createElement(InventoryModal, { engine: e, onClose() {}, onStartThrow() {}, onStartZap() {}, onRefresh() {} }));
+    expect(html).toContain('</svg> Throwing and seeds');
+    expect(html).toContain('</svg> Keys');
+    expect(html.match(/class="tw-well"/g)).toHaveLength(e.packCapacity());
   });
 });
 
@@ -424,7 +428,7 @@ describe('full-backpack item swap', () => {
     expect(app).toMatch(/modal === 'swap' && \(\s*<React\.Suspense[^>]*>\s*<LazySwapModal/);
     expect(app).toMatch(/type: 'swap_ground', groundItemId, dropItemId, mode/);
     expect(app).toMatch(/data-testid="swap-chip"/);
-    expect(src('src/ui/Modals.tsx')).toMatch(/data-testid="open-swap"/);
+    expect(src('src/ui/Backpack.tsx')).toMatch(/data-testid="open-swap"/);
   });
 
   it('useGroundItem consumes food/potions directly off the floor when backpack is full, and restores on danger-confirm cancel', () => {

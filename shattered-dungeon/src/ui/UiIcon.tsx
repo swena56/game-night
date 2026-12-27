@@ -34,6 +34,12 @@ export type UiIconName =
   | 'debug'
   | 'target'
   | 'sword'
+  | 'helmet'
+  | 'gloves'
+  | 'boots'
+  | 'ring'
+  | 'trinket'
+  | 'scroll'
   | 'shield'
   | 'spark'
   | 'warning'
@@ -331,6 +337,46 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
       <path d="M9 14 L18 23" stroke="#ca8a04" strokeWidth="3" strokeLinecap="round" />
       <path d="M11 21 L6 26" stroke="#78350f" strokeWidth="3.2" strokeLinecap="round" />
       <circle cx="5.5" cy="26.5" r="2" fill="#eab308" stroke={OUT} strokeWidth="0.9" />
+    </>
+  ),
+  helmet: (
+    <>
+      <path d="M7 18 C7 9 11 6 16 6 C21 6 25 9 25 18 Z" fill="#94a3b8" stroke={OUT} strokeWidth="1.5" strokeLinejoin="round" />
+      <rect x="5" y="17.5" width="22" height="4.5" rx="2" fill="#64748b" stroke={OUT} strokeWidth="1.4" />
+      <path d="M12 22 V26 M20 22 V26" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" />
+    </>
+  ),
+  gloves: (
+    <>
+      <path d="M10 27 V15 C10 13.5 12 13.5 12 15 V8 C12 6.4 14.4 6.4 14.4 8 V7 C14.4 5.4 16.8 5.4 16.8 7 V8 C16.8 6.6 19.2 6.6 19.2 8.2 V10 C19.2 8.8 21.4 8.8 21.4 10.4 V20 L20 27 Z" fill="#a8896a" stroke={OUT} strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M10 23 H20.8" stroke={OUT} strokeOpacity="0.6" strokeWidth="1.6" />
+    </>
+  ),
+  boots: (
+    <>
+      <path d="M10 5 H18 V17 C21 18 26 19 26 23.5 V25 H9.5 Z" fill="#a8896a" stroke={OUT} strokeWidth="1.5" strokeLinejoin="round" />
+      <rect x="8.5" y="24.5" width="18.5" height="3" rx="1.2" fill="#5b4a3a" />
+    </>
+  ),
+  ring: (
+    <>
+      <circle cx="16" cy="19" r="7.5" fill="none" stroke="#ca8a04" strokeWidth="3.2" />
+      <path d="M16 5 L20 9 L16 13 L12 9 Z" fill="#7dd3fc" stroke={OUT} strokeWidth="1.2" strokeLinejoin="round" />
+    </>
+  ),
+  trinket: (
+    <>
+      <path d="M9 5 C10 11 13 14 16 15 C19 14 22 11 23 5" fill="none" stroke="#a8896a" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="16" cy="21" r="6" fill="#ca8a04" stroke={OUT} strokeWidth="1.5" />
+      <circle cx="16" cy="21" r="2.4" fill="#fde68a" />
+    </>
+  ),
+  scroll: (
+    <>
+      <path d="M8 7 H24 V25 H8 Z" fill="#e7d9b4" stroke={OUT} strokeWidth="1.4" />
+      <rect x="6" y="4.5" width="20" height="4.5" rx="2.2" fill="#c9b27c" stroke={OUT} strokeWidth="1.2" />
+      <rect x="6" y="23" width="20" height="4.5" rx="2.2" fill="#c9b27c" stroke={OUT} strokeWidth="1.2" />
+      <path d="M11 13 H21 M11 16.5 H21 M11 20 H18" stroke="#78350f" strokeWidth="1.4" strokeLinecap="round" />
     </>
   ),
   shield: (

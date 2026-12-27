@@ -3,7 +3,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GameEngine } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
-import { InventoryModal, ShopModal } from '../src/ui/Modals';
+import { InventoryModal } from '../src/ui/Backpack';
+import { ShopModal } from '../src/ui/Modals';
 
 describe('unavailable action explanations (#2695)', () => {
   it('shows why an empty wand cannot be used', () => {

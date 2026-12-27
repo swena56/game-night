@@ -1,3 +1,4 @@
+import { InventoryModal } from './Backpack';
 import React from 'react';
 import type { GameEngine } from '../core/engine';
 import type {
@@ -40,7 +41,6 @@ import {
   DebugModal,
   HeroSelectModal,
   HeroStatsModal,
-  InventoryModal,
   JournalModal,
   LevelUpChoiceModal,
   QuestNpcModal,

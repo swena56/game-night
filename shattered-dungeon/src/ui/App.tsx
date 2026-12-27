@@ -43,6 +43,7 @@ import { computeTurnPreview,type TurnPreview } from './turnPreview';
 import { loadHudLayout,resolveCompactHud,resolveMobileDpad,saveHudLayout,type DockAction,type HudLayoutPrefs } from './hudLayout';
 import { appendReplayFrame,captureReplayFrame,type ReplayFrame } from './replayViewer';
 import { saveRunBuildSnapshot,type FloorPacingSample } from './runHistoryBrowser';
+import { FindCard,useFindCard } from './FindCard';
 import { loadSeenContextTips,nextContextTip,markContextTipSeen,type ContextTip } from './contextTips';
 import { IDLE_MS,playNotes } from './playNotes';
 import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
@@ -3447,6 +3448,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     ? eng.groundItemsHere().filter((it) => takesSlot(it) && !canFit(eng.state.hero, it) && !leftBehindRef.current.has(it.id))
     : [];
   const swapKey = swapFinds.map((f) => f.id).join(',');
+  // a Rare or better piece just picked up; what comes in through a window has been looked at already
+  const find = useFindCard(eng && ready ? eng : null, titleOpen || modal !== 'none' || spectating || prefs.findCards === false);
+  const inFight = Boolean(find.item && eng?.getVisibleEnemies().some((en) => !en.isAlly && en.aiState !== 'sleeping'));
   const swapDismissedRef = useRef<Set<string>>(new Set());
   const closeSwap = useCallback(() => {
     for (const id of swapKey.split(',')) if (id) swapDismissedRef.current.add(id);
@@ -4853,6 +4857,28 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         <button className="spd-swap-chip" data-testid="swap-chip" onClick={() => setModal('swap')} aria-label={`Gear bag full: swap for ${eng.getDisplayName(swapFinds[0])}`}>
           <UiIcon name="bag" size={16} /> Swap for <b>{eng.getDisplayName(swapFinds[0])}</b>{swapFinds.length > 1 ? ` +${swapFinds.length - 1}` : ''}
         </button>
+      )}
+      {eng && find.item && modal === 'none' && ready && state?.status === 'playing' && !titleOpen && !spectating && !targetMode && !menuOpen && !mapOpen && !inFight && swapFinds.length === 0 && !descent && (
+        <FindCard
+          engine={eng}
+          item={find.item}
+          coop={Boolean(coopState)}
+          onKeep={find.dismiss}
+          onWear={() => {
+            const itemId = find.item!.id;
+            find.dismiss();
+            void dispatchCoopOrLocal({ type: 'equip_item', itemId }, () => { eng.equipItem(itemId); });
+            syncAndSave();
+            forceRefresh();
+          }}
+          onSalvage={() => {
+            const itemIds = [find.item!.id];
+            find.dismiss();
+            void dispatchCoopOrLocal({ type: 'salvage_items', itemIds }, () => { eng.salvageItems(itemIds); });
+            syncAndSave();
+            forceRefresh();
+          }}
+        />
       )}
       {ready && titleOpen && eng && state && !coopState && modal === 'none' && (
         <Title

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const sheet = (f: string) => readFileSync(new URL(`../src/ui/${f}.css`, import.meta.url), 'utf8');
 const css = sheet('styles');
 const app = readFileSync(new URL('../src/ui/App.tsx', import.meta.url), 'utf8');
-const modals = readFileSync(new URL('../src/ui/Modals.tsx', import.meta.url), 'utf8');
+const modals = readFileSync(new URL('../src/ui/Backpack.tsx', import.meta.url), 'utf8');
 const scene = readFileSync(new URL('../src/render/scene.ts', import.meta.url), 'utf8');
 
 describe('HUD health bars (#2764, phone boss bar overlap)', () => {

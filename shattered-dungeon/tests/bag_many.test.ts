@@ -7,7 +7,7 @@ import { GameEngine } from '../src/core/engine';
 import { findsThatFit, PACK_BASE, packShelf, partingDoubt, planParting, salvageValue, setMark, tidyIds } from '../src/core/inventoryRules';
 import type { Item } from '../src/core/types';
 import { nearestBox } from '../src/ui/bagPicks';
-import { InventoryModal } from '../src/ui/Modals';
+import { InventoryModal } from '../src/ui/Backpack';
 
 const item = (tpl: string, id: string, opts: Parameters<typeof createItemFromTemplate>[2] = {}) => createItemFromTemplate(tpl, id, { identified: true, ...opts });
 function run(...inventory: Item[]): GameEngine {
@@ -92,6 +92,7 @@ it('the bag offers Tidy up only when there is junk, and names its shelves', () =
   const html = bag(run(item('dagger', 'a'), item('potion_healing', 'p')));
   expect(html).toMatch(/Tidy up 1</);
   expect(html.indexOf('>Gear<')).toBeGreaterThan(0);
-  expect(html.indexOf('>Gear<')).toBeLessThan(html.indexOf('>Potions and scrolls<'));
+  // potions take no slot: they are in their pouch, after the bag
+  expect(html.indexOf('>Gear<')).toBeLessThan(html.indexOf('</svg> Potions'));
   expect(bag(run(item('potion_healing', 'p')))).not.toContain('Tidy up');
 });

@@ -361,7 +361,7 @@ export function isRelicItem(it: Pick<Item, 'category' | 'templateId'>): boolean 
 /** The shelves the backpack is laid out on, in order. */
 export const PACK_SHELVES = [
   { id: 'gear', label: 'Gear' },
-  { id: 'relics', label: 'Wands and relics' },
+  { id: 'relics', label: 'Wands and trinkets' },
   { id: 'brews', label: 'Potions and scrolls' },
   { id: 'supplies', label: 'Supplies' },
 ] as const;

@@ -13,7 +13,7 @@ import { ItemDetails } from '../src/ui/ItemDetails';
 import { plainLine } from '../src/ui/logView';
 import { questMarks } from '../src/ui/Minimap';
 import { ShopModal } from '../src/ui/MerchantModal';
-import { InventoryModal } from '../src/ui/Modals';
+import { InventoryModal } from '../src/ui/Backpack';
 
 const run = (heroClass: HeroClass = 'warrior') => new GameEngine({ seed: 'UI-OVERHAUL', heroClass, difficulty: 'normal', maxDepth: 25 });
 const look = (over: object): SanityOutlook => ({ band: 'dark', trend: 'steady', rate: 0, grace: 0, light: { main: null }, ...over }) as unknown as SanityOutlook;
