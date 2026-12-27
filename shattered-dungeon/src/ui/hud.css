@@ -10,6 +10,9 @@
  * ========================================================================== */
 
 /* ---------- frame ---------- */
+/* Settings, Interface size. Windows follow it through --spd-hud-zoom (styles.css); this is everything that lies over the
+   dungeon. --spd-top-h and --spd-bottom-h are measured on screen, so in here they are divided by it. */
+.spd-hud-top, .spd-hud-bottom, .tw-dpad, .spd-toast, .spd-target-banner, .spd-tip-card, .spd-enemy-card, .spd-swap-chip, .spd-find-card { zoom: var(--spd-ui-scale, 1); }
 .spd-hud-top {
   position: absolute; z-index: 10;
   top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
@@ -183,7 +186,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 .tw-menu-cam { display: flex; gap: 3px; border-block: 1px solid var(--iron); padding: 3px 0; }
 .tw-menu-cam .spd-btn { justify-content: center; }
 
-.tw-dpad { position: absolute; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) + 24px); z-index: 12; display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; }
+.tw-dpad { position: absolute; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-ui-scale, 1) + 24px); z-index: 12; display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; }
 .tw-dpad .spd-btn { justify-content: center; height: 44px; padding: 0; background: var(--hud-back); }
 
 /* ---------- party ---------- */
@@ -191,7 +194,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 
 /* ---------- wide screens: actions in the middle, log to their left ---------- */
 @container spd (min-width: 1120px) and (min-height: 500px) {
-  .spd-hud-bottom { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: 'log ctrl .'; }
+  .spd-hud-bottom { grid-template-columns: minmax(180px, 1fr) auto minmax(0, 1fr); grid-template-areas: 'log ctrl .'; }
   .spd-controls { align-items: center; }
   .spd-ctx-row { justify-content: center; }
 }
@@ -213,6 +216,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .tw-supplies { flex-direction: row; gap: 3px; }
   .tw-supply { flex-direction: column; gap: 0; min-width: 36px; min-height: 38px; padding: 1px 3px; }
   .tw-gauge-lg .tw-gauge-track { height: 10px; }
+  .tw-lights .tw-gauge-track { min-width: 10px; } /* the bar gives way before the figure beside it */
   .tw-gauge-lg .tw-gauge-num { font-size: 14px; }
   .tw-strip { gap: 2px; }
   .spd-floor-badge { padding: 2px 6px; gap: 4px; font-size: var(--spd-fs-md); }
@@ -305,7 +309,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 .spd-boss-winding .spd-toast { top: 142px; }
 .spd-boss-winding.spd-boss-warded .spd-toast { top: 160px; }
 .spd-tip-card {
-  position: absolute; z-index: 16; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-hud-zoom, 1) + 22px); box-sizing: border-box;
+  position: absolute; z-index: 16; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-ui-scale, 1) + 22px); box-sizing: border-box;
   width: min(300px, calc(100% - 24px)); padding: 10px 12px; color: var(--bone); background: rgba(12, 11, 13, 0.94);
   border: 1px solid var(--iron-2); border-left: 4px solid var(--gold); border-radius: var(--r-1); box-shadow: var(--lift); animation: tw-fade var(--t-panel) var(--ease);
 }
@@ -340,28 +344,28 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 .spd-turn-preview { padding-top: 3px; border-top: 1px solid var(--iron); color: var(--gold-hi); }
 .spd-enemy-details { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--iron); }
 .spd-enemy-mini-btn { width: 40px; height: 40px; margin: -6px -4px -6px 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; font-size: var(--spd-fs-xl); color: var(--bone-2); background: none; border: 0; cursor: pointer; }
-.spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 5px); width: min(360px, calc(100% - 12px)); padding: 5px 9px; pointer-events: auto; }
+.spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 5px); width: min(360px, calc(100% - 12px)); padding: 5px 9px; pointer-events: auto; }
 .spd-enemy-compact .spd-enemy-card-head { margin-bottom: 0; font-size: var(--spd-fs-lg); }
 
 @container spd (max-width: 599px) or (max-height: 499px) {
-  .spd-target-banner { top: auto; bottom: calc(var(--spd-bottom-h, 110px) + 8px); }
-  .spd-tip-card { left: max(6px, env(safe-area-inset-left)); bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-hud-zoom, 1) + 10px); padding: 8px 11px; }
+  .spd-target-banner { top: auto; bottom: calc(var(--spd-bottom-h, 110px) / var(--spd-ui-scale, 1) + 8px); }
+  .spd-tip-card { left: max(6px, env(safe-area-inset-left)); bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-ui-scale, 1) + 10px); padding: 8px 11px; }
 }
 @container spd (max-width: 599px) {
-  .spd-toast { top: calc(var(--spd-top-h, 92px) + 34px); }
-  .spd-has-boss .spd-toast { top: calc(var(--spd-top-h, 92px) + 70px); }
-  .spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 68px); }
-  .spd-boss-winding .spd-toast { top: calc(var(--spd-top-h, 92px) + 106px); }
-  .spd-boss-winding.spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) + 124px); }
-  .spd-has-boss .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
-  .spd-boss-warded .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 70px); }
-  .spd-boss-winding .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) + 106px); }
+  .spd-toast { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 34px); }
+  .spd-has-boss .spd-toast { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 70px); }
+  .spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 68px); }
+  .spd-boss-winding .spd-toast { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 106px); }
+  .spd-boss-winding.spd-boss-warded .spd-toast { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 124px); }
+  .spd-has-boss .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 48px); }
+  .spd-boss-warded .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 70px); }
+  .spd-boss-winding .spd-enemy-card.spd-enemy-compact { top: calc(var(--spd-top-h, 92px) / var(--spd-ui-scale, 1) + 106px); }
   /* keep context tips shallow and wide above the bottom chrome so they don't swallow the middle of the dungeon */
   .spd-tip-card {
     left: max(5px, env(safe-area-inset-left));
     right: max(5px, env(safe-area-inset-right));
     width: auto;
-    bottom: calc(var(--spd-bottom-h, 108px) / var(--spd-hud-zoom, 1) + 6px);
+    bottom: calc(var(--spd-bottom-h, 108px) / var(--spd-ui-scale, 1) + 6px);
     padding: 6px 9px;
   }
   .spd-tip-head strong { font-size: 14px; line-height: 1.15; }

@@ -541,7 +541,7 @@
 
 /* === Screen sizes (#2586 phones, #2587 tablets/desktops/text) === */
 
-/* The HUD scales with the screen (App.tsx sets --spd-hud-zoom from the root's size times the UI scale setting). */
+/* Windows grow a little with the screen, and with Settings, Interface size (App.tsx). What lies over the dungeon follows the setting alone: hud.css. */
 .spd-modal {
   zoom: var(--spd-hud-zoom, 1);
 }

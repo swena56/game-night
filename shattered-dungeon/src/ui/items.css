@@ -381,11 +381,11 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
 .spd-swap-preview-text { flex: 1 1 210px; min-width: 0; font-size: var(--spd-fs-lg); }
 .spd-swap-refuse { color: var(--blood-hi); }
 .spd-swap-actions { margin-left: auto; }
-.spd-swap-chip { position: absolute; left: 50%; bottom: calc(118px * var(--spd-hud-zoom, 1)); transform: translateX(-50%); z-index: 60; max-width: min(92%, 420px); }
+.spd-swap-chip { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); z-index: 60; max-width: min(92%, 420px); }
 
 /* ---------- a good find, over the dungeon ---------- */
 .spd-find-card {
-  position: absolute; right: 12px; bottom: calc(118px * var(--spd-hud-zoom, 1)); z-index: 59; width: 330px; max-width: calc(100% - 24px); max-height: 46%;
+  position: absolute; right: 12px; bottom: 118px; z-index: 59; width: 330px; max-width: calc(100% - 24px); max-height: 46%;
   display: flex; flex-direction: column; box-sizing: border-box; background: var(--ob-1); border: 1px solid var(--iron-2); border-radius: var(--r-1);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6); animation: tw-rise var(--t-panel) var(--ease);
 }
@@ -439,7 +439,7 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
   .spd-inv-head > .spd-btn, .spd-mobile-sel-info { min-height: 44px; }
   .spd-inspector-empty { display: none; }
   .tw-item-icon { width: 48px; height: 48px; }
-  .spd-find-card { left: 10px; right: 10px; width: auto; max-width: none; bottom: calc(158px * var(--spd-hud-zoom, 1)); max-height: 38%; } /* above the row of what can be done here */
+  .spd-find-card { left: 10px; right: 10px; width: auto; max-width: none; bottom: 158px; max-height: 38%; } /* above the row of what can be done here */
   .spd-mk-buy { max-width: 118px; }
   .spd-mk-buy .spd-btn { min-width: 80px; padding-inline: 8px; }
   .spd-sell-row .spd-row-icon { display: none; }
@@ -521,5 +521,5 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
 }
 /* a tablet: the controls take the whole width and the map the right, so the card stands above them on the left */
 @container spd (min-width: 600px) and (max-width: 1099px) and (min-height: 500px) {
-  .spd-find-card { left: 12px; right: auto; bottom: calc(196px * var(--spd-hud-zoom, 1)); }
+  .spd-find-card { left: 12px; right: auto; bottom: 196px; }
 }
