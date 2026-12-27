@@ -36,7 +36,8 @@ export const ECONOMY = {
 
   /** What the merchant pays, as a share of an item's worth. */
   sell: {
-    gear: 0.3,
+    /** 0.3 before 1.5: with room in the bag everything goes to market, and that bought a level more on worn gear */
+    gear: 0.2,
     other: 0.5,
     /** a merchant pays this much more for goods of their own trade */
     specialist: 1.2,
