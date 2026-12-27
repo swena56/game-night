@@ -133,7 +133,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     assert.notEqual(await wornId(), first);
     await page.getByLabel('Wear set 1').click();
     assert.equal(await wornId(), first, 'set 1 is worn again');
-    { const t = page.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
+    { await page.waitForSelector('.spd-inv-modal'); const t = page.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
     assert.match(await page.locator('.spd-inv-modal').innerText(), /Scrap: 3/);
     await page.locator('.spd-inv-modal .spd-item-card').filter({ hasText: /Rune/ }).first().click();
     await page.getByRole('button', { name: /^(set into gear)/i }).first().click();

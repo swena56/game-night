@@ -67,7 +67,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5199/';
     await page.locator('[data-spd-bag]').first().click();
     await page.waitForTimeout(700);
     const build = page.locator('.spd-build-line');
-    check((await build.count()) > 0 && /Fire & light/.test(await build.first().innerText()), `${name}: the bag names what the gear pulls towards`);
+    check((await build.count()) > 0 && /Light ×2/.test(await build.first().innerText()), `${name}: the bag names what the gear pulls towards`);
     await shot('bag');
     await page.locator('[aria-controls="spd-inv-tool-options"]').click(); // the search is behind Options
     for (const [q, n, want] of [['gloam', 'dark', /Not now|Active now/], ['furnace', 'pact', /Price:/]]) {

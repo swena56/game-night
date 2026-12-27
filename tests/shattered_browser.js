@@ -224,7 +224,7 @@ function startStaticServer() {
       const engine = window.__spdDebug.engine();
       const original = { ...engine.state.hero.equipment.weapon, questId: undefined };
       for (let i = 0; i < 32; i++) {
-        engine.state.hero.inventory.push({ ...original, id: `layout-item-${i}`, name: `Layout item ${i}`, quantity: 1, identified: true });
+        engine.state.hero.inventory.push({ ...original, id: `layout-item-${i}`, name: `Layout item ${i}`, level: i, quantity: 1, identified: true });
       }
     });
     // Open inventory modal via 'i' key
@@ -237,7 +237,9 @@ function startStaticServer() {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(250);
       const items = page.locator('.spd-inv-grid .spd-item-card');
-      assert.ok((await items.count()) >= 32, `Expected the full inventory at ${width}x${height}`);
+      const shown = await items.count();
+      if (shown < 32) await spdShot(page, 'solo-bag-short');
+      assert.ok(shown >= 32, `Expected the full inventory at ${width}x${height}, got ${shown}`);
       await items.last().scrollIntoViewIfNeeded();
       const layout = await page.evaluate(() => {
         const modal = document.querySelector('.spd-inv-modal').getBoundingClientRect();

@@ -165,7 +165,7 @@ async function mount(page, url, room) {
     let warned = '';
     for (let go = 0; go < 6 && !warned; go++) {
       await pg.keyboard.press('i');
-      { const t = pg.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
+      { await pg.waitForSelector('.spd-inv-modal'); const t = pg.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
       await pg.locator('.spd-inv-modal button').filter({ hasText: 'Liquid Flame' }).first().click({ timeout: 10000 });
       await pg.locator('.spd-inv-modal').getByRole('button', { name: 'Throw', exact: true }).click({ timeout: 10000 });
       await pg.waitForSelector('.spd-target-banner');

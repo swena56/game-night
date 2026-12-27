@@ -99,7 +99,7 @@ async function run(name, opts) {
     });
     await page.locator('[data-spd-bag]').first().click();
     await page.waitForSelector('.spd-pouch', { state: 'attached', timeout: 20000 });
-    { const t = page.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
+    { await page.waitForSelector('.spd-inv-modal'); const t = page.locator('[data-testid=bag-tab-supplies]'); if (await t.isVisible()) await t.click(); } // a phone shows gear or supplies
     assert.equal(await page.locator('.spd-pouch [data-bag-id^="qs"], .spd-pouch [data-bag-id^="qk"]').count(), 4);
     assert.equal(await page.locator('.spd-inv-grid .spd-item-card, .spd-inv-list .spd-inv-row').filter({ hasText: /Iron Key|Sungrass/ }).count(), 0, 'pouch items also in the grid');
     await shot(page, '2-pouch');
