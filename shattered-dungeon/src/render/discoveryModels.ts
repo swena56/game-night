@@ -48,6 +48,37 @@ export function createStrangeFocal(id: StrangeId, done: boolean): THREE.Group {
       if (done) flame(g, [0, 0.86, 0], 1.1, 0xfff0c2, 0xffa03c);
       break;
     }
+    case 'fractured_altar': {
+      // two leaning halves with a blade in the gap; they meet when it is spent
+      const gap = done ? 0.005 : 0.07;
+      for (const x of [-1, 1]) {
+        g.add(part(new BevelBox(0.38, 0.5, 0.56), M.stone(), [x * (0.19 + gap), 0.25, 0], [0, 0, done ? 0 : x * -0.07]));
+        g.add(part(new BevelBox(0.42, 0.07, 0.64), M.stone(), [x * (0.2 + gap), 0.53, 0], [0, 0, done ? 0 : x * -0.07]));
+      }
+      g.add(part(new BevelBox(done ? 0.012 : 0.05, 0.012, 0.6), lit('choir', 0xe0866a), [0, 0.575, 0]));
+      if (!done) {
+        g.add(part(new BevelBox(0.055, 0.72, 0.016), M.iron(), [0, 0.72, 0]));
+        g.add(part(new BevelBox(0.24, 0.035, 0.045), M.bronze(), [0, 1.08, 0]));
+        g.add(part(new SmoothCylinder(0.02, 0.02, 0.17, 8), M.wood(), [0, 1.18, 0]));
+        g.add(part(new SmoothSphere(0.035, 8, 6), M.bronze(), [0, 1.28, 0]));
+      }
+      break;
+    }
+    case 'gilded_clock': {
+      g.add(part(new BevelBox(0.5, 0.12, 0.36), M.iron(), [0, 0.06, 0]));
+      g.add(part(new BevelBox(0.36, 0.72, 0.26), M.bronze(), [0, 0.48, 0]));
+      g.add(part(new BevelBox(0.48, 0.44, 0.32), M.bronze(), [0, 1.04, 0]));
+      g.add(part(new BevelBox(0.54, 0.05, 0.38), M.iron(), [0, 1.285, 0]));
+      g.add(part(new SmoothCylinder(0.17, 0.17, 0.02, 24), M.paper(), [0, 1.04, 0.165], [Math.PI / 2, 0, 0]));
+      g.add(part(new SmoothTorus(0.175, 0.016, 8, 26), M.iron(), [0, 1.04, 0.172]));
+      // a minute to, until somebody winds it
+      const hand = (len: number, turn: number) => g.add(part(new BevelBox(0.014, len, 0.008), M.soot(), [Math.sin(turn) * len / 2, 1.04 + Math.cos(turn) * len / 2, 0.18], [0, 0, -turn]));
+      hand(0.13, done ? 2.1 : -0.1);
+      hand(0.09, done ? 0.7 : -0.01);
+      g.add(part(new BevelBox(0.18, 0.4, 0.01), M.soot(), [0, 0.48, 0.133]));
+      g.add(part(new SmoothSphere(0.05, 10, 8), done ? lit('brass_hot', 0xffc766) : M.iron(), [done ? 0.05 : 0, 0.36, 0.142]));
+      break;
+    }
     case 'peddlers_rest': {
       // a counter with a shutter half down over it
       g.add(part(new BevelBox(0.84, 0.46, 0.4), M.wood(), [0, 0.23, 0]));
@@ -212,7 +243,7 @@ function echoTexture(): THREE.DataTexture {
 }
 
 export function createEchoFigure(tall: boolean): THREE.Mesh {
-  const mat = new THREE.MeshBasicMaterial({ map: echoTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ map: echoTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
   const geo = new THREE.PlaneGeometry(tall ? 0.95 : 0.78, tall ? 1.9 : 1.3);
   geo.translate(0, tall ? 0.95 : 0.65, 0); // stands on its feet, so bowing and swaying pivot there
   return new THREE.Mesh(geo, mat);

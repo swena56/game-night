@@ -77,6 +77,21 @@ describe('production readiness §3: Auto graphics governor', () => {
     expect(run(h, 20, 10, 0).changes).toEqual([]);
   });
 
+  it('steps down on sustained frame-pacing spikes even when mean FPS stays above downFps', () => {
+    const g = new AutoQualityGovernor('high');
+    let t = 0;
+    const changes: GraphicsQuality[] = [];
+    // Mix fast 12ms frames with 45ms stutter frames (~33% slow tail, mean ~44 FPS > downFps 40).
+    for (let i = 0; i < 360; i++) {
+      const dt = i % 3 === 0 ? 0.045 : 0.012;
+      t += dt;
+      const c = g.sample(dt, t, true);
+      if (c) changes.push(c.quality);
+    }
+    expect(changes).toContain('medium');
+    expect(g.quality).toBe('medium');
+  });
+
   it('the settings screen offers Auto, and a hand-picked preset or override turns it off', () => {
     const modals = readFileSync('src/ui/SettingsModal.tsx', 'utf8');
     expect(modals).toMatch(/testId="gfx"/);

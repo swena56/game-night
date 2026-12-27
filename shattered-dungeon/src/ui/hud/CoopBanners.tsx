@@ -35,6 +35,7 @@ export interface CoopBannersProps {
   onOpenRoomResults?: () => void;
   onOpenCoopModal: () => void;
   onDispatchCoop: (cmd: PlayerCommand) => void;
+  onStartSpiritSpark?: () => void;
   onToast: (msg: { text: string; tone: 'warn' | 'danger' }) => void;
 }
 
@@ -70,6 +71,7 @@ export const CoopBanners: React.FC<CoopBannersProps> = ({
   onOpenRoomResults,
   onOpenCoopModal,
   onDispatchCoop,
+  onStartSpiritSpark,
   onToast,
 }) => {
   return (
@@ -126,7 +128,23 @@ export const CoopBanners: React.FC<CoopBannersProps> = ({
               }}
             >
               {me?.downed ? (
-                'Downed — awaiting revival'
+                <>
+                  <span>Downed — awaiting revival</span>
+                  {!coopState.match && onStartSpiritSpark && (() => {
+                    const left = Math.max(0, 3 - (coopState.turnId - (me.spiritSparkTurn ?? -99)));
+                    return (
+                      <button
+                        className="spd-btn spd-btn-sm spd-btn-accent"
+                        data-testid="spirit-spark-btn"
+                        disabled={left > 0}
+                        title="Shield an adjacent ally (+2) or light a 2-tile area (3-turn cooldown)"
+                        onClick={onStartSpiritSpark}
+                      >
+                        ✨ {left > 0 ? `Spirit Spark (${left}t)` : 'Spirit Spark'}
+                      </button>
+                    );
+                  })()}
+                </>
               ) : me?.dead ? (
                 'Fallen — spectating party'
               ) : !me ? (

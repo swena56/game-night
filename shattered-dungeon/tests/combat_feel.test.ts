@@ -9,6 +9,7 @@ import {
   gaitAmount,
   HERO_WALK_SPEED_MULTIPLIER,
   heroMove,
+  heroWalkSpeed,
   MOVE_TIMING,
   statusLabel,
   stepMotion,
@@ -19,6 +20,7 @@ import {
 import { DungeonAudio } from '../src/audio/sound';
 import { playEventSound } from '../src/audio/eventSounds';
 import { ENEMY_AI_ROLES } from '../src/core/content';
+import { nextHeldWalkDeadline } from '../src/ui/heldWalk';
 
 const MOVES = Object.keys(MOVE_TIMING) as AttackMove[];
 
@@ -168,20 +170,30 @@ describe('locomotion: no sliding, snapping or skating', () => {
     expect(m.curX).toBe(1);
   });
 
-  it('keeps up with auto-walk (a step every 95 ms) without stopping on each tile', () => {
+  it.each([30, 60, 120])('keeps moving between 95 ms auto-steps at %i Hz and settles on interruption', (hz) => {
     const m: Motion = { curX: 0, curZ: 0, targetX: 0, targetZ: 0 };
-    let minVel = Infinity;
-    let maxLag = 0;
-    for (let step = 1; step <= 12; step++) {
-      m.targetX = step;
-      for (let f = 0; f < 6; f++) {
-        stepMotion(m, 0.095 / 6);
-        if (step > 3) minVel = Math.min(minVel, m.vel ?? 0);
-        maxLag = Math.max(maxLag, m.targetX - m.curX);
+    // A 95 ms turn rarely lands on a frame boundary. Reproduce the changing number of frames per tile.
+    for (let frame = 0; frame < 4 * hz; frame++) {
+      m.targetX = 1 + Math.floor(frame * 1000 / (hz * 95));
+      const speed = heroWalkSpeed(1, false, m.targetX > 1);
+      const moved = stepMotion(m, 1 / hz, speed);
+      if (frame >= hz) {
+        expect(moved).toBeGreaterThan(0);
+        expect(m.vel).toBeGreaterThan(3);
+        expect(m.targetX - m.curX).toBeLessThan(1.2);
       }
     }
-    expect(minVel).toBeGreaterThan(3); // flows through tiles
-    expect(maxLag).toBeLessThan(1.6); // never far behind the game
+    for (let frame = 0; frame < hz / 2; frame++) stepMotion(m, 1 / hz, heroWalkSpeed(1, false, false));
+    expect(m.curX).toBe(m.targetX);
+    expect(m.vel).toBe(0);
+  });
+
+  it('preserves tap, held-arrow and accelerated animation speeds', () => {
+    for (const speed of [1, 2.5, 16]) {
+      expect(heroWalkSpeed(speed, false, false)).toBe(speed * HERO_WALK_SPEED_MULTIPLIER);
+      expect(heroWalkSpeed(speed, true, false)).toBe(speed);
+      if (speed > 1) expect(heroWalkSpeed(speed, false, true)).toBe(speed * HERO_WALK_SPEED_MULTIPLIER);
+    }
   });
 
   it('flows continuously at the held-arrow cadence (110 ms) without stopping on tile boundaries', () => {
@@ -262,5 +274,20 @@ describe('combat sounds', () => {
     // no renderer (tests, headless): the old hit/miss sounds
     playEventSound(aud, attack as never, base);
     expect(calls).toEqual(['hit']);
+  });
+});
+
+describe('held-key deadline pacing (smooth-movement)', () => {
+  it('subtracts turn execution time from timeout delay and clamps missed deadlines without burst catch-up', () => {
+    const start = 1000;
+    const cadence = 110;
+    const first = nextHeldWalkDeadline(start + cadence, start + 24, cadence);
+    expect(first.delayMs).toBe(86);
+    expect(first.nextDeadlineMs).toBe(1110);
+
+    // If a turn stalled past the deadline, yield cleanly and reset the baseline instead of scheduling 0ms bursts.
+    const behind = nextHeldWalkDeadline(start + cadence, start + 140, cadence);
+    expect(behind.delayMs).toBe(4);
+    expect(behind.nextDeadlineMs).toBe(start + 140 + cadence);
   });
 });

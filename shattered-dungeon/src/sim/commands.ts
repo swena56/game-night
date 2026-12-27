@@ -32,7 +32,7 @@ export const PLAYER_COMMANDS = {
   acceptChallenge: ['id'], activateShrine: ['id', 'flag?'], answerMeeting: ['id'], interactQuestNpc: ['id?'], claimBranchRelic: [],
   spendTalentPoint: ['id'], chooseLevelUpTalent: ['id'], chooseSubclass: ['id'], chooseStartBoon: ['id'], skipStartBoon: [],
   chooseRelic: ['any', 'id?'], choosePrep: ['any'], chooseEdge: ['id', 'id'], declineEdge: [], pickRushDraft: ['id'],
-  claimAmuletVictory: ['id?'], beginAmuletAscent: [], continueEndless: [],
+  claimAmuletVictory: ['id?'], beginAmuletAscent: [], continueEndless: [], continueEndlessRush: [], chooseAbyssalCache: ['id'],
 } as const satisfies Record<string, Spec>;
 
 export type CommandName = keyof typeof PLAYER_COMMANDS;

@@ -123,7 +123,7 @@ export function createWaterMaterial(u: WaterUniforms, tileLight: TileLight, wall
             float x = (r - front) / width;
             vec2 dir = d / max(r, 0.02);
             // two crests trail the front; the whole packet sinks away as it spreads
-            float amp = ring.w * pow(1.0 - k, 1.5) * (1.0 - 0.5 * exp(-r * 9.0)) * exp(-x * x * 0.35) * max(0.15, 1.0 + dot(dir, lean.xy));
+            float amp = ring.w * pow(max(0.0001, 1.0 - k), 1.5) * (1.0 - 0.5 * exp(-r * 9.0)) * exp(-x * x * 0.35) * max(0.15, 1.0 + dot(dir, lean.xy));
             sum.xy -= dir * cos(x * 2.4) * amp;
             sum.z += max(0.0, sin(x * 2.4 + 1.2)) * amp;
           }
@@ -180,7 +180,7 @@ export function createWaterMaterial(u: WaterUniforms, tileLight: TileLight, wall
           if (uWaterDetail > 1.5 && motion.w > 0.0) {
             // two drifting slopes agree along thin wandering lines: a cheap caustic net, light on the bed and nothing more
             float a = wtSlope(bedAt * 0.52 + vec2(t * 0.02, t * 0.013)).x, b = wtSlope(bedAt.yx * 0.47 - vec2(t * 0.017, t * 0.02)).y;
-            float net = pow(clamp(1.0 - abs(a - b) * 1.6, 0.0, 1.0), 7.0);
+            float net = pow(clamp(1.0 - abs(a - b) * 1.6, 0.0001, 1.0), 7.0);
             bed *= 1.0 + net * motion.w * 1.6 * (1.0 - depth);
           }
           float absorb = max(1.0 - exp(-column * deep.w), wtLook.x);
@@ -203,7 +203,7 @@ export function createWaterMaterial(u: WaterUniforms, tileLight: TileLight, wall
           wtGlowOut = vec3(0.0);
           if (wtLook.w > 0.0) {
             float vein = wtNoise(wp * 0.9 + slope * 0.9 + vec2(t * 0.05, -t * 0.04)) - wtNoise(wp * 1.05 - vec2(t * 0.04, t * 0.03) + 7.0);
-            wtGlowOut = uWpGlow[kind] * wtLook.w * pow(1.0 - min(abs(vein) * 2.0, 1.0), 4.0) * (0.35 + 0.65 * depth);
+            wtGlowOut = uWpGlow[kind] * wtLook.w * pow(max(0.0001, 1.0 - min(abs(vein) * 2.0, 1.0)), 4.0) * (0.35 + 0.65 * depth);
           }
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = wtRough;')
@@ -220,7 +220,7 @@ export function createWaterMaterial(u: WaterUniforms, tileLight: TileLight, wall
           float open = 1.0 - 0.7 * wtFilm;
           // the dim vault above, broken up by the waves: this is what makes the surface read as a surface
           float facing = clamp(dot(wtUp, wtView), 0.0, 1.0);
-          float fresnel = pow(1.0 - facing, 5.0);
+          float fresnel = pow(max(0.0001, 1.0 - facing), 5.0);
           float crest = max(0.0, wtRelief);
           float shimmer = 0.3 + min(crest * 1.3 + crest * crest * 1.6, 2.2) + wtRing * 4.5;
           vec3 mirrored = falling * wtLight * vec3(0.045, 0.058, 0.062) * shimmer * (1.0 + 8.0 * fresnel * uWaterReflection);
@@ -275,7 +275,7 @@ export function applyWetStone(material: THREE.MeshStandardMaterial, u: WaterUnif
           wtWet = 0.0;
           if (dry < 0.5) {
             // vTileUv counts in tiles once scaled by the lightmap's size; the noise only needs to be steady
-            vec2 at = vTileUv * vec2(textureSize(uTileLight, 0));
+            vec2 at = vTileUv * uTileSize;
             wtWet = 1.0 - smoothstep(0.02, 0.36, dry + (wtNoise(at * 5.7) - 0.5) * 0.22);
             diffuseColor.rgb *= 1.0 - 0.5 * wtWet;
           }

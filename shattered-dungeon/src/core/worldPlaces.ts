@@ -189,6 +189,13 @@ export function claimedTiles(floor: DungeonFloor): Set<number> {
   floor.breathing?.stops.forEach(mark);
   for (const t of floor.echoRooms ?? []) for (const e of t.echoes) add(e.x, e.y), add(e.trapX, e.trapY);
   if (floor.twin) [floor.twin.a, floor.twin.b, floor.twin.meet].forEach(mark);
+  if (floor.inscription) {
+    const m = floor.inscription;
+    const dx = Math.sign(m.searchX - m.fx);
+    const dy = Math.sign(m.searchY - m.fy);
+    const steps = Math.abs(m.searchX - m.fx) + Math.abs(m.searchY - m.fy);
+    for (let step = 0; step <= steps; step++) add(m.fx + step * dx, m.fy + step * dy);
+  }
   for (const st of floor.stories ?? []) for (const t of storyTiles(st, floor.width)) s.add(t);
   // lever and valve tiles, whatever put them there
   floor.tiles.forEach((t, i) => (t.type === TileType.LeverOff || t.type === TileType.LeverOn) && s.add(i));

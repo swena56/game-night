@@ -163,7 +163,12 @@ const QUERIES = /^(get|is|evaluate|export|groundItemsHere|freeSlots|packCapacity
  * Record every top-level public call on this engine instance (nested calls the engine makes to itself are not
  * recorded, so a replay applies each exactly once). Returns the live list and the refusal counts.
  */
-export function recordEngine(eng: GameEngine, stepRef: { step: number }, onCall?: (c: { m: string; a: unknown[] }, ms: number, turns: number) => void) {
+export function recordEngine(
+  eng: GameEngine,
+  stepRef: { step: number },
+  onCall?: (c: { m: string; a: unknown[] }, ms: number, turns: number) => void,
+  onBefore?: (c: { m: string; a: unknown[] }) => void
+) {
   const actions: RecordedAction[] = [];
   const invalid: Record<string, number> = {};
   /** refused calls (returned false) after which the turn counter had moved anyway: a refused action must be free */
@@ -188,6 +193,7 @@ export function recordEngine(eng: GameEngine, stepRef: { step: number }, onCall?
       depth++;
       const turn0 = this.state.turn;
       const status0 = this.state.status;
+      onBefore?.({ m: name, a: args });
       const t0 = onCall ? performance.now() : 0;
       try {
         const r = orig.apply(this, args);
@@ -282,14 +288,15 @@ function* playSteps(config: SimConfig, look?: Onlooker): Generator<void, SimResu
   const stepRef = { step: 0 };
   const samples: number[] = [];
   let foul: string | null = null;
+  const book = watchRun(eng);
   const { actions, invalid, refusedButSpent } = recordEngine(eng, stepRef, (c, ms, turns) => {
+    book.endCommand(c.m, c.a, turns);
     if (turns > 0) samples.push(ms / turns);
     // the exploit tester sends malformed commands on purpose; nobody may send one a player doesn't have
     const err = tester && isPlayerCommand(c.m) ? null : commandError(c);
     if (err) foul ??= err;
-  });
+  }, (c) => book.beginCommand(c.m, c.a));
   const watch = new InvariantWatch();
-  const book = watchRun(eng);
   const events: SimEvent[] = [];
   const offEvents = eng.events.subscribe((e) => {
     if (e.type === 'state_updated' || e.type === 'log') return;

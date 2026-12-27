@@ -1,3 +1,4 @@
+import { lessonCompany } from '../core/companies';
 import { gathersCharge } from '../core/attunement';
 import { hungerBlocksRegen } from '../core/hunger';
 import { TORCH_LOW, torchFuel } from '../core/light';
@@ -52,6 +53,10 @@ const seenAt = (s: GameState, x: number, y: number) => Boolean(floorOf(s)?.tiles
 /** Nobody awake in sight: a tip about resting belongs after the fight. */
 const calm = (s: GameState) => !(floorOf(s)?.enemies ?? []).some((e) => e.hp > 0 && !e.isAlly && e.aiState !== 'sleeping' && seenAt(s, e.x, e.y));
 
+/** The teaching company of floors 1 to 3 is in sight (core/companies.ts). */
+const lessonSeen = (depth: number): Check => (s) =>
+  s.currentDepth === depth && (floorOf(s)?.enemies ?? []).some((e) => e.companyId === lessonCompany(depth) && e.hp > 0 && seenAt(s, e.x, e.y));
+
 /** In priority order: the first unseen one whose condition holds is shown. */
 export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
@@ -59,6 +64,24 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     title: 'A threat approaches',
     body: 'Move into an adjacent enemy to attack. Each move or attack advances time, so watch how the enemy responds.',
     when: (s) => (floorOf(s)?.enemies ?? []).some((e) => e.hp > 0 && !e.isAlly && e.aiState !== 'sleeping' && seenAt(s, e.x, e.y)),
+  },
+  {
+    id: 'lesson_1',
+    title: 'Two of them',
+    body: 'Fight in a doorway and only one can reach you. Wake them from a distance, step back into the door, and let them come.',
+    when: lessonSeen(1),
+  },
+  {
+    id: 'lesson_2',
+    title: 'Watch the floor',
+    body: 'When a foe winds up, the tiles it will hit are marked. Step off them and the blow meets air, and it stands open for yours.',
+    when: lessonSeen(2),
+  },
+  {
+    id: 'lesson_3',
+    title: 'You choose this fight',
+    body: 'A guard, and a caster behind it. They sleep: walk round, creep up on the caster, or use what stands in the room. A keg burns whoever is beside it.',
+    when: lessonSeen(3),
   },
   {
     id: 'equipment_discovery',

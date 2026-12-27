@@ -26,8 +26,21 @@ export interface TalentPathDef {
 }
 
 export interface KeystoneDef extends PathNodeDef {
-  level: 6 | 12;
+  level: 6 | 12 | 18;
+  heroClass?: HeroClass;
 }
+
+export interface InfusionDef extends PathNodeDef {
+  id: 'infuse_vigor' | 'infuse_charges' | 'infuse_moment' | 'infuse_flame';
+  preview: (rank: number) => string;
+}
+
+export const ABYSSAL_INFUSIONS: readonly InfusionDef[] = [
+  { id: 'infuse_vigor', name: 'Abyssal Vigor', desc: 'Gain +6 Max HP and +1 Armor per rank.', preview: (r) => `Infusion · +${r * 6} HP, +${r} Armor` },
+  { id: 'infuse_charges', name: 'Arcane Reservoir', desc: 'Gain +1 Max Weapon Art Charge and +1 Wand Charge per rank.', preview: (r) => `Infusion · +${r} Art & Wand Charge` },
+  { id: 'infuse_moment', name: 'Relentless Edge', desc: 'Weapon Art Moments, flanks, and critical hits deal +10% damage per rank.', preview: (r) => `Infusion · +${r * 10}% Tactical DMG` },
+  { id: 'infuse_flame', name: 'Undying Wick', desc: 'Torch oil burns 8% slower and sanity drains 10% slower per rank.', preview: (r) => `Infusion · -${Math.min(40, r * 8)}% Oil & Sanity Drain` },
+];
 
 const P = (id: string, name: string, desc: string): PathNodeDef => ({ id, name, desc });
 
@@ -107,6 +120,44 @@ export const KEYSTONES: readonly KeystoneDef[] = [
   { level: 12, id: 'ks_wildfire', name: 'Wildfire', desc: 'Your hits on burning foes deal +30%, and while Bright, foes that hit you in melee may catch fire (20%).' },
 ];
 
+/** Roadmap §20 (TW-807): level-18 class keystones — two turn-shaping capstones per hero. */
+export const CLASS_KEYSTONES: Record<HeroClass, [KeystoneDef, KeystoneDef]> = {
+  warrior: [
+    { level: 18, heroClass: 'warrior', id: 'ks_bastion_counter', name: 'Bastion Counter', desc: 'Bracing a blow throws its attacker back 1 tile and costs it a turn (guardians only stand their ground).' },
+    { level: 18, heroClass: 'warrior', id: 'ks_iron_vanguard', name: 'Iron Vanguard', desc: 'Weapon Arts spend up to 6 Shielding to deal +1.5× that shield as bonus damage.' },
+  ],
+  mage: [
+    { level: 18, heroClass: 'mage', id: 'ks_conduit_arc', name: 'Conduit Arc', desc: 'Zapping a foe in water, oil, ice or gas gives the charge back, once every 4 turns.' },
+    { level: 18, heroClass: 'mage', id: 'ks_rift_surge', name: 'Rift Surge', desc: 'Every 3rd wand cast fires a free arcane spark at the nearest foe within 4 tiles.' },
+  ],
+  rogue: [
+    { level: 18, heroClass: 'rogue', id: 'ks_fade_to_black', name: 'Fade to Black', desc: 'A kill with your torch Low or Doused, or unseen, hides you for 2 turns, once every 6 turns.' },
+    { level: 18, heroClass: 'rogue', id: 'ks_serrated_edge', name: 'Serrated Edge', desc: 'Flanking and thrown hits inflict 3 turns of Bleeding (2/turn).' },
+  ],
+  huntress: [
+    { level: 18, heroClass: 'huntress', id: 'ks_piercing_volley', name: 'Piercing Volley', desc: 'Thornwood Bow shots against rooted or crippled foes pierce to hit the next foe in line.' },
+    { level: 18, heroClass: 'huntress', id: 'ks_briar_warden', name: 'Briar Warden', desc: 'Eating a seed or springing a trap wraps you in bark: +3 armour for 4 turns.' },
+  ],
+  duelist: [
+    { level: 18, heroClass: 'duelist', id: 'ks_slipstream', name: 'Slipstream', desc: 'Using a Weapon Art grants 1 turn of Haste for a brisk follow-up or retreat.' },
+    { level: 18, heroClass: 'duelist', id: 'ks_counter_cadence', name: 'Counter Cadence', desc: 'Cleanly dodging a melee blow restores 1 Weapon Art half-charge and +1 Combo.' },
+  ],
+  cleric: [
+    { level: 18, heroClass: 'cleric', id: 'ks_sunlit_pyre', name: 'Sunlit Pyre', desc: 'Foes in firelight, or within 3 tiles of your Bright torch, take 15% more from you and cannot heal.' },
+    { level: 18, heroClass: 'cleric', id: 'ks_ashen_vigil', name: 'Ashen Vigil', desc: 'Kindling a sconce or pouring oil ends bleeding and poison and gives 6 shielding.' },
+  ],
+};
+
+export const ALL_KEYSTONES: readonly KeystoneDef[] = [
+  ...KEYSTONES,
+  ...(Object.values(CLASS_KEYSTONES).flat() as KeystoneDef[]),
+];
+
+export function keystonesFor(heroClass: HeroClass, level: 6 | 12 | 18): KeystoneDef[] {
+  if (level === 18) return [...(CLASS_KEYSTONES[heroClass] ?? [])];
+  return KEYSTONES.filter((k) => k.level === level);
+}
+
 const NODE_BY_ID = new Map<string, { node: PathNodeDef; cls: HeroClass; path: TalentPathDef; tier: 2 | 3 }>();
 for (const [cls, paths] of Object.entries(CLASS_PATHS) as [HeroClass, TalentPathDef[]][]) {
   for (const p of paths) {
@@ -116,19 +167,24 @@ for (const [cls, paths] of Object.entries(CLASS_PATHS) as [HeroClass, TalentPath
 }
 
 export function getPathNode(id: string): PathNodeDef | undefined {
-  return NODE_BY_ID.get(id)?.node ?? KEYSTONES.find((k) => k.id === id);
+  return NODE_BY_ID.get(id)?.node ?? ALL_KEYSTONES.find((k) => k.id === id) ?? ABYSSAL_INFUSIONS.find((i) => i.id === id);
 }
 
 export function isKeystone(id: string): boolean {
   return id.startsWith('ks_');
 }
 
+export function isInfusion(id: string): boolean {
+  return id.startsWith('infuse_');
+}
+
 export function has(hero: { talents?: Record<string, number> }, id: string): boolean {
   return (hero.talents?.[id] ?? 0) > 0;
 }
 
-/** The highest rank a talent id may reach: 3 for tier-1 and universal talents, 1 for path nodes and keystones. */
+/** The highest rank a talent id may reach: 3 for tier-1 and universal talents, 1 for path nodes and keystones, 5 for infusions. */
 export function maxRankOf(id: string): number {
+  if (isInfusion(id)) return 5;
   return NODE_BY_ID.has(id) || isKeystone(id) ? 1 : 3;
 }
 
@@ -139,10 +195,12 @@ export function maxRankOf(id: string): number {
 export function canTake(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>, id: string): boolean {
   const cur = hero.talents[id] ?? 0;
   if (cur >= maxRankOf(id)) return false;
+  if (isInfusion(id)) return hero.level >= 18;
   if (isKeystone(id)) {
-    const k = KEYSTONES.find((x) => x.id === id);
+    const k = ALL_KEYSTONES.find((x) => x.id === id);
     if (!k || hero.level < k.level) return false;
-    return !KEYSTONES.some((o) => o.level === k.level && o.id !== id && has(hero, o.id));
+    if (k.heroClass && k.heroClass !== hero.heroClass) return false;
+    return !keystonesFor(hero.heroClass, k.level).some((o) => o.id !== id && has(hero, o.id));
   }
   const n = NODE_BY_ID.get(id);
   if (!n) return true; // tier-1 class talents and universal talents keep their old rules
@@ -161,11 +219,15 @@ export function finishedPath(hero: Pick<Hero, 'talents' | 'heroClass'>): TalentP
 }
 
 /** A keystone waiting to be chosen (its level reached, neither option taken). */
-export function pendingKeystoneLevel(hero: Pick<Hero, 'talents' | 'level'>): 6 | 12 | null {
-  for (const lvl of [6, 12] as const) {
-    if (hero.level >= lvl && !KEYSTONES.some((k) => k.level === lvl && has(hero, k.id))) return lvl;
+export function pendingKeystoneLevel(hero: Pick<Hero, 'talents' | 'level' | 'heroClass'>): 6 | 12 | 18 | null {
+  for (const lvl of [6, 12, 18] as const) {
+    if (hero.level >= lvl && !keystonesFor(hero.heroClass, lvl).some((k) => has(hero, k.id))) return lvl;
   }
   return null;
+}
+
+export function infusionRank(hero: { talents?: Record<string, number> }, id: InfusionDef['id']): number {
+  return hero.talents?.[id] ?? 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -219,10 +281,11 @@ export function dodgeBonusFor(hero: Pick<Hero, 'talents'>, stance: 'bright' | 'l
 
 /** Torch burn multiplier for a stance. */
 export function burnMultFor(hero: { talents?: Record<string, number> }, stance: 'bright' | 'low' | 'doused'): number {
-  if (stance === 'low' && has(hero, 'mage_lamp_sense')) return 0.5; // 0.5 burn * 0.5 = a quarter of Bright
-  if (stance !== 'bright') return 1;
+  const inf = Math.max(0.6, 1 - 0.08 * infusionRank(hero, 'infuse_flame'));
+  if (stance === 'low' && has(hero, 'mage_lamp_sense')) return 0.5 * inf; // 0.5 burn * 0.5 = a quarter of Bright
+  if (stance !== 'bright') return inf;
   // Slow Burn saves a quarter; the Flamekeeper keystone's hidden flame costs a quarter more
-  return (has(hero, 'cler_slow_burn') ? 0.75 : 1) * (has(hero, 'ks_flamekeeper') ? 1.25 : 1);
+  return (has(hero, 'cler_slow_burn') ? 0.75 : 1) * (has(hero, 'ks_flamekeeper') ? 1.25 : 1) * inf;
 }
 
 /** Oil from kindling a sconce, and the extra effects that ride on it. */
@@ -315,10 +378,13 @@ export function openTalents(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>,
   const paths = CLASS_PATHS[hero.heroClass] ?? [];
   const ids = [
     ...KEYSTONES.map((k) => k.id),
+    ...(CLASS_KEYSTONES[hero.heroClass] ?? []).map((k) => k.id),
     ...paths.flatMap((p) => [p.tiers[0], p.tiers[1].id, p.tiers[2].id]),
     ...universalIds,
   ];
-  return ids.filter((id) => canTake(hero, id));
+  const open = ids.filter((id) => canTake(hero, id));
+  if (open.length > 0) return open;
+  return ABYSSAL_INFUSIONS.map((i) => i.id).filter((id) => canTake(hero, id));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

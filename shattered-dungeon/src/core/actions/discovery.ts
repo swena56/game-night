@@ -15,11 +15,12 @@ import { GUARDIAN_OMEN, isFrayed, openSeams, tickSigns } from '../hiddenSigns';
 import type { HollowCtx } from '../hollow';
 import { addFuel, effectiveStance, torchFuel, TORCH_MAX } from '../light';
 import { makeNoise, sendToLook } from '../noise';
+import { ABYSSAL_AWAKENING_CAP } from '../itemRarity';
 import { restoreSanity, sanityOf, SANITY } from '../sanity';
 import { describeMeeting, noticeMeeting } from './meetings';
 import { bumpWay, describeWay, tickWays } from '../sealedWays';
 import { applyStatus } from '../status';
-import { CIRCLE_SANITY, HEARTH_OIL, RISEN, SHRINE_OIL, strangeDef, type PlacedStrange } from '../strangeRooms';
+import { ALTAR_HEALTH, CIRCLE_SANITY, HEARTH_OIL, RISEN, SHRINE_OIL, strangeDef, type PlacedStrange } from '../strangeRooms';
 import type { Hero, Item } from '../types';
 import { DRAUGHT, openVeiledDoor, PEDDLER_WANTS, SHRINE_SANITY, VEILED_DEFS, VEIL_SIGHT, type VeiledThing } from '../veiled';
 
@@ -204,6 +205,39 @@ function bumpStrange(ctx: DelveCtx, s: PlacedStrange, hero: Hero, heroName: stri
           ctx.log(`📖 ${s.item.name} was marking the page.`, 'loot');
         }
       }
+      break;
+    }
+    case 'fractured_altar': {
+      const blade = hero.equipment.weapon;
+      if (!blade || (blade.awakened ?? 0) >= ABYSSAL_AWAKENING_CAP || hero.maxHp < ALTAR_HEALTH * 3) {
+        ctx.log(!blade ? 'The gap wants a weapon, and there is none to give it.' : hero.maxHp < ALTAR_HEALTH * 3 ? 'The altar has nothing to take that could be spared.' : `${blade.name} is as awake as it can be. The altar does not want it.`, 'info');
+        return true;
+      }
+      blade.awakened = (blade.awakened ?? 0) + 1;
+      blade.level += 1;
+      hero.maxHp -= ALTAR_HEALTH;
+      hero.hp = Math.min(hero.hp, hero.maxHp);
+      ctx.events.emit({ type: 'item_upgraded', itemId: blade.id, itemName: blade.name, level: blade.level, kind: 'upgrade', x: hero.x, y: hero.y });
+      ctx.log(`🗡️ The stone closes on ${blade.name}, and lets go. It is wider awake (+${blade.awakened}/${ABYSSAL_AWAKENING_CAP}), and ${who} a little less so (-${ALTAR_HEALTH} maximum health).`, 'loot');
+      break;
+    }
+    case 'gilded_clock': {
+      let full = 0;
+      for (const it of [hero.equipment.weapon, ...hero.inventory]) {
+        if (!it?.maxCharges || it.templateId.startsWith('artifact_') || (it.charges ?? 0) >= it.maxCharges) continue;
+        it.charges = it.maxCharges;
+        full++;
+      }
+      hero.weaponCharges = hero.maxWeaponCharges;
+      for (const e of floor.enemies) {
+        if (e.hp <= 0 || e.isAlly || e.isBoss) continue;
+        e.aiState = 'investigating';
+        e.targetX = s.x;
+        e.targetY = s.y;
+        e.alerted = true;
+      }
+      makeNoise(floor, s.x, s.y, 20, ctx.events);
+      ctx.log(`🕰️ The hands run backwards. ${full ? `${full} spent thing${full === 1 ? ' is' : 's are'} full again` : 'Nothing was spent but the art'}, and then it strikes, and strikes, and every head on this floor turns.`, 'danger');
       break;
     }
     case 'choir_circle': {

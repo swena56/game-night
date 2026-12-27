@@ -12,11 +12,11 @@ import type { DungeonFloor } from './types';
  * Bosses, allies and competitive matches keep their own numbers.
  */
 export const LATE_FOES: { fromDepth: number; hp: number; dmg: number }[] = [
-  { fromDepth: 21, hp: 1.45, dmg: 1.45 },
-  { fromDepth: 16, hp: 1.4, dmg: 1.4 },
-  { fromDepth: 11, hp: 1.65, dmg: 1.6 },
-  { fromDepth: 6, hp: 1.45, dmg: 1.5 },
-  { fromDepth: 4, hp: 1.25, dmg: 1.3 },
+  { fromDepth: 21, hp: 1.6, dmg: 1.65 },
+  { fromDepth: 16, hp: 1.55, dmg: 1.55 },
+  { fromDepth: 11, hp: 1.8, dmg: 1.85 },
+  { fromDepth: 6, hp: 1.55, dmg: 1.65 },
+  { fromDepth: 4, hp: 1.25, dmg: 1.35 },
 ];
 
 /** A ten-floor run is over before the curve bites: capable simulated heroes won 47 of 48 (docs/simulation-qa-findings.md). Its floors count for more. */

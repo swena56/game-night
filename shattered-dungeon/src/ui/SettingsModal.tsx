@@ -301,6 +301,7 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set, progress }) => {
         <Toggle label="Enemy intent markers" hint="Show what each foe will do next" checked={prefs.intentPips !== false} onChange={(v) => set('intentPips', v)} />
         <Toggle label="Traces of earlier heroes" hint="Your own fallen may be met again on later runs" checked={prefs.legacyTraces !== false} onChange={(v) => set('legacyTraces', v)} testId="pref-traces" />
         <Toggle label="First-time tips" hint="Explain new things as they appear" checked={prefs.contextTips !== false} onChange={(v) => set('contextTips', v)} />
+        <Toggle label="I know the genre" hint="New runs skip the small lessons on floors 1 to 3. Daily and weekly runs keep them, so they stay the same for everyone" checked={Boolean(prefs.knowsGenre)} onChange={(v) => set('knowsGenre', v)} testId="pref-genre" />
         <Toggle label="Skip danger warnings" hint="Step on traps and lava, drink unknown potions near foes, or use forge stations, without being asked" checked={Boolean(prefs.skipConfirms)} onChange={(v) => set('skipConfirms', v)} />
       </Section>
       {progress && <Section title="Your progress"><ProgressFile port={progress} /></Section>}

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { DungeonRenderer } from '../src/render/scene';
 
 /** The renderer's crash recovery (render crash self-heal), driven on a stand-in: WebGL isn't available here. */
@@ -83,5 +84,51 @@ describe('renderer self-heal', () => {
     expect(fake.crashed).toBe(true);
     expect(fake.callbacks.onRenderCrash).toHaveBeenCalledTimes(1);
     errSpy.mockRestore();
+  });
+
+  it('clears retained ProgramKeeper entries on context loss and disposes preview path markers cleanly', () => {
+    const clear = vi.fn();
+    const disposals: string[] = [];
+    const fakeMat = new THREE.MeshBasicMaterial();
+    fakeMat.dispose = () => disposals.push('mat');
+    const fakeGeo = new THREE.CircleGeometry(0.1, 6);
+    fakeGeo.dispose = () => disposals.push('geo');
+    const marker = new THREE.Mesh(fakeGeo, fakeMat);
+    const stepGeo = new THREE.BufferGeometry();
+    const stepMat = new THREE.MeshBasicMaterial();
+    stepGeo.userData.shared = true;
+    stepMat.userData.shared = true;
+    const fake = {
+      overlayGroup: new THREE.Group(),
+      pathMarkers: [marker],
+      previewPath: [],
+      previewStepGeo: stepGeo,
+      previewStepMat: stepMat,
+      contextLost: false,
+      contextLossCount: 0,
+      autoGov: null,
+      programKeeper: { clear },
+      gpuTimer: null,
+      recoveryBanner: { show: vi.fn(), hide: vi.fn() },
+      callbacks: { onContextLost: vi.fn() },
+      armContextWatch: vi.fn(),
+      renderer: { info: { programs: [], memory: { textures: 0, geometries: 0 }, render: { calls: 0, triangles: 0 } } },
+      pool: { live: 0 },
+      lodCulled: 0,
+      engine: { getFloor: () => ({ depth: 1 }) },
+      scene: new THREE.Scene(),
+      gfxQuality: 'low',
+      graphicsOverrides: {},
+      gpuNameCached: 'Mali',
+      elapsed: 1,
+      recentEvents: [],
+    };
+    fake.overlayGroup.add(marker);
+    DungeonRenderer.prototype.setPreviewPath.call(fake, [{ x: 1, y: 2 }]);
+    expect(disposals).toEqual(['geo', 'mat']);
+    expect(fake.pathMarkers).toHaveLength(1);
+    const proto = DungeonRenderer.prototype as unknown as { handleContextLost: (e: Event) => void };
+    proto.handleContextLost.call(fake, { preventDefault: vi.fn() } as unknown as Event);
+    expect(clear).toHaveBeenCalledOnce();
   });
 });

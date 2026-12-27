@@ -8,6 +8,7 @@ import { placeFlare } from './delve';
 import { burstExoticSeed, eatExoticSeed, useExoticArtifact } from './expansion';
 import { restoreSanity, SANITY, sanityOf } from '../sanity';
 import { applyStatus, hasStatus, removeStatus } from '../status';
+import { briarBark } from '../capstones';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
 
 /**
@@ -155,6 +156,7 @@ export function eatSeed(floor: DungeonFloor, hero: Hero, templateId: string, eve
       log('Windthistle quickens your step!', 'positive');
       break;
   }
+  briarBark(hero, log);
 }
 
 /**

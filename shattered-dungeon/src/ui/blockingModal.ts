@@ -76,6 +76,7 @@ export interface BlockingModalState {
   hasCrownOffer?: boolean;
   hasMatchResults?: boolean;
   hasDescent?: boolean;
+  hasCacheOffer?: boolean;
   hasReturnCard?: boolean;
 }
 
@@ -104,6 +105,7 @@ export function hasBlockingModal(state: BlockingModalState): boolean {
   if (state.hasCrownOffer) return true;
   if (state.hasMatchResults) return true;
   if (state.hasDescent) return true;
+  if (state.hasCacheOffer) return true;
   if (state.hasReturnCard) return true;
   if (state.showEndModal && state.runStatus && state.runStatus !== 'playing') return true;
   return false;

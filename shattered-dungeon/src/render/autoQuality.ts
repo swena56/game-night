@@ -21,6 +21,8 @@ export interface AutoQualityConfig {
   upWindows: number;
   cooldownSec: number;
   retryAfterSec: number;
+  slowFrameSec?: number;
+  slowShareDown?: number;
 }
 
 export const DEFAULT_AUTO_QUALITY: AutoQualityConfig = {
@@ -31,6 +33,8 @@ export const DEFAULT_AUTO_QUALITY: AutoQualityConfig = {
   upWindows: 6,
   cooldownSec: 15,
   retryAfterSec: 180,
+  slowFrameSec: 0.036,
+  slowShareDown: 0.25,
 };
 
 export interface AutoQualityChange {
@@ -45,6 +49,7 @@ export class AutoQualityGovernor {
   private ceiling: number;
   private frames = 0;
   private time = 0;
+  private slowFrames = 0;
   private slow = 0;
   private fast = 0;
   private lastChangeAt = -Infinity;
@@ -85,15 +90,17 @@ export class AutoQualityGovernor {
     if (!busy || !(frameSec > 0.001) || frameSec > 0.25) return null;
     this.frames++;
     this.time += frameSec;
+    if (frameSec > (this.cfg.slowFrameSec ?? 0.036)) this.slowFrames++;
     if (this.time < this.cfg.windowSec) return null;
     const fps = this.frames / this.time;
+    const slowShare = this.slowFrames / Math.max(1, this.frames);
     this.lastFps = Math.round(fps);
     this.windows++;
     this.resetWindow();
-    if (fps < this.cfg.downFps) {
+    if (fps < this.cfg.downFps || slowShare >= (this.cfg.slowShareDown ?? 0.25)) {
       this.slow++;
       this.fast = 0;
-    } else if (fps >= this.cfg.upFps) {
+    } else if (fps >= this.cfg.upFps && slowShare < 0.08) {
       this.fast++;
       this.slow = 0;
     } else {
@@ -123,5 +130,6 @@ export class AutoQualityGovernor {
   private resetWindow(): void {
     this.frames = 0;
     this.time = 0;
+    this.slowFrames = 0;
   }
 }

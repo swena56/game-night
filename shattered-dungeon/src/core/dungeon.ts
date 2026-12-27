@@ -1,5 +1,7 @@
+import { nudgeCompanyProps, placeCompanies } from './companies';
 import { castOut } from './cast';
 import { pactOf } from './affixData';
+import { settleAbyssFloor } from './abyss';
 import { arenaPlan } from './arenaPlans';
 import { darkWalk, hangMissingSconces, MAX_DARK_WALK } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
@@ -138,7 +140,7 @@ function roomsOverlap(a: RoomRect, b: RoomRect, pad = 1): boolean {
  */
 export function isBossDepth(depth: number, maxDepth = 25): boolean {
   if (maxDepth === 10) return depth === 3 || depth === 6 || depth === 10;
-  if (depth > 25) return false; // Endless Depths: no bosses past the crown (#2585 item 12)
+  if (depth > 25 && maxDepth <= 25) return false;
   return depth % 5 === 0;
 }
 
@@ -293,14 +295,14 @@ export function generateFloor(
    * plans: false lays the floor out the classic way, without the region's great halls (tests that pin a layout, A/B runs).
    * cast is the run's seed: some creatures and set pieces sit that run out (cast.ts). Left out, everything may appear.
    */
-  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string } = {}
+  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string; lessons?: boolean } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous || depth > 25) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast, opts.lessons !== false);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -324,6 +326,7 @@ export function generateFloor(
           placeFlora(floor, floorSeed);
           const undoCovers = placeCovers(floor, floorSeed);
           if (!validateFloor(floor, maxDepth).valid) undoCovers();
+          orUndo(floor, maxDepth, () => nudgeCompanyProps(floor, floorSeed));
         }
         // Phase 6 §5: the stamps above come after the check, and a story scene could fence off an item or a
         // landmark force a lava crossing (VG-205, VG-270…). Check again; a failing layout moves to the next attempt.
@@ -353,6 +356,7 @@ export function generateFloor(
           for (const e of floor.enemies) if (!e.isBoss && !e.isAlly && e.aiState === 'wandering' && Math.max(Math.abs(e.x - floor.entrance.x), Math.abs(e.y - floor.entrance.y)) <= 5) e.aiState = 'sleeping';
         }
       }
+      if (depth > 25) applyEndlessFloorLayer(floor, floorSeed, allocId);
       return floor;
     }
   }
@@ -693,6 +697,8 @@ function generateBossFloor(
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const meta = REGION_META[region];
+  const cycleDepth = depth > 25 ? ((depth - 1) % 25) + 1 : depth;
+  const endless = depth > 25;
   const width = 27;
   const height = 27;
   const tiles = makeEmptyTiles(width, height, rng);
@@ -709,7 +715,7 @@ function generateBossFloor(
 
   // Distinct per-boss arena shapes (#2576)
   const arena: RoomRect =
-    depth === 20
+    cycleDepth === 20
       ? { id: 1, x: 7, y: 8, w: 13, h: 13, kind: 'boss' } // Sovereign Auric: elongated royal throne hall
       : { id: 1, x: 5, y: 8, w: 17, h: 13, kind: 'boss' };
   rooms.push(arena);
@@ -717,10 +723,10 @@ function generateBossFloor(
     for (let x = arena.x; x < arena.x + arena.w; x++) {
       const dx = Math.abs(x - 13);
       const dy = Math.abs(y - 14);
-      if (depth === 10 || depth === 20) {
+      if (cycleDepth === 10 || cycleDepth === 20) {
         // Vex rectangular prison courtyard & Sovereign Auric rectangular throne hall
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
-      } else if (depth === 5) {
+      } else if (cycleDepth === 5) {
         // Mire Sovereign rounded sewer cistern
         if (dx * dx * 0.8 + dy * dy > 56) continue;
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
@@ -738,14 +744,14 @@ function generateBossFloor(
 
   // Region-styled cover pillars & Boss Arena mechanics
   for (const [px, py] of arenaPlan(depth, floorSeed)) {
-    setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Pillar, arena.id);
+    setTile(tiles, width, px, py, cycleDepth === 20 ? TileType.Statue : TileType.Pillar, arena.id);
   }
 
   // Floor 5 (Mire Sovereign): a drain valve either side; each empties its half of the cistern (pullArenaValve)
-  if (depth === 5) for (const [vx, vy] of [[7, 13], [19, 15]]) setTile(tiles, width, vx, vy, TileType.LeverOff, arena.id);
+  if (cycleDepth === 5) for (const [vx, vy] of [[7, 13], [19, 15]]) setTile(tiles, width, vx, vy, TileType.LeverOff, arena.id);
 
   // Floor 15 (Ironclad Colossus): 4 corner Crystal Pylons!
-  if (depth === 15) {
+  if (cycleDepth === 15) {
     for (const [px, py] of [[7, 11], [19, 11], [7, 17], [19, 17]]) {
       setTile(tiles, width, px, py, TileType.PylonInactive, arena.id);
     }
@@ -815,11 +821,12 @@ function generateBossFloor(
   const entrance = { x: 13, y: 3 };
   const exit = { x: 13, y: 23 };
   setTile(tiles, width, entrance.x, entrance.y, TileType.StairsUp, entRoom.id);
-  setTile(tiles, width, exit.x, exit.y, depth === 25 ? TileType.Pedestal : TileType.StairsDown, exitRoom.id);
+  setTile(tiles, width, exit.x, exit.y, !endless && depth === 25 ? TileType.Pedestal : TileType.StairsDown, exitRoom.id);
 
   const enemies: Enemy[] = [
     createEnemyFromTemplate(meta.bossKind, allocId(), 13, 17, difficulty),
   ];
+  let abyssalEchoTrait: import('./types').AbyssalEchoTraitId | undefined;
   {
     // a short run's hero reaches its guardians with half the gear, so they get half the extra health and might
     const extra = (GUARDIAN_VIGOR[meta.bossKind] ?? 1) - 1;
@@ -829,14 +836,27 @@ function generateBossFloor(
     const might = 1 + (maxDepth >= 25 ? harder : harder / 2);
     boss.minDmg = Math.round(boss.minDmg * might);
     boss.maxDmg = Math.round(boss.maxDmg * might);
+    if (endless) {
+      const cycle = Math.floor((depth - 26) / 25) + 1;
+      boss.name = cycle >= 2 ? `Abyssal ${boss.name}` : `Echo of ${boss.name}`;
+      abyssalEchoTrait = rng.pick(['echo_tide', 'echo_eclipse', 'echo_overclock', 'echo_tithe'] as const);
+      boss.abyssalEchoTrait = abyssalEchoTrait;
+      if (abyssalEchoTrait === 'echo_overclock') {
+        boss.dr += 2;
+        boss.moveSpeed = Math.min(1.3, boss.moveSpeed + 0.15);
+      }
+      boss.maxLvl = Math.max(boss.maxLvl, depth + 8);
+      boss.exp = Math.round(boss.exp * (1 + cycle * 0.3));
+    }
   }
 
-  if (depth === 25) {
+  if (cycleDepth === 25) {
     // Vaelor's attendant: half a Cinder Talon. At full strength it did three times Vaelor's own damage to a hero.
     const talon = createEnemyFromTemplate('burning_fist', allocId(), 10, 16, difficulty);
     talon.hp = talon.maxHp = Math.round(talon.maxHp * 0.5);
     talon.minDmg = Math.round(talon.minDmg * 0.45);
     talon.maxDmg = Math.round(talon.maxDmg * 0.45);
+    if (endless) talon.maxLvl = Math.max(talon.maxLvl, depth + 6);
     enemies.push(talon);
   }
 
@@ -845,7 +865,7 @@ function generateBossFloor(
     { x: 14, y: 4, item: createItemFromTemplate('potion_healing', allocId()) },
   ];
 
-  if (depth === maxDepth) {
+  if (!endless && depth === maxDepth) {
     groundItems.push({
       x: exit.x,
       y: exit.y,
@@ -879,6 +899,7 @@ function generateBossFloor(
     bossAwakened: false,
     torches,
     sconces: bossArenaSconces(tiles, width, arena, allocId),
+    ...(abyssalEchoTrait ? { abyssalEchoTrait } : {}),
     seed: 0,
   };
 }
@@ -922,7 +943,9 @@ function generateStandardFloor(
   /** Lay the floor out on one of its region's plans (floorPlans.ts). Matches keep the classic scatter. */
   planned = false,
   /** The run's seed, for the creatures and set pieces that sit it out (cast.ts). */
-  cast?: string
+  cast?: string,
+  /** Floors 1 to 3 teach something (companies.ts placeLesson). */
+  lessons = true
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -1867,7 +1890,9 @@ function generateStandardFloor(
   }
 
   const away = cast === undefined ? undefined : castOut(cast, region, [1, 2, 3, 4, 5].map((l) => regionSpawnTable(region, l)));
-  const table = regionSpawnTable(region, localDepth).filter((e) => !away?.has(e.item));
+  const spawnLocalDepth = depth > 25 ? Math.min(5, 3 + (localDepth % 3)) : localDepth;
+  const baseTable = regionSpawnTable(region, spawnLocalDepth).filter((e) => !away?.has(e.item));
+  const table = depth > 25 ? abyssalMixTable(baseTable, region, depth) : baseTable;
   // Gentle global pacing ramp across depths 1..25 + quiet breather rooms & packs (#2576)
   // Softer start and a safe landing on the first floor of each region: floors 1-2 had 57% of all bot deaths and
   // the first floor of region 2 was a cliff after an easy boss (#2589 items 1, 3)
@@ -1878,16 +1903,25 @@ function generateStandardFloor(
   // Nests are deliberate encounters; assigning them as quiet rooms silently removed their brood and hoard.
   const quietCandidates = rooms.filter((r) => r.id !== 0 && r.kind === 'standard' && r.feature !== 'nest').map((r) => r.id);
   rng.shuffle(quietCandidates);
-  for (let q = 0; q < Math.min(landing ? 3 : 2, quietCandidates.length); q++) {
+  // TW-802: one more quiet breather room per floor so fights are distinct chapters with room to recover.
+  const quietCount = planned ? (landing ? 4 : 3) : (landing ? 3 : 2);
+  for (let q = 0; q < Math.min(quietCount, quietCandidates.length); q++) {
     quietRoomIds.add(quietCandidates[q]);
   }
   for (const r of rooms) if (r.feature === 'sanctuary') quietRoomIds.add(r.id);
   const enemies: Enemy[] = [];
   const usedCoords = new Set<string>([`${entrance.x},${entrance.y}`]);
 
-  for (let i = 0; i < enemyCount; i++) {
+  // TW-802: cut base foe count by ~20% on standard runs and deal most of the floor as companies after populateVariety.
+  // Keep scout spawning on its own stream so enemy budget tuning never shifts downstream loot, barrel or puzzle rolls.
+  const targetTotalFoes = planned ? Math.max(3, Math.round(enemyCount * 0.8)) : enemyCount;
+  const scoutCount = planned ? Math.max(1, Math.min(2, Math.round(targetTotalFoes * 0.15))) : enemyCount;
+  const scoutRng = planned ? new SeededRNG(hashSeed(`${floorSeed}|scouts|${depth}`)) : rng;
+  const pickScoutTile = () => (openTiles.length === 0 ? { x: entrance.x, y: entrance.y } : scoutRng.pick(openTiles));
+
+  for (let i = 0; i < scoutCount; i++) {
     for (let tries = 0; tries < 24; tries++) {
-      const pos = pickOpenTile();
+      const pos = pickScoutTile();
       const key = `${pos.x},${pos.y}`;
       if (usedCoords.has(key)) continue;
       // Don't spawn in entrance room or quiet breather rooms
@@ -1895,14 +1929,14 @@ function generateStandardFloor(
       // Leave room for the themed brood instead of filling the nest with unrelated wandering monsters.
       if (rooms[tiles[pos.y * width + pos.x].roomId]?.feature === 'nest') continue;
       usedCoords.add(key);
-      const kind = rng.weightedPick(table);
+      const kind = scoutRng.weightedPick(table);
       const enemy = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
-      enemy.aiState = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
+      enemy.aiState = scoutRng.chance(sleepChance) ? 'sleeping' : 'wandering';
       scaleRoleVariant(enemy, depth);
       if (enemy.kind === 'burning_fist') makeStrayFist(enemy);
       // ~1 in 12 monsters spawns as an Elite with a special affix & better loot (#2553)
-      if (depth >= 2 && !enemy.isBoss && rng.chance(0.085)) {
-        applyEliteAffix(enemy, rng.pick(ALL_ELITE_AFFIXES));
+      if (depth >= 2 && !enemy.isBoss && scoutRng.chance(0.085)) {
+        applyEliteAffix(enemy, scoutRng.pick(ALL_ELITE_AFFIXES));
       }
       enemies.push(enemy);
       break;
@@ -2167,6 +2201,7 @@ function generateStandardFloor(
 
   // Optional Floor Modifier (~45% of non-boss floors, depth >= 2) (#2580)
   let modifier: FloorModifier | undefined;
+  let swarmExtra = 0;
   // a perilous descent always lands on a twisted floor (#2585 item 6). Gameplay depth phase 4: the twist is decided
   // ahead by rollFloorModifier (so the stairs above can preview it); the old draws still run to keep the stream.
   const rolledOld = perilous || (depth >= 2 && rng.chance(0.45));
@@ -2196,7 +2231,8 @@ function generateStandardFloor(
       });
     } else if (modifier === 'swarm') {
       const extra = Math.max(2, Math.round(enemyCount * 0.35));
-      for (let s = 0; s < extra; s++) {
+      if (planned) swarmExtra = extra; // they come as companies, placed with the others below
+      else for (let s = 0; s < extra; s++) {
         const sp = pickOpenTile();
         if (usedCoords.has(`${sp.x},${sp.y}`)) continue;
         if (quietRoomIds.has(tiles[sp.y * width + sp.x].roomId)) continue;
@@ -2275,6 +2311,44 @@ function generateStandardFloor(
     extraEncounters,
     away,
   });
+
+  if (planned) {
+    // TW-802: an encounter set piece counts as one company on the floor.
+    const encounterCredit = variety.encounters.length > 0 ? 2 : 0;
+    const companyBudget = Math.max(0, targetTotalFoes + swarmExtra - scoutCount - encounterCredit);
+    placeCompanies({
+      tiles,
+      width,
+      height,
+      rooms,
+      entrance,
+      exit,
+      enemies,
+      groundItems,
+      chests,
+      shrines,
+      barrels,
+      sconces: variety.sconces,
+      quietRoomIds,
+      usedCoords,
+      ambushRoomIds: new Set(variety.ambushes.map((a) => a.roomId)),
+      encounterRoomIds: new Set(variety.encounters.map((e) => e.roomId)),
+      table,
+      depth,
+      floorSeed,
+      difficulty,
+      budget: companyBudget,
+      lessons,
+      patrolIds: variety.patrolIds,
+      allocId,
+      scaleRoleVariant,
+      makeStrayFist,
+    });
+    // Raise XP per foe (~25%) to match the ~20% cut in foe count so hero leveling pace stays unchanged.
+    for (const e of enemies) {
+      if (!e.isBoss && !e.isAlly) e.exp = Math.max(1, Math.round(e.exp * 1.25));
+    }
+  }
 
   // Populate Optional Challenge Rooms (#2579 item 7) & Environmental Puzzles (#2580 item 5)
   const challengeRooms: ChallengeRoomData[] = [];
@@ -2538,6 +2612,7 @@ function generateStandardFloor(
   }
   // nobody stacks crates in front of a lamp
   if (planned) for (const s of variety.sconces ?? []) reserved.push({ x: s.fx, y: s.fy });
+  if (variety.explorer) reserved.push({ x: variety.explorer.x, y: variety.explorer.y });
   const vignette = placeRoomTemplate({ late: planned, tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
   // #25: Rare crate/pack mimic disguises on depth >= 3
@@ -3261,12 +3336,14 @@ export function validateFloor(floor: DungeonFloor, maxDepth = 25): FloorValidati
     for (const s of floor.sconces ?? []) {
       if (!allMask[s.fy * width + s.fx]) return { valid: false, reason: `Sconce at ${s.x},${s.y} cannot be reached` };
     }
-    if (floor.explorer && !allMask[floor.explorer.y * width + floor.explorer.x]) return { valid: false, reason: 'Explorer unreachable' };
-    // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
-    // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
     if (floor.explorer) {
-      // crates, pillars and other solid scenery count as closed here: a crate across the other way left no way on (MAIN-110, floor 13)
       const exIdx = floor.explorer.y * width + floor.explorer.x;
+      if (!isPassable(tiles[exIdx].type, false) || !allMask[exIdx]) {
+        return { valid: false, reason: 'Explorer unreachable' };
+      }
+      // Phase 6 §4: the waiting explorer blocks their tile (bumping only talks), so they must never stand in the only
+      // way on: with nothing to give them, the floor past them was cut off for good (bot sweep SIM-12, floor 2).
+      // crates, pillars and other solid scenery count as closed here: a crate across the other way left no way on (MAIN-110, floor 13)
       const aroundMask = collectReachableMask(tiles, width, height, entrance.x, entrance.y, REACHABLE_PASSABLE_MASK, undefined, exIdx);
       if (!aroundMask[exitIdx]) return { valid: false, reason: 'Explorer blocks the only way to the exit' };
     }
@@ -3315,9 +3392,10 @@ const ROLE_HOME_DEPTH: Partial<Record<EnemyKind, number>> = {
 
 /** Scale a positional-role enemy met below its home region: +5% stats per floor deeper, with an 'Elder' prefix. */
 export function scaleRoleVariant(enemy: Enemy, depth: number): void {
+  const effectiveDepth = Math.min(25, depth);
   const home = ROLE_HOME_DEPTH[enemy.kind];
-  if (!home || depth - home < 5) return;
-  const k = 1 + (depth - home) * 0.05;
+  if (!home || effectiveDepth - home < 5) return;
+  const k = 1 + (effectiveDepth - home) * 0.05;
   enemy.maxHp = Math.round(enemy.maxHp * k);
   enemy.hp = enemy.maxHp;
   enemy.minDmg = Math.round(enemy.minDmg * k);
@@ -3326,8 +3404,57 @@ export function scaleRoleVariant(enemy: Enemy, depth: number): void {
   enemy.defenseSkill = Math.round(enemy.defenseSkill * k);
   enemy.dr = Math.round(enemy.dr * k);
   enemy.exp = Math.round(enemy.exp * k);
-  enemy.maxLvl += depth - home;
+  enemy.maxLvl += effectiveDepth - home;
   if (!enemy.name.startsWith('Elder ')) enemy.name = `Elder ${enemy.name}`;
+}
+
+const ABYSSAL_VISITORS: Record<RegionId, EnemyKind[]> = {
+  sewers: ['chain_binder', 'shade_duelist'],
+  prison: ['spinner', 'dwarf_warlock'],
+  caves: ['gaol_bulwark', 'shade_duelist'],
+  metropolis: ['evil_eye', 'cinder_herald'],
+  halls: ['dwarf_warlock', 'chain_binder'],
+};
+
+function abyssalMixTable(
+  base: { item: EnemyKind; weight: number }[],
+  region: RegionId,
+  depth: number
+): { item: EnemyKind; weight: number }[] {
+  const visitors = ABYSSAL_VISITORS[region] ?? ['evil_eye', 'shade_duelist'];
+  const extraWeight = 12;
+  const out = [...base];
+  for (const kind of visitors) {
+    if (!out.some((e) => e.item === kind)) out.push({ item: kind, weight: extraWeight });
+  }
+  return out;
+}
+
+/** Below floor 25: creatures fit for the depth (abyss.ts), and from floor 31 often a second twist on top of the first. */
+function applyEndlessFloorLayer(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+  settleAbyssFloor(floor, new SeededRNG(hashSeed(`${floorSeed}|abyss-foes|${floor.depth}`)));
+  if (isBossDepth(floor.depth, 999) || floor.depth < 31) return;
+  const erng = new SeededRNG(hashSeed(`${floorSeed}|abyssal-twist|${floor.depth}`));
+  if (!erng.chance(0.65)) return;
+  const pool = (['blackout', 'flooded', 'darkness', 'haunted', 'swarm', 'treasure'] as const).filter(
+    (m) => m !== floor.modifier && !(m === 'blackout' && floor.modifier === 'darkness') && !(m === 'darkness' && floor.modifier === 'blackout')
+  );
+  if (!pool.length) return;
+  const sec = erng.pick([...pool]);
+  floor.secondaryModifier = sec;
+  if (sec === 'haunted') {
+    const pick = floor.enemies.find((e) => !e.isBoss && !e.isAlly && !e.isElite);
+    if (pick) applyEliteAffix(pick, erng.pick(ALL_ELITE_AFFIXES));
+  } else if (sec === 'treasure') {
+    const gp = floor.tiles.findIndex((t, i) => t.type === TileType.Floor && i !== floor.entrance.y * floor.width + floor.entrance.x);
+    if (gp >= 0) {
+      floor.groundItems.push({
+        x: gp % floor.width,
+        y: Math.floor(gp / floor.width),
+        item: createItemFromTemplate('awakening_spark', allocId(), { identified: true }),
+      });
+    }
+  }
 }
 
 /**

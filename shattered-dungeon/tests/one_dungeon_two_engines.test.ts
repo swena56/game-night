@@ -1,0 +1,107 @@
+/**
+ * TW-305: the same thing done on the same floor, once alone and once in a party, must end the same way. Each of these
+ * worked in solo only until 1.4.1, and the party's item was often used up for nothing.
+ */
+import { describe, expect, it } from 'vitest';
+import { CoopEngine } from '../src/core/coopEngine';
+import { createItemFromTemplate } from '../src/core/content';
+import { GameEngine } from '../src/core/engine';
+import { REGION_IDS } from '../src/core/biomes';
+import { WIND_REGIONS } from '../src/core/wind';
+import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../src/core/types';
+
+const W0 = 5, Y0 = 6;
+interface Stage { floor: DungeonFloor; hero: Hero; foe: Enemy; throwAt(item: Item, x: number, y: number): void; zap(item: Item, x: number, y: number): void; look(): void; push(): void; walk(dx: number, dy: number): void; wait(): void; slay(e: Enemy): void }
+
+/** A lit hall 14 by 5 with one rat eight tiles along, the hero at its left end. */
+function lay(f: DungeonFloor, h: Hero): Enemy {
+  f.tiles.forEach((t, i) => {
+    const x = i % f.width, y = (i / f.width) | 0;
+    const inside = x > W0 && x < W0 + 15 && y > Y0 && y < Y0 + 6;
+    Object.assign(t, { type: inside ? TileType.Floor : TileType.Wall, visible: inside, explored: inside, fire: 0, toxicGas: 0, oil: 0, roomId: 0 });
+  });
+  const foe = f.enemies.find((e) => !e.isBoss)!;
+  Object.assign(f, { barrels: [], chests: [], groundItems: [], sconces: [], explorer: undefined, region: 'sewers', modifier: undefined, enemies: [foe], situation: undefined, sleepers: undefined, works: undefined, seeps: [], puzzles: [], signs: undefined });
+  Object.assign(foe, { x: W0 + 9, y: Y0 + 3, kind: 'rat', name: 'Rat', scale: 0.7, hp: 60, maxHp: 60, dr: 0, defenseSkill: 0, aiState: 'sleeping', alerted: false, statuses: [], isElite: false, eliteAffix: undefined, carriedItems: [] });
+  Object.assign(h, { x: W0 + 3, y: Y0 + 3, accuracy: 999, attackSkill: 999 });
+  h.inventory.length = 0;
+  return foe;
+}
+
+const solo = (): Stage => {
+  const e = new GameEngine({ seed: 'TWO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+  e.skipStartBoon();
+  const floor = e.getFloor(), hero = e.state.hero, foe = lay(floor, hero), any = e as any;
+  e.recomputeFOV();
+  return { floor, hero, foe, throwAt: (i, x, y) => { hero.inventory.push(i); expect(e.throwItem(i.id, x, y)).toBe(true); }, zap: (i, x, y) => { hero.inventory.push(i); expect(e.zapItem(i.id, x, y)).toBe(true); },
+    look: () => e.recomputeFOV(), push: () => any.pushEnemy(foe, 1, 0, 'Your kick', true), walk: (dx, dy) => void e.moveOrAct(dx, dy), wait: () => void e.waitTurn(), slay: (q) => any.applyDamageToEnemy(q, 999, 'test', false) };
+};
+const party = (): Stage => {
+  const e = new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, [{ playerId: 'a', name: 'Ana', heroClass: 'warrior', isBot: false }]);
+  const floor = e.getFloor(), hero = e.state.heroes.a, foe = lay(floor, hero), any = e as any;
+  e.recomputeAllFOV();
+  const act = (c: any) => any.executeTurnCommand(hero, c);
+  return { floor, hero, foe, throwAt: (i, x, y) => { hero.inventory.push(i); expect(act({ type: 'throw_item', itemId: i.id, tx: x, ty: y })).toBeGreaterThan(0); }, zap: (i, x, y) => { hero.inventory.push(i); expect(act({ type: 'zap_item', itemId: i.id, tx: x, ty: y })).toBeGreaterThan(0); },
+    look: () => e.recomputeAllFOV(), push: () => any.kickEnemy(hero, foe, 1, 0), walk: (dx, dy) => act({ type: 'move', dx, dy }), wait: () => void any.advance?.(1), slay: (q) => any.damageEnemy(q, 999, hero, false) };
+};
+
+const it2 = (what: string, play: (s: Stage) => unknown, want?: unknown) => it(what, () => {
+  const a = play(solo()), b = play(party());
+  expect(b).toEqual(a);
+  if (want !== undefined) expect(a).toEqual(want);
+});
+const item = (id: string, o = {}) => createItemFromTemplate(id, `t_${id}`, { identified: true, ...o });
+const has = (e: Enemy, k: string) => e.statuses.some((s) => s.kind === k);
+const FX = W0 + 9, FY = Y0 + 3;
+
+describe('thrown', () => {
+  it2('a knife that hits can be picked up again', (s) => { s.throwAt(item('throwing_knife'), FX, FY); return [s.foe.hp < 60, s.floor.groundItems.map((g) => g.item.templateId), s.hero.inventory.some((q) => q.category === 'thrown')]; }, [true, ['throwing_knife'], false]);
+  it2('one of a handful leaves the rest in the pack', (s) => { s.throwAt(item('throwing_knife', { quantity: 3 }), FX, FY); return [s.hero.inventory[0].quantity, s.floor.groundItems[0].item.quantity]; }, [2, 1]);
+  it2('a bola holds', (s) => { s.throwAt(item('throwing_bola'), FX, FY); return has(s.foe, 'rooted'); }, true);
+  it2('caltrops cut and cripple', (s) => { s.throwAt(item('caltrops'), FX, FY); return [has(s.foe, 'bleeding'), has(s.foe, 'crippled')]; }, [true, true]);
+  it2('a heavy stone knocks back', (s) => { s.throwAt(item('throwing_stone'), FX, FY); return s.floor.enemies[0] && s.foe.hp < 60; }, true);
+  it2('oil makes a slick', (s) => { s.throwAt(item('oil_flask'), FX - 3, FY); return s.floor.tiles.filter((t) => (t.oil ?? 0) > 0).length; });
+  it2('a Stone of Blink carries the thrower', (s) => { s.throwAt(item('stone_blink'), FX - 2, FY); return [s.hero.x, s.hero.y]; }, [FX - 2, FY]);
+  it2('a Stone of Blast hurts', (s) => { s.throwAt(item('stone_blast'), FX, FY); return s.foe.hp < 60; }, true);
+  it2('a Stone of Aggression lays foes open', (s) => { s.throwAt(item('stone_aggression'), FX, FY); return has(s.foe, 'vulnerable'); }, true);
+  it2('a purifying draught clears gas', (s) => { for (const t of s.floor.tiles) if (t.type === TileType.Floor) t.toxicGas = 5; s.throwAt(item('potion_purification'), FX - 3, FY); return s.floor.tiles[FY * s.floor.width + FX - 3].toxicGas; }, 0);
+});
+
+describe('shoved', () => {
+  for (const [name, set] of [
+    ['into a wall', TileType.Wall], ['into a chasm', TileType.Chasm], ['into lava', TileType.Lava], ['into a basin', TileType.Basin], ['along the flat', TileType.Floor], ['into a door', TileType.DoorClosed],
+  ] as const) it2(name, (s) => { s.floor.tiles[FY * s.floor.width + FX + 1].type = set; s.push(); return [s.foe.x, s.foe.y, s.foe.hp, s.foe.statuses.map((q) => q.kind).sort()]; });
+  it2('off a ledge', (s) => { s.floor.tiles[FY * s.floor.width + FX].type = TileType.Ledge; s.push(); return [s.foe.x, s.foe.hp < 60]; }, [FX + 1, true]);
+});
+
+describe('the dungeon itself', () => {
+  it2('a puff-shroom clouds the flame', (s) => { const i = s.hero.y * s.floor.width + s.hero.x + 1; s.floor.tiles[i].type = TileType.PuffShroom; s.walk(1, 0); return [s.floor.tiles[i].type, (s.hero.sporeTurns ?? 0) > 0]; }, [TileType.Floor, true]);
+  it2('a bright torch leaves embers behind', (s) => { const i = s.hero.y * s.floor.width + s.hero.x; s.walk(1, 0); return (s.floor.tiles[i].trail ?? 0) > 0; }, true);
+  it2('glowing fungus shows what is round it', (s) => { s.hero.torchFuel = 0; s.floor.tiles[FY * s.floor.width + FX - 1].type = TileType.Crystal; s.look(); return s.floor.tiles[(FY + 1) * s.floor.width + FX].visible; }, true);
+  it2('a fire bolt lights the lamps it passes', (s) => { s.floor.sconces = [{ id: 'q', x: FX - 3, y: Y0, fx: FX - 3, fy: Y0 + 1, lit: false } as never]; s.zap(item('wand_fireblast', { quantity: 1 }), FX - 3, Y0 + 1); return s.floor.sconces[0].lit; }, true);
+  it2('the brood of a fallen leader scatters', (s) => { const b = { ...s.foe, id: 'b2', x: FX, y: FY + 1, statuses: [], aiState: 'hunting' } as Enemy; s.floor.enemies.push(b); s.foe.isElite = true; s.slay(s.foe); return has(b, 'terror'); }, true);
+});
+
+describe('a party on a windy or blacked-out floor', () => {
+  const run = (set: (f: DungeonFloor) => void) => {
+    const e = new CoopEngine('WIND', { seed: 'WIND', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' },
+      ['a', 'b'].map((id) => ({ playerId: id, name: id, heroClass: 'warrior' as const, isBot: false })));
+    const f = e.getFloor(), h = e.state.heroes.a;
+    lay(f, h);
+    Object.assign(e.state.heroes.b, { x: h.x, y: h.y + 1 });
+    f.enemies = [];
+    f.sconces = [{ id: 'q', x: W0 + 6, y: Y0, fx: W0 + 6, fy: Y0 + 1, lit: true } as never];
+    set(f);
+    let dark = 0, gusts = 0, both = true;
+    for (let t = 1; t <= 200; t++) {
+      (e as any).tickPartyAndEnvironment(t);
+      if (!f.sconces![0].lit) dark++;
+      f.sconces![0].lit = true;
+      if (h.gusting) { gusts++; both &&= Boolean(e.state.heroes.b.gusting); }
+    }
+    return { dark, gusts, both };
+  };
+  it('a gust dims every torch', () => { const r = run((f) => { f.region = [...WIND_REGIONS][0]; }); expect(r.gusts).toBeGreaterThan(0); expect(r.both).toBe(true); });
+  it('the lamps go out for part of every cycle', () => expect(run((f) => { f.modifier = 'blackout'; }).dark).toBeGreaterThan(30));
+  it('an ordinary floor has neither', () => expect(run((f) => { f.region = REGION_IDS.find((r) => !WIND_REGIONS.has(r))!; })).toEqual({ dark: 0, gusts: 0, both: true }));
+});

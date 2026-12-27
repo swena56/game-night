@@ -663,6 +663,8 @@ export interface VarietyResult {
   sconces: SconceData[];
   explorer?: ExplorerData;
   ambushes: { roomId: number; sprung: boolean; clued: boolean }[];
+  /** Lone foes sent on a round of the rooms. */
+  patrolIds: string[];
   rituals: { roomId: number; done: boolean; x: number; y: number; reward: Item }[];
   encounters: { id: string; roomId: number; clued: boolean }[];
 }
@@ -688,7 +690,7 @@ const RARE_POOL = [
 export function populateVariety(ctx: VarietyCtx): VarietyResult {
   const { vrng, rooms, region } = ctx;
   const p = REGION_PROFILE[region];
-  const res: VarietyResult = { sconces: [], ambushes: [], rituals: [], encounters: [] };
+  const res: VarietyResult = { sconces: [], ambushes: [], patrolIds: [], rituals: [], encounters: [] };
   const key = (x: number, y: number) => `${x},${y}`;
   const free = (x: number, y: number) => {
     const c = ctx.tiles[idx(ctx, x, y)];
@@ -998,6 +1000,7 @@ export function populateVariety(ctx: VarietyCtx): VarietyResult {
       e.aiState = 'wandering';
       e.patrol = route;
       e.patrolIdx = 1;
+      res.patrolIds.push(e.id);
     }
   }
 

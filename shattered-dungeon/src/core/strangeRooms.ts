@@ -1,6 +1,6 @@
 /**
  * Strange rooms: the ones a player tells someone about. A floor holds one at most, most floors hold none, and a whole
- * descent meets a handful of the ten. Each is built round one solid thing (the focal) with an offer to make: the first
+ * descent meets a handful of the first ten. The last two belong to the floors below 25. Each is built round one solid thing (the focal) with an offer to make: the first
  * bump says what it is, a second by the same hero takes it up, and walking away is always free.
  *
  *   uncommon  a fair trade with a catch · rare  a real price, or a fight · storied  once in a few runs
@@ -22,7 +22,7 @@ import { arrange, claimedRooms, claimedTiles, usableRooms, type PropSpec, type S
 export type StrangeId =
   | 'wick_shrine' | 'peddlers_rest' | 'sealed_grave' | 'glass_flame'
   | 'unlit_library' | 'choir_circle' | 'black_hearth'
-  | 'eternal_flame' | 'singing_stone' | 'tenth_camp';
+  | 'eternal_flame' | 'singing_stone' | 'tenth_camp' | 'fractured_altar' | 'gilded_clock';
 export type StrangeTier = 'uncommon' | 'rare' | 'storied';
 export const TIER_WEIGHT: Record<StrangeTier, number> = { uncommon: 62, rare: 28, storied: 10 };
 
@@ -99,6 +99,16 @@ export const STRANGE_ROOMS: readonly StrangeDef[] = [
     line: 'A camp laid for one, never slept in. The hearthstone has a name cut in it, worn nearly smooth. It is your name.',
     offer: 'There is a parcel on the hearthstone, tied the way you tie a parcel. Open it?',
     spent: 'Your name, worn a little smoother than before.' },
+  { id: 'fractured_altar', name: 'Fractured Altar', tier: 'rare', entry: 'room_fractured_altar', regions: ['sewers', 'prison', 'caves', 'metropolis', 'halls'], minDepth: 26,
+    props: [{ k: 'candle_out', at: by(0) }, { k: 'skeleton_kneel', at: by(0, 2), face: 'near' }, { k: 'page', at: by(0) }],
+    line: 'An altar, cracked through. Both halves lean on a blade that was left standing in the gap.',
+    offer: 'Set your weapon in the crack and it would wake further than any smith could take it (+1 awakening). The altar keeps some of whoever holds the hilt (12 maximum health, for good). Set it in?',
+    spent: 'The crack has closed. There was only ever room for one more.' },
+  { id: 'gilded_clock', name: 'Gilded Clock', tier: 'uncommon', entry: 'room_gilded_clock', regions: ['sewers', 'prison', 'caves', 'metropolis', 'halls'], minDepth: 26,
+    props: [{ k: 'machine', at: by(0, 2), face: 'near' }, { k: 'crate_broken', at: by(0) }, { k: 'page', at: by(0) }],
+    line: 'A tall clock, gold leaf over iron, stopped at a minute to. The key is in it.',
+    offer: 'Wind it, and everything you have spent comes back: wands, staff and weapon art, all full. It will also strike, and the whole floor will hear. Wind it?',
+    spent: 'It is ticking. You find you would rather not look at the hour.' },
 ];
 export const strangeDef = (id: string): StrangeDef | undefined => STRANGE_ROOMS.find((r) => r.id === id);
 
@@ -126,6 +136,7 @@ export const FIGHT_BUDGET = 18;
 export const SHRINE_OIL = 60;
 export const HEARTH_OIL = 90;
 export const CIRCLE_SANITY = 35;
+export const ALTAR_HEALTH = 12;
 
 /** What this floor would draw, before looking for room. Pure: the seed, the region and the depth decide. */
 export function rollStrange(floor: Pick<DungeonFloor, 'depth' | 'region' | 'enemies' | 'modifier'>, rng: SeededRNG): StrangeDef[] {

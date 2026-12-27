@@ -190,6 +190,8 @@ describe('Section 5 (#41-#50): Endgame, Meta & Replayability', () => {
 
     const c = rollAbyssalContract('ABYSSAL-TEST', 30, after.hero);
     expect(c.kind).toBe('boss_echo');
-    expect(evaluateAbyssalContract(c, { ...after.hero, kills: c.startKills + 8 })).toBe('done');
+    // kills alone don't settle it: the guardian's echo has to fall
+    expect(evaluateAbyssalContract(c, { ...after.hero, kills: c.startKills + 8 })).toBe('active');
+    expect(evaluateAbyssalContract(c, after.hero, false, { bossDefeated: true })).toBe('done');
   });
 });

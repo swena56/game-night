@@ -95,13 +95,13 @@ describe('endings', () => {
     expect(endingScene('daylight', 10).title).not.toBe(ENDINGS.daylight.title);
   });
 
-  it('nothing claims a run twice, and the Endless Depths only follow the open ending', () => {
+  it('nothing claims a run twice, and the Endless Depths follow any ending', () => {
     const e = crowned();
     deeds(e, FLAME);
     e.claimAmuletVictory('return');
     e.claimAmuletVictory('leave');
     expect(e.state.ending).toBe('rekindled');
-    expect(e.canContinueEndless()).toBe(false);
+    expect(e.canContinueEndless()).toBe(true);
     const d = crowned();
     d.claimAmuletVictory();
     expect(d.canContinueEndless()).toBe(true);
@@ -234,7 +234,7 @@ describe('settling a run', () => {
     expect(runEntryOf({ seed: 'DAILY-2026-12-23', entry: 'seeded' })).toBe('daily');
   });
 
-  it('a win carried on into the Endless Depths pays for the win once and keeps one record', () => {
+  it('a win carried on into the Endless Depths pays for the win once, then for the floors below it, and keeps one record', () => {
     const e = crowned();
     e.claimAmuletVictory();
     const win = settleRun(e.state, name);
@@ -245,8 +245,10 @@ describe('settling a run', () => {
     e.state.hero.deepestFloor = 28;
     const leg = settleRun(die(e), name);
     expect(leg.already).toBe(false);
-    expect(leg.embers).toBeNull();
-    expect(loadHearth().embers).toBe(embers);
+    expect(leg.embers).toBe(18); // three floors below 25, six embers each
+    expect(loadHearth().embers).toBe(embers + 18);
+    expect(settleRun(e.state, name).already).toBe(true);
+    expect(loadHearth().embers).toBe(embers + 18);
     expect(loadLifetimeStats().runs).toBe(1);
     expect(loadArchive()).toHaveLength(1);
     expect(loadArchive()[0]).toMatchObject({ outcome: 'victory', ending: 'daylight', endless: true, depth: 28 });
@@ -371,5 +373,14 @@ describe('a party', () => {
     expect(settleCoopRun(e.state, 'a').already).toBe(true);
     expect(loadArchive()).toHaveLength(1);
     expect(loadProfile().endings.daylight?.times).toBe(1);
+    // the party goes on below: its own pay, once, and still one record for the run
+    expect(e.continueEndless()).toBe(true);
+    e.state.heroes.a.deepestFloor = 31;
+    e.state.status = 'dead';
+    const leg = settleCoopRun(e.state, 'a');
+    expect(leg).toMatchObject({ already: false, embers: 36 });
+    expect(settleCoopRun(e.state, 'a').already).toBe(true);
+    expect(loadArchive()).toHaveLength(1);
+    expect(loadArchive()[0]).toMatchObject({ outcome: 'victory', ending: 'daylight', depth: 31 });
   });
 });

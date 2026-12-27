@@ -125,6 +125,7 @@ describe('blockingModal classifier & unified Escape rules (TW-107)', () => {
     expect(hasBlockingModal({ modal: 'none', hasCrownOffer: true })).toBe(true);
     expect(hasBlockingModal({ modal: 'none', hasMatchResults: true })).toBe(true);
     expect(hasBlockingModal({ modal: 'none', hasDescent: true })).toBe(true);
+    expect(hasBlockingModal({ modal: 'none', hasCacheOffer: true })).toBe(true);
     expect(hasBlockingModal({ modal: 'none', hasReturnCard: true })).toBe(true);
     expect(hasBlockingModal({ modal: 'none', runStatus: 'dead', showEndModal: true })).toBe(true);
     expect(hasBlockingModal({ modal: 'none', runStatus: 'victory', showEndModal: true })).toBe(true);

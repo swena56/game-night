@@ -9,10 +9,10 @@ import { copySeed } from './copySeed';
 import { type GameState, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, REGION_META } from '../core/content';
 import { type CoopGameState } from '../core/coopTypes';
-import { ONE_EMBER, practiceAfter, practiceBossName } from '../core/runModes';
+import { canPartyGoOn, ONE_EMBER, practiceAfter, practiceBossName } from '../core/runModes';
 import { canShare, setupOf, writeRunCode } from '../core/runCode';
 import { versionGap, versionNote } from '../core/versions';
-import { type UserPreferences, loadEndlessScores, loadHearth, shouldShowConventionalDepth } from '../save/storage';
+import { type UserPreferences, loadEndlessHallOfFame, loadEndlessScores, loadHearth, shouldShowConventionalDepth } from '../save/storage';
 import { type Settlement } from '../save/settle';
 import { endingScene } from '../core/endings';
 import { conclusionTitle, RunConclusion } from './RunEnd';
@@ -32,6 +32,8 @@ interface Props {
   coopServerUrl: string;
   aside?: { what: string; onBack: () => void };
   onEndless: () => void;
+  onEndlessRush?: () => void;
+  onCoopEndless?: () => void;
   onAgain: () => void;
   onReplay: () => void;
   onPractice?: (stage: number) => void;
@@ -42,7 +44,7 @@ interface Props {
 }
 
 /** The end of a run, won or lost: what happened, what it was worth, and what to do next. Moved out of App.tsx whole (TW-107). */
-export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, prefs, coopState, coopServerUrl, aside, onEndless, onAgain, onReplay, onPractice, onNewRun, onJournal, onOpenRoomResults, onToast }) => {
+export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, prefs, coopState, coopServerUrl, aside, onEndless, onEndlessRush, onCoopEndless, onAgain, onReplay, onPractice, onNewRun, onJournal, onOpenRoomResults, onToast }) => {
   const classDef = HERO_CLASS_DEFS[state.hero.heroClass];
   const regionMeta = REGION_META[eng.getFloor().region];
   const share = !coopState && canShare(state.config) ? setupOf(state.config) : null;
@@ -232,18 +234,33 @@ export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, 
 
           {!coopState && rankedBoardForSeed(state.config.seed) && <RankedPanel engine={eng} serverUrl={coopServerUrl} />}
 
-          {state.config.endless && (
-            <div className="spd-inspect-box" style={{ marginTop: 10 }}>
-              <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Endless Depths: best on seed {state.config.seed}</strong>
-              <ol className="spd-endless-board">
-                {loadEndlessScores(state.config.seed).map((e, i) => (
-                  <li key={i}>
-                    Floor {e.depth} · {e.score.toLocaleString()} pts · {HERO_CLASS_DEFS[e.heroClass as HeroClass]?.name ?? e.heroClass} · {e.date}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
+          {state.config.endless && (() => {
+            const hall = loadEndlessHallOfFame().slice(0, 5);
+            return (
+              <div className="spd-inspect-box" style={{ marginTop: 10 }}>
+                <strong style={{ fontSize: 'var(--spd-fs-lg)' }}>Endless Depths: best on seed {state.config.seed}</strong>
+                <ol className="spd-endless-board">
+                  {loadEndlessScores(state.config.seed).map((e, i) => (
+                    <li key={i}>
+                      Floor {e.depth} · {e.score.toLocaleString()} pts · {HERO_CLASS_DEFS[e.heroClass as HeroClass]?.name ?? e.heroClass} · {e.date}
+                    </li>
+                  ))}
+                </ol>
+                {hall.length > 0 && (
+                  <>
+                    <strong style={{ display: 'block', marginTop: 8 }}>Abyssal Hall of Fame (Global)</strong>
+                    <ol className="spd-endless-board" data-testid="endless-hall-of-fame">
+                      {hall.map((e, i) => (
+                        <li key={`${e.seed}-${i}`}>
+                          Floor {e.depth} · {e.score.toLocaleString()} pts · {HERO_CLASS_DEFS[e.heroClass as HeroClass]?.name ?? e.heroClass} ({e.mode}) · {e.date}
+                        </li>
+                      ))}
+                    </ol>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="spd-action-row spd-summary-links">
             {practice && onPractice && (
@@ -275,6 +292,24 @@ export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, 
               onClick={onEndless}
             >
               Continue into the Endless Depths
+            </button>
+          )}
+          {!coopState && eng.canContinueEndlessRush() && onEndlessRush && (
+            <button
+              className="spd-btn spd-btn-accent"
+              title="Continue into remixed Stage 6+ Abyssal guardian trials"
+              onClick={onEndlessRush}
+            >
+              Continue into Endless Boss Rush
+            </button>
+          )}
+          {coopState && canPartyGoOn(coopState) && onCoopEndless && (
+            <button
+              className="spd-btn spd-btn-accent"
+              title="Carry the party below Floor 25 or Stage 5 into Endless trials"
+              onClick={onCoopEndless}
+            >
+              Continue Party into Endless
             </button>
           )}
           <button className="spd-btn spd-btn-accent" ref={focusInPlace} data-testid="play-again" onClick={onAgain}>

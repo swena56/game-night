@@ -14,7 +14,7 @@ import { gearStat } from './gearMods';
 import { effectiveStance } from './light';
 import { GRAVEWAX_CALM } from './oils';
 import { hasRelic } from './relics';
-import { has } from './talentPaths';
+import { has, infusionRank } from './talentPaths';
 import { knob } from './tuning';
 import type { DungeonFloor, EnemyKind, Hero, RegionId } from './types';
 
@@ -91,6 +91,8 @@ export function darknessMult(h: Hero, floor?: DungeonFloor): number {
   if (has(h, 'rogue_gloomwalk')) m *= 0.6;
   if (has(h, 'mage_starlit')) m *= 0.7;
   if (has(h, 'ks_gloomborn')) m *= 0.5;
+  const infFlame = infusionRank(h, 'infuse_flame');
+  if (infFlame > 0) m *= Math.max(0.5, 1 - 0.1 * infFlame);
   if (hasRelic(h, 'moth_wing') || hasRelic(h, 'shadow_warden')) m *= 0.75;
   if (h.equipment.ring?.templateId === 'ring_gloam') m *= 0.5;
   m *= gearStat(h, 'sanityLoss', { floor });

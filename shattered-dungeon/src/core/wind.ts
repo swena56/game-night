@@ -12,11 +12,12 @@ export const GUST_ODDS = 60;
 
 /**
  * Each turn in a wind region: a gust may start (it snuffs every lit sconce not shielded by the Glass Lantern's glass)
- * and keeps the hero's torch a tile dimmer while it blows. Returns nothing; sets hero.gusting for the view.
+ * and keeps the torch of the hero, or of everyone in a party, a tile dimmer while it blows. Returns nothing; sets hero.gusting for the view.
  */
-export function tickWind(hero: Hero, floor: DungeonFloor, turn: number, log: (text: string, tone?: 'info' | 'positive' | 'danger') => void): void {
+export function tickWind(who: Hero | readonly Hero[], floor: DungeonFloor, turn: number, log: (text: string, tone?: 'info' | 'positive' | 'danger') => void): void {
+  const heroes: readonly Hero[] = Array.isArray(who) ? who : [who as Hero];
   if (!WIND_REGIONS.has(floor.region)) {
-    hero.gusting = false;
+    for (const h of heroes) h.gusting = false;
     floor.gustTurns = 0;
     return;
   }
@@ -24,7 +25,7 @@ export function tickWind(hero: Hero, floor: DungeonFloor, turn: number, log: (te
     floor.gustTurns = (floor.gustTurns ?? 0) - 1;
   } else if (hashSeed(`${floor.seed}|gust|${turn}`) % GUST_ODDS === 0) {
     floor.gustTurns = GUST_TURNS;
-    const shielded = hasRelic(hero, 'glass_lantern');
+    const shielded = heroes.some((h) => hasRelic(h, 'glass_lantern'));
     let snuffed = 0;
     for (const s of floor.sconces ?? []) {
       if (s.lit && !shielded) {
@@ -32,7 +33,7 @@ export function tickWind(hero: Hero, floor: DungeonFloor, turn: number, log: (te
         snuffed++;
       }
     }
-    log(`🌬️ A cold gust rolls down the passage: your torch dims${snuffed ? ` and ${snuffed} sconce${snuffed === 1 ? '' : 's'} gutter out` : ''}.`, 'info');
+    log(`🌬️ A cold gust rolls down the passage: ${heroes.length > 1 ? 'every torch' : 'your torch'} dims${snuffed ? ` and ${snuffed} sconce${snuffed === 1 ? '' : 's'} gutter out` : ''}.`, 'info');
   }
-  hero.gusting = (floor.gustTurns ?? 0) > 0;
+  for (const h of heroes) h.gusting = (floor.gustTurns ?? 0) > 0;
 }

@@ -13,7 +13,7 @@ import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } fr
 import * as THREE from 'three';
 import { THEME_META } from '../core/affixData';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
-import { ContextRecoveryBanner, isIntegratedOrSoftwareGpu, isMobileGpu, probeGpuRenderer } from './mobileGpu';
+import { ContextRecoveryBanner, isIntegratedOrSoftwareGpu, isMobileGpu, probeGpuRenderer, shouldUseGpuTimer } from './mobileGpu';
 import { AutoQualityGovernor } from './autoQuality';
 import { GRAPHICS_PRESETS, resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -33,7 +33,9 @@ import { computeEnemyTelegraphs, getEnemyIntent, type EnemyIntentKind } from '..
 import { effectiveStance, isGuttering, TORCH_DIM, torchFuel } from '../core/light';
 import { torchFrame, type TorchFrameState } from './torchLighting';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
-import { kickOutcome } from '../core/combatTactics';
+import { willSurpriseAttack } from '../core/combat';
+import { kickOutcome, weaponArtMoment } from '../core/combatTactics';
+import { weaponFamily } from '../core/loot';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
@@ -62,14 +64,13 @@ import { emitEffect } from './effects';
 import { updateStatusMarks } from './statusVisuals';
 import { visibleEffectEvent, visibleEffectFootprint, visibleEffectPath, visibleEffectTile } from './effectVisibility';
 import { twoFingerDelta } from './touchGesture';
-import { BevelBox } from './modelKit';
 import { footprintDecal, glowTexture, sigilDecal, tileMark } from './decals';
 import { createSocketMesh } from './setpieceModels';
 import {
   BRAZIER_FIRE_Y, createBasinMesh, createBrazierMesh, createCrateMesh, createFungusMesh, createLedgeMesh, createMirrorMesh,
   createPillarMesh, createPuffShroomMesh, LEDGE_TOP,
 } from './coverModels';
-import { createDoorMesh, createNicheGeometry, DOOR_SWING } from './doorModel';
+import { createDoorMesh, DOOR_SWING } from './doorModel';
 import { bonesGeometry, chasmEdges, crackGeometry, createChasmEdges, createTrapMesh, fungusGlow, grateGeometry, mossGeometry, mushroomGeometry, paintedIron, paintedPlain, pipeGeometry, spikeRingGeometry } from './floorPieces';
 import { breathNow, POWER_SOCKETS } from '../core/actions/setpieces';
 import { createMerchantFigure, createPrisonerFigure, createQuestNpcMesh, createShopRugMesh, createShopStallMesh, createWoundedExplorerFigure, scaleNpcGlow, STALL_TOP } from './npcModels';
@@ -95,7 +96,7 @@ import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { FramePacer } from './framePacer';
 import { blendPose, foePose, foeReaction, foeWalk, goLimp, hasOwnAttack, poseJoints, REACTION_TIME, rebound, readiness, stepHold } from './foeJoints';
-import { addCrystalSeams, disposeMaterial, disposeObject, ownedTexture, wallBlockGeometry } from './sceneResources';
+import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject, ownedTexture, type FloorStaticGeos } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
@@ -111,8 +112,8 @@ import {
   enemyMove,
   gaitAmount,
   guardReaction,
-  HERO_WALK_SPEED_MULTIPLIER,
   heroMove,
+  heroWalkSpeed,
   impactLook,
   MOVE_TIMING,
   statusLabel,
@@ -292,6 +293,9 @@ export interface RendererCallbacks {
   onRenderCrash?: (err: unknown) => void;
   /** A one-shot environmental sound from a place in view (a drip landing): stereo pan and 0..1 loudness by distance. */
   onAmbientCue?: (kind: 'drip' | 'splash' | 'bubble', pan: number, vol: number) => void;
+  /** Optional startup quality/overrides so low-end/mobile devices never compile a throwaway High pass first. */
+  initialQuality?: GraphicsQuality;
+  initialOverrides?: GraphicsOverrides;
   /** What the hero can hear around them, a few times a second: torch crackle, water, the room's purpose. */
   onAmbientField?: (field: AmbientField) => void;
 }
@@ -349,6 +353,7 @@ export class DungeonRenderer {
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
   private textures: SewerTextureSet;
+  private staticFloorGeos: FloorStaticGeos | null = null;
 
   // Groups
   private worldGroup = new THREE.Group();
@@ -557,6 +562,8 @@ export class DungeonRenderer {
   private aimKey = '';
   private pathMarkers: THREE.Mesh[] = [];
   private previewPath: { x: number; y: number }[] = [];
+  private readonly previewStepGeo = new THREE.CircleGeometry(0.05, 10);
+  private readonly previewStepMat = new THREE.MeshBasicMaterial({ color: 0xead9b0, transparent: true, opacity: 0.4, depthWrite: false });
   private telegraphGroup = new THREE.Group();
   private telegraphMeshes: { mesh: THREE.Mesh; baseOpacity: number; speed: number; phase: number }[] = [];
 
@@ -718,8 +725,9 @@ export class DungeonRenderer {
     );
 
     const mobileGpu = isMobileGpu();
-    const probedGpu = mobileGpu ? '' : probeGpuRenderer();
-    const lowPowerGpu = mobileGpu || isIntegratedOrSoftwareGpu(probedGpu);
+    const skipGpuProbe = mobileGpu || callbacks.initialQuality === 'low';
+    const probedGpu = skipGpuProbe ? '' : probeGpuRenderer();
+    const lowPowerGpu = skipGpuProbe || isIntegratedOrSoftwareGpu(probedGpu);
     this.renderer = new THREE.WebGLRenderer({ antialias: !lowPowerGpu, powerPreference: 'high-performance' });
     this.lightOcclusion = new PointLightOcclusion(this.renderer, this.scene, (material) => this.metalReflections.apply(material));
     this.programKeeper = new ProgramKeeper(this.renderer);
@@ -741,7 +749,6 @@ export class DungeonRenderer {
 
     // Selective post-processing bloom with MSAA render target (#2582 item 2) so edges stay smooth
     const gl = this.renderer.getContext();
-    this.gpuTimer = this.renderer.capabilities.isWebGL2 ? new GpuTimer(gl as WebGL2RenderingContext) : null;
     const maxSamples = this.renderer.capabilities.isWebGL2
       ? Math.min(4, Number(gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES)) || 0)
       : 0;
@@ -751,16 +758,41 @@ export class DungeonRenderer {
     );
     const isSoftware = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
     this.isSoftwareRenderer = isSoftware;
-    if (isSoftware) {
-      this.gfxQuality = 'low';
-      this.postEnabled = false;
-      this.renderer.shadowMap.enabled = false;
-    }
-    const initSamples = isSoftware || mobileGpu ? 0 : maxSamples;
-    this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
-      samples: initSamples,
+    this.gpuTimer = this.renderer.capabilities.isWebGL2
+      ? new GpuTimer(gl as WebGL2RenderingContext, shouldUseGpuTimer(mobileGpu, rendererStr))
+      : null;
+
+    const initQuality: GraphicsQuality = isSoftware ? 'low' : (callbacks.initialQuality ?? 'high');
+    const initOverrides = isSoftware ? {} : sanitizeGraphicsOverrides(callbacks.initialOverrides ?? {});
+    const initSettings = resolveGraphicsSettings(initQuality, initOverrides, {
+      pixelRatio: window.devicePixelRatio || 1,
+      mobile: mobileGpu,
+      software: isSoftware,
+      maxSamples,
     });
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.24, 0.88);
+    this.gfxQuality = initQuality;
+    this.graphicsOverrides = initOverrides;
+    this.effectiveGraphicsKey = JSON.stringify([initQuality, initSettings]);
+    this.particleQuality = initSettings.particleQuality;
+    this.textureDetail = initSettings.textureDetail;
+    this.atmosphereEnabled = initSettings.atmosphere;
+    this.metalReflections.enabled = initSettings.reflections;
+    this.lodPixels = initSettings.modelDetail === 'full' ? 0 : LOD_PIXELS[initQuality];
+    this.postEnabled = initSettings.postProcessing;
+    this.waterUniforms.uWaterReflection.value = initSettings.reflections ? 1 : 0;
+    this.waterUniforms.uWaterDetail.value = initQuality === 'low' ? 0 : initQuality === 'medium' ? 1 : 2;
+    this.lavaUniforms.uLavaDetail.value = initQuality === 'low' ? 0 : initQuality === 'medium' ? 1 : 2;
+    this.wallOcclusionUniforms.uWallOcclusionStrength.value = initSettings.ambientOcclusion ? 0.42 : 0;
+    this.renderer.setPixelRatio(initSettings.pixelRatio);
+    this.renderer.shadowMap.enabled = initSettings.shadowSize > 0;
+
+    // Keep post render targets 1x1 dormant while post-processing is off so phones avoid HalfFloat FBO resize churn.
+    const rtW = this.postEnabled ? w : 1;
+    const rtH = this.postEnabled ? h : 1;
+    this.composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+      samples: this.postEnabled ? initSettings.postSamples : 0,
+    });
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(rtW, rtH), 0.16, 0.24, 0.88);
     this.composer = this.buildComposer(this.composerTarget);
 
     this.textures = createRegionTextures('sewers');
@@ -769,10 +801,11 @@ export class DungeonRenderer {
     this.hemiLight = new THREE.HemisphereLight(0x8d9aa6, 0x352e27, 0.92);
     this.scene.add(this.hemiLight);
 
+    const initShadowSize = initSettings.shadowSize || 512;
     this.dirLight = new THREE.DirectionalLight(0xa9b3bb, 0.60);
     this.dirLight.position.set(14, 24, 12);
-    this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.castShadow = initSettings.shadowSize > 0;
+    this.dirLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 60;
     const sBound = 14;
@@ -792,9 +825,9 @@ export class DungeonRenderer {
 
     // Subtle warm rising torch embers (anchored strictly to visible wall torches — never floating over dark void)
     // slots 0-17 of the particle pool; region motes use 18-43
-    this.pool = new ParticlePool(PARTICLE_CAP[this.gfxQuality], STATIC_MOTES);
+    this.pool = new ParticlePool(PARTICLE_CAP[this.particleQuality], STATIC_MOTES);
     this.scene.add(this.pool.points);
-    this.lightPool = new TemporaryLightPool(this.fxGroup, this.gfxQuality === 'low' ? 0 : this.gfxQuality === 'medium' ? 1 : 3);
+    this.lightPool = new TemporaryLightPool(this.fxGroup, this.particleQuality === 'low' ? 0 : this.particleQuality === 'medium' ? 1 : 3);
     for (let i = 0; i < 18; i++) {
       this.ambientMotes.push({
         slot: i,
@@ -844,11 +877,14 @@ export class DungeonRenderer {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    this.previewStepGeo.userData.shared = true;
+    this.previewStepMat.userData.shared = true;
     this.glowPoints = new THREE.Points(this.glowGeo, this.glowMat);
     this.glowPoints.frustumCulled = false;
     this.glowPoints.renderOrder = 5;
     this.scene.add(this.glowPoints);
-    this.resizeTorchPool(GRAPHICS_PRESETS[this.gfxQuality].torches);
+    this.glowMat.uniforms.uStrength.value = this.postEnabled ? 0.50 : 0.72;
+    this.resizeTorchPool(initSettings.torchBudget);
 
     this.scene.add(this.works.group, this.worldGroup, this.propsGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup, this.matchGroup, this.flameGroup);
     this.overlayGroup.add(this.telegraphGroup);
@@ -924,7 +960,7 @@ export class DungeonRenderer {
 
   /** A shape at the edge of sight: a soft-edged standing shadow that thickens, holds and thins away. */
   private spawnFigment(x: number, y: number, cue: 'silhouette' | 'shadow', tier: number): void {
-    const mat = new THREE.MeshBasicMaterial({ map: figmentTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const mat = new THREE.MeshBasicMaterial({ map: figmentTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
     const fig = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.5), mat);
     fig.position.set(x, 0.76, y);
     fig.rotation.y = this.camYaw;
@@ -1040,6 +1076,7 @@ export class DungeonRenderer {
   }
 
   private heroContinuousWalk = false;
+  private heroAutoWalking = false;
 
   public setAnimationSpeed(speed: number): void {
     this.animSpeed = Math.max(0.5, Math.min(20, speed));
@@ -1048,6 +1085,10 @@ export class DungeonRenderer {
   /** Match hero cruise speed to held-arrow cadence so continuous walking glides across tiles without stopping on each. */
   public setHeroContinuousWalk(active: boolean): void {
     this.heroContinuousWalk = active;
+  }
+
+  public setHeroAutoWalking(active: boolean): void {
+    this.heroAutoWalking = active;
   }
 
   /** Turn Auto graphics on (from the current preset) or off. An outside preset change re-syncs it. */
@@ -1079,7 +1120,8 @@ export class DungeonRenderer {
     });
     const key = JSON.stringify([quality, settings]);
     this.gfxQuality = quality;
-    if (key === this.effectiveGraphicsKey) return;
+    const wantSamples = settings.postProcessing ? settings.postSamples : 0;
+    if (key === this.effectiveGraphicsKey && this.composerTarget.samples === wantSamples) return;
     this.effectiveGraphicsKey = key;
     this.gpuTimer?.reset();
     this.particleQuality = settings.particleQuality;
@@ -1110,6 +1152,7 @@ export class DungeonRenderer {
     this.waterUniforms.uWaterDetail.value = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
     this.lavaUniforms.uLavaDetail.value = quality === 'low' ? 0 : quality === 'medium' ? 1 : 2;
     this.memoryEstimate = null;
+    const prevPost = this.postEnabled;
     this.postEnabled = settings.postProcessing;
     this.wallOcclusionUniforms.uWallOcclusionStrength.value = settings.ambientOcclusion ? 0.42 : 0;
     if (settings.ambientOcclusion && this.wallOcclusion) updateWallOcclusion(this.wallOcclusion, this.engine.getFloor(), this.visualTopology);
@@ -1133,12 +1176,21 @@ export class DungeonRenderer {
       this.shadowLastR = NaN;
       this.shadowLastU = NaN;
     }
-    if (this.composerTarget.samples !== settings.postSamples) {
-      const w = Math.max(1, this.container.clientWidth);
-      const h = Math.max(1, this.container.clientHeight);
-      this.composerTarget = new THREE.WebGLRenderTarget(w, h, { samples: settings.postSamples });
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const targetSamples = this.postEnabled ? settings.postSamples : 0;
+    const targetW = this.postEnabled ? w : 1;
+    const targetH = this.postEnabled ? h : 1;
+    if (
+      this.composerTarget.samples !== targetSamples ||
+      (this.postEnabled !== prevPost && (this.composerTarget.width !== targetW || this.composerTarget.height !== targetH))
+    ) {
+      this.composerTarget.dispose();
+      this.bloomPass.dispose();
       this.outputPass.dispose();
       this.composer.dispose();
+      this.composerTarget = new THREE.WebGLRenderTarget(targetW, targetH, { samples: targetSamples });
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(targetW, targetH), 0.16, 0.24, 0.88);
       this.composer = this.buildComposer(this.composerTarget);
     }
     this.handleResize();
@@ -1609,7 +1661,7 @@ export class DungeonRenderer {
       const color = intent.confirmed ? 0x4ade80 : 0xfacc15;
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.24, 0.36, 16),
-        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.85 })
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(intent.targetX, 0.08, intent.targetY);
@@ -1685,7 +1737,7 @@ export class DungeonRenderer {
         // the Last Flame's hearth: a tall warm column you can find from anywhere you can see
         const flame = new THREE.Mesh(
           new THREE.ConeGeometry(0.28, 0.9, 12, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })
+          new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
         );
         flame.position.set(mk.x, 0.55, mk.y);
         flame.userData.baseY = 0.55;
@@ -1723,14 +1775,14 @@ export class DungeonRenderer {
         const color = mk.open ? 0x2dd4bf : 0xb91c1c;
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.32, 0.46, 24),
-          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.85, depthWrite: false })
         );
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(mk.x, 0.04, mk.y);
         this.matchGroup.add(ring);
         const column = new THREE.Mesh(
           new THREE.CylinderGeometry(0.3, 0.38, 1.8, 16, 1, true),
-          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: mk.open ? 0.22 : 0.1, depthWrite: false })
+          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: mk.open ? 0.22 : 0.1, depthWrite: false })
         );
         column.position.set(mk.x, 0.9, mk.y);
         this.matchGroup.add(column);
@@ -1819,16 +1871,21 @@ export class DungeonRenderer {
         this.targetingGroup.add(m);
       }
     }
+    const floor = this.engine.getFloor();
+    const hero = this.engine.state.hero;
     for (const e of this.aimTargets()) {
-      const ring = sigilDecal('target', 0xc9a46a, e.isBoss ? 0.7 : 0.44, 0.6);
+      const isMoment =
+        this.targeting.kind === 'enemy' &&
+        'hp' in e &&
+        weaponArtMoment(floor, hero, e as Enemy, { surprise: willSurpriseAttack(floor, hero, e as Enemy) }).active;
+      const ring = sigilDecal('target', isMoment ? 0xfbbf24 : 0xc9a46a, e.isBoss ? 0.7 : 0.44, isMoment ? 0.9 : 0.6);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(e.x, 0.05, e.y);
       this.targetingGroup.add(ring);
       if (this.targeting.kind === 'line') continue;
       if (this.targeting.kind === 'adjacent' && 'hp' in e) {
         // #2592: where the shove would leave it, warm when that hurts
-        const h = this.engine.state.hero;
-        const out = kickOutcome(this.engine.getFloor(), h.x, h.y, e as Enemy);
+        const out = kickOutcome(floor, hero.x, hero.y, e as Enemy);
         if (out.kind !== 'heavy' && (out.x !== e.x || out.y !== e.y)) {
           const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', out.kind === 'open' ? 0xf1dfb4 : 0xd08a4a, 0.9, 0.75);
           mark.rotation.x = -Math.PI / 2;
@@ -1837,7 +1894,7 @@ export class DungeonRenderer {
         }
       }
       // a second ring drawn over everything, so a foe tucked behind a wall still shows it can be hit
-      const xray = sigilDecal('target', 0xe8c98a, e.isBoss ? 0.7 : 0.44, 0.35);
+      const xray = sigilDecal('target', isMoment ? 0xfde68a : 0xe8c98a, e.isBoss ? 0.7 : 0.44, isMoment ? 0.58 : 0.35);
       const m = xray.material as THREE.Material;
       m.depthTest = false;
       xray.renderOrder = 20;
@@ -1922,16 +1979,44 @@ export class DungeonRenderer {
     this.updateAim(tile);
   }
 
-  /** The aim line for throws and wands: pips along the flight, a bracket where it lands, the area it covers. */
+  /** The aim preview: flight pips + blast targets for throws/wands, or secondary splash targets for weapon arts. */
   private updateAim(tile: { x: number; y: number }): void {
     const t = this.targeting;
     const h = this.engine.state.hero;
-    const key = t && t.kind === 'line' ? `${h.x},${h.y}>${tile.x},${tile.y}|${t.aoe ?? 0}` : '';
+    const fam = weaponFamily(h.equipment.weapon) ?? 'sword';
+    const key = t && (t.kind === 'line' || t.kind === 'enemy') ? `${t.kind}:${fam}|${h.x},${h.y}>${tile.x},${tile.y}|${t.aoe ?? 0}` : '';
     if (key === this.aimKey) return;
     this.aimKey = key;
     this.clearGroup(this.aimGroup);
-    if (!t || t.kind !== 'line' || (tile.x === h.x && tile.y === h.y)) return;
+    if (!t || (tile.x === h.x && tile.y === h.y)) return;
     const floor = this.engine.getFloor();
+    if (t.kind === 'enemy') {
+      const target = floor.enemies.find((e) => e.x === tile.x && e.y === tile.y && e.hp > 0 && !e.isAlly);
+      if (!target || weaponArtBlock(floor, h, t.range ?? 1, tile.x, tile.y) !== null) return;
+      const extras: { x: number; y: number; isBoss?: boolean }[] = [];
+      if (fam === 'sword') {
+        for (const e of floor.enemies) {
+          if (e.id === target.id || e.hp <= 0 || e.isAlly) continue;
+          if (Math.max(Math.abs(e.x - h.x), Math.abs(e.y - h.y)) <= 1 && weaponArtBlock(floor, h, 1, e.x, e.y) === null) {
+            extras.push(e);
+            if (extras.length >= 2) break;
+          }
+        }
+      } else if (fam === 'spear' && Math.max(Math.abs(tile.x - h.x), Math.abs(tile.y - h.y)) === 2) {
+        const mx = h.x + Math.sign(tile.x - h.x);
+        const my = h.y + Math.sign(tile.y - h.y);
+        const mid = floor.enemies.find((e) => e.x === mx && e.y === my && e.hp > 0 && !e.isAlly && e.id !== target.id);
+        if (mid) extras.push(mid);
+      }
+      for (const ex of extras) {
+        const ring = sigilDecal('target', 0xfbbf24, ex.isBoss ? 0.68 : 0.44, 0.85);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(ex.x, 0.056, ex.y);
+        this.aimGroup.add(ring);
+      }
+      return;
+    }
+    if (t.kind !== 'line') return;
     const line = bresenhamLine(h.x, h.y, tile.x, tile.y);
     let land = { x: h.x, y: h.y };
     for (let i = 1; i < line.length; i++) {
@@ -1970,6 +2055,7 @@ export class DungeonRenderer {
       // a cool wash under the outlines: torchlit stone swallows warm ones, and warm marks belong to the foes. One draw call.
       const wash = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7cc4f5, transparent: true, opacity: 0.2, depthWrite: false }), covered.length);
       covered.forEach((p, i) => wash.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, 0.044, p.y)));
+      wash.instanceMatrix.needsUpdate = true;
       wash.frustumCulled = false;
       this.aimGroup.add(wash);
     }
@@ -1978,6 +2064,16 @@ export class DungeonRenderer {
       c.rotation.x = -Math.PI / 2;
       c.position.set(land.x, 0.048, land.y);
       this.aimGroup.add(c);
+      for (const e of [...floor.enemies.filter((x) => x.hp > 0 && !x.isAlly), ...this.aimRivals]) {
+        const cell = floor.tiles[e.y * floor.width + e.x];
+        if (!cell?.visible || isOpaque(cell.type)) continue;
+        if (Math.max(Math.abs(e.x - land.x), Math.abs(e.y - land.y)) <= r) {
+          const hitRing = sigilDecal('target', 0xef4444, 'isBoss' in e && e.isBoss ? 0.72 : 0.48, 0.92);
+          hitRing.rotation.x = -Math.PI / 2;
+          hitRing.position.set(e.x, 0.056, e.y);
+          this.aimGroup.add(hitRing);
+        }
+      }
     }
   }
 
@@ -1994,15 +2090,16 @@ export class DungeonRenderer {
     this.previewPath = path;
     for (const m of this.pathMarkers) {
       this.overlayGroup.remove(m);
-      m.geometry.dispose();
+      disposeObject(m);
     }
     this.pathMarkers = [];
     // warm chalk-like steps toward a bracketed destination: legible on stone without a neon trail
-    const stepMat = new THREE.MeshBasicMaterial({ color: 0xead9b0, transparent: true, opacity: 0.4, depthWrite: false });
     for (let i = 0; i < path.length; i++) {
       const pt = path[i];
       const isDest = i === path.length - 1;
-      const marker = isDest ? sigilDecal('target', 0xf1dfb4, 0.36, 0.75) : new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), stepMat);
+      const marker = isDest
+        ? sigilDecal('target', 0xf1dfb4, 0.36, 0.75)
+        : new THREE.Mesh(this.previewStepGeo, this.previewStepMat);
       marker.rotation.x = -Math.PI / 2;
       marker.position.set(pt.x, 0.05, pt.y);
       this.overlayGroup.add(marker);
@@ -2036,10 +2133,12 @@ export class DungeonRenderer {
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    // Keep the post-processing targets at the same resolution as the drawing buffer
-    // after a quality change; EffectComposer caches its pixel ratio at construction.
-    this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer.setSize(w, h);
+    if (this.postEnabled) {
+      // Keep the post-processing targets at the same resolution as the drawing buffer
+      // after a quality change; EffectComposer caches its pixel ratio at construction.
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(w, h);
+    }
   }
 
   private bindEvents(): void {
@@ -2405,7 +2504,7 @@ export class DungeonRenderer {
           const beamDist = Math.max(1, from.distanceTo(to));
           const cone = new THREE.Mesh(
             new THREE.ConeGeometry(0.75, beamDist, 10, 1, true),
-            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.55, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, blending: THREE.AdditiveBlending })
           );
           cone.position.copy(from).lerp(to, 0.5);
           cone.lookAt(to);
@@ -3172,7 +3271,7 @@ export class DungeonRenderer {
       // three short raking streaks rather than a blade arc
       mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(0.42, 0.035),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
       );
       for (const off of [-0.09, 0.09]) {
         const m2 = new THREE.Mesh(mesh.geometry.clone(), (mesh.material as THREE.Material).clone());
@@ -3186,7 +3285,7 @@ export class DungeonRenderer {
       // thrust / jab: a thin streak along the line of the stab
       mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(0.62, 0.05),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
       );
       mesh.rotation.order = 'YXZ';
       mesh.rotation.set(-Math.PI / 2, Math.atan2(ux, uz) + Math.PI / 2, 0);
@@ -3527,6 +3626,8 @@ export class DungeonRenderer {
     const regionMeta = REGION_META[floor.region];
     if (this.builtRegion !== floor.region) {
       this.textures.dispose();
+    this.staticFloorGeos?.dispose();
+    this.staticFloorGeos = null;
       this.textures = createRegionTextures(floor.region);
       this.builtRegion = floor.region;
     }
@@ -3611,7 +3712,8 @@ export class DungeonRenderer {
     this.hemiBase.sky.copy(this.hemiLight.color);
     this.hemiBase.ground.copy(this.hemiLight.groundColor);
     this.hemiBase.intensity = this.hemiLight.intensity;
-    const wallGeo = wallBlockGeometry(1.005, 1.12, 1.005);
+    const geos = (this.staticFloorGeos ??= createFloorStaticGeos());
+    const wallGeo = geos.wall;
     const wallSideMat = new THREE.MeshStandardMaterial({
       map: this.textures.wall,
       normalMap: this.textures.wallNormal,
@@ -3731,7 +3833,7 @@ export class DungeonRenderer {
     // Coping: one beveled capstone per wall, a touch wider than the wall so it throws a thin shadow line; a crumbled
     // wall keeps a smaller stone knocked askew on its broken top instead
     {
-      const capGeo = new BevelBox(1.05, 0.075, 1.05);
+      const capGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).wallCap;
       const capMat = new THREE.MeshStandardMaterial({
         map: this.textures.wallTop,
         normalMap: this.textures.wallNormal,
@@ -3750,13 +3852,13 @@ export class DungeonRenderer {
     }
 
     if (this.wallPillarCoords.length > 0) {
-      const pillarGeo = new BevelBox(0.3, 1.3, 0.3);
-      this.wallPillarInst = new CompactInstancedMesh(pillarGeo, trimMat, this.wallPillarCoords.length);
+      const floorGeos = (this.staticFloorGeos ??= createFloorStaticGeos());
+      this.wallPillarInst = new CompactInstancedMesh(floorGeos.pillar, trimMat, this.wallPillarCoords.length);
       this.wallPillarInst.castShadow = true;
       this.wallPillarInst.receiveShadow = true;
       this.wallPillarInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.worldGroup.add(this.wallPillarInst);
-      this.wallPillarCapInst = new CompactInstancedMesh(new BevelBox(0.38, 0.07, 0.38), trimMat, this.wallPillarCoords.length);
+      this.wallPillarCapInst = new CompactInstancedMesh(floorGeos.pillarCap, trimMat, this.wallPillarCoords.length);
       this.wallPillarCapInst.castShadow = false;
       this.wallPillarCapInst.receiveShadow = true;
       this.wallPillarCapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3767,7 +3869,7 @@ export class DungeonRenderer {
     }
 
     if (this.wallNicheCoords.length > 0) {
-      const nicheGeo = createNicheGeometry();
+      const nicheGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).niche;
       const nicheMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.03 });
       this.wallNicheInst = new CompactInstancedMesh(nicheGeo, nicheMat, this.wallNicheCoords.length);
       this.wallNicheInst.receiveShadow = true;
@@ -3778,23 +3880,7 @@ export class DungeonRenderer {
     }
 
     // Instanced floors across 8 weathered medieval stone variants with randomized rotation & subtle tint
-    const floorGeo = new THREE.BoxGeometry(1, 0.14, 1);
-    const beveledFloorGeo = new THREE.ExtrudeGeometry(
-      (() => {
-        const s = new THREE.Shape();
-        const h = 0.485;
-        s.moveTo(-h, -h);
-        s.lineTo(h, -h);
-        s.lineTo(h, h);
-        s.lineTo(-h, h);
-        s.closePath();
-        return s;
-      })(),
-      { depth: 0.11, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 }
-    );
-    beveledFloorGeo.rotateX(Math.PI / 2);
-    beveledFloorGeo.translate(0, 0.055, 0);
-    floorGeo.dispose();
+    const beveledFloorGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).beveledFloor;
     const variantCount = this.textures.floorVariants.length;
     this.floorBuckets = Array.from({ length: variantCount }, () => []);
     for (const fc of this.floorCoords) {
@@ -3857,9 +3943,8 @@ export class DungeonRenderer {
       this.waterUniforms.uWaterField.value = this.waterField.texture;
       this.waterUniforms.uWaterSize.value.set(floor.width, floor.height);
       this.waterUniforms.uWaterNormal.value = this.textures.waterNormal;
-      this.waterUniforms.uWaterBed.value = this.textures.floorVariants[1] ?? null;
-      const waterGeo = new THREE.PlaneGeometry(1, 1, 3, 3);
-      waterGeo.rotateX(-Math.PI / 2);
+      this.waterUniforms.uWaterBed.value = this.textures.floorVariants[1] ?? this.textures.floorVariants[0] ?? null;
+      const waterGeo = (this.staticFloorGeos ??= createFloorStaticGeos()).water;
       this.waterInst = new CompactInstancedMesh(waterGeo, createWaterMaterial(this.waterUniforms, this.tileLightUniforms, this.wallOcclusionUniforms), this.waterCoords.length + this.wadingPropCoords.length);
       this.waterInst.receiveShadow = true;
       this.worldGroup.add(this.waterInst);
@@ -5813,7 +5898,7 @@ export class DungeonRenderer {
           // phase 4 hexed chest: a violet rune ring on the floor round it
           const ring = new THREE.Mesh(
             new THREE.RingGeometry(0.36, 0.44, 6),
-            new THREE.MeshBasicMaterial({ color: 0x8b5cf6, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false })
+            new THREE.MeshBasicMaterial({ color: 0x8b5cf6, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.55, depthWrite: false })
           );
           ring.rotation.x = -Math.PI / 2;
           ring.position.y = 0.025;
@@ -5834,7 +5919,7 @@ export class DungeonRenderer {
         if (!s.used && s.isMimic) {
           const ring = new THREE.Mesh(
             new THREE.RingGeometry(0.32, 0.42, 24),
-            new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+            new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.45, depthWrite: false })
           );
           ring.rotation.x = -Math.PI / 2;
           ring.position.y = 0.025;
@@ -6172,7 +6257,7 @@ export class DungeonRenderer {
     this.waterImpact(x, y, 0.9);
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.18, 0.34, 24),
-      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.85, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(x, 0.08, y);
@@ -6813,7 +6898,7 @@ export class DungeonRenderer {
 
       if (this.shapeCues) {
         // A pale glyph over the tint: ✕ melee, ○ ranged, ◇ area/critical
-        const glyphMat = new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+        const glyphMat = new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
         const glyphs: { geo: THREE.BufferGeometry; z: number }[] =
           t.kind === 'ranged'
             ? [{ geo: new THREE.RingGeometry(0.15, 0.21, 20), z: 0 }]
@@ -6945,7 +7030,8 @@ export class DungeonRenderer {
   private contextLostTimer = 0;
   private recoveryBanner = new ContextRecoveryBanner();
   private moteSpawnAccum = 0;
-  private onContextLost = (e: Event): void => {
+  private onContextLost = (e: Event): void => this.handleContextLost(e);
+  private handleContextLost(e: Event): void {
     e.preventDefault();
     // A GPU crash has no stack trace: record what the view was doing. No GL calls here (the context is gone);
     // renderer.info, the scene graph and cached strings are CPU-side.
@@ -6963,12 +7049,13 @@ export class DungeonRenderer {
     this.contextLossCount++;
     // a GPU reset is not a frame-rate problem: Auto graphics stays on Low for the rest of this session
     this.autoGov?.capAt('low');
+    this.programKeeper.clear();
     this.gpuTimer?.dispose();
     this.gpuTimer = null;
     this.recoveryBanner.show('Restoring dungeon view…');
     this.callbacks.onContextLost?.();
     this.armContextWatch();
-  };
+  }
   /** The GPU usually hands the context back in a moment; if it hasn't after a few visible seconds, give up on this
    * canvas and let the host build a new renderer (a hidden tab waits: browsers restore on return). */
   private armContextWatch(): void {
@@ -6979,9 +7066,14 @@ export class DungeonRenderer {
       this.giveUp(new Error('WebGL context was lost and not restored'));
     }, 5000);
   }
-  private onContextRestored = (): void => {
+  private onContextRestored = (): void => this.handleContextRestored();
+  private handleContextRestored(): void {
     this.contextLost = false;
-    this.gpuTimer = this.renderer.capabilities.isWebGL2 ? new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext) : null;
+    this.programKeeper.clear();
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    this.gpuTimer = this.renderer.capabilities.isWebGL2
+      ? new GpuTimer(gl, shouldUseGpuTimer(isMobileGpu(), this.gpuNameCached))
+      : null;
     window.clearTimeout(this.contextLostTimer);
     // re-upload all material maps and scene data textures, then rebuild composer FBOs and floor
     this.scene.traverse((o) => {
@@ -6989,7 +7081,7 @@ export class DungeonRenderer {
       const mats = Array.isArray(m) ? m : m ? [m] : [];
       for (const mat of mats) {
         const std = mat as THREE.MeshStandardMaterial;
-        for (const tex of [std.map, std.normalMap, std.emissiveMap, std.roughnessMap, std.metalnessMap, std.alphaMap, std.aoMap, std.bumpMap]) {
+        for (const tex of [std.map, std.normalMap, std.emissiveMap, std.roughnessMap, std.metalnessMap, std.alphaMap, std.aoMap, std.bumpMap, std.envMap]) {
           if (tex) tex.needsUpdate = true;
         }
       }
@@ -6997,18 +7089,22 @@ export class DungeonRenderer {
     if (this.tileLight) this.tileLight.texture.needsUpdate = true;
     if (this.lavaMask) this.lavaMask.texture.needsUpdate = true;
     if (this.wallOcclusion) this.wallOcclusion.texture.needsUpdate = true;
+    if (this.vision) this.vision.texture.needsUpdate = true;
     if (this.shoreTex) this.shoreTex.needsUpdate = true;
     if (this.waterField) this.waterField.texture.needsUpdate = true;
     this.textures.waterNormal.needsUpdate = true;
     if (this.mistTex) this.mistTex.needsUpdate = true;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
-    const samples = this.composerTarget.samples;
+    const targetW = this.postEnabled ? w : 1;
+    const targetH = this.postEnabled ? h : 1;
+    const samples = this.postEnabled ? this.composerTarget.samples : 0;
+    this.composerTarget.dispose();
     this.bloomPass.dispose();
     this.outputPass.dispose();
     this.composer.dispose();
-    this.composerTarget = new THREE.WebGLRenderTarget(w, h, { samples });
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.24, 0.88);
+    this.composerTarget = new THREE.WebGLRenderTarget(targetW, targetH, { samples });
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(targetW, targetH), 0.16, 0.24, 0.88);
     this.composer = this.buildComposer(this.composerTarget);
     this.handleResize();
     this.builtDepth = -1;
@@ -7018,7 +7114,7 @@ export class DungeonRenderer {
     this.poke();
     this.recoveryBanner.hide();
     this.callbacks.onContextRestored?.();
-  };
+  }
 
   /**
    * On-device benchmark (§16): for each preset, render continuously for `seconds` while the camera orbits the hero
@@ -7039,10 +7135,10 @@ export class DungeonRenderer {
         // warm-up: shader compiles and uploads for this preset are not part of the steady-state number
         await new Promise((resolve) => setTimeout(resolve, 1500));
         const intervals: number[] = [];
-        let cpu = 0, cpuN = 0, peak = 0, last = 0, burst = 0;
-        const start = performance.now();
+        let cpu = 0, cpuN = 0, peak = 0, last = 0, burst = 0, start = 0;
         await new Promise<void>((resolve) => {
           const step = (now: number) => {
+            if (!start) start = now;
             if (last) intervals.push(now - last);
             last = now;
             const t = (now - start) / 1000;
@@ -7058,7 +7154,7 @@ export class DungeonRenderer {
             if (st.cpuMs) { cpu += st.cpuMs; cpuN++; }
             peak = Math.max(peak, this.pool.live);
             onProgress?.(quality, (p + Math.min(1, t / seconds)) / presets.length);
-            if (t >= seconds) resolve(); else requestAnimationFrame(step);
+            if (t >= seconds && intervals.length > 0) resolve(); else requestAnimationFrame(step);
           };
           requestAnimationFrame(step);
         });
@@ -7287,6 +7383,10 @@ export class DungeonRenderer {
 
   private frame(now: number): void {
     // Render on demand (#2588 item 3): skip while hidden, context-lost, or modal-paused; step down idle FPS when calm
+    if (!this.contextLost && this.renderer.getContext().isContextLost?.()) {
+      this.contextLost = true;
+      this.armContextWatch();
+    }
     const hidden = typeof document !== 'undefined' && document.hidden;
     const busy = !hidden && !this.contextLost && !this.pacer.isModalPaused() && this.isBusy(now);
     const decision = this.pacer.shouldDraw(now, {
@@ -7366,7 +7466,7 @@ export class DungeonRenderer {
       const preX = pos.curX;
       const preZ = pos.curZ;
       const walkSpeed = vis === this.heroVisual
-        ? (this.heroContinuousWalk ? this.animSpeed : this.animSpeed * HERO_WALK_SPEED_MULTIPLIER)
+        ? heroWalkSpeed(this.animSpeed, this.heroContinuousWalk, this.heroAutoWalking)
         : this.animSpeed;
       const moved = stepMotion(pos, dt, walkSpeed);
       const mvx = pos.curX - preX;
@@ -8666,15 +8766,26 @@ export class DungeonRenderer {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.resetProps();
+    for (const grp of [this.worldGroup, this.actorsGroup, this.fxGroup, this.overlayGroup, this.coopGroup, this.matchGroup, this.flameGroup]) {
+      this.clearGroup(grp);
+    }
+    this.pathMarkers = [];
     this.unsub?.();
     this.resizeObserver.disconnect();
     this.textures.dispose();
+    this.staticFloorGeos?.dispose();
+    this.staticFloorGeos = null;
     this.mistTex?.dispose();
     this.tileLight?.texture.dispose();
     this.lavaMask?.texture.dispose();
     this.wallOcclusion?.texture.dispose();
+    this.vision?.texture.dispose();
     this.shoreTex?.dispose();
     this.waterField?.texture.dispose();
+    this.dirLight.shadow.map?.dispose();
+    this.previewStepGeo.dispose();
+    this.previewStepMat.dispose();
+    this.composerTarget.dispose();
     this.bloomPass.dispose();
     this.outputPass.dispose();
     this.composer.dispose();
@@ -8688,6 +8799,7 @@ export class DungeonRenderer {
     this.gpuTimer = null;
     this.lightOcclusion.dispose();
     this.recoveryBanner.dispose();
+    this.renderer.renderLists?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

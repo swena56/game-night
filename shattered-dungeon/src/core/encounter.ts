@@ -17,6 +17,8 @@
  * - **A mark can always be walked off.** The warning is as long as the attack asks for, or as long as the hero who needs
  *   the most steps needs, slowed or rooted heroes included (up to MAX_WARNING). An attack nobody could leave in time
  *   isn't used.
+ * - Two attacks may land together from the second stage on (`pairs`). Their marks are judged as one: a pair that anybody
+ *   couldn't walk clear of is dropped for the single attack, and nobody is struck by both.
  * - Marks are the strike. A hero off the marks is never hurt by the attack itself.
  * - Summoning is capped twice: how many stand at once, and how many come in a whole fight.
  * - Losses to the mind stop at MIND_FLOOR, so an attack can't push a hero down a spiral.
@@ -139,6 +141,14 @@ export interface Condition {
   when: (floor: DungeonFloor, boss: Enemy) => boolean;
 }
 
+export interface Pair {
+  with: string;
+  /** How to answer the two of them. */
+  counter: string;
+  /** From the third stage only. */
+  late?: boolean;
+}
+
 export interface Encounter {
   attacks: readonly string[];
   /** Attack ids in order, per stage. */
@@ -147,11 +157,12 @@ export interface Encounter {
   cooldown: readonly [number, number, number];
   /**
    * The stage from which it marks an attack and still fights that turn, and leaves itself open for less after a miss.
-   * 4 is never (on Normal; on Hard they all press from the start): the first guardian is where marks are learned, and
-   * Auric has a court to fight for him. With pressing, a hero in shop gear lost to either 23 times in 24.
+   * 4 is never (on Normal; on Hard they all press from the start). With its rhythm this is what a guardian's threat is
+   * made of, and not health or heavier blows: set against the gear of real runs (scripts/guardianLab.ts) and shop gear
+   * (scripts/bossLab.ts) together, since what a well-found hero barely feels can bury one who bought theirs.
    */
   presses: 2 | 3 | 4;
-  /** Turns it puts up with a hero keeping away, if not FAR_PATIENCE. The first guardian leaves time to step back and drink. */
+  /** Turns it puts up with a hero keeping away, if not FAR_PATIENCE. */
   patience?: number;
   /** What it does about a hero who keeps away (FAR): an attack id, tried ahead of the rotation after FAR_PATIENCE turns of it. */
   reach: string;
@@ -160,6 +171,11 @@ export interface Encounter {
   /** Its marked attacks, on top of their own numbers: warned blows are where a guardian's weight belongs. */
   weight: number;
   conditions: readonly Condition[];
+  /**
+   * From the second stage: attacks that come together with another, landing on the same turn, so that the safe tile has to
+   * be chosen and not only found. By the leading attack's id, the first partner that fits is taken.
+   */
+  pairs?: Readonly<Record<string, readonly Pair[]>>;
   /** What the arena does when a stage starts. */
   onPhase: (c: MoveCtx, stage: 2 | 3) => void;
   /** Each boss turn, before anything else. */
@@ -238,15 +254,40 @@ export function considerAll(c: MoveCtx, enc: Encounter, attacks: Record<string, 
 
 // ------------------------------------------------------------------------------------------------ announcing and landing
 
-export function announce(c: MoveCtx, a: BossAttack, choice: Pick<Choice, 'tiles' | 'turns'>): void {
+/** The attack that can come together with this one now, with both sets of marks and the time it takes to leave them. */
+export function partnerFor(c: MoveCtx, enc: Encounter, a: BossAttack, choice: Pick<Choice, 'tiles' | 'turns'>, attacks: Readonly<Record<string, BossAttack>>): { a: BossAttack; tiles: Tiles; all: Tiles; turns: number; counter: string } | null {
+  const stage = c.enemy.bossPhase ?? 1;
+  if (stage < 2) return null;
+  const w = c.floor.width;
+  for (const p of enc.pairs?.[a.id] ?? []) {
+    const b = attacks[p.with];
+    if (!b || b.now || (p.late && stage < 3)) continue;
+    const second = consider(c, { ...b, arena: true });
+    if (second.why !== null) continue;
+    const all = [...new Map([...choice.tiles, ...second.tiles].map((t) => [t.y * w + t.x, t])).values()];
+    if (all.length === choice.tiles.length) continue;
+    const need = turnsToLeave(c, all);
+    if (need > MAX_WARNING) continue;
+    return { a: b, tiles: second.tiles, all, turns: Math.max(choice.turns, second.turns, need), counter: p.counter };
+  }
+  return null;
+}
+
+export function announce(c: MoveCtx, a: BossAttack, choice: Pick<Choice, 'tiles' | 'turns'>, also?: ReturnType<typeof partnerFor>): void {
   const e = c.enemy;
   if (a.rest) tally(e, `rest_${a.id}`, a.rest);
+  if (also?.a.rest) tally(e, `rest_${also.a.id}`, also.a.rest);
+  const tiles = also?.all ?? choice.tiles;
+  const turns = also?.turns ?? choice.turns;
+  const name = also ? `${a.name} and ${also.a.name}` : a.name;
+  const counter = also?.counter ?? a.counter;
   e.windup = {
-    moveId: a.id, tiles: choice.tiles, fromX: e.x, fromY: e.y, name: a.name, icon: a.icon, hpAt: e.hp,
-    threatenedHeroIds: threatenedHeroes(c, choice.tiles), turns: choice.turns, total: choice.turns, pose: a.pose, counter: a.counter,
+    moveId: a.id, tiles, fromX: e.x, fromY: e.y, name, icon: a.icon, hpAt: e.hp,
+    threatenedHeroIds: threatenedHeroes(c, tiles), turns, total: turns, pose: a.pose, counter,
   };
-  c.events.emit({ type: 'boss_telegraph', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, stage: 1, label: a.name, pose: a.pose, turns: choice.turns });
-  c.cb.addLog(`${a.icon} ${e.name} winds up ${a.name}${choice.turns > 1 ? ` (${choice.turns} turns)` : ''}! ${a.counter}`, 'boss');
+  if (also) Object.assign(e.windup, { own: choice.tiles, also: { moveId: also.a.id, tiles: also.tiles } });
+  c.events.emit({ type: 'boss_telegraph', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, stage: 1, label: name, pose: a.pose, turns });
+  c.cb.addLog(`${a.icon} ${e.name} winds up ${name}${turns > 1 ? ` (${turns} turns)` : ''}! ${counter}`, 'boss');
 }
 
 /** Health still to be taken off to break the current wind-up, or null when it can't be broken that way. */
@@ -257,7 +298,7 @@ export function breakLeft(e: Enemy, a: BossAttack | undefined): number | null {
 }
 
 /** The boss's part of a turn while an attack is stored: hold, break or land it. */
-export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1, presses = 2): void {
+export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1, presses = 2, b?: BossAttack): void {
   const e = c.enemy;
   const w = e.windup!;
   if (breakLeft(e, a) === 0) {
@@ -266,13 +307,13 @@ export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1
     tally(e, 'broken', 1);
     e.wise = undefined;
     c.events.emit({ type: 'boss_attack', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, move: w.moveId, pose: w.pose, result: 'broken', tiles: [] });
-    c.cb.addLog(`💥 You broke ${e.name}'s ${a?.name ?? 'attack'}! It reels for ${BREAK_REEL} turns.`, 'positive');
+    c.cb.addLog(`💥 You broke ${e.name}'s ${w.name ?? a?.name ?? 'attack'}! It reels for ${BREAK_REEL} turns.`, 'positive');
     return;
   }
   const left = (w.turns ?? 1) - 1;
   if (left > 0) {
     e.windup = { ...w, turns: left };
-    c.events.emit({ type: 'boss_telegraph', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, stage: 2, label: a?.name, pose: w.pose, turns: left });
+    c.events.emit({ type: 'boss_telegraph', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, stage: 2, label: w.name ?? a?.name, pose: w.pose, turns: left });
     return;
   }
   e.windup = undefined;
@@ -280,7 +321,12 @@ export function continueWindup(c: MoveCtx, a: BossAttack | undefined, weight = 1
   recordEvadedTelegraph(c, w);
   const hit = targets(c).filter((t) => !isOut(t.hero) && t.hero.hp > 0 && onTiles(w.tiles, t.hero.x, t.hero.y));
   c.events.emit({ type: 'boss_attack', kind: e.kind, enemyId: e.id, x: e.x, y: e.y, move: a.id, pose: a.pose, result: hit.length ? 'hit' : 'missed', tiles: w.tiles });
-  land(c, a, w.tiles, hit, weight);
+  const own = w.own ?? w.tiles;
+  const first = w.own ? hit.filter((t) => onTiles(own, t.hero.x, t.hero.y)) : hit;
+  // whoever the second attack catches is settled before the first one moves anybody
+  const second = w.also ? hit.filter((t) => !first.includes(t) && onTiles(w.also!.tiles, t.hero.x, t.hero.y)) : [];
+  land(c, a, own, first, weight);
+  if (b && w.also && e.hp > 0) land(c, b, w.also.tiles, second.filter((t) => t.hero.hp > 0), weight);
   // a miss leaves it open for less as the fight goes on (all of it, one turn, none): attacks come quicker by then, and a
   // hero who only walked off marks would get more free blows than one who was never attacked. Breaking an attack always pays.
   const slip = Math.min(a.open?.miss ?? 1, (e.bossPhase ?? 1) >= presses ? 3 - (e.bossPhase ?? 1) : 9);

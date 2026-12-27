@@ -11,8 +11,9 @@ import { spendBrace } from './combatTactics';
 import { getTile } from './fov';
 import type { SeededRNG } from './rng';
 import { DARK_SURPRISE_MULT, effectiveStance, GUTTER_ACC, isGuttering, SHY_ACC_BRIGHT, SHY_ACC_DARK } from './light';
-import { accuracyMultFor, dodgeBonusFor, has } from './talentPaths';
+import { accuracyMultFor, dodgeBonusFor, has, infusionRank } from './talentPaths';
 import { inSteam } from './elements';
+import { inPyreLight, PYRE_MULT } from './capstones';
 import { isLit } from './actions/delve';
 import { LIGHT_SHY } from './variety';
 import { LOUDNESS } from './noise';
@@ -377,6 +378,13 @@ export function resolveHeroAttack(
   if (enemyBurning && has(hero, 'mage_pyre')) raw += 3;
   if (enemyBurning && has(hero, 'ks_wildfire')) raw = Math.round(raw * 1.3);
   if (LIGHT_SHY.has(enemy.kind) && has(hero, 'cler_radiance') && effectiveStance(hero) === 'bright') raw = Math.round(raw * 1.25);
+  // Level-18 Class Keystones (TW-807): Sunlit Pyre, Serrated Edge
+  if (!opts.noGraze && !opts.pvp && inPyreLight(hero, opts.floor, enemy)) {
+    raw = Math.round(raw * PYRE_MULT);
+  }
+  if (!opts.noGraze && !opts.pvp && opts.thrownItem && has(hero, 'ks_serrated_edge')) {
+    applyStatus(enemy.statuses, 'bleeding', 3, 2, 'Serrated Edge');
+  }
   // Hunger: a starving hero's blows land softer
   if (isStarving(hero)) raw = Math.max(1, Math.round(raw * STARVING_DAMAGE));
   // Boss recovery window counterattack bonus!
@@ -412,13 +420,17 @@ export function resolveHeroAttack(
     else if (fam === 'sword' && hero.riposte) raw = Math.round(raw * 1.2);
   }
   if (!opts.thrownItem) hero.riposte = false;
+  // Mirror Shackle: non-Moment strikes deal 10% less (Weapon Art Moments get +25% in heroActions)
+  if (!opts.noGraze && !opts.pvp && hasRelic(hero, 'mirror_shackle')) raw = Math.round(raw * 0.9);
+  const infMoment = infusionRank(hero, 'infuse_moment');
+  if (infMoment > 0 && opts.surprise) raw = Math.round(raw * (1 + 0.1 * infMoment));
   // worn properties, then one critical roll for all of them together
   let gearCrit = false;
   if (!opts.thrownItem) {
     raw = Math.round(raw * gearStat(hero, 'damage', moment));
     const critChance = gearStat(hero, 'crit', moment);
     if (critChance > 0 && rng.chance(critChance)) {
-      raw = Math.round(raw * (CRIT_MULT + gearStat(hero, 'critBonus', moment)));
+      raw = Math.round(raw * (CRIT_MULT + gearStat(hero, 'critBonus', moment) + 0.1 * infMoment));
       gearCrit = true;
     }
   }
@@ -621,6 +633,18 @@ export function resolveEnemyAttack(
   }
   // round 2 Riposte: a sword-bearer who is cleanly missed hits back harder next time (PvE)
   if (roll === 'miss' && !opts.noGraze && weaponFamily(hero.equipment.weapon) === 'sword') hero.riposte = true;
+  // Level-18 Bladedancer keystone: Counter Cadence grants Combo & half Weapon Art charge on clean dodge
+  if (roll === 'miss' && !opts.noGraze && has(hero, 'ks_counter_cadence')) {
+    hero.comboCount = (hero.comboCount ?? 0) + 1;
+    if (hero.weaponCharges < hero.maxWeaponCharges) {
+      if (hero.artHalfCharge) {
+        hero.artHalfCharge = false;
+        hero.weaponCharges += 1;
+      } else {
+        hero.artHalfCharge = true;
+      }
+    }
+  }
   if (roll === 'miss') {
     return { hit: false, surprise: false, crit: false, damage: 0, blockedByShield: 0 };
   }
@@ -650,8 +674,9 @@ export function resolveEnemyAttack(
     minDr += 1;
     maxDr += 1;
   }
-  minDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0); // round 2: Heavy Heart, Tempered
-  maxDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0);
+  const vigor = infusionRank(hero, 'infuse_vigor') + (opts.noGraze ? 0 : getStatus(hero.statuses, 'barkskin')?.power ?? 0);
+  minDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0) + vigor; // round 2: Heavy Heart, Tempered, Abyssal Vigor
+  maxDr += relicArmor(hero) + (hasEdge(hero.equipment.armor, 'tempered') ? 1 : 0) + vigor;
   if (!opts.noGraze) {
     // legendary artifacts that cost armor (Stormglass, Brinkdancer); never below zero
     minDr = Math.max(0, minDr + artifactArmor(hero));

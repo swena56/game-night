@@ -530,7 +530,9 @@ export interface Enemy {
   /** Round 2 signature moves: a telegraphed move waiting to land on these tiles on the foe's next turn. */
   windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number; threatenedHeroIds?: string[];
     /** Guardians (encounter.ts): boss turns until it lands, how many there were, how it stands, and how to answer it. */
-    turns?: number; total?: number; pose?: import('./encounter').BossPose; counter?: string };
+    turns?: number; total?: number; pose?: import('./encounter').BossPose; counter?: string;
+    /** Two attacks at once (encounter.ts): `tiles` is everything marked, `own` the first attack's part of it, `also` the second's. */
+    own?: { x: number; y: number }[]; also?: { moveId: string; tiles: { x: number; y: number }[] } };
   /** Guardians: numbers an encounter keeps on its boss (summons so far, heat, attacks resting). */
   tally?: Record<string, number>;
   /** Guardians: the kind of shot last used on it from afar, and how many running (bossScripts.ts measured). */
@@ -549,6 +551,10 @@ export interface Enemy {
   touched?: boolean;
   /** Round 2 set pieces: which designed group this foe belongs to. */
   encounterId?: string;
+  /** Roadmap §20 (TW-802): tactical company id so squadmates wake and fight together. */
+  companyId?: string;
+  /** Turns a company's leader has stood waiting for stragglers (companyWalk.ts). */
+  companyWait?: number;
   /** Round 2 set pieces: a guard steps between the hero and this foe. */
   wardId?: string;
   /** #2594: Guard adapts to repeated strikes from the same angle and breaks when flanked. */
@@ -556,6 +562,9 @@ export interface Enemy {
   lastHitDir?: { dx: number; dy: number; streak: number };
   /** #2607: what an Echo elite will do on its next turn. */
   queuedMimicAction?: 'attack' | 'move' | 'wait' | 'cast';
+  /** Endless Abyssal Descent: guardian echo mutation or Crown Ascent pursuer flag. */
+  abyssalEchoTrait?: AbyssalEchoTraitId;
+  pursuer?: boolean;
   color: string;
   accentColor: string;
   scale: number;
@@ -881,6 +890,14 @@ export interface DungeonFloor {
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
+  /** Endless Abyssal Descent: secondary convergence modifier active on this floor. */
+  secondaryModifier?: FloorModifier;
+  /** The one thing this floor asks (floorHeart.ts, TW-808), settled on arrival. */
+  heart?: import('./floorHeart').FloorHeart;
+  /** Abyssal Guardian Echo mutation on endless boss floors. */
+  abyssalEchoTrait?: AbyssalEchoTraitId;
+  /** Crown Ascent: whether this floor's pursuit threat has been quelled. */
+  crownPursuerCleared?: boolean;
 }
 
 export interface TreasuryVaultData {
@@ -1045,6 +1062,8 @@ export interface Hero {
   weaponCharges: number;
   maxWeaponCharges: number;
   weaponChargeAccum: number;
+  /** TW-804: half a weapon art charge banked from an opening/flank blow; a second converts into +1 charge. */
+  artHalfCharge?: boolean;
   comboCount: number;
   /** Hard: the turn of the last healing draught (difficulty.ts). */
   draughtAt?: number;
@@ -1148,6 +1167,18 @@ export interface Hero {
   prepOffer?: import('./actions/prep').PrepOffer;
   /** #2604: Post-boss preparation choice for the upcoming region. */
   regionPrepBonus?: { region: RegionId; choice: 'traversal' | 'defense' };
+  /** Endless Abyssal Descent: extra relic slot granted at milestone echo kills (max +1). */
+  abyssalRelicBonus?: number;
+  /** Overflow Paragon infusions earned at high levels once talent nodes fill up. */
+  abyssalInfusions?: Record<string, number>;
+  /** Level-18 class keystone cooldown tracking. */
+  keystoneReadyAt?: number;
+  /** When Torch-Eater's Lens may feed the torch again. */
+  lensReadyAt?: number;
+  /** The three things a kept abyss contract offers this hero. */
+  abyssalCacheOffer?: AbyssalCacheOptionId[];
+  /** Runecaster Rift Surge cast counter. */
+  riftCount?: number;
   ringEquipTurns?: number;
   kills: number;
   damageDealt: number;
@@ -1189,13 +1220,19 @@ export type ChallengeId =
   | 'bound_gear'
   | 'forewarned';
 
+export type AbyssalEchoTraitId = 'echo_tide' | 'echo_eclipse' | 'echo_overclock' | 'echo_tithe';
+
+export type AbyssalCacheOptionId = 'cache_upgrade' | 'cache_spark' | 'cache_restore';
+
 export interface AbyssalContract {
   depth: number;
-  kind: 'blood_tithe' | 'dark_pact' | 'iron_trial' | 'boss_echo';
+  kind: 'blood_tithe' | 'dark_pact' | 'iron_trial' | 'boss_echo' | 'doused_delve' | 'room_breaker' | 'unbroken_flame';
   name: string;
   desc: string;
   status: 'active' | 'done' | 'failed';
   startKills: number;
+  startEnvKills?: number;
+  startDarkKills?: number;
   killTarget?: number;
   rewardGold: number;
   rewardItem: string;
@@ -1220,8 +1257,12 @@ export interface GameConfig {
   heroic?: boolean;
   /** Endless Depths (#2585 item 12): the run carried on past the final boss. */
   endless?: boolean;
+  /** Standalone Endless ("Abyssal Descent"): start directly at Depth 26 with an accelerated draft. */
+  abyssalStart?: boolean;
   /** Boss Rush (#2585 item 8): the five bosses back to back, with a pick-1-of-3 draft before each. */
   bossRush?: boolean;
+  /** Endless Boss Rush: continue past Stage 5 into scaling remixed stages. */
+  endlessRush?: boolean;
   /** Boss practice (#2601): the stage (0-4) fought with a fixed kit; see runModes.ts. */
   practice?: number;
   /** Endings round: set by the page, never by the engine. This run's own id (its record and rewards are filed under it). */
@@ -1238,6 +1279,8 @@ export interface GameConfig {
   aids?: import('./aids').AidId[];
   /** #57: Classic roguelike unidentified potions/scrolls mode. */
   mysteryConsumables?: boolean;
+  /** "I know the genre": floors 1 to 3 hold no teaching company (TW-809). It changes those floors, so a run code carries it. */
+  knowsGenre?: boolean;
   /** The version of the floors and of the rules this run began on (versions.ts). Set by the page; the engine ignores them. */
   gen?: number;
   rules?: number;
@@ -1301,6 +1344,10 @@ export interface GameState {
   /** #50: Endless Abyssal Descent floor contract & cleared count. */
   abyssalContract?: AbyssalContract | null;
   abyssalDepthsCleared?: number;
+  abyssalEchoesFelled?: number;
+  /** Environmental kills & low-light kills counters for tactical Abyssal contracts. */
+  envKills?: number;
+  darkKills?: number;
   /** What this run will be remembered by (chronicle.ts). */
   chronicle?: import('./chronicle').Chronicle;
   /** Who has been met on this run, what was done, and who is due back (meetings.ts). */

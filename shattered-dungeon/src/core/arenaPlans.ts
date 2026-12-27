@@ -46,6 +46,7 @@ export const ARENA_PLANS: Readonly<Record<number, readonly Spots[]>> = {
 
 /** The plan for a floor. Drawn from the floor's seed on its own, so nothing else on the floor moves. */
 export function arenaPlan(depth: number, floorSeed: number): Spots {
-  const plans = ARENA_PLANS[depth] ?? ARENA_PLANS[5];
+  const cycleDepth = depth > 25 ? ((depth - 1) % 25) + 1 : depth;
+  const plans = ARENA_PLANS[cycleDepth] ?? ARENA_PLANS[5];
   return plans[hashSeed(`arena:${depth}:${floorSeed}`) % plans.length];
 }

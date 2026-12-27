@@ -57,6 +57,7 @@ export interface VisionUniforms {
 }
 interface OcclusionContext { scene: THREE.Scene; texture: THREE.Texture | null; size: THREE.Vector2; vision: VisionUniforms }
 const contexts = new WeakMap<THREE.WebGLRenderer, OcclusionContext>();
+const patchHooks = new WeakSet<Function>();
 const patched = new WeakMap<THREE.Material, {
   compile: THREE.Material['onBeforeCompile']; beforeRender: THREE.Material['onBeforeRender'];
   originalCompile: THREE.Material['onBeforeCompile']; originalRender: THREE.Material['onBeforeRender']; originalKey: string;
@@ -71,12 +72,14 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
   const priorPatch = patched.get(material);
   if (priorPatch && material.onBeforeCompile === priorPatch.compile && material.onBeforeRender === priorPatch.beforeRender) return;
 
-  // Model builders may update a shared material's shader after it has already been rendered. Do not stack
-  // wrappers when reapplying the patch, and retain whichever original hook the builder actually replaced.
+  // Model builders or .clone() can preserve an already-wrapped compile/render hook or cache key suffix. Avoid
+  // stacking duplicate cache-key suffixes onto cloned materials.
   const oldCompile = priorPatch && material.onBeforeCompile === priorPatch.compile ? priorPatch.originalCompile : material.onBeforeCompile;
   const oldRender = priorPatch && material.onBeforeRender === priorPatch.beforeRender ? priorPatch.originalRender : material.onBeforeRender;
   const currentKey = material.customProgramCacheKey();
-  const oldKey = priorPatch && currentKey === `${priorPatch.originalKey}|point-mask-v2` ? priorPatch.originalKey : currentKey;
+  const strippedKey = currentKey.endsWith('|point-mask-v2') ? currentKey.slice(0, -'|point-mask-v2'.length) : currentKey;
+  const inheritedPatch = patchHooks.has(material.onBeforeCompile) || currentKey.endsWith('|point-mask-v2');
+  const oldKey = priorPatch && currentKey === `${priorPatch.originalKey}|point-mask-v2` ? priorPatch.originalKey : inheritedPatch ? strippedKey : currentKey;
   const uniforms = {
     uPointMask: { value: null as THREE.Texture | null },
     uPointMaskSize: { value: new THREE.Vector2(1, 1) },
@@ -178,6 +181,8 @@ export function patchPointLightMaterial(material: THREE.Material, renderer: THRE
     oldRender.call(material, glRenderer, glScene, camera, geometry, object, group);
     bind(glRenderer, glScene as THREE.Scene);
   };
+  patchHooks.add(compile);
+  patchHooks.add(beforeRender);
   material.onBeforeCompile = compile;
   material.onBeforeRender = beforeRender;
   material.customProgramCacheKey = () => `${oldKey}|point-mask-v2`;

@@ -403,7 +403,7 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
   const pitch = vary(1, 0.055, opts.pitchScale);
   const gainScale = vary(1, 0.09, opts.gainScale);
   const intensity = Math.max(0.4, Math.min(2, opts.intensity ?? 1));
-  const at = ctx.currentTime + Math.max(0, opts.delay ?? 0) + (Math.random() - 0.5) * 0.004;
+  const at = Math.max(0, ctx.currentTime + Math.max(0, opts.delay ?? 0) + (Math.random() - 0.5) * 0.004);
 
   const bus = isPlayer ? 'playerCombat' : 'enemyCombat';
   const surfaceReverbBoost = opts.surface === 'marble' ? 0.16 : opts.surface === 'grate' ? 0.1 : 0;
@@ -1024,6 +1024,11 @@ function synthesizeMaterialResponse(
   }
 }
 
+export function clampAudioTime(ctx: AudioContext, at: number): number {
+  const safe = Number.isFinite(at) ? at : ctx.currentTime;
+  return Math.max(0, safe);
+}
+
 export function playFilteredNoise(
   mixer: AudioMixer,
   ctx: AudioContext,
@@ -1041,23 +1046,24 @@ export function playFilteredNoise(
     out: AudioNode;
   }
 ): void {
+  const at = clampAudioTime(ctx, opts.at);
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   const f = ctx.createBiquadFilter();
   f.type = opts.type;
-  f.frequency.setValueAtTime(Math.max(30, opts.freq), opts.at);
+  f.frequency.setValueAtTime(Math.max(30, opts.freq), at);
   if (opts.sweepTo) {
-    f.frequency.exponentialRampToValueAtTime(Math.max(30, opts.sweepTo), opts.at + opts.dur);
+    f.frequency.exponentialRampToValueAtTime(Math.max(30, opts.sweepTo), at + opts.dur);
   }
   f.Q.value = opts.q ?? 1;
   const g = ctx.createGain();
   const atk = Math.min(opts.dur * 0.5, opts.attack ?? 0.004);
-  g.gain.setValueAtTime(0.0001, opts.at);
-  g.gain.linearRampToValueAtTime(Math.max(0.0002, opts.gain), opts.at + atk);
-  g.gain.exponentialRampToValueAtTime(0.0001, opts.at + opts.dur);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.linearRampToValueAtTime(Math.max(0.0002, opts.gain), at + atk);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + opts.dur);
   src.connect(f).connect(g).connect(opts.out);
 
-  const stopAt = opts.at + opts.dur + 0.025;
+  const stopAt = at + opts.dur + 0.025;
   const ok = mixer.trackVoice(opts.bus, stopAt, opts.bus === 'playerCombat' ? 3 : 2, () => {
     try {
       src.stop();
@@ -1066,7 +1072,7 @@ export function playFilteredNoise(
     }
   });
   if (!ok) return;
-  src.start(opts.at, Math.random() * Math.max(0, buffer.duration - opts.dur - 0.05));
+  src.start(at, Math.random() * Math.max(0, buffer.duration - opts.dur - 0.05));
   src.stop(stopAt);
 }
 
@@ -1085,20 +1091,21 @@ export function playOsc(
     out: AudioNode;
   }
 ): void {
+  const at = clampAudioTime(ctx, opts.at);
   const osc = ctx.createOscillator();
   osc.type = opts.type;
-  osc.frequency.setValueAtTime(Math.max(20, opts.f0), opts.at);
+  osc.frequency.setValueAtTime(Math.max(20, opts.f0), at);
   if (opts.f1) {
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.f1), opts.at + opts.dur);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.f1), at + opts.dur);
   }
   const g = ctx.createGain();
   const atk = Math.min(opts.dur * 0.5, opts.attack ?? 0.003);
-  g.gain.setValueAtTime(0.0001, opts.at);
-  g.gain.linearRampToValueAtTime(Math.max(0.0002, opts.gain), opts.at + atk);
-  g.gain.exponentialRampToValueAtTime(0.0001, opts.at + opts.dur);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.linearRampToValueAtTime(Math.max(0.0002, opts.gain), at + atk);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + opts.dur);
   osc.connect(g).connect(opts.out);
 
-  const stopAt = opts.at + opts.dur + 0.025;
+  const stopAt = at + opts.dur + 0.025;
   const ok = mixer.trackVoice(opts.bus, stopAt, opts.bus === 'playerCombat' ? 3 : 2, () => {
     try {
       osc.stop();
@@ -1107,6 +1114,6 @@ export function playOsc(
     }
   });
   if (!ok) return;
-  osc.start(opts.at);
+  osc.start(at);
   osc.stop(stopAt);
 }

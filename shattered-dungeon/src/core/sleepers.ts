@@ -109,25 +109,29 @@ export function placeSleepers(floor: DungeonFloor, floorSeed: number, allocId: (
   const cast = floor.enemies.filter((e) => e.hp > 0 && unattached(e) && !homes.has(at(e).roomId ?? -1));
   if (cast.length < 2) return;
 
-  for (const r of rng.shuffle(plainRooms.filter((q) => Math.min(q.w, q.h) >= 5 && q.w * q.h >= 25))) {
-    const inside = (p: Spot) => p.x >= r.x - 1 && p.x <= r.x + r.w && p.y >= r.y - 1 && p.y <= r.y + r.h;
-    // whoever is in there already and is not one of ours would spoil it
-    if (floor.enemies.some((e) => e.hp > 0 && inside(e) && !cast.includes(e))) continue;
-    const taken = claimedTiles({ ...floor, stories: floor.stories?.filter((s) => s.roomId !== r.id) });
-    const free = claimedTiles({ ...floor, groundItems: [], enemies: [], stories: floor.stories?.filter((s) => s.roomId !== r.id) });
-    const open: Spot[] = [];
-    let traps = false;
-    for (let y = r.y; y < r.y + r.h; y++) {
-      for (let x = r.x; x < r.x + r.w; x++) {
-        const c = at({ x, y });
-        if (c.type === TileType.TrapHidden || c.type === TileType.TrapRevealed) traps = true;
-        const mine = floor.enemies.some((e) => e.x === x && e.y === y) || loot.some((g) => g.x === x && g.y === y);
-        if (c.roomId === r.id && SOFT.has(c.type) && !c.visible && (!taken.has(y * W + x) || (mine && !free.has(y * W + x)))) open.push({ x, y });
+  const tryRooms = (minSide: number, minArea: number, minOpen: number): boolean => {
+    for (const r of rng.shuffle(plainRooms.filter((q) => Math.min(q.w, q.h) >= minSide && q.w * q.h >= minArea))) {
+      const inside = (p: Spot) => p.x >= r.x - 1 && p.x <= r.x + r.w && p.y >= r.y - 1 && p.y <= r.y + r.h;
+      // whoever is in there already and is not one of ours would spoil it
+      if (floor.enemies.some((e) => e.hp > 0 && inside(e) && !cast.includes(e))) continue;
+      const taken = claimedTiles({ ...floor, stories: floor.stories?.filter((s) => s.roomId !== r.id) });
+      const free = claimedTiles({ ...floor, groundItems: [], enemies: [], stories: floor.stories?.filter((s) => s.roomId !== r.id) });
+      const open: Spot[] = [];
+      let traps = false;
+      for (let y = r.y; y < r.y + r.h; y++) {
+        for (let x = r.x; x < r.x + r.w; x++) {
+          const c = at({ x, y });
+          if (c.type === TileType.TrapHidden || c.type === TileType.TrapRevealed) traps = true;
+          const mine = floor.enemies.some((e) => e.x === x && e.y === y) || loot.some((g) => g.x === x && g.y === y);
+          if (c.roomId === r.id && SOFT.has(c.type) && !c.visible && (!taken.has(y * W + x) || (mine && !free.has(y * W + x)))) open.push({ x, y });
+        }
       }
+      if (traps || open.length < minOpen) continue;
+      if (setOut(floor, r, open, loot, cast, rng, allocId)) return true;
     }
-    if (traps || open.length < 18) continue;
-    if (setOut(floor, r, open, loot, cast, rng, allocId)) return;
-  }
+    return false;
+  };
+  if (!tryRooms(5, 25, 18)) tryRooms(4, 20, 16);
 }
 
 function setOut(floor: DungeonFloor, r: RoomRect, open: Spot[], loot: GroundItem[], cast: DungeonFloor['enemies'], rng: SeededRNG, allocId: () => string): boolean {
@@ -145,8 +149,8 @@ function setOut(floor: DungeonFloor, r: RoomRect, open: Spot[], loot: GroundItem
 
   const prizes = open.filter((p) => far(p) <= 2 && illuminationAt(floor, p.x, p.y).brightness < DARK_ENOUGH).sort((a, b) => far(a) - far(b) || a.y - b.y || a.x - b.x);
   for (const prize of prizes.slice(0, 4)) {
-    // the ring round it, two or three tiles off, so that standing on the find is safe
-    const ring = rng.shuffle(open.filter((p) => gap(p, prize) >= 2 && gap(p, prize) <= 3 && gap(p, floor.entrance) >= 6));
+    // the ring round it, preferring distance 2 (with 3 as fallback), so that standing on the find is safe
+    const ring = rng.shuffle(open.filter((p) => gap(p, prize) >= 2 && gap(p, prize) <= 3 && gap(p, floor.entrance) >= 6)).sort((a, b) => gap(a, prize) - gap(b, prize));
     for (const count of [3, 2]) {
       if (cast.length < count) continue;
       const beds: Spot[] = [];
@@ -155,11 +159,11 @@ function setOut(floor: DungeonFloor, r: RoomRect, open: Spot[], loot: GroundItem
       const quiet = quietReach(floor, beds);
       const second = open.find((p) => gap(p, prize) === 1 && quiet.has(p.y * W + p.x));
       if (!second || !quiet.has(prize.y * W + prize.x)) continue;
-      const sleepers = [...cast].sort((a, b) => gap(a, prize) - gap(b, prize) || a.id.localeCompare(b.id)).slice(0, count);
+      const sleepers = [...cast].sort((a, b) => Number(!inRoom(a)) - Number(!inRoom(b)) || Number(Boolean(a.companyId)) - Number(Boolean(b.companyId)) || gap(a, prize) - gap(b, prize) || a.id.localeCompare(b.id)).slice(0, count);
       // anybody else of the floor's who was strolling about in here changes places with one who sleeps here
       const strays = cast.filter((e) => !sleepers.includes(e) && inRoom(e));
       if (strays.length) continue;
-      sleepers.forEach((e, i) => { e.x = beds[i].x; e.y = beds[i].y; e.aiState = 'sleeping'; e.alerted = false; });
+      sleepers.forEach((e, i) => { e.x = beds[i].x; e.y = beds[i].y; e.aiState = 'sleeping'; e.alerted = false; e.companyId = undefined; });
       const finds = loot.slice(0, 2);
       finds.forEach((g, i) => { g.x = (i ? second : prize).x; g.y = (i ? second : prize).y; });
       // nothing lying loose to bring here: something small of its own

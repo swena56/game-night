@@ -1,5 +1,5 @@
 import { FOE_HEALTH } from './difficulty';
-import type { AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
+import type { AbyssalEchoTraitId, AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -123,13 +123,38 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
   },
 };
 
-export function getRegionForDepth(depth: number): RegionId {
-  if (depth <= 5) return 'sewers';
-  if (depth <= 10) return 'prison';
-  if (depth <= 15) return 'caves';
-  if (depth <= 20) return 'metropolis';
-  return 'halls';
+const REGION_CYCLE: readonly RegionId[] = ['sewers', 'prison', 'caves', 'metropolis', 'halls'];
+
+/** Endless Abyssal cycle number (0 for standard floors 1..25, 1 for 26..50, 2 for 51..75, etc.). */
+export function abyssalCycle(depth: number): number {
+  return depth <= 25 ? 0 : Math.floor((depth - 26) / 25) + 1;
 }
+
+export function getRegionForDepth(depth: number): RegionId {
+  if (depth <= 25) {
+    if (depth <= 5) return 'sewers';
+    if (depth <= 10) return 'prison';
+    if (depth <= 15) return 'caves';
+    if (depth <= 20) return 'metropolis';
+    return 'halls';
+  }
+  const band = Math.floor((depth - 26) / 5) % REGION_CYCLE.length;
+  return REGION_CYCLE[band];
+}
+
+export interface AbyssalEchoTraitDef {
+  id: AbyssalEchoTraitId;
+  name: string;
+  icon: string;
+  desc: string;
+}
+
+export const ABYSSAL_ECHO_TRAITS: Record<AbyssalEchoTraitId, AbyssalEchoTraitDef> = {
+  echo_tide: { id: 'echo_tide', name: 'Abyssal Tide', icon: '🌊', desc: 'Periodically floods surrounding tiles with conductive water.' },
+  echo_eclipse: { id: 'echo_eclipse', name: 'Eclipse Shroud', icon: '🌑', desc: 'Puts out every lamp in the hall each time its stage changes.' },
+  echo_overclock: { id: 'echo_overclock', name: 'Overclocked Core', icon: '⚡', desc: 'Moves and channels wind-ups faster with extra armor plating.' },
+  echo_tithe: { id: 'echo_tithe', name: 'Cursed Tithe', icon: '🪙', desc: 'Scatters cursed tithes and spawns an extra ward minion in Stage II+.' },
+};
 import type { SeededRNG } from './rng';
 import { LEGENDARY_ITEM_TEMPLATES } from './legendaryData';
 import { FOUND_ITEM_TEMPLATES } from './regionalItems';
@@ -3182,7 +3207,7 @@ export const HERO_CLASS_DEFS: Record<HeroClass, HeroClassDef> = {
     talents: [
       { id: 'duelist_hearty_meal', name: "Fencer's Repast", desc: 'Eating food restores +1 Weapon Charge per rank.' },
       { id: 'duelist_arms_mastery', name: 'Weapon Mastery', desc: 'Weapon abilities deal +3 bonus damage per rank.' },
-      { id: 'duelist_iron_will', name: 'Parry Stance', desc: 'Weapon abilities grant +3 shielding per rank.' },
+      { id: 'duelist_iron_will', name: 'Parry Stance', desc: 'Weapon abilities raise your shielding to at least 3 per rank.' },
     ],
   },
   cleric: {
@@ -3362,7 +3387,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Piercing Lunge',
       icon: '🔱',
       range: 2,
-      summary: 'Lunges up to 2 tiles in a line: 145% damage to the target and 125% to a foe in between.',
+      summary: 'Lunges up to 2 tiles in a line: 115% damage (180% Moment on a foe two tiles off and coming, winding up, or in line with another, which takes 125%).',
     };
   }
   if (id.includes('axe')) {
@@ -3371,7 +3396,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Heavy Cleave',
       icon: '🪓',
       range: 1,
-      summary: 'Brutal 165% strike that shreds armor (Vulnerable for 4 turns).',
+      summary: 'Splitting strike (Vulnerable 4t): 115% damage, or 180% Moment against a guard beside the one it guards, a brute or golem, or a foe behind a shield, shell or ward.',
     };
   }
   if (id.includes('dagger') || id.includes('dirk') || id.includes('sai') || id.includes('assassin')) {
@@ -3380,7 +3405,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Shadow Backstab',
       icon: '🗡️',
       range: 1,
-      summary: 'Guaranteed crit (185% damage) + vanish into 2 turns of Invisibility.',
+      summary: 'Sudden cut (+2t Invisibility): 115% damage, or 180% Moment on a surprised or flanked foe.',
     };
   }
   if (id.includes('mace') || id.includes('hammer') || id.includes('staff') || id.includes('cudgel')) {
@@ -3389,7 +3414,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
       name: 'Concussive Smash',
       icon: '🔨',
       range: 1,
-      summary: '135% impact that stuns the target (Paralysis for 2 turns).',
+      summary: 'Concussive impact (Paralysis 2t): 115% damage, or 180% Moment on a foe off balance or backed against a wall, door or another foe.',
     };
   }
   return {
@@ -3397,7 +3422,7 @@ export function getWeaponFamilyArt(weapon: Item | null): WeaponArtDef {
     name: 'Arc Sweep',
     icon: '⚔️',
     range: 1,
-    summary: 'Sweeping slash: 125% damage to your target and 110% to up to 2 other adjacent foes.',
+    summary: 'Sweeping slash: 115% damage (180% Moment when a second foe stands beside you or the target; up to 2 more are hit for 110%).',
   };
 }
 

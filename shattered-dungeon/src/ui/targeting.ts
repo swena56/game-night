@@ -13,7 +13,8 @@ export type TargetMode =
   | { kind: 'zap'; itemId: string }
   | { kind: 'duelist' }
   | { kind: 'kick' }
-  | { kind: 'flare' };
+  | { kind: 'flare' }
+  | { kind: 'spirit_spark' };
 
 export type RendererTargetingSpec =
   | null
@@ -32,6 +33,7 @@ export function resolveRendererTargeting(
     return { kind: 'enemy', range: eng?.getWeaponArtInfo().range ?? 1 };
   }
   if (mode.kind === 'flare') return { kind: 'line', aoe: 3 };
+  if (mode.kind === 'spirit_spark') return { kind: 'line', aoe: 2 };
   const inv = eng?.state.hero.inventory ?? [];
   const item = inv.find((i) => i.id === mode.itemId);
   const area =
@@ -211,6 +213,7 @@ export function buildCoopTargetCommand(
   if (mode.kind === 'zap') return { type: 'zap_item', itemId: mode.itemId, tx, ty };
   if (mode.kind === 'duelist') return { type: 'weapon_art', tx, ty };
   if (mode.kind === 'kick') return { type: 'kick', tx, ty };
+  if (mode.kind === 'spirit_spark') return { type: 'spirit_spark', tx, ty };
   return null;
 }
 

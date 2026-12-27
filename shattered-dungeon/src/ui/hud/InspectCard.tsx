@@ -275,10 +275,20 @@ export const InspectCard: React.FC<InspectCardProps> = ({
               </div>
             )}
             {hoverInfo.enemyMove && <div className="spd-hint-line spd-enemy-move">{hoverInfo.enemyMove}</div>}
+            {hoverInfo.enemyMomentActive && hoverInfo.enemyMoment && (
+              <div className="spd-hint-line" style={{ color: 'var(--gold-hi)' }}>
+                <UiIcon name="bolt" size={13} /> {hoverInfo.enemyMoment}
+              </div>
+            )}
             {hoverInfo.enemyTrigger && <div className="spd-hint-line spd-enemy-trigger">{hoverInfo.enemyTrigger}</div>}
             {hoverInfo.willSurprise && (
               <div className="spd-enemy-surprise">
                 <UiIcon name="bolt" size={13} /> Unaware of you: this hit is certain
+              </div>
+            )}
+            {turnPreview?.tacticalNote && (
+              <div className="spd-hint-line" data-testid="turn-tactical-note" style={{ color: 'var(--gold-hi)' }}>
+                {turnPreview.tacticalNote}
               </div>
             )}
             <div className="spd-hint-line" style={{ marginTop: 3 }}>
@@ -322,6 +332,11 @@ export const InspectCard: React.FC<InspectCardProps> = ({
           {turnPreview.newLosEnemies.length > 0
             ? ` · In sight of: ${turnPreview.newLosEnemies.map((e) => e.name).join(', ')}`
             : ''}
+          {turnPreview.tacticalNote && (
+            <span data-testid="turn-tactical-note" style={{ display: 'block', color: 'var(--gold-hi)' }}>
+              {turnPreview.tacticalNote}
+            </span>
+          )}
         </div>
       )}
     </div>

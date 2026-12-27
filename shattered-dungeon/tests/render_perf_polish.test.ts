@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { createEnemyFromTemplate } from '../src/core/content';
+import { createEnemyFromTemplate, createItemFromTemplate } from '../src/core/content';
 import { generateSewerFloor } from '../src/core/dungeon';
 import { hashSeed } from '../src/core/rng';
 import { FramePacer } from '../src/render/framePacer';
@@ -17,6 +17,8 @@ import { createMirrorMesh } from '../src/render/coverModels';
 import { buildEnvironmentDetails } from '../src/render/environmentDetails';
 import { buildRoomThemes } from '../src/render/roomThemes';
 import { createRegionTextures } from '../src/render/textures';
+import { getCachedItemThumbnail, pendingItemThumbnailCount, requestItemThumbnail } from '../src/render/itemThumbnails';
+import { createFloorStaticGeos, disposeObject } from '../src/render/sceneResources';
 
 function stubCanvasDocument() {
   const prevDoc = (globalThis as { document?: unknown }).document;
@@ -352,5 +354,43 @@ describe('Door readability & marked-blow telegraph visibility', () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe('Async item thumbnails (performance-plan §4)', () => {
+  it('returns null from cache synchronously and deduplicates queued async requests by item/mystery identity', async () => {
+    const mysteryA = createItemFromTemplate('potion_healing', 'p1', { identified: false });
+    const mysteryB = createItemFromTemplate('potion_strength', 'p2', { identified: false });
+    expect(getCachedItemThumbnail(mysteryA, '#ef4444')).toBeNull();
+
+    const results: (string | null)[] = [];
+    const cancel1 = requestItemThumbnail(mysteryA, '#ef4444', (url) => results.push(url));
+    const cancel2 = requestItemThumbnail(mysteryB, '#ef4444', (url) => results.push(url));
+    // Same category + color unidentified potions deduplicate into 1 queued job.
+    expect(pendingItemThumbnailCount()).toBe(1);
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(results.length).toBe(2);
+    expect(pendingItemThumbnailCount()).toBe(0);
+    cancel1();
+    cancel2();
+  });
+});
+
+describe('Shared floor rebuild geometries (performance-plan §2)', () => {
+  it('tags static floor/wall geometries as shared so disposeObject spares them between floors, and frees them on dispose', () => {
+    const geos = createFloorStaticGeos();
+    const list = [geos.wall, geos.wallCap, geos.pillar, geos.pillarCap, geos.niche, geos.beveledFloor, geos.water];
+    for (const g of list) expect(g.userData.shared).toBe(true);
+
+    const group = new THREE.Group();
+    const inst = new THREE.InstancedMesh(geos.beveledFloor, new THREE.MeshBasicMaterial(), 4);
+    group.add(inst);
+    const spy = vi.spyOn(geos.beveledFloor, 'dispose');
+    disposeObject(group);
+    expect(spy).not.toHaveBeenCalled();
+
+    geos.dispose();
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

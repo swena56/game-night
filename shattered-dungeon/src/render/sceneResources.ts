@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createNicheGeometry } from './doorModel';
+import { BevelBox } from './modelKit';
 import { retireMaterial } from './programKeeper';
 
 /**
@@ -79,6 +81,60 @@ export function wallBlockGeometry(w: number, h: number, d: number): THREE.Buffer
   box.addGroup(0, sides.length, 0);
   box.addGroup(sides.length, top.length, 1);
   return box;
+}
+
+export interface FloorStaticGeos {
+  wall: THREE.BufferGeometry;
+  wallCap: THREE.BufferGeometry;
+  pillar: THREE.BufferGeometry;
+  pillarCap: THREE.BufferGeometry;
+  niche: THREE.BufferGeometry;
+  beveledFloor: THREE.BufferGeometry;
+  water: THREE.BufferGeometry;
+  dispose: () => void;
+}
+
+/**
+ * Shared unit-tile geometries reused across every floor rebuild (`performance-plan.md §2`).
+ * Marked `userData.shared = true` so `disposeObject` skips them between floors, and disposed when the renderer shuts down.
+ */
+export function createFloorStaticGeos(): FloorStaticGeos {
+  const s = new THREE.Shape();
+  const h = 0.485;
+  s.moveTo(-h, -h);
+  s.lineTo(h, -h);
+  s.lineTo(h, h);
+  s.lineTo(-h, h);
+  s.closePath();
+  const beveledFloor = new THREE.ExtrudeGeometry(s, {
+    depth: 0.11,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.015,
+    bevelSegments: 1,
+  });
+  beveledFloor.rotateX(Math.PI / 2);
+  beveledFloor.translate(0, 0.055, 0);
+
+  const water = new THREE.PlaneGeometry(1, 1, 3, 3);
+  water.rotateX(-Math.PI / 2);
+
+  const geos = {
+    wall: wallBlockGeometry(1.005, 1.12, 1.005),
+    wallCap: new BevelBox(1.05, 0.075, 1.05),
+    pillar: new BevelBox(0.3, 1.3, 0.3),
+    pillarCap: new BevelBox(0.38, 0.07, 0.38),
+    niche: createNicheGeometry(),
+    beveledFloor,
+    water,
+  };
+  for (const geo of Object.values(geos)) geo.userData.shared = true;
+  return {
+    ...geos,
+    dispose() {
+      for (const geo of Object.values(geos)) geo.dispose();
+    },
+  };
 }
 
 /**

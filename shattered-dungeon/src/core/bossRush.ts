@@ -21,9 +21,13 @@ export function rollRushDraftItems(rng: SeededRNG, stage: number): string[] {
     ['scale_armor', 'lamellar_coat', 'plate_armor'],
     ['plate_armor', 'thornplate'],
   ][Math.min(4, stage)];
-  const groups = [weapons, armours, [...ALL_RINGS], [...ALL_WANDS], ['potion_healing', 'scroll_upgrade', 'artifact_chalice', 'artifact_hourglass']];
+  const extras =
+    stage >= 5
+      ? ['awakening_spark', 'potion_experience', 'scroll_upgrade', 'potion_healing']
+      : ['potion_healing', 'scroll_upgrade', 'artifact_chalice', 'artifact_hourglass'];
+  const groups = [weapons, armours, [...ALL_RINGS], [...ALL_WANDS], extras];
   const picks: string[] = [];
-  const order = groups.map((g, i) => ({ g, k: rng.next() + (i < 2 ? 0.35 : 0) })).sort((a, b) => b.k - a.k);
+  const order = groups.map((g, i) => ({ g, k: rng.next() + (stage >= 5 && i === 4 ? 0.55 : i < 2 ? 0.35 : 0) })).sort((a, b) => b.k - a.k);
   for (const { g } of order) {
     if (picks.length >= 3) break;
     const t = g[Math.floor(rng.next() * g.length)];

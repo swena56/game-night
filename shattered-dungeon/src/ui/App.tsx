@@ -35,6 +35,7 @@ import { getActionUnavailableReason } from './accessibility';
 import { isDebugHost } from './debugHost';
 import type { TestPlacement,TestSpawnSpec } from './TestMapPanel';
 import { actionForKey,keyLabel,keysFor,moveForKey } from './keymap';
+import { nextHeldWalkDeadline } from './heldWalk';
 import { rejoinText } from './rejoinText';
 import { enterDialog,handleModalKeyNav,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
 import { computeTurnPreview,type TurnPreview } from './turnPreview';
@@ -59,7 +60,10 @@ import { defaultCoopServerUrl,hasStoredCoopRoom } from '../net/coopUrl';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
-import { findWaitAttackStep,kickOutcome } from '../core/combatTactics';
+import { kegDamage,kegShot,missileFor } from '../core/actions/barrels';
+import { findWaitAttackStep,kickOutcome,marksOnHero,pickWeaponArtMomentTarget } from '../core/combatTactics';
+import { willSurpriseAttack } from '../core/combat';
+import { weaponArtTargets } from '../core/actions/heroActions';
 import { isSideRun,runDepth } from '../core/runModes';
 import type { CoopNetDiagnostics,RunTrial } from './Modals';
 import { hasStatus } from '../core/status';
@@ -577,6 +581,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         difficulty: cs.settings.difficulty,
         heroClass: myHero.heroClass,
         maxDepth: cs.settings.maxDepth,
+        ...(cs.settings.endless ? { endless: true } : {}),
+        ...(cs.settings.endlessRush ? { endlessRush: true } : {}),
       },
       turn: cs.turnId,
       time: cs.time,
@@ -601,6 +607,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       discoveredEnemies: cs.discoveredEnemies,
       boonOffer: myHero.boonOffer,
       bounty: cs.bounty,
+      ...(cs.abyssalContract ? { abyssalContract: cs.abyssalContract, envKills: cs.envKills, darkKills: cs.darkKills } : {}),
     };
   }, []);
 
@@ -773,6 +780,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           party,
         };
         if (pkt.state.status === 'playing') {
+          if (reportedFinishRef.current) {
+            // somebody took the party on below: everyone's summary goes, and what follows is settled by itself
+            reportedFinishRef.current = false;
+            setSettlement(null);
+            rendererRef.current?.concludeMood(null);
+          }
           onSyncProgress?.(summary);
         } else if (!reportedFinishRef.current) {
           reportedFinishRef.current = true;
@@ -1172,6 +1185,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.clearInterval(autoWalkTimerRef.current);
       autoWalkTimerRef.current = null;
     }
+    rendererRef.current?.setHeroAutoWalking(false);
     rendererRef.current?.setPreviewPath([]);
     return wasActive;
   }, []);
@@ -1546,19 +1560,22 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const BLOCKED_GIVE_UP_MS = 5 * 60000;
     let blockedSince = 0;
     let blockedAttempts = 0;
-    const webglAvailable = (): boolean => {
+    let viewDownActive = false;
+    let rebuildingView = false;
+    const disposeActiveRenderer = () => {
       try {
-        const c = document.createElement('canvas');
-        const gl = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null;
-        if (!gl || gl.isContextLost()) return false;
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-        return true;
-      } catch {
-        return false;
+        rendererRef.current?.dispose();
+      } catch (err) {
+        console.error('[torchworn] dispose of crashed renderer failed', err);
       }
+      rendererRef.current = null;
+      // a stray canvas from a renderer that died or lost its context would sit over the new one
+      viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
     };
     const waitForWebGL = () => {
       if (!active) return;
+      disposeActiveRenderer();
+      viewDownActive = true;
       const now = Date.now();
       if (!blockedSince) blockedSince = now;
       if (now - blockedSince > BLOCKED_GIVE_UP_MS) {
@@ -1569,28 +1586,45 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       blockedAttempts++;
       setViewDown({ retryAt: now + delay, gaveUp: false });
       window.clearTimeout(rebuildTimer);
+      // Do not burn retry attempts while the tab is hidden; resume tries when the user returns.
+      if (typeof document !== 'undefined' && document.hidden) return;
       rebuildTimer = window.setTimeout(() => tryRebuild(true), delay);
     };
     retryViewRef.current = () => {
       if (!active) return;
       window.clearTimeout(rebuildTimer);
+      rebuildTimes.length = 0;
       blockedSince = Date.now();
+      blockedAttempts = 0;
       tryRebuild(true);
+    };
+    const onViewVisible = () => {
+      if (!active || !viewDownActive || document.visibilityState !== 'visible') return;
+      window.clearTimeout(rebuildTimer);
+      // Returning to the tab after a long background pause gets a fresh retry window immediately.
+      blockedSince = Date.now();
+      blockedAttempts = 0;
+      tryRebuild(true);
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onViewVisible);
+    const clearViewDownState = () => {
+      const wasDown = blockedSince !== 0 || viewDownActive;
+      blockedSince = 0;
+      blockedAttempts = 0;
+      viewDownActive = false;
+      setViewDown(null);
+      if (wasDown || rebuildingView) {
+        rebuildingView = false;
+        setToastMsg({ text: wasDown ? '✅ 3D view is back.' : '✅ View rebuilt.', tone: 'warn' });
+        window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('✅') ? null : cur)), 2500);
+      }
     };
     const tryRebuild = (lowGfx: boolean) => {
       if (!active) return;
-      if (!webglAvailable()) {
-        waitForWebGL();
-        return;
-      }
-      try {
-        rendererRef.current?.dispose();
-      } catch (err) {
-        console.error('[torchworn] dispose of crashed renderer failed', err);
-      }
-      rendererRef.current = null;
-      // a stray canvas from a renderer that died half-built would sit on top of the new one
-      viewportRef.current?.querySelectorAll('canvas').forEach((c) => c.remove());
+      rebuildingView = true;
+      // Dispose the dead context and remove its canvas up front so WebGL never retries alongside a stale context,
+      // and avoid synthetic WEBGL_lose_context probes that count against Chrome's origin context-loss blocklist.
+      disposeActiveRenderer();
       try {
         mountRenderer(engineRef.current ?? engine, lowGfx ? 'low' : undefined);
       } catch (err) {
@@ -1598,13 +1632,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         waitForWebGL();
         return;
       }
-      const wasDown = blockedSince !== 0;
-      blockedSince = 0;
-      blockedAttempts = 0;
-      setViewDown(null);
-      setRendererGen((g) => g + 1);
-      setToastMsg({ text: wasDown ? '✅ 3D view is back.' : '✅ View rebuilt.', tone: 'warn' });
-      window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('✅') ? null : cur)), 2500);
     };
     const onRenderCrash = () => {
       if (!active) return;
@@ -1612,7 +1639,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const now = Date.now();
       while (rebuildTimes.length && now - rebuildTimes[0] > 60000) rebuildTimes.shift();
       if (rebuildTimes.length >= 3) {
-        setToastMsg({ text: '⚠️ The 3D view keeps failing. Reload the page to carry on: your run is saved.', tone: 'warn' });
+        disposeActiveRenderer();
+        viewDownActive = true;
+        setViewDown({ retryAt: 0, gaveUp: true });
+        setToastMsg({ text: '⚠️ The 3D view keeps failing. Tap Try again or reload: your run is saved.', tone: 'warn' });
         return;
       }
       rebuildTimes.push(now);
@@ -1625,7 +1655,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     const buildRenderer = (Ctor: typeof import('../render/scene').DungeonRenderer, eng: GameEngine, quality?: 'low' | 'medium' | 'high') => {
       if (!viewportRef.current) return;
+      const p = prefsRef.current;
+      const soak = soakRef.current;
+      const initQuality = soak ? 'low' : (quality ?? p.gfxQuality);
+      const initOverrides = soak ? soakOverrides(soak.variant) : (quality ? {} : p.graphicsOverrides ?? {});
       const renderer = new Ctor(viewportRef.current, eng, {
+        initialQuality: initQuality,
+        initialOverrides: initOverrides,
         onTileHover: (tx, ty) => {
           const eng = engineRef.current;
           if (!eng || eng.state.status !== 'playing') return;
@@ -1696,7 +1732,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         renderer.importCamera(pendingTerrainRef.current.camera);
         pendingTerrainRef.current = null;
       }
-      const p = prefsRef.current;
       applyGfx(renderer, quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
       renderer.setAnimationSpeed(p.animMode === 'instant' ? 16 : p.animMode === 'fast' ? 2.5 : 1.0);
       renderer.setReduceMotion(p.reduceMotion);
@@ -1705,6 +1740,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       renderer.setShapeCues(Boolean(p.shapeCues));
       renderer.setIntentPips(p.intentPips !== false);
       renderer.setCameraMode(p.cameraMode ?? 'classic');
+      clearViewDownState();
       setRendererGen((g) => g + 1);
     };
     const mountRenderer = (eng: GameEngine, quality?: 'low' | 'medium' | 'high') => {
@@ -1746,6 +1782,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       active = false;
       claim?.release();
       window.clearTimeout(rebuildTimer);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onViewVisible);
       retryViewRef.current = null;
       bindSoloEngineRef.current = null;
       unsubscribeEngine?.();
@@ -1874,7 +1911,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         return;
       }
 
-      const stepOnce = () => {
+      const stepOnce = (first = false) => {
         const eng = engineRef.current;
         if (!eng || eng.state.status !== 'playing' || queue.length === 0) {
           stopAutoWalk();
@@ -1914,6 +1951,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           stopAutoWalk();
           return;
         }
+        // Keep the quick single-step response at both ends of the path.
+        rendererRef.current?.setHeroAutoWalking(!first && queue.length > 0);
         rendererRef.current?.setPreviewPath(queue);
         if (queue.length === 0) {
           stopAutoWalk();
@@ -1921,7 +1960,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }
       };
 
-      stepOnce();
+      stepOnce(true);
       if (queue.length > 0 && autoWalkGenRef.current === gen) {
         autoWalkTimerRef.current = window.setInterval(stepOnce, fastAnim ? 45 : 95);
       }
@@ -2390,7 +2429,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       heldArrows.push(key);
       arrowHeldRef.current = true;
       let stepsTaken = 0;
+      let nextStepDeadline = performance.now() + arrowCadenceMs();
       const scheduleNext = () => {
+        const scheduled = nextHeldWalkDeadline(nextStepDeadline, performance.now(), arrowCadenceMs());
+        nextStepDeadline = scheduled.nextDeadlineMs;
         arrowTimer = window.setTimeout(() => {
           arrowTimer = undefined;
           const activeKey = heldArrows[heldArrows.length - 1];
@@ -2403,10 +2445,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }
           rendererRef.current?.setHeroContinuousWalk(true);
           tick();
-        }, arrowCadenceMs());
+        }, scheduled.delayMs);
       };
       const tick = () => {
         rendererRef.current?.poke();
+        const cadence = arrowCadenceMs();
+        nextStepDeadline = performance.now() + cadence;
         const turn = eng.state.turn;
         const { x, y } = eng.state.hero;
         stepRef.current(eng, dx, dy);
@@ -2420,6 +2464,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       };
       if (immediate) tick();
       else {
+        nextStepDeadline = performance.now() + arrowCadenceMs();
         rendererRef.current?.setHeroContinuousWalk(true);
         scheduleNext();
       }
@@ -2751,7 +2796,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!eng || !st) return;
     const next = nextContextTip(st, loadSeenContextTips());
     // Combat guidance is relevant at the first threat; defer other tips until it is safe.
-    if (next?.id !== 'first_threat' && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
+    if (next?.id !== 'first_threat' && !next?.id.startsWith('lesson_') && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
     if (next) {
       markContextTipSeen(next.id);
       setCtxTip(next);
@@ -3218,10 +3263,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ...madeNow(),
       runId: newRunId(),
       entry: forcedSeed && !/^(DAILY|WEEKLY)-/.test(forcedSeed) ? 'seeded' : 'random',
+      knowsGenre: (forcedSeed ? trial.knowsGenre ?? (forcedSeed === old?.seed ? old.knowsGenre : false) : prefsRef.current.knowsGenre) || undefined,
       difficulty: chosenDiff,
       heroClass: chosenClass,
-      maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : runDepth(chosenDepth),
+      maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : trial.abyssalStart ? 999 : runDepth(chosenDepth),
       ...trial,
+      ...(trial.abyssalStart ? { endless: true, abyssalStart: true } : {}),
       challenges: chosenChallenges,
       ascensionLevel: chosenAsc,
       heroic: newHeroic ?? engineRef.current?.state.config.heroic ?? false,
@@ -3259,7 +3306,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   /** Exactly the run a code, a bookmark or a record describes. The seed was chosen, so it pays no embers or Ascension. */
   const startSetup = (s: RunSetup, cls?: HeroClass) =>
-    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined });
+    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined, knowsGenre: Boolean(s.knowsGenre) });
 
   // ── GPU soak test ──────────────────────────────────────────────────────────────────────────────────────────────
   // Crash hunting on phones: the balance bot plays a throwaway god-mode run on the live view for N minutes with one
@@ -3626,6 +3673,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     hasCrownOffer: Boolean(!coopState && state?.status === 'playing' && state.hasAmulet && !state.ascending),
     hasMatchResults: Boolean(coopState?.match && coopState.match.winnerTeam !== null && !matchResultsClosed),
     hasDescent: Boolean(descent),
+    hasCacheOffer: Boolean(state?.status === 'playing' && (hero?.abyssalCacheOffer?.length ?? 0) > 0),
     hasReturnCard: Boolean(ready && backAfter && state?.status === 'playing' && !titleOpen),
   });
   useEffect(() => {
@@ -4010,6 +4058,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onOpenRoomResults={onOpenRoomResults}
         onOpenCoopModal={() => setModal('coop')}
         onDispatchCoop={(cmd) => void dispatchCoopOrLocal(cmd, () => {})}
+        onStartSpiritSpark={() => setTargetMode({ kind: 'spirit_spark' })}
         onToast={setToastMsg}
       />
       </React.Suspense>
@@ -4328,8 +4377,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               )}
               {hero.maxWeaponCharges > 0 && (() => {
                 const art = eng.getWeaponArtInfo();
+                const floorNow = eng.getFloor();
+                const legalFoes = weaponArtTargets(floorNow, hero, art.range, eng.getVisibleEnemies());
+                const coopAllies = coopState && !coopState.match
+                  ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead && h.hp > 0)
+                  : undefined;
+                const momentFoe = pickWeaponArtMomentTarget(floorNow, hero, art.range, legalFoes, {
+                  isSurprise: (e) => willSurpriseAttack(floorNow, hero, e),
+                  allies: coopAllies,
+                });
+                const momentReady = hero.weaponCharges > 0 && Boolean(momentFoe);
                 return (
-                  <ActButton kind="art" icon="sword" label={art.name} title={`${art.name} (G): ${art.summary}`} keycap="G"
+                  <ActButton kind="art" icon="sword" label={art.name}
+                    note={momentReady ? '×1.8' : undefined}
+                    title={`${art.name} (G): ${art.summary}${momentFoe ? ` — Moment ready on ${momentFoe.name}!` : ''}`} keycap="G"
                     charges={{ n: hero.weaponCharges, max: hero.maxWeaponCharges }}
                     why={getActionUnavailableReason({ charges: hero.weaponCharges, maxCharges: hero.maxWeaponCharges })} onWhy={flashToast}
                     onClick={() => startWeaponArtRef.current(eng)} />
@@ -4357,13 +4418,17 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <kbd className="spd-keycap">K</kbd>
                 </button>
               )}
-              {!coopState?.match && !hasStatus(hero.statuses, 'braced') && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping' && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 3) && (
+              {!coopState?.match && !hasStatus(hero.statuses, 'braced') && (marksOnHero(eng.getFloor(), hero).length > 0 || eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping' && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 3)) && (
                 <button
                   className="spd-btn spd-act spd-act-art"
-                  title="Brace (Y): spend a turn; the next blow from the front within 2 turns deals 45% less"
+                  title={marksOnHero(eng.getFloor(), hero)[0]
+                    ? `Brace (Y): ${marksOnHero(eng.getFloor(), hero)[0].name}'s marked blow is coming. Braced, you take 45% less${marksOnHero(eng.getFloor(), hero)[0].isBoss ? '' : ' and it is left open to your next strike'}`
+                    : 'Brace (Y): spend a turn; the next blow from the front within 2 turns deals 45% less'}
                   onClick={() => void dispatchCoopOrLocal({ type: 'brace' }, () => eng.brace())}
                 >
-                  <UiIcon name="shield" /> Brace <kbd className="spd-keycap">Y</kbd>
+                  <UiIcon name="shield" /> Brace
+                  {marksOnHero(eng.getFloor(), hero)[0] && <span className="spd-act-note">{marksOnHero(eng.getFloor(), hero)[0].isBoss ? '−45%' : '−45%, opens it'}</span>}
+                  <kbd className="spd-keycap">Y</kbd>
                 </button>
               )}
               {eng.getAjarDoors().map((d) => {
@@ -4451,6 +4516,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   <UiIcon name="potion" size={14} /> Aether ({hero.dewVial}/{hero.maxDewVial})
                 </button>
               )}
+              {(() => {
+                const keg = kegShot(eng.getFloor(), hero);
+                const missile = keg && missileFor(hero);
+                if (!keg || !missile) return null;
+                return (
+                  <button
+                    className="spd-btn spd-btn-accent spd-act spd-act-item"
+                    title={`Throw ${missile.name} at the powder keg: about ${kegDamage(eng.getFloor().depth)} damage and fire to everything beside it`}
+                    onClick={() => void dispatchCoopOrLocal({ type: 'throw_item', itemId: missile.id, tx: keg.x, ty: keg.y }, () => eng.throwItem(missile.id, keg.x, keg.y))}
+                  >
+                    <UiIcon name="target" size={16} /> Hit keg <span className="spd-act-note">{keg.foes === 1 ? '1 foe' : `${keg.foes} foes`}</span>
+                  </button>
+                );
+              })()}
               {(() => {
                 const qt = eng.getQuickThrowOption();
                 if (!qt) return null;
@@ -4814,7 +4893,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }}
         />
       )}
-      {(modal !== 'none' || sandboxOpen || replayOpen || Boolean(abandonAsk) || chasmPrompt || Boolean(lateRun) || Boolean(descent) || Boolean(arrival) || Boolean(backAfter) || showEndModal || Boolean(coopState?.match && coopState.match.winnerTeam !== null) || Boolean(state && (state.status !== 'playing' || (hero?.relicOffer?.length ?? 0) > 0 || Boolean(hero?.prepOffer) || Boolean(hero?.edgeOffer) || (hero?.pendingLevelUpChoices?.length ?? 0) > 0 || (state.rush?.draft.length ?? 0) > 0 || (state.hasAmulet && !state.ascending))) || Boolean(coopState?.rush)) && (
+      {(modal !== 'none' || sandboxOpen || replayOpen || Boolean(abandonAsk) || chasmPrompt || Boolean(lateRun) || Boolean(descent) || Boolean(arrival) || Boolean(backAfter) || showEndModal || Boolean(coopState?.match && coopState.match.winnerTeam !== null) || Boolean(state && (state.status !== 'playing' || (hero?.relicOffer?.length ?? 0) > 0 || Boolean(hero?.prepOffer) || Boolean(hero?.edgeOffer) || (hero?.abyssalCacheOffer?.length ?? 0) > 0 || (hero?.pendingLevelUpChoices?.length ?? 0) > 0 || (state.rush?.draft.length ?? 0) > 0 || (state.hasAmulet && !state.ascending))) || Boolean(coopState?.rush)) && (
       <React.Suspense fallback={null}>
       <LazyPromptHost
         eng={eng}
@@ -4916,6 +4995,27 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setSettlement(null);
           rendererRef.current?.concludeMood(null);
           syncAndSave();
+        }}
+        onEndlessRush={() => {
+          if (!eng) return;
+          eng.continueEndlessRush();
+          reportedFinishRef.current = false;
+          setShowEndModal(false);
+          setSettlement(null);
+          rendererRef.current?.concludeMood(null);
+          syncAndSave();
+        }}
+        onCoopEndless={() => {
+          void dispatchCoopOrLocal({ type: 'continue_endless' }, () => {}).then((r) => {
+            if (!r.ok) {
+              setToastMsg({ text: r.error ?? 'The party could not go on.', tone: 'warn' });
+              return;
+            }
+            reportedFinishRef.current = false;
+            setShowEndModal(false);
+            setSettlement(null);
+            rendererRef.current?.concludeMood(null);
+          });
         }}
         onOpenRoomResults={onOpenRoomResults}
         onToast={setToastMsg}

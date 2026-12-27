@@ -61,7 +61,10 @@ export function notice(e: Enemy, seen: boolean, dist: number, range: number, sur
   }
   const before = e.awareness ?? 0;
   if (!seen) {
-    if (before > 0 && e.aiState !== 'investigating') e.awareness = before > FADE ? before - FADE : undefined;
+    if (before > 0 && e.aiState !== 'investigating') {
+      if (before > FADE) e.awareness = before - FADE;
+      else delete e.awareness;
+    }
     return false;
   }
   const sure = dist <= Math.max(2, Math.floor(range * sureShare)) || e.search?.arrived;
@@ -147,13 +150,14 @@ export function disengage(e: Enemy, events: EventBus): void {
   e.aiState = 'wandering';
   e.targetX = null;
   e.targetY = null;
-  e.search = undefined;
-  e.lostFor = undefined;
-  e.headX = undefined;
-  e.headY = undefined;
-  e.awareness = undefined;
+  delete e.search;
+  delete e.lostFor;
+  delete e.headX;
+  delete e.headY;
+  delete e.awareness;
   e.alerted = false;
-  e.goingHome = e.patrol?.length ? undefined : true;
+  if (e.patrol?.length) delete e.goingHome;
+  else e.goingHome = true;
   events.emit({ type: 'enemy_alert', enemyId: e.id, state: 'lost', x: e.x, y: e.y });
 }
 

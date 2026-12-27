@@ -21,15 +21,19 @@ import {
 
 const NOW = new Date('2026-12-20T12:00:00Z');
 
-/** End the run the way a player's ends: walk on with no healing and never strike back. Works on any day's seed. */
+/** End the run the way a player's ends: walk on with no healing and take what comes; a foe that can't get through the armour is cut down. Works on any day's seed. */
 function playToDeath(e: GameEngine): void {
+  let stood = 0;
   for (let i = 0; i < 6000 && e.state.status === 'playing'; i++) {
     const h = e.state.hero;
     if (e.state.boonOffer?.length) e.skipStartBoon();
-    if (e.getVisibleEnemies().some((f) => !f.isAlly && Math.max(Math.abs(f.x - h.x), Math.abs(f.y - h.y)) <= 1)) {
-      e.waitTurn();
+    const near = e.getVisibleEnemies().find((f) => !f.isAlly && Math.max(Math.abs(f.x - h.x), Math.abs(f.y - h.y)) <= 1);
+    if (near) {
+      if (++stood > 150) e.moveOrAct(near.x - h.x, near.y - h.y);
+      else e.waitTurn();
       continue;
     }
+    stood = 0;
     const floor = e.getFloor();
     const next = e.findAutoExploreTarget() ?? floor.exit;
     const step = e.planPathTo(next.x, next.y)[0];

@@ -11,7 +11,12 @@ dungeon is new, and a run ends when your hero falls. What you have learnt stays.
   are hard to notice, and see little.
 - **The dark wears on your mind.** The sanity gauge shows how you are holding up. Firelight, candles and draughts help.
 - **A marked tile is about to be struck.** Step off it, or break the attack.
+- **A weapon art has its Moment.** The button says when it strikes hardest. A foe that is staggered, flanked or recovering pays part of the next one.
+- **Use the room.** A keg, burning gas or oil, a drop or a doorway does more than most blows, to them and sometimes to you.
 - **Look before you use.** Unknown potions and scrolls can be anything.
+- **Listen on arrival.** Most floors tell you one thing about themselves near the stairs. It is worth something and costs something.
+
+Win a full descent and you can go on below floor 25, or start a later run there.
 
 ## What it runs on
 
@@ -50,6 +55,8 @@ marks a favourite, `J` marks junk, `1` to `4` set the quick slot.
 
 **Graphics:** Auto measures and adjusts. Low, Medium, High and Ultra fix it, and Advanced graphics changes one thing at a time.
 Quality never changes the rules or what you can see. Brightness changes the picture only.
+
+**Gameplay:** "I know the genre" leaves out the small lessons on floors 1 to 3. Daily and weekly runs keep them, so they are the same for everyone.
 
 **Access:** interface size, larger text, reduced motion, camera shake, combat flashes, a steady flame, visions, shape cues on
 threatened tiles, sound captions, an audio guide for doors and hazards, a spoken game log, and separate volumes.

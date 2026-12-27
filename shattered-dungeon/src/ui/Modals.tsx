@@ -16,7 +16,7 @@ import { CHAMBER_DEFS,type ChamberKind } from '../core/secretChambers';
 import { CODEX_BOSSES, runDiscoveries } from '../core/codexDiscoveries';
 import { RENDER_DELAY,renderOilFor } from '../core/hunger';
 import { normalizeSeed } from './copySeed';
-import { buyUnlock,canBuy,HEARTH_UNLOCKS,OMEN_EMBER_SHARE,UNLOCK_BY_ID,type HearthSave } from '../core/hearth';
+import { ABYSSAL_CHARTERS, buyCharter, buyUnlock, canBuy, canBuyCharter, CHARTER_COST, HEARTH_UNLOCKS, OMEN_EMBER_SHARE, UNLOCK_BY_ID, unlockedModes, type HearthSave } from '../core/hearth';
 import { hasCompletedFullExpedition,journalFindings,loadExpeditionJournal,loadHearth,loadJournal,saveHearth } from '../save/storage';
 import { QUEST_VOICES,npcRemark } from '../core/npcVoices';
 import { INSCRIPTIONS,JOURNAL_ENTRIES } from '../core/worldLore';
@@ -1975,6 +1975,21 @@ const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
               </li>
             );
           })}
+          {(() => {
+            const nextCharter = ABYSSAL_CHARTERS[(save.charterCount ?? 0) % ABYSSAL_CHARTERS.length];
+            const short = CHARTER_COST - save.embers;
+            return (
+              <li data-testid="hearth-charter-sink">
+                <span>
+                  <strong>{nextCharter.icon} Seal {nextCharter.name}</strong>
+                  <small>{nextCharter.lore} ({save.charterCount ?? 0} sealed)</small>
+                </span>
+                <button className="spd-btn" data-unlock="buy_charter" disabled={!canBuyCharter(save)} onClick={() => update(buyCharter(save, nextCharter.id))}>
+                  {short > 0 ? `${short} embers short` : `Seal, ${CHARTER_COST}`}
+                </button>
+              </li>
+            );
+          })()}
         </ul>
       )}
       {open && <HearthHonours save={save} />}
@@ -2012,12 +2027,16 @@ const SalvageCompare: React.FC<{ item: Item; hero: GameEngine['state']['hero']; 
 export interface RunTrial {
   /** #57: potions and scrolls hide their names until used. */
   mysteryConsumables?: boolean;
+  /** Set when a run code or a record is played again; otherwise the player's setting decides. */
+  knowsGenre?: boolean;
   practice?: number;
   scenario?: 'one_ember';
   /** Another way to set out (core/origins.ts). */
   origin?: OriginId;
   /** Aids for a gentler run (core/aids.ts). */
   aids?: AidId[];
+  /** Start directly in Endless Abyssal Descent at Floor 26 with a Lv 20 draft. */
+  abyssalStart?: boolean;
 }
 
 export const HeroSelectModal: React.FC<{
@@ -2076,6 +2095,7 @@ export const HeroSelectModal: React.FC<{
   const classWins = loadClassWins();
   const [heroicOn, setHeroicOn] = useState(false);
   const [rushOn, setRushOn] = useState(false);
+  const [abyssalStart, setAbyssalStart] = useState(false);
   const [mysteryOn, setMysteryOn] = useState(false);
   const [aidsOn, setAidsOn] = useState<AidId[]>(aids);
   const [trial, setTrial] = useState<RunTrial>({});
@@ -2089,6 +2109,7 @@ export const HeroSelectModal: React.FC<{
   const week = weeklyTheme(isoWeekKey(new Date()));
   const maxUnlockedAsc = loadUnlockedAscension();
   const expeditionDone = hasCompletedFullExpedition();
+  const abyssalOpen = expeditionDone || unlockedModes(loadHearth()).includes('abyssal_start');
   const dailyDate = getDailyDateKey();
   const dailyScores = loadDailyScores(dailyDate);
   const known = useMemo(() => openedBy(), []);
@@ -2118,11 +2139,11 @@ export const HeroSelectModal: React.FC<{
       return;
     }
     if (trialOn) onSelect(trial.scenario ? ONE_EMBER.heroClass : picked, [], selectedDiff, 0, 25, false, false, normalizeSeed(seedText) || undefined, trial);
-    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, { ...(mysteryOn ? { mysteryConsumables: true } : {}), origin: originNow, ...(aidsOn.length ? { aids: aidsOn } : {}) });
+    else onSelect(picked, selectedChallenges, selectedDiff, selectedAsc, rushOn ? 25 : abyssalStart ? 999 : selectedDepth, heroicNow, rushOn, normalizeSeed(seedText) || undefined, { ...(mysteryOn ? { mysteryConsumables: true } : {}), ...(abyssalStart ? { abyssalStart: true } : {}), origin: originNow, ...(aidsOn.length ? { aids: aidsOn } : {}) });
     onClose();
   };
   const summary = coded ? `${setupLine({ ...coded, heroClass: undefined })} · seed ${coded.seed}` : trialOn ? (practiceNow ? `Practice · ${practiceBossName(practiceNow)}` : ONE_EMBER.title) : [
-    rushOn ? 'Boss Rush' : selectedDepth === 5 ? 'Quick run' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
+    rushOn ? 'Boss Rush' : abyssalStart ? 'Abyssal Descent (Floor 26+)' : selectedDepth === 5 ? 'Quick run' : selectedDepth === 10 ? 'Short run' : selectedDepth === 15 ? 'Medium run' : 'Full descent',
     `${selectedDiff === 'hard' ? 'Hard' : 'Normal'}${selectedAsc > 0 ? ` A${selectedAsc}` : ''}`,
     heroicNow ? 'Heroic' : '',
     originNow ? ORIGIN_BY_ID.get(originNow)!.name : '',
@@ -2201,20 +2222,30 @@ export const HeroSelectModal: React.FC<{
                 <div className="spd-inspect-box">
                   <strong>Length</strong>
                   <div className="spd-hs-seg">
-                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 5 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 5} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(5); }}>
+                    <button className={`spd-btn ${!rushOn && !trialOn && !abyssalStart && selectedDepth === 5 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && !abyssalStart && selectedDepth === 5} onClick={() => { setTrial({}); setRushOn(false); setAbyssalStart(false); setSelectedDepth(5); }}>
                       Quick · 5 floors
                     </button>
-                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 10} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(10); }}>
+                    <button className={`spd-btn ${!rushOn && !trialOn && !abyssalStart && selectedDepth === 10 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && !abyssalStart && selectedDepth === 10} onClick={() => { setTrial({}); setRushOn(false); setAbyssalStart(false); setSelectedDepth(10); }}>
                       Short · 10 floors
                     </button>
-                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 15} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(15); }}>
+                    <button className={`spd-btn ${!rushOn && !trialOn && !abyssalStart && selectedDepth === 15 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && !abyssalStart && selectedDepth === 15} onClick={() => { setTrial({}); setRushOn(false); setAbyssalStart(false); setSelectedDepth(15); }}>
                       Medium · 15 floors
                     </button>
-                    <button className={`spd-btn ${!rushOn && !trialOn && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && selectedDepth === 25} onClick={() => { setTrial({}); setRushOn(false); setSelectedDepth(25); }}>
+                    <button className={`spd-btn ${!rushOn && !trialOn && !abyssalStart && selectedDepth === 25 ? 'spd-btn-accent' : ''}`} aria-pressed={!rushOn && !trialOn && !abyssalStart && selectedDepth === 25} onClick={() => { setTrial({}); setRushOn(false); setAbyssalStart(false); setSelectedDepth(25); }}>
                       {expeditionDone ? 'Full · 25 floors' : 'Full descent'}
                     </button>
-                    <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => { setTrial({}); setRushOn(true); }}>
+                    <button className={`spd-btn ${rushOn ? 'spd-btn-accent' : ''}`} aria-pressed={rushOn} onClick={() => { setTrial({}); setAbyssalStart(false); setRushOn(true); }}>
                       <UiIcon name="sword" size={14} /> Boss Rush
+                    </button>
+                    <button
+                      className={`spd-btn ${abyssalStart ? 'spd-btn-accent' : ''}`}
+                      aria-pressed={abyssalStart}
+                      disabled={!abyssalOpen}
+                      data-testid="abyssal-start-btn"
+                      title={abyssalOpen ? 'Start directly at Floor 26 with a Level 20 draft' : 'Finish a 25-floor expedition or unlock Abyssal Gate Charter at the Hearth'}
+                      onClick={() => { setTrial({}); setRushOn(false); setAbyssalStart(true); }}
+                    >
+                      🌀 Abyssal 26+
                     </button>
                   </div>
                   <div className="spd-hint-line">
@@ -2222,6 +2253,8 @@ export const HeroSelectModal: React.FC<{
                       ? (expeditionDone
                         ? 'The five bosses back to back, picking 1 of 3 items before each (~10–15 min).'
                         : 'Consecutive guardians, picking 1 of 3 items before each (~10–15 min).')
+                      : abyssalStart
+                        ? 'Begin immediately in Abyssal Descent at Floor 26 with a Level 20 kit and 3-choice Relic draft.'
                       : selectedDepth === 5
                         ? 'One region and one boss, ~10–15 min, +50% XP; the Crown waits on Floor 5.'
                       : selectedDepth === 10

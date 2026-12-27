@@ -181,9 +181,14 @@ export function combustGas(floor: DungeonFloor, events: EventBus): { x: number; 
   return flashed;
 }
 
-/** Burst damage a gas flash deals on a floor. */
+/** Burst damage a gas flash deals a hero on a floor. */
 export function flashDamage(depth: number): number {
   return Math.max(2, Math.round(2 + depth * 0.3));
+}
+
+/** What the same flash, or an oil slick going up, does to a foe: about half an ordinary one's health, at any depth. */
+export function flashFoeDamage(depth: number): number {
+  return Math.round(4 + depth * 1.6);
 }
 
 /**

@@ -179,6 +179,26 @@ describe('Combat audio overhaul', () => {
     expect(cancelPendingCues).toHaveBeenCalledTimes(2);
   });
 
+  it('clamps scheduled timestamps to non-negative values even at ctx.currentTime === 0', () => {
+    const { ctx, createdOscs, createdBufs } = makeMockAudioContext();
+    (ctx as { currentTime: number }).currentTime = 0;
+    const mixer = new AudioMixer(ctx);
+    for (let i = 0; i < 40; i++) {
+      synthesizeCombatImpact(mixer, { weaponCategory: 'sword', outcome: 'miss', material: 'flesh', delay: -1 });
+      synthesizeCombatImpact(mixer, { weaponCategory: 'dagger', outcome: 'hit', material: 'metal', delay: -0.5 });
+      synthesizeMagicAttack(mixer, 'fire', { delay: -0.5 });
+    }
+    const filterFreqs = (ctx.createBiquadFilter as unknown as ReturnType<typeof vi.fn>).mock.results
+      .flatMap((r) => r.value.frequency.setValueAtTime.mock.calls.map((c: number[]) => c[1]));
+    const gains = (ctx.createGain as unknown as ReturnType<typeof vi.fn>).mock.results
+      .flatMap((r) => r.value.gain.setValueAtTime.mock.calls.map((c: number[]) => c[1]));
+    for (const t of filterFreqs) expect(t).toBeGreaterThanOrEqual(0);
+    for (const t of gains) expect(t).toBeGreaterThanOrEqual(0);
+    for (const b of createdBufs) for (const call of b.start.mock.calls) expect(call[0]).toBeGreaterThanOrEqual(0);
+    for (const o of createdOscs) for (const call of o.start.mock.calls) expect(call[0]).toBeGreaterThanOrEqual(0);
+    mixer.dispose();
+  });
+
   it('handles visibility and mute lifecycle safely', () => {
     const aud = new DungeonAudio();
     expect(() => aud.onVisibilityChange(true)).not.toThrow();

@@ -177,7 +177,7 @@ export function sigilDecal(style: SigilStyle, colorHex: number | THREE.Color, ra
   if (!tex) {
     return new THREE.Mesh(
       new THREE.RingGeometry(radius * 0.9, radius, 24),
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity, depthWrite: false })
     );
   }
   const size = (radius / 0.4) * 1.0;
@@ -185,6 +185,7 @@ export function sigilDecal(style: SigilStyle, colorHex: number | THREE.Color, ra
     color,
     map: tex,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     transparent: true,
     opacity,
     depthWrite: false,
@@ -343,6 +344,7 @@ export function tileMark(style: TileMarkStyle, colorHex: number, size = 1, opaci
     color: new THREE.Color(colorHex),
     map: tex ?? undefined,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     transparent: true,
     opacity: tex ? opacity : opacity * 0.4,
     depthWrite: false,
@@ -421,6 +423,7 @@ export function footprintDecal(colorHex: number | THREE.Color, opacity = 0.6, an
     color,
     map: footprintTex ?? undefined,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     transparent: true,
     opacity: footprintTex ? opacity : opacity * 0.45,
     depthWrite: false,

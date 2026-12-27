@@ -64,6 +64,10 @@ export interface CoopRoomSettings {
   roomName: string;
   /** Boss Rush for the party (#2589 item 6): the five bosses back to back, everyone drafts 1 of 3 before each. */
   bossRush?: boolean;
+  /** Endless Depths mode past Floor 25. */
+  endless?: boolean;
+  /** Endless Boss Rush past Stage 5. */
+  endlessRush?: boolean;
   /** Round 2 Hearth: the host's unlocked pools (boons, relics, set pieces). Ignored in competitive modes. */
   unlocks?: { boons?: string[]; relics?: string[]; encounters?: string[] };
   /** Phase 6: game mode. Absent or 'coop' = the cooperative expedition (the default). */
@@ -167,6 +171,8 @@ export type PlayerCommand =
   | { type: 'choose_boon'; boonId: string }
   /** Round 2: take a relic on offer after a boss ('' takes none); replaceId gives up a held one when full. */
   | { type: 'choose_relic'; relicId: string; replaceId?: string }
+  /** Take one thing from the Abyssal Cache a kept contract opened for this hero. */
+  | { type: 'choose_cache'; cacheId: import('./types').AbyssalCacheOptionId }
   /** Round 2: pick an upgrade edge for the item that reached +2/+4. */
   | { type: 'choose_edge'; itemId: string; edge: string }
   | { type: 'weapon_art'; tx: number; ty: number }
@@ -182,6 +188,10 @@ export type PlayerCommand =
   | { type: 'torch'; lit: boolean }
   /** Gameplay depth phase 2 (PvE): how brightly your torch burns (free action). */
   | { type: 'torch_stance'; stance: 'bright' | 'low' | 'doused' }
+  /** Downed teammate utility: shield an adjacent ally or reveal a 2-tile zone for 3 turns (3-turn cooldown). */
+  | { type: 'spirit_spark'; tx: number; ty: number }
+  /** Continue a victorious 25F expedition or Boss Rush into Endless Depths. */
+  | { type: 'continue_endless' }
   /** Phase 6: step onto an extraction point and leave the dungeon with what you carry. */
   | { type: 'extract' };
 
@@ -365,8 +375,10 @@ export interface CoopHero extends Hero {
   /** #85: Player ID of a trusted teammate temporarily piloting this disconnected hero. */
   pilotedBy?: string;
   readyForStairs: boolean;
-  /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs in co-op). */
-  stairsChoice?: 'calm' | 'perilous';
+  /** Which way down this hero voted for, by standing on it (#2589 item 6: perilous stairs or branch stairs in co-op). */
+  stairsChoice?: 'calm' | 'perilous' | 'branch';
+  /** Last turn this downed hero invoked Spirit Spark (3-turn cooldown). */
+  spiritSparkTurn?: number;
   isBot?: boolean;
   botState?: BotRuntimeState;
   /** Phase 5: a bot's behaviour personality. */
@@ -443,6 +455,13 @@ export interface CoopGameState {
   rush?: { stage: number; drafts: Record<string, string[]> };
   /** Party floor bounty (shared with solo's bounty.ts, polish plan phase 5); pays into the shared purse. */
   bounty?: import('./types').FloorBounty | null;
+  /** Shared Endless Abyssal Contract active past Depth 25. */
+  abyssalContract?: import('./types').AbyssalContract;
+  /** Kills by the room and kills in the dark, for the contracts that ask for them. */
+  envKills?: number;
+  darkKills?: number;
+  /** Temporary Spirit Spark reveals cast by downed allies. */
+  spiritSparks?: { x: number; y: number; untilTurn: number }[];
   bountiesDone?: number;
   /** Pity timer: new floors since the last notable find was hidden. */
   pityDry?: number;

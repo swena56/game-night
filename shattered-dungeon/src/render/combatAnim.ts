@@ -411,6 +411,13 @@ export const LOCO = { cruise: 10, accel: 62, brake: 78, snapDist: 4.2 };
 /** The controlled hero should reach the next tile within the cadence of a held movement key. */
 export const HERO_WALK_SPEED_MULTIPLIER = 1.5;
 
+/** Solo paths advance every 95 ms at Normal speed. Leave room to carry velocity into the next tile. */
+export function heroWalkSpeed(animSpeed: number, heldArrow: boolean, autoWalking: boolean): number {
+  if (heldArrow) return animSpeed;
+  if (autoWalking && animSpeed === 1) return 1.2;
+  return animSpeed * HERO_WALK_SPEED_MULTIPLIER;
+}
+
 /**
  * Move toward the authoritative tile with acceleration and braking. Chained steps (auto-walk, a bot's path) flow
  * through each tile at speed instead of stopping on each; a backlog speeds up so the model never lags far behind the

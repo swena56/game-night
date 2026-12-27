@@ -1,12 +1,12 @@
 import { LOUDNESS, makeNoise } from '../noise';
-import { chebyshev, getTile, isPassable } from '../fov';
+import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../fov';
 import { igniteArea } from '../environment';
 import { smashCoversAround } from '../cover';
 import { breachWeakWall } from '../section4Features';
 import { igniteOil, OIL_TURNS, spawnOilSlick } from '../elements';
 import type { EventBus } from '../events';
 import { applyStatus } from '../status';
-import { TileType, type BarrelData, type DungeonFloor, type Enemy } from '../types';
+import { TileType, type BarrelData, type DungeonFloor, type Enemy, type Hero, type Item } from '../types';
 
 /** Powder kegs and oil barrels (#2563), shared by solo and co-op (polish plan phase 5). */
 export interface BarrelCtx {
@@ -31,7 +31,7 @@ export function detonateBarrel(ctx: BarrelCtx, barrel: BarrelData): void {
     // TODO #4: the blast also breaks cover around it
     for (const line of smashCoversAround(floor, barrel.x, barrel.y, 1)) ctx.log(line, 'combat');
     for (const w of floor.weakWalls ?? []) if (chebyshev(w.x, w.y, barrel.x, barrel.y) <= 1) breachWeakWall(floor, w.x, w.y, ctx.events, ctx.log);
-    const dmg = 12 + floor.depth * 3;
+    const dmg = kegDamage(floor.depth);
     for (const e of [...floor.enemies]) {
       if (e.hp > 0 && chebyshev(e.x, e.y, barrel.x, barrel.y) <= 1) {
         ctx.damageEnemy(e, dmg, 'Powder Keg explosion');
@@ -109,6 +109,35 @@ export function kickBarrel(ctx: BarrelCtx, barrel: BarrelData, dx: number, dy: n
     ctx.log(`The ${name} rolls across the floor.`, 'info');
   }
   return hitTarget;
+}
+
+/** What a powder keg does to a foe beside it. */
+export const kegDamage = (depth: number): number => 12 + depth * 3;
+
+/** Something plain to throw at a keg, the cheapest first. */
+const MISSILES = ['throwing_stone', 'throwing_knife', 'fishing_spear', 'throwing_hatchet'];
+export function missileFor(hero: Pick<Hero, 'inventory'>): Item | undefined {
+  for (const id of MISSILES) {
+    const it = hero.inventory.find((i) => i.templateId === id);
+    if (it) return it;
+  }
+  return undefined;
+}
+
+/** The keg most worth hitting from where the hero stands: in sight and reach, foes beside it, the hero and friends clear of it. */
+export function kegShot(floor: DungeonFloor, hero: { x: number; y: number }, range = 7): { x: number; y: number; foes: number; harm: number } | null {
+  let best: { x: number; y: number; foes: number; harm: number } | null = null;
+  const blow = kegDamage(floor.depth);
+  for (const b of floor.barrels ?? []) {
+    if (!b.intact || b.kind !== 'explosive' || !getTile(floor, b.x, b.y)?.visible) continue;
+    const d = chebyshev(b.x, b.y, hero.x, hero.y);
+    if (d < 3 || d > range || !hasLineOfSight(floor, hero.x, hero.y, b.x, b.y) || !shotReaches(floor, hero.x, hero.y, b.x, b.y)) continue;
+    const by = floor.enemies.filter((e) => e.hp > 0 && chebyshev(e.x, e.y, b.x, b.y) <= 1);
+    if (!by.length || by.some((e) => e.isAlly)) continue;
+    const harm = by.reduce((n, e) => n + Math.min(e.hp, blow), 0);
+    if (!best || harm > best.harm) best = { x: b.x, y: b.y, foes: by.length, harm };
+  }
+  return best;
 }
 
 /** A shot, a bolt or a throw aimed at a barrel and reaching it sets it off, from as far away as the hero can hit. */

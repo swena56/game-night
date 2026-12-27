@@ -21,6 +21,8 @@ import type {
 } from './coopTypes';
 import { bresenhamLine, chebyshev, getTile, inBounds, isPassable, isSolid } from './fov';
 import { diagonalBlocked, findPath } from './pathfinding';
+import { stepRoundShield } from './ai';
+import { WIND_REGIONS } from './wind';
 import { weaponArtBlock } from './actions/heroActions';
 import { getWeaponFamilyArt } from './content';
 
@@ -497,7 +499,10 @@ function findDelveInteraction(
 ): { x: number; y: number; standX: number; standY: number; key: string; label: string } | null {
   const reach = (x: number, y: number) => (current && current.x === x && current.y === y ? maxDist + 14 : maxDist);
   let best: { x: number; y: number; standX: number; standY: number; key: string; label: string; d: number } | null = null;
+  // wind and blackouts put lamps out again and again: there they are worth the walk only for the oil (bots relit them for ever)
+  const lampsLast = !WIND_REGIONS.has(floor.region) && floor.modifier !== 'blackout';
   for (const s of floor.sconces ?? []) {
+    if (!lampsLast && torchFuel(hero) > TORCH_DIM) continue;
     if (s.lit) continue;
     const key = `sconce:${s.x},${s.y}`;
     if (blacklist.has(key) || claimed.has(key)) continue;
@@ -1813,6 +1818,20 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
           });
         }
       }
+      // a raised tower shield stops most of a blow from the front: go round it
+      const round = holding ? null : stepRoundShield(floor, hero.x, hero.y, target, (x, y) => hardOccupied.has(y * floor.width + x) || isTileHazard(floor, x, y, false) > 0);
+      if (round) {
+        return finalize(bs, {
+          command: { type: 'move', dx: round.x - hero.x, dy: round.y - hero.y },
+          label: 'Bot: Step Round Shield',
+          mode: 'combat',
+          objective: { kind: 'enemy', targetId: target.id, x: target.x, y: target.y, label: `Flanking ${target.name}` },
+          destination: round,
+          targetX: round.x,
+          targetY: round.y,
+          reason: `${target.name}'s shield faces me; stepping round it`,
+        });
+      }
       return finalize(bs, {
         command: { type: 'move', dx: Math.sign(target.x - hero.x), dy: Math.sign(target.y - hero.y) },
         label: `Bot: Attack ${target.name}`,
@@ -2775,8 +2794,14 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
     if (parkYield) return finalize(bs, parkYield);
   }
 
-  // 10j2. Nor on the short way down: whoever stands on stairs is taken to be waiting there, and the leader would wait too
-  if (state.turnMode === 'exploration' && getTile(floor, hero.x, hero.y)?.type === TileType.StairsDown && !(hero.x === floor.exit.x && hero.y === floor.exit.y)) {
+  // 10j2. Nor on the short way down (or the exit stairs while waiting for a human teammate): step onto a free neighbour
+  const botBlockingExit =
+    hero.isBot &&
+    hero.x === floor.exit.x &&
+    hero.y === floor.exit.y &&
+    connectedLivingHumans.length > 0 &&
+    !humanWaitingAtStairs;
+  if (state.turnMode === 'exploration' && getTile(floor, hero.x, hero.y)?.type === TileType.StairsDown && (hero.x !== floor.exit.x || hero.y !== floor.exit.y || botBlockingExit)) {
     const off = DIRS_8.find((d) => {
       const x = hero.x + d.dx, y = hero.y + d.dy, t = getTile(floor, x, y)?.type;
       return t !== undefined && t !== TileType.StairsDown && isPassable(t, false) && !isTileHazard(floor, x, y, false) && !hardOccupied.has(y * floor.width + x) && !diagonalBlocked(floor, hero.x, hero.y, d.dx, d.dy);
@@ -2784,7 +2809,8 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
     if (off) {
       return finalize(bs, {
         command: { type: 'move', dx: off.dx, dy: off.dy }, label: 'Bot: Step off the stairs', mode: 'wait',
-        objective: { kind: 'wait', label: 'Stepping off the stairs' }, destination: null, reason: 'Not going down here: standing on stairs reads as waiting to',
+        objective: { kind: 'wait', label: 'Stepping off the stairs' }, destination: null,
+        reason: botBlockingExit ? 'Clearing exit stairs so teammates can step down' : 'Not going down here: standing on stairs reads as waiting to',
       });
     }
   }

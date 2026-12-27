@@ -6,6 +6,7 @@
  *  - One Ember Left: a scenario about a single torch that can't be refilled (#2638)
  *  - the per-floor route shown on a finished run (#2639)
  */
+import { type CoopGameState } from './coopTypes';
 import { ENEMY_TEMPLATES, getRegionForDepth, REGION_META } from './content';
 import { floorTimeline } from './runStats';
 import type { GameConfig, GameState } from './types';
@@ -103,4 +104,10 @@ export function floorRoutes(state: GameState): FloorRoute[] {
     out.set(row.depth, { depth: row.depth, turns: row.turns, seen, rooms: rooms.length, returns: 0, finds: (state.floorFinds?.[row.depth]?.notable ?? []).slice(0, 4) });
   }
   return [...out.values()];
+}
+
+/** A party that has won may go on below floor 25, or past the last guardian of a rush. The engine and the button ask the same thing. */
+export function canPartyGoOn(s: Pick<CoopGameState, 'match' | 'status' | 'ascending' | 'settings' | 'rush'>): boolean {
+  if (s.match || s.status !== 'victory' || s.ascending) return false;
+  return s.settings.bossRush ? !s.settings.endlessRush && (s.rush?.stage ?? 0) >= 4 : s.settings.maxDepth === 25 && !s.settings.endless;
 }

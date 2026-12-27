@@ -8,6 +8,7 @@ import type {
 } from '../core/types';
 import type { CoopGameState, LobbyState, PlayerCommand } from '../core/coopTypes';
 import type { CoopClient } from '../net/coopClient';
+import { ABYSSAL_CACHE_DEFS } from '../core/bounty';
 import { ITEM_TEMPLATES } from '../core/content';
 import { EDGE_BY_ID } from '../core/loot';
 import { relicSlots } from '../core/relics';
@@ -171,6 +172,8 @@ export interface PromptHostProps {
   settlement: Settlement | null;
   bestItem: Item | null;
   onEndless: () => void;
+  onEndlessRush?: () => void;
+  onCoopEndless?: () => void;
   onOpenRoomResults?: () => void;
   onToast: React.Dispatch<React.SetStateAction<{ text: string; tone: 'warn' | 'danger'; kind?: 'torch' } | null>>;
   onConnectCoop: () => void;
@@ -271,6 +274,8 @@ export const PromptHost: React.FC<PromptHostProps> = ({
   settlement,
   bestItem,
   onEndless,
+  onEndlessRush,
+  onCoopEndless,
   onOpenRoomResults,
   onToast,
   onConnectCoop,
@@ -559,13 +564,42 @@ export const PromptHost: React.FC<PromptHostProps> = ({
             />
           );
         })()}
+      {/* Abyssal Cache: 3-choice reward on completing a live Endless Floor Contract */}
+      {eng && state?.status === 'playing' && modal === 'none' && (state.hero.abyssalCacheOffer?.length ?? 0) > 0 && (
+        <div className="spd-modal-backdrop">
+          <div className="spd-modal spd-rush-draft" role="dialog" aria-label="Abyssal Cache" data-testid="abyssal-cache-modal">
+            <div className="spd-modal-head">
+              <h3>🌀 Abyssal Cache — Contract Fulfilled</h3>
+            </div>
+            <p className="spd-hint-line">Choose one Abyssal reward from the Vault below:</p>
+            <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))' }}>
+              {state.hero.abyssalCacheOffer!.map((optId) => {
+                const opt = ABYSSAL_CACHE_DEFS[optId];
+                return (
+                  <button
+                    key={opt.id}
+                    className="spd-item-tile"
+                    data-cache-id={opt.id}
+                    onClick={() => {
+                      void onDispatchCoopOrLocal({ type: 'choose_cache', cacheId: opt.id }, () => eng.chooseAbyssalCache(opt.id));
+                    }}
+                  >
+                    <strong>{opt.icon} {opt.name}</strong>
+                    <span className="spd-hint-line">{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Boss Rush draft (#2585 item 8): pick 1 of 3 before each boss */}
       {eng && !coopState && state?.status === 'playing' && (state.rush?.draft.length ?? 0) > 0 && (
         <div className="spd-modal-backdrop">
           <div className="spd-modal spd-rush-draft">
             <div className="spd-modal-head">
               <h3>
-                <UiIcon name="sword" size={20} /> Boss Rush: pick your reward ({(state.rush?.stage ?? 0) + 1} of 5)
+                <UiIcon name="sword" size={20} /> Boss Rush: pick your reward ({(state.rush?.stage ?? 0) + 1}{state.config.endlessRush ? '' : ' of 5'})
               </h3>
             </div>
             <div className="spd-inv-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
@@ -1100,6 +1134,8 @@ export const PromptHost: React.FC<PromptHostProps> = ({
           coopServerUrl={coopServerUrl}
           aside={asideMark ? { what: markText(asideMark), onBack: () => void onBackToAside() } : undefined}
           onEndless={onEndless}
+          onEndlessRush={onEndlessRush}
+          onCoopEndless={onCoopEndless}
           onAgain={() => onRestart(state.hero.heroClass)}
           onReplay={() =>
             canShare(state.config)

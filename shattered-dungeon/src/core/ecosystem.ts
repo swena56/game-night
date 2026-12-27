@@ -152,7 +152,7 @@ export const SCENT_LENGTH = 30;
 export function layScent(floor: DungeonFloor, hero: Hero): void {
   if (floor.plainSenses) return;
   if (getTile(floor, hero.x, hero.y)?.type === TileType.Water) {
-    floor.scent = undefined;
+    delete floor.scent;
     return;
   }
   const i = hero.y * floor.width + hero.x;
@@ -208,8 +208,8 @@ export function settleFloor(floor: DungeonFloor, away: number, heroes: readonly 
   if (floor.flares) floor.flares = floor.flares.filter((f) => f.turns > 0);
   if (floor.carrion) floor.carrion = floor.carrion.map((c) => ({ ...c, turns: c.turns - away })).filter((c) => c.turns > 0);
   settleWorks(floor, away);
-  floor.scent = undefined;
-  floor.stir = undefined;
+  delete floor.scent;
+  delete floor.stir;
   if (away < SETTLE_AFTER) return;
   const taken = new Set(heroes.map((h) => h.y * floor.width + h.x));
   for (const e of floor.enemies) if (e.hp > 0) taken.add(e.y * floor.width + e.x);
@@ -219,11 +219,11 @@ export function settleFloor(floor: DungeonFloor, away: number, heroes: readonly 
     e.aiState = e.homeRest && away >= SETTLE_AFTER * 2 ? 'sleeping' : 'wandering';
     e.targetX = null;
     e.targetY = null;
-    e.search = undefined;
-    e.awareness = undefined;
-    e.lostFor = undefined;
-    e.windup = undefined;
-    e.goingHome = undefined;
+    delete e.search;
+    delete e.awareness;
+    delete e.lostFor;
+    delete e.windup;
+    delete e.goingHome;
     e.alerted = false;
     e.fleeTurns = 0;
     if (e.homeX === undefined || e.homeY === undefined) continue;

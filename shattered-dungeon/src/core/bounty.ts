@@ -4,7 +4,9 @@
  * floor always offers the same bounty and the daily run stays fair.
  */
 import { hashSeed, SeededRNG } from './rng';
-import { TileType, type AbyssalContract, type DungeonFloor, type FloorBounty, type Hero } from './types';
+import { TileType, type AbyssalCacheOptionId, type AbyssalContract, type DungeonFloor, type FloorBounty, type Hero } from './types';
+import { addFuel, torchFuel } from './light';
+import { restoreSanity, sanityOf } from './sanity';
 
 export const BOUNTY_META: Record<FloorBounty['kind'], { icon: string; name: string }> = {
   untouched: { icon: '🛡️', name: 'Untouched' },
@@ -127,17 +129,85 @@ export function bountyLabel(b: FloorBounty, turn?: number): string {
 // #50: Endless "Abyssal Descent" scaling & escalating floor contracts (depth > 25)
 // ---------------------------------------------------------------------------------------------------------------
 
-export function abyssalScaling(depth: number): { hpMult: number; dmgMult: number; extraElites: number; scoreBonus: number } {
+export function abyssalScaling(depth: number): {
+  hpMult: number;
+  dmgMult: number;
+  accMult: number;
+  extraElites: number;
+  scoreBonus: number;
+} {
   const over = Math.max(0, depth - 25);
+  // quick at first, then slower: the abyss should kill by what it asks of you, not by walls of health
+  const near = Math.min(10, over);
+  const far = over - near;
+  // past floor 40 it bends upward: a hero gains a level a floor down here, and one that has solved the abyss must still fall one day
+  const deep = Math.max(0, over - 15);
   return {
-    hpMult: 1 + over * 0.12,
-    dmgMult: 1 + over * 0.08,
-    extraElites: Math.min(3, Math.floor(over / 3)),
-    scoreBonus: over * 150,
+    hpMult: Number((1 + near * 0.06 + far * 0.045 + deep * deep * 0.0015).toFixed(3)),
+    dmgMult: Number((1 + near * 0.045 + far * 0.035 + deep * deep * 0.0009).toFixed(3)),
+    // accuracy barely climbs, so dodge and stealth builds stay alive past floor 35; past 50 it follows the hero's levels
+    accMult: Number((1 + Math.min(0.25, over * 0.01) + Math.max(0, over - 25) * 0.015).toFixed(3)),
+    extraElites: over === 0 ? 0 : Math.min(4, 1 + Math.floor(over / 4)),
+    scoreBonus: over * 200,
   };
 }
 
-export function rollAbyssalContract(seed: string, depth: number, hero: Hero): AbyssalContract {
+export interface AbyssalCacheDef {
+  id: AbyssalCacheOptionId;
+  icon: string;
+  name: string;
+  desc: string;
+}
+
+export const ABYSSAL_CACHE_DEFS: Record<AbyssalCacheOptionId, AbyssalCacheDef> = {
+  cache_upgrade: {
+    id: 'cache_upgrade',
+    icon: '📜',
+    name: 'Forged Scrolls',
+    desc: 'Receive 2 Scrolls of Upgrade.',
+  },
+  cache_spark: {
+    id: 'cache_spark',
+    icon: '🔥',
+    name: 'Awakening Spark',
+    desc: 'Receive an Awakening Spark (+1 Awakening up to +5) and 100 gold.',
+  },
+  cache_restore: {
+    id: 'cache_restore',
+    icon: '🕯️',
+    name: 'Abyssal Respite',
+    desc: 'Restore 60% HP, 120 Torch Oil, and +30 Sanity.',
+  },
+};
+
+/** What a kept contract offers: all three, in an order of the seed's own. The third relic slot is the floor 30 echo's to give. */
+export function rollAbyssalCacheOffer(seed: string, depth: number): AbyssalCacheOptionId[] {
+  const rng = new SeededRNG((hashSeed(seed) ^ hashSeed(`abyssal-cache-${depth}`)) >>> 0);
+  return rng.shuffle<AbyssalCacheOptionId>(['cache_upgrade', 'cache_spark', 'cache_restore']);
+}
+
+/** Take one thing from the cache on offer. The same for both engines: each says how it hands over goods and gold. */
+export function claimAbyssalCache(hero: Hero, id: AbyssalCacheOptionId, give: (template: string, quantity: number) => void, gold: (n: number) => void): AbyssalCacheDef | null {
+  if (!hero.abyssalCacheOffer?.includes(id)) return null;
+  hero.abyssalCacheOffer = undefined;
+  if (id === 'cache_upgrade') give('scroll_upgrade', 2);
+  else if (id === 'cache_spark') {
+    give('awakening_spark', 1);
+    gold(100);
+  } else {
+    hero.hp = Math.min(hero.maxHp, hero.hp + Math.max(8, Math.round(hero.maxHp * 0.6)));
+    addFuel(hero, 120);
+    restoreSanity(hero, 30);
+  }
+  return ABYSSAL_CACHE_DEFS[id];
+}
+
+export function rollAbyssalContract(
+  seed: string,
+  depth: number,
+  hero: Hero,
+  counters: { envKills?: number; darkKills?: number } = {}
+): AbyssalContract {
   const over = Math.max(1, depth - 25);
   const rng = new SeededRNG((hashSeed(seed) ^ hashSeed(`abyssal-${depth}`)) >>> 0);
   if (depth % 5 === 0) {
@@ -145,15 +215,14 @@ export function rollAbyssalContract(seed: string, depth: number, hero: Hero): Ab
       depth,
       kind: 'boss_echo',
       name: `Abyssal Echo (Depth ${depth})`,
-      desc: `Slay 8 foes including the Abyssal Echo on Floor ${depth}.`,
+      desc: `Vanquish the Abyssal Guardian Echo on Floor ${depth}.`,
       status: 'active',
       startKills: hero.kills,
-      killTarget: 8,
-      rewardGold: 150 + over * 30,
-      rewardItem: 'scroll_upgrade',
+      rewardGold: 180 + over * 35,
+      rewardItem: 'awakening_spark',
     };
   }
-  const kind = rng.pick(['blood_tithe', 'dark_pact', 'iron_trial'] as const);
+  const kind = rng.pick(['blood_tithe', 'dark_pact', 'iron_trial', 'doused_delve', 'room_breaker', 'unbroken_flame'] as const);
   const rewardGold = 80 + over * 25;
   if (kind === 'blood_tithe') {
     const killTarget = Math.min(12, 5 + Math.floor(over / 2));
@@ -161,7 +230,7 @@ export function rollAbyssalContract(seed: string, depth: number, hero: Hero): Ab
       depth,
       kind,
       name: 'Contract: Blood Tithe',
-      desc: `Slay ${killTarget} foes on Floor ${depth} to claim the Abyssal cache.`,
+      desc: `Slay ${killTarget} foes on Floor ${depth} to claim an Abyssal Cache.`,
       status: 'active',
       startKills: hero.kills,
       killTarget,
@@ -169,12 +238,54 @@ export function rollAbyssalContract(seed: string, depth: number, hero: Hero): Ab
       rewardItem: 'scroll_upgrade',
     };
   }
+  if (kind === 'doused_delve') {
+    const killTarget = 4;
+    return {
+      depth,
+      kind,
+      name: 'Contract: Shadow Cleaver',
+      desc: `Slay ${killTarget} foes while Low/Doused or unseen on Floor ${depth}.`,
+      status: 'active',
+      startKills: hero.kills,
+      startDarkKills: counters.darkKills ?? 0,
+      killTarget,
+      rewardGold: rewardGold + 40,
+      rewardItem: 'oil_lumen',
+    };
+  }
+  if (kind === 'room_breaker') {
+    const killTarget = 2;
+    return {
+      depth,
+      kind,
+      name: 'Contract: Room Breaker',
+      desc: `Finish ${killTarget} foes using terrain, kicks, barrels, or elements on Floor ${depth}.`,
+      status: 'active',
+      startKills: hero.kills,
+      startEnvKills: counters.envKills ?? 0,
+      killTarget,
+      rewardGold: rewardGold + 50,
+      rewardItem: 'stone_blast',
+    };
+  }
+  if (kind === 'unbroken_flame') {
+    return {
+      depth,
+      kind,
+      name: 'Contract: Unbroken Mind',
+      desc: `Reach the stairs down on Floor ${depth} without dropping below 40 Sanity.`,
+      status: 'active',
+      startKills: hero.kills,
+      rewardGold: rewardGold + 55,
+      rewardItem: 'wick_cordial',
+    };
+  }
   if (kind === 'dark_pact') {
     return {
       depth,
       kind,
       name: 'Contract: Pale Dark',
-      desc: `Descend from Floor ${depth} with your torch intact for bonus oil and gold.`,
+      desc: `Descend from Floor ${depth} with your torch intact for an Abyssal Cache.`,
       status: 'active',
       startKills: hero.kills,
       rewardGold: rewardGold + 60,
@@ -185,7 +296,7 @@ export function rollAbyssalContract(seed: string, depth: number, hero: Hero): Ab
     depth,
     kind: 'iron_trial',
     name: 'Contract: Iron Trial',
-    desc: `Slay ${Math.min(10, 4 + Math.floor(over / 2))} foes on Floor ${depth} without fleeing.`,
+    desc: `Slay ${Math.min(10, 4 + Math.floor(over / 2))} foes on Floor ${depth} to claim an Abyssal Cache.`,
     status: 'active',
     startKills: hero.kills,
     killTarget: Math.min(10, 4 + Math.floor(over / 2)),
@@ -194,8 +305,36 @@ export function rollAbyssalContract(seed: string, depth: number, hero: Hero): Ab
   };
 }
 
-export function evaluateAbyssalContract(c: AbyssalContract, hero: Hero, leaving = false): AbyssalContract['status'] {
+/** How far along a counted contract is, for the HUD; null when it isn't a matter of counting. */
+export function contractProgress(c: AbyssalContract, hero: Pick<Hero, 'kills'>, counters: { envKills?: number; darkKills?: number } = {}): { done: number; of: number } | null {
+  if (!c.killTarget) return null;
+  const now = c.kind === 'doused_delve' ? (counters.darkKills ?? 0) - (c.startDarkKills ?? 0)
+    : c.kind === 'room_breaker' ? (counters.envKills ?? 0) - (c.startEnvKills ?? 0)
+      : hero.kills - c.startKills;
+  return { done: Math.min(c.killTarget, Math.max(0, now)), of: c.killTarget };
+}
+
+export function evaluateAbyssalContract(
+  c: AbyssalContract,
+  hero: Hero,
+  leaving = false,
+  floor?: Pick<DungeonFloor, 'bossDefeated'>,
+  counters: { envKills?: number; darkKills?: number } = {}
+): AbyssalContract['status'] {
   if (c.status !== 'active') return c.status;
-  if (c.kind === 'dark_pact') return leaving && (hero.torchFuel ?? 0) > 0 ? 'done' : 'active';
+  if (c.kind === 'boss_echo') return floor?.bossDefeated ? 'done' : 'active';
+  if (c.kind === 'dark_pact') return leaving && torchFuel(hero) > 0 ? 'done' : 'active';
+  if (c.kind === 'unbroken_flame') {
+    if (sanityOf(hero) < 40) return 'failed';
+    return leaving ? 'done' : 'active';
+  }
+  if (c.kind === 'doused_delve') {
+    const gained = (counters.darkKills ?? 0) - (c.startDarkKills ?? 0);
+    return gained >= (c.killTarget ?? 4) ? 'done' : 'active';
+  }
+  if (c.kind === 'room_breaker') {
+    const gained = (counters.envKills ?? 0) - (c.startEnvKills ?? 0);
+    return gained >= (c.killTarget ?? 2) ? 'done' : 'active';
+  }
   return hero.kills - c.startKills >= (c.killTarget ?? 1) ? 'done' : 'active';
 }

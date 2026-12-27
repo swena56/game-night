@@ -67,4 +67,22 @@ describe('asynchronous GPU timer', () => {
     timer.dispose();
     expect(f.deleted).toEqual([0, 1, 2, 3, 4]);
   });
+
+  it('skips extension acquisition when disabled and skips GL calls when context is lost', () => {
+    const f = fakeGl(true);
+    const disabled = new GpuTimer(f.gl, false);
+    expect(disabled.supported).toBe(false);
+    disabled.begin(0);
+    disabled.end();
+    expect(f.active).toBe(-1);
+
+    let lost = false;
+    const glWithLoss = Object.assign({}, f.gl, { isContextLost: () => lost }) as unknown as WebGL2RenderingContext;
+    const active = new GpuTimer(glWithLoss, true);
+    active.begin(0);
+    expect(f.active).toBeGreaterThanOrEqual(0);
+    lost = true;
+    expect(() => active.reset()).not.toThrow();
+    expect(active.averageMs).toBeNull();
+  });
 });

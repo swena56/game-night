@@ -2,6 +2,57 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased: fights that ask something
+
+Fights were too often against one foe, from a distance, with an answer that never changed. This round adds no foes and no regions to
+the main descent. It changes who stands where, and gives reasons to come close.
+
+### Foes in company
+- Most foes belong to a group of two to four that sleeps, walks and wakes together: a guard before a caster, a pack, a brute and its
+  mender. A group on the move has a leader and waits for its stragglers.
+- They gather near something that can be turned on them: a keg, oil, water, a drop, a door. **A button hits the keg** when foes stand by it
+  and you don't.
+- Burning gas and oil now take about half an ordinary foe's health at any depth. They are no worse for you than before.
+
+### Up close
+- **A weapon art has its Moment.** It does 115% at any time and 180% in the right one, and the button says when that is: a sword with two foes in
+  the sweep, a spear on something coming or winding up, an axe on a shell, a shield or a guard at its post, a dagger on the unaware or
+  flanked, a mace on the staggered or cornered.
+- A blow on an opening gives back half an art.
+- Anyone can **brace** against a marked blow, and the button says what it saves.
+
+### Guardians
+- From the second stage, or the third for the last two, a guardian lands two of its attacks together and still fights on the turn it
+  marks them. There is always a tile clear of both, and nobody is struck twice.
+
+### Floors
+- Floors 1 to 3 each teach one thing. **Settings, Gameplay, "I know the genre"** leaves the lessons out.
+- Nearly every floor without a guardian has one thing at its heart, and you hear of it near the stairs.
+
+### Level 18
+- A third keystone, a choice of two made for your hero.
+
+### The Endless Depths
+- Any win of a full descent can go on below floor 25, whatever the ending. After the first one, a new run can start on floor 26.
+- The five regions come round again with a guardian's echo every fifth floor, contracts to take on and caches of three to choose from.
+- Foes grow slowly and evenly there, and the leg below pays its own embers.
+- Parties can go on too.
+- Climbing back up with the Crown, you are hunted. A pursuer beaten or a flame relit buys some quiet.
+
+## 1.4.1 (unreleased): the same dungeon for a party
+
+### Fixed in co-op
+- Thrown knives, spears, stones and the rest lie where they land and can be picked up again. They were gone after one throw.
+- Oil flasks, the Stones of Blink, Blast and Aggression and the Potion of Purification do what they say when thrown. They were
+  used up for nothing.
+- A bola holds, caltrops cut and cripple, and a heavy stone or fishing spear knocks its target back.
+- Wind, blackout floors, puff-shrooms, glowing plants and crystals, mirrors that turn a beam, lamps lit by a passing fire bolt,
+  embers behind a bright torch, and the panic when a pack loses its leader: a party now meets them all.
+
+In arena matches a throw stays spent, as before. Races are played by the co-op rules, so they get all of this.
+Companions leave a lamp dark where the wind would only put it out again, unless they need its oil.
+Companions step round a Gaol Bulwark's tower shield instead of standing in front of it and striking the shield.
+
 ## 1.4.0 (unreleased): one dungeon
 
 Seven rounds of work that had only ever been played apart, brought together, and one idea put back in the middle of it: the light.

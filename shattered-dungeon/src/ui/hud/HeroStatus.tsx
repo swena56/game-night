@@ -5,7 +5,7 @@
  */
 import React, { useState } from 'react';
 import type { GameEngine } from '../../core/engine';
-import { BOUNTY_META } from '../../core/bounty';
+import { BOUNTY_META, contractProgress } from '../../core/bounty';
 import { HERO_CLASS_DEFS } from '../../core/content';
 import { HUNGER_LABEL, type hungerStage } from '../../core/hunger';
 import { STANCE_LABEL, TORCH_DYING, TORCH_LOW, TORCH_MAX, torchTurnsLeft, type TorchStance } from '../../core/light';
@@ -58,6 +58,7 @@ const COMBO_TEXT = (n: number) => `Combo ${n}: melee blows deal up to ${Math.min
 
 export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchTactics, seen, mind, mindText, belly, lowHp, restTo, statusColor, onSheet, onTorch, onUse, hungers, onExplain }) => {
   const [bountyOpen, setBountyOpen] = useState(false);
+  const [contractOpen, setContractOpen] = useState(false);
   const def = HERO_CLASS_DEFS[hero.heroClass];
   const subReady = hero.level >= 3 && hero.subclass === 'none';
   const name = def.subclasses.find((s) => s.id === hero.subclass)?.name ?? def.name;
@@ -228,6 +229,22 @@ export const HeroStatus: React.FC<Props> = ({ engine, hero, stance, fuel, torchT
             {bountyOpen ? <span>{bounty.goal} Reward: {bounty.rewardGold} gold and an item.</span> : bountyShort}
           </button>
         )}
+        {engine.state.abyssalContract && (() => {
+          const c = engine.state.abyssalContract!;
+          const p = contractProgress(c, hero, engine.state);
+          return (
+            <button
+              type="button"
+              className={`tw-tag tw-bounty is-${c.status}`}
+              aria-expanded={contractOpen}
+              data-testid="abyssal-contract-chip"
+              title={c.desc}
+              onClick={() => setContractOpen((v) => !v)}
+            >
+              🌀 {contractOpen ? `${c.name}: ${c.desc}` : `${c.name}${c.status === 'done' ? ' ✓' : c.status === 'failed' ? ' ✗' : p ? ` (${p.done}/${p.of})` : ''}`}
+            </button>
+          );
+        })()}
       </div>
     </div>
   );

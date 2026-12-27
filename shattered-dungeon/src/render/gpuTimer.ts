@@ -9,8 +9,12 @@ export class GpuTimer {
   private lastStart = -Infinity;
   private lastPoll = -Infinity;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {
-    this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null;
+  constructor(private readonly gl: WebGL2RenderingContext, enabled = true) {
+    this.ext = enabled ? (gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null) : null;
+  }
+
+  private lost(): boolean {
+    return Boolean((this.gl as { isContextLost?: () => boolean }).isContextLost?.());
   }
 
   get supported(): boolean { return this.ext !== null; }
@@ -20,7 +24,7 @@ export class GpuTimer {
 
   /** Poll without waiting for the GPU, and start at most four bounded queries per second. */
   begin(now: number): void {
-    if (!this.ext) return;
+    if (!this.ext || this.lost()) return;
     if (now - this.lastPoll >= 250) {
       this.poll();
       this.lastPoll = now;
@@ -35,13 +39,13 @@ export class GpuTimer {
 
   end(): void {
     if (!this.ext || !this.active) return;
-    this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+    if (!this.lost()) this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
     this.pending.push(this.active);
     this.active = null;
   }
 
   private poll(): void {
-    if (!this.ext) return;
+    if (!this.ext || this.lost()) return;
     if (this.gl.getParameter(this.ext.GPU_DISJOINT_EXT)) {
       for (const query of this.pending) this.gl.deleteQuery(query);
       this.pending = [];
@@ -64,12 +68,17 @@ export class GpuTimer {
 
   /** Discard old samples when the workload changes or a context is lost. */
   reset(): void {
+    const contextLost = this.lost();
     if (this.active && this.ext) {
-      this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
-      this.gl.deleteQuery(this.active);
+      if (!contextLost) {
+        this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+        this.gl.deleteQuery(this.active);
+      }
       this.active = null;
     }
-    for (const query of this.pending) this.gl.deleteQuery(query);
+    if (!contextLost) {
+      for (const query of this.pending) this.gl.deleteQuery(query);
+    }
     this.pending = [];
     this.values = [];
     this.lastStart = this.lastPoll = -Infinity;
