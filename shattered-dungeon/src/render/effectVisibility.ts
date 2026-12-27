@@ -27,7 +27,7 @@ export function visibleEffectPath(floor: VisibleFloor, fromX: number, fromY: num
 /** Non-positional events still reach the renderer; paths are omitted if any traversed tile is hidden. */
 export function visibleEffectEvent(floor: VisibleFloor, ev: SimEvent): boolean {
   switch (ev.type) {
-    case 'projectile': case 'zap_fx':
+    case 'projectile': case 'zap_fx': case 'barrel_rolled':
       return visibleEffectPath(floor, ev.fromX, ev.fromY, ev.toX, ev.toY);
     case 'lightning_arc':
       return ev.points.every((p, i) => visibleEffectTile(floor, p.x, p.y) && (i === 0 || visibleEffectPath(floor, ev.points[i - 1].x, ev.points[i - 1].y, p.x, p.y)));

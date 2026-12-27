@@ -99,6 +99,7 @@ export function kegRest(
 /** Kick a barrel 1–3 tiles along (dx, dy); it smashes on whatever stops it. Returns true when it smashed. */
 export function kickBarrel(ctx: BarrelCtx, barrel: BarrelData, dx: number, dy: number): boolean {
   const { x: bx, y: by, smashed: hitTarget } = kegRest(ctx.floor, barrel, dx, dy, ctx.enemyAt, ctx.heroAt);
+  if (bx !== barrel.x || by !== barrel.y) ctx.events.emit({ type: 'barrel_rolled', kind: barrel.kind, fromX: barrel.x, fromY: barrel.y, toX: bx, toY: by, smashed: hitTarget });
   barrel.x = bx;
   barrel.y = by;
   const name = barrel.kind === 'explosive' ? 'Powder Keg' : 'Oil Barrel';

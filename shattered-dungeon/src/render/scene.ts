@@ -5,6 +5,7 @@ import { bowDraw, poseBowString } from './bowString';
 import { AttackSequence } from './attackSequence';
 import { computeHitStopSec, planAttackPresentation, projectilePresentationDuration } from './combatPresentation';
 import { animateProjectile, createFlightRibbonMesh, decorateProjectile, enchantTrailColor, positionProjectile, PROJECTILE_DURATION, projectileDurationForDistance, ProjectileMeshPool, TemporaryLightPool, trailRecipe, type ProjectileStyle } from './projectileFx';
+import { createRollingKeg, poseKegRoll, startKegRoll, type KegRoll } from './kegRoll';
 import { VisualImpactQueue } from './visualImpactQueue';
 import { swayGrass } from './grassSway';
 import { createGrassTuft, grassCovers, partGrass, swayInstancedGrass } from './grassTuft';
@@ -20,7 +21,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { bresenhamLine, isOpaque, isPassable, shadowcastTiles, stopsProjectile } from '../core/fov';
+import { chebyshev, bresenhamLine, isOpaque, isPassable, shadowcastTiles, stopsProjectile } from '../core/fov';
 import { TORCH_BAKE_RADIUS, TORCH_POOL_INTENSITY, bakeVisibleTorches, releaseHiddenTorchLights, standingFires, torchHeat, torchLightKey } from './torchLighting';
 import { TileType, type DungeonFloor, type Item, type RegionId, type SimEvent, type StatusEffect } from '../core/types';
 import type { ActionIntent, CoopHero, MapPing } from '../core/coopTypes';
@@ -339,6 +340,8 @@ export class DungeonRenderer {
   private composerTarget: THREE.WebGLRenderTarget;
   private bloomPass: UnrealBloomPass;
   private outputPass!: OutputPass;
+  /** Kicked kegs under way. The keg itself already stands where it will stop, out of sight until the roll gets there. */
+  private kegRolls: (KegRoll & { mesh: THREE.Group; key: string })[] = [];
   private doorSwingAnims = new Map<string, { age: number; duration: number; opening: boolean }>();
   /** Chest lids swinging open, by tile "x,y"; the glints spill out once the lid has cracked (glinted). */
   private chestOpenAnims = new Map<string, { age: number; speed: number; glinted: boolean }>();
@@ -2346,9 +2349,12 @@ export class DungeonRenderer {
   private applySimEvent(ev: SimEvent): void {
     // Event streams may contain actions outside the local player's field of view.
     if (!visibleEffectEvent(this.engine.getFloor(), ev)) return;
+    const wait = this.blastWait(ev);
+    if (wait > 0) { this.queueImpact(wait + 0.01, undefined, () => this.applySimEvent(ev)); return; }
     switch (ev.type) {
       case 'floor_changed':
         // Old-floor callbacks cannot safely be replayed against a new visibility map.
+        this.clearKegRolls();
         this.pendingImpacts.clear();
         this.staggerQueue.length = 0;
         this.clearGroup(this.fxGroup);
@@ -2756,6 +2762,14 @@ export class DungeonRenderer {
         this.spawnBurst(ev.x, 0.45, ev.y, new THREE.Color(ev.color).getHex(), 18);
         this.triggerImpact(0.7, 0.07);
         break;
+      case 'barrel_rolled': {
+        if (this.reduceMotion) break;
+        const mesh = createRollingKeg(ev.kind);
+        this.fxGroup.add(mesh);
+        this.kegRolls.push({ ...startKegRoll(ev, this.animSpeed), mesh, key: `barrel:${ev.toX},${ev.toY}` });
+        poseKegRoll(mesh, this.kegRolls[this.kegRolls.length - 1]);
+        break;
+      }
       case 'level_up': {
         this.addFloater(`Level ${ev.level}`, '#facc15', ev.x, 1.35, ev.y, 1.25, 'level');
         if (ev.statsText) {
@@ -2938,6 +2952,36 @@ export class DungeonRenderer {
   private pendingImpacts = new VisualImpactQueue();
   /** Teammates' weapons (from the co-op overlay), so their swings match their gear like yours do. */
   private allyWeapons = new Map<string, Item | null>();
+
+  /** Seconds this event must wait for the rolling keg that causes it: the bang, and what it does to whoever stands there. */
+  public blastWait(ev: SimEvent): number {
+    if (ev.type !== 'explosion' && ev.type !== 'damage' && ev.type !== 'death' && ev.type !== 'status_applied') return 0;
+    let wait = 0;
+    for (const k of this.kegRolls) {
+      if (!k.blasts.some((b) => chebyshev(b.x, b.y, ev.x, ev.y) <= 1)) continue;
+      wait = Math.max(wait, k.duration - k.age);
+      if (ev.type === 'explosion') k.blasts.push({ x: ev.x, y: ev.y }); // the next keg along catches too
+    }
+    return wait;
+  }
+
+  private tickKegRolls(dt: number): void {
+    if (!this.kegRolls.length) return;
+    this.shadowDirty = true;
+    this.kegRolls = this.kegRolls.filter((k) => {
+      k.age += dt;
+      const standing = this.propMap.get(k.key)?.obj;
+      const done = k.age >= k.duration;
+      if (standing) standing.visible = done;
+      if (done) { this.fxGroup.remove(k.mesh); disposeObject(k.mesh); return false; }
+      poseKegRoll(k.mesh, k);
+      return true;
+    });
+  }
+
+  private clearKegRolls(): void {
+    this.tickKegRolls(Infinity);
+  }
 
   private queueImpact(delaySec: number, actorId: string | undefined, fn: () => void): void {
     this.pendingImpacts.enqueue(delaySec, actorId, fn);
@@ -4607,6 +4651,7 @@ export class DungeonRenderer {
       this.staggerQueue.length = 0;
       this.pendingDrips.length = 0;
       this.terrainMemory.clear();
+      this.clearKegRolls();
       this.doorSwingAnims.clear();
       this.chestOpenAnims.clear();
       this.resetProps();
@@ -7315,7 +7360,7 @@ export class DungeonRenderer {
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
     if (this.fireTransitions > 0) return true;
     if (this.composeNow.distanceToSquared(this.composeGoal) > 1e-5) return true;
-    if (this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
+    if (this.kegRolls.length || this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
     const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
     if (this.pacer.checkCameraSignature(camSig, now)) return true;
     return false;
@@ -7437,6 +7482,7 @@ export class DungeonRenderer {
       this.hitStopTime = Math.max(0, this.hitStopTime - rawDt);
       dt = rawDt * 0.08;
     }
+    this.tickKegRolls(dt); // before the cues that wait for it
     this.pendingImpacts.advance(dt);
     this.lightPool.step(rawDt);
     this.elapsed += dt;

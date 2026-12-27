@@ -655,6 +655,8 @@ export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer
       case 'projectile':
       case 'zap_fx':
         return !hiddenAt(ev.fromX, ev.fromY) && seesPath(ev.fromX, ev.fromY, ev.toX, ev.toY);
+      case 'barrel_rolled': // where it came from and where it went
+        return seesPath(ev.fromX, ev.fromY, ev.toX, ev.toY);
       case 'lightning_arc':
         return ev.points.length > 0 && !hiddenAt(ev.points[0].x, ev.points[0].y) &&
           sees(ev.points[0].x, ev.points[0].y) && ev.points.slice(1).every((p, i) => seesPath(ev.points[i].x, ev.points[i].y, p.x, p.y));

@@ -3,7 +3,8 @@
 // Parts: choice (20 fast taps choose no relic), explore (keeps going, a tap only stops it), slow (storage answers after 10 s),
 // tabs (one tab at a time), back (the return card), file (progress out and in again), salvage (asking moves nothing),
 // legible (contrast and button sizes on the first screens),
-// fault (a broken rule says so and the game goes on), aside (a run waits while another is played), aim (a throw shows what it covers; look at aim.png).
+// fault (a broken rule says so and the game goes on), aside (a run waits while another is played), aim (a throw shows what it covers; look at aim.png),
+// size (Settings, Interface size, from the menu to the buttons), keg (a kicked keg rolls to where it stops).
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -440,6 +441,82 @@ const DESK = { viewport: { width: 1280, height: 800 } };
       await ctx.close();
     },
 
+    // Settings, Interface size: what lies over the dungeon grows with it, and still fits
+    async size() {
+      for (const [where, view] of [['desk', DESK], ['phone', PHONE]]) {
+        const ctx = await browser.newContext(view);
+        const page = await open(ctx, 'SAFE-SIZE');
+        await begin(page);
+        await quiet(page);
+        const seen = {};
+        for (const size of ['100%', '130%', '90%']) {
+          const settings = page.getByText('Settings', { exact: true }).first();
+          for (let i = 0; i < 5 && !(await settings.isVisible()); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
+          await settings.click();
+          await page.locator('[data-testid="settings-tab-display"]').click();
+          await page.getByRole('group', { name: 'Interface size' }).getByRole('button', { name: size, exact: true }).click();
+          for (let i = 0; i < 5 && (await page.locator('.spd-modal').count()); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
+          await page.waitForTimeout(500);
+          seen[size] = await page.evaluate(() => {
+            const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { h: r.height, l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+            const out = [...document.querySelectorAll('.spd-hud-top button, .spd-hud-bottom button')].filter((el) => {
+              const r = el.getBoundingClientRect(), row = el.closest('.tw-dock-actions, .spd-ctx-row');
+              if (row && row.scrollWidth > row.clientWidth) return false; // a row that scrolls sideways when it is too long
+              return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1);
+            }).map((el) => el.getAttribute('aria-label') || el.textContent);
+            return { panel: box('.spd-hero-panel'), bag: box('[data-spd-bag]'), bottom: box('.spd-hud-bottom'), out };
+          });
+          await shot(page, `size-${where}-${parseInt(size, 10)}`);
+          assert.deepEqual(seen[size].out, [], `${where} ${size}: buttons off the screen`);
+        }
+        const grew = (k, a, b) => seen[a][k].h / seen[b][k].h;
+        assert.ok(grew('bag', '130%', '100%') > 1.2, `${where}: the bag button grows (${grew('bag', '130%', '100%')})`);
+        assert.ok(grew('panel', '130%', '100%') > 1.15, `${where}: the hero panel grows (${grew('panel', '130%', '100%')})`);
+        assert.ok(grew('bag', '90%', '100%') < 0.95, `${where}: the bag button shrinks (${grew('bag', '90%', '100%')})`);
+        await ctx.close();
+      }
+    },
+    // a kicked keg rolls to where it stops; the bang waits for it
+    async keg() {
+      const ctx = await browser.newContext(DESK);
+      const page = await open(ctx, 'SAFE-KEG');
+      await begin(page);
+      await quiet(page);
+      const went = await page.evaluate(async () => {
+        const e = window.__spdDebug.engine(), r = window.__spdDebug.renderer(), h = e.state.hero, f = e.getFloor();
+        r.setReduceMotion?.(false);
+        r.reduceMotion = false;
+        const { TileType } = await import('/src/core/types.ts');
+        // a clear lane of five tiles towards the middle of the map
+        const dir = [h.x < f.width / 2 ? 1 : -1, 0];
+        for (let n = 1; n <= 5; n++) Object.assign(f.tiles[h.y * f.width + h.x + dir[0] * n], { type: TileType.Floor, visible: true, explored: true });
+        f.groundItems = [];
+        e.debugClearEnemies();
+        e.events.emit({ type: 'state_updated' });
+        r.syncTiles?.();
+        await new Promise((ok) => setTimeout(ok, 500));
+        const keg = { id: 'try', x: h.x + dir[0], y: h.y + dir[1], kind: 'explosive', intact: true };
+        f.barrels = [keg];
+        const from = [keg.x, keg.y];
+        e.moveOrAct(dir[0], dir[1]);
+        const path = [];
+        const t0 = performance.now();
+        while (performance.now() - t0 < 25000) {
+          await new Promise((ok) => requestAnimationFrame(ok));
+          const k = r.kegRolls[0];
+          if (!k) break;
+          path.push(+Math.hypot(k.mesh.position.x - from[0], k.mesh.position.z - from[1]).toFixed(2));
+        }
+        const at = r.propMap.get(`barrel:${keg.x},${keg.y}`);
+        return { path, moved: Math.hypot(keg.x - from[0], keg.y - from[1]), intact: keg.intact, shown: at?.obj.visible };
+      });
+      console.log('   ', JSON.stringify(went));
+      assert.ok(went.moved >= 1, 'it moved');
+      assert.ok(went.path.some((d) => d > 0.05 && d < went.moved - 0.05), 'it was seen on the way');
+      if (went.intact) assert.equal(went.shown, true, 'it stands where it stopped');
+      await shot(page, 'keg');
+      await ctx.close();
+    },
     async aim() {
       const ctx = await browser.newContext(DESK);
       const page = await open(ctx, 'SAFE-AIM');

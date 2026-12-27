@@ -43,6 +43,8 @@ export interface EventSoundContext {
   ascending?: boolean;
   /** Phase 3: how the renderer will show this attack (move, strike timing, what was struck). */
   describeAttack?: (ev: Extract<SimEvent, { type: 'attack' }>) => AttackDescription | undefined;
+  /** Seconds until the rolling keg that causes this event arrives on screen. */
+  blastWait?: (ev: SimEvent) => number;
   /** Return true when the renderer accepted a cue on its animation clock. */
   scheduleAttackCue?: (delay: number, cue: () => void, actorId?: string) => boolean;
 }
@@ -181,8 +183,14 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
     case 'trap_triggered':
       aud.playTrap(ev.kind, c.pan(ev.x, ev.y));
       return;
-    case 'explosion':
-      aud.playExplosion(c.pan(ev.x, ev.y), ev.radius >= 2);
+    case 'explosion': {
+      const bang = () => aud.playExplosion(c.pan(ev.x, ev.y), ev.radius >= 2);
+      const wait = c.blastWait?.(ev) ?? 0;
+      if (wait <= 0 || !c.scheduleAttackCue?.(wait, bang)) bang();
+      return;
+    }
+    case 'barrel_rolled':
+      aud.playImpact('wood', false, c.pan(ev.fromX, ev.fromY));
       return;
     case 'chest_opened':
       aud.playChestOpen();

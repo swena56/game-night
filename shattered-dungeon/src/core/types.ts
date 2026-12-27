@@ -1406,6 +1406,8 @@ export type SimEvent = (
   | { type: 'death'; actorId: string; x: number; y: number; isHero: boolean; isBoss?: boolean }
   | { type: 'projectile'; fromX: number; fromY: number; toX: number; toY: number; color: string; style?: 'arrow' | 'bolt' | 'fire' | 'magic' | 'lightning' | 'frost' | 'corruption' | 'poison' | 'shadow' | 'holy' | 'arcane' | 'blast' | 'disintegration'; actorId?: string }
   | { type: 'door_toggled'; x: number; y: number; open: boolean }
+  /** A kicked keg on its way from one tile to another; `smashed` when it breaks where it stops. */
+  | { type: 'barrel_rolled'; kind: BarrelKind; fromX: number; fromY: number; toX: number; toY: number; smashed: boolean }
   /** A creature throws itself at a latched door; `broken` when the door gives way. */
   | { type: 'door_battered'; x: number; y: number; broken: boolean }
   /** Water froze over, or ice went back to water. */
