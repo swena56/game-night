@@ -43,6 +43,8 @@ export interface CompanySpawnContext {
   budget: number;
   /** Lone foes who walk a round of the rooms (variety.ts): a wandering company takes the round over from them. */
   patrolIds?: readonly string[];
+  /** Floors 1 to 3 each hold one company that teaches something (TW-809), unless the player knows the genre. */
+  lessons?: boolean;
   allocId: () => string;
   scaleRoleVariant: (e: Enemy, depth: number) => void;
   makeStrayFist: (e: Enemy) => void;
@@ -279,8 +281,11 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
   const roomy = candidateRooms.filter((r) => !r.feature && Math.min(r.w, r.h) >= 5 && r.w * r.h >= 25);
   const keepOpenId = ctx.depth >= 2 && roomy.length >= 1 && candidateRooms.length >= 2 ? roomy[roomy.length - 1].id : -1;
 
+  const lessonRoom = ctx.lessons && ctx.depth <= 3 && remaining >= 2 ? placeLesson(ctx, candidateRooms.filter((r) => r.id !== keepOpenId), openSpotsIn, enlist) : null;
+  if (lessonRoom) remaining -= 2;
+
   for (const r of candidateRooms) {
-    if (r.id === keepOpenId) continue;
+    if (r.id === keepOpenId || r === lessonRoom) continue;
     if (remaining < 2) break;
     const spots = openSpotsIn(r);
     if (spots.length < 2) continue;
@@ -355,6 +360,67 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
 }
 
 /** A round of the rooms is walked by a whole company where one is awake, the nearest to where the round begins. */
+/** The company that a floor's lesson is about; the page's tips (ui/contextTips.ts) look for it by this name. */
+export const lessonCompany = (depth: number): string => `lesson_${depth}`;
+
+/**
+ * TW-809: floor 1, a pair near a doorway, where only one of them can reach you; floor 2, a foe whose blow is marked and
+ * room to step off it; floor 3, a guard before a caster, with a keg between them if the floor has one. All asleep, so
+ * they are seen before they see you, and on floor 3 in a room the way down does not need.
+ */
+function placeLesson(ctx: CompanySpawnContext, rooms: RoomRect[], spotsIn: (r: RoomRect) => { x: number; y: number }[], enlist: (kind: EnemyKind, pos: { x: number; y: number }, state: Enemy['aiState'], companyId?: string, mayBeElite?: boolean) => void): RoomRect | null {
+  const here = ctx.table.filter((t) => t.weight > 0).map((t) => t.item);
+  const first = (...want: EnemyKind[]) => want.find((k) => here.includes(k));
+  let pair: (EnemyKind | undefined)[];
+  if (ctx.depth === 1) pair = [first('rat'), first('rat')];
+  else if (ctx.depth === 2) pair = [first('gnoll'), first('rat', 'gnoll')];
+  else pair = [first('crab', 'gnoll'), first('bog_chanter', 'cultist_acolyte')];
+  const [front, back] = pair;
+  if (!front || !back) return null;
+  const roomy = (r: RoomRect) => Math.min(r.w, r.h) >= (ctx.depth === 1 ? 3 : 5);
+  const from = (r: RoomRect) => Math.hypot(r.x + r.w / 2 - ctx.entrance.x, r.y + r.h / 2 - ctx.entrance.y);
+  const doorBy = (p: { x: number; y: number }) => {
+    let best = 9;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const t = ctx.tiles[(p.y + dy) * ctx.width + p.x + dx]?.type;
+      if (p.x + dx >= 0 && p.x + dx < ctx.width && (t === TileType.DoorClosed || t === TileType.DoorOpen)) best = Math.min(best, Math.max(Math.abs(dx), Math.abs(dy)));
+    }
+    return best;
+  };
+  const optional = (r: RoomRect) => {
+    const seen = new Set([ctx.entrance.y * ctx.width + ctx.entrance.x]);
+    const queue = [ctx.entrance];
+    for (let i = 0; i < queue.length; i++) {
+      const p = queue[i];
+      if (p.x === ctx.exit.x && p.y === ctx.exit.y) return true;
+      for (const d of DIRS_8) {
+        const x = p.x + d.dx, y = p.y + d.dy, k = y * ctx.width + x;
+        const c = ctx.tiles[k];
+        if (!c || seen.has(k) || c.roomId === r.id || !(isPassable(c.type, false) || c.type === TileType.DoorClosed)) continue;
+        seen.add(k);
+        queue.push({ x, y });
+      }
+    }
+    return false;
+  };
+  const near = [...rooms].sort((a, b) => Number(roomy(b)) - Number(roomy(a)) || from(a) - from(b));
+  const order = ctx.depth === 3 ? [...near.filter(optional), ...near] : near;
+  for (const r of order) {
+    const spots = spotsIn(r);
+    const cx = r.x + (r.w - 1) / 2, cy = r.y + (r.h - 1) / 2;
+    const middle = [...spots].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+    const at = ctx.depth === 1 ? middle.find((p) => { const d = doorBy(p); return d === 2 || d === 3; }) : middle[0];
+    if (!at) continue;
+    const [lo, hi] = ctx.depth === 3 ? [2, 3] : [1, 2];
+    const mate = middle.find((p) => { const d = chebyshev(p.x, p.y, at.x, at.y); return d >= lo && d <= hi; });
+    if (!mate) continue;
+    enlist(front, at, 'sleeping', lessonCompany(ctx.depth), false);
+    enlist(back, mate, 'sleeping', lessonCompany(ctx.depth), false);
+    return r;
+  }
+  return null;
+}
+
 function handOverPatrols(ctx: CompanySpawnContext): void {
   for (const id of ctx.patrolIds ?? []) {
     const walker = ctx.enemies.find((e) => e.id === id);
@@ -448,9 +514,11 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
       );
     });
 
-  for (const [, members] of byCompany) {
+  // the lesson of floor 3 is a keg between the two of them, whatever else they stand by
+  const lesson = lessonCompany(3);
+  for (const [id, members] of [...byCompany].sort((a, b) => Number(b[0] === lesson) - Number(a[0] === lesson))) {
     if (spareBarrels.length === 0) break;
-    if (hasNearbyProp(members)) continue;
+    if (id === lesson ? members.some((m) => barrels.some((b) => b.intact && chebyshev(b.x, b.y, m.x, m.y) <= 2)) : hasNearbyProp(members)) continue;
     const anchor = members[0];
     const rid = tiles[anchor.y * w + anchor.x]?.roomId;
     const room = rid !== undefined && rid >= 0 ? floor.rooms[rid] : undefined;
@@ -463,7 +531,8 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
         const cell = tiles[idx];
         if (!cell || cell.roomId !== room.id || cell.type !== TileType.Floor) continue;
         if (occupied.has(idx) || barrels.some((b) => b.x === x && b.y === y) || byDoorOrPinch(x, y, room.id)) continue;
-        if (chebyshev(x, y, anchor.x, anchor.y) < 2 || chebyshev(x, y, anchor.x, anchor.y) > 3) continue;
+        const off = chebyshev(x, y, anchor.x, anchor.y);
+        if (id === lesson ? members.some((m) => chebyshev(x, y, m.x, m.y) > 2) : off < 2 || off > 3) continue;
         spots.push({ x, y });
       }
     }

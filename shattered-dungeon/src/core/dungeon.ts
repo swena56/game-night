@@ -295,14 +295,14 @@ export function generateFloor(
    * plans: false lays the floor out the classic way, without the region's great halls (tests that pin a layout, A/B runs).
    * cast is the run's seed: some creatures and set pieces sit that run out (cast.ts). Left out, everything may appear.
    */
-  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string } = {}
+  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string; lessons?: boolean } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous || depth > 25) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous || depth > 25) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast, opts.lessons !== false);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -944,7 +944,9 @@ function generateStandardFloor(
   /** Lay the floor out on one of its region's plans (floorPlans.ts). Matches keep the classic scatter. */
   planned = false,
   /** The run's seed, for the creatures and set pieces that sit it out (cast.ts). */
-  cast?: string
+  cast?: string,
+  /** Floors 1 to 3 teach something (companies.ts placeLesson). */
+  lessons = true
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -2337,6 +2339,7 @@ function generateStandardFloor(
       floorSeed,
       difficulty,
       budget: companyBudget,
+      lessons,
       patrolIds: variety.patrolIds,
       allocId,
       scaleRoleVariant,

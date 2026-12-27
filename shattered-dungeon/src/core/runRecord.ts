@@ -82,6 +82,7 @@ export interface RunRecord {
   rules?: number;
   bossRush?: boolean;
   mystery?: boolean;
+  knowsGenre?: boolean;
   /** A co-op expedition, and who was in it. */
   party?: string[];
 }
@@ -146,6 +147,7 @@ export function buildRunRecord(state: GameState, at: { id: string; date: string 
     rules: cfg.rules,
     bossRush: cfg.bossRush || undefined,
     mystery: cfg.mysteryConsumables || undefined,
+    knowsGenre: cfg.knowsGenre || undefined,
     challenges: cfg.challenges?.length ? [...cfg.challenges] : undefined,
     depth: dead ? floorNumber(state) : Math.max(floorNumber(state), h.deepestFloor),
     level: h.level,

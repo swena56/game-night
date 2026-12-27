@@ -2027,6 +2027,8 @@ const SalvageCompare: React.FC<{ item: Item; hero: GameEngine['state']['hero']; 
 export interface RunTrial {
   /** #57: potions and scrolls hide their names until used. */
   mysteryConsumables?: boolean;
+  /** Set when a run code or a record is played again; otherwise the player's setting decides. */
+  knowsGenre?: boolean;
   practice?: number;
   scenario?: 'one_ember';
   /** Another way to set out (core/origins.ts). */

@@ -2790,7 +2790,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!eng || !st) return;
     const next = nextContextTip(st, loadSeenContextTips());
     // Combat guidance is relevant at the first threat; defer other tips until it is safe.
-    if (next?.id !== 'first_threat' && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
+    if (next?.id !== 'first_threat' && !next?.id.startsWith('lesson_') && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
     if (next) {
       markContextTipSeen(next.id);
       setCtxTip(next);
@@ -3257,6 +3257,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ...madeNow(),
       runId: newRunId(),
       entry: forcedSeed && !/^(DAILY|WEEKLY)-/.test(forcedSeed) ? 'seeded' : 'random',
+      knowsGenre: (forcedSeed ? trial.knowsGenre ?? (forcedSeed === old?.seed ? old.knowsGenre : false) : prefsRef.current.knowsGenre) || undefined,
       difficulty: chosenDiff,
       heroClass: chosenClass,
       maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : trial.abyssalStart ? 999 : runDepth(chosenDepth),
@@ -3299,7 +3300,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
   /** Exactly the run a code, a bookmark or a record describes. The seed was chosen, so it pays no embers or Ascension. */
   const startSetup = (s: RunSetup, cls?: HeroClass) =>
-    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined });
+    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined, knowsGenre: Boolean(s.knowsGenre) });
 
   // ── GPU soak test ──────────────────────────────────────────────────────────────────────────────────────────────
   // Crash hunting on phones: the balance bot plays a throwaway god-mode run on the live view for N minutes with one

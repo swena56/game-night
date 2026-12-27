@@ -433,6 +433,8 @@ export interface UserPreferences {
   keyBindings: KeyBindings;
   /** One-shot tips the first time a system shows up (identify, hunger, shrines…). */
   contextTips: boolean;
+  /** Floors 1 to 3 without their teaching companies, from the next run on (GameConfig.knowsGenre). */
+  knowsGenre?: boolean;
   /** Come across traces of your own earlier heroes (core/legacy.ts). On unless turned off. */
   legacyTraces?: boolean;
   /** Optional totals of the player's own play, kept on this device (ui/playNotes.ts). */

@@ -86,7 +86,7 @@ const SOFT: ReadonlySet<TileType> = new Set([TileType.Floor, TileType.Grass, Til
 
 /** A foe that is only here because the spawn table put it here: nothing else on the floor counts on where it is. */
 export function unattached(e: Enemy): boolean {
-  return !e.isBoss && !e.isElite && !e.isAlly && !e.patrol?.length && !e.wardId && !e.encounterId && e.ambushRoom === undefined && e.guardX === undefined
+  return !e.companyId?.startsWith('lesson_') && !e.isBoss && !e.isElite && !e.isAlly && !e.patrol?.length && !e.wardId && !e.encounterId && e.ambushRoom === undefined && e.guardX === undefined
     && !e.anchored && !e.summonerId && !(e.carriedItems?.length) && e.kind !== 'mimic' && e.kind !== 'hollow';
 }
 

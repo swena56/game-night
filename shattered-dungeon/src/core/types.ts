@@ -1277,6 +1277,8 @@ export interface GameConfig {
   aids?: import('./aids').AidId[];
   /** #57: Classic roguelike unidentified potions/scrolls mode. */
   mysteryConsumables?: boolean;
+  /** "I know the genre": floors 1 to 3 hold no teaching company (TW-809). It changes those floors, so a run code carries it. */
+  knowsGenre?: boolean;
   /** The version of the floors and of the rules this run began on (versions.ts). Set by the page; the engine ignores them. */
   gen?: number;
   rules?: number;

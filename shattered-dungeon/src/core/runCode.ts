@@ -29,6 +29,7 @@ export interface RunSetup extends MadeWith {
   heroic: boolean;
   bossRush: boolean;
   mystery: boolean;
+  knowsGenre?: boolean;
 }
 
 export type ReadCode = { ok: true; setup: RunSetup; notes: string[] } | { ok: false; why: string };
@@ -49,7 +50,7 @@ export function setupOf(cfg: GameConfig): RunSetup {
     gen: cfg.gen, rules: cfg.rules, seed: cfg.seed, heroClass: cfg.heroClass, difficulty: cfg.difficulty,
     maxDepth: (RUN_DEPTHS as readonly number[]).includes(cfg.maxDepth) ? cfg.maxDepth : 25,
     challenges: sanitizeChallenges(cfg.challenges ?? []), origin: cfg.origin, ascension: cfg.ascensionLevel ?? 0,
-    heroic: Boolean(cfg.heroic), bossRush: Boolean(cfg.bossRush), mystery: Boolean(cfg.mysteryConsumables),
+    heroic: Boolean(cfg.heroic), bossRush: Boolean(cfg.bossRush), mystery: Boolean(cfg.mysteryConsumables), knowsGenre: cfg.knowsGenre || undefined,
   };
 }
 
@@ -59,12 +60,12 @@ export function setupOfRecord(r: RunRecord): RunSetup {
     gen: r.gen, rules: r.rules, seed: r.seed, heroClass: r.heroClass as HeroClass | undefined, difficulty: r.difficulty === 'hard' ? 'hard' : 'normal',
     maxDepth: (RUN_DEPTHS as readonly number[]).includes(r.maxDepth ?? 25) ? r.maxDepth ?? 25 : 25,
     challenges: sanitizeChallenges((r.challenges ?? []) as ChallengeId[]), origin: r.origin && ORIGIN_BY_ID.has(r.origin) ? (r.origin as OriginId) : undefined,
-    ascension: r.ascension ?? 0, heroic: Boolean(r.heroic), bossRush: Boolean(r.bossRush), mystery: Boolean(r.mystery),
+    ascension: r.ascension ?? 0, heroic: Boolean(r.heroic), bossRush: Boolean(r.bossRush), mystery: Boolean(r.mystery), knowsGenre: r.knowsGenre || undefined,
   };
 }
 
 export function writeRunCode(s: RunSetup): string {
-  const opt = [s.heroic && 'heroic', s.bossRush && 'rush', s.mystery && 'unlabelled'].filter(Boolean).join(',');
+  const opt = [s.heroic && 'heroic', s.bossRush && 'rush', s.mystery && 'unlabelled', s.knowsGenre && 'seasoned'].filter(Boolean).join(',');
   const parts = ['TW2'];
   // a run begun before versions were noted stays unversioned: saying "this one" would be a guess
   if (s.gen !== undefined) parts.push(`g=${s.gen}`, `r=${s.rules ?? 0}`);
@@ -116,7 +117,7 @@ export function readRunCode(raw: string): ReadCode {
     difficulty: f.get('diff') === 'hard' ? 'hard' : 'normal',
     maxDepth: (RUN_DEPTHS as readonly number[]).includes(depth ?? 25) ? depth ?? 25 : 25,
     challenges, origin, ascension: Math.min(5, int(f.get('asc')) ?? 0),
-    heroic: opt.includes('heroic'), bossRush: opt.includes('rush'), mystery: opt.includes('unlabelled'),
+    heroic: opt.includes('heroic'), bossRush: opt.includes('rush'), mystery: opt.includes('unlabelled'), knowsGenre: opt.includes('seasoned') || undefined,
   };
   const gap = versionNote(setup);
   if (gap) notes.unshift(gap);
