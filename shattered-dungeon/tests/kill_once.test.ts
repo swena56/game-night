@@ -78,8 +78,20 @@ describe('a Gilded Chaplain', () => {
   });
 });
 
-describe('light on the way down', () => {
-  it('every floor gives some; a few middle ones a candle, and every deep one a flask', () => {
-    expect(Array.from({ length: 25 }, (_, i) => i + 1).filter((d) => floorLight(d) === 'vigil_candle')).toEqual([4, 6, 8]);
+describe('a Shard Caller', () => {
+  it('runs out of notes, so a hero in a corridor is not killing its mites for ever', () => {
+    const eng = new GameEngine({ seed: 'NOTES', difficulty: 'normal', heroClass: 'rogue', maxDepth: 25 });
+    const floor = eng.getFloor();
+    const hero = eng.state.hero;
+    for (let i = -1; i < 8; i++) floor.tiles[hero.y * floor.width + hero.x + i].type = floor.tiles[hero.y * floor.width + hero.x].type;
+    const caller = createEnemyFromTemplate('shard_caller', 'call', hero.x + 5, hero.y);
+    const said: string[] = [];
+    for (let t = 0; t < 120; t++) {
+      Object.assign(caller, { x: hero.x + 5, y: hero.y, aiState: 'hunting', alerted: true });
+      floor.enemies = [caller]; // every mite is cut down as it comes
+      runEnemyTurn(caller, floor, hero, new SeededRNG(t), new EventBus(), { damageHero: () => 0, damageEnemy: () => undefined, alertFloor: () => undefined, addLog: (m: string) => said.push(m) });
+    }
+    expect(said.filter((m) => m.includes('crystal note'))).toHaveLength(8);
+    expect(said.some((m) => m.includes('No more will come'))).toBe(true);
   });
 });

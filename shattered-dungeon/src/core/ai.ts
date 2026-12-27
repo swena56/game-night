@@ -36,6 +36,8 @@ const REPAIRER_PARTS = 5;
 const CHAPLAIN_MENDS = 5;
 /** Mends and wards an acolyte has in it. Without an end, a shield in a corridor with one behind it held for ever (seed PH-45: 2,800 turns). */
 const ACOLYTE_RITES = 5;
+/** Notes a shard caller has in it: with no end to them, a hero in a corridor could kill mites for ever. */
+const CALLER_NOTES = 8;
 /** An Ember Stinger's ordinary spine, as a share of a full blow: the heavy one is marked first. */
 const LIGHT_SPINE = 0.6;
 import { advanceBossPhase, BOSS_SCRIPTS, holdArena, isScriptedBoss, runBossScript } from './bossScripts';
@@ -1553,7 +1555,7 @@ function runPositionalRole(
       if (enemy.oozeCooldown > 0) enemy.oozeCooldown--;
       if (!canSeeHero) return null;
       const mites = floor.enemies.filter((e) => e.hp > 0 && e.summonerId === enemy.id).length;
-      if (enemy.oozeCooldown <= 0 && mites < 4 && dist <= 7) {
+      if (enemy.oozeCooldown <= 0 && mites < 4 && dist <= 7 && (floor.plainSenses || (enemy.tally?.notes ?? 0) < CALLER_NOTES)) {
         const spots = rng.shuffle(freeTilesAround(floor, hero, enemy.x, enemy.y, enemy.id)).slice(0, mites <= 2 ? 2 : 1);
         if (spots.length > 0) {
           const alloc = opts.allocId ?? (() => `mite_${Math.floor(rng.next() * 1e9)}`);
@@ -1573,6 +1575,8 @@ function runPositionalRole(
           enemy.oozeCooldown = 5;
           events.emit({ type: 'explosion', x: enemy.x, y: enemy.y, radius: 1, color: '#67e8f9' });
           cb.addLog(`${enemy.name} sings a crystal note: ${spots.length} mite${spots.length > 1 ? 's' : ''} crack out of the walls!`, 'danger');
+          const notes = ((enemy.tally ??= {}).notes = (enemy.tally.notes ?? 0) + 1);
+          if (notes === CALLER_NOTES && !floor.plainSenses) cb.addLog(`${enemy.name}'s voice cracks. No more will come.`, 'positive');
           return { timeSpent: 1 };
         }
       }
