@@ -1,4 +1,4 @@
-// Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies (&only=rat,potion filters by name)
+// Dev-only: every model under the game's light rig, for before/after screenshots. `npx vite --port 5199` then /dev/gallery.html?set=enemies (&only=rat,potion filters by name, &outline=1 draws bare outlines)
 import * as THREE from 'three';
 import { createCampFlame, createCampfireMesh, createStationMesh, createWeakWallMesh } from '../src/render/stationModels';
 import { createCamperFigure } from '../src/render/npcModels';
@@ -270,6 +270,19 @@ if (q.get('wire') === '1') {
     const materials = Array.isArray(child.material) ? child.material : [child.material];
     const copies = materials.map((material) => { const copy = wireMaterials.get(material) ?? material.clone(); if (!wireMaterials.has(material)) { (copy as THREE.Material & { wireframe: boolean }).wireframe = true; wireMaterials.set(material, copy); } return copy; });
     child.material = Array.isArray(child.material) ? copies : copies[0];
+  });
+}
+// &outline=1: black shapes on grey, to see whether a creature is known by its outline alone
+if (q.get('outline') === '1') {
+  scene.background = new THREE.Color(0x8d8d8d);
+  floor.visible = false;
+  const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  for (const obj of objs) obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh && !(child as THREE.Sprite).isSprite) return;
+    const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
+    if (m.transparent && m.opacity < 0.6) child.visible = false; // glows and floor shadows are not the body
+    else if (mesh.isMesh) mesh.material = black;
   });
 }
 renderer.render(scene, cam);
