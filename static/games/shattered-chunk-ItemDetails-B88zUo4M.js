@@ -1,9 +1,9 @@
 import { j as e } from "./shattered-chunk-react-XGxoARbO.js";
-import { bT as S, bU as O, aN as R, d2 as y, d3 as A, d4 as X, d5 as Z, aD as B, az as Q, aH as ee, ac as H, aa as Y, d6 as f, d7 as se, d8 as ae, d9 as ne, da as te, aZ as G, db as le, dc as re, dd as U, de as W, df as ce, U as $, dg as q, dh as ie, di as de, dj as oe, g as he, dk as pe, I as xe, aL as ue, dl as ge, aF as je, dm as P, cR as me, dn as M, H as fe, aK as ye } from "./shattered-chunk-gameNightEntry-CtCiIW9O.js";
+import { bW as S, bX as O, aO as q, db as y, dc as A, dd as J, de as Z, aE as B, aA as Q, aI as ee, ad as G, ab as Y, df as f, dg as se, dh as ae, di as ne, dj as te, a_ as H, dk as le, dl as re, dm as W, dn as U, dp as ce, U as $, dq as R, dr as ie, ds as de, dt as oe, g as he, du as pe, I as xe, aM as ue, dv as ge, aG as je, dw as P, cZ as me, dx as M, H as fe, aL as ye } from "./shattered-chunk-gameNightEntry-Dh9JOYot.js";
 const m = (a, s) => ({ ...a, equipment: { ...a.equipment, [s.category]: s } });
 function we(a, s) {
   const t = { ...s, level: s.level + 1 }, l = [], n = (i, c, d) => c !== d && l.push(`${i} ${c} → ${d}`), r = (i) => `${i.min}–${i.max}`;
-  return s.category === "weapon" && n("Damage", r(S(s)), r(S(t))), s.category === "armor" && n("Armor", r(O(s)), r(O(t))), (s.category === "weapon" || s.category === "armor") && n("Strength needed", String(R(s)), String(R(t))), (s.category === "weapon" || s.category === "ring") && n("Attack time", y(m(a, s)).toFixed(2), y(m(a, t)).toFixed(2)), (s.category === "armor" || s.category === "ring") && n("Step time", A(m(a, s)).toFixed(2), A(m(a, t)).toFixed(2)), s.category === "wand" && (s.templateId === "wand_warding" ? n("Ward lasts", `${8 + s.level * 2} turns`, `${8 + t.level * 2} turns`) : s.templateId === "wand_corruption" ? n("Holds a foe for", `${18 + s.level * 4} turns`, `${18 + t.level * 4} turns`) : l.push("Each cast hits harder"), s.maxCharges && l.push(`still ${s.maxCharges} charges`)), s.category === "ring" && !l.length && l.push(`Its bonus grows a step, to +${t.level + 1}`), X.includes(t.level) && Z(s, t.level).length && l.push("Takes an edge of your choice"), l;
+  return s.category === "weapon" && n("Damage", r(S(s)), r(S(t))), s.category === "armor" && n("Armor", r(O(s)), r(O(t))), (s.category === "weapon" || s.category === "armor") && n("Strength needed", String(q(s)), String(q(t))), (s.category === "weapon" || s.category === "ring") && n("Attack time", y(m(a, s)).toFixed(2), y(m(a, t)).toFixed(2)), (s.category === "armor" || s.category === "ring") && n("Step time", A(m(a, s)).toFixed(2), A(m(a, t)).toFixed(2)), s.category === "wand" && (s.templateId === "wand_warding" ? n("Ward lasts", `${8 + s.level * 2} turns`, `${8 + t.level * 2} turns`) : s.templateId === "wand_corruption" ? n("Holds a foe for", `${18 + s.level * 4} turns`, `${18 + t.level * 4} turns`) : l.push("Each cast hits harder"), s.maxCharges && l.push(`still ${s.maxCharges} charges`)), s.category === "ring" && !l.length && l.push(`Its bonus grows a step, to +${t.level + 1}`), J.includes(t.level) && Z(s, t.level).length && l.push("Takes an edge of your choice"), l;
 }
 function be(a, s) {
   if (s.category !== "weapon" && s.category !== "armor" && s.category !== "ring") return [];
@@ -43,7 +43,7 @@ const I = {
   seenSeq: null,
   ...ke()
 };
-function Re(a) {
+function qe(a) {
   if (Object.assign(I, a), "view" in a || "sort" in a || "equipOpen" in a)
     try {
       localStorage.setItem(V, JSON.stringify({ view: I.view, sort: I.sort, equipOpen: I.equipOpen }));
@@ -66,7 +66,7 @@ const ve = ({ item: a, compact: s }) => {
     s ? /* @__PURE__ */ e.jsx("span", { className: "spd-sr-only", children: l.name }) : ` ${l.name}`
   ] });
 }, Ie = ({ verdict: a, compact: s }) => {
-  const t = G[a];
+  const t = H[a];
   return a === "none" ? null : /* @__PURE__ */ e.jsxs("span", { className: `spd-verdict spd-verdict-${t.tone}`, title: t.label, children: [
     /* @__PURE__ */ e.jsx("span", { "aria-hidden": "true", children: t.glyph }),
     s ? /* @__PURE__ */ e.jsx("span", { className: "spd-sr-only", children: t.label }) : ` ${t.label}`
@@ -97,9 +97,9 @@ const ve = ({ item: a, compact: s }) => {
   off: { label: "○ Not now", cls: "off", title: "Its condition does not hold where you stand" },
   moment: { label: "When it happens", cls: "moment", title: "Depends on the foe or the blow" }
 }, Ae = ({ item: a, known: s, hero: t, floor: l, worn: n }) => {
-  const r = (a.affixes ?? []).map((o) => H.get(o)).filter((o) => !!o), i = a.socketedRune ? re[a.socketedRune] : null, c = Y.get(a.templateId);
+  const r = (a.affixes ?? []).map((o) => G.get(o)).filter((o) => !!o), i = a.socketedRune ? re[a.socketedRune] : null, c = Y.get(a.templateId);
   if (!r.length && !i && !c) return null;
-  const d = c && t ? K[U(c, t, l)] : null, x = c && /* @__PURE__ */ e.jsxs("li", { className: "spd-affix spd-affix-notable", style: { color: f[c.theme].color }, children: [
+  const d = c && t ? K[W(c, t, l)] : null, x = c && /* @__PURE__ */ e.jsxs("li", { className: "spd-affix spd-affix-notable", style: { color: f[c.theme].color }, children: [
     /* @__PURE__ */ e.jsx("span", { "aria-hidden": "true", children: c.icon }),
     " ",
     /* @__PURE__ */ e.jsx("b", { children: c.name }),
@@ -121,7 +121,7 @@ const ve = ({ item: a, compact: s }) => {
       a.category === "armor" ? i.armorDesc : i.weaponDesc
     ] }),
     r.map((o) => {
-      const g = t && o.tier !== "minor" && o.tier !== "mythic" ? K[U(o, t, l)] : null;
+      const g = t && o.tier !== "minor" && o.tier !== "mythic" ? K[W(o, t, l)] : null;
       return /* @__PURE__ */ e.jsxs("li", { className: `spd-affix spd-affix-${o.tier}`, children: [
         /* @__PURE__ */ e.jsx("span", { "aria-hidden": "true", children: o.icon }),
         " ",
@@ -133,8 +133,8 @@ const ve = ({ item: a, compact: s }) => {
           "Price: ",
           o.drawback
         ] }),
-        n && W(o, t) && /* @__PURE__ */ e.jsxs("span", { className: "spd-affix-text spd-affix-off", children: [
-          $e(W(o, t)),
+        n && U(o, t) && /* @__PURE__ */ e.jsxs("span", { className: "spd-affix-text spd-affix-off", children: [
+          $e(U(o, t)),
           "."
         ] })
       ] }, o.id);
@@ -154,7 +154,7 @@ const ve = ({ item: a, compact: s }) => {
   ] }) : c ? /* @__PURE__ */ e.jsx("ul", { className: "spd-affix-list", children: x }) : null;
 }, $e = (a) => a[0].toUpperCase() + a.slice(1), Ce = ({ item: a, rival: s, known: t, rivalKnown: l }) => {
   if (!t || !s) return null;
-  const { gains: n, loses: r } = le(a, l ? s : null, (i) => q[i] ?? "");
+  const { gains: n, loses: r } = le(a, l ? s : null, (i) => R[i] ?? "");
   return r.length ? /* @__PURE__ */ e.jsxs("div", { className: "spd-play", "data-testid": "play-change", children: [
     n.length > 0 && /* @__PURE__ */ e.jsxs("p", { children: [
       /* @__PURE__ */ e.jsx("b", { className: "spd-cmp-up", children: "You gain" }),
@@ -195,13 +195,13 @@ const ve = ({ item: a, compact: s }) => {
       /* @__PURE__ */ e.jsx("ul", { children: i.slice(3).map(c) })
     ] })
   ] });
-}, qe = ({ mates: a }) => a.length ? /* @__PURE__ */ e.jsxs("span", { className: "spd-works", children: [
+}, Re = ({ mates: a }) => a.length ? /* @__PURE__ */ e.jsxs("span", { className: "spd-works", children: [
   /* @__PURE__ */ e.jsx($, { name: "spark", size: 12 }),
   " Works with your ",
   a.map((s) => s.category).join(" and ")
 ] }) : null;
 function Fe(a) {
-  return (a.affixes ?? []).map((s) => H.get(s)).concat(Y.get(a.templateId)).map((s) => s ? `${s.name} ${f[s.theme].name} ${s.text}` : "").concat(a.enchant ?? "", a.glyph ?? "").join(" ");
+  return (a.affixes ?? []).map((s) => G.get(s)).concat(Y.get(a.templateId)).map((s) => s ? `${s.name} ${f[s.theme].name} ${s.text}` : "").concat(a.enchant ?? "", a.glyph ?? "").join(" ");
 }
 const Le = ({ hero: a }) => {
   const s = se(a);
@@ -216,7 +216,7 @@ const Le = ({ hero: a }) => {
       n > 1 ? ` ×${n}` : ""
     ] }, l))
   ] });
-}, Ue = ({ rules: a, onChange: s }) => {
+}, We = ({ rules: a, onChange: s }) => {
   const t = a ?? ae, l = (n) => s({ ...t, ...n });
   return /* @__PURE__ */ e.jsxs("fieldset", { className: "spd-autosalvage", children: [
     /* @__PURE__ */ e.jsx("legend", { children: "Auto-salvage and kept slot" }),
@@ -249,7 +249,7 @@ const Le = ({ hero: a }) => {
     ] }),
     /* @__PURE__ */ e.jsx("p", { className: "spd-hint-line", children: "Only suggested junk is broken down, for 40% of its sale price. Locked, favourite, unidentified-but-promising and possible-upgrade items are never touched." })
   ] });
-}, We = ({ rules: a, onChange: s }) => {
+}, Ue = ({ rules: a, onChange: s }) => {
   const t = a ?? te, l = (n) => s({ ...t, ...n });
   return /* @__PURE__ */ e.jsxs("fieldset", { className: "spd-autosalvage", children: [
     /* @__PURE__ */ e.jsx("legend", { children: "Smart auto-pickup filters" }),
@@ -304,7 +304,7 @@ function Te(a, s, t) {
   return { current: l, candidate: n, hasAdjacentEnemy: r.length > 0, mayActTwice: i };
 }
 const De = (a) => ["weapon", "armor", "ring", "wand"].includes(a.category) && a.templateId !== "spirit_bow" && !a.templateId.startsWith("artifact_"), Me = ({ engine: a, item: s, worn: t = !1, evaluation: l, price: n, copies: r = 1, quickslot: i = null, coop: c = !1, showUpgrade: d = !1, keyNote: x = "", brief: o = !1, headless: g = !1 }) => {
-  const h = a.state.hero, u = a.isItemIdentified(s), C = l && l.verdict !== "none" ? s.junk ? "junk" : l.verdict : null, E = h.equipment, j = s.category === "weapon" ? E.weapon : s.category === "armor" ? E.armor : s.category === "ring" ? E.ring : null, w = s.category === "weapon" || s.category === "armor", b = w ? R(s) : null, T = u ? s : { ...s, level: 0 }, k = s.category === "weapon" ? Te(h, s, a.getVisibleEnemies()) : null, N = de(s), v = oe(s), F = !t && !o ? be(h, T) : [], L = o ? null : he(s.templateId, h.heroClass), J = o ? [] : pe(h, s), D = s.category === "weapon" ? S(T) : s.category === "armor" ? O(T) : null;
+  const h = a.state.hero, u = a.isItemIdentified(s), C = l && l.verdict !== "none" ? s.junk ? "junk" : l.verdict : null, E = h.equipment, j = s.category === "weapon" ? E.weapon : s.category === "armor" ? E.armor : s.category === "ring" ? E.ring : null, w = s.category === "weapon" || s.category === "armor", b = w ? q(s) : null, T = u ? s : { ...s, level: 0 }, k = s.category === "weapon" ? Te(h, s, a.getVisibleEnemies()) : null, N = de(s), v = oe(s), F = !t && !o ? be(h, T) : [], L = o ? null : he(s.templateId, h.heroClass), X = o ? [] : pe(h, s), D = s.category === "weapon" ? S(T) : s.category === "armor" ? O(T) : null;
   return /* @__PURE__ */ e.jsxs("div", { className: "tw-item", style: Ne(s), children: [
     !g && /* @__PURE__ */ e.jsxs("div", { className: "tw-item-head", children: [
       /* @__PURE__ */ e.jsx("span", { className: "tw-item-icon", children: /* @__PURE__ */ e.jsx(xe, { item: s, displayColor: a.getItemDisplayColor(s), size: 44 }) }),
@@ -340,7 +340,7 @@ const De = (a) => ["weapon", "armor", "ring", "wand"].includes(a.category) && a.
       /* @__PURE__ */ e.jsx($, { name: s.cursed && s.cursedKnown ? "skull" : "help", size: 15 }),
       /* @__PURE__ */ e.jsx("span", { children: s.cursed && s.cursedKnown ? "Cursed: once worn it stays on until the curse is lifted." : w || s.category === "ring" ? "Unidentified: its level and properties are hidden. Compared here as +0." : "Unidentified: use it, or read a Scroll of Identify, to learn what it does." })
     ] }),
-    C && /* @__PURE__ */ e.jsxs("div", { className: `tw-item-verdict spd-verdict-${G[C].tone}`, children: [
+    C && /* @__PURE__ */ e.jsxs("div", { className: `tw-item-verdict spd-verdict-${H[C].tone}`, children: [
       /* @__PURE__ */ e.jsx(Ie, { verdict: C }),
       s.junk && l.verdict !== "junk" && /* @__PURE__ */ e.jsx("span", { children: " You marked it." }),
       l.reasons.length > 0 && /* @__PURE__ */ e.jsxs("span", { children: [
@@ -387,12 +387,12 @@ const De = (a) => ["weapon", "armor", "ring", "wand"].includes(a.category) && a.
       u && s.enchant && /* @__PURE__ */ e.jsxs("li", { className: "is-magic", children: [
         /* @__PURE__ */ e.jsx("b", { children: s.enchant }),
         " ",
-        q[s.enchant] ?? ""
+        R[s.enchant] ?? ""
       ] }),
       u && s.glyph && /* @__PURE__ */ e.jsxs("li", { className: "is-magic", children: [
         /* @__PURE__ */ e.jsx("b", { children: s.glyph }),
         " ",
-        q[s.glyph] ?? ""
+        R[s.glyph] ?? ""
       ] }),
       (s.edges ?? []).map((p) => {
         const _ = me.get(p);
@@ -425,7 +425,7 @@ const De = (a) => ["weapon", "armor", "ring", "wand"].includes(a.category) && a.
       we(h, s).join(" · ")
     ] }),
     (u || !w) && /* @__PURE__ */ e.jsx("p", { className: "tw-item-desc", children: u ? s.description : a.getPartialClue(s.templateId) ? `Clue: ${a.getPartialClue(s.templateId)}` : "" }),
-    J.map((p) => /* @__PURE__ */ e.jsxs("p", { className: "tw-item-synergy", children: [
+    X.map((p) => /* @__PURE__ */ e.jsxs("p", { className: "tw-item-synergy", children: [
       /* @__PURE__ */ e.jsx("b", { children: p.name }),
       " ",
       p.desc
@@ -462,16 +462,16 @@ const De = (a) => ["weapon", "armor", "ring", "wand"].includes(a.category) && a.
   ] });
 };
 export {
-  Ue as A,
+  We as A,
   Le as B,
   Me as I,
   Pe as L,
   ve as R,
   Ie as V,
-  qe as W,
+  Re as W,
   z as a,
-  Re as b,
-  We as c,
+  qe as b,
+  Ue as c,
   I as i,
   Fe as p,
   Ne as r,

@@ -1,9 +1,9 @@
 var O = Object.defineProperty;
 var I = (u, e, t) => e in u ? O(u, e, { enumerable: !0, configurable: !0, writable: !0, value: t }) : u[e] = t;
 var f = (u, e, t) => I(u, typeof e != "symbol" ? e + "" : e, t);
-import { g as F, p as x, a as V, s as B, b as G } from "./shattered-chunk-combatFoley-D7SxKGl1.js";
-import { dE as w } from "./shattered-chunk-gameNightEntry-CtCiIW9O.js";
-const _ = {
+import { g as F, c as _, p as x, a as V, s as B, b as G } from "./shattered-chunk-combatFoley-DEnuS5d9.js";
+import { dN as w } from "./shattered-chunk-gameNightEntry-Dh9JOYot.js";
+const D = {
   /** Wet and slow. */
   mire_sovereign: { wave: "sine", root: 92, climb: 370, noise: { type: "lowpass", freq: 420, to: 1100, gain: 0.16 } },
   /** A blade drawn in a quiet room. */
@@ -14,11 +14,11 @@ const _ = {
   sovereign_auric: { wave: "triangle", root: 131, climb: 622, noise: { type: "bandpass", freq: 2100, to: 1500, gain: 0.05 } },
   /** Two notes that don't agree. */
   vaelor: { wave: "sawtooth", root: 73, climb: 466, noise: { type: "bandpass", freq: 500, to: 1800, gain: 0.09 } }
-}, D = { slam: 0.75, swell: 0.7, charge: 0.85, vent: 1, throw: 1.25, aim: 1.3, cast: 1.05, gaze: 0.9, snuff: 1.15, command: 0.95 };
-function P(u, e, t = "slam") {
-  const s = _[u];
+}, P = { slam: 0.75, swell: 0.7, charge: 0.85, vent: 1, throw: 1.25, aim: 1.3, cast: 1.05, gaze: 0.9, snuff: 1.15, command: 0.95 };
+function E(u, e, t = "slam") {
+  const s = D[u];
   if (!s) return null;
-  const n = D[t], a = (r, o, c, l, h, m = s.wave) => ({ at: r, dur: o, from: c, to: l, gain: h, wave: m }), i = (r, o, c = 1, l = !1) => ({ at: r, dur: o, type: s.noise.type, freq: l ? s.noise.to : s.noise.freq, to: l ? s.noise.freq : s.noise.to, gain: s.noise.gain * c });
+  const n = P[t], a = (r, o, c, l, h, m = s.wave) => ({ at: r, dur: o, from: c, to: l, gain: h, wave: m }), i = (r, o, c = 1, l = !1) => ({ at: r, dur: o, type: s.noise.type, freq: l ? s.noise.to : s.noise.freq, to: l ? s.noise.freq : s.noise.to, gain: s.noise.gain * c });
   switch (e) {
     case "enter":
       return { notes: [a(0, 1.3, s.root, s.root * 0.94, 0.13), a(0.35, 0.9, s.root * 2.12, s.root * 2, 0.05)], hiss: [i(0, 0.9), i(0.7, 0.6, 0.6, !0)] };
@@ -38,13 +38,13 @@ function P(u, e, t = "slam") {
       return { notes: [a(0, 1.8, s.root * 2, s.root * 0.5, 0.15), a(0.3, 1.5, s.climb, s.climb * 0.35, 0.06), a(1.9, 1.6, 523, 523, 0.045, "sine"), a(2.15, 1.5, 784, 784, 0.03, "sine")], hiss: [i(0, 1.4, 1, !0)] };
   }
 }
-const E = { bog_chanter: "croak", bell_ringer: "clang" };
-function L(u) {
-  const e = E[u];
+const L = { bog_chanter: "croak", bell_ringer: "clang" };
+function z(u) {
+  const e = L[u];
   return e || (/rat|bat|swarm/.test(u) ? "squeak" : /crab|scorpio|spinner|silt/.test(u) ? "click" : /skeleton|ghoul/.test(u) ? "rattle" : /golem|colossus|automaton|bulwark|ward/.test(u) ? "grind" : /phantom|shade|eye|vaelor|succubus|herald|warden/.test(u) ? "whisper" : /slime|mire/.test(u) ? "gurgle" : "growl");
 }
-const z = 28, H = 1.8;
-function N() {
+const H = 28, N = 1.8;
+function U() {
   const e = new Float32Array(new ArrayBuffer(4096));
   for (let t = 0; t < 1024; t++) {
     const s = t * 2 / 1023 - 1;
@@ -52,16 +52,16 @@ function N() {
   }
   return e;
 }
-function U(u, e, t = !1) {
+function K(u, e, t = !1) {
   return t || u === "halls" ? "lava" : u === "caves" ? "cavern" : e >= 0.42 || u === "metropolis" ? "large_chamber" : "small_stone";
 }
-function K(u, e, t, s = !1) {
+function W(u, e, t, s = !1) {
   if (s || u === "halls") return "lava";
   if (u === "caves") return "cavern";
   const n = (t ?? "").toLowerCase();
   return n.includes("cistern") || u === "sewers" && e >= 0.48 ? "cistern" : n.includes("grand_hall") || n.includes("hall") || u === "metropolis" || e >= 0.58 ? "grand_hall" : n.includes("gaol") || n.includes("corridor") || u === "prison" && e < 0.35 || e < 0.24 ? "gaol_corridor" : "standard_room";
 }
-class W {
+class X {
   constructor(e) {
     f(this, "ctx");
     f(this, "buffers");
@@ -97,7 +97,7 @@ class W {
     f(this, "pendingCues", /* @__PURE__ */ new Map());
     f(this, "clipCount", 0);
     f(this, "peakDb", -96);
-    this.ctx = e, this.buffers = F(e), this.masterGain = e.createGain(), this.masterHpf = e.createBiquadFilter(), this.masterHpf.type = "highpass", this.masterHpf.frequency.value = 28, this.masterHpf.Q.value = 0.707, this.compressor = e.createDynamicsCompressor(), this.compressor.threshold.value = -8, this.compressor.knee.value = 12, this.compressor.ratio.value = 4, this.compressor.attack.value = 3e-3, this.compressor.release.value = 0.14, this.limiterShaper = e.createWaveShaper(), this.limiterShaper.curve = N(), this.limiterShaper.oversample = "2x", this.analyser = e.createAnalyser(), this.analyser.fftSize = 1024, this.analyserData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4)), this.masterGain.connect(this.masterHpf).connect(this.compressor).connect(this.limiterShaper).connect(this.analyser).connect(e.destination);
+    this.ctx = e, this.buffers = F(e), this.masterGain = e.createGain(), this.masterHpf = e.createBiquadFilter(), this.masterHpf.type = "highpass", this.masterHpf.frequency.value = 28, this.masterHpf.Q.value = 0.707, this.compressor = e.createDynamicsCompressor(), this.compressor.threshold.value = -8, this.compressor.knee.value = 12, this.compressor.ratio.value = 4, this.compressor.attack.value = 3e-3, this.compressor.release.value = 0.14, this.limiterShaper = e.createWaveShaper(), this.limiterShaper.curve = U(), this.limiterShaper.oversample = "2x", this.analyser = e.createAnalyser(), this.analyser.fftSize = 1024, this.analyserData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4)), this.masterGain.connect(this.masterHpf).connect(this.compressor).connect(this.limiterShaper).connect(this.analyser).connect(e.destination);
     const t = () => {
       const s = e.createGain();
       return s.connect(this.masterGain), s;
@@ -126,13 +126,13 @@ class W {
   }
   applyVolumes() {
     const e = this.ctx.currentTime, s = this.volumes.muted ? 0 : Math.max(0, Math.min(1, this.volumes.masterVolume)), n = Math.max(0, Math.min(1, this.volumes.sfxVolume)), a = Math.max(0, Math.min(1, this.volumes.musicVolume)), i = Math.max(0, Math.min(1, this.volumes.ambienceVolume)), r = Math.max(0, Math.min(1, this.volumes.uiVolume)), o = this.ctx.currentTime < this.duckUntil ? this.duckFactor : 1;
-    this.masterGain.gain.setTargetAtTime(s * H, e, 0.015), this.buses.playerCombat.gain.setTargetAtTime(n, e, 0.015), this.buses.enemyCombat.gain.setTargetAtTime(n * 0.85, e, 0.015), this.buses.magic.gain.setTargetAtTime(n * 0.95, e, 0.015), this.buses.enemyVoice.gain.setTargetAtTime(n * 0.8, e, 0.015), this.buses.ambience.gain.setTargetAtTime(i * (0.5 + 0.5 * o), e, 0.04), this.buses.music.gain.setTargetAtTime(a * o, e, 0.03), this.buses.ui.gain.setTargetAtTime(r, e, 0.015);
+    this.masterGain.gain.setTargetAtTime(s * N, e, 0.015), this.buses.playerCombat.gain.setTargetAtTime(n, e, 0.015), this.buses.enemyCombat.gain.setTargetAtTime(n * 0.85, e, 0.015), this.buses.magic.gain.setTargetAtTime(n * 0.95, e, 0.015), this.buses.enemyVoice.gain.setTargetAtTime(n * 0.8, e, 0.015), this.buses.ambience.gain.setTargetAtTime(i * (0.5 + 0.5 * o), e, 0.04), this.buses.music.gain.setTargetAtTime(a * o, e, 0.03), this.buses.ui.gain.setTargetAtTime(r, e, 0.015);
   }
   setAcoustics(e, t, s = !1, n) {
     this.region = e, this.space = Math.max(0, Math.min(1, t));
-    const a = K(e, this.space, n, s);
+    const a = W(e, this.space, n, s);
     this.acousticZone = a;
-    const i = a === "grand_hall" || a === "cistern" ? Math.max(this.space, 0.6) : this.space, r = U(e, i, s);
+    const i = a === "grand_hall" || a === "cistern" ? Math.max(this.space, 0.6) : this.space, r = K(e, i, s);
     r !== this.biome && (this.biome = r, this.reverbConvolver && (this.reverbConvolver.buffer = this.buffers.irByBiome[this.biome]));
     const o = this.ctx.currentTime, c = {
       gaol_corridor: { wet: 0.06 + this.space * 0.04, cutoff: 2400 },
@@ -183,7 +183,7 @@ class W {
   /** Register a voice for polyphony capping and clean lifecycle disposal. */
   trackVoice(e, t, s, n) {
     const a = this.ctx.currentTime;
-    if (this.voices = this.voices.filter((i) => i.endTime > a), this.voices.length >= z) {
+    if (this.voices = this.voices.filter((i) => i.endTime > a), this.voices.length >= H) {
       let i = -1;
       for (let o = 0; o < this.voices.length; o++) {
         const c = this.voices[o];
@@ -265,12 +265,12 @@ class W {
     }
   }
 }
-function X(u) {
+function Z(u) {
   const e = u.toLowerCase();
   return e.includes("fire") || e.includes("blaz") || e.includes("ember") || e.includes("cinder") ? "fire" : e.includes("frost") || e.includes("ice") || e.includes("chill") ? "ice" : e.includes("light") || e.includes("shock") || e.includes("spark") || e.includes("storm") ? "lightning" : e.includes("poison") || e.includes("venom") || e.includes("corros") || e.includes("regrowth") ? "poison" : e.includes("corrupt") || e.includes("dark") || e.includes("shadow") || e.includes("disinteg") ? "dark" : e.includes("holy") || e.includes("ward") || e.includes("radiant") || e.includes("sun") ? "holy" : e.includes("blast") || e.includes("earth") ? "earth" : e.includes("tides") ? "ice" : e.includes("briars") ? "poison" : e.includes("dawn") ? "holy" : e.includes("hush") ? "dark" : "arcane";
 }
 function b(u, e, t = {}) {
-  const s = u.getContext(), n = u.getBuffers(), a = s.currentTime + Math.max(0, t.delay ?? 0), i = Math.max(0.5, Math.min(2, t.intensity ?? 1)), r = 1 + (Math.random() * 2 - 1) * 0.05, o = u.route({
+  const s = u.getContext(), n = u.getBuffers(), a = _(s, s.currentTime + Math.max(0, t.delay ?? 0)), i = Math.max(0.5, Math.min(2, t.intensity ?? 1)), r = 1 + (Math.random() * 2 - 1) * 0.05, o = u.route({
     bus: "magic",
     pan: t.pan,
     distance: t.distance,
@@ -583,7 +583,7 @@ const R = {
     cutoffHz: 850
   }
 };
-function Z(u, e) {
+function Q(u, e) {
   const t = (e % 4 + 4) % 4;
   if (t < 2) return u;
   if (t === 2) {
@@ -595,12 +595,12 @@ function Z(u, e) {
   }
   return u.map((s, n) => n === u.length - 2 ? 0 : n % 4 === 0 || n % 4 === 2 && s >= 0 ? s : -1);
 }
-const Q = 0.25, Y = 60;
+const Y = 0.25, j = 60;
 function S(u) {
   const e = (u ?? "").toLowerCase();
   return /\b(charge|dash|rush|bull|lunge|ram)\b/.test(e) ? "charge" : /\b(slam|crush|crushing|smash|cleave|stomp|quake)\b/.test(e) ? "slam" : /\b(leap|pounce|jump|dive)\b/.test(e) ? "leap" : /\b(spell|cast|arcane|bolt|hex|curse|ritual)\b/.test(e) ? "spell" : /\b(breath|fire|flame|frost|acid|spit|cone)\b/.test(e) ? "breath" : /\b(snipe|sniper|aim|shot|arrow|mark|lock)\b/.test(e) ? "snipe" : /\b(spin|whirl|whirlwind|sweep|flurry)\b/.test(e) ? "spin" : /\b(summon|call|raise|beckon)\b/.test(e) ? "summon" : "generic";
 }
-function j(u) {
+function $(u) {
   if (typeof u == "number") return Math.max(0, Math.min(5, Math.round(u)));
   switch (u) {
     case "common":
@@ -628,7 +628,7 @@ const v = {
   archivist: { notes: [349.23, 440, 523.25], type: "sine", dur: 0.8, step: 0.2, over: 1046.5 },
   lampless: { notes: [220, 207.65, 155.56], type: "sine", dur: 1.4, step: 0.34, over: 311.13 }
 };
-class se {
+class ie {
   constructor() {
     f(this, "torchFuelFraction", null);
     f(this, "torchBurning", !1);
@@ -770,7 +770,7 @@ class se {
       if (typeof window > "u") return null;
       const e = window.AudioContext || window.webkitAudioContext;
       if (!e) return null;
-      this.ctx = new e(), this.mixer = new W(this.ctx), this.syncMixerVolumes(), this.mixer.setAcoustics(this.region, this.surroundings.space, this.region === "halls");
+      this.ctx = new e(), this.mixer = new X(this.ctx), this.syncMixerVolumes(), this.mixer.setAcoustics(this.region, this.surroundings.space, this.region === "halls");
     }
     return this.ctx.state === "suspended" && this.ctx.resume().catch(() => {
     }), this.ctx;
@@ -870,7 +870,7 @@ class se {
     this.region = e, this.mixer?.setAcoustics(e, this.surroundings.space, e === "halls"), this.musicStep = 0, this.nextMusicTime = 0, this.musicTimer !== null && (this.stopMusic(), this.startMusic());
   }
   startMusic() {
-    this.musicTimer !== null || typeof window > "u" || (this.nextMusicTime = 0, this.musicTimer = window.setInterval(() => this.scheduleMusic(), Y));
+    this.musicTimer !== null || typeof window > "u" || (this.nextMusicTime = 0, this.musicTimer = window.setInterval(() => this.scheduleMusic(), j));
   }
   stopMusic() {
     this.musicTimer !== null && (window.clearInterval(this.musicTimer), this.musicTimer = null), this.nextMusicTime = 0;
@@ -884,12 +884,12 @@ class se {
     const s = (R[this.region] ?? R.sewers).tempoMs / 1e3;
     (this.nextMusicTime === 0 || this.nextMusicTime < e.currentTime - s) && (this.nextMusicTime = e.currentTime + 0.05);
     let n = 0;
-    for (; this.nextMusicTime < e.currentTime + Q && n++ < 8; )
+    for (; this.nextMusicTime < e.currentTime + Y && n++ < 8; )
       this.playMusicStep(this.nextMusicTime), this.nextMusicTime += s;
   }
   playMusicStep(e) {
     if (this.settings.muted || this.settings.musicVolume <= 0.01 || !this.ctx || this.ctx.state !== "running") return;
-    const t = this.ctx, s = R[this.region] ?? R.sewers, n = this.musicStep % s.pattern.length, a = Z(s.pattern, Math.floor(this.musicStep / s.pattern.length));
+    const t = this.ctx, s = R[this.region] ?? R.sewers, n = this.musicStep % s.pattern.length, a = Q(s.pattern, Math.floor(this.musicStep / s.pattern.length));
     this.musicStep++, this.targetCombatIntensity > this.combatIntensity ? this.combatIntensity = Math.min(this.targetCombatIntensity, this.combatIntensity + 0.25) : this.targetCombatIntensity < this.combatIntensity && (this.combatIntensity = Math.max(this.targetCombatIntensity, this.combatIntensity - 0.12));
     const i = Math.max(e, t.currentTime), r = Math.max(0.25, 1 - this.combatIntensity * 0.55);
     if (this.combatIntensity > 0.05) {
@@ -1125,7 +1125,7 @@ class se {
     if (!a || this.settings.sfxVolume <= 0 || a.currentTime - this.lastVoiceAt < 0.6) return;
     this.lastVoiceAt = a.currentTime;
     const i = this.settings.sfxVolume * 0.8 * n, r = a.currentTime + Math.max(0, s), o = this.panOut(a, t);
-    switch (L(e)) {
+    switch (z(e)) {
       case "squeak":
         this.tone(a, { type: "triangle", f0: 1700 + Math.random() * 400, f1: 2400, at: r, dur: 0.07, gain: 0.035 * i, out: o });
         break;
@@ -1223,7 +1223,7 @@ class se {
   }
   /** A guardian's own voice (guardianVoices.ts). False when this creature has none, so the caller can use a plain cue. */
   playGuardian(e, t, s, n = 0) {
-    const a = P(e, t, s);
+    const a = E(e, t, s);
     if (!a) return !1;
     const i = this.ensureContext();
     if (!i || this.settings.sfxVolume <= 0) return !0;
@@ -1323,7 +1323,7 @@ class se {
   }
   playWandZap(e, t = 0) {
     if (!this.ensureContext() || !this.mixer || this.settings.sfxVolume <= 0) return;
-    const n = X(e);
+    const n = Z(e);
     b(this.mixer, n, { pan: t, isPlayer: !0, intensity: 1.05 });
   }
   playRegionEnter() {
@@ -1531,7 +1531,7 @@ class se {
   playLootDrop(e, t = 0, s = 0) {
     const n = this.ensureContext();
     if (!n || this.settings.sfxVolume <= 0) return;
-    const a = j(e), i = n.currentTime, r = this.settings.sfxVolume, o = this.mixer ? this.mixer.route({ bus: "ui", pan: t, distance: s, isPlayer: !1, reverbSend: a >= 2 ? 0.35 : 0.1 }) : this.panOut(n, t);
+    const a = $(e), i = n.currentTime, r = this.settings.sfxVolume, o = this.mixer ? this.mixer.route({ bus: "ui", pan: t, distance: s, isPlayer: !1, reverbSend: a >= 2 ? 0.35 : 0.1 }) : this.panOut(n, t);
     if (a === 0) {
       const p = n.createOscillator(), g = n.createGain();
       p.type = "triangle", p.frequency.setValueAtTime(480, i), p.frequency.exponentialRampToValueAtTime(340, i + 0.06), g.gain.setValueAtTime(0.065 * r, i), g.gain.exponentialRampToValueAtTime(1e-4, i + 0.08), p.connect(g).connect(o), p.start(i), p.stop(i + 0.09);
@@ -1861,7 +1861,7 @@ class se {
     }), this.ctx = null);
   }
 }
-function ie(u, e, t) {
+function ne(u, e, t) {
   switch (e.type) {
     case "actor_moved":
       if (t.isHero(e.actorId)) {
@@ -2045,7 +2045,7 @@ function ie(u, e, t) {
       return;
   }
 }
-const $ = {
+const J = {
   [w.DoorClosed]: "door",
   [w.DoorLocked]: "door",
   [w.StairsUp]: "stairs_up",
@@ -2053,13 +2053,13 @@ const $ = {
   [w.TrapRevealed]: "trap",
   [w.Lava]: "lava"
 };
-function ne(u, e, t, s = 4) {
+function ae(u, e, t, s = 4) {
   const n = /* @__PURE__ */ new Map();
   for (let a = Math.max(0, e.y - s); a <= Math.min(u.height - 1, e.y + s); a++)
     for (let i = Math.max(0, e.x - s); i <= Math.min(u.width - 1, e.x + s); i++) {
       const r = u.tiles[a * u.width + i];
       if (!r.visible || i === e.x && a === e.y) continue;
-      const o = $[r.type] ?? (r.fire > 0 ? "hazard" : void 0);
+      const o = J[r.type] ?? (r.fire > 0 ? "hazard" : void 0);
       if (!o) continue;
       const c = Math.max(Math.abs(i - e.x), Math.abs(a - e.y));
       c < (n.get(o)?.distance ?? 1 / 0) && n.set(o, { kind: o, pan: t(i, a), distance: c });
@@ -2067,7 +2067,7 @@ function ne(u, e, t, s = 4) {
   return [...n.values()];
 }
 export {
-  se as DungeonAudio,
-  ne as nearbyAudioCues,
-  ie as playEventSound
+  ie as DungeonAudio,
+  ae as nearbyAudioCues,
+  ne as playEventSound
 };

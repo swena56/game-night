@@ -1,7 +1,7 @@
 import { j as a } from "./shattered-chunk-react-XGxoARbO.js";
-import { dG as R, dH as D, dI as j, M as k, U as y } from "./shattered-chunk-gameNightEntry-CtCiIW9O.js";
-import { i as u } from "./shattered-chunk-IconText-BSTWQxm6.js";
-import { c as I } from "./shattered-chunk-expeditionSummary-BKg13uky.js";
+import { dP as R, dQ as D, dR as j, M as k, U as y } from "./shattered-chunk-gameNightEntry-Dh9JOYot.js";
+import { i as u } from "./shattered-chunk-IconText-JoIaIUIQ.js";
+import { c as I } from "./shattered-chunk-expeditionSummary-ExeMVvHe.js";
 const S = (e, s) => s > 0 ? Math.round(e / s * 100) : 0;
 function $(e, s, l) {
   const t = e.teams.find((r) => r.id === l);
@@ -25,7 +25,7 @@ function _(e) {
 function O(e) {
   return e.raceStatus === "cleared" ? `cleared in ${e.turns} turns` : e.raceStatus === "fallen" ? `fell on floor ${e.depth ?? 1}` : e.raceStatus === "timeout" ? `out of time on floor ${e.depth ?? 1}` : `on floor ${e.depth ?? 1}`;
 }
-function W(e) {
+function z(e) {
   const { state: s, myId: l } = e, t = s.match;
   if (!t) return null;
   const o = k[t.mode], r = s.heroes[l], d = r?.team ?? -1, c = s.settings.comp?.layout === "ffa", h = t.teams.filter((i) => i.id !== d).reduce((i, x) => i + (x.standing ?? 0), 0), f = t.turnLimit > 0 ? Math.max(0, t.turnLimit - s.turnId) : null;
@@ -76,7 +76,7 @@ function W(e) {
     )
   ] });
 }
-function z(e) {
+function H(e) {
   const s = e.state.match, l = e.state.heroes[e.myId];
   if (s?.mode === "race" && l && s.winnerTeam === null) {
     const o = s.teams.find((r) => r.id === (l.team ?? 0));
@@ -249,8 +249,8 @@ function B(e) {
   ] }) });
 }
 export {
-  z as EliminatedBanner,
-  W as MatchBar,
+  H as EliminatedBanner,
+  z as MatchBar,
   B as MatchResults,
   V as SpectatorControls
 };

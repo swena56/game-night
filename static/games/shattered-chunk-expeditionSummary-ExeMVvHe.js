@@ -1,6 +1,6 @@
-import { dJ as p, dK as b, dL as y, bO as $, dM as w, dN as S, dO as v, c7 as x, i as j, H as C } from "./shattered-chunk-gameNightEntry-CtCiIW9O.js";
-import { c as E } from "./shattered-chunk-IconText-BSTWQxm6.js";
-function B(s) {
+import { dS as p, dT as b, dU as y, bR as $, dV as w, dW as S, dX as v, cd as x, i as j, H as C } from "./shattered-chunk-gameNightEntry-Dh9JOYot.js";
+import { c as E } from "./shattered-chunk-IconText-JoIaIUIQ.js";
+function T(s) {
   const t = [
     s.relicsCollected.length > 0 ? `The ${s.heroClass} comes up into daylight carrying ${s.relicsCollected.join(", ")}. People stand back to let the light through.` : `The ${s.heroClass} comes up into daylight with empty hands and a great many scars, and nobody asks to see anything else.`
   ];
@@ -34,9 +34,9 @@ function D(s) {
   c?.quests && t.push({ icon: "🤝", text: `Helped ${c.quests} ${c.quests === 1 ? "soul" : "souls"} in the dark${c.rescues ? `, freed ${c.rescues} from chains` : ""}${c.flawless ? ", won a flawless duel" : ""}` }), (c?.telegraphsEvaded ?? 0) >= 10 && t.push({ icon: "💨", text: `Stepped out of ${c.telegraphsEvaded} marked attacks` });
   const u = (s.runAchievements ?? []).map((e) => x.find((d) => d.id === e)).filter(Boolean);
   u.length && t.push({ icon: "🏅", text: `Earned ${u.map((e) => `${e.icon} ${e.name}`).join(", ")}` }), s.config.challenges?.length && t.push({ icon: "🔥", text: `Under ${s.config.challenges.length} ${s.config.challenges.length === 1 ? "omen" : "omens"}` });
-  const f = T(s, r.length);
+  const f = B(s, r.length);
   let g;
-  return s.status === "victory" && !s.config.bossRush && !j(s.config) ? g = B({
+  return s.status === "victory" && !s.config.bossRush && !j(s.config) ? g = T({
     heroClass: C[s.hero.heroClass]?.name ?? s.hero.heroClass,
     relicsCollected: i,
     minibossesDefeated: a,
@@ -45,7 +45,7 @@ function D(s) {
     explorerSaved: n.some((e) => e.explorer?.state === "helped")
   }) : s.status === "dead" && r.length && t.push({ icon: "🕯️", text: "The torch went out, but the guardians you felled stay in the codex for the next descent." }), { highlights: t, awards: f, epilogue: g };
 }
-function T(s, t) {
+function B(s, t) {
   const n = s.runStats, r = [];
   t > 0 && r.push({ icon: "👑", name: "Boss Slayer", detail: `${t} guardian${t === 1 ? "" : "s"} felled` });
   const h = Object.values(n?.damageBySource ?? {}).reduce((o, a) => o + a, 0), m = Object.entries(n?.damageBySource ?? {}).filter(([o]) => /trap/i.test(o)).reduce((o, [, a]) => o + a, 0);

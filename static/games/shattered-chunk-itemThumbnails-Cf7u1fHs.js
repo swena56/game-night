@@ -1,6 +1,6 @@
 import * as a from "./shattered-three.js";
-import { a7 as A } from "./shattered-chunk-models-B8LugwIv.js";
-import { d$ as I } from "./shattered-chunk-gameNightEntry-CtCiIW9O.js";
+import { a7 as A } from "./shattered-chunk-models-ByRHaXlR.js";
+import { e8 as I } from "./shattered-chunk-gameNightEntry-Dh9JOYot.js";
 const L = 256, y = /* @__PURE__ */ new Map();
 let i = null, b = !1;
 function R(e = 128) {
@@ -29,7 +29,7 @@ function S(e) {
     Array.isArray(t) ? t.forEach((o) => !o.userData?.shared && o.dispose()) : t && !t.userData?.shared && t.dispose();
   });
 }
-function $() {
+function z() {
   const e = new a.Scene(), n = new a.HemisphereLight(16183007, 3879723, 1.55), r = new a.DirectionalLight(16773590, 1.85);
   r.position.set(2.4, 3.6, 2.8);
   const t = new a.DirectionalLight(9684477, 0.85);
@@ -37,7 +37,7 @@ function $() {
   const o = new a.PerspectiveCamera(32, 1, 0.1, 20);
   return o.position.set(0.95, 0.92, 1.15), o.lookAt(0, 0.18, 0), { scene: e, camera: o };
 }
-function z(e, n, r) {
+function F(e, n, r) {
   if (!e.has(n) && e.size >= L) {
     const t = e.keys().next().value;
     t !== void 0 && e.delete(t);
@@ -51,14 +51,14 @@ function v(e, n) {
 function H(e, n) {
   return y.get(v(e, n).key) ?? null;
 }
-function F(e, n) {
+function $(e, n) {
   const { col: r, isMystery: t, key: o } = v(e, n), l = y.get(o);
   if (l) return l;
   const c = R(128);
   if (!c) return null;
   let s;
   try {
-    const { scene: f, camera: E } = $(), k = t ? {
+    const { scene: f, camera: E } = z(), k = t ? {
       ...e,
       templateId: `unidentified_${e.category}`,
       identified: !1
@@ -75,7 +75,7 @@ function F(e, n) {
     const g = 0.62 / Math.max(h.x, h.y, h.z, 0.25);
     s.scale.multiplyScalar(g), s.position.set(-p.x * g, -p.y * g + 0.18, -p.z * g), s.rotation.y = Math.PI * 0.18, f.add(s), c.setSize(128, 128, !1), c.render(f, E);
     const T = c.domElement.toDataURL("image/png");
-    return z(y, o, T), T;
+    return F(y, o, T), T;
   } catch (f) {
     return console.error("[torchworn] item thumbnail render failed", f), null;
   } finally {
@@ -95,7 +95,7 @@ function C() {
     const r = m.shift(), t = d.get(r);
     if (!t || (d.delete(r), t.listeners.size === 0)) continue;
     n++;
-    const o = F(t.item, t.col);
+    const o = $(t.item, t.col);
     for (const l of [...t.listeners])
       try {
         l(o);
@@ -122,6 +122,6 @@ function U(e, n, r) {
 }
 export {
   H as getCachedItemThumbnail,
-  F as getItemThumbnailUrl,
+  $ as getItemThumbnailUrl,
   U as requestItemThumbnail
 };

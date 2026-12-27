@@ -10,7 +10,7 @@ function n(i) {
   return (e.resolutionScale === 0.5 || e.resolutionScale === 0.75 || e.resolutionScale === 1) && (t.resolutionScale = e.resolutionScale), (e.pixelRatio === 1 || e.pixelRatio === 1.5 || e.pixelRatio === 2) && (t.pixelRatio = e.pixelRatio), (e.shadowSize === 0 || e.shadowSize === 512 || e.shadowSize === 1024 || e.shadowSize === 2048) && (t.shadowSize = e.shadowSize), (e.particleQuality === "low" || e.particleQuality === "medium" || e.particleQuality === "high" || e.particleQuality === "ultra") && (t.particleQuality = e.particleQuality), (e.textureDetail === "shared" || e.textureDetail === "detailed") && (t.textureDetail = e.textureDetail), (e.torchBudget === 0 || e.torchBudget === 2 || e.torchBudget === 4 || e.torchBudget === 6 || e.torchBudget === 8) && (t.torchBudget = e.torchBudget), typeof e.postProcessing == "boolean" && (t.postProcessing = e.postProcessing), (e.postSamples === 0 || e.postSamples === 2 || e.postSamples === 4) && (t.postSamples = e.postSamples), typeof e.atmosphere == "boolean" && (t.atmosphere = e.atmosphere), typeof e.ambientOcclusion == "boolean" && (t.ambientOcclusion = e.ambientOcclusion), typeof e.reflections == "boolean" && (t.reflections = e.reflections), (e.modelDetail === "full" || e.modelDetail === "adaptive") && (t.modelDetail = e.modelDetail), t;
 }
 function u(i, e, t) {
-  const o = n(e), s = c[i], l = t.mobile || t.software ? 1 : 2, r = Math.min(Math.max(0.1, t.pixelRatio), o.pixelRatio ?? s.pixelRatio, l) * (o.resolutionScale ?? 1), a = !t.software && (o.postProcessing ?? s.postProcessing), p = o.postSamples ?? (i === "low" ? 0 : 4);
+  const o = n(e), s = c[i], l = t.mobile || t.software ? 1 : 2, r = Math.min(Math.max(0.1, t.pixelRatio || 1), o.pixelRatio ?? s.pixelRatio, l) * (o.resolutionScale ?? 1), a = !t.software && (o.postProcessing ?? s.postProcessing), p = o.postSamples ?? (i === "low" ? 0 : 4);
   return {
     pixelRatio: r,
     shadowSize: t.software ? 0 : o.shadowSize ?? s.shadowSize,
@@ -29,7 +29,6 @@ function u(i, e, t) {
   };
 }
 export {
-  c as G,
   u as r,
   n as s
 };
