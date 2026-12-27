@@ -21,7 +21,7 @@ import { anyHeroAt, occupiedByFoe, standable, targets, type MoveCtx, type Target
 import { arenaSconces, arenaTiles, bossRoom, placeLit, shapeTiles, type Tiles } from './encounterShapes';
 import {
   activeConditions, announce, breakLeft, conditionMult, consider, considerAll, continueWindup, FAR, FAR_PATIENCE, fell, fellPillars, openSpots, snuff, summon, tally, tickEncounter,
-  type BossAttack, type Choice, type Condition, type Encounter, type Summon,
+  partnerFor, type BossAttack, type Choice, type Condition, type Encounter, type Summon,
 } from './encounter';
 import { chooseTies, floorTies, hasTie, tieFacts, type TieId } from './encounterTies';
 
@@ -403,9 +403,13 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     attacks: ['tidal_slam', 'undertow', 'ooze_rain', 'flood_surge', 'drowning_pull'],
     reach: 'drowning_pull',
     rotation: [['tidal_slam', 'undertow'], ['ooze_rain', 'tidal_slam', 'undertow'], ['flood_surge', 'tidal_slam', 'undertow', 'ooze_rain']],
-    cooldown: [3, 3, 2],
-    presses: 4,
-    patience: 5,
+    cooldown: [1, 1, 1],
+    presses: 2,
+    pairs: {
+      ooze_rain: [{ with: 'undertow', counter: 'Out of the square, and not along the line to it.' }],
+      tidal_slam: [{ with: 'flood_surge', counter: 'Out of the ring, onto dry stone.', late: true }, { with: 'ooze_rain', counter: 'Out of the ring and out of the square.' }],
+      undertow: [{ with: 'ooze_rain', counter: 'Sideways, and clear of the square.' }],
+    },
     basic: [1.1, 1.2, 1.3],
     weight: 1.7,
     conditions: [
@@ -437,8 +441,13 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     reach: 'from_the_dark',
     rotation: [['shuriken_fan', 'snuff_flame', 'shadow_step'], ['fire_line', 'shuriken_fan', 'snuff_flame', 'shadow_step'], ['lights_out', 'shadow_step', 'shuriken_fan', 'snuff_flame', 'fire_line']],
     cooldown: [2, 1, 1],
-    presses: 3,
+    presses: 2,
     basic: [0.95, 1.05, 1.15],
+    pairs: {
+      lights_out: [{ with: 'shuriken_fan', counter: 'Into firelight, but not in front of him.' }, { with: 'fire_line', counter: 'Into firelight, but off his line.' }],
+      fire_line: [{ with: 'shuriken_fan', counter: 'Off the line and out of the fan.' }, { with: 'snuff_flame', counter: 'Off the line. Hit him now and the light stays on.' }],
+      shuriken_fan: [{ with: 'snuff_flame', counter: 'Out of the fan. Hit him now and the light stays on.' }],
+    },
     weight: 1.8,
     conditions: [
       { id: 'shadowed', icon: '🌑', label: 'In shadow', text: 'Half there: hurt 30% less. Light the sconce nearest him.', mult: 0.7, when: (f, b) => !placeLit(f, b.x, b.y) },
@@ -470,10 +479,15 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     attacks: ['overdrive_slam', 'piston_line', 'steam_vent', 'cool_down'],
     reach: 'piston_line',
     rotation: [['cool_down', 'overdrive_slam', 'piston_line'], ['cool_down', 'piston_line', 'overdrive_slam', 'steam_vent'], ['cool_down', 'overdrive_slam', 'steam_vent', 'piston_line']],
-    cooldown: [2, 1, 1],
-    presses: 3,
+    cooldown: [1, 1, 0],
+    presses: 2,
     basic: [1.1, 1.2, 1.3],
     weight: 1.6,
+    pairs: {
+      overdrive_slam: [{ with: 'steam_vent', counter: 'Out of the ring, and not straight out: on a diagonal.' }],
+      piston_line: [{ with: 'steam_vent', counter: 'Off its line, and off the other three jets.' }],
+      steam_vent: [{ with: 'piston_line', counter: 'Onto a diagonal, off its line.' }],
+    },
     conditions: [
       { id: 'core_open', icon: '🌡️', label: 'Core open', text: 'Its plates are open to cool: hurt 35% more.', mult: 1.35, when: (f, b) => open(f, b) && (b.tally?.core_open ?? 0) > 0 },
       { id: 'plated', icon: '🛡️', label: 'Plates shut', text: 'Hurt 15% less until it overheats, crashes or reels.', mult: 0.85, when: (f, b) => !open(f, b) },
@@ -495,9 +509,14 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     attacks: ['bone_lance', 'necrotic_nova', 'raise_court', 'royal_decree', 'tithe', 'royal_summons'],
     reach: 'royal_summons',
     rotation: [['bone_lance', 'necrotic_nova', 'raise_court'], ['royal_decree', 'necrotic_nova', 'raise_court', 'bone_lance'], ['tithe', 'royal_decree', 'necrotic_nova', 'bone_lance', 'raise_court']],
-    cooldown: [2, 2, 1],
-    presses: 4,
+    cooldown: [3, 5, 6],
+    presses: 3,
     basic: [1.05, 1.15, 1.25],
+    pairs: {
+      royal_decree: [{ with: 'bone_lance', counter: 'Out of his sight and off the line.' }],
+      necrotic_nova: [{ with: 'bone_lance', counter: 'Two steps back, and off the line.' }],
+      raise_court: [{ with: 'bone_lance', counter: 'Off the line. A grave you stand on stays shut.' }],
+    },
     weight: 2,
     conditions: [
       { id: 'attended', icon: '👑', label: 'Attended', text: 'A retainer at his side takes part of each blow: hurt 20% less.', mult: 0.8, when: (f, b) => f.enemies.some((e) => e.hp > 0 && e.summonerId === b.id && !e.wardFor && chebyshev(e.x, e.y, b.x, b.y) <= 1) },
@@ -525,9 +544,15 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
       ['rift_cross', 'pale_echoes', 'cosmic_beam', 'rift_rain', 'open_gaze'],
       ['dark_tide', 'cosmic_beam', 'devour_light', 'open_gaze', 'rift_cross', 'pale_echoes'],
     ],
-    cooldown: [2, 1, 1],
+    cooldown: [2, 2, 1],
     presses: 3,
     basic: [0.7, 0.85, 1],
+    pairs: {
+      dark_tide: [{ with: 'rift_cross', counter: 'Into the light, and off the cross.' }],
+      cosmic_beam: [{ with: 'rift_rain', counter: 'Off the line and out of the square.' }],
+      open_gaze: [{ with: 'rift_rain', counter: 'Behind stone, and out of the square.' }],
+      rift_cross: [{ with: 'devour_light', counter: 'Off the cross. Hurt it and it lets the flame go.', late: true }, { with: 'rift_rain', counter: 'Two steps, clear of the square and the cross.' }],
+    },
     weight: 1.6,
     conditions: [
       { id: 'staring', icon: '👁️', label: 'Eye open', text: 'While it stares it can be hurt: 30% more.', mult: 1.3, when: (_f, b) => b.windup?.moveId === 'open_gaze' || b.windup?.moveId === 'cosmic_beam' },
@@ -728,7 +753,9 @@ export function advanceBossPhase(c: MoveCtx, threshold?: number): boolean {
  * costs the boss its turn makes a hero who reads the marks safer than one with no marks to read: over 95 marked attacks
  * against real runs' gear, none landed and each bought a free turn. Behind a ward it only casts.
  */
-function freeHand(e: Enemy, floor: Pick<DungeonFloor, 'hard'>): boolean {
+function freeHand(e: Enemy, floor: DungeonFloor): boolean {
+  // Auric leaves the fighting to his court while any of it stands
+  if (e.kind === 'sovereign_auric' && !floor.hard && floor.enemies.some((x) => x.hp > 0 && x.summonerId === e.id && !x.wardFor)) return false;
   return (floor.hard || (isScriptedBoss(e.kind) && (e.bossPhase ?? 1) >= BOSS_SCRIPTS[e.kind].presses)) && !e.stageWard;
 }
 
@@ -742,7 +769,7 @@ function chainAttack(c: MoveCtx, script: Encounter): void {
     if (a.now) continue;
     const choice = consider(c, a);
     if (choice.why !== null) continue;
-    announce(c, a, choice);
+    announce(c, a, choice, partnerFor(c, script, a, choice, BOSS_ATTACKS));
     e.bossMoveIdx = (i + 1) % rot.length;
     e.moveCooldown = script.cooldown[(e.bossPhase ?? 1) - 1];
     return;
@@ -780,7 +807,7 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
   }
 
   if (e.windup) {
-    continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight, script.presses);
+    continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight, script.presses, e.windup.also && BOSS_ATTACKS[e.windup.also.moveId]);
     // the last stage of those that press: one attack runs into the next, marked as it lands. The marks are drawn from where everyone stands now
     if (!e.windup && (e.bossPhase ?? 1) >= 3 && (c.floor.hard || script.presses < 4) && !e.stageWard && !(e.recoveryTurns ?? 0) && tally(e, 'pair', 1) % 2 === 1) chainAttack(c, script);
     return { timeSpent: 1 };
@@ -813,7 +840,7 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
     if (a.now) {
       if (!a.now(c)) continue;
       if (a.rest) tally(e, `rest_${a.id}`, a.rest);
-    } else announce(c, a, choice);
+    } else announce(c, a, choice, partnerFor(c, script, a, choice, BOSS_ATTACKS));
     e.bossMoveIdx = (i + 1) % rot.length;
     e.moveCooldown = script.cooldown[stage - 1];
     return e.windup && freeHand(e, c.floor) ? null : { timeSpent: 1 };

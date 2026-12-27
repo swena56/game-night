@@ -530,7 +530,9 @@ export interface Enemy {
   /** Round 2 signature moves: a telegraphed move waiting to land on these tiles on the foe's next turn. */
   windup?: { moveId: string; tiles: { x: number; y: number }[]; fromX: number; fromY: number; name?: string; icon?: string; hpAt?: number; threatenedHeroIds?: string[];
     /** Guardians (encounter.ts): boss turns until it lands, how many there were, how it stands, and how to answer it. */
-    turns?: number; total?: number; pose?: import('./encounter').BossPose; counter?: string };
+    turns?: number; total?: number; pose?: import('./encounter').BossPose; counter?: string;
+    /** Two attacks at once (encounter.ts): `tiles` is everything marked, `own` the first attack's part of it, `also` the second's. */
+    own?: { x: number; y: number }[]; also?: { moveId: string; tiles: { x: number; y: number }[] } };
   /** Guardians: numbers an encounter keeps on its boss (summons so far, heat, attacks resting). */
   tally?: Record<string, number>;
   /** Guardians: the kind of shot last used on it from afar, and how many running (bossScripts.ts measured). */
