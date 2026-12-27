@@ -45,8 +45,10 @@ const won = rows.reduce((a, r) => a + r.won, 0);
 const runs = rows.reduce((a, r) => a + r.runs, 0);
 const stuck = rows.reduce((a, r) => a + r.stuck, 0);
 const rate = won / runs;
-const ok = rows.length === ALL_CLASSES.length && rate >= LOW && rate <= HIGH && stuck === 0;
-console.log(`total     ${won}/${runs} = ${Math.round(rate * 100)}% (band ${LOW * 100}-${HIGH * 100}%)${stuck ? `, ${stuck} never ended` : ''}: ${ok ? 'OK' : 'FAILED'}`);
+// a run whose process was killed leaves no row: that is a failed measurement, not a smaller one
+const lost = perClass * ALL_CLASSES.length - runs;
+const ok = rows.length === ALL_CLASSES.length && lost === 0 && rate >= LOW && rate <= HIGH && stuck === 0;
+console.log(`total     ${won}/${runs} = ${Math.round(rate * 100)}% (band ${LOW * 100}-${HIGH * 100}%)${stuck ? `, ${stuck} never ended` : ''}${lost ? `, ${lost} lost (out of memory?): run it again` : ''}: ${ok ? 'OK' : 'FAILED'}`);
 const json = flag('--json');
 if (json) writeFileSync(json, JSON.stringify({ date: new Date().toISOString(), prefix, won, runs, rate: +rate.toFixed(3), stuck, classes: rows }, null, 1));
 process.exitCode = ok ? 0 : 1;

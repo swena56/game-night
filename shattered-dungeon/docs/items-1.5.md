@@ -68,12 +68,12 @@ All are data for the property engine (`affixData.ts` conditions and triggers), s
 
 | Piece | Region | Style | Does |
 |---|---|---|---|
-| Diver's Helm | Cisterns | water | Standing in water, blows hurt 15% less |
-| Lamplighter's Cap | Cisterns | light | In good light, +8% accuracy. Kindling a sconce gives 6 sanity |
-| Watchman's Kettle Hat | Gaol | defence | Charged blows, and blows from elites and guardians, hurt 10% less |
+| Diver's Helm | Cisterns | water | Standing in water, blows hurt 12% less |
+| Lamplighter's Cap | Cisterns | light | In good light, +6% accuracy. Kindling a sconce gives 6 sanity |
+| Watchman's Kettle Hat | Gaol | defence | Charged blows, and blows from elites and guardians, hurt 8% less |
 | Pit Helmet | Warren | heavy | +1 armor, and nothing else to remember |
-| Rodwright's Circlet | Metropolis | wands | Wands and spells hit 10% harder |
-| Court Mask | Metropolis | precision | +10% critical chance against a foe with no other foe near it |
+| Rodwright's Circlet | Metropolis | wands | Wands and spells hit 8% harder |
+| Court Mask | Metropolis | precision | +8% critical chance against a foe with no other foe near it |
 | Ash Veil | Halls | mind | The dark costs you 20% less sanity |
 | Gloamhood | sold | dark | In darkness, foes notice you from 1 tile less |
 
@@ -81,26 +81,26 @@ All are data for the property engine (`affixData.ts` conditions and triggers), s
 
 | Piece | Region | Style | Does |
 |---|---|---|---|
-| Fighter's Wraps | Gaol | heavy | +10% damage with two or more foes beside you |
-| Cutpurse Gloves | Gaol | dark | +12% damage to a foe you catch unaware |
-| Tanner's Gauntlets | Cisterns | venom | Every fourth hit poisons for 3 turns |
-| Pikeman's Grips | Warren | precision | +12% damage to a foe that is winding up |
-| Linesman's Gloves | Warren | storm | Using a wand charges you: the next hit arcs a quarter of it to foes nearby (every 4 turns) |
+| Fighter's Wraps | Gaol | heavy | +8% damage with two or more foes beside you |
+| Cutpurse Gloves | Gaol | dark | +10% damage to a foe you catch unaware |
+| Tanner's Gauntlets | Cisterns | venom | Every fifth hit poisons for 3 turns |
+| Pikeman's Grips | Warren | precision | +10% damage to a foe that is winding up |
+| Linesman's Gloves | Warren | storm | Using a wand charges you: the next hit arcs a fifth of it to foes nearby (every 4 turns) |
 | Rimed Mitts | Metropolis | frost | Every fourth hit chills for 2 turns |
-| Furnace Mitts | Halls | fire | +12% damage to burning foes |
-| Herbalist's Gloves | sold | alchemy | Using or throwing a seed gives 4 shielding (every 6 turns) |
+| Furnace Mitts | Halls | fire | +10% damage to burning foes |
+| Herbalist's Gloves | sold | alchemy | Using or throwing a seed gives 3 shielding (every 6 turns) |
 
 ### Boots
 
 | Piece | Region | Style | Does |
 |---|---|---|---|
-| Cistern Waders | Cisterns | water | Standing in water, +15% evasion |
+| Cistern Waders | Cisterns | water | Standing in water, +12% evasion |
 | Soft Soles | Gaol | dark | Your blows are heard 2 tiles less far |
-| Hobnailed Boots | Warren | defence | With a wall right beside you, blows hurt 10% less |
-| Sapper's Boots | Warren | elemental | Fire, gas, traps and shocks hurt 25% less |
+| Hobnailed Boots | Warren | defence | With a wall right beside you, blows hurt 8% less |
+| Sapper's Boots | Warren | elemental | Fire, gas, traps and shocks hurt 20% less |
 | Courier's Boots | Metropolis | pace | You move 6% faster |
-| Duelling Slippers | Metropolis | precision | Evading a blow gives 4 shielding (every 4 turns) |
-| Gravedigger's Boots | Halls | curse | +12% evasion while you wear anything cursed or with a pact |
+| Duelling Slippers | Metropolis | precision | Evading a blow gives 3 shielding (every 4 turns) |
+| Gravedigger's Boots | Halls | curse | +10% evasion while you wear anything cursed or with a pact |
 | Pilgrim's Sandals | sold | light | Your torch burns 8% less oil |
 
 ### Trinkets
@@ -111,9 +111,9 @@ Six styles had no trinket. Like the others, each has a price.
 |---|---|---|---|
 | Rimeheart | frost | Every fifth hit freezes the water round the foe and chills it for 3 turns | Your torch burns 10% faster |
 | Coilspring | storm | Using a wand charges you: your next hit arcs 40% of it to foes nearby (every 6 turns) | Shocks, fire and traps hurt you 20% more |
-| Adderstone | venom | A hit on a poisoned foe deepens the poison by 1, up to 4 a turn | -6% damage from the blow itself |
-| Still-Head | alchemy | A potion or scroll gives 8 shielding (every 8 turns) | Food, potions and gear heal you 10% less |
-| Gallows Token | curse | With one cursed or pact piece worn, +8% damage; with three, blows hurt 12% less too | The Hollow notices you half again as fast |
+| Adderstone | venom | A hit on a poisoned foe deepens the poison by 1, up to 3 a turn | -6% damage from the blow itself |
+| Still-Head | alchemy | A potion or scroll gives 5 shielding (every 8 turns) | Food, potions and gear heal you 10% less |
+| Gallows Token | curse | With one cursed or pact piece worn, +6% damage; with three, blows hurt 10% less too | The Hollow notices you half again as fast |
 | Plumb Bob | precision | Your critical hits strike a quarter harder | Foes notice you from 1 tile farther |
 
 ## Items no bot run turned up

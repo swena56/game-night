@@ -155,26 +155,26 @@ describe('what they do', () => {
     fireGear(r.ctx, r.h, 'hit', { foe: a, damage: 20 });
     expect(r.hurt).toEqual([8, 8]);
   });
-  it('Adderstone deepens poison to 4 and no further', () => {
+  it('Adderstone deepens poison to 3 and no further', () => {
     const r = rig();
     r.wear('artifact_adderstone');
     const a = r.foe(1);
     a.statuses.push({ kind: 'poison', duration: 20, power: 2 } as never);
     for (let i = 0; i < 6; i++) { fireGear(r.ctx, r.h, 'hit', { foe: a, damage: 5 }); r.turn(); }
-    expect(a.statuses[0].power).toBe(4);
+    expect(a.statuses[0].power).toBe(3);
   });
   it('Still-Head and the gloves shield you, up to a point', () => {
     const r = rig();
     r.wear('artifact_still_head');
     fireGear(r.ctx, r.h, 'consume');
-    expect(r.h.shield).toBe(8);
+    expect(r.h.shield).toBe(5);
     r.turn(8);
     fireGear(r.ctx, r.h, 'consume');
-    expect(r.h.shield).toBe(12);
+    expect(r.h.shield).toBe(10);
     const s = rig();
     s.wear('gloves_herbalist');
     fireGear(s.ctx, s.h, 'sow');
-    expect(s.h.shield).toBe(4);
+    expect(s.h.shield).toBe(3);
   });
   it('the cap pays for three sconces a floor', () => {
     const r = rig();
