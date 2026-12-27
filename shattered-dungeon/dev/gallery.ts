@@ -102,6 +102,7 @@ if (set === 'heroes') {
         vis.body.scale.set(vis.baseScale * (1 + walk.squash * 0.5), vis.baseScale * (1 - walk.squash), vis.baseScale * (1 + walk.squash * 0.5));
       }
     }
+    vis.root.userData.body = vis.body;
     return vis.root;
   } });
 } else if (set === 'props') {
@@ -277,13 +278,15 @@ if (q.get('outline') === '1') {
   scene.background = new THREE.Color(0x8d8d8d);
   floor.visible = false;
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
-  for (const obj of objs) obj.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh && !(child as THREE.Sprite).isSprite) return;
-    const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
-    if (m.transparent && m.opacity < 0.6) child.visible = false; // glows and floor shadows are not the body
-    else if (mesh.isMesh) mesh.material = black;
-  });
+  for (const obj of objs) {
+    const body = obj.userData.body as THREE.Object3D | undefined;
+    if (body) for (const c of obj.children) c.visible = c === body; // not its bars, floor rings or shadow
+    obj.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if ((child as THREE.Sprite).isSprite || mesh.geometry?.type === 'PlaneGeometry' || mesh.geometry?.type === 'CircleGeometry') child.visible = false;
+      else if (mesh.isMesh) mesh.material = black;
+    });
+  }
 }
 renderer.render(scene, cam);
 const l = document.getElementById('l')!;
