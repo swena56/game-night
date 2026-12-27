@@ -1,4 +1,5 @@
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero, type TrapKind } from './types';
+import { briarBark } from './capstones';
 import { getTile, inBounds, isSolid } from './fov';
 import { answerWays } from './wayAnswers';
 import type { SeededRNG } from './rng';
@@ -299,6 +300,7 @@ export function triggerTrap(
   cell.type = TileType.TrapTriggered;
   events.emit({ type: 'trap_triggered', x, y, kind });
   if (!floor.plainSenses && kind !== 'alarm') makeNoise(floor, x, y, LOUDNESS.trap, events);
+  if (!floor.plainSenses && target.isHero) briarBark(hero, (t, tone) => cb.addLog(t, tone));
 
   if (kind === 'fire') {
     igniteArea(floor, x, y, 1);

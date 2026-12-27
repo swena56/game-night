@@ -10,7 +10,7 @@ import { TORCH_MAX } from './light';
 import type { EndingId } from './endings';
 import type { EnemyKind, GameConfig, Hero, Item } from './types';
 
-export type OriginId = 'quartermaster' | 'debtor' | 'surveyor' | 'frayed' | 'lampwright' | 'rest_vow';
+export type OriginId = 'quartermaster' | 'debtor' | 'surveyor' | 'frayed' | 'lampwright' | 'rest_vow' | 'abyss_touched' | 'bell_ringer';
 
 export interface OriginDef {
   id: OriginId;
@@ -31,6 +31,8 @@ export const ORIGINS: readonly OriginDef[] = [
   { id: 'frayed', name: 'Already Frayed', icon: '🫥', gives: 'A Potion of Invisibility, and the dark has things to show you from the first step.', takes: 'You begin with your sanity at 50.', by: { met: 'hollow' }, hint: 'Stay in the dark long enough to be noticed.' },
   { id: 'lampwright', name: "Lampwright's Heir", icon: '🔥', gives: 'A flask of lumen oil and two more of lamp oil.', takes: 'No food and no potions in your pack.', by: { ending: 'rekindled' }, hint: 'One way the story can end.' },
   { id: 'rest_vow', name: 'Vow of Rest', icon: '⭕', gives: 'Two scrolls of lullaby, already known.', takes: '5 less maximum health.', by: { ending: 'last_verse' }, hint: 'One way the story can end.' },
+  { id: 'abyss_touched', name: 'Abyss-Touched', icon: '🌀', gives: 'A Scroll of Teleportation and a flask of lumen oil, already known.', takes: '6 less maximum health.', by: { badge: 'endless_30' }, hint: 'Reach Floor 30 in the Endless Depths.' },
+  { id: 'bell_ringer', name: 'Echo-Bound', icon: '🔔', gives: 'A Potion of Haste and a Scroll of Remove Curse, both already known.', takes: 'Two fewer backpack slots all run.', by: { badge: 'flawless_duel' }, hint: "Win the Ashen Fencing Master's flawless duel." },
 ];
 export const ORIGIN_BY_ID: ReadonlyMap<string, OriginDef> = new Map(ORIGINS.map((o) => [o.id, o]));
 
@@ -81,6 +83,19 @@ export function applyOrigin(hero: Hero, config: GameConfig, make: (tpl: string, 
       learned.push('scroll_lullaby');
       hero.maxHp = Math.max(8, hero.maxHp - 5);
       hero.hp = hero.maxHp;
+      break;
+    case 'abyss_touched':
+      give('scroll_teleport', 1);
+      give('oil_lumen', 1);
+      learned.push('scroll_teleport');
+      hero.maxHp = Math.max(8, hero.maxHp - 6);
+      hero.hp = hero.maxHp;
+      break;
+    case 'bell_ringer':
+      give('potion_haste', 1);
+      give('scroll_remove_curse', 1);
+      learned.push('potion_haste', 'scroll_remove_curse');
+      hero.packSlots = (hero.packSlots ?? 0) - 2;
       break;
   }
   return learned;

@@ -5,7 +5,7 @@ import type { Item } from '../../core/types';
 import { ItemIcon } from '../ItemIcon';
 import { UiIcon } from '../UiIcon';
 
-export type AimKind = 'throw' | 'zap' | 'duelist' | 'kick' | 'flare';
+export type AimKind = 'throw' | 'zap' | 'duelist' | 'kick' | 'flare' | 'spirit_spark';
 
 export interface AimUnder { title: string; enemyHp?: number; enemyMaxHp?: number }
 
@@ -16,6 +16,7 @@ export function aimText(kind: AimKind, o: { item?: string; charges?: string; art
     case 'duelist': return { what: o.art ?? 'Weapon art', how: 'Pick a ringed foe, or press again for the nearest' };
     case 'kick': return { what: 'Kick', how: 'Pick a foe beside you' };
     case 'flare': return { what: 'Flare, 30 oil', how: 'Pick a tile you can see' };
+    case 'spirit_spark': return { what: 'Spirit Spark', how: 'Pick a tile within 6 tiles (shields adjacent ally or lights area)' };
   }
 }
 

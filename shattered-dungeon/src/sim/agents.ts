@@ -537,7 +537,7 @@ function* exploiter(ctx: AgentContext): Generator<void, void, void> {
       { m: 'acceptChallenge', a: ['no-such-room'] }, { m: 'activateShrine', a: ['no-such-shrine'] }, { m: 'answerMeeting', a: ['no-such-answer'] }, { m: 'activateShrine', a: ['no-such-shrine', true] }, { m: 'pickupGroundItem', a: ['no-such-item'] },
       { m: 'useShopService', a: [{ service: 'temper', itemId: worn?.id, price: 0 }] }, { m: 'useShopService', a: [{ service: 'mend', price: -50 }] },
       { m: 'kickAt', a: [h.x + 5, h.y] }, { m: 'kickAt', a: [-1, -1] }, { m: 'useWeaponArt', a: [-5, 999] }, { m: 'toggleDoorAjar', a: [-1, 0] }, { m: 'tossFlare', a: [-3, 4000] },
-      { m: 'brewRecipe', a: ['no-such-recipe'] }, { m: 'imbueStaff', a: ['no-such-wand'] }, { m: 'claimBranchRelic', a: [] }, { m: 'continueEndless', a: [] }, { m: 'pickRushDraft', a: ['no-such-item'] },
+      { m: 'brewRecipe', a: ['no-such-recipe'] }, { m: 'imbueStaff', a: ['no-such-wand'] }, { m: 'claimBranchRelic', a: [] }, { m: 'continueEndless', a: [] }, { m: 'continueEndlessRush', a: [] }, { m: 'chooseAbyssalCache', a: ['no-such-cache'] }, { m: 'pickRushDraft', a: ['no-such-item'] },
       { m: 'socketRuneOnItem', a: ['no-such-rune', worn?.id ?? ''] }, { m: 'gambleCurioChest', a: ['no-such-tier'] }, { m: 'craftReinforceWithScrap', a: ['no-such-item'] },
       { m: 'craftRerollAffixes', a: ['no-such-item'] }, { m: 'swapGroundItem', a: ['no-such-item', it?.id ?? '', 'salvage'] },
       { m: 'moveOrAct', a: [0, 0] }, { m: 'moveOrAct', a: [7, 0] }, { m: 'moveOrAct', a: [0.5, 0] },

@@ -286,6 +286,11 @@ export const InspectCard: React.FC<InspectCardProps> = ({
                 <UiIcon name="bolt" size={13} /> Unaware of you: this hit is certain
               </div>
             )}
+            {turnPreview?.tacticalNote && (
+              <div className="spd-hint-line" data-testid="turn-tactical-note" style={{ color: 'var(--gold-hi)' }}>
+                {turnPreview.tacticalNote}
+              </div>
+            )}
             <div className="spd-hint-line" style={{ marginTop: 3 }}>
               {hoverInfo.detail}
             </div>
@@ -327,6 +332,11 @@ export const InspectCard: React.FC<InspectCardProps> = ({
           {turnPreview.newLosEnemies.length > 0
             ? ` · In sight of: ${turnPreview.newLosEnemies.map((e) => e.name).join(', ')}`
             : ''}
+          {turnPreview.tacticalNote && (
+            <span data-testid="turn-tactical-note" style={{ display: 'block', color: 'var(--gold-hi)' }}>
+              {turnPreview.tacticalNote}
+            </span>
+          )}
         </div>
       )}
     </div>

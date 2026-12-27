@@ -58,6 +58,11 @@ export function rarityRank(r: Rarity): number {
 export { AFFIX_BY_ID, AFFIX_DEFS, type AffixDef, type AffixTier } from './affixData';
 
 export const AWAKENING_CAP = 3;
+export const ABYSSAL_AWAKENING_CAP = 5;
+
+export function awakeningCap(endless = false): number {
+  return endless ? ABYSSAL_AWAKENING_CAP : AWAKENING_CAP;
+}
 
 const MYTHIC_TITLES: readonly string[] = ['Ember of the First Torch', 'Heart of the Shattered Crown', 'Dawnforged', 'Worldroot', 'Ashen Oath', 'Lightbringer'];
 const LEGENDARY_TRINKET_TITLES: readonly string[] = ['the Wanderer', 'the Deep King', 'the Lantern Saint', 'the Hollow Moon', 'the Last Warden'];
@@ -248,9 +253,9 @@ export function retuneTarget(item: Item): AffixDef | null {
   return defs.find((d) => d.tier === 'notable' || d.tier === 'charm') ?? defs.find((d) => d.tier === 'minor') ?? null;
 }
 
-export function retuneRefusal(item: Item): string | null {
+export function retuneRefusal(item: Item, maxRetunes = RETUNES): string | null {
   if (!retuneTarget(item)) return pactOf(item) ? 'A pact can not be reworked.' : 'It has no property to rework.';
-  if ((item.retunes ?? 0) >= RETUNES) return `It has been reworked ${RETUNES} times and will take no more.`;
+  if ((item.retunes ?? 0) >= maxRetunes) return `It has been reworked ${maxRetunes} times and will take no more.`;
   return null;
 }
 
@@ -258,9 +263,9 @@ export function retuneRefusal(item: Item): string | null {
  * Swap one property for another of the same tier; signature powers, pacts and everything else stay. What it becomes is
  * fixed by the item and how often it was reworked, so asking again after a reload gives the same answer.
  */
-export function retune(item: Item): { from: AffixDef; to: AffixDef } | null {
+export function retune(item: Item, maxRetunes = RETUNES): { from: AffixDef; to: AffixDef } | null {
   const from = retuneTarget(item);
-  if (!from || retuneRefusal(item)) return null;
+  if (!from || retuneRefusal(item, maxRetunes)) return null;
   const pool = affixPool(item, from.tier);
   if (!pool.length) return null;
   const n = item.retunes ?? 0;
@@ -389,11 +394,11 @@ export function rarityName(item: Item, baseName: string, identified: boolean): s
  * Mythic Awakening: a region boss fell. Every Awakening item the hero carries or wears grows +1 (up to the cap).
  * Returns the items that grew.
  */
-export function awakenItems(hero: Pick<Hero, 'inventory' | 'equipment'>): Item[] {
+export function awakenItems(hero: Pick<Hero, 'inventory' | 'equipment'>, cap = AWAKENING_CAP): Item[] {
   const grown: Item[] = [];
   const all = [...hero.inventory, hero.equipment.weapon, hero.equipment.armor, hero.equipment.ring];
   for (const it of all) {
-    if (!it || !hasAffix(it, 'awakening') || (it.awakened ?? 0) >= AWAKENING_CAP) continue;
+    if (!it || !hasAffix(it, 'awakening') || (it.awakened ?? 0) >= cap) continue;
     it.awakened = (it.awakened ?? 0) + 1;
     it.level += 1;
     grown.push(it);

@@ -36,6 +36,9 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'daily_win', icon: '📅', name: 'Daily Champion', desc: 'Win a Daily run.' },
   { id: 'rush_champion', icon: '🔥', name: 'Rush Champion', desc: 'Beat all five bosses in Boss Rush.', spoiler: true },
   { id: 'endless_30', icon: '🌀', name: 'Into the Endless', desc: 'Reach Floor 30 in the Endless Depths.', spoiler: true },
+  { id: 'endless_40', icon: '🌘', name: 'Deepest Echo', desc: 'Reach Floor 40 in the Endless Depths.', spoiler: true },
+  { id: 'endless_50', icon: '🌑', name: 'Heart of the Abyss', desc: 'Reach Floor 50 in the Endless Depths.', spoiler: true },
+  { id: 'endless_rush_10', icon: '🌋', name: 'Endless Gauntlet', desc: 'Reach Stage 11+ (Depth 50 defeated) in Endless Boss Rush.', spoiler: true },
   { id: 'heroic_win', icon: '🏆', name: 'Heroic Deed', desc: 'Win a Heroic run.' },
   { id: 'short_win', icon: '⚡', name: 'Sprinter', desc: 'Win a Short Run.' },
   { id: 'challenger', icon: '🎯', name: 'Challenger', desc: 'Win with at least one challenge on.' },
@@ -101,6 +104,9 @@ export function achievementsFor(state: GameState): string[] {
     if (h.deepestFloor >= 20) out.push('deep_20');
   }
   if (cfg.endless && h.deepestFloor >= 30) out.push('endless_30');
+  if (cfg.endless && h.deepestFloor >= 40) out.push('endless_40');
+  if (cfg.endless && h.deepestFloor >= 50) out.push('endless_50');
+  if (rush && cfg.endlessRush && (state.rush?.stage ?? 0) >= 10) out.push('endless_rush_10');
   if (h.level >= 15) out.push('level_15');
   if (h.kills >= 100) out.push('slayer_100');
   if ((rs?.quests ?? 0) >= 1) out.push('quest_done');

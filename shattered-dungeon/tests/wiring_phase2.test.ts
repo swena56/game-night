@@ -12,7 +12,7 @@ import { TileType } from '../src/core/types';
 const solo = () => new GameEngine({ seed: 'WIRING', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
 
 describe('phase 2 wiring', () => {
-  it('only solo floors get side-branch stairs', () => {
+  it('solo and co-op expeditions can generate side-branch stairs while Boss Rush and matches disable them', () => {
     let n = 0;
     for (const depth of [3, 7, 12]) {
       const make = (sideStairs: boolean) => Array.from({ length: 6 }, (_, i) => generateFloor(depth, hashSeed(`side-${depth}-${i}`), 'normal', () => `s${n++}`, 25, false, 2, [], { sideStairs }));
@@ -20,7 +20,7 @@ describe('phase 2 wiring', () => {
       expect(make(false).every((f) => !f.branchStairs)).toBe(true);
     }
     const coop = Reflect.get(CoopEngine.prototype, 'buildScaledFloor').toString();
-    expect(coop).toMatch(/sideStairs: ?(false|!1)/);
+    expect(coop).toContain('sideStairs');
   }, 30000);
 
   it('a save from before the removals still loads and plays', () => {

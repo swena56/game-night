@@ -23,7 +23,7 @@ import { commit } from './kv';
 import { foeKnowledge, learnFoes, loadProfile, saveProfile, type Profile } from './profile';
 import {
   getDailyDateKey, loadClassWins, loadCodex, loadLifetimeStats, loadUnlockedAchievements, loadUnlockedAscension, mergeCodex, recordBossResults, recordClassWin,
-  recordExpeditionCompletion, recordExpeditionProgress, recordLifetimeRun, recordRunEmbers, recordRunHonours, saveDailyScore, saveEndlessScore,
+  recordExpeditionCompletion, recordExpeditionProgress, recordLifetimeRun, recordRunEmbers, recordRunHonours, saveDailyScore, saveEndlessHallOfFame, saveEndlessScore,
   unlockAchievementIds, unlockNextAscension,
 } from './storage';
 
@@ -175,7 +175,38 @@ export function settleRun(state: GameState, display: (i: Item) => string, announ
       });
     }
     if (leg) {
-      saveEndlessScore(cfg.seed, { depth: h.deepestFloor, score: state.score, heroClass: h.heroClass, date: localDay(now) });
+      const echoes = Object.values(state.floors ?? {}).filter((f) => f && f.depth > 25 && f.bossDefeated).length;
+      const endlessMilestones = [
+        ...(h.deepestFloor >= 30 ? ['trophy_abyss_30'] : []),
+        ...(h.deepestFloor >= 40 ? ['trophy_abyss_40'] : []),
+        ...(h.deepestFloor >= 50 ? ['trophy_abyss_50'] : []),
+        ...(cfg.bossRush && cfg.endlessRush && (state.rush?.stage ?? 0) >= 10 ? ['trophy_rush_endless'] : []),
+      ];
+      if (!isSideRun(cfg) && runEntryOf(cfg) !== 'seeded' && (pays || cfg.endlessRush)) {
+        const extraFloors = Math.max(0, h.deepestFloor - 25);
+        const endlessEmbers = cfg.bossRush
+          ? Math.min(200, Math.max(0, ((state.rush?.stage ?? 0) - 4) * 15))
+          : Math.min(200, extraFloors * 6 + echoes * 15);
+        out.embers = endlessEmbers;
+        if (endlessEmbers > 0) recordRunEmbers(endlessEmbers);
+        recordRunHonours({
+          bosses: found.bossesSlain,
+          mastery: state.weaponMasteryKills,
+          endlessMilestones,
+        });
+      }
+      if (!cfg.bossRush) {
+        saveEndlessScore(cfg.seed, { depth: h.deepestFloor, score: state.score, heroClass: h.heroClass, date: localDay(now) });
+      }
+      saveEndlessHallOfFame({
+        seed: cfg.seed,
+        depth: h.deepestFloor,
+        score: state.score,
+        heroClass: h.heroClass,
+        date: localDay(now),
+        mode: cfg.bossRush ? 'rush' : cfg.abyssalStart ? 'standalone' : 'carried',
+        echoesSlain: echoes,
+      });
       // the archive keeps one record for the run: the win, and how much further it went
       const win = loadArchive().find((r) => r.id === runId);
       if (win) Object.assign(record, { outcome: win.outcome, ending: win.ending, maxDepth: win.maxDepth, depth: h.deepestFloor });

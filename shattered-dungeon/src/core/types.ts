@@ -560,6 +560,9 @@ export interface Enemy {
   lastHitDir?: { dx: number; dy: number; streak: number };
   /** #2607: what an Echo elite will do on its next turn. */
   queuedMimicAction?: 'attack' | 'move' | 'wait' | 'cast';
+  /** Endless Abyssal Descent: guardian echo mutation or Crown Ascent pursuer flag. */
+  abyssalEchoTrait?: AbyssalEchoTraitId;
+  pursuer?: boolean;
   color: string;
   accentColor: string;
   scale: number;
@@ -885,6 +888,14 @@ export interface DungeonFloor {
   seed: number;
   /** The Last Flame: each tile's walk to the hearth (-1 = unreachable). Server-only; stripped from packets. */
   flameDist?: number[];
+  /** Endless Abyssal Descent: secondary convergence modifier active on this floor. */
+  secondaryModifier?: FloorModifier;
+  /** Roadmap TW-808: highlighted feature for this floor, announced once near entrance. */
+  heartNote?: { kind: string; title: string; hint: string };
+  /** Abyssal Guardian Echo mutation on endless boss floors. */
+  abyssalEchoTrait?: AbyssalEchoTraitId;
+  /** Crown Ascent: whether this floor's pursuit threat has been quelled. */
+  crownPursuerCleared?: boolean;
 }
 
 export interface TreasuryVaultData {
@@ -1154,6 +1165,18 @@ export interface Hero {
   prepOffer?: import('./actions/prep').PrepOffer;
   /** #2604: Post-boss preparation choice for the upcoming region. */
   regionPrepBonus?: { region: RegionId; choice: 'traversal' | 'defense' };
+  /** Endless Abyssal Descent: extra relic slot granted at milestone echo kills (max +1). */
+  abyssalRelicBonus?: number;
+  /** Overflow Paragon infusions earned at high levels once talent nodes fill up. */
+  abyssalInfusions?: Record<string, number>;
+  /** Level-18 class keystone cooldown tracking. */
+  keystoneReadyAt?: number;
+  /** When Torch-Eater's Lens may feed the torch again. */
+  lensReadyAt?: number;
+  /** The three things a kept abyss contract offers this hero. */
+  abyssalCacheOffer?: AbyssalCacheOptionId[];
+  /** Runecaster Rift Surge cast counter. */
+  riftCount?: number;
   ringEquipTurns?: number;
   kills: number;
   damageDealt: number;
@@ -1195,13 +1218,19 @@ export type ChallengeId =
   | 'bound_gear'
   | 'forewarned';
 
+export type AbyssalEchoTraitId = 'echo_tide' | 'echo_eclipse' | 'echo_overclock' | 'echo_tithe';
+
+export type AbyssalCacheOptionId = 'cache_upgrade' | 'cache_spark' | 'cache_restore';
+
 export interface AbyssalContract {
   depth: number;
-  kind: 'blood_tithe' | 'dark_pact' | 'iron_trial' | 'boss_echo';
+  kind: 'blood_tithe' | 'dark_pact' | 'iron_trial' | 'boss_echo' | 'doused_delve' | 'room_breaker' | 'unbroken_flame';
   name: string;
   desc: string;
   status: 'active' | 'done' | 'failed';
   startKills: number;
+  startEnvKills?: number;
+  startDarkKills?: number;
   killTarget?: number;
   rewardGold: number;
   rewardItem: string;
@@ -1226,8 +1255,12 @@ export interface GameConfig {
   heroic?: boolean;
   /** Endless Depths (#2585 item 12): the run carried on past the final boss. */
   endless?: boolean;
+  /** Standalone Endless ("Abyssal Descent"): start directly at Depth 26 with an accelerated draft. */
+  abyssalStart?: boolean;
   /** Boss Rush (#2585 item 8): the five bosses back to back, with a pick-1-of-3 draft before each. */
   bossRush?: boolean;
+  /** Endless Boss Rush: continue past Stage 5 into scaling remixed stages. */
+  endlessRush?: boolean;
   /** Boss practice (#2601): the stage (0-4) fought with a fixed kit; see runModes.ts. */
   practice?: number;
   /** Endings round: set by the page, never by the engine. This run's own id (its record and rewards are filed under it). */
@@ -1307,6 +1340,10 @@ export interface GameState {
   /** #50: Endless Abyssal Descent floor contract & cleared count. */
   abyssalContract?: AbyssalContract | null;
   abyssalDepthsCleared?: number;
+  abyssalEchoesFelled?: number;
+  /** Environmental kills & low-light kills counters for tactical Abyssal contracts. */
+  envKills?: number;
+  darkKills?: number;
   /** What this run will be remembered by (chronicle.ts). */
   chronicle?: import('./chronicle').Chronicle;
   /** Who has been met on this run, what was done, and who is due back (meetings.ts). */

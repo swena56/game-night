@@ -581,6 +581,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         difficulty: cs.settings.difficulty,
         heroClass: myHero.heroClass,
         maxDepth: cs.settings.maxDepth,
+        ...(cs.settings.endless ? { endless: true } : {}),
+        ...(cs.settings.endlessRush ? { endlessRush: true } : {}),
       },
       turn: cs.turnId,
       time: cs.time,
@@ -605,6 +607,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       discoveredEnemies: cs.discoveredEnemies,
       boonOffer: myHero.boonOffer,
       bounty: cs.bounty,
+      ...(cs.abyssalContract ? { abyssalContract: cs.abyssalContract, envKills: cs.envKills, darkKills: cs.darkKills } : {}),
     };
   }, []);
 
@@ -3256,8 +3259,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       entry: forcedSeed && !/^(DAILY|WEEKLY)-/.test(forcedSeed) ? 'seeded' : 'random',
       difficulty: chosenDiff,
       heroClass: chosenClass,
-      maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : runDepth(chosenDepth),
+      maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : trial.abyssalStart ? 999 : runDepth(chosenDepth),
       ...trial,
+      ...(trial.abyssalStart ? { endless: true, abyssalStart: true } : {}),
       challenges: chosenChallenges,
       ascensionLevel: chosenAsc,
       heroic: newHeroic ?? engineRef.current?.state.config.heroic ?? false,
@@ -3662,6 +3666,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     hasCrownOffer: Boolean(!coopState && state?.status === 'playing' && state.hasAmulet && !state.ascending),
     hasMatchResults: Boolean(coopState?.match && coopState.match.winnerTeam !== null && !matchResultsClosed),
     hasDescent: Boolean(descent),
+    hasCacheOffer: Boolean(state?.status === 'playing' && (hero?.abyssalCacheOffer?.length ?? 0) > 0),
     hasReturnCard: Boolean(ready && backAfter && state?.status === 'playing' && !titleOpen),
   });
   useEffect(() => {
@@ -4046,6 +4051,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         onOpenRoomResults={onOpenRoomResults}
         onOpenCoopModal={() => setModal('coop')}
         onDispatchCoop={(cmd) => void dispatchCoopOrLocal(cmd, () => {})}
+        onStartSpiritSpark={() => setTargetMode({ kind: 'spirit_spark' })}
         onToast={setToastMsg}
       />
       </React.Suspense>
@@ -4880,7 +4886,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }}
         />
       )}
-      {(modal !== 'none' || sandboxOpen || replayOpen || Boolean(abandonAsk) || chasmPrompt || Boolean(lateRun) || Boolean(descent) || Boolean(arrival) || Boolean(backAfter) || showEndModal || Boolean(coopState?.match && coopState.match.winnerTeam !== null) || Boolean(state && (state.status !== 'playing' || (hero?.relicOffer?.length ?? 0) > 0 || Boolean(hero?.prepOffer) || Boolean(hero?.edgeOffer) || (hero?.pendingLevelUpChoices?.length ?? 0) > 0 || (state.rush?.draft.length ?? 0) > 0 || (state.hasAmulet && !state.ascending))) || Boolean(coopState?.rush)) && (
+      {(modal !== 'none' || sandboxOpen || replayOpen || Boolean(abandonAsk) || chasmPrompt || Boolean(lateRun) || Boolean(descent) || Boolean(arrival) || Boolean(backAfter) || showEndModal || Boolean(coopState?.match && coopState.match.winnerTeam !== null) || Boolean(state && (state.status !== 'playing' || (hero?.relicOffer?.length ?? 0) > 0 || Boolean(hero?.prepOffer) || Boolean(hero?.edgeOffer) || (hero?.abyssalCacheOffer?.length ?? 0) > 0 || (hero?.pendingLevelUpChoices?.length ?? 0) > 0 || (state.rush?.draft.length ?? 0) > 0 || (state.hasAmulet && !state.ascending))) || Boolean(coopState?.rush)) && (
       <React.Suspense fallback={null}>
       <LazyPromptHost
         eng={eng}
@@ -4982,6 +4988,24 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setSettlement(null);
           rendererRef.current?.concludeMood(null);
           syncAndSave();
+        }}
+        onEndlessRush={() => {
+          if (!eng) return;
+          eng.continueEndlessRush();
+          reportedFinishRef.current = false;
+          setShowEndModal(false);
+          setSettlement(null);
+          rendererRef.current?.concludeMood(null);
+          syncAndSave();
+        }}
+        onCoopEndless={() => {
+          void dispatchCoopOrLocal({ type: 'continue_endless' }, () => {}).then((r) => {
+            if (!r.ok) return;
+            reportedFinishRef.current = false;
+            setShowEndModal(false);
+            setSettlement(null);
+            rendererRef.current?.concludeMood(null);
+          });
         }}
         onOpenRoomResults={onOpenRoomResults}
         onToast={setToastMsg}

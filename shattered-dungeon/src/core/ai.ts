@@ -2,6 +2,7 @@ import { coverStep, decide, holdStep, noteChoice, QUAIL_TURNS, RAGE_TURNS, tickM
 import type { DeedSource } from './chronicle';
 import { shakeMind } from './encounter';
 import { MIND_BITE } from './sanity';
+import { inPyreLight } from './capstones';
 import { foeDepth, lateFoeStep } from './lateFoes';
 import { knob } from './tuning';
 import { advanceMimicAction } from './combatTactics';
@@ -410,7 +411,7 @@ function enemyTurn(
 
   // Mire Sovereign special: regenerates 1 HP per turn while standing in water!
   const standingCell = getTile(floor, enemy.x, enemy.y);
-  if (enemy.kind === 'mire_sovereign' && standingCell?.type === TileType.Water && enemy.hp < enemy.maxHp) {
+  if (enemy.kind === 'mire_sovereign' && standingCell?.type === TileType.Water && enemy.hp < enemy.maxHp && !inPyreLight(hero, floor, enemy)) {
     enemy.hp = Math.min(enemy.maxHp, enemy.hp + 1);
     events.emit({ type: 'heal', targetId: enemy.id, amount: 1, x: enemy.x, y: enemy.y });
   }
@@ -555,7 +556,7 @@ function enemyTurn(
 
   // Phase 4 elite tactical modifiers (turn-start)
   if (enemy.blinkCooldown && enemy.blinkCooldown > 0) enemy.blinkCooldown--;
-  if (enemy.eliteAffix === 'regenerating' && enemy.hp < enemy.maxHp && !hasStatus(enemy.statuses, 'burning') && !hasStatus(enemy.statuses, 'corrosion')) {
+  if (enemy.eliteAffix === 'regenerating' && enemy.hp < enemy.maxHp && !hasStatus(enemy.statuses, 'burning') && !hasStatus(enemy.statuses, 'corrosion') && !inPyreLight(hero, floor, enemy)) {
     const heal = Math.min(2, enemy.maxHp - enemy.hp);
     enemy.hp += heal;
     events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
@@ -1058,9 +1059,9 @@ function enemyTurn(
           // a graze only clips: no bite, venom, charm or theft rides on it
         } else if (enemy.kind === 'bat' || enemy.eliteAffix === 'vampiric') {
           // half of the blow before its depth made it stronger: healing by the full blow, a vampiric Gaol Bulwark never fell
-          const heal = Math.max(1, Math.round((outcome.damage * 0.5) / lateStep));
+          const heal = inPyreLight(hero, floor, enemy) ? 0 : Math.max(1, Math.round((outcome.damage * 0.5) / lateStep));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
-          events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
+          if (heal > 0) events.emit({ type: 'heal', targetId: enemy.id, amount: heal, x: enemy.x, y: enemy.y });
         } else if (enemy.kind === 'spinner') {
           applyStatus(hero.statuses, 'poison', 5, 2, enemy.name);
         } else if (enemy.kind === 'succubus' && rng.chance(0.4)) {

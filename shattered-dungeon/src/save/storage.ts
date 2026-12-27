@@ -11,7 +11,7 @@ import {
   withSlotLock,
 } from './floorStore';
 import { ACHIEVEMENT_DEFS, deathCauseKey } from '../core/meta';
-import { ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
+import { ABYSSAL_CHARTERS, ABYSSAL_MILESTONE_DEFS, ALT_KITS, cleanUnlockList, emptyHearth, MAX_MEMORIALS, recordEndlessMilestones, recordMastery, recordMemorial, recordTrophy, TROPHY_DEFS, UNLOCK_BY_ID, type HearthSave, type RunMemorial } from '../core/hearth';
 import { WEAPON_MASTERY_DEFS } from '../core/loot';
 import { LEGACY_ACHIEVEMENT_IDS, migrateEnemyKind } from '../core/content';
 import { floorNumber } from '../core/runStats';
@@ -911,6 +911,9 @@ export function loadHearth(): HearthSave {
           .filter(([family, n]) => family in WEAPON_MASTERY_DEFS && Number(n) > 0)
           .map(([family, n]) => [family, Math.floor(Number(n))])
       ),
+      endlessMilestones: cleanUnlockList(v.endlessMilestones, (id) => ABYSSAL_MILESTONE_DEFS.some((m) => m.id === id)),
+      charterCount: Math.max(0, Math.floor(Number(v.charterCount) || 0)),
+      charters: cleanUnlockList(v.charters, (id) => ABYSSAL_CHARTERS.some((c) => c.id === id)),
     };
   } catch {
     return emptyHearth();
@@ -934,9 +937,10 @@ export function recordRunEmbers(embers: number): HearthSave {
 }
 
 /** Hang up what a finished run earned besides embers: boss trophies, feat kills and, for a win, its plaque. */
-export function recordRunHonours(run: { bosses: readonly string[]; mastery?: Record<string, number>; memorial?: RunMemorial }): HearthSave {
+export function recordRunHonours(run: { bosses: readonly string[]; mastery?: Record<string, number>; memorial?: RunMemorial; endlessMilestones?: readonly string[] }): HearthSave {
   let next = recordMastery(loadHearth(), run.mastery);
   for (const boss of run.bosses) next = recordTrophy(next, boss);
+  if (run.endlessMilestones?.length) next = recordEndlessMilestones(next, run.endlessMilestones);
   if (run.memorial) next = recordMemorial(recordTrophy(next, 'trophy_ascender'), run.memorial);
   saveHearth(next);
   return next;
@@ -964,6 +968,43 @@ export function saveEndlessScore(seed: string, entry: EndlessScoreEntry): Endles
   const top = [...loadEndlessScores(seed), entry].sort((a, b) => b.depth - a.depth || b.score - a.score).slice(0, 5);
   try {
     kv.setItem(`spd_endless_${seed}`, JSON.stringify(top));
+  } catch {
+    /* storage full or blocked */
+  }
+  return top;
+}
+
+export interface EndlessHallEntry {
+  seed: string;
+  depth: number;
+  score: number;
+  heroClass: string;
+  date: string;
+  mode: 'carried' | 'standalone' | 'rush';
+  echoesSlain?: number;
+}
+
+const ENDLESS_HALL_KEY = 'spd_endless_hall_v1';
+
+/** Global personal Endless Hall of Fame: top 15 runs across all seeds. */
+export function loadEndlessHallOfFame(): EndlessHallEntry[] {
+  try {
+    const raw = kv.getItem(ENDLESS_HALL_KEY);
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v)
+      ? v.filter((e) => e && typeof e.seed === 'string' && Number.isFinite(e.depth) && Number.isFinite(e.score))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveEndlessHallOfFame(entry: EndlessHallEntry): EndlessHallEntry[] {
+  const top = [...loadEndlessHallOfFame(), entry]
+    .sort((a, b) => b.depth - a.depth || b.score - a.score)
+    .slice(0, 15);
+  try {
+    kv.setItem(ENDLESS_HALL_KEY, JSON.stringify(top));
   } catch {
     /* storage full or blocked */
   }

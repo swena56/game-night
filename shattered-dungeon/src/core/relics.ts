@@ -47,10 +47,14 @@ export const RELIC_DEFS: readonly RelicDef[] = [
   { id: 'blood_canticle', name: 'Blood Canticle', icon: '🩸', synergy: ['warrior', 'cleric'], up: 'Healing above max HP converts 50% of overflow into shielding (up to 10).', down: 'Healing potions restore 15% less HP.' },
   { id: 'arcane_duel', name: 'Runed Rapier-Knot', icon: '⚡', synergy: ['duelist', 'mage'], up: 'Expending a Weapon Art grants +25% wand/staff damage for 4 turns; wand zaps restore 1 weapon charge (6t cd).', down: 'You take 10% more damage while at 0 weapon charges.' },
   { id: 'shadow_warden', name: 'Vigilant Shroud', icon: '🌘', synergy: ['rogue', 'cleric'], up: 'While Doused or Invisible, radiant bolts and surprise strikes deal +20% damage and inflict Vulnerable (2t).', down: 'Your torch burns 20% more oil.' },
+  // Tier-2 Hearth / Abyssal unlocks
+  { id: 'mirror_shackle', name: 'Mirror Shackle', icon: '🔗', up: 'Weapon Art Moments deal +25% extra damage and refund 10 oil.', down: 'Non-Moment attacks deal 10% less damage.', locked: true },
+  { id: 'torch_lens', name: "Torch-Eater's Lens", icon: '🔎', up: 'Critical and surprise hits restore 4 sanity and 8 torch oil (once per 3 turns).', down: 'Your torch burns 20% faster while Bright.', locked: true },
+  { id: 'echoing_bell', name: 'Echoing Bell', icon: '🔔', up: 'Killing an elite or boss refills all Weapon Art charges and grants +8 shielding.', down: 'Standard enemies notice you from 1 tile further.', locked: true },
 ];
 
 /** What a bot takes from an offer: sturdy, always-on relics first; ones that need a playstyle last. */
-const BOT_RELIC_ORDER = ['heavy_heart', 'warden_key', 'hunters_eye', 'ember_lung', 'cinder_heart', 'thorned_vow', 'bloodied_crown', 'iron_boot', 'opening_gambit', 'glass_lantern', 'anchor_stone', 'quicksilver', 'ember_tongue', 'grave_salt', 'moth_wing', 'aegis_conduit', 'blood_canticle', 'gale_fletching', 'arcane_duel', 'shadow_warden'];
+const BOT_RELIC_ORDER = ['heavy_heart', 'warden_key', 'hunters_eye', 'ember_lung', 'cinder_heart', 'thorned_vow', 'bloodied_crown', 'iron_boot', 'opening_gambit', 'glass_lantern', 'anchor_stone', 'quicksilver', 'ember_tongue', 'grave_salt', 'moth_wing', 'aegis_conduit', 'blood_canticle', 'gale_fletching', 'arcane_duel', 'shadow_warden', 'echoing_bell', 'torch_lens', 'mirror_shackle'];
 export function botRelicPick(offer: readonly string[]): string | undefined {
   return [...offer].sort((a, b) => (BOT_RELIC_ORDER.indexOf(a) + 99) % 99 - (BOT_RELIC_ORDER.indexOf(b) + 99) % 99)[0];
 }
@@ -67,9 +71,10 @@ export function dropGoneRelics(hero: { runRelics?: string[] }): void {
   if (hero.runRelics) hero.runRelics = hero.runRelics.filter((id) => RELIC_BY_ID.has(id));
 }
 
-/** Relics a hero may hold at once (a second slot from the level 12 keystone tier). */
-export function relicSlots(hero: { level?: number }): number {
-  return (hero.level ?? 1) >= 12 ? 2 : 1;
+/** Relics a hero may hold at once (a second slot from level 12, and a third earned in Endless Depths). */
+export function relicSlots(hero: { level?: number; abyssalRelicBonus?: number }): number {
+  const base = (hero.level ?? 1) >= 12 ? 2 : 1;
+  return base + Math.min(1, hero.abyssalRelicBonus ?? 0);
 }
 
 export function hasRelic(hero: { runRelics?: string[] } | null | undefined, id: string): boolean {
@@ -122,7 +127,8 @@ export function relicBurnMult(hero: R): number {
     (hasRelic(hero, 'quicksilver') ? 1.4 : 1) *
     (hasRelic(hero, 'ember_tongue') ? 1.25 : 1) *
     (hasRelic(hero, 'ember_lung') ? 0.6 : 1) *
-    (hasRelic(hero, 'shadow_warden') ? 1.2 : 1)
+    (hasRelic(hero, 'shadow_warden') ? 1.2 : 1) *
+    (hasRelic(hero, 'torch_lens') ? 1.2 : 1)
   );
 }
 
@@ -263,9 +269,9 @@ export function relicUnmovable(hero: R | null | undefined): boolean {
   return hasRelic(hero, 'anchor_stone');
 }
 
-/** How far further a Bright torch gives the hero away. */
+/** How far further a Bright torch gives the hero away (plus Echoing Bell notice penalty). */
 export function relicNoticeBonus(hero: R, stance: string): number {
-  return hasRelic(hero, 'glass_lantern') && stance === 'bright' ? 2 : 0;
+  return (hasRelic(hero, 'glass_lantern') && stance === 'bright' ? 2 : 0) + (hasRelic(hero, 'echoing_bell') ? 1 : 0);
 }
 
 /** HP healed on a kill (Grave Salt). */

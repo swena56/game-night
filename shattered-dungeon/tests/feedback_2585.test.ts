@@ -429,7 +429,7 @@ describe('Feedback #2585 item 9 finding: teleport softlock', () => {
 });
 
 describe('Feedback #2585 item 12: endless depths and heroic classes', () => {
-  it('after a full win the run can carry on into scaling, boss-free endless floors', () => {
+  it('after a full win the run can carry on into scaling endless floors, with a guardian every fifth', () => {
     const eng = new GameEngine({ seed: 'ENDLESS-2585', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
     expect(eng.canContinueEndless()).toBe(false);
     eng.state.status = 'victory';
@@ -448,7 +448,7 @@ describe('Feedback #2585 item 12: endless depths and heroic classes', () => {
     expect(eng.state.currentDepth).toBe(27);
     expect(eng.state.status).toBe('playing');
     eng.debugJumpFloor(30);
-    expect(eng.getFloor().enemies.some((e) => e.isBoss)).toBe(false);
+    expect(eng.getFloor().enemies.some((e) => e.isBoss)).toBe(true);
   });
 
   it('ascending or short runs are not offered endless', () => {

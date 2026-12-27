@@ -12,7 +12,7 @@
  */
 import type { ChallengeId, HeroClass, SubclassId } from './types';
 
-export type UnlockKind = 'boon' | 'relic' | 'encounter' | 'kit';
+export type UnlockKind = 'boon' | 'relic' | 'encounter' | 'kit' | 'mode';
 
 export interface UnlockDef {
   id: string;
@@ -41,6 +41,11 @@ export const HEARTH_UNLOCKS: readonly UnlockDef[] = [
   { id: 'kit_huntress', kind: 'kit', target: 'huntress', name: 'Thornstalker: Trapper kit', icon: '🏹', desc: 'Start with caltrops and stones in place of the seeds.', cost: 40 },
   { id: 'kit_duelist', kind: 'kit', target: 'duelist', name: 'Bladedancer: Scout kit', icon: '⚔️', desc: 'Start with a mapping scroll in place of the healing potion.', cost: 40 },
   { id: 'kit_cleric', kind: 'kit', target: 'cleric', name: 'Lampbearer: Pilgrim kit', icon: '✝️', desc: 'Start with two rations and oil in place of the healing potion.', cost: 40 },
+  // Tier-2 Hearth horizontal expansion (more relics, standalone/endless modes)
+  { id: 'relic_mirror_shackle', kind: 'relic', target: 'mirror_shackle', name: 'Mirror Shackle', icon: '🔗', desc: 'A relic guardians can offer: Moments hit far harder and feed the torch, everything else hits softer.', cost: 65 },
+  { id: 'relic_torch_lens', kind: 'relic', target: 'torch_lens', name: "Torch-Eater's Lens", icon: '🔎', desc: 'A relic guardians can offer: surprise and critical blows give oil and nerve, and a Bright torch burns faster.', cost: 65 },
+  { id: 'relic_echoing_bell', kind: 'relic', target: 'echoing_bell', name: 'Echoing Bell', icon: '🔔', desc: 'A relic guardians can offer: elite and guardian kills refill your art and shield you, and foes notice you sooner.', cost: 70 },
+  { id: 'mode_abyssal_start', kind: 'mode', target: 'abyssal_start', name: 'Abyssal Gate Charter', icon: '🌀', desc: 'Opens the Abyssal Descent (floor 26 on, at level 20) before you have ever finished the full one.', cost: 80 },
 ];
 
 export const UNLOCK_BY_ID: ReadonlyMap<string, UnlockDef> = new Map(HEARTH_UNLOCKS.map((u) => [u.id, u]));
@@ -165,6 +170,23 @@ export const TROPHY_DEFS: readonly TrophyDef[] = [
 
 export const TROPHY_BY_BOSS: ReadonlyMap<string, TrophyDef> = new Map(TROPHY_DEFS.map((t) => [t.bossKind, t]));
 
+/** Endless Abyssal Descent milestones commemorated in the Hearth. */
+export const ABYSSAL_MILESTONE_DEFS: readonly { id: string; name: string; icon: string; desc: string }[] = [
+  { id: 'trophy_abyss_30', name: 'Abyssal Pioneer', icon: '🌀', desc: 'Clear Floor 30 in Endless Depths.' },
+  { id: 'trophy_abyss_40', name: 'Deepest Echo', icon: '🌒', desc: 'Clear Floor 40 in Endless Depths.' },
+  { id: 'trophy_abyss_50', name: 'Heart of the Abyss', icon: '🌑', desc: 'Clear Floor 50 in Endless Depths.' },
+  { id: 'trophy_rush_endless', name: 'Endless Gauntlet', icon: '🌋', desc: 'Defeat Stage 10+ in Endless Boss Rush.' },
+];
+
+/** Repeatable cosmetic Guild Charters bought with Embers once main Hearth unlocks fill out (never grants combat power). */
+export const CHARTER_COST = 45;
+export const ABYSSAL_CHARTERS: readonly { id: string; name: string; icon: string; lore: string }[] = [
+  { id: 'charter_cinder', name: 'Cinder Guild Writ', icon: '🏮', lore: 'Your Hearth bears the warm brass seal of the Cinder Watch.' },
+  { id: 'charter_lantern', name: 'Lantern-Keepers Oath', icon: '🕯️', lore: 'A commemorative lantern ribbon hung by deep delvers.' },
+  { id: 'charter_echo', name: 'Chronicle of Echoes', icon: '📜', lore: 'Another leaf bound into the Hearth’s chronicle of the Abyss.' },
+  { id: 'charter_dawn', name: 'Vigil Until Dawn', icon: '🌅', lore: 'No promise of ease — only proof you stepped back toward the dark.' },
+];
+
 /** #47: A plaque recording a victorious build in the Hearth. */
 export interface RunMemorial {
   id: string;
@@ -196,10 +218,45 @@ export interface HearthSave {
   memorials?: RunMemorial[];
   /** #48: Weapon family mastery feat kill counts. */
   weaponMastery?: Record<string, number>;
+  /** Endless milestones earned below Floor 25 or in Endless Boss Rush. */
+  endlessMilestones?: string[];
+  /** Repeatable Hearth Guild Charters bought (purely commemorative chronicle sink). */
+  charterCount?: number;
+  charters?: string[];
 }
 
 export function emptyHearth(): HearthSave {
-  return { embers: 0, earned: 0, unlocked: [], trophies: [], memorials: [], weaponMastery: {} };
+  return { embers: 0, earned: 0, unlocked: [], trophies: [], memorials: [], weaponMastery: {}, endlessMilestones: [], charterCount: 0, charters: [] };
+}
+
+/** Record Endless Depths milestones onto the Hearth save. */
+export function recordEndlessMilestones(save: HearthSave, ids: readonly string[]): HearthSave {
+  const cur = new Set(save.endlessMilestones ?? []);
+  let changed = false;
+  for (const id of ids) {
+    if (ABYSSAL_MILESTONE_DEFS.some((m) => m.id === id) && !cur.has(id)) {
+      cur.add(id);
+      changed = true;
+    }
+  }
+  return changed ? { ...save, endlessMilestones: [...cur] } : save;
+}
+
+export function canBuyCharter(save: HearthSave): boolean {
+  return save.embers >= CHARTER_COST;
+}
+
+export function buyCharter(save: HearthSave, charterId?: string): HearthSave {
+  if (!canBuyCharter(save)) return save;
+  const pick = ABYSSAL_CHARTERS.find((c) => c.id === charterId) ?? ABYSSAL_CHARTERS[(save.charterCount ?? 0) % ABYSSAL_CHARTERS.length];
+  const prev = save.charters ?? [];
+  const nextCharters = prev.includes(pick.id) ? prev : [...prev, pick.id];
+  return {
+    ...save,
+    embers: save.embers - CHARTER_COST,
+    charterCount: (save.charterCount ?? 0) + 1,
+    charters: nextCharters,
+  };
 }
 
 /** #47: Record a defeated boss (by bossKind or trophy id) into the Hearth trophy room. */
@@ -282,6 +339,14 @@ export function unlocksFor(save: HearthSave | null | undefined, shared = false):
     else out.kits.push(u.target);
   }
   return out;
+}
+
+export function unlockedModes(save: HearthSave | null | undefined, shared = false): string[] {
+  if (!save || shared) return [];
+  return save.unlocked
+    .map((id) => UNLOCK_BY_ID.get(id))
+    .filter((u): u is UnlockDef => Boolean(u && u.kind === 'mode'))
+    .map((u) => u.target);
 }
 
 /** Everything unlocked (balance harness `--unlocks all`). */

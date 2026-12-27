@@ -376,6 +376,8 @@ export function floorCases(seeds: number, prefix = 'VF'): FloorCase[] {
   for (let s = 0; s < seeds; s++) {
     const seed = `${prefix}-${s}`;
     for (let d = 1; d <= 25; d++) out.push({ seed, depth: d, maxDepth: 25, perilous: s % 4 === 3 && !isBossDepth(d), partySize: 1 + (s % 4) });
+    // the abyss: one turn of the five regions, and the first guardian of the next
+    if (s % 3 === 0) for (let d = 26; d <= 55; d++) out.push({ seed, depth: d, maxDepth: 999, perilous: false, partySize: 1 + (s % 4) });
     if (s % 5 === 0) for (let d = 1; d <= 10; d++) out.push({ seed, depth: d, maxDepth: 10, perilous: false, partySize: 1 });
   }
   return out;

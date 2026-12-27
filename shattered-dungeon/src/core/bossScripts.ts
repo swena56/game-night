@@ -762,6 +762,23 @@ export function runBossScript(c: MoveCtx): { timeSpent: number; free?: boolean }
   script.everyTurn?.(c);
   if (e.hp <= 0) return { timeSpent: 1 };
 
+  // Endless Abyssal Echo mutations (depth > 25): layer fresh arena pressure onto familiar guardians
+  if (e.abyssalEchoTrait && e.aiState === 'hunting') {
+    if (e.abyssalEchoTrait === 'echo_tide' && tally(e, 'echo_tide', 1) % 3 === 0) {
+      for (const d of [{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }]) {
+        const t = getTile(c.floor, e.x + d.dx, e.y + d.dy);
+        if (t && t.type === TileType.Floor && !anyHeroAt(c, e.x + d.dx, e.y + d.dy)) {
+          t.type = TileType.Water;
+          break;
+        }
+      }
+    } else if (e.abyssalEchoTrait === 'echo_tithe' && tally(e, 'echo_tithe', 1) % 5 === 1) {
+      scatterTithe(c, 2);
+    } else if (e.abyssalEchoTrait === 'echo_overclock' && (e.moveCooldown ?? 0) > 1 && tally(e, 'echo_clock', 1) % 2 === 0) {
+      e.moveCooldown = Math.max(0, (e.moveCooldown ?? 1) - 1);
+    }
+  }
+
   if (e.windup) {
     continueWindup(c, BOSS_ATTACKS[e.windup.moveId], script.weight, script.presses);
     // the last stage of those that press: one attack runs into the next, marked as it lands. The marks are drawn from where everyone stands now

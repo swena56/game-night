@@ -1,6 +1,7 @@
 import { nudgeCompanyProps, placeCompanies } from './companies';
 import { castOut } from './cast';
 import { pactOf } from './affixData';
+import { settleAbyssFloor } from './abyss';
 import { arenaPlan } from './arenaPlans';
 import { darkWalk, hangMissingSconces, MAX_DARK_WALK } from './lightPockets';
 import { toughenLateFoes } from './lateFoes';
@@ -139,7 +140,7 @@ function roomsOverlap(a: RoomRect, b: RoomRect, pad = 1): boolean {
  */
 export function isBossDepth(depth: number, maxDepth = 25): boolean {
   if (maxDepth === 10) return depth === 3 || depth === 6 || depth === 10;
-  if (depth > 25) return false; // Endless Depths: no bosses past the crown (#2585 item 12)
+  if (depth > 25 && maxDepth <= 25) return false;
   return depth % 5 === 0;
 }
 
@@ -301,7 +302,7 @@ export function generateFloor(
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous || depth > 25) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -355,6 +356,8 @@ export function generateFloor(
           for (const e of floor.enemies) if (!e.isBoss && !e.isAlly && e.aiState === 'wandering' && Math.max(Math.abs(e.x - floor.entrance.x), Math.abs(e.y - floor.entrance.y)) <= 5) e.aiState = 'sleeping';
         }
       }
+      if (depth > 25) applyEndlessFloorLayer(floor, floorSeed, allocId);
+      if (!isBossFloor && opts.chambers !== false) floor.heartNote = pickFloorHeart(floor, floorSeed);
       return floor;
     }
   }
@@ -695,6 +698,8 @@ function generateBossFloor(
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const meta = REGION_META[region];
+  const cycleDepth = depth > 25 ? ((depth - 1) % 25) + 1 : depth;
+  const endless = depth > 25;
   const width = 27;
   const height = 27;
   const tiles = makeEmptyTiles(width, height, rng);
@@ -711,7 +716,7 @@ function generateBossFloor(
 
   // Distinct per-boss arena shapes (#2576)
   const arena: RoomRect =
-    depth === 20
+    cycleDepth === 20
       ? { id: 1, x: 7, y: 8, w: 13, h: 13, kind: 'boss' } // Sovereign Auric: elongated royal throne hall
       : { id: 1, x: 5, y: 8, w: 17, h: 13, kind: 'boss' };
   rooms.push(arena);
@@ -719,10 +724,10 @@ function generateBossFloor(
     for (let x = arena.x; x < arena.x + arena.w; x++) {
       const dx = Math.abs(x - 13);
       const dy = Math.abs(y - 14);
-      if (depth === 10 || depth === 20) {
+      if (cycleDepth === 10 || cycleDepth === 20) {
         // Vex rectangular prison courtyard & Sovereign Auric rectangular throne hall
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
-      } else if (depth === 5) {
+      } else if (cycleDepth === 5) {
         // Mire Sovereign rounded sewer cistern
         if (dx * dx * 0.8 + dy * dy > 56) continue;
         setTile(tiles, width, x, y, TileType.Floor, arena.id);
@@ -740,14 +745,14 @@ function generateBossFloor(
 
   // Region-styled cover pillars & Boss Arena mechanics
   for (const [px, py] of arenaPlan(depth, floorSeed)) {
-    setTile(tiles, width, px, py, depth === 20 ? TileType.Statue : TileType.Pillar, arena.id);
+    setTile(tiles, width, px, py, cycleDepth === 20 ? TileType.Statue : TileType.Pillar, arena.id);
   }
 
   // Floor 5 (Mire Sovereign): a drain valve either side; each empties its half of the cistern (pullArenaValve)
-  if (depth === 5) for (const [vx, vy] of [[7, 13], [19, 15]]) setTile(tiles, width, vx, vy, TileType.LeverOff, arena.id);
+  if (cycleDepth === 5) for (const [vx, vy] of [[7, 13], [19, 15]]) setTile(tiles, width, vx, vy, TileType.LeverOff, arena.id);
 
   // Floor 15 (Ironclad Colossus): 4 corner Crystal Pylons!
-  if (depth === 15) {
+  if (cycleDepth === 15) {
     for (const [px, py] of [[7, 11], [19, 11], [7, 17], [19, 17]]) {
       setTile(tiles, width, px, py, TileType.PylonInactive, arena.id);
     }
@@ -817,11 +822,12 @@ function generateBossFloor(
   const entrance = { x: 13, y: 3 };
   const exit = { x: 13, y: 23 };
   setTile(tiles, width, entrance.x, entrance.y, TileType.StairsUp, entRoom.id);
-  setTile(tiles, width, exit.x, exit.y, depth === 25 ? TileType.Pedestal : TileType.StairsDown, exitRoom.id);
+  setTile(tiles, width, exit.x, exit.y, !endless && depth === 25 ? TileType.Pedestal : TileType.StairsDown, exitRoom.id);
 
   const enemies: Enemy[] = [
     createEnemyFromTemplate(meta.bossKind, allocId(), 13, 17, difficulty),
   ];
+  let abyssalEchoTrait: import('./types').AbyssalEchoTraitId | undefined;
   {
     // a short run's hero reaches its guardians with half the gear, so they get half the extra health and might
     const extra = (GUARDIAN_VIGOR[meta.bossKind] ?? 1) - 1;
@@ -831,14 +837,27 @@ function generateBossFloor(
     const might = 1 + (maxDepth >= 25 ? harder : harder / 2);
     boss.minDmg = Math.round(boss.minDmg * might);
     boss.maxDmg = Math.round(boss.maxDmg * might);
+    if (endless) {
+      const cycle = Math.floor((depth - 26) / 25) + 1;
+      boss.name = cycle >= 2 ? `Abyssal ${boss.name}` : `Echo of ${boss.name}`;
+      abyssalEchoTrait = rng.pick(['echo_tide', 'echo_eclipse', 'echo_overclock', 'echo_tithe'] as const);
+      boss.abyssalEchoTrait = abyssalEchoTrait;
+      if (abyssalEchoTrait === 'echo_overclock') {
+        boss.dr += 2;
+        boss.moveSpeed = Math.min(1.3, boss.moveSpeed + 0.15);
+      }
+      boss.maxLvl = Math.max(boss.maxLvl, depth + 8);
+      boss.exp = Math.round(boss.exp * (1 + cycle * 0.3));
+    }
   }
 
-  if (depth === 25) {
+  if (cycleDepth === 25) {
     // Vaelor's attendant: half a Cinder Talon. At full strength it did three times Vaelor's own damage to a hero.
     const talon = createEnemyFromTemplate('burning_fist', allocId(), 10, 16, difficulty);
     talon.hp = talon.maxHp = Math.round(talon.maxHp * 0.5);
     talon.minDmg = Math.round(talon.minDmg * 0.45);
     talon.maxDmg = Math.round(talon.maxDmg * 0.45);
+    if (endless) talon.maxLvl = Math.max(talon.maxLvl, depth + 6);
     enemies.push(talon);
   }
 
@@ -847,7 +866,7 @@ function generateBossFloor(
     { x: 14, y: 4, item: createItemFromTemplate('potion_healing', allocId()) },
   ];
 
-  if (depth === maxDepth) {
+  if (!endless && depth === maxDepth) {
     groundItems.push({
       x: exit.x,
       y: exit.y,
@@ -881,6 +900,7 @@ function generateBossFloor(
     bossAwakened: false,
     torches,
     sconces: bossArenaSconces(tiles, width, arena, allocId),
+    ...(abyssalEchoTrait ? { abyssalEchoTrait } : {}),
     seed: 0,
   };
 }
@@ -1869,7 +1889,9 @@ function generateStandardFloor(
   }
 
   const away = cast === undefined ? undefined : castOut(cast, region, [1, 2, 3, 4, 5].map((l) => regionSpawnTable(region, l)));
-  const table = regionSpawnTable(region, localDepth).filter((e) => !away?.has(e.item));
+  const spawnLocalDepth = depth > 25 ? Math.min(5, 3 + (localDepth % 3)) : localDepth;
+  const baseTable = regionSpawnTable(region, spawnLocalDepth).filter((e) => !away?.has(e.item));
+  const table = depth > 25 ? abyssalMixTable(baseTable, region, depth) : baseTable;
   // Gentle global pacing ramp across depths 1..25 + quiet breather rooms & packs (#2576)
   // Softer start and a safe landing on the first floor of each region: floors 1-2 had 57% of all bot deaths and
   // the first floor of region 2 was a cliff after an easy boss (#2589 items 1, 3)
@@ -3368,9 +3390,10 @@ const ROLE_HOME_DEPTH: Partial<Record<EnemyKind, number>> = {
 
 /** Scale a positional-role enemy met below its home region: +5% stats per floor deeper, with an 'Elder' prefix. */
 export function scaleRoleVariant(enemy: Enemy, depth: number): void {
+  const effectiveDepth = Math.min(25, depth);
   const home = ROLE_HOME_DEPTH[enemy.kind];
-  if (!home || depth - home < 5) return;
-  const k = 1 + (depth - home) * 0.05;
+  if (!home || effectiveDepth - home < 5) return;
+  const k = 1 + (effectiveDepth - home) * 0.05;
   enemy.maxHp = Math.round(enemy.maxHp * k);
   enemy.hp = enemy.maxHp;
   enemy.minDmg = Math.round(enemy.minDmg * k);
@@ -3379,8 +3402,85 @@ export function scaleRoleVariant(enemy: Enemy, depth: number): void {
   enemy.defenseSkill = Math.round(enemy.defenseSkill * k);
   enemy.dr = Math.round(enemy.dr * k);
   enemy.exp = Math.round(enemy.exp * k);
-  enemy.maxLvl += depth - home;
+  enemy.maxLvl += effectiveDepth - home;
   if (!enemy.name.startsWith('Elder ')) enemy.name = `Elder ${enemy.name}`;
+}
+
+const ABYSSAL_VISITORS: Record<RegionId, EnemyKind[]> = {
+  sewers: ['chain_binder', 'shade_duelist'],
+  prison: ['spinner', 'dwarf_warlock'],
+  caves: ['gaol_bulwark', 'shade_duelist'],
+  metropolis: ['evil_eye', 'cinder_herald'],
+  halls: ['dwarf_warlock', 'chain_binder'],
+};
+
+function abyssalMixTable(
+  base: { item: EnemyKind; weight: number }[],
+  region: RegionId,
+  depth: number
+): { item: EnemyKind; weight: number }[] {
+  const visitors = ABYSSAL_VISITORS[region] ?? ['evil_eye', 'shade_duelist'];
+  const extraWeight = 12;
+  const out = [...base];
+  for (const kind of visitors) {
+    if (!out.some((e) => e.item === kind)) out.push({ item: kind, weight: extraWeight });
+  }
+  return out;
+}
+
+/** Below floor 25: creatures fit for the depth (abyss.ts), and from floor 31 often a second twist on top of the first. */
+function applyEndlessFloorLayer(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+  settleAbyssFloor(floor, new SeededRNG(hashSeed(`${floorSeed}|abyss-foes|${floor.depth}`)));
+  if (isBossDepth(floor.depth, 999) || floor.depth < 31) return;
+  const erng = new SeededRNG(hashSeed(`${floorSeed}|abyssal-twist|${floor.depth}`));
+  if (!erng.chance(0.65)) return;
+  const pool = (['blackout', 'flooded', 'darkness', 'haunted', 'swarm', 'treasure'] as const).filter(
+    (m) => m !== floor.modifier && !(m === 'blackout' && floor.modifier === 'darkness') && !(m === 'darkness' && floor.modifier === 'blackout')
+  );
+  if (!pool.length) return;
+  const sec = erng.pick([...pool]);
+  floor.secondaryModifier = sec;
+  if (sec === 'haunted') {
+    const pick = floor.enemies.find((e) => !e.isBoss && !e.isAlly && !e.isElite);
+    if (pick) applyEliteAffix(pick, erng.pick(ALL_ELITE_AFFIXES));
+  } else if (sec === 'treasure') {
+    const gp = floor.tiles.findIndex((t, i) => t.type === TileType.Floor && i !== floor.entrance.y * floor.width + floor.entrance.x);
+    if (gp >= 0) {
+      floor.groundItems.push({
+        x: gp % floor.width,
+        y: Math.floor(gp / floor.width),
+        item: createItemFromTemplate('awakening_spark', allocId(), { identified: true }),
+      });
+    }
+  }
+}
+
+/** TW-808: highlight one existing standout hook on each standard floor without adding new markers or clutter. */
+function pickFloorHeart(floor: DungeonFloor, floorSeed: number): DungeonFloor['heartNote'] {
+  const options: NonNullable<DungeonFloor['heartNote']>[] = [];
+  if (floor.situation) {
+    options.push({ kind: 'situation', title: 'Reactive Chamber', hint: floor.situation.lore.split('.')[0] + '.' });
+  }
+  if (floor.sleepers) {
+    options.push({ kind: 'sleepers', title: 'Slumbering Hoard', hint: 'Foes lie asleep around unguarded loot in the dark.' });
+  }
+  if (floor.ways?.length) {
+    options.push({ kind: 'way', title: 'Sealed Wall', hint: 'A wall on this floor opens to element, darkness, or noise rather than a key.' });
+  }
+  if (floor.strange) {
+    options.push({ kind: 'strange', title: 'Strange Place', hint: 'An unusual room sits off the main route with a steep offer.' });
+  }
+  if (floor.meeting) {
+    options.push({ kind: 'meeting', title: 'A Waiting Figure', hint: 'Someone waits on this floor with a choice that follows you down.' });
+  }
+  if (floor.treasuries?.length) {
+    options.push({ kind: 'treasury', title: 'Crystal Vault', hint: 'An elite carries a crystal key to a locked vault here.' });
+  }
+  if (floor.enemies.some((e) => e.isElite && !e.isBoss)) {
+    options.push({ kind: 'elite', title: 'Empowered Threat', hint: 'An elite foe prowls this floor with rare treasure.' });
+  }
+  if (!options.length) return undefined;
+  return options[hashSeed(`heart|${floorSeed}|${floor.depth}`) % options.length];
 }
 
 /**

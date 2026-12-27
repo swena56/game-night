@@ -13,7 +13,7 @@ import { canTemper, chargePrice, ECONOMY, edgePrice, enchantPrice, imbuePrice, m
 import { openSeams } from './hiddenSigns';
 import { HUNGER_PECKISH, hungerOf } from './hunger';
 import { addToPack } from './inventoryRules';
-import { AFFIX_BY_ID, applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, imbue, imbueRefusal, imbueResult, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, retuneTarget, type Rarity } from './itemRarity';
+import { AFFIX_BY_ID, applyRarity, ARMOR_GLYPHS, CLASS_TOOLS, imbue, imbueRefusal, imbueResult, isArtifact, itemRarity, RARITIES, rarityRank, retune, retuneRefusal, RETUNES, retuneTarget, type Rarity } from './itemRarity';
 import { addFuel, TORCH_MAX, torchFuel } from './light';
 import { applyEdge, EDGE_BY_ID, EDGE_DEFS } from './loot';
 import { hashSeed, SeededRNG } from './rng';
@@ -31,7 +31,7 @@ import type { ArmorGlyph, DungeonFloor, Hero, Item, RuneId, WeaponEnchant } from
 export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text: string }> = {
   temper: { name: 'Temper', icon: '⚒️', text: '+1 to one piece of gear. Dearer the finer it already is, and with each work here.' },
   enchant: { name: 'Enchant', icon: '✨', text: 'Cut an enchantment of your choice into your weapon, or a glyph into your armor.' },
-  rework: { name: 'Rework a property', icon: '🔧', text: 'Change one property for another of its kind. What it becomes is the smith’s to find, not yours to choose; each piece takes this twice at most.' },
+  rework: { name: 'Rework a property', icon: '🔧', text: 'Change one property for another of its kind. What it becomes is the smith’s to find, not yours to choose; each piece takes this twice (four times in the Abyss).' },
   identify: { name: 'Identify', icon: '🔎', text: 'Learn exactly what one item is.' },
   uncurse: { name: 'Lift curse', icon: '🕊️', text: 'Break the curse on one item.' },
   refuel: { name: 'Fill the lamp', icon: '🛢️', text: 'Your torch filled to the brim, here and now. Cheaper than flasks, but none of it goes in the pack.' },
@@ -295,7 +295,7 @@ export function serviceTargets(service: ServiceId, hero: Hero, floor: DungeonFlo
       out.push({ item, worn, price: tidyPrice(enchantPrice(item.tier, Boolean(has)) * mult), refusal: gate });
     } else if (service === 'rework') {
       if (!retuneTarget(item)) continue;
-      out.push({ item, worn, price: tidyPrice(reworkPrice(rarityRank(itemRarity(item)), item.retunes) * mult), refusal: gate ?? retuneRefusal(item) });
+      out.push({ item, worn, price: tidyPrice(reworkPrice(rarityRank(itemRarity(item)), item.retunes) * mult), refusal: gate ?? retuneRefusal(item, floor.depth > 25 ? 4 : RETUNES) });
     } else if (service === 'identify') {
       if (known(item) || item.questId) continue;
       out.push({ item, worn, price: tidyPrice(ECONOMY.services.identify.price * mult), refusal: null });
@@ -510,7 +510,7 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
       return { ok: true, value: { paid: t.price } };
     }
     case 'rework': {
-      const done = retune(item);
+      const done = retune(item, floor.depth > 25 ? 4 : RETUNES);
       if (!done) return no('There is nothing else it could become.');
       ctx.recalc();
       ctx.events.emit({ type: 'item_upgraded', itemId: item.id, itemName: ctx.displayName(item), level: item.level, kind: 'enchant', x: ctx.hero.x, y: ctx.hero.y });

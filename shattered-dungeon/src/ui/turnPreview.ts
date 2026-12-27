@@ -1,4 +1,5 @@
 import { chebyshev, getTile, hasLineOfSight, inBounds } from '../core/fov';
+import { kickOutcome, kickSetup } from '../core/combatTactics';
 import { effectiveStance, isGuttering, noticeRange } from '../core/light';
 import { revealedByLight } from '../core/senses';
 import { findPath } from '../core/pathfinding';
@@ -30,6 +31,7 @@ export interface TurnPreview {
   hazardTicks: HazardTickPreview[];
   newLosEnemies: DangerArcEnemy[];
   attackTarget?: { id: string; name: string; hp: number; maxHp: number };
+  tacticalNote?: string;
 }
 
 function collectTileHazards(floor: DungeonFloor, x: number, y: number): HazardTickPreview[] {
@@ -125,6 +127,22 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
     }
   }
 
+  let tacticalNote: string | undefined;
+  if (enemyAtTarget && !enemyAtTarget.isAlly) {
+    const wetAt = (x: number, y: number) => getTile(floor, x, y)?.type === TileType.Water;
+    const lightning = [hero.equipment.weapon, ...hero.inventory].some((i) => (i?.templateId === 'wand_lightning' || i?.imbuedWand === 'wand_lightning') && (i.charges ?? 0) > 0);
+    const wet = lightning && wetAt(enemyAtTarget.x, enemyAtTarget.y)
+      ? floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && wetAt(e.x, e.y) && chebyshev(e.x, e.y, enemyAtTarget.x, enemyAtTarget.y) <= 4).length
+      : 0;
+    const kSetup = kickSetup(floor, hero, enemyAtTarget);
+    if (kSetup?.now) tacticalNote = `Kick now: ${kSetup.label}`;
+    else if (wet >= 2) tacticalNote = `⚡ Lightning spreads to ${wet} wet foes`;
+    else if (chebyshev(hero.x, hero.y, enemyAtTarget.x, enemyAtTarget.y) <= 1) {
+      const kOut = kickOutcome(floor, hero.x, hero.y, enemyAtTarget);
+      if (kOut.kind === 'wall' || kOut.kind === 'door' || kOut.kind === 'foe' || kOut.kind === 'basin') tacticalNote = `Kick: ${kOut.label}`;
+    }
+  }
+
   return {
     mode: enemyAtTarget ? 'attack' : 'move',
     targetX,
@@ -137,5 +155,6 @@ export function computeTurnPreview(state: GameState, targetX: number, targetY: n
     attackTarget: enemyAtTarget
       ? { id: enemyAtTarget.id, name: enemyAtTarget.name, hp: enemyAtTarget.hp, maxHp: enemyAtTarget.maxHp }
       : undefined,
+    ...(tacticalNote ? { tacticalNote } : {}),
   };
 }

@@ -14,7 +14,8 @@ import type { EventBus } from '../events';
 import { chebyshev, computeFOV, hasLineOfSight, isTileOpaque, shadowcastTiles } from '../fov';
 import { findPath } from '../pathfinding';
 import type { SeededRNG } from '../rng';
-import { applyStatus, hasStatus } from '../status';
+import { applyStatus, hasStatus, removeStatus } from '../status';
+import { has } from '../talentPaths';
 import { TileType, type Chest, type DungeonFloor, type Enemy, type ExplorerData, type Hero, type Item, type SconceData } from '../types';
 import { EXPLORER_PLEAS } from '../npcVoices';
 import { LIGHT_DRAWN, LIGHT_SHY, REGION_PROFILE, SCONCE_RADIUS } from '../variety';
@@ -329,6 +330,14 @@ export function lightSconce(ctx: DelveCtx, sconce: SconceData, by: string): void
     }
   }
   if (scattered > 0) ctx.log(`${scattered === 1 ? 'A creature recoils' : 'Creatures recoil'} from the sudden light!`, 'positive');
+  for (const h of ctx.heroes()) {
+    if (chebyshev(h.x, h.y, sconce.fx, sconce.fy) <= 2 && has(h, 'ks_ashen_vigil')) {
+      removeStatus(h.statuses, 'bleeding');
+      removeStatus(h.statuses, 'poison');
+      h.shield += 6;
+      ctx.log('🕯️ Ashen Vigil: the lit sconce cleanses blood and venom and grants +6 shielding.', 'positive');
+    }
+  }
   checkRitual(ctx, sconce.roomId);
 }
 

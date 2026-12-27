@@ -14,7 +14,7 @@ import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeO
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
-import { dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
+import { dropGoneRelics, hasRelic, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
@@ -26,7 +26,7 @@ import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from
 import { openBox, type GambleTier } from './gambling';
 import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
-import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityName, rarityRank, rollLoot, sealPact } from './itemRarity';
+import { awakenItems, awakeningCap, bossGearTemplate, hasRarity, itemRarity, rarityName, rarityRank, rollLoot, sealPact } from './itemRarity';
 import { eatFood, pourOil } from './actions/food';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
@@ -51,9 +51,11 @@ import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from 
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { floorNumber, bumpRunCounter, markFlawless, recordBossCounterplay, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
 import { achievementsFor } from './meta';
+import { arrowPasses, bastionCounters, capstoneBlow, capstoneKill, conduitArc, inPyreLight, PYRE_MULT, riftSpark } from './capstones';
 import {
   DIRS_8,
   TileType,
+  type AbyssalCacheOptionId,
   type ChallengeRoomData,
   type DungeonFloor,
   type EliteAffix,
@@ -73,6 +75,7 @@ import { diagonalBlocked, findPath, pathCost } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { describeVault, gateHint, noticeSluice, pullLever } from './actions/vaults';
 import {
+  ABYSSAL_ECHO_TRAITS,
   ALCHEMY_RECIPES,
   ASCENSION_DEFS,
   CHALLENGE_DEFS,
@@ -122,7 +125,7 @@ import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
-import { abyssalScaling, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
+import { abyssalScaling, claimAbyssalCache, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { stageLines, releaseWardSource, wardStatus } from './bossStages';
@@ -137,13 +140,13 @@ import { conductShock, ICE_SLIDE, igniteOil, interactTrapsWithMagic, OIL_TURNS, 
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, summonHollow, type HollowCtx } from './hollow';
-import { migrateSanity, SANITY, sanityOf, sanityTier } from './sanity';
+import { migrateSanity, restoreSanity, SANITY, sanityOf, sanityTier } from './sanity';
 import { readMark } from './spectral';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_LOW, TORCH_MAX, torchFuel, torchViewRadius, type TorchStance } from './light';
 import { applyTacticalBonus, awardOpeningCharge, braceAgainst, braceHero, describeEnemyTrigger, evaluateAdaptiveGuard, isPinned, kickSetup, soloFlank, STAGGER_GUARD_TURNS, staggerSlammed, weaponArtMoment } from './combatTactics';
 import { onNewDepth, takePrep } from './actions/prep';
 import { clearCacheNote, crackDoor, doorsToCrack, layDown } from './actions/heroActions';
-import { beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
+import { botTalentScore, isInfusion, isKeystone, openTalents, beaconTick, EMBERHEART_COST, flankBonusFor, getPathNode, has, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { blowLoudness, zapLoudness, cleaveRatio, computeHitChance, estimateThreat, galeFletching, type ThreatRating, getEffectiveStrength, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import {
   adjacentOpenTile,
@@ -377,10 +380,15 @@ export class GameEngine {
     hero.aid = aidMults(sanitizeAids(config.aids));
     const learned = applyOrigin(hero, config, (tpl, qty = 1) => createItemFromTemplate(tpl, allocId(), { quantity: qty, identified: true }));
 
-    const floor1Seed = (hashSeed(config.seed) ^ hashSeed('floor-1')) >>> 0;
-    const floor1 = generateFloor(1, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? [], { cast: config.seed });
+    if (config.abyssalStart) {
+      config = { ...config, endless: true, maxDepth: 999 };
+    }
+    const startDepth = config.abyssalStart ? 26 : 1;
+    const floor1Seed = (hashSeed(config.seed) ^ hashSeed(`floor-${startDepth}`)) >>> 0;
+    const floor1 = generateFloor(startDepth, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? [], { cast: config.seed });
     hero.x = floor1.entrance.x;
     hero.y = floor1.entrance.y;
+    hero.deepestFloor = startDepth;
 
     if (config.mysteryConsumables) {
       for (const it of hero.inventory) {
@@ -403,8 +411,8 @@ export class GameEngine {
       config,
       turn: 0,
       time: 0,
-      currentDepth: 1,
-      floors: { 1: floor1 },
+      currentDepth: startDepth,
+      floors: { [startDepth]: floor1 },
       hero,
       scheduler: [],
       identifiedTemplates: [...new Set([...initialIdentified, ...learned])],
@@ -412,7 +420,7 @@ export class GameEngine {
       scrollAliases: aliases.scrollAliases,
       itemNotes: {},
       partialClues: {},
-      visitedRegions: ['sewers'],
+      visitedRegions: [getRegionForDepth(startDepth)],
       rngState: this.rng.getState(),
       nextEntityId,
       log: [],
@@ -427,15 +435,21 @@ export class GameEngine {
     this.initSchedulerForFloor(floor1);
     this.applyChallengesToFloor(floor1);
     this.recomputeFOV();
-    this.addLog(`You descend into the ${REGION_META.sewers.name} as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
-    this.addLog(classDef.tagline, 'info');
+    if (config.abyssalStart) {
+      this.setupAbyssalStart(floor1);
+    } else {
+      this.addLog(`You descend into the ${REGION_META.sewers.name} as a ${classDef.name} (Seed: ${config.seed}).`, 'system');
+      this.addLog(classDef.tagline, 'info');
+    }
     if (asc > 0) {
       const aDef = ASCENSION_DEFS[Math.min(5, asc)];
       this.addLog(`Ascension ${asc} active: ${aDef.rule}`, 'boss');
     }
     if (config.origin) this.addLog(`${ORIGIN_BY_ID.get(config.origin)!.icon} ${ORIGIN_BY_ID.get(config.origin)!.name}: ${ORIGIN_BY_ID.get(config.origin)!.gives} ${ORIGIN_BY_ID.get(config.origin)!.takes}`, 'info');
     placeLegacy(floor1, config, allocId);
-    if (practice) {
+    if (config.abyssalStart) {
+      // Standalone Abyssal Descent initializes its own starter gear, relics, and contract.
+    } else if (practice) {
       this.matchLevel(3 + practice.stage * 4);
       this.enterBossTrial(practice.stage);
       this.addLog(`⚔️ Practice: ${practiceBossName(practice)}. Nothing here counts toward your record.`, 'boss');
@@ -451,12 +465,58 @@ export class GameEngine {
     }
     this.syncMeta();
     recordFloor(this.state, this.state.currentDepth);
-    if (!practice) this.events.emit({
+    if (!practice && !config.abyssalStart) this.events.emit({
       type: 'region_enter',
       region: 'sewers',
       depth: 1,
       title: `${REGION_META.sewers.name} — Floor 1`,
       subtitle: 'Damp stone tunnels beneath the sunken citadel',
+      chapter: true,
+    });
+  }
+
+  private setupAbyssalStart(floor: DungeonFloor): void {
+    const hero = this.state.hero;
+    hero.strength = Math.max(hero.strength, 17);
+    const tier4Wep = ({ warrior: 'longsword', mage: 'mages_staff', rogue: 'dirk', huntress: 'longsword', duelist: 'runic_blade', cleric: 'war_hammer' } as Record<string, string>)[hero.heroClass] ?? 'longsword';
+    const wTpl = ITEM_TEMPLATES[tier4Wep] ? tier4Wep : 'longsword';
+    if (hero.heroClass !== 'mage') {
+      const wep = rollLoot(createItemFromTemplate(wTpl, this.allocId(), { level: 4, identified: true }), 24, 'boss', this.state.config.seed, { lean: hero });
+      hero.equipment.weapon = wep;
+    } else if (hero.equipment.weapon) {
+      hero.equipment.weapon.level = 5;
+      hero.equipment.weapon.maxCharges = 7;
+      hero.equipment.weapon.charges = 7;
+    }
+    hero.equipment.armor = rollLoot(createItemFromTemplate('scale_armor', this.allocId(), { level: 4, identified: true }), 24, 'boss', this.state.config.seed, { lean: hero });
+    for (const [tpl, qty] of [['potion_healing', 3], ['oil_flask', 2], ['ration', 2], ['scroll_upgrade', 2], ['wand_lightning', 1]] as const) {
+      if (!ITEM_TEMPLATES[tpl]) continue;
+      const item = createItemFromTemplate(tpl, this.allocId(), { quantity: qty, level: tpl.startsWith('wand_') ? 3 : 0, identified: true });
+      if (item.category === 'wand') item.charges = item.maxCharges;
+      this.addItemToInventory(item);
+      this.identifyTemplate(tpl);
+    }
+    hero.gold += 250;
+    // twenty levels are thirteen routine picks and six that make the build: only the last are worth asking about
+    this.matchLevel(20);
+    while (hero.talentPoints > 6) {
+      const next = openTalents(hero, UNIVERSAL_TALENTS.map((t) => t.id)).filter((id) => !isKeystone(id) && !isInfusion(id)).sort((a, b) => botTalentScore(hero, a) - botTalentScore(hero, b))[0];
+      if (!next || !spendTalent(hero, next)) break;
+    }
+    hero.pendingLevelUpChoices = this.generateLevelUpChoices();
+    this.recalcHeroDerived();
+    hero.hp = hero.maxHp;
+    hero.relicOffer = rollRelicOffer(this.state.config.seed, 26, [], relicPool(this.state.config.unlockedRelics));
+    this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, 26, hero, { envKills: this.state.envKills, darkKills: this.state.darkKills });
+    const rMeta = REGION_META[floor.region];
+    this.addLog(`🌀 Standalone Abyssal Descent begins at ${rMeta.name} — Floor 26 (Level 20 draft)!`, 'boss');
+    this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'loot');
+    this.events.emit({
+      type: 'region_enter',
+      region: floor.region,
+      depth: 26,
+      title: `Abyssal ${rMeta.name} — Floor 26`,
+      subtitle: REGION_ARRIVAL_SUBTITLE[floor.region],
       chapter: true,
     });
   }
@@ -760,17 +820,6 @@ export class GameEngine {
   private applyChallengesToFloor(floor: DungeonFloor): void {
     const ch = this.state.config.challenges ?? [];
     const asc = this.state.config.ascensionLevel ?? 0;
-    // Endless Depths / Abyssal Descent (#2585 item 12, #50): scaling health, damage & accuracy per floor past 25
-    if (floor.depth > 25) {
-      const ab = abyssalScaling(floor.depth);
-      for (const e of floor.enemies) {
-        e.maxHp = Math.round(e.maxHp * ab.hpMult);
-        e.hp = e.maxHp;
-        e.attackSkill = Math.round(e.attackSkill * ab.hpMult);
-        e.minDmg = Math.round(e.minDmg * ab.dmgMult);
-        e.maxDmg = Math.round(e.maxDmg * ab.dmgMult);
-      }
-    }
     for (const e of floor.enemies) {
       if (asc >= 1) {
         e.maxHp = Math.round(e.maxHp * 1.1);
@@ -1530,6 +1579,7 @@ export class GameEngine {
     }
     if (sconce) {
       lightSconce(this.delveCtx(), sconce, 'You');
+      this.calmCrown(floor);
       if (relitInBattle(floor, sconce, this.state.hero) >= 1) this.addLog('🕯️ The flame takes, and your breathing slows with it.', 'positive');
       const kin = kindleFor(this.state.hero, SCONCE_KINDLE);
       const got = addFuel(this.state.hero, kin.oil);
@@ -2584,17 +2634,7 @@ export class GameEngine {
 
       const nextDepth = floor.branch?.subFloor === 2 ? floor.branch.returnDepth : floor.depth + 1;
       this.updateBounty(true);
-      if (this.state.abyssalContract && this.state.abyssalContract.status === 'active') {
-        const nextStatus = evaluateAbyssalContract(this.state.abyssalContract, hero, true);
-        if (nextStatus === 'done') {
-          this.state.abyssalContract.status = 'done';
-          this.gainGold(this.state.abyssalContract.rewardGold);
-          const reward = createItemFromTemplate(this.state.abyssalContract.rewardItem, this.allocId(), { identified: true });
-          this.addItemToInventory(reward);
-          this.state.abyssalDepthsCleared = (this.state.abyssalDepthsCleared ?? 0) + 1;
-          this.addLog(`🌀 Abyssal Contract fulfilled! +${this.state.abyssalContract.rewardGold}g and ${reward.name}!`, 'loot');
-        }
-      }
+      this.updateAbyssalContract(true);
       if (torchFuel(hero) > 0 && torchFuel(hero) <= TORCH_LOW) {
         this.addLog('⚠️ Your torch is low on oil — once it gutters out, the dark starts to wear on you!', 'danger');
       }
@@ -2613,7 +2653,7 @@ export class GameEngine {
         this.state.floors[nextDepth] = generated;
         if (!this.state.rush) this.startFloorBounty(generated);
         if (this.state.config.endless && nextDepth > 25) {
-          this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, nextDepth, hero);
+          this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, nextDepth, hero, { envKills: this.state.envKills, darkKills: this.state.darkKills });
           this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'boss');
         }
       } else if (this.state.bounty && this.state.bounty.depth !== nextDepth) {
@@ -2629,7 +2669,7 @@ export class GameEngine {
       this.recomputeFOV();
       const nextRegion = getRegionForDepth(nextDepth);
       const rMeta = REGION_META[nextRegion];
-      this.addLog(`You descend to ${rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
+      this.addLog(`You descend to ${nextDepth > 25 ? `Abyssal ${rMeta.name}` : rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
       if (routeLine) {
         this.addLog(routeLine, 'info');
       } else if (perilous && nextFloor.perilous) {
@@ -2638,6 +2678,17 @@ export class GameEngine {
       if (nextFloor.modifier) {
         const mMeta = FLOOR_MODIFIER_META[nextFloor.modifier];
         this.addLog(`${mMeta.icon} Floor Twist — ${mMeta.name}: ${mMeta.desc}`, 'boss');
+      }
+      if (nextFloor.secondaryModifier) {
+        const sMeta = FLOOR_MODIFIER_META[nextFloor.secondaryModifier];
+        this.addLog(`🌀 Abyssal Convergence — ${sMeta.name}: ${sMeta.desc}`, 'boss');
+      }
+      if (nextFloor.abyssalEchoTrait) {
+        const tr = ABYSSAL_ECHO_TRAITS[nextFloor.abyssalEchoTrait];
+        this.addLog(`${tr.icon} Guardian Echo Mutation — ${tr.name}: ${tr.desc}`, 'boss');
+      }
+      if (firstVisit && nextFloor.heartNote) {
+        this.addLog(`🧭 ${nextFloor.heartNote.title}: ${nextFloor.heartNote.hint}`, 'info');
       }
       const forkLine = describeForks(this.getDescents());
       if (forkLine) this.addLog(forkLine, 'info');
@@ -2654,13 +2705,14 @@ export class GameEngine {
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
       this.announcePity();
       if (!this.state.visitedRegions) this.state.visitedRegions = ['sewers'];
-      if (!this.state.visitedRegions.includes(nextRegion)) {
-        this.state.visitedRegions.push(nextRegion);
+      const endlessBoundary = nextDepth > 25 && firstVisit && nextRegion !== getRegionForDepth(nextDepth - 1);
+      if (!this.state.visitedRegions.includes(nextRegion) || endlessBoundary) {
+        if (!this.state.visitedRegions.includes(nextRegion)) this.state.visitedRegions.push(nextRegion);
         this.events.emit({
           type: 'region_enter',
           region: nextRegion,
           depth: nextDepth,
-          title: `${rMeta.name} — Floor ${nextDepth}`,
+          title: `${nextDepth > 25 ? `Abyssal ${rMeta.name}` : rMeta.name} — Floor ${nextDepth}`,
           subtitle: nextFloor.modifier ? `${FLOOR_MODIFIER_META[nextFloor.modifier].icon} ${FLOOR_MODIFIER_META[nextFloor.modifier].name}` : REGION_ARRIVAL_SUBTITLE[nextRegion],
           chapter: true,
         });
@@ -2692,6 +2744,7 @@ export class GameEngine {
       const prevFloor = this.state.floors[prevDepth];
       hero.x = prevFloor.exit.x;
       hero.y = prevFloor.exit.y;
+      if (this.state.ascending) this.triggerAscentPursuit(prevFloor);
       this.initSchedulerForFloor(prevFloor);
       this.recomputeFOV();
       const rMeta = REGION_META[getRegionForDepth(prevDepth)];
@@ -2866,9 +2919,10 @@ export class GameEngine {
         this.addLog('Select a weapon, armor, or ring to awaken with the Mythic Spark.', 'info');
         return false;
       }
+      const cap = awakeningCap(Boolean(this.state.config.endless));
       const cur = target.awakened ?? 0;
-      if (cur >= 3) {
-        this.addLog(`${this.getDisplayName(target)} is already fully awakened (+3/3).`, 'info');
+      if (cur >= cap) {
+        this.addLog(`${this.getDisplayName(target)} is already fully awakened (+${cap}/${cap}).`, 'info');
         return false;
       }
       target.awakened = cur + 1;
@@ -2876,7 +2930,7 @@ export class GameEngine {
       this.consumeInventoryItem(item.id, 1);
       this.recalcHeroDerived();
       this.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: this.getDisplayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
-      this.addLog(`🔥 Mythic Awakening Spark surges into ${this.getDisplayName(target)}! (+${target.awakened}/3)`, 'positive');
+      this.addLog(`🔥 Mythic Awakening Spark surges into ${this.getDisplayName(target)}! (+${target.awakened}/${cap})`, 'positive');
       this.finishHeroAction(1);
       return true;
     }
@@ -4225,11 +4279,15 @@ export class GameEngine {
         line = [...line.slice(0, i + 1), ...bent.slice(1)];
         continue;
       }
-      if (effectKind === 'wand_disintegration') {
-        if (cell.type === TileType.Barricade || cell.type === TileType.HighGrass) {
-          cell.type = TileType.Floor;
-        } else if (cell.type === TileType.Wall && breachWeakWall(floor, pt.x, pt.y, this.events, (m, t) => this.addLog(m, t))) {
-          // breached weakened masonry!
+      if (effectKind === 'wand_disintegration' || (isBow && has(hero, 'ks_piercing_volley'))) {
+        if (effectKind === 'wand_disintegration') {
+          if (cell.type === TileType.Barricade || cell.type === TileType.HighGrass) {
+            cell.type = TileType.Floor;
+          } else if (cell.type === TileType.Wall && breachWeakWall(floor, pt.x, pt.y, this.events, (m, t) => this.addLog(m, t))) {
+            // breached weakened masonry!
+          } else if (stopsProjectile(cell)) {
+            break;
+          }
         } else if (stopsProjectile(cell)) {
           break;
         }
@@ -4239,6 +4297,7 @@ export class GameEngine {
         if (e && !e.isAlly) {
           piercedEnemies.push(e);
           if (!hitEnemy) hitEnemy = e;
+          if (isBow && !arrowPasses(hero, e)) break;
         }
         continue;
       }
@@ -4269,7 +4328,7 @@ export class GameEngine {
     // relics that touch bolts: read before the zap ends invisibility
     const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
     const boltRelic = {
-      mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind) * (isBow ? 1 : gearStat(hero, 'spell', { floor, foe: hitEnemy })),
+      mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind) * (hitEnemy && inPyreLight(hero, floor, hitEnemy) ? PYRE_MULT : 1) * (isBow ? 1 : gearStat(hero, 'spell', { floor, foe: hitEnemy })),
       flat: isBow ? 0 : spendExcessShield(hero),
       ambush: isTome && relicRadiantAmbush(hero, effectiveStance(hero)),
     };
@@ -4380,7 +4439,7 @@ export class GameEngine {
       return true;
     }
 
-    const targets = effectKind === 'wand_disintegration' ? piercedEnemies : hitEnemy ? [hitEnemy] : [];
+    const targets = (effectKind === 'wand_disintegration' || (isBow && has(hero, 'ks_piercing_volley'))) ? piercedEnemies : hitEnemy ? [hitEnemy] : [];
     if (targets.length > 0) {
       for (const targetEnemy of targets) {
         hero.lastTargetEnemyId = targetEnemy.id;
@@ -4575,6 +4634,7 @@ export class GameEngine {
           item.charges = Math.min(item.maxCharges ?? 3, (item.charges ?? 0) + 1);
           this.addLog('✨ Arcane Conduit refunds 1 wand charge!', 'positive');
         }
+        if (!isBow && !isTome) conduitArc(hero, item, floor, targetEnemy, this.state.turn, (t, tone) => this.addLog(t, tone));
         if (targetEnemy.hp > 0 && !targetEnemy.isAlly) {
           targetEnemy.aiState = 'hunting';
           targetEnemy.targetX = hero.x;
@@ -4582,6 +4642,14 @@ export class GameEngine {
           targetEnemy.alerted = true;
         }
         this.addLog(`${item.name} strikes ${targetEnemy.name} for ${dealt} damage!`, 'combat');
+      }
+      const spark = !isBow && !isTome ? riftSpark(hero, item, floor.enemies, (e) => Boolean(getTile(floor, e.x, e.y)?.visible)) : null;
+      if (spark) {
+        this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: spark.foe.x, toY: spark.foe.y, color: '#38bdf8', style: 'magic' });
+        const landed = this.shieldBlock(spark.foe, spark.damage);
+        hero.damageDealt += landed;
+        this.addLog(`✨ Rift Surge throws a spark at ${spark.foe.name} for ${landed}!`, 'positive');
+        this.applyDamageToEnemy(spark.foe, landed, 'Rift Surge', false);
       }
     } else {
       this.addLog(`You fire ${item.name} into the dungeon.`, 'info');
@@ -4772,7 +4840,8 @@ export class GameEngine {
     const hero = this.state.hero;
     const stage = rush.stage;
     const t = ITEM_TEMPLATES[templateId];
-    const level = t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand' ? Math.min(3, Math.floor(stage / 2) + 1) : 0;
+    const maxGear = stage >= 5 ? 6 : 3;
+    const level = t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand' ? Math.min(maxGear, Math.floor(stage / 2) + 1) : 0;
     const qty = templateId === 'potion_healing' ? 3 : templateId === 'scroll_upgrade' ? 2 : 1;
     const item = createItemFromTemplate(templateId, this.allocId(), { identified: true, level, quantity: qty });
     this.addItemToInventory(item);
@@ -4783,8 +4852,8 @@ export class GameEngine {
     }
     this.addLog(`🎁 Drafted ${this.getDisplayName(item)}.`, 'loot');
     rush.draft = [];
-    // levels to match the boss: 3 / 7 / 11 / 15 / 19, each one a talent pick
-    this.matchLevel(3 + stage * 4);
+    // levels to match the boss: 3 / 7 / 11 / 15 / 19 (and up to 35 in Endless Boss Rush)
+    this.matchLevel(Math.min(35, 3 + stage * 4));
     this.enterBossTrial(stage);
     this.addLog(`⚔️ Boss Trial ${stage + 1}: ${REGION_META[getRegionForDepth(this.state.currentDepth)].name}, Floor ${this.state.currentDepth}.`, 'boss');
     this.syncMeta();
@@ -4824,9 +4893,9 @@ export class GameEngine {
     this.recomputeFOV();
   }
 
-  /** Endless Depths is offered after a full-length win that didn't ascend (#2585 item 12). */
+  /** Endless Depths is offered after any full 25-floor win that didn't ascend. */
   public canContinueEndless(): boolean {
-    return this.state.status === 'victory' && (this.state.ending ?? 'daylight') === 'daylight' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush && !isSideRun(this.state.config);
+    return this.state.status === 'victory' && !this.state.ascending && this.state.config.maxDepth === 25 && !this.state.config.endless && !this.state.config.bossRush && !isSideRun(this.state.config);
   }
 
   /** Carry the run on below the final boss: scaling floors with no end; the run is scored by depth when it ends. */
@@ -4848,15 +4917,86 @@ export class GameEngine {
     this.state.hero.x = f.entrance.x;
     this.state.hero.y = f.entrance.y;
     this.state.hero.deepestFloor = Math.max(this.state.hero.deepestFloor, depth);
-    this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, depth, this.state.hero);
+    this.state.abyssalContract = rollAbyssalContract(this.state.config.seed, depth, this.state.hero, { envKills: this.state.envKills, darkKills: this.state.darkKills });
     this.initSchedulerForFloor(f);
     this.recomputeFOV();
-    this.addLog('🌀 You step past the shattered throne into the Abyssal Descent. Every floor is deadlier; how far can you go?', 'boss');
+    const rMeta = REGION_META[f.region];
+    this.addLog(`🌀 You step past the shattered throne into the Abyssal Descent (${rMeta.name} — Floor 26).`, 'boss');
     this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'loot');
     this.syncMeta();
     this.events.emit({ type: 'floor_changed', depth });
+    this.events.emit({ type: 'region_enter', region: f.region, depth, title: `Abyssal ${rMeta.name} — Floor 26`, subtitle: REGION_ARRIVAL_SUBTITLE[f.region], chapter: true });
     this.events.emit({ type: 'state_updated' });
     return true;
+  }
+
+  /** Continue Boss Rush past Stage 5 into endless remixed guardian stages. */
+  public canContinueEndlessRush(): boolean {
+    return Boolean(this.state.config.bossRush && this.state.status === 'victory' && (this.state.rush?.stage ?? 0) >= 4);
+  }
+
+  public continueEndlessRush(): boolean {
+    if (!this.canContinueEndlessRush() || !this.state.rush) return false;
+    this.state.config.endlessRush = true;
+    this.state.config.endless = true;
+    this.state.config.maxDepth = 999;
+    this.state.status = 'playing';
+    this.state.rush.stage += 1;
+    this.state.rush.draft = this.rollRushDraft(this.state.rush.stage);
+    this.addLog(`🔥 Endless Boss Rush Stage ${this.state.rush.stage + 1}: draft your next reward!`, 'boss');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** On the climb: a pursuer beaten or a flame relit quiets the Crown, once a floor. Whatever can't see its bearer loses the trail. */
+  private calmCrown(floor: DungeonFloor): void {
+    if (!this.state.ascending || floor.crownPursuerCleared) return;
+    floor.crownPursuerCleared = true;
+    const hero = this.state.hero;
+    const heal = Math.min(hero.maxHp - hero.hp, Math.max(4, Math.round(hero.maxHp * 0.15)));
+    hero.hp += heal;
+    addFuel(hero, 30);
+    for (const e of floor.enemies) {
+      if (e.hp <= 0 || e.isAlly || e.isBoss || e.pursuer || getTile(floor, e.x, e.y)?.visible) continue;
+      e.aiState = 'wandering';
+      e.alerted = false;
+    }
+    this.addLog(`👑 The Crown settles for now (+${heal} health, +30 oil). What you can't see has lost your trail.`, 'positive');
+  }
+
+  /** Crown Ascent extraction pulse: wake dormant stragglers and spawn region-border Abyssal Pursuers. */
+  private triggerAscentPursuit(floor: DungeonFloor): void {
+    const hero = this.state.hero;
+    for (const e of floor.enemies) {
+      if (e.hp > 0 && !e.isAlly && !e.isBoss) {
+        e.aiState = 'hunting';
+        e.alerted = true;
+        e.targetX = hero.x;
+        e.targetY = hero.y;
+      }
+    }
+    const isBoundary = floor.depth === 24 || floor.depth === 19 || floor.depth === 14 || floor.depth === 9 || floor.depth === 4;
+    if (!isBoundary || floor.crownPursuerCleared) return;
+    const spot = floor.tiles.findIndex((t, i) => {
+      const x = i % floor.width;
+      const y = Math.floor(i / floor.width);
+      return t.type === TileType.Floor && Math.max(Math.abs(x - hero.x), Math.abs(y - hero.y)) >= 4 && !floor.enemies.some((e) => e.x === x && e.y === y);
+    });
+    if (spot < 0) return;
+    const px = spot % floor.width;
+    const py = Math.floor(spot / floor.width);
+    const kind: EnemyKind = floor.depth >= 20 ? 'evil_eye' : floor.depth >= 15 ? 'dwarf_warlock' : floor.depth >= 10 ? 'chain_binder' : 'brute';
+    const pursuer = createEnemyFromTemplate(kind, this.allocId(), px, py, this.state.config.difficulty);
+    applyEliteAffix(pursuer, 'swift');
+    pursuer.name = `Abyssal Pursuer (${pursuer.name})`;
+    pursuer.pursuer = true;
+    pursuer.aiState = 'hunting';
+    pursuer.alerted = true;
+    pursuer.targetX = hero.x;
+    pursuer.targetY = hero.y;
+    floor.enemies.push(pursuer);
+    this.addLog(`👑 The Crown pulses! ${pursuer.name} rises to bar your climb out of ${REGION_META[floor.region].name}!`, 'danger');
   }
 
   /** Dev: put the hero on a free tile beside this floor's quest-giver (for looking at NPC models in place). */
@@ -5262,6 +5402,7 @@ export class GameEngine {
     const flank = outcome.hit && soloFlank(floor, enemy);
     const opening = outcome.hit && (isPinned(enemy) || riposte);
     if (outcome.hit) {
+      capstoneBlow(hero, enemy, outcome, flank, this.state.turn);
       outcome.damage = applyTacticalBonus(outcome.damage, flank, opening, { flank: flankBonusFor(hero), opening: openingBonusFor(hero) });
       // #2594: Adaptive melee guard rewards alternating attack angles.
       const guard = evaluateAdaptiveGuard(enemy, enemy.x - hero.x, enemy.y - hero.y);
@@ -5553,14 +5694,14 @@ export class GameEngine {
 
     if (enemy.hp <= 0 && !this.settling.has(enemy)) {
       this.settling.add(enemy);
-      try { this.handleEnemyDeath(enemy); } finally { this.settling.delete(enemy); }
+      try { this.handleEnemyDeath(enemy, source); } finally { this.settling.delete(enemy); }
     }
   }
 
   /** Foes whose death is being worked out: an on-kill effect that strikes one again must not kill (and pay) twice. */
   private readonly settling = new Set<Enemy>();
 
-  private handleEnemyDeath(enemy: Enemy): void {
+  private handleEnemyDeath(enemy: Enemy, source = ''): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
     // The Hollow pays nothing, so it can't be farmed: no experience, coin, loot, kill count or on-kill effects
@@ -5570,6 +5711,14 @@ export class GameEngine {
       this.events.emit({ type: 'death', actorId: enemy.id, x: enemy.x, y: enemy.y, isHero: false });
       this.addLog(hollowSlain(floor, enemy, hero, this.state.turn), 'positive');
       return;
+    }
+    if (!enemy.isAlly) {
+      capstoneKill(hero, this.state, enemy, source, this.state.turn, (t, tone) => this.addLog(t, tone));
+      if (enemy.pursuer) {
+        this.state.score += 250;
+        this.addLog(`🌟 ${enemy.name} falls (+250 score).`, 'positive');
+        this.calmCrown(floor);
+      }
     }
     // round 2: Grave Salt mends you on every kill
     const saltHeal = enemy.isAlly ? 0 : Math.min(relicKillHeal(hero, floor.depth), hero.maxHp - hero.hp);
@@ -5789,15 +5938,26 @@ export class GameEngine {
         item: createItemFromTemplate('gold', this.allocId(), { quantity: bossGold(floor.depth) }),
       });
       this.bossLoot(floor, enemy.x, enemy.y);
-      // Legendary trophy: each region guardian leaves the artifact it was built around (legendaryData.ts)
-      const trophy = bossTrophy(enemy.kind);
-      if (trophy) {
-        const item = makeLegendary(trophy, this.allocId(), (t, id) => createItemFromTemplate(t, id));
-        floor.groundItems.push({ x: enemy.x, y: enemy.y, item });
-        this.addLog(`★ ${enemy.name} leaves something behind: ${item.name}.`, 'loot');
+      // Legendary trophy on Floors 5-20; Endless Echoes drop an Awakening Spark + Upgrade Scroll
+      if (floor.depth > 25) {
+        this.state.abyssalEchoesFelled = (this.state.abyssalEchoesFelled ?? 0) + 1;
+        if (floor.depth >= 30 && !this.state.config.bossRush && !hero.abyssalRelicBonus) {
+          hero.abyssalRelicBonus = 1;
+          this.addLog('🏺 The echo leaves room behind it: you can carry a third relic.', 'boss');
+        }
+        floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('awakening_spark', this.allocId(), { identified: true }) });
+        floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('scroll_upgrade', this.allocId(), { identified: true }) });
+        this.addLog(`🔥 ${enemy.name} leaves behind an Awakening Spark and a Scroll of Upgrade!`, 'loot');
+      } else {
+        const trophy = bossTrophy(enemy.kind);
+        if (trophy) {
+          const item = makeLegendary(trophy, this.allocId(), (t, id) => createItemFromTemplate(t, id));
+          floor.groundItems.push({ x: enemy.x, y: enemy.y, item });
+          this.addLog(`★ ${enemy.name} leaves something behind: ${item.name}.`, 'loot');
+        }
       }
       this.addLog(
-        floor.depth === this.state.config.maxDepth
+        floor.depth === this.state.config.maxDepth && !this.state.config.endless
           ? `${enemy.name} shatters into dust! The chamber holding the Crown of the Shattered Heart is unsealed!`
           : `${enemy.name} is vanquished! The exit to the next region is now unsealed!`,
         'boss'
@@ -5815,20 +5975,21 @@ export class GameEngine {
         this.addLog(`🏆 ${enemy.name} falls in ${this.state.turn} turns.`, 'boss');
         this.syncMeta();
       }
-      // Boss Rush (#2585 item 8): straight to the next draft, or the win after the fifth boss
+      // Boss Rush (#2585 item 8): straight to the next draft, or the win after the fifth boss (or keep climbing in Endless Rush)
       const rush = this.state.rush;
       if (this.state.config.bossRush && rush && floor.depth === GameEngine.rushDepth(rush.stage)) {
-        if (rush.stage >= 4) {
+        if (rush.stage >= 4 && !this.state.config.endlessRush) {
           this.state.status = 'victory';
           this.addLog(`🏆 Boss Rush complete in ${this.state.turn} turns!`, 'boss');
           this.syncMeta();
         } else {
           rush.stage += 1;
           rush.draft = this.rollRushDraft(rush.stage);
-          this.addLog('🎁 Pick your reward, then the next boss awaits.', 'boss');
+          this.addLog(`🎁 Pick your reward, then Boss Trial ${rush.stage + 1} awaits.`, 'boss');
         }
       }
     }
+    this.updateAbyssalContract(false);
   }
 
   private damageHero(amount: number, source: string, attackerId?: string): void {
@@ -5973,8 +6134,38 @@ export class GameEngine {
 
     this.recomputeFOV();
     this.updateBounty(false);
+    this.updateAbyssalContract(false);
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
+  }
+
+  /** Evaluate the active Endless Abyssal Contract live or on floor exit, awarding gold and a 3-choice Abyssal Cache. */
+  private updateAbyssalContract(leaving: boolean): void {
+    const c = this.state.abyssalContract;
+    if (!c || c.status !== 'active' || c.depth !== this.state.currentDepth || this.state.status !== 'playing') return;
+    const next = evaluateAbyssalContract(c, this.state.hero, leaving, this.getFloor(), { envKills: this.state.envKills, darkKills: this.state.darkKills });
+    if (next === c.status) return;
+    c.status = next;
+    if (next === 'failed') {
+      this.addLog(`🌀 Contract failed: ${c.name}.`, 'info');
+      return;
+    }
+    this.gainGold(c.rewardGold);
+    this.state.abyssalDepthsCleared = (this.state.abyssalDepthsCleared ?? 0) + 1;
+    this.state.score += abyssalScaling(c.depth).scoreBonus;
+    this.state.hero.abyssalCacheOffer = rollAbyssalCacheOffer(this.state.config.seed, c.depth);
+    this.addLog(`🌀 ${c.name} fulfilled! +${c.rewardGold}g, and an Abyssal Cache opens for you.`, 'loot');
+  }
+
+  /** Claim one option from the 3-choice Abyssal Cache offered upon finishing an Endless Contract. */
+  public chooseAbyssalCache(optionId: AbyssalCacheOptionId): boolean {
+    if (this.state.status !== 'playing') return false;
+    const def = claimAbyssalCache(this.state.hero, optionId, (tpl, quantity) => this.addItemToInventory(createItemFromTemplate(tpl, this.allocId(), { quantity, identified: true })), (n) => this.gainGold(n));
+    if (!def) return false;
+    this.addLog(`${def.icon} Abyssal Cache claimed — ${def.name}: ${def.desc}`, 'loot');
+    this.syncMeta();
+    this.events.emit({ type: 'state_updated' });
+    return true;
   }
 
   private startFloorBounty(floor: DungeonFloor): void {
@@ -6377,7 +6568,14 @@ export class GameEngine {
       damageHero: (amount, source) => this.damageHero(amount, source, attacker && source === attacker.name ? attacker.id : undefined),
       damageEnemy: (enemy, amount, source) => this.applyDamageToEnemy(enemy, amount, source, false),
       alertFloor: (x, y) => this.alertFloor(x, y),
-      onStruck: (e, outcome) => gearOnStruck(this.gearCtx(), this.state.hero, e, outcome),
+      onStruck: (e, outcome) => {
+        gearOnStruck(this.gearCtx(), this.state.hero, e, outcome);
+        if (bastionCounters(this.state.hero, e, outcome)) {
+          this.addLog(`🛡️ Bastion Counter throws ${e.name} back!`, 'positive');
+          this.pushEnemy(e, Math.sign(e.x - this.state.hero.x), Math.sign(e.y - this.state.hero.y), 'Bastion Counter', false);
+          if (!e.isBoss && e.hp > 0) applyStatus(e.statuses, 'paralysis', 1, 1, 'Bastion Counter');
+        }
+      },
       addLog: (text, tone) => this.addLog(text, tone ?? 'info'),
     };
   }
@@ -6396,7 +6594,8 @@ export class GameEngine {
     floor.groundItems.push({ x, y, item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, hero, this.state.config.seed), this.allocId()), floor.depth, 'boss', this.state.config.seed, { lean: hero }) });
     const grew = expandPack(hero);
     if (grew > 0) this.addLog(`🎒 Your backpack grows to ${this.packCapacity()} slots.`, 'positive');
-    for (const it of awakenItems(hero)) this.addLog(`🔥 ${this.getDisplayName(it)} awakens! (+${it.awakened}/3)`, 'positive');
+    const cap = awakeningCap(Boolean(this.state.config.endless));
+    for (const it of awakenItems(hero, cap)) this.addLog(`🔥 ${this.getDisplayName(it)} awakens! (+${it.awakened}/${cap})`, 'positive');
   }
 
   private pickupItemsAt(x: number, y: number): void {
@@ -6545,14 +6744,18 @@ export class GameEngine {
     if (hero.equipment.armor?.hasSeal) {
       hero.shield = Math.min(hero.shield, hero.maxShield);
     }
+    const infCharges = hero.talents['infuse_charges'] ?? 0;
     if (hero.heroClass === 'duelist') {
-      hero.maxWeaponCharges = hero.subclass === 'champion' ? 4 : 2;
+      hero.maxWeaponCharges = (hero.subclass === 'champion' ? 4 : 2) + infCharges;
       hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);
+    } else {
+      hero.maxWeaponCharges = 2 + infCharges;
     }
     const keenEye = hero.talents['keen_eye'] ?? 0;
     const baseView = this.hasChallenge('into_darkness') ? 4 : 8;
     // round 2: Vaelor's eclipse darkens the arena more than the darkness twist
-    const floorDarkPenalty = this.getFloor().eclipse ? 4 : this.getFloor().modifier === 'darkness' ? 2 : 0;
+    const curFloor = this.getFloor();
+    const floorDarkPenalty = curFloor.eclipse ? 4 : (curFloor.modifier === 'darkness' || curFloor.secondaryModifier === 'darkness') ? 2 : 0;
     const lantern = hasLantern(hero) ? 1 : 0;
     hero.viewDistance = Math.max(4, baseView - floorDarkPenalty + (keenEye >= 2 ? 1 : 0) + lantern);
   }

@@ -20,7 +20,7 @@ import { performService } from './merchantServices';
 import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { grantSalvageMaterials } from './crafting';
-import { awakenItems, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot, sealPact } from './itemRarity';
+import { awakenItems, awakeningCap, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot, sealPact } from './itemRarity';
 import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
 import { burstPouch, EXOTIC_BOLTS, exoticBolt, exoticGathers, exoticLanding, hatchetHit, shatterExotic, tickArtifactBreath, tickPuddles } from './actions/expansion';
@@ -37,7 +37,9 @@ import { dropThrown, HEAVY_THROWS, landSpecial, throwRider, type ThrowCtx } from
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
-import { BOUNTY_META, evaluateBounty, rollFloorBounty } from './bounty';
+import { liftToAbyss } from './abyss';
+import { arrowPasses, bastionCounters, capstoneBlow, capstoneKill, conduitArc, inPyreLight, PYRE_MULT, riftSpark } from './capstones';
+import { abyssalScaling, BOUNTY_META, claimAbyssalCache, evaluateAbyssalContract, evaluateBounty, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty } from './bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine } from './actions/shrines';
@@ -126,12 +128,12 @@ import {
   ownTalent,
   boltTalentBonus,
 } from './content';
-import { describeForks, descentPreviews, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
+import { describeForks, descentPreviews, generateBranchFloor, generateFloor, isBossDepth, unsealChallengeRooms } from './dungeon';
 import { applyStatus, hasStatus, removeStatus, tickStatuses } from './status';
 import { blowLoudness, zapLoudness, galeFletching, getHeroAttackDelay, getHeroMoveDelay, psalterRange, resolveHeroAttack, spiritBowRange, weaponPoise, willSurpriseAttack } from './combat';
 import { applyTacticalBonus, awardOpeningCharge, braceAgainst, braceHero, evaluateAdaptiveGuard, STAGGER_GUARD_TURNS, staggerSlammed } from './combatTactics';
 import { botPrepPick, onNewDepth, takePrep } from './actions/prep';
-import { beaconTick, EMBERHEART_COST, flankBonusFor, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
+import { beaconTick, EMBERHEART_COST, flankBonusFor, has, kindleFor, openingBonusFor, regenEveryFor, sealRegenEveryFor, slamMultFor, staggerGuardFor, staggerShieldFor, tryEmberHeart, tryTempo } from './talentPaths';
 import { releaseWardSource, wardStatus } from './bossStages';
 import { bossDamage, measured } from './bossScripts';
 import { mendTick } from './wounds';
@@ -143,7 +145,7 @@ import { conductShock, flashDamage, ICE_SLIDE, interactTrapsWithMagic, shatterIm
 import { hearOmen } from './darkOmens';
 import { tickDarkness } from './actions/darkness';
 import { hollowSlain, sweepHollows, type HollowCtx } from './hollow';
-import { migrateSanity, SANITY } from './sanity';
+import { migrateSanity, SANITY, sanityOf } from './sanity';
 import { addFuel, burnTorch, effectiveStance, isGuttering, SCONCE_KINDLE, TORCH_MAX, torchFuel, torchViewRadius } from './light';
 import {
   adjacentOpenTile,
@@ -724,9 +726,22 @@ export class CoopEngine {
     perilous = false
   ): DungeonFloor {
     if (this.scaleParty) partySize = this.scaleParty;
-    const floor = generateFloor(depth, floorSeed, difficulty, allocId, 25, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match, sideStairs: false, cast: this.noChambers || this.state?.match ? undefined : this.castSeed ?? this.state?.settings.seed });
+    const maxDepth = this.state?.settings.endless ? 999 : this.state?.settings.maxDepth ?? 25;
+    const sideStairs = Boolean(this.state && !this.state.match && !this.state.settings.bossRush);
+    const floor = generateFloor(depth, floorSeed, difficulty, allocId, maxDepth, perilous, partySize, this.extraEncounters, { chambers: !this.noChambers && !this.state?.match, sideStairs, cast: this.noChambers || this.state?.match ? undefined : this.castSeed ?? this.state?.settings.seed });
     // Co-op has no bargain prompt yet: challenge rooms start open, the champion's reward waits on its pedestal
     unsealChallengeRooms(floor);
+    return this.scaleFloorForParty(floor, floorSeed, difficulty, partySize, allocId);
+  }
+
+  private scaleFloorForParty(
+    floor: DungeonFloor,
+    floorSeed: number,
+    difficulty: 'normal' | 'hard',
+    partySize: number,
+    allocId: () => string
+  ): DungeonFloor {
+    const depth = floor.depth;
     const extraPlayers = Math.max(0, partySize - 1);
     if (extraPlayers === 0) return floor;
 
@@ -777,6 +792,7 @@ export class CoopEngine {
         if (spot) {
           occupied.add(spot.y * floor.width + spot.x);
           const esc = createEnemyFromTemplate(rng.pick(kinds), allocId(), spot.x, spot.y, difficulty);
+          liftToAbyss(esc, depth);
           esc.aiState = lead.aiState;
           if (lead.patrol) {
             esc.patrol = lead.patrol.map((p) => ({ ...p }));
@@ -793,7 +809,9 @@ export class CoopEngine {
         if (occupied.has(key)) continue;
         occupied.add(key);
         const kind = rng.pick(kinds);
-        floor.enemies.push(createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty));
+        const extra = createEnemyFromTemplate(kind, allocId(), pos.x, pos.y, difficulty);
+        liftToAbyss(extra, depth);
+        floor.enemies.push(extra);
       }
     }
 
@@ -1032,6 +1050,20 @@ export class CoopEngine {
       }
     }
     if (seen.size !== before) this.state.roomsSeen[floor.depth] = [...seen];
+
+    // Active Spirit Spark beacons cast by downed allies temporarily reveal a 2-tile zone for the party
+    if (this.state.spiritSparks?.length) {
+      this.state.spiritSparks = this.state.spiritSparks.filter((s) => s.untilTurn > this.state.turnId);
+      for (const s of this.state.spiritSparks) {
+        for (const idx of computeFOV(floor, s.x, s.y, 2, true)) {
+          unionVisible.add(idx);
+          for (const hid of this.state.heroOrder) {
+            const h = this.state.heroes[hid];
+            if (h && !h.dead && !h.eliminated && !visibleByHero[hid].includes(idx)) visibleByHero[hid].push(idx);
+          }
+        }
+      }
+    }
 
     for (let i = 0; i < floor.tiles.length; i++) {
       const isVis = unionVisible.has(i);
@@ -1634,6 +1666,22 @@ export class CoopEngine {
       return { ok: false, error, resolved: false };
     }
 
+    if (command.type === 'continue_endless') {
+      const ok = this.canContinueEndlessRush() ? this.continueEndlessRush() : this.continueEndless();
+      if (ok) {
+        if (opts.actionId) {
+          const list = this.recentActionIds.get(heroId) ?? [];
+          list.push(opts.actionId);
+          if (list.length > MAX_RECENT_ACTIONS) list.shift();
+          this.recentActionIds.set(heroId, list);
+        }
+        this.bumpRevision();
+        this.syncMeta();
+        this.events.emit({ type: 'state_updated' });
+      }
+      return { ok, error: ok ? undefined : this.lastRejectReason ?? 'Cannot continue into Endless Depths.', resolved: ok };
+    }
+
     if (this.state.status !== 'playing') {
       const error = 'Game is already over.';
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
@@ -1644,6 +1692,21 @@ export class CoopEngine {
       const error = 'Hero cannot act.';
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
       return { ok: false, error, resolved: false };
+    }
+    if (hero.downed && command.type === 'spirit_spark' && !this.state.match) {
+      const ok = this.executeSpiritSpark(hero, command.tx, command.ty);
+      if (ok) {
+        if (opts.actionId) {
+          const list = this.recentActionIds.get(heroId) ?? [];
+          list.push(opts.actionId);
+          if (list.length > MAX_RECENT_ACTIONS) list.shift();
+          this.recentActionIds.set(heroId, list);
+        }
+        this.bumpRevision();
+        this.syncMeta();
+        this.events.emit({ type: 'state_updated' });
+      }
+      return { ok, error: ok ? undefined : this.lastRejectReason ?? 'Spirit Spark is not ready.', resolved: ok };
     }
     if (hero.downed) {
       const error = 'You are downed! Wait for a teammate to revive you.';
@@ -1713,6 +1776,7 @@ export class CoopEngine {
       command.type === 'haggle' ||
       command.type === 'choose_boon' ||
       command.type === 'choose_relic' ||
+      command.type === 'choose_cache' ||
       command.type === 'choose_edge' ||
       command.type === 'choose_prep' ||
       command.type === 'party_order' ||
@@ -2237,6 +2301,10 @@ export class CoopEngine {
       this.updateTurnMode();
       return true;
     }
+    if (cmd.type === 'spirit_spark') {
+      this.lastRejectReason = 'Only downed teammates can cast Spirit Spark.';
+      return false;
+    }
     if (cmd.type === 'rush_pick') return this.pickRush(hero, cmd.templateId);
     if (cmd.type === 'party_order') return this.issueOrder(hero, cmd.kind, cmd);
     if (cmd.type === 'map_note') {
@@ -2299,6 +2367,15 @@ export class CoopEngine {
       const lost = takeRelic(hero, cmd.relicId, cmd.replaceId);
       const def = RELIC_BY_ID.get(cmd.relicId)!;
       this.addLog(`${def.icon} ${hero.playerName} takes the ${def.name}${lost ? `, leaving the ${RELIC_BY_ID.get(lost)?.name ?? lost}` : ''}.`, 'loot');
+      return true;
+    }
+    if (cmd.type === 'choose_cache') {
+      const def = claimAbyssalCache(hero, cmd.cacheId, (tpl, quantity) => this.addItemToHero(hero, createItemFromTemplate(tpl, this.allocId(), { quantity, identified: true })), (n) => this.gainGold(n));
+      if (!def) {
+        this.lastRejectReason = 'That is not in the cache.';
+        return false;
+      }
+      this.addLog(`${def.icon} ${hero.playerName} takes ${def.name} from the Abyssal Cache.`, 'loot');
       return true;
     }
     if (cmd.type === 'choose_edge') {
@@ -2622,6 +2699,7 @@ export class CoopEngine {
     for (const h of Object.values(this.state.heroes)) syncShieldStatus(h);
     if (this.state.match) for (const h of this.getAliveHeroes()) this.clampCrowdControl(h);
     if (cost > 0 && !this.state.match) this.updateBounty(false);
+    this.updateAbyssalContract(false);
     this.refreshViewDistance(hero);
     return cost;
   }
@@ -3382,9 +3460,13 @@ export class CoopEngine {
           return 0;
         }
         hero.readyForStairs = true;
-        // standing on the red stairs is a vote for the perilous way down (#2589 item 6)
+        // standing on the red stairs or branch stairs votes for that route (#2589 item 6 / co-op branches)
         hero.stairsChoice =
-          floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y ? 'perilous' : 'calm';
+          floor.branchStairs && floor.branchStairs.x === hero.x && floor.branchStairs.y === hero.y
+            ? 'branch'
+            : floor.perilousStairs && floor.perilousStairs.x === hero.x && floor.perilousStairs.y === hero.y
+              ? 'perilous'
+              : 'calm';
         const stranded = this.strandedDownedAtStairs(hero);
         if (stranded.length) {
           this.addLog(`🩹 Revive ${stranded.map((h) => h.playerName).join(', ')} before leaving; downed allies can be carried from near the stairs.`, 'system');
@@ -3592,7 +3674,7 @@ export class CoopEngine {
           log: (text, tone) => this.addLog(text, tone),
           foeAt: (x, y) => this.getEnemyAt(x, y),
           taken: (x, y) => Boolean(this.getEnemyAt(x, y) || this.getHeroAt(x, y, hero.id)),
-          hurt: (e, n) => this.damageEnemy(e, n, hero, false),
+          hurt: (e, n, source) => this.damageEnemy(e, n, hero, false, source),
           alertFloor: (x, y) => this.makeEnvCb(hero).alertFloor(x, y),
         };
         if (item.category === 'potion') this.identifyTemplate(item.templateId);
@@ -3755,8 +3837,10 @@ export class CoopEngine {
           ly = pt.y;
           const e = this.targetAt(pt.x, pt.y, hero);
           if (e && !e.isAlly) {
-            hitEnemy = e;
-            break;
+            // Piercing Volley: an arrow goes on through a rooted or crippled foe
+            if (isBow && !this.state.match && has(hero, 'ks_piercing_volley')) pierced.push(e);
+            hitEnemy ??= e;
+            if (!(isBow && !this.state.match && arrowPasses(hero, e))) break;
           }
         }
         if (!isBow) {
@@ -3769,7 +3853,7 @@ export class CoopEngine {
         // relics that touch bolts: read before the zap ends invisibility
         const boltKind = isBow ? 'bow' : isTome ? 'tome' : 'wand';
         const boltRelic = {
-          mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind) * (isBow || this.state.match ? 1 : gearStat(hero, 'spell', { floor, foe: hitEnemy })),
+          mult: relicSpellDamageMult(hero, effectiveStance(hero), boltKind) * (!this.state.match && hitEnemy && inPyreLight(hero, floor, hitEnemy) ? PYRE_MULT : 1) * (isBow || this.state.match ? 1 : gearStat(hero, 'spell', { floor, foe: hitEnemy })),
           flat: isBow ? 0 : spendExcessShield(hero),
           ambush: isTome && relicRadiantAmbush(hero, effectiveStance(hero)),
         };
@@ -3844,7 +3928,7 @@ export class CoopEngine {
           return 1;
         }
 
-        const targets = effectKind === 'wand_disintegration' ? pierced : hitEnemy ? [hitEnemy] : [];
+        const targets = effectKind === 'wand_disintegration' || pierced.length > 0 ? pierced : hitEnemy ? [hitEnemy] : [];
         const synergies = getActiveSynergiesForHero(hero);
         for (const tEnemy of targets) {
           hero.lastTargetEnemyId = tEnemy.id;
@@ -4024,6 +4108,13 @@ export class CoopEngine {
           if (!rivalHit && wasAlive && tEnemy.hp <= 0 && !isBow && synergies.some((s) => s.id === 'arcane_conduit') && this.rng.chance(0.25)) {
             item.charges = Math.min(item.maxCharges ?? 3, (item.charges ?? 0) + 1);
           }
+          if (!rivalHit && !this.state.match && !isBow && !isTome) conduitArc(hero, item, floor, tEnemy, this.state.turnId, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
+        }
+        const spark = targets.length > 0 && !this.state.match && !isBow && !isTome ? riftSpark(hero, item, floor.enemies, (e) => Boolean(getTile(floor, e.x, e.y)?.visible)) : null;
+        if (spark) {
+          this.events.emit({ type: 'projectile', fromX: hero.x, fromY: hero.y, toX: spark.foe.x, toY: spark.foe.y, color: '#38bdf8', style: 'magic' });
+          this.addLog(`✨ ${hero.playerName}'s Rift Surge throws a spark at ${spark.foe.name}!`, 'positive');
+          this.strikeTarget(hero, spark.foe, spark.damage, false);
         }
         return 1;
       }
@@ -4549,16 +4640,51 @@ export class CoopEngine {
     const partySize = this.state.heroOrder.length;
 
     if (dir === 'down') {
-      if (floor.depth >= this.state.settings.maxDepth) {
+      if (!floor.branch && floor.depth >= this.state.settings.maxDepth) {
         if (floor.depth % 5 === 0 && !floor.bossDefeated) return;
         this.addLog('🏆 Your party conquered the dungeon!', 'boss');
         this.concludeRun();
         return;
       }
-      const nextDepth = floor.depth + 1;
+      const voters = this.getAliveHeroes().filter((h) => !h.isBot);
+      const onBranch = (h: CoopHero) =>
+        h.stairsChoice === 'branch' ||
+        (!h.stairsChoice && !!floor.branchStairs && floor.branchStairs.x === h.x && floor.branchStairs.y === h.y);
+      const branchVotes = voters.filter(onBranch).length;
+      const takeBranch = Boolean(
+        !this.state.match &&
+        !this.state.settings.bossRush &&
+        floor.branchStairs &&
+        voters.length > 0 &&
+        branchVotes * 2 > voters.length
+      );
+      if (takeBranch && floor.branchStairs) {
+        const b = floor.branchStairs;
+        const branchKey = 1000 + floor.depth * 10 + 1;
+        for (const h of Object.values(this.state.heroes)) h.stairsChoice = undefined;
+        if (!this.state.floors[branchKey]) {
+          const bSeed = (hashSeed(this.state.settings.seed) ^ hashSeed(`branch-${b.branchId}-1`)) >>> 0;
+          const bf = generateBranchFloor(floor.depth, 1, b.branchId, b.name, bSeed, this.state.settings.difficulty, () => this.allocId(), this.state.settings.maxDepth);
+          this.state.floors[branchKey] = this.scaleFloorForParty(bf, bSeed, this.state.settings.difficulty, partySize, () => this.allocId());
+        }
+        this.enterCoopFloor(branchKey, true, `🌀 The party descends into ${b.name} — Sub-Depth 1/2 (high risk, relic awaits below).`);
+        return;
+      }
+      if (floor.branch?.subFloor === 1) {
+        const b = floor.branch;
+        const branchKey = 1000 + b.entryDepth * 10 + 2;
+        for (const h of Object.values(this.state.heroes)) h.stairsChoice = undefined;
+        if (!this.state.floors[branchKey]) {
+          const bSeed = (hashSeed(this.state.settings.seed) ^ hashSeed(`branch-${b.branchId}-2`)) >>> 0;
+          const bf = generateBranchFloor(b.entryDepth, 2, b.branchId, b.name, bSeed, this.state.settings.difficulty, () => this.allocId(), this.state.settings.maxDepth);
+          this.state.floors[branchKey] = this.scaleFloorForParty(bf, bSeed, this.state.settings.difficulty, partySize, () => this.allocId());
+        }
+        this.enterCoopFloor(branchKey, true, `🌀 The party descends deeper into ${b.name} — Sub-Depth 2/2. A relic pedestal gleams ahead!`);
+        return;
+      }
+      const nextDepth = floor.branch?.subFloor === 2 ? floor.branch.returnDepth : floor.depth + 1;
       // Perilous stairs vote (#2589 item 6): a strict majority of the living humans must stand on the red stairs;
       // bots go with the majority, and a tie takes the calm way
-      const voters = this.getAliveHeroes().filter((h) => !h.isBot);
       const onPeril = (h: CoopHero) =>
         h.stairsChoice === 'perilous' ||
         (!h.stairsChoice && !!floor.perilousStairs && floor.perilousStairs.x === h.x && floor.perilousStairs.y === h.y);
@@ -4574,6 +4700,7 @@ export class CoopEngine {
       }
       for (const h of Object.values(this.state.heroes)) h.stairsChoice = undefined;
       this.updateBounty(true);
+      this.updateAbyssalContract(true);
       const freshFloor = !this.state.floors[nextDepth];
       let routeLine = '';
       if (!this.state.floors[nextDepth]) {
@@ -4597,7 +4724,13 @@ export class CoopEngine {
           spreadWord(built, this.state.threads!);
           built.descents = descentPreviews(built, (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${nextDepth + 1}`)) >>> 0, this.state.settings.maxDepth);
         }
+        if (this.state.settings.endless && nextDepth > 25) {
+          const lead = this.getAliveHeroes()[0] ?? Object.values(this.state.heroes)[0];
+          this.state.abyssalContract = rollAbyssalContract(this.state.settings.seed, nextDepth, this.partyBountyHero(), this.state);
+          this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'boss');
+        }
       }
+      this.state.spiritSparks = [];
       this.state.currentDepth = nextDepth;
       const nextFloor = this.state.floors[nextDepth];
       const spawns = this.pickPartySpawnTiles(nextFloor, nextFloor.entrance.x, nextFloor.entrance.y, partySize);
@@ -4617,7 +4750,7 @@ export class CoopEngine {
       this.initSchedulerForFloor(nextFloor);
       this.recomputeAllFOV();
       const rMeta = REGION_META[getRegionForDepth(nextDepth)];
-      this.addLog(`⬇️ The party descended to ${rMeta.name} — Floor ${nextDepth}.`, 'system');
+      this.addLog(`⬇️ The party descended to ${nextDepth > 25 ? `Abyssal ${rMeta.name}` : rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
       if (freshFloor) {
         const cue = approachCue(nextDepth, this.state.settings.maxDepth);
         if (cue) this.addLog(cue, 'info');
@@ -4631,8 +4764,8 @@ export class CoopEngine {
       this.recordDiagnostic('stairs', `Party descended to Floor ${nextDepth}`, { accepted: true });
       this.events.emit({ type: 'floor_changed', depth: nextDepth });
       // the first floor of a new region: everyone sees its title (world building, as in solo)
-      if (freshFloor && !this.state.match && getRegionForDepth(nextDepth) !== getRegionForDepth(nextDepth - 1)) {
-        this.events.emit({ type: 'region_enter', region: getRegionForDepth(nextDepth), depth: nextDepth, title: `${rMeta.name} — Floor ${nextDepth}`, subtitle: REGION_ARRIVAL_SUBTITLE[getRegionForDepth(nextDepth)], chapter: true });
+      if (freshFloor && !this.state.match && (getRegionForDepth(nextDepth) !== getRegionForDepth(nextDepth - 1) || (nextDepth > 25 && (nextDepth - 1) % 5 === 0))) {
+        this.events.emit({ type: 'region_enter', region: getRegionForDepth(nextDepth), depth: nextDepth, title: `${nextDepth > 25 ? 'Abyssal ' : ''}${rMeta.name} — Floor ${nextDepth}`, subtitle: REGION_ARRIVAL_SUBTITLE[getRegionForDepth(nextDepth)], chapter: true });
       }
     } else {
       if (floor.depth <= 1) {
@@ -4704,6 +4837,7 @@ export class CoopEngine {
         this.addLog(guard.state === 'broken' ? `⚔️ ${hero.playerName} finds a new angle and breaks ${enemy.name}'s guard!` : `🛡️ ${enemy.name} has turned its guard to that side.`, guard.state === 'broken' ? 'positive' : 'info');
       }
     }
+    if (outcome.hit && !this.state.match) capstoneBlow(hero, enemy, outcome, flank, this.state.turnId);
     if (outcome.hit && !this.state.match && (flank || opening)) {
       tryTempo(hero, this.state.turnId, (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone));
     }
@@ -4870,7 +5004,7 @@ export class CoopEngine {
     return bonusDmg;
   }
 
-  private damageEnemy(enemy: Enemy, amount: number, attacker: CoopHero, isMelee: boolean): void {
+  private damageEnemy(enemy: Enemy, amount: number, attacker: CoopHero, isMelee: boolean, source = ''): void {
     const floor = this.getFloor();
     // already slain and cleared away: it must not die (and pay) twice
     if (enemy.hp <= 0 && !floor.enemies.includes(enemy)) return;
@@ -4988,6 +5122,7 @@ export class CoopEngine {
         }
       }
       if (!enemy.isAlly) credit(this.state, attacker.id, 'kills');
+      if (!this.state.match) capstoneKill(attacker, this.state, enemy, source, this.state.turnId, (t, tone) => this.addLog(`${attacker.playerName}: ${t}`, tone));
       // round 2: Grave Salt mends the killer
       const saltHeal = enemy.isAlly || this.state.match ? 0 : Math.min(relicKillHeal(attacker, floor.depth), attacker.maxHp - attacker.hp);
       if (!enemy.isAlly && !attacker.downed) this.gearEvent(attacker, 'kill', { foe: enemy });
@@ -5112,9 +5247,14 @@ export class CoopEngine {
             floor.groundItems.push({ x: enemy.x, y: enemy.y, item });
             this.addLog(`★ ${enemy.name} leaves something behind: ${item.name}.`, 'loot');
           }
+          const cap = awakeningCap(Boolean(this.state.settings.endless));
           for (const h of this.getAliveHeroes()) {
             if (expandPack(h) > 0 && !h.isBot) this.addLog(`🎒 ${h.playerName}'s backpack grows to ${packCapacity(h)} slots.`, 'positive');
-            for (const it of awakenItems(h)) this.addLog(`🔥 ${h.playerName}'s ${it.title ?? it.name} awakens! (+${it.awakened}/3)`, 'positive');
+            for (const it of awakenItems(h, cap)) this.addLog(`🔥 ${h.playerName}'s ${it.title ?? it.name} awakens! (+${it.awakened}/${cap})`, 'positive');
+            if (this.state.settings.endless && floor.depth === 30 && !(h.abyssalRelicBonus ?? 0)) {
+              h.abyssalRelicBonus = 1;
+              if (!h.isBot) this.addLog(`🏺 The Abyss widens ${h.playerName}'s satchel — 3rd Relic Slot unlocked!`, 'boss');
+            }
           }
         }
         // round 2 relics: everyone picks one of three (bots straight away); not in Boss Rush, matches or after the last boss
@@ -5131,10 +5271,10 @@ export class CoopEngine {
           }
           this.addLog('🏺 Relics stir in the dust: each of you may choose one to carry.', 'loot');
         }
-        // Party Boss Rush (#2589 item 6): next draft, or the win after the fifth boss
+        // Party Boss Rush (#2589 item 6): next draft, or the win after the fifth boss (or endless stages)
         const rush = this.state.rush;
         if (this.state.settings.bossRush && rush && floor.depth === rushDepth(rush.stage)) {
-          if (rush.stage >= 4) {
+          if (rush.stage >= 4 && !this.state.settings.endlessRush) {
             this.state.status = 'victory';
             this.addLog(`🏆 The party cleared the Boss Rush in ${this.state.turnId} turns!`, 'boss');
           } else {
@@ -5164,10 +5304,10 @@ export class CoopEngine {
       log: (t, tone) => this.addLog(t, tone),
       foeAt: (x, y) => this.getEnemyAt(x, y),
       heroAt: (x, y) => Boolean(this.getHeroAt(x, y)),
-      hurt: (e, n) => this.damageEnemy(e, n, hero, false),
+      hurt: (e, n, source) => this.damageEnemy(e, n, hero, false, source),
       springTrap: (e, x, y) => {
         triggerTrap(floor, x, y, { isHero: false, enemy: e }, hero, this.rng, this.events, this.makeEnvCb(hero));
-        if (e.hp <= 0 && floor.enemies.includes(e)) this.damageEnemy(e, 0, hero, false);
+        if (e.hp <= 0 && floor.enemies.includes(e)) this.damageEnemy(e, 0, hero, false, 'trap');
       },
     }, enemy, dx, dy);
   }
@@ -5212,7 +5352,8 @@ export class CoopEngine {
     if (!rush || !draft || !draft.includes(templateId) || this.state.status !== 'playing') return false;
     const stage = rush.stage;
     const t = ITEM_TEMPLATES[templateId];
-    const level = t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand' ? Math.min(3, Math.floor(stage / 2) + 1) : 0;
+    const maxGear = stage >= 5 ? 6 : 3;
+    const level = t.category === 'weapon' || t.category === 'armor' || t.category === 'ring' || t.category === 'wand' ? Math.min(maxGear, Math.floor(stage / 2) + 1) : 0;
     const qty = templateId === 'potion_healing' ? 3 : templateId === 'scroll_upgrade' ? 2 : 1;
     const item = createItemFromTemplate(templateId, this.allocId(), { identified: true, level, quantity: qty });
     this.addItemToHero(hero, item);
@@ -5228,7 +5369,7 @@ export class CoopEngine {
   private advanceRush(): void {
     const rush = this.state.rush!;
     const stage = rush.stage;
-    const target = 3 + stage * 4;
+    const target = Math.min(35, 3 + stage * 4);
     for (const id of this.state.heroOrder) {
       const h = this.state.heroes[id];
       if (!h || h.dead) continue;
@@ -5876,7 +6017,7 @@ export class CoopEngine {
       heroes: [caster],
       events: this.events,
       damageHero: (h, amount, source) => this.damageHero(h as CoopHero, amount, source),
-      damageEnemy: (e, amount) => this.damageEnemy(e, amount, caster, false),
+      damageEnemy: (e, amount, source) => this.damageEnemy(e, amount, caster, false, source),
       addLog: (text, tone) => this.addLog(text, tone ?? 'info'),
     };
   }
@@ -6012,7 +6153,7 @@ export class CoopEngine {
 
       const stTick = tickStatuses(enemy.statuses, getTile(floor, enemy.x, enemy.y)?.type === TileType.Water, 1);
       if (stTick.damage > 0) {
-        this.damageEnemy(enemy, stTick.damage, targetHero, false);
+        this.damageEnemy(enemy, stTick.damage, targetHero, false, stTick.damageSource);
         if (enemy.hp <= 0) continue;
       }
 
@@ -6273,6 +6414,9 @@ export class CoopEngine {
     const floor = this.getFloor();
     if (this.state.match?.mode === 'relic_rush' || this.state.match?.mode === 'hollow_hunt') this.relicStep(hero);
     this.collectShard(hero, x, y);
+    if (floor.branch?.subFloor === 2 && !floor.branch.relicClaimed && floor.branch.relicPos?.x === x && floor.branch.relicPos?.y === y) {
+      this.claimBranchRelic();
+    }
     const rem = [];
     for (const gi of floor.groundItems) {
       if (gi.x === x && gi.y === y && !gi.cached) {
@@ -6590,6 +6734,31 @@ export class CoopEngine {
     this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${b.rewardGold} party gold${lead ? ` and ${item.name} for ${lead.playerName}` : ''}.`, 'loot');
   }
 
+  /** The abyss contract, kept by the party together; when it is done everyone opens the cache for themselves. */
+  private updateAbyssalContract(leaving: boolean): void {
+    const c = this.state.abyssalContract;
+    if (!c || c.status !== 'active' || c.depth !== this.getFloor().depth || this.state.status !== 'playing') return;
+    // the least steady mind and the emptiest torch speak for the party
+    const alive = this.getAliveHeroes();
+    if (!alive.length) return;
+    const party = { ...this.partyBountyHero(), sanity: Math.min(...alive.map((h) => sanityOf(h))), torchFuel: Math.min(...alive.map((h) => torchFuel(h))) };
+    const next = evaluateAbyssalContract(c, party, leaving, this.getFloor(), this.state);
+    if (next === c.status) return;
+    c.status = next;
+    if (next === 'failed') {
+      this.addLog(`🌀 Contract failed: ${c.name}.`, 'info');
+      return;
+    }
+    this.gainGold(c.rewardGold);
+    this.state.score += abyssalScaling(c.depth).scoreBonus;
+    for (const h of alive) {
+      const offer = rollAbyssalCacheOffer(`${this.state.settings.seed}|${h.id}`, c.depth);
+      h.abyssalCacheOffer = offer;
+      if (h.isBot) claimAbyssalCache(h, h.hp < h.maxHp * 0.6 ? 'cache_restore' : 'cache_upgrade', (tpl, quantity) => this.addItemToHero(h, createItemFromTemplate(tpl, this.allocId(), { quantity, identified: true })), (n) => this.gainGold(n));
+    }
+    this.addLog(`🌀 ${c.name} fulfilled! +${c.rewardGold} party gold, and each of you opens an Abyssal Cache.`, 'loot');
+  }
+
   /** Warden aura + tower shield on a hero's direct hit (shared with solo). */
   private guard(hero: CoopHero, enemy: Enemy, amount: number): number {
     return guardedHit(this.getFloor(), enemy, hero.x, hero.y, amount, (t, tone) => this.addLog(t, tone));
@@ -6670,7 +6839,7 @@ export class CoopEngine {
       floor: this.getFloor(),
       events: this.events,
       log: (text, tone) => this.addLog(text, tone),
-      damageEnemy: (e, n) => this.damageEnemy(e, n, hero, false),
+      damageEnemy: (e, n, source) => this.damageEnemy(e, n, hero, false, source),
       heroesNear: (x, y, r) =>
         this.getAliveHeroes()
           .filter((h) => !h.downed && chebyshev(h.x, h.y, x, y) <= r)
@@ -6821,18 +6990,148 @@ export class CoopEngine {
 
   private recalcHeroDerived(hero: CoopHero): void {
     hero.maxShield = sigilHolds(hero, Boolean(this.state.match));
-    if (hero.heroClass === 'duelist') {
-      hero.maxWeaponCharges = hero.subclass === 'champion' ? 4 : 2;
-      hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);
+    const infCharges = hero.abyssalInfusions?.['infuse_charges'] ?? 0;
+    const baseCap = hero.heroClass === 'duelist' ? (hero.subclass === 'champion' ? 4 : 2) : 2;
+    hero.maxWeaponCharges = baseCap + infCharges;
+    hero.weaponCharges = Math.min(hero.weaponCharges, hero.maxWeaponCharges);
+  }
+
+  private enterCoopFloor(key: number, fresh: boolean, banner: string): void {
+    const f = this.state.floors[key];
+    if (!f) return;
+    this.state.spiritSparks = [];
+    this.state.currentDepth = key;
+    const spawns = this.pickPartySpawnTiles(f, f.entrance.x, f.entrance.y, this.state.heroOrder.length);
+    this.state.heroOrder.forEach((hid, idx) => {
+      const h = this.state.heroes[hid];
+      if (!h.dead) {
+        const sp = spawns[idx] ?? f.entrance;
+        h.x = sp.x;
+        h.y = sp.y;
+        h.readyForStairs = false;
+        if (h.isBot) h.botState = createInitialBotState(f.depth);
+      }
+    });
+    this.state.intents = {};
+    this.state.combatDeadline = null;
+    this.initSchedulerForFloor(f);
+    this.recomputeAllFOV();
+    this.addLog(banner, 'boss');
+    if (fresh) this.onNewFloor(f, false);
+    this.events.emit({ type: 'floor_changed', depth: key });
+  }
+
+  /** Award the sub-floor 2 side-branch relic offer to every living member of the party. */
+  public claimBranchRelic(): boolean {
+    const floor = this.getFloor();
+    if (!floor.branch || floor.branch.subFloor !== 2 || floor.branch.relicClaimed) return false;
+    floor.branch.relicClaimed = true;
+    const pool = relicPool(this.state.settings.unlocks?.relics);
+    for (const h of this.getAliveHeroes()) {
+      const offer = rollRelicOffer(`${this.state.settings.seed}|branch|${floor.branch.branchId}|${h.id}`, floor.depth, h.runRelics ?? [], pool);
+      if (!offer.length) continue;
+      if (h.isBot) {
+        const pick = botRelicPick(offer);
+        if (pick) takeRelic(h, pick);
+      } else {
+        h.relicOffer = offer;
+      }
     }
+    this.addLog(`✨ ${floor.branch.name} yields an ancient relic choice for the party!`, 'loot');
+    return true;
+  }
+
+  /** Downed teammate utility: shield an adjacent ally (+2) or illuminate a 2-tile zone for 3 turns (3-turn cooldown). */
+  private executeSpiritSpark(hero: CoopHero, tx: number, ty: number): boolean {
+    const last = hero.spiritSparkTurn ?? -99;
+    if (this.state.turnId - last < 3) {
+      this.lastRejectReason = `Spirit Spark cools down in ${3 - (this.state.turnId - last)} turns.`;
+      return false;
+    }
+    const floor = this.getFloor();
+    if (!inBounds(floor, tx, ty) || chebyshev(hero.x, hero.y, tx, ty) > 6) {
+      this.lastRejectReason = 'Cast Spirit Spark within 6 tiles of your fallen form.';
+      return false;
+    }
+    hero.spiritSparkTurn = this.state.turnId;
+    this.state.spiritSparks = [
+      ...(this.state.spiritSparks ?? []).filter((s) => s.untilTurn > this.state.turnId),
+      { x: tx, y: ty, untilTurn: this.state.turnId + 3 },
+    ];
+    const ally = this.getAliveHeroes()
+      .filter((h) => !h.downed && !hostile(this.state, hero, h) && chebyshev(h.x, h.y, tx, ty) <= 1)
+      .sort((a, b) => chebyshev(a.x, a.y, tx, ty) - chebyshev(b.x, b.y, tx, ty))[0];
+    if (ally) {
+      const cap = Math.max(ally.maxShield + 6, ally.shield + 2);
+      ally.shield = Math.min(cap, ally.shield + 2);
+      this.addLog(`✨ ${hero.playerName}'s Spirit Spark shields ${ally.playerName} (+2 shield)!`, 'positive');
+    } else {
+      this.addLog(`✨ ${hero.playerName}'s Spirit Spark lights up the shadows ahead.`, 'info');
+    }
+    this.events.emit({ type: 'search_pulse', x: tx, y: ty, found: 1 });
+    this.recomputeAllFOV();
+    return true;
+  }
+
+  public canContinueEndless(): boolean {
+    return (
+      !this.state.match &&
+      this.state.status === 'victory' &&
+      !this.state.ascending &&
+      this.state.settings.maxDepth === 25 &&
+      !this.state.settings.endless &&
+      !this.state.settings.bossRush
+    );
+  }
+
+  public continueEndless(): boolean {
+    if (!this.canContinueEndless()) return false;
+    this.state.settings.endless = true;
+    this.state.settings.maxDepth = 999;
+    this.state.status = 'playing';
+    this.state.ending = undefined;
+    const depth = 26;
+    if (!this.state.floors[depth]) {
+      const seed = (hashSeed(this.state.settings.seed) ^ hashSeed(`coop-floor-${depth}`)) >>> 0;
+      this.state.floors[depth] = this.buildScaledFloor(depth, seed, this.state.settings.difficulty, this.state.heroOrder.length, () => this.allocId());
+    }
+    const f = this.state.floors[depth];
+    const lead = this.getAliveHeroes()[0] ?? Object.values(this.state.heroes)[0];
+    this.state.abyssalContract = rollAbyssalContract(this.state.settings.seed, depth, this.partyBountyHero(), this.state);
+    const rMeta = REGION_META[f.region];
+    this.enterCoopFloor(depth, false, `🌀 The party steps into the Abyssal Descent (${rMeta.name} — Floor 26).`);
+    this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, 'loot');
+    this.events.emit({ type: 'region_enter', region: f.region, depth, title: `Abyssal ${rMeta.name} — Floor 26`, subtitle: REGION_ARRIVAL_SUBTITLE[f.region], chapter: true });
+    return true;
+  }
+
+  public canContinueEndlessRush(): boolean {
+    return !this.state.match && Boolean(this.state.settings.bossRush) && this.state.status === 'victory' && (this.state.rush?.stage ?? 0) >= 4;
+  }
+
+  public continueEndlessRush(): boolean {
+    if (!this.canContinueEndlessRush() || !this.state.rush) return false;
+    this.state.settings.endlessRush = true;
+    this.state.settings.endless = true;
+    this.state.settings.maxDepth = 999;
+    this.state.status = 'playing';
+    this.openRushDrafts(this.state.rush.stage + 1);
+    this.addLog(`🔥 Endless Boss Rush Stage ${this.state.rush.stage + 1}: draft your next reward!`, 'boss');
+    return true;
   }
 
   private makeEnvCb(targetHero: CoopHero, attacker?: Enemy): EnvDamageCallback {
     return {
       damageHero: (amt, src) => this.damageHero(targetHero, attacker ? this.vanguardGuard(targetHero, attacker, amt) : amt, src, attacker && src === attacker.name ? attacker.id : undefined),
-      damageEnemy: (e, amt) => this.damageEnemy(e, amt, targetHero, false),
+      damageEnemy: (e, amt, source) => this.damageEnemy(e, amt, targetHero, false, source),
       onStruck: (e, outcome) => {
-        if (!this.state.match) gearOnStruck(this.gearCtx(targetHero), targetHero, e, outcome);
+        if (this.state.match) return;
+        gearOnStruck(this.gearCtx(targetHero), targetHero, e, outcome);
+        if (bastionCounters(targetHero, e, outcome)) {
+          this.addLog(`🛡️ ${targetHero.playerName}'s Bastion Counter throws ${e.name} back!`, 'positive');
+          this.shove(targetHero, e, Math.sign(e.x - targetHero.x), Math.sign(e.y - targetHero.y), 'Bastion Counter', false);
+          if (!e.isBoss && e.hp > 0) applyStatus(e.statuses, 'paralysis', 1, 1, 'Bastion Counter');
+        }
       },
       alertFloor: (x, y) => {
         const floor = this.getFloor();

@@ -3,7 +3,7 @@ import { hasRelic, relicHealMult } from '../relics';
 import { artifactHealMult } from '../legendaries';
 import { addFuel, OIL_FLASK } from '../light';
 import { pourColouredOil } from '../oils';
-import { foodTalents, oilTalents } from '../talentPaths';
+import { foodTalents, has, oilTalents } from '../talentPaths';
 import { feed, foodFill } from '../hunger';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
@@ -25,6 +25,12 @@ export function pourOil(hero: Hero, item: Item, log: Log, thin = 1): number {
   if (blessed.heal > 0 && hero.hp < hero.maxHp) {
     hero.hp = Math.min(hero.maxHp, hero.hp + blessed.heal);
     log(`✨ The blessed oil mends you (+${blessed.heal} HP).`, 'positive');
+  }
+  if (has(hero, 'ks_ashen_vigil')) {
+    removeStatus(hero.statuses, 'bleeding');
+    removeStatus(hero.statuses, 'poison');
+    hero.shield = Math.max(hero.shield, hero.shield + 6);
+    log('🕯️ Ashen Vigil: bleeding and poison fade, and you gain +6 shielding.', 'positive');
   }
   return got;
 }

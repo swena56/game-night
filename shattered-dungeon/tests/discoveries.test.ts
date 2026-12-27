@@ -67,7 +67,7 @@ describe('discoveries: placement', () => {
     const all = <T,>(xs: (T | undefined)[]) => new Set(xs.filter(Boolean));
     expect(all(floors.flatMap((f) => (f.signs ?? []).map((s) => s.id))).size).toBe(SIGNS.length);
     expect(all(floors.flatMap((f) => (f.echoes ?? []).map((e) => e.id))).size).toBe(ECHOES.length);
-    expect(all(floors.map((f) => f.strange?.id)).size).toBeGreaterThanOrEqual(STRANGE_ROOMS.length - 1);
+    expect(all(floors.map((f) => f.strange?.id)).size).toBeGreaterThanOrEqual(STRANGE_ROOMS.filter((r) => r.minDepth <= 25).length - 1);
     expect(all(floors.map((f) => f.veiled?.kind)).size).toBe(3);
   });
 
@@ -270,6 +270,7 @@ describe('strange rooms', () => {
     for (const def of STRANGE_ROOMS) {
       const h = hall();
       h.hero.gold = 500;
+      h.hero.maxHp = h.hero.hp = 90;
       const bump = withRoom(h, def.id, { item: item('scroll_identify'), price: 30 });
       bump();
       h.floor.enemies = [];
@@ -289,6 +290,33 @@ describe('strange rooms', () => {
       const s = eng.state.hero;
       expect([...eng.getFloor().groundItems.map((g) => g.item), ...s.inventory].filter((i) => i.templateId === 'scroll_identify').length, def.id).toBe(had);
     }
+  });
+
+  it('the altar wakes a blade for good health, and stops at the abyss cap', () => {
+    const h = hall('caves', 27);
+    const blade = item('longsword');
+    h.hero.equipment.weapon = blade;
+    h.hero.maxHp = h.hero.hp = 90;
+    const bump = withRoom(h, 'fractured_altar');
+    blade.awakened = 5;
+    bump(); bump();
+    expect(h.floor.strange!.done).toBeFalsy();
+    expect(h.hero.maxHp).toBe(90);
+    blade.awakened = 2;
+    bump();
+    expect([blade.awakened, h.hero.maxHp, h.floor.strange!.done]).toEqual([3, 78, true]);
+  });
+
+  it('the clock fills what was spent and wakes the floor', () => {
+    const h = hall('caves', 27);
+    const wand = item('wand_magic_missile');
+    wand.charges = 0;
+    h.hero.inventory.push(wand);
+    h.hero.weaponCharges = 0;
+    const bump = withRoom(h, 'gilded_clock');
+    bump(); bump();
+    expect(wand.charges).toBe(wand.maxCharges);
+    expect(h.hero.weaponCharges).toBe(h.hero.maxWeaponCharges);
   });
 
   it('the shrine will not take the last of a torch, and shields the mind when fed', () => {

@@ -12,7 +12,8 @@ import { merchantOf } from '../merchantStock';
 import { hashSeed, SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
-import { canTake, CLASS_PATHS, KEYSTONES, pendingKeystoneLevel } from '../talentPaths';
+import { ABYSSAL_INFUSIONS, canTake, CLASS_PATHS, has, isInfusion, keystonesFor, pendingKeystoneLevel } from '../talentPaths';
+import { hasRelic } from '../relics';
 
 /**
  * Per-hero actions shared by the solo and co-op engines (polish plan phase 5): weapon arts, closing doors, haggling,
@@ -89,11 +90,18 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
     surprise: willSurpriseAttack(floor, hero, enemy),
     allies: ctx.allies,
   });
-  const primaryMult = moment.active ? WEAPON_ART_MOMENT_MULT : WEAPON_ART_BASE_MULT;
+  const shackleBonus = moment.active && !ctx.pvp && hasRelic(hero, 'mirror_shackle') ? 0.25 : 0;
+  const infusionMoment = (hero.talents['infuse_moment'] ?? 0) * 0.1;
+  const primaryMult = (moment.active ? WEAPON_ART_MOMENT_MULT : WEAPON_ART_BASE_MULT) + shackleBonus + (moment.active ? infusionMoment : 0);
   const momentTag = moment.active ? ' (Moment!)' : '';
   hero.weaponCharges -= 1;
+  if (moment.active && !ctx.pvp && hasRelic(hero, 'mirror_shackle')) {
+    hero.torchFuel = Math.min(400, (hero.torchFuel ?? 0) + 10);
+  }
   const weapon = hero.equipment.weapon;
-  const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + ownTalent(hero, 'duelist', 'arms_mastery') * 3;
+  const vanguardShield = !ctx.pvp && has(hero, 'ks_iron_vanguard') ? Math.min(6, hero.shield) : 0;
+  if (vanguardShield > 0) hero.shield -= vanguardShield;
+  const bonus = (hero.heroClass === 'duelist' ? 4 : 2) + ownTalent(hero, 'duelist', 'arms_mastery') * 3 + Math.round(vanguardShield * 1.5);
   const strike = (target: Enemy, mult: number, crit = true) => {
     const outcome = resolveHeroAttack(hero, target, ctx.rng, { surprise: true, floor: ctx.floor, pvp: ctx.pvp });
     const champMult = hero.subclass === 'champion' && !ctx.pvp ? 1.15 : 1;
@@ -137,6 +145,9 @@ export function useWeaponArt(ctx: ArtCtx, tx: number, ty: number): boolean {
     hero.hp = Math.min(hero.maxHp, hero.hp + 4);
     hero.shield = Math.max(hero.shield, 4);
     ctx.events.emit({ type: 'heal', targetId: hero.id, amount: 4, x: hero.x, y: hero.y });
+  }
+  if (!ctx.pvp && has(hero, 'ks_slipstream')) {
+    applyStatus(hero.statuses, 'haste', 2, 1, 'Slipstream');
   }
   return true;
 }
@@ -301,7 +312,7 @@ export function benefitsFromArcaneSurge(it: Item): boolean {
 
 export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number {
   if (!it.maxCharges || it.templateId === 'spirit_bow') return 0;
-  const want = benefitsFromArcaneSurge(it) ? (hero.talents['arcane_surge'] ?? 0) : 0;
+  const want = benefitsFromArcaneSurge(it) ? (hero.talents['arcane_surge'] ?? 0) + (hero.talents['infuse_charges'] ?? 0) : 0;
   // an item from an older save has no record: its holder's surge was already added the old way
   if (it.surgeApplied === undefined) {
     it.surgeApplied = want;
@@ -320,7 +331,11 @@ export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number
  * a co-op client could name another class's talent, or one that doesn't exist, and be given it (found by sim/agents.ts).
  */
 function isTalentOf(hero: Pick<Hero, 'heroClass'>, id: string): boolean {
-  return KEYSTONES.some((k) => k.id === id) || UNIVERSAL_TALENTS.some((t) => t.id === id)
+  return keystonesFor(hero.heroClass, 6).some((k) => k.id === id)
+    || keystonesFor(hero.heroClass, 12).some((k) => k.id === id)
+    || keystonesFor(hero.heroClass, 18).some((k) => k.id === id)
+    || ABYSSAL_INFUSIONS.some((i) => i.id === id)
+    || UNIVERSAL_TALENTS.some((t) => t.id === id)
     || (CLASS_PATHS[hero.heroClass] ?? []).some((p) => p.tiers[0] === id || p.tiers[1].id === id || p.tiers[2].id === id)
     || (HERO_CLASS_DEFS[hero.heroClass]?.talents ?? []).some((t) => t.id === id);
 }
@@ -331,13 +346,25 @@ export function spendTalent(hero: Hero, talentId: string): boolean {
   // gameplay depth phase 3: path nodes need their tier, keystones their level, and only one keystone per level
   if (!isTalentOf(hero, talentId) || !canTake(hero, talentId)) return false;
   // record what older-save wands already carry before the rank goes up, so they still get this rank's charge
-  if (talentId === 'arcane_surge') for (const it of [hero.equipment.weapon, ...hero.inventory]) if (it) settleArcaneSurge(hero, it);
+  const chargeTalent = talentId === 'arcane_surge' || talentId === 'infuse_charges';
+  if (chargeTalent) for (const it of [hero.equipment.weapon, ...hero.inventory]) if (it) settleArcaneSurge(hero, it);
   hero.talents[talentId] = cur + 1;
   hero.talentPoints--;
-  if (talentId === 'arcane_surge') {
+  if (chargeTalent) {
     for (const it of [hero.equipment.weapon, ...hero.inventory]) {
       if (it && settleArcaneSurge(hero, it) > 0) it.charges = Math.min(it.maxCharges ?? 0, (it.charges ?? 0) + 1);
     }
+    if (talentId === 'infuse_charges') {
+      hero.maxWeaponCharges += 1;
+      hero.weaponCharges = Math.min(hero.maxWeaponCharges, hero.weaponCharges + 1);
+    }
+  }
+  if (talentId === 'infuse_vigor') {
+    hero.maxHp += 6;
+    hero.hp = Math.min(hero.maxHp, hero.hp + 6);
+  }
+  if (isInfusion(talentId)) {
+    (hero.abyssalInfusions ??= {})[talentId] = (hero.abyssalInfusions?.[talentId] ?? 0) + 1;
   }
   return true;
 }
@@ -345,12 +372,12 @@ export function spendTalent(hero: Hero, talentId: string): boolean {
 /**
  * The level-up talent draft (gameplay depth phase 3): a waiting keystone is offered on its own (a choice of two);
  * otherwise three picks from the hero's open path nodes and tier-1 class talents, with at most one universal talent
- * when the paths can fill the rest. Shuffled by the run RNG.
+ * when the paths can fill the rest. Once open talents run out, Abyssal Infusions fill the draft.
  */
 export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
   const ks = pendingKeystoneLevel(hero);
   if (ks) {
-    return KEYSTONES.filter((k) => k.level === ks).map((k) => ({
+    return keystonesFor(hero.heroClass, ks).map((k) => ({
       talentId: k.id, name: k.name, description: k.desc, currentRank: 0, nextRank: 1, statPreview: `Keystone (level ${k.level})`,
     }));
   }
@@ -372,11 +399,13 @@ export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
     ...paths.flatMap((p) => [p.tiers[1], p.tiers[2]].map((n, i) => ({ id: n.id, name: n.name, desc: n.desc, preview: () => (i === 0 ? `${p.name} II` : `${p.name} III · closes the last tier of your other paths`) }))),
   ].filter((p) => canTake(hero, p.id));
   const universal: Pick[] = UNIVERSAL_TALENTS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, preview: t.statFormula })).filter((p) => canTake(hero, p.id));
+  const infusions: Pick[] = ABYSSAL_INFUSIONS.map((i) => ({ id: i.id, name: i.name, desc: i.desc, preview: i.preview })).filter((p) => canTake(hero, p.id));
   const fromClass = rng.shuffle(classPool);
   const fromUni = rng.shuffle(universal);
+  const fromInf = rng.shuffle(infusions);
   const picks = [...fromClass.slice(0, Math.max(2, 3 - fromUni.length)), ...fromUni.slice(0, 1)];
-  // top up from whatever is left if either pool ran short
-  for (const p of [...fromClass, ...fromUni]) if (picks.length < 3 && !picks.includes(p)) picks.push(p);
+  // top up from whatever is left (including infusions once standard pools fill up)
+  for (const p of [...fromClass, ...fromUni, ...fromInf]) if (picks.length < 3 && !picks.includes(p)) picks.push(p);
   return picks.slice(0, 3).map((p) => {
     const cur = hero.talents[p.id] ?? 0;
     return { talentId: p.id, name: p.name, description: p.desc, currentRank: cur, nextRank: cur + 1, statPreview: p.preview(cur + 1) };

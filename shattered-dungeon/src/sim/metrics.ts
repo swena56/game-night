@@ -11,6 +11,7 @@ import { packCapacity, slotsUsed } from '../core/inventoryRules';
 import { torchFuel } from '../core/light';
 import { weaponFamily } from '../core/loot';
 import { sanityOf, sanityOutlook, sanityState } from '../core/sanity';
+import { ROOM_SOURCES } from '../core/killSource';
 import { TileType, type SimEvent } from '../core/types';
 
 export const METRICS_VERSION = 4;
@@ -111,7 +112,6 @@ const FOCI_IDS = new Set(['mages_staff', 'spirit_bow', 'holy_tome']);
 const bandOf = (d: number): string => (d <= 5 ? '1-5' : d <= 10 ? '6-10' : d <= 15 ? '11-15' : d <= 20 ? '16-20' : d <= 25 ? '21-25' : '26+');
 
 /** Every name the engine gives to harm done by the place itself. Whoever set it off, the room did it. */
-const ROOM_SOURCES = new Set(['gas flash', 'oil blaze', 'molten lava', 'toxic gas', 'gripping trap', 'poison dart trap', 'trap', 'Powder Keg explosion', 'pylon overload', 'slam', 'the chasm', 'lava', 'basin', 'fall', 'charged water', 'light']);
 /** Harm that works on after the blow: it belongs to whatever hit the foe last, or to the room if nothing had. */
 const LINGERING = new Set(['poison', 'burning', 'bleeding', 'caustic ooze']);
 const THORNS = new Set(['mirrorcloth', 'Thorned Vow', 'Thorns', 'relief']);

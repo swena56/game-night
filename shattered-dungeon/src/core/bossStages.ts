@@ -232,7 +232,8 @@ export function raiseStageWard(c: MoveCtx, stage: 2 | 3): void {
     const f = def.foes;
     // what the run did before may have left the ward short of a hand (encounterTies.ts), never of its last
     const short = hasTie(c.floor, stage === 2 ? 'stood_down' : 'lean_rest') ? 1 : 0;
-    const want = Math.max(1, f.count[stage - 2] + (targets(c).length >= 3 ? 1 : 0) - short);
+    const echoBonus = boss.abyssalEchoTrait === 'echo_tithe' ? 1 : 0;
+    const want = Math.max(1, f.count[stage - 2] + (targets(c).length >= 3 ? 1 : 0) + echoBonus - short);
     const alloc = c.allocId ?? (() => `ward_${Math.floor(c.rng.next() * 1e9)}`);
     for (const p of wardSpots(c, want, Boolean(f.anchored))) {
       const e = createEnemyFromTemplate(f.kind, alloc(), p.x, p.y, 'normal');
@@ -259,6 +260,14 @@ export function raiseStageWard(c: MoveCtx, stage: 2 | 3): void {
   }
   const left = def.foes ? wardFoes(c.floor, boss).length : litPylons(c.floor);
   if (!left) return;
+  if (boss.abyssalEchoTrait === 'echo_eclipse') {
+    const bossRoomId = c.floor.tiles[boss.y * c.floor.width + boss.x]?.roomId;
+    const lit = (c.floor.sconces ?? []).find((s) => s.lit && (!bossRoomId || s.roomId === bossRoomId));
+    if (lit) {
+      lit.lit = false;
+      c.events.emit({ type: 'sconce_snuffed', x: lit.fx, y: lit.fy });
+    }
+  }
   boss.stageWard = { turns: def.turns, total: left };
   if (!def.holds) boss.recoveryTurns = Math.max(boss.recoveryTurns ?? 0, WARD_CHARGE_TURNS);
   c.cb.addLog(`🛡️ ${boss.name} is warded! ${def.raise} Break ${wardStatus(c.floor, boss)!.label} within ${def.turns} turns.`, 'boss');

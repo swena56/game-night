@@ -1,5 +1,5 @@
 import { FOE_HEALTH } from './difficulty';
-import type { AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
+import type { AbyssalEchoTraitId, AIRole, ChallengeId, EliteAffix, Enemy, EnemyKind, FloorModifier, Hero, HeroClass, Item, ItemCategory, RegionId, ShrineKind, SubclassId } from './types';
 
 export interface RegionMeta {
   id: RegionId;
@@ -123,13 +123,38 @@ export const REGION_META: Record<RegionId, RegionMeta> = {
   },
 };
 
-export function getRegionForDepth(depth: number): RegionId {
-  if (depth <= 5) return 'sewers';
-  if (depth <= 10) return 'prison';
-  if (depth <= 15) return 'caves';
-  if (depth <= 20) return 'metropolis';
-  return 'halls';
+const REGION_CYCLE: readonly RegionId[] = ['sewers', 'prison', 'caves', 'metropolis', 'halls'];
+
+/** Endless Abyssal cycle number (0 for standard floors 1..25, 1 for 26..50, 2 for 51..75, etc.). */
+export function abyssalCycle(depth: number): number {
+  return depth <= 25 ? 0 : Math.floor((depth - 26) / 25) + 1;
 }
+
+export function getRegionForDepth(depth: number): RegionId {
+  if (depth <= 25) {
+    if (depth <= 5) return 'sewers';
+    if (depth <= 10) return 'prison';
+    if (depth <= 15) return 'caves';
+    if (depth <= 20) return 'metropolis';
+    return 'halls';
+  }
+  const band = Math.floor((depth - 26) / 5) % REGION_CYCLE.length;
+  return REGION_CYCLE[band];
+}
+
+export interface AbyssalEchoTraitDef {
+  id: AbyssalEchoTraitId;
+  name: string;
+  icon: string;
+  desc: string;
+}
+
+export const ABYSSAL_ECHO_TRAITS: Record<AbyssalEchoTraitId, AbyssalEchoTraitDef> = {
+  echo_tide: { id: 'echo_tide', name: 'Abyssal Tide', icon: '🌊', desc: 'Periodically floods surrounding tiles with conductive water.' },
+  echo_eclipse: { id: 'echo_eclipse', name: 'Eclipse Shroud', icon: '🌑', desc: 'Puts out every lamp in the hall each time its stage changes.' },
+  echo_overclock: { id: 'echo_overclock', name: 'Overclocked Core', icon: '⚡', desc: 'Moves and channels wind-ups faster with extra armor plating.' },
+  echo_tithe: { id: 'echo_tithe', name: 'Cursed Tithe', icon: '🪙', desc: 'Scatters cursed tithes and spawns an extra ward minion in Stage II+.' },
+};
 import type { SeededRNG } from './rng';
 import { LEGENDARY_ITEM_TEMPLATES } from './legendaryData';
 import { FOUND_ITEM_TEMPLATES } from './regionalItems';
