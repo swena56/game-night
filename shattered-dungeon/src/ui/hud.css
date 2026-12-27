@@ -413,5 +413,5 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 /* upright phones: the gauges need the width, so supplies take a compact row of their own */
 @container spd (max-width: 479px) {
   .tw-supplies { grid-column: 1 / -1; margin-top: 4px; }
-  .tw-supply { flex: 1; flex-direction: row; gap: 4px; min-height: 32px; padding: 1px 6px; font-size: var(--spd-fs-sm); }
+  .tw-supply { flex: 1; flex-direction: row; gap: 4px; min-height: 40px; padding: 1px 6px; font-size: var(--spd-fs-sm); }
 }
