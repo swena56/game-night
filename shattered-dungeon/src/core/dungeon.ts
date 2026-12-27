@@ -469,7 +469,7 @@ export function finalizeFloorLoot(floor: DungeonFloor, depth: number, floorSeed:
   if (roads) thinChests(floor, new SeededRNG(hashSeed(`${floorSeed}|thin-chests`)));
   // Echoes of the Depths: some finds are the region's own, in place of the usual ones
   if (roads) placeRegionalFinds(floor, floorSeed);
-  if (roads) placeWornFinds(floor, floorSeed);
+  if (roads) placeWornFinds(floor, floorSeed, scattered);
   // two finds on one floor are seldom the same thing twice
   const seen = new Set<string>();
   if (!roads) floor.classicGear = true;

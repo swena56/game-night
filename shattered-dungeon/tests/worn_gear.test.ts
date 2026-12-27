@@ -195,8 +195,8 @@ describe('finds', () => {
       const f = at(d, 500 + d);
       const g = structuredClone(f);
       const n = loot(f).length;
-      placeWornFinds(f, 9);
-      placeWornFinds(g, 9);
+      placeWornFinds(f, 9, new Set(f.groundItems));
+      placeWornFinds(g, 9, new Set(g.groundItems));
       expect(JSON.stringify(loot(f))).toBe(JSON.stringify(loot(g)));
       expect(loot(f).length).toBeLessThanOrEqual(n);
       for (const c of f.chests) expect(c.items.length > 0 || !c.items).toBe(true);
@@ -225,6 +225,18 @@ describe('finds', () => {
     expect(n / 2).toBeLessThan(20);
     expect(loot(at(8, 4242, { chambers: false })).some((i) => worn.has(i.templateId))).toBe(false);
   }, 30_000);
+});
+
+describe('what was put down for a reason', () => {
+  it('may become a new piece, but never vanishes, and a floor keeps its light', () => {
+    for (let k = 0; k < 40; k++) {
+      const things = ['vigil_candle', 'scroll_identify', 'potion_levitation', 'wand_frost', 'ring_might'];
+      const f = { depth: 8, region: 'prison', rooms: [], chests: [], enemies: [], groundItems: things.map((t, x) => ({ x, y: 0, item: createItemFromTemplate(t, `g${x}`) })) } as unknown as DungeonFloor;
+      placeWornFinds(f, k, new Set());
+      expect(f.groundItems.map((g) => g.x)).toEqual([0, 1, 2, 3, 4]);
+      expect(f.groundItems[0].item.templateId).toBe('vigil_candle');
+    }
+  });
 });
 
 describe('the fourteen that went', () => {

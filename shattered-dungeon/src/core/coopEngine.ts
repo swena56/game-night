@@ -7207,7 +7207,7 @@ function applyArenaKit(h: CoopHero, kit: 'class' | 'even', allocId: () => string
   }
   // comparable resources (§9): everyone enters with two healing draughts, whatever their class starts with
   const draughts = h.inventory.filter((i) => i.templateId === 'potion_healing').reduce((n, i) => n + (i.quantity ?? 1), 0);
-  for (let i = draughts; i < 2; i++) h.inventory.push(createItemFromTemplate('potion_healing', allocId(), { identified: true }));
+  for (let i = draughts; i < 2; i++) addToPack(h, createItemFromTemplate('potion_healing', allocId(), { identified: true }));
   // the arena is lit and short: everyone arrives with a full torch
   h.hunger = 0;
   h.torchFuel = TORCH_MAX;

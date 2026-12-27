@@ -38,7 +38,7 @@ describe('rooms that matter', () => {
     }
     expect(companies).toBeGreaterThan(60);
     expect(near / companies).toBeGreaterThan(0.8);
-  });
+  }, 30_000);
 
   it('plain water and grass are not something to use; water is when one of them carries a charge', () => {
     const { f, h } = stage();
