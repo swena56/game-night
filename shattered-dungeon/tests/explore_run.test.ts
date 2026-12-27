@@ -147,7 +147,7 @@ const FLOORS = Number(process.env.EXPLORE_FLOORS ?? 60);
       texts.push(p.stop.text);
       if (p.stop.why === 'done' || p.stop.why === 'blocked') break;
     }
-    const full = texts.filter((t) => t.startsWith('Pack full'));
+    const full = texts.filter((t) => t.startsWith('Gear bag full'));
     expect(new Set(full).size).toBe(full.length);
   });
 

@@ -1437,7 +1437,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     stackable: false,
     value: 60,
     color: '#b45309',
-    description: 'Stitches four more slots onto your backpack (up to 48). Used as soon as you take it.',
+    description: 'Two more slots in your gear bag (up to 28), and each pouch holds one more of every kind. Used as soon as you take it.',
     alwaysIdentified: true,
   },
   rune_ember: {
@@ -3017,7 +3017,7 @@ export const CHALLENGE_DEFS: readonly ChallengeDef[] = [
   { id: 'on_diet', icon: '🕯️', name: 'Thin Oil', desc: 'Lamp oil and food go half as far (+20% score).', scoreBonus: 0.2 },
   { id: 'into_darkness', icon: '🌑', name: 'Guttering Torch', desc: 'Torchlight vision radius reduced to 4 tiles (+20% score).', scoreBonus: 0.2 },
   { id: 'scarce_healing', icon: '🧪', name: 'Barren Vials', desc: 'Healing potions and food restore 40% less HP (+25% score).', scoreBonus: 0.25 },
-  { id: 'small_pack', icon: '🎒', name: "Traveler's Burden", desc: 'Backpack capacity reduced by 4 slots (+20% score).', scoreBonus: 0.2 },
+  { id: 'small_pack', icon: '🎒', name: "Traveler's Burden", desc: 'Four fewer gear bag slots, and each pouch holds one fewer of a kind (+20% score).', scoreBonus: 0.2 },
   { id: 'volatile_dungeon', icon: '💣', name: 'Volatile Depths', desc: 'More traps and elemental hazards spawn on every floor (+20% score).', scoreBonus: 0.2 },
   { id: 'unstable_magic', icon: '🌀', name: 'Wild Arcana', desc: 'Wand zaps have a 20% chance to trigger a wild surge (+20% score).', scoreBonus: 0.2 },
   { id: 'restricted_gear', icon: '🪓', name: 'Austere Armory', desc: 'Fewer gear drops appear in the dungeon (+25% score).', scoreBonus: 0.25 },

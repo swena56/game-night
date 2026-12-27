@@ -1126,6 +1126,8 @@ export interface Hero {
   gold: number;
   /** Inventory overhaul: backpack slots (inventoryRules.ts); absent = the base size. */
   packSlots?: number;
+  /** Pack Straps bought: each pouch holds this many more of every kind. */
+  pouchBonus?: number;
   /** Slots owed for a curse lifted on credit (#2615), until this many new floors are reached. */
   packDebt?: { slots: number; floors: number };
   /** Floors left behind with the torch never out, and what that practice was turned into (#2614). */

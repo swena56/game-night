@@ -91,14 +91,16 @@ describe('item panel', () => {
 
 describe('backpack', () => {
   const bag = (e: GameEngine) => renderToStaticMarkup(React.createElement(InventoryModal, { engine: e, onClose() {}, onStartThrow() {}, onStartZap() {}, onRefresh() {} }));
-  it('draws one well for every slot, and keeps keys, seeds and errands out of them', () => {
+  it('draws one well for every slot, and keeps keys, potions and errands out of them', () => {
     const e = run();
     const h = e.state.hero;
     h.inventory = [createItemFromTemplate('potion_healing', 'p')!, createItemFromTemplate('iron_key', 'k')!, { ...createItemFromTemplate('ration', 'q')!, questId: 'quest-1' }].filter(Boolean);
-    const html = bag(e);
-    const cards = html.match(/class="spd-item-card/g)!.length;
+    let html = bag(e);
+    expect(html.match(/class="tw-well"/g)).toHaveLength(e.packCapacity());
+    h.inventory.push(createItemFromTemplate('longsword', 'w')!);
+    html = bag(e);
     const wells = html.match(/class="tw-well"/g)!.length;
-    expect(cards + wells).toBe(e.packCapacity());
+    expect(wells).toBe(e.packCapacity() - 1);
     expect(html).toContain('</svg> Quest');
     expect(html).toContain('</svg> Keys');
   });
@@ -109,7 +111,7 @@ describe('backpack', () => {
     e.state.hero.salvageMaterials = { scrap: 3, arcaneDust: 0 };
     expect(bag(e)).toContain('Scrap: 3');
   });
-  it('leaves capacity as it was', () => expect(run().packCapacity()).toBe(24));
+  it('starts with sixteen slots', () => expect(run().packCapacity()).toBe(16));
 });
 
 describe('merchant', () => {

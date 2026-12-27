@@ -18,7 +18,7 @@ import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, a
 import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
 import { dropGoneRelics, hasRelic, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
-import { addToPack, autoSalvageMatches, canFit, freeSlots, migratePack, packCapacity, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
+import { addToPack, autoSalvageMatches, canFit, freeSlots, fullLine, migratePack, packCapacity, shrinkOldPack, strapLine, takesSlot, PACK_BASE, PACK_STRAP, expandPack, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark, shouldAutoPickup, type AddResult, type AutoPickupConfig, type AutoSalvageRules, type ItemMark } from './inventoryRules';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { bossGold, ECONOMY, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
 import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount, shyMerchant, tradesWith } from './merchantStock';
@@ -217,6 +217,7 @@ export function migrateSaveState(raw: unknown): GameState {
   migrateSanity(hero);
   replaceRetired([hero, floors]);
   // Inventory overhaul: a pack size earned so far, and every item kept (even past the limit)
+  if (v < 3) shrinkOldPack(hero);
   migratePack(hero, depth, cfg.maxDepth);
   if (v < 3) dressOldSave(hero);
   // Originality pass (phase 4): old enemy and badge ids
@@ -341,6 +342,7 @@ export class GameEngine {
       sanity: SANITY.max,
       gold: 0,
       packSlots: config.challenges?.includes('small_pack') ? PACK_BASE - 4 : PACK_BASE,
+      ...(config.challenges?.includes('small_pack') ? { pouchBonus: -1 } : {}),
       attackSkill: 10,
       defenseSkill: 5,
       viewDistance: 8,
@@ -3388,7 +3390,14 @@ export class GameEngine {
       this.events.emit({ type: 'state_updated' });
       return true;
     }
-    if (this.addItemToInventory(gi.item, false).kind === 'full') {
+    const res = this.addItemToInventory(gi.item, false);
+    if (res.kind === 'part') {
+      this.tookPart(gi.item, res.taken, hero.x, hero.y);
+      this.events.emit({ type: 'state_updated' });
+      return true;
+    }
+    if (res.kind === 'full') {
+      this.addLog(`🎒 ${fullLine(hero, gi.item)}`, 'info');
       this.events.emit({ type: 'pack_full', x: hero.x, y: hero.y, itemId: gi.item.id, itemName: this.getDisplayName(gi.item) });
       return false;
     }
@@ -6568,7 +6577,7 @@ export class GameEngine {
     const hero = this.state.hero;
     floor.groundItems.push({ x, y, item: rollLoot(createItemFromTemplate(bossGearTemplate(floor.depth, hero, this.state.config.seed), this.allocId()), floor.depth, 'boss', this.state.config.seed, { lean: hero }) });
     const grew = expandPack(hero);
-    if (grew > 0) this.addLog(`🎒 Your backpack grows to ${this.packCapacity()} slots.`, 'positive');
+    if (grew > 0) this.addLog(`🎒 Your gear bag grows to ${this.packCapacity()} slots.`, 'positive');
     const cap = awakeningCap(Boolean(this.state.config.endless));
     for (const it of awakenItems(hero, cap)) this.addLog(`🔥 ${this.getDisplayName(it)} awakens! (+${it.awakened}/${cap})`, 'positive');
   }
@@ -6577,6 +6586,7 @@ export class GameEngine {
     const floor = this.getFloor();
     const hero = this.state.hero;
     const remaining = [];
+    let took: AddResult;
     for (const gi of floor.groundItems) {
       if (gi.x === x && gi.y === y && !gi.cached) {
         const autoDecision = shouldAutoPickup(hero, gi.item, this.evalCtx);
@@ -6613,10 +6623,13 @@ export class GameEngine {
           const mats = grantSalvageMaterials(hero, gi.item);
           const matNote = mats.scrap || mats.arcaneDust ? ` (${[mats.scrap ? `+${mats.scrap} Scrap` : '', mats.arcaneDust ? `+${mats.arcaneDust} Dust` : ''].filter(Boolean).join(', ')})` : '';
           this.addLog(`♻️ Auto-salvaged ${this.getDisplayName(gi.item)} (+${gold}g${matNote}).`, 'loot');
-        } else if (this.addItemToInventory(gi.item, false).kind === 'full') {
+        } else if ((took = this.addItemToInventory(gi.item, false)).kind === 'part') {
+          remaining.push(gi);
+          this.tookPart(gi.item, took.taken, x, y);
+        } else if (took.kind === 'full') {
           remaining.push(gi);
           this.events.emit({ type: 'pack_full', x, y, itemId: gi.item.id, itemName: this.getDisplayName(gi.item) });
-          this.addLog(`🎒 Backpack full (${this.packCapacity()} slots): ${this.getDisplayName(gi.item)} stays on the floor. Open the bag to swap or salvage.`, 'info');
+          this.addLog(`🎒 ${fullLine(hero, gi.item)} ${this.getDisplayName(gi.item)} stays on the floor.${takesSlot(gi.item) ? ' Open the bag to swap or salvage.' : ''}`, 'info');
         } else {
           const name = this.getDisplayName(gi.item);
           this.events.emit({ type: 'item_pickup', x, y, itemName: name, rarity: rarityRank(itemRarity(gi.item)) });
@@ -6633,6 +6646,14 @@ export class GameEngine {
       }
     }
     floor.groundItems = remaining;
+  }
+
+  /** A pouch took some of a pile and the rest stays on the floor. */
+  private tookPart(item: Item, taken: number, x: number, y: number): void {
+    const name = this.getDisplayName(item);
+    this.events.emit({ type: 'item_pickup', x, y, itemName: name, rarity: rarityRank(itemRarity(item)) });
+    this.recordFind(item, taken);
+    this.addLog(`Picked up ${name} x${taken}. ${fullLine(this.state.hero, item)} The other ${item.quantity} stay${item.quantity === 1 ? 's' : ''} here.`, 'loot');
   }
 
   /**
@@ -6667,7 +6688,7 @@ export class GameEngine {
   private addItemToInventory(item: Item, force = true): AddResult {
     const res = addToPack(this.state.hero, item, force);
     if (res.kind === 'strap') {
-      this.addLog(res.slots > 0 ? `🎒 Pack Strap: your backpack grows to ${this.packCapacity()} slots.` : '🎒 Your backpack is already as big as it gets.', 'positive');
+      this.addLog(strapLine(this.state.hero, res.slots), 'positive');
     }
     return res;
   }

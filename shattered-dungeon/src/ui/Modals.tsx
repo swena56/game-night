@@ -75,7 +75,7 @@ type KeyBindings,
 } from './keymap';
 import { canTake, finishedPath,CLASS_PATHS,KEYSTONES,maxRankOf } from '../core/talentPaths';
 import { getCategoryDisplayLabel,getPrimaryActionMeta,ItemIcon } from './ItemIcon';
-import { findsThatFit,freeSlots,isRelicItem,keyFloorLabel,leastUseful,PACK_SHELVES,packShelf,planParting,pouchSection,salvageRefusal,salvageValue,sellRefusal,slotsUsed,tidyIds,type ItemMark } from '../core/inventoryRules';
+import { findsThatFit,freeSlots,isRelicItem,keyFloorLabel,leastUseful,PACK_SHELVES,packShelf,planParting,pouchSection,salvageRefusal,salvageValue,sellRefusal,slotsUsed,takesSlot,tidyIds,type ItemMark } from '../core/inventoryRules';
 import { groupKey,usefulnessScore,VERDICT_META,type ItemEvaluation,type Verdict } from '../core/itemEval';
 import { AFFIX_BY_ID,hasRarity,RARITIES,RARITY_DEFS,type Rarity } from '../core/itemRarity';
 import {
@@ -825,7 +825,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
         {!upgradeMode && swapTarget && (
           <div className="spd-ground-banner" role="status">
             <span className="spd-ground-what">
-              <UiIcon name={targetFits ? 'bag' : 'warning'} size={14} /> {targetFits ? 'On the floor here:' : 'Pack full. On the floor:'}{' '}
+              <UiIcon name={targetFits ? 'bag' : 'warning'} size={14} /> {targetFits ? 'On the floor here:' : (takesSlot(swapTarget) ? 'Bag full. On the floor:' : 'Pouch full. On the floor:')}{' '}
               {groundHere.length > 1 ? (
                 <select aria-label="Item on the floor" value={swapTarget.id} onChange={(e) => setSwapGroundId(e.target.value)}>
                   {groundHere.map((g) => <option key={g.id} value={g.id}>{engine.getDisplayName(g)}</option>)}
@@ -865,7 +865,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
                 <UiIcon name="salvage" size={14} /> {sureGroundId === swapTarget.id ? 'Sure? ' : ''}Salvage it (+{salvageValue(swapTarget)}g)
               </button>
             )}
-            {onOpenSwap && freeSlots(hero) <= 0 && (
+            {onOpenSwap && takesSlot(swapTarget) && freeSlots(hero) <= 0 && (
               <button className="spd-btn" data-testid="open-swap" onClick={onOpenSwap}>Compare &amp; swap…</button>
             )}
           </div>

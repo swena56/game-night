@@ -6,7 +6,7 @@
  * returned to the caller, which owns the purse (the hero's gold solo, the party's shared gold in co-op).
  */
 import { ECONOMY, type MerchantKind } from './economy';
-import { addToPack, bulkProtection, canFit, PACK_MAX, PACK_STRAP, packCapacity, salvageRefusal, salvageValue, sellRefusal, unitSalePrice } from './inventoryRules';
+import { addToPack, bulkProtection, fitsWhole, fullLine, PACK_STRAP, pouchOf, salvageRefusal, salvageValue, sellRefusal, strapsDone, takesSlot, unitSalePrice } from './inventoryRules';
 import type { EvalContext } from './itemEval';
 import type { DungeonFloor, Hero, Item, ShopItem } from './types';
 
@@ -96,9 +96,9 @@ export function buyRefusal(hero: Hero, floor: DungeonFloor, ware: ShopItem, purs
   }
   const credit = tradeIn ? unitSalePrice(tradeIn, floor.merchant?.kind) * Math.max(1, tradeIn.quantity) : 0;
   if (purse + credit < ware.price) return `Not enough gold (need ${ware.price}g).`;
-  if (ware.item.templateId === PACK_STRAP) return packCapacity(hero) >= PACK_MAX ? 'Your backpack is already as big as it gets.' : null;
-  const pack = tradeIn ? { packSlots: hero.packSlots, inventory: hero.inventory.filter((i) => i !== tradeIn) } : hero;
-  return canFit(pack, ware.item) ? null : 'Your backpack is full: sell or salvage something first.';
+  if (ware.item.templateId === PACK_STRAP) return strapsDone(hero) ? 'Your bag and pouches are already as big as they get.' : null;
+  const pack = tradeIn ? { ...hero, inventory: hero.inventory.filter((i) => i !== tradeIn) } : hero;
+  return fitsWhole(pack, ware.item) ? null : `${fullLine(hero, ware.item)}${takesSlot(ware.item) ? ' Sell or salvage something first.' : ''}`;
 }
 
 /**
@@ -132,7 +132,7 @@ export function buyBack(hero: Hero, floor: DungeonFloor, itemId: string, purse: 
   if (idx < 0) return { ok: false, reason: 'The merchant no longer has that.' };
   const entry = list[idx];
   if (purse < entry.price) return { ok: false, reason: `Not enough gold (need ${entry.price}g).` };
-  if (!canFit(hero, entry.item)) return { ok: false, reason: 'Your backpack is full.' };
+  if (!fitsWhole(hero, entry.item)) return { ok: false, reason: fullLine(hero, entry.item) };
   list.splice(idx, 1);
   addToPack(hero, entry.item, true);
   return { ok: true, value: { item: entry.item, price: entry.price } };
@@ -190,6 +190,9 @@ export function swapWithGround(
     const why = salvageRefusal(given);
     if (why) return { ok: false, reason: why };
   }
+  const found = floor.groundItems[gIdx].item;
+  // giving up gear makes no room in a pouch
+  if (pouchOf(found) && !fitsWhole({ ...hero, inventory: hero.inventory.filter((i) => i !== given) }, found)) return { ok: false, reason: fullLine(hero, found) };
   const [ground] = floor.groundItems.splice(gIdx, 1);
   hero.inventory.splice(hero.inventory.indexOf(given), 1);
   clearQuickslots(hero, given.id);

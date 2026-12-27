@@ -133,7 +133,7 @@ function isMate(cs: CoopGameState, myId: string, id: string): boolean {
   return (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
 }
 
-import { canFit,packCapacity,slotsUsed } from '../core/inventoryRules';
+import { canFit,packCapacity,slotsUsed,takesSlot } from '../core/inventoryRules';
 import { guardGhostClicks } from './ghostClick';
 import { COOP_HYDRATE_TIMEOUT_MS,HYDRATE_TIMEOUT_MS,sessionReady } from './resumeGate';
 import { BUILD_ID,fingerprint } from '../buildInfo';
@@ -3444,7 +3444,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // what the player left on the floor in a swap is theirs to pick up again from the bag, not a new find to offer
   const leftBehindRef = useRef<Set<string>>(new Set());
   const swapFinds = eng && ready && state?.status === 'playing' && !targetMode
-    ? eng.groundItemsHere().filter((it) => !canFit(eng.state.hero, it) && !leftBehindRef.current.has(it.id))
+    ? eng.groundItemsHere().filter((it) => takesSlot(it) && !canFit(eng.state.hero, it) && !leftBehindRef.current.has(it.id))
     : [];
   const swapKey = swapFinds.map((f) => f.id).join(',');
   const swapDismissedRef = useRef<Set<string>>(new Set());
@@ -4558,7 +4558,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   const used = slotsUsed(hero.inventory);
                   const cap = packCapacity(hero);
                   return (
-                    <button data-spd-bag className={`spd-btn tw-tile tw-tile-bag ${used >= cap ? 'spd-bag-full' : ''}`} title={`Backpack · ${used}/${cap} slots`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
+                    <button data-spd-bag className={`spd-btn tw-tile tw-tile-bag ${used >= cap ? 'spd-bag-full' : ''}`} title={`Backpack · gear bag ${used}/${cap}`} aria-label={`Bag, ${used} of ${cap} slots used`} onClick={() => setModal('inventory')}>
                       <UiIcon name="bag" size={22} /><span className="spd-btn-label">Bag</span><span className="spd-bag-count">{used}/{cap}</span><kbd className="spd-keycap">{keyLabel(keysFor('inventory', prefs.keyBindings)[0])}</kbd>
                     </button>
                   );
@@ -4850,7 +4850,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         </React.Suspense>
       )}
       {eng && modal === 'none' && ready && state?.status === 'playing' && !spectating && swapFinds.length > 0 && (
-        <button className="spd-swap-chip" data-testid="swap-chip" onClick={() => setModal('swap')} aria-label={`Backpack full: swap for ${eng.getDisplayName(swapFinds[0])}`}>
+        <button className="spd-swap-chip" data-testid="swap-chip" onClick={() => setModal('swap')} aria-label={`Gear bag full: swap for ${eng.getDisplayName(swapFinds[0])}`}>
           <UiIcon name="bag" size={16} /> Swap for <b>{eng.getDisplayName(swapFinds[0])}</b>{swapFinds.length > 1 ? ` +${swapFinds.length - 1}` : ''}
         </button>
       )}

@@ -164,7 +164,7 @@ describe('Phase 4: Replayability, Build Diversity & Emergent Gameplay', () => {
       maxDepth: 25,
       challenges: ['small_pack', 'scarce_healing', 'volatile_dungeon'],
     });
-    expect(packCapacity(eng.state.hero)).toBe(20);
+    expect(packCapacity(eng.state.hero)).toBe(12);
     eng.chooseSubclass('berserker'); // below level 3 fails
     expect(eng.state.hero.subclass).toBe('none');
     eng.state.hero.level = 3;

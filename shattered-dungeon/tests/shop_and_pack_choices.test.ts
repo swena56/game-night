@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
-import { canFit, packCapacity, sanitizeAutoSalvage, slotsUsed } from '../src/core/inventoryRules';
+import { packCapacity } from '../src/core/inventoryRules';
 import { holdDeposit, scoutPrice, serviceOffers } from '../src/core/merchantServices';
 import { MERCHANT_DEFS } from '../src/core/economy';
 import { restockShop } from '../src/core/merchantStock';
@@ -79,27 +79,13 @@ describe('a curse on credit (#2615)', () => {
     expect(eng.useShopService({ service: 'bargain', itemId: sword.id, price: 0 })).toBe(true);
     expect(sword.cursed).toBe(false);
     expect(hero.gold).toBe(5000);
-    expect(packCapacity(hero)).toBe(before - 4);
+    expect(packCapacity(hero)).toBe(before - 3);
     hero.inventory.push(item('mace', { cursed: true, cursedKnown: true }));
     expect(serviceOffers(hero, f, () => true).find((o) => o.id === 'bargain')!.from).toBeNull();
     down(eng);
-    expect(packCapacity(hero)).toBe(before - 4);
+    expect(packCapacity(hero)).toBe(before - 3);
     down(eng);
     expect(packCapacity(hero)).toBe(before);
-  });
-});
-
-describe('a kept slot (#2611)', () => {
-  it('refuses the last slot to anything but its own kind', () => {
-    const hero = run().state.hero;
-    hero.inventory = [];
-    hero.autoSalvage = sanitizeAutoSalvage({ hold: 'healing' });
-    while (packCapacity(hero) - slotsUsed(hero.inventory) > 1) hero.inventory.push(item('sword'));
-    expect(canFit(hero, item('mace'))).toBe(false);
-    expect(canFit(hero, item('potion_healing'))).toBe(true);
-    hero.autoSalvage = sanitizeAutoSalvage({ hold: 'constructor' });
-    expect(hero.autoSalvage.hold).toBeUndefined();
-    expect(canFit(hero, item('mace'))).toBe(true);
   });
 });
 

@@ -10,7 +10,7 @@ import React from 'react';
 import { INNATES } from '../core/expansionItems';
 import { AFFIX_BY_ID, hasRarity, itemRarity, RARITY_DEFS, type Rarity } from '../core/itemRarity';
 import { VERDICT_META, type ItemEvaluation, type Verdict } from '../core/itemEval';
-import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, HOLD_KINDS, type AutoPickupConfig, type AutoSalvageRules } from '../core/inventoryRules';
+import { DEFAULT_AUTO_PICKUP, DEFAULT_AUTO_SALVAGE, type AutoPickupConfig, type AutoSalvageRules } from '../core/inventoryRules';
 import { RUNE_DEFS } from '../core/runes';
 import { THEME_META, type AffixDef } from '../core/affixData';
 import { affixState, itemThemes, wornThemes, type AffixState } from '../core/gearMods';
@@ -296,13 +296,6 @@ export const AutoSalvagePanel: React.FC<{ rules: AutoSalvageRules | undefined; o
       </label>
       <label className="spd-check">
         <input type="checkbox" checked={r.inferior} disabled={!r.enabled} onChange={(e) => set({ inferior: e.target.checked })} /> Weaker gear
-      </label>
-      <label className="spd-inline-field">
-        Keep a slot free for
-        <select value={r.hold ?? ''} onChange={(e) => set({ hold: (e.target.value || undefined) as AutoSalvageRules['hold'] })}>
-          <option value="">Nothing</option>
-          {Object.entries(HOLD_KINDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
       </label>
       <p className="spd-hint-line">
         Only suggested junk is broken down, for 40% of its sale price. Locked, favourite, unidentified-but-promising and possible-upgrade items are never touched.

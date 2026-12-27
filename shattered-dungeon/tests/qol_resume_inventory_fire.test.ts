@@ -138,7 +138,7 @@ describe('browser resumption and session hydration', () => {
 // ---------------------------------------------------------------------------------------------------------------
 describe('seeds and keys: no capacity, stacking, migration', () => {
   it('seeds and keys take no slot and are picked up into a full pack', () => {
-    const hero = { packSlots: PACK_BASE, inventory: fullPack(), acquireSeq: 0 };
+    const hero = { id: 'h', packSlots: PACK_BASE, inventory: fullPack(), acquireSeq: 0 };
     const seed = item('seed_sungrass', 's1');
     const key = item('iron_key', 'k1', { keyDepth: 3 });
     expect(takesSlot(seed)).toBe(false);
@@ -154,7 +154,7 @@ describe('seeds and keys: no capacity, stacking, migration', () => {
   });
 
   it('keys stack only with the same kind for the same floor', () => {
-    const hero = { packSlots: PACK_BASE, inventory: [] as Item[], acquireSeq: 0 };
+    const hero = { id: 'h', packSlots: PACK_BASE, inventory: [] as Item[], acquireSeq: 0 };
     addToPack(hero, item('iron_key', 'a', { keyDepth: 4 }), false);
     expect(addToPack(hero, item('iron_key', 'b', { keyDepth: 4 }), false).kind).toBe('stacked');
     expect(addToPack(hero, item('iron_key', 'c', { keyDepth: 7 }), false).kind).toBe('added');
@@ -453,14 +453,13 @@ describe('full-backpack item swap', () => {
     expect(floor.groundItems.some((g) => g.item.id === pot.id)).toBe(false);
   });
 
-  it('using a carried item frees a backpack slot so the ground item can be taken', () => {
+  it('putting a carried ring on frees a slot so the ground item can be taken', () => {
     const { eng, hero, floor, found } = setup();
-    hero.hp = 10;
-    hero.maxHp = 30;
-    const pot = item('potion_healing', 'bag_pot');
-    hero.inventory[0] = pot;
+    const ring = item('ring_might', 'bag_ring');
+    hero.inventory[0] = ring;
+    hero.equipment.ring = hero.equipment.ring2 = null;
     expect(canFit(hero, found)).toBe(false);
-    expect(eng.useItem(pot.id)).toBe(true);
+    expect(eng.equipItem(ring.id)).toBe(true);
     expect(canFit(hero, found)).toBe(true);
     expect(eng.pickupGroundItem(found.id)).toBe(true);
     expect(hero.inventory.some((i) => i.id === found.id)).toBe(true);
@@ -476,8 +475,8 @@ describe('full-backpack item swap', () => {
     const floor = coop.getFloor();
     floor.enemies = [];
     const hero = coop.state.heroes.p1;
-    hero.inventory = Array.from({ length: 24 }, (_, idx) => item('dagger', `c${idx}`));
-    hero.inventory[0] = item('ration', 'bag_food');
+    hero.inventory = Array.from({ length: PACK_BASE }, (_, idx) => item('dagger', `c${idx}`));
+    hero.inventory[0] = item('ring_might', 'bag_ring');
     hero.hunger = 40;
     const groundFood = item('ration', 'g_food');
     const groundMace = item('mace', 'g_mace');
@@ -489,8 +488,8 @@ describe('full-backpack item swap', () => {
     expect(hero.hunger).toBeLessThan(40);
     expect(floor.groundItems.some((g) => g.item.id === groundFood.id)).toBe(false);
 
-    // Use carried food to free a slot, then pick up the ground mace
-    expect(coop.handlePlayerCommand('p1', { type: 'use_item', itemId: 'bag_food' }).ok).toBe(true);
+    // Put the ring on to free a slot, then pick up the ground mace
+    expect(coop.handlePlayerCommand('p1', { type: 'equip_item', itemId: 'bag_ring' }).ok).toBe(true);
     expect(coop.handlePlayerCommand('p1', { type: 'pickup_ground', groundItemId: groundMace.id }).ok).toBe(true);
     expect(hero.inventory.some((i) => i.id === groundMace.id)).toBe(true);
     expect(floor.groundItems.some((g) => g.item.id === groundMace.id)).toBe(false);

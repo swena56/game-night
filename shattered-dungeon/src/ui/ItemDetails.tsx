@@ -9,7 +9,7 @@ import React from 'react';
 import { ARMOR_TRAIT_INFO, getActiveSynergiesForItem, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, HERO_CLASS_DEFS } from '../core/content';
 import { classReading } from '../core/regionalItems';
 import type { GameEngine } from '../core/engine';
-import { pouchSection } from '../core/inventoryRules';
+import { carried, POUCHES, pouchLimit, pouchOf, takesSlot } from '../core/inventoryRules';
 import { EDGE_BY_ID, weaponTrait } from '../core/loot';
 import { ENCHANT_TEXT } from '../core/merchantServices';
 import { VERDICT_META, type ItemEvaluation } from '../core/itemEval';
@@ -138,7 +138,7 @@ export const ItemDetails: React.FC<ItemDetailsProps> = ({ engine, item, worn = f
       {(known || !gear) && <p className="tw-item-desc">{known ? item.description : engine.getPartialClue(item.templateId) ? `Clue: ${engine.getPartialClue(item.templateId)}` : ''}</p>}
       {synergies.map((s) => <p key={s.id} className="tw-item-synergy"><b>{s.name}</b> {s.desc}</p>)}
       {reading && <p className="spd-hint-line" data-testid="class-reading"><em>As a {HERO_CLASS_DEFS[hero.heroClass].name}, you notice: {reading}</em></p>}
-      {pouchSection(item) && !brief && <p className="spd-hint-line spd-pouch-note">{keyNote ? `${keyNote} ` : ''}Rides in your belt pouch: no backpack slot, and always picked up.</p>}
+      {!brief && !takesSlot(item) && !worn && <p className="spd-hint-line spd-pouch-note">{keyNote ? `${keyNote} ` : ''}{pouchOf(item) ? `${POUCHES.find((p) => p.id === pouchOf(item))!.label} pouch: you carry ${carried(hero.inventory, item.templateId)} of ${pouchLimit(hero, item)}.` : 'Takes no room.'}</p>}
 
       {trial.length > 0 && (
         <details className="spd-trial" data-testid="gear-trial">

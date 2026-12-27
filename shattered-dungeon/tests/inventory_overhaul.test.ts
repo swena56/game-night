@@ -161,27 +161,30 @@ describe('rarity tiers', () => {
 });
 
 describe('backpack limits and stacking', () => {
-  it('worn gear, gold, keys, quest items and pouch items take no slot; stacks take one', () => {
+  it('worn gear, gold, keys, quest items and pouch items take no slot; spare gear takes one', () => {
     expect(takesSlot(item('iron_key', 'k'))).toBe(false);
     const q = item('quest_keepsake', 'q');
     q.questId = 'quest';
     expect(takesSlot(q)).toBe(false);
     expect(takesSlot(item('seed_sungrass', 's'))).toBe(false);
     expect(takesSlot(item('throwing_knife', 't'))).toBe(false);
-    expect(takesSlot(item('potion_healing', 'p'))).toBe(true);
+    expect(takesSlot(item('potion_healing', 'p'))).toBe(false);
+    expect(takesSlot(item('longsword', 'w'))).toBe(true);
     const hero = solo().state.hero;
     hero.inventory = [];
     addToPack(hero, item('potion_healing', 'p1'));
     addToPack(hero, item('potion_healing', 'p2', { quantity: 3 }));
     expect(hero.inventory).toHaveLength(1);
     expect(hero.inventory[0].quantity).toBe(4);
+    expect(slotsUsed(hero.inventory)).toBe(0);
+    addToPack(hero, item('longsword', 'w1'));
     expect(slotsUsed(hero.inventory)).toBe(1);
   });
 
   it('a full pack refuses floor pickups but still merges stacks; forced adds (rewards) never lose items', () => {
     const hero = solo().state.hero;
     hero.inventory = [item('potion_healing', 'stack')];
-    for (let i = 0; i < PACK_BASE - 1; i++) hero.inventory.push(item('sword', `f${i}`));
+    for (let i = 0; i < PACK_BASE; i++) hero.inventory.push(item('sword', `f${i}`));
     expect(canFit(hero, item('mace', 'm'))).toBe(false);
     expect(addToPack(hero, item('mace', 'm'), false).kind).toBe('full');
     expect(addToPack(hero, item('potion_healing', 'more'), false).kind).toBe('stacked');
@@ -189,9 +192,9 @@ describe('backpack limits and stacking', () => {
     expect(slotsUsed(hero.inventory)).toBe(PACK_BASE + 1);
   });
 
-  it('Pack Straps and bosses grow the pack to 48 at most', () => {
+  it('Pack Straps and bosses grow the bag to 28 at most', () => {
     const hero = solo().state.hero;
-    expect(packCapacity(hero)).toBe(24);
+    expect(packCapacity(hero)).toBe(16);
     for (let i = 0; i < 10; i++) addToPack(hero, item('pack_strap', `strap${i}`));
     expect(packCapacity(hero)).toBe(PACK_MAX);
     expect(hero.inventory.some((i) => i.templateId === 'pack_strap')).toBe(false);
@@ -235,7 +238,7 @@ describe('backpack limits and stacking', () => {
     saved.floors[12] = saved.floors[1];
     const migrated = migrateSaveState(JSON.parse(JSON.stringify(saved)));
     expect(migrated.hero.inventory).toHaveLength(60);
-    expect(migrated.hero.packSlots).toBe(32);
+    expect(migrated.hero.packSlots).toBe(20);
     expect(migrated.hero.inventory.every((i) => typeof i.acquired === 'number')).toBe(true);
     const h = { packSlots: 30, inventory: [] } as unknown as Hero;
     migratePack(h, 20);
@@ -538,13 +541,13 @@ describe('co-op: authoritative, atomic, synced', () => {
     applyRarity(it, 'epic', new SeededRNG(8));
     it.locked = true;
     eng.state.hero.inventory.push(it);
-    eng.state.hero.packSlots = 32;
+    eng.state.hero.packSlots = 24;
     const update = eng.exportState();
     const client = solo('INV-MIRROR');
     client.loadMirrorState(update);
     const got = client.state.hero.inventory.find((i) => i.id === 'mirror-item')!;
     expect(got.rarity).toBe('epic');
     expect(got.locked).toBe(true);
-    expect(client.packCapacity()).toBe(32);
+    expect(client.packCapacity()).toBe(24);
   });
 });

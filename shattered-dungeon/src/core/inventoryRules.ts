@@ -1,10 +1,12 @@
 /**
- * Backpack rules (inventory & loot overhaul), shared by the solo engine, the co-op engine, bots and the UI.
+ * Carrying rules, shared by the solo engine, the co-op engine, bots and the UI.
  *
- * - A slot-based backpack: 24 slots to start, +4 per region boss beaten and per Pack Strap bought, up to 48.
- * - Worn gear, gold, keys, quest items and lore pages take no slot. A stack of identical consumables takes one.
- * - Nothing the player already holds is ever destroyed by the limit: rewards, unequipping and old saves may go over
- *   it, and then only new pickups wait on the floor until there is room.
+ * - The gear bag holds spare gear, wands and artifacts: 16 slots, +2 per region boss beaten and per Pack Strap, up to 28.
+ * - Everything that is used up rides in a pouch and takes no slot. A pouch holds so many of each kind (`pouchLimit`),
+ *   and a Pack Strap adds one to each.
+ * - Worn gear, class tools, gold, keys, quest items, materials, upgrade scrolls and strength potions have no limit.
+ * - Nothing the player already holds is ever destroyed by a limit: rewards, unequipping and old saves may go over it, and
+ *   then only new pickups wait on the floor until there is room.
  * - Player marks: junk (offered for bulk sale), locked (never sold, dropped or salvaged), favourite (kept out of bulk
  *   sale and junk suggestions).
  * - Optional auto-salvage rules, off by default.
@@ -12,22 +14,74 @@
 import { evaluateItem, type EvalContext } from './itemEval';
 import { CLASS_TOOLS, hasRarity, itemRarity, rarityRank, type Rarity } from './itemRarity';
 import { ECONOMY, salePrice, type MerchantKind } from './economy';
+import { isWearable } from './equipment';
 import type { Hero, Item } from './types';
 
-export const PACK_BASE = 24;
-export const PACK_MAX = 48;
-export const PACK_STEP = 4;
+export const PACK_BASE = 16;
+export const PACK_MAX = 28;
+export const PACK_STEP = 2;
+/** The least a pack can shrink to (origins, challenges, a debt). */
+const PACK_LEAST = 8;
 export const PACK_STRAP = 'pack_strap';
 
-/** Templates that never take a slot. */
-const FREE_TEMPLATES = new Set(['lore_page', 'amulet_of_yendor', 'relic_shard', PACK_STRAP]);
+// ---------------------------------------------------------------------------------------------------------------
+// Pouches
+// ---------------------------------------------------------------------------------------------------------------
 
-/**
- * Seeds and throwing items ride in the belt pouch (no slot): with ~35 kinds of consumable, a 24-slot pack filled up
- * on floor 3 with stacks alone, and bots then starved with food on the floor (bot sims, 2026-12-19).
- */
-export function inPouch(item: Pick<Item, 'category'>): boolean {
-  return item.category === 'seed' || item.category === 'thrown';
+export const POUCHES = [
+  { id: 'potions', label: 'Potions' },
+  { id: 'scrolls', label: 'Scrolls' },
+  { id: 'larder', label: 'Food and oil' },
+  { id: 'throwing', label: 'Throwing and seeds' },
+  { id: 'curios', label: 'Curios' },
+] as const;
+export type PouchId = (typeof POUCHES)[number]['id'];
+
+/** The most a pouch can be stretched by straps. */
+export const POUCH_BONUS_MAX = 4;
+
+/** How many of one kind a pouch holds before any strap. */
+export const POUCH_LIMITS = { healing: 5, larder: 5, kind: 3, seed: 6, thrown: 12 } as const;
+
+/** Things with no limit at all: quest and lore items, what is spent on gear, and what makes a hero for good. */
+const FREE_TEMPLATES = new Set([
+  'lore_page', 'amulet_of_yendor', 'relic_shard', PACK_STRAP, 'scroll_upgrade', 'potion_strength', 'awakening_spark', 'pickaxe',
+  'rune_ember', 'rune_frost', 'rune_venom', 'rune_storm',
+]);
+
+function isFree(item: Pick<Item, 'category' | 'templateId' | 'questId'>): boolean {
+  return item.category === 'gold' || item.category === 'key' || Boolean(item.questId) || FREE_TEMPLATES.has(item.templateId) || (item.category !== 'weapon' && CLASS_TOOLS.has(item.templateId));
+}
+
+/** Which pouch an item rides in, or null when it goes in the gear bag or has no limit. */
+export function pouchOf(item: Pick<Item, 'category' | 'templateId' | 'questId'>): PouchId | null {
+  if (isFree(item) || isWearable(item) || item.category === 'wand') return null;
+  switch (item.category) {
+    case 'potion': return 'potions';
+    case 'scroll': return 'scrolls';
+    case 'food': case 'fuel': return 'larder';
+    case 'thrown': case 'seed': return 'throwing';
+    default: return 'curios';
+  }
+}
+
+/** How many of this kind the hero can carry; Infinity for what is not counted. */
+export function pouchLimit(hero: Pick<Hero, 'pouchBonus'>, item: Pick<Item, 'category' | 'templateId' | 'questId'>): number {
+  const pouch = pouchOf(item);
+  if (!pouch) return Infinity;
+  const l = POUCH_LIMITS;
+  const base = item.templateId === 'potion_healing' ? l.healing : pouch === 'larder' ? l.larder : item.category === 'thrown' && !item.templateId.startsWith('stone_') ? l.thrown : item.category === 'seed' ? l.seed : l.kind;
+  return Math.max(1, base + (hero.pouchBonus ?? 0));
+}
+
+export function carried(inventory: readonly Item[], templateId: string): number {
+  return inventory.reduce((n, i) => (i.templateId === templateId ? n + Math.max(1, i.quantity) : n), 0);
+}
+
+/** How many more of this item there is room for: a pouch counts the kind, the bag counts slots. */
+export function roomFor(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'pouchBonus' | 'inventory'>, item: Item): number {
+  if (pouchOf(item)) return Math.max(0, pouchLimit(hero, item) - carried(hero.inventory, item.templateId));
+  return !takesSlot(item) || stackTarget(hero.inventory, item) || freeSlots(hero) > 0 ? Infinity : 0;
 }
 
 /**
@@ -89,26 +143,15 @@ export function mergeLooseStacks(hero: Pick<Hero, 'inventory' | 'quickslots'>): 
 }
 
 export function takesSlot(item: Item): boolean {
-  if (item.category === 'gold' || item.category === 'key') return false;
-  if (inPouch(item)) return false;
-  if (item.questId) return false;
-  return !FREE_TEMPLATES.has(item.templateId);
+  return !isFree(item) && pouchOf(item) === null;
 }
 
 export function packCapacity(hero: Pick<Hero, 'packSlots' | 'packDebt'>): number {
-  return Math.max(16, baseSlots(hero) - (hero.packDebt?.slots ?? 0));
+  return Math.max(PACK_LEAST, baseSlots(hero) - (hero.packDebt?.slots ?? 0));
 }
 
 function baseSlots(hero: Pick<Hero, 'packSlots'>): number {
-  return Math.max(16, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
-}
-
-/** #2611: what a slot can be kept free for. */
-export const HOLD_KINDS = { healing: 'Healing potions', fuel: 'Lamp oil', food: 'Food' } as const;
-export type HoldKind = keyof typeof HOLD_KINDS;
-
-function isHeld(item: Pick<Item, 'category' | 'templateId'>, hold: HoldKind): boolean {
-  return hold === 'healing' ? item.templateId === 'potion_healing' : item.category === hold;
+  return Math.max(PACK_LEAST, Math.min(PACK_MAX, hero.packSlots ?? PACK_BASE));
 }
 
 export function slotsUsed(inventory: readonly Item[]): number {
@@ -127,12 +170,31 @@ export function stackTarget(inventory: readonly Item[], item: Item): Item | unde
   return inventory.find((i) => sameStack(i, item));
 }
 
-export function canFit(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'autoSalvage'>, item: Item): boolean {
-  if (!takesSlot(item) || stackTarget(hero.inventory, item)) return true;
-  // the kept slot counts as taken for everything else until its own kind is in it
-  const hold = hero.autoSalvage?.hold;
-  const kept = hold && !isHeld(item, hold) && !hero.inventory.some((i) => isHeld(i, hold)) ? 1 : 0;
-  return freeSlots(hero) > kept;
+type Packed = Pick<Hero, 'packSlots' | 'packDebt' | 'pouchBonus' | 'inventory'>;
+
+/** Would at least one of these go in? */
+export function canFit(hero: Packed, item: Item): boolean {
+  return roomFor(hero, item) > 0;
+}
+
+/** Would the whole stack go in? */
+export function fitsWhole(hero: Packed, item: Item): boolean {
+  return roomFor(hero, item) >= Math.max(1, item.quantity);
+}
+
+/** Has the hero every strap that does anything? */
+export function strapsDone(hero: Pick<Hero, 'packSlots' | 'pouchBonus'>): boolean {
+  return baseSlots(hero) >= PACK_MAX && (hero.pouchBonus ?? 0) >= POUCH_BONUS_MAX;
+}
+
+/** What a Pack Strap did, for the log. */
+export function strapLine(hero: Pick<Hero, 'packSlots' | 'packDebt'>, slots: number, whose = 'Your'): string {
+  return slots > 0 ? `🎒 ${whose} gear bag grows to ${packCapacity(hero)} slots, and each pouch holds one more of a kind.` : `🎒 ${whose} pouches each hold one more of a kind.`;
+}
+
+/** Why this doesn't go in, in the player's words. */
+export function fullLine(hero: Packed, item: Item): string {
+  return pouchOf(item) ? `Your pouch holds ${pouchLimit(hero, item)} of these.` : `Your gear bag is full (${packCapacity(hero)} slots).`;
 }
 
 /** Grow the backpack. Returns the slots actually added (0 at the cap). */
@@ -147,20 +209,42 @@ export function expandPack(hero: Pick<Hero, 'packSlots'>, slots = PACK_STEP): nu
  * With `force` (rewards, unequipping, purchases already checked) it goes in even past the limit; otherwise a full
  * pack refuses it and the caller leaves it where it was.
  */
-export type AddResult = { kind: 'stacked' | 'added'; item: Item } | { kind: 'strap'; slots: number } | { kind: 'full' };
+export type AddResult = { kind: 'stacked' | 'added'; item: Item } | { kind: 'part'; item: Item; taken: number } | { kind: 'strap'; slots: number } | { kind: 'full' };
 
-export function addToPack(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'acquireSeq' | 'autoSalvage'>, item: Item, force = true): AddResult {
-  if (item.templateId === PACK_STRAP) return { kind: 'strap', slots: expandPack(hero, PACK_STEP * Math.max(1, item.quantity)) };
+export function addToPack(hero: Packed & Pick<Hero, 'id' | 'acquireSeq'>, item: Item, force = true): AddResult {
+  if (item.templateId === PACK_STRAP) {
+    const straps = Math.max(1, item.quantity);
+    hero.pouchBonus = Math.max(hero.pouchBonus ?? 0, Math.min(POUCH_BONUS_MAX, (hero.pouchBonus ?? 0) + straps));
+    return { kind: 'strap', slots: expandPack(hero, PACK_STEP * straps) };
+  }
   const into = stackTarget(hero.inventory, item);
+  const room = force ? Infinity : roomFor(hero, item);
+  if (room <= 0) return { kind: 'full' };
+  if (room < item.quantity) {
+    // a pouch takes what it can, and the rest stays where it was
+    item.quantity -= room;
+    const part = { ...item, id: `${item.id}_${hero.id}_${hero.acquireSeq ?? 0}`, quantity: room };
+    if (into) into.quantity += room;
+    else stow(hero, part);
+    return { kind: 'part', item: into ?? part, taken: room };
+  }
   if (into) {
     into.quantity += item.quantity;
     return { kind: 'stacked', item: into };
   }
-  if (!force && !canFit(hero, item)) return { kind: 'full' };
+  stow(hero, item);
+  return { kind: 'added', item };
+}
+
+function stow(hero: Pick<Hero, 'inventory' | 'acquireSeq'>, item: Item): void {
   hero.acquireSeq = (hero.acquireSeq ?? 0) + 1;
   item.acquired = hero.acquireSeq;
   hero.inventory.push(item);
-  return { kind: 'added', item };
+}
+
+/** A run from before 1.5: 24 slots and 4 a step became 16 and 2. What no longer fits stays in the pack all the same. */
+export function shrinkOldPack(hero: Pick<Hero, 'packSlots'>): void {
+  if (hero.packSlots !== undefined) hero.packSlots = Math.max(PACK_LEAST, Math.min(PACK_MAX, PACK_BASE + Math.round((hero.packSlots - 24) / 2)));
 }
 
 /**
@@ -285,7 +369,7 @@ export const PACK_SHELVES = [
 /** Which shelf an item stands on, as an index into PACK_SHELVES. */
 export function packShelf(item: Pick<Item, 'category' | 'templateId'>): number {
   if (isRelicItem(item)) return 1;
-  if (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring') return 0;
+  if (isWearable(item)) return 0;
   return item.category === 'potion' || item.category === 'scroll' ? 2 : 3;
 }
 
@@ -343,12 +427,14 @@ export function planParting(hero: Hero, items: readonly Item[], ctx: EvalContext
 }
 
 /** Which of these floor finds fit, taken one after another. */
-export function findsThatFit(hero: Pick<Hero, 'packSlots' | 'packDebt' | 'inventory' | 'autoSalvage'>, finds: readonly Item[]): Item[] {
-  let room = freeSlots(hero);
+export function findsThatFit(hero: Packed, finds: readonly Item[]): Item[] {
+  let slots = freeSlots(hero);
+  const took = new Map<string, number>();
   return finds.filter((it) => {
-    if (!canFit(hero, it)) return false;
-    if (!takesSlot(it) || stackTarget(hero.inventory, it)) return true;
-    return room-- > 0;
+    if (takesSlot(it)) return stackTarget(hero.inventory, it) ? true : slots-- > 0;
+    const before = took.get(it.templateId) ?? 0;
+    took.set(it.templateId, before + Math.max(1, it.quantity));
+    return roomFor(hero, it) > before;
   });
 }
 
@@ -360,8 +446,6 @@ export interface AutoSalvageRules {
   duplicates: boolean;
   /** plain weaker gear (the evaluation's junk) */
   inferior: boolean;
-  /** #2611: keep one slot free for this */
-  hold?: HoldKind;
 }
 
 export const DEFAULT_AUTO_SALVAGE: AutoSalvageRules = { enabled: false, maxRarity: 'common', duplicates: true, inferior: true };
@@ -385,7 +469,6 @@ export function sanitizeAutoSalvage(raw: unknown): AutoSalvageRules {
     maxRarity: r.maxRarity === 'uncommon' || r.maxRarity === 'rare' ? r.maxRarity : 'common',
     duplicates: r.duplicates !== false,
     inferior: r.inferior !== false,
-    hold: typeof r.hold === 'string' && Object.hasOwn(HOLD_KINDS, r.hold) ? r.hold : undefined,
   };
 }
 
@@ -442,7 +525,7 @@ export function shouldAutoPickup(hero: Hero, item: Item, ctx: EvalContext): { au
   if (cfg.promptUnreadScrolls && item.category === 'scroll' && !ctx.known(item)) {
     return { auto: false, promptReason: 'Unread scroll' };
   }
-  if (cfg.promptGearUpgrades && (item.category === 'weapon' || item.category === 'armor' || item.category === 'ring')) {
+  if (cfg.promptGearUpgrades && isWearable(item)) {
     const v = evaluateItem(hero, item, ctx).verdict;
     if (v === 'upgrade' || v === 'potential') {
       return { auto: false, promptReason: v === 'upgrade' ? 'Gear upgrade' : 'Potential upgrade' };
@@ -460,8 +543,8 @@ const ESSENTIAL = new Set(['potion_healing', 'potion_strength', 'scroll_upgrade'
 
 /** True for items worth taking over the least useful thing in a full pack. */
 export function isImportantPickup(hero: Hero, item: Item, ctx: EvalContext): boolean {
-  if (ESSENTIAL.has(item.templateId) || item.category === 'food' || item.category === 'fuel') return true;
-  if (!hasRarity(item)) return false;
+  // supplies ride in pouches: no gear makes room for them
+  if (!takesSlot(item) || !hasRarity(item)) return false;
   // a wand is a ranged answer to a fight: worth a slot unless it's a spare third copy
   if (item.category === 'wand') return hero.inventory.filter((i) => i.templateId === item.templateId).length < 2;
   const v = evaluateItem(hero, item, ctx).verdict;

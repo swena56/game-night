@@ -9,7 +9,7 @@ import { getArmorDrRange, getItemStrengthReq, getWeaponDamageRange } from './con
 import { evaluateItem, usefulnessScore, VERDICT_META, type EvalContext, type Verdict } from './itemEval';
 import { INNATES } from './expansionItems';
 import { AFFIX_BY_ID, hasRarity, itemRarity, rarityRank } from './itemRarity';
-import { packCapacity, salvageRefusal, salvageValue, slotsUsed, unitSalePrice, spareScore, stackTarget, takesSlot } from './inventoryRules';
+import { fitsWhole, fullLine, packCapacity, pouchOf, salvageRefusal, salvageValue, slotsUsed, unitSalePrice, spareScore, stackTarget, takesSlot } from './inventoryRules';
 import type { DungeonFloor, Hero, Item } from './types';
 
 export type SwapSort = 'suggested' | 'rarity' | 'type' | 'value' | 'useful';
@@ -176,6 +176,7 @@ export function previewSwap(hero: Hero, floor: DungeonFloor, groundItemId: strin
     if (why) return { ...base, ok: false, reason: why };
   }
   const rest = hero.inventory.filter((i) => i !== given);
+  if (pouchOf(ground.item) && !fitsWhole({ ...hero, inventory: rest }, ground.item)) return { ...base, ok: false, reason: fullLine(hero, ground.item) };
   const stacks = Boolean(stackTarget(rest, ground.item));
   const usedAfter = usedBefore - (takesSlot(given) ? 1 : 0) + (takesSlot(ground.item) && !stacks ? 1 : 0);
   const gold = mode === 'salvage' ? salvageValue(given) : 0;

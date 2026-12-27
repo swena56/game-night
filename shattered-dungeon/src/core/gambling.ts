@@ -55,7 +55,7 @@ export function gambleRefusal(hero: Hero, floor: DungeonFloor, tier: GambleTier)
   if (!BOX_SELLERS.has(m.kind) || !tradesWith(floor, hero)) return 'Nobody here sells sealed boxes.';
   if (m.wagers?.includes(tier)) return 'You have opened that one.';
   if (hero.gold < GAMBLE_TIERS[tier].cost) return `Need ${GAMBLE_TIERS[tier].cost - hero.gold}g more`;
-  return freeSlots(hero) < 1 ? 'Your backpack is full.' : null;
+  return freeSlots(hero) < 1 ? 'Your gear bag is full.' : null;
 }
 
 /** Open a merchant's box. What is in it was settled when the floor was made, so a reload can't change it. */

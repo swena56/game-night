@@ -16,7 +16,7 @@ import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { migrateChronicle, newChronicle, noteFind, noteKill, observe, tickChronicle } from './chronicle';
 import { endingFor, settleEndingFloor } from './endings';
-import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, migratePack, packCapacity, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
+import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, fitsWhole, fullLine, migratePack, packCapacity, roomFor, shrinkOldPack, strapLine, type AddResult, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
 import { bossGold, foeGold, goldScore, greedPrice, isHoard } from './economy';
 import { performService } from './merchantServices';
 import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
@@ -658,6 +658,7 @@ export class CoopEngine {
     const was = saved.version ?? 1;
     saved.version = COOP_SAVE_VERSION;
     if (was < 3) for (const h of Object.values(saved.heroes ?? {})) {
+      shrinkOldPack(h);
       if (saved.match) h.threeSlots = true;
       dressOldSave(h);
     }
@@ -2615,12 +2616,16 @@ export class CoopEngine {
       }
       const res = addToPack(hero, gi.item, false);
       if (res.kind === 'full') {
-        this.lastRejectReason = 'Your backpack is full.';
+        this.lastRejectReason = fullLine(hero, gi.item);
         return false;
+      }
+      if (res.kind === 'part') {
+        this.tookPart(hero, gi.item, res.taken);
+        return true;
       }
       floor.groundItems.splice(gIdx, 1);
       clearCacheNote(floor, gi);
-      if (res.kind === 'strap') this.addLog(`🎒 ${hero.playerName}'s backpack grows to ${packCapacity(hero)} slots.`, 'positive');
+      if (res.kind === 'strap') this.addLog(strapLine(hero, res.slots, `${hero.playerName}'s`), 'positive');
       else this.addLog(`${hero.playerName} picked up ${gi.item.name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
       this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: gi.item.name, rarity: hasRarity(gi.item) ? rarityRank(itemRarity(gi.item)) : 0 });
       return true;
@@ -3198,8 +3203,9 @@ export class CoopEngine {
           this.lastRejectReason = near ? `${ally.playerName}'s quick slots are full. Ask first.` : 'Stand right beside them to put it in their hand.';
           return 0;
         }
-        if (!canFit(ally, item)) {
-          this.lastRejectReason = `${ally.playerName}'s backpack is full.`;
+        if (!fitsWhole(ally, { ...item, quantity })) {
+          const room = roomFor(ally, item);
+          this.lastRejectReason = room > 0 ? `${ally.playerName} has room for ${room} of these.` : `${ally.playerName} has no room for this.`;
           return 0;
         }
         this.events.emit({ type: 'gesture', actorId: hero.id, kind: 'give', x: hero.x, y: hero.y, toX: ally.x, toY: ally.y });
@@ -5248,7 +5254,7 @@ export class CoopEngine {
           }
           const cap = awakeningCap(Boolean(this.state.settings.endless));
           for (const h of this.getAliveHeroes()) {
-            if (expandPack(h) > 0 && !h.isBot) this.addLog(`🎒 ${h.playerName}'s backpack grows to ${packCapacity(h)} slots.`, 'positive');
+            if (expandPack(h) > 0 && !h.isBot) this.addLog(`🎒 ${h.playerName}'s gear bag grows to ${packCapacity(h)} slots.`, 'positive');
             for (const it of awakenItems(h, cap)) this.addLog(`🔥 ${h.playerName}'s ${it.title ?? it.name} awakens! (+${it.awakened}/${cap})`, 'positive');
             if (this.state.settings.endless && floor.depth === 30 && !(h.abyssalRelicBonus ?? 0)) {
               h.abyssalRelicBonus = 1;
@@ -6462,11 +6468,18 @@ export class CoopEngine {
               if (res?.ok) this.state.sharedGold += res.value.gold;
             }
           }
-          if (!this.addItemToHero(recipient, gi.item, false)) {
+          const took = this.addItemToHero(recipient, gi.item, false);
+          if (took.kind === 'part') {
+            rem.push(gi);
+            if (nextLootIndex !== null) this.state.lootRoundRobinIdx = nextLootIndex;
+            this.tookPart(recipient, gi.item, took.taken);
+            continue;
+          }
+          if (took.kind === 'full') {
             rem.push(gi);
             if (!recipient.isBot) {
               this.events.emit({ type: 'pack_full', x, y, itemId: gi.item.id, itemName: gi.item.name });
-              this.addLog(`🎒 ${recipient.playerName}'s backpack is full: ${gi.item.name} stays on the floor.`, 'info');
+              this.addLog(`🎒 ${recipient.playerName} has no room for ${gi.item.name}: it stays on the floor.`, 'info');
             }
             continue;
           }
@@ -6549,10 +6562,16 @@ export class CoopEngine {
   }
 
   /** Backpack add (inventoryRules.addToPack): rewards are never refused; floor pickups pass force = false. */
-  private addItemToHero(hero: CoopHero, item: Item, force = true): boolean {
+  private addItemToHero(hero: CoopHero, item: Item, force = true): AddResult {
     const res = addToPack(hero, item, force);
-    if (res.kind === 'strap') this.addLog(`🎒 ${hero.playerName}'s backpack grows to ${packCapacity(hero)} slots.`, 'positive');
-    return res.kind !== 'full';
+    if (res.kind === 'strap') this.addLog(strapLine(hero, res.slots, `${hero.playerName}'s`), 'positive');
+    return res;
+  }
+
+  /** A pouch took some of a pile and the rest stays on the floor. */
+  private tookPart(hero: CoopHero, item: Item, taken: number): void {
+    this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: item.name, rarity: 0 });
+    this.addLog(`${hero.playerName} picked up ${this.getDisplayName(item)} x${taken}; the other ${item.quantity} stay${item.quantity === 1 ? 's' : ''} on the floor.`, 'loot');
   }
 
   private get evalCtx(): EvalContext {

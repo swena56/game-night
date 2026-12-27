@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { PlayerCommand } from '../core/coopTypes';
 import { ECONOMY, MERCHANT_DEFS, type MerchantKind, type ServiceId } from '../core/economy';
 import type { GameEngine } from '../core/engine';
-import { bulkProtection, leastUseful, sellRefusal, slotsUsed, unitSalePrice } from '../core/inventoryRules';
+import { bulkProtection, leastUseful, pouchOf, sellRefusal, slotsUsed, unitSalePrice } from '../core/inventoryRules';
 import type { StatDelta } from '../core/itemEval';
 import { hasRarity, imbueResult, itemRarity, RARITY_DEFS, rarityRank, retuneRefusal, retuneTarget } from '../core/itemRarity';
 import { buyRefusal } from '../core/merchant';
@@ -231,8 +231,8 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
               Hold · {deposit}g
             </button>
           )}
-          {trade && <span className="spd-hint-line">Pack full: trades in {name(trade)}</span>}
-          {noRoom && !trade && <span className="spd-hint-line">{it.templateId === 'pack_strap' ? 'Backpack is at its largest' : 'Backpack full'}</span>}
+          {trade && <span className="spd-hint-line">Bag full: trades in {name(trade)}</span>}
+          {noRoom && !trade && <span className="spd-hint-line">{it.templateId === 'pack_strap' ? 'Bag and pouches are at their largest' : pouchOf(it) ? 'Pouch full' : 'Gear bag full'}</span>}
         </div>
         {expanded && (
           <div className="spd-mk-detail">
@@ -416,7 +416,7 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
             </>
           ) : (
             <span>
-            Pack {slotsUsed(hero.inventory)}/{engine.packCapacity()}{free <= 0 ? ' · full' : ''}
+            Bag {slotsUsed(hero.inventory)}/{engine.packCapacity()}{free <= 0 ? ' · full' : ''}
             {def.tradeText ? ` · pays extra for ${def.tradeText}` : ''}
             {!onCoopCommand && engine.getMerchantReputation().discountPct > 0
               ? ` · Loyalty −${engine.getMerchantReputation().discountPct}%`

@@ -67,7 +67,7 @@ describe('a batch', () => {
 });
 
 it('counts finds against the room as they would be taken', () => {
-  const e = run(item('potion_healing', 'stack'), ...Array.from({ length: PACK_BASE - 2 }, (_, i) => item('dagger', `d${i}`)));
+  const e = run(item('potion_healing', 'stack'), ...Array.from({ length: PACK_BASE - 1 }, (_, i) => item('dagger', `d${i}`)));
   const finds = [item('mace', 'm1'), item('potion_healing', 'more'), item('mace', 'm2'), item('iron_key', 'k')];
   expect(findsThatFit(e.state.hero, finds).map((i) => i.id)).toEqual(['m1', 'more', 'k']);
 });

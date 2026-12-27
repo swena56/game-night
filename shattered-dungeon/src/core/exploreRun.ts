@@ -8,7 +8,7 @@ import type { GameEngine } from './engine';
 import { getTile, isPassable } from './fov';
 import { diagonalBlocked } from './pathfinding';
 import { hungerStage, type HungerStage } from './hunger';
-import { canFit } from './inventoryRules';
+import { canFit, takesSlot } from './inventoryRules';
 import { evaluateItem } from './itemEval';
 import { hasRarity, itemRarity, rarityRank } from './itemRarity';
 import { meetingDef } from './meetings';
@@ -218,9 +218,9 @@ export class ExploreRun {
     this.trail.add(hero.y * floor.width + hero.x);
   }
 
-  /** A thing on the ground that Explore walks past because the pack is full. */
+  /** Gear on the ground that Explore walks past because the bag is full. A full pouch is no reason to stop. */
   private left(eng: GameEngine, g: DungeonFloor['groundItems'][number]): boolean {
-    return !g.cached && Boolean(getTile(eng.getFloor(), g.x, g.y)?.explored) && !g.item.loreId && !canFit(eng.state.hero, g.item);
+    return !g.cached && Boolean(getTile(eng.getFloor(), g.x, g.y)?.explored) && !g.item.loreId && takesSlot(g.item) && !canFit(eng.state.hero, g.item);
   }
 
   private foe(eng: GameEngine): ExploreStop | null {
@@ -290,7 +290,7 @@ export class ExploreRun {
     }
     const better = found.find((i) => hasRarity(i) && rarityRank(itemRarity(i)) >= 2 && evaluateItem(hero, i, eng.evalCtx).verdict === 'upgrade');
     if (better) return { why: 'find', text: `${eng.getDisplayName(better)} looks better than what you wear` };
-    if (full.length) return { why: 'find', text: `Pack full: ${eng.getDisplayName(full[0].item)} left there` };
+    if (full.length) return { why: 'find', text: `Gear bag full: ${eng.getDisplayName(full[0].item)} left there` };
     if (this.darkSteps >= DARK_STEPS) return this.felt();
     return null;
   }

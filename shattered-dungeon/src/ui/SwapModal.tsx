@@ -9,7 +9,7 @@ import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { GameEngine } from '../core/engine';
 import type { Item } from '../core/types';
-import { canFit, packCapacity, salvageRefusal, salvageValue, slotsUsed } from '../core/inventoryRules';
+import { canFit, packCapacity, salvageRefusal, salvageValue, slotsUsed, takesSlot } from '../core/inventoryRules';
 import { evaluateItem, groupKey } from '../core/itemEval';
 import { hasRarity } from '../core/itemRarity';
 import { getArmorDrRange, getWeaponDamageRange } from '../core/content';
@@ -32,7 +32,7 @@ import { UiIcon } from './UiIcon';
 /** Finds under the hero that don't fit in the pack (what the sheet offers to swap for). */
 export function unfittedHere(engine: GameEngine): Item[] {
   const hero = engine.state.hero;
-  return engine.groundItemsHere().filter((it) => !canFit(hero, it));
+  return engine.groundItemsHere().filter((it) => takesSlot(it) && !canFit(hero, it));
 }
 
 let lastSort: SwapSort = 'suggested';
@@ -247,7 +247,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
     <div className="spd-modal-backdrop spd-swap-backdrop" onClick={onClose} data-testid="swap-modal">
       <div className="spd-modal spd-swap" role="dialog" aria-modal="true" aria-labelledby="spd-swap-title" onClick={(e) => e.stopPropagation()}>
         <div className="spd-modal-head spd-swap-head">
-          <h3 id="spd-swap-title"><UiIcon name="bag" size={16} /> Backpack full</h3>
+          <h3 id="spd-swap-title"><UiIcon name="bag" size={16} /> Gear bag full</h3>
           <span className="spd-hint-line">{slotsUsed(hero.inventory)}/{packCapacity(hero)} slots</span>
           <button className="spd-btn spd-btn-icon" onClick={onClose} aria-label="Cancel: leave it on the floor"><UiIcon name="close" size={14} /></button>
         </div>
@@ -317,7 +317,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
         <div className="spd-swap-preview" aria-live="polite">
           {fitsNow && onTakeGround ? (
             <span className="spd-swap-preview-text">
-              Room in backpack! Take <b className="spd-rar-name" style={rarityStyle(found)}>{name(found)}</b>
+              There is room now. Take <b className="spd-rar-name" style={rarityStyle(found)}>{name(found)}</b>
               <span className="spd-hint-line"> · {slotsUsed(hero.inventory)}/{packCapacity(hero)} slots</span>
             </span>
           ) : picked && preview ? (

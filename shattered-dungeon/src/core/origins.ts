@@ -25,14 +25,14 @@ export interface OriginDef {
 }
 
 export const ORIGINS: readonly OriginDef[] = [
-  { id: 'quartermaster', name: "Quartermaster's Orders", icon: '🍖', gives: 'Two more rations.', takes: 'Three fewer backpack slots all run.', by: { badge: 'mire_slayer' }, hint: 'Get past the first thing that guards a stair.' },
+  { id: 'quartermaster', name: "Quartermaster's Orders", icon: '🍖', gives: 'Two more rations.', takes: 'Two fewer gear bag slots all run.', by: { badge: 'mire_slayer' }, hint: 'Get past the first thing that guards a stair.' },
   { id: 'debtor', name: "Debtor's Purse", icon: '💰', gives: '60 gold.', takes: 'No lamp oil and no potions in your pack.', by: { badge: 'hoarder' }, hint: 'Carry a great deal of gold at once.' },
   { id: 'surveyor', name: "Surveyor's Errand", icon: '🗺️', gives: 'Two mapping scrolls, already known.', takes: 'Your torch starts a third full.', by: { badge: 'gaol_slayer' }, hint: 'Get past the second thing that guards a stair.' },
   { id: 'frayed', name: 'Already Frayed', icon: '🫥', gives: 'A Potion of Invisibility, and the dark has things to show you from the first step.', takes: 'You begin with your sanity at 50.', by: { met: 'hollow' }, hint: 'Stay in the dark long enough to be noticed.' },
   { id: 'lampwright', name: "Lampwright's Heir", icon: '🔥', gives: 'A flask of lumen oil and two more of lamp oil.', takes: 'No food and no potions in your pack.', by: { ending: 'rekindled' }, hint: 'One way the story can end.' },
   { id: 'rest_vow', name: 'Vow of Rest', icon: '⭕', gives: 'Two scrolls of lullaby, already known.', takes: '5 less maximum health.', by: { ending: 'last_verse' }, hint: 'One way the story can end.' },
   { id: 'abyss_touched', name: 'Abyss-Touched', icon: '🌀', gives: 'A Scroll of Teleportation and a flask of lumen oil, already known.', takes: '6 less maximum health.', by: { badge: 'endless_30' }, hint: 'Reach Floor 30 in the Endless Depths.' },
-  { id: 'bell_ringer', name: 'Echo-Bound', icon: '🔔', gives: 'A Potion of Haste and a Scroll of Remove Curse, both already known.', takes: 'Two fewer backpack slots all run.', by: { badge: 'flawless_duel' }, hint: "Win the Ashen Fencing Master's flawless duel." },
+  { id: 'bell_ringer', name: 'Echo-Bound', icon: '🔔', gives: 'A Potion of Haste and a Scroll of Remove Curse, both already known.', takes: 'Two fewer gear bag slots all run.', by: { badge: 'flawless_duel' }, hint: "Win the Ashen Fencing Master's flawless duel." },
 ];
 export const ORIGIN_BY_ID: ReadonlyMap<string, OriginDef> = new Map(ORIGINS.map((o) => [o.id, o]));
 
@@ -57,7 +57,7 @@ export function applyOrigin(hero: Hero, config: GameConfig, make: (tpl: string, 
   switch (def.id) {
     case 'quartermaster':
       give('ration', 2);
-      hero.packSlots = (hero.packSlots ?? 0) - 3;
+      hero.packSlots = (hero.packSlots ?? 0) - 2;
       break;
     case 'debtor':
       drop((i) => i.templateId === 'oil_flask' || i.category === 'potion');

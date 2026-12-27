@@ -262,8 +262,8 @@ describe('buying', () => {
 describe('selling', () => {
   it('a big bulk sale can be undone in full', () => {
     const { e, hero } = solo('armorer', 0);
-    hero.packSlots = 48;
-    hero.inventory = Array.from({ length: 30 }, (_, i) => gear('dagger', `d${i}`));
+    hero.packSlots = 28;
+    hero.inventory = Array.from({ length: 28 }, (_, i) => gear('dagger', `d${i}`));
     const ids = hero.inventory.map((i) => i.id);
     expect(e.sellItems(ids, false).ok).toBe(true);
     expect(hero.inventory).toHaveLength(0);

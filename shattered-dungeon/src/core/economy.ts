@@ -111,7 +111,7 @@ export const ECONOMY = {
     /** #2618: one true fact about the next floor */
     scout: { base: 12, perFloor: 3 },
     /** #2615: a curse lifted for nothing now, for pack slots until this many new floors */
-    bargain: { slots: 4, floors: 2 },
+    bargain: { slots: 3, floors: 2 },
     /** new wares on the unsold and emptied tables: doubles each time on the same floor */
     restock: { base: 45, perRegion: 15, growth: 2 },
   },
