@@ -3841,7 +3841,8 @@ export class GameEngine {
     }
     hero.gold -= cf.npc.price;
     cf.npc.traded = true;
-    this.addItemToInventory(cf.npc.offerItem);
+    // a copy: the campfire keeps showing what it gave, and that must not change when the hero uses theirs
+    this.addItemToInventory(structuredClone(cf.npc.offerItem));
     this.events.emit({ type: 'transaction', kind: 'buy', gold: cf.npc.price, x: cf.x, y: cf.y, actorId: hero.id });
     this.addLog(`🔥 You trade ${cf.npc.price}g with ${cf.npc.name} for ${this.getDisplayName(cf.npc.offerItem)}.`, 'loot');
     this.finishHeroAction(1);

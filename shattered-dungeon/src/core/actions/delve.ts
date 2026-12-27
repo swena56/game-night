@@ -531,7 +531,7 @@ export function bumpExplorer(ctx: ExplorerHelpCtx, explorer: ExplorerData): bool
   }
   for (const amb of floor.ambushes ?? []) amb.clued = true;
   const warn = (floor.ambushes ?? []).some((a) => !a.sprung) ? ' "And beware: something lies in wait on this floor."' : '';
-  ctx.giveItem(explorer.reward);
+  ctx.giveItem(structuredClone(explorer.reward)); // a copy: the explorer stays on the floor with their own record of it
   ctx.events.emit({ type: 'heal', targetId: explorer.id, amount: 10, x: explorer.x, y: explorer.y });
   ctx.log(
     `${ctx.heroName} gives ${gave} to ${explorer.name}. They mark ${marked} hidden ${marked === 1 ? 'feature' : 'features'} on your map and hand over ${explorer.reward.name}.${warn}`,

@@ -3376,7 +3376,7 @@ export class CoopEngine {
           }
           this.state.sharedGold -= npc.price;
           npc.traded = true;
-          this.addItemToHero(hero, npc.offerItem);
+          this.addItemToHero(hero, structuredClone(npc.offerItem)); // a copy, as in the solo engine
           this.events.emit({ type: 'transaction', kind: 'buy', gold: npc.price, x: camp.x, y: camp.y, actorId: hero.id });
           this.addLog(`${hero.playerName} trades ${npc.price} gold with ${npc.name} for ${name(npc.offerItem)}.`, 'loot');
           return 1;
