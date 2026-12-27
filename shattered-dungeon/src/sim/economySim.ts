@@ -11,7 +11,7 @@ import { hasRarity, itemRarity } from '../core/itemRarity';
 import { torchFuel } from '../core/light';
 import { isStarving } from '../core/hunger';
 import { sanityOf } from '../core/sanity';
-import type { HeroClass, ShopItem } from '../core/types';
+import type { HeroClass, Item, ShopItem } from '../core/types';
 import { botGameSteps, type BotOptions, type RunResult } from './balanceBot';
 import { engineConfigFor } from './simHarness';
 
@@ -83,8 +83,19 @@ export interface EconomyRun {
   gearByTier: Record<string, number>;
   /** Slot-taking stacks by `category:item`, summed over every step taken with a full pack. */
   packWhenFull: Record<string, number>;
+  /** every item by template: what came in, what was sold or broken down, what was left at the end, and how many pieces were ever worn */
+  census: Record<string, ItemCount>;
   /** what the hero was out of when they died, if anything (never the whole story, but worth counting) */
   shortOf: string[];
+}
+
+export interface ItemCount {
+  found: number;
+  sold: number;
+  /** left the pack some other way: used, thrown, dropped or swapped */
+  gone: number;
+  left: number;
+  worn: number;
 }
 
 export interface EconomySimOptions extends Pick<BotOptions, 'policy' | 'shopPlan' | 'maxDepth' | 'maxTurns' | 'ascension' | 'unlocks'> {
@@ -159,6 +170,37 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   wrap('buyBackItem', 'spend', () => 'buyback');
   wrap('activateShrine', 'spend', () => 'shrine');
   wrap('useShopService', 'spend', ([req]) => `service:${(req as { service: string }).service}`);
+  const census: Record<string, ItemCount> = {};
+  const count = (tpl: string) => (census[tpl] ??= { found: 0, sold: 0, gone: 0, left: 0, worn: 0 });
+  const wornNow = () => Object.values(hero().equipment).filter((i): i is Item => Boolean(i));
+  const holding = () => {
+    const m = new Map<string, number>();
+    for (const it of [...hero().inventory, ...wornNow()]) m.set(it.templateId, (m.get(it.templateId) ?? 0) + Math.max(1, it.quantity));
+    return m;
+  };
+  let held = holding();
+  const wornIds = new Set(wornNow().map((i) => i.id));
+  /** Book what changed in the pack since last time. */
+  const tally = (out: 'sold' | 'gone') => {
+    const now = holding();
+    for (const tpl of new Set([...held.keys(), ...now.keys()])) {
+      const d = (now.get(tpl) ?? 0) - (held.get(tpl) ?? 0);
+      if (d > 0) count(tpl).found += d;
+      else if (d < 0) count(tpl)[out] -= d;
+    }
+    held = now;
+    for (const it of wornNow()) if (!wornIds.has(it.id)) { wornIds.add(it.id); count(it.templateId).worn++; }
+  };
+  for (const name of ['sellItems', 'sellInventoryItem', 'salvageItems'] as const) {
+    const target = eng as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const orig = target[name];
+    target[name] = (...args) => {
+      tally('gone');
+      const res = orig.apply(eng, args);
+      tally('sold');
+      return res;
+    };
+  }
   wrap('sellItems', 'earn', () => 'resale');
   wrap('sellInventoryItem', 'earn', () => 'resale');
   wrap('salvageItems', 'earn', () => 'salvage');
@@ -170,6 +212,7 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   let oil = torchFuel(hero());
   let mind = sanityOf(hero());
   const watch = () => {
+    tally('gone');
     const h = hero();
     const f = row();
     f.steps++;
@@ -246,6 +289,8 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
     }
   }
   book('', 'other');
+  tally('gone');
+  for (const [tpl, n] of held) count(tpl).left += n;
   const h = hero();
   const shortOf: string[] = [];
   if (run.diedOn != null) {
@@ -256,7 +301,7 @@ export function simulateEconomy(seed: string, heroClass: HeroClass, opts: Econom
   }
   return {
     seed, heroClass, deepest: h.deepestFloor, won: run.won, floors, visits, merchantsSeen: merchantFloors.size, endPurse: h.gold,
-    gearLevels: (h.equipment.weapon?.level ?? 0) + (h.equipment.armor?.level ?? 0), purchases, run, gearByTier, packWhenFull, shortOf,
+    gearLevels: (h.equipment.weapon?.level ?? 0) + (h.equipment.armor?.level ?? 0), purchases, run, gearByTier, packWhenFull, shortOf, census,
   };
 }
 
@@ -319,6 +364,8 @@ export interface EconomyReport {
   /** Slot-taking stacks by `category:item`, summed over every step taken with a full pack. */
   packWhenFull: Record<string, number>;
   shortOf: Record<string, number>;
+  /** whole sample, by template; `runs` is in how many runs it turned up */
+  census: Record<string, ItemCount & { runs: number }>;
   runs: number;
   wins: number;
   avgDeepest: number;
@@ -385,7 +432,14 @@ export function economyReport(runs: EconomyRun[]): EconomyReport {
     for (const r of runs) for (const [k, v] of Object.entries(pick(r))) m[k] = (m[k] ?? 0) + v;
     return m;
   };
+  const census: EconomyReport['census'] = {};
+  for (const r of runs) for (const [k, c] of Object.entries(r.census)) {
+    const e = (census[k] ??= { found: 0, sold: 0, gone: 0, left: 0, worn: 0, runs: 0 });
+    for (const f of ['found', 'sold', 'gone', 'left', 'worn'] as const) e[f] += c[f];
+    e.runs++;
+  }
   return {
+    census,
     gearLevels: +(runs.reduce((s, r) => s + r.gearLevels, 0) / n).toFixed(1), regions: regionRows(runs),
     usedPerRun: Object.entries(tally((r) => r.run.used)).filter(([k]) => !/[:]|^sold$|^quest$|^torch_/.test(k)).map(([k, v]): [string, number] => [k, +(v / n).toFixed(1)]).sort((a, b) => b[1] - a[1]),
     gearByTier: tally((r) => r.gearByTier), packWhenFull: tally((r) => r.packWhenFull), shortOf: tally((r) => Object.fromEntries(r.shortOf.map((k) => [k, 1]))),
