@@ -144,7 +144,7 @@ function RunDiagLine({ getRun, getRepro }: { getRun: () => RunDiag | null; getRe
   const run = getRun();
   if (!run) return null;
   const auto = run.auto.enabled
-    ? `Auto → ${run.auto.quality} (${run.auto.windows ? `${run.auto.lastFps} fps over ${run.auto.windows} windows` : 'measuring'})`
+    ? `Auto → ${run.auto.quality}${run.auto.sharp ? ' sharp' : ''} (${run.auto.windows ? `${run.auto.lastFps} fps over ${run.auto.windows} windows` : 'measuring'})`
     : 'Auto off';
   return (
     <div className="spd-perf-run" data-testid="perf-run">

@@ -12,7 +12,7 @@ import time
 
 from games import GAMES, GameError, doodle_edits
 
-FEEDBACK_KINDS = ("bug", "idea", "table")
+FEEDBACK_KINDS = ("bug", "idea", "table", "play")
 FEEDBACK_MAX_BYTES = 8 * 1024 * 1024
 FEEDBACK_PRIORITIES = ("high", "", "low", "none")
 # "wontfix": closed without a fix (declined, out of scope). Closed like "done", but nothing ships for it.
@@ -197,7 +197,7 @@ def submit_feedback(body):
         raise GameError("Invalid feedback request ID.")
     entry = append_feedback(kind, text, clean_feedback_name(body.get("name")), context, request_id=request_id)
     if not entry.get("_replayed"):
-        print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '💡'} Feedback #{entry['id']}: {text[:80]}")
+        print(f"{'🐞' if kind == 'bug' else '🎱' if kind == 'table' else '🎮' if kind == 'play' else '💡'} Feedback #{entry['id']}: {text[:80]}")
     return {"ok": True, "id": entry["id"]}
 
 
@@ -422,6 +422,8 @@ def admin_add_feedback(body):
     fields = admin_fields({"kind": None, "text": None, **body})
     if fields["kind"] == "table":
         raise GameError("Table suggestions come from the pinball editor, which attaches the share code.")
+    if fields["kind"] == "play":
+        raise GameError("Answers after a run come from the game.")
     game = fields.pop("game", "")
     context = {"game": game} if game else {}
     extra = {k: fields[k] for k in ("note", "priority", "issue") if fields.get(k)}
@@ -554,6 +556,8 @@ def admin_update_feedback(body):
                 continue
             if "kind" in new and "table" in (new["kind"], e["kind"]):
                 raise GameError("A table suggestion can't change kind, and nothing else can become one.")
+            if "kind" in new and "play" in (new["kind"], e["kind"]):
+                raise GameError("Answers after a run can't change kind, and nothing else can become one.")
             if shots or drop:   # one report only, and nothing after this can refuse the change
                 keep = [name for name in have if name not in drop]
                 if len(keep) + len(shots) > SHOTS_PER_REPORT:

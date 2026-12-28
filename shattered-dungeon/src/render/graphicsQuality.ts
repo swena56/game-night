@@ -8,6 +8,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, { pixelRatio: number; sha
   ultra: { pixelRatio: 2, shadowSize: 2048, torches: 8, postProcessing: true },
 };
 
+/** Pixels a point on a phone with room to spare: a good half of its real sharpness, at just over twice the work. */
+export const PHONE_SHARP = 1.5;
+
 /** One conservative step down, used by the initial hardware check. */
 export function lowerGraphicsQuality(quality: GraphicsQuality): GraphicsQuality {
   return quality === 'ultra' ? 'high' : quality === 'high' ? 'medium' : 'low';
@@ -52,11 +55,16 @@ export function sanitizeGraphicsOverrides(value: unknown): GraphicsOverrides {
 
 export function resolveGraphicsSettings(quality: GraphicsQuality, input: unknown, device: {
   pixelRatio: number; mobile: boolean; software: boolean; maxSamples: number;
+  /** Automatic found room for a sharper picture on this phone. */
+  sharp?: boolean;
 }) {
   const overrides = sanitizeGraphicsOverrides(input);
   const preset = GRAPHICS_PRESETS[quality];
-  const deviceCap = device.mobile || device.software ? 1 : 2;
-  const pixelRatio = Math.min(Math.max(0.1, device.pixelRatio || 1), overrides.pixelRatio ?? preset.pixelRatio, deviceCap) * (overrides.resolutionScale ?? 1);
+  // a phone draws one pixel a point unless there is known to be room for more, or the player asks for it by hand
+  const sharp = device.mobile && Boolean(device.sharp || (overrides.pixelRatio ?? 1) > 1);
+  const deviceCap = device.software ? 1 : device.mobile ? (sharp ? PHONE_SHARP : 1) : 2;
+  const wanted = overrides.pixelRatio ?? (sharp ? PHONE_SHARP : preset.pixelRatio);
+  const pixelRatio = Math.min(Math.max(0.1, device.pixelRatio || 1), wanted, deviceCap) * (overrides.resolutionScale ?? 1);
   const postProcessing = !device.software && (overrides.postProcessing ?? preset.postProcessing);
   const requestedSamples = overrides.postSamples ?? (quality === 'low' ? 0 : 4);
   return {

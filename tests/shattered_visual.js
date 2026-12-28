@@ -47,7 +47,8 @@ const LOOKS = {
   'mind-frayed': { shot: 'page', set: (e, r, h) => { h.floor(7); e.debugSetSanity(12); } },
   // ground that moves
   'water': { set: (e, r, h) => { h.beside('water', [1, 2, 3, 4]); }, shows: (e) => e.getFloor().tiles.filter((t) => t.visible && t.type === window.__tiles.Water).length > 5 }, 'lava': { tolerance: LAVA, set: (e, r, h) => { h.beside('lava', [21, 22, 23, 24]); }, shows: (e) => e.getFloor().tiles.filter((t) => t.visible && t.type === window.__tiles.Lava).length > 5 },
-  'fire': { set: (e, r, h) => { h.arena(7); const f = e.getFloor(), at = e.state.hero; for (const [x, y] of [[-2, -2], [-1, -2], [0, -2], [2, -1], [2, 0]]) f.tiles[(at.y + y) * f.width + at.x + x].fire = 6; h.settle(); }, shows: (e) => e.getFloor().tiles.some((t) => t.visible && t.fire > 0) },
+  // flames are drawn from the same kind of noise: 1.5% on one of the nightly's processors, 2.4% on another, with the same code
+  'fire': { tolerance: { blocks: 0.04 }, set: (e, r, h) => { h.arena(7); const f = e.getFloor(), at = e.state.hero; for (const [x, y] of [[-2, -2], [-1, -2], [0, -2], [2, -1], [2, 0]]) f.tiles[(at.y + y) * f.width + at.x + x].fire = 6; h.settle(); }, shows: (e) => e.getFloor().tiles.some((t) => t.visible && t.fire > 0) },
   // foes at rest, a marked blow, and a swing stopped half way
   'foes': { set: (e, r, h) => { h.arena(7); h.foes(['skeleton', 'gnoll', 'prison_guard', 'shaman', 'rat', 'dwarf_ghoul']); }, shows: (e) => e.getVisibleEnemies().length === 6 },
   'marked-blow': { set: (e, r, h) => { h.arena(12); h.foes(['prison_guard']); const f = e.getFloor().enemies.find((x) => x.kind === 'prison_guard'), at = e.state.hero; f.aiState = 'hunting'; f.windup = { moveId: 'slam', fromX: f.x, fromY: f.y, name: 'Slam', icon: '💥', tiles: [[0, 0], [1, 0], [-1, 0], [0, -1]].map(([x, y]) => ({ x: at.x + x, y: at.y + y })) }; h.settle(); }, shows: (e) => e.getVisibleEnemies().some((f) => f.windup) },

@@ -49,6 +49,7 @@ import { saveRunBuildSnapshot,type FloorPacingSample } from './runHistoryBrowser
 import { FindCard,useFindCard } from './FindCard';
 import { loadSeenContextTips,nextContextTip,markContextTipSeen,paceAfter,tipMayInterrupt,type ContextTip,type TipPace } from './contextTips';
 import { IDLE_MS,playNotes } from './playNotes';
+import { runClock } from './runClock';
 import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
 import { createItemFromTemplate,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,REGION_META } from '../core/content';
 import type {
@@ -71,6 +72,7 @@ import type { CoopNetDiagnostics,RunTrial } from './Modals';
 import { hasStatus } from '../core/status';
 import type { DungeonRenderer } from '../render/scene';
 import type { GraphicsOverrides,GraphicsQuality } from '../render/graphicsQuality';
+import { lostAt, startStep, viewCeiling } from '../render/viewLost';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { setSoakVariant,SOAK_VARIANTS,soakOverrides,type SoakVariant } from '../render/soakFlags';
 import type { TorchwornDiagWindow } from '../devDiagnostics';
@@ -481,10 +483,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const applyGfx = (r: DungeonRenderer | null | undefined, quality: GraphicsQuality, overrides: GraphicsOverrides) => {
     if (!r) return;
     const soak = soakRef.current;
-    if (soak) r.setGraphicsQuality('low', soakOverrides(soak.variant));
-    else r.setGraphicsQuality(quality, overrides);
+    const p = prefsRef.current;
+    const auto = !soak && p.gfxAuto !== false && Object.keys(overrides).length === 0;
+    if (soak) r.setGraphicsQuality('low', soakOverrides(soak.variant), false);
+    else r.setGraphicsQuality(quality, overrides, auto && Boolean(p.gfxSharp) && p.sharperPhone !== false);
     // Auto graphics only while no preset or override was chosen by hand (never during a soak test)
-    r.setAutoQuality(!soak && prefsRef.current.gfxAuto !== false && Object.keys(overrides).length === 0);
+    r.setAutoQuality(auto, { sharper: p.sharperPhone !== false, ceiling: viewCeiling(p.viewLost) });
   };
   const [showEndModal, setShowEndModal] = useState(false);
   /** Round 2 Hearth: embers this run earned (shown on the recap), once the run is over. */
@@ -1671,7 +1675,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
       rebuildTimes.push(now);
       // the second rebuild in a minute also drops to Low graphics, the likeliest thing to be too much for the device
-      if (rebuildTimes.length >= 2) setPrefs((prev) => ({ ...prev, gfxQuality: 'low', graphicsOverrides: {} }));
+      if (rebuildTimes.length >= 2) setPrefs((prev) => ({ ...prev, gfxQuality: 'low', gfxSharp: false, graphicsOverrides: {} }));
       setToastMsg({ text: '🔧 The view hit a snag. Rebuilding it…', tone: 'warn' });
       window.clearTimeout(rebuildTimer);
       rebuildTimer = window.setTimeout(() => tryRebuild(rebuildTimes.length >= 2), 400);
@@ -1681,11 +1685,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (!viewportRef.current) return;
       const p = prefsRef.current;
       const soak = soakRef.current;
-      const initQuality = soak ? 'low' : (quality ?? p.gfxQuality);
       const initOverrides = soak ? soakOverrides(soak.variant) : (quality ? {} : p.graphicsOverrides ?? {});
+      const auto = !soak && !quality && p.gfxAuto !== false && Object.keys(initOverrides).length === 0 ? startStep(p) : null;
+      const initQuality = soak ? 'low' : (quality ?? auto?.quality ?? p.gfxQuality);
       const renderer = new Ctor(viewportRef.current, eng, {
         initialQuality: initQuality,
         initialOverrides: initOverrides,
+        initialSharp: auto?.sharp,
         onTileHover: (tx, ty) => {
           const eng = engineRef.current;
           if (!eng || eng.state.status !== 'playing') return;
@@ -1729,9 +1735,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           return Boolean(quiet) && ((!coopStateRef.current && quiet!.prepareNextFloor()) || prepareBackpack(quiet!));
         },
         onFloatersUpdate: (next) => floaterBusRef.current?.emit(next),
-        onContextLost: () => {
+        onContextLost: (at) => {
           // Persist a safer setting for the next restoration or reload, but do not call GL while the context is lost.
-          setPrefs((prev) => ({ ...prev, gfxQuality: 'low', graphicsOverrides: {} }));
+          // The step it happened at is remembered too, or Automatic would climb straight back to it after a reload.
+          setPrefs((prev) => ({ ...prev, gfxQuality: 'low', gfxSharp: false, graphicsOverrides: {}, viewLost: soakRef.current ? prev.viewLost : lostAt(prev.viewLost, at) }));
           setToastMsg({ text: '⚠️ Graphics paused by the device. Restoring the view…', tone: 'warn' });
         },
         onContextRestored: () => {
@@ -1739,18 +1746,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setToastMsg({ text: '✅ Graphics restored.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics restored') ? null : cur)), 3000);
         },
-        onAutoQualityChange: (quality, avgFps, direction) => {
-          setPrefs((prev) => ({ ...prev, gfxQuality: quality, graphicsOverrides: {} }));
+        onAutoQualityChange: (quality, avgFps, direction, sharp) => {
+          setPrefs((prev) => ({ ...prev, gfxQuality: quality, gfxSharp: sharp, graphicsOverrides: {} }));
+          if (direction === 'start') return;
+          const level = `${quality.toUpperCase()}${sharp ? ', sharper' : ''}`;
           setToastMsg({
             text: direction === 'up'
-              ? `⚙️ Graphics auto-adjusted up to ${quality.toUpperCase()} (steady ${avgFps} fps).`
-              : `⚙️ Graphics auto-adjusted to ${quality.toUpperCase()} (${avgFps} fps) for smoother play.`,
+              ? `⚙️ Graphics auto-adjusted up to ${level} (steady ${avgFps} fps).`
+              : `⚙️ Graphics auto-adjusted to ${level} (${avgFps} fps) for smoother play.`,
             tone: 'warn',
           });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics auto-adjusted') ? null : cur)), 4500);
         },
         onRenderRecover: (quality) => {
-          if (quality) setPrefs((prev) => ({ ...prev, gfxQuality: quality, graphicsOverrides: {} }));
+          if (quality) setPrefs((prev) => ({ ...prev, gfxQuality: quality, gfxSharp: false, graphicsOverrides: {} }));
           setToastMsg({ text: quality ? `🔧 View repaired; graphics set to ${quality.toUpperCase()}.` : '🔧 View repaired.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.startsWith('🔧 View repaired') ? null : cur)), 3000);
         },
@@ -2612,14 +2621,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Play notes (playNotes.ts): time on each floor while someone is there, and offers opened and turned down. Solo only.
   const notingRef = useRef<() => boolean>(() => false);
   notingRef.current = () => Boolean(prefs.playNotes) && !coopStateRef.current && !soakRef.current && !testMap && !titleOpen;
+  // The run's own clock (runClock.ts) goes on beside them, notes or not, alone or in a party.
+  const playingRef = useRef<() => boolean>(() => false);
+  playingRef.current = () => !soakRef.current && !testMap && !titleOpen;
   useEffect(() => {
-    if (!prefs.playNotes) return;
     const step = 5000;
     let touched = Date.now();
     const touch = () => { touched = Date.now(); };
     const timer = window.setInterval(() => {
       const s = engineRef.current?.state;
-      if (document.hidden || Date.now() - touched > IDLE_MS || s?.status !== 'playing' || !notingRef.current()) return;
+      if (document.hidden || Date.now() - touched > IDLE_MS || s?.status !== 'playing' || !playingRef.current()) return;
+      runClock.add(s, step / 1000);
+      if (!notingRef.current()) return;
       playNotes.time(s, step / 1000);
       playNotes.flush();
     }, step);
@@ -2632,7 +2645,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       window.removeEventListener('pagehide', leave);
       leave();
     };
-  }, [prefs.playNotes]);
+  }, []);
   const offer = chasmPrompt ? 'chasm' : modal === 'shrine' || modal === 'meeting' || modal === 'challenge' || modal === 'quest' ? modal : null;
   useEffect(() => {
     if (!offer || !notingRef.current()) return;

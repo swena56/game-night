@@ -477,6 +477,20 @@ print(json.dumps({{"type": "result", "is_error": False, "result": "all fixed"}})
         self.assertEqual(second["status"], "open")
         self.assertEqual(self.call("/api/feedback/import", body, REMOTE)[0], 404)
 
+    def test_answers_after_a_run_are_read_and_not_worked_on(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "FEEDBACK_FILE", os.path.join(d, "feedback.jsonl")):
+            play = server.submit_feedback({"kind": "play", "text": "Fights: right", "context": {"play": {"fights": "right"}}})["id"]
+            bug = server.submit_feedback({"kind": "bug", "text": "It broke here"})["id"]
+            for body in ({"ids": [play], "kind": "bug"}, {"ids": [bug], "kind": "play"}):
+                with self.assertRaisesRegex(server.GameError, "can't change kind"):
+                    server.admin_update_feedback(body)
+            with self.assertRaisesRegex(server.GameError, "come from the game"):
+                server.admin_add_feedback({"kind": "play", "text": "Fights: right"})
+            with self.assertRaisesRegex(server.GameError, "not implemented"):
+                server.implement_feedback({"id": play})
+            server.admin_update_feedback({"ids": [play], "status": "done"})
+            self.assertEqual([i["status"] for i in server.list_feedback()["items"] if i["id"] == play], ["done"])
+
     def test_admin_add_and_update_game(self):
         status, data, _ = self.call("/api/admin/feedback/add", {"kind": "bug", "text": "Board layout issue", "game": "chess"})
         self.assertEqual(status, 200)

@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { THEME_META } from '../core/affixData';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { ContextRecoveryBanner, isIntegratedOrSoftwareGpu, isMobileGpu, probeGpuRenderer, shouldUseGpuTimer } from './mobileGpu';
-import { AutoQualityGovernor, type AutoQualityChange } from './autoQuality';
+import { AUTO_STEPS, AutoQualityGovernor, autoSteps, DEFAULT_AUTO_QUALITY, PHONE_AUTO_QUALITY, type AutoQualityChange, type AutoStep } from './autoQuality';
 import { resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -63,7 +63,7 @@ import { ICE_CRACKING } from '../core/elements';
 import { drawnType, terrainSurface, validateTerrainMemory, type TerrainMemoryFloor, type TerrainMemorySnapshot } from './terrainMemory';
 import { PARTICLE_CAP, ParticlePool, ambientMoteBudget } from './particles';
 import { emitEffect } from './effects';
-import { updateStatusMarks } from './statusVisuals';
+import { harmColor, updateStatusMarks } from './statusVisuals';
 import { visibleEffectEvent, visibleEffectFootprint, visibleEffectPath, visibleEffectTile } from './effectVisibility';
 import { twoFingerDelta } from './touchGesture';
 import { footprintDecal, glowTexture, sigilDecal, tileMark } from './decals';
@@ -221,9 +221,9 @@ export interface RendererCallbacks {
   /** A quiet moment: get something outside the scene ready for later (the floor below, the backpack). True if it did. */
   onQuiet?: () => boolean;
   /** Auto graphics changed the preset (only while setAutoQuality(true)); direction says which way. */
-  onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number, direction: 'down' | 'up') => void;
+  onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number, direction: 'down' | 'up' | 'start', sharp: boolean) => void;
   /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
-  onContextLost?: () => void;
+  onContextLost?: (at: { quality: GraphicsQuality; sharp: boolean; elapsed: number }) => void;
   onContextRestored?: () => void;
   /** Frames kept failing and the renderer rebuilt its scene in place; `quality` is set when it also lowered graphics. */
   onRenderRecover?: (quality?: GraphicsQuality) => void;
@@ -235,6 +235,8 @@ export interface RendererCallbacks {
   /** Optional startup quality/overrides so low-end/mobile devices never compile a throwaway High pass first. */
   initialQuality?: GraphicsQuality;
   initialOverrides?: GraphicsOverrides;
+  /** A phone's sharper picture, as Automatic last left it. */
+  initialSharp?: boolean;
   /** What the hero can hear around them, a few times a second: torch crackle, water, the room's purpose. */
   onAmbientField?: (field: AmbientField) => void;
 }
@@ -287,6 +289,9 @@ export class DungeonRenderer {
   private fpsAutoChecked = false;
   /** Auto graphics (phase 6 §3): null when the player picked a preset themselves. */
   private autoGov: AutoQualityGovernor | null = null;
+  private autoSteps: readonly AutoStep[] = AUTO_STEPS;
+  /** A phone's picture at 1.5 pixels a point (Automatic's own step, graphicsQuality.ts). */
+  private sharp = false;
   private autoHold = false;
   /** A level Auto graphics has chosen, and its shaders being built while this one goes on drawing (REL-20). */
   private rehearsal: { shaders: ShaderRehearsal; change: AutoQualityChange } | null = null;
@@ -688,7 +693,9 @@ export class DungeonRenderer {
       mobile: mobileGpu,
       software: isSoftware,
       maxSamples,
+      sharp: callbacks.initialSharp,
     });
+    this.sharp = Boolean(callbacks.initialSharp);
     this.gfxQuality = initQuality;
     this.graphicsOverrides = initOverrides;
     this.effectiveGraphicsKey = JSON.stringify([initQuality, initSettings]);
@@ -1009,39 +1016,55 @@ export class DungeonRenderer {
     this.heroAutoWalking = active;
   }
 
-  /** Turn Auto graphics on (from the current preset) or off. An outside preset change re-syncs it. */
-  public setAutoQuality(enabled: boolean): void {
+  /**
+   * Turn Auto graphics on (from the current preset) or off. An outside preset change re-syncs it. `sharper` lets a phone
+   * draw a sharper picture; `ceiling` is the highest step it may use, when a higher one has cost this device its view.
+   */
+  public setAutoQuality(enabled: boolean, opts: { sharper?: boolean; ceiling?: number } = {}): void {
     if (!enabled) {
       this.autoGov = null;
       this.dropRehearsal();
       return;
     }
-    const now = performance.now() / 1000;
-    if (!this.autoGov) {
-      this.autoGov = new AutoQualityGovernor(this.gfxQuality);
-      if (this.contextLossCount) this.autoGov.capAt('low');
-    } else if (this.autoGov.quality !== this.gfxQuality) this.autoGov.sync(this.gfxQuality, now);
+    const phone = isMobileGpu();
+    const steps = autoSteps(phone, opts.sharper, window.devicePixelRatio);
+    if (!this.autoGov || this.autoSteps !== steps) {
+      this.dropRehearsal();
+      this.autoSteps = steps;
+      this.autoGov = new AutoQualityGovernor(this.gfxQuality, phone ? PHONE_AUTO_QUALITY : DEFAULT_AUTO_QUALITY, steps, this.sharp);
+      if (this.contextLossCount) this.autoGov.capAt(0);
+    } else if (!this.autoGov.isAt(this.gfxQuality, this.sharp)) this.autoGov.sync(this.gfxQuality, this.sharp, performance.now() / 1000);
+    if (opts.ceiling !== undefined) this.autoGov.capAt(opts.ceiling);
+    const { quality, sharp } = this.autoGov;
+    if (!this.contextLost && !this.autoGov.isAt(this.gfxQuality, this.sharp)) { // a level Automatic doesn't offer here
+      this.setGraphicsQuality(quality, {}, sharp);
+      this.callbacks.onAutoQualityChange?.(quality, 0, 'start', sharp);
+    }
   }
 
   /** What Auto graphics is doing, for the perf panel and diagnostics. */
-  public autoQualityStatus(): { enabled: boolean; quality?: GraphicsQuality; lastFps?: number; windows?: number } {
-    return this.autoGov ? { enabled: true, quality: this.autoGov.quality, lastFps: this.autoGov.lastFps, windows: this.autoGov.windows } : { enabled: false };
+  public autoQualityStatus(): { enabled: boolean; quality?: GraphicsQuality; sharp?: boolean; lastFps?: number; windows?: number } {
+    return this.autoGov ? { enabled: true, quality: this.autoGov.quality, sharp: this.autoGov.sharp, lastFps: this.autoGov.lastFps, windows: this.autoGov.windows } : { enabled: false };
   }
 
-  private settingsFor(quality: GraphicsQuality, overrides: GraphicsOverrides) {
+  private settingsFor(quality: GraphicsQuality, overrides: GraphicsOverrides, sharp: boolean) {
     const gl = this.renderer.getContext();
     const maxSamples = this.renderer.capabilities.isWebGL2
       ? Math.min(4, Number(gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES)) || 0)
       : 0;
     return resolveGraphicsSettings(quality, overrides, {
-      pixelRatio: window.devicePixelRatio || 1, mobile: isMobileGpu(), software: this.isSoftwareRenderer, maxSamples,
+      pixelRatio: window.devicePixelRatio || 1, mobile: isMobileGpu(), software: this.isSoftwareRenderer, maxSamples, sharp,
     });
   }
 
   /** Auto graphics wants another level: build its shaders first and change to it when they are there. */
   private rehearse(change: AutoQualityChange, now: number): void {
     this.dropRehearsal();
-    const next = this.settingsFor(change.quality, {});
+    if (change.quality === this.gfxQuality) { // only sharper or softer: the same shaders, on more or fewer pixels
+      this.changeLevel(change, now);
+      return;
+    }
+    const next = this.settingsFor(change.quality, {}, change.sharp);
     const spells = next.particleQuality === 'low' ? 0 : next.particleQuality === 'medium' ? 1 : 3;
     this.rehearsal = {
       change,
@@ -1061,10 +1084,14 @@ export class DungeonRenderer {
     shaders.step(this.rig.view, 3);
     if (!shaders.ready(now)) return;
     this.rehearsal = null;
-    this.setGraphicsQuality(change.quality, {});
+    this.changeLevel(change, now);
     this.rehearsed = { shaders, until: now + 5000 };
-    this.autoGov?.sync(change.quality, now / 1000); // it is measured from here on
-    this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction);
+  }
+
+  private changeLevel(change: AutoQualityChange, now: number): void {
+    this.setGraphicsQuality(change.quality, {}, change.sharp);
+    this.autoGov?.sync(change.quality, change.sharp, now / 1000); // it is measured from here on
+    this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction, change.sharp);
   }
 
   private dropRehearsal(): void {
@@ -1073,10 +1100,11 @@ export class DungeonRenderer {
     this.rehearsal = this.rehearsed = null;
   }
 
-  public setGraphicsQuality(quality: GraphicsQuality, overrides?: GraphicsOverrides): void {
+  public setGraphicsQuality(quality: GraphicsQuality, overrides?: GraphicsOverrides, sharp = this.sharp): void {
     if (this.rehearsal) this.dropRehearsal(); // somebody else has chosen meanwhile
     if (overrides !== undefined) this.graphicsOverrides = sanitizeGraphicsOverrides(overrides);
-    const settings = this.settingsFor(quality, this.graphicsOverrides);
+    this.sharp = sharp;
+    const settings = this.settingsFor(quality, this.graphicsOverrides, sharp);
     const key = JSON.stringify([quality, settings]);
     this.gfxQuality = quality;
     const wantSamples = settings.postProcessing ? settings.postSamples : 0;
@@ -1513,14 +1541,7 @@ export class DungeonRenderer {
       }
       vis.root.userData.downed = Boolean(ally.downed);
       vis.body.rotation.z = ally.downed ? Math.PI / 2.2 : 0;
-      updateStatusMarks(vis.root, ally.downed ? [] : ally.statuses);
-      if (vis.statusRing) {
-        const col = this.getPrimaryStatusColor(ally.statuses);
-        vis.statusRing.visible = col !== null && !ally.downed;
-        if (col !== null) {
-          (vis.statusRing.material as THREE.MeshBasicMaterial).color.setHex(col);
-        }
-      }
+      updateStatusMarks(vis.root, ally.downed ? [] : ally.statuses, true);
     }
 
     for (const [id, vis] of this.allyVisuals.entries()) {
@@ -4419,6 +4440,7 @@ export class DungeonRenderer {
     const info = this.renderer.info;
     let water = 0, lava = 0, fire = 0;
     const floor = this.engine.getFloor();
+    const foes = floor.enemies.filter((e) => !e.isAlly && e.hp > 0 && e.aiState !== 'sleeping' && floor.tiles[e.y * floor.width + e.x]?.visible).length;
     for (const t of floor.tiles) {
       if (!t.visible) continue;
       if (drawnType(t.type) === TileType.Water) water++;
@@ -4427,6 +4449,7 @@ export class DungeonRenderer {
     }
     return {
       floor: floor.depth, region: floor.region, quality: st.quality, overrides: this.graphicsOverrides,
+      auto: Boolean(this.autoGov), sharp: this.sharp, ratio: this.renderer.getPixelRatio(), dpr: window.devicePixelRatio || 1, idle: st.idle, foes,
       elapsed: Math.round(this.elapsed), lost: this.contextLost,
       fps: st.fps, avgMs: st.avgMs, p95Ms: st.p95Ms, cpuMs: st.cpuMs, gpuMs: st.gpuMs,
       res: st.resolution, calls: st.calls, tris: st.triangles, programs: st.programs, kept: this.programKeeper.size,
@@ -6752,16 +6775,7 @@ export class DungeonRenderer {
       heroPos.targetZ = hero.y;
     }
 
-    updateStatusMarks(this.heroVisual.root, hero.statuses);
-
-    // Hero status halo ring
-    if (this.heroVisual.statusRing) {
-      const heroStatusCol = this.getPrimaryStatusColor(hero.statuses);
-      this.heroVisual.statusRing.visible = heroStatusCol !== null;
-      if (heroStatusCol !== null) {
-        (this.heroVisual.statusRing.material as THREE.MeshBasicMaterial).color.setHex(heroStatusCol);
-      }
-    }
+    updateStatusMarks(this.heroVisual.root, hero.statuses, true); // boons are in the HUD, and need no mark round the head
 
     // Enemies
     if (this.knownDepth !== floor.depth) this.knownFoes = new Set(floor.enemies.map((e) => e.id));
@@ -6841,7 +6855,7 @@ export class DungeonRenderer {
 
       // Enemy status halo ring
       if (vis.statusRing) {
-        const stCol = this.getPrimaryStatusColor(e.statuses);
+        const stCol = harmColor(e.statuses);
         vis.statusRing.visible = stCol !== null;
         if (stCol !== null) {
           (vis.statusRing.material as THREE.MeshBasicMaterial).color.setHex(stCol);
@@ -7185,35 +7199,6 @@ export class DungeonRenderer {
     this.markedBy = now;
   }
 
-  private getPrimaryStatusColor(statuses: StatusEffect[]): number | null {
-    if (!statuses || statuses.length === 0) return null;
-    for (const s of statuses) {
-      if (s.kind === 'burning') return 0xf97316;
-    }
-    for (const s of statuses) {
-      if (s.kind === 'bleeding') return 0xdc2626;
-    }
-    for (const s of statuses) {
-      if (s.kind === 'poison' || s.kind === 'corrosion') return 0x4ade80;
-    }
-    for (const s of statuses) {
-      if (s.kind === 'paralysis') return 0xeab308;
-    }
-    for (const s of statuses) {
-      if (s.kind === 'slow' || s.kind === 'crippled') return 0x38bdf8;
-    }
-    for (const s of statuses) {
-      if (s.kind === 'terror' || s.kind === 'vulnerable' || s.kind === 'blindness' || s.kind === 'weakness') {
-        return 0xa855f7;
-      }
-    }
-    for (const s of statuses) {
-      if (s.kind === 'invisibility' || s.kind === 'levitation') return 0x93c5fd;
-    }
-    // anything else is a boon (fed, regenerating...): a muted parchment tone, so harmful conditions stand out
-    return 0xb9a77a;
-  }
-
   /** Frame pacing, modal pause, idle throttling, and rolling perf-window stats (framePacer.ts). */
   private pacer = new FramePacer();
   /** Frames actually drawn and frames skipped while idle or modal-paused, for the perf panel. */
@@ -7258,14 +7243,14 @@ export class DungeonRenderer {
     this.contextLost = true;
     this.contextLossCount++;
     // a GPU reset is not a frame-rate problem: Auto graphics stays on Low for the rest of this session
-    this.autoGov?.capAt('low');
+    this.autoGov?.capAt(0);
     this.dropRehearsal();
     this.programKeeper.clear();
     this.shaderWarmup.reset();
     this.gpuTimer?.dispose();
     this.gpuTimer = null;
     this.recoveryBanner.show('Restoring dungeon view…');
-    this.callbacks.onContextLost?.();
+    this.callbacks.onContextLost?.({ quality: this.gfxQuality, sharp: this.sharp, elapsed: this.elapsed });
     this.armContextWatch();
   }
   /** The GPU usually hands the context back in a moment; if it hasn't after a few visible seconds, give up on this
@@ -7384,7 +7369,7 @@ export class DungeonRenderer {
       this.fpsAutoChecked = savedAuto;
       this.setGraphicsQuality(savedQuality, savedOverrides);
       this.autoHold = false;
-      this.autoGov?.sync(savedQuality, performance.now() / 1000);
+      this.autoGov?.sync(savedQuality, this.sharp, performance.now() / 1000);
       if (savedModalPaused) this.setModalPaused(true);
       else this.poke();
     }
@@ -7555,7 +7540,7 @@ export class DungeonRenderer {
       // step 1: rebuild the scene from the engine state in place, and drop High's post-processing
       try {
         const lowered = this.postEnabled ? (this.gfxQuality === 'low' ? 'low' : 'medium') : undefined;
-        if (lowered) this.setGraphicsQuality(lowered, {});
+        if (lowered) this.setGraphicsQuality(lowered, {}, false);
         this.resetProps();
         this.builtDepth = -1;
         this.rebuildFloor();

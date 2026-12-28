@@ -55,6 +55,7 @@ export interface ActorVisual {
   telegraphRing?: THREE.Mesh;
   eliteRing?: THREE.Mesh;
   allyRing?: THREE.Mesh;
+  /** Foes only, and only for what harms them. Round a hero's head it read as a halo; the small marks and the HUD say it there. */
   statusRing?: THREE.Mesh;
   wardenAura?: THREE.Mesh;
   /** Multi-stage bosses: the shell shown while the ward between stages holds. */
@@ -1218,12 +1219,6 @@ export function createHeroModel(
   shieldBarrier.visible = false;
   root.add(shieldBarrier);
 
-  const statusRing = sigilDecal('status', 0xf97316, 0.4, 0.78);
-  statusRing.rotation.x = -Math.PI / 2;
-  statusRing.position.y = 0.62; // Reserve the ground plane for tile hazards.
-  statusRing.visible = false;
-  root.add(statusRing);
-
   // #66: Visible equipped gear (shields, helms, cloaks, off-hand lanterns) for any hero class
   const resolvedGear: HeroGearFlags = {
     hasShield: gear?.hasShield ?? heroClass === 'warrior',
@@ -1326,7 +1321,6 @@ export function createHeroModel(
     weaponPivot,
     shieldPivot,
     shieldBarrier,
-    statusRing,
     upgradeGlow,
     hitFlash: 0,
     lunge: { dx: 0, dz: 0, t: 0 },

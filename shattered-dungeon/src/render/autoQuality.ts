@@ -9,7 +9,14 @@
  */
 import type { GraphicsQuality } from './graphicsQuality';
 
-export const AUTO_LEVELS: GraphicsQuality[] = ['low', 'medium', 'high'];
+/** One level Automatic can choose. `sharp` draws a phone's picture at 1.5 pixels a point instead of 1. */
+export interface AutoStep { quality: GraphicsQuality; sharp: boolean }
+
+export const AUTO_STEPS: readonly AutoStep[] = [{ quality: 'low', sharp: false }, { quality: 'medium', sharp: false }, { quality: 'high', sharp: false }];
+/** A phone gains most from a sharper picture, so that comes first. High is left out: its bloom costs a phone too much. */
+export const PHONE_STEPS: readonly AutoStep[] = [{ quality: 'low', sharp: false }, { quality: 'low', sharp: true }, { quality: 'medium', sharp: true }];
+/** The same without the sharper picture, for whoever turned it off. */
+export const PHONE_STEPS_SOFT: readonly AutoStep[] = [{ quality: 'low', sharp: false }, { quality: 'medium', sharp: false }];
 
 export interface AutoQualityConfig {
   windowSec: number;
@@ -37,11 +44,39 @@ export const DEFAULT_AUTO_QUALITY: AutoQualityConfig = {
   slowShareDown: 0.25,
 };
 
+/**
+ * A phone in the middle of play draws about 50 frames a second. Between 40 and 56 it neither fell nor climbed, and stayed
+ * on Low for good. Steady matters more than fast in a game of turns, so it climbs from 46 and gives way under 34, and
+ * a level that didn't hold is left alone for ten minutes: a warm phone doesn't cool in three.
+ */
+export const PHONE_AUTO_QUALITY: AutoQualityConfig = { ...DEFAULT_AUTO_QUALITY, downFps: 34, upFps: 46, retryAfterSec: 600 };
+
 export interface AutoQualityChange {
   quality: GraphicsQuality;
+  sharp: boolean;
   from: GraphicsQuality;
   fps: number;
   direction: 'down' | 'up';
+}
+
+const RANK: Record<GraphicsQuality, number> = { low: 0, medium: 1, high: 2, ultra: 3 };
+
+/** The highest step that costs no more than this. A phone on plain Medium counts as Low and sharp: about the same work. */
+export function autoStepIndex(steps: readonly AutoStep[], quality: GraphicsQuality, sharp: boolean): number {
+  let at = 0;
+  const cost = (q: GraphicsQuality, fine: boolean) => RANK[q] + (fine ? 0.5 : 0);
+  steps.forEach((s, i) => { if (cost(s.quality, s.sharp) <= cost(quality, sharp)) at = i; });
+  return at;
+}
+
+/** The steps Automatic has on this device. A phone with plain pixels has nothing to sharpen. */
+export function autoSteps(phone: boolean, sharper = true, dpr = 1): readonly AutoStep[] {
+  return !phone ? AUTO_STEPS : sharper && dpr > 1 ? PHONE_STEPS : PHONE_STEPS_SOFT;
+}
+
+/** Where Automatic begins from what was kept: known before the view is built, so no other level is prepared for nothing. */
+export function autoStart(steps: readonly AutoStep[], quality: GraphicsQuality, sharp: boolean, ceiling = steps.length - 1): AutoStep {
+  return steps[Math.min(Math.max(0, ceiling), autoStepIndex(steps, quality, sharp))];
 }
 
 export class AutoQualityGovernor {
@@ -54,32 +89,38 @@ export class AutoQualityGovernor {
   private fast = 0;
   private lastChangeAt = -Infinity;
   /** Seconds at which each level was last dropped from. */
-  private droppedAt: number[] = AUTO_LEVELS.map(() => -Infinity);
+  private droppedAt: number[];
   public lastFps = 0;
   public windows = 0;
 
-  constructor(start: GraphicsQuality, private readonly cfg: AutoQualityConfig = DEFAULT_AUTO_QUALITY) {
-    this.level = AutoQualityGovernor.indexOf(start);
-    this.ceiling = AUTO_LEVELS.length - 1;
-  }
-
-  static indexOf(q: GraphicsQuality): number {
-    return q === 'ultra' ? AUTO_LEVELS.length - 1 : Math.max(0, AUTO_LEVELS.indexOf(q));
+  constructor(start: GraphicsQuality, private readonly cfg: AutoQualityConfig = DEFAULT_AUTO_QUALITY, private readonly steps: readonly AutoStep[] = AUTO_STEPS, sharp = false) {
+    this.droppedAt = steps.map(() => -Infinity);
+    this.level = autoStepIndex(steps, start, sharp);
+    this.ceiling = steps.length - 1;
   }
 
   get quality(): GraphicsQuality {
-    return AUTO_LEVELS[this.level];
+    return this.steps[this.level].quality;
   }
 
-  /** Never climb above this (after a GPU context loss, for example). Lowers the current level if needed. */
-  capAt(q: GraphicsQuality): void {
-    this.ceiling = AutoQualityGovernor.indexOf(q);
+  get sharp(): boolean {
+    return this.steps[this.level].sharp;
+  }
+
+  /** Is this what it has chosen? */
+  isAt(q: GraphicsQuality, sharp: boolean): boolean {
+    return this.quality === q && this.sharp === sharp;
+  }
+
+  /** Never climb above this step (after a GPU context loss, for example). Lowers the current level if needed. */
+  capAt(step: number): void {
+    this.ceiling = Math.max(0, Math.min(this.ceiling, step));
     if (this.level > this.ceiling) this.level = this.ceiling;
   }
 
   /** Follow an outside change (benchmark, recovery) without counting it as the governor's own. */
-  sync(q: GraphicsQuality, nowSec: number): void {
-    this.level = Math.min(this.ceiling, AutoQualityGovernor.indexOf(q));
+  sync(q: GraphicsQuality, sharp: boolean, nowSec: number): void {
+    this.level = Math.min(this.ceiling, autoStepIndex(this.steps, q, sharp));
     this.lastChangeAt = nowSec;
     this.resetWindow();
     this.slow = this.fast = 0;
@@ -124,7 +165,7 @@ export class AutoQualityGovernor {
   private changed(from: GraphicsQuality, fps: number, direction: 'down' | 'up', nowSec: number): AutoQualityChange {
     this.lastChangeAt = nowSec;
     this.slow = this.fast = 0;
-    return { quality: this.quality, from, fps: Math.round(fps), direction };
+    return { quality: this.quality, sharp: this.sharp, from, fps: Math.round(fps), direction };
   }
 
   private resetWindow(): void {

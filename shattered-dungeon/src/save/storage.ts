@@ -397,6 +397,12 @@ export interface UserPreferences {
   /** Auto graphics (phase 6 §3): the preset follows measured frame rate. Picking a preset or an advanced
    * override turns it off; missing (older prefs) counts as on, matching the old automatic step-down. */
   gfxAuto?: boolean;
+  /** Automatic's step on a phone: the picture at 1.5 pixels a point. */
+  gfxSharp?: boolean;
+  /** May Automatic sharpen a phone's picture at all? On unless turned off. */
+  sharperPhone?: boolean;
+  /** The graphics step at which this device last lost its 3D view, and the version that ran: Automatic stays below it. */
+  viewLost?: { version: string; step: number };
   graphicsOverrides?: GraphicsOverrides;
   animMode: 'normal' | 'fast' | 'instant';
   sfxVolume: number;
@@ -441,6 +447,8 @@ export interface UserPreferences {
   legacyTraces?: boolean;
   /** Optional totals of the player's own play, kept on this device (ui/playNotes.ts). */
   playNotes?: boolean;
+  /** Three questions on the summary of a run (ui/RunQuestions.tsx). On unless turned off; sent only when the player says so. */
+  askAfterRun?: boolean;
   /** Daltonize filter on the 3D view for colour-vision deficiencies (polish plan phase 3). */
   colorVision?: 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia';
   /** Draw shapes on colour-coded cues: threat tiles get ✕ (melee) / ○ (ranged) / ◇ (area), boss bars get end caps. */

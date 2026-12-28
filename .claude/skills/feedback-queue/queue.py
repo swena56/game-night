@@ -110,7 +110,7 @@ def diff(old, new):
     ev = []
     for i, r in new.items():
         o = old.get(i)
-        if r["kind"] == "table":   # pinball table suggestions follow docs/pinball-tables.md, not this queue
+        if r["kind"] in ("table", "play"):   # answers after a run are no work to do; pinball table suggestions follow docs/pinball-tables.md, not this queue
             continue
         if o is None:
             if r["status"] == "open":

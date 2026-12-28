@@ -170,3 +170,10 @@
 .spd-summary-section { padding: 10px 12px; background: var(--ob-1); border: 1px solid var(--iron); border-radius: var(--r-1); }
 .spd-summary-section h3, .spd-summary-section summary { margin: 0 0 5px; font-size: var(--spd-fs-xl); font-weight: 700; color: var(--gold-hi); }
 .spd-summary-section summary { display: list-item; min-height: 28px; cursor: pointer; }
+
+/* three questions after a run (RunQuestions.tsx) */
+.spd-run-questions input[type=text] { width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0; padding: 0 10px; font: inherit; color: var(--bone); background: var(--ob-0); border: 1px solid var(--iron); border-radius: var(--r-1); }
+.spd-run-questions .spd-set-options .spd-btn { min-height: 44px; min-width: 44px; }
+.spd-run-questions .spd-hint-line { margin: 4px 0; overflow-wrap: anywhere; }
+.spd-run-questions .spd-hint-line span { white-space: pre-line; color: var(--bone); }
+.spd-run-questions .spd-hint-line:empty { margin: 0; }

@@ -94,7 +94,7 @@ AXE_DEBUG_LOCK = threading.Lock()
 DOODLE_REVIEW_FILE = os.environ.get("DOODLE_REVIEW_FILE") or os.path.join(DATA_DIR, f"doodle-review{_SUFFIX}.json")
 DOODLE_REVIEW_LOCK = threading.Lock()
 FEEDBACK_STATUS = FEEDBACK_FILE.rsplit(".", 1)[0] + "-status.json"
-FEEDBACK_KINDS = ("bug", "idea", "table")      # "table" = a pinball table a player suggests for the curated list
+FEEDBACK_KINDS = ("bug", "idea", "table", "play")      # "table" = a pinball table a player suggests for the curated list, "play" = how a run of Torchworn was
 FEEDBACK_MAX_BYTES = 8 * 1024 * 1024
 FEEDBACK_PRIORITIES = ("high", "", "low", "none")   # "" = normal, "none" = never work it; set in the admin tool
 ADMIN_PORT = 8000                              # the feedback admin tool exists only on a server running on this port
@@ -1739,7 +1739,7 @@ def log_torchworn_diagnostic(body):
     if kind not in ("error", "rejection", "console_error", "inventory", "shop", "browser_start", "heartbeat", "pagehide", "webgl_lost", "webgl_restored", "soak"):
         raise GameError("Bad diagnostic event.")
     entry = {"at": time.time(), "type": kind}
-    for key, limit in (("message", 8000), ("stack", 8000), ("source", 1000), ("action", 200), ("visibility", 20), ("session", 40)):
+    for key, limit in (("message", 8000), ("stack", 8000), ("source", 1000), ("action", 200), ("visibility", 20), ("session", 40), ("build", 60)):
         value = body.get(key)
         if isinstance(value, str):
             entry[key] = value[:limit]
@@ -1874,6 +1874,8 @@ def implement_feedback(body):
         raise GameError("Reopen the report first.")
     if report["kind"] == "table":
         raise GameError("Table suggestions are added by hand (docs/pinball-tables.md).")
+    if report["kind"] == "play":
+        raise GameError("Answers after a run are read, not implemented.")
     implement.start(IMPLEMENT_DIR, report, APP_DIR, SHOT_DIR)
     return {"ok": True}
 

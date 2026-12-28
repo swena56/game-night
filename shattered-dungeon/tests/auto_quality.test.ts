@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AutoQualityGovernor, DEFAULT_AUTO_QUALITY } from '../src/render/autoQuality';
+import { AutoQualityGovernor, autoStart, autoStepIndex, autoSteps, DEFAULT_AUTO_QUALITY, PHONE_AUTO_QUALITY, PHONE_STEPS, PHONE_STEPS_SOFT } from '../src/render/autoQuality';
+import { lostAt, viewCeiling } from '../src/render/viewLost';
 import type { GraphicsQuality } from '../src/render/graphicsQuality';
 
 /** Drive the governor with `seconds` of busy frames at `fps`, starting at t0; returns changes and the end time. */
@@ -67,11 +68,11 @@ describe('production readiness §3: Auto graphics governor', () => {
 
   it('capAt pins the ceiling (after a GPU context loss) and sync follows outside changes', () => {
     const g = new AutoQualityGovernor('high');
-    g.capAt('low');
+    g.capAt(0);
     expect(g.quality).toBe('low');
     expect(run(g, 60, 200, 0).changes).toEqual([]);
     const h = new AutoQualityGovernor('medium');
-    h.sync('low', 0);
+    h.sync('low', false, 0);
     expect(h.quality).toBe('low');
     // the cooldown starts at the sync, so nothing changes right away
     expect(run(h, 20, 10, 0).changes).toEqual([]);
@@ -99,6 +100,64 @@ describe('production readiness §3: Auto graphics governor', () => {
     expect(modals).toMatch(/gfxAuto: false, gfxQuality: q/);
     expect(modals).toMatch(/gfxAuto: false, graphicsOverrides: sanitizeGraphicsOverrides/);
     const app = readFileSync('src/ui/App.tsx', 'utf8');
-    expect(app).toMatch(/r\.setAutoQuality\(!soak && prefsRef\.current\.gfxAuto !== false/);
+    expect(app).toMatch(/const auto = !soak && p\.gfxAuto !== false && Object\.keys\(overrides\)\.length === 0;/);
+    expect(app).toMatch(/r\.setAutoQuality\(auto, /);
+  });
+});
+
+describe('Automatic on a phone', () => {
+  const phone = (q: GraphicsQuality, sharp = false) => new AutoQualityGovernor(q, PHONE_AUTO_QUALITY, PHONE_STEPS, sharp);
+
+  it('climbs at 50 frames a second, where it used to stay on Low for good', () => {
+    expect(run(new AutoQualityGovernor('low'), 50, 300, 0).changes).toEqual([]);
+    const g = phone('low');
+    const { changes } = run(g, 50, 120, 0);
+    expect(changes.map((c) => c.quality)).toEqual(['low', 'medium']);
+    expect(g.sharp).toBe(true);
+    expect(changes[1].t - changes[0].t).toBeGreaterThanOrEqual(PHONE_AUTO_QUALITY.cooldownSec);
+  });
+
+  it('keeps a steady 38, gives way at 30, and leaves that step alone for ten minutes', () => {
+    expect(run(phone('low', true), 38, 200, 0).changes).toEqual([]);
+    const g = phone('low', true);
+    const down = run(g, 30, 30, 0);
+    expect(down.changes.map((c) => c.direction)).toEqual(['down']);
+    expect([g.quality, g.sharp]).toEqual(['low', false]);
+    expect(run(g, 60, 500, down.t).changes).toEqual([]);
+    expect(run(g, 60, 200, down.t + 500).changes[0]?.direction).toBe('up');
+  });
+
+  it('places what it does not offer at the nearest step that costs no more', () => {
+    expect(autoStepIndex(PHONE_STEPS, 'low', false)).toBe(0);
+    expect(autoStepIndex(PHONE_STEPS, 'medium', false)).toBe(1);
+    expect(autoStepIndex(PHONE_STEPS, 'high', false)).toBe(2);
+    expect(autoStepIndex(PHONE_STEPS_SOFT, 'low', true)).toBe(0);
+    expect(autoStepIndex(PHONE_STEPS_SOFT, 'high', false)).toBe(1);
+  });
+
+  it('remembers the step that cost the view, for this version, and stays below it', () => {
+    const at = (quality: GraphicsQuality, sharp: boolean, elapsed = 600) => ({ quality, sharp, elapsed });
+    const lost = lostAt(undefined, at('medium', true), true);
+    expect(viewCeiling(lost)).toBe(1);
+    expect(viewCeiling(lostAt(lost, at('low', false), true))).toBe(0);
+    expect(viewCeiling(lostAt(lostAt(undefined, at('low', true), true), at('medium', true), true))).toBe(0); // the lowest counts
+    expect(viewCeiling({ version: '0.0.1', step: 1 })).toBeUndefined();
+    expect(lostAt(undefined, at('medium', true, 5), true)).toBeUndefined(); // too soon to say anything
+    expect(lostAt(undefined, at('high', false), false)).toBeUndefined(); // a desktop
+    expect(lostAt(undefined, at('medium', true), true, false)).toBeUndefined(); // the page was put away: not the level's doing
+    const g = phone('low');
+    g.capAt(viewCeiling(lost)!);
+    expect(run(g, 60, 300, 0).changes.map((c) => c.quality)).toEqual(['low']);
+  });
+
+  it('knows its first step before the view is built, so no level is prepared for nothing', () => {
+    const steps = autoSteps(true, true, 2.6);
+    expect(autoStart(steps, 'medium', false)).toEqual({ quality: 'low', sharp: true }); // what a new phone is given
+    expect(autoStart(steps, 'medium', true, 0)).toEqual({ quality: 'low', sharp: false }); // below a remembered loss
+    expect(autoSteps(true, true, 1)).toBe(PHONE_STEPS_SOFT); // nothing to sharpen
+    expect(autoStart(autoSteps(false), 'high', false).quality).toBe('high');
+    const app = readFileSync('src/ui/App.tsx', 'utf8'), scene = readFileSync('src/render/scene.ts', 'utf8');
+    expect(app).toMatch(/startStep\(p\)/);
+    expect(scene).toMatch(/setGraphicsQuality\(lowered, \{\}, false\)/); // a repaired view gives up the sharper picture too
   });
 });

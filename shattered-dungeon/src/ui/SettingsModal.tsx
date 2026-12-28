@@ -5,7 +5,9 @@ import { COLOR_VISION_MODES } from './colorVision';
 import { DEFAULT_HUD_LAYOUT, resolveMobileDpad, type HudLayoutPrefs, DOCK_ACTIONS, DOCK_LABEL } from './hudLayout';
 import { isReservedKey, KEY_ACTIONS, keyLabel, keysFor, normKey, type KeyAction, type KeyBindings } from './keymap';
 import { BUILD_ID } from '../buildInfo';
+import { isMobileGpu } from '../render/mobileGpu';
 import { notesText, playNotes } from './playNotes';
+import { notesToSend, playerName, sendPlay } from './runQuestions';
 import { ProgressFile, type ProgressPort } from './ProgressFile';
 import { ColorVisionPalettePreview } from './Section10Panels';
 import { Credits } from './Credits';
@@ -144,8 +146,17 @@ const DisplayTab: React.FC<PanelProps> = ({ prefs, onChange, set, hudLayout, onH
         />
         {auto && (
           <p className="spd-hint-line" data-testid="gfx-auto-note">
-            Now {prefs.gfxQuality[0].toUpperCase() + prefs.gfxQuality.slice(1)}. Auto steps down when play stutters and back up once it runs smoothly.
+            Now {prefs.gfxQuality[0].toUpperCase() + prefs.gfxQuality.slice(1)}{prefs.gfxSharp && prefs.sharperPhone !== false ? ' with a sharper picture' : ''}. Auto steps down when play stutters and back up once it runs smoothly.
           </p>
+        )}
+        {auto && isMobileGpu() && (
+          <Toggle
+            label="Sharper picture when there is room"
+            hint="Auto draws finer while play stays smooth. Turn it off if the phone gets warm or the view resets"
+            checked={prefs.sharperPhone !== false}
+            onChange={(v) => onChange({ ...prefs, sharperPhone: v, gfxSharp: false })}
+            testId="pref-sharper"
+          />
         )}
         <details className="spd-set-more">
           <summary>Advanced graphics</summary>
@@ -237,6 +248,10 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set, progress }) => {
     if (!p) failed();
     else void p.then(() => setSaid('Copied. Paste it wherever you like.'), failed);
   };
+  const send = () => {
+    setSaid('Sending…');
+    void sendPlay({ text: notesToSend(playNotes.read(), BUILD_ID), name: playerName(), context: {} }).then(() => setSaid('Sent to whoever runs this Game Night. Thank you!'), (e: Error) => setSaid(e.message));
+  };
   return (
     <>
       <Section title="Play">
@@ -251,8 +266,15 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set, progress }) => {
       {progress && <Section title="Your progress"><ProgressFile port={progress} /></Section>}
       <Section title="Play notes">
         <Toggle
+          label="Ask how a run was"
+          hint="Three quick questions when a run ends. Your answers are sent only when you press Send, and you see everything that goes with them"
+          checked={prefs.askAfterRun !== false}
+          onChange={(v) => set('askAfterRun', v)}
+          testId="pref-ask"
+        />
+        <Toggle
           label="Keep play notes on this device"
-          hint="Your hero, path and what killed you, and totals of time per floor, healing, guardian fights, taps, offers turned down and deaths, in solo runs. Never sent anywhere. Dropped after 30 days; turning this off deletes them."
+          hint="Your hero, path and what killed you, and totals of time per floor, healing, guardian fights, taps, offers turned down and deaths, in solo runs. They stay on this device unless you press Send. Dropped after 30 days; turning this off deletes them."
           checked={Boolean(prefs.playNotes)}
           onChange={(v) => { playNotes.clear(); setShown(false); setSaid(''); set('playNotes', v); }}
           testId="pref-play-notes"
@@ -261,6 +283,7 @@ const GameplayTab: React.FC<PanelProps> = ({ prefs, set, progress }) => {
           <>
             <div className="spd-set-options">
               <button type="button" className="spd-btn" onClick={copy} data-testid="copy-play-notes">Copy my play notes</button>
+              <button type="button" className="spd-btn" onClick={send} data-testid="send-play-notes">Send them</button>
               <button type="button" className="spd-btn" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Read them'}</button>
               <button type="button" className="spd-btn" onClick={() => { playNotes.clear(); setShown(false); setSaid('Deleted.'); }}>Delete</button>
             </div>

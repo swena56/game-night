@@ -24,7 +24,13 @@ describe('advanced graphics settings', () => {
   });
   it('honors mobile, software, and hardware sample limits', () => {
     const options = { pixelRatio: 2, shadowSize: 2048, postProcessing: true, postSamples: 4 };
-    expect(resolveGraphicsSettings('ultra', options, { ...desktop, mobile: true })).toMatchObject({ pixelRatio: 1, shadowSize: 2048, postProcessing: true, postSamples: 0 });
+    expect(resolveGraphicsSettings('ultra', options, { ...desktop, mobile: true })).toMatchObject({ pixelRatio: 1.5, shadowSize: 2048, postProcessing: true, postSamples: 0 });
+    const phone = { ...desktop, pixelRatio: 2.6, mobile: true };
+    expect(resolveGraphicsSettings('ultra', {}, phone).pixelRatio).toBe(1); // a preset alone never sharpens a phone
+    expect(resolveGraphicsSettings('low', {}, { ...phone, sharp: true }).pixelRatio).toBe(1.5);
+    expect(resolveGraphicsSettings('medium', { resolutionScale: 0.75 }, { ...phone, sharp: true }).pixelRatio).toBe(1.125);
+    expect(resolveGraphicsSettings('low', {}, { ...desktop, sharp: true }).pixelRatio).toBe(1); // a phone's step only
+    expect(resolveGraphicsSettings('low', {}, { ...phone, pixelRatio: 1, sharp: true }).pixelRatio).toBe(1);
     expect(resolveGraphicsSettings('ultra', options, { ...desktop, software: true })).toMatchObject({ pixelRatio: 1, shadowSize: 0, postProcessing: false, postSamples: 0 });
     expect(resolveGraphicsSettings('high', options, { ...desktop, maxSamples: 2 }).postSamples).toBe(2);
   });

@@ -41,7 +41,7 @@ enough that old failing-seed records stop meaning anything.
    nightly on the commit, or the same commands run by hand.
 3. **Browser check** (from the repository root, against a running dev server): `node tests/shattered_browser.js` plus the phone checks (`tests/shattered_phone_shop.js`,
    `tests/shattered_qol_browser.js`). Then the built client: `tests/shattered_heroes_browser.js` (all six heroes) and
-   `tests/shattered_coop_browser.js` (two people and two bots).
+   `tests/shattered_coop_browser.js` (two people and two bots) and `tests/shattered_after_run_browser.js` (a phone's steps, a lost view, the questions after a run).
 4. **Dependencies**: `npm run audit:deps` must report 0 high or critical issues in runtime dependencies.
 5. **Changelog**: move the `Unreleased` notes in `CHANGELOG.md` under the new version and date.
 6. **Bump** `version` in `package.json`, then build: `npm run build:bundle` (client) and, if `server/` or `src/core`
