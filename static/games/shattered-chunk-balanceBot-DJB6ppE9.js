@@ -1,4 +1,4 @@
-import { dN as it, fh as st, cY as at, dS as Z, fi as Xe, fj as rt, l as Ze, fk as ct, fl as lt, fm as Pe, ex as T, fn as ft, fo as dt, fc as ne, fp as C, eB as me, e9 as W, fq as ut, dW as Oe, eP as ht, fr as pt, fs as yt, ft as mt, fu as Qe, fb as xt, eh as Ye, fv as gt, fw as vt, fx as wt, fy as kt, fz as _t, fA as St, fB as It, es as bt, fC as Ot, fD as Tt, fE as At, bb as Fe, fF as Et, fG as Ht, er as Mt, af as Pt, fH as be, fI as Ct, fJ as Ft, m as Dt, fK as Rt, fL as Lt, M as qt, fM as Gt, fN as Bt, fO as Wt, bn as Ut, fP as zt } from "./shattered-chunk-gameNightEntry-DdlUQPaY.js";
+import { dQ as it, fo as st, d1 as at, dV as Z, fp as Ye, fq as rt, l as Ze, fr as ct, fs as lt, ft as Pe, eE as T, fu as ft, fv as dt, fj as ne, fw as C, eI as me, ec as B, fx as ut, dZ as Oe, eW as ht, fy as pt, fz as yt, fA as mt, fB as Qe, fi as xt, ek as Je, fC as gt, fD as vt, fE as wt, fF as kt, fG as _t, fH as St, fI as It, ez as bt, fJ as Ot, fK as Tt, fL as At, bb as Fe, fM as Et, fN as Ht, ey as Mt, af as Pt, fO as be, fP as Ct, fQ as Ft, m as Dt, fR as Rt, fS as Lt, M as qt, fT as Gt, fU as Wt, fV as Bt, bn as Ut, fW as zt } from "./shattered-chunk-gameNightEntry-DBbvWSjt.js";
 const Nt = it.map((s) => s.id), $t = /* @__PURE__ */ new Set([
   "wand_magic_missile",
   "wand_fireblast",
@@ -16,13 +16,13 @@ const Nt = it.map((s) => s.id), $t = /* @__PURE__ */ new Set([
   // harness that never fires them measures those classes without their main weapon
   "spirit_bow",
   "holy_tome"
-]), Kt = /* @__PURE__ */ new Set(["seed_firebloom", "seed_icecap", "seed_sorrowmoss", "seed_earthroot", "seed_swiftthistle", "seed_dreamleaf", "seed_gritwort", "seed_hushbell"]), jt = ["scroll_teleport", "potion_invisibility", "scroll_terror", "scroll_lullaby", "potion_shielding", "scroll_stillness"], Vt = /* @__PURE__ */ new Set(["potion_liquid_flame", "potion_frost", "potion_toxic_gas"]), Qt = [[1, 0], [-1, 0], [0, 1], [0, -1]], X = (s, d) => d.identified || s.state.identifiedTemplates.includes(d.templateId), b = (s, d) => s[d] = (s[d] ?? 0) + 1, Yt = (s) => s.heroClass === "cleric" && s.shield < 2 + s.level / 2;
+]), Kt = /* @__PURE__ */ new Set(["seed_firebloom", "seed_icecap", "seed_sorrowmoss", "seed_earthroot", "seed_swiftthistle", "seed_dreamleaf", "seed_gritwort", "seed_hushbell"]), Vt = ["scroll_teleport", "potion_invisibility", "scroll_terror", "scroll_lullaby", "potion_shielding", "scroll_stillness"], jt = /* @__PURE__ */ new Set(["potion_liquid_flame", "potion_frost", "potion_toxic_gas"]), Qt = [[1, 0], [-1, 0], [0, 1], [0, -1]], Y = (s, d) => d.identified || s.state.identifiedTemplates.includes(d.templateId), b = (s, d) => s[d] = (s[d] ?? 0) + 1, Jt = (s) => s.heroClass === "cleric" && s.shield < 2 + s.level / 2;
 function xe(s, d) {
   if (s.cursed && s.cursedKnown) return -99;
   const x = Math.max(0, (s.strReq ?? 10) - d) * 3;
   return s.category === "weapon" ? ((s.minDmg ?? 1) + (s.maxDmg ?? 4)) / 2 + s.level * 1.5 - x : s.category === "armor" ? (s.maxDr ?? 0) + s.level * (s.tier ?? 1) - x : 0;
 }
-function Jt(s, d, x, l) {
+function Xt(s, d, x, l) {
   const g = s.width, E = new Uint8Array(g * s.height), p = [x * g + d];
   E[p[0]] = 1;
   let k = null;
@@ -36,8 +36,8 @@ function Jt(s, d, x, l) {
       for (let _ = -1; _ <= 1; _++) {
         const u = n + _, H = v + y;
         if (u < 0 || H < 0 || u >= g || H >= s.height) continue;
-        const B = H * g + u;
-        E[B] || !me(s.tiles[B].type, !1) || (E[B] = 1, p.push(B));
+        const W = H * g + u;
+        E[W] || !me(s.tiles[W].type, !1) || (E[W] = 1, p.push(W));
       }
   }
   return k;
@@ -59,7 +59,7 @@ function* ln(s, d, x, l = {}) {
   }, H = (w, e, a) => {
     const M = w.templateId, S = n.zapItem(w.id, e, a);
     return S && b(y, M), S;
-  }, B = (w, e, a) => {
+  }, W = (w, e, a) => {
     const M = w.templateId, S = n.throwItem(w.id, e, a);
     return S && b(y, M), S;
   };
@@ -67,27 +67,27 @@ function* ln(s, d, x, l = {}) {
   const L = () => n.state.hero.inventory.filter((w) => w.templateId === "iron_key" && (w.keyDepth === void 0 || w.keyDepth === n.state.currentDepth)).reduce((w, e) => w + e.quantity, 0), U = /* @__PURE__ */ new Map();
   let ee = 0, ge = 1;
   const ve = [];
-  let oe = Z(n.state.hero), j = { dmg0: n.state.hero.damageTaken, oil: 0, heals0: 0, refills0: 0 };
+  let oe = Z(n.state.hero), V = { dmg0: n.state.hero.damageTaken, oil: 0, heals0: 0, refills0: 0 };
   const re = (w) => Object.entries(y).reduce((e, [a, M]) => e + (w(a) ? M : 0), 0), c = (w) => {
     const e = n.state.hero, a = re((S) => S === "potion_healing"), M = re((S) => S.startsWith("oil_flask"));
     ve.push({
       depth: ge,
       turns: n.state.turn - ee,
-      damageTaken: e.damageTaken - j.dmg0,
-      heals: a - j.heals0,
-      oilBurned: Math.round(j.oil),
-      refills: M - j.refills0,
+      damageTaken: e.damageTaken - V.dmg0,
+      heals: a - V.heals0,
+      oilBurned: Math.round(V.oil),
+      refills: M - V.refills0,
       inventory: e.inventory.length,
       gear: Math.round((e.equipment.weapon ? xe(e.equipment.weapon, e.strength) : 0) + (e.equipment.armor ? xe(e.equipment.armor, e.strength) : 0)),
       hpPct: +(Math.max(0, e.hp) / Math.max(1, e.maxHp)).toFixed(2),
       level: e.level,
       died: w
-    }), j = { dmg0: e.damageTaken, oil: 0, heals0: a, refills0: M };
+    }), V = { dmg0: e.damageTaken, oil: 0, heals0: a, refills0: M };
   };
-  let O = !1, z = 0, N = /* @__PURE__ */ new Set(), q = null, V = 0;
+  let O = !1, z = 0, N = /* @__PURE__ */ new Set(), q = null, j = 0;
   const we = () => n.state.turn - ee > k * 4;
   let ce = [], De = 0, le = null;
-  const ke = (w, e) => C(n.getFloor(), w, e)?.type === W.Lava && n.state.hero.equipment.armor?.glyph !== "brimstone", Te = (w) => w.some((e) => ke(e.x, e.y));
+  const ke = (w, e) => C(n.getFloor(), w, e)?.type === B.Lava && n.state.hero.equipment.armor?.glyph !== "brimstone", Te = (w) => w.some((e) => ke(e.x, e.y));
   let ie = null;
   const Re = (w, e) => (C(n.getFloor(), w, e)?.toxicGas ?? 0) > 0.35, fe = (w) => {
     Re(n.state.hero.x, n.state.hero.y) && (ie = { x: w.x, y: w.y });
@@ -103,7 +103,7 @@ function* ln(s, d, x, l = {}) {
     l.onStep?.(n);
     const e = n.state.hero, a = n.getFloor();
     if (n.freeSlots() <= 1) {
-      const t = Xe(e, n.evalCtx);
+      const t = Ye(e, n.evalCtx);
       t.length && n.salvageItems(t);
     }
     for (const t of n.groundItemsHere()) {
@@ -112,7 +112,7 @@ function* ln(s, d, x, l = {}) {
       i && n.swapGroundItem(t.id, i.id, "salvage");
     }
     const M = Z(e);
-    M < oe && (j.oil += oe - M), oe = M, a.depth !== ge && (c(!1), ge = a.depth, q = null, ie = null, ee = n.state.turn, N = /* @__PURE__ */ new Set());
+    M < oe && (V.oil += oe - M), oe = M, a.depth !== ge && (c(!1), ge = a.depth, q = null, ie = null, ee = n.state.turn, N = /* @__PURE__ */ new Set());
     for (const t of e.inventory)
       _.has(t.id) || (_.add(t.id), b(v, t.templateId));
     if (e.relicOffer?.length && n.chooseRelic(ct(e.relicOffer) ?? ""), e.prepOffer && n.choosePrep(lt(e)), e.edgeOffer) {
@@ -123,7 +123,7 @@ function* ln(s, d, x, l = {}) {
       n.claimAmuletVictory();
       break;
     }
-    const S = n.state.turn, Be = L();
+    const S = n.state.turn, We = L();
     let P = n.getVisibleEnemies().filter((t) => !t.isAlly && t.hp > 0);
     de.push(e.y * a.width + e.x), de.length > 24 && de.shift(), de.length === 24 && new Set(de).size <= 3 && P.length && P.every((t) => t.aiState === "sleeping") && (Ge = n.state.turn + 40), ce = P.length ? [] : [...ce.slice(-39), { at: e.y * a.width + e.x, hp: e.hp }], ce.length === 40 && new Set(ce.map((t) => t.at)).size <= 3 && e.hp <= ce[0].hp && (De = n.state.turn + 60, ce = []);
     const he = n.state.turn < De;
@@ -138,7 +138,7 @@ function* ln(s, d, x, l = {}) {
       if (t.length > 0 && n.moveOrAct(t[0].x - e.x, t[0].y - e.y), n.state.turn !== S) continue;
     }
     if ((!Re(e.x, e.y) || C(a, e.x, e.y).fire > 0) && (ie = null), ie) {
-      const t = e.hp < e.maxHp * 0.35 && e.inventory.find((r) => r.templateId === "potion_healing" && X(n, r));
+      const t = e.hp < e.maxHp * 0.35 && e.inventory.find((r) => r.templateId === "potion_healing" && Y(n, r));
       if (t && u(t)) continue;
       const i = n.planPathTo(ie.x, ie.y);
       if (i.length > 0 && n.moveOrAct(i[0].x - e.x, i[0].y - e.y), n.state.turn !== S) continue;
@@ -152,7 +152,7 @@ function* ln(s, d, x, l = {}) {
         for (let r = -1; r <= 1; r++) {
           if (!r && !i) continue;
           const o = C(a, e.x + r, e.y + i);
-          if (!o || !me(o.type, !1) || o.type === W.Lava || o.type === W.Chasm || ut(a, e.x, e.y, r, i) || a.enemies.some((m) => m.hp > 0 && m.x === e.x + r && m.y === e.y + i)) continue;
+          if (!o || !me(o.type, !1) || o.type === B.Lava || o.type === B.Chasm || ut(a, e.x, e.y, r, i) || a.enemies.some((m) => m.hp > 0 && m.x === e.x + r && m.y === e.y + i)) continue;
           const h = o.toxicGas + (o.fire > 0 ? 5 : 0);
           (!t || h < t.v) && (t = { dx: r, dy: i, v: h });
         }
@@ -160,16 +160,16 @@ function* ln(s, d, x, l = {}) {
         continue;
     }
     if (e.hp < e.maxHp * 0.35 || g && n.getDotForecast().lethal) {
-      const t = e.inventory.find((i) => i.templateId === "potion_healing" && X(n, i));
+      const t = e.inventory.find((i) => i.templateId === "potion_healing" && Y(n, i));
       if (t && u(t)) continue;
       if (f) {
-        const i = e.inventory.find((o) => jt.includes(o.templateId) && X(n, o));
+        const i = e.inventory.find((o) => Vt.includes(o.templateId) && Y(n, o));
         if (i && u(i)) continue;
-        const r = e.inventory.find((o) => o.category === "potion" && !X(n, o));
+        const r = e.inventory.find((o) => o.category === "potion" && !Y(n, o));
         if (r && u(r)) continue;
       }
     }
-    if (f && !f.anchored && f.aiState === "hunting" && T(f.x, f.y, e.x, e.y) <= 2 && Yt(e)) {
+    if (f && !f.anchored && f.aiState === "hunting" && T(f.x, f.y, e.x, e.y) <= 2 && Jt(e)) {
       const t = e.inventory.find((i) => i.templateId === "holy_tome" && (i.charges ?? 0) > 0);
       if (t && H(t, e.x, e.y)) continue;
     }
@@ -214,9 +214,9 @@ function* ln(s, d, x, l = {}) {
             const R = e.x + F, ae = e.y + m;
             if (t.has(ae * a.width + R)) continue;
             const I = C(a, R, ae);
-            if (!I || !me(I.type, !1) || I.type === W.Lava || I.type === W.Chasm || I.toxicGas > 0.2 || I.fire > 0 || a.enemies.some((K) => K.hp > 0 && K.x === R && K.y === ae)) continue;
-            const J = r ? T(R, ae, r.x, r.y) : 0;
-            (!o || J < o.d) && (o = { dx: F, dy: m, d: J });
+            if (!I || !me(I.type, !1) || I.type === B.Lava || I.type === B.Chasm || I.toxicGas > 0.2 || I.fire > 0 || a.enemies.some((K) => K.hp > 0 && K.x === R && K.y === ae)) continue;
+            const X = r ? T(R, ae, r.x, r.y) : 0;
+            (!o || X < o.d) && (o = { dx: F, dy: m, d: X });
           }
         const h = o ? null : xt(a, e, i.flatMap((m) => m.windup?.tiles ?? []));
         if (h?.length && (o = { dx: h[0].x - e.x, dy: h[0].y - e.y, d: 0 }), o && (n.moveOrAct(o.dx, o.dy), n.state.turn !== S))
@@ -234,15 +234,15 @@ function* ln(s, d, x, l = {}) {
         for (let r = -1; r <= 1; r++) {
           if (!r && !i) continue;
           const o = C(a, e.x + r, e.y + i);
-          if (!o || !me(o.type, !1) || o.type === W.Lava || o.type === W.Chasm || o.toxicGas > 0.2 || o.fire > 0 || a.enemies.some((R) => R.hp > 0 && R.x === e.x + r && R.y === e.y + i)) continue;
-          const h = T(e.x + r, e.y + i, te.x, te.y), m = He(te) && !Ye(a, te.x, te.y, e.x + r, e.y + i, 8), F = h + (m ? 100 : 0);
+          if (!o || !me(o.type, !1) || o.type === B.Lava || o.type === B.Chasm || o.toxicGas > 0.2 || o.fire > 0 || a.enemies.some((R) => R.hp > 0 && R.x === e.x + r && R.y === e.y + i)) continue;
+          const h = T(e.x + r, e.y + i, te.x, te.y), m = He(te) && !Je(a, te.x, te.y, e.x + r, e.y + i, 8), F = h + (m ? 100 : 0);
           (m || h > T(e.x, e.y, te.x, te.y)) && (!t || F > t.d) && (t = { dx: r, dy: i, d: F });
         }
       if (t && (n.moveOrAct(t.dx, t.dy), n.state.turn !== S))
         continue;
     }
     if (f?.kind === "ironclad_colossus") {
-      const t = a.tiles.findIndex((i) => i.type === W.PylonActive);
+      const t = a.tiles.findIndex((i) => i.type === B.PylonActive);
       if (t >= 0) {
         const i = t % a.width, r = t / a.width | 0;
         if (T(e.x, e.y, i, r) <= 1) n.moveOrAct(i - e.x, r - e.y);
@@ -274,7 +274,7 @@ function* ln(s, d, x, l = {}) {
         if (o && u(o)) continue;
       }
       const i = e.statuses.some((o) => o.kind === "invisibility" && o.source === "cloak");
-      if (Ye(a, e.x, e.y, f.x, f.y) && vt(a, e.x, e.y, f.x, f.y) && t <= 6 && !i) {
+      if (Je(a, e.x, e.y, f.x, f.y) && vt(a, e.x, e.y, f.x, f.y) && t <= 6 && !i) {
         const o = [
           ...e.inventory.filter((I) => (I.category === "wand" || I.templateId === "mages_staff") && (I.charges ?? 0) > 0),
           ...e.equipment.weapon?.templateId === "mages_staff" && (e.equipment.weapon.charges ?? 0) > 0 ? [e.equipment.weapon] : []
@@ -284,21 +284,21 @@ function* ln(s, d, x, l = {}) {
         if (h && H(h, f.x, f.y)) continue;
         const m = o.find((I) => I.templateId === "wand_warding"), F = a.enemies.some((I) => I.isAlly && I.kind === "arcane_ward" && I.hp > 0);
         if (m && t >= 2 && !F) {
-          const I = e.x + Math.sign(f.x - e.x), J = e.y + Math.sign(f.y - e.y), K = C(a, I, J);
-          if (K && me(K.type, !1) && !n.getEnemyAt(I, J) && H(m, I, J)) continue;
+          const I = e.x + Math.sign(f.x - e.x), X = e.y + Math.sign(f.y - e.y), K = C(a, I, X);
+          if (K && me(K.type, !1) && !n.getEnemyAt(I, X) && H(m, I, X)) continue;
         }
         const R = kt(a, e), ae = R && _t(e);
-        if (R && ae && B(ae, R.x, R.y)) {
+        if (R && ae && W(ae, R.x, R.y)) {
           b(y, "keg");
           continue;
         }
         if (t >= 2) {
-          const I = e.inventory.find((Ie) => Vt.has(Ie.templateId) && X(n, Ie) && t >= 3);
-          if (I && B(I, f.x, f.y)) continue;
-          const J = e.inventory.find((Ie) => Kt.has(Ie.templateId) && (g || t >= 3));
-          if (J && B(J, f.x, f.y)) continue;
+          const I = e.inventory.find((Ie) => jt.has(Ie.templateId) && Y(n, Ie) && t >= 3);
+          if (I && W(I, f.x, f.y)) continue;
+          const X = e.inventory.find((Ie) => Kt.has(Ie.templateId) && (g || t >= 3));
+          if (X && W(X, f.x, f.y)) continue;
           const K = n.getQuickThrowOption();
-          if (K && K.enemy.id === f.id && K.item.templateId !== "smoke_bomb" && B(K.item, f.x, f.y)) continue;
+          if (K && K.enemy.id === f.id && K.item.templateId !== "smoke_bomb" && W(K.item, f.x, f.y)) continue;
         }
       }
       if (e.statuses.some((o) => o.kind === "poison" || o.kind === "burning" || o.kind === "bleeding") && e.hp < e.maxHp * 0.6) {
@@ -322,8 +322,8 @@ function* ln(s, d, x, l = {}) {
         continue;
       q = null;
     }
-    V = f ? V + 1 : 0;
-    const ye = f && V > 60 ? P.find((t) => P.some((i) => i.summonerId === t.id)) : void 0;
+    j = f ? j + 1 : 0;
+    const ye = f && j > 60 ? P.find((t) => P.some((i) => i.summonerId === t.id)) : void 0;
     if (ye && T(e.x, e.y, ye.x, ye.y) > 1) {
       const t = n.planPathTo(ye.x, ye.y);
       if (t.length > 0 && !n.getEnemyAt(t[0].x, t[0].y) && (n.moveOrAct(t[0].x - e.x, t[0].y - e.y), n.state.turn !== S))
@@ -355,8 +355,8 @@ function* ln(s, d, x, l = {}) {
       const t = e.inventory.find((i) => i.templateId === "seed_hushbell");
       if (t && u(t)) continue;
     }
-    const We = e.inventory.find((t) => t.templateId === "scroll_rekindling");
-    if (We && e.inventory.some((t) => t.category === "wand" && t.charges === 0) && u(We)) continue;
+    const Be = e.inventory.find((t) => t.templateId === "scroll_rekindling");
+    if (Be && e.inventory.some((t) => t.category === "wand" && t.charges === 0) && u(Be)) continue;
     const Ue = e.inventory.find((t) => t.templateId === "seed_lanternmoss");
     if (Ue && !a.enemies.some((t) => t.hp > 0 && !t.isAlly && a.tiles[t.y * a.width + t.x].visible) && u(Ue)) continue;
     const ze = e.inventory.find((t) => t.templateId === "seed_sungrass");
@@ -364,7 +364,7 @@ function* ln(s, d, x, l = {}) {
     if (L() > 0 && !he) {
       let t = null;
       for (let i = 0; i < a.tiles.length && !t; i++)
-        a.tiles[i].type === W.DoorLocked && a.tiles[i].explored && (t = { x: i % a.width, y: i / a.width | 0 });
+        a.tiles[i].type === B.DoorLocked && a.tiles[i].explored && (t = { x: i % a.width, y: i / a.width | 0 });
       if (t) {
         if (T(e.x, e.y, t.x, t.y) <= 1)
           n.moveOrAct(t.x - e.x, t.y - e.y);
@@ -372,22 +372,22 @@ function* ln(s, d, x, l = {}) {
           const i = ne(a, e.x, e.y, t.x, t.y, { avoidHazards: !0, allowGoalOccupied: !0 });
           i.length > 1 && (n.moveOrAct(i[0].x - e.x, i[0].y - e.y), fe(t));
         }
-        if (L() < Be && b(y, "iron_key"), n.state.turn !== S) continue;
+        if (L() < We && b(y, "iron_key"), n.state.turn !== S) continue;
       }
     }
-    const Ne = e.inventory.find((t) => t.templateId === "potion_strength" && X(n, t));
+    const Ne = e.inventory.find((t) => t.templateId === "potion_strength" && Y(n, t));
     if (Ne && u(Ne)) continue;
-    const $e = e.inventory.find((t) => t.templateId === "scroll_enchantment" && X(n, t));
+    const $e = e.inventory.find((t) => t.templateId === "scroll_enchantment" && Y(n, t));
     if ($e && e.equipment.weapon && !e.equipment.weapon.enchant && u($e)) continue;
-    const Ke = e.inventory.find((t) => t.templateId === "scroll_upgrade" && X(n, t));
+    const Ke = e.inventory.find((t) => t.templateId === "scroll_upgrade" && Y(n, t));
     if (Ke && e.equipment.weapon && u(Ke, (e.equipment.armor && e.equipment.armor.level < e.equipment.weapon.level ? e.equipment.armor : e.equipment.weapon).id)) continue;
-    const je = e.inventory.find((t) => (t.category === "potion" || t.category === "scroll") && !X(n, t));
-    if (je && e.hp > e.maxHp * 0.6 && u(je)) continue;
+    const Ve = e.inventory.find((t) => (t.category === "potion" || t.category === "scroll") && !Y(n, t));
+    if (Ve && e.hp > e.maxHp * 0.6 && u(Ve)) continue;
     if (!(a.breathing !== void 0 && C(a, e.x, e.y)?.roomId === a.breathing.roomId) && e.hp < e.maxHp * (g ? 1 : 0.9) && Z(e) > 70 && !Qe(e)) {
       const t = n.mendHere();
       if (e.hp < t.upTo && n.restUntilHealed(120) > 0) continue;
       if (e.hp < e.maxHp * 0.85 && t.held === "line" && Et(a, e) > 0 && !we() && !he && n.state.turn > Le) {
-        const i = Xt(n, 24);
+        const i = Yt(n, 24);
         if (i && Zt(n, i)) {
           fe(i);
           continue;
@@ -395,7 +395,7 @@ function* ln(s, d, x, l = {}) {
         i || (Le = n.state.turn + 60);
       }
     }
-    const nt = !!C(a, a.exit.x, a.exit.y)?.explored, G = l.heart && a.heart, Ve = G ? C(a, G.x, G.y)?.roomId ?? -1 : -1;
+    const nt = !!C(a, a.exit.x, a.exit.y)?.explored, G = l.heart && a.heart, je = G ? C(a, G.x, G.y)?.roomId ?? -1 : -1;
     if (G && l.heart === "always" && (U.get(a.depth) ?? 0) < 90 && e.hp > e.maxHp * 0.6) {
       U.set(a.depth, (U.get(a.depth) ?? 0) + 1);
       const t = T(e.x, e.y, G.x, G.y), r = a.chests.find((o) => o.x === G.x && o.y === G.y) || G.kind === "strange" || G.kind === "altar" || G.kind === "meeting";
@@ -408,28 +408,28 @@ function* ln(s, d, x, l = {}) {
         } else U.set(a.depth, 99);
       }
     }
-    const ot = l.heart === "never" && Ve >= 0 ? (t, i) => C(a, t, i)?.roomId !== Ve : void 0, Se = he ? null : n.state.turn - ee < k || !nt && !we() ? n.findAutoExploreTarget(ot) : null, Me = C(a, e.x, e.y);
-    if (!Se && Me?.type === W.StairsDown && !n.isOnPerilousStairs() && n.useStairs())
+    const ot = l.heart === "never" && je >= 0 ? (t, i) => C(a, t, i)?.roomId !== je : void 0, Se = he ? null : n.state.turn - ee < k || !nt && !we() ? n.findAutoExploreTarget(ot) : null, Me = C(a, e.x, e.y);
+    if (!Se && Me?.type === B.StairsDown && !n.isOnPerilousStairs() && n.useStairs())
       continue;
-    let Y = Se ?? a.exit, $ = n.planPathTo(Y.x, Y.y);
-    if ($.length === 0 && ($ = ne(a, e.x, e.y, Y.x, Y.y, { avoidHazards: !1, allowGoalOccupied: !0 })), Se && (Te($) || Ae($))) {
+    let J = Se ?? a.exit, $ = n.planPathTo(J.x, J.y);
+    if ($.length === 0 && ($ = ne(a, e.x, e.y, J.x, J.y, { avoidHazards: !1, allowGoalOccupied: !0 })), Se && (Te($) || Ae($))) {
       const t = ne(a, e.x, e.y, a.exit.x, a.exit.y, { avoidHazards: !0, allowGoalOccupied: !0 });
-      if (Me?.type === W.StairsDown && !n.isOnPerilousStairs() && n.useStairs()) continue;
-      t.length > 0 && !Te(t) && !Ae(t) && (Y = a.exit, $ = t);
+      if (Me?.type === B.StairsDown && !n.isOnPerilousStairs() && n.useStairs()) continue;
+      t.length > 0 && !Te(t) && !Ae(t) && (J = a.exit, $ = t);
     }
     const se = we() && a.breathing && a.rooms[a.breathing.roomId];
     if (se && $.length > 0) {
       const t = /* @__PURE__ */ new Map();
       for (let i = se.y; i < se.y + se.h; i++) for (let r = se.x; r < se.x + se.w; r++) t.set(i * a.width + r, 10);
-      $ = ne(a, e.x, e.y, Y.x, Y.y, { avoidHazards: !0, allowGoalOccupied: !0, extraCost: t });
+      $ = ne(a, e.x, e.y, J.x, J.y, { avoidHazards: !0, allowGoalOccupied: !0, extraCost: t });
     }
     if ($.length > 0)
-      ke($[0].x, $[0].y) && (le = Y), n.moveOrAct($[0].x - e.x, $[0].y - e.y), fe(Y);
-    else if (!Se && Me?.type === W.StairsDown)
+      ke($[0].x, $[0].y) && (le = J), n.moveOrAct($[0].x - e.x, $[0].y - e.y), fe(J);
+    else if (!Se && Me?.type === B.StairsDown)
       n.useStairs();
     else {
-      if (Qt.some(([r, o]) => C(a, e.x + r, e.y + o)?.type === W.Chasm) && !Ht(a, e.x, e.y) && n.fallIntoChasm()) continue;
-      const i = Jt(a, e.x, e.y, N);
+      if (Qt.some(([r, o]) => C(a, e.x + r, e.y + o)?.type === B.Chasm) && !Ht(a, e.x, e.y) && n.fallIntoChasm()) continue;
+      const i = Xt(a, e.x, e.y, N);
       if (i && (i.x !== e.x || i.y !== e.y)) {
         const r = ne(a, e.x, e.y, i.x, i.y, { avoidHazards: !1 });
         r.length > 0 && ke(r[0].x, r[0].y) && (le = i), r.length > 0 ? (n.moveOrAct(r[0].x - e.x, r[0].y - e.y), fe(i)) : N.add(i.y * a.width + i.x);
@@ -439,7 +439,7 @@ function* ln(s, d, x, l = {}) {
         n.searchArea();
       }
     }
-    if (L() < Be && b(y, "iron_key"), n.state.turn === S) {
+    if (L() < We && b(y, "iron_key"), n.state.turn === S) {
       if (z++, n.waitTurn(), z > 400) {
         O = !0;
         break;
@@ -472,7 +472,7 @@ function* ln(s, d, x, l = {}) {
   };
 }
 const Ce = /* @__PURE__ */ new WeakMap(), et = (s, d, x) => Ce.get(s)?.get(`${d},${x}`) ?? 0;
-function Xt(s, d) {
+function Yt(s, d) {
   const x = s.getFloor(), { x: l, y: g } = s.state.hero, E = [
     ...(x.sconces ?? []).filter((p) => p.lit || et(x, p.x, p.y) < 3).map((p) => ({ x: p.fx, y: p.fy, ...p.lit ? {} : { cold: { x: p.x, y: p.y } } })),
     ...(x.campfires ?? []).map((p) => ({ x: p.x, y: p.y }))
@@ -516,13 +516,13 @@ function sn(s, d, x = "balanced") {
     if (v.category !== "weapon" && v.category !== "armor") return Dt(v) && !Rt(l, v);
     const y = l.equipment[v.category];
     return xe(v, l.strength) <= (y ? xe(y, l.strength) : -1);
-  }), p = /* @__PURE__ */ new Set([...Xe(l, s.evalCtx), ...E.filter((v) => !v.locked && !v.favorite).map((v) => v.id)]);
+  }), p = /* @__PURE__ */ new Set([...Ye(l, s.evalCtx), ...E.filter((v) => !v.locked && !v.favorite).map((v) => v.id)]);
   for (const v of p) s.sellItems([v], !1).ok && b(d, "sold");
   const k = () => s.getFloor().shopItems, A = (v, y) => {
     const _ = k().findIndex((L) => v(L.item.templateId) && L.price <= l.gold - y);
     if (_ < 0) return !1;
-    const { id: u, templateId: H } = k()[_].item, B = s.freeSlots() <= 0 ? Ze(l, s.evalCtx)?.id : void 0;
-    return !s.buyShopItem(_, u) && !(B && s.buyShopItem(_, u, B)) ? !1 : (b(d, `shop:${H}`), !0);
+    const { id: u, templateId: H } = k()[_].item, W = s.freeSlots() <= 0 ? Ze(l, s.evalCtx)?.id : void 0;
+    return !s.buyShopItem(_, u) && !(W && s.buyShopItem(_, u, W)) ? !1 : (b(d, `shop:${H}`), !0);
   }, n = (v, y, _ = 0) => {
     const u = y ? s.getShopServices().find((H) => H.id === v) : void 0;
     u && u.from !== null && !u.sanity && u.from <= l.gold - _ && s.useShopService({ service: v, price: u.from }) && b(d, `service:${v}`);
@@ -556,7 +556,7 @@ function sn(s, d, x = "balanced") {
       if (u && u.price <= l.gold - Q && s.useShopService({ service: "identify", itemId: u.item.id, price: u.price })) continue;
       const H = _.find((c) => c.id === "uncurse")?.targets.find((c) => c.worn);
       if (H && H.price <= l.gold && s.useShopService({ service: "uncurse", itemId: H.item.id, price: H.price })) continue;
-      const B = /* @__PURE__ */ new Set(["spirit_bow", "holy_tome"]), L = _.find((c) => c.id === "temper")?.targets.filter((c) => !c.refusal && (c.worn || B.has(c.item.templateId))).sort((c, O) => c.price - O.price)[0], U = _.find((c) => c.id === "enchant")?.targets.find((c) => c.worn && !c.refusal && !(c.item.category === "armor" ? c.item.glyph : c.item.enchant));
+      const W = /* @__PURE__ */ new Set(["spirit_bow", "holy_tome"]), L = _.find((c) => c.id === "temper")?.targets.filter((c) => !c.refusal && (c.worn || W.has(c.item.templateId))).sort((c, O) => c.price - O.price)[0], U = _.find((c) => c.id === "enchant")?.targets.find((c) => c.worn && !c.refusal && !(c.item.category === "armor" ? c.item.glyph : c.item.enchant));
       if (U && U.price <= l.gold - Q) {
         const c = s.getFloor().merchant.enchants.find((O) => Lt(O) === (U.item.category === "armor"));
         if (c && s.useShopService({ service: "enchant", itemId: U.item.id, enchant: c, price: U.price })) {
@@ -565,15 +565,15 @@ function sn(s, d, x = "balanced") {
         }
       }
       const ee = (c, O, z) => {
-        const N = _.find((V) => V.id === c)?.targets.find((V) => V.worn && !V.refusal && !O(V.item) && V.price <= l.gold - Q), q = N && z(N.item);
+        const N = _.find((j) => j.id === c)?.targets.find((j) => j.worn && !j.refusal && !O(j.item) && j.price <= l.gold - Q), q = N && z(N.item);
         return !N || !q || !s.useShopService({ service: c, itemId: N.item.id, enchant: q, price: N.price }) ? !1 : (b(d, `service:${c}`), !0);
       };
       if (ee("imbue", (c) => !!c.imbued, (c) => {
-        const O = Wt(s.getFloor()).filter((z) => Ut(c, z));
+        const O = Bt(s.getFloor()).filter((z) => Ut(c, z));
         return O.find((z) => zt(l).some((N) => N.theme === z)) ?? O[0];
       })) continue;
       const ve = () => ee("edge", (c) => !!c.honed, (c) => Pe(Gt.filter((O) => O.slot === c.category && !c.edges?.includes(O.id)).map((O) => O.id)));
-      if (ee("attune", (c) => !!c.socketedRune, () => Bt(s.getFloor())[0]) || (!g || L && L.price > 260 || !L) && ve()) continue;
+      if (ee("attune", (c) => !!c.socketedRune, () => Wt(s.getFloor())[0]) || (!g || L && L.price > 260 || !L) && ve()) continue;
       if (g && L && L.price <= l.gold - Q && s.useShopService({ service: "temper", itemId: L.item.id, price: L.price })) {
         b(d, "service:temper");
         const c = l.edgeOffer;
@@ -586,8 +586,8 @@ function sn(s, d, x = "balanced") {
         continue;
       }
       if (A((c) => c === "potion_shielding" || c === "artifact_chalice" || c === "artifact_hourglass", Q * 2)) continue;
-      const j = _.find((c) => c.id === "charge")?.targets.filter((c) => !c.refusal && !qt(l, c.item) && (c.item.charges ?? 0) === 0 && c.price <= l.gold - Q).sort((c, O) => O.item.level - c.item.level)[0];
-      if (j && s.useShopService({ service: "charge", itemId: j.item.id, price: j.price })) {
+      const V = _.find((c) => c.id === "charge")?.targets.filter((c) => !c.refusal && !qt(l, c.item) && (c.item.charges ?? 0) === 0 && c.price <= l.gold - Q).sort((c, O) => O.item.level - c.item.level)[0];
+      if (V && s.useShopService({ service: "charge", itemId: V.item.id, price: V.price })) {
         b(d, "service:charge");
         continue;
       }
@@ -600,7 +600,7 @@ function sn(s, d, x = "balanced") {
     }
   }
 }
-const Je = /* @__PURE__ */ new WeakSet();
+const Xe = /* @__PURE__ */ new WeakSet();
 function an(s, d, x) {
   const l = s.state.hero;
   if (l.subclass === "none" && l.level >= 3) {
@@ -617,7 +617,7 @@ function an(s, d, x) {
     b(d, `talent:${k[0].replace(/^[a-z]+_(?=arms|iron|hearty)/, "")}`);
   }
   const g = s.getFloor().merchant, E = C(s.getFloor(), l.x, l.y), p = g?.kind === "lampless" && x === "wares" && s.getFloor().rooms[E?.roomId ?? -1]?.kind === "shop" && !s.getVisibleEnemies().some((k) => !k.isAlly && k.hp > 0);
-  if (p && !s.isInShop() && !Je.has(g) && s.setTorchStance("low") && Je.add(g), s.isInShop()) {
+  if (p && !s.isInShop() && !Xe.has(g) && s.setTorchStance("low") && Xe.add(g), s.isInShop()) {
     const k = s.state.turn;
     if (sn(s, d, x), p && s.setTorchStance("bright"), s.state.turn !== k) return !0;
   }
@@ -627,6 +627,6 @@ export {
   ln as botGameSteps,
   an as develop,
   xe as gearScore,
-  Yt as lowBarrier,
+  Jt as lowBarrier,
   tn as steadyMind
 };
