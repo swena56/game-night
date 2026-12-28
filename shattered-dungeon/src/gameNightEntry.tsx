@@ -4,6 +4,7 @@ import { ShatteredApp } from './ui/App';
 import { CrashGuard } from './ui/CrashGuard';
 import { installDevDiagnostics } from './devDiagnostics';
 import { loadPrefs, shouldShowConventionalDepth } from './save/storage';
+import { runDepth } from './core/runModes';
 const diagnosticHost = window.location.hostname;
 const localDiagnostics = /^(localhost|127\.0\.0\.1|\[?::1\]?|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test(diagnosticHost) || /\.(local|lan)$/.test(diagnosticHost);
 if (window.location.port === '8000' && localDiagnostics) {
@@ -96,7 +97,7 @@ function registerGameNightUI() {
       if (myProg?.status === 'victory') return '🏆 Dungeon Conquered!';
       if (myProg?.status === 'dead') return '💀 Fallen in the Dungeon';
       const depth = myProg?.depth ?? 1;
-      const maxD = sh?.maxDepth === 10 || sh?.maxDepth === 15 ? sh.maxDepth : 25;
+      const maxD = runDepth(sh?.maxDepth);
       const seed = sh?.seed ?? '';
       const showMax = shouldShowConventionalDepth(loadPrefs());
       return `⚔️ Floor ${depth}${showMax ? `/${maxD}` : ''}${seed ? ` · ${seed}` : ''}`;
@@ -123,7 +124,7 @@ function registerGameNightUI() {
       const seed = sh.seed || 'CISTERNS-1';
       const difficulty = sh.difficulty === 'hard' ? 'hard' : 'normal';
       const heroClass = sh.heroClass || 'warrior';
-      const maxDepth = sh.maxDepth === 10 || sh.maxDepth === 15 ? sh.maxDepth : 25;
+      const maxDepth = runDepth(sh.maxDepth);
       const bossRush = Boolean(sh.bossRush);
       const comp = sh.comp && typeof sh.comp.mode === 'string' ? sh.comp : null;
       const key = `${S.code || 'solo'}_${S.gameNo || 1}_${seed}_${heroClass}_${maxDepth}${bossRush ? '_rush' : ''}${comp ? `_${comp.mode}` : ''}`;

@@ -26,7 +26,7 @@ export const Credits: React.FC = () => (
       <ul>
         <li>Your saved runs, settings, journal and play notes are kept in this browser.</li>
         <li>The daily and weekly boards get a run only when you press the button to send it: the name you type, the hero and dungeon, your moves and the score. Everyone can see the name and score.</li>
-        <li>Played from Game Night, even alone, the room gets your hero, floor, health, gold, kills, score and result as you go. In a party the server also gets your name, every move and what you write, and keeps the game so people can come back to it.</li>
+        <li>Played from Game Night, even alone, the room gets your hero, floor, health, gold, kills, score and result as you go. In a party the server also gets your name, every move and what you write, and keeps the game so people can come back to it. When a party's run ends, the server notes how long people waited for one another and why, and it counts how many games of each mode were started: no names, rooms or moves.</li>
         <li>On a Game Night server at home, the game also sends that server notes on faults, memory and graphics.</li>
         <li>Torchworn has no adverts and no trackers. Game Night keeps its own record of games played.</li>
       </ul>

@@ -91,7 +91,7 @@ function helpers(e, r) {
   const T = {};
   const f = () => e.getFloor();
   // the view learns of a stage set by hand from the event that says the floor is another one
-  const settle = () => { e.debugResync(); e.events.emit({ type: 'floor_changed', depth: e.state.currentDepth }); e.events.emit({ type: 'state_updated' }); r.recenter(true); };
+  const settle = () => { e.debugResync(); e.events.emit({ type: 'floor_changed', depth: e.state.currentDepth }); e.events.emit({ type: 'state_updated' }); r.rig.recenter(true); };
   T.settle = settle;
   const quiet = () => { e.debugClearEnemies(); };
   T.floor = (d) => { e.debugJumpFloor(d); quiet(); settle(); };
@@ -202,7 +202,7 @@ async function draw(open, scene) {
   await page.evaluate(({ set, help, title, index }) => {
     const e = window.__spdDebug.engine(), r = window.__spdDebug.renderer();
     window.__still();
-    window.__calm = () => { r.elapsed = 100; r.landmarkBeat = null; r.composeKey = ''; r.composeGoal.set(0, 0, 0); r.composeNow.set(0, 0, 0); r.trauma = r.shakeTime = 0; r.torchPoolTimer = 0; r.pool.clear(); };
+    window.__calm = () => { r.elapsed = 100; r.rig.settle(); r.torchPoolTimer = 0; r.pool.clear(); };
     window.__calm();
     if (title) return;
     // the run as it was when it opened: a scene must not see the one before it
@@ -225,7 +225,7 @@ async function draw(open, scene) {
   await page.evaluate(({ then, frames }) => {
     const e = window.__spdDebug.engine(), r = window.__spdDebug.renderer();
     window.__calm();
-    r.recenter(true);
+    r.rig.recenter(true);
     window.__reseed();
     window.__frames(30);
     if (then) new Function('e', `return (${then})(e)`)(e);

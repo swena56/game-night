@@ -1,22 +1,22 @@
-import { applyPose, type PoseOut, bossReleasePose, bossRisePose, bossWindupPose, RELEASE_SECONDS, RISE_SECONDS, updateBossAspect } from './bossPoses';
+
 import { bossConditions } from '../core/bossScripts';
 import { visibleMarks } from '../core/spectral';
-import { bowDraw, poseBowString } from './bowString';
+
 import { AttackSequence } from './attackSequence';
 import { computeHitStopSec, planAttackPresentation, projectilePresentationDuration } from './combatPresentation';
-import { animateProjectile, createFlightRibbonMesh, decorateProjectile, enchantTrailColor, positionProjectile, PROJECTILE_DURATION, projectileDurationForDistance, ProjectileMeshPool, TemporaryLightPool, trailRecipe, type ProjectileStyle } from './projectileFx';
+import { animateProjectile, createFlightRibbonMesh, enchantTrailColor, positionProjectile, projectileDurationForDistance, ProjectileMeshPool, TemporaryLightPool, trailRecipe, type ProjectileStyle } from './projectileFx';
 import { createRollingKeg, poseKegRoll, startKegRoll, type KegRoll } from './kegRoll';
 import { VisualImpactQueue } from './visualImpactQueue';
 import { swayGrass } from './grassSway';
 import { createGrassTuft, grassCovers, partGrass, swayInstancedGrass } from './grassTuft';
 import { createChasmRims } from './chasmRims';
-import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle, MIMIC_JAW_OPEN } from './chestModel';
+import { CHEST_GLINT_AT, CHEST_OPEN_DURATION, chestLidAngle } from './chestModel';
 import * as THREE from 'three';
 import { THEME_META } from '../core/affixData';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { ContextRecoveryBanner, isIntegratedOrSoftwareGpu, isMobileGpu, probeGpuRenderer, shouldUseGpuTimer } from './mobileGpu';
 import { AutoQualityGovernor } from './autoQuality';
-import { GRAPHICS_PRESETS, resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
+import { resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -43,14 +43,14 @@ import type { GameEngine } from '../core/engine';
 import { createRegionTextures, type SewerTextureSet } from './textures';
 import { borderStain, REGION_LOOK } from './regionLook';
 import { createDropGateMesh, createVentMesh, createWatcherMesh, createWinchMesh, gateFacesNorth, RegionWorksLayer } from './regionWorks';
-import { applyWetStone, createBankGeometry, createBankMaterial, createWaterMaterial, createWaterUniforms, lappingFoam, WADE_DEPTH, WATER_LEVEL } from './waterMaterial';
+import { applyWetStone, createBankGeometry, createBankMaterial, createWaterMaterial, createWaterUniforms, lappingFoam, WATER_LEVEL } from './waterMaterial';
 import { createWaterField, Shore, updateWaterField, type WaterField } from './waterField';
 import { WaterDisturbances } from './waterDisturbance';
 import { assignWaterPresets, standsInWater, WATER_PRESET_IDS, WATER_PRESETS, type WaterPreset } from './waterPresets';
 import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedWaterDepth } from './waterVisibility';
 import { GpuTimer } from './gpuTimer';
 import { patchPointLightMaterial, PointLightOcclusion } from './pointLightOcclusion';
-import { composeLean } from './cameraComposition';
+
 import { createVisionField, memoryTint, setVisionTargets, stepVisionField, type VisionField } from './visionField';
 import { MetalReflections } from './environmentReflections';
 import { applyModelLod, LOD_PIXELS, pixelsPerUnitAt } from './modelLod';
@@ -88,8 +88,8 @@ import { isFrayed, signDef } from '../core/hiddenSigns';
 import { buildRoomThemes, type RoomTheme, type ThemeEmitter, type ThemeGlow } from './roomThemes';
 import { landmarkBodyTiles } from './worldProps';
 import { landmarkDef } from '../core/worldPlaces';
-import { GESTURE_TIME, backpedals, computeCombatContactCue, gesturePose, impactRecoil, summonRise, type CombatOutcomeKind, type GestureKind } from './animationCues';
-import { buildGestureProp, createWardPane, poseGestureProp, wardEdges } from './gestureProps';
+import { GESTURE_TIME, computeCombatContactCue, impactRecoil, type CombatOutcomeKind, type GestureKind } from './animationCues';
+import { buildGestureProp, createWardPane, wardEdges } from './gestureProps';
 import { buildGroundDetail, FEATURE_GLOW } from './groundDetail';
 import { beginCompactDraw, CompactInstancedMesh, endCompactDraw, instancesMoved, SLOT_HIDDEN } from './compactInstances';
 import { ownShadowMaterial, splitInstancedShadowMaterials } from './instancedShadows';
@@ -100,91 +100,19 @@ import { beginDeath, poseDeath, type Fallen } from './deaths';
 import { ShaderWarmup } from './shaderWarmup';
 import { FloorSplats } from './floorSplats';
 import { FramePacer } from './framePacer';
-import { blendPose, foePose, foeReaction, foeWalk, goLimp, hasOwnAttack, poseJoints, REACTION_TIME, rebound, readiness, stepHold } from './foeJoints';
+import { readiness } from './foeJoints';
 import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject, ownedTexture, type FloorStaticGeos } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
-import {
-  attackPose,
-  bodyMaterial,
-  deathLanding,
-  deathProfile,
-  downedIdlePose,
-  enemyMove,
-  gaitAmount,
-  guardReaction,
-  heroMove,
-  heroWalkSpeed,
-  impactLook,
-  MOVE_TIMING,
-  statusLabel,
-  stepMotion,
-  turnToward,
-  walkingLegPose,
-  type AttackMove,
-  type BodyMaterial,
-  type Motion,
-  moodFor,
-  moodPose,
-  type ActorMood,
-} from './combatAnim';
+import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, statusLabel, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
 
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
 /** How long one frame may spend on props that were not there before, and those that never wait for the next one. */
 const PROP_BUDGET_MS = 10;
 const URGENT_PROPS = new Set(['fire', 'gas', 'steam', 'trap', 'vent', 'oil', 'breath', 'flare']);
-import {
-  createAlchemyPotMesh,
-  POT_BREW,
-  createBarricadeMesh,
-  createBarrelMesh,
-  createBookshelfMesh,
-  createChestMesh,
-  createCrystalMesh,
-  createEnemyModel,
-  foeShapeReady,
-  prepareFoeShape,
-  positionWardenAura,
-  createGroundItemMesh,
-  createHeroModel,
-  deriveHeroGearFlags,
-  smallGearSig,
-  createIronBarsMesh,
-  createLeverMesh,
-  createSluiceValveMesh,
-  createPoisonCloudMesh,
-  createSteamCloudMesh,
-  createIceSheetMesh,
-  createOilSlickMesh,
-  createFlareMesh,
-  createVigilCandleMesh,
-  createSpectralMarkMesh,
-  figmentTexture,
-  createPressurePlateMesh,
-  createPushBlockMesh,
-  createPylonMesh,
-  createShrineMesh,
-  createSconceMesh,
-  createInscriptionMesh,
-  createWaysideMesh,
-  createSlashArcMesh,
-  createStairsMesh,
-  stairsDownTreadY,
-  tintPerilousStairs,
-  createBridgeMesh,
-  createStatueMesh,
-  createVaultGateMesh,
-  createRuneSealMesh,
-  Ease,
-  getAlertSpriteTexture,
-  getIntentPipTexture,
-  type IntentPipKind,
-  enemyBarLook,
-  type ActorVisual,
-  type AttackStyle,
-} from './models';
+import { createAlchemyPotMesh, POT_BREW, createBarricadeMesh, createBarrelMesh, createBookshelfMesh, createChestMesh, createCrystalMesh, createEnemyModel, foeShapeReady, prepareFoeShape, createGroundItemMesh, createHeroModel, deriveHeroGearFlags, smallGearSig, createIronBarsMesh, createLeverMesh, createSluiceValveMesh, createPoisonCloudMesh, createSteamCloudMesh, createIceSheetMesh, createOilSlickMesh, createFlareMesh, createVigilCandleMesh, createSpectralMarkMesh, figmentTexture, createPressurePlateMesh, createPushBlockMesh, createPylonMesh, createShrineMesh, createSconceMesh, createInscriptionMesh, createWaysideMesh, createSlashArcMesh, createStairsMesh, stairsDownTreadY, tintPerilousStairs, createBridgeMesh, createStatueMesh, createVaultGateMesh, createRuneSealMesh, getAlertSpriteTexture, getIntentPipTexture, type IntentPipKind, enemyBarLook, type ActorVisual, type AttackStyle } from './models';
 
 export interface FloatingText {
   id: number;
@@ -280,8 +208,8 @@ interface AmbientMote {
 }
 
 export { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
-import { clampZoom, sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
-import { frameAll, roomAt, roomPoints } from './roomView';
+import { animateActor } from './actorFrame';
+import { CameraRig, type CameraMode } from './cameraRig';
 
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
@@ -339,8 +267,8 @@ function pipKindFor(kind: EnemyIntentKind): IntentPipKind | null {
 }
 
 export class DungeonRenderer {
-  private container: HTMLElement;
-  private engine: GameEngine;
+  container: HTMLElement;
+  engine: GameEngine;
   private callbacks: RendererCallbacks;
 
   private renderer: THREE.WebGLRenderer;
@@ -363,7 +291,6 @@ export class DungeonRenderer {
   private isSoftwareRenderer = false;
   private contextLossCount = 0;
   private scene: THREE.Scene;
-  private camera: THREE.OrthographicCamera;
   private textures: SewerTextureSet;
   private staticFloorGeos: FloorStaticGeos | null = null;
 
@@ -465,12 +392,7 @@ export class DungeonRenderer {
   private wallScales: Float32Array = new Float32Array(0);
   private wallCutawayKey = '';
   private wallCutawaySettled = false;
-  private readonly desiredTargetTmp = new THREE.Vector3();
-  private readonly perspTargetTmp = new THREE.Vector3();
-  private readonly perspDirTmp = new THREE.Vector3();
   private readonly litSpanTmp = new THREE.Vector3();
-  private readonly composeSolidSet = new Set([TileType.Wall, TileType.DoorSecret, TileType.Chasm]);
-  private readonly composeDoorSet = new Set([TileType.DoorOpen]);
   private floorCoords: { x: number; y: number; idx: number }[] = [];
   private waterCoords: { x: number; y: number; idx: number }[] = [];
   private lavaCoords: { x: number; y: number; idx: number }[] = [];
@@ -558,9 +480,9 @@ export class DungeonRenderer {
   private builtRegion: RegionId = 'sewers';
 
   // Actor visuals
-  private heroVisual: ActorVisual;
+  heroVisual: ActorVisual;
   private enemyVisuals = new Map<string, ActorVisual>();
-  private actorPositions = new Map<string, Motion>();
+  actorPositions = new Map<string, Motion>();
 
   // Overlay markers
   private hoverMarker: THREE.Mesh;
@@ -586,51 +508,19 @@ export class DungeonRenderer {
   private telegraphGroup = new THREE.Group();
   private telegraphMeshes: { mesh: THREE.Mesh; baseOpacity: number; speed: number; phase: number }[] = [];
 
-  // Camera state
-  private frustumSize = 11.5;
-  /** Close 3/4 view uses a true perspective camera (#2584 item 6); the orthographic one stays for the other modes. */
-  private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
+  /** Where the view stands and what it frames (cameraRig.ts). */
+  readonly rig: CameraRig;
   /** Holds the last material of each compiled shader so floor rebuilds reuse programs instead of relinking them. */
   private programKeeper: ProgramKeeper;
   private shaderWarmup: ShaderWarmup;
   private renderPass: RenderPass | null = null;
   private litSpanTick = 0;
-  private get viewCam(): THREE.Camera {
-    return this.camMode === 'close' && !this.photoMode ? this.persp : this.camera;
-  }
-  // Camera modes (#2584 item 6): pitch = elevation angle of the view; the close view also frames tighter
-  private static readonly CAM_MODES = {
-    classic: { pitch: Math.atan2(21, 24), zoom: 1 },
-    topdown: { pitch: 1.4, zoom: 1.08 },
-    close: { pitch: 0.5, zoom: 0.68 },
-  } as const;
-  private camPitch = Math.atan2(21, 24);
-  private camPitchTarget = Math.atan2(21, 24);
-  private camModeZoom = 1;
-  private camModeZoomTarget = 1;
-  private photoMode = false;
-  private hudInsetTop = 0;
-  private hudInsetBottom = 0;
-  private camYaw = Math.PI / 4;
-  private targetYaw = Math.PI / 4;
-  private camTarget = new THREE.Vector3();
-  private panOffset = new THREE.Vector3();
-  private followHero = true;
   /** level-up flare of the hero's light, 1 → 0 over 1.6 s */
   private levelGlow = 0;
-  /** Camera composition lean (cameraComposition.ts): the goal for this turn and the eased value in use. */
-  private composeGoal = new THREE.Vector3();
-  private composeNow = new THREE.Vector3();
-  private composeKey = '';
-  /** World building: a newly seen landmark holds the camera's lean for a moment (world tiles, elapsed seconds). */
-  private landmarkBeat: { x: number; z: number; until: number } | null = null;
   /** Uncapped seconds since the previous frame (camera catch-up on slow frames). */
   private lastFrameSec = 0;
-  private shakeTime = 0;
-  private shakeIntensity = 0;
-  private trauma = 0;
   private hitStopTime = 0;
-  private reduceMotion = false;
+  reduceMotion = false;
   private combatShake = true;
   private combatHitStop = true;
   private combatParticles = true;
@@ -681,17 +571,15 @@ export class DungeonRenderer {
   private bleedDripAccum = 0;
   private heroDeathProgress = 0;
   private heroEquipSig = '';
-  private regionSweepTimer = 0;
-  private regionSweepYawBase = Math.PI / 4;
   private ambientMotes: AmbientMote[] = [];
   private floaters: FloatingText[] = [];
   private floaterSeq = 1;
-  private animSpeed = 1.0;
+  animSpeed = 1.0;
 
   // Loop
   private rafId = 0;
   private lastTime = 0;
-  private elapsed = 0;
+  elapsed = 0;
   private unsub: (() => void) | null = null;
   private builtDepth = -1;
   /** Foes already on this floor, so a new one can be shown arriving. */
@@ -726,16 +614,7 @@ export class DungeonRenderer {
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
-    const aspect = w / h;
-    this.frustumSize = this.defaultFrustumFor(w, h);
-    this.camera = new THREE.OrthographicCamera(
-      (-this.frustumSize * aspect) / 2,
-      (this.frustumSize * aspect) / 2,
-      this.frustumSize / 2,
-      -this.frustumSize / 2,
-      0.1,
-      120
-    );
+    this.rig = new CameraRig(this);
 
     const mobileGpu = isMobileGpu();
     const skipGpuProbe = mobileGpu || callbacks.initialQuality === 'low';
@@ -930,7 +809,7 @@ export class DungeonRenderer {
     this.bindEvents();
     this.rebuildFloor();
     this.syncEntities(true);
-    this.recenter(true);
+    this.rig.recenter(true);
 
     this.unsub = this.engine.events.subscribe(this.onSimEvent);
 
@@ -963,8 +842,7 @@ export class DungeonRenderer {
   public setReduceMotion(enabled: boolean): void {
     this.reduceMotion = enabled;
     if (enabled) {
-      this.trauma = 0;
-      this.shakeTime = 0;
+      this.rig.trauma = 0;
       this.hitStopTime = 0;
     }
   }
@@ -982,7 +860,7 @@ export class DungeonRenderer {
     const mat = new THREE.MeshBasicMaterial({ map: figmentTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
     const fig = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.5), mat);
     fig.position.set(x, 0.76, y);
-    fig.rotation.y = this.camYaw;
+    fig.rotation.y = this.rig.yaw;
     this.fxGroup.add(fig);
     const strength = this.mindEffects === 'reduced' ? 0.55 : 1;
     this.transientFx.push({ mesh: fig, age: 0, life: cue === 'shadow' ? 1.1 : 1.9, kind: 'figment', peak: (0.5 + tier * 0.08) * strength, spin: cue === 'shadow' ? (x % 2 ? 0.9 : -0.9) : 0 });
@@ -997,7 +875,7 @@ export class DungeonRenderer {
       const path = this.reduceMotion ? [f.path[Math.floor(f.path.length / 2)]] : f.path;
       const mesh = createEchoFigure(f.pose === 'tall');
       mesh.position.set(path[0].x, 0, path[0].y);
-      mesh.rotation.y = this.camYaw;
+      mesh.rotation.y = this.rig.yaw;
       this.fxGroup.add(mesh);
       this.transientFx.push({ mesh, age: -f.delay, life: f.secs, kind: 'echo', peak: strength, path, pose: f.pose });
     }
@@ -1010,13 +888,13 @@ export class DungeonRenderer {
     this.combatFlashes = flashes;
     this.combatParticleIntensity = Number.isFinite(intensity) ? Math.max(0, Math.min(1, intensity)) : 1;
     if (!flashes) this.shieldFlare = 0;
-    if (!shake) { this.trauma = 0; this.shakeTime = 0; }
+    if (!shake) this.rig.trauma = 0;
     if (!hitStop) this.hitStopTime = 0;
   }
 
   private triggerImpact(traumaAdd: number, hitStopSec = 0): void {
     if (this.reduceMotion) return;
-    if (this.combatShake) this.trauma = Math.min(1, this.trauma + traumaAdd);
+    if (this.combatShake) this.rig.trauma = Math.min(1, this.rig.trauma + traumaAdd);
     if (this.combatHitStop && hitStopSec > 0 && this.animSpeed <= 2.5) {
       this.hitStopTime = Math.max(this.hitStopTime, hitStopSec);
     }
@@ -1037,7 +915,7 @@ export class DungeonRenderer {
     this.builtDepth = -1;
     this.rebuildFloor();
     this.syncEntities(true);
-    this.recenter(true);
+    this.rig.recenter(true);
     this.unsub = this.engine.events.subscribe(this.onSimEvent);
   }
 
@@ -1077,13 +955,13 @@ export class DungeonRenderer {
       this.snapAlliesOnNextOverlay = true;
       this.rebuildFloor();
       this.syncEntities(true);
-      this.recenter(true);
+      this.rig.recenter(true);
     } else {
       // a spectator who switches hero jumps to them: easing from the last one, or from a fresh model at 0,0, shows nothing
       if (viewerChanged) this.snapAlliesOnNextOverlay = true;
       this.syncEntities(viewerChanged);
       this.updateTileVisibility();
-      if (viewerChanged) this.recenter(true);
+      if (viewerChanged) this.rig.recenter(true);
     }
 
     for (const ev of events) {
@@ -1094,8 +972,8 @@ export class DungeonRenderer {
     this.poke();
   }
 
-  private heroContinuousWalk = false;
-  private heroAutoWalking = false;
+  heroContinuousWalk = false;
+  heroAutoWalking = false;
 
   public setAnimationSpeed(speed: number): void {
     this.animSpeed = Math.max(0.5, Math.min(20, speed));
@@ -1278,15 +1156,10 @@ export class DungeonRenderer {
     this.shadowDirty = true;
   }
 
-  public setCameraMode(mode: 'classic' | 'topdown' | 'close'): void {
-    const m = DungeonRenderer.CAM_MODES[mode] ?? DungeonRenderer.CAM_MODES.classic;
-    this.camMode = mode;
-    this.roomView = null;
+  public setCameraMode(mode: CameraMode): void {
+    this.rig.setMode(mode);
     this.setShadowBound(mode === 'close' ? 8 : 14);
-    if (!this.photoMode) this.camPitchTarget = m.pitch;
-    this.camModeZoomTarget = m.zoom;
   }
-  private camMode: 'classic' | 'topdown' | 'close' = 'classic';
 
   /** Materials whose emissive veins pulse (#2588 item 8). */
   private veinMats: THREE.MeshStandardMaterial[] = [];
@@ -1294,13 +1167,6 @@ export class DungeonRenderer {
   private memoryLift = 1;
   /** Pulse uniform of the Crystal Warren wall seams, which glow by the torchlight on them. */
   private seamPulse: { value: number } | null = null;
-
-  /** Photo mode (#2584 item 11): free tilt (0 = low, 1 = overhead); leaving it restores the camera mode's tilt. */
-  public setPhotoMode(on: boolean, tilt = 0.5): void {
-    this.photoMode = on;
-    if (on) this.endRoomView();
-    this.camPitchTarget = on ? 0.3 + Math.max(0, Math.min(1, tilt)) * 1.1 : DungeonRenderer.CAM_MODES[this.camMode].pitch;
-  }
 
   /** Render a frame now and return it as a PNG data URL with a caption strip (seed · floor · class). */
   public capturePng(caption: string, filter = 'none'): string {
@@ -1311,10 +1177,10 @@ export class DungeonRenderer {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowDirty = false;
     }
-    const compact = beginCompactDraw(this.worldGroup, this.viewCam);
+    const compact = beginCompactDraw(this.worldGroup, this.rig.view);
     try {
       if (this.postEnabled) this.composer.render();
-      else this.renderer.render(this.scene, this.viewCam);
+      else this.renderer.render(this.scene, this.rig.view);
     } finally {
       endCompactDraw(compact);
     }
@@ -1345,7 +1211,7 @@ export class DungeonRenderer {
    */
   private buildComposer(target: THREE.WebGLRenderTarget): EffectComposer {
     const c = new EffectComposer(this.renderer, target);
-    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.renderPass = new RenderPass(this.scene, this.rig.ortho);
     c.addPass(this.renderPass);
     c.addPass(this.bloomPass);
     this.outputPass = new OutputPass();
@@ -1494,150 +1360,8 @@ export class DungeonRenderer {
     }
     // world units → pixels for the orthographic camera, so a halo keeps its size in tiles at every zoom
     this.renderer.getDrawingBufferSize(this.glowBufSize);
-    const worldH = (this.camera.top - this.camera.bottom) / this.camera.zoom;
+    const worldH = this.rig.worldHeight;
     this.glowMat.uniforms.uScale.value = worldH > 0 ? this.glowBufSize.y / worldH : 40;
-  }
-
-  public rotateBy(radians: number): void {
-    this.targetYaw += radians;
-  }
-
-  /** Screen space the HUD covers at the top and bottom, so the hero sits in the middle of the free area (#2586). */
-  public setHudInsets(top: number, bottom: number): void {
-    const t = Math.max(0, Math.round(top));
-    const b = Math.max(0, Math.round(bottom));
-    if (t === this.hudInsetTop && b === this.hudInsetBottom) return;
-    this.hudInsetTop = t;
-    this.hudInsetBottom = b;
-    this.handleResize();
-  }
-
-  /** The whole room in one picture (roomView.ts) while it is on; `depth` and `id` are where it was opened. */
-  private roomView: { depth: number; id: number; key: string; x: number; z: number } | null = null;
-
-  /** Show all of the room and everyone in sight, or go back to the hero. Returns whether it is on now. */
-  public toggleRoomView(): boolean {
-    if (this.roomView) this.endRoomView();
-    else if (!this.photoMode) {
-      const floor = this.engine.getFloor();
-      this.roomView = { depth: floor.depth, id: roomAt(floor, this.engine.state.hero), key: '', x: 0, z: 0 };
-      this.frameRoom();
-    }
-    this.poke();
-    return this.roomView !== null;
-  }
-
-  private endRoomView(): void {
-    if (!this.roomView) return;
-    this.roomView = null;
-    this.camModeZoomTarget = DungeonRenderer.CAM_MODES[this.camMode].zoom;
-    this.composeKey = '';
-    if (this.reduceMotion) this.jumpZoom();
-  }
-
-  /** The player takes the camera in hand: carry on from the picture on the screen, not from the one before the room view. */
-  private takeCamera(): void {
-    if (!this.roomView) return;
-    const own = DungeonRenderer.CAM_MODES[this.camMode].zoom;
-    this.frustumSize = clampZoom((this.frustumSize * this.camModeZoom) / own);
-    this.camModeZoom = own;
-    this.endRoomView();
-  }
-
-  private jumpZoom(): void {
-    this.camModeZoom = this.camModeZoomTarget;
-    this.handleResize();
-  }
-
-  /** Keep the room in the picture as foes move and the view turns; leaving the room ends it. */
-  private frameRoom(): void {
-    const view = this.roomView;
-    if (!view) return;
-    const st = this.engine.state, floor = this.engine.getFloor(), hero = st.hero;
-    const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
-    const key = `${floor.depth}|${st.turn}|${hero.x},${hero.y}|${this.targetYaw.toFixed(2)}|${this.camPitchTarget.toFixed(2)}|${w}x${h}|${this.hudInsetTop},${this.hudInsetBottom}|${this.frustumSize.toFixed(2)}`;
-    if (key === view.key) return;
-    if (floor.depth !== view.depth || roomAt(floor, hero) !== view.id) return this.endRoomView();
-    const own = this.frustumSize * DungeonRenderer.CAM_MODES[this.camMode].zoom;
-    const at = frameAll(roomPoints(floor, hero), hero, {
-      yaw: this.targetYaw, pitch: this.camPitchTarget, aspect: w / h, usable: 1 - (this.hudInsetTop + this.hudInsetBottom) / h, least: own,
-    });
-    this.camModeZoomTarget = at.size / this.frustumSize;
-    this.roomView = { ...view, key, x: at.x, z: at.z };
-    if (this.reduceMotion) this.jumpZoom();
-  }
-
-  public zoomBy(delta: number): void {
-    this.takeCamera();
-    this.frustumSize = clampZoom(this.frustumSize + delta);
-    this.handleResize();
-  }
-
-  /** One key press of zoom, the same proportion at any distance. */
-  public zoomStep(inward: boolean): void {
-    this.takeCamera();
-    this.setZoom(this.frustumSize * (inward ? 0.88 : 1 / 0.88));
-  }
-
-  public setZoom(frustum: number): void {
-    this.frustumSize = clampZoom(frustum);
-    this.handleResize();
-  }
-
-  private panBy(dx: number, dy: number): void {
-    this.panFromHere();
-    const scale = (this.frustumSize * this.camModeZoom) / Math.max(1, this.renderer.domElement.clientHeight);
-    const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-    const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-    this.panOffset.addScaledVector(right, -dx * scale);
-    this.panOffset.addScaledVector(forward, dy * scale * 1.4);
-    this.followHero = false;
-  }
-
-  /** A pan that starts from the room view starts where that camera stood. */
-  private panFromHere(): void {
-    if (!this.roomView) return;
-    const h = this.engine.state.hero;
-    this.takeCamera();
-    this.panOffset.set(this.camTarget.x - h.x, 0, this.camTarget.z - h.y);
-  }
-
-  /**
-   * The player's own framing (turn, zoom, pan), saved with the run's checkpoint so a reload or a phone discarding
-   * the tab comes back to the same view. Camera mode and tilt live in the settings.
-   */
-  public exportCamera(): CameraSnapshot {
-    return {
-      yaw: this.targetYaw,
-      zoom: this.frustumSize,
-      panX: this.panOffset.x,
-      panZ: this.panOffset.z,
-      follow: this.followHero,
-    };
-  }
-
-  /** Restore a saved framing instantly (no sweep), after setEngine has placed the hero. Bad values are ignored. */
-  public importCamera(raw: unknown): boolean {
-    const snap = sanitizeCameraSnapshot(raw);
-    if (!snap) return false;
-    this.endRoomView();
-    this.targetYaw = this.camYaw = snap.yaw;
-    this.setZoom(snap.zoom);
-    this.followHero = snap.follow;
-    this.panOffset.set(snap.follow ? 0 : snap.panX, 0, snap.follow ? 0 : snap.panZ);
-    const h = this.engine.state.hero;
-    this.camTarget.set(h.x + this.panOffset.x, 0, h.y + this.panOffset.z);
-    return true;
-  }
-
-  public recenter(instant = false): void {
-    this.endRoomView();
-    this.followHero = true;
-    this.panOffset.set(0, 0, 0);
-    const h = this.engine.state.hero;
-    if (instant) {
-      this.camTarget.set(h.x, 0, h.y);
-    }
   }
 
   /** A competitive match is on: weapon arts have no Moment there. */
@@ -2024,7 +1748,7 @@ export class DungeonRenderer {
     const px = clientX - rect.left;
     const py = clientY - rect.top;
     const toPx = (x: number, y: number, z: number) => {
-      const v = new THREE.Vector3(x, y, z).project(this.viewCam);
+      const v = new THREE.Vector3(x, y, z).project(this.rig.view);
       return { x: ((v.x + 1) / 2) * rect.width, y: ((1 - v.y) / 2) * rect.height };
     };
     let best: { x: number; y: number; d: number } | null = null;
@@ -2040,7 +1764,7 @@ export class DungeonRenderer {
   }
 
   /** The nearest awake foe in sight, within `reach` tiles. */
-  private nearestThreat(x: number, z: number, reach = 2): { x: number; y: number } | null {
+  nearestThreat(x: number, z: number, reach = 2): { x: number; y: number } | null {
     const floor = this.engine.getFloor();
     let best: { x: number; y: number } | null = null;
     let bd = reach + 0.6;
@@ -2334,31 +2058,10 @@ export class DungeonRenderer {
     this.pathMarkers.push(this.previewDestMesh);
   }
 
-  /** Default orthographic vertical frustum sized so rooms read well on desktop, landscape, and portrait phones. */
-  private defaultFrustumFor(w: number, h: number): number {
-    const aspect = w / Math.max(1, h);
-    if (w >= 1000 && h >= 700) return 9.5;
-    if (h < 500 && w > h * 1.5) return 8;
-    // Portrait phones: keep ~8.2 tiles visible horizontally so the room isn't cropped on left & right
-    if (aspect < 0.85) return Math.min(18, Math.max(12.5, 8.2 / Math.max(0.42, aspect)));
-    return 11.5;
-  }
-
   private handleResize(): void {
-    this.poke();
+    this.rig.project();
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
-    const aspect = w / h;
-    const fs = this.frustumSize * this.camModeZoom;
-    this.camera.left = (-fs * aspect) / 2;
-    this.camera.right = (fs * aspect) / 2;
-    this.camera.top = fs / 2;
-    this.camera.bottom = -fs / 2;
-    // shift the picture so the camera's target (the hero) lands mid-way between the top and bottom HUD
-    const offY = Math.max(-h * 0.15, Math.min(h * 0.15, (this.hudInsetBottom - this.hudInsetTop) / 2));
-    if (Math.abs(offY) >= 2) this.camera.setViewOffset(w, h, 0, Math.round(offY), w, h);
-    else this.camera.clearViewOffset();
-    this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     if (this.postEnabled) {
       // Keep the post-processing targets at the same resolution as the drawing buffer
@@ -2400,8 +2103,7 @@ export class DungeonRenderer {
         this.dragging = 'rotate';
       } else if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
         this.dragging = 'pan';
-        this.panFromHere();
-        this.followHero = false;
+        this.rig.startPan();
       } else {
         this.dragging = 'none';
       }
@@ -2416,25 +2118,24 @@ export class DungeonRenderer {
           const after = [...this.activeTouches.values()];
           const gesture = twoFingerDelta([before[0], before[1]], [after[0], after[1]]);
           // A pure pinch wobbles the midpoint a little; keep following the hero until the fingers travel together.
-          if (this.pinchPanning) this.panBy(gesture.dx, gesture.dy);
+          if (this.pinchPanning) this.rig.panBy(gesture.dx, gesture.dy);
           else {
             this.pinchDrift.x += gesture.dx;
             this.pinchDrift.y += gesture.dy;
             if (Math.hypot(this.pinchDrift.x, this.pinchDrift.y) > 14) {
               this.pinchPanning = true;
-              this.panBy(this.pinchDrift.x, this.pinchDrift.y);
+              this.rig.panBy(this.pinchDrift.x, this.pinchDrift.y);
             }
           }
-          if (gesture.zoomFactor !== 1) this.takeCamera();
-          if (gesture.zoomFactor !== 1) this.setZoom(this.frustumSize * gesture.zoomFactor);
+          if (gesture.zoomFactor !== 1) this.rig.zoomTimes(gesture.zoomFactor);
           // #2769 twist to turn the view: the map turns with the fingers, once the twist is clearly meant (a pinch alone
           // tilts the finger line a few degrees)
-          if (this.pinchTwisting) this.targetYaw += gesture.rotation;
+          if (this.pinchTwisting) this.rig.targetYaw += gesture.rotation;
           else {
             this.pinchTwist += gesture.rotation;
             if (Math.abs(this.pinchTwist) > TWIST_START) {
               this.pinchTwisting = true;
-              this.targetYaw += this.pinchTwist;
+              this.rig.targetYaw += this.pinchTwist;
             }
           }
           this.wasPinching = true;
@@ -2447,12 +2148,12 @@ export class DungeonRenderer {
       if (Math.hypot(dx, dy) > 5) this.dragMoved = true;
 
       if (this.dragging === 'rotate') {
-        this.targetYaw -= dx * 0.008;
+        this.rig.targetYaw -= dx * 0.008;
         this.dragStart = { x: e.clientX, y: e.clientY };
         return;
       }
       if (this.dragging === 'pan') {
-        this.panBy(dx, dy);
+        this.rig.panBy(dx, dy);
         this.dragStart = { x: e.clientX, y: e.clientY };
         return;
       }
@@ -2497,7 +2198,7 @@ export class DungeonRenderer {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.zoomBy(e.deltaY > 0 ? 1.1 : -1.1);
+        this.rig.zoomBy(e.deltaY > 0 ? 1.1 : -1.1);
       },
       { passive: false }
     );
@@ -2507,7 +2208,7 @@ export class DungeonRenderer {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointer, this.viewCam as THREE.PerspectiveCamera | THREE.OrthographicCamera);
+    this.raycaster.setFromCamera(this.pointer, this.rig.view);
     const ray = this.raycaster.ray;
     const hit = new THREE.Vector3();
     if (!ray.intersectPlane(this.groundPlane, hit)) return null;
@@ -2591,7 +2292,7 @@ export class DungeonRenderer {
         this.builtDepth = -1;
         this.rebuildFloor();
         this.syncEntities(true);
-        this.recenter(true);
+        this.rig.recenter(true);
         this.arrivalFx();
         this.justArrived = true;
         break;
@@ -2956,10 +2657,7 @@ export class DungeonRenderer {
         this.spawnEcho([{ pose: 'walk', path: [{ x: ev.x, y: ev.y }, { x: ev.trapX, y: ev.trapY }], delay: 0, secs: 2.6 }]);
         break;
       case 'region_enter': {
-        if (!this.reduceMotion) {
-          this.regionSweepTimer = 1.4;
-          this.regionSweepYawBase = this.targetYaw;
-        }
+        this.rig.sweep();
         break;
       }
       case 'gear_trigger': {
@@ -3020,7 +2718,7 @@ export class DungeonRenderer {
       case 'discovery': {
         // a landmark seen for the first time: the camera turns to it for a moment and a soft light rises there
         if (ev.landmark) {
-          this.landmarkBeat = { x: ev.x, z: ev.y, until: this.elapsed + (this.reduceMotion ? 1.2 : 2.6) };
+          this.rig.noticeLandmark(ev.x, ev.y);
           this.glowPulse(ev.x, 1.2, ev.y, 0xf4e2b8, 1.6);
         }
         break;
@@ -3683,7 +3381,7 @@ export class DungeonRenderer {
     vis.gesture = { kind, t: 0, prop: prop ?? undefined };
   }
 
-  private endGesture(vis: ActorVisual): void {
+  endGesture(vis: ActorVisual): void {
     vis.gesture?.prop?.removeFromParent(); // shared geometry: nothing to dispose
     vis.gesture = undefined;
   }
@@ -4690,7 +4388,7 @@ export class DungeonRenderer {
    * reaches only through a wall is gently dimmed to prevent light bleed while preserving fog-of-war legibility.
    */
   /** Standing height at a world point: 0 on the floor, the top of a ledge, the tread on a down-stairs tile (#2770). */
-  private groundYAt(x: number, z: number): number {
+  groundYAt(x: number, z: number): number {
     const floor = this.engine.getFloor?.();
     if (!floor) return 0;
     const tx = Math.round(x), tz = Math.round(z);
@@ -5260,8 +4958,8 @@ export class DungeonRenderer {
   private updateWallCutaway(floor: DungeonFloor, colours: boolean): void {
     const hero = this.engine.state.hero;
     // Camera forward vector in XZ for foreground wall occlusion test
-    const camDirX = -Math.sin(this.camYaw);
-    const camDirZ = -Math.cos(this.camYaw);
+    const camDirX = -Math.sin(this.rig.yaw);
+    const camDirZ = -Math.cos(this.rig.yaw);
     if (this.wallCutNow.length !== this.wallCoords.length) this.wallCutNow = new Uint8Array(this.wallCoords.length);
     else this.wallCutNow.fill(0);
     // Things worth seeing near the hero (foes, unopened chests, loot): a wall standing just in front of one of them,
@@ -6579,7 +6277,7 @@ export class DungeonRenderer {
 
   /** Screen pan -1..1 of a world point, for positional ambience. */
   private panOf(x: number, z: number): number {
-    this.tmpV3.set(x, 0.3, z).project(this.viewCam);
+    this.tmpV3.set(x, 0.3, z).project(this.rig.view);
     return Math.max(-1, Math.min(1, this.tmpV3.x));
   }
 
@@ -6594,7 +6292,7 @@ export class DungeonRenderer {
   }
 
   /** One footfall in water: a ring that leans the way the body moves, and droplets kicked ahead of it. */
-  private wadeFx(vis: ActorVisual, x: number, z: number, mvx: number, mvz: number, entering: boolean): void {
+  wadeFx(vis: ActorVisual, x: number, z: number, mvx: number, mvz: number, entering: boolean): void {
     const water = this.onWater(x, z);
     if (!water) return;
     const hover = vis.root.userData.gait === 'hover';
@@ -7105,7 +6803,7 @@ export class DungeonRenderer {
   }
 
   /** What makes each guardian on the floor weak or strong now (bossConditions), for its aspect. */
-  private bossMood = new Map<string, string[]>();
+  bossMood = new Map<string, string[]>();
 
   private addEnemyVisual(e: Enemy): ActorVisual {
     const vis = createEnemyModel(e);
@@ -7149,7 +6847,7 @@ export class DungeonRenderer {
   private prepareAhead(now: number): void {
     if (now - this.lastEventAt < 200 || now - this.lastPreparedAt < 90 || this.propsLate || this.contextLost) return;
     if (!this.sculptAhead() && !this.callbacks.onQuiet?.() && !this.shaderWarmup.done) {
-      this.shaderWarmup.step(this.scene, this.viewCam, this.postEnabled ? this.composerTarget : null);
+      this.shaderWarmup.step(this.scene, this.rig.view, this.postEnabled ? this.composerTarget : null);
     }
     this.lastPreparedAt = performance.now();
   }
@@ -7528,7 +7226,7 @@ export class DungeonRenderer {
    * camera afterwards; automatic quality step-down is held off while it runs. Presentation only.
    */
   public async runBenchmark(presets: GraphicsQuality[], seconds: number, onProgress?: (label: string, fraction: number) => void): Promise<BenchmarkResult[]> {
-    const savedQuality = this.gfxQuality, savedOverrides = { ...this.graphicsOverrides }, savedYaw = this.targetYaw, savedAuto = this.fpsAutoChecked;
+    const savedQuality = this.gfxQuality, savedOverrides = { ...this.graphicsOverrides }, savedYaw = this.rig.targetYaw, savedAuto = this.fpsAutoChecked;
     const savedModalPaused = this.isModalPaused();
     if (savedModalPaused) this.setModalPaused(false);
     this.fpsAutoChecked = true;
@@ -7548,7 +7246,7 @@ export class DungeonRenderer {
             if (last) intervals.push(now - last);
             last = now;
             const t = (now - start) / 1000;
-            this.targetYaw = savedYaw + t * 0.35;
+            this.rig.targetYaw = savedYaw + t * 0.35;
             this.poke();
             if (t - burst >= 0.5) {
               burst = t;
@@ -7573,7 +7271,7 @@ export class DungeonRenderer {
         });
       }
     } finally {
-      this.targetYaw = savedYaw;
+      this.rig.targetYaw = savedYaw;
       this.fpsAutoChecked = savedAuto;
       this.setGraphicsQuality(savedQuality, savedOverrides);
       this.autoHold = false;
@@ -7600,7 +7298,7 @@ export class DungeonRenderer {
     this.lodTimer = now + 250;
     if (this.lodPixels === 0 && this.lodCulled === 0) return;
     this.renderer.getDrawingBufferSize(this.lodBuffer);
-    const cam = this.viewCam;
+    const cam = this.rig.view;
     let culled = 0;
     const visit = (vis: ActorVisual | undefined) => {
       if (!vis) return;
@@ -7683,13 +7381,13 @@ export class DungeonRenderer {
 
   /** Stereo pan for a sound at tile (x, y): its screen x, -1 (left edge) .. 1 (right edge) (#2588 item 9). */
   public screenPan(x: number, y: number): number {
-    const v = new THREE.Vector3(x, 0.5, y).project(this.viewCam);
+    const v = new THREE.Vector3(x, 0.5, y).project(this.rig.view);
     return Number.isFinite(v.x) ? Math.max(-1, Math.min(1, v.x * 0.8)) : 0;
   }
 
   /** Page (client) pixel position of tile (x, y) at item height, or null when it's off screen. */
   public screenPoint(x: number, y: number): { x: number; y: number } | null {
-    const v = new THREE.Vector3(x, 0.45, y).project(this.viewCam);
+    const v = new THREE.Vector3(x, 0.45, y).project(this.rig.view);
     if (!Number.isFinite(v.x) || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return null;
     const r = this.container.getBoundingClientRect();
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
@@ -7705,15 +7403,14 @@ export class DungeonRenderer {
    * waiting for input; warm idle targets 30 fps and calm deep idle steps down to 15 fps (framePacer.ts).
    */
   private isBusy(now: number): boolean {
-    if (!this.fpsAutoChecked || this.photoMode) return true;
+    if (!this.fpsAutoChecked || this.rig.photoMode) return true;
     if (this.pacer.isRecentActivity(now)) return true;
     if (this.projectiles.length || this.brews.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
     if (this.fireTransitions > 0 || this.propsLate) return true;
-    if (this.composeNow.distanceToSquared(this.composeGoal) > 1e-5) return true;
-    if (this.kegRolls.length || this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
-    const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
-    if (this.pacer.checkCameraSignature(camSig, now)) return true;
+    if (this.rig.moving) return true;
+    if (this.kegRolls.length || this.doorSwingAnims.size || this.chestOpenAnims.size || this.hitStopTime > 0) return true;
+    if (this.pacer.checkCameraSignature(this.rig.signature, now)) return true;
     return false;
   }
 
@@ -7754,7 +7451,7 @@ export class DungeonRenderer {
         this.builtDepth = -1;
         this.rebuildFloor();
         this.syncEntities(true);
-        this.recenter(true);
+        this.rig.recenter(true);
         this.poke();
         this.callbacks.onRenderRecover?.(lowered);
         return;
@@ -7866,382 +7563,14 @@ export class DungeonRenderer {
       }
     }
 
-    // Smooth camera yaw
-    const prevYaw = this.camYaw;
-    this.camYaw += (this.targetYaw - this.camYaw) * Math.min(1, dt * 10);
     // turning the view changes which walls stand in the way, and nothing else about the tiles
-    if (Math.abs(this.camYaw - prevYaw) > 0.01) {
+    if (this.rig.turn(dt)) {
       this.wallCutawaySettled = false;
       this.updateWallCutaway(this.engine.getFloor(), false);
       this.updateDecor(this.engine.getFloor(), false);
     }
 
-    // Actor motion (Phase 3): accelerate/brake along the authoritative path, strides driven by distance walked,
-    // turn toward the target before a blow, then wind-up → strike → recover; idle actors breathe.
-    const updateActor = (id: string, vis: ActorVisual) => {
-      const pos = this.actorPositions.get(id);
-      if (!pos) return;
-      const preX = pos.curX;
-      const preZ = pos.curZ;
-      const walkSpeed = vis === this.heroVisual
-        ? heroWalkSpeed(this.animSpeed, this.heroContinuousWalk, this.heroAutoWalking)
-        : this.animSpeed;
-      const moved = stepMotion(pos, dt, walkSpeed);
-      const mvx = pos.curX - preX;
-      const mvz = pos.curZ - preZ;
-      // Footfalls follow the presentation path, never authoritative state or callbacks. Only visible actors on
-      // currently visible water can disturb it; distance accumulation prevents emissions at frame rate.
-      const waterFloor = this.engine.getFloor();
-      const wx = Math.round(pos.curX), wz = Math.round(pos.curZ);
-      const waterCell = wx >= 0 && wz >= 0 && wx < waterFloor.width && wz < waterFloor.height
-        ? waterFloor.tiles[wz * waterFloor.width + wx] : undefined;
-      const wading = waterCell?.type === TileType.Water;
-      if (!this.reduceMotion && vis.root.visible && waterCell?.visible && wading && moved > 0) {
-        const before = vis.root.userData.waterStride as number | undefined;
-        const stride = (before ?? 0) + moved;
-        // the first step in breaks the surface; after that one ring to a footfall
-        if (before === undefined || stride >= 0.5) {
-          vis.root.userData.waterStride = before === undefined ? 0 : stride % 0.5;
-          this.wadeFx(vis, pos.curX, pos.curZ, mvx, mvz, before === undefined);
-        } else vis.root.userData.waterStride = stride;
-      } else if (!waterCell?.visible || !wading || !vis.root.visible) {
-        vis.root.userData.waterStride = undefined;
-      }
-      const gait = gaitAmount(pos.vel, walkSpeed) * (this.reduceMotion ? 0.5 : 1);
-      if (vis.breath === undefined) {
-        let h = 0;
-        for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
-        vis.breath = (h / 997) * Math.PI * 2;
-      }
-
-      // facing: the blow being thrown or taken, then a shield-bearer's guard, then the way it is walking
-      const facing = vis.root.userData.facing as { x: number; y: number } | null | undefined;
-      let wantYaw: number | null = null;
-      let turnRate = 9;
-      if (vis.aim && vis.aim.hold > 0) {
-        vis.aim.hold -= dt;
-        wantYaw = vis.aim.yaw;
-        turnRate = 22;
-      } else if (facing && (facing.x || facing.y)) {
-        wantYaw = Math.atan2(facing.x, facing.y);
-        turnRate = 10;
-      } else if (moved > 1e-4) {
-        wantYaw = Math.atan2(mvx, mvz);
-        turnRate = 15;
-        // backing away from a foe in reach: keep it in front (#2704)
-        const foe = vis === this.heroVisual ? this.nearestThreat(pos.curX, pos.curZ) : null;
-        if (foe && backpedals(mvx, mvz, foe.x - pos.curX, foe.y - pos.curZ)) wantYaw = Math.atan2(foe.x - pos.curX, foe.y - pos.curZ);
-      }
-      vis.body.rotation.y -= vis.attackTwist ?? 0;
-      vis.attackTwist = 0;
-      if (vis.poseRoll) {
-        vis.body.rotation.z -= vis.poseRoll; // likewise a guardian's lean from the last frame
-        vis.poseRoll = 0;
-      }
-      if (wantYaw !== null) {
-        vis.body.rotation.y = this.reduceMotion ? wantYaw : turnToward(vis.body.rotation.y, wantYaw, dt, turnRate);
-      }
-
-      let lx = 0;
-      let lz = 0;
-      let atkPitch = 0;
-      let atkLift = 0;
-      let pose: ReturnType<typeof attackPose> | null = null;
-      if (this.reduceMotion) vis.lunge.t = 0;
-      if (vis.lunge.t > 0) {
-        vis.lunge.t = Math.max(0, vis.lunge.t - dt * (vis.lunge.speed ?? 3));
-        pose = attackPose(vis.lunge.style ?? 'lunge', 1 - vis.lunge.t, vis.missed);
-        lx = vis.lunge.dx * pose.reach;
-        lz = vis.lunge.dz * pose.reach;
-        atkPitch = pose.pitch;
-        atkLift = pose.lift;
-      }
-      // Jaws, claws and paws: this foe's own way of attacking and of walking (foeJoints.ts)
-      let struck: ReturnType<typeof foeReaction> = null;
-      if (vis.react) {
-        vis.react.t -= (dt / REACTION_TIME[vis.react.kind]) * this.animSpeed;
-        // a foe in the middle of its own blow carries on with it
-        if (vis.react.t <= 0 || this.reduceMotion) vis.react = undefined;
-        else struck = foeReaction(vis.kind, vis.joints, vis.react.kind, Ease.pulse(1 - vis.react.t, 0.25) * (1 - Math.max(pose?.wind ?? 0, pose?.strike ?? 0)), vis.react.side);
-      }
-      let walk = vis.kind === 'slime' && !this.reduceMotion ? foeWalk(vis.kind, undefined, pos.stride ?? 0, gait) : null;
-      if (vis.joints) {
-        vis.hold = stepHold(vis.hold ?? 0, vis.ready ?? 0, pose?.phase ?? null, dt, this.reduceMotion);
-        const stance = foePose(vis.kind, pose && vis.jarred && pose.phase !== 'windup' && pose.phase !== 'strike' ? rebound(pose) : pose, vis.hold, this.reduceMotion ? 0 : Math.sin(this.elapsed * 4.5 + (vis.breath ?? 0)));
-        const own = blendPose(stance, struck, struck ? 1 - 0.7 * Ease.pulse(1 - (vis.react?.t ?? 0), 0.25) : 1);
-        const busy = Math.max(pose?.wind ?? 0, pose?.strike ?? 0, vis.hold * 0.7);
-        walk = foeWalk(vis.kind, vis.joints, pos.stride ?? 0, this.reduceMotion ? 0 : gait, this.elapsed + (vis.breath ?? 0), this.reduceMotion ? 1 : busy);
-        if (walk && pose) {
-          // planted for the blow: the legs take the attack's stance instead
-          if (vis.joints.legL) walk.joints = { legL: [pose.stance, 0, 0], legR: [-pose.stance, 0, 0] };
-          else if (vis.joints.legFL) walk.joints = {};
-        }
-        poseJoints(vis.joints, own, walk);
-        if (own) {
-          atkPitch += own.pitch;
-          atkLift += own.lift;
-        }
-      }
-      // #2713: the string follows the hand and snaps forward as the arrow leaves
-      const string = (vis.root.userData.bowString ??= vis.body.getObjectByName('bowString') ?? null) as THREE.Object3D | null;
-      if (string) poseBowString(string, pose && vis.lunge.style === 'draw' ? bowDraw(1 - vis.lunge.t) : 0);
-      // Apply the twist relative to facing, so the body and its weapon turn together.
-      if (pose && !this.reduceMotion) {
-        vis.attackTwist = pose.twist;
-        vis.body.rotation.y += pose.twist;
-      }
-      let leanX = 0;
-      let leanZ = 0;
-      if (vis.flinch && vis.flinch.t > 0) {
-        vis.flinch.t = Math.max(0, vis.flinch.t - dt * vis.flinch.speed * this.animSpeed);
-        const f = Ease.pulse(1 - vis.flinch.t, 0.2);
-        const stg = vis.flinch.stagger ?? 1;
-        lx += vis.flinch.dx * f;
-        lz += vis.flinch.dz * f;
-        leanX = vis.flinch.dz * f * 1.9 * stg;
-        leanZ = -vis.flinch.dx * f * 1.9 * stg;
-      }
-      if (vis.dodge && vis.dodge.t > 0) {
-        vis.dodge.t = Math.max(0, vis.dodge.t - dt * 3.4 * this.animSpeed);
-        const f = Ease.pulse(1 - vis.dodge.t, 0.3);
-        lx += vis.dodge.px * 0.26 * f;
-        lz += vis.dodge.pz * 0.26 * f;
-        leanX += vis.dodge.pz * f * 0.45;
-        leanZ += -vis.dodge.px * f * 0.45;
-      }
-      if (vis.blockT && vis.blockT > 0) vis.blockT = Math.max(0, vis.blockT - dt * 3.2 * this.animSpeed);
-      // lean into the walk a touch, more while accelerating
-      if (moved > 1e-4 && !this.reduceMotion) {
-        const l = Math.hypot(mvx, mvz) || 1;
-        leanX += (mvz / l) * 0.06 * gait;
-        leanZ += -(mvx / l) * 0.06 * gait;
-      }
-      // mood: lean toward the hero when hunting or hurt, away when fleeing (moodPose in combatAnim.ts)
-      const mood = moodPose(vis.root.userData.mood as ActorMood | undefined);
-      if (mood.lean !== 0 && !this.reduceMotion && !pose) {
-        const hp = this.heroVisual.root.position;
-        const dx = hp.x - vis.root.position.x;
-        const dz = hp.z - vis.root.position.z;
-        const l = Math.hypot(dx, dz);
-        if (l > 0.3 && l < 9) {
-          leanX += (dz / l) * mood.lean;
-          leanZ += -(dx / l) * mood.lean;
-        }
-      }
-      vis.root.rotation.x = leanX;
-      vis.root.rotation.z = leanZ;
-
-      const stride = pos.stride ?? 0;
-      const idle = 1 - gait;
-      const breathe = this.reduceMotion ? 0 : Math.sin(this.elapsed * 2.1 * mood.breathRate + vis.breath);
-      const hover = vis.root.userData.gait === 'hover';
-      const bob = (walk ? walk.lift : gait * Math.abs(Math.sin(stride)) * 0.075) + (hover ? Math.sin(this.elapsed * 3.2 + vis.breath) * 0.04 : idle * breathe * 0.008);
-
-      const ax = pos.curX + lx, az = pos.curZ + lz;
-      vis.root.position.set(ax, this.groundYAt(ax, az), az);
-      if (vis.wardenAura) positionWardenAura(vis.root, vis.wardenAura, pos.targetX, pos.targetZ);
-      // legs go under the surface; rings and markers on the root stay above it, and hovering things never touch it
-      const sinkTo = wading && !hover ? -WADE_DEPTH : 0;
-      const sink = (vis.root.userData.wade as number | undefined) ?? sinkTo;
-      vis.root.userData.wade = sink + (sinkTo - sink) * Math.min(1, dt * 12);
-      vis.body.position.y = bob + atkLift + (vis.root.userData.wade as number);
-
-      // Foes with legs of their own only sway a little; the rest waddle in time with their stride; hovering ones just bob
-      if (!vis.leftLeg && vis.root.userData.gait === 'waddle') {
-        vis.body.rotation.z = this.reduceMotion ? 0 : walk ? walk.roll : Math.sin(stride) * 0.12 * gait;
-      }
-
-      // Articulated legs: one swing per tile walked, settling to stand as the actor brakes
-      if (vis.leftLeg && vis.rightLeg) {
-        const legs = walkingLegPose(stride, gait, wading, this.reduceMotion);
-        vis.leftLeg.rotation.x = pose ? pose.stance : legs.left;
-        vis.rightLeg.rotation.x = pose ? -pose.stance : legs.right;
-      }
-
-      // Weapon: the move's pose while attacking; otherwise it swings a little with the walk and sways at rest
-      if (vis.weaponPivot) {
-        const wp = vis.weaponPivot.rotation;
-        if (pose) {
-          wp.x = pose.weaponX;
-          wp.z = pose.weaponZ;
-        } else {
-          // weapon up while something that means harm is in sight, down again when it is gone (#2730)
-          const ready = vis === this.heroVisual && this.nearestThreat(pos.curX, pos.curZ, 6) ? -0.26 : 0;
-          const restX = this.reduceMotion ? ready : ready + gait * Math.sin(stride) * -0.14 + idle * Math.sin(this.elapsed * 1.3 + vis.breath) * 0.04;
-          const k = Math.min(1, dt * 12);
-          wp.x += (restX - wp.x) * k;
-          wp.z += (0 - wp.z) * k;
-        }
-      }
-      // A mimic's jaw: springs open when it wakes, pants at rest, snaps shut on the bite
-      const mimicLid = vis.body.userData.mimicLid as THREE.Object3D | undefined;
-      if (mimicLid) {
-        if (vis.body.userData.mimicAge === undefined) mimicLid.rotation.x = 0; // first seen shut, as the chest it was
-        const born = (vis.body.userData.mimicAge = ((vis.body.userData.mimicAge as number | undefined) ?? 0) + dt);
-        let jaw: number;
-        if (this.reduceMotion) jaw = MIMIC_JAW_OPEN;
-        else if (pose) jaw = MIMIC_JAW_OPEN * (1 - Math.min(1, pose.reach * 1.4)) - 0.05 * (1 - pose.reach);
-        else {
-          const pant = MIMIC_JAW_OPEN + Math.sin(this.elapsed * 3.1 + vis.breath) * 0.07 * idle;
-          // the ambush: bursts open from shut with a little overshoot
-          jaw = born < 0.45 ? pant * (1 - Math.exp(-born * 11) * Math.cos(born * 13)) : pant;
-        }
-        mimicLid.rotation.x = this.reduceMotion ? jaw : mimicLid.rotation.x + (jaw - mimicLid.rotation.x) * Math.min(1, dt * (pose ? 30 : 16));
-      }
-      if (vis.shieldPivot && vis !== this.heroVisual) {
-        const up = guardReaction(vis.blockT ?? 0);
-        const offY = pose ? pose.offhandY : 0;
-        const offX = pose ? pose.offhandX : 0;
-        vis.shieldPivot.rotation.y += ((up ? -0.12 : -0.54 + offY) - vis.shieldPivot.rotation.y) * Math.min(1, dt * 14);
-        vis.shieldPivot.rotation.x += ((-0.32 + offX) - vis.shieldPivot.rotation.x) * Math.min(1, dt * 14);
-      }
-
-      // Status halo ring gentle pulse
-      if (vis.statusRing && vis.statusRing.visible) {
-        const sp = 1 + Math.sin(this.elapsed * 5.5) * 0.08;
-        vis.statusRing.scale.setScalar(sp);
-      }
-
-      // Sleeping zZ sprite gentle float
-      if (vis.sleepSprite && vis.sleepSprite.visible) {
-        vis.sleepSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) - 0.03 + Math.sin(this.elapsed * 2.6 + pos.curX) * 0.08;
-      }
-
-      // Overhead Alert ("!" / "?") bounce animation (#2579 item 11)
-      if (vis.alertSprite && (vis.alertTimer ?? 0) > 0) {
-        vis.alertTimer = Math.max(0, (vis.alertTimer ?? 0) - rawDt);
-        const pop = Math.min(1, (1.6 - (vis.alertTimer ?? 0)) * 6);
-        const bounce = Math.sin(pop * Math.PI * 0.75) * 0.15;
-        vis.alertSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) + 0.56 + bounce;
-        vis.alertSprite.material.opacity = Math.min(1, (vis.alertTimer ?? 0) * 1.5);
-        if ((vis.alertTimer ?? 0) <= 0) {
-          vis.alertSprite.visible = false;
-        }
-      }
-
-      // Enemy Attack Wind-Up Pose (#2579 item 8)
-      const wk = vis.windupKind ?? 'none';
-      if (wk !== 'none') {
-        // a coiled, readable threat pose: slower and smaller than before so it doesn't jitter
-        const pulse = this.reduceMotion ? 0 : Math.sin(this.elapsed * (wk === 'critical' ? 9 : 4.5));
-        const own = vis.joints !== undefined && hasOwnAttack(vis.kind);
-        const want = own || (vis.aspect && wk === 'critical') ? 0 : wk === 'melee' ? -0.2 + pulse * 0.04 : wk === 'ranged' ? 0.1 + pulse * 0.03 : -0.24 + pulse * 0.06;
-        vis.basePitch = (vis.basePitch ?? 0) + (want - (vis.basePitch ?? 0)) * Math.min(1, dt * 8);
-        vis.body.rotation.x = vis.basePitch + atkPitch;
-        if (!own && (wk === 'aoe' || wk === 'critical')) vis.body.position.y += Math.abs(pulse) * 0.05;
-        if (vis.windupOrb) {
-          vis.windupOrb.visible = !vis.aspect && (wk === 'ranged' || wk === 'aoe' || wk === 'critical'); // a guardian's pose says it
-          if (vis.windupOrb.visible) {
-            const sc = 0.94 + Math.abs(pulse) * 0.22;
-            vis.windupOrb.scale.setScalar(sc);
-            if (!this.reduceMotion) vis.windupOrb.rotation.z += dt * 1.4;
-            const mat = vis.windupOrb.material as THREE.MeshBasicMaterial;
-            mat.color.setHex(wk === 'critical' ? 0xef4444 : wk === 'aoe' ? 0x39ff14 : 0xe879f9);
-            mat.opacity = 0.42 + Math.abs(pulse) * 0.3;
-          }
-        }
-      } else {
-        vis.basePitch = (vis.basePitch ?? 0) * Math.max(0, 1 - dt * 10);
-        vis.body.rotation.x = vis.basePitch + atkPitch;
-        if (vis.windupOrb) vis.windupOrb.visible = false;
-      }
-
-      // Corrupted Ally ring pulse & +3 Upgrade glow pulse
-      if (vis.allyRing && vis.allyRing.visible) {
-        vis.allyRing.scale.setScalar(1 + Math.sin(this.elapsed * 5) * 0.08);
-      }
-      if (vis.upgradeGlow) {
-        vis.upgradeGlow.scale.setScalar(1 + Math.sin(this.elapsed * 4) * 0.07);
-      }
-
-      // Crisp hit-flash scale punch when struck
-      if (vis.hitFlash > 0) {
-        vis.hitFlash = Math.max(0, vis.hitFlash - dt * 6);
-        const punch = 1 + Math.sin(vis.hitFlash * Math.PI) * (vis.aspect ? 0.07 : 0.18); // a guardian barely gives
-        vis.body.scale.set(vis.baseScale * punch, vis.baseScale * (2 - punch * 0.95), vis.baseScale * punch);
-      } else {
-        // breathing: a slow chest rise at rest, gone while walking or swinging
-        const br = pose ? 0 : breathe * 0.014 * mood.breathAmp * idle;
-        const sink = pose ? 0 : mood.crouch * (this.reduceMotion ? 0.5 : 1);
-        vis.body.scale.set(vis.baseScale * (1 - br * 0.4 + sink * 0.3), vis.baseScale * (1 + br - sink), vis.baseScale * (1 - br * 0.4 + sink * 0.3));
-      }
-      const squash = (walk?.squash ?? 0) + (struck?.squash ?? 0);
-      if (squash) {
-        vis.body.scale.y *= 1 - squash;
-        vis.body.scale.x *= 1 + squash * 0.5;
-        vis.body.scale.z *= 1 + squash * 0.5;
-      }
-
-      // A guardian's own body language: the pose of the attack it is winding up, then the blow (bossPoses.ts)
-      if (vis.aspect) {
-        const foe = this.engine.getFloor().enemies.find((e) => e.id === id);
-        const w = foe?.windup;
-        vis.body.position.x = 0;
-        vis.body.position.z = 0;
-        const strikePose = (p: PoseOut) => {
-          applyPose(vis.body, p, vis.body.rotation.y);
-          vis.poseRoll = p.roll;
-          vis.attackTwist = (vis.attackTwist ?? 0) + p.yaw;
-        };
-        if (vis.rising !== undefined && !vis.release && !w) {
-          vis.rising += dt / RISE_SECONDS;
-          if (vis.rising >= 1) vis.rising = undefined;
-          else if (!this.reduceMotion) strikePose(bossRisePose(vis.rising));
-        } else if (vis.release) {
-          vis.release.u += dt / RELEASE_SECONDS;
-          if (vis.release.u >= 1) vis.release = undefined;
-          else strikePose(bossReleasePose(vis.release.pose, vis.release.result, this.reduceMotion ? vis.release.u * 0.5 + 0.5 : vis.release.u));
-        } else if (w?.pose) {
-          const total = Math.max(1, w.total ?? 1);
-          strikePose(bossWindupPose(w.pose, (total - (w.turns ?? 1) + 1) / total, this.elapsed, this.reduceMotion));
-        }
-        if (foe) updateBossAspect(vis.aspect, this.bossMood.get(id) ?? [], foe.bossPhase ?? 1, this.elapsed, this.reduceMotion);
-      }
-
-      // Hands: a bottle tipped, a scroll unrolled, a knee on the floor beside a fallen friend
-      if (vis.gesture) {
-        const g = vis.gesture;
-        g.t += dt;
-        if (g.t >= GESTURE_TIME[g.kind] || pose) this.endGesture(vis);
-        else {
-          const gp = gesturePose(g.kind, this.reduceMotion ? 0.5 : g.t / GESTURE_TIME[g.kind]);
-          vis.body.rotation.x += gp.bend;
-          vis.body.scale.y *= 1 - gp.sink;
-          if (g.prop) poseGestureProp(g.prop, gp);
-        }
-      }
-      // A summoned creature fills in from the floor up (#2718)
-      if (vis.rise !== undefined) {
-        vis.rise += dt;
-        const k = this.reduceMotion ? 1 : summonRise(vis.rise);
-        if (k >= 1) vis.rise = undefined;
-        else vis.body.scale.y *= Math.max(0.06, k);
-      }
-
-      // Keep HP bar facing camera
-      if (vis.hpBarBg) {
-        vis.hpBarBg.quaternion.copy(this.viewCam.quaternion);
-      }
-
-      // Boss stage ward and orbiting shards
-      if (vis.stageWard?.visible) {
-        if (!this.reduceMotion) vis.stageWard.rotation.y = this.elapsed * 0.5;
-        (vis.stageWard.material as THREE.MeshBasicMaterial).opacity = this.reduceMotion ? 0.55 : 0.5 + Math.sin(this.elapsed * 3) * 0.15;
-      }
-      if (vis.stageShards && !this.reduceMotion) vis.stageShards.rotation.y = -this.elapsed * 0.9;
-
-      // Boss telegraph ring pulse
-      if (vis.telegraphRing && vis.telegraphRing.visible) {
-        const pulse = 1 + Math.sin(this.elapsed * 10) * 0.06;
-        vis.telegraphRing.scale.setScalar(pulse);
-      }
-
-      // Elite affix aura ring pulse (#2553)
-      if (vis.eliteRing && vis.eliteRing.visible) {
-        const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.08;
-        vis.eliteRing.scale.setScalar(pulse);
-      }
-    };
+    const updateActor = (id: string, vis: ActorVisual) => animateActor(this, id, vis, dt, rawDt);
 
     updateActor(this.engine.state.hero.id, this.heroVisual);
     // Hero sneaking crouch visual
@@ -8284,16 +7613,7 @@ export class DungeonRenderer {
       const ease = 1 - Math.pow(1 - this.heroDeathProgress, 3);
       this.heroVisual.body.rotation.z = ease * (Math.PI / 2.05);
       this.heroVisual.body.position.y = -ease * 0.14;
-      if (!this.reduceMotion) {
-        const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
-        const f = this.frustumSize * (1 + ease * 0.32);
-        this.camera.left = (-f * aspect) / 2;
-        this.camera.right = (f * aspect) / 2;
-        this.camera.top = f / 2;
-        this.camera.bottom = -f / 2;
-        this.camera.updateProjectionMatrix();
-        this.camYaw += rawDt * 0.14 * (1 - ease * 0.5);
-      }
+      if (!this.reduceMotion) this.rig.pullBack(ease, rawDt);
     } else if (this.heroDeathProgress > 0) {
       this.heroDeathProgress = 0;
       this.heroVisual.body.rotation.z = 0;
@@ -8360,9 +7680,9 @@ export class DungeonRenderer {
     // Warm amber hero lantern/torchlight: illuminating the hero and immediate stone flagstones with realistic falloff
     const hPos = this.heroVisual.root.position;
     this.heroLight.position.set(
-      hPos.x + Math.sin(this.camYaw) * DungeonRenderer.HERO_LIGHT_OFFSET,
+      hPos.x + Math.sin(this.rig.yaw) * DungeonRenderer.HERO_LIGHT_OFFSET,
       1.68,
-      hPos.z + Math.cos(this.camYaw) * DungeonRenderer.HERO_LIGHT_OFFSET
+      hPos.z + Math.cos(this.rig.yaw) * DungeonRenderer.HERO_LIGHT_OFFSET
     );
     // The torch (gameplay depth phase 2) sets how much light the hero carries. torchFrame eases between stances,
     // sputters as the oil runs out, and plays the burn-out (a dying ember, then smoke) when it gutters.
@@ -8395,8 +7715,8 @@ export class DungeonRenderer {
     if (this.vision) stepVisionField(this.vision, rawDt, tf.visionFade);
     // embers drift down from a starving flame; smoke curls off a dead wick
     if (!this.reduceMotion && this.heroVisual.root.visible) {
-      const tx = hPos.x + Math.sin(this.camYaw) * 0.32 + Math.cos(this.camYaw) * 0.18;
-      const tz = hPos.z + Math.cos(this.camYaw) * 0.32 - Math.sin(this.camYaw) * 0.18;
+      const tx = hPos.x + Math.sin(this.rig.yaw) * 0.32 + Math.cos(this.rig.yaw) * 0.18;
+      const tz = hPos.z + Math.cos(this.rig.yaw) * 0.32 - Math.sin(this.rig.yaw) * 0.18;
       for (let k = 0; k < tf.embers; k++) {
         this.pool.emit(tx + (Math.random() - 0.5) * 0.12, 1.28, tz + (Math.random() - 0.5) * 0.12,
           (Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.5, (Math.random() - 0.5) * 0.5,
@@ -8414,9 +7734,9 @@ export class DungeonRenderer {
     // Keep cool grazing rim light behind the hero relative to camera yaw so silhouettes always separate cleanly
     this.rimLight.target.position.set(hPos.x, 0.4, hPos.z);
     this.rimLight.position.set(
-      hPos.x - Math.sin(this.camYaw + 0.42) * 16,
+      hPos.x - Math.sin(this.rig.yaw + 0.42) * 16,
       9.5,
-      hPos.z - Math.cos(this.camYaw + 0.42) * 16
+      hPos.z - Math.cos(this.rig.yaw + 0.42) * 16
     );
 
     // Gentle organic drift for localized ground mist patches (strictly on explored/visible floor tiles)
@@ -8471,7 +7791,7 @@ export class DungeonRenderer {
           allyKey += `|${(ally.root.position.x * 20) | 0},${(ally.root.position.z * 20) | 0}`;
         }
       }
-      const cutKey = `${this.builtDepth}|${this.engine.state.turn}|${(hPos.x * 20) | 0},${(hPos.z * 20) | 0}|${(this.camYaw * 100) | 0}${allyKey}`;
+      const cutKey = `${this.builtDepth}|${this.engine.state.turn}|${(hPos.x * 20) | 0},${(hPos.z * 20) | 0}|${(this.rig.yaw * 100) | 0}${allyKey}`;
       if (cutKey !== this.wallCutawayKey) {
         this.wallCutawayKey = cutKey;
         this.wallCutawaySettled = false;
@@ -8479,8 +7799,8 @@ export class DungeonRenderer {
       if (!this.wallCutawaySettled) {
         const mark = floor.inscription;
         const carving = mark?.seen && this.propMap.get('inscription')?.obj;
-        const camDirX = -Math.sin(this.camYaw);
-        const camDirZ = -Math.cos(this.camYaw);
+        const camDirX = -Math.sin(this.rig.yaw);
+        const camDirZ = -Math.cos(this.rig.yaw);
         let dirty = false;
         const wLerp = Math.min(1, dt * 10);
         for (let i = 0; i < this.wallCoords.length; i++) {
@@ -8680,7 +8000,7 @@ export class DungeonRenderer {
         const tile = child.userData.grassTile as { x: number; y: number } | undefined;
         if (tile) {
           grassSubjects ??= this.thingsInView();
-          partGrass(child, grassCovers(tile.x, tile.y, grassSubjects, this.camYaw), dt, this.reduceMotion);
+          partGrass(child, grassCovers(tile.x, tile.y, grassSubjects, this.rig.yaw), dt, this.reduceMotion);
         }
         if (!swayInstancedGrass(child, this.elapsed, this.reduceMotion)) swayGrass(child, this.elapsed, this.reduceMotion);
       } else if (child.userData.fireLayers) {
@@ -8862,7 +8182,7 @@ export class DungeonRenderer {
           const path = fx.path!;
           const t = p * (path.length - 1), i = Math.min(path.length - 2, Math.floor(t));
           if (i >= 0) m.position.set(path[i].x + (path[i + 1].x - path[i].x) * (t - i), 0, path[i].y + (path[i + 1].y - path[i].y) * (t - i));
-          m.rotation.y = this.camYaw;
+          m.rotation.y = this.rig.yaw;
           if (fx.pose === 'kneel') m.scale.y = 0.72 - 0.1 * Math.sin(Math.min(1, p * 1.6) * Math.PI);
           else if (!this.reduceMotion && fx.pose === 'work') m.rotation.z = 0.28 * Math.sin(fx.age * 5.2);
           else if (!this.reduceMotion && fx.pose === 'walk' && path.length > 1) m.position.y = Math.abs(Math.sin(fx.age * 6.5)) * 0.035;
@@ -8870,10 +8190,10 @@ export class DungeonRenderer {
           // thickens slowly, stands, thins away; it never pops in or flashes
           const m = fx.mesh as THREE.Mesh;
           (m.material as THREE.MeshBasicMaterial).opacity = (fx.peak ?? 0.5) * Math.min(1, prog / 0.3) * Math.min(1, (1 - prog) / 0.45);
-          m.rotation.y = this.camYaw;
+          m.rotation.y = this.rig.yaw;
           if (!this.reduceMotion && fx.spin) {
-            m.position.x += Math.cos(this.camYaw) * fx.spin * rawDt;
-            m.position.z -= Math.sin(this.camYaw) * fx.spin * rawDt;
+            m.position.x += Math.cos(this.rig.yaw) * fx.spin * rawDt;
+            m.position.z -= Math.sin(this.rig.yaw) * fx.spin * rawDt;
           }
         } else if (fx.kind === 'ring') {
           fx.mesh.scale.setScalar(1 + prog * 3.8);
@@ -8939,137 +8259,15 @@ export class DungeonRenderer {
     // Themed-room life: drips from the vault, dust sifting down, shrine motes, brazier embers; water stirs
     this.updateAmbientLife(rawDt, curFloor, hPos);
 
-    // Region Arrival Camera Sweep (#2580 item 9)
-    if (this.regionSweepTimer > 0) {
-      this.regionSweepTimer = Math.max(0, this.regionSweepTimer - rawDt);
-      const p = this.regionSweepTimer / 1.4;
-      this.camYaw = this.regionSweepYawBase + Math.sin(p * Math.PI) * 0.16;
-    }
-
     // Particles
     this.pool.update(dt, this.glowMat.uniforms.uScale.value as number, curFloor);
 
     // Fading floor hit splats (#2575)
     this.floorSplats.update(rawDt, (x, z) => visibleEffectTile(curFloor, x, z));
 
-    // Camera follow & isometric placement. Following the hero, the target leans a little toward nearby foes or the
-    // room's middle (cameraComposition.ts); recomputed per turn, eased slowly, so fast turns don't make it swim.
-    this.frameRoom();
-    if (this.followHero) {
-      const st = this.engine.state;
-      const fl = this.engine.getFloor();
-      const key = `${st.turn}|${st.hero.x},${st.hero.y}|${fl.depth}|${this.camera.zoom.toFixed(2)}`;
-      if (key !== this.composeKey) {
-        this.composeKey = key;
-        const viewH = (this.frustumSize * this.camModeZoom) / Math.max(0.1, this.camera.zoom);
-        const lean = composeLean({
-          hero: st.hero,
-          floor: fl,
-          foes: fl.enemies,
-          points: [fl.exit, ...fl.chests.filter((c) => !c.opened)],
-          maxLean: viewH * 0.16,
-          solid: this.composeSolidSet,
-          doorTypes: this.composeDoorSet,
-          rangedTarget: fl.enemies.find((e) => e.hp > 0 && !e.isAlly && fl.tiles[e.y * fl.width + e.x]?.visible && Math.max(Math.abs(e.x - st.hero.x), Math.abs(e.y - st.hero.y)) > 1.6) ?? null,
-        });
-        this.composeGoal.set(lean.x, 0, lean.z);
-      }
-    } else {
-      this.composeGoal.set(0, 0, 0);
-    }
-    // a landmark's moment: lean further toward it, unless something awake is close (the fight comes first)
-    if (this.landmarkBeat) {
-      const beat = this.landmarkBeat;
-      const st = this.engine.state;
-      const fl = this.engine.getFloor();
-      const threat = fl.enemies.some((e) => e.hp > 0 && !e.isAlly && e.aiState === 'hunting' && Math.max(Math.abs(e.x - st.hero.x), Math.abs(e.y - st.hero.y)) <= 7);
-      if (this.elapsed > beat.until || threat || !this.followHero) {
-        this.landmarkBeat = null;
-        this.composeKey = '';
-      } else {
-        const viewH = (this.frustumSize * this.camModeZoom) / Math.max(0.1, this.camera.zoom);
-        const dx = beat.x - st.hero.x;
-        const dz = beat.z - st.hero.y;
-        const len = Math.hypot(dx, dz);
-        const cap = viewH * 0.24;
-        const k = len > cap ? cap / len : 0.7;
-        this.composeGoal.set(dx * k, 0, dz * k);
-      }
-    }
-    this.composeNow.lerp(this.composeGoal, 1 - Math.exp(-2.6 * Math.min(0.5, rawDt)));
-    if (this.composeNow.distanceToSquared(this.composeGoal) < 1e-5) this.composeNow.copy(this.composeGoal);
-    const desiredTarget = this.roomView
-      ? this.desiredTargetTmp.set(this.roomView.x, 0, this.roomView.z)
-      : this.followHero
-      ? this.desiredTargetTmp.set(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
-      : this.desiredTargetTmp.set(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
-    // Follow the already interpolated hero closely. Manual pan and hit-stop retain their slower easing.
-    const followRate = this.roomView ? (this.reduceMotion ? 1000 : 6) : this.followHero ? 14 : 8;
-    const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-followRate * Math.min(0.5, this.lastFrameSec));
-    this.camTarget.lerp(desiredTarget, camK);
-
-    let shakeX = 0;
-    let shakeZ = 0;
-    if (!this.reduceMotion) {
-      if (this.trauma > 0) {
-        this.trauma = Math.max(0, this.trauma - rawDt * 2.1);
-        const mag = this.trauma * this.trauma * 0.42;
-        shakeX += (Math.sin(this.elapsed * 58) + (Math.random() - 0.5)) * mag;
-        shakeZ += (Math.cos(this.elapsed * 63) + (Math.random() - 0.5)) * mag;
-      }
-      if (this.shakeTime > 0) {
-        this.shakeTime = Math.max(0, this.shakeTime - rawDt);
-        shakeX += (Math.random() - 0.5) * this.shakeIntensity;
-        shakeZ += (Math.random() - 0.5) * this.shakeIntensity;
-      }
-    }
-
-    // camera pitch/framing glide toward the chosen mode (or the photo-mode tilt)
-    this.camPitch += (this.camPitchTarget - this.camPitch) * Math.min(1, rawDt * 6);
-    if (Math.abs(this.camModeZoomTarget - this.camModeZoom) > 0.002) {
-      this.camModeZoom += (this.camModeZoomTarget - this.camModeZoom) * Math.min(1, rawDt * 6);
-      this.handleResize();
-    }
-    const camR = Math.hypot(24, 21);
-    const camDist = Math.cos(this.camPitch) * camR;
-    const camElev = Math.sin(this.camPitch) * camR;
-    this.camera.position.set(
-      this.camTarget.x + Math.sin(this.camYaw) * camDist + shakeX,
-      camElev,
-      this.camTarget.z + Math.cos(this.camYaw) * camDist + shakeZ
-    );
-    this.camera.lookAt(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
-    if (this.viewCam === this.persp) {
-      // same direction and framing as the orthographic view: the visible height at the hero matches the frustum
-      const fs = (this.camera.top - this.camera.bottom) / this.camera.zoom;
-      const d = fs / 2 / Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
-      this.perspTargetTmp.set(this.camTarget.x + shakeX, 0, this.camTarget.z + shakeZ);
-      this.perspDirTmp.copy(this.camera.position).sub(this.perspTargetTmp).normalize();
-      this.persp.position.copy(this.perspTargetTmp).addScaledVector(this.perspDirTmp, d);
-      this.persp.lookAt(this.perspTargetTmp);
-      const w = Math.max(1, this.container.clientWidth);
-      const h = Math.max(1, this.container.clientHeight);
-      if (this.persp.aspect !== w / h) this.persp.aspect = w / h;
-      const vo = this.camera.view;
-      if (vo && vo.enabled) this.persp.setViewOffset(w, h, vo.offsetX, vo.offsetY, w, h);
-      else this.persp.clearViewOffset();
-      this.persp.updateProjectionMatrix();
-    }
-    if (this.renderPass) this.renderPass.camera = this.viewCam;
-
-    // Calibrate linear depth fog to active camera distance so the hero's room stays crisp and clear (0% dimming),
-    // while far explored corridors and edges recede gently into cool atmospheric shadow.
-    if (this.scene.fog instanceof THREE.Fog) {
-      const activeCamDist =
-        this.viewCam === this.persp
-          ? this.persp.position.distanceTo(this.camTarget)
-          : camR;
-      const isClose = this.viewCam === this.persp;
-      // zoomed out past the old limit, the far edge of the view is further off: push the fog back with it
-      const wide = Math.max(0, Math.max(this.frustumSize, this.roomView ? this.frustumSize * this.camModeZoom : 0) - 24) * 0.6;
-      this.scene.fog.near = activeCamDist + (isClose ? 5.5 : 7.5) + wide;
-      this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0) + wide;
-    }
+    this.rig.update(hPos, dt, rawDt, this.lastFrameSec);
+    if (this.renderPass) this.renderPass.camera = this.rig.view;
+    if (this.scene.fog instanceof THREE.Fog) Object.assign(this.scene.fog, this.rig.fogRange());
 
     this.updateModelLod(now);
     this.syncPointLightOcclusion();
@@ -9089,7 +8287,7 @@ export class DungeonRenderer {
     }
     this.renderer.info.reset();
     this.gpuTimer?.begin(now);
-    const compact = beginCompactDraw(this.worldGroup, this.viewCam);
+    const compact = beginCompactDraw(this.worldGroup, this.rig.view);
     if (this.shadowDirty && this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowDirty = false;
@@ -9098,7 +8296,7 @@ export class DungeonRenderer {
       if (this.postEnabled) {
         this.composer.render();
       } else {
-        this.renderer.render(this.scene, this.viewCam);
+        this.renderer.render(this.scene, this.rig.view);
       }
     } finally {
       endCompactDraw(compact);
@@ -9116,7 +8314,7 @@ export class DungeonRenderer {
       for (let i = 0; i < fl.tiles.length; i++) {
         const t = fl.tiles[i];
         if (!t.visible || isOpaque(t.type)) continue;
-        v.set(i % fl.width, 0, Math.floor(i / fl.width)).project(this.viewCam);
+        v.set(i % fl.width, 0, Math.floor(i / fl.width)).project(this.rig.view);
         if (v.x < lo) lo = v.x;
         if (v.x > hi) hi = v.x;
       }
@@ -9139,7 +8337,7 @@ export class DungeonRenderer {
         const k = fl.age / fl.duration;
         const rise = 1 - (1 - k) * (1 - k);
         const v = new THREE.Vector3(fl.worldX, fl.worldY + rise * 0.75, fl.worldZ);
-        v.project(this.viewCam);
+        v.project(this.rig.view);
         const pop = this.reduceMotion || fl.age >= 0.14 ? 1 : 1 + (1 - fl.age / 0.14) * 0.55;
         projected.push({
           id: fl.id,

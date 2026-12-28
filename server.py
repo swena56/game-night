@@ -2820,7 +2820,12 @@ class Handler(BaseHTTPRequestHandler):
             self._write_body(sw_body)
             return
         fname, ctype = file_entry
-        etag, body, gz, br = static_body(fname, ctype)
+        try:
+            etag, body, gz, br = static_body(fname, ctype)
+        except FileNotFoundError:  # an update took it away since the last look round
+            with _CACHE_LOCK:
+                Handler.files.pop(url.path, None)
+            return self.send_json(404, {"error": "Not found"})
         encoding = None
         cache_control = ("public, max-age=86400"
                          if url.path.startswith(("/vendor/", "/fonts/", "/icons/")) or url.path == "/tabletop-home.webp"

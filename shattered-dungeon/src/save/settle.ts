@@ -262,6 +262,7 @@ export function settleCoopRun(cs: CoopGameState, playerId: string, now = new Dat
     finalGear: wornItems(me).map((i) => i.name),
     relics: me.runRelics?.length ? [...me.runRelics] : undefined, sanityLow: cs.chronicle?.sanityLow,
     party: cs.heroOrder.map((id) => cs.heroes[id]?.playerName).filter((n): n is string => Boolean(n)),
+    aids: me.aids?.length ? [...me.aids] : undefined,
   };
   const out: Settlement = { ...none, record };
   out.saved = commit(() => {

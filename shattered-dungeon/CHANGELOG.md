@@ -2,6 +2,32 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.8.0: together, and for everyone
+
+### With friends
+- **An evening, not a month:** a room of two people or more now gets five floors, down to the first guardian and out again with the prize. Alone it is still all 25. Pick a length under the room's options to decide for yourself.
+- **Aids in a party:** Thick Skin, Long Wick and Calm Mind work in co-op. Each player picks their own, on the first floor or when they join later, and nobody else is told.
+- The end of a party run says how long you played, how much of it you spent waiting for one another, and mostly for what.
+- An action given in the moment you reconnect is carried out. It used to be lost.
+
+### Easier to read, easier to play
+- Before your first run the title offers text size, colours, the aids and speech in one place. Begin the run to skip it. It stays under Settings, Accessibility.
+- **Speak every turn** (Settings, Accessibility) tells a screen reader what each turn did: where you stand, your health, who hunts you and from which side, and what lies near. Most blows used to go unsaid.
+- A screen reader now passes single letters on to the game, and reads the same line twice when it happens twice.
+
+### The whole game by keyboard
+- **Diagonal steps without a number pad:** Home, Page Up, End and Page Down.
+- Enter leaves a hazard when its button shows.
+- In the bag, the item that lights up is the one Enter uses. After moving with the arrows it could be another. W, A, S and D move there too.
+- Escape puts a level's choice off until later, as its button does. It used to open the pause menu. Choosing with 1 to 3 no longer uses a quick slot as well.
+- Sliders, lists and text fields in a window keep their own arrow keys.
+- The Ember Psalter shields you when you press Enter without moving its marker, and the banner says so. The marker had to be moved off and back.
+
+### Faults
+- **An honest daily or weekly run could be refused by its board.** Finding all three lore pages of a region gave 2 health here and none when the server played the run again. Such runs now count the pages found on that run, the same for everybody.
+- A shared run code plays the same whatever your journal holds.
+- On a phone, the quick slots, the hero's portrait and the buttons in windows are 44 px high. They were 40 and 42.
+
 ## 1.7.0: easier to read, easier to learn
 
 ### Fights

@@ -17,6 +17,9 @@ export type TargetMode =
   | { kind: 'flare' }
   | { kind: 'spirit_spark' };
 
+/** Things with a use of their own on whoever holds them (engine.zapItem): Enter without moving the marker means yourself. */
+export const worksOnSelf = (item: { templateId: string } | null | undefined): boolean => item?.templateId === 'holy_tome';
+
 export interface KickChoice {
   x: number;
   y: number;

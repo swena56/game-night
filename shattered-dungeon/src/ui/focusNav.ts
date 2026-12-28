@@ -109,6 +109,13 @@ export function isTextEntryElement(node: Element | null): boolean {
   return (node as HTMLElement).isContentEditable === true;
 }
 
+/** Whether the focused field needs this arrow for itself: a slider and a line of text go sideways, a list and a set of round buttons both ways. */
+export function keepsArrow(node: Element | null, dir: NavDirection): boolean {
+  if (node?.tagName === 'SELECT') return true;
+  if (node?.tagName === 'INPUT' && (node as HTMLInputElement).type === 'radio') return true;
+  return isTextEntryElement(node) && (dir === 'left' || dir === 'right');
+}
+
 /**
  * #94: Spatial 2D focus navigation for modals, merchant screens, and talent trees.
  * Picks the nearest focusable element in the requested direction; falls back to linear order when rects are zero.
@@ -171,6 +178,7 @@ export function moveFocusGrid(el: HTMLElement, dir: NavDirection): boolean {
  * Supports Tab/Shift-Tab, Arrow keys, WASD (outside text inputs), and Escape.
  */
 export function handleModalKeyNav(el: HTMLElement, e: KeyboardEvent, onClose?: () => void): boolean {
+  if (e.defaultPrevented) return false; // the window's own keys come first (the bag chooses an item with the arrows)
   if (e.key === 'Tab') return trapTab(el, e);
   if (e.key === 'Escape' && onClose) {
     e.preventDefault();
@@ -179,7 +187,7 @@ export function handleModalKeyNav(el: HTMLElement, e: KeyboardEvent, onClose?: (
   }
   const dir = RETICLE_DIR_KEYS[e.key];
   if (!dir) return false;
-  if ((e.key.length === 1) && isTextEntryElement(document.activeElement)) return false;
+  if (e.key.length === 1 ? isTextEntryElement(document.activeElement) : keepsArrow(document.activeElement, dir)) return false;
   e.preventDefault();
   return moveFocusGrid(el, dir);
 }

@@ -176,13 +176,13 @@ export const CoopLobbyModal: React.FC<CoopLobbyModalProps> = ({
 
             <div className="spd-action-row" style={{ justifyContent: 'flex-start' }}>
               <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(5, true)}>
-                Create Cisterns Co-op (5F)
+                New party, 5 floors
               </button>
-              <button className="spd-btn spd-btn-accent" disabled={!connected} onClick={() => handleCreate(25, true)}>
-                Create Full Campaign (25F)
+              <button className="spd-btn" disabled={!connected} onClick={() => handleCreate(25, true)}>
+                The full descent, 25 floors
               </button>
-              <button className="spd-btn" disabled={!connected} onClick={() => handleCreate(25, false)}>
-                Private Room
+              <button className="spd-btn" disabled={!connected} onClick={() => handleCreate(5, false)}>
+                Private party
               </button>
             </div>
 

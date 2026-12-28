@@ -26,6 +26,7 @@ import { chebyshev, getTile, hasLineOfSight, isPassable, shotReaches } from '../
 import { diagonalBlocked, findPath } from '../core/pathfinding';
 import { TileType, type DungeonFloor, type HeroClass, type Item } from '../core/types';
 import { HERO_CLASS_DEFS, UNIVERSAL_TALENTS } from '../core/content';
+import { WELL_READ } from './wellRead';
 import { botTalentScore, openTalents } from '../core/talentPaths';
 import { botRelicPick } from '../core/relics';
 import { botEdgePick, EDGE_DEFS } from '../core/loot';
@@ -199,6 +200,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     difficulty,
     heroClass,
     maxDepth,
+    loreKnown: WELL_READ,
     ascensionLevel: opts.ascension ?? 0,
     ...(u ? { unlockedBoons: u.boons, unlockedRelics: u.relics, unlockedEncounters: u.encounters, unlockedKits: u.kits, altKit: true } : {}),
   });

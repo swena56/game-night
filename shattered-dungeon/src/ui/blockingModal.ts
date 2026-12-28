@@ -118,6 +118,8 @@ export interface EscapeContext {
   sandboxOpen: boolean;
   replayOpen: boolean;
   modal: ActiveModal;
+  /** The choice of a talent, drawn from the run's state and not from `modal`: Escape puts it off. */
+  levelUpOpen: boolean;
   chasmPrompt: boolean;
   tipOpen: boolean;
   ctxTip: boolean;
@@ -132,6 +134,7 @@ export type EscapeAction =
   | 'closeSandbox'
   | 'closeReplay'
   | 'closeModal'
+  | 'laterLevelUp'
   | 'closeChasmPrompt'
   | 'dismissTips'
   | 'closeCtxTip'
@@ -156,6 +159,7 @@ export function resolveEscapeAction(ctx: EscapeContext): EscapeAction {
   if (ctx.sandboxOpen) return 'closeSandbox';
   if (ctx.replayOpen) return 'closeReplay';
   if (ctx.modal !== 'none') return 'closeModal';
+  if (ctx.levelUpOpen) return 'laterLevelUp';
   if (ctx.chasmPrompt) return 'closeChasmPrompt';
   if (ctx.tipOpen) return 'dismissTips';
   if (ctx.ctxTip) return 'closeCtxTip';

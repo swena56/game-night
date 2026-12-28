@@ -64,6 +64,19 @@ def test_registered_and_flow():
 
     # Verify full server.Room integration with a Bot + Short Run setting
     import server
+    # Without a choice, friends get five floors and somebody alone (bots don't count) the whole descent
+    for people, bots, choice, floors in ((1, 0, None, 25), (1, 2, None, 25), (2, 0, None, 5), (3, 1, None, 5), (2, 0, "full", 25), (2, 0, "medium", 15), (1, 0, "quick", 5), (2, 0, "rush", 25)):
+        r = server.Room("LEN")
+        ps = [r.add_player(n) for n in ("Ada", "Bo", "Cy")[:people]]
+        for _ in range(bots):
+            r.add_bot("normal")
+        r.change_settings(ps[0], {"game": "shattered"})
+        if choice:
+            r.change_settings(ps[0], {"run_length": choice})
+        r.start(check_unlock=False)
+        v = r.view(ps[0])["shattered"]
+        assert (v["maxDepth"], v["bossRush"]) == (floors, choice == "rush"), (people, bots, choice, v["maxDepth"])
+
     r = server.Room("TEST")
     p = r.add_player("Alice")
     r.add_bot("normal")

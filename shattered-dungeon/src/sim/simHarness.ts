@@ -15,6 +15,7 @@ import { TUNING_VERSION, withTuning, type Tuning } from '../core/tuning';
 import type { GameConfig, GameState, HeroClass, SimEvent } from '../core/types';
 import { AGENTS } from './agents';
 import type { BotOptions, RunResult } from './balanceBot';
+import { WELL_READ } from './wellRead';
 import { commandError, isPlayerCommand } from './commands';
 import { InvariantWatch } from './invariants';
 import { watchRun, type RunMetrics } from './metrics';
@@ -39,6 +40,8 @@ export interface SimConfig {
   ascension?: number;
   unlocks?: 'none' | 'all';
   challenges?: GameConfig['challenges'];
+  /** Lore pages the hero's player had before; every one unless told otherwise (wellRead.ts). */
+  loreKnown?: string[];
   /** Invariant check cadence in bot steps (0 = off). */
   checkEvery?: number;
   /** Bot steps without the turn counter moving before the run counts as stalled. */
@@ -143,6 +146,7 @@ export function engineConfigFor(c: SimConfig): GameConfig {
     heroClass: c.heroClass,
     maxDepth: c.maxDepth ?? 25,
     ascensionLevel: c.ascension ?? 0,
+    loreKnown: c.loreKnown ?? WELL_READ,
     ...(c.challenges?.length ? { challenges: c.challenges } : {}),
     ...(u ? { unlockedBoons: u.boons, unlockedRelics: u.relics, unlockedEncounters: u.encounters, unlockedKits: u.kits, altKit: true } : {}),
   };

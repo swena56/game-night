@@ -10,7 +10,8 @@ import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, previewFall, rescueCall, tickSetPieces } from './actions/setpieces';
 import { describeInscription, noticeInscription, readInscription } from './inscriptions';
-import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
+import { fireGear, gearOnBlow, gearOnStruck, tickGear, type GearCtx } from './actions/gear';
+import { softened } from './actions/hurt';
 import { AFFIX_BY_ID } from './affixData';
 import { gearStat } from './gearMods';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
@@ -23,7 +24,7 @@ import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, 
 import { bossGold, ECONOMY, ELITE_DROPS, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
 import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount, shyMerchant, tradesWith } from './merchantStock';
 import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
-import { runeDamageMultiplier, RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
+import { RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
 import { saveLoadout, swapLoadout, type LoadoutSlot } from './loadouts';
 import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from './crafting';
 import { openBox, type GambleTier } from './gambling';
@@ -6050,12 +6051,7 @@ export class GameEngine {
   private damageHero(amount: number, source: string, attackerId?: string): void {
     const hero = this.state.hero;
     if (amount <= 0 || this.state.status !== 'playing') return;
-    const runeMult = runeDamageMultiplier(hero.equipment.armor, source);
-    if (runeMult < 1) {
-      amount = Math.max(1, Math.round(amount * runeMult));
-    }
-    amount = hazardDamage(hero, amount, source, Boolean(attackerId));
-    if (hero.aid?.hurt) amount = Math.max(1, Math.round(amount * hero.aid.hurt));
+    amount = softened(hero, amount, source, Boolean(attackerId));
     // Early floors: once per floor, a damage-over-time tick leaves you at 1 HP instead of killing you (#2589 item 2)
     if (
       hero.hp - amount <= 0 &&
@@ -6325,6 +6321,16 @@ export class GameEngine {
     }
     this.syncMeta();
     this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  /** Aids picked on the way in, for a run nobody has taken a step in. */
+  public chooseAids(raw: unknown): boolean {
+    const cfg = this.state.config;
+    if (this.state.turn > 0 || cfg.practice || cfg.scenario) return false;
+    const ids = sanitizeAids(raw);
+    cfg.aids = ids.length ? ids : undefined;
+    this.state.hero.aid = aidMults(ids);
     return true;
   }
 
@@ -6675,12 +6681,15 @@ export class GameEngine {
           this.addLog(hoard ? `💰 A hoard! ${gi.item.quantity} gold.` : `Picked up ${gi.item.quantity} gold.`, 'loot');
         } else if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
           const lore = LORE_PAGES.find((p) => p.id === gi.item.loreId);
-          const { list, isNew } = collectLorePage(gi.item.loreId);
+          collectLorePage(gi.item.loreId); // the journal of this device; what the page does here is the run's own affair, or no server could play it again
+          const had = [...(this.state.config.loreKnown ?? []), ...(this.state.lorePages ?? [])];
+          const isNew = !had.includes(gi.item.loreId);
+          if (isNew) (this.state.lorePages ??= []).push(gi.item.loreId);
           this.events.emit({ type: 'item_pickup', x, y, itemName: lore?.title ?? 'Lore Page' });
           this.addLog(`📜 Found Lore Page: "${lore?.title ?? 'Ancient Note'}" (added to Journal).`, 'positive');
           if (isNew && lore) {
             const regionPages = LORE_PAGES.filter((p) => p.region === lore.region);
-            if (regionPages.every((p) => list.includes(p.id))) {
+            if (regionPages.every((p) => p === lore || had.includes(p.id))) {
               hero.maxHp += 2;
               hero.hp = Math.min(hero.maxHp, hero.hp + 2);
               this.addLog(`✨ Region Lore Complete (${REGION_META[lore.region].name})! Permanent +2 Max HP bonus!`, 'positive');
@@ -6788,7 +6797,7 @@ export class GameEngine {
     return { ...item, id: this.allocId(), quantity: 1 };
   }
 
-  private findHeroItemById(id?: string): Item | undefined {
+  public findHeroItemById(id?: string): Item | undefined {
     if (!id) return undefined;
     const h = this.state.hero;
     return ownItem(h, id);

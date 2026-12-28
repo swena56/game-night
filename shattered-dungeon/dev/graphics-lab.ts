@@ -9,7 +9,7 @@ import type { GameEngine } from '../src/core/engine';
 import type { ParticlePool } from '../src/render/particles';
 import type { Material, Mesh, Object3D, Texture } from 'three';
 
-type DebugRenderer = Pick<DungeonRenderer, 'setGraphicsQuality' | 'setReduceMotion' | 'poke' | 'capturePng' | 'recenter' | 'getPerfStats'> & {
+type DebugRenderer = Pick<DungeonRenderer, 'setGraphicsQuality' | 'setReduceMotion' | 'poke' | 'capturePng' | 'rig' | 'getPerfStats'> & {
   pool: ParticlePool;
   scene: Object3D;
   renderer: { toneMappingExposure: number };
@@ -179,7 +179,7 @@ if (!isDebugHost()) {
     const { renderer, engine } = current();
     if (!renderer || !engine) return;
     engine.debugLoadTestMap(Number(select('region').value));
-    renderer.recenter(true); apply(); refreshMaterials();
+    renderer.rig.recenter(true); apply(); refreshMaterials();
   };
   byId<HTMLButtonElement>('emit').onclick = () => burst(Math.max(1, Math.min(20, Math.floor(Number(byId<HTMLInputElement>('bursts').value) || 1))));
   byId<HTMLButtonElement>('stress').onclick = () => burst(20);
@@ -205,7 +205,7 @@ if (!isDebugHost()) {
     const pairs = harness.runAll(matrix, {
       loadScene: (regionIndex) => {
         engine.debugLoadTestMap(regionIndex);
-        renderer.recenter(true);
+        renderer.rig.recenter(true);
         apply();
       },
       triggerCombatFrame: () => {

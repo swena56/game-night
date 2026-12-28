@@ -133,6 +133,7 @@ describe('blockingModal classifier & unified Escape rules (TW-107)', () => {
 
   it('resolves Escape key layers in strict top-down priority order', () => {
     const base: EscapeContext = {
+      levelUpOpen: false,
       titleOpen: false,
       photoMode: false,
       abandonAsk: false,
@@ -155,6 +156,9 @@ describe('blockingModal classifier & unified Escape rules (TW-107)', () => {
     expect(resolveEscapeAction({ ...base, ctxTip: true, tipOpen: true })).toBe('dismissTips');
     expect(resolveEscapeAction({ ...base, tipOpen: true, chasmPrompt: true })).toBe('closeChasmPrompt');
     expect(resolveEscapeAction({ ...base, chasmPrompt: true, modal: 'inventory' })).toBe('closeModal');
+    // a talent is put off, with no pause menu opened behind the window (1.8); a menu opened over it closes first
+    expect(resolveEscapeAction({ ...base, tipOpen: true, levelUpOpen: true })).toBe('laterLevelUp');
+    expect(resolveEscapeAction({ ...base, levelUpOpen: true, modal: 'pause' })).toBe('closeModal');
     expect(resolveEscapeAction({ ...base, modal: 'inventory', replayOpen: true })).toBe('closeReplay');
     expect(resolveEscapeAction({ ...base, replayOpen: true, sandboxOpen: true })).toBe('closeSandbox');
     expect(resolveEscapeAction({ ...base, sandboxOpen: true, abandonAsk: true })).toBe('closeAbandonAsk');
@@ -313,7 +317,12 @@ describe('targeting controller helpers (TW-107)', () => {
 describe('App.tsx architecture wiring (TW-107)', () => {
   it('delegates modal/prompt hosting, inspect card, co-op banners, and exposes blockingModal pause hook', () => {
     const app = readFileSync(new URL('../src/ui/App.tsx', import.meta.url), 'utf8');
-    expect(app).toMatch(/import \{ hasBlockingModal,isGameplayKeyBlocked,resolveEscapeAction/);
+    expect(app).toMatch(/import \{ hasBlockingModal\b/);
+    expect(app).toMatch(/useGameKeys\(input\);/);
+    expect(app).toMatch(/<ContextRow\b/);
+    const keys = readFileSync(new URL('../src/ui/gameKeys.ts', import.meta.url), 'utf8');
+    expect(keys).toMatch(/import \{ isGameplayKeyBlocked, resolveEscapeAction/);
+    expect(app.split('\n').length).toBeLessThan(4500); // it had grown past 5,000
     expect(app).toMatch(/import\('\.\/PromptHost'\)/);
     expect(app).toMatch(/import\('\.\.\/render\/scene'\)/);
     expect(app).toMatch(/import\('\.\.\/audio\/runtime'\)/);

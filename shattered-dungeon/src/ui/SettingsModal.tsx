@@ -10,6 +10,8 @@ import { ProgressFile, type ProgressPort } from './ProgressFile';
 import { ColorVisionPalettePreview } from './Section10Panels';
 import { Credits } from './Credits';
 import { UiIcon } from './UiIcon';
+import { AidChoices } from './EasySetup';
+import { Choice, Section, Slider, Toggle } from './settingsControls';
 
 const TABS = [
   ['display', 'Display'],
@@ -38,68 +40,6 @@ const GRAPHICS_FIELDS: { key: keyof GraphicsOverrides; label: string; options: [
   { key: 'atmosphere', label: 'Mist and ambient particles', options: [['false', 'Off'], ['true', 'On']] },
 ];
 
-const pct = (v: number) => `${Math.round(v * 100)}%`;
-
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <section className="spd-set-section" aria-label={title}>
-    <h4>{title}</h4>
-    {children}
-  </section>
-);
-
-const Toggle: React.FC<{ label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; testId?: string }> = ({
-  label, hint, checked, onChange, disabled, testId,
-}) => (
-  <label className={`spd-set-row ${disabled ? 'is-disabled' : ''}`}>
-    <span className="spd-set-label">
-      {label}
-      {hint && <small>{hint}</small>}
-    </span>
-    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
-  </label>
-);
-
-const Slider: React.FC<{ label: string; hint?: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; testId?: string }> = ({
-  label, hint, value, onChange, min = 0, max = 1, step = 0.05, testId,
-}) => (
-  <label className="spd-set-row">
-    <span className="spd-set-label">
-      {label}
-      {hint && <small>{hint}</small>}
-    </span>
-    <span className="spd-set-slider">
-      <input type="range" min={min} max={max} step={step} value={value} aria-valuetext={pct(value)} onChange={(e) => onChange(parseFloat(e.target.value))} data-testid={testId} />
-      <output>{pct(value)}</output>
-    </span>
-  </label>
-);
-
-interface ChoiceProps<T extends string | number> {
-  label: string;
-  hint?: string;
-  value: T | null;
-  options: readonly (readonly [T, string])[];
-  onChange: (v: T) => void;
-  testId?: string;
-}
-function Choice<T extends string | number>({ label, hint, value, options, onChange, testId }: ChoiceProps<T>): React.ReactElement {
-  return (
-    <div className="spd-set-row is-choice">
-      <span className="spd-set-label">
-        {label}
-        {hint && <small>{hint}</small>}
-      </span>
-      <div className="spd-set-options" role="group" aria-label={label}>
-        {options.map(([id, text]) => (
-          <button key={id} type="button" className={`spd-btn ${value === id ? 'spd-btn-accent' : ''}`} aria-pressed={value === id} data-testid={testId && `${testId}-${id}`} onClick={() => onChange(id)}>
-            {text}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export const SettingsModal: React.FC<{
   prefs: UserPreferences;
   onChange: (next: UserPreferences) => void;
@@ -107,8 +47,10 @@ export const SettingsModal: React.FC<{
   hudLayout: HudLayoutPrefs;
   onHudLayoutChange: (next: HudLayoutPrefs) => void;
   progress?: ProgressPort;
+  /** What changing an aid does right now: in a party it can still reach the run under way. */
+  aidsNote?: string;
   initialTab?: SettingsTab;
-}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange, initialTab, progress }) => {
+}> = ({ prefs, onChange, onClose, hudLayout, onHudLayoutChange, initialTab, progress, aidsNote }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? lastTab);
   const [confirmReset, setConfirmReset] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -127,7 +69,7 @@ export const SettingsModal: React.FC<{
     onChange({ ...defaultPrefs(), heroTint: prefs.heroTint });
     onHudLayoutChange({ ...DEFAULT_HUD_LAYOUT });
   };
-  const panel = { prefs, onChange, set, hudLayout, onHudLayoutChange, progress };
+  const panel = { prefs, onChange, set, hudLayout, onHudLayoutChange, progress, aidsNote };
   return (
     <div className="spd-modal-backdrop" onClick={onClose}>
       <div className="spd-modal spd-settings" aria-labelledby="spd-settings-heading" data-testid="settings" onClick={(e) => e.stopPropagation()}>
@@ -167,6 +109,7 @@ interface PanelProps {
   hudLayout: HudLayoutPrefs;
   onHudLayoutChange: (next: HudLayoutPrefs) => void;
   progress?: ProgressPort;
+  aidsNote?: string;
 }
 
 const DisplayTab: React.FC<PanelProps> = ({ prefs, onChange, set, hudLayout, onHudLayoutChange }) => {
@@ -357,12 +300,16 @@ const ControlsTab: React.FC<PanelProps> = ({ prefs, set, hudLayout, onHudLayoutC
   </>
 );
 
-const AccessTab: React.FC<PanelProps> = ({ prefs, onChange, set }) => {
+const AccessTab: React.FC<PanelProps> = ({ prefs, onChange, set, aidsNote }) => {
   const mind = prefs.mindEffects ?? 'full';
   const vision = prefs.colorVision ?? 'off';
   const still = prefs.reduceMotion ? 'Already off with reduced motion' : undefined;
   return (
     <>
+      <Section title="Aids for a gentler run">
+        <p className="spd-hint-line">{aidsNote ?? 'For your next run. It counts like any other, but opens no Ascension level.'}</p>
+        <AidChoices value={prefs.aids ?? []} onChange={(aids) => set('aids', aids)} />
+      </Section>
       <Section title="Motion and flashing">
         <Toggle label="Reduce motion" hint="No screen shake, hit pauses or pulsing overlays" checked={prefs.reduceMotion} onChange={(v) => set('reduceMotion', v)} />
         <Toggle label="Camera shake" hint={still} disabled={prefs.reduceMotion} checked={!prefs.reduceMotion && prefs.combatShake !== false} onChange={(v) => set('combatShake', v)} />
@@ -388,6 +335,7 @@ const AccessTab: React.FC<PanelProps> = ({ prefs, onChange, set }) => {
         <Toggle label="Sound captions" hint="Important sounds in words, with their direction" checked={prefs.soundCaptions === true} onChange={(v) => set('soundCaptions', v)} testId="pref-captions" />
         <Toggle label="Audio guide" hint="Chimes from nearby doors, stairs, traps and lava" checked={Boolean(prefs.audioCues)} onChange={(v) => set('audioCues', v)} />
         <Toggle label="Announce the game log" hint="Screen readers speak danger, bosses and finds" checked={prefs.announceLog !== false} onChange={(v) => set('announceLog', v)} />
+        <Toggle label="Speak every turn" hint="For a screen reader: all that happens, health, where foes stand, which ways are open" disabled={prefs.announceLog === false} checked={prefs.announceLog !== false && Boolean(prefs.speakTurns)} onChange={(v) => set('speakTurns', v)} testId="pref-speak-turns" />
       </Section>
     </>
   );

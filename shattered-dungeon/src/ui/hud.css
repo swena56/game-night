@@ -210,7 +210,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .tw-nameline, .tw-stance, .tw-tile .spd-btn-label, .tw-tile .spd-qs-name, .tw-tile .spd-qs-key, .tw-tile .spd-keycap { display: none; }
   .tw-hud-left { width: auto; flex: 0 1 300px; gap: 3px; }
   .spd-hero-panel { gap: 0 6px; padding: 4px 6px 6px 4px; }
-  .spd-portrait { width: 40px; height: 40px; }
+  .spd-portrait { width: 44px; height: 44px; }
   .spd-portrait .spd-ui-icon { width: 24px; height: 24px; }
   .tw-vitals { gap: 4px; }
   .tw-supplies { flex-direction: row; gap: 3px; }
@@ -246,7 +246,6 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .tw-dock-main .tw-tile .spd-ui-icon { width: 18px; height: 18px; }
   .tw-dock-main .tw-tile .spd-btn-label { display: block; font-size: 10px; line-height: 1.05; font-weight: 700; letter-spacing: 0.01em; color: var(--bone); }
   .tw-dock-main .spd-bag-count { top: 1px; right: 2px; font-size: 9px; }
-  .tw-dock-slots .tw-tile, .spd-hud-compact .tw-dock-slots .tw-tile { height: 40px; }
   /* collapse the context row when empty so it never eats dungeon height; when present, scroll sideways with fade */
   .spd-ctx-row { grid-area: ctx; flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; height: 44px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
   .spd-ctx-row:empty { display: none; }
@@ -274,7 +273,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .spd-log { width: min(300px, 100%); }
   .spd-controls { flex-direction: row; align-items: flex-end; }
   .spd-ctx-row { flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 3px; max-height: calc(100cqh - 110px); max-width: 42cqw; overflow-y: auto; scrollbar-width: none; }
-  .spd-ctx-row > .spd-btn { min-height: 40px; flex-shrink: 0; }
+  .spd-ctx-row > .spd-btn { min-height: 44px; flex-shrink: 0; }
   .spd-dock { display: grid; grid-template-columns: repeat(2, 46px); gap: 3px; padding: 3px; }
   .spd-dock .spd-action-row, .tw-dock-utility, .tw-dock-actions { display: contents; }
   .tw-tile, .spd-hud-compact .tw-tile { width: 46px; height: 44px; }

@@ -105,11 +105,13 @@ class ShatteredDungeon(Game):
             ("cleric", "✨ Lampbearer (Ember Psalter)"),
         ], "warrior"),
         "run_length": ("Run length", [
-            ("short", "⚡ Short Run (10 floors, the place to start)"),
+            ("auto", "🔥 To suit the party (5 floors with friends, the full descent alone)"),
+            ("quick", "🕯️ Expedition (5 floors, for one evening)"),
+            ("short", "⚡ Short Run (10 floors)"),
             ("medium", "🌗 Medium Run (15 floors)"),
             ("full", "🏔️ Full Descent (the complete expedition, over several sittings)"),
             ("rush", "⚔️ Boss Rush (guardians back to back, a reward between each)"),
-        ], "full"),
+        ], "auto"),
         "mode": ("Run mode", [
             ("standard", "⚔️ Standard (random seed)"),
             ("daily", "📅 Daily Seed"),
@@ -140,6 +142,14 @@ class ShatteredDungeon(Game):
             "relic_rush": "Grab relics on a shared floor and carry them out. Most value extracted wins.",
             "hollow_hunt": "Rival parties, one dungeon. Slay the guardian, take the Hollow Crown, escape alive.",
             "last_flame": "Darkness closes in from the edges. Last team standing wins.",
+        },
+        "run_length": {
+            "auto": "Two people or more get a dungeon they can finish tonight. Pick a length to decide for yourself.",
+            "quick": "Down to the first guardian and out again with the prize.",
+            "short": "Ten floors and three guardians, closer together.",
+            "medium": "Fifteen floors and three guardians.",
+            "full": "All 25 floors. The room keeps your place between sittings.",
+            "rush": "Only the guardians.",
         },
         "mode": {
             "standard": "Fresh deterministic seed every run.",
@@ -196,8 +206,11 @@ class ShatteredDungeon(Game):
             self.seed = "".join(rng.choice(alphabet) for _ in range(8))
         self.difficulty = self.s.get("difficulty", "normal")
         self.hero_class = self.s.get("hero_class", "warrior")
-        self.max_depth = {"short": 10, "medium": 15}.get(self.s.get("run_length"), 25)
-        self.boss_rush = self.s.get("run_length") == "rush"
+        length = self.s.get("run_length", "auto")
+        if length == "auto":  # a 25-floor run doesn't fit an evening with friends (docs/ROADMAP.md, TW-701)
+            length = "quick" if sum(not getattr(p, "bot", False) for p in seated) >= 2 else "full"
+        self.max_depth = {"quick": 5, "short": 10, "medium": 15}.get(length, 25)
+        self.boss_rush = length == "rush"
         self.comp = self._comp_settings()
         self.progress = {
             pid: {

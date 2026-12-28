@@ -150,6 +150,7 @@ export type PlayerCommand =
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: string }
   | { type: 'switch_class'; heroClass: HeroClass }
+  | { type: 'choose_aids'; aids: import('./aids').AidId[] }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */
   | { type: 'kick'; tx: number; ty: number }
   | { type: 'meeting'; choice: string }
@@ -454,6 +455,8 @@ export interface CoopGameState {
   discoveredEnemies: EnemyKind[];
   /** Party Boss Rush (#2589 item 6): stage 0-4 and each hero's open draft (empty once picked). */
   rush?: { stage: number; drafts: Record<string, string[]> };
+  /** Once the run is over: how long the party waited, and why (waiting.ts). */
+  waited?: import('./waiting').WaitSummary;
   /** Party floor bounty (shared with solo's bounty.ts, polish plan phase 5); pays into the shared purse. */
   bounty?: import('./types').FloorBounty | null;
   /** Shared Endless Abyssal Contract active past Depth 25. */

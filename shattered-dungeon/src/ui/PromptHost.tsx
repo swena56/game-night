@@ -324,7 +324,7 @@ export const PromptHost: React.FC<PromptHostProps> = ({
           ascensionLevel={state?.config.ascensionLevel ?? 0}
           maxDepth={state?.config.maxDepth ?? maxDepth}
           origin={state?.config.origin}
-          aids={state?.config.aids}
+          aids={state?.config.aids ?? prefs.aids}
           cloak={{
             id: prefs.heroTint,
             onPick: (id) =>
@@ -354,6 +354,7 @@ export const PromptHost: React.FC<PromptHostProps> = ({
             if (coopState) {
               void onDispatchCoopOrLocal({ type: 'switch_class', heroClass: cls }, () => {});
             } else {
+              if (!trial?.practice && !trial?.scenario) setPrefs((p) => ({ ...p, aids: trial?.aids ?? [] }));
               onConfirmAbandon(() =>
                 onRestart(cls, challenges, customSeed, diff, ascLvl, nextDepth, heroic, bossRush, trial)
               );
@@ -785,6 +786,7 @@ export const PromptHost: React.FC<PromptHostProps> = ({
           onClose={() => setModal('none')}
           hudLayout={hudLayout}
           onHudLayoutChange={onHudLayoutChange}
+          aidsNote={!coopState || coopState.match ? undefined : coopState.currentDepth === 1 ? 'For your own hero, in this party too until it leaves the first floor. Nobody is told.' : 'Your aids are fixed for this run. A change counts from the next one.'}
           progress={
             coopState || testMap
               ? undefined

@@ -78,7 +78,7 @@ const path = require('node:path');
       floor.tiles[hiddenIndex].type = 3;
       renderer.builtDepth = -1;
       renderer.rebuildFloor();
-      renderer.recenter(true);
+      renderer.rig.recenter(true);
       renderer.poke();
       await new Promise((resolve) => setTimeout(resolve, 2500));
       const hiddenInstance = renderer.waterCoords.findIndex((cell) => cell.idx === hiddenIndex);
@@ -136,7 +136,7 @@ const path = require('node:path');
       fixture.presets = presets;
       const textureBudget = await page.evaluate(() => {
         const r = window.__spdDebug.renderer();
-        const render = () => { r.syncPointLightOcclusion(); r.renderer.render(r.scene, r.viewCam); return r.renderer.info.memory.textures; };
+        const render = () => { r.syncPointLightOcclusion(); r.renderer.render(r.scene, r.rig.view); return r.renderer.info.memory.textures; };
         r.setGraphicsQuality('high', { textureDetail: 'detailed' }); const detailed = render();
         r.setGraphicsQuality('high', { textureDetail: 'shared' }); const shared = render();
         r.setGraphicsQuality('high', { textureDetail: 'detailed' }); const restored = render();
@@ -147,7 +147,7 @@ const path = require('node:path');
       fixture.textureBudget = textureBudget;
       const reflections = await page.evaluate(() => {
         const r = window.__spdDebug.renderer();
-        const render = () => { r.syncPointLightOcclusion(); r.renderer.render(r.scene, r.viewCam); };
+        const render = () => { r.syncPointLightOcclusion(); r.renderer.render(r.scene, r.rig.view); };
         const scan = () => {
           const seen = new Set(); let metals = 0, withEnv = 0, nonMetalEnv = 0;
           r.scene.traverseVisible((o) => {
@@ -174,13 +174,13 @@ const path = require('node:path');
       const lod = await page.evaluate(() => {
         const r = window.__spdDebug.renderer();
         const layer0 = () => { let n = 0; for (const v of [r.heroVisual, ...r.enemyVisuals.values(), ...r.allyVisuals.values()]) v.root.traverse((o) => { if (o.isMesh && o.layers.isEnabled(0)) n++; }); return n; };
-        const zoom = r.camera.zoom;
-        r.camera.zoom = zoom * 0.45; r.camera.updateProjectionMatrix();
+        const zoom = r.rig.ortho.zoom;
+        r.rig.ortho.zoom = zoom * 0.45; r.rig.ortho.updateProjectionMatrix();
         r.setGraphicsQuality('low', {}); r.lodTimer = 0; r.updateModelLod(performance.now());
         const low = { culled: r.lodCulled, drawnActorParts: layer0() };
         r.setGraphicsQuality('ultra', {}); r.lodTimer = 0; r.updateModelLod(performance.now());
         const ultra = { culled: r.lodCulled, drawnActorParts: layer0() };
-        r.camera.zoom = zoom; r.camera.updateProjectionMatrix();
+        r.rig.ortho.zoom = zoom; r.rig.ortho.updateProjectionMatrix();
         return { low, ultra, lodStat: r.getPerfStats().lodCulled };
       });
       // since 1.6.1 a model's small parts are baked into its larger ones (mergeParts.ts): there may be nothing left to hide, but no more to draw either

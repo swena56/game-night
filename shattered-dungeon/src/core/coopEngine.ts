@@ -7,9 +7,10 @@ import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
 import { applyRegionRoute, bumpSocket, liftShortcut, rescueCall, tickSetPieces } from './actions/setpieces';
 import { noticeInscription, readInscription } from './inscriptions';
-import { fireGear, gearOnBlow, gearOnStruck, hazardDamage, tickGear, type GearCtx } from './actions/gear';
+import { fireGear, gearOnBlow, gearOnStruck, tickGear, type GearCtx } from './actions/gear';
+import { softened } from './actions/hurt';
+import { chooseAids } from './aids';
 import { gearStat } from './gearMods';
-import { runeDamageMultiplier } from './runes';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
 import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
@@ -1784,6 +1785,7 @@ export class CoopEngine {
       command.type === 'pickup_ground' ||
       command.type === 'quest_npc' ||
       command.type === 'switch_class' ||
+      command.type === 'choose_aids' ||
       command.type === 'sneak' ||
       command.type === 'haggle' ||
       command.type === 'choose_boon' ||
@@ -2442,6 +2444,13 @@ export class CoopEngine {
       hero.weaponChargeAccum = 0;
       this.addLog(`${hero.playerName} switched class to ${def.icon} ${def.name}!`, 'system');
       return true;
+    }
+    if (cmd.type === 'choose_aids') {
+      // nobody else is told: who plays with an aid is their own affair
+      if (this.state.match) this.lastRejectReason = 'A match is played without aids.';
+      else if (chooseAids(hero, cmd.aids, this.state.currentDepth)) return true;
+      else this.lastRejectReason = 'Your aids are fixed from the second floor on.';
+      return false;
     }
     if (cmd.type === 'choose_subclass') {
       if (hero.subclass !== 'none' || hero.level < 3) return false;
@@ -6037,12 +6046,7 @@ export class CoopEngine {
         stat(this.state, this.pvpAttacker.id, 'damageToRivals', Math.min(amount, hero.hp));
       }
     }
-    if (!this.state.match) {
-      // an elemental rune in the armor, and what gear does about hazards: as in solo
-      const rune = runeDamageMultiplier(hero.equipment.armor, source);
-      if (rune < 1) amount = Math.max(1, Math.round(amount * rune));
-      amount = hazardDamage(hero, amount, source, Boolean(attackerId));
-    }
+    if (!this.state.match) amount = softened(hero, amount, source, Boolean(attackerId));
     if (!this.state.match && tryEmberHeart(hero, this.state.currentDepth, amount)) {
       amount = hero.hp - 1;
       this.addLog(`🔥 ${hero.playerName}'s Ember Heart flares and holds them up (-${EMBERHEART_COST} oil).`, 'positive');

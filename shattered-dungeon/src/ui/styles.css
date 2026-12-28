@@ -615,7 +615,7 @@ body.shattered-active #tipCard { display: none !important; }
 
 /* Touch screens on tablets/larger screens: keep comfortable 44px modal buttons without overriding compact phone HUD */
 @media (pointer: coarse) {
-  .spd-modal .spd-btn { min-height: 42px; }
+  .spd-modal .spd-btn { min-height: 44px; }
 }
 
 /* === #2584: vignette, photo mode === */
@@ -790,6 +790,7 @@ body.spd-pad-active .spd-modal :focus {
    Palette: Charcoal (#141316), Weathered Bronze (#5c4a36), Muted Gold (#c8a45c),
    Parchment (#e8dfd1), Restrained Teal (#2d9d92), Crimson (#b93838)
    ========================================================================== */
+.spd-root:focus { outline: none; }
 .spd-root {
   background: var(--ob-1);
   border-color: var(--iron-2);

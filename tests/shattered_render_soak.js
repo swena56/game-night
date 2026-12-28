@@ -45,18 +45,18 @@ const path = require('node:path');
         const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const presets = ['low', 'medium', 'high', 'ultra'];
         for (const [i, depth] of [1, 6, 11, 16, 21, 3].entries()) {
-          if (mode !== 'presets') { engine.debugJumpFloor(depth); r.recenter(true); }
+          if (mode !== 'presets') { engine.debugJumpFloor(depth); r.rig.recenter(true); }
           if (mode !== 'floors') r.setGraphicsQuality(presets[(cycle + i) % 4], {});
           const hero = engine.state.hero;
           for (let k = 0; k < 300; k++) r.pool.emit(hero.x, 0.5, hero.y, Math.random() - 0.5, 1 + Math.random(), Math.random() - 0.5, 0xff8a30, 0.06, 0.6, 2);
           r.poke();
           await wait(350);
-          r.renderer.render(r.scene, r.viewCam);
+          r.renderer.render(r.scene, r.rig.view);
         }
         // same end state every cycle so the counts are comparable
-        engine.debugJumpFloor(1); r.recenter(true); r.setGraphicsQuality('high', {}); r.poke();
+        engine.debugJumpFloor(1); r.rig.recenter(true); r.setGraphicsQuality('high', {}); r.poke();
         await wait(600);
-        r.renderer.render(r.scene, r.viewCam);
+        r.renderer.render(r.scene, r.rig.view);
         if (window.gc) { window.gc(); window.gc(); }
         r.memoryEstimate = null;
         const s = r.getPerfStats();

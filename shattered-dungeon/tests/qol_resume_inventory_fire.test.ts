@@ -74,7 +74,7 @@ describe('browser resumption and session hydration', () => {
   });
 
   it('start-of-run UI and input wait for hydration (no Sanctuary / tip flash, no turn on the placeholder run)', () => {
-    const app = src('src/ui/App.tsx');
+    const app = src('src/ui/App.tsx') + src('src/ui/gameKeys.ts');
     expect(app).toMatch(/\{ready && !titleOpen && eng && state\?\.status === 'playing' && (?:!spectating && )?modal === 'none' && \(state\.boonOffer/);
     expect(app).toMatch(/readyRef\.current = ready && !titleOpen;/); // nor behind the title
     expect(app).toMatch(/tipOpenRef\.current = Boolean\(ready &&/);
@@ -85,7 +85,7 @@ describe('browser resumption and session hydration', () => {
   });
 
   it('leaving the tab is not a pause: no pause modal, the walk stops, the checkpoint is written', () => {
-    const app = src('src/ui/App.tsx');
+    const app = src('src/ui/App.tsx') + src('src/ui/gameKeys.ts');
     const onHide = app.slice(app.indexOf('const onHide = () => {'), app.indexOf('const onHide = () => {') + 260);
     expect(onHide).toMatch(/stopAutoWalk\(\);\s*(?:void )?flushSave\(\);/);
     expect(onHide).not.toMatch(/setModal\('pause'\)/);
@@ -101,7 +101,7 @@ describe('browser resumption and session hydration', () => {
   it('the camera framing is saved with the checkpoint and restored', () => {
     const app = src('src/ui/App.tsx');
     expect(app).toMatch(/visualCamera = camera/);
-    expect(app).toMatch(/renderer\.importCamera\(camera\)/);
+    expect(app).toMatch(/renderer\.rig\.restore\(camera\)/);
     expect(sanitizeCameraSnapshot({ yaw: Math.PI * 5, zoom: 99, panX: 3, panZ: -500, follow: false })).toEqual({
       yaw: expect.closeTo(Math.PI, 5),
       zoom: 34,

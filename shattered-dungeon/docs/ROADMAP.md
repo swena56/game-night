@@ -313,7 +313,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** a tester acts sensibly within 15 s after a day. **Test:** the first tap only closes the card. **Performance:** no flash on resume (`shattered_qol_browser.js`). **Done:** old saves count as a short break.
 
 #### TW-107 Prompts and targeting out of `App.tsx`
-**P2 · M · risk medium · status: begun (1.2): the end-of-run window, the performance panel and small helpers are out, 5,610 lines left; prompts and targeting are not · needs: 001**
+**P2 · M · risk medium · status: done in 1.8 for `App.tsx` (4,360 lines, and a test holds it under 4,500): prompts, keys, gamepad and the row of offers have files of their own. The camera is out of `scene.ts` (`render/cameraRig.ts`), and so is the movement of figures (`render/actorFrame.ts`); 8,571 lines are left · needs: 001**
 - **Evidence and problem:** each window has its own rules, which caused #2789 and keys moving the hero behind windows.
 - **Solution:** one prompt host with one set of rules, and one targeting module. **Player benefit:** windows behave the same everywhere.
 - **Approach:** move, don't rewrite; one kind of window at a time. **Files:** `ui/App.tsx`, `ui/Modals.tsx`, `ui/focusNav.ts`.
@@ -382,14 +382,14 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** two heroes of a class at floor 20 share at most two thirds of their talents. **Test:** 120 runs a class. **Performance:** none. **Done:** two builds a class win.
 
 #### TW-304 Playable by more people
-**P1 · M · risk: takes room from the dungeon · status: partial (12 px smallest text in 1.2; 1.4: three aids for solo runs); aids in co-op, first-launch choice and full runs by keyboard and screen reader are open · needs: 102**
+**P1 · M · risk: takes room from the dungeon · status: built (12 px smallest text in 1.2; aids for solo runs in 1.4; aids in co-op, the offer before a first run and "Speak every turn" in 1.8). Whole runs by keyboard, also with speech, are on record in [access-runs.md](access-runs.md), played by a script; by thumb only floor 1 so far. Nobody who relies on these tools has tried it yet · needs: 102**
 - **Evidence:** colour-vision modes, captions, reduced motion and larger text exist. Base text starts at 11 px, and contrast has not been checked as a whole. No full run by keyboard or screen reader is on record.
 - **Problem:** help hidden in settings doesn't reach those who need it. **Solution:** 12 px smallest text on phones, 44 px main controls and checked contrast as defaults; a skippable first-launch choice; three aids fixed at the start of a run.
 - **Player benefit:** more people can play. **Approach:** show less, rather than shrink. **Files:** `ui/theme.css`, `ui/hud.css`, `ui/accessibility.ts`, `core/types.ts` (aids in the config).
 - **Accept when:** five floors can be finished by keyboard, by screen reader and with one thumb. **Test:** automated contrast and target-size checks. **Performance:** none. **Done:** someone who relies on these tools has tried it.
 
 #### TW-305 One set of rules for two engines
-**P1 · L, in small pieces across stages 1–4 · risk medium · status: 20 shared files; throws and shoves joined them in 1.4.1, and `tests/one_dungeon_two_engines.test.ts` plays one scene in both engines: add a line there for every rule moved · needs: 002**
+**P1 · L, in small pieces across stages 1–4 · risk medium · status: 20 shared files; throws and shoves joined them in 1.4.1 and the softening of blows in 1.8, and `tests/one_dungeon_two_engines.test.ts` plays one scene in both engines: add a line there for every rule moved · needs: 002**
 - **Evidence:** 6,356 and 6,597 lines side by side. Forge stations, runes and combos all worked in one engine and not the other.
 - **Problem:** every fix has to be made twice, and sometimes isn't. **Solution:** move attack, death, stepping, rest and use of items into `core/actions/`.
 - **Player benefit:** co-op stops missing things. **Approach:** one rule per change, each with a test that both engines agree. No rewrite. **Files:** `core/engine.ts`, `core/coopEngine.ts`, `core/actions/`.
@@ -427,7 +427,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** three or more new kinds in run 10. **Test:** a count over 10 imagined players, 25 runs each. **Performance:** none. **Done:** two returning players say something surprised them.
 
 #### TW-405 Honest co-op
-**P2 · M · risk low · status: playable, unmeasured; bots' results are no longer made up (1.2); wands set off party combos; waiting is not measured · needs: 305 in part**
+**P2 · M · risk low · status: a beta. Waiting is recorded by cause since 1.8 (`npx tsx scripts/partyReport.ts` prints it), and the party reads its own figure at the end; no real session is on record yet · needs: 305 in part**
 - **Evidence:** co-op difficulty and waiting time have never been measured. When every person has fallen, `games/shattered.py` advances the bots with random numbers, even to a win. Wands didn't set off party combos.
 - **Problem:** it isn't known to be good, and its results can be invented. **Solution:** measure waiting by cause; end a room on what happened; let wands set off combos; require round checks.
 - **Player benefit:** less waiting, true results. **Approach:** small fixes only; the rework waits for TW-701. **Files:** `core/coopEngine.ts`, `games/shattered.py`, `server/`.
@@ -519,7 +519,7 @@ WebKit (602). The items stay here in case that changes.
 ### Stage 7: after release (2.x)
 
 #### TW-701 Better together
-**P2 · L · risk: eats everything · status: playable beta · needs: 405, and proof that people play it**
+**P2 · L · risk: eats everything · status: playable beta; five floors are the default for two people or more since 1.8. The rest waits for one real evening · needs: 405, and proof that people play it**
 - **Evidence:** a 25-floor run doesn't fit an evening; the five-floor one exists. **Problem:** great idea, wrong length, too much waiting. **Solution:** a thirty-minute expedition as the group default; first step within 60 seconds; late arrivals take over a bot; something to do while downed; bots that shop.
 - **Player benefit:** chosen, played and finished in one evening. **Approach:** `phases-19-to-27-plan.md`, phase 25. **Files:** `core/coopEngine.ts`, `core/coopBotAI.ts`, `games/shattered.py`, `ui/CoopModal.tsx`.
 - **Accept when:** two thirds of started party runs finish. **Test:** real phones; soak. **Performance:** waiting under 25% of the session for two. **Done:** one of three groups comes back unprompted.
@@ -536,7 +536,7 @@ WebKit (602). The items stay here in case that changes.
 - **Accept when:** three people who don't play ask about it. **Test:** every line is true to the record. **Performance:** under a second. **Done:** a friend starts the same seed in two taps.
 
 #### TW-704 Two competitive modes, not five
-**P3 · S · risk low · status: five modes, about 2,800 lines · needs: use counts**
+**P3 · S · risk low · status: five modes, about 2,800 lines; starts are counted by mode, and never by person, since 1.8. Choose after a month of counts · needs: use counts**
 - **Evidence:** they need their own rules, bots and screens, and turn off sanity, senses and most discovery. **Problem:** upkeep without known players. **Solution:** freeze now; count which are played; feature two; retire the rest if unused.
 - **Player benefit:** fuller rooms, better care. **Approach:** count modes, never people. **Files:** `core/competitive.ts`, `core/race.ts`, `core/hunt.ts`, `core/relicRush.ts`, `games/shattered.py`.
 - **Accept when:** the choice rests on a month of counts. **Test:** mode sweep. **Performance:** none. **Done:** no mode exists that nobody plays.
@@ -742,7 +742,7 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | **2. Play it** | Four sittings, how foes move, and the benchmark on real devices: [hand-play-1.5.md](hand-play-1.5.md) | Owner | Each question there has an answer |
 | **3. Answer what was felt** | Only the change the table names, one at a time, 120 runs each. Then the largest cost the benchmark shows (TW-505): draw less while nothing moves | Claude | The owner plays the changed part again; an hour on a phone without losing the picture |
 | **4. Look and sound (1.6)** | The twelve weakest creatures (TW-501), a theme for each guardian (TW-503), touch-ups to how foes move (TW-502) | Claude builds, the owner picks and listens | **Built as 1.6.0.** The owner chose the twelve and left the themes to Claude, who put in all five on measurements (no shrill notes, warnings 8 to 12 dB louder). Still wanted: the owner's ears, and notes on how foes move |
-| **5. Open reports** | 184 are open, and most are built. Try the ones from people, sort the idea lists, bring one list | Claude | The owner has approved the list |
+| **5. Open reports** | 184 are open, and most are built. Sorted into three lists: [open-reports-2026-12-28.md](open-reports-2026-12-28.md) | Claude | The owner has approved the lists |
 
 ```
 1 ─> 2 ─> 3

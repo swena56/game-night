@@ -20,13 +20,14 @@ import type {
   PublicRoomSummary,
   ServerStatePacket,
 } from '../src/core/coopTypes';
-import { isNewerCoopSave } from '../src/core/coopEngine';
+import { isNewerCoopSave, type CoopEngine } from '../src/core/coopEngine';
 import { createEngine, engineFromState, type MatchEngine } from '../src/core/matchEngine';
 import { raceEventsFor, raceViewFor } from '../src/core/race';
 import { huntEventsFor, huntViewFor } from '../src/core/hunt';
 import { filterEventsFor, filterStateFor, isCompetitiveSettings, modeOf, MODE_META, normalizeComp, type ViewerInfo } from '../src/core/competitive';
 import type { CompSettings, GameMode } from '../src/core/coopTypes';
 import { sanitizeCompetitiveState } from './visibility';
+import { PartyLog, WaitTally } from './partyLog';
 
 const PLAYER_COLORS = ['#38bdf8', '#facc15', '#4ade80', '#f472b6'];
 
@@ -80,7 +81,7 @@ const COMMANDS: Record<PlayerCommand['type'], true> = {
   move: true, wait: true, search: true, stairs: true, use_item: true, equip_item: true, unequip_slot: true,
   drop_item: true, throw_item: true, zap_item: true, activate_cloak: true, duelist_ability: true, drink_dew: true, revive: true,
   give_item: true, brew_recipe: true, buy_shop: true, shop_service: true, sell_item: true, quest_npc: true, choose_subclass: true,
-  spend_talent: true, switch_class: true, kick: true, rush_pick: true, use_shrine: true, meeting: true, close_door: true, sneak: true,
+  spend_talent: true, switch_class: true, choose_aids: true, kick: true, rush_pick: true, use_shrine: true, meeting: true, close_door: true, sneak: true,
   haggle: true, imbue_staff: true, render_food: true, choose_boon: true, weapon_art: true, party_order: true, cancel_orders: true,
   bot_personality: true, torch: true, torch_stance: true, extract: true, choose_relic: true, choose_cache: true, spirit_spark: true, continue_endless: true, choose_edge: true, map_note: true,
   crack_door: true, brace: true, choose_prep: true, sell_items: true, buyback: true, salvage_items: true, item_mark: true,
@@ -137,6 +138,7 @@ export function isValidCommand(cmd: unknown): cmd is PlayerCommand {
   if (c.type === 'use_shrine' && c.grand !== undefined && typeof c.grand !== 'boolean') return false;
   if (c.type === 'swap_ground' && c.mode !== undefined && c.mode !== 'drop' && c.mode !== 'salvage') return false;
   if (c.type === 'use_station' && typeof c.stationId !== 'string') return false;
+  if (c.type === 'choose_aids' && (!Array.isArray(c.aids) || c.aids.length > 8 || c.aids.some((v) => typeof v !== 'string' || v.length > 40))) return false;
   if ((c.type === 'auto_salvage' || c.type === 'auto_pickup') && (!c.rules || typeof c.rules !== 'object')) return false;
   if (c.stance !== undefined && c.stance !== 'bright' && c.stance !== 'low' && c.stance !== 'doused') return false;
   return true;
@@ -177,9 +179,13 @@ export class CoopRoomManager {
   /** Rooms whose save was set aside because a newer build wrote it. */
   private newerSaves = new Set<string>();
   private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
+  /** How long the people in each run have waited; it goes with the engine, so a new run starts from nothing. */
+  private waits = new WeakMap<MatchEngine, WaitTally>();
+  private log: PartyLog;
 
   constructor(saveDir: string, opts: { strictProtocol?: boolean } = {}) {
     this.saveDir = saveDir;
+    this.log = new PartyLog(saveDir);
     this.strictProtocol = opts.strictProtocol ?? process.env.COOP_STRICT_PROTOCOL === '1';
     fs.mkdirSync(saveDir, { recursive: true });
   }
@@ -202,6 +208,25 @@ export class CoopRoomManager {
 
   public seatToken(room: ManagedRoom, playerId: string): string | undefined {
     return room.seatTokens?.get(playerId);
+  }
+
+  private waitsOf(engine: MatchEngine): WaitTally {
+    let t = this.waits.get(engine);
+    if (!t) this.waits.set(engine, (t = new WaitTally()));
+    return t;
+  }
+
+  /** The run is over, or nobody is coming back to it: write down how long its people waited. */
+  private closeWaits(room: ManagedRoom): void {
+    const engine = room.engine;
+    if (!engine || !this.waits.has(engine)) return;
+    const w = this.log.run(engine.state, this.waits.get(engine));
+    this.waits.delete(engine);
+    if (w && engine.state.status !== 'playing') engine.state.waited = w;
+  }
+
+  private countStart(settings: CoopRoomSettings, roster: { isBot?: boolean }[]): void {
+    this.log.started(settings.bossRush ? 'boss_rush' : settings.mode ?? 'coop', roster.filter((r) => !r.isBot).length);
   }
 
   private touch(room: ManagedRoom): void {
@@ -237,6 +262,7 @@ export class CoopRoomManager {
       if (room) this.persistCampaign(room);
     }
     this.pendingSaves.clear();
+    for (const room of this.rooms.values()) if (room.phase === 'playing') this.closeWaits(room);
   }
 
   /** Drop rooms nobody is connected to after a while; their campaign save stays on disk for a resume. */
@@ -252,7 +278,10 @@ export class CoopRoomManager {
         clearTimeout(pending);
         this.pendingSaves.delete(room.code);
       }
-      if (room.engine && room.phase === 'playing') this.persistCampaign(room);
+      if (room.engine && room.phase === 'playing') {
+        this.closeWaits(room);
+        this.persistCampaign(room);
+      }
       this.rooms.delete(room.code);
       gone.push(room.code);
     }
@@ -718,6 +747,7 @@ export class CoopRoomManager {
         team: p.team,
       }))
     );
+    this.countStart(room.settings, seated);
     room.phase = 'playing';
     this.persistCampaign(room);
 
@@ -854,6 +884,7 @@ export class CoopRoomManager {
       // a finished match and a newer Game Night game: a rematch, even on the same (daily) seed
       (room.phase === 'over' && matchNo !== undefined && room.gnMatchNo !== matchNo)
     ) {
+      if (room?.phase === 'playing') this.closeWaits(room); // left for another dungeon
       const roster = payload.roster.slice(0, 4);
       const hostId = roster[0]?.playerId ?? payload.myPlayerId;
       const settings: CoopRoomSettings = {
@@ -900,6 +931,7 @@ export class CoopRoomManager {
           team: Number.isInteger(m.team) ? m.team : undefined,
         }))
       );
+      this.countStart(settings, roster);
 
       room = {
         code,
@@ -973,6 +1005,7 @@ export class CoopRoomManager {
       return { ok: false, error: 'Spectators cannot issue gameplay commands.' };
     }
 
+    this.waitsOf(room.engine).act(playerId, Date.now());
     const actionId = typeof opts.actionId === 'string' ? opts.actionId.trim() : undefined;
     if (opts.actionId !== undefined && (!actionId || actionId.length > 64)) {
       return { ok: false, error: 'Invalid actionId.' };
@@ -1020,8 +1053,10 @@ export class CoopRoomManager {
     this.touch(room);
     if (room.engine.state.status !== 'playing') {
       room.phase = 'over';
+      this.closeWaits(room);
       this.persistCampaign(room);
     } else {
+      if (goesOn) room.engine.state.waited = undefined;
       room.phase = 'playing';
       this.schedulePersist(room);
     }
@@ -1109,6 +1144,10 @@ export class CoopRoomManager {
     for (const room of this.rooms.values()) {
       if (room.phase !== 'playing' || !room.engine) continue;
       const st = room.engine.state;
+      if (!st.match) {
+        const e = room.engine as CoopEngine;
+        this.waitsOf(e).look(st, now, (id) => e.getEncounterHeroIds().length > 0 && !e.isHeroInLocalEncounter(st.heroes[id]));
+      }
       let changed = false;
       if (st.turnMode === 'combat' && st.combatDeadline !== null && now >= st.combatDeadline) {
         if (room.engine.forceResolveTimeout()) changed = true;
@@ -1118,6 +1157,7 @@ export class CoopRoomManager {
       if (changed) {
         if (room.engine.state.status !== 'playing') {
           room.phase = 'over';
+          this.closeWaits(room);
           this.persistCampaign(room);
         } else {
           this.schedulePersist(room);

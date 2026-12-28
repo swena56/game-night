@@ -23,7 +23,7 @@ function fakeRenderer(opts: { quality?: string; rebuildThrows?: boolean } = {}) 
       if (opts.rebuildThrows) throw new Error('still broken');
     },
     syncEntities: () => calls.push('syncEntities'),
-    recenter: () => calls.push('recenter'),
+    rig: { recenter: () => calls.push('recenter') },
     poke: () => calls.push('poke'),
     callbacks: { onRenderRecover: vi.fn(), onRenderCrash: vi.fn() },
   };
