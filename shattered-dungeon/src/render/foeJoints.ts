@@ -113,7 +113,7 @@ export function foeAttackPose(kind: string, wind: number, strike: number, second
       return {
         pitch: 0,
         lift: 0,
-        joints: { armR: [-1.5 * wind + 0.25 * strike, 0.5 * wind - 0.9 * strike, 0], armL: [-0.3 * wind + 0.2 * strike, 0.35 * wind - 0.4 * strike, 0], jaw: [0.35 * wind, 0, 0] },
+        joints: { armR: [-0.95 * wind + 1.05 * strike, 0.5 * wind - 0.9 * strike, 0], armL: [-0.3 * wind + 0.2 * strike, 0.35 * wind - 0.4 * strike, 0], jaw: [0.35 * wind, 0, 0] },
       };
     case 'thief': { // two quick stabs from a crouch: the knife drawn back low, the off hand up as a guard
       const stab = Math.max(strike, second);

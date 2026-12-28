@@ -277,7 +277,7 @@ if (q.get('wire') === '1') {
 if (q.get('outline') === '1') {
   scene.background = new THREE.Color(0x8d8d8d);
   floor.visible = false;
-  const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
   for (const obj of objs) {
     const body = obj.userData.body as THREE.Object3D | undefined;
     if (body) for (const c of obj.children) c.visible = c === body; // not its bars, floor rings or shadow

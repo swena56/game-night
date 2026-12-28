@@ -154,57 +154,53 @@ export function buildMonster(c: MonsterCtx): boolean {
 const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   skeleton(c) {
     const { body: b, main: boneMat } = c;
-    // Skull with deep sockets and cold pinpoint eyes, jaw and teeth
-    b.add(part(new SmoothSphere(0.12, 18, 14), boneMat, [0, 0.82, 0.02], undefined, [0.9, 0.95, 1]));
-    hang(c, 'jaw', [0, 0.75, 0.02], () => b.add(part(new BevelBox(0.12, 0.05, 0.1), boneMat, [0, 0.725, 0.07])));
-    b.add(part(new BevelBox(0.1, 0.022, 0.02), tooth(), [0, 0.752, 0.118]));
+    // Skull with deep sockets and cold pinpoint eyes, cheekbones, a jaw that hangs
+    b.add(part(new SmoothSphere(0.12, 18, 14), boneMat, [0, 0.85, 0.015], undefined, [0.88, 0.9, 1.06]));
+    b.add(part(new BevelBox(0.13, 0.06, 0.1), boneMat, [0, 0.775, 0.075]));
+    hang(c, 'jaw', [0, 0.765, 0.0], () => b.add(part(new BevelBox(0.115, 0.04, 0.11), boneMat, [0, 0.715, 0.065], [0.18, 0, 0])));
+    b.add(part(new BevelBox(0.1, 0.022, 0.02), tooth(), [0, 0.745, 0.122]));
     mirror((s) => {
-      b.add(part(new SmoothSphere(0.034, 10, 8), voidMat(), [s * 0.046, 0.825, 0.098], undefined, [1, 0.9, 0.55]));
-      b.add(part(new SmoothSphere(0.011, 8, 6), glow(0x67e8f9, 2), [s * 0.046, 0.823, 0.115]));
+      b.add(part(new SmoothSphere(0.043, 10, 8), voidMat(), [s * 0.049, 0.862, 0.1], [-0.25, 0, 0], [1, 1.05, 0.6]));
+      b.add(part(new SmoothSphere(0.016, 8, 6), glow(0x67e8f9, 2), [s * 0.049, 0.862, 0.124]));
     });
-    b.add(part(new SmoothCone(0.016, 0.03, 3), voidMat(), [0, 0.785, 0.118], [Math.PI, 0, 0]));
-    // Spine, sternum and a curved rib cage
-    for (let i = 0; i < 7; i++) b.add(part(new SmoothSphere(0.024, 10, 8), boneMat, [0, 0.39 + i * 0.045, -0.04], undefined, [1.1, 0.7, 1]));
-    for (let i = 0; i < 4; i++) {
-      const r = 0.115 - i * 0.012;
-      b.add(part(new SmoothTorus(r, 0.012, 6, 18, Math.PI * 1.25), boneMat, [0, 0.62 - i * 0.055, -0.01], [Math.PI / 2, 0, -Math.PI * 0.125], [1, 0.82, 1]));
-    }
-    b.add(part(new BevelBox(0.03, 0.16, 0.02), boneMat, [0, 0.56, 0.085]));
-    b.add(...capsuleLimb(boneMat, [-0.15, 0.645, -0.01], [0.15, 0.645, -0.01], 0.018));
-    // Pelvis
-    b.add(part(new SmoothTorus(0.075, 0.022, 8, 18), boneMat, [0, 0.37, -0.01], [Math.PI / 2 - 0.2, 0, 0], [1.2, 1, 1]));
-    // Legs: femur, knee, tibia, foot
+    b.add(part(new SmoothCone(0.018, 0.035, 3), voidMat(), [0, 0.795, 0.13], [Math.PI, 0, 0]));
+    // An open rib cage: rings with air between them, a bare spine down to the hips
+    for (let i = 0; i < 6; i++) b.add(part(new SmoothSphere(0.022, 8, 6), boneMat, [0, 0.4 + i * 0.058, -0.05], undefined, [1.15, 0.85, 1]));
+    b.add(limb(boneMat, [0, 0.66, -0.03], [0, 0.78, 0], 0.024, 0.02));
+    [0.1, 0.132, 0.138, 0.118].forEach((r, i) => b.add(part(new SmoothTorus(r, 0.0135, 6, 20), boneMat, [0, 0.655 - i * 0.052, 0.005 + i * 0.006], [Math.PI / 2 + 0.12, 0, 0], [1, 0.78, 1])));
+    b.add(part(new BevelBox(0.032, 0.15, 0.02), boneMat, [0, 0.595, 0.112], [-0.1, 0, 0]));
+    b.add(limb(boneMat, [-0.18, 0.67, -0.01], [0.18, 0.67, -0.01], 0.017));
+    // Hip bones flare like two shells; a strip of shroud is all the cloth left
+    mirror((s) => b.add(part(new SmoothSphere(0.06, 12, 8), boneMat, [s * 0.052, 0.375, -0.012], [0.2, 0, s * 0.55], [0.55, 1, 0.85])));
+    b.add(part(new BevelBox(0.075, 0.2, 0.012), darkCloth(), [0.012, 0.255, 0.05], [-0.12, 0, 0.06]), part(new BevelBox(0.1, 0.24, 0.012), darkCloth(), [-0.01, 0.245, -0.07], [0.14, 0, -0.05]));
+    // Legs: femur, knee, tibia, foot, planted apart
     mirror((s) => {
       const from = b.children.length;
-      b.add(...capsuleLimb(boneMat, [s * 0.075, 0.36, 0], [s * 0.085, 0.2, 0.02], 0.022, 0.026));
-      b.add(...capsuleLimb(boneMat, [s * 0.085, 0.2, 0.02], [s * 0.085, 0.045, 0], 0.02, 0.018));
-      b.add(part(new BevelBox(0.055, 0.03, 0.11), boneMat, [s * 0.085, 0.018, 0.03]));
-      c.rig?.attach(s < 0 ? 'legL' : 'legR', [s * 0.075, 0.36, 0], b.children.slice(from));
+      const x = s * 0.075;
+      b.add(...capsuleLimb(boneMat, [x, 0.355, 0], [s * 0.115, 0.2, 0.035], 0.02, 0.03));
+      b.add(...capsuleLimb(boneMat, [s * 0.115, 0.2, 0.035], [s * 0.115, 0.045, 0], 0.018, 0.02));
+      b.add(part(new BevelBox(0.06, 0.03, 0.13), boneMat, [s * 0.12, 0.018, 0.035], [0, s * 0.25, 0]));
+      c.rig?.attach(s < 0 ? 'legL' : 'legR', [x, 0.36, 0], b.children.slice(from));
     });
-    // Tattered burial shroud over shoulders & waist
-    b.add(part(lathe([[0.17, 0.56], [0.15, 0.65], [0.09, 0.68]], 14), darkCloth(), [0, 0, -0.01]));
-    b.add(part(robe([[0.15, 0.24], [0.12, 0.34], [0.09, 0.40]], 5, 0.018, 14), darkCloth(), [0, 0, -0.01]));
-    // Sword arm raised forward, shield arm out
-    hang(c, 'armR', [0.16, 0.64, -0.01], () => {
-      b.add(...capsuleLimb(boneMat, [0.16, 0.64, -0.01], [0.21, 0.5, 0.05], 0.02, 0.018));
-      b.add(...capsuleLimb(boneMat, [0.21, 0.5, 0.05], [0.2, 0.42, 0.18], 0.017, 0.015));
-      b.add(part(new SmoothSphere(0.028, 10, 8), boneMat, [0.2, 0.41, 0.2]));
-      // Notched rusty sword with crossguard, wrapped grip, and pommel
-      const rust = std('rust_steel', 0x8a8178, 0.55, 0.55);
-      const sword = part(bladeGeo(0.44, 0.055, 0.012, 0.08), rust, [0.2, 0.43, 0.22], [1.05, 0, 0]);
-      b.add(sword, part(new BevelBox(0.13, 0.022, 0.03), darkIron(), [0.2, 0.42, 0.2], [1.05, 0, 0]));
-      b.add(limb(leather(), [0.2, 0.4, 0.16], [0.2, 0.37, 0.12], 0.014));
-      b.add(part(new SmoothSphere(0.02, 8, 6), darkIron(), [0.2, 0.36, 0.10]));
+    // Sword arm held out from the body, the notched blade up where it shows; shield arm out the other side
+    hang(c, 'armR', [0.18, 0.67, -0.01], () => {
+      b.add(...capsuleLimb(boneMat, [0.18, 0.67, -0.01], [0.28, 0.53, 0.0], 0.026, 0.021));
+      b.add(...capsuleLimb(boneMat, [0.28, 0.53, 0.0], [0.29, 0.47, 0.16], 0.018, 0.016));
+      b.add(part(new SmoothSphere(0.03, 10, 8), boneMat, [0.29, 0.465, 0.18]));
+      const tilt: V3 = [0.12, 0, -0.5];
+      b.add(part(bladeGeo(0.48, 0.066, 0.014, 0.1), std('old_blade', 0xb4ada0, 0.5, 0.35), [0.3, 0.485, 0.185], tilt));
+      b.add(part(new BevelBox(0.15, 0.024, 0.032), darkIron(), [0.297, 0.48, 0.184], tilt));
+      b.add(limb(leather(), [0.292, 0.47, 0.182], [0.258, 0.405, 0.174], 0.014));
     });
-    hang(c, 'armL', [-0.16, 0.64, -0.01], () => {
-      b.add(...capsuleLimb(boneMat, [-0.16, 0.64, -0.01], [-0.22, 0.5, 0.03], 0.02, 0.018));
-      b.add(...capsuleLimb(boneMat, [-0.22, 0.5, 0.03], [-0.22, 0.42, 0.12], 0.017, 0.015));
-      // Cracked round buckler on the left forearm
-      const buckler = new SmoothCylinder(0.13, 0.13, 0.024, 22);
-      buckler.rotateX(Math.PI / 2);
-      b.add(part(buckler, wood(), [-0.25, 0.45, 0.12], [0, -0.55, 0]));
-      b.add(part(new SmoothTorus(0.13, 0.012, 6, 28), darkIron(), [-0.25, 0.45, 0.12], [0, -0.55, 0]));
-      b.add(part(new SmoothSphere(0.03, 10, 8), darkIron(), [-0.24, 0.45, 0.14], [0, -0.55, 0], [1, 1, 0.6]));
+    hang(c, 'armL', [-0.18, 0.67, -0.01], () => {
+      b.add(...capsuleLimb(boneMat, [-0.18, 0.67, -0.01], [-0.27, 0.54, 0.02], 0.026, 0.021));
+      b.add(...capsuleLimb(boneMat, [-0.27, 0.54, 0.02], [-0.26, 0.47, 0.14], 0.018, 0.016));
+      // Round shield with a wedge hacked out of it
+      const shield = new SmoothCylinder(0.155, 0.155, 0.026, 22, 1, false, 0.5, Math.PI * 1.78);
+      shield.rotateX(Math.PI / 2);
+      b.add(part(shield, wood(), [-0.29, 0.5, 0.17], [-0.2, -0.5, 0]));
+      b.add(part(new SmoothTorus(0.155, 0.014, 6, 24, Math.PI * 1.78), darkIron(), [-0.29, 0.5, 0.17], [-0.2, -0.5, -1.07 + Math.PI * 0.22]));
+      b.add(part(new SmoothSphere(0.036, 10, 8), darkIron(), [-0.297, 0.503, 0.187], [-0.2, -0.5, 0], [1, 1, 0.6]));
     });
   },
 
@@ -426,31 +422,47 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   monk_enemy({ body: b, main, accent, rig }) {
-    // Brass Acolyte: martial monk in a wrapped gi with a brass half-mask, prayer beads and taped fists, guard raised
+    // Brass Acolyte: a bare-chested monk in baggy trousers and an open vest, half its face brass, fighting in brass fists
     const sk = skin();
-    const brass = std('brass', 0xb68a3a, 0.36, 0.8);
-    legs(b, main, main, darkCloth(), { x: 0.1, hip: 0.32, knee: 0.17, bend: 0.06, spread: 0.05, r: 0.055, stride: 0.05 }, rig);
-    b.add(part(lathe([[0.15, 0.28], [0.15, 0.36], [0.17, 0.5], [0.19, 0.6], [0.12, 0.66]], 22), main));
-    b.add(part(new BevelBox(0.05, 0.32, 0.02), std('gi_fold', 0x7c2d12, 0.9), [0.03, 0.5, 0.16], [0, 0, 0.55]));
-    b.add(part(new SmoothTorus(0.155, 0.03, 8, 24), accent, [0, 0.34, 0], [Math.PI / 2, 0, 0]));
-    mirror((s) => b.add(part(new BevelBox(0.04, 0.18, 0.012), accent, [s * 0.05 + 0.08, 0.24, 0.15], [0.1, 0, s * 0.15])));
-    // Head: shaved, brass half-mask over the eyes, prayer beads
-    b.add(limb(sk, [0, 0.64, 0], [0, 0.7, 0.01], 0.04));
-    b.add(part(new SmoothSphere(0.105, 18, 14), sk, [0, 0.78, 0.02]));
-    b.add(part(new SmoothSphere(0.108, 18, 10, -Math.PI * 0.45, Math.PI * 0.9, Math.PI * 0.32, Math.PI * 0.2), brass, [0, 0.78, 0.022]));
-    eyes(b, glow(hex('#fde047', 0xfde047), 1.2), 0.79, 0.12, 0.036, 0.012, 0.6);
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2;
-      b.add(part(new SmoothSphere(0.018, 8, 6), wood(), [Math.cos(a) * 0.13, 0.6 + Math.sin(a) * 0.02, Math.sin(a) * 0.1 + 0.03]));
-    }
-    // Guard: lead hand forward, rear fist by the chin
+    const brass = std('acolyte_brass', 0xe2a63a, 0.34, 0.45);
+    const hair = darkCloth();
     const wrap = std('wrap', 0xe7dcc4, 0.9);
-    for (const [side, sh, el, wr] of [['R', [0.17, 0.6, 0], [0.23, 0.48, 0.12], [0.16, 0.56, 0.24]], ['L', [-0.17, 0.6, 0], [-0.24, 0.47, 0.06], [-0.12, 0.62, 0.16]]] as ['L' | 'R', V3, V3, V3][]) {
+    // Wide stance: cloth gathered at the shin, bare feet
+    mirror((s) => {
       const from = b.children.length;
-      arm(b, sk, sk, wrap, sh, el, wr, 0.04);
-      const parts = b.children.slice(from);
-      rig?.attach(`arm${side}`, sh, parts.slice(0, -2));
-      rig?.attach(`fore${side}`, el, parts.slice(-2), `arm${side}`); // forearm and hand
+      const z = s * 0.05;
+      b.add(limb(main, [s * 0.07, 0.36, 0], [s * 0.135, 0.2, z + 0.05], 0.066, 0.08), part(new SmoothSphere(0.08, 12, 8), main, [s * 0.135, 0.2, z + 0.05]));
+      b.add(limb(main, [s * 0.135, 0.2, z + 0.05], [s * 0.15, 0.09, z], 0.078, 0.046), limb(wrap, [s * 0.15, 0.1, z], [s * 0.15, 0.04, z], 0.036, 0.032));
+      b.add(part(new SmoothSphere(0.042, 10, 8), sk, [s * 0.157, 0.025, z + 0.035], [0, s * 0.3, 0], [0.9, 0.6, 1.7]));
+      rig?.attach(s < 0 ? 'legL' : 'legR', [s * 0.07, 0.36, 0], b.children.slice(from));
+    });
+    // Narrow waist, broad chest; the vest hangs open over it
+    b.add(part(lathe([[0.1, 0.34], [0.1, 0.42], [0.145, 0.53], [0.155, 0.59], [0.1, 0.65], [0.045, 0.68]], 20), sk, [0, 0, 0.005], undefined, [1, 1, 0.8]));
+    b.add(part(lathe([[0.13, 0.36], [0.125, 0.43], [0.168, 0.54], [0.18, 0.6], [0.12, 0.655]], 20, 0.62, Math.PI * 2 - 1.24), main, [0, 0, -0.005], undefined, [1, 1, 0.84]));
+    b.add(part(new SmoothTorus(0.118, 0.028, 8, 20), accent, [0, 0.37, 0], [Math.PI / 2, 0, 0], [1, 0.9, 1.2]));
+    b.add(part(new BevelBox(0.05, 0.24, 0.014), accent, [0.07, 0.25, 0.135], [-0.12, 0, 0.12]), part(new BevelBox(0.045, 0.19, 0.014), accent, [0.02, 0.27, 0.14], [-0.1, 0, -0.12]));
+    // A real neck, a shaved head with a topknot and a queue, brass over brow and eyes
+    b.add(limb(sk, [0, 0.64, 0.0], [0, 0.76, 0.015], 0.05, 0.043));
+    b.add(part(new SmoothSphere(0.1, 18, 14), sk, [0, 0.83, 0.025], undefined, [0.94, 1.06, 1]));
+    b.add(part(new SmoothSphere(0.106, 18, 8, Math.PI * 0.02, Math.PI * 0.96, Math.PI * 0.2, Math.PI * 0.34), brass, [0, 0.832, 0.027], undefined, [0.95, 1.06, 1.02]));
+    b.add(part(new BevelBox(0.022, 0.06, 0.03), brass, [0, 0.815, 0.135]));
+    eyes(b, glow(0xfde047, 1.2), 0.838, 0.128, 0.04, 0.014, 0.55);
+    b.add(part(new SmoothSphere(0.036, 10, 8), hair, [0, 0.95, -0.02]), limb(hair, [0, 0.94, -0.04], [0.02, 0.78, -0.14], 0.022, 0.024), limb(hair, [0.02, 0.78, -0.14], [0.05, 0.58, -0.19], 0.024, 0.01));
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * Math.PI * 2;
+      b.add(part(new SmoothSphere(0.022, 6, 5), wood(), [Math.cos(a) * 0.115, 0.63 - Math.sin(a) * 0.035, Math.sin(a) * 0.095 + 0.03]));
+    }
+    // Guard up, elbows clear of the ribs, a brass gauntlet on each fist
+    for (const [side, sh, el, wr] of [['R', [0.175, 0.6, 0], [0.28, 0.47, 0.07], [0.21, 0.54, 0.25]], ['L', [-0.175, 0.6, 0], [-0.29, 0.46, 0.03], [-0.19, 0.64, 0.17]]] as ['L' | 'R', V3, V3, V3][]) {
+      const from = b.children.length;
+      b.add(...capsuleLimb(sk, sh, el, 0.052, 0.042));
+      rig?.attach(`arm${side}`, sh, b.children.slice(from));
+      const fore = b.children.length;
+      b.add(limb(wrap, el, wr, 0.04, 0.036));
+      const cuff: V3 = [el[0] + (wr[0] - el[0]) * 0.6, el[1] + (wr[1] - el[1]) * 0.6, el[2] + (wr[2] - el[2]) * 0.6];
+      b.add(limb(brass, cuff, wr, 0.056, 0.046), part(new SmoothSphere(0.062, 12, 9), brass, wr, undefined, [1, 0.95, 1.05]));
+      b.add(part(new BevelBox(0.095, 0.03, 0.03), brass, [wr[0], wr[1] + 0.012, wr[2] + 0.055]));
+      rig?.attach(`fore${side}`, el, b.children.slice(fore), `arm${side}`); // forearm and hand
     }
   },
 
@@ -678,64 +690,97 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
 
   bat(c) {
     const { body: b, main, accent } = c;
-    // Cavern Shrieker: furry body, tall ears, open fanged mouth, wide scalloped wings
+    // Cavern Shrieker: all wings, ears and open mouth. The wings lie flat in the air, so they show from above
     const fur = main;
-    const membrane = std('bat_membrane', 0x2a1240, 0.75, 0, { side: THREE.DoubleSide });
-    const eye = glow(hex('#ef4444', 0xef4444), 1.8);
-    b.add(part(new SmoothSphere(0.13, 18, 14), fur, [0, 0.55, -0.02], [0.3, 0, 0], [1, 1.15, 1]));
-    b.add(part(new SmoothSphere(0.095, 16, 12), fur, [0, 0.66, 0.08]));
-    b.add(part(new SmoothCone(0.04, 0.05, 10), fur, [0, 0.64, 0.17], [Math.PI / 2, 0, 0]));
+    const membrane = std('shriek_membrane', 0x8d5bb5, 0.7, 0, { side: THREE.DoubleSide });
+    b.add(part(new SmoothSphere(0.1, 14, 10), fur, [0, 0.53, -0.07], [0.35, 0, 0], [0.9, 0.95, 1.4]));
+    const head: V3 = [0, 0.62, 0.1];
+    b.add(part(new SmoothSphere(0.104, 14, 10), fur, head, undefined, [1.02, 0.92, 0.95]));
+    // a ruff of fur behind the head and a tail-tip
+    for (let i = -2; i <= 2; i++) b.add(part(new SmoothCone(0.035, 0.1, 5), fur, [i * 0.045, 0.655 - Math.abs(i) * 0.022, -0.005], [-1.15, 0, -i * 0.35]));
+    b.add(part(new SmoothCone(0.045, 0.13, 6), fur, [0, 0.47, -0.22], [-1.9, 0, 0]));
     mirror((s) => {
-      b.add(part(new SmoothCone(0.045, 0.14, 12), fur, [s * 0.055, 0.77, 0.06], [-0.1, 0, -s * 0.3], [1, 1, 0.5]));
-      b.add(part(new SmoothCone(0.028, 0.1, 10), accent, [s * 0.056, 0.76, 0.075], [-0.1, 0, -s * 0.3], [1, 1, 0.3]));
-      b.add(part(new SmoothCone(0.009, 0.03, 6), tooth(), [s * 0.018, 0.605, 0.165], [Math.PI, 0, 0]));
+      b.add(part(new SmoothCone(0.066, 0.24, 9), fur, [s * 0.088, 0.77, 0.075], [-0.12, 0, -s * 0.42], [1, 1, 0.45]));
+      b.add(part(new SmoothCone(0.042, 0.18, 8), accent, [s * 0.086, 0.758, 0.098], [-0.12, 0, -s * 0.42], [1, 1, 0.35]));
+      b.add(part(new SmoothCone(0.013, 0.05, 5), tooth(), [s * 0.033, 0.588, 0.192], [Math.PI - 0.2, 0, 0]));
+      b.add(part(new SmoothCone(0.01, 0.034, 5), tooth(), [s * 0.026, 0.535, 0.187]));
+      b.add(limb(fur, [s * 0.04, 0.47, -0.08], [s * 0.05, 0.38, -0.05], 0.014, 0.008, 5));
     });
-    eyes(b, eye, 0.68, 0.16, 0.04, 0.016, 0.8);
-    b.add(part(new SmoothSphere(0.025, 10, 8), voidMat(), [0, 0.615, 0.165], undefined, [1.2, 0.8, 0.6]));
-    // Wings: membrane and three finger bones each
-    mirror((s) => hang(c, s < 0 ? 'wingL' : 'wingR', [s * 0.08, 0.57, -0.02], () => {
-      b.add(part(wingGeo(0.46, 0.26, 3), membrane, [s * 0.08, 0.56, -0.02], [0.35, 0, s * 0.25], [s, 1, 1]));
-      for (const [x, y] of [[0.46, 0.15], [0.32, -0.03], [0.17, -0.04]] as [number, number][]) {
-        const ca = Math.cos(s * 0.25);
-        const sa = Math.sin(s * 0.25);
-        const lx = s * x;
-        const tip: V3 = [s * 0.08 + lx * ca - y * sa, 0.56 + lx * sa + y * ca, -0.02 + y * 0.35];
-        b.add(limb(fur, [s * 0.08, 0.57, -0.02], tip, 0.012, 0.006, 6));
+    // the shriek: a wide dark mouth over a dropped chin
+    b.add(part(new SmoothSphere(0.052, 10, 8), voidMat(), [0, 0.572, 0.166], undefined, [1.15, 0.95, 0.62]));
+    b.add(part(new SmoothSphere(0.05, 10, 6), fur, [0, 0.522, 0.135], undefined, [1.1, 0.5, 1.1]));
+    b.add(part(new SmoothCone(0.026, 0.04, 6), fur, [0, 0.635, 0.202], [Math.PI / 2 - 0.5, 0, 0]));
+    mirror((s) => b.add(part(new SmoothSphere(0.024, 6, 5), glow(0xef4444, 1.8), [s * 0.053, 0.652, 0.182], [0, 0, s * 0.35], [1.3, 0.8, 0.7])));
+    // Wings: an arm to the wrist, three fingers to the points of the membrane, a thumb claw
+    const place = new THREE.Matrix4().makeRotationZ(0.26).multiply(new THREE.Matrix4().makeRotationX(1.62));
+    const at = (s: number, x: number, y: number): V3 => {
+      const v = new THREE.Vector3(x, y, 0).applyMatrix4(place);
+      return [s * (0.06 + v.x), 0.56 + v.y, -0.04 + v.z];
+    };
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.05);
+    shape.lineTo(0.2, 0.19);
+    shape.quadraticCurveTo(0.42, 0.2, 0.6, -0.02);
+    shape.quadraticCurveTo(0.47, -0.02, 0.42, -0.2);
+    shape.quadraticCurveTo(0.31, -0.1, 0.22, -0.26);
+    shape.quadraticCurveTo(0.13, -0.14, 0, -0.17);
+    mirror((s) => hang(c, s < 0 ? 'wingL' : 'wingR', [s * 0.06, 0.56, -0.04], () => {
+      const skinGeo = new THREE.ShapeGeometry(shape, 5);
+      skinGeo.applyMatrix4(place);
+      if (s < 0) {
+        // mirrored by hand: a negative scale alone would leave this wing lit from below
+        skinGeo.scale(-1, 1, 1);
+        (skinGeo.index!.array as Uint16Array).reverse();
       }
+      b.add(part(skinGeo, membrane, [s * 0.06, 0.56, -0.04]));
+      const wrist = at(s, 0.2, 0.19);
+      b.add(limb(fur, at(s, 0, 0.04), wrist, 0.026, 0.017, 6));
+      for (const [x, y] of [[0.6, -0.02], [0.42, -0.2], [0.22, -0.26]]) b.add(limb(fur, wrist, at(s, x, y), 0.013, 0.005, 5));
+      b.add(part(new SmoothCone(0.013, 0.05, 5), tooth(), [wrist[0], wrist[1] + 0.02, wrist[2] + 0.02], [0.8, 0, 0]));
     }));
-    mirror((s) => b.add(part(new SmoothCone(0.015, 0.06, 6), fur, [s * 0.04, 0.42, -0.04], [Math.PI, 0, 0])));
   },
 
   dwarf_ghoul(c) {
-    const { body: b, main, accent } = c;
-    // Gilded Husk: gaunt dwarf corpse in rusted mail, braided gold-ringed beard, cracked crown, violet eye-lights
-    const sk = std('husk_skin', 0x8d8b7a, 0.85);
-    const beard = std('husk_beard', 0xb9b3a0, 0.95);
-    const g = gold();
-    legs(b, main, main, darkIron(), { x: 0.09, hip: 0.28, knee: 0.15, r: 0.055, spread: 0.02, bend: 0.04 }, c.rig);
-    b.add(part(lathe([[0.16, 0.22], [0.19, 0.3], [0.21, 0.42], [0.2, 0.52], [0.12, 0.58]], 24), main, [0, 0, 0.02], [0.25, 0, 0]));
-    b.add(part(new SmoothTorus(0.18, 0.022, 8, 24), leather(), [0, 0.3, 0.02], [Math.PI / 2 + 0.25, 0, 0]));
-    // Head pushed forward
-    b.add(part(new SmoothSphere(0.11, 18, 14), sk, [0, 0.62, 0.12], undefined, [1, 0.95, 1]));
-    b.add(part(new BevelBox(0.17, 0.035, 0.05), sk, [0, 0.665, 0.2], [0.2, 0, 0]));
-    mirror((s) => b.add(part(new SmoothSphere(0.03, 10, 8), voidMat(), [s * 0.04, 0.635, 0.2], undefined, [1.1, 0.9, 0.5])));
-    eyes(b, glow(hex('#a855f7', 0xa855f7), 1.8), 0.635, 0.215, 0.04, 0.012, 0.9);
-    // Braided beard with gold rings
-    b.add(part(new SmoothCone(0.1, 0.22, 16), beard, [0, 0.47, 0.2], [Math.PI + 0.35, 0, 0], [1, 1, 0.6]));
+    const { body: b, main } = c;
+    // Gilded Husk: a dwarf lord starved to skin and ribs, still wearing the gold: tall crown, mask, shoulder plates, claws
+    const sk = std('husk_flesh', 0x8f9a78, 0.85);
+    const beard = std('husk_beard', 0xcfc7ae, 0.95);
+    const g = std('husk_gold', 0xf0b93a, 0.34, 0.45, { side: THREE.DoubleSide });
+    legs(b, main, main, darkIron(), { x: 0.09, hip: 0.27, knee: 0.15, r: 0.05, spread: 0.05, bend: 0.05 }, c.rig);
+    // Torn mail kilt, a waist gone to nothing, ribs under stretched skin
+    b.add(part(robe([[0.18, 0.16], [0.155, 0.25], [0.1, 0.33]], 5, 0.04, 20), main));
+    b.add(part(lathe([[0.075, 0.3], [0.065, 0.37], [0.115, 0.44], [0.15, 0.53], [0.11, 0.6]], 18), sk, [0, 0, -0.02], [0.24, 0, 0], [1.05, 1, 0.85]));
+    for (let i = 0; i < 3; i++) b.add(part(new SmoothTorus(0.143 - i * 0.017, 0.012, 5, 9, Math.PI), beard, [0, 0.53 - i * 0.045, 0.085 - i * 0.014], [Math.PI / 2 + 0.24, 0, 0], [1.05, 0.88, 1]));
+    b.add(part(new SmoothTorus(0.105, 0.02, 5, 14), leather(), [0, 0.325, 0.03], [Math.PI / 2 + 0.1, 0, 0]));
+    // Head sunk between the plates and pushed forward; a gold death mask with dark eye holes
+    const h: V3 = [0, 0.65, 0.16];
+    b.add(part(new SmoothSphere(0.1, 14, 10), sk, h));
+    b.add(part(new SmoothSphere(0.108, 14, 8, Math.PI * 0.06, Math.PI * 0.88, Math.PI * 0.22, Math.PI * 0.4), g, h));
+    b.add(part(new SmoothCone(0.022, 0.07, 4), g, [0, 0.645, 0.268], [-0.25, 0, 0]));
+    mirror((s) => b.add(part(new SmoothSphere(0.031, 6, 5), voidMat(), [s * 0.045, 0.668, 0.248], [0, 0, -s * 0.25], [1.15, 0.8, 0.5])));
+    eyes(b, glow(0xa855f7, 1.8), 0.668, 0.262, 0.045, 0.014, 0.9);
+    // Beard in two long ringed braids
+    b.add(part(new SmoothCone(0.085, 0.15, 12), beard, [0, 0.545, 0.225], [Math.PI + 0.2, 0, 0], [1.15, 1, 0.6]));
     mirror((s) => {
-      b.add(limb(beard, [s * 0.04, 0.42, 0.25], [s * 0.05, 0.28, 0.27], 0.022, 0.012));
-      b.add(part(new SmoothTorus(0.022, 0.008, 6, 14), g, [s * 0.047, 0.34, 0.265], [Math.PI / 2, 0, 0]));
+      b.add(limb(beard, [s * 0.05, 0.55, 0.25], [s * 0.075, 0.3, 0.26], 0.034, 0.018));
+      b.add(part(new SmoothTorus(0.03, 0.011, 5, 9), g, [s * 0.066, 0.39, 0.257], [Math.PI / 2, 0, 0]));
     });
-    // Cracked, tilted crown
-    b.add(part(new SmoothCylinder(0.1, 0.095, 0.05, 22, 1, true, 0.4, Math.PI * 1.75), g, [0.01, 0.72, 0.11], [0.1, 0, 0.2]));
-    for (let i = 0; i < 5; i++) {
-      const a = 0.6 + (i / 5) * Math.PI * 1.7;
-      b.add(part(new SmoothCone(0.018, 0.05, 4), g, [0.01 + Math.cos(a) * 0.098 + 0.015, 0.76 + Math.cos(a) * 0.02, 0.11 + Math.sin(a) * 0.098], [0.1, 0, 0.2]));
+    // The crown: tall, tilted, one point snapped off
+    b.add(part(new SmoothCylinder(0.108, 0.098, 0.05, 18, 1, true), g, [0.012, 0.745, 0.145], [0.12, 0, -0.16]));
+    for (let i = 0; i < 6; i++) {
+      const a = 0.35 + (i / 6) * Math.PI * 2;
+      const tall = i === 1 ? 0.03 : 0.12;
+      b.add(part(new SmoothCone(0.027, tall, 4), g, [0.02 + Math.cos(a) * 0.102, 0.765 + tall / 2 - Math.cos(a) * 0.016, 0.145 + Math.sin(a) * 0.102], [0.12 + Math.sin(a) * 0.15, 0, -0.16 - Math.cos(a) * 0.15]));
     }
-    // Arms reaching forward with bony hands
-    mirror((s) => hang(c, s < 0 ? 'armL' : 'armR', [s * 0.19, 0.5, 0.06], () => {
-      arm(b, main, sk, sk, [s * 0.19, 0.5, 0.06], [s * 0.23, 0.42, 0.2], [s * 0.2, 0.42, 0.34], 0.035);
-      for (let k = 0; k < 3; k++) b.add(limb(sk, [s * 0.2, 0.42, 0.36], [s * (0.18 + k * 0.02), 0.39, 0.42], 0.008, 0.005, 6));
+    // Shoulder plates wider than the rest of it, then long thin arms ending in gilded claws
+    mirror((s) => {
+      b.add(part(new SmoothSphere(0.096, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), g, [s * 0.2, 0.55, 0.03], [0, 0, -s * 0.5], [1.05, 0.85, 1.1]));
+    });
+    mirror((s) => hang(c, s < 0 ? 'armL' : 'armR', [s * 0.21, 0.55, 0.04], () => {
+      b.add(...capsuleLimb(sk, [s * 0.21, 0.55, 0.04], [s * 0.32, 0.4, 0.12], 0.034, 0.028));
+      b.add(limb(sk, [s * 0.32, 0.4, 0.12], [s * 0.27, 0.32, 0.3], 0.028, 0.024));
+      b.add(part(new SmoothSphere(0.045, 6, 6), g, [s * 0.268, 0.315, 0.315], undefined, [1.1, 0.75, 1.1]));
+      for (let k = -1; k < 2; k++) b.add(part(new SmoothCone(0.015, 0.13, 5), g, [s * 0.265 + k * 0.032, 0.285, 0.385], [Math.PI / 2 + 0.45, 0, -k * 0.2]));
     }));
   },
 
