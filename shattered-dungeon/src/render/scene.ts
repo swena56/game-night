@@ -534,6 +534,8 @@ export class DungeonRenderer {
   private dragging: 'none' | 'rotate' | 'pan' = 'none';
   private dragStart = { x: 0, y: 0 };
   private dragMoved = false;
+  /** The pointer that went down on the dungeon itself, until it comes up again. */
+  private pressedHere: number | null = null;
   private activeTouches = new Map<number, { x: number; y: number }>();
   private wasPinching = false;
   /** Midpoint drift of the current two-finger gesture; it only pans (and stops following the hero) past a threshold. */
@@ -2099,6 +2101,7 @@ export class DungeonRenderer {
       }
       this.dragStart = { x: e.clientX, y: e.clientY };
       this.dragMoved = false;
+      this.pressedHere = e.pointerId;
       if (e.button === 2) {
         this.dragging = 'rotate';
       } else if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -2111,6 +2114,10 @@ export class DungeonRenderer {
 
     dom.addEventListener('pointermove', (e) => {
       this.poke();
+      if (e.pointerType === 'mouse' && e.buttons === 0) { // let go over a button or outside the window
+        this.dragging = 'none';
+        this.pressedHere = null;
+      }
       if (e.pointerType === 'touch' && this.activeTouches.has(e.pointerId)) {
         const before = [...this.activeTouches.values()];
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2180,8 +2187,11 @@ export class DungeonRenderer {
         }
       }
       const wasDragging = this.dragging !== 'none' && this.dragMoved;
+      const pressedHere = this.pressedHere === e.pointerId;
+      this.pressedHere = null;
       this.dragging = 'none';
-      if (wasDragging || (e.pointerType === 'mouse' && e.button !== 0) || e.shiftKey) return;
+      // a press that began on a button and was let go over the dungeon was a change of mind, not a step
+      if (!pressedHere || wasDragging || (e.pointerType === 'mouse' && e.button !== 0) || e.shiftKey) return;
       const tile = this.pickTile(e.clientX, e.clientY);
       if (!tile) this.callbacks.onTapNowhere?.();
       if (tile) {

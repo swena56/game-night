@@ -114,6 +114,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 .spd-floor-badge .spd-hint-line { font-weight: 500; color: var(--bone-3); font-variant-numeric: tabular-nums; }
 .spd-minimap-wrap { padding: 4px; }
 .spd-cam-bar { display: flex; gap: 3px; pointer-events: auto; }
+.tw-turn-view { display: none; }
 .spd-cam-bar .spd-btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center; background: var(--hud-back); border-color: var(--iron); }
 
 /* ---------- event log: whole lines, newest last ---------- */
@@ -234,8 +235,11 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .tw-hud-left { flex: 1 1 auto; }
   .spd-right-col { flex: 0 0 auto; flex-direction: column-reverse; justify-content: flex-end; gap: 3px; }
   .spd-floor-badge { width: 100%; box-sizing: border-box; justify-content: center; }
-  .spd-hud-bottom { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'log' 'ctx' 'dock'; }
-  .spd-log { width: 100%; }
+  .spd-hud-bottom { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'log turn' 'ctx turn' 'dock dock'; }
+  .spd-hud-bottom:not(:has(.spd-ctx-row > *, .spd-spectate-banner)) { grid-template-areas: 'log turn' 'dock dock'; }
+  .spd-log { width: 100%; align-self: end; }
+  /* where the thumb is: beside the offered actions, or beside the log when there are none, so it hardly costs height */
+  .tw-turn-view { grid-area: turn; display: flex; align-self: end; justify-content: center; width: 44px; min-width: 44px; height: 44px; padding: 0; pointer-events: auto; background: var(--hud-back); border-color: var(--iron); }
   .spd-log:not(.spd-log-expanded):not(.spd-log-offer) .spd-log-line:nth-last-child(n + 2) { display: none; }
   .spd-controls { display: contents; }
   .spd-dock { grid-area: dock; flex-direction: column; flex-wrap: nowrap; gap: 3px; padding: 3px; }

@@ -1595,6 +1595,7 @@ export const LevelUpChoiceModal: React.FC<{
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape is App's (blockingModal.ts)
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own, such as Alt+1 for the first tab
       const pick = /^[123]$/.test(e.key) ? choices[Number(e.key) - 1] : undefined;
       if (!pick) return;
       e.preventDefault(); // the window is gone before the page's own listener hears it: the same key would use a quickslot

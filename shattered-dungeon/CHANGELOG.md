@@ -2,6 +2,20 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.8.1: proving 1.8
+
+- **On a phone, a button beside the log turns the view** a quarter round, for a tile hidden behind a wall. It was only in the Menu.
+- The note of a new journal page no longer lies over an open window, where it took taps meant for the bag's tabs. It waits, and shows when the window is closed.
+- On a touch screen, the merchant's buttons and the boxes for picking what to sell are 44 px high. They were 40.
+- **The browser keeps its own shortcuts.** Ctrl+R used to make the hero rest and Ctrl+F made them search; now they reload and find.
+- After turning the view with the right mouse button and letting go over a button or outside the window, the view went on turning with the mouse. It stops.
+- Pressing a button, then changing your mind and letting go over the dungeon, no longer walks the hero there.
+- Shift+X with no gear set saved says so at once, and holding it no longer swaps back and forth. In a party it says that sets are for a run on your own.
+- **In a party, the bounty for reaching the stairs in time gives time for everybody.** Every player's step counts as a turn, so four people had a quarter of the time.
+- In a party, resting stops as soon as you do something else.
+- Setting a key of your own waits for a key: Shift or Ctrl on the way to it used to be taken at once.
+- The edge of the log no longer stays red after a hit when you act quickly, and a banner is no longer taken away early by the one before it.
+
 ## 1.8.0: together, and for everyone
 
 ### With friends

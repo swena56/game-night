@@ -190,6 +190,8 @@ export function useGameKeys(g: GameInput): void {
       if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
         return;
       }
+      // Ctrl+R is the browser's, not Rest. AltGr is how some keyboards write < and >.
+      if (e.key !== 'Escape' && (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState('AltGraph')) return;
       // Let focused controls handle their own keyboard activation without also taking a game turn.
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [contenteditable="true"]')) return;
       if (e.key === 'Escape' && titleOpen) { // over the title there is no game to pause, only a window to close
@@ -251,7 +253,7 @@ export function useGameKeys(g: GameInput): void {
         return;
       }
       // the key that opened the bag closes it
-      if (modal === 'inventory' && !e.repeat && !e.ctrlKey && !e.metaKey && actionForKey(e.key, prefsRef.current.keyBindings) === 'inventory') {
+      if (modal === 'inventory' && !e.repeat && actionForKey(e.key, prefsRef.current.keyBindings) === 'inventory') {
         e.preventDefault();
         setModal('none');
         return;
@@ -269,7 +271,6 @@ export function useGameKeys(g: GameInput): void {
         return;
       }
       if (action === 'zoomIn' || action === 'zoomOut') {
-        if (e.ctrlKey || e.metaKey) return; // the browser's own zoom
         e.preventDefault();
         rendererRef.current?.rig.zoomTimes(action === 'zoomIn' ? 0.88 : 1 / 0.88);
         return;
@@ -306,7 +307,13 @@ export function useGameKeys(g: GameInput): void {
       // #56: Quick-swap 2-slot loadout preset (Shift+X so X stays bound to Auto-explore)
       if (e.shiftKey && (e.key === 'x' || e.key === 'X')) {
         e.preventDefault();
-        eng.quickSwapLoadout();
+        if (e.repeat) return;
+        stopAutoWalk();
+        if (coopStateRef.current) flashToast('Gear sets are only for a run on your own.');
+        else {
+          eng.quickSwapLoadout();
+          syncAndSave();
+        }
         return;
       }
 
@@ -350,8 +357,7 @@ export function useGameKeys(g: GameInput): void {
       }
       if (step) {
         e.preventDefault();
-        const repeatInGame = e.key.startsWith('Arrow') && !coopStateRef.current && !targetModeRef.current &&
-          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+        const repeatInGame = e.key.startsWith('Arrow') && !coopStateRef.current && !targetModeRef.current && !e.shiftKey;
         // Browser auto-repeat has an OS-dependent pause followed by bursts faster than the walk animation.
         if (repeatInGame && e.repeat) return;
         if (stopAutoWalk()) return;

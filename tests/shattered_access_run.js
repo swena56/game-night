@@ -6,6 +6,9 @@
 //   READER=1 turns "Speak every turn" on from the title and also checks what a screen reader is told: every loss of health said,
 //   and a name on every window and every control in it. It is not a screen reader: nobody has listened to it.
 //   PROFILE=dir keeps the browser's compiled shaders between runs.
+//   FLOORS=3 or FLOORS=3-4 plays only those floors by hand: the actions before them are given to the rules directly. For finding out
+//   what is in the way, floor by floor. Only a run without it shows that the whole way down can be played. FROM=870 begins by hand at
+//   that action instead.
 //
 // What to do comes from the recorded run; how to do it is found here the way a person would: a key of its own, or Tab to the
 // button and Enter. The page is only read to know where the focus is. After each action the hero must stand where the
@@ -94,7 +97,7 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
         if (!el) return null;
         el = el.closest('button, label, summary, input') ?? el;
         let r = el.getBoundingClientRect(), moved = false;
-        const covered = () => { const over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !over || !(el.contains(over) || over.contains(el)); };
+        const covered = () => { const over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return over && (el.contains(over) || over.contains(el)) ? '' : over ? `${over.tagName.toLowerCase()}.${over.getAttribute('class') ?? ''}` : 'the edge of the screen'; };
         if (r.top < 0 || r.bottom > innerHeight || covered()) { el.scrollIntoView({ block: 'center' }); moved = true; r = el.getBoundingClientRect(); }
         return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, moved, covered: covered() };
       }, what);
@@ -104,7 +107,7 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
         await tapAt(at.x, at.y, name);
         return;
       }
-      if (at) why = 'is covered';
+      if (at) why = `is covered by ${at.covered}`;
       await page.waitForTimeout(50);
     }
     throw new Error(`${name} ${why}`);
@@ -155,7 +158,7 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
         return;
       }
       turned++; // look from another side
-      await inMenu('', 'Rotate view right');
+      await tapOn({ sel: '.tw-turn-view' }, 'turning the view');
       await page.waitForTimeout(350);
       at = undefined;
     }
@@ -307,6 +310,12 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
     const rows = (map) => [...map].sort((a, b) => b[1].n - a[1].n).map(([k, { n, v }]) => `  ${String(n).padStart(4)}  ${k}${v ? `, ${v}` : ''}`).join('\n') || '  none';
     return `the view was turned ${turned} times to reach a tile\ntiles with under 12 px to hit:\n${rows(narrow)}\nsmaller than 44 px:\n${rows(small)}\nin the top quarter:\n${rows(stretch)}\na list pulled along:\n${rows(scrolled)}`;
   };
+  // the floors to play by hand, as places in the list of actions; the offering at the start is always taken by hand
+  const [first, last] = (process.env.FLOORS || '').split('-').map(Number), depthAt = (i) => (i ? run.actions[i - 1].after[1] : 1);
+  const skipTo = Number(process.env.FROM) > 1 ? Number(process.env.FROM) - 1 : first > 1 ? run.actions.findIndex((_, i) => depthAt(i) === first) : 0;
+  const endAt = first ? run.actions.reduce((n, _, i) => (depthAt(i) <= (last || first) ? i + 1 : n), 0) : run.actions.length;
+  assert.ok(skipTo >= 0, `the run has no floor ${first}`);
+
   try {
     await from();
     say('title');
@@ -335,8 +344,31 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
       new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
 
-    for (let i = 0; i < Math.min(run.actions.length, Number(process.env.STOP) || Infinity); i++) {
-      const { m, a, after, refused } = run.actions[i], was = await see(), want = String(after);
+    for (let i = 0; i < Math.min(endAt, Number(process.env.STOP) || Infinity); i++) {
+      if (i === 1 && skipTo > 1) {
+        const strayed = await page.evaluate((list) => {
+          const e = window.__spdDebug.engine(), s = () => String([e.state.turn, e.state.currentDepth, e.state.hero.x, e.state.hero.y, e.state.hero.hp]);
+          const asks = e.confirmDangers;
+          e.confirmDangers = false; // a dangerous step asks a person first; the recorder was never asked
+          for (const [n, { m, a, after }] of list.entries()) { e[m](...a); if (s() !== String(after)) return `action ${n + 2}, ${m} ${JSON.stringify(a)}: stands at ${s()}, should be ${after}`; }
+          e.confirmDangers = asks;
+          return null;
+        }, run.actions.slice(1, skipTo));
+        assert.equal(strayed, null, 'the skipped floors went as recorded');
+        i = skipTo;
+        await page.waitForTimeout(1500);
+        say(`action ${i + 1}, floor ${depthAt(i)}, reached without hands`);
+      }
+      const was = await see();
+      let { m, a, after, refused } = run.actions[i];
+      // A tap on an alchemy pot always opens it, so nobody walks over one by thumb: they tap the tile beyond.
+      const next = run.actions[i + 1];
+      if (THUMB && m === 'moveOrAct' && next?.m === m && (await page.evaluate(([x, y]) => { const f = window.__spdDebug.engine().getFloor(); return f.tiles[y * f.width + x].type === 15; }, [was.at[2] + a[0], was.at[3] + a[1]]))) {
+        a = [a[0] + next.a[0], a[1] + next.a[1]];
+        after = next.after;
+        i++;
+      }
+      const want = String(after);
       const there = () => until((w) => { const s = window.__spdDebug.engine().state; return String([s.turn, s.currentDepth, s.hero.x, s.hero.y, s.hero.hp]) === w; }, want, 5000);
       try {
         if (m in CHOICES) {
@@ -373,6 +405,10 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
         if (!now.win && !(await page.evaluate(() => !!document.activeElement.closest('[role="application"]')))) { ears.lost++; ears.lostAt.push(`${i + 1} ${m}: ${await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))}`); }
       }
       if (m === 'useStairs') { say(`floor ${after[1]} after ${i + 1} actions, ${THUMB ? `${taps} taps` : `${presses} presses`}`); await page.screenshot({ path: path.join(OUT, `floor-${after[1]}.png`) }); }
+    }
+    if (endAt < run.actions.length || skipTo) {
+      console.log(`${THUMB ? `${thumbs()}\n` : ''}Torchworn, ${process.env.FROM ? `from action ${process.env.FROM}` : `floors ${process.env.FLOORS}`} ${THUMB ? 'with one thumb' : 'by keyboard'}: passed, ${endAt - skipTo} actions with ${THUMB ? `${taps} taps` : `${presses} key presses`}`);
+      return;
     }
     assert.equal((await see()).status, 'victory');
     say(`won: ${run.actions.length} actions with ${THUMB ? `${taps} taps` : `${presses} key presses`}`);

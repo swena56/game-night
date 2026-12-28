@@ -9,6 +9,7 @@ The scores and the sprint page of 24 December are in the git history. Sections 1
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | What the code owes |
 | [QUALITY_STRATEGY.md](QUALITY_STRATEGY.md) | Tests, gates and measured targets |
 | [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md) | What must be true before a release |
+| [phases-after-1.8.md](phases-after-1.8.md) | The next five phases, from 1.8.0 to 2.0, in detail. A proposal until the owner approves it |
 
 Contains spoilers.
 

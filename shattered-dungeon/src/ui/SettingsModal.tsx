@@ -354,6 +354,7 @@ const KeyRebinder: React.FC<{ bindings: KeyBindings; onChange: (next: KeyBinding
         setListening(null);
         return;
       }
+      if (['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Dead'].includes(e.key)) return; // on the way to another key
       if (isReservedKey(e.key) || /^Digit[1-4]$/.test(e.code)) {
         setWarn(`${keyLabel(e.key)} is already taken (movement, quickslots or pausing); pick another key.`);
         return;
