@@ -1,7 +1,7 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as f, dS as F, dT as d, dU as N, dV as v, dW as B, af as _ } from "./shattered-chunk-gameNightEntry-Ctw38Inw.js";
-import { i as g } from "./shattered-chunk-IconText-ioNVDPmj.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-Dkx0ZxLv.js";
+import { U as f, dV as F, dW as d, dX as N, dY as v, dZ as B, af as _ } from "./shattered-chunk-gameNightEntry-DzDrWihb.js";
+import { i as g } from "./shattered-chunk-IconText-BhA4RKjb.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-BxrCbpv6.js";
 function H(a) {
   switch (a) {
     case "combat":
@@ -32,7 +32,7 @@ function H(a) {
       return "Active";
   }
 }
-const G = ({
+const Y = ({
   coopState: a,
   exitPos: p,
   mySeatId: t,
@@ -40,8 +40,8 @@ const G = ({
   myCoopHero: c,
   spectating: w,
   partyInspectId: b,
-  onToggleInspect: T,
-  onShowMap: R,
+  onToggleInspect: R,
+  onShowMap: T,
   onOpenTrade: $,
   onLeadHero: y,
   isMate: L
@@ -91,7 +91,7 @@ const G = ({
                 className: "spd-party-inspect",
                 "aria-expanded": b === n,
                 "aria-label": `Inspect ${e.playerName}`,
-                onClick: () => T(n),
+                onClick: () => R(n),
                 children: e.playerName
               }
             ),
@@ -160,7 +160,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               ")"
             ] }, r.kind)),
             /* @__PURE__ */ s.jsxs("div", { className: "spd-action-row", children: [
-              /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: R, children: "Show map" }),
+              /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: T, children: "Show map" }),
               !w && !e.dead && /* @__PURE__ */ s.jsx(
                 "button",
                 {
@@ -197,6 +197,6 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
   ] });
 };
 export {
-  G as CoopPartyPanel,
+  Y as CoopPartyPanel,
   H as botModeLabel
 };

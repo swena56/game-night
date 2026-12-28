@@ -1,6 +1,6 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cY as B, eQ as W, e9 as y, eR as G, eS as M, eT as H, eg as L, eU as D, eV as Y, eW as X, eX as U, eY as q, eZ as V, e_ as K, e$ as Q, f0 as J, f1 as Z, f2 as I, f3 as P, f4 as tt, f5 as et, f6 as _, f7 as O, f8 as st, f9 as at, eH as ot, fa as lt, fb as nt, fc as it, eB as rt, fd as dt, fe as ct, b0 as ht, az as T, U as N, ff as pt, bb as ut, fg as mt } from "./shattered-chunk-gameNightEntry-Ctw38Inw.js";
-const R = {
+import { d1 as B, eX as G, ec as y, eY as W, eZ as M, e_ as H, ej as L, e$ as D, f0 as X, f1 as Y, f2 as q, f3 as U, f4 as K, f5 as V, f6 as J, f7 as Q, f8 as Z, f9 as I, fa as P, fb as tt, fc as et, fd as _, fe as O, ff as st, fg as at, eO as ot, fh as lt, fi as nt, fj as it, eI as rt, fk as dt, fl as ct, b0 as ht, az as T, U as N, fm as pt, bb as ut, fn as mt } from "./shattered-chunk-gameNightEntry-DzDrWihb.js";
+const z = {
   "#": y.Wall,
   ".": y.Floor,
   "+": y.DoorClosed,
@@ -10,15 +10,15 @@ const R = {
   O: y.Pillar,
   B: y.Crate
 };
-function S(t, n, l = {}) {
+function v(t, n, l = {}) {
   const p = new B({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
   p.skipStartBoon(), p.debugLoadTestMap(l.depth ?? 1);
-  const r = p.getFloor(), c = W(r.depth, r.seed).tiles[r.width + 1];
+  const r = p.getFloor(), c = G(r.depth, r.seed).tiles[r.width + 1];
   r.torches = [], r.sconces = [], r.chests = [], r.shopItems = [], r.merchant = void 0, r.groundItems = [], r.enemies = [], r.barrels = [], r.tiles = r.tiles.map(() => ({ ...c, type: y.Wall, roomId: -1, explored: !1, visible: !1 }));
   const i = /* @__PURE__ */ new Map();
   t.forEach((x, s) => [...x].forEach((a, h) => {
     const d = r.tiles[(s + 1) * r.width + h + 1];
-    d.type = R[a] ?? y.Floor, d.type !== y.Wall && (d.roomId = 0), a in R || i.set(a, { x: h + 1, y: s + 1 });
+    d.type = z[a] ?? y.Floor, d.type !== y.Wall && (d.roomId = 0), a in z || i.set(a, { x: h + 1, y: s + 1 });
   }));
   const m = (x) => {
     const s = i.get(x);
@@ -28,18 +28,18 @@ function S(t, n, l = {}) {
   Object.assign(j, m("@")), j.hp = j.maxHp = 200, j.torchStance = l.torch ?? "bright";
   const u = {};
   for (const x of n) {
-    const s = m(x.mark), a = G(x.kind, `eco-${x.mark}`, s.x, s.y, "normal");
+    const s = m(x.mark), a = W(x.kind, `eco-${x.mark}`, s.x, s.y, "normal");
     a.aiState = x.state ?? "wandering", a.alerted = !1, a.targetX = null, a.targetY = null, r.enemies.push(a), u[x.mark] = a;
   }
   return p.debugResync(), { eng: p, floor: r, foes: u, at: m };
 }
-function z(t) {
+function A(t) {
   return Object.entries(t.foes).map(([n, l]) => l.hp <= 0 ? `${n} ${l.kind}: dead` : `${n} ${l.kind} (${l.x},${l.y}) ${M(l)}${l.aiState === "sleeping" ? ", asleep" : ""}${l.targetX !== null ? ` -> (${l.targetX},${l.targetY})` : ""} hp ${l.hp}`).join("; ");
 }
-function v(t, n, l = () => t.eng.waitTurn()) {
-  const p = [`start: ${z(t)}`];
+function S(t, n, l = () => t.eng.waitTurn()) {
+  const p = [`start: ${A(t)}`];
   for (let r = 0; r < n; r++)
-    l(r), p.push(`turn ${r + 1}: ${z(t)}`);
+    l(r), p.push(`turn ${r + 1}: ${A(t)}`);
   return p;
 }
 const ft = [
@@ -70,43 +70,43 @@ const ft = [
     id: "next-room",
     what: "A fight behind a shut door brings a guard to look, without telling it who is there",
     run: () => {
-      const t = S(ft, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "golem" }]);
-      return { stage: t, lines: v(t, 8, (n) => n === 0 ? t.eng.debugNoise(t.at("@").x, t.at("@").y, 12) : t.eng.waitTurn()) };
+      const t = v(ft, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "golem" }]);
+      return { stage: t, lines: S(t, 8, (n) => n === 0 ? t.eng.debugNoise(t.at("@").x, t.at("@").y, 12) : t.eng.waitTurn()) };
     }
   },
   {
     id: "torch-out",
     what: "The same walk past the same guard: seen with a torch, missed without one",
     run: () => {
-      const t = ["##########", "#........#", "#@.....a.#", "#........#", "##########"], n = S(t, [{ mark: "a", kind: "prison_guard" }]), l = S(t, [{ mark: "a", kind: "prison_guard" }], { torch: "doused" });
-      return { stage: l, lines: ["torch bright", ...v(n, 3), "torch out", ...v(l, 3)] };
+      const t = ["##########", "#........#", "#@.....a.#", "#........#", "##########"], n = v(t, [{ mark: "a", kind: "prison_guard" }]), l = v(t, [{ mark: "a", kind: "prison_guard" }], { torch: "doused" });
+      return { stage: l, lines: ["torch bright", ...S(n, 3), "torch out", ...S(l, 3)] };
     }
   },
   {
     id: "dark-hunters",
     what: "In the dark a bat finds you by echo and a guard does not",
     run: () => {
-      const t = S(["###########", "#.........#", "#a...@...b#", "#.........#", "###########"], [{ mark: "a", kind: "bat" }, { mark: "b", kind: "prison_guard" }], { torch: "doused" });
-      return { stage: t, lines: v(t, 3) };
+      const t = v(["###########", "#.........#", "#a...@...b#", "#.........#", "###########"], [{ mark: "a", kind: "bat" }, { mark: "b", kind: "prison_guard" }], { torch: "doused" });
+      return { stage: t, lines: S(t, 3) };
     }
   },
   {
     id: "corridor-mouth",
     what: "A pack will not file into a passage after you while it is unhurt, and runs out of patience",
     run: () => {
-      const t = S(bt, [{ mark: "a", kind: "rat" }, { mark: "b", kind: "rat" }, { mark: "c", kind: "rat" }], { depth: 6 });
+      const t = v(bt, [{ mark: "a", kind: "rat" }, { mark: "b", kind: "rat" }, { mark: "c", kind: "rat" }], { depth: 6 });
       for (const n of Object.values(t.foes)) Object.assign(n, { aiState: "hunting", awareness: 100, targetX: t.at("@").x, targetY: t.at("@").y });
-      return { stage: t, lines: v(t, 10) };
+      return { stage: t, lines: S(t, 10) };
     }
   },
   {
     id: "cover-the-caster",
     what: "A guard stands between you and the one doing the mending",
     run: () => {
-      const t = S(xt, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "gilded_chaplain" }], { depth: 7 });
+      const t = v(xt, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "gilded_chaplain" }], { depth: 7 });
       t.foes.a.oozeCooldown = 9;
       for (const n of Object.values(t.foes)) Object.assign(n, { aiState: "hunting", awareness: 100, targetX: t.at("@").x, targetY: t.at("@").y });
-      return { stage: t, lines: v(t, 5) };
+      return { stage: t, lines: S(t, 5) };
     }
   }
 ], E = {
@@ -117,9 +117,9 @@ const ft = [
   searching: "#c084fc",
   disengaged: "#38bdf8"
 }, yt = (t) => {
-  const n = K(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
+  const n = V(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
   return `
-    ${Q(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
+    ${J(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
 }, b = 7, jt = ({ engine: t }) => {
   const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = H(i).at(-1);
   k.useEffect(() => {
@@ -161,16 +161,16 @@ const ft = [
     ] }),
     /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * b, height: i.height * b, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
     /* @__PURE__ */ e.jsxs("pre", { "data-testid": "eco-readout", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: [
-      `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${Y}, feuds ${i.feuds ?? 0}/${X}, bodies ${i.carrion?.length ?? 0}
+      `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${X}, feuds ${i.feuds ?? 0}/${Y}, bodies ${i.carrion?.length ?? 0}
 `,
-      `you are ${U(i, m) ? "given away by the light here" : "only as visible as your torch"}
+      `you are ${q(i, m) ? "given away by the light here" : "only as visible as your torch"}
 `,
       u ? `last noise (${u.x},${u.y}) carried ${u.radius}, brought ${u.heard.length}
 ` : `no noise yet
 `,
       s.map((a) => {
         const h = M(a);
-        return `${a.name} (${a.x},${a.y}) ${a.aiState === "sleeping" ? "asleep" : h} ${a.awareness ?? 0}%${a.targetX !== null ? ` -> (${a.targetX},${a.targetY})` : ""}${a.search ? ` ${a.search.left}t left` : ""} [${q(a.kind) || "plain senses"}]${yt(a)}`;
+        return `${a.name} (${a.x},${a.y}) ${a.aiState === "sleeping" ? "asleep" : h} ${a.awareness ?? 0}%${a.targetX !== null ? ` -> (${a.targetX},${a.targetY})` : ""}${a.search ? ` ${a.search.left}t left` : ""} [${U(a.kind) || "plain senses"}]${yt(a)}`;
       }).join(`
 `)
     ] }),
@@ -182,7 +182,7 @@ const ft = [
 `) }),
     /* @__PURE__ */ e.jsx("div", { style: { fontSize: "var(--spd-fs-xs)" }, children: Object.keys(E).map((a) => /* @__PURE__ */ e.jsxs("span", { style: { color: E[a], marginRight: 6 }, children: [
       "● ",
-      V[a].label.split(":")[0].split(" —")[0]
+      K[a].label.split(":")[0].split(" —")[0]
     ] }, a)) })
   ] });
 }, $t = ["weapon", "armor", "ring"];
@@ -193,7 +193,7 @@ ${p.join(", ") || "nothing at work without a foe"}
 resting: ${c.join(", ") || "none"}${r?.charged ? `, charged ${r.charged}` : ""}`;
 }
 const kt = ({ engine: t, onRefresh: n }) => {
-  const l = J(t.state.hero).map((p) => p.id);
+  const l = Q(t.state.hero).map((p) => p.id);
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-gear", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Gear properties" }) }),
     $t.map((p) => {
@@ -227,7 +227,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
       wt(t)
     ] })
   ] });
-}, St = Object.keys(_), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, A = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), vt = ({ engine: t }) => {
+}, vt = Object.keys(_), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, R = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
   const n = t.getFloor(), l = lt(n), p = n.enemies.find((s) => s.isBoss && s.hp > 0), r = t.state.hero;
   if (!l) return null;
   const c = 11, i = p?.windup?.tiles ?? [], m = i.length ? nt(n, r, i) ?? [] : [], j = p ? it(n, p.x, p.y, r.x, r.y, { avoidHazards: !1, allowGoalOccupied: !0 }) : [], u = (s) => `${(s.x - l.x + 0.5) * c},${(s.y - l.y + 0.5) * c}`, x = [];
@@ -245,7 +245,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
     /* @__PURE__ */ e.jsx("circle", { cx: (r.x - l.x + 0.5) * c, cy: (r.y - l.y + 0.5) * c, r: 4, fill: "#60a5fa" })
   ] });
 }, Ct = ({ engine: t, onRefresh: n }) => {
-  const [l, p] = F.useState(""), r = F.useRef(A(t.state.turn));
+  const [l, p] = F.useState(""), r = F.useRef(R(t.state.turn));
   F.useEffect(() => t.events.subscribe((s) => {
     const a = r.current, h = (d) => {
       a.log = [...a.log.slice(-39), `${t.state.turn} ${d}`];
@@ -257,8 +257,8 @@ const kt = ({ engine: t, onRefresh: n }) => {
   }, j = c ? t.debugBossChoices() : [], u = r.current, x = Math.max(1, t.state.turn - u.turn);
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-boss-lab", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Encounter laboratory" }) }),
-    /* @__PURE__ */ e.jsx("div", { children: St.map((s, a) => /* @__PURE__ */ e.jsx("button", { className: "spd-btn", style: C, "data-testid": `boss-lab-${s}`, onClick: m(() => {
-      t.debugVisitBoss((a + 1) * 5), r.current = A(t.state.turn);
+    /* @__PURE__ */ e.jsx("div", { children: vt.map((s, a) => /* @__PURE__ */ e.jsx("button", { className: "spd-btn", style: C, "data-testid": `boss-lab-${s}`, onClick: m(() => {
+      t.debugVisitBoss((a + 1) * 5), r.current = R(t.state.turn);
     }), children: s.replace(/_/g, " ") }, s)) }),
     c && i && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
       /* @__PURE__ */ e.jsxs("div", { children: [
@@ -292,7 +292,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
         "Can't: ",
         l
       ] }),
-      /* @__PURE__ */ e.jsx(vt, { engine: t }),
+      /* @__PURE__ */ e.jsx(St, { engine: t }),
       /* @__PURE__ */ e.jsxs("pre", { style: { margin: 0, whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, "data-testid": "boss-lab-read", children: [
         `stage ${c.bossPhase ?? 1}, hp ${c.hp}/${c.maxHp}, next attack in ${c.moveCooldown ?? 0}, open ${c.recoveryTurns ?? 0}
 `,
