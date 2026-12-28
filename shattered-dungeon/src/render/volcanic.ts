@@ -379,17 +379,8 @@ function fissureTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTextur
   return fissureAtlas;
 }
 
-/** One instanced decal mesh for all fissures on the floor; `pulse` breathes the molten cores (1 = steady). */
-export function buildFissures(floor: DungeonFloor, seed: number, pulse: { value: number }): { inst: THREE.InstancedMesh; items: FissureItem[] } | null {
-  const tex = fissureTextures();
-  if (!tex) return null;
-  const spots = placeFissures(floor, seed);
-  if (!spots.length) return null;
-  // one quad on atlas cell 0; the vertex shader shifts the UVs to the instance's cell, so all four share one draw
-  const geo = new THREE.PlaneGeometry(1, 1);
-  geo.rotateX(-Math.PI / 2);
-  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5, 0.5 + uv.getY(i) * 0.5);
+/** The cracks' own surface: one atlas for every fissure, with the heat in the instance colour. */
+export function createFissureMaterial(tex: { map: THREE.Texture; glow: THREE.Texture }, pulse: { value: number }): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     map: tex.map,
     emissiveMap: tex.glow,
@@ -430,6 +421,21 @@ export function buildFissures(floor: DungeonFloor, seed: number, pulse: { value:
         #endif`);
   };
   material.customProgramCacheKey = () => 'volcanic-fissure-v3';
+  return material;
+}
+
+/** One instanced decal mesh for all fissures on the floor; `pulse` breathes the molten cores (1 = steady). */
+export function buildFissures(floor: DungeonFloor, seed: number, pulse: { value: number }): { inst: THREE.InstancedMesh; items: FissureItem[] } | null {
+  const tex = fissureTextures();
+  if (!tex) return null;
+  const spots = placeFissures(floor, seed);
+  if (!spots.length) return null;
+  // one quad on atlas cell 0; the vertex shader shifts the UVs to the instance's cell, so all four share one draw
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5, 0.5 + uv.getY(i) * 0.5);
+  const material = createFissureMaterial(tex, pulse);
   const inst = new CompactInstancedMesh(geo, material, spots.length);
   inst.name = 'volcanic:fissures';
   inst.receiveShadow = true;

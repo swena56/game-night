@@ -132,8 +132,14 @@ function createMockIndexedDB(initialVersion = 0, initialStores?: Record<string, 
             const bytes = JSON.stringify(cloned).length;
             log.puts.push({ store: name, key, bytes });
             if (!failTransactions) map.set(key, cloned);
-            scheduleFinish();
-            return {};
+            const req: Record<string, unknown> = {};
+            pending++;
+            queueMicrotask(() => {
+              (req.onsuccess as (() => void) | undefined)?.();
+              pending--;
+              scheduleFinish();
+            });
+            return req;
           },
           delete: (key: string) => {
             log.deletes.push({ store: name, key });
@@ -321,6 +327,34 @@ describe('REL-6: per-floor IndexedDB records', { timeout: 30000 }, () => {
     expect(mutatedPrimaryPuts.map((p) => p.key)).toEqual([floorRecordKey('solo', 3)]);
     const reloaded = await loadGameSlot('solo');
     expect(reloaded?.floors[3].mapNotes).toEqual([{ x: 4, y: 4, label: 'shrine' }]);
+  });
+
+  it('hands many new floors over one at a time in one transaction, and can prepare them beforehand', async () => {
+    const eng = makeMultiFloorRun('IN-TURN', 6);
+    const prepared: number[] = [];
+    for (let f = eng.sealNextFloor(); f; f = eng.sealNextFloor()) prepared.push(f.depth);
+    expect(prepared).toEqual([1, 2, 3, 4, 5]); // never the floor the hero is on
+    const state = eng.exportSaveState();
+    expect(eng.sealNextFloor()).toBeNull();
+    let open = 0, most = 0;
+    const real = mockDb.idb.open('x').result as { transaction: (n: string[]) => { objectStore: (n: string) => { put: (v: unknown, k: string) => { onsuccess?: () => void } } } };
+    const transaction = real.transaction;
+    real.transaction = (names) => {
+      const tx = transaction(names), store = tx.objectStore;
+      tx.objectStore = (name) => {
+        const got = store(name);
+        if (name !== STORE_FLOORS) return got;
+        const put = got.put;
+        got.put = (v, k) => { most = Math.max(most, ++open); queueMicrotask(() => { open--; }); return put(v, k); };
+        return got;
+      };
+      return tx;
+    };
+    expect(await saveGameSlot('in-turn', state)).toBe(true);
+    real.transaction = transaction;
+    expect(most).toBe(1);
+    const back = (await loadGameSlot('in-turn')) as GameState;
+    expect(JSON.stringify(back.floors)).toBe(JSON.stringify(state.floors));
   });
 
   it('saves changes to a revisited floor when the hero leaves before the next autosave', async () => {

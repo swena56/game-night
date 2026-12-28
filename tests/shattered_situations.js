@@ -1,6 +1,6 @@
 // How long the player waits, by situation (docs/ROADMAP.md, phase 4): walking, a crowded fight, stairs, a full backpack, a shop and a late autosave.
 // Uses this machine's own graphics chip and the built bundle. Run it with nothing else busy, from the repo root:
-//   CHROMIUM=... node tests/shattered_situations.js [walk,fight,stairs,bag,shop,save,shaders]
+//   CHROMIUM=... node tests/shattered_situations.js [walk,fight,stairs,bag,shop,save,shaders,levels]
 // SPD_STATIC=dir (another build's static folder, to compare), SPD_QUALITY=low|medium|high, SPD_SECONDS=8, SPD_JSON=file, SPD_SOFT=1 (no graphics chip),
 // SPD_COLD=1 (a first visit: no shaders kept from the last run), SPD_PROFILE=prefix (a .cpuprofile for each situation; Chrome's DevTools open it, with the maps in shattered-dungeon/sourcemaps).
 // Idle frames are left out: the game draws 30 and then 15 a second on purpose when nothing moves.
@@ -51,25 +51,27 @@ function meters() {
     const ms = performance.now() - t; await nap(150); on = false;
     return { ms: ok ? Math.round(ms) : null, longestHoldMs: Math.round(hold) };
   };
-  window.meter = { q, e, r, nap, key, frames, until };
+  /** What a player who has been at it for a few minutes has: the shaders prepared in quiet moments. */
+  const warm = async () => { for (let k = 0; k < 240 && r().shaderWarmup && !r().shaderWarmup.done; k++) await nap(250); };
+  window.meter = { q, e, r, nap, key, frames, until, warm };
 }
 
 const situations = {
   walk: (secs) => async (page) => page.evaluate(async (secs) => {
-    const { e, r, nap, key, frames } = window.meter, eng = e();
-    eng.debugJumpFloor(6); eng.debugGodMode = true; eng.getFloor().enemies.length = 0; r().rig.recenter(true); await nap(2500);
+    const { e, r, nap, key, frames, warm } = window.meter, eng = e();
+    eng.debugJumpFloor(6); eng.debugGodMode = true; eng.getFloor().enemies.length = 0; r().rig.recenter(true); await nap(2500); await warm();
     let at = 0;
     const from = eng.state.turn;
     const out = await frames(secs, (t) => { if (t - at > 160) { at = t; const go = eng.findAutoExploreTarget(), h = eng.state.hero, p = go && eng.planPathTo(go.x, go.y)[0]; eng.state.hero.hp = eng.state.hero.maxHp; if (p) { const k = { '0,-1': '8', '0,1': '2', '-1,0': '4', '1,0': '6', '-1,-1': '7', '1,-1': '9', '-1,1': '1', '1,1': '3' }[`${Math.sign(p.x - h.x)},${Math.sign(p.y - h.y)}`]; key(k); } } });
     return { ...out, steps: eng.state.turn - from };
   }, secs),
   fight: (secs) => async (page) => page.evaluate(async (secs) => {
-    const { e, r, nap, key, frames } = window.meter, eng = e();
+    const { e, r, nap, key, frames, warm } = window.meter, eng = e();
     eng.debugJumpFloor(13); eng.debugGodMode = true; r().rig.recenter(true); await nap(2000);
     eng.state.hero.level = 30; // no experience, so no level-up window stops the fight
     const h = eng.state.hero, kinds = ['brute', 'skeleton', 'gaol_bulwark', 'prison_guard', 'spark_automaton', 'thief'];
     const fill = () => { const f = eng.getFloor(); let n = f.enemies.filter((x) => x.hp > 0 && Math.max(Math.abs(x.x - h.x), Math.abs(x.y - h.y)) <= 4).length; for (let ring = 1; ring <= 4 && n < 9; ring++) for (let dy = -ring; dy <= ring && n < 9; dy++) for (let dx = -ring; dx <= ring && n < 9; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === ring && eng.debugSpawnEnemyAt(kinds[n % kinds.length], h.x + dx, h.y + dy)) n++; for (const x of f.enemies) { x.aiState = 'hunting'; x.alerted = true; } return n; };
-    const foes = fill(); await nap(1500);
+    await warm(); const foes = fill(); await nap(1500);
     let at = 0; const from = eng.state.turn;
     const out = await frames(secs, (t) => { if (t - at > 260) { at = t; eng.state.hero.hp = eng.state.hero.maxHp; const f = eng.getFloor(), near = f.enemies.find((x) => x.hp > 0 && !x.isAlly && Math.max(Math.abs(x.x - h.x), Math.abs(x.y - h.y)) === 1); if (f.enemies.length < 6) fill(); if (near) key({ '0,-1': '8', '0,1': '2', '-1,0': '4', '1,0': '6', '-1,-1': '7', '1,-1': '9', '-1,1': '1', '1,1': '3' }[`${near.x - h.x},${near.y - h.y}`]); else key('.'); } });
     return { ...out, foes, turns: eng.state.turn - from };
@@ -94,7 +96,7 @@ const situations = {
   }),
   // not a time: which kinds of surface still wait for their shader when they are first drawn (src/render/shaderWarmup.ts)
   shaders: () => async (page) => page.evaluate(async () => {
-    const { e, r, nap, key } = window.meter, eng = e(), gl = r().renderer, users = new Map(), late = [];
+    const { e, r, nap, key, warm } = window.meter, eng = e(), gl = r().renderer, users = new Map(), late = [];
     const maps = ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'alphaMap', 'envMap'], flags = ['transparent', 'vertexColors', 'flatShading'];
     const look = (o, m) => [o.type, o.isInstancedMesh && 'instanced', o.instanceColor && 'tinted', o.receiveShadow && 'shadowed', m.type, ...flags.filter((k) => m[k]), m.side && `side ${m.side}`, ...maps.filter((k) => m[k]), String(m.customProgramCacheKey()).replace(/\s+/g, ' ').slice(0, 40)].filter(Boolean).join(' ');
     const draw = gl.renderBufferDirect;
@@ -104,13 +106,34 @@ const situations = {
     };
     const seen = new Set();
     const note = (where) => { for (const p of gl.info.programs) if (!seen.has(p)) { seen.add(p); if (where) late.push(`${where}: ${users.get(p) ?? p.type}`); } };
-    await nap(6500); note('');
+    await nap(6500); await warm(); note(''); // a slow computer needs longer for its preparations
     for (let d = 2; d <= 25; d++) { eng.debugJumpFloor(d); eng.debugGodMode = true; const f = eng.getFloor(); f.bossDefeated = true; for (const t of f.tiles) t.explored = t.visible = true; eng.events.emit({ type: 'state_updated' }); r().rig.recenter(true); await nap(650); note(`floor ${d}`); }
     eng.debugJumpFloor(13); eng.debugGodMode = true; const h = eng.state.hero; h.level = 30; await nap(800);
     const sides = [[1, 0, '6'], [0, 1, '2'], [-1, 0, '4'], [0, -1, '8'], [1, 1, '3'], [-1, -1, '7'], [1, -1, '9'], [-1, 1, '1']];
     for (const kind of ['brute', 'skeleton', 'necromancer', 'gnoll_shaman', 'spark_automaton', 'thief']) for (const [dx, dy] of sides) { try { if (!eng.getEnemyAt(h.x + dx, h.y + dy)) { eng.debugSpawnEnemy(kind, h.x + dx, h.y + dy); break; } } catch { /* another name in this build */ } }
     for (let k = 0; k < 24; k++) { h.hp = h.maxHp; const side = sides.find(([dx, dy]) => (eng.getEnemyAt(h.x + dx, h.y + dy)?.hp ?? 0) > 0); if (side) key(side[2]); await nap(250); note('fight'); }
     return { shaders: gl.info.programs.length, late };
+  }),
+  // Auto graphics changing its mind in play (REL-20): the longest hold of the page, and shaders first asked for by a picture
+  levels: () => async (page) => page.evaluate(async () => {
+    const { e, r, nap } = window.meter, eng = e(), view = r(), gl = view.renderer, out = [];
+    // shaders that a picture had to ask for itself; those made ready in quiet moments don't count
+    let first = 0; const draw = gl.renderBufferDirect;
+    gl.renderBufferDirect = function (c, s, g, m, o, gr) { const was = gl.info.programs.length; draw.call(this, c, s, g, m, o, gr); first += Math.max(0, gl.info.programs.length - was); };
+    eng.debugJumpFloor(6); eng.debugGodMode = true; view.rig.recenter(true); await nap(4000);
+    for (const [from, quality, direction] of [['high', 'medium', 'down'], ['medium', 'low', 'down'], ['low', 'medium', 'up']]) {
+      view.setGraphicsQuality(from, {}); view.setAutoQuality(true); await nap(6000);
+      let hold = 0, tick = performance.now(), on = true; first = 0;
+      const ch = new MessageChannel(); ch.port1.onmessage = () => { const n = performance.now(); hold = Math.max(hold, n - tick); tick = n; if (on) ch.port2.postMessage(0); }; ch.port2.postMessage(0);
+      const t = performance.now(), change = { quality, from, fps: 30, direction };
+      if (view.rehearse) view.rehearse(change, t); else view.setGraphicsQuality(quality, {});
+      while (performance.now() - t < 25000 && view.gfxQuality !== quality) { view.poke(); await nap(30); }
+      const changedAfter = Math.round(performance.now() - t);
+      for (let k = 0; k < 40; k++) { view.poke(); await nap(50); }
+      on = false;
+      out.push({ to: quality, changedAfterMs: changedAfter, longestHoldMs: Math.round(hold), lateShaders: first });
+    }
+    return out;
   }),
   bag: () => async (page) => page.evaluate(async () => {
     const { e, nap, key, until } = window.meter, eng = e(), h = eng.state.hero;

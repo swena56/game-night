@@ -1,6 +1,6 @@
 # Torchworn: current state
 
-Written 28 December 2026 for 1.8.2. It replaces the snapshot of 1.6.1. When it ages, replace it rather than patch it. What to do about it is in
+Written 28 December 2026 for 1.9.0. It replaces the snapshot of 1.8.2. When it ages, replace it rather than patch it. What to do about it is in
 [ROADMAP.md](ROADMAP.md), section 18, and phase by phase in [phases-after-1.8.md](phases-after-1.8.md). Contains spoilers.
 
 ## In short
@@ -8,11 +8,27 @@ Written 28 December 2026 for 1.8.2. It replaces the snapshot of 1.6.1. When it a
 - The game is **complete and technically sound**: 25 floors in five regions, six heroes with twelve paths, five guardians, six endings, the Endless Depths below, and co-op for four as a beta.
 - It is for **friends**, not the public (decision 11), and it needs no more content.
 - It is **thinly proven on people and devices**. No newcomer has been watched. One laptop has been measured, and one phone for a minute.
-- The laptop **misses its frame targets even on Low**: about 14 ms of processor and 14 ms of graphics time in a typical frame, against 8 and 11.
+- The laptop **missed its frame targets even on Low** when it was last measured, on 1.6.1: about 14 ms of processor and 14 ms of graphics time in a typical frame, against 8 and 11.
+- 1.9.0 takes out three long pauses. **How much a real device gains is not known:** it was built on a machine without a graphics chip.
 
 ## What was run
 
-The nightly of 28 December on 1.8.0 (`9c846b9e`, GitHub run 52280809843), and the weekly fuzz on 1.5.1. 1.8.2 changes no foe, item or floor, and in fights only this: a sealed duel ends when its champion joins you, and a fading ally drops what it carried (`RULESET` 7).
+The nightly of 28 December on 1.8.0 (`9c846b9e`, GitHub run 52280809843), and the weekly fuzz on 1.5.1. Nothing since then changes a foe, an item or a floor. In fights, 1.8.2 changed two things: a sealed
+duel ends when its champion joins you, and a fading ally drops what it carried (`RULESET` 7). 1.9.0 changes no rule for a hero alone; in a party, runes, sparks and torn pages work now. **No nightly has run on 1.8.2 or 1.9.0.**
+
+**Run by hand on 1.9.0, 28 December,** on a machine with four cores and no graphics chip:
+
+| Check | Result |
+|---|---|
+| Unit tests | 2,933 in 322 files, all pass. One expected the old size of a button and was corrected |
+| Types, content, fixed floors, the regression runs, speed of the rules | Pass |
+| 42 full runs, every test player | No broken rule, no run without an end, no replay that differed. 21 were won, but over three dungeons only, so that is no win rate |
+| All six heroes on the real page | Pass. **On 1.8.2 the Thornstalker's view breaks** (REL-22), since 1.6.1 |
+| Two people and two bots, computer and phone | Pass |
+| The page: play, input, phone, shop, reports, choices, wiring, safety, saving and coming back | Pass |
+| Not run | Firefox and WebKit, 13,500 floors, 168 runs, the win band, guardians by build. The nightly does those |
+
+**The last nightly, on 1.8.0:**
 
 | Check | Result |
 |---|---|
@@ -22,7 +38,7 @@ The nightly of 28 December on 1.8.0 (`9c846b9e`, GitHub run 52280809843), and th
 | 168 full runs, every test player | **47 won, 28%**, median last floor 22. No broken rule, no run without an end, no replay that differed. The two faults of the last sweep are gone |
 | Guardians against every build, co-op and match modes, determinism, memory | Pass |
 | One floor in Firefox and in WebKit | Pass |
-| Fixed pictures | 23 of 28 the same. The other five show what 1.7 and 1.8 changed on purpose (title, shop, tips, buttons); new ones are drawn with 1.8.2 |
+| Fixed pictures | On 1.8.0, 23 of 28 the same; the other five were changed on purpose and were drawn anew for 1.8.2. On 1.9.0, here: 27 of 28. The fire scene differs by 2.4% where 2% is allowed, and by the same 2.4% on 1.8.2, so it is this computer and not the change |
 | Weekly fuzz, each run saved and reopened | Pass on 1.5.1; not run since |
 
 Play figures from the 168 runs: 54% of ordinary fights and 21% of guardian fights cost no health, the room makes 2% of kills, the torch is out for 1% of turns, and 38 of 47 wins took the same ending.
@@ -46,7 +62,7 @@ Play figures from the 168 runs: 54% of ordinary fights and 21% of guardian fight
 | Floors 21 and 22 | A typical run takes 137 damage on floor 21 and 342 on floor 22, against 89 on floor 19 and about 105 on 16 to 18. Floors 22 to 24 end 36 of the 121 lost runs. In the sweep before, with other dungeons, floor 21 was the peak with 305: the region is hard, not one floor of it | Phase 11, if play agrees |
 | Frame time | Measured by situation on one laptop at Medium: nine foes about 25 frames a second (21 in 1.6.0), a walk 26. **Short of a steady 30.** Most stairs take 0.1 to 0.3 s. See [render-profile.md](render-profile.md) | Phases 9 and 10 |
 | Some Mali phones | Lose the 3D view after about 15 minutes, and recover (REL-4) | An hour on such a phone |
-| Two engines | Solo and co-op rules are written twice ([TECHNICAL_DEBT.md](TECHNICAL_DEBT.md), D-01) | One rule a phase |
+| Two engines | Part of the solo and co-op rules is still written twice. Which part: [ONE_RULEBOOK.md](ONE_RULEBOOK.md) | One rule a phase |
 | Origins | Some numbers and names follow Shattered Pixel Dungeon (REL-1) | The owner's decision |
 
 Open and accepted issues are in [known-issues.json](known-issues.json).

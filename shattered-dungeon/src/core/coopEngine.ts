@@ -26,6 +26,7 @@ import { grantSalvageMaterials } from './crafting';
 import { awakenItems, awakeningCap, bossGearTemplate, hasRarity, itemRarity, rarityRank, rollLoot, sealPact } from './itemRarity';
 import type { EvalContext } from './itemEval';
 import { eatFood, pourOil } from './actions/food';
+import { infuse } from './actions/infuse';
 import { burstPouch, EXOTIC_BOLTS, exoticBolt, exoticGathers, exoticLanding, hatchetHit, shatterExotic, tickArtifactBreath, tickPuddles } from './actions/expansion';
 import { EXOTIC_RECHARGE } from './expansionItems';
 import { tickColouredOils } from './oils';
@@ -42,8 +43,10 @@ import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
 import { liftToAbyss } from './abyss';
 import { arrowPasses, bastionCounters, capstoneBlow, capstoneKill, conduitArc, inPyreLight, PYRE_MULT, riftSpark } from './capstones';
-import { abyssalScaling, BOUNTY_META, claimAbyssalCache, evaluateAbyssalContract, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty } from './bounty';
+import { BOUNTY_META, claimAbyssalCache, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty } from './bounty';
 import { settleBounty } from './actions/bounty';
+import { settleContract } from './actions/contract';
+import { readLorePage } from './actions/lore';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine } from './actions/shrines';
@@ -664,6 +667,13 @@ export class CoopEngine {
       shrinkOldPack(h);
       if (saved.match) h.threeSlots = true;
       dressOldSave(h);
+    }
+    // until 1.9 a page found in a party stuck in somebody's pack
+    for (const h of Object.values(saved.heroes ?? {})) {
+      const pages = h.inventory.filter((i) => i.templateId === 'lore_page');
+      if (!pages.length) continue;
+      saved.lorePages = [...new Set([...(saved.lorePages ?? []), ...pages.flatMap((i) => i.loreId ?? [])])];
+      h.inventory = h.inventory.filter((i) => i.templateId !== 'lore_page');
     }
     // older co-op saves stored bare talent slot ids (polish plan phase 4)
     for (const h of Object.values(saved.heroes ?? {})) {
@@ -2626,6 +2636,11 @@ export class CoopEngine {
         this.addLog(`${hero.playerName} picked up ${qty} gold.`, 'loot');
         return true;
       }
+      if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
+        floor.groundItems.splice(gIdx, 1);
+        this.readPage(gi.item.loreId, gi.x, gi.y);
+        return true;
+      }
       const res = addToPack(hero, gi.item, false);
       if (res.kind === 'full') {
         this.lastRejectReason = fullLine(hero, gi.item);
@@ -3615,6 +3630,15 @@ export class CoopEngine {
           return 0;
         }
         if (art === 'used') return 1;
+        const infused = infuse({
+          hero, events: this.events, endless: Boolean(this.state.settings.endless),
+          consume: (id) => this.consumeItem(hero, id, 1), recalc: () => this.recalcHeroDerived(hero),
+          displayName: (i) => this.getDisplayName(i), log: (t, tone) => this.addLog(`${hero.playerName}: ${t}`, tone),
+        }, item, cmd.targetItemId);
+        if (infused) {
+          if (!infused.ok) this.lastRejectReason = infused.reason;
+          return infused.ok ? 1 : 0;
+        }
         return this.applyConsumableItem(floor, hero, item, cmd.targetItemId, () => this.consumeItem(hero, item.id, 1));
       }
 
@@ -6414,6 +6438,14 @@ export class CoopEngine {
     }
   }
 
+  /** A page belongs to everyone on the run, and to the journal of each of them. */
+  private readPage(loreId: string, x: number, y: number): void {
+    const itemName = readLorePage({
+      state: this.state, known: [], readers: () => this.state.match ? [] : this.getAliveHeroes(), journal: (id) => this.events.emit({ type: 'lore_found', loreId: id }), log: (t, tone) => this.addLog(t, tone),
+    }, loreId);
+    this.events.emit({ type: 'item_pickup', x, y, itemName });
+  }
+
   private pickupItemsAt(hero: CoopHero, x: number, y: number): void {
     const floor = this.getFloor();
     if (this.state.match?.mode === 'relic_rush' || this.state.match?.mode === 'hollow_hunt') this.relicStep(hero);
@@ -6433,6 +6465,8 @@ export class CoopEngine {
         } else if (gi.item.templateId === 'iron_key') {
           this.state.sharedKeys[floor.depth] = (this.state.sharedKeys[floor.depth] ?? 0) + gi.item.quantity;
           this.addLog(`${hero.playerName} picked up an Iron Key (shared).`, 'loot');
+        } else if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
+          this.readPage(gi.item.loreId, x, y);
         } else {
           let recipient = hero;
           let nextLootIndex: number | null = null;
@@ -6745,27 +6779,20 @@ export class CoopEngine {
 
   /** The abyss contract, kept by the party together; when it is done everyone opens the cache for themselves. */
   private updateAbyssalContract(leaving: boolean): void {
-    const c = this.state.abyssalContract;
-    if (!c || c.status !== 'active' || c.depth !== this.getFloor().depth || this.state.status !== 'playing') return;
-    // the least steady mind and the emptiest torch speak for the party
-    const alive = this.getAliveHeroes();
-    if (!alive.length) return;
-    const party = { ...this.partyBountyHero(), sanity: Math.min(...alive.map((h) => sanityOf(h))), torchFuel: Math.min(...alive.map((h) => torchFuel(h))) };
-    const next = evaluateAbyssalContract(c, party, leaving, this.getFloor(), this.state);
-    if (next === c.status) return;
-    c.status = next;
-    if (next === 'failed') {
-      this.addLog(`🌀 Contract failed: ${c.name}.`, 'info');
-      return;
-    }
-    this.gainGold(c.rewardGold);
-    this.state.score += abyssalScaling(c.depth).scoreBonus;
-    for (const h of alive) {
-      const offer = rollAbyssalCacheOffer(`${this.state.settings.seed}|${h.id}`, c.depth);
-      h.abyssalCacheOffer = offer;
-      if (h.isBot) claimAbyssalCache(h, h.hp < h.maxHp * 0.6 ? 'cache_restore' : 'cache_upgrade', (tpl, quantity) => this.addItemToHero(h, createItemFromTemplate(tpl, this.allocId(), { quantity, identified: true })), (n) => this.gainGold(n));
-    }
-    this.addLog(`🌀 ${c.name} fulfilled! +${c.rewardGold} party gold, and each of you opens an Abyssal Cache.`, 'loot');
+    const alive = () => this.getAliveHeroes();
+    settleContract({
+      state: this.state, depth: this.getFloor().depth, floor: () => this.getFloor(), tally: this.state, gainGold: (n) => this.gainGold(n), log: (t, tone) => this.addLog(t, tone),
+      // the least steady mind and the emptiest torch speak for the party
+      hero: () => alive().length ? { ...this.partyBountyHero(), sanity: Math.min(...alive().map((h) => sanityOf(h))), torchFuel: Math.min(...alive().map((h) => torchFuel(h))) } : null,
+      reward: (c) => {
+        for (const h of alive()) {
+          const offer = rollAbyssalCacheOffer(`${this.state.settings.seed}|${h.id}`, c.depth);
+          h.abyssalCacheOffer = offer;
+          if (h.isBot) claimAbyssalCache(h, h.hp < h.maxHp * 0.6 ? 'cache_restore' : 'cache_upgrade', (tpl, quantity) => this.addItemToHero(h, createItemFromTemplate(tpl, this.allocId(), { quantity, identified: true })), (n) => this.gainGold(n));
+        }
+        return `+${c.rewardGold} party gold, and each of you opens an Abyssal Cache`;
+      },
+    }, leaving);
   }
 
   /** Warden aura + tower shield on a hero's direct hit (shared with solo). */

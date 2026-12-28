@@ -38,7 +38,8 @@ async function enterDungeon(pg) {
     const skip = pg.locator('.descent-skip');
     if (await skip.count()) await skip.click().catch(() => {});
   }
-  if (await pg.locator('.spd-tip-card').count()) await pg.keyboard.press('Escape');
+  // its own button, in the page: a hint that has just closed by itself would let Escape through, and that opens the pause
+  await pg.evaluate(() => [...document.querySelectorAll('.spd-tip-card .spd-btn')].pop()?.click());
 }
 
 function waitForHealth(port, timeoutMs = 45000) {
@@ -131,6 +132,7 @@ function startStaticWithCoopProxy(coopPort) {
       cwd: join(__dirname, '../shattered-dungeon'),
       env: { ...process.env, COOP_PORT: String(coopPort), COOP_SAVE_DIR: saveDir },
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true, // a group of its own: npx starts the server as a grandchild, which a plain kill leaves running
     }
   );
   let serverStderr = '';
@@ -240,7 +242,7 @@ function startStaticWithCoopProxy(coopPort) {
         { act: async () => ({}), quiet: () => {} }
       );
     });
-    await pageTaken.getByText("Couldn't join the party: That hero is already taken by another device.").waitFor({ timeout: 90000 }).catch(async (e) => {
+    await pageTaken.locator(".spd-toast").getByText("Couldn't join the party: That hero is already taken by another device.").waitFor({ timeout: 90000 }).catch(async (e) => {
       console.error('[e2e] refused page:', takenLog.join(' | '), await pageTaken.evaluate(() => document.body.innerText.slice(0, 500)));
       await spdShot(pageTaken, 'seat_refused_missing');
       throw e;
@@ -347,7 +349,7 @@ function startStaticWithCoopProxy(coopPort) {
       await spdShot(pg, `coop-party-${width}x${height}`);
       // phase 7 §3: the backpack opened over a full party panel stays on screen and above the cards
       await pg.keyboard.press('i');
-      await pg.waitForSelector('.spd-inv-modal', { timeout: 20000 });
+      await pg.waitForSelector('.spd-inv-modal', { timeout: 20000 }).catch(async (e) => { await spdShot(pg, `bag_missing-${width}`); throw e; });
       // measured where it comes to rest: it opens with an 8px rise, and a busy machine can still be on its first frame here
       await pg.evaluate(() => {
         const box = document.querySelector('.spd-inv-modal');
@@ -497,7 +499,7 @@ function startStaticWithCoopProxy(coopPort) {
     if (browser) await browser.close();
     srv.closeAllConnections?.();
     srv.close();
-    coopProc.kill('SIGTERM');
+    try { process.kill(-coopProc.pid, 'SIGTERM'); } catch { /* gone already */ }
     rmSync(saveDir, { recursive: true, force: true });
   }
   process.exit(0);

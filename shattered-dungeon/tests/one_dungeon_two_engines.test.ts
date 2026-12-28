@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { CoopEngine } from '../src/core/coopEngine';
 import { createItemFromTemplate } from '../src/core/content';
 import { GameEngine } from '../src/core/engine';
+import { rollAbyssalContract } from '../src/core/bounty';
 import { REGION_IDS } from '../src/core/biomes';
 import { WIND_REGIONS } from '../src/core/wind';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../src/core/types';
@@ -171,5 +172,85 @@ describe("a floor's bounty (actions/bounty.ts)", () => {
     four.getFloor().enemies = [];
     for (const id of ['a', 'b', 'c', 'd']) four.handlePlayerCommand(id, { type: 'wait' });
     expect(four.state.turnId - walked).toBe(4);
+  });
+});
+
+describe('a torn page (actions/lore.ts)', () => {
+  const party = (n = 1) => new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, ['a', 'b'].slice(0, n).map((id) => ({ playerId: id, name: id, heroClass: 'warrior' as const, isBot: false })));
+  const page = (loreId: string) => Object.assign(createItemFromTemplate('lore_page', `page_${loreId}`, { identified: true }), { loreId });
+  const read = (e: any, hero: Hero, step: () => void) => {
+    const hp = hero.maxHp, bag = hero.inventory.length;
+    for (const id of ['sewers_1', 'sewers_2', 'sewers_3', 'sewers_3']) { e.getFloor().groundItems = [{ x: hero.x, y: hero.y, item: page(id) }]; step(); }
+    return [hero.maxHp - hp, hero.inventory.length - bag, e.state.lorePages, e.getFloor().groundItems.length];
+  };
+  it('is read and never carried, and a whole region makes the finder hardier once', () => {
+    const e = new GameEngine({ seed: 'TWO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 }), c = party();
+    const alone = read(e, e.state.hero, () => (e as any).pickupItemsAt(e.state.hero.x, e.state.hero.y));
+    expect(alone).toEqual([2, 0, ['sewers_1', 'sewers_2', 'sewers_3'], 0]);
+    expect(read(c, c.state.heroes.a, () => (c as any).pickupItemsAt(c.state.heroes.a, c.state.heroes.a.x, c.state.heroes.a.y))).toEqual(alone);
+  });
+  it('goes to everybody in a party, and to the journal of each', () => {
+    const c = party(2), found: string[] = [], was = c.state.heroes.b.maxHp;
+    c.events.subscribe((ev) => { if (ev.type === 'lore_found') found.push(ev.loreId); });
+    read(c, c.state.heroes.a, () => (c as any).pickupItemsAt(c.state.heroes.a, c.state.heroes.a.x, c.state.heroes.a.y));
+    expect(c.state.heroes.b.maxHp - was).toBe(2);
+    expect(new Set(found)).toEqual(new Set(['sewers_1', 'sewers_2', 'sewers_3']));
+  });
+  it('comes out of the pack of a party saved before 1.9', () => {
+    const c = party();
+    c.state.heroes.a.inventory.push(page('sewers_2'));
+    const again = CoopEngine.fromState(JSON.parse(JSON.stringify(c.state)));
+    expect(again.state.heroes.a.inventory.some((i) => i.templateId === 'lore_page')).toBe(false);
+    expect(again.state.lorePages).toEqual(['sewers_2']);
+  });
+});
+
+describe('a contract of the Endless Depths (actions/contract.ts)', () => {
+  const met = (o: object, leaving: boolean) => {
+    const e = new GameEngine({ seed: 'TWO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const c = new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, [{ playerId: 'a', name: 'Ana', heroClass: 'warrior', isBot: false }]);
+    const own = { ...rollAbyssalContract('TWO', 26, e.state.hero), depth: 1, status: 'active', rewardGold: 70, ...o };
+    const out = [e, c].map((x: any) => {
+      x.state.abyssalContract = { ...own };
+      const score = x.state.score, hero = x.state.hero ?? x.state.heroes.a, gold = () => x.state.sharedGold ?? hero.gold, was = gold();
+      x.updateAbyssalContract(leaving); x.updateAbyssalContract(leaving); // paid once
+      return [x.state.abyssalContract.status, gold() - was, x.state.score - score, Boolean(hero.abyssalCacheOffer)];
+    });
+    expect(out[1]).toEqual(out[0]);
+    return out[0];
+  };
+  it('pays the same, once', () => expect(met({ kind: 'blood_tithe', startKills: -1000 }, false)).toEqual(['done', 70, 0, true]));
+  it('stays open the same way', () => expect(met({ kind: 'blood_tithe', startKills: 1000 }, false)).toEqual(['active', 0, 0, false]));
+});
+
+describe('a rune and an Awakening Spark (actions/infuse.ts)', () => {
+  /** The sword in hand after the thing is used on it, what is left of the stack, and whether it was allowed. */
+  const use = (templateId: string, on: 'sword' | 'nothing' | 'ration', setup: (sword: Item) => void = () => {}) => {
+    const e = new GameEngine({ seed: 'TWO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    e.skipStartBoon();
+    const c = new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, [{ playerId: 'a', name: 'Ana', heroClass: 'warrior', isBot: false }]);
+    const out = [e, c].map((x: any) => {
+      const hero: Hero = x.state.hero ?? x.state.heroes.a;
+      const sword = createItemFromTemplate('sword', 'sw', { identified: true });
+      const thing = createItemFromTemplate(templateId, 'th', { identified: true, quantity: 2 });
+      setup(sword);
+      hero.equipment.weapon = sword;
+      hero.inventory.push(thing, createItemFromTemplate('ration', 'ra', { identified: true }));
+      const target = on === 'sword' ? 'sw' : on === 'ration' ? 'ra' : undefined;
+      const ok = x === c ? x.executeTurnCommand(hero, { type: 'use_item', itemId: 'th', targetItemId: target }) > 0 : x.useItem('th', target);
+      return { ok, rune: sword.socketedRune, level: sword.level, awakened: sword.awakened ?? 0, left: hero.inventory.find((i) => i.id === 'th')?.quantity ?? 0 };
+    });
+    expect(out[1]).toEqual(out[0]);
+    return out[0];
+  };
+  it('a rune goes into the blade', () => expect(use('rune_ember', 'sword')).toMatchObject({ ok: true, rune: 'ember', left: 1 }));
+  it('a rune is kept when it has nowhere to go', () => {
+    expect(use('rune_ember', 'nothing')).toMatchObject({ ok: false, left: 2 });
+    expect(use('rune_ember', 'ration')).toMatchObject({ ok: false, left: 2 });
+    expect(use('rune_ember', 'sword', (s) => { s.socketedRune = 'ember'; })).toMatchObject({ ok: false, left: 2 });
+  });
+  it('a spark awakens the blade, up to the cap', () => {
+    expect(use('awakening_spark', 'nothing')).toMatchObject({ ok: true, awakened: 1, level: 1, left: 1 });
+    expect(use('awakening_spark', 'sword', (s) => { s.awakened = 99; })).toMatchObject({ ok: false, awakened: 99, left: 2 });
   });
 });

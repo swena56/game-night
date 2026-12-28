@@ -2,6 +2,28 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.9.0: smoother, and fairer to a party
+
+### The Thornstalker
+- **The view no longer breaks.** From 1.6.1 to 1.8.2 the picture failed and restarted for anyone playing a Thornstalker, or with one in the party: the bowstring had
+  been baked into one piece and could not be drawn. The string bends again. Every hero is now tried on the real page before a release.
+
+### Smoother
+- **Fewer long pauses while playing.** When Automatic graphics changed the level, the page could stand still while everything was prepared again. It is now
+  prepared beforehand, a little at a time, and the level changes once it is ready, so the change comes a few seconds later than it used to.
+- The arc of a swing was prepared afresh for every blow. It is made once now.
+- After many new floors, an autosave holds the page about half as long: the floors are put away one after another.
+- Left alone for 45 seconds, the game draws half as often, to spare a phone's battery. Any touch or key brings the full speed back at once.
+
+### In a party
+- **Runes and Awakening Sparks work.** A party could buy and find them, and using one did nothing. Setting a rune takes your turn, like all handling of gear in a party.
+- **A torn page is read when you pick it up,** and goes into everyone's journal. It used to take a slot in one person's bag for good, where it could be neither read
+  nor sold. A page stuck in a bag comes out by itself when the party plays on. Three pages of a region make everyone there a little hardier, as they do alone.
+
+### On screen
+- On a phone, the open map lies above the hints instead of under them (#2803).
+- On a phone, the buttons of a hint are 40 px high. They were 32.
+
 ## 1.8.2: player reports, keys, mouse and party
 
 Two versions called 1.8.1 were made side by side. Neither was released; this is both.

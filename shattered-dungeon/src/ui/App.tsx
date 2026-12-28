@@ -78,8 +78,8 @@ import type { DungeonAudio } from '../audio/sound';
 import { CALM_MUSIC,fightMusic } from '../audio/fightMusic';
 import { hintedGuardian } from '../audio/guardianThemes';
 import type { EventSoundContext } from '../audio/eventSounds';
-import { saveDelay,deleteGameSlot,loadCollectedLore,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
-import { markImmutableFloorSnapshot } from '../save/floorStore';
+import { saveDelay,collectLorePage,deleteGameSlot,loadCollectedLore,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
+import { floorFingerprint, markImmutableFloorSnapshot } from '../save/floorStore';
 import type { RunRecord } from '../core/runRecord';
 import { importOldRuns,loadArchive } from '../save/archive';
 import { loadProfile,profileIsNewer,updateProfile } from '../save/profile';
@@ -655,6 +655,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (!isNew || ev.quiet) return;
         if (!ev.landmark) audioRef.current?.playDiscovery(false);
         journalNotes.push(ev.entry);
+      } else if (ev.type === 'lore_found') {
+        collectLorePage(ev.loreId);
       } else if (ev.type === 'region_enter' && ev.chapter) {
         setChapter({ region: ev.region, depth: ev.depth, subtitle: ev.subtitle.startsWith('Region ') ? undefined : ev.subtitle });
         window.setTimeout(() => setChapter((c) => (c && c.depth === ev.depth ? null : c)), 4600);
@@ -1225,6 +1227,20 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
     await saveGameSlot(roomSlotKey, checkpoint).then(onResult, () => onResult(false));
   }, [roomSlotKey]);
+  /** Before a save that can wait: the floors it would copy and fingerprint in one go, one at a time with a breath between. */
+  const saveCalmly = useCallback(async (): Promise<void> => {
+    const engine = engineRef.current;
+    if (engine && !soakRef.current && savesOpenRef.current) {
+      for (let floor = engine.sealNextFloor(); floor; floor = engine.sealNextFloor()) {
+        markImmutableFloorSnapshot(floor);
+        floorFingerprint(floor);
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+        if (!savePendingSinceRef.current) return; // saved meanwhile, on leaving
+        if (engineRef.current !== engine) break; // another run has begun: that is the one to save
+      }
+    }
+    await flushSave();
+  }, [flushSave]);
   const flushSaveRef = useRef(flushSave);
   flushSaveRef.current = flushSave;
   const scheduleSave = useCallback(() => {
@@ -1239,12 +1255,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
       if (arrowHeldRef.current && Date.now() - savePendingSinceRef.current < 5000) {
-        saveTimerRef.current = window.setTimeout(() => void flushSave(), 350);
+        saveTimerRef.current = window.setTimeout(() => void saveCalmly(), 350);
         return;
       }
-      void flushSave();
+      void saveCalmly();
     }, delay);
-  }, [flushSave]);
+  }, [saveCalmly]);
   useEffect(() => {
     // Leaving the tab (or a phone suspending it) is not a pause: Torchworn is turn-based and waits as it is. The
     // checkpoint is written, and a walk in progress stops so no steps are taken where the player can't see them.

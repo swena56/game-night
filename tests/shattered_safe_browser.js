@@ -193,9 +193,9 @@ const DESK = { viewport: { width: 1280, height: 800 } };
         await page.evaluate(() => window.__spdDebug.engine().debugClearEnemies());
         const from = await turn(page);
         await page.keyboard.press('x');
-        // wait until the walk ends
+        // wait until the walk ends: a second and a half without a turn, since one drawn frame can take most of a second here, and a press too early stops the walk
         let last = -1;
-        for (let still = 0; still < 4;) { const t = await turn(page); still = t === last ? still + 1 : 0; last = t; await page.waitForTimeout(150); }
+        for (let still = 0; still < 10;) { const t = await turn(page); still = t === last ? still + 1 : 0; last = t; await page.waitForTimeout(150); }
         longest = Math.max(longest, last - from);
         const said = await page.locator('.spd-toast').allTextContents();
         if (said.some((t) => /Floor explored|Nothing more without a risk/.test(t))) break;

@@ -31,6 +31,7 @@ at the end of list 1, from the local inbox.
 | #2800 | An altar doesn't answer a tap | 1.8.2, from beside it or from afar |
 | #2801 | Pictures in the alchemy pot | 1.8.2 |
 | #2802 | Locked in a sealed room with no foe | 1.8.2: the champion had been turned to the hero's side. A run stuck in one opens by itself |
+| #2803 | The map should lie over the hints | 1.9.0, on phones |
 
 ## 2. Close without building
 

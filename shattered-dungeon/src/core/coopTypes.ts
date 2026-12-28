@@ -459,6 +459,8 @@ export interface CoopGameState {
   waited?: import('./waiting').WaitSummary;
   /** Party floor bounty (shared with solo's bounty.ts, polish plan phase 5); pays into the shared purse. */
   bounty?: import('./types').FloorBounty | null;
+  /** Lore pages the party has found on this run (actions/lore.ts). */
+  lorePages?: string[];
   /** Shared Endless Abyssal Contract active past Depth 25. */
   abyssalContract?: import('./types').AbyssalContract;
   /** Kills by the room and kills in the dark, for the contracts that ask for them. */

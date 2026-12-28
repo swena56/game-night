@@ -53,6 +53,9 @@ async function run(name, opts) {
     const skip = page.locator('.descent-skip');
     if (await skip.count()) await skip.click().catch(() => {});
 
+    // the view is built after the engine, and later still on a slow machine
+    await page.waitForFunction(() => window.__spdDebug?.engine() && window.__spdDebug.renderer(), null, { timeout: 60000 });
+
     // --- 1. take a few turns, turn the camera, leave the tab: no pause, checkpoint written
     const before = await page.evaluate(async () => {
       const e = window.__spdDebug.engine();

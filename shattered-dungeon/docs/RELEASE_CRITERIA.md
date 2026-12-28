@@ -28,7 +28,39 @@ Tick a box only with evidence: a run, a commit, a session note. "The code exists
 | **1.6** | An hour on a mid-range phone with no lost context; the owner approves the pictures and the sound; half of testers can say what light has to do with memory |
 | **2.0** | Everything below |
 
-## 2.0: ready for strangers
+## 2.0: finished, for the owner and friends
+
+**A draft of 28 December, for the owner to agree with line by line.** Torchworn is for friends (decision 11), so 2.0 means finished and left alone, not launched. What only a public game needs
+is kept further down.
+
+| | State on 28 December |
+|---|---|
+| - [ ] The owner has finished a full run by hand | None on record |
+| - [ ] Five friends watched, three with a finished run, more than half starting again unasked | 0 |
+| - [ ] One five-floor evening in co-op played to its end by two to four friends | None on record |
+| - [ ] Someone who relies on access tools has played from the title to floor 2 unaided | A script has, over five floors: [access-runs.md](access-runs.md) |
+| - [ ] It holds 30 frames a second on a computer and two phones, and keeps its view for an hour on a phone | One laptop measured, about 25 in a large fight on 1.6.1 |
+| - [ ] Every note from play has a change or a reason | No notes from play since 1.5.1 |
+| - [ ] The owner says yes to the creatures rebuilt in 1.7 and to its music | Open |
+| - [ ] No open fault that loses or blocks a run; 21,600 floors without a failure | None known; 13,500 floors in the last nightly |
+| - [ ] One run moved between two real devices by file, both ways | Not done |
+| - [ ] Origins settled in writing (REL-1) | The owner's decision |
+| - [ ] Seven green nights in a row | 0 on 1.8.2 |
+| - [ ] One deploy and one rollback from the written steps alone | Written, not practised |
+
+**Co-op** stays a **beta** unless that evening goes well. **Competitive modes** ship frozen, under "More". Neither can hold up the release unless it damages a solo run or someone's progress.
+
+## Not needed for 2.0
+
+New regions, heroes or guardians. Recorded music. Translation. App stores. Accounts. The run card. The co-op rework.
+
+## Stop the release if
+
+- Any fault loses a run or progress, however rare
+- The origins audit finds copied text or code that is still in the game
+- More than one watched newcomer in five can't get past the first floor unaided
+
+## If it ever goes public
 
 **State today** is what was found on 2026-12-24.
 
@@ -63,16 +95,3 @@ Tick a box only with evidence: a run, a commit, a session note. "The code exists
 | **Front door** | | |
 | - [ ] A page of its own, six screenshots from real play, five-floor demo | Yes | Missing |
 | - [ ] Trailer | No | Missing |
-
-**Co-op** ships as **beta** at 2.0, with its known limits listed. **Competitive modes** ship frozen, under "More". Neither can hold up the release unless it damages a solo run or someone's
-progress. Reason: co-op is stable, but its difficulty and waiting have never been measured.
-
-## Not needed for 2.0
-
-New regions, heroes or guardians. Recorded music. Translation. App stores. Accounts. The run card. The co-op rework.
-
-## Stop the release if
-
-- Any fault loses a run or progress, however rare
-- The origins audit finds copied text or code that is still in the game
-- More than one watched newcomer in five can't get past the first floor unaided

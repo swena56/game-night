@@ -56,9 +56,13 @@ describe('saves from earlier versions', () => {
   for (const f of files.filter((n) => n.includes('coop'))) {
     it(`${f} keeps its party and plays 200 rounds, one player dropping out and returning`, () => {
       const raw = load<CoopGameState>(f);
+      // 1.9: a torn page is read, not carried. The ones these parties hold go to the journal; everything else stays
+      const pages = raw.heroOrder.flatMap((id) => raw.heroes[id].inventory.filter((i) => i.templateId === 'lore_page').map((i) => i.loreId));
+      for (const id of raw.heroOrder) raw.heroes[id].inventory = raw.heroes[id].inventory.filter((i) => i.templateId !== 'lore_page');
       const before = [raw.sharedGold, ...raw.heroOrder.map((id) => [raw.heroes[id].hp, all(raw.heroes[id])])];
-      const eng = CoopEngine.fromState(raw);
+      const eng = CoopEngine.fromState(load<CoopGameState>(f));
       const st = eng.state;
+      expect(new Set(st.lorePages ?? [])).toEqual(new Set(pages));
       expect(st.version).toBe(COOP_SAVE_VERSION);
       expect([st.sharedGold, ...st.heroOrder.map((id) => [st.heroes[id].hp, all(st.heroes[id])])]).toEqual(before);
       const res = runCoopExpedition({ seed: 'old', classes: [], resume: eng, humans: 1, maxTicks: 200, targetDepth: 99, disconnectAt: 60, reconnectAfter: 40 });

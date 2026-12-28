@@ -110,6 +110,7 @@ describe('renderer self-heal', () => {
       autoGov: null,
       programKeeper: { clear },
       shaderWarmup: { reset: forget },
+      dropRehearsal: vi.fn(),
       gpuTimer: null,
       recoveryBanner: { show: vi.fn(), hide: vi.fn() },
       callbacks: { onContextLost: vi.fn() },

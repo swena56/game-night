@@ -299,6 +299,24 @@ function safeDelete(store: IDBObjectStore, key: IDBValidKey): void {
   if (typeof store.delete === 'function') store.delete(key);
 }
 
+/**
+ * Queue floor records in one transaction, each once the one before it is in. Handing a floor over copies it at once, a few
+ * milliseconds each, so a run with many new floors used to hold the page for all of them together. The transaction stays one:
+ * a page closed halfway keeps the last whole save. A page being hidden may not live long enough for turns, so there they go together.
+ */
+function putInTurn(store: IDBObjectStore, rows: readonly { key: string; record: () => FloorRecord }[]): void {
+  const together = rows.length < 3 || (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  if (together) {
+    for (const row of rows) store.put(row.record(), row.key);
+    return;
+  }
+  const next = (i: number): void => {
+    const request = store.put(rows[i].record(), rows[i].key);
+    if (i + 1 < rows.length) request.onsuccess = () => next(i + 1);
+  };
+  next(0);
+}
+
 export interface SaveSplitResult<TMoment> {
   ok: boolean;
   backupUpdated: boolean;
@@ -339,9 +357,7 @@ export function saveSplitToIDB<TMoment>(
         const tx = db.transaction([savesStoreName, STORE_FLOORS], 'readwrite');
         const savesStore = tx.objectStore(savesStoreName);
         const floorsStore = tx.objectStore(STORE_FLOORS);
-        for (const d of dirtyDepths) {
-          floorsStore.put(buildFloorRecord(slotKey, d, floorMap[d], floorHashes[d], state), floorRecordKey(slotKey, d));
-        }
+        putInTurn(floorsStore, dirtyDepths.map((d) => ({ key: floorRecordKey(slotKey, d), record: () => buildFloorRecord(slotKey, d, floorMap[d], floorHashes[d], state) })));
         for (const d of staleDepths) {
           safeDelete(floorsStore, floorRecordKey(slotKey, d));
         }
@@ -397,9 +413,7 @@ export function saveSplitToIDB<TMoment>(
           for (const d of primaryCache.hashes.keys()) if (!nextDepthSet.has(d)) staleSet.add(d);
         }
 
-        for (const d of dirtyDepths) {
-          floorsStore.put(buildFloorRecord(slotKey, d, floorMap[d], floorHashes[d], state), floorRecordKey(slotKey, d));
-        }
+        putInTurn(floorsStore, dirtyDepths.map((d) => ({ key: floorRecordKey(slotKey, d), record: () => buildFloorRecord(slotKey, d, floorMap[d], floorHashes[d], state) })));
         for (const d of staleSet) {
           safeDelete(floorsStore, floorRecordKey(slotKey, d));
         }
@@ -457,9 +471,7 @@ export function saveSplitToIDB<TMoment>(
 
         const commitBackupAndPrimary = (copied: Map<number, FloorRecord>, corrupt: boolean) => {
           if (!corrupt) {
-            for (const [d, rec] of copied) {
-              floorsStore.put({ ...rec, slot: prevKey }, floorRecordKey(prevKey, d));
-            }
+            putInTurn(floorsStore, [...copied].map(([d, rec]) => ({ key: floorRecordKey(prevKey, d), record: () => ({ ...rec, slot: prevKey }) })));
             for (const d of staleBackup) {
               safeDelete(floorsStore, floorRecordKey(prevKey, d));
             }

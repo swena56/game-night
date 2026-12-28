@@ -101,6 +101,11 @@ describe('FramePacer: modal pause & calm deep-idle throttling', () => {
     expect(pacer.shouldDraw(5040, { busy: false, hidden: false, contextLost: false, reduceMotion: false }).draw).toBe(false);
     expect(pacer.shouldDraw(5068, { busy: false, hidden: false, contextLost: false, reduceMotion: false }).draw).toBe(true);
 
+    // Left alone for a long while: slower still, whatever the motion setting
+    expect(pacer.targetIdleFps(44_000, false)).toBe(FramePacer.DEEP_IDLE_FPS);
+    expect(pacer.targetIdleFps(46_000, false)).toBe(FramePacer.AWAY_FPS);
+    expect(pacer.targetIdleFps(46_000, true)).toBe(FramePacer.AWAY_FPS);
+
     // Any activity immediately restores full active window
     pacer.poke(5100);
     expect(pacer.isRecentActivity(5150)).toBe(true);
