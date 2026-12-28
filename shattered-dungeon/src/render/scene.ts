@@ -105,7 +105,7 @@ import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject,
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
-import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, statusLabel, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
+import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, statusLabel, throwActor, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
 
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
@@ -534,6 +534,8 @@ export class DungeonRenderer {
   private dragging: 'none' | 'rotate' | 'pan' = 'none';
   private dragStart = { x: 0, y: 0 };
   private dragMoved = false;
+  /** The pointer that went down on the dungeon itself, until it comes up again. */
+  private pressedHere: number | null = null;
   private activeTouches = new Map<number, { x: number; y: number }>();
   private wasPinching = false;
   /** Midpoint drift of the current two-finger gesture; it only pans (and stops following the hero) past a threshold. */
@@ -2099,6 +2101,7 @@ export class DungeonRenderer {
       }
       this.dragStart = { x: e.clientX, y: e.clientY };
       this.dragMoved = false;
+      this.pressedHere = e.pointerId;
       if (e.button === 2) {
         this.dragging = 'rotate';
       } else if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -2111,6 +2114,10 @@ export class DungeonRenderer {
 
     dom.addEventListener('pointermove', (e) => {
       this.poke();
+      if (e.pointerType === 'mouse' && e.buttons === 0) { // let go over a button or outside the window
+        this.dragging = 'none';
+        this.pressedHere = null;
+      }
       if (e.pointerType === 'touch' && this.activeTouches.has(e.pointerId)) {
         const before = [...this.activeTouches.values()];
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2180,8 +2187,11 @@ export class DungeonRenderer {
         }
       }
       const wasDragging = this.dragging !== 'none' && this.dragMoved;
+      const pressedHere = this.pressedHere === e.pointerId;
+      this.pressedHere = null;
       this.dragging = 'none';
-      if (wasDragging || (e.pointerType === 'mouse' && e.button !== 0) || e.shiftKey) return;
+      // a press that began on a button and was let go over the dungeon was a change of mind, not a step
+      if (!pressedHere || wasDragging || (e.pointerType === 'mouse' && e.button !== 0) || e.shiftKey) return;
       const tile = this.pickTile(e.clientX, e.clientY);
       if (!tile) this.callbacks.onTapNowhere?.();
       if (tile) {
@@ -2306,7 +2316,12 @@ export class DungeonRenderer {
         if (rec) {
           rec.targetX = ev.toX;
           rec.targetZ = ev.toY;
+          if (ev.shoved) this.throwFx(ev.actorId, rec, ev.toX, ev.toY);
         }
+        break;
+      }
+      case 'kick': {
+        this.showKick(ev);
         break;
       }
       case 'attack': {
@@ -3115,6 +3130,38 @@ export class DungeonRenderer {
     }
     // a projectile is still in the air: the outcome shows when it arrives
     this.queueImpact(when.impactDelay, ev.defenderId, () => this.showImpact(ev, attacker, defender, ux, uz, move, plan.outcome, ranged, localDef));
+  }
+
+  /** A kick: the leg goes out, and what it hits jolts as the boot lands. Where that sends it is throwFx. */
+  private showKick(ev: Extract<SimEvent, { type: 'kick' }>): void {
+    const kicker = this.visualFor(ev.actorId);
+    const l = Math.hypot(ev.dx, ev.dy) || 1;
+    const ux = ev.dx / l, uz = ev.dy / l;
+    const { duration, impactAt, reach } = MOVE_TIMING.kick;
+    const dur = duration / Math.max(0.5, this.animSpeed);
+    if (kicker) {
+      if (!this.reduceMotion) kicker.lunge = { dx: ux * reach, dz: uz * reach, t: 1, style: 'kick', speed: 1 / dur };
+      kicker.missed = false;
+      kicker.jarred = false;
+      kicker.aim = { yaw: Math.atan2(ux, uz), hold: dur + 0.12 };
+    }
+    if (!ev.targetId) return;
+    const foe = this.visualFor(ev.targetId);
+    this.queueImpact(this.reduceMotion ? 0 : dur * impactAt, ev.targetId, () => {
+      if (!foe) return;
+      foe.hitFlash = 0.7;
+      if (this.reduceMotion) return;
+      foe.flinch = { dx: ux * 0.1, dz: uz * 0.1, t: 1, speed: 4, stagger: 1.2 };
+      this.dustPuff(foe.root.position.x, foe.root.position.z, 5);
+    });
+  }
+
+  /** Something kicked or shoved leaves the ground when the boot reaches it, and raises dust where it comes down. */
+  private throwFx(id: string, rec: Motion, toX: number, toZ: number): void {
+    const speed = Math.max(0.5, this.animSpeed);
+    throwActor(rec, toX, toZ, this.reduceMotion ? 0 : (MOVE_TIMING.kick.duration * MOVE_TIMING.kick.impactAt));
+    const lands = ((rec.thrown?.fly ?? 0) - (rec.thrown?.age ?? 0)) / speed;
+    this.queueImpact(lands, id, () => { if (!this.reduceMotion && visibleEffectTile(this.engine.getFloor(), toX, toZ)) this.dustPuff(toX, toZ, 7); });
   }
 
   private showImpact(
@@ -6676,6 +6723,7 @@ export class DungeonRenderer {
       }
       let vis = this.enemyVisuals.get(e.id);
       if (snap || (!vis && !cell?.visible)) {
+        pos.thrown = undefined;
         pos.curX = e.x;
         pos.curZ = e.y;
       }
@@ -8457,6 +8505,9 @@ function tallHeight(floor: DungeonFloor, x: number, y: number): number {
   if (q && !q.prisonerFreed && q.prisonerX === x && q.prisonerY === y) return 1.4;
   const ex = floor.explorer;
   if (ex && ex.state === 'waiting' && ex.x === x && ex.y === y) return 0.9;
+  // #2800: an altar and its gem, and a stranger waiting in a room, were walked past the same way
+  if (floor.shrines?.some((a) => !a.used && a.x === x && a.y === y)) return 0.95;
+  if (floor.meeting && !floor.meeting.done && floor.meeting.x === x && floor.meeting.y === y) return 1.4;
   if (floor.chests.some((c) => !c.opened && c.x === x && c.y === y)) return 0.8;
   if (floor.barrels?.some((b) => b.intact && b.x === x && b.y === y)) return 0.9;
   return 0;

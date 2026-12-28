@@ -20,6 +20,14 @@
 .tw-statgrid dt { font-size: var(--spd-fs-sm); color: var(--bone-2); }
 .tw-statgrid dd { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .tw-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+/* the alchemy pot: what comes out, what goes in */
+.spd-recipe { margin-top: 0; display: flex; align-items: center; gap: 10px; }
+.spd-recipe-art { position: relative; flex: 0 0 44px; min-height: 44px; }
+.spd-recipe-art small { position: absolute; right: -4px; bottom: -4px; color: var(--bone); font-weight: 700; text-shadow: 0 1px 2px #000; }
+.spd-recipe-text { flex: 1; min-width: 0; }
+.spd-recipe-needs { list-style: none; margin: 5px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-recipe-needs li { display: flex; align-items: center; gap: 5px; }
+.spd-recipe-needs .is-held { color: var(--venom-hi); }
 .tw-two .spd-inspect-box { margin: 0; }
 .tw-two .spd-hint-line { margin: 3px 0 8px; }
 .tw-chosen { border-color: var(--gold); background: var(--gold-bg); }

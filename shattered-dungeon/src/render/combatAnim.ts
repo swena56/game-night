@@ -24,6 +24,7 @@ export type AttackMove =
   | 'draw' // bow: pull back and release
   | 'flick' // wand: raise, channel, crisp snap forward
   | 'bite' // beasts: head dips and darts in
+  | 'kick' // one leg, whatever is in the hands
   | 'cast'; // casters: rear up, gather, release
 
 export interface MoveTiming {
@@ -45,6 +46,7 @@ export const MOVE_TIMING: Record<AttackMove, MoveTiming> = {
   draw: { duration: 0.34, impactAt: 0.52, reach: 0.12 },
   flick: { duration: 0.28, impactAt: 0.38, reach: 0.14 },
   bite: { duration: 0.26, impactAt: 0.4, reach: 0.4 },
+  kick: { duration: 0.42, impactAt: 0.36, reach: 0.2 },
   cast: { duration: 0.4, impactAt: 0.52, reach: 0.08 },
 };
 
@@ -63,6 +65,8 @@ export interface AttackPose {
   twist: number;
   /** Staggered stance for actors with articulated legs. */
   stance: number;
+  /** How high the kicking leg is, in radians: back a little, then out in front. 0 for every other move. */
+  kick: number;
   /** Weapon pivot rotation (x = raise/lower, z = side sweep). */
   weaponX: number;
   weaponZ: number;
@@ -122,6 +126,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
   let twist = 0;
   let stance = 0;
   let second = 0;
+  let kick = 0;
   const wind = phase === 'windup' ? outCubic(p / windEnd) : phase === 'strike' ? 1 - s : 0;
   const postContact = phase === 'contact' || phase === 'recover';
   switch (move) {
@@ -204,6 +209,16 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       lift = -0.045 * s;
       stance = -0.12 * wind + 0.32 * s;
       break;
+    case 'kick':
+      // the knee comes back, the boot goes out flat, and the shoulders lean away to balance it
+      kick = -0.55 * wind + 1.5 * s;
+      pitch = 0.08 * wind - 0.26 * s;
+      twist = -0.16 * wind + 0.22 * s;
+      stance = 0.12 * s;
+      weaponX = -0.3 * s;
+      weaponZ = 0.4 * s;
+      offhandX = 0.3 * s;
+      break;
     case 'cast':
       weaponX = -0.95 * wind + 0.85 * s;
       pitch = -0.22 * wind + 0.14 * s;
@@ -218,7 +233,7 @@ export function attackPose(move: AttackMove, p: number, missed = false): AttackP
       pitch = -0.14 * wind + 0.22 * s;
       stance = -0.15 * wind + 0.3 * s;
   }
-  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, wind, strike: s, second, phase };
+  return { reach, pitch, lift, twist, stance, weaponX, weaponZ, offhandX, offhandY, wind, strike: s, second, kick, phase };
 }
 
 /** Hero move from weapon family (melee) or the ranged kind it is using. */
@@ -433,6 +448,56 @@ export interface Motion {
   vel?: number;
   /** Stride phase in radians: advances with distance walked, so feet plant instead of skating. */
   stride?: number;
+  /** In the air from a kick: it lands, and lies there a moment, before it may walk anywhere. */
+  thrown?: Thrown;
+}
+
+export interface Thrown {
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  /** Seconds since the boot landed; negative until it does. */
+  age: number;
+  fly: number;
+}
+
+/** Seconds in the air per tile, and on the ground before getting up; and how high it goes. */
+export const THROW = { perTile: 0.2, down: 0.24, height: 0.3 };
+
+/**
+ * A foe kicked one tile has usually walked back by the end of the same turn, so without this it slid nowhere at all
+ * (#2799). The throw is shown whole first, then the walk. A second shove in the same breath (ice) carries it farther.
+ */
+export function throwActor(m: Motion, toX: number, toZ: number, wait: number): void {
+  const t = m.thrown && m.thrown.age <= 0 ? m.thrown : { fromX: m.curX, fromZ: m.curZ, toX, toZ, age: -wait, fly: 0 };
+  t.toX = toX;
+  t.toZ = toZ;
+  t.fly = THROW.perTile * Math.max(1, Math.hypot(toX - t.fromX, toZ - t.fromZ));
+  m.thrown = t;
+  m.vel = 0;
+}
+
+/** One frame of it. Returns how high the body is and how far it is laid back (0..1), or null once it is on its feet. */
+export function stepThrow(m: Motion, dt: number, flat = false): { lift: number; tilt: number } | null {
+  const t = m.thrown;
+  if (!t) return null;
+  t.age += dt;
+  if (t.age >= t.fly + THROW.down) {
+    m.curX = t.toX;
+    m.curZ = t.toZ;
+    m.thrown = undefined;
+    return null;
+  }
+  if (t.age <= 0) return { lift: 0, tilt: 0 };
+  const p = Math.min(1, t.age / t.fly);
+  // reduced motion: it is simply over there, long enough to be seen
+  const along = flat ? 1 : outCubic(p);
+  m.curX = t.fromX + (t.toX - t.fromX) * along;
+  m.curZ = t.fromZ + (t.toZ - t.fromZ) * along;
+  if (flat) return { lift: 0, tilt: 0 };
+  const rise = clamp01((t.age - t.fly) / THROW.down);
+  return { lift: Math.sin(Math.PI * p) * THROW.height, tilt: p < 1 ? Math.min(1, p * 3) : 1 - inOutSine(rise) };
 }
 
 /** Cruise speed (tiles/s), acceleration and braking at animation speed 1. */

@@ -94,6 +94,7 @@ import { isStagedBoss,STAGE_NUMERAL,stageName,wardStatus } from '../core/bossSta
 import { CLASS_ICON,OMEN_ICON,REGION_ICON,UiIcon,type UiIconName } from './UiIcon';
 import { itemRarity,rarityRank } from '../core/itemRarity';
 import { hasBlockingModal,type ActiveModal } from './blockingModal';
+import { NoteQueue } from './noteQueue';
 import { buildCoopTargetCommand,checkCoopFriendlyFire,executeSoloTargetMode,getAimRefusal,getKickChoices,isAnyAimModeActive,resolveQuickslotAim,resolveRendererTargeting,resolveWeaponArtActivation,worksOnSelf,type TargetMode } from './targeting';
 import { InspectCard } from './hud/InspectCard';
 import { Title } from './Title';
@@ -142,7 +143,7 @@ import './hud.css';
 import './items.css';
 import './sheets.css';
 import { FLARE_OIL_COST } from '../core/actions/delve';
-import { reachFor, windowAt } from './nearby';
+import { reachFor, tapWindow, windowAt } from './nearby';
 import { askableAt } from '../core/section4Features';
 import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pathToStairs,type ExploreStop } from '../core/exploreRun';
 import { AimBanner } from './hud/AimBanner';
@@ -459,8 +460,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // world building: the region title sequence, and new journal entries shown one at a time
   const [chapter, setChapter] = useState<{ region: RegionId; depth: number; subtitle?: string } | null>(null);
   const [journalToast, setJournalToast] = useState<string | null>(null);
-  const journalQueueRef = useRef<string[]>([]);
-  const journalTimerRef = useRef(0);
+  const [journalNotes] = useState(() => new NoteQueue(setJournalToast));
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
   const levelUpOpenRef = useRef(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger'; kind?: 'torch' } | null>(null);
@@ -567,6 +567,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const [rendererGen, setRendererGen] = useState(0);
   prefsRef.current = prefs;
   const [hpFlash, setHpFlash] = useState(false);
+  const hpFlashTimer = useRef(0);
   const prevHpRef = useRef<number | null>(null);
   const [tipIndex, setTipIndex] = useState<number>(() => {
     try {
@@ -640,19 +641,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   );
 
   /** World building events, from the solo engine or a co-op packet: the journal is kept on this device. */
-  const showNextJournal = useCallback(() => {
-    if (journalTimerRef.current) return;
-    const next = journalQueueRef.current.shift();
-    if (!next) {
-      setJournalToast(null);
-      return;
-    }
-    setJournalToast(next);
-    journalTimerRef.current = window.setTimeout(() => {
-      journalTimerRef.current = 0;
-      showNextJournal();
-    }, 3600);
-  }, []);
   const handleWorldEvent = useCallback(
     (ev: import('../core/types').SimEvent) => {
       if (ev.type === 'discovery') {
@@ -666,14 +654,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (ev.landmark) audioRef.current?.playDiscovery(true);
         if (!isNew || ev.quiet) return;
         if (!ev.landmark) audioRef.current?.playDiscovery(false);
-        journalQueueRef.current.push(ev.entry);
-        showNextJournal();
+        journalNotes.push(ev.entry);
       } else if (ev.type === 'region_enter' && ev.chapter) {
         setChapter({ region: ev.region, depth: ev.depth, subtitle: ev.subtitle.startsWith('Region ') ? undefined : ev.subtitle });
         window.setTimeout(() => setChapter((c) => (c && c.depth === ev.depth ? null : c)), 4600);
       }
     },
-    [showNextJournal]
+    [journalNotes]
   );
 
   const replayAudioEvents = useCallback(
@@ -921,9 +908,11 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, []);
 
   usePartyAids(coopState, coopClientRef.current?.playerId, prefs.aids, (cmd) => coopClientRef.current?.sendCommand(cmd, { expectedDepth: coopStateRef.current?.currentDepth, expectedTurnId: coopStateRef.current?.turnId }));
+  const coopRestingRef = useRef(false);
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void): Promise<{ ok: boolean; error?: string }> => {
       mateWarnRef.current = null;
+      if (cmd.type !== 'wait') coopRestingRef.current = false; // whoever does something else has stopped resting
       const currentCoop = coopStateRef.current;
       if (currentCoop && !mayControlCoop(currentCoop, coopClientRef.current?.playerId ?? '')) {
         return Promise.resolve({ ok: false, error: 'Spectators cannot perform gameplay actions.' });
@@ -1011,7 +1000,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [dispatchCoopOrLocal]);
 
   /** Co-op rest: wait turn by turn until healed, guttering, hurt, or a foe shows up (polish plan phase 5). */
-  const coopRestingRef = useRef(false);
   const coopRest = useCallback(async () => {
     if (coopRestingRef.current) return;
     coopRestingRef.current = true;
@@ -1025,7 +1013,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         if (me.hp >= mend || isGuttering(me) || (mirror && mirror.getVisibleEnemies().some((e) => !e.isAlly))) break;
         const hpBefore = me.hp;
         const res = await dispatchCoopOrLocal({ type: 'wait' }, () => {});
-        if (!res.ok) break;
+        if (!res.ok || !coopRestingRef.current) break;
         const after = coopStateRef.current?.heroes[controlledHeroId(coopStateRef.current, coopClientRef.current!.playerId)];
         if (after && after.hp < hpBefore) break;
       }
@@ -1541,11 +1529,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         } else if (ev.type === 'region_enter' && ev.chapter) {
           handleWorldEvent(ev);
         } else if (ev.type === 'region_enter') {
-          setRegionBanner({ title: ev.title, subtitle: ev.subtitle });
-          window.setTimeout(() => setRegionBanner(null), 2800);
+          const banner = { title: ev.title, subtitle: ev.subtitle };
+          setRegionBanner(banner);
+          window.setTimeout(() => setRegionBanner((b) => (b === banner ? null : b)), 2800);
         } else if (ev.type === 'merchant_met') {
-          setRegionBanner({ title: ev.title, subtitle: ev.subtitle });
-          window.setTimeout(() => setRegionBanner(null), 2800);
+          const banner = { title: ev.title, subtitle: ev.subtitle };
+          setRegionBanner(banner);
+          window.setTimeout(() => setRegionBanner((b) => (b === banner ? null : b)), 2800);
         } else if (ev.type === 'discovery') {
           handleWorldEvent(ev);
         } else if (ev.type === 'state_updated') {
@@ -1698,6 +1688,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           rendererRef.current?.setPreviewPath(path.slice(0, 18));
         },
         onTileClick: (tx, ty) => {
+          if (menuOpenRef.current) { setMenuOpen(false); return; } // the menu lies over the floor: the first tap beside it only puts it away
           const s = engineRef.current?.state;
           const note = notingRef.current() && s?.status === 'playing' && !targetModeRef.current && !windowInWay(rootRef.current) ? playNotes.tap(s, tx, ty) : null;
           handleTileClickRef.current(tx, ty);
@@ -1707,6 +1698,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }, 350);
         },
         onTapNowhere: () => {
+          setMenuOpen(false);
           if (notingRef.current() && !windowInWay(rootRef.current)) { playNotes.count('taps'); playNotes.count('deadTaps'); }
         },
         onAmbientCue: (kind, pan, vol) => {
@@ -2274,23 +2266,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
     }
 
-    // Tapping the alchemy pot or the quest NPC opens it (#2753); from afar, walk up to it first and open on arrival.
-    // Both used to do nothing: the pot is not walkable, so a tap planned no path, and bumping an NPC only stepped.
+    // Tapping the alchemy pot, the quest NPC, an altar or a stranger opens it (#2753, #2800); from afar, walk up to it first
+    // and open on arrival. The pot is not walkable, so a tap planned no path, and a tap on the others only stepped onto them.
     if (!targetMode) {
       const floorNow = eng.getFloor();
-      const npc = floorNow.questNpc;
-      const kind: 'alchemy' | 'quest' | null =
-        getTile(floorNow, tx, ty)?.type === TileType.AlchemyPot
-          ? 'alchemy'
-          : npc && !npc.rewardClaimed && npc.x === tx && npc.y === ty
-            ? 'quest'
-            : null;
+      const kind = tapWindow(floorNow, tx, ty, eng.state.hero);
       if (kind) {
         const inReach = () => {
-          const h = engineRef.current?.state.hero;
-          if (!h) return false;
-          const d = Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty));
-          return kind === 'alchemy' ? d <= 1 : d <= 2;
+          const now = engineRef.current;
+          if (!now) return false;
+          if (kind === 'meeting') return Boolean(now.getAdjacentMeeting());
+          const h = now.state.hero;
+          return Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) <= (kind === 'quest' ? 2 : 1);
         };
         if (inReach()) {
           setModal(kind);
@@ -2312,7 +2299,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             if (inReach()) setModal(kind);
           });
         } else {
-          setToastMsg({ text: kind === 'alchemy' ? 'No way to reach the alchemy pot from here.' : `No way to reach ${npc?.npcName ?? 'them'} from here.`, tone: 'warn' });
+          const what = kind === 'alchemy' ? 'the alchemy pot' : kind === 'shrine' ? 'the altar' : (kind === 'quest' && floorNow.questNpc?.npcName) || 'them';
+          setToastMsg({ text: `No way to reach ${what} from here.`, tone: 'warn' });
         }
         return;
       }
@@ -2594,9 +2582,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
     if (prevHpRef.current !== null && h.hp < prevHpRef.current && !prefs.reduceMotion) {
       setHpFlash(true);
-      const tid = window.setTimeout(() => setHpFlash(false), 360);
-      prevHpRef.current = h.hp;
-      return () => window.clearTimeout(tid);
+      // on its own clock: the next step often comes sooner, and must not leave the edge red
+      window.clearTimeout(hpFlashTimer.current);
+      hpFlashTimer.current = window.setTimeout(() => setHpFlash(false), 360);
     }
     prevHpRef.current = h.hp;
   }, [tick, prefs.reduceMotion]);
@@ -3257,6 +3245,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   useEffect(() => {
     rendererRef.current?.setModalPaused(blockingModal);
   }, [blockingModal, rendererGen]);
+  useEffect(() => journalNotes.hold(blockingModal), [blockingModal, journalNotes]);
   // the most oil one rest can take, so the price is known before it is paid
   const recap = state && hero ? turnRecap(state.runStats?.recentHarm, state.turn, hero.maxHp) : undefined;
   const restTurns = hero ? torchTurnsLeft(hero) : null;
@@ -3428,7 +3417,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {journalToast && state?.status === 'playing' && (
         <React.Suspense fallback={null}>
-          <LazyJournalToast entry={journalToast} onOpen={() => { setJournalToast(null); setModal(inscription?.entry === journalToast ? 'inscriptionCodex' : 'journal'); }} />
+          <LazyJournalToast entry={journalToast} onOpen={() => { journalNotes.taken(); setModal(inscription?.entry === journalToast ? 'inscriptionCodex' : 'journal'); }} />
         </React.Suspense>
       )}
 
@@ -3818,6 +3807,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             ))}
           </div>
 
+          {/* On an upright phone the camera's buttons are in the Menu, but turning the view is what reaches a tile behind a wall */}
+          {compactHud && !spectating && (
+            <button className="spd-btn tw-turn-view" title="Turn the view" aria-label="Turn the view" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
+          )}
           {spectating && (
             <div className="spd-spectate-banner" data-testid="spectate-banner" role="status">
               <UiIcon name="eye" size={16} />
@@ -3873,6 +3866,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               {menuOpen && (
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
+                  {/* first, so a thumb needs no pull along the list; the menu stays open, as one turn is often not enough */}
+                  {compactHud && (
+                    <div className="tw-menu-cam" role="group" aria-label="Camera" onClick={(e) => e.stopPropagation()}>
+                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rig.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
+                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.rig.recenter()}><UiIcon name="recenter" /></button>
+                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.rig.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
+                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
+                      <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
+                    </div>
+                  )}
                   {dockActions.filter((d) => hudLayout.dockHidden.includes(d.id) || d.id === 'rest').map((d) => (
                     <button key={d.id} className="spd-btn" aria-pressed={d.on} aria-disabled={d.why ? true : undefined} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
                       <UiIcon name={d.icon} /> {d.id === 'rest' ? 'Rest' : d.name ?? d.label}
@@ -3880,15 +3883,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   ))}
                   {!coopState && ((hero.maxWeaponCharges > 0 && hero.weaponCharges < hero.maxWeaponCharges) || (hero.maxShield > 0 && hero.shield < hero.maxShield) || (hero.tempoReadyAt ?? 0) > state.turn) && (
                     <button className="spd-btn" onClick={() => { eng.restUntilReady('any'); syncAndSave(); }}><UiIcon name="wait" /> Wait until ready</button>
-                  )}
-                  {compactHud && (
-                    <div className="tw-menu-cam" role="group" aria-label="Camera">
-                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rig.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
-                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.rig.recenter()}><UiIcon name="recenter" /></button>
-                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.rig.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
-                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
-                      <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
-                    </div>
                   )}
                   <button className="spd-btn" onClick={() => setModal('hero')}><UiIcon name={CLASS_ICON[classDef.id] ?? 'shield'} /> Character</button>
                   <button className="spd-btn" onClick={() => setModal('journal')}><UiIcon name="journal" /> Journal and bestiary</button>

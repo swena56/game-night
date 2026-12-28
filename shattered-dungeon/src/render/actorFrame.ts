@@ -6,7 +6,7 @@ import { RELEASE_SECONDS, RISE_SECONDS, applyPose, bossReleasePose, bossRisePose
 import { bowDraw, poseBowString } from './bowString';
 import type { CameraRig } from './cameraRig';
 import { MIMIC_JAW_OPEN } from './chestModel';
-import { attackPose, gaitAmount, guardReaction, heroWalkSpeed, moodPose, stepMotion, turnToward, walkingLegPose, type ActorMood, type Motion } from './combatAnim';
+import { attackPose, gaitAmount, guardReaction, heroWalkSpeed, moodPose, stepMotion, stepThrow, turnToward, walkingLegPose, type ActorMood, type Motion } from './combatAnim';
 import { REACTION_TIME, blendPose, foePose, foeReaction, foeWalk, hasOwnAttack, poseJoints, rebound, stepHold } from './foeJoints';
 import { poseGestureProp } from './gestureProps';
 import { Ease, positionWardenAura, type ActorVisual } from './models';
@@ -43,7 +43,8 @@ export function animateActor(s: Stage, id: string, vis: ActorVisual, dt: number,
     const walkSpeed = vis === s.heroVisual
       ? heroWalkSpeed(s.animSpeed, s.heroContinuousWalk, s.heroAutoWalking)
       : s.animSpeed;
-    const moved = stepMotion(pos, dt, walkSpeed);
+    const air = pos.thrown ? stepThrow(pos, dt * Math.max(0.5, s.animSpeed), s.reduceMotion) : null;
+    const moved = air ? 0 : stepMotion(pos, dt, walkSpeed);
     const mvx = pos.curX - preX;
     const mvz = pos.curZ - preZ;
     // Footfalls follow the presentation path, never authoritative state or callbacks. Only visible actors on
@@ -185,6 +186,14 @@ export function animateActor(s: Stage, id: string, vis: ActorVisual, dt: number,
         leanZ += -(dx / l) * mood.lean;
       }
     }
+    if (air && pos.thrown) {
+      // laid back along the way it is flying
+      const tx = pos.thrown.toX - pos.thrown.fromX, tz = pos.thrown.toZ - pos.thrown.fromZ;
+      const l = Math.hypot(tx, tz) || 1;
+      leanX += (tz / l) * 0.6 * air.tilt;
+      leanZ += -(tx / l) * 0.6 * air.tilt;
+      atkLift += air.lift;
+    }
     vis.root.rotation.x = leanX;
     vis.root.rotation.z = leanZ;
 
@@ -212,7 +221,7 @@ export function animateActor(s: Stage, id: string, vis: ActorVisual, dt: number,
     if (vis.leftLeg && vis.rightLeg) {
       const legs = walkingLegPose(stride, gait, wading, s.reduceMotion);
       vis.leftLeg.rotation.x = pose ? pose.stance : legs.left;
-      vis.rightLeg.rotation.x = pose ? -pose.stance : legs.right;
+      vis.rightLeg.rotation.x = pose ? -pose.stance - pose.kick : legs.right;
     }
 
     // Weapon: the move's pose while attacking; otherwise it swings a little with the walk and sways at rest

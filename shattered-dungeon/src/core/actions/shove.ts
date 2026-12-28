@@ -81,7 +81,7 @@ export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, sl
   const offLedge = floor.tiles[fromY * floor.width + fromX]?.type === TileType.Ledge;
   enemy.x = tx;
   enemy.y = ty;
-  ctx.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty });
+  ctx.events.emit({ type: 'actor_moved', actorId: enemy.id, fromX, fromY, toX: tx, toY: ty, shoved: true });
   if (dest.type === TileType.Chasm) {
     log(`${by} sends ${enemy.name} tumbling into the chasm!`, 'positive');
     ctx.hurt(enemy, enemy.hp + 999, 'the chasm');

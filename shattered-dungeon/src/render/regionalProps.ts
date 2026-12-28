@@ -231,14 +231,17 @@ export const REGIONAL_PROP: Partial<Record<StoryProp['k'], (k: PropKit, seed: nu
     k.put('cyl', 'glass', 0xcfe4ee, [0, 0.99, 0.41], [0.14, 0.02, 0.14], [LIE - 0.25, 0, 0]);
   },
   mural(k, s) {
-    k.put('slab', 'stone', 0xa79c86, [0, 0.78, -0.47], [0.92, 0.8, 0.03]);
-    k.put('slab', 'clay', 0x3e5a63, [0, 0.52, -0.45], [0.84, 0.2, 0.01]);
+    // hung flat on the wall in a plain frame. What is painted stands a finger's width proud: any less sinks into the board
+    k.put('slab', 'stone', 0x8d8470, [0, 0.72, -0.465], [0.9, 0.72, 0.03]);
+    for (const y of [0.34, 1.1]) k.put('slab', 'wood', OLD, [0, y, -0.45], [0.98, 0.06, 0.07]);
+    for (const x of [-0.46, 0.46]) k.put('slab', 'wood', OLD, [x, 0.72, -0.45], [0.06, 0.82, 0.07]);
+    k.put('slab', 'clay', 0x2f4f5a, [0, 0.46, -0.435], [0.86, 0.17, 0.03]); // the water
     for (let i = 0; i < 6; i++) {
       const x = -0.33 + i * 0.13;
-      k.put('slab', 'clay', [0x7a4a3a, 0x5a6b4a, 0x8a6a3a][(i + s) % 3], [x, 0.7, -0.445], [0.07, 0.24, 0.01]);
-      k.put('ball', 'clay', 0xb58d6c, [x, 0.87, -0.445], [0.07, 0.07, 0.015]);
+      k.put('slab', 'clay', [0x7a2f22, 0x3f5a34, 0x8a6a2a][(i + s) % 3], [x, 0.66, -0.43], [0.08, 0.26, 0.03]);
+      k.put('ball', 'clay', 0xd8b08a, [x, 0.85, -0.425], [0.085, 0.09, 0.05]);
     }
-    k.put('cone', 'clay', 0xd8a23a, [0.02, 1.06, -0.445], [0.08, 0.13, 0.01]);
+    k.put('cone', 'clay', 0xe8b23a, [0.02, 1.0, -0.425], [0.09, 0.13, 0.04]); // the lamp they share
   },
   knots(k, s) {
     k.put('box', 'stone', k.stone, [0, 0.4, -0.34], [0.26, 0.8, 0.2]);

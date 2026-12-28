@@ -192,6 +192,44 @@ describe("Champion's Seal: optional risk-and-reward rooms", () => {
     expect(again.getFloor().groundItems.filter((g) => g.item.id === 'reward_1')).toHaveLength(1);
   });
 
+  // #2802: turned to the hero's side, the champion faded away, and nothing was left to open the room
+  it('a champion turned to your side opens the seal and pays the reward once', () => {
+    const eng = new GameEngine({ seed: 'SEAL-ALLY', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const { floor, ch, champId } = setupChampionRoom(eng);
+    eng.acceptChallenge(ch.id);
+    eng.moveOrAct(1, 0);
+    eng.moveOrAct(1, 0);
+    expect(floor.tiles[4 * floor.width + 8].type).toBe(TileType.SealedDoor);
+    const champ = floor.enemies.find((e) => e.id === champId)!;
+    champ.isAlly = true;
+    champ.allyOwnerId = eng.state.hero.id;
+    champ.allyTurnsLeft = 3;
+    const key = createItemFromTemplate('crystal_key', 'key_1', { keyDepth: floor.depth });
+    champ.carriedItems = [key];
+    eng.waitTurn();
+    expect(ch.completed).toBe(true);
+    expect(floor.tiles[4 * floor.width + 8].type).not.toBe(TileType.SealedDoor);
+    for (let i = 0; i < 8; i++) eng.waitTurn();
+    expect(floor.enemies.some((e) => e.id === champId)).toBe(false);
+    expect(floor.groundItems.filter((g) => g.item.id === 'reward_1')).toHaveLength(1);
+    // what it carried is left behind when it fades
+    expect(floor.groundItems.filter((g) => g.item.id === 'key_1')).toHaveLength(1);
+  });
+
+  it('a save already shut in with nobody to fight opens on the next turn', () => {
+    const eng = new GameEngine({ seed: 'SEAL-STUCK', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const { floor, ch, champId } = setupChampionRoom(eng);
+    eng.acceptChallenge(ch.id);
+    eng.moveOrAct(1, 0);
+    eng.moveOrAct(1, 0);
+    floor.enemies = floor.enemies.filter((e) => e.id !== champId);
+    const restored = GameEngine.fromState(JSON.parse(JSON.stringify(eng.state)));
+    restored.waitTurn();
+    const f = restored.getFloor();
+    expect(f.tiles[4 * f.width + 8].type).not.toBe(TileType.SealedDoor);
+    expect(f.groundItems.filter((g) => g.item.id === 'reward_1')).toHaveLength(1);
+  });
+
   it('escaping the duel (teleport) resets the champion and restores the seal', () => {
     const eng = new GameEngine({ seed: 'SEAL-3', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
     const { floor, ch, champId } = setupChampionRoom(eng);

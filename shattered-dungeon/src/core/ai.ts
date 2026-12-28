@@ -2,6 +2,7 @@ import { workingArtifact } from './equipment';
 import { coverStep, decide, holdStep, noteChoice, QUAIL_TURNS, RAGE_TURNS, tickMind, type Decision } from './foeMind';
 import type { DeedSource } from './chronicle';
 import { shakeMind } from './encounter';
+import { questOnKill } from './quests';
 import { MIND_BITE } from './sanity';
 import { inPyreLight } from './capstones';
 import { foeDepth, lateFoeStep } from './lateFoes';
@@ -230,6 +231,10 @@ function runAllyTurn(
       events.emit({ type: 'explosion', x: ally.x, y: ally.y, radius: 1, color: '#a855f7' });
       events.emit({ type: 'death', actorId: ally.id, x: ally.x, y: ally.y, isHero: false, isBoss: false });
       cb.addLog(`${ally.name} dissipates in a wisp of violet smoke.`, 'info');
+      // it was a foe once: what it carried (a vault's key, perhaps) stays behind, and whoever wanted it gone is content
+      for (const item of ally.carriedItems ?? []) floor.groundItems.push({ x: ally.x, y: ally.y, item });
+      const quest = questOnKill(floor, ally);
+      if (quest) cb.addLog(`📜 ${quest}`, 'positive');
       return { timeSpent: 1 };
     }
   }

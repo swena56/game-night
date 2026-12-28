@@ -9,6 +9,7 @@ The scores and the sprint page of 24 December are in the git history. Sections 1
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | What the code owes |
 | [QUALITY_STRATEGY.md](QUALITY_STRATEGY.md) | Tests, gates and measured targets |
 | [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md) | What must be true before a release |
+| [phases-after-1.8.md](phases-after-1.8.md) | The next five phases, from 1.8.0 to 2.0, in detail. A proposal until the owner approves it |
 
 Contains spoilers.
 
@@ -767,6 +768,10 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | A test player paced between two tiles | Two unexplored edges took turns as the nearest | Fixed, in the test player only |
 
 The seven nightlies in a row (TW-002) start again with the first one on 1.6.1. That sweep now covers 56 dungeons instead of ten.
+
+**And in 1.8.2.** The nightly on 1.8.0 passed eight jobs of nine. The ninth, the fixed pictures, was a false alarm: five screens had been changed on purpose in
+1.7 and 1.8 (the title, the portrait, when tips come up) and their reference pictures had not been renewed. They have been now, from the runner's own
+drawings. **Renew them in the same change that alters a screen.** The six newest reports are answered too ([list](open-reports-2026-12-28.md)).
 
 ### What each answer leads to
 

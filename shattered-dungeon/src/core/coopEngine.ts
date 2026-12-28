@@ -42,7 +42,8 @@ import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
 import { liftToAbyss } from './abyss';
 import { arrowPasses, bastionCounters, capstoneBlow, capstoneKill, conduitArc, inPyreLight, PYRE_MULT, riftSpark } from './capstones';
-import { abyssalScaling, BOUNTY_META, claimAbyssalCache, evaluateAbyssalContract, evaluateBounty, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty } from './bounty';
+import { abyssalScaling, BOUNTY_META, claimAbyssalCache, evaluateAbyssalContract, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty } from './bounty';
+import { settleBounty } from './actions/bounty';
 import { rollBoonOffer } from './boons';
 import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, syncShieldStatus, trySecondWind, useChargedArtifact, wardBetween, wardRefusal } from './actions/items';
 import { activateShrine } from './actions/shrines';
@@ -2881,6 +2882,7 @@ export class CoopEngine {
         // Intact barrel on the target tile -> kick it along, as in solo (#2563, polish plan phase 5)
         const barrel = floor.barrels?.find((b) => b.intact && b.x === nx && b.y === ny);
         if (barrel) {
+          this.events.emit({ type: 'kick', actorId: hero.id, x: barrel.x, y: barrel.y, dx, dy });
           kickBarrel(this.barrelCtx(hero), barrel, dx, dy);
           return 1;
         }
@@ -5306,6 +5308,7 @@ export class CoopEngine {
     enemy.targetY = hero.y;
     enemy.alerted = true;
     if (!this.state.match) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
+    this.events.emit({ type: 'kick', actorId: hero.id, targetId: enemy.id, x: enemy.x, y: enemy.y, dx, dy });
     this.shove(hero, enemy, dx, dy, hero.playerName, !this.state.match);
   }
 
@@ -5597,6 +5600,7 @@ export class CoopEngine {
     const ty = def.y + dy;
     const dest = getTile(floor, tx, ty);
     const slam = 3;
+    if (how === 'kick') this.events.emit({ type: 'kick', actorId: hero.id, targetId: def.id, x: def.x, y: def.y, dx, dy });
     if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || this.getEnemyAt(tx, ty) || this.getHeroAt(tx, ty)) {
       this.addLog(`${hero.playerName}'s ${how} slams ${def.playerName} into the wall!`, 'combat');
       this.pvpDamage(hero, def, slam, false);
@@ -5619,7 +5623,7 @@ export class CoopEngine {
     def.x = tx;
     def.y = ty;
     def.readyForStairs = false;
-    this.events.emit({ type: 'actor_moved', actorId: def.id, fromX: fx, fromY: fy, toX: tx, toY: ty });
+    this.events.emit({ type: 'actor_moved', actorId: def.id, fromX: fx, fromY: fy, toX: tx, toY: ty, shoved: true });
     if (dest.type === TileType.Lava) {
       applyStatus(def.statuses, 'burning', 3, 2, 'lava');
       this.addLog(`🔥 ${hero.playerName}'s ${how} shoves ${def.playerName} into the lava!`, 'danger');
@@ -6637,7 +6641,7 @@ export class CoopEngine {
         if (h.isBot && h.prepOffer) this.executeFreeCommand(h, { type: 'choose_prep', choice: botPrepPick(h) });
       }
     }
-    const b = rollFloorBounty(this.state.settings.seed, floor, this.partyBountyHero(), this.state.turnId);
+    const b = rollFloorBounty(this.state.settings.seed, floor, this.partyBountyHero(), this.state.turnId, Math.max(1, Object.values(this.state.heroes).filter((h) => !h.isBot).length));
     this.state.bounty = b;
     if (b) this.addLog(`${BOUNTY_META[b.kind].icon} Party bounty — ${BOUNTY_META[b.kind].name}: ${b.goal} (optional)`, 'loot');
   }
@@ -6729,22 +6733,14 @@ export class CoopEngine {
   }
 
   private updateBounty(leaving: boolean): void {
-    const b = this.state.bounty;
-    if (!b || b.status !== 'active' || b.depth !== this.state.currentDepth || this.state.status !== 'playing') return;
-    const next = evaluateBounty(b, this.getFloor(), this.partyBountyHero(), this.state.turnId, leaving);
-    if (next === b.status) return;
-    b.status = next;
-    const meta = BOUNTY_META[b.kind];
-    if (next === 'failed') {
-      this.addLog(`${meta.icon} Bounty missed: ${meta.name}.`, 'info');
-      return;
-    }
-    this.gainGold(b.rewardGold);
-    const lead = this.getAliveHeroes()[0];
-    const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
-    if (lead) this.addItemToHero(lead, item);
-    this.state.bountiesDone = (this.state.bountiesDone ?? 0) + 1;
-    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${b.rewardGold} party gold${lead ? ` and ${item.name} for ${lead.playerName}` : ''}.`, 'loot');
+    settleBounty({
+      state: this.state, floor: () => this.getFloor(), hero: () => this.partyBountyHero(), turn: this.state.turnId, allocId: () => this.allocId(), gainGold: (n) => this.gainGold(n), log: (t, tone) => this.addLog(t, tone),
+      reward: (item, gold) => {
+        const lead = this.getAliveHeroes()[0];
+        if (lead) this.addItemToHero(lead, item);
+        return `+${gold} party gold${lead ? ` and ${item.name} for ${lead.playerName}` : ''}`;
+      },
+    }, leaving);
   }
 
   /** The abyss contract, kept by the party together; when it is done everyone opens the cache for themselves. */

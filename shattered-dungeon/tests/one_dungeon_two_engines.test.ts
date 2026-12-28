@@ -141,3 +141,35 @@ describe('what softens a blow (actions/hurt.ts)', () => {
     expect(took(c.state.heroes.a, (n, s) => (c as any).damageHero(c.state.heroes.a, n, s))).toEqual(alone);
   });
 });
+
+describe("a floor's bounty (actions/bounty.ts)", () => {
+  const met = (b: object, leaving: boolean) => {
+    const e = new GameEngine({ seed: 'TWO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const c = new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, [{ playerId: 'a', name: 'Ana', heroClass: 'warrior', isBot: false }]);
+    const s = e.state, p = c.state, own = { depth: 1, status: 'active', goal: '', rewardGold: 40, rewardItem: 'potion_healing', startDamage: 0, startTurn: 0, startKills: 0, ...b };
+    s.bounty = { ...own } as any; p.bounty = { ...own } as any;
+    const was = [s.hero.gold, p.sharedGold];
+    (e as any).updateBounty(leaving); (c as any).updateBounty(leaving);
+    (e as any).updateBounty(leaving); (c as any).updateBounty(leaving); // paid once
+    const potions = (h: Hero) => h.inventory.filter((i) => i.templateId === 'potion_healing').reduce((n, i) => n + i.quantity, 0);
+    const alone = [s.bounty!.status, s.hero.gold - was[0], s.goldFound, potions(s.hero), s.bountiesDone ?? 0];
+    expect([p.bounty!.status, p.sharedGold - was[1], p.goldFound, potions(p.heroes.a), p.bountiesDone ?? 0]).toEqual([...alone.slice(0, 2), alone[2] === undefined ? undefined : was[1] + (alone[1] as number), ...alone.slice(3)]);
+    return [alone[0], alone[1], alone[4]];
+  };
+  it('pays the same, once, on the stairs', () => expect(met({ kind: 'untouched' }, true)).toEqual(['done', 40, 1]));
+  it('stays open until then', () => expect(met({ kind: 'untouched' }, false)).toEqual(['active', 0, 0]));
+  it('is missed the same way', () => expect(met({ kind: 'untouched', startDamage: -1 }, true)).toEqual(['failed', 0, 0]));
+  it('gives a party the same time to reach the stairs: every step of every player is a turn there', () => {
+    const people = (n: number) => ['a', 'b', 'c', 'd'].slice(0, n).map((id) => ({ playerId: id, name: id, heroClass: 'warrior' as const, isBot: false }));
+    const party = (seed: string, n: number) => new CoopEngine('TWO', { seed, difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, people(n));
+    const seed = Array.from({ length: 40 }, (_, i) => `SWIFT-${i}`).find((s) => party(s, 1).state.bounty?.kind === 'swift')!;
+    const one = party(seed, 1), four = party(seed, 4), walked = four.state.turnId;
+    const steps = (e: CoopEngine) => Math.max(e.getFloor().width, e.getFloor().height) * 6 + 60; // a bigger party has a bigger floor
+    expect(one.state.bounty!.turnLimit).toBe(steps(one));
+    expect(four.state.bounty!.turnLimit).toBe(steps(four) * 4);
+    expect(four.state.bounty!.goal).toContain(String(four.state.bounty!.turnLimit));
+    four.getFloor().enemies = [];
+    for (const id of ['a', 'b', 'c', 'd']) four.handlePlayerCommand(id, { type: 'wait' });
+    expect(four.state.turnId - walked).toBe(4);
+  });
+});

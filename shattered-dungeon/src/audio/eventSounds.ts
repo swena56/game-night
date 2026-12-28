@@ -1,6 +1,9 @@
 import type { SimEvent } from '../core/types';
 import type { CombatOutcome, CombatSoundOptions, DungeonAudio, FootSurface, WeaponCategory } from './sound';
 import type { DamageType, WeaponWeight } from './types';
+import { MOVE_TIMING } from '../render/combatAnim';
+
+const KICK_LANDS = MOVE_TIMING.kick.duration * MOVE_TIMING.kick.impactAt;
 
 /**
  * One mapping from game events to sounds, used by solo play (live engine events) and co-op (events
@@ -107,6 +110,15 @@ export function playEventSound(aud: DungeonAudio, ev: SimEvent, c: EventSoundCon
           ev.defenderId
         );
       }
+      return;
+    }
+    case 'kick': {
+      // the leg first, then the boot landing on the same frame as on screen; a keg answers for itself
+      const pan = c.pan(ev.x, ev.y);
+      aud.playSwing('unarmed', pan, 0, 0.8);
+      if (!ev.targetId) return;
+      const thud = (delay: number) => aud.playImpact('flesh', false, pan, delay, true);
+      if (!c.scheduleAttackCue?.(KICK_LANDS, () => thud(0), ev.targetId)) thud(KICK_LANDS);
       return;
     }
     case 'door_toggled':

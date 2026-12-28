@@ -38,7 +38,7 @@ function roomsMapped(floor: DungeonFloor): number {
 }
 
 /** Pick the bounty for a floor, or null for boss floors (the boss is the goal there). */
-export function rollFloorBounty(seed: string, floor: DungeonFloor, hero: Hero, turn: number): FloorBounty | null {
+export function rollFloorBounty(seed: string, floor: DungeonFloor, hero: Hero, turn: number, people = 1): FloorBounty | null {
   if (floor.depth % 5 === 0) return null;
   const rng = new SeededRNG((hashSeed(seed) ^ hashSeed(`bounty-${floor.depth}`)) >>> 0);
   const elite = floor.enemies.find((e) => e.isElite && !e.isBoss && e.hp > 0);
@@ -65,7 +65,8 @@ export function rollFloorBounty(seed: string, floor: DungeonFloor, hero: Hero, t
     case 'untouched':
       return { ...base, goal: 'Reach the stairs without taking any damage.' };
     case 'swift': {
-      const limit = Math.round(Math.max(floor.width, floor.height) * 6 + 60);
+      // in a party every player's step is a turn, so four who walk together spend four of them
+      const limit = Math.round(Math.max(floor.width, floor.height) * 6 + 60) * people;
       return { ...base, turnLimit: limit, goal: `Take the stairs within ${limit} turns.` };
     }
     case 'hunter': {
