@@ -1,20 +1,23 @@
 # Torchworn: current state
 
-Written 28 December 2026 for 1.9.0. It replaces the snapshot of 1.8.2. When it ages, replace it rather than patch it. What to do about it is in
+Written 28 December 2026 for 1.9.0, with the phone figures and the nightly added for 1.9.1. When it ages, replace it rather than patch it. What to do about it is in
 [ROADMAP.md](ROADMAP.md), section 18, and phase by phase in [phases-after-1.8.md](phases-after-1.8.md). Contains spoilers.
 
 ## In short
 
 - The game is **complete and technically sound**: 25 floors in five regions, six heroes with twelve paths, five guardians, six endings, the Endless Depths below, and co-op for four as a beta.
 - It is for **friends**, not the public (decision 11), and it needs no more content.
-- It is **thinly proven on people and devices**. No newcomer has been watched. One laptop has been measured, and one phone for a minute.
+- It is **thinly proven on people and devices**. No newcomer has been watched. One laptop has been measured, and one phone in play.
 - The laptop **missed its frame targets even on Low** when it was last measured, on 1.6.1: about 14 ms of processor and 14 ms of graphics time in a typical frame, against 8 and 11.
+- The phone, an Android 571 points wide, sent 144 minutes from play on floors 1 to 7 between 26 and 28 December, always on Low: **about 50 frames a second, and the slowest frames took over 50 ms in 5% of samples since the 27th.** It lost its view
+  once, on the 26th. The longest sitting since is 27 minutes. `npx tsx scripts/playReport.ts` prints this.
 - 1.9.0 takes out three long pauses. **How much a real device gains is not known:** it was built on a machine without a graphics chip.
 
 ## What was run
 
 The nightly of 28 December on 1.8.0 (`9c846b9e`, GitHub run 52280809843), and the weekly fuzz on 1.5.1. Nothing since then changes a foe, an item or a floor. In fights, 1.8.2 changed two things: a sealed
-duel ends when its champion joins you, and a fading ally drops what it carried (`RULESET` 7). 1.9.0 changes no rule for a hero alone; in a party, runes, sparks and torn pages work now. **No nightly has run on 1.8.2 or 1.9.0.**
+duel ends when its champion joins you, and a fading ally drops what it carried (`RULESET` 7). 1.9.0 changes no rule for a hero alone; in a party, runes, sparks and torn pages work now. The nightly on 1.8.2 passed nine jobs of nine, with the win band at 32%. The one on 1.9.0 (run 52371766854) was red for one picture: the fire scene differed by 2.4% where 2% was
+allowed. The same code gives 1.5% or 2.4% depending on the processor, so the fire is now allowed 4%, as lava is allowed 30%.
 
 **Run by hand on 1.9.0, 28 December,** on a machine with four cores and no graphics chip:
 

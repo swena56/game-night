@@ -109,7 +109,7 @@ Report: `docs/floor-validation-2026-12-20.json`.
 Presets Low/Medium/High/Ultra, plus independent overrides, already existed (render-profile.md §12). Added:
 `render/autoQuality.ts`, a pure governor fed only by back-to-back *busy* frames (idle frames are throttled to 30 fps
 on purpose). Frames go into 3 s windows. It steps down after 2 slow windows (< 40 fps) and up after 6 fast ones
-(≥ 56 fps), with a 15 s cooldown after any change. A level that was just dropped stays blocked for 180 s, and Ultra is
+(≥ 56 fps; on a phone 46, and down under 34, from 1.9.1), with a 15 s cooldown after any change. A level that was just dropped stays blocked for 180 s, and Ultra is
 never chosen automatically. After a GPU context loss it is capped at Low for the session. Settings gain an **Auto**
 button, which is the default and also applies to existing players' prefs, since they already had the old automatic
 step-down. Picking a preset or any advanced override turns Auto off, so a player's choice is never overwritten. The

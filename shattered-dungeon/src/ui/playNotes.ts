@@ -1,6 +1,6 @@
 /**
  * Play notes: totals a willing player can read and paste into a report. Kept on this device only, off unless switched on,
- * dropped 30 days after the first one, and deleted when switched off. Nothing is ever sent.
+ * dropped 30 days after the first one, and deleted when switched off. They are sent only when the player presses Send.
  *
  * They hold sums, never a list of what was done and when: no names, chat, seeds or room codes. Solo runs only.
  */

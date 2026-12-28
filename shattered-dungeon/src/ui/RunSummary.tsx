@@ -17,6 +17,7 @@ import { type Settlement } from '../save/settle';
 import { endingScene } from '../core/endings';
 import { conclusionTitle, RunConclusion } from './RunEnd';
 import { ItemIcon } from './ItemIcon';
+import { RunQuestions } from './RunQuestions';
 import { UiIcon } from './UiIcon';
 import { CoopExpeditionSummary } from './PartyCommand';
 
@@ -93,6 +94,8 @@ export const RunSummary: React.FC<Props> = ({ state, eng, settlement, bestItem, 
           <RunConclusion state={state} settlement={settlement} />
 
           {coopState && <CoopExpeditionSummary state={coopState} />}
+
+          <RunQuestions state={state} prefs={prefs} party={coopState ? Object.values(coopState.heroes).filter((h) => !h.isBot).length : 1} />
 
           <details className="spd-summary-section">
             <summary>Run statistics</summary>

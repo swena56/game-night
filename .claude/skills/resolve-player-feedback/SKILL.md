@@ -23,6 +23,11 @@ description: Fetch and triage feedback submitted by Game Night players through t
 - Report the outcome for each ID or duplicate group, including the tests run and any pending verification.
 - Change live inbox status only with authorization and after verifying the resolution on the intended instance. For an authorized update after public verification, run `python3 fetch_feedback.py --resolve REPORT_ID [REPORT_ID ...]` with the same Droplet selector used to fetch the reports. The CLI reads back the affected reports. To close a report without a fix (declined, out of scope), use `--wontfix REPORT_ID [REPORT_ID ...]` instead. Use `--reopen` to reverse either closure. A verified workspace fix can be reported immediately with its live rollout status.
 
+## Answers after a run
+
+Reports of kind `play` are what people answered when a run of Torchworn ended. They are not work to do and are not resolved one by one:
+`cd shattered-dungeon && npx tsx scripts/playReport.ts` reads them together.
+
 ## Pinball table suggestions
 
 Reports of kind `table` are tables players suggest for the pinball table list, not bugs. Do not fix them in code. Follow

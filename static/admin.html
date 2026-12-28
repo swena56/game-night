@@ -86,7 +86,7 @@
     <div id="addBox"></div>
     <div class="row" style="margin-top:12px">
       <select id="fStatus" aria-label="Status"><option value="open">Open</option><option value="done">Done</option><option value="wontfix">Won’t fix</option><option value="">All</option><option value="verify">👀 Needs my check</option></select>
-      <select id="fKind" aria-label="Kind"><option value="">All kinds</option><option value="bug">🐞 Bugs</option><option value="idea">💡 Ideas</option><option value="table">🎱 Tables</option></select>
+      <select id="fKind" aria-label="Kind"><option value="">Bugs, ideas and tables</option><option value="bug">🐞 Bugs</option><option value="idea">💡 Ideas</option><option value="table">🎱 Tables</option><option value="play">🎮 After a run</option></select>
       <select id="fPriority" aria-label="Priority"><option value="any">Any priority</option><option value="high">High</option><option value="">Normal</option><option value="low">Low</option><option value="none">None</option></select>
       <select id="fGame" aria-label="Game"><option value="*">All games</option></select>
       <select id="sort" aria-label="Order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="verify">Needs my check first</option><option value="priority">By priority</option><option value="game">Grouped by game</option><option value="issue">Grouped by issue</option><option value="repeat">Repeated reports</option></select>
@@ -115,7 +115,7 @@
   <script src="/games/list.js"></script>
   <script>
     // Everything from a report goes into the page through textContent or .value: reports are untrusted input.
-    const KINDS = { bug: '🐞 Bug', idea: '💡 Idea', table: '🎱 Table' };
+    const KINDS = { bug: '🐞 Bug', idea: '💡 Idea', table: '🎱 Table', play: '🎮 After a run' };
     const PRIORITIES = [['high', 'High'], ['', 'Normal'], ['low', 'Low'], ['none', 'None']];
     const $ = (id) => document.getElementById(id);
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -454,7 +454,7 @@
     function shown() {
       const status = $('fStatus').value, kind = $('fKind').value, priority = $('fPriority').value, game = $('fGame').value;
       const q = $('search').value.trim().toLowerCase();
-      const list = items.filter((i) => (!status || (status === 'verify' ? needsCheck(i) : i.status === status)) && (!kind || i.kind === kind)
+      const list = items.filter((i) => (!status || (status === 'verify' ? needsCheck(i) : i.status === status)) && (kind ? i.kind === kind : i.kind !== 'play' || q[0] === '#')   // answers after a run are no work to do: they have a list of their own
         && (priority === 'any' || (i.priority || '') === priority) && (game === '*' || gameOf(i) === game)
         && (!q || (q.startsWith('origin:#') ? `origin:#${i.origin?.id}` === q : q[0] === '#' ? `#${i.id}` === q : [i.text, i.note, i.issue, i.name, gameOf(i), i.origin?.source].join('\n').toLowerCase().includes(q))));
       // each report's sort keys are worked out once, not on every comparison
@@ -487,8 +487,8 @@
     }
 
     function render() {
-      const open = items.filter((i) => i.status === 'open');
-      $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${items.filter((i) => i.status === 'done').length} done · ${items.filter((i) => i.status === 'wontfix').length} won’t fix`;
+      const work = items.filter((i) => i.kind !== 'play'), open = work.filter((i) => i.status === 'open');   // answers after a run are read, not worked off
+      $('counts').textContent = `${open.length} open (${open.filter((i) => i.priority === 'high').length} high, ${open.filter(needsCheck).length} to check) · ${work.filter((i) => i.status === 'done').length} done · ${work.filter((i) => i.status === 'wontfix').length} won’t fix${items.length > work.length ? ` · ${items.length - work.length} after a run` : ''}`;
       const list = $('list'), matches = shown(), rows = matches.slice(0, visibleLimit), grouped = $('sort').value === 'game', repeated = $('sort').value === 'repeat', byIssue = $('sort').value === 'issue';
       $('matches').textContent = `${matches.length} matching report${matches.length === 1 ? '' : 's'} · ${rows.length} shown`;
       $('showMore').hidden = rows.length >= matches.length;
@@ -577,12 +577,12 @@
           () => update([i.id], { verify: !i.verify }, i.verify ? `#${i.id} is off your check list.` : `#${i.id} is waiting for your check.`)));
       }
       // 🔄 Refresh: the report counts as changed now, so the feedback queue (.claude/skills/feedback-queue) takes it up again
-      if (i.kind !== 'table') {
+      if (i.kind !== 'table' && i.kind !== 'play') {
         const r = button('🔄 Refresh', () => update([i.id], { touch: true }, `#${i.id} refreshed: the feedback queue will take it up.`));
         r.title = 'Mark as changed now, so the feedback queue works on it again';
         more.append(r);
       }
-      if (dev?.available && i.status === 'open' && i.kind !== 'table' && job?.state !== 'running') {
+      if (dev?.available && i.status === 'open' && i.kind !== 'table' && i.kind !== 'play' && job?.state !== 'running') {
         actions.append(button('🤖 Implement', async () => {
           if (await save('/api/admin/feedback/implement', { id: i.id }, `Started Claude on #${i.id}.`)) await loadJobs();
         }));
@@ -655,8 +655,7 @@
       const form = el('form', 'edit');
       const field = (label, control, value) => { const l = el('label', 'field', label); control.value = value; l.append(control); return [l, control]; };
       const choose = (options) => { const s = el('select'); s.append(...options.map(([v, t]) => new Option(t, v))); return s; };
-      const isTable = i?.kind === 'table';
-      const [kindRow, kind] = field('Kind', choose(Object.entries(KINDS).filter(([k]) => isTable ? k === 'table' : k !== 'table')), i?.kind || 'bug');
+      const [kindRow, kind] = field('Kind', choose(Object.entries(KINDS).filter(([k]) => ['table', 'play'].includes(i?.kind) ? k === i.kind : k !== 'table' && k !== 'play')), i?.kind || 'bug');
       const [prioRow, priority] = field('Priority', choose(PRIORITIES), i?.priority || '');
       const curGame = gameOf(i || {});
       const catalogGames = (window.GAME_CATALOG?.games || []).slice().sort((a, b) => a.name.localeCompare(b.name));

@@ -2,6 +2,22 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.9.1: sharper on a phone, and it asks how the run was
+
+### On a phone
+- **A sharper picture when there is room.** A phone always drew one pixel a point, on every setting, and Automatic graphics hardly ever left Low. It now goes up in smaller steps: first the
+  same picture drawn finer, then Medium. It climbs at a steady 46 frames a second instead of 56, and gives way under 34. **Settings, Graphics: "Sharper picture when there is room"** turns it off.
+- If the phone takes the 3D view away, Automatic remembers at which step, also after a reload, and stays below it until the next version.
+- Whoever sets the pixel ratio by hand gets up to 1.5 on a phone. The setting was there and did nothing.
+
+### On screen
+- **The ring round your hero's head is gone.** It showed for any condition, good ones too. Harmful ones keep their small marks, and all of them are at the top as before. The same goes for others
+  in your party. Foes keep the ring, for harmful conditions only.
+
+### After a run
+- **Three quick questions on the summary:** how the fights were, whether it dragged, and a line of your own. Nothing is sent until you press Send, and you see everything that goes with it. Skip, or turn it
+  off under Settings, Gameplay. Your play notes can be sent from there too.
+
 ## 1.9.0: smoother, and fairer to a party
 
 ### The Thornstalker

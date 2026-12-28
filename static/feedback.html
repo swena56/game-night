@@ -29,7 +29,7 @@
     <div id="list"></div>
   </main>
   <script>
-    const FILTERS = [['open', 'Open'], ['all', 'All'], ['bug', '🐞 Bugs'], ['idea', '💡 Ideas'], ['done', '✅ Done'], ['wontfix', '🚫 Won’t fix']];
+    const FILTERS = [['open', 'Open'], ['all', 'All'], ['bug', '🐞 Bugs'], ['idea', '💡 Ideas'], ['play', '🎮 After a run'], ['done', '✅ Done'], ['wontfix', '🚫 Won’t fix']];
     let items = [], filter = 'open';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -64,7 +64,7 @@
         const card = el('div', `item ${i.kind} ${i.status}`);
         const meta = el('div', 'meta');
         const ctx = i.context || {};
-        meta.append(el('b', '', `${i.kind === 'bug' ? '🐞 Bug' : '💡 Idea'} #${i.id}`),
+        meta.append(el('b', '', `${i.kind === 'bug' ? '🐞 Bug' : i.kind === 'play' ? '🎮 After a run' : '💡 Idea'} #${i.id}`),
           el('span', '', new Date(i.at * 1000).toLocaleString()),
           el('span', '', i.name ? `from ${i.name}` : 'anonymous'));
         if (ctx.game) meta.append(el('span', '', ctx.phase ? `${ctx.game} · ${ctx.phase}` : ctx.game));
@@ -95,7 +95,7 @@
       }
     }
 
-    const match = (i, key) => key === 'all' || (key === 'open' ? i.status === 'open' : key === 'done' || key === 'wontfix' ? i.status === key : i.kind === key);
+    const match = (i, key) => i.kind === 'play' ? key === 'play' : key === 'all' || (key === 'open' ? i.status === 'open' : key === 'done' || key === 'wontfix' ? i.status === key : i.kind === key);
     load();
   </script>
 </body>

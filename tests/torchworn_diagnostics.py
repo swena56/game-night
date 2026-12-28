@@ -32,14 +32,14 @@ with tempfile.TemporaryDirectory() as directory, mock.patch.object(server, 'DATA
 
         host = f'localhost:{port}'
         headers = {'Host': host, 'Origin': f'http://{host}'}
-        assert post(headers, {'type': 'inventory', 'action': 'Equip Weapon', 'session': 'test'}) == 200
+        assert post(headers, {'type': 'inventory', 'action': 'Equip Weapon', 'session': 'test', 'build': '1.9.1+abc'}) == 200
         assert post({**headers, 'Origin': 'http://evil.example'}, {'type': 'heartbeat'}) == 404
         assert post({**headers, 'X-Forwarded-For': '192.168.1.2'}, {'type': 'heartbeat'}) == 404
         assert post(headers, {'type': 'unknown'}) == 400
         with mock.patch.object(server, 'RELEASE', 'production'):
             assert post(headers, {'type': 'heartbeat'}) == 404
         records = [json.loads(line) for line in pathlib.Path(directory, 'torchworn-dev.jsonl').read_text().splitlines()]
-        assert len(records) == 1 and records[0]['action'] == 'Equip Weapon' and records[0]['session'] == 'test'
+        assert len(records) == 1 and records[0]['action'] == 'Equip Weapon' and records[0]['session'] == 'test' and records[0]['build'] == '1.9.1+abc'
         httpd.shutdown()
         httpd.server_close()
 print('Torchworn development diagnostics: passed')

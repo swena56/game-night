@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { StatusKind } from '../src/core/types';
 import { STATUS_META } from '../src/core/status';
-import { STATUS_VISUAL_KINDS, statusMarks, updateStatusMarks } from '../src/render/statusVisuals';
+import { createHeroModel } from '../src/render/models';
+import { harmColor, STATUS_VISUAL_KINDS, statusMarks, updateStatusMarks } from '../src/render/statusVisuals';
 const statuses = (...kinds: StatusKind[]) => kinds.map((kind) => ({ kind, duration: 2, power: 1 }));
 describe('persistent status marks', () => {
   it('provides every HUD status with a matching actor color and a descriptive label', () => {
@@ -42,5 +43,31 @@ describe('persistent status marks', () => {
     const marks = statusMarks([...statuses('poison', 'corrosion'), { kind: 'burning', duration: 0, power: 1 }]);
     expect(marks.map((mark) => mark.kind)).toEqual(['poison', 'corrosion']);
     expect(marks[0].shape).not.toBe(marks[1].shape);
+  });
+  it('rings a foe for the worst harm only, never for a boon', () => {
+    const boons = (Object.keys(STATUS_META) as StatusKind[]).filter((k) => STATUS_META[k].positive);
+    expect(boons.length).toBeGreaterThan(5);
+    expect(harmColor(statuses(...boons))).toBeNull();
+    expect(harmColor([{ kind: 'burning', duration: 0, power: 1 }])).toBeNull();
+    expect(harmColor(statuses('poison', 'haste', 'burning'))).toBe(0xf97316);
+    for (const k of Object.keys(STATUS_META) as StatusKind[]) if (!STATUS_META[k].positive) expect(harmColor(statuses(k)), k).not.toBeNull();
+  });
+  it('a hero carries no ring, and marks only for harm', () => {
+    for (const heroClass of ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'] as const) expect(createHeroModel(heroClass).statusRing).toBeUndefined();
+    const root = new THREE.Group();
+    updateStatusMarks(root, statuses('healing', 'haste', 'braced'), true);
+    expect(root.children).toHaveLength(0);
+    updateStatusMarks(root, statuses('healing', 'burning'), true);
+    expect(root.children[0].userData.signature).toBe('burning');
+    updateStatusMarks(root, statuses('healing'), true);
+    expect(root.children[0].visible).toBe(false);
+  });
+
+  it('passes over an effect it does not know, from another version, instead of losing the view', () => {
+    const odd = [{ kind: 'gone_since', duration: 5, power: 1 }] as unknown as Parameters<typeof harmColor>[0];
+    const root = new THREE.Group();
+    expect(harmColor(odd)).toBeNull();
+    expect(() => { updateStatusMarks(root, odd); updateStatusMarks(root, odd, true); }).not.toThrow();
+    expect(root.children).toHaveLength(0);
   });
 });
