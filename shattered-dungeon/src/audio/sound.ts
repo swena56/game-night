@@ -4,6 +4,7 @@ import type { BossPose } from '../core/encounter';
 import type { MerchantKind } from '../core/economy';
 import type { RegionId } from '../core/types';
 import { creatureVoice } from './creatureVoice';
+import { hintBar, playRegionStep, REGION_MUSIC, type RegionMusicTheme } from './regionMusic';
 import { GUARDIAN_THEMES, hintNotes, type GuardianTheme } from './guardianThemes';
 import { AudioMixer } from './mixer';
 import { synthesizeCombatImpact, synthesizeSwing } from './combatFoley';
@@ -68,76 +69,6 @@ export interface AudioSettings {
   accessibilityCuesEnabled?: boolean;
   /** What a frayed mind hears (psyche.ts), apart from every other channel: 0 turns it off. */
   unsettlingVolume?: number;
-}
-
-interface RegionMusicTheme {
-  scale: number[];
-  pattern: number[];
-  tempoMs: number;
-  wave: OscillatorType;
-  bassHz: number;
-  cutoffHz: number;
-}
-
-const REGION_MUSIC: Record<RegionId, RegionMusicTheme> = {
-  sewers: {
-    scale: [293.66, 329.63, 349.23, 440.0, 523.25, 587.33], // D minor
-    pattern: [0, 2, 3, -1, 4, 3, 2, -1, 0, 3, 5, -1, 4, 2, 1, -1],
-    tempoMs: 780,
-    wave: 'sine',
-    bassHz: 73.42,
-    cutoffHz: 1600,
-  },
-  prison: {
-    scale: [261.63, 293.66, 311.13, 392.0, 440.0, 466.16], // C dorian
-    pattern: [0, -1, 2, 3, 2, -1, 5, 3, 0, 1, 2, -1, 4, 3, 1, -1],
-    tempoMs: 720,
-    wave: 'triangle',
-    bassHz: 65.41,
-    cutoffHz: 1400,
-  },
-  caves: {
-    scale: [329.63, 349.23, 392.0, 440.0, 493.88, 523.25], // E phrygian
-    pattern: [0, 1, -1, 4, 3, -1, 2, 1, 0, -1, 5, 4, -1, 3, 1, -1],
-    tempoMs: 860,
-    wave: 'sine',
-    bassHz: 82.41,
-    cutoffHz: 1300,
-  },
-  metropolis: {
-    scale: [220.0, 246.94, 261.63, 329.63, 349.23, 415.3], // A harmonic minor
-    pattern: [0, 2, 3, 5, 4, 3, 2, -1, 0, 3, 4, 5, 3, 2, 1, -1],
-    tempoMs: 680,
-    wave: 'triangle',
-    bassHz: 110.0,
-    cutoffHz: 1700,
-  },
-  halls: {
-    scale: [185.0, 196.0, 220.0, 246.94, 261.63, 311.13], // F# dark ominous
-    pattern: [0, 1, -1, 4, 0, -1, 5, 4, 2, 1, -1, 3, 1, -1, 0, -1],
-    tempoMs: 640,
-    wave: 'sawtooth',
-    bassHz: 92.5,
-    cutoffHz: 850,
-  },
-};
-
-/**
- * The phrase a 16-step bar plays, so the loop doesn't repeat endlessly (Phase 3 audio).
- * A four-bar cycle: the theme, the theme again, an answer a scale degree up with rests shifted,
- * then a sparse cadence that keeps the downbeats and resolves to the root.
- */
-export function musicPhrase(pattern: number[], bar: number): number[] {
-  const kind = ((bar % 4) + 4) % 4;
-  if (kind < 2) return pattern;
-  if (kind === 2) {
-    const n = pattern.length;
-    return pattern.map((_, i) => {
-      const v = pattern[(i + n / 4) % n];
-      return v < 0 ? -1 : v + 1;
-    });
-  }
-  return pattern.map((v, i) => (i === pattern.length - 2 ? 0 : i % 4 === 0 ? v : i % 4 === 2 && v >= 0 ? v : -1));
 }
 
 const stepS = (theme: { tempoMs: number }): number => theme.tempoMs / 1000;
@@ -271,8 +202,8 @@ export class DungeonAudio {
     this.themeHint = (kind && GUARDIAN_THEMES[kind]) || null;
   }
 
-  private musicTheme(): Pick<RegionMusicTheme, 'scale' | 'pattern' | 'tempoMs' | 'bassHz' | 'cutoffHz' | 'wave'> {
-    return this.guardianTheme ?? REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
+  private regionTheme(): RegionMusicTheme {
+    return REGION_MUSIC[this.region] ?? REGION_MUSIC.sewers;
   }
 
   private torchIsOut(): boolean {
@@ -568,7 +499,7 @@ export class DungeonAudio {
       this.nextMusicTime = 0;
       return;
     }
-    const length = stepS(this.musicTheme());
+    const length = stepS(this.guardianTheme ?? this.regionTheme());
     // First step, or we fell far behind (tab was asleep): restart just ahead of now instead of bursting notes
     if (this.nextMusicTime === 0 || this.nextMusicTime < ctx.currentTime - length) this.nextMusicTime = ctx.currentTime + 0.05;
     let guard = 0;
@@ -584,10 +515,11 @@ export class DungeonAudio {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
     const own = this.guardianTheme;
-    const theme = this.musicTheme();
-    const step = this.musicStep % theme.pattern.length;
-    const bar = Math.floor(this.musicStep / theme.pattern.length);
-    const phrase = own ? (bar % 4 < 2 ? own.pattern : own.answer) : musicPhrase(theme.pattern, bar);
+    const region = this.regionTheme();
+    const theme = own ?? region;
+    const steps = own ? own.pattern.length : region.bars[0].length;
+    const step = this.musicStep % steps;
+    const bar = Math.floor(this.musicStep / steps);
     this.musicStep++;
 
     // Smoothly ramp adaptive combat percussion & strings layers in/out (#71)
@@ -653,7 +585,8 @@ export class DungeonAudio {
       strFilter.frequency.setValueAtTime(1100 + sLevel * 1200, now);
       strFilter.connect(this.musicOut(ctx));
 
-      const strNote = theme.scale[(step % 4 === 0 ? 0 : step % 2 === 0 ? 2 : 4) % theme.scale.length] * 0.5;
+      let strNote = theme.scale[(step % 4 === 0 ? 0 : step % 2 === 0 ? 2 : 4) % theme.scale.length] * 0.5;
+      while (strNote > 400) strNote /= 2; // low strings, however high the region's own tune lies
       const strDur = Math.min(0.32, (theme.tempoMs / 1000) * 0.72);
       const strOsc = ctx.createOscillator();
       const strGain = ctx.createGain();
@@ -681,7 +614,6 @@ export class DungeonAudio {
       }
     }
 
-    const noteIdx = phrase[step];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(theme.cutoffHz, now);
@@ -702,28 +634,20 @@ export class DungeonAudio {
     }
 
     if (own) {
-      this.playThemeNote(ctx, own, noteIdx, step, now, filter);
+      this.playThemeNote(ctx, own, (bar % 4 < 2 ? own.pattern : own.answer)[step], step, now, filter);
       return;
     }
-    // the guardian below: how its theme opens, under the bar where the region's own tune thins out
-    if (this.themeHint && !this.torchIsOut() && bar % 4 === 3 && step >= theme.pattern.length / 2) {
-      const f = hintNotes(this.themeHint)[step - theme.pattern.length / 2];
-      if (f) this.musicNote(ctx, { freq: f, wave: this.themeHint.wave, gain: 0.05 * droneMix, dur: stepS(theme) * 1.6, at: now, out: filter, slide: this.themeHint.slide });
+    if (this.torchIsOut()) return; // no light, no tune: only the drone is left
+    // the guardian below: now and then the region's tune falls silent for a bar, and its theme opens there, at its own pace
+    const hint = this.themeHint;
+    if (hint && hintBar(region, bar)) {
+      if (step === 0) hintNotes(hint).forEach((f, i) => { if (f) this.musicNote(ctx, { freq: f, wave: hint.wave, gain: 0.055 * droneMix, dur: stepS(hint) * Math.min(2, hint.ring), at: now + i * stepS(hint), out: filter, slide: hint.slide }); });
       return;
     }
-    if (noteIdx < 0 || this.torchIsOut()) return; // no light, no tune: only the drone is left
-    const freq = theme.scale[noteIdx % theme.scale.length];
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = theme.wave;
-    osc.frequency.setValueAtTime(freq, now);
-    const dur = (theme.tempoMs / 1000) * 1.45;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.065 * this.settings.musicVolume * droneMix, now + 0.06);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    osc.connect(gain).connect(filter);
-    osc.start(now);
-    osc.stop(now + dur + 0.04);
+    playRegionStep({
+      note: (n) => this.musicNote(ctx, { ...n, out: filter }),
+      noise: (n) => this.noiseBurst(ctx, { ...n, gain: n.gain * this.settings.musicVolume, attack: 0.003, out: this.musicOut(ctx) }),
+    }, region, bar, step, now, droneMix);
   }
 
   /**
@@ -736,21 +660,21 @@ export class DungeonAudio {
       const freq = theme.scale[idx];
       const dur = s * theme.ring;
       const lit = !this.torchIsOut();
-      if (lit) this.musicNote(ctx, { freq, wave: theme.wave, gain: 0.1, dur, at, out, slide: theme.slide });
-      if (lit && theme.overtone) this.musicNote(ctx, { freq: freq * theme.overtone.ratio, wave: theme.wave, gain: 0.1 * theme.overtone.gain, dur: dur * 0.7, at, out });
-      if (this.guardianStage >= 2) this.musicNote(ctx, { freq: freq * theme.second, wave: 'triangle', gain: 0.06, dur, at, out });
+      if (lit) this.musicNote(ctx, { freq, wave: theme.wave, gain: 0.1, dur, at, out, slide: theme.slide, attack: theme.attack });
+      if (lit && theme.overtone) this.musicNote(ctx, { freq: freq * theme.overtone.ratio, wave: theme.wave, gain: 0.1 * theme.overtone.gain, dur: dur * 0.7, at, out, attack: theme.attack });
+      if (this.guardianStage >= 2) this.musicNote(ctx, { freq: freq * theme.second, wave: 'triangle', gain: 0.06, dur, at, out, attack: theme.attack });
     }
     if (this.guardianStage >= 3) this.musicNote(ctx, { freq: theme.scale[theme.run[step % 4]] * 2, wave: 'triangle', gain: 0.035, dur: s * 0.45, at: at + s / 2, out });
   }
 
-  private musicNote(ctx: AudioContext, n: { freq: number; wave: OscillatorType; gain: number; dur: number; at: number; out: AudioNode; slide?: number }): void {
+  private musicNote(ctx: AudioContext, n: { freq: number; wave: OscillatorType; gain: number; dur: number; at: number; out: AudioNode; slide?: number; attack?: number }): void {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = n.wave;
     osc.frequency.setValueAtTime(n.freq * (n.slide ?? 1), n.at);
-    if (n.slide) osc.frequency.exponentialRampToValueAtTime(n.freq, n.at + Math.min(0.18, n.dur * 0.4));
+    if (n.slide) osc.frequency.exponentialRampToValueAtTime(n.freq, n.at + Math.min(0.18, n.attack && n.attack < 0.02 ? 0.07 : n.dur * 0.4));
     g.gain.setValueAtTime(0.0001, n.at);
-    g.gain.linearRampToValueAtTime(n.gain * this.settings.musicVolume, n.at + Math.min(0.04, n.dur / 4));
+    g.gain.linearRampToValueAtTime(n.gain * this.settings.musicVolume, n.at + (n.attack ?? Math.min(0.04, n.dur / 4)));
     g.gain.exponentialRampToValueAtTime(0.0001, n.at + n.dur);
     osc.connect(g).connect(n.out);
     osc.start(n.at);

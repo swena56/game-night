@@ -1,27 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { musicPhrase } from '../src/audio/sound';
 import { GameEngine } from '../src/core/engine';
 import { damageBreakdown, floorTimeline } from '../src/core/runStats';
 import type { LogEntry } from '../src/core/types';
 import { daltonizeMatrix, feColorMatrixValues } from '../src/ui/colorVision';
 import { announceText, linesToAnnounce } from '../src/ui/LogAnnouncer';
-
-describe('Phase 3 finish: music phrases', () => {
-  const theme = [0, 2, 3, -1, 4, 3, 2, -1, 0, 3, 5, -1, 4, 2, 1, -1];
-
-  it('plays the theme twice, then an answer and a cadence, so a four-bar cycle never repeats one phrase', () => {
-    expect(musicPhrase(theme, 0)).toEqual(theme);
-    expect(musicPhrase(theme, 1)).toEqual(theme);
-    const answer = musicPhrase(theme, 2);
-    const cadence = musicPhrase(theme, 3);
-    expect(answer).not.toEqual(theme);
-    expect(cadence).not.toEqual(theme);
-    expect(answer).toHaveLength(16);
-    expect(cadence[14]).toBe(0); // resolves to the root before the loop
-    expect(cadence.filter((v) => v >= 0).length).toBeLessThan(theme.filter((v) => v >= 0).length);
-    expect(musicPhrase(theme, 6)).toEqual(answer);
-  });
-});
 
 describe('Phase 3 finish: colour-vision filter', () => {
   it('is the identity when off and keeps grey grey in every mode', () => {

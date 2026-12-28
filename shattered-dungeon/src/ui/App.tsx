@@ -46,7 +46,7 @@ import { loadHudLayout,resolveCompactHud,resolveMobileDpad,saveHudLayout,type Do
 import { appendReplayFrame,captureReplayFrame,type ReplayFrame } from './replayViewer';
 import { saveRunBuildSnapshot,type FloorPacingSample } from './runHistoryBrowser';
 import { FindCard,useFindCard } from './FindCard';
-import { loadSeenContextTips,nextContextTip,markContextTipSeen,type ContextTip } from './contextTips';
+import { loadSeenContextTips,nextContextTip,markContextTipSeen,paceAfter,tipMayInterrupt,type ContextTip,type TipPace } from './contextTips';
 import { IDLE_MS,playNotes } from './playNotes';
 import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
 import { createItemFromTemplate,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,REGION_META,SHRINE_META } from '../core/content';
@@ -2636,8 +2636,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setModal('hero');
         return;
       }
-      if (action === 'recenter') {
-        rendererRef.current?.recenter();
+      if (action === 'recenter' || action === 'wholeRoom') {
+        if (action === 'recenter') rendererRef.current?.recenter();
+        else rendererRef.current?.toggleRoomView();
         return;
       }
       if (action === 'help') {
@@ -2812,6 +2813,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.removeEventListener('click', letGo);
   }, []);
 
+  const tipPaceRef = useRef<TipPace | null>(null);
   // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
   useEffect(() => {
     if (!prefs.contextTips) setCtxTip(null);
@@ -2822,11 +2824,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const eng = engineRef.current;
     const st = eng?.state;
     if (!eng || !st) return;
-    const next = nextContextTip(st, loadSeenContextTips());
+    const next = nextContextTip(st, loadSeenContextTips(), tipPaceRef.current);
     // Combat guidance is relevant at the first threat; defer other tips until it is safe.
-    if (next?.id !== 'first_threat' && !next?.id.startsWith('lesson_') && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
+    if (next && !tipMayInterrupt(next.id) && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
     if (next) {
       markContextTipSeen(next.id);
+      tipPaceRef.current = paceAfter(next.id, st, tipPaceRef.current);
       setCtxTip(next);
     }
   }, [tick, ready, aiming, prefs.contextTips, ctxTip, coopState, modal]);
@@ -4217,6 +4220,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </button>
               <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
               <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
+              <button className="spd-btn spd-cam-rot" title="Show the whole room, or go back (M)" aria-label="Whole room" onClick={() => rendererRef.current?.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
               <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
               <button
                 className="spd-btn spd-cam-rot"
@@ -4617,6 +4621,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <div className="tw-menu-cam" role="group" aria-label="Camera">
                       <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
                       <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
+                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
                       <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
                       <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
                     </div>

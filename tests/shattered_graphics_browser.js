@@ -1,5 +1,6 @@
 // Deterministic water/preset smoke test. Run after `npm run build` in shattered-dungeon:
 // GRAPHICS_SHOT=/tmp/torchworn.png node tests/shattered_graphics_browser.js
+// GRAPHICS_GPU=1 draws on the graphics chip, for a busy computer where software rendering is too slow for its waits.
 // Set GRAPHICS_CLIENT_JS to an older built client to capture a comparable baseline.
 const { chromium } = require('playwright-core');
 const { passTitle } = require('./shattered_title');
@@ -29,7 +30,7 @@ const path = require('node:path');
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'] });
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--no-proxy-server', ...(process.env.GRAPHICS_GPU ? ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -49,7 +50,7 @@ const path = require('node:path');
       window.UI.shattered.render({ code: 'GRAPHICS', gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'PROFILE-1', difficulty: 'normal', progress: {} } }, { act: async () => ({}), quiet: () => {} });
     });
     await page.waitForFunction(() => window.__spdDebug?.renderer() && document.querySelector('.spd-viewport canvas'), null, { timeout: 30000 });
-    await passTitle(page);
+    await passTitle(page, 60000); // software rendering can take a while to its first frame
     const draft = await page.waitForSelector('[data-testid="boon-draft"]', { timeout: 6000 }).catch(() => null);
     if (draft) {
       await page.click('[data-testid="boon-draft"] .sanctuary-link'); // Skip introduction

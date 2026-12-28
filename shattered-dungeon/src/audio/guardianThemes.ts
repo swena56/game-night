@@ -22,6 +22,8 @@ export interface GuardianTheme {
   ring: number;
   /** An overtone, as a ratio of the note and a share of its strength: bells and quarrels. */
   overtone?: { ratio: number; gain: number };
+  /** Seconds to full strength; left out, a note opens softly. A few thousandths is a pluck or a stab. */
+  attack?: number;
   /** Notes slide up from this ratio of themselves. */
   slide?: number;
   /** Stage 2: the second voice, as a ratio of the melody. */
@@ -39,13 +41,13 @@ export const GUARDIAN_THEMES: Partial<Record<EnemyKind, GuardianTheme>> = {
     answer: [0, -1, -1, 4, -1, -1, 3, -1, 2, -1, -1, 1, -1, -1, 0, -1],
     tempoMs: 330, wave: 'sine', bassHz: 46.25, cutoffHz: 1100, ring: 2.6, slide: 0.84, second: 0.5, run: [0, 1, 0, 2],
   },
-  /** A blade in a quiet room: high, few, and never quite where the beat is. G. */
+  /** A drawn blade: short low stabs at a gallop, up on the balls of its feet, with a sudden reach at the end of the line. G. */
   razor_phantom: {
-    title: 'The Quiet Blade', caption: 'thin high notes and long silences',
-    scale: [392.0, 466.16, 523.25, 587.33, 739.99, 783.99],
-    pattern: [0, -1, -1, 4, 5, -1, -1, -1, -1, 3, -1, -1, 4, -1, -1, -1],
-    answer: [5, 4, -1, -1, 1, -1, -1, -1, -1, 2, -1, 1, 0, -1, -1, -1],
-    tempoMs: 230, wave: 'triangle', bassHz: 98.0, cutoffHz: 3200, ring: 1.8, second: 1.5, run: [5, 4, 5, 3],
+    title: 'The Quiet Blade', caption: 'quick, stabbing low strings',
+    scale: [196.0, 207.65, 233.08, 293.66, 311.13, 392.0],
+    pattern: [0, 0, -1, 0, 0, -1, 3, -1, 0, 0, -1, 0, 0, -1, 4, 3],
+    answer: [5, 5, -1, 4, 3, -1, 1, -1, 0, 0, -1, 0, 2, -1, 1, -1],
+    tempoMs: 170, wave: 'sawtooth', bassHz: 98.0, cutoffHz: 2400, ring: 0.8, attack: 0.004, second: 2, run: [0, 1, 0, 2],
   },
   /** Pistons: two blows, a breath, a blow. C. */
   ironclad_colossus: {
@@ -55,13 +57,13 @@ export const GUARDIAN_THEMES: Partial<Record<EnemyKind, GuardianTheme>> = {
     answer: [0, 0, -1, 0, 5, -1, 4, -1, 3, 3, -1, 2, 0, -1, -1, -1],
     tempoMs: 240, wave: 'square', bassHz: 65.41, cutoffHz: 750, ring: 0.8, second: 2, run: [0, 0, 1, 0],
   },
-  /** A coronation on cracked bells: a proud climb that lands on the wrong note. C. */
+  /** A coronation march for a king who should have been buried: slow dotted brass that climbs and never quite arrives. C. */
   sovereign_auric: {
-    title: 'The Cracked Crown', caption: 'a stately tune on cracked bells',
-    scale: [261.63, 293.66, 311.13, 392.0, 415.3, 493.88],
-    pattern: [0, -1, 2, -1, 3, -1, -1, 3, 4, -1, 3, -1, 5, -1, -1, -1],
-    answer: [5, -1, 4, -1, 3, -1, -1, 2, 3, -1, 1, -1, 0, -1, -1, -1],
-    tempoMs: 290, wave: 'triangle', bassHz: 65.41, cutoffHz: 2600, ring: 3, overtone: { ratio: 2.76, gain: 0.3 }, second: 0.75, run: [0, 2, 3, 2],
+    title: 'The Cracked Crown', caption: 'a slow, heavy march of brass',
+    scale: [130.81, 146.83, 155.56, 196.0, 207.65, 246.94, 261.63],
+    pattern: [0, -1, -1, 0, 3, -1, -1, 3, 6, -1, -1, 5, 3, -1, -1, -1],
+    answer: [6, -1, -1, 5, 4, -1, -1, 3, 4, -1, -1, 2, 1, -1, -1, -1],
+    tempoMs: 265, wave: 'sawtooth', bassHz: 65.41, cutoffHz: 1700, ring: 2.4, attack: 0.045, overtone: { ratio: 2, gain: 0.35 }, slide: 0.97, second: 1.5, run: [0, 3, 2, 3],
   },
   /** Two notes that don't agree, and neither gives way. D. */
   vaelor: {
@@ -80,7 +82,7 @@ export function hintedGuardian(depth: number, maxDepth = 25): EnemyKind | null {
   return null;
 }
 
-/** The hint: how the theme opens, as frequencies for the second half of a bar (0 is a rest). */
+/** The hint: how the theme opens, as frequencies (0 is a rest). About two seconds of it, so a quick theme gives more notes. */
 export function hintNotes(theme: GuardianTheme): number[] {
-  return theme.pattern.slice(0, 8).map((i) => (i < 0 ? 0 : theme.scale[i]));
+  return theme.pattern.slice(0, Math.max(8, Math.floor(2400 / theme.tempoMs / 4) * 4)).map((i) => (i < 0 ? 0 : theme.scale[i]));
 }

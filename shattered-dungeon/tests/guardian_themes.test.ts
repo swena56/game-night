@@ -122,12 +122,13 @@ describe('guardian themes', () => {
     expect(counts[2]).toBeGreaterThan(counts[1]);
   });
 
-  it('is hinted at in every fourth bar only', () => {
+  it('is hinted at in a bar of its own, now and then', () => {
     const { audio, bar } = listen();
     audio.setThemeHint('mire_sovereign');
     const notes = hintNotes(GUARDIAN_THEMES.mire_sovereign!).filter(Boolean);
-    const bars = [0, 1, 2, 3].map((i) => bar(i * 100).filter((hz) => notes.includes(hz)).length);
-    expect(bars).toEqual([0, 0, 0, notes.length]);
+    const bars = Array.from({ length: 12 }, (_, i) => bar(i * 100).filter((hz) => notes.includes(hz)).length);
+    expect(bars.map((n, i) => (n ? i : -1)).filter((i) => i >= 0)).toEqual([11]);
+    expect(bars[11]).toBe(notes.length);
   });
 
   it('loses its tune with the torch, but not the voices that tell its stage, nor lets a hint through', () => {
@@ -140,7 +141,7 @@ describe('guardian themes', () => {
     expect(bar(100).length).toBeGreaterThan(16);
     audio.setGuardianTheme(null);
     audio.setThemeHint('mire_sovereign');
-    expect(new Set([1, 2, 3, 4].flatMap((i) => bar(i * 200))).size).toBe(1);
+    expect(new Set(Array.from({ length: 12 }, (_, i) => i + 1).flatMap((i) => bar(i * 200))).size).toBe(1);
   });
 
   it('is named in the captions when its guardian wakes', () => {

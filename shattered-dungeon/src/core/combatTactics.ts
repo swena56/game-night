@@ -194,8 +194,8 @@ const NASTY: ReadonlySet<KickOutcome['kind']> = new Set<KickOutcome['kind']>(['c
  * offers nothing, or nobody could stand on the far side. The kick button says what a kick does from here; this says that
  * another side is better (roadmap TW-403).
  */
-export function kickSetup(floor: DungeonFloor, hero: Position, e: Enemy, view?: KickView): { x: number; y: number; now: boolean; label: string } | null {
-  let best: { x: number; y: number; now: boolean; label: string; d: number } | null = null;
+export function kickSetup(floor: DungeonFloor, hero: Position, e: Enemy, view?: KickView): { x: number; y: number; now: boolean; label: string; out: KickOutcome } | null {
+  let best: { x: number; y: number; now: boolean; out: KickOutcome; d: number } | null = null;
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue;
@@ -209,10 +209,10 @@ export function kickSetup(floor: DungeonFloor, hero: Position, e: Enemy, view?: 
       const onto = floor.tiles[out.y * floor.width + out.x];
       if (!onto?.visible) continue; // nothing the hero can't see
       const d = Math.max(Math.abs(x - hero.x), Math.abs(y - hero.y));
-      if (!best || d < best.d) best = { x, y, now, label: out.label, d };
+      if (!best || d < best.d) best = { x, y, now, out, d };
     }
   }
-  return best && { x: best.x, y: best.y, now: best.now, label: best.label };
+  return best && { x: best.x, y: best.y, now: best.now, label: best.out.label, out: best.out };
 }
 
 /** #2593: a braced hero takes this share of the next blow from the front; the brace is then spent. */

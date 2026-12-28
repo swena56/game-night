@@ -2,6 +2,29 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.7.0: easier to read, easier to learn
+
+### Fights
+- **The whole room:** press M, or its button, and the view draws back to the whole room and everyone in sight. Press it again, or take the camera yourself, to go back to your own zoom.
+- **Where to kick from:** point at a foe that stands beside a drop, lava or a trap: the tile to stand on lights up with boot prints, and an arrow runs from there to where the kick sends it. On a touch screen the mark comes by itself for the nearest foe.
+- **A blow meant for you:** when you stand on a tile that is about to be hit, the whole tile fills with red and the foe's `!!` shows over your own head too. Your hero used to stand in front of the mark.
+- A foe's badge sits above its health bar. It used to cover the left end, where the last of a dying foe's health shows.
+- The badge for a blow is a pair of crossed swords and the one for a shot is a drawn bow. A plain cross and a plain arrow could mean anything.
+
+### The first hour
+- Tips come in a set order: your torch first, then hunger, the mind and noise as each begins to matter, and things to use after that.
+- One thing at a time. Only danger, and a meter that has begun to matter, can follow straight after another tip.
+- New tips for the torch and for the mind. The tips about potions and shrines wait for floor 2, and those about alchemy and bounties for floor 3.
+
+### Look and sound
+- **Each region has music of its own:** drops of water in a cistern, a hammer and a low work song, quick glass bells, a court waltz, a dark choir over a heartbeat. All five used to share one tone, pace and rhythm.
+- The Quiet Blade and The Cracked Crown, the themes of Vex and Auric, are new: quick stabs on low strings, and a slow, heavy march of brass.
+- The hint of a guardian's theme comes in a bar of its own, at the theme's own pace, about once in 50 seconds. It used to be mixed into the region's tune.
+- Four creatures are rebuilt again: the Cistern Jelly is clear, with its last meal inside; the Cutpurse Shade is a lean, hooded shadow with two knives; the Gilded Husk is a dead lord in split golden armour; the Cinder Herald has a lantern for a head and holds its horn.
+
+### Story
+- That the Crown can be put back, and not only carried up, is hinted at from the Gaol on. No text is longer for it.
+
 ## 1.6.1: small faults
 
 ### Faults

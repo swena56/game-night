@@ -36,7 +36,7 @@ import { torchFrame, type TorchFrameState } from './torchLighting';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { willSurpriseAttack } from '../core/combat';
 import { canAimAtKeg, visibleKegChain } from '../core/actions/barrels';
-import { weaponArtMoment, type KickOutcome } from '../core/combatTactics';
+import { kickSetup, weaponArtMoment, type KickOutcome } from '../core/combatTactics';
 import { weaponFamily } from '../core/loot';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
@@ -281,6 +281,7 @@ interface AmbientMote {
 
 export { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
 import { clampZoom, sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
+import { frameAll, roomAt, roomPoints } from './roomView';
 
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
@@ -572,6 +573,8 @@ export class DungeonRenderer {
   private aimGroup = new THREE.Group();
   private aimKey = '';
   private lastHoverSig = '';
+  /** The last press was a finger's. */
+  private byTouch = false;
   private hadProjectedFloaters = false;
   private pathMarkers: THREE.Mesh[] = [];
   private previewPath: { x: number; y: number }[] = [];
@@ -1278,6 +1281,7 @@ export class DungeonRenderer {
   public setCameraMode(mode: 'classic' | 'topdown' | 'close'): void {
     const m = DungeonRenderer.CAM_MODES[mode] ?? DungeonRenderer.CAM_MODES.classic;
     this.camMode = mode;
+    this.roomView = null;
     this.setShadowBound(mode === 'close' ? 8 : 14);
     if (!this.photoMode) this.camPitchTarget = m.pitch;
     this.camModeZoomTarget = m.zoom;
@@ -1294,6 +1298,7 @@ export class DungeonRenderer {
   /** Photo mode (#2584 item 11): free tilt (0 = low, 1 = overhead); leaving it restores the camera mode's tilt. */
   public setPhotoMode(on: boolean, tilt = 0.5): void {
     this.photoMode = on;
+    if (on) this.endRoomView();
     this.camPitchTarget = on ? 0.3 + Math.max(0, Math.min(1, tilt)) * 1.1 : DungeonRenderer.CAM_MODES[this.camMode].pitch;
   }
 
@@ -1507,13 +1512,70 @@ export class DungeonRenderer {
     this.handleResize();
   }
 
+  /** The whole room in one picture (roomView.ts) while it is on; `depth` and `id` are where it was opened. */
+  private roomView: { depth: number; id: number; key: string; x: number; z: number } | null = null;
+
+  /** Show all of the room and everyone in sight, or go back to the hero. Returns whether it is on now. */
+  public toggleRoomView(): boolean {
+    if (this.roomView) this.endRoomView();
+    else if (!this.photoMode) {
+      const floor = this.engine.getFloor();
+      this.roomView = { depth: floor.depth, id: roomAt(floor, this.engine.state.hero), key: '', x: 0, z: 0 };
+      this.frameRoom();
+    }
+    this.poke();
+    return this.roomView !== null;
+  }
+
+  private endRoomView(): void {
+    if (!this.roomView) return;
+    this.roomView = null;
+    this.camModeZoomTarget = DungeonRenderer.CAM_MODES[this.camMode].zoom;
+    this.composeKey = '';
+    if (this.reduceMotion) this.jumpZoom();
+  }
+
+  /** The player takes the camera in hand: carry on from the picture on the screen, not from the one before the room view. */
+  private takeCamera(): void {
+    if (!this.roomView) return;
+    const own = DungeonRenderer.CAM_MODES[this.camMode].zoom;
+    this.frustumSize = clampZoom((this.frustumSize * this.camModeZoom) / own);
+    this.camModeZoom = own;
+    this.endRoomView();
+  }
+
+  private jumpZoom(): void {
+    this.camModeZoom = this.camModeZoomTarget;
+    this.handleResize();
+  }
+
+  /** Keep the room in the picture as foes move and the view turns; leaving the room ends it. */
+  private frameRoom(): void {
+    const view = this.roomView;
+    if (!view) return;
+    const st = this.engine.state, floor = this.engine.getFloor(), hero = st.hero;
+    const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
+    const key = `${floor.depth}|${st.turn}|${hero.x},${hero.y}|${this.targetYaw.toFixed(2)}|${this.camPitchTarget.toFixed(2)}|${w}x${h}|${this.hudInsetTop},${this.hudInsetBottom}|${this.frustumSize.toFixed(2)}`;
+    if (key === view.key) return;
+    if (floor.depth !== view.depth || roomAt(floor, hero) !== view.id) return this.endRoomView();
+    const own = this.frustumSize * DungeonRenderer.CAM_MODES[this.camMode].zoom;
+    const at = frameAll(roomPoints(floor, hero), hero, {
+      yaw: this.targetYaw, pitch: this.camPitchTarget, aspect: w / h, usable: 1 - (this.hudInsetTop + this.hudInsetBottom) / h, least: own,
+    });
+    this.camModeZoomTarget = at.size / this.frustumSize;
+    this.roomView = { ...view, key, x: at.x, z: at.z };
+    if (this.reduceMotion) this.jumpZoom();
+  }
+
   public zoomBy(delta: number): void {
+    this.takeCamera();
     this.frustumSize = clampZoom(this.frustumSize + delta);
     this.handleResize();
   }
 
   /** One key press of zoom, the same proportion at any distance. */
   public zoomStep(inward: boolean): void {
+    this.takeCamera();
     this.setZoom(this.frustumSize * (inward ? 0.88 : 1 / 0.88));
   }
 
@@ -1523,12 +1585,21 @@ export class DungeonRenderer {
   }
 
   private panBy(dx: number, dy: number): void {
+    this.panFromHere();
     const scale = (this.frustumSize * this.camModeZoom) / Math.max(1, this.renderer.domElement.clientHeight);
     const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
     const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
     this.panOffset.addScaledVector(right, -dx * scale);
     this.panOffset.addScaledVector(forward, dy * scale * 1.4);
     this.followHero = false;
+  }
+
+  /** A pan that starts from the room view starts where that camera stood. */
+  private panFromHere(): void {
+    if (!this.roomView) return;
+    const h = this.engine.state.hero;
+    this.takeCamera();
+    this.panOffset.set(this.camTarget.x - h.x, 0, this.camTarget.z - h.y);
   }
 
   /**
@@ -1549,6 +1620,7 @@ export class DungeonRenderer {
   public importCamera(raw: unknown): boolean {
     const snap = sanitizeCameraSnapshot(raw);
     if (!snap) return false;
+    this.endRoomView();
     this.targetYaw = this.camYaw = snap.yaw;
     this.setZoom(snap.zoom);
     this.followHero = snap.follow;
@@ -1559,6 +1631,7 @@ export class DungeonRenderer {
   }
 
   public recenter(instant = false): void {
+    this.endRoomView();
     this.followHero = true;
     this.panOffset.set(0, 0, 0);
     const h = this.engine.state.hero;
@@ -1923,29 +1996,7 @@ export class DungeonRenderer {
       this.targetingGroup.add(ring);
       if (this.targeting.kind === 'line') continue;
       const out = this.targeting.kicks?.find((k) => k.x === e.x && k.y === e.y)?.outcome;
-      if (out && out.kind !== 'unknown' && out.kind !== 'heavy') {
-        const color = out.kind === 'open' ? 0xf1dfb4 : 0xff9745;
-        const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', color, 0.9, 0.85);
-        mark.rotation.x = -Math.PI / 2;
-        mark.position.set(out.x, 0.047, out.y);
-        this.targetingGroup.add(mark);
-        const dx = out.x - e.x, dz = out.y - e.y;
-        const length = Math.hypot(dx, dz);
-        if (length > 0) {
-          // Shorten both ends so the arrow clears the model and leaves the landing mark visible.
-          const arrow = new THREE.Group();
-          arrow.position.set(e.x, 0.19, e.y);
-          arrow.rotation.y = Math.atan2(dx, dz);
-          const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
-          const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, length - 0.65), mat);
-          shaft.position.z = length / 2;
-          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.29, 6), mat);
-          tip.rotation.x = Math.PI / 2;
-          tip.position.z = length - 0.2;
-          arrow.add(shaft, tip);
-          this.targetingGroup.add(arrow);
-        }
-      }
+      if (out && out.kind !== 'unknown' && out.kind !== 'heavy') this.markLanding(this.targetingGroup, e, out);
       // a second ring drawn over everything, so a foe tucked behind a wall still shows it can be hit
       const xray = sigilDecal('target', isMoment ? 0xfde68a : 0xe8c98a, e.isBoss ? 0.7 : 0.44, isMoment ? 0.58 : 0.35);
       const m = xray.material as THREE.Material;
@@ -2032,9 +2083,65 @@ export class DungeonRenderer {
     this.updateAim(tile);
   }
 
+  /** Where a kicked foe lands, and an arrow to it. */
+  private markLanding(group: THREE.Group, e: { x: number; y: number }, out: KickOutcome): void {
+    const color = out.kind === 'open' ? 0xf1dfb4 : 0xff9745;
+    const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', color, 0.9, 0.85);
+    mark.rotation.x = -Math.PI / 2;
+    mark.position.set(out.x, 0.047, out.y);
+    group.add(mark);
+    const dx = out.x - e.x, dz = out.y - e.y;
+    const length = Math.hypot(dx, dz);
+    if (length <= 0) return;
+    // Shorten both ends so the arrow clears the model and leaves the landing mark visible.
+    const arrow = new THREE.Group();
+    arrow.position.set(e.x, 0.19, e.y);
+    arrow.rotation.y = Math.atan2(dx, dz);
+    const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, length - 0.65), mat);
+    shaft.position.z = length / 2;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.29, 6), mat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = length - 0.2;
+    arrow.add(shaft, tip);
+    group.add(arrow);
+  }
+
+  /** A foe the ground could finish (TW-403): boot prints where to stand, and where the kick sends it. Only the foe pointed at, or for a finger the nearest within two tiles. */
+  private updateKickSpot(tile: { x: number; y: number }): void {
+    const floor = this.engine.getFloor(), h = this.engine.state.hero;
+    const foe = h.hp > 0 && Math.max(Math.abs(tile.x - h.x), Math.abs(tile.y - h.y)) <= KICK_SPOT_REACH
+      ? floor.enemies.find((e) => e.x === tile.x && e.y === tile.y && e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible) : undefined;
+    const spot = foe ? kickSetup(floor, h, foe, { heroes: [h, ...this.aimRivals] }) : null;
+    const key = foe && spot ? `kick|${h.x},${h.y}|${foe.id}@${foe.x},${foe.y}|${spot.x},${spot.y}` : '';
+    if (key === this.aimKey) return;
+    this.aimKey = key;
+    this.clearGroup(this.aimGroup);
+    if (!foe || !spot) return;
+    this.markLanding(this.aimGroup, foe, spot.out);
+    if (spot.now) return; // already there: the arrow says it all
+    const stand = tileMark('hover', 0xffd27a, 0.94, 0.95);
+    stand.rotation.x = -Math.PI / 2;
+    stand.position.set(spot.x, 0.05, spot.y);
+    // the foe often stands between: the whole tile is lit, the prints show through, and a line runs on to the arrow
+    const wash = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.38, depthWrite: false }));
+    wash.position.set(spot.x, 0.045, spot.y);
+    const boots = footprintDecal(0xffe2a6, 1, Math.atan2(spot.x - foe.x, spot.y - foe.y));
+    boots.position.set(spot.x, 0.055, spot.y);
+    boots.scale.setScalar(1.5);
+    (boots.material as THREE.MeshBasicMaterial).depthTest = false;
+    boots.renderOrder = 11; // under the badges (12)
+    const dx = foe.x - spot.x, dz = foe.y - spot.y;
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, Math.hypot(dx, dz)), new THREE.MeshBasicMaterial({ color: 0xffd27a, depthTest: false, transparent: true, opacity: 0.6 }));
+    line.position.set(spot.x + dx / 2, 0.12, spot.y + dz / 2);
+    line.rotation.y = Math.atan2(dx, dz);
+    this.aimGroup.add(wash, stand, boots, line);
+  }
+
   /** The aim preview: flight pips + blast targets for throws/wands, or secondary splash targets for weapon arts. */
   private updateAim(tile: { x: number; y: number }): void {
     const t = this.targeting;
+    if (!t) return this.updateKickSpot(tile);
     const h = this.engine.state.hero;
     const fam = weaponFamily(h.equipment.weapon) ?? 'sword';
     const key = t && (t.kind === 'line' || t.kind === 'enemy') ? `${t.kind}:${fam}|${h.x},${h.y}>${tile.x},${tile.y}|${t.aoe ?? 0}` : '';
@@ -2269,6 +2376,7 @@ export class DungeonRenderer {
 
     dom.addEventListener('pointerdown', (e) => {
       this.poke();
+      this.byTouch = e.pointerType === 'touch';
       if (e.pointerType === 'touch') {
         try {
           dom.setPointerCapture(e.pointerId);
@@ -2292,6 +2400,7 @@ export class DungeonRenderer {
         this.dragging = 'rotate';
       } else if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
         this.dragging = 'pan';
+        this.panFromHere();
         this.followHero = false;
       } else {
         this.dragging = 'none';
@@ -2316,6 +2425,7 @@ export class DungeonRenderer {
               this.panBy(this.pinchDrift.x, this.pinchDrift.y);
             }
           }
+          if (gesture.zoomFactor !== 1) this.takeCamera();
           if (gesture.zoomFactor !== 1) this.setZoom(this.frustumSize * gesture.zoomFactor);
           // #2769 twist to turn the view: the map turns with the fingers, once the twist is clearly meant (a pinch alone
           // tilts the finger line a few degrees)
@@ -6987,6 +7097,10 @@ export class DungeonRenderer {
       this.refreshTargeting();
       this.aimKey = '';
       if (this.hoverTile) this.showHover(this.hoverTile);
+    } else if (this.byTouch) {
+      // a finger can't point without acting, so the mark comes by itself
+      const h = this.engine.state.hero;
+      this.updateKickSpot(this.nearestThreat(h.x, h.y, 2) ?? h);
     }
   }
 
@@ -7121,6 +7235,7 @@ export class DungeonRenderer {
     this.addWardTethers(floor);
     const tiles = playing ? computeEnemyTelegraphs(floor, this.engine.state.hero) : [];
     this.fadeBrokenMarks(floor, tiles);
+    this.warnHero(tiles.find((t) => t.kind === 'aoe' && t.x === this.engine.state.hero.x && t.y === this.engine.state.hero.y)?.severity ?? null);
     if (tiles.length === 0) return;
     this.outlineGuardianMarks(floor, tiles);
 
@@ -7176,6 +7291,36 @@ export class DungeonRenderer {
         }
       }
     }
+  }
+
+  /** The foe's own "!!", over the hero while a blow is coming down on this tile. */
+  private heroWarning: THREE.Sprite | null = null;
+
+  /**
+   * "Am I standing in it?" The hero's own body hides the mark underfoot, and people misread it (roadmap TW-104). So that
+   * tile is filled as well as marked, and while the blow lands next turn the foe's badge stands over the hero too. Only
+   * for what can be stepped out of: a neighbour's plain blow marks the tile as before.
+   */
+  private warnHero(severity: 'warning' | 'critical' | null): void {
+    const on = severity === 'critical';
+    if (on && !this.heroWarning) {
+      this.heroWarning = new THREE.Sprite(new THREE.SpriteMaterial({ map: getIntentPipTexture('charge'), transparent: true, depthTest: false, toneMapped: false }));
+      this.heroWarning.scale.set(0.46, 0.46, 1);
+      this.heroWarning.renderOrder = 12;
+    }
+    if (this.heroWarning) {
+      this.heroWarning.visible = on;
+      if (on && this.heroWarning.parent !== this.heroVisual.root) this.heroVisual.root.add(this.heroWarning);
+      this.heroWarning.position.set(0, 1.42, 0);
+    }
+    if (!severity) return;
+    const h = this.engine.state.hero, baseOpacity = on ? 0.62 : 0.3;
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), new THREE.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: baseOpacity, depthWrite: false, toneMapped: false }));
+    fill.renderOrder = 2;
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.set(h.x, 0.034, h.y);
+    this.telegraphGroup.add(fill);
+    this.telegraphMeshes.push({ mesh: fill, baseOpacity, speed: on ? 4.2 : 2.2, phase: (h.x * 0.7 + h.y * 0.9) % 6.28 });
   }
 
   private brews: { x: number; y: number; parts: number; color: number; age: number }[] = [];
@@ -7967,7 +8112,7 @@ export class DungeonRenderer {
         vis.alertTimer = Math.max(0, (vis.alertTimer ?? 0) - rawDt);
         const pop = Math.min(1, (1.6 - (vis.alertTimer ?? 0)) * 6);
         const bounce = Math.sin(pop * Math.PI * 0.75) * 0.15;
-        vis.alertSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) + 0.27 + bounce;
+        vis.alertSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) + 0.56 + bounce;
         vis.alertSprite.material.opacity = Math.min(1, (vis.alertTimer ?? 0) * 1.5);
         if ((vis.alertTimer ?? 0) <= 0) {
           vis.alertSprite.visible = false;
@@ -8809,6 +8954,7 @@ export class DungeonRenderer {
 
     // Camera follow & isometric placement. Following the hero, the target leans a little toward nearby foes or the
     // room's middle (cameraComposition.ts); recomputed per turn, eased slowly, so fast turns don't make it swim.
+    this.frameRoom();
     if (this.followHero) {
       const st = this.engine.state;
       const fl = this.engine.getFloor();
@@ -8852,11 +8998,13 @@ export class DungeonRenderer {
     }
     this.composeNow.lerp(this.composeGoal, 1 - Math.exp(-2.6 * Math.min(0.5, rawDt)));
     if (this.composeNow.distanceToSquared(this.composeGoal) < 1e-5) this.composeNow.copy(this.composeGoal);
-    const desiredTarget = this.followHero
+    const desiredTarget = this.roomView
+      ? this.desiredTargetTmp.set(this.roomView.x, 0, this.roomView.z)
+      : this.followHero
       ? this.desiredTargetTmp.set(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
       : this.desiredTargetTmp.set(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
     // Follow the already interpolated hero closely. Manual pan and hit-stop retain their slower easing.
-    const followRate = this.followHero ? 14 : 8;
+    const followRate = this.roomView ? (this.reduceMotion ? 1000 : 6) : this.followHero ? 14 : 8;
     const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-followRate * Math.min(0.5, this.lastFrameSec));
     this.camTarget.lerp(desiredTarget, camK);
 
@@ -8918,7 +9066,7 @@ export class DungeonRenderer {
           : camR;
       const isClose = this.viewCam === this.persp;
       // zoomed out past the old limit, the far edge of the view is further off: push the fog back with it
-      const wide = Math.max(0, this.frustumSize - 24) * 0.6;
+      const wide = Math.max(0, Math.max(this.frustumSize, this.roomView ? this.frustumSize * this.camModeZoom : 0) - 24) * 0.6;
       this.scene.fog.near = activeCamDist + (isClose ? 5.5 : 7.5) + wide;
       this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0) + wide;
     }
@@ -9196,6 +9344,9 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 }
 
 /** What App is aiming: line (throw/zap, optional splash), adjacent (kick) or enemy (Weapon Art, with its reach). */
+/** How near a foe must be for the floor to show where to kick it from. */
+const KICK_SPOT_REACH = 6;
+
 export type AimSpec = {
   kind: 'line' | 'adjacent' | 'enemy';
   aoe?: number;

@@ -195,14 +195,27 @@ export function getIntentPipTexture(kind: IntentPipKind): THREE.CanvasTexture {
   ctx.lineCap = 'round';
   ctx.beginPath();
   if (kind === 'melee') {
-    // crossed blades
-    ctx.moveTo(19, 19); ctx.lineTo(45, 45);
-    ctx.moveTo(45, 19); ctx.lineTo(19, 45);
+    // crossed swords: with guards and hilts, or the pair reads as "no entry"
+    ctx.lineWidth = 5;
+    for (const m of [1, -1]) {
+      const at = (x: number, y: number): [number, number] => [32 + m * x, 32 + y];
+      ctx.moveTo(...at(-15, -15)); ctx.lineTo(...at(15, 15));
+      ctx.moveTo(...at(3, 13)); ctx.lineTo(...at(13, 3));
+    }
     ctx.stroke();
   } else if (kind === 'ranged') {
-    // arrow
-    ctx.moveTo(17, 32); ctx.lineTo(45, 32);
-    ctx.moveTo(36, 22); ctx.lineTo(46, 32); ctx.lineTo(36, 42);
+    // a drawn bow: an arrow alone reads as "walking this way"
+    ctx.lineWidth = 5;
+    ctx.arc(21, 32, 18, -1.15, 1.15);
+    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(28.4, 15.6); ctx.lineTo(14, 32); ctx.lineTo(28.4, 48.4);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(14, 32); ctx.lineTo(49, 32);
+    ctx.moveTo(43, 25.5); ctx.lineTo(50, 32); ctx.lineTo(43, 38.5);
     ctx.stroke();
   } else if (kind === 'charge') {
     ctx.font = '900 34px system-ui, sans-serif';
@@ -1827,7 +1840,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const alertSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: getAlertSpriteTexture('alert'), transparent: true, opacity: 0.95, depthTest: false, toneMapped: false })
   );
-  alertSprite.position.set(0, enemy.isBoss ? 1.8 : barY + 0.27, 0);
+  alertSprite.position.set(0, (enemy.isBoss ? 1.5 : barY) + 0.56, 0);
   alertSprite.scale.set(0.42, 0.42, 1);
   alertSprite.visible = false;
   root.add(alertSprite);
@@ -1835,7 +1848,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const intentSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ transparent: true, opacity: 0.95, depthTest: false, toneMapped: false }) // map set on first show
   );
-  intentSprite.position.set(-0.26, enemy.isBoss ? 1.5 : barY, 0);
+  // centred above the bar: at its left end it hid what was left of a nearly dead foe's health
+  intentSprite.position.set(0, (enemy.isBoss ? 1.5 : barY) + 0.24, 0);
   intentSprite.scale.set(0.36, 0.36, 1);
   intentSprite.visible = false;
   intentSprite.renderOrder = 12;

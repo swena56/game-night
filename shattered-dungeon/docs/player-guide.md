@@ -46,10 +46,13 @@ The buttons at the edge do the rest.
 | `U` | Healing potion | `O` | Quick throw |
 | `K` | Kick | `Y` | Brace |
 | `Q` `E` `C` | Turn and recentre the view | `+` `-` | Zoom |
+| `M` | The whole room, and back | | |
 
 **Kick** acts immediately against a lone adjacent foe. With several nearby, tap a ringed foe or choose one from the list.
 The arrows show where each kick would send its target. On a keyboard, aim with the arrows and press Enter.
 Cancel or press Escape to back out without spending a turn.
+Point at a foe beside a drop, lava or a trap: boot prints show where to stand for a kick that sends it in. On a touch screen
+they come by themselves for the nearest foe.
 
 **Hit keg** throws a missile at a powder keg. Nearby kegs can explode too. In co-op, if a teammate would be caught
 in a visible blast, the first tap names them. Tap again to throw anyway.

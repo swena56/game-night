@@ -287,7 +287,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Performance:** export under a second. **Done:** checked on one iPhone and one Android phone.
 
 #### TW-104 Fights you can read
-**P1 · L · risk: brighter kills the mood · status: every throw and the fire and frost wands show what they cover (1.2); a hard turn is summed up in the log; the whole-room view and the picture test are open · needs: 003 for the test pictures**
+**P1 · L · risk: brighter kills the mood · status: every throw and the fire and frost wands show what they cover (1.2); a hard turn is summed up in the log; the whole-room view is built (1.7), and foes' badges no longer hide their health; the picture test is made and waits for five people · needs: 003 for the test pictures**
 - **Evidence:** reports #2787, #2788 and #2790 were about reading a fight. No preview exists for where a throw's blast is cut off by walls (#2598).
 - **Problem:** the rules warn fairly, but the picture doesn't always pass it on.
 - **Solution:** an order of importance (marks, foes, hero, items, world); throw previews; a last-turn recap; a whole-room view.
@@ -296,7 +296,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** five people read eight fight pictures and get 80% right. **Test:** the same pictures on Low, in colour-vision modes and with reduced motion. **Performance:** no extra draw calls on Low. **Done:** the owner accepts the related reports.
 
 #### TW-105 The first hour
-**P1 · M · risk: bores veterans · status: 18 tips exist, order untested. The end screen already opens with the cause; the room card no longer names the regions (1.2) · needs: 003**
+**P1 · M · risk: bores veterans · status: 24 tips in a set order, one at a time (1.7; `scripts/firstHour.ts` shows what comes when); not yet tried on new people. The end screen already opens with the cause; the room card no longer names the regions (1.2) · needs: 003**
 - **Evidence:** a newcomer meets hunger, oil, sanity, noise, elements, merchants and gear properties within a few floors. The room card names all five regions, though the game hides its depth.
 - **Problem:** nothing decides what is taught when.
 - **Solution:** a handmade order for a first run; meters appear when they matter; the death screen opens with one sentence of cause; "Go again" is the largest button.
@@ -412,7 +412,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** the middle reserve is one to three flasks at every depth. **Test:** `scripts/economy.ts`. **Performance:** none. **Done:** no run in 120 ends in darkness it couldn't have avoided.
 
 #### TW-403 The room is a weapon
-**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg; 1.4: co-op warns whom fire, gas or a keg would catch, which it always hurt; a foe's card says where to stand for a kick) · needs: 104, decision 8**
+**P1 · M · risk: clutters the screen · status: partial (1.3: a throw or bolt sets off a keg; 1.4: co-op warns whom fire, gas or a keg would catch, which it always hurt; a foe's card says where to stand for a kick; 1.7: the floor shows it) · needs: 104, decision 8**
 - **Evidence:** a set-up is near in 26% of fights and ready in 3%. A keg is in view in 18% but beside a foe in 7%. Only a kick or fire sets one off.
 - **Problem:** the best stories are there and nobody sees them. **Solution:** mark where to stand for a kick that drops a foe; set kegs off with a throw or a shot; one signature play per region.
 - **Player benefit:** clever wins. **Approach:** one line, for the chosen target only. Move props; don't build rooms. **Files:** `core/actions/barrels.ts`, `core/elements.ts`, `ui/turnPreview.ts`, `sim/agents.ts`.
@@ -436,7 +436,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 5: look, voice and story (1.6)
 
 #### TW-501 One art pass
-**P2 · L · risk: no natural end · status: twelve rebuilt in 1.6; the naming test is still open · needs: 005, 505**
+**P2 · L · risk: no natural end · status: twelve rebuilt in 1.6; the owner named 9 of 10 by outline (27 December) and marked four that still looked wrong, rebuilt in 1.7 (Gilded Husk, Cistern Jelly, Cinder Herald, Cutpurse Shade) · needs: 005, 505**
 - **Evidence:** everything is modelled in code; no model file is used. The 44 creature kinds had automatic geometry checks, and the visual review was never finished. #2782 called goblins low quality.
 - **Problem:** pieces from many rounds don't always look like one hand. **Solution:** a two-page style sheet, then a review of every creature at play zoom, ranked by how often it is met; rework the worst twelve.
 - **Player benefit:** the place feels like one place, and foes are known by outline. **Approach:** stay procedural for architecture, props, water, fire and decals. Try **one** guardian made in Blender before deciding on more: figures with bending limbs are where code-built models are weakest. **Files:** `render/monsterModels.ts`, `render/models.ts`, `render/modelKit.ts`, `dev/gallery.ts`.
@@ -453,19 +453,19 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
   4. [x] Walking: a trot, a scuttle, a squash and a wingbeat in place of the shared waddle, and a real step for every foe built with legs. Robed foes and the spider, scorpion and golem still waddle
   5. [x] Reactions: hit, critical, block and miss differ by body; a blow stopped by a shield jars back; the dying go limp
   6. [x] Deaths (#2783, 1.6.1): the body tips inside a frame of its own and lies at the height its shape needs (`render/deaths.ts`). `dev/filmstrip.html` shows every foe's step, blow, hit and fall in a row of pictures
-  7. [ ] The owner looks at all of it in motion
+  7. [ ] The owner looks at all of it in motion. Falls: accepted for all eight shown (27 December)
 - **Files:** `render/foeJoints.ts`, `render/combatAnim.ts`, `render/monsterModels.ts`, `render/models.ts`, `audio/combatFoley.ts`.
 - **Accept when:** the blow, the sound and the number land together at both speeds. **Test:** `foe_joints`, `combat_feel`; side-by-side pictures from `dev/gallery.html?set=enemies&only=crab&attack=0.4` (add `&joints=0` for the old look). **Performance:** input is never held back; draw calls per foe no higher; reduced motion shows the stance but moves nothing. **Done:** stops at twelve.
 
 #### TW-503 Voice of the deep
-**P2 · M · risk: taste · status: five guardian themes and hints in 1.6; the region test is still open · needs: ears**
+**P2 · M · risk: taste · status: five guardian themes and hints in 1.6. The owner named 1 region of 5 by ear (27 December) and turned down two themes, so 1.7 has new music for all five regions and new themes for Vex and Auric; both wait for a second listen · needs: ears**
 - **Evidence:** swings measured near the background level before 1.0.3 raised them; nobody has judged it on two phones. Guardians share musical layers.
 - **Problem:** correct sound, little identity. **Solution:** a short theme per guardian, hinted at on the floors before; the music leaves when the torch does; different distances sound different.
 - **Player benefit:** hears danger and place. **Approach:** stay synthesised; listen for an hour first. **Files:** `audio/sound.ts`, `audio/mixer.ts`, `audio/guardianVoices.ts`.
 - **Accept when:** someone names the region from ten seconds. **Test:** `dev/audio-lab.html`; loudness on phone speakers. **Performance:** no crackle at 4x slower CPU. **Done:** captions cover each new cue.
 
 #### TW-504 A story you can follow
-**P2 · M · risk: writing grows · status: 77 scenes, six endings; delivery untested · needs: 003**
+**P2 · M · risk: writing grows · status: 77 scenes, six endings; the journal opens on its questions, and giving the Crown back is hinted at from the Gaol on (1.7); delivery untested · needs: 003**
 - **Evidence:** 61 of 67 simulated wins took the same ending. **Problem:** the idea is strong, and nobody knows if it gets through. **Solution:** one question per region; the journal opens on questions; three recurring people; one earlier hint that the Crown can be given back.
 - **Player benefit:** can say what happened down there. **Approach:** the total word count may not rise. **Files:** `core/worldLore.ts`, `core/discoveryLore.ts`, `core/endings.ts`, `ui/journalPanels.tsx`.
 - **Accept when:** after three runs, half of testers can say what light has to do with memory. **Test:** `validateContent`; the rule against revealing depth. **Performance:** none. **Done:** no text interrupts danger.
