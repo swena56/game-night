@@ -1,7 +1,7 @@
 import * as c from "./shattered-three.js";
-import { D as k, z as D, ad as L } from "./shattered-chunk-models-BIV56Ycp.js";
-import { eg as P } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
-const $ = 256, M = /* @__PURE__ */ new Map(), S = /* @__PURE__ */ new Map();
+import { a6 as k, a3 as L, aG as $ } from "./shattered-chunk-models-CF7Hr5wY.js";
+import { ej as P } from "./shattered-chunk-gameNightEntry-DUUPwQqL.js";
+const D = 256, M = /* @__PURE__ */ new Map(), S = /* @__PURE__ */ new Map();
 let i = null, p = !1;
 function z(e = 128) {
   if (P() || p || typeof document > "u") return null;
@@ -38,7 +38,7 @@ function x() {
   return o.position.set(0.95, 0.92, 1.15), o.lookAt(0, 0.18, 0), { scene: e, camera: o };
 }
 function H(e, t, r) {
-  if (!e.has(t) && e.size >= $) {
+  if (!e.has(t) && e.size >= D) {
     const n = e.keys().next().value;
     if (n !== void 0) {
       const o = e.get(n);
@@ -58,7 +58,7 @@ function B(e, t) {
   const { col: r, isMystery: n } = v(e, t), { scene: o, camera: u } = x(), a = n ? {
     ...e,
     templateId: `unidentified_${e.category}`
-  } : e, s = L(a, r), m = [];
+  } : e, s = $(a, r), m = [];
   s.traverse((l) => {
     (l.name === "aura" || l.userData?.isAura) && m.push(l);
   }), m.forEach((l) => {
@@ -143,7 +143,7 @@ function R({ heroClass: e, equipment: t }) {
   return `hero:${e}:${t.weapon?.templateId || "none"}:${t.armor?.templateId || "none"}:${k(t)}`;
 }
 function W(e) {
-  const { scene: t, camera: r } = x(), { root: n } = D(e.heroClass, e.equipment);
+  const { scene: t, camera: r } = x(), { root: n } = L(e.heroClass, e.equipment);
   return n.rotation.y = Math.PI * 0.14, t.add(n), r.position.set(0.85, 1.05, 1.85), r.lookAt(0, 0.52, 0), { scene: t, camera: r, model: n, size: 192 };
 }
 function X(e, t) {

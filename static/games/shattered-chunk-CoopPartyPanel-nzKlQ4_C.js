@@ -1,7 +1,7 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as N, dN as F, dO as d, dP as f, dQ as v, dR as B, af as _ } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
-import { i as g } from "./shattered-chunk-IconText-DeHn_DH0.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-BRF5BUXE.js";
+import { U as f, dS as F, dT as d, dU as N, dV as v, dW as B, af as _ } from "./shattered-chunk-gameNightEntry-DUUPwQqL.js";
+import { i as g } from "./shattered-chunk-IconText-C5Fv9wn_.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-D03rsGyi.js";
 function H(a) {
   switch (a) {
     case "combat":
@@ -32,7 +32,7 @@ function H(a) {
       return "Active";
   }
 }
-const U = ({
+const G = ({
   coopState: a,
   exitPos: p,
   mySeatId: t,
@@ -40,8 +40,8 @@ const U = ({
   myCoopHero: c,
   spectating: w,
   partyInspectId: b,
-  onToggleInspect: R,
-  onShowMap: T,
+  onToggleInspect: T,
+  onShowMap: R,
   onOpenTrade: $,
   onLeadHero: y,
   isMate: L
@@ -68,7 +68,7 @@ const U = ({
       ] }),
       k(a) && /* @__PURE__ */ s.jsx("span", { style: { color: "#67e8f9", fontWeight: 700 }, "data-testid": "party-objective", children: g(k(a) ?? "", 13) }),
       u > 0 && u < o.length && /* @__PURE__ */ s.jsxs("span", { style: { color: "#2dd4bf", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }, children: [
-        /* @__PURE__ */ s.jsx(N, { name: "stairsDown", size: 12 }),
+        /* @__PURE__ */ s.jsx(f, { name: "stairsDown", size: 12 }),
         " Gathering at Stairs (",
         u,
         "/",
@@ -91,7 +91,7 @@ const U = ({
                 className: "spd-party-inspect",
                 "aria-expanded": b === n,
                 "aria-label": `Inspect ${e.playerName}`,
-                onClick: () => R(n),
+                onClick: () => T(n),
                 children: e.playerName
               }
             ),
@@ -118,10 +118,10 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               "span",
               {
                 className: m <= B ? "spd-party-torch-low" : "",
-                title: `Torch ${f(e)} · ${Math.round(m / v * 100)}% fuel`,
+                title: `Torch ${N(e)} · ${Math.round(m / v * 100)}% fuel`,
                 children: [
                   "Torch ",
-                  f(e) === "doused" ? "out" : `${Math.round(m / v * 100)}%`
+                  N(e) === "doused" ? "out" : `${Math.round(m / v * 100)}%`
                 ]
               }
             ),
@@ -160,7 +160,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               ")"
             ] }, r.kind)),
             /* @__PURE__ */ s.jsxs("div", { className: "spd-action-row", children: [
-              /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: T, children: "Show map" }),
+              /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: R, children: "Show map" }),
               !w && !e.dead && /* @__PURE__ */ s.jsx(
                 "button",
                 {
@@ -188,7 +188,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
           ] })
         ] }),
         l && /* @__PURE__ */ s.jsxs("span", { className: `spd-party-intent ${l.confirmed ? "ready" : ""}`, children: [
-          /* @__PURE__ */ s.jsx(N, { name: l.confirmed ? "check" : "wait", size: 11 }),
+          /* @__PURE__ */ s.jsx(f, { name: l.confirmed ? "check" : "wait", size: 11 }),
           " ",
           l.label
         ] })
@@ -197,6 +197,6 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
   ] });
 };
 export {
-  U as CoopPartyPanel,
+  G as CoopPartyPanel,
   H as botModeLabel
 };
