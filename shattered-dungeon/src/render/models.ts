@@ -22,7 +22,7 @@ function centredBlade(len: number, width: number, thick: number): THREE.BufferGe
 import { buildMonster } from './monsterModels';
 import { FoeRig, tagBone } from './foeJoints';
 import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
-import type { Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
+import type { DungeonFloor, Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
 import { cachedModel, indexedCopy, mergeParts } from './mergeParts';
 import { createBowString } from './bowString';
 import { getSubclassVisual } from '../core/talentPaths';
@@ -3328,6 +3328,18 @@ export function createBridgeMesh(): THREE.Group {
   return g;
 }
 
+
+/** Is this doorway a vault's gate? Once open, its tile is an ordinary door to the rules, but it is still made of iron (#2804). */
+export function isVaultGateway(floor: Pick<DungeonFloor, 'puzzles' | 'treasuries'>, x: number, y: number): boolean {
+  return Boolean(floor.puzzles?.some((p) => p.gateX === x && p.gateY === y) || floor.treasuries?.some((t) => t.gateX === x && t.gateY === y));
+}
+
+const GATE_TOP = 1.155;
+/** Draw a vault gate up into its arch: 0 is down, 1 leaves only the ends of the bars showing under the lintel. */
+export function liftVaultGate(gate: THREE.Object3D, open: number): void {
+  gate.scale.y = 1 - 0.82 * open;
+  gate.position.y = GATE_TOP * (1 - gate.scale.y);
+}
 
 export function createVaultGateMesh(sluice = false): THREE.Group {
   const g = new THREE.Group();

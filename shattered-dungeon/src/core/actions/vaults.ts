@@ -1,7 +1,7 @@
 import { propagateNoise } from '../ai';
 import { compass } from '../darkOmens';
 import { getTile } from '../fov';
-import { TileType, type DungeonFloor, type PuzzleData } from '../types';
+import { TileType, type DungeonFloor, type Item, type PuzzleData } from '../types';
 import type { DelveCtx } from './delve';
 import { twinAt } from './party';
 import { pullArenaValve } from '../bossScripts';
@@ -26,6 +26,27 @@ export function gateHint(floor: DungeonFloor, x: number, y: number): string {
   const p = floor.puzzles?.find((p) => p.gateX === x && p.gateY === y && p.kind === 'sluice');
   if (p?.kind !== 'sluice') return 'This heavy iron vault gate is sealed. Find a lever on this floor to open it!';
   return `A brass valve two rooms to the ${compass(p.leverX - x, p.leverY - y)} drains this vault.`;
+}
+
+/** The Crystal Key that fits the sealed treasury gate at (x, y), from the first of these packs that holds one. */
+export function treasuryKey<T extends { inventory: Item[] }>(floor: DungeonFloor, x: number, y: number, holders: readonly T[]): { holder: T; key: Item } | null {
+  if (!floor.treasuries?.some((t) => !t.opened && t.gateX === x && t.gateY === y)) return null;
+  for (const holder of holders) {
+    const key = holder.inventory.find((it) => it.templateId === 'crystal_key' && (it.keyDepth === undefined || it.keyDepth === floor.depth));
+    if (key) return { holder, key };
+  }
+  return null;
+}
+
+/** Open the treasury gate at (x, y), alone or in a party. The caller has taken the key and spends the turn. */
+export function openTreasury({ floor, events, log }: Pick<DelveCtx, 'floor' | 'events' | 'log'>, x: number, y: number, player?: string): void {
+  const treasury = floor.treasuries?.find((t) => !t.opened && t.gateX === x && t.gateY === y);
+  const gate = getTile(floor, x, y);
+  if (!treasury || !gate) return;
+  treasury.opened = true;
+  gate.type = TileType.DoorOpen;
+  events.emit({ type: 'door_toggled', x, y, open: true });
+  log(`💎 ${player ? `${player} unlocks` : 'You unlock'} the sealed treasury vault with the Crystal Key!`, 'positive');
 }
 
 /** #2624: the room the drained water will run into, by bearing from the valve. */

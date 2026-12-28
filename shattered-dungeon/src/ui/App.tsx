@@ -18,7 +18,7 @@ import { footSurface } from './floorFeel';
 import { asideSlot,bringBack,setAside } from '../save/aside';
 import { revealedByLight } from '../core/senses';
 import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel,torchTurnsLeft } from '../core/light';
-import { gateHint } from '../core/actions/vaults';
+import { gateHint, treasuryKey } from '../core/actions/vaults';
 import { facingInscription } from '../core/inscriptions';
 import { hearthConfig,hearthPools } from './hearthUi';
 import { awayLong,Hold,type HoldState } from './SessionCards';
@@ -2237,7 +2237,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!targetMode) {
       const floorNow = eng.getFloor();
       const tile = getTile(floorNow, tx, ty);
-      if (tile?.explored && tile.type === TileType.VaultGate) {
+      const party = coopStateRef.current ? Object.values(coopStateRef.current.heroes).filter((h) => !h.dead && !h.downed) : [];
+      const gate = tile?.explored && tile.type === TileType.VaultGate;
+      const keyed = gate && treasuryKey(floorNow, tx, ty, [eng.state.hero, ...party]) !== null; // walk up and open it
+      if (gate && !keyed) {
         flashToast(gateHint(floorNow, tx, ty));
         return;
       }
@@ -2258,7 +2261,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const odd = floorNow.strange?.found && floorNow.strange.x === tx && floorNow.strange.y === ty;
       const veil = floorNow.veiled?.seen && !floorNow.veiled.used && floorNow.veiled.x === tx && floorNow.veiled.y === ty ? floorNow.veiled : undefined;
       const way = floorNow.ways?.some((w) => w.seen && !w.open && w.x === tx && w.y === ty);
-      if (mark || sconce || ex || shelf || odd || veil || way) {
+      if (mark || sconce || ex || shelf || odd || veil || way || keyed) {
         const bump = () => {
           const h = engineRef.current?.state.hero;
           if (!h || Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) !== 1) return;
@@ -2274,7 +2277,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         const face = mark ?? sconce ?? veil;
         const stands = face
           ? [{ x: face.fx, y: face.fy }]
-          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && ((!shelf && !odd) || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
+          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && ((!shelf && !odd && !keyed) || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
         if (stands.some((p) => p.x === hero.x && p.y === hero.y)) {
           bump();
           return;

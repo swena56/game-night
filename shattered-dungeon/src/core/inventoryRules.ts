@@ -41,7 +41,7 @@ export type PouchId = (typeof POUCHES)[number]['id'];
 export const POUCH_BONUS_MAX = 4;
 
 /** How many of one kind a pouch holds before any strap. */
-export const POUCH_LIMITS = { healing: 5, larder: 5, kind: 3, seed: 6, thrown: 12 } as const;
+export const POUCH_LIMITS = { healing: 5, larder: 5, kind: 3, seed: 12, thrown: 12 } as const;
 
 /** Things with no limit at all: quest and lore items, what is spent on gear, and what makes a hero for good. */
 const FREE_TEMPLATES = new Set([

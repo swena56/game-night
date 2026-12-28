@@ -113,7 +113,7 @@ const STATIC_MOTES = 44;
 /** How long one frame may spend on props that were not there before, and those that never wait for the next one. */
 const PROP_BUDGET_MS = 10;
 const URGENT_PROPS = new Set(['fire', 'gas', 'steam', 'trap', 'vent', 'oil', 'breath', 'flare']);
-import { createAlchemyPotMesh, POT_BREW, createBarricadeMesh, createBarrelMesh, createBookshelfMesh, createChestMesh, createCrystalMesh, createEnemyModel, foeShapeReady, prepareFoeShape, createGroundItemMesh, createHeroModel, deriveHeroGearFlags, smallGearSig, createIronBarsMesh, createLeverMesh, createSluiceValveMesh, createPoisonCloudMesh, createSteamCloudMesh, createIceSheetMesh, createOilSlickMesh, createFlareMesh, createVigilCandleMesh, createSpectralMarkMesh, figmentTexture, createPressurePlateMesh, createPushBlockMesh, createPylonMesh, createShrineMesh, createSconceMesh, createInscriptionMesh, createWaysideMesh, createSlashArcMesh, createStairsMesh, stairsDownTreadY, tintPerilousStairs, createBridgeMesh, createStatueMesh, createVaultGateMesh, createRuneSealMesh, getAlertSpriteTexture, getIntentPipTexture, type IntentPipKind, enemyBarLook, type ActorVisual, type AttackStyle } from './models';
+import { createAlchemyPotMesh, POT_BREW, createBarricadeMesh, createBarrelMesh, createBookshelfMesh, createChestMesh, createCrystalMesh, createEnemyModel, foeShapeReady, prepareFoeShape, createGroundItemMesh, createHeroModel, deriveHeroGearFlags, smallGearSig, createIronBarsMesh, createLeverMesh, createSluiceValveMesh, createPoisonCloudMesh, createSteamCloudMesh, createIceSheetMesh, createOilSlickMesh, createFlareMesh, createVigilCandleMesh, createSpectralMarkMesh, figmentTexture, createPressurePlateMesh, createPushBlockMesh, createPylonMesh, createShrineMesh, createSconceMesh, createInscriptionMesh, createWaysideMesh, createSlashArcMesh, createStairsMesh, stairsDownTreadY, tintPerilousStairs, createBridgeMesh, createStatueMesh, createVaultGateMesh, isVaultGateway, liftVaultGate, createRuneSealMesh, getAlertSpriteTexture, getIntentPipTexture, type IntentPipKind, enemyBarLook, type ActorVisual, type AttackStyle } from './models';
 
 export interface FloatingText {
   id: number;
@@ -5574,7 +5574,20 @@ export class DungeonRenderer {
           });
         }
 
-        if (
+        if ((cell.type === TileType.DoorOpen || cell.type === TileType.DoorClosed) && isVaultGateway(floor, x, y)) {
+          const across = knownType(x - 1, y) === TileType.Wall || knownType(x + 1, y) === TileType.Wall;
+          this.placeProp(`gate:${at}`, `${cell.type}:${across}`, () => {
+            const m = createVaultGateMesh();
+            m.position.set(x, 0, y);
+            m.rotation.y = across ? 0 : Math.PI / 2;
+            const anim = this.doorSwingAnims.get(at);
+            const p = anim ? Math.min(1, anim.age / anim.duration) : 1;
+            const open = cell.type === TileType.DoorOpen;
+            liftVaultGate(m, open === (p >= 1) ? 1 : 0);
+            m.userData.gateKey = at;
+            return m;
+          });
+        } else if (
           cell.type === TileType.DoorClosed ||
           cell.type === TileType.DoorOpen ||
           cell.type === TileType.DoorLocked ||
@@ -8024,7 +8037,7 @@ export class DungeonRenderer {
           if (child.userData.doorKey === key) {
             const hinge = (child.userData.doorHinge as THREE.Object3D | undefined) ?? child;
             hinge.rotation.y = (child.userData.doorBaseYaw as number) + openFrac * DOOR_SWING;
-          }
+          } else if (child.userData.gateKey === key) liftVaultGate(child, openFrac);
         }
         if (p >= 1) this.doorSwingAnims.delete(key);
       }

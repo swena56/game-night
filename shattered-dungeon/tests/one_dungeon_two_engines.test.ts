@@ -254,3 +254,15 @@ describe('a rune and an Awakening Spark (actions/infuse.ts)', () => {
     expect(use('awakening_spark', 'sword', (s) => { s.awakened = 99; })).toMatchObject({ ok: false, awakened: 99, left: 2 });
   });
 });
+
+describe('a sealed treasury', () => {
+  const seal = (s: Stage) => {
+    const x = s.hero.x + 1, y = s.hero.y;
+    s.floor.tiles[y * s.floor.width + x].type = TileType.VaultGate;
+    s.floor.treasuries = [{ roomId: 0, gateX: x, gateY: y, opened: false, keyId: 'k' }];
+    return () => [s.floor.tiles[y * s.floor.width + x].type, s.floor.treasuries![0].opened, s.hero.inventory.filter((i) => i.templateId === 'crystal_key').length, s.hero.x === x];
+  };
+  it2('keeps shut without its key', (s) => { const now = seal(s); s.walk(1, 0); return now(); }, [TileType.VaultGate, false, 0, false]);
+  it2('opens to the Crystal Key, which is used up, and lets the hero in', (s) => { const now = seal(s); s.hero.inventory.push(item('crystal_key', { keyDepth: s.floor.depth })); s.walk(1, 0); const opened = now(); s.walk(1, 0); return [opened, now()[3]]; }, [[TileType.DoorOpen, true, 0, false], true]);
+  it2('does not open to the key of another floor', (s) => { const now = seal(s); s.hero.inventory.push(item('crystal_key', { keyDepth: s.floor.depth + 1 })); s.walk(1, 0); return now(); }, [TileType.VaultGate, false, 1, false]);
+});
