@@ -641,6 +641,8 @@ export function filterEventsFor(events: SimEvent[], state: CoopGameState, viewer
         return mine(ev.heroId);
       case 'attack':
         return !hiddenRival(ev.defenderId) && (mine(ev.attackerId) || mine(ev.defenderId) || sees(ev.x, ev.y)) && (!hiddenRival(ev.attackerId) || mine(ev.defenderId));
+      case 'kick':
+        return !hiddenRival(ev.targetId) && (mine(ev.actorId) || (!hiddenRival(ev.actorId) && (mine(ev.targetId) || sees(ev.x, ev.y))));
       case 'damage':
       case 'heal':
       case 'status_applied':

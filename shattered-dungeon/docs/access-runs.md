@@ -28,7 +28,7 @@ tools was part of it.** That is still to do, and "done" in the roadmap means a p
 | A screen reader kept single letters for itself | The dungeon is marked as an application while no window is open |
 | On a phone: quick slots and the hero's portrait 40 px, buttons in windows and the run-code field 42 | 44 |
 | On a phone a find's card lies over the floor until Wear, Keep or Salvage is tapped | As meant; one more tap |
-| Turning the view by thumb takes the Menu and a pull along its list (4 times on floor 1 and 2) | Open: a place for it outside the menu? |
+| Turning the view by thumb took the Menu and a pull along its list (4 times on floor 1 and 2) | Fixed in 1.8.1. Four of the five view buttons lay out of sight beside the first. All show now, at the top of the menu, which stays open for another turn. A tap on the floor puts it away |
 
 It also turned up something else: a region's three lore pages gave 2 health by what this browser's journal held, so a server could not play an honest daily run again. Fixed.
 

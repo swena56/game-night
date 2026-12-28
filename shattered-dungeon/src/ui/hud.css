@@ -183,8 +183,9 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 .spd-menu-popover { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 30; display: flex; flex-direction: column; gap: 3px; min-width: 220px; padding: 6px; background: var(--ob-1); border-color: var(--iron-2); max-height: calc(100cqh - 150px); overflow-y: auto; }
 .spd-menu-popover .spd-btn { justify-content: flex-start; width: 100%; background: none; border-color: transparent; box-shadow: none; flex-shrink: 0; }
 .spd-menu-popover .spd-btn[aria-pressed='true'] { border-color: var(--gold); }
-.tw-menu-cam { display: flex; gap: 3px; border-block: 1px solid var(--iron); padding: 3px 0; }
-.tw-menu-cam .spd-btn { justify-content: center; }
+.tw-menu-cam { display: flex; gap: 3px; border-bottom: 1px solid var(--iron); padding-bottom: 3px; }
+/* five in a row: at the full width a menu's buttons have, four of them lay out of sight to the right */
+.spd-menu-popover .tw-menu-cam .spd-btn { flex: 1 1 0; width: auto; min-width: 0; padding-inline: 0; justify-content: center; }
 
 .tw-dpad { position: absolute; left: 12px; bottom: calc(var(--spd-bottom-h, 120px) / var(--spd-ui-scale, 1) + 24px); z-index: 12; display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; }
 .tw-dpad .spd-btn { justify-content: center; height: 44px; padding: 0; background: var(--hud-back); }

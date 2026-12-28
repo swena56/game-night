@@ -27,4 +27,18 @@ describe('#2771 tapping a character hits that character', () => {
     quest.prisonerFreed = true;
     expect(pickTallTile(f, ...rayThrough(x, y, 1.1))).not.toEqual({ x, y });
   });
+
+  it('#2800: a tap on an altar\'s gem picks the altar until it is used, and a waiting stranger the same way', () => {
+    const e = new GameEngine({ seed: 'NPCPICK', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });
+    const f = e.getFloor();
+    const { x, y } = e.state.hero;
+    Object.assign(f, { enemies: [], questNpc: undefined, explorer: undefined, chests: [], barrels: [], meeting: undefined });
+    f.tiles[y * f.width + x].explored = true;
+    f.shrines = [{ id: 's', x, y, kind: 'fate', used: false }] as unknown as DungeonFloor['shrines'];
+    expect(pickTallTile(f, ...rayThrough(x, y, 0.84))).toEqual({ x, y });
+    f.shrines![0].used = true;
+    expect(pickTallTile(f, ...rayThrough(x, y, 0.84))).not.toEqual({ x, y });
+    f.meeting = { id: 'm', x, y, done: false } as unknown as DungeonFloor['meeting'];
+    expect(pickTallTile(f, ...rayThrough(x, y, 1.1))).toEqual({ x, y });
+  });
 });

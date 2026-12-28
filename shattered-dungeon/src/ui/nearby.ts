@@ -24,6 +24,17 @@ export function windowAt(floor: DungeonFloor, x: number, y: number, trading: boo
   return null;
 }
 
+/**
+ * The window a tap on a tile asks for, or null when the tap is an ordinary step or blow. Shops keep their own way in, and
+ * nothing the hero has not seen is given away. On the hero's own tile a tap still takes what lies there.
+ */
+export function tapWindow(floor: DungeonFloor, x: number, y: number, hero: At): Exclude<NearWindow, 'shop'> | null {
+  if (!getTile(floor, x, y)?.explored) return null;
+  if (hero.x === x && hero.y === y && floor.groundItems.some((g) => g.x === x && g.y === y)) return null;
+  const kind = windowAt(floor, x, y, false);
+  return kind === 'shop' ? null : kind;
+}
+
 /** The step toward the most useful thing beside the hero, or null. Only what the player can already see is offered. */
 export function reachFor(floor: DungeonFloor, hero: At): { dx: number; dy: number } | null {
   const near = (o: At) => Math.max(Math.abs(o.x - hero.x), Math.abs(o.y - hero.y)) === 1;

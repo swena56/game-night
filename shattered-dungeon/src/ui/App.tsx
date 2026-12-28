@@ -142,7 +142,7 @@ import './hud.css';
 import './items.css';
 import './sheets.css';
 import { FLARE_OIL_COST } from '../core/actions/delve';
-import { reachFor, windowAt } from './nearby';
+import { reachFor, tapWindow, windowAt } from './nearby';
 import { askableAt } from '../core/section4Features';
 import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pathToStairs,type ExploreStop } from '../core/exploreRun';
 import { AimBanner } from './hud/AimBanner';
@@ -1698,6 +1698,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           rendererRef.current?.setPreviewPath(path.slice(0, 18));
         },
         onTileClick: (tx, ty) => {
+          if (menuOpenRef.current) { setMenuOpen(false); return; } // the menu lies over the floor: the first tap beside it only puts it away
           const s = engineRef.current?.state;
           const note = notingRef.current() && s?.status === 'playing' && !targetModeRef.current && !windowInWay(rootRef.current) ? playNotes.tap(s, tx, ty) : null;
           handleTileClickRef.current(tx, ty);
@@ -1707,6 +1708,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           }, 350);
         },
         onTapNowhere: () => {
+          setMenuOpen(false);
           if (notingRef.current() && !windowInWay(rootRef.current)) { playNotes.count('taps'); playNotes.count('deadTaps'); }
         },
         onAmbientCue: (kind, pan, vol) => {
@@ -2274,23 +2276,18 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       }
     }
 
-    // Tapping the alchemy pot or the quest NPC opens it (#2753); from afar, walk up to it first and open on arrival.
-    // Both used to do nothing: the pot is not walkable, so a tap planned no path, and bumping an NPC only stepped.
+    // Tapping the alchemy pot, the quest NPC, an altar or a stranger opens it (#2753, #2800); from afar, walk up to it first
+    // and open on arrival. The pot is not walkable, so a tap planned no path, and a tap on the others only stepped onto them.
     if (!targetMode) {
       const floorNow = eng.getFloor();
-      const npc = floorNow.questNpc;
-      const kind: 'alchemy' | 'quest' | null =
-        getTile(floorNow, tx, ty)?.type === TileType.AlchemyPot
-          ? 'alchemy'
-          : npc && !npc.rewardClaimed && npc.x === tx && npc.y === ty
-            ? 'quest'
-            : null;
+      const kind = tapWindow(floorNow, tx, ty, eng.state.hero);
       if (kind) {
         const inReach = () => {
-          const h = engineRef.current?.state.hero;
-          if (!h) return false;
-          const d = Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty));
-          return kind === 'alchemy' ? d <= 1 : d <= 2;
+          const now = engineRef.current;
+          if (!now) return false;
+          if (kind === 'meeting') return Boolean(now.getAdjacentMeeting());
+          const h = now.state.hero;
+          return Math.max(Math.abs(h.x - tx), Math.abs(h.y - ty)) <= (kind === 'quest' ? 2 : 1);
         };
         if (inReach()) {
           setModal(kind);
@@ -2312,7 +2309,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             if (inReach()) setModal(kind);
           });
         } else {
-          setToastMsg({ text: kind === 'alchemy' ? 'No way to reach the alchemy pot from here.' : `No way to reach ${npc?.npcName ?? 'them'} from here.`, tone: 'warn' });
+          const what = kind === 'alchemy' ? 'the alchemy pot' : kind === 'shrine' ? 'the altar' : (kind === 'quest' && floorNow.questNpc?.npcName) || 'them';
+          setToastMsg({ text: `No way to reach ${what} from here.`, tone: 'warn' });
         }
         return;
       }
@@ -3873,6 +3871,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </div>
               {menuOpen && (
                 <div className="spd-card spd-menu-popover" onClick={() => setMenuOpen(false)}>
+                  {/* first, so a thumb needs no pull along the list; the menu stays open, as one turn is often not enough */}
+                  {compactHud && (
+                    <div className="tw-menu-cam" role="group" aria-label="Camera" onClick={(e) => e.stopPropagation()}>
+                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rig.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
+                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.rig.recenter()}><UiIcon name="recenter" /></button>
+                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.rig.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
+                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
+                      <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
+                    </div>
+                  )}
                   {dockActions.filter((d) => hudLayout.dockHidden.includes(d.id) || d.id === 'rest').map((d) => (
                     <button key={d.id} className="spd-btn" aria-pressed={d.on} aria-disabled={d.why ? true : undefined} onClick={() => (d.why ? flashToast(d.why) : d.run())}>
                       <UiIcon name={d.icon} /> {d.id === 'rest' ? 'Rest' : d.name ?? d.label}
@@ -3880,15 +3888,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   ))}
                   {!coopState && ((hero.maxWeaponCharges > 0 && hero.weaponCharges < hero.maxWeaponCharges) || (hero.maxShield > 0 && hero.shield < hero.maxShield) || (hero.tempoReadyAt ?? 0) > state.turn) && (
                     <button className="spd-btn" onClick={() => { eng.restUntilReady('any'); syncAndSave(); }}><UiIcon name="wait" /> Wait until ready</button>
-                  )}
-                  {compactHud && (
-                    <div className="tw-menu-cam" role="group" aria-label="Camera">
-                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rig.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
-                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.rig.recenter()}><UiIcon name="recenter" /></button>
-                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.rig.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
-                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
-                      <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
-                    </div>
                   )}
                   <button className="spd-btn" onClick={() => setModal('hero')}><UiIcon name={CLASS_ICON[classDef.id] ?? 'shield'} /> Character</button>
                   <button className="spd-btn" onClick={() => setModal('journal')}><UiIcon name="journal" /> Journal and bestiary</button>

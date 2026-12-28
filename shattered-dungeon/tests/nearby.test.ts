@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { merchantSpot } from '../src/core/merchantSpot';
 import { TileType, type DungeonFloor } from '../src/core/types';
 import { actionForKey } from '../src/ui/keymap';
-import { reachFor, windowAt } from '../src/ui/nearby';
+import { reachFor, tapWindow, windowAt } from '../src/ui/nearby';
 
 const hero = { x: 3, y: 3 };
 function floor(o: Record<string, unknown> = {}, tiles: Record<string, TileType> = {}): DungeonFloor {
@@ -31,6 +31,27 @@ describe('walking into things opens their window', () => {
     expect(windowAt(f, 5, 5, true)).toBe('shop');
     expect(windowAt(f, 1, 1, true)).toBe('shop');
     expect(windowAt(f, 5, 5, false)).toBeNull();
+  });
+});
+
+// #2800: a tap on an altar only walked onto it
+describe('a tap on something that opens a window', () => {
+  const altar = { shrines: [{ x: 4, y: 3, used: false }] };
+  it('asks for that window, near or far', () => {
+    expect(tapWindow(floor(altar), 4, 3, hero)).toBe('shrine');
+    expect(tapWindow(floor(altar), 4, 3, { x: 1, y: 1 })).toBe('shrine');
+    expect(tapWindow(floor({ meeting: { x: 4, y: 3 } }), 4, 3, hero)).toBe('meeting');
+    expect(tapWindow(floor(altar), 2, 3, hero)).toBeNull();
+  });
+  it('is a blow with a foe in the way, takes what lies underfoot, and gives nothing unseen away', () => {
+    expect(tapWindow(floor({ ...altar, enemies: [{ x: 4, y: 3, hp: 5 }] }), 4, 3, hero)).toBeNull();
+    const on = floor({ shrines: [{ x: 3, y: 3 }], groundItems: [{ x: 3, y: 3 }] });
+    expect(tapWindow(on, 3, 3, hero)).toBeNull();
+    on.groundItems = [];
+    expect(tapWindow(on, 3, 3, hero)).toBe('shrine');
+    const unseen = floor(altar);
+    unseen.tiles[3 * 7 + 4].explored = false;
+    expect(tapWindow(unseen, 4, 3, hero)).toBeNull();
   });
 });
 

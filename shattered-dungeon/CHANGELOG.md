@@ -2,6 +2,21 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.8.1: six reports answered
+
+- **A sealed room lets you out again.** Turn the champion inside to your side and it yields: the seal breaks and the promised prize appears. The
+  room used to wait for a death that never came, and shut you in for good. A run already caught in one opens on its next turn (#2802).
+- A foe on your side leaves what it carried when it fades, a vault's key among it, and counts for whoever asked you to be rid of it.
+- **Tap an altar to use it,** from beside it or from across the room, on its stone or on its gem. A tap only walked you onto it (#2800). A
+  stranger with something to say answers a tap from afar as well.
+- **A kick looks like one.** The leg goes out, and the foe flies a tile, lands and gets up before it does anything else. It had often walked back
+  within the same turn, so nothing seemed to happen (#2799). Kegs and rivals too; with reduced motion there is no flight, only the landing.
+- The alchemy pot shows a picture of everything that goes in and comes out, and marks what you hold (#2801).
+- Things set against a wall stand square to it, and the crew on the painted panel can be seen: six of them, sharing one lamp (#2797).
+- On a phone the five view buttons in the Menu can all be seen: four of them lay out of sight to the right. They come first now, and the menu
+  stays open while you turn. A tap on the floor puts it away.
+- The interface size buttons were put right in 1.5.1 (#2798).
+
 ## 1.8.0: together, and for everyone
 
 ### With friends

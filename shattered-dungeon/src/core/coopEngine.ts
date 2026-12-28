@@ -2881,6 +2881,7 @@ export class CoopEngine {
         // Intact barrel on the target tile -> kick it along, as in solo (#2563, polish plan phase 5)
         const barrel = floor.barrels?.find((b) => b.intact && b.x === nx && b.y === ny);
         if (barrel) {
+          this.events.emit({ type: 'kick', actorId: hero.id, x: barrel.x, y: barrel.y, dx, dy });
           kickBarrel(this.barrelCtx(hero), barrel, dx, dy);
           return 1;
         }
@@ -5306,6 +5307,7 @@ export class CoopEngine {
     enemy.targetY = hero.y;
     enemy.alerted = true;
     if (!this.state.match) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
+    this.events.emit({ type: 'kick', actorId: hero.id, targetId: enemy.id, x: enemy.x, y: enemy.y, dx, dy });
     this.shove(hero, enemy, dx, dy, hero.playerName, !this.state.match);
   }
 
@@ -5597,6 +5599,7 @@ export class CoopEngine {
     const ty = def.y + dy;
     const dest = getTile(floor, tx, ty);
     const slam = 3;
+    if (how === 'kick') this.events.emit({ type: 'kick', actorId: hero.id, targetId: def.id, x: def.x, y: def.y, dx, dy });
     if (!dest || isSolid(dest.type) || dest.type === TileType.DoorClosed || this.getEnemyAt(tx, ty) || this.getHeroAt(tx, ty)) {
       this.addLog(`${hero.playerName}'s ${how} slams ${def.playerName} into the wall!`, 'combat');
       this.pvpDamage(hero, def, slam, false);
@@ -5619,7 +5622,7 @@ export class CoopEngine {
     def.x = tx;
     def.y = ty;
     def.readyForStairs = false;
-    this.events.emit({ type: 'actor_moved', actorId: def.id, fromX: fx, fromY: fy, toX: tx, toY: ty });
+    this.events.emit({ type: 'actor_moved', actorId: def.id, fromX: fx, fromY: fy, toX: tx, toY: ty, shoved: true });
     if (dest.type === TileType.Lava) {
       applyStatus(def.statuses, 'burning', 3, 2, 'lava');
       this.addLog(`🔥 ${hero.playerName}'s ${how} shoves ${def.playerName} into the lava!`, 'danger');

@@ -3,7 +3,8 @@
 For the owner. **Nothing has been marked.** Tick a list, or name the numbers you see differently, and the marking can be done in one go.
 
 This rests on the two reviews in this folder (20 and 22 December), the full texts in `docs/shattered-dungeon-feedback-plan.md`, and what has
-shipped since. The live inbox was not read for it: that needs the server's access token. Anything reported after #2784 is missing here.
+shipped since. The live inbox was not read for it: that needs the server's access token. What came in after #2784 is in the short table
+at the end of list 1, from the local inbox.
 
 ## 1. Mark as done
 
@@ -18,6 +19,18 @@ shipped since. The live inbox was not read for it: that needs the server's acces
 | #2641–#2690 | Rooms, items, lore, rivals | All 26 regional rooms turn up on generated floors |
 | #2691–#2699 | Saves, access, controls | In the game |
 | #2701–#2706, #2708–#2730, #2741, #2742, #2744, #2746 | How things move and strike | In the game; you judged movement and falls by eye in 1.6 and 1.7 |
+
+**Newer than #2784, and still open in the local inbox:**
+
+| Report | Asked for | Where it is |
+|---|---|---|
+| #2787 | Better attack animations for foes | Built as TW-502; your look in motion settles it ([hand-play-1.5.md](hand-play-1.5.md)) |
+| #2797 | A painted panel "looks weird" | 1.8.1: it stood askew and its figures had sunk into the board |
+| #2798 | The interface size buttons do nothing | 1.5.1 |
+| #2799 | A kick can't be seen | 1.8.1: a leg, a flight, a landing |
+| #2800 | An altar doesn't answer a tap | 1.8.1, from beside it or from afar |
+| #2801 | Pictures in the alchemy pot | 1.8.1 |
+| #2802 | Locked in a sealed room with no foe | 1.8.1: the champion had been turned to the hero's side. A run stuck in one opens by itself |
 
 ## 2. Close without building
 

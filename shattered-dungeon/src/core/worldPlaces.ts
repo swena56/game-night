@@ -652,6 +652,15 @@ export function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupie
   const taken = new Set<number>();
   const props: StoryProp[] = [];
   const faceTo = (x: number, y: number, tx: number, ty: number) => Math.atan2(tx - x, ty - y);
+  // Set against a wall, a thing stands square to it: turned to the room's middle, a flat panel hung in the corner of the eye
+  // at any angle (#2797). In a corner it takes the wall that leaves it looking into the room.
+  const offWall = (x: number, y: number): number | null => {
+    const walls = DIRS_4.filter((d) => isWall(x + d.dx, y + d.dy));
+    if (!walls.length) return null;
+    const looks = (d: { dx: number; dy: number }) => -d.dx * (cx - x) - d.dy * (cy - y);
+    const back = walls.reduce((a, d) => (looks(d) > looks(a) ? d : a));
+    return Math.atan2(-back.dx, -back.dy);
+  };
   for (const spec of def.props) {
     let cands: { x: number; y: number }[] = [];
     const ok = (t: { x: number; y: number }) => !taken.has(t.y * W + t.x) && !doorSet.has(t.y * W + t.x);
@@ -685,7 +694,7 @@ export function arrange(floor: DungeonFloor, r: RoomRect, def: StoryDef, occupie
     if (spec.face === 'near' && typeof spec.at !== 'string') rot = faceTo(t.x, t.y, props[spec.at.near].x, props[spec.at.near].y);
     else if (spec.face === 'out') rot = faceTo(cx, cy, t.x, t.y);
     else if (spec.k === 'skeleton_lie' || spec.k === 'bedroll' || spec.k === 'stain' || spec.k === 'pick' || spec.k === 'rubble' || spec.k === 'bone_pile') rot = rng.float(0, Math.PI * 2);
-    else rot = faceTo(t.x, t.y, cx, cy);
+    else rot = (spec.at === 'wall' || spec.at === 'corner' ? offWall(t.x, t.y) : null) ?? faceTo(t.x, t.y, cx, cy);
     props.push({ k: spec.k, x: t.x, y: t.y, r: rot, ...(v ? { v } : {}) });
   }
   if (def.ring) {

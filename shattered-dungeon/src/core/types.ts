@@ -1404,7 +1404,9 @@ export interface FloorBounty {
 
 export type SimEvent = (
   | { type: 'floor_changed'; depth: number }
-  | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number }
+  | { type: 'actor_moved'; actorId: string; fromX: number; fromY: number; toX: number; toY: number; /** thrown there by a kick or a shove, not walked */ shoved?: boolean }
+  /** A kick at (x, y), along (dx, dy). Where it sends a foe follows as an `actor_moved`; a keg follows as `barrel_rolled`. */
+  | { type: 'kick'; actorId: string; targetId?: string; x: number; y: number; dx: number; dy: number }
   | { type: 'telegraph_evaded'; heroId: string; enemyId: string }
   | { type: 'attack'; attackerId: string; defenderId: string; damage: number; hit: boolean; surprise: boolean; crit: boolean; x: number; y: number; graze?: boolean; tactical?: { flank: boolean; opening: boolean; recovery: boolean } }
   | { type: 'damage'; targetId: string; amount: number; source: string; x: number; y: number; color?: string }

@@ -156,6 +156,7 @@ const CHOICES = { chooseStartBoon: 0, chooseLevelUpTalent: 0, chooseEdge: 1, cho
       }
       turned++; // look from another side
       await inMenu('', 'Rotate view right');
+      await tapOn({ sel: '.tw-dock-utility [aria-label="Menu"]' }, 'the menu, to put it away'); // it stays open for another turn
       await page.waitForTimeout(350);
       at = undefined;
     }

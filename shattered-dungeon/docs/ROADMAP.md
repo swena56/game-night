@@ -768,6 +768,10 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 
 The seven nightlies in a row (TW-002) start again with the first one on 1.6.1. That sweep now covers 56 dungeons instead of ten.
 
+**And in 1.8.1.** The nightly on 1.8.0 passed eight jobs of nine. The ninth, the fixed pictures, was a false alarm: five screens had been changed on purpose in
+1.7 and 1.8 (the title, the portrait, when tips come up) and their reference pictures had not been renewed. They have been now, from the runner's own
+drawings. **Renew them in the same change that alters a screen.** The six newest reports are answered too ([list](open-reports-2026-12-28.md)).
+
 ### What each answer leads to
 
 | Asked after playing | If the answer is | Then |

@@ -32,6 +32,7 @@ import { cloakTint } from '../save/storage';
 import React,{ useEffect,useMemo,useRef,useState } from 'react';
 import { SETTLE_MS } from './LastingChoice';
 import { UiIcon } from './UiIcon';
+import { ItemIcon } from './ItemIcon';
 import type { GameEngine } from '../core/engine';
 import type { ChallengeId,EnemyKind,HeroClass } from '../core/types';
 import type { CoopGameState,PlayerCommand } from '../core/coopTypes';
@@ -40,6 +41,7 @@ ALCHEMY_RECIPES,
 ASCENSION_DEFS,
 CHALLENGE_DEFS,
 challengeConflict,
+createItemFromTemplate,
 ENEMY_TEMPLATES,HERO_CLASS_DEFS,
 ITEM_TEMPLATES,REGION_META,
 SHRINE_META
@@ -73,6 +75,14 @@ export const AlchemyModal: React.FC<{
   onClose: () => void;
   onRefresh: () => void;
 }> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
+  // one of each thing the recipes name, only to draw it
+  const drawn = useMemo(() => new Map([...new Set(ALCHEMY_RECIPES.flatMap((r) => [r.resultTemplateId, ...r.ingredients]))]
+    .map((tpl) => [tpl, createItemFromTemplate(tpl, `pot:${tpl}`, { identified: true })])), []);
+  const art = (tpl: string, size: number) => {
+    const item = drawn.get(tpl);
+    // its own colour, never the one this run disguises it in: beside its name, that would give an unknown potion away
+    return item && <ItemIcon item={item} displayColor={item.color} size={size} />;
+  };
   const countOf = (tpl: string) =>
     engine.state.hero.inventory
       .filter((i) => i.templateId === tpl)
@@ -91,13 +101,18 @@ export const AlchemyModal: React.FC<{
             r.ingredients.forEach((id) => (reqCounts[id] = (reqCounts[id] ?? 0) + 1));
             const canBrew = Object.entries(reqCounts).every(([tpl, need]) => countOf(tpl) >= need);
             return (
-              <div key={r.id} className="spd-inspect-box" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div>
+              <div key={r.id} className="spd-inspect-box spd-recipe" data-testid="recipe">
+                <span className="spd-recipe-art">{art(r.resultTemplateId, 44)}{r.resultQty > 1 && <small>×{r.resultQty}</small>}</span>
+                <div className="spd-recipe-text">
                   <strong>{r.name}</strong>
                   <div className="spd-hint-line">{r.description}</div>
-                  <div className="spd-hint-line">
-                    Needs: {Object.entries(reqCounts).map(([tpl, need]) => `${ITEM_TEMPLATES[tpl]?.name ?? tpl} (${countOf(tpl)}/${need})`).join(', ')}
-                  </div>
+                  <ul className="spd-recipe-needs" aria-label="Needs">
+                    {Object.entries(reqCounts).map(([tpl, need]) => (
+                      <li key={tpl} className={countOf(tpl) >= need ? 'is-held' : ''}>
+                        {art(tpl, 24)}<span>{ITEM_TEMPLATES[tpl]?.name ?? tpl} {countOf(tpl)}/{need}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
                 <button
                   className="spd-btn spd-btn-accent"
