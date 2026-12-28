@@ -1,5 +1,5 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cY as W, eM as B, dT as y, eN as G, eO as M, eP as D, ed as L, eQ as H, eR as Y, eS as X, eT as U, eU as q, eV as V, eW as K, eX as Q, eY as J, eZ as Z, e_ as I, e$ as P, f0 as tt, f1 as et, f2 as _, f3 as O, f4 as st, f5 as at, eD as ot, f6 as lt, f7 as nt, f8 as it, ex as rt, f9 as dt, fa as ct, b0 as ht, az as T, U as N, fb as pt, bb as ut, fc as mt } from "./shattered-chunk-gameNightEntry-0Nfu1tL0.js";
+import { cY as W, eN as B, dT as y, eO as G, eP as M, eQ as H, ed as L, eR as D, eS as Y, eT as X, eU as U, eV as q, eW as V, eX as K, eY as Q, eZ as J, e_ as Z, e$ as I, f0 as P, f1 as tt, f2 as et, f3 as _, f4 as O, f5 as st, f6 as at, eE as ot, f7 as lt, f8 as nt, f9 as it, ey as rt, fa as dt, fb as ct, b0 as ht, az as T, U as N, fc as pt, bb as ut, fd as mt } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
 const R = {
   "#": y.Wall,
   ".": y.Floor,
@@ -42,7 +42,7 @@ function v(t, n, l = () => t.eng.waitTurn()) {
     l(r), p.push(`turn ${r + 1}: ${z(t)}`);
   return p;
 }
-const xt = [
+const bt = [
   "###################",
   "#......#..........#",
   "#......#..........#",
@@ -50,7 +50,7 @@ const xt = [
   "#......#..........#",
   "#......#.......b..#",
   "###################"
-], bt = [
+], xt = [
   "##################",
   "########.........#",
   "########..a......#",
@@ -70,7 +70,7 @@ const xt = [
     id: "next-room",
     what: "A fight behind a shut door brings a guard to look, without telling it who is there",
     run: () => {
-      const t = S(xt, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "golem" }]);
+      const t = S(bt, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "golem" }]);
       return { stage: t, lines: v(t, 8, (n) => n === 0 ? t.eng.debugNoise(t.at("@").x, t.at("@").y, 12) : t.eng.waitTurn()) };
     }
   },
@@ -94,7 +94,7 @@ const xt = [
     id: "corridor-mouth",
     what: "A pack will not file into a passage after you while it is unhurt, and runs out of patience",
     run: () => {
-      const t = S(bt, [{ mark: "a", kind: "rat" }, { mark: "b", kind: "rat" }, { mark: "c", kind: "rat" }], { depth: 6 });
+      const t = S(xt, [{ mark: "a", kind: "rat" }, { mark: "b", kind: "rat" }, { mark: "c", kind: "rat" }], { depth: 6 });
       for (const n of Object.values(t.foes)) Object.assign(n, { aiState: "hunting", awareness: 100, targetX: t.at("@").x, targetY: t.at("@").y });
       return { stage: t, lines: v(t, 10) };
     }
@@ -120,38 +120,38 @@ const xt = [
   const n = K(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
   return `
     ${Q(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
-}, b = 7, jt = ({ engine: t }) => {
-  const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = D(i).at(-1);
+}, x = 7, jt = ({ engine: t }) => {
+  const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = H(i).at(-1);
   k.useEffect(() => {
     const a = n.current?.getContext("2d");
     if (!a) return;
-    a.fillStyle = "#05070b", a.fillRect(0, 0, i.width * b, i.height * b);
+    a.fillStyle = "#05070b", a.fillRect(0, 0, i.width * x, i.height * x);
     for (let d = 0; d < i.height; d++)
       for (let $ = 0; $ < i.width; $++) {
-        const x = i.tiles[d * i.width + $];
-        if (x.type !== y.Void) {
-          if (L(x.type)) a.fillStyle = "#1e293b";
+        const b = i.tiles[d * i.width + $];
+        if (b.type !== y.Void) {
+          if (L(b.type)) a.fillStyle = "#1e293b";
           else if (l === "light") {
-            const o = H(i, $, d, { hero: m }).brightness;
+            const o = D(i, $, d, { hero: m }).brightness;
             a.fillStyle = `rgb(${Math.round(24 + o * 231)},${Math.round(24 + o * 190)},${Math.round(32 + o * 90)})`;
           } else if (l === "noise") {
             const o = u ? u.field[d * i.width + $] : 9999;
             a.fillStyle = u && o <= u.radius ? `rgba(56,189,248,${1 - o / (u.radius + 1) * 0.85})` : "#0f172a";
           } else
-            a.fillStyle = x.fire > 0 ? "#f97316" : x.toxicGas > 0.35 ? "#65a30d" : (x.oil ?? 0) > 0 ? "#a16207" : x.type === y.Ice ? "#a5c9dc" : x.type === y.Water ? "#0369a1" : x.type === y.Lava ? "#b91c1c" : "#334155";
-          a.fillRect($ * b, d * b, b, b);
+            a.fillStyle = b.fire > 0 ? "#f97316" : b.toxicGas > 0.35 ? "#65a30d" : (b.oil ?? 0) > 0 ? "#a16207" : b.type === y.Ice ? "#a5c9dc" : b.type === y.Water ? "#0369a1" : b.type === y.Lava ? "#b91c1c" : "#334155";
+          a.fillRect($ * x, d * x, x, x);
         }
       }
-    const h = (d) => d * b + b / 2;
+    const h = (d) => d * x + x / 2;
     a.fillStyle = "rgba(163,230,53,0.55)";
-    for (const d of i.scent ?? []) a.fillRect(d % i.width * b + 2, Math.floor(d / i.width) * b + 2, b - 4, b - 4);
+    for (const d of i.scent ?? []) a.fillRect(d % i.width * x + 2, Math.floor(d / i.width) * x + 2, x - 4, x - 4);
     a.fillStyle = "#be123c";
-    for (const d of i.carrion ?? []) a.fillRect(d.x * b + 1, d.y * b + 1, b - 2, b - 2);
+    for (const d of i.carrion ?? []) a.fillRect(d.x * x + 1, d.y * x + 1, x - 2, x - 2);
     for (const d of j) {
       const $ = E[M(d)];
-      d.targetX !== null && d.targetY !== null && (a.strokeStyle = $, a.beginPath(), a.moveTo(h(d.x), h(d.y)), a.lineTo(h(d.targetX), h(d.targetY)), a.stroke()), d.homeX !== void 0 && d.homeY !== void 0 && (a.strokeStyle = "rgba(148,163,184,0.6)", a.strokeRect(d.homeX * b + 1, d.homeY * b + 1, b - 2, b - 2)), a.fillStyle = $, a.beginPath(), a.arc(h(d.x), h(d.y), b / 2, 0, 7), a.fill();
+      d.targetX !== null && d.targetY !== null && (a.strokeStyle = $, a.beginPath(), a.moveTo(h(d.x), h(d.y)), a.lineTo(h(d.targetX), h(d.targetY)), a.stroke()), d.homeX !== void 0 && d.homeY !== void 0 && (a.strokeStyle = "rgba(148,163,184,0.6)", a.strokeRect(d.homeX * x + 1, d.homeY * x + 1, x - 2, x - 2)), a.fillStyle = $, a.beginPath(), a.arc(h(d.x), h(d.y), x / 2, 0, 7), a.fill();
     }
-    a.fillStyle = "#f8fafc", a.beginPath(), a.arc(h(m.x), h(m.y), b / 2, 0, 7), a.fill();
+    a.fillStyle = "#f8fafc", a.beginPath(), a.arc(h(m.x), h(m.y), x / 2, 0, 7), a.fill();
   });
   const f = { padding: "2px 6px", fontSize: "var(--spd-fs-sm)" }, s = [...j].sort((a, h) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(h.x - m.x, h.y - m.y)).slice(0, 8);
   return /* @__PURE__ */ e.jsxs("div", { "data-testid": "eco-panel", style: { marginTop: 8 }, children: [
@@ -159,7 +159,7 @@ const xt = [
       /* @__PURE__ */ e.jsx("b", { children: "Ecosystem" }),
       ["light", "noise", "ground"].map((a) => /* @__PURE__ */ e.jsx("button", { className: `spd-btn${l === a ? " spd-btn-accent" : ""}`, style: f, "aria-pressed": l === a, "data-testid": `eco-${a}`, onClick: () => p(a), children: a }, a))
     ] }),
-    /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * b, height: i.height * b, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
+    /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * x, height: i.height * x, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
     /* @__PURE__ */ e.jsxs("pre", { "data-testid": "eco-readout", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: [
       `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${Y}, feuds ${i.feuds ?? 0}/${X}, bodies ${i.carrion?.length ?? 0}
 `,
@@ -350,7 +350,7 @@ const Mt = ({ engine: t, spec: n, onSpec: l, placement: p, onPlacement: r, onRef
     []
   ), a = t.state.hero, h = (o) => () => {
     o(), c();
-  }, d = { display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", marginTop: 5 }, $ = { maxWidth: 190, padding: "3px 4px", fontSize: "var(--spd-fs-md)" }, x = (o = !1) => `spd-btn${o ? " spd-btn-accent" : ""}`;
+  }, d = { display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", marginTop: 5 }, $ = { maxWidth: 190, padding: "3px 4px", fontSize: "var(--spd-fs-md)" }, b = (o = !1) => `spd-btn${o ? " spd-btn-accent" : ""}`;
   return /* @__PURE__ */ e.jsxs(
     "div",
     {
@@ -383,7 +383,7 @@ const Mt = ({ engine: t, spec: n, onSpec: l, placement: p, onPlacement: r, onRef
           ] })
         ] }),
         !m && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-          /* @__PURE__ */ e.jsx("div", { style: d, children: Tt.map(([o, g]) => /* @__PURE__ */ e.jsx("button", { className: x(t.state.currentDepth === o), style: { padding: "2px 6px", fontSize: "var(--spd-fs-sm)" }, onClick: h(() => t.debugLoadTestMap(o)), children: g }, o)) }),
+          /* @__PURE__ */ e.jsx("div", { style: d, children: Tt.map(([o, g]) => /* @__PURE__ */ e.jsx("button", { className: b(t.state.currentDepth === o), style: { padding: "2px 6px", fontSize: "var(--spd-fs-sm)" }, onClick: h(() => t.debugLoadTestMap(o)), children: g }, o)) }),
           /* @__PURE__ */ e.jsxs("div", { style: { ...d, marginTop: 8 }, children: [
             /* @__PURE__ */ e.jsx("b", { children: "Monster" }),
             /* @__PURE__ */ e.jsx("select", { "aria-label": "Monster", className: "spd-btn", style: $, value: n.kind, onChange: (o) => u({ kind: o.target.value }), children: s.map((o) => /* @__PURE__ */ e.jsxs("option", { value: o, children: [
@@ -413,8 +413,8 @@ const Mt = ({ engine: t, spec: n, onSpec: l, placement: p, onPlacement: r, onRef
             ] })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: d, children: [
-            /* @__PURE__ */ e.jsx("button", { className: x(), onClick: h(() => Nt(t, n, a.x, a.y - 2)), children: "Spawn near me" }),
-            /* @__PURE__ */ e.jsx("button", { className: x(p?.what === "enemy"), onClick: () => r(p?.what === "enemy" ? null : { what: "enemy" }), children: p?.what === "enemy" ? "Tap a tile…" : "Place by tap" })
+            /* @__PURE__ */ e.jsx("button", { className: b(), onClick: h(() => Nt(t, n, a.x, a.y - 2)), children: "Spawn near me" }),
+            /* @__PURE__ */ e.jsx("button", { className: b(p?.what === "enemy"), onClick: () => r(p?.what === "enemy" ? null : { what: "enemy" }), children: p?.what === "enemy" ? "Tap a tile…" : "Place by tap" })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: { ...d, marginTop: 8 }, children: [
             /* @__PURE__ */ e.jsx("b", { children: "Item" }),
@@ -431,48 +431,48 @@ const Mt = ({ engine: t, spec: n, onSpec: l, placement: p, onPlacement: r, onRef
             ] }, o)) })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: d, children: [
-            /* @__PURE__ */ e.jsx("button", { className: x(), onClick: h(() => t.debugSpawnItem(n.item, n.level)), children: "To bag" }),
-            /* @__PURE__ */ e.jsx("button", { className: x(), onClick: h(() => t.debugDropItemAt(n.item, a.x, a.y, n.level, n.qty)), children: "Drop at feet" }),
-            /* @__PURE__ */ e.jsx("button", { className: x(p?.what === "item"), onClick: () => r(p?.what === "item" ? null : { what: "item" }), children: p?.what === "item" ? "Tap a tile…" : "Place by tap" })
+            /* @__PURE__ */ e.jsx("button", { className: b(), onClick: h(() => t.debugSpawnItem(n.item, n.level)), children: "To bag" }),
+            /* @__PURE__ */ e.jsx("button", { className: b(), onClick: h(() => t.debugDropItemAt(n.item, a.x, a.y, n.level, n.qty)), children: "Drop at feet" }),
+            /* @__PURE__ */ e.jsx("button", { className: b(p?.what === "item"), onClick: () => r(p?.what === "item" ? null : { what: "item" }), children: p?.what === "item" ? "Tap a tile…" : "Place by tap" })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: { ...d, marginTop: 8 }, children: [
-            /* @__PURE__ */ e.jsxs("button", { className: x(), onClick: h(() => t.debugFullHeal()), children: [
+            /* @__PURE__ */ e.jsxs("button", { className: b(), onClick: h(() => t.debugFullHeal()), children: [
               /* @__PURE__ */ e.jsx(N, { name: "heart", size: 14 }),
               " Heal"
             ] }),
-            /* @__PURE__ */ e.jsxs("button", { className: x(t.debugGodMode), "aria-pressed": t.debugGodMode, onClick: h(() => {
+            /* @__PURE__ */ e.jsxs("button", { className: b(t.debugGodMode), "aria-pressed": t.debugGodMode, onClick: h(() => {
               t.debugGodMode = !t.debugGodMode;
             }), children: [
               /* @__PURE__ */ e.jsx(N, { name: "shield", size: 14 }),
               " God ",
               t.debugGodMode ? "on" : "off"
             ] }),
-            /* @__PURE__ */ e.jsxs("button", { className: x(), onClick: h(() => t.debugClearEnemies()), children: [
+            /* @__PURE__ */ e.jsxs("button", { className: b(), onClick: h(() => t.debugClearEnemies()), children: [
               /* @__PURE__ */ e.jsx(N, { name: "trash", size: 14 }),
               " Clear monsters"
             ] }),
-            /* @__PURE__ */ e.jsx("button", { className: x(), onClick: h(() => t.debugLoadTestMap(t.state.currentDepth)), children: "↺ Reset map" })
+            /* @__PURE__ */ e.jsx("button", { className: b(), onClick: h(() => t.debugLoadTestMap(t.state.currentDepth)), children: "↺ Reset map" })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: { ...d, marginTop: 8 }, children: [
             /* @__PURE__ */ e.jsx("b", { children: "Darkness" }),
-            [100, 70, 50, 30, 10].map((o) => /* @__PURE__ */ e.jsx("button", { className: x(), style: { padding: "2px 6px" }, "data-testid": `dev-sanity-${o}`, onClick: h(() => t.debugSetSanity(o)), children: o }, o))
+            [100, 70, 50, 30, 10].map((o) => /* @__PURE__ */ e.jsx("button", { className: b(), style: { padding: "2px 6px" }, "data-testid": `dev-sanity-${o}`, onClick: h(() => t.debugSetSanity(o)), children: o }, o))
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: d, children: [
-            /* @__PURE__ */ e.jsx("button", { className: x(), "data-testid": "dev-torch-out", onClick: h(() => t.debugSetTorch(0)), children: "Torch out" }),
-            /* @__PURE__ */ e.jsx("button", { className: x(), "data-testid": "dev-torch-dying", onClick: h(() => t.debugSetTorch(26)), children: "Dying" }),
-            /* @__PURE__ */ e.jsx("button", { className: x(), onClick: h(() => t.debugSetTorch(450)), children: "Full" })
+            /* @__PURE__ */ e.jsx("button", { className: b(), "data-testid": "dev-torch-out", onClick: h(() => t.debugSetTorch(0)), children: "Torch out" }),
+            /* @__PURE__ */ e.jsx("button", { className: b(), "data-testid": "dev-torch-dying", onClick: h(() => t.debugSetTorch(26)), children: "Dying" }),
+            /* @__PURE__ */ e.jsx("button", { className: b(), onClick: h(() => t.debugSetTorch(450)), children: "Full" })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: d, children: [
-            [10, 50, 150].map((o) => /* @__PURE__ */ e.jsxs("button", { className: x(), "data-testid": `dev-pass-${o}`, onClick: h(() => t.debugPassTurns(o)), children: [
+            [10, 50, 150].map((o) => /* @__PURE__ */ e.jsxs("button", { className: b(), "data-testid": `dev-pass-${o}`, onClick: h(() => t.debugPassTurns(o)), children: [
               "Pass ",
               o
             ] }, o)),
-            [["strange", t.getFloor().strange], ["echo", t.getFloor().echoes?.[0]], ["veiled", t.getFloor().veiled], ["way", t.getFloor().ways?.[0]], ["sign", t.getFloor().signs?.[0]]].map(([o, g]) => g && /* @__PURE__ */ e.jsxs("button", { className: x(), "data-testid": `dev-go-${o}`, onClick: h(() => t.debugGoToRoom(t.getFloor().tiles["fy" in g ? g.fy * t.getFloor().width + g.fx : g.y * t.getFloor().width + g.x].roomId)), children: [
+            [["strange", t.getFloor().strange], ["echo", t.getFloor().echoes?.[0]], ["veiled", t.getFloor().veiled], ["way", t.getFloor().ways?.[0]], ["sign", t.getFloor().signs?.[0]]].map(([o, g]) => g && /* @__PURE__ */ e.jsxs("button", { className: b(), "data-testid": `dev-go-${o}`, onClick: h(() => t.debugGoToRoom(t.getFloor().tiles["fy" in g ? g.fy * t.getFloor().width + g.fx : g.y * t.getFloor().width + g.x].roomId)), children: [
               "Go: ",
               o
             ] }, o)),
-            /* @__PURE__ */ e.jsx("button", { className: x(), "data-testid": "dev-hollow-stalk", onClick: h(() => t.debugSummonHollow("stalk")), children: "Hollow follows" }),
-            /* @__PURE__ */ e.jsx("button", { className: x(), "data-testid": "dev-hollow-hunt", onClick: h(() => t.debugSummonHollow("hunt")), children: "Hollow hunts" })
+            /* @__PURE__ */ e.jsx("button", { className: b(), "data-testid": "dev-hollow-stalk", onClick: h(() => t.debugSummonHollow("stalk")), children: "Hollow follows" }),
+            /* @__PURE__ */ e.jsx("button", { className: b(), "data-testid": "dev-hollow-hunt", onClick: h(() => t.debugSummonHollow("hunt")), children: "Hollow hunts" })
           ] }),
           /* @__PURE__ */ e.jsx("pre", { "data-testid": "dev-illumination", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: Ft(t) }),
           /* @__PURE__ */ e.jsx(Ct, { engine: t, onRefresh: c }),
