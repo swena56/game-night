@@ -19,7 +19,7 @@ import { asideSlot,bringBack,setAside } from '../save/aside';
 import { revealedByLight } from '../core/senses';
 import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel,torchTurnsLeft } from '../core/light';
 import { gateHint } from '../core/actions/vaults';
-import { facingInscription,inscriptionDef } from '../core/inscriptions';
+import { facingInscription } from '../core/inscriptions';
 import { hearthConfig,hearthPools } from './hearthUi';
 import { awayLong,Hold,type HoldState } from './SessionCards';
 import { claimSlot,type TabClaim } from '../save/oneTab';
@@ -32,15 +32,16 @@ import { GameEngine,SAVE_VERSION } from '../core/engine';
 import { floorNumber } from '../core/runStats';
 import { flyCoins,flyToBag } from './pickupFly';
 import { colorVisionFilterId,feColorMatrixValues,statusColor } from './colorVision';
+import { useGameKeys, useGamepad, type GameInput } from './gameKeys';
+import { isMate } from './mates';
 import { LogAnnouncer } from './LogAnnouncer';
+import { hear } from './spoken';
 import { captionFor,showCaption,SoundCaptions } from './AccessPanels';
-import { getActionUnavailableReason } from './accessibility';
 import { isDebugHost } from './debugHost';
 import type { TestPlacement,TestSpawnSpec } from './TestMapPanel';
-import { actionForKey,keyLabel,keysFor,moveForKey } from './keymap';
-import { nextHeldWalkDeadline } from './heldWalk';
+import { keyLabel,keysFor } from './keymap';
 import { rejoinText } from './rejoinText';
-import { enterDialog,handleModalKeyNav,isTip,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
+import { enterDialog,handleModalKeyNav,isTip,stepReticle,topDialog,windowInWay } from './focusNav';
 import { computeTurnPreview,type TurnPreview } from './turnPreview';
 import { loadHudLayout,resolveCompactHud,resolveMobileDpad,saveHudLayout,type DockAction,type HudLayoutPrefs } from './hudLayout';
 import { appendReplayFrame,captureReplayFrame,type ReplayFrame } from './replayViewer';
@@ -49,7 +50,7 @@ import { FindCard,useFindCard } from './FindCard';
 import { loadSeenContextTips,nextContextTip,markContextTipSeen,paceAfter,tipMayInterrupt,type ContextTip,type TipPace } from './contextTips';
 import { IDLE_MS,playNotes } from './playNotes';
 import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
-import { createItemFromTemplate,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,REGION_META,SHRINE_META } from '../core/content';
+import { createItemFromTemplate,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,REGION_META } from '../core/content';
 import type {
 ChatMessage,
 CoopGameState,
@@ -64,10 +65,7 @@ import { defaultCoopServerUrl,hasStoredCoopRoom } from '../net/coopUrl';
 import { getTile } from '../core/fov';
 import { setFloorMapNote } from '../core/exploration';
 import { diagonalBlocked,findPath } from '../core/pathfinding';
-import { kegDamage,kegShot,missileFor } from '../core/actions/barrels';
-import { findWaitAttackStep,marksOnHero,pickWeaponArtMomentTarget,WEAPON_ART_MATCH_MULT } from '../core/combatTactics';
-import { willSurpriseAttack } from '../core/combat';
-import { weaponArtTargets } from '../core/actions/heroActions';
+import { findWaitAttackStep } from '../core/combatTactics';
 import { isSideRun,runDepth } from '../core/runModes';
 import type { CoopNetDiagnostics,RunTrial } from './Modals';
 import { hasStatus } from '../core/status';
@@ -80,7 +78,7 @@ import type { DungeonAudio } from '../audio/sound';
 import { CALM_MUSIC,fightMusic } from '../audio/fightMusic';
 import { hintedGuardian } from '../audio/guardianThemes';
 import type { EventSoundContext } from '../audio/eventSounds';
-import { saveDelay,deleteGameSlot,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
+import { saveDelay,deleteGameSlot,loadCollectedLore,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
 import { markImmutableFloorSnapshot } from '../save/floorStore';
 import type { RunRecord } from '../core/runRecord';
 import { importOldRuns,loadArchive } from '../save/archive';
@@ -95,10 +93,12 @@ import { BOSS_INTRO_LINE } from '../core/worldLore';
 import { isStagedBoss,STAGE_NUMERAL,stageName,wardStatus } from '../core/bossStages';
 import { CLASS_ICON,OMEN_ICON,REGION_ICON,UiIcon,type UiIconName } from './UiIcon';
 import { itemRarity,rarityRank } from '../core/itemRarity';
-import { hasBlockingModal,isGameplayKeyBlocked,resolveEscapeAction,type ActiveModal } from './blockingModal';
-import { buildCoopTargetCommand,checkCoopFriendlyFire,executeSoloTargetMode,getAimRefusal,getKickChoices,isAnyAimModeActive,resolveQuickslotAim,resolveRendererTargeting,resolveWeaponArtActivation,type TargetMode } from './targeting';
+import { hasBlockingModal,type ActiveModal } from './blockingModal';
+import { buildCoopTargetCommand,checkCoopFriendlyFire,executeSoloTargetMode,getAimRefusal,getKickChoices,isAnyAimModeActive,resolveQuickslotAim,resolveRendererTargeting,resolveWeaponArtActivation,worksOnSelf,type TargetMode } from './targeting';
 import { InspectCard } from './hud/InspectCard';
 import { Title } from './Title';
+import { EasyCard, EasySetup } from './EasySetup';
+import { usePartyAids } from './partyAids';
 
 const LazyPromptHost = React.lazy(() => import('./PromptHost').then((m) => ({ default: m.PromptHost })));
 const LazyPerfPanel = React.lazy(() => import('./PerfPanel').then((m) => ({ default: m.PerfPanel })));
@@ -108,7 +108,6 @@ const LazyChapterCard = React.lazy(() => import('./WorldUi').then((m) => ({ defa
 const LazyJournalToast = React.lazy(() => import('./WorldUi').then((m) => ({ default: m.JournalToast })));
 const LazyCoopBanners = React.lazy(() => import('./hud/CoopBanners').then((m) => ({ default: m.CoopBanners })));
 const LazyCoopPartyPanel = React.lazy(() => import('./hud/CoopPartyPanel').then((m) => ({ default: m.CoopPartyPanel })));
-const LazyTeamworkActions = React.lazy(() => import('./CoopTeamwork').then((m) => ({ default: m.TeamworkActions })));
 const LazyPartyAlerts = React.lazy(() => import('./PartyCommand').then((m) => ({ default: m.PartyAlerts })));
 const LazyPartyOrdersPanel = React.lazy(() => import('./PartyCommand').then((m) => ({ default: m.PartyOrdersPanel })));
 const LazySpectatorControls = React.lazy(() => import('./MatchHud').then((m) => ({ default: m.SpectatorControls })));
@@ -133,11 +132,6 @@ function actingAs(cs: CoopGameState, playerId: string): { asHeroId?: string } {
   return id === playerId ? {} : { asHeroId: id };
 }
 
-function isMate(cs: CoopGameState, myId: string, id: string): boolean {
-  if (!cs.match) return true;
-  return (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
-}
-
 import { canFit,packCapacity,slotsUsed,takesSlot } from '../core/inventoryRules';
 import { guardGhostClicks } from './ghostClick';
 import { COOP_HYDRATE_TIMEOUT_MS,HYDRATE_TIMEOUT_MS,sessionReady } from './resumeGate';
@@ -148,15 +142,13 @@ import './hud.css';
 import './items.css';
 import './sheets.css';
 import { FLARE_OIL_COST } from '../core/actions/delve';
-import { healPotionFor } from './healPotion';
 import { reachFor, windowAt } from './nearby';
-import { meetingDef } from '../core/meetings';
 import { askableAt } from '../core/section4Features';
 import { canSeeToExplore,ExploreRun,forbiddenStep,leftBehind,newExploreMemory,pathToStairs,type ExploreStop } from '../core/exploreRun';
 import { AimBanner } from './hud/AimBanner';
 import { HeroStatus } from './hud/HeroStatus';
 import { seenRead } from './hud/lightRead';
-import { ActButton } from './hud/ActButton';
+import { ContextRow } from './hud/ContextRow';
 
 /** Said when the co-op server speaks another version of the protocol (core/coopProtocol.ts). */
 const OUTDATED_TEXT = 'Torchworn has been updated since this page was opened. Reload the page to play with the party; your own run is saved.';
@@ -255,9 +247,11 @@ function gradeFilter(region: string, lowHp: boolean): string {
 
 const newRunId = (): string => `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-/** Earlier heroes this dungeon may hold a trace of: ordinary runs only. */
+/** What an ordinary run takes from earlier ones: heroes this dungeon may hold a trace of, and the lore pages already read. */
 const tracesFor = (cfg: GameConfig): Partial<GameConfig> =>
-  loadPrefs().legacyTraces === false || cfg.entry === 'seeded' || cfg.bossRush || isSideRun(cfg) || /^(DAILY|WEEKLY)-/.test(cfg.seed) ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) };
+  cfg.entry === 'seeded' || cfg.bossRush || isSideRun(cfg) || /^(DAILY|WEEKLY)-/.test(cfg.seed)
+    ? {}
+    : { loreKnown: loadCollectedLore(), ...(loadPrefs().legacyTraces === false ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) }) };
 
 export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   seed,
@@ -468,6 +462,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const journalQueueRef = useRef<string[]>([]);
   const journalTimerRef = useRef(0);
   const [levelUpDismissed, setLevelUpDismissed] = useState(false);
+  const levelUpOpenRef = useRef(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'warn' | 'danger'; kind?: 'torch' } | null>(null);
   // The 3D view is down and waiting for the browser to allow WebGL again (see waitForWebGL).
   const [viewDown, setViewDown] = useState<{ retryAt: number; gaveUp: boolean } | null>(null);
@@ -499,6 +494,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const freshBadgesRef = useRef<string[]>([]);
   const [journalTab, setJournalTab] = useState<'history' | undefined>(undefined);
   const [titleOpen, setTitleOpen] = useState(() => title && !autoCoop && !testMap);
+  /** Somebody who has never finished a run is offered text size, colours and aids, once (EasySetup.tsx). */
+  const [newcomer] = useState(() => !hasFinishedRun());
+  const offerEasy = newcomer && !prefs.easyOffered;
   readyRef.current = ready && !titleOpen; // no turns are taken behind the title
   const [matchResultsClosed, setMatchResultsClosed] = useState(false);
   const noRoom = useRef({ subscribe: () => () => {}, get: () => undefined as { phase?: string; isHost: boolean; hostName?: string } | undefined }).current;
@@ -922,6 +920,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     });
   }, []);
 
+  usePartyAids(coopState, coopClientRef.current?.playerId, prefs.aids, (cmd) => coopClientRef.current?.sendCommand(cmd, { expectedDepth: coopStateRef.current?.currentDepth, expectedTurnId: coopStateRef.current?.turnId }));
   const dispatchCoopOrLocal = useCallback(
     (cmd: PlayerCommand, localFn: () => void): Promise<{ ok: boolean; error?: string }> => {
       mateWarnRef.current = null;
@@ -1227,7 +1226,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (!coopStateRef.current) {
       const memory = rendererRef.current?.exportTerrainMemory(engine);
       if (memory) checkpoint.visualTerrainMemory = memory;
-      const camera = rendererRef.current?.exportCamera();
+      const camera = rendererRef.current?.rig.snapshot();
       if (camera) (checkpoint as { visualCamera?: unknown }).visualCamera = camera;
     }
     saveCostRef.current = performance.now() - started;
@@ -1387,7 +1386,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       renderer?.setEngine(restored);
       if (renderer) {
         renderer.importTerrainMemory(memory);
-        renderer.importCamera(camera);
+        renderer.rig.restore(camera);
       } else pendingTerrainRef.current = { engine: restored, memory, camera };
       bindSoloEngineRef.current?.(restored);
       restored.state.config.runId ??= newRunId(); // a save from before runs had one
@@ -1752,7 +1751,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       rendererRef.current = renderer;
       if (pendingTerrainRef.current?.engine === eng) {
         renderer.importTerrainMemory(pendingTerrainRef.current.memory);
-        renderer.importCamera(pendingTerrainRef.current.camera);
+        renderer.rig.restore(pendingTerrainRef.current.camera);
         pendingTerrainRef.current = null;
       }
       applyGfx(renderer, quality ?? p.gfxQuality, quality ? {} : p.graphicsOverrides ?? {});
@@ -2073,6 +2072,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const row = rootRef.current?.querySelector('.spd-ctx-row');
     const btn = row?.querySelector<HTMLButtonElement>('.spd-act-stairs');
     if (btn) { btn.click(); return true; }
+    const away = row?.querySelector<HTMLButtonElement>('.spd-act-danger'); // out of the gas or fire before anything else
+    if (away) { away.click(); return true; }
     if (shrine && shrine.x === h.x && shrine.y === h.y) { setModal('shrine'); return true; }
     const near = row?.querySelector<HTMLButtonElement>('[data-interact]');
     if (near) { near.click(); return true; }
@@ -2098,7 +2099,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   };
   aimConfirmRef.current = () => {
     if (!isAnyAimModeActive(targetMode, pingMode, orderMode)) return false;
-    const at = reticleRef.current;
+    const held = targetMode && 'itemId' in targetMode ? engineRef.current?.findHeroItemById(targetMode.itemId) : null;
+    const at = reticleRef.current ?? (worksOnSelf(held) ? engineRef.current?.state.hero : null);
     if (at) handleTileClickRef.current(at.x, at.y);
     else flashToast('Move the marker onto a tile first.');
     return true;
@@ -2436,371 +2438,29 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     }
   };
 
-  // Keyboard controls (WASD / Arrows / Numpad / Q&E rotate / Space wait / S search / I inventory / Escape)
-  useEffect(() => {
-    const heldArrows: string[] = [];
-    let arrowTimer: number | undefined;
-    const clearArrowTimer = () => {
-      window.clearTimeout(arrowTimer);
-      arrowTimer = undefined;
-    };
-    const releaseArrow = () => {
-      heldArrows.length = 0;
-      arrowHeldRef.current = false;
-      rendererRef.current?.setHeroContinuousWalk(false);
-      clearArrowTimer();
-    };
-    const gameplayBlocked = (eng: GameEngine) => isGameplayKeyBlocked({
-      modal,
-      titleOpen,
-      windowInWay: Boolean(windowInWay(rootRef.current)),
-      abandonAsk: Boolean(abandonAskRef.current),
-      sandboxOpen: sandboxOpenRef.current,
-      replayOpen: replayOpenRef.current,
-      ready: readyRef.current,
-      hasCrownOffer: Boolean(eng.state.hasAmulet && !eng.state.ascending),
-      hasBoonOffer: (eng.state.boonOffer?.length ?? 0) > 0,
-    });
-    const arrowCadenceMs = () => (prefsRef.current.animMode === 'instant' ? 55 : prefsRef.current.animMode === 'fast' ? 65 : 110);
-    const startHeldWalk = (key: string, eng: GameEngine, [dx, dy]: [number, number], immediate = true) => {
-      clearArrowTimer();
-      const depth = eng.state.currentDepth;
-      const idx = heldArrows.indexOf(key);
-      if (idx >= 0) heldArrows.splice(idx, 1);
-      heldArrows.push(key);
-      arrowHeldRef.current = true;
-      let stepsTaken = 0;
-      let nextStepDeadline = performance.now() + arrowCadenceMs();
-      const scheduleNext = () => {
-        const scheduled = nextHeldWalkDeadline(nextStepDeadline, performance.now(), arrowCadenceMs());
-        nextStepDeadline = scheduled.nextDeadlineMs;
-        arrowTimer = window.setTimeout(() => {
-          arrowTimer = undefined;
-          const activeKey = heldArrows[heldArrows.length - 1];
-          if (activeKey !== key || document.hidden || engineRef.current !== eng || coopStateRef.current ||
-              eng.state.status !== 'playing' || eng.state.currentDepth !== depth || gameplayBlocked(eng) ||
-              photoModeRef.current || targetModeRef.current || autoWalkTimerRef.current !== null || exploringRef.current ||
-              document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) {
-            releaseArrow();
-            return;
-          }
-          rendererRef.current?.setHeroContinuousWalk(true);
-          tick();
-        }, scheduled.delayMs);
-      };
-      const tick = () => {
-        rendererRef.current?.poke();
-        const cadence = arrowCadenceMs();
-        nextStepDeadline = performance.now() + cadence;
-        const turn = eng.state.turn;
-        const { x, y } = eng.state.hero;
-        stepRef.current(eng, dx, dy);
-        stepsTaken++;
-        if (eng.state.turn === turn && eng.state.hero.x === x && eng.state.hero.y === y) {
-          releaseArrow();
-          return;
-        }
-        if (stepsTaken >= 2) rendererRef.current?.setHeroContinuousWalk(true);
-        scheduleNext();
-      };
-      if (immediate) tick();
-      else {
-        nextStepDeadline = performance.now() + arrowCadenceMs();
-        rendererRef.current?.setHeroContinuousWalk(true);
-        scheduleNext();
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      const idx = heldArrows.indexOf(e.key);
-      if (idx < 0) return;
-      const wasActive = idx === heldArrows.length - 1;
-      heldArrows.splice(idx, 1);
-      if (heldArrows.length === 0) {
-        releaseArrow();
-        return;
-      }
-      if (wasActive) {
-        clearArrowTimer();
-        const eng = engineRef.current;
-        const nextKey = heldArrows[heldArrows.length - 1];
-        const nextStep = eng ? moveForKey(nextKey, prefsRef.current.keyBindings) : null;
-        if (eng && nextStep && !coopStateRef.current && eng.state.status === 'playing' && !gameplayBlocked(eng)) {
-          startHeldWalk(nextKey, eng, nextStep, false);
-        } else {
-          releaseArrow();
-        }
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.repeat && !e.key.startsWith('Arrow')) releaseArrow();
-      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.tw-map-full'))) return;
-      // typing goes to the field, but Escape still closes the window around it
-      if (e.key !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
-        return;
-      }
-      // Let focused controls handle their own keyboard activation without also taking a game turn.
-      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [contenteditable="true"]')) return;
-      if (e.key === 'Escape' && titleOpen) { // over the title there is no game to pause, only a window to close
-        const esc = resolveEscapeAction({
-          titleOpen: true, photoMode: false, abandonAsk: Boolean(abandonAskRef.current),
-          sandboxOpen: sandboxOpenRef.current, replayOpen: replayOpenRef.current,
-          modal, chasmPrompt: false, tipOpen: false, ctxTip: false, targetMode: null, mapOpen: false, menuOpen: false,
-        });
-        if (esc === 'closeAbandonAsk') setAbandonAsk(null);
-        else if (esc === 'closeSandbox') setSandboxOpen(false);
-        else if (esc === 'closeReplay') setReplayOpen(false);
-        else setModal('none');
-        return;
-      }
-      const eng = engineRef.current;
-      // still restoring the saved run: a key now would take a turn on the placeholder run (and block the restore)
-      if (!eng || !readyRef.current) return;
-
-      if (photoModeRef.current && e.key !== 'Escape') return;
-      // while Explore walks, a key only stops it: nobody meant the step it would also have taken
-      if (exploringRef.current && !['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) {
-        e.preventDefault();
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoTilt, setPhotoTilt] = useState(45);
+  const setPhotoModeOn = useCallback(
+    (on: boolean) => {
+      setPhotoMode(on);
+      if (on) {
         stopAutoWalk();
-        return;
-      }
-      if (e.key === 'Escape') {
-        // Close the top window before any HUD hints or controls that it hides.
-        stopAutoWalk();
-        const esc = resolveEscapeAction({
-          titleOpen: false,
-          photoMode: photoModeRef.current,
-          abandonAsk: Boolean(abandonAskRef.current),
-          sandboxOpen: sandboxOpenRef.current,
-          replayOpen: replayOpenRef.current,
-          modal,
-          chasmPrompt: chasmPromptRef.current,
-          tipOpen: tipOpenRef.current,
-          ctxTip: Boolean(ctxTipRef.current),
-          targetMode: targetModeRef.current,
-          mapOpen: mapOpenRef.current,
-          menuOpen: menuOpenRef.current,
-        });
-        if (esc === 'exitPhotoMode') setPhotoModeOn(false);
-        else if (esc === 'closeAbandonAsk') setAbandonAsk(null);
-        else if (esc === 'closeSandbox') setSandboxOpen(false);
-        else if (esc === 'closeReplay') setReplayOpen(false);
-        else if (esc === 'closeModal') setModal('none');
-        else if (esc === 'closeChasmPrompt') setChasmPrompt(false);
-        else if (esc === 'dismissTips') {
-          setTipIndex(-1);
-          try { localStorage.setItem('spd_tips_seen', '1'); } catch {}
-        } else if (esc === 'closeCtxTip') setCtxTip(null);
-        else if (esc === 'cancelTargetMode') setTargetMode(null);
-        else if (esc === 'closeMap') setMapOpen(false);
-        else if (esc === 'closeMenu') setMenuOpen(false);
-        else setModal('pause');
-        return;
-      }
-      // the key that opened the bag closes it
-      if (modal === 'inventory' && !e.repeat && !e.ctrlKey && !e.metaKey && actionForKey(e.key, prefsRef.current.keyBindings) === 'inventory') {
-        e.preventDefault();
+        setMenuOpen(false);
         setModal('none');
-        return;
       }
-      if (gameplayBlocked(eng)) return;
-
-      const binds = prefsRef.current.keyBindings;
-      const action = actionForKey(e.key, binds);
-      if (action === 'rotateLeft') {
-        rendererRef.current?.rotateBy(-Math.PI / 2);
-        return;
-      }
-      if (action === 'rotateRight') {
-        rendererRef.current?.rotateBy(Math.PI / 2);
-        return;
-      }
-      if (action === 'zoomIn' || action === 'zoomOut') {
-        if (e.ctrlKey || e.metaKey) return; // the browser's own zoom
-        e.preventDefault();
-        rendererRef.current?.zoomStep(action === 'zoomIn');
-        return;
-      }
-      if (action === 'inventory') {
-        setModal('inventory');
-        return;
-      }
-      if (action === 'journal') {
-        setModal('journal');
-        return;
-      }
-      if (action === 'look') {
-        setModal('look');
-        return;
-      }
-      if (action === 'heroStats') {
-        setModal('hero');
-        return;
-      }
-      if (action === 'recenter' || action === 'wholeRoom') {
-        if (action === 'recenter') rendererRef.current?.recenter();
-        else rendererRef.current?.toggleRoomView();
-        return;
-      }
-      if (action === 'help') {
-        e.preventDefault();
-        setModal('shortcuts');
-        return;
-      }
-
-      if (eng.state.status !== 'playing') return;
-
-      // #56: Quick-swap 2-slot loadout preset (Shift+X so X stays bound to Auto-explore)
-      if (e.shiftKey && (e.key === 'x' || e.key === 'X')) {
-        e.preventDefault();
-        eng.quickSwapLoadout();
-        return;
-      }
-
-      // Top-row Digit1..Digit4 trigger Quickslots 1..4 (preserving Numpad 1..9 for diagonal movement)
-      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4') {
-        if (e.repeat) return;
-        const slotIdx = Number(e.code.slice(5)) - 1;
-        const qid = eng.state.hero.quickslots[slotIdx];
-        const qItem =
-          qid
-            ? ownItem(eng.state.hero, qid)
-            : null;
-        if (qItem) {
-          e.preventDefault();
-          stopAutoWalk();
-          if (qItem.category === 'thrown') {
-            aimQuickslotRef.current(eng, 'throw', qItem.id);
-          } else if (qItem.category === 'wand' || qItem.templateId === 'mages_staff') {
-            aimQuickslotRef.current(eng, 'zap', qItem.id);
-          } else if (qItem.templateId === 'scroll_upgrade' || qItem.templateId === 'scroll_identify') {
-            setModal('inventory');
-          } else {
-            dispatchCoopOrLocal(
-              qItem.templateId === 'cloak_of_shadows'
-                ? { type: 'activate_cloak' }
-                : isWearable(qItem) && !slotOf(eng.state.hero, qItem.id)
-                  ? { type: 'equip_item', itemId: qItem.id }
-                  : { type: 'use_item', itemId: qItem.id },
-              () => eng.useItem(qItem.id)
-            );
-          }
-          return;
-        }
-      }
-
-      const step = moveForKey(e.key, binds);
-
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && aimConfirmRef.current()) {
-        e.preventDefault();
-        return;
-      }
-      if (step) {
-        e.preventDefault();
-        const repeatInGame = e.key.startsWith('Arrow') && !coopStateRef.current && !targetModeRef.current &&
-          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-        // Browser auto-repeat has an OS-dependent pause followed by bursts faster than the walk animation.
-        if (repeatInGame && e.repeat) return;
-        if (stopAutoWalk()) return;
-        if (aimStepRef.current(step[0], step[1])) return;
-        rendererRef.current?.poke();
-        if (repeatInGame) startHeldWalk(e.key, eng, step, true);
-        else stepRef.current(eng, step[0], step[1]);
-      } else if (action === 'wait') {
-        e.preventDefault();
-        stopAutoWalk();
-        const atk = findWaitAttackStep(eng.state.hero, eng.getFloor());
-        if (atk) dispatchCoopOrLocal({ type: 'move', dx: atk.dx, dy: atk.dy }, () => eng.moveOrAct(atk.dx, atk.dy));
-        else dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
-      } else if (action === 'weaponArt') {
-        // #2776: the HUD button's own path (one target fires, several open aiming)
-        e.preventDefault();
-        if (e.repeat) return;
-        stopAutoWalk();
-        const h = eng.state.hero;
-        if (h.maxWeaponCharges > 0 && h.weaponCharges > 0) startWeaponArtRef.current(eng);
-      } else if (action === 'throw') {
-        e.preventDefault();
-        if (e.repeat) return;
-        stopAutoWalk();
-        const h = eng.state.hero;
-        const thrown = h.inventory.filter((i) => i.category === 'thrown');
-        const pick = thrown.find((i) => h.quickslots.includes(i.id)) ?? thrown[0];
-        if (pick) aimQuickslotRef.current(eng, 'throw', pick.id);
-      } else if (action === 'quickThrow') {
-        e.preventDefault();
-        if (e.repeat) return;
-        stopAutoWalk();
-        const qt = eng.getQuickThrowOption();
-        if (qt) {
-          setTargetMode(null);
-          dispatchCoopOrLocal({ type: 'throw_item', itemId: qt.item.id, tx: qt.enemy.x, ty: qt.enemy.y }, () => eng.throwItem(qt.item.id, qt.enemy.x, qt.enemy.y));
-        } else {
-          flashToast(eng.state.hero.inventory.some((i) => i.category === 'thrown') ? 'No foe in throwing range.' : 'You carry nothing to throw.');
-        }
-      } else if (action === 'healPotion') {
-        e.preventDefault();
-        if (e.repeat) return;
-        stopAutoWalk();
-        const heal = healPotionFor(eng.state.hero, (it) => eng.isItemIdentified(it));
-        if ('item' in heal) dispatchCoopOrLocal({ type: 'use_item', itemId: heal.item.id }, () => eng.useItem(heal.item.id));
-        else flashToast(heal.why);
-      } else if (action === 'search') {
-        e.preventDefault();
-        stopAutoWalk();
-        dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
-      } else if (action === 'rest') {
-        e.preventDefault();
-        stopAutoWalk();
-        if (!coopStateRef.current) {
-          eng.restUntilHealed();
-          syncAndSave();
-        } else void coopRest();
-      } else if (action === 'autoExplore') {
-        e.preventDefault();
-        exploreRef.current(eng);
-      } else if (action === 'kick') {
-        e.preventDefault();
-        startKick(eng);
-      } else if (action === 'brace') {
-        e.preventDefault();
-        stopAutoWalk();
-        dispatchCoopOrLocal({ type: 'brace' }, () => eng.brace());
-      } else if (action === 'crackDoor') {
-        e.preventDefault();
-        stopAutoWalk();
-        const d = eng.getAjarDoors()[0];
-        if (d) dispatchCoopOrLocal({ type: 'crack_door', x: d.x, y: d.y }, () => eng.toggleDoorAjar(d.x, d.y));
-      } else if (action === 'closeDoor') {
-        e.preventDefault();
-        stopAutoWalk();
-        dispatchCoopOrLocal({ type: 'close_door' }, () => eng.closeDoor());
-      } else if (action === 'sneak') {
-        e.preventDefault();
-        stopAutoWalk();
-        dispatchCoopOrLocal({ type: 'sneak' }, () => eng.toggleSneak());
-      } else if (action === 'torch') {
-        e.preventDefault();
-        cycleTorch();
-      } else if (action === 'stairs') {
-        e.preventDefault();
-        if (e.repeat) return;
-        stopAutoWalk();
-        if (!useHereRef.current(eng)) flashToast('Nothing to use here.');
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', releaseArrow);
-    document.addEventListener('visibilitychange', releaseArrow);
-    return () => {
-      releaseArrow();
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', releaseArrow);
-      document.removeEventListener('visibilitychange', releaseArrow);
-    };
-  }, [titleOpen, modal, pingMode, orderMode, stopAutoWalk, syncAndSave]);
+      rendererRef.current?.rig.setPhotoMode(on, photoTilt / 100);
+    },
+    [photoTilt, stopAutoWalk]
+  );
+  const input: GameInput = {
+    stopAutoWalk, setModal, rendererRef, dispatchCoopOrLocal, prefsRef, targetModeRef, engineRef, coopStateRef, stepRef,
+    setTargetMode, sandboxOpenRef, rootRef, replayOpenRef, photoModeRef, flashToast, aimQuickslotRef, abandonAskRef,
+    useHereRef, titleOpen, syncAndSave, setSandboxOpen, setReplayOpen, setAbandonAsk, readyRef, modal, exploringRef,
+    exploreRef, arrowHeldRef, aimStepRef, aimConfirmRef, tipOpenRef, startWeaponArtRef, startKick, setTipIndex,
+    setPhotoModeOn, setMenuOpen, setMapOpen, setCtxTip, setChasmPrompt, pingMode, orderMode, menuOpenRef, mapOpenRef,
+    cycleTorch, ctxTipRef, coopRest, levelUpOpenRef, setLevelUpDismissed, chasmPromptRef, autoWalkTimerRef,
+  };
+  useGameKeys(input);
 
   // A HUD button clicked with a mouse or finger lets go of the keyboard, so Enter and Space go back to the hero instead of
   // pressing it again. Buttons reached with Tab (detail 0) keep their focus, and windows manage their own.
@@ -3020,122 +2680,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     };
   }, [windowOpen, modal, abandonAsk, ctxTip, stateWindow]);
 
-  // Gamepad: in play, stick/D-pad move, A stairs-or-wait, B search, X bag, Y auto-explore, LB/RB rotate,
-  // Start pause, Back journal. In a window, D-pad/stick move focus, A presses, B/Start go back.
-  // While aiming, D-pad/stick move the marker, A confirms, B cancels.
+  // A screen reader keeps the letters and arrows for itself, except inside an "application" that holds the focus. The
+  // dungeon is one; a window over it is read like a page. A button that goes away takes the focus with it: fetch it back.
+  const atPlay = Boolean(ready && !titleOpen && !windowOpen && engineRef.current?.state.status === 'playing');
+  useEffect(() => {
+    if (atPlay && document.activeElement === document.body) rootRef.current?.focus({ preventScroll: true });
+  });
+
   const startAutoWalkRef = useRef(startAutoWalk);
   startAutoWalkRef.current = startAutoWalk;
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
-    let raf = 0;
-    let lastMove = 0;
-    let prev: boolean[] = [];
-    const sendEscape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    const markPad = (on: boolean) => {
-      if (padActiveRef.current === on) return;
-      padActiveRef.current = on;
-      document.body.classList.toggle('spd-pad-active', on);
-      setPadActive(on);
-    };
-    const offPad = () => markPad(false);
-    window.addEventListener('mousemove', offPad);
-    window.addEventListener('touchstart', offPad);
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
-      const pad = [...(navigator.getGamepads() ?? [])].find((p) => p && p.connected);
-      if (!pad) return;
-      const pressed = pad.buttons.map((b) => b.pressed);
-      const before = prev;
-      const tapped = (i: number) => pressed[i] && !before[i];
-      const ax = pad.axes[0] ?? 0;
-      const ay = pad.axes[1] ?? 0;
-      let dx = ax < -0.5 ? -1 : ax > 0.5 ? 1 : 0;
-      let dy = ay < -0.5 ? -1 : ay > 0.5 ? 1 : 0;
-      if (pressed[12]) dy = -1;
-      if (pressed[13]) dy = 1;
-      if (pressed[14]) dx = -1;
-      if (pressed[15]) dx = 1;
-      const anyInput = pressed.some(Boolean) || dx !== 0 || dy !== 0;
-      prev = pressed;
-      if (!anyInput) {
-        lastMove = 0;
-        return;
-      }
-      markPad(true);
-      const now = performance.now();
-      const top = topDialog(rootRef.current);
-      // the title and the scenes that close a run are screens of their own, with nothing of the game under them
-      const screen = top ? null : rootRef.current?.querySelector<HTMLElement>('.spd-ending, .spd-death-scene, .spd-title');
-      if (screen) {
-        if ((dx !== 0 || dy !== 0) && now - lastMove > 180) {
-          lastMove = now;
-          moveFocusGrid(screen, dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right');
-        }
-        if (tapped(0)) {
-          const a = document.activeElement as HTMLElement | null;
-          (a && screen.contains(a) ? a : screen).click();
-        }
-        return;
-      }
-      const inWindow = !!top && (top.classList.contains('spd-modal') || top.classList.contains('spd-confirm') || isTip(top));
-
-      if (inWindow && top) {
-        if ((dx !== 0 || dy !== 0) && now - lastMove > 180) {
-          lastMove = now;
-          moveFocusGrid(top, dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right');
-        }
-        if (tapped(0)) {
-          const a = document.activeElement as HTMLElement | null;
-          if (a && top.contains(a)) a.click();
-          else moveFocus(top, 1);
-        }
-        if (tapped(1) || tapped(9)) sendEscape();
-        return;
-      }
-
-      const eng = engineRef.current;
-      if (tapped(9)) {
-        setModal('pause');
-        return;
-      }
-      if (!eng || eng.state.status !== 'playing') return;
-      if ((dx !== 0 || dy !== 0) && now - lastMove > 190) {
-        lastMove = now;
-        if (stopAutoWalk()) return;
-        if (aimStepRef.current(dx, dy)) return;
-        stepRef.current(eng, dx, dy);
-      } else if (tapped(0)) {
-        if (aimConfirmRef.current()) return;
-        stopAutoWalk();
-        if (!useHereRef.current(eng)) dispatchCoopOrLocal({ type: 'wait' }, () => eng.waitTurn());
-      } else if (tapped(1)) {
-        if (targetModeRef.current) {
-          setTargetMode(null);
-          return;
-        }
-        stopAutoWalk();
-        dispatchCoopOrLocal({ type: 'search' }, () => eng.searchArea());
-      } else if (tapped(2)) {
-        setModal('inventory');
-      } else if (tapped(3)) {
-        exploreRef.current(eng);
-      } else if (tapped(4)) {
-        rendererRef.current?.rotateBy(-Math.PI / 2);
-      } else if (tapped(5)) {
-        rendererRef.current?.rotateBy(Math.PI / 2);
-      } else if (tapped(8)) {
-        setModal('journal');
-      }
-    };
-    raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('mousemove', offPad);
-      window.removeEventListener('touchstart', offPad);
-      document.body.classList.remove('spd-pad-active');
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useGamepad(input, padActiveRef, setPadActive);
 
   // Auto-scroll combat log reliably after React commits new lines, sync regional music,
   // trigger Boss Intro Banner, Low-HP heartbeat, and Hunger transition toast.
@@ -3404,7 +2958,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       if (r) {
         r.setEngine(back);
         if (memory) r.importTerrainMemory(memory);
-        if (camera) r.importCamera(camera);
+        if (camera) r.rig.restore(camera);
       }
     }
     applyGfx(rendererRef.current, prefsRef.current.gfxQuality, prefsRef.current.graphicsOverrides ?? {});
@@ -3421,7 +2975,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       flushSave();
       const run: SoakRun = {
         variant, minutes, startedAt: Date.now(), runs: 0, lost: 0, firstLostMin: 0, lastReport: Date.now(), timer: 0,
-        saved: { engine: saved, memory: r.exportTerrainMemory(saved), camera: r.exportCamera() },
+        saved: { engine: saved, memory: r.exportTerrainMemory(saved), camera: r.rig.snapshot() },
         engine: saved, steps: null, onLost: () => {},
       };
       run.onLost = () => {
@@ -3504,21 +3058,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     setModal('swap');
   }, [swapKey, modal, spectating]);
   // Photo mode (#2584 item 11)
-  const [photoMode, setPhotoMode] = useState(false);
-  const [photoTilt, setPhotoTilt] = useState(45);
   photoModeRef.current = photoMode;
-  const setPhotoModeOn = useCallback(
-    (on: boolean) => {
-      setPhotoMode(on);
-      if (on) {
-        stopAutoWalk();
-        setMenuOpen(false);
-        setModal('none');
-      }
-      rendererRef.current?.setPhotoMode(on, photoTilt / 100);
-    },
-    [photoTilt, stopAutoWalk]
-  );
   const savePhoto = useCallback(() => {
     const st = engineRef.current?.state;
     const r = rendererRef.current;
@@ -3536,8 +3076,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, [prefs.colorGrade]);
 
   const regionMeta = floor ? REGION_META[floor.region] : REGION_META.sewers;
-  const heroTile = floor && hero ? getTile(floor, hero.x, hero.y) : null;
-  const onStairs = heroTile?.type === TileType.StairsDown || heroTile?.type === TileType.StairsUp;
   const heroFuel = hero ? torchFuel(hero) : 0;
   const heroStance = hero ? effectiveStance(hero) : 'bright';
   const audioHero = coopState ? myCoopHero : hero;
@@ -3558,10 +3096,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       ? mind.look.grace > 0 ? `Steady for ${mind.look.grace} more turn${mind.look.grace === 1 ? '' : 's'}, then falling` : `Falling ${Math.abs(mind.look.rate).toFixed(1)} a turn`
       : mind.look.trend === 'rising' ? `Rising ${mind.look.rate.toFixed(1)} a turn` : 'Holding'}: ${mind.look.reason}.`
     : '';
-  const staff = hero?.equipment.weapon?.templateId === 'mages_staff' ? hero.equipment.weapon : null;
-  const cloak = hero?.inventory.find((i) => i.templateId === 'cloak_of_shadows') ?? null;
-  const bow = hero?.inventory.find((i) => i.templateId === 'spirit_bow') ?? null;
-  const tome = hero?.inventory.find((i) => i.templateId === 'holy_tome') ?? null;
 
   const isBleeding = Boolean(hero?.statuses.some((s) => s.kind === 'bleeding'));
   const isLowHp = Boolean(state?.status === 'playing' && hero && hero.hp > 0 && hero.hp / Math.max(1, hero.maxHp) <= 0.25);
@@ -3636,7 +3170,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       const bottomCover = isLandscapePhone
         ? effectiveBottom + 8
         : (bar ? r.bottom - bar.getBoundingClientRect().top : 0);
-      rendererRef.current?.setHudInsets(topCover, bottomCover);
+      rendererRef.current?.rig.setHudInsets(topCover, bottomCover);
     });
     ro.observe(root);
     if (hudBottomRef.current) ro.observe(hudBottomRef.current);
@@ -3666,6 +3200,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const showDpad = resolveMobileDpad(hudLayout, prefs.showDpad, false);
   // Bigger screens get a gently scaled HUD (1 up to ~1400x820, capped at 1.22x) while modals expand to show more content.
   const autoHudZoom = compactHud ? 1 : Math.max(1, Math.min(1.22, Math.min(rootSize.w / 1400, rootSize.h / 820)));
+  /** In a party the first-launch offer is a card, once the starting offering has been answered. The tips wait for it. */
+  const easyCard = offerEasy && coopState?.status === 'playing' && !coopState.match && !autoCoop?.spectator && !state?.boonOffer?.length && !descent && modal === 'none' && !menuOpen && !aiming;
   const hudZoom = Math.round(autoHudZoom * ((prefs.uiScale || 100) / 100) * 100) / 100;
 
   // Capture lightweight replay frames and floor pacing samples as turns progress
@@ -3689,6 +3225,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // The dock's optional buttons; the same list fills the Menu with whatever the player has put away (hudLayout.ts)
   const relicKey = state?.hero.relicOffer?.length ? `${state.currentDepth}:${state.hero.relicOffer.join()}` : '';
   const edgeKey = state?.hero.edgeOffer ? `${state.currentDepth}:${state.hero.edgeOffer.itemId}:${state.hero.edgeOffer.options.join()}` : '';
+  levelUpOpenRef.current = !levelUpDismissed && (hero?.pendingLevelUpChoices?.length ?? 0) > 0 && state?.status === 'playing';
   const blockingModal = hasBlockingModal({
     modal,
     titleOpen: Boolean(ready && titleOpen && !coopState),
@@ -3710,7 +3247,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             ((coopState.rush.drafts[coopClientRef.current?.playerId ?? '']?.length ?? 0) > 0 ||
               coopState.heroOrder.some((id) => (coopState.rush!.drafts[id]?.length ?? 0) > 0 && !coopState.heroes[id]?.dead))))
     ),
-    hasLevelUpOffer: Boolean(!levelUpDismissed && (hero?.pendingLevelUpChoices?.length ?? 0) > 0 && state?.status === 'playing'),
+    hasLevelUpOffer: levelUpOpenRef.current,
     hasCrownOffer: Boolean(!coopState && state?.status === 'playing' && state.hasAmulet && !state.ascending),
     hasMatchResults: Boolean(coopState?.match && coopState.match.winnerTeam !== null && !matchResultsClosed),
     hasDescent: Boolean(descent),
@@ -3767,6 +3304,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   return (
     <div
       ref={rootRef}
+      tabIndex={-1}
+      role={atPlay ? 'application' : undefined}
+      aria-label={atPlay ? 'The dungeon. Question mark lists the keys.' : undefined}
       className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${activeBoss?.windup ? 'spd-boss-winding' : ''} ${spectating ? 'spd-spectating' : ''} ${hudLayout.dockSide === 'left' ? 'tw-dock-left' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
@@ -3822,7 +3362,14 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           </filter>
         </svg>
       )}
-      {prefs.announceLog !== false && state && <LogAnnouncer log={state.log} />}
+      {prefs.announceLog !== false && state && !titleOpen && (
+        <LogAnnouncer
+          log={state.log}
+          aside={toastMsg ? plainLine(toastMsg.text) : ctxTip && prefs.contextTips ? `${ctxTip.title}: ${ctxTip.body}` : null}
+          now={prefs.speakTurns && eng && hero && state.status === 'playing' ? hear(hero, eng.getFloor(), eng.getVisibleEnemies(), state.currentDepth) : undefined}
+          maxHp={hero?.maxHp}
+        />
+      )}
       {prefs.soundCaptions && <SoundCaptions />}
       {/* soft edge vignette so wall height and the lit centre read (#2584 item 6) */}
       <div className="spd-view-vignette" aria-hidden="true" />
@@ -3843,7 +3390,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               onChange={(e) => {
                 const v = Number(e.target.value);
                 setPhotoTilt(v);
-                rendererRef.current?.setPhotoMode(true, v / 100);
+                rendererRef.current?.rig.setPhotoMode(true, v / 100);
               }}
             />
           </label>
@@ -3960,13 +3507,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {viewDown && <ViewDownOverlay down={viewDown} onRetry={() => retryViewRef.current?.()} />}
       {toastMsg && state?.status === 'playing' && (
-        <div role="status" className={`spd-toast spd-toast-${toastMsg.tone}`} style={toastMsg.kind === 'torch' && hoverInfo?.enemyHp !== undefined ? { top: 'auto', bottom: 120 } : undefined}>
+        <div role={prefs.announceLog === false ? 'status' : undefined} className={`spd-toast spd-toast-${toastMsg.tone}`} style={toastMsg.kind === 'torch' && hoverInfo?.enemyHp !== undefined ? { top: 'auto', bottom: 120 } : undefined}>
           {plainLine(toastMsg.text)}
         </div>
       )}
 
       {/* Guided First Floor Tip Card (#2571) */}
-      {(tipOpenRef.current = Boolean(ready && !aiming && !titleOpen && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
+      {(tipOpenRef.current = Boolean(ready && !easyCard && !aiming && !titleOpen && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
         <div className="spd-tip-card" role="status" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
@@ -3996,7 +3543,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
       {!aiming && prefs.contextTips && ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && !menuOpen && !mapOpen && state?.status === 'playing' && (
-        <div className="spd-tip-card spd-ctx-tip" role="status" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
+        <div className="spd-tip-card spd-ctx-tip" role="note" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
           <div className="spd-tip-head">
             <strong>{ctxTip.title}</strong>
           </div>
@@ -4016,6 +3563,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {easyCard && (
+        <EasyCard prefs={prefs} onChange={setPrefs} onDone={() => setPrefs((p) => ({ ...p, easyOffered: true }))} />
       )}
 
       {/* 3D-projected floating combat numbers */}
@@ -4218,10 +3769,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               >
                 <UiIcon name="map" />
               </button>
-              <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
-              <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
-              <button className="spd-btn spd-cam-rot" title="Show the whole room, or go back (M)" aria-label="Whole room" onClick={() => rendererRef.current?.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
-              <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
+              <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rig.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
+              <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.rig.recenter()}><UiIcon name="recenter" /></button>
+              <button className="spd-btn spd-cam-rot" title="Show the whole room, or go back (M)" aria-label="Whole room" onClick={() => rendererRef.current?.rig.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
+              <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
               <button
                 className="spd-btn spd-cam-rot"
                 aria-label={muted ? 'Sound off' : 'Sound on'}
@@ -4288,300 +3839,13 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             </div>
           )}
           <div className="spd-controls">
-            {/* Context-sensitive buttons */}
-            <div className="spd-action-row spd-ctx-row" data-testid="ctx-row">
-              {!spectating && !targetMode && relicKey && putOff === relicKey && (
-                <button className="spd-btn spd-act spd-act-env" data-testid="relic-later" onClick={() => setPutOff('')}><UiIcon name="spark" size={14} /> Choose a relic</button>
-              )}
-              {!spectating && !targetMode && edgeKey && putOffEdge === edgeKey && (
-                <button className="spd-btn spd-act spd-act-env" data-testid="edge-later" onClick={() => setPutOffEdge('')}><UiIcon name="spark" size={14} /> Choose an edge</button>
-              )}
-              {inscription?.seen && !spectating && hero.x === inscription.fx && hero.y === inscription.fy && !targetMode && (
-                <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact data-testid="read-inscription"
-                  onClick={() => handleTileClickRef.current(inscription.x, inscription.y)}>
-                  <UiIcon name="journal" size={14} /> {inscription.read ? 'Reread' : 'Read'} {inscriptionDef(inscription).form}
-                </button>
-              )}
-              {coopState &&
-                hero &&
-                coopState.heroOrder
-                  .filter((id) => id !== coopClientRef.current!.playerId && isMate(coopState, coopClientRef.current!.playerId, id))
-                  .map((id) => coopState.heroes[id])
-                  .filter((a) => a && a.downed && Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 1)
-                  .map((downedAlly) => (
-                    <button
-                      key={downedAlly.id}
-                      className="spd-btn spd-btn-accent spd-act spd-act-env"
-                      onClick={() => dispatchCoopOrLocal({ type: 'revive', targetHeroId: downedAlly.id }, () => {})}
-                    >
-                      <UiIcon name="heart" size={14} /> Revive {downedAlly.playerName}
-                    </button>
-                  ))}
-              {coopState && !spectating && coopClientRef.current && (
-                <React.Suspense fallback={null}>
-                  <LazyTeamworkActions state={coopState} myId={myCoopId} send={(cmd) => void dispatchCoopOrLocal(cmd, () => {})} />
-                </React.Suspense>
-              )}
-              {coopState &&
-                hero &&
-                coopState.heroOrder.some((id) => {
-                  const a = coopState.heroes[id];
-                  return (
-                    id !== coopClientRef.current!.playerId &&
-                    isMate(coopState, coopClientRef.current!.playerId, id) &&
-                    a &&
-                    !a.dead &&
-                    Math.max(Math.abs(a.x - hero.x), Math.abs(a.y - hero.y)) <= 2
-                  );
-                }) && (
-                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" onClick={() => { setPartyInspectId(null); setModal('trade'); }}>
-                    <UiIcon name="trade" size={14} /> Trade
-                  </button>
-                )}
-              {!coopState && eng.isHeroInHazard() && (
-                <button
-                  className="spd-btn spd-btn-danger spd-act spd-act-danger"
-                  title="Step towards the nearest tile without gas, fire or lava"
-                  onClick={() => {
-                    eng.escapeHazard();
-                    syncAndSave();
-                  }}
-                >
-                  <UiIcon name="warning" size={14} /> Escape hazard
-                </button>
-              )}
-              {onStairs &&
-                !(heroTile?.type === TileType.StairsUp && state.currentDepth <= 1 && !state.ascending) &&
-                !(heroTile?.type === TileType.StairsUp && coopState?.match?.mode === 'hollow_hunt') && (
-                <button
-                  className="spd-btn spd-btn-accent spd-act spd-act-env spd-act-stairs"
-                  title={(() => {
-                    const t = eng.getFloorTally();
-                    return `Found on this floor: ${t.items} item${t.items === 1 ? '' : 's'}, ${t.gold} gold${t.notable.length ? ` (${t.notable.join(', ')})` : ''}${t.leftBehind ? `. ${t.leftBehind} item${t.leftBehind === 1 ? '' : 's'} still lying where you have been.` : ''}`;
-                  })()}
-                  onClick={() => {
-                    dispatchCoopOrLocal({ type: 'stairs' }, () => eng.useStairs());
-                  }}
-                >
-                  <UiIcon name={heroTile?.type === TileType.StairsDown ? 'stairsDown' : 'stairsUp'} /> {heroTile?.type === TileType.StairsDown ? (eng.isOnPerilousStairs() ? 'Perilous Descent' : 'Descend Stairs') : 'Ascend Stairs'}
-                  {heroTile?.type === TileType.StairsDown && (() => {
-                    // gameplay depth phase 4: where this way down leads
-                    const d = eng.descentHere();
-                    if (!d) return null;
-                    const m = d.modifier ? FLOOR_MODIFIER_META[d.modifier] : null;
-                    return (
-                      <span className="spd-stairs-next" title={m ? `${m.name}: ${m.desc} ${m.rewardHint}` : d.boss ? 'A boss guards the floor below.' : 'No twist on the floor below.'}>
-                        {' '}→ {d.boss ? 'Guardian' : m ? m.name : 'Plain'}
-                      </span>
-                    );
-                  })()}
-                  {(() => {
-                    // found-this-floor tally, so nothing worth having gets left behind (#2585 item 11)
-                    const t = eng.getFloorTally();
-                    return (
-                      <span className="spd-stairs-tally">
-                        <UiIcon name="bag" size={14} />{t.items} <UiIcon name="gold" size={14} />{t.gold}
-                        {t.leftBehind > 0 && <span className="spd-stairs-left"> · {t.leftBehind} left</span>}
-                        {state.bounty && state.bounty.depth === state.currentDepth && (
-                          <span className={`spd-stairs-bounty spd-bounty-${state.bounty.status}`}>
-                            {' '}· {state.bounty.status === 'done' ? '✓' : state.bounty.status === 'failed' ? '✗' : '…'} bounty
-                          </span>
-                        )}
-                      </span>
-                    );
-                  })()}
-                </button>
-              )}
-              {eng.isNearQuestNpc() && (
-                <button className="spd-btn spd-btn-accent spd-quest-talk spd-act spd-act-env" data-interact title={`Talk to ${floor?.questNpc?.npcName ?? 'NPC'}`} onClick={() => setModal('quest')}>
-                  <UiIcon name="chat" size={14} /> <span>Talk to {floor?.questNpc?.npcName ?? 'NPC'}</span>
-                </button>
-              )}
-              {staff && (
-                <ActButton kind="spell" icon="bolt" label="Staff" title="Cast from your staff" charges={{ n: staff.charges ?? 0, max: staff.maxCharges ?? 4 }}
-                  why={getActionUnavailableReason({ charges: staff.charges ?? 0, maxCharges: staff.maxCharges ?? 4 })} onWhy={flashToast}
-                  onClick={() => setTargetMode({ kind: 'zap', itemId: staff.id })} />
-              )}
-              {cloak && (
-                <ActButton kind="spell" icon="sneak" label="Cloak" title="Vanish for a few turns" charges={{ n: cloak.charges ?? 0, max: cloak.maxCharges ?? 5 }}
-                  why={getActionUnavailableReason({ charges: cloak.charges ?? 0, maxCharges: cloak.maxCharges ?? 5 })} onWhy={flashToast}
-                  onClick={() => { dispatchCoopOrLocal({ type: 'activate_cloak' }, () => eng.activateCloak()); }} />
-              )}
-              {bow && (
-                <button className="spd-btn spd-btn-accent spd-act spd-act-art" onClick={() => setTargetMode({ kind: 'zap', itemId: bow.id })}>
-                  <UiIcon name="target" size={14} /> Thornwood Bow
-                </button>
-              )}
-              {hero.maxWeaponCharges > 0 && (() => {
-                const art = eng.getWeaponArtInfo();
-                const floorNow = eng.getFloor();
-                const legalFoes = weaponArtTargets(floorNow, hero, art.range, eng.getVisibleEnemies());
-                const coopAllies = coopState && !coopState.match
-                  ? Object.values(coopState.heroes).filter((h) => h.id !== hero.id && !h.dead && h.hp > 0)
-                  : undefined;
-                // a match has no Moments: there an art is worth the same every time
-                const momentFoe = coopState?.match ? null : pickWeaponArtMomentTarget(floorNow, hero, art.range, legalFoes, {
-                  isSurprise: (e) => willSurpriseAttack(floorNow, hero, e),
-                  allies: coopAllies,
-                });
-                const momentReady = hero.weaponCharges > 0 && Boolean(momentFoe);
-                return (
-                  <ActButton kind="art" icon="sword" label={art.name}
-                    note={momentReady ? '×1.8' : undefined}
-                    title={`${art.name} (G): ${coopState?.match ? `in a match always ${Math.round(WEAPON_ART_MATCH_MULT[art.family] * 100)}% damage.` : art.summary}${momentFoe ? ` — Moment ready on ${momentFoe.name}!` : ''}`} keycap="G"
-                    charges={{ n: hero.weaponCharges, max: hero.maxWeaponCharges }}
-                    why={getActionUnavailableReason({ charges: hero.weaponCharges, maxCharges: hero.maxWeaponCharges })} onWhy={flashToast}
-                    onClick={() => startWeaponArtRef.current(eng)} />
-                );
-              })()}
-              {kicks.length > 0 && (
-                <button
-                  className="spd-btn spd-act spd-act-art"
-                  title="Kick (K): shove an adjacent foe into walls, foes, traps, lava or chasms"
-                  onClick={() => startKick(eng)}
-                >
-                  <UiIcon name="kick" /> Kick
-                  <span className="spd-act-note">{kicks.length === 1 ? kicks[0].outcome.label : `${kicks.length} targets`}</span>
-                  <kbd className="spd-keycap">K</kbd>
-                </button>
-              )}
-              {!coopState?.match && !hasStatus(hero.statuses, 'braced') && (marksOnHero(eng.getFloor(), hero).length > 0 || eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping' && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 3)) && (
-                <button
-                  className="spd-btn spd-act spd-act-art"
-                  title={marksOnHero(eng.getFloor(), hero)[0]
-                    ? `Brace (Y): ${marksOnHero(eng.getFloor(), hero)[0].name}'s marked blow is coming. Braced, you take 45% less${marksOnHero(eng.getFloor(), hero)[0].isBoss ? '' : ' and it is left open to your next strike'}`
-                    : 'Brace (Y): spend a turn; the next blow from the front within 2 turns deals 45% less'}
-                  onClick={() => void dispatchCoopOrLocal({ type: 'brace' }, () => eng.brace())}
-                >
-                  <UiIcon name="shield" /> Brace
-                  {marksOnHero(eng.getFloor(), hero)[0] && <span className="spd-act-note">{marksOnHero(eng.getFloor(), hero)[0].isBoss ? '−45%' : '−45%, opens it'}</span>}
-                  <kbd className="spd-keycap">Y</kbd>
-                </button>
-              )}
-              {eng.getAjarDoors().map((d) => {
-                const open = Boolean(getTile(eng.getFloor(), d.x, d.y)?.ajar);
-                return (
-                  <button
-                    key={`ajar-${d.x}-${d.y}`}
-                    className="spd-btn spd-act spd-act-env"
-                    title={open ? 'Push the door to (N)' : 'Ease the door ajar (N): shots pass the gap, sight only straight through'}
-                    onClick={() => void dispatchCoopOrLocal({ type: 'crack_door', x: d.x, y: d.y }, () => eng.toggleDoorAjar(d.x, d.y))}
-                  >
-                    <UiIcon name="door" /> {open ? 'Push To' : 'Ajar'} <kbd className="spd-keycap">N</kbd>
-                  </button>
-                );
-              })}
-              {eng.getClosableDoors().length > 0 && (
-                <button
-                  className="spd-btn spd-act spd-act-env"
-                  title="Close Door (V): blocks sight and gas"
-                  onClick={() => void dispatchCoopOrLocal({ type: 'close_door' }, () => eng.closeDoor())}
-                >
-                  <UiIcon name="door" /> Close Door <kbd className="spd-keycap">V</kbd>
-                </button>
-              )}
-              {!coopState && (() => {
-                const seal = eng.getAdjacentChallengeSeal();
-                if (!seal) return null;
-                const b = eng.getChallengeBargain(seal.id);
-                if (!b) return null;
-                return (
-                  <button
-                    className="spd-btn spd-btn-accent spd-act spd-act-env"
-                    data-interact
-                    onClick={() => {
-                      setChallengeId(seal.id);
-                      setModal('challenge');
-                    }}
-                  >
-                    {b.icon} {b.name}
-                  </button>
-                );
-              })()}
-              {(() => {
-                const met = eng.getAdjacentMeeting();
-                const def = met && meetingDef(met.id);
-                return def && (
-                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact data-testid="meeting-open" onClick={() => setModal('meeting')}>
-                    {def.icon} {def.name}
-                  </button>
-                );
-              })()}
-              {(() => {
-                const sh = eng.getAdjacentShrine();
-                if (!sh) return null;
-                const sm = SHRINE_META[sh.kind];
-                return (
-                  <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact onClick={() => setModal('shrine')}>
-                    {sm.icon} {sm.name}
-                    {!compactHud && <kbd className="spd-keycap">{keyLabel(keysFor('stairs', prefs.keyBindings)[0])}</kbd>}
-                  </button>
-                );
-              })()}
-              {tome && (
-                <ActButton kind="spell" icon="spark" label="Ember Psalter" title="Read a verse from the psalter" charges={{ n: tome.charges ?? 0, max: tome.maxCharges ?? 5 }}
-                  why={getActionUnavailableReason({ charges: tome.charges ?? 0, maxCharges: tome.maxCharges ?? 5 })} onWhy={flashToast}
-                  onClick={() => setTargetMode({ kind: 'zap', itemId: tome.id })} />
-              )}
-              {eng.isNearAlchemyPot() && (
-                <button className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact onClick={() => setModal('alchemy')}>
-                  <UiIcon name="potion" size={14} /> Alchemy pot
-                </button>
-              )}
-              {eng.isInShop() && (
-                <button data-spd-shop className="spd-btn spd-btn-accent spd-act spd-act-env" data-interact onClick={() => setModal('shop')}>
-                  <UiIcon name="gold" size={14} /> Shop
-                </button>
-              )}
-              {hero.dewVial > 0 && (
-                <button
-                  className="spd-btn spd-act spd-act-item"
-                  onClick={() => {
-                    dispatchCoopOrLocal({ type: 'drink_dew' }, () => eng.drinkDewVial());
-                  }}
-                >
-                  <UiIcon name="potion" size={14} /> Aether ({hero.dewVial}/{hero.maxDewVial})
-                </button>
-              )}
-              {(() => {
-                const keg = kegShot(eng.getFloor(), hero);
-                const missile = keg && missileFor(hero);
-                if (!keg || !missile) return null;
-                return (
-                  <button
-                    className="spd-btn spd-btn-accent spd-act spd-act-item"
-                    title={`Throw ${missile.name} at the powder keg: about ${kegDamage(eng.getFloor().depth)} damage and fire to everything beside it`}
-                    onClick={() => {
-                      stopAutoWalk();
-                      if (warnAboutMates(eng, { kind: 'throw', itemId: missile.id }, keg.x, keg.y)) return;
-                      setTargetMode(null);
-                      void dispatchCoopOrLocal({ type: 'throw_item', itemId: missile.id, tx: keg.x, ty: keg.y }, () => eng.throwItem(missile.id, keg.x, keg.y));
-                    }}
-                  >
-                    <UiIcon name="target" size={16} /> Hit keg <span className="spd-act-note">{keg.foes === 1 ? '1 foe' : `${keg.foes} foes`}</span>
-                  </button>
-                );
-              })()}
-              {(() => {
-                const qt = eng.getQuickThrowOption();
-                if (!qt) return null;
-                return (
-                  <button
-                    className="spd-btn spd-btn-accent spd-act spd-act-item"
-                    title={`Quick Throw ${qt.item.name} at ${qt.enemy.name} (${qt.hitChance}% hit)`}
-                    onClick={() => {
-                      dispatchCoopOrLocal(
-                        { type: 'throw_item', itemId: qt.item.id, tx: qt.enemy.x, ty: qt.enemy.y },
-                        () => eng.throwItem(qt.item.id, qt.enemy.x, qt.enemy.y)
-                      );
-                    }}
-                  >
-                    <UiIcon name="target" size={16} /> Throw {qt.item.name.split(' ').slice(-1)[0]} ({qt.hitChance}%)
-                    {!compactHud && <kbd className="spd-keycap">{keyLabel(keysFor('quickThrow', prefs.keyBindings)[0])}</kbd>}
-                  </button>
-                );
-              })()}
-            </div>
+            <ContextRow
+              {...input} hero={hero} eng={eng} coopState={coopState} spectating={spectating} mySeatId={mySeatId}
+              myCoopId={myCoopId} targetMode={targetMode} relicKey={relicKey} putOff={putOff} setPutOff={setPutOff}
+              edgeKey={edgeKey} putOffEdge={putOffEdge} setPutOffEdge={setPutOffEdge} kicks={kicks}
+              handleTileClickRef={handleTileClickRef} setChallengeId={setChallengeId} setPartyInspectId={setPartyInspectId}
+              warnAboutMates={warnAboutMates} compactHud={compactHud} prefs={prefs}
+            />
 
             {/* Unified Action & Quickslot Dock (#2583) */}
             <div className="spd-dock">
@@ -4619,10 +3883,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                   )}
                   {compactHud && (
                     <div className="tw-menu-cam" role="group" aria-label="Camera">
-                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
-                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
-                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
-                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
+                      <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rig.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
+                      <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.rig.recenter()}><UiIcon name="recenter" /></button>
+                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.rig.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
+                      <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rig.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
                       <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
                     </div>
                   )}
@@ -4920,6 +4184,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           endings={Object.keys(loadProfile().endings).length}
           onBegin={() => {
             audioRef.current?.playUI();
+            // a daily or weekly run is the same for everyone
+            if (prefs.aids && !rankedBoardForSeed(state.config.seed) && engineRef.current?.chooseAids(prefs.aids)) scheduleSave();
+            if (offerEasy) setPrefs((p) => ({ ...p, easyOffered: true }));
             setTitleOpen(false);
           }}
           aside={asideMark ? { what: markText(asideMark), onBack: () => void backToAside() } : undefined}
@@ -4933,6 +4200,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             setModal('journal');
           }}
           onSettings={() => setModal('settings')}
+          offer={offerEasy && <EasySetup prefs={prefs} onChange={setPrefs} />}
         />
       )}
       {ready && !titleOpen && eng && state?.status === 'playing' && !spectating && modal === 'none' && (state.boonOffer?.length ?? 0) > 0 && (

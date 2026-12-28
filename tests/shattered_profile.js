@@ -38,7 +38,7 @@ const path = require('node:path');
       const sample = await page.evaluate(async (d) => {
         const engine = window.__spdDebug.engine(), renderer = window.__spdDebug.renderer();
         engine.debugJumpFloor(d);
-        renderer.recenter(true);
+        renderer.rig.recenter(true);
         renderer.poke();
         await new Promise((resolve) => setTimeout(resolve, 1200));
         // a software renderer can take seconds to build the floor: wait until two readings in a row agree
@@ -68,7 +68,7 @@ const path = require('node:path');
     const grassFixture = await page.evaluate(async () => {
       const engine = window.__spdDebug.engine(), renderer = window.__spdDebug.renderer();
       engine.debugJumpFloor(1);
-      renderer.recenter(true);
+      renderer.rig.recenter(true);
       const floor = engine.getFloor(), hero = engine.state.hero;
       const cells = [];
       for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {

@@ -24,6 +24,7 @@ export class CoopClient {
   private seatTokens = new Map<string, string>();
   private joinedRoom: { code: string; name: string; spectator: boolean } | null = null;
   private roomReady = false;
+  private joining: Promise<boolean> | null = null;
   private serverUrl = '';
 
   constructor(playerId?: string) {
@@ -289,12 +290,29 @@ export class CoopClient {
     });
   }
 
-  public sendCommand(
+  /**
+   * The dungeon can be on screen before the server's answer to the join: a phone that is still setting up the 3D view
+   * reads it seconds late. What is pressed meanwhile waits for it, in order, and is not thrown away.
+   */
+  private joined(ms = 6000): Promise<boolean> {
+    if (this.roomReady) return Promise.resolve(true);
+    return (this.joining ??= new Promise<boolean>((resolve) => {
+      const until = Date.now() + ms;
+      const look = () => {
+        if (this.roomReady || !this.socket?.connected || Date.now() >= until) resolve(this.roomReady);
+        else setTimeout(look, 50);
+      };
+      look();
+    }).finally(() => { this.joining = null; }));
+  }
+
+  public async sendCommand(
     command: PlayerCommand,
     opts: { confirm?: boolean; expectedTurnId?: number; expectedDepth?: number; expectedTurnMode?: 'combat' | 'exploration'; actionId?: string; asHeroId?: string } = {}
   ): Promise<{ ok: boolean; error?: string; duplicate?: boolean; stateRevision?: number }> {
+    const inRoom = this.socket?.connected && (await this.joined());
     return new Promise((resolve) => {
-      if (!this.socket?.connected || !this.roomReady) return resolve({ ok: false, error: 'Reconnecting to the party. Try again shortly.' });
+      if (!inRoom || !this.socket?.connected) return resolve({ ok: false, error: 'Reconnecting to the party. Try again shortly.' });
       const actionId = opts.actionId ?? `${this.playerId}_${Date.now().toString(36)}_${++this.actionSeq}`;
       this.unanswered = { id: actionId, label: command.type };
       this.socket.timeout(8000).emit('command', { command, ...opts, actionId }, (err: Error | null, res: any) => {

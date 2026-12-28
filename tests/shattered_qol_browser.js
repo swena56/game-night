@@ -58,15 +58,15 @@ async function run(name, opts) {
       const e = window.__spdDebug.engine();
       for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1]]) e.moveOrAct(dx, dy);
       e.waitTurn();
-      window.__spdDebug.renderer().rotateBy(Math.PI / 2);
-      window.__spdDebug.renderer().setZoom(9);
+      window.__spdDebug.renderer().rig.rotateBy(Math.PI / 2);
+      window.__spdDebug.renderer().rig.setZoom(9);
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
       await new Promise((r) => setTimeout(r, 400));
       Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
       const h = e.state.hero;
-      return { x: h.x, y: h.y, turn: e.state.turn, hp: h.hp, inv: h.inventory.length, cam: window.__spdDebug.renderer().exportCamera() };
+      return { x: h.x, y: h.y, turn: e.state.turn, hp: h.hp, inv: h.inventory.length, cam: window.__spdDebug.renderer().rig.snapshot() };
     });
     assert.equal(await page.locator('[data-testid="pause-menu"]').count(), 0, 'leaving the tab opened the pause menu');
     await page.waitForTimeout(800);
@@ -79,7 +79,7 @@ async function run(name, opts) {
     const after = await page.evaluate(() => {
       const e = window.__spdDebug.engine();
       const h = e.state.hero;
-      return { x: h.x, y: h.y, turn: e.state.turn, hp: h.hp, inv: h.inventory.length, cam: window.__spdDebug.renderer().exportCamera(), qol: window.__qol, offerNow: e.state.boonOffer, draftNow: Boolean(document.querySelector('[data-testid="boon-draft"]')) };
+      return { x: h.x, y: h.y, turn: e.state.turn, hp: h.hp, inv: h.inventory.length, cam: window.__spdDebug.renderer().rig.snapshot(), qol: window.__qol, offerNow: e.state.boonOffer, draftNow: Boolean(document.querySelector('[data-testid="boon-draft"]')) };
     });
     console.log(name, 'before', JSON.stringify(before), 'after', JSON.stringify(after));
     assert.equal(after.qol.sanctuarySeen, false, 'the Sanctuary flashed up while the saved run loaded');

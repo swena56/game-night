@@ -54,6 +54,30 @@ describe('#2693: coming back after the line drops', () => {
     }
   }, 30000);
 
+  it('what is pressed before the answer to the join waits for it, in order', async () => {
+    vi.stubGlobal('localStorage', store());
+    vi.stubGlobal('sessionStorage', store());
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coop-early-'));
+    const server = await createCoopServer({ port: 0, saveDir: dir });
+    const client = new CoopClient('early');
+    try {
+      const url = `http://127.0.0.1:${server.port}`;
+      expect((await client.sendCommand({ type: 'wait' })).error).toMatch(/Reconnecting/); // no line at all: said at once
+      await new Promise<void>((ok) => client.connect(url, { onConnect: ok }));
+      const roster = ['early', 'late'].map((id) => ({ playerId: id, name: id, heroClass: 'warrior' as const }));
+      const join = client.ensureGameNightMatch({ code: 'EARLY', seed: 'EARLY', difficulty: 'normal', maxDepth: 5, roster, myPlayerId: 'early', myName: 'early' });
+      const pressed = [client.sendCommand({ type: 'choose_aids', aids: ['long_wick'] }), client.sendCommand({ type: 'choose_boon', boonId: '' })];
+      expect((await join).ok).toBe(true);
+      expect((await Promise.all(pressed)).map((r) => r.ok)).toEqual([true, true]);
+      expect(server.manager.getRoom('EARLY')!.engine!.state.heroes.early).toMatchObject({ aids: ['long_wick'], boonOffer: undefined });
+    } finally {
+      client.disconnect();
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+      vi.unstubAllGlobals();
+    }
+  }, 30000);
+
   it('says whose turn it is in a fight', () => {
     const hero = (playerName: string) => ({ playerName, dead: false, downed: false });
     const state = { status: 'playing', turnMode: 'combat', heroOrder: ['a', 'b'], eligibleHeroIds: ['a', 'b'], heroes: { a: hero('Ann'), b: hero('Bo') }, intents: {} } as never;

@@ -123,3 +123,21 @@ describe('read off the floor (inbox #1)', () => {
     return [s.read(item('scroll_upgrade')), s.read(item('scroll_upgrade', { quantity: 1 }), ration), s.read(item('scroll_identify'), ring), s.floor.groundItems.length];
   }, [false, false, false, 3]);
 });
+
+describe('what softens a blow (actions/hurt.ts)', () => {
+  it('a rune, then gear, then an aid, to the same number', () => {
+    const e = new GameEngine({ seed: 'TWO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25, aids: ['thick_skin'] });
+    const c = new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' },
+      ['a', 'b'].map((id) => ({ playerId: id, name: id, heroClass: 'warrior' as const, isBot: false })));
+    c.handlePlayerCommand('a', { type: 'choose_aids', aids: ['thick_skin'] });
+    const took = (h: Hero, hit: (n: number, source: string) => void) => ['a burning floor', 'a falling rock'].map((source) => {
+      h.equipment.armor!.socketedRune = 'ember';
+      h.hp = h.maxHp = 100; h.shield = 0;
+      hit(20, source);
+      return 100 - h.hp;
+    });
+    const alone = took(e.state.hero, (n, s) => (e as any).damageHero(n, s));
+    expect(alone).toEqual([8, 15]);
+    expect(took(c.state.heroes.a, (n, s) => (c as any).damageHero(c.state.heroes.a, n, s))).toEqual(alone);
+  });
+});

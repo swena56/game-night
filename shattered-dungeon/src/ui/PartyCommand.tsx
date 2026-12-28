@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { iconize } from './IconText';
 import type { BotPersonality, CoopGameState, CoopHero, PartyAlert, PartyOrderKind } from '../core/coopTypes';
 import { PING_INTENTS, VALID_PING_KINDS } from '../core/coopTypes';
+import { mainCause, WAIT_LABEL, type WaitSummary } from '../core/waiting';
 import {
   computeAwards,
   emptyContribution,
@@ -201,6 +202,16 @@ export function objectiveLine(state: CoopGameState): string | null {
   return po.done ? '💠 Relic restored' : `💠 Relic shards ${got}/${po.shards.length}`;
 }
 
+/** How long the party waited for one another, and mostly for what (core/waiting.ts). */
+export const WaitedLine: React.FC<{ waited: WaitSummary }> = ({ waited }) => {
+  const why = mainCause(waited), minutes = Math.round(waited.minutes);
+  return (
+    <div className="spd-hint-line" style={{ textAlign: 'center' }} data-testid="party-waited">
+      {minutes} minute{minutes === 1 ? '' : 's'} together. {waited.share < 0.01 || !why ? 'Nobody waited.' : `Each of you waited ${Math.round(waited.share * 100)}% of the time, mostly ${WAIT_LABEL[why]}.`}
+    </div>
+  );
+};
+
 /** Expedition summary for co-op results: one award per adventurer and what each did for the party. */
 export const CoopExpeditionSummary: React.FC<{ state: CoopGameState }> = ({ state }) => {
   const awards = computeAwards(state);
@@ -227,6 +238,7 @@ export const CoopExpeditionSummary: React.FC<{ state: CoopGameState }> = ({ stat
           Fellowship {fellowship}/100 — rescues, shared items, healing and shielding count as much as damage
         </div>
       )}
+      {state.waited && <WaitedLine waited={state.waited} />}
       <details className="spd-floor-table">
         <summary>Who did what</summary>
         <table>

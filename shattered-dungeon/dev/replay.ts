@@ -19,7 +19,7 @@ function mount(eng: GameEngine): void {
   $('view').replaceChildren();
   view = new DungeonRenderer($('view'), eng, { onTileClick: () => {}, onTileHover: () => {} });
   view.setGraphicsQuality('low', {});
-  view.recenter(true);
+  view.rig.recenter(true);
 }
 function show(): void {
   if (!run || !bundle) return;

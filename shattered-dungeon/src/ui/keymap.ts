@@ -69,7 +69,7 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'help', label: 'Shortcuts', help: 'Show this list', keys: ['?'], rebindable: false },
 ];
 
-/** Fixed movement keys (WASD, arrows, numpad). */
+/** Fixed movement keys (WASD, arrows, numpad). Home, End and the page keys are the diagonals of a keyboard without a numpad, and of a numpad with Num Lock off. */
 export const MOVE_KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, -1],
   w: [0, -1],
@@ -87,11 +87,16 @@ export const MOVE_KEYS: Record<string, [number, number]> = {
   '1': [-1, 1],
   '2': [0, 1],
   '3': [1, 1],
+  Home: [-1, -1],
+  PageUp: [1, -1],
+  End: [-1, 1],
+  PageDown: [1, 1],
 };
 
 /** Rows the help shows that aren't single actions. */
 export const EXTRA_HELP: readonly [string, string][] = [
   ['WASD / Arrows / Numpad 1–9', 'Move, attack, and use whatever you walk into (8 directions)'],
+  ['Home / PgUp / End / PgDn', 'The four diagonals, without a numpad'],
   ['Click / Tap floor or minimap', 'Walk there'],
   ['1 – 4 (top row)', 'Use quickslots 1–4'],
   ['Right-drag', 'Rotate the camera'],

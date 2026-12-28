@@ -1,11 +1,17 @@
 /** Who in the party a throw, a bolt or a kick would burn, blast or choke, so that the first tap can say so (TW-403). */
 import { kegRest, visibleKegChain } from '../core/actions/barrels';
+import type { CoopGameState } from '../core/coopTypes';
 import { chebyshev } from '../core/fov';
 import { throwArea } from '../core/throwArea';
 import type { DungeonFloor, Item } from '../core/types';
 
 /** Bursts that hurt teammates as well as foes. The others only touch foes, or only the one who threw them. */
 const BURNS_MATES = new Set(['potion_liquid_flame', 'potion_toxic_gas', 'seed_firebloom', 'wand_fireblast']);
+
+/** On the same side: everyone in a party, the own team in a match. */
+export function isMate(cs: CoopGameState, myId: string, id: string): boolean {
+  return !cs.match || (cs.heroes[id]?.team ?? 0) === (cs.heroes[myId]?.team ?? 0);
+}
 
 export interface Mate { playerName: string; x: number; y: number }
 

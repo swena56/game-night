@@ -449,6 +449,8 @@ export interface UserPreferences {
   intentPips?: boolean;
   /** Read important log lines (danger, boss, finds) to screen readers through a polite live region. */
   announceLog?: boolean;
+  /** For playing by ear: every line of every turn, health, where foes stand and which ways are open (ui/spoken.ts). */
+  speakTurns?: boolean;
   /** Dynamic darkness: how much of a frayed mind is shown (shapes, screen edge). Looks only; the rules are the same. */
   mindEffects?: 'full' | 'reduced' | 'off';
   /** The soft blur and drained colour at the screen's edge at low sanity. */
@@ -457,6 +459,10 @@ export interface UserPreferences {
   steadyFlame?: boolean;
   /** Whispers, footsteps and breathing that aren't there; 0 turns them off. */
   unsettlingVolume?: number;
+  /** Aids for a gentler run (core/aids.ts), as last chosen: for the next run alone and for this player's hero in a party. */
+  aids?: import('../core/aids').AidId[];
+  /** The first-launch offer of text size, colours and aids (ui/EasySetup.tsx) has been seen. */
+  easyOffered?: boolean;
   /** Experienced-player toggle (unlocked after completing the dungeon): show Floor X/25 & region counts. */
   showConventionalDepth?: boolean;
 }
@@ -773,17 +779,12 @@ export function loadCollectedLore(): string[] {
   }
 }
 
-export function collectLorePage(loreId: string): { list: string[]; isNew: boolean } {
-  const cur = new Set(loadCollectedLore());
-  const isNew = !cur.has(loreId);
-  cur.add(loreId);
-  const list = [...cur];
+export function collectLorePage(loreId: string): void {
   try {
-    kv.setItem('spd_lore_pages', JSON.stringify(list));
+    kv.setItem('spd_lore_pages', JSON.stringify([...new Set([...loadCollectedLore(), loreId])]));
   } catch {
     // ignore
   }
-  return { list, isNew };
 }
 
 // ---------------- WORLD JOURNAL (world building) ----------------

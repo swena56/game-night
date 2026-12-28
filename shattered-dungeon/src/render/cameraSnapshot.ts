@@ -1,5 +1,5 @@
 /** Camera framing saved with a run's checkpoint (QoL update 2026-12-20). No three.js here, so tests and saves can use it. */
-/** A saved camera framing (DungeonRenderer.exportCamera). */
+/** A saved camera framing (CameraRig.snapshot). */
 export interface CameraSnapshot {
   yaw: number;
   zoom: number;

@@ -59,7 +59,7 @@
 }
 .spd-title-heading .sanctuary-narration { margin: 12px auto 0; color: var(--bone-2); }
 .spd-title-menu {
-  display: grid; gap: 8px; margin-top: 28px; padding: 12px;
+  display: grid; gap: 8px; margin-top: 28px; padding: 12px; zoom: var(--spd-ui-scale, 1);
   background: var(--hud-back); border: var(--edge); border-top-color: var(--gold); box-shadow: var(--lift);
 }
 .spd-title-menu button {
@@ -84,12 +84,26 @@
   .spd-title h1 { font-size: clamp(52px, 9cqw, 100px); }
   .spd-title-heading .sanctuary-narration { margin-inline: 0; }
   .spd-title-menu { margin-top: 0; }
+  .spd-title-menu .spd-easy-body { max-height: max(190px, calc((100cqh - 32px) / var(--spd-ui-scale, 1) - 270px)); }
 }
 @container spd (max-height: 499px) {
   .spd-title .sanctuary-content { padding-block: 12px; }
   .spd-title h1 { font-size: clamp(32px, 10cqw, 66px); }
   .spd-title-menu { padding: 8px; margin-top: 12px; gap: 6px; }
+  .spd-title-menu .spd-easy-body { max-height: none; }
 }
+.spd-title .sanctuary-architecture { position: fixed; } /* the page may scroll over it */
+
+/* the first-launch offer: one line under the way in, unfolding into the settings' own rows */
+.spd-title-menu .spd-easy > button { width: 100%; font-weight: 600; }
+.spd-title-menu .spd-easy > button small { font-weight: 400; }
+.spd-easy-body { text-align: left; }
+.spd-title-menu .spd-easy-body { max-height: max(190px, calc((100cqh - 190px) / var(--spd-ui-scale, 1) - 300px)); padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; }
+.spd-title-menu .spd-easy-body .spd-btn { min-height: 44px; padding: 4px 10px; font-size: var(--spd-fs-lg); }
+.spd-title-menu .spd-easy-body small { margin-top: 0; font-size: var(--spd-fs-md); }
+.spd-easy-card > p { margin: 0 0 8px; }
+.spd-easy-card .spd-btn { min-height: 44px; }
+.spd-easy-card.is-open .spd-easy-body { max-height: 50cqh; overflow-y: auto; overscroll-behavior: contain; }
 
 .spd-archive { display: flex; flex-direction: column; gap: 8px; }
 .spd-archive-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

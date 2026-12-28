@@ -4,17 +4,17 @@ import type { GameEngine } from '../../core/engine';
 import type { Item } from '../../core/types';
 import { ItemIcon } from '../ItemIcon';
 import { relativeDirection } from '../accessibility';
-import type { KickChoice } from '../targeting';
+import { worksOnSelf, type KickChoice } from '../targeting';
 import { UiIcon } from '../UiIcon';
 
 export type AimKind = 'throw' | 'zap' | 'duelist' | 'kick' | 'flare' | 'spirit_spark';
 
 export interface AimUnder { title: string; enemyHp?: number; enemyMaxHp?: number }
 
-export function aimText(kind: AimKind, o: { item?: string; charges?: string; art?: string }): { what: string; how: string } {
+export function aimText(kind: AimKind, o: { item?: string; charges?: string; art?: string; self?: boolean }): { what: string; how: string } {
   switch (kind) {
     case 'throw': return { what: `Throw ${o.item ?? 'it'}`, how: 'Pick any tile you can see' };
-    case 'zap': return { what: `${o.item ?? 'Cast'}${o.charges ? `, ${o.charges}` : ''}`, how: 'Pick a target' };
+    case 'zap': return { what: `${o.item ?? 'Cast'}${o.charges ? `, ${o.charges}` : ''}`, how: o.self ? 'Pick a target, or yourself for a shield' : 'Pick a target' };
     case 'duelist': return { what: o.art ?? 'Weapon art', how: 'Pick a ringed foe, or press again for the nearest' };
     case 'kick': return { what: 'Kick', how: 'Pick a foe beside you' };
     case 'flare': return { what: 'Flare, 30 oil', how: 'Pick a tile you can see' };
@@ -36,6 +36,7 @@ export const AimBanner: React.FC<{
   const text = aimText(kind, {
     item: item ? engine.getDisplayName(item) : undefined,
     charges: item?.maxCharges && item.identified ? `${item.charges ?? 0} of ${item.maxCharges} charges` : undefined,
+    self: worksOnSelf(item),
     art: kind === 'duelist' ? engine.getWeaponArtInfo().name : undefined,
   });
   return (

@@ -1026,7 +1026,7 @@ export const HeroSelectModal: React.FC<{
                 autoComplete="off"
                 spellCheck={false}
                 aria-label="Run code"
-                style={{ width: '100%', marginTop: 6 }}
+                style={{ width: '100%', minHeight: 44, marginTop: 6 }}
               />
               {code && !code.ok && <p className="spd-hint-line spd-warn" role="alert">{code.why}</p>}
               {coded && (
@@ -1594,14 +1594,15 @@ export const LevelUpChoiceModal: React.FC<{
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '1' && choices[0]) onChoose(choices[0].talentId);
-      else if (e.key === '2' && choices[1]) onChoose(choices[1].talentId);
-      else if (e.key === '3' && choices[2]) onChoose(choices[2].talentId);
-      else if (e.key === 'Escape') onDismiss();
+      // Escape is App's (blockingModal.ts)
+      const pick = /^[123]$/.test(e.key) ? choices[Number(e.key) - 1] : undefined;
+      if (!pick) return;
+      e.preventDefault(); // the window is gone before the page's own listener hears it: the same key would use a quickslot
+      onChoose(pick.talentId);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [choices, onChoose, onDismiss]);
+  }, [choices, onChoose]);
 
   if (choices.length === 0) return null;
 

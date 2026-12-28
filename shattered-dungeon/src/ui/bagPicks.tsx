@@ -116,7 +116,7 @@ export function nearestBox(boxes: readonly Box[], from: number, dx: number, dy: 
   return best;
 }
 
-const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1], a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1] };
 
 /** Through the area the item is in (worn, bag, pouches), then on to an area that lies wholly that way. */
 function nextCard(cards: readonly HTMLElement[], from: number, dx: number, dy: number): HTMLElement {
@@ -139,7 +139,7 @@ function nextCard(cards: readonly HTMLElement[], from: number, dx: number, dy: n
 
 /** Move the focus to the next item in the pressed direction. Returns the id it landed on. */
 export function moveInBag(root: HTMLElement, key: string, selectedId?: string): string | null {
-  const dir = ARROWS[key];
+  const dir = ARROWS[key.toLowerCase()];
   if (!dir) return null;
   const cards = [...root.querySelectorAll<HTMLElement>('[data-bag-id]:not(:disabled)')].filter((c) => c.getClientRects().length);
   if (!cards.length) return null;

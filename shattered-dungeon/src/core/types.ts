@@ -1046,6 +1046,8 @@ export interface Hero {
   trial?: { notice?: number; hollow?: number; drain?: number };
   /** What the aids chosen for this run multiply (aids.ts). */
   aid?: { hurt?: number; burn?: number; drain?: number };
+  /** In a party: the aids this player chose for the run, [] for none. Missing until they have answered (aids.ts). */
+  aids?: import('./aids').AidId[];
   id: string;
   heroClass: HeroClass;
   subclass: SubclassId;
@@ -1292,6 +1294,8 @@ export interface GameConfig {
   origin?: import('./origins').OriginId;
   /** Earlier heroes of the player's own this dungeon may hold a trace of (legacy.ts). */
   legacy?: import('./legacy').LegacyTrace[];
+  /** Lore pages the player had when an ordinary run began: a region's three give health only the first time. Left out of runs that are the same for everyone. */
+  loreKnown?: string[];
   /** A one-idea scenario with a fixed kit and goal (#2638). */
   scenario?: 'one_ember';
   /** Aids for a gentler run, fixed at its start (aids.ts). No Ascension, no board. */
@@ -1329,6 +1333,8 @@ export interface GameState {
   itemNotes?: Record<string, string>;
   partialClues?: Record<string, string>;
   visitedRegions?: RegionId[];
+  /** Lore pages found on this run. */
+  lorePages?: string[];
   rngState: number;
   nextEntityId: number;
   log: LogEntry[];

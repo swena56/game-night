@@ -1,7 +1,7 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as N, dK as F, dL as d, dM as f, dN as v, dO as B, af as _ } from "./shattered-chunk-gameNightEntry-fR7d3Cf9.js";
-import { i as g } from "./shattered-chunk-IconText-D7S9Jbzk.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-BJqCJRC5.js";
+import { U as f, dS as F, dT as d, dU as N, dV as v, dW as B, af as _ } from "./shattered-chunk-gameNightEntry-BabTbuIM.js";
+import { i as g } from "./shattered-chunk-IconText-Cj9I1cjw.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-2p4RpvoT.js";
 function H(a) {
   switch (a) {
     case "combat":
@@ -40,11 +40,11 @@ const G = ({
   myCoopHero: c,
   spectating: w,
   partyInspectId: b,
-  onToggleInspect: R,
-  onShowMap: T,
-  onOpenTrade: L,
+  onToggleInspect: T,
+  onShowMap: R,
+  onOpenTrade: $,
   onLeadHero: y,
-  isMate: $
+  isMate: L
 }) => {
   const o = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead), u = p ? o.filter((n) => Math.max(Math.abs(n.x - p.x), Math.abs(n.y - p.y)) <= 2).length : 0, O = a.settings.lootMode === "round_robin" ? "Round-Robin" : a.settings.lootMode === "shared_pool" ? "Free-for-All · shared resources" : "Free-for-All", x = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead && !n.downed), j = a.settings.lootMode === "round_robin" && x.length ? x[a.lootRoundRobinIdx % x.length] : null;
   return /* @__PURE__ */ s.jsxs("div", { className: "spd-card spd-party-list", children: [
@@ -68,7 +68,7 @@ const G = ({
       ] }),
       k(a) && /* @__PURE__ */ s.jsx("span", { style: { color: "#67e8f9", fontWeight: 700 }, "data-testid": "party-objective", children: g(k(a) ?? "", 13) }),
       u > 0 && u < o.length && /* @__PURE__ */ s.jsxs("span", { style: { color: "#2dd4bf", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }, children: [
-        /* @__PURE__ */ s.jsx(N, { name: "stairsDown", size: 12 }),
+        /* @__PURE__ */ s.jsx(f, { name: "stairsDown", size: 12 }),
         " Gathering at Stairs (",
         u,
         "/",
@@ -77,7 +77,7 @@ const G = ({
       ] }),
       o.some((n) => n.readyForStairs) && /* @__PURE__ */ s.jsx("span", { style: { color: "var(--frost-hi)", fontWeight: 700 }, children: "Descent pending" })
     ] }),
-    a.heroOrder.filter((n) => n !== i && $(a, i, n)).map((n) => {
+    a.heroOrder.filter((n) => n !== i && L(a, i, n)).map((n) => {
       const e = a.heroes[n], l = a.intents[n];
       if (!e) return null;
       const A = Math.max(0, Math.min(100, e.hp / Math.max(1, e.maxHp) * 100)), m = F(e), h = e.statuses.filter((r) => r.duration > 0 && !d[r.kind]?.positive);
@@ -91,7 +91,7 @@ const G = ({
                 className: "spd-party-inspect",
                 "aria-expanded": b === n,
                 "aria-label": `Inspect ${e.playerName}`,
-                onClick: () => R(n),
+                onClick: () => T(n),
                 children: e.playerName
               }
             ),
@@ -118,10 +118,10 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               "span",
               {
                 className: m <= B ? "spd-party-torch-low" : "",
-                title: `Torch ${f(e)} · ${Math.round(m / v * 100)}% fuel`,
+                title: `Torch ${N(e)} · ${Math.round(m / v * 100)}% fuel`,
                 children: [
                   "Torch ",
-                  f(e) === "doused" ? "out" : `${Math.round(m / v * 100)}%`
+                  N(e) === "doused" ? "out" : `${Math.round(m / v * 100)}%`
                 ]
               }
             ),
@@ -160,14 +160,14 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               ")"
             ] }, r.kind)),
             /* @__PURE__ */ s.jsxs("div", { className: "spd-action-row", children: [
-              /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: T, children: "Show map" }),
+              /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: R, children: "Show map" }),
               !w && !e.dead && /* @__PURE__ */ s.jsx(
                 "button",
                 {
                   className: "spd-btn",
                   disabled: !c || Math.max(Math.abs(e.x - c.x), Math.abs(e.y - c.y)) > 2,
                   title: "Move within two tiles to share an item",
-                  onClick: L,
+                  onClick: $,
                   children: "Trade"
                 }
               ),
@@ -188,7 +188,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
           ] })
         ] }),
         l && /* @__PURE__ */ s.jsxs("span", { className: `spd-party-intent ${l.confirmed ? "ready" : ""}`, children: [
-          /* @__PURE__ */ s.jsx(N, { name: l.confirmed ? "check" : "wait", size: 11 }),
+          /* @__PURE__ */ s.jsx(f, { name: l.confirmed ? "check" : "wait", size: 11 }),
           " ",
           l.label
         ] })

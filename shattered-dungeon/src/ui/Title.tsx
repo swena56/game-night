@@ -26,7 +26,9 @@ export const Title: React.FC<{
   onJournal: () => void;
   onRuns: () => void;
   onSettings: () => void;
-}> = ({ state, underWay, firstTime, runs, endings, onBegin, aside, onNewRun, onJournal, onRuns, onSettings }) => {
+  /** The first-launch offer (EasySetup.tsx), under the way in. */
+  offer?: React.ReactNode;
+}> = ({ state, underWay, firstTime, runs, endings, onBegin, aside, onNewRun, onJournal, onRuns, onSettings, offer }) => {
   const cls = HERO_CLASS_DEFS[state.hero.heroClass];
   const who = state.chronicle?.name ?? heroNameFor(state.config.seed);
   return (
@@ -56,6 +58,7 @@ export const Title: React.FC<{
           <button type="button" onClick={onNewRun} data-testid="title-new">
             <span>{firstTime ? 'Choose a different hero' : 'New run'}</span>
           </button>
+          {offer}
           <div className="spd-title-row">
             {!firstTime && <>
               <button type="button" onClick={onJournal} data-testid="title-journal">Journal</button>

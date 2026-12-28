@@ -598,16 +598,18 @@ export const InventoryModal: React.FC<ModalProps> = ({
     if (!root || upgradeMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const el = e.target instanceof Element ? e.target : null;
     if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
-    const onCard = el?.closest('[data-bag-id]');
+    const onCard = el?.closest<HTMLElement>('[data-bag-id]');
+    // Tab can rest on a card that isn't the chosen one: its own press chooses it, and only then does Enter use it
+    const other = Boolean(onCard && selected && !(selectedGroup?.ids ?? [selected.id]).includes(onCard.dataset.bagId!));
     const sideBySide = Boolean(detailsRef.current?.getClientRects().length);
     if (e.key === 'Enter') {
       // on a phone-wide window Enter opens the item, as a tap does
-      if (!selected || picking || (el?.closest('button, a') && !(onCard && sideBySide))) return;
+      if (!selected || picking || other || (el?.closest('button, a') && !(onCard && sideBySide))) return;
       e.preventDefault();
       if (!e.repeat) handlePrimaryAction(selected, isEquipped);
       return;
     }
-    if (e.key.startsWith('Arrow')) {
+    if (e.key.startsWith('Arrow') || /^[wasd]$/i.test(e.key)) {
       if (detailPageOpen && !root.querySelector('.spd-inv-left [data-bag-id]')?.checkVisibility({ visibilityProperty: true })) return;
       const id = moveInBag(root, e.key, selected?.id);
       if (id) {
@@ -617,7 +619,7 @@ export const InventoryModal: React.FC<ModalProps> = ({
       return;
     }
     if (e.key === ' ') {
-      if (picking || !onCard || !selected || isEquipped) return; // while picking, the button's own press does it
+      if (picking || !onCard || !selected || other || isEquipped) return; // while picking, the button's own press does it
       e.preventDefault();
       togglePicks(selectedGroup?.ids ?? [selected.id]);
       return;
@@ -642,9 +644,10 @@ export const InventoryModal: React.FC<ModalProps> = ({
   const onBagKeyRef = React.useRef(onBagKey);
   onBagKeyRef.current = onBagKey;
   useEffect(() => {
+    // before the page's own arrows for windows, which would move the focus and leave the chosen item behind
     const onKey = (e: KeyboardEvent) => onBagKeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   const getQuickslotNumber = (itemId: string): number | null => {

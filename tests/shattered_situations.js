@@ -57,7 +57,7 @@ function meters() {
 const situations = {
   walk: (secs) => async (page) => page.evaluate(async (secs) => {
     const { e, r, nap, key, frames } = window.meter, eng = e();
-    eng.debugJumpFloor(6); eng.debugGodMode = true; eng.getFloor().enemies.length = 0; r().recenter(true); await nap(2500);
+    eng.debugJumpFloor(6); eng.debugGodMode = true; eng.getFloor().enemies.length = 0; r().rig.recenter(true); await nap(2500);
     let at = 0;
     const from = eng.state.turn;
     const out = await frames(secs, (t) => { if (t - at > 160) { at = t; const go = eng.findAutoExploreTarget(), h = eng.state.hero, p = go && eng.planPathTo(go.x, go.y)[0]; eng.state.hero.hp = eng.state.hero.maxHp; if (p) { const k = { '0,-1': '8', '0,1': '2', '-1,0': '4', '1,0': '6', '-1,-1': '7', '1,-1': '9', '-1,1': '1', '1,1': '3' }[`${Math.sign(p.x - h.x)},${Math.sign(p.y - h.y)}`]; key(k); } } });
@@ -65,7 +65,7 @@ const situations = {
   }, secs),
   fight: (secs) => async (page) => page.evaluate(async (secs) => {
     const { e, r, nap, key, frames } = window.meter, eng = e();
-    eng.debugJumpFloor(13); eng.debugGodMode = true; r().recenter(true); await nap(2000);
+    eng.debugJumpFloor(13); eng.debugGodMode = true; r().rig.recenter(true); await nap(2000);
     eng.state.hero.level = 30; // no experience, so no level-up window stops the fight
     const h = eng.state.hero, kinds = ['brute', 'skeleton', 'gaol_bulwark', 'prison_guard', 'spark_automaton', 'thief'];
     const fill = () => { const f = eng.getFloor(); let n = f.enemies.filter((x) => x.hp > 0 && Math.max(Math.abs(x.x - h.x), Math.abs(x.y - h.y)) <= 4).length; for (let ring = 1; ring <= 4 && n < 9; ring++) for (let dy = -ring; dy <= ring && n < 9; dy++) for (let dx = -ring; dx <= ring && n < 9; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === ring && eng.debugSpawnEnemyAt(kinds[n % kinds.length], h.x + dx, h.y + dy)) n++; for (const x of f.enemies) { x.aiState = 'hunting'; x.alerted = true; } return n; };
@@ -79,7 +79,7 @@ const situations = {
     for (const from of [1, 2, 3, 6, 7, 8, 5, 10]) { // the last two open a new region
       eng.debugJumpFloor(from); const f = eng.getFloor(); f.enemies.length = 0; f.bossDefeated = true;
       const i = f.tiles.findIndex((t) => t.type === 12 /* StairsDown */), at = { x: i % f.width, y: (i / f.width) | 0 };
-      eng.state.hero.x = at.x; eng.state.hero.y = at.y; eng.state.hero.hp = eng.state.hero.maxHp; eng.debugResync(); r().recenter(true); await nap(1300);
+      eng.state.hero.x = at.x; eng.state.hero.y = at.y; eng.state.hero.hp = eng.state.hero.maxHp; eng.debugResync(); r().rig.recenter(true); await nap(1300);
       document.querySelector('.descent-skip')?.click(); await nap(300);
       let drawn = -1;
       // there once the new floor has been drawn; behind a new region's choice window the renderer stops, so then once that shows
@@ -105,7 +105,7 @@ const situations = {
     const seen = new Set();
     const note = (where) => { for (const p of gl.info.programs) if (!seen.has(p)) { seen.add(p); if (where) late.push(`${where}: ${users.get(p) ?? p.type}`); } };
     await nap(6500); note('');
-    for (let d = 2; d <= 25; d++) { eng.debugJumpFloor(d); eng.debugGodMode = true; const f = eng.getFloor(); f.bossDefeated = true; for (const t of f.tiles) t.explored = t.visible = true; eng.events.emit({ type: 'state_updated' }); r().recenter(true); await nap(650); note(`floor ${d}`); }
+    for (let d = 2; d <= 25; d++) { eng.debugJumpFloor(d); eng.debugGodMode = true; const f = eng.getFloor(); f.bossDefeated = true; for (const t of f.tiles) t.explored = t.visible = true; eng.events.emit({ type: 'state_updated' }); r().rig.recenter(true); await nap(650); note(`floor ${d}`); }
     eng.debugJumpFloor(13); eng.debugGodMode = true; const h = eng.state.hero; h.level = 30; await nap(800);
     const sides = [[1, 0, '6'], [0, 1, '2'], [-1, 0, '4'], [0, -1, '8'], [1, 1, '3'], [-1, -1, '7'], [1, -1, '9'], [-1, 1, '1']];
     for (const kind of ['brute', 'skeleton', 'necromancer', 'gnoll_shaman', 'spark_automaton', 'thief']) for (const [dx, dy] of sides) { try { if (!eng.getEnemyAt(h.x + dx, h.y + dy)) { eng.debugSpawnEnemy(kind, h.x + dx, h.y + dy); break; } } catch { /* another name in this build */ } }
@@ -129,7 +129,7 @@ const situations = {
       f.enemies.length = 0;
       const spot = f.tiles.findIndex((t, i) => t.type === 2 /* Floor */ && t.roomId === shop.id && !eng.getEnemyAt(i % f.width, (i / f.width) | 0));
       if (spot < 0) continue;
-      eng.state.hero.x = spot % f.width; eng.state.hero.y = (spot / f.width) | 0; eng.debugResync(); r().recenter(true); await nap(3000);
+      eng.state.hero.x = spot % f.width; eng.state.hero.y = (spot / f.width) | 0; eng.debugResync(); r().rig.recenter(true); await nap(3000);
       if (!document.querySelector('[data-spd-shop]')) continue;
       const open = () => until(() => document.querySelector('[data-spd-shop]').click(), () => document.querySelector('.spd-shop-modal'));
       const shut = async () => { key('Escape'); await nap(700); };

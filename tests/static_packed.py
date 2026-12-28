@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -67,6 +68,11 @@ def over_http():
         worker = get("/sw.js")
         assert worker.status == 200 and b"const CACHE = 'game-night-" in worker.read()
         assert get("/").status == 200
+        # a file that an update took away since the server last looked round: a plain 404, not a dropped connection
+        server.Handler.files["/games/gone.js"] = ("games/gone.js", "text/javascript")
+        server.Handler.scanned = time.time()
+        assert get("/games/gone.js").status == 404
+        assert "/games/gone.js" not in server.Handler.files
     finally:
         httpd.shutdown()
     print("over http: ok")

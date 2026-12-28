@@ -46,7 +46,8 @@ The buttons at the edge do the rest.
 | `U` | Healing potion | `O` | Quick throw |
 | `K` | Kick | `Y` | Brace |
 | `Q` `E` `C` | Turn and recentre the view | `+` `-` | Zoom |
-| `M` | The whole room, and back | | |
+| `M` | The whole room, and back | Home, Page Up, End, Page Down | Diagonal steps, without a number pad |
+| Enter | Use what is here: stairs, the way out of a hazard, somebody to talk to | Esc | Close, or put off |
 
 **Kick** acts immediately against a lone adjacent foe. With several nearby, tap a ringed foe or choose one from the list.
 The arrows show where each kick would send its target. On a keyboard, aim with the arrows and press Enter.
@@ -58,7 +59,7 @@ they come by themselves for the nearest foe.
 in a visible blast, the first tap names them. Tap again to throw anyway.
 
 **In the bag:** Tidy up picks out the junk, ready to salvage. Hold an item down (or right-click it) to pick several at once.
-On a keyboard: arrows move, Enter uses or wears, Space picks, `T` tidies up, `X` twice salvages, Delete drops, `L` protects, `F`
+On a keyboard: arrows (or W, A, S, D) move, Enter uses or wears, Space picks, `T` tidies up, `X` twice salvages, Delete drops, `L` protects, `F`
 marks a favourite, `J` marks junk, `1` to `4` set the quick slot.
 
 ## Settings worth knowing
@@ -68,8 +69,13 @@ Quality never changes the rules or what you can see. Brightness changes the pict
 
 **Gameplay:** "I know the genre" leaves out the small lessons on floors 1 to 3. Daily and weekly runs keep them, so they are the same for everyone.
 
+**Aids for a gentler run:** Thick Skin (a quarter less harm), Long Wick (the torch burns a third slower) and Calm Mind (the dark costs half the
+sanity). Alone they are fixed when the run begins; in a party each player picks their own on the first floor. A run with aids counts
+like any other, but opens no Ascension level and goes on no board. The title offers them before your first run, with text size and colours.
+
 **Access:** interface size, larger text, reduced motion, camera shake, combat flashes, a steady flame, visions, shape cues on
-threatened tiles, sound captions, an audio guide for doors and hazards, a spoken game log, and separate volumes.
+threatened tiles, sound captions, an audio guide for doors and hazards, a spoken game log, "Speak every turn" for a screen reader,
+and separate volumes.
 
 ## Your progress
 
@@ -82,8 +88,10 @@ threatened tiles, sound captions, an audio guide for doors and hazards, a spoken
 
 ## Playing together
 
-Up to four, in a Game Night room. The host's server decides everything, so you need a connection. If someone drops out, the
-party goes on and they can return to their hero. Co-op has been tested mostly with bots, so expect a rough edge. A page
+Up to four, in a Game Night room. With two people or more a run is five floors, made for one evening; the room's options have longer
+ones. The host's server decides everything, so you need a connection. If someone drops out, the
+party goes on and they can return to their hero. At the end the game says how long you waited for
+one another, and mostly for what. Co-op is a beta: it has been tested mostly with bots, so expect a rough edge. A page
 left open across an update asks you to reload.
 
 ## When something goes wrong
