@@ -78,7 +78,7 @@ import { TurnScheduler } from './scheduler';
 import { dragReaches, bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, shotReaches, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath, pathCost } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
-import { describeVault, gateHint, noticeSluice, pullLever } from './actions/vaults';
+import { describeVault, gateHint, noticeSluice, openTreasury, pullLever, treasuryKey } from './actions/vaults';
 import {
   ABYSSAL_ECHO_TRAITS,
   ALCHEMY_RECIPES,
@@ -1460,20 +1460,12 @@ export class GameEngine {
 
     // 1d. Locked Vault Gate (opened by Lever, Sluice, or #34 Crystal Key)
     if (cell.type === TileType.VaultGate) {
-      const treasury = floor.treasuries?.find((tr) => !tr.opened && tr.gateX === nx && tr.gateY === ny);
-      if (treasury) {
-        const keyIdx = hero.inventory.findIndex(
-          (it) => it.templateId === 'crystal_key' && (it.keyDepth === undefined || it.keyDepth === floor.depth)
-        );
-        if (keyIdx >= 0) {
-          this.consumeInventoryItem(hero.inventory[keyIdx].id, 1);
-          treasury.opened = true;
-          cell.type = TileType.DoorOpen;
-          this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
-          this.addLog('💎 You unlock the sealed treasury vault with the Crystal Key!', 'positive');
-          this.finishHeroAction(1);
-          return true;
-        }
+      const found = treasuryKey(floor, nx, ny, [hero]);
+      if (found) {
+        this.consumeInventoryItem(found.key.id, 1);
+        openTreasury({ floor, events: this.events, log: (t, tone) => this.addLog(t, tone) }, nx, ny);
+        this.finishHeroAction(1);
+        return true;
       }
       this.addLog(gateHint(floor, nx, ny), 'info');
       return false;

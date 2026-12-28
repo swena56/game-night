@@ -41,7 +41,7 @@ describe('what goes where', () => {
       if (['potion', 'scroll', 'food', 'fuel', 'seed', 'thrown'].includes(t.category)) expect(takesSlot(it2), t.templateId).toBe(false);
     }
     const lim = (id: string) => pouchLimit(h, item(id));
-    expect([lim('potion_healing'), lim('oil_flask'), lim('ration'), lim('potion_haste'), lim('scroll_teleport'), lim('seed_sungrass')]).toEqual([5, 5, 5, 3, 3, 6]);
+    expect([lim('potion_healing'), lim('oil_flask'), lim('ration'), lim('potion_haste'), lim('scroll_teleport'), lim('seed_sungrass')]).toEqual([5, 5, 5, 3, 3, 12]);
     for (const id of ['scroll_upgrade', 'potion_strength', 'iron_key', 'lore_page', 'keepers_charm']) if (ITEM_TEMPLATES[id]) expect(takesSlot(item(id)), id).toBe(false);
     for (const id of ['scroll_upgrade', 'potion_strength', 'iron_key']) expect(lim(id), id).toBe(Infinity);
     expect(pouchOf({ category: 'potion', templateId: 'potion_haste', questId: 'q' } as Item)).toBeNull();

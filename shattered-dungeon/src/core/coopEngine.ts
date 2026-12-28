@@ -113,7 +113,7 @@ import { dragReaches, bresenhamLine, chebyshev, computeFOV, getTile, potNear, in
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { COVER_HINT, isCover, smashCover } from './cover';
-import { gateHint, noticeSluice, pullLever, twinBearing } from './actions/vaults';
+import { gateHint, noticeSluice, openTreasury, pullLever, treasuryKey, twinBearing } from './actions/vaults';
 import { breachTargets, claimOf, liveOffers, stillReady, twinAt } from './actions/party';
 import {
   ALCHEMY_RECIPES,
@@ -3077,6 +3077,13 @@ export class CoopEngine {
         }
 
         if (cell.type === TileType.VaultGate) {
+          // a teammate's key is as good as your own: round robin or a bot may have picked it up
+          const found = treasuryKey(floor, nx, ny, [hero, ...this.getAliveHeroes().filter((h) => h.id !== hero.id)]);
+          if (found) {
+            this.consumeItem(found.holder, found.key.id, 1);
+            openTreasury({ floor, events: this.events, log: (t, tone) => this.addLog(t, tone) }, nx, ny, hero.playerName);
+            return 1;
+          }
           this.lastRejectReason = gateHint(floor, nx, ny);
           return 0;
         }
