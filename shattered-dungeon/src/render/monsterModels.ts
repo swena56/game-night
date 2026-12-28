@@ -894,25 +894,40 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
     b.add(part(new SmoothCone(0.07, 0.22, 12), glow(0xfde68a, 1.8), [0, 1.06, 0]));
   },
 
-  cinder_herald({ body: b, main, accent, enemy }) {
-    // Cinder Herald: ash-robed crier under a pointed cowl, ember eyes, a burning brand with a pennant, sigil on its back
-    const brand = glow(hex(enemy.accentColor, 0xfb923c), 1.5);
-    robedFigure(b, main, std('ash_trim', 0x292524, 0.9), { hem: 0.28, height: 0.7, pointed: true });
-    eyes(b, brand, 0.8, 0.16, 0.034, 0.014, 0.6);
-    sleeve(b, main, std('ash_skin', 0x57534e, 0.9), [0.15, 0.64, 0], [0.24, 0.5, 0.1]);
-    sleeve(b, main, std('ash_skin', 0x57534e, 0.9), [-0.15, 0.64, 0], [-0.2, 0.44, 0.1]);
-    b.add(limb(wood(), [0.24, 0.05, 0.1], [0.24, 0.98, 0.1], 0.018, 0.02));
-    b.add(part(lathe([[0.03, 0.95], [0.045, 0.98], [0.04, 1.02]], 14), darkIron(), [0.24, 0, 0.1]));
-    b.add(part(new THREE.OctahedronGeometry(0.07, 0), brand, [0.24, 1.07, 0.1], undefined, [0.9, 1.5, 0.9]));
-    const pennant = new THREE.Shape();
-    pennant.moveTo(0, 0);
-    pennant.lineTo(0.18, -0.03);
-    pennant.lineTo(0.12, -0.09);
-    pennant.lineTo(0.18, -0.15);
-    pennant.lineTo(0, -0.18);
-    b.add(part(slab(pennant, 0.008), accent, [0.25, 0.92, 0.1], [0, -0.3, 0]));
-    b.add(part(new SmoothTorus(0.16, 0.022, 5, 6), brand, [0, 0.55, -0.22]));
-    b.add(part(new SmoothTorus(0.08, 0.014, 5, 3), brand, [0, 0.55, -0.22]));
+  cinder_herald({ body: b, main, accent }) {
+    // Cinder Herald: a tall crier whose head is a burning iron cage, blowing a long war-horn, a ragged banner slung behind one shoulder
+    const brand = glow(0xfb923c, 1.5);
+    const ash = std('ash_skin', 0x6b625c, 0.9);
+    const iron = darkIron();
+    b.add(part(tornCloak([[0.22, 0.0], [0.17, 0.14], [0.1, 0.42], [0.145, 0.6], [0.12, 0.68], [0.05, 0.72]], 0.01, 0.1, 20), main));
+    b.add(part(tornCloak([[0.235, 0.52], [0.18, 0.62], [0.1, 0.7]], 0.01, 0.07, 16), std('ash_trim', 0x3a3330, 0.9)));
+    b.add(part(new SmoothTorus(0.112, 0.02, 5, 12), iron, [0, 0.44, 0], [Math.PI / 2, 0, 0]));
+    // the cage: a bowl, bars and a ring, fire standing out of the top
+    b.add(part(lathe([[0.03, 0.7], [0.085, 0.74], [0.105, 0.79]], 12), iron, [0, 0, 0.02]));
+    b.add(part(new SmoothTorus(0.1, 0.014, 5, 12), iron, [0, 0.9, 0.02], [Math.PI / 2, 0, 0]));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.5;
+      b.add(limb(iron, [Math.cos(a) * 0.1, 0.785, 0.02 + Math.sin(a) * 0.1], [Math.cos(a) * 0.1, 0.96, 0.02 + Math.sin(a) * 0.1], 0.011, 0.007, 4));
+    }
+    b.add(part(new SmoothSphere(0.074, 9, 7), brand, [0, 0.83, 0.02]));
+    for (const [x, y, z, w, h] of [[0, 0.95, 0.02, 0.055, 2.2], [0.05, 0.91, -0.01, 0.042, 1.8], [-0.052, 0.92, 0.03, 0.042, 1.9]]) b.add(part(new THREE.OctahedronGeometry(w, 0), brand, [x, y, z], [0, x * 9, -x * 3], [0.8, h, 0.8]));
+    // the horn, in both hands, flaring out in front
+    chain(b, accent, [[0.02, 0.77, 0.13], [0.05, 0.72, 0.28], [0.08, 0.74, 0.43]], 0.017, 0.034, 8);
+    b.add(part(new SmoothCylinder(0.095, 0.036, 0.12, 12, 1, true), accent, [0.092, 0.765, 0.485], [Math.PI / 2 - 0.35, 0, -0.2]), part(new SmoothSphere(0.05, 8, 6), brand, [0.095, 0.77, 0.485], undefined, [1, 1, 0.5]));
+    b.add(limb(main, [0.12, 0.65, 0.01], [0.25, 0.6, 0.16], 0.045, 0.062, 8), limb(ash, [0.25, 0.6, 0.16], [0.09, 0.71, 0.32], 0.026, 0.022, 6));
+    b.add(limb(main, [-0.12, 0.65, 0.01], [-0.22, 0.57, 0.12], 0.045, 0.062, 8), limb(ash, [-0.22, 0.57, 0.12], [0.02, 0.72, 0.22], 0.026, 0.022, 6));
+    // the banner
+    b.add(limb(wood(), [0.04, 0.35, -0.16], [0.17, 1.05, -0.24], 0.016, 0.014, 6), limb(wood(), [0.13, 1.0, -0.24], [0.47, 1.0, -0.24], 0.012, 0.012, 5));
+    const flag = new THREE.Shape();
+    flag.moveTo(-0.08, 0);
+    flag.lineTo(0.2, 0);
+    flag.lineTo(0.2, -0.38);
+    flag.lineTo(0.13, -0.29);
+    flag.lineTo(0.06, -0.42);
+    flag.lineTo(-0.01, -0.3);
+    flag.lineTo(-0.08, -0.36);
+    b.add(part(slab(flag, 0.014), accent, [0.26, 0.99, -0.24]));
+    mirror((s) => b.add(part(new SmoothTorus(0.062, 0.016, 5, 6), brand, [0.32, 0.84, -0.24 + s * 0.012])));
   },
 
   shade_duelist({ body: b, main, accent }) {
@@ -943,26 +958,43 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   dwarf_warlock({ body: b, main, accent }) {
-    // Hex Scribe: hooded scribe; an open grimoire floats before it with a glowing quill writing hexes
-    const runeGlow = glow(hex('#e879f9', 0xe879f9), 1.6);
-    const parchment = std('page', 0xe9dcc0, 0.9);
-    robedFigure(b, main, accent, { hem: 0.26, pointed: true });
-    eyes(b, runeGlow, 0.76, 0.16, 0.034, 0.014, 0.6);
-    sleeve(b, main, skin(), [0.15, 0.6, 0], [0.2, 0.5, 0.17]);
-    sleeve(b, main, skin(), [-0.15, 0.6, 0], [-0.2, 0.5, 0.17]);
-    // Open book: two covers and two page blocks in a shallow V
-    mirror((s) => {
-      b.add(part(new BevelBox(0.15, 0.012, 0.2), std('book_cover', 0x3b0d4a, 0.7), [s * 0.075, 0.54, 0.28], [0, 0, -s * 0.18]));
-      b.add(part(new BevelBox(0.14, 0.02, 0.18), parchment, [s * 0.07, 0.555, 0.28], [0, 0, -s * 0.18]));
-      b.add(part(new BevelBox(0.08, 0.004, 0.012), runeGlow, [s * 0.07, 0.568, 0.24], [0, 0, -s * 0.18]));
-      b.add(part(new BevelBox(0.06, 0.004, 0.012), runeGlow, [s * 0.07, 0.568, 0.29], [0, 0, -s * 0.18]));
-    });
-    b.add(part(new SmoothCone(0.012, 0.18, 6), std('quill', 0xf5f0ff, 0.6), [0.14, 0.66, 0.3], [0.3, 0, -0.5]));
-    b.add(part(new SmoothSphere(0.016, 8, 6), runeGlow, [0.1, 0.58, 0.29]));
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      b.add(part(new SmoothTorus(0.03, 0.006, 4, 4), runeGlow, [Math.cos(a) * 0.3, 0.75 + i * 0.05, Math.sin(a) * 0.3]));
+    // Hex Scribe: a squat dwarf under a huge drooping hat, scrolls fanned on its back, writing in a floating book with a quill as long as its arm
+    const runeGlow = glow(0xe879f9, 1.6);
+    const paper = std('page', 0xe9dcc0, 0.9);
+    const cover = std('book_cover', 0x3b0d4a, 0.7);
+    b.add(part(tornCloak([[0.25, 0.0], [0.235, 0.12], [0.2, 0.3], [0.185, 0.42], [0.08, 0.5]], 0.01, 0.03, 20), main, undefined, undefined, [1, 1, 0.9]));
+    b.add(part(new SmoothTorus(0.212, 0.022, 5, 16), accent, [0, 0.26, 0], [Math.PI / 2, 0, 0], [1, 0.9, 1]));
+    // face: a nose, two lit eyes in the hat's shadow, a beard to the belt
+    b.add(part(new SmoothSphere(0.1, 12, 9), voidMat(), [0, 0.56, 0.05]));
+    b.add(part(new SmoothSphere(0.034, 8, 6), skin(), [0, 0.545, 0.165], undefined, [0.95, 0.9, 1.2]));
+    mirror((s) => b.add(part(new SmoothSphere(0.024, 6, 5), runeGlow, [s * 0.048, 0.588, 0.142])));
+    b.add(part(new SmoothCone(0.115, 0.32, 10), paper, [0, 0.385, 0.15], [Math.PI + 0.12, 0, 0], [1.15, 1, 0.6]));
+    mirror((s) => b.add(limb(paper, [s * 0.02, 0.525, 0.175], [s * 0.13, 0.47, 0.19], 0.03, 0.01, 6)));
+    // the hat: brim wider than the shoulders, crown bent over at the tip
+    b.add(part(lathe([[0.29, 0.6], [0.2, 0.625], [0.12, 0.655], [0.105, 0.75], [0.065, 0.85]], 20), main, [0, 0, 0.18], [-0.28, 0, 0]));
+    b.add(part(lathe([[0.12, 0.645], [0.285, 0.592]], 20), main, [0, 0, 0.18], [-0.28, 0, 0]));
+    chain(b, main, [[0, 0.81, -0.05], [0.03, 0.9, -0.08], [0.11, 0.93, -0.13], [0.17, 0.885, -0.17]], 0.066, 0.012, 9);
+    b.add(part(new SmoothSphere(0.049, 9, 6), main, [0.03, 0.9, -0.08]), part(new SmoothSphere(0.031, 6, 5), main, [0.11, 0.93, -0.13]));
+    b.add(part(new SmoothTorus(0.119, 0.019, 5, 14), accent, [0, 0.642, -0.005], [Math.PI / 2 - 0.28, 0, 0]));
+    // scrolls on its back, fanned above the shoulders
+    for (let i = -1; i < 2; i++) {
+      const top: V3 = [i * 0.25, 0.7 - Math.abs(i) * 0.05, -0.33];
+      b.add(limb(paper, [i * 0.09, 0.3, -0.2], top, 0.04, 0.04, 8), part(new SmoothSphere(0.024, 6, 5), accent, top));
     }
+    // the book, open and floating, runes standing off the page
+    mirror((s) => {
+      b.add(part(new BevelBox(0.17, 0.016, 0.22), cover, [s * 0.084, 0.42, 0.37], [0.35, 0, s * 0.2]), part(new BevelBox(0.155, 0.02, 0.2), paper, [s * 0.08, 0.435, 0.372], [0.35, 0, s * 0.2]));
+      b.add(part(new BevelBox(0.09, 0.006, 0.016), runeGlow, [s * 0.08, 0.47, 0.335], [0.35, 0, s * 0.2]), part(new BevelBox(0.07, 0.006, 0.016), runeGlow, [s * 0.08, 0.452, 0.385], [0.35, 0, s * 0.2]));
+    });
+    // left hand under the book, right hand high with the quill
+    b.add(limb(main, [-0.16, 0.43, 0.03], [-0.26, 0.36, 0.2], 0.055, 0.065, 8), part(new SmoothSphere(0.04, 7, 6), skin(), [-0.25, 0.36, 0.25]));
+    b.add(limb(main, [0.16, 0.43, 0.03], [0.32, 0.46, 0.16], 0.055, 0.065, 8), part(new SmoothSphere(0.04, 7, 6), skin(), [0.335, 0.48, 0.2]));
+    const feather = new THREE.Shape();
+    feather.moveTo(0, 0);
+    feather.quadraticCurveTo(0.075, 0.16, 0.02, 0.4);
+    feather.quadraticCurveTo(-0.05, 0.22, 0, 0);
+    b.add(part(new THREE.ShapeGeometry(feather, 5), std('quill_feather', 0xf5f0ff, 0.6, 0, { side: THREE.DoubleSide }), [0.33, 0.47, 0.23], [-0.2, 0.5, -0.45]));
+    b.add(part(new SmoothCone(0.014, 0.09, 5), runeGlow, [0.31, 0.43, 0.25], [Math.PI, 0, -0.45]));
   },
 
   thief(c) {
@@ -998,24 +1030,44 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
 
   shaman(c) {
     const { body: b, main, accent } = c;
-    // Spark Weaver: robed storm-caller in a feathered mask, staff wound with copper coils and a crackling spark
+    // Spark Weaver: a storm-caller behind a tall painted mask, a fan of feathers over it, a wide poncho, a staff that holds lightning in a copper hoop
     const spark = glow(0x93c5fd, 1.8);
-    const copper = std('copper', 0xc0703a, 0.35, 0.8);
-    robedFigure(b, main, accent, { hem: 0.26 });
-    // Feathered mask over the hood
-    b.add(part(slab(roundRect(0.14, 0.17, 0.05), 0.03), accent, [0, 0.75, 0.13]));
-    mirror((s) => b.add(part(new BevelBox(0.04, 0.014, 0.02), voidMat(), [s * 0.035, 0.77, 0.15], [0, 0, s * 0.25])));
-    eyes(b, spark, 0.77, 0.155, 0.035, 0.01, 0.6);
-    for (let i = -2; i <= 2; i++) {
-      b.add(part(new SmoothCone(0.025, 0.22, 8), i % 2 ? accent : std('feather_white', 0xe5e7eb, 0.8), [i * 0.045, 0.9, 0.04], [-0.2, 0, -i * 0.28], [1, 1, 0.35]));
+    const copper = std('weaver_copper', 0xd07a3e, 0.4, 0.45);
+    const white = std('feather_white', 0xe5e7eb, 0.8);
+    b.add(part(robe([[0.19, 0.0], [0.17, 0.1], [0.12, 0.4]], 7, 0.03, 20), std('weaver_skirt', 0x5b3a1e, 0.9)));
+    b.add(part(tornCloak([[0.32, 0.27], [0.27, 0.42], [0.17, 0.57], [0.07, 0.65]], 0.01, 0.075, 24), main));
+    b.add(part(tornCloak([[0.33, 0.265], [0.31, 0.32]], 0.01, 0.075, 24), accent, [0, 0.004, 0]));
+    // Mask: longer than the head, brow and nose in relief
+    b.add(part(new SmoothSphere(0.1, 12, 9), main, [0, 0.75, 0.0]));
+    const face: V3 = [-0.16, 0, 0];
+    b.add(part(slab(roundRect(0.2, 0.31, 0.08), 0.036), white, [0, 0.755, 0.11], face));
+    b.add(part(new BevelBox(0.19, 0.03, 0.03), copper, [0, 0.838, 0.138], face), part(new BevelBox(0.032, 0.13, 0.036), copper, [0, 0.75, 0.138], face));
+    mirror((s) => {
+      b.add(part(new BevelBox(0.066, 0.034, 0.024), spark, [s * 0.054, 0.792, 0.146], [-0.16, 0, s * 0.3]));
+      b.add(part(new BevelBox(0.016, 0.075, 0.012), accent, [s * 0.062, 0.7, 0.127], [-0.16, 0, s * 0.3]));
+    });
+    b.add(part(new BevelBox(0.07, 0.022, 0.02), voidMat(), [0, 0.655, 0.115], face));
+    for (let i = -4; i <= 4; i++) {
+      const a = i * 0.32;
+      const far = i % 2 ? 0.27 : 0.32;
+      b.add(part(new SmoothCone(0.042, 0.24, 6), i % 2 ? accent : white, [Math.sin(a) * far * 0.72, 0.77 + Math.cos(a) * far * 0.72, 0.05], [-0.16, 0, -a], [1, 1, 0.3]));
     }
-    hang(c, 'armL', [-0.15, 0.6, 0], () => sleeve(b, main, skin(), [-0.15, 0.6, 0], [-0.22, 0.48, 0.12]));
-    hang(c, 'armR', [0.15, 0.6, 0], () => {
-      sleeve(b, main, skin(), [0.15, 0.6, 0], [0.24, 0.5, 0.1]);
-      b.add(limb(wood(), [0.24, 0.04, 0.08], [0.24, 0.92, 0.08], 0.016, 0.02));
-      for (let i = 0; i < 5; i++) b.add(part(new SmoothTorus(0.026, 0.006, 6, 14), copper, [0.24, 0.72 + i * 0.035, 0.08], [Math.PI / 2, 0, 0]));
-      b.add(part(new THREE.IcosahedronGeometry(0.065, 0), spark, [0.24, 0.99, 0.08]));
-      b.add(part(new SmoothTorus(0.08, 0.006, 4, 20), spark, [0.24, 0.99, 0.08], [0.6, 0.3, 0]));
+    hang(c, 'armL', [-0.15, 0.58, 0.02], () => {
+      b.add(limb(main, [-0.13, 0.58, 0.02], [-0.28, 0.49, 0.12], 0.045, 0.06, 8), limb(skin(), [-0.28, 0.49, 0.12], [-0.32, 0.5, 0.21], 0.028, 0.024, 7));
+      b.add(part(new SmoothSphere(0.036, 7, 6), skin(), [-0.325, 0.505, 0.225]));
+      b.add(part(new SmoothTorus(0.036, 0.012, 5, 9), copper, [-0.295, 0.493, 0.155], [0.2, -0.4, 0]));
+    });
+    hang(c, 'armR', [0.15, 0.58, 0.02], () => {
+      b.add(limb(main, [0.13, 0.58, 0.02], [0.28, 0.5, 0.1], 0.045, 0.06, 8), limb(skin(), [0.28, 0.5, 0.1], [0.34, 0.5, 0.17], 0.028, 0.024, 7));
+      b.add(part(new SmoothSphere(0.036, 7, 6), skin(), [0.35, 0.5, 0.18]));
+      b.add(limb(std('weaver_skirt', 0x5b3a1e, 0.9), [0.35, 0.03, 0.18], [0.35, 0.86, 0.18], 0.018, 0.02, 7));
+      b.add(part(new SmoothTorus(0.105, 0.016, 6, 18, Math.PI * 1.7), copper, [0.35, 0.97, 0.18], [0, 0, Math.PI * 0.65]));
+      for (let i = 0; i < 3; i++) b.add(part(new SmoothTorus(0.026, 0.009, 5, 9), copper, [0.35, 0.72 + i * 0.045, 0.18], [Math.PI / 2, 0, 0]));
+      b.add(part(new THREE.IcosahedronGeometry(0.052, 0), spark, [0.35, 0.97, 0.18]));
+      for (let i = 0; i < 3; i++) {
+        const a = 0.5 + i * 2.1;
+        b.add(limb(spark, [0.35, 0.97, 0.18], [0.35 + Math.cos(a) * 0.095, 0.97 + Math.sin(a) * 0.095, 0.18], 0.012, 0.004, 4));
+      }
     });
   },
   crab({ body: b, main, accent, rig }) {
@@ -1254,15 +1306,28 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   },
 
   cultist_acolyte(ctx) {
-    // Cultist Acolyte: hooded robe with glowing purple ward-orb and rune sash
-    const { body: b, main, accent } = ctx;
+    // Cultist Acolyte: bare arms thrown up to hold a ward-orb over a crescent crown, a slate mask with one eye, a robe trailing behind
+    const { body: b, accent } = ctx;
     const orb = glow(0xc084fc, 1.4);
-    const robeMat = std('cultist_robe', 0x3b0764, 0.85);
-    robedFigure(b, robeMat, accent, { hem: 0.25 });
-    eyes(b, orb, 0.76, 0.16, 0.032, 0.012, 0.5);
-    sleeve(b, robeMat, skin(), [0.14, 0.6, 0], [0.22, 0.5, 0.16]);
-    sleeve(b, robeMat, skin(), [-0.14, 0.6, 0], [-0.2, 0.44, 0.1]);
-    b.add(part(new SmoothSphere(0.06, 12, 10), orb, [0.22, 0.54, 0.18]));
+    const cloth = std('acolyte_robe', 0x6a3a9c, 0.85, 0, { side: THREE.DoubleSide });
+    b.add(part(tornCloak([[0.2, 0.0], [0.15, 0.13], [0.085, 0.34], [0.12, 0.5], [0.1, 0.58], [0.045, 0.62]], 0.01, 0.05, 20), cloth, [0, 0, 0], undefined, [1, 1, 1.05]));
+    b.add(part(new BevelBox(0.22, 0.012, 0.24), cloth, [0, 0.012, -0.24], [0, 0.1, 0])); // the train
+    b.add(part(new SmoothTorus(0.095, 0.02, 5, 12), accent, [0, 0.345, 0], [Math.PI / 2, 0, 0]), part(new BevelBox(0.06, 0.25, 0.012), accent, [0, 0.21, 0.125], [-0.3, 0, 0]));
+    // cowl thrown back off a face that is all mask
+    b.add(part(new SmoothTorus(0.088, 0.04, 6, 9), cloth, [0, 0.62, -0.01], [Math.PI / 2 - 0.35, 0, 0]));
+    b.add(part(new SmoothSphere(0.095, 12, 9), cloth, [0, 0.715, 0.018], undefined, [0.96, 1.06, 1.02]));
+    b.add(part(new SmoothSphere(0.103, 12, 8, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.2, Math.PI * 0.55), accent, [0, 0.715, 0.022], undefined, [0.92, 1.05, 1]));
+    b.add(part(new SmoothSphere(0.036, 9, 7), voidMat(), [0, 0.735, 0.108], [-0.2, 0, 0], [1.35, 0.75, 0.5]), part(new SmoothSphere(0.019, 7, 6), orb, [0, 0.737, 0.126]));
+    // crescent crown: two long points
+    mirror((s) => chain(b, accent, [[0, 0.8, -0.03], [s * 0.1, 0.815, -0.03], [s * 0.175, 0.89, -0.03], [s * 0.18, 0.985, -0.03]], 0.026, 0.005));
+    // both arms up, sleeves fallen to the shoulder
+    mirror((s) => {
+      b.add(limb(cloth, [s * 0.1, 0.56, 0.01], [s * 0.2, 0.66, 0.07], 0.045, 0.062, 8));
+      b.add(limb(skin(), [s * 0.17, 0.63, 0.05], [s * 0.225, 0.76, 0.12], 0.028, 0.025, 7), limb(skin(), [s * 0.225, 0.76, 0.12], [s * 0.1, 0.95, 0.15], 0.025, 0.02, 7));
+      b.add(part(new SmoothSphere(0.032, 7, 6), skin(), [s * 0.092, 0.965, 0.152], undefined, [0.8, 1.3, 1]));
+    });
+    b.add(part(new SmoothSphere(0.074, 12, 9), orb, [0, 1.0, 0.155]));
+    b.add(part(new SmoothTorus(0.115, 0.007, 4, 18), orb, [0, 1.0, 0.155], [1.2, 0.35, 0]));
   },
 
   clockwork_repairer({ body: b, main, accent }) {

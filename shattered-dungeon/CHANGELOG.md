@@ -2,6 +2,13 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.6 (in progress): look and sound
+
+### Creatures
+- Twelve creatures are rebuilt so you know each by its outline alone, at play size and in torchlight: Cavern Shrieker, Gilded Husk, Brass Acolyte, Skeleton, Loot Gremlin, Cutpurse Shade, Cistern Jelly, Bone Necromancer, Spark Weaver, Hex Scribe, Cinder Herald and Cultist Acolyte.
+- The casters no longer share one robe: a tall mask and feathers, a huge hat and quill, a burning cage for a head, raised arms with an orb, a horned skull.
+- All twelve are lighter to draw than before.
+
 ## 1.5.1: kicks you can aim, and small faults
 
 ### Kicks and powder kegs
