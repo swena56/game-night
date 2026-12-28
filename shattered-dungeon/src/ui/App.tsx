@@ -76,6 +76,7 @@ import { setSoakVariant,SOAK_VARIANTS,soakOverrides,type SoakVariant } from '../
 import type { TorchwornDiagWindow } from '../devDiagnostics';
 import type { DungeonAudio } from '../audio/sound';
 import { CALM_MUSIC,fightMusic } from '../audio/fightMusic';
+import { hintedGuardian } from '../audio/guardianThemes';
 import type { EventSoundContext } from '../audio/eventSounds';
 import { saveDelay,deleteGameSlot,loadGameSlot,loadLifetimeStats,loadPrefs,loadUnlockedAchievements,quarantineSave,saveGameSlot,readSlotMark,type SlotMark,savePrefs,unlockAchievementIds,ACHIEVEMENTS,mergeCodex,recordExpeditionProgress,shouldShowConventionalDepth,recordJournalEntry,cloakTint,type UserPreferences } from '../save/storage';
 import { markImmutableFloorSnapshot } from '../save/floorStore';
@@ -2909,6 +2910,8 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const music = eng.state.status === 'playing' ? fightMusic(fl, fightMusicRef.current) : CALM_MUSIC;
     fightMusicRef.current = music;
     audioRef.current?.setCombatIntensityTier(music.tier);
+    audioRef.current?.setGuardianTheme(music.guardian, music.stage);
+    audioRef.current?.setThemeHint(coopStateRef.current?.match ? null : hintedGuardian(fl.depth, eng.state.config.maxDepth));
 
     if (prevHpRef.current !== null && h.hp < prevHpRef.current && !prefs.reduceMotion) {
       setHpFlash(true);

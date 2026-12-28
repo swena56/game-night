@@ -437,7 +437,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 ### Stage 5: look, voice and story (1.6)
 
 #### TW-501 One art pass
-**P2 · L · risk: no natural end · status: high quality, uneven · needs: 005, 505**
+**P2 · L · risk: no natural end · status: twelve rebuilt in 1.6; the naming test is still open · needs: 005, 505**
 - **Evidence:** everything is modelled in code; no model file is used. The 44 creature kinds had automatic geometry checks, and the visual review was never finished. #2782 called goblins low quality.
 - **Problem:** pieces from many rounds don't always look like one hand. **Solution:** a two-page style sheet, then a review of every creature at play zoom, ranked by how often it is met; rework the worst twelve.
 - **Player benefit:** the place feels like one place, and foes are known by outline. **Approach:** stay procedural for architecture, props, water, fire and decals. Try **one** guardian made in Blender before deciding on more: figures with bending limbs are where code-built models are weakest. **Files:** `render/monsterModels.ts`, `render/models.ts`, `render/modelKit.ts`, `dev/gallery.ts`.
@@ -458,7 +458,7 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
 - **Accept when:** the blow, the sound and the number land together at both speeds. **Test:** `foe_joints`, `combat_feel`; side-by-side pictures from `dev/gallery.html?set=enemies&only=crab&attack=0.4` (add `&joints=0` for the old look). **Performance:** input is never held back; draw calls per foe no higher; reduced motion shows the stance but moves nothing. **Done:** stops at twelve.
 
 #### TW-503 Voice of the deep
-**P2 · M · risk: taste · status: synthesised, layered, regional · needs: ears**
+**P2 · M · risk: taste · status: five guardian themes and hints in 1.6; the region test is still open · needs: ears**
 - **Evidence:** swings measured near the background level before 1.0.3 raised them; nobody has judged it on two phones. Guardians share musical layers.
 - **Problem:** correct sound, little identity. **Solution:** a short theme per guardian, hinted at on the floors before; the music leaves when the torch does; different distances sound different.
 - **Player benefit:** hears danger and place. **Approach:** stay synthesised; listen for an hour first. **Files:** `audio/sound.ts`, `audio/mixer.ts`, `audio/guardianVoices.ts`.
@@ -741,7 +741,7 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | **1. Faults (1.5.1)** | What the weekly fuzz found, and two browser checks that failed. Below | Claude | A fuzz run and seven nightlies in a row without a false alarm (TW-002) |
 | **2. Play it** | Four sittings, how foes move, and the benchmark on real devices: [hand-play-1.5.md](hand-play-1.5.md) | Owner | Each question there has an answer |
 | **3. Answer what was felt** | Only the change the table names, one at a time, 120 runs each. Then the largest cost the benchmark shows (TW-505): draw less while nothing moves | Claude | The owner plays the changed part again; an hour on a phone without losing the picture |
-| **4. Look and sound (1.6)** | The twelve weakest creatures (TW-501), a theme for each guardian (TW-503), touch-ups to how foes move (TW-502) | Claude builds, the owner picks and listens | The owner approves the pictures and each theme |
+| **4. Look and sound (1.6)** | The twelve weakest creatures (TW-501), a theme for each guardian (TW-503), touch-ups to how foes move (TW-502) | Claude builds, the owner picks and listens | **Built as 1.6.0.** The owner chose the twelve and left the themes to Claude, who put in all five on measurements (no shrill notes, warnings 8 to 12 dB louder). Still wanted: the owner's ears, and notes on how foes move |
 | **5. Open reports** | 184 are open, and most are built. Try the ones from people, sort the idea lists, bring one list | Claude | The owner has approved the list |
 
 ```

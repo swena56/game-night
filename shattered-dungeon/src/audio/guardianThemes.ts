@@ -3,6 +3,8 @@
  * character as its voice (guardianVoices.ts). `pattern` is heard twice, then `answer` twice. A second voice joins at the
  * second stage and a running line at the third, so the fight can be followed by ear.
  */
+import { getRegionForDepth, REGION_META } from '../core/content';
+import { isBossDepth } from '../core/dungeon';
 import type { EnemyKind } from '../core/types';
 
 export interface GuardianTheme {
@@ -71,11 +73,11 @@ export const GUARDIAN_THEMES: Partial<Record<EnemyKind, GuardianTheme>> = {
   },
 };
 
-const GUARDIAN_AT: Record<number, EnemyKind> = { 5: 'mire_sovereign', 10: 'razor_phantom', 15: 'ironclad_colossus', 20: 'sovereign_auric', 25: 'vaelor' };
-
-/** Whose theme is hinted at on this floor: the guardian's one or two floors below. */
-export function hintedGuardian(depth: number): EnemyKind | null {
-  return GUARDIAN_AT[depth + 1] ?? GUARDIAN_AT[depth + 2] ?? null;
+/** Whose theme is hinted at on this floor: the guardian's one or two floors below, in a run `maxDepth` floors deep. */
+export function hintedGuardian(depth: number, maxDepth = 25): EnemyKind | null {
+  if (isBossDepth(depth, maxDepth)) return null; // this floor has a guardian of its own
+  for (const at of [depth + 1, depth + 2]) if (at <= maxDepth && isBossDepth(at, maxDepth)) return REGION_META[getRegionForDepth(at)].bossKind;
+  return null;
 }
 
 /** The hint: how the theme opens, as frequencies for the second half of a bar (0 is a rest). */

@@ -706,7 +706,7 @@ export class DungeonAudio {
       return;
     }
     // the guardian below: how its theme opens, under the bar where the region's own tune thins out
-    if (this.themeHint && bar % 4 === 3 && step >= theme.pattern.length / 2) {
+    if (this.themeHint && !this.torchIsOut() && bar % 4 === 3 && step >= theme.pattern.length / 2) {
       const f = hintNotes(this.themeHint)[step - theme.pattern.length / 2];
       if (f) this.musicNote(ctx, { freq: f, wave: this.themeHint.wave, gain: 0.05 * droneMix, dur: stepS(theme) * 1.6, at: now, out: filter, slide: this.themeHint.slide });
       return;
@@ -726,14 +726,18 @@ export class DungeonAudio {
     osc.stop(now + dur + 0.04);
   }
 
-  /** One step of a guardian's theme: the tune, a second voice from stage 2 and a running line from stage 3. */
+  /**
+   * One step of a guardian's theme: the tune, a second voice from stage 2 and a running line from stage 3. The tune leaves
+   * with the light, as a region's does, but the stage's own voices stay: they say how far the fight has gone.
+   */
   private playThemeNote(ctx: AudioContext, theme: GuardianTheme, idx: number, step: number, at: number, out: AudioNode): void {
     const s = stepS(theme);
     if (idx >= 0) {
       const freq = theme.scale[idx];
       const dur = s * theme.ring;
-      this.musicNote(ctx, { freq, wave: theme.wave, gain: 0.1, dur, at, out, slide: theme.slide });
-      if (theme.overtone) this.musicNote(ctx, { freq: freq * theme.overtone.ratio, wave: theme.wave, gain: 0.1 * theme.overtone.gain, dur: dur * 0.7, at, out });
+      const lit = !this.torchIsOut();
+      if (lit) this.musicNote(ctx, { freq, wave: theme.wave, gain: 0.1, dur, at, out, slide: theme.slide });
+      if (lit && theme.overtone) this.musicNote(ctx, { freq: freq * theme.overtone.ratio, wave: theme.wave, gain: 0.1 * theme.overtone.gain, dur: dur * 0.7, at, out });
       if (this.guardianStage >= 2) this.musicNote(ctx, { freq: freq * theme.second, wave: 'triangle', gain: 0.06, dur, at, out });
     }
     if (this.guardianStage >= 3) this.musicNote(ctx, { freq: theme.scale[theme.run[step % 4]] * 2, wave: 'triangle', gain: 0.035, dur: s * 0.45, at: at + s / 2, out });

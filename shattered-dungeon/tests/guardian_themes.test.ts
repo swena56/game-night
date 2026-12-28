@@ -4,8 +4,10 @@ import { GUARDIAN_THEMES, hintedGuardian, hintNotes } from '../src/audio/guardia
 import { GUARDIAN_VOICES } from '../src/audio/guardianVoices';
 import { DungeonAudio } from '../src/audio/sound';
 import { createEnemyFromTemplate } from '../src/core/content';
+import { generateFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
 import type { Enemy, EnemyKind } from '../src/core/types';
+import { describeSoundCaption } from '../src/ui/accessibility';
 
 function room() {
   const eng = new GameEngine({ heroClass: 'warrior', seed: 'MUSIC', difficulty: 'normal', maxDepth: 5 });
@@ -54,6 +56,10 @@ describe('how hard the music plays', () => {
   });
 });
 
+let ids = 0;
+/** The guardian that floor really has. */
+const bossOn = (depth: number, maxDepth = 10) => generateFloor(depth, 7, 'normal', () => `g${++ids}`, maxDepth).enemies.find((e) => e.isBoss)!.kind;
+
 /** A context that remembers every tone: its pitches and when it starts. */
 function listen() {
   const tones: { hz: number; at: number }[] = [];
@@ -94,8 +100,12 @@ describe('guardian themes', () => {
   });
 
   it('is hinted at on the two floors before its guardian, and nowhere else', () => {
-    expect([1, 2, 3, 4, 5, 8, 9, 10, 24, 25, 26].map(hintedGuardian)).toEqual([
+    expect([1, 2, 3, 4, 5, 8, 9, 10, 24, 25, 26].map((d) => hintedGuardian(d))).toEqual([
       null, null, 'mire_sovereign', 'mire_sovereign', null, 'razor_phantom', 'razor_phantom', null, 'vaelor', null, null]);
+    // a short run keeps its guardians on 3, 6 and 10, and an endless one starts again below 25
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((d) => hintedGuardian(d, 10))).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((d) => ([1, 2].includes(d) ? bossOn(3) : [4, 5].includes(d) ? bossOn(6) : [8, 9].includes(d) ? bossOn(10) : null)));
+    expect([28, 29].map((d) => hintedGuardian(d, 999))).toEqual([bossOn(30, 999), bossOn(30, 999)]);
   });
 
   it('takes over from the region and gains a voice at each stage', () => {
@@ -118,6 +128,24 @@ describe('guardian themes', () => {
     const notes = hintNotes(GUARDIAN_THEMES.mire_sovereign!).filter(Boolean);
     const bars = [0, 1, 2, 3].map((i) => bar(i * 100).filter((hz) => notes.includes(hz)).length);
     expect(bars).toEqual([0, 0, 0, notes.length]);
+  });
+
+  it('loses its tune with the torch, but not the voices that tell its stage, nor lets a hint through', () => {
+    const { audio, bar } = listen();
+    const theme = GUARDIAN_THEMES.vaelor!;
+    audio.setTorchFuel(0.5, false);
+    audio.setGuardianTheme('vaelor', 1);
+    expect(new Set(bar(0))).toEqual(new Set([theme.bassHz]));
+    audio.setGuardianTheme('vaelor', 3);
+    expect(bar(100).length).toBeGreaterThan(16);
+    audio.setGuardianTheme(null);
+    audio.setThemeHint('mire_sovereign');
+    expect(new Set([1, 2, 3, 4].flatMap((i) => bar(i * 200))).size).toBe(1);
+  });
+
+  it('is named in the captions when its guardian wakes', () => {
+    const caption = describeSoundCaption({ type: 'boss_awake', kind: 'vaelor', enemyId: 'v', x: 3, y: 1, name: 'Vaelor' }, { x: 1, y: 1 });
+    expect(caption?.text).toBe('Vaelor rises, to two notes grinding against each other');
   });
 
   it('leaves only the drone when the torch is out, and is silent with the music off', () => {

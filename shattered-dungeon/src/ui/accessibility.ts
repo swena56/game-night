@@ -1,3 +1,4 @@
+import { GUARDIAN_THEMES } from '../audio/guardianThemes';
 import { sealDef } from '../core/sealedWays';
 import { awarenessState } from '../core/awareness';
 import { SANITY } from '../core/sanity';
@@ -199,7 +200,7 @@ export function describeSoundCaption(
         priority: 'high',
       };
     case 'boss_awake':
-      return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: `${ev.name} rises`, priority: 'high' };
+      return { id: captionSeq++, direction: relativeDirection(heroPos.x, heroPos.y, ev.x, ev.y), text: `${ev.name} rises${GUARDIAN_THEMES[ev.kind] ? `, to ${GUARDIAN_THEMES[ev.kind]!.caption}` : ''}`, priority: 'high' };
     case 'boss_phase':
       return {
         id: captionSeq++,

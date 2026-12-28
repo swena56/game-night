@@ -2,12 +2,18 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## 1.6 (in progress): look and sound
+## 1.6.0: look and sound
 
 ### Creatures
 - Twelve creatures are rebuilt so you know each by its outline alone, at play size and in torchlight: Cavern Shrieker, Gilded Husk, Brass Acolyte, Skeleton, Loot Gremlin, Cutpurse Shade, Cistern Jelly, Bone Necromancer, Spark Weaver, Hex Scribe, Cinder Herald and Cultist Acolyte.
 - The casters no longer share one robe: a tall mask and feathers, a huge hat and quill, a burning cage for a head, raised arms with an orb, a horned skull.
 - All twelve are lighter to draw than before.
+
+### Music
+- Each guardian has a theme of its own in its fight, and it gains a voice at every stage: the Mire Sovereign, Vex, the Ironclad Colossus, Auric and Vaelor.
+- On the two floors above a guardian, a few notes of its theme come through the region's tune.
+- With the torch out, the theme's tune falls silent like the region's. Its later stages can still be heard.
+- With captions on, the line for a waking guardian says what its theme sounds like.
 
 ## 1.5.1: kicks you can aim, and small faults
 
