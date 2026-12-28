@@ -1,6 +1,6 @@
 import { r as k, j as e, R as F } from "./shattered-chunk-react-XGxoARbO.js";
-import { cY as W, eJ as B, dQ as y, eK as G, eL as M, eM as H, ea as L, eN as D, eO as Y, eP as X, eQ as U, eR as q, eS as K, eT as Q, eU as V, eV as J, eW as Z, eX as I, eY as P, eZ as tt, e_ as et, e$ as _, f0 as O, f1 as st, f2 as at, eA as ot, f3 as lt, f4 as nt, f5 as it, eu as rt, f6 as dt, f7 as ct, b0 as ht, az as T, U as N, f8 as pt, bb as ut, f9 as mt } from "./shattered-chunk-gameNightEntry-ymntmiGq.js";
-const A = {
+import { cY as W, eM as B, dT as y, eN as G, eO as M, eP as D, ed as L, eQ as H, eR as Y, eS as X, eT as U, eU as q, eV as V, eW as K, eX as Q, eY as J, eZ as Z, e_ as I, e$ as P, f0 as tt, f1 as et, f2 as _, f3 as O, f4 as st, f5 as at, eD as ot, f6 as lt, f7 as nt, f8 as it, ex as rt, f9 as dt, fa as ct, b0 as ht, az as T, U as N, fb as pt, bb as ut, fc as mt } from "./shattered-chunk-gameNightEntry-0Nfu1tL0.js";
+const R = {
   "#": y.Wall,
   ".": y.Floor,
   "+": y.DoorClosed,
@@ -18,7 +18,7 @@ function S(t, n, l = {}) {
   const i = /* @__PURE__ */ new Map();
   t.forEach((f, s) => [...f].forEach((a, h) => {
     const d = r.tiles[(s + 1) * r.width + h + 1];
-    d.type = A[a] ?? y.Floor, d.type !== y.Wall && (d.roomId = 0), a in A || i.set(a, { x: h + 1, y: s + 1 });
+    d.type = R[a] ?? y.Floor, d.type !== y.Wall && (d.roomId = 0), a in R || i.set(a, { x: h + 1, y: s + 1 });
   }));
   const m = (f) => {
     const s = i.get(f);
@@ -33,13 +33,13 @@ function S(t, n, l = {}) {
   }
   return p.debugResync(), { eng: p, floor: r, foes: u, at: m };
 }
-function R(t) {
+function z(t) {
   return Object.entries(t.foes).map(([n, l]) => l.hp <= 0 ? `${n} ${l.kind}: dead` : `${n} ${l.kind} (${l.x},${l.y}) ${M(l)}${l.aiState === "sleeping" ? ", asleep" : ""}${l.targetX !== null ? ` -> (${l.targetX},${l.targetY})` : ""} hp ${l.hp}`).join("; ");
 }
 function v(t, n, l = () => t.eng.waitTurn()) {
-  const p = [`start: ${R(t)}`];
+  const p = [`start: ${z(t)}`];
   for (let r = 0; r < n; r++)
-    l(r), p.push(`turn ${r + 1}: ${R(t)}`);
+    l(r), p.push(`turn ${r + 1}: ${z(t)}`);
   return p;
 }
 const xt = [
@@ -117,11 +117,11 @@ const xt = [
   searching: "#c084fc",
   disengaged: "#38bdf8"
 }, yt = (t) => {
-  const n = Q(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
+  const n = K(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
   return `
-    ${V(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
+    ${Q(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
 }, b = 7, jt = ({ engine: t }) => {
-  const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = H(i).at(-1);
+  const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = D(i).at(-1);
   k.useEffect(() => {
     const a = n.current?.getContext("2d");
     if (!a) return;
@@ -132,7 +132,7 @@ const xt = [
         if (x.type !== y.Void) {
           if (L(x.type)) a.fillStyle = "#1e293b";
           else if (l === "light") {
-            const o = D(i, $, d, { hero: m }).brightness;
+            const o = H(i, $, d, { hero: m }).brightness;
             a.fillStyle = `rgb(${Math.round(24 + o * 231)},${Math.round(24 + o * 190)},${Math.round(32 + o * 90)})`;
           } else if (l === "noise") {
             const o = u ? u.field[d * i.width + $] : 9999;
@@ -182,7 +182,7 @@ const xt = [
 `) }),
     /* @__PURE__ */ e.jsx("div", { style: { fontSize: "var(--spd-fs-xs)" }, children: Object.keys(E).map((a) => /* @__PURE__ */ e.jsxs("span", { style: { color: E[a], marginRight: 6 }, children: [
       "● ",
-      K[a].label.split(":")[0].split(" —")[0]
+      V[a].label.split(":")[0].split(" —")[0]
     ] }, a)) })
   ] });
 }, $t = ["weapon", "armor", "ring"];
@@ -227,7 +227,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
       wt(t)
     ] })
   ] });
-}, St = Object.keys(_), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, z = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), vt = ({ engine: t }) => {
+}, St = Object.keys(_), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, A = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), vt = ({ engine: t }) => {
   const n = t.getFloor(), l = lt(n), p = n.enemies.find((s) => s.isBoss && s.hp > 0), r = t.state.hero;
   if (!l) return null;
   const c = 11, i = p?.windup?.tiles ?? [], m = i.length ? nt(n, r, i) ?? [] : [], j = p ? it(n, p.x, p.y, r.x, r.y, { avoidHazards: !1, allowGoalOccupied: !0 }) : [], u = (s) => `${(s.x - l.x + 0.5) * c},${(s.y - l.y + 0.5) * c}`, f = [];
@@ -245,7 +245,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
     /* @__PURE__ */ e.jsx("circle", { cx: (r.x - l.x + 0.5) * c, cy: (r.y - l.y + 0.5) * c, r: 4, fill: "#60a5fa" })
   ] });
 }, Ct = ({ engine: t, onRefresh: n }) => {
-  const [l, p] = F.useState(""), r = F.useRef(z(t.state.turn));
+  const [l, p] = F.useState(""), r = F.useRef(A(t.state.turn));
   F.useEffect(() => t.events.subscribe((s) => {
     const a = r.current, h = (d) => {
       a.log = [...a.log.slice(-39), `${t.state.turn} ${d}`];
@@ -258,7 +258,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-boss-lab", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Encounter laboratory" }) }),
     /* @__PURE__ */ e.jsx("div", { children: St.map((s, a) => /* @__PURE__ */ e.jsx("button", { className: "spd-btn", style: C, "data-testid": `boss-lab-${s}`, onClick: m(() => {
-      t.debugVisitBoss((a + 1) * 5), r.current = z(t.state.turn);
+      t.debugVisitBoss((a + 1) * 5), r.current = A(t.state.turn);
     }), children: s.replace(/_/g, " ") }, s)) }),
     c && i && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
       /* @__PURE__ */ e.jsxs("div", { children: [
