@@ -16,6 +16,9 @@ export const MIN_FLOOR_KINDS = 4;
 
 type Table = { item: EnemyKind; weight: number }[];
 
+/** The lessons of floors 1 and 2 are taught by these two (companies.ts), so every run has them. */
+const LESSON_KINDS: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['rat', 'gnoll']);
+
 /** The kinds that stay away from `region` in the run with this seed. `tables` are the region's five spawn tables. */
 export function castOut(runSeed: string, region: RegionId, tables: readonly Table[]): Set<EnemyKind> {
   const perFloor = tables.map((t) => t.filter((e) => e.weight > 0).map((e) => e.item));
@@ -26,6 +29,7 @@ export function castOut(runSeed: string, region: RegionId, tables: readonly Tabl
   const out = new Set<EnemyKind>();
   for (const kind of kinds) {
     if (out.size >= want) break;
+    if (LESSON_KINDS.has(kind)) continue;
     const fits = perFloor.every((floor) => !floor.includes(kind) || floor.filter((k) => k !== kind && !out.has(k)).length >= Math.min(MIN_FLOOR_KINDS, floor.length));
     if (fits) out.add(kind);
   }

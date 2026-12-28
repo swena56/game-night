@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { lessonCompany } from '../src/core/companies';
+import { HEAVIES_PAIR_FROM, lessonCompany } from '../src/core/companies';
 import { CoopEngine } from '../src/core/coopEngine';
 import { generateFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
 import { readRunCode, setupOf, writeRunCode } from '../src/core/runCode';
 import type { DungeonFloor, GameConfig } from '../src/core/types';
+import { standing } from '../src/sim/earlyCost';
 import { nextContextTip } from '../src/ui/contextTips';
 
 const floorOf = (depth: number, seed: number, lessons = true): DungeonFloor => {
@@ -64,4 +65,33 @@ describe('the first three floors ask something (TW-809)', () => {
     f.tiles[p.y * f.width + p.x].visible = true;
     expect(nextContextTip(e.state, ['first_threat'])?.id).toBe('lesson_1');
   });
+});
+
+describe('early groups are not all alike (1.10)', () => {
+  const count = (depth: number, floors: number) => {
+    const t = { foes: 0, alone: 0, groups: 0, oneRole: 0 };
+    for (let s = 0; s < floors; s++) for (const [k, v] of Object.entries(standing(floorOf(depth, s * 7919 + depth)))) t[k as keyof typeof t] += v;
+    return t;
+  };
+
+  it('floors 1 and 2 hold more than plain packs, and few foes stand alone', () => {
+    const [one, two] = [count(1, 40), count(2, 40)];
+    expect(one.oneRole / one.groups).toBeLessThan(0.82); // 94% before
+    expect(two.oneRole / two.groups).toBeLessThan(0.65); // 77% before
+    for (const t of [one, two, count(4, 25)]) expect(t.alone / t.foes).toBeLessThan(0.4);
+  }, 30000);
+
+  it('the first floors of the prison never set two of its heavies side by side in one group', () => {
+    let groups = 0;
+    for (const depth of [6, HEAVIES_PAIR_FROM - 1]) for (let s = 0; s < 30; s++) {
+      const by = new Map<string, number>();
+      for (const e of floorOf(depth, s * 131 + depth).enemies) {
+        if (!e.companyId) continue;
+        groups++;
+        if (e.kind === 'prison_guard' || e.kind === 'gaol_bulwark') by.set(e.companyId, (by.get(e.companyId) ?? 0) + 1);
+      }
+      for (const n of by.values()) expect(n).toBe(1);
+    }
+    expect(groups).toBeGreaterThan(60);
+  }, 30000);
 });

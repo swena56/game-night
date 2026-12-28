@@ -4,17 +4,52 @@
  * turns spent, XP and level, kills, gold and pickups, torch oil burnt and refilled, weapon-art charges spent, foes that
  * fled (and got away). Writes early-game-report.json and prints a table.
  *   npx tsx scripts/earlyGame.ts --runs 12 --classes warrior,mage
+ *
+ * What fights cost, by floor and by kind of foe (1.10):
+ *   npx tsx scripts/earlyGame.ts --cost 120 [--agent balanced] [--prefix TUNE] [--floors 8] [--jobs 3] [--json out.json]
+ * Plays that many runs, each in a dungeon of its own, and stops each one below the last floor asked for. See src/sim/earlyCost.ts.
  */
 import { writeFileSync } from 'node:fs';
 import { runBotGame } from '../src/sim/balanceBot';
 import type { GameEngine } from '../src/core/engine';
 import type { HeroClass } from '../src/core/types';
 import { torchFuel } from '../src/core/light';
+import { costTables, playEarly, type EarlyRun } from '../src/sim/earlyCost';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { ALL_CLASSES } from '../src/sim/balanceBot';
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : def;
 };
+
+const cost = Number(arg('cost', '0'));
+if (cost > 0) {
+  const [agent, prefix, deep] = [arg('agent', 'balanced'), arg('prefix', 'TUNE'), Number(arg('floors', '8'))];
+  const from = process.env.EARLY_PART;
+  if (from !== undefined) {
+    const jobs = Number(arg('jobs', '3'));
+    for (let i = Number(from); i < cost; i += jobs) process.send!(playEarly(`${prefix}-${i}`, ALL_CLASSES[i % ALL_CLASSES.length], agent, deep));
+    process.disconnect?.();
+    process.exit(0);
+  }
+  const jobs = Number(arg('jobs', '3'));
+  const rows: EarlyRun[] = [];
+  const began = Date.now();
+  await Promise.all(Array.from({ length: jobs }, (_, k) => new Promise<void>((done) => {
+    const child = fork(fileURLToPath(import.meta.url), process.argv.slice(2), { env: { ...process.env, EARLY_PART: String(k) }, execArgv: [...process.execArgv, '--max-old-space-size=260'] });
+    child.on('message', (r) => rows.push(r as EarlyRun));
+    child.on('exit', () => done());
+  })));
+  console.log(costTables(rows, deep));
+  // a process that was killed leaves runs out: that is a failed measurement, not a smaller one
+  if (rows.length !== cost) console.log(`ONLY ${rows.length} OF ${cost} RUNS CAME BACK`);
+  console.log(`${agent}, seeds ${prefix}, ${rows.length} runs, ${Math.round((Date.now() - began) / 1000)} s`);
+  if (process.argv.includes('--json')) writeFileSync(arg('json', 'early-cost.json'), JSON.stringify(rows));
+  process.exit(rows.length === cost ? 0 : 1);
+}
+
 const runs = Number(arg('runs', '10'));
 const floors = Number(arg('floors', '5'));
 const classes = arg('classes', 'warrior,mage,rogue,huntress,duelist,cleric').split(',') as HeroClass[];
