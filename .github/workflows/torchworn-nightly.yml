@@ -75,8 +75,9 @@ jobs:
           cache: npm
           cache-dependency-path: shattered-dungeon/package-lock.json
       - run: npm ci
+      # three agents to a dungeon: 56 dungeons a night. With all 17 on each there were ten, and one hard one made half the deaths on floors 6 and 7
       # the exploit agent compares whole states round every refused command: a long run of it takes four minutes here
-      - run: npx tsx scripts/simulate.ts --runs 168 --agent all --workers 3 --timeout 420 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
+      - run: npx tsx scripts/simulate.ts --runs 168 --agent all --share 3 --workers 3 --timeout 420 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
       - name: Keep the report and failure bundles
         if: always()
         uses: actions/upload-artifact@v4

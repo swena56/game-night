@@ -1,12 +1,11 @@
 # Torchworn: roadmap
 
 Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 27 December: everything up to 1.5.0 is on `main` and pushed,** and the game is for friends, not the public.
-Sections 1 to 6 keep the picture of 24 December. **What to do now is [section 18](#18-what-to-do-next-and-why).** Each stage needs the owner's go-ahead.
+The scores and the sprint page of 24 December are in the git history. Sections 1 to 6 keep the picture of that day. **What to do now is [section 18](#18-what-to-do-next-and-why).** Each stage needs the owner's go-ahead.
 
 | Read this | For |
 |---|---|
-| [CURRENT_STATE.md](CURRENT_STATE.md) | What works, what doesn't, scores and how they were reached |
-| [NEXT_SPRINT.md](NEXT_SPRINT.md) | The work to do first |
+| [CURRENT_STATE.md](CURRENT_STATE.md) | What was run, what is weak, and what nobody knows |
 | [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | What the code owes |
 | [QUALITY_STRATEGY.md](QUALITY_STRATEGY.md) | Tests, gates and measured targets |
 | [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md) | What must be true before a release |
@@ -453,7 +452,8 @@ TW-001 land 1.1.1 ─> TW-002 nightly ─┬─> TW-101 Explore ─> TW-102 safe
   3. [x] The twelve: nine more, by how often they are met: skeleton, thief, chain warden; bat, brute, shaman; husk, monk, siren
   4. [x] Walking: a trot, a scuttle, a squash and a wingbeat in place of the shared waddle, and a real step for every foe built with legs. Robed foes and the spider, scorpion and golem still waddle
   5. [x] Reactions: hit, critical, block and miss differ by body; a blow stopped by a shield jars back; the dying go limp
-  6. [ ] The owner looks at all of it in motion, and at the deaths (#2783)
+  6. [x] Deaths (#2783, 1.6.1): the body tips inside a frame of its own and lies at the height its shape needs (`render/deaths.ts`). `dev/filmstrip.html` shows every foe's step, blow, hit and fall in a row of pictures
+  7. [ ] The owner looks at all of it in motion
 - **Files:** `render/foeJoints.ts`, `render/combatAnim.ts`, `render/monsterModels.ts`, `render/models.ts`, `audio/combatFoley.ts`.
 - **Accept when:** the blow, the sound and the number land together at both speeds. **Test:** `foe_joints`, `combat_feel`; side-by-side pictures from `dev/gallery.html?set=enemies&only=crab&attack=0.4` (add `&joints=0` for the old look). **Performance:** input is never held back; draw calls per foe no higher; reduced motion shows the stance but moves nothing. **Done:** stops at twelve.
 
@@ -758,6 +758,15 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | A test player paced between two tiles | Two altars or seals took turns as the nearest | Fixed, in the test player only |
 | Supply buttons on a phone were 32 px high | `hud.css` | 40 px |
 | The slow-storage check never saw the late run | The check broke the store's transaction, which a slow disk doesn't | The check was wrong; the game was right |
+
+**And in 1.6.1.** The nightly of 27 December, on 1.6.0, passed eight jobs of nine. The ninth, 168 runs by every test player, found two more:
+
+| Fault | Cause | State |
+|---|---|---|
+| A lost run ended with 5 health | The gas that killed the hero killed a foe a moment later, and the hero gained a level from it | Fixed |
+| A test player paced between two tiles | Two unexplored edges took turns as the nearest | Fixed, in the test player only |
+
+The seven nightlies in a row (TW-002) start again with the first one on 1.6.1. That sweep now covers 56 dungeons instead of ten.
 
 ### What each answer leads to
 

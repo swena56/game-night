@@ -13,13 +13,29 @@ export interface BusVolumeState {
 
 const MAX_CONCURRENT_VOICES = 28;
 
-interface ActiveVoice {
+/** A place among the sounds playing at once; the builder that took it sets `stop`. */
+export interface ActiveVoice {
   id: number;
   bus: AudioBusId;
+  startTime: number;
   endTime: number;
   priority: number;
   stop: () => void;
 }
+
+/** The volume a sound is shaped with, and the filter in front of it if it has one. Making these nodes is most of what a sound costs. */
+export interface Strip {
+  filter: BiquadFilterNode | null;
+  gain: GainNode;
+  out: AudioNode;
+  /** When the sound on it ends and another may have it. */
+  freeAt: number;
+}
+
+/** How long a sound has to play before an equal may take its place. Sounds of one turn start within a few milliseconds. */
+const HEARD_SEC = 0.03;
+/** Foes stand still for turns on end, so their sounds keep coming from the same few places. */
+const MAX_SHARED_ROUTES = 48;
 
 /** The whole mix sat about 30 dB under full scale, lost on a phone at an ordinary volume (#2791). The compressor and soft clip catch the peaks. */
 const MASTER_LIFT = 1.8;
@@ -100,6 +116,8 @@ export class AudioMixer {
   };
 
   private voices: ActiveVoice[] = [];
+  private readonly sharedRoutes = new Map<string, AudioNode>();
+  private readonly strips: Strip[] = [];
   private nextVoiceId = 1;
   private pendingCues = new Map<string, Set<() => void>>();
   private clipCount = 0;
@@ -328,8 +346,59 @@ export class AudioMixer {
     return outGain;
   }
 
-  /** Register a voice for polyphony capping and clean lifecycle disposal. */
-  public trackVoice(bus: AudioBusId, endTime: number, priority: number, stop: () => void): boolean {
+  /**
+   * `route`, but sounds from the same place through the same bus share one set of nodes. For callers that only connect
+   * to it: changing a shared route would change every sound on it.
+   */
+  public sharedRoute(opts: Parameters<AudioMixer['route']>[0]): AudioNode {
+    const near = (v: number | undefined, step: number) => (v === undefined ? undefined : Math.round(v / step) * step);
+    const at = { ...opts, pan: near(opts.pan, 0.02), distance: near(opts.distance, 0.1), reverbSend: near(opts.reverbSend, 0.01) };
+    const key = `${at.bus}|${at.pan?.toFixed(2)}|${at.distance?.toFixed(1)}|${Boolean(at.isPlayer)}|${at.reverbSend?.toFixed(2)}`;
+    let node = this.sharedRoutes.get(key);
+    if (!node) {
+      node = this.route(at);
+      // the oldest is only forgotten, not cut off: what still plays through it plays on
+      if (this.sharedRoutes.size >= MAX_SHARED_ROUTES) this.sharedRoutes.delete(this.sharedRoutes.keys().next().value!);
+      this.sharedRoutes.set(key, node);
+    }
+    return node;
+  }
+
+  /** A strip that leads to `out`, for a sound that ends at `endTime`: one whose sound is over, or else a new one. */
+  public takeStrip(filtered: boolean, out: AudioNode, endTime: number): Strip {
+    const now = this.ctx.currentTime;
+    let strip: Strip | undefined;
+    for (const s of this.strips) {
+      if (s.freeAt > now || Boolean(s.filter) !== filtered) continue;
+      strip = s;
+      if (s.out === out) break; // already leads there
+    }
+    if (!strip) {
+      const gain = this.ctx.createGain();
+      const filter = filtered ? this.ctx.createBiquadFilter() : null;
+      filter?.connect(gain);
+      gain.connect(out);
+      strip = { filter, gain, out, freeAt: 0 };
+      this.strips.push(strip);
+    } else {
+      strip.gain.gain.cancelScheduledValues(0);
+      strip.filter?.frequency.cancelScheduledValues(0);
+      if (strip.out !== out) {
+        strip.gain.disconnect();
+        strip.gain.connect(out);
+        strip.out = out;
+      }
+    }
+    strip.freeAt = endTime;
+    return strip;
+  }
+
+  /**
+   * Take a place for a sound before building it, or get null when every place is held by something that matters as much.
+   * A crowd's turn asks for about 50 at once and only 28 play, so building first meant making nodes to throw away.
+   * A sound that matters less gives way; an equal gives way only once it has been heard.
+   */
+  public claimVoice(bus: AudioBusId, startTime: number, endTime: number, priority: number): ActiveVoice | null {
     const now = this.ctx.currentTime;
     this.voices = this.voices.filter((v) => v.endTime > now);
 
@@ -338,13 +407,13 @@ export class AudioMixer {
       let victimIdx = -1;
       for (let i = 0; i < this.voices.length; i++) {
         const v = this.voices[i];
-        if (v.priority <= priority) {
-          if (victimIdx === -1 || v.priority < this.voices[victimIdx].priority || v.endTime < this.voices[victimIdx].endTime) {
+        if (v.priority < priority || (v.priority === priority && v.startTime < now - HEARD_SEC)) {
+          if (victimIdx === -1 || v.priority < this.voices[victimIdx].priority || (v.priority === this.voices[victimIdx].priority && v.endTime < this.voices[victimIdx].endTime)) {
             victimIdx = i;
           }
         }
       }
-      if (victimIdx === -1) return false;
+      if (victimIdx === -1) return null;
       const [victim] = this.voices.splice(victimIdx, 1);
       try {
         victim.stop();
@@ -353,14 +422,9 @@ export class AudioMixer {
       }
     }
 
-    this.voices.push({
-      id: this.nextVoiceId++,
-      bus,
-      endTime,
-      priority,
-      stop,
-    });
-    return true;
+    const voice: ActiveVoice = { id: this.nextVoiceId++, bus, startTime, endTime, priority, stop: () => {} };
+    this.voices.push(voice);
+    return voice;
   }
 
   /** Register a cancellable scheduled cue (e.g. tied to an actor ID or floor). */

@@ -21,7 +21,7 @@ const [LOW, HIGH] = [0.15, 0.35];
 
 const dir = mkdtempSync(join(tmpdir(), 'torchworn-band-'));
 const queue = [...ALL_CLASSES];
-const rows: { heroClass: string; won: number; runs: number; stuck: number; causes: Record<string, number> }[] = [];
+const rows: { heroClass: string; won: number; runs: number; stuck: number; causes: Record<string, number>; diedOn: Record<number, number> }[] = [];
 
 async function worker(): Promise<void> {
   for (let c = queue.shift(); c; c = queue.shift()) {
@@ -31,10 +31,12 @@ async function worker(): Promise<void> {
       child.on('error', reject);
       child.on('exit', () => resolve()); // exit 1 only means a run got stuck; that is counted below
     });
-    const { report: r } = JSON.parse(readFileSync(out, 'utf8')) as ReportFile;
+    const { report: r, rows: played } = JSON.parse(readFileSync(out, 'utf8')) as ReportFile;
     const s = { won: r.total.won, runs: r.total.runs, causes: r.causes };
     const stuck = r.total.capped + r.total.problems;
-    rows.push({ heroClass: c, won: s.won, runs: s.runs, stuck, causes: s.causes });
+    const diedOn: Record<number, number> = {};
+    for (const p of played) if (p.diedOn) diedOn[p.diedOn] = (diedOn[p.diedOn] ?? 0) + 1;
+    rows.push({ heroClass: c, won: s.won, runs: s.runs, stuck, causes: s.causes, diedOn });
     console.log(`${c.padEnd(9)} ${s.won}/${s.runs}${stuck ? `  ${stuck} never ended` : ''}${s.won / s.runs < 0.1 ? '  under 10%: check on fresh seeds' : ''}`);
   }
 }
@@ -49,6 +51,10 @@ const rate = won / runs;
 const lost = perClass * ALL_CLASSES.length - runs;
 const ok = rows.length === ALL_CLASSES.length && lost === 0 && rate >= LOW && rate <= HIGH && stuck === 0;
 console.log(`total     ${won}/${runs} = ${Math.round(rate * 100)}% (band ${LOW * 100}-${HIGH * 100}%)${stuck ? `, ${stuck} never ended` : ''}${lost ? `, ${lost} lost (out of memory?): run it again` : ''}: ${ok ? 'OK' : 'FAILED'}`);
+// where they died, each run in a dungeon of its own: a jump here is the floor's, not one unlucky dungeon's
+const diedOn: Record<number, number> = {};
+for (const r of rows) for (const [d, n] of Object.entries(r.diedOn)) diedOn[+d] = (diedOn[+d] ?? 0) + n;
+console.log(`died on   ${Object.entries(diedOn).map(([d, n]) => `${d}:${n}`).join('  ') || 'nowhere'}`);
 const json = flag('--json');
-if (json) writeFileSync(json, JSON.stringify({ date: new Date().toISOString(), prefix, won, runs, rate: +rate.toFixed(3), stuck, classes: rows }, null, 1));
+if (json) writeFileSync(json, JSON.stringify({ date: new Date().toISOString(), prefix, won, runs, rate: +rate.toFixed(3), stuck, diedOn, classes: rows }, null, 1));
 process.exitCode = ok ? 0 : 1;

@@ -180,3 +180,22 @@ Measured on a real GPU (Intel HD 620, Chrome 159, ANGLE on GL, 1280x800, Medium,
 - **Lookups.** three.js draws a transparent `DoubleSide` material in two passes and works out its program for both, every frame. `singlePass.ts` marks the ones where order can't show. It must run before the first draw, or a third shader variant is compiled. Instanced shadow casters have depth materials of their own (`instancedShadows.ts`) for the same reason.
 - **Tried and dropped.** Compiling a new floor's shaders together with `renderer.compile` made no measurable difference, and `willReadFrequently` on the texture canvases didn't help.
 - **Left.** Entering a region still takes about 0.7 to 1.6 s: floor generation, region textures, monster models, and the few shaders only that region uses. A step takes about 14 ms, not clearly better than before.
+
+## By situation, 1.6.0 against 1.6.1 (2026-12-27)
+
+Same laptop (Intel HD 620, 1280x800, Medium), builds taking turns, with `tests/shattered_situations.js`. The chip's clock swings about twofold, so trust the counts over the times. Measured before the deaths were rebuilt, which only touch a foe while it falls.
+
+| | 1.6.0 | 1.6.1 | Target |
+|---|---|---|---|
+| Stairs 1 to 2 | 585 ms | 185 ms | 250 |
+| Stairs within a region | 282 to 802 ms | 125 to 281 ms | 250 |
+| Side path, floor 1031 | 700 ms | 322 ms | 250 |
+| Into a new region (floor 11) | 423 ms | 309 ms | 500 |
+| Fight with nine foes | 21.4 fps, 245 draws | 24.6 to 26.1 fps, 207 to 209 draws | 30 fps |
+| The same, 95% of frames within | 100 ms | 67 to 83 ms | 33 |
+| Walk | 25.1 fps, 353 draws | 26.5 fps, 237 draws | 30 fps |
+| Autosave with 25 floors: the copy | 7.6 ms | 2.4 to 3.3 ms | 4 |
+
+- **Low gains nothing in a fight:** 31 to 32 fps against 34, and 95% of frames within 67 ms in both.
+- **Turns.** A turn taken on the spot shows first and redoes the tiles one frame later: 18 to 22 ms for the key press, from about 33.
+- **Left.** The worst autosave still holds the page for 80 to 170 ms (184 before). Five ground shaders are built late at Low.

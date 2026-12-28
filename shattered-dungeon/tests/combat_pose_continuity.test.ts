@@ -20,7 +20,7 @@ import { deathPose, guardReaction, type DeathStyle } from '../src/render/combatA
 
 describe('death and guard transitions', () => {
   it('starts each death at rest and settles into a distinct silhouette', () => {
-    const styles: DeathStyle[] = ['topple', 'collapse', 'crumble', 'dissolve'];
+    const styles: DeathStyle[] = ['topple', 'keel', 'collapse', 'crumble', 'dissolve'];
     for (const style of styles) {
       const start = deathPose(style, 0, 1);
       const next = deathPose(style, 0.001, 1);

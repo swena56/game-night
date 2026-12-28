@@ -43,14 +43,39 @@ export class FoeRig {
     return this.owner.get(mesh) ?? 0;
   }
 
+  private skeleton(): THREE.Skeleton {
+    return new THREE.Skeleton(this.bones, this.pivots.map((p) => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)));
+  }
+
+  /** The same joints at rest, for another of the same shape. */
+  copy(): FoeRig {
+    const out = new FoeRig();
+    out.pivots.push(...this.pivots.slice(1));
+    for (const bone of this.bones.slice(1)) {
+      const twin = new THREE.Bone();
+      twin.name = bone.name;
+      twin.position.copy(bone.userData.rest as THREE.Vector3);
+      twin.userData.rest = twin.position.clone();
+      out.bones[this.bones.indexOf(bone.parent as THREE.Bone)].add(twin);
+      out.bones.push(twin);
+      out.joints[bone.name as JointName] = twin;
+    }
+    return out;
+  }
+
   /** One skinned mesh in body space; `geometry` already carries skinIndex and skinWeight. */
   skin(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
-    this.built ??= new THREE.Skeleton(this.bones, this.pivots.map((p) => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)));
-    const mesh = new THREE.SkinnedMesh(geometry, material);
-    mesh.bind(this.built, new THREE.Matrix4());
     // Rest-pose bounds, with room for a reach, so three.js never walks the vertices on the CPU to find them
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
+    return this.wear(geometry, material);
+  }
+
+  /** A mesh on these joints from a geometry that `skin` has prepared, here or on the rig this one was copied from. */
+  wear(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
+    this.built ??= this.skeleton();
+    const mesh = new THREE.SkinnedMesh(geometry, material);
+    mesh.bind(this.built, new THREE.Matrix4());
     mesh.boundingBox = geometry.boundingBox!.clone();
     mesh.boundingSphere = geometry.boundingSphere!.clone();
     mesh.boundingSphere.radius += 0.3;
@@ -113,7 +138,7 @@ export function foeAttackPose(kind: string, wind: number, strike: number, second
       return {
         pitch: 0,
         lift: 0,
-        joints: { armR: [-0.95 * wind + 1.05 * strike, 0.5 * wind - 0.9 * strike, 0], armL: [-0.3 * wind + 0.2 * strike, 0.35 * wind - 0.4 * strike, 0], jaw: [0.35 * wind, 0, 0] },
+        joints: { head: [-0.16 * wind + 0.2 * strike, 0.25 * wind - 0.2 * strike, 0], armR: [-0.95 * wind + 1.05 * strike, 0.5 * wind - 0.9 * strike, 0], armL: [-0.3 * wind + 0.2 * strike, 0.35 * wind - 0.4 * strike, 0], jaw: [0.35 * wind, 0, 0] },
       };
     case 'thief': { // two quick stabs from a crouch: the knife drawn back low, the off hand up as a guard
       const stab = Math.max(strike, second);

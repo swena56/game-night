@@ -28,6 +28,27 @@ describe('a foe dies once', () => {
   });
 });
 
+describe('a foe that outlives the hero', () => {
+  // the gas that killed the hero killed a vole a moment later, and the level it gave left a lost run with 5 health (N362-7)
+  const fall = (dead: boolean) => {
+    const eng = new GameEngine({ seed: 'LAST', difficulty: 'normal', heroClass: 'mage', maxDepth: 25 });
+    eng.skipStartBoon();
+    const { hero } = eng.state;
+    const foe = createEnemyFromTemplate('brute', 'foe', hero.x + 1, hero.y);
+    foe.exp = hero.expToNext;
+    eng.getFloor().enemies = [foe];
+    const inner = eng as unknown as { applyDamageToEnemy(e: typeof foe, n: number, s: string, m: boolean): void };
+    if (dead) { eng.state.status = 'dead'; hero.hp = 0; }
+    inner.applyDamageToEnemy(foe, 999, 'toxic gas', true);
+    return { hp: hero.hp, level: hero.level, foes: eng.getFloor().enemies.length };
+  };
+
+  it('teaches and heals a dead hero nothing', () => {
+    expect(fall(true)).toEqual({ hp: 0, level: 1, foes: 0 });
+    expect(fall(false)).toMatchObject({ level: 2, foes: 0 });
+  });
+});
+
 describe('a Clockwork Repairer', () => {
   it('runs out of parts, so a partner it keeps mending can always be worn down', () => {
     const eng = new GameEngine({ seed: 'WELD', difficulty: 'normal', heroClass: 'warrior', maxDepth: 25 });

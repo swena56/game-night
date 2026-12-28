@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 
 /** `<version>+<short commit>` for diagnostics and repro snapshots (src/buildInfo.ts). */
 function buildId(): string {
@@ -87,6 +87,26 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * The files the last committed build is made of. A page opened before this build asks for them by name when it first needs a
+ * window, so they stay for one more build (a missing one crashed an open page on 25 December). Without git, keep nothing.
+ */
+function committedChunks(): Set<string> {
+  const names = (text: string) => text.match(/shattered-chunk-[\w-]+\.js/g) ?? [];
+  const keep = new Set<string>();
+  try {
+    const entry = execFileSync('git', ['show', 'HEAD:static/games/shattered.js'], { cwd: path.dirname(__dirname), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    for (const todo = names(entry); todo.length;) {
+      const name = todo.pop()!;
+      const file = path.join(OUT, name);
+      if (keep.has(name) || !fs.existsSync(file)) continue;
+      keep.add(name);
+      todo.push(...names(fs.readFileSync(file, 'utf8')));
+    }
+  } catch { /* no git here, or no build committed yet */ }
+  return keep;
+}
+
 /** Game build: move maps out of static/ and record the three.js names the bundle uses. */
 function gameBuildHelpers(): Plugin {
   return {
@@ -121,8 +141,9 @@ function gameBuildHelpers(): Plugin {
       if (outDir !== OUT) return;
       fs.mkdirSync(MAPS, { recursive: true });
       const freshChunks = new Set(Object.keys(bundle));
+      const lastBuild = committedChunks();
       for (const existing of fs.readdirSync(outDir)) {
-        if (/^shattered-chunk-.*\.js$/.test(existing) && !freshChunks.has(existing)) {
+        if (/^shattered-chunk-.*\.js$/.test(existing) && !freshChunks.has(existing) && !lastBuild.has(existing)) {
           fs.unlinkSync(path.join(outDir, existing));
         }
       }

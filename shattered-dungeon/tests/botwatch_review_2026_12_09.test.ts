@@ -34,7 +34,8 @@ describe('botwatch review 2026-12-09', () => {
     expect(box.max.y).toBeGreaterThanOrEqual(STALL_TOP - 0.01);
     expect(box.max.x - box.min.x).toBeLessThan(0.8);
     // a sold stall is an empty table
-    expect(meshes(createShopStallMesh()).length).toBeGreaterThan(4);
+    const parts = meshes(createShopStallMesh()).reduce((n, m) => n + ((m.userData.mergedParts as number | undefined) ?? 1), 0);
+    expect(parts).toBeGreaterThan(4);
     expect(meshes(createShopRugMesh(4, 2)).length).toBe(3);
   });
 

@@ -140,6 +140,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   let boldUntil = -1;
   /** Ground stood on this floor: what could not be seen from there will not be seen by going back. */
   const stood = new Set<number>();
+  /** The edge its own search set out for (-1: none). Two of them can swap places as "nearest" with every step (N362-6). */
+  let bound = -1;
   /** The sealed door or altar it is walking to. */
   let dare: { x: number; y: number } | null = null;
   /** Altars it has already asked, whatever they said. */
@@ -163,6 +165,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       giveUp.clear();
       trod.clear();
       stood.clear();
+      bound = -1;
       dare = null;
     }
     const here = hero.y * w + hero.x;
@@ -352,7 +355,9 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     const leave = stairs && s.turn - arrived >= p.floorTurns;
     // auto-explore stops while any foe is in sight, asleep or fleeing ones too; a player walks on by hand.
     // after coming back to one spot too often it keeps to its own search, as the two can point opposite ways at a sleeper's edge of sight
-    const more = leave ? null : foes.length || s.turn < boldUntil ? frontier(eng, stood) : eng.findAutoExploreTarget();
+    const own = !leave && (foes.length > 0 || s.turn < boldUntil);
+    const more = leave ? null : own ? frontier(eng, stood, bound) : eng.findAutoExploreTarget();
+    bound = own && more ? more.y * w + more.x : -1;
     if (more && goTo(more)) continue;
     // the Crown and other goals stand in plain sight once a floor is explored; one already stood on has given what it had
     const crown = floor.tiles.findIndex((t, i) => t.explored && t.type === TileType.Pedestal && !stood.has(i));
@@ -427,13 +432,14 @@ function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: numb
   return best;
 }
 
-/** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers. */
-function frontier(eng: GameEngine, stood: ReadonlySet<number>): { x: number; y: number } | null {
+/** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers; or `bound`, while that is one. */
+function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): { x: number; y: number } | null {
   const floor = eng.getFloor();
   const { x: hx, y: hy } = eng.state.hero;
   const w = floor.width;
   const seen = new Uint8Array(w * floor.height);
   const q = [hy * w + hx];
+  let nearest: { x: number; y: number } | null = null;
   seen[q[0]] = 1;
   for (let at = 0; at < q.length; at++) {
     const x = q[at] % w, y = (q[at] / w) | 0;
@@ -447,9 +453,11 @@ function frontier(eng: GameEngine, stood: ReadonlySet<number>): { x: number; y: 
       seen[j] = 1;
       q.push(j);
     }
-    if (edge && at > 0 && !stood.has(q[at])) return { x, y };
+    if (!edge || at === 0 || stood.has(q[at])) continue;
+    if (bound < 0 || q[at] === bound) return { x, y };
+    nearest ??= { x, y };
   }
-  return null;
+  return nearest;
 }
 
 /** The nearest explored tile beside a wall that has not been searched from. Goes by explored ground only. */

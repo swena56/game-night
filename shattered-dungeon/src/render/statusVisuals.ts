@@ -18,7 +18,7 @@ export const STATUS_VISUAL_KINDS = Object.freeze(Object.keys(LOOKS) as StatusKin
 /** Keep distinct kinds in stable order, regardless of the simulation's status array order. */
 export function statusMarks(statuses: readonly StatusEffect[]): StatusMark[] {
   const priority: Partial<Record<StatusKind, number>> = { burning: 0, bleeding: 1, poison: 2, corrosion: 3, paralysis: 4, slow: 5, crippled: 6 };
-  const kinds = [...new Set(statuses.filter((s) => s.duration > 0).map((s) => s.kind))].sort((a, b) => (priority[a] ?? 10) - (priority[b] ?? 10) || a.localeCompare(b));
+  const kinds = [...new Set(statuses.filter((s) => s.duration > 0).map((s) => s.kind))].sort((a, b) => (priority[a] ?? 10) - (priority[b] ?? 10) || (a < b ? -1 : 1));
   return kinds.slice(0, 4).map((kind) => ({ kind, shape: LOOKS[kind], color: Number.parseInt(STATUS_META[kind].color.slice(1), 16) }));
 }
 

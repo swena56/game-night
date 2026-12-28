@@ -369,8 +369,7 @@ describe('Async item thumbnails (performance-plan §4)', () => {
     // Same category + color unidentified potions deduplicate into 1 queued job.
     expect(pendingItemThumbnailCount()).toBe(1);
 
-    await new Promise((r) => setTimeout(r, 30));
-    expect(results.length).toBe(2);
+    await vi.waitFor(() => expect(results.length).toBe(2));
     expect(pendingItemThumbnailCount()).toBe(0);
     cancel1();
     cancel2();

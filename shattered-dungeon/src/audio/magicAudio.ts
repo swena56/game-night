@@ -36,7 +36,7 @@ export function synthesizeMagicAttack(
   const at = clampAudioTime(ctx, ctx.currentTime + Math.max(0, opts.delay ?? 0));
   const intensity = Math.max(0.5, Math.min(2, opts.intensity ?? 1));
   const pitch = 1 + (Math.random() * 2 - 1) * 0.05;
-  const out = mixer.route({
+  const out = mixer.sharedRoute({
     bus: 'magic',
     pan: opts.pan,
     distance: opts.distance,

@@ -13,7 +13,7 @@ const JOINTED: [EnemyKind, string[]][] = [
   ['fetid_rat', ['head', 'jaw', 'tail']],
   ['gnoll', ['forelegs', 'head', 'jaw']],
   ['crab', ['clawL', 'clawR', 'pincerL', 'pincerR']],
-  ['skeleton', ['armL', 'armR', 'jaw']],
+  ['skeleton', ['armL', 'armR', 'head', 'jaw']],
   ['thief', ['armL', 'armR']],
   ['prison_guard', ['armL', 'armR']],
   ['bat', ['wingL', 'wingR']],

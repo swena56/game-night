@@ -77,7 +77,7 @@ describe('Section 7 Render & Presentation (#61–#70)', () => {
       expect(deathProfile('ironclad_colossus')).toEqual({ style: 'crumble', particleKind: 'spark_short' });
       expect(deathProfile('shadow_stalker')).toEqual({ style: 'dissolve', particleKind: 'shadow_wisp' });
       expect(deathStyle('wraith')).toBe('dissolve');
-      expect(deathStyle('gnoll')).toBe('topple');
+      expect(deathStyle('gnoll')).toBe('keel');
     });
   });
 

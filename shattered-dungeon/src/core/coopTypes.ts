@@ -145,7 +145,7 @@ export type PlayerCommand =
   | { type: 'salvage_ground'; groundItemId: string }
   | { type: 'swap_ground'; groundItemId: string; dropItemId: string; mode?: 'drop' | 'salvage' }
   | { type: 'pickup_ground'; groundItemId?: string }
-  | { type: 'use_ground_item'; groundItemId: string }
+  | { type: 'use_ground_item'; groundItemId: string; targetItemId?: string }
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: string }

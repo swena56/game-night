@@ -35,7 +35,7 @@ describe('versions', () => {
       print = hashSeed(`${print}|${f.tiles.map((t) => t.type).join('')}|${f.enemies.map((e) => `${e.kind}${e.x},${e.y}`)}|${f.groundItems.map((g) => `${g.item.templateId}${g.x},${g.y}${g.item.rarity}`)}`);
     }
     expect((print >>> 0).toString(16), 'the same seed builds other floors: raise GENERATION in versions.ts, then this print').toBe(PRINTS.gen[GENERATION]);
-  });
+  }, 30_000); // 2 s alone, over 5 s beside other suites: the work is fixed, the clock is not the test
 
   it('the rules have not moved without RULESET', () => {
     let print = hashSeed(JSON.stringify([ENEMY_TEMPLATES, ITEM_TEMPLATES, CHALLENGE_DEFS.map((c) => [c.id, c.scoreBonus])], (_k, v) => (typeof v === 'function' ? String(v.length) : v)));
@@ -44,7 +44,7 @@ describe('versions', () => {
     while (!r.done) r = steps.next();
     print = hashSeed(`${print}|${JSON.stringify(r.value)}`);
     expect((print >>> 0).toString(16), 'the same floors play otherwise: raise RULESET in versions.ts, then this print').toBe(PRINTS.rules[RULESET]);
-  });
+  }, 30_000);
 
   it('say plainly when a seed may not mean what it did', () => {
     expect(versionGap(madeNow())).toBeNull();

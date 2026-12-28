@@ -170,15 +170,17 @@ const BUILDERS: Record<string, (c: MonsterCtx) => void> = {
   skeleton(c) {
     const { body: b, main: boneMat } = c;
     // Skull with deep sockets and cold pinpoint eyes, cheekbones, a jaw that hangs
-    b.add(part(new SmoothSphere(0.12, 18, 14), boneMat, [0, 0.85, 0.015], undefined, [0.88, 0.9, 1.06]));
-    b.add(part(new BevelBox(0.13, 0.06, 0.1), boneMat, [0, 0.775, 0.075]));
-    hang(c, 'jaw', [0, 0.765, 0.0], () => b.add(part(new BevelBox(0.115, 0.04, 0.11), boneMat, [0, 0.715, 0.065], [0.18, 0, 0])));
-    b.add(part(new BevelBox(0.1, 0.022, 0.02), tooth(), [0, 0.745, 0.122]));
-    mirror((s) => {
-      b.add(part(new SmoothSphere(0.043, 10, 8), voidMat(), [s * 0.049, 0.862, 0.1], [-0.25, 0, 0], [1, 1.05, 0.6]));
-      b.add(part(new SmoothSphere(0.016, 8, 6), glow(0x67e8f9, 2), [s * 0.049, 0.862, 0.124]));
+    hang(c, 'head', [0, 0.765, 0], () => {
+      b.add(part(new SmoothSphere(0.12, 18, 14), boneMat, [0, 0.85, 0.015], undefined, [0.88, 0.9, 1.06]));
+      b.add(part(new BevelBox(0.13, 0.06, 0.1), boneMat, [0, 0.775, 0.075]));
+      b.add(part(new BevelBox(0.1, 0.022, 0.02), tooth(), [0, 0.745, 0.122]));
+      mirror((s) => {
+        b.add(part(new SmoothSphere(0.043, 10, 8), voidMat(), [s * 0.049, 0.862, 0.1], [-0.25, 0, 0], [1, 1.05, 0.6]));
+        b.add(part(new SmoothSphere(0.016, 8, 6), glow(0x67e8f9, 2), [s * 0.049, 0.862, 0.124]));
+      });
+      b.add(part(new SmoothCone(0.018, 0.035, 3), voidMat(), [0, 0.795, 0.13], [Math.PI, 0, 0]));
     });
-    b.add(part(new SmoothCone(0.018, 0.035, 3), voidMat(), [0, 0.795, 0.13], [Math.PI, 0, 0]));
+    hang(c, 'jaw', [0, 0.765, 0.0], () => b.add(part(new BevelBox(0.115, 0.04, 0.11), boneMat, [0, 0.715, 0.065], [0.18, 0, 0])), 'head');
     // An open rib cage: rings with air between them, a bare spine down to the hips
     for (let i = 0; i < 6; i++) b.add(part(new SmoothSphere(0.022, 8, 6), boneMat, [0, 0.4 + i * 0.058, -0.05], undefined, [1.15, 0.85, 1]));
     b.add(limb(boneMat, [0, 0.66, -0.03], [0, 0.78, 0], 0.024, 0.02));

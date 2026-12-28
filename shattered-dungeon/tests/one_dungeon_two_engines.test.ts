@@ -11,7 +11,7 @@ import { WIND_REGIONS } from '../src/core/wind';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item } from '../src/core/types';
 
 const W0 = 5, Y0 = 6;
-interface Stage { floor: DungeonFloor; hero: Hero; foe: Enemy; throwAt(item: Item, x: number, y: number): void; zap(item: Item, x: number, y: number): void; look(): void; push(): void; walk(dx: number, dy: number): void; wait(): void; slay(e: Enemy): void }
+interface Stage { floor: DungeonFloor; hero: Hero; foe: Enemy; throwAt(item: Item, x: number, y: number): void; zap(item: Item, x: number, y: number): void; look(): void; push(): void; read(scroll: Item, on?: Item): boolean; walk(dx: number, dy: number): void; wait(): void; slay(e: Enemy): void }
 
 /** A lit hall 14 by 5 with one rat eight tiles along, the hero at its left end. */
 function lay(f: DungeonFloor, h: Hero): Enemy {
@@ -34,7 +34,7 @@ const solo = (): Stage => {
   const floor = e.getFloor(), hero = e.state.hero, foe = lay(floor, hero), any = e as any;
   e.recomputeFOV();
   return { floor, hero, foe, throwAt: (i, x, y) => { hero.inventory.push(i); expect(e.throwItem(i.id, x, y)).toBe(true); }, zap: (i, x, y) => { hero.inventory.push(i); expect(e.zapItem(i.id, x, y)).toBe(true); },
-    look: () => e.recomputeFOV(), push: () => any.pushEnemy(foe, 1, 0, 'Your kick', true), walk: (dx, dy) => void e.moveOrAct(dx, dy), wait: () => void e.waitTurn(), slay: (q) => any.applyDamageToEnemy(q, 999, 'test', false) };
+    read: (i, on) => { floor.groundItems.push({ x: hero.x, y: hero.y, item: i }); return e.useGroundItem(i.id, on?.id); }, look: () => e.recomputeFOV(), push: () => any.pushEnemy(foe, 1, 0, 'Your kick', true), walk: (dx, dy) => void e.moveOrAct(dx, dy), wait: () => void e.waitTurn(), slay: (q) => any.applyDamageToEnemy(q, 999, 'test', false) };
 };
 const party = (): Stage => {
   const e = new CoopEngine('TWO', { seed: 'TWO', difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, [{ playerId: 'a', name: 'Ana', heroClass: 'warrior', isBot: false }]);
@@ -42,7 +42,7 @@ const party = (): Stage => {
   e.recomputeAllFOV();
   const act = (c: any) => any.executeTurnCommand(hero, c);
   return { floor, hero, foe, throwAt: (i, x, y) => { hero.inventory.push(i); expect(act({ type: 'throw_item', itemId: i.id, tx: x, ty: y })).toBeGreaterThan(0); }, zap: (i, x, y) => { hero.inventory.push(i); expect(act({ type: 'zap_item', itemId: i.id, tx: x, ty: y })).toBeGreaterThan(0); },
-    look: () => e.recomputeAllFOV(), push: () => any.kickEnemy(hero, foe, 1, 0), walk: (dx, dy) => act({ type: 'move', dx, dy }), wait: () => void any.advance?.(1), slay: (q) => any.damageEnemy(q, 999, hero, false) };
+    read: (i, on) => { floor.groundItems.push({ x: hero.x, y: hero.y, item: i }); return act({ type: 'use_ground_item', groundItemId: i.id, targetItemId: on?.id }) > 0; }, look: () => e.recomputeAllFOV(), push: () => any.kickEnemy(hero, foe, 1, 0), walk: (dx, dy) => act({ type: 'move', dx, dy }), wait: () => void any.advance?.(1), slay: (q) => any.damageEnemy(q, 999, hero, false) };
 };
 
 const it2 = (what: string, play: (s: Stage) => unknown, want?: unknown) => it(what, () => {
@@ -103,4 +103,23 @@ describe('a party on a windy or blacked-out floor', () => {
   it('a gust dims every torch', () => { const r = run((f) => { f.region = [...WIND_REGIONS][0]; }); expect(r.gusts).toBeGreaterThan(0); expect(r.both).toBe(true); });
   it('the lamps go out for part of every cycle', () => expect(run((f) => { f.modifier = 'blackout'; }).dark).toBeGreaterThan(30));
   it('an ordinary floor has neither', () => expect(run((f) => { f.region = REGION_IDS.find((r) => !WIND_REGIONS.has(r))!; })).toEqual({ dark: 0, gusts: 0, both: true }));
+});
+
+describe('read off the floor (inbox #1)', () => {
+  const lying = (s: Stage) => s.floor.groundItems.map((g) => [g.item.templateId, g.item.quantity]);
+  it2('a Scroll of Upgrade empowers what was picked, not the weapon in hand', (s) => {
+    const ring = item('ring_might'), sword = s.hero.equipment.weapon!, before = sword.level;
+    s.hero.inventory.push(ring);
+    return [s.read(item('scroll_upgrade', { quantity: 2 }), ring), ring.level, sword.level - before, lying(s)];
+  }, [true, 1, 0, [['scroll_upgrade', 1]]]);
+  it2('a Scroll of Identify names what was picked', (s) => {
+    const ring = item('ring_might', { identified: false });
+    s.hero.inventory.push(ring);
+    return [s.read(item('scroll_identify'), ring), ring.identified, lying(s)];
+  }, [true, true, []]);
+  it2('neither is spent without something it can be read on', (s) => {
+    const ration = item('ration'), ring = item('ring_might');
+    s.hero.inventory.push(ration, ring);
+    return [s.read(item('scroll_upgrade')), s.read(item('scroll_upgrade', { quantity: 1 }), ration), s.read(item('scroll_identify'), ring), s.floor.groundItems.length];
+  }, [false, false, false, 3]);
 });

@@ -2170,7 +2170,8 @@ def frame_ticker():
 
 # Text files are worth gzipping (three.min.js: 600 KB → ~150 KB); images are already compressed.
 COMPRESSIBLE = ("text/", "application/json", "application/javascript", "application/manifest+json", "image/svg+xml")
-_STATIC_CACHE = {}  # path → (mtime, size, etag, raw bytes, gzipped bytes or None)
+_STATIC_CACHE = {}  # path → (mtime, size, etag, raw bytes, gzipped bytes or None, Brotli bytes or None)
+_STATIC_CACHE_MAX = 3 * 1024 * 1024  # Torchworn's scripts reach 2 MB: compressing them again for every visit took most of a second
 _CACHE_LOCK = threading.Lock()
 _FINGERPRINT_SKIP_PREFIXES = ("/vendor/tesseract/",)
 _FINGERPRINT_SKIP_EXACT = {"/admin.html", "/feedback.html", "/pinball-editor.html", "/doodle-review.html"}
@@ -2258,7 +2259,9 @@ def shell_bundle():
 
 
 def static_body(fname, ctype):
-    """A static file's bytes, ETag and gzipped copy, read and compressed once per change of the file."""
+    """A static file's bytes, ETag and compressed copies, read and compressed once per change of the file.
+
+    The Brotli copy is a file beside it (x.js.br) that only the server's image has (Dockerfile); one older than its source is ignored."""
     path = os.path.join(STATIC_DIR, fname)
     st = os.stat(path)
     with _CACHE_LOCK:
@@ -2268,8 +2271,15 @@ def static_body(fname, ctype):
     with open(path, "rb") as f:
         raw = f.read()
     gz = zlib.compress(raw, 9, wbits=31) if ctype.startswith(COMPRESSIBLE) and len(raw) > 512 else None
-    entry = (st.st_mtime_ns, st.st_size, f'"{st.st_mtime_ns:x}-{st.st_size:x}"', raw, gz)
-    if st.st_size <= 512 * 1024:
+    br = None
+    try:
+        if os.stat(path + ".br").st_mtime_ns >= st.st_mtime_ns:
+            with open(path + ".br", "rb") as f:
+                br = f.read()
+    except OSError:
+        pass
+    entry = (st.st_mtime_ns, st.st_size, f'"{st.st_mtime_ns:x}-{st.st_size:x}"', raw, gz, br)
+    if st.st_size <= _STATIC_CACHE_MAX:
         with _CACHE_LOCK:
             _STATIC_CACHE[path] = entry
     return entry[2:]
@@ -2284,6 +2294,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def gzip_ok(self):
         return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+    def brotli_ok(self):
+        """Browsers name Brotli only over https (or on localhost)."""
+        return any(e.strip() == "br" for e in (self.headers.get("Accept-Encoding") or "").lower().split(","))
 
     _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
@@ -2789,7 +2803,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_security_headers(csp=False)
                 self.end_headers()
                 return
-            _, raw, _ = static_body("sw.js", "text/javascript")
+            raw = static_body("sw.js", "text/javascript")[1]
             sw_raw = re.sub(rb"const CACHE = '[^']*';", f"const CACHE = 'game-night-{fp}';".encode(), raw, count=1)
             sw_gz = zlib.compress(sw_raw, 6, wbits=31) if len(sw_raw) > 512 and self.gzip_ok() else None
             sw_body = sw_gz if sw_gz is not None else sw_raw
@@ -2806,7 +2820,8 @@ class Handler(BaseHTTPRequestHandler):
             self._write_body(sw_body)
             return
         fname, ctype = file_entry
-        etag, body, gz = static_body(fname, ctype)
+        etag, body, gz, br = static_body(fname, ctype)
+        encoding = None
         cache_control = ("public, max-age=86400"
                          if url.path.startswith(("/vendor/", "/fonts/", "/icons/")) or url.path == "/tabletop-home.webp"
                          else "no-cache")
@@ -2817,8 +2832,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_security_headers(csp=ctype == "text/html")
             self.end_headers()
             return
-        if gz is not None and self.gzip_ok():
-            body = gz
+        if br is not None and self.brotli_ok():
+            body, encoding = br, "br"
+        elif gz is not None and self.gzip_ok():
+            body, encoding = gz, "gzip"
         self.send_response(200)
         self.send_header("Content-Type", ctype if ctype.startswith(("image/", "font/")) else ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -2827,8 +2844,8 @@ class Handler(BaseHTTPRequestHandler):
         if RELEASE and url.path == "/":
             self.send_header("X-Game-Night-Release", RELEASE)
         self.send_header("Vary", "Accept-Encoding")
-        if body is gz:
-            self.send_header("Content-Encoding", "gzip")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.send_security_headers(csp=ctype == "text/html")
         self.end_headers()
         self._write_body(body)

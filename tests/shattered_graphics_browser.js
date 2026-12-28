@@ -182,7 +182,8 @@ const path = require('node:path');
         r.camera.zoom = zoom; r.camera.updateProjectionMatrix();
         return { low, ultra, lodStat: r.getPerfStats().lodCulled };
       });
-      if (!(lod.low.culled > 0) || lod.ultra.culled !== 0 || lod.ultra.drawnActorParts <= lod.low.drawnActorParts) throw new Error(`Model LOD failed: ${JSON.stringify(lod)}`);
+      // since 1.6.1 a model's small parts are baked into its larger ones (mergeParts.ts): there may be nothing left to hide, but no more to draw either
+      if (lod.ultra.culled !== 0 || lod.ultra.drawnActorParts - lod.low.drawnActorParts !== lod.low.culled || lod.low.drawnActorParts > 34) throw new Error(`Model LOD failed: ${JSON.stringify(lod)}`);
       fixture.modelLod = lod;
       const bench = await page.evaluate(async () => {
         const r = window.__spdDebug.renderer();
@@ -369,11 +370,11 @@ const path = require('node:path');
           const makeMesh = () => { const mesh = new T.Mesh(new T.BoxGeometry(0.1, 0.1, 0.1), new T.MeshBasicMaterial()); mesh.position.set(x, 0, z); r.fxGroup.add(mesh); return mesh; };
           r.slashes.push({ mesh: makeMesh(), age: 0, duration: 5 });
           r.transientFx.push({ mesh: makeMesh(), age: 0, life: 5, kind: 'pillar' });
-          r.floorSplats.push({ mesh: makeMesh(), age: 0, life: 5 });
+          r.floorSplats.add(x, z, 0xffffff, () => 0.5);
           r.projectiles.push({ mesh: makeMesh(), from: new T.Vector3(x, 0, z), to: new T.Vector3(x, 0, z), t: 0, duration: 5, color: 0xffffff, trailAccum: 0 });
           r.glowPulse(x, 7.2, z, 0xffffff, 1); r.updateGlow();
         };
-        const snapshot = () => ({ particles: r.pool.live, slashes: r.slashes.length, fx: r.transientFx.length, splats: r.floorSplats.length,
+        const snapshot = () => ({ particles: r.pool.live, slashes: r.slashes.length, fx: r.transientFx.length, splats: r.floorSplats.count,
           projectiles: r.projectiles.length, pulses: r.glowPulses.length,
           staleGlow: Array.from({ length: r.glowGeo.drawRange.count }, (_, i) => r.glowGeo.getAttribute('position').getY(i)).some((y) => Math.abs(y - 7.2) < 0.01) });
         try {
@@ -447,28 +448,29 @@ const path = require('node:path');
         if (index < 0) throw new Error('Fixture needs a visible floor tile for prop memory');
         const x = index % floor.width, y = Math.floor(index / floor.width), tile = floor.tiles[index];
         const original = { type: tile.type, visible: tile.visible, explored: tile.explored }, viewer = hero.id;
+        const look = () => { r.updateTileVisibility(); r.placeLateProps?.(true); }; // since 1.6.1 scenery is built a few pieces a frame
         const chest = { id: 'visibility-test-chest', x, y, opened: false, isMimic: false, cursed: false };
         const newChest = { id: 'visibility-test-new', x, y, opened: false, isMimic: false, cursed: false };
         const doorKey = `door:${x},${y}`, chestKey = `chest:${chest.id}`, newKey = `chest:${newChest.id}`;
         try {
-          tile.type = 7; tile.visible = true; tile.explored = true; floor.chests.push(chest); r.updateTileVisibility();
+          tile.type = 7; tile.visible = true; tile.explored = true; floor.chests.push(chest); look();
           const door = r.propMap.get(doorKey), chestProp = r.propMap.get(chestKey);
           if (!door || !chestProp) throw new Error('Visible props were not built');
           r.doorSwingAnims.set(`${x},${y}`, { age: 0.1, duration: 1, opening: true });
-          tile.visible = false; tile.type = 8; chest.opened = true; floor.chests.push(newChest); r.updateTileVisibility();
+          tile.visible = false; tile.type = 8; chest.opened = true; floor.chests.push(newChest); look();
           const hidden = { doorSig: r.propMap.get(doorKey)?.sig, sameDoor: r.propMap.get(doorKey)?.obj === door.obj,
             chestSig: r.propMap.get(chestKey)?.sig, sameChest: r.propMap.get(chestKey)?.obj === chestProp.obj,
             newChest: r.propMap.has(newKey), swing: r.doorSwingAnims.has(`${x},${y}`) };
-          tile.visible = true; r.updateTileVisibility();
+          tile.visible = true; look();
           const observed = { doorSig: r.propMap.get(doorKey)?.sig, chestSig: r.propMap.get(chestKey)?.sig, newChest: r.propMap.has(newKey) };
-          tile.visible = false; floor.chests.splice(floor.chests.indexOf(chest), 1); r.updateTileVisibility();
+          tile.visible = false; floor.chests.splice(floor.chests.indexOf(chest), 1); look();
           const removedHidden = r.propMap.has(chestKey);
-          hero.id = `${viewer}-prop-view`; r.updateTileVisibility();
+          hero.id = `${viewer}-prop-view`; look();
           const switched = { door: r.propMap.has(doorKey), chest: r.propMap.has(chestKey), newChest: r.propMap.has(newKey) };
           return { hidden, observed, removedHidden, switched };
         } finally {
           for (const item of [chest, newChest]) { const i = floor.chests.indexOf(item); if (i >= 0) floor.chests.splice(i, 1); }
-          hero.id = viewer; Object.assign(tile, original); r.updateTileVisibility();
+          hero.id = viewer; Object.assign(tile, original); look();
         }
       });
       if (!rememberedProps.hidden.doorSig.startsWith('7:') || !rememberedProps.hidden.sameDoor || !rememberedProps.hidden.sameChest ||

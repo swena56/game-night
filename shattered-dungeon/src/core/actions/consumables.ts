@@ -63,6 +63,18 @@ export const SHARED_SCROLLS = [
   'scroll_stillness', 'scroll_rekindling',
 ] as const;
 
+/** Scrolls that act on one thing you pick. Read off the floor they need that pick; from the pack an old command may leave it out. */
+export function scrollTargets(scroll: Pick<Item, 'templateId'>, target: Pick<Item, 'category'>, identified: boolean): boolean {
+  if (scroll.templateId === 'scroll_upgrade') return ['weapon', 'armor', 'ring', 'wand'].includes(target.category);
+  return scroll.templateId === 'scroll_identify' && !identified;
+}
+export const needsTarget = (it: Pick<Item, 'templateId'>): boolean => it.templateId === 'scroll_upgrade' || it.templateId === 'scroll_identify';
+
+/** What can be used where it lies, without room for it in the pack. The same in solo and in a party. */
+export function usableFromFloor(it: Pick<Item, 'category'>): boolean {
+  return it.category === 'food' || it.category === 'fuel' || it.category === 'potion' || it.category === 'seed' || it.category === 'scroll';
+}
+
 /** Drink: the effect only (the caller consumes the item, identifies it and spends the turn). */
 export function applyPotion(ctx: ConsumeCtx, item: Item): void {
   const { hero, floor } = ctx;

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { sharedPbrMat } from './assetPipeline';
 import { BevelBox, lathe, limb, part, sharedMat, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
+import { cachedModel } from './mergeParts';
 import { mergeStaticParts } from './models';
 
 /**
  * Cover, elevation and flora tiles (crate, pillar, brazier, mirror, ledge, basin, fungus, puff-shroom). These were single
  * boxes, cylinders and spheres in one flat colour. Every material is shared and the parts merge per material, so each
- * prop costs two to four draw calls however many planks it has. `seed` varies the look from tile to tile.
+ * prop costs two to four draw calls however many planks it has. `seed` varies the look from tile to tile, among a few
+ * variants that are built once: nailing a crate together takes 10 ms, and a storeroom has a dozen.
  */
+const VARIANTS = 6;
 
 /** Height of a ledge's top: actors stand on it (scene.ts groundYAt). */
 export const LEDGE_TOP = 0.17;
@@ -33,8 +36,32 @@ function noise(seed: number): (i: number) => number {
   };
 }
 
+/** The variant for this tile, in the stone of this region. */
+function variant(name: string, seed: number, build: (seed: number) => THREE.Group, stone?: StoneMats): THREE.Group {
+  const rnd = noise(seed);
+  const v = Math.floor(rnd(97) * VARIANTS);
+  const g = cachedModel(`cover:${name}:${v}`, () => build(v));
+  if (stone) {
+    const own = defaultStone();
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.material === own.light) mesh.material = stone.light;
+      else if (mesh.material === own.dark) mesh.material = stone.dark;
+    });
+  }
+  // a quarter turn or more apart, two of the same variant look like two
+  g.rotation.y = Math.floor(rnd(98) * 4) * (Math.PI / 2);
+  return g;
+}
+
 /** A nailed plank crate: slatted sides with a cross brace, corner posts, iron corner straps and a boarded lid. */
 export function createCrateMesh(seed = 0, mimic = false): THREE.Group {
+  const g = variant(mimic ? 'crate:mimic' : 'crate', seed, (v) => buildCrate(v, mimic));
+  g.rotation.y += (noise(seed)(99) - 0.5) * 0.24;
+  return g;
+}
+
+function buildCrate(seed: number, mimic: boolean): THREE.Group {
   const g = new THREE.Group();
   const rnd = noise(seed);
   // greyed, weathered timber: a saturated brown turns red under torchlight
@@ -81,13 +108,17 @@ export function createCrateMesh(seed = 0, mimic = false): THREE.Group {
     g.add(part(new THREE.BoxGeometry(W - 0.02, 0.014, W - 0.02), seam, [0, H + 0.01, 0]));
   }
   mergeStaticParts(g);
-  g.rotation.y = (rnd(99) - 0.5) * 0.24;
   return g;
 }
 
 /** A fluted stone column on a square plinth, with a chipped capital and rubble at its foot. */
 export function createPillarMesh(seed = 0, stone: StoneMats = defaultStone()): THREE.Group {
+  return variant('pillar', seed, buildPillar, stone);
+}
+
+function buildPillar(seed: number): THREE.Group {
   const g = new THREE.Group();
+  const stone = defaultStone();
   const rnd = noise(seed);
   g.add(part(new BevelBox(0.74, 0.1, 0.74), stone.dark, [0, 0.05, 0]));
   g.add(part(new BevelBox(0.64, 0.07, 0.64), stone.light, [0, 0.135, 0]));
@@ -125,6 +156,10 @@ export const BRAZIER_FIRE_Y = 0.56;
 
 /** A wrought-iron fire bowl on three splayed legs, heaped with glowing coals. The scene adds the flames. */
 export function createBrazierMesh(seed = 0): THREE.Group {
+  return variant('brazier', seed, buildBrazier);
+}
+
+function buildBrazier(seed: number): THREE.Group {
   const g = new THREE.Group();
   const rnd = noise(seed);
   const metal = iron();
@@ -180,7 +215,12 @@ export function createMirrorMesh(stone: StoneMats = defaultStone()): THREE.Group
 
 /** A low step of worn flagstones over a course of blocks, chipped along the edge, with moss in the joints. */
 export function createLedgeMesh(seed = 0, stone: StoneMats = defaultStone()): THREE.Group {
+  return variant('ledge', seed, buildLedge, stone);
+}
+
+function buildLedge(seed: number): THREE.Group {
   const g = new THREE.Group();
+  const stone = defaultStone();
   const rnd = noise(seed);
   const top = 0.055;
   // block course: two rows of blocks with the joint staggered
@@ -218,7 +258,12 @@ export function createLedgeMesh(seed = 0, stone: StoneMats = defaultStone()): TH
 
 /** A shallow stone-ringed basin of dark water, flush enough to walk through. */
 export function createBasinMesh(seed = 0, stone: StoneMats = defaultStone()): THREE.Group {
+  return variant('basin', seed, buildBasin, stone);
+}
+
+function buildBasin(seed: number): THREE.Group {
   const g = new THREE.Group();
+  const stone = defaultStone();
   const rnd = noise(seed);
   const water = sharedMat('basin_water', () => new THREE.MeshStandardMaterial({ color: 0x1b3d49, roughness: 0.12, metalness: 0.25 }));
   const deep = sharedMat('basin_deep', () => new THREE.MeshBasicMaterial({ color: 0x050b0f, transparent: true, opacity: 0.55, depthWrite: false }));
@@ -249,6 +294,10 @@ function mushroom(g: THREE.Group, cap: THREE.Material, stem: THREE.Material, x: 
 
 /** Glowing cave fungus: a clump of slender blue caps. */
 export function createFungusMesh(seed = 0): THREE.Group {
+  return variant('fungus', seed, buildFungus);
+}
+
+function buildFungus(seed: number): THREE.Group {
   const g = new THREE.Group();
   const rnd = noise(seed);
   const cap = sharedMat('fungus_cap', () => new THREE.MeshStandardMaterial({ color: 0x3aa9bd, emissive: 0x22d3ee, emissiveIntensity: 0.62, roughness: 0.5 }));
@@ -265,6 +314,10 @@ export function createFungusMesh(seed = 0): THREE.Group {
 
 /** Puff-shrooms: swollen, warty spore sacs with a dark vent on top, ready to burst. */
 export function createPuffShroomMesh(seed = 0): THREE.Group {
+  return variant('puff', seed, buildPuffShroom);
+}
+
+function buildPuffShroom(seed: number): THREE.Group {
   const g = new THREE.Group();
   const rnd = noise(seed);
   const sac = sharedMat('puff_sac', () => new THREE.MeshStandardMaterial({ color: 0xd9c48a, emissive: 0xb98518, emissiveIntensity: 0.26, roughness: 0.75 }));

@@ -3,6 +3,7 @@
  *
  *   npm run simulate -- --runs 1000 --agent balanced            a batch
  *   npm run simulate -- --runs 200 --agent all --workers 3      every agent, 200 runs in all
+ *   npm run simulate -- --runs 168 --agent all --share 3        a new dungeon for every three agents, not one for all of them
  *   npm run simulate -- --seed 827194 --agent explorer --trace  one run, turn by turn
  *   npm run simulate -- --replay data/sim-failures/x.json       reproduce a failure [--trace] [--until step]
  *   npm run simulate -- --minimize sim-failures/x.json          cut a failure down to the commands that cause it [--out file]
@@ -56,7 +57,7 @@ const num = (n: string, d: number, min = 0) => {
   return Number.isFinite(x) && x >= min ? x : die(`${n} ${v}: expected a number from ${min}`);
 };
 const KNOWN = new Set(['--runs', '--seed', '--prefix', '--agent', '--classes', '--policy', '--difficulty', '--ascension', '--challenges', '--unlocks', '--depth', '--turns', '--weapon', '--armor', '--ring', '--level',
-  '--items', '--start-depth', '--gold', '--sanity', '--torch', '--tune', '--knobs', '--workers', '--timeout', '--verify', '--json', '--csv', '--bundles', '--max-bundles', '--log', '--trace', '--replay', '--until', '--compare', '--dashboard', '--suite', '--minimize', '--out', '--resume', '--config', '--help']);
+  '--items', '--start-depth', '--gold', '--sanity', '--torch', '--tune', '--knobs', '--workers', '--timeout', '--verify', '--json', '--csv', '--bundles', '--max-bundles', '--log', '--trace', '--replay', '--until', '--compare', '--dashboard', '--suite', '--minimize', '--out', '--resume', '--config', '--share', '--help']);
 for (const a of args) if (a.startsWith('--') && !KNOWN.has(a)) die(`Unknown option ${a}. Known: ${[...KNOWN].join(' ')}`);
 
 if (has('--help')) {
@@ -153,14 +154,16 @@ const setup: SimSetup = {
 };
 const timeout = num('--timeout', 180, 1);
 const prefix = flag('--prefix') ?? 'SIM';
+// How many agents meet the same dungeon and hero, so that they can be compared: all of them, unless --share says fewer.
+// Fewer is wider: 168 runs of 17 agents are ten dungeons, and one hard dungeon then colours every figure.
+const share = Math.min(agents.length, num('--share', agents.length, 1));
 const configs: SimConfig[] = suite ? suite.map(({ why: _why, ...c }) => ({ ...c, maxMs: timeout * 1000 })) : Array.from({ length: runs }, (_, i) => ({
-  // every agent meets the same seeds and classes, so that they can be compared
-  seed: one ?? `${prefix}-${Math.floor(i / agents.length)}`,
-  heroClass: classes[Math.floor(i / agents.length) % classes.length], agent: agents[i % agents.length],
+  seed: one ?? `${prefix}-${Math.floor(i / share)}`,
+  heroClass: classes[Math.floor(i / share) % classes.length], agent: agents[i % agents.length],
   difficulty: (flag('--difficulty') as 'normal' | 'hard' | undefined) ?? 'normal', maxDepth: num('--depth', 25, 1), maxTurns: num('--turns', 20000, 1), ascension: num('--ascension', 0),
   unlocks: flag('--unlocks') as 'none' | 'all' | undefined, maxMs: timeout * 1000,
   // `each`: one omen a run, in turn, the same for every agent on that seed
-  ...(flag('--challenges') === 'each' ? { challenges: [CHALLENGE_DEFS[Math.floor(i / agents.length) % CHALLENGE_DEFS.length].id] } : list('--challenges') ? { challenges: list('--challenges') as GameConfig['challenges'] } : {}),
+  ...(flag('--challenges') === 'each' ? { challenges: [CHALLENGE_DEFS[Math.floor(i / share) % CHALLENGE_DEFS.length].id] } : list('--challenges') ? { challenges: list('--challenges') as GameConfig['challenges'] } : {}),
   ...(Object.keys(tuning).length ? { tuning } : {}), ...(Object.keys(setup).length ? { setup } : {}),
 }));
 for (const c of suite ? configs : configs.slice(0, agents.length)) { const e = configError(c); if (e) die(e); }

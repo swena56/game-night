@@ -22,6 +22,15 @@ interface State {
 /** Our bundle, its three.js chunk, or the source files under the dev server. */
 const OURS = /shattered|\/src\/(?:ui|core|save|render|audio)\//;
 
+/**
+ * A piece of the game that loads on first use didn't come: most often the page was open while a new build replaced its files.
+ * Trying again asks for the same missing file, so only a reload helps. (Chrome, Firefox and Safari each word it their own way.)
+ */
+export function missingPiece(e: unknown): boolean {
+  return e instanceof Error && /dynamically imported module|importing a module script failed|does not provide an export named/i.test(e.message);
+}
+const UPDATED_TEXT = 'A part of the game could not be loaded, most likely because Torchworn was updated while this page was open.';
+
 /** What is known to be safe, from the notes beside the saves (storage.ts). Says nothing it can't back up. */
 export function lastSaved(): string {
   try {
@@ -53,6 +62,7 @@ export class CrashGuard extends React.Component<Props, State> {
     } catch {
       /* reporting must never break the recovery */
     }
+    if (missingPiece(error)) return;
     const now = Date.now();
     this.tries = this.tries.filter((t) => now - t < 60000);
     if (this.tries.length >= 2) return;
@@ -71,7 +81,7 @@ export class CrashGuard extends React.Component<Props, State> {
     const e: unknown = 'reason' in ev ? ev.reason : ev.error;
     // Other games and the shell share this page; only what our own code threw is ours to report
     if (!(e instanceof Error) || !OURS.test(e.stack ?? '')) return;
-    this.setState((s) => (s.fault || s.error ? null : { fault: e, copied: false }));
+    this.setState((s) => (s.error || (s.fault && !missingPiece(e)) ? null : { fault: e, copied: false }));
   };
 
   componentWillUnmount(): void {
@@ -87,6 +97,8 @@ export class CrashGuard extends React.Component<Props, State> {
     void navigator.clipboard?.writeText(text).then(() => this.setState({ copied: true }), () => {});
   };
 
+  private reload = (): void => window.location.reload();
+
   private retry = (): void => {
     this.setState((s) => ({ error: null, generation: s.generation + 1, retryScheduled: false }));
   };
@@ -94,6 +106,7 @@ export class CrashGuard extends React.Component<Props, State> {
   render(): React.ReactNode {
     if (this.state.error) {
       const auto = this.state.retryScheduled;
+      const missing = missingPiece(this.state.error);
       return (
         <div
           className="spd-crash"
@@ -112,12 +125,12 @@ export class CrashGuard extends React.Component<Props, State> {
           <div>
             <div style={{ fontSize: 28 }}><UiIcon name="settings" size={32} /></div>
             <div style={{ margin: '8px 0 12px' }}>
-              {auto ? 'Something broke. Rebuilding the dungeon view…' : 'The game hit an error.'}
+              {missing ? UPDATED_TEXT : auto ? 'Something broke. Rebuilding the dungeon view…' : 'The game hit an error.'}
               {!auto && <div style={{ marginTop: 6, color: '#a8a29e' }}>{lastSaved()}</div>}
             </div>
             {!auto && (
-              <button type="button" onClick={this.retry} style={{ minHeight: 44, padding: '0 18px', fontSize: 16 }}>
-                Try again
+              <button type="button" onClick={missing ? this.reload : this.retry} style={{ minHeight: 44, padding: '0 18px', fontSize: 16 }}>
+                {missing ? 'Reload' : 'Try again'}
               </button>
             )}
             {!auto && (
@@ -134,7 +147,8 @@ export class CrashGuard extends React.Component<Props, State> {
         <React.Fragment key={this.state.generation}>{this.props.children}</React.Fragment>
         {this.state.fault != null && (
           <div className="tw-fault" role="alert" data-testid="fault-bar">
-            <span>Something went wrong. {lastSaved()}</span>
+            <span>{missingPiece(this.state.fault) ? UPDATED_TEXT : 'Something went wrong.'} {lastSaved()}</span>
+            {missingPiece(this.state.fault) && <button type="button" className="spd-btn spd-btn-sm spd-btn-accent" onClick={this.reload}>Reload</button>}
             <button type="button" className="spd-btn spd-btn-sm" onClick={this.copy}>{this.state.copied ? 'Copied' : 'Copy report'}</button>
             <button type="button" className="spd-btn spd-btn-sm" onClick={() => this.setState({ fault: null })}>Carry on</button>
           </div>

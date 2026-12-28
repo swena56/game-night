@@ -35,6 +35,7 @@ function getThumbRenderer(size = 128): THREE.WebGLRenderer | null {
         sharedRenderer?.dispose();
         sharedRenderer = null;
       });
+      sharedRenderer.debug.checkShaderErrors = import.meta.env?.DEV === true; // see scene.ts
       sharedRenderer.setPixelRatio(1);
       sharedRenderer.setSize(size, size, false);
       sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -76,7 +77,11 @@ function setupStudioScene(): { scene: THREE.Scene; camera: THREE.PerspectiveCame
 function setBoundedCache(map: Map<string, string>, key: string, value: string): void {
   if (!map.has(key) && map.size >= MAX_THUMB_CACHE) {
     const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
+    if (oldest !== undefined) {
+      const url = map.get(oldest)!;
+      map.delete(oldest);
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    }
   }
   map.set(key, value);
 }
@@ -100,185 +105,203 @@ export function getCachedItemThumbnail(item: Item, displayColor: string): string
   return thumbCache.get(itemThumbnailMeta(item, displayColor).key) ?? null;
 }
 
+/** Something to photograph: what `take` needs to draw it on the shared canvas. */
+interface Sitting {
+  scene: THREE.Scene;
+  camera: THREE.Camera;
+  model: THREE.Object3D;
+  size: number;
+}
+
 /**
- * Renders the existing 3D ground item model into a transparent 128x128 PNG thumbnail.
+ * The existing 3D ground item model, on nothing.
  * Preserves unidentified appearances by only using category + displayColor for mystery items.
  */
-export function getItemThumbnailUrl(item: Item, displayColor: string): string | null {
-  const { col, isMystery, key } = itemThumbnailMeta(item, displayColor);
+function sitItem(item: Item, displayColor: string): Sitting {
+  const { col, isMystery } = itemThumbnailMeta(item, displayColor);
+  const { scene, camera } = setupStudioScene();
+  const safeItem: Item = isMystery
+    ? {
+        ...item,
+        templateId: `unidentified_${item.category}`,
+        identified: false,
+      }
+    : item;
 
-  const cached = thumbCache.get(key);
-  if (cached) return cached;
+  const mesh = createGroundItemMesh(safeItem, col);
+  // Remove ground aura beams/rings from inventory thumbnails so the item silhouette is crisp
+  const toRemove: THREE.Object3D[] = [];
+  mesh.traverse((child) => {
+    if (child.name === 'aura' || child.userData?.isAura) toRemove.push(child);
+  });
+  toRemove.forEach((c) => { c.parent?.remove(c); disposeGroup(c); });
 
+  // Normalize bounding box to fill the thumbnail consistently
+  const box = new THREE.Box3().setFromObject(mesh);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const maxDim = Math.max(size.x, size.y, size.z, 0.25);
+  const targetScale = 0.62 / maxDim;
+  mesh.scale.multiplyScalar(targetScale);
+  mesh.position.set(-center.x * targetScale, -center.y * targetScale + 0.18, -center.z * targetScale);
+  mesh.rotation.y = Math.PI * 0.18;
+  scene.add(mesh);
+  return { scene, camera, model: mesh, size: 128 };
+}
+
+/** Whether this device draws item pictures at all; phones keep the drawn icons. */
+export function canDrawPictures(): boolean {
+  return !webglFailed && !isMobileGpu() && typeof document !== 'undefined';
+}
+
+/** Longest wait for the driver to finish a shader before drawing with it anyway. */
+const SHADER_WAIT_MS = 1500;
+
+/**
+ * Draw and keep the picture. The shaders are waited for and the PNG is packed beside the page: done in its way, the
+ * first picture held it for 180 ms and each later one for 10.
+ */
+async function take(sit: () => Sitting): Promise<string | null> {
   const renderer = getThumbRenderer(128);
   if (!renderer) return null;
-
-  let mesh: THREE.Object3D | undefined;
+  let sitting: Sitting | undefined;
   try {
-    const { scene, camera } = setupStudioScene();
-    const safeItem: Item = isMystery
-      ? {
-          ...item,
-          templateId: `unidentified_${item.category}`,
-          identified: false,
-        }
-      : item;
-
-    mesh = createGroundItemMesh(safeItem, col);
-    // Remove ground aura beams/rings from inventory thumbnails so the item silhouette is crisp
-    const toRemove: THREE.Object3D[] = [];
-    mesh.traverse((child) => {
-      if (child.name === 'aura' || child.userData?.isAura) toRemove.push(child);
-    });
-    toRemove.forEach((c) => { c.parent?.remove(c); disposeGroup(c); });
-
-    // Normalize bounding box to fill the thumbnail consistently
-    const box = new THREE.Box3().setFromObject(mesh);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
-    const maxDim = Math.max(size.x, size.y, size.z, 0.25);
-    const targetScale = 0.62 / maxDim;
-    mesh.scale.multiplyScalar(targetScale);
-    mesh.position.set(-center.x * targetScale, -center.y * targetScale + 0.18, -center.z * targetScale);
-    mesh.rotation.y = Math.PI * 0.18;
-
-    scene.add(mesh);
-    renderer.setSize(128, 128, false);
+    sitting = sit();
+    const { scene, camera, size } = sitting;
+    await Promise.race([renderer.compileAsync(scene, camera), new Promise((res) => setTimeout(res, SHADER_WAIT_MS))]);
+    if (webglFailed) return null;
+    renderer.setSize(size, size, false);
     renderer.render(scene, camera);
-    const dataUrl = renderer.domElement.toDataURL('image/png');
-    setBoundedCache(thumbCache, key, dataUrl);
-    return dataUrl;
+    const blob = await new Promise<Blob | null>((res) => renderer.domElement.toBlob(res, 'image/png'));
+    return blob && URL.createObjectURL(blob);
   } catch (err) {
-    console.error('[torchworn] item thumbnail render failed', err);
+    console.error('[torchworn] item picture failed', err);
     return null;
   } finally {
-    if (mesh) disposeGroup(mesh);
+    if (sitting) disposeGroup(sitting.model);
   }
 }
 
-interface PendingThumbJob {
-  item: Item;
-  col: string;
+interface PictureJob {
+  sit: () => Sitting;
+  cache: Map<string, string>;
   listeners: Set<(url: string | null) => void>;
 }
 
-const pendingThumbJobs = new Map<string, PendingThumbJob>();
-const pendingThumbQueue: string[] = [];
-let thumbFlushScheduled = false;
+const pendingJobs = new Map<string, PictureJob>();
+const pendingQueue: string[] = [];
+let pumping = false;
+let lastPictureAt = -Infinity;
 
-function scheduleThumbPump(): void {
-  if (thumbFlushScheduled || pendingThumbQueue.length === 0) return;
-  thumbFlushScheduled = true;
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => pumpThumbQueue());
-  } else {
-    setTimeout(() => pumpThumbQueue(), 0);
-  }
+function schedulePump(): void {
+  if (pumping || pendingQueue.length === 0) return;
+  pumping = true;
+  // after the next frame has been shown, not in it: the window that asks for the pictures comes first, and at the
+  // start of a batch it gets a moment more, as drawing here holds up the browser's own
+  const wait = performance.now() - lastPictureAt > 200 ? 30 : 0;
+  const later = () => setTimeout(() => void pump(), wait);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later);
+  else setTimeout(later, 0);
 }
 
-function pumpThumbQueue(): void {
-  thumbFlushScheduled = false;
-  const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  let rendered = 0;
-  while (pendingThumbQueue.length > 0 && (rendered === 0 || (rendered < 2 && ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - start) < 3))) {
-    const key = pendingThumbQueue.shift()!;
-    const job = pendingThumbJobs.get(key);
-    if (!job) continue;
-    pendingThumbJobs.delete(key);
-    if (job.listeners.size === 0) continue;
-    rendered++;
-    const url = getItemThumbnailUrl(job.item, job.col);
-    for (const cb of [...job.listeners]) {
+/** One picture after each frame: they share the canvas. */
+async function pump(): Promise<void> {
+  let job: PictureJob | undefined;
+  let key = '';
+  while (!job && pendingQueue.length > 0) job = pendingJobs.get((key = pendingQueue.shift()!));
+  if (job) {
+    const url = await take(job.sit);
+    if (url) setBoundedCache(job.cache, key, url);
+    if (pendingJobs.get(key) === job) pendingJobs.delete(key);
+    for (const listener of [...job.listeners]) {
       try {
-        cb(url);
+        listener(url);
       } catch {
         // ignore unmounted subscriber errors
       }
     }
   }
-  if (pendingThumbQueue.length > 0) scheduleThumbPump();
+  pumping = false;
+  lastPictureAt = performance.now();
+  schedulePump();
 }
 
-/**
- * Deduplicated, frame-budgeted async 3D thumbnail request (`performance-plan.md §4`).
- * First paint stays SVG without stalling React render; at most 1-2 uncached icons rasterize per RAF.
- */
-export function requestItemThumbnail(
-  item: Item,
-  displayColor: string,
-  onDone: (url: string | null) => void,
-): () => void {
-  const { col, key } = itemThumbnailMeta(item, displayColor);
-  const cached = thumbCache.get(key);
+/** Hand `onDone` the picture under `key`, drawn once however many ask for it. Returns how to stop asking. */
+function requestPicture(key: string, cache: Map<string, string>, sit: PictureJob['sit'], onDone: (url: string | null) => void, first = false): () => void {
+  const cached = cache.get(key);
   if (cached !== undefined) {
     let active = true;
-    Promise.resolve(cached).then((url) => {
+    void Promise.resolve(cached).then((url) => {
       if (active) onDone(url);
     });
     return () => {
       active = false;
     };
   }
-  let job = pendingThumbJobs.get(key);
+  let job = pendingJobs.get(key);
   if (!job) {
-    job = { item, col, listeners: new Set() };
-    pendingThumbJobs.set(key, job);
-    pendingThumbQueue.push(key);
+    job = { sit, cache, listeners: new Set() };
+    pendingJobs.set(key, job);
+    if (first) pendingQueue.unshift(key);
+    else pendingQueue.push(key);
   }
   job.listeners.add(onDone);
-  scheduleThumbPump();
+  schedulePump();
+  const asked = job;
   return () => {
-    const current = pendingThumbJobs.get(key);
-    if (!current) return;
-    current.listeners.delete(onDone);
-    if (current.listeners.size === 0) {
-      pendingThumbJobs.delete(key);
-    }
+    asked.listeners.delete(onDone);
+    if (asked.listeners.size === 0 && pendingJobs.get(key) === asked) pendingJobs.delete(key);
   };
+}
+
+/**
+ * Deduplicated, frame-budgeted async 3D thumbnail request (`performance-plan.md §4`).
+ * First paint stays SVG without stalling React render; a few uncached icons are drawn between frames.
+ */
+export function requestItemThumbnail(item: Item, displayColor: string, onDone: (url: string | null) => void): () => void {
+  const { col, key } = itemThumbnailMeta(item, displayColor);
+  return requestPicture(key, thumbCache, () => sitItem(item, col), onDone);
 }
 
 /** Test/diagnostic inspection of pending async thumbnail queue length. */
 export function pendingItemThumbnailCount(): number {
-  return pendingThumbQueue.length;
+  return pendingQueue.length;
 }
 
 /**
  * Renders the player's live 3D character model (with current equipped weapon & armor)
- * into a transparent portrait for the Equipment interface.
+ * into a transparent portrait for the Equipment interface. It goes before the items: it is the largest picture there.
  */
-export function getHeroPreviewUrl(hero: Hero): string | null {
-  const visEquip = hero.equipment;
-  const wTpl = visEquip.weapon?.templateId || 'none';
-  const aTpl = visEquip.armor?.templateId || 'none';
-  const key = `hero:${hero.heroClass}:${wTpl}:${aTpl}:${smallGearSig(visEquip)}`;
-  const cached = heroPreviewCache.get(key);
-  if (cached) return cached;
-
-  const renderer = getThumbRenderer(192);
-  if (!renderer) return null;
-
-  let root: THREE.Object3D | undefined;
-  try {
-    const { scene, camera } = setupStudioScene();
-    const visual = createHeroModel(hero.heroClass, visEquip);
-    root = visual.root;
-    visual.root.rotation.y = Math.PI * 0.14;
-    scene.add(visual.root);
-
-    camera.position.set(0.85, 1.05, 1.85);
-    camera.lookAt(0, 0.52, 0);
-
-    renderer.setSize(192, 192, false);
-    renderer.render(scene, camera);
-    const dataUrl = renderer.domElement.toDataURL('image/png');
-    heroPreviewCache.set(key, dataUrl);
-    return dataUrl;
-  } catch (err) {
-    console.error('[torchworn] equipment preview render failed', err);
-    return null;
-  } finally {
-    if (root) disposeGroup(root);
-  }
+export function requestHeroPreview(hero: Hero, onDone: (url: string | null) => void): () => void {
+  return requestPicture(heroPreviewKey(hero), heroPreviewCache, () => sitHero(hero), onDone, true);
 }
+
+function heroPreviewKey({ heroClass, equipment }: Hero): string {
+  return `hero:${heroClass}:${equipment.weapon?.templateId || 'none'}:${equipment.armor?.templateId || 'none'}:${smallGearSig(equipment)}`;
+}
+
+function sitHero(hero: Hero): Sitting {
+  const { scene, camera } = setupStudioScene();
+  const { root } = createHeroModel(hero.heroClass, hero.equipment);
+  root.rotation.y = Math.PI * 0.14;
+  scene.add(root);
+  camera.position.set(0.85, 1.05, 1.85);
+  camera.lookAt(0, 0.52, 0);
+  return { scene, camera, model: root, size: 192 };
+}
+
+/** Draw the next picture the backpack will want: the hero, then what they carry. False when none is missing. */
+export function prepareBackpackPictures(hero: Hero, displayColor: (item: Item) => string): boolean {
+  if (!canDrawPictures()) return false;
+  if (pumping) return true;
+  if (!heroPreviewCache.has(heroPreviewKey(hero))) return Boolean(requestHeroPreview(hero, () => undefined));
+  const item = hero.inventory.find((it) => !thumbCache.has(itemThumbnailMeta(it, displayColor(it)).key) && !undrawable.has(it.templateId));
+  if (!item) return false;
+  requestItemThumbnail(item, displayColor(item), (url) => url ?? undrawable.add(item.templateId));
+  return true;
+}
+
+/** Items whose picture failed; asked for again by the backpack itself, not in every quiet moment. */
+const undrawable = new Set<string>();

@@ -2,12 +2,35 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## Unreleased
+## 1.6.1: small faults
+
+### Faults
+- An action that is refused, or that costs no turn, says so at once. In the last build of 1.6.0 its line could take seconds to show, or never came.
+- A tip no longer takes the keyboard: the arrow keys move only your hero while one is up. Esc still closes it.
+- With a full gear bag, a Scroll of Upgrade or Identify on the floor can be read where it lies: pick what to read it on.
+- While you choose what to upgrade, things keep their rarity colour inside the gold frame.
+- A page left open while the game was updated keeps working. If a file is missing after all, it offers a reload and says what was saved; it used to crash.
+- The window for a full gear bag takes keyboard focus when it opens for the first time.
+- A foe killed by the same gas or fire as you no longer gives you a level, or health, after your death.
+
+### How foes fall
+- A foe falls away from your blow and comes to rest on the floor. Long, low ones used to end up standing on their tails.
+- Beasts roll onto a side or their back, skeletons and Gilded Husks come apart, machines keel over sideways, and the Colossus sags on its tracks.
+- Rings, bars and markers leave with the foe. They used to tip over with the body and hang in the air.
+- The Skeleton's head moves with its blow.
 
 ### Speed
+- Turning the camera works out only which walls stand in the way. It used to redo the light and scenery of the whole floor on every frame of the turn.
 - Floating combat numbers no longer redraw the whole interface on every frame.
 - Moving the mouse within one tile, and the dots of a planned path, cost much less.
 - An ordinary step no longer searches every visited floor for new discoveries.
+- Most stairs take between a half and a quarter of the time. The game prepares the next floor while you stand near them, and shows the floor first and its scenery a moment later.
+- A blow in a crowded fight holds the picture up for less time, and foes, props and marks on the floor take fewer drawing steps.
+- The backpack and a merchant's window open first, and pictures of items fill in after.
+- An autosave late in a run copies the floor you are on in about a third of the time.
+- Behind a window that fills the screen, the dungeon is drawn once and then left alone.
+- Shaders are prepared in quiet moments, so a fight no longer stops the picture to build them. A new region still builds a few.
+- The download is about a fifth smaller over a secure connection, and the server no longer compresses the game again for each visit.
 
 ## 1.6.0: look and sound
 

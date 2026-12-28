@@ -277,3 +277,19 @@ The earlier zero-win runs exposed several weaknesses that remain candidates for 
 Corridor fighting and retreating on low HP remain possible bot improvements.
 `tests/balance_deep.test.ts` plays two classes to floor 15 on every CI run, so long runs can't quietly start getting
 stuck or crashing.
+
+## Dungeon N361-9 (27 December 2026)
+
+In the nightly sweep of 1.5.1 all 15 Thornstalker runs in dungeon `N361-9` died on floors 6 and 7: about half of all deaths there. The Thornstalker had played only two dungeons, so the sweep
+could not tell a hard dungeon from a weak hero. Two sets of runs on 1.6.1, down to floor 8 with three test players (balanced, survivalist, explorer):
+
+| | Reached the end of floor 8 |
+|---|---|
+| Six heroes in `N361-9`, 18 runs | 1. Every hero died on floor 6, 7 or 8 |
+| Thornstalker in nine other dungeons, 27 runs | 11 |
+
+**It is the dungeon, not the hero, and it is hard rather than unfair.** Against floor 7 of 60 other dungeons it has 14 foes (middle 12, most 18) with 793 health in all (middle 699, most 976), three
+elites (nine in ten have two or fewer) and four Spark Automatons (nine in ten have three or fewer). Each is within what the generator makes; here they come together. Nothing was changed for it.
+
+The sweep now gives each dungeon to three test players instead of all 17 (`--share 3`): 56 dungeons a night, so that one hard one can't colour the figures. The 120 careful runs now record the floor each
+one died on.

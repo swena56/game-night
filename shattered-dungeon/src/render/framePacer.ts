@@ -75,6 +75,7 @@ export class FramePacer {
     this.modalPaused = next;
     this.resetPerfWindow();
     if (next) {
+      this.wakePending = false;
       this.frameStats.idle = true;
       return false;
     }
@@ -83,6 +84,11 @@ export class FramePacer {
     // Anchor lastDrawTime so the resumed frame gets a clean, bounded delta instead of the modal duration.
     this.lastDrawTime = now;
     return true;
+  }
+
+  /** One more picture even behind a full window: what it shows at its edges has changed. */
+  public drawOnce(): void {
+    this.wakePending = true;
   }
 
   /** Mark the scene as active: full frame rate for ACTIVE_HOLD_MS. */
@@ -146,7 +152,7 @@ export class FramePacer {
     if (opts.hidden || opts.contextLost) {
       return { draw: false, reason: 'hidden' };
     }
-    if (this.modalPaused) {
+    if (this.modalPaused && !this.wakePending) {
       this.frameStats.idle = true;
       this.frameStats.skipped++;
       return { draw: false, reason: 'modal' };

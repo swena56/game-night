@@ -206,4 +206,84 @@ describe('Combat audio overhaul', () => {
     expect(aud.getDiagnostics().muted).toBe(true);
     aud.dispose();
   });
+
+  it('a crowd swinging at once builds no more sounds than can play', () => {
+    const { ctx, createdBufs, createdOscs } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    for (let foe = 0; foe < 12; foe++) {
+      synthesizeSwing(mixer, { weaponCategory: 'sword', isPlayer: false, pan: foe / 12, distance: 1 });
+      synthesizeCombatImpact(mixer, { weaponCategory: 'sword', isPlayer: false, material: 'metal', outcome: 'hit', pan: foe / 12, distance: 1 });
+    }
+    const built = [...createdBufs, ...createdOscs].filter((n) => n.start.mock.calls.length > 0);
+    expect(mixer.sampleDiagnostics(false).activeVoices).toBe(28);
+    expect(built).toHaveLength(28);
+    // and none of them was started only to be stopped for another just like it
+    expect(built.every((n) => n.stop.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('the hero is still heard over a crowd that took every place first', () => {
+    const { ctx, createdBufs, createdOscs } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    for (let foe = 0; foe < 12; foe++) synthesizeCombatImpact(mixer, { weaponCategory: 'hammer', isPlayer: false, material: 'stone', outcome: 'hit' });
+    const before = createdBufs.length + createdOscs.length;
+    synthesizeCombatImpact(mixer, { weaponCategory: 'sword', isPlayer: true, material: 'flesh', outcome: 'crit' });
+    expect(createdBufs.length + createdOscs.length).toBeGreaterThan(before);
+    expect(mixer.sampleDiagnostics(false).activeVoices).toBe(28);
+  });
+
+  it('an equal sound gives way once it has been heard, the soonest to end first', () => {
+    const { ctx } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    const stops = Array.from({ length: 28 }, () => vi.fn());
+    stops.forEach((stop, i) => { mixer.claimVoice('enemyCombat', 10, i === 5 ? 10.4 : 11, 2)!.stop = stop; });
+    expect(mixer.claimVoice('enemyCombat', 10, 11, 2)).toBeNull();
+    (ctx as unknown as { currentTime: number }).currentTime = 10.2;
+    expect(mixer.claimVoice('enemyCombat', 10.2, 11, 2)).not.toBeNull();
+    expect(stops.map((s) => s.mock.calls.length).findIndex((n) => n > 0)).toBe(5);
+    expect(mixer.claimVoice('enemyVoice', 10.2, 11, 1)).toBeNull();
+  });
+
+  it('sounds from the same place share their way to the speakers', () => {
+    const { ctx } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    const here = { bus: 'enemyCombat' as const, pan: 0.4, distance: 2, reverbSend: 0.45 };
+    const node = mixer.sharedRoute(here);
+    expect(mixer.sharedRoute({ ...here })).toBe(node);
+    expect(mixer.sharedRoute({ ...here, pan: -0.4 })).not.toBe(node);
+    expect(mixer.sharedRoute({ ...here, reverbSend: 0.6 })).not.toBe(node);
+    expect(mixer.sharedRoute({ ...here, bus: 'playerCombat', isPlayer: true })).not.toBe(node);
+  });
+
+  it('a sound that is over leaves its filter and volume to the next one', () => {
+    const { ctx, createdBufs } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    const made = () => (ctx.createBiquadFilter as unknown as ReturnType<typeof vi.fn>).mock.calls.length + (ctx.createGain as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+    const swing = () => synthesizeSwing(mixer, { weaponCategory: 'sword', isPlayer: false, pan: 0.2, distance: 1 });
+    swing();
+    const first = made(), sounds = createdBufs.length;
+    swing(); // the first is still playing, so this one needs its own
+    expect(made()).toBeGreaterThan(first);
+    const second = made();
+    (ctx as unknown as { currentTime: number }).currentTime = 20;
+    swing();
+    swing();
+    expect(made()).toBe(second);
+    expect(createdBufs.length).toBe(sounds * 4);
+  });
+
+  it('a borrowed volume forgets the last sound, and leads where the new one goes', () => {
+    const { ctx } = makeMockAudioContext();
+    const mixer = new AudioMixer(ctx);
+    const [left, right] = [mixer.sharedRoute({ bus: 'enemyCombat', pan: -1 }), mixer.sharedRoute({ bus: 'enemyCombat', pan: 1 })];
+    const strip = mixer.takeStrip(true, left, 10.5);
+    expect(mixer.takeStrip(true, left, 10.5)).not.toBe(strip);
+    expect(mixer.takeStrip(false, left, 10.5).filter).toBeNull();
+    (ctx as unknown as { currentTime: number }).currentTime = 11;
+    const again = mixer.takeStrip(true, right, 12);
+    expect(again.out).toBe(right);
+    expect(again.gain.disconnect).toHaveBeenCalledTimes(1);
+    expect(again.gain.connect).toHaveBeenLastCalledWith(right);
+    expect(again.gain.gain.cancelScheduledValues).toHaveBeenCalledWith(0);
+    expect(again.filter!.frequency.cancelScheduledValues).toHaveBeenCalledWith(0);
+  });
 });
