@@ -50,7 +50,7 @@ import { bounceBeam, burstPuffShroom, lightFlora } from './flora';
 import { igniteSconcesAlong } from './sconceFire';
 import { tickBlackout } from './blackout';
 import { fadeTrails, leaveTrail } from './trail';
-import { applyPotion, applyScroll, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
+import { applyPotion, applyScroll, needsTarget, scrollTargets, usableFromFloor, walkableFromEntrance, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { floorNumber, bumpRunCounter, markFlawless, recordBossCounterplay, recordFloor, recordHealing, recordHeroDamage, recordMilestone, recordTacticalHit, recordTelegraphEvaded, recordTorchOil } from './runStats';
 import { achievementsFor } from './meta';
@@ -233,6 +233,13 @@ const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 't
 
 /** Who this hero is: the run's own id where it has one, or its seed. */
 const nameKey = (c: GameConfig): string => `${c.runId ?? c.seed}|${c.heroClass}`;
+
+/** A floor of its own. Its tiles are thousands of flat records, copied as they are: by way of text they were most of a save. */
+function copyFloor(floor: DungeonFloor): DungeonFloor {
+  const copy = JSON.parse(JSON.stringify({ ...floor, tiles: null })) as DungeonFloor;
+  copy.tiles = floor.tiles.map((t) => (t.trap ? { ...t, trap: { ...t.trap } } : { ...t }));
+  return copy;
+}
 
 export class GameEngine {
   public state: GameState;
@@ -608,13 +615,13 @@ export class GameEngine {
       const floor = floors[d];
       if (!floor) continue;
       if (d === curDepth) {
-        clonedFloors[d] = JSON.parse(JSON.stringify(floor)) as DungeonFloor;
+        clonedFloors[d] = copyFloor(floor);
       } else {
         const cached = this.sealedFloorSnapshots.get(d);
         if (cached && cached.source === floor) {
           clonedFloors[d] = cached.snapshot;
         } else {
-          const snap = JSON.parse(JSON.stringify(floor)) as DungeonFloor;
+          const snap = copyFloor(floor);
           this.sealedFloorSnapshots.set(d, { source: floor, snapshot: snap });
           clonedFloors[d] = snap;
         }
@@ -2572,6 +2579,68 @@ export class GameEngine {
     return found;
   }
 
+  private floorSeed(depth: number): number {
+    return (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
+  }
+
+  private generateNext(depth: number, perilous: boolean): DungeonFloor {
+    const cfg = this.state.config;
+    return generateFloor(depth, this.floorSeed(depth), cfg.difficulty, () => this.allocId(), cfg.maxDepth, perilous, 1, cfg.unlockedEncounters ?? [], { cast: cfg.seed, lessons: !cfg.knowsGenre });
+  }
+
+  /** The floor below, made before the stairs are taken (prepareNextFloor), and the entity number after it. */
+  private aheadFloor: { key: string; floor: DungeonFloor; nextEntityId: number } | null = null;
+
+  /** Everything a floor is made from. The same key makes the same floor, down to the ids of what lies on it. */
+  private aheadKey(depth: number, perilous: boolean, firstId: number): string {
+    const cfg = this.state.config;
+    return JSON.stringify([depth, perilous, firstId, cfg.seed, cfg.difficulty, cfg.maxDepth, cfg.unlockedEncounters, cfg.knowsGenre]);
+  }
+
+  private takeAheadFloor(depth: number, perilous: boolean): DungeonFloor | null {
+    const ahead = this.aheadFloor;
+    this.aheadFloor = null;
+    if (!ahead || ahead.key !== this.aheadKey(depth, perilous, this.state.nextEntityId)) return null;
+    this.state.nextEntityId = ahead.nextEntityId;
+    return ahead.floor;
+  }
+
+  /**
+   * Make the floor below while the hero stands near stairs that lead to it. That takes up to a tenth of a second, a
+   * third of the wait on the stairs. It changes nothing in the run: if anything the floor depends on is different when
+   * the stairs are taken, it is thrown away and made again. True when it had work to do.
+   */
+  public prepareNextFloor(): boolean {
+    const floor = this.getFloor();
+    const { hero, config, floors } = this.state;
+    const depth = floor.depth + 1;
+    if (this.state.status !== 'playing' || floor.branch || depth > config.maxDepth || floors[depth]) return false;
+    const near = 5;
+    let stairs: { x: number; y: number } | null = null;
+    let best = near + 1;
+    for (let y = hero.y - near; y <= hero.y + near; y++) {
+      for (let x = hero.x - near; x <= hero.x + near; x++) {
+        const cell = getTile(floor, x, y);
+        if (cell?.type !== TileType.StairsDown || !cell.explored) continue;
+        const far = Math.max(Math.abs(x - hero.x), Math.abs(y - hero.y));
+        if (far < best) { best = far; stairs = { x, y }; }
+      }
+    }
+    const at = (p?: { x: number; y: number }) => !!p && !!stairs && p.x === stairs.x && p.y === stairs.y;
+    if (!stairs || at(floor.branchStairs)) return false;
+    const perilous = at(floor.perilousStairs);
+    // a bounty met by leaving pays with an item, before the floor below is made
+    const before = this.state.nextEntityId;
+    const firstId = before + (this.bountyOnLeaving() === 'done' ? 1 : 0);
+    const key = this.aheadKey(depth, perilous, firstId);
+    if (this.aheadFloor?.key === key) return false;
+    this.state.nextEntityId = firstId;
+    const made = this.generateNext(depth, perilous);
+    this.aheadFloor = { key, floor: made, nextEntityId: this.state.nextEntityId };
+    this.state.nextEntityId = before;
+    return true;
+  }
+
   public useStairs(): boolean {
     if (this.state.status !== 'playing') return false;
     const floor = this.getFloor();
@@ -2649,8 +2718,8 @@ export class GameEngine {
       const firstVisit = !this.state.floors[nextDepth];
       let routeLine = '';
       if (firstVisit) {
-        const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-        const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, perilous, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre });
+        const nextSeed = this.floorSeed(nextDepth);
+        const generated = this.takeAheadFloor(nextDepth, perilous) ?? this.generateNext(nextDepth, perilous);
         this.applyChallengesToFloor(generated);
         this.applyPityToFloor(generated);
         this.settleMeeting(generated);
@@ -3537,7 +3606,7 @@ export class GameEngine {
   }
 
   /** Use a consumable item directly from the floor under the hero without picking it up into a full backpack. */
-  public useGroundItem(groundItemId: string): boolean {
+  public useGroundItem(groundItemId: string, targetItemId?: string): boolean {
     if (this.state.status !== 'playing') return false;
     const hero = this.state.hero;
     const floor = this.getFloor();
@@ -3545,19 +3614,17 @@ export class GameEngine {
     if (idx < 0) return false;
     const gi = floor.groundItems[idx];
     const it = gi.item;
-    const directUsable =
-      it.category === 'food' ||
-      it.category === 'fuel' ||
-      it.category === 'potion' ||
-      it.category === 'seed' ||
-      (it.category === 'scroll' && it.templateId !== 'scroll_upgrade' && it.templateId !== 'scroll_identify');
-    if (!directUsable) return false;
+    if (!usableFromFloor(it)) return false;
+    if (needsTarget(it)) {
+      const target = targetItemId ? ownItem(hero, targetItemId) : null;
+      if (!target || !scrollTargets(it, target, this.isItemIdentified(target))) return false;
+    }
 
     if (it.quantity > 1) {
       it.quantity -= 1;
       const single: Item = { ...it, id: this.allocId(), quantity: 1 };
       hero.inventory.push(single);
-      const ok = this.useItem(single.id);
+      const ok = this.useItem(single.id, targetItemId);
       if (!ok) {
         const invIdx = hero.inventory.indexOf(single);
         if (invIdx >= 0) hero.inventory.splice(invIdx, 1);
@@ -3568,7 +3635,7 @@ export class GameEngine {
 
     floor.groundItems.splice(idx, 1);
     hero.inventory.push(it);
-    const ok = this.useItem(it.id);
+    const ok = this.useItem(it.id, targetItemId);
     if (!ok) {
       const invIdx = hero.inventory.indexOf(it);
       if (invIdx >= 0) hero.inventory.splice(invIdx, 1);
@@ -5716,13 +5783,16 @@ export class GameEngine {
         this.calmCrown(floor);
       }
     }
+    // The gas or fire that killed the hero can kill on in the same turn. The dead don't heal, strike or learn from it: a level
+    // gained then left a lost run with 5 health (nightly of 27 December)
+    const lived = this.state.status !== 'dead';
     // round 2: Grave Salt mends you on every kill
-    const saltHeal = enemy.isAlly ? 0 : Math.min(relicKillHeal(hero, floor.depth), hero.maxHp - hero.hp);
+    const saltHeal = enemy.isAlly || !lived ? 0 : Math.min(relicKillHeal(hero, floor.depth), hero.maxHp - hero.hp);
     if (saltHeal > 0) {
       hero.hp += saltHeal;
       this.events.emit({ type: 'heal', targetId: hero.id, amount: saltHeal, x: hero.x, y: hero.y });
     }
-    if (!enemy.isAlly) fireGear(this.gearCtx(), hero, 'kill', { foe: enemy });
+    if (!enemy.isAlly && lived) fireGear(this.gearCtx(), hero, 'kill', { foe: enemy });
     // Emberwake Lantern (legendary): every kill feeds the torch, within a per-floor cap
     const wake = enemy.isAlly ? 0 : emberwakeOil(hero, floor.depth);
     if (wake > 0) addFuel(hero, wake);
@@ -5779,7 +5849,7 @@ export class GameEngine {
     }
 
     // Award EXP if hero is not overleveled
-    if (hero.level <= enemy.maxLvl) {
+    if (lived && hero.level <= enemy.maxLvl) {
       const xpMult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * lengthXpMult(this.state.config.maxDepth);
       const xpGain = Math.max(1, Math.round(enemy.exp * xpMult));
       hero.exp += xpGain;
@@ -5816,6 +5886,7 @@ export class GameEngine {
 
     // Soul Harvest synergy: heal +3 HP on kill if an ally is active
     if (
+      lived &&
       floor.enemies.some((e) => e.isAlly && e.hp > 0) &&
       getActiveSynergiesForHero(hero).some((s) => s.id === 'soul_harvest') &&
       hero.hp < hero.maxHp
@@ -6163,6 +6234,13 @@ export class GameEngine {
   }
 
   /** Check this floor's bounty after an action, and pay out when it is met (#2589 item 7). */
+  /** What leaving now would make of the floor's bounty. Asks with a copy: a survey notes down what it counts. */
+  private bountyOnLeaving(): ReturnType<typeof evaluateBounty> | null {
+    const b = this.state.bounty;
+    if (!b || b.status !== 'active' || b.depth !== this.state.currentDepth) return null;
+    return evaluateBounty({ ...b }, this.getFloor(), this.state.hero, this.state.turn, true);
+  }
+
   private updateBounty(leaving: boolean): void {
     const b = this.state.bounty;
     if (!b || b.status !== 'active' || b.depth !== this.state.currentDepth || this.state.status !== 'playing') return;

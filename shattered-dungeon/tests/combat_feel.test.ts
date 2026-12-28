@@ -105,7 +105,8 @@ describe('distinct moves for heroes and monsters', () => {
     expect(deathStyle('skeleton')).toBe('crumble');
     expect(deathStyle('slime')).toBe('collapse');
     expect(deathStyle('razor_phantom')).toBe('dissolve');
-    expect(deathStyle('gnoll')).toBe('topple');
+    expect(deathStyle('gnoll')).toBe('keel'); // a hound tipped over backwards would stand on its tail
+    expect(deathStyle('thief')).toBe('topple');
   });
 
   it('a toppled body falls away from the blow and ends in the floor, not shrunk to a dot', () => {

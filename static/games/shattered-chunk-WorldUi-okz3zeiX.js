@@ -1,5 +1,5 @@
 import { j as s, r as g } from "./shattered-chunk-react-XGxoARbO.js";
-import { av as N, dB as $, ch as j, dC as b, dD as C, bz as T, bF as L, bK as F, dE as v, dF as w, dG as M, dH as y, dI as k, dJ as O, az as P } from "./shattered-chunk-gameNightEntry-ymntmiGq.js";
+import { av as N, dE as $, ch as j, dF as b, dG as L, bz as T, bF as C, bK as F, dH as v, dI as w, dJ as M, dK as y, dL as k, dM as O, az as P } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
 const A = {
   wick: "#e7b45a",
   gaol: "#9aa7b8",
@@ -50,10 +50,10 @@ const A = {
         "Floor ",
         a.depth
       ] }),
-      /* @__PURE__ */ s.jsx("span", { children: C(a, n) })
+      /* @__PURE__ */ s.jsx("span", { children: L(a, n) })
     ] })
   ] });
-}, W = ({ floor: e, mark: a, onCodex: n, onClose: t }) => /* @__PURE__ */ s.jsx("div", { className: "spd-modal-backdrop", onClick: t, children: /* @__PURE__ */ s.jsxs(
+}, K = ({ floor: e, mark: a, onCodex: n, onClose: t }) => /* @__PURE__ */ s.jsx("div", { className: "spd-modal-backdrop", onClick: t, children: /* @__PURE__ */ s.jsxs(
   "div",
   {
     className: "spd-modal spd-inscription-reader",
@@ -70,7 +70,7 @@ const A = {
       ] })
     ]
   }
-) }), q = ({ entry: e, onOpen: a }) => {
+) }), W = ({ entry: e, onOpen: a }) => {
   const n = j.find((t) => t.id === e);
   return n ? /* @__PURE__ */ s.jsxs("button", { className: "spd-journal-toast", onClick: a, "data-testid": "journal-toast", "aria-label": `New journal entry: ${n.title}. Open the journal`, children: [
     /* @__PURE__ */ s.jsx(m, { id: n.sigil, size: 26 }),
@@ -82,7 +82,7 @@ const A = {
       /* @__PURE__ */ s.jsx("strong", { children: n.title })
     ] })
   ] }) : null;
-}, _ = { sewers: "wick", prison: "gaol", caves: "deep", metropolis: "court", halls: "choir" }, B = ({ region: e, depth: a, subtitle: n }) => /* @__PURE__ */ s.jsxs("div", { className: "spd-chapter-card", role: "status", "aria-live": "polite", "data-testid": "chapter-card", children: [
+}, _ = { sewers: "wick", prison: "gaol", caves: "deep", metropolis: "court", halls: "choir" }, q = ({ region: e, depth: a, subtitle: n }) => /* @__PURE__ */ s.jsxs("div", { className: "spd-chapter-card", role: "status", "aria-live": "polite", "data-testid": "chapter-card", children: [
   /* @__PURE__ */ s.jsx("span", { className: "spd-chapter-rule", "aria-hidden": "true" }),
   /* @__PURE__ */ s.jsx(m, { id: _[e], size: 30 }),
   /* @__PURE__ */ s.jsxs("span", { className: "spd-chapter-kicker", children: [
@@ -106,9 +106,9 @@ function E(e, a) {
   const n = j.find((t) => t.id === e);
   return n && a.has(n.id) ? n.title : null;
 }
-const K = ({ collectedLore: e, visitedRegions: a = [] }) => {
+const Z = ({ collectedLore: e, visitedRegions: a = [] }) => {
   const n = g.useMemo(() => T(), []), t = g.useMemo(() => {
-    const i = L(), o = j.filter((r) => n.has(r.id)).map((r) => r.region);
+    const i = C(), o = j.filter((r) => n.has(r.id)).map((r) => r.region);
     return /* @__PURE__ */ new Set([...i.discoveredRegions, ...a, ...o, "sewers"]);
   }, [a, n]), l = F(), h = g.useMemo(
     () => l ? f : f.filter((i) => t.has(i)),
@@ -165,7 +165,7 @@ const K = ({ collectedLore: e, visitedRegions: a = [] }) => {
           }),
           o.some((r) => !n.has(r.id)) && /* @__PURE__ */ s.jsxs("p", { className: "spd-hint-line", children: [
             "There is more to find here. ",
-            H(o.filter((r) => !n.has(r.id)))
+            J(o.filter((r) => !n.has(r.id)))
           ] })
         ] }, i);
       }),
@@ -174,17 +174,17 @@ const K = ({ collectedLore: e, visitedRegions: a = [] }) => {
         /* @__PURE__ */ s.jsx("p", { className: "spd-hint-line", children: "Deeper regions lie ahead. Descend further to chart them." })
       ] })
     ] }),
-    d === "pages" && /* @__PURE__ */ s.jsx(J, { collectedLore: e, visibleRegions: h, hasUncharted: u })
+    d === "pages" && /* @__PURE__ */ s.jsx(D, { collectedLore: e, visibleRegions: h, hasUncharted: u })
   ] });
-}, D = {
+}, H = {
   place: "rooms unlike the others",
   person: "someone with something to tell",
   record: "remains, and writing that shows by some lights and not by others",
   event: "things that happen when it is quiet"
-}, H = (e) => {
-  const a = [...new Set(e.map((n) => D[n.kind]))];
+}, J = (e) => {
+  const a = [...new Set(e.map((n) => H[n.kind]))];
   return `Look for ${a.length > 1 ? `${a.slice(0, -1).join("; ")}; and ${a[a.length - 1]}` : a[0]}.`;
-}, J = ({ collectedLore: e, visibleRegions: a, hasUncharted: n }) => /* @__PURE__ */ s.jsxs("div", { className: "spd-world-list", children: [
+}, D = ({ collectedLore: e, visibleRegions: a, hasUncharted: n }) => /* @__PURE__ */ s.jsxs("div", { className: "spd-world-list", children: [
   a.map((t) => {
     const l = w.filter((d) => d.region === t), h = l.filter((d) => e.includes(d.id)).length, u = h === l.length;
     return /* @__PURE__ */ s.jsxs("div", { className: "spd-world-region", children: [
@@ -212,10 +212,10 @@ const K = ({ collectedLore: e, visitedRegions: a = [] }) => {
   ] })
 ] });
 export {
-  B as ChapterCard,
-  W as InscriptionReader,
+  q as ChapterCard,
+  K as InscriptionReader,
   G as InscriptionText,
-  q as JournalToast,
+  W as JournalToast,
   m as Sigil,
-  K as WorldJournal
+  Z as WorldJournal
 };

@@ -1,5 +1,6 @@
 import { MERCHANT_DEFS, type MerchantKind } from '../core/economy';
 import * as THREE from 'three';
+import { cachedModel } from './mergeParts';
 import { BevelBox, chainLinks, lathe, limb, part, robe, sharedMat, SmoothCone, SmoothCylinder, SmoothSphere, SmoothTorus, type V3 } from './modelKit';
 import { applyRimLight, finishModel, makeShadow, mergeStaticParts } from './models';
 
@@ -755,13 +756,28 @@ export function createCamperFigure(name: string): THREE.Group {
  * `price` undefined = sold (an empty table with the cloth left rumpled). Wares sit on top at STALL_TOP.
  */
 export const STALL_TOP = 0.34;
+const STALL_CLOTHS = [0x7a2a2a, 0x2a4a6a, 0x3a5a2a, 0x6a4a1a];
+
 export function createShopStallMesh(price?: number, was?: number, clothHue = 0, showpiece = false): THREE.Group {
+  const hue = clothHue % STALL_CLOTHS.length;
+  const sold = price === undefined;
+  const g = cachedModel(`stall:${showpiece ? 'show' : hue}:${sold}`, () => buildStall(hue, showpiece, sold));
+  const tex = sold ? null : priceTagTexture(price, was);
+  if (tex) {
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: tex }));
+    card.position.set(0.14, STALL_TOP + 0.09, 0.2);
+    card.rotation.x = -0.5;
+    g.add(card);
+  }
+  return g;
+}
+
+function buildStall(hue: number, showpiece: boolean, sold: boolean): THREE.Group {
   const g = new THREE.Group();
   g.name = 'shop:stall';
   const wood = m('stall_wood', 0x6b4a2e, 0.88);
   const dark = m('stall_wood_dark', 0x4a3220, 0.9);
-  const cloths = [0x7a2a2a, 0x2a4a6a, 0x3a5a2a, 0x6a4a1a];
-  const cloth = showpiece ? m('stall_cloth_show', 0x3a1f4a, 0.8) : m(`stall_cloth_${clothHue % cloths.length}`, cloths[clothHue % cloths.length], 0.95);
+  const cloth = showpiece ? m('stall_cloth_show', 0x3a1f4a, 0.8) : m(`stall_cloth_${hue}`, STALL_CLOTHS[hue], 0.95);
   if (showpiece) {
     // the best thing in the shop stands on a gilt-edged cloth
     const gilt = m('stall_gilt', 0xd4a94a, 0.35);
@@ -771,16 +787,9 @@ export function createShopStallMesh(price?: number, was?: number, clothHue = 0, 
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(part(new BevelBox(0.05, STALL_TOP - 0.05, 0.05), dark, [sx * 0.3, (STALL_TOP - 0.05) / 2, sz * 0.22]));
   g.add(part(new BevelBox(0.62, 0.02, 0.05), dark, [0, 0.1, 0.22]), part(new BevelBox(0.62, 0.02, 0.05), dark, [0, 0.1, -0.22]));
   // the cloth drapes over the front edge
-  g.add(part(new BevelBox(0.5, 0.012, 0.5), cloth, [0, STALL_TOP + 0.004, 0], undefined, price === undefined ? [0.85, 1, 0.7] : undefined));
+  g.add(part(new BevelBox(0.5, 0.012, 0.5), cloth, [0, STALL_TOP + 0.004, 0], undefined, sold ? [0.85, 1, 0.7] : undefined));
   g.add(part(new BevelBox(0.5, 0.12, 0.012), cloth, [0, STALL_TOP - 0.06, 0.255]));
-  const tex = price !== undefined ? priceTagTexture(price, was) : null;
-  if (tex) {
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: tex }));
-    card.position.set(0.14, STALL_TOP + 0.09, 0.2);
-    card.rotation.x = -0.5;
-    g.add(card);
-    g.add(part(new BevelBox(0.02, 0.1, 0.015), dark, [0.14, STALL_TOP + 0.04, 0.17], [-0.5, 0, 0]));
-  }
+  if (!sold) g.add(part(new BevelBox(0.02, 0.1, 0.015), dark, [0.14, STALL_TOP + 0.04, 0.17], [-0.5, 0, 0])); // the price card's peg
   return g;
 }
 

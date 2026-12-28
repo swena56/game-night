@@ -183,7 +183,10 @@ export function claimedTiles(floor: DungeonFloor): Set<number> {
     add(p.leverX, p.leverY);
     add(p.searchX, p.searchY);
   };
-  for (const v of Object.values(floor)) Array.isArray(v) ? v.forEach(mark) : mark(v);
+  for (const v of Object.values(floor)) {
+    if (v === floor.tiles) continue; // thousands of them, and none says where it is
+    Array.isArray(v) ? v.forEach(mark) : mark(v);
+  }
   mark(floor.chamber?.door);
   floor.power?.sockets.forEach(mark);
   floor.breathing?.stops.forEach(mark);

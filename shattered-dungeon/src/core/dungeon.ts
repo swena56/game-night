@@ -1,3 +1,4 @@
+import { corridorPath } from './corridorPath';
 import { nudgeCompanyProps, placeCompanies } from './companies';
 import { castOut } from './cast';
 import { pactOf } from './affixData';
@@ -1304,57 +1305,22 @@ function generateStandardFloor(
   const carveCorridor = (aId: number, bId: number, loop: boolean) => {
     const ca = roomCenter(rooms[aId]);
     const cb = roomCenter(rooms[bId]);
-    const total = width * height;
-    const distArr = new Float32Array(total).fill(1e9);
-    const prevArr = new Int32Array(total).fill(-1);
-    const startIdx = ca.y * width + ca.x;
-    const goalIdx = cb.y * width + cb.x;
-    distArr[startIdx] = 0;
-    const open: number[] = [startIdx];
-
-    while (open.length > 0) {
-      let bestI = 0;
-      for (let i = 1; i < open.length; i++) {
-        if (distArr[open[i]] < distArr[open[bestI]]) bestI = i;
+    const path = corridorPath(width, height, ca.y * width + ca.x, cb.y * width + cb.x, (ni) => {
+      const cell = tiles[ni];
+      // Heavily penalize cutting through unrelated rooms (especially leaf vaults!)
+      let stepCost = 1.0;
+      if (cell.roomId >= 0 && cell.roomId !== aId && cell.roomId !== bId) {
+        stepCost = isLeafRoom(rooms[cell.roomId].kind) ? 90 : 22;
+      } else if (cell.type === TileType.Floor && cell.roomId === -1) {
+        stepCost = loop ? 4 : 0.7; // loops should create an alternative, not retrace the existing hallway
       }
-      const cur = open.splice(bestI, 1)[0];
-      if (cur === goalIdx) break;
-      const cx = cur % width;
-      const cy = Math.floor(cur / width);
-
-      for (const d of DIRS_4) {
-        const nx = cx + d.dx;
-        const ny = cy + d.dy;
-        if (nx <= 1 || ny <= 1 || nx >= width - 2 || ny >= height - 2) continue;
-        const ni = ny * width + nx;
-        const cell = tiles[ni];
-        // Heavily penalize cutting through unrelated rooms (especially leaf vaults!)
-        let stepCost = 1.0;
-        if (cell.roomId >= 0 && cell.roomId !== aId && cell.roomId !== bId) {
-          stepCost = isLeafRoom(rooms[cell.roomId].kind) ? 90 : 22;
-        } else if (cell.type === TileType.Floor && cell.roomId === -1) {
-          stepCost = loop ? 4 : 0.7; // loops should create an alternative, not retrace the existing hallway
-        }
-        if (plan) {
-          if (cell.type === TileType.Wall) stepCost += rock(nx, ny) + (plan.keep.has(ni) ? 60 : 0);
-          else if (cell.type === TileType.Lava || cell.type === TileType.Chasm) stepCost += 400; // meet the road, not the drop
-        }
-        const nd = distArr[cur] + stepCost;
-        if (nd < distArr[ni]) {
-          distArr[ni] = nd;
-          prevArr[ni] = cur;
-          open.push(ni);
-        }
+      if (plan) {
+        if (cell.type === TileType.Wall) stepCost += rock(ni % width, Math.floor(ni / width)) + (plan.keep.has(ni) ? 60 : 0);
+        else if (cell.type === TileType.Lava || cell.type === TileType.Chasm) stepCost += 400; // meet the road, not the drop
       }
-    }
-
-    let cur = goalIdx;
-    const pathPts: { x: number; y: number }[] = [];
-    while (cur !== -1) {
-      pathPts.push({ x: cur % width, y: Math.floor(cur / width) });
-      if (cur === startIdx) break;
-      cur = prevArr[cur];
-    }
+      return stepCost;
+    });
+    const pathPts = path.map((ni) => ({ x: ni % width, y: Math.floor(ni / width) }));
 
     const widenCorridor =
       !isLeafRoom(rooms[aId].kind) &&

@@ -1,15 +1,17 @@
-# Playing 1.5 by hand
+# Playing 1.5 and 1.6 by hand
 
 For the owner. Four sittings, about 90 minutes in all (a guess), and one measurement. Every balance figure so far comes from test players,
 which don't get bored, confused or annoyed. Contains spoilers.
 
-**Before:** the build in Settings, Gameplay, "Copy my play notes" should begin with 1.5. Turn on **Keep play notes on this device** there.
+**Before:** the build in Settings, Gameplay, "Copy my play notes" should begin with 1.6. Turn on **Keep play notes on this device** there.
 If something annoys you, write the floor and one line. No need to explain it.
 
 **Notes so far**
 
 - "The setting for ui scaling does not work." Fixed in 1.5.1: Interface size changes the panels and buttons over the dungeon again.
 - "The keg moves strangely." (sitting 1) Fixed in 1.5.1: a kicked keg tips over and rolls to where it stops.
+- The three local reports (read a scroll from the floor with a full bag, tips taking the arrow keys, colours lost while you pick what to upgrade)
+  are fixed in 1.6.1. Please try each once.
 
 ## The four sittings
 
@@ -28,6 +30,7 @@ The Mire Sovereign and Vex are the two guardians on the way.
 - [ ] Did a fight feel long, or unfair?
 - [ ] Did you do what the floor asked near the stairs: always, sometimes, or never noticed it?
 - [ ] Could you say what each guardian wanted? Were they too kind?
+- [ ] With sound on: did you hear a guardian's tune on the two floors above it? Does its theme suit it, and is it too loud?
 - [ ] **Is the backpack easy to use?** Was it ever full when you didn't expect it? Did you find what you wanted on the first try?
 - [ ] Did a find please you? Did you know at once whether to wear it?
 
@@ -50,8 +53,15 @@ This settles #2782, #2783 and #2787, and closes TW-502.
 
 - [ ] Can you tell a bite from a slam before it lands?
 - [ ] Does anything walk oddly, or slide?
-- [ ] Do deaths look right? Name the worst one
-- [ ] Which three creatures look weakest?
+- [ ] Do deaths look right? They were rebuilt in 1.6.1. Name the worst one
+- [ ] Twelve creatures were rebuilt in 1.6. Did you ever take one for another in torchlight?
+- [ ] Which three creatures look weakest now?
+
+## One hard dungeon, if you like
+
+New run, seed `N361-9`, any hero, to floor 7. Sixteen of 18 test players died on floors 6 and 7 there.
+
+- [ ] Unfair, or only hard? What killed you?
 
 ## The benchmark
 

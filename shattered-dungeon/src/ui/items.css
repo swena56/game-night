@@ -163,7 +163,8 @@
 .spd-item-card:active:not(:disabled) .spd-card-visual { transform: translateY(1px); }
 .spd-card-junk .spd-card-visual > :first-child { opacity: 0.45; }
 .spd-cursed .spd-card-visual, .spd-equip-card.spd-cursed .tw-slot { border-color: var(--blood); }
-.spd-target-eligible .spd-card-visual, .spd-equip-card.spd-target-eligible .tw-slot { border-color: var(--gold-hi); box-shadow: 0 0 0 1px var(--gold); }
+/* a frame outside the slot: its border and foot keep the rarity colour (inbox #3) */
+.spd-target-eligible .spd-card-visual, .spd-equip-card.spd-target-eligible .tw-slot { outline: 1px solid var(--gold-hi); outline-offset: 1px; }
 .spd-target-dim { opacity: 0.3; cursor: not-allowed; }
 .spd-badge-tl, .spd-badge-tr, .spd-badge-bl, .spd-badge-br, .spd-card-verdict {
   position: absolute; display: inline-flex; align-items: center; gap: 1px; padding: 1px 3px; font-size: var(--spd-fs-sm); font-weight: 700; line-height: 1.1;

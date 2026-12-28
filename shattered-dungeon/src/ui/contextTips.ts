@@ -57,7 +57,11 @@ const calm = (s: GameState) => !(floorOf(s)?.enemies ?? []).some((e) => e.hp > 0
 const lessonSeen = (depth: number): Check => (s) =>
   s.currentDepth === depth && (floorOf(s)?.enemies ?? []).some((e) => e.companyId === lessonCompany(depth) && e.hp > 0 && seenAt(s, e.x, e.y));
 
-/** In priority order: the first unseen one whose condition holds is shown. */
+/**
+ * In priority order: the first unseen one whose condition holds is shown. The order is the first run's (roadmap TW-105):
+ * the fight and what can hurt you, then light, hunger, the mind and noise, then things to use. `scripts/firstHour.ts`
+ * shows what comes when.
+ */
 export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'first_threat',
@@ -82,6 +86,62 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     title: 'You choose this fight',
     body: 'A guard, and a caster behind it. They sleep: walk round, creep up on the caster, or use what stands in the room. A keg burns whoever is beside it.',
     when: lessonSeen(3),
+  },
+  {
+    id: 'trap_seen',
+    title: 'Traps',
+    body: 'A revealed trap fires when anything steps on it. Walk around it, or kick a foe onto it. Searching (F) uncovers hidden ones nearby.',
+    when: (s) => visibleTile(s, (t) => t === TileType.TrapRevealed),
+  },
+  {
+    id: 'light',
+    title: 'Your torch',
+    body: 'It shows you the room, and it shows the room you. Every step burns oil: the gauge under your health says how much is left. Tap that gauge, or press T, to turn it low or put it out.',
+    when: (s) => s.currentDepth === 1 && s.turn >= 10 && calm(s),
+  },
+  {
+    id: 'hunger',
+    title: 'Your torch is low',
+    body: 'Pour a flask of lamp oil from your bag, or bump a cold wall sconce to kindle the torch from it. Turning the torch Low (tap the torch chip or press T) halves the burn. No oil? Open a food in your bag and render it into oil.',
+    when: (s) => torchFuel(s.hero) <= TORCH_LOW,
+  },
+  {
+    id: 'belly',
+    title: 'You are hungry',
+    body: 'While Hungry your wounds stop mending on their own; Starving also softens your blows, slows your charges and slowly drains your health, though never below 1 HP. Eat food from your bag. Resting with the torch doused slows hunger down.',
+    when: (s) => hungerBlocksRegen(s.hero),
+  },
+  {
+    id: 'mind',
+    title: 'Your mind',
+    body: 'The dark wears on you, and something down here listens for that. Firelight steadies you, and so does a meal.',
+    when: (s) => sanityOf(s.hero) < 80 && calm(s),
+  },
+  {
+    id: 'sleepers',
+    title: 'Let them sleep',
+    body: 'They lie in the dark, and a bright torch would wake them. Put it out (T) or sneak (Z), keep two tiles from each of them, and the find in the middle is yours.',
+    when: (s) => {
+      const f = s.floors[s.currentDepth];
+      const nap = f?.sleepers;
+      return Boolean(nap?.clued && f!.enemies.some((e) => e.hp > 0 && e.aiState === 'sleeping' && f!.tiles[e.y * f!.width + e.x]?.roomId === nap.roomId));
+    },
+  },
+  {
+    id: 'sleeping_foe',
+    title: 'Sneaking',
+    body: 'That foe is asleep. Sneak (Z, or the ⋯ menu on phones) to move quietly and land a surprise hit for extra damage.',
+    when: (s) => {
+      const f = s.floors[s.currentDepth];
+      if (!f || s.hero.sneaking) return false;
+      return f.enemies.some((e) => e.hp > 0 && !e.isAlly && e.aiState === 'sleeping' && f.tiles[e.y * f.width + e.x]?.visible);
+    },
+  },
+  {
+    id: 'cold_sconce',
+    title: 'Cold sconces',
+    body: 'Bump the wall, or tap the sconce, to relight it. Firelight shows hidden doors and traps nearby and drives off what hates it, but some things come to look.',
+    when: (s) => (floorOf(s)?.sconces ?? []).some((sc) => !sc.lit && seenAt(s, sc.fx, sc.fy)),
   },
   {
     id: 'equipment_discovery',
@@ -109,16 +169,10 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     },
   },
   {
-    id: 'spare_wand',
-    title: 'A spent wand',
-    body: 'Only the wands you are attuned to gather charge: your best, unless you attune another in the backpack. The rest can be refilled by merchants who know wands, or sold.',
-    when: (s) => s.hero.inventory.some((i) => i.category === 'wand' && i.charges === 0 && !gathersCharge(s.hero, i)),
-  },
-  {
-    id: 'cold_sconce',
-    title: 'Cold sconces',
-    body: 'Bump the wall (or tap the sconce) to relight it. Firelight reveals hidden doors and traps nearby and makes light-shy creatures flee, but fire-loving ones come to look.',
-    when: (s) => (floorOf(s)?.sconces ?? []).some((sc) => !sc.lit && seenAt(s, sc.fx, sc.fy)),
+    id: 'hexed_chest',
+    title: 'Hexed chests',
+    body: 'Violet runes mean a curse: the loot inside is richer, but opening it calls up a guardian and weakens you for a while. Open it at full health, or leave it.',
+    when: (s) => (floorOf(s)?.chests ?? []).some((c) => c.cursed && !c.opened && seenAt(s, c.x, c.y)),
   },
   {
     id: 'wounded_explorer',
@@ -127,72 +181,6 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     when: (s) => {
       const ex = floorOf(s)?.explorer;
       return !!ex && ex.state === 'waiting' && seenAt(s, ex.x, ex.y);
-    },
-  },
-  {
-    id: 'hexed_chest',
-    title: 'Hexed chests',
-    body: 'Violet runes mean a curse: the loot inside is richer, but opening it calls up a guardian and weakens you for a while. Open it at full health, or leave it.',
-    when: (s) => (floorOf(s)?.chests ?? []).some((c) => c.cursed && !c.opened && seenAt(s, c.x, c.y)),
-  },
-  {
-    id: 'unknown_potion',
-    title: 'Unknown potions',
-    body: 'Potions and scrolls start unidentified. Drinking or reading one names that kind for the rest of the run. Try them when it is safe, not mid-fight.',
-    when: (s) =>
-      s.hero.inventory.some((i) => (i.category === 'potion' || i.category === 'scroll') && !s.identifiedTemplates.includes(i.templateId)),
-  },
-  {
-    id: 'trap_seen',
-    title: 'Traps',
-    body: 'A revealed trap fires when anything steps on it. Walk around it, or kick a foe onto it. Searching (F) uncovers hidden ones nearby.',
-    when: (s) => visibleTile(s, (t) => t === TileType.TrapRevealed),
-  },
-  {
-    id: 'sleepers',
-    title: 'Let them sleep',
-    body: 'They lie in the dark, and a bright torch would wake them. Put it out (T) or sneak (Z), keep two tiles from each of them, and the find in the middle is yours.',
-    when: (s) => {
-      const f = s.floors[s.currentDepth];
-      const nap = f?.sleepers;
-      return Boolean(nap?.clued && f!.enemies.some((e) => e.hp > 0 && e.aiState === 'sleeping' && f!.tiles[e.y * f!.width + e.x]?.roomId === nap.roomId));
-    },
-  },
-  {
-    id: 'sleeping_foe',
-    title: 'Sneaking',
-    body: 'That foe is asleep. Sneak (Z, or the ⋯ menu on phones) to move quietly and land a surprise hit for extra damage.',
-    when: (s) => {
-      const f = s.floors[s.currentDepth];
-      if (!f || s.hero.sneaking) return false;
-      return f.enemies.some((e) => e.hp > 0 && !e.isAlly && e.aiState === 'sleeping' && f.tiles[e.y * f.width + e.x]?.visible);
-    },
-  },
-  {
-    id: 'hunger',
-    title: 'Your torch is low',
-    body: 'Pour a flask of lamp oil from your bag, or bump a cold wall sconce to kindle the torch from it. Turning the torch Low (tap the torch chip or press T) halves the burn. No oil? Open a food in your bag and render it into oil.',
-    when: (s) => torchFuel(s.hero) <= TORCH_LOW,
-  },
-  {
-    id: 'belly',
-    title: 'You are hungry',
-    body: 'While Hungry your wounds stop mending on their own; Starving also softens your blows, slows your charges and slowly drains your health, though never below 1 HP. Eat food from your bag. Resting with the torch doused slows hunger down.',
-    when: (s) => hungerBlocksRegen(s.hero),
-  },
-  {
-    id: 'alchemy_pot',
-    title: 'Alchemy pot',
-    body: 'Stand next to the pot to brew: seeds, raw meat and other finds become potions and safe food. The Alchemy button lists what you can make.',
-    when: (s) => visibleTile(s, (t) => t === TileType.AlchemyPot),
-  },
-  {
-    id: 'shrine',
-    title: 'Shrines',
-    body: 'Shrines offer a deal, such as HP for power or gold for luck. Step next to one to read the offer; each works once.',
-    when: (s) => {
-      const f = s.floors[s.currentDepth];
-      return !!f?.shrines?.some((sh) => !sh.used && f.tiles[sh.y * f.width + sh.x]?.visible);
     },
   },
   {
@@ -208,6 +196,34 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     when: (s) => visibleTile(s, (t) => t === TileType.DoorLocked),
   },
   {
+    id: 'unknown_potion',
+    title: 'Unknown potions',
+    body: 'Potions and scrolls start unidentified. Drinking or reading one names that kind for the rest of the run. Try them when it is safe, not mid-fight.',
+    when: (s) =>
+      s.hero.inventory.some((i) => (i.category === 'potion' || i.category === 'scroll') && !s.identifiedTemplates.includes(i.templateId)),
+  },
+  {
+    id: 'shrine',
+    title: 'Shrines',
+    body: 'Shrines offer a deal, such as HP for power or gold for luck. Step next to one to read the offer; each works once.',
+    when: (s) => {
+      const f = s.floors[s.currentDepth];
+      return !!f?.shrines?.some((sh) => !sh.used && f.tiles[sh.y * f.width + sh.x]?.visible);
+    },
+  },
+  {
+    id: 'spare_wand',
+    title: 'A spent wand',
+    body: 'Only the wands you are attuned to gather charge: your best, unless you attune another in the backpack. The rest can be refilled by merchants who know wands, or sold.',
+    when: (s) => s.hero.inventory.some((i) => i.category === 'wand' && i.charges === 0 && !gathersCharge(s.hero, i)),
+  },
+  {
+    id: 'alchemy_pot',
+    title: 'Alchemy pot',
+    body: 'Stand next to the pot to brew: seeds, raw meat and other finds become potions and safe food. The Alchemy button lists what you can make.',
+    when: (s) => visibleTile(s, (t) => t === TileType.AlchemyPot),
+  },
+  {
     id: 'bounty',
     title: 'Floor bounties',
     body: 'Non-boss floors offer an optional bounty: check the event log or tap the target chip under your health bar to read the goal. Meet it before you take the stairs for bonus gold and an item.',
@@ -215,11 +231,38 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   },
 ];
 
-/** The tip to show now, or null. */
-export function nextContextTip(state: GameState, seen: readonly string[]): ContextTip | null {
+/** Tips about a fight may come up in it. The rest wait until nothing awake is in sight. */
+export const tipMayInterrupt = (id: string): boolean => id === 'first_threat' || id.startsWith('lesson_');
+
+/** Told at once: danger, meters that have begun to matter, and a sleeper that may not lie there long. Everything else waits its turn. */
+const AT_ONCE: ReadonlySet<string> = new Set(['trap_seen', 'light', 'hunger', 'belly', 'mind', 'sleeping_foe', 'hexed_chest']);
+/** Things to use come up from this floor on, however early they are seen. */
+const FROM_FLOOR: Readonly<Record<string, number>> = { sleeping_foe: 2, locked_door: 2, unknown_potion: 2, shrine: 2, alchemy_pot: 3, bounty: 3 };
+/** Turns of quiet between one tip and the next that can wait, and how many of those a floor may bring. */
+export const TIP_PAUSE = 40;
+export const TIPS_A_FLOOR = 3;
+
+/** What has been said lately, so that tips come one at a time and not in a heap. */
+export interface TipPace { depth: number; turn: number; waited: number }
+
+/** The pace after showing a tip: only the ones that could wait count against the floor. */
+export function paceAfter(tip: string, s: GameState, before: TipPace | null): TipPace {
+  const same = before && before.depth === s.currentDepth ? before.waited : 0;
+  return { depth: s.currentDepth, turn: s.turn, waited: same + (AT_ONCE.has(tip) || tipMayInterrupt(tip) ? 0 : 1) };
+}
+
+function mayComeNow(id: string, s: GameState, pace: TipPace | null): boolean {
+  if (s.currentDepth < (FROM_FLOOR[id] ?? 1)) return false;
+  if (AT_ONCE.has(id) || tipMayInterrupt(id)) return true;
+  if (!pace || pace.turn > s.turn) return true; // nothing said yet, or by another run
+  return s.turn - pace.turn >= TIP_PAUSE && (pace.depth !== s.currentDepth || pace.waited < TIPS_A_FLOOR);
+}
+
+/** The tip to show now, or null. With `pace` (null at the start) it keeps to the first run's rhythm; without, any tip whose moment it is. */
+export function nextContextTip(state: GameState, seen: readonly string[], pace?: TipPace | null): ContextTip | null {
   if (state.status !== 'playing') return null;
   for (const t of CONTEXT_TIPS) {
-    if (seen.includes(t.id)) continue;
+    if (seen.includes(t.id) || (pace !== undefined && !mayComeNow(t.id, state, pace))) continue;
     try {
       if (t.when(state)) return { id: t.id, title: t.title, body: t.body };
     } catch {

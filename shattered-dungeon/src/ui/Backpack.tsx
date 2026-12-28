@@ -112,8 +112,9 @@ const HeroFigure: React.FC<{ hero: Hero }> = ({ hero }) => {
   const worn = SLOTS.map((s) => hero.equipment[s]?.templateId ?? '').join();
   useEffect(() => {
     let alive = true;
-    void import('../render/itemThumbnails').then((m) => { if (alive) setUrl(m.getHeroPreviewUrl(hero)); }).catch(() => undefined);
-    return () => { alive = false; };
+    let cancel: (() => void) | undefined;
+    void import('../render/itemThumbnails').then((m) => { if (alive) cancel = m.requestHeroPreview(hero, setUrl); }).catch(() => undefined);
+    return () => { alive = false; cancel?.(); };
   }, [hero, worn]);
   return <span className="spd-hero-figure" aria-hidden="true">{url && <img src={url} alt="" draggable={false} />}</span>;
 };

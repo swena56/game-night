@@ -269,7 +269,7 @@ export function synthesizeSwing(mixer: AudioMixer, opts: CombatSoundOptions): vo
   const gainScale = vary(1, 0.1, opts.gainScale);
   const isPlayer = opts.isPlayer ?? true;
   const baseAt = ctx.currentTime + Math.max(0, opts.delay ?? 0);
-  const out = mixer.route({
+  const out = mixer.sharedRoute({
     bus: isPlayer ? 'playerCombat' : 'enemyCombat',
     pan: opts.pan,
     distance: opts.distance,
@@ -407,7 +407,7 @@ export function synthesizeCombatImpact(mixer: AudioMixer, opts: CombatSoundOptio
 
   const bus = isPlayer ? 'playerCombat' : 'enemyCombat';
   const surfaceReverbBoost = opts.surface === 'marble' ? 0.16 : opts.surface === 'grate' ? 0.1 : 0;
-  const out = mixer.route({
+  const out = mixer.sharedRoute({
     bus,
     pan: opts.pan,
     distance: opts.distance,
@@ -1029,6 +1029,13 @@ export function clampAudioTime(ctx: AudioContext, at: number): number {
   return Math.max(0, safe);
 }
 
+/** Up to `peak` over the attack, then away to nothing by the end. */
+function shapeVolume(volume: AudioParam, peak: number, at: number, dur: number, attack: number): void {
+  volume.setValueAtTime(0.0001, at);
+  volume.linearRampToValueAtTime(Math.max(0.0002, peak), at + Math.min(dur * 0.5, attack));
+  volume.exponentialRampToValueAtTime(0.0001, at + dur);
+}
+
 export function playFilteredNoise(
   mixer: AudioMixer,
   ctx: AudioContext,
@@ -1047,31 +1054,26 @@ export function playFilteredNoise(
   }
 ): void {
   const at = clampAudioTime(ctx, opts.at);
-  const src = ctx.createBufferSource();
-  src.buffer = buffer;
-  const f = ctx.createBiquadFilter();
+  const stopAt = at + opts.dur + 0.025;
+  const voice = mixer.claimVoice(opts.bus, at, stopAt, opts.bus === 'playerCombat' ? 3 : 2);
+  if (!voice) return;
+  const strip = mixer.takeStrip(true, opts.out, stopAt);
+  const f = strip.filter!;
   f.type = opts.type;
   f.frequency.setValueAtTime(Math.max(30, opts.freq), at);
   if (opts.sweepTo) {
     f.frequency.exponentialRampToValueAtTime(Math.max(30, opts.sweepTo), at + opts.dur);
   }
   f.Q.value = opts.q ?? 1;
-  const g = ctx.createGain();
-  const atk = Math.min(opts.dur * 0.5, opts.attack ?? 0.004);
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(Math.max(0.0002, opts.gain), at + atk);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + opts.dur);
-  src.connect(f).connect(g).connect(opts.out);
+  shapeVolume(strip.gain.gain, opts.gain, at, opts.dur, opts.attack ?? 0.004);
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(f);
 
-  const stopAt = at + opts.dur + 0.025;
-  const ok = mixer.trackVoice(opts.bus, stopAt, opts.bus === 'playerCombat' ? 3 : 2, () => {
-    try {
-      src.stop();
-    } catch {
-      /* already stopped */
-    }
-  });
-  if (!ok) return;
+  voice.stop = () => {
+    strip.freeAt = 0;
+    src.stop();
+  };
   src.start(at, Math.random() * Math.max(0, buffer.duration - opts.dur - 0.05));
   src.stop(stopAt);
 }
@@ -1092,28 +1094,23 @@ export function playOsc(
   }
 ): void {
   const at = clampAudioTime(ctx, opts.at);
+  const stopAt = at + opts.dur + 0.025;
+  const voice = mixer.claimVoice(opts.bus, at, stopAt, opts.bus === 'playerCombat' ? 3 : 2);
+  if (!voice) return;
   const osc = ctx.createOscillator();
   osc.type = opts.type;
   osc.frequency.setValueAtTime(Math.max(20, opts.f0), at);
   if (opts.f1) {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.f1), at + opts.dur);
   }
-  const g = ctx.createGain();
-  const atk = Math.min(opts.dur * 0.5, opts.attack ?? 0.003);
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(Math.max(0.0002, opts.gain), at + atk);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + opts.dur);
-  osc.connect(g).connect(opts.out);
+  const strip = mixer.takeStrip(false, opts.out, stopAt);
+  shapeVolume(strip.gain.gain, opts.gain, at, opts.dur, opts.attack ?? 0.003);
+  osc.connect(strip.gain);
 
-  const stopAt = at + opts.dur + 0.025;
-  const ok = mixer.trackVoice(opts.bus, stopAt, opts.bus === 'playerCombat' ? 3 : 2, () => {
-    try {
-      osc.stop();
-    } catch {
-      /* already stopped */
-    }
-  });
-  if (!ok) return;
+  voice.stop = () => {
+    strip.freeAt = 0;
+    osc.stop();
+  };
   osc.start(at);
   osc.stop(stopAt);
 }

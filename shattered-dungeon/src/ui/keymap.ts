@@ -26,6 +26,7 @@ export type KeyAction =
   | 'rotateLeft'
   | 'rotateRight'
   | 'recenter'
+  | 'wholeRoom'
   | 'zoomIn'
   | 'zoomOut'
   | 'help';
@@ -62,6 +63,7 @@ export const KEY_ACTIONS: readonly KeyActionDef[] = [
   { id: 'rotateLeft', label: 'Rotate left', help: 'Rotate the camera left', keys: ['q'], rebindable: true },
   { id: 'rotateRight', label: 'Rotate right', help: 'Rotate the camera right', keys: ['e'], rebindable: true },
   { id: 'recenter', label: 'Recenter', help: 'Recenter the camera on your hero', keys: ['c'], rebindable: true },
+  { id: 'wholeRoom', label: 'Whole room', help: 'Show the whole room and everyone in sight; press again to go back', keys: ['m'], rebindable: true },
   { id: 'zoomIn', label: 'Zoom in', help: 'Bring the camera closer', keys: ['+', '='], rebindable: true },
   { id: 'zoomOut', label: 'Zoom out', help: 'Pull the camera back', keys: ['-', '_'], rebindable: true },
   { id: 'help', label: 'Shortcuts', help: 'Show this list', keys: ['?'], rebindable: false },

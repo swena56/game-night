@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { TileType } from '../src/core/types';
 import { actionForKey, helpRows, isReservedKey, KEY_ACTIONS, keysFor, moveForKey } from '../src/ui/keymap';
-import { CONTEXT_TIPS, nextContextTip } from '../src/ui/contextTips';
+import { CONTEXT_TIPS, nextContextTip, paceAfter, TIP_PAUSE, TIPS_A_FLOOR, type TipPace } from '../src/ui/contextTips';
 import { createItemFromTemplate } from '../src/core/content';
 
 describe('Phase 2: one key table drives keys and help', () => {
@@ -47,6 +47,31 @@ describe('Phase 2: one key table drives keys and help', () => {
 
 describe('Phase 2: contextual tips', () => {
   const run = () => new GameEngine({ seed: 'TIPS-1', difficulty: 'normal', heroClass: 'rogue', maxDepth: 10 });
+
+  it('keeps a first run to one thing at a time (roadmap TW-105)', () => {
+    const eng = run();
+    const st = eng.state;
+    eng.getFloor().enemies.length = 0;
+    st.hero.inventory.push(createItemFromTemplate('potion_frost', 'tip-p'));
+    st.identifiedTemplates = [];
+    st.turn = 9;
+    expect(nextContextTip(st, [], null), 'potions can wait for floor 2').toBe(null);
+    st.turn = 10;
+    expect(nextContextTip(st, [], null)?.id, 'light comes first').toBe('light');
+    let pace: TipPace | null = paceAfter('light', st, null);
+    st.currentDepth = 2;
+    st.floors[2] = { ...st.floors[1], depth: 2 };
+    const rest = CONTEXT_TIPS.map((t) => t.id).filter((id) => id !== 'unknown_potion');
+    st.turn = 10 + TIP_PAUSE - 1;
+    expect(nextContextTip(st, rest, pace), 'too soon after the last').toBe(null);
+    st.turn++;
+    expect(nextContextTip(st, rest, pace)?.id).toBe('unknown_potion');
+    for (let i = 0; i < TIPS_A_FLOOR; i++) pace = paceAfter('unknown_potion', st, pace);
+    st.turn += 500;
+    expect(nextContextTip(st, rest, pace), 'enough for one floor').toBe(null);
+    st.hero.sanity = 70;
+    expect(nextContextTip(st, rest.filter((id) => id !== 'mind'), pace)?.id, 'what matters now is never held back').toBe('mind');
+  });
 
   it('shows the unknown-potion tip once an unidentified potion is carried', () => {
     const eng = run();

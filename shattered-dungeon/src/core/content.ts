@@ -3413,10 +3413,10 @@ export const LORE_PAGES: readonly LorePageDef[] = [
   { id: 'caves_3', region: 'caves', title: 'Bat-Hunter’s Journal', text: 'Never trade blows carelessly with cave bats—every drop of blood they draw knits their wings anew.' },
   { id: 'metropolis_1', region: 'metropolis', title: 'Royal Chronicle', text: 'Once the proudest hold of the Dwarves. Its pillared halls fell silent when the Sovereign sought a life without end, and found the flame that would give it to him.' },
   { id: 'metropolis_2', region: 'metropolis', title: 'Hexbinder’s Grimoire', text: 'Shadow-bolts sap the strength of even seasoned knights. Close the distance or use pillars to break their sightline.' },
-  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'Auric bound his whole court to him in undeath, so none would outlive his rule. Strike him down, and his summoned retainers crumble with him.' },
+  { id: 'metropolis_3', region: 'metropolis', title: 'Fall of the Throne', text: 'Auric bound his court to him in undeath, so none would outlive him. Strike him down, and his retainers crumble too.' },
   { id: 'halls_1', region: 'halls', title: 'Demonologist’s Last Page', text: 'Past the Underhold, stone runs to obsidian islands over rivers of fire. The Choir went down singing. I never heard them stop. Turn back while you can.' },
   { id: 'halls_2', region: 'halls', title: 'Gaze of the Abyss', text: 'When an Evil Eye begins to glow, step behind a wall—its deathgaze pierces armor as though it were parchment.' },
-  { id: 'halls_3', region: 'halls', title: 'The Crown’s Price', text: 'Vaelor coils around the Crown of the Shattered Heart. Claiming it is only half the legend; carrying its light back up to the day is the rest.' },
+  { id: 'halls_3', region: 'halls', title: 'The Crown’s Price', text: 'Vaelor coils around the Crown of the Shattered Heart. Some would carry its light up to the day. The Choir would put it back.' },
 ];
 
 export const SHRINE_META: Record<

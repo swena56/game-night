@@ -36,7 +36,7 @@ import { torchFrame, type TorchFrameState } from './torchLighting';
 import { weaponArtBlock, weaponArtTargets } from '../core/actions/heroActions';
 import { willSurpriseAttack } from '../core/combat';
 import { canAimAtKeg, visibleKegChain } from '../core/actions/barrels';
-import { weaponArtMoment, type KickOutcome } from '../core/combatTactics';
+import { kickSetup, weaponArtMoment, type KickOutcome } from '../core/combatTactics';
 import { weaponFamily } from '../core/loot';
 import type { Enemy } from '../core/types';
 import type { GameEngine } from '../core/engine';
@@ -49,7 +49,7 @@ import { WaterDisturbances } from './waterDisturbance';
 import { assignWaterPresets, standsInWater, WATER_PRESET_IDS, WATER_PRESETS, type WaterPreset } from './waterPresets';
 import { inferredWaterDepth, observeWaterTiles, rememberedShoreline, rememberedWaterDepth } from './waterVisibility';
 import { GpuTimer } from './gpuTimer';
-import { PointLightOcclusion } from './pointLightOcclusion';
+import { patchPointLightMaterial, PointLightOcclusion } from './pointLightOcclusion';
 import { composeLean } from './cameraComposition';
 import { createVisionField, memoryTint, setVisionTargets, stepVisionField, type VisionField } from './visionField';
 import { MetalReflections } from './environmentReflections';
@@ -96,6 +96,9 @@ import { ownShadowMaterial, splitInstancedShadowMaterials } from './instancedSha
 import { drawInOnePass } from './singlePass';
 import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
+import { beginDeath, poseDeath, type Fallen } from './deaths';
+import { ShaderWarmup } from './shaderWarmup';
+import { FloorSplats } from './floorSplats';
 import { FramePacer } from './framePacer';
 import { blendPose, foePose, foeReaction, foeWalk, goLimp, hasOwnAttack, poseJoints, REACTION_TIME, rebound, readiness, stepHold } from './foeJoints';
 import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject, ownedTexture, type FloorStaticGeos } from './sceneResources';
@@ -105,11 +108,8 @@ import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLigh
 import {
   attackPose,
   bodyMaterial,
-  deathDuration,
   deathLanding,
-  deathPose,
   deathProfile,
-  deathStyle,
   downedIdlePose,
   enemyMove,
   gaitAmount,
@@ -124,7 +124,6 @@ import {
   walkingLegPose,
   type AttackMove,
   type BodyMaterial,
-  type DeathStyle,
   type Motion,
   moodFor,
   moodPose,
@@ -133,6 +132,9 @@ import {
 
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
+/** How long one frame may spend on props that were not there before, and those that never wait for the next one. */
+const PROP_BUDGET_MS = 10;
+const URGENT_PROPS = new Set(['fire', 'gas', 'steam', 'trap', 'vent', 'oil', 'breath', 'flare']);
 import {
   createAlchemyPotMesh,
   POT_BREW,
@@ -142,6 +144,8 @@ import {
   createChestMesh,
   createCrystalMesh,
   createEnemyModel,
+  foeShapeReady,
+  prepareFoeShape,
   positionWardenAura,
   createGroundItemMesh,
   createHeroModel,
@@ -277,6 +281,7 @@ interface AmbientMote {
 
 export { sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
 import { clampZoom, sanitizeCameraSnapshot, type CameraSnapshot } from './cameraSnapshot';
+import { frameAll, roomAt, roomPoints } from './roomView';
 
 export interface RendererCallbacks {
   onTileClick: (x: number, y: number) => void;
@@ -284,6 +289,8 @@ export interface RendererCallbacks {
   onTapNowhere?: () => void;
   onTileHover: (x: number, y: number) => void;
   onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
+  /** A quiet moment: get something outside the scene ready for later (the floor below, the backpack). True if it did. */
+  onQuiet?: () => boolean;
   /** Auto graphics changed the preset (only while setAutoQuality(true)); direction says which way. */
   onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number, direction: 'down' | 'up') => void;
   /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
@@ -566,6 +573,8 @@ export class DungeonRenderer {
   private aimGroup = new THREE.Group();
   private aimKey = '';
   private lastHoverSig = '';
+  /** The last press was a finger's. */
+  private byTouch = false;
   private hadProjectedFloaters = false;
   private pathMarkers: THREE.Mesh[] = [];
   private previewPath: { x: number; y: number }[] = [];
@@ -583,6 +592,7 @@ export class DungeonRenderer {
   private persp = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
   /** Holds the last material of each compiled shader so floor rebuilds reuse programs instead of relinking them. */
   private programKeeper: ProgramKeeper;
+  private shaderWarmup: ShaderWarmup;
   private renderPass: RenderPass | null = null;
   private litSpanTick = 0;
   private get viewCam(): THREE.Camera {
@@ -663,24 +673,8 @@ export class DungeonRenderer {
   private slashes: SlashAnim[] = [];
   private transientFx: TransientFx[] = [];
   private regionParticles: RegionParticle[] = [];
-  private floorSplats: { mesh: THREE.Mesh; age: number; life: number }[] = [];
-  private dyingActors: {
-    root: THREE.Group;
-    body: THREE.Group;
-    joints?: ActorVisual['joints'];
-    baseScale: number;
-    age: number;
-    duration: number;
-    fallDir: number;
-    style?: DeathStyle;
-    /** World direction the body falls (away from the killing blow) and its own facing when it died. */
-    yaw?: number;
-    bodyYaw?: number;
-    startX?: number;
-    startZ?: number;
-    dust?: boolean;
-    settled?: boolean;
-  }[] = [];
+  private readonly floorSplats = new FloorSplats();
+  private dyingActors: { root: THREE.Group; fall: Fallen; age: number; duration: number; dust: boolean }[] = [];
   /** Ward flare when the hero's magical shield turns a blow (decays in the loop). */
   private shieldFlare = 0;
   private shieldFade = 0;
@@ -702,6 +696,15 @@ export class DungeonRenderer {
   private builtDepth = -1;
   /** Foes already on this floor, so a new one can be shown arriving. */
   private knownFoes = new Set<string>();
+  /** Creatures on this floor that nobody has seen yet, and so have no model. */
+  private readonly unseenFoes = new Map<string, Enemy>();
+  private lastEventAt = 0;
+  private lastPreparedAt = 0;
+  /** A floor was built and has not been drawn yet, and whether its tiles need another look after that. */
+  private justArrived = false;
+  private tilesDue = false;
+  /** Something has changed that the next frame should show before anything is added to it. */
+  private showFirst = false;
   private knownDepth = -1;
   private builtFloorSeed: number | null = null;
   private snapAlliesOnNextOverlay = false;
@@ -739,9 +742,15 @@ export class DungeonRenderer {
     const probedGpu = skipGpuProbe ? '' : probeGpuRenderer();
     const lowPowerGpu = skipGpuProbe || isIntegratedOrSoftwareGpu(probedGpu);
     this.renderer = new THREE.WebGLRenderer({ antialias: !lowPowerGpu, powerPreference: 'high-performance' });
+    // asking the driver for its complaints after each new shader waits for it to finish; only a developer reads them
+    this.renderer.debug.checkShaderErrors = import.meta.env?.DEV === true;
     this.lightOcclusion = new PointLightOcclusion(this.renderer, this.scene, (material) => this.metalReflections.apply(material));
     this.programKeeper = new ProgramKeeper(this.renderer);
     programKeepers.add(this.programKeeper);
+    this.shaderWarmup = new ShaderWarmup(this.renderer, (material) => {
+      this.metalReflections.apply(material);
+      patchPointLightMaterial(material, this.renderer, this.scene);
+    });
     try { this.gpuName(); } catch { /* reported as '' */ }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileGpu ? 1 : 2));
     this.renderer.setSize(w, h);
@@ -836,7 +845,7 @@ export class DungeonRenderer {
     // Subtle warm rising torch embers (anchored strictly to visible wall torches — never floating over dark void)
     // slots 0-17 of the particle pool; region motes use 18-43
     this.pool = new ParticlePool(PARTICLE_CAP[this.particleQuality], STATIC_MOTES);
-    this.scene.add(this.pool.points);
+    this.scene.add(this.pool.points, this.floorSplats.mesh);
     this.lightPool = new TemporaryLightPool(this.fxGroup, this.particleQuality === 'low' ? 0 : this.particleQuality === 'medium' ? 1 : 3);
     for (let i = 0; i < 18; i++) {
       this.ambientMotes.push({
@@ -1209,6 +1218,7 @@ export class DungeonRenderer {
     // those shader variants can never match the new preset and would otherwise bloat programs count.
     if (this.renderer.shadowMap.enabled !== prevShadows || this.torchPool.length !== prevTorches) {
       this.programKeeper.clear();
+      this.shaderWarmup.reset();
     }
     if (this.mistInst) this.mistInst.visible = settings.atmosphere;
     this.glowMat.uniforms.uStrength.value = settings.postProcessing ? 0.50 : 0.72;
@@ -1271,6 +1281,7 @@ export class DungeonRenderer {
   public setCameraMode(mode: 'classic' | 'topdown' | 'close'): void {
     const m = DungeonRenderer.CAM_MODES[mode] ?? DungeonRenderer.CAM_MODES.classic;
     this.camMode = mode;
+    this.roomView = null;
     this.setShadowBound(mode === 'close' ? 8 : 14);
     if (!this.photoMode) this.camPitchTarget = m.pitch;
     this.camModeZoomTarget = m.zoom;
@@ -1287,11 +1298,14 @@ export class DungeonRenderer {
   /** Photo mode (#2584 item 11): free tilt (0 = low, 1 = overhead); leaving it restores the camera mode's tilt. */
   public setPhotoMode(on: boolean, tilt = 0.5): void {
     this.photoMode = on;
+    if (on) this.endRoomView();
     this.camPitchTarget = on ? 0.3 + Math.max(0, Math.min(1, tilt)) * 1.1 : DungeonRenderer.CAM_MODES[this.camMode].pitch;
   }
 
   /** Render a frame now and return it as a PNG data URL with a caption strip (seed · floor · class). */
   public capturePng(caption: string, filter = 'none'): string {
+    if (this.tilesDue) this.updateTileVisibility();
+    this.placeLateProps(true);
     this.syncPointLightOcclusion();
     if (this.shadowDirty && this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -1498,13 +1512,70 @@ export class DungeonRenderer {
     this.handleResize();
   }
 
+  /** The whole room in one picture (roomView.ts) while it is on; `depth` and `id` are where it was opened. */
+  private roomView: { depth: number; id: number; key: string; x: number; z: number } | null = null;
+
+  /** Show all of the room and everyone in sight, or go back to the hero. Returns whether it is on now. */
+  public toggleRoomView(): boolean {
+    if (this.roomView) this.endRoomView();
+    else if (!this.photoMode) {
+      const floor = this.engine.getFloor();
+      this.roomView = { depth: floor.depth, id: roomAt(floor, this.engine.state.hero), key: '', x: 0, z: 0 };
+      this.frameRoom();
+    }
+    this.poke();
+    return this.roomView !== null;
+  }
+
+  private endRoomView(): void {
+    if (!this.roomView) return;
+    this.roomView = null;
+    this.camModeZoomTarget = DungeonRenderer.CAM_MODES[this.camMode].zoom;
+    this.composeKey = '';
+    if (this.reduceMotion) this.jumpZoom();
+  }
+
+  /** The player takes the camera in hand: carry on from the picture on the screen, not from the one before the room view. */
+  private takeCamera(): void {
+    if (!this.roomView) return;
+    const own = DungeonRenderer.CAM_MODES[this.camMode].zoom;
+    this.frustumSize = clampZoom((this.frustumSize * this.camModeZoom) / own);
+    this.camModeZoom = own;
+    this.endRoomView();
+  }
+
+  private jumpZoom(): void {
+    this.camModeZoom = this.camModeZoomTarget;
+    this.handleResize();
+  }
+
+  /** Keep the room in the picture as foes move and the view turns; leaving the room ends it. */
+  private frameRoom(): void {
+    const view = this.roomView;
+    if (!view) return;
+    const st = this.engine.state, floor = this.engine.getFloor(), hero = st.hero;
+    const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
+    const key = `${floor.depth}|${st.turn}|${hero.x},${hero.y}|${this.targetYaw.toFixed(2)}|${this.camPitchTarget.toFixed(2)}|${w}x${h}|${this.hudInsetTop},${this.hudInsetBottom}|${this.frustumSize.toFixed(2)}`;
+    if (key === view.key) return;
+    if (floor.depth !== view.depth || roomAt(floor, hero) !== view.id) return this.endRoomView();
+    const own = this.frustumSize * DungeonRenderer.CAM_MODES[this.camMode].zoom;
+    const at = frameAll(roomPoints(floor, hero), hero, {
+      yaw: this.targetYaw, pitch: this.camPitchTarget, aspect: w / h, usable: 1 - (this.hudInsetTop + this.hudInsetBottom) / h, least: own,
+    });
+    this.camModeZoomTarget = at.size / this.frustumSize;
+    this.roomView = { ...view, key, x: at.x, z: at.z };
+    if (this.reduceMotion) this.jumpZoom();
+  }
+
   public zoomBy(delta: number): void {
+    this.takeCamera();
     this.frustumSize = clampZoom(this.frustumSize + delta);
     this.handleResize();
   }
 
   /** One key press of zoom, the same proportion at any distance. */
   public zoomStep(inward: boolean): void {
+    this.takeCamera();
     this.setZoom(this.frustumSize * (inward ? 0.88 : 1 / 0.88));
   }
 
@@ -1514,12 +1585,21 @@ export class DungeonRenderer {
   }
 
   private panBy(dx: number, dy: number): void {
+    this.panFromHere();
     const scale = (this.frustumSize * this.camModeZoom) / Math.max(1, this.renderer.domElement.clientHeight);
     const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
     const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
     this.panOffset.addScaledVector(right, -dx * scale);
     this.panOffset.addScaledVector(forward, dy * scale * 1.4);
     this.followHero = false;
+  }
+
+  /** A pan that starts from the room view starts where that camera stood. */
+  private panFromHere(): void {
+    if (!this.roomView) return;
+    const h = this.engine.state.hero;
+    this.takeCamera();
+    this.panOffset.set(this.camTarget.x - h.x, 0, this.camTarget.z - h.y);
   }
 
   /**
@@ -1540,6 +1620,7 @@ export class DungeonRenderer {
   public importCamera(raw: unknown): boolean {
     const snap = sanitizeCameraSnapshot(raw);
     if (!snap) return false;
+    this.endRoomView();
     this.targetYaw = this.camYaw = snap.yaw;
     this.setZoom(snap.zoom);
     this.followHero = snap.follow;
@@ -1550,6 +1631,7 @@ export class DungeonRenderer {
   }
 
   public recenter(instant = false): void {
+    this.endRoomView();
     this.followHero = true;
     this.panOffset.set(0, 0, 0);
     const h = this.engine.state.hero;
@@ -1914,29 +1996,7 @@ export class DungeonRenderer {
       this.targetingGroup.add(ring);
       if (this.targeting.kind === 'line') continue;
       const out = this.targeting.kicks?.find((k) => k.x === e.x && k.y === e.y)?.outcome;
-      if (out && out.kind !== 'unknown' && out.kind !== 'heavy') {
-        const color = out.kind === 'open' ? 0xf1dfb4 : 0xff9745;
-        const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', color, 0.9, 0.85);
-        mark.rotation.x = -Math.PI / 2;
-        mark.position.set(out.x, 0.047, out.y);
-        this.targetingGroup.add(mark);
-        const dx = out.x - e.x, dz = out.y - e.y;
-        const length = Math.hypot(dx, dz);
-        if (length > 0) {
-          // Shorten both ends so the arrow clears the model and leaves the landing mark visible.
-          const arrow = new THREE.Group();
-          arrow.position.set(e.x, 0.19, e.y);
-          arrow.rotation.y = Math.atan2(dx, dz);
-          const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
-          const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, length - 0.65), mat);
-          shaft.position.z = length / 2;
-          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.29, 6), mat);
-          tip.rotation.x = Math.PI / 2;
-          tip.position.z = length - 0.2;
-          arrow.add(shaft, tip);
-          this.targetingGroup.add(arrow);
-        }
-      }
+      if (out && out.kind !== 'unknown' && out.kind !== 'heavy') this.markLanding(this.targetingGroup, e, out);
       // a second ring drawn over everything, so a foe tucked behind a wall still shows it can be hit
       const xray = sigilDecal('target', isMoment ? 0xfde68a : 0xe8c98a, e.isBoss ? 0.7 : 0.44, isMoment ? 0.58 : 0.35);
       const m = xray.material as THREE.Material;
@@ -2023,9 +2083,65 @@ export class DungeonRenderer {
     this.updateAim(tile);
   }
 
+  /** Where a kicked foe lands, and an arrow to it. */
+  private markLanding(group: THREE.Group, e: { x: number; y: number }, out: KickOutcome): void {
+    const color = out.kind === 'open' ? 0xf1dfb4 : 0xff9745;
+    const mark = tileMark(out.kind === 'open' ? 'hover' : 'aoe', color, 0.9, 0.85);
+    mark.rotation.x = -Math.PI / 2;
+    mark.position.set(out.x, 0.047, out.y);
+    group.add(mark);
+    const dx = out.x - e.x, dz = out.y - e.y;
+    const length = Math.hypot(dx, dz);
+    if (length <= 0) return;
+    // Shorten both ends so the arrow clears the model and leaves the landing mark visible.
+    const arrow = new THREE.Group();
+    arrow.position.set(e.x, 0.19, e.y);
+    arrow.rotation.y = Math.atan2(dx, dz);
+    const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, length - 0.65), mat);
+    shaft.position.z = length / 2;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.29, 6), mat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = length - 0.2;
+    arrow.add(shaft, tip);
+    group.add(arrow);
+  }
+
+  /** A foe the ground could finish (TW-403): boot prints where to stand, and where the kick sends it. Only the foe pointed at, or for a finger the nearest within two tiles. */
+  private updateKickSpot(tile: { x: number; y: number }): void {
+    const floor = this.engine.getFloor(), h = this.engine.state.hero;
+    const foe = h.hp > 0 && Math.max(Math.abs(tile.x - h.x), Math.abs(tile.y - h.y)) <= KICK_SPOT_REACH
+      ? floor.enemies.find((e) => e.x === tile.x && e.y === tile.y && e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x]?.visible) : undefined;
+    const spot = foe ? kickSetup(floor, h, foe, { heroes: [h, ...this.aimRivals] }) : null;
+    const key = foe && spot ? `kick|${h.x},${h.y}|${foe.id}@${foe.x},${foe.y}|${spot.x},${spot.y}` : '';
+    if (key === this.aimKey) return;
+    this.aimKey = key;
+    this.clearGroup(this.aimGroup);
+    if (!foe || !spot) return;
+    this.markLanding(this.aimGroup, foe, spot.out);
+    if (spot.now) return; // already there: the arrow says it all
+    const stand = tileMark('hover', 0xffd27a, 0.94, 0.95);
+    stand.rotation.x = -Math.PI / 2;
+    stand.position.set(spot.x, 0.05, spot.y);
+    // the foe often stands between: the whole tile is lit, the prints show through, and a line runs on to the arrow
+    const wash = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.38, depthWrite: false }));
+    wash.position.set(spot.x, 0.045, spot.y);
+    const boots = footprintDecal(0xffe2a6, 1, Math.atan2(spot.x - foe.x, spot.y - foe.y));
+    boots.position.set(spot.x, 0.055, spot.y);
+    boots.scale.setScalar(1.5);
+    (boots.material as THREE.MeshBasicMaterial).depthTest = false;
+    boots.renderOrder = 11; // under the badges (12)
+    const dx = foe.x - spot.x, dz = foe.y - spot.y;
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, Math.hypot(dx, dz)), new THREE.MeshBasicMaterial({ color: 0xffd27a, depthTest: false, transparent: true, opacity: 0.6 }));
+    line.position.set(spot.x + dx / 2, 0.12, spot.y + dz / 2);
+    line.rotation.y = Math.atan2(dx, dz);
+    this.aimGroup.add(wash, stand, boots, line);
+  }
+
   /** The aim preview: flight pips + blast targets for throws/wands, or secondary splash targets for weapon arts. */
   private updateAim(tile: { x: number; y: number }): void {
     const t = this.targeting;
+    if (!t) return this.updateKickSpot(tile);
     const h = this.engine.state.hero;
     const fam = weaponFamily(h.equipment.weapon) ?? 'sword';
     const key = t && (t.kind === 'line' || t.kind === 'enemy') ? `${t.kind}:${fam}|${h.x},${h.y}>${tile.x},${tile.y}|${t.aoe ?? 0}` : '';
@@ -2260,6 +2376,7 @@ export class DungeonRenderer {
 
     dom.addEventListener('pointerdown', (e) => {
       this.poke();
+      this.byTouch = e.pointerType === 'touch';
       if (e.pointerType === 'touch') {
         try {
           dom.setPointerCapture(e.pointerId);
@@ -2283,6 +2400,7 @@ export class DungeonRenderer {
         this.dragging = 'rotate';
       } else if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
         this.dragging = 'pan';
+        this.panFromHere();
         this.followHero = false;
       } else {
         this.dragging = 'none';
@@ -2307,6 +2425,7 @@ export class DungeonRenderer {
               this.panBy(this.pinchDrift.x, this.pinchDrift.y);
             }
           }
+          if (gesture.zoomFactor !== 1) this.takeCamera();
           if (gesture.zoomFactor !== 1) this.setZoom(this.frustumSize * gesture.zoomFactor);
           // #2769 twist to turn the view: the map turns with the fingers, once the twist is clearly meant (a pinch alone
           // tilts the finger line a few degrees)
@@ -2418,6 +2537,7 @@ export class DungeonRenderer {
 
   private handleSimEvent(ev: SimEvent): void {
     this.poke();
+    this.lastEventAt = performance.now();
     if (!this.batchOpen) {
       // events of one engine turn arrive in one task; a microtask closes the batch
       this.batchOpen = true;
@@ -2461,7 +2581,8 @@ export class DungeonRenderer {
         this.pendingImpacts.clear();
         this.staggerQueue.length = 0;
         this.clearGroup(this.fxGroup);
-        this.projectiles.length = this.slashes.length = this.transientFx.length = this.floorSplats.length = 0;
+        this.projectiles.length = this.slashes.length = this.transientFx.length = 0;
+        this.floorSplats.clear();
         this.projectilePool.clear();
         this.lightPool.clear();
         for (const dying of this.dyingActors) { this.actorsGroup.remove(dying.root); disposeObject(dying.root); }
@@ -2472,6 +2593,7 @@ export class DungeonRenderer {
         this.syncEntities(true);
         this.recenter(true);
         this.arrivalFx();
+        this.justArrived = true;
         break;
       case 'actor_moved': {
         const rec = this.actorPositions.get(ev.actorId);
@@ -2749,7 +2871,7 @@ export class DungeonRenderer {
         break;
       }
       case 'enemy_alert': {
-        const vis = this.enemyVisuals.get(ev.enemyId);
+        const vis = this.expectEnemy(ev.enemyId);
         if (vis && vis.alertSprite) {
           vis.alertSprite.material.map = getAlertSpriteTexture(ev.state);
           vis.alertSprite.material.needsUpdate = true;
@@ -2761,7 +2883,7 @@ export class DungeonRenderer {
       }
       case 'boss_awake': {
         // it rises while play goes on: nothing waits for this, and an attack cuts it short
-        const bv = this.enemyVisuals.get(ev.enemyId);
+        const bv = this.expectEnemy(ev.enemyId);
         if (bv) bv.rising = 0;
         this.spawnShockwaveRing(ev.x, ev.y, 0xfb923c, 0.9);
         this.triggerImpact(0.5, 0.05);
@@ -3044,7 +3166,13 @@ export class DungeonRenderer {
         break;
       case 'state_updated':
         this.syncEntities(false);
-        this.updateTileVisibility();
+        // The arrival a moment ago looked at every tile, and a blow struck on the spot moves no wall: again in the
+        // frame after the one that shows this turn, which has enough to do. Never later than that.
+        if (this.justArrived || this.sameView()) {
+          if (!this.tilesDue) this.tilesDue = this.showFirst = true;
+        } else {
+          this.updateTileVisibility();
+        }
         break;
     }
   }
@@ -3515,27 +3643,8 @@ export class DungeonRenderer {
     if (dyingVis) {
       this.enemyVisuals.delete(ev.actorId);
       this.actorPositions.delete(ev.actorId);
-      for (const part of [dyingVis.hpBarBg, dyingVis.statusRing, dyingVis.sleepSprite, dyingVis.telegraphRing, dyingVis.alertSprite, dyingVis.intentSprite, dyingVis.windupOrb, dyingVis.eliteRing, dyingVis.allyRing]) {
-        if (part) part.visible = false;
-      }
-      const yaw = Math.atan2(dir.x, dir.z);
-      dyingVis.root.rotation.order = 'YXZ';
-      this.dyingActors.push({
-        root: dyingVis.root,
-        body: dyingVis.body,
-        joints: dyingVis.joints,
-        baseScale: dyingVis.baseScale,
-        age: 0,
-        duration: deathDuration(style, Boolean(ev.isBoss)) / Math.min(2.5, this.animSpeed),
-        fallDir: Math.random() < 0.5 ? 1 : -1,
-        style,
-        yaw,
-        bodyYaw: dyingVis.body.rotation.y,
-        startX: dyingVis.root.position.x,
-        startZ: dyingVis.root.position.z,
-        dust: style !== 'dissolve',
-        settled: false,
-      });
+      const fall = beginDeath({ ...dyingVis, kind }, dir, Boolean(ev.isBoss));
+      this.dyingActors.push({ root: dyingVis.root, fall, age: 0, duration: fall.duration / Math.min(2.5, this.animSpeed), dust: style !== 'dissolve' });
     }
     this.triggerImpact(ev.isBoss ? 0.9 : 0.3, ev.isBoss ? 0.09 : 0.045);
   }
@@ -3616,23 +3725,7 @@ export class DungeonRenderer {
   private spawnFloorSplat(x: number, z: number, colorHex: number): void {
     // blood on water does not lie there as a disc: it is carried off by the splash
     if (this.onWater(x, z)) return;
-    if (this.floorSplats.length >= 24) {
-      const oldest = this.floorSplats.shift();
-      if (oldest) {
-        this.fxGroup.remove(oldest.mesh);
-        oldest.mesh.geometry.dispose();
-        (oldest.mesh.material as THREE.Material).dispose();
-      }
-    }
-    const r = 0.16 + Math.random() * 0.14;
-    const mesh = new THREE.Mesh(
-      new THREE.CircleGeometry(r, 7),
-      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.55, depthWrite: false })
-    );
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x + (Math.random() - 0.5) * 0.3, 0.018, z + (Math.random() - 0.5) * 0.3);
-    this.fxGroup.add(mesh);
-    this.floorSplats.push({ mesh, age: 0, life: 6.0 });
+    this.floorSplats.add(x, z, colorHex);
   }
 
   /** The colour the player chose for the hero's cloak, or null for the class's own. */
@@ -3778,6 +3871,7 @@ export class DungeonRenderer {
     this.visualFloor = { depth: floor.depth, seed: floor.seed, width: floor.width, height: floor.height };
     if (!sameFloor) {
       this.resetProps(); // Preserve last-seen props during a same-floor surface rebuild.
+      this.knownDepth = -1; // a side path has the depth of the floor it leaves, and its creatures were not summoned
       this.scorchTiles.clear();
     }
     const regionMeta = REGION_META[floor.region];
@@ -4741,8 +4835,10 @@ export class DungeonRenderer {
    */
   private updateTileVisibility(): void {
     this.wallCutawaySettled = false;
+    this.tilesDue = false;
     const floor = this.engine.getFloor();
     const hero = this.engine.state.hero;
+    this.tilesFrom = this.viewKey();
 
     // A spectator can switch which hero is mirrored without changing floors. Never carry the previous viewer's
     // remembered blockers, depth or shoreline into another viewer's presentation.
@@ -4761,10 +4857,11 @@ export class DungeonRenderer {
       this.glowPulses.length = 0;
       this.floaters.length = 0;
       this.pool.clear(true);
-      for (const list of [this.projectiles, this.slashes, this.transientFx, this.floorSplats]) {
+      for (const list of [this.projectiles, this.slashes, this.transientFx]) {
         for (const effect of list) { this.fxGroup.remove(effect.mesh); disposeObject(effect.mesh); }
         list.length = 0;
       }
+      this.floorSplats.clear();
       for (const dying of this.dyingActors) { this.actorsGroup.remove(dying.root); disposeObject(dying.root); }
       this.dyingActors.length = 0;
       for (const ripple of this.ripples) ripple.mesh.visible = false;
@@ -4838,13 +4935,12 @@ export class DungeonRenderer {
       if (visible) continue;
       this.fxGroup.remove(effect.mesh); disposeObject(effect.mesh); this.transientFx.splice(i, 1);
     }
-    for (const list of [this.slashes, this.floorSplats]) {
-      for (let i = list.length - 1; i >= 0; i--) {
-        const effect = list[i];
-        if (visibleEffectTile(floor, Math.round(effect.mesh.position.x), Math.round(effect.mesh.position.z))) continue;
-        this.fxGroup.remove(effect.mesh); disposeObject(effect.mesh); list.splice(i, 1);
-      }
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const effect = this.slashes[i];
+      if (visibleEffectTile(floor, Math.round(effect.mesh.position.x), Math.round(effect.mesh.position.z))) continue;
+      this.fxGroup.remove(effect.mesh); disposeObject(effect.mesh); this.slashes.splice(i, 1);
     }
+    this.floorSplats.update(0, (x, z) => visibleEffectTile(floor, x, z));
     for (const dying of this.dyingActors) {
       if (!visibleEffectTile(floor, Math.round(dying.root.position.x), Math.round(dying.root.position.z))) dying.root.visible = false;
     }
@@ -4872,164 +4968,12 @@ export class DungeonRenderer {
     for (const torch of this.torchLights) torch.flame.visible = this.torchFlameSeen(floor, torch);
     if (releaseHiddenTorchLights(this.torchPool, this.torchLights, this.torchWanted)) this.torchPoolTimer = 0;
 
-    // Camera forward vector in XZ for foreground wall occlusion test
-    const camDirX = -Math.sin(this.camYaw);
-    const camDirZ = -Math.cos(this.camYaw);
     this.rebakeTorchLight(floor);
     this.updateVisionTargets(floor, viewerChanged);
     if (this.wallOcclusion && this.wallOcclusionUniforms.uWallOcclusionStrength.value > 0) updateWallOcclusion(this.wallOcclusion, floor, this.visualTopology);
 
     this.updateWallShown(floor);
-    if (this.wallCutNow.length !== this.wallCoords.length) this.wallCutNow = new Uint8Array(this.wallCoords.length);
-    else this.wallCutNow.fill(0);
-    // Things worth seeing near the hero (foes, unopened chests, loot): a wall standing just in front of one of them,
-    // on the camera's side, is cut down too, so nothing that matters in a fight hides behind masonry.
-    const cutSubjects: { x: number; y: number }[] = [];
-    {
-      const near = (p: { x: number; y: number }) => Math.max(Math.abs(p.x - hero.x), Math.abs(p.y - hero.y)) <= 8 && Boolean(floor.tiles[p.y * floor.width + p.x]?.visible);
-      for (const e of floor.enemies) if (e.hp > 0 && near(e)) cutSubjects.push(e);
-      for (const c of floor.chests) if (!c.opened && near(c)) cutSubjects.push(c);
-      for (const g of floor.groundItems) if (near(g)) cutSubjects.push(g);
-    }
-    if (this.wallInst) {
-      let wallColDirty = false;
-      let capColDirty = false;
-      for (let i = 0; i < this.wallCoords.length; i++) {
-        const { x, y, idx } = this.wallCoords[i];
-        const cell = floor.tiles[idx];
-        // Show a wall only where it borders explored open floor: walls deep in unseen rock made the first view a
-        // field of dark slabs (#2587)
-        if (!this.wallShown[idx]) {
-          if (this.wallInst.place(i, SLOT_HIDDEN)) {
-            this.wallInst.setMatrixAt(i, this.hiddenMatrix);
-            this.wallCapInst?.setMatrixAt(i, this.hiddenMatrix);
-          }
-          continue;
-        }
-
-        // Foreground cutaway: shrink walls sitting between camera and hero
-        const relX = x - hero.x;
-        const relZ = y - hero.y;
-        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
-        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
-          const sx = x - cutSubjects[k].x;
-          const sz = y - cutSubjects[k].y;
-          const along = sx * camDirX + sz * camDirZ;
-          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
-        }
-        const hScale = inFront ? 0.22 : 1.0;
-        if (inFront) this.wallCutNow[i] = 1;
-
-        this.placeWall(i, hScale);
-
-        if (this.seenLook(cell.visible)) {
-          this.tmpColor.setHex(0xf5f5f2);
-        } else {
-          this.tmpColor.setHex(0x5d636c).multiplyScalar(this.memoryLift);
-        }
-        this.tmpColor.multiplyScalar(this.wallCoords[i].tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
-        this.stainStone(x, y);
-        this.applyTorchBake(idx, this.seenLook(cell.visible));
-        if (this.setColorIfChanged(this.wallInst, i, this.tmpColor)) wallColDirty = true;
-        if (this.wallCapInst && this.setColorIfChanged(this.wallCapInst, i, this.tmpColor)) capColDirty = true;
-      }
-      if (this.wallInst.placementsPending) this.shadowDirty = true;
-      this.flushWalls();
-      if (wallColDirty && this.wallInst.instanceColor) this.wallInst.instanceColor.needsUpdate = true;
-      if (capColDirty && this.wallCapInst?.instanceColor) this.wallCapInst.instanceColor.needsUpdate = true;
-    }
-
-    if (this.wallPillarInst) {
-      let pillarColDirty = false;
-      let pillarCapColDirty = false;
-      for (let i = 0; i < this.wallPillarCoords.length; i++) {
-        const { x, y, wx, wz, idx, top } = this.wallPillarCoords[i];
-        const cell = floor.tiles[idx];
-        const known = this.wallShown[idx] === 1;
-        if (!known) {
-          if (this.wallPillarInst.place(i, SLOT_HIDDEN)) {
-            this.wallPillarInst.setMatrixAt(i, this.hiddenMatrix);
-            this.wallPillarCapInst?.setMatrixAt(i, this.hiddenMatrix);
-          }
-          continue;
-        }
-        const relX = x - hero.x;
-        const relZ = y - hero.y;
-        let inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
-        for (let k = 0; !inFront && k < cutSubjects.length; k++) {
-          const sx = x - cutSubjects[k].x;
-          const sz = y - cutSubjects[k].y;
-          const along = sx * camDirX + sz * camDirZ;
-          if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
-        }
-        const hScale = inFront ? 0.22 : 1.0;
-        if (this.wallPillarInst.place(i, hScale)) {
-          // the shaft rises a hand's width over its own wall's coping, so only a cap stone shows above the wall
-          const shaft = top * hScale + 0.11;
-          this.tmpObj.position.set(wx, shaft / 2, wz);
-          this.tmpObj.rotation.set(0, 0, 0);
-          this.tmpObj.scale.set(1, shaft / 1.3, 1);
-          this.tmpObj.updateMatrix();
-          this.wallPillarInst.setMatrixAt(i, this.tmpObj.matrix);
-          if (this.wallPillarCapInst) {
-            this.tmpObj.position.set(wx, shaft + 0.025, wz);
-            this.tmpObj.scale.set(1, 1, 1);
-            this.tmpObj.updateMatrix();
-            this.wallPillarCapInst.setMatrixAt(i, this.tmpObj.matrix);
-          }
-        }
-        const pillarSeen = this.seenLook(cell.visible);
-        this.tmpColor.setHex(pillarSeen ? 0xf5f5f2 : 0x5d636c);
-        if (!pillarSeen) this.tmpColor.multiplyScalar(this.memoryLift);
-        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
-        this.applyTorchBake(idx, pillarSeen);
-        if (this.setColorIfChanged(this.wallPillarInst, i, this.tmpColor)) pillarColDirty = true;
-        if (this.wallPillarCapInst && this.setColorIfChanged(this.wallPillarCapInst, i, this.tmpColor)) pillarCapColDirty = true;
-      }
-      if (this.wallPillarInst.placementsPending) {
-        this.shadowDirty = true;
-        if (this.wallPillarCapInst) this.wallPillarCapInst.instanceMatrix.needsUpdate = true;
-      }
-      this.wallPillarInst.placedAll();
-      if (pillarColDirty && this.wallPillarInst.instanceColor) this.wallPillarInst.instanceColor.needsUpdate = true;
-      if (pillarCapColDirty && this.wallPillarCapInst?.instanceColor) this.wallPillarCapInst.instanceColor.needsUpdate = true;
-    }
-
-    if (this.wallNicheInst) {
-      let nicheColDirty = false;
-      for (let i = 0; i < this.wallNicheCoords.length; i++) {
-        const { x, y, wx, wz, idx, rotY } = this.wallNicheCoords[i];
-        const cell = floor.tiles[idx];
-        const known = this.wallShown[idx] === 1;
-        let inFront = false;
-        if (known) {
-          const relX = x - hero.x;
-          const relZ = y - hero.y;
-          inFront = relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2;
-          for (let k = 0; !inFront && k < cutSubjects.length; k++) {
-            const sx = x - cutSubjects[k].x;
-            const sz = y - cutSubjects[k].y;
-            const along = sx * camDirX + sz * camDirZ;
-            if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) inFront = true;
-          }
-        }
-        if (!known || inFront) {
-          if (this.wallNicheInst.place(i, SLOT_HIDDEN)) this.wallNicheInst.setMatrixAt(i, this.hiddenMatrix);
-          continue;
-        }
-        if (this.wallNicheInst.place(i, 1)) {
-          this.tmpObj.position.set(wx, 0.56, wz);
-          this.tmpObj.rotation.set(0, rotY, 0);
-          this.tmpObj.scale.set(1, 1, 1);
-          this.tmpObj.updateMatrix();
-          this.wallNicheInst.setMatrixAt(i, this.tmpObj.matrix);
-        }
-        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xf0f0ed : 0x4f555d);
-        if (this.setColorIfChanged(this.wallNicheInst, i, this.tmpColor)) nicheColDirty = true;
-      }
-      this.wallNicheInst.placedAll();
-      if (nicheColDirty && this.wallNicheInst.instanceColor) this.wallNicheInst.instanceColor.needsUpdate = true;
-    }
+    this.updateWallCutaway(floor, true);
 
     if (this.wadingPropCoords.length) {
       const knownType = (tx: number, ty: number) => (tx < 0 || ty < 0 || tx >= floor.width || ty >= floor.height ? -1 : (this.visualTileTypes[ty * floor.width + tx] || 0) - 1);
@@ -5193,47 +5137,7 @@ export class DungeonRenderer {
       this.shoreInst.instanceMatrix.needsUpdate = true;
     }
 
-    for (const d of this.decorInsts) {
-      let colDirty = false;
-      let moved = false;
-      // per mesh, not per item: two meshes can stand on the same items (a barrel and its hoops)
-      const placed = (d.placed ??= new Uint8Array(d.items.length));
-      const tint = (d.tint ??= new Float32Array(d.items.length));
-      for (let i = 0; i < d.items.length; i++) {
-        const item = d.items[i];
-        const cell = floor.tiles[item.idx];
-        const cut = item.cut ? item.cut.some((w) => this.wallCutNow[w] === 1) : false;
-        // scenery stands only on ground whose surface this viewer has actually seen (the same rule as the floor slab
-        // and wall under it): a mapped-but-unseen tile (Magic Mapping, a sensed exit) must not show props floating in the void
-        const surfaced = Boolean(cell?.explored) && this.visualTileTypes[item.idx] !== 0;
-        const want = surfaced && !cut ? 2 : 1;
-        // most scenery is as it was a step ago: write (and re-measure, re-upload) only what changed
-        if (placed[i] !== want) {
-          placed[i] = want;
-          d.inst.setMatrixAt(i, want === 2 ? item.m : this.hiddenMatrix);
-          moved = true;
-        }
-        if (item.col && surfaced) {
-          // remembered props dim with the stone around them instead of staying lit
-          const level = this.seenLook(cell.visible) ? 1 : 0.5;
-          if (tint[i] !== level) {
-            tint[i] = level;
-            this.tmpColor.copy(item.col).multiplyScalar(level);
-            d.inst.setColorAt(i, this.tmpColor);
-            colDirty = true;
-          }
-        }
-      }
-      if (moved) {
-        if (d.inst instanceof CompactInstancedMesh) d.inst.instanceMatrix.needsUpdate = true;
-        else instancesMoved(d.inst);
-        if (d.inst.castShadow) this.shadowDirty = true;
-      }
-      if (colDirty && d.inst.instanceColor) {
-        d.inst.instanceColor.needsUpdate = true;
-        ownShadowMaterial(d.inst);
-      }
-    }
+    this.updateDecor(floor, true);
 
     if (this.fissures) {
       const { inst, items } = this.fissures;
@@ -5344,12 +5248,204 @@ export class DungeonRenderer {
     this.updateGlow();
 
     // Rebuild lightweight dynamic props (doors, grass tufts, stairs, traps, fire/gas, chests, alchemy pot, ground items)
-    this.rebuildProps(floor);
-    if (this.propStats.built > 0 || this.propStats.removed > 0) {
-      this.shadowDirty = true;
-      this.singlePassDirty = true;
-    }
+    this.syncProps(floor, PROP_BUDGET_MS);
+    this.showFirst = this.propsLate;
     this.works.sync(floor);
+  }
+
+  /**
+   * Walls, pillars and niches: which are cut down because they stand between the camera and something worth seeing.
+   * `colours` also writes their light. A camera turn leaves that out: it can't change the light, nor what is known.
+   */
+  private updateWallCutaway(floor: DungeonFloor, colours: boolean): void {
+    const hero = this.engine.state.hero;
+    // Camera forward vector in XZ for foreground wall occlusion test
+    const camDirX = -Math.sin(this.camYaw);
+    const camDirZ = -Math.cos(this.camYaw);
+    if (this.wallCutNow.length !== this.wallCoords.length) this.wallCutNow = new Uint8Array(this.wallCoords.length);
+    else this.wallCutNow.fill(0);
+    // Things worth seeing near the hero (foes, unopened chests, loot): a wall standing just in front of one of them,
+    // on the camera's side, is cut down too, so nothing that matters in a fight hides behind masonry.
+    const cutSubjects: { x: number; y: number }[] = [];
+    {
+      const near = (p: { x: number; y: number }) => Math.max(Math.abs(p.x - hero.x), Math.abs(p.y - hero.y)) <= 8 && Boolean(floor.tiles[p.y * floor.width + p.x]?.visible);
+      for (const e of floor.enemies) if (e.hp > 0 && near(e)) cutSubjects.push(e);
+      for (const c of floor.chests) if (!c.opened && near(c)) cutSubjects.push(c);
+      for (const g of floor.groundItems) if (near(g)) cutSubjects.push(g);
+    }
+    // foreground cutaway: does the wall at (x, y) stand between the camera and the hero, or one of those things?
+    const standsInFront = (x: number, y: number): boolean => {
+      const relX = x - hero.x;
+      const relZ = y - hero.y;
+      if (relX * camDirX + relZ * camDirZ < -0.2 && Math.hypot(relX, relZ) < 5.2) return true;
+      for (const s of cutSubjects) {
+        const sx = x - s.x;
+        const sz = y - s.y;
+        const along = sx * camDirX + sz * camDirZ;
+        if (along < -0.2 && along > -2.4 && Math.abs(sx * camDirZ - sz * camDirX) < 0.95) return true;
+      }
+      return false;
+    };
+    if (this.wallInst) {
+      let wallColDirty = false;
+      let capColDirty = false;
+      for (let i = 0; i < this.wallCoords.length; i++) {
+        const { x, y, idx } = this.wallCoords[i];
+        const cell = floor.tiles[idx];
+        // Show a wall only where it borders explored open floor: walls deep in unseen rock made the first view a
+        // field of dark slabs (#2587)
+        if (!this.wallShown[idx]) {
+          if (this.wallInst.place(i, SLOT_HIDDEN)) {
+            this.wallInst.setMatrixAt(i, this.hiddenMatrix);
+            this.wallCapInst?.setMatrixAt(i, this.hiddenMatrix);
+          }
+          continue;
+        }
+
+        // Foreground cutaway: shrink walls sitting between camera and hero
+        const inFront = standsInFront(x, y);
+        const hScale = inFront ? 0.22 : 1.0;
+        if (inFront) this.wallCutNow[i] = 1;
+
+        this.placeWall(i, hScale);
+
+        if (!colours) continue; // a turn can't change the light
+        if (this.seenLook(cell.visible)) {
+          this.tmpColor.setHex(0xf5f5f2);
+        } else {
+          this.tmpColor.setHex(0x5d636c).multiplyScalar(this.memoryLift);
+        }
+        this.tmpColor.multiplyScalar(this.wallCoords[i].tint * this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.stainStone(x, y);
+        this.applyTorchBake(idx, this.seenLook(cell.visible));
+        if (this.setColorIfChanged(this.wallInst, i, this.tmpColor)) wallColDirty = true;
+        if (this.wallCapInst && this.setColorIfChanged(this.wallCapInst, i, this.tmpColor)) capColDirty = true;
+      }
+      if (this.wallInst.placementsPending) this.shadowDirty = true;
+      this.flushWalls();
+      if (wallColDirty && this.wallInst.instanceColor) this.wallInst.instanceColor.needsUpdate = true;
+      if (capColDirty && this.wallCapInst?.instanceColor) this.wallCapInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.wallPillarInst) {
+      let pillarColDirty = false;
+      let pillarCapColDirty = false;
+      for (let i = 0; i < this.wallPillarCoords.length; i++) {
+        const { x, y, wx, wz, idx, top } = this.wallPillarCoords[i];
+        const cell = floor.tiles[idx];
+        const known = this.wallShown[idx] === 1;
+        if (!known) {
+          if (this.wallPillarInst.place(i, SLOT_HIDDEN)) {
+            this.wallPillarInst.setMatrixAt(i, this.hiddenMatrix);
+            this.wallPillarCapInst?.setMatrixAt(i, this.hiddenMatrix);
+          }
+          continue;
+        }
+        const inFront = standsInFront(x, y);
+        const hScale = inFront ? 0.22 : 1.0;
+        if (this.wallPillarInst.place(i, hScale)) {
+          // the shaft rises a hand's width over its own wall's coping, so only a cap stone shows above the wall
+          const shaft = top * hScale + 0.11;
+          this.tmpObj.position.set(wx, shaft / 2, wz);
+          this.tmpObj.rotation.set(0, 0, 0);
+          this.tmpObj.scale.set(1, shaft / 1.3, 1);
+          this.tmpObj.updateMatrix();
+          this.wallPillarInst.setMatrixAt(i, this.tmpObj.matrix);
+          if (this.wallPillarCapInst) {
+            this.tmpObj.position.set(wx, shaft + 0.025, wz);
+            this.tmpObj.scale.set(1, 1, 1);
+            this.tmpObj.updateMatrix();
+            this.wallPillarCapInst.setMatrixAt(i, this.tmpObj.matrix);
+          }
+        }
+        if (!colours) continue; // a turn can't change the light
+        const pillarSeen = this.seenLook(cell.visible);
+        this.tmpColor.setHex(pillarSeen ? 0xf5f5f2 : 0x5d636c);
+        if (!pillarSeen) this.tmpColor.multiplyScalar(this.memoryLift);
+        this.tmpColor.multiplyScalar(this.leakShade(floor, idx, x, y, hero.x, hero.y));
+        this.applyTorchBake(idx, pillarSeen);
+        if (this.setColorIfChanged(this.wallPillarInst, i, this.tmpColor)) pillarColDirty = true;
+        if (this.wallPillarCapInst && this.setColorIfChanged(this.wallPillarCapInst, i, this.tmpColor)) pillarCapColDirty = true;
+      }
+      if (this.wallPillarInst.placementsPending) {
+        this.shadowDirty = true;
+        if (this.wallPillarCapInst) this.wallPillarCapInst.instanceMatrix.needsUpdate = true;
+      }
+      this.wallPillarInst.placedAll();
+      if (pillarColDirty && this.wallPillarInst.instanceColor) this.wallPillarInst.instanceColor.needsUpdate = true;
+      if (pillarCapColDirty && this.wallPillarCapInst?.instanceColor) this.wallPillarCapInst.instanceColor.needsUpdate = true;
+    }
+
+    if (this.wallNicheInst) {
+      let nicheColDirty = false;
+      for (let i = 0; i < this.wallNicheCoords.length; i++) {
+        const { x, y, wx, wz, idx, rotY } = this.wallNicheCoords[i];
+        const cell = floor.tiles[idx];
+        const known = this.wallShown[idx] === 1;
+        const inFront = known && standsInFront(x, y);
+        if (!known || inFront) {
+          if (this.wallNicheInst.place(i, SLOT_HIDDEN)) this.wallNicheInst.setMatrixAt(i, this.hiddenMatrix);
+        } else if (this.wallNicheInst.place(i, 1)) {
+          this.tmpObj.position.set(wx, 0.56, wz);
+          this.tmpObj.rotation.set(0, rotY, 0);
+          this.tmpObj.scale.set(1, 1, 1);
+          this.tmpObj.updateMatrix();
+          this.wallNicheInst.setMatrixAt(i, this.tmpObj.matrix);
+        }
+        if (!colours || !known) continue;
+        // also while it is cut away: a turn can bring it back, and writes no colours
+        this.tmpColor.setHex(this.seenLook(cell.visible) ? 0xf0f0ed : 0x4f555d);
+        if (this.setColorIfChanged(this.wallNicheInst, i, this.tmpColor)) nicheColDirty = true;
+      }
+      this.wallNicheInst.placedAll();
+      if (nicheColDirty && this.wallNicheInst.instanceColor) this.wallNicheInst.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** Scenery on known ground. A piece hung on a wall goes when updateWallCutaway, which runs first, cuts that wall down. */
+  private updateDecor(floor: DungeonFloor, colours: boolean): void {
+    for (const d of this.decorInsts) {
+      if (!colours && !d.items.some((item) => item.cut)) continue;
+      let colDirty = false;
+      let moved = false;
+      // per mesh, not per item: two meshes can stand on the same items (a barrel and its hoops)
+      const placed = (d.placed ??= new Uint8Array(d.items.length));
+      const tint = (d.tint ??= new Float32Array(d.items.length));
+      for (let i = 0; i < d.items.length; i++) {
+        const item = d.items[i];
+        const cell = floor.tiles[item.idx];
+        const cut = item.cut ? item.cut.some((w) => this.wallCutNow[w] === 1) : false;
+        // scenery stands only on ground whose surface this viewer has actually seen (the same rule as the floor slab
+        // and wall under it): a mapped-but-unseen tile (Magic Mapping, a sensed exit) must not show props floating in the void
+        const surfaced = Boolean(cell?.explored) && this.visualTileTypes[item.idx] !== 0;
+        const want = surfaced && !cut ? 2 : 1;
+        // most scenery is as it was a step ago: write (and re-measure, re-upload) only what changed
+        if (placed[i] !== want) {
+          placed[i] = want;
+          d.inst.setMatrixAt(i, want === 2 ? item.m : this.hiddenMatrix);
+          moved = true;
+        }
+        if (colours && item.col && surfaced) {
+          // remembered props dim with the stone around them instead of staying lit
+          const level = this.seenLook(cell.visible) ? 1 : 0.5;
+          if (tint[i] !== level) {
+            tint[i] = level;
+            this.tmpColor.copy(item.col).multiplyScalar(level);
+            d.inst.setColorAt(i, this.tmpColor);
+            colDirty = true;
+          }
+        }
+      }
+      if (moved) {
+        if (d.inst instanceof CompactInstancedMesh) d.inst.instanceMatrix.needsUpdate = true;
+        else instancesMoved(d.inst);
+        if (d.inst.castShadow) this.shadowDirty = true;
+      }
+      if (colDirty && d.inst.instanceColor) {
+        d.inst.instanceColor.needsUpdate = true;
+        ownShadowMaterial(d.inst);
+      }
+    }
   }
 
   /** Matrices of the walls and their capstones, which are always placed together (placeWall). */
@@ -5496,9 +5592,64 @@ export class DungeonRenderer {
     });
   }
 
+  /**
+   * New props of one update get PROP_BUDGET_MS; the rest are built in the frames after it. Arriving on a floor, or
+   * opening the door to a full room, built them all before anything could be drawn.
+   */
+  private propDeadline = Infinity;
+  private propsLate = false;
+
+  /** Whose eyes the tiles were last looked at through, and from where. */
+  private tilesFrom = '';
+  private viewKey(): string {
+    const { id, x, y } = this.engine.state.hero;
+    const { depth, seed } = this.engine.getFloor();
+    return `${id}|${x},${y}|${depth}|${seed}`;
+  }
+  private sameView(): boolean {
+    return this.tilesFrom === this.viewKey();
+  }
+
+  /**
+   * Start of a frame: what the arrival or a big new room left for later. Not in the frame that shows the change itself:
+   * the browser shows a picture only when all of its frame's work is done, whatever the order.
+   */
+  private catchUp(): void {
+    this.justArrived = false;
+    if (this.showFirst) {
+      this.showFirst = false;
+    } else if (this.tilesDue) {
+      this.updateTileVisibility();
+    } else {
+      this.placeLateProps();
+    }
+  }
+
+  /** Build some more of what the last update left over, or with `all` the whole of it. */
+  private placeLateProps(all = false): void {
+    if (!this.propsLate) return;
+    const floor = this.engine.getFloor();
+    if (floor.depth !== this.builtDepth || floor.seed !== this.builtFloorSeed) return; // a rebuild is on its way
+    this.syncProps(floor, all ? Infinity : PROP_BUDGET_MS);
+  }
+
+  private syncProps(floor: DungeonFloor, budgetMs: number): void {
+    this.propsLate = false;
+    this.propDeadline = performance.now() + budgetMs;
+    this.rebuildProps(floor);
+    if (this.propStats.built > 0 || this.propStats.removed > 0) {
+      this.shadowDirty = true;
+      this.singlePassDirty = true;
+    }
+  }
+
   private placeProp(key: string, sig: string, make: () => THREE.Object3D): void {
     this.propSeen.add(key);
     const cur = this.propMap.get(key);
+    if (!cur && this.propStats.built > 0 && performance.now() > this.propDeadline && !URGENT_PROPS.has(key.slice(0, key.indexOf(':')))) {
+      this.propsLate = true;
+      return;
+    }
     if (cur && cur.sig === sig) {
       this.propStats.kept++;
       return;
@@ -6811,35 +6962,42 @@ export class DungeonRenderer {
     if (this.knownDepth !== floor.depth) this.knownFoes = new Set(floor.enemies.map((e) => e.id));
     this.knownDepth = floor.depth;
     const activeIds = new Set<string>();
+    const wereUnseen = [...this.unseenFoes.keys()];
+    this.unseenFoes.clear();
     for (const e of floor.enemies) {
       if (e.hp <= 0) continue;
       activeIds.add(e.id);
-      let vis = this.enemyVisuals.get(e.id);
-      if (!vis) {
-        vis = createEnemyModel(e);
-        this.actorsGroup.add(vis.root);
-        this.enemyVisuals.set(e.id, vis);
+      const cell = floor.tiles[e.y * floor.width + e.x];
+      let pos = this.actorPositions.get(e.id);
+      let summoned = false;
+      if (!pos) {
+        this.actorPositions.set(e.id, (pos = { curX: e.x, curZ: e.y, targetX: e.x, targetZ: e.y }));
         // one that was not on this floor a moment ago was summoned: base first, then the rest of it
-        if (this.knownDepth === floor.depth && !this.knownFoes.has(e.id) && visibleEffectTile(floor, e.x, e.y)) {
+        summoned = !this.knownFoes.has(e.id) && visibleEffectTile(floor, e.x, e.y);
+        this.knownFoes.add(e.id);
+      }
+      let vis = this.enemyVisuals.get(e.id);
+      if (snap || (!vis && !cell?.visible)) {
+        pos.curX = e.x;
+        pos.curZ = e.y;
+      }
+      pos.targetX = e.x;
+      pos.targetZ = e.y;
+      if (!vis) {
+        // nobody sees it yet: it gets its model when somebody does
+        if (!cell?.visible) {
+          this.unseenFoes.set(e.id, e);
+          continue;
+        }
+        vis = this.addEnemyVisual(e);
+        if (summoned) {
           vis.rise = 0;
           this.jumpFx(e.x, e.y, true);
         }
-        this.knownFoes.add(e.id);
-        this.actorPositions.set(e.id, { curX: e.x, curZ: e.y, targetX: e.x, targetZ: e.y });
+      } else if (snap) {
         vis.root.position.set(e.x, 0, e.y);
-      } else {
-        const pos = this.actorPositions.get(e.id)!;
-        if (snap) {
-          pos.curX = pos.targetX = e.x;
-          pos.curZ = pos.targetZ = e.y;
-          vis.root.position.set(e.x, 0, e.y);
-        } else {
-          pos.targetX = e.x;
-          pos.targetZ = e.y;
-        }
       }
 
-      const cell = floor.tiles[e.y * floor.width + e.x];
       vis.root.visible = Boolean(cell?.visible);
       if (vis.wardenAura) vis.wardenAura.visible = !e.isAlly;
       // Shield-bearers turn their model with their shield, not just with their steps (#2585)
@@ -6912,6 +7070,8 @@ export class DungeonRenderer {
       }
     }
 
+    for (const id of wereUnseen) if (!activeIds.has(id) && !this.enemyVisuals.has(id)) this.actorPositions.delete(id);
+
     // Gone from the floor: keep the model a moment for its death event (which may still be on its way, or waiting
     // for the killing blow to land on screen); the loop drops it if no death comes
     for (const [id, vis] of this.enemyVisuals.entries()) {
@@ -6937,11 +7097,62 @@ export class DungeonRenderer {
       this.refreshTargeting();
       this.aimKey = '';
       if (this.hoverTile) this.showHover(this.hoverTile);
+    } else if (this.byTouch) {
+      // a finger can't point without acting, so the mark comes by itself
+      const h = this.engine.state.hero;
+      this.updateKickSpot(this.nearestThreat(h.x, h.y, 2) ?? h);
     }
   }
 
   /** What makes each guardian on the floor weak or strong now (bossConditions), for its aspect. */
   private bossMood = new Map<string, string[]>();
+
+  private addEnemyVisual(e: Enemy): ActorVisual {
+    const vis = createEnemyModel(e);
+    const pos = this.actorPositions.get(e.id);
+    vis.root.position.set(pos?.curX ?? e.x, 0, pos?.curZ ?? e.y);
+    this.actorsGroup.add(vis.root);
+    this.enemyVisuals.set(e.id, vis);
+    this.unseenFoes.delete(e.id);
+    return vis;
+  }
+
+  /** A creature's model; made now if it had none, for one that is about to come into sight. */
+  private expectEnemy(id: string): ActorVisual | undefined {
+    const e = this.unseenFoes.get(id);
+    if (!e) return this.enemyVisuals.get(id);
+    const vis = this.addEnemyVisual(e);
+    vis.root.visible = false;
+    return vis;
+  }
+
+  /**
+   * Sculpt the nearest kind of creature this floor still hides, if any. On arrival only those in sight are made: all of
+   * a floor's creatures at once took a third of a second.
+   */
+  private sculptAhead(): boolean {
+    const hero = this.engine.state.hero;
+    let next: Enemy | undefined;
+    let best = Infinity;
+    for (const e of this.unseenFoes.values()) {
+      const far = Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y));
+      if (far < best && !foeShapeReady(e)) {
+        best = far;
+        next = e;
+      }
+    }
+    if (next) prepareFoeShape(next);
+    return Boolean(next);
+  }
+
+  /** Get something ready for later, if nothing has happened for a moment and nothing is waiting to be shown. */
+  private prepareAhead(now: number): void {
+    if (now - this.lastEventAt < 200 || now - this.lastPreparedAt < 90 || this.propsLate || this.contextLost) return;
+    if (!this.sculptAhead() && !this.callbacks.onQuiet?.() && !this.shaderWarmup.done) {
+      this.shaderWarmup.step(this.scene, this.viewCam, this.postEnabled ? this.composerTarget : null);
+    }
+    this.lastPreparedAt = performance.now();
+  }
 
   private dropEnemyVisual(id: string, vis: ActorVisual): void {
     this.actorsGroup.remove(vis.root);
@@ -7024,6 +7235,7 @@ export class DungeonRenderer {
     this.addWardTethers(floor);
     const tiles = playing ? computeEnemyTelegraphs(floor, this.engine.state.hero) : [];
     this.fadeBrokenMarks(floor, tiles);
+    this.warnHero(tiles.find((t) => t.kind === 'aoe' && t.x === this.engine.state.hero.x && t.y === this.engine.state.hero.y)?.severity ?? null);
     if (tiles.length === 0) return;
     this.outlineGuardianMarks(floor, tiles);
 
@@ -7079,6 +7291,36 @@ export class DungeonRenderer {
         }
       }
     }
+  }
+
+  /** The foe's own "!!", over the hero while a blow is coming down on this tile. */
+  private heroWarning: THREE.Sprite | null = null;
+
+  /**
+   * "Am I standing in it?" The hero's own body hides the mark underfoot, and people misread it (roadmap TW-104). So that
+   * tile is filled as well as marked, and while the blow lands next turn the foe's badge stands over the hero too. Only
+   * for what can be stepped out of: a neighbour's plain blow marks the tile as before.
+   */
+  private warnHero(severity: 'warning' | 'critical' | null): void {
+    const on = severity === 'critical';
+    if (on && !this.heroWarning) {
+      this.heroWarning = new THREE.Sprite(new THREE.SpriteMaterial({ map: getIntentPipTexture('charge'), transparent: true, depthTest: false, toneMapped: false }));
+      this.heroWarning.scale.set(0.46, 0.46, 1);
+      this.heroWarning.renderOrder = 12;
+    }
+    if (this.heroWarning) {
+      this.heroWarning.visible = on;
+      if (on && this.heroWarning.parent !== this.heroVisual.root) this.heroVisual.root.add(this.heroWarning);
+      this.heroWarning.position.set(0, 1.42, 0);
+    }
+    if (!severity) return;
+    const h = this.engine.state.hero, baseOpacity = on ? 0.62 : 0.3;
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), new THREE.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: baseOpacity, depthWrite: false, toneMapped: false }));
+    fill.renderOrder = 2;
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.set(h.x, 0.034, h.y);
+    this.telegraphGroup.add(fill);
+    this.telegraphMeshes.push({ mesh: fill, baseOpacity, speed: on ? 4.2 : 2.2, phase: (h.x * 0.7 + h.y * 0.9) % 6.28 });
   }
 
   private brews: { x: number; y: number; parts: number; color: number; age: number }[] = [];
@@ -7212,6 +7454,7 @@ export class DungeonRenderer {
     // a GPU reset is not a frame-rate problem: Auto graphics stays on Low for the rest of this session
     this.autoGov?.capAt('low');
     this.programKeeper.clear();
+    this.shaderWarmup.reset();
     this.gpuTimer?.dispose();
     this.gpuTimer = null;
     this.recoveryBanner.show('Restoring dungeon view…');
@@ -7232,6 +7475,7 @@ export class DungeonRenderer {
   private handleContextRestored(): void {
     this.contextLost = false;
     this.programKeeper.clear();
+    this.shaderWarmup.reset();
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     this.gpuTimer = this.renderer.capabilities.isWebGL2
       ? new GpuTimer(gl, shouldUseGpuTimer(isMobileGpu(), this.gpuNameCached))
@@ -7465,7 +7709,7 @@ export class DungeonRenderer {
     if (this.pacer.isRecentActivity(now)) return true;
     if (this.projectiles.length || this.brews.length || this.transientFx.length || this.dyingActors.length || this.floaters.length) return true;
     if (this.staggerQueue.length || this.pendingImpacts.length || this.slashes.length) return true;
-    if (this.fireTransitions > 0) return true;
+    if (this.fireTransitions > 0 || this.propsLate) return true;
     if (this.composeNow.distanceToSquared(this.composeGoal) > 1e-5) return true;
     if (this.kegRolls.length || this.doorSwingAnims.size || this.chestOpenAnims.size || this.trauma > 0 || this.shakeTime > 0 || this.hitStopTime > 0) return true;
     const camSig = `${this.camYaw.toFixed(3)}|${this.camera.zoom.toFixed(3)}|${this.camPitchTarget.toFixed(3)}|${this.panOffset.x.toFixed(2)},${this.panOffset.z.toFixed(2)}|${this.followHero}`;
@@ -7558,10 +7802,18 @@ export class DungeonRenderer {
       reduceMotion: this.reduceMotion,
     });
     if (!decision.draw) {
-      if (decision.reason === 'modal') this.lastFrameBusy = false;
+      if (decision.reason === 'modal') {
+        this.lastFrameBusy = false;
+        this.prepareAhead(now);
+        if (this.justArrived || this.tilesDue || this.propsLate) {
+          this.catchUp();
+          if (!this.tilesDue && !this.propsLate) this.pacer.drawOnce();
+        }
+      }
       return;
     }
     const cpuStart = performance.now();
+    this.catchUp();
     this.flushStaggered(cpuStart);
     const { frameSec, rawDt } = this.pacer.consumeFrameDelta(now);
     this.lastFrameSec = frameSec;
@@ -7617,8 +7869,11 @@ export class DungeonRenderer {
     // Smooth camera yaw
     const prevYaw = this.camYaw;
     this.camYaw += (this.targetYaw - this.camYaw) * Math.min(1, dt * 10);
+    // turning the view changes which walls stand in the way, and nothing else about the tiles
     if (Math.abs(this.camYaw - prevYaw) > 0.01) {
-      this.updateTileVisibility();
+      this.wallCutawaySettled = false;
+      this.updateWallCutaway(this.engine.getFloor(), false);
+      this.updateDecor(this.engine.getFloor(), false);
     }
 
     // Actor motion (Phase 3): accelerate/brake along the authoritative path, strides driven by distance walked,
@@ -7857,7 +8112,7 @@ export class DungeonRenderer {
         vis.alertTimer = Math.max(0, (vis.alertTimer ?? 0) - rawDt);
         const pop = Math.min(1, (1.6 - (vis.alertTimer ?? 0)) * 6);
         const bounce = Math.sin(pop * Math.PI * 0.75) * 0.15;
-        vis.alertSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) + 0.27 + bounce;
+        vis.alertSprite.position.y = ((vis.root.userData.overheadY as number | undefined) ?? 1.05) + 0.56 + bounce;
         vis.alertSprite.material.opacity = Math.min(1, (vis.alertTimer ?? 0) * 1.5);
         if ((vis.alertTimer ?? 0) <= 0) {
           vis.alertSprite.visible = false;
@@ -8068,20 +8323,12 @@ export class DungeonRenderer {
       const da = this.dyingActors[i];
       da.age += dt;
       const p = Math.min(1, da.age / da.duration);
-      const pose = deathPose(da.style ?? 'topple', p, da.fallDir);
-      if (da.joints) goLimp(da.joints, dt);
-      const yaw = da.yaw ?? 0;
-      da.root.rotation.set(-pose.pitch, yaw, pose.roll);
-      da.body.rotation.set(0, (da.bodyYaw ?? 0) - yaw + pose.spin, 0);
-      da.body.position.y = pose.sink;
-      da.body.scale.set(da.baseScale * pose.scaleXZ, da.baseScale * Math.max(0.02, pose.scaleY), da.baseScale * pose.scaleXZ);
-      if (da.startX !== undefined && da.startZ !== undefined) {
-        da.root.position.set(da.startX + Math.sin(yaw) * pose.slide, 0, da.startZ + Math.cos(yaw) * pose.slide);
-      }
-      da.root.visible = visibleEffectTile(this.engine.getFloor(), Math.round(da.root.position.x), Math.round(da.root.position.z));
-      if (da.root.visible && da.dust && !da.settled && p > deathLanding(da.style ?? 'topple')) {
-        da.settled = true;
-        this.dustPuff(da.root.position.x + Math.sin(yaw) * 0.3, da.root.position.z + Math.cos(yaw) * 0.3, 5);
+      poseDeath(da.fall, p, dt);
+      const { x, z } = da.root.position;
+      da.root.visible = visibleEffectTile(this.engine.getFloor(), Math.round(x), Math.round(z));
+      if (da.root.visible && da.dust && p > deathLanding(da.fall.style)) {
+        da.dust = false;
+        this.dustPuff(x + Math.sin(da.fall.blow) * 0.3, z + Math.cos(da.fall.blow) * 0.3, 5);
       }
       if (p >= 1) {
         this.actorsGroup.remove(da.root);
@@ -8703,22 +8950,11 @@ export class DungeonRenderer {
     this.pool.update(dt, this.glowMat.uniforms.uScale.value as number, curFloor);
 
     // Fading floor hit splats (#2575)
-    for (let i = this.floorSplats.length - 1; i >= 0; i--) {
-      const sp = this.floorSplats[i];
-      sp.age += rawDt;
-      if (sp.age >= sp.life || !visibleEffectTile(curFloor, Math.round(sp.mesh.position.x), Math.round(sp.mesh.position.z))) {
-        this.fxGroup.remove(sp.mesh);
-        sp.mesh.geometry.dispose();
-        (sp.mesh.material as THREE.Material).dispose();
-        this.floorSplats.splice(i, 1);
-      } else {
-        const mat = sp.mesh.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.55 * (1 - sp.age / sp.life);
-      }
-    }
+    this.floorSplats.update(rawDt, (x, z) => visibleEffectTile(curFloor, x, z));
 
     // Camera follow & isometric placement. Following the hero, the target leans a little toward nearby foes or the
     // room's middle (cameraComposition.ts); recomputed per turn, eased slowly, so fast turns don't make it swim.
+    this.frameRoom();
     if (this.followHero) {
       const st = this.engine.state;
       const fl = this.engine.getFloor();
@@ -8762,11 +8998,13 @@ export class DungeonRenderer {
     }
     this.composeNow.lerp(this.composeGoal, 1 - Math.exp(-2.6 * Math.min(0.5, rawDt)));
     if (this.composeNow.distanceToSquared(this.composeGoal) < 1e-5) this.composeNow.copy(this.composeGoal);
-    const desiredTarget = this.followHero
+    const desiredTarget = this.roomView
+      ? this.desiredTargetTmp.set(this.roomView.x, 0, this.roomView.z)
+      : this.followHero
       ? this.desiredTargetTmp.set(hPos.x + this.composeNow.x, 0, hPos.z + this.composeNow.z)
       : this.desiredTargetTmp.set(hPos.x + this.panOffset.x, 0, hPos.z + this.panOffset.z);
     // Follow the already interpolated hero closely. Manual pan and hit-stop retain their slower easing.
-    const followRate = this.followHero ? 14 : 8;
+    const followRate = this.roomView ? (this.reduceMotion ? 1000 : 6) : this.followHero ? 14 : 8;
     const camK = dt < rawDt ? Math.min(1, dt * 8) : 1 - Math.exp(-followRate * Math.min(0.5, this.lastFrameSec));
     this.camTarget.lerp(desiredTarget, camK);
 
@@ -8828,7 +9066,7 @@ export class DungeonRenderer {
           : camR;
       const isClose = this.viewCam === this.persp;
       // zoomed out past the old limit, the far edge of the view is further off: push the fog back with it
-      const wide = Math.max(0, this.frustumSize - 24) * 0.6;
+      const wide = Math.max(0, Math.max(this.frustumSize, this.roomView ? this.frustumSize * this.camModeZoom : 0) - 24) * 0.6;
       this.scene.fog.near = activeCamDist + (isClose ? 5.5 : 7.5) + wide;
       this.scene.fog.far = activeCamDist + (isClose ? 22.0 : 30.0) + wide;
     }
@@ -8868,6 +9106,7 @@ export class DungeonRenderer {
     }
     // frame rate and CPU time per drawn frame, averaged each second (#2588 item 10)
     this.pacer.recordDrawnFrame(now, performance.now() - cpuStart);
+    this.prepareAhead(now);
     // layout telemetry for the screen-size checks (#2587): share of the canvas width the visible floor spans
     if (this.litSpanTick++ % 30 === 1) {
       const fl = this.engine.getFloor();
@@ -8925,6 +9164,7 @@ export class DungeonRenderer {
     cancelAnimationFrame(this.rafId);
     programKeepers.delete(this.programKeeper);
     this.programKeeper.dispose();
+    this.shaderWarmup.dispose();
     this.works.clear();
     window.clearTimeout(this.contextLostTimer);
     this.crashed = true;
@@ -8968,6 +9208,7 @@ export class DungeonRenderer {
     this.composer.dispose();
     this.glowGeo.dispose();
     this.pool.dispose();
+    this.floorSplats.dispose();
     this.projectilePool.clear();
     this.lightPool.dispose();
     this.glowMat.dispose();
@@ -9103,6 +9344,9 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 }
 
 /** What App is aiming: line (throw/zap, optional splash), adjacent (kick) or enemy (Weapon Art, with its reach). */
+/** How near a foe must be for the floor to show where to kick it from. */
+const KICK_SPOT_REACH = 6;
+
 export type AimSpec = {
   kind: 'line' | 'adjacent' | 'enemy';
   aoe?: number;

@@ -53,7 +53,7 @@ import { askFloor } from './floorHeart';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, explorerAt, lightSconce, computeTorchFOV, senseExit, tickFlares, unblockExplorer, type DelveCtx } from './actions/delve';
 import { igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
-import { applyPotion, applyScroll, type ConsumeCtx } from './actions/consumables';
+import { applyPotion, applyScroll, needsTarget, scrollTargets, usableFromFloor, type ConsumeCtx } from './actions/consumables';
 import { acceptQuest, claimQuest, isQuestDone, questKind, questOnHeroHit, questOnKill, questOnStep } from './quests';
 import { rollRushDraftItems, rushDepth } from './bossRush';
 import {
@@ -3611,14 +3611,12 @@ export class CoopEngine {
         const gIdx = floor.groundItems.findIndex((g) => g.item.id === cmd.groundItemId && g.x === hero.x && g.y === hero.y);
         if (gIdx < 0) return 0;
         const item = floor.groundItems[gIdx].item;
-        const directUsable =
-          item.category === 'food' ||
-          item.category === 'fuel' ||
-          item.category === 'potion' ||
-          item.category === 'seed' ||
-          (item.category === 'scroll' && item.templateId !== 'scroll_upgrade' && item.templateId !== 'scroll_identify');
-        if (!directUsable) return 0;
-        return this.applyConsumableItem(floor, hero, item, undefined, () => {
+        if (!usableFromFloor(item)) return 0;
+        if (needsTarget(item)) {
+          const target = cmd.targetItemId ? ownItem(hero, cmd.targetItemId) : null;
+          if (!target || !scrollTargets(item, target, this.consumeCtx(hero).isIdentified(target))) return 0;
+        }
+        return this.applyConsumableItem(floor, hero, item, cmd.targetItemId, () => {
           if (item.quantity > 1) item.quantity -= 1;
           else floor.groundItems.splice(gIdx, 1);
         });

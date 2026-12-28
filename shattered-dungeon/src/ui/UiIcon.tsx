@@ -15,6 +15,7 @@ export type UiIconName =
   | 'rotateLeft'
   | 'rotateRight'
   | 'recenter'
+  | 'wholeRoom'
   | 'sound'
   | 'mute'
   | 'settings'
@@ -161,6 +162,12 @@ const GLYPHS: Record<UiIconName, React.ReactNode> = {
       <circle cx="16" cy="16" r="9" fill="none" stroke="#e2e8f0" strokeWidth="2.4" />
       <circle cx="16" cy="16" r="3.2" fill="#38bdf8" stroke={OUT} strokeWidth="0.9" />
       <path d="M16 3 V8 M16 24 V29 M3 16 H8 M24 16 H29" stroke="#e2e8f0" strokeWidth="2.4" strokeLinecap="round" />
+    </>
+  ),
+  wholeRoom: (
+    <>
+      <path d="M5 11 V5 H11 M21 5 H27 V11 M27 21 V27 H21 M11 27 H5 V21" fill="none" stroke="#e2e8f0" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="11" y="11" width="10" height="10" rx="1.5" fill="#38bdf8" stroke={OUT} strokeWidth="1" />
     </>
   ),
   sound: (

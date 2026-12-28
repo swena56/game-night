@@ -63,6 +63,13 @@
    "heroClass": "warrior",
    "maxTurns": 4000,
    "why": "walked back onto an emptied pedestal between searches, for ever"
+  },
+  {
+   "seed": "N362-7",
+   "agent": "random",
+   "heroClass": "mage",
+   "maxTurns": 600,
+   "why": "a foe killed by the same gas as the hero gave the dead hero a level, and 5 health"
   }
  ]
 }

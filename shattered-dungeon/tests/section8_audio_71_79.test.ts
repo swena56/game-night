@@ -150,7 +150,7 @@ describe('Section 8 Audio (#71-#73, #75-#79)', () => {
     expect(bossState.percussionGain).toBe(1);
     expect(bossState.stringsGain).toBe(1);
     expect(bossState.droneGain).toBeLessThan(0.5);
-    expect(createdOscs.length - oscsBeforeCombat).toBeGreaterThanOrEqual(8);
+    expect(createdOscs.length - oscsBeforeCombat).toBeGreaterThanOrEqual(6); // drums and strings; the region's own tune may rest
 
     // Clearing room fades layers back out
     audio.setInCombat(false);

@@ -4,7 +4,8 @@
  * and one tap picks the item to leave, a second confirms. The left item goes on the floor (never destroyed), the
  * exchange is one atomic command (swap_ground), and Cancel changes nothing and takes no turn.
  */
-import { isWearable } from '../core/equipment';
+import { isWearable, slotOf, wornItems } from '../core/equipment';
+import { needsTarget, scrollTargets, usableFromFloor } from '../core/actions/consumables';
 import { ACTIVATED_ARTIFACTS } from '../core/expansionItems';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { GameEngine } from '../core/engine';
@@ -28,6 +29,7 @@ import { ItemIcon, getCategoryDisplayLabel } from './ItemIcon';
 import { ItemDetails } from './ItemDetails';
 import { RarityTag, VerdictTag, rarityStyle } from './inventoryUi';
 import { UiIcon } from './UiIcon';
+import { upgradePreview } from './upgradePreview';
 
 /** Finds under the hero that don't fit in the pack (what the sheet offers to swap for). */
 export function unfittedHere(engine: GameEngine): Item[] {
@@ -50,8 +52,8 @@ export interface SwapModalProps {
   onEquipCarried?: (itemId: string) => void;
   /** Activate shadow-veil cloak directly from the modal. */
   onActivateCloak?: () => void;
-  /** Use a consumable ground item directly off the floor without picking it up. */
-  onUseGround?: (groundItemId: string) => void;
+  /** Use a consumable ground item directly off the floor without picking it up; some scrolls name the thing they are read on. */
+  onUseGround?: (groundItemId: string, targetItemId?: string) => void;
   /** Salvage the find where it lies, taking nothing. */
   onSalvageGround?: (groundItemId: string) => void;
   /** Pick up the ground item once a backpack slot has been freed. */
@@ -83,14 +85,11 @@ function carriedAction(it: Item): CarriedAction | null {
 }
 
 function groundActionLabel(it: Item): string | null {
+  if (!usableFromFloor(it)) return null;
   if (it.category === 'potion') return 'Drink';
   if (it.category === 'food') return 'Eat';
   if (it.category === 'fuel') return 'Refuel';
-  if (it.category === 'seed') return 'Use';
-  if (it.category === 'scroll' && it.templateId !== 'scroll_upgrade' && it.templateId !== 'scroll_identify') {
-    return it.templateId.startsWith('stone_') ? 'Use' : 'Read';
-  }
-  return null;
+  return it.category === 'seed' || it.templateId.startsWith('stone_') ? 'Use' : 'Read';
 }
 
 function statLine(engine: GameEngine, it: Item): string {
@@ -140,6 +139,8 @@ export const SwapModal: React.FC<SwapModalProps> = ({
   const [pickId, setPickId] = useState<string | null>(null);
   /** The find whose Salvage was tapped once: the second tap breaks it down. */
   const [sureId, setSureId] = useState<string | null>(null);
+  /** The scroll on the floor being read, while the player picks what it is read on. */
+  const [readingId, setReadingId] = useState<string | null>(null);
   const setSort = (v: SwapSort) => { lastSort = v; setSortRaw(v); };
   const setFilter = (v: SwapFilter) => { lastFilter = v; setFilterRaw(v); };
 
@@ -242,6 +243,8 @@ export const SwapModal: React.FC<SwapModalProps> = ({
 
   const fitsNow = canFit(hero, found);
   const groundUseLabel = groundActionLabel(found);
+  const targets = needsTarget(found) ? [...wornItems(hero), ...hero.inventory].filter((it) => scrollTargets(found, it, engine.isItemIdentified(it))) : [];
+  const reading = readingId === found.id && targets.length > 0;
 
   return (
     <div className="spd-modal-backdrop spd-swap-backdrop" onClick={onClose} data-testid="swap-modal">
@@ -255,7 +258,7 @@ export const SwapModal: React.FC<SwapModalProps> = ({
         {finds.length > 1 && (
           <div className="tw-tabs spd-swap-finds" role="tablist" aria-label="Items on the floor here">
             {finds.map((f) => (
-              <button key={f.id} role="tab" aria-selected={f.id === found.id} className={`tw-tab ${f.id === found.id ? 'active' : ''}`} style={rarityStyle(f)} onClick={() => { setFoundId(f.id); setPickId(null); }}>
+              <button key={f.id} role="tab" aria-selected={f.id === found.id} className={`tw-tab ${f.id === found.id ? 'active' : ''}`} style={rarityStyle(f)} onClick={() => { setFoundId(f.id); setPickId(null); setReadingId(null); }}>
                 <ItemIcon item={f} displayColor={engine.getItemDisplayColor(f)} size={18} /> <span className="spd-rar-name">{name(f)}</span>
               </button>
             ))}
@@ -270,7 +273,10 @@ export const SwapModal: React.FC<SwapModalProps> = ({
               className="spd-btn spd-swap-ground-use"
               data-testid="swap-use-ground"
               aria-label={`${groundUseLabel} ${name(found)} from floor`}
-              onClick={() => onUseGround(found.id)}
+              aria-expanded={needsTarget(found) ? reading : undefined}
+              disabled={needsTarget(found) && !targets.length}
+              title={needsTarget(found) && !targets.length ? 'Nothing you carry or wear needs it' : undefined}
+              onClick={() => (needsTarget(found) ? setReadingId(reading ? null : found.id) : onUseGround(found.id))}
             >
               {groundUseLabel}
             </button>
@@ -288,6 +294,30 @@ export const SwapModal: React.FC<SwapModalProps> = ({
           )}
         </div>
 
+        {reading && onUseGround ? (
+          <>
+            <div className="spd-swap-tools">
+              <b>{found.templateId === 'scroll_upgrade' ? 'Pick what to upgrade (+1)' : 'Pick what to identify'}</b>
+              <button type="button" className="spd-btn" onClick={() => setReadingId(null)}>Back</button>
+            </div>
+            <ul className="spd-swap-list" aria-label="Choose what to read it on">
+              {targets.map((it) => (
+                <li key={it.id} className="spd-swap-li">
+                  <button type="button" className="spd-swap-row" style={rarityStyle(it)} data-testid={`swap-read-${it.id}`} onClick={() => { setReadingId(null); onUseGround(found.id, it.id); }}>
+                    <span className="spd-swap-row-icon"><ItemIcon item={it} displayColor={engine.getItemDisplayColor(it)} size={24} /></span>
+                    <span className="spd-swap-row-main">
+                      <span className="spd-swap-row-name spd-rar-name">{name(it)}{slotOf(hero, it.id) && <span className="spd-swap-copies"> · worn</span>}</span>
+                      <span className="spd-swap-row-sub">
+                        <RarityTag item={it} compact /> {found.templateId === 'scroll_upgrade' && engine.isItemIdentified(it) ? upgradePreview(hero, it).join(' · ') : statLine(engine, it)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+        <>
         <div className="spd-swap-tools">
           <div className="spd-swap-filters" role="group" aria-label="Show">
             {([
@@ -351,6 +381,8 @@ export const SwapModal: React.FC<SwapModalProps> = ({
             )}
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

@@ -17,6 +17,9 @@ export function topDialog(root: ParentNode | null): HTMLElement | null {
   return tips.length ? tips[tips.length - 1] : null;
 }
 
+/** Tips lie beside the game, which goes on under them: arrow keys and Tab stay with the hero (inbox #2). */
+export const isTip = (el: Element): boolean => el.classList.contains('spd-tip-card');
+
 /**
  * Names the window drawn over the dungeon, or null. Several (a relic to choose, a preparation, the chasm warning) are drawn
  * straight from the run's state, not from `modal`, and keys used to reach the hero behind them. Asking the page covers those

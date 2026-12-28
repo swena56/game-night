@@ -1,6 +1,7 @@
 import { isWearable, ownItem, slotOf, wornItems } from '../core/equipment';
 import { mendHere, restLine } from '../core/wounds';
 import { BossHud } from './BossHud';
+import { prepareBackpack } from './prepareBackpack';
 import { createFloaterBus, FloaterOverlay } from './FloaterOverlay';
 import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
 import { armRanked } from './RankedPanel';
@@ -39,13 +40,13 @@ import type { TestPlacement,TestSpawnSpec } from './TestMapPanel';
 import { actionForKey,keyLabel,keysFor,moveForKey } from './keymap';
 import { nextHeldWalkDeadline } from './heldWalk';
 import { rejoinText } from './rejoinText';
-import { enterDialog,handleModalKeyNav,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
+import { enterDialog,handleModalKeyNav,isTip,moveFocus,moveFocusGrid,stepReticle,topDialog,windowInWay } from './focusNav';
 import { computeTurnPreview,type TurnPreview } from './turnPreview';
 import { loadHudLayout,resolveCompactHud,resolveMobileDpad,saveHudLayout,type DockAction,type HudLayoutPrefs } from './hudLayout';
 import { appendReplayFrame,captureReplayFrame,type ReplayFrame } from './replayViewer';
 import { saveRunBuildSnapshot,type FloorPacingSample } from './runHistoryBrowser';
 import { FindCard,useFindCard } from './FindCard';
-import { loadSeenContextTips,nextContextTip,markContextTipSeen,type ContextTip } from './contextTips';
+import { loadSeenContextTips,nextContextTip,markContextTipSeen,paceAfter,tipMayInterrupt,type ContextTip,type TipPace } from './contextTips';
 import { IDLE_MS,playNotes } from './playNotes';
 import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
 import { createItemFromTemplate,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,REGION_META,SHRINE_META } from '../core/content';
@@ -1289,6 +1290,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   }, []);
 
   const syncAndSave = useCallback(() => {
+    // Every solo action ends here. A refused one only writes to the log, and a free one may announce nothing, so the page is
+    // always asked to draw again (floating numbers used to redraw it on every frame, which hid this).
+    forceRefresh();
     const engine = engineRef.current;
     if (!engine || soakRef.current) return; // soak runs earn nothing: no codex, embers, progress or save
     const h = engine.state.hero;
@@ -1339,7 +1343,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         cause: engine.state.causeOfDeath,
       });
     }
-  }, [roomSlotKey, onSyncProgress, onFinishRun, scheduleSave, playConclusion]);
+  }, [roomSlotKey, onSyncProgress, onFinishRun, scheduleSave, playConclusion, forceRefresh]);
 
   // Initialize engine, renderer, and audio once
   useEffect(() => {
@@ -1713,6 +1717,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           else audio?.playDripAt(pan, vol);
         },
         onAmbientField: (f) => audioRef.current?.setSurroundings(f),
+        onQuiet: () => {
+          const quiet = engineRef.current;
+          return Boolean(quiet) && ((!coopStateRef.current && quiet!.prepareNextFloor()) || prepareBackpack(quiet!));
+        },
         onFloatersUpdate: (next) => floaterBusRef.current?.emit(next),
         onContextLost: () => {
           // Persist a safer setting for the next restoration or reload, but do not call GL while the context is lost.
@@ -2628,8 +2636,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         setModal('hero');
         return;
       }
-      if (action === 'recenter') {
-        rendererRef.current?.recenter();
+      if (action === 'recenter' || action === 'wholeRoom') {
+        if (action === 'recenter') rendererRef.current?.recenter();
+        else rendererRef.current?.toggleRoomView();
         return;
       }
       if (action === 'help') {
@@ -2804,6 +2813,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     return () => window.removeEventListener('click', letGo);
   }, []);
 
+  const tipPaceRef = useRef<TipPace | null>(null);
   // Contextual tips: after each turn, show the first unseen tip whose system just appeared (solo only)
   useEffect(() => {
     if (!prefs.contextTips) setCtxTip(null);
@@ -2814,11 +2824,12 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     const eng = engineRef.current;
     const st = eng?.state;
     if (!eng || !st) return;
-    const next = nextContextTip(st, loadSeenContextTips());
+    const next = nextContextTip(st, loadSeenContextTips(), tipPaceRef.current);
     // Combat guidance is relevant at the first threat; defer other tips until it is safe.
-    if (next?.id !== 'first_threat' && !next?.id.startsWith('lesson_') && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
+    if (next && !tipMayInterrupt(next.id) && eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping')) return;
     if (next) {
       markContextTipSeen(next.id);
+      tipPaceRef.current = paceAfter(next.id, st, tipPaceRef.current);
       setCtxTip(next);
     }
   }, [tick, ready, aiming, prefs.contextTips, ctxTip, coopState, modal]);
@@ -2971,11 +2982,19 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Windows: focus the top one when it opens, keep Tab inside it, hand focus back when it closes
   // windows drawn from the run's state (relic, edge, preparation, Boss Rush, chasm) count too: read them off the page
   const [stateWindow, setStateWindow] = useState<string | null>(null);
+  const lookForWindow = useCallback(() => setStateWindow(windowInWay(rootRef.current)), []);
+  useEffect(lookForWindow);
+  // a window that loads on first use arrives without this page drawing again
   useEffect(() => {
-    const now = windowInWay(rootRef.current);
-    if (now !== stateWindow) setStateWindow(now);
-  });
-  const windowOpen = modal !== 'none' || !!abandonAsk || (!aiming && !!ctxTip) || !!stateWindow;
+    if (!rootRef.current) return;
+    const arrivals = new MutationObserver(lookForWindow);
+    arrivals.observe(rootRef.current, { childList: true, subtree: true });
+    return () => arrivals.disconnect();
+  }, [lookForWindow]);
+  // a tip is a note beside the game, not a window: it takes focus only for a gamepad, which can reach it no other way
+  const [padActive, setPadActive] = useState(false);
+  const padActiveRef = useRef(false);
+  const windowOpen = modal !== 'none' || !!abandonAsk || (padActive && !aiming && !!ctxTip) || !!stateWindow;
   useEffect(() => {
     if (!windowOpen) return;
     const before = document.activeElement as HTMLElement | null;
@@ -2991,7 +3010,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     });
     const onTab = (e: KeyboardEvent) => {
       const top = topDialog(rootRef.current);
-      if (top) handleModalKeyNav(top, e);
+      if (top && !isTip(top)) handleModalKeyNav(top, e);
     };
     window.addEventListener('keydown', onTab);
     return () => {
@@ -3004,8 +3023,6 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   // Gamepad: in play, stick/D-pad move, A stairs-or-wait, B search, X bag, Y auto-explore, LB/RB rotate,
   // Start pause, Back journal. In a window, D-pad/stick move focus, A presses, B/Start go back.
   // While aiming, D-pad/stick move the marker, A confirms, B cancels.
-  const [padActive, setPadActive] = useState(false);
-  const padActiveRef = useRef(false);
   const startAutoWalkRef = useRef(startAutoWalk);
   startAutoWalkRef.current = startAutoWalk;
   useEffect(() => {
@@ -3060,7 +3077,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
         }
         return;
       }
-      const inWindow = !!top && (top.classList.contains('spd-modal') || top.classList.contains('spd-confirm') || top.classList.contains('spd-tip-card'));
+      const inWindow = !!top && (top.classList.contains('spd-modal') || top.classList.contains('spd-confirm') || isTip(top));
 
       if (inWindow && top) {
         if ((dx !== 0 || dy !== 0) && now - lastMove > 180) {
@@ -3125,9 +3142,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   const lastLogId = engineRef.current?.state.log[engineRef.current.state.log.length - 1]?.id ?? 0;
   useEffect(() => {
     const scrollToBottom = () => {
-      if (logBoxRef.current) {
-        logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
-      }
+      const log = logBoxRef.current;
+      // folded, the log shows its last lines whole; asking for its height would make the page lay itself out every turn
+      if (log && (log.classList.contains('spd-log-expanded') || log.classList.contains('spd-log-offer'))) log.scrollTop = log.scrollHeight;
     };
     scrollToBottom();
     const raf = requestAnimationFrame(scrollToBottom);
@@ -3950,7 +3967,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
 
       {/* Guided First Floor Tip Card (#2571) */}
       {(tipOpenRef.current = Boolean(ready && !aiming && !titleOpen && prefs.contextTips && !autoCoop?.spectator && state?.status === 'playing' && state.currentDepth === 1 && !state.boonOffer?.length && !descent && tipIndex >= 0 && tipIndex < FIRST_FLOOR_TIPS.length && modal === 'none' && !menuOpen && !mapOpen)) && (
-        <div className="spd-tip-card" role="dialog" aria-label="Tip (Esc closes)">
+        <div className="spd-tip-card" role="status" aria-label="Tip (Esc closes)">
           <div className="spd-tip-head">
             <strong>{FIRST_FLOOR_TIPS[tipIndex].title}</strong>
           </div>
@@ -3979,7 +3996,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
       {/* One-shot "first time you see X" tip (Phase 2 onboarding) */}
       {!aiming && prefs.contextTips && ctxTip && !coopState && !tipOpenRef.current && modal === 'none' && !menuOpen && !mapOpen && state?.status === 'playing' && (
-        <div className="spd-tip-card spd-ctx-tip" role="dialog" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
+        <div className="spd-tip-card spd-ctx-tip" role="status" aria-label={`${ctxTip.title} (Esc closes)`} data-testid="context-tip">
           <div className="spd-tip-head">
             <strong>{ctxTip.title}</strong>
           </div>
@@ -4203,6 +4220,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
               </button>
               <button className="spd-btn spd-cam-rot" title="Rotate Left (Q)" aria-label="Rotate left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
               <button className="spd-btn spd-cam-rot" title="Recenter Camera (C)" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
+              <button className="spd-btn spd-cam-rot" title="Show the whole room, or go back (M)" aria-label="Whole room" onClick={() => rendererRef.current?.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
               <button className="spd-btn spd-cam-rot" title="Rotate Right (E)" aria-label="Rotate right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
               <button
                 className="spd-btn spd-cam-rot"
@@ -4603,6 +4621,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
                     <div className="tw-menu-cam" role="group" aria-label="Camera">
                       <button className="spd-btn" aria-label="Rotate view left" onClick={() => rendererRef.current?.rotateBy(-Math.PI / 2)}><UiIcon name="rotateLeft" /></button>
                       <button className="spd-btn" aria-label="Recenter camera" onClick={() => rendererRef.current?.recenter()}><UiIcon name="recenter" /></button>
+                      <button className="spd-btn" aria-label="Whole room" onClick={() => rendererRef.current?.toggleRoomView()}><UiIcon name="wholeRoom" /></button>
                       <button className="spd-btn" aria-label="Rotate view right" onClick={() => rendererRef.current?.rotateBy(Math.PI / 2)}><UiIcon name="rotateRight" /></button>
                       <button className="spd-btn" aria-label={muted ? 'Sound off' : 'Sound on'} onClick={() => { const next = !muted; setMuted(next); audioRef.current?.setSettings({ muted: next }); }}><UiIcon name={muted ? 'mute' : 'sound'} /></button>
                     </div>
@@ -4840,9 +4859,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
             syncAndSave();
             forceRefresh();
           }}
-          onUseGround={(groundItemId) => {
-            void dispatchCoopOrLocal({ type: 'use_ground_item', groundItemId }, () => {
-              eng.useGroundItem(groundItemId);
+          onUseGround={(groundItemId, targetItemId) => {
+            if (targetItemId) closeSwap(); // an upgrade may open a choice of its own; the chip offers the swap again
+            void dispatchCoopOrLocal({ type: 'use_ground_item', groundItemId, targetItemId }, () => {
+              eng.useGroundItem(groundItemId, targetItemId);
             });
             syncAndSave();
             forceRefresh();

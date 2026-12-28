@@ -4,21 +4,20 @@
  * SPDX-License-Identifier: MIT
  */
 const _p = 1, vp = 2;
-const xp = 0;
-const Mp = 2, Sp = 0;
-const yp = 2;
-const Ep = 1, Tp = 2, Ap = 3, bp = 4, wp = 5, Rp = 6, Cp = 7, ks = "attached", zo = "detached";
-const Pp = 1e3, Dp = 1001;
-const Lp = 1003;
-const Ip = 1005, Up = 1006;
-const Fp = 1008, Np = 1009;
-const Op = 1015, Bp = 1016;
-const zp = 1023;
-const Gp = 1028;
-const Vp = 1030;
-const Hp = 3201;
-const kp = "", Re = "srgb", En = "srgb-linear", or = "linear", te = "srgb";
-const Wp = 35048, Ws = "300 es";
+const xp = 0, Mp = 1, Sp = 2, yp = 0;
+const Ep = 2;
+const Tp = 1, Ap = 2, bp = 3, wp = 4, Rp = 5, Cp = 6, Pp = 7, ks = "attached", zo = "detached";
+const Dp = 1e3, Lp = 1001;
+const Ip = 1003;
+const Up = 1005, Fp = 1006;
+const Np = 1008, Op = 1009;
+const Bp = 1015, zp = 1016;
+const Gp = 1023;
+const Vp = 1028;
+const Hp = 1030;
+const kp = 3201;
+const Wp = "", Re = "srgb", En = "srgb-linear", or = "linear", te = "srgb";
+const Xp = 35048, Ws = "300 es";
 class Zn {
   /**
    * Adds the given event listener to the given event type.
@@ -23443,11 +23442,12 @@ class gp {
     e.drawingBufferColorSpace = qt._getDrawingBufferColorSpace(t), e.unpackColorSpace = qt._getUnpackColorSpace();
   }
 }
-typeof globalThis < "u" && (globalThis.SpdThree = { ACESFilmicToneMapping: 4, AdditiveBlending: 2, AgXToneMapping: 6, Bone: po, Box3: en, BoxGeometry: $n, BufferAttribute: De, BufferGeometry: he, Camera: us, CanvasTexture: kl, CapsuleGeometry: Ms, CatmullRomCurve3: _o, CineonToneMapping: 3, CircleGeometry: Ss, ClampToEdgeWrapping: 1001, Clock: Dc, Color: Gt, ColorManagement: qt, ConeGeometry: ys, CubeTexture: fs, CustomToneMapping: 5, CylinderGeometry: pr, DataTexture: ps, DirectionalLight: Cc, DodecahedronGeometry: Es, DoubleSide: 2, DynamicDrawUsage: 35048, Euler: ke, ExtrudeGeometry: As, Float32BufferAttribute: zt, FloatType: 1015, Fog: ds, FrontSide: 0, Group: fi, HalfFloatType: 1016, HemisphereLight: Ac, IcosahedronGeometry: bs, InstancedBufferAttribute: es, InstancedMesh: Ol, InterleavedBufferAttribute: Mi, LatheGeometry: dr, Light: mr, Line: Gl, LineBasicMaterial: mo, LinearFilter: 1006, LinearMipmapLinearFilter: 1008, LinearSRGBColorSpace: En, LinearToneMapping: 1, Material: nn, MathUtils: nl, Matrix4: Nt, Mesh: Pe, MeshBasicMaterial: hs, MeshDepthMaterial: bo, MeshStandardMaterial: Ec, NearestFilter: 1003, NearestMipmapLinearFilter: 1005, NeutralToneMapping: 7, NoBlending: 0, NoColorSpace: "", Object3D: ce, OctahedronGeometry: ws, OrthographicCamera: Us, PCFShadowMap: 1, PCFSoftShadowMap: 2, Path: fr, PerspectiveCamera: Ce, Plane: hn, PlaneGeometry: Ti, PointLight: wc, Points: Hl, QuadraticBezierCurve3: xs, Quaternion: Jn, RGBADepthPacking: 3201, RGBAFormat: 1023, RGFormat: 1030, RawShaderMaterial: yc, Ray: Kn, Raycaster: Lc, RedFormat: 1028, ReinhardToneMapping: 2, RepeatWrapping: 1e3, RingGeometry: Rs, SRGBColorSpace: Re, SRGBTransfer: te, Scene: Pl, ShaderChunk: Ut, ShaderMaterial: Xe, Shape: Ts, ShapeGeometry: Cs, Skeleton: ms, SkinnedMesh: Ul, Sphere: qe, SphereGeometry: Ps, Sprite: Ll, SpriteMaterial: uo, TetrahedronGeometry: Ds, Texture: _e, TorusGeometry: Ls, TubeGeometry: Is, UniformsUtils: ho, UnsignedByteType: 1009, Vector2: et, Vector3: w, Vector4: Zt, WebGLRenderTarget: fn, WebGLRenderer: gp });
+typeof globalThis < "u" && (globalThis.SpdThree = { ACESFilmicToneMapping: 4, AdditiveBlending: 2, AgXToneMapping: 6, BackSide: 1, Bone: po, Box3: en, BoxGeometry: $n, BufferAttribute: De, BufferGeometry: he, Camera: us, CanvasTexture: kl, CapsuleGeometry: Ms, CatmullRomCurve3: _o, CineonToneMapping: 3, CircleGeometry: Ss, ClampToEdgeWrapping: 1001, Clock: Dc, Color: Gt, ColorManagement: qt, ConeGeometry: ys, CubeTexture: fs, CustomToneMapping: 5, CylinderGeometry: pr, DataTexture: ps, DirectionalLight: Cc, DodecahedronGeometry: Es, DoubleSide: 2, DynamicDrawUsage: 35048, Euler: ke, ExtrudeGeometry: As, Float32BufferAttribute: zt, FloatType: 1015, Fog: ds, FrontSide: 0, Group: fi, HalfFloatType: 1016, HemisphereLight: Ac, IcosahedronGeometry: bs, InstancedBufferAttribute: es, InstancedMesh: Ol, InterleavedBufferAttribute: Mi, LatheGeometry: dr, Light: mr, Line: Gl, LineBasicMaterial: mo, LinearFilter: 1006, LinearMipmapLinearFilter: 1008, LinearSRGBColorSpace: En, LinearToneMapping: 1, Material: nn, MathUtils: nl, Matrix4: Nt, Mesh: Pe, MeshBasicMaterial: hs, MeshDepthMaterial: bo, MeshStandardMaterial: Ec, NearestFilter: 1003, NearestMipmapLinearFilter: 1005, NeutralToneMapping: 7, NoBlending: 0, NoColorSpace: "", Object3D: ce, OctahedronGeometry: ws, OrthographicCamera: Us, PCFShadowMap: 1, PCFSoftShadowMap: 2, Path: fr, PerspectiveCamera: Ce, Plane: hn, PlaneGeometry: Ti, PointLight: wc, Points: Hl, QuadraticBezierCurve3: xs, Quaternion: Jn, RGBADepthPacking: 3201, RGBAFormat: 1023, RGFormat: 1030, RawShaderMaterial: yc, Ray: Kn, Raycaster: Lc, RedFormat: 1028, ReinhardToneMapping: 2, RepeatWrapping: 1e3, RingGeometry: Rs, SRGBColorSpace: Re, SRGBTransfer: te, Scene: Pl, ShaderChunk: Ut, ShaderMaterial: Xe, Shape: Ts, ShapeGeometry: Cs, Skeleton: ms, SkinnedMesh: Ul, Sphere: qe, SphereGeometry: Ps, Sprite: Ll, SpriteMaterial: uo, TetrahedronGeometry: Ds, Texture: _e, TorusGeometry: Ls, TubeGeometry: Is, UniformsUtils: ho, UnsignedByteType: 1009, Vector2: et, Vector3: w, Vector4: Zt, WebGLRenderTarget: fn, WebGLRenderer: gp });
 export {
-  bp as ACESFilmicToneMapping,
-  yp as AdditiveBlending,
-  Rp as AgXToneMapping,
+  wp as ACESFilmicToneMapping,
+  Ep as AdditiveBlending,
+  Cp as AgXToneMapping,
+  Mp as BackSide,
   po as Bone,
   en as Box3,
   $n as BoxGeometry,
@@ -23457,29 +23457,29 @@ export {
   kl as CanvasTexture,
   Ms as CapsuleGeometry,
   _o as CatmullRomCurve3,
-  Ap as CineonToneMapping,
+  bp as CineonToneMapping,
   Ss as CircleGeometry,
-  Dp as ClampToEdgeWrapping,
+  Lp as ClampToEdgeWrapping,
   Dc as Clock,
   Gt as Color,
   qt as ColorManagement,
   ys as ConeGeometry,
   fs as CubeTexture,
-  wp as CustomToneMapping,
+  Rp as CustomToneMapping,
   pr as CylinderGeometry,
   ps as DataTexture,
   Cc as DirectionalLight,
   Es as DodecahedronGeometry,
-  Mp as DoubleSide,
-  Wp as DynamicDrawUsage,
+  Sp as DoubleSide,
+  Xp as DynamicDrawUsage,
   ke as Euler,
   As as ExtrudeGeometry,
   zt as Float32BufferAttribute,
-  Op as FloatType,
+  Bp as FloatType,
   ds as Fog,
   xp as FrontSide,
   fi as Group,
-  Bp as HalfFloatType,
+  zp as HalfFloatType,
   Ac as HemisphereLight,
   bs as IcosahedronGeometry,
   es as InstancedBufferAttribute,
@@ -23489,10 +23489,10 @@ export {
   mr as Light,
   Gl as Line,
   mo as LineBasicMaterial,
-  Up as LinearFilter,
-  Fp as LinearMipmapLinearFilter,
+  Fp as LinearFilter,
+  Np as LinearMipmapLinearFilter,
   En as LinearSRGBColorSpace,
-  Ep as LinearToneMapping,
+  Tp as LinearToneMapping,
   nn as Material,
   nl as MathUtils,
   Nt as Matrix4,
@@ -23500,11 +23500,11 @@ export {
   hs as MeshBasicMaterial,
   bo as MeshDepthMaterial,
   Ec as MeshStandardMaterial,
-  Lp as NearestFilter,
-  Ip as NearestMipmapLinearFilter,
-  Cp as NeutralToneMapping,
-  Sp as NoBlending,
-  kp as NoColorSpace,
+  Ip as NearestFilter,
+  Up as NearestMipmapLinearFilter,
+  Pp as NeutralToneMapping,
+  yp as NoBlending,
+  Wp as NoColorSpace,
   ce as Object3D,
   ws as OctahedronGeometry,
   Us as OrthographicCamera,
@@ -23518,15 +23518,15 @@ export {
   Hl as Points,
   xs as QuadraticBezierCurve3,
   Jn as Quaternion,
-  Hp as RGBADepthPacking,
-  zp as RGBAFormat,
-  Vp as RGFormat,
+  kp as RGBADepthPacking,
+  Gp as RGBAFormat,
+  Hp as RGFormat,
   yc as RawShaderMaterial,
   Kn as Ray,
   Lc as Raycaster,
-  Gp as RedFormat,
-  Tp as ReinhardToneMapping,
-  Pp as RepeatWrapping,
+  Vp as RedFormat,
+  Ap as ReinhardToneMapping,
+  Dp as RepeatWrapping,
   Rs as RingGeometry,
   Re as SRGBColorSpace,
   te as SRGBTransfer,
@@ -23546,7 +23546,7 @@ export {
   Ls as TorusGeometry,
   Is as TubeGeometry,
   ho as UniformsUtils,
-  Np as UnsignedByteType,
+  Op as UnsignedByteType,
   et as Vector2,
   w as Vector3,
   Zt as Vector4,

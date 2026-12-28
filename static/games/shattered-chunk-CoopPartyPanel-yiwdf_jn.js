@@ -1,7 +1,7 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as N, dK as F, dL as d, dM as f, dN as v, dO as B, af as _ } from "./shattered-chunk-gameNightEntry-ymntmiGq.js";
-import { i as g } from "./shattered-chunk-IconText-Cu45QGPM.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-1Xf0GUfK.js";
+import { U as N, dN as F, dO as d, dP as f, dQ as v, dR as B, af as _ } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
+import { i as g } from "./shattered-chunk-IconText-DeHn_DH0.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-BRF5BUXE.js";
 function H(a) {
   switch (a) {
     case "combat":
@@ -32,7 +32,7 @@ function H(a) {
       return "Active";
   }
 }
-const G = ({
+const U = ({
   coopState: a,
   exitPos: p,
   mySeatId: t,
@@ -42,9 +42,9 @@ const G = ({
   partyInspectId: b,
   onToggleInspect: R,
   onShowMap: T,
-  onOpenTrade: L,
+  onOpenTrade: $,
   onLeadHero: y,
-  isMate: $
+  isMate: L
 }) => {
   const o = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead), u = p ? o.filter((n) => Math.max(Math.abs(n.x - p.x), Math.abs(n.y - p.y)) <= 2).length : 0, O = a.settings.lootMode === "round_robin" ? "Round-Robin" : a.settings.lootMode === "shared_pool" ? "Free-for-All · shared resources" : "Free-for-All", x = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead && !n.downed), j = a.settings.lootMode === "round_robin" && x.length ? x[a.lootRoundRobinIdx % x.length] : null;
   return /* @__PURE__ */ s.jsxs("div", { className: "spd-card spd-party-list", children: [
@@ -77,7 +77,7 @@ const G = ({
       ] }),
       o.some((n) => n.readyForStairs) && /* @__PURE__ */ s.jsx("span", { style: { color: "var(--frost-hi)", fontWeight: 700 }, children: "Descent pending" })
     ] }),
-    a.heroOrder.filter((n) => n !== i && $(a, i, n)).map((n) => {
+    a.heroOrder.filter((n) => n !== i && L(a, i, n)).map((n) => {
       const e = a.heroes[n], l = a.intents[n];
       if (!e) return null;
       const A = Math.max(0, Math.min(100, e.hp / Math.max(1, e.maxHp) * 100)), m = F(e), h = e.statuses.filter((r) => r.duration > 0 && !d[r.kind]?.positive);
@@ -167,7 +167,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
                   className: "spd-btn",
                   disabled: !c || Math.max(Math.abs(e.x - c.x), Math.abs(e.y - c.y)) > 2,
                   title: "Move within two tiles to share an item",
-                  onClick: L,
+                  onClick: $,
                   children: "Trade"
                 }
               ),
@@ -197,6 +197,6 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
   ] });
 };
 export {
-  G as CoopPartyPanel,
+  U as CoopPartyPanel,
   H as botModeLabel
 };

@@ -1,7 +1,7 @@
 import { j as a } from "./shattered-chunk-react-XGxoARbO.js";
-import { dS as R, dT as D, dU as j, ak as k, U as y } from "./shattered-chunk-gameNightEntry-ymntmiGq.js";
-import { i as u } from "./shattered-chunk-IconText-Cu45QGPM.js";
-import { c as I } from "./shattered-chunk-expeditionSummary-CnIWYSY9.js";
+import { dV as R, dW as D, dX as j, ak as k, U as y } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
+import { i as u } from "./shattered-chunk-IconText-DeHn_DH0.js";
+import { c as I } from "./shattered-chunk-expeditionSummary-DUOE-_kt.js";
 const S = (e, s) => s > 0 ? Math.round(e / s * 100) : 0;
 function $(e, s, l) {
   const t = e.teams.find((r) => r.id === l);
@@ -25,7 +25,7 @@ function _(e) {
 function O(e) {
   return e.raceStatus === "cleared" ? `cleared in ${e.turns} turns` : e.raceStatus === "fallen" ? `fell on floor ${e.depth ?? 1}` : e.raceStatus === "timeout" ? `out of time on floor ${e.depth ?? 1}` : `on floor ${e.depth ?? 1}`;
 }
-function z(e) {
+function V(e) {
   const { state: s, myId: l } = e, t = s.match;
   if (!t) return null;
   const o = k[t.mode], r = s.heroes[l], d = r?.team ?? -1, c = s.settings.comp?.layout === "ffa", h = t.teams.filter((i) => i.id !== d).reduce((i, x) => i + (x.standing ?? 0), 0), f = t.turnLimit > 0 ? Math.max(0, t.turnLimit - s.turnId) : null;
@@ -76,7 +76,7 @@ function z(e) {
     )
   ] });
 }
-function H(e) {
+function z(e) {
   const s = e.state.match, l = e.state.heroes[e.myId];
   if (s?.mode === "race" && l && s.winnerTeam === null) {
     const o = s.teams.find((r) => r.id === (l.team ?? 0));
@@ -116,7 +116,7 @@ const T = {
 function F(e) {
   return I(e).map((s) => ({ heroId: s.heroId, title: `${s.icon} ${s.title}` }));
 }
-function V(e) {
+function H(e) {
   const { state: s, viewerId: l, selectedId: t } = e, o = R(s, l, t), r = o ? s.heroes[o] : void 0, d = s.match ? [] : D(s);
   return /* @__PURE__ */ a.jsxs("div", { className: "spd-spectator-controls", "data-testid": "spectator-controls", children: [
     /* @__PURE__ */ a.jsxs("div", { className: "spd-spectator-follow", children: [
@@ -249,8 +249,8 @@ function B(e) {
   ] }) });
 }
 export {
-  H as EliminatedBanner,
-  z as MatchBar,
+  z as EliminatedBanner,
+  V as MatchBar,
   B as MatchResults,
-  V as SpectatorControls
+  H as SpectatorControls
 };

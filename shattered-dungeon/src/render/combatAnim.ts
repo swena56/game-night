@@ -288,7 +288,7 @@ export function impactLook(mat: BodyMaterial): { color: number; shape: 'blood' |
   }
 }
 
-export type DeathStyle = 'topple' | 'collapse' | 'crumble' | 'dissolve';
+export type DeathStyle = 'topple' | 'keel' | 'collapse' | 'crumble' | 'dissolve';
 
 export type DeathParticleKind = 'bone_scatter' | 'spark_short' | 'shadow_wisp' | 'slime_pool' | 'crumble' | 'topple';
 
@@ -296,6 +296,15 @@ export interface DeathProfile {
   style: DeathStyle;
   particleKind: DeathParticleKind;
 }
+
+/**
+ * Bodies longer than they are tall. Tipped over backwards like a person they end up standing on their tails, so they roll
+ * about their own length instead, this far (half a turn is flat on the back, legs up).
+ */
+const KEEL: Record<string, number> = {
+  rat: 1.5, albino_rat: 1.5, fetid_rat: 1.5, gnoll: 1.5, mimic: 1.35,
+  crab: 2.95, spinner: 2.9, scorpio: 2.95, bat: 2.8,
+};
 
 /** Creature-specific death collapse & dissolve profile: skeletons scatter bones, clockwork shorts sparks, shadows wisp away. */
 export function deathProfile(kind: string): DeathProfile {
@@ -311,13 +320,12 @@ export function deathProfile(kind: string): DeathProfile {
     return { style: 'dissolve', particleKind: 'shadow_wisp' };
   }
   if (m === 'stone') return { style: 'crumble', particleKind: 'crumble' };
-  if (m === 'ooze' || k === 'swarm' || k === 'bat' || k === 'spinner' || k.endsWith('rat')) {
-    return { style: 'collapse', particleKind: 'slime_pool' };
-  }
+  if (k in KEEL) return { style: 'keel', particleKind: k.endsWith('rat') || k === 'bat' || k === 'spinner' ? 'slime_pool' : 'topple' };
+  if (m === 'ooze' || k === 'swarm' || k === 'silt_lurker') return { style: 'collapse', particleKind: 'slime_pool' };
   return { style: 'topple', particleKind: 'topple' };
 }
 
-/** How a creature dies: people fall over, oozes and swarms slump, constructs and bones crumble, spirits fade out. */
+/** How a creature dies: people fall over, beasts roll onto their side or back, oozes and swarms slump, constructs and bones give way, spirits fade out. */
 export function deathStyle(kind: string): DeathStyle {
   return deathProfile(kind).style;
 }
@@ -334,31 +342,52 @@ export interface DeathPose {
   spin: number;
 }
 
+/** What the way down depends on besides the style: how far the body turns, how high it then has to lie to rest on the floor, and how thick it is lying down. */
+export interface DeathShape {
+  turn: number;
+  rest: number;
+  thick: number;
+}
+
+/** How far a body of this kind turns as it goes down. The Colossus is a boiler on tracks: it can only sag. */
+export function deathTurn(kind: string, style: DeathStyle): number {
+  return KEEL[kind] ?? (kind === 'ironclad_colossus' ? 0.3 : Math.PI / 2);
+}
+
 /**
  * Pose at progress p (0..1) of a death. Bodies have weight: a moment's stagger from the blow, a fall that gathers speed,
- * a bounce off the floor, a beat lying still, then they settle into the ground rather than shrinking to a point.
+ * a bounce off the floor, a beat lying still, then they settle into the ground rather than shrinking to a point, and are
+ * all the way in before they are taken away.
  */
-export function deathPose(style: DeathStyle, p: number, rollSign: number): DeathPose {
+export function deathPose(style: DeathStyle, p: number, rollSign: number, shape: DeathShape = { turn: Math.PI / 2, rest: -0.1, thick: 0.34 }): DeathPose {
   p = clamp01(p);
   const span = (a: number, b: number) => clamp01((p - a) / (b - a));
   const bump = (t: number) => Math.sin(Math.PI * t) ** 2; // up and back, at rest at both ends
   const slide = 0.22 * inOutSine(span(0, 0.3));
-  const settle = inOutSine(span(0.78, 1));
+  const settle = span(0.76, 1) ** 1.6 * (shape.thick + 0.1);
   switch (style) {
+    case 'keel': {
+      // knocked off its feet: a hop, over it goes about its own length, and a rock back as it lands
+      const hop = bump(span(0, 0.42));
+      const fall = span(0.06, 0.42) ** 1.7;
+      const rock = bump(span(0.42, 0.6));
+      return { pitch: -0.1 * hop, roll: rollSign * (shape.turn * fall - 0.14 * rock), sink: 0.12 * hop + shape.rest * fall - settle, scaleXZ: 1, scaleY: 1, slide, spin: 0.3 * rollSign * fall };
+    }
     case 'collapse': {
-      // small beasts are knocked off their feet and land on their side; soft ones just spread
+      // no bones to break: it loses its height and spreads
       const fall = span(0.04, 0.4) ** 1.6;
       const hop = bump(span(0, 0.4));
       const squash = bump(span(0.38, 0.56));
-      return { pitch: -0.12 * hop, roll: 0.5 * rollSign * fall, sink: 0.1 * hop - 0.06 * fall - 0.25 * settle, scaleXZ: 1 + 0.35 * fall + 0.08 * squash, scaleY: 1 - 0.7 * fall - 0.08 * squash - 0.05 * settle, slide: slide * 0.8, spin: 0.35 * rollSign * fall };
+      const gone = inOutSine(span(0.78, 1));
+      return { pitch: -0.12 * hop, roll: 0.12 * rollSign * hop, sink: 0.1 * hop - 0.02 * fall, scaleXZ: 1 + 0.35 * fall + 0.08 * squash, scaleY: (1 - 0.7 * fall - 0.08 * squash) * (1 - 0.95 * gone), slide: slide * 0.8, spin: 0.35 * rollSign * fall };
     }
     case 'crumble': {
-      // the joints go one after another: a shudder, the knees, then everything
+      // a shudder, the knees, and then it goes down all at once and heavily
       const shudder = Math.sin(p * 90) * 0.05 * span(0, 0.06) * (1 - span(0.2, 0.32));
       const knees = span(0.12, 0.3) ** 2;
-      const rest = span(0.34, 0.56) ** 2;
-      const jolt = bump(span(0.56, 0.68)) * 0.04;
-      return { pitch: -0.1 * knees - 0.25 * rest, roll: shudder + rollSign * (0.08 * knees + 0.26 * rest), sink: -0.12 * knees - 0.18 * rest + jolt - 0.3 * settle, scaleXZ: 1 + 0.16 * rest, scaleY: 1 - 0.14 * knees - 0.44 * rest, slide: slide * 0.3, spin: 0.2 * rollSign * rest };
+      const fall = span(0.28, 0.56) ** 2.4;
+      const jolt = bump(span(0.56, 0.68));
+      return { pitch: -0.14 * knees * (1 - fall) - shape.turn * fall + 0.07 * jolt, roll: shudder + rollSign * 0.16 * fall, sink: -0.07 * knees * (1 - fall) + shape.rest * fall + 0.03 * jolt - settle, scaleXZ: 1, scaleY: 1, slide: slide * 0.3, spin: 0.15 * rollSign * fall };
     }
     case 'dissolve': {
       // drawn up thin like smoke, turning, before it is gone
@@ -370,19 +399,19 @@ export function deathPose(style: DeathStyle, p: number, rollSign: number): Death
       const stagger = bump(span(0, 0.24));
       const fall = span(0.14, 0.5) ** 2.2;
       const bounce = bump(span(0.5, 0.64));
-      return { pitch: -0.16 * stagger - (Math.PI / 2) * fall + 0.13 * bounce, roll: rollSign * (0.05 * stagger + 0.25 * fall), sink: -0.03 * stagger - 0.1 * fall - 0.34 * settle, scaleXZ: 1, scaleY: 1, slide, spin: 0.25 * rollSign * fall };
+      return { pitch: -0.16 * stagger - shape.turn * fall + 0.13 * bounce, roll: rollSign * (0.05 * stagger + 0.25 * fall), sink: -0.03 * stagger + shape.rest * fall - settle, scaleXZ: 1, scaleY: 1, slide, spin: 0.25 * rollSign * fall };
     }
   }
 }
 
 /** Progress at which the body meets the floor, for the dust and the thud. */
 export function deathLanding(style: DeathStyle): number {
-  return style === 'collapse' ? 0.4 : style === 'crumble' ? 0.56 : 0.5;
+  return style === 'collapse' ? 0.4 : style === 'keel' ? 0.42 : style === 'crumble' ? 0.56 : 0.5;
 }
 
 /** Seconds a death takes (bosses linger). Nothing waits on it: the tile is free at once. */
 export function deathDuration(style: DeathStyle, boss: boolean): number {
-  const base = style === 'dissolve' ? 0.9 : style === 'crumble' ? 1.05 : style === 'collapse' ? 0.85 : 1.15;
+  const base = style === 'dissolve' ? 0.9 : style === 'crumble' ? 1.05 : style === 'collapse' ? 0.85 : style === 'keel' ? 1 : 1.15;
   return boss ? base * 1.5 : base;
 }
 

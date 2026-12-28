@@ -23,6 +23,7 @@ import { buildMonster } from './monsterModels';
 import { FoeRig, tagBone } from './foeJoints';
 import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
 import type { Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
+import { cachedModel, indexedCopy, mergeParts } from './mergeParts';
 import { createBowString } from './bowString';
 import { getSubclassVisual } from '../core/talentPaths';
 import type { InscriptionDef } from '../core/worldLore';
@@ -194,14 +195,27 @@ export function getIntentPipTexture(kind: IntentPipKind): THREE.CanvasTexture {
   ctx.lineCap = 'round';
   ctx.beginPath();
   if (kind === 'melee') {
-    // crossed blades
-    ctx.moveTo(19, 19); ctx.lineTo(45, 45);
-    ctx.moveTo(45, 19); ctx.lineTo(19, 45);
+    // crossed swords: with guards and hilts, or the pair reads as "no entry"
+    ctx.lineWidth = 5;
+    for (const m of [1, -1]) {
+      const at = (x: number, y: number): [number, number] => [32 + m * x, 32 + y];
+      ctx.moveTo(...at(-15, -15)); ctx.lineTo(...at(15, 15));
+      ctx.moveTo(...at(3, 13)); ctx.lineTo(...at(13, 3));
+    }
     ctx.stroke();
   } else if (kind === 'ranged') {
-    // arrow
-    ctx.moveTo(17, 32); ctx.lineTo(45, 32);
-    ctx.moveTo(36, 22); ctx.lineTo(46, 32); ctx.lineTo(36, 42);
+    // a drawn bow: an arrow alone reads as "walking this way"
+    ctx.lineWidth = 5;
+    ctx.arc(21, 32, 18, -1.15, 1.15);
+    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(28.4, 15.6); ctx.lineTo(14, 32); ctx.lineTo(28.4, 48.4);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(14, 32); ctx.lineTo(49, 32);
+    ctx.moveTo(43, 25.5); ctx.lineTo(50, 32); ctx.lineTo(43, 38.5);
     ctx.stroke();
   } else if (kind === 'charge') {
     ctx.font = '900 34px system-ui, sans-serif';
@@ -397,6 +411,7 @@ export function finishModel<T extends THREE.Object3D>(obj: T): T {
 
 export function makeShadow(radius = 1): THREE.Mesh {
   const m = new THREE.Mesh(sharedShadowGeo, getSharedShadowMat());
+  m.name = 'shadow';
   m.rotation.x = -Math.PI / 2;
   m.position.y = 0.022;
   m.scale.setScalar(radius);
@@ -452,7 +467,7 @@ export function mergeStaticParts(body: THREE.Group, keep: (THREE.Object3D | unde
     const geos: THREE.BufferGeometry[] = [];
     for (const m of meshes) {
       m.updateMatrix();
-      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      const g = indexedCopy(m.geometry);
       // keep only the attributes every primitive has, so they merge
       for (const name of Object.keys(g.attributes)) {
         if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
@@ -1299,6 +1314,7 @@ export function createHeroModel(
   }
 
   mergeStaticParts(body, [legL, legR, weaponPivot, shieldPivot]);
+  mergeParts(body, [legL, legR, weaponPivot, shieldPivot]);
 
   finishModel(root);
   return {
@@ -1335,17 +1351,11 @@ export function enemyBarLook(e: { isAlly?: boolean; isBoss?: boolean; hp: number
   return { color: e.isBoss ? BOSS_BAR : FOE_BAR, visible: e.hp < e.maxHp || Boolean(e.isBoss) };
 }
 
-export function createEnemyModel(enemy: Enemy): ActorVisual {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  body.rotation.order = 'YXZ';
-  const shadow = makeShadow(enemy.isBoss ? 1.55 : 0.85);
-  root.add(shadow, body);
-  const wardenAura = enemy.kind === 'brimstone_warden' ? createWardenAura() : undefined;
-  if (wardenAura) root.add(wardenAura);
+const foeKey = (enemy: Enemy): string => `${enemy.kind}|${enemy.color}|${enemy.accentColor}`;
 
-  // One main and one accent material per monster kind and palette, shared by every monster of that kind (#2588 item 2)
-  const palKey = `${enemy.kind}|${enemy.color}|${enemy.accentColor}`;
+/** One main and one accent material per monster kind and palette, shared by every monster of that kind (#2588 item 2) */
+function foePalette(enemy: Enemy): { main: THREE.MeshStandardMaterial; accent: THREE.MeshStandardMaterial } {
+  const palKey = foeKey(enemy);
   let pal = ENEMY_PALETTES.get(palKey);
   if (!pal) {
     pal = {
@@ -1375,9 +1385,83 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     pal.accent.userData.shared = true;
     ENEMY_PALETTES.set(palKey, pal);
   }
-  const mainMat = pal.main;
-  const accentMat = pal.accent;
+  return pal;
+}
 
+/** A creature's sculpted body before it has a size, with its joints. */
+interface FoeShape {
+  body: THREE.Group;
+  rig: FoeRig;
+  /** The highest point, for what floats above its head. */
+  top: number;
+}
+
+/**
+ * Shapes by kind and colours. Sculpting one takes 10 to 25 ms, and a floor holds the same few kinds again and again, so
+ * each is sculpted once and the others get a copy that shares its geometry and has joints of its own.
+ */
+const FOE_SHAPES = new Map<string, FoeShape>();
+/** A mimic's body keeps track of its own lid, so a copy wouldn't open; each is sculpted as it wakes. */
+const ONE_OF_A_KIND = new Set<string>(['mimic']);
+/** Whether a creature like this one can be put on the floor without sculpting it first. */
+export const foeShapeReady = (enemy: Enemy): boolean => FOE_SHAPES.has(foeKey(enemy)) || ONE_OF_A_KIND.has(enemy.kind);
+/** Sculpt a creature's shape ahead of its first appearance. */
+export const prepareFoeShape = (enemy: Enemy): void => void foeShape(enemy);
+/** Enough for the kinds of two floors; the one unused for longest goes first. */
+const MAX_FOE_SHAPES = 24;
+
+function foeShape(enemy: Enemy): FoeShape {
+  const key = foeKey(enemy);
+  let shape = FOE_SHAPES.get(key);
+  if (!shape) {
+    const { main, accent } = foePalette(enemy);
+    shape = sculptFoe(enemy, main, accent);
+    if (Object.keys(shape.body.userData).length > 0) return shape;
+    shape.body.traverse((o) => {
+      const geometry = (o as THREE.Mesh).geometry;
+      if (geometry) geometry.userData.shared = true;
+    });
+  }
+  FOE_SHAPES.delete(key); // to the back of the queue
+  FOE_SHAPES.set(key, shape);
+  if (FOE_SHAPES.size > MAX_FOE_SHAPES) {
+    const oldest = FOE_SHAPES.keys().next().value!;
+    // whoever still wears it goes on wearing it, and frees it when they go
+    FOE_SHAPES.get(oldest)!.body.traverse((o) => {
+      const geometry = (o as THREE.Mesh).geometry;
+      if (!geometry) return;
+      geometry.userData.shared = false;
+      geometry.dispose();
+    });
+    FOE_SHAPES.delete(oldest);
+  }
+  return copyShape(shape);
+}
+
+function copyShape({ body, rig, top }: FoeShape): FoeShape {
+  const copy = new THREE.Group();
+  copy.rotation.order = body.rotation.order;
+  const joints = rig.copy();
+  if (joints.used) copy.add(joints.bones[0]);
+  for (const part of body.children) {
+    if ((part as THREE.Bone).isBone) continue;
+    const skinned = part as THREE.SkinnedMesh;
+    if (!skinned.isSkinnedMesh) {
+      copy.add(part.clone());
+      continue;
+    }
+    const mesh = joints.wear(skinned.geometry, skinned.material as THREE.Material);
+    mesh.castShadow = part.castShadow;
+    mesh.receiveShadow = part.receiveShadow;
+    mesh.userData.mergedParts = part.userData.mergedParts;
+    copy.add(mesh);
+  }
+  return { body: copy, rig: joints, top };
+}
+
+function sculptFoe(enemy: Enemy, mainMat: THREE.MeshStandardMaterial, accentMat: THREE.MeshStandardMaterial): FoeShape {
+  const body = new THREE.Group();
+  body.rotation.order = 'YXZ';
   const rig = new FoeRig();
   if (buildMonster({ body, main: mainMat, accent: accentMat, enemy, rig })) {
     // sculpted model (monsterModels.ts)
@@ -1632,9 +1716,24 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
     body.add(blob, core);
   }
 
+  const top = new THREE.Box3().setFromObject(body).max.y;
+  if (rig.used) body.add(rig.bones[0]);
+  mergeStaticParts(body, [], rig);
+  return { body, rig, top };
+}
+
+export function createEnemyModel(enemy: Enemy): ActorVisual {
+  const root = new THREE.Group();
+  const shadow = makeShadow(enemy.isBoss ? 1.55 : 0.85);
+  root.add(shadow);
+  const wardenAura = enemy.kind === 'brimstone_warden' ? createWardenAura() : undefined;
+  if (wardenAura) root.add(wardenAura);
+
+  const { body, rig, top } = foeShape(enemy);
+  root.add(body);
   body.scale.setScalar(enemy.scale);
   // Overhead parts (HP bar, zZ, "!") sit just above the model, so a small vole's bar doesn't float a tile above it
-  const bodyTop = new THREE.Box3().setFromObject(body).max.y;
+  const bodyTop = top * enemy.scale;
   const barY = enemy.isBoss ? 1.45 : Math.min(1.05, Math.max(0.55, (Number.isFinite(bodyTop) ? bodyTop : 1) + 0.18));
   root.userData.overheadY = barY;
   // Gait for the walk animation in scene.ts: floating things bob, everything else waddles
@@ -1741,7 +1840,7 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const alertSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: getAlertSpriteTexture('alert'), transparent: true, opacity: 0.95, depthTest: false, toneMapped: false })
   );
-  alertSprite.position.set(0, enemy.isBoss ? 1.8 : barY + 0.27, 0);
+  alertSprite.position.set(0, (enemy.isBoss ? 1.5 : barY) + 0.56, 0);
   alertSprite.scale.set(0.42, 0.42, 1);
   alertSprite.visible = false;
   root.add(alertSprite);
@@ -1749,7 +1848,8 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   const intentSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ transparent: true, opacity: 0.95, depthTest: false, toneMapped: false }) // map set on first show
   );
-  intentSprite.position.set(-0.26, enemy.isBoss ? 1.5 : barY, 0);
+  // centred above the bar: at its left end it hid what was left of a nearly dead foe's health
+  intentSprite.position.set(0, (enemy.isBoss ? 1.5 : barY) + 0.24, 0);
   intentSprite.scale.set(0.36, 0.36, 1);
   intentSprite.visible = false;
   intentSprite.renderOrder = 12;
@@ -1780,9 +1880,6 @@ export function createEnemyModel(enemy: Enemy): ActorVisual {
   allyRing.position.y = 0.052;
   allyRing.visible = Boolean(enemy.isAlly);
   root.add(allyRing);
-
-  if (rig.used) body.add(rig.bones[0]);
-  mergeStaticParts(body, [], rig);
 
   finishModel(root);
   return {
@@ -2300,6 +2397,10 @@ export function stairsDownTreadY(lz: number): number {
  * Static parts are merged per material, so the whole flight is a handful of draw calls.
  */
 export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): THREE.Group {
+  return cachedModel(`stairs:${region}:${isDown}`, () => buildStairs(isDown, region));
+}
+
+function buildStairs(isDown: boolean, region: RegionId): THREE.Group {
   const st = STAIR_STYLE[region] ?? STAIR_STYLE.sewers;
   const g = new THREE.Group();
   const key = `stairs:${region}`;
@@ -2310,13 +2411,13 @@ export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): 
   const wornMat = std('worn', st.worn, st.rough - 0.16);
   const frameMat = std('frame', st.frame, st.rough + 0.04);
   const trimMat = std('trim', st.trim, 0.5, st.trimMetal);
-  // the glow is per flight: perilous stairs recolour it
-  const accentGlow = new THREE.MeshStandardMaterial({
+  // perilous stairs recolour a copy of it
+  const accentGlow = sharedMat(`stairs:glow:${isDown}`, () => new THREE.MeshStandardMaterial({
     color: isDown ? 0x38bdf8 : 0xfbbf24,
     emissive: isDown ? 0x0284c7 : 0xb45309,
     emissiveIntensity: 0.65,
     roughness: 0.4,
-  });
+  }));
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, cast = false) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
@@ -2349,7 +2450,7 @@ export function createStairsMesh(isDown: boolean, region: RegionId = 'sewers'): 
     }
     // the way on: a black shaft face on the back wall below the last tread
     const lastTop = -STEPS_D * drop;
-    const shaft = add(new BevelBox(wellW - 0.04, lastTop - PIT, 0.01), new THREE.MeshBasicMaterial({ color: 0x030406 }), 0, (lastTop + PIT) / 2, -inner + 0.006);
+    const shaft = add(new BevelBox(wellW - 0.04, lastTop - PIT, 0.01), sharedMat('stairs:shaft', () => new THREE.MeshBasicMaterial({ color: 0x030406 })), 0, (lastTop + PIT) / 2, -inner + 0.006);
     shaft.receiveShadow = false;
     // trim rim around the opening, 1 cm proud, and a glowing rune band along the top of the back wall
     for (const sx of [-1, 1]) add(new BevelBox(wall + 0.01, 0.012, 1), trimMat, sx * (half - wall / 2), 0.006, 0);
@@ -2992,6 +3093,10 @@ export function createWaysideMesh(kind: string, used: boolean, dx: number, dz: n
 }
 
 export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {
+  return cachedModel(`barrel:${kind}`, () => buildBarrel(kind));
+}
+
+function buildBarrel(kind: 'explosive' | 'oil'): THREE.Group {
   // Coopered wooden barrel: 12 curved vertical staves with alternating wood grain tones,
   // recessed beveled top/bottom lids, hammered iron hoops with rivets, and hazard/oil band.
   const g = new THREE.Group();
@@ -3009,12 +3114,12 @@ export function createBarrelMesh(kind: 'explosive' | 'oil'): THREE.Group {
     metalness: 0.72,
     roughness: 0.42,
   }));
-  const accentMat = new THREE.MeshStandardMaterial({
+  const accentMat = sharedMat(`barrel_band_${kind}`, () => new THREE.MeshStandardMaterial({
     color: kind === 'explosive' ? 0xdc2626 : 0xd97706,
     emissive: kind === 'explosive' ? 0x7f1d1d : 0x78350f,
     emissiveIntensity: 0.28,
     roughness: 0.55,
-  });
+  }));
 
   // Inner core + recessed top lid
   const lid = new THREE.Mesh(new SmoothCylinder(0.21, 0.21, 0.46, 12), woodB);
