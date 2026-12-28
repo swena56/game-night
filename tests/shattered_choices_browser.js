@@ -190,12 +190,14 @@ async function mount(page, url, room) {
     const pg = await open();
     await mount(pg, url, { code: 'CHCO', gameNo: 1, phase: 'playing', host: 'h1', me: { id: 'h1', name: 'Alice' }, players: [{ id: 'h1', name: 'Alice', bot: false }, { id: 'b1', name: 'Lyra', bot: true }], shattered: { seed: 'CHOICES-CO', difficulty: 'normal', heroClass: 'warrior', maxDepth: 10, progress: {} } });
     await pg.waitForSelector('.spd-party-card[data-ally-id="b1"]', { timeout: 90000 });
-    if (await pg.locator('[data-testid="boon-draft"]').count()) {
-      await pg.getByText('Skip introduction', { exact: true }).click();
+    // the offering comes a moment after the party does: looked for at once, it opened later and took every key
+    if (await pg.locator('[data-testid="boon-draft"]').waitFor({ timeout: 8000 }).then(() => true, () => false)) {
+      const intro = pg.getByText('Skip introduction', { exact: true });
+      if (await intro.count()) await intro.click();
       await pg.getByText('Descend without an offering', { exact: true }).click();
       await wait(500);
     }
-    if (await pg.locator('.spd-tip-card').count()) await pg.keyboard.press('Escape');
+    { const tip = pg.locator('.spd-tip-card').getByRole('button', { name: 'Got it' }); if (await tip.count()) await tip.click({ timeout: 3000 }).catch(() => {}); } // not Escape: with the tip just gone, that pauses
     await pg.keyboard.press('Space'); // the first command hands out the potions
     await pg.waitForFunction(() => window.__spdCoop?.state.heroes.h1.inventory.some((i) => i.id === 'gift-h1'), undefined, { timeout: 20000, polling: 200 });
     const has = () => pg.evaluate(() => window.__spdCoop.state.heroes.h1.inventory.some((i) => i.id === 'gift-h1'));
@@ -220,7 +222,7 @@ async function mount(page, url, room) {
     await shot(pg, '4-warning');
     await pg.keyboard.press('Enter');
     await wait(300);
-    if (await has()) await pg.keyboard.press('Enter'); // the bot moved in between: it asks again
+    for (let i = 0; i < 5 && await has(); i++) { await pg.keyboard.press('Enter'); await wait(1000); } // the bot moved in between: it asks again
     await pg.waitForFunction(() => !window.__spdCoop.state.heroes.h1.inventory.some((i) => i.id === 'gift-h1'), undefined, { timeout: 15000, polling: 200 });
     console.log('co-op:', warned);
     assert.deepEqual(errors, [], 'the page logged errors');
