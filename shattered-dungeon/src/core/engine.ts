@@ -24,7 +24,8 @@ import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, 
 import { bossGold, ECONOMY, ELITE_DROPS, foeGold, greedPrice, goldScore, isHoard, MERCHANT_DEFS } from './economy';
 import { applyReputationToShop, markUpShop, merchantIntro, merchantOf, reputationDiscount, shyMerchant, tradesWith } from './merchantStock';
 import { quickCompareGroundItem, type GroundCompare } from './swapCompare';
-import { RUNE_DEFS, RUNE_TEMPLATES, socketRune } from './runes';
+import { RUNE_TEMPLATES } from './runes';
+import { infuse, infuses } from './actions/infuse';
 import { saveLoadout, swapLoadout, type LoadoutSlot } from './loadouts';
 import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from './crafting';
 import { openBox, type GambleTier } from './gambling';
@@ -95,7 +96,6 @@ import {
   getWeaponFamilyArt,
   HERO_CLASS_DEFS,
   ITEM_TEMPLATES,
-  LORE_PAGES,
   REGION_META,
   SHRINE_META,
   CHALLENGE_ROOM_META,
@@ -129,8 +129,10 @@ import { QUEST_VOICES } from './npcVoices';
 import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
-import { abyssalScaling, claimAbyssalCache, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
+import { claimAbyssalCache, bountyLabel, evaluateBounty, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
 import { settleBounty } from './actions/bounty';
+import { settleContract } from './actions/contract';
+import { readLorePage } from './actions/lore';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { stageLines, releaseWardSource, wardStatus } from './bossStages';
@@ -619,14 +621,7 @@ export class GameEngine {
       if (d === curDepth) {
         clonedFloors[d] = copyFloor(floor);
       } else {
-        const cached = this.sealedFloorSnapshots.get(d);
-        if (cached && cached.source === floor) {
-          clonedFloors[d] = cached.snapshot;
-        } else {
-          const snap = copyFloor(floor);
-          this.sealedFloorSnapshots.set(d, { source: floor, snapshot: snap });
-          clonedFloors[d] = snap;
-        }
+        clonedFloors[d] = this.sealFloor(d, floor);
       }
     }
     // Prune any cached depths that were removed from state.floors
@@ -634,6 +629,25 @@ export class GameEngine {
       if (!(d in floors)) this.sealedFloorSnapshots.delete(d);
     }
     return { ...clonedEnvelope, floors: clonedFloors } as GameState;
+  }
+
+  /** The copy of a floor the hero is not on. It is taken once and kept until the hero comes back. */
+  private sealFloor(depth: number, floor: DungeonFloor): DungeonFloor {
+    const cached = this.sealedFloorSnapshots.get(depth);
+    if (cached && cached.source === floor) return cached.snapshot;
+    const snapshot = copyFloor(floor);
+    this.sealedFloorSnapshots.set(depth, { source: floor, snapshot });
+    return snapshot;
+  }
+
+  /** Copies one floor that the next save would have to copy, or returns null when none is left (App's saveCalmly). */
+  sealNextFloor(): DungeonFloor | null {
+    const { floors, currentDepth } = this.state;
+    for (const key of Object.keys(floors)) {
+      const depth = Number(key), floor = floors[depth];
+      if (floor && depth !== currentDepth && this.sealedFloorSnapshots.get(depth)?.source !== floor) return this.sealFloor(depth, floor);
+    }
+    return null;
   }
 
   getFloor(): DungeonFloor {
@@ -2958,35 +2972,9 @@ export class GameEngine {
     }
     this.pendingConfirm = null;
 
-    if (RUNE_TEMPLATES.includes(item.templateId)) {
-      if (!targetItemId) {
-        this.addLog(`Select a weapon or armor to socket ${this.getDisplayName(item)} into.`, 'info');
-        return false;
-      }
-      return this.socketRuneOnItem(item.id, targetItemId);
-    }
-
-    if (item.templateId === 'awakening_spark') {
-      const target = targetItemId
-        ? ownItem(hero, targetItemId)
-        : hero.equipment.weapon ?? hero.equipment.armor;
-      if (!target || (target.category !== 'weapon' && target.category !== 'armor' && target.category !== 'ring')) {
-        this.addLog('Select a weapon, armor, or ring to awaken with the Mythic Spark.', 'info');
-        return false;
-      }
-      const cap = awakeningCap(Boolean(this.state.config.endless));
-      const cur = target.awakened ?? 0;
-      if (cur >= cap) {
-        this.addLog(`${this.getDisplayName(target)} is already fully awakened (+${cap}/${cap}).`, 'info');
-        return false;
-      }
-      target.awakened = cur + 1;
-      target.level += 1;
-      this.consumeInventoryItem(item.id, 1);
-      this.recalcHeroDerived();
-      this.events.emit({ type: 'item_upgraded', itemId: target.id, itemName: this.getDisplayName(target), level: target.level, kind: 'upgrade', x: hero.x, y: hero.y });
-      this.addLog(`🔥 Mythic Awakening Spark surges into ${this.getDisplayName(target)}! (+${target.awakened}/${cap})`, 'positive');
-      this.finishHeroAction(1);
+    if (infuses(item)) {
+      if (!this.infuseWith(item, targetItemId)) return false;
+      if (item.templateId === 'awakening_spark') this.finishHeroAction(1);
       return true;
     }
 
@@ -3491,25 +3479,19 @@ export class GameEngine {
   /** #52: Socket an elemental rune into a carried or equipped weapon/armor. */
   public socketRuneOnItem(runeItemId: string, targetItemId: string): boolean {
     if (this.state.status !== 'playing') return false;
-    const hero = this.state.hero;
-    const runeIdx = hero.inventory.findIndex((i) => i.id === runeItemId);
-    if (runeIdx < 0) return false;
-    const runeItem = hero.inventory[runeIdx];
-    const target = ownItem(hero, targetItemId);
-    if (!target) return false;
-    const res = socketRune(target, runeItem);
-    if (!res.ok) {
-      this.addLog(res.reason, 'info');
-      return false;
-    }
-    if (runeItem.quantity <= 0) {
-      hero.inventory.splice(runeIdx, 1);
-      for (let i = 0; i < hero.quickslots.length; i++) if (hero.quickslots[i] === runeItem.id) hero.quickslots[i] = null;
-    }
-    this.recalcHeroDerived();
-    this.addLog(`🔮 Socketed ${RUNE_DEFS[res.rune].name} into ${this.getDisplayName(target)}.`, 'positive');
-    this.events.emit({ type: 'state_updated' });
-    return true;
+    const rune = this.state.hero.inventory.find((i) => i.id === runeItemId);
+    return Boolean(rune && ownItem(this.state.hero, targetItemId) && this.infuseWith(rune, targetItemId));
+  }
+
+  private infuseWith(item: Item, targetItemId?: string): boolean {
+    const res = infuse({
+      hero: this.state.hero, events: this.events, endless: Boolean(this.state.config.endless),
+      consume: (id) => this.consumeInventoryItem(id, 1), recalc: () => this.recalcHeroDerived(),
+      displayName: (i) => this.getDisplayName(i), log: (t, tone) => this.addLog(t, tone),
+    }, item, targetItemId);
+    if (res && !res.ok) this.addLog(res.reason, 'info');
+    if (res?.ok) this.events.emit({ type: 'state_updated' });
+    return Boolean(res?.ok);
   }
 
   /** #53: Merchant reputation & loyalty discount. */
@@ -6208,20 +6190,15 @@ export class GameEngine {
 
   /** Evaluate the active Endless Abyssal Contract live or on floor exit, awarding gold and a 3-choice Abyssal Cache. */
   private updateAbyssalContract(leaving: boolean): void {
-    const c = this.state.abyssalContract;
-    if (!c || c.status !== 'active' || c.depth !== this.state.currentDepth || this.state.status !== 'playing') return;
-    const next = evaluateAbyssalContract(c, this.state.hero, leaving, this.getFloor(), { envKills: this.state.envKills, darkKills: this.state.darkKills });
-    if (next === c.status) return;
-    c.status = next;
-    if (next === 'failed') {
-      this.addLog(`🌀 Contract failed: ${c.name}.`, 'info');
-      return;
-    }
-    this.gainGold(c.rewardGold);
-    this.state.abyssalDepthsCleared = (this.state.abyssalDepthsCleared ?? 0) + 1;
-    this.state.score += abyssalScaling(c.depth).scoreBonus;
-    this.state.hero.abyssalCacheOffer = rollAbyssalCacheOffer(this.state.config.seed, c.depth);
-    this.addLog(`🌀 ${c.name} fulfilled! +${c.rewardGold}g, and an Abyssal Cache opens for you.`, 'loot');
+    const { state } = this;
+    settleContract({
+      state, depth: state.currentDepth, floor: () => this.getFloor(), hero: () => state.hero, tally: { envKills: state.envKills, darkKills: state.darkKills }, gainGold: (n) => this.gainGold(n), log: (t, tone) => this.addLog(t, tone),
+      reward: (c) => {
+        state.abyssalDepthsCleared = (state.abyssalDepthsCleared ?? 0) + 1;
+        state.hero.abyssalCacheOffer = rollAbyssalCacheOffer(state.config.seed, c.depth);
+        return `+${c.rewardGold}g, and an Abyssal Cache opens for you`;
+      },
+    }, leaving);
   }
 
   /** Claim one option from the 3-choice Abyssal Cache offered upon finishing an Endless Contract. */
@@ -6686,21 +6663,9 @@ export class GameEngine {
           this.recordFind(gi.item, gi.item.quantity);
           this.addLog(hoard ? `💰 A hoard! ${gi.item.quantity} gold.` : `Picked up ${gi.item.quantity} gold.`, 'loot');
         } else if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
-          const lore = LORE_PAGES.find((p) => p.id === gi.item.loreId);
-          collectLorePage(gi.item.loreId); // the journal of this device; what the page does here is the run's own affair, or no server could play it again
-          const had = [...(this.state.config.loreKnown ?? []), ...(this.state.lorePages ?? [])];
-          const isNew = !had.includes(gi.item.loreId);
-          if (isNew) (this.state.lorePages ??= []).push(gi.item.loreId);
-          this.events.emit({ type: 'item_pickup', x, y, itemName: lore?.title ?? 'Lore Page' });
-          this.addLog(`📜 Found Lore Page: "${lore?.title ?? 'Ancient Note'}" (added to Journal).`, 'positive');
-          if (isNew && lore) {
-            const regionPages = LORE_PAGES.filter((p) => p.region === lore.region);
-            if (regionPages.every((p) => p === lore || had.includes(p.id))) {
-              hero.maxHp += 2;
-              hero.hp = Math.min(hero.maxHp, hero.hp + 2);
-              this.addLog(`✨ Region Lore Complete (${REGION_META[lore.region].name})! Permanent +2 Max HP bonus!`, 'positive');
-            }
-          }
+          // the journal is this device's; what the page does here is the run's own affair, or no server could play it again
+          const itemName = readLorePage({ state: this.state, known: this.state.config.loreKnown ?? [], readers: () => [hero], journal: collectLorePage, log: (t, tone) => this.addLog(t, tone) }, gi.item.loreId);
+          this.events.emit({ type: 'item_pickup', x, y, itemName });
         } else if (gi.item.templateId !== PACK_STRAP && autoSalvageMatches(hero, gi.item, this.evalCtx)) {
           const gold = salvageValue(gi.item);
           hero.gold += gold;

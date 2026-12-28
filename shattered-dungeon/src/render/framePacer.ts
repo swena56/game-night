@@ -31,6 +31,9 @@ export class FramePacer {
   public static readonly DEEP_IDLE_FPS = 15;
   /** Further lowered deep-idle cadence when the user enabled reduced motion. */
   public static readonly REDUCED_MOTION_DEEP_IDLE_FPS = 10;
+  /** Nobody has touched it for a good while: just enough that the flames still move, for a phone's battery. */
+  public static readonly AWAY_FPS = 8;
+  public static readonly AWAY_AFTER_MS = 45_000;
   /** Milliseconds of calm after last activity before stepping down from IDLE_FPS to DEEP_IDLE_FPS. */
   public static readonly DEEP_IDLE_AFTER_MS = 4000;
 
@@ -112,6 +115,7 @@ export class FramePacer {
 
   /** Target idle FPS given time since last activity and reduced-motion preference. */
   public targetIdleFps(now: number, reduceMotion: boolean): number {
+    if (now - this.lastActivityAt >= FramePacer.AWAY_AFTER_MS) return FramePacer.AWAY_FPS;
     if (now - this.lastActivityAt >= FramePacer.DEEP_IDLE_AFTER_MS) {
       return reduceMotion ? FramePacer.REDUCED_MOTION_DEEP_IDLE_FPS : FramePacer.DEEP_IDLE_FPS;
     }

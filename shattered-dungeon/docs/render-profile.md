@@ -199,3 +199,27 @@ Same laptop (Intel HD 620, 1280x800, Medium), builds taking turns, with `tests/s
 - **Low gains nothing in a fight:** 31 to 32 fps against 34, and 95% of frames within 67 ms in both.
 - **Turns.** A turn taken on the spot shows first and redoes the tiles one frame later: 18 to 22 ms for the key press, from about 33.
 - **Left.** The worst autosave still holds the page for 80 to 170 ms (184 before). Five ground shaders are built late at Low.
+
+## Long pauses, 1.8.2 against 1.9.0 (2026-12-28)
+
+**In software drawing only** (SwiftShader, 1280x800, a virtual machine without a graphics chip), builds taking turns, with `tests/shattered_situations.js`. Frame
+rates here say nothing about a real device. Counts do, and so does the time the page is held by the processor.
+
+| | 1.8.2 | 1.9.0 |
+|---|---|---|
+| Autosave after 25 new floors: longest hold of the page | 64.1 and 63.6 ms | 31.0 and 31.5 ms |
+| The same: longest single copy | 13.9 and 11.9 ms | 1.5 and 1.2 ms |
+| Automatic graphics, Medium to Low: shaders built late | 14 | 0 |
+| The same: longest hold | 1,065 and 892 ms | 472 and 454 ms |
+| Fight on Low, 44 turns: times the swing's shader was built again | 12 | 0 |
+| The same: time to submit a frame, 95% within | 477 and 466 ms | 217 and 334 ms |
+| Shaders built late after the warm-up, Low and Medium | 10 and 13 | 2 (prepared, not drawn) and 0 |
+
+- **Why a fight was uneven on Low.** three.js destroys a shader with the last material that uses it. The arc of a swing was the only thing drawn with its shader, so each
+  blow built it, used it once and threw it away. `shaderWarmup.ts` now keeps one of its kind, and of the cloth and ground shaders, for the life of the view.
+- **A change of level.** `shaderRehearsal.ts` compiles stand-ins for everything in use against the lights of the next level, a few a frame, and the level changes when they
+  are ready or after 20 s. In software the change came 8 to 9 s later than before.
+- **Autosave.** Floors are sealed, compared and handed to the store one at a time. When the page is left, everything is still written at once.
+- **Idle.** After 45 s without a touch or an event the view is drawn 8 times a second instead of 15 (`framePacer.ts`).
+- **Not done: the 75% resolution step and a steady 30 in Automatic (10.5).** Whether it helps can only be measured on a real chip.
+- **Owed.** `levels`, `fight` and `walk` on the laptop, 1.8.2 and 1.9.0 taking turns. Until then no frame rate of 1.9.0 is known.

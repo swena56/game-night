@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { THEME_META } from '../core/affixData';
 import { AFTERGLOW_SEC, extinguish, newFireLife, stepFire, updateRemaining, type FireLife } from './fireLifecycle';
 import { ContextRecoveryBanner, isIntegratedOrSoftwareGpu, isMobileGpu, probeGpuRenderer, shouldUseGpuTimer } from './mobileGpu';
-import { AutoQualityGovernor } from './autoQuality';
+import { AutoQualityGovernor, type AutoQualityChange } from './autoQuality';
 import { resolveGraphicsSettings, sanitizeGraphicsOverrides, type GraphicsOverrides, type GraphicsQuality } from './graphicsQuality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -98,12 +98,13 @@ import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { beginDeath, poseDeath, type Fallen } from './deaths';
 import { ShaderWarmup } from './shaderWarmup';
+import { ShaderRehearsal } from './shaderRehearsal';
 import { FloorSplats } from './floorSplats';
 import { FramePacer } from './framePacer';
 import { readiness } from './foeJoints';
 import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject, ownedTexture, type FloorStaticGeos } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
-import { bakeLavaLight, buildFissures, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
+import { bakeLavaLight, buildFissures, createFissureMaterial, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, statusLabel, throwActor, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
 
@@ -287,6 +288,10 @@ export class DungeonRenderer {
   /** Auto graphics (phase 6 §3): null when the player picked a preset themselves. */
   private autoGov: AutoQualityGovernor | null = null;
   private autoHold = false;
+  /** A level Auto graphics has chosen, and its shaders being built while this one goes on drawing (REL-20). */
+  private rehearsal: { shaders: ShaderRehearsal; change: AutoQualityChange } | null = null;
+  /** The copies of the last one, kept until the new level has drawn with their shaders. */
+  private rehearsed: { shaders: ShaderRehearsal; until: number } | null = null;
   private lastFrameBusy = false;
   private isSoftwareRenderer = false;
   private contextLossCount = 0;
@@ -631,7 +636,21 @@ export class DungeonRenderer {
     this.shaderWarmup = new ShaderWarmup(this.renderer, (material) => {
       this.metalReflections.apply(material);
       patchPointLightMaterial(material, this.renderer, this.scene);
-    });
+    }, [
+      () => createWaterMaterial(this.waterUniforms, this.tileLightUniforms, this.wallOcclusionUniforms),
+      (pixel) => { // a floor without water beside it
+        const stone = new THREE.MeshStandardMaterial({ map: pixel, normalMap: pixel, roughnessMap: pixel });
+        applyTileLightmap(stone, this.tileLightUniforms, this.wallOcclusionUniforms);
+        return stone;
+      },
+      (pixel) => {
+        const wall = new THREE.MeshStandardMaterial({ map: pixel, normalMap: pixel, roughnessMap: pixel });
+        addCrystalSeams(wall, pixel);
+        return wall;
+      },
+      () => createLavaMaterial(this.lavaUniforms),
+      (pixel) => createFissureMaterial({ map: pixel, glow: pixel }, { value: 1 }),
+    ]);
     try { this.gpuName(); } catch { /* reported as '' */ }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileGpu ? 1 : 2));
     this.renderer.setSize(w, h);
@@ -994,6 +1013,7 @@ export class DungeonRenderer {
   public setAutoQuality(enabled: boolean): void {
     if (!enabled) {
       this.autoGov = null;
+      this.dropRehearsal();
       return;
     }
     const now = performance.now() / 1000;
@@ -1008,15 +1028,55 @@ export class DungeonRenderer {
     return this.autoGov ? { enabled: true, quality: this.autoGov.quality, lastFps: this.autoGov.lastFps, windows: this.autoGov.windows } : { enabled: false };
   }
 
-  public setGraphicsQuality(quality: GraphicsQuality, overrides?: GraphicsOverrides): void {
-    if (overrides !== undefined) this.graphicsOverrides = sanitizeGraphicsOverrides(overrides);
+  private settingsFor(quality: GraphicsQuality, overrides: GraphicsOverrides) {
     const gl = this.renderer.getContext();
     const maxSamples = this.renderer.capabilities.isWebGL2
       ? Math.min(4, Number(gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES)) || 0)
       : 0;
-    const settings = resolveGraphicsSettings(quality, this.graphicsOverrides, {
+    return resolveGraphicsSettings(quality, overrides, {
       pixelRatio: window.devicePixelRatio || 1, mobile: isMobileGpu(), software: this.isSoftwareRenderer, maxSamples,
     });
+  }
+
+  /** Auto graphics wants another level: build its shaders first and change to it when they are there. */
+  private rehearse(change: AutoQualityChange, now: number): void {
+    this.dropRehearsal();
+    const next = this.settingsFor(change.quality, {});
+    const spells = next.particleQuality === 'low' ? 0 : next.particleQuality === 'medium' ? 1 : 3;
+    this.rehearsal = {
+      change,
+      shaders: new ShaderRehearsal(this.renderer, this.scene, [...this.torchPool.map((t) => t.light), ...this.lightPool.all], this.dirLight, {
+        points: next.torchBudget + spells, shadows: next.shadowSize > 0, post: next.postProcessing, reflections: next.reflections,
+      }, now),
+    };
+  }
+
+  private stepRehearsal(now: number): void {
+    if (this.rehearsed && now > this.rehearsed.until) {
+      this.rehearsed.shaders.dispose();
+      this.rehearsed = null;
+    }
+    if (!this.rehearsal) return;
+    const { shaders, change } = this.rehearsal;
+    shaders.step(this.rig.view, 3);
+    if (!shaders.ready(now)) return;
+    this.rehearsal = null;
+    this.setGraphicsQuality(change.quality, {});
+    this.rehearsed = { shaders, until: now + 5000 };
+    this.autoGov?.sync(change.quality, now / 1000); // it is measured from here on
+    this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction);
+  }
+
+  private dropRehearsal(): void {
+    this.rehearsal?.shaders.dispose();
+    this.rehearsed?.shaders.dispose();
+    this.rehearsal = this.rehearsed = null;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality, overrides?: GraphicsOverrides): void {
+    if (this.rehearsal) this.dropRehearsal(); // somebody else has chosen meanwhile
+    if (overrides !== undefined) this.graphicsOverrides = sanitizeGraphicsOverrides(overrides);
+    const settings = this.settingsFor(quality, this.graphicsOverrides);
     const key = JSON.stringify([quality, settings]);
     this.gfxQuality = quality;
     const wantSamples = settings.postProcessing ? settings.postSamples : 0;
@@ -7199,6 +7259,7 @@ export class DungeonRenderer {
     this.contextLossCount++;
     // a GPU reset is not a frame-rate problem: Auto graphics stays on Low for the rest of this session
     this.autoGov?.capAt('low');
+    this.dropRehearsal();
     this.programKeeper.clear();
     this.shaderWarmup.reset();
     this.gpuTimer?.dispose();
@@ -7448,7 +7509,7 @@ export class DungeonRenderer {
 
   /**
    * Is anything moving that needs the full frame rate (#2588 item 3)? A turn-based game spends most of its time
-   * waiting for input; warm idle targets 30 fps and calm deep idle steps down to 15 fps (framePacer.ts).
+   * waiting for input; warm idle targets 30 fps and calm deep idle steps down to 15 fps, and to 8 once nobody has touched it for 45 s (framePacer.ts).
    */
   private isBusy(now: number): boolean {
     if (!this.fpsAutoChecked || this.rig.photoMode) return true;
@@ -7571,13 +7632,11 @@ export class DungeonRenderer {
       if (this.fpsSampleFrames >= 120) this.fpsAutoChecked = true;
     }
     // Auto graphics (phase 6 §3): only back-to-back busy frames measure the GPU; idle frames are throttled on purpose
-    if (this.autoGov && !this.autoHold) {
+    if (this.autoGov && !this.autoHold && !this.rehearsal) {
       const change = this.autoGov.sample(frameSec, now / 1000, busy && this.lastFrameBusy);
-      if (change) {
-        this.setGraphicsQuality(change.quality, {});
-        this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction);
-      }
+      if (change) this.rehearse(change, now);
     }
+    if (this.rehearsal || this.rehearsed) this.stepRehearsal(now);
     this.lastFrameBusy = busy;
 
     // Brief hit-stop freeze on crits, kills & boss slams for tactile punchiness
@@ -8411,6 +8470,7 @@ export class DungeonRenderer {
     programKeepers.delete(this.programKeeper);
     this.programKeeper.dispose();
     this.shaderWarmup.dispose();
+    this.dropRehearsal();
     this.works.clear();
     window.clearTimeout(this.contextLostTimer);
     this.crashed = true;

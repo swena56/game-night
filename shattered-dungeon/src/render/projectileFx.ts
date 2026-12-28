@@ -393,6 +393,10 @@ export class TemporaryLightPool {
     this.setMaxLights(maxLights);
   }
 
+  get all(): THREE.PointLight[] {
+    return this.lights.map((l) => l.light);
+  }
+
   setMaxLights(max: number): void {
     this.maxLights = Math.max(0, max);
     while (this.lights.length > this.maxLights) {

@@ -1,9 +1,9 @@
-# Playing 1.5 and 1.6 by hand
+# Playing Torchworn by hand
 
 For the owner. Four sittings, about 90 minutes in all (a guess), and one measurement. Every balance figure so far comes from test players,
 which don't get bored, confused or annoyed. Contains spoilers.
 
-**Before:** the build in Settings, Gameplay, "Copy my play notes" should begin with 1.6. Turn on **Keep play notes on this device** there.
+**Before:** the build in Settings, Gameplay, "Copy my play notes" should begin with 1.9 (1.8.2 until that is out). Turn on **Keep play notes on this device** there.
 If something annoys you, write the floor and one line. No need to explain it.
 
 **Notes so far**
@@ -56,6 +56,16 @@ This settles #2782, #2783 and #2787, and closes TW-502.
 - [ ] Do deaths look right? They were rebuilt in 1.6.1. Name the worst one
 - [ ] Twelve creatures were rebuilt in 1.6. Did you ever take one for another in torchlight?
 - [ ] Which three creatures look weakest now?
+- [ ] A kick was rebuilt in 1.8.2: a leg, a flight, a landing. Can you see where a foe will land before you kick?
+
+## Pictures and sound: two answers that close a page
+
+- [ ] Gilded Husk, Cistern Jelly, Cinder Herald and Cutpurse Shade were rebuilt in 1.7. Do they look finished? (TW-501)
+- [ ] Hear ten seconds of each region with your eyes shut. How many of five can you name? Then hear Vex and Auric in their fights: do their themes suit them? (TW-503)
+
+## One full run
+
+- [ ] From floor 1 to an ending, over as many evenings as you like, with play notes on. How long was it, and where did it drag?
 
 ## One hard dungeon, if you like
 

@@ -225,6 +225,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   .spd-floor-badge .spd-hint-line, .spd-cam-rot, .spd-floor-region, .spd-floor-mod-name { display: none; }
   .spd-cam-bar .spd-btn { width: 38px; min-width: 38px; height: 38px; min-height: 38px; }
   .spd-minimap-wrap { position: absolute; z-index: 25; top: calc(100% + 5px); right: 0; background: var(--ob-1); }
+  .spd-hud-top:has(.spd-minimap-wrap) { z-index: 23; } /* the map was asked for: tips, foe cards and notices stay under it (#2803) */
   .spd-log { padding: 2px 7px; font-size: var(--spd-fs-md); line-height: 1.2; }
   .spd-log:not(.spd-log-expanded):not(.spd-log-offer) .spd-log-line:nth-last-child(n + 3) { display: none; }
   .spd-act { min-height: 38px; padding: 3px 9px 3px 11px; }
@@ -374,7 +375,7 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
   }
   .spd-tip-head strong { font-size: 14px; line-height: 1.15; }
   .spd-tip-body { margin: 2px 0 5px; font-size: var(--spd-fs-md); line-height: 1.25; }
-  .spd-tip-actions .spd-btn { min-height: 32px; padding: 3px 10px; font-size: var(--spd-fs-md); }
+  .spd-tip-actions .spd-btn { min-height: 40px; padding: 3px 10px; font-size: var(--spd-fs-md); }
   /* the portrait's gilt stud already says there are points to spend */
   .tw-strip .tw-tag-gold { display: none; }
 }

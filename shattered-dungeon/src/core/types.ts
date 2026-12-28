@@ -1429,6 +1429,8 @@ export type SimEvent = (
   | { type: 'brewed'; actorId: string; x: number; y: number; parts: number; color: string }
   | { type: 'trap_triggered'; x: number; y: number; kind: TrapKind }
   | { type: 'explosion'; x: number; y: number; radius: number; color: string }
+  /** a party found a page: it goes in each player's own journal */
+  | { type: 'lore_found'; loreId: string }
   | { type: 'item_pickup'; x: number; y: number; itemName: string; /** rarity rank 0–5 (itemRarity.ts) */ rarity?: number; /** coins picked up */ gold?: number; /** a pile worth a flourish */ hoard?: boolean }
   /** Economy overhaul: a merchant is met for the first time; and coin changed hands. */
   | { type: 'merchant_met'; kind: import('./economy').MerchantKind; title: string; subtitle: string; x: number; y: number; actorId?: string }

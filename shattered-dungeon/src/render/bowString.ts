@@ -15,6 +15,7 @@ export function createBowString(top: V3, bottom: V3): THREE.Group {
   const mat = sharedMat('hero_bowstring', () => new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.5 }));
   const half = (from: V3) => {
     const pivot = new THREE.Group();
+    pivot.name = 'bowStringHalf'; // named, or mergeParts bakes the two halves into one and nothing can bend
     pivot.position.set(...from);
     // one unit long, hanging down its own -y: posing it is a turn and a stretch
     pivot.add(limb(mat, [0, 0, 0], [0, -1, 0], 0.004, 0.004, 5));
@@ -22,6 +23,7 @@ export function createBowString(top: V3, bottom: V3): THREE.Group {
   };
   g.add(half(top), half(bottom));
   const arrow = new THREE.Group();
+  arrow.name = 'nockedArrow';
   const wood = sharedMat('bow_arrow_shaft', () => new THREE.MeshStandardMaterial({ color: 0xb08a5b, roughness: 0.8 }));
   const head = sharedMat('bow_arrow_head', () => new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.5 }));
   arrow.add(part(new SmoothCylinder(0.007, 0.007, 0.34, 6), wood, [0, 0, 0.17], [Math.PI / 2, 0, 0]));

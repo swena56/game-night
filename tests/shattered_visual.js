@@ -3,6 +3,7 @@
 //   node tests/shattered_visual.js boss-5 shop         only scenes whose name begins so
 //   node tests/shattered_visual.js --update boss-5     keep today's picture as the new baseline, after looking at it
 //   node tests/shattered_visual.js --twice             draw every scene twice, once in a page of its own, and compare the two (is it repeatable?)
+//   node tests/shattered_visual.js --fights            draw the eight fights of docs/fight-pictures and its page (TW-104: can people read a fight?)
 // Build the bundle first. Exit 1: a scene looks different. Look at report.html; keep a new picture only when the change was meant.
 //
 // Nothing moves by itself here: once the game is up, the page's clock, its animation frames and Math.random belong to this
@@ -15,15 +16,16 @@ const { chromium } = require('playwright-core');
 const { passTitle } = require('./shattered_title');
 
 const args = process.argv.slice(2);
-const UPDATE = args.includes('--update');
+const UPDATE = args.includes('--update') || args.includes('--fights');
 const TWICE = args.includes('--twice');
+const FIGHTS = args.includes('--fights');
 const ONLY = args.filter((a) => !a.startsWith('--'));
 const ROOT = path.resolve(__dirname, '..');
-const KEPT = path.join(__dirname, 'visual-baselines', 'torchworn');
+const KEPT = FIGHTS ? path.join(ROOT, 'shattered-dungeon', 'docs', 'fight-pictures') : path.join(__dirname, 'visual-baselines', 'torchworn');
 const OUT = process.env.OUT || path.join(process.env.TMPDIR || '/tmp', 'torchworn-visual');
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(KEPT, { recursive: true });
-if (UPDATE && !ONLY.length && !args.includes('--all')) { console.error('--update needs the scenes to keep (or --all, after looking at each)'); process.exit(2); }
+if (UPDATE && !FIGHTS && !ONLY.length && !args.includes('--all')) { console.error('--update needs the scenes to keep (or --all, after looking at each)'); process.exit(2); }
 
 /** `blocks`: share of blocks that may differ. `step`: how far a block's mean colour may move, of 255, before it counts. */
 const TOLERANCE = { blocks: 0.02, step: 12 };
@@ -35,7 +37,7 @@ const PHONE = { width: 390, height: 844 };
 // `shows` has to hold when the picture is taken: a stage that failed to build must not become a baseline.
 // Each scene sets the stage inside the page. `e` is the engine, `r` the view, `h` the helpers below. `shot`: 'view' is the
 // drawn world alone, 'page' everything on screen.
-const SCENES = {
+const LOOKS = {
   // the five regions, torch lit
   'region-1-cisterns': { set: (e, r, h) => h.floor(2) }, 'region-2-gaol': { set: (e, r, h) => h.floor(7) }, 'region-3-warren': { set: (e, r, h) => h.floor(12) },
   'region-4-underhold': { set: (e, r, h) => h.floor(17) }, 'region-5-sanctum': { set: (e, r, h) => h.floor(22) },
@@ -63,6 +65,23 @@ const SCENES = {
   'phone-pack': { shot: 'page', size: PHONE, set: (e, r, h) => { h.floor(2); h.pack(); }, press: '[data-spd-bag]', wait: '.spd-inventory, [data-testid="inventory"], .spd-modal' },
   'phone-shop': { shot: 'page', size: PHONE, set: (e, r, h) => h.shop(), press: '[data-spd-shop]', wait: '.spd-mk' },
 };
+
+/**
+ * Eight fights for five people to read (docs/ROADMAP.md, TW-104): what is about to happen, and what would you do? Every mark
+ * is made by the rules themselves: a foe is put near the hero and takes its turns until it raises its blow.
+ */
+const FIGHT_SCENES = {
+  '1-arc': { set: (e, r, h) => { h.arena(12); h.raise('brute', 0, -1); }, shows: (e) => e.getFloor().enemies.some((f) => f.windup?.tiles.length) },
+  '2-line': { set: (e, r, h) => { h.arena(22); h.raise('scorpio', 0, -4); }, shows: (e) => e.getFloor().enemies.some((f) => f.windup?.tiles.length) },
+  '3-ring': { set: (e, r, h) => { h.arena(7); h.raise('spark_automaton', 1, -1); }, shows: (e) => e.getFloor().enemies.some((f) => f.windup?.tiles.length) },
+  '4-keg': { set: (e, r, h) => { h.arena(7); const f = e.getFloor(), at = e.state.hero; f.chests.length = 0; f.barrels.push({ id: 'pic_keg', x: at.x, y: at.y - 1, kind: 'explosive', intact: true }); h.foes(['skeleton', 'skeleton', 'prison_guard'], false, [[0, -4], [-1, -5], [1, -5]], true); }, shows: (e) => e.getFloor().barrels.length === 1 && e.getVisibleEnemies().length === 3 },
+  '5-lava': { set: (e, r, h) => { h.arena(22); const f = e.getFloor(), at = e.state.hero; for (const [x, y] of [[-1, -2], [0, -2], [1, -2], [-1, -3], [0, -3], [1, -3], [2, -2]]) f.tiles[(at.y + y) * f.width + at.x + x].type = window.__tiles.Lava; f.chests.length = 0; h.foes(['shade_duelist'], false, [[0, -1]], true); }, shows: (e) => e.getVisibleEnemies().length === 1 },
+  '6-mender': { set: (e, r, h) => { h.arena(17); e.getFloor().chests.length = 0; h.foes(['golem', 'gilded_chaplain'], false, [[0, -2], [2, -4]], true); const g = e.getFloor().enemies.find((f) => f.kind === 'golem'); g.hp = Math.ceil(g.maxHp / 3); h.settle(); }, shows: (e) => e.getVisibleEnemies().length === 2 },
+  '7-swarmed': { set: (e, r, h) => { h.arena(2); const f = e.getFloor(), at = e.state.hero; for (let x = -4; x <= 4; x++) if (x) f.tiles[(at.y + 1) * f.width + at.x + x].type = window.__tiles.Wall; f.chests.length = 0; e.state.hero.hp = Math.ceil(e.state.hero.maxHp * 0.4); h.foes(['rat', 'rat', 'rat', 'gnoll'], false, [[-1, -2], [1, -2], [0, -3], [2, -3]], true); }, shows: (e) => e.getVisibleEnemies().length === 4 },
+  '8-guardian': { set: (e, r, h) => { h.boss(15); const why = e.debugBossAttack('piston_line') ?? null; if (why) throw new Error(why); h.settle(); }, shows: (e) => e.getFloor().enemies.some((f) => f.isBoss && f.windup?.tiles.length) },
+};
+for (const scene of Object.values(FIGHT_SCENES)) Object.assign(scene, { shot: 'page', size: PHONE });
+const SCENES = FIGHTS ? FIGHT_SCENES : LOOKS;
 
 /** Runs before the page's own code. Live until `__still()`; from then on time passes only in `__frames(n)`. */
 function hold() {
@@ -104,10 +123,24 @@ function helpers(e, r) {
     Object.assign(hero, { x: near.x, y: near.y });
     settle();
   };
-  T.foes = (kinds, beside) => {
+  /** One foe awake at this distance, taking its turns until it marks the ground. The hero only stands and heals. */
+  T.raise = (kind, x, y) => {
     const h = e.state.hero;
-    const at = beside ? [[0, -1]] : [[-3, -2], [-1, -3], [1, -3], [3, -2], [-3, 1], [3, 1]];
-    kinds.forEach((k, i) => e.debugSpawnEnemyAt(k, h.x + at[i][0], h.y + at[i][1], { asleep: !beside }));
+    e.getFloor().chests.length = 0;
+    e.debugSpawnEnemyAt(kind, h.x + x, h.y + y);
+    const foe = f().enemies.find((q) => q.kind === kind);
+    const own = h.maxHp;
+    h.maxHp = 9999; // its ordinary blows come first, and must not end the run
+    for (let n = 0; n < 60 && !foe.windup?.tiles.length; n++) { h.hp = h.maxHp; h.statuses.length = 0; foe.hp = foe.maxHp; foe.aiState = 'hunting'; e.waitTurn(); }
+    h.maxHp = own;
+    h.hp = Math.ceil(own * 0.7);
+    settle();
+  };
+  T.foes = (kinds, beside, spots, awake) => {
+    const h = e.state.hero;
+    const at = spots ?? (beside ? [[0, -1]] : [[-3, -2], [-1, -3], [1, -3], [3, -2], [-3, 1], [3, 1]]);
+    kinds.forEach((k, i) => e.debugSpawnEnemyAt(k, h.x + at[i][0], h.y + at[i][1], { asleep: !beside && !awake }));
+    if (awake) for (const q of f().enemies) { q.aiState = 'hunting'; q.alerted = true; }
     settle();
   };
   /** Stand where most water or lava is near, on dry ground, on whichever of these floors has most. */
@@ -190,6 +223,7 @@ async function openRun(browser, base, scene) {
   await page.evaluate(() => {
     const e = window.__spdDebug.engine(), r = window.__spdDebug.renderer();
     document.documentElement.classList.add('still');
+    r.setAutoQuality(false); // under a clock of our own it would judge the frame rate, and say so on the screen
     r.setGraphicsQuality('medium', { resolutionScale: 1 });
     window.__still();
     window.__fresh = JSON.stringify(e.exportState());
@@ -214,6 +248,11 @@ async function draw(open, scene) {
   }, { set: scene.set.toString(), help: helpers.toString(), title: Boolean(scene.title), index: Object.values(SCENES).indexOf(scene) });
   // React draws the panels between frames of the view, so a little real time goes by while the scene's own stands still
   for (let i = 0; i < 4; i++) { await page.evaluate(() => window.__frames(18)); await page.waitForTimeout(40); }
+  if (FIGHTS) {
+    const tips = page.getByText('No more tips', { exact: true });
+    for (let i = 0; i < 6; i++) { if (await tips.count()) await tips.first().click({ timeout: 2000 }).catch(() => {}); await page.evaluate(() => window.__frames(18)); await page.waitForTimeout(150); }
+    await page.evaluate(() => { const e = window.__spdDebug.engine(); e.state.log = e.state.log.filter((l) => !/DEBUG|bounty/i.test(l.text)); e.events.emit({ type: 'state_updated' }); });
+  }
   if (scene.press) { await page.locator(scene.press).first().click({ timeout: 15000 }); }
   if (scene.ending) {
     await page.locator('[data-testid="ending-scene"]').waitFor({ timeout: 20000 });

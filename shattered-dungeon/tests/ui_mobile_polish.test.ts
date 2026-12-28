@@ -96,6 +96,6 @@ describe('mobile portrait HUD compaction and action labels', () => {
 
     const tipPhoneBlock = css.slice(css.lastIndexOf('@container spd (max-width: 599px) {'));
     expect(tipPhoneBlock).toMatch(/\.spd-tip-card\s*\{[^}]*width:\s*auto/);
-    expect(tipPhoneBlock).toMatch(/\.spd-tip-actions \.spd-btn\s*\{[^}]*min-height:\s*32px/);
+    expect(tipPhoneBlock).toMatch(/\.spd-tip-actions \.spd-btn\s*\{[^}]*min-height:\s*40px/);
   });
 });

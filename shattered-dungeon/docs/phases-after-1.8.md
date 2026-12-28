@@ -2,7 +2,8 @@
 
 Written 28 December 2026 against 1.8.0 (`9c846b9e` on `main`, pushed). Five phases, from 1.8.0 to a finished 2.0. Contains spoilers.
 
-**Status: a proposal.** Phases 8 to 12 are not approved yet, and each one needs the owner's word to start. Every merge, push, tag, restart and deploy, and marking
+**Status, 28 December.** What needs no person and no device is built, on the branch `torchworn-1.9`: 8.2, 8.3, the fight pictures (9.6), 10.3, 10.6, most of 10.2 and 10.5, 12.4, and a draft of
+12.1. Left are the sittings and devices of phase 9, what follows from them (10.7, 10.8, 11), the owner's decisions (12.2, 12.3), and the steps that need a yes: merge, tag, nightly, deploy, reports. Every merge, push, tag, restart and deploy, and marking
 reports, still needs its own yes. What was approved on 27 December is in [ROADMAP.md](ROADMAP.md#18-what-to-do-next-and-why), section 18.
 
 The numbers carry on from the earlier phase plan, a page kept outside this repository. What its phases 1 to 7 left open is taken up here, and its phase 8, "Finish", is phase 12. File names are relative to `shattered-dungeon/` unless they begin with `../`. "TW" numbers are the work items in the roadmap.

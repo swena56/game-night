@@ -773,6 +773,11 @@ The seven nightlies in a row (TW-002) start again with the first one on 1.6.1. T
 1.7 and 1.8 (the title, the portrait, when tips come up) and their reference pictures had not been renewed. They have been now, from the runner's own
 drawings. **Renew them in the same change that alters a screen.** The six newest reports are answered too ([list](open-reports-2026-12-28.md)).
 
+**And in 1.9.0** (28 December, built and not yet merged). **The view had been broken for every Thornstalker since 1.6.1** (REL-22), and is mended; a new script now plays all six heroes on the real page. Three long pauses are shorter: the change of level under Automatic graphics, the first autosave after many new floors, and the swing in
+a fight on Low ([figures](render-profile.md), in software drawing only). Three rules moved into `core/actions/`: torn pages, contracts of the Endless Depths, and what is used up on gear.
+A party could own runes, sparks and pages and do nothing with them. What the two engines share is now on one page: [ONE_RULEBOOK.md](ONE_RULEBOOK.md). The eight fight pictures of TW-104 exist
+again: [fight-pictures](fight-pictures/README.md).
+
 ### What each answer leads to
 
 | Asked after playing | If the answer is | Then |

@@ -23,6 +23,7 @@ const KINDS: readonly (readonly Switch[])[] = [
   // creatures, plain and armoured, and a chest's lid
   ['skinned', 'lit', 'model'],
   ['skinned', 'lit', 'model', 'metal'],
+  ['skinned', 'lit', 'model', 'both'], // cloth
   ['lit', 'model', 'shadowed', 'map', 'normalMap'],
   // a fight: slashes, rings, halos, marks over heads
   ['clear', 'both'],
@@ -30,6 +31,8 @@ const KINDS: readonly (readonly Switch[])[] = [
   ['clear', 'inside'],
   ['both'],
   ['clear', 'both', 'map'],
+  ['clear', 'untoned'], // a slash's: the only user of its shader, which was built anew for every blow
+  ['skinned'], // a creature in one flat colour as it is hit
   ['sprite', 'clear', 'map'],
   ['sprite', 'clear', 'map', 'untoned'],
   // room themes, fittings, planting
@@ -49,21 +52,21 @@ const KINDS: readonly (readonly Switch[])[] = [
   ['instanced', 'tinted', 'lit', 'shadowed', 'metal', 'map', 'relief'],
 ];
 
-function standIn(kind: readonly Switch[], pixel: THREE.Texture): THREE.Object3D {
+function standIn(kind: readonly Switch[], pixel: THREE.Texture, ground?: THREE.MeshStandardMaterial): THREE.Object3D {
   const is = (s: Switch) => kind.includes(s);
   const map = is('map') ? pixel : null;
   if (is('sprite')) return new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: !is('untoned') }));
   const look = { map, vertexColors: is('colours'), transparent: is('clear'), side: is('both') ? THREE.DoubleSide : is('inside') ? THREE.BackSide : THREE.FrontSide };
-  const material = is('lit')
+  const material = ground ?? (is('lit')
     ? new THREE.MeshStandardMaterial({
       ...look,
       metalness: is('metal') ? 1 : 0,
       normalMap: is('relief') || is('normalMap') ? pixel : null,
       roughnessMap: is('relief') ? pixel : null,
     })
-    : new THREE.MeshBasicMaterial(look);
+    : new THREE.MeshBasicMaterial({ ...look, toneMapped: !is('untoned') }));
   // see-through and two-sided at once is drawn back first, then front, unless told otherwise
-  material.forceSinglePass = is('clear') && is('both');
+  if (!ground) material.forceSinglePass = is('clear') && is('both');
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
@@ -79,18 +82,26 @@ export class ShaderWarmup {
   private readonly held: THREE.Object3D[] = [];
   private pixel: THREE.DataTexture | null = null;
 
-  /** `prepare` does to a material what the scene does before it draws one, since that changes the shader. */
-  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly prepare: (material: THREE.Material) => void) {}
+  /**
+   * `prepare` does to a material what the scene does before it draws one, since that changes the shader. `grounds` make
+   * the surfaces with shaders of their own (water, lava, seams), which no combination of switches can stand in for.
+   */
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly prepare: (material: THREE.Material) => void,
+    private readonly grounds: readonly ((pixel: THREE.Texture) => THREE.MeshStandardMaterial)[] = [],
+  ) {}
 
   get done(): boolean {
-    return this.held.length === KINDS.length;
+    return this.held.length === KINDS.length + this.grounds.length;
   }
 
   /** Hand the driver the next kind. `target` is what the scene is drawn to: the shaders for the screen differ. */
   step(scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null): void {
     if (this.done) return;
     this.pixel ??= new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
-    const object = standIn(KINDS[this.held.length], this.pixel);
+    const at = this.held.length;
+    const object = at < KINDS.length ? standIn(KINDS[at], this.pixel) : standIn(['instanced', 'tinted', 'shadowed'], this.pixel, this.grounds[at - KINDS.length](this.pixel));
     this.held.push(object); // first, so one that fails is not tried again in every quiet frame
     this.prepare((object as THREE.Mesh).material as THREE.Material);
     const before = this.renderer.getRenderTarget();
