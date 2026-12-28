@@ -1,7 +1,7 @@
 # Torchworn: current state
 
-Written 27 December 2026 for 1.6.1. It replaces the snapshot of 1.1.0. When it ages, replace it rather than patch it. What to do about it is in
-[ROADMAP.md](ROADMAP.md), section 18. Contains spoilers.
+Written 28 December 2026 for 1.8.2. It replaces the snapshot of 1.6.1. When it ages, replace it rather than patch it. What to do about it is in
+[ROADMAP.md](ROADMAP.md), section 18, and phase by phase in [phases-after-1.8.md](phases-after-1.8.md). Contains spoilers.
 
 ## In short
 
@@ -12,20 +12,20 @@ Written 27 December 2026 for 1.6.1. It replaces the snapshot of 1.1.0. When it a
 
 ## What was run
 
-The nightly of 27 December on 1.6.0 (`cb83b3ea`), and the weekly fuzz on 1.5.1.
+The nightly of 28 December on 1.8.0 (`9c846b9e`, GitHub run 52280809843), and the weekly fuzz on 1.5.1. 1.8.2 changes no foe, item or floor, and in fights only this: a sealed duel ends when its champion joins you, and a fading ally drops what it carried (`RULESET` 7).
 
 | Check | Result |
 |---|---|
-| Unit tests, balance files included | Pass; about 2,200 are written, in 304 files |
+| Unit tests, balance files included | Pass; about 2,290 are written, in 320 files |
 | 10,800 fixed floors and 2,700 fresh ones | No failure |
-| 120 careful runs, Normal | **36 won, 30%** (band 15–35%): Runecaster 2 of 20, Thornstalker 5, Duelist 5, Vanguard 7, Cleric 7, Nightblade 10. Twenty runs can't rank six heroes |
-| **168 full runs, every test player** | **Two faults, both fixed in 1.6.1.** A hero killed by gas gained a level from a foe the same gas killed next, and the run ended lost with 5 health. One test player walked between two tiles for 400 steps: its own mistake, not the game's |
+| 120 careful runs, Normal | **36 won, 30%** (band 15–35%): Runecaster 2 of 20, Thornstalker 5, Duelist 5, Vanguard 7, Cleric 7, Nightblade 10. The same seeds gave the same wins, hero by hero, as on 1.6.0: 1.7 and 1.8 didn't change the fights. Twenty runs can't rank six heroes |
+| 168 full runs, every test player | **47 won, 28%**, median last floor 22. No broken rule, no run without an end, no replay that differed. The two faults of the last sweep are gone |
 | Guardians against every build, co-op and match modes, determinism, memory | Pass |
 | One floor in Firefox and in WebKit | Pass |
-| Fixed pictures | Pass, for the first time since the 1.5 backpack |
-| Weekly fuzz, each run saved and reopened | Pass |
+| Fixed pictures | 23 of 28 the same. The other five show what 1.7 and 1.8 changed on purpose (title, shop, tips, buttons); new ones are drawn with 1.8.2 |
+| Weekly fuzz, each run saved and reopened | Pass on 1.5.1; not run since |
 
-Play figures from the sweep of 1.5.1: 53% of ordinary fights and 23% of guardian fights cost no health, the room makes 3.3% of kills, the torch is out for 0.8% of turns, and 48 of 56 wins took the same ending.
+Play figures from the 168 runs: 54% of ordinary fights and 21% of guardian fights cost no health, the room makes 2% of kills, the torch is out for 1% of turns, and 38 of 47 wins took the same ending.
 
 ## What nobody knows
 
@@ -34,7 +34,7 @@ Play figures from the sweep of 1.5.1: 53% of ordinary fights and 23% of guardian
 3. Whether people notice the dark, the signs or the story
 4. How it runs, and how warm it gets, on phones
 5. Whether four people can finish an evening in co-op, and how long they wait for each other
-6. Whether it can be finished by keyboard alone, or by screen reader
+6. Whether someone who relies on a keyboard, a switch or a screen reader can finish it unaided. A script can, over five floors: [access-runs.md](access-runs.md)
 
 [hand-play-1.5.md](hand-play-1.5.md) and [play-session-sheet.md](play-session-sheet.md) are how to find out.
 
@@ -43,8 +43,8 @@ Play figures from the sweep of 1.5.1: 53% of ordinary fights and 23% of guardian
 | Where | What | Next |
 |---|---|---|
 | Floors 6 and 7 | One dungeon of the sweep, `N361-9`, killed 16 of 18 runs there, whichever hero went in. Hard, not unfair: see [balance-report.md](balance-report.md) | Play it, then look at deaths by floor in the nightly |
-| Floor 21 | A typical run takes 305 damage there, against 85 on floor 19 | Phase 3, if play agrees |
-| Frame time | Measured by situation on one laptop at Medium: nine foes about 25 frames a second (21 in 1.6.0), a walk 26. **Short of a steady 30.** Most stairs take 0.1 to 0.3 s. See [render-profile.md](render-profile.md) | Phase 4, then devices |
+| Floors 21 and 22 | A typical run takes 137 damage on floor 21 and 342 on floor 22, against 89 on floor 19 and about 105 on 16 to 18. Floors 22 to 24 end 36 of the 121 lost runs. In the sweep before, with other dungeons, floor 21 was the peak with 305: the region is hard, not one floor of it | Phase 11, if play agrees |
+| Frame time | Measured by situation on one laptop at Medium: nine foes about 25 frames a second (21 in 1.6.0), a walk 26. **Short of a steady 30.** Most stairs take 0.1 to 0.3 s. See [render-profile.md](render-profile.md) | Phases 9 and 10 |
 | Some Mali phones | Lose the 3D view after about 15 minutes, and recover (REL-4) | An hour on such a phone |
 | Two engines | Solo and co-op rules are written twice ([TECHNICAL_DEBT.md](TECHNICAL_DEBT.md), D-01) | One rule a phase |
 | Origins | Some numbers and names follow Shattered Pixel Dungeon (REL-1) | The owner's decision |

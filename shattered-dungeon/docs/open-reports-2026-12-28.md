@@ -25,12 +25,12 @@ at the end of list 1, from the local inbox.
 | Report | Asked for | Where it is |
 |---|---|---|
 | #2787 | Better attack animations for foes | Built as TW-502; your look in motion settles it ([hand-play-1.5.md](hand-play-1.5.md)) |
-| #2797 | A painted panel "looks weird" | 1.8.1: it stood askew and its figures had sunk into the board |
+| #2797 | A painted panel "looks weird" | 1.8.2: it stood askew and its figures had sunk into the board |
 | #2798 | The interface size buttons do nothing | 1.5.1 |
-| #2799 | A kick can't be seen | 1.8.1: a leg, a flight, a landing |
-| #2800 | An altar doesn't answer a tap | 1.8.1, from beside it or from afar |
-| #2801 | Pictures in the alchemy pot | 1.8.1 |
-| #2802 | Locked in a sealed room with no foe | 1.8.1: the champion had been turned to the hero's side. A run stuck in one opens by itself |
+| #2799 | A kick can't be seen | 1.8.2: a leg, a flight, a landing |
+| #2800 | An altar doesn't answer a tap | 1.8.2, from beside it or from afar |
+| #2801 | Pictures in the alchemy pot | 1.8.2 |
+| #2802 | Locked in a sealed room with no foe | 1.8.2: the champion had been turned to the hero's side. A run stuck in one opens by itself |
 
 ## 2. Close without building
 

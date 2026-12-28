@@ -37,7 +37,7 @@ enough that old failing-seed records stop meaning anything.
    It covers the type check, the unit/integration suite without the long balance bands, 1,080 generated floors, and
    6 short bot runs with stall/loop detection.
 2. **Long gate** (CI `Torchworn nightly`, or `npm run check:nightly` locally, ~25 min on 4 cores): the full vitest
-   suite, 10,800 floors, 60 full bot runs, the co-op/PvP mode sweep and determinism checks. A release needs a green
+   suite, 10,800 floors, 168 full bot runs, the co-op/PvP mode sweep and determinism checks. A release needs a green
    nightly on the commit, or the same commands run by hand.
 3. **Browser check** (from the repository root, against a running dev server): `node tests/shattered_browser.js` plus the phone checks (`tests/shattered_phone_shop.js`,
    `tests/shattered_qol_browser.js`).

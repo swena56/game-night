@@ -46,6 +46,7 @@ jobs:
           export CHROMIUM="$(command -v google-chrome || command -v chromium)"
           node tests/shattered_browser.js
           node tests/shattered_phase6_browser.js
+          node tests/shattered_input_browser.js
       - name: Phone and desktop restore and inventory regression
         working-directory: .
         run: |

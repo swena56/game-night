@@ -1,15 +1,15 @@
 import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
-import { fp as y, e9 as u, U as h, fS as m } from "./shattered-chunk-gameNightEntry-DLQ3eJlq.js";
+import { dS as y, dT as u, U as h, dU as m } from "./shattered-chunk-gameNightEntry-BnObG7UT.js";
 const x = (r, a) => Math.max(Math.abs(r.x - a.x), Math.abs(r.y - a.y)) === 1;
 function w({ state: r, myId: a, send: i }) {
   if (r.match) return null;
-  const n = m(r.offers, r.heroes, r.turnId).filter((t) => !t.agreed), l = n.filter((t) => t.to === a), c = n.filter((t) => t.from === a);
-  return !l.length && !c.length ? null : /* @__PURE__ */ s.jsxs("div", { className: "spd-party-offers", role: "status", "data-testid": "party-offers", children: [
-    l.map((t) => {
-      const d = r.heroes[t.from], p = [0, 1, 2, 3].every((f) => r.heroes[a].quickslots[f]);
+  const n = m(r.offers, r.heroes, r.turnId).filter((t) => !t.agreed), d = n.filter((t) => t.to === a), l = n.filter((t) => t.from === a);
+  return !d.length && !l.length ? null : /* @__PURE__ */ s.jsxs("div", { className: "spd-party-offers", role: "status", "data-testid": "party-offers", children: [
+    d.map((t) => {
+      const c = r.heroes[t.from], p = [0, 1, 2, 3].every((f) => r.heroes[a].quickslots[f]);
       return /* @__PURE__ */ s.jsxs("div", { className: "spd-party-offer", children: [
         /* @__PURE__ */ s.jsxs("span", { children: [
-          /* @__PURE__ */ s.jsx("strong", { children: d.playerName }),
+          /* @__PURE__ */ s.jsx("strong", { children: c.playerName }),
           " ",
           t.kind === "swap" ? "wants to trade places with you." : `offers you ${t.itemName}.${p ? " It will replace quick slot 4." : ""}`
         ] }),
@@ -17,7 +17,7 @@ function w({ state: r, myId: a, send: i }) {
         /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: () => i({ type: "party_answer", targetHeroId: t.from, yes: !1 }), children: "No" })
       ] }, t.from);
     }),
-    c.map((t) => /* @__PURE__ */ s.jsxs("div", { className: "spd-party-offer spd-hint-line", children: [
+    l.map((t) => /* @__PURE__ */ s.jsxs("div", { className: "spd-party-offer spd-hint-line", children: [
       "Waiting for ",
       r.heroes[t.to].playerName,
       " to answer."
@@ -27,17 +27,17 @@ function w({ state: r, myId: a, send: i }) {
 function N({ state: r, myId: a, send: i }) {
   const n = r.heroes[a];
   if (r.match || !n || n.dead || n.downed) return null;
-  const l = r.floors[r.currentDepth], c = r.turnMode === "combat", t = r.heroOrder.map((e) => r.heroes[e]).filter((e) => !!(e && e.id !== a && !e.dead && !e.downed)), d = t.filter((e) => x(e, n)), p = [];
+  const d = r.floors[r.currentDepth], l = r.turnMode === "combat", t = r.heroOrder.map((e) => r.heroes[e]).filter((e) => !!(e && e.id !== a && !e.dead && !e.downed)), c = t.filter((e) => x(e, n)), p = [];
   for (let e = -1; e <= 1; e++) for (let o = -1; o <= 1; o++)
-    y(l, n.x + o, n.y + e)?.type === u.DoorClosed && p.push({ x: n.x + o, y: n.y + e });
-  const f = (e) => r.breach?.x === e.x && r.breach.y === e.y && r.breach.depth === l.depth ? r.breach.ready : [];
+    y(d, n.x + o, n.y + e)?.type === u.DoorClosed && p.push({ x: n.x + o, y: n.y + e });
+  const f = (e) => r.breach?.x === e.x && r.breach.y === e.y && r.breach.depth === d.depth ? r.breach.ready : [];
   return /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
-    c && d.filter((e) => !e.isBot).map((e) => /* @__PURE__ */ s.jsxs("button", { className: "spd-btn spd-act spd-act-env", title: `Ask ${e.playerName} to trade places. It costs you both the step, and only happens if they agree.`, onClick: () => i({ type: "party_ask", kind: "swap", targetHeroId: e.id }), children: [
+    l && c.filter((e) => !e.isBot).map((e) => /* @__PURE__ */ s.jsxs("button", { className: "spd-btn spd-act spd-act-env", title: `Ask ${e.playerName} to trade places. It costs you both the step, and only happens if they agree.`, onClick: () => i({ type: "party_ask", kind: "swap", targetHeroId: e.id }), children: [
       /* @__PURE__ */ s.jsx(h, { name: "trade", size: 14 }),
       " Swap with ",
       e.playerName
     ] }, `swap-${e.id}`)),
-    c && !r.handoffs?.includes(a) && t.filter((e) => d.includes(e) || t.length === 1).map((e) => /* @__PURE__ */ s.jsxs("button", { className: "spd-btn spd-act spd-act-env", title: `Spend your turn so ${e.playerName} acts twice. Once per fight.`, onClick: () => i({ type: "hand_turn", targetHeroId: e.id }), children: [
+    l && !r.handoffs?.includes(a) && t.filter((e) => c.includes(e) || t.length === 1).map((e) => /* @__PURE__ */ s.jsxs("button", { className: "spd-btn spd-act spd-act-env", title: `Spend your turn so ${e.playerName} acts twice. Once per fight.`, onClick: () => i({ type: "hand_turn", targetHeroId: e.id }), children: [
       /* @__PURE__ */ s.jsx(h, { name: "gather", size: 14 }),
       " Give ",
       e.playerName,

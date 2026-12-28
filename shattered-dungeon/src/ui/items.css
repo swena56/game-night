@@ -342,6 +342,7 @@ button:disabled > .spd-mk-from { color: var(--bone-3); }
 .spd-sell-row > .spd-row-main { flex: 1 1 90px; }
 .spd-sell-pick { display: inline-grid; place-items: center; min-width: 32px; min-height: 40px; cursor: pointer; }
 .spd-sell-guarded .spd-sell-pick { cursor: not-allowed; opacity: 0.4; }
+@media (pointer: coarse) { .spd-mk-buy .spd-btn, .spd-mk-target .spd-btn, .spd-sell-pick { min-height: 44px; } }
 .spd-guard { display: inline-flex; align-items: center; gap: 3px; }
 .spd-sell-one { min-width: 4.4em; justify-content: center; }
 .spd-sell-row .spd-chip-btn { min-width: 38px; justify-content: center; }

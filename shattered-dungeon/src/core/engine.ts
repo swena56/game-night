@@ -130,6 +130,7 @@ import { approachCue, NPC_ENTRY, REGION_ARRIVAL_SUBTITLE } from './worldLore';
 import { afterChestOpened, afterHeroStep, isLit, bumpExplorer, describeDelveTile, explorerAt, FLARE_OIL_COST, FLARE_TURNS, lightSconce, placeFlare, computeTorchFOV, unblockExplorer, senseExit, tickFlares, type DelveCtx } from './actions/delve';
 import { applyStatus, forecastStatusDamage, hasStatus, removeStatus, tickStatuses, type DotForecast } from './status';
 import { abyssalScaling, claimAbyssalCache, bountyLabel, evaluateAbyssalContract, evaluateBounty, rollAbyssalCacheOffer, rollAbyssalContract, rollFloorBounty, BOUNTY_META } from './bounty';
+import { settleBounty } from './actions/bounty';
 import { boonRing, getBoon, rollBoonOffer } from './boons';
 import { rollRushDraftItems } from './bossRush';
 import { stageLines, releaseWardSource, wardStatus } from './bossStages';
@@ -6253,24 +6254,14 @@ export class GameEngine {
   }
 
   private updateBounty(leaving: boolean): void {
-    const b = this.state.bounty;
-    if (!b || b.status !== 'active' || b.depth !== this.state.currentDepth || this.state.status !== 'playing') return;
-    const next = evaluateBounty(b, this.getFloor(), this.state.hero, this.state.turn, leaving);
-    if (next === b.status) return;
-    b.status = next;
-    const meta = BOUNTY_META[b.kind];
-    if (next === 'failed') {
-      this.addLog(`${meta.icon} Bounty missed: ${meta.name}.`, 'info');
-      return;
-    }
-    const hero = this.state.hero;
-    this.gainGold(b.rewardGold);
-    const item = createItemFromTemplate(b.rewardItem, this.allocId(), { identified: true });
-    this.addItemToInventory(item);
-    this.state.bountiesDone = (this.state.bountiesDone ?? 0) + 1;
-    this.addLog(`${meta.icon} Bounty complete — ${meta.name}! +${b.rewardGold} gold and ${item.name}.`, 'loot');
+    const { state } = this, hero = state.hero;
+    const done = settleBounty({
+      state, floor: () => this.getFloor(), hero: () => hero, turn: state.turn, allocId: () => this.allocId(), gainGold: (n) => this.gainGold(n), log: (t, tone) => this.addLog(t, tone),
+      reward: (item, gold) => { this.addItemToInventory(item); return `+${gold} gold and ${item.name}`; },
+    }, leaving);
+    if (!done) return;
     this.gainMerchantReputation('completing a floor bounty');
-    this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: `Bounty: ${meta.name}` });
+    this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: `Bounty: ${BOUNTY_META[state.bounty!.kind].name}` });
   }
 
   public getBountyLabel(): string | null {

@@ -1,6 +1,6 @@
 # Torchworn: technical debt
 
-Rewritten 27 December 2026 for 1.6.1; every line was checked in the code that day unless it says otherwise. It replaces the register of 1.1.0, whose paid rows
+Rewritten 27 December 2026 for 1.6.1; every line was checked in the code that day unless it says otherwise. D-01 to D-03 were counted again on 28 December for 1.8.2. It replaces the register of 1.1.0, whose paid rows
 are listed at the end. [ROADMAP.md](ROADMAP.md) sets the order of work. This file says what is owed and why it matters.
 
 - Pay a debt with the feature that needs it. None of these justifies a release of its own.
@@ -12,9 +12,8 @@ The foundations are sound: the rules don't draw or import React, `Math.random` i
 
 | ID | Debt | Evidence | Severity | Repayment | With |
 |---|---|---|---|---|---|
-| D-01 | **Solo and co-op rules are written twice** | `engine.ts` 6,745 lines, `coopEngine.ts` 7,215, against 5,442 shared in the 23 files of `core/actions/`. Both engines have grown since 1.1.0 (6,356 and 6,597) | High | One rule a phase into `core/actions/`, each with a line in `one_dungeon_two_engines.test.ts`. Last: what can be used off the floor (1.6.1) | TW-305 |
-| D-02 | `App.tsx` holds too much | 5,087 lines, from 5,815; about 80 `useState` and 40 `useEffect` | Medium | Under 4,500 lines, prompts and targeting first | TW-107 |
-| D-03 | `scene.ts` is the largest file | 9,222 lines, from 8,520 | Medium | The camera, then the per-frame parts. Measure draw calls before and after | TW-505 |
+| D-01 | **Solo and co-op rules are written twice** | `engine.ts` 6,825 lines, `coopEngine.ts` 7,212, against 5,499 shared in the 25 files of `core/actions/`. Both engines have grown since 1.1.0 (6,356 and 6,597) | High | One rule a phase into `core/actions/`, each with a line in `one_dungeon_two_engines.test.ts`. Last: the floor's bounty (1.8.2) | TW-305 |
+| D-03 | `scene.ts` is the largest file | 8,571 lines, from 9,222 in 1.6.1 | Medium | The camera, then the per-frame parts. Measure draw calls before and after | TW-505 |
 | D-04 | The rules reach into storage and sound | `engine.ts` imports `collectLorePage` from `save/storage`; `contentIndex.ts` imports from `audio` | Low | Pass storage in from the page; move the voice table into `core` | TW-305 |
 | D-05 | Competitive modes keep a second set of rules alive | Five modes, and switches such as `plainSenses` across `src/core` | Medium | Frozen. Count which are played for a month, then choose | TW-704 |
 | D-06 | A recorded daily or weekly run can't be checked after a rule change | REL-8 in `known-issues.json` | Low | Close the board when the rules change | Later |
@@ -29,7 +28,7 @@ The foundations are sound: the rules don't draw or import React, `Math.random` i
 ## Paid since 1.1.0
 
 Slow storage losing a run; no export of progress; two tabs on one run; the nightly testing old code and stopping at its first failure; two win bands; no cap on rooms;
-everything loaded at once; the misnamed "Chain Grovekeeper".
+everything loaded at once; the misnamed "Chain Grovekeeper"; `App.tsx` over 5,000 lines (D-02: 4,351 in 1.8.2, and a test holds it under 4,500).
 
 ## Not debt
 

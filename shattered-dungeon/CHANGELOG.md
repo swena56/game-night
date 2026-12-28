@@ -2,8 +2,11 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
-## 1.8.1: six reports answered
+## 1.8.2: player reports, keys, mouse and party
 
+Two versions called 1.8.1 were made side by side. Neither was released; this is both.
+
+### From players' reports
 - **A sealed room lets you out again.** Turn the champion inside to your side and it yields: the seal breaks and the promised prize appears. The
   room used to wait for a death that never came, and shut you in for good. A run already caught in one opens on its next turn (#2802).
 - A foe on your side leaves what it carried when it fades, a vault's key among it, and counts for whoever asked you to be rid of it.
@@ -13,9 +16,22 @@ Newest first. See docs/RELEASE.md for how versions are cut.
   within the same turn, so nothing seemed to happen (#2799). Kegs and rivals too; with reduced motion there is no flight, only the landing.
 - The alchemy pot shows a picture of everything that goes in and comes out, and marks what you hold (#2801).
 - Things set against a wall stand square to it, and the crew on the painted panel can be seen: six of them, sharing one lamp (#2797).
-- On a phone the five view buttons in the Menu can all be seen: four of them lay out of sight to the right. They come first now, and the menu
+- In a phone's Menu the five view buttons can all be seen: four of them lay out of sight to the right. They come first now, and the menu
   stays open while you turn. A tap on the floor puts it away.
 - The interface size buttons were put right in 1.5.1 (#2798).
+
+### Playing by thumb, by key and with friends
+- **On a phone, a button beside the log turns the view** a quarter round, for a tile hidden behind a wall. It was only in the Menu.
+- The note of a new journal page no longer lies over an open window, where it took taps meant for the bag's tabs. It waits, and shows when the window is closed.
+- On a touch screen, the merchant's buttons and the boxes for picking what to sell are 44 px high. They were 40.
+- **The browser keeps its own shortcuts.** Ctrl+R used to make the hero rest and Ctrl+F made them search; now they reload and find.
+- After turning the view with the right mouse button and letting go over a button or outside the window, the view went on turning with the mouse. It stops.
+- Pressing a button, then changing your mind and letting go over the dungeon, no longer walks the hero there.
+- Shift+X with no gear set saved says so at once, and holding it no longer swaps back and forth. In a party it says that sets are for a run on your own.
+- **In a party, the bounty for reaching the stairs in time gives time for everybody.** Every player's step counts as a turn, so four people had a quarter of the time.
+- In a party, resting stops as soon as you do something else.
+- Setting a key of your own waits for a key: Shift or Ctrl on the way to it used to be taken at once.
+- The edge of the log no longer stays red after a hit when you act quickly, and a banner is no longer taken away early by the one before it.
 
 ## 1.8.0: together, and for everyone
 
