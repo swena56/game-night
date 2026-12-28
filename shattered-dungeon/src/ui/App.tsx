@@ -1,13 +1,14 @@
 import { isWearable, ownItem, slotOf, wornItems } from '../core/equipment';
 import { mendHere, restLine } from '../core/wounds';
 import { BossHud } from './BossHud';
+import { createFloaterBus, FloaterOverlay } from './FloaterOverlay';
 import { sanityOf,sanityOutlook,sanityState,sanityTier } from '../core/sanity';
 import { armRanked } from './RankedPanel';
 import { boardOmens,rankedBoardForSeed } from '../core/rankedRun';
 import { madeNow } from '../core/versions';
 import { freshSeed } from '../core/freshSeed';
 import type { RunSetup } from '../core/runCode';
-import { runDiscoveries } from '../core/codexDiscoveries';
+import { discoverySignature, runDiscoveries } from '../core/codexDiscoveries';
 import { collapsedRows,foldRepeats,offerRows,plainLine,turnRecap } from './logView';
 import { hungerStage } from '../core/hunger';
 import type { SoakRun,SoakView } from './PerfPanel';
@@ -69,7 +70,7 @@ import { weaponArtTargets } from '../core/actions/heroActions';
 import { isSideRun,runDepth } from '../core/runModes';
 import type { CoopNetDiagnostics,RunTrial } from './Modals';
 import { hasStatus } from '../core/status';
-import type { DungeonRenderer,ProjectedFloater } from '../render/scene';
+import type { DungeonRenderer } from '../render/scene';
 import type { GraphicsOverrides,GraphicsQuality } from '../render/graphicsQuality';
 import type { TerrainMemorySnapshot } from '../render/terrainMemory';
 import { setSoakVariant,SOAK_VARIANTS,soakOverrides,type SoakVariant } from '../render/soakFlags';
@@ -309,7 +310,9 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
   /** Set for the one co-op step that walks past a station instead of asking about it. */
   const pastStationRef = useRef(false);
   const [targetMode, setTargetMode] = useState<TargetMode>(null);
-  const [floaters, setFloaters] = useState<ProjectedFloater[]>([]);
+  const floaterBusRef = useRef<ReturnType<typeof createFloaterBus> | null>(null);
+  if (!floaterBusRef.current) floaterBusRef.current = createFloaterBus();
+  const lastDiscoverySigRef = useRef('');
   const [muted, setMuted] = useState(false);
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadPrefs());
   const [achievements, setAchievements] = useState<string[]>(() => loadUnlockedAchievements());
@@ -1303,11 +1306,16 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     // Achievements are announced by the engine's event stream (phase 4); this catches anything a save restored
     engine.checkAchievements();
     const side = isSideRun(engine.state.config);
-    // Persistent Codex: what this run has seen joins every earlier run's
-    const found = runDiscoveries(engine.state);
-    mergeCodex(engine.state.discoveredEnemies, [...engine.state.identifiedTemplates, ...found.items], found);
-    if (!testMap && !engine.state.config.bossRush && !side) {
-      recordExpeditionProgress(h.deepestFloor, engine.state.visitedRegions);
+    // Gate full-run floor/inventory discovery scans so walking steps skip unchanged codex & journal checks
+    const discoverySig = discoverySignature(engine.state);
+    if (discoverySig !== lastDiscoverySigRef.current || engine.state.status !== 'playing') {
+      lastDiscoverySigRef.current = discoverySig;
+      // Persistent Codex: what this run has seen joins every earlier run's
+      const found = runDiscoveries(engine.state);
+      mergeCodex(engine.state.discoveredEnemies, [...engine.state.identifiedTemplates, ...found.items], found);
+      if (!testMap && !engine.state.config.bossRush && !side) {
+        recordExpeditionProgress(h.deepestFloor, engine.state.visitedRegions);
+      }
     }
 
     if (engine.state.status === 'playing') {
@@ -1705,7 +1713,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           else audio?.playDripAt(pan, vol);
         },
         onAmbientField: (f) => audioRef.current?.setSurroundings(f),
-        onFloatersUpdate: setFloaters,
+        onFloatersUpdate: (next) => floaterBusRef.current?.emit(next),
         onContextLost: () => {
           // Persist a safer setting for the next restoration or reload, but do not call GL while the context is lost.
           setPrefs((prev) => ({ ...prev, gfxQuality: 'low', graphicsOverrides: {} }));
@@ -3994,17 +4002,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
       )}
 
       {/* 3D-projected floating combat numbers */}
-      <div className="spd-floaters">
-        {floaters.map((fl) => (
-          <div
-            key={fl.id}
-            className={`spd-floater${/^[+-]?\d+!?$/.test(fl.text) ? ' spd-floater-number' : ''}${fl.scale >= 1.4 ? ' spd-floater-big' : ''} spd-floater-${fl.kind ?? 'info'}`}
-            style={{ left: fl.x, top: fl.y, color: fl.color, opacity: fl.opacity, transform: `translate(-50%, -50%) scale(${fl.scale.toFixed(2)})` }}
-          >
-            {fl.text}
-          </div>
-        ))}
-      </div>
+      <FloaterOverlay bus={floaterBusRef.current} />
 
       {/* HOVER / INSPECT TOOLTIP & COMPACT ENEMY TARGET BAR */}
       {hoverInfo && modal === 'none' && !targetMode && !pingMode && state?.status === 'playing' && (

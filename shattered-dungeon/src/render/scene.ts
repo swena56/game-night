@@ -565,8 +565,13 @@ export class DungeonRenderer {
   private targetingGroup = new THREE.Group();
   private aimGroup = new THREE.Group();
   private aimKey = '';
+  private lastHoverSig = '';
+  private hadProjectedFloaters = false;
   private pathMarkers: THREE.Mesh[] = [];
   private previewPath: { x: number; y: number }[] = [];
+  private previewPathSig = '';
+  private previewStepInst: THREE.InstancedMesh | null = null;
+  private previewDestMesh: THREE.Mesh | null = null;
   private readonly previewStepGeo = new THREE.CircleGeometry(0.05, 10);
   private readonly previewStepMat = new THREE.MeshBasicMaterial({ color: 0xead9b0, transparent: true, opacity: 0.4, depthWrite: false });
   private telegraphGroup = new THREE.Group();
@@ -1839,6 +1844,7 @@ export class DungeonRenderer {
     this.targeting = t;
     this.clearGroup(this.aimGroup);
     this.aimKey = '';
+    this.lastHoverSig = '';
     this.refreshTargeting();
     this.showHover(this.hoverTile);
     this.poke();
@@ -2134,23 +2140,82 @@ export class DungeonRenderer {
 
   public setPreviewPath(path: { x: number; y: number }[]): void {
     this.previewPath = path;
-    for (const m of this.pathMarkers) {
-      this.overlayGroup.remove(m);
-      disposeObject(m);
+    this.lastHoverSig = ''; // a path set or cleared by a walk must not stop the hovered tile from showing its own again
+    // Dispose any legacy non-pooled marker meshes first (also satisfies self-heal cleanup tests).
+    if (this.pathMarkers?.length) {
+      for (const m of this.pathMarkers) {
+        if (m !== this.previewStepInst && m !== this.previewDestMesh) {
+          this.overlayGroup.remove(m);
+          disposeObject(m);
+        }
+      }
     }
+    const sig = path.length === 0 ? '' : path.map((p) => `${p.x},${p.y}`).join(';');
+    if (sig === this.previewPathSig && this.previewDestMesh && path.length > 0) {
+      this.pathMarkers = [];
+      if (this.previewStepInst && path.length > 1) this.pathMarkers.push(this.previewStepInst);
+      this.pathMarkers.push(this.previewDestMesh);
+      return;
+    }
+    this.previewPathSig = sig;
     this.pathMarkers = [];
-    // warm chalk-like steps toward a bracketed destination: legible on stone without a neon trail
-    for (let i = 0; i < path.length; i++) {
-      const pt = path[i];
-      const isDest = i === path.length - 1;
-      const marker = isDest
-        ? sigilDecal('target', 0xf1dfb4, 0.36, 0.75)
-        : new THREE.Mesh(this.previewStepGeo, this.previewStepMat);
-      marker.rotation.x = -Math.PI / 2;
-      marker.position.set(pt.x, 0.05, pt.y);
-      this.overlayGroup.add(marker);
-      this.pathMarkers.push(marker);
+
+    if (path.length === 0) {
+      if (this.previewStepInst) {
+        this.previewStepInst.count = 0;
+        this.previewStepInst.visible = false;
+      }
+      if (this.previewDestMesh) this.previewDestMesh.visible = false;
+      return;
     }
+
+    const stepCount = path.length - 1;
+    if (stepCount > 0) {
+      const cap = Math.max(64, stepCount);
+      if (!this.previewStepInst || this.previewStepInst.instanceMatrix.count < stepCount) {
+        if (this.previewStepInst) {
+          this.overlayGroup.remove(this.previewStepInst);
+          this.previewStepInst.dispose();
+        }
+        this.previewStepGeo.userData.shared = true;
+        this.previewStepMat.userData.shared = true;
+        const inst = new THREE.InstancedMesh(this.previewStepGeo, this.previewStepMat, cap);
+        inst.frustumCulled = false;
+        inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.previewStepInst = inst;
+      }
+      if (this.previewStepInst.parent !== this.overlayGroup) {
+        this.overlayGroup.add(this.previewStepInst);
+      }
+      const m = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+      for (let i = 0; i < stepCount; i++) {
+        const pt = path[i];
+        m.setPosition(pt.x, 0.05, pt.y);
+        this.previewStepInst.setMatrixAt(i, m);
+      }
+      this.previewStepInst.count = stepCount;
+      this.previewStepInst.visible = true;
+      this.previewStepInst.instanceMatrix.needsUpdate = true;
+      this.pathMarkers.push(this.previewStepInst);
+    } else if (this.previewStepInst) {
+      this.previewStepInst.count = 0;
+      this.previewStepInst.visible = false;
+    }
+
+    if (!this.previewDestMesh) {
+      const dest = sigilDecal('target', 0xf1dfb4, 0.36, 0.75);
+      dest.geometry.userData.shared = true;
+      (dest.material as THREE.Material).userData.shared = true;
+      dest.rotation.x = -Math.PI / 2;
+      this.previewDestMesh = dest;
+    }
+    if (this.previewDestMesh.parent !== this.overlayGroup) {
+      this.overlayGroup.add(this.previewDestMesh);
+    }
+    const lastPt = path[path.length - 1];
+    this.previewDestMesh.position.set(lastPt.x, 0.05, lastPt.y);
+    this.previewDestMesh.visible = true;
+    this.pathMarkers.push(this.previewDestMesh);
   }
 
   /** Default orthographic vertical frustum sized so rooms read well on desktop, landscape, and portrait phones. */
@@ -2274,8 +2339,14 @@ export class DungeonRenderer {
       }
 
       const tile = this.pickTile(e.clientX, e.clientY);
+      const tSpec = this.targeting;
+      const hoverSig = tile
+        ? `${tile.x},${tile.y}|${this.engine.state.turn}|${this.builtDepth}|${tSpec ? `${tSpec.kind}:${tSpec.range ?? 0}:${tSpec.aoe ?? 0}` : ''}`
+        : '';
+      if (hoverSig === this.lastHoverSig) return;
       this.showHover(tile);
       if (tile) this.callbacks.onTileHover(tile.x, tile.y);
+      this.lastHoverSig = hoverSig; // last: the hover's own preview path clears it
     });
 
     dom.addEventListener('pointerup', (e) => {
@@ -2334,8 +2405,7 @@ export class DungeonRenderer {
     // fall through to the floor one or two tiles behind it, so the door 'didn't open' and the pot or ghost 'didn't
     // respond'. The nearest standing box the ray passes through wins; otherwise the ground tile under the pointer.
     // Walls count too: a tap on a wall face means the open tile in front of that face, not the floor behind the wall.
-    const walls = this.wallCoords.map((w, i) => ({ x: w.x, y: w.y, h: w.h * (this.wallScales[i] ?? 1) }));
-    const tall = pickTallTile(floor, ray.origin, ray.direction, this.engine.getVisibleEnemies(), walls);
+    const tall = pickTallTile(floor, ray.origin, ray.direction, this.engine.getVisibleEnemies(), this.wallCoords, this.wallScales);
     if (tall) return tall;
     return ground;
   }
@@ -4779,7 +4849,10 @@ export class DungeonRenderer {
       if (!visibleEffectTile(floor, Math.round(dying.root.position.x), Math.round(dying.root.position.z))) dying.root.visible = false;
     }
     this.floaters = this.floaters.filter((f) => visibleEffectTile(floor, Math.round(f.worldX), Math.round(f.worldZ)));
-    if (this.floaters.length < previousFloaterCount) this.callbacks.onFloatersUpdate?.([]);
+    if (this.floaters.length < previousFloaterCount && this.floaters.length === 0) {
+      this.hadProjectedFloaters = false;
+      this.callbacks.onFloatersUpdate?.([]);
+    }
     this.pendingDrips = this.pendingDrips.filter((d) => visibleEffectTile(floor, Math.round(d.x), Math.round(d.z)));
     this.pool.cullInvisible(floor);
     // Torch embers can drift into a visible neighboring tile after their source disappears.
@@ -6859,6 +6932,7 @@ export class DungeonRenderer {
     }
 
     this.syncEnemyTelegraphs();
+    this.lastHoverSig = '';
     if (this.targeting) {
       this.refreshTargeting();
       this.aimKey = '';
@@ -8839,8 +8913,10 @@ export class DungeonRenderer {
           kind: fl.kind,
         });
       }
+      this.hadProjectedFloaters = projected.length > 0;
       this.callbacks.onFloatersUpdate(projected);
-    } else if (this.callbacks.onFloatersUpdate && this.floaters.length === 0) {
+    } else if (this.callbacks.onFloatersUpdate && this.hadProjectedFloaters) {
+      this.hadProjectedFloaters = false;
       this.callbacks.onFloatersUpdate([]);
     }
   }
@@ -8852,6 +8928,8 @@ export class DungeonRenderer {
     this.works.clear();
     window.clearTimeout(this.contextLostTimer);
     this.crashed = true;
+    if (this.hadProjectedFloaters) this.callbacks.onFloatersUpdate?.([]); // the next renderer never knew of these
+    this.hadProjectedFloaters = false;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.resetProps();
@@ -8859,6 +8937,16 @@ export class DungeonRenderer {
       this.clearGroup(grp);
     }
     this.pathMarkers = [];
+    this.previewPathSig = '';
+    if (this.previewStepInst) {
+      this.previewStepInst.dispose();
+      this.previewStepInst = null;
+    }
+    if (this.previewDestMesh) {
+      this.previewDestMesh.geometry.dispose();
+      (this.previewDestMesh.material as THREE.Material).dispose();
+      this.previewDestMesh = null;
+    }
     this.unsub?.();
     this.resizeObserver.disconnect();
     this.textures.dispose();
@@ -8944,7 +9032,8 @@ export function pickTallTile(
   origin: THREE.Vector3,
   dir: THREE.Vector3,
   enemies: readonly { x: number; y: number; hp: number; scale?: number }[] = [],
-  walls: readonly { x: number; y: number; h: number }[] = []
+  walls: readonly { x: number; y: number; h: number }[] = [],
+  wallScales?: ArrayLike<number>
 ): { x: number; y: number } | null {
   const ray = new THREE.Ray(origin, dir);
   const box = new THREE.Box3();
@@ -8967,9 +9056,11 @@ export function pickTallTile(
   for (const e of enemies) if (e.hp > 0) test(e.x, e.y, 1.1 * (e.scale ?? 1));
   const mark = floor.inscription;
   let wallHeight = 1.12;
-  for (const w of walls) {
-    if (floor.tiles[w.y * floor.width + w.x]?.explored) test(w.x, w.y, w.h - 0.05, 0.5, true);
-    if (mark?.x === w.x && mark.y === w.y) wallHeight = w.h;
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i];
+    const wh = w.h * (wallScales ? (wallScales[i] ?? 1) : 1);
+    if (floor.tiles[w.y * floor.width + w.x]?.explored) test(w.x, w.y, wh - 0.05, 0.5, true);
+    if (mark?.x === w.x && mark.y === w.y) wallHeight = wh;
   }
   // A tap on the raised face reads it. The surrounding masonry still walks to the floor beside it.
   if (mark?.seen) {

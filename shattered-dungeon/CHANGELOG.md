@@ -2,6 +2,13 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased
+
+### Speed
+- Floating combat numbers no longer redraw the whole interface on every frame.
+- Moving the mouse within one tile, and the dots of a planned path, cost much less.
+- An ordinary step no longer searches every visited floor for new discoveries.
+
 ## 1.6.0: look and sound
 
 ### Creatures

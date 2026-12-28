@@ -47,6 +47,16 @@ export function runDiscoveries(state: GameState): RunDiscoveries {
   return { items, legendaries: [...legendaries], chambers: [...chambers], bossesSlain: [...bossesSlain], slainBy };
 }
 
+/** Changes whenever `runDiscoveries` could find something new, so an ordinary step can skip the scan of every floor. */
+export function discoverySignature(state: GameState): string {
+  const floor = state.floors?.[state.currentDepth];
+  const held = [...state.hero.inventory, ...wornItems(state.hero)].map((i) => (i ? `${i.templateId}${i.identified ? '+' : ''}` : '')).join(',');
+  return [
+    state.config.seed, state.status, state.currentDepth, state.hero.deepestFloor, state.visitedRegions?.length ?? 0,
+    state.discoveredEnemies.length, state.identifiedTemplates.length, floor?.chamber?.entered ? 1 : 0, floor?.bossDefeated ? 1 : 0, held,
+  ].join('|');
+}
+
 function bossForDepth(depth: number): string | undefined {
   return depth % 5 === 0 && depth <= 25 ? CODEX_BOSSES[depth / 5 - 1] : undefined;
 }
