@@ -28,6 +28,16 @@ Torchworn is finished for the owner and friends. No rule, number or dungeon chan
 
 - A run saved before this shows the new names when you open it, and so does a party's. Until now a party's things kept the names they were saved with.
 
+### Look and screens
+- **With reduced motion a blow now shows as one still pose.** Before, only a number told you that somebody had struck (#2749). Nothing travels, spins or jumps.
+- **New run:** the bottom of the "Start run" row was cut off on every screen.
+- **A phone on its side:** a guardian's bar lay over your sanity and the map button. It hangs below them now.
+- **After a run:** the four numbers stand under their labels, and a closed section has no empty space in it.
+- The door button says "Open a Crack" where it said "Ajar", and the notices about graphics are in plain words.
+
+### Pace
+- When a screen itself slowed down, as with a battery saver, the game could draw 15 pictures a second where 30 were possible, for up to five minutes.
+
 ## 1.11.1: a hero you can tell apart
 
 ### Look

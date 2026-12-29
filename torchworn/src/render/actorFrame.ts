@@ -6,7 +6,7 @@ import { RELEASE_SECONDS, RISE_SECONDS, applyPose, bossReleasePose, bossRisePose
 import { bowDraw, poseBowString } from './bowString';
 import type { CameraRig } from './cameraRig';
 import { MIMIC_JAW_OPEN } from './chestModel';
-import { attackPose, gaitAmount, guardReaction, heroWalkSpeed, moodPose, stepMotion, stepThrow, turnToward, walkingLegPose, type ActorMood, type Motion } from './combatAnim';
+import { attackPose, gaitAmount, guardReaction, heroWalkSpeed, moodPose, MOVE_TIMING, stepMotion, stepThrow, stillAttackPose, turnToward, walkingLegPose, type ActorMood, type Motion } from './combatAnim';
 import { REACTION_TIME, blendPose, foePose, foeReaction, foeWalk, hasOwnAttack, poseJoints, rebound, stepHold } from './foeJoints';
 import { poseGestureProp } from './gestureProps';
 import { Ease, positionWardenAura, type ActorVisual } from './models';
@@ -105,10 +105,12 @@ export function animateActor(s: Stage, id: string, vis: ActorVisual, dt: number,
     let atkPitch = 0;
     let atkLift = 0;
     let pose: ReturnType<typeof attackPose> | null = null;
-    if (s.reduceMotion) vis.lunge.t = 0;
     if (vis.lunge.t > 0) {
       vis.lunge.t = Math.max(0, vis.lunge.t - dt * (vis.lunge.speed ?? 3));
-      pose = attackPose(vis.lunge.style ?? 'lunge', 1 - vis.lunge.t, vis.missed);
+      if (!s.reduceMotion) pose = attackPose(vis.lunge.style ?? 'lunge', 1 - vis.lunge.t, vis.missed);
+      else if (vis.lunge.t > 0) pose = stillAttackPose(vis.lunge.style ?? 'lunge'); // on the last frame it is over
+    }
+    if (pose) {
       lx = vis.lunge.dx * pose.reach;
       lz = vis.lunge.dz * pose.reach;
       atkPitch = pose.pitch;
@@ -142,7 +144,7 @@ export function animateActor(s: Stage, id: string, vis: ActorVisual, dt: number,
     }
     // #2713: the string follows the hand and snaps forward as the arrow leaves
     const string = (vis.root.userData.bowString ??= vis.body.getObjectByName('bowString') ?? null) as THREE.Object3D | null;
-    if (string) poseBowString(string, pose && vis.lunge.style === 'draw' ? bowDraw(1 - vis.lunge.t) : 0);
+    if (string) poseBowString(string, pose && vis.lunge.style === 'draw' ? bowDraw(s.reduceMotion ? MOVE_TIMING.draw.impactAt * 0.9 : 1 - vis.lunge.t) : 0);
     // Apply the twist relative to facing, so the body and its weapon turn together.
     if (pose && !s.reduceMotion) {
       vis.attackTwist = pose.twist;

@@ -1750,14 +1750,14 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
         onAutoQualityChange: (quality, avgFps, direction, sharp, small) => {
           setPrefs((prev) => ({ ...prev, gfxQuality: quality, gfxSharp: sharp, graphicsOverrides: {} }));
           if (direction === 'start') return;
-          const level = `${quality.toUpperCase()}${sharp ? ', sharper' : small ? ', softer' : ''}`;
+          const level = `${quality[0].toUpperCase()}${quality.slice(1)}${sharp ? ', sharper' : small ? ', softer' : ''}`;
           setToastMsg({
             text: direction === 'up'
-              ? `⚙️ Graphics auto-adjusted up to ${level} (steady ${avgFps} fps).`
-              : `⚙️ Graphics auto-adjusted to ${level} (${avgFps} fps) for smoother play.`,
+              ? `⚙️ Graphics raised to ${level}: a steady ${avgFps} pictures a second.`
+              : `⚙️ Graphics lowered to ${level}, to keep play smooth.`,
             tone: 'warn',
           });
-          window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics auto-adjusted') ? null : cur)), 4500);
+          window.setTimeout(() => setToastMsg((cur) => (/Graphics (raised|lowered) to/.test(cur?.text ?? '') ? null : cur)), 4500);
         },
         onRenderRecover: (quality) => {
           if (quality) setPrefs((prev) => ({ ...prev, gfxQuality: quality, gfxSharp: false, graphicsOverrides: {} }));

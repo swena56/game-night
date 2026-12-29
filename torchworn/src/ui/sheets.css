@@ -89,7 +89,7 @@
 .spd-hs-trials summary, .spd-run-route summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--bone-2); font-weight: 700; }
 .spd-hs-footer {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
-  margin: 0 calc(-1 * var(--spd-mpx, var(--spd-mp, 14px))) calc(-1 * var(--spd-mp, 14px));
+  margin: 0 calc(-1 * var(--spd-mpx, var(--spd-mp, 14px))) 0; /* the window has no padding below it */
   padding: 8px 14px; background: var(--ob-2); border-top: 1px solid var(--gold);
 }
 .spd-hs-summary { flex: 1 1 200px; min-width: 0; font-size: var(--spd-fs-xl); }

@@ -82,6 +82,14 @@ export interface AttackPose {
   phase: 'windup' | 'strike' | 'contact' | 'recover';
 }
 
+/** How long a blow's still pose is held with reduced motion, in seconds. */
+export const STILL_POSE_SECONDS = 0.38;
+
+/** With reduced motion: the moment of the blow and nothing else. The figure stays where it stands, it only shows who struck and how (#2749). */
+export function stillAttackPose(move: AttackMove): AttackPose {
+  return { ...attackPose(move, MOVE_TIMING[move].impactAt), reach: 0, twist: 0, lift: 0 };
+}
+
 /**
  * Pose for progress p (0..1) through a move. A miss over-commits (more reach, a slower stumble back).
  * Four beats: anticipation (windup), fast execution (strike), contact hold/follow-through (contact), and eased return (recover).

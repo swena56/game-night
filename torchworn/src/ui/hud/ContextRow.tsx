@@ -246,7 +246,7 @@ export function ContextRow(p: Props): React.ReactElement {
             title={open ? 'Push the door to (N)' : 'Ease the door ajar (N): shots pass the gap, sight only straight through'}
             onClick={() => void dispatchCoopOrLocal({ type: 'crack_door', x: d.x, y: d.y }, () => eng.toggleDoorAjar(d.x, d.y))}
           >
-            <UiIcon name="door" /> {open ? 'Push To' : 'Ajar'} <kbd className="spd-keycap">N</kbd>
+            <UiIcon name="door" /> {open ? 'Push To' : 'Open a Crack'} <kbd className="spd-keycap">N</kbd>
           </button>
         );
       })}

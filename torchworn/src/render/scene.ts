@@ -108,7 +108,7 @@ import { bakeLavaLight, buildFissures, createFissureMaterial, createLavaMask, cr
 import { paintParts } from './paintParts';
 import { WallTorches, type WallTorch } from './wallTorches';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
-import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, statusLabel, throwActor, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
+import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, STILL_POSE_SECONDS, statusLabel, throwActor, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
 
 /** Pool slots kept for persistent motes: 18 torch embers + up to 26 region motes. */
 const STATIC_MOTES = 44;
@@ -3211,7 +3211,7 @@ export class DungeonRenderer {
         };
         if (when.start > 0) this.queueImpact(when.start, ev.attackerId, swing);
         else swing();
-      }
+      } else this.holdStillPose(attacker, move);
       attacker.aim = { yaw: Math.atan2(ux, uz), hold: when.start + dur + 0.12 };
       if (!ranged && !this.reduceMotion) {
         const localAtk = ev.attackerId === 'hero' || ev.attackerId === this.engine.state.hero.id;
@@ -3233,6 +3233,13 @@ export class DungeonRenderer {
     this.queueImpact(when.impactDelay, ev.defenderId, () => this.showImpact(ev, attacker, defender, ux, uz, move, plan.outcome, ranged, localDef));
   }
 
+  /** Reduced motion: a blow is one still picture of it instead of a lunge (#2749). */
+  private holdStillPose(vis: ActorVisual, move: AttackMove): void {
+    vis.lunge = { dx: 0, dz: 0, t: 1, style: move, speed: Math.max(1, this.animSpeed) / STILL_POSE_SECONDS };
+    vis.missed = false;
+    vis.jarred = false;
+  }
+
   /** A kick: the leg goes out, and what it hits jolts as the boot lands. Where that sends it is throwFx. */
   private showKick(ev: Extract<SimEvent, { type: 'kick' }>): void {
     const kicker = this.visualFor(ev.actorId);
@@ -3242,6 +3249,7 @@ export class DungeonRenderer {
     const dur = duration / Math.max(0.5, this.animSpeed);
     if (kicker) {
       if (!this.reduceMotion) kicker.lunge = { dx: ux * reach, dz: uz * reach, t: 1, style: 'kick', speed: 1 / dur };
+      else this.holdStillPose(kicker, 'kick');
       kicker.missed = false;
       kicker.jarred = false;
       kicker.aim = { yaw: Math.atan2(ux, uz), hold: dur + 0.12 };
