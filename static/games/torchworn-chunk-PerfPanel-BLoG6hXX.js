@@ -1,5 +1,5 @@
 import { r as l, j as t } from "./torchworn-chunk-react-XGxoARbO.js";
-import { dA as S, cI as A } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
+import { dA as S, cI as A } from "./torchworn-chunk-gameNightEntry-Bp-N2E7L.js";
 import { f as F } from "./torchworn-chunk-benchmark-B6dxeczD.js";
 function y(e, i) {
   if (i === "solo") return "torchworn server — solo run (the dungeon runs in this browser)";
