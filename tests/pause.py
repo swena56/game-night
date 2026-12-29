@@ -133,7 +133,7 @@ check("autopause is quietly ignored with two humans", not r.paused)
 
 # Torchworn is turn-based and runs in the browser: leaving the tab never pauses it (no paused cover to tap away on
 # return), going quiet doesn't either, and no stand-in bot takes over; the ⏸ button still works.
-r, (ann,) = room("shattered", humans=1, bots=0)
+r, (ann,) = room("torchworn", humans=1, bots=0)
 check("Torchworn: away_safe", getattr(r.game, "away_safe", False))
 r.act(ann, {"type": "autopause"})
 check("Torchworn: the page's autopause is ignored", not r.paused)

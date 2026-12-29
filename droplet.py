@@ -24,10 +24,10 @@ API = "https://api.digitalocean.com/v2"
 APP_FILES = (".dockerignore", "Dockerfile", "compose.yaml", "compose.droplet.yaml",
              "Caddyfile", "Caddyfile.http", "server.py",
              "games", "static", "data/words.txt",
-             # Shattered Dungeon co-op server (the coop service in compose.yaml); never node_modules or saves
-             "shattered-dungeon/Dockerfile", "shattered-dungeon/.dockerignore",
-             "shattered-dungeon/package.json", "shattered-dungeon/package-lock.json",
-             "shattered-dungeon/tsconfig.json", "shattered-dungeon/server", "shattered-dungeon/src")
+             # Torchworn co-op server (the coop service in compose.yaml); never node_modules or saves
+             "torchworn/Dockerfile", "torchworn/.dockerignore",
+             "torchworn/package.json", "torchworn/package-lock.json",
+             "torchworn/tsconfig.json", "torchworn/server", "torchworn/src")
 DEPLOY_SCRIPT = """set -eu
 export DEBIAN_FRONTEND=noninteractive
 umask 077

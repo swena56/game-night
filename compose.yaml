@@ -22,9 +22,9 @@ services:
       retries: 3
       start_period: 30s
 
-  # Shattered Dungeon co-op server: only game-night reaches it (through /coop-io/), so no published port
+  # Torchworn co-op server: only game-night reaches it (through /coop-io/), so no published port
   coop:
-    build: ./shattered-dungeon
+    build: ./torchworn
     restart: unless-stopped
     environment:
       COOP_PORT: "8001"

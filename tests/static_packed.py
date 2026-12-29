@@ -56,14 +56,14 @@ def over_http():
             return e
 
     try:
-        with open(os.path.join(server.STATIC_DIR, "games", "shattered-three.js"), "rb") as f:
+        with open(os.path.join(server.STATIC_DIR, "games", "torchworn-three.js"), "rb") as f:
             want = f.read()
-        plain = get("/games/shattered-three.js")
+        plain = get("/games/torchworn-three.js")
         assert plain.status == 200 and plain.headers.get("Content-Encoding") is None and plain.read() == want
-        packed = get("/games/shattered-three.js", **{"Accept-Encoding": "gzip, deflate"})
+        packed = get("/games/torchworn-three.js", **{"Accept-Encoding": "gzip, deflate"})
         assert packed.headers["Content-Encoding"] == "gzip" and gzip.decompress(packed.read()) == want
         assert packed.headers["Vary"] == "Accept-Encoding"
-        again = get("/games/shattered-three.js", **{"If-None-Match": packed.headers["ETag"]})
+        again = get("/games/torchworn-three.js", **{"If-None-Match": packed.headers["ETag"]})
         assert again.status == 304 and again.read() == b""
         worker = get("/sw.js")
         assert worker.status == 200 and b"const CACHE = 'game-night-" in worker.read()

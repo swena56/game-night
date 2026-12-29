@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 120
     defaults:
       run:
-        working-directory: shattered-dungeon
+        working-directory: torchworn
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,15 +22,15 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: shattered-dungeon/package-lock.json
+          cache-dependency-path: torchworn/package-lock.json
       - run: npm ci
       - run: cd ../tests && npm ci --ignore-scripts
       - name: The committed bundle is what the source builds
         run: |
-          mkdir -p "$RUNNER_TEMP/committed" && cp ../static/games/shattered* "$RUNNER_TEMP/committed/"
+          mkdir -p "$RUNNER_TEMP/committed" && cp ../static/games/torchworn* "$RUNNER_TEMP/committed/"
           npm run build:bundle
           # the build id names the commit, so it differs between the two and is left out of the comparison
-          for f in ../static/games/shattered.js ../static/games/shattered-three.js ../static/games/shattered.css ../static/games/shattered-chunk-*.js; do
+          for f in ../static/games/torchworn.js ../static/games/torchworn-three.js ../static/games/torchworn.css ../static/games/torchworn-chunk-*.js; do
             [ -e "$f" ] || continue
             b="$(basename "$f")"
             cmp <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$RUNNER_TEMP/committed/$b") <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$f")
@@ -46,7 +46,7 @@ jobs:
         with:
           name: release-gate
           path: |
-            shattered-dungeon/release-gate.json
-            shattered-dungeon/sim-failures/
+            torchworn/release-gate.json
+            torchworn/sim-failures/
             ${{ runner.temp }}/pictures
           if-no-files-found: ignore

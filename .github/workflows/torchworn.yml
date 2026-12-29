@@ -1,4 +1,4 @@
-# Torchworn (shattered-dungeon/) quality gates — production readiness §15.
+# Torchworn (torchworn/) quality gates — production readiness §15.
 # Tier 1, every push and PR that touches the game: must be quick and must never fail by chance. Tier 2 (main) adds wider
 # generation and every agent; tier 3 is torchworn-nightly.yml, tier 4
 # torchworn-fuzz.yml (weekly), and torchworn-release.yml checks a release candidate. A win rate never fails tier 1 or 2.
@@ -6,9 +6,9 @@ name: Torchworn
 
 on:
   push:
-    paths: ['shattered-dungeon/**', '.github/workflows/torchworn*.yml']
+    paths: ['torchworn/**', '.github/workflows/torchworn*.yml']
   pull_request:
-    paths: ['shattered-dungeon/**', '.github/workflows/torchworn*.yml']
+    paths: ['torchworn/**', '.github/workflows/torchworn*.yml']
 
 jobs:
   fast:
@@ -16,14 +16,14 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: shattered-dungeon
+        working-directory: torchworn
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: shattered-dungeon/package-lock.json
+          cache-dependency-path: torchworn/package-lock.json
       - run: npm ci
       - name: Type check
         run: npm run typecheck
@@ -44,15 +44,15 @@ jobs:
         run: |
           (cd tests && npm ci --ignore-scripts)
           export CHROMIUM="$(command -v google-chrome || command -v chromium)"
-          node tests/shattered_browser.js
-          node tests/shattered_phase6_browser.js
-          node tests/shattered_input_browser.js
-          node tests/shattered_heroes_browser.js
-          node tests/shattered_after_run_browser.js "$RUNNER_TEMP/after-run"
+          node tests/torchworn_browser.js
+          node tests/torchworn_phase6_browser.js
+          node tests/torchworn_input_browser.js
+          node tests/torchworn_heroes_browser.js
+          node tests/torchworn_after_run_browser.js "$RUNNER_TEMP/after-run"
       - name: Phone and desktop restore and inventory regression
         working-directory: .
         run: |
-          npm --prefix shattered-dungeon run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/torchworn-vite.log 2>&1 &
+          npm --prefix torchworn run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/torchworn-vite.log 2>&1 &
           vite_pid=$!
           trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
           for attempt in {1..60}; do
@@ -62,7 +62,7 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:5173/ > /dev/null
           export CHROMIUM="$(command -v google-chrome || command -v chromium)"
-          SPD_URL=http://127.0.0.1:5173/ node tests/shattered_qol_browser.js
+          SPD_URL=http://127.0.0.1:5173/ node tests/torchworn_qol_browser.js
       - name: Dependency vulnerabilities (runtime deps, high and above)
         run: npm run audit:deps
       - name: Keep failure artifacts
@@ -71,10 +71,10 @@ jobs:
         with:
           name: torchworn-fast-failures
           path: |
-            shattered-dungeon/floor-validation.json
-            shattered-dungeon/sim-report.json
-            shattered-dungeon/perf.json
-            shattered-dungeon/sim-failures/
+            torchworn/floor-validation.json
+            torchworn/sim-report.json
+            torchworn/perf.json
+            torchworn/sim-failures/
           if-no-files-found: ignore
 
   # Tier 2: main only. Broader, still only broken rules fail it.
@@ -84,14 +84,14 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: shattered-dungeon
+        working-directory: torchworn
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: shattered-dungeon/package-lock.json
+          cache-dependency-path: torchworn/package-lock.json
       - run: npm ci
       - name: Procedural generation (160 seeds)
         run: npx tsx scripts/validateFloors.ts 160 --workers 3 --prefix MAIN --out floor-validation.json
@@ -107,9 +107,9 @@ jobs:
         with:
           name: torchworn-main
           path: |
-            shattered-dungeon/floor-validation.json
-            shattered-dungeon/sim-report.json
-            shattered-dungeon/sim-runs.csv
-            shattered-dungeon/boss-*.json
-            shattered-dungeon/sim-failures/
+            torchworn/floor-validation.json
+            torchworn/sim-report.json
+            torchworn/sim-runs.csv
+            torchworn/boss-*.json
+            torchworn/sim-failures/
           if-no-files-found: ignore

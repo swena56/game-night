@@ -26,7 +26,7 @@ description: Fetch and triage feedback submitted by Game Night players through t
 ## Answers after a run
 
 Reports of kind `play` are what people answered when a run of Torchworn ended. They are not work to do and are not resolved one by one:
-`cd shattered-dungeon && npx tsx scripts/playReport.ts` reads them together.
+`cd torchworn && npx tsx scripts/playReport.ts` reads them together.
 
 ## Pinball table suggestions
 

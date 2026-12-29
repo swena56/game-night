@@ -37,7 +37,7 @@ look. Timestamps aren't trusted: a bulk edit in the admin page touches every `ed
 
 The first run takes the current inbox as its baseline and queues nothing: the backlog stays alone. Several events on one
 report merge into one queue item, which keeps its place. Pinball table suggestions (`kind: table`) are skipped; they
-follow `docs/pinball-tables.md`. Answers after a run (`kind: play`) are skipped too: `shattered-dungeon/scripts/playReport.ts` reads them.
+follow `docs/pinball-tables.md`. Answers after a run (`kind: play`) are skipped too: `torchworn/scripts/playReport.ts` reads them.
 
 **Priority `none`:** a report marked with priority `none` is ignored. Its changes still go on the queue, but `next`
 never gives it, `watch` doesn't wake for it, and `list` shows it as `ignored #ID`. Raise its priority and it rejoins

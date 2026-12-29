@@ -216,6 +216,8 @@ def parse_feedback_line(line, number, seen):
     if entry["id"] in seen:
         raise FeedbackStorageError(f"Feedback inbox line {number} has a duplicate ID; restore or repair it before continuing.")
     seen.add(entry["id"])
+    if isinstance(entry.get("context"), dict) and entry["context"].get("game") == "shattered":
+        entry["context"]["game"] = "torchworn"  # its id when the report was sent
     return entry
 
 
