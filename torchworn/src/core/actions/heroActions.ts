@@ -13,7 +13,7 @@ import { merchantOf } from '../merchantStock';
 import { hashSeed, SeededRNG } from '../rng';
 import { applyStatus } from '../status';
 import { TileType, type DungeonFloor, type Enemy, type Hero, type Item, type LevelUpChoice } from '../types';
-import { ABYSSAL_INFUSIONS, canTake, CLASS_PATHS, has, isInfusion, keystonesFor, pendingKeystoneLevel } from '../talentPaths';
+import { ABYSSAL_INFUSIONS, canTake, CLASS_PATHS, canPinTalent, DECOY_THROW, has, isInfusion, keystonesFor, pendingKeystoneLevel } from '../talentPaths';
 import { hasRelic } from '../relics';
 
 /**
@@ -332,7 +332,8 @@ export function settleArcaneSurge(hero: Pick<Hero, 'talents'>, it: Item): number
  * a co-op client could name another class's talent, or one that doesn't exist, and be given it (found by sim/agents.ts).
  */
 function isTalentOf(hero: Pick<Hero, 'heroClass'>, id: string): boolean {
-  return keystonesFor(hero.heroClass, 6).some((k) => k.id === id)
+  return (hero.heroClass === 'rogue' && id === DECOY_THROW.id)
+    || keystonesFor(hero.heroClass, 6).some((k) => k.id === id)
     || keystonesFor(hero.heroClass, 12).some((k) => k.id === id)
     || keystonesFor(hero.heroClass, 18).some((k) => k.id === id)
     || ABYSSAL_INFUSIONS.some((i) => i.id === id)
@@ -341,7 +342,14 @@ function isTalentOf(hero: Pick<Hero, 'heroClass'>, id: string): boolean {
     || (HERO_CLASS_DEFS[hero.heroClass]?.talents ?? []).some((t) => t.id === id);
 }
 
-export function spendTalent(hero: Hero, talentId: string): boolean {
+export function setTalentPin(hero: Hero, id?: string): boolean {
+  if (id !== undefined && !canPinTalent(hero, id)) return false;
+  hero.pinnedTalent = id;
+  return true;
+}
+
+export function spendTalent(hero: Hero, talentId: string, advanced = true): boolean {
+  if (!advanced && talentId === DECOY_THROW.id) return false;
   if (hero.talentPoints <= 0) return false;
   const cur = hero.talents[talentId] ?? 0;
   // gameplay depth phase 3: path nodes need their tier, keystones their level, and only one keystone per level
@@ -351,6 +359,7 @@ export function spendTalent(hero: Hero, talentId: string): boolean {
   if (chargeTalent) for (const it of [hero.equipment.weapon, ...hero.inventory]) if (it) settleArcaneSurge(hero, it);
   hero.talents[talentId] = cur + 1;
   hero.talentPoints--;
+  if (hero.pinnedTalent && !canPinTalent(hero, hero.pinnedTalent)) delete hero.pinnedTalent;
   if (chargeTalent) {
     for (const it of [hero.equipment.weapon, ...hero.inventory]) {
       if (it && settleArcaneSurge(hero, it) > 0) it.charges = Math.min(it.maxCharges ?? 0, (it.charges ?? 0) + 1);
@@ -375,7 +384,7 @@ export function spendTalent(hero: Hero, talentId: string): boolean {
  * otherwise three picks from the hero's open path nodes and tier-1 class talents, with at most one universal talent
  * when the paths can fill the rest. Once open talents run out, Abyssal Infusions fill the draft.
  */
-export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
+export function talentDraft(hero: Hero, rng: SeededRNG, advanced = true): LevelUpChoice[] {
   const ks = pendingKeystoneLevel(hero);
   if (ks) {
     return keystonesFor(hero.heroClass, ks).map((k) => ({
@@ -401,12 +410,20 @@ export function talentDraft(hero: Hero, rng: SeededRNG): LevelUpChoice[] {
   ].filter((p) => canTake(hero, p.id));
   const universal: Pick[] = UNIVERSAL_TALENTS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, preview: t.statFormula })).filter((p) => canTake(hero, p.id));
   const infusions: Pick[] = ABYSSAL_INFUSIONS.map((i) => ({ id: i.id, name: i.name, desc: i.desc, preview: i.preview })).filter((p) => canTake(hero, p.id));
+  if (advanced && canTake(hero, DECOY_THROW.id)) {
+    classPool.push({ id: DECOY_THROW.id, name: DECOY_THROW.name, desc: DECOY_THROW.desc, preview: () => 'Capstone · closes the other capstones' });
+  }
   const fromClass = rng.shuffle(classPool);
   const fromUni = rng.shuffle(universal);
   const fromInf = rng.shuffle(infusions);
   const picks = [...fromClass.slice(0, Math.max(2, 3 - fromUni.length)), ...fromUni.slice(0, 1)];
   // top up from whatever is left (including infusions once standard pools fill up)
   for (const p of [...fromClass, ...fromUni, ...fromInf]) if (picks.length < 3 && !picks.includes(p)) picks.push(p);
+  const planned = advanced ? fromClass.find((p) => p.id === hero.pinnedTalent) : undefined;
+  if (planned && !picks.includes(planned)) {
+    const slot = picks.map((p) => fromClass.includes(p)).lastIndexOf(true);
+    if (slot >= 0) picks[slot] = planned;
+  }
   return picks.slice(0, 3).map((p) => {
     const cur = hero.talents[p.id] ?? 0;
     return { talentId: p.id, name: p.name, description: p.desc, currentRank: cur, nextRank: cur + 1, statPreview: p.preview(cur + 1) };

@@ -1,3 +1,4 @@
+import { applyExpeditionUpgrade, awardXP, checkSleepers, claimQuietXP, deductQuietXP, disturbSleeper, type ExpeditionUpgrade } from './actions/progression';
 import { dressOldSave, putOn, takeOff, wearRings } from './actions/wear';
 import { chargeable, isSmallGear, isTrinket, ownItem, slotsFor, workingArtifact, wornItems, wornRing, type WornSlot } from './equipment';
 import { askFloor } from './floorHeart';
@@ -16,7 +17,7 @@ import { softened } from './actions/hurt';
 import { AFFIX_BY_ID } from './affixData';
 import { gearStat } from './gearMods';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
-import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
+import { benefitsFromArcaneSurge, settleArcaneSurge, setTalentPin, spendTalent, talentDraft, applyPity, closableDoors, grantBoon, haggle, imbueStaff, shutDoors, useWeaponArt as useWeaponArtShared } from './actions/heroActions';
 import { startKit, startWeapon } from './hearth';
 import { applyEdge, EDGE_BY_ID, recordWeaponMasteryKill, weaponFamily } from './loot';
 import { dropGoneRelics, hasRelic, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
@@ -41,7 +42,7 @@ import { burstSeed, eatSeed, foragedGold, guardedHit, hasLantern, lanternSweep, 
 import { activateShrine as activateShrineShared } from './actions/shrines';
 import { answerMeeting as answerMeetingShared, meetingBeside } from './actions/meetings';
 import { shoveFoe } from './actions/shove';
-import { dropThrown, HEAVY_THROWS, landSpecial, throwRider, type ThrowCtx } from './actions/throws';
+import { dropThrown, HEAVY_THROWS, decoyThrow, landSpecial, throwRider, type ThrowCtx } from './actions/throws';
 import { newThreads, placeMeeting, spreadWord, type PlacedMeeting } from './meetings';
 import { detonateBarrel, igniteBurningBarrels, kickBarrel, strikeBarrel, type BarrelCtx } from './actions/barrels';
 import { COVER_HINT, isCover, smashCover } from './cover';
@@ -172,8 +173,8 @@ import { getEnemyIntent, getEnemyIntentLabel, isShieldFacing, isWarded, propagat
 import { crackShell, foeMoveInfo } from './enemyMoves';
 import { breakSwarmMorale } from './foeTactics';
 
-/** 3 = Torchworn 1.5: nine worn slots, artifacts that work while worn, pouches. 2 = Torchworn 1.0: bosses in stages, sanity, new foes and bounties. An older build refuses such a run instead of crashing on it. */
-export const SAVE_VERSION = 3;
+/** 4 = talent pins, quiet XP, expedition upgrades. 3 = Torchworn 1.5: nine worn slots, artifacts that work while worn, pouches. 2 = Torchworn 1.0: bosses in stages, sanity, new foes and bounties. An older build refuses such a run instead of crashing on it. */
+export const SAVE_VERSION = 4;
 const MAX_LOG_ENTRIES = 120;
 
 /** A saved run that can't be restored (damaged, or written by a newer build). */
@@ -262,6 +263,9 @@ export class GameEngine {
     this.events = new EventBus();
     // Run summary bookkeeping: note each floor arrival from the one place every floor change announces itself
     this.events.subscribe((ev) => {
+      if (ev.type === 'enemy_alert' && this.state && this.advancedProgression()) {
+        disturbSleeper(this.getFloor(), ev.enemyId);
+      }
       if (ev.type === 'floor_changed' && this.state) recordFloor(this.state, ev.depth);
       if (ev.type === 'telegraph_evaded' && this.state && ev.heroId === this.state.hero.id) recordTelegraphEvaded(this.state);
       if (this.state?.chronicle) observe(this.state.chronicle, ev, this.state.floors[this.state.currentDepth], this.state.turn);
@@ -1906,7 +1910,7 @@ export class GameEngine {
     const floor = this.getFloor();
     if (isKick) crackShell(enemy, { addLog: (t, tone) => this.addLog(t, tone ?? 'info') });
     shoveFoe({
-      floor, hero: this.state.hero, heroes: [this.state.hero], events: this.events, turn: this.state.turn, by, talents: isKick,
+      floor, hero: this.state.hero, heroes: [this.state.hero], events: this.events, turn: this.state.turn, by, talents: isKick, subclassTalents: this.advancedProgression(),
       log: (t, tone) => this.addLog(t, tone),
       foeAt: (x, y) => this.getEnemyAt(x, y),
       heroAt: (x, y) => this.state.hero.x === x && this.state.hero.y === y,
@@ -2147,6 +2151,7 @@ export class GameEngine {
     hero.momentum = 0;
     if (hero.maxShield > 0) hero.shieldUp = true;
     braceHero(hero, near.x, near.y);
+    applyExpeditionUpgrade(this.getFloor(), hero, 'brace', (line) => this.addLog(line, 'positive'));
     this.addLog(`▣ You set your feet toward ${near.name}: its next blow lands softer.`, 'info');
     this.finishHeroAction(1);
     return true;
@@ -2755,6 +2760,7 @@ export class GameEngine {
       if (forkLine) this.addLog(forkLine, 'info');
       const call = firstVisit ? rescueCall(nextFloor, hero) : null;
       if (call) this.addLog(call, 'danger');
+      if (firstVisit && this.expeditionUpgradeAvailable()) this.addLog('Choose an expedition upgrade before the guardian.', 'positive');
       if (nextDepth % 5 === 0) {
         this.addLog('An ominous presence guards the chamber ahead...', 'boss');
       } else {
@@ -3167,6 +3173,7 @@ export class GameEngine {
     }
 
     // Thrown item lands on the floor (reusable!), unless it fell into a chasm or lava
+    if (!hitEnemy && this.advancedProgression()) decoyThrow(landing, single, landX, landY);
     this.dropThrown(landX, landY, single);
     const cell = getTile(floor, landX, landY);
     if (cell && (cell.type === TileType.TrapHidden || cell.type === TileType.TrapRevealed)) {
@@ -3420,12 +3427,14 @@ export class GameEngine {
       floor.groundItems.splice(idx, 1);
       const qty = foragedGold(hero, gi.item.quantity);
       this.gainGold(qty);
+      this.claimQuietFind(gi.item.id);
       this.addLog(`Picked up ${qty} gold.`, 'loot');
       this.events.emit({ type: 'state_updated' });
       return true;
     }
     const res = this.addItemToInventory(gi.item, false);
     if (res.kind === 'part') {
+      this.claimQuietFind(gi.item.id);
       this.tookPart(gi.item, res.taken, hero.x, hero.y);
       this.events.emit({ type: 'state_updated' });
       return true;
@@ -3437,6 +3446,7 @@ export class GameEngine {
     }
     floor.groundItems.splice(idx, 1);
     clearCacheNote(floor, gi);
+    this.claimQuietFind(gi.item.id);
     const name = this.getDisplayName(gi.item);
     this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: name, rarity: rarityRank(itemRarity(gi.item)) });
     this.recordFind(gi.item);
@@ -3628,6 +3638,7 @@ export class GameEngine {
       return false;
     }
     hero.gold += res.value.gold;
+    this.claimQuietFind(groundItemId);
     this.addLog(
       `Took ${this.getDisplayName(res.value.taken)}, ${mode === 'salvage' ? `salvaging ${this.getDisplayName(res.value.given)} (+${res.value.gold}g)` : `leaving ${this.getDisplayName(res.value.given)} on the floor`}.`,
       'loot'
@@ -4058,13 +4069,36 @@ export class GameEngine {
     }
   }
 
-  public spendTalentPoint(talentId: string): boolean {
+  public advancedProgression(): boolean {
+    return !this.state.config.bossRush && !this.state.rush && !isSideRun(this.state.config);
+  }
+
+  public expeditionUpgradeAvailable(): boolean {
+    return this.advancedProgression() && this.state.status === 'playing' && this.state.config.maxDepth === 5 && !this.state.config.endless
+      && this.state.currentDepth === 5 && !this.state.hero.expeditionUpgrade;
+  }
+
+  public chooseExpeditionUpgrade(choice: ExpeditionUpgrade): boolean {
+    if (!this.expeditionUpgradeAvailable() || (choice !== 'light' && choice !== 'shield')) return false;
+    this.state.hero.expeditionUpgrade = { choice, used: false };
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public pinTalent(talentId?: string): boolean {
+    const hero = this.state.hero;
+    if (this.state.status !== 'playing' || !this.advancedProgression() || !setTalentPin(hero, talentId)) return false;
+    this.events.emit({ type: 'state_updated' });
+    return true;
+  }
+
+  public spendTalentPoint(talentId: string, fromDraft = false): boolean {
     const hero = this.state.hero;
     const cur = hero.talents[talentId] ?? 0;
-    if (!spendTalent(hero, talentId)) return false;
-    if (hero.pendingLevelUpChoices && hero.pendingLevelUpChoices.length > 0 && hero.talentPoints <= 0) {
-      hero.pendingLevelUpChoices = [];
-    }
+    const advanced = this.advancedProgression();
+    if (!spendTalent(hero, talentId, advanced)) return false;
+    if (hero.talentPoints <= 0) hero.pendingLevelUpChoices = [];
+    else if (advanced || fromDraft) hero.pendingLevelUpChoices = this.generateLevelUpChoices();
     this.recalcHeroDerived();
     const node = getPathNode(talentId);
     this.addLog(node ? `Learned ${node.name}!` : `Learned talent: ${talentId.replace(/_/g, ' ')} (Rank ${cur + 1}).`, 'positive');
@@ -4074,17 +4108,11 @@ export class GameEngine {
   }
 
   public chooseLevelUpTalent(talentId: string): boolean {
-    const ok = this.spendTalentPoint(talentId);
-    if (ok) {
-      this.state.hero.pendingLevelUpChoices =
-        this.state.hero.talentPoints > 0 ? this.generateLevelUpChoices() : [];
-      this.events.emit({ type: 'state_updated' });
-    }
-    return ok;
+    return this.spendTalentPoint(talentId, true);
   }
 
   private generateLevelUpChoices(): import('./types').LevelUpChoice[] {
-    return talentDraft(this.state.hero, this.rng);
+    return talentDraft(this.state.hero, this.rng, this.advancedProgression());
   }
 
   public setQuickslot(slotIdx: number, itemId: string | null): void {
@@ -4281,6 +4309,7 @@ export class GameEngine {
       item.charges = (item.charges ?? 1) - 1;
       const bonus = 6 + hero.level * 2 + ownTalent(hero, 'cleric', 'iron_will') * 3;
       hero.shield = Math.max(hero.shield, bonus);
+      applyExpeditionUpgrade(floor, hero, 'shield', (line) => this.addLog(line, 'positive'));
       this.addLog(`Shield of Light surrounds you with +${bonus} radiant barrier!`, 'positive');
       fireGear(this.gearCtx(), hero, 'cast');
       this.finishHeroAction(1);
@@ -5819,31 +5848,9 @@ export class GameEngine {
 
     // Award EXP if hero is not overleveled
     if (lived && hero.level <= enemy.maxLvl) {
-      const xpMult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * lengthXpMult(this.state.config.maxDepth);
-      const xpGain = Math.max(1, Math.round(enemy.exp * xpMult));
-      hero.exp += xpGain;
-      this.addLog(`You defeated ${enemy.name} (+${xpGain} XP).`, enemy.isBoss ? 'boss' : 'positive');
-      while (hero.exp >= hero.expToNext) {
-        hero.exp -= hero.expToNext;
-        hero.level++;
-        hero.maxHp += 5;
-        hero.hp = Math.min(hero.maxHp, hero.hp + 5);
-        hero.attackSkill += 1;
-        hero.defenseSkill += 1;
-        hero.expToNext = 5 + hero.level * 5;
-        hero.talentPoints += 1;
-        hero.pendingLevelUpChoices = this.generateLevelUpChoices();
-        this.recalcHeroDerived();
-        this.events.emit({
-          type: 'level_up',
-          level: hero.level,
-          x: hero.x,
-          y: hero.y,
-          actorId: hero.id,
-          statsText: '+5 HP  +1 ATK  +1 DEF',
-        });
-        this.addLog(`Level Up! You reached Level ${hero.level} (+5 Max HP, choose a talent!).`, 'positive');
-      }
+      const xpGain = deductQuietXP(floor, enemy, hero, this.enemyXP(floor, enemy));
+      this.addLog(`You defeated ${enemy.name}${xpGain > 0 ? ` (+${xpGain} XP)` : ''}.`, enemy.isBoss ? 'boss' : 'positive');
+      this.grantHeroXP(xpGain);
     } else {
       this.addLog(`You defeated ${enemy.name}.`, 'positive');
     }
@@ -6144,6 +6151,8 @@ export class GameEngine {
       }
     }
 
+    if (this.advancedProgression()) checkSleepers(floor);
+
     // World ticks for each full turn unit elapsed
     const newIntTime = Math.floor(this.state.time);
     const fullTurns = Math.max(1, newIntTime - prevIntTime);
@@ -6151,6 +6160,7 @@ export class GameEngine {
       this.tickHeroSurvivalAndWorld();
     }
 
+    if (this.advancedProgression()) checkSleepers(floor);
     this.recomputeFOV();
     this.updateBounty(false);
     this.updateAbyssalContract(false);
@@ -6610,6 +6620,31 @@ export class GameEngine {
     for (const it of awakenItems(hero, cap)) this.addLog(`🔥 ${this.getDisplayName(it)} awakens! (+${it.awakened}/${cap})`, 'positive');
   }
 
+  private enemyXP(floor: DungeonFloor, enemy: Enemy): number {
+    const mult = (floor.modifier === 'swarm' ? 1.25 : 1.0) * lengthXpMult(this.state.config.maxDepth);
+    return Math.max(1, Math.round(enemy.exp * mult));
+  }
+
+  private grantHeroXP(amount: number): void {
+    const hero = this.state.hero;
+    awardXP(hero, amount, () => {
+      if (!this.advancedProgression() || !hero.pendingLevelUpChoices?.length) hero.pendingLevelUpChoices = this.generateLevelUpChoices();
+      this.recalcHeroDerived();
+      this.events.emit({ type: 'level_up', level: hero.level, x: hero.x, y: hero.y, actorId: hero.id, statsText: '+5 HP  +1 ATK  +1 DEF' });
+      this.addLog(`Level Up! You reached Level ${hero.level} (+5 Max HP, choose a talent!).`, 'positive');
+    });
+  }
+
+  private claimQuietFind(itemId: string): void {
+    if (!this.advancedProgression()) return;
+    const floor = this.getFloor();
+    const hero = this.state.hero;
+    claimQuietXP(floor, itemId, hero, [hero], (enemy) => this.enemyXP(floor, enemy), (_, amount) => {
+      this.addLog(`Quiet find (+${amount} XP).`, 'positive');
+      this.grantHeroXP(amount);
+    });
+  }
+
   private pickupItemsAt(x: number, y: number): void {
     const floor = this.getFloor();
     const hero = this.state.hero;
@@ -6644,6 +6679,7 @@ export class GameEngine {
           this.addLog(`♻️ Auto-salvaged ${this.getDisplayName(gi.item)} (+${gold}g${matNote}).`, 'loot');
         } else if ((took = this.addItemToInventory(gi.item, false)).kind === 'part') {
           remaining.push(gi);
+          this.claimQuietFind(gi.item.id);
           this.tookPart(gi.item, took.taken, x, y);
         } else if (took.kind === 'full') {
           remaining.push(gi);
@@ -6663,6 +6699,10 @@ export class GameEngine {
       } else {
         remaining.push(gi);
       }
+    }
+    const prize = floor.sleepers?.quiet?.prize;
+    if (prize && floor.groundItems.some((g) => g.item.id === prize) && !remaining.some((g) => g.item.id === prize)) {
+      this.claimQuietFind(prize);
     }
     floor.groundItems = remaining;
   }

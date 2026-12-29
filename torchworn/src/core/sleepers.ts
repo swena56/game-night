@@ -23,7 +23,14 @@ import { ORDINARY_ROOMS, unattached } from './situations';
 import { claimedRooms, claimedTiles } from './worldPlaces';
 import { DIRS_8, TileType, type DungeonFloor, type GroundItem, type ItemCategory, type RoomRect } from './types';
 
-export interface Sleepers { roomId: number; lore: string; clued: boolean; x: number; y: number }
+export interface Sleepers {
+  roomId: number;
+  lore: string;
+  clued: boolean;
+  x: number;
+  y: number;
+  quiet?: { prize: string; guards: string[]; claimed?: boolean; disturbed?: boolean; credit: Record<string, number> };
+}
 
 /** How often a floor with a fitting room gets one. */
 export const SLEEPERS_CHANCE = 0.75;
@@ -167,14 +174,18 @@ function setOut(floor: DungeonFloor, r: RoomRect, open: Spot[], loot: GroundItem
       const finds = loot.slice(0, 2);
       finds.forEach((g, i) => { g.x = (i ? second : prize).x; g.y = (i ? second : prize).y; });
       // nothing lying loose to bring here: something small of its own
-      if (!finds.length) floor.groundItems.push({ ...prize, item: createItemFromTemplate(rng.pick(['wick_cordial', 'potion_shielding', 'smoke_bomb']), allocId(), {}) });
+      const first = finds[0]?.item ?? createItemFromTemplate(rng.pick(['wick_cordial', 'potion_shielding', 'smoke_bomb']), allocId(), {});
+      if (!finds.length) floor.groundItems.push({ ...prize, item: first });
       if (floor.depth >= SLEEPERS_OIL_FROM) {
         const spot = finds.length > 1 ? open.find((p) => gap(p, prize) === 1 && gap(p, second) >= 1 && quiet.has(p.y * W + p.x)) : second;
         floor.groundItems.push({ ...(spot ?? second), item: createItemFromTemplate('oil_flask', allocId(), {}) });
       }
       if (floor.stories) floor.stories = floor.stories.filter((s) => s.roomId !== r.id);
       r.story = undefined;
-      floor.sleepers = { roomId: r.id, lore: LORE, clued: false, x: prize.x, y: prize.y };
+      floor.sleepers = {
+        roomId: r.id, lore: LORE, clued: false, x: prize.x, y: prize.y,
+        quiet: { prize: first.id, guards: sleepers.map((enemy) => enemy.id), credit: {} },
+      };
       return true;
     }
   }

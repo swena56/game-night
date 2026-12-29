@@ -149,6 +149,8 @@ export type PlayerCommand =
   | { type: 'quest_npc'; rewardChoice?: 'weapon' | 'armor' }
   | { type: 'choose_subclass'; subclassId: Hero['subclass'] }
   | { type: 'spend_talent'; talentId: string }
+  | { type: 'pin_talent'; talentId?: string }
+  | { type: 'choose_expedition_upgrade'; choice: 'light' | 'shield' }
   | { type: 'switch_class'; heroClass: HeroClass }
   | { type: 'choose_aids'; aids: import('./aids').AidId[] }
   /** Shove an adjacent foe one tile (#2589 item 6, co-op parity with solo Kick). */

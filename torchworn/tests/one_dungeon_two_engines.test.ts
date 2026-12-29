@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { CoopEngine } from '../src/core/coopEngine';
 import { createItemFromTemplate } from '../src/core/content';
 import { GameEngine } from '../src/core/engine';
+import { noiseLog } from '../src/core/noise';
+import { DECOY_THROW } from '../src/core/talentPaths';
 import { rollAbyssalContract } from '../src/core/bounty';
 import { REGION_IDS } from '../src/core/biomes';
 import { WIND_REGIONS } from '../src/core/wind';
@@ -60,6 +62,15 @@ describe('thrown', () => {
   it2('one of a handful leaves the rest in the pack', (s) => { s.throwAt(item('throwing_knife', { quantity: 3 }), FX, FY); return [s.hero.inventory[0].quantity, s.floor.groundItems[0].item.quantity]; }, [2, 1]);
   it2('a bola holds', (s) => { s.throwAt(item('throwing_bola'), FX, FY); return has(s.foe, 'rooted'); }, true);
   it2('caltrops cut and cripple', (s) => { s.throwAt(item('caltrops'), FX, FY); return [has(s.foe, 'bleeding'), has(s.foe, 'crippled')]; }, [true, true]);
+  it2('Decoy Throw draws one listener to the empty landing tile', (s) => {
+    s.hero.heroClass = 'rogue';
+    s.hero.torchStance = 'doused';
+    s.hero.torchFuel = 100;
+    s.hero.talents[DECOY_THROW.id] = 1;
+    s.throwAt(item('throwing_knife'), FX - 2, FY);
+    const sound = noiseLog(s.floor).find((n) => n.radius === 4);
+    return sound && [sound.x, sound.y, sound.heard.length];
+  }, [FX - 2, FY, 1]);
   it2('a heavy stone knocks back', (s) => { s.throwAt(item('throwing_stone'), FX, FY); return s.floor.enemies[0] && s.foe.hp < 60; }, true);
   it2('oil makes a slick', (s) => { s.throwAt(item('oil_flask'), FX - 3, FY); return s.floor.tiles.filter((t) => (t.oil ?? 0) > 0).length; });
   it2('a Stone of Blink carries the thrower', (s) => { s.throwAt(item('stone_blink'), FX - 2, FY); return [s.hero.x, s.hero.y]; }, [FX - 2, FY]);
@@ -71,6 +82,25 @@ describe('shoved', () => {
   for (const [name, set] of [
     ['into a wall', TileType.Wall], ['into a chasm', TileType.Chasm], ['into lava', TileType.Lava], ['into a basin', TileType.Basin], ['along the flat', TileType.Floor], ['into a door', TileType.DoorClosed],
   ] as const) it2(name, (s) => { s.floor.tiles[FY * s.floor.width + FX + 1].type = set; s.push(); return [s.foe.x, s.foe.y, s.foe.hp, s.foe.statuses.map((q) => q.kind).sort()]; });
+  for (const subclass of ['berserker', 'gladiator'] as const) {
+    it2(`Wallbreaker rewards a ${subclass} only when the foe staggers`, (s) => {
+      s.floor.tiles[FY * s.floor.width + FX + 1].type = TileType.Wall;
+      s.hero.talents.war_wallbreaker = 1;
+      s.hero.subclass = subclass;
+      s.push();
+      s.push(); // the stagger guard prevents a second reward
+      return [s.hero.rage, s.hero.comboCount];
+    }, subclass === 'berserker' ? [4, 0] : [0, 2]);
+  }
+
+  it2('a lethal wall slam earns no subclass reward', (s) => {
+    s.floor.tiles[FY * s.floor.width + FX + 1].type = TileType.Wall;
+    s.hero.talents.war_wallbreaker = 1;
+    s.hero.subclass = 'berserker';
+    s.foe.hp = 1;
+    s.push();
+    return s.hero.rage;
+  }, 0);
   it2('off a ledge', (s) => { s.floor.tiles[FY * s.floor.width + FX].type = TileType.Ledge; s.push(); return [s.foe.x, s.foe.hp < 60]; }, [FX + 1, true]);
 });
 

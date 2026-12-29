@@ -7,6 +7,8 @@ import { breachWeakWall } from '../section4Features';
 import { purifyArea } from '../environment';
 import { igniteOil, OIL_TURNS, spawnOilSlick } from '../elements';
 import { chebyshev, getTile, isPassable } from '../fov';
+import { torchFuel } from '../light';
+import { DECOY_THROW, has } from '../talentPaths';
 import { LOUDNESS, makeNoise } from '../noise';
 import type { EventBus } from '../events';
 import type { SeededRNG } from '../rng';
@@ -96,6 +98,18 @@ export function throwRider(ctx: ThrowCtx, item: Item, foe: Enemy, damage: number
 
 /** Heavy enough to knock what it hits back a tile (#2585 item 10). */
 export const HEAVY_THROWS: ReadonlySet<string> = new Set(['throwing_stone', 'fishing_spear']);
+
+export function canDecoyThrow(hero: Hero, item: Item): boolean {
+  return hero.heroClass === 'rogue' && has(hero, DECOY_THROW.id) && hero.torchStance === 'doused'
+    && torchFuel(hero) > 0 && item.templateId === 'throwing_knife';
+}
+
+export function decoyThrow(ctx: ThrowCtx, item: Item, x: number, y: number): void {
+  const tile = getTile(ctx.floor, x, y);
+  if (!canDecoyThrow(ctx.hero, item) || !tile || !isPassable(tile.type) || (ctx.hero.x === x && ctx.hero.y === y) || ctx.taken(x, y)) return;
+  makeNoise(ctx.floor, x, y, 4, ctx.events, { responders: 1, distraction: true });
+  ctx.log(`Decoy Throw: ${ctx.whose} knife clatters on the floor.`, 'combat');
+}
 
 /** It lies where it landed, to be picked up again, unless the ground took it. */
 export function dropThrown(floor: DungeonFloor, x: number, y: number, item: Item, log: ThrowCtx['log']): boolean {

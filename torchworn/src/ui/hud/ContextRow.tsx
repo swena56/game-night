@@ -1,6 +1,8 @@
 /** The row above the buttons: whatever can be done here and now, each thing only while it can. */
 import React from 'react';
 import type { GameEngine } from '../../core/engine';
+import { EXPEDITION_OIL_COST, EXPEDITION_UPGRADES } from '../../core/actions/progression';
+import { torchFuel } from '../../core/light';
 import { kegDamage, kegShot, missileFor } from '../../core/actions/barrels';
 import { weaponArtTargets } from '../../core/actions/heroActions';
 import { willSurpriseAttack } from '../../core/combat';
@@ -224,6 +226,12 @@ export function ContextRow(p: Props): React.ReactElement {
           <kbd className="spd-keycap">K</kbd>
         </button>
       )}
+      {!spectating && (coopState
+        ? !coopState.match && !coopState.settings.bossRush && !coopState.rush && !coopState.settings.endless && coopState.settings.maxDepth === 5
+          && coopState.status === 'playing' && coopState.currentDepth === 5 && !hero.expeditionUpgrade
+        : eng.expeditionUpgradeAvailable()) && (
+        <button type="button" className="spd-btn spd-act" onClick={() => setModal('hero')}>Choose expedition upgrade</button>
+      )}
       {!coopState?.match && !hasStatus(hero.statuses, 'braced') && (marksOnHero(eng.getFloor(), hero).length > 0 || eng.getVisibleEnemies().some((e) => !e.isAlly && e.aiState !== 'sleeping' && Math.max(Math.abs(e.x - hero.x), Math.abs(e.y - hero.y)) <= 3)) && (
         <button
           className="spd-btn spd-act spd-act-art"
@@ -233,6 +241,10 @@ export function ContextRow(p: Props): React.ReactElement {
           onClick={() => void dispatchCoopOrLocal({ type: 'brace' }, () => eng.brace())}
         >
           <UiIcon name="shield" /> Brace
+          {hero.heroClass !== 'cleric' && eng.state.currentDepth === 5 && hero.expeditionUpgrade && !hero.expeditionUpgrade.used && (
+            <span className="spd-act-note">{hero.expeditionUpgrade.choice === 'shield' && torchFuel(hero) < EXPEDITION_OIL_COST
+              ? 'Burn Brighter needs 15 oil' : EXPEDITION_UPGRADES[hero.expeditionUpgrade.choice].detail}</span>
+          )}
           {marksOnHero(eng.getFloor(), hero)[0] && <span className="spd-act-note">{marksOnHero(eng.getFloor(), hero)[0].isBoss ? '−45%' : '−45%, opens it'}</span>}
           <kbd className="spd-keycap">Y</kbd>
         </button>

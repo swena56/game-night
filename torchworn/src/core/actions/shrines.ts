@@ -135,6 +135,7 @@ export function activateShrine(ctx: ShrineCtx, shrine: ShrineData, grand = false
     hero.mirrorUsed = true;
     hero.talentPoints += spent;
     hero.talents = {};
+    delete hero.pinnedTalent;
     ctx.recalc();
     ctx.events.emit({ type: 'heal', targetId: hero.id, amount: 0, x: shrine.x, y: shrine.y });
     ctx.log(`🪞 The Mirror of Unmaking shatters your past path: ${spent} talent point${spent === 1 ? '' : 's'} refunded!`, 'positive');

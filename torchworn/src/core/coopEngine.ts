@@ -1,3 +1,4 @@
+import { applyExpeditionUpgrade, awardXP, checkSleepers, claimQuietXP, deductQuietXP, disturbSleeper, EXPEDITION_OIL_COST, type ExpeditionUpgrade } from './actions/progression';
 import { putOn, dressOldSave, takeOff, wearRings } from './actions/wear';
 import { chargeable, isTrinket, isWornSlot, ownItem, workingArtifact, wornItems, wornRing } from './equipment';
 import { sigilHolds, sigilKnits } from './aegis';
@@ -13,7 +14,7 @@ import { softened } from './actions/hurt';
 import { chooseAids } from './aids';
 import { gearStat } from './gearMods';
 import { artifactRechargeTurns, artifactWandRechargeMult, bossTrophy, emberwakeOil, hasArtifact, makeLegendary, prismSplitTarget } from './legendaries';
-import { benefitsFromArcaneSurge, settleArcaneSurge, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
+import { benefitsFromArcaneSurge, settleArcaneSurge, setTalentPin, spendTalent, talentDraft, applyPity, clearCacheNote, closableDoors, crackDoor, grantBoon, layDown, haggle, imbueStaff, shutDoors, useWeaponArt, type ArtCtx } from './actions/heroActions';
 import { applyEdge, botEdgePick, EDGE_BY_ID } from './loot';
 import { botRelicPick, dropGoneRelics, RELIC_BY_ID, relicArtUsed, relicKillHeal, relicPool, relicRadiantAmbush, relicSpellDamageMult, relicWandRechargeMult, relicZapCharge, rollRelicOffer, spendExcessShield, takeRelic, tickRelics } from './relics';
 import { migrateChronicle, newChronicle, noteFind, noteKill, observe, tickChronicle } from './chronicle';
@@ -38,7 +39,7 @@ import { fadeTrails, leaveTrail } from './trail';
 import { igniteSconcesAlong } from './sconceFire';
 import { breakSwarmMorale } from './foeTactics';
 import { shoveFoe } from './actions/shove';
-import { dropThrown, HEAVY_THROWS, landSpecial, throwRider, type ThrowCtx } from './actions/throws';
+import { dropThrown, HEAVY_THROWS, decoyThrow, landSpecial, throwRider, type ThrowCtx } from './actions/throws';
 import { hungerBlocksRegen, hungerRechargeMult, hungerWarningText, RENDER_DELAY, renderFood, starvationBites, tickHunger } from './hunger';
 import { normalizeWeaponCharges } from './weaponCharges';
 import { burstSmoke } from './actions/smoke';
@@ -211,7 +212,7 @@ import type { FlamePlan } from './lastFlame';
 import { compBotFallbackView, compBotFreeAction, decideCompetitive, teamFloorView, visibleRivals } from './compBotAI';
 import type { Hero, StatusEffect } from './types';
 
-export const COOP_SAVE_VERSION = 3;
+export const COOP_SAVE_VERSION = 4;
 
 /** True for a party save written by a newer build than this one: it must be set aside, not loaded. */
 export const isNewerCoopSave = (saved: { version?: unknown }): boolean => typeof saved.version === 'number' && saved.version > COOP_SAVE_VERSION;
@@ -261,7 +262,7 @@ const COMBAT_CLEAR_DELAY = 2;
 
 /** Answers to an offer made to one hero. They cost no turn and touch nobody else. */
 const OFFER_ANSWERS: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
-  'choose_boon', 'choose_relic', 'choose_cache', 'choose_edge', 'choose_subclass', 'spend_talent',
+  'choose_boon', 'choose_relic', 'choose_cache', 'choose_edge', 'choose_subclass', 'spend_talent', 'pin_talent', 'choose_expedition_upgrade',
 ]);
 
 export class CoopEngine {
@@ -304,6 +305,9 @@ export class CoopEngine {
     this.events = new EventBus();
     this.events.subscribe((ev) => this.stepEvents.push(ev));
     this.events.subscribe((ev) => {
+      if (ev.type === 'enemy_alert' && this.state && this.advancedProgression()) {
+        disturbSleeper(this.getFloor(), ev.enemyId);
+      }
       if (this.state?.chronicle && !this.state.match) observe(this.state.chronicle, ev, this.state.floors[this.state.currentDepth], this.state.turnId);
     });
     this.scaleParty = settings.scaleParty;
@@ -949,6 +953,11 @@ export class CoopEngine {
       if (e.hp > 0) this.scheduler.add(e.id, this.state.time + 0.5);
     }
     this.state.scheduler = this.scheduler.exportState();
+  }
+
+  public advancedProgression(): boolean {
+    // Race lanes use a cooperative engine with a shared party-size override.
+    return !this.state.match && this.scaleParty === undefined && !this.state.settings.bossRush && !this.state.rush;
   }
 
   public getAliveHeroes(): CoopHero[] {
@@ -1789,7 +1798,7 @@ export class CoopEngine {
     if (
       command.type === 'rush_pick' ||
       command.type === 'choose_subclass' ||
-      command.type === 'spend_talent' ||
+      command.type === 'spend_talent' || command.type === 'pin_talent' || command.type === 'choose_expedition_upgrade' ||
       command.type === 'buy_shop' ||
       command.type === 'shop_service' ||
       command.type === 'sell_item' ||
@@ -2481,10 +2490,17 @@ export class CoopEngine {
       this.addLog(`${hero.playerName} chose subclass: ${cmd.subclassId}!`, 'boss');
       return true;
     }
+    if (cmd.type === 'choose_expedition_upgrade') {
+      if (!this.advancedProgression() || this.state.settings.maxDepth !== 5 || this.state.settings.endless || this.state.currentDepth !== 5
+        || hero.expeditionUpgrade || (cmd.choice !== 'light' && cmd.choice !== 'shield')) return false;
+      hero.expeditionUpgrade = { choice: cmd.choice, used: false };
+      return true;
+    }
+    if (cmd.type === 'pin_talent') return this.advancedProgression() && setTalentPin(hero, cmd.talentId);
     if (cmd.type === 'spend_talent') {
       // same rule and draft as solo (core/actions/heroActions.ts, polish plan phase 5)
-      if (!spendTalent(hero, cmd.talentId)) return false;
-      hero.pendingLevelUpChoices = hero.talentPoints > 0 ? talentDraft(hero, this.rng) : [];
+      if (!spendTalent(hero, cmd.talentId, this.advancedProgression())) return false;
+      hero.pendingLevelUpChoices = hero.talentPoints > 0 ? talentDraft(hero, this.rng, this.advancedProgression()) : [];
       this.recalcHeroDerived(hero);
       return true;
     }
@@ -2609,6 +2625,7 @@ export class CoopEngine {
         return false;
       }
       this.state.sharedGold += res.value.gold;
+      this.claimQuietFind(hero, cmd.groundItemId);
       if (cmd.mode === 'salvage' && !this.state.match) grantSalvageMaterials(hero, res.value.given);
       this.addLog(`${hero.playerName} took ${this.getDisplayName(res.value.taken)}${cmd.mode === 'salvage' ? `, salvaging ${this.getDisplayName(res.value.given)} (+${res.value.gold}g)` : `, leaving ${this.getDisplayName(res.value.given)}`}.`, 'loot');
       return true;
@@ -2640,6 +2657,7 @@ export class CoopEngine {
       const gi = floor.groundItems[gIdx];
       if (gi.item.category === 'gold') {
         floor.groundItems.splice(gIdx, 1);
+        this.claimQuietFind(hero, gi.item.id);
         const qty = foragedGold(hero, gi.item.quantity);
         this.gainGold(qty);
         this.addLog(`${hero.playerName} picked up ${qty} gold.`, 'loot');
@@ -2647,6 +2665,7 @@ export class CoopEngine {
       }
       if (gi.item.templateId === 'lore_page' && gi.item.loreId) {
         floor.groundItems.splice(gIdx, 1);
+        this.claimQuietFind(hero, gi.item.id);
         this.readPage(gi.item.loreId, gi.x, gi.y);
         return true;
       }
@@ -2656,11 +2675,13 @@ export class CoopEngine {
         return false;
       }
       if (res.kind === 'part') {
+        this.claimQuietFind(hero, gi.item.id);
         this.tookPart(hero, gi.item, res.taken);
         return true;
       }
       floor.groundItems.splice(gIdx, 1);
       clearCacheNote(floor, gi);
+      this.claimQuietFind(hero, gi.item.id);
       if (res.kind === 'strap') this.addLog(strapLine(hero, res.slots, `${hero.playerName}'s`), 'positive');
       else this.addLog(`${hero.playerName} picked up ${gi.item.name}${gi.item.quantity > 1 ? ` x${gi.item.quantity}` : ''}.`, 'loot');
       this.events.emit({ type: 'item_pickup', x: hero.x, y: hero.y, itemName: gi.item.name, rarity: hasRarity(gi.item) ? rarityRank(itemRarity(gi.item)) : 0 });
@@ -3366,6 +3387,7 @@ export class CoopEngine {
         }
         if (hero.maxShield > 0) hero.shieldUp = true;
         braceHero(hero, near.x, near.y);
+        applyExpeditionUpgrade(floor, hero, 'brace', (line) => this.addLog(`${hero.playerName}: ${line}`, 'positive'));
         this.addLog(`▣ ${hero.playerName} braces for the next blow.`, 'info');
         return 1;
       }
@@ -3489,6 +3511,9 @@ export class CoopEngine {
                 ? 'Need 90 torch oil to offer.'
                 : `The party needs ${greedPrice(floor.depth, cmd.grand === true)} gold.`;
           return 0;
+        }
+        if (shrine.kind === 'mirror' && hero.talentPoints > 0 && !hero.isBot && this.advancedProgression()) {
+          hero.pendingLevelUpChoices = talentDraft(hero, this.rng);
         }
         return 1;
       }
@@ -3765,6 +3790,7 @@ export class CoopEngine {
         }
         // it lies there to be picked up again. In a match a throw stays spent: the kits are weighed that way
         if (!this.state.match) {
+          if (!hitEnemy && this.advancedProgression()) decoyThrow(landing, single, lx, ly);
           dropThrown(floor, lx, ly, single, (text, tone) => this.addLog(text, tone));
           const under = getTile(floor, lx, ly)?.type;
           if (under === TileType.TrapHidden || under === TileType.TrapRevealed) triggerTrap(floor, lx, ly, { isHero: false }, hero, this.rng, this.events, this.makeEnvCb(hero));
@@ -3826,6 +3852,7 @@ export class CoopEngine {
             if (ally.id !== hero.id) credit(this.state, hero.id, 'healingGiven', Math.max(0, sh - ally.shield));
             ally.shield = Math.max(ally.shield, sh);
             if (ally.id === hero.id) {
+              applyExpeditionUpgrade(floor, hero, 'shield', (line) => this.addLog(`${hero.playerName}: ${line}`, 'positive'));
               // Co-op Synergy: Self-cast radiates Shield of Light to teammates within 2 tiles!
               let blessed = 0;
               for (const mate of this.getAliveHeroes()) {
@@ -5239,27 +5266,7 @@ export class CoopEngine {
       // Share EXP across all alive heroes! (only the killer's team in a competitive match)
       for (const h of this.getAliveHeroes().filter((x) => !hostile(this.state, x, attacker))) {
         if (h.level <= enemy.maxLvl) {
-          h.exp += floor.modifier === 'swarm' ? Math.round(enemy.exp * 1.25) : enemy.exp;
-          while (h.exp >= h.expToNext) {
-            h.exp -= h.expToNext;
-            h.level++;
-            h.maxHp += 5;
-            h.hp = Math.min(h.maxHp, h.hp + 5);
-            h.attackSkill++;
-            h.defenseSkill++;
-            h.expToNext = 5 + h.level * 5;
-            h.talentPoints++;
-            if (!h.isBot && !h.pendingLevelUpChoices?.length) h.pendingLevelUpChoices = talentDraft(h, this.rng);
-            this.events.emit({
-              type: 'level_up',
-              level: h.level,
-              x: h.x,
-              y: h.y,
-              actorId: h.id,
-              statsText: '+5 HP  +1 ATK  +1 DEF',
-            });
-            this.addLog(`${h.playerName} reached Level ${h.level}!`, 'positive');
-          }
+          this.grantHeroXP(h, deductQuietXP(floor, enemy, h, this.enemyXP(floor, enemy)));
         }
       }
 
@@ -5356,7 +5363,7 @@ export class CoopEngine {
   private shove(hero: CoopHero, enemy: Enemy, dx: number, dy: number, by: string, talents: boolean): void {
     const floor = this.getFloor();
     shoveFoe({
-      floor, hero, heroes: this.getAliveHeroes(), events: this.events, turn: this.state.turnId, by, talents,
+      floor, hero, heroes: this.getAliveHeroes(), events: this.events, turn: this.state.turnId, by, talents, subclassTalents: this.advancedProgression(),
       log: (t, tone) => this.addLog(t, tone),
       foeAt: (x, y) => this.getEnemyAt(x, y),
       heroAt: (x, y) => Boolean(this.getHeroAt(x, y)),
@@ -6257,6 +6264,7 @@ export class CoopEngine {
 
   private tickPartyAndEnvironment(worldTurn: number, actingHeroIds?: Set<string>): void {
     const floor = this.getFloor();
+    if (this.advancedProgression()) checkSleepers(floor);
     if (this.state.match?.mode === 'relic_rush' && this.state.match.winnerTeam === null) this.tickRelicRush(worldTurn);
     if (this.state.match?.flame && this.state.match.winnerTeam === null) this.tickLastFlame(worldTurn);
     let omenHeard = false;
@@ -6462,6 +6470,30 @@ export class CoopEngine {
     this.events.emit({ type: 'item_pickup', x, y, itemName });
   }
 
+  private enemyXP(floor: DungeonFloor, enemy: Enemy): number {
+    return floor.modifier === 'swarm' ? Math.round(enemy.exp * 1.25) : enemy.exp;
+  }
+
+  private grantHeroXP(hero: CoopHero, amount: number): void {
+    awardXP(hero, amount, () => {
+      if (!hero.isBot && !hero.pendingLevelUpChoices?.length) {
+        hero.pendingLevelUpChoices = talentDraft(hero, this.rng, this.advancedProgression());
+      }
+      this.events.emit({ type: 'level_up', level: hero.level, x: hero.x, y: hero.y, actorId: hero.id, statsText: '+5 HP  +1 ATK  +1 DEF' });
+      this.addLog(`${hero.playerName} reached Level ${hero.level}!`, 'positive');
+    });
+  }
+
+  private claimQuietFind(picker: CoopHero, itemId: string): void {
+    if (!this.advancedProgression()) return;
+    const floor = this.getFloor();
+    const recipients = this.getAliveHeroes();
+    claimQuietXP(floor, itemId, picker, recipients, (enemy) => this.enemyXP(floor, enemy), (hero, amount) => {
+      this.addLog(`Quiet find: ${hero.playerName} gains ${amount} XP.`, 'positive');
+      this.grantHeroXP(hero, amount);
+    });
+  }
+
   private pickupItemsAt(hero: CoopHero, x: number, y: number): void {
     const floor = this.getFloor();
     if (this.state.match?.mode === 'relic_rush' || this.state.match?.mode === 'hollow_hunt') this.relicStep(hero);
@@ -6529,6 +6561,7 @@ export class CoopEngine {
           if (took.kind === 'part') {
             rem.push(gi);
             if (nextLootIndex !== null) this.state.lootRoundRobinIdx = nextLootIndex;
+            this.claimQuietFind(hero, gi.item.id);
             this.tookPart(recipient, gi.item, took.taken);
             continue;
           }
@@ -6557,6 +6590,10 @@ export class CoopEngine {
       } else {
         rem.push(gi);
       }
+    }
+    const prize = floor.sleepers?.quiet?.prize;
+    if (prize && floor.groundItems.some((g) => g.item.id === prize) && !rem.some((g) => g.item.id === prize)) {
+      this.claimQuietFind(hero, prize);
     }
     floor.groundItems = rem;
   }
@@ -6676,6 +6713,14 @@ export class CoopEngine {
     for (const h of Object.values(this.state.heroes)) {
       h.downsThisFloor = 0;
       if (!h.dead) contributionOf(this.state, h.id).floorsReached = Math.max(contributionOf(this.state, h.id).floorsReached, floor.depth);
+    }
+    if (fresh && floor.depth === 5 && !floor.branch && this.advancedProgression() && this.state.settings.maxDepth === 5 && !this.state.settings.endless) {
+      for (const h of this.getAliveHeroes()) {
+        if (h.isBot && !h.expeditionUpgrade) {
+          h.expeditionUpgrade = { choice: torchFuel(h) >= EXPEDITION_OIL_COST ? 'shield' : 'light', used: false };
+        }
+      }
+      this.addLog('Choose an expedition upgrade before the guardian.', 'positive');
     }
     if (fresh) this.rollPartyObjective(floor);
     else if (this.state.partyObjective && this.state.partyObjective.depth !== floor.depth) this.state.partyObjective = null;

@@ -83,6 +83,8 @@ export const noiseLog = (floor: DungeonFloor): readonly NoiseRecord[] => lastNoi
 
 export interface NoiseOpts {
   responders?: number;
+  /** A deliberate distraction chooses one listener without grazing other sleepers. */
+  distraction?: boolean;
   /** Alarms are meant to wake the place: they ignore how stirred up it is, and nobody mistakes where they are. */
   alarm?: boolean;
 }
@@ -148,7 +150,7 @@ export function makeNoise(floor: DungeonFloor, x: number, y: number, radius: num
   const heard: string[] = [];
   for (const { e, d, earshot } of hearers) {
     if (left <= 0) break;
-    const faint = !opts.alarm && radius >= 4 && d > earshot * FAINT;
+    const faint = !opts.alarm && !opts.distraction && radius >= 4 && d > earshot * FAINT;
     if (e.aiState === 'sleeping') {
       if (!opts.alarm && (floor.stir ?? 0) >= STIR_LIMIT && d > STIR_NEAR) continue;
       if (faint) {
