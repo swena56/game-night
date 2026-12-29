@@ -206,6 +206,21 @@ describe('phase 5: systems co-op used to lack', () => {
     return { eng, floor, h, run };
   }
 
+  it('takes the answer to an offer when a fight began, or a round ended, while it was open', () => {
+    const open = { confirm: true, expectedDepth: 1, expectedTurnMode: 'exploration', expectedTurnId: 0 } as const;
+    for (const boonId of ['', 'pick']) {
+      const { eng, h } = coop();
+      eng.state.turnMode = 'combat';
+      eng.state.turnId = 7;
+      const pick = boonId && h.boonOffer![0];
+      expect(eng.handlePlayerCommand('p1', { type: 'choose_boon', boonId: pick }, open)).toMatchObject({ ok: true });
+      expect(h.boonOffer).toBeUndefined();
+      expect(h.boon ?? '').toBe(pick);
+      // a step is still refused: that one was meant for another situation
+      expect(eng.handlePlayerCommand('p1', { type: 'move', dx: 1, dy: 0 }, open).ok).toBe(false);
+    }
+  });
+
   it('offers the starting boons and grants the chosen one', () => {
     const { h, run } = coop();
     expect(h.boonOffer?.length).toBe(3);

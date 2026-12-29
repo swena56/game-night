@@ -12,8 +12,9 @@ Newest first. See docs/RELEASE.md for how versions are cut.
   before floor 8, and they reach their full strength by floor 10 instead of at once. The others there do more of the work.
 - A side area on the first floors is as hard as the floor it leaves, and not a floor or two harder.
 
-### Vaults
+### Vaults and parties
 - **A sealed treasury opens in a party.** The Crystal Key did nothing in co-op, so that room could never be entered. Anybody's key will do.
+- **In a party, an offering or a level-up choice is no longer lost** when the others start a fight, or a round ends, while you are choosing. The game answered "The situation changed" and nothing happened.
 - Tap the gate with the key in your bag: you walk up and open it. A tap used to repeat where to find the key.
 - The gate of a vault stays a gate when it opens: the bars go up. It used to turn into a wooden door (#2804).
 

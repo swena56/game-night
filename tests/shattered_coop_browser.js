@@ -29,6 +29,11 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
 };
 
+// This checks playing together, not pictures, and up to three views are drawn at once without a graphics card.
+const lowGraphics = (ctx) => ctx.addInitScript(() => {
+  if (!localStorage.getItem('spd_prefs')) localStorage.setItem('spd_prefs', JSON.stringify({ gfxQuality: 'low', autoQuality: false }));
+});
+
 // The run opens at the Sanctuary (starting offering): step through it as a player does, then close any tip.
 async function enterDungeon(pg) {
   if (await pg.locator('[data-testid="boon-draft"]').count()) {
@@ -160,6 +165,7 @@ function startStaticWithCoopProxy(coopPort) {
     // SCENARIO A: 1 Human + 1 Bot (Desktop) — verify bot moves autonomously while human is idle
     // =========================================================================
     const ctx1 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await lowGraphics(ctx1);
     const page1 = await ctx1.newPage();
     page1.on('pageerror', (e) => errors.push(`p1 pageerror: ${e.message}`));
     page1.on('console', (m) => { if (m.type() === 'error') errors.push(`p1 console.error: ${m.text()}`); });
@@ -225,6 +231,7 @@ function startStaticWithCoopProxy(coopPort) {
     // The same seat from another device is refused: it must say so, not drop into a solo run in silence.
     await page1.setViewportSize({ width: 240, height: 160 }); // two full 3D pages on one software renderer take over a minute to start
     const ctxTaken = await browser.newContext({ viewport: { width: 390, height: 700 } });
+    await lowGraphics(ctxTaken);
     const pageTaken = await ctxTaken.newPage();
     const takenLog = [];
     const takenAt = Date.now();
@@ -268,7 +275,9 @@ function startStaticWithCoopProxy(coopPort) {
       args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
     });
     const ctxDesk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await lowGraphics(ctxDesk);
     const ctxMob = await browserMob.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await lowGraphics(ctxMob);
     const pDesk = await ctxDesk.newPage();
     const pMob = await ctxMob.newPage();
     pDesk.on('pageerror', (e) => errors.push(`desk pageerror: ${e.message}`));
@@ -437,6 +446,7 @@ function startStaticWithCoopProxy(coopPort) {
 
     // A spectator can switch between the server-visible party members but cannot command them.
     const specContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await lowGraphics(specContext);
     const spectator = await specContext.newPage();
     spectator.on('pageerror', (e) => errors.push(`spectator pageerror: ${e.message}`));
     await spectator.goto(url, { waitUntil: 'networkidle' });
@@ -472,6 +482,7 @@ function startStaticWithCoopProxy(coopPort) {
     await specContext.close();
 
     const privateContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await lowGraphics(privateContext);
     const privateSpectator = await privateContext.newPage();
     privateSpectator.on('pageerror', (e) => errors.push(`private spectator pageerror: ${e.message}`));
     await privateSpectator.goto(url, { waitUntil: 'networkidle' });
