@@ -114,7 +114,7 @@ import { dragReaches, bresenhamLine, chebyshev, computeFOV, getTile, potNear, in
 import { diagonalBlocked, findPath } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
 import { COVER_HINT, isCover, smashCover } from './cover';
-import { gateHint, noticeSluice, openTreasury, pullLever, treasuryKey, twinBearing } from './actions/vaults';
+import { gateHint, LOCKED_DOOR, noticeSluice, openTreasury, pullLever, treasuryKey, twinBearing } from './actions/vaults';
 import { breachTargets, claimOf, liveOffers, stillReady, twinAt } from './actions/party';
 import {
   ALCHEMY_RECIPES,
@@ -3117,7 +3117,7 @@ export class CoopEngine {
             this.addLog(`🔏 ${hero.playerName} presses the Petition Seal to the lock. It opens, and the seal breaks.`, 'positive');
             return 1;
           }
-          this.lastRejectReason = 'Door is locked — find an Iron Key on this floor.';
+          this.lastRejectReason = LOCKED_DOOR;
           return 0;
         }
 

@@ -20,12 +20,14 @@ export { defaultCoopServerUrl, getOrCreatePlayerId };
 export class CoopClient {
   private socket: Socket | null = null;
   public readonly playerId: string;
-  /** Seat tokens the server handed us, per room; kept in localStorage so a reload can retake the hero. */
+  /** Seat tokens per room, this device's own or an older server's; kept in localStorage so a reload can retake the hero. */
   private seatTokens = new Map<string, string>();
   private joinedRoom: { code: string; name: string; spectator: boolean } | null = null;
   private roomReady = false;
   private joining: Promise<boolean> | null = null;
   private serverUrl = '';
+  /** How long the answer to a join may take before the caller hears "try again" (see askIn). */
+  public answerMs = 8000;
 
   constructor(playerId?: string) {
     this.playerId = playerId ?? getOrCreatePlayerId();
@@ -84,6 +86,35 @@ export class CoopClient {
     } catch {
       /* private mode: the in-memory copy still covers reconnects this session */
     }
+  }
+
+  /**
+   * The secret that holds a seat. This device makes it, and keeps it, before it asks for the seat: an answer that comes
+   * late or gets lost then costs nobody their hero, and neither does a reload in between.
+   */
+  private seatTokenFor(code: string, playerId: string): string {
+    const known = this.getSeatToken(code, playerId);
+    if (known) return known;
+    const fresh = Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => b.toString(36).padStart(2, '0')).join('');
+    this.rememberSeat(code, playerId, fresh);
+    return fresh;
+  }
+
+  /**
+   * Ask to be let into a room. After `answerMs` the caller hears "try again", but a yes still counts whenever it comes:
+   * a phone that is building the 3D view, or a slow line, reads it late, and by then the server has given the seat.
+   */
+  private askIn(event: string, payload: object, heard: (res: any) => void): Promise<any> {
+    return new Promise((resolve) => {
+      const unheard = () => resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
+      const timer = setTimeout(unheard, this.answerMs);
+      this.socket!.timeout(60_000).emit(event, payload, (err: Error | null, res: any) => {
+        clearTimeout(timer);
+        if (err) return unheard(); // the line dropped, or nothing for a whole minute
+        heard(res);
+        resolve(unpackWire(res));
+      });
+    });
   }
 
   public connect(
@@ -170,18 +201,14 @@ export class CoopClient {
     settings?: Partial<CoopRoomSettings>,
     code?: string
   ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; error?: string }> {
-    return new Promise((resolve) => {
-      if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
-      const seatToken = code ? this.getSeatToken(code, this.playerId) : undefined;
-      this.socket.timeout(8000).emit('create_room', { playerId: this.playerId, name, settings, code, seatToken }, (err: Error | null, res: any) => {
-        if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
-        this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
-        if (res?.ok && res?.lobby?.roomCode) {
-          this.rememberRoom({ code: res.lobby.roomCode, name, spectator: false });
-          this.roomReady = true;
-        }
-        resolve(unpackWire(res));
-      });
+    if (!this.socket?.connected) return Promise.resolve({ ok: false, error: 'Not connected.' });
+    const seatToken = code ? this.seatTokenFor(code, this.playerId) : undefined;
+    return this.askIn('create_room', { playerId: this.playerId, name, settings, code, seatToken }, (res) => {
+      this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
+      if (res?.ok && res?.lobby?.roomCode) {
+        this.rememberRoom({ code: res.lobby.roomCode, name, spectator: false });
+        this.roomReady = true;
+      }
     });
   }
 
@@ -190,18 +217,14 @@ export class CoopClient {
     name: string,
     spectator = false
   ): Promise<{ ok: boolean; lobby?: LobbyState; state?: CoopGameState | null; packet?: ServerStatePacket | null; chat?: ChatMessage[]; error?: string }> {
-    return new Promise((resolve) => {
-      if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
-      const seatToken = this.getSeatToken(code, this.playerId);
-      this.socket.timeout(8000).emit('join_room', { code, playerId: this.playerId, name, spectator, seatToken }, (err: Error | null, res: any) => {
-        if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
-        this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
-        if (res?.ok && res?.lobby?.roomCode) {
-          this.rememberRoom({ code: res.lobby.roomCode, name, spectator });
-          this.roomReady = true;
-        }
-        resolve(unpackWire(res));
-      });
+    if (!this.socket?.connected) return Promise.resolve({ ok: false, error: 'Not connected.' });
+    const seatToken = this.seatTokenFor(code, this.playerId);
+    return this.askIn('join_room', { code, playerId: this.playerId, name, spectator, seatToken }, (res) => {
+      this.rememberSeat(res?.lobby?.roomCode, this.playerId, res?.seatToken);
+      if (res?.ok && res?.lobby?.roomCode) {
+        this.rememberRoom({ code: res.lobby.roomCode, name, spectator });
+        this.roomReady = true;
+      }
     });
   }
 
@@ -259,15 +282,11 @@ export class CoopClient {
     /** Game Night's game number: a new one is a new match even on the same seed (Daily mode rematch). */
     matchNo?: number;
   }): Promise<{ ok: boolean; lobby?: LobbyState; packet?: ServerStatePacket; error?: string }> {
-    return new Promise((resolve) => {
-      if (!this.socket?.connected) return resolve({ ok: false, error: 'Not connected.' });
-      const seatToken = this.getSeatToken(payload.code, payload.myPlayerId);
-      this.socket.timeout(8000).emit('ensure_game_night_match', { ...payload, seatToken }, (err: Error | null, res: any) => {
-        if (err) return resolve({ ok: false, error: 'Could not reach the party server. Try again.' });
-        this.rememberSeat(res?.lobby?.roomCode, payload.myPlayerId, res?.seatToken);
-        if (res?.ok) { this.joinedRoom = null; this.roomReady = true; }
-        resolve(unpackWire(res));
-      });
+    if (!this.socket?.connected) return Promise.resolve({ ok: false, error: 'Not connected.' });
+    const seatToken = this.seatTokenFor(payload.code, payload.myPlayerId);
+    return this.askIn('ensure_game_night_match', { ...payload, seatToken }, (res) => {
+      this.rememberSeat(res?.lobby?.roomCode, payload.myPlayerId, res?.seatToken);
+      if (res?.ok) { this.joinedRoom = null; this.roomReady = true; }
     });
   }
 

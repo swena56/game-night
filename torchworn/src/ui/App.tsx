@@ -18,7 +18,7 @@ import { footSurface } from './floorFeel';
 import { asideSlot,bringBack,setAside } from '../save/aside';
 import { revealedByLight } from '../core/senses';
 import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel,torchTurnsLeft } from '../core/light';
-import { gateHint, treasuryKey } from '../core/actions/vaults';
+import { doorOpener, gateHint, LOCKED_DOOR, treasuryKey } from '../core/actions/vaults';
 import { facingInscription } from '../core/inscriptions';
 import { hearthConfig,hearthPools } from './hearthUi';
 import { awayLong,Hold,type HoldState } from './SessionCards';
@@ -2240,9 +2240,11 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
       const tile = getTile(floorNow, tx, ty);
       const party = coopStateRef.current ? Object.values(coopStateRef.current.heroes).filter((h) => !h.dead && !h.downed) : [];
       const gate = tile?.explored && tile.type === TileType.VaultGate;
-      const keyed = gate && treasuryKey(floorNow, tx, ty, [eng.state.hero, ...party]) !== null; // walk up and open it
-      if (gate && !keyed) {
-        flashToast(gateHint(floorNow, tx, ty));
+      const lock = tile?.explored && tile.type === TileType.DoorLocked;
+      const opener = lock ? doorOpener(floorNow.depth, eng.state.hero, coopStateRef.current?.sharedKeys) : null;
+      const keyed = opener !== null || (gate && treasuryKey(floorNow, tx, ty, [eng.state.hero, ...party]) !== null); // walk up and open it
+      if ((gate || lock) && !keyed) {
+        flashToast(lock ? LOCKED_DOOR : gateHint(floorNow, tx, ty));
         return;
       }
       const met = floorNow.meeting;
@@ -2289,7 +2291,9 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
           const path = planSmartPath(eng, p.x, p.y);
           if (path.length > 0 && (bestPath.length === 0 || path.length < bestPath.length)) bestPath = path;
         }
-        if (bestPath.length > 0) startAutoWalk(bestPath, bump);
+        // a seal breaks on the lock: walk up, but leave the step that spends it to the player
+        const arrive = opener === 'seal' ? () => flashToast('Your Petition Seal will open this door, and break. Step into the door to use it.', 'warn', 4500) : bump;
+        if (bestPath.length > 0) startAutoWalk(bestPath, arrive);
         else warnNoWay(eng, tx, ty);
         return;
       }

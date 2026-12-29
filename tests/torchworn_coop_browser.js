@@ -9,6 +9,7 @@ const os = require('node:os');
 const { extname, join } = require('node:path');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright-core');
+const { passAltar } = require('./torchworn_title');
 
 // Optional screenshots for a visual review: SPD_SHOTS=<dir>. CDP capture (page.screenshot times out on this host).
 async function spdShot(page, name) {
@@ -39,15 +40,21 @@ const lowGraphics = (ctx) => ctx.addInitScript(() => {
   if (!localStorage.getItem('spd_prefs')) localStorage.setItem('spd_prefs', JSON.stringify({ gfxQuality: 'low', autoQuality: false }));
 });
 
+// How long a page may take until its party is on screen. Two or three pages start here without a graphics card, and each is held up
+// for 20 s and more by its 3D view: a tight limit only measures the machine. The time it really took is printed.
+const START_MS = 90000;
+async function partyOnScreen(pg, who) {
+  const t = Date.now();
+  await pg.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: START_MS });
+  console.log(`[e2e] ${who}: the party is on screen after ${Math.round((Date.now() - t) / 1000)} s`);
+}
+
 // The run opens at the Sanctuary (starting offering): step through it as a player does, then close any tip.
 async function enterDungeon(pg) {
-  if (await pg.locator('[data-testid="boon-draft"]').count()) {
-    await pg.getByText('Skip introduction', { exact: true }).click();
-    await pg.getByText('Descend without an offering', { exact: true }).click();
-    await pg.waitForTimeout(300);
-    const skip = pg.locator('.descent-skip');
-    if (await skip.count()) await skip.click().catch(() => {});
-  }
+  await passAltar(pg).catch(async (e) => { await spdShot(pg, 'altar_stays'); throw e; });
+  await pg.waitForTimeout(300); // a hint, if one is due, is up by then
+  const skip = pg.locator('.descent-skip');
+  if (await skip.count()) await skip.click().catch(() => {});
   // its own button, in the page: a hint that has just closed by itself would let Escape through, and that opens the pause
   await pg.evaluate(() => [...document.querySelectorAll('.spd-tip-card .spd-btn')].pop()?.click());
 }
@@ -195,9 +202,9 @@ function startStaticWithCoopProxy(coopPort) {
       );
     });
 
-    await page1.waitForFunction(() => document.querySelector('.spd-viewport canvas') !== null, undefined, { polling: 200, timeout: 45000 });
+    await page1.waitForFunction(() => document.querySelector('.spd-viewport canvas') !== null, undefined, { polling: 200, timeout: START_MS });
     try {
-      await page1.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: 30000 });
+      await partyOnScreen(page1, 'one person and a bot');
     } catch (e) {
       console.error('[e2e] DOM text on p1 timeout:', await page1.evaluate(() => document.body.innerText.slice(0, 600)));
       throw e;
@@ -312,7 +319,7 @@ function startStaticWithCoopProxy(coopPort) {
       );
     }, { players: sharedPlayers, sh: sharedState });
 
-    await pDesk.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: 30000 });
+    await partyOnScreen(pDesk, 'computer');
 
     await pMob.evaluate(({ players, sh }) => {
       window.UI.torchworn.mount(document.getElementById('arena'));
@@ -323,7 +330,7 @@ function startStaticWithCoopProxy(coopPort) {
     }, { players: sharedPlayers, sh: sharedState });
 
     try {
-      await pMob.waitForFunction(() => document.querySelector('.spd-party-card[data-ally-id="b1"]') !== null, undefined, { polling: 200, timeout: 35000 });
+      await partyOnScreen(pMob, 'phone');
     } catch (e) {
       console.error('[e2e] pMob DOM text on timeout:', await pMob.evaluate(() => ({
         text: document.body.innerText.slice(0, 600),

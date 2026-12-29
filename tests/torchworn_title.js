@@ -13,4 +13,18 @@ async function passTitle(page, timeout = 15000) {
   await begin.waitFor({ state: 'detached', timeout });
   return 'title';
 }
-module.exports = { passTitle };
+
+// The offering altar in front of a party's run: leave it without an offering, and see that it is gone. A page that is still
+// busy with its 3D view may say "Try again shortly": then press again, as a person would. It has to let go in the end: a slow
+// page was once locked out of its own seat, and every press was lost (REL-26).
+async function passAltar(page) {
+  const altar = page.locator('[data-testid="boon-draft"]');
+  if (!(await altar.count())) return;
+  await page.getByText('Skip introduction', { exact: true }).click();
+  for (let presses = 1; presses <= 3; presses++) {
+    await page.getByText('Descend without an offering', { exact: true }).click();
+    if (await altar.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false)) return;
+  }
+  throw new Error(`the offering altar stayed after three presses, saying: ${(await page.locator('.spd-toast').allTextContents()).join(' | ') || 'nothing'}`);
+}
+module.exports = { passTitle, passAltar };

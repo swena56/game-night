@@ -277,3 +277,21 @@ The play log of 29 December has a computer (window 1400 by 622 on a 2.25x screen
 - **No version made it slower.** With `census` (Low, 1400x622, software drawing, builds taking turns twice), 1.11.0, 1.11.1 and 2.0.0 draw the same 61, 102 and 98 parts on floors 1, 3 and 6 with six foes, for 1.1 to 2.5 ms of processor time.
 - **One fault was found on the way.** The even pace was held at every second picture while the screen's own beat had doubled to 33 ms: 15 a second where 30 were possible, for up to five minutes. Fixed in 2.0.0 (`frameRhythm.ts`).
 - **Owed.** The benchmark on that computer, plugged in and with nothing else running: Settings, Display, Performance panel, Run benchmark.
+
+## The first picture on the laptop (2026-12-29)
+
+Intel HD 620, Chromium 130 from Playwright's image drawing on the chip (`gl-egl`), three processor threads, other programs open (load 8 to 14), 1280x800, seed `E2E-SEED-1`. The second visit is the same browser
+profile, started again. One run of each, so these show the size of it and don't compare versions.
+
+| | First picture after | Longest single hold of the page |
+|---|---|---|
+| High, first visit | 24.4 s | 19.4 s |
+| High, second visit | 14.3 s | 9.4 s |
+| Low, first visit | 15.3 s | 8.6 s |
+| Low, second visit | 5.9 s | 2.4 s |
+
+- **It is one wait.** As soon as something is drawn, three.js asks for its finished shader and stands still until the driver has built it (`getUniforms`): 27.3 of the first picture's 28 seconds in a processor profile, on
+  High. The warm-up (`shaderWarmup.ts`) begins after the first picture and can't help it.
+- **2.0.1 didn't make it slower.** On High, 2.0.0 and 2.0.1 were each held for 19.5 s in one piece.
+- **What it did.** No key, message or timer gets through while it lasts. The answer to a join was read after its limit of 8 seconds, and that locked a player out of their own seat in a party (REL-26, mended in 2.0.1).
+- **Owed.** Let the driver build those shaders while the title or the altar is up (`compileAsync` in three.js), and count how many kinds the first picture needs (TW-912).

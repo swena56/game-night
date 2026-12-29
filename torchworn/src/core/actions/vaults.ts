@@ -38,6 +38,21 @@ export function treasuryKey<T extends { inventory: Item[] }>(floor: DungeonFloor
   return null;
 }
 
+export const LOCKED_DOOR = 'This door is locked. Find an Iron Key on this floor.';
+
+/**
+ * What would open a locked door for this hero: an Iron Key of this floor, or else a Petition Seal, which breaks. A party
+ * shares its keys (`sharedKeys`, by floor). For asking only: each engine takes the key itself, and tests/locked_door.test.ts
+ * holds both to this answer.
+ */
+export function doorOpener(depth: number, hero: { inventory: Item[] }, sharedKeys?: Readonly<Record<number, number>>): 'key' | 'seal' | null {
+  const key = sharedKeys
+    ? (sharedKeys[depth] ?? 0) > 0
+    : hero.inventory.some((it) => it.templateId === 'iron_key' && (it.keyDepth === undefined || it.keyDepth === depth));
+  if (key) return 'key';
+  return hero.inventory.some((it) => it.templateId === 'artifact_petition_seal') ? 'seal' : null;
+}
+
 /** Open the treasury gate at (x, y), alone or in a party. The caller has taken the key and spends the turn. */
 export function openTreasury({ floor, events, log }: Pick<DelveCtx, 'floor' | 'events' | 'log'>, x: number, y: number, player?: string): void {
   const treasury = floor.treasuries?.find((t) => !t.opened && t.gateX === x && t.gateY === y);

@@ -20,10 +20,10 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -34,7 +34,7 @@ jobs:
         if: always()
         run: npx tsx scripts/simulate.ts --runs 32 --agent gambler --challenges each --turns 4000 --workers 3 --resume 2 --prefix "O$(date +%G%V)${{ matrix.part }}" --bundles sim-failures --log quiet
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ matrix.part }}
           path: |

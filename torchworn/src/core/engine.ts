@@ -79,7 +79,7 @@ import { TurnScheduler } from './scheduler';
 import { dragReaches, bresenhamLine, chebyshev, computeFOV, getTile, potNear, hasLineOfSight, inBounds, isOpaque, isPassable, isSolid, shotReaches, stopsProjectile } from './fov';
 import { diagonalBlocked, findPath, pathCost } from './pathfinding';
 import { hasBridgeEscape } from './bridgeSafety';
-import { describeVault, gateHint, noticeSluice, openTreasury, pullLever, treasuryKey } from './actions/vaults';
+import { describeVault, gateHint, LOCKED_DOOR, noticeSluice, openTreasury, pullLever, treasuryKey } from './actions/vaults';
 import {
   ABYSSAL_ECHO_TRAITS,
   ALCHEMY_RECIPES,
@@ -1504,7 +1504,7 @@ export class GameEngine {
         this.finishHeroAction(1);
         return true;
       }
-      this.addLog('This door is locked. Find an Iron Key on this floor.', 'info');
+      this.addLog(LOCKED_DOOR, 'info');
       return false;
     }
 

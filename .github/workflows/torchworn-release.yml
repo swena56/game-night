@@ -15,10 +15,10 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -43,7 +43,7 @@ jobs:
           export CHROMIUM="$(command -v google-chrome || command -v chromium)"
           OUT="$RUNNER_TEMP/pictures" npm run check:release -- --out release-gate.json
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-gate
           path: |

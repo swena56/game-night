@@ -58,6 +58,7 @@ good enough.
 | Guardian sweep: lit, dark, frayed | Report; no guardian unbeatable for any class |
 | Co-op and match modes; determinism | No divergence |
 | Firefox and WebKit (from TW-602) | One floor finished in each |
+| Co-op in a browser (from TW-905) | Two people and two bots play together, and a locked door opens from afar, alone and in a party |
 | Fixed pictures (from TW-602) | Differences are looked at, not auto-failed |
 
 A failure tells someone, names one job, and attaches a bundle that replays it.
