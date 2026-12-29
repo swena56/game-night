@@ -37,7 +37,8 @@ const HEROES = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
         window.UI.shattered.render({ code: `HERO-${hero}`, gameNo: 1, phase: 'playing', me: { id: 'p1' }, shattered: { seed: 'HEROES-1', difficulty: 'normal', heroClass: hero, progress: {} } }, { act: async () => ({}), quiet: () => {} });
       }, heroClass);
       await page.waitForFunction(() => window.__spdDebug?.engine() && window.__spdDebug.renderer() && document.querySelector('.spd-viewport canvas'), null, { timeout: 60000 });
-      await passTitle(page);
+      // without a graphics card the title can take longer than the usual 15 s to come up
+      assert.notEqual(await passTitle(page, 90000), 'neither', 'neither the title nor the first offering came up');
       const drawn = () => page.evaluate(() => window.__spdDebug.renderer()?.frameStats.drawn ?? 0);
       const played = await page.evaluate(() => {
         const e = window.__spdDebug.engine();
@@ -58,8 +59,9 @@ const HEROES = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
         await page.waitForTimeout(700);
       }
       const from = await drawn();
-      await page.waitForTimeout(1500);
-      const more = (await drawn()) - from;
+      // a slow machine without a graphics card can take seconds for one frame; a broken view never draws another
+      let more = 0;
+      for (let waited = 0; waited < 20000 && more < 1; waited += 500) { await page.waitForTimeout(500); more = (await drawn()) - from; }
       if (more < 1) errors.push('the view stands still');
       console.log(`${errors.length ? 'FAILED' : 'ok    '} ${heroClass}${errors.length ? `: ${errors[0].slice(0, 160)}` : ''}`);
       if (errors.length) bad.push(heroClass);
