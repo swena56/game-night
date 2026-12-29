@@ -222,4 +222,19 @@ rates here say nothing about a real device. Counts do, and so does the time the 
 - **Autosave.** Floors are sealed, compared and handed to the store one at a time. When the page is left, everything is still written at once.
 - **Idle.** After 45 s without a touch or an event the view is drawn 8 times a second instead of 15 (`framePacer.ts`).
 - **Not done: the 75% resolution step and a steady 30 in Automatic (10.5).** Whether it helps can only be measured on a real chip.
-- **Owed.** `levels`, `fight` and `walk` on the laptop, 1.8.2 and 1.9.0 taking turns. Until then no frame rate of 1.9.0 is known.
+
+## On the laptop, 1.8.2, 1.9.0 and 1.10.0 (2026-12-28)
+
+Intel HD 620, 1280x800, Medium, three builds taking turns three times, with other programs open (load 8 to 9). Frames a second:
+
+| Turn | Walk: 1.8.2, 1.9.0, 1.10.0 | Fight with nine foes: 1.8.2, 1.9.0, 1.10.0 |
+|---|---|---|
+| 1, still cool | 45, 42, 36 | 38, 34, 25 |
+| 2 | 26, 28, 23 | 24, 24, 14 |
+| 3 | 19, 21, 24 | 14, 15, 19 |
+
+- **The three builds can't be told apart.** The laptop slowed by more than half while they ran, whichever build came next. 1.10.0 always ran last in a turn, so its first two lower figures are no evidence against it.
+- **The target of 29 in a fight was met while the machine was cool and missed once it was hot.** It is a matter of heat and of what else is running more than of the game: the same frame took the page's thread 20 ms at first and 45 ms later.
+- **A fight's profile is flat.** The largest cost is sending about 205 draws a frame, a third of the time. Foes are baked down to a few draws each already. Nothing was changed for it.
+- **A change of level** (REL-20): longest hold 32, 19 and 23 ms from a fresh browser; 61, 43 and 38 ms from a used one. No shader built late. It was 8 to 9 s on this laptop.
+- **Stairs** 0.17 to 0.44 s, the backpack 0.17 to 0.32 s, a merchant 0.09 to 0.30 s. Autosave with 25 floors: 35 ms in the middle, 74 ms at worst.

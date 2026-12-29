@@ -547,6 +547,48 @@ export function deriveHeroGearFlags(hero: {
   };
 }
 
+/** The cloth over armour, where a hero's own colour is too dark to be told from steel by torchlight. */
+const CLOTH_OVER_ARMOR: Partial<Record<HeroClass, number>> = { warrior: 0x9e322a, mage: 0x3d5cc0, rogue: 0x54459c };
+
+/** What a helmet leaves of the hero: a crest, a pointed hat, a hood, a feather or a halo, set over any headwear. */
+function classMark(heroClass: HeroClass, headId: string, m: { cloth: THREE.Material; trim: THREE.Material; accent: THREE.Material }): THREE.Object3D[] {
+  const wide = headId === 'hat_watchman';
+  const veiled = headId === 'hood_gloam' || headId === 'veil_ash'; // cloth all round already
+  switch (heroClass) {
+    case 'warrior':
+      return [
+        part(new BevelBox(0.046, 0.05, 0.25), m.trim, [0, 0.965, -0.02]),
+        part(new SmoothCylinder(0.03, 0.062, 0.27, 8), m.cloth, [0, 1.05, -0.08], [-0.62, 0, 0], [0.7, 1, 1.4]),
+      ];
+    case 'mage':
+      return [
+        ...(wide ? [] : [part(new SmoothCylinder(0.215, 0.25, 0.028, 16), m.cloth, [0, 0.885, -0.03], [-0.1, 0, 0])]),
+        part(new SmoothCone(0.16, 0.32, 12), m.cloth, [0, 1.055, -0.045], [-0.14, 0, 0]),
+        part(new SmoothCone(0.07, 0.19, 8), m.cloth, [0.04, 1.23, -0.115], [-0.55, 0, -0.25]),
+        part(new THREE.OctahedronGeometry(0.036, 0), m.accent, [0, 0.96, 0.115]),
+      ];
+    case 'rogue':
+    case 'huntress': {
+      const point = heroClass === 'rogue'
+        ? part(new SmoothCone(0.13, 0.27, 10), m.cloth, [0, 0.79, -0.2], [-0.95, 0, 0])
+        : part(new SmoothCone(0.085, 0.24, 12), m.cloth, [0, 0.99, -0.13], [-0.55, 0, 0]);
+      if (veiled) return [point];
+      // drawn over the back of a helmet, or over the crown of a wide hat
+      const hood = wide
+        ? part(new SmoothSphere(0.186, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), m.cloth, [0, 0.805, 0])
+        : part(new SmoothSphere(0.212, 20, 14, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.72), m.cloth, [0, 0.775, -0.03], undefined, [1.02, 1.02, 1.05]);
+      return [hood, point];
+    }
+    case 'duelist':
+      return [
+        part(new SmoothTorus(0.186, 0.02, 6, 16), m.cloth, [0, 0.845, 0], [Math.PI / 2, 0, 0]),
+        part(new SmoothCone(0.05, 0.36, 8), m.accent, [-0.2, 1.0, -0.08], [-0.35, 0, 0.5], [0.6, 1, 1.5]),
+      ];
+    default:
+      return [part(new SmoothTorus(0.2, 0.019, 8, 20), m.accent, [0, 0.99, -0.12])];
+  }
+}
+
 export function createHeroModel(
   heroClass: HeroClass = 'warrior',
   equipment?: HeroEquipment,
@@ -594,6 +636,10 @@ export function createHeroModel(
     0xb0cce8,
     0.24
   );
+  // Robes, hoods, hats and the cloth worn over armour keep the hero's own colour whatever the armour is made of
+  const clothMat = armorTier >= 2
+    ? applyRimLight(new THREE.MeshStandardMaterial({ color: CLOTH_OVER_ARMOR[heroClass] ?? pal.primary, roughness: 0.85 }), 0xbad6f2, 0.30)
+    : primaryMat;
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6be98, roughness: 0.7 });
   const steelMat = applyRimLight(
     new THREE.MeshStandardMaterial({ color: 0xaab7c2, roughness: 0.48, metalness: 0.72 }),
@@ -812,6 +858,23 @@ export function createHeroModel(
     }
   }
 
+  // Over armour every hero wears a collar and a tabard in their own colour: seen from above, armour is mostly shoulders.
+  const tabardFront = torsoRadius * 1.08 + 0.034;
+  if (armorTier >= 2) {
+    const collar = part(lathe([[torsoRadius * 1.06, 0.575], [torsoRadius * 0.98, 0.625], [0.1, 0.672]], 18), clothMat, [0, 0, 0], undefined, [1.1, 1, 0.98]);
+    body.add(collar);
+    // the Vanguard has a breastplate and a shield with his colour already
+    if (heroClass !== 'warrior') {
+      // two curved panels, above and below the belt, so that its buckle stays in sight
+      const chest = part(new SmoothCylinder(torsoRadius * 1.17, torsoRadius * 1.0, 0.265, 12, 1, true, -0.42, 0.84), clothMat, [0, 0.452, 0.034]);
+      const skirt = part(new SmoothCylinder(torsoRadius * 0.92, torsoRadius * 1.16, 0.17, 12, 1, true, -0.46, 0.92), clothMat, [0, 0.165, 0.034]);
+      body.add(chest, ...(heroClass === 'mage' ? [] : [skirt]));
+    }
+  }
+  if (headModel && ownHead) {
+    body.add(...classMark(heroClass, headItem!.templateId, { cloth: clothMat, trim: buckleMat, accent: accentMat }));
+  }
+
   let shieldPivot: THREE.Group | undefined;
   if (heroClass === 'warrior') {
     const helm = new THREE.Mesh(new SmoothSphere(0.178, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), steelMat);
@@ -917,7 +980,7 @@ export function createHeroModel(
     }));
 
     // Shaped wizard hat with wide curved brim, embroidered band, clasp, and bent tip
-    const hatBrim = new THREE.Mesh(new SmoothCylinder(0.27, 0.31, 0.036, 14), primaryMat);
+    const hatBrim = new THREE.Mesh(new SmoothCylinder(0.27, 0.31, 0.036, 14), clothMat);
     hatBrim.position.set(0, 0.85, 0);
     hatBrim.rotation.x = 0.06;
     const hatBand = new THREE.Mesh(new SmoothTorus(0.165, 0.024, 6, 14), robeTrimMat);
@@ -925,17 +988,17 @@ export function createHeroModel(
     hatBand.position.set(0, 0.88, 0);
     const hatClasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), accentMat);
     hatClasp.position.set(0, 0.885, 0.175);
-    const hatCone = new THREE.Mesh(new SmoothCone(0.17, 0.32, 12), primaryMat);
+    const hatCone = new THREE.Mesh(new SmoothCone(0.17, 0.32, 12), clothMat);
     hatCone.position.set(0, 1.03, -0.02);
     hatCone.rotation.x = -0.14;
-    const hatTip = new THREE.Mesh(new SmoothCone(0.072, 0.19, 8), primaryMat);
+    const hatTip = new THREE.Mesh(new SmoothCone(0.072, 0.19, 8), clothMat);
     hatTip.position.set(0.04, 1.21, -0.09);
     hatTip.rotation.set(-0.55, 0, -0.25);
 
     // Layered draped robe skirt + vertical cloth folds + gold hem trim
     const robeInner = new THREE.Mesh(new SmoothCylinder(0.145, 0.22, 0.30, 12), robeInnerMat);
     robeInner.position.set(0, 0.16, 0);
-    const robeSkirt = new THREE.Mesh(new SmoothCylinder(0.165, 0.265, 0.28, 12), primaryMat);
+    const robeSkirt = new THREE.Mesh(new SmoothCylinder(0.165, 0.265, 0.28, 12), clothMat);
     robeSkirt.position.set(0, 0.17, 0);
     const robeHem = new THREE.Mesh(new SmoothTorus(0.258, 0.014, 6, 16), robeTrimMat);
     robeHem.rotation.x = Math.PI / 2;
@@ -943,7 +1006,7 @@ export function createHeroModel(
     // Subtle sculpted cloth folds around the skirt
     for (let f = 0; f < 5; f++) {
       const ang = (f / 5) * Math.PI * 2 + 0.3;
-      const fold = new THREE.Mesh(new SmoothCylinder(0.02, 0.032, 0.26, 6), primaryMat);
+      const fold = new THREE.Mesh(new SmoothCylinder(0.02, 0.032, 0.26, 6), clothMat);
       fold.position.set(Math.sin(ang) * 0.19, 0.16, Math.cos(ang) * 0.19);
       body.add(fold);
     }
@@ -959,7 +1022,7 @@ export function createHeroModel(
 
     // Flared wizard sleeves
     for (const sx of [-1, 1]) {
-      const sleeve = new THREE.Mesh(new SmoothCone(0.085, 0.20, 8), primaryMat);
+      const sleeve = new THREE.Mesh(new SmoothCone(0.085, 0.20, 8), clothMat);
       sleeve.position.set(sx * 0.24, 0.44, 0.04);
       sleeve.rotation.z = sx * 0.28;
       const cuff = new THREE.Mesh(new SmoothTorus(0.078, 0.011, 5, 10), robeTrimMat);
@@ -1022,7 +1085,7 @@ export function createHeroModel(
     );
   } else if (heroClass === 'rogue') {
     // Deep sculpted cowl/hood, cloth mask, leather bandolier with throwing knives, layered cloak
-    const hood = new THREE.Mesh(new SmoothSphere(0.188, 20, 14, Math.PI / 2 + 0.62, Math.PI * 2 - 1.24, 0, Math.PI * 0.84), primaryMat);
+    const hood = new THREE.Mesh(new SmoothSphere(0.188, 20, 14, Math.PI / 2 + 0.62, Math.PI * 2 - 1.24, 0, Math.PI * 0.84), clothMat);
     hood.scale.set(1.03, 1.02, 1.14);
     hood.position.set(0, 0.77, -0.03);
     const hoodRim = new THREE.Mesh(new SmoothTorus(0.17, 0.015, 6, 16, Math.PI * 1.1), secMat);
@@ -1031,7 +1094,7 @@ export function createHeroModel(
     const mask = new THREE.Mesh(new SmoothSphere(0.158, 18, 10, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.52, Math.PI * 0.3), secMat);
     mask.position.set(0, 0.75, 0.005);
     body.add(mask, ...headwear(hoodRim));
-    const cowl = new THREE.Mesh(new SmoothCone(0.135, 0.26, 10), primaryMat);
+    const cowl = new THREE.Mesh(new SmoothCone(0.135, 0.26, 10), clothMat);
     cowl.rotation.x = -0.85;
     cowl.position.set(0, 0.76, -0.17);
     const cape = new THREE.Mesh(robe([[0.27, 0.14], [0.22, 0.36], [0.16, 0.58]], 5, 0.022, 18), secMat);
@@ -1103,9 +1166,9 @@ export function createHeroModel(
     body.add(...headwear(hood), quiver, quiverRim);
   } else if (heroClass === 'duelist') {
     // Wide-brimmed cavalier hat with sweeping plume, tailored capelet, and basket-hilt rapier
-    const hatCrown = new THREE.Mesh(new SmoothCylinder(0.165, 0.19, 0.12, 14), primaryMat);
+    const hatCrown = new THREE.Mesh(new SmoothCylinder(0.165, 0.19, 0.12, 14), clothMat);
     hatCrown.position.set(0, 0.87, 0);
-    const hatBrim = new THREE.Mesh(new SmoothCylinder(0.29, 0.3, 0.024, 16), primaryMat);
+    const hatBrim = new THREE.Mesh(new SmoothCylinder(0.29, 0.3, 0.024, 16), clothMat);
     hatBrim.position.set(0, 0.83, 0);
     hatBrim.rotation.z = -0.14;
     const hatBand = new THREE.Mesh(new SmoothTorus(0.185, 0.016, 6, 16), buckleMat);
@@ -1115,8 +1178,8 @@ export function createHeroModel(
     feather.scale.set(0.6, 1, 1.4);
     feather.position.set(-0.18, 0.99, -0.05);
     feather.rotation.set(-0.2, 0, 0.48);
-    const cape = new THREE.Mesh(new SmoothCylinder(0.16, 0.25, 0.46, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), primaryMat);
-    cape.material = primaryMat.clone();
+    const cape = new THREE.Mesh(new SmoothCylinder(0.16, 0.25, 0.46, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), clothMat);
+    cape.material = clothMat.clone();
     (cape.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     cape.name = 'heroCape';
     cape.position.set(0, 0.38, -0.04);
@@ -1133,7 +1196,7 @@ export function createHeroModel(
     body.add(...headwear(hatCrown, hatBrim, hatBand, feather), cape, sash);
   } else {
     // Tall sculpted mitre with gold trim, radiant halo, layered stole & chained tome, flanged mace
-    const mitre = new THREE.Mesh(new SmoothCone(0.17, 0.34, 10), primaryMat);
+    const mitre = new THREE.Mesh(new SmoothCone(0.17, 0.34, 10), clothMat);
     mitre.scale.set(0.95, 1, 0.8);
     mitre.position.set(0, 1.0, 0);
     const mitreBand = new THREE.Mesh(new SmoothTorus(0.165, 0.018, 6, 16), buckleMat);
@@ -1143,7 +1206,7 @@ export function createHeroModel(
     const halo = new THREE.Mesh(new SmoothTorus(0.17, 0.016, 8, 18), accentMat);
     halo.position.set(0, 0.92, -0.11);
     const stole = new THREE.Mesh(new BevelBox(0.10, 0.40, 0.028), secMat);
-    stole.position.set(0, 0.38, torsoRadius * 0.86);
+    stole.position.set(0, 0.38, armorTier >= 2 ? tabardFront + 0.004 : torsoRadius * 0.86);
     const tome = new THREE.Mesh(new BevelBox(0.15, 0.21, 0.055), secMat);
     tome.position.set(-0.26, 0.44, 0.12);
     const tomeClasp = new THREE.Mesh(new BevelBox(0.03, 0.05, 0.065), buckleMat);
