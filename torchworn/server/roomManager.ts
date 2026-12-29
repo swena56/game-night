@@ -191,8 +191,9 @@ export class CoopRoomManager {
   }
 
   /**
-   * Seat ownership: the first socket to sit in a seat gets a secret token; anyone later claiming that
-   * playerId must send the same token (a reconnecting client keeps it). Returns the token, or throws.
+   * Seat ownership: whoever first sits in a seat holds its secret token; anyone later claiming that playerId must send
+   * the same one (a reconnecting client keeps it). The device makes it before it asks, so an answer that gets lost costs
+   * nobody their seat; a page from before 2.0.1 sends none and is told the one made here. Returns the token, or throws.
    */
   public claimSeat(room: ManagedRoom, playerId: string, token: string | undefined): string {
     if (!room.seatTokens) room.seatTokens = new Map();
@@ -201,7 +202,9 @@ export class CoopRoomManager {
       if (token !== known) throw new Error('That hero is already taken by another device.');
       return known;
     }
-    const fresh = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
+    const fresh = typeof token === 'string' && /^[a-z0-9]{20,64}$/.test(token)
+      ? token
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
     room.seatTokens.set(playerId, fresh);
     return fresh;
   }
