@@ -49,7 +49,6 @@ In [CURRENT_STATE.md](CURRENT_STATE.md), so that it is written once.
 
 | Step | What | Who | Waits for |
 |---|---|---|---|
-| **A7** | The tags | Owner's yes | Nothing |
 | **A8** | Deploy and smoke test | Owner | Nothing |
 | **B1 to B4** | The owner plays, listens and looks | Owner | Nothing |
 | **B5 to B7** | Phones and computers measured, a run moved between devices | Owner | Nothing |
@@ -74,7 +73,7 @@ Done on 29 December 2026 on the branch `torchworn-2.0`. The results are in [hand
 - [x] **A4. Every machine check**, the browser scripts, the soak and old saves. What they found was mended first
 - [x] **A5. Merged and pushed** to `main`
 - [x] **A6. Nightly and fuzz** are green
-- [ ] **A7. The tags** `torchworn-v2.0.0-rc.1`, then `torchworn-v2.0.0`: the owner's yes. The release workflow has run by hand and passes
+- [x] **A7. The tags** `torchworn-v2.0.0-rc.1` and `torchworn-v2.0.0`, both on `f396109e`, 29 December. The release workflow passed on the first (run 52544347423)
 - [ ] **A8. Deploy:** the owner runs `python3 droplet.py`. Write down first which build the live site serves, which is what a rollback goes back to. Then the smoke test: a solo run down one floor, a room for two, the build id in the performance panel
 - [x] **A9. The 205 reports** are marked in the local inbox, 188 done and 17 closed without building
 - [ ] **A9, the rest:** read the live inbox once for Torchworn reports. It needs the server's access token

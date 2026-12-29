@@ -48,6 +48,9 @@ The first try showed a blank page: the browser may keep the list of games for an
 | Four rooms of four for 31 minutes | Pass: 29,408 commands, 30 returns, 95% within 18 ms, 16 of 16 connected at the end; the server's memory went from 185 to 239 MB |
 | The release gate | No, for reasons of the machine: a unit test worker answered too late (all 2,967 tests passed), one speed figure was at 103% of its budget (83% when run again alone), the match modes ran out of time in software drawing, and eight pictures were 87 points too low in the Chromium used |
 
+**Tagged:** `torchworn-v2.0.0` on `f396109e`, after the release workflow passed on that commit (run 52544347423). Smoke test on the laptop, through the real Game Night page: a solo run went down a floor, two people
+met in one room, and the page served `2.0.0+fcc634c1`.
+
 **Not proven by any of this:** a real phone, a person.
 
 ## Open
@@ -55,7 +58,6 @@ The first try showed a blank page: the browser may keep the list of games for an
 | What | Needs |
 |---|---|
 | The deploy | The owner runs `python3 droplet.py` from the repository root, on a clean `main` that is pushed. Then the smoke test in [RELEASE.md](RELEASE.md) |
-| The tags `torchworn-v2.0.0-rc.1` and `torchworn-v2.0.0` | The owner's yes |
 | The benchmark on the slow computer | The owner; see the end of [render-profile.md](render-profile.md) |
 | Torchworn reports in the live inbox | The server's access token |
 | Everything under "Moved to after 2.0" in [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md) | People, devices and nights |
