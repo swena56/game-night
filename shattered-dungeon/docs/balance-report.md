@@ -3,6 +3,48 @@
 > Replaced later the same day: foes are tougher from floor 4 on and the careful bot wins 24% of 120 runs. See
 > [simulation-qa-findings.md](simulation-qa-findings.md).
 
+## 2026-12-28: early floors that cost something (1.10.0)
+
+The owner played floors 1 to 7 and found the fights too easy or alike, and the prison a jump. Chosen: floors 2 to 5 cost something and rarely kill.
+
+**What was wrong.** Of ten foes on floors 3 and 4 two struck at all; the rest died in two blows, mostly on their way to the hero. Armour could turn a whole blow, so a gnoll that swung for five landed one.
+Stronger foes alone only fed the armour (second row). In the prison the Gaol Bulwark and the Chain Warden dealt 91% of the damage of ordinary foes.
+
+Median damage taken on a floor, 120 runs each, seeds `TUNE`, `npx tsx scripts/earlyGame.ts --cost 120 --agent balanced --prefix TUNE`:
+
+| Player | Version (before the guardian's helpers were put back) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Careful | 1.9.1 | 4 | 8 | 4 | 6 | 9 | 35 | 62 | 31 |
+| Careful | groups, one heavy, first steps | 4 | 8 | 8 | 8 | 12 | 30 | 37 | 27 |
+| Careful | + armour lets 60% through, sturdier | 4 | 9 | 18 | 19 | 12 | 32 | 45 | 42 |
+| Careful | elites and mimics as before | 4 | 8 | 17 | 14 | 12 | 30 | 38 | 44 |
+| Careful | **1.10.0**: floor 3 and side areas softer | 4 | 8 | 14 | 20 | 10 | 30 | 41 | 37 |
+| Beginner | 1.9.1 | 8 | 12 | 4 | 2 | 24 | 32 | 66 | 32 |
+| Beginner | groups, one heavy, first steps | 8 | 13 | 14 | 6 | 19 | 24 | 35 | 25 |
+| Beginner | + armour lets 60% through, sturdier | 8 | 16 | 32 | 15 | 22 | 37 | 42 | 42 |
+| Beginner | elites and mimics as before | 8 | 15 | 27 | 16 | 19 | 34 | 50 | 42 |
+| Beginner | **1.10.0**: floor 3 and side areas softer | 8 | 15 | 24 | 27 | 20 | 28 | 45 | 43 |
+
+Aimed at 20, 30, 40 and 50 on floors 2 to 5 and 50 to 65 in the prison. **It stops short of that on purpose:** the step before killed 12 of 120 beginners on floors 1 to 3, and about 11 more in the side area
+off floor 3. As shipped it is 7 of 120. The guardian of floor 5 was left alone, and so were the foes it calls up: it ends more beginners than any other early floor.
+
+**On dungeons not used for tuning** (`KEEP`, 120 runs each):
+
+| Player | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | Fights on floors 1 to 5 that cost nothing | Dead on floors 1 to 3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Careful | 6 | 13 | 16 | 20 | 8 | 31 | 42 | 52 | 63% (1.9.1, other dungeons: 76%) | 2 |
+| Beginner | 7 | 15 | 22 | 26 | 17 | 36 | 61 | 69 | 50% (67%) | 8 |
+
+The Gaol Bulwark and the Chain Warden still deal 64% of the damage of ordinary foes on floors 6 to 8 (91% before; the aim was under 60%). Groups of one role: 69% on floor 1 and 51% on floor 2, from 94% and 77%.
+
+**Whole runs,** careful player, Normal, the same 120 dungeons (`KEEP-<hero>-0` to `-19`): **42 won (35%), 1.9.1 won 47 (39%).** That is no difference that 120 runs could prove, and no easier. These dungeons are
+kinder than the band's own, on which 1.8.0 won 36 (30%). 35% is the top of the band, so the nightly may go over it by chance; look at two before changing anything.
+
+| Version | Vanguard | Runecaster | Nightblade | Thornstalker | Duelist | Cleric |
+|---|---:|---:|---:|---:|---:|---:|
+| 1.9.1 | 6 | 2 | 10 | 12 | 6 | 11 |
+| 1.10.0 | 7 | 3 | 7 | 9 | 5 | 11 |
+
 ## 2026-12-23: the 1.0 numbers
 
 Careful bot, Normal, full runs, 120 fresh seeds (prefix `FINAL`, not used for tuning): **33/120 = 28%**, target 15–35%.

@@ -5,7 +5,7 @@ import { shakeMind } from './encounter';
 import { questOnKill } from './quests';
 import { MIND_BITE } from './sanity';
 import { inPyreLight } from './capstones';
-import { foeDepth, lateFoeStep } from './lateFoes';
+import { foeStep } from './lateFoes';
 import { knob } from './tuning';
 import { advanceMimicAction } from './combatTactics';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type Hero } from './types';
@@ -605,7 +605,7 @@ function enemyTurn(
 
   const phaseBoost = enemy.isBoss && (enemy.bossPhase ?? 1) >= 3 ? 1.3 : enemy.isBoss && (enemy.bossPhase ?? 1) >= 2 ? 1.15 : 1.0;
   // regular foes hit harder the deeper they live, to keep pace with a late hero's gear (docs/balance-report.md)
-  const lateStep = !opts.competitive && !enemy.isBoss ? lateFoeStep(foeDepth(floor), enemy.kind).dmg : 1;
+  const lateStep = !opts.competitive && !enemy.isBoss ? foeStep(floor, enemy).dmg : 1;
   const shadowBonus = enemy.eliteAffix === 'shadow_bound' && effectiveStance(hero) !== 'bright' ? 1.2 : 1;
   const bloodFrenzy =
     enemy.eliteAffix === 'blood_scent' && (hero.hp <= hero.maxHp * 0.6 || hasStatus(hero.statuses, 'bleeding'))

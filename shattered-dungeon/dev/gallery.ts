@@ -231,7 +231,7 @@ const per = perQ === 'all' ? Math.max(1, picked.length) : Number(perQ);
 const inspectIndex = q.has('inspect') ? Number(q.get('inspect')) : -1;
 const inspecting = set !== 'rooms' && Number.isInteger(inspectIndex) && inspectIndex >= 0 && inspectIndex < picked.length;
 const shown = inspecting ? [picked[inspectIndex]] : picked.slice(page * per, page * per + per);
-const cols = Math.max(1, Math.ceil(Math.sqrt(shown.length * 1.6)));
+const cols = Number(q.get('cols')) || Math.max(1, Math.ceil(Math.sqrt(shown.length * 1.6)));
 const gap = Number(q.get('gap') ?? (set === 'items' ? 1.2 : 2));
 const objs: THREE.Object3D[] = [];
 const roomLabels = (window as unknown as { roomLabels?: [number, number][] }).roomLabels;

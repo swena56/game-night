@@ -1,6 +1,6 @@
 // Each run draws a cast (roadmap TW-404): a quarter of a region's creatures sit a run out, and only the seed decides which.
 import { describe, expect, it } from 'vitest';
-import { castOut, MIN_FLOOR_KINDS } from '../src/core/cast';
+import { castOut, LESSON_KINDS, MIN_FLOOR_KINDS } from '../src/core/cast';
 import { generateFloor, regionSpawnTable } from '../src/core/dungeon';
 import { ENCOUNTER_DEFS, encounterPool } from '../src/core/encounters';
 import { GameEngine } from '../src/core/engine';
@@ -40,7 +40,8 @@ describe('each run draws a cast', () => {
       const all = new Set(tables(r).flat().filter((e) => e.weight > 0).map((e) => e.item));
       const thin = new Set<EnemyKind>(tables(r).map((t) => t.filter((e) => e.weight > 0)).filter((t) => t.length <= MIN_FLOOR_KINDS).flat().map((e) => e.item));
       const everOut = new Set(Array.from({ length: 400 }, (_, i) => [...castOut(`E${i}`, r, tables(r))]).flat());
-      expect([...all].filter((k) => !thin.has(k) && !everOut.has(k)), r).toEqual([]);
+      expect([...all].filter((k) => !thin.has(k) && !LESSON_KINDS.has(k) && !everOut.has(k)), r).toEqual([]);
+      for (const k of LESSON_KINDS) expect(everOut.has(k), `${k} teaches floors 1 and 2`).toBe(false);
     }
   });
 

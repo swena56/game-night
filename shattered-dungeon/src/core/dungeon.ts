@@ -5,7 +5,7 @@ import { pactOf } from './affixData';
 import { settleAbyssFloor } from './abyss';
 import { arenaPlan } from './arenaPlans';
 import { darkWalk, hangMissingSconces, MAX_DARK_WALK } from './lightPockets';
-import { toughenLateFoes } from './lateFoes';
+import { easeSideFloor, toughenLateFoes } from './lateFoes';
 import { knob } from './tuning';
 import { placeDarkness } from './spectral';
 import { placeWayside } from './wayside';
@@ -398,6 +398,8 @@ export function generateBranchFloor(
     entryDepth,
     returnDepth: Math.min(maxDepth, entryDepth + 1),
   };
+
+  easeSideFloor(floor, entryDepth);
 
   // Higher risk: add an extra elite guardian
   const rng = new SeededRNG(hashSeed(`${floorSeed}|branch_elite`));

@@ -779,10 +779,14 @@ drawings. **Renew them in the same change that alters a screen.** The six newest
 |---|---|---|---|
 | **1. Ship 1.9.0 or 1.9.1** | A green nightly, tag, deploy, mark the reports, clean up | Claude prepares, the owner says yes to each | The live site shows the build |
 | **2. 1.9.1** | No ring round the hero; a sharper picture on phones in smaller steps; three questions after a run; `scripts/playReport.ts` | Claude | Built. **The owner then plays floors 1 to 5 on the phone, about 30 minutes** |
-| **3. 1.10.0, early fights** | Fewer lone foes on floors 2 to 5, groups of two roles on 3 to 5, more kinds of pairs on 1 and 2. No new foes, no more health. `GENERATION` 6 | Claude, one change at a time | Under 35% of foes alone on floors 2 to 4 (now 49 to 70%); the beginner bot dies on floors 1 to 3 in under 10% of runs |
-| **3. 1.10.0, the look** | Hero and gear, rooms and light: a page of pictures, the owner marks up to three of each | Owner marks, Claude rebuilds those only | Draw calls up by 5% at most |
+| **3. 1.10.0, early fights** | Fights on floors 2 to 4 that cost something, more kinds of groups on 1 and 2, a fair way into the prison. Below | Claude, one change at a time | Built. **The owner then plays floors 1 to 8 on the phone** |
+| **3. 1.10.0, the look** | Hero and gear only (the owner's choice): a page of pictures, the owner marks up to three | Owner marks, Claude rebuilds those only | Draw calls up by 5% at most. Without marks it becomes 1.10.1 |
 
 Still open from 1.9.1: the largest cause of the rough 5% on the phone. It needs what 1.9.1 records first (foes in view, idle or not), so it follows the owner's sitting.
+
+**And in 1.10.0** (28 December). The older figure here, "49 to 70% of foes are alone", was a wrong measure: it counted foes without a group number, and set pieces, ambushes and nests have none on
+purpose. Truly alone are 12 to 28%. What made early fights easy was something else: most foes died before they struck once, and armour could stop the whole of a blow. The jump at the prison was two creatures.
+Figures and what was tried: [balance-report.md](balance-report.md), first section. Found on the way: in a party the Crystal Key opened nothing (REL-23).
 
 **And in 1.9.0** (28 December, merged). **The view had been broken for every Thornstalker since 1.6.1** (REL-22), and is mended; a new script now plays all six heroes on the real page. Three long pauses are shorter: the change of level under Automatic graphics, the first autosave after many new floors, and the swing in
 a fight on Low ([figures](render-profile.md), in software drawing only). Three rules moved into `core/actions/`: torn pages, contracts of the Endless Depths, and what is used up on gear.
