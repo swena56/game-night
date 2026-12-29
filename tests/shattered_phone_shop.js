@@ -84,7 +84,9 @@ const { passTitle } = require('./shattered_title');
       return { pixelRatio: renderer.renderer.getPixelRatio(), antialias: renderer.renderer.getContext().getContextAttributes().antialias,
         samples: renderer.composerTarget.samples };
     });
-    assert.deepEqual(graphics, { pixelRatio: 1, antialias: false, samples: 0 }, 'phone GPU load should stay bounded at high device pixel ratios');
+    // 1 on a slow machine; since 1.9.1 Automatic goes up to 1.5 where there is room, and never further on a phone
+    assert.ok(graphics.pixelRatio >= 1 && graphics.pixelRatio <= 1.5, `a phone draws at most 1.5 pixels a point, not ${graphics.pixelRatio}`);
+    assert.deepEqual({ ...graphics, pixelRatio: 1 }, { pixelRatio: 1, antialias: false, samples: 0 }, 'phone GPU load should stay bounded at high device pixel ratios');
     assert.deepEqual(errors, []);
     console.log('Production bundle phone shop: repeated sales, bounded GPU resources, one context, no browser errors');
   } finally {

@@ -83,6 +83,10 @@ if (set === 'heroes') {
     const worn = Object.fromEntries(Object.entries({ weapon: kit[c][stage], ...w }).map(([slot, id]) => [slot, createItemFromTemplate(id, `${c}${slot}`, { level: stage * 2 })]));
     entries.push({ name: `${c}, ${['start', 'floor 8', 'late'][stage]}`, make: () => M.createHeroModel(c, { weapon: null, armor: null, ring: null, ...worn } as HeroEquipment).root });
   } });
+} else if (set === 'helmets') {
+  // every kind of headwear on every hero, over mail. Six to a row
+  for (const id of Object.keys(ITEM_TEMPLATES).filter((k) => ITEM_TEMPLATES[k].category === 'head')) for (const c of heroes)
+    entries.push({ name: `${c} ${id}`, make: () => M.createHeroModel(c, { weapon: null, armor: createItemFromTemplate('mail_armor', 'a'), ring: null, head: createItemFromTemplate(id, 'h') } as HeroEquipment).root });
 } else if (set === 'enemies') {
   // &attack=0..1 freezes every foe that far through its melee attack (&joints=0: without its own moving parts, for comparison); &ready=0..1 holds the stance before it; &walk=0..2 is so many tiles into a walk;
   // &react=hit|crit|block|miss is the height of that reaction; &limp=1 is a body let go

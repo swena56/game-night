@@ -2,6 +2,13 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.11.1: a hero you can tell apart
+
+### Look
+- **Your hero shows through the armour.** From about floor 8 on all six looked the same: armour hid the hat, the hood and the colour. Now everybody keeps something of their own over any helmet: the
+  Vanguard's crest, the Runecaster's pointed hat, the hoods of the Nightblade and the Thornstalker, the Duelist's feather, the Lampbearer's halo.
+- Over mail and plate each hero wears a collar and a tabard in their own colour. Robes, hoods and hats keep that colour too, and no longer turn to the colour of metal.
+
 ## 1.11.0: a steadier picture on phone and laptop
 
 Nothing looks or plays differently on purpose. No rule and no dungeon changed (`RULESET` 8, `GENERATION` 6), and saved runs open.

@@ -23,6 +23,11 @@ async function spdShot(page, name) {
 }
 
 
+// Drawn in software by default, as in the CI. SPD_ANGLE=gl draws on this machine's graphics card: up to three pages at once hold
+// each other up for 20 s and more without one, and a wait that runs out then says nothing about the game.
+const BROWSER_ARGS = ['--headless=new', '--no-sandbox', '--no-proxy-server',
+  ...(process.env.SPD_ANGLE ? [`--use-angle=${process.env.SPD_ANGLE}`, '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])];
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -158,7 +163,7 @@ function startStaticWithCoopProxy(coopPort) {
 
     browser = await chromium.launch({
       executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
-      args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
+      args: BROWSER_ARGS,
     });
 
     // =========================================================================
@@ -272,7 +277,7 @@ function startStaticWithCoopProxy(coopPort) {
     // =========================================================================
     const browserMob = await chromium.launch({
       executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
-      args: ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-proxy-server'],
+      args: BROWSER_ARGS,
     });
     const ctxDesk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await lowGraphics(ctxDesk);

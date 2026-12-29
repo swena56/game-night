@@ -1,10 +1,10 @@
 import { r as N, j as e, R as Ee } from "./shattered-chunk-react-XGxoARbO.js";
-import { u as Ws, U as C, i as Ie, o as rn, t as ss, r as Ve, s as ea, a as us, p as on, R as os, g as Es, b as Ha, h as js, c as Tl, d as Dl, w as El, f as Rl, e as ps, l as Ot, j as Al, k as qn, m as kn, A as qa, n as ns, q as Gs, v as Wa, x as Fs, y as Bl, S as Lt, z as Wn, I as Re, B as Mt, C as Fl, L as Pl, D as _l, E as Ol, F as Ll, V as sa, G as dn, H as na, J as Ml, K as Ga, M as zt, N as _s, O as zl, P as Hl, Q as Ht, T as Ua, W as ql, X as Wl, Y as qt, Z as Gn, _ as Gl, $ as Ul, a0 as Yl, a1 as Kl, a2 as Ya, a3 as cn, a4 as Wt, a5 as Us, a6 as Ys, a7 as Gt, a8 as Ut, a9 as Vl, aa as Ql, ab as Sn, ac as ma, ad as ks, ae as $n, af as ee, ag as Ks, ah as Jl, ai as aa, aj as We, ak as ts, al as ta, am as Xl, an as Zl, ao as ei, ap as si, aq as ni, ar as ai, as as ti, at as li, au as Yt, av as Os, aw as Ka, ax as ii, ay as ri, az as vs, aA as Va, aB as oi, aC as di, aD as Qa, aE as Ja, aF as ci, aG as Vs, aH as hi, aI as pi, aJ as mi, aK as ui, aL as xi, aM as Un, aN as gi, aO as ji, aP as Xa, aQ as Kt, aR as Xs, aS as bi, aT as fi, aU as Vt, aV as yi, aW as vi, aX as ys, aY as ki, aZ as ua, a_ as Ni, a$ as wi, b0 as Qe, b1 as xa, b2 as la, b3 as Ci, b4 as Qt, b5 as ia, b6 as Si, b7 as Za, b8 as et, b9 as $i, ba as Ii, bb as Ti, bc as Di, bd as Ei, be as st, bf as Ri, bg as nt, bh as at, bi as hn, bj as Ai, bk as Bi, bl as tt, bm as Fi, bn as lt, bo as it, bp as Pi, bq as _i, br as rt, bs as Oi, bt as Li, bu as Mi, bv as pn, bw as Yn, bx as zi, by as Hi, bz as qi, bA as Wi, bB as ot, bC as dt, bD as Gi, bE as Ui, bF as Jt, bG as Yi, bH as Ki, bI as Vi, bJ as Qi, bK as ga, bL as Ji, bM as ja, bN as Xt, bO as Zt, bP as Xi, bQ as Zi, bR as er, bS as ra, bT as xs, bU as bn, bV as sr, bW as nr, bX as ar, bY as tr, bZ as ct, b_ as lr, b$ as ir, c0 as rr, c1 as or, c2 as ht, c3 as dr, c4 as el, c5 as cr, c6 as Kn, c7 as sl, c8 as Rs, c9 as hr, ca as pr, cb as mr, cc as ur, cd as xr, ce as Vn, cf as gr, cg as jr, ch as br, ci as fr, cj as mn, ck as pt, cl as un, cm as mt, cn as yr, co as vr, cp as kr, cq as Nr, cr as wr, cs as ut, ct as xt, cu as Cr, cv as Sr, cw as $r, cx as Ir, cy as nl, cz as Tr, cA as al, cB as Qs, cC as Dr, cD as Er, cE as Rr, cF as oa, cG as Ar, cH as ds, cI as Js, cJ as Br, cK as Fr, cL as tl, cM as Pr, cN as _r, cO as Or, cP as ll, cQ as Lr, cR as Mr, cS as zr, cT as Hr, cU as gt, cV as qr, cW as Wr, cX as Gr, cY as Ur, cZ as il, c_ as fn, c$ as jt, d0 as Yr, d1 as Kr, d2 as bt, d3 as rl, d4 as Vr, d5 as Qr, d6 as Jr, d7 as ze, d8 as Xr, d9 as J, da as gs, db as Zr, dc as eo, dd as Ps, de as so, df as yn, dg as vn, dh as no, di as ao, dj as to, dk as ft, dl as lo, dm as yt, dn as io, dp as vt, dq as ro, dr as oo, ds as co, dt as ho, du as po, dv as mo, dw as uo, dx as xo, dy as go, dz as jo } from "./shattered-chunk-gameNightEntry-CYd_1xDe.js";
-import { Sigil as bo, InscriptionText as fo, WorldJournal as yo, InscriptionReader as vo } from "./shattered-chunk-WorldUi-Co7Jtp5B.js";
-import { e as ko } from "./shattered-chunk-expeditionSummary-CrutikY1.js";
-import { CoopExpeditionSummary as No } from "./shattered-chunk-PartyCommand-4Cw0GqFI.js";
+import { u as Ws, U as C, i as Ie, o as rn, t as ss, r as Ve, s as ea, a as us, p as on, R as ds, g as Es, b as Ha, h as js, c as Tl, d as Dl, w as El, f as Rl, e as ps, l as Ot, j as Al, k as qn, m as kn, A as qa, n as ns, q as Gs, v as Wa, x as Fs, y as Bl, S as Lt, z as Wn, I as Re, B as Mt, C as Fl, L as Pl, D as _l, E as Ol, F as Ll, V as sa, G as dn, H as na, J as Ml, K as Ga, M as zt, N as _s, O as zl, P as Hl, Q as Ht, T as Ua, W as ql, X as Wl, Y as qt, Z as Gn, _ as Gl, $ as Ul, a0 as Yl, a1 as Kl, a2 as Ya, a3 as cn, a4 as Wt, a5 as Us, a6 as Ys, a7 as Gt, a8 as Ut, a9 as Vl, aa as Ql, ab as Sn, ac as ma, ad as ks, ae as $n, af as ee, ag as Ks, ah as Jl, ai as aa, aj as We, ak as ts, al as ta, am as Xl, an as Zl, ao as ei, ap as si, aq as ni, ar as ai, as as ti, at as li, au as Yt, av as Os, aw as Ka, ax as ii, ay as ri, az as vs, aA as Va, aB as oi, aC as di, aD as Qa, aE as Ja, aF as ci, aG as Vs, aH as hi, aI as pi, aJ as mi, aK as ui, aL as xi, aM as Un, aN as gi, aO as ji, aP as Xa, aQ as Kt, aR as Xs, aS as bi, aT as fi, aU as Vt, aV as yi, aW as vi, aX as ys, aY as ki, aZ as ua, a_ as Ni, a$ as wi, b0 as Qe, b1 as xa, b2 as la, b3 as Ci, b4 as Qt, b5 as ia, b6 as Si, b7 as Za, b8 as et, b9 as $i, ba as Ii, bb as Ti, bc as Di, bd as Ei, be as st, bf as Ri, bg as nt, bh as at, bi as hn, bj as Ai, bk as Bi, bl as tt, bm as Fi, bn as lt, bo as it, bp as Pi, bq as _i, br as rt, bs as Oi, bt as Li, bu as Mi, bv as pn, bw as Yn, bx as zi, by as Hi, bz as qi, bA as Wi, bB as ot, bC as dt, bD as Gi, bE as Ui, bF as Jt, bG as Yi, bH as Ki, bI as Vi, bJ as Qi, bK as ga, bL as Ji, bM as ja, bN as Xt, bO as Zt, bP as Xi, bQ as Zi, bR as er, bS as ra, bT as xs, bU as bn, bV as sr, bW as nr, bX as ar, bY as tr, bZ as ct, b_ as lr, b$ as ir, c0 as rr, c1 as or, c2 as ht, c3 as dr, c4 as el, c5 as cr, c6 as Kn, c7 as sl, c8 as Rs, c9 as hr, ca as pr, cb as mr, cc as ur, cd as xr, ce as Vn, cf as gr, cg as jr, ch as br, ci as fr, cj as mn, ck as pt, cl as un, cm as mt, cn as yr, co as vr, cp as kr, cq as Nr, cr as wr, cs as ut, ct as xt, cu as Cr, cv as Sr, cw as $r, cx as Ir, cy as nl, cz as Tr, cA as al, cB as Qs, cC as Dr, cD as Er, cE as Rr, cF as oa, cG as Ar, cH as ls, cI as Js, cJ as Br, cK as Fr, cL as tl, cM as Pr, cN as _r, cO as Or, cP as ll, cQ as Lr, cR as Mr, cS as zr, cT as Hr, cU as gt, cV as qr, cW as Wr, cX as Gr, cY as Ur, cZ as il, c_ as fn, c$ as jt, d0 as Yr, d1 as Kr, d2 as bt, d3 as rl, d4 as Vr, d5 as Qr, d6 as Jr, d7 as ze, d8 as Xr, d9 as J, da as gs, db as Zr, dc as eo, dd as Ps, de as so, df as yn, dg as vn, dh as no, di as ao, dj as to, dk as ft, dl as lo, dm as yt, dn as io, dp as vt, dq as ro, dr as oo, ds as co, dt as ho, du as po, dv as mo, dw as uo, dx as xo, dy as go, dz as jo } from "./shattered-chunk-gameNightEntry-CgUV6sXl.js";
+import { Sigil as bo, InscriptionText as fo, WorldJournal as yo, InscriptionReader as vo } from "./shattered-chunk-WorldUi-sM_aMPO4.js";
+import { e as ko } from "./shattered-chunk-expeditionSummary-BodiApv5.js";
+import { CoopExpeditionSummary as No } from "./shattered-chunk-PartyCommand-Deue5XHX.js";
 import { s as kt } from "./shattered-chunk-graphicsQuality-CF8MnuQM.js";
-import { TestMapPanel as wo } from "./shattered-chunk-TestMapPanel-DbZVgCdy.js";
+import { TestMapPanel as wo } from "./shattered-chunk-TestMapPanel-BN9vByIW.js";
 function ol(s, t) {
   return Ws(s, t);
 }
@@ -171,7 +171,7 @@ const Bo = {
   const [t, l] = N.useState(null), o = Lt.map((a) => s.equipment[a]?.templateId ?? "").join();
   return N.useEffect(() => {
     let a = !0, r;
-    return import("./shattered-chunk-itemThumbnails-DiSfgYaR.js").then((c) => {
+    return import("./shattered-chunk-itemThumbnails-D1UgqRX4.js").then((c) => {
       a && (r = c.requestHeroPreview(s, l));
     }).catch(() => {
     }), () => {
@@ -224,7 +224,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
     A(n), Ve({ sort: n });
   }, _e = (n) => {
     k(n), Ve({ view: n });
-  }, ls = (n) => {
+  }, is = (n) => {
     G(n), Ve({ search: n });
   }, qe = (n) => {
     _(n), Ve({ equipOpen: n });
@@ -237,7 +237,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
     return Ie.seenSeq === null || Ie.seenSeq > n ? n : Ie.seenSeq;
   });
   N.useEffect(() => () => Ve({ seenSeq: i.acquireSeq ?? 0 }), [i]);
-  const we = (n) => (n.acquired ?? 0) > Je, ke = (n) => Ve({ scrollTop: n.currentTarget.scrollTop }), is = s.isInShop(), Ne = (n) => s.isItemIdentified(n), Te = s.packCapacity(), ce = ea(i.inventory), pe = ce > Te, ge = (n, g) => {
+  const we = (n) => (n.acquired ?? 0) > Je, ke = (n) => Ve({ scrollTop: n.currentTarget.scrollTop }), rs = s.isInShop(), Ne = (n) => s.isItemIdentified(n), Te = s.packCapacity(), ce = ea(i.inventory), pe = ce > Te, ge = (n, g) => {
     a ? a(n) : g(), r();
   }, Se = /* @__PURE__ */ new Map();
   for (const n of i.inventory) Se.set(n.id, s.evaluateItem(n));
@@ -256,7 +256,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
     if (P) return P;
     const W = +!!g.favorite - +!!n.favorite;
     if (W) return W;
-    const le = s.getDisplayName(n).localeCompare(s.getDisplayName(g)), Me = (wt[n.category] ?? 99) - (wt[g.category] ?? 99), ue = (us(g) ? os[us(g)].rank : -1) - (us(n) ? os[us(n)].rank : -1);
+    const le = s.getDisplayName(n).localeCompare(s.getDisplayName(g)), Me = (wt[n.category] ?? 99) - (wt[g.category] ?? 99), ue = (us(g) ? ds[us(g)].rank : -1) - (us(n) ? ds[us(n)].rank : -1);
     switch (T) {
       case "name":
         return le;
@@ -273,18 +273,18 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
       default:
         return Me || ue || le;
     }
-  }), be = [], rs = /* @__PURE__ */ new Map();
+  }), be = [], os = /* @__PURE__ */ new Map();
   for (const n of fe) {
     if (n.stackable || !js(n) || H) {
       be.push({ item: n, count: 1, ids: [n.id] });
       continue;
     }
-    const g = `${Tl(n)}|${n.locked ? "L" : ""}${n.favorite ? "F" : ""}${n.junk ? "J" : ""}`, P = rs.get(g);
+    const g = `${Tl(n)}|${n.locked ? "L" : ""}${n.favorite ? "F" : ""}${n.junk ? "J" : ""}`, P = os.get(g);
     if (P)
       P.count++, P.ids.push(n.id);
     else {
       const W = { item: n, count: 1, ids: [n.id] };
-      rs.set(g, W), be.push(W);
+      os.set(g, W), be.push(W);
     }
   }
   const Le = [...be, ...K.flatMap((n) => n.items.map((g) => ({ item: g, count: 1, ids: [g.id] })))], Dn = !H && T === "category" && j === "all", Zs = (n) => {
@@ -295,7 +295,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
     for (const W of n) P ? g.delete(W) : (!rn(i, W) || ms(rn(i, W))) && g.add(W);
     de(g);
   }, $e = () => {
-    ls(""), Fe("all"), He("none"), Pe("any");
+    is(""), Fe("all"), He("none"), Pe("any");
   }, Cs = () => {
     de(null), $ === "junk" && He("none");
   }, Ze = !!B || j !== "all" || $ !== "none" || b !== "any", bs = Dl(i, s.evalCtx), en = () => {
@@ -482,7 +482,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
           ms(n) && wa(Hn, n.id, P);
         },
         disabled: !!(H && !Me) || se && !ms(n),
-        "aria-label": `${ue}${g > 1 ? `, ${g} identical` : Il}${Ma ? `, ${Ma}${za ? ", this floor" : ""}` : ""}${hs ? `, ${os[hs].name}` : ""}${ae !== "none" ? `, ${cn[ae].label}` : ""}`,
+        "aria-label": `${ue}${g > 1 ? `, ${g} identical` : Il}${Ma ? `, ${Ma}${za ? ", this floor" : ""}` : ""}${hs ? `, ${ds[hs].name}` : ""}${ae !== "none" ? `, ${cn[ae].label}` : ""}`,
         title: n.category === "key" ? `${ue}: ${St(n, I)}` : `${ue}: ${wl ? "double-tap" : "double-click"} to ${qn(n, !1).label}`,
         style: ns(n),
         className: `spd-item-card ${W ? "spd-pouch-card" : ""} ${za ? "spd-pouch-here" : ""} ${$l ? "spd-pouch-stale" : ""} ${Ne(n) ? "" : "spd-card-unid"} ${hs ? `spd-has-rar spd-rar-card-${hs}` : ""} ${p?.id === n.id ? "selected" : ""} ${se && oe(P) ? "spd-picked" : ""} ${H ? Me ? "spd-target-eligible" : "spd-target-dim" : ""} ${n.cursed && n.cursedKnown ? "spd-cursed" : ""} ${ae === "junk" ? "spd-card-junk" : ""}`,
@@ -721,7 +721,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
           V && !H && /* @__PURE__ */ e.jsxs("div", { className: "spd-bag-options", id: "spd-inv-tool-options", children: [
             /* @__PURE__ */ e.jsxs("label", { className: "spd-inv-search", children: [
               /* @__PURE__ */ e.jsx("span", { className: "spd-sr-only", children: "Search backpack" }),
-              /* @__PURE__ */ e.jsx("input", { type: "search", value: B, placeholder: "Search items, or fire, dark, crit…", onChange: (n) => ls(n.target.value) })
+              /* @__PURE__ */ e.jsx("input", { type: "search", value: B, placeholder: "Search items, or fire, dark, crit…", onChange: (n) => is(n.target.value) })
             ] }),
             /* @__PURE__ */ e.jsxs("select", { value: T, onChange: (n) => te(n.target.value), "aria-label": "Sort by", children: [
               /* @__PURE__ */ e.jsx("option", { value: "category", children: "Sort: Type" }),
@@ -735,9 +735,9 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
             /* @__PURE__ */ e.jsxs("select", { value: b, onChange: (n) => Pe(n.target.value), "aria-label": "Filter by rarity", children: [
               /* @__PURE__ */ e.jsx("option", { value: "any", children: "Any rarity" }),
               _l.map((n) => /* @__PURE__ */ e.jsxs("option", { value: n, children: [
-                os[n].glyph,
+                ds[n].glyph,
                 " ",
-                os[n].name
+                ds[n].name
               ] }, n))
             ] }),
             /* @__PURE__ */ e.jsxs("div", { className: "spd-quick-filters", role: "group", "aria-label": "Show only", children: [
@@ -861,7 +861,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
             hidden: Ye.filter((n) => !En.has(n.id)).length,
             salvage: dn(i, Ye, s.evalCtx, "salvage"),
             mats: a ? "" : da(...Ye.filter((n) => !ps(n))),
-            sell: is ? dn(i, Ye, s.evalCtx, "sell", s.getFloor().merchant?.kind) : null,
+            sell: rs ? dn(i, Ye, s.evalCtx, "sell", s.getFloor().merchant?.kind) : null,
             resale: dn(i, Ye.filter((n) => !ps(n)), s.evalCtx, "sell").gold,
             allShown: Rn,
             nameOf: (n) => s.getDisplayName(n),
@@ -1043,7 +1043,7 @@ const Po = ({ item: s, hero: t, merchant: l, coop: o }) => {
                   ]
                 }
               ),
-              !R && is && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+              !R && rs && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                 /* @__PURE__ */ e.jsxs(
                   "button",
                   {
@@ -2540,7 +2540,7 @@ const cd = {
       )
     });
   }, He = (d) => {
-    const x = d.item, w = s.evaluateItem(x), E = d.price - M, L = rt(F, V, d, M), ne = Oi(V, x.id), I = L !== null && E <= 0, K = I && Be && !rt(F, V, d, M, Be) ? Be : null, fe = K ? Ws(K, f.kind) * Math.max(1, K.quantity) : 0, be = c === x.id || !!d.showpiece, rs = us(x);
+    const x = d.item, w = s.evaluateItem(x), E = d.price - M, L = rt(F, V, d, M), ne = Oi(V, x.id), I = L !== null && E <= 0, K = I && Be && !rt(F, V, d, M, Be) ? Be : null, fe = K ? Ws(K, f.kind) * Math.max(1, K.quantity) : 0, be = c === x.id || !!d.showpiece, os = us(x);
     return /* @__PURE__ */ e.jsxs(
       "li",
       {
@@ -2548,7 +2548,7 @@ const cd = {
         style: ns(x),
         children: [
           /* @__PURE__ */ e.jsxs("button", { className: "spd-mk-ware-main", "aria-expanded": be, disabled: d.showpiece, onClick: () => i(be ? null : x.id), children: [
-            /* @__PURE__ */ e.jsx("span", { className: "spd-icon-well", style: { borderColor: rs ? os[rs].color : s.getItemDisplayColor(x) }, children: /* @__PURE__ */ e.jsx(Re, { item: x, displayColor: s.getItemDisplayColor(x), size: d.showpiece ? 40 : 28 }) }),
+            /* @__PURE__ */ e.jsx("span", { className: "spd-icon-well", style: { borderColor: os ? ds[os].color : s.getItemDisplayColor(x) }, children: /* @__PURE__ */ e.jsx(Re, { item: x, displayColor: s.getItemDisplayColor(x), size: d.showpiece ? 40 : 28 }) }),
             /* @__PURE__ */ e.jsxs("span", { className: "spd-mk-ware-text", children: [
               d.showpiece && /* @__PURE__ */ e.jsx("span", { className: "spd-mk-ribbon", children: "Showpiece · one of a kind" }),
               /* @__PURE__ */ e.jsxs("span", { className: "spd-shop-name", children: [
@@ -2607,19 +2607,19 @@ const cd = {
       },
       x.id
     );
-  }, Pe = V.shopItems.some((d) => as[A].has(d.item)) ? as[A].has : as.all.has, te = V.shopItems.filter((d) => Pe(d.item)), _e = te.filter((d) => d.showpiece), ls = te.filter((d) => !d.showpiece && !d.staple), qe = te.filter((d) => d.staple), Ce = F.inventory.map((d) => {
+  }, Pe = V.shopItems.some((d) => as[A].has(d.item)) ? as[A].has : as.all.has, te = V.shopItems.filter((d) => Pe(d.item)), _e = te.filter((d) => d.showpiece), is = te.filter((d) => !d.showpiece && !d.staple), qe = te.filter((d) => d.staple), Ce = F.inventory.map((d) => {
     const x = _s(d), w = x ?? Di(F, d, ye), E = s.evaluateItem(d), L = Ws(d, f.kind);
     return { it: d, refusal: x, guard: w, ev: E, unit: L, price: L * Math.max(1, d.quantity), extra: z.trade.includes(d.category), junk: !!d.junk || E.verdict === "junk" };
   }), Ge = (d, x, w) => {
     t ? t({ type: "item_mark", itemId: d.id, mark: x, on: w }) : s.setItemMark(d.id, x, w), o();
   }, Je = (d) => d.junk && !d.guard ? 0 : js(d.it) ? d.guard ? 2 : 1 : 3;
   Ce.sort((d, x) => Je(d) - Je(x) || x.price - d.price);
-  const we = Ce.filter((d) => d.junk && !d.guard), ke = Ce.filter((d) => !d.guard && !d.junk && d.ev.verdict === "inferior" && !(d.it.affixes?.length || d.it.enchant || d.it.glyph || d.it.edges?.length || d.it.socketedRune)), is = Ce.some((d) => as[k].has(d.it)) ? as[k].has : as.all.has, Ne = G.trim().toLowerCase(), Te = Ce.filter((d) => is(d.it) && (!Ne || U(d.it).toLowerCase().includes(Ne))), ce = (d) => d.reduce((x, w) => x + w.price, 0), pe = Ce.filter((d) => u.has(d.it.id) && !d.guard), ge = (d, x) => {
+  const we = Ce.filter((d) => d.junk && !d.guard), ke = Ce.filter((d) => !d.guard && !d.junk && d.ev.verdict === "inferior" && !(d.it.affixes?.length || d.it.enchant || d.it.glyph || d.it.edges?.length || d.it.socketedRune)), rs = Ce.some((d) => as[k].has(d.it)) ? as[k].has : as.all.has, Ne = G.trim().toLowerCase(), Te = Ce.filter((d) => rs(d.it) && (!Ne || U(d.it).toLowerCase().includes(Ne))), ce = (d) => d.reduce((x, w) => x + w.price, 0), pe = Ce.filter((d) => u.has(d.it.id) && !d.guard), ge = (d, x) => {
     const w = d.map((I) => I.it.id), E = d.filter((I) => js(I.it) && Yn(pn(I.it)) >= Dt && I.ev.verdict !== "junk"), L = d.filter((I) => I.ev.verdict === "upgrade" || I.ev.verdict === "potential"), ne = d.filter((I) => I.it.favorite);
     H(E.length + L.length + ne.length > 0, {
       title: d.length === 1 ? `Sell ${U(d[0].it)}?` : `Sell ${d.length} items?`,
       lines: [
-        ...E.length ? [`${E.slice(0, 4).map((I) => `${os[pn(I.it)].name}: ${U(I.it)}`).join(", ")}${E.length > 4 ? ` and ${E.length - 4} more` : ""}.`] : [],
+        ...E.length ? [`${E.slice(0, 4).map((I) => `${ds[pn(I.it)].name}: ${U(I.it)}`).join(", ")}${E.length > 4 ? ` and ${E.length - 4} more` : ""}.`] : [],
         ...L.length ? [`${L.slice(0, 4).map((I) => U(I.it)).join(", ")}${L.length > 4 ? ` and ${L.length - 4} more` : ""} may be better than what you wear.`] : [],
         ...ne.length ? ["It is one of your favourites."] : [],
         `You get ${ce(d)}g. It stays under Buy back at that price for as long as you are on this floor.`
@@ -2673,7 +2673,7 @@ const cd = {
     if (d === "attune") return w.socketedRune ? `replaces the ${w.socketedRune} rune` : "no rune yet";
     if (d === "transmute" || d === "barter") {
       const E = pn(w), L = ["common", "uncommon", "rare", "epic", "legendary", "mythic"][Yn(E) + 1];
-      return d === "transmute" ? `for another ${os[E].name} ${w.category}` : `for ${L === "epic" ? "an" : "a"} ${os[L].name} ${w.category}`;
+      return d === "transmute" ? `for another ${ds[E].name} ${w.category}` : `for ${L === "epic" ? "an" : "a"} ${ds[L].name} ${w.category}`;
     }
     if (d === "rework") {
       const E = zi(w);
@@ -2761,9 +2761,9 @@ const cd = {
         z.services.includes("restock") ? "Ask for new wares under Services." : ""
       ] }),
       _e.length > 0 && /* @__PURE__ */ e.jsx("ul", { className: "spd-mk-list", children: _e.map(He) }),
-      ls.length > 0 && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+      is.length > 0 && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
         /* @__PURE__ */ e.jsx("h4", { className: "spd-mk-h", children: "On the tables" }),
-        /* @__PURE__ */ e.jsx("ul", { className: "spd-mk-list", children: ls.map(He) })
+        /* @__PURE__ */ e.jsx("ul", { className: "spd-mk-list", children: is.map(He) })
       ] }),
       qe.length > 0 && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
         /* @__PURE__ */ e.jsx("h4", { className: "spd-mk-h", children: "Supplies" }),
@@ -3698,7 +3698,7 @@ const cd = {
   classOnly: $ = !1,
   onClose: y
 }) => {
-  const [b, D] = N.useState(s), [T, A] = N.useState(t), [O, k] = N.useState(l), [B, G] = N.useState(o), [S, _] = N.useState(Gi(a)), q = Ui(), [Y, V] = N.useState(!1), [F, M] = N.useState(!1), [f, z] = N.useState(!1), [ye, U] = N.useState(!1), [ie, Ae] = N.useState(i), [re, xe] = N.useState({}), de = re.practice !== void 0 || !!re.scenario, H = Jt().deepestReached, ve = Yi(re.practice), [X, Be] = N.useState(""), [Fe, He] = N.useState(""), Pe = Fe.trim() ? hl(Fe) : null, te = Pe?.ok ? Pe.setup : null, _e = Ki(Vi(/* @__PURE__ */ new Date())), ls = Qi(), qe = ga(), Ce = qe || Ji(ja()).includes("abyssal_start"), Ge = Xt(), Je = Zt(Ge), we = N.useMemo(() => Xi(), []), ke = Zi(we), is = er(we), [Ne, Te] = N.useState(c && is.includes(c) ? c : void 0), ce = !!qs(X), pe = ce || de || F || T.includes("iron_expedition") ? void 0 : Ne, ge = (x) => {
+  const [b, D] = N.useState(s), [T, A] = N.useState(t), [O, k] = N.useState(l), [B, G] = N.useState(o), [S, _] = N.useState(Gi(a)), q = Ui(), [Y, V] = N.useState(!1), [F, M] = N.useState(!1), [f, z] = N.useState(!1), [ye, U] = N.useState(!1), [ie, Ae] = N.useState(i), [re, xe] = N.useState({}), de = re.practice !== void 0 || !!re.scenario, H = Jt().deepestReached, ve = Yi(re.practice), [X, Be] = N.useState(""), [Fe, He] = N.useState(""), Pe = Fe.trim() ? hl(Fe) : null, te = Pe?.ok ? Pe.setup : null, _e = Ki(Vi(/* @__PURE__ */ new Date())), is = Qi(), qe = ga(), Ce = qe || Ji(ja()).includes("abyssal_start"), Ge = Xt(), Je = Zt(Ge), we = N.useMemo(() => Xi(), []), ke = Zi(we), rs = er(we), [Ne, Te] = N.useState(c && rs.includes(c) ? c : void 0), ce = !!qs(X), pe = ce || de || F || T.includes("iron_expedition") ? void 0 : Ne, ge = (x) => {
     A((w) => w.includes(x) ? w.filter((E) => E !== x) : [...w, x]);
   }, Se = Math.round(
     T.reduce((x, w) => x + (Ks.find((E) => E.id === w)?.scoreBonus ?? 0), 0) * 100
@@ -3765,7 +3765,7 @@ const cd = {
             ] })
           ] }),
           sr.map((x) => {
-            const w = is.includes(x.id);
+            const w = rs.includes(x.id);
             return /* @__PURE__ */ e.jsxs("label", { className: `tw-option ${w ? "" : "is-off"}`, children: [
               /* @__PURE__ */ e.jsx("input", { type: "radio", name: "origin", checked: pe === x.id, disabled: !w || ce || de || F || T.includes("iron_expedition"), onChange: () => Te(x.id) }),
               /* @__PURE__ */ e.jsxs("span", { children: [
@@ -3849,7 +3849,7 @@ const cd = {
             ] }),
             /* @__PURE__ */ e.jsx("div", { className: "spd-hint-line", children: tr[O] }),
             /* @__PURE__ */ e.jsx("div", { className: "spd-hs-seg", children: ct.map((x) => {
-              const w = x.level > ls;
+              const w = x.level > is;
               return /* @__PURE__ */ e.jsxs(
                 "button",
                 {
@@ -4945,8 +4945,8 @@ const Kd = ({ state: s, prefs: t, party: l }) => {
   };
   return /* @__PURE__ */ e.jsxs("section", { className: "spd-summary-section spd-run-questions", "aria-label": "How was this run?", "data-testid": "run-questions", children: [
     /* @__PURE__ */ e.jsx("h3", { children: "How was it?" }),
-    /* @__PURE__ */ e.jsx(ds, { label: "The fights", value: a.fights, options: gl, onChange: (T) => y({ fights: T }), testId: "ask-fights" }),
-    /* @__PURE__ */ e.jsx(ds, { label: "Did it drag anywhere?", value: a.drag, options: Hd, onChange: (T) => y({ drag: T }), testId: "ask-drag" }),
+    /* @__PURE__ */ e.jsx(ls, { label: "The fights", value: a.fights, options: gl, onChange: (T) => y({ fights: T }), testId: "ask-fights" }),
+    /* @__PURE__ */ e.jsx(ls, { label: "Did it drag anywhere?", value: a.drag, options: Hd, onChange: (T) => y({ drag: T }), testId: "ask-drag" }),
     /* @__PURE__ */ e.jsx(
       "input",
       {
@@ -5830,7 +5830,7 @@ const uc = [
   }, []), /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
     /* @__PURE__ */ e.jsxs(ze, { title: "Graphics", children: [
       /* @__PURE__ */ e.jsx(
-        ds,
+        ls,
         {
           label: "Quality",
           testId: "gfx",
@@ -5857,6 +5857,17 @@ const uc = [
           testId: "pref-sharper"
         }
       ),
+      /* @__PURE__ */ e.jsx(
+        ls,
+        {
+          label: "Frame rate",
+          testId: "frame-rate",
+          value: s.frameRate ?? "auto",
+          options: [["auto", "Automatic"], ["fast", "As fast as possible"]],
+          onChange: (h) => l("frameRate", h)
+        }
+      ),
+      /* @__PURE__ */ e.jsx("p", { className: "spd-hint-line", children: "Automatic keeps an even pace when your screen's full rate is out of reach." }),
       /* @__PURE__ */ e.jsxs("details", { className: "spd-set-more", children: [
         /* @__PURE__ */ e.jsx("summary", { children: "Advanced graphics" }),
         /* @__PURE__ */ e.jsx("p", { className: "spd-hint-line", children: "Changing one of these turns Auto off. Picking a quality above clears them." }),
@@ -5872,7 +5883,7 @@ const uc = [
       ] })
     ] }),
     /* @__PURE__ */ e.jsxs(ze, { title: "View", children: [
-      /* @__PURE__ */ e.jsx(ds, { label: "Camera", value: s.cameraMode ?? "classic", options: [["classic", "Classic"], ["topdown", "Top-down"], ["close", "Close-up"]], onChange: (h) => l("cameraMode", h) }),
+      /* @__PURE__ */ e.jsx(ls, { label: "Camera", value: s.cameraMode ?? "classic", options: [["classic", "Classic"], ["topdown", "Top-down"], ["close", "Close-up"]], onChange: (h) => l("cameraMode", h) }),
       /* @__PURE__ */ e.jsx(gs, { label: "Brightness", min: 0.7, max: 1.4, value: s.brightness ?? 1, onChange: (h) => l("brightness", h) }),
       /* @__PURE__ */ e.jsx(J, { label: "Region colours", hint: "Each region has its own tint, and the view greys at low health", checked: s.colorGrade !== !1, onChange: (h) => l("colorGrade", h) }),
       /* @__PURE__ */ e.jsx(
@@ -5898,7 +5909,7 @@ const uc = [
       )
     ] }),
     /* @__PURE__ */ e.jsxs(ze, { title: "Interface", children: [
-      /* @__PURE__ */ e.jsx(ds, { label: "Interface size", value: s.uiScale, options: [[90, "90%"], [100, "100%"], [115, "115%"], [130, "130%"]], onChange: (h) => l("uiScale", h) }),
+      /* @__PURE__ */ e.jsx(ls, { label: "Interface size", value: s.uiScale, options: [[90, "90%"], [100, "100%"], [115, "115%"], [130, "130%"]], onChange: (h) => l("uiScale", h) }),
       /* @__PURE__ */ e.jsx(J, { label: "Larger text", hint: "Game log and item names", checked: s.largeText, onChange: (h) => l("largeText", h) }),
       /* @__PURE__ */ e.jsx(J, { label: "Compact action bar", checked: o.actionBarMode === "compact", onChange: (h) => a({ ...o, actionBarMode: h ? "compact" : "standard" }) }),
       /* @__PURE__ */ e.jsx(J, { label: "Corner map", hint: "On small screens the map button opens it", checked: !o.mapHidden, onChange: (h) => a({ ...o, mapHidden: !h }) }),
@@ -5912,7 +5923,7 @@ const uc = [
           return /* @__PURE__ */ e.jsx("button", { type: "button", className: `spd-btn ${j ? "spd-btn-accent" : ""}`, "aria-pressed": j, "data-testid": `dock-${h}`, onClick: () => a({ ...o, dockHidden: j ? [...o.dockHidden, h] : o.dockHidden.filter((v) => v !== h) }), children: eo[h] }, h);
         }) })
       ] }),
-      /* @__PURE__ */ e.jsx(ds, { label: "Controls held sideways", hint: "Which thumb gets the action bar on a phone turned on its side", value: o.dockSide, options: [["left", "Left"], ["right", "Right"]], onChange: (h) => a({ ...o, dockSide: h }) }),
+      /* @__PURE__ */ e.jsx(ls, { label: "Controls held sideways", hint: "Which thumb gets the action bar on a phone turned on its side", value: o.dockSide, options: [["left", "Left"], ["right", "Right"]], onChange: (h) => a({ ...o, dockSide: h }) }),
       /* @__PURE__ */ e.jsx(J, { label: "Collapse the game log", checked: o.logCollapsed, onChange: (h) => a({ ...o, logCollapsed: h }) }),
       ga() && /* @__PURE__ */ e.jsx(J, { label: "Show total floors", hint: "Floor 3/25 instead of Floor 3", checked: !!s.showConventionalDepth, onChange: (h) => l("showConventionalDepth", h) })
     ] })
@@ -5935,7 +5946,7 @@ const uc = [
   };
   return /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
     /* @__PURE__ */ e.jsxs(ze, { title: "Play", children: [
-      /* @__PURE__ */ e.jsx(ds, { label: "Animation speed", value: s.animMode, options: [["normal", "Normal"], ["fast", "Fast"], ["instant", "Instant"]], onChange: (j) => t("animMode", j) }),
+      /* @__PURE__ */ e.jsx(ls, { label: "Animation speed", value: s.animMode, options: [["normal", "Normal"], ["fast", "Fast"], ["instant", "Instant"]], onChange: (j) => t("animMode", j) }),
       /* @__PURE__ */ e.jsx(J, { label: "Enemy intent markers", hint: "Show what each foe will do next", checked: s.intentPips !== !1, onChange: (j) => t("intentPips", j) }),
       /* @__PURE__ */ e.jsx(J, { label: "Traces of earlier heroes", hint: "Your own fallen may be met again on later runs", checked: s.legacyTraces !== !1, onChange: (j) => t("legacyTraces", j), testId: "pref-traces" }),
       /* @__PURE__ */ e.jsx(J, { label: "Cards for good finds", hint: "A Rare or better piece of gear shows what it does, with Wear, Keep and Salvage", checked: s.findCards !== !1, onChange: (j) => t("findCards", j), testId: "pref-finds" }),
@@ -6028,12 +6039,12 @@ const uc = [
       /* @__PURE__ */ e.jsx(J, { label: "Steady flame", hint: "Your torch never flickers", checked: !!s.steadyFlame, onChange: (i) => l("steadyFlame", i), testId: "pref-steady-flame" })
     ] }),
     /* @__PURE__ */ e.jsxs(ze, { title: "Low sanity", children: [
-      /* @__PURE__ */ e.jsx(ds, { label: "Visions", hint: "Looks only; the rules stay the same", testId: "pref-mind", value: a, options: [["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]], onChange: (i) => l("mindEffects", i) }),
+      /* @__PURE__ */ e.jsx(ls, { label: "Visions", hint: "Looks only; the rules stay the same", testId: "pref-mind", value: a, options: [["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]], onChange: (i) => l("mindEffects", i) }),
       /* @__PURE__ */ e.jsx(J, { label: "Blurred screen edges", disabled: a === "off", checked: a !== "off" && s.mindDistortion !== !1, onChange: (i) => l("mindDistortion", i), testId: "pref-distortion" })
     ] }),
     /* @__PURE__ */ e.jsxs(ze, { title: "Colour and shape", children: [
       /* @__PURE__ */ e.jsx(
-        ds,
+        ls,
         {
           label: "Colour vision",
           value: r,
@@ -6141,14 +6152,14 @@ const uc = [
   setBackAfter: Pe,
   relicKey: te,
   putOff: _e,
-  setPutOff: ls,
+  setPutOff: is,
   edgeKey: qe,
   putOffEdge: Ce,
   setPutOffEdge: Ge,
   levelUpDismissed: Je,
   setLevelUpDismissed: we,
   stationId: ke,
-  onStepPastStation: is,
+  onStepPastStation: rs,
   challengeId: Ne,
   sandboxOpen: Te,
   setSandboxOpen: ce,
@@ -6170,7 +6181,7 @@ const uc = [
   chasmPrompt: K,
   setChasmPrompt: fe,
   showEndModal: be,
-  setShowEndModal: rs,
+  setShowEndModal: os,
   settlement: Le,
   bestItem: Dn,
   onEndless: Zs,
@@ -6374,7 +6385,7 @@ const uc = [
           { type: "choose_relic", relicId: p, replaceId: R },
           () => s.chooseRelic(p, R)
         ),
-        onLater: () => ls(te)
+        onLater: () => is(te)
       }
     ),
     s && t?.status === "playing" && c === "none" && (!te || _e === te) && !t.boonOffer?.length && !ve && t.hero.prepOffer && /* @__PURE__ */ e.jsx(
@@ -6514,7 +6525,7 @@ const uc = [
           { type: "use_station", stationId: ke },
           () => s.getFloor().campfires?.some((p) => p.id === ke) ? s.tradeAtCampfire(ke) : s.activateStation(ke)
         ),
-        onPast: () => is(ke),
+        onPast: () => rs(ke),
         onClose: () => i("none")
       }
     ),
@@ -6895,13 +6906,13 @@ const uc = [
         }
       }
     ),
-    t && s && t.status === "dead" && !be && !m?.match && !k.reduceMotion && k.animMode !== "instant" && /* @__PURE__ */ e.jsx(Pd, { state: t, onDone: () => rs(!0) }),
+    t && s && t.status === "dead" && !be && !m?.match && !k.reduceMotion && k.animMode !== "instant" && /* @__PURE__ */ e.jsx(Pd, { state: t, onDone: () => os(!0) }),
     t && s && t.status === "victory" && t.ending && !be && !m?.match && /* @__PURE__ */ e.jsx(
       Od,
       {
         state: t,
         still: k.reduceMotion || k.animMode === "instant",
-        onDone: () => rs(!0)
+        onDone: () => os(!0)
       }
     ),
     t && s && t.status !== "playing" && be && c === "none" && !m?.match && /* @__PURE__ */ e.jsx(
@@ -6926,7 +6937,7 @@ const uc = [
         onNewRun: () => i("classSelect"),
         onJournal: () => i("journal"),
         onOpenRoomResults: ws ? () => {
-          rs(!1), ws();
+          os(!1), ws();
         } : void 0,
         onToast: En
       }

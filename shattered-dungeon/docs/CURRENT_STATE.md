@@ -11,7 +11,7 @@ Written 28 December 2026 for 1.9.0, with the phone figures and the nightly added
 - The laptop **missed its frame targets even on Low** when it was last measured, on 1.6.1: about 14 ms of processor and 14 ms of graphics time in a typical frame, against 8 and 11.
 - The phone, an Android 571 points wide, sent 144 minutes from play on floors 1 to 7 between 26 and 28 December, always on Low: **about 55 frames a second in play.** The share of rough moments given here before was wrong: of 39 since the 27th, 17 were the game's own slow pace at rest. 1.11.0 counts them properly, and nobody has played it yet. It lost its view
   once, on the 26th. The longest sitting since is 27 minutes. `npx tsx scripts/playReport.ts` prints this.
-- 1.9.0 takes out three long pauses. **How much a real device gains is not known:** it was built on a machine without a graphics chip.
+- 1.9.0 takes out three long pauses. On the laptop a change of graphics level now holds the page for 61 ms at most, where it had been 8 to 9 s. No phone has been measured for it.
 
 - 1.10.0 makes floors 2 to 4 cost something and takes the jump out of floors 6 and 7 ([balance-report.md](balance-report.md)). **Whether it feels that way is for the owner to say:** play floors 1 to 8 on the phone.
 - 1.11.0 draws about a fifth less on a calm floor and a third less in a fight, and keeps an even pace when a screen's full rate is out of reach. Proven by counting and by simulation; **no phone or laptop has shown it yet.**
@@ -67,7 +67,7 @@ Play figures from the 168 runs: 54% of ordinary fights and 21% of guardian fight
 |---|---|---|
 | Floors 6 and 7 | One dungeon of the sweep, `N361-9`, killed 16 of 18 runs there, whichever hero went in. Hard, not unfair: see [balance-report.md](balance-report.md) | Eased in 1.10.0: a careful hero takes about 42 on floor 7 instead of 62. Play it |
 | Floors 21 and 22 | A typical run takes 137 damage on floor 21 and 342 on floor 22, against 89 on floor 19 and about 105 on 16 to 18. Floors 22 to 24 end 36 of the 121 lost runs. In the sweep before, with other dungeons, floor 21 was the peak with 305: the region is hard, not one floor of it | Phase 11, if play agrees |
-| Frame time | Measured by situation on one laptop at Medium: nine foes about 25 frames a second (21 in 1.6.0), a walk 26. **Short of a steady 30.** Most stairs take 0.1 to 0.3 s. See [render-profile.md](render-profile.md) | Phases 9 and 10 |
+| Frame time | One laptop at Medium, nine foes: 25 to 38 frames a second while cool, 14 to 24 once hot and busy, and no difference between 1.8.2, 1.9.0 and 1.10.0. The profile is flat. See the end of [render-profile.md](render-profile.md) | Phones |
 | Some Mali phones | Lose the 3D view after about 15 minutes, and recover (REL-4) | An hour on such a phone |
 | Two engines | Part of the solo and co-op rules is still written twice. Which part: [ONE_RULEBOOK.md](ONE_RULEBOOK.md) | One rule a phase |
 | Origins | Some numbers and names follow Shattered Pixel Dungeon (REL-1) | The owner's decision |

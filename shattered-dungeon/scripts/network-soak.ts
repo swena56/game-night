@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { io, type Socket } from 'socket.io-client';
+import { COOP_PROTOCOL } from '../src/core/coopProtocol';
 
 const argument = (name: string, fallback: number) => {
   const index = process.argv.indexOf(`--${name}`);
@@ -42,7 +43,7 @@ try {
   });
   const url = `http://127.0.0.1:${port}`;
   for (let r = 0; r < 4; r++) {
-    const group = Array.from({ length: 4 }, () => io(url, { transports: ['websocket'], reconnection: false }));
+    const group = Array.from({ length: 4 }, () => io(url, { transports: ['websocket'], reconnection: false, auth: { protocol: COOP_PROTOCOL } }));
     sockets.push(...group);
     await Promise.all(group.map((s) => new Promise<void>((resolve, reject) => {
       s.once('connect', resolve);
@@ -68,8 +69,12 @@ try {
   let nextSample = start;
   let nextReconnect = start + reconnectMs;
   let reconnectIndex = 0;
+  let lastCycle = start;
   while (Date.now() - start < seconds * 1000) {
     const cycle = Date.now();
+    // a computer that went to sleep would end the run early by the clock, and look like a pass
+    if (cycle - lastCycle > 30000) throw new Error(`Nothing ran for ${Math.round((cycle - lastCycle) / 1000)} s: the computer slept, so this is no soak`);
+    lastCycle = cycle;
     const reconnectRoom = cycle >= nextReconnect ? reconnectIndex++ % rooms.length : -1;
     if (reconnectRoom >= 0) nextReconnect = cycle + reconnectMs;
     await Promise.all(rooms.map(async (room, roomIndex) => {
