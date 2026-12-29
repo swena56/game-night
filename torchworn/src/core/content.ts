@@ -254,7 +254,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     maxCharges: 4,
     value: 35,
     color: '#818cf8',
-    description: 'A runed hardwood staff that fires rechargeable Magic Missiles and can be imbued with other wands.',
+    description: 'A runed hardwood staff that fires rechargeable rune bolts and can be imbued with other wands.',
     alwaysIdentified: true,
   },
   studded_gloves: {
@@ -342,7 +342,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Wands
   wand_magic_missile: {
     templateId: 'wand_magic_missile',
-    name: 'Wand of Magic Missile',
+    name: 'Wand of Rune Bolts',
     category: 'wand',
     stackable: false,
     maxCharges: 4,
@@ -549,7 +549,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Iconic classic Runestones
   stone_blink: {
     templateId: 'stone_blink',
-    name: 'Stone of Blink',
+    name: 'Stone of Leaping',
     category: 'thrown',
     stackable: true,
     value: 35,
@@ -559,7 +559,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   stone_blast: {
     templateId: 'stone_blast',
-    name: 'Stone of Blast',
+    name: 'Stone of Bursting',
     category: 'thrown',
     stackable: true,
     value: 40,
@@ -690,7 +690,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   runic_blade: {
     templateId: 'runic_blade',
-    name: 'Runic Blade',
+    name: 'Glyph Blade',
     category: 'weapon',
     stackable: false,
     tier: 4,
@@ -964,7 +964,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   ring_wealth: {
     templateId: 'ring_wealth',
-    name: 'Ring of Wealth',
+    name: 'Ring of Plenty',
     category: 'ring',
     stackable: false,
     value: 115,
@@ -973,7 +973,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   ring_sharpshooting: {
     templateId: 'ring_sharpshooting',
-    name: 'Ring of Sharpshooting',
+    name: 'Ring of True Flight',
     category: 'ring',
     stackable: false,
     value: 115,
@@ -982,7 +982,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   ring_energy: {
     templateId: 'ring_energy',
-    name: 'Ring of Energy',
+    name: 'Ring of Channeling',
     category: 'ring',
     stackable: false,
     value: 115,
@@ -1162,7 +1162,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   // Scrolls
   scroll_upgrade: {
     templateId: 'scroll_upgrade',
-    name: 'Scroll of Upgrade',
+    name: 'Scroll of Tempering',
     category: 'scroll',
     stackable: true,
     value: 65,
@@ -1180,7 +1180,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   scroll_remove_curse: {
     templateId: 'scroll_remove_curse',
-    name: 'Scroll of Remove Curse',
+    name: 'Scroll of Absolution',
     category: 'scroll',
     stackable: true,
     value: 45,
@@ -1189,7 +1189,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   scroll_magic_mapping: {
     templateId: 'scroll_magic_mapping',
-    name: 'Scroll of Magic Mapping',
+    name: 'Scroll of Wayfinding',
     category: 'scroll',
     stackable: true,
     value: 45,
@@ -1216,7 +1216,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
   scroll_lullaby: {
     templateId: 'scroll_lullaby',
-    name: 'Scroll of Lullaby',
+    name: 'Scroll of Slumber',
     category: 'scroll',
     stackable: true,
     value: 35,
@@ -1746,7 +1746,7 @@ export const ENEMY_TEMPLATES: Record<EnemyKind, EnemyTemplate> = {
     color: '#1b1b26',
     accentColor: '#39ff14',
     scale: 1.38,
-    description: 'A terrifying primordial ooze. Heals in water, coats you in caustic ooze, and telegraphs a devastating pumped-up smash.',
+    description: 'A terrifying primordial ooze. Heals in water, coats you in clinging acid, and telegraphs a devastating pumped-up smash.',
   },
   // ---- PRISON (Floors 6–10) ----
   skeleton: {
@@ -2585,23 +2585,23 @@ export const ALCHEMY_RECIPES: readonly AlchemyRecipe[] = [
     ingredients: ['scroll_upgrade', 'seed_sungrass'],
     resultTemplateId: 'scroll_enchantment',
     resultQty: 1,
-    description: 'Infuse a Scroll of Upgrade with herbal magic to enchant your weapon.',
+    description: 'Infuse a Scroll of Tempering with herbal magic to enchant your weapon.',
   },
   {
     id: 'carve_blink',
-    name: 'Carve 2x Stone of Blink',
+    name: 'Carve 2x Stone of Leaping',
     ingredients: ['scroll_teleport'],
     resultTemplateId: 'stone_blink',
     resultQty: 2,
-    description: 'Break down a Scroll of Teleportation into 2 targeted Stones of Blink.',
+    description: 'Break down a Scroll of Teleportation into 2 targeted Stones of Leaping.',
   },
   {
     id: 'carve_blast',
-    name: 'Carve 2x Stone of Blast',
+    name: 'Carve 2x Stone of Bursting',
     ingredients: ['potion_liquid_flame'],
     resultTemplateId: 'stone_blast',
     resultQty: 2,
-    description: 'Crystallize Liquid Flame into 2 explosive Stones of Blast.',
+    description: 'Crystallize Liquid Flame into 2 explosive Stones of Bursting.',
   },
   {
     id: 'cook_meat_pie',
@@ -2650,14 +2650,14 @@ export const FLOOR_MODIFIER_META: Record<FloorModifier, { name: string; icon: st
     icon: '🌑',
     color: '#818cf8',
     desc: 'Torchlight shrinks by 2 tiles, hiding ambushes in the gloom.',
-    rewardHint: 'Bonus Scroll of Magic Mapping & upgraded gear chest.',
+    rewardHint: 'Bonus Scroll of Wayfinding & upgraded gear chest.',
   },
   swarm: {
     name: 'Restless Swarm',
     icon: '🐀',
     color: '#f97316',
     desc: 'More pack monsters prowl the halls, granting +25% bonus XP on this floor.',
-    rewardHint: 'Bonus Scroll of Upgrade or Healing Potion.',
+    rewardHint: 'Bonus Scroll of Tempering or Healing Potion.',
   },
   treasure: {
     name: 'Gilded Vaults',
@@ -2671,7 +2671,7 @@ export const FLOOR_MODIFIER_META: Record<FloorModifier, { name: string; icon: st
     icon: '👻',
     color: '#c084fc',
     desc: 'Restless elite spirits haunt the chambers.',
-    rewardHint: 'Guaranteed enchanted gear or Scroll of Remove Curse.',
+    rewardHint: 'Guaranteed enchanted gear or Scroll of Absolution.',
   },
   blackout: {
     name: 'Blackout',
@@ -2768,7 +2768,7 @@ export interface ExtraTalentDef {
 export const UNIVERSAL_TALENTS: readonly ExtraTalentDef[] = [
   {
     id: 'shadow_step',
-    name: 'Shadow Step',
+    name: 'Soft Tread',
     desc: '+2 Dodge skill per rank and quieter doors while sneaking.',
     statFormula: (r) => `+${r * 2} DEF, quieter doors`,
   },
@@ -2842,7 +2842,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'arcane_conduit',
     name: 'Arcane Conduit',
     icon: '✨',
-    desc: 'Ring of Energy + Wand/Staff: +20% wand damage & 25% charge refund on kill.',
+    desc: 'Ring of Channeling + Wand/Staff: +20% wand damage & 25% charge refund on kill.',
     matches: (h) =>
       heroOwnsTemplate(h, 'ring_energy') &&
       (h.equipment.weapon?.templateId === 'mages_staff' || h.inventory.some((i) => i.category === 'wand')),
@@ -2866,7 +2866,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'deadeye_volley',
     name: 'Deadeye Volley',
     icon: '🏹',
-    desc: 'Ring of Sharpshooting + Thornwood Bow or Thrown Weapons: +25% ranged crit chance.',
+    desc: 'Ring of True Flight + Thornwood Bow or Thrown Weapons: +25% ranged crit chance.',
     matches: (h) =>
       heroOwnsTemplate(h, 'ring_sharpshooting') &&
       (heroOwnsTemplate(h, 'spirit_bow') || h.inventory.some((i) => i.category === 'thrown')),
@@ -2893,7 +2893,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'soul_harvest',
     name: 'Soul Harvest',
     icon: '👻',
-    desc: 'Wand of Thralldom + Ring of Wealth/Hexbinder: Corrupted allies last +8 turns & heal you +3 HP on kill.',
+    desc: 'Wand of Thralldom + Ring of Plenty/Hexbinder: Corrupted allies last +8 turns & heal you +3 HP on kill.',
     matches: (h) =>
       heroOwnsTemplate(h, 'wand_corruption') && (heroOwnsTemplate(h, 'ring_wealth') || h.subclass === 'warlock'),
     involvesItem: (i) => i.templateId === 'wand_corruption' || i.templateId === 'ring_wealth',
@@ -2943,7 +2943,7 @@ export const BUILD_SYNERGIES: readonly BuildSynergyDef[] = [
     id: 'cursed_pact',
     name: 'Dark Bargain',
     icon: '🕯️',
-    desc: 'Equipped Cursed Gear + Ring of Wealth/Hexbinder: +15% damage while bearing a curse.',
+    desc: 'Equipped Cursed Gear + Ring of Plenty/Hexbinder: +15% damage while bearing a curse.',
     matches: (h) =>
       Boolean(
         wornItems(h).some((i) => i.cursed) &&
@@ -3436,7 +3436,7 @@ export const SHRINE_META: Record<
     icon: '⛲',
     color: '#38bdf8',
     costLabel: 'Free, once',
-    rewardLabel: 'Heals everyone within 3 tiles (40% HP) and washes off poison',
+    rewardLabel: 'Everyone within 3 tiles: full health, food, torch and sanity, and no more poison',
     desc: 'Clear water wells up in a quiet chapel. Gather round before you drink: it will not fill again.',
   },
   greed: {
@@ -3444,7 +3444,7 @@ export const SHRINE_META: Record<
     icon: '💰',
     color: '#facc15',
     costLabel: 'Offer gold',
-    rewardLabel: 'Guaranteed Identified Ring, Wand, or Scroll of Upgrade',
+    rewardLabel: 'Guaranteed Identified Ring, Wand, or Scroll of Tempering',
     desc: 'A gilded shrine that transmutes dungeon gold into rare relics.',
   },
   fate: {
@@ -3499,7 +3499,7 @@ export const CHALLENGE_ROOM_META: Record<
     icon: '⚔️',
     color: '#ef4444',
     risk: 'Stepping on the pedestal summons 2 enemies. Survive for 12 turns.',
-    reward: 'A Golden Chest: Scroll of Upgrade, a +2 ring or wand, and 120 gold.',
+    reward: 'A Golden Chest: Scroll of Tempering, a +2 ring or wand, and 120 gold.',
     desc: 'An arena floor scored with old blood. The seal hums, waiting for a challenger.',
   },
 };

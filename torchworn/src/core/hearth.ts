@@ -98,7 +98,7 @@ export const ALT_LOADOUTS: Record<HeroClass, AltLoadoutDef> = {
     heroClass: 'huntress',
     unlockId: 'kit_huntress',
     name: 'Thornstalker: Trapper Loadout',
-    desc: 'Start with Sai, caltrops, and stones in place of studded gloves and seeds.',
+    desc: 'Start with Sai, caltrops, and stones in place of studded knuckles and seeds.',
     milestoneDesc: 'Defeat 1 boss or spend 40 Embers.',
     weapon: 'sai',
     drop: ['seed_sungrass', 'seed_earthroot'],

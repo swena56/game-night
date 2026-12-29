@@ -66,6 +66,15 @@ describe('an even beat', () => {
     expect(1000 / (slow.pacer.rhythm.beatMs * slow.pacer.rhythm.hold)).toBeGreaterThan(FrameRhythm.SLOWEST_FPS);
   });
 
+  it('keeps that floor when the screen itself slows down afterwards, as with a battery saver', () => {
+    const { pacer, end } = play(60, 60, uneven(13, 28, 2)); // long enough to have tried the full rate and given it up for five minutes
+    expect(pacer.rhythm.hold).toBe(2);
+    const saver = play(30, 20, () => 10, pacer, end);
+    expect(pacer.rhythm.beatMs).toBeCloseTo(33.3, 0);
+    expect(pacer.rhythm.hold).toBe(1);
+    expect(saver.gaps.at(-1)).toBeCloseTo(33.3, 0); // 15 a second before
+  });
+
   it('can be turned off, and then draws every picture as soon as it can', () => {
     const pacer = new FramePacer(0);
     pacer.rhythm.setOn(false);

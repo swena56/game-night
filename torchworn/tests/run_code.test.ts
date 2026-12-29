@@ -24,7 +24,7 @@ const read = (raw: string) => {
 };
 
 /** Raise the number in versions.ts, then put the new print here. (Only the balance bot changed? Then the second print moves alone.) */
-const PRINTS = { gen: { [GENERATION]: '8defd331' }, rules: { [RULESET]: 'f72374dc' } };
+const PRINTS = { gen: { [GENERATION]: '8defd331' }, rules: { [RULESET]: '9f775b2c' } };
 
 describe('versions', () => {
   it('the floors a seed builds have not moved without GENERATION', () => {
@@ -38,7 +38,9 @@ describe('versions', () => {
   }, 30_000); // 2 s alone, over 5 s beside other suites: the work is fixed, the clock is not the test
 
   it('the rules have not moved without RULESET', () => {
-    let print = hashSeed(JSON.stringify([ENEMY_TEMPLATES, ITEM_TEMPLATES, CHALLENGE_DEFS.map((c) => [c.id, c.scoreBonus])], (_k, v) => (typeof v === 'function' ? String(v.length) : v)));
+    // words are left out: 2.0.0 gave 14 things new names, played the same to the byte, and moved a print that had them
+    const WORDS = new Set(['name', 'description']);
+    let print = hashSeed(JSON.stringify([ENEMY_TEMPLATES, ITEM_TEMPLATES, CHALLENGE_DEFS.map((c) => [c.id, c.scoreBonus])], (k, v) => (WORDS.has(k) ? undefined : typeof v === 'function' ? String(v.length) : v)));
     const steps = botGameSteps('VERSIONS', 'warrior', 'normal', { maxDepth: 25, maxTurns: 600, floorTurns: 200 });
     let r = steps.next();
     while (!r.done) r = steps.next();

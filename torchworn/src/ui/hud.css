@@ -381,6 +381,11 @@ button.tw-tag, .spd-status-pill { cursor: pointer; touch-action: manipulation; }
 }
 @container spd (max-height: 499px) and (min-width: 600px) {
   .spd-toast { top: 56px; left: 58%; max-width: 38%; }
+  /* a phone on its side: the guardian's bar hangs under the top row, or it lies over the hero's sanity and the map button */
+  .spd-boss-bar-wrap { top: 62px; left: 58%; width: min(340px, 40%); box-sizing: border-box; padding: 4px 8px; }
+  .spd-has-boss .spd-toast { top: 134px; }
+  .spd-boss-winding .spd-toast { top: 188px; }
+  .spd-boss-winding.spd-boss-warded .spd-toast { top: 206px; }
   .spd-tip-card { width: min(300px, 44%); }
 }
 

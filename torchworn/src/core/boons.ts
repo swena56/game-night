@@ -22,15 +22,15 @@ export const BOON_DEFS: BoonDef[] = [
   { id: 'satchel', icon: '🎒', name: 'Field Satchel', desc: 'A Potion of Healing and a spare flask of lamp oil.', items: [{ tpl: 'potion_healing' }, { tpl: 'oil_flask' }] },
   { id: 'vigor', icon: '❤️', name: 'Hardy', desc: '+4 max HP for the whole run.', maxHp: 4 },
   { id: 'band', icon: '💍', name: 'Old Band', desc: 'A known, uncursed ring of Evasion, Accuracy or Regeneration.', ringFrom: ['ring_evasion', 'ring_accuracy', 'ring_regeneration'] },
-  { id: 'spark', icon: '✨', name: 'Spark Wand', desc: 'A Wand of Magic Missile.', items: [{ tpl: 'wand_magic_missile' }] },
+  { id: 'spark', icon: '✨', name: 'Spark Wand', desc: 'A Wand of Rune Bolts.', items: [{ tpl: 'wand_magic_missile' }] },
   { id: 'trapper', icon: '🕸️', name: "Trapper's Kit", desc: 'Two Weighted Bolas and a bag of Caltrops.', items: [{ tpl: 'throwing_bola', qty: 2 }, { tpl: 'caltrops', qty: 2 }] },
-  { id: 'insight', icon: '📜', name: 'Insight', desc: 'A Scroll of Upgrade and a Scroll of Identify.', items: [{ tpl: 'scroll_upgrade' }, { tpl: 'scroll_identify' }] },
-  { id: 'cartographer', icon: '🗺️', name: 'Cartographer', desc: 'Two Scrolls of Magic Mapping.', items: [{ tpl: 'scroll_magic_mapping', qty: 2 }] },
+  { id: 'insight', icon: '📜', name: 'Insight', desc: 'A Scroll of Tempering and a Scroll of Identify.', items: [{ tpl: 'scroll_upgrade' }, { tpl: 'scroll_identify' }] },
+  { id: 'cartographer', icon: '🗺️', name: 'Cartographer', desc: 'Two Scrolls of Wayfinding.', items: [{ tpl: 'scroll_magic_mapping', qty: 2 }] },
   { id: 'herbal', icon: '🌿', name: 'Herb Pouch', desc: 'Sunmoss and Stonetuber seeds, two of each.', items: [{ tpl: 'seed_sungrass', qty: 2 }, { tpl: 'seed_earthroot', qty: 2 }] },
   // Hearth unlocks
   { id: 'lamplighter', icon: '🕯️', name: "Lamplighter's Pack", desc: 'Two flasks of lamp oil and a ration.', items: [{ tpl: 'oil_flask', qty: 2 }, { tpl: 'ration' }], locked: true },
   { id: 'slinger', icon: '🪨', name: "Slinger's Pouch", desc: 'Six throwing stones and two Weighted Bolas.', items: [{ tpl: 'throwing_stone', qty: 6 }, { tpl: 'throwing_bola', qty: 2 }], locked: true },
-  { id: 'scholar', icon: '📚', name: "Scholar's Satchel", desc: 'Two Scrolls of Identify and a Scroll of Magic Mapping.', items: [{ tpl: 'scroll_identify', qty: 2 }, { tpl: 'scroll_magic_mapping' }], locked: true },
+  { id: 'scholar', icon: '📚', name: "Scholar's Satchel", desc: 'Two Scrolls of Identify and a Scroll of Wayfinding.', items: [{ tpl: 'scroll_identify', qty: 2 }, { tpl: 'scroll_magic_mapping' }], locked: true },
 ];
 
 export function getBoon(id: string): BoonDef | undefined {

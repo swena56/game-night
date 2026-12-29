@@ -322,8 +322,9 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     if (p.gambles) {
       const seal = eng.getAdjacentChallengeSeal();
       if (seal && hp > 0.7 && act('acceptChallenge', seal.id).ok) continue;
-      const altar = eng.getAdjacentShrine();
-      if (altar && !declined.has(altar.id)) { declined.add(altar.id); if (act('activateShrine', altar.id).ok) continue; }
+      // every altar in reach, not only the nearest: two can stand side by side (O202653b-28)
+      const altar = (floor.shrines ?? []).find((a) => !a.used && !declined.has(a.id) && dist(a) <= 1);
+      if (altar) { declined.add(altar.id); if (act('activateShrine', altar.id).ok) continue; }
     }
     const unknown = p.tries && (hp > 0.6 || p.gambles) && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
     if (unknown && use(unknown)) continue;

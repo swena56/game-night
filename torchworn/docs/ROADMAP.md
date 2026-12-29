@@ -1,7 +1,7 @@
 # Torchworn: roadmap
 
 Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 27 December: everything up to 1.5.0 is on `main` and pushed,** and the game is for friends, not the public.
-The scores and the sprint page of 24 December are in the git history. Sections 1 to 6 keep the picture of that day. **What to do now is [section 18](#18-what-to-do-next-and-why).** Each stage needs the owner's go-ahead.
+The scores and the sprint page of 24 December are in the git history. Sections 1 to 6 keep the picture of that day. **What is left until Torchworn is done, in order, is in [ROAD_TO_DONE.md](ROAD_TO_DONE.md)** (29 December); section 18 is how it got there. Each stage needs the owner's go-ahead.
 
 | Read this | For |
 |---|---|
@@ -727,6 +727,8 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 | 11 | **Decided 27 December: for friends only.** Is a public release wanted at all? | Stage 6 shrinks to 601's credits and 604's room cap, and both exist | Stage 6 |
 | 12 | **New:** two competitive modes instead of five? | Freeze now, choose after a month of counts | 704 |
 | 13 | **Decided 26 December: no.** May wands and weapon arts stop gathering charge at rest? | It was yes. They keep recharging at rest, as today | 803, dropped |
+| 15 | **Decided 29 December: the machine checks and the owner's decisions, nothing else.** What does 2.0 need? | Playing by people comes after it ([RELEASE_CRITERIA.md](RELEASE_CRITERIA.md)) | 2.0 |
+| 16 | **Decided 29 December: new names, same numbers.** What about names and numbers close to Shattered Pixel Dungeon's (REL-1)? | Keep both, with credit | 2.0 |
 | 14 | **New:** may older run codes and boards go out of date once more, for grouped foes? | Yes, once, with 802 | 802 |
 
 **Still open:** 1, 2, 6, 9, 10 and 12. None of them holds up section 18. Decision 9 (five people) is set aside for now, not refused.
@@ -734,6 +736,9 @@ The owner said yes to 3, 4, 5, 7 and 8 on 24 December 2026.
 ---
 
 ## 18. What to do next, and why
+
+**29 December 2026: 2.0.0 is built.** The owner settled its three open questions that day (section 17, 15 and 16, and the [lists of reports](open-reports-2026-12-28.md)). Where it stands, and what comes after it, is in
+[handoff-2.0.0.md](handoff-2.0.0.md). The rest of this section is how it got there.
 
 **Approved by the owner on 27 December 2026,** with 1.5.0 (nine worn slots, pouches, the new backpack) on `main`. Each merge, push, restart, tag and deploy, and marking reports, still needs its own yes.
 

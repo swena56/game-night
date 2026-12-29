@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CoopRoomManager } from '../server/roomManager';
 import { CoopEngine, COOP_SAVE_VERSION } from '../src/core/coopEngine';
 import type { CoopGameState } from '../src/core/coopTypes';
+import { createItemFromTemplate } from '../src/core/content';
 import { GameEngine, SAVE_VERSION } from '../src/core/engine';
 import { RETIRED } from '../src/core/retired';
 import type { GameState, Hero } from '../src/core/types';
@@ -62,7 +63,7 @@ describe('saves from earlier versions', () => {
       const before = [raw.sharedGold, ...raw.heroOrder.map((id) => [raw.heroes[id].hp, all(raw.heroes[id])])];
       const eng = CoopEngine.fromState(load<CoopGameState>(f));
       const st = eng.state;
-      expect(new Set(st.lorePages ?? [])).toEqual(new Set(pages));
+      expect(new Set(st.lorePages ?? [])).toEqual(new Set([...(raw.lorePages ?? []), ...pages]));
       expect(st.version).toBe(COOP_SAVE_VERSION);
       expect([st.sharedGold, ...st.heroOrder.map((id) => [st.heroes[id].hp, all(st.heroes[id])])]).toEqual(before);
       const res = runCoopExpedition({ seed: 'old', classes: [], resume: eng, humans: 1, maxTicks: 200, targetDepth: 99, disconnectAt: 60, reconnectAfter: 40 });
@@ -71,6 +72,41 @@ describe('saves from earlier versions', () => {
       expect(CoopEngine.fromState(eng.exportState()).state.turnId).toBe(eng.state.turnId);
     }, 60_000);
   }
+
+  it('things carry their names of today, alone and in a party', () => {
+    const old = (h: Hero) => {
+      h.inventory.push(
+        { ...createItemFromTemplate('scroll_upgrade', 'old-scroll', { identified: true }), name: 'Scroll of Upgrade' },
+        { ...createItemFromTemplate('runic_blade', 'old-blade', { identified: true }), name: 'Runic Blade', title: 'Hungry Runic Blade' },
+      );
+    };
+    const names = (h: Hero) => {
+      const blade = h.inventory.find((i) => i.templateId === 'runic_blade');
+      return [h.inventory.find((i) => i.templateId === 'scroll_upgrade')?.name, blade?.name, blade?.title];
+    };
+    const now = ['Scroll of Tempering', 'Glyph Blade', 'Hungry Glyph Blade'];
+    const solo = load<GameState>('98c8865-cleric-f1-mid.json.gz');
+    old(solo.hero);
+    expect(names(GameEngine.fromState(solo).state.hero)).toEqual(now);
+    const party = load<CoopGameState>('main-coop-f3.json.gz');
+    const id = party.heroOrder[0];
+    old(party.heroes[id]);
+    expect(names(CoopEngine.fromState(party).state.heroes[id])).toEqual(now);
+  });
+
+  it('leaves no given-up name on anything in a save, wherever it lies: rewards, offers, buy-backs, hidden finds', () => {
+    const GIVEN_UP = /Scroll of (Upgrade|Lullaby|Rage|Magic Mapping|Remove Curse)|Ring of (Wealth|Sharpshooting|Energy)|Stone of (Aggression|Blink|Blast)|Runic Blade|Studded Gloves|Shadow Step/;
+    const left = (node: unknown): string[] => !node || typeof node !== 'object' ? [] : Object.entries(node).flatMap(([k, v]) =>
+      k === 'log' || k === 'tiles' ? [] : (k === 'name' || k === 'title') && typeof v === 'string' ? (GIVEN_UP.test(v) ? [v] : []) : left(v));
+    let before = 0;
+    for (const f of files) {
+      const raw = load<GameState | CoopGameState>(f);
+      before += left(raw).length;
+      const state = f.includes('coop') ? CoopEngine.fromState(raw as CoopGameState).state : GameEngine.fromState(raw as GameState).state;
+      expect(left(state), f).toEqual([]);
+    }
+    expect(before).toBeGreaterThan(20);
+  });
 
   it('a relic that no longer exists leaves quietly', () => {
     const raw = load<GameState>('98c8865-cleric-f1-mid.json.gz');

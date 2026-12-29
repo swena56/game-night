@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
 
-/** `<version>+<short commit>` for diagnostics and repro snapshots (src/buildInfo.ts). */
+/**
+ * `<version>+<short commit>` for diagnostics and repro snapshots (src/buildInfo.ts).
+ * SPD_BUILD_ID builds under a given id: with the committed bundle's own, a build of the same source is the same to the byte, file names included (the release workflow).
+ */
 function buildId(): string {
+  if (process.env.SPD_BUILD_ID) return process.env.SPD_BUILD_ID;
   const version = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version as string;
   try {
     const sha = execSync('git rev-parse --short HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();

@@ -2,6 +2,45 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 2.0.0: finished, under its own names
+
+Torchworn is finished for the owner and friends. No rule, number or dungeon changed since 1.11.1 (`RULESET` 8, `GENERATION` 6), and saved runs open.
+
+### Names
+- **What still had a name from Shattered Pixel Dungeon has one of its own.** Everything does what it did.
+
+| Before | Now |
+|---|---|
+| Scroll of Upgrade | Scroll of Tempering |
+| Scroll of Magic Mapping | Scroll of Wayfinding |
+| Scroll of Lullaby | Scroll of Slumber |
+| Scroll of Remove Curse | Scroll of Absolution |
+| Ring of Wealth | Ring of Plenty |
+| Ring of Sharpshooting | Ring of True Flight |
+| Ring of Energy | Ring of Channeling |
+| Wand of Magic Missile | Wand of Rune Bolts |
+| Stone of Blink | Stone of Leaping |
+| Stone of Blast | Stone of Bursting |
+| Runic Blade | Glyph Blade |
+| Shadow Step, the talent | Soft Tread |
+| Shadow Step, Vex's move | Gloamwalk |
+| Caustic Ooze | Clinging Acid |
+
+- A run saved before this shows the new names when you open it, and so does a party's: in the pack, and on every reward, offer and hidden find. Lines already in the log stay as they were written.
+
+### Look and screens
+- **With reduced motion a blow now shows as one still pose.** Before, only a number told you that somebody had struck (#2749). Nothing travels, spins or jumps.
+- **New run:** the bottom of the "Start run" row was cut off on every screen.
+- **A phone on its side:** a guardian's bar lay over your sanity and the map button. It hangs below them now.
+- **After a run:** the four numbers stand under their labels, and a closed section has no empty space in it.
+- **Two altars side by side:** the button always offered the same one, even with your feet on the other. It offers the one you stand on, or else the nearest.
+- **Sanctuary Spring** promised 40% of your health. It has long given all of it, with food, torch and sanity; the window says so now.
+- The Pale Flame and the Mirror of Unmaking no longer take a "yes" they are going to refuse: the button says what is missing.
+- The door button says "Open a Crack" where it said "Ajar", and the notices about graphics are in plain words.
+
+### Pace
+- When a screen itself slowed down, as with a battery saver, the game could draw 15 pictures a second where 30 were possible, for up to five minutes.
+
 ## 1.11.1: a hero you can tell apart
 
 ### Look

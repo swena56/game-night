@@ -20,5 +20,5 @@ not covered. The bundled packages and fonts keep their own licences, which the g
 
 Torchworn is inspired by [Shattered Pixel Dungeon](https://github.com/00-Evan/shattered-pixel-dungeon) by Evan Debenham
 (GPL-3), which grew from [Pixel Dungeon](https://github.com/watabou/pixel-dungeon) by Oleg Dolya. Its weapon damage and strength
-rules and some item names follow Shattered Pixel Dungeon's. It isn't connected with or endorsed by either.
+rules follow Shattered Pixel Dungeon's; the names are its own. It isn't connected with or endorsed by either.
 [Where Torchworn's parts come from](docs/origins.md) has the details.

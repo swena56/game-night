@@ -1,3 +1,4 @@
+import { refreshSavedNames } from '../src/core/savedNames';
 import { describe, expect, it } from 'vitest';
 import { compendium, whereFound } from '../src/core/compendium';
 import { ALCHEMY_RECIPES, createItemFromTemplate, getRegionForDepth, ITEM_TEMPLATES } from '../src/core/content';
@@ -179,7 +180,7 @@ describe('gold well spent', () => {
       if (kind === 'heavy') expect([now.maxDr, now.strReq]).toEqual([plain.maxDr! + 3, plain.strReq! + 2]);
       else expect(now.delayMod).toBeLessThan(plain.delayMod!);
       const before = JSON.stringify(now);
-      GameEngine.refreshSavedNames(e.state);
+      refreshSavedNames([e.state.hero], e.state.floors);
       expect(JSON.stringify(now)).toBe(before);
     }
   });

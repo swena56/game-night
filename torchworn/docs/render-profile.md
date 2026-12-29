@@ -265,3 +265,15 @@ that has been looked round. The processor time is that of the same picture 300 t
 - **A trap.** The water's edge is drawn even with nothing in it. Hiding it saved two draws, and had its shader built at the first shore instead of with the floor. `shaders` caught that.
 - **Owed.** Rough moments on the phone (goal: 2%) and a fight of nine on the laptop (goal: a steady 30). `scripts/playReport.ts` shows the first after any play on the local network; the second is
   `SPD_QUALITY=low node tests/torchworn_situations.js walk,fight` on the laptop.
+
+## The computer at "7 frames a second", 1.11.1 (2026-12-29)
+
+The play log of 29 December has a computer (window 1400 by 622 on a 2.25x screen, Low, drawing at three quarters) whose 87 heartbeats show 7 frames a second in the middle.
+
+- **Half of that is the game's own slow pace.** 42 of the 87 heartbeats came from a scene at rest, and after 45 s without a touch the game draws 8 a second on purpose. In motion, 4,672 gaps between pictures were
+  counted: 9% under 36 ms, 48% between 36 and 100 ms, 43% longer. That is still slow.
+- **The processor held it back.** Handing over a picture took 35 to 55 ms for about 100 draws, from the first seconds on; the graphics chip needed 10 to 24. The laptop of the table above took 20 ms while cool and 45 when hot and busy, on
+  1.8.2, 1.9.0 and 1.10.0 alike. The same class of machine in the same state is the likeliest reading. The log doesn't name the machine or its load, so this is not proven.
+- **No version made it slower.** With `census` (Low, 1400x622, software drawing, builds taking turns twice), 1.11.0, 1.11.1 and 2.0.0 draw the same 61, 102 and 98 parts on floors 1, 3 and 6 with six foes, for 1.1 to 2.5 ms of processor time.
+- **One fault was found on the way.** The even pace was held at every second picture while the screen's own beat had doubled to 33 ms: 15 a second where 30 were possible, for up to five minutes. Fixed in 2.0.0 (`frameRhythm.ts`).
+- **Owed.** The benchmark on that computer, plugged in and with nothing else running: Settings, Display, Performance panel, Run benchmark.

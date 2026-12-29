@@ -1,5 +1,7 @@
 # Hand-over: 1.10.1
 
+**Done with:** go on from [handoff-2.0.0.md](handoff-2.0.0.md).
+
 Written 28 December 2026. Takes the place of [handoff-1.10.0.md](handoff-1.10.0.md). The order of work is in [ROADMAP.md](ROADMAP.md), section 18; what 2.0 asks for is in [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md).
 
 ## Done
@@ -20,7 +22,7 @@ Written 28 December 2026. Takes the place of [handoff-1.10.0.md](handoff-1.10.0.
 | Six heroes on the real page | Pass, with a graphics card and without |
 | Play, input, phone shop, phase 6, after a run, two people and two bots | Pass |
 | Fixed pictures | 27 of 28. The backpack differs by 2.1% where 2% is allowed: it was taken before its small pictures were drawn, on a slow machine. GitHub's own run decides |
-| Four rooms of four for 31 minutes, a player dropping out every minute | @@SOAK@@ |
+| Four rooms of four for 31 minutes, a player dropping out every minute | No result was kept. It was run again for 2.0.0: see [handoff-2.0.0.md](handoff-2.0.0.md) |
 | Not run | Firefox and WebKit, 168 full runs, the win band. No rule changed since 1.10.0; the nightly does them |
 
 The soak could not have run since the co-op protocol got a number: its players never sent it and were turned away. Mended.

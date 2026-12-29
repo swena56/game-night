@@ -33,8 +33,13 @@ export class FrameRhythm {
   private changedAt = 0;
   private aloneUntil = 0;
 
+  /** Beats for one picture. The beat can grow after it was chosen (a battery saver halves the screen's rate, a busy computer
+   *  offers fewer frames), so the floor is kept here too: seen on a laptop on 29 December, two beats of 33 ms, 15 a second. */
   get hold(): number {
-    return this.on ? this.every : 1;
+    if (!this.on) return 1;
+    let n = this.every;
+    while (n > 1 && this.beat * n > 1000 / FrameRhythm.SLOWEST_FPS) n--;
+    return n;
   }
 
   /** The screen's beat in ms, or 0 while unknown. */
@@ -81,7 +86,7 @@ export class FrameRhythm {
 
   /** May the next picture of a movement be drawn, `gap` ms after the last? */
   due(gap: number): boolean {
-    return this.hold === 1 || !this.beat || gap >= (this.every - 0.5) * this.beat;
+    return this.hold === 1 || !this.beat || gap >= (this.hold - 0.5) * this.beat;
   }
 
   /** A picture was drawn. `gap` is the time since the last one if both belong to a movement, else 0. */
@@ -90,7 +95,7 @@ export class FrameRhythm {
     if (!this.on || !this.beat || gap <= 0 || gap > 250) return;
     this.played += gap;
     this.pictures++;
-    if (gap > (this.every + 0.5) * this.beat) this.late++;
+    if (gap > (this.hold + 0.5) * this.beat) this.late++;
     if (this.played >= FrameRhythm.WINDOW_MS) this.judge(now);
   }
 

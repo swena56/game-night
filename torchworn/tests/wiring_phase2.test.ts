@@ -67,7 +67,7 @@ describe('phase 2 wiring', () => {
   it('every item a set bonus or rule names exists', () => {
     const missing = new Set<string>();
     for (const [, text] of Object.entries(import.meta.glob(['../src/core/**/*.ts', '!../src/core/contentIndex.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>)) {
-      for (const m of text.matchAll(/(?:heroOwnsTemplate\([a-z.]+, |createItemFromTemplate\(|[a-z]\.templateId === )'([a-z0-9_]+)'/g)) if (!ITEM_TEMPLATES[m[1]]) missing.add(m[1]);
+      for (const m of text.matchAll(/(?:heroOwnsTemplate\([a-z.]+, |createItemFromTemplate\(|(?<!typeof )[a-z]\.templateId === )'([a-z0-9_]+)'/g)) if (!ITEM_TEMPLATES[m[1]]) missing.add(m[1]);
     }
     expect([...missing]).toEqual([]);
   });

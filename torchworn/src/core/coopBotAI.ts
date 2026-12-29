@@ -2063,7 +2063,7 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       });
     }
 
-    // Read identified Scroll of Upgrade on primary gear
+    // Read identified Scroll of Tempering on primary gear
     const upg = hero.inventory.find((i) => i.templateId === 'scroll_upgrade' && isItemKnown(state, i));
     if (upg) {
       const wep = hero.equipment.weapon;
@@ -2076,7 +2076,7 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
           mode: 'loot',
           objective: null,
           destination: null,
-          reason: `Upgrading ${targetItem.name} with Scroll of Upgrade`,
+          reason: `Upgrading ${targetItem.name} with Scroll of Tempering`,
         });
       }
     }
@@ -2088,11 +2088,11 @@ function evaluateBotDecisionInner(ctx: BotEvaluationContext): BotDecision {
       if (exploredCount < floor.tiles.length * 0.45) {
         return finalize(bs, {
           command: { type: 'use_item', itemId: mapScroll.id },
-          label: 'Bot: Magic Mapping',
+          label: 'Bot: Wayfinding',
           mode: 'explore',
           objective: null,
           destination: null,
-          reason: 'Reading Scroll of Magic Mapping to reveal floor layout for party',
+          reason: 'Reading Scroll of Wayfinding to reveal floor layout for party',
         });
       }
     }

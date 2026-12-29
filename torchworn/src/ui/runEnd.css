@@ -139,7 +139,7 @@
 .spd-summary-actions .spd-btn { min-height: 44px; justify-content: center; white-space: normal; }
 .spd-summary-key.tw-tally { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .spd-summary-key.tw-tally > div {
-  grid-column: auto; display: grid; gap: 3px; text-align: center; align-content: center;
+  grid-column: auto; display: grid; justify-content: stretch; gap: 3px; text-align: center; align-content: center;
   background: var(--ob-2); border: var(--edge); padding: 9px 5px;
 }
 .spd-summary-key.tw-tally > .main { border-color: var(--gold); background: var(--gold-bg); }
@@ -148,7 +148,7 @@
   .spd-summary-key.tw-tally { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (pointer: coarse) {
-  .spd-summary-section summary, .spd-summary-links .spd-btn { min-height: 40px; }
+  .spd-summary-links .spd-btn { min-height: 40px; }
 }
 .spd-summary-head { text-align: center; }
 .spd-summary-head h2 { margin: 0; justify-content: center; font-size: clamp(26px, 6vw, 38px); line-height: 1.05; }
@@ -169,7 +169,9 @@
 .spd-summary-extra { display: flex; flex-direction: column; gap: 8px; }
 .spd-summary-section { padding: 10px 12px; background: var(--ob-1); border: 1px solid var(--iron); border-radius: var(--r-1); }
 .spd-summary-section h3, .spd-summary-section summary { margin: 0 0 5px; font-size: var(--spd-fs-xl); font-weight: 700; color: var(--gold-hi); }
-.spd-summary-section summary { display: list-item; min-height: 28px; cursor: pointer; }
+.spd-summary-section summary { display: list-item; padding: 4px 0; cursor: pointer; }
+.spd-summary-section:not([open]) > summary { margin: 0; }
+@media (pointer: coarse) { .spd-summary-section summary { box-sizing: border-box; padding: 11px 0; } } /* 44 px, from theme.css, with the words in the middle */
 
 /* three questions after a run (RunQuestions.tsx) */
 .spd-run-questions input[type=text] { width: 100%; box-sizing: border-box; min-height: 44px; margin: 6px 0; padding: 0 10px; font: inherit; color: var(--bone); background: var(--ob-0); border: 1px solid var(--iron); border-radius: var(--r-1); }

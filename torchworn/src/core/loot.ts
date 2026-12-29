@@ -3,7 +3,7 @@
  *
  * - Every weapon family has one passive trait next to its active art, so the weapon you carry changes what you look
  *   for in a fight (a spear wants foes mid-wind-up, a dagger wants a flank, a sword wants to be missed).
- * - Reading a Scroll of Upgrade that takes a weapon or armor to +2 or +4 offers a choice of two edges for it, in
+ * - Reading a Scroll of Tempering that takes a weapon or armor to +2 or +4 offers a choice of two edges for it, in
  *   place of a plain number. Edges stay on the item (`item.edges`).
  *
  * All rules are pure and read by shared combat code, so solo and co-op agree. Matches ignore edges and traits.

@@ -237,7 +237,7 @@ const LIST: BossAttack[] = [
     effects: [{ k: 'beam', color: '#f97316', style: 'fire' }, { k: 'ignite', where: 'all' }, { k: 'strike', mult: 0.75 }, { k: 'status', kind: 'burning', turns: 3, power: 1 }],
   },
   {
-    id: 'shadow_step', name: 'Shadow Step', icon: '💨', pose: 'cast', counter: 'He can only step into the dark. Keep the sconces lit.', warn: 0,
+    id: 'shadow_step', name: 'Gloamwalk', icon: '💨', pose: 'cast', counter: 'He can only step into the dark. Keep the sconces lit.', warn: 0,
     now: (c) => {
       if (c.enemy.stageWard) return false; // he holds his ground behind his afterimages
       const spots = openSpots(c, (p) => targets(c).every((t) => chebyshev(p.x, p.y, t.hero.x, t.hero.y) >= 3) && !placeLit(c.floor, p.x, p.y));

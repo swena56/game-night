@@ -777,7 +777,7 @@ export function resolveEnemyAttack(
     note = 'bleeding';
   } else if ((enemy.kind === 'slime' || enemy.kind === 'mire_sovereign') && rng.chance(enemy.kind === 'mire_sovereign' ? 0.55 : 0.35)) {
     applyStatus(hero.statuses, 'corrosion', 10, 1, enemy.name);
-    note = 'caustic ooze';
+    note = 'clinging acid';
   }
 
   // Phase 3 Wildfire: in a bright torch's light, a foe that strikes you up close may catch fire

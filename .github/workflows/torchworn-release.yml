@@ -27,15 +27,16 @@ jobs:
       - run: cd ../tests && npm ci --ignore-scripts
       - name: The committed bundle is what the source builds
         run: |
-          mkdir -p "$RUNNER_TEMP/committed" && cp ../static/games/torchworn* "$RUNNER_TEMP/committed/"
+          # built under the committed bundle's own id, the same source gives the same files, names included
+          entry="$(grep -oE 'torchworn-chunk-gameNightEntry-[A-Za-z0-9_-]+\.js' ../static/games/torchworn.js | head -1)"
+          SPD_BUILD_ID="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?' "../static/games/$entry" | head -1)"
+          test -n "$SPD_BUILD_ID"
+          export SPD_BUILD_ID
           npm run build:bundle
-          # the build id names the commit, so it differs between the two and is left out of the comparison
-          for f in ../static/games/torchworn.js ../static/games/torchworn-three.js ../static/games/torchworn.css ../static/games/torchworn-chunk-*.js; do
-            [ -e "$f" ] || continue
-            b="$(basename "$f")"
-            cmp <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$RUNNER_TEMP/committed/$b") <(sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7,}(\.dirty)?/BUILD/g' "$f")
-          done
-          git checkout -- ../static/games
+          # a build drops the files kept for the version before; only a file that is new or different counts
+          changed="$(git status --porcelain -- ../static/games | grep -v '^ D' || true)"
+          git checkout -- ../static/games && git clean -fdq -- ../static/games
+          if [ -n "$changed" ]; then echo "$changed"; exit 1; fi
       - name: Every machine gate
         if: always()
         run: |

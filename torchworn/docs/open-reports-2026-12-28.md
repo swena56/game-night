@@ -1,6 +1,7 @@
 # Open reports: three lists to approve
 
-For the owner. **Nothing has been marked.** Tick a list, or name the numbers you see differently, and the marking can be done in one go.
+**The owner approved all three lists on 29 December 2026, and they are marked.** #2749 was built the same day, in 2.0.0: with reduced motion a blow is held as one still pose.
+Somebody who plays with that setting should still say whether it is enough.
 
 This rests on the two reviews in this folder (20 and 22 December), the full texts in `docs/torchworn-feedback-plan.md`, and what has
 shipped since. The live inbox was not read for it: that needs the server's access token. What came in after #2784 is in the short table
@@ -59,5 +60,10 @@ about how a region looks, close them all.
 | #2739, #2740 | Unfinished work on benches; broken pieces that belong together |
 | #2743 | Edges of danger that follow slopes, rubble and water |
 
-**#2749** (still poses instead of lunges with reduced motion) is a question of access and not of taste. With reduced motion a foe about to strike
-stands in its raised pose, but the blow itself has none: you see the number and the mark. Ask the person who tries the game with these settings.
+**#2749** (still poses instead of lunges with reduced motion) is a question of access and not of taste. **Built in 2.0.0:** the one who strikes holds the pose of the blow for about a third of
+a second, on the spot. Ask the person who tries the game with these settings.
+
+## Marked
+
+All 205 were marked in the **local** inbox on 29 December 2026: 188 done, 17 "won't fix". Every number on this page belongs to that inbox (port 8000), not to the live
+server's, where the same numbers are other reports. So don't use them with `fetch_feedback.py`, which talks to the live server. An earlier version of this page had commands that did.

@@ -33,7 +33,7 @@ const GATES: Gate[] = [
   { id: 'memory', what: 'Memory over a long session', run: 'npm run memory -- --rounds 24', alone: true },
   { id: 'units-slow', what: 'Balance and expedition suites', run: 'npx vitest run tests/balance_ tests/phase6_balance tests/expedition', slow: true, alone: true },
   { id: 'floors-many', what: '10,800 floors', run: 'npx tsx scripts/validateFloors.ts 400 --workers 3 --prefix RC', slow: true, alone: true },
-  { id: 'agents', what: 'Every agent, full runs, saved and reopened', run: 'npx tsx scripts/simulate.ts --runs 60 --agent all --workers 3 --prefix RC --verify 5 --resume 5 --bundles sim-failures --log quiet', slow: true, alone: true },
+  { id: 'agents', what: 'Every agent, full runs, saved and reopened', run: 'npx tsx scripts/simulate.ts --runs 60 --agent all --workers 3 --timeout 420 --prefix RC --verify 5 --resume 5 --bundles sim-failures --log quiet', slow: true, alone: true },
   { id: 'browser', what: 'Browser: main regression', run: 'node ../tests/torchworn_browser.js', slow: true, alone: true },
   { id: 'browser-match', what: 'Browser: match modes', run: 'node ../tests/torchworn_phase6_browser.js', slow: true, alone: true },
   { id: 'pictures', what: 'Fixed pictures', run: 'node ../tests/torchworn_visual.js', slow: true, alone: true },
@@ -63,7 +63,10 @@ function run(g: Gate): Promise<void> {
 const commit = git('rev-parse', '--short', 'HEAD');
 const dirty = git('status', '--porcelain', '--', '.', '../static/games/torchworn*') !== '';
 const version = (JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')) as { version: string }).version;
-const stamp = /\d+\.\d+\.\d+\+[0-9a-f]{7,}(\.dirty)?/.exec(readFileSync(join(here, '../static/games/torchworn.js'), 'utf8'))?.[0] ?? 'none';
+// the build id sits in the entry's own file since the bundle was split; torchworn.js names that file
+const games = join(here, '../static/games');
+const entry = /torchworn-chunk-gameNightEntry-[\w-]+\.js/.exec(readFileSync(join(games, 'torchworn.js'), 'utf8'))?.[0] ?? 'torchworn.js';
+const stamp = /\d+\.\d+\.\d+\+[0-9a-f]{7,}(\.dirty)?/.exec(readFileSync(join(games, entry), 'utf8'))?.[0] ?? 'none';
 console.log(`Torchworn ${version}, commit ${commit}${dirty ? ' with uncommitted changes' : ''}, bundle ${stamp}`);
 
 const chosen = GATES.filter((g) => (only ? only.includes(g.id) : !(quick && g.slow)));
@@ -77,7 +80,7 @@ const issues = JSON.parse(readFileSync(join(here, 'docs/known-issues.json'), 'ut
 const blockers = issues.filter((i) => i.state === 'open' && (i.severity === 'critical' || i.severity === 'high'));
 const failed = outcomes.filter((o) => o.result === 'fail');
 const stale = !stamp.endsWith(commit) && git('diff', '--name-only', stamp.split('+')[1]?.replace('.dirty', '') ?? commit, '--', 'src') !== '';
-const why = [...failed.map((f) => `${f.what} failed`), ...blockers.map((b) => `${b.severity} issue open: ${b.id}, ${b.what}`), ...(dirty ? ['uncommitted changes'] : []), ...(stale ? ['the bundle was built from other source'] : [])];
+const why = [...failed.map((f) => `${f.what} failed`), ...blockers.map((b) => `${b.severity} issue open: ${b.id}, ${b.what}`), ...(dirty ? ['uncommitted changes'] : []), ...(stamp === 'none' ? ['the bundle has no build id'] : stale ? ['the bundle was built from other source'] : [])];
 const missing = outcomes.filter((o) => o.result === 'not run');
 const verdict = why.length ? 'no' : missing.length ? 'not decided: some gates were not run' : 'the machine gates are met; the ones for people remain';
 const out = flag('--out') ?? 'release-gate.json';
