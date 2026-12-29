@@ -4798,7 +4798,7 @@ const Rk = [
     icon: "⛲",
     color: "#38bdf8",
     costLabel: "Free, once",
-    rewardLabel: "Heals everyone within 3 tiles (40% HP) and washes off poison",
+    rewardLabel: "Everyone within 3 tiles: full health, food, torch and sanity, and no more poison",
     desc: "Clear water wells up in a quiet chapel. Gather round before you drink: it will not fill again."
   },
   greed: {
@@ -25563,8 +25563,8 @@ const xe = "#1e1b16", qO = {
 };
 let qx = !1, Yx = null;
 function zO(e) {
-  return qx ? Yx?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (qx = !0, import("./torchworn-chunk-PromptHost-6h9Ftzn7.js").catch(() => {
-  }), import("./torchworn-chunk-itemThumbnails-uNGgpZrH.js").then((t) => {
+  return qx ? Yx?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (qx = !0, import("./torchworn-chunk-PromptHost-izApdB86.js").catch(() => {
+  }), import("./torchworn-chunk-itemThumbnails-DqlMsXwg.js").then((t) => {
     Yx = t;
   }).catch(() => {
   }), !0);
@@ -32148,12 +32148,12 @@ class Ms {
     );
     return s.length > 0 && (n.relicOffer = s, this.addLog(`✨ ${t.branch.name} yields an ancient relic choice!`, "loot")), this.events.emit({ type: "state_updated" }), !0;
   }
-  /** Returns an unused Shrine adjacent to the hero, if any (#2562). */
+  /** The unused Shrine nearest the hero, underfoot or one step away (#2562). Of two side by side it is the one you stand on. */
   getAdjacentShrine() {
     const t = this.getFloor();
     if (!t.shrines) return null;
-    const n = this.state.hero;
-    return t.shrines.find((s) => !s.used && N(s.x, s.y, n.x, n.y) <= 1) ?? null;
+    const n = this.state.hero, s = (a) => N(a.x, a.y, n.x, n.y);
+    return t.shrines.filter((a) => !a.used && s(a) <= 1).sort((a, o) => s(a) - s(o))[0] ?? null;
   }
   /** Activate a Shrine / Altar trade (#2562). */
   activateShrine(t, n = !1) {
@@ -36489,7 +36489,7 @@ const NV = ({ hero: e }) => {
 };
 let ti = null, Dq = null;
 function Eq() {
-  return ti ? Promise.resolve(ti) : Dq ?? (Dq = import("./torchworn-chunk-itemThumbnails-uNGgpZrH.js").then((e) => (ti = {
+  return ti ? Promise.resolve(ti) : Dq ?? (Dq = import("./torchworn-chunk-itemThumbnails-DqlMsXwg.js").then((e) => (ti = {
     getCachedItemThumbnail: e.getCachedItemThumbnail,
     requestItemThumbnail: e.requestItemThumbnail
   }, ti)).catch(() => null));
@@ -37589,7 +37589,7 @@ function hY(e, t) {
     return !1;
   }
 }
-const Ou = "2.0.0+e15c3786";
+const Ou = "2.0.0+e7ea97f3";
 function uY(e) {
   let t = 2166136261;
   for (let n = 0; n < e.length; n++)
@@ -39342,7 +39342,7 @@ const wz = {
       i && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: i })
     ]
   }
-), xz = Bt.lazy(() => import("./torchworn-chunk-CoopTeamwork-BlEG9M06.js").then((e) => ({ default: e.TeamworkActions })));
+), xz = Bt.lazy(() => import("./torchworn-chunk-CoopTeamwork-DwnX4RXe.js").then((e) => ({ default: e.TeamworkActions })));
 function vz(e) {
   const {
     hero: t,
@@ -39731,7 +39731,7 @@ function vz(e) {
     })()
   ] });
 }
-const _z = Bt.lazy(() => import("./torchworn-chunk-PromptHost-6h9Ftzn7.js").then((e) => ({ default: e.PromptHost }))), Sz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-CTrx7Wvq.js").then((e) => ({ default: e.PerfPanel }))), Iz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-CTrx7Wvq.js").then((e) => ({ default: e.SoakChip }))), Mz = Bt.lazy(() => import("./torchworn-chunk-SwapModal-BMEozD4B.js").then((e) => ({ default: e.SwapModal }))), Tz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-B-NN0uF0.js").then((e) => ({ default: e.ChapterCard }))), Cz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-B-NN0uF0.js").then((e) => ({ default: e.JournalToast }))), Az = Bt.lazy(() => import("./torchworn-chunk-CoopBanners-D3LFbeB9.js").then((e) => ({ default: e.CoopBanners }))), $z = Bt.lazy(() => import("./torchworn-chunk-CoopPartyPanel-BmbumWkz.js").then((e) => ({ default: e.CoopPartyPanel }))), Lz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-4d7TI4Bn.js").then((e) => ({ default: e.PartyAlerts }))), Dz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-4d7TI4Bn.js").then((e) => ({ default: e.PartyOrdersPanel }))), Ez = Bt.lazy(() => import("./torchworn-chunk-MatchHud-DnXALP4b.js").then((e) => ({ default: e.SpectatorControls })));
+const _z = Bt.lazy(() => import("./torchworn-chunk-PromptHost-izApdB86.js").then((e) => ({ default: e.PromptHost }))), Sz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-YRqTmSLf.js").then((e) => ({ default: e.PerfPanel }))), Iz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-YRqTmSLf.js").then((e) => ({ default: e.SoakChip }))), Mz = Bt.lazy(() => import("./torchworn-chunk-SwapModal-D2oZ0pwG.js").then((e) => ({ default: e.SwapModal }))), Tz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-SLUIT6mA.js").then((e) => ({ default: e.ChapterCard }))), Cz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-SLUIT6mA.js").then((e) => ({ default: e.JournalToast }))), Az = Bt.lazy(() => import("./torchworn-chunk-CoopBanners-CGZ5ers9.js").then((e) => ({ default: e.CoopBanners }))), $z = Bt.lazy(() => import("./torchworn-chunk-CoopPartyPanel-CLrrWKV9.js").then((e) => ({ default: e.CoopPartyPanel }))), Lz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-_bkxbrQ3.js").then((e) => ({ default: e.PartyAlerts }))), Dz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-_bkxbrQ3.js").then((e) => ({ default: e.PartyOrdersPanel }))), Ez = Bt.lazy(() => import("./torchworn-chunk-MatchHud-B-OceOV8.js").then((e) => ({ default: e.SpectatorControls })));
 function Rz(e) {
   const t = e.match;
   return t?.flame ? [{ kind: "hearth", x: t.flame.hx, y: t.flame.hy }] : !t || t.mode !== "relic_rush" && t.mode !== "hollow_hunt" ? [] : [
@@ -39791,7 +39791,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, [O]);
   const [P, de] = R.useState(0), [X, fe] = R.useState("none"), [ae, ie] = R.useState(null), [ee, se] = R.useState(null), z = R.useRef(!1), [q, lt] = R.useState(null), dt = R.useRef(null);
   dt.current || (dt.current = UO());
-  const pt = R.useRef(""), [ot, et] = R.useState(!1), [me, ht] = R.useState(() => lw()), [tt, mt] = R.useState(() => _a()), [$t, _n] = R.useState([]), Ct = me.animMode !== "normal", it = R.useCallback(() => de((_) => _ + 1), []), $e = R.useRef(null), Ye = R.useRef(null), [, ue] = R.useState(0), Ae = R.useCallback(() => $e.current ? Promise.resolve($e.current) : Ye.current ?? (Ye.current = import("./torchworn-chunk-coopClient-kVxNsqod.js").then(({ CoopClient: _ }) => ($e.current || ($e.current = new _(c?.playerId), ue((L) => L + 1)), $e.current))), [c?.playerId]), K = R.useRef(!1), [ye, tn] = R.useState(() => dY()), [Oe, Yt] = R.useState(!1), [Te, rn] = R.useState(() => !c && !i && hY(ye)), Ht = R.useRef(Te);
+  const pt = R.useRef(""), [ot, et] = R.useState(!1), [me, ht] = R.useState(() => lw()), [tt, mt] = R.useState(() => _a()), [$t, _n] = R.useState([]), Ct = me.animMode !== "normal", it = R.useCallback(() => de((_) => _ + 1), []), $e = R.useRef(null), Ye = R.useRef(null), [, ue] = R.useState(0), Ae = R.useCallback(() => $e.current ? Promise.resolve($e.current) : Ye.current ?? (Ye.current = import("./torchworn-chunk-coopClient-CT4Rt7uU.js").then(({ CoopClient: _ }) => ($e.current || ($e.current = new _(c?.playerId), ue((L) => L + 1)), $e.current))), [c?.playerId]), K = R.useRef(!1), [ye, tn] = R.useState(() => dY()), [Oe, Yt] = R.useState(!1), [Te, rn] = R.useState(() => !c && !i && hY(ye)), Ht = R.useRef(Te);
   Ht.current = Te;
   const xs = R.useRef(!1), ma = R.useRef(!1), [Ra, Ls] = R.useState(null), [he, lo] = R.useState(null), ze = R.useRef(null), jc = R.useRef(null), Us = R.useRef(null), [Yr, Fc] = R.useState([]), Pt = R.useRef([]);
   Pt.current = Yr;
@@ -40360,7 +40360,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const D = new Ms(L);
     Ad(D), A.current = D, H.current = !1;
     let W = null;
-    import("./torchworn-chunk-runtime-CNzRLHAr.js").then((Je) => {
+    import("./torchworn-chunk-runtime-B2PdS-jx.js").then((Je) => {
       if (I.current = Je, !V) return;
       const je = new Je.DungeonAudio();
       je.startAmbience(), je.startMusic(), W = je, x.current = je, v((ft) => ft + 1);
@@ -40591,7 +40591,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Qs(S.current, Je, je);
           return;
         }
-        import("./torchworn-chunk-scene-B_3DLFam.js").then(({ DungeonRenderer: ft }) => {
+        import("./torchworn-chunk-scene-pbXyyGUo.js").then(({ DungeonRenderer: ft }) => {
           if (S.current = ft, !(!V || !g.current || k.current))
             try {
               Qs(ft, A.current ?? Je, je);
@@ -40859,7 +40859,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     if (!D || !Zu.current || D.state.status !== "playing" || X !== "none") return;
     if (Lt(), Qu && Ee && !ze.current) {
       if (Qu.what === "enemy") {
-        import("./torchworn-chunk-TestMapPanel-B6dc1hbi.js").then(({ spawnEnemies: ge }) => {
+        import("./torchworn-chunk-TestMapPanel-CItYy9dz.js").then(({ spawnEnemies: ge }) => {
           ge(D, Zr, _, L), zt(), it();
         });
         return;
@@ -41353,7 +41353,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     }
   }, EM = (_, L) => {
     const D = k.current, W = A.current;
-    !D || !W || In.current || ze.current || W.state.status !== "playing" || import("./torchworn-chunk-balanceBot-BUcNEQKE.js").then(({ botGameSteps: Z }) => {
+    !D || !W || In.current || ze.current || W.state.status !== "playing" || import("./torchworn-chunk-balanceBot-D5L-lsuV.js").then(({ botGameSteps: Z }) => {
       if (In.current || ze.current || A.current !== W || W.state.status !== "playing") return;
       Lt(), Es();
       const V = {

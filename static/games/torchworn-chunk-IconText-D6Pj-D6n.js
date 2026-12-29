@@ -1,5 +1,5 @@
 import { j as b } from "./torchworn-chunk-react-XGxoARbO.js";
-import { U as m } from "./torchworn-chunk-gameNightEntry-DpVuxA24.js";
+import { U as m } from "./torchworn-chunk-gameNightEntry-Y9eqnFsq.js";
 const p = {
   warrior: "vanguard",
   mage: "caster",
