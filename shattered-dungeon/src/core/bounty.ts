@@ -165,7 +165,7 @@ export const ABYSSAL_CACHE_DEFS: Record<AbyssalCacheOptionId, AbyssalCacheDef> =
     id: 'cache_upgrade',
     icon: '📜',
     name: 'Forged Scrolls',
-    desc: 'Receive 2 Scrolls of Upgrade.',
+    desc: 'Receive 2 Scrolls of Tempering.',
   },
   cache_spark: {
     id: 'cache_spark',

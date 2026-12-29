@@ -30,9 +30,9 @@ export const ORIGINS: readonly OriginDef[] = [
   { id: 'surveyor', name: "Surveyor's Errand", icon: '🗺️', gives: 'Two mapping scrolls, already known.', takes: 'Your torch starts a third full.', by: { badge: 'gaol_slayer' }, hint: 'Get past the second thing that guards a stair.' },
   { id: 'frayed', name: 'Already Frayed', icon: '🫥', gives: 'A Potion of Invisibility, and the dark has things to show you from the first step.', takes: 'You begin with your sanity at 50.', by: { met: 'hollow' }, hint: 'Stay in the dark long enough to be noticed.' },
   { id: 'lampwright', name: "Lampwright's Heir", icon: '🔥', gives: 'A flask of lumen oil and two more of lamp oil.', takes: 'No food and no potions in your pack.', by: { ending: 'rekindled' }, hint: 'One way the story can end.' },
-  { id: 'rest_vow', name: 'Vow of Rest', icon: '⭕', gives: 'Two scrolls of lullaby, already known.', takes: '5 less maximum health.', by: { ending: 'last_verse' }, hint: 'One way the story can end.' },
+  { id: 'rest_vow', name: 'Vow of Rest', icon: '⭕', gives: 'Two Scrolls of Slumber, already known.', takes: '5 less maximum health.', by: { ending: 'last_verse' }, hint: 'One way the story can end.' },
   { id: 'abyss_touched', name: 'Abyss-Touched', icon: '🌀', gives: 'A Scroll of Teleportation and a flask of lumen oil, already known.', takes: '6 less maximum health.', by: { badge: 'endless_30' }, hint: 'Reach Floor 30 in the Endless Depths.' },
-  { id: 'bell_ringer', name: 'Echo-Bound', icon: '🔔', gives: 'A Potion of Haste and a Scroll of Remove Curse, both already known.', takes: 'Two fewer gear bag slots all run.', by: { badge: 'flawless_duel' }, hint: "Win the Ashen Fencing Master's flawless duel." },
+  { id: 'bell_ringer', name: 'Echo-Bound', icon: '🔔', gives: 'A Potion of Haste and a Scroll of Absolution, both already known.', takes: 'Two fewer gear bag slots all run.', by: { badge: 'flawless_duel' }, hint: "Win the Ashen Fencing Master's flawless duel." },
 ];
 export const ORIGIN_BY_ID: ReadonlyMap<string, OriginDef> = new Map(ORIGINS.map((o) => [o.id, o]));
 

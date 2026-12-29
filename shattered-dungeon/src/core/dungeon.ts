@@ -2860,7 +2860,7 @@ export function describeForks(ds: DescentPreview[]): string | null {
   const calm = ds.find((d) => !d.perilous);
   const peril = ds.find((d) => d.perilous);
   if (calm?.regionExit) return `Two ways out of here: the supply gallery is the long way, to ${name(calm)} stocked with food and oil; the collapsed shaft is short, to ${peril ? name(peril) : '?'} with an elite, but you will see the way through.`;
-  return `🔀 Two ways down here: the calm stairs lead to ${calm ? name(calm) : '?'}; the red, perilous stairs to ${peril ? name(peril) : '?'} with an elite and an Upgrade Scroll.`;
+  return `🔀 Two ways down here: the calm stairs lead to ${calm ? name(calm) : '?'}; the red, perilous stairs to ${peril ? name(peril) : '?'} with an elite and a Scroll of Tempering.`;
 }
 
 /** Depths that offer a second, perilous way down (#2585 item 6): every few floors, never next to a boss. */

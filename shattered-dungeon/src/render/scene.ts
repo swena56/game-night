@@ -2432,7 +2432,7 @@ export class DungeonRenderer {
       case 'damage': {
         const src = (ev.source || '').toLowerCase();
         const isBleed = src.includes('bleed');
-        const isPoison = src.includes('poison') || src.includes('toxic') || src.includes('corros') || src.includes('caustic');
+        const isPoison = src.includes('poison') || src.includes('toxic') || src.includes('corros') || src.includes('caustic') || src.includes('acid');
         const isBurn = src.includes('burn') || src.includes('fire') || src.includes('lava');
         const isEnv = isBleed || isPoison || isBurn || src.includes('trap') || src.includes('fall') || src.includes('starv');
         if (isEnv) {

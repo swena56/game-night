@@ -47,7 +47,7 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   { id: 'ascension_win', icon: '🔺', name: 'Ascendant', desc: 'Win at Ascension 1 or higher.' },
   { id: 'ascension_5', icon: '🔻', name: 'Peak Ascension', desc: 'Win at Ascension 5.' },
   { id: 'teetotal_win', icon: '🚱', name: 'Teetotaller', desc: 'Win without drinking a single potion.' },
-  { id: 'pure_win', icon: '📜', name: 'Unforged', desc: 'Win without reading a Scroll of Upgrade.' },
+  { id: 'pure_win', icon: '📜', name: 'Unforged', desc: 'Win without reading a Scroll of Tempering.' },
   { id: 'speedrunner', icon: '⏱️', name: 'Swift Descent', desc: 'Win a full run in under 15,000 turns.' },
   { id: 'deep_10', icon: '🪜', name: 'Into the Deep', desc: 'Reach Floor 10.' },
   { id: 'deep_20', icon: '🕳️', name: 'The Deep Places', desc: 'Reach Floor 20.' },

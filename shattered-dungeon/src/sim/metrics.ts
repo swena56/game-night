@@ -114,7 +114,7 @@ const bandOf = (d: number): string => (d <= 5 ? '1-5' : d <= 10 ? '6-10' : d <= 
 
 /** Every name the engine gives to harm done by the place itself. Whoever set it off, the room did it. */
 /** Harm that works on after the blow: it belongs to whatever hit the foe last, or to the room if nothing had. */
-const LINGERING = new Set(['poison', 'burning', 'bleeding', 'caustic ooze']);
+const LINGERING = new Set(['poison', 'burning', 'bleeding', 'clinging acid']);
 const THORNS = new Set(['mirrorcloth', 'Thorned Vow', 'Thorns', 'relief']);
 /** Fire and gas the hero threw is a throw for as long as it hangs about. */
 const CLOUD_TURNS = 15;

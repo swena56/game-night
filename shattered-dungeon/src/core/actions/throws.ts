@@ -41,7 +41,7 @@ export function landSpecial(ctx: ThrowCtx, item: Item, x: number, y: number): bo
         hero.x = x;
         hero.y = y;
         events.emit({ type: 'actor_moved', actorId: hero.id, fromX, fromY, toX: x, toY: y });
-        log(`✨ ${who} blink${who === 'You' ? '' : 's'} instantly to the Stone of Blink!`, 'positive');
+        log(`✨ ${who} leap${who === 'You' ? '' : 's'} instantly to the Stone of Leaping!`, 'positive');
       }
       return true;
     }
@@ -54,10 +54,10 @@ export function landSpecial(ctx: ThrowCtx, item: Item, x: number, y: number): bo
           if (c?.type === TileType.Barricade || c?.type === TileType.DoorClosed) c.type = TileType.Embers;
           breachWeakWall(floor, x + dx, y + dy, events, (m, t) => log(m, t as 'info'));
           const e = ctx.foeAt(x + dx, y + dy);
-          if (e) ctx.hurt(e, rng.int(10 + floor.depth * 2, 18 + floor.depth * 3), 'Stone of Blast');
+          if (e) ctx.hurt(e, rng.int(10 + floor.depth * 2, 18 + floor.depth * 3), 'Stone of Bursting');
         }
       }
-      log('💥 Stone of Blast detonates in a thunderous shockwave!', 'combat');
+      log('💥 Stone of Bursting detonates in a thunderous shockwave!', 'combat');
       return true;
     case 'potion_purification':
       purifyArea(floor, x, y, 2);

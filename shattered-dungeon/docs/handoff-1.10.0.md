@@ -1,6 +1,6 @@
 # Hand-over: 1.10.0, to go on with on another machine
 
-**Done with:** go on from [handoff-1.11.1.md](handoff-1.11.1.md).
+**Done with:** go on from [handoff-2.0.0.md](handoff-2.0.0.md).
 
 Written 28 December 2026. The order of work is in [ROADMAP.md](ROADMAP.md), section 18; the figures are in [balance-report.md](balance-report.md).
 

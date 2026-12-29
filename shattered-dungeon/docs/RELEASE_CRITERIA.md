@@ -30,25 +30,28 @@ Tick a box only with evidence: a run, a commit, a session note. "The code exists
 
 ## 2.0: finished, for the owner and friends
 
-**A draft of 28 December, for the owner to agree with line by line.** Torchworn is for friends (decision 11), so 2.0 means finished and left alone, not launched. What only a public game needs
-is kept further down.
+**Decided by the owner on 29 December 2026: 2.0 needs the machine checks and the owner's decisions, nothing else.** Torchworn is for friends (decision 11), so 2.0 means finished and left alone,
+not launched. What only a public game needs is kept further down.
 
-| | State on 28 December |
+| Needed for 2.0 | State |
+|---|---|
+@@NEEDED@@
+
+**Moved to after 2.0, and not done.** Nobody should read 2.0 as proof of any of these:
+
+| | State on 29 December |
 |---|---|
 | - [ ] The owner has finished a full run by hand | None on record |
 | - [ ] Five friends watched, three with a finished run, more than half starting again unasked | 0 |
 | - [ ] One five-floor evening in co-op played to its end by two to four friends | None on record |
 | - [ ] Someone who relies on access tools has played from the title to floor 2 unaided | A script has, over five floors: [access-runs.md](access-runs.md) |
 | - [ ] It holds 30 frames a second on a computer and two phones, and keeps its view for an hour on a phone | One laptop on 1.8.2 to 1.10.0: 25 to 38 in a large fight while cool, 14 to 24 once hot and busy ([render-profile.md](render-profile.md)). No phone measured for an hour |
-| - [ ] Every note from play has a change or a reason | No notes from play since 1.5.1 |
-| - [ ] The owner says yes to the creatures rebuilt in 1.7 and to its music | Open |
-| - [ ] No open fault that loses or blocks a run; 21,600 floors without a failure | None known. 21,600 floors on the rules of 1.10.0, 28 December: none failed |
+| - [ ] The owner's ears on the music, and eyes on the creatures rebuilt in 1.7 | Open |
 | - [ ] One run moved between two real devices by file, both ways | Not done |
-| - [ ] Origins settled in writing (REL-1) | The owner's decision |
-| - [ ] Seven green nights in a row | 0. The count starts with the first nightly on the version that is to become 2.0 |
+| - [ ] Seven green nights in a row | The count starts with the first nightly on 2.0.0 |
 | - [ ] One deploy and one rollback from the written steps alone | Written, not practised |
 
-**Co-op** stays a **beta** unless that evening goes well. **Competitive modes** ship frozen, under "More". Neither can hold up the release unless it damages a solo run or someone's progress.
+**Co-op** stays a **beta** until that evening has gone well. **Competitive modes** ship frozen, under "More". Neither can hold up the release unless it damages a solo run or someone's progress.
 
 ## Not needed for 2.0
 

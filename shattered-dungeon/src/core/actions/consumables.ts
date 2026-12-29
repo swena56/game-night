@@ -171,7 +171,7 @@ export function walkableFromEntrance(floor: DungeonFloor): Uint8Array {
 }
 
 /**
- * +1 to a piece of gear (a Scroll of Upgrade, or a smith's work): identifies it, burns off a curse, and at +2 and +4
+ * +1 to a piece of gear (a Scroll of Tempering, or a smith's work): identifies it, burns off a curse, and at +2 and +4
  * offers an edge. `line` is the log line, with %s for the item's new name.
  */
 export function empowerItem(ctx: Pick<ConsumeCtx, 'hero' | 'events' | 'log' | 'displayName' | 'recalc' | 'competitive'>, target: Item, line: string): void {
@@ -207,7 +207,7 @@ export function applyScroll(ctx: ConsumeCtx, item: Item, targetItemId?: string):
       const upgradable = (it: Item | null | undefined) => Boolean(it && ['weapon', 'armor', 'ring', 'wand'].includes(it.category));
       const target = (upgradable(picked) ? picked : null) ?? hero.equipment.weapon ?? hero.equipment.armor ?? hero.equipment.ring;
       if (!target) {
-        ctx.log('The Scroll of Upgrade fades with no gear to empower.', 'info');
+        ctx.log('The Scroll of Tempering fades with no gear to empower.', 'info');
         break;
       }
       empowerItem(ctx, target, '%s glows with golden power!');

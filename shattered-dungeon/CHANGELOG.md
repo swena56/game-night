@@ -2,6 +2,32 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 2.0.0: finished, under its own names
+
+Torchworn is finished for the owner and friends. No rule, number or dungeon changed since 1.11.1 (`RULESET` 8, `GENERATION` 6), and saved runs open.
+
+### Names
+- **What still had a name from Shattered Pixel Dungeon has one of its own.** Everything does what it did.
+
+| Before | Now |
+|---|---|
+| Scroll of Upgrade | Scroll of Tempering |
+| Scroll of Magic Mapping | Scroll of Wayfinding |
+| Scroll of Lullaby | Scroll of Slumber |
+| Scroll of Remove Curse | Scroll of Absolution |
+| Ring of Wealth | Ring of Plenty |
+| Ring of Sharpshooting | Ring of True Flight |
+| Ring of Energy | Ring of Channeling |
+| Wand of Magic Missile | Wand of Rune Bolts |
+| Stone of Blink | Stone of Leaping |
+| Stone of Blast | Stone of Bursting |
+| Runic Blade | Glyph Blade |
+| Shadow Step, the talent | Soft Tread |
+| Shadow Step, Vex's move | Gloamwalk |
+| Caustic Ooze | Clinging Acid |
+
+- A run saved before this shows the new names when you open it, and so does a party's. Until now a party's things kept the names they were saved with.
+
 ## 1.11.1: a hero you can tell apart
 
 ### Look

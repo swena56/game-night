@@ -4,7 +4,7 @@ export const ROOM_SOURCES: ReadonlySet<string> = new Set([
   'pylon overload', 'slam', 'the chasm', 'lava', 'basin', 'fall', 'charged water', 'light',
 ]);
 
-const ELEMENTS: ReadonlySet<string> = new Set(['burning', 'poison', 'caustic ooze']);
+const ELEMENTS: ReadonlySet<string> = new Set(['burning', 'poison', 'clinging acid', 'caustic ooze' /* its name before 2.0, in older records */]);
 
 /** A finish that counts as the room's: terrain, a shove, a keg, or fire, venom and acid still working. */
 export function isRoomKill(source: string): boolean {
