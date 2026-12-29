@@ -2,6 +2,14 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## Unreleased
+
+- A Vanguard with Wallbreaker builds Rage as a Bloodrager or Combo as a Pit Fighter when a kick slams and staggers a foe.
+- Talent cards show what they open. Pin an eligible follow-up from the character sheet to see it in your next ordinary draft.
+- A Nightblade who advances both Gloomwalker and Knifework can learn Decoy Throw and use a thrown knife to distract a foe.
+- Take the Sleepers’ prize without disturbing them to earn some of the encounter’s XP. Fighting those same sleepers later pays the remainder.
+- Five-floor expeditions offer a choice on the final floor. Your next Brace can leave a flare or spend oil for extra shielding. A Lampbearer triggers it by casting Shield of Light on themselves.
+
 ## 2.0.0: finished, under its own names
 
 Torchworn is finished for the owner and friends. No rule, number or dungeon changed since 1.11.1 (`RULESET` 8, `GENERATION` 6), and saved runs open.

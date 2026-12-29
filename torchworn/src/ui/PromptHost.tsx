@@ -288,6 +288,10 @@ export const PromptHost: React.FC<PromptHostProps> = ({
   sanctuarySlot,
 }) => {
   const inscription = floor?.inscription;
+  const advanced = coopState ? !coopState.match && !coopState.settings.bossRush && !coopState.rush : Boolean(eng?.advancedProgression());
+  const expeditionAvailable = Boolean(hero && (coopState
+    ? advanced && coopState.status === 'playing' && coopState.currentDepth === 5 && coopState.settings.maxDepth === 5 && !coopState.settings.endless && !hero.expeditionUpgrade
+    : eng?.expeditionUpgradeAvailable()));
 
   return (
     <>
@@ -741,6 +745,8 @@ export const PromptHost: React.FC<PromptHostProps> = ({
       {eng && modal === 'hero' && (
         <HeroStatsModal
           engine={eng}
+          advancedProgression={advanced}
+          expeditionAvailable={expeditionAvailable}
           onCoopCommand={coopState ? (cmd) => onDispatchCoopOrLocal(cmd, () => {}) : undefined}
           onClose={() => setModal('none')}
           onRefresh={() => {

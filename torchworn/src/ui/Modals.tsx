@@ -61,7 +61,8 @@ import {
 helpRows,
 type KeyBindings,
 } from './keymap';
-import { canTake, finishedPath,CLASS_PATHS,KEYSTONES,maxRankOf } from '../core/talentPaths';
+import { canPinTalent, canTake, DECOY_THROW, finishedPath, CLASS_PATHS, keystonesFor, maxRankOf, pathFollowUp, WALLBREAKER_VARIANTS } from '../core/talentPaths';
+import { EXPEDITION_UPGRADES, type ExpeditionUpgrade } from '../core/actions/progression';
 
 
 export { ShopModal } from './MerchantModal';
@@ -128,7 +129,7 @@ export const AlchemyModal: React.FC<{
                   Brew
                 </button>
               </div>
-            );
+              );
           })}
         </div>
       </div>
@@ -317,11 +318,24 @@ export const ChallengeModal: React.FC<{
 
 export const HeroStatsModal: React.FC<{
   engine: GameEngine;
+  advancedProgression?: boolean;
+  expeditionAvailable?: boolean;
   onCoopCommand?: (cmd: PlayerCommand) => void;
   onClose: () => void;
   onRefresh: () => void;
-}> = ({ engine, onCoopCommand, onClose, onRefresh }) => {
+}> = ({ engine, advancedProgression, expeditionAvailable, onCoopCommand, onClose, onRefresh }) => {
   const h = engine.state.hero;
+  const advanced = advancedProgression ?? engine.advancedProgression();
+  const chooseUpgrade = (choice: ExpeditionUpgrade) => {
+    if (onCoopCommand) onCoopCommand({ type: 'choose_expedition_upgrade', choice });
+    else if (engine.chooseExpeditionUpgrade(choice)) onRefresh();
+  };
+  const pin = (id: string) => {
+    const talentId = h.pinnedTalent === id ? undefined : id;
+    if (onCoopCommand) onCoopCommand({ type: 'pin_talent', talentId });
+    else if (engine.pinTalent(talentId)) onRefresh();
+  };
+  const action = h.heroClass === 'cleric' ? 'self-cast of Shield of Light' : 'Brace';
   const [askPath, setAskPath] = useState<string | null>(null);
   const askedAt = useRef(0);
   const def = HERO_CLASS_DEFS[h.heroClass];
@@ -346,6 +360,22 @@ export const HeroStatsModal: React.FC<{
             <div key={label}><UiIcon name={icon} size={18} /><dt>{label}</dt><dd>{value}</dd></div>
           ))}
         </dl>
+
+        {(expeditionAvailable || h.expeditionUpgrade) && (
+          <section className="spd-path-card" aria-label="Expedition upgrade">
+            <h4>Expedition upgrade</h4>
+            {h.expeditionUpgrade
+              ? <p>{EXPEDITION_UPGRADES[h.expeditionUpgrade.choice].name} · {h.expeditionUpgrade.used ? 'Used' : `Ready for your next ${action}`}</p>
+              : <div className="tw-two">
+                {(Object.keys(EXPEDITION_UPGRADES) as ExpeditionUpgrade[]).map((choice) => (
+                  <button key={choice} type="button" className="spd-btn" onClick={() => chooseUpgrade(choice)}>
+                    {EXPEDITION_UPGRADES[choice].name}
+                    <small className="spd-hint-line">After your next {action}. {EXPEDITION_UPGRADES[choice].detail}</small>
+                  </button>
+                ))}
+              </div>}
+          </section>
+        )}
 
         {/* Subclass Selection (unlocked at Level 3+) */}
         <h4>Subclass <small>{h.subclass !== 'none' ? activeSub?.name : h.level >= 3 ? 'Choose one; it is for the whole run' : 'You choose at level 3'}</small></h4>
@@ -410,7 +440,7 @@ export const HeroStatsModal: React.FC<{
 
         <h4>Talent paths <small>{h.talentPoints > 0 ? `${h.talentPoints} point${h.talentPoints === 1 ? '' : 's'} to spend` : 'A point comes with each level'}</small></h4>
         <p className="spd-hint-line" style={{ margin: '0 0 8px' }}>
-          Each path opens tier by tier: one rank in a tier unlocks the next. You can finish only one path: its last tier closes the last tier of the others. Keystones come at levels 6 and 12: pick one of two.
+          Each path opens tier by tier: one rank in a tier unlocks the next. You can finish only one path: its last tier closes the last tier of the others. Keystones come at levels 6, 12, and 18: pick one of two.
         </p>
         {(() => {
           const learn = (tid: string) => {
@@ -435,13 +465,28 @@ export const HeroStatsModal: React.FC<{
                     <span className="spd-path-tier">{tierLabel}</span> {name} {max > 1 ? `${rank}/${max}` : owned ? '· learned' : ''}
                   </strong>
                   <div className="spd-hint-line">{desc}</div>
+                  {advanced && tid === 'war_wallbreaker' && (
+                    <div className="spd-hint-line">
+                      {h.subclass === 'berserker' || h.subclass === 'gladiator'
+                        ? WALLBREAKER_VARIANTS[h.subclass]
+                        : Object.values(WALLBREAKER_VARIANTS).join(' ')}
+                    </div>
+                  )}
                   {!open && !owned && lockNote && <div className="spd-hint-line spd-path-lock"><UiIcon name="lock" size={12} /> {lockNote}</div>}
                 </div>
-                {rank < max && open && h.talentPoints > 0 && (
-                  <button className="spd-btn spd-btn-accent" aria-label={`Learn ${name}`} onClick={() => learn(tid)}>
-                    Learn
-                  </button>
-                )}
+                <div>
+                  {rank < max && open && h.talentPoints > 0 && (
+                    <button className="spd-btn spd-btn-accent" aria-label={`Learn ${name}`} onClick={() => learn(tid)}>
+                      Learn
+                    </button>
+                  )}
+                  {advanced && canPinTalent(h, tid) && (
+                    <button type="button" className="spd-btn" aria-label={`${h.pinnedTalent === tid ? 'Unpin' : 'Pin'} ${name}`}
+                      aria-pressed={h.pinnedTalent === tid} title="Show this talent in your next ordinary draft" onClick={() => pin(tid)}>
+                      {h.pinnedTalent === tid ? 'Pinned' : 'Pin'}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           };
@@ -458,16 +503,22 @@ export const HeroStatsModal: React.FC<{
                     </div>
                     {row(p.tiers[0], t1?.name ?? p.tiers[0], t1?.desc ?? '', 'I', '')}
                     {row(p.tiers[1].id, p.tiers[1].name, p.tiers[1].desc, 'II', `Needs a rank of ${t1?.name ?? 'tier I'}`)}
-                    {row(p.tiers[2].id, p.tiers[2].name, p.tiers[2].desc, 'III', done && done.id !== p.id ? `Closed: you finished ${done.name}` : `Needs ${p.tiers[1].name}`)}
+                    {row(p.tiers[2].id, p.tiers[2].name, p.tiers[2].desc, 'III', h.talents[DECOY_THROW.id] ? 'Closed: you learned Decoy Throw' : done && done.id !== p.id ? `Closed: you finished ${done.name}` : `Needs ${p.tiers[1].name}`)}
                   </div>
                 );
               })}
-              {([6, 12] as const).map((lvl) => (
+              {advanced && h.heroClass === 'rogue' && (
+                <div className="spd-path-card">
+                  <div className="spd-path-head"><strong>Cross-path capstone</strong> <span className="spd-hint-line">Closes the other capstones.</span></div>
+                  {row(DECOY_THROW.id, DECOY_THROW.name, DECOY_THROW.desc, '★', done ? `Closed: you finished ${done.name}` : 'Needs Gloomwalker II and Knifework II')}
+                </div>
+              )}
+              {([6, 12, 18] as const).map((lvl) => (
                 <div key={lvl} className="spd-path-card spd-path-keystones">
                   <div className="spd-path-head">
                     <strong>Keystone · level {lvl}</strong> <span className="spd-hint-line">Choose one; the other closes.</span>
                   </div>
-                  {KEYSTONES.filter((k) => k.level === lvl).map((k) =>
+                  {keystonesFor(h.heroClass, lvl).map((k) =>
                     row(k.id, k.name, k.desc, '★', h.level < lvl ? `Reach level ${lvl}` : 'You chose the other keystone')
                   )}
                 </div>
@@ -634,7 +685,7 @@ const HearthPanel: React.FC<{ picked: HeroClass }> = ({ picked }) => {
                   </button>
                 )}
               </li>
-            );
+              );
           })}
           {(() => {
             const nextCharter = ABYSSAL_CHARTERS[(save.charterCount ?? 0) % ABYSSAL_CHARTERS.length];
@@ -1647,21 +1698,26 @@ export const LevelUpChoiceModal: React.FC<{
         </p>
         <p className="spd-hint-line">{choices[0]?.talentId.startsWith('ks_') ? 'Choose a keystone. The other closes for this run.' : 'Choose a talent.'}</p>
         <div className="spd-levelup-grid">
-          {choices.map((ch, idx) => (
-            <button
-              key={ch.talentId}
-              className="spd-levelup-card"
-              onClick={() => onChoose(ch.talentId)}
-            >
-              <div className="spd-levelup-card-head">
-                <span className="spd-keycap">{idx + 1}</span>
-                <strong>{ch.name}</strong>
-                <span className="spd-levelup-rank">{maxRankOf(ch.talentId) > 1 ? `Rank ${ch.currentRank} → ${ch.nextRank}` : 'New'}</span>
-              </div>
-              <div className="spd-levelup-stat">{ch.statPreview}</div>
-              <div className="spd-hint-line">{ch.description}</div>
-            </button>
-          ))}
+          {choices.map((ch, idx) => {
+            const followUp = pathFollowUp(hero, ch.talentId);
+            return (
+              <button
+                key={ch.talentId}
+                className="spd-levelup-card"
+                onClick={() => onChoose(ch.talentId)}
+              >
+                <div className="spd-levelup-card-head">
+                  <span className="spd-keycap">{idx + 1}</span>
+                  <strong>{ch.name}</strong>
+                  <span className="spd-levelup-rank">{maxRankOf(ch.talentId) > 1 ? `Rank ${ch.currentRank} → ${ch.nextRank}` : 'New'}</span>
+                </div>
+                <div className="spd-levelup-stat">{ch.statPreview}</div>
+                <div className="spd-hint-line">{ch.description}</div>
+                {followUp && <div className="spd-hint-line">{followUp}</div>}
+                {hero.pinnedTalent === ch.talentId && <div className="spd-hint-line">Pinned</div>}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

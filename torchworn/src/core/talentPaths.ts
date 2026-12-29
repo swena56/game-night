@@ -113,6 +113,24 @@ export const CLASS_PATHS: Record<HeroClass, TalentPathDef[]> = {
   ],
 };
 
+export const DECOY_THROW = P('rogue_decoy_throw', 'Decoy Throw',
+  'With your torch deliberately doused, throw a knife onto an empty tile to draw one foe toward the sound.');
+
+export const WALLBREAKER_VARIANTS = {
+  berserker: 'Bloodrager: a kick that staggers its target in a slam grants 4 Rage.',
+  gladiator: 'Pit Fighter: a kick that staggers its target in a slam grants 2 Combo.',
+} as const;
+
+export function pathFollowUp(hero: Pick<Hero, 'heroClass' | 'talents'>, id: string): string | undefined {
+  const path = CLASS_PATHS[hero.heroClass].find(({ tiers }) => tiers[0] === id || tiers[1].id === id);
+  if (!path) return undefined;
+  const next = path.tiers[path.tiers[0] === id ? 1 : 2];
+  if (next === path.tiers[2] && (finishedPath(hero) || has(hero, DECOY_THROW.id))) {
+    return `${next.name} is closed by your chosen capstone.`;
+  }
+  return `Opens ${next.name}. ${next.desc}${next === path.tiers[2] ? ' Taking it closes the other capstones.' : ''}`;
+}
+
 export const KEYSTONES: readonly KeystoneDef[] = [
   { level: 6, id: 'ks_flamekeeper', name: 'Flamekeeper', desc: 'A Bright torch no longer gives you away from afar: foes notice it no further than a Low one. It burns 25% more oil.' },
   { level: 6, id: 'ks_gloomborn', name: 'Gloomborn', desc: 'Doused, you see 3 tiles and have +20% dodge.' },
@@ -167,7 +185,7 @@ for (const [cls, paths] of Object.entries(CLASS_PATHS) as [HeroClass, TalentPath
 }
 
 export function getPathNode(id: string): PathNodeDef | undefined {
-  return NODE_BY_ID.get(id)?.node ?? ALL_KEYSTONES.find((k) => k.id === id) ?? ABYSSAL_INFUSIONS.find((i) => i.id === id);
+  return (id === DECOY_THROW.id ? DECOY_THROW : NODE_BY_ID.get(id)?.node) ?? ALL_KEYSTONES.find((k) => k.id === id) ?? ABYSSAL_INFUSIONS.find((i) => i.id === id);
 }
 
 export function isKeystone(id: string): boolean {
@@ -185,7 +203,7 @@ export function has(hero: { talents?: Record<string, number> }, id: string): boo
 /** The highest rank a talent id may reach: 3 for tier-1 and universal talents, 1 for path nodes and keystones, 5 for infusions. */
 export function maxRankOf(id: string): number {
   if (isInfusion(id)) return 5;
-  return NODE_BY_ID.has(id) || isKeystone(id) ? 1 : 3;
+  return NODE_BY_ID.has(id) || id === DECOY_THROW.id || isKeystone(id) ? 1 : 3;
 }
 
 /**
@@ -202,10 +220,13 @@ export function canTake(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>, id:
     if (k.heroClass && k.heroClass !== hero.heroClass) return false;
     return !keystonesFor(hero.heroClass, k.level).some((o) => o.id !== id && has(hero, o.id));
   }
+  if (id === DECOY_THROW.id) {
+    return hero.heroClass === 'rogue' && has(hero, 'rogue_gloomwalk') && has(hero, 'rogue_flick') && !finishedPath(hero);
+  }
   const n = NODE_BY_ID.get(id);
   if (!n) return true; // tier-1 class talents and universal talents keep their old rules
   if (n.cls !== hero.heroClass) return false;
-  if (n.tier === 3 && finishedPath(hero)) return false;
+  if (n.tier === 3 && (finishedPath(hero) || has(hero, DECOY_THROW.id))) return false;
   const prev = n.tier === 2 ? n.path.tiers[0] : n.path.tiers[1].id;
   return (hero.talents[prev] ?? 0) > 0;
 }
@@ -216,6 +237,10 @@ export function canTake(hero: Pick<Hero, 'talents' | 'heroClass' | 'level'>, id:
  */
 export function finishedPath(hero: Pick<Hero, 'talents' | 'heroClass'>): TalentPathDef | undefined {
   return (CLASS_PATHS[hero.heroClass] ?? []).find((p) => (hero.talents[p.tiers[2].id] ?? 0) > 0);
+}
+
+export function canPinTalent(hero: Hero, id: string): boolean {
+  return (NODE_BY_ID.has(id) || id === DECOY_THROW.id) && canTake(hero, id);
 }
 
 /** A keystone waiting to be chosen (its level reached, neither option taken). */

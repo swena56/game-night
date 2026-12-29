@@ -9,7 +9,7 @@ import type { EventBus } from '../events';
 import { getTile, isSolid } from '../fov';
 import { sweepFoe } from '../regionMechanics';
 import { applyStatus } from '../status';
-import { slamMultFor, staggerGuardFor, staggerShieldFor } from '../talentPaths';
+import { has, slamMultFor, staggerGuardFor, staggerShieldFor } from '../talentPaths';
 import { TileType, type DungeonFloor, type Enemy, type Hero } from '../types';
 
 export interface ShoveCtx {
@@ -23,6 +23,7 @@ export interface ShoveCtx {
   by: string;
   /** The hero's talents count: a kick, outside competitive matches. */
   talents: boolean;
+  subclassTalents?: boolean;
   log: (text: string, tone: 'info' | 'positive' | 'combat') => void;
   foeAt: (x: number, y: number) => Enemy | undefined;
   heroAt: (x: number, y: number) => boolean;
@@ -51,6 +52,19 @@ export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, sl
     hero.shield += gain;
     log(`🛡️ The stagger braces ${by === 'Your kick' ? 'you' : by}: +${gain} shielding.`, 'positive');
   };
+  const rewardSubclass = (staggered: boolean) => {
+    if (!staggered || !talents || !ctx.subclassTalents || hero.heroClass !== 'warrior' || !has(hero, 'war_wallbreaker')) return;
+    if (hero.subclass === 'berserker' && hero.rage < 30) {
+      const gain = Math.min(4, 30 - hero.rage);
+      hero.rage += gain;
+      log(`Wallbreaker: +${gain} Rage.`, 'positive');
+    }
+    if (hero.subclass === 'gladiator' && hero.comboCount < 8) {
+      const gain = Math.min(2, 8 - hero.comboCount);
+      hero.comboCount += gain;
+      log(`Wallbreaker: +${gain} Combo.`, 'positive');
+    }
+  };
   // Resolve first. Protection, lethal damage and the stagger guard can all change the result.
   const impact = (e: Enemy, hp: number, staggered: boolean) =>
     `${Math.max(0, hp - Math.max(0, e.hp))} damage${e.hp <= 0 ? ', defeated' : staggered ? ', staggered' : ''}`;
@@ -62,6 +76,7 @@ export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, sl
     const staggered = staggerSlammed(enemy, ctx.turn, guard);
     log(`${by} slams ${enemy.name} into ${obstacle} (${impact(enemy, hp, staggered)}).`, 'combat');
     onStagger(staggered);
+    if (obstacle !== 'a hero') rewardSubclass(staggered);
     return;
   }
   if (other) {
@@ -73,6 +88,7 @@ export function shoveFoe(ctx: ShoveCtx, enemy: Enemy, dx: number, dy: number, sl
     const b = staggerSlammed(other, ctx.turn, guard);
     log(`${by} knocks ${enemy.name} (${impact(enemy, hp, a)}) into ${other.name} (${impact(other, otherHp, b)}).`, 'combat');
     onStagger(a || b);
+    rewardSubclass(a);
     return;
   }
   const fromX = enemy.x;

@@ -1,5 +1,8 @@
 /** What is being aimed, what it costs, and what is under the pointer, while the dungeon waits for a target. */
 import React from 'react';
+import { canDecoyThrow } from '../../core/actions/throws';
+import { EXPEDITION_OIL_COST, EXPEDITION_UPGRADES } from '../../core/actions/progression';
+import { torchFuel } from '../../core/light';
 import type { GameEngine } from '../../core/engine';
 import type { Item } from '../../core/types';
 import { ItemIcon } from '../ItemIcon';
@@ -39,6 +42,12 @@ export const AimBanner: React.FC<{
     self: worksOnSelf(item),
     art: kind === 'duelist' ? engine.getWeaponArtInfo().name : undefined,
   });
+  const decoy = kind === 'throw' && item && canDecoyThrow(h, item);
+  const upgrade = h.expeditionUpgrade;
+  const upgradePreview = kind === 'zap' && item?.templateId === 'holy_tome' && h.heroClass === 'cleric'
+    && engine.state.currentDepth === 5 && upgrade && !upgrade.used
+    ? `Self-cast · ${upgrade.choice === 'shield' && torchFuel(h) < EXPEDITION_OIL_COST
+      ? 'Burn Brighter needs 15 oil' : EXPEDITION_UPGRADES[upgrade.choice].detail}` : undefined;
   return (
     <div className="spd-target-banner" role="status">
       {item ? <ItemIcon item={item} displayColor={engine.getItemDisplayColor(item)} size={26} /> : <UiIcon name={kind === 'kick' ? 'kick' : kind === 'flare' ? 'torch' : 'target'} size={20} />}
@@ -55,6 +64,8 @@ export const AimBanner: React.FC<{
             ))}
           </span>
         ) : <small>{under ? <>On {under.title}{under.enemyHp !== undefined ? `, ${under.enemyHp}/${under.enemyMaxHp} health` : ''}</> : text.how}</small>}
+        {decoy && <small>Decoy Throw · An empty landing tile draws one foe toward the sound.</small>}
+        {upgradePreview && <small>{upgradePreview}</small>}
       </span>
       <button className="spd-btn" onClick={onCancel}>Cancel</button>
     </div>

@@ -1166,6 +1166,8 @@ export interface Hero {
   talents: Record<string, number>;
   pendingLevelUpChoices?: LevelUpChoice[];
   sneaking?: boolean;
+  pinnedTalent?: string;
+  expeditionUpgrade?: { choice: 'light' | 'shield'; used: boolean };
   lastTargetEnemyId?: string | null;
   /** Legacy (old saves): the dark used to hurt after a one-floor grace. Unused now. */
   starvingGraceFloor?: number;
