@@ -11,6 +11,10 @@ const NOT_OURS = [
   'Focused Meal', 'Satiated Spells', 'Iron Stomach', 'Ring of Furor', 'Fireblast', 'Worn Shortsword', 'Caustic Slime', 'Broken Seal',
   'Tengu', 'DM-300', 'Dwarf King', 'Yog-Dzewa', 'Amulet of Yendor', 'Sad Ghost', 'Sungrass', 'Firebloom', 'Icecap', 'Earthroot',
   'Fadeleaf', 'Stormvine', 'Rotberry', 'Swiftthistle', 'Dewdrop',
+  // given up in 2.0 (REL-1, decided by the owner on 29 December 2026)
+  'Scrolls? of Upgrade', 'Upgrade Scrolls?', 'Magic Mapping', 'Scrolls? of Lullaby', 'Scrolls? of Rage', 'Remove Curse', 'Ring of Wealth',
+  'Ring of Sharpshooting', 'Ring of Energy', 'Magic Missiles?', 'Stones? of Aggression', 'Stones? of Blink', 'Stones? of Blast', 'Runic Blade',
+  'Studded Gloves', 'Shadow Step', 'Caustic Ooze',
 ];
 
 it('shows none of the names that were given up', () => {

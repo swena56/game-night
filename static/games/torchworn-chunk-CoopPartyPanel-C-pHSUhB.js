@@ -1,7 +1,14 @@
+<<<<<<<< HEAD:static/games/torchworn-chunk-CoopPartyPanel-C-pHSUhB.js
 import { j as s } from "./torchworn-chunk-react-XGxoARbO.js";
 import { U as f, dV as F, dW as d, dX as N, dY as v, dZ as B, af as _ } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
 import { i as g } from "./torchworn-chunk-IconText-C2Nxdu-0.js";
 import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./torchworn-chunk-PartyCommand-DQSXof5u.js";
+========
+import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
+import { U as f, dV as F, dW as d, dX as N, dY as v, dZ as B, af as _ } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
+import { i as g } from "./shattered-chunk-IconText-Ddh2RRbh.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./shattered-chunk-PartyCommand-CS-WwMvP.js";
+>>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-CoopPartyPanel-Crx-82Ba.js
 function H(a) {
   switch (a) {
     case "combat":

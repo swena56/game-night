@@ -1,7 +1,14 @@
+<<<<<<<< HEAD:static/games/torchworn-chunk-MatchHud-uNflwM8X.js
 import { j as a } from "./torchworn-chunk-react-XGxoARbO.js";
 import { d_ as R, d$ as D, e0 as j, ak as k, U as y } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
 import { i as u } from "./torchworn-chunk-IconText-C2Nxdu-0.js";
 import { c as I } from "./torchworn-chunk-expeditionSummary-CzNmeCHZ.js";
+========
+import { j as a } from "./shattered-chunk-react-XGxoARbO.js";
+import { d_ as R, d$ as D, e0 as j, ak as k, U as y } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
+import { i as u } from "./shattered-chunk-IconText-Ddh2RRbh.js";
+import { c as I } from "./shattered-chunk-expeditionSummary-CrTCLdOs.js";
+>>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-MatchHud-CteUEhzt.js
 const S = (e, s) => s > 0 ? Math.round(e / s * 100) : 0;
 function $(e, s, l) {
   const t = e.teams.find((r) => r.id === l);

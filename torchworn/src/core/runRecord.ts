@@ -208,7 +208,7 @@ export function migrateRecord(raw: unknown): RunRecord | null {
   };
 }
 
-/** One phrase for what a character was: "Bloodrager Vanguard with a Runic Blade +3". */
+/** One phrase for what a character was: "Bloodrager Vanguard with a Glyph Blade +3". */
 export function buildLine(r: RunRecord): string {
   const def = r.heroClass ? HERO_CLASS_DEFS[r.heroClass as keyof typeof HERO_CLASS_DEFS] : undefined;
   const sub = def?.subclasses.find((s) => s.id === r.subclass)?.name;

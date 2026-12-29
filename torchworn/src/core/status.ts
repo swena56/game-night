@@ -24,7 +24,7 @@ export const STATUS_META: Record<StatusKind, StatusMeta> = {
   vulnerable: { kind: 'vulnerable', label: 'Vulnerable', code: 'VLN', shape: '◇', color: '#f43f5e', positive: false, description: 'Takes 33% more damage from all sources.' },
   healing: { kind: 'healing', label: 'Healing', code: 'HEL', shape: '+', color: '#22c55e', positive: true, description: 'Steadily restoring HP each turn.' },
   shielding: { kind: 'shielding', label: 'Shielded', code: 'SHD', shape: '⬡', color: '#60a5fa', positive: true, description: 'Absorbing incoming damage.' },
-  corrosion: { kind: 'corrosion', label: 'Caustic Ooze', code: 'OOZ', shape: '◉', color: '#84cc16', positive: false, description: 'Corrosive slime burns each turn. Step in water to wash it off!' },
+  corrosion: { kind: 'corrosion', label: 'Clinging Acid', code: 'ACD', shape: '◉', color: '#84cc16', positive: false, description: 'Corrosive slime burns each turn. Step in water to wash it off!' },
   levitation: { kind: 'levitation', label: 'Levitation', code: 'LEV', shape: '△', color: '#c084fc', positive: true, description: 'Floating over traps and chasms.' },
   terror: { kind: 'terror', label: 'Terror', code: 'TER', shape: '!', color: '#c026d3', positive: false, description: 'Fleeing in panic.' },
   charm: { kind: 'charm', label: 'Charmed', code: 'CHM', shape: '♥', color: '#f472b6', positive: true, description: 'Reluctant to attack.' },
@@ -119,7 +119,7 @@ export function tickStatuses(
       damageSource = 'bleeding';
     } else if (s.kind === 'corrosion') {
       damage += Math.max(1, Math.round(s.power));
-      damageSource = 'caustic ooze';
+      damageSource = 'clinging acid';
     } else if (s.kind === 'healing') {
       heal += Math.max(1, Math.round(s.power));
     }

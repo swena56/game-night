@@ -5,6 +5,7 @@ import type { TieId } from './encounterTies';
 import { sigilHolds, sigilKnits } from './aegis';
 import { aidMults, sanitizeAids } from './aids';
 import { replaceRetired } from './retired';
+import { refreshSavedNames } from './savedNames';
 import { attuneRefusal, attunedWands, attuneWand } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
@@ -118,7 +119,6 @@ import { cleanTraces, placeLegacy, tickLegacy, type LegacyTrace } from './legacy
 import { applyOrigin, ORIGIN_BY_ID } from './origins';
 import { ALL_RINGS, ALL_WANDS, describeForks, descentPreviews, generateBranchFloor, generateFloor, isBossDepth, type DescentPreview } from './dungeon';
 import { activateCraftStation, applyCampfireRestBonus, breachWeakWall, campOffer, stationOffer, type StationOffer } from './section4Features';
-import { TRADEOFF_PREFIX } from './variety';
 import { afterBossSlain, bumpVigilLamp } from './actions/world';
 import { mendHere, mendTick, type Mend, restLine } from './wounds';
 import { bossDamage, measured, explainBoss, forceAttack, recordFloorCounterplay } from './bossScripts';
@@ -233,7 +233,7 @@ export function migrateSaveState(raw: unknown): GameState {
 }
 
 /** Damage sources the early-floor save covers (#2589 item 2): ticks and clouds, not hits. */
-const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'caustic ooze', 'toxic gas', 'starvation', 'the dark', 'fire']);
+const DOT_SOURCES = new Set(['poison', 'burning', 'bleeding', 'clinging acid', 'toxic gas', 'starvation', 'the dark', 'fire']);
 
 /** Who this hero is: the run's own id where it has one, or its seed. */
 const nameKey = (c: GameConfig): string => `${c.runId ?? c.seed}|${c.heroClass}`;
@@ -280,7 +280,7 @@ export class GameEngine {
       this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1;
       this.state.actedFrom ??= this.heroSpot();
       replaceRetired([this.state.hero, this.state.floors]);
-      GameEngine.refreshSavedNames(this.state);
+      refreshSavedNames([this.state.hero], this.state.floors);
       if (!opts.preserveFov) {
         this.recomputeFOV();
       }
@@ -1874,10 +1874,10 @@ export class GameEngine {
       triggerTrap(floor, nx, ny, { isHero: true }, hero, this.rng, this.events, this.makeEnvCallbacks());
     }
 
-    // Auto-wash Caustic Ooze / Burning in water
+    // Auto-wash Clinging Acid / Burning in water
     if (cell.type === TileType.Water) {
       if (removeStatus(hero.statuses, 'corrosion')) {
-        this.addLog('The sewer water washes the caustic ooze off you!', 'positive');
+        this.addLog('The sewer water washes the clinging acid off you!', 'positive');
       }
       if (removeStatus(hero.statuses, 'burning')) {
         this.addLog('The water extinguishes the flames!', 'positive');
@@ -1895,29 +1895,6 @@ export class GameEngine {
     this.tickChallengeSeals(floor);
     this.finishHeroAction(getHeroMoveDelay(hero));
     return true;
-  }
-
-  /**
-   * Save migration for renamed content (#2585 item 1): a saved run stores item and quest-giver names, so a run saved
-   * before the rename would keep the old names. Ids never changed, so names are refreshed from today's templates.
-   */
-  public static refreshSavedNames(state: GameState): void {
-    const fix = (it: Item | null | undefined) => {
-      const tpl = it && ITEM_TEMPLATES[it.templateId];
-      // quest keepsakes carry their own story name ("Sluice Warden's Locket"); the template only says "Lost Keepsake"
-      if (it && tpl && !it.questId && it.category !== 'gold') it.name = it.tradeoff ? `${TRADEOFF_PREFIX[it.tradeoff]} ${tpl.name}` : tpl.name;
-    };
-    const hero = state.hero;
-    hero.inventory.forEach(fix);
-    Object.values(hero.equipment ?? {}).forEach((it) => fix(it as Item | null));
-    const npcByDepth: Record<number, string> = { 2: 'Drowned Lamplighter', 7: 'Exiled Rodwright', 12: 'Ogre Smith', 17: 'Grinning Broker' };
-    for (const floor of Object.values(state.floors ?? {})) {
-      floor.groundItems?.forEach((g) => fix(g.item));
-      floor.shopItems?.forEach((s) => fix(s.item));
-      floor.chests?.forEach((c) => c.items?.forEach(fix));
-      floor.enemies?.forEach((e) => e.carriedItems?.forEach(fix));
-      if (floor.questNpc && npcByDepth[floor.depth]) floor.questNpc.npcName = npcByDepth[floor.depth];
-    }
   }
 
   /**
@@ -2423,7 +2400,7 @@ export class GameEngine {
     }
 
     const tileInfo: Partial<Record<TileType, [string, string]>> = {
-      [TileType.Water]: ['Water', 'Extinguishes burning and washes off Caustic Ooze. Amplifies Frost & Lightning: a charge runs through the whole pool, and frost turns it to ice.'],
+      [TileType.Water]: ['Water', 'Extinguishes burning and washes off Clinging Acid. Amplifies Frost & Lightning: a charge runs through the whole pool, and frost turns it to ice.'],
       [TileType.Lava]: ['Molten Lava', 'Ignites and sears anything without Levitation or Brimstone armor!'],
       [TileType.HighGrass]: ['Tall Grass', 'Hides whatever stands more than two tiles deep in it, grants surprise attacks, and yields Mist Beads or Seeds when trampled.'],
       [TileType.Ice]: ['Ice', `Holds for ${cell.ice ?? 0} more turn${cell.ice === 1 ? '' : 's'}. Carries no charge and puts out no fire. Anyone on it dodges worse, and a kicked foe slides until something stops it. Fire melts it.`],
@@ -2454,7 +2431,7 @@ export class GameEngine {
           : floor.perilousStairs && floor.perilousStairs.x === x && floor.perilousStairs.y === y
             ? floor.regionExit
               ? ['Collapsed Shaft', 'The short way out of this region: a twisted floor with an elite, but the way through it is plain to see.']
-              : ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides an Upgrade Scroll.']
+              : ['☠️ Perilous Stairs', 'A harder way down: the next floor gets a twist and an elite, and hides a Scroll of Tempering.']
             : floor.regionExit
               ? ['Supply Gallery', 'The long way out of this region: an ordinary floor with extra food and lamp oil on it.']
               : ['Stairs Down', 'Descend deeper into the dungeon.'],
@@ -2760,7 +2737,7 @@ export class GameEngine {
       if (routeLine) {
         this.addLog(routeLine, 'info');
       } else if (perilous && nextFloor.perilous) {
-        this.addLog('☠️ You took the perilous way down: an elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
+        this.addLog('☠️ You took the perilous way down: an elite stalks this floor, and a Scroll of Tempering waits at its far end.', 'boss');
       }
       if (nextFloor.modifier) {
         const mMeta = FLOOR_MODIFIER_META[nextFloor.modifier];
@@ -2902,7 +2879,7 @@ export class GameEngine {
     const res = takeOff(this.state.hero, slot);
     if (!res.ok) {
       if (res.why === 'cursed') {
-        this.addLog(`You cannot unequip a cursed item! Use a Scroll of Remove Curse.`, 'danger');
+        this.addLog(`You cannot unequip a cursed item! Use a Scroll of Absolution.`, 'danger');
         this.events.emit({ type: 'state_updated' });
       }
       return false;
@@ -5984,7 +5961,7 @@ export class GameEngine {
         item: createItemFromTemplate('gold', this.allocId(), { quantity: bossGold(floor.depth) }),
       });
       this.bossLoot(floor, enemy.x, enemy.y);
-      // Legendary trophy on Floors 5-20; Endless Echoes drop an Awakening Spark + Upgrade Scroll
+      // Legendary trophy on Floors 5-20; Endless Echoes drop an Awakening Spark + Scroll of Tempering
       if (floor.depth > 25) {
         this.state.abyssalEchoesFelled = (this.state.abyssalEchoesFelled ?? 0) + 1;
         if (floor.depth >= 30 && !this.state.config.bossRush && !hero.abyssalRelicBonus) {
@@ -5993,7 +5970,7 @@ export class GameEngine {
         }
         floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('awakening_spark', this.allocId(), { identified: true }) });
         floor.groundItems.push({ x: enemy.x, y: enemy.y, item: createItemFromTemplate('scroll_upgrade', this.allocId(), { identified: true }) });
-        this.addLog(`🔥 ${enemy.name} leaves behind an Awakening Spark and a Scroll of Upgrade!`, 'loot');
+        this.addLog(`🔥 ${enemy.name} leaves behind an Awakening Spark and a Scroll of Tempering!`, 'loot');
       } else {
         const trophy = bossTrophy(enemy.kind);
         if (trophy) {
@@ -6055,8 +6032,8 @@ export class GameEngine {
       this.state.dotMercyFloor = this.state.currentDepth;
       amount = hero.hp - 1;
       // and the status that would have killed you wears off, so the save is a real second chance
-      const kind = ({ poison: 'poison', burning: 'burning', bleeding: 'bleeding', 'caustic ooze': 'corrosion' } as const)[
-        source as 'poison' | 'burning' | 'bleeding' | 'caustic ooze'
+      const kind = ({ poison: 'poison', burning: 'burning', bleeding: 'bleeding', 'clinging acid': 'corrosion' } as const)[
+        source as 'poison' | 'burning' | 'bleeding' | 'clinging acid'
       ];
       if (kind) removeStatus(hero.statuses, kind);
       this.addLog(`🫀 You cling to life against the ${source}! (once per floor on the first floors) Get clear and heal!`, 'danger');
@@ -6265,7 +6242,7 @@ export class GameEngine {
     this.state.hero.edgeOffer = undefined;
   }
 
-  /** Round 2: choose the edge for the item a Scroll of Upgrade took to +2 or +4. */
+  /** Round 2: choose the edge for the item a Scroll of Tempering took to +2 or +4. */
   public chooseEdge(itemId: string, edge: string): boolean {
     const hero = this.state.hero;
     const offer = hero.edgeOffer;

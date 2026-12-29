@@ -3,6 +3,8 @@
 Written 28 December 2026 for 1.9.0, with the phone figures and the nightly added for 1.9.1, the fights of 1.10.0, and the pace of 1.11.0. When it ages, replace it rather than patch it. What to do about it is in
 [ROADMAP.md](ROADMAP.md), section 18, and phase by phase in [phases-after-1.8.md](phases-after-1.8.md). Contains spoilers.
 
+**2.0.0, 29 December 2026:** new names for 14 things and no change to a rule. Its checks are in [handoff-2.0.0.md](handoff-2.0.0.md); everything below was measured on the versions it names.
+
 ## In short
 
 - The game is **complete and technically sound**: 25 floors in five regions, six heroes with twelve paths, five guardians, six endings, the Endless Depths below, and co-op for four as a beta.
@@ -70,6 +72,6 @@ Play figures from the 168 runs: 54% of ordinary fights and 21% of guardian fight
 | Frame time | One laptop at Medium, nine foes: 25 to 38 frames a second while cool, 14 to 24 once hot and busy, and no difference between 1.8.2, 1.9.0 and 1.10.0. The profile is flat. See the end of [render-profile.md](render-profile.md) | Phones |
 | Some Mali phones | Lose the 3D view after about 15 minutes, and recover (REL-4) | An hour on such a phone |
 | Two engines | Part of the solo and co-op rules is still written twice. Which part: [ONE_RULEBOOK.md](ONE_RULEBOOK.md) | One rule a phase |
-| Origins | Some numbers and names follow Shattered Pixel Dungeon (REL-1) | The owner's decision |
+| Origins | Weapon numbers follow Shattered Pixel Dungeon, by decision, under GPL-3 with credit. The last borrowed names went in 2.0.0 (REL-1) | Nothing, unless it goes public |
 
 Open and accepted issues are in [known-issues.json](known-issues.json).

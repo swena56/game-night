@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CoopRoomManager } from '../server/roomManager';
 import { CoopEngine, COOP_SAVE_VERSION } from '../src/core/coopEngine';
 import type { CoopGameState } from '../src/core/coopTypes';
+import { createItemFromTemplate } from '../src/core/content';
 import { GameEngine, SAVE_VERSION } from '../src/core/engine';
 import { RETIRED } from '../src/core/retired';
 import type { GameState, Hero } from '../src/core/types';
@@ -71,6 +72,27 @@ describe('saves from earlier versions', () => {
       expect(CoopEngine.fromState(eng.exportState()).state.turnId).toBe(eng.state.turnId);
     }, 60_000);
   }
+
+  it('things carry their names of today, alone and in a party', () => {
+    const old = (h: Hero) => {
+      h.inventory.push(
+        { ...createItemFromTemplate('scroll_upgrade', 'old-scroll', { identified: true }), name: 'Scroll of Upgrade' },
+        { ...createItemFromTemplate('runic_blade', 'old-blade', { identified: true }), name: 'Runic Blade', title: 'Hungry Runic Blade' },
+      );
+    };
+    const names = (h: Hero) => {
+      const blade = h.inventory.find((i) => i.templateId === 'runic_blade');
+      return [h.inventory.find((i) => i.templateId === 'scroll_upgrade')?.name, blade?.name, blade?.title];
+    };
+    const now = ['Scroll of Tempering', 'Glyph Blade', 'Hungry Glyph Blade'];
+    const solo = load<GameState>('98c8865-cleric-f1-mid.json.gz');
+    old(solo.hero);
+    expect(names(GameEngine.fromState(solo).state.hero)).toEqual(now);
+    const party = load<CoopGameState>('main-coop-f3.json.gz');
+    const id = party.heroOrder[0];
+    old(party.heroes[id]);
+    expect(names(CoopEngine.fromState(party).state.heroes[id])).toEqual(now);
+  });
 
   it('a relic that no longer exists leaves quietly', () => {
     const raw = load<GameState>('98c8865-cleric-f1-mid.json.gz');

@@ -2,6 +2,7 @@ import { putOn, dressOldSave, takeOff, wearRings } from './actions/wear';
 import { chargeable, isTrinket, isWornSlot, ownItem, workingArtifact, wornItems, wornRing } from './equipment';
 import { sigilHolds, sigilKnits } from './aegis';
 import { replaceRetired } from './retired';
+import { refreshSavedNames } from './savedNames';
 import { attuneRefusal, attunedWands, attuneWand } from './attunement';
 import { bumpWayside } from './wayside';
 import { bumpDiscovery } from './actions/discovery';
@@ -323,6 +324,7 @@ export class CoopEngine {
       this.state.diagnostics = Array.isArray(this.state.diagnostics) ? this.state.diagnostics.slice(-MAX_DIAGNOSTICS) : [];
       this.diagSeq = (this.state.diagnostics[this.state.diagnostics.length - 1]?.seq ?? 0) + 1;
       replaceRetired([this.state.heroes, this.state.floors]);
+      refreshSavedNames(Object.values(this.state.heroes), this.state.floors);
       for (const hid of this.state.heroOrder) {
         const h = this.state.heroes[hid];
         if (h) normalizeWeaponCharges(h);
@@ -3175,7 +3177,7 @@ export class CoopEngine {
         if (cell.type === TileType.DoorClosed) {
           cell.type = TileType.DoorOpen;
           this.events.emit({ type: 'door_toggled', x: nx, y: ny, open: true });
-          // a door creaks the same as in solo, so sneaking and Shadow Step's quieter doors mean something in a party
+          // a door creaks the same as in solo, so sneaking and Soft Tread's quieter doors mean something in a party
           propagateNoise(floor, nx, ny, hero.sneaking ? ((hero.talents['shadow_step'] ?? 0) > 0 ? 1 : 2) : 4, this.events);
         }
         if (cell.type === TileType.HighGrass && !lev) {
@@ -3577,7 +3579,7 @@ export class CoopEngine {
         const res = takeOff(hero, cmd.slot);
         if (!res.ok) {
           if (res.why === 'cursed') {
-            const msg = `You cannot unequip a cursed item! Use a Scroll of Remove Curse.`;
+            const msg = `You cannot unequip a cursed item! Use a Scroll of Absolution.`;
             this.lastRejectReason = msg;
             this.addLog(`${hero.playerName}: ${msg}`, 'danger');
           }
@@ -4768,7 +4770,7 @@ export class CoopEngine {
         );
         if (perilous) {
           this.makePerilousFloor(this.state.floors[nextDepth], !floor.regionExit);
-          if (!floor.regionExit) this.addLog('☠️ An elite stalks this floor, and an Upgrade Scroll waits at its far end.', 'boss');
+          if (!floor.regionExit) this.addLog('☠️ An elite stalks this floor, and a Scroll of Tempering waits at its far end.', 'boss');
         }
         const built = this.state.floors[nextDepth];
         if (floor.regionExit) routeLine = applyRegionRoute(built, perilous, seed, () => this.allocId());
@@ -6774,7 +6776,7 @@ export class CoopEngine {
     }
     for (const h of alive) credit(this.state, h.id, 'objectivesDone');
     this.addLog(
-      `💠 The relic is whole! +${gold} party gold, everyone mends, and ${weakest ? `${weakest.playerName} receives a Scroll of Upgrade` : 'the party is stronger'}.`,
+      `💠 The relic is whole! +${gold} party gold, everyone mends, and ${weakest ? `${weakest.playerName} receives a Scroll of Tempering` : 'the party is stronger'}.`,
       'positive'
     );
     this.alert('objective', 'The relic is whole — reward shared', x, y, hero.id);

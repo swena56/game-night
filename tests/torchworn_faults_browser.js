@@ -87,7 +87,7 @@ const press = (page, label) => page.waitForFunction((t) => { const b = [...docum
     // the window loads on first use, after the page last drew: it still takes the focus
     await page.waitForSelector('[data-testid="swap-modal"]');
     await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-testid="swap-modal"]')), null, { timeout: 6000 });
-    await page.locator('.spd-swap-finds [role="tab"]', { hasText: /Upgrade/ }).click();
+    await page.locator('.spd-swap-finds [role="tab"]', { hasText: /Tempering/ }).click();
     await page.locator('[data-testid="swap-use-ground"]').click();
     await shot('2-read-off-floor');
     await page.locator(`[data-testid="swap-read-${ring.id}"]`).click();

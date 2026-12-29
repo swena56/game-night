@@ -1,5 +1,10 @@
+<<<<<<<< HEAD:static/games/torchworn-chunk-CoopTeamwork-BGfQ1RMX.js
 import { j as s } from "./torchworn-chunk-react-XGxoARbO.js";
 import { fw as y, ec as u, U as h, fZ as m } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
+========
+import { j as s } from "./shattered-chunk-react-XGxoARbO.js";
+import { fw as y, ec as u, U as h, fZ as m } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
+>>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-CoopTeamwork-Dvc3259v.js
 const x = (r, a) => Math.max(Math.abs(r.x - a.x), Math.abs(r.y - a.y)) === 1;
 function w({ state: r, myId: a, send: i }) {
   if (r.match) return null;

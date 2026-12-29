@@ -1,5 +1,7 @@
 # Hand-over: 1.10.1
 
+**Done with:** go on from [handoff-2.0.0.md](handoff-2.0.0.md).
+
 Written 28 December 2026. Takes the place of [handoff-1.10.0.md](handoff-1.10.0.md). The order of work is in [ROADMAP.md](ROADMAP.md), section 18; what 2.0 asks for is in [RELEASE_CRITERIA.md](RELEASE_CRITERIA.md).
 
 ## Done

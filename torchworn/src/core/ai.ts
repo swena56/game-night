@@ -907,7 +907,7 @@ function enemyTurn(
           if (outcome.hit && outcome.damage > 0) {
             cb.damageHero(outcome.damage, 'Mire Sovereign (ooze lob)');
             applyStatus(hero.statuses, 'corrosion', 6, 1, 'Mire Sovereign');
-            cb.addLog(`Mire Sovereign hurls a glob of caustic ooze for ${outcome.damage} damage!`, 'boss');
+            cb.addLog(`Mire Sovereign hurls a glob of clinging acid for ${outcome.damage} damage!`, 'boss');
           } else {
             cb.addLog('You sidestep the Mire Sovereign\'s caustic glob!', 'info');
           }
