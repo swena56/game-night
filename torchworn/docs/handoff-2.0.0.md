@@ -39,7 +39,16 @@ On the build before, `2f271f3d`, which differs only in how old names in a save a
 **The step from the live site's 1.3.1 to this** (release `5eeddd5f`, 25 December): a run started there was reopened after the change of server, in the same browser and on the same data: same floor, turn, health, gold and pack.
 The first try showed a blank page: the browser may keep the list of games for an hour, and the kept one had no "torchworn". The page now asks whether that list changed. A page left open during the update has to be reloaded.
 
-**Not proven by any of this:** a real phone, a real graphics chip, a person.
+**A second time, on `c18d7b8b` itself, on the laptop** with its graphics chip:
+
+| Check | Result |
+|---|---|
+| Six heroes; two people and two bots; after a run; phone shop; choices; party setup; input; endings; faults; match modes | Pass |
+| Reload, resting, what guardians remember, a party going on below floor 25 | Pass, once the checks were mended: four had fallen behind the game. No fault in the game |
+| Four rooms of four for 31 minutes | Pass: 29,408 commands, 30 returns, 95% within 18 ms, 16 of 16 connected at the end; the server's memory went from 185 to 239 MB |
+| The release gate | No, for reasons of the machine: a unit test worker answered too late (all 2,967 tests passed), one speed figure was at 103% of its budget (83% when run again alone), the match modes ran out of time in software drawing, and eight pictures were 87 points too low in the Chromium used |
+
+**Not proven by any of this:** a real phone, a person.
 
 ## Open
 
