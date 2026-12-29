@@ -1,12 +1,6 @@
-<<<<<<<< HEAD:static/games/torchworn-chunk-PartyCommand-DQSXof5u.js
 import { r as x, j as e } from "./torchworn-chunk-react-XGxoARbO.js";
 import { i as j, a as g, O as f, P as y, b as u, R as w, r as N, c as v, f as $, e as M } from "./torchworn-chunk-IconText-C2Nxdu-0.js";
 import "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
-========
-import { r as x, j as e } from "./shattered-chunk-react-XGxoARbO.js";
-import { i as j, a as g, O as f, P as y, b as u, R as w, r as N, c as v, f as $, e as M } from "./shattered-chunk-IconText-Ddh2RRbh.js";
-import "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-PartyCommand-CS-WwMvP.js
 const E = ["turn", "away", "recovering", "stairs", "draft", "downed", "fallen"], R = {
   turn: "for somebody to choose their action",
   away: "for somebody who had put the game down",

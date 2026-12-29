@@ -1,10 +1,5 @@
-<<<<<<<< HEAD:static/games/torchworn-chunk-IconText-C2Nxdu-0.js
 import { j as b } from "./torchworn-chunk-react-XGxoARbO.js";
 import { U as m } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
-========
-import { j as b } from "./shattered-chunk-react-XGxoARbO.js";
-import { U as m } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-IconText-Ddh2RRbh.js
 const p = {
   warrior: "vanguard",
   mage: "caster",

@@ -1,7 +1,6 @@
 var Dn = Object.defineProperty;
 var Rn = (i, t, e) => t in i ? Dn(i, t, { enumerable: !0, configurable: !0, writable: !0, value: e }) : i[t] = e;
 var x = (i, t, e) => Rn(i, typeof t != "symbol" ? t + "" : t, e);
-<<<<<<<< HEAD:static/games/torchworn-chunk-scene-CHcvj7DI.js
 import { ec as D, ed as Oe, ee as Vi, av as Rs, ef as Gn, eg as Fn, eh as Ln, ei as ze, ej as Bn, ek as En, dW as cs, el as qa, b4 as On, em as Wn, d8 as De, en as Vn, eo as to, ep as $n, eq as Nn, er as Un, es as Hn, et as eo, eu as jn, ev as Gs, ew as Xn, ex as Yn, ey as Kn, ez as qn, eA as Qn, eB as Zn, eC as Jn, eD as t0, eE as e0, bw as s0, bv as i0, eF as o0, eG as a0, eH as n0, eI as Qa, eJ as r0, dN as l0, ah as h0, ap as c0, eK as d0, eL as u0, eM as p0, eN as f0, eO as m0, eP as g0, eQ as w0, eR as y0, dV as M0, eS as x0, dX as b0, eT as S0, eU as so, eV as Re, eW as v0 } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
 import { M as Ht, a as P0, d as k0, b as I0, c as T0, e as C0, h as _0, s as A0, f as z0, g as D0, t as R0, i as Za, m as G0, w as F0, j as L0, k as B0, l as io, n as E0, o as fs, p as O0, q as W0, r as V0, u as $0, v as N0, x as oo } from "./torchworn-chunk-combatAnim-DFSre-TC.js";
 import * as h from "./torchworn-three.js";
@@ -10,16 +9,6 @@ import { c as Ja, m as tn, s as ht, a as Bt, B as E, S as Q, f as $t, b as en, p
 import { s as xo, r as bo } from "./torchworn-chunk-graphicsQuality-CF8MnuQM.js";
 import { w as dl } from "./torchworn-chunk-combatFoley-ohgoc8Ot.js";
 import { s as ul } from "./torchworn-chunk-benchmark-B6dxeczD.js";
-========
-import { ec as D, ed as Oe, ee as Vi, av as Rs, ef as Gn, eg as Fn, eh as Ln, ei as ze, ej as Bn, ek as En, dW as cs, el as qa, b4 as On, em as Wn, d8 as De, en as Vn, eo as to, ep as $n, eq as Nn, er as Un, es as Hn, et as eo, eu as jn, ev as Gs, ew as Xn, ex as Yn, ey as Kn, ez as qn, eA as Qn, eB as Zn, eC as Jn, eD as t0, eE as e0, bw as s0, bv as i0, eF as o0, eG as a0, eH as n0, eI as Qa, eJ as r0, dN as l0, ah as h0, ap as c0, eK as d0, eL as u0, eM as p0, eN as f0, eO as m0, eP as g0, eQ as w0, eR as y0, dV as M0, eS as x0, dX as b0, eT as S0, eU as so, eV as Re, eW as v0 } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
-import { M as Ht, a as P0, d as k0, b as I0, c as T0, e as C0, h as _0, s as A0, f as z0, g as D0, t as R0, i as Za, m as G0, w as F0, j as L0, k as B0, l as io, n as E0, o as fs, p as O0, q as W0, r as V0, u as $0, v as N0, x as oo } from "./shattered-chunk-combatAnim-DFSre-TC.js";
-import * as h from "./shattered-three.js";
-import { Mesh as U0, OrthographicCamera as H0, BufferGeometry as j0, Float32BufferAttribute as ao, ShaderMaterial as We, UniformsUtils as Hs, Vector2 as ae, WebGLRenderTarget as Fs, HalfFloatType as Ls, NoBlending as X0, Clock as Y0, Color as js, Vector3 as je, AdditiveBlending as K0, MeshBasicMaterial as q0, RawShaderMaterial as Q0, ColorManagement as Z0, SRGBTransfer as J0, LinearToneMapping as tr, ReinhardToneMapping as er, CineonToneMapping as sr, ACESFilmicToneMapping as ir, AgXToneMapping as or, NeutralToneMapping as ar, CustomToneMapping as nr } from "./shattered-three.js";
-import { c as Ja, m as tn, s as ht, a as Bt, B as E, S as Q, f as $t, b as en, p as P, l as Et, d as q, e as Ot, g as sn, h as lt, i as at, r as us, j as $i, k as on, n as an, o as Pt, q as nn, t as rr, u as rn, M as no, v as lr, w as ro, R as hr, x as cr, E as ms, y as lo, z as dr, A as ur, C as pr, D as fr, F as mr, G as gr, H as wr, I as yr, J as Zs, K as Mr, L as xr, N as br, O as Sr, P as vr, Q as Pr, T as kr, U as Ir, V as Tr, W as Xe, X as Zt, Y as Jt, Z as ho, _ as co, $ as Cr, a0 as _r, a1 as uo, a2 as Ar, a3 as zr, a4 as po, a5 as fo, a6 as Dr, a7 as Rr, a8 as Gr, a9 as Fr, aa as Lr, ab as Br, ac as Er, ad as Or, ae as Wr, af as Vr, ag as $r, ah as Nr, ai as Ur, aj as Hr, ak as jr, al as Xr, am as mo, an as Yr, ao as Kr, ap as qr, aq as Qr, ar as Zr, as as go, at as Jr, au as Js, av as wo, aw as tl, ax as el, ay as sl, az as il, aA as ol, aB as al, aC as yo, aD as nl, aE as rl, aF as ll, aG as Mo, aH as hl, aI as cl } from "./shattered-chunk-models-CWTw-HH8.js";
-import { s as xo, r as bo } from "./shattered-chunk-graphicsQuality-CF8MnuQM.js";
-import { w as dl } from "./shattered-chunk-combatFoley-ohgoc8Ot.js";
-import { s as ul } from "./shattered-chunk-benchmark-B6dxeczD.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-scene-CPPRGncc.js
 const pl = 0.11, fl = 0.55, ml = 40;
 class gl {
   constructor() {
@@ -9469,7 +9458,7 @@ const rt = class rt {
         break;
       }
       case "damage": {
-        const s = (t.source || "").toLowerCase(), o = s.includes("bleed"), a = s.includes("poison") || s.includes("toxic") || s.includes("corros") || s.includes("caustic") || s.includes("acid"), n = s.includes("burn") || s.includes("fire") || s.includes("lava");
+        const s = (t.source || "").toLowerCase(), o = s.includes("bleed"), a = s.includes("poison") || s.includes("toxic") || s.includes("corros") || s.includes("caustic"), n = s.includes("burn") || s.includes("fire") || s.includes("lava");
         if (o || a || n || s.includes("trap") || s.includes("fall") || s.includes("starv")) {
           const l = t.targetId === this.engine.state.hero.id || t.targetId === "hero" ? this.heroVisual : this.enemyVisuals.get(t.targetId) ?? this.allyVisuals.get(t.targetId);
           l && (l.hitFlash = 0.85), o ? (this.addFloater(`-${t.amount}`, "#ef4444", t.x, 1.05, t.y, 0.9, "bleed"), it(this.pool, "bleed", { x: t.x, z: t.y }), (t.targetId === this.engine.state.hero.id || t.targetId === "hero") && this.triggerImpact(0.22, 0)) : a ? (this.addFloater(`-${t.amount}`, "#a3e635", t.x, 1.02, t.y, 0.9, "poison"), it(this.pool, "poison", { x: t.x, z: t.y, intensity: 0.65 })) : n ? (this.addFloater(`-${t.amount}`, "#fb923c", t.x, 1.02, t.y, 0.9, "burn"), it(this.pool, "fire", { x: t.x, z: t.y, intensity: 0.6 })) : (this.addFloater(`-${t.amount}`, "#f87171", t.x, 1, t.y, 1, "hurt"), this.spawnBurst(t.x, 0.45, t.y, 15680580, 6));

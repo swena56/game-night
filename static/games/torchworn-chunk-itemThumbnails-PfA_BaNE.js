@@ -1,12 +1,6 @@
-<<<<<<<< HEAD:static/games/torchworn-chunk-itemThumbnails-PfA_BaNE.js
 import * as c from "./torchworn-three.js";
 import { Z as k, W as L, av as $ } from "./torchworn-chunk-models-B9UDuepS.js";
 import { d8 as P } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
-========
-import * as c from "./shattered-three.js";
-import { Z as k, W as L, av as $ } from "./shattered-chunk-models-CWTw-HH8.js";
-import { d8 as P } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-itemThumbnails-BAtekFix.js
 const D = 256, M = /* @__PURE__ */ new Map(), S = /* @__PURE__ */ new Map();
 let i = null, g = !1;
 function z(e = 128) {

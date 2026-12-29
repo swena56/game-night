@@ -1,18 +1,9 @@
-<<<<<<<< HEAD:static/games/torchworn-chunk-CoopBanners-DVxrgKgE.js
 import { j as e } from "./torchworn-chunk-react-XGxoARbO.js";
 import { O as f } from "./torchworn-chunk-IconText-C2Nxdu-0.js";
 import { PartyOffers as J } from "./torchworn-chunk-CoopTeamwork-BGfQ1RMX.js";
 import { MatchBar as K, EliminatedBanner as Q, MatchResults as V } from "./torchworn-chunk-MatchHud-uNflwM8X.js";
 import { getCombatTimerState as X } from "./torchworn-chunk-PartyCommand-DQSXof5u.js";
 import { U as m } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
-========
-import { j as e } from "./shattered-chunk-react-XGxoARbO.js";
-import { O as f } from "./shattered-chunk-IconText-Ddh2RRbh.js";
-import { PartyOffers as J } from "./shattered-chunk-CoopTeamwork-Dvc3259v.js";
-import { MatchBar as K, EliminatedBanner as Q, MatchResults as V } from "./shattered-chunk-MatchHud-CteUEhzt.js";
-import { getCombatTimerState as X } from "./shattered-chunk-PartyCommand-CS-WwMvP.js";
-import { U as m } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-CoopBanners-CvyOGDiS.js
 const se = ({
   coopState: n,
   coopLobby: x,

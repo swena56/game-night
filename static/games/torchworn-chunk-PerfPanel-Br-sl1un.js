@@ -1,12 +1,6 @@
-<<<<<<<< HEAD:static/games/torchworn-chunk-PerfPanel-Br-sl1un.js
 import { r as l, j as t } from "./torchworn-chunk-react-XGxoARbO.js";
 import { dA as S, cI as A } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
 import { f as F } from "./torchworn-chunk-benchmark-B6dxeczD.js";
-========
-import { r as l, j as t } from "./shattered-chunk-react-XGxoARbO.js";
-import { dA as S, cI as A } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
-import { f as F } from "./shattered-chunk-benchmark-B6dxeczD.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-PerfPanel-CzPabSNZ.js
 function y(e, i) {
   if (i === "solo") return "torchworn server — solo run (the dungeon runs in this browser)";
   if (!e) return "torchworn server …";

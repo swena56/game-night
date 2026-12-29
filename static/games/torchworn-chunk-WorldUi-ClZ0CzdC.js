@@ -1,10 +1,5 @@
-<<<<<<<< HEAD:static/games/torchworn-chunk-WorldUi-ClZ0CzdC.js
 import { j as s, r as g } from "./torchworn-chunk-react-XGxoARbO.js";
 import { av as N, dM as $, ch as j, dN as b, dO as T, bz as C, bF as L, bK as O, dP as v, dQ as w, dR as M, dS as y, dT as k, dU as P, az as F } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
-========
-import { j as s, r as g } from "./shattered-chunk-react-XGxoARbO.js";
-import { av as N, dM as $, ch as j, dN as b, dO as T, bz as C, bF as L, bK as O, dP as v, dQ as w, dR as M, dS as y, dT as k, dU as P, az as F } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-WorldUi-B2mxpiAs.js
 const A = {
   wick: "#e7b45a",
   gaol: "#9aa7b8",

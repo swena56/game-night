@@ -1,17 +1,10 @@
 var kn = Object.defineProperty;
 var Gn = (e, t, n) => t in e ? kn(e, t, { enumerable: !0, configurable: !0, writable: !0, value: n }) : e[t] = n;
 var ee = (e, t, n) => Gn(e, typeof t != "symbol" ? t + "" : t, n);
-<<<<<<<< HEAD:static/games/torchworn-chunk-models-B9UDuepS.js
 import { e3 as Gt, fX as At, fY as An } from "./torchworn-chunk-gameNightEntry-C2z0W-8K.js";
 import * as r from "./torchworn-three.js";
 import { BufferGeometry as Cn, BufferAttribute as Jt, Vector3 as b0, BoxGeometry as Rn } from "./torchworn-three.js";
 import { l as Bn, i as zn, M as Qt } from "./torchworn-chunk-combatAnim-DFSre-TC.js";
-========
-import { e3 as Gt, fX as At, fY as An } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
-import * as r from "./shattered-three.js";
-import { BufferGeometry as Cn, BufferAttribute as Jt, Vector3 as b0, BoxGeometry as Rn } from "./shattered-three.js";
-import { l as Bn, i as zn, M as Qt } from "./shattered-chunk-combatAnim-DFSre-TC.js";
->>>>>>>> origin/torchworn-1.11.1-proof:static/games/shattered-chunk-models-CWTw-HH8.js
 const vt = () => ({ pitch: 0, roll: 0, yaw: 0, lift: 0, forward: 0, wide: 1, tall: 1 }), en = (e) => 1 - (1 - e) * (1 - e);
 function la(e, t, n, o = !1) {
   const a = vt(), s = en(Math.max(0.35, Math.min(1, t))), i = o ? 0 : Math.sin(n * (10 + 14 * t)) * 0.012 * (0.4 + t);
