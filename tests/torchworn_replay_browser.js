@@ -4,7 +4,7 @@ const { chromium } = require('playwright-core');
 const [out, port = '5199', w = '390', h = '844', part = 'all'] = process.argv.slice(2);
 const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) process.exitCode = 1; };
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await browser.newContext({ viewport: { width: +w, height: +h } });
   // software rendering is slow; the looks checked here are the interface's
   await ctx.addInitScript(() => { try { const k = 'spd_prefs'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) ?? '{}'), gfxQuality: 'low', contextTips: false })); } catch { /* blocked storage */ } });
@@ -45,7 +45,7 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) 
     await page.waitForTimeout(3200);
     await quiet();
     // the bar gives its room to an attack while one is marked: look between two
-    await page.evaluate(() => { const e = window.__spdDebug.engine(); const b = e.getFloor().enemies.find((x) => x.isBoss); b.windup = undefined; b.recoveryTurns = 2; e.debugResync(); });
+    await page.evaluate(() => { const e = window.__spdDebug.engine(); const b = e.getFloor().enemies.find((x) => x.isBoss); b.windup = undefined; b.recoveryTurns = 2; e.debugResync(); e.events.emit({ type: 'state_updated' }); });
     await page.waitForTimeout(500);
     const chips = await page.evaluate(() => [...document.querySelectorAll('[data-testid^=boss-tie-]')].map((c) => c.innerText.trim()));
     check(chips.length === ties.length, `floor ${depth}: the boss bar names ${chips.join(' + ')}`);

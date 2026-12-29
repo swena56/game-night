@@ -78,6 +78,7 @@ async function run(name, opts) {
     await page.reload();
     await page.waitForSelector('[data-spd-bag]', { timeout: 90000 });
     await page.waitForFunction(() => document.querySelector('.spd-root')?.getAttribute('data-session-ready') === 'true', null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__spdDebug.renderer(), null, { timeout: 30000 }); // the view comes a moment after the run
     await page.waitForTimeout(500);
     const after = await page.evaluate(() => {
       const e = window.__spdDebug.engine();

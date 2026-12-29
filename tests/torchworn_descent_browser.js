@@ -61,6 +61,7 @@ const { passTitle } = require('./torchworn_title');
       e.state.boonOffer = [];
       const f = e.getFloor();
       Object.assign(f, { enemies: [], sconces: [], torches: [], campfires: [] });
+      for (const t of f.tiles) if (t.type === 39) t.type = 2; // a brazier is a fire too, and a fire mends past the mark
       Object.assign(e.state.hero, { hp: Math.round(e.state.hero.maxHp * 0.3), sanity: 40, inventory: e.state.hero.inventory.filter((i) => i.templateId !== 'artifact_chalice') });
       e.debugSetTorch(900);
       e.events.emit({ type: 'state_updated' });
