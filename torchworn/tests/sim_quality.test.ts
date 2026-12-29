@@ -102,17 +102,24 @@ describe('what a refused action may not do (found by the exploit agent)', () => 
   });
   it('a talent has to exist and belong to the class, in solo and co-op', () => {
     const e = fresh('QA-2', 'rogue');
+    const party = new CoopEngine('QA-2', {
+      seed: 'QA-2', difficulty: 'normal', maxPlayers: 4, maxDepth: 25,
+      hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'QA',
+    }, [{ playerId: 'a', name: 'Ana', heroClass: 'rogue', isBot: false }]);
+    const teammate = party.state.heroes.a;
     e.state.hero.talentPoints = 2;
+    teammate.talentPoints = 2;
     for (const id of ['no-such-talent', '__proto__', 'constructor', 'warrior_iron_will', '']) {
       expect(e.chooseLevelUpTalent(id), id).toBe(false);
       expect(e.spendTalentPoint(id), id).toBe(false);
+      expect(party.handlePlayerCommand('a', { type: 'spend_talent', talentId: id }).ok, id).toBe(false);
     }
     expect(e.state.hero.talentPoints).toBe(2);
+    expect(teammate.talentPoints).toBe(2);
     expect(e.spendTalentPoint('rogue_iron_will')).toBe(true);
-    // co-op spends through the same function; its message comes from another computer
-    const coop = readFileSync('src/core/coopEngine.ts', 'utf8');
-    expect(coop).toMatch(/if \(!spendTalent\(hero, cmd\.talentId\)\) return false/);
-    expect(CoopEngine).toBeTruthy();
+    expect(party.handlePlayerCommand('a', { type: 'spend_talent', talentId: 'rogue_iron_will' }).ok).toBe(true);
+    expect(teammate.talentPoints).toBe(1);
+    expect(teammate.talents.rogue_iron_will).toBe(1);
     expect(spendTalent({ ...e.state.hero, talentPoints: 1 }, 'mage_iron_will')).toBe(false);
   });
 });
