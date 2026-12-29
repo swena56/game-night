@@ -780,7 +780,7 @@ drawings. **Renew them in the same change that alters a screen.** The six newest
 | **1. Ship 1.9.0 or 1.9.1** | A green nightly, tag, deploy, mark the reports, clean up | Claude prepares, the owner says yes to each | The live site shows the build |
 | **2. 1.9.1** | No ring round the hero; a sharper picture on phones in smaller steps; three questions after a run; `scripts/playReport.ts` | Claude | Built. **The owner then plays floors 1 to 5 on the phone, about 30 minutes** |
 | **3. 1.10.0, early fights** | Fights on floors 2 to 4 that cost something, more kinds of groups on 1 and 2, a fair way into the prison. Below | Claude, one change at a time | Built. **The owner then plays floors 1 to 8 on the phone** |
-| **3. 1.10.0, the look** | Hero and gear only (the owner's choice): a page of pictures, the owner marks up to three | Owner marks, Claude rebuilds those only | Draw calls up by 5% at most. Without marks it becomes 1.10.1 |
+| **3. 1.10.0, the look** | Hero and gear only (the owner's choice): a page of pictures, the owner marks up to three | Owner marks, Claude rebuilds those only | Draw calls up by 5% at most. Without marks it becomes 1.10.1 **Without a mark, suggestion 1 was built as a proposal on the branch `torchworn-1.10.1`; the owner has yet to look at it** ([hand-over](handoff-1.10.1.md)) |
 
 Still open from 1.9.1: the largest cause of the rough 5% on the phone. It needs what 1.9.1 records first (foes in view, idle or not), so it follows the owner's sitting.
 

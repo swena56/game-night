@@ -39,13 +39,13 @@ is kept further down.
 | - [ ] Five friends watched, three with a finished run, more than half starting again unasked | 0 |
 | - [ ] One five-floor evening in co-op played to its end by two to four friends | None on record |
 | - [ ] Someone who relies on access tools has played from the title to floor 2 unaided | A script has, over five floors: [access-runs.md](access-runs.md) |
-| - [ ] It holds 30 frames a second on a computer and two phones, and keeps its view for an hour on a phone | One laptop measured, about 25 in a large fight on 1.6.1 |
+| - [ ] It holds 30 frames a second on a computer and two phones, and keeps its view for an hour on a phone | One laptop on 1.8.2 to 1.10.0: 25 to 38 in a large fight while cool, 14 to 24 once hot and busy ([render-profile.md](render-profile.md)). No phone measured for an hour |
 | - [ ] Every note from play has a change or a reason | No notes from play since 1.5.1 |
 | - [ ] The owner says yes to the creatures rebuilt in 1.7 and to its music | Open |
-| - [ ] No open fault that loses or blocks a run; 21,600 floors without a failure | None known; 13,500 floors in the last nightly |
+| - [ ] No open fault that loses or blocks a run; 21,600 floors without a failure | None known. 21,600 floors on the rules of 1.10.0, 28 December: none failed |
 | - [ ] One run moved between two real devices by file, both ways | Not done |
 | - [ ] Origins settled in writing (REL-1) | The owner's decision |
-| - [ ] Seven green nights in a row | 0 on 1.8.2 |
+| - [ ] Seven green nights in a row | 0. The count starts with the first nightly on the version that is to become 2.0 |
 | - [ ] One deploy and one rollback from the written steps alone | Written, not practised |
 
 **Co-op** stays a **beta** unless that evening goes well. **Competitive modes** ship frozen, under "More". Neither can hold up the release unless it damages a solo run or someone's progress.
